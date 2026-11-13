@@ -40,6 +40,8 @@ const DOORWAY_REQUIRED_Y: i32 = 0x8D;
 const CAVE_PERSON_LINE_Y: i32 = 0x8E;
 const OW_EDGE_N: i32 = 0x3D;
 const OW_EDGE_W: i32 = 0x00;
+const OW_EDGE_E: i32 = 0xF0;
+// Room_BoundDir's bounds as `at_dungeon_bound` tests them: Link stops on X $20..$D0, Y $5D..$BD.
 const UW_BOUND_L: i32 = 0x21;
 const UW_BOUND_R: i32 = 0xD0;
 const UW_BOUND_T: i32 = 0x5E;
@@ -689,6 +691,9 @@ impl GameView {
         if self.level() == 0 && leaves_ow_screen(px, py, direction) {
             return true;
         }
+        if let Some(on) = self.ladder_move(direction) {
+            return on;
+        }
         // A cellar has no doorways or room bounds (asm:Walker_Move skips both in mode 9): only its tiles block.
         let underworld_room = self.level() > 0 && !self.in_cellar();
         if underworld_room && direction == Direction::N && py <= OW_EDGE_N {
@@ -698,7 +703,23 @@ impl GameView {
             return self.can_pass_doorway(px, py, direction);
         }
         let room = self.room();
-        if room.can_link_move_from(px, py, direction) {
+        // Overworld past the right bound (where a screen wrap or an aborted one leaves Link, X $F8): no look-ahead
+        // at X >= $F0, the tile under the hotspot decides (asm:Tile_GetAtObjOffset@AdjustX; mechanics.md "After the
+        // wrap"). On the bound itself the edge test fires whatever the tile (asm:Link_CheckScreenEdge).
+        if self.level() == 0 && direction == Direction::E && px > OW_EDGE_E {
+            return room.is_tile_walkable(px.div_euclid(8), (py - 53).div_euclid(8));
+        }
+        // There, up or down reads column $1F and the 22 bytes after the tile map ($67F0 on) as column $20
+        // (asm:Tile_GetAtObjOffset@FetchTile, mechanics.md "Outside the play area").
+        if self.level() == 0 && matches!(direction, Direction::N | Direction::S) && px.div_euclid(8) == 0x1F {
+            let row = if direction == Direction::N { (py - 61).div_euclid(8) } else { (py - 45).div_euclid(8) };
+            if (0..crate::room::ROWS).contains(&row) {
+                let past = self.peek(0x6530 + (0x20 * crate::room::ROWS + row) as u16);
+                let walkable = |t: u8| t < room.threshold() || crate::room::OW_WALKABLE_OVERRIDES.contains(&t);
+                return walkable(room.tile(0x1F, row).max(past));
+            }
+        }
+        if room.can_link_move_from(px, py, direction) || self.lays_ladder(px, py, direction) {
             return true;
         }
         if room.is_cave_entry_direction(px, py, direction) && !self.just_exited_cave {
@@ -707,7 +728,60 @@ impl GameView {
         false
     }
 
-    fn can_pass_doorway(&self, px: i32, py: i32, direction: Direction) -> bool {
+    /// A MOVE on a laid ladder, Link on its line less than `$10` pixels from it (asm:Ladder_CheckAndDraw,
+    /// mechanics.md "Ladder clip"): back the way he came always (case C); on along it whatever the tile, the room
+    /// bound or a door said while not at its distance-0 point (case A), at it where the tile ahead is walkable (case
+    /// B; a ladder laid up also 8 pixels higher, case E); never sideways (case D). None off the ladder: the
+    /// ordinary rules (at `$10` it is put away, or Link steps onto it as from the bank).
+    fn ladder_move(&self, direction: Direction) -> Option<bool> {
+        let slot = self.byte(Var::LadderSlot) as usize;
+        if slot == 0 || slot >= tables::OBJ_ID.1 {
+            return None;
+        }
+        let ladder = Direction::from_value(self.ram[tables::OBJ_DIRECTION.0 + slot])?;
+        let (lx, ly) = (self.ram[tables::OBJ_POS_X.0 + slot] as i32, self.ram[tables::OBJ_POS_Y.0 + slot] as i32);
+        let (px, py) = (self.link.position.x, self.link.position.y);
+        let distance = match ladder {
+            Direction::N | Direction::S if px == lx => (py + 3 - ly).abs(),
+            Direction::W | Direction::E if py + 3 == ly => (px - lx).abs(),
+            _ => return None,
+        };
+        if distance >= 0x10 {
+            return None;
+        }
+        if direction == ladder.opposite() {
+            return Some(true);
+        }
+        if direction != ladder {
+            return Some(false);
+        }
+        let room = self.room();
+        Some(
+            distance != 0
+                || room.can_link_move_from(px, py, direction)
+                || (ladder == Direction::N && room.can_link_move_from(px, py - 8, direction)),
+        )
+    }
+
+    /// Link on a grid point (the caller's offset test) of a dungeon room with the ladder, out of a doorway, facing
+    /// water: the game lays the ladder one square ahead and walks him onto it (asm:Link_EndMoveAndAnimate@CheckLadder;
+    /// over water wider than one square he stops on it at its distance-0 point). It needs a monster slot, free or the
+    /// one of a ladder out that he is off (`ladder_move` is None there: it is put away first).
+    fn lays_ladder(&self, px: i32, py: i32, direction: Direction) -> bool {
+        if self.level() == 0 || self.in_cellar() || !self.ladder() || self.byte(Var::DoorwayDir) != 0 {
+            return false;
+        }
+        let room = self.room();
+        let inside = |c: i32, r: i32| (0..crate::room::COLS).contains(&c) && (0..crate::room::ROWS).contains(&r);
+        let water = Room::hotspot_tiles(px, py, direction)
+            .into_iter()
+            .all(|(c, r)| inside(c, r) && room.tile(c, r) == crate::room::WATER_TILE);
+        water
+            && (self.byte(Var::LadderSlot) != 0
+                || (1..tables::OBJ_ID.1).any(|slot| self.ram[tables::OBJ_ID.0 + slot] == 0))
+    }
+
+    pub(crate) fn can_pass_doorway(&self, px: i32, py: i32, direction: Direction) -> bool {
         match direction {
             Direction::N | Direction::S if px != DOORWAY_REQUIRED_X => return false,
             Direction::E | Direction::W if py != DOORWAY_REQUIRED_Y => return false,
@@ -880,10 +954,11 @@ impl GameView {
     }
 
     // --- Link: weapons ---
-    /// Action kinds Link's inventory allows, indexed by `ActionKind` (SWORD and BEAMS are exclusive).
-    pub fn available_actions(&self) -> [bool; 7] {
+    /// Action kinds Link's inventory allows, indexed by `ActionKind` (SWORD and BEAMS are exclusive; CLIP is the
+    /// session's, `crate::clips`).
+    pub fn available_actions(&self) -> [bool; crate::actions::NUM_KINDS] {
         use crate::enums::ActionKind as K;
-        let mut a = [false; 7];
+        let mut a = [false; crate::actions::NUM_KINDS];
         a[K::Move.index()] = true;
         a[K::Wait.index()] = true;
         if self.sword() != SwordKind::None {
@@ -920,47 +995,22 @@ impl GameView {
         self.sword_directions().is_empty()
     }
 
-    /// Directions the sword (A) can swing: Link_FilterInput's Link_BorderBounds on the facing's axis, as the game
-    /// applies them (asm:Link_BorderBounds; measured by pressing A on every coordinate, N006). Inclusive ranges:
-    /// overworld E/W x 7..=232, N/S y 69..=213; underworld E/W x 23..=216, N y 84..=197, S y 85..=197.  In an
-    /// underworld doorway only its own axis (the game doesn't turn Link sideways there).
+    /// Directions the sword (A) can strike in by buttons from here ([`crate::attack::plan`]): the press, or the
+    /// turn before it, inside asm:Link_FilterInput's border bands; no sideways turn where the game forbids it.
     pub fn sword_directions(&self) -> Vec<Direction> {
-        self.attack_directions(false)
+        self.attack_directions(crate::enums::ActionKind::Sword)
     }
 
-    /// Directions B items can be used: the A ranges narrowed by the inner bounds of the facing (E x <= 208,
-    /// W x >= 31, S y <= 189; overworld N y >= 84).
-    pub fn item_directions(&self) -> Vec<Direction> {
-        self.attack_directions(true)
-    }
-
-    fn attack_directions(&self, b_item: bool) -> Vec<Direction> {
-        let (x, y) = (self.link.position.x, self.link.position.y);
-        let ow = self.level() == 0;
-        let (x_lo, x_hi) = if ow { (7, 232) } else { (23, 216) };
-        let (n_lo, s_lo, y_hi) = if ow { (69, 69, 213) } else { (84, 85, 197) };
-        let ranges = [
-            (Direction::E, x, x_lo, if b_item { 208 } else { x_hi }),
-            (Direction::W, x, if b_item { 31 } else { x_lo }, x_hi),
-            (Direction::N, y, if b_item { n_lo.max(84) } else { n_lo }, y_hi),
-            (Direction::S, y, s_lo, if b_item { 189 } else { y_hi }),
-        ];
-        // In an underworld doorway (outside the room's bounds) the game never turns Link sideways: a perpendicular
-        // press first walks him back into the room (measured in 4:0x11's S doorway). The executor turns him by
-        // writing ObjDir, which the game then follows without a tile test (asm:Walker_Move): through the wall into
-        // the next room. So in a doorway only attacks along its axis.
-        let underworld_room = !ow && !self.full_location().in_cave;
-        let vertical_doorway = underworld_room && !(UW_BOUND_T..=UW_BOUND_B).contains(&y);
-        let horizontal_doorway = underworld_room && !(UW_BOUND_L..=UW_BOUND_R).contains(&x);
-        ranges
-            .into_iter()
-            .filter(|&(_, v, lo, hi)| (lo..=hi).contains(&v))
-            .map(|(d, ..)| d)
-            .filter(|d| {
-                let sideways = if matches!(d, Direction::N | Direction::S) { horizontal_doorway } else { vertical_doorway };
-                !sideways
-            })
-            .collect()
+    /// Directions an attack of `kind` can be made in by buttons from here ([`crate::attack::plan`]; the
+    /// boomerang's diagonals included). Weapon readiness and inventory are [`Self::weapon_ready`]'s and
+    /// [`Self::available_actions`]'.
+    pub fn attack_directions(&self, kind: crate::enums::ActionKind) -> Vec<Direction> {
+        let dirs: &[Direction] = if crate::actions::is_diagonal(kind) {
+            &crate::actions::DIRECTIONS
+        } else {
+            &crate::actions::CARDINALS
+        };
+        dirs.iter().copied().filter(|&d| crate::attack::plan(self, kind, d).is_some()).collect()
     }
 
     /// The sword is blocked (a Bubble's touch: SwordBlockedLongTimer $4C, or asm:IsSwordBlocked $52E); the game
@@ -994,7 +1044,7 @@ impl GameView {
                 };
                 other == 0 || other >= 0x13
             }
-            K::Move | K::Wait => true,
+            K::Move | K::Wait | K::Clip => true,
         }
     }
 
@@ -1059,7 +1109,7 @@ fn leaves_ow_screen(px: i32, py: i32, direction: Direction) -> bool {
 }
 
 /// Dungeon room bounds (asm:Room_ObjBoundsUW).
-fn at_dungeon_bound(px: i32, py: i32, direction: Direction) -> bool {
+pub(crate) fn at_dungeon_bound(px: i32, py: i32, direction: Direction) -> bool {
     match direction {
         Direction::N => py < UW_BOUND_T,
         Direction::S => py >= UW_BOUND_B,

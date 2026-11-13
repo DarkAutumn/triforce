@@ -10,8 +10,9 @@
 //! [`TerminalInfo`] (`ending`, `outcome`, `start_state`, `start_health`, `hearts`, `linger`, `linger_room`,
 //! `blocks`, `bombs` (`used`: bombs placed), `cheated` (`bombs`, `keys`, `rupees`: cheated items used,
 //! `zelda::cheats`), `boss` (`stuns`, `eats`: Dodongo stunned by a bomb's smoke or swallowing a bomb,
-//! [`BossTransitions`]), `bootstrap_truncation`, `curriculum`, plus `episode_steps`,
-//! `episode_frames`, `reward_total` and per-term episode totals `episode_rewards`).
+//! [`BossTransitions`]), `clips` (`done`, `aborted`, `done_<dir>`: grid-point skips, `zelda::clips`), `target` and
+//! `entry` (the route step's exit and entry, `-` off the route), `bootstrap_truncation`, `curriculum`, plus
+//! `episode_steps`, `episode_frames`, `reward_total` and per-term episode totals `episode_rewards`).
 
 use crate::config::{GameData, SpecialistConfig};
 use crate::critic::{BossTransitions, Critique, GameplayCritic};
@@ -36,6 +37,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::sync::Arc;
 use zelda::bombs::BombStats;
+use zelda::clips::ClipStats;
 use zelda::cheats::{CheatItem, CheatLedger, ItemCounts};
 use zelda::executor::Interrupt;
 use zelda::game::GameView;
@@ -68,6 +70,12 @@ pub struct TerminalInfo {
     pub cheated: ItemCounts,
     /// Dodongo stuns and swallowed bombs ([`BossTransitions`]).
     pub boss: BossTransitions,
+    /// Grid-point skips completed and aborted (`zelda::clips`).
+    pub clip_stats: ClipStats,
+    /// The route step's exit and entry (routes.yaml strings, e.g. `E`, `cave`; `-` off the route): an evaluation
+    /// groups by (start state, target) so one room trained toward two exits reads apart.
+    pub target: String,
+    pub entry: String,
     /// The ending was `no-room-progress` or `no-damage` (bootstrap the value of the final observation).
     pub bootstrap_truncation: bool,
     pub curriculum: Option<CurriculumInfo>,
@@ -81,7 +89,10 @@ pub struct TerminalInfo {
 /// One step's (or reset's) info.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StepInfo {
+    /// The frames that count against the action (discounting): the item sub-screen's are left out.
     pub frames: u32,
+    /// The step's frames on the item sub-screen (paused; `zelda::Change::menu_frames`).
+    pub menu_frames: u32,
     pub interrupt: Option<Interrupt>,
     pub action: Option<Action>,
     /// This step's reward terms (`rewards`).
@@ -141,11 +152,17 @@ pub fn bombs_json(used: u32, stats: &BombStats) -> Value {
     Value::Object(o)
 }
 
+/// `{done, aborted, done_n, done_s, done_w, done_e}`: grid-point skips ([`ClipStats`]).
+pub fn clips_json(stats: &ClipStats) -> Value {
+    Value::Object(stats.fields().into_iter().map(|(name, value)| (name.to_owned(), json!(value))).collect())
+}
+
 impl StepInfo {
     /// The Python info dict (terminal keys merged in; `bootstrap_truncation`/`curriculum` only when set).
     pub fn to_json(&self) -> Value {
         let mut m = json!({
             "frames": self.frames,
+            "menu_frames": self.menu_frames,
             "interrupt": self.interrupt.map(Interrupt::name),
             "action": self.action.map(|a| a.to_string()),
             "rewards": self.rewards.iter().map(|(k, v)| (k.to_string(), json!(v))).collect::<serde_json::Map<_, _>>(),
@@ -176,6 +193,9 @@ impl StepInfo {
             o.insert("bombs".into(), bombs_json(t.bombs_used, &t.bomb_stats));
             o.insert("cheated".into(), cheated_json(&t.cheated));
             o.insert("boss".into(), json!({"stuns": t.boss.stuns, "eats": t.boss.eats}));
+            o.insert("clips".into(), clips_json(&t.clip_stats));
+            o.insert("target".into(), json!(t.target));
+            o.insert("entry".into(), json!(t.entry));
             if t.bootstrap_truncation {
                 o.insert("bootstrap_truncation".into(), json!(true));
             }
@@ -235,6 +255,7 @@ pub struct EnvSnapshot<S> {
     blocks: u32,
     boss: BossTransitions,
     bomb_stats: BombStats,
+    clip_stats: ClipStats,
     episode_steps: u64,
     episode_frames: u64,
     reward_total: f64,
@@ -278,6 +299,10 @@ pub struct SpecialistEnv<N: Nes, St: StateStore<N::State>> {
     blocks: u32,
     boss: BossTransitions,
     bomb_stats: BombStats,
+    clip_stats: ClipStats,
+    /// The episode's route step exit and entry ([`TerminalInfo::target`]).
+    episode_target: String,
+    episode_entry: String,
     episode_steps: u64,
     episode_frames: u64,
     reward_total: f64,
@@ -391,6 +416,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             blocks: 0,
             boss: BossTransitions::default(),
             bomb_stats: BombStats::default(),
+            clip_stats: ClipStats::default(),
+            episode_target: String::new(),
+            episode_entry: String::new(),
             episode_steps: 0,
             episode_frames: 0,
             reward_total: 0.0,
@@ -556,19 +584,22 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
     }
 
     /// The session's disabled kinds for Link's state: the config's `items` (bombs by [`crate::config::BombUse`],
-    /// with the route's bomb reserve at the step Link plays), and that reserve for the observation.  Recomputed
-    /// every step: the 10th kill and the bomb count change within a room.
+    /// with the route's bomb reserve at the step Link plays), and that reserve for the observation; and its `clips:`
+    /// switch (the CLIP kind).  Recomputed every step: the 10th kill and the bomb count change within a room.
     fn update_disabled_kinds(&mut self) {
         let reserve = self.objectives.as_ref().map_or(0, GameCompletion::bomb_reserve);
         let kinds = self.config.items.disabled_kinds(&self.data.map, self.session.state(), reserve);
         self.session.set_disabled_kinds(&kinds);
+        self.session.set_clips(self.config.clips);
         self.builder.bomb_reserve = reserve;
+        self.builder.clips = self.config.clips;
     }
 
     /// Starts an episode from the session's state (loaded or restored).
     fn begin_episode(&mut self, name: String) -> Result<(Observation, StepInfo), EnvError> {
         let mut gc = GameCompletion::new(self.data.map.clone(), &self.route, self.route_step)
             .map_err(|e| EnvError::Config(crate::ConfigError(e)))?;
+        gc.set_clips(self.config.clips);
         // The cheated items (a bomb, a key, rupees the room needs) are in the state everything below starts from.
         let state = &self.cheats.begin(&mut self.session, &gc);
         let attached = attach(
@@ -580,6 +611,11 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         );
         self.objectives = Some(gc);
         self.update_disabled_kinds();
+        let step = self.route_step.and_then(|i| self.data.map.routes.get(&self.route)?.get(i));
+        (self.episode_target, self.episode_entry) = match step {
+            Some(s) => (s.exit.clone(), s.entry.clone()),
+            None => ("-".into(), "-".into()),
+        };
         self.critic.clear();
         self.end_conditions.clear();
         self.start_health = state.health();
@@ -594,6 +630,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.blocks = 0;
         self.boss = BossTransitions::default();
         self.bomb_stats = BombStats::default();
+        self.clip_stats = ClipStats::default();
         self.episode_steps = 0;
         self.episode_frames = 0;
         self.reward_total = 0.0;
@@ -639,6 +676,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             blocks: self.blocks,
             boss: self.boss,
             bomb_stats: self.bomb_stats,
+            clip_stats: self.clip_stats,
             episode_steps: self.episode_steps,
             episode_frames: self.episode_frames,
             reward_total: self.reward_total,
@@ -662,12 +700,15 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.blocks = snapshot.blocks;
         self.boss = snapshot.boss;
         self.bomb_stats = snapshot.bomb_stats;
+        self.clip_stats = snapshot.clip_stats;
         self.episode_steps = snapshot.episode_steps;
         self.episode_frames = snapshot.episode_frames;
         self.reward_total = snapshot.reward_total;
         self.episode_rewards.clone_from(&snapshot.episode_rewards);
         // The disabled kinds depend on the state (the 10th kill, the bomb count) and aren't in the session snapshot.
-        self.update_disabled_kinds();
+        if self.attached.is_some() {
+            self.update_disabled_kinds();
+        }
     }
 
     /// Simulation mode for search (`Session::set_simulating`): no rendering, frame sink or pre-entry capture.
@@ -729,6 +770,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let boss = BossTransitions::of(&change);
         self.boss += boss;
         self.bomb_stats.update(&change);
+        self.clip_stats.update(&change);
         let scale = self.shaping.as_ref().map_or(self.config.reward.shaping_scale, ShapingDial::get);
         let Scored { rewards, ending, outcome, terminated, truncated } = score_step(
             &self.config,
@@ -748,7 +790,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         )?;
 
         self.episode_steps += 1;
-        self.episode_frames += change.frames as u64;
+        self.episode_frames += (change.frames + change.menu_frames) as u64;
         let mut terminal = None;
         if let (Some(ending), Some(outcome)) = (ending, outcome) {
             self.hearts.finish(Some(&HeartView::of(&state)));
@@ -787,6 +829,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 bomb_stats: self.bomb_stats,
                 cheated: self.cheats.cheated,
                 boss: self.boss,
+                clip_stats: self.clip_stats,
+                target: self.episode_target.clone(),
+                entry: self.episode_entry.clone(),
                 curriculum,
                 episode_steps: 0,
                 episode_frames: 0,
@@ -826,6 +871,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.attached = Some(curr);
         let mut info = self.info(&state);
         info.frames = change.frames;
+        info.menu_frames = change.menu_frames;
         info.interrupt = change.interrupt;
         info.action = Some(action);
         info.rewards = rewards.terms().collect();
@@ -842,6 +888,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
     fn info(&self, state: &GameView) -> StepInfo {
         StepInfo {
             frames: 0,
+            menu_frames: 0,
             interrupt: None,
             action: None,
             rewards: Vec::new(),

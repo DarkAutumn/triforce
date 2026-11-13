@@ -3,6 +3,7 @@
     python -m triforce.evaluate --specialist NAME [--checkpoint PATH | --run-id ID] [--models-dir DIR]
         [--episodes-per-state 100] [--parallel 1] [--threads N] [--seed 0] [--act model|sample|argmax]
         [--output PATH] [--replays DIR [--streams LIST] [--keyframe-frames N] [--state embed|path]]
+        [--events JSONL] [--nice N]
 
 Training metrics mix start states and ``eval-chain`` plays the whole route; this measures one model in
 isolation.  Every seed savestate of the specialist (``SpecialistConfig.resolve_start_states``) is played
@@ -33,7 +34,11 @@ crates/zelda/src/cheats.rs), also per room and per start state.  ``mean_boss_stu
 Dodongo stuns (a bomb's smoke; the sword can kill him then) and bombs he swallowed per episode
 (``records[i]['boss']``: ``stuns``, ``eats``;
 crates/env/src/critic.rs ``BossTransitions``), and ``stun_kill_rate`` the share of successful episodes won by
-stun-and-sword alone (a stun, no swallow), also per room and per start state.
+stun-and-sword alone (a stun, no swallow), also per room and per start state.  ``mean_clips_<stat>`` are grid-point
+skips per episode for each of ``_native.CLIP_STATS`` (``records[i]['clips']``: ``done``, ``aborted``,
+``done_n``/``done_s``/``done_w``/``done_e``; crates/zelda/src/clips.rs), also per room and per start state.  Records
+carry the route step's ``target`` exit and ``entry`` (routes.yaml strings, ``-`` off the route), and
+``by_state_target`` groups by ``<start state>:<target>`` so one room trained toward two exits reads apart.
 Lingering records retain longest quiet streak, terminal tail, visit time and boss/pickup milestones. Overall,
 room and start-state aggregates report mean longest/tail steps and frames plus the worst measured streak.
 
@@ -43,7 +48,7 @@ episode's visits in order (``level``, ``room``, ``in_cave``, ``steps``, ``frames
 ``hits_dealt``, ``drops``/``pickups`` per item kind (bombs, rupee, blue_rupee, heart, fairy, clock; zeros
 omitted), ``keys_gained`` (natural keys: a cheated key is no gain), ``bombs_used`` (bombs placed),
 ``bomb_<stat>`` (``_native.BOMB_STATS``), ``cheated_bombs``/``cheated_keys``/``cheated_rupees`` (cheated items used),
-``boss_stuns``/``boss_eats`` (Dodongo stunned, bombs swallowed) and ``exit``:
+``boss_stuns``/``boss_eats`` (Dodongo stunned, bombs swallowed), ``clip_<stat>`` (``_native.CLIP_STATS``) and ``exit``:
 ``n``/``s``/``e``/``w`` or ``cave`` when Link left the room, else how the episode ended there,
 ``death``/``success``/``timeout``/``other``).  ``visited_rooms`` aggregates them per
 room entered (keyed like ``by_room``, which only knows start rooms): ``visits``, ``episodes``, ``deaths``,
@@ -51,7 +56,7 @@ room entered (keyed like ``by_room``, which only knows start rooms): ``visits``,
 ``hits_per_visit``, ``no_hit_rate``, ``hits_dealt_per_visit``, ``keys_per_visit``, ``bombs_used_per_visit``,
 ``bomb_<stat>_per_visit``,
 ``cheated_bombs_per_visit``, ``cheated_keys_per_visit``, ``cheated_rupees_per_visit``, ``boss_stuns_per_visit``,
-``boss_eats_per_visit``, ``drops_per_visit``,
+``boss_eats_per_visit``, ``clip_<stat>_per_visit``, ``drops_per_visit``,
 ``pickups_per_visit``), tagged with the ``specialist``.  Readers
 merging several evaluations weight by visits.
 """
@@ -66,7 +71,8 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from . import __version__, _native, registry, replay
-from .events import LOGS_DIR_ENV, EventLog, logged_job, write_json_atomic
+from .events import LOGS_DIR_ENV, EventLog, has_plan, logged_job, write_json_atomic
+from .jobs import add_nice_argument, lower_priority
 from .metrics import heart_change_total
 from .provenance import code_version, data_hash, models_header
 from .replay import ReplayDir
@@ -162,6 +168,15 @@ def _boss_stats(records: list[dict]) -> dict:
     return result
 
 
+def _clip_stats(records: list[dict]) -> dict:
+    """Grid-point skips per episode, over records that count them."""
+    measured = [record['clips'] for record in records if 'clips' in record]
+    if not measured:
+        return {}
+    return {f'mean_clips_{stat}': sum(c.get(stat, 0) for c in measured) / len(measured)
+            for stat in _native.CLIP_STATS}
+
+
 def _group(records: list[dict], key) -> dict:
     groups = {}
     for record in records:
@@ -174,6 +189,7 @@ def _group(records: list[dict], key) -> dict:
                    **_block_stats(items),
                    **_cheat_stats(items),
                    **_boss_stats(items),
+                   **_clip_stats(items),
                    'endings': dict(Counter(r['ending'] for r in items)),
                    # how the unsuccessful episodes ended, e.g. {'death': 4}
                    'failures': dict(Counter(r['ending'] for r in items if not r['success']))}
@@ -212,6 +228,8 @@ def _room_visit_stats(visits: list[dict]) -> dict:
            for item in _native.CHEAT_ITEMS},
         'boss_stuns_per_visit': mean(lambda v: v.get('boss_stuns', 0)),
         'boss_eats_per_visit': mean(lambda v: v.get('boss_eats', 0)),
+        **{f'clip_{stat}_per_visit': mean(lambda v, stat=stat: v.get(f'clip_{stat}', 0))
+           for stat in _native.CLIP_STATS},
         'drops_per_visit': items('drops'),
         'pickups_per_visit': items('pickups'),
         'exits': dict(Counter(visit['exit'] for visit in visits)),
@@ -299,12 +317,14 @@ def evaluate_specialist(specialist: str | SpecialistConfig, checkpoint, episodes
         **_block_stats(records),
         **_cheat_stats(records),
         **_boss_stats(records),
+        **_clip_stats(records),
         'mean_steps': sum(r['steps'] for r in records) / count,
         'mean_frames': sum(r['frames'] for r in records) / count,
         'outcomes': dict(Counter(r['outcome'] for r in records)),
         'endings': dict(Counter(r['ending'] for r in records)),
         'by_room': _group(records, lambda r: _room_key(r['room'])),
         'by_state': _group(records, lambda r: r['start_state']),
+        'by_state_target': _group(records, lambda r: f"{r['start_state']}:{r.get('target', '-')}"),
         'visited_rooms': _visited_rooms(records, config.name),
         'records': records,
     }
@@ -445,10 +465,10 @@ def _fmt_linger(stats: dict) -> str:
             f"{stats['linger_worst_frames']:.0f} frames)")
 
 
-def main(argv=None):
-    """Command line."""
+def build_parser() -> argparse.ArgumentParser:
+    """The command line (``triforce.eval_batch`` checks a batch's evaluation entries with it)."""
     parser = argparse.ArgumentParser(prog='python -m triforce.evaluate', description=__doc__.split('\n\n')[0])
-    parser.add_argument('--specialist', required=True)
+    parser.add_argument('--specialist', required=True, help="specialist name or YAML path")
     parser.add_argument('--checkpoint', default=None, help="checkpoint file or run dir (default: promoted)")
     parser.add_argument('--run-id', default=None, help="evaluate <models>/<specialist>/<run-id>/ckpt.pt")
     parser.add_argument('--models-dir', default=None, help=f"default ${registry.MODELS_DIR_ENV} or <repo>/models")
@@ -464,8 +484,33 @@ def main(argv=None):
     replay.add_arguments(parser, default_state='embed')
     parser.add_argument('--logs-dir', default=None, help=f"event logs root (default ${LOGS_DIR_ENV} or <repo>/logs)")
     parser.add_argument('--no-log', action='store_true', help="no event-log folder (the training GUI won't show it)")
+    parser.add_argument('--events', default=None, metavar='JSONL',
+                        help="write the eval events to this stream: in a folder with a plan its driver (e.g. triforce "
+                             "eval-batch) owns it and writes the final 'end'; else this evaluation writes the plan")
+    add_nice_argument(parser)
     parser.add_argument('--allow-incompatible-models', action='store_true',
                         help="load a model whose version differs from this code's in its first three numbers")
+    return parser
+
+
+def resolve_checkpoint(name: str, checkpoint=None, run_id: Optional[str] = None, models_dir=None) -> Path:
+    """The ``ckpt.pt`` an evaluation plays: ``checkpoint`` (file or run dir), else ``run_id``'s, else the promoted
+    run's.  Raises FileNotFoundError when it doesn't exist."""
+    if checkpoint:
+        path = Path(checkpoint)
+        path = path / registry.CHECKPOINT_NAME if path.is_dir() else path
+    elif run_id:
+        path = registry.checkpoint_path(name, run_id, models_dir)
+    else:
+        path = registry.promoted_checkpoint(name, models_dir)
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    return path
+
+
+def main(argv=None):
+    """Command line."""
+    parser = build_parser()
     args = parser.parse_args(argv)
     registry.set_allow_incompatible(args.allow_incompatible_models)
     try:
@@ -474,25 +519,23 @@ def main(argv=None):
         parser.error(str(error))
     if streams and args.replays is None:
         parser.error("--streams needs --replays")
+    nice = lower_priority(args.nice)
 
     config = load_specialist(args.specialist)
     name = config.name
-    if args.checkpoint:
-        checkpoint = Path(args.checkpoint)
-        checkpoint = checkpoint / registry.CHECKPOINT_NAME if checkpoint.is_dir() else checkpoint
-    elif args.run_id:
-        checkpoint = registry.checkpoint_path(name, args.run_id, args.models_dir)
-    else:
-        checkpoint = registry.promoted_checkpoint(name, args.models_dir)
-    if not checkpoint.is_file():
-        raise FileNotFoundError(checkpoint)
-
+    checkpoint = resolve_checkpoint(name, args.checkpoint, args.run_id, args.models_dir)
     run_id = checkpoint.parent.name
-    log = nullcontext() if args.no_log else logged_job(
-        f'eval-{name}', 'eval', [{'specialist': name, 'run_id': run_id, 'events': f'{name}.jsonl',
-                                  'run_dir': str(checkpoint.parent), 'status': 'evaluating'}], args.logs_dir)
+    # --events into a folder with a plan: its driver (e.g. triforce eval-batch) owns the stream and the final 'end';
+    # into a folder without one: this evaluation writes a plan there, so the training GUI lists it.
+    stream = Path(args.events) if args.events else None
+    log = nullcontext() if args.no_log or (stream is not None and has_plan(stream)) else logged_job(
+        f'eval-{name}', 'eval', [{'specialist': name, 'run_id': run_id,
+                                  'events': stream.name if stream else f'{name}.jsonl',
+                                  'run_dir': str(checkpoint.parent), 'status': 'evaluating'}], args.logs_dir,
+        directory=None if stream is None else stream.parent, nice=nice)
     with log as plan:
-        events = None if plan is None else EventLog(plan.directory / f'{name}.jsonl', specialist=name, run_id=run_id)
+        events = (EventLog(stream, specialist=name, run_id=run_id) if stream is not None else
+                  None if plan is None else EventLog(plan.directory / f'{name}.jsonl', specialist=name, run_id=run_id))
         try:
             result = evaluate_specialist(config, checkpoint, args.episodes_per_state, args.parallel, args.seed,
                                          registry.act_override(args.act), threads=args.threads, events=events,
@@ -502,14 +545,16 @@ def main(argv=None):
             if events is not None:
                 message = f"evaluation failed: {type(error).__name__}: {error}"
                 events.emit('error', message=message, traceback=traceback.format_exc())
-                events.emit('end', status='eval-failed', message=message)
+                if plan is not None:
+                    events.emit('end', status='eval-failed', message=message)
             raise
         output = (Path(args.output) if args.output else
                   default_output(checkpoint, name, args.act, args.episodes_per_state, args.seed))
         write_result(result, output)
         if events is not None:
-            summary = {'eval_success_rate': result['success_rate'], 'eval_episodes': result['episodes']}
             events.emit('eval', **eval_event(result), path=str(output))
+        if plan is not None:
+            summary = {'eval_success_rate': result['success_rate'], 'eval_episodes': result['episodes']}
             events.emit('end', status='ok', **summary)
             plan.update_run(0, status='ok', **summary)
     print(format_report(result))

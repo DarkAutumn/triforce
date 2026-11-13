@@ -219,9 +219,11 @@ fn block_change(events: Vec<ProjectileBlock>, room: MapLocation, map: &Arc<GameM
     Change {
         action: Action::parse("MOVE E 8").unwrap(),
         frames: 8,
+        menu_frames: 0,
         interrupt: None,
         control_frames: 8,
         projectile_blocks: events,
+        clip: None,
         previous: state.clone(),
         state,
         action_mask: ActionMask::default(),
@@ -241,6 +243,7 @@ fn critique(critic: &mut GameplayCritic, change: &Change, map: &GameMap) -> Step
         next_rooms: BTreeSet::new(),
         pbrs_targets: BTreeSet::new(),
         retreats: BTreeSet::new(),
+        clips: false,
     };
     let c = Critique {
         change,
@@ -583,6 +586,7 @@ fn measured_ending_credits_threshold_action_before_check() {
         next_rooms: BTreeSet::new(),
         pbrs_targets: BTreeSet::new(),
         retreats: BTreeSet::new(),
+        clips: false,
     };
     // Python's pbrs_wavefront {t: t}: a tile's distance is its column.
     let wavefront = Arc::new(Wavefront::from_distances((0..10).map(|x| ((x, 0), x))));

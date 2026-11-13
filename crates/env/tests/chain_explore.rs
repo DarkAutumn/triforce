@@ -83,17 +83,20 @@ fn route_definition() {
     assert!(Route::load(map, states, "no-such-route", None, None).is_err());
 }
 
+/// Every route step names the family of its room.  An experiment route names none (`clips-gauntlet`: a specialist
+/// naming the route draws its steps), but its rooms are in families too.
 #[test]
 fn every_route_room_has_a_specialist() {
     let data = data();
     for (name, steps) in &data.map.routes {
+        let experiment = steps.iter().all(|step| step.specialist.is_none());
         for step in steps {
-            assert_eq!(
-                data.specialist_for(step.location()),
-                step.specialist.as_deref(),
-                "{name} {:?}",
-                step
-            );
+            let family = data.specialist_for(step.location());
+            if experiment {
+                assert!(family.is_some(), "{name} {step:?}");
+            } else {
+                assert_eq!(family, step.specialist.as_deref(), "{name} {:?}", step);
+            }
         }
     }
 }
@@ -239,7 +242,9 @@ fn run_records_rooms_and_ends_cleanly(nes: ZCore, data: &Arc<GameData>) -> ZCore
     assert_eq!(r.rooms[0].specialist, "ow-start");
     assert_eq!(r.steps, r.rooms.iter().map(|x| x.steps).sum::<u64>());
     assert!(r.rooms.iter().all(|x| x.outcome != "in-progress"));
-    assert!(["stuck", "death", "milestone"].contains(&r.rooms.last().unwrap().outcome.as_str()));
+    // A random policy may also leave into an untagged room (ow-start's CLIP W/E wraps, round 21): `exit-wrong`.
+    let last = r.rooms.last().unwrap();
+    assert!(["stuck", "death", "milestone", "exit-wrong"].contains(&last.outcome.as_str()), "{} {}", last.outcome, r.reason);
     let room = &r.to_json()["rooms"][0];
     assert_eq!(room["specialist"], "ow-start");
     let n = |k: &str| room[k].as_u64().unwrap();

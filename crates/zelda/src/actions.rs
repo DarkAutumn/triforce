@@ -4,7 +4,8 @@ use crate::enums::{ActionKind, Direction};
 use crate::game::GameView;
 use std::fmt;
 
-pub const ACTION_SCHEMA_VERSION: u32 = 1;
+/// 2: the CLIP kind (round 21, the grid-point skip macro).
+pub const ACTION_SCHEMA_VERSION: u32 = 2;
 
 pub const DIRECTIONS: [Direction; 8] = [
     Direction::N,
@@ -19,7 +20,7 @@ pub const DIRECTIONS: [Direction; 8] = [
 pub const CARDINALS: [Direction; 4] = [Direction::N, Direction::S, Direction::W, Direction::E];
 pub const DURATIONS: [u8; 4] = [4, 8, 16, 32];
 
-pub const NUM_KINDS: usize = 7;
+pub const NUM_KINDS: usize = 8;
 pub const NUM_DIRECTIONS: usize = 8;
 pub const NUM_DURATIONS: usize = 4;
 /// Flat mask layout: `[kind (K) | direction (K x D) | duration (K x U)]`.
@@ -291,9 +292,10 @@ impl fmt::Display for ActionMask {
     }
 }
 
-/// Legal actions of a state (`compute_action_mask`). An attack is legal only where the game would start its weapon:
-/// [`GameView::weapon_ready`] and the facing inside Link_FilterInput's Link_BorderBounds (`sword_directions`,
-/// `item_directions`; a diagonal throw faces N or S).
+/// Legal actions of a state (`compute_action_mask`). An attack is legal only where the game would start its weapon
+/// ([`GameView::weapon_ready`]) and the buttons can make that strike from here ([`crate::attack::plan`]: the press
+/// or a turn first, inside asm:Link_FilterInput's border bands, no sideways turn the game refuses); a B item that
+/// is not the selected one also needs the item sub-screen to open ([`crate::submenu::can_open`]).
 pub fn compute_action_mask(state: &GameView) -> ActionMask {
     let mut mask = ActionMask::default();
     let available = state.available_actions();
@@ -308,14 +310,7 @@ pub fn compute_action_mask(state: &GameView) -> ActionMask {
     let has_enemies = state.has_active_enemies();
     let has_items = !state.items.is_empty();
     let has_bomb_walls = !state.bomb_walls().is_empty() || state.ow_bomb_secret_closed();
-    // In a doorway ($53) the game never turns Link sideways: no attack across the doorway's axis.
-    let doorway = Direction::from_value(state.var(crate::vars::Var::DoorwayDir) as u8)
-        .filter(|_| state.var(crate::vars::Var::DoorwayDir) != 0);
-    let across = |d: Direction| {
-        doorway.is_some_and(|dw| d != dw && d != dw.opposite())
-    };
-    let sword_dirs: Vec<Direction> = state.sword_directions().into_iter().filter(|&d| !across(d)).collect();
-    let item_dirs: Vec<Direction> = state.item_directions().into_iter().filter(|&d| !across(d)).collect();
+    let menu_opens = crate::submenu::can_open(state);
 
     for kind in [
         ActionKind::Sword,
@@ -338,27 +333,11 @@ pub fn compute_action_mask(state: &GameView) -> ActionMask {
         } else if !has_enemies && !(has_items && pickup) {
             continue;
         }
-        let dirs = if matches!(kind, ActionKind::Sword | ActionKind::Beams) {
-            &sword_dirs
-        } else {
-            &item_dirs
-        };
-        for d in CARDINALS {
-            if dirs.contains(&d) {
-                mask.allow(kind, Some(d));
-            }
+        if crate::submenu::needs_selection(state, kind) && !menu_opens {
+            continue;
         }
-        if is_diagonal(kind) {
-            for (diag, facing) in [
-                (Direction::NW, Direction::N),
-                (Direction::NE, Direction::N),
-                (Direction::SW, Direction::S),
-                (Direction::SE, Direction::S),
-            ] {
-                if item_dirs.contains(&facing) {
-                    mask.allow(kind, Some(diag));
-                }
-            }
+        for d in state.attack_directions(kind) {
+            mask.allow(kind, Some(d));
         }
     }
 
@@ -384,6 +363,8 @@ mod tests {
             "BOOMERANG NW",
             "ARROW S",
             "BOMB W",
+            "CLIP W",
+            "CLIP N",
             "BEAMS N",
         ] {
             let a = Action::parse(text).unwrap();
@@ -407,7 +388,7 @@ mod tests {
 
     #[test]
     fn invalid_actions_are_rejected() {
-        for text in ["SWORD NW", "MOVE NE 8", "MOVE N 5", "WAIT 3", "BOMB"] {
+        for text in ["SWORD NW", "MOVE NE 8", "MOVE N 5", "WAIT 3", "BOMB", "CLIP", "CLIP SE", "CLIP W 8"] {
             assert!(Action::parse(text).is_err(), "{text}");
         }
     }
@@ -419,7 +400,7 @@ mod tests {
         mask.allow(ActionKind::Wait, None);
         mask.allow(ActionKind::Boomerang, Some(Direction::SE));
         let flat = mask.to_flat();
-        assert_eq!(flat.len(), 91);
+        assert_eq!(flat.len(), 8 + 8 * 8 + 8 * 4);
         assert_eq!(ActionMask::from_flat(&flat), mask);
         assert!(mask.is_allowed(&Action::parse("MOVE N 32").unwrap()));
         assert!(!mask.is_allowed(&Action::parse("MOVE S 32").unwrap()));

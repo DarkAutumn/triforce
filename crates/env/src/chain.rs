@@ -28,6 +28,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use zelda::bombs::BombStats;
+use zelda::clips::ClipStats;
 use zelda::cheats::{CheatItem, CheatLedger, ItemCounts};
 use zelda::game::GameView;
 use zelda::game_map::GameMap;
@@ -319,6 +320,8 @@ pub struct RoomRecord {
     /// Dodongo stuns and swallowed bombs during the visit ([`BossTransitions`]).
     pub boss_stuns: u32,
     pub boss_eats: u32,
+    /// Grid-point skips completed and aborted during the visit (`zelda::clips`; JSON `clip_<field>`).
+    pub clips: ClipStats,
 }
 
 impl RoomRecord {
@@ -359,6 +362,7 @@ impl RoomRecord {
             cheated: ItemCounts::default(),
             boss_stuns: 0,
             boss_eats: 0,
+            clips: ClipStats::default(),
         }
     }
 
@@ -387,6 +391,9 @@ impl RoomRecord {
         }
         for (name, value) in self.bombs.fields() {
             o.insert(format!("bomb_{name}"), json!(value));
+        }
+        for (name, value) in self.clips.fields() {
+            o.insert(format!("clip_{name}"), json!(value));
         }
         m
     }
@@ -788,6 +795,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             Some(granted) => self.cheats.resume(&mut self.session, &gc, granted),
             None => self.cheats.begin(&mut self.session, &gc),
         };
+        gc.set_clips(self.clips_in(state.full_location()));
         self.objective = Some(gc.objectives(None, &state));
         self.objectives = Some(gc);
         Ok(self.advance())
@@ -825,11 +833,13 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         let taken = self.hearts.taken;
         self.hearts.update(&HeartView::of(&state), change.frames);
         let prev_objective = self.objective.take().expect("run started");
-        let objective = self
-            .objectives
-            .as_mut()
-            .expect("run started")
-            .objectives(Some(&change.previous), &state);
+        // A new room: the path search follows its family's `clips:` switch from the objective on.
+        let clips = (state.full_location() != change.previous.full_location()).then(|| self.clips_in(state.full_location()));
+        let gc = self.objectives.as_mut().expect("run started");
+        if let Some(clips) = clips {
+            gc.set_clips(clips);
+        }
+        let objective = gc.objectives(Some(&change.previous), &state);
         self.linger.update(
             &LingerState::of(&change.previous, &prev_objective),
             &LingerState::of(&state, &objective),
@@ -848,12 +858,13 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         record.blocks += change.blocks() as u32;
         record.bombs_used += cheats.used.bombs;
         record.bombs.update(&change);
+        record.clips.update(&change);
         record.cheated += cheats.cheated;
         let boss = BossTransitions::of(&change);
         record.boss_stuns += boss.stuns;
         record.boss_eats += boss.eats;
         record.steps += 1;
-        record.frames += change.frames as u64;
+        record.frames += (change.frames + change.menu_frames) as u64;
         if change.health_lost > 0.0 || !change.observed.enemies_hit.is_empty() {
             self.no_damage = 0;
         } else {
@@ -861,7 +872,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         }
         record.no_damage_max = record.no_damage_max.max(self.no_damage);
         result.steps += 1;
-        result.frames += change.frames as u64;
+        result.frames += (change.frames + change.menu_frames) as u64;
         self.objective = Some(objective);
         self.prev_objective = Some(prev_objective);
         self.change = Some(change);
@@ -947,14 +958,27 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
     }
 
     /// The session's disabled kinds for the acting specialist's `items` in Link's state, with the route's bomb
-    /// reserve at the step he plays (or played last), and that reserve for the observation; every step (the 10th
-    /// kill and the bomb count change within a room).
+    /// reserve at the step he plays (or played last), and that reserve for the observation, and its `clips:` switch;
+    /// every step (the 10th kill and the bomb count change within a room).
     fn update_disabled_kinds(&mut self) {
         let reserve = self.objectives.as_ref().map_or(0, GameCompletion::bomb_reserve);
-        let items = &self.current.as_ref().expect("acting specialist").config.items;
-        let kinds = items.disabled_kinds(&self.data.map, self.session.state(), reserve);
+        let config = &self.current.as_ref().expect("acting specialist").config;
+        let kinds = config.items.disabled_kinds(&self.data.map, self.session.state(), reserve);
         self.session.set_disabled_kinds(&kinds);
+        self.session.set_clips(config.clips);
         self.builder.bomb_reserve = reserve;
+        self.builder.clips = config.clips;
+    }
+
+    /// The `clips:` switch of the family `location` is tagged with in game.yaml (false for an untagged room or a
+    /// family that doesn't load: the acting specialist's errors are reported where it is chosen).
+    fn clips_in(&self, location: MapLocation) -> bool {
+        self.data
+            .map
+            .get(location)
+            .and_then(|room| room.specialist.clone())
+            .and_then(|name| self.config_for(&name).ok())
+            .is_some_and(|config| config.clips)
     }
 
     fn config_for(&self, name: &str) -> Result<Arc<SpecialistConfig>, String> {

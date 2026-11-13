@@ -488,6 +488,11 @@ pub struct SpecialistConfig {
     pub fresh_rooms: bool,
     #[serde(default)]
     pub items: ItemsConfig,
+    /// `clips: true`: the grid-point skips (`zelda::clips`: the overworld screen wrap, the dungeon block and ladder
+    /// clips) are offered as the CLIP action kind where they are available, and the path search behind PBRS and the
+    /// `target` observation knows them (round 21). Default false: CLIP masked everywhere.
+    #[serde(default, deserialize_with = "de_bool")]
+    pub clips: bool,
     #[serde(default)]
     pub curriculum: CurriculumConfig,
     #[serde(default, deserialize_with = "de_bool")]

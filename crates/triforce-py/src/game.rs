@@ -438,9 +438,15 @@ impl PyChange {
     fn action_indices(&self) -> (usize, usize, usize) {
         action_indices(&self.change.action)
     }
+    /// The frames that count against the action (the item sub-screen's left out).
     #[getter]
     fn frames(&self) -> u32 {
         self.change.frames
+    }
+    /// Frames on the item sub-screen choosing the B item (the game paused; not in `frames`).
+    #[getter]
+    fn menu_frames(&self) -> u32 {
+        self.change.menu_frames
     }
     #[getter]
     fn interrupt(&self) -> Option<&'static str> {
@@ -454,6 +460,22 @@ impl PyChange {
     #[getter]
     fn blocks(&self) -> usize {
         self.change.blocks()
+    }
+    /// The grid-point skip the option performed (`zelda::clips`): `{'direction', 'kind' ('wrap'/'block'/'ladder',
+    /// None when unavailable), 'completed', 'abort' (None, 'unavailable', 'interrupted', 'missed', 'stalled',
+    /// 'frame-cap'), 'presses'}`, or None.
+    #[getter]
+    fn clip<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
+        let Some(clip) = self.change.clip else {
+            return Ok(None);
+        };
+        let d = PyDict::new(py);
+        d.set_item("direction", clip.direction.name())?;
+        d.set_item("kind", clip.kind.map(|k| k.name()))?;
+        d.set_item("completed", clip.completed())?;
+        d.set_item("abort", clip.abort.map(|a| a.name()))?;
+        d.set_item("presses", clip.presses)?;
+        Ok(Some(d))
     }
     #[getter]
     fn health_lost(&self) -> f64 {
@@ -906,6 +928,20 @@ impl PyGame {
             .collect::<PyResult<Vec<_>>>()?;
         self.inner.lock().session.set_disabled_kinds(&kinds);
         Ok(())
+    }
+
+    /// Offer the CLIP kind where a grid-point skip is available (`zelda::clips`; a specialist's `clips: true`). A
+    /// `CLIP <dir>` action runs the skip whatever this says (the mask only offers it when on).
+    fn set_clips(&self, enabled: bool) {
+        self.inner.lock().session.set_clips(enabled);
+    }
+
+    /// Whether the grid-point skip is available in `direction` now (`zelda::clips::skip_available`).
+    fn skip_available(&self, direction: &str) -> PyResult<bool> {
+        let direction = Direction::from_name(direction)
+            .ok_or_else(|| PyValueError::new_err(format!("unknown direction {direction:?}")))?;
+        let state = self.inner.lock().state()?;
+        Ok(zelda::clips::skip_available(&state, direction))
     }
 
     /// Render emulated frames (from the next one on).

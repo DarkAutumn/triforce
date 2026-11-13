@@ -1,6 +1,7 @@
 //! What changed over one option, with look-ahead credit for delayed weapons.
 
 use crate::actions::{Action, ActionMask};
+use crate::clips::ClipOutcome;
 use crate::blocks::ProjectileBlock;
 use crate::enums::{AnimationKind, AnimationState, enemy};
 use crate::executor::{Interrupt, Machine, OptionResult};
@@ -69,11 +70,18 @@ impl Observed {
 #[derive(Clone, Debug)]
 pub struct Change {
     pub action: Action,
+    /// Frames that count against the action: every frame it played but the item sub-screen's (the game is paused
+    /// there). Discounting, the frame penalty, the observation's history, heart timers and linger use these.
     pub frames: u32,
+    /// Frames on the item sub-screen choosing the B item (`crate::submenu`), not in `frames`. Counts of frames
+    /// played (session and episode totals, per-visit and chain frames, replays) add them back.
+    pub menu_frames: u32,
     pub interrupt: Option<Interrupt>,
     pub control_frames: u32,
     /// Confirmed shield blocks during the option (never changed by look-ahead).
     pub projectile_blocks: Vec<ProjectileBlock>,
+    /// The skip the option performed, if any (`crate::clips`).
+    pub clip: Option<ClipOutcome>,
     pub previous: Arc<GameView>,
     pub state: Arc<GameView>,
     /// The mask of `state` (as `GameSession.act` sets it).
@@ -112,10 +120,12 @@ impl Change {
         };
         let mut change = Change {
             action,
-            frames: option.frames,
+            frames: option.frames - option.menu_frames,
+            menu_frames: option.menu_frames,
             interrupt: option.interrupt,
             control_frames: option.control_frames,
             projectile_blocks: option.projectile_blocks,
+            clip: option.clip,
             previous: prev,
             state: curr,
             action_mask,
@@ -454,6 +464,8 @@ mod tests {
             interrupt: None,
             control_frames: 4,
             projectile_blocks: Vec::new(),
+            clip: None,
+            menu_frames: 0,
         };
         Change::new(
             m,
