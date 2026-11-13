@@ -1230,4 +1230,350 @@ A whole-repo review (`target/review-ledger.md`, 192 findings) is being worked th
   nothing (W doorway of 1:0x44, S doorway of 4:0x30) or walks him back into the room first (4:0x11). The executor
   turned him by writing ObjDir, which the game then followed without a tile test, through the wall. The mask now
   offers only attacks along the doorway's axis there (`GameView::attack_directions`); N006's measured bounds were
-  taken with the facing poked.
+  taken with the facing poked. **Superseded in round 21:** the mask was one pixel too strict (entry 2026-11-12/13
+  "The doorway attack mask as the game does it") and the wall walk came from the executor's facing write, which is
+  gone (2026-11-12 "Attacks by buttons"): the mask is now what the buttons can do.
+
+## 2026-11-12 — The grid-point skip in the agent: the wrap and the block clip, every design behind config (version 1.3.3.0)
+
+- **Asked for:** the agent should use the frame-exact grid-point skip (`zelda-asm/mechanics.md`, "Screen wrap
+  (overworld)" and "Grid-point skip"): the overworld screen wrap and the dungeon block clip. The agent's MOVE can't do
+  it (4-32 frames; the trick is one perpendicular frame at one pixel in one sub-pixel cadence), so the executor plays
+  it as a macro, and several ways of offering it to the policy are built side by side, picked per specialist. Which
+  one stays is decided after the round 21 experiments; nothing is stripped before that.
+- **Built:**
+  - `zelda::clips`: `skip_target`/`skip_available` (state only; the mask, the executor and the observation share it),
+    the per-frame decision table (`Controller`: back off to G' when too close or in the wrong cadence, walk to the
+    trick state heading toward T, press one perpendicular frame, hold the heading) run by `Executor::run_skip`
+    without RAM writes or the sword; `ClipOutcome` in `OptionResult`/`Change`; `ClipStats`; `ClipSettings` on the
+    session (`set_clip_settings`) next to the disabled kinds.
+  - The action schema's 8th kind `CLIP` (directional, cardinal, untimed; action schema 2), always present; config
+    gates it. Observation schema 4: `history` one-hots 8 kinds, `link` gains `clip_usable_{N,S,W,E}` (the skip is
+    available and `clips.action` is not `none`; the mask is no network input). COMPAT bump to 1.3.3.0: no older model
+    loads. Old replays still verify and read (their META `actions` describes 7 kinds).
+  - Specialist YAML `clips: {action: none|kind|long|edge, shaping: jump|walk}` (defaults `none`, `jump`: every
+    specialist under `specialists/` behaves as before). `kind`: CLIP legal where the skip is available. `long`: a
+    MOVE of duration 32 performs it there (shorter MOVEs are plain; the mask makes MOVE legal in such a direction
+    even where the plain walk is blocked, so `MOVE N 4` into a block-clip square is a 1-frame wall). `edge`: a MOVE
+    of any duration performs it where it is available and the direction is not a correct exit of the objective (the
+    `next_room_*` bits; a block clip, which has no exit side, from any MOVE into the square). `shaping: walk` caps
+    the PBRS of a step whose skip completed at what walking its frames could earn (frames × 1.5 / 8 / 20, either
+    sign); `jump` leaves it as for any position change.
+  - Counters `clips/done`, `clips/aborted`, `clips/done_<dir>` (training metrics, evaluation, visits, chain room
+    records). Evaluation records carry the route step's `target` exit and `entry`; `eval.json` `by_state_target`
+    groups by both, for one room trained toward two exits.
+  - The MOVE mask follows the game where a wrap or an aborted one leaves Link (X `$F8`: E reads the tile under him,
+    N/S read past the tile map, as the game).
+- **The block clip, proven in the real game** (level 1 room `$22`, traps alive; `crates/zelda/tests/clips.rs`):
+  from every start of each zone reached by walking, CLIP completes with one press and no damage, 8 pixels into the
+  square, and a walk sideways takes the stairs: the east and west blocks and the lower diagonal blocks from below,
+  the east and west blocks from above (the reverse clip). The clip into the west block (the push block) starts no
+  push. `long` clips with MOVE 32 only, `edge` with every MOVE into the square; the push spots of that block lie in
+  its zones, so under `edge` it can't be pushed from them, and under `long` only MOVE 16 still pushes. The way
+  through `$22` by MOVEs and one CLIP (or MOVE N 32 under `long`) reaches cellar `$7F` in 218 frames. The env side
+  (`crates/env/tests/clips.rs`): `clip_usable_N`/`_S` there for every design but `none`, the design's own action
+  clips, and the episode ends `exit-correct` on the stairs with the clip counted. A smoke training of a throwaway
+  `trap-room`-like YAML on `1_22e_*` with `kind` (6 iterations) ran end to end: `clips/done_n` and `_s` counted,
+  `_w`/`_e` 0, and every success of its evaluation came through a clip.
+- **"Useful" made stricter:** a block clip is offered only where the sideways move from T -+ 8 enters a tile that
+  the same move from T can't (the tile is walled off from T). The first rule (the sideways move possible at all)
+  offered 24 more grid points in `$22`, half a column off a square, whose clip leads only back out; the statues of
+  level 2 room `$7D` stand alone and would be offered under the first rule if they had room for the back-off. The
+  rule stays local (two tile reads). Also new: no stairs spot at G', G or T, since the warp takes Link down in the
+  middle of the macro (a random policy in `$22` had 5 of 63 clips end that way, from inside the diamond toward the
+  south block). In `$22` 27 grid points are offered, in `$7D` none. The zone still needs G' inside the room bounds
+  (the back-off always has room); in `$22` that leaves out only the south block from below, which leads back out
+  anyway. Both rule changes narrow the mask and `clip_usable_*` without changing the layout: REV bump to 1.3.3.1
+  (models stamped 1.3.3.0 still load).
+- **Pending:** the choice between `kind`, `long` and `edge`, and between `jump` and `walk` (round 21 experiments).
+  Not built (asked not to): the sword variant, the ladder clip, the N/S wraps. **Decided Nov 12** (entries below):
+  the CLIP kind with `jump` shaping, and the ladder clip built after all.
+- **Merged with Dungeon 4 (version 1.4.1.0):** `main`'s 1.4.0.0 (round 20) plus this COMPAT bump (action schema 2,
+  observation schema 4, one above main's 3). Checked against round 20's engine in the real game
+  (`crates/zelda/tests/clips.rs`, `crates/zelda/src/clips.rs` tests): no skip in a doorway (every door entry of
+  levels 1-9 walked in frame by frame) nor with the ladder out (4:0x30's water row); after a clip the MOVE mask
+  matches the game and the attack masks are `GameView::attack_directions`'. New rule: no block clip into water
+  (`$F4`), which was never traced; with the ladder, one square of water is no stop (`Room::ladder_axes`) and the walk
+  toward wider water lays the ladder (the ladder clip, not built). It changes nothing in Dungeon 4's rooms, where
+  the other rules already leave the water out. Dungeon 4 offers the block clip in rooms 0x03 (6 grid points, into
+  the side pockets of the triforce's enclosure, of no use to the route) and 0x50 (60 grid points, 20 squares of its
+  diagonals), every one right in the game; in 0x50 one `CLIP N` from where `MOVE W` stops Link after the E door
+  takes him to the N door in 318 frames against 424 for the plain way (monsters cleared). The experiment route
+  `clips-gauntlet` still draws both targets and changes no family's resets (`crates/env/tests/clips.rs`).
+
+## 2026-11-12 — Round 21: one change set, one retrain (Lee)
+
+- **What Lee decided** (Nov 12, final for the round): round 21 becomes one change set followed by one full retrain
+  of every family, under one COMPAT bump over `main`'s 1.4.0.0 (1.4.1.0; action schema 2, observation schema 4).
+  1. **Clips:** the CLIP action kind is the design; the `long`/`edge` MOVE triggers and `walk` shaping go; each
+     specialist keeps an on/off switch (next entry).
+  2. **The ladder clip** is built and Dungeon 4 takes the shortcut 0x31 N → 0x21 (in by the S door onto the island,
+     the ladder clip N, bomb the N wall) → 0x11 instead of 0x31 W → 0x30 → 0x20 → 0x21 (next entry).
+  3. **The movement cleanup, planned as round 22, is folded into round 21:** no facing write for an attack, no
+     selected-item write; attacks turn with the d-pad; an unselected B item is chosen on the item sub-screen, and
+     **those paused frames don't count against the action** (only the random numbers advance while the game is
+     paused): reported separately, left out of discounting, frame penalties and the observation's history. Start-state
+     RAM randomisation and the cheat ledger stay; any other RAM write during play is listed and removed unless needed
+     (entry "Attacks by buttons").
+  4. **Round 20's doorway problem:** the wall walk came from the facing write; with item 3 the cause is gone, and the
+     mask must offer exactly the attacks the game can do (round 20's mask was also one pixel too strict: entry
+     "The doorway attack mask as the game does it").
+  5. **After the retrain:** measure with 1000-run chains, then fix only what is needed among round 20's open items
+     (Gleeok at low health, deaths in 4:0x12 and 4:0x30, real bombs into Dungeon 4); the rest goes to the backlog.
+- **The round's document:** `docs/experiments/round21.md` (the experiments: `round21-gauntlet.md`,
+  `round21-trap-room.md`, `round21-vire-50.md`; the cleanup's gate: `round21-gate.md`).
+
+## 2026-11-12 — One clip design (the CLIP kind); the ladder clip; Dungeon 4's shortcut through 0x21 (Lee)
+
+- **The design: the CLIP action kind**, legal only where the skip is available (`zelda::clips::skip_target`), the path
+  search's skips as jumps (PBRS pays the whole wavefront difference). A specialist's YAML keeps one switch, `clips:
+  true|false` (default false; the old `{action, shaping}` block is refused). **Why:** in the round 21 experiments every
+  arm that could clip learned it (`docs/experiments/round21-gauntlet.md`: the overworld wrap gauntlet, 98.6-99.6% for
+  every clip arm against 96.2-96.4% without; `docs/experiments/round21-trap-room.md`: 1:0x22's block clip, 18 of 18
+  runs), `walk` shaping made no measurable difference against `jump`, and the MOVE triggers each had a bad seed (`long`
+  seed 1 never wrapped W→E: a short MOVE at the entry bound is a wrong exit; `edge`'s every MOVE into the square clips,
+  so the push block can't be pushed from its zone). The 4:0x50 test (the block clip through the Vire room's diagonal,
+  `docs/experiments/round21-vire-50.md`, merged afterwards) agrees: with clips every episode clips N into the block
+  above (`$B0`, `$8D`), 99-100% success and 0.07-0.17 hearts lost per episode against 95-99% and 0.48-0.61 on the zigzag
+  without. Removed: the `long`/`edge` MOVE triggers, `ClipSettings`, `walk` shaping (`critic::walk_cap`); MOVE never
+  skips. The removed arms' YAMLs are in `experiments/r21/removed/`.
+- **Clips on** for `vire` (0x50's diagonal, 0x03), `stalfos-keese-gel` (0x21), `trap-room` (1:0x22) and every
+  overworld family (the wrap). Route rooms that offer a wrap at all (Link at rest on every grid point of the edge
+  zones): 0x77, 0x67, 0x68, 0x58, 0x59, 0x5a, 0x5b, 0x5d, 0x4d, 0x2d, 0x2c, 0x1c, 0x1b, 0x1a, 0x19, 0x18, 0x17, 0x27,
+  0x28, 0x57, 0x56, 0x55, 0x65, 0x64, 0x63 (both edges, on 2-14 rows each); none in 0x5c, 0x4c, 0x3c, 0x3d, 0x0a,
+  0x38, 0x37, 0x48, 0x73, 0x74, 0x45. A wrap ends at the opposite edge, so it helps a W→E or E→W crossing: the entry
+  spot itself offers it in 0x5a, 0x5b, 0x64 (W→E) and 0x19, 0x18, 0x57, 0x64 (E→W); 0x59, 0x1b and 0x56 have wrap
+  rows elsewhere on the entry edge (a row change first); 0x5c has none. A step that enters N or S and leaves W or E
+  (0x67, 0x58, 0x4d, 0x2d, 0x1c, 0x27, 0x65) gains only when Link is near the opposite edge.
+- **The ladder clip** (`zelda-asm/mechanics.md` "Ladder clip"; `docs/architecture.md` "Grid-point skip"): a third
+  skip kind for dungeons, offered while Link holds the ladder where water two (up) or two to three (left, right,
+  down) squares wide stops the plain ladder, with land beyond; the macro relays a second ladder where needed and puts
+  the last one away. The MOVE mask models a laid ladder. Every offer in Dungeon 4 completes in the game (0x21, 0x20,
+  a few in 0x31); hits abort it and Link can always go on. The overworld ladder clip (0x5f, 0x4f) is not built.
+- **The route shortcut** (Lee): `d2first` goes 0x32 → 0x31 (E → N, its locked door, key 2) → 0x21 (S → N: onto the
+  island, `CLIP N` to Y `$55`, a step down, BOMB N from (`$78`, `$5D`); from `$55` the bomb is spent and the wall
+  stays shut) → 0x11, instead of 0x31 W → 0x30 N → 0x20 E → 0x21 from W. Two room entries fewer, the same 2 keys
+  (0x30 E, 0x31 N) and 2 bombs (`bomb_reserve: 2`). The route step by actions: 419 frames, 10 actions, the scroll into
+  0x11 included (`crates/env/tests/clips.rs`). States: `4_30e_*`, `4_20s_*`, `4_21w_*` deleted; `4_21s_*` new;
+  `4_11s_*` to `4_03s_*` built again from `4_31e_*` (`docs/routes/d4.md` "Start states"; the explorer now plays each
+  step with its family's `clips:` switch). Needs the retrain: stalfos-keese-gel has never seen 0x21 from S.
+- **Curricula** (`scripts/experiments/r21_states_curricula.sh curricula`; `trajectories/` is gitignored): explored
+  again for vire `4_31e_*` (now N), `4_12w_*`, `4_03s_*` and `4_50e_*`, trap-room `4_11s_*`, `1_22e_*` and `1_22c_*`,
+  new for stalfos-keese-gel `4_21s_*` (62-84 actions, 8-17 thousand env steps, each through `CLIP N`); the rest
+  copied from round 20's. With clips on, every 1:0x22 track (`1_22e_*`, `1_22c_*`) and `4_50e_0`/`_1` clip;
+  `4_50e_2` walks round. stalfos-keese-gel keeps no curriculum (round 20 learned 0x21's wall without one); its
+  tracks are ready for `curriculum: {enabled: true}` if the retrain fails that room.
+
+## 2026-11-12/13 — The doorway attack mask as the game does it; two reward fixes from round 21
+
+- **Asked for:** round 20's doorway fix (`c222323`, 2026-11-12 "Doorway attacks") cost the old D2 models 82.1% →
+  68.6% on the D2 segment, and its bounds were one pixel too tight (`backlog.md`, the doorway regression): find the
+  game's rule, fix it, measure what the too-tight mask cost; and two reward oddities of the round 21 gauntlet
+  (`round21-gauntlet.md` Observations 1-2).
+- **The game** (traced in zcore on the N door of 1:0x33, S of 1:0x53, W of 1:0x44, E of 1:0x72 and 4:0x11's open S
+  bomb wall; `zelda-asm/mechanics.md` "Doorway movement"): Link turns sideways only on a room position (X $20..$D0,
+  Y $5D..$BD); while `DoorwayDir` ($53) is set his input is forced onto the axis he faces. `DoorwayDir` alone is not
+  the rule: it is set on a room position (the E door's floor spot X $D0 reached facing E, whose door is touched
+  from $CF; a room's entry spot on the first frame) and clear in a doorway (4:0x11: one frame of S from the entry
+  spot puts Link on Y $BF with it clear, since the room bound is skipped on the frame it is still set). The
+  executor's facing write then breaks the game: in a doorway it pushes Link 1-2 px sideways into the door frame;
+  from 4:0x11's Y $BF its walk ahead onto the grid point passes the bomb wall and the written facing steers the
+  room change E into 0x12 (round 20's wall walk). The room's edge row and column (Y $5D, X $20) turn normally.
+- **Built** (`GameView::attack_directions`, `compute_action_mask`'s own `DoorwayDir` filter removed): an attack
+  across a doorway's axis is masked iff the executor's turn point (Link's position on his line's grid, else the
+  next grid point ahead along his facing, where `run_attack` turns him) is outside the room, or Link stands on it
+  with `DoorwayDir` set and the game's forced step ahead leaves the room. `doorway_turns_match_the_game`
+  (`crates/zelda/tests/zcore_session.rs`) checks every position walked in and out on all five doors: offered iff
+  the game turns Link on a room position and the executor's turn leaves him on one. **Superseded on the merge with
+  `moves`** (next entry, "Attacks by buttons"): the mask is the buttons' (`attack::plan`) and this position rule is
+  gone; the test keeps its game half (offered iff holding the direction turns Link on a room position, every spot on
+  all five doors) and checks the button-played SWORD leaves him facing that way in the room. 4:0x11's bomb wall has
+  no spot deep enough for the game to refuse.
+- **Measured** on main's round 20 models with only this fix (branch `doorfix`): goriya `r68-clear5e` (sample, seed
+  0, 100 per state) 2:0x1e 92.0%, 2:0x5e 86.3%, 1:0x44 99.3%, exactly its numbers before `c222323` (2:0x1e
+  identical in every field); the D2 segment (1000 runs, act per model) 82.7% against 82.1% (round 19) and 68.6%
+  (round 20). The whole regression was the one-pixel error; closing the wall walk cost nothing measurable.
+- **Rewards:** `CLIP` is exempt from `penalty-attack-miss` like MOVE, WAIT and BOMB. PBRS pays from the first step
+  that moves Link: `critique_movement`'s baseline tile started unset at an episode's start and after a room change
+  or a hit, and once set it always equalled the previous state's tile, so the step now measures from that tile;
+  the room-changing or damaging step itself stays unshaped (no cross-room distance, no credit for knockback).
+  Sound for every family: the wavefront is the previous state's, in the same room; doorway tiles outside it pay
+  nothing as before.
+- **Version:** part of round 21's one COMPAT bump (1.4.1.0, entry "Round 21: one change set"); alone, both would
+  be a REV bump (reward and mask changes).
+
+## 2026-11-12 — Attacks by buttons: no facing or selected-item writes (round 21, movement cleanup)
+
+- **What changed:** the executor no longer writes Link's facing (`$98`) to aim an attack nor the selected B item
+  (`$656`) to use one (backlog "Fewer writes to memory", Lee, Nov 12; round 21 decision 3, planned as round 22 and
+  folded in). An attack is the button sequence a player presses (`crates/zelda/src/attack.rs`, `submenu.rs`;
+  architecture.md "Attacks by buttons"), and the mask offers exactly the strikes those buttons can make from where
+  Link stands (`GameView::attack_directions(kind)` = `attack::plan`); the round 20 position rule (Link_BorderBounds
+  ranges per strike direction, "in a doorway" by position, the `DoorwayDir` `across` filter) is gone. **This
+  supersedes** round 20's doorway mask (2026-11-12 "Dungeon 4 joins d2first", "Doorway attacks") and its one-pixel
+  correction (the entry above).
+- **Why:** the facing write was the cause of round 20's wall walk (round20.md §2): the game moves Link along `$98`
+  without a tile test between grid points, so a written sideways facing in 4:0x11's S doorway walked him through
+  the wall into 0x12 (`BOMB E`). Round 20 masked the symptom; with no write the game turns Link only by its own
+  rules and the walk can't happen (`objectives::no_sideways_attack_in_a_doorway` plays every sideways strike at every
+  spot of a walk out through 4:0x11's and 1:0x73's S doorways: Link stays in the room). The item write made combat
+  easier than the game: any B item at once, for free.
+- **The input sequences** (turn frames before the press; traced in `crates/zelda/tests/attacks.rs`):
+  - Sword on a grid point: direction+A on one frame (A is read before the direction rules turn Link, and the sword
+    takes his facing every frame): 0, no step. The border band tested is the facing Link has when A is pressed.
+  - Sword off the grid across the strike: hold the direction; the game walks Link on to the grid point or back to
+    the one he left (asm:Link_ModifyDirOnGridLine), then direction+A: 1-3 (4 where a lag frame repeats one).
+  - Bomb, arrow (they take the facing when B is read): one frame of the direction (Link turns; 1-2 px step if the
+    way is open), then B: 1 (+1-3 off the grid).
+  - Boomerang: direction+B on one frame, diagonals too: 0.
+  - The facing's border band drops the button: turn first, +1; where the strike's own facing is in the band, refused
+    (only a MOVE out would do).
+  - Dungeon doorway (`DoorwayDir` set): facing into the room, the held sideways direction walks Link onto the room's
+    edge, where he turns (up to ~22); facing out of the room, refused (the forced step would take him through the
+    door; the buttons can't do it either).
+  - Held by a Like-Like or knocked back: only the facing. Input that would leave the room (cave edge, cellar stairs,
+    screen edge on a turn, a door it would unlock or pass) is refused.
+  - A returning boomerang caught during the turn puts Link in the catch pose, in which the game ignores A and B
+    (asm:Link_HandleInput): the executor waits it out (at most 32 frames) before pressing. Found when the rewritten
+    F182 test (`every_legal_attack_starts_its_weapon_*`) saw a legal `BOMB N` place nothing in 3:0x49 and 3:0x4d.
+- **The sub-screen:** a BOMB, BOOMERANG or ARROW whose item is not selected opens the item sub-screen (START, 64 frames
+  in a dungeon / 65 overworld to the first active frame, one cursor step per frame, START, 59 frames out): 123 + steps
+  frames in a dungeon, 124 + steps overworld (1 step between boomerang and bombs, 2 to the arrow). The game is paused
+  throughout (only the random numbers, the frame counter and sound run): nothing moves and Link can't be hit. So those
+  frames don't count against the action (Lee's decision 3, entry "Round 21: one change set"): `Change.menu_frames`,
+  outside `Change.frames`. Discounting (`StepInfo.frames`, the pool's rollout rows, `rollout_buffer.py`), the frame
+  penalty, the observation's history, heart timers and linger don't see them; every total of frames played does
+  (`episode_frames`, visits, chain rooms and runs, the pool's emulated frames, replays;
+  `tests/native/test_menu_frames.py`). The game selects a lone B item by itself (measured: bombs drawn into a goriya
+  state with nothing selected are selected two frames later), so the sub-screen is paid only by a switch between two
+  held B items.
+- **Kept:** start-state RAM randomisation (RNG bytes, spawn cycle, edge cell, fresh room flags,
+  `ram_randomization`), the chain's RNG redraw at a checkpoint, the cheat ledger (bombs, keys, rupees a room needs),
+  the look-ahead's pokes (inside a snapshot that is restored; they never reach the played game) and `perturb_rng`
+  (search only). No other RAM write happens during play.
+- **Checked in the game:** `TRIFORCE_ATTACK_SCAN=15` (ten states, walks through their doorways and a random walk):
+  5,760 strikes, every offered one struck that way with no memory write and no room change; the refused ones the
+  buttons can make are all `Band` (148: the strike's own facing in a border band at a doorway's entry spot or the
+  screen edge, where only a MOVE out would do). The explorer still solves goriya's 1_44w_0 (149 steps, 17 sword or
+  beam strikes and a bomb).
+- **Cost** (a throwaway measurement: the old executor replayed with its `$98` write against `Session::act`, over the
+  start states of goriya (15) and ow-moblin (30) and 30 random-walk positions each). SWORD, mean frames of the
+  attack itself (`control_frames`):
+
+  | Family, positions | Direction | n | Old | New | Slower / faster |
+  |---|---|---|---|---|---|
+  | goriya, start | N, S | 3 each | 16.00 | 16.00 | 0 / 0 |
+  | goriya, walk | E, W | 246 each | 16.76 | 16.42 | 0 / 31 |
+  | goriya, walk | N, S | 188 each | 17.21 | 16.69 | 0 / 36 |
+  | ow-moblin, start | all | 60 | 16.00 | 17.00 | 60 / 0 |
+  | ow-moblin, walk | E, W | 667 each | 17.11-17.13 | 16.74-16.76 | 12 / 89 |
+  | ow-moblin, walk | N, S | 686 each | 16.97 | 16.66 | 19 / 80-81 |
+
+  Off the grid the game's own turn back to the nearer grid point beats the old walk on to the next one; at the
+  overworld entry spots (on the screen edge) the facing's band drops A, so every strike there turns first (+1).
+  Walk positions' turn frames: goriya 0: 600, 1: 112, 2: 114, 3: 42; ow-moblin 0: 1836, 1: 356, 2: 336, 3: 158,
+  4: 20. The mask, over (position, direction) pairs at the walk positions (direction rule only):
+
+  | Family | Kind | Old offered | New offered | Old offers now refused | New offers the old refused |
+  |---|---|---|---|---|---|
+  | goriya | SWORD | 868 | 1046 | 0 | 178 (17.0%) |
+  | goriya | BOMB, ARROW | 835 | 987 | 26 (3.1%) | 178 (18.0%) |
+  | goriya | BOOMERANG | 1557 | 2080 | 0 | 523 (25.1%) |
+  | ow-moblin | SWORD | 2706 | 3054 | 0 | 348 (11.4%) |
+  | ow-moblin | BOMB, ARROW | 2277 | 2254 | 31 (1.4%) | 8 (0.4%) |
+  | ow-moblin | BOOMERANG | 4747 | 5979 | 0 | 1232 (20.6%) |
+
+  At the start states goriya gains 6 SWORD, 6 BOOMERANG and 6 B-item offers and loses 3 B-item ones; ow-moblin's are
+  unchanged. Every old offer refused now is a `Band` refusal (the turn before B carries Link into the strike's band,
+  or a dungeon's outer band drops the turn's input): only a MOVE out would make it. The new offers: in goriya 168 of
+  178 per kind (BOOMERANG 448 of 523; all 6 at the start) were refused by the old doorway rule (by position, a pixel
+  too strict, and blanket on entry spots facing into the room), the rest and all of ow-moblin's by the old band
+  ranges, which tested the strike's direction where the game tests Link's facing when A (or the boomerang's B) is
+  pressed.
+- **Who pays the sub-screen:** goriya's states hold bombs only (5 of 15; 6 a bow without arrows; no boomerang), so
+  a goriya BOMB never does. ow-moblin: 8 of 30 states hold the boomerang and bombs with the boomerang selected, 4 the
+  boomerang alone; its bombs are `tenth`, so the 10th kill's BOMB pays 125 frames and the next BOOMERANG 125 again.
+  No route state holds arrows, so ARROW is never legal yet. Dungeon 3 and 4 states hold both with the boomerang
+  selected: a fight alternating them (3:0x5b, 0x59, 0x4b; 8 B actions) costs 12-14 counted frames per action and
+  124 paused frames per switch: 868 paused frames against 219-328 counted (waits included), three to four times the
+  fight's game time in real time.
+- **The retrain:** every model is retrained (round 21 is one COMPAT bump). Expect sword strikes as fast or faster
+  off the grid, one frame slower from the overworld edges, bombs one turn frame (and a 1-2 px step) slower when Link
+  faces elsewhere, no sideways attack deep in a doorway facing out, new sideways strikes on the room's edge rows,
+  more boomerang throws, and a B-item switch that is free to the critic but costs about 2 s of real time in chains
+  and replays.
+- **The gate before the merge** (`docs/experiments/round21-gate.md`; goriya with two seeds, darknut and ow-moblin,
+  from scratch on the old executor and on this one): no blocker. The same overall success, hearts and training speed;
+  no avoidance of B items; sub-screen frames add 4% to darknut rooms' emulated frames. One cost on both goriya seeds:
+  2:0x1e by argmax −5.5 points (by sample −1.7), confounded by the reward fixes of `e1fea65` that only the old build
+  had. Kept; the merged code has both.
+
+## 2026-11-13 — Round 21 merged on `clips`: the clip design, attacks by buttons, the ladder clip
+
+- **Merged** into `clips`: `moves` (attacks by buttons), `ladder` (the CLIP kind as the one design, the ladder clip,
+  Dungeon 4's shortcut, its states) and `clips-run` (the 4:0x50 experiment, its YAMLs on the `clips:` switch). No
+  further version or schema bump: the round is 1.4.1.0 (action schema 2, observation schema 4).
+- **Reconciled:** the attack mask is `moves`' (`GameView::attack_directions(kind)` = `attack::plan`,
+  `compute_action_mask` without a `DoorwayDir` filter); the position rule of the doorway-mask entry (2026-11-12/13) and
+  its turn point are gone, its test `doorway_turns_match_the_game` keeps the game half and checks the button-played
+  SWORD instead of the facing write (4:0x11's bomb wall has no spot deep enough for the game to refuse a turn).
+  `Executor::execute`: `ladder`'s CLIP arm (`ActionKind::Clip`, `skip_target`) beside `moves`' `run_attack` returning
+  the sub-screen frames; `FrameWatch.ladder` is used by MOVE's stall check only. The CLIP attack-miss exemption and the
+  first-step PBRS stay.
+- **Two models of a laid ladder, kept apart:** `attack::step` predicts one frame of input for the turn before an
+  attack, `GameView::can_link_move` (`ladder_move`, `lays_ladder`) whether a MOVE is legal; they answer different
+  questions (a sideways press on the ladder goes on along it: movement for the first, an illegal MOVE for the
+  second), so they share no code. `the_ladder_models_agree_on_the_ladder_clip_traces`
+  (`crates/zelda/tests/attacks.rs`) checks both against the game on every frame of 4:0x21's ladder clips where Link
+  is on the laid ladder (N and S from 11 columns, W and E on 3 rows: 773 frames): each one-frame prediction is the
+  game's, and on the grid each MOVE is legal iff holding it moves Link that way (356 checks). The upward case E
+  that `attack::step` leaves unmodelled never occurs there.
+- **Fixed: CLIP in the catch pose.** The 4:0x50 experiment saw `CLIP N` abort `stalled` when a returning boomerang
+  was caught during the macro (`$AC` `$2x`, which zeroes Link's move: asm:Walker_Move@SetMovingDir). The macro now
+  presses nothing while Link's state is not 0 (at most `MAX_POSE_FRAMES`, outside the decision table and the
+  stand-still count), as `run_attack` does; CLIP stays masked while the pose is on (`skip_target`).
+  `a_boomerang_caught_around_a_clip` stalled before the fix (the wrap W, a catch 4 frames into the macro); now a
+  catch 1-4 frames into the macro completes every time (20 of 20) and in the pose CLIP is refused.
+- **Interactions checked in the game** (`crates/zelda/tests/attacks.rs`, `crates/env/tests/clips.rs`): at the end
+  of every clip (wrap W/E at X `$F0`/`$00`, block clip 8 px into 1:0x22's and 4:0x50's blocks, ladder clip at Y `$55`
+  in 4:0x21) and 1 or 3 frames of any direction after it, every offered attack is struck the way asked by buttons
+  alone and every refused one is one the buttons can't make but by walking out of a border band first (1,180
+  strikes; 40 such `Band` refusals); the same holds, with the MOVE mask, on every frame a clip
+  can be cut short (243 frames, 199 of them off the grid). A CLIP right after an attack (the sword out, the catch
+  pose) is refused. A BOMB with the boomerang selected at each clip's end opens the sub-screen (`menu_frames` over
+  100), places the bomb the way asked and writes no memory. BOMB N at the ladder clip's end places the bomb at Y
+  `$45`, `$18` from the wall's hotspot, so the wall stays shut; from (`$78`, `$5D`) it opens and MOVE N reaches
+  0x11. On the route step 0x21 S → N with the boomerang selected, the BOMB's sub-screen frames and the clip both
+  reach the terminal info (`episode_frames` = `frames` + `menu_frames`, `clips.done` 1). The explorer solves goriya
+  `1_44w_0` (149 steps), trap-room `1_22e_0` with clips (41 steps, one `CLIP S`) and stalfos-keese-gel `4_21s_0`
+  (71 steps, `CLIP N`).
+- **States and curricula:** `entry_states audit`: 364 states, 0 problems. All 15 rebuilt Dungeon 4 states and 50
+  older ones load to a playable frame and play. Curricula store a state per step and the curriculum starts
+  episodes from those states (`curriculum.rs` `load_tracks` reads only `NNNN.state`; `trajectory.json`'s actions
+  are a record, and best-of-N demonstrations come from live runs): every one of the 3,435 states of the 45 tracks
+  of `ladder`'s explore loads in play. Their actions no longer replay (explored with the facing writes): from
+  `0000.state` 13 of 45 tracks still leave the room with the merged executor against 38 with `ladder`'s own (in the
+  7 others `Game`, which has no cheat ledger, masks a BOMB), Link leaving the stored path 4-56 steps in. No track
+  depends on replaying them; re-exploring under the new executor only refreshes the record.
+
+## 2026-11-13 — The r71 retrain: act modes, darknut on sample; room statistics, batched and niced evaluations
+
+- **Act mode per family, on evidence** (`docs/experiments/round21.md` §7-§8): success first, then hearts (within
+  about 0.5 points hearts decide), argmax avoided where it loops more. Argmax: the nine overworld families, moldorm,
+  wallmaster, trap-room, equipment-room, boss-manhandla, boss-gleeok. Sample: goriya, d2-rope, boss-dodongo,
+  stalfos-keese-gel, boss-aquamentus, zol, vire, like-like, darknut.
+- **darknut plays sample.** Its argmax won the single room (98.3% −0.36 against 97.8% −0.39) but ended 180 of 1000
+  D3-segment runs `stuck` in 3:0x59: the D3 start state's bombs are within the reserve of 5, so bombs are masked
+  and argmax loops (round 19's finding again). Sample: 24 stuck, D3 arrivals 46.5% against 41.0%. In the full route
+  (Link above the reserve) the two are equal there. The real fix, a darknut trained more often at or below the
+  reserve, is in the backlog.
+- **stalfos-keese-gel needs no curriculum for 4:0x21:** from scratch without one it wins the room from the S door
+  100%, ladder clip included; its `4_21s` tracks stay unused.
+- **Room statistics by scope** (`triforce room-stats`, `zelda-map.py`): the route is cut at the dungeon exits, and
+  a segment's runs are counted up to their first entry into the next segment's start step (the chain files play
+  on to the route's end), death rates per run started on the segment.
+- **Evaluations are batched:** several evaluations or the chains of a tag go through `triforce eval-batch NAME` as
+  one log folder and one GUI group, not as separate commands; `r56_chains.sh` is a batch.
+- **Nice 15 for training and evaluation only:** `train_round.py`, `triforce train|evaluate|eval-chain|eval-batch`
+  lower their own CPU priority (`--nice`, `$TRIFORCE_NICE`; children inherit it); play and replay tools keep
+  normal priority.

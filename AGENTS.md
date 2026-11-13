@@ -4,25 +4,42 @@ Read this first, then `README.md` (setup, commands), `docs/architecture.md` (mod
 `docs/experiments/round*.md` (start with its Summary) plus `docs/experiments/backlog.md` (the experiment backlog,
 called `todo.md` before Nov 8; where the work stands and what to try next, in order).
 
-## Where things stand (Nov 12)
+## Where things stand (Nov 13)
 
-- **Now (Nov 12, round 20, 1.4.0.0):** the emulator (`crates/zcore`), game, env and pool are Rust and Python drives
+- **Now (Nov 13, round 21, 1.4.1.0):** the emulator (`crates/zcore`), game, env and pool are Rust and Python drives
   them through `triforce._native`; inference runs in Rust too (`docs/rust-actor.md`). `d2first` is the only trained
   route (`docs/routes/d2first.md`, `docs/routes/d3.md`, `docs/routes/d4.md`): game start → Dungeon 2 → the 0x2c
   heart cave → the white sword → Dungeon 1 (with the bow detour) → Dungeon 3 (the raft, Manhandla) → by raft to
-  Dungeon 4 (the ladder, Gleeok), ending on the D4 triforce. Round 20 (`docs/experiments/round20.md`, decisions
-  2026-11-12) merged Dungeon 4 into the route, closed three engine gaps (the ladder crosses one-square water,
-  Gleeok's heads are observed and only head damage pays, uncounted kills reset the stall penalty), masked sideways
-  attacks in underworld doorways (the game can't do them; the executor's turn let Link walk through a wall), and
-  trained vire, like-like, boss-gleeok (start health [0.5, max], no PBRS), ow-peahat and the D4 rooms of the old
-  families. 1000 runs per segment: D2 68.6%, after D2 83.5%, D1 96.7%, after D1 100%, D3 38.6%, after D3 99.8%,
-  D4 21.1%; from the start to Dungeon 3 26.7%, to the D4 triforce 1.8%. **The doorway mask costs every model
-  trained before it** (D2 82.1% → 68.6%, round20.md §5): Lee (Nov 12) has a full retrain coming. Act mode per
-  model (`<run dir>/act`, bound to the checkpoint's sha1). Measure chains with 1000 runs per segment
-  (`RUNS=1000 scripts/experiments/r56_chains.sh`). Next (backlog "Next projects"): the retrain under the doorway
-  mask, wallmaster heart gathering, goriya heart loss, fewer writes to memory; round 20 left Gleeok at low health
-  (Link arrives with 2.1 hearts), D4's bombs and 0x12/0x30 deaths open. Every new checkpoint needs its act mode
-  re-measured, in single rooms and in chains (argmax is fragile per checkpoint).
+  Dungeon 4 (the ladder, the ladder clip off 0x21's island, Gleeok), ending on the D4 triforce. The actions are
+  MOVE, WAIT, SWORD, BEAMS, BOMB, BOOMERANG, ARROW and, since round 21, `CLIP <N|S|W|E>`: the speedrunners'
+  grid-point skip (the overworld screen wrap W/E, the dungeon block clip N/S, the dungeon ladder clip;
+  `zelda-asm/mechanics.md`), legal only where a skip is available, played by the executor as a macro
+  (`zelda::clips`), on per family with `clips: true` (vire, stalfos-keese-gel, trap-room and the overworld
+  families); the path search treats block and ladder clips as jumps. Attacks are played by buttons: the executor
+  writes neither Link's facing nor the selected item, a B item that isn't selected is chosen on the item sub-screen
+  (`menu_frames`, left out of the action's frames), and the attack mask is what the buttons can do (`attack::plan`).
+  Round 21 (`docs/experiments/round21.md`; decisions 2026-11-12 "Round 21: one change set, one retrain", "One clip
+  design", "Attacks by buttons", 2026-11-12/13 the doorway mask, 2026-11-13 "Round 21 merged", "The r71 retrain")
+  chose the CLIP kind by experiment (`round21-gauntlet.md`, `round21-trap-room.md`, `round21-vire-50.md`), found
+  that round 20's D2 regression was a one-pixel doorway-mask error (D2 82.7% with only that fixed, round 20 68.6%),
+  and retrained every family from scratch (`r71`, all 24 promoted; action schema 2, observation schema 4, no model
+  trained before 1.4.1.0 loads). Chains, 1000 runs per segment, the final team (`r71-1k-dks`): D2 85.6%, after D2
+  88.6%, D1 99.1%, after D1 99.4%, D3 46.5%, after D3 100%, D4 56.4%; from the start to Dungeon 3 56.7%,
+  to the D4 triforce 12.8% (15.4% in `r71-1k` with darknut on argmax: within noise; round 20: D2 68.6%, D3 38.6%,
+  D4 21.1%, full 1.8%). Promoted runs and the runs they replaced: round21.md §11. Act mode per model (`<run
+  dir>/act`, bound to the checkpoint's sha1): argmax for the nine overworld families, moldorm, wallmaster,
+  trap-room, equipment-room, boss-manhandla and boss-gleeok; sample for goriya, d2-rope, boss-dodongo,
+  stalfos-keese-gel, boss-aquamentus, zol, vire, like-like and darknut (argmax loops in 3:0x59 when bombs are masked
+  at the reserve). Measure chains with 1000 runs per segment as one batch: `RUNS=1000 ACT=model TAG=<tag>
+  scripts/experiments/r56_chains.sh` (`triforce eval-batch TAG --chains TAG`: the eight segments into
+  `target/r56-chains/<TAG>-<segment>.jsonl`, then the yardstick and `<TAG>-room-stats.json`). Tags are
+  `<run prefix>-1k` (`r71-1k`); a variant team adds a suffix (`r71-1k-dks`, darknut sampling) and may measure only
+  some segments (`SEGMENTS=...`), the rest linked from the base tag. Next (backlog "Next projects", by what the
+  chains lose): Dungeon 3 (Manhandla 132 deaths per 1000 D3 runs, 3:0x5b 126, 3:0x69 87, darknut 3:0x59 86 and 24
+  stuck), Gleeok below 3.5 hearts (245 deaths per 1000 D4 runs), 4:0x12 (95), goriya 2:0x1e (57 per 1000 D2 runs),
+  the bombs stalfos-keese-gel wastes in 4:0x21 (3.8 per visit, one needed), wallmaster heart gathering, goriya heart
+  loss. Every new checkpoint needs its act mode re-measured, in single rooms and in chains (argmax is fragile per
+  checkpoint).
 - **The repository (Nov 12):** public on GitHub, `DarkAutumn/triforce`. `main` is this project (v3), developed as
   `triforce2` until Nov 12 and merged in with its whole history (commit hashes cited in the docs resolve). The two
   earlier Python versions are on `v1-original-design` (stable-retro and stable-baselines3) and `v2-stable-retro`
@@ -41,13 +58,14 @@ called `todo.md` before Nov 8; where the work stands and what to try next, in or
   the golden path (`--golden`), and `play-zelda.py` playing replays from queues (`crates/theater`). With the
   r61–r63 team the golden path from power on to the D3 triforce took 15–19 runs and 22 s on 8 games
   (`corpus/replays/v0-golden.tfreplay`, 61,551 frames).
-- **Dungeon 4 (scouted Nov 11, trained Nov 12; `docs/routes/d4.md`):** all 20 rooms and the ladder cellar are in
-  `game.yaml`; `d2first` steps 98–122 go by raft from 0x55 to the island 0x45, take the keys of 0x51 and 0x40, the
-  ladder under the Breakfast Room 4:0x32, back W to 0x30, N across its water on the ladder, through two bomb walls
-  (0x21, 0x11; `bomb_reserve: 2`) to Gleeok and the triforce. Lee (Nov 12): the route must enter 0x21 from W
-  (0x30 – 0x20 – 0x21); 0x31 N lands on 0x21's island, which only a ladder clip (another agent's work) leaves.
-  routes.yaml keeps `{extends: <route>, steps: [...]}` for scouting the next dungeon. game.yaml rooms can carry a
-  `name:` (the Breakfast Room).
+- **Dungeon 4 (scouted Nov 11, trained Nov 12, the shortcut Nov 12; `docs/routes/d4.md`):** all 20 rooms and the
+  ladder cellar are in `game.yaml`; `d2first` steps 98–120 go by raft from 0x55 to the island 0x45, take the keys of
+  0x51 and 0x40, the ladder under the Breakfast Room 4:0x32, back W to 0x31 and N through its locked door onto
+  0x21's island, off it by the ladder clip (round 21, `CLIP N`, then one step down: from the clip's end a bomb
+  doesn't open the wall), through two bomb walls (0x21, 0x11; `bomb_reserve: 2`) to Gleeok and the triforce. Before
+  round 21 the route went 0x31 W – 0x30 N – 0x20 E – 0x21; 0x20 stays tagged `vire` but has no start state
+  (`4_30e_*`, `4_20s_*`, `4_21w_*` are gone, `4_21s_*` new). routes.yaml keeps `{extends: <route>, steps: [...]}`
+  for scouting the next dungeon. game.yaml rooms can carry a `name:` (the Breakfast Room).
 - **Long jobs:** check a build/explore/chain hunt every couple of hours; 12 hours on one task is a hard stop.
 - Lee's experiment mode stands: keep the omp todo updated (Lee's numbered phases, e.g. I./II.), reconcile it
   with `backlog.md` between experiments, log every result, check off completed backlog entries, commit each
@@ -59,8 +77,9 @@ called `todo.md` before Nov 8; where the work stands and what to try next, in or
 
 Specialist PPO models (one per room family) that carry the `d2first` chain (`triforce/routes.yaml`) from the game
 start through Dungeon 2, the 0x2c heart cave, the white sword and Dungeon 1 (the bow) to Dungeon 3 (the raft,
-Manhandla), then by raft to Dungeon 4 (the ladder, Gleeok) and its triforce (the route ends on taking it). Lee owns
-the direction; the standing invitation is to come up with ideas, test them, keep what helps, and log everything.
+Manhandla), then by raft to Dungeon 4 (the ladder, the ladder clip off 0x21's island, Gleeok) and its triforce (the
+route ends on taking it). Lee owns the direction; the standing invitation is to come up with ideas, test them, keep
+what helps, and log everything.
 
 ## Lee's standing rules
 
@@ -89,7 +108,8 @@ the direction; the standing invitation is to come up with ideas, test them, keep
   (`env::config::BombUse`, checked every step in training and chains): `free` (goriya, darknut, moldorm, Dodongo,
   Manhandla, vire: bombs as a weapon, above the route's `bomb_reserve`; always in `requires_bombs` rooms), `required`
   (ow-tektite, trap-room, stalfos-keese-gel: their `requires_bombs` rooms, the 0x2c rock wall, D3's bomb wall and
-  D4's 0x21/0x11 walls), `never` (boss-gleeok: only the sword hurts him), `tenth` (the rest:
+  D4's 0x21/0x11 walls; 0x21 from S since round 21: `CLIP N` off the island, one step down, then `BOMB N`),
+  `never` (boss-gleeok: only the sword hurts him), `tenth` (the rest:
   only the 10th damage-free kill, `$50` = 9, whose bomb kill arms a forced drop of 4 bombs; allowed in every mode
   but `never`, below any reserve). routes.yaml `bomb_reserve: 5` from Dungeon 3's entrance (3 for the bomb wall, 2
   for Manhandla), 2 from Dungeon 4's (its two walls); D3's central Darknut room takes its bombs at 4 or fewer.
@@ -107,7 +127,7 @@ the direction; the standing invitation is to come up with ideas, test them, keep
 
 ## Versioning (Lee, Nov 11)
 
-- **One version, `MAJOR.MINOR.COMPAT.REV`, in the `VERSION` file** (now `1.4.0.0`). It is the single source:
+- **One version, `MAJOR.MINOR.COMPAT.REV`, in the `VERSION` file** (now `1.4.1.0`). It is the single source:
   `triforce.__version__` and `_native.VERSION` read it, `pyproject.toml` repeats it and the Cargo workspace version
   is its first three numbers (`tests/test_version.py` checks all of them).
   - `MAJOR` changes only when Lee says so.
@@ -215,12 +235,40 @@ the direction; the standing invitation is to come up with ideas, test them, keep
   runs to the first playable frame) and check `$12 == 5` before capturing. Round 6: a mid-scroll screenshot of
   0x5c looked like a different room.
 - Launch long jobs through the tool's async/background mode; `( cmd & )` from a shell call gets killed.
+- **Evaluations go through the batch runner, as one named group** (Lee, Nov 13): never a string of separate
+  `triforce evaluate` / `eval-chain` calls. `triforce eval-batch NAME ...` (`triforce/eval_batch.py`) lists every
+  evaluation up front in one log folder (`training.json` kind `eval-batch`), runs them one after another (or family
+  evaluations side by side with `--jobs N` within `--parallel` cores) and the training GUI shows one group named
+  NAME with a progress bar per evaluation. The chains of a tag: `triforce eval-batch r71-1k --chains r71-1k --runs
+  1000 --act model` (what `scripts/experiments/r56_chains.sh` runs); every family's promoted run in both act modes:
+  `triforce eval-batch r71-families --families all --acts sample,argmax --jobs 4`; a mixed batch: `triforce
+  eval-batch r71-check --chain 'd3: --from 3_7cs_0 --runs 200' --evaluate 'darknut: --specialist darknut --act
+  argmax'`. A failed entry is marked and the batch goes on (exit 1); SIGTERM marks the rest `interrupted`; running
+  the same batch again skips what is done (an existing chain output, an evaluation file holding the same
+  measurement; `--redo` measures again).
+- **Training and evaluation run at nice 15** (Lee, Nov 13): `scripts/train_round.py`, `triforce train`, `triforce
+  evaluate`, `triforce eval-chain` and `triforce eval-batch` lower their own CPU priority at start (`--nice N`, 0
+  leaves it alone; `$TRIFORCE_NICE` changes the default machine-wide; never raised, recorded in the plan and
+  `run.json`) and what they start inherits it. Play and replay tools (`play-zelda.py`, `zelda-headless.py`,
+  `create-video.py`, `zelda-map.py`, `tf replay`, explore, entry_states) keep normal priority. I/O priority is left
+  alone.
 - **Compare models fairly:** re-evaluate the old model under the *current* yaml (hp distribution, one_room) before
   comparing, and rank by success **and** `mean_health_change` (per-room numbers are in `eval.json` `by_room`). A model
-  that wins 3% more but takes twice the damage loses in a chain.
-- **Chain segments** (20–40 runs each): full `triforce eval-chain --runs 20 --parallel 10` (route `d2first`, the
-  default); Dungeon 2 `--from 2_7ds_0`; after Dungeon 2 `--from 0_3cc_0`; Dungeon 1 `--from 1_73s_0`; after
-  Dungeon 1 `--from 0_37c_0`; Dungeon 3 `--from 3_7cs_0`; after Dungeon 3 `--from 0_74c_0`; Dungeon 4
+  that wins 3% more but takes twice the damage loses in a chain. After a COMPAT bump the old model doesn't load:
+  compare with its own `eval.json`, knowing the code under it differs (round 21).
+- **Every job is in the job registry, and every job has a plan** (Lee, Nov 13; replaces round 21's "start single
+  trainings without `--events`"). Each plan (`train_round.py`, `triforce train|evaluate|eval-chain|eval-batch`,
+  from any worktree or `--logs-dir`) registers itself in `$HOME/.local/state/triforce/jobs/` (`$XDG_STATE_HOME`;
+  `$TRIFORCE_JOBS_DIR` overrides; `triforce/jobs.py`) with its folder, checkout, branch and commit, and marks the
+  entry when it ends, so `training-gui.py`'s [currently running] lists every job on the machine with its checkout,
+  and those that ended in the last 24 hours under "finished". `--events FILE` into a folder without a
+  `training.json` now writes a plan there (a driver's folder with a plan keeps owning the stream). Still invisible:
+  a job that writes neither (`--no-log`), or a second `--events` job into a folder whose plan is someone else's.
+- **Chain segments** (20–40 runs each; several at once go in one batch: `triforce eval-batch NAME --chain 'd2:
+  --from 2_7ds_0 --runs 40' --chain ...`, or all eight with `--chains TAG`): full `triforce eval-chain --runs 20
+  --parallel 10` (route `d2first`, the default); Dungeon 2 `--from 2_7ds_0`; after Dungeon 2 `--from 0_3cc_0`;
+  Dungeon 1 `--from 1_73s_0`; after Dungeon 1 `--from 0_37c_0`; Dungeon 3 `--from 3_7cs_0`; after Dungeon 3
+  `--from 0_74c_0`; Dungeon 4
   `--from 4_71s_0`. `--from`/`--stop-at` are checked before any run
   (`--stop-at` must be a route room after the start step, or `step:N`, a later route step, reached only by the
   route's own exit: `step:24` is back on the overworld with Dungeon 2's triforce; exit 2 otherwise). `--power-on`

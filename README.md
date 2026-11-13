@@ -1,8 +1,9 @@
 # Triforce: a deep learning agent for The Legend of Zelda (NES)
 
 Triforce trains reinforcement learning agents to play *The Legend of Zelda* on the NES. The agents play from the
-start of the game through Dungeon 2, go get the white sword, clear Dungeon 1, and finish on the triforce piece at
-the end of Dungeon 3, with a few detours along the way (a heart container, the bow, the raft).
+start of the game through Dungeon 2, go get the white sword, clear Dungeon 1 and Dungeon 3, and finish on the
+triforce piece at the end of Dungeon 4, with a few detours along the way (a heart container, the bow, the raft, the
+ladder).
 
 ![Six runs by the trained models, played back with play-zelda.py](docs/images/play-zelda.png)
 
@@ -10,25 +11,31 @@ the end of Dungeon 3, with a few detours along the way (a heart container, the b
 
 - **No pixels.** The networks never see the screen. Every observation is built from the game's RAM: Link, the
   enemies, projectiles and items, the room's tiles, and a pointer to the current objective.
-- **One model per kind of room.** There are 20 specialist PPO models, grouped by the enemies they face (Goriyas,
+- **One model per kind of room.** There are 24 specialist PPO models, grouped by the enemies they face (Goriyas,
   Darknuts, the Moldorm, each boss, and so on). A runner follows a fixed route through the game and hands each
   room to its specialist.
-- **Actions that mean something.** Each action is a short move (eight directions), a sword swing or an item, and
-  the agent only acts when the game would actually listen. The action mask offers only what the
-  game would really do at that moment, so the model never wastes a step on a sword swing the game would ignore.
+- **Actions that mean something.** Each action is a short move (eight directions), a sword swing, an item, or a
+  speedrunner's clip (the screen wrap, a clip into a block, a ladder clip over water), and the agent only acts when
+  the game would actually listen. The action mask offers only what the game would really do at that moment, so the
+  model never wastes a step on a sword swing the game would ignore. Every action is played with the controller
+  alone, as a player would press it.
 - **A fast emulator in Rust.** The NES emulator (`crates/zcore`, cut down from TetaNES), the game model, the
   environments and the policy's forward pass are all Rust. Python handles PPO training, evaluation and the tools,
   and talks to the game through the `triforce._native` extension module.
 
 ## How well it plays
 
-Out of 1,000 runs from the start of the game with the current team:
+Out of 1,000 runs from the start of the game with the current team (round 21, `docs/experiments/round21.md` §8):
 
 | Link reaches | Runs |
 |---|---:|
-| Dungeon 1 (after Dungeon 2 and the white sword) | 55% |
-| Dungeon 3 | 36% |
-| The Dungeon 3 triforce | 10% |
+| Dungeon 1 (after Dungeon 2 and the white sword) | 76% |
+| Dungeon 3 | 57% |
+| The Dungeon 3 triforce | 25% |
+| The Dungeon 4 triforce (the end of the route) | 13% |
+
+The last figure is noisy: a second 1,000-run measurement, differing only in how one model picks its actions in
+Dungeon 3, gave 15%.
 
 Every round of training is written up in `docs/experiments/` (start with the newest `round*.md`), and
 `docs/experiments/backlog.md` has what's next.
@@ -80,13 +87,13 @@ cargo test --release --workspace --features zelda/zcore        # Rust tests (~1 
 .venv/bin/python -m triforce.explore --specialist ow-zora --parallel 16   # Go-Explore: trajectories/ow-zora
 .venv/bin/python -m triforce.train --specialist ow-zora --parallel 16   # curriculum: on in ow-zora.yaml
 .venv/bin/python scripts/train_round.py --round round1          # train + evaluate every specialist (promotes only with --promote)
-uv run training-gui.py                                          # live training monitor (newest logs/ folder)
+uv run training-gui.py                                          # live monitor: every running training/evaluation on the machine, any worktree (job registry, $TRIFORCE_JOBS_DIR), else the newest logs/ folder
 .venv/bin/python play-zelda.py 4x3                               # watch replays of the promoted models' runs as they are simulated: the best so far (keys b w k d r g: best/success/stuck/died/random/golden; n next; s sound, click a cell to hear it; u/+/-/p; --controller, --act argmax|sample|model, --power-on, --stop-at)
 .venv/bin/python play-zelda.py 2x3 runs/replays                  # or a folder of replay files, round and round (one FILE.tfreplay: on loop)
 .venv/bin/python create-video.py wins.mp4 2x3 runs/wins --sound  # film replays on a grid into a video (needs ffmpeg; 1x1 by default; --sound: the middle cell's, else the top left one's; --controller)
 .venv/bin/python zelda-headless.py runs/wins 3 --wins-only       # no window: play until 3 runs won, keep them as replays (--deaths-only, --stuck-only, --power-on, --stop-at step:N)
 .venv/bin/python zelda-headless.py runs/golden 1 --golden --power-on   # the golden path: games race triforce to triforce from each winner's state, stitched into one replay
-.venv/bin/python zelda-map.py                                   # room map + per-room eval stats of the promoted models (--rerender)
+.venv/bin/python zelda-map.py                                   # room map + per-room stats by scope: full run, segment, room only (--stats FILE, --route d2first, --rerender)
 .venv/bin/python -m triforce.run --seed 1                      # --render (window) or --video out.mp4 (ffmpeg)
 .venv/bin/python -m triforce.entry_states build --chains 0,1,2  # regenerate start states into target/entry-states/<ts> (start/build/path/install/audit)
 .venv/bin/python -m triforce.entry_states install target/entry-states/<ts>   # then copy the finished build into triforce/states
@@ -95,6 +102,10 @@ triforce promote <specialist> <run-id>
 triforce eval-chain --runs 20 --parallel 20                     # route d2first; writes runs/eval-chain-<yymmdd-HHMMSS>.jsonl + .meta.json
 triforce eval-chain --runs 20 --parallel 20 --power-on --stop-at step:24   # from console power on (random idle delay per seed) to the overworld with Dungeon 2's triforce
 triforce eval-chain --runs 20 --parallel 20 --replays runs/replays   # also record every run as runs/replays/<seed>-<ending>.tfreplay (--streams rewards,decisions,keyframes)
+triforce eval-batch r71-1k --chains r71-1k --runs 1000 --act model   # the eight chain segments as one batch (one log folder, a GUI bar each) into target/r56-chains/r71-1k-*.jsonl, then yardstick + room-stats
+triforce eval-batch r71-families --families all --acts sample,argmax --jobs 4   # every family's promoted run in both act modes, 4 side by side
+triforce eval-batch r71-check --chain 'd3: --from 3_7cs_0 --runs 200' --evaluate 'darknut: --specialist darknut --act argmax'   # a mixed batch (rerun: skips what is done)
+triforce room-stats r70-1k                                     # per-room stats by scope (full run, segments, room only) of target/r56-chains/r70-1k-*.jsonl -> r70-1k-room-stats.json
 cargo run --release -p triforce-tools --bin tf -- replay verify runs/replays/*.tfreplay   # replay them on the emulator alone (replay info FILE prints one)
 cargo run --release -p triforce-tools --bin tf -- --help        # movies, zcore goldens/self-diff, trace, corpus, bench
 ```
@@ -104,14 +115,27 @@ bands and ticks, enclosing every displayed success series and the early-stop/eva
 restores the full 0–100% range. Health change encloses both real and total series with ±0.2 hearts of padding;
 the "no change" reference appears only when zero is within that range.
 
+Evaluations go through `triforce eval-batch NAME` (`triforce/eval_batch.py`): one log folder, every evaluation
+listed up front, shown in the training GUI as one group named NAME with a progress bar per evaluation; its Eval tab
+gives each outcome its share (`108× (10.8%)` of a chain's runs or of a family evaluation's episodes). Training and
+evaluation (`train_round.py`, `triforce train|evaluate|eval-chain|eval-batch`) run at nice 15 by default (`--nice N`,
+0 leaves the priority alone, `$TRIFORCE_NICE` sets the default; the jobs they start inherit it); play and replay
+tools (`play-zelda.py`, `zelda-headless.py`, `create-video.py`, `zelda-map.py`, `tf replay`) keep normal priority.
+
 `zelda-map.py` stitches each level's rooms (Overworld, Dungeon 1–9) into one zoomable map from the savestates'
 first playable frames; an overworld room without a savestate is walked into from the game start, so the overworld
 is always all 128 rooms (cached in `screens/`, gitignored; `--rerender` rebuilds them); a dungeon's item cellars are
-drawn with their entrance room. It overlays per-room statistics: hits taken, hearts ± and death rate per visit.
-They come from each promoted model's evaluation of its current weights in its act mode (`eval.json` or
-`eval-<mode>.json`, `evaluate.read_evaluation`), `visited_rooms` (eval format 2, every room an evaluation episode
-visited), merged across specialists weighted by visits; other evals are skipped. Click a room for everything known
-about it; wheel zooms, drag or arrows pan, Home fits, F5 reloads.
+drawn with their entrance room. It overlays per-room statistics (hits taken, hearts ± per visit, death rate, reach)
+in a **scope**: Full run, a Segment (To D2 / To D1 / To D3 / To D4, the route cut at the dungeon exits, or a dungeon
+alone; the rooms off it dimmed) or Room only. The scopes come from the newest `target/r56-chains/*-room-stats.json`
+(`triforce room-stats TAG`, written by `scripts/experiments/r56_chains.sh report`; `--stats FILE` picks one): in
+a full run or a segment the death rate is the share of the runs started there that died in the room, in Room only
+the share of isolated evaluation episodes, each with its own colour scale (legend beside Reload). The sidebar's
+"by scope" table puts them side by side (and per route step where a room is visited more than once). Without a
+room-stats file it shows Room only from each promoted model's evaluation of its current weights in its act mode
+(`eval.json` or `eval-<mode>.json`, `evaluate.read_evaluation`, `visited_rooms`: eval format 2, every room an
+evaluation episode visited), merged across specialists weighted by visits; the sidebar always shows those
+evaluations too. Click a room for everything known about it; wheel zooms, drag or arrows pan, Home fits, F5 reloads.
 
 `triforce.play` is the debugging tool: it drives the game through the same Rust code path as training
 (option executor, interrupts, masks, look-ahead) and prints the room, entities, legal actions and an ASCII
