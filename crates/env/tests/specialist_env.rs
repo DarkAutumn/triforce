@@ -825,7 +825,7 @@ fn bombs_follow_the_mode_the_reserve_and_the_tenth_kill() {
     }
 }
 
-/// The 10th damage-free kill made with a bomb arms a forced bomb drop (`$51`, Z_01 HandleMonsterDied) and the
+/// The 10th damage-free kill made with a bomb arms a forced bomb drop (`$51`, asm:Damage_KillMonster) and the
 /// drop falls as bombs: the step of the kill pays `reward-armed-bomb-drop`, once.  The search tries every legal
 /// bomb from each position (`save`/`load`) until one kills a Goriya.
 #[test]
@@ -2140,4 +2140,19 @@ fn bombs_only_in_requires_bombs_rooms() {
         assert_eq!(any, legal, "{specialist} {name}: {}", env.session().mask());
         nes = release(env);
     }
+}
+
+/// Gleeok's observation: his attached heads are entities (id $42) in slots 2 and 3, killable; his neck base in
+/// slot 1 is not killable.
+#[test]
+fn gleeoks_heads_are_observed_and_his_base_is_not_killable() {
+    let Some(nes) = open_core() else { return };
+    let mut env = make_env(nes, "boss-gleeok", Some("4_13w_0"), |_| {});
+    let (obs, _) = env.reset(Some(0), None).unwrap();
+    let killable = feature_names().entity.iter().position(|n| n == "killable").unwrap();
+    let head = zelda::enums::enemy::GLEEOK_NECK_HEAD as i64;
+    assert_eq!(obs.entity_types[1..=2], [head, head], "{:?}", obs.entity_types);
+    assert_eq!(obs.entity_types[0], zelda::enums::enemy::GLEEOK2 as i64);
+    assert_eq!(obs.entity_features[0][killable], 0.0);
+    assert!(obs.entity_features[1..=2].iter().all(|f| f[killable] == 1.0));
 }

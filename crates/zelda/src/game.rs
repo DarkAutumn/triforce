@@ -33,7 +33,8 @@ const ANIMATION_ARROW_END: u8 = 21;
 const ANIMATION_BOOMERANG_MIN: u8 = 0x10;
 const ANIMATION_BOOMERANG_MAX: u8 = 0x57;
 
-// NES doorway coordinates (Z_05.asm:3706) and screen/room bounds (Z_07.asm:2831, Z_05.asm:6449).
+// NES doorway coordinates (asm:Doorway_RequiredCoords) and screen/room bounds (asm:Link_ScreenEdgeBounds,
+// asm:Room_ObjBoundsUW).
 const DOORWAY_REQUIRED_X: i32 = 0x78;
 const DOORWAY_REQUIRED_Y: i32 = 0x8D;
 const CAVE_PERSON_LINE_Y: i32 = 0x8E;
@@ -43,6 +44,37 @@ const UW_BOUND_L: i32 = 0x21;
 const UW_BOUND_R: i32 = 0xD0;
 const UW_BOUND_T: i32 = 0x5E;
 const UW_BOUND_B: i32 = 0xBD;
+
+/// asm:GleeokDeadNeckMask: bit n set once neck n's head is cut off.
+pub const GLEEOK_DEAD_NECK_MASK: usize = 0x511;
+/// Each neck's segment X / Y arrays (asm:Gleeok_NeckXAddrsLo/Hi, asm:Gleeok_NeckYAddrsLo/Hi): index 0 is the base
+/// (slot 1), index 4 the head (slot 5) while the neck is worked on.
+pub const GLEEOK_NECK_X: [usize; 4] = [0x438, 0x452, 0x46C, 0x395];
+pub const GLEEOK_NECK_Y: [usize; 4] = [0x445, 0x45F, 0x479, 0x3BD];
+const GLEEOK_HEAD_SEGMENT: usize = 4;
+/// The attached heads share slot 5's HP byte and invincibility timer (asm:Gleeok_Update@LoadNeckBytes).
+pub const GLEEOK_HEAD_SLOT: usize = 5;
+
+/// The attached heads of a Gleeok in slot 1 (types $42-$45, `type - $41` necks; zelda-asm `enemies.md` `# Gleeok`):
+/// (neck, head position) for every neck whose head is not cut off.  Empty without a Gleeok or while he dies.
+pub fn gleeok_heads(ram: &[u8]) -> Vec<(usize, Position)> {
+    let id = ram[tables::OBJ_ID.0 + 1];
+    let dying = (16..=19).contains(&ram[tables::OBJ_SPAWN_STATE.0 + 1]);
+    if !(enemy::GLEEOK..=enemy::GLEEOK4).contains(&id) || dying {
+        return Vec::new();
+    }
+    let dead = ram[GLEEOK_DEAD_NECK_MASK];
+    (0..(id - 0x41) as usize)
+        .filter(|n| dead & (1 << n) == 0)
+        .map(|n| {
+            let (x, y) = (
+                ram[GLEEOK_NECK_X[n] + GLEEOK_HEAD_SEGMENT],
+                ram[GLEEOK_NECK_Y[n] + GLEEOK_HEAD_SEGMENT],
+            );
+            (n, Position::new(x as i32, y as i32))
+        })
+        .collect()
+}
 
 /// Tiles an object of `dims` at `position` overlaps with Link's top-left tile (`link_overlap_tiles`).
 pub fn overlap_tiles(position: Position, dims: (i32, i32)) -> Vec<Tile> {
@@ -243,7 +275,7 @@ impl BombWall {
         (2, 2)
     }
 
-    /// BombableWallHotspotsX/Y (Z_07.asm:4809-4812).
+    /// asm:Bomb_WallHotspotsX / asm:Bomb_WallHotspotsY.
     pub fn hotspot(direction: Direction) -> Position {
         match direction {
             Direction::N => Position::new(0x78, 0x5D),
@@ -327,7 +359,14 @@ impl GameView {
             let id = table(&ram, tables::OBJ_ID, index);
             let position = read_position(&ram, index);
             let (distance, vector) = distance_and_vector(position, link.position);
-            match ObjectClass::of(id) {
+            // Gleeok's neck base (slot 1) hurts and can't be killed: a hazard; his heads are added below.
+            let class = match ObjectClass::of(id) {
+                ObjectClass::Monster if index == 1 && (enemy::GLEEOK..=enemy::GLEEOK4).contains(&id) => {
+                    ObjectClass::Hazard
+                }
+                class => class,
+            };
+            match class {
                 ObjectClass::Item => items.push(Item {
                     index: index as i8,
                     id: table(&ram, tables::OBJ_STATUS, index) as i16,
@@ -366,6 +405,24 @@ impl GameView {
                 }),
                 _ => {}
             }
+        }
+        // Gleeok's attached heads aren't objects (slots 2-6 are type 0): one enemy per living neck, in slot 2 + neck,
+        // all sharing slot 5's HP.
+        let head_health = (table(&ram, tables::OBJ_HEALTH, GLEEOK_HEAD_SLOT) >> 4) as i32;
+        for (neck, position) in gleeok_heads(&ram[..]) {
+            let (distance, vector) = distance_and_vector(position, link.position);
+            enemies.push(Enemy {
+                index: 2 + neck as u8,
+                id: enemy::GLEEOK_NECK_HEAD,
+                position,
+                direction: Direction::None,
+                health: head_health,
+                stun_timer: 0,
+                spawn_state: 0,
+                status: 0,
+                distance,
+                vector,
+            });
         }
         by_distance(&mut enemies, |e| e.distance);
         by_distance(&mut items, |e| e.distance);
@@ -454,10 +511,10 @@ impl GameView {
         (&self.ram[offset..offset + len]).try_into().unwrap()
     }
 
-    /// The room model built from the current tiles.
+    /// The room model built from the current tiles (with the ladder's crossings while Link holds it).
     pub fn room(&self) -> &Room {
         self.room
-            .get_or_init(|| Room::new(self.full_location(), self.current_tiles()))
+            .get_or_init(|| Room::new(self.full_location(), self.current_tiles(), self.ladder()))
     }
 
     // --- objects ---
@@ -511,7 +568,8 @@ impl GameView {
     }
 
     /// A bomb-wall door ($4) the game has opened (room flag or CurOpenedDoors bit): its hole is passable whatever
-    /// tile sits at the door position (the N and W holes' rims are unwalkable tiles; CheckDoorway goes by type).
+    /// tile sits at the door position (the N and W holes' rims are unwalkable tiles; asm:Doorway_CheckLink goes by
+    /// type).
     pub fn is_bomb_door_open(&self, direction: Direction) -> bool {
         self.level() != 0
             && crate::room_state::decode_room_state(&self.ram)
@@ -547,7 +605,7 @@ impl GameView {
         })
     }
 
-    /// A push block that hasn't been pushed yet (block object state 0, Z_04.asm:633).
+    /// A push block that hasn't been pushed yet (block object state 0, asm:PushBlock_Update_JumpTable).
     pub fn push_block_pending(&self) -> bool {
         table(&self.ram, tables::OBJ_ID, PUSH_BLOCK_SLOT) == OBJ_BLOCK_ID
             && table(&self.ram, tables::OBJ_STATUS, PUSH_BLOCK_SLOT) & 0x03 == 0
@@ -570,8 +628,8 @@ impl GameView {
     }
 
     /// Whether a MOVE in `direction` pushes the pending push block: Link touches it, the room is clear
-    /// (RoomAllDead $34D) and he is aligned the way UpdateBlock0Idle counts a push (Z_04: same X for N/S, Y + 3 ==
-    /// block Y for E/W).
+    /// (asm:IsRoomAllDead $34D) and he is aligned the way asm:PushBlock_State0Idle counts a push (same X for N/S,
+    /// Y + 3 == block Y for E/W).
     pub fn is_push_block_direction(&self, direction: Direction) -> bool {
         let block = self.push_block_tiles();
         if block.is_empty() || self.peek(0x34D) == 0 {
@@ -604,7 +662,7 @@ impl GameView {
         !self.is_door_locked(direction) && !self.is_door_barred(direction)
     }
 
-    /// Whether Link can move in `direction` (the NES Walker_Move flow, Z_07.asm:2600).
+    /// Whether Link can move in `direction` (the NES flow of asm:Walker_Move).
     pub fn can_link_move(&self, direction: Direction) -> bool {
         let (px, py) = (self.link.position.x, self.link.position.y);
         if self.in_cave() && direction == Direction::N && py < CAVE_PERSON_LINE_Y {
@@ -626,11 +684,12 @@ impl GameView {
         {
             return false;
         }
-        // Overworld: on or one step before the N/W screen edge a move scrolls to the next room (CheckScreenEdge).
+        // Overworld: on or one step before the N/W screen edge a move scrolls to the next room
+        // (asm:Link_CheckScreenEdge).
         if self.level() == 0 && leaves_ow_screen(px, py, direction) {
             return true;
         }
-        // A cellar has no doorways or room bounds (Z_07 Walker_Move skips both in mode 9): only its tiles block.
+        // A cellar has no doorways or room bounds (asm:Walker_Move skips both in mode 9): only its tiles block.
         let underworld_room = self.level() > 0 && !self.in_cellar();
         if underworld_room && direction == Direction::N && py <= OW_EDGE_N {
             return px == DOORWAY_REQUIRED_X && self.is_door_open(Direction::N);
@@ -701,7 +760,7 @@ impl GameView {
         (self.health() - self.max_health() as f64).abs() < 1e-9
     }
 
-    /// Exact NES beam condition (Z_07.asm:4632-4648): containers-1 == filled and partial >= $80.
+    /// Exact NES beam condition (asm:SwordShot_Make): containers-1 == filled and partial >= $80.
     fn is_health_full_for_beams(&self) -> bool {
         let hc = self.hearts_and_containers();
         (hc >> 4) & 0x0F == hc & 0x0F && self.partial_hearts() >= 0x80
@@ -750,7 +809,7 @@ impl GameView {
         self.var(Var::Bombs)
     }
 
-    /// Damage-free kills toward the forced drop (`$50` HelpDropCount, 0-10; Z_01 HandleMonsterDied).  Any hit to
+    /// Damage-free kills toward the forced drop (`$50` HelpDropCount, 0-10; asm:Damage_KillMonster).  Any hit to
     /// Link clears it; the next drop-capable death after the 10th takes the forced drop and clears it.
     pub fn help_drop_count(&self) -> i32 {
         self.var(Var::HelpDropCount)
@@ -861,9 +920,10 @@ impl GameView {
         self.sword_directions().is_empty()
     }
 
-    /// Directions the sword (A) can swing: Link_FilterInput's BorderBounds on the facing's axis, as the game applies
-    /// them (Z_05.asm:2736; measured by pressing A on every coordinate, N006). Inclusive ranges:
-    /// overworld E/W x 7..=232, N/S y 69..=213; underworld E/W x 23..=216, N y 84..=197, S y 85..=197.
+    /// Directions the sword (A) can swing: Link_FilterInput's Link_BorderBounds on the facing's axis, as the game
+    /// applies them (asm:Link_BorderBounds; measured by pressing A on every coordinate, N006). Inclusive ranges:
+    /// overworld E/W x 7..=232, N/S y 69..=213; underworld E/W x 23..=216, N y 84..=197, S y 85..=197.  In an
+    /// underworld doorway only its own axis (the game doesn't turn Link sideways there).
     pub fn sword_directions(&self) -> Vec<Direction> {
         self.attack_directions(false)
     }
@@ -885,22 +945,33 @@ impl GameView {
             (Direction::N, y, if b_item { n_lo.max(84) } else { n_lo }, y_hi),
             (Direction::S, y, s_lo, if b_item { 189 } else { y_hi }),
         ];
+        // In an underworld doorway (outside the room's bounds) the game never turns Link sideways: a perpendicular
+        // press first walks him back into the room (measured in 4:0x11's S doorway). The executor turns him by
+        // writing ObjDir, which the game then follows without a tile test (asm:Walker_Move): through the wall into
+        // the next room. So in a doorway only attacks along its axis.
+        let underworld_room = !ow && !self.full_location().in_cave;
+        let vertical_doorway = underworld_room && !(UW_BOUND_T..=UW_BOUND_B).contains(&y);
+        let horizontal_doorway = underworld_room && !(UW_BOUND_L..=UW_BOUND_R).contains(&x);
         ranges
             .into_iter()
             .filter(|&(_, v, lo, hi)| (lo..=hi).contains(&v))
             .map(|(d, ..)| d)
+            .filter(|d| {
+                let sideways = if matches!(d, Direction::N | Direction::S) { horizontal_doorway } else { vertical_doorway };
+                !sideways
+            })
             .collect()
     }
 
-    /// The sword is blocked (a Bubble's touch: SwordBlockedLongTimer $4C, or SwordBlocked $52E); the game ignores
-    /// the A button meanwhile (Z_05 Link_HandleInput).
+    /// The sword is blocked (a Bubble's touch: SwordBlockedLongTimer $4C, or asm:IsSwordBlocked $52E); the game
+    /// ignores the A button meanwhile (asm:Link_HandleInput).
     pub fn is_sword_blocked(&self) -> bool {
         self.byte(Var::SwordBlockedLongTimer) != 0 || self.byte(Var::SwordBlocked) != 0
     }
 
-    /// The game would start `kind`'s weapon now (Link_HandleInput and the Wield* routines): Link is in his normal
+    /// The game would start `kind`'s weapon now (Link_HandleInput and the *_Wield routines): Link is in his normal
     /// state ($AC = 0), the sword is not blocked and its slot ($B9) is free for SWORD/BEAMS, the boomerang ($BB) and
-    /// arrow ($BE) slots are free or returning (bit 7), and WieldBomb finds a bomb slot ($BC/$BD).
+    /// arrow ($BE) slots are free or returning (bit 7), and Bomb_Wield finds a bomb slot ($BC/$BD).
     pub fn weapon_ready(&self, kind: crate::enums::ActionKind) -> bool {
         use crate::enums::ActionKind as K;
         if self.link.status != 0 {
@@ -977,8 +1048,8 @@ fn bomb_state(value: u8) -> AnimationState {
     }
 }
 
-/// On or one step before an overworld screen edge, moving on scrolls (PlayerScreenEdgeBounds, CheckScreenEdge
-/// Z_07.asm:3003-3035, which runs even when the tile ahead is unwalkable).
+/// On or one step before an overworld screen edge, moving on scrolls (asm:Link_ScreenEdgeBounds,
+/// asm:Link_CheckScreenEdge, which runs even when the tile ahead is unwalkable).
 fn leaves_ow_screen(px: i32, py: i32, direction: Direction) -> bool {
     match direction {
         Direction::N => py - 8 <= OW_EDGE_N,
@@ -987,7 +1058,7 @@ fn leaves_ow_screen(px: i32, py: i32, direction: Direction) -> bool {
     }
 }
 
-/// Dungeon room bounds (ObjectRoomBoundsUW).
+/// Dungeon room bounds (asm:Room_ObjBoundsUW).
 fn at_dungeon_bound(px: i32, py: i32, direction: Direction) -> bool {
     match direction {
         Direction::N => py < UW_BOUND_T,

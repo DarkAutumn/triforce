@@ -10,7 +10,7 @@ use zelda::actions::{
     ActionMask, DIRECTIONS, DURATIONS, MASK_SIZE, direction_index, duration_index, is_directional,
     is_timed,
 };
-use zelda::enums::{ActionKind, Direction, GAMEPLAY_START_Y, ObjectClass, object};
+use zelda::enums::{ActionKind, Direction, GAMEPLAY_START_Y, ObjectClass, enemy, object};
 use zelda::executor::Interrupt;
 use zelda::game::GameView;
 use zelda::objectives::{Objective, ObjectiveKind};
@@ -770,8 +770,11 @@ impl ObservationBuilder {
                 _ => meta == 0,
             };
             let class = ObjectClass::of(t);
+            // Gleeok's neck base (slot 1) takes hits but never dies (zelda-asm `enemies.md` `# Gleeok`): only his
+            // heads (added below) are killable.
+            let gleeok_base = i == 0 && (enemy::GLEEOK..=enemy::GLEEOK4).contains(&t);
             let monster = class == ObjectClass::Monster;
-            f[e::HP] = if monster {
+            f[e::HP] = if monster && !gleeok_base {
                 ((at(OBJ_HP, i) >> 4) as f64 / 15.0) as f32
             } else {
                 0.0
@@ -791,14 +794,14 @@ impl ObservationBuilder {
             let harmful = ObjectClass::can_hurt(t);
             // A stunned Dodongo (ObjState 2, the bomb smoke) can't hurt Link: that's when to stab him.
             let stunned_dodongo = matches!(t, 0x31 | 0x32) && obj_state == 2;
-            // Z_01 CheckMonsterCollisions/CheckLinkCollision: a monster whose stun timer runs, or that was just hit
-            // (invincibility timer, unless it is always invincible), skips the collision with Link: Link can walk
-            // through it (round 13: hit a Lynel once, then pass him while he flashes).
+            // asm:Collision_CheckMonsterVsWeaponsAndLink / asm:Link_CheckMonsterTouch: a monster whose stun timer
+            // runs, or that was just hit (invincibility timer, unless it is always invincible), skips the collision
+            // with Link: Link can walk through it (round 13: hit a Lynel once, then pass him while he flashes).
             let flashing = at(OBJ_INVINCIBILITY_TIMER, i) > 0 && at(OBJ_ATTR, i) & 0x20 == 0;
             let harmless = monster && (at(OBJ_STUN, i) > 0 || flashing);
             f[e::HURTS_ON_TOUCH] =
                 b(harmful && active && !dying && !clock && !stunned_dodongo && !harmless);
-            f[e::KILLABLE] = b(monster && t != object::GUARD_FIRE);
+            f[e::KILLABLE] = b(monster && !gleeok_base && t != object::GUARD_FIRE);
             f[e::PROJECTILE] = b(projectile);
             f[e::BLOCKABLE] = b(matches!(t, 0x53 | 0x5B | 0x5C));
             f[e::SPAWNING] = b(spawning);
@@ -813,6 +816,22 @@ impl ObservationBuilder {
             for bit in 0..6 {
                 f[e::IMMUNE + bit] = b(m & (1 << bit) != 0);
             }
+        }
+        // Gleeok's attached heads have no object slot of their own (slots 2-6 are type 0): one entity per living
+        // neck in slot 2 + neck, at its head, with the HP byte and invincibility timer they share (slot 5's).
+        for (neck, (x, y)) in zelda::game::gleeok_heads(ram).into_iter().map(|(n, p)| (n, (p.x, p.y))) {
+            let i = 1 + neck;
+            let timer = ram[OBJ_INVINCIBILITY_TIMER + zelda::game::GLEEOK_HEAD_SLOT];
+            let mut f = [0f32; ENTITY_FEATURE_SIZE];
+            types[i] = enemy::GLEEOK_NECK_HEAD as i64;
+            xy[i] = [x as f32, y as f32];
+            f[e::PRESENCE] = 1.0;
+            f[e::HP] = ((ram[OBJ_HP + zelda::game::GLEEOK_HEAD_SLOT] >> 4) as f64 / 15.0) as f32;
+            f[e::INVINCIBILITY] = (timer as f64 / 32.0).min(1.0) as f32;
+            f[e::HURTS_ON_TOUCH] = b(timer == 0 && !clock);
+            f[e::KILLABLE] = 1.0;
+            f[e::ACTIVE] = 1.0;
+            feats[i] = f;
         }
 
         if rs.has_item {
@@ -1159,7 +1178,7 @@ fn link(state: &GameView, mask: &ActionMask, bomb_reserve: u8) -> [f32; LINK_SIZ
     v[l::BOOMERANG] = b(info(Var::RegularBoomerang) != 0);
     v[l::MAGIC_BOOMERANG] = b(info(Var::MagicBoomerang) != 0);
     v[l::MAGIC_SHIELD] = b(info(Var::MagicShield) != 0);
-    // Bombs and the forced drop (Z_01 HandleMonsterDied, Z_04 SetUpDroppedItem).  The mask is no network input,
+    // Bombs and the forced drop (asm:Damage_KillMonster, asm:Drop_SetUpItem).  The mask is no network input,
     // so whether BOMB is legal now (the specialist's bomb rule, the reserve, the 10th kill) is spelled out.
     v[l::BOMB_USABLE] = b(mask.kind[ActionKind::Bomb.index()]);
     v[l::BOMB_RESERVE] = (f64::from(bomb_reserve) / bomb_max as f64).min(1.0) as f32;

@@ -34,7 +34,7 @@ pub const COMBAT_DECAY_RATE: f64 = 0.5;
 
 /// Reward profiles `reward_profile` may name.
 pub const REWARD_PROFILES: [&str; 1] = ["default"];
-/// ObjDir of the push block (object slot $B): the direction it was pushed (Z_04 UpdateBlock0Idle).
+/// ObjDir of the push block (object slot $B): the direction it was pushed (asm:PushBlock_State0Idle).
 const PUSH_BLOCK_DIRECTION: u16 = 0x98 + 0x0B;
 
 /// Equipment pickups, in `_EQUIPMENT_ATTRS` order: (name, value). Bombs pay like rupees (a dropped resource); the
@@ -559,7 +559,11 @@ impl GameplayCritic {
             self.pbrs_tile = None;
             return;
         }
-        if !change.items_gained.is_empty() || curr.room_kills() > prev.room_kills() {
+        // A kill counts even when the game's RoomKills ($34F) doesn't (a Vire's Red Keese, Gleeok's heads).
+        if !change.items_gained.is_empty()
+            || curr.room_kills() > prev.room_kills()
+            || !change.observed.enemies_killed.is_empty()
+        {
             self.room_steps = 0;
         }
         self.room_steps += 1;
