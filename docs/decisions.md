@@ -34,7 +34,7 @@ Format: date — what changed — why — evidence.
 - **What:** `ZeldaGame.is_push_block_direction` (block object type $68 in slot 11, state 0) makes MOVE toward
   it legal. The executor doesn't apply the "two still frames = wall" interrupt while pushing.
 - **Why:** design §5.3. The NES needs the direction held for $10 frames with the room cleared
-  (`UpdateBlock0Idle`, Z_04.asm:638); the wall interrupt would cancel every push.
+  (`asm:PushBlock_State0Idle`); the wall interrupt would cancel every push.
 - **Evidence:** `tests/test_core.py::test_push_block_opens` (room 1_22: `BlockPushComplete` becomes 1 after
   `MOVE S 32`). Only the block object's tiles count: rooms also contain plain $B0 statue tiles.
 
@@ -42,7 +42,7 @@ Format: date — what changed — why — evidence.
 
 - **What:** in caves, `can_link_move(N)` is False while Link's Y < $8E.
 - **Why:** the mask offered MOVE N at the old man's line, but the NES stops Link there
-  (`CheckPersonBlocking`, Z_01.asm:3144). Every such MOVE was a wasted wall step.
+  (`asm:Person_BlockLinkMovingUp`). Every such MOVE was a wasted wall step.
 - **Evidence:** `tests/test_core.py::test_cave_person_line_blocks_north` (`0_77cave`).
 
 ## 2026-11-01 — Dungeon N doorway at the screen edge
@@ -64,7 +64,7 @@ Format: date — what changed — why — evidence.
 
 - Velocity = Δposition / (frames × 4), clipped to [−1, 1] (pixels per frame, not raw Δ). Zero after reset, on a
   room change, or when a slot's type changes.
-- Enemies remaining uses the game's own `CheckHasLivingMonsters` threshold (type < $49), not the catalog's $53,
+- Enemies remaining uses the game's own `Secret_UpdateRoomAllDead` threshold (type < $49), not the catalog's $53,
   and excludes whirlwinds, fairies, people and fires.
 - Entry direction is remembered by the builder; at reset it's inferred from the room edge Link stands at.
 - No v1 synthetic bomb-wall entities: bombable walls are in the grid and the door features.
@@ -816,9 +816,10 @@ entry below and `crates/zcore/UPSTREAM.md`.
   (`game_map::TreasureRule`, read live by `GameCompletion::dungeon_room_objective`; absent = take the treasure, as
   before): 0x69 skips its bombs on both visits, 0x5b on its first, and on its last takes them only below 4 bombs.
   `StepProgress` tracks the raft (`waypoint: raft` on the cellar step). A step leaving through an intact game.yaml
-  bomb wall targets its bomb spot (`objectives::bomb_spot`: 16 px short of the wall's Z_07 `BombableWallHotspots`
-  entry, so the bomb Link places 16 px ahead lands on it; the game wants it within $18 px); the map
-  objective's cache key holds the intact walls, so the doorway becomes the target once it opens. New families
+  bomb wall targets its bomb spot (`objectives::bomb_spot`: 16 px short of the wall's entry in
+  `asm:Bomb_WallHotspotsX` and `asm:Bomb_WallHotspotsY`, so the bomb Link places 16 px ahead lands on it; the
+  game wants it within $18 px); the map objective's cache key holds the intact walls, so the doorway becomes the
+  target once it opens. New families
   `ow-leever` (0:0x48), `zol` (3:0x7c, 7b, 6b, 49, 4b, 3d), `darknut` (3:0x5b, 59, 69), `boss-manhandla` (3:0x4d);
   `trap-room` gains 3:0x5a and 3:0x4c (and bombs, for 0x4c), `equipment-room` the raft cellar, the overworld families
   0x57/0x64 (ow-octorok), 0x55/0x56/0x65 (ow-zora), 0x63/0x73 (ow-moblin), 0x74 (ow-tektite).
@@ -943,7 +944,7 @@ A whole-repo review (`target/review-ledger.md`, 192 findings) is being worked th
 - **F132:** `descend()` picks only legal steps (the first via `can_link_move`); no schema bump; `Wavefront::compute`
   unchanged.
 - **F160:** walk to the grid first; an off-grid perpendicular attack holds `ObjDir` until `$394 == 0` (≤ 6 frames).
-- **F182:** mask every attack option the game ignores (busy weapon slot, sword blocked, outside `BorderBounds`,
+- **F182:** mask every attack option the game ignores (busy weapon slot, sword blocked, outside `Link_BorderBounds`,
   Link in an item/catch state).
 - **F187:** zero the observation's selected-B-item slice; layout and size unchanged.
 - **F094:** carry `just_exited_cave` through loads; extend it to dungeon mouths (0_37c, 0_3cc), cleared once Link
@@ -1188,9 +1189,45 @@ A whole-repo review (`target/review-ledger.md`, 192 findings) is being worked th
     confirmation evaluation (the bomb reward terms: 0.5 per hit, 0.75 per drop armed, 0.5 per pickup, −0.25 per
     bomb; `train.BOMB_VALUE`) to have stopped improving, like the hearts lost: not above every earlier check's by
     more than max(`--stop-bombs-delta` 0.05, 2 SE). `--stop-hearts-gap` became `--stop-check-gap` (both rules).
-- **Checked:** the ASM (Z_01 HandleMonsterDied, Z_04 SetUpDroppedItem) and the emulator: a bomb kill on the 9th→10th
+- **Checked:** the ASM (`asm:Damage_KillMonster`, `asm:Drop_SetUpItem`) and the emulator: a bomb kill on the 9th→10th
   damage-free kill sets `$51` and the next drop is a bombs item (test
   `a_bomb_on_the_tenth_kill_arms_a_forced_bomb_drop`). Lee's Darknut claim holds and is broader: the front-shield
-  check (Z_01 HandleMonsterWeaponCollision) compares only directions, so a bomb never hurts a Darknut facing opposite
+  check (`asm:Damage_HandleWeaponHit`) compares only directions, so a bomb never hurts a Darknut facing opposite
   to Link's facing when he placed it, wherever it stands (measured over 6 seeds in 3:0x5b: 434 such cases, 0 hits;
   951 of 1478 others hit). No special handling: the observation has each Darknut's direction.
+
+## 2026-11-12 — Dungeon 4 joins d2first: the ladder, Gleeok's heads, uncounted kills (Lee)
+
+- **What Lee asked for:** finish Dungeon 4: merge it into the one route (delete `d2first-d4`), train its families,
+  measure them in single rooms and in chains, promote. Vires may be bombed (0x31 and 0x12 are good places, a Vire
+  killed outright can drop bombs; in 0x61 the model should learn to walk past). Take the keys of 0x51 and 0x40
+  (they lie on the floor from the start). Families stay as scouted (`vire`, `like-like`, `ow-peahat`,
+  `boss-gleeok`; the rupee room 0x11 stays in `trap-room`).
+- **Route:** the 25 steps follow the D3 triforce in `d2first` (steps 98–122); the route ends on the D4 triforce;
+  `bomb_reserve: 2` from 4:0x71 (the walls of 0x21 and 0x11; Lee named no number). The states moved from
+  `triforce/states/d4/` into `triforce/states/` (manifest route `d2first`). `extends:` stays for later scouting.
+- **What the scouting got wrong** (zelda-asm `levels/level-4.md`): the route does need the ladder (0x30's water row
+  before its N door, step 116), and the env had no idea water can be crossed. Gleeok's heads were invisible (slots
+  2–6 are type 0; the heads live in per-neck arrays) and his body and flying heads paid boss-hit rewards though
+  they can't die. A Vire split into Red Keese: their kills don't count in `RoomKills` ($34F), so the stall penalty
+  ramped up mid-fight.
+- **Engine fixes (no version change: no observation layout, action or network change; nothing trained sees the
+  changed cases but Dungeon 4):**
+  - **The ladder** (`zelda::room`, `Room::ladder_axes`): with the ladder, in an underworld room, a run of water
+    tiles exactly one square (2 tiles) long between two walkable tiles is passable along its axis
+    (asm:Link_EndMoveAndAnimate@CheckLadder, asm:Ladder_CheckAndDraw: perpendicular moves stop, two squares can't be
+    crossed). The wavefronts (PBRS, the target, linger, the explorer) and `can_link_move` follow it. The overworld
+    ladder rooms are not modelled. The executor is unchanged: holding a direction into the water lays the ladder.
+  - **Gleeok** (`zelda::game::gleeok_heads`): the neck base (slot 1) is a hazard (not killable in the
+    observation), the flying head ($46) a hazard and no longer a boss kind; one synthetic enemy per living attached
+    head (id $42, slot 2 + neck) at its neck-array position with slot 5's shared HP; a hit on the shared HP is
+    credited once. Only head damage pays `reward-boss-hit`.
+  - **Uncounted kills** (`Change.observed.enemies_killed`): a monster that dies (starts its death sparkle or
+    leaves its slot; a dived Zora is no kill) restarts the room-stall count even when `RoomKills` doesn't count it
+    (a Vire's Red Keese, Gleeok's heads). Look-ahead predictions don't record kills.
+- **Doorway attacks** (found by the Dungeon 4 explorer: `BOMB E` from 4:0x11's S doorway landed Link in 0x12). In an
+  underworld doorway (outside the room's bounds) the game never turns Link sideways: a perpendicular press does
+  nothing (W doorway of 1:0x44, S doorway of 4:0x30) or walks him back into the room first (4:0x11). The executor
+  turned him by writing ObjDir, which the game then followed without a tile test, through the wall. The mask now
+  offers only attacks along the doorway's axis there (`GameView::attack_directions`); N006's measured bounds were
+  taken with the facing poked.
