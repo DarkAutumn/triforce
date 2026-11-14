@@ -6,7 +6,7 @@
 """Live training watcher for the event logs written by ``triforce.train``, ``scripts/train_round.py`` and the
 evaluations (``triforce eval-batch``: one group per batch, a row per evaluation; ``evaluate``, ``eval-chain``).
 
-    uv run training-gui.py                          # [currently running]: every live training (else the newest folder)
+    uv run training-gui.py                          # [currently running]: every live training (nothing while none is)
     uv run training-gui.py logs/261102_001_round3   # one log folder
     uv run training-gui.py /data/triforce-logs      # another logs root
 
@@ -195,6 +195,35 @@ def eval_failures(ev: dict) -> dict:
     ``eval`` event's ``by_room_failures``)."""
     return {f"{room} {ending}": count for room, stats in (ev.get('by_room_failures') or {}).items()
             for ending, count in (stats.get('failures') or {}).items() if count}
+
+
+CLIP_SWITCHES = ('on', 'off')
+
+
+def clips_sections(ev: dict) -> list:
+    """A clip family's evaluation per run-time clips switch state (round 22; the ``eval`` event's ``by_clips``):
+    success and heart change of the episodes played with clips on and with clips off, then each start room's
+    success per state.  The ``Evaluation`` rows are both states together (``eval.json``'s headline figure).  None
+    for an evaluation without the split."""
+    switches = ev.get('by_clips') or {}
+    if not switches:
+        return []
+    names = [name for name in CLIP_SWITCHES if name in switches]
+    rows = []
+    for name in names:
+        stats = switches[name]
+        rate = stats.get('success_rate')
+        rows.append((f"clips {name}", rate, f"{fmt_pct(rate)} of {stats.get('episodes')} · net "
+                     f"{fmt_hearts_change(stats.get('health_change'))}", rate_color(rate)))
+    mode = ev.get('clips') or ('both' if len(names) > 1 else names[0])
+    sections = [('bars', f"Clips switch (evaluated: {mode})", rows)]
+    rooms = sorted({room for name in names for room in switches[name].get('by_room') or {}})
+    if len(names) > 1 and rooms:
+        sections.append(('bars', 'By start room · clips on / off',
+                         [(f"{room} {name}", switches[name]['by_room'][room],
+                           fmt_pct(switches[name]['by_room'][room]), rate_color(switches[name]['by_room'][room]))
+                          for room in rooms for name in names if room in (switches[name].get('by_room') or {})]))
+    return sections
 
 
 def fmt_hearts_change(value) -> str:
@@ -968,6 +997,10 @@ def describe(event: dict) -> str:
             parts.append(f"balanced {fmt_pct(metrics['balanced_success_rate'])}")
         if 'success_rate' in metrics:
             parts.append(f"success {fmt_pct(metrics['success_rate'])}")
+        clips = [f"{state} {fmt_pct(metrics[f'clips/{state}/success_rate'])}" for state in CLIP_SWITCHES
+                 if f'clips/{state}/success_rate' in metrics]
+        if clips:
+            parts.append(f"clips {' / '.join(clips)}")
         if 'reward/total' in metrics:
             parts.append(f"reward {metrics['reward/total']:.1f}")
         parts.append(f"{get('sps', 0):.0f} sps")
@@ -2312,13 +2345,25 @@ class DetailPane(QWidget):
         if key != self._key or force:
             self._key = key
             if model is None or not model.plan:
-                self.title.setText('')
+                self._clear()
                 return
             if selection == 'round' or not isinstance(selection, int) or selection >= len(model.runs):
                 self._show_round(model)
             else:
                 self._show_run(model, model.runs[selection])
         self._refresh_log(model, selection)
+
+    def _clear(self):
+        """Nothing is selected (e.g. [currently running] with nothing shown): every tab is emptied, so nothing stale
+        stays; the next selection fills them again."""
+        self.title.setText('')
+        for chart in self.charts.values():
+            chart.set_data([])
+        self.summary.set_sections([], '')
+        self.evaluation.set_sections([], '')
+        self.events.clear()
+        self.log.clear()
+        self._log_signature = None
 
     # -- run
 
@@ -2344,11 +2389,16 @@ class DetailPane(QWidget):
         skip = STARTUP_ITERATIONS if self.skip_startup and past else 0
         overlay = (f"Ignoring startup…  {done}/{STARTUP_ITERATIONS}"
                    if self.skip_startup and not past and status in ('starting', 'training') else '')
+        # A clip family's success per run-time clips switch state (round 22), only when the run logs it.
+        clip_series = [{'label': label, 'color': color, 'points': run.series(f'clips/{state}/success_rate', skip),
+                        'width': 1.4} for state, label, color in (('on', 'clips on', C.eval),
+                                                                  ('off', 'clips off', C.text))]
         self.charts['success'].set_data([
             {'label': 'success', 'color': C.accent, 'points': run.series('success_rate', skip), 'width': 1.4,
              'alpha': 150},
             {'label': 'curriculum', 'color': C.warn, 'points': run.series('curriculum/success_rate', skip),
              'width': 1.4},
+            *[series for series in clip_series if series['points']],
             {'label': 'balanced', 'color': C.ok, 'points': run.series('balanced_success_rate', skip), 'width': 2.4},
         ], hlines, overlay)
         self.charts['reward'].set_data([{'label': 'total', 'color': C.accent,
@@ -2398,6 +2448,7 @@ class DetailPane(QWidget):
             if ev.get('mean_bomb_placed') is not None:
                 rows.append(bomb_row('bombs', ev))
             sections.append(('bars', 'Evaluation', rows))
+            sections += clips_sections(ev)
             sections.append(('text', 'No progress · evaluation (action steps)', [
                 (fmt_linger(ev), C.warn if ev.get('linger_max_steps') is not None else C.faint),
                 ('Longest = episode longest quiet streak; tail = quiet steps at episode end. '
@@ -2718,8 +2769,8 @@ class MachineStatus(QObject):
 class Window(QMainWindow):
     """Folder picker on top; one log folder, or every live one ([currently running]), on the left; details on
     the right.  ``auto_live`` (set by picking [currently running], or at startup without a folder; cleared by
-    picking a folder) switches to [currently running] whenever a training is live and back to the newest folder
-    when none is."""
+    picking a folder) keeps [currently running] selected: it shows the live folders and the finished ones not
+    cleared yet, and nothing while none is live; a training that starts appears by itself."""
 
     def __init__(self, root: Path, initial: Path | None):
         super().__init__()
@@ -2738,7 +2789,6 @@ class Window(QMainWindow):
         self.auto_selection = True
         self.t = 0.0
         self._t0 = time.monotonic()
-        self.empty_text = f"no training logs under {root}"
         self.dirs: list[Path] = []
         self.setWindowTitle('Triforce training')
         self.resize(1500, 920)
@@ -2829,7 +2879,7 @@ class Window(QMainWindow):
         return [view.dir for view in self.views if view.dir is not None]
 
     def _scan(self):
-        """Lists the log folders (dropdown) and finds the live ones; [currently running] is greyed when none is.
+        """Lists the log folders (dropdown) and finds the live ones; [currently running] can always be picked.
         Besides the root's folders: the folders of the jobs in the machine's job registry (every checkout's: the
         live ones and those that ended in the last ``RECENT_SECONDS``), and the live folders of the other logs roots
         running processes use (jobs of code from before the registry)."""
@@ -2853,7 +2903,7 @@ class Window(QMainWindow):
                                                                   or str(path.parent))
                 self.combo.addItem(f"{path.name}  ({where})" if where else path.name, str(path))
             self.combo.blockSignals(False)
-        self.combo.model().item(0).setEnabled(bool(self.live_dirs))
+        self.combo.model().item(0).setEnabled(True)
         self._sync_clear()
         self._sync_combo()
 
@@ -2873,28 +2923,25 @@ class Window(QMainWindow):
         self._update_mode()
 
     def _update_mode(self):
-        """The auto rules: live trainings -> [currently running] (finished ones stay while any is live), none ->
-        the newest folder.  A folder the user picked stays put."""
+        """[currently running] stays selected once entered (by picking it, or at startup without a folder): it shows
+        the live folders and the finished ones not cleared yet, or nothing while none is live.  A folder the user
+        picked stays put."""
         if self.live_mode:
             self.kept += [path for path in self.live_dirs if path not in self.kept]
-            if not self.live_dirs:
-                if self.dirs:
-                    self._enter_folder(self.dirs[0])
-                else:
-                    self.live_mode, self.kept = False, []
-                    self._show_dirs([])
-            else:
-                self._show_live()
+            self._show_live()
         elif self.auto_live:
-            if self.live_dirs:
-                self._enter_live()
-            elif self.dirs and self._shown_dirs()[:1] != [self.dirs[0]]:
-                self._enter_folder(self.dirs[0])
+            self._enter_live()
+
+    @property
+    def empty_text(self) -> str:
+        """What an empty view says."""
+        return 'nothing is running' if self.live_mode else f"no training logs under {self.root}"
 
     def _enter_live(self):
         self.live_mode = True
         self.kept = list(self.live_dirs)
         self._show_live()
+        self._sync_clear()
         self._sync_combo()
 
     def _finished(self) -> list[Path]:
@@ -2909,7 +2956,7 @@ class Window(QMainWindow):
         live = sorted((path for path in self.kept if path in self.live_dirs), key=log_dir_key, reverse=True)
         finished = self._finished()
         heading = len(live) if finished else None
-        if live + finished != self._shown_dirs() or heading != self._heading_at:
+        if live + finished != self._shown_dirs() or heading != self._heading_at or not self.views:
             self._show_dirs(live + finished, heading)
 
     def _sync_clear(self):
@@ -2976,7 +3023,7 @@ class Window(QMainWindow):
     def _picked(self, index: int):
         data = self.combo.itemData(index)
         if data == LIVE_KEY:
-            if not self.live_mode and self.live_dirs:
+            if not self.live_mode:
                 self.auto_live = True
                 self._enter_live()
             return
@@ -2999,7 +3046,6 @@ class Window(QMainWindow):
             self.load(path)
         else:
             self.root = path
-            self.empty_text = f"no training logs under {path}"
             self.auto_live = True
             self.live_mode, self.kept = False, []
             self._show_dirs([])
