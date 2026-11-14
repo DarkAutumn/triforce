@@ -6,7 +6,7 @@ called `todo.md` before Nov 8; where the work stands and what to try next, in or
 
 ## Where things stand (Nov 14)
 
-- **Now (Nov 14, round 22, 1.4.1.1):** the emulator (`crates/zcore`), game, env and pool are Rust and Python drives
+- **Now (Nov 14, round 23, 1.4.1.2):** the emulator (`crates/zcore`), game, env and pool are Rust and Python drives
   them through `triforce._native`; inference runs in Rust too (`docs/rust-actor.md`). `d2first` is the only trained
   route (`docs/routes/d2first.md`, `overworld.md`, `d3.md`, `d4.md`): game start → Dungeon 2 → the 0x2c heart cave →
   the white sword → Dungeon 1 (with the bow detour) → S to 0x67 (bomb its rock wall, the secret cave's 30 rupees) →
@@ -28,20 +28,31 @@ called `todo.md` before Nov 8; where the work stands and what to try next, in or
   87.2%, after D2 91.0 | 89.5%, D1 98.9 | 99.5%, after D1 99.9 | 98.9%, D3 50.4 | 50.4%, after D3 100 | 100%, D4
   73.6 | 56.8%; from the start to Dungeon 3 59.5 | 41.0%, to the D3 triforce 19.5 | 10.2%, to the D4 triforce
   13.6 | 4.8% (round 21 `r71-1k-dks`: D4 56.4%, to the D3 triforce 24.8%, full 12.8%; within noise of 13.6%).
-  Promoted runs and the ones they replaced: round22.md §10. Act mode per model (`<run dir>/act`, bound to the
-  checkpoint's sha1): argmax for the nine overworld families, moldorm, wallmaster, trap-room, equipment-room,
-  boss-manhandla, boss-gleeok and like-like; sample for goriya, d2-rope, boss-dodongo, stalfos-keese-gel,
-  boss-aquamentus, zol, vire and darknut. Measure chains with 1000 runs per segment as one batch, both switch
+  Promoted runs and the ones they replaced: round22.md §10. **One act mode since round 23** (decisions 2026-11-14
+  "One act mode"): every model plays `temperature:0.5+relax:16` (`registry.ACT_RULE`: play default `PLAY_ACT`,
+  every promoted run's `act` file and `eval.json`, `DEFAULT_ACT` for new runs, the early-stop confirmation and
+  `train_round.py --eval-act`); before it argmax for the overworld families, moldorm, wallmaster, trap-room,
+  equipment-room, boss-manhandla, boss-gleeok and like-like, sample for the rest. Measure chains with 1000 runs per segment as one batch, both switch
   states: `RUNS=1000 ACT=model TAG=<tag> scripts/experiments/r56_chains.sh` and `CLIPS=off TAG=<tag>-noclips ...`
   (`triforce eval-batch TAG --chains TAG`: the eight segments into `target/r56-chains/<TAG>-<segment>.jsonl`, then
   the yardstick and `<TAG>-room-stats.json`; `triforce room-stats <tag> --noclips` for both). Tags are `<run
   prefix>-1k` (`r72-1k`); a variant team adds a suffix (`r71-1k-dks`) and may measure only some segments
-  (`SEGMENTS=...`), the rest linked from the base tag. Next: round 23 (act modes: how an action is picked; branch
-  `r23`) is being landed. <!-- r23 --> Then (backlog "Next projects", by what the r72 chains lose): 3:0x5b's last
-  pass at 6 or more bombs (darknut; 145 deaths per 1000 full runs), Gleeok below 3.5 hearts (192 per 1000 D4 runs),
-  the rest of Dungeon 3 (Manhandla 168 per 1000 D3 runs, 3:0x59 80), the plain way's heart cost (clips off),
-  Dungeon 2. Every new checkpoint needs its act mode re-measured, in single rooms and in chains (argmax is fragile
-  per checkpoint).
+  (`SEGMENTS=...`), the rest linked from the base tag. Round 23 (1.4.1.2; `docs/experiments/round23.md`): act modes, one bomb per wall, 3:0x5b's last pass fights
+  first, one act mode for everything. Chains under it, 1000 runs per segment, clips on (`r73-1k`) | off
+  (`r73-1k-noclips`): D2 89.9 | 89.9%, D3 60.1 | 60.1%, D4 78.6 | 64.7%; from the start to Dungeon 3 63.8 | 48.1%,
+  to the D3 triforce 33.5 | 22.7%, to the D4 triforce 28.7 | 15.3% (`r72-1k` 13.6 | 4.8%; the team's old act modes
+  on this code 19.6% clips on, the 3:0x5b fix's gain). <!-- r23 --> Then (backlog "Next projects", by what the r72
+  chains lose): 3:0x5b's last pass at 6 or more bombs (darknut; 145 deaths per 1000 full runs), Gleeok below 3.5
+  hearts (192 per 1000 D4 runs), the rest of Dungeon 3 (Manhandla 168 per 1000 D3 runs, 3:0x59 80), the plain
+  way's heart cost (clips off), Dungeon 2. A new checkpoint acts by the one rule; re-measure it in single rooms and chains like any change.
+- **Round 23 (act modes, Nov 13-14; `docs/experiments/round23.md`, decisions 2026-11-13 "Act modes", 2026-11-14
+  "One act mode"):** act modes over the joint action (`temperature:T`, `floor:P`, `minp:R`, `topp:P`, the stall rules
+  `escape:N` and `relax:N`, `+` combinations) in every tool that plays, beside `--clips`; every evaluation and chain
+  room record counts its decisions; a replay names its mode (`tf replay info` `act:`, play-zelda's strip). On the
+  round 22 team (clips on, full route): `escape:16` 30.2%, `temperature:0.5+relax:16` 28.7% (within noise; draws
+  every action, 3 stuck runs), per-family act files 19.6%, `sample` 14.1%, argmax 24.3% (140 stuck); the owner chose
+  `temperature:0.5+relax:16` for play, the lead the same rule for evaluation and training. Act-mode chains with
+  clips off were not run per mode (cut for time).
 - **The repository (Nov 12):** public on GitHub, `DarkAutumn/triforce`. `main` is this project (v3), developed as
   `triforce2` until Nov 12 and merged in with its whole history (commit hashes cited in the docs resolve). The two
   earlier Python versions are on `v1-original-design` (stable-retro and stable-baselines3) and `v2-stable-retro`
@@ -145,7 +156,7 @@ the direction; the standing invitation is to come up with ideas, test them, keep
 
 ## Versioning (Lee, Nov 11)
 
-- **One version, `MAJOR.MINOR.COMPAT.REV`, in the `VERSION` file** (now `1.4.1.1`). It is the single source:
+- **One version, `MAJOR.MINOR.COMPAT.REV`, in the `VERSION` file** (now `1.4.1.2`). It is the single source:
   `triforce.__version__` and `_native.VERSION` read it, `pyproject.toml` repeats it and the Cargo workspace version
   is its first three numbers (`tests/test_version.py` checks all of them).
   - `MAJOR` changes only when Lee says so.
@@ -165,8 +176,13 @@ the direction; the standing invitation is to come up with ideas, test them, keep
   keeps reading every earlier version it can. `corpus/replays/` must keep verifying (`tf replay verify`, a cargo
   test): a deliberate break moves those files to `corpus/replays/retired/`, bumps `REPLAY_VERSION` and records new
   ones. From 1.3.1.0 a `MachineState` layout change adds a decoder for the previous `TFZSTATE` version instead of
-  refusing it (replays embed states). Play (play-zelda, zelda-headless, the golden path) is stochastic by default
-  (`--act sample`; `--act argmax|model` are options); evaluation follows each model's act mode.
+  refusing it (replays embed states). Play (play-zelda with its live cell, zelda-headless, the golden path) is
+  stochastic by default (one constant, `registry.PLAY_ACT`, since round 23 `temperature:0.5+relax:16`, the same
+  rule as every `act` file); `--act model` or any act mode
+  (`argmax`, `floor:0.1`, `temperature:0.75`, `escape:16`, `temperature:0.75+relax:16`, ...: `docs/rust-actor.md`
+  "Act modes", round 23) beside `--clips on|off`; evaluation follows each model's act mode (the same rule). `escape:N` plays argmax
+  until Link has made no progress for N decisions, then draws; `relax:N` draws by the other rules until then, then
+  from the plain policy (so `temperature:T+escape:N` is mostly argmax, `temperature:T+relax:N` draws every action).
 - **Recording and replaying** (`docs/architecture.md` "Replays", "Headless play and the golden path",
   "Watching"): `triforce eval-chain|evaluate --replays DIR`, `zelda-headless.py OUT [COUNT]
   [--wins-only|--deaths-only|--stuck-only] [--golden] [--clips on|off]`; optional streams `--streams
@@ -180,8 +196,9 @@ the direction; the standing invitation is to come up with ideas, test them, keep
   buttons. Clips (round 22): `--clips on|off` starts the runs with the run-time clips switch on or off, key `c`
   turns it off and on for every run started afterwards (the title says where it stands; a cell's strip says "no
   clips" for a run played without). `--live` makes the top left cell a live game the models play while it is
-  watched: `c` acts on that run from its next decision and the route re-plans from where Link stands ("rest of
-  the run no clips"); its finished runs join the queues. The keys are in `--help`. `create-video.py OUT [GRID]
+  watched (in the `--act` mode, as the simulations): `c` acts on that run from its next decision and the route
+  re-plans from where Link stands ("rest of the run no clips"); its finished runs join the queues. The keys are
+  in `--help`. `create-video.py OUT [GRID]
   REPLAY... [--sound] [--controller]` films replays the same way into a video file (`ffmpeg`).
 - **Sound is computed beside the emulator, never inside it** (`crates/zcore/src/sound.rs`, `docs/architecture.md`
   "Sound"): a `Synth` replays the APU register writes the bus notes. `MachineState`, state files, replays and
