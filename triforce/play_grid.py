@@ -35,8 +35,9 @@ next decision and the route re-plans from where Link stands.  Each finished live
 a simulated one (``ReplayFeed.file``; saved with ``replays`` too), the simulations starting with the live cell.
 
 ``poll_status()`` returns what happened since the last call, as dicts with ``cell`` and ``event``: ``wait`` (the
-source has nothing yet), ``start`` (``seed``, ``source``, ``name``, ``clips``), ``room`` (``specialist``,
-``level``, ``room``, ``rooms``: rooms entered so far, ``cheated``: cheated items used so far), ``end`` (``seed``,
+source has nothing yet), ``start`` (``seed``, ``source``, ``name``, ``clips``), ``room`` (``specialist``, ``act``:
+the act mode that specialist plays by, from the recording's META ``models`` or the live cell's policies; ``level``,
+``room``, ``rooms``: rooms entered so far, ``cheated``: cheated items used so far), ``end`` (``seed``,
 ``result``, ``outcome``, ``reason``), ``crash`` (``reason``: the cell's replay could not be played, or the source
 failed) and, from a live cell, ``clips`` (``clips``, ``clips_from``: the room the switch went off in during the
 run, '' at its start; also on its ``start`` and ``room`` messages).  A finished
@@ -91,6 +92,8 @@ class Show:
         meta, events = recording.meta, recording.events()
         ending = meta.get('ending') or {}
         models = [model.get('name') for model in meta.get('models') or []]
+        acts = [model.get('act') or {True: 'argmax', False: 'sample'}.get(model.get('deterministic'))
+                for model in meta.get('models') or []]      # before round 23: deterministic
         self.data, self.source, self.name, self.clips = data, source, name, clips
         self.seed = meta.get('seed')
         self.frames = recording.frames
@@ -99,10 +102,12 @@ class Show:
         # Watching starts where the models took over: a power-on run's boot and idle are skipped.
         self.start = next((event['frame'] for event in events if event['type'] == 'control'), 0)
         self.specialist = meta.get('specialist')        # an evaluation episode's (it has no room events)
+        self.act = acts[0] if len(set(acts)) == 1 else None     # its one model's act mode
         names = room_names()
-        self.rooms = [(event['frame'], models[event['policy']] if event['policy'] is not None
-                       and event['policy'] < len(models) else None, event['level'], event['room'],
-                       names.get((event['level'], event['room'], event['in_cave'])))
+        self.rooms = [(event['frame'], *((models[event['policy']], acts[event['policy']])
+                                          if event['policy'] is not None and event['policy'] < len(models)
+                                          else (None, None)),
+                       event['level'], event['room'], names.get((event['level'], event['room'], event['in_cave'])))
                       for event in events if event['type'] == 'room']
         self._room_frames = [room[0] for room in self.rooms]
         self.cheats = recording.cheats()
@@ -110,13 +115,13 @@ class Show:
     def status(self, frame: int) -> dict:
         """The ``room`` message's fields ``frame`` input frames into the replay."""
         entered = bisect.bisect_right(self._room_frames, frame)
-        _, specialist, level, room, name = (self.rooms[entered - 1] if entered
-                                            else (0, self.specialist, None, None, None))
+        _, specialist, act, level, room, name = (self.rooms[entered - 1] if entered
+                                                 else (0, self.specialist, self.act, None, None, None))
         cheated = dict.fromkeys(_native.CHEAT_ITEMS, 0)
         for at, item, count in self.cheats:
             if at <= frame:
                 cheated[item] += count
-        return {'specialist': specialist, 'level': level, 'room': room, 'name': name, 'rooms': entered,
+        return {'specialist': specialist, 'act': act, 'level': level, 'room': room, 'name': name, 'rooms': entered,
                 'cheated': cheated}
 
 
@@ -163,7 +168,7 @@ class FileSource:
 
 class GoldenSource:
     """Golden paths made one after another on a thread, while fewer than ``capacity`` are waiting.  ``kwargs``:
-    ``golden.golden_path``'s (``start_from``, ``power_on``, ``attempts``, ``states_dir``, ``deterministic``,
+    ``golden.golden_path``'s (``start_from``, ``power_on``, ``attempts``, ``states_dir``, ``act``,
     ``max_steps``)."""
     # pylint: disable=too-many-instance-attributes
 
@@ -261,16 +266,17 @@ class LiveCell:
     # pylint: disable=too-many-instance-attributes
 
     def __init__(self, route: Route, policies: Policies, seeds, fps: float, record: dict, clips: bool, *,
-                 deterministic=None, states_dir=None, stall_steps: Optional[int] = None):
+                 act=None, states_dir=None, stall_steps: Optional[int] = None):
         # pylint: disable=too-many-arguments
         self.seeds = seeds
-        self.pool = ChainPool(route, seeds, policies, num_envs=1, threads=1, fps=fps, deterministic=deterministic,
+        self.pool = ChainPool(route, seeds, policies, num_envs=1, threads=1, fps=fps, act=act,
                               states_dir=states_dir, stall_steps=stall_steps, record=record,
                               hold_finished_frame=True, clips_live=True)
         self.pool.pool.set_render(0, True)
         self.pool.pool.set_clips_allowed(clips)
         self._lock = threading.Lock()
         self.clips = clips
+        self._acts = dict(zip(policies.names, policies.modes(act)))    # each specialist's act mode
         self._runs = 0                          # runs started
         self._room: Optional[str] = None        # where Link is ('L4 0x31')
         self._clips_from: Optional[str] = None  # where the switch went off during this run ('' = at its start)
@@ -339,7 +345,8 @@ class LiveCell:
             self._held_until = float('inf') if setup_error else now + RESULT_PAUSE
         elif kind == 'room':
             name = room_names().get((event['level'], event['room'], event['in_cave']))
-            message = {'cell': 0, 'event': 'room', 'specialist': event['specialist'], 'level': event['level'],
+            message = {'cell': 0, 'event': 'room', 'specialist': event['specialist'],
+                       'act': self._acts.get(event['specialist']), 'level': event['level'],
                        'room': event['room'], 'name': name, 'rooms': int(event['rooms']),
                        'cheated': {item: int(n) for item, n in event['cheated'].items()}}
             if self._held_until is not None:
@@ -381,8 +388,8 @@ class ReplayGrid:
     """Plays replays in ``cells`` cells (module doc).  ``source``: one of ``SOURCES``, or ignored with ``path``
     (a replay file or a directory of them).  The simulations play ``route`` (``stop_at``: a room, ``stop_step``,
     ``start_from``, ``power_on``: ``Route.load``'s) on ``parallel`` games with the promoted models of
-    ``models_dir`` acting as ``act`` says (``sample``, ``argmax``, ``model``).  ``replays``: a folder every
-    simulated run is also saved into; ``streams``, ``state`` and
+    ``models_dir`` acting as ``act`` says (an act mode, default ``registry.PLAY_ACT``, or ``model``).  ``replays``:
+    a folder every simulated run is also saved into; ``streams``, ``state`` and
     ``keyframe_frames``: ``replay.record_options``'s.  ``controller``: draw the controller into every frame.
     ``clips``: the run-time clips switch the simulations start with (``set_clips`` changes it).  ``live``: cell 0 is
     a ``LiveCell`` (the models play as it is watched; not with ``path``)."""
@@ -390,7 +397,7 @@ class ReplayGrid:
 
     def __init__(self, cells: int, fps: float, source: str = 'best', *, path=None, models_dir=None, states_dir=None,
                  route: str = ROUTE, parallel: int = 8, capacity: int = DEFAULT_CAPACITY,
-                 patience: int = DEFAULT_PATIENCE, golden_capacity: Optional[int] = None, act: str = 'sample',
+                 patience: int = DEFAULT_PATIENCE, golden_capacity: Optional[int] = None, act: str = registry.PLAY_ACT,
                  power_on: Optional[dict] = None, start_from: Optional[str] = None, stop_at=None,
                  stop_step: Optional[int] = None, stall_steps: Optional[int] = None, first_seed: int = 0,
                  attempts: int = golden.DEFAULT_ATTEMPTS, replays=None, streams=(), state: str = 'embed',
@@ -408,7 +415,7 @@ class ReplayGrid:
         self.states_dir = states_dir
         self.route, self.parallel, self.capacity, self.patience = route, parallel, capacity, patience
         self.golden_capacity = max(2, cells) if golden_capacity is None else golden_capacity
-        self.deterministic = registry.act_override(act)
+        self.act = registry.act_override(act)
         self.begin = {'power_on': power_on, 'start_from': start_from}      # where a simulated run starts
         self.stop_at, self.stop_step = stop_at, stop_step
         self.stall_steps, self.first_seed, self.attempts = stall_steps, first_seed, attempts
@@ -660,10 +667,10 @@ class ReplayGrid:
             route = Route.load(self.route, self.stop_at, states_dir=self.states_dir, stop_step=self.stop_step,
                                clips=self._clips, **self.begin)
             if source in QUEUES:
-                record = replay.record_options(chain_meta(policies, self.deterministic, route), **self.record)
+                record = replay.record_options(chain_meta(policies, self.act, route), **self.record)
                 seeds = range(self.first_seed, self.first_seed + SEEDS)
                 self._pool = ChainPool(route, seeds, policies, num_envs=self.parallel, threads=self.parallel,
-                                       deterministic=self.deterministic, states_dir=self.states_dir,
+                                       act=self.act, states_dir=self.states_dir,
                                        stall_steps=self.stall_steps, record=record)
                 with self._lock:                    # the key may have been pressed while the pool was built
                     self._pool.pool.set_clips_allowed(self._clips)
@@ -673,11 +680,11 @@ class ReplayGrid:
                                                 save_dir=None if self.replays is None else str(self.replays))
             else:
                 whole = Route.load(self.route, states_dir=self.states_dir, **self.begin)
-                record = replay.record_options(chain_meta(policies, self.deterministic, whole, golden=True),
+                record = replay.record_options(chain_meta(policies, self.act, whole, golden=True),
                                                **self.record)
                 self._golden = GoldenSource(policies, self.route, self.parallel, record, self.golden_capacity,
                                             self.first_seed, attempts=self.attempts, states_dir=self.states_dir,
-                                            deterministic=self.deterministic,
+                                            act=self.act,
                                             **self.begin)
         except Exception as error:  # pylint: disable=broad-exception-caught
             self._failed[source] = f"{type(error).__name__}: {error}"
@@ -693,11 +700,11 @@ class ReplayGrid:
                 raise RuntimeError(self._failed[QUEUES[0]])
             route = Route.load(self.route, self.stop_at, states_dir=self.states_dir, stop_step=self.stop_step,
                                clips=self._clips, **self.begin)
-            record = replay.record_options(chain_meta(self._policies, self.deterministic, route), **self.record)
+            record = replay.record_options(chain_meta(self._policies, self.act, route), **self.record)
             # Seeds after the simulations' own: a replay saved with --replays never overwrites one of theirs.
             seeds = range(self.first_seed + SEEDS, self.first_seed + 2 * SEEDS)
             live = LiveCell(route, self._policies, seeds, self.fps, record, self._clips,
-                            deterministic=self.deterministic, states_dir=self.states_dir,
+                            act=self.act, states_dir=self.states_dir,
                             stall_steps=self.stall_steps)
         except Exception as error:  # pylint: disable=broad-exception-caught
             self._failed[LIVE] = f"{type(error).__name__}: {error}"

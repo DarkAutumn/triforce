@@ -19,7 +19,7 @@ from PySide6.QtGui import QColor  # noqa: E402  pylint: disable=wrong-import-pos
 from PySide6.QtTest import QTest  # noqa: E402  pylint: disable=wrong-import-position
 from PySide6.QtWidgets import QApplication  # noqa: E402  pylint: disable=wrong-import-position
 
-from triforce import _native, play_grid, play_view, replay  # noqa: E402  pylint: disable=wrong-import-position
+from triforce import _native, play_grid, play_view, registry, replay  # noqa: E402  pylint: disable=wrong-import-position
 from triforce._native import FRAME_SHAPE  # noqa: E402  pylint: disable=wrong-import-position
 from triforce.play_grid import FileSource, GoldenSource, ReplayGrid, Show  # noqa: E402  pylint: disable=wrong-import-position
 from triforce.runner import Policies, Route, Runner, chain_meta  # noqa: E402  pylint: disable=wrong-import-position
@@ -49,8 +49,9 @@ def qapp():
 def test_parse_args_grid_path_and_sources(tmp_path):
     args = play_zelda.parse_args([])
     assert (args.grid, args.path, args.show, args.scale, args.fps) == ((4, 3), None, 'best', 2, play_grid.NES_FPS)
-    # Play samples by default, saves nothing, and starts from the start state.
-    assert (args.act, args.replays, args.state, args.streams, args.power_on) == ('sample', None, 'embed', (), None)
+    # Play acts by the project's play mode by default, saves nothing, and starts from the start state.
+    assert (args.act, args.replays, args.state, args.streams, args.power_on) == (registry.PLAY_ACT, None, 'embed', (),
+                                                                                None)
     assert (args.parallel, args.capacity, args.patience, args.first_seed, args.stop) == (8, 32, 64, 0, (None, None))
     # A cell is heard and the controller is not drawn, unless asked otherwise.
     assert (args.sound, args.controller) == (True, False)
@@ -139,6 +140,9 @@ def test_a_cell_says_where_its_replay_is_from_and_how_it_goes():
     assert state.strip_text() == '00000007-win  L4 0x32 Breakfast Room  like-like'
     state.apply(_room(0, 2, specialist='vire', level=4, room=0x31, name=None))
     assert state.strip_text() == '00000007-win  L4 0x31  vire'
+    # The act mode the specialist plays by, when the recording names it.
+    state.apply(_room(0, 3, specialist='vire', act='temperature:0.75+relax:16', level=4, room=0x31))
+    assert state.strip_text() == '00000007-win  L4 0x31  vire (temperature:0.75+relax:16)'
 
     # A cell whose replay can't play says why; a dark cell of a file grid says nothing.
     state.apply({'cell': 0, 'event': 'crash', 'reason': 'ReplayError: not a TFREPLAY file'})
@@ -499,6 +503,8 @@ def test_a_show_reads_what_the_strip_says_from_the_replay(recordings):  # pylint
     assert win.reason == f'reached route step {SEGMENT_STOP_STEP} (level 0, room 0x4c)'
     first, last = win.status(win.start), win.status(win.frames)
     assert (first['specialist'], first['level'], first['room'], first['rooms']) == ('ow-octorok', 0, 0x3c, 1)
+    acts = {model['name']: model['act'] for model in _native.Replay(win.data).meta['models']}
+    assert first['act'] == acts['ow-octorok'] is not None       # the act mode the recording names
     assert (last['room'], last['rooms'], last['name']) == (0x4c, 2, None)
     assert play_grid.room_names() == {(4, 0x32, False): 'Breakfast Room'}
     assert last['cheated'] == {'bombs': 0, 'keys': 0, 'rupees': 0}
@@ -714,6 +720,32 @@ def test_a_live_cell_plays_while_watched_takes_the_clips_key_and_files_its_runs(
         ReplayGrid(2, 0, path=tmp_path, live=True)
 
 
+def test_a_live_cell_plays_in_the_act_mode_it_was_given(scripted_models, states_dir, tmp_path, monkeypatch):
+    """Rounds 22 and 23 merged (offscreen): ``--live --act MODE`` plays the live run and the simulations in MODE (here
+    a rule with ``relax``, not ``registry.PLAY_ACT``); their recordings name it and replay bit for bit."""
+    monkeypatch.setattr(play_grid, 'RESULT_PAUSE', 0.05)
+    mode = 'temperature:0.75+relax:16'
+    assert mode != registry.PLAY_ACT and registry.draws(mode)
+    saved = tmp_path / 'saved'
+    grid = _segment_grid(scripted_models, states_dir, source='success', live=True, replays=saved, act=mode)
+    assert grid.act == mode
+    try:
+        grid.start()
+        messages = _collect(grid, lambda m: len(_events(m, 'end', 0)) >= 2)
+        live = [m for m in messages if m['cell'] == 0]
+        assert {m['source'] for m in _events(live, 'start')} == {'live'}
+        assert all((m['result'], m['outcome']) == ('success', 'milestone') for m in _events(live, 'end'))
+        assert {m['act'] for m in _events(live, 'room')} == {mode}
+        files = _wait(lambda: [p for p in saved.iterdir() if int(p.name.split('-')[0]) >= play_grid.SEEDS],
+                      lambda found: found)
+    finally:
+        grid.stop()
+    for path in files:
+        recording = _native.Replay(path.read_bytes())
+        assert {m['act'] for m in recording.meta['models']} == {mode}
+        assert _native.replay_verify(path.read_bytes(), states_dir=str(states_dir))['frames'] == recording.frames
+
+
 def test_a_team_without_its_first_model_crashes_every_cell_with_the_reason(states_dir, tmp_path):
     grid = ReplayGrid(2, 0, models_dir=tmp_path, states_dir=states_dir)
     try:
@@ -731,7 +763,7 @@ def test_golden_paths_are_made_while_fewer_than_capacity_wait(scripted_models, s
     """The scripted segment as a one-leg golden path: paths are made until `capacity` wait, and again once one is
     taken."""
     policies = Policies(scripted_models)
-    record = replay.record_options(chain_meta(policies, False, Route.load('d2first'), golden=True))
+    record = replay.record_options(chain_meta(policies, 'sample', Route.load('d2first'), golden=True))
     source = GoldenSource(policies, 'd2first', 2, record, capacity=2, first_seed=100, attempts=4,
                           start_from=str(require_state(SEGMENT_STATE)), stops=[SEGMENT_STOP_STEP],
                           states_dir=states_dir)
@@ -782,7 +814,7 @@ def test_the_grid_switches_to_golden_paths_and_back(scripted_models, states_dir,
         (route, parallel, capacity, first_seed, kwargs, marked), = built
         assert (route, parallel, capacity, first_seed, marked) == ('d2first', 2, 2, 0, True)
         # Golden paths act as the queues' runs do (here argmax: their checkpoints redraw the random numbers).
-        assert (kwargs['attempts'], kwargs['deterministic'], kwargs['power_on']) == (7, True, None)
+        assert (kwargs['attempts'], kwargs['act'], kwargs['power_on']) == (7, 'argmax', None)
         assert kwargs['start_from'] == str(require_state(SEGMENT_STATE))
         stats = grid.stats()
         assert stats['feed'] is None and stats['golden']['ready'] == 1, "the queues' simulations never started"
