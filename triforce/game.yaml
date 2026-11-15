@@ -202,6 +202,7 @@ rooms:
   treasure: white-sword  # middle ware $02; the old man hands it over only at 5+ heart containers
 - level: 0
   location: '0x0b'
+  specialist: ow-leever
   exits:
     S:
       level: 0
@@ -219,6 +220,7 @@ rooms:
     tile: [14, 8]
 - level: 0
   location: '0x0c'
+  specialist: ow-tektite  # round 24: the clip way to Dungeon 5 leaves W by the wrap exit
   exits:
     E:
       level: 0
@@ -226,6 +228,14 @@ rooms:
     S:
       level: 0
       location: '0x1c'
+    W:
+      level: 0
+      location: '0x0b'
+      # Columns 0-9 are solid on every row: only CLIP E's wrap exit leaves W, onto the mountain top without the
+      # Lost Hills (walked Nov 13).  Rows 5-14 (Y $65-$AD); Y $5D and $B5 are open at the edge but one cell deep
+      # (no run-up: the room changes E).  0x0b's column 29 is open on rows 5-16.  No softlock row.
+      wrap: true
+      span: [5, 14]
   enemies:
     RedTektite: 6
   treasure: null
@@ -237,6 +247,7 @@ rooms:
     wares: [[magic-shield, 160], [key, 100], [blue-candle, 60]]  # [item, rupees], left to right
 - level: 0
   location: '0x0d'
+  specialist: ow-tektite  # round 24: the clip way to Dungeon 5 (from S, W)
   exits:
     S:
       level: 0
@@ -270,10 +281,15 @@ rooms:
     wares: [letter]
 - level: 0
   location: '0x0f'
+  specialist: ow-start  # round 24: the secret cave's 100 rupees, through 0x1f's wall gap
   exits:
     S:
       level: 0
       location: '0x1f'
+    cave:
+      level: 0
+      location: '0x0f'
+      in_cave: true
   enemies: null
   treasure: null
   entrance:  # cave index $22 (OW attr B >> 2)
@@ -282,6 +298,19 @@ rooms:
     how: open
     tile: [16, 8]
     rupees: 100
+- level: 0
+  location: '0x0f'
+  in_cave: true
+  specialist: ow-start
+  exits:
+    S:
+      level: 0
+      location: '0x0f'
+  enemies: null
+  # "IT'S A SECRET TO EVERYBODY": one rupee ware in the middle, taken only walking up at X exactly $78
+  # (asm:Cave_State2TalkOrShopOrDoorCharge), the cave's default treasure tile; 100 rupees, once per game (room flag
+  # $10 of 0x0f).
+  treasure: 100-rupees
 - level: 0
   location: '0x10'
   exits:
@@ -415,6 +444,8 @@ rooms:
 - level: 0
   location: '0x17'
   specialist: ow-boulder
+  # Two parts joined only by the ladder (Nov 13; the river, tile columns 12-13, one square wide): N (X $40) and W
+  # are W of it, S (X $70-$A0) and E are E of it.
   exits:
     N:
       level: 0
@@ -533,6 +564,9 @@ rooms:
     how: armos
 - level: 0
   location: '0x1d'
+  specialist: ow-peahat  # round 24: to Dungeon 5, S -> E, then E -> N (its E part)
+  # Two parts (Nov 13): tile columns 10-12 are solid in every row.  The W edge (and the rock's any-road) is cut off
+  # from the N (X $D0), E and S (X $70-$80) edges.
   exits:
     N:
       level: 0
@@ -556,6 +590,7 @@ rooms:
     tile: [10, 6]
 - level: 0
   location: '0x1e'
+  specialist: ow-tektite  # round 24: to Dungeon 5, W -> E and back E -> W
   exits:
     N:
       level: 0
@@ -578,6 +613,7 @@ rooms:
     costs: 20
 - level: 0
   location: '0x1f'
+  specialist: ow-peahat  # round 24: to Dungeon 5, W -> N through the wall gap at X $80 and back N -> W
   exits:
     N:  # a gap in the rock wall at x=$80 only (asm:Tile_GetAtObjOffset false-wall exception; mapping, emulator-checked)
       level: 0
@@ -618,10 +654,11 @@ rooms:
   enemies:
     Ghini: 1
   treasure: null
-  entrance:  # cave index $13 (OW attr B >> 2); gravestone at x=144 y=144 (quest 1): push it; ROM only, not walked
+  entrance:  # cave index $13 (OW attr B >> 2); the gravestone at x=144 y=144 (the third of the middle row): push it up or down (no bracelet); walked Nov 13: stairs where it stood, the sword is the middle ware, refused under 12 heart containers
     cave: '0x13'
     contents: magic-sword
     how: push
+    tile: [18, 10]
     wares: [magic-sword]
     needs_hearts: 12
 - level: 0
@@ -715,6 +752,8 @@ rooms:
 - level: 0
   location: '0x27'
   specialist: ow-zora
+  # The river of 0x17 runs on here (Nov 13): W (Y $75-$8D) is W of it; N (X $70-$A0) and E are E of it; the ladder
+  # joins them.
   exits:
     N:
       level: 0
@@ -873,6 +912,7 @@ rooms:
     rupees: 30
 - level: 0
   location: '0x2e'
+  specialist: ow-zora  # round 24: the plain way of the leg's lake stretch (0x3e N, W to 0x2d)
   exits:
     S:
       level: 0
@@ -886,7 +926,12 @@ rooms:
   treasure: null
 - level: 0
   location: '0x2f'
-  exits: null
+  specialist: ow-start  # round 24: the take-any cave's heart container (10 hearts), reached by raft from 0x3f
+  exits:
+    cave:
+      level: 0
+      location: '0x2f'
+      in_cave: true
   enemies: null
   treasure: null
   raft_exits:  # walking S off the pier with the raft (asm:Dock_Update; emulator-checked): an exit path searches use only with the raft
@@ -899,6 +944,19 @@ rooms:
     how: open
     tile: [12, 8]
     wares: [red-potion, heart-container]
+- level: 0
+  location: '0x2f'
+  in_cave: true
+  specialist: ow-start
+  exits:
+    S:
+      level: 0
+      location: '0x2f'
+  enemies: null
+  # The take-any cave $11, as 0x2c's: a red potion on the left, the heart container on the right (the route's
+  # `waypoint: heart`); either pick sets 0x2f's item flag and ends the offer.
+  treasure: heart-container
+  treasure_tile: [19, 11]
 - level: 0
   location: '0x30'
   exits:
@@ -975,10 +1033,11 @@ rooms:
   enemies:
     BlueLeever: 4
   treasure: null
-  entrance:  # cave index $20 (OW attr B >> 2); the armos at x=64 y=128 hides stairs (asm:Armos_SecretXs)
+  entrance:  # cave index $20 (OW attr B >> 2); the armos at x=64 y=128 hides stairs (asm:Armos_SecretXs); touched from the side it costs nothing, from below a heart (walked Nov 13); the stairs are not saved
     cave: '0x20'
     contents: shop
     how: armos
+    tile: [8, 8]
     wares: [[key, 80], [blue-ring, 250], [food, 60]]  # [item, rupees], left to right
 - level: 0
   location: '0x35'
@@ -1116,9 +1175,11 @@ rooms:
     cave: '0x21'
     contents: secret-rupees
     how: armos
+    tile: [18, 8]
     rupees: 30
 - level: 0
   location: '0x3e'
+  specialist: ow-zora  # round 24: to Dungeon 5, E -> W by the wrap exit
   exits:
     N:
       level: 0
@@ -1126,6 +1187,13 @@ rooms:
     E:
       level: 0
       location: '0x3f'
+    W:
+      level: 0
+      location: '0x3d'
+      # Columns 0-3 are solid on every row: only CLIP E's wrap exit leaves W (walked Nov 13).  Rows 9-16 (Y
+      # $85-$BD, the rows the E edge is open); 0x3d's column 29 is open on all of them.  No softlock row.
+      wrap: true
+      span: [9, 16]
   enemies:
     BlueSlowOctorok: 2
     RedOctorok: 3
@@ -1133,6 +1201,7 @@ rooms:
   treasure: null
 - level: 0
   location: '0x3f'
+  specialist: ow-zora  # round 24: to Dungeon 5, S -> N by raft to 0x2f, back N -> W
   exits:
     S:
       level: 0
@@ -1420,6 +1489,7 @@ rooms:
     rupees: 10
 - level: 0
   location: '0x4f'
+  specialist: ow-zora  # round 24: to Dungeon 5, S -> N (a ladder room, asm:Ladder_RoomIdsOW)
   exits:
     N:
       level: 0
@@ -1434,6 +1504,7 @@ rooms:
   treasure: null
 - level: 0
   location: '0x50'
+  specialist: ow-lynel  # round 24: to Dungeon 5, E -> S (from 0x51's wrap exit)
   exits:
     N:
       level: 0
@@ -1446,6 +1517,7 @@ rooms:
   treasure: null
 - level: 0
   location: '0x51'
+  specialist: ow-moblin  # round 24: to Dungeon 5, E -> W by the wrap exit
   exits:
     E:
       level: 0
@@ -1453,6 +1525,14 @@ rooms:
     S:
       level: 0
       location: '0x61'
+    W:
+      level: 0
+      location: '0x50'
+      # Columns 0-1 are solid on every row: only CLIP E's wrap exit leaves W (walked Nov 13 on every row, both
+      # sub-pixel phases).  The E edge is open on Link's tile rows 7-12 (Y $75-$9D); he arrives in 0x50 at X $F0
+      # and walks on on every one of them (0x50's columns 28-29 are open).  No softlock row.
+      wrap: true
+      span: [7, 12]
   enemies:
     BlueMoblin: 5
   treasure: null
@@ -1464,6 +1544,7 @@ rooms:
     rupees: 10
 - level: 0
   location: '0x52'
+  specialist: ow-moblin  # round 24: to Dungeon 5, E -> W
   exits:
     N:
       level: 0
@@ -1484,6 +1565,7 @@ rooms:
   edge_spawn: true  # its monsters walk in from the screen edges (attr F bit 3)
 - level: 0
   location: '0x53'
+  specialist: ow-moblin  # round 24: to Dungeon 5, E -> W
   exits:
     N:
       level: 0
@@ -1504,6 +1586,7 @@ rooms:
   # No entrance in quest 1: the tree (burn it) secret is quest 2 only (attr F >> 6 = 2).
 - level: 0
   location: '0x54'
+  specialist: ow-zora  # round 24: to Dungeon 5, E -> W
   exits:
     N:
       level: 0
@@ -1526,7 +1609,8 @@ rooms:
   location: '0x55'
   specialist: ow-zora  # d2first to Dungeon 3 (Nov 9): from E leaves S
   # Two parts (Nov 9, tile grid at mode 5): tile columns 10-13 are impassable in every row, so the W edge (and the
-  # S edge's left lanes) can't be reached from the E edge, the dock or the S edge's right lanes, and back.
+  # S edge's left lanes) can't be reached from the E edge, the dock or the S edge's right lanes, and back.  The dock
+  # side reaches the W part by CLIP E (a screen wrap inside the room) on rows Y $85/$8D (walked Nov 13).
   exits:
     E:
       level: 0
@@ -1537,6 +1621,9 @@ rooms:
     W:
       level: 0
       location: '0x54'
+      # Round 24: the W part is reached from the dock side only by the screen wrap (CLIP E on Link's tile rows 9-10,
+      # Y $85/$8D: the E edge's run-up and the W edge's landing are open there alone), then W.
+      wrap_in: [9, 10]
   enemies:
     RedSlowOctorok: 1
     Zora: 1
@@ -1702,6 +1789,11 @@ rooms:
     S:
       level: 0
       location: '0x6d'
+      # Two openings (X $30 and X $C0).  The left one enters 0x6d W of its tree, from where only N and W lead;
+      # the right one reaches 0x6d's E edge, and the tree burns from there too (red candle facing W from X
+      # $B8-$C0 on row Y $5D: stairs 92 frames later; walked Nov 14).  Only the right one counts.  No d2first
+      # step leaves 0x5d S: the first-quest draft's plain way and Dungeon 8 approach do.
+      span: [24, 25]
     W:
       level: 0
       location: '0x5c'
@@ -1728,6 +1820,7 @@ rooms:
     wares: [[magic-shield, 160], [key, 100], [blue-candle, 60]]  # [item, rupees], left to right
 - level: 0
   location: '0x5f'
+  specialist: ow-zora  # round 24: to Dungeon 5, E -> N (the ladder clip from 0x60's wrap exit to the heart container)
   exits:
     N:
       level: 0
@@ -1739,9 +1832,14 @@ rooms:
     BlueSlowOctorok: 2
     RedOctorok: 3
     Zora: 1
+  # The overworld's only room item (asm:Room_SetUpItemAndPushBlock): the heart container at ($C0, $90) on the E
+  # platform of rows 10-11, made a few frames into play (mode 5's entry tasks); taken on every way to Dungeon 5.
+  # treasure_tile: Link's tile on the platform (X $C0, Y $8D), the target until the item is made.
   treasure: heart-container
+  treasure_tile: [24, 10]
 - level: 0
   location: '0x60'
+  specialist: ow-lynel  # round 24: to Dungeon 5, N -> W by the wrap exit round the world
   exits:
     N:
       level: 0
@@ -1749,6 +1847,16 @@ rooms:
     E:
       level: 0
       location: '0x61'
+    W:
+      level: 0
+      location: '0x5f'  # room id - 1: the last room of the row above
+      # Columns 0-3 are solid on every row: CLIP E's wrap exit (rows 7-12, Y $75-$9D, work) puts Link in 0x5f at
+      # X $F0 ON WATER.  Needs the ladder and the ladder clip W (mechanics.md "Overworld: room $5F"): only rows
+      # 9-10 (Y $85, $8D) lead to the heart container's platform and on to land (walked Nov 13); without the
+      # ladder the arrival is a softlock.  Round 24: the ladder clip is offered there (zelda::clips), and the
+      # run-time switch off waits on that water (zelda::objectives::stranded).
+      wrap: true
+      span: [9, 10]
   enemies:
     Peahat: 2
     RedLynel: 2
@@ -2056,6 +2164,7 @@ rooms:
   # No entrance in quest 1: the tree (burn it) secret is quest 2 only (attr F >> 6 = 2).
 - level: 0
   location: '0x6d'
+  specialist: ow-moblin  # round 24: the plain way of the leg's coast stretch (from 0x5d S, E)
   exits:
     N:
       level: 0
@@ -2080,6 +2189,7 @@ rooms:
     tile: [20, 4]
 - level: 0
   location: '0x6e'
+  specialist: ow-moblin  # round 24: the coast stretch's plain way (mostly Moblins)
   exits:
     E:
       level: 0
@@ -2094,6 +2204,7 @@ rooms:
   treasure: null
 - level: 0
   location: '0x6f'
+  specialist: ow-zora  # round 24: the coast stretch's plain way (W, N into 0x5f from S)
   exits:
     N:
       level: 0
@@ -2485,6 +2596,7 @@ rooms:
     E:
       level: 1
       location: '0x36'
+      shutter: true
     S:
       level: 1
       location: '0x45'
@@ -2523,6 +2635,7 @@ rooms:
     W:  # shutter
       level: 1
       location: '0x41'
+      shutter: true
   enemies:
     BlueGel: 3
   treasure: null
@@ -2590,6 +2703,7 @@ rooms:
     E:  # shutter
       level: 1
       location: '0x53'
+      shutter: true
   enemies:
     BlueKeese: 6
   treasure: null
@@ -2691,7 +2805,10 @@ rooms:
 # Derived from rom.nes Level_BlockUW1to6Q1 (bins.xml offset 100096) + Level_InfoUW2 (offset 103672):
 # doors from attr A/B (asm:Door_FindTypeByDirBit), enemies from attr C/D + LevelInfo_FoeCounts
 # (asm:Room_EnterCommon@ResetObjLoop), item from attr E&$1F (asm:Room_SetUpItemAndPushBlock). Same method reproduces v1's D1 entries.
-# '# shutter' exits open when the room's kill-all trigger fires. Counts are first-visit (no RAM check yet).
+# '# shutter' exits open when the room's trigger fires (kill-all, a pushed block); each carries `shutter: true` on
+# the side that is the shutter (door type 7; the other side of the doorway may be an open door: '# open here; a
+# shutter on ...'s side').  The key is for display (zelda-map.py's door marks); nothing plays by it.  Counts are
+# first-visit (no RAM check yet).
 # Exit conventions (D1-D3, checked against the ROM's attr A/B by crates/zelda game_map tests): every door is an
 # exit on both sides; a key door is `locked: true` on both sides; a bombable wall is an exit marked `# bomb wall`
 # and listed in `bomb_walls` (path searches pass it only in a `requires_bombs` room or once opened); the
@@ -2716,6 +2833,7 @@ rooms:
     W:
       level: 2
       location: '0x0d'  # shutter
+      shutter: true
   enemies:
     Dodongo2: 1
   treasure: heart-container
@@ -2726,12 +2844,14 @@ rooms:
     N:
       level: 2
       location: '0x0e'  # shutter
+      shutter: true
     E:  # bomb wall
       level: 2
       location: '0x1f'
     S:
       level: 2
       location: '0x2e'  # shutter
+      shutter: true
   enemies:
     RedGoriya: 5
   treasure: bombs
@@ -2756,6 +2876,7 @@ rooms:
     N:
       level: 2
       location: '0x1e'  # shutter
+      shutter: true
     E:
       level: 2
       location: '0x2f'
@@ -2829,6 +2950,7 @@ rooms:
     S:
       level: 2
       location: '0x5e'  # shutter
+      shutter: true
   enemies:
     Rope: 5
   treasure: key
@@ -2903,6 +3025,7 @@ rooms:
     W:
       level: 2
       location: '0x6c'  # shutter
+      shutter: true
   enemies:
     Rope: 5
   treasure: null
@@ -2977,6 +3100,7 @@ rooms:
     E:  # shutter
       level: 3
       location: '0x2b'
+      shutter: true
   enemies:
     BlueKeese: 8
   treasure: key
@@ -2999,6 +3123,7 @@ rooms:
     N:  # shutter
       level: 3
       location: '0x2b'
+      shutter: true
     S:
       level: 3
       location: '0x4b'
@@ -3099,9 +3224,11 @@ rooms:
     N:  # shutter
       level: 3
       location: '0x3d'
+      shutter: true
     S:  # shutter
       level: 3
       location: '0x5d'
+      shutter: true
     W:  # bomb wall
       level: 3
       location: '0x4c'
@@ -3124,6 +3251,7 @@ rooms:
     S:  # shutter
       level: 3
       location: '0x69'
+      shutter: true
   enemies:
     RedDarknut: 5
   treasure: null
@@ -3177,6 +3305,7 @@ rooms:
     E:  # shutter
       level: 3
       location: '0x5d'
+      shutter: true
     W:  # bomb wall
       level: 3
       location: '0x5b'
@@ -3191,9 +3320,11 @@ rooms:
     N:  # shutter
       level: 3
       location: '0x4d'
+      shutter: true
     W:  # shutter
       level: 3
       location: '0x5c'
+      shutter: true
   enemies:
     Bubble: 3
     Zol: 2
@@ -3328,12 +3459,14 @@ rooms:
     N:  # shutter
       level: 4
       location: '0x00'
+      shutter: true
     E:  # bomb wall
       level: 4
       location: '0x11'
     S:  # shutter
       level: 4
       location: '0x20'
+      shutter: true
   enemies:
     Manhandla: 1
   treasure: null
@@ -3369,6 +3502,7 @@ rooms:
     E:  # shutter
       level: 4
       location: '0x13'
+      shutter: true
     W:  # bomb wall
       level: 4
       location: '0x11'
@@ -3385,9 +3519,11 @@ rooms:
     N:  # shutter
       level: 4
       location: '0x03'
+      shutter: true
     W:  # shutter
       level: 4
       location: '0x12'
+      shutter: true
   enemies:
     Gleeok2: 1
   treasure: heart-container
@@ -3460,6 +3596,7 @@ rooms:
     E:  # shutter
       level: 4
       location: '0x32'
+      shutter: true
     W:
       level: 4
       location: '0x30'
@@ -3590,3 +3727,2798 @@ rooms:
   enemies:  # the cellar's keese (emulator; not the attr C/D list)
     BlueKeese: 4
   treasure: ladder
+# --- Dungeon 5 (level 5) (scripts/level_rooms.py from the ROM; zelda-asm/levels/level-5.md) ---
+- level: 5
+  location: '0x05'  # 6 Blue Darknuts; a pushed block (the room clear) reveals the stairs to the recorder cellar 0x04
+  name: Olive Garden  # the owner (Nov 14): the recorder looks like a breadstick; one of the hardest rooms of the game
+  specialist: darknut  # Dungeon 5 (round 24)
+  exits:
+    E:
+      level: 5
+      location: '0x06'
+      locked: true
+    cave:  # the stairs (they appear when the block is pushed) down to the item cellar 0x04
+      level: 5
+      location: '0x04'
+      in_cave: true
+  enemies:
+    BlueDarknut: 6
+  treasure: null
+  trigger: push-block-stairs  # attr F & 7 = 5
+  push_block: [N, S, E, W]  # any push reveals the stairs (trigger 5); it needs the room clear
+  stairs: [26, 4]
+- level: 5
+  location: '0x06'
+  specialist: darknut  # Dungeon 5 (round 24): no monsters; the push block of the Darknut stretch 0x64-0x05
+  exits:
+    S:
+      level: 5
+      location: '0x16'
+      locked: true
+    W:
+      level: 5
+      location: '0x05'
+      locked: true
+    cave:  # the stairs (in the layout) down to the tunnel 0x07
+      level: 5
+      location: '0x07'
+      in_cave: true
+  enemies: null
+  treasure: null
+  # As 0x64: push the west block (top-left tile (12, 10)) N or S; no monsters here, so it moves at once.
+  # Link comes out of the tunnel at ($60,$9D), right under it (walked Nov 13).
+  push_block: [N, S]
+  stairs: [16, 10]
+- level: 5
+  location: '0x14'  # the triforce room
+  specialist: gibdo  # Dungeon 5 (round 24): no monsters; the dungeon's main family, as its entrance 0x76
+  exits:
+    S:  # open here; a shutter on 0x24's side
+      level: 5
+      location: '0x24'
+  enemies: null
+  treasure: triforce
+- level: 5
+  location: '0x15'
+  exits:
+    S:  # bomb wall
+      level: 5
+      location: '0x25'
+  enemies:  # $4D: a person
+    Unknown_77: 1
+  treasure: null
+  bomb_walls: [S]
+- level: 5
+  location: '0x16'
+  exits:
+    N:
+      level: 5
+      location: '0x06'
+      locked: true
+    E:  # bomb wall
+      level: 5
+      location: '0x17'
+  enemies:
+    BlueKeese: 8
+  treasure: key
+  bomb_walls: [E]
+- level: 5
+  location: '0x17'
+  exits:
+    W:  # bomb wall
+      level: 5
+      location: '0x16'
+  enemies:  # $4F: a person
+    Unknown_79: 1
+  treasure: null
+  bomb_walls: [W]
+- level: 5
+  location: '0x24'  # the boss room
+  specialist: boss-digdogger  # Dungeon 5 (round 24)
+  exits:
+    N:  # shutter
+      level: 5
+      location: '0x14'
+      shutter: true
+    E:
+      level: 5
+      location: '0x25'
+      locked: true
+    S:  # open here; a shutter on 0x34's side
+      level: 5
+      location: '0x34'
+  enemies:
+    Digdogger3: 1
+  treasure: heart-container
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 5
+  location: '0x25'
+  specialist: pols-voice  # Dungeon 5 (round 24)
+  exits:
+    N:  # bomb wall
+      level: 5
+      location: '0x15'
+    E:
+      level: 5
+      location: '0x26'
+    W:
+      level: 5
+      location: '0x24'
+      locked: true
+  enemies:
+    PolsVoice: 5
+  treasure: null
+  bomb_walls: [N]
+- level: 5
+  location: '0x26'
+  specialist: gibdo  # Dungeon 5 (round 24)
+  exits:
+    E:
+      level: 5
+      location: '0x27'
+      locked: true
+    W:
+      level: 5
+      location: '0x25'
+  enemies:
+    Gibdo: 5
+  treasure: key
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 5
+  location: '0x27'
+  specialist: pols-voice  # Dungeon 5 (round 24): two Pols Voices, two Gibdos, two Keese; the key in the open
+  exits:
+    S:
+      level: 5
+      location: '0x37'
+    W:
+      level: 5
+      location: '0x26'
+      locked: true
+  enemies:
+    PolsVoice: 2
+    Gibdo: 2
+    BlueKeese: 2
+  treasure: key
+  dark: true
+- level: 5
+  location: '0x34'
+  exits:
+    N:  # shutter
+      level: 5
+      location: '0x24'
+      shutter: true
+  enemies:
+    Gibdo: 6
+  treasure: null
+  trigger: kill-all  # attr F & 7 = 1
+- level: 5
+  location: '0x37'
+  specialist: darknut  # Dungeon 5 (round 24)
+  exits:
+    N:
+      level: 5
+      location: '0x27'
+    S:
+      level: 5
+      location: '0x47'
+  enemies:
+    RedDarknut: 3
+  treasure: compass
+  trigger: kill-all-item  # attr F & 7 = 7
+  dark: true
+- level: 5
+  location: '0x46'
+  exits:
+    E:
+      level: 5
+      location: '0x47'
+    S:
+      level: 5
+      location: '0x56'
+      locked: true
+  enemies: null
+  treasure: map
+  dark: true
+- level: 5
+  location: '0x47'
+  specialist: gibdo  # Dungeon 5 (round 24)
+  exits:
+    N:
+      level: 5
+      location: '0x37'
+    S:
+      level: 5
+      location: '0x57'
+    W:
+      level: 5
+      location: '0x46'
+  enemies:
+    Gibdo: 5
+  treasure: key
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 5
+  location: '0x55'
+  exits:
+    E:  # shutter
+      level: 5
+      location: '0x56'
+      shutter: true
+    S:  # open here; a shutter on 0x65's side
+      level: 5
+      location: '0x65'
+  enemies:
+    Zol: 5
+  treasure: key
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 5
+  location: '0x56'
+  specialist: dodongo-crossing  # Dungeon 5 (round 24): three Dodongos to walk past (not a boss room)
+  exits:
+    N:
+      level: 5
+      location: '0x46'
+      locked: true
+    E:
+      level: 5
+      location: '0x57'
+    S:  # open here; a shutter on 0x66's side
+      level: 5
+      location: '0x66'
+    W:  # shutter
+      level: 5
+      location: '0x55'
+      shutter: true
+  enemies:
+    Dodongo: 3
+  treasure: bombs
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 5
+  location: '0x57'
+  specialist: zol  # Dungeon 5 (round 24)
+  exits:
+    N:
+      level: 5
+      location: '0x47'
+    W:
+      level: 5
+      location: '0x56'
+  enemies:
+    Zol: 5
+  treasure: 5-rupees
+  trigger: kill-all-item  # attr F & 7 = 7
+  dark: true
+- level: 5
+  location: '0x64'
+  specialist: darknut  # Dungeon 5 (round 24): the block clip (clips) or the fight and the push (plain)
+  exits:
+    E:  # bomb wall
+      level: 5
+      location: '0x65'
+    cave:  # the stairs (in the layout) down to the tunnel 0x07
+      level: 5
+      location: '0x07'
+      in_cave: true
+  enemies:
+    BlueDarknut: 5
+  treasure: null
+  bomb_walls: [E]
+  # The stairs sit inside a diamond of blocks, as in 1:0x22 (layout $1A); pushing the west block (top-left tile
+  # (12, 10)) N or S opens it (E walls the stairs in until re-entry). It moves only once the 5 Blue Darknuts are
+  # dead; a block clip N from ($A0,$9D) reaches the stairs without the fight (walked Nov 13).
+  push_block: [N, S]
+  stairs: [16, 10]
+- level: 5
+  location: '0x65'
+  specialist: gibdo  # Dungeon 5 (round 24)
+  requires_bombs: true    # round 24: its W wall is bombed open into 0x64 (zelda::cheats cheats one in)
+  exits:
+    N:  # shutter
+      level: 5
+      location: '0x55'
+      shutter: true
+    E:  # bomb wall
+      level: 5
+      location: '0x66'
+    W:  # bomb wall
+      level: 5
+      location: '0x64'
+  enemies:
+    Gibdo: 5
+  treasure: bombs
+  bomb_walls: [E, W]
+- level: 5
+  location: '0x66'
+  specialist: gibdo  # Dungeon 5 (round 24)
+  requires_bombs: true    # round 24: its W wall is bombed open into 0x65 (zelda::cheats cheats one in)
+  exits:
+    N:  # shutter
+      level: 5
+      location: '0x56'
+      shutter: true
+    E:
+      level: 5
+      location: '0x67'
+      locked: true
+    S:
+      level: 5
+      location: '0x76'
+    W:  # bomb wall
+      level: 5
+      location: '0x65'
+  enemies:
+    Gibdo: 3
+  treasure: key
+  bomb_walls: [W]
+  trigger: kill-all  # attr F & 7 = 1
+  dark: true
+- level: 5
+  location: '0x67'
+  exits:
+    S:  # bomb wall
+      level: 5
+      location: '0x77'
+    W:
+      level: 5
+      location: '0x66'
+      locked: true
+  enemies:  # $4E: a person
+    Unknown_78: 1
+  treasure: null
+  bomb_walls: [S]
+- level: 5
+  location: '0x76'  # the start room: S leaves to the overworld
+  specialist: gibdo  # Dungeon 5 (round 24): no monsters; the dungeon's main family
+  exits:
+    N:
+      level: 5
+      location: '0x66'
+    E:
+      level: 5
+      location: '0x77'
+  enemies: null
+  treasure: null
+- level: 5
+  location: '0x77'
+  exits:
+    N:  # bomb wall
+      level: 5
+      location: '0x67'
+    W:
+      level: 5
+      location: '0x76'
+  enemies:
+    PolsVoice: 5
+  treasure: key
+  bomb_walls: [N]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 5
+  location: '0x07'
+  in_cave: true  # the tunnel between 0x64 and 0x06 (side view)
+  specialist: equipment-room  # Dungeon 5 (round 24): left by the route step's ladder
+  exits:
+    E:  # up the right ladder (attr B = $06)
+      level: 5
+      location: '0x06'
+    W:  # up the left ladder (attr A = $64)
+      level: 5
+      location: '0x64'
+  enemies:  # the cellar's keese (asm: not the attr C/D list)
+    BlueKeese: 4
+  treasure: null
+- level: 5
+  location: '0x04'
+  in_cave: true  # the item cellar under 0x05 (side view)
+  specialist: equipment-room  # Dungeon 5 (round 24)
+  exits:
+    N:  # up the ladder (attr A = attr B = $05)
+      level: 5
+      location: '0x05'
+  enemies:  # the cellar's keese (asm: not the attr C/D list)
+    BlueKeese: 4
+  treasure: recorder
+# --- Dungeon 6 (level 6) (scripts/level_rooms.py from the ROM; zelda-asm/levels/level-6.md) ---
+- level: 6
+  location: '0x09'
+  exits:
+    E:  # bomb wall
+      level: 6
+      location: '0x0a'
+    S:
+      level: 6
+      location: '0x19'
+      locked: true
+    cave:  # the stairs (they appear when the block is pushed) down to the item cellar 0x75
+      level: 6
+      location: '0x75'
+      in_cave: true
+  enemies:
+    BlueWizzrobe: 3
+    RedWizzrobe: 2
+  treasure: null
+  bomb_walls: [E]
+  trigger: push-block-stairs  # attr F & 7 = 5
+  push_block: [N, S, E, W]  # any push reveals the stairs (trigger 5); it needs the room clear
+  stairs: [26, 4]
+- level: 6
+  location: '0x0a'
+  exits:
+    E:  # bomb wall
+      level: 6
+      location: '0x0b'
+    S:  # shutter
+      level: 6
+      location: '0x1a'
+      shutter: true
+    W:  # bomb wall
+      level: 6
+      location: '0x09'
+  enemies:
+    Bubble: 2
+    Zol: 2
+    LikeLike: 2
+  treasure: null
+  bomb_walls: [E, W]
+  trigger: kill-all  # attr F & 7 = 1
+- level: 6
+  location: '0x0b'
+  exits:
+    S:  # open here; a shutter on 0x1b's side
+      level: 6
+      location: '0x1b'
+    W:  # bomb wall
+      level: 6
+      location: '0x0a'
+  enemies:  # $4C: a person
+    Unknown_76: 1
+  treasure: null
+  bomb_walls: [W]
+- level: 6
+  location: '0x0c'  # the triforce room
+  exits:
+    S:  # open here; a shutter on 0x1c's side
+      level: 6
+      location: '0x1c'
+  enemies: null
+  treasure: triforce
+- level: 6
+  location: '0x18'
+  exits:
+    E:  # shutter
+      level: 6
+      location: '0x19'
+      shutter: true
+    S:  # shutter
+      level: 6
+      location: '0x28'
+      shutter: true
+  enemies:
+    Gleeok3: 1
+  treasure: null
+  trigger: kill-all  # attr F & 7 = 1
+- level: 6
+  location: '0x19'
+  exits:
+    N:
+      level: 6
+      location: '0x09'
+      locked: true
+    E:
+      level: 6
+      location: '0x1a'
+    S:
+      level: 6
+      location: '0x29'
+      locked: true
+    W:  # open here; a shutter on 0x18's side
+      level: 6
+      location: '0x18'
+  enemies:
+    Bubble: 2
+    Zol: 2
+    LikeLike: 2
+  treasure: map
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 6
+  location: '0x1a'
+  exits:
+    N:  # open here; a shutter on 0x0a's side
+      level: 6
+      location: '0x0a'
+    E:
+      level: 6
+      location: '0x1b'
+    W:
+      level: 6
+      location: '0x19'
+  enemies:
+    RedWizzrobe: 6
+  treasure: key
+  dark: true
+- level: 6
+  location: '0x1b'
+  exits:
+    N:  # shutter
+      level: 6
+      location: '0x0b'
+      shutter: true
+    W:
+      level: 6
+      location: '0x1a'
+  enemies:
+    Bubble: 1
+    LikeLike: 3
+    BlueWizzrobe: 2
+    RedWizzrobe: 2
+  treasure: null
+  trigger: kill-all  # attr F & 7 = 1
+- level: 6
+  location: '0x1c'  # the boss room
+  exits:
+    N:  # shutter
+      level: 6
+      location: '0x0c'
+      shutter: true
+    S:
+      level: 6
+      location: '0x2c'
+      locked: true
+  enemies:
+    RedGohma: 1
+  treasure: heart-container
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 6
+  location: '0x1d'
+  exits:
+    S:
+      level: 6
+      location: '0x2d'
+    cave:  # the stairs (in the layout) down to the tunnel 0x08
+      level: 6
+      location: '0x08'
+      in_cave: true
+  enemies:
+    Bubble: 2
+    Zol: 2
+    LikeLike: 2
+  treasure: null
+  stairs: [26, 10]
+- level: 6
+  location: '0x28'
+  exits:
+    N:  # open here; a shutter on 0x18's side
+      level: 6
+      location: '0x18'
+    E:  # bomb wall
+      level: 6
+      location: '0x29'
+    S:  # shutter
+      level: 6
+      location: '0x38'
+      shutter: true
+  enemies:
+    BlueWizzrobe: 3
+    RedWizzrobe: 2
+  treasure: 5-rupees
+  bomb_walls: [E]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 6
+  location: '0x29'
+  exits:
+    N:
+      level: 6
+      location: '0x19'
+      locked: true
+    S:  # open here; a shutter on 0x39's side
+      level: 6
+      location: '0x39'
+    W:  # bomb wall
+      level: 6
+      location: '0x28'
+  enemies:
+    BlueWizzrobe: 3
+    RedWizzrobe: 2
+  treasure: key
+  bomb_walls: [W]
+  dark: true
+- level: 6
+  location: '0x2c'
+  exits:
+    N:
+      level: 6
+      location: '0x1c'
+      locked: true
+    E:
+      level: 6
+      location: '0x2d'
+    S:  # open here; a shutter on 0x3c's side
+      level: 6
+      location: '0x3c'
+  enemies:  # 1 x blade traps ($4A)
+    BlueWizzrobe: 2
+    RedWizzrobe: 2
+  treasure: null
+- level: 6
+  location: '0x2d'
+  exits:
+    N:
+      level: 6
+      location: '0x1d'
+    W:
+      level: 6
+      location: '0x2c'
+  enemies:
+    Bubble: 2
+    Vire: 3
+  treasure: key
+  trigger: kill-all-item  # attr F & 7 = 7
+  dark: true
+- level: 6
+  location: '0x38'
+  exits:
+    N:  # shutter
+      level: 6
+      location: '0x28'
+      shutter: true
+    S:  # shutter
+      level: 6
+      location: '0x48'
+      shutter: true
+  enemies:
+    Bubble: 1
+    LikeLike: 3
+    BlueWizzrobe: 2
+    RedWizzrobe: 2
+  treasure: null
+  trigger: push-block  # attr F & 7 = 4
+  push_block_opens: N  # the shutter (trigger 4); the block needs the room clear
+- level: 6
+  location: '0x39'
+  exits:
+    N:  # shutter
+      level: 6
+      location: '0x29'
+      shutter: true
+    E:  # shutter
+      level: 6
+      location: '0x3a'
+      shutter: true
+  enemies:
+    Vire: 5
+  treasure: null
+  trigger: kill-all  # attr F & 7 = 1
+  dark: true
+- level: 6
+  location: '0x3a'
+  exits:
+    W:  # open here; a shutter on 0x39's side
+      level: 6
+      location: '0x39'
+    cave:  # the stairs (they appear when the block is pushed) down to the tunnel 0x08
+      level: 6
+      location: '0x08'
+      in_cave: true
+  enemies:
+    Bubble: 1
+    LikeLike: 3
+    BlueWizzrobe: 2
+    RedWizzrobe: 2
+  treasure: null
+  trigger: push-block-stairs  # attr F & 7 = 5
+  push_block: [N, S, E, W]  # any push reveals the stairs (trigger 5); it needs the room clear
+  stairs: [26, 4]
+- level: 6
+  location: '0x3c'
+  exits:
+    N:  # shutter
+      level: 6
+      location: '0x2c'
+      shutter: true
+  enemies:
+    BlueWizzrobe: 3
+    RedWizzrobe: 2
+  treasure: bombs
+  trigger: kill-all-item  # attr F & 7 = 7
+  dark: true
+- level: 6
+  location: '0x48'
+  exits:
+    N:  # open here; a shutter on 0x38's side
+      level: 6
+      location: '0x38'
+    S:  # open here; a shutter on 0x58's side
+      level: 6
+      location: '0x58'
+  enemies: null  # 1 x blade traps ($49)
+  treasure: null
+- level: 6
+  location: '0x58'
+  exits:
+    N:  # shutter
+      level: 6
+      location: '0x48'
+      shutter: true
+    S:
+      level: 6
+      location: '0x68'
+  enemies:
+    BlueKeese: 8
+  treasure: key
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 6
+  location: '0x68'
+  exits:
+    N:
+      level: 6
+      location: '0x58'
+    S:
+      level: 6
+      location: '0x78'
+  enemies:
+    Zol: 5
+  treasure: compass
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 6
+  location: '0x6a'
+  exits:
+    S:
+      level: 6
+      location: '0x7a'
+      locked: true
+  enemies:  # $4D: a person
+    Unknown_77: 1
+  treasure: null
+- level: 6
+  location: '0x78'
+  exits:
+    N:
+      level: 6
+      location: '0x68'
+    E:
+      level: 6
+      location: '0x79'
+      locked: true
+  enemies:
+    RedWizzrobe: 5
+  treasure: null
+  trigger: ringleader  # attr F & 7 = 2
+- level: 6
+  location: '0x79'  # the start room: S leaves to the overworld
+  exits:
+    E:
+      level: 6
+      location: '0x7a'
+    W:
+      level: 6
+      location: '0x78'
+      locked: true
+  enemies: null
+  treasure: null
+- level: 6
+  location: '0x7a'
+  exits:
+    N:
+      level: 6
+      location: '0x6a'
+      locked: true
+    W:
+      level: 6
+      location: '0x79'
+  enemies:
+    RedWizzrobe: 5
+  treasure: key
+  trigger: kill-all-item  # attr F & 7 = 7
+  dark: true
+- level: 6
+  location: '0x08'
+  in_cave: true  # the tunnel between 0x3a and 0x1d (side view)
+  exits:
+    E:  # up the right ladder (attr B = $1D)
+      level: 6
+      location: '0x1d'
+    W:  # up the left ladder (attr A = $3A)
+      level: 6
+      location: '0x3a'
+  enemies:  # the cellar's keese (asm: not the attr C/D list)
+    BlueKeese: 4
+  treasure: null
+- level: 6
+  location: '0x75'
+  in_cave: true  # the item cellar under 0x09 (side view)
+  exits:
+    N:  # up the ladder (attr A = attr B = $09)
+      level: 6
+      location: '0x09'
+  enemies:  # the cellar's keese (asm: not the attr C/D list)
+    BlueKeese: 4
+  treasure: wand
+# --- Dungeon 7 (level 7) (scripts/level_rooms.py from the ROM; zelda-asm/levels/level-7.md) ---
+- level: 7
+  location: '0x08'
+  exits:
+    E:  # bomb wall
+      level: 7
+      location: '0x09'
+    S:  # bomb wall
+      level: 7
+      location: '0x18'
+  enemies: null  # 1 x a rupee stash ($35)
+  treasure: null
+  bomb_walls: [E, S]
+- level: 7
+  location: '0x09'
+  exits:
+    E:  # shutter
+      level: 7
+      location: '0x0a'
+      shutter: true
+    S:  # shutter
+      level: 7
+      location: '0x19'
+      shutter: true
+    W:  # bomb wall
+      level: 7
+      location: '0x08'
+  enemies:
+    BlueGoriya: 3
+    RedGoriya: 3
+  treasure: 5-rupees
+  bomb_walls: [W]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 7
+  location: '0x0a'
+  exits:
+    W:  # shutter
+      level: 7
+      location: '0x09'
+      shutter: true
+  enemies:
+    BlueGoriya: 5
+  treasure: key
+  trigger: kill-all  # attr F & 7 = 1
+- level: 7
+  location: '0x0b'
+  exits:
+    S:
+      level: 7
+      location: '0x1b'
+      locked: true
+  enemies:
+    Moldorm: 1
+  treasure: bombs
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 7
+  location: '0x0c'
+  exits:
+    E:  # bomb wall
+      level: 7
+      location: '0x0d'
+    S:  # open here; a shutter on 0x1c's side
+      level: 7
+      location: '0x1c'
+  enemies:
+    Dodongo: 3
+  treasure: bombs
+  bomb_walls: [E]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 7
+  location: '0x0d'
+  exits:
+    W:  # bomb wall
+      level: 7
+      location: '0x0c'
+    cave:  # the stairs (they appear when the block is pushed) down to the tunnel 0x7b
+      level: 7
+      location: '0x7b'
+      in_cave: true
+  enemies:
+    Bubble: 3
+    Wallmaster: 5
+  treasure: null
+  bomb_walls: [W]
+  trigger: push-block-stairs  # attr F & 7 = 5
+  push_block: [W]  # the block at ($C0,$90) has blocks N and S of it; pushed W from the E side the stairs (NE corner) are 3 squares up; pushed E (which also makes them) Link is left inside the ring; it needs the room clear (walked Nov 13)
+  stairs: [26, 4]
+- level: 7
+  location: '0x18'
+  exits:
+    N:  # bomb wall
+      level: 7
+      location: '0x08'
+    E:
+      level: 7
+      location: '0x19'
+      locked: true
+    S:  # shutter
+      level: 7
+      location: '0x28'
+      shutter: true
+  enemies:
+    Bubble: 2
+    BlueGoriya: 3
+    BlueKeese: 3
+  treasure: map
+  bomb_walls: [N]
+  trigger: kill-all  # attr F & 7 = 1
+  dark: true
+- level: 7
+  location: '0x19'
+  exits:
+    N:  # shutter
+      level: 7
+      location: '0x09'
+      shutter: true
+    E:  # bomb wall
+      level: 7
+      location: '0x1a'
+    W:
+      level: 7
+      location: '0x18'
+      locked: true
+  enemies:
+    BlueGoriya: 6
+  treasure: null
+  bomb_walls: [E]
+  trigger: kill-all  # attr F & 7 = 1
+- level: 7
+  location: '0x1a'
+  exits:
+    E:  # bomb wall
+      level: 7
+      location: '0x1b'
+    W:  # bomb wall
+      level: 7
+      location: '0x19'
+    cave:  # the stairs (in the layout) down to the item cellar 0x4a
+      level: 7
+      location: '0x4a'
+      in_cave: true
+  enemies:
+    BlueGoriya: 3
+    RedGoriya: 3
+  treasure: null
+  bomb_walls: [E, W]
+  push_block: [N, S]  # the W block of the diamond (top-left tile (12, 10)); pushed E it walls the stairs in until re-entry; it needs the room clear; a block clip N from under it reaches the stairs without the fight (walked Nov 13)
+  stairs: [16, 10]
+- level: 7
+  location: '0x1b'
+  exits:
+    N:
+      level: 7
+      location: '0x0b'
+      locked: true
+    E:
+      level: 7
+      location: '0x1c'
+      locked: true
+    W:  # bomb wall
+      level: 7
+      location: '0x1a'
+  enemies:
+    BlueGoriya: 6
+  treasure: bombs
+  bomb_walls: [W]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 7
+  location: '0x1c'
+  exits:
+    N:  # shutter
+      level: 7
+      location: '0x0c'
+      shutter: true
+    W:
+      level: 7
+      location: '0x1b'
+      locked: true
+  enemies:
+    Digdogger2: 1
+  treasure: null
+  trigger: kill-all  # attr F & 7 = 1
+- level: 7
+  location: '0x28'
+  exits:
+    N:  # open here; a shutter on 0x18's side
+      level: 7
+      location: '0x18'
+    S:
+      level: 7
+      location: '0x38'
+      locked: true
+  enemies:  # $36: a person
+    Unknown_54: 1
+  treasure: null
+- level: 7
+  location: '0x29'
+  exits:
+    E:  # bomb wall
+      level: 7
+      location: '0x2a'
+    cave:  # the stairs (in the layout) down to the tunnel 0x7b
+      level: 7
+      location: '0x7b'
+      in_cave: true
+  enemies:
+    BlueGoriya: 3
+    RedGoriya: 3
+  treasure: null
+  bomb_walls: [E]
+  push_block: [N, S]  # the W block of the diamond (top-left tile (12, 10)), as 0x1a (walked Nov 13); Link comes up from the tunnel outside it
+  stairs: [16, 10]
+- level: 7
+  location: '0x2a'  # the boss room
+  exits:
+    E:  # shutter
+      level: 7
+      location: '0x2b'
+      shutter: true
+    W:  # bomb wall
+      level: 7
+      location: '0x29'
+  enemies:
+    Aquamentus: 1
+  treasure: heart-container
+  bomb_walls: [W]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 7
+  location: '0x2b'  # the triforce room
+  exits:
+    W:  # open here; a shutter on 0x2a's side
+      level: 7
+      location: '0x2a'
+  enemies: null
+  treasure: triforce
+- level: 7
+  location: '0x38'
+  exits:
+    N:
+      level: 7
+      location: '0x28'
+      locked: true
+    E:  # shutter
+      level: 7
+      location: '0x39'
+      shutter: true
+  enemies:
+    BlueGoriya: 3
+    RedGoriya: 3
+  treasure: 5-rupees
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 7
+  location: '0x39'
+  exits:
+    E:  # bomb wall
+      level: 7
+      location: '0x3a'
+    S:  # open here; a shutter on 0x49's side
+      level: 7
+      location: '0x49'
+    W:  # open here; a shutter on 0x38's side
+      level: 7
+      location: '0x38'
+  enemies:
+    Digdogger2: 1
+  treasure: null
+  bomb_walls: [E]
+- level: 7
+  location: '0x3a'
+  exits:
+    W:  # bomb wall
+      level: 7
+      location: '0x39'
+  enemies:
+    Moldorm: 1
+  treasure: key
+  bomb_walls: [W]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 7
+  location: '0x48'
+  exits:
+    S:
+      level: 7
+      location: '0x58'
+      locked: true
+  enemies:  # $4F: a person
+    Unknown_79: 1
+  treasure: null
+- level: 7
+  location: '0x49'
+  exits:
+    N:  # shutter
+      level: 7
+      location: '0x39'
+      shutter: true
+    S:
+      level: 7
+      location: '0x59'
+  enemies:
+    Bubble: 2
+    BlueGoriya: 3
+    BlueKeese: 3
+  treasure: null
+  trigger: kill-all  # attr F & 7 = 1
+- level: 7
+  location: '0x58'
+  exits:
+    N:
+      level: 7
+      location: '0x48'
+      locked: true
+    E:
+      level: 7
+      location: '0x59'
+    S:
+      level: 7
+      location: '0x68'
+  enemies:
+    Dodongo: 3
+  treasure: 5-rupees
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 7
+  location: '0x59'
+  exits:
+    N:
+      level: 7
+      location: '0x49'
+    E:  # shutter
+      level: 7
+      location: '0x5a'
+      shutter: true
+    S:  # bomb wall
+      level: 7
+      location: '0x69'
+    W:
+      level: 7
+      location: '0x58'
+  enemies:
+    BlueGoriya: 3
+    RedGoriya: 3
+  treasure: null
+  bomb_walls: [S]
+  trigger: kill-all  # attr F & 7 = 1
+- level: 7
+  location: '0x5a'
+  exits:
+    S:  # bomb wall
+      level: 7
+      location: '0x6a'
+    W:  # open here; a shutter on 0x59's side
+      level: 7
+      location: '0x59'
+  enemies:
+    Stalfos: 8
+  treasure: compass
+  bomb_walls: [S]
+  dark: true
+- level: 7
+  location: '0x5b'
+  exits:
+    S:  # open here; a shutter on 0x6b's side
+      level: 7
+      location: '0x6b'
+  enemies:  # $50: a person
+    Unknown_80: 1
+  treasure: null
+- level: 7
+  location: '0x68'
+  exits:
+    N:
+      level: 7
+      location: '0x58'
+    E:  # bomb wall
+      level: 7
+      location: '0x69'
+    S:
+      level: 7
+      location: '0x78'
+  enemies:  # 1 x blade traps ($4A)
+    BlueKeese: 4
+  treasure: bombs
+  bomb_walls: [E]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 7
+  location: '0x69'
+  exits:
+    N:  # bomb wall
+      level: 7
+      location: '0x59'
+    E:
+      level: 7
+      location: '0x6a'
+    S:
+      level: 7
+      location: '0x79'
+    W:  # bomb wall
+      level: 7
+      location: '0x68'
+  enemies:
+    BlueGoriya: 5
+  treasure: bombs
+  bomb_walls: [N, W]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 7
+  location: '0x6a'
+  exits:
+    N:  # bomb wall
+      level: 7
+      location: '0x5a'
+    E:
+      level: 7
+      location: '0x6b'
+    S:
+      level: 7
+      location: '0x7a'
+    W:
+      level: 7
+      location: '0x69'
+  enemies:
+    BlueKeese: 8
+  treasure: null
+  bomb_walls: [N]
+  trigger: ringleader  # attr F & 7 = 2
+  dark: true
+- level: 7
+  location: '0x6b'
+  exits:
+    N:  # shutter
+      level: 7
+      location: '0x5b'
+      shutter: true
+    E:
+      level: 7
+      location: '0x6c'
+    W:
+      level: 7
+      location: '0x6a'
+  enemies:
+    BlueGoriya: 6
+  treasure: null
+  trigger: kill-all  # attr F & 7 = 1
+- level: 7
+  location: '0x6c'
+  exits:
+    E:
+      level: 7
+      location: '0x6d'
+    W:
+      level: 7
+      location: '0x6b'
+  enemies:
+    Digdogger3: 1
+  treasure: bombs
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 7
+  location: '0x6d'
+  exits:
+    W:
+      level: 7
+      location: '0x6c'
+  enemies:
+    Stalfos: 8
+  treasure: key
+- level: 7
+  location: '0x78'
+  exits:
+    N:
+      level: 7
+      location: '0x68'
+  enemies:
+    Rope: 5
+  treasure: key
+- level: 7
+  location: '0x79'  # the start room: S leaves to the overworld
+  exits:
+    N:
+      level: 7
+      location: '0x69'
+    E:
+      level: 7
+      location: '0x7a'
+  enemies: null
+  treasure: null
+- level: 7
+  location: '0x7a'
+  exits:
+    N:
+      level: 7
+      location: '0x6a'
+    W:
+      level: 7
+      location: '0x79'
+  enemies:
+    Moldorm: 1
+  treasure: bombs
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 7
+  location: '0x7b'
+  in_cave: true  # the tunnel between 0x29 and 0x0d (side view)
+  exits:
+    E:  # up the right ladder (attr B = $0D)
+      level: 7
+      location: '0x0d'
+    W:  # up the left ladder (attr A = $29)
+      level: 7
+      location: '0x29'
+  enemies:  # the cellar's keese (asm: not the attr C/D list)
+    BlueKeese: 4
+  treasure: null
+- level: 7
+  location: '0x4a'
+  in_cave: true  # the item cellar under 0x1a (side view)
+  exits:
+    N:  # up the ladder (attr A = attr B = $1A)
+      level: 7
+      location: '0x1a'
+  enemies:  # the cellar's keese (asm: not the attr C/D list)
+    BlueKeese: 4
+  treasure: red-candle
+# --- Dungeon 8 (level 8) (scripts/level_rooms.py from the ROM; zelda-asm/levels/level-8.md) ---
+- level: 8
+  location: '0x0e'
+  exits:
+    S:  # shutter
+      level: 8
+      location: '0x1e'
+      shutter: true
+  enemies:
+    RedDarknut: 5
+  treasure: bombs
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 8
+  location: '0x1d'
+  exits:
+    E:  # bomb wall
+      level: 8
+      location: '0x1e'
+    S:
+      level: 8
+      location: '0x2d'
+  enemies:
+    PolsVoice: 5
+  treasure: bombs
+  bomb_walls: [E]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 8
+  location: '0x1e'
+  exits:
+    N:  # shutter
+      level: 8
+      location: '0x0e'
+      shutter: true
+    E:  # shutter
+      level: 8
+      location: '0x1f'
+      shutter: true
+    S:
+      level: 8
+      location: '0x2e'
+      locked: true
+    W:  # bomb wall
+      level: 8
+      location: '0x1d'
+  enemies:
+    BlueGohma: 1
+  treasure: null
+  bomb_walls: [W]
+  trigger: kill-all  # attr F & 7 = 1
+- level: 8
+  location: '0x1f'
+  exits:
+    W:  # open here; a shutter on 0x1e's side
+      level: 8
+      location: '0x1e'
+    cave:  # the stairs (in the layout) down to the item cellar 0x0f
+      level: 8
+      location: '0x0f'
+      in_cave: true
+  enemies:
+    PolsVoice: 2
+    BlueDarknut: 2
+    RedDarknut: 2
+  treasure: null
+  trigger: kill-all  # attr F & 7 = 1
+  push_block: [N, S]  # the W block of the diamond round the stairs, at ($60,$90): it moves only when the room is clear; a block clip N from ($A0,$9D) gets in without (walked Nov 13)
+  stairs: [16, 10]
+- level: 8
+  location: '0x2c'  # the triforce room
+  exits:
+    S:  # open here; a shutter on 0x3c's side
+      level: 8
+      location: '0x3c'
+  enemies: null
+  treasure: triforce
+- level: 8
+  location: '0x2d'
+  exits:
+    N:
+      level: 8
+      location: '0x1d'
+    E:  # bomb wall
+      level: 8
+      location: '0x2e'
+  enemies: null  # 1 x a rupee stash ($35)
+  treasure: null
+  bomb_walls: [E]
+- level: 8
+  location: '0x2e'
+  exits:
+    N:
+      level: 8
+      location: '0x1e'
+      locked: true
+    S:  # bomb wall
+      level: 8
+      location: '0x3e'
+    W:  # bomb wall
+      level: 8
+      location: '0x2d'
+  enemies:
+    Manhandla: 1
+  treasure: map
+  bomb_walls: [S, W]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 8
+  location: '0x3b'
+  exits:
+    E:  # bomb wall
+      level: 8
+      location: '0x3c'
+    S:
+      level: 8
+      location: '0x4b'
+  enemies:  # $50: a person
+    Unknown_80: 1
+  treasure: null
+  bomb_walls: [E]
+- level: 8
+  location: '0x3c'  # the boss room
+  exits:
+    N:  # shutter
+      level: 8
+      location: '0x2c'
+      shutter: true
+    S:  # bomb wall
+      level: 8
+      location: '0x4c'
+    W:  # bomb wall
+      level: 8
+      location: '0x3b'
+  enemies:
+    Gleeok4: 1
+  treasure: heart-container
+  bomb_walls: [S, W]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 8
+  location: '0x3d'
+  exits:
+    S:  # open here; a shutter on 0x4d's side
+      level: 8
+      location: '0x4d'
+  enemies:  # $4F: a person
+    Unknown_79: 1
+  treasure: null
+- level: 8
+  location: '0x3e'
+  exits:
+    N:  # bomb wall
+      level: 8
+      location: '0x2e'
+    E:  # shutter
+      level: 8
+      location: '0x3f'
+      shutter: true
+    S:
+      level: 8
+      location: '0x4e'
+      locked: true
+  enemies:
+    BlueDarknut: 6
+  treasure: null
+  bomb_walls: [N]
+  trigger: kill-all  # attr F & 7 = 1
+- level: 8
+  location: '0x3f'
+  exits:
+    W:  # shutter
+      level: 8
+      location: '0x3e'
+      shutter: true
+    cave:  # the stairs (in the layout) down to the tunnel 0x2f
+      level: 8
+      location: '0x2f'
+      in_cave: true
+  enemies:
+    Bubble: 2
+    BlueDarknut: 1
+    RedDarknut: 2
+    Gibdo: 3
+  treasure: bombs
+  trigger: kill-all-item  # attr F & 7 = 7
+  stairs: [26, 10]
+- level: 8
+  location: '0x4b'
+  exits:
+    N:
+      level: 8
+      location: '0x3b'
+    E:  # shutter
+      level: 8
+      location: '0x4c'
+      shutter: true
+  enemies:
+    RedDarknut: 6
+  treasure: key
+  trigger: kill-all  # attr F & 7 = 1
+  dark: true
+- level: 8
+  location: '0x4c'
+  exits:
+    N:  # bomb wall
+      level: 8
+      location: '0x3c'
+    W:  # shutter
+      level: 8
+      location: '0x4b'
+      shutter: true
+    cave:  # the stairs (in the layout) down to the tunnel 0x2f
+      level: 8
+      location: '0x2f'
+      in_cave: true
+  enemies:
+    PolsVoice: 8
+  treasure: key
+  bomb_walls: [N]
+  trigger: kill-all  # attr F & 7 = 1
+  stairs: [18, 8]
+- level: 8
+  location: '0x4d'
+  exits:
+    N:  # shutter
+      level: 8
+      location: '0x3d'
+      shutter: true
+    E:
+      level: 8
+      location: '0x4e'
+      locked: true
+    S:
+      level: 8
+      location: '0x5d'
+  enemies:
+    BlueGohma: 1
+  treasure: null
+  trigger: kill-all  # attr F & 7 = 1
+- level: 8
+  location: '0x4e'
+  exits:
+    N:
+      level: 8
+      location: '0x3e'
+      locked: true
+    S:  # open here; a shutter on 0x5e's side
+      level: 8
+      location: '0x5e'
+    W:
+      level: 8
+      location: '0x4d'
+      locked: true
+  enemies:
+    Bubble: 2
+    BlueDarknut: 1
+    RedDarknut: 2
+    Gibdo: 3
+  treasure: 5-rupees
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 8
+  location: '0x5c'
+  exits:
+    E:
+      level: 8
+      location: '0x5d'
+  enemies:
+    RedDarknut: 3
+  treasure: key
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 8
+  location: '0x5d'
+  exits:
+    N:
+      level: 8
+      location: '0x4d'
+    E:  # open here; a shutter on 0x5e's side
+      level: 8
+      location: '0x5e'
+    W:
+      level: 8
+      location: '0x5c'
+  enemies:
+    PolsVoice: 2
+    Gibdo: 2
+    BlueKeese: 2
+  treasure: key
+  dark: true
+- level: 8
+  location: '0x5e'
+  exits:
+    N:  # shutter
+      level: 8
+      location: '0x4e'
+      shutter: true
+    E:
+      level: 8
+      location: '0x5f'
+      locked: true
+    S:  # bomb wall
+      level: 8
+      location: '0x6e'
+    W:  # shutter
+      level: 8
+      location: '0x5d'
+      shutter: true
+  enemies:
+    BlueDarknut: 5
+  treasure: key
+  bomb_walls: [S]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 8
+  location: '0x5f'
+  exits:
+    W:
+      level: 8
+      location: '0x5e'
+      locked: true
+  enemies:
+    PolsVoice: 8
+  treasure: compass
+  dark: true
+- level: 8
+  location: '0x6e'
+  exits:
+    N:  # bomb wall
+      level: 8
+      location: '0x5e'
+    S:
+      level: 8
+      location: '0x7e'
+  enemies:
+    Manhandla: 1
+  treasure: 5-rupees
+  bomb_walls: [N]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 8
+  location: '0x7c'
+  exits:
+    E:  # open here; a shutter on 0x7d's side
+      level: 8
+      location: '0x7d'
+    cave:  # the stairs (in the layout) down to the item cellar 0x6f
+      level: 8
+      location: '0x6f'
+      in_cave: true
+  enemies:
+    Bubble: 2
+    BlueDarknut: 1
+    RedDarknut: 2
+    Gibdo: 3
+  treasure: null
+  push_block: [N, S]  # the W block of the diamond round the stairs, as 0x1f (walked Nov 13)
+  stairs: [16, 10]
+- level: 8
+  location: '0x7d'
+  exits:
+    E:
+      level: 8
+      location: '0x7e'
+    W:  # shutter
+      level: 8
+      location: '0x7c'
+      shutter: true
+  enemies:
+    Manhandla: 1
+  treasure: 5-rupees
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 8
+  location: '0x7e'  # the start room: S leaves to the overworld
+  exits:
+    N:
+      level: 8
+      location: '0x6e'
+    E:
+      level: 8
+      location: '0x7f'
+    W:
+      level: 8
+      location: '0x7d'
+  enemies: null
+  treasure: null
+- level: 8
+  location: '0x7f'
+  exits:
+    W:
+      level: 8
+      location: '0x7e'
+  enemies:
+    Bubble: 3
+    Zol: 2
+    BlueKeese: 3
+  treasure: key
+  dark: true
+- level: 8
+  location: '0x2f'
+  in_cave: true  # the tunnel between 0x4c and 0x3f (side view)
+  exits:
+    E:  # up the right ladder (attr B = $3F)
+      level: 8
+      location: '0x3f'
+    W:  # up the left ladder (attr A = $4C)
+      level: 8
+      location: '0x4c'
+  enemies:  # the cellar's keese (asm: not the attr C/D list)
+    BlueKeese: 4
+  treasure: null
+- level: 8
+  location: '0x0f'
+  in_cave: true  # the item cellar under 0x1f (side view)
+  exits:
+    N:  # up the ladder (attr A = attr B = $1F)
+      level: 8
+      location: '0x1f'
+  enemies:  # the cellar's keese (asm: not the attr C/D list)
+    BlueKeese: 4
+  treasure: magic-key
+- level: 8
+  location: '0x6f'
+  in_cave: true  # the item cellar under 0x7c (side view)
+  exits:
+    N:  # up the ladder (attr A = attr B = $7C)
+      level: 8
+      location: '0x7c'
+  enemies:  # the cellar's keese (asm: not the attr C/D list)
+    BlueKeese: 4
+  treasure: book
+# --- Dungeon 9 (level 9) (scripts/level_rooms.py from the ROM; zelda-asm/levels/level-9.md) ---
+- level: 9
+  location: '0x01'
+  exits:
+    E:
+      level: 9
+      location: '0x02'
+      locked: true
+    S:  # shutter with no trigger: never opens from this side (the room is entered through it and left another way)
+      level: 9
+      location: '0x11'
+      shutter: true
+  enemies:
+    Bubble: 3
+    Zol: 2
+    BlueKeese: 3
+  treasure: null
+  dark: true
+- level: 9
+  location: '0x02'
+  exits:
+    S:  # open here; a shutter on 0x12's side
+      level: 9
+      location: '0x12'
+    W:
+      level: 9
+      location: '0x01'
+      locked: true
+  enemies:  # $4E: a person
+    Unknown_78: 1
+  treasure: null
+- level: 9
+  location: '0x03'
+  exits:
+    E:  # bomb wall
+      level: 9
+      location: '0x04'
+    cave:  # the stairs (in the layout) down to the tunnel 0x77
+      level: 9
+      location: '0x77'
+      in_cave: true
+  enemies:
+    Bubble: 2
+    Zol: 2
+    LikeLike: 2
+  treasure: null
+  bomb_walls: [E]
+  push_block: [N, S]  # the ring's W block at (12, 10): N or S opens the way to the stairs, E closes it; it needs the room clear (walked Nov 13)
+  stairs: [16, 10]
+- level: 9
+  location: '0x04'
+  exits:
+    W:  # bomb wall
+      level: 9
+      location: '0x03'
+    cave:  # the stairs (in the layout) down to the tunnel 0x67
+      level: 9
+      location: '0x67'
+      in_cave: true
+  enemies:  # $4A: four blade traps (type $49 on screen), one per corner
+    BlueWizzrobe: 2
+    RedWizzrobe: 2
+  treasure: null
+  bomb_walls: [W]
+  push_block: [N, S]  # the ring's W block at (12, 10), as 0x03; Link comes up from the tunnel outside the ring (walked Nov 13)
+  stairs: [16, 10]
+- level: 9
+  location: '0x05'
+  exits:
+    E:  # bomb wall
+      level: 9
+      location: '0x06'
+    cave:  # the stairs (they appear when the block is pushed) down to the tunnel 0x70
+      level: 9
+      location: '0x70'
+      in_cave: true
+  enemies:
+    BlueWizzrobe: 3
+    RedWizzrobe: 2
+  treasure: null
+  bomb_walls: [E]
+  trigger: push-block-stairs  # attr F & 7 = 5
+  push_block: [N, S, E, W]  # any push reveals the stairs (trigger 5); it needs the room clear
+  stairs: [26, 4]
+- level: 9
+  location: '0x06'
+  exits:
+    S:
+      level: 9
+      location: '0x16'
+      locked: true
+    W:  # bomb wall
+      level: 9
+      location: '0x05'
+  enemies:  # $4D: a person
+    Unknown_77: 1
+  treasure: null
+  bomb_walls: [W]
+- level: 9
+  location: '0x07'
+  exits:
+    S:  # bomb wall
+      level: 9
+      location: '0x17'
+    cave:  # the stairs (in the layout) down to the item cellar 0x00
+      level: 9
+      location: '0x00'
+      in_cave: true
+  enemies:
+    Bubble: 3
+    BlueWizzrobe: 3
+    RedWizzrobe: 2
+  treasure: null
+  bomb_walls: [S]
+  push_block: [N, S]  # the ring's W block at (12, 10): N or S opens the way to the stairs, E closes it; it needs the room clear (walked Nov 13)
+  stairs: [16, 10]
+- level: 9
+  location: '0x10'
+  exits:
+    S:  # bomb wall
+      level: 9
+      location: '0x20'
+    cave:  # the stairs (they appear when the block is pushed) down to the item cellar 0x4f
+      level: 9
+      location: '0x4f'
+      in_cave: true
+  enemies:
+    Bubble: 3
+    BlueWizzrobe: 3
+    RedWizzrobe: 2
+  treasure: null
+  bomb_walls: [S]
+  trigger: push-block-stairs  # attr F & 7 = 5
+  push_block: [N, S, E, W]  # any push reveals the stairs (trigger 5); it needs the room clear
+  stairs: [26, 4]
+- level: 9
+  location: '0x11'
+  exits:
+    N:  # open here; a shutter on 0x01's side
+      level: 9
+      location: '0x01'
+    S:  # shutter
+      level: 9
+      location: '0x21'
+      shutter: true
+  enemies:
+    BlueLamnola: 1
+  treasure: bombs
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 9
+  location: '0x12'
+  exits:
+    N:  # shutter
+      level: 9
+      location: '0x02'
+      shutter: true
+    E:
+      level: 9
+      location: '0x13'
+      locked: true
+    S:
+      level: 9
+      location: '0x22'
+      locked: true
+  enemies:
+    RedLamnola: 1
+  treasure: 5-rupees
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 9
+  location: '0x13'
+  exits:
+    S:
+      level: 9
+      location: '0x23'
+      locked: true
+    W:
+      level: 9
+      location: '0x12'
+      locked: true
+  enemies:
+    Bubble: 2
+    Zol: 2
+    LikeLike: 2
+  treasure: null
+  dark: true
+- level: 9
+  location: '0x14'
+  exits:
+    E:
+      level: 9
+      location: '0x15'
+      locked: true
+    S:
+      level: 9
+      location: '0x24'
+    cave:  # the stairs (in the layout) down to the tunnel 0x60
+      level: 9
+      location: '0x60'
+      in_cave: true
+  enemies:
+    LikeLike: 5
+  treasure: null
+  stairs: [18, 8]
+- level: 9
+  location: '0x15'
+  exits:
+    E:
+      level: 9
+      location: '0x16'
+    S:  # bomb wall
+      level: 9
+      location: '0x25'
+    W:
+      level: 9
+      location: '0x14'
+      locked: true
+  enemies:
+    BlueWizzrobe: 3
+  treasure: 5-rupees
+  bomb_walls: [S]
+  trigger: kill-all-item  # attr F & 7 = 7
+  dark: true
+- level: 9
+  location: '0x16'
+  exits:
+    N:
+      level: 9
+      location: '0x06'
+      locked: true
+    S:
+      level: 9
+      location: '0x26'
+    W:
+      level: 9
+      location: '0x15'
+  enemies:
+    Patra2: 1
+  treasure: bombs
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 9
+  location: '0x17'
+  exits:
+    N:  # bomb wall
+      level: 9
+      location: '0x07'
+    S:  # bomb wall
+      level: 9
+      location: '0x27'
+  enemies:
+    Bubble: 1
+    LikeLike: 3
+    BlueWizzrobe: 2
+    RedWizzrobe: 2
+  treasure: null
+  bomb_walls: [N, S]
+- level: 9
+  location: '0x20'
+  exits:
+    N:  # bomb wall
+      level: 9
+      location: '0x10'
+    cave:  # the stairs (in the layout) down to the tunnel 0x75
+      level: 9
+      location: '0x75'
+      in_cave: true
+  enemies:
+    BlueWizzrobe: 3
+    RedWizzrobe: 2
+  treasure: null
+  bomb_walls: [N]
+  push_block: [N, S]  # the ring's W block at (12, 10): N or S opens the way to the stairs, E closes it; it needs the room clear (walked Nov 13)
+  stairs: [16, 10]
+- level: 9
+  location: '0x21'
+  exits:
+    N:  # open here; a shutter on 0x11's side
+      level: 9
+      location: '0x11'
+    E:  # bomb wall
+      level: 9
+      location: '0x22'
+    S:  # shutter with no trigger: never opens from this side (walked Nov 13)
+      level: 9
+      location: '0x31'
+      shutter: true
+  enemies:
+    Patra: 1
+  treasure: null
+  bomb_walls: [E]
+- level: 9
+  location: '0x22'
+  exits:
+    N:
+      level: 9
+      location: '0x12'
+      locked: true
+    E:
+      level: 9
+      location: '0x23'
+      locked: true
+    W:  # bomb wall
+      level: 9
+      location: '0x21'
+  enemies:
+    Bubble: 2
+    Zol: 2
+    LikeLike: 2
+  treasure: null
+  bomb_walls: [W]
+- level: 9
+  location: '0x23'
+  exits:
+    N:
+      level: 9
+      location: '0x13'
+      locked: true
+    E:  # bomb wall
+      level: 9
+      location: '0x24'
+    S:
+      level: 9
+      location: '0x33'
+      locked: true
+    W:
+      level: 9
+      location: '0x22'
+      locked: true
+  enemies:
+    BlueGel: 8
+  treasure: bombs
+  bomb_walls: [E]
+- level: 9
+  location: '0x24'
+  exits:
+    N:
+      level: 9
+      location: '0x14'
+    S:
+      level: 9
+      location: '0x34'
+    W:  # bomb wall
+      level: 9
+      location: '0x23'
+  enemies:
+    Vire: 5
+  treasure: null
+  bomb_walls: [W]
+  dark: true
+- level: 9
+  location: '0x25'
+  exits:
+    N:  # bomb wall
+      level: 9
+      location: '0x15'
+    E:
+      level: 9
+      location: '0x26'
+      locked: true
+    S:  # bomb wall
+      level: 9
+      location: '0x35'
+  enemies:
+    Bubble: 2
+    Zol: 2
+    LikeLike: 2
+  treasure: bombs
+  bomb_walls: [N, S]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 9
+  location: '0x26'
+  exits:
+    N:
+      level: 9
+      location: '0x16'
+    E:  # bomb wall
+      level: 9
+      location: '0x27'
+    S:
+      level: 9
+      location: '0x36'
+      locked: true
+    W:
+      level: 9
+      location: '0x25'
+      locked: true
+  enemies:
+    BlueGel: 8
+  treasure: 5-rupees
+  bomb_walls: [E]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 9
+  location: '0x27'
+  exits:
+    N:  # bomb wall
+      level: 9
+      location: '0x17'
+    S:  # bomb wall
+      level: 9
+      location: '0x37'
+    W:  # bomb wall
+      level: 9
+      location: '0x26'
+  enemies:
+    Patra2: 1
+  treasure: map
+  bomb_walls: [N, S, W]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 9
+  location: '0x30'
+  exits:
+    E:  # bomb wall
+      level: 9
+      location: '0x31'
+    S:
+      level: 9
+      location: '0x40'
+      locked: true
+    cave:  # the stairs (they appear when the block is pushed) down to the tunnel 0x67
+      level: 9
+      location: '0x67'
+      in_cave: true
+  enemies:  # $4A: four blade traps (type $49 on screen), one per corner
+    BlueWizzrobe: 2
+    RedWizzrobe: 2
+  treasure: null
+  bomb_walls: [E]
+  trigger: push-block-stairs  # attr F & 7 = 5
+  push_block: [N, S, E, W]  # any push reveals the stairs (trigger 5); it needs the room clear
+  stairs: [26, 4]
+- level: 9
+  location: '0x31'
+  exits:
+    N:  # open here; a shutter on 0x21's side
+      level: 9
+      location: '0x21'
+    S:  # shutter with no trigger: never opens from this side (walked Nov 13): from 0x41 on there is no way back S
+      level: 9
+      location: '0x41'
+      shutter: true
+    W:  # bomb wall
+      level: 9
+      location: '0x30'
+  enemies:
+    Bubble: 1
+    LikeLike: 3
+    BlueWizzrobe: 2
+    RedWizzrobe: 2
+  treasure: null
+  bomb_walls: [W]
+- level: 9
+  location: '0x32'
+  exits:
+    S:  # shutter
+      level: 9
+      location: '0x42'
+      shutter: true
+  enemies:  # $37: Zelda, with 4 guard fires ($3F) the list does not hold; reaching her (X $70-$80, Y $95) ends the game
+    Unknown_55: 1
+  treasure: null
+  trigger: kill-all  # attr F & 7 = 1
+- level: 9
+  location: '0x33'
+  exits:
+    N:
+      level: 9
+      location: '0x23'
+      locked: true
+    E:  # bomb wall
+      level: 9
+      location: '0x34'
+  enemies:
+    BlueGel: 8
+  treasure: null
+  bomb_walls: [E]
+  dark: true
+- level: 9
+  location: '0x34'
+  exits:
+    N:
+      level: 9
+      location: '0x24'
+    W:  # bomb wall
+      level: 9
+      location: '0x33'
+  enemies:
+    BlueKeese: 8
+  treasure: 5-rupees
+  bomb_walls: [W]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 9
+  location: '0x35'
+  exits:
+    N:  # bomb wall
+      level: 9
+      location: '0x25'
+  enemies:
+    BlueWizzrobe: 3
+    RedWizzrobe: 2
+  treasure: compass
+  bomb_walls: [N]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 9
+  location: '0x36'
+  exits:
+    N:
+      level: 9
+      location: '0x26'
+      locked: true
+    E:  # bomb wall
+      level: 9
+      location: '0x37'
+  enemies:
+    Bubble: 3
+    Zol: 2
+    BlueKeese: 3
+  treasure: null
+  bomb_walls: [E]
+- level: 9
+  location: '0x37'
+  exits:
+    N:  # bomb wall
+      level: 9
+      location: '0x27'
+    S:
+      level: 9
+      location: '0x47'
+    W:  # bomb wall
+      level: 9
+      location: '0x36'
+  enemies:
+    Vire: 6
+  treasure: bombs
+  bomb_walls: [N, W]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 9
+  location: '0x40'
+  exits:
+    N:
+      level: 9
+      location: '0x30'
+      locked: true
+    S:
+      level: 9
+      location: '0x50'
+      locked: true
+  enemies:
+    BlueWizzrobe: 3
+    RedWizzrobe: 2
+  treasure: 5-rupees
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 9
+  location: '0x41'
+  exits:
+    N:  # open here; a shutter on 0x31's side
+      level: 9
+      location: '0x31'
+    S:  # shutter with no trigger: never opens from this side (walked Nov 13): the room is one-way northward
+      level: 9
+      location: '0x51'
+      shutter: true
+  enemies:  # $4A: four blade traps (type $49 on screen), one per corner
+    LikeLike: 4
+  treasure: null
+  dark: true
+- level: 9
+  location: '0x42'  # the boss room
+  exits:
+    N:  # shutter
+      level: 9
+      location: '0x32'
+      shutter: true
+    S:  # shutter
+      level: 9
+      location: '0x52'
+      shutter: true
+  enemies:
+    Ganon: 1
+  treasure: triforce-of-power
+  trigger: boss-dead  # attr F & 7 = 3: the shutters open once the Triforce of Power is taken, not when Ganon dies (asm:Secret_Trigger3PowerTriforce; walked Nov 13)
+  dark: true
+- level: 9
+  location: '0x43'
+  exits:
+    S:  # bomb wall
+      level: 9
+      location: '0x53'
+  enemies:  # $4C: a person
+    Unknown_76: 1
+  treasure: null
+  bomb_walls: [S]
+- level: 9
+  location: '0x44'
+  exits:
+    E:
+      level: 9
+      location: '0x45'
+    S:
+      level: 9
+      location: '0x54'
+  enemies:
+    RedWizzrobe: 6
+  treasure: 5-rupees
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 9
+  location: '0x45'
+  exits:
+    E:
+      level: 9
+      location: '0x46'
+    S:  # bomb wall
+      level: 9
+      location: '0x55'
+    W:
+      level: 9
+      location: '0x44'
+  enemies:
+    Bubble: 1
+    LikeLike: 3
+    BlueWizzrobe: 2
+    RedWizzrobe: 2
+  treasure: null
+  bomb_walls: [S]
+- level: 9
+  location: '0x46'
+  exits:
+    S:
+      level: 9
+      location: '0x56'
+    W:
+      level: 9
+      location: '0x45'
+  enemies:
+    BlueWizzrobe: 6
+  treasure: null
+- level: 9
+  location: '0x47'
+  exits:
+    N:
+      level: 9
+      location: '0x37'
+    S:
+      level: 9
+      location: '0x57'
+  enemies:
+    Bubble: 3
+    BlueWizzrobe: 3
+    RedWizzrobe: 2
+  treasure: key
+- level: 9
+  location: '0x50'
+  exits:
+    N:
+      level: 9
+      location: '0x40'
+      locked: true
+    E:  # shutter
+      level: 9
+      location: '0x51'
+      shutter: true
+  enemies:
+    Zol: 5
+  treasure: null
+  trigger: kill-all  # attr F & 7 = 1
+  dark: true
+- level: 9
+  location: '0x51'
+  exits:
+    N:  # open here; a shutter on 0x41's side
+      level: 9
+      location: '0x41'
+    S:
+      level: 9
+      location: '0x61'
+    W:  # shutter
+      level: 9
+      location: '0x50'
+      shutter: true
+  enemies:
+    LikeLike: 6
+  treasure: null
+  trigger: kill-all  # attr F & 7 = 1
+- level: 9
+  location: '0x52'
+  exits:
+    N:  # shutter
+      level: 9
+      location: '0x42'
+      shutter: true
+    cave:  # the stairs (in the layout) down to the tunnel 0x77
+      level: 9
+      location: '0x77'
+      in_cave: true
+  enemies:
+    Patra: 1
+  treasure: null
+  trigger: kill-all  # attr F & 7 = 1
+  stairs: [26, 10]
+- level: 9
+  location: '0x53'
+  exits:
+    N:  # bomb wall
+      level: 9
+      location: '0x43'
+    S:
+      level: 9
+      location: '0x63'
+      locked: true
+  enemies:
+    Bubble: 1
+    LikeLike: 3
+    BlueWizzrobe: 2
+    RedWizzrobe: 2
+  treasure: null
+  bomb_walls: [N]
+- level: 9
+  location: '0x54'
+  exits:
+    N:
+      level: 9
+      location: '0x44'
+    E:  # bomb wall
+      level: 9
+      location: '0x55'
+    S:
+      level: 9
+      location: '0x64'
+  enemies:
+    BlueWizzrobe: 3
+    RedWizzrobe: 2
+  treasure: null
+  bomb_walls: [E]
+- level: 9
+  location: '0x55'
+  exits:
+    N:  # bomb wall
+      level: 9
+      location: '0x45'
+    E:  # bomb wall
+      level: 9
+      location: '0x56'
+    S:  # bomb wall
+      level: 9
+      location: '0x65'
+    W:  # bomb wall
+      level: 9
+      location: '0x54'
+    cave:  # the stairs (in the layout) down to the tunnel 0x60
+      level: 9
+      location: '0x60'
+      in_cave: true
+  enemies:
+    RedLamnola: 1
+  treasure: null
+  bomb_walls: [N, E, S, W]
+  push_block: [N, S]  # the ring's W block at (12, 10): N or S opens the way to the stairs, E closes it; it needs the room clear (walked Nov 13)
+  stairs: [16, 10]
+- level: 9
+  location: '0x56'
+  exits:
+    N:
+      level: 9
+      location: '0x46'
+    S:  # open here; a shutter on 0x66's side
+      level: 9
+      location: '0x66'
+    W:  # bomb wall
+      level: 9
+      location: '0x55'
+  enemies:
+    Bubble: 2
+    Zol: 2
+    LikeLike: 2
+  treasure: key
+  bomb_walls: [W]
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 9
+  location: '0x57'
+  exits:
+    N:
+      level: 9
+      location: '0x47'
+  enemies:
+    BlueWizzrobe: 3
+    RedWizzrobe: 2
+  treasure: key
+  trigger: kill-all-item  # attr F & 7 = 7
+  dark: true
+- level: 9
+  location: '0x61'
+  exits:
+    N:
+      level: 9
+      location: '0x51'
+    E:
+      level: 9
+      location: '0x62'
+    S:
+      level: 9
+      location: '0x71'
+    cave:  # the stairs (in the layout) down to the tunnel 0x75
+      level: 9
+      location: '0x75'
+      in_cave: true
+  enemies:
+    Patra: 1
+  treasure: key
+  push_block: [N, S]  # the ring's W block at (12, 10): N or S opens the way to the stairs, E closes it; it needs the room clear (walked Nov 13)
+  stairs: [16, 10]
+- level: 9
+  location: '0x62'
+  exits:
+    E:
+      level: 9
+      location: '0x63'
+      locked: true
+    W:
+      level: 9
+      location: '0x61'
+  enemies:
+    BlueKeese: 8
+  treasure: 5-rupees
+  trigger: kill-all-item  # attr F & 7 = 7
+- level: 9
+  location: '0x63'
+  exits:
+    N:
+      level: 9
+      location: '0x53'
+      locked: true
+    S:
+      level: 9
+      location: '0x73'
+      locked: true
+    W:
+      level: 9
+      location: '0x62'
+      locked: true
+    cave:  # the stairs (in the layout) down to the tunnel 0x70
+      level: 9
+      location: '0x70'
+      in_cave: true
+  enemies:
+    Zol: 5
+  treasure: null
+  stairs: [26, 10]
+- level: 9
+  location: '0x64'
+  exits:
+    N:
+      level: 9
+      location: '0x54'
+    E:
+      level: 9
+      location: '0x65'
+  enemies:
+    Bubble: 1
+    LikeLike: 3
+    BlueWizzrobe: 2
+    RedWizzrobe: 2
+  treasure: null
+- level: 9
+  location: '0x65'
+  exits:
+    N:  # bomb wall
+      level: 9
+      location: '0x55'
+    E:  # open here; a shutter on 0x66's side
+      level: 9
+      location: '0x66'
+    W:
+      level: 9
+      location: '0x64'
+  enemies:
+    Bubble: 3
+    BlueWizzrobe: 3
+    RedWizzrobe: 2
+  treasure: null
+  bomb_walls: [N]
+  dark: true
+- level: 9
+  location: '0x66'
+  exits:
+    N:  # shutter
+      level: 9
+      location: '0x56'
+      shutter: true
+    S:
+      level: 9
+      location: '0x76'
+    W:  # shutter
+      level: 9
+      location: '0x65'
+      shutter: true
+  enemies:  # $4B: the old man; with all eight Triforce pieces he is not there and both shutters are open on entry (no trigger; asm:Person_InitUnderworldLevel9)
+    Unknown_75: 1
+  treasure: null
+- level: 9
+  location: '0x71'
+  exits:
+    N:
+      level: 9
+      location: '0x61'
+    cave:  # the stairs (in the layout) down to the tunnel 0x72
+      level: 9
+      location: '0x72'
+      in_cave: true
+  enemies: null
+  treasure: null
+  stairs: [26, 10]
+- level: 9
+  location: '0x73'
+  exits:
+    N:
+      level: 9
+      location: '0x63'
+      locked: true
+    E:
+      level: 9
+      location: '0x74'
+      locked: true
+  enemies:
+    Bubble: 3
+    BlueWizzrobe: 3
+    RedWizzrobe: 2
+  treasure: null
+- level: 9
+  location: '0x74'
+  exits:
+    W:
+      level: 9
+      location: '0x73'
+      locked: true
+    cave:  # the stairs (in the layout) down to the tunnel 0x72
+      level: 9
+      location: '0x72'
+      in_cave: true
+  enemies:
+    BlueLamnola: 1
+  treasure: null
+  push_block: [N, S]  # the ring's W block at (12, 10), as 0x03 (same layout; not entered Nov 13)
+  stairs: [16, 10]
+- level: 9
+  location: '0x76'  # the start room: S leaves to the overworld
+  exits:
+    N:
+      level: 9
+      location: '0x66'
+  enemies: null
+  treasure: null
+- level: 9
+  location: '0x60'
+  in_cave: true  # the tunnel between 0x14 and 0x55 (side view)
+  exits:
+    E:  # up the right ladder (attr B = $55)
+      level: 9
+      location: '0x55'
+    W:  # up the left ladder (attr A = $14)
+      level: 9
+      location: '0x14'
+  enemies:  # the cellar's keese (asm: not the attr C/D list)
+    BlueKeese: 4
+  treasure: null
+- level: 9
+  location: '0x70'
+  in_cave: true  # the tunnel between 0x63 and 0x05 (side view)
+  exits:
+    E:  # up the right ladder (attr B = $05)
+      level: 9
+      location: '0x05'
+    W:  # up the left ladder (attr A = $63)
+      level: 9
+      location: '0x63'
+  enemies:  # the cellar's keese (asm: not the attr C/D list)
+    BlueKeese: 4
+  treasure: null
+- level: 9
+  location: '0x72'
+  in_cave: true  # the tunnel between 0x71 and 0x74 (side view)
+  exits:
+    E:  # up the right ladder (attr B = $74)
+      level: 9
+      location: '0x74'
+    W:  # up the left ladder (attr A = $71)
+      level: 9
+      location: '0x71'
+  enemies:  # the cellar's keese (asm: not the attr C/D list)
+    BlueKeese: 4
+  treasure: null
+- level: 9
+  location: '0x75'
+  in_cave: true  # the tunnel between 0x20 and 0x61 (side view)
+  exits:
+    E:  # up the right ladder (attr B = $61)
+      level: 9
+      location: '0x61'
+    W:  # up the left ladder (attr A = $20)
+      level: 9
+      location: '0x20'
+  enemies:  # the cellar's keese (asm: not the attr C/D list)
+    BlueKeese: 4
+  treasure: null
+- level: 9
+  location: '0x67'
+  in_cave: true  # the tunnel between 0x30 and 0x04 (side view)
+  exits:
+    E:  # up the right ladder (attr B = $04)
+      level: 9
+      location: '0x04'
+    W:  # up the left ladder (attr A = $30)
+      level: 9
+      location: '0x30'
+  enemies:  # the cellar's keese (asm: not the attr C/D list)
+    BlueKeese: 4
+  treasure: null
+- level: 9
+  location: '0x77'
+  in_cave: true  # the tunnel between 0x52 and 0x03 (side view)
+  exits:
+    E:  # up the right ladder (attr B = $03)
+      level: 9
+      location: '0x03'
+    W:  # up the left ladder (attr A = $52)
+      level: 9
+      location: '0x52'
+  enemies:  # the cellar's keese (asm: not the attr C/D list)
+    BlueKeese: 4
+  treasure: null
+- level: 9
+  location: '0x00'
+  in_cave: true  # the item cellar under 0x07 (side view)
+  exits:
+    N:  # up the ladder (attr A = attr B = $07)
+      level: 9
+      location: '0x07'
+  enemies:  # the cellar's keese (asm: not the attr C/D list)
+    BlueKeese: 4
+  treasure: red-ring
+- level: 9
+  location: '0x4f'
+  in_cave: true  # the item cellar under 0x10 (side view)
+  exits:
+    N:  # up the ladder (attr A = attr B = $10)
+      level: 9
+      location: '0x10'
+  enemies:  # the cellar's keese (asm: not the attr C/D list)
+    BlueKeese: 4
+  treasure: silver-arrow
