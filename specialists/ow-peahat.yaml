@@ -3,7 +3,7 @@ rooms: ['(0, 0x45)', '(0, 0x1d)', '(0, 0x1f)']
 start_states: ['0_45*_[0-9]', '0_1d*_[0-9]', '0_1f*_[0-9]']
 success: [exit-correct, enter-room:4:0x71]
 reward_profile: default
-reward: {pbrs: true}
+reward: {pbrs: true, spawn_cost: 3}   # round 25 (training arm r75-sp): the spawn hazards in the path search
 obs: {objective: true, target: true}       # schema 2 pointer, no item targets (as the overworld families)
 ram_randomization: {hp: [0.15, max], full_hp: 0.5, bombs: [0, 8], bombs_share: 0.5, help_count: [0, 9]}   # chain arrives with partial hearts (round 5)
 items: {bombs: tenth}                      # only the 10th damage-free kill's bomb (arms a forced bomb drop)
