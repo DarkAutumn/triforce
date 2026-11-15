@@ -1453,9 +1453,9 @@ Digdoggers, which are ordinary monsters.
 **Behaviour**
 - The recorder in a dungeon only sets `FluteUsedState` from 0 to 1 (plus the tune and the `$98`-frame freeze in which nothing is updated); once nonzero, further uses change nothing. [`Flute_Wield@FlagFluteUsed`](src/bank7/flute.asm#L127) [`Flute_Wield`](src/bank7/flute.asm#L49) [`Mode5Play_Update`](src/bank7/mode5-play-update.asm#L59)
 - `FluteUsedState` is one byte for the room, zeroed on room entry: the recorder must be played in the Digdogger's room, any time after entering. [`FluteUsedState`](src/Variables.inc#L439) [`Digdogger_Update`](src/bank4/digdogger.asm#L202)
-- On its first update after the freeze a big Digdogger sets `ObjTimer` to `$40` and `FluteUsedState` to 2 and stops moving. [`Digdogger_HandleFlute`](src/bank4/digdogger.asm#L91)
+- In the recorder's own frame (B+0; the Digdogger's update runs after Link's) a big Digdogger sets `ObjTimer` to `$40` and `FluteUsedState` to 2 and stops moving, so the shrink starts inside the freeze: the object timers keep counting down while nothing is updated (trace). [`Digdogger_HandleFlute`](src/bank4/digdogger.asm#L91)
 - Shrink: `$40` frames without moving, drawn small except on the frames the timer reads `$30`, `$20`, `$10`, when it is drawn big and tested for touch. [`Digdogger_HandleFlute@Shrinking`](src/bank4/digdogger.asm#L108)
-- Split, when the timer reads 0 (about `$98` + `$40` frames after the recorder if nothing delays it): `FluteUsedState` back to 1, `RoomObjCount` = number of children, death cry, the parent's type cleared. [`Digdogger_HandleFlute@MakeChildren`](src/bank4/digdogger.asm#L128)
+- Split, when the timer reads 0, which it does inside the freeze: the split comes on the first play frame after it, B+152 (trace, 12 RNG phases; not `$98` + `$40` frames after B), the small one taking HP `$80` at B+153 and first hittable at B+168, after its spawn cloud. `FluteUsedState` back to 1, `RoomObjCount` = number of children, death cry, the parent's type cleared. [`Digdogger_HandleFlute@MakeChildren`](src/bank4/digdogger.asm#L128)
 - Children are written to the slots right after the parent's (not tested for being free), all at the position of object slot 1, each with a random 8-way direction. [`Digdogger_HandleFlute@LoopMakeChild`](src/bank4/digdogger.asm#L139)
 - A child slot unused since room entry is still uninitialized with a spawn cloud pending: the child first loads attribute `$81` and HP `$80`, plays the cloud, then moves. [`Digdogger_HandleFlute@LoopMakeChild`](src/bank4/digdogger.asm#L139) [`Obj_Init`](src/bank7/object-init-table.asm#L45) [`Room_EnterCommon`](src/bank5/enter-room.asm#L143)
 - With the clock (`InvClock`) or while stunned, the flute handling is skipped: a big Digdogger neither starts nor continues its shrink. [`Digdogger_Update`](src/bank4/digdogger.asm#L202)
@@ -1609,7 +1609,7 @@ A slow flyer circled by eight children. The body cannot be hit by any weapon unt
 - The children have no spawn cloud. [`Obj_Init_JumpTable`](src/bank7/object-init-table.asm#L177) [`Obj_ResetMetastateAndTimer`](src/bank7/flute-secret-pond.asm#L69)
 
 **Drops**
-- A killed child becomes a dead dummy (type `$5D`): no drop, no `WorldKillCycle` step, no `RoomKillCount`. [`DeadDummy_SetObjType`](src/bank4/zelda-guard-fire.asm#L130) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
+- A killed child becomes a dead dummy (type `$5D`): no drop, no `WorldKillCycle` step, no `RoomKillCount`. [`DeadDummy_SetObjType`](src/bank4/zelda-guard-fire.asm#L133) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
 - Each child kill still adds to `WorldKillCount` and `HelpDropCount` (up to `$0A`). [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
 - Patra itself dies as an ordinary monster in drop group 3 (rate `$68`/256). [`Drop_SetUpItem`](src/bank4/drop-items.asm#L157)
 
@@ -1884,8 +1884,8 @@ The four killable flames in front of Zelda.
 - None: it is not a shot (type below `$53`). [`Link_CheckMonsterTouch_NoReset`](src/bank1/link-collision-harm.asm#L73)
 
 **Behaviour**
-- Does not move and is never knocked back. Unlike the standing fire it runs the full collision pass: HP `$10`, no invincibility mask, so one hit of any damaging weapon kills it (the boomerang only stuns it). [`GuardFire_Update`](src/bank4/zelda-guard-fire.asm#L120) [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
-- A killed fire turns into a dead dummy (type `$5D`): no drop, no `WorldKillCycle` step, no `RoomKillCount`; `WorldKillCount` and `HelpDropCount` still rise. [`DeadDummy_SetObjType`](src/bank4/zelda-guard-fire.asm#L130) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308) [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
+- Does not move and is never knocked back. Unlike the standing fire it runs the full collision pass: HP `$10`, no invincibility mask, so one hit of any damaging weapon kills it (the boomerang only stuns it). [`GuardFire_Update`](src/bank4/zelda-guard-fire.asm#L123) [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- A killed fire turns into a dead dummy (type `$5D`): no drop, no `WorldKillCycle` step, no `RoomKillCount`; `WorldKillCount` and `HelpDropCount` still rise. [`DeadDummy_SetObjType`](src/bank4/zelda-guard-fire.asm#L133) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308) [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
 
 **Created by**
 - Zelda's init (type `$37`, slot 1); each fire is then initialized as an ordinary type `$3F` object on its own first update. [`Zelda_Init`](src/bank4/zelda-lanmola-inits.asm#L45)
@@ -1908,11 +1908,11 @@ The goal object of level 9. She is scenery with one trigger; the four fires arou
 
 **Effect**
 - On the trigger Link is halted (`ObjState` = `$40`), moved to (`$88`, `$88`) facing left, song request `$06` is made and Zelda's timer is set to `$80` frames. [`Zelda_Update`](src/bank4/zelda-guard-fire.asm#L42)
-- When the `$80` frames end: `GameMode` = `$13` (win game), `GameSubmode` = 0, Link's state 0, and the tile map is filled with blank tile `$24`. [`Zelda_State1WaitForEnding`](src/bank4/zelda-guard-fire.asm#L90)
+- On the next frame: `GameMode` = `$13` (win game), `GameSubmode` = 0, Link's state 0, and the tile map is filled with blank tile `$24`. The `$80`-frame wait never happens: the timer is read after a call that does not preserve X, so the value read is not Zelda's and is 0 (trace: Zelda's timer still `$7F` when the mode changes). [`Zelda_State1WaitForEnding`](src/bank4/zelda-guard-fire.asm#L93)
 
 **Notes**
 - Zelda's update draws her and runs no collision check: weapons and contact do nothing. [`Zelda_Update`](src/bank4/zelda-guard-fire.asm#L42)
-- A guard fire is an ordinary collision target; when it dies its type becomes `$5D` (dead dummy), so the death steps neither the kill cycle nor the room kill count. [`GuardFire_Update`](src/bank4/zelda-guard-fire.asm#L120), [`DeadDummy_SetObjType`](src/bank4/zelda-guard-fire.asm#L130)
+- A guard fire is an ordinary collision target; when it dies its type becomes `$5D` (dead dummy), so the death steps neither the kill cycle nor the room kill count. [`GuardFire_Update`](src/bank4/zelda-guard-fire.asm#L123), [`DeadDummy_SetObjType`](src/bank4/zelda-guard-fire.asm#L133)
 
 # Old men and shopkeepers (cave and dungeon persons)
 
