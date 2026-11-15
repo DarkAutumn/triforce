@@ -586,6 +586,20 @@ treasure) a PBRS target the same way, hearts and fairies only while Link is belo
 gained instead of 0.25–0.75 scaled by how hurt Link was. Both are the round 10 §8 heart experiments' controls.
 `reward.boss_ate_bomb_penalty` (default 0.5, ≥ 0; 0 drops the term) is `penalty-boss-ate-bomb` per step in which a
 Dodongo swallowed a bomb (round 12).
+**Path costs and spawn hazards (round 25).** The path search behind PBRS, the `target` observation and linger is
+Dijkstra once a step can cost more than one tile. game.yaml `path_costs: [{cols, rows, cost}]` (a room key; Link-tile
+rectangles) charges a step onto those tiles `cost` more, for every family (Dungeon 5's 0x37: up X `$70`).
+`reward.spawn_cost` (u8, default 0 = off: the search byte for byte as without it) charges, for the acting family
+only, the tiles round the monsters still on the spawn spots the game put them on this visit: `zelda::spawns`
+(`SpawnWatch` in `GameCompletion`) records on the visit's first playable frame the monsters of slots 1-9 standing on
+a spot of the game's list for Link's facing (asm:Spawn_AssignPositions; unsafe spots are already skipped by the
+game; none in caves, cellars or overworld rooms whose monsters come from the edges, no Zora), and gives each up for
+the rest of the visit once it is 16 pixels off its spot, dying or out of its slot (`Objective::spawn_hazards`).
+`env::objective::spawn_costs` puts 2 × cost on the 3 × 3 Link tiles that touch a hazard and 1 × cost on the ring
+round them, at its position and 16 pixels along its heading (`SpawnHazard::tiles`); not while the objective is a
+fight. `Room::wavefront_with` adds them to the room's own costs; the `Wavefront` keeps the step costs it counted
+(`Wavefront::step_cost`), which the `target` descent follows. PBRS reads both tiles of a step on the previous
+state's wavefront, so a hazard given up between two steps pays nothing by itself.
 `clips: true|false` (round 21; default false; "Grid-point skip" above; the removed designs' `{action: ...,
 shaping: ...}` block is refused): the CLIP kind where a skip is available, the observation's `clip_usable_*` and the
 skips as path-search jumps (PBRS pays the whole wavefront difference of a skip step, as for any position change,
@@ -607,6 +621,10 @@ counts a state played with the switch off as its own start state
 (`<state>:clips-off`, `clips.label`), so the balanced rate is the mean over both and one switch state can't carry
 the stop while the other fails (`clips_balanced/on|off`: the balanced rate of each switch state's labels alone);
 its confirmation evaluation plays both.
+`clips: {clear_landing: true}` (round 25; default false): CLIP is not offered while a live monster stands within
+`LANDING_CLEAR` (24) pixels of the skip's landing on both axes (`zelda::clips::landing`, `landing_occupied`; the
+session's `set_clear_landing`, set from the acting family like `set_clips`). For Dungeon 4's 0x21, whose Gels
+gather on the ladder clip's landing strip.
 `reward.exit_health_weight` w (default 0.5, in [0, 1]; better-play §1b) sets how much of the success terminal rides
 on the health Link leaves with: `reward-terminal-success` = 20 × ((1 − w) + w × hp/max_hp) (`success_reward_value`;
 0.5 is the long-standing 20 × (0.5 + 0.5 × hp/max_hp), bit for bit; 1.0 pays 20 × hp/max_hp, 0 a flat 20).
