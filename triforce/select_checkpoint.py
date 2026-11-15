@@ -183,6 +183,8 @@ class Plan:
     run_dir: Path
     start: str                  # --from
     clips: bool                 # --clips on
+    route: Optional[str]        # --route (None: eval-chain's default)
+    stop_at: Optional[str]      # --stop-at
     chain_args: list            # --from / --stop-at / --clips / --act / --route for every chain
     target: Optional[str]
     runs: int
@@ -236,8 +238,9 @@ def measured_entry(plan: Plan, name: str, phase: str, pick: Callable[[], Candida
     can't tell yet."""
     runs, first_seed = plan.seeds(phase)
     entry = Entry(name, 'chain', [], parallel=plan.options.cores, total=runs,
-                  fields={'phase': phase, 'runs': runs, 'first_seed': first_seed, 'start_from': plan.start,
-                          'target': plan.target, 'specialist': plan.family})
+                  fields={'phase': phase, 'runs': runs, 'first_seed': first_seed, 'route': plan.route,
+                          'start_from': plan.start, 'stop_at': plan.stop_at, 'target': plan.target,
+                          'specialist': plan.family})
 
     def inner() -> tuple[Entry, Candidate]:
         candidate = pick()
@@ -504,8 +507,9 @@ def build_plan(args) -> tuple[Plan, list[Candidate]]:
         c if c.isalnum() or c in '-_.' else '-' for c in tag)
     options = Options(args.name or f'select-{args.family}-{run_dir.name}-{where}', args.parallel, 1, args.models_dir,
                       args.redo)
-    plan = Plan(args.family, run_dir, start, args.clips == 'on', chain_args, target, args.runs, args.first_seed,
-                args.confirm, confirm_first, args.confirm_top, Path(chains_dir).resolve(), options)
+    plan = Plan(args.family, run_dir, start, args.clips == 'on', args.route, args.stop_at, chain_args, target,
+                args.runs, args.first_seed, args.confirm, confirm_first, args.confirm_top, Path(chains_dir).resolve(),
+                options)
     only = None if args.only is None else [label for label in args.only.split(',') if label]
     pool = candidates(args.family, run_dir, args.models_dir, only, promoted=not args.no_promoted)
     if not [c for c in pool if c.label != PROMOTED]:
