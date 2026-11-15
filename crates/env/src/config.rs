@@ -350,7 +350,8 @@ impl BombUse {
 }
 
 /// `items:` block: inventory items the specialist may use (false = masked out even when Link has it; bombs:
-/// [`BombUse`]).
+/// [`BombUse`]). `recorder`, `food` and `candle` (round 24) are off unless a family turns them on: no family before
+/// Dungeon 5 uses them, and a model that never had them unmasked never learned what they do.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ItemsConfig {
@@ -360,6 +361,12 @@ pub struct ItemsConfig {
     pub boomerang: bool,
     #[serde(default = "yes", deserialize_with = "de_bool")]
     pub arrows: bool,
+    #[serde(default, deserialize_with = "de_bool")]
+    pub recorder: bool,
+    #[serde(default, deserialize_with = "de_bool")]
+    pub food: bool,
+    #[serde(default, deserialize_with = "de_bool")]
+    pub candle: bool,
 }
 
 impl Default for ItemsConfig {
@@ -368,6 +375,9 @@ impl Default for ItemsConfig {
             bombs: BombUse::default(),
             boomerang: true,
             arrows: true,
+            recorder: false,
+            food: false,
+            candle: false,
         }
     }
 }
@@ -396,17 +406,25 @@ impl ItemsConfig {
         limited.then(|| objective.map_or_else(Vec::new, |o| zelda::objectives::route_bomb_targets(map, state, o)))
     }
 
-    /// Action kinds masked out whatever the state (`bombs: never`, `boomerang: false`, `arrows: false`).
+    /// Action kinds masked out whatever the state (`bombs: never`, `boomerang: false`, `arrows: false`, and
+    /// `recorder`, `food`, `candle` unless on).
     pub fn fixed_disabled_kinds(&self) -> Vec<ActionKind> {
         self.kinds_off(self.bombs != BombUse::Never)
     }
 
     fn kinds_off(&self, bombs: bool) -> Vec<ActionKind> {
-        [(bombs, ActionKind::Bomb), (self.boomerang, ActionKind::Boomerang), (self.arrows, ActionKind::Arrow)]
-            .into_iter()
-            .filter(|(enabled, _)| !enabled)
-            .map(|(_, kind)| kind)
-            .collect()
+        [
+            (bombs, ActionKind::Bomb),
+            (self.boomerang, ActionKind::Boomerang),
+            (self.arrows, ActionKind::Arrow),
+            (self.recorder, ActionKind::Recorder),
+            (self.food, ActionKind::Food),
+            (self.candle, ActionKind::Candle),
+        ]
+        .into_iter()
+        .filter(|(enabled, _)| !enabled)
+        .map(|(_, kind)| kind)
+        .collect()
     }
 }
 
@@ -432,11 +450,37 @@ pub struct RamRandomization {
     pub keys: Option<(i64, i64)>,
     #[serde(default)]
     pub help_count: Option<(i64, i64)>,
+    /// `room_kills: {'(5, 0x05)': [1, 5]}` (round 24): a staged start, training only (`EnvOptions::staged_kills`):
+    /// the room's kills banked before its entry (`LevelKillCounts`, asm:RoomHistory_ModifyObjCountUW), so the game
+    /// itself makes that many fewer monsters (the Olive Garden's 6 Blue Darknuts, beyond the explorer and a new
+    /// model). Drawn per reset from a pre-entry start into that dungeon room; evaluation, chains, exploration and
+    /// state builds never stage.
+    #[serde(default)]
+    pub room_kills: std::collections::BTreeMap<String, (i64, i64)>,
+    /// Share of resets that draw `room_kills` (the rest keep the full room); absent = every reset.
+    #[serde(default)]
+    pub room_kills_share: Option<f64>,
 }
 
 impl RamRandomization {
+    /// `room_kills` by room: ((level, room), (lo, hi)).
+    pub fn staged_rooms(&self) -> Vec<((u8, u8), (u8, u8))> {
+        self.room_kills
+            .iter()
+            .filter_map(|(room, &(lo, hi))| {
+                let at = parse_room(room).ok()?;
+                Some(((at.level, at.value), (lo as u8, hi as u8)))
+            })
+            .collect()
+    }
+
     fn validate(&self) -> Result<(), String> {
-        for (key, value) in [("full_hp", self.full_hp), ("chain_hp", self.chain_hp), ("bombs_share", self.bombs_share)] {
+        for (key, value) in [
+            ("full_hp", self.full_hp),
+            ("chain_hp", self.chain_hp),
+            ("bombs_share", self.bombs_share),
+            ("room_kills_share", self.room_kills_share),
+        ] {
             if let Some(v) = value
                 && !(0.0..=1.0).contains(&v)
             {
@@ -458,6 +502,15 @@ impl RamRandomization {
                 return Err(format!(
                     "{key}: range must satisfy 0 <= lo <= hi <= {max}, got [{lo}, {hi}]"
                 ));
+            }
+        }
+        for (room, &(lo, hi)) in &self.room_kills {
+            let at = parse_room(room).map_err(|e| format!("room_kills: {}", e.0))?;
+            if at.level == 0 || at.in_cave {
+                return Err(format!("room_kills: {room}: only dungeon rooms bank kills (LevelKillCounts)"));
+            }
+            if !(0 <= lo && lo <= hi && hi <= 14) {
+                return Err(format!("room_kills: {room}: range must satisfy 0 <= lo <= hi <= 14, got [{lo}, {hi}]"));
             }
         }
         Ok(())
@@ -944,7 +997,8 @@ impl GameData {
             }
         }
         for (route, steps) in &self.map.routes {
-            for (i, step) in steps.iter().enumerate() {
+            // A `terminal` step's room is only entered (the run ends there): it needs no family yet.
+            for (i, step) in steps.iter().enumerate().filter(|(_, s)| s.exit != "terminal") {
                 let location = step.location();
                 let tag = self.map.get(location).and_then(|r| r.specialist.as_deref());
                 let Some(tag) = tag else {
@@ -1055,6 +1109,23 @@ mod tests {
     fn minimal(extra: &str) -> Result<SpecialistConfig, ConfigError> {
         let text = format!("name: t\nrooms: ['(1, 0x73)']\nsuccess: [exit-correct]\n{extra}");
         SpecialistConfig::from_yaml(&text, "t.yaml", Some(&GameMap::builtin()))
+    }
+
+    /// `ram_randomization.room_kills` (round 24): dungeon rooms only, a range 0-14, a share in [0, 1].
+    #[test]
+    fn room_kills_parse_and_reject_bad_rooms() {
+        let c = minimal("ram_randomization: {room_kills: {'(5, 0x05)': [1, 5]}, room_kills_share: 0.5}\n").unwrap();
+        assert_eq!(c.ram_randomization.staged_rooms(), [((5, 0x05), (1, 5))]);
+        for (bad, why) in [
+            ("{room_kills: {'(0, 0x77)': [1, 2]}}", "dungeon rooms"),
+            ("{room_kills: {'(5, 0x05)': [3, 2]}}", "0 <= lo <= hi <= 14"),
+            ("{room_kills: {'(5, 0x05)': [1, 15]}}", "0 <= lo <= hi <= 14"),
+            ("{room_kills: {'5:0x05': [1, 2]}}", "Bad room"),
+            ("{room_kills_share: 2}", "probability"),
+        ] {
+            let e = minimal(&format!("ram_randomization: {bad}\n")).unwrap_err().0;
+            assert!(e.contains(why), "{bad}: {e}");
+        }
     }
 
     #[test]
@@ -1188,10 +1259,16 @@ mod tests {
             assert!(allows(mode, field, 1, 9, 5), "{mode:?}: the 10th kill's bomb goes below the reserve");
         }
         assert!(!allows(BombUse::Never, wall, 4, 9, 0));
-        let items = ItemsConfig { bombs: BombUse::Tenth, boomerang: true, arrows: false };
-        assert_eq!(items.fixed_disabled_kinds(), vec![ActionKind::Arrow]);
-        assert_eq!(items.disabled_kinds(&map, &view(field, 4, 0), 0), vec![ActionKind::Bomb, ActionKind::Arrow]);
-        assert_eq!(items.disabled_kinds(&map, &view(field, 4, 9), 0), vec![ActionKind::Arrow]);
+        let items = ItemsConfig { bombs: BombUse::Tenth, arrows: false, recorder: true, ..Default::default() };
+        let (food, candle) = (ActionKind::Food, ActionKind::Candle);
+        assert_eq!(items.fixed_disabled_kinds(), vec![ActionKind::Arrow, food, candle]);
+        assert_eq!(items.disabled_kinds(&map, &view(field, 4, 0), 0), vec![ActionKind::Bomb, ActionKind::Arrow, food, candle]);
+        assert_eq!(items.disabled_kinds(&map, &view(field, 4, 9), 0), vec![ActionKind::Arrow, food, candle]);
+        // The round 24 kinds are off by default; a family's yaml turns them on.
+        let default: ItemsConfig = serde_yaml_ng::from_str("{}").unwrap();
+        assert!(!(default.recorder || default.food || default.candle));
+        let on: ItemsConfig = serde_yaml_ng::from_str("{recorder: true, food: true, candle: true}").unwrap();
+        assert_eq!(on.fixed_disabled_kinds(), vec![]);
     }
 
     #[test]

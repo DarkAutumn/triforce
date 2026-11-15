@@ -20,7 +20,7 @@ use crate::observation::{Observation, ObservationBuilder};
 use crate::reward_track::RewardTrack;
 use crate::rewards::Scored;
 use crate::specialist_env::{decisions_json, linger_json};
-use crate::start_states::{StateStore, harvest_filename, state_entry, state_label};
+use crate::start_states::{StateName, StateStore, harvest_filename, state_entry, state_visit};
 use rand::RngExt;
 use rand_chacha::ChaCha8Rng;
 use serde_json::{Value, json};
@@ -104,8 +104,8 @@ pub struct Route {
 impl Route {
     /// A routes.yaml route; `stop_at` replaces the route's end with a room to enter and `start_from` (a state such
     /// as `2_7ds_0`, a file under `states_dir` or a path) the game start, for partial chain evals. `start_from` must
-    /// exist and `stop_at` must be the room of a route step after the start state's step (the first step whose
-    /// room and entry the state's name encodes; the game start for other names).
+    /// exist and `stop_at` must be the room of a route step after the start state's step (the step whose room, entry
+    /// and visit the state's name encodes; the game start for other names).
     pub fn load(
         map: &GameMap,
         states_dir: &Path,
@@ -145,7 +145,7 @@ impl Route {
             clips_off_from: None,
         };
         if let Some(stop) = stop_at {
-            let start = start_step(steps, start_state, true);
+            let start = start_step(map, name, start_state, true);
             let after: Vec<MapLocation> = steps[start + 1..].iter().map(|s| s.location()).collect();
             if !after.contains(&stop) {
                 let rooms: Vec<String> = after.iter().map(|l| describe(*l)).collect();
@@ -171,7 +171,7 @@ impl Route {
         match &self.start {
             RunStart::Checkpoint { step, .. } => *step,
             RunStart::PowerOn { .. } => 0,
-            RunStart::State => start_step(&map.routes[&self.name], &self.start_state, self.clips),
+            RunStart::State => start_step(map, &self.name, &self.start_state, self.clips),
         }
     }
 
@@ -311,25 +311,20 @@ fn state_file_path(states_dir: &Path, name: &str) -> PathBuf {
     }
 }
 
-/// The index of the first route step whose room and entry a state's name encodes (`<level>_<room><side>_…`,
-/// harvested `_h<seed>_<n>` alike), of the steps on the way `clips` selects if one of them does (4_31e: N with
-/// clips, W without), else of any; 0 for the game start and names that encode no step.
-fn start_step(steps: &[zelda::game_map::RouteStep], state: &str, clips: bool) -> usize {
-    let label = state_label(state);
-    let encodes = |s: &zelda::game_map::RouteStep| {
-        let side = if s.in_cave {
-            "cave".to_owned()
-        } else if s.entry == "cave" {
-            "c".to_owned()
-        } else {
-            s.entry.to_ascii_lowercase()
-        };
-        label.starts_with(&format!("{}_{:02x}{side}_", s.level, s.room))
+/// The index of the route step a state's name encodes ([`StateName`]: its room, entry and visit; harvested names
+/// alike), of the steps on the way `clips` selects if one of them does (4_31e: N with clips, W without), else of any;
+/// 0 for the game start and names that encode no step of `route`.
+fn start_step(map: &GameMap, route: &str, state: &str, clips: bool) -> usize {
+    let Some(name) = StateName::parse(state) else {
+        return 0;
     };
-    steps
-        .iter()
-        .position(|s| s.on_way(clips) && encodes(s))
-        .or_else(|| steps.iter().position(encodes))
+    let (steps, visits) = (&map.routes[route], &map.visits[route]);
+    let encodes =
+        |i: &usize| steps[*i].location() == name.location && steps[*i].entry == name.entry && visits[*i] == name.visit;
+    (0..steps.len())
+        .filter(encodes)
+        .find(|&i| steps[i].on_way(clips))
+        .or_else(|| (0..steps.len()).find(encodes))
         .unwrap_or(0)
 }
 
@@ -390,6 +385,11 @@ pub struct RoomRecord {
     /// during it: (actions into the visit, the new value).
     pub clips_allowed: bool,
     pub clips_flips: Vec<(u64, bool)>,
+    /// Loops through a maze room during the visit (round 24; `zelda::MazeLoop`): correct ones (the sequence's next
+    /// edge, toward the objective's next room) and wrong ones (each also one of the run's wrong exits). The visit goes
+    /// on through both; leaving by the sequence's last edge is the visit's exit.
+    pub maze_loops: u32,
+    pub maze_wrong_loops: u32,
 }
 
 impl RoomRecord {
@@ -439,6 +439,8 @@ impl RoomRecord {
             step: None,
             clips_allowed,
             clips_flips: Vec::new(),
+            maze_loops: 0,
+            maze_wrong_loops: 0,
         }
     }
 
@@ -465,6 +467,7 @@ impl RoomRecord {
             "clips_allowed": self.clips_allowed,
             "clips_flips": self.clips_flips.iter().map(|(steps, on)| json!({"step": steps, "clips": on}))
                 .collect::<Vec<_>>(),
+            "maze_loops": self.maze_loops, "maze_wrong_loops": self.maze_wrong_loops,
         });
         let o = m.as_object_mut().expect("object");
         for item in CheatItem::ALL {
@@ -743,7 +746,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
     }
 
     /// Harvest handoff states into `dir` (None = off): every correct room entry where the acting specialist changes
-    /// saves its pre-entry savestate as `dir/<new specialist>/<level>_<room><side>_h<seed>_<n>.state`
+    /// saves its pre-entry savestate as `dir/<new specialist>/<level>_<room><side>[_v<visit>]_h<seed>_<n>.state`
     /// ([`harvest_filename`]; `n` = the room's index in the run, a run without a seed counts as seed 0), the true
     /// health, position and items the upstream specialist handed over. The run's first room (the route's start
     /// state) is not a handoff.
@@ -752,7 +755,8 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         self.harvest = dir;
     }
 
-    /// Saves the pre-entry state of the room entry just made (a handoff to `name`, room index `n`).
+    /// Saves the pre-entry state of the room entry just made (a handoff to `name`, room index `n`), named for the
+    /// route visit of the step Link plays there.
     fn harvest_entry(&self, name: &str, n: usize) -> Result<(), String> {
         let (Some(dir), Some(change), Some(pre_entry)) = (
             &self.harvest,
@@ -762,9 +766,12 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             return Ok(());
         };
         let seed = self.result.as_ref().and_then(|r| r.seed).unwrap_or(0);
+        let visit = self.objectives.as_ref().and_then(|gc| Some(self.data.map.visits[gc.route()][gc.step()?]));
+        let visit = visit.unwrap_or(1);
         let Some(file) = harvest_filename(
             change.previous.full_location(),
             change.state.full_location(),
+            visit,
             seed,
             n,
         ) else {
@@ -804,6 +811,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             &self.data.map,
             state.full_location(),
             state_entry(start_state),
+            state_visit(start_state),
             rng,
             Some(&self.route.name),
             &state,
@@ -992,7 +1000,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         );
         self.left_with = cheats.left_with;
         let taken = self.hearts.taken;
-        self.hearts.update(&HeartView::of(&state), change.frames);
+        self.hearts.follow(&HeartView::of(&state), &change);
         let prev_objective = self.objective.take().expect("run started");
         let entered = state.full_location() != change.previous.full_location();
         // A new room: the path search follows its family's `clips:` switch from the objective on.
@@ -1157,7 +1165,9 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         let targets = config.items.bomb_targets(&self.data.map, self.session.state(), self.objective.as_ref());
         self.session.set_bomb_targets(targets.as_deref());
         self.session.set_clips(config.clips.enabled);
-        self.session.set_clips_allowed(self.clips_allowed);
+        // The switch in force: a switch off waits while Link stands stranded without the skips (round 24).
+        let allowed = self.objectives.as_ref().map_or(self.clips_allowed, GameCompletion::clips_allowed);
+        self.session.set_clips_allowed(allowed);
         let vetoed = match &self.objective {
             Some(objective) if self.session.clips_effective() => {
                 zelda::objectives::wraps_into_wrong_exits(&self.data.map, self.session.state(), objective)
@@ -1367,6 +1377,9 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
                 obs = self.build_obs(&objective);
             }
         } else {
+            if let Some(done) = self.maze_loop_entry(location) {
+                return Ok(done);
+            }
             self.update_disabled_kinds();
             obs = self.build_obs(&objective);
         }
@@ -1422,6 +1435,40 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         })
     }
 
+    /// A maze loop the last step made (round 24): the visit goes on (one record per visit, as for the game the room
+    /// is entered again), counting it as correct (`MazeLoop::correct`: progress, a room change for the stall counter
+    /// and linger) or wrong (one of the run's wrong exits, as a wrong exit into another room is: the run ends `stuck`
+    /// at the limit). Some(done) when it ended the run.
+    fn maze_loop_entry(&mut self, location: MapLocation) -> Option<ChainStatus> {
+        let looped = self.change.as_ref()?.maze_loop()?;
+        let correct = looped.correct(&self.prev_objective.as_ref()?.next_rooms);
+        self.no_damage = 0;
+        let result = self.result.as_mut().unwrap();
+        let record = result.rooms.last_mut().unwrap();
+        if correct {
+            record.maze_loops += 1;
+            return None;
+        }
+        record.maze_wrong_loops += 1;
+        result.wrong_exits += 1;
+        if result.wrong_exits < self.max_wrong_exits {
+            return None;
+        }
+        record.outcome = "stuck".into();
+        let from = record.specialist.clone();
+        result.result = "failure".into();
+        result.reason = format!(
+            "wrong-exit-limit: {from} looped back into {} by its {} edge, the run's {}th wrong exit (at most {} per run)",
+            describe(location),
+            looped.direction.name(),
+            result.wrong_exits,
+            self.max_wrong_exits
+        );
+        let state = self.session.state().clone();
+        self.finish_record(&state);
+        Some(ChainStatus::Done(self.result.clone().unwrap()))
+    }
+
     fn build_obs(&mut self, objective: &Objective) -> Observation {
         let wavefront = self.target_wavefront(objective);
         match &self.change {
@@ -1461,8 +1508,8 @@ mod tests {
         let map = GameMap::builtin();
         let states = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../triforce/states");
         let r = Route::load(&map, &states, "d2first", None, None).unwrap();
-        // d2first ends on taking the Dungeon 4 triforce (Nov 12), not an earlier one.
-        assert_eq!((r.terminal, r.final_triforce), (None, Some(4)));
+        // d2first ends on taking the Dungeon 5 triforce (round 24, Nov 14), not an earlier one.
+        assert_eq!((r.terminal, r.final_triforce), (None, Some(5)));
         assert_eq!(r.start_state, "start");
         let stop = MapLocation::new(2, 0x0e, false);
         let r = Route::load(&map, &states, "d2first", Some(stop), Some("2_7ds_0")).unwrap();

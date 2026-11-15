@@ -147,12 +147,20 @@ pub struct Enemy {
 }
 
 impl Enemy {
+    /// Tiles (8 px) the monster covers from its position: Aquamentus 3x3, the big Digdogger 4x4 (32x32 px, tested at
+    /// four 16x16 corners, zelda-asm/enemies.md "# Digdogger"), the rest 2x2.
     pub fn dims(&self) -> (i32, i32) {
-        if self.id == enemy::AQUAMENTUS {
-            (3, 3)
-        } else {
-            (2, 2)
+        match self.id {
+            enemy::AQUAMENTUS => (3, 3),
+            enemy::DIGDOGGER2 | enemy::DIGDOGGER3 => (4, 4),
+            _ => (2, 2),
         }
+    }
+
+    /// The big Digdogger (`$38`, `$39` before its init): no weapon touches it until the recorder splits it into the
+    /// small one (`$18`, an ordinary monster; attribute `$A9`, asm:Collision_CheckMonsterVsWeaponsAndLink).
+    pub fn is_big_digdogger(&self) -> bool {
+        matches!(self.id, enemy::DIGDOGGER2 | enemy::DIGDOGGER3)
     }
 
     pub fn tile(&self) -> Tile {
@@ -513,17 +521,21 @@ impl GameView {
         (&self.ram[offset..offset + len]).try_into().unwrap()
     }
 
-    /// The room model built from the current tiles (with the ladder's crossings while Link holds it, and the
-    /// game.yaml W wrap exit's rows).
+    /// The room model built from the current tiles (with the ladder's crossings while Link holds it, the game.yaml W
+    /// wrap exit's rows and its `wrap_in` exit).
     pub fn room(&self) -> &Room {
         self.room.get_or_init(|| {
-            let wrap_exit = self
-                .map
-                .get(self.full_location())
+            let room = self.map.get(self.full_location());
+            let wrap_exit = room
                 .and_then(|r| r.exits.get(Direction::W.name()))
                 .filter(|exit| exit.wrap)
                 .and_then(|exit| exit.span);
-            Room::new(self.full_location(), self.current_tiles(), self.ladder()).with_wrap_exit(wrap_exit)
+            let wrap_in = room.and_then(|r| {
+                r.exits.values().find_map(|e| Some((Direction::from_exit(&e.direction)?, e.wrap_in?)))
+            });
+            Room::new(self.full_location(), self.current_tiles(), self.ladder())
+                .with_wrap_exit(wrap_exit)
+                .with_wrap_in(wrap_in)
         })
     }
 
@@ -773,19 +785,21 @@ impl GameView {
         )
     }
 
-    /// Link on a grid point (the caller's offset test) of a dungeon room with the ladder, out of a doorway, facing
-    /// water: the game lays the ladder one square ahead and walks him onto it (asm:Link_EndMoveAndAnimate@CheckLadder;
-    /// over water wider than one square he stops on it at its distance-0 point). It needs a monster slot, free or the
-    /// one of a ladder out that he is off (`ladder_move` is None there: it is put away first).
+    /// Link on a grid point (the caller's offset test) of a room where the game lays the ladder (a dungeon room, an
+    /// overworld ladder room: `crate::room::lays_ladder_in`) with the ladder, out of a doorway, facing water: the game
+    /// lays the ladder one square ahead and walks him onto it (asm:Link_EndMoveAndAnimate@CheckLadder; over water
+    /// wider than one square he stops on it at its distance-0 point). It needs a monster slot, free or the one of a
+    /// ladder out that he is off (`ladder_move` is None there: it is put away first).
     fn lays_ladder(&self, px: i32, py: i32, direction: Direction) -> bool {
-        if self.level() == 0 || self.in_cellar() || !self.ladder() || self.byte(Var::DoorwayDir) != 0 {
+        let here = self.full_location();
+        if !crate::room::lays_ladder_in(here) || self.in_cellar() || !self.ladder() || self.byte(Var::DoorwayDir) != 0 {
             return false;
         }
         let room = self.room();
         let inside = |c: i32, r: i32| (0..crate::room::COLS).contains(&c) && (0..crate::room::ROWS).contains(&r);
         let water = Room::hotspot_tiles(px, py, direction)
             .into_iter()
-            .all(|(c, r)| inside(c, r) && room.tile(c, r) == crate::room::WATER_TILE);
+            .all(|(c, r)| inside(c, r) && room.is_water(room.tile(c, r)));
         water
             && (self.byte(Var::LadderSlot) != 0
                 || (1..tables::OBJ_ID.1).any(|slot| self.ram[tables::OBJ_ID.0 + slot] == 0))
@@ -883,6 +897,11 @@ impl GameView {
 
     pub fn ladder(&self) -> bool {
         self.byte(Var::StepLadder) != 0
+    }
+
+    /// Link holds the recorder (`InvFlute` $65C; Dungeon 5's cellar 0x04).
+    pub fn recorder(&self) -> bool {
+        self.byte(Var::Whistle) != 0
     }
 
     pub fn rupees(&self) -> i32 {
@@ -983,6 +1002,9 @@ impl GameView {
         if self.boomerang() != BoomerangKind::None {
             a[K::Boomerang.index()] = true;
         }
+        a[K::Recorder.index()] = self.byte(Var::Whistle) != 0;
+        a[K::Food.index()] = self.byte(Var::Food) != 0;
+        a[K::Candle.index()] = self.byte(Var::Candle) != 0;
         a
     }
 
@@ -1031,7 +1053,10 @@ impl GameView {
 
     /// The game would start `kind`'s weapon now (Link_HandleInput and the *_Wield routines): Link is in his normal
     /// state ($AC = 0), the sword is not blocked and its slot ($B9) is free for SWORD/BEAMS, the boomerang ($BB) and
-    /// arrow ($BE) slots are free or returning (bit 7), and Bomb_Wield finds a bomb slot ($BC/$BD).
+    /// arrow ($BE) slots are free or returning (bit 7), and Bomb_Wield finds a bomb slot ($BC/$BD). The food needs
+    /// slot $0F empty (asm:Food_Wield: no boomerang out, no food down); the candle an empty $10 or $11 and, blue, no
+    /// fire yet in this room (asm:Candle_Wield, `HasUsedCandle` $513); the recorder no tune playing (`FluteTimer`
+    /// $3C; asm:Flute_Wield leaves Link's state at 0).
     pub fn weapon_ready(&self, kind: crate::enums::ActionKind) -> bool {
         use crate::enums::ActionKind as K;
         if self.link.status != 0 {
@@ -1054,6 +1079,12 @@ impl GameView {
                 };
                 other == 0 || other >= 0x13
             }
+            K::Food => self.peek(0xBB) == 0,
+            K::Candle => {
+                (self.peek(0xBC) == 0 || self.peek(0xBD) == 0)
+                    && (self.byte(Var::Candle) != 1 || self.peek(0x513) == 0)
+            }
+            K::Recorder => self.peek(0x3C) == 0,
             K::Move | K::Wait | K::Clip => true,
         }
     }

@@ -133,6 +133,7 @@ fn exit_spans_bound_targets_and_correct_exits() {
         pbrs_targets: Default::default(),
         retreats: Default::default(),
         clips: false,
+        treasure_refused: false,
     };
     assert!(
         !exit_is_correct_at(&map, from, (31, 10), &objective, loc(0, 0x4b)),
@@ -465,7 +466,7 @@ fn dungeon_1_entrance_follows_the_route_steps() {
     let shortest = completion(&map).objectives(None, &from_s);
     assert_eq!(shortest.next_rooms.iter().copied().collect::<Vec<_>>(), [loc(1, 0x63)]);
     // From S (a training reset): the first visit's step, W.
-    let (route, step) = start_route(&map, loc(1, 0x73), Some("S"), &mut rng, None, &from_s, true);
+    let (route, step) = start_route(&map, loc(1, 0x73), Some("S"), None, &mut rng, None, &from_s, true);
     assert_eq!(route, ROUTE);
     let mut gc = GameCompletion::new(map.clone(), &route, step).unwrap();
     let objective = gc.objectives(None, &from_s);
@@ -484,7 +485,7 @@ fn dungeon_1_entrance_follows_the_route_steps() {
             "0x73 from 0x{came_from:02x}"
         );
         assert_targets_are_correct_exits(&map, &state, &objective);
-        let (_, start) = start_route(&map, loc(1, 0x73), state_entry_of(came_from), &mut rng, None, &state, true);
+        let (_, start) = start_route(&map, loc(1, 0x73), state_entry_of(came_from), None, &mut rng, None, &state, true);
         assert_eq!(start, gc.step(), "a reset in the same room plays the same step");
     }
 }
@@ -506,7 +507,7 @@ fn lynel_room_retreat_and_return() {
     let mut rng = ChaCha8Rng::seed_from_u64(0);
     let at_0a = view(&map, &images[0], 0);
     assert_eq!(at_0a.sword(), SwordKind::Wood);
-    let (route, step) = start_route(&map, loc(0, 0x0a), Some("S"), &mut rng, None, &at_0a, true);
+    let (route, step) = start_route(&map, loc(0, 0x0a), Some("S"), None, &mut rng, None, &at_0a, true);
     let mut gc = GameCompletion::new(map.clone(), &route, step).unwrap();
     let objective = gc.objectives(None, &at_0a);
     assert_eq!(objective.kind, ObjectiveKind::Cave);
@@ -589,7 +590,7 @@ fn bow_detour_block_stairs_cellar_and_back() {
     }
     let entered = s.state().clone();
     assert!(entered.push_block_pending() && !entered.bow());
-    let (route, step) = start_route(&map, loc(1, 0x22), Some("E"), &mut rng, None, &entered, true);
+    let (route, step) = start_route(&map, loc(1, 0x22), Some("E"), None, &mut rng, None, &entered, true);
     let step = step.expect("0x22 from E is a route step");
     assert_eq!(map.routes[&route][step].exit, "cave");
     let mut gc = GameCompletion::new(map.clone(), &route, Some(step)).unwrap();
@@ -656,7 +657,7 @@ fn bow_detour_block_stairs_cellar_and_back() {
 /// The GameCompletion of the route step entering `level`:`room` from `entry` (as one-room training picks it).
 fn route_step(map: &Arc<GameMap>, state: &GameView, level: u8, room: u8, entry: &str) -> GameCompletion {
     let mut rng = ChaCha8Rng::seed_from_u64(0);
-    let (route, step) = start_route(map, loc(level, room), Some(entry), &mut rng, None, state, true);
+    let (route, step) = start_route(map, loc(level, room), Some(entry), None, &mut rng, None, state, true);
     let step = step.unwrap_or_else(|| panic!("{level}:{room:#04x} from {entry} is a route step"));
     assert_eq!(map.routes[&route][step].location(), loc(level, room));
     GameCompletion::new(map.clone(), &route, Some(step)).unwrap()
@@ -824,7 +825,7 @@ fn a_stepless_completion_drops_every_finished_waypoint_at_once() {
     let map = Arc::new(GameMap::builtin());
     let state = view(&map, &images[0], 0);
     let mut rng = ChaCha8Rng::seed_from_u64(0);
-    let (route, step) = start_route(&map, loc(1, 0x23), Some("W"), &mut rng, None, &state, true);
+    let (route, step) = start_route(&map, loc(1, 0x23), Some("W"), None, &mut rng, None, &state, true);
     assert!(step.is_some());
     let with_step = GameCompletion::new(map.clone(), &route, step).unwrap().objectives(None, &state);
     let stepless = GameCompletion::new(map.clone(), &route, None).unwrap().objectives(None, &state);
@@ -841,8 +842,8 @@ fn a_treasure_left_behind_does_not_take_the_next_rooms() {
     let (a, b) = (view(&map, &images[0], 0), view(&map, &images[1], 100));
     assert!(a.treasure().is_some(), "the map lies in 0x43");
     let mut rng = ChaCha8Rng::seed_from_u64(0);
-    let (route, step_a) = start_route(&map, loc(1, 0x43), Some("N"), &mut rng, None, &a, true);
-    let (_, step_b) = start_route(&map, loc(1, 0x44), Some("W"), &mut rng, None, &b, true);
+    let (route, step_a) = start_route(&map, loc(1, 0x43), Some("N"), None, &mut rng, None, &a, true);
+    let (_, step_b) = start_route(&map, loc(1, 0x44), Some("W"), None, &mut rng, None, &b, true);
     let mut chain = GameCompletion::new(map.clone(), &route, step_a).unwrap();
     chain.objectives(None, &a);
     let walked = chain.objectives(Some(&a), &b);
@@ -863,7 +864,7 @@ fn d4_room(map: &Arc<GameMap>, name: &str, room: u8, entry: &str) -> Option<(Ses
             break;
         }
     }
-    let (route, step) = start_route(map, loc(4, room), Some(entry), &mut rng, None, s.state(), true);
+    let (route, step) = start_route(map, loc(4, room), Some(entry), None, &mut rng, None, s.state(), true);
     assert_eq!(route, "d2first");
     let gc = GameCompletion::new(map.clone(), &route, step).unwrap();
     Some((s, gc))
@@ -982,7 +983,7 @@ fn d4_raft_exit_targets_the_dock() {
     }
     let state = s.state().clone();
     assert!(state.raft() && !state.ladder());
-    let (route, step) = start_route(&map, loc(0, 0x55), Some("S"), &mut rng, None, &state, true);
+    let (route, step) = start_route(&map, loc(0, 0x55), Some("S"), None, &mut rng, None, &state, true);
     assert_eq!(route, "d2first");
     let objective = GameCompletion::new(map.clone(), &route, step).unwrap().objectives(None, &state);
     assert_eq!(objective.next_rooms, [loc(0, 0x45)].into());
@@ -1138,4 +1139,75 @@ fn sideways_in_the_s_doorway(name: &str, room: MapLocation) -> (u32, u32, i32) {
         spot = s.snapshot();
     }
     (offered, refused, deepest)
+}
+
+/// A Dungeon 5 view (round 24, route d5) from a Dungeon 4 image: Link in `room` (game mode `mode`: 5 playing, 9 in a
+/// cellar) with what the route holds there (Dungeons 1-4's pieces, the white sword, bow, raft, ladder) and the
+/// recorder or not; no objects.
+fn d5_view(map: &Arc<GameMap>, image: &[u8; RAM_SIZE], room: u8, mode: u8, recorder: bool) -> GameView {
+    let mut ram = in_room(image, room);
+    clear_objects(&mut ram);
+    for (var, value) in [
+        (Var::Level, 5),
+        (Var::Mode, mode),
+        (Var::Triforce, 0x0F),
+        (Var::Sword, 2),
+        (Var::Bow, 1),
+        (Var::Raft, 1),
+        (Var::StepLadder, 1),
+        (Var::Whistle, recorder as u8),
+        // No item shown (the image is the D4 triforce room's, its triforce out).
+        (Var::TreasureFlag, 0xFF),
+    ] {
+        set(&mut ram, var, value);
+    }
+    view(map, &ram, 0)
+}
+
+/// Dungeon 5: the recorder is route progress (`waypoint: recorder`, round 24).  The tunnel cellar 0x07 is entered
+/// from its stairs twice: a reset there picks the westbound step (leave E, up the right ladder, to 0x06) without
+/// the recorder and the way back (W, to 0x64) with it.  Out of the recorder cellar into the Olive Garden 0x05
+/// without the recorder Link is off the route and the objective sends him back down; with it, E.
+#[test]
+fn d5_the_recorder_tells_the_tunnel_cellar_visits_and_the_way_back_apart() {
+    let Some(images) = images(&["4_03s_0"]) else { return };
+    let map = Arc::new(GameMap::builtin());
+    let mut rng = ChaCha8Rng::seed_from_u64(0);
+    let (tunnel, recorder_cellar) = (MapLocation::new(5, 0x07, true), MapLocation::new(5, 0x04, true));
+    for (recorder, exit, next) in [(false, "E", loc(5, 0x06)), (true, "W", loc(5, 0x64))] {
+        let state = d5_view(&map, &images[0], 0x07, 9, recorder);
+        assert_eq!(state.full_location(), tunnel);
+        let (route, step) = start_route(&map, tunnel, Some("S"), None, &mut rng, Some("d2first"), &state, true);
+        let step = step.expect("a d5 step");
+        assert_eq!(map.routes[&route][step].exit, exit, "recorder {recorder}");
+        let objective = GameCompletion::new(map.clone(), &route, Some(step)).unwrap().objectives(None, &state);
+        assert_eq!(objective.next_rooms, [next].into(), "recorder {recorder}");
+    }
+    for (recorder, next) in [(false, recorder_cellar), (true, loc(5, 0x06))] {
+        let below = d5_view(&map, &images[0], 0x04, 9, recorder);
+        let out = d5_view(&map, &images[0], 0x05, 5, recorder);
+        let (route, step) = start_route(&map, recorder_cellar, Some("S"), None, &mut rng, Some("d2first"), &below, true);
+        let mut gc = GameCompletion::new(map.clone(), &route, step).unwrap();
+        gc.objectives(None, &below);
+        let objective = gc.objectives(Some(&below), &out);
+        assert_eq!(gc.step().is_some(), recorder, "the way back is a step only with the recorder");
+        assert_eq!(objective.next_rooms, [next].into(), "recorder {recorder}");
+    }
+}
+
+/// The big Digdogger is 32x32 (4x4 tiles, zelda-asm/enemies.md "# Digdogger"): the fight's targets surround the
+/// whole body, not a 16x16 corner.
+#[test]
+fn d5_the_big_digdogger_covers_four_by_four_tiles() {
+    let Some(images) = images(&["4_03s_0"]) else { return };
+    let map = Arc::new(GameMap::builtin());
+    let mut ram = in_room(&images[0], 0x24);
+    clear_objects(&mut ram);
+    set(&mut ram, Var::Level, 5);
+    ram[tables::OBJ_ID.0 + 1] = zelda::enums::enemy::DIGDOGGER2;
+    ram[tables::OBJ_POS_X.0 + 1] = 0x60;
+    ram[tables::OBJ_POS_Y.0 + 1] = 0x8D;
+    let state = view(&map, &ram, 0);
+    let big = state.enemies.iter().find(|e| e.is_big_digdogger()).expect("the big Digdogger");
+    assert_eq!((big.dims(), big.link_overlap_tiles().len()), ((4, 4), 25));
 }

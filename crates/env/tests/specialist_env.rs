@@ -338,6 +338,7 @@ fn no_objective() -> Objective {
         pbrs_targets: BTreeSet::new(),
         retreats: BTreeSet::new(),
         clips: false,
+        treasure_refused: false,
     }
 }
 
@@ -365,7 +366,7 @@ fn spaces_and_reset_contract() {
     let mut env = make_env(nes, "stalfos-keese-gel", Some("1_73s_0"), |_| {});
     let (obs, info) = env.reset(Some(1), None).unwrap();
     assert_obs_valid(&obs, env.session().mask());
-    assert_eq!([NUM_KINDS, NUM_DIRECTIONS, NUM_DURATIONS], [8, 8, 4]);
+    assert_eq!([NUM_KINDS, NUM_DIRECTIONS, NUM_DURATIONS], [11, 8, 4]);
     assert_info_contract(&info);
     assert_eq!(&*info.specialist, "stalfos-keese-gel");
     assert_eq!(info.room, (1, 0x73, false));
@@ -751,7 +752,8 @@ fn start_state_outside_rooms_is_rejected() {
 #[test]
 fn sword_cave_objective_and_exit() {
     let Some(nes) = open_core() else { return };
-    let mut env = make_env(nes, "ow-start", Some("0_77cave_0"), |_| {});
+    // The whole visit (sword, out S, on N) in one episode: ow-start is one-room since round 24.
+    let mut env = make_env(nes, "ow-start", Some("0_77cave_0"), |c| c.one_room = false);
     env.reset(Some(0), None).unwrap();
     assert_eq!(objective(&env).kind, ObjectiveKind::Treasure);
     assert!(next_rooms(&env).is_empty());

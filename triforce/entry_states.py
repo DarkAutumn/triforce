@@ -4,6 +4,7 @@ state, and install a finished build into the states dir.
     python -m triforce.entry_states start [--out DIR]
     python -m triforce.entry_states build [--chains 0,1,2] [--iterations 3000] [--patience 200] [--out DIR]
                                           [--start-step N --source STATE] [--route NAME]
+                                          [--skip-fights 5:0x05:E,...]
     python -m triforce.entry_states path --source STATE --rooms 1:0x33,1:0x23,1:0x22 [--chain 2] [--route NAME]
                                          [--out DIR]
     python -m triforce.entry_states install DIR [--partial]
@@ -28,22 +29,24 @@ the route's next room through an objective-correct exit, so it takes the sword, 
 and triforce the objective asks for.  The replay of that path keeps the last frame before the next room's entry,
 with Link's hearts refilled and the room's kill history cleared.  That file is the next step's start state, so
 every state carries the progress (max hearts, keys, items, triforce pieces) the route really has at that point.
-Each chain is seeded differently.  Files are ``<level>_<room><entry>_<chain>.state`` in the states dir: entry is
-the route side n/s/e/w, ``c`` for coming out of a cave or dungeon stairs, ``cave`` for a cave interior.  The route's
-alternate rooms are generated from the step they branch off.  ``entry_states.json`` records the route step,
-specialist and exploration cost of every file.
+Each chain is seeded differently.  Files are ``<level>_<room><entry>[_v<visit>]_<chain>.state`` in the states dir:
+entry is the route side n/s/e/w, ``c`` for coming out of a cave or dungeon stairs, ``cave`` for a cave interior;
+``_v<visit>`` marks the route's second, third, ... entry into the room from that side (``RouteStep.visit``; the
+first visit has none).  The route's alternate rooms are generated from the step they branch off.
+``entry_states.json`` records the route step, specialist and exploration cost of every file.
 
 ``audit`` loads each start state several times the way training does (natural RNG state, spawn draws, fresh room).
 It reports the room each state really loads into, whether it was saved before entry, the monsters spawned versus
 the room's full count (``game.yaml``, Zoras excluded: they are not part of the room's monster list), the number
 of distinct spawn layouts at the first controllable frame, and Link's hearts.  Edge-spawn overworld rooms bring
 their monsters in later from the screen edges (RNG-driven), so they show one layout here but still vary.  It flags
-Lee's start-state rules: a name that isn't ``<level>_<room><entry>_<chain>`` with chain 0-2 (NAME), the wrong room
-(MISNAMED) or entry side (ENTRY, Link's position and facing at the first controllable frame), saved after entry
-(POST-ENTRY), fewer monsters than the room's full count (SHORT), max hearts not the route's at that step or 16
-(HEARTS), less than full health (HP), no route step and no manifest entry (OFFROUTE), a boss room entered other
-than by the route's fight entry (BOSS-ENTRY).  Auditing a whole directory (the default) also lists route states
-missing for a chain 0-2 (MISSING) and files no specialist uses (ORPHAN).  It exits 1 when anything is flagged.
+Lee's start-state rules: a name that isn't ``<level>_<room><entry>[_v<visit>]_<chain>`` with chain 0-2 (NAME), the
+wrong room (MISNAMED) or entry side (ENTRY, Link's position and facing at the first controllable frame), saved after
+entry (POST-ENTRY), fewer monsters than the room's full count (SHORT), max hearts not the route's at that step (counted
+along the stretch way the step is on) or 16 (HEARTS), less than full health (HP), no route step and no manifest entry
+(OFFROUTE), a boss room entered other than by the route's fight entry (BOSS-ENTRY).  Auditing a whole directory (the
+default) also lists route states missing for a chain 0-2 (MISSING) and files no specialist uses (ORPHAN).  It exits 1
+when anything is flagged.
 
 ``idle`` writes the power-on idle states (``<states>/power_on/idle_<frames>.state``: the machine after 2000,
 4000, ..., 30000 idle frames on the file-select screen), which let a power-on run skip most of its delay.
@@ -107,6 +110,8 @@ class RouteStep:
     exit: str
     specialist: str
     way: Optional[str] = None  # 'clips' / 'plain': a step of one way of a routes.yaml stretch (None: both ways')
+    visit: int = 1             # the route's visit to the room from that side (zelda::game_map::route_visits)
+    treasure: Optional[str] = None  # routes.yaml `treasure:` (None: take it; `skip`, `refuse`: leave it)
 
     @property
     def location(self) -> MapLocation:
@@ -115,13 +120,20 @@ class RouteStep:
 
     def filename(self, chain: int) -> str:
         """Entry-state file name for this step."""
-        side = 'cave' if self.in_cave else ('c' if self.entry == 'cave' else self.entry.lower())
-        return f"{self.level}_{self.room:02x}{side}_{chain}.state"
+        return f"{state_stem(self.level, self.room, self.in_cave, self.entry, self.visit)}_{chain}.state"
+
+
+def state_stem(level: int, room: int, in_cave: bool, entry: str, visit: int = 1) -> str:
+    """A state name without its chain (docs/architecture.md "Start states"): ``<level>_<room><side>[_v<visit>]``,
+    side n/s/e/w, ``c`` out of a cave or dungeon stairs, ``cave`` a cave or cellar interior; a later visit of the
+    route to the room from that side (2, 3, ...) adds ``_v<visit>``, the first has none."""
+    side = 'cave' if in_cave else ('c' if entry == 'cave' else entry.lower())
+    return f"{level}_{room:02x}{side}" + (f"_v{visit}" if visit > 1 else '')
 
 
 def _step(index: int, raw: dict) -> RouteStep:
     return RouteStep(index, raw['level'], raw['room'], bool(raw['in_cave']), raw['entry'], raw['exit'],
-                     raw['specialist'], raw.get('way'))
+                     raw['specialist'], raw.get('way'), raw['visit'], raw.get('treasure'))
 
 
 def route_steps(route: str = DEFAULT_ROUTE) -> List[RouteStep]:
@@ -220,16 +232,19 @@ def step_config(step: RouteStep, source: str, route: str = DEFAULT_ROUTE,
     (Dodongo, Manhandla) as a weapon (``free``), a wall's (0x2c's and 0x67's rock walls, the dungeon bomb walls) only
     where the bomb opens it (``required``, round 22).  The grid-point skips (CLIP) follow the step's family's
     ``clips:`` switch, as in a chain: 4:0x21 entered from S is left only by the ladder clip.  The run-time switch is
-    no draw: on, off on a step of a stretch's plain way (round 22)."""
+    no draw: on, off on a step of a stretch's plain way (round 22).  The recorder, food and candle follow the family
+    (round 24)."""
     rooms = game_rooms() if rooms is None else rooms
     bombs = 'never'
     if rooms.get(step.location.as_tuple(), {}).get('requires_bombs'):
         bombs = 'free' if step.specialist.startswith('boss-') else 'required'
-    clips = {'enabled': load_specialist(step.specialist).clips.enabled,
-             'off_share': 1.0 if step.way == 'plain' else 0.0}
+    family = load_specialist(step.specialist)
+    clips = {'enabled': family.clips.enabled, 'off_share': 1.0 if step.way == 'plain' else 0.0}
+    # The recorder, food and candle as the family has them (round 24: Digdogger needs the recorder).
+    items = {'bombs': bombs, **{kind: getattr(family.items, kind) for kind in ('recorder', 'food', 'candle')}}
     return SpecialistConfig(name=f'entry-step-{step.index}', rooms=[step.location], start_states=[source],
                             success=['exit-correct', 'triforce-collected'], max_steps=3000,
-                            items={'bombs': bombs}, fresh_rooms=True, route=route, clips=clips)
+                            items=items, fresh_rooms=True, route=route, clips=clips)
 
 
 def refill_hearts(game: Game):
@@ -269,7 +284,9 @@ def cross_room(step: RouteStep, target: RouteStep, source: str, seed: int, itera
     source_room = rooms.get((step.level, step.room, step.in_cave))
     # Only dungeon rooms hold keys as room treasure. game.yaml also lists 'key' for overworld 0x5a (its room-item
     # byte), which no exploration can satisfy.
-    key_required = step.level != 0 and source_room is not None and source_room['treasure'] == 'key'
+    # A key the step leaves (`treasure: skip`, round 24: Dungeon 5's 0x47, 0x26 and 0x66 on entry) is not required.
+    key_required = (step.level != 0 and source_room is not None and source_room['treasure'] == 'key'
+                    and step.treasure not in ('skip', 'refuse'))
     initial = Game(seed=0, states_dir=str(states_dir)).load(source, randomize_rng=False, fresh_room=True)
     minimum_keys = initial.keys + int(key_required and not room_flags(initial, step.room) & FLAG_ITEM_TAKEN)
     direction = step.location.get_direction_to(target.location)
@@ -291,7 +308,9 @@ def cross_room(step: RouteStep, target: RouteStep, source: str, seed: int, itera
         state = explorer.state
         if objective and state.full_location != target.location:
             pre_entry, state = follow_to(explorer.snapshot(), target.location, states_dir)
-        if accept.accepts(state) and pre_entry is not None:
+        # A treasure the step refuses (`treasure: refuse`, 5:0x65 westbound: the owner's "never") stays in its room.
+        refused = step.treasure == 'refuse' and room_flags(state, step.room) & FLAG_ITEM_TAKEN
+        if accept.accepts(state) and pre_entry is not None and not refused:
             stats.update(steps=len(result.actions), health=result.health, ending=result.ending)
             return pre_entry, stats
     return None, stats
@@ -316,16 +335,52 @@ def write_entry_state(game: Game, pre_entry: Snapshot, path: str, expected: MapL
         raise RuntimeError(f"{path} loads into {state.full_location}, expected {expected.as_tuple()}")
 
 
+OBJ_METASTATE = 0x405                # ObjMetastate (asm:Obj_EndMetastate): $10 starts a death sparkle
+DEATH_SPARKLE = 0x10
+FIGHT_SKIP_FRAMES = 600
+
+
+def fight_skipped_source(source: str, out_dir: str, states_dir: str = STATES_DIR) -> str:
+    """A source whose room fight is skipped by the game's own death (round 24, ``build --skip-fights``): loaded from
+    the pre-entry ``source`` (its room fresh), every monster put into its death sparkle as it comes out (ObjMetastate
+    $10, asm:Obj_EndMetastate: the game counts the kill, drops what it drops and clears the room), the hearts kept,
+    until the room is empty; written as ``<out_dir>/<source's name>`` (the same route entry), a controllable state
+    the explorer goes on from.  Stands in for a fight beyond the explorer (the Olive Garden's six Blue Darknuts), so
+    the rooms after it get states now; those states are marked ``fight_skipped`` and are to be replaced by played
+    ones."""
+    game = Game(seed=0, states_dir=str(states_dir))
+    state = game.load(source, randomize_rng=False, fresh_room=True)
+    hearts = (game.read(CONTAINERS_ADDR), game.read(CONTAINERS_ADDR + 1))
+    for _ in range(FIGHT_SKIP_FRAMES):
+        for enemy in state.enemies:
+            if not enemy['dying']:
+                game.write(OBJ_METASTATE + enemy['index'], DEATH_SPARKLE)
+        game.write(CONTAINERS_ADDR, hearts[0])
+        game.write(CONTAINERS_ADDR + 1, hearts[1])
+        state = game.press('NONE', 1)
+        if not state.enemies and game.read(0x34D):           # IsRoomAllDead
+            break
+    else:
+        raise RuntimeError(f"{source}: the room's monsters did not die in {FIGHT_SKIP_FRAMES} frames")
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, os.path.basename(source if source.endswith('.state') else f'{source}.state'))
+    game.save_state_file(path)
+    return path
+
+
 def build_chain(chain: int, out: str, iterations: int, patience: int, log: Callable = print, start_step: int = 0,
                 source: str = START_STATE, states_dir: str = STATES_DIR, route: str = DEFAULT_ROUTE,
-                command: Optional[str] = None) -> tuple:
+                command: Optional[str] = None, skip_fights: Optional[set] = None, attempts: int = 3) -> tuple:
     """Plays ``route`` from ``source`` (the entry state of route step ``start_step``; the game's 'start' by
     default), writing the entry state of every later step on the clip way through the route's stretches (and of
     alternates; a plain way's states are built with ``path``, round 22).  Each written file's entry is merged
     into ``<out>/entry_states.json`` right away, so an interrupted build keeps every file it wrote listed.  Returns
-    (manifest entries, the file name of the first on-route step not rebuilt or None)."""
+    (manifest entries, the file name of the first on-route step not rebuilt or None).  ``skip_fights`` (a set of
+    (level, room, entry)) crosses those steps' rooms with their fight skipped (``fight_skipped_source``): the states
+    from there on are marked ``fight_skipped`` in the manifest."""
     # pylint: disable=too-many-arguments, too-many-positional-arguments, too-many-locals
     game, rooms = Game(seed=chain, states_dir=str(states_dir)), game_rooms()
+    skipped = False
     steps = route_steps(route)
     alternates = alternate_steps(steps)
     # The clip way through every stretch (round 22): its steps follow each other.
@@ -336,10 +391,14 @@ def build_chain(chain: int, out: str, iterations: int, patience: int, log: Calla
     for step, target in zip(way[first:], way[first + 1:]):
         jobs = [(target, True)] + [(alt, False) for origin, alt in alternates if origin == step.index]
         next_source = None
+        crossing = source
+        if skip_fights and (step.level, step.room, step.entry) in skip_fights:
+            crossing = fight_skipped_source(source, os.path.join(out, 'fight-skipped', str(chain)), states_dir)
+            skipped = True
         for goal, on_route in jobs:
             started = time.time()
-            pre_entry, stats = cross_room(step, goal, source, chain, iterations, patience, states_dir=states_dir,
-                                          rooms=rooms, objective=on_route, route=route)
+            pre_entry, stats = cross_room(step, goal, crossing, chain, iterations, patience, attempts=attempts,
+                                          states_dir=states_dir, rooms=rooms, objective=on_route, route=route)
             label = f"[chain {chain}] step {step.index} {step.level}:0x{step.room:02x} -> {goal.filename(chain)}"
             if pre_entry is None:
                 log(f"{label}: FAILED after {stats['attempts']} attempts ({stats['env_steps']} env steps)")
@@ -353,6 +412,8 @@ def build_chain(chain: int, out: str, iterations: int, patience: int, log: Calla
                      'from_step': step.index, 'specialist': goal.specialist, 'level': goal.level,
                      'room': f"0x{goal.room:02x}", 'in_cave': goal.in_cave, 'entry': goal.entry,
                      'exit': goal.exit, 'alternate': not on_route, **stats}
+            if skipped:
+                entry['fight_skipped'] = True
             _merge_manifest(out, [entry], command)
             manifest.append(entry)
             log(f"{label}: {stats['steps']} steps, {stats['env_steps']} env steps, {time.time() - started:.0f}s")
@@ -364,7 +425,7 @@ def build_chain(chain: int, out: str, iterations: int, patience: int, log: Calla
 
 def build(chain_ids: List[int], out: str, iterations: int, patience: int, start_step: int = 0,
           source: str = START_STATE, states_dir: str = STATES_DIR, command: Optional[str] = None,
-          route: str = DEFAULT_ROUTE) -> tuple:
+          route: str = DEFAULT_ROUTE, skip_fights: Optional[set] = None, attempts: int = 3) -> tuple:
     """Runs one route chain per id (one thread each; exploration runs natively without the GIL); every written file
     is merged into ``<out>/entry_states.json`` as it is written (a rebuilt file replaces its old entry; ``command``,
     the invocation, is recorded in each entry).  Returns (manifest entries, the first file not rebuilt per failed
@@ -372,7 +433,8 @@ def build(chain_ids: List[int], out: str, iterations: int, patience: int, start_
     # pylint: disable=too-many-arguments, too-many-positional-arguments
     def run(chain):
         return build_chain(chain, out, iterations, patience, log=lambda text: print(text, flush=True),
-                           start_step=start_step, source=source, states_dir=states_dir, route=route, command=command)
+                           start_step=start_step, source=source, states_dir=states_dir, route=route, command=command,
+                           skip_fights=skip_fights, attempts=attempts)
 
     with ThreadPoolExecutor(max_workers=len(chain_ids)) as pool:
         parts = list(pool.map(run, chain_ids))
@@ -416,15 +478,18 @@ def read_manifest(directory) -> Dict[str, dict]:
         return {entry['file']: entry for entry in json.load(file)}
 
 
-def route_step_index(route: str, location: MapLocation, entry: str) -> Optional[int]:
-    """Index of the first step of ``route`` in ``location`` entered from ``entry`` (N/S/E/W, cave, start)."""
-    return next((s.index for s in route_steps(route) if s.entry == entry and s.location == location), None)
+def route_step_index(route: str, location: MapLocation, entry: str, after: Optional[int] = None) -> Optional[int]:
+    """Index of the first step of ``route`` in ``location`` entered from ``entry`` (N/S/E/W, cave, start); with
+    ``after`` (the step a walk along the route comes from) the first after it, the next visit, when there is one."""
+    matching = [s.index for s in route_steps(route) if s.entry == entry and s.location == location]
+    return next((i for i in matching if after is None or i > after), matching[0] if matching else None)
 
 
-def path_route_fields(route: Optional[str], level: int, room: int, entry: str) -> dict:
-    """Manifest fields for a path-built state: its step on ``route`` (``route_step``; -1 and ``off_route`` when the
-    route doesn't enter that room from that side, or no route is given)."""
-    index = route_step_index(route, MapLocation(level, room, False), entry) if route else None
+def path_route_fields(route: Optional[str], level: int, room: int, entry: str, after: Optional[int] = None) -> dict:
+    """Manifest fields for a path-built state: its step on ``route`` (``route_step``, the first after the step
+    ``after`` the walk comes from: ``route_step_index``; -1 and ``off_route`` when the route doesn't enter that room
+    from that side, or no route is given)."""
+    index = route_step_index(route, MapLocation(level, room, False), entry, after) if route else None
     fields = {'route': route} if route else {}
     return {**fields, 'route_step': -1 if index is None else index, 'off_route': index is None}
 
@@ -463,7 +528,10 @@ def build_path(source: str, rooms: List[MapLocation], chain: int, out: str, iter
     """Walks ``rooms`` in order from ``source`` (a state in the room before the first of them), writing each room's
     entry state.  Go-Explore only has to enter the next room, whatever the objective wants, so this works for rooms
     off a route (e.g. Dungeon 1's north rooms toward the bow) and for a route the objective doesn't follow.  With
-    ``route``, manifest entries record their step on it (``path_route_fields``); otherwise ``route_step: -1``.
+    ``route``, manifest entries record their step on it (``path_route_fields``: the next step entering the room from
+    that side after the step the walk comes from, whose visit names the file), and the explored env follows it where
+    a step has Link's room, entry and progress (round 24: through a maze, whose loops end a try unless the objective
+    leads through the sequence, as the 0x1b ``exit: maze`` step does); otherwise ``route_step: -1``.
     Off-route entries record ``from_step``, the route step they were reached from (for route-progress checks).
     The entry side is ``path_entry``'s (a dungeon's entrance room is entered S, the overworld out of a dungeon
     ``cave``).  Each written file's entry is merged into ``<out>/entry_states.json`` right away.
@@ -475,10 +543,18 @@ def build_path(source: str, rooms: List[MapLocation], chain: int, out: str, iter
     game, room_info = Game(seed=chain, states_dir=str(states_dir)), game_rooms()
     sources = [source]
     currents = [MapLocation(*game.load(source, fresh_room=True, seed=0).full_location)]
-    goals = [RouteStep(-1, target.level, target.value, False, path_entry(current, target), '?',
-                       specialist_for(target.as_tuple()) or 'none')
-             for current, target in zip(currents + list(rooms), rooms)]
-    steps = [_manifest_step(out, source, states_dir)]
+    route_list = route_steps(route) if route else []
+    goals, route_fields, after = [], [], _manifest_step(out, source, states_dir)
+    for current, target in zip(currents + list(rooms), rooms):
+        entry = path_entry(current, target)
+        fields = path_route_fields(route, target.level, target.value, entry, after)
+        if fields['off_route'] and after is not None:
+            fields['from_step'] = after
+        visit = 1 if fields['off_route'] else route_list[fields['route_step']].visit
+        goals.append(RouteStep(-1, target.level, target.value, False, entry, '?',
+                               specialist_for(target.as_tuple()) or 'none', visit=visit))
+        route_fields.append(fields)
+        after = after if fields['off_route'] else fields['route_step']
     manifest: List[dict] = []
     retries = [0] * len(rooms)
     os.makedirs(out, exist_ok=True)
@@ -491,7 +567,7 @@ def build_path(source: str, rooms: List[MapLocation], chain: int, out: str, iter
         started = time.time()
         seed = chain + 1000 * retries[i]
         pre_entry, stats = cross_room(step, goal, sources[i], seed, iterations, patience, states_dir=states_dir,
-                                      rooms=room_info)
+                                      rooms=room_info, route=route or DEFAULT_ROUTE)
         label = f"[path] {current.level}:0x{current.value:02x} -> {goal.filename(chain)}"
         if pre_entry is None:
             if i > 0 and retries[i - 1] < PATH_BACKTRACKS:
@@ -499,15 +575,13 @@ def build_path(source: str, rooms: List[MapLocation], chain: int, out: str, iter
                 log(f"{label}: FAILED after {stats['attempts']} attempts ({stats['env_steps']} env steps); "
                     f"re-crossing into 0x{rooms[i - 1].value:02x} with explore seed {chain + 1000 * retries[i - 1]}")
                 i -= 1
-                del sources[i + 1:], currents[i + 1:], steps[i + 1:], manifest[i:]
+                del sources[i + 1:], currents[i + 1:], manifest[i:]
                 continue
             log(f"{label}: FAILED after {stats['attempts']} attempts ({stats['env_steps']} env steps)")
             break
         path = os.path.join(out, goal.filename(chain))
         write_entry_state(game, pre_entry, path, goal.location)
-        fields = path_route_fields(route, goal.level, goal.room, goal.entry)
-        if fields['off_route'] and steps[i] is not None:
-            fields['from_step'] = steps[i]
+        fields = route_fields[i]
         entry = {'file': os.path.basename(path), 'chain': chain, 'from': sources[i],
                  'specialist': goal.specialist, 'level': goal.level, 'room': f"0x{goal.room:02x}", 'in_cave': False,
                  'entry': goal.entry, 'exit': None, 'alternate': False, **fields, **stats, 'explore_seed': seed}
@@ -516,7 +590,6 @@ def build_path(source: str, rooms: List[MapLocation], chain: int, out: str, iter
         log(f"{label}: {stats['steps']} steps, {stats['env_steps']} env steps, {time.time() - started:.0f}s")
         sources.append(path)
         currents.append(target)
-        steps.append(fields['route_step'] if fields['route_step'] >= 0 else fields.get('from_step'))
         i += 1
     failed = [goal.filename(chain) for goal in goals[len(manifest):]]
     if failed:
@@ -550,7 +623,7 @@ def install(staged: str, states_dir: str = STATES_DIR, partial: bool = False) ->
 
 # --- audit ---
 
-STATE_NAME = re.compile(r'^(\d)_([0-9a-f]{2})(n|s|e|w|c|cave)_([0-2])$')
+STATE_NAME = re.compile(r'^(\d)_([0-9a-f]{2})(n|s|e|w|c|cave)(?:_v([2-9]|[1-9]\d+))?_([0-2])$')
 HEARTS_NEVER = 16                    # a 16-heart state is never a route state (Lee)
 
 
@@ -568,11 +641,12 @@ def state_label(path: str) -> str:
 
 
 def parse_state_name(label: str) -> Optional[tuple]:
-    """'1_44w_0' -> (1, 0x44, 'w', 0); None unless the name is ``<level>_<room><entry>_<chain>`` with chain 0-2."""
+    """'1_44w_0' -> (1, 0x44, 'w', 0, 1), '0_1be_v2_1' -> (0, 0x1b, 'e', 1, 2): (level, room, side, chain, visit);
+    None unless the name is ``<level>_<room><entry>[_v<visit>]_<chain>`` with chain 0-2 and visit 2 or more."""
     match = STATE_NAME.match(label)
     if match is None:
         return None
-    return int(match[1]), int(match[2], 16), match[3], int(match[4])
+    return int(match[1]), int(match[2], 16), match[3], int(match[5]), int(match[4] or 1)
 
 
 def _named_room(label: str) -> Optional[tuple]:
@@ -606,8 +680,8 @@ def route_hearts(route_step: int, route: str = DEFAULT_ROUTE) -> int:
 
 
 class RouteIndex:
-    """What the audit knows about the route: each state name's step (``<level>_<room><entry>`` of a route step or an
-    alternate), the max hearts per step and the boss rooms."""
+    """What the audit knows about the route: each state name's step (``<level>_<room><entry>[_v<visit>]`` of a route
+    step or an alternate), the max hearts per step and the boss rooms."""
 
     def __init__(self, route: str = DEFAULT_ROUTE):
         self.route = route
@@ -619,13 +693,19 @@ class RouteIndex:
             self.by_name.setdefault(step.filename(0)[:-len('_0.state')], step.index)
         self._containers = [step for step in self.steps
                             if rooms[step.location.as_tuple()]['treasure'] == 'heart-container']
-        self.max_hearts = self.hearts(len(self.steps))
+        self.max_hearts = BASE_HEARTS + len({s.location.as_tuple() for s in self._containers})
         self.boss_rooms = {step.location.as_tuple() for step in self.steps if step.specialist.startswith('boss-')}
         self._manifests: Dict[str, Dict[str, dict]] = {}
 
     def hearts(self, route_step: int) -> int:
-        """Max hearts at ``route_step``."""
-        return BASE_HEARTS + len({s.location.as_tuple() for s in self._containers if s.index < route_step})
+        """Max hearts at ``route_step``: one per heart-container room before it along the way it is on.  A stretch
+        lists its clip way before its plain way, so a plain-way step counts the shared steps and the plain way's, not
+        the clip way's (a heart room on both ways counts once either way); a clip-way or shared step counts the shared
+        steps and the clip way's (both ways give the same hearts by the rejoin)."""
+        way = self.steps[route_step].way if route_step < len(self.steps) else None
+        ways = (None, way or 'clips')
+        return BASE_HEARTS + len({s.location.as_tuple() for s in self._containers
+                                  if s.index < route_step and s.way in ways})
 
     def manifest_entry(self, path: str) -> Optional[dict]:
         """The file's entry in its directory's manifest."""
@@ -762,6 +842,10 @@ def build_parser() -> argparse.ArgumentParser:
     chain_parser.add_argument('--source', default=START_STATE,
                               help="entry state of --start-step (default: 'start')")
     chain_parser.add_argument('--route', default=DEFAULT_ROUTE, help="routes.yaml route to play")
+    chain_parser.add_argument('--attempts', type=int, default=3, help="explorer attempts per room (seeds)")
+    chain_parser.add_argument('--skip-fights', default=None, metavar='L:0xRR:ENTRY,...',
+                              help="cross these steps' rooms with their fight skipped by the game's own death state "
+                                   "(round 24: fights beyond the explorer); the states after are marked fight_skipped")
     path_parser = sub.add_parser('path', help="entry states for rooms off the route, entered in order from --source")
     path_parser.add_argument('--source', required=True, help="a state in the room before the first of --rooms")
     path_parser.add_argument('--rooms', required=True, help="comma-separated rooms, e.g. 1:0x33,1:0x23,1:0x22")
@@ -770,7 +854,8 @@ def build_parser() -> argparse.ArgumentParser:
     path_parser.add_argument('--patience', type=int, default=200)
     path_parser.add_argument('--out', default=None, help=out_help)
     path_parser.add_argument('--route', default=DEFAULT_ROUTE,
-                             help="routes.yaml route the rooms belong to (manifest step)")
+                             help="routes.yaml route the rooms belong to (manifest step; the explored objective "
+                                  "follows its steps where Link's progress matches, e.g. through a maze)")
     install_parser = sub.add_parser('install', help="copy a finished staged build into the states dir")
     install_parser.add_argument('staged', help="the build's --out directory")
     install_parser.add_argument('--partial', action='store_true', help="install a build that failed part-way")
@@ -821,9 +906,11 @@ def main(argv=None):
             manifest, failed = build_path(args.source, rooms, args.chain, out, args.iterations, args.patience,
                                           route=args.route, states_dir=states_dir, command=command)
         else:
+            skip = {(int(level), int(room, 16), entry) for level, room, entry in
+                    (text.split(':') for text in args.skip_fights.split(','))} if args.skip_fights else None
             manifest, failed = build([int(c) for c in args.chains.split(',')], out, args.iterations, args.patience,
                                      args.start_step, args.source, states_dir=states_dir, command=command,
-                                     route=args.route)
+                                     route=args.route, skip_fights=skip, attempts=args.attempts)
         print(f"{len(manifest)} entry states in {out}")
         if failed:
             print(f"FAILED: not rebuilt from {', '.join(failed)}")

@@ -12,7 +12,7 @@
 
 use crate::enums::{Direction, MapLocation, Position, SwordKind, Tile};
 use crate::game::{BombWall, GameView};
-use crate::game_map::{GameMap, MAZE_STEP, RouteStep, Way};
+use crate::game_map::{GameMap, MAZE_EXIT, MAZE_STEP, RouteStep, Way};
 use crate::room::Target;
 use crate::room_entry::ROOM_FLAGS_OW;
 use crate::room_state::{SecretTrigger, decode_room_state, room_flags};
@@ -40,6 +40,12 @@ pub const WAYPOINT_RAFT: &str = "raft";
 /// routes.yaml `waypoint: ladder` (on Dungeon 4's cellar step under the Breakfast Room 0x32): take the cellar's
 /// ladder, as the bow (`StepProgress::ladder`).
 pub const WAYPOINT_LADDER: &str = "ladder";
+/// routes.yaml `waypoint: recorder` (on Dungeon 5's cellar step under 0x05, the Olive Garden): take the cellar's
+/// recorder, as the bow (`StepProgress::recorder`; it also tells the two visits of the tunnel cellar 0x07 apart).
+pub const WAYPOINT_RECORDER: &str = "recorder";
+/// A cellar's ladders at X >= $80 (tile column 16) lead to the room in its attribute B, the rest to attribute A's
+/// (asm:Warp_CheckSubroomExit): the game.yaml exits `E` and `W` of a tunnel cellar.
+const CELLAR_EAST_COLUMN: i32 = 16;
 /// IsRoomAllDead ($34D): the room's monsters are all dead (a push block moves only then, asm:PushBlock_Update).
 const ROOM_ALL_DEAD: u16 = 0x34D;
 const PUSH_DIRECTIONS: [Direction; 4] = [Direction::N, Direction::S, Direction::E, Direction::W];
@@ -96,10 +102,13 @@ pub struct Objective {
     /// (`Room::wavefront`): the acting specialist has clips on and the run-time switch allows them
     /// (`GameCompletion::set_clips`, `GameCompletion::set_clips_allowed`).
     pub clips: bool,
+    /// The route step Link plays here refuses the room's treasure (routes.yaml `treasure: refuse`, Dungeon 5's 0x65
+    /// westbound): taking it costs (the env critic's `penalty-refused-treasure`).
+    pub treasure_refused: bool,
 }
 
 /// What Link holds on entering a route step: the triforce pieces earlier steps took (bit `level - 1`), the sword
-/// earlier cave steps handed over and whether earlier cellar steps gave the bow, the raft and the ladder.
+/// earlier cave steps handed over and whether earlier cellar steps gave the bow, the raft, the ladder and the recorder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StepProgress {
     pub triforces: u8,
@@ -107,6 +116,7 @@ pub struct StepProgress {
     pub bow: bool,
     pub raft: bool,
     pub ladder: bool,
+    pub recorder: bool,
 }
 
 impl StepProgress {
@@ -120,6 +130,7 @@ impl StepProgress {
             bow: state.bow(),
             raft: state.raft(),
             ladder: state.ladder(),
+            recorder: state.recorder(),
         }
     }
 
@@ -163,7 +174,8 @@ fn per_step<T: Clone>(ways: [Vec<Option<T>>; 2]) -> Vec<T> {
 }
 
 fn progress_ways(map: &GameMap, steps: &[RouteStep]) -> [Vec<Option<StepProgress>>; 2] {
-    let start = StepProgress { triforces: 0, sword: SwordKind::None, bow: false, raft: false, ladder: false };
+    let start =
+        StepProgress { triforces: 0, sword: SwordKind::None, bow: false, raft: false, ladder: false, recorder: false };
     along_ways(steps, start, |progress, step| {
         if step.exit == "triforce" && (1..=8).contains(&step.level) {
             progress.triforces |= 1 << (step.level - 1);
@@ -183,6 +195,9 @@ fn progress_ways(map: &GameMap, steps: &[RouteStep]) -> [Vec<Option<StepProgress
         }
         if treasure == Some("ladder") {
             progress.ladder = true;
+        }
+        if treasure == Some("recorder") {
+            progress.recorder = true;
         }
     })
 }
@@ -373,6 +388,10 @@ pub struct GameCompletion {
     /// the route's stretches) and no plain-way step takes over where he stands: the objective leads him to the
     /// nearest room of the plain way he can walk to ([`GameCompletion::replan_next_rooms`]).
     replan: Option<usize>,
+    /// The switch was turned off where Link stands stranded without the skips ([`stranded`]: 0x5f's water after
+    /// 0x60's wrap exit, round 24): it stays on, the clip way holds, until he can walk to an exit
+    /// ([`GameCompletion::set_clips_allowed`]).
+    off_pending: bool,
 }
 
 impl GameCompletion {
@@ -426,6 +445,7 @@ impl GameCompletion {
             entry: start.map(|s| s.entry.clone()),
             repick: false,
             replan: None,
+            off_pending: false,
         })
     }
 
@@ -440,11 +460,25 @@ impl GameCompletion {
     ///   (0x31 from E: W instead of N); without one he is off the route and the objective leads him to the nearest
     ///   room of the plain way he can walk to (`replan`: 0x21's island, entered from S, has only its S door);
     /// - turned on on the plain way, the plain way holds until the stretch rejoins (a run that turned back from the
-    ///   island takes the long way round, not back N); anywhere else the clip way is taken at once.
+    ///   island takes the long way round, not back N); anywhere else the clip way is taken at once;
+    /// - (round 24) turned off, for a family with clips, where Link stands stranded without the skips ([`stranded`]:
+    ///   no exit of his overworld room he can walk to, one he can reach with them; 0x5f's water from 0x60's wrap exit
+    ///   to the heart container's platform), it takes effect only once he can walk to an exit: until then the switch
+    ///   stays on and the clip way holds ([`GameCompletion::clips_held`]).
     pub fn set_clips_allowed(&mut self, allowed: bool) {
+        self.off_pending = false;
         if self.clips_allowed == allowed {
             return;
         }
+        if !allowed && self.clips {
+            // Applied by `objectives` where Link isn't stranded (at once, but on 0x5f's water).
+            self.off_pending = true;
+            return;
+        }
+        self.apply_clips_allowed(allowed);
+    }
+
+    fn apply_clips_allowed(&mut self, allowed: bool) {
         self.clips_allowed = allowed;
         self.last_route = None;
         let current = self.step.or(self.last_step).and_then(|i| self.map.routes[&self.route][i].way);
@@ -466,8 +500,15 @@ impl GameCompletion {
         }
     }
 
+    /// The switch in force: on while a switch off is held ([`GameCompletion::clips_held`]). The env's CLIP mask
+    /// follows it.
     pub fn clips_allowed(&self) -> bool {
         self.clips_allowed
+    }
+
+    /// The switch was turned off but stays on where Link stands stranded without the skips (round 24).
+    pub fn clips_held(&self) -> bool {
+        self.off_pending
     }
 
     /// The path search knows the skips: the family's switch and the run-time switch both on.
@@ -533,11 +574,14 @@ impl GameCompletion {
         Some(self.map.get(location)?.exits.get(exit)?.destination)
     }
 
-    /// The current step and the room it leaves toward, when it leaves through a room edge (N/S/E/W).  None off the
-    /// route or when the step leaves through a cave, stairs or a triforce (the room objective handles those).
+    /// The current step and the room it leaves toward, when it leaves through a room edge (N/S/E/W, or a maze's
+    /// sequence: `exit: maze`, toward the maze's destination by the edge `MazeStep` asks for).  None off the route or
+    /// when the step leaves through a cave, stairs or a triforce (the room objective handles those).
     fn edge_step(&self, location: MapLocation) -> Option<(usize, MapLocation)> {
         let step = self.current_step(location)?;
-        Direction::from_exit(&step.exit)?;
+        if step.exit != MAZE_EXIT {
+            Direction::from_exit(&step.exit)?;
+        }
         Some((self.step?, self.step_exit(location, &step.exit)?))
     }
 
@@ -630,42 +674,95 @@ impl GameCompletion {
             .flatten()
     }
 
+    /// Link plays a clip-way step past the stretch's `wrap_in` exit (game.yaml: 0x55's W part, cut off by the river;
+    /// round 24): a later step of the stretch, or the wrap's own step once Link stands in the part the wrap leads to
+    /// (he can walk to its exit without the skips; on the dock side he can't). No walk leads back to the plain way
+    /// from there (the map's room graph treats 0x55 as one room, so a re-plan would send him E into 0x55's W part
+    /// and back, or leave him in the W part with an exit E he can't reach), so a switch off waits for the rejoin.
+    fn past_wrap_in(&self, state: &GameView) -> bool {
+        let Some(i) = self.step.or(self.last_step) else { return false };
+        let steps = &self.map.routes[&self.route];
+        let Some(stretch) = self.map.stretches[&self.route].iter().find(|s| s.clips.contains(&i)) else {
+            return false;
+        };
+        let wraps = |j: usize| {
+            let step = &steps[j];
+            self.map.get(step.location()).and_then(|r| r.exits.get(&step.exit)).is_some_and(|e| e.wrap_in.is_some())
+        };
+        if stretch.clips.clone().take_while(|&j| j < i).any(wraps) {
+            return true;
+        }
+        let step = &steps[i];
+        wraps(i)
+            && state.full_location() == step.location()
+            && Direction::from_exit(&step.exit).is_some_and(|d| {
+                state.room().wavefront(&[Target::Dir(d)], &[], &[], false).get(state.link.tile()).is_some()
+            })
+    }
+
+    /// Applies a pending switch off ([`GameCompletion::set_clips_allowed`]) unless it is held where Link stands;
+    /// true if it was applied.
+    fn apply_off_pending(&mut self, state: &GameView) -> bool {
+        if !self.off_pending || (self.clips && (stranded(state) || self.past_wrap_in(state))) {
+            return false;
+        }
+        self.off_pending = false;
+        self.apply_clips_allowed(false);
+        true
+    }
+
+    /// Picks the route step Link plays in `state`'s room from his entry (a re-plan adopts the plain way's).
+    fn pick_step(&mut self, state: &GameView) {
+        self.repick = false;
+        self.step = self.entry.clone().and_then(|entry| self.route_step_at(state, &entry));
+        if self.step.is_none()
+            && let Some(stretch) = self.replan
+        {
+            self.step = self.adopt_plain_step(state, stretch);
+        }
+        match self.step.map(|i| self.map.routes[&self.route][i].way) {
+            // A shared step: the route takes the switch's way from here (the rejoin ends a held plain way).
+            Some(None) => {
+                self.way = self.clips_allowed;
+                self.replan = None;
+            }
+            Some(Some(_)) => self.replan = None,
+            None => {}
+        }
+        self.last_step = self.step.or(self.last_step);
+        self.last_route = None;
+    }
+
     /// The objective for `state` (`prev` is the previous state of the episode, None at its start).
     pub fn objectives(&mut self, prev: Option<&GameView>, state: &GameView) -> Objective {
         let here = state.full_location();
         let entered = prev.is_some_and(|p| p.full_location() != here);
+        // A switch off turned off now, or held until Link can walk to an exit (round 24), or, past a wrap into a room
+        // part only the wrap reaches (0x55's river), until the stretch rejoins. On entering a room the step Link plays
+        // there is picked first: the hold asks where that step is (0x54's, past the wrap; 0x4f's, the rejoin).
+        if !entered {
+            self.apply_off_pending(state);
+        }
         if let Some(prev) = prev
             && entered
         {
             self.entry = route_entry(prev.full_location(), here).map(str::to_owned);
         }
         if entered || self.repick {
-            self.repick = false;
-            self.step = self.entry.clone().and_then(|entry| self.route_step_at(state, &entry));
-            if self.step.is_none()
-                && let Some(stretch) = self.replan
-            {
-                self.step = self.adopt_plain_step(state, stretch);
-            }
-            match self.step.map(|i| self.map.routes[&self.route][i].way) {
-                // A shared step: the route takes the switch's way from here (the rejoin ends a held plain way).
-                Some(None) => {
-                    self.way = self.clips_allowed;
-                    self.replan = None;
-                }
-                Some(Some(_)) => self.replan = None,
-                None => {}
-            }
-            self.last_step = self.step.or(self.last_step);
-            self.last_route = None;
+            self.pick_step(state);
+        }
+        if entered && self.apply_off_pending(state) && self.repick {
+            self.pick_step(state);
         }
         self.open_raft_crossings(state);
         self.check_cave_waypoint(prev, state);
-        // Every finished waypoint goes, not one per call (a completion without a step keeps them all at first).
+        // Every finished waypoint goes, not one per call (a completion without a step keeps them all at first); the
+        // heart baseline with it, so the next `heart` waypoint (0x2f's cave after 0x2c's) is judged on its own.
         while let Some(i) = self.active_waypoint(state)
             && waypoint_done(&self.waypoints[i], state)
         {
             self.waypoints.remove(i);
+            self.heart_baseline = None;
         }
         if self.missed.is_some() {
             return Objective {
@@ -675,6 +772,7 @@ impl GameCompletion {
                 pbrs_targets: BTreeSet::new(),
                 retreats: BTreeSet::new(),
                 clips: self.clips_effective(),
+                treasure_refused: false,
             };
         }
         self.update_exits(state);
@@ -703,6 +801,9 @@ impl GameCompletion {
             pbrs_targets: pbrs,
             retreats: self.retreats(state.full_location()),
             clips: self.clips_effective(),
+            treasure_refused: self
+                .current_step(state.full_location())
+                .is_some_and(|s| s.treasure == crate::game_map::TreasureRule::Refuse),
         }
     }
 
@@ -781,11 +882,11 @@ impl GameCompletion {
             return;
         };
         for exit in room.exits.values() {
-            if exit.locked {
+            if exit.locked || exit.bomb_wall {
                 let key = (loc, exit.direction.clone());
                 if !self.opened_doors.contains(&key)
                     && let Some(d) = Direction::from_exit(&exit.direction)
-                    && !state.is_door_locked(d)
+                    && if exit.locked { !state.is_door_locked(d) } else { state.is_bomb_door_open(d) }
                 {
                     self.opened_doors.insert(key);
                     self.closest.get_mut().clear();
@@ -806,9 +907,11 @@ impl GameCompletion {
             {
                 self.closest.get_mut().clear();
             }
+            // An opened key door or bombed wall (round 24: a bomb wall the route opened is open to the path searches
+            // from either side; 5:0x06 back down to the tunnel goes through 0x64's E wall, bombed from 0x65).
             for exit in room.exits.values() {
                 if let Some(d) = Direction::from_exit(&exit.direction)
-                    && exit.locked
+                    && (exit.locked || exit.bomb_wall)
                     && flags & d.value() != 0
                     && self.opened_doors.insert((*loc, exit.direction.clone()))
                 {
@@ -995,6 +1098,26 @@ impl GameCompletion {
             .is_some_and(|t| state.full_location() == t)
     }
 
+    /// The overworld room's own item while it lies there untaken and the step's `treasure:` rule wants it (round 24;
+    /// default take, as in a dungeon): 0x5f's heart container, the only one the game makes
+    /// (asm:Room_SetUpItemAndPushBlock), taken on both ways of the leg. The room's item flag says it is gone; the item
+    /// appears a few frames into play (mode 5's entry tasks), so until then the game.yaml `treasure_tile` stands in.
+    fn overworld_treasure(&self, state: &GameView) -> Option<Vec<Target>> {
+        let loc = state.full_location();
+        let room = self.map.get(loc)?;
+        room.treasure.as_ref()?;
+        if state.ram()[ROOM_FLAGS_OW as usize + (loc.value & 0x7F) as usize] & FLAG_ITEM_TAKEN != 0 {
+            return None;
+        }
+        if !self.current_step(loc).is_none_or(|step| step.treasure.wants(state.bombs())) {
+            return None;
+        }
+        match state.treasure() {
+            Some(item) => Some(overlap(item.link_overlap_tiles()).collect()),
+            None => room.treasure_tile.map(|tile| vec![Target::Tile(tile)]),
+        }
+    }
+
     fn room_objective(&mut self, state: &GameView) -> (ObjectiveKind, Vec<Target>, Vec<MapLocation>) {
         if state.full_location().in_cave {
             return self.subroom_objective(state);
@@ -1002,31 +1125,27 @@ impl GameCompletion {
         if state.level() > 0 {
             return self.dungeon_room_objective(state);
         }
+        if let Some(tiles) = self.overworld_treasure(state) {
+            return (ObjectiveKind::Treasure, tiles, Vec::new());
+        }
         let cave_tiles = self.cave_tiles(state);
+        let here = state.full_location();
+        let cave_exit = self.map.get(here).and_then(|r| r.exits.get("cave"));
         if !cave_tiles.is_empty()
-            && let Some(target) = self.target(state)
+            && let Some(exit) = cave_exit
         {
-            let cave_location = MapLocation::new(state.level(), state.location(), true);
-            let cave_exit = self
-                .map
-                .get(state.full_location())
-                .and_then(|r| r.exits.get("cave"));
-            if let Some(exit) = cave_exit {
-                let dest = exit.destination;
-                // This cave is the target, or a level entrance into the target's level (an overworld cave never
-                // leads to another overworld cave: d2first's white-sword target must not pull Link into 0x2c's).
-                if dest == target || (dest.level != state.level() && dest.level == target.level) {
-                    let next = if dest.level != state.level() {
-                        dest
-                    } else {
-                        cave_location
-                    };
-                    return (
-                        ObjectiveKind::Cave,
-                        cave_tiles.into_iter().map(Target::Tile).collect(),
-                        vec![next],
-                    );
-                }
+            let dest = exit.destination;
+            // The route step Link plays here leaves through the cave (round 24: 0x0b into Dungeon 5 on a route
+            // with no later triforce step), or this cave is the target, or a level entrance into the target's level
+            // (an overworld cave never leads to another overworld cave: d2first's white-sword target must not pull
+            // Link into 0x2c's).
+            let step_cave = self.current_step(here).is_some_and(|step| step.exit == "cave");
+            let target = self.target(state);
+            let wanted = step_cave
+                || target.is_some_and(|t| dest == t || (dest.level != state.level() && dest.level == t.level));
+            if wanted {
+                let next = if dest.level != state.level() { dest } else { MapLocation::new(state.level(), state.location(), true) };
+                return (ObjectiveKind::Cave, cave_tiles.into_iter().map(Target::Tile).collect(), vec![next]);
             }
         }
         (ObjectiveKind::None, Vec::new(), Vec::new())
@@ -1054,17 +1173,29 @@ impl GameCompletion {
     }
 
     /// The way out of a sub-room: a cave's S edge to its overworld room, a cellar's ladder (N, the top row) to the
-    /// room its game.yaml exit names.
+    /// room its game.yaml exit names.  A tunnel cellar has two ladders, game.yaml exits `W` (Link's X < $80: the room
+    /// in attribute A) and `E` (attribute B; asm:Warp_CheckSubroomExit): on a route step only the step's own ladder
+    /// is the way out (Dungeon 5's 0x07, between 0x64 and 0x06); off the route either.
     fn subroom_exit(&self, state: &GameView) -> MapObjective {
         let loc = state.full_location();
-        let (direction, rooms) = if state.in_cellar() {
-            let rooms = self.map.get(loc).map(|r| r.neighbors().collect()).unwrap_or_default();
-            (Direction::N, rooms)
-        } else {
-            (Direction::S, [MapLocation::new(loc.level, loc.value, false)].into_iter().collect())
+        if !state.in_cellar() {
+            let rooms = [MapLocation::new(loc.level, loc.value, false)].into_iter().collect();
+            let exits = state.room().exits.get(Direction::S).unwrap_or_default();
+            return (exits.iter().map(|&t| Target::Tile(t)).collect(), rooms);
+        }
+        let Some(room) = self.map.get(loc) else {
+            return (Vec::new(), BTreeSet::new());
         };
-        let exits = state.room().exits.get(direction).unwrap_or_default();
-        (exits.iter().map(|&t| Target::Tile(t)).collect(), rooms)
+        let ladder = self.current_step(loc).and_then(|s| Some((s.exit.as_str(), room.exits.get(&s.exit)?.destination)));
+        let (half, rooms): (Option<bool>, BTreeSet<MapLocation>) = match ladder {
+            Some(("E", next)) => (Some(true), [next].into_iter().collect()),
+            Some(("W", next)) => (Some(false), [next].into_iter().collect()),
+            Some((_, next)) => (None, [next].into_iter().collect()),
+            None => (None, room.neighbors().collect()),
+        };
+        let exits = state.room().exits.get(Direction::N).unwrap_or_default();
+        let tiles = exits.iter().filter(|t| half.is_none_or(|east| (t.0 >= CELLAR_EAST_COLUMN) == east));
+        (tiles.map(|&t| Target::Tile(t)).collect(), rooms)
     }
 
     fn dungeon_room_objective(&mut self, state: &GameView) -> (ObjectiveKind, Vec<Target>, Vec<MapLocation>) {
@@ -1322,6 +1453,24 @@ impl GameCompletion {
     }
 }
 
+/// Link stands where only a skip leads on (round 24): in an overworld room, no exit (an edge or the cave mouth) he can
+/// walk to, and one he can reach with the room's skips. 0x5f's water after 0x60's wrap exit until the ladder clip's
+/// platform: without the clip the only move is E, back into 0x60 inside its wall (mechanics.md "Room `$60` to `$5F`
+/// without the ladder is a softlock"; with it, the same loop). The run-time switch off waits there
+/// ([`GameCompletion::set_clips_allowed`]).
+pub fn stranded(state: &GameView) -> bool {
+    let here = state.full_location();
+    if here.level != 0 || here.in_cave {
+        return false;
+    }
+    let room = state.room();
+    let mut targets: Vec<Target> = room.exits.directions().map(Target::Dir).collect();
+    targets.extend(room.cave_tile.map(Target::Tile));
+    let tile = state.link.tile();
+    room.wavefront(&targets, &[], &[], false).get(tile).is_none()
+        && room.wavefront(&targets, &[], &[], true).get(tile).is_some()
+}
+
 /// game.yaml `span` of `location`'s exit in `direction`.
 pub fn exit_span(map: &GameMap, location: MapLocation, direction: Direction) -> Option<(i32, i32)> {
     map.get(location)?.exits.get(direction.name())?.span
@@ -1462,17 +1611,19 @@ pub fn route_bomb_targets(map: &GameMap, state: &GameView, objective: &Objective
     targets
 }
 
-/// The route steps `start_route` would choose among for an episode starting in `location` entered from `entry`
-/// (the steps of `route`, of every route without one, entering the room from `entry` with exactly Link's progress,
-/// any step entering it from `entry` when none has his progress), with their way: (route, step, way).
+/// The route steps `start_route` would choose among for an episode starting in `location` entered from `entry`, the
+/// `visit` a start state's name spells (`game_map::route_visits`; None when no name says): the steps of `route`, of
+/// every route without one, entering the room from `entry`; of those, the visit's when there are any; of those, the
+/// ones with exactly Link's progress when there are any. With their way: (route, step, way).
 fn start_candidates<'a>(
     map: &'a GameMap,
     location: MapLocation,
     entry: &str,
+    visit: Option<u32>,
     route: Option<&str>,
     state: &GameView,
 ) -> Vec<(&'a str, usize, Option<crate::game_map::Way>)> {
-    let mut candidates: Vec<(&str, usize, bool)> = Vec::new();
+    let mut candidates: Vec<(&str, usize, bool, bool)> = Vec::new();
     for (name, steps) in &map.routes {
         if route.is_some_and(|r| r != name) {
             continue;
@@ -1480,27 +1631,33 @@ fn start_candidates<'a>(
         let progress = route_progress(map, steps);
         for (i, step) in steps.iter().enumerate() {
             if step.location() == location && step.entry == entry {
-                candidates.push((name, i, progress[i].matches(state)));
+                let named = visit.is_none_or(|v| map.visits[name][i] == v);
+                candidates.push((name, i, named, progress[i].matches(state)));
             }
         }
     }
     if candidates.iter().any(|c| c.2) {
         candidates.retain(|c| c.2);
     }
-    candidates.into_iter().map(|(name, i, _)| (name, i, map.routes[name][i].way)).collect()
+    if candidates.iter().any(|c| c.3) {
+        candidates.retain(|c| c.3);
+    }
+    candidates.into_iter().map(|(name, i, _, _)| (name, i, map.routes[name][i].way)).collect()
 }
 
-/// The run-time clips switch an episode starting in `location` entered from `entry` must have (round 22): Some when
-/// the route enters the room that way on one way of a stretch only (4:0x21 from S: the clip way; from W, 4:0x30 from
-/// E and 4:0x20 from S: the plain way), None when either switch has a step there or none has.
+/// The run-time clips switch an episode starting in `location` entered from `entry` (the `visit` its start state's
+/// name spells, `start_route`) must have (round 22): Some when the route enters the room that way on one way of a
+/// stretch only (4:0x21 from S: the clip way; from W, 4:0x30 from E and 4:0x20 from S: the plain way), None when
+/// either switch has a step there or none has.
 pub fn start_clips(
     map: &GameMap,
     location: MapLocation,
     entry: Option<&str>,
+    visit: Option<u32>,
     route: Option<&str>,
     state: &GameView,
 ) -> Option<bool> {
-    let candidates = start_candidates(map, location, entry?, route, state);
+    let candidates = start_candidates(map, location, entry?, visit, route, state);
     let on = |clips: bool| candidates.iter().any(|c| c.2.is_none_or(|w| w.clips() == clips));
     match (on(true), on(false)) {
         (true, false) => Some(true),
@@ -1510,15 +1667,18 @@ pub fn start_clips(
 }
 
 /// (route, step) for an episode starting in `location` entered from `entry` (`start_route`) with the run-time clips
-/// switch `clips`: the steps of `route` (of every route without one) entering the room from `entry` with exactly
-/// Link's progress (`StepProgress`: the triforce pieces and sword he holds), any step entering it from `entry` when
-/// none has his progress; of those, the ones on the way `clips` selects when there are any (4:0x31 from E: N with
-/// clips, W without).  Steps leaving the room differently: one at random from `rng` (Python's `random` stream is not
-/// reproduced).  No step: `route` (else the default route) and None.
+/// switch `clips`: the steps of `route` (of every route without one) entering the room from `entry`; of those, the
+/// `visit` its start state's name spells (`game_map::route_visits`: `0_1be_v2_0` is the route's second entry into
+/// 0:0x1b from E) when the route has it; of those, the ones with exactly Link's progress (`StepProgress`: the triforce
+/// pieces and sword he holds), any when none has his progress; of those, the ones on the way `clips` selects when
+/// there are any (4:0x31 from E: N with clips, W without).  Steps leaving the room differently: one at random from
+/// `rng` (Python's `random` stream is not reproduced).  No step: `route` (else the default route) and None.
+#[allow(clippy::too_many_arguments)]
 pub fn start_route<R: Rng + ?Sized>(
     map: &GameMap,
     location: MapLocation,
     entry: Option<&str>,
+    visit: Option<u32>,
     rng: &mut R,
     route: Option<&str>,
     state: &GameView,
@@ -1528,7 +1688,7 @@ pub fn start_route<R: Rng + ?Sized>(
     let Some(entry) = entry else {
         return (fallback.to_owned(), None);
     };
-    let mut candidates = start_candidates(map, location, entry, route, state);
+    let mut candidates = start_candidates(map, location, entry, visit, route, state);
     if candidates.iter().any(|c| c.2.is_none_or(|w| w.clips() == clips)) {
         candidates.retain(|c| c.2.is_none_or(|w| w.clips() == clips));
     }
@@ -1563,6 +1723,7 @@ mod tests {
             pbrs_targets: BTreeSet::new(),
             retreats: BTreeSet::new(),
             clips: false,
+            treasure_refused: false,
         };
         for (row, correct) in [(3, true), (4, true), (15, false), (16, false)] {
             assert_eq!(
@@ -1672,6 +1833,9 @@ mod tests {
                 (WAYPOINT_RUPEES, MapLocation::new(0, 0x67, true), Some(3)),
                 (WAYPOINT_RAFT, MapLocation::new(3, 0x0f, true), Some(3)),
                 (WAYPOINT_LADDER, MapLocation::new(4, 0x60, true), Some(4)),
+                (WAYPOINT_HEART, MapLocation::new(0, 0x2f, true), Some(5)),
+                (WAYPOINT_RUPEES, MapLocation::new(0, 0x0f, true), Some(5)),
+                (WAYPOINT_RECORDER, MapLocation::new(5, 0x04, true), Some(5)),
             ]
         );
         assert_eq!(w[0].after, [2].into_iter().collect());
@@ -1679,5 +1843,30 @@ mod tests {
         assert_eq!(w[2].after, [2, 1].into_iter().collect());
         assert_eq!(w[3].after, [2, 1].into_iter().collect());
         assert_eq!(w[4].after, [2, 1, 3].into_iter().collect());
+        assert!(w[5..].iter().all(|w| w.after == [2, 1, 3, 4].into_iter().collect()));
+    }
+
+    /// Dungeon 5 (round 24): the recorder from its cellar 0x04 on (the tunnel cellar's two visits differ by it), a
+    /// `recorder` waypoint between the D4 and D5 triforces; nothing before Dungeon 5 has it.
+    #[test]
+    fn d5_takes_the_recorder_in_the_olive_gardens_cellar() {
+        let map = GameMap::builtin();
+        let steps = &map.routes["d2first"];
+        let progress = route_progress(&map, steps);
+        let d5 = steps.iter().position(|s| s.level == 5).unwrap();
+        assert!(progress[..d5].iter().all(|p| !p.recorder));
+        let tunnel: Vec<bool> = steps
+            .iter()
+            .zip(&progress)
+            .filter(|(s, _)| s.location() == MapLocation::new(5, 0x07, true))
+            .map(|(_, p)| p.recorder)
+            .collect();
+        assert_eq!(tunnel, [false, true]);
+        let first = progress.iter().position(|p| p.recorder).unwrap();
+        assert_eq!(steps[first - 1].location(), MapLocation::new(5, 0x04, true));
+        let w = route_waypoints(steps);
+        let last = w.last().unwrap();
+        assert_eq!((last.kind.as_str(), last.location, last.before), (WAYPOINT_RECORDER, steps[first - 1].location(), Some(5)));
+        assert_eq!(last.after, [2, 1, 3, 4].into_iter().collect());
     }
 }

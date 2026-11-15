@@ -22,8 +22,11 @@ use zelda::room_state::{
 use zelda::tiles::{Grid, NUM_TILE_CLASSES, build_grid};
 use zelda::{Action, Change};
 
-/// 4: the CLIP kind in `history` (8 kinds) and `link` `clip_usable_{N,S,W,E}` (round 21).
-pub const OBS_SCHEMA_VERSION: u32 = 4;
+/// 4: the CLIP kind in `history` (8 kinds) and `link` `clip_usable_{N,S,W,E}` (round 21). 5: RECORDER, FOOD and
+/// CANDLE in `history` (11 kinds, after CLIP) and `link` `recorder_usable`, `food_usable`, `candle_usable` (at its end;
+/// round 24), and `room_state` `maze_step` (at its end; round 24). A schema 4 checkpoint is widened by `triforce
+/// convert-model` (zero weights on the new columns).
+pub const OBS_SCHEMA_VERSION: u32 = 5;
 
 /// NES object slots 1-$B, then the room item ("treasure").
 pub const NUM_ENTITY_SLOTS: usize = 12;
@@ -36,10 +39,10 @@ pub const ITEM_TYPE_BASE: i64 = 0x80;
 /// 0 = empty, 1-$7F = ObjType, $80+ = item kinds.
 pub const ENTITY_VOCAB: usize = ITEM_TYPE_BASE as usize + NUM_ITEM_IDS as usize;
 
-pub const ROOM_STATE_SIZE: usize = 84;
-pub const LINK_SIZE: usize = 84;
+pub const ROOM_STATE_SIZE: usize = 85;
+pub const LINK_SIZE: usize = 87;
 pub const ENTITY_FEATURE_SIZE: usize = 33;
-pub const HISTORY_SIZE: usize = 35;
+pub const HISTORY_SIZE: usize = 38;
 pub const OBJECTIVE_SIZE: usize = 10;
 pub const TARGET_SIZE: usize = 8;
 pub const GRID_ROWS: usize = 22;
@@ -144,6 +147,8 @@ mod r {
     pub const IS_START_ROOM: usize = 81;
     pub const IS_BOSS_ROOM: usize = 82;
     pub const IS_TRIFORCE_ROOM: usize = 83;
+    /// `MazeStep` / the sequence's length in a maze room (0, 1/4, 2/4, 3/4 through the Lost Hills), 0 elsewhere.
+    pub const MAZE_STEP: usize = 84;
 }
 
 // link offsets
@@ -213,6 +218,11 @@ mod l {
     /// CLIP is offered in this direction: the skip is available, the specialist has `clips: true` and the run-time
     /// switch is on, and it is no vetoed wrap (round 21; round 22: the switch and the veto; N, S, W, E).
     pub const CLIP_USABLE: usize = 80;
+    /// RECORDER, FOOD and CANDLE are offered (round 24): what makes them legal is partly hidden from the rest of the
+    /// observation (the room has heard the recorder, a blue candle's fire was used in this room, the family's switch).
+    pub const RECORDER_USABLE: usize = 84;
+    pub const FOOD_USABLE: usize = 85;
+    pub const CANDLE_USABLE: usize = 86;
 }
 
 // entity offsets
@@ -248,12 +258,12 @@ mod e {
 mod h {
     pub const HAS_LAST_ACTION: usize = 0;
     pub const KIND: usize = 1;
-    pub const DIR: usize = 9;
-    pub const DURATION: usize = 17;
-    pub const FRAMES: usize = 21;
-    pub const INTERRUPT: usize = 22;
-    pub const ROOM_CHANGED: usize = 30;
-    pub const ENTERED_FROM: usize = 31;
+    pub const DIR: usize = 12;
+    pub const DURATION: usize = 20;
+    pub const FRAMES: usize = 24;
+    pub const INTERRUPT: usize = 25;
+    pub const ROOM_CHANGED: usize = 33;
+    pub const ENTERED_FROM: usize = 34;
 }
 
 /// Feature names of every vector key, in order.
@@ -323,6 +333,7 @@ fn build_feature_names() -> FeatureNames {
         "is_start_room",
         "is_boss_room",
         "is_triforce_room",
+        "maze_step",
     ]));
 
     let mut link = s(&["x", "y", "grid_offset", "sub_x", "sub_y"]);
@@ -393,6 +404,7 @@ fn build_feature_names() -> FeatureNames {
         "fairy_next",
     ]));
     link.extend(DIR_BITS.iter().map(|(d, _)| format!("clip_usable_{}", d.name())));
+    link.extend(s(&["recorder_usable", "food_usable", "candle_usable"]));
 
     let entity = s(&[
         "presence",
@@ -675,11 +687,12 @@ impl ObservationBuilder {
         self.prev_types = [0; NUM_ENTITY_SLOTS];
         let p = state.link.position;
         self.entered_from = entry_side_from_position(state.level(), p.x, p.y);
-        self.build_state(state, objective, wavefront, mask, None, 0, None)
+        self.build_state(state, objective, wavefront, mask, None, 0, None, false)
     }
 
     /// The observation after a step to `state`: `change.state`, or the state a RAM fix-up after the action rebuilt
-    /// (the cheated items, `zelda::cheats`); `objective` and `wavefront` belong to `state`.
+    /// (the cheated items, `zelda::cheats`); `objective` and `wavefront` belong to `state`.  A maze loop
+    /// (`Change::maze_loop`) is a room change: `room_changed`, `entered_from` the edge Link stands at, fresh velocities.
     pub fn build(
         &mut self,
         change: &Change,
@@ -696,6 +709,7 @@ impl ObservationBuilder {
             Some(&change.action),
             change.frames,
             change.interrupt,
+            change.maze_loop().is_some(),
         )
     }
 
@@ -709,19 +723,23 @@ impl ObservationBuilder {
         action: Option<&Action>,
         frames: u32,
         interrupt: Option<Interrupt>,
+        looped: bool,
     ) -> Observation {
         let rs = decode_room_state(state.ram());
         let key = (rs.level, rs.in_cave, rs.room);
-        let room_changed = self.prev_room.is_some_and(|p| p != key);
-        if room_changed {
+        let room_changed = looped || self.prev_room.is_some_and(|p| p != key);
+        if looped {
+            let p = state.link.position;
+            self.entered_from = entry_side_from_position(state.level(), p.x, p.y);
+        } else if room_changed {
             self.entered_from = direction_back(state, self.prev_room.unwrap());
         }
-        let same_room = self.prev_room == Some(key);
+        let same_room = !looped && self.prev_room == Some(key);
         let (entity_types, entity_features) = self.entities(state, &rs, frames, same_room);
         self.prev_room = Some(key);
         Observation {
             room_id: room_index(rs.level, rs.in_cave, rs.room),
-            room_state: room_state(&rs),
+            room_state: room_state(&rs, state),
             link: link(state, mask, self.bomb_reserve),
             entity_types,
             entity_features,
@@ -806,7 +824,10 @@ impl ObservationBuilder {
             let harmless = monster && (at(OBJ_STUN, i) > 0 || flashing);
             f[e::HURTS_ON_TOUCH] =
                 b(harmful && active && !dying && !clock && !stunned_dodongo && !harmless);
-            f[e::KILLABLE] = b(monster && !gleeok_base && t != object::GUARD_FIRE);
+            // The big Digdogger ($38, $39 before its init): no weapon touches it until the recorder splits it (its
+            // type tells the model, as its 32x32 size: zelda::game::Enemy::is_big_digdogger).
+            let big_digdogger = matches!(t, enemy::DIGDOGGER2 | enemy::DIGDOGGER3);
+            f[e::KILLABLE] = b(monster && !gleeok_base && !big_digdogger && t != object::GUARD_FIRE);
             f[e::PROJECTILE] = b(projectile);
             f[e::BLOCKABLE] = b(matches!(t, 0x53 | 0x5B | 0x5C));
             f[e::SPAWNING] = b(spawning);
@@ -1033,7 +1054,7 @@ fn direction_back(state: &GameView, prev: (u8, bool, u8)) -> Option<Direction> {
     })
 }
 
-fn room_state(rs: &RoomState) -> [f32; ROOM_STATE_SIZE] {
+fn room_state(rs: &RoomState, state: &GameView) -> [f32; ROOM_STATE_SIZE] {
     let mut v = [0f32; ROOM_STATE_SIZE];
     v[r::IN_CAVE] = b(rs.in_cave);
     v[r::IN_CELLAR] = b(rs.in_cellar);
@@ -1092,6 +1113,10 @@ fn room_state(rs: &RoomState) -> [f32; ROOM_STATE_SIZE] {
     v[r::IS_START_ROOM] = b(rs.is_start_room);
     v[r::IS_BOSS_ROOM] = b(rs.is_boss_room);
     v[r::IS_TRIFORCE_ROOM] = b(rs.is_triforce_room);
+    // Round 24: how far the maze's sequence is matched, which nothing else shows (each loop looks like the 1st).
+    if let Some(maze) = zelda::game_map::Maze::at(state.full_location()) {
+        v[r::MAZE_STEP] = (state.peek(zelda::game_map::MAZE_STEP) as f64 / maze.sequence.len() as f64) as f32;
+    }
     v
 }
 
@@ -1197,6 +1222,9 @@ fn link(state: &GameView, mask: &ActionMask, bomb_reserve: u8) -> [f32; LINK_SIZ
     for (i, (d, _)) in DIR_BITS.iter().enumerate() {
         v[l::CLIP_USABLE + i] = b(zelda::Action::new(ActionKind::Clip, *d, 0).is_ok_and(|a| mask.is_allowed(&a)));
     }
+    v[l::RECORDER_USABLE] = b(mask.kind[ActionKind::Recorder.index()]);
+    v[l::FOOD_USABLE] = b(mask.kind[ActionKind::Food.index()]);
+    v[l::CANDLE_USABLE] = b(mask.kind[ActionKind::Candle.index()]);
     v
 }
 
@@ -1223,6 +1251,7 @@ mod tests {
             (r::BLOCK_PUSH_COMPLETE, "block_push_complete_0"),
             (r::ENEMIES_REMAINING, "enemies_remaining"),
             (r::IS_TRIFORCE_ROOM, "is_triforce_room"),
+            (r::MAZE_STEP, "maze_step"),
         ] {
             assert_eq!(n.room_state[offset], name);
         }
@@ -1238,11 +1267,16 @@ mod tests {
             (l::BOMB_USABLE, "bomb_usable"),
             (l::FAIRY_NEXT, "fairy_next"),
             (l::CLIP_USABLE, "clip_usable_N"),
+            (l::RECORDER_USABLE, "recorder_usable"),
+            (l::CANDLE_USABLE, "candle_usable"),
         ] {
             assert_eq!(n.link[offset], name);
         }
         assert_eq!(n.entity[e::IMMUNE], "immune_sword");
         assert_eq!(n.entity[e::IS_TILE_OBJECT], "is_tile_object");
+        assert_eq!(n.history[h::KIND + 7], "kind_CLIP");
+        assert_eq!(n.history[h::KIND + 8], "kind_RECORDER");
+        assert_eq!(n.history[h::DIR - 1], "kind_CANDLE");
         assert_eq!(n.history[h::DIR], "dir_N");
         assert_eq!(n.history[h::INTERRUPT], "interrupt_damage");
         assert_eq!(n.history[h::ENTERED_FROM], "entered_from_N");

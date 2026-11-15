@@ -129,6 +129,14 @@ pub struct RoomExit {
     /// edge, Left there changes the room), and only on the `span` rows, the ones whose arrival in the room to the W
     /// lets Link walk on (round 22: 0x75 into 0x74). The room-to-room search never takes it; a route step may.
     pub wrap: bool,
+    /// `wrap_in: [lo, hi]` (round 24; an overworld W or E exit): the side of the room this exit is on is reached
+    /// from the other side only by the screen wrap toward it, on Link's tile rows `lo..=hi` (0x55's W third, cut off
+    /// by the river: `CLIP E` from the dock side on rows Y `$85`/`$8D`, then W). The path search knows that wrap as a
+    /// jump with clips (`crate::clips::skip_jumps`); the room-to-room search takes the exit as any other.
+    pub wrap_in: Option<(i32, i32)>,
+    /// `shutter: true` (a dungeon door): this side of the doorway is a shutter (door type 7), shut on entry and
+    /// opened by the room's `trigger`.  For display (`zelda-map.py`); nothing plays by it.
+    pub shutter: bool,
 }
 
 /// A game.yaml room.
@@ -164,6 +172,11 @@ pub struct GameRoom {
     pub push_block_opens: Option<Direction>,
     /// The room's maze ([`MAZES`]; game.yaml `maze:` must describe it).
     pub maze: Option<&'static Maze>,
+    /// `trigger:` the room's secret trigger (attr F & 7: `kill-all`, `kill-all-item`, `push-block`, ...).  For
+    /// display; the game's own state decides what opens.
+    pub trigger: Option<String>,
+    /// `dark: true` (attr E bit 7): black without a candle; the tiles are the same.  For display.
+    pub dark: bool,
 }
 
 /// A `[col, row]` game.yaml tile (absent: None; anything but two integers: an error naming `what`).
@@ -241,16 +254,16 @@ const ROOM_KEYS: [&str; 22] = [
     "stairs",
     "dark",
 ];
-const EXIT_KEYS: [&str; 6] = ["level", "location", "in_cave", "locked", "span", "wrap"];
+const EXIT_KEYS: [&str; 8] = ["level", "location", "in_cave", "locked", "shutter", "span", "wrap", "wrap_in"];
 const RAFT_EXIT_KEYS: [&str; 3] = ["level", "location", "dock"];
 const EXIT_NAMES: [&str; 5] = ["N", "S", "E", "W", "cave"];
 const STEP_KEYS: [&str; 11] = [
     "level", "room", "in_cave", "specialist", "entry", "exit", "waypoint", "retreat", "treasure", "bomb_reserve", "note",
 ];
 const STEP_ENTRIES: [&str; 6] = ["start", "N", "S", "E", "W", "cave"];
-/// `maze` ([`MAZE_EXIT`]) parses so `from_yaml` can say why a route may not take it.
+/// `maze` ([`MAZE_EXIT`]): a maze room left by its sequence, into the maze's destination.
 const STEP_EXITS: [&str; 8] = ["N", "S", "E", "W", "cave", "triforce", "terminal", MAZE_EXIT];
-const WAYPOINTS: [&str; 5] = ["heart", "rupees", "bow", "raft", "ladder"];
+const WAYPOINTS: [&str; 6] = ["heart", "rupees", "bow", "raft", "ladder", "recorder"];
 const DIRECTIONS: [&str; 4] = ["N", "S", "E", "W"];
 
 impl GameRoom {
@@ -268,6 +281,9 @@ pub enum TreasureRule {
     Take,
     /// `treasure: skip`: leave it (Dungeon 3's 0x69: pass its eight Darknuts to the stairs; 0x5b's first visit).
     Skip,
+    /// `treasure: refuse`: leave it, and taking it costs (`env` critic `penalty-refused-treasure`): Dungeon 5's 0x65
+    /// westbound, whose Gibdo carries the 4 bombs the route takes on the way back (the owner, Nov 14).
+    Refuse,
     /// `treasure: {if_bombs_below: N}`: take it only while Link holds fewer than N bombs, read live (no route step
     /// uses it since round 23: at Dungeon 3's 0x5b a bomb spent at N left N - 1 and turned the walk to the wall into a
     /// fight beside an opened wall; decisions 2026-11-14).
@@ -282,7 +298,7 @@ impl TreasureRule {
     pub fn wants(self, bombs: i32) -> bool {
         match self {
             TreasureRule::Take => true,
-            TreasureRule::Skip => false,
+            TreasureRule::Skip | TreasureRule::Refuse => false,
             TreasureRule::Clear => true,
             TreasureRule::IfBombsBelow(n) => bombs < i32::from(n),
         }
@@ -293,6 +309,7 @@ impl TreasureRule {
         match self {
             TreasureRule::Take => None,
             TreasureRule::Skip => Some("skip".into()),
+            TreasureRule::Refuse => Some("refuse".into()),
             TreasureRule::Clear => Some("clear".into()),
             TreasureRule::IfBombsBelow(n) => Some(format!("if_bombs_below: {n}")),
         }
@@ -306,15 +323,16 @@ impl TreasureRule {
             return match text {
                 "take" => Ok(TreasureRule::Take),
                 "skip" => Ok(TreasureRule::Skip),
+                "refuse" => Ok(TreasureRule::Refuse),
                 "clear" => Ok(TreasureRule::Clear),
-                _ => err(format!("treasure: {text:?} (take, skip, clear or {{if_bombs_below: N}})")),
+                _ => err(format!("treasure: {text:?} (take, skip, refuse, clear or {{if_bombs_below: N}})")),
             };
         }
         match get(v, "if_bombs_below") {
             Some(n) if v.as_mapping().is_some_and(|m| m.len() == 1) => {
                 Ok(TreasureRule::IfBombsBelow(as_u8(n, "treasure: if_bombs_below")?))
             }
-            _ => err(format!("treasure: {v:?} (take, skip, clear or {{if_bombs_below: N}})")),
+            _ => err(format!("treasure: {v:?} (take, skip, refuse, clear or {{if_bombs_below: N}})")),
         }
     }
 }
@@ -436,6 +454,8 @@ pub struct GameMap {
     pub routes: IndexMap<String, Vec<RouteStep>>,
     /// Each route's `stretch:` blocks (round 22), in route order.
     pub stretches: HashMap<String, Vec<Stretch>>,
+    /// Each route's step visits ([`route_visits`]): which visit to its room, entered from its side, a step is.
+    pub visits: HashMap<String, Vec<u32>>,
     /// routes.yaml `alternates`, in file order.
     pub alternates: Vec<Alternate>,
     /// Per (route, clips switch): the ranks of the steps on that way.
@@ -651,6 +671,28 @@ pub fn stretches_of(steps: &[RouteStep]) -> Vec<Stretch> {
     out
 }
 
+/// Each step's visit: which visit of the route to the step's room, entered from the step's side, it is (1 the first).
+/// Start-state names spell a later visit (`docs/architecture.md` "Start states"), so the route enters a room the same
+/// way more than once with each visit's own states.  A visit counts the earlier steps entering the room from that
+/// side, except the other way of the step's own stretch (its `parts` step is the same visit on the other way) and a
+/// step right after one entering the room the same way (another target of the same visit: clips-gauntlet).
+pub fn route_visits(steps: &[RouteStep]) -> Vec<u32> {
+    let stretches = stretches_of(steps);
+    (0..steps.len()).map(|i| visit_at(steps, &stretches, i, &steps[i])).collect()
+}
+
+/// The visit `step` is at `index` of `steps` ([`route_visits`]): `step` is the route's step there, or an alternate
+/// standing in for it.
+pub fn visit_at(steps: &[RouteStep], stretches: &[Stretch], index: usize, step: &RouteStep) -> u32 {
+    let same = |s: &RouteStep| s.location() == step.location() && s.entry == step.entry;
+    let begins = |j: usize| j == 0 || !same(&steps[j - 1]);
+    let other_way = |j: usize| {
+        stretches.iter().any(|s| matches!((s.way_of(index), s.way_of(j)), (Some(a), Some(b)) if a != b))
+    };
+    let earlier = (0..index).filter(|&j| same(&steps[j]) && begins(j) && !other_way(j)).count();
+    (earlier + usize::from(begins(index))).max(1) as u32
+}
+
 fn parse_routes(text: &str) -> Result<(Routes, Vec<Alternate>), MapError> {
     let data: Value =
         serde_yaml_ng::from_str(text).map_err(|e| MapError(format!("routes.yaml: {e}")))?;
@@ -732,6 +774,12 @@ fn parse_rooms(text: &str) -> Result<IndexMap<MapLocation, GameRoom>, MapError> 
                         "{exit_what}: wrap needs an overworld room's W exit with a span (the rows the wrap exit is safe on)"
                     ));
                 }
+                let wrap_in = get(dest, "wrap_in").map(|s| pair(s, &format!("{exit_what}: wrap_in"))).transpose()?;
+                if wrap_in.is_some() && (level != 0 || loc.in_cave || !matches!(dir.as_str(), "W" | "E") || wrap) {
+                    return err(format!(
+                        "{exit_what}: wrap_in needs an overworld room's W or E exit that isn't a wrap exit"
+                    ));
+                }
                 exits.insert(
                     dir.clone(),
                     RoomExit {
@@ -743,6 +791,8 @@ fn parse_rooms(text: &str) -> Result<IndexMap<MapLocation, GameRoom>, MapError> 
                         raft: false,
                         dock: None,
                         wrap,
+                        wrap_in,
+                        shutter: flag(dest, "shutter", &exit_what)?,
                     },
                 );
             }
@@ -778,6 +828,8 @@ fn parse_rooms(text: &str) -> Result<IndexMap<MapLocation, GameRoom>, MapError> 
                         raft: true,
                         dock: tile(get(dest, "dock"), &format!("{exit_what}: dock"))?,
                         wrap: false,
+                        wrap_in: None,
+                        shutter: false,
                     },
                 );
             }
@@ -829,6 +881,8 @@ fn parse_rooms(text: &str) -> Result<IndexMap<MapLocation, GameRoom>, MapError> 
                     raft: false,
                     dock: None,
                     wrap: false,
+                    wrap_in: None,
+                    shutter: false,
                 },
             );
         }
@@ -873,6 +927,8 @@ fn parse_rooms(text: &str) -> Result<IndexMap<MapLocation, GameRoom>, MapError> 
             },
             push_block_opens,
             maze,
+            trigger: opt_string(entry, "trigger", &what)?,
+            dark: flag(entry, "dark", &what)?,
         };
         // Unknown keys last: a missing required block (`maze:`) gets its own message first.
         check_keys(entry, &ROOM_KEYS, &what)?;
@@ -968,15 +1024,19 @@ impl GameMap {
             if step.exit == "triforce" && room.treasure.as_deref() != Some("triforce") {
                 return err(format!("{at}: exit triforce, but the room's treasure is {:?}", room.treasure));
             }
-            let Some(maze) = room.maze else {
+            // A maze room is left by its free edge or by its sequence (`exit: maze`); its other edges only loop back.
+            let maze = room.maze;
+            if step.exit == MAZE_EXIT && maze.is_none() {
+                return err(format!("{at}: exit maze, but the room is no maze (asm:Maze_CheckStep: 0x1b, 0x61)"));
+            }
+            let Some(maze) = maze else {
                 continue;
             };
-            let loops = Direction::from_exit(&step.exit).is_some_and(|d| d != maze.free);
-            if step.exit == MAZE_EXIT || loops {
+            if Direction::from_exit(&step.exit).is_some_and(|d| d != maze.free) {
                 return err(format!(
-                    "routes.yaml: {route}: a step leaves the maze {} through {:?}; routes through a maze's sequence \
-                     are unsupported (the envs don't handle a room visit that loops back into itself)",
-                    maze.room, step.exit
+                    "routes.yaml: {route}: a step leaves the maze {} through {:?}, an edge that loops back into it; \
+                     the way out is `exit: maze` (the sequence {:?} into {}) or the free edge {:?}",
+                    maze.room, step.exit, maze.sequence, maze.destination, maze.free
                 ));
             }
         }
@@ -985,10 +1045,12 @@ impl GameMap {
         for (route, list) in &stretches {
             check_stretch_ways(route, &routes[route], list, &rooms)?;
         }
+        let visits = routes.iter().map(|(name, steps)| (name.clone(), route_visits(steps))).collect();
         let mut map = GameMap {
             rooms,
             routes,
             stretches,
+            visits,
             alternates,
             route_ranks: HashMap::new(),
         };
@@ -1398,7 +1460,8 @@ mod tests {
             set(&[loc(1, 0x44), loc(1, 0x23), loc(2, 0x5e), loc(2, 0x1e)])
         );
         assert_eq!(map.rooms_for_specialist("wallmaster"), vec![loc(1, 0x45)]);
-        assert_eq!(map.get(loc(0, 0x0c)).unwrap().specialist, None);
+        assert_eq!(map.get(loc(0, 0x00)).unwrap().specialist, None);
+        assert_eq!(map.get(loc(0, 0x0c)).unwrap().specialist.as_deref(), Some("ow-tektite"), "the leg (round 24)");
     }
 
     #[test]
@@ -1417,7 +1480,9 @@ mod tests {
                 loc(3, 0x4d),
                 loc(3, 0x5b),
                 loc(4, 0x11),
-                loc(4, 0x21)
+                loc(4, 0x21),
+                loc(5, 0x65),
+                loc(5, 0x66)
             ]
         );
         assert!(!map.requires_bombs(loc(9, 0x7f)));
@@ -1451,8 +1516,9 @@ mod tests {
     }
 
     /// d2first: game start, D2 (its triforce), the 0x2c heart cave (a `heart` waypoint after D2, before D1), the
-    /// white sword at 0x0a, D1 (the bow cellar) to its triforce, Dungeon 3 (the raft cellar) to its triforce, then by
-    /// raft to Dungeon 4 (the ladder cellar) ending on its triforce.  Every step leaves through an exit game.yaml has
+    /// white sword at 0x0a, D1 (the bow cellar) to its triforce, Dungeon 3 (the raft cellar) to its triforce, by raft
+    /// to Dungeon 4 (the ladder cellar) to its triforce, then (round 24) the leg (0x2f's heart cave, 0x0f's rupees)
+    /// and Dungeon 5 (the recorder cellar) ending on its triforce.  Every step leaves through an exit game.yaml has
     /// (caves and triforces aside), into the next step's room; a triforce warps Link out to its level's entrance.
     #[test]
     fn d2first_route_connects() {
@@ -1460,9 +1526,9 @@ mod tests {
         let steps = &map.routes["d2first"];
         assert_eq!((steps[0].entry.as_str(), steps[0].location()), ("start", START));
         let last = steps.last().unwrap();
-        assert_eq!((last.location(), last.exit.as_str()), (loc(4, 0x03), "triforce"));
+        assert_eq!((last.location(), last.exit.as_str()), (loc(5, 0x14), "triforce"));
         let triforces: Vec<u8> = steps.iter().filter(|s| s.exit == "triforce").map(|s| s.level).collect();
-        assert_eq!(triforces, [2, 1, 3, 4]);
+        assert_eq!(triforces, [2, 1, 3, 4, 5]);
         // Each way is a walk: consecutive steps on the way of the clips switch lead into each other.
         for clips in [true, false] {
             let way: Vec<&RouteStep> = map.way_steps(DEFAULT_ROUTE, clips).map(|(_, s)| s).collect();
@@ -1473,6 +1539,7 @@ mod tests {
                         2 => 0x3c,
                         1 => 0x37,
                         3 => 0x74,
+                        4 => 0x45,
                         level => panic!("no step after the level {level} triforce"),
                     };
                     assert_eq!((next.location(), next.entry.as_str()), (loc(0, entrance), "cave"));
@@ -1493,7 +1560,10 @@ mod tests {
                 (L::new(1, 0x7f, true), "bow"),
                 (L::new(0, 0x67, true), "rupees"),
                 (L::new(3, 0x0f, true), "raft"),
-                (L::new(4, 0x60, true), "ladder")
+                (L::new(4, 0x60, true), "ladder"),
+                (L::new(0, 0x2f, true), "heart"),
+                (L::new(0, 0x0f, true), "rupees"),
+                (L::new(5, 0x04, true), "recorder")
             ]
         );
         assert!(!steps.iter().any(|s| s.location() == loc(0, 0x39) || s.location() == loc(2, 0x4f)));
@@ -1503,7 +1573,8 @@ mod tests {
             (retreats[0].location(), retreats[0].exit.as_str(), retreats[0].retreat.as_deref()),
             (loc(0, 0x0a), "cave", Some("S"))
         );
-        // 0x5b's last pass (W) takes its bombs whatever Link holds (round 23; decisions 2026-11-14).
+        // 0x5b's last pass (W) takes its bombs whatever Link holds (round 23; decisions 2026-11-14); Dungeon 5's
+        // crossed rooms skip their items, 0x66 on entry too, and 0x65 refuses its bombs westbound (round 24).
         let rules: Vec<_> = steps
             .iter()
             .filter(|s| s.treasure != TreasureRule::Take)
@@ -1516,23 +1587,41 @@ mod tests {
                 (loc(3, 0x5b), "S", TreasureRule::Skip),
                 (loc(3, 0x69), "N", TreasureRule::Skip),
                 (loc(3, 0x69), "cave", TreasureRule::Skip),
+                (loc(5, 0x66), "S", TreasureRule::Skip),
+                (loc(5, 0x65), "E", TreasureRule::Refuse),
+                (loc(5, 0x56), "S", TreasureRule::Skip),
+                (loc(5, 0x57), "W", TreasureRule::Skip),
+                (loc(5, 0x47), "S", TreasureRule::Skip),
+                (loc(5, 0x37), "S", TreasureRule::Skip),
+                (loc(5, 0x26), "E", TreasureRule::Skip),
             ]
         );
         let reserves: Vec<_> = steps.iter().filter_map(|s| Some((s.location(), s.bomb_reserve?))).collect();
         assert_eq!(
             reserves,
-            [(L::new(3, 0x7c, false), 6), (L::new(4, 0x71, false), 2)],
+            [
+                (L::new(3, 0x7c, false), 6),
+                (L::new(4, 0x71, false), 2),
+                (L::new(0, 0x45, false), 2),
+                (L::new(5, 0x76, false), 8),
+                (L::new(5, 0x05, false), 0),
+                (L::new(5, 0x05, false), 8),
+                (L::new(5, 0x24, false), 0),
+            ],
             "Dungeon 3 keeps 6 bombs from its entrance (round 22: two walls and a spare each, two for Manhandla), \
-             Dungeon 4 2 (its two bomb walls)"
+             Dungeon 4 2 (its two bomb walls), the leg 2 (Dungeon 5's two walls), Dungeon 5 8 but in the Olive \
+             Garden's first visit and on Digdogger (round 24)"
         );
     }
 
-    /// routes.yaml `treasure:` parses `skip`, `take`, `clear` and `{if_bombs_below: N}`; anything else is a load error.
+    /// routes.yaml `treasure:` parses `skip`, `refuse`, `take`, `clear` and `{if_bombs_below: N}`; anything else is a
+    /// load error.
     #[test]
     fn treasure_rules_parse_and_reject_typos() {
         let route = |rule: &str| format!("r:\n- {{level: 3, room: '0x5b', entry: S, exit: W, treasure: {rule}}}\n");
         let rule = |text: &str| GameMap::from_yaml(GAME_YAML, &route(text)).map(|m| m.routes["r"][0].treasure);
         assert_eq!(rule("skip").unwrap(), TreasureRule::Skip);
+        assert_eq!(rule("refuse").unwrap(), TreasureRule::Refuse);
         assert_eq!(rule("take").unwrap(), TreasureRule::Take);
         assert_eq!(rule("clear").unwrap(), TreasureRule::Clear);
         assert_eq!(rule("{if_bombs_below: 4}").unwrap(), TreasureRule::IfBombsBelow(4));
@@ -1543,6 +1632,7 @@ mod tests {
         let wants = |r: TreasureRule| [0, 3, 4, 8].map(|bombs| r.wants(bombs));
         assert_eq!(wants(TreasureRule::Take), [true; 4]);
         assert_eq!(wants(TreasureRule::Skip), [false; 4]);
+        assert_eq!(wants(TreasureRule::Refuse), [false; 4]);
         assert_eq!(wants(TreasureRule::Clear), [true; 4]);
         assert_eq!(wants(TreasureRule::IfBombsBelow(4)), [true, true, false, false]);
     }
@@ -1634,7 +1724,9 @@ mod tests {
                 .map(|r| r.location)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(set(&locs("triforce")), set(&[D1_TRIFORCE, loc(2, 0x0d), loc(3, 0x3d), loc(4, 0x03)]));
+        // One triforce room per level 1-8 (level 9 holds the Triforce of Power).
+        let pieces = [D1_TRIFORCE, loc(2, 0x0d), loc(3, 0x3d), loc(4, 0x03), loc(5, 0x14), loc(6, 0x0c), loc(7, 0x2b), loc(8, 0x2c)];
+        assert_eq!(set(&locs("triforce")), set(&pieces));
         assert_eq!(locs("ladder"), vec![L::new(4, 0x60, true)]);
         assert_eq!(locs("wood-sword"), vec![L::new(0, 0x77, true)]);
         assert_eq!(locs("white-sword"), vec![L::new(0, 0x0a, true)]);
@@ -1707,18 +1799,21 @@ mod tests {
         assert!(with_key == set(&[loc(1, 0x63)]) && !without.contains(&loc(1, 0x63)));
     }
 
-    /// Only the route's rooms (the bow detour included), the alternate and the rooms that left the route in round 22
-    /// (0x56, 0x57 and 3:0x4b, still tagged so a chain that strays into them has a model) have a specialist; the
-    /// experiment route `clips-gauntlet` (round 21) crosses rooms of the default route only.
+    /// Only the routes' played rooms (the bow detour included; a `terminal` step's room is only entered), the alternate
+    /// and 3:0x4b (off the route since round 22, still tagged so a chain that strays into it has a model) have a
+    /// specialist; the experiment route `clips-gauntlet` (round 21) crosses rooms of the default route only.
     #[test]
     fn only_route_rooms_are_tagged() {
         let map = GameMap::builtin();
         assert_eq!(map.routes.keys().collect::<Vec<_>>(), [DEFAULT_ROUTE, "clips-gauntlet"]);
-        let mut route: BTreeSet<L> = map.routes.values().flatten().map(RouteStep::location).collect();
+        let played = map.routes.values().flatten().filter(|s| s.exit != "terminal");
+        let mut route: BTreeSet<L> = played.map(RouteStep::location).collect();
         route.extend(map.alternates.iter().flat_map(|a| a.with.iter().map(RouteStep::location)));
         assert!(route.contains(&L::new(1, 0x7f, true)) && route.contains(&loc(1, 0x22)));
+        // 0x56 and 0x57 (strays since round 22) are on the coast stretch's plain way since round 24.
+        assert!(route.contains(&loc(0, 0x56)) && route.contains(&loc(0, 0x57)));
         let tagged: BTreeSet<L> = map.rooms().values().filter(|r| r.specialist.is_some()).map(|r| r.location).collect();
-        let strays: BTreeSet<L> = [loc(0, 0x56), loc(0, 0x57), loc(3, 0x4b)].into();
+        let strays: BTreeSet<L> = [loc(3, 0x4b)].into();
         assert!(route.is_disjoint(&strays));
         assert_eq!(tagged, route.union(&strays).copied().collect());
         // Beyond the route's own rooms: only the alternate (4:0x20 is on the D4 stretch's plain way since round 22).
@@ -1814,7 +1909,8 @@ mod tests {
         assert_eq!(map.find_path(loc(0, 0x1b), loc(0, 0x0b)), Some(vec![loc(0, 0x1b), loc(0, 0x0b)]));
     }
 
-    /// game.yaml's `maze:` blocks must match the game, and a route may not leave through a maze's sequence.
+    /// game.yaml's `maze:` blocks must match the game; a route leaves a maze by `exit: maze` (its sequence) or its
+    /// free edge, never by an edge that loops back, and only a maze room has `exit: maze`.
     #[test]
     fn maze_yaml_and_routes_are_checked() {
         let wrong = GAME_YAML.replacen("sequence: [N, W, S, W]", "sequence: [N, W, S, S]", 1);
@@ -1823,14 +1919,29 @@ mod tests {
         let missing = GAME_YAML.replacen("  maze:  # asm:Maze_CheckStep asm:Maze_LostWoodsDirs", "  maze_unused:  #", 1);
         let e = GameMap::from_yaml(&missing, ROUTES_YAML).unwrap_err().0;
         assert!(e.contains("needs its game.yaml `maze:` block"), "{e}");
-        let through = ROUTES_YAML.replacen(
-            "- {level: 0, room: '0x1b', specialist: ow-start, entry: E, exit: W}",
-            "- {level: 0, room: '0x1b', specialist: ow-start, entry: E, exit: maze}",
+        let step = "- {level: 0, room: '0x1b', specialist: ow-start, entry: E, exit: W}";
+        let with_exit = |exit: &str| {
+            let routes = ROUTES_YAML.replacen(step, &step.replace("exit: W", &format!("exit: {exit}")), 1);
+            assert_ne!(routes, ROUTES_YAML);
+            GameMap::from_yaml(GAME_YAML, &routes)
+        };
+        assert!(with_exit("maze").is_ok());
+        let e = with_exit("N").unwrap_err().0;
+        assert!(e.contains("loops back into it") && e.contains("`exit: maze`"), "{e}");
+        let not_a_maze = ROUTES_YAML.replacen(
+            "- {level: 0, room: '0x1c', specialist: ow-start, entry: S, exit: W}",
+            "- {level: 0, room: '0x1c', specialist: ow-start, entry: S, exit: maze}",
             1,
         );
-        assert_ne!(through, ROUTES_YAML);
-        let e = GameMap::from_yaml(GAME_YAML, &through).unwrap_err().0;
-        assert!(e.contains("unsupported"), "{e}");
+        let e = GameMap::from_yaml(GAME_YAML, &not_a_maze).unwrap_err().0;
+        assert!(e.contains("the room is no maze"), "{e}");
+        // d2first's mountain stretch (plain way, round 24) leaves 0x1b by the sequence into 0x0b, entered from S.
+        let map = GameMap::builtin();
+        let steps = &map.routes[DEFAULT_ROUTE];
+        let i = steps.iter().position(|s| s.exit == MAZE_EXIT).expect("the maze step");
+        assert_eq!((steps[i].location(), steps[i].entry.as_str()), (loc(0, 0x1b), "E"));
+        assert_eq!((steps[i + 1].location(), steps[i + 1].entry.as_str()), (loc(0, 0x0b), "S"));
+        assert_eq!(map.get(loc(0, 0x1b)).unwrap().exits[MAZE_EXIT].destination, steps[i + 1].location());
     }
 
     /// F030: every non-maze N/S/E/W exit leads to a room that exists and has the opposite exit back, with the same
@@ -1946,7 +2057,8 @@ mod tests {
         assert!(e.contains("listed twice"), "{e}");
     }
 
-    /// Every overworld room is mapped; edge exits lead to the neighbouring room (a maze's loops to itself); each
+    /// Every overworld room is mapped; edge exits lead to the neighbouring room (a maze's loops to itself; out of
+    /// column 0 W to room id - 1, the last room of the row above: 0x60's wrap exit into 0x5f, `direction_to`); each
     /// dungeon has its entrance cave; 0x1f's gap in the north wall reaches 0x0f.
     #[test]
     fn whole_overworld_is_mapped() {
@@ -2036,7 +2148,8 @@ mod tests {
             assert_eq!(steps, rooms, "clips {on}");
         }
         let stretches = &map.stretches[DEFAULT_ROUTE];
-        assert_eq!(stretches.len(), 2);
+        let names: Vec<&str> = stretches.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["d3-approach", "d4-island", "coast-heart", "lake-3e", "mountain"]);
         let s = &stretches[1];
         let steps = &map.routes[DEFAULT_ROUTE];
         assert_eq!((s.name.as_str(), s.clips.len(), s.plain.len(), s.plain.end), ("d4-island", 2, 4, s.rejoin));
@@ -2048,7 +2161,7 @@ mod tests {
         assert_eq!(breakfast.push_block, [Direction::N, Direction::S, Direction::E, Direction::W]);
         assert_eq!(breakfast.exits["cave"].destination, L::new(4, 0x60, true));
         assert_eq!(map.get(L::new(4, 0x60, true)).unwrap().treasure.as_deref(), Some("ladder"));
-        assert!(map.rooms().values().filter(|r| r.name.is_some()).count() == 1);
+        assert!(map.rooms().values().filter(|r| r.name.is_some()).count() == 2, "the Breakfast Room, the Olive Garden");
         // The two locked doors the route opens (0x30 E, 0x31 N, whose other side is 0x21 S), the bomb walls into and
         // out of the rupee room, the push-block shutter.
         assert!(room(0x30).exits["E"].locked && room(0x31).exits["N"].locked && room(0x21).exits["S"].locked);
@@ -2139,5 +2252,65 @@ mod tests {
             let error = edit(from, to).unwrap_err().0;
             assert!(error.contains(why), "{error}");
         }
+    }
+
+    /// Visits (start-state names): every step of clips-gauntlet is a first visit (the gauntlet's pairs are two
+    /// targets of one visit); d2first's later visits are the leg to Dungeon 5's (round 24): the coast stretch's plain
+    /// way along row 5 again (0x59-0x5d from W), the lake stretch's clip way N into 0x2d, the plain mountain way
+    /// (0x2c from E, 0x1c from S, 0x1b from E) and Dungeon 5's tunnel cellar on the way back; its stretch `parts`
+    /// are one visit on two ways.  On every route two steps share a room, entry and visit only as the two ways of
+    /// one stretch or as consecutive targets.  A second entry from the same side is visit 2, a step right after it
+    /// entering the same way another target of visit 2; an alternate standing in for a step is numbered there.
+    #[test]
+    fn route_visits_name_each_visit_once() {
+        let map = GameMap::builtin();
+        assert!(map.visits["clips-gauntlet"].iter().all(|&v| v == 1), "{:?}", map.visits["clips-gauntlet"]);
+        let later: Vec<(L, &str, u32)> = map.routes[DEFAULT_ROUTE]
+            .iter()
+            .zip(&map.visits[DEFAULT_ROUTE])
+            .filter(|&(_, &v)| v > 1)
+            .map(|(s, &v)| (s.location(), s.entry.as_str(), v as u32))
+            .collect();
+        let ow = |room: u8, entry| (loc(0, room), entry, 2);
+        assert_eq!(
+            later,
+            [
+                ow(0x59, "W"),
+                ow(0x5a, "W"),
+                ow(0x5b, "W"),
+                ow(0x5c, "W"),
+                ow(0x5d, "W"),
+                ow(0x2d, "S"),
+                ow(0x2c, "E"),
+                ow(0x1c, "S"),
+                ow(0x1b, "E"),
+                (L::new(5, 0x07, true), "S", 2),
+            ]
+        );
+        for (route, steps) in &map.routes {
+            let stretches = &map.stretches[route];
+            let visits = &map.visits[route];
+            for j in 0..steps.len() {
+                for i in 0..j {
+                    let (a, b) = (&steps[i], &steps[j]);
+                    if (a.location(), &a.entry, visits[i]) != (b.location(), &b.entry, visits[j]) {
+                        continue;
+                    }
+                    let ways =
+                        stretches.iter().any(|s| matches!((s.way_of(i), s.way_of(j)), (Some(x), Some(y)) if x != y));
+                    let targets = (i..j).all(|k| (steps[k].location(), &steps[k].entry) == (b.location(), &b.entry));
+                    let what = format!("{} {} visit {}", b.location(), b.entry, visits[j]);
+                    assert!(ways || targets, "{route}: steps {i} and {j} share {what}");
+                }
+            }
+        }
+        let text = "r:\n- {level: 1, room: '0x73', entry: S, exit: W}\n- {level: 1, room: '0x72', entry: E, exit: E}\n\
+                    - {level: 1, room: '0x73', entry: W, exit: N}\n- {level: 1, room: '0x73', entry: S, exit: E}\n\
+                    - {level: 1, room: '0x73', entry: S, exit: W}\n";
+        let routes = GameMap::from_yaml(GAME_YAML, text).unwrap();
+        assert_eq!(routes.visits["r"], [1, 1, 1, 2, 2]);
+        let steps = &routes.routes["r"];
+        assert_eq!(visit_at(steps, &[], 3, &steps[0]), 2, "an alternate for step 3: the second visit");
+        assert_eq!(visit_at(steps, &[], 1, &steps[0]), 1, "right after step 0: another target of the first");
     }
 }

@@ -28,7 +28,7 @@ use crate::rewards::{SUCCESS, Scored, score_step};
 use std::sync::atomic::{AtomicU64, Ordering};
 use crate::start_states::{
     StartStatePool, StartWeights, StateStore, ram_randomization_values,
-    state_entry, state_label, verify_start_room,
+    state_entry, state_label, state_visit, verify_start_room,
 };
 use indexmap::IndexMap;
 use rand::SeedableRng;
@@ -304,6 +304,13 @@ pub struct SpecialistEnv<N: Nes, St: StateStore<N::State>> {
     visits: Option<VisitTracker>,
     /// The decision that chooses the next step, for the visit statistics ([`SpecialistEnv::note_decision`]).
     decision: Option<DecisionNote>,
+    /// Training: `ram_randomization.room_kills` stages partly cleared rooms (`EnvOptions::staged_kills`).
+    staged_kills: bool,
+    /// The kills the last reset banked in its start room (`ram_randomization.room_kills`), 0 if none.
+    pub banked_kills: u8,
+    /// Kills every reset banks, whatever the config draws ([`SpecialistEnv::set_banked_kills`]: exploring a staged
+    /// start).
+    fixed_kills: Option<Vec<((u8, u8), u8)>>,
     pool: Option<StartStatePool>,
     curriculum: Option<SharedCurriculum>,
     critic: GameplayCritic,
@@ -383,6 +390,9 @@ pub struct EnvOptions {
     /// Seed-state weights shared with the other envs of a training pool (prioritized level replay); None or unset =
     /// the start-state pool's own failure-weighted draws.
     pub start_weights: Option<StartWeights>,
+    /// A training env: resets draw the family's `ram_randomization.room_kills` (round 24, staged starts with banked
+    /// kills). Off for evaluation, chains, exploration, state builds and play: they meet the room as the game has it.
+    pub staged_kills: bool,
 }
 
 impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
@@ -433,6 +443,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             left_with: ItemCounts::default(),
             visits: opts.track_visits.then(VisitTracker::default),
             decision: None,
+            staged_kills: opts.staged_kills,
+            banked_kills: 0,
+            fixed_kills: None,
             pool,
             curriculum,
             critic,
@@ -599,13 +612,18 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             },
         };
         let machine = self.store.load(&name)?;
+        // A staged start (training only): the kills banked for the start's pending dungeon room, before its entry.
+        let banked_kills = self.draw_banked_kills();
         let opts = LoadOptions {
             randomize_rng: true,
             fresh_room: self.config.fresh_rooms,
             controllable: self.curriculum_tag.is_some(),
             overrides: Vec::new(),
+            banked_kills,
         };
         let mut state = self.session.load(&machine, &opts, &mut self.rng)?.clone();
+        let here = (state.level(), state.location());
+        self.banked_kills = opts.banked_kills.iter().find(|(at, _)| *at == here && !state.full_location().in_cave).map_or(0, |b| b.1);
         if !self.verified.contains(&name) {
             verify_start_room(
                 &name,
@@ -629,11 +647,13 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 state = self.session.apply_ram(&values).clone();
             }
         }
-        let entry = state_entry(entry_name.as_deref().unwrap_or(&name));
+        let entry_name = entry_name.as_deref().unwrap_or(&name);
+        let (entry, visit) = (state_entry(entry_name), state_visit(entry_name));
         // A start the route enters on one way of a stretch only fixes the switch (4:0x21 from S: the clip way); else
         // `set_clips_allowed`'s, else a draw from the env's generator (`clips: {off_share}`, round 22). A curriculum
         // start keeps it on: its track was explored with the switch on (`explore::explore_config`).
-        let fixed = start_clips(&self.data.map, state.full_location(), entry, self.config.route.as_deref(), &state);
+        let route = self.config.route.as_deref();
+        let fixed = start_clips(&self.data.map, state.full_location(), entry, visit, route, &state);
         self.clips_fixed = fixed;
         self.clips_allowed = match fixed.or(self.clips_plan) {
             Some(on) => on,
@@ -644,8 +664,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             &self.data.map,
             state.full_location(),
             entry,
+            visit,
             &mut self.rng,
-            self.config.route.as_deref(),
+            route,
             &state,
             self.clips_allowed,
         );
@@ -671,6 +692,30 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.begin_episode(name.to_owned())
     }
 
+    /// Every later reset from a pre-entry start into one of these dungeon rooms banks its kills ((level, room),
+    /// kills) before the entry, whatever the config says; None returns to the config's draw. The explorer's staged
+    /// starts (`python -m triforce.explore --room-kills`, round 24): a curriculum track from a partly cleared room.
+    pub fn set_banked_kills(&mut self, kills: Option<Vec<((u8, u8), u8)>>) {
+        self.fixed_kills = kills;
+    }
+
+    /// A reset's staged kills (`ram_randomization.room_kills`, training only, not for a curriculum start): with
+    /// probability `room_kills_share` (absent: always) a count drawn in each listed room's range; empty otherwise
+    /// (and no draw, so families without staged rooms keep their random stream).
+    fn draw_banked_kills(&mut self) -> Vec<((u8, u8), u8)> {
+        if let Some(fixed) = &self.fixed_kills {
+            return fixed.clone();
+        }
+        let spec = &self.config.ram_randomization;
+        if !self.staged_kills || spec.room_kills.is_empty() || self.curriculum_tag.is_some() {
+            return Vec::new();
+        }
+        if spec.room_kills_share.is_some_and(|p| rand::RngExt::random::<f64>(&mut self.rng) >= p) {
+            return Vec::new();
+        }
+        spec.staged_rooms().into_iter().map(|(at, (lo, hi))| (at, rand::RngExt::random_range(&mut self.rng, lo..=hi))).collect()
+    }
+
     /// The session's disabled kinds for Link's state: the config's `items` (bombs by [`crate::config::BombUse`],
     /// with the route's bomb reserve at the step Link plays), and that reserve for the observation; the bomb targets
     /// a `required` family is kept to (`ItemsConfig::bomb_targets`); its `clips:` switch and the run-time one (the
@@ -683,7 +728,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let targets = self.config.items.bomb_targets(&self.data.map, self.session.state(), Some(objective));
         self.session.set_bomb_targets(targets.as_deref());
         self.session.set_clips(self.config.clips.enabled);
-        self.session.set_clips_allowed(self.clips_allowed);
+        // The switch in force: a switch off waits while Link stands stranded without the skips (round 24).
+        let allowed = self.objectives.as_ref().map_or(self.clips_allowed, GameCompletion::clips_allowed);
+        self.session.set_clips_allowed(allowed);
         let vetoed = if self.session.clips_effective() {
             zelda::objectives::wraps_into_wrong_exits(&self.data.map, self.session.state(), objective)
         } else {
@@ -859,7 +906,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         );
         self.left_with = cheats.left_with;
         let taken = self.hearts.taken;
-        self.hearts.update(&HeartView::of(&state), change.frames);
+        self.hearts.follow(&HeartView::of(&state), &change);
         let prev = self.attached.take().expect("episode started");
         let curr = attach(
             self.objectives.as_mut().expect("episode started"),

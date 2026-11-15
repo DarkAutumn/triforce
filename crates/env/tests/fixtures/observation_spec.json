@@ -83,7 +83,8 @@
   "has_compass",
   "is_start_room",
   "is_boss_room",
-  "is_triforce_room"
+  "is_triforce_room",
+  "maze_step"
  ],
  "LINK_FEATURES": [
   "x",
@@ -169,7 +170,10 @@
   "clip_usable_N",
   "clip_usable_S",
   "clip_usable_W",
-  "clip_usable_E"
+  "clip_usable_E",
+  "recorder_usable",
+  "food_usable",
+  "candle_usable"
  ],
  "ENTITY_FEATURES": [
   "presence",
@@ -216,6 +220,9 @@
   "kind_BOOMERANG",
   "kind_ARROW",
   "kind_CLIP",
+  "kind_RECORDER",
+  "kind_FOOD",
+  "kind_CANDLE",
   "dir_N",
   "dir_S",
   "dir_W",
@@ -268,7 +275,7 @@
  "spaces": {
   "action_mask": {
    "shape": [
-    104
+    143
    ],
    "dtype": "bool",
    "low": 0.0,
@@ -302,7 +309,7 @@
   },
   "history": {
    "shape": [
-    35
+    38
    ],
    "dtype": "float32",
    "low": 0.0,
@@ -310,7 +317,7 @@
   },
   "link": {
    "shape": [
-    84
+    87
    ],
    "dtype": "float32",
    "low": -1.0,
@@ -334,7 +341,7 @@
   },
   "room_state": {
    "shape": [
-    84
+    85
    ],
    "dtype": "float32",
    "low": 0.0,

@@ -14,7 +14,6 @@ import difflib
 import hashlib
 import json
 import os
-import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -110,6 +109,11 @@ class Route:
                 rooms = sorted(set(later), key=later.index)
                 raise RunnerError(f"--stop-at {location_text(stop_at)} is not a room of route '{name}' after the start "
                                   f"step; rooms: {[location_text(MapLocation(*room)) for room in rooms]}")
+            way = 'clips' if clips else 'plain'
+            if clips_off_from is None and (stop_at.level, stop_at.value, stop_at.in_cave) not in [
+                    (s['level'], s['room'], s['in_cave']) for s in steps[start + 1:] if s['way'] in (None, way)]:
+                raise RunnerError(f"--stop-at {location_text(stop_at)} is not a room of the {way} way of route "
+                                  f"'{name}' after the start step (the run stays on the {way} way)")
         if stop_step is not None and not start < stop_step < len(steps):
             raise RunnerError(f"--stop-at step:{stop_step} is not a step of route '{name}' after the start step "
                               f"{start}; steps: {start + 1}..={len(steps) - 1}")
@@ -143,21 +147,13 @@ def _start_state_path(name: str, states_dir=None) -> Path:
     return Path(states_dir or STATES_DIR) / (name if name.endswith('.state') else f'{name}.state')
 
 
-_STATE_NAME = re.compile(r'^(\d+)_([0-9a-f]{2})(n|s|e|w|c|cave)(?:_h\d+)?_\d+$')
-_STATE_SIDES = {'n': ('N', False), 's': ('S', False), 'e': ('E', False), 'w': ('W', False), 'c': ('cave', False),
-                'cave': ('S', True)}
-
-
 def _start_step(steps: List[dict], label: str) -> int:
-    """The first route step a start state named ``<level>_<room><side>_<chain>`` (or a harvested
-    ``..._h<seed>_<n>``) begins: same room and entry (``start_states::state_entry``); 0 when the name doesn't say."""
-    match = _STATE_NAME.match(label)
-    if match is None:
-        return 0
-    entry, in_cave = _STATE_SIDES[match.group(3)]
-    room = (int(match.group(1)), int(match.group(2), 16), in_cave)
-    return next((s['index'] for s in steps if (s['level'], s['room'], s['in_cave']) == room and s['entry'] == entry),
-                0)
+    """The first route step a start state named ``<level>_<room><side>[_v<visit>]_<chain>`` (or a harvested
+    ``..._h<seed>_<n>``) begins: same room, entry and visit (``_native.state_name``, the env's
+    ``start_states::StateName``); 0 when the name doesn't say."""
+    named = _native.state_name(label)
+    return next((s['index'] for s in steps
+                 if (s['level'], s['room'], s['in_cave'], s['entry'], s['visit']) == named), 0)
 
 
 @dataclass
@@ -232,6 +228,10 @@ class RoomRecord:
     # probability under 1%/5% under the policy), low1_hit/low5_hit/low1_death/low5_death (followed by a hit or death
     # within 4 decisions), surprisal, act_entropy and actions (hex, two digits per decision).  {} in older records.
     decisions: dict = field(default_factory=dict)
+    # Maze loops during the visit (round 24, crates/zelda/src/change.rs MazeLoop): correct ones (the sequence's next
+    # edge, the visit goes on) and wrong ones (each one of the run's wrong exits).  0 in older records.
+    maze_loops: int = 0
+    maze_wrong_loops: int = 0
 
 
 @dataclass

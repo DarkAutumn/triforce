@@ -15,9 +15,9 @@ use zelda::enums::{
     ActionKind, AnimationKind, AnimationState, Direction, MapLocation, SwordKind, Tile, enemy,
 };
 use zelda::game::GameView;
-use zelda::objectives::{Objective, exit_is_correct};
+use zelda::objectives::{FLAG_ITEM_TAKEN, Objective, exit_is_correct};
 use zelda::room::{Target, Wavefront};
-use zelda::room_state::{SecretTrigger, decode_room_state};
+use zelda::room_state::{SecretTrigger, decode_room_state, room_flags};
 use zelda::{Change, GameMap, Var, tables};
 
 pub const BEAM_DISTANCE_THRESHOLD: f32 = 48.0;
@@ -36,6 +36,8 @@ pub const COMBAT_DECAY_RATE: f64 = 0.5;
 pub const REWARD_PROFILES: [&str; 1] = ["default"];
 /// ObjDir of the push block (object slot $B): the direction it was pushed (asm:PushBlock_State0Idle).
 const PUSH_BLOCK_DIRECTION: u16 = 0x98 + 0x0B;
+/// asm:FluteUsedState: 0 until the recorder is played in the room (the game zeroes it on room entry).
+const FLUTE_USED_STATE: u16 = 0x51B;
 
 /// Equipment pickups, in `_EQUIPMENT_ATTRS` order: (name, value). Bombs pay like rupees (a dropped resource); the
 /// cheat ledger's grants happen outside the action's `Change`, so a grant is no pickup.
@@ -162,6 +164,8 @@ pub struct GameplayCritic {
     /// a route step's `retreat` exit then costs no `penalty-wrong-location` either.
     pub neutral_retreat: bool,
     correct_locations: HashSet<MapLocation>,
+    /// The maze steps (room, `MazeStep` after the loop) correct maze loops reached, rewarded like new rooms.
+    correct_loops: HashSet<(MapLocation, u8)>,
     room_combat_counts: HashMap<MapLocation, i32>,
     room_steps: u32,
     stunned_enemies: HashSet<(MapLocation, u8)>,
@@ -178,6 +182,7 @@ impl GameplayCritic {
             boss_ate_bomb_penalty: REWARD_MEDIUM,
             neutral_retreat: true,
             correct_locations: HashSet::new(),
+            correct_loops: HashSet::new(),
             room_combat_counts: HashMap::new(),
             room_steps: 0,
             stunned_enemies: HashSet::new(),
@@ -207,6 +212,7 @@ impl GameplayCritic {
     /// Called at every episode start.
     pub fn clear(&mut self) {
         self.correct_locations.clear();
+        self.correct_loops.clear();
         self.room_combat_counts.clear();
         self.room_steps = 0;
         self.stunned_enemies.clear();
@@ -234,6 +240,7 @@ impl GameplayCritic {
         }
         self.critique_attack(c, rewards);
         self.critique_dodongo(c, rewards);
+        self.critique_recorder(c, rewards);
         self.critique_item_usage(c, rewards);
         self.critique_equipment_pickup(c, rewards);
         self.critique_puzzles(c, rewards);
@@ -262,6 +269,19 @@ impl GameplayCritic {
 
     fn critique_equipment_pickup(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let (prev, curr) = (&c.change.previous, &c.change.state);
+        // A treasure the route step refuses (routes.yaml `treasure: refuse`, Dungeon 5's 0x65 westbound): its pickup
+        // (the room's item-taken flag rising, asm:Item_TryTake) costs instead of paying.
+        let room = curr.full_location();
+        if c.prev_objective.treasure_refused
+            && room == prev.full_location()
+            && room.level > 0
+            && !room.in_cave
+            && room_flags(curr.ram(), room.value) & FLAG_ITEM_TAKEN != 0
+            && room_flags(prev.ram(), room.value) & FLAG_ITEM_TAKEN == 0
+        {
+            rewards.add(Outcome::penalty("penalty-refused-treasure", -REWARD_LARGE));
+            return;
+        }
         for (attr, name, value) in EQUIPMENT {
             // The map and compass are the current level's: walking into a dungeon whose map Link holds is no pickup.
             if matches!(attr, "map" | "compass") && prev.level() != curr.level() {
@@ -468,8 +488,17 @@ impl GameplayCritic {
             } else {
                 rewards.add(Outcome::penalty("penalty-attack-cave", -REWARD_MAXIMUM));
             }
-        } else if !matches!(kind, ActionKind::Move | ActionKind::Wait | ActionKind::Bomb | ActionKind::Clip)
-            && change.enemies_stunned.is_empty()
+        } else if !matches!(
+            kind,
+            // No strike of their own: BOMB and CANDLE hit later (the fire moves for 31 frames), RECORDER and FOOD never.
+            ActionKind::Move
+                | ActionKind::Wait
+                | ActionKind::Bomb
+                | ActionKind::Clip
+                | ActionKind::Recorder
+                | ActionKind::Food
+                | ActionKind::Candle
+        ) && change.enemies_stunned.is_empty()
         {
             rewards.add(Outcome::penalty("penalty-attack-miss", -REWARD_MINIMUM));
         }
@@ -525,8 +554,40 @@ impl GameplayCritic {
         }
     }
 
+    /// Digdogger (round 24): the recorder played where a big Digdogger hasn't heard it (asm:FluteUsedState $51B
+    /// rising from 0; the action mask offers RECORDER only there, `zelda::actions::recorder_wanted`) starts his split
+    /// into the small one, the only form a weapon hurts. Pays `reward-recorder-split` once per room per episode; the
+    /// small one's hits are boss hits (`enemy::BOSS_KINDS`), and the recorder is never an attack miss.
+    fn critique_recorder(&mut self, c: &Critique, rewards: &mut StepRewards) {
+        let change = c.change;
+        let (prev, curr) = (&change.previous, &change.state);
+        let location = curr.full_location();
+        if change.action.kind == ActionKind::Recorder
+            && location == prev.full_location()
+            && prev.peek(FLUTE_USED_STATE) == 0
+            && curr.peek(FLUTE_USED_STATE) != 0
+            && prev.enemies.iter().any(|e| e.is_big_digdogger())
+            && self.puzzles_rewarded.insert((location, "recorder-split".to_owned()))
+        {
+            rewards.add(Outcome::reward("reward-recorder-split", REWARD_LARGE));
+        }
+    }
+
+    /// A correct exit pays `reward-new-location` the first time into a room, else `reward-revisit-location`; a wrong
+    /// one `penalty-wrong-location` (but a neutral retreat). A maze loop is a room transition (round 24): a correct
+    /// one (`MazeLoop::correct`) pays as a new room once per step of the sequence, a wrong one as a wrong exit.
     fn critique_location_change(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
+        if let Some(l) = change.maze_loop() {
+            if !l.correct(&c.prev_objective.next_rooms) {
+                rewards.add(Outcome::penalty("penalty-wrong-location", -REWARD_SMALL));
+            } else if self.correct_loops.insert((l.room, l.step)) {
+                rewards.add(Outcome::reward("reward-new-location", REWARD_MAXIMUM));
+            } else {
+                rewards.add(Outcome::reward("reward-revisit-location", REWARD_TINY));
+            }
+            return;
+        }
         let (prev, curr) = (
             change.previous.full_location(),
             change.state.full_location(),
@@ -547,12 +608,13 @@ impl GameplayCritic {
     }
 
     /// Room stall penalty plus PBRS: F = (d(prev tile) − d(curr tile)) / PBRS_SCALE on the previous state's
-    /// wavefront; MOVE always, other kinds only when Link's tile changed. Not on a step that changes rooms or takes
-    /// damage (no cross-room distances, no credit for a knockback); the step after one pays from where it left Link.
+    /// wavefront; MOVE always, other kinds only when Link's tile changed. Not on a step that enters a room (a maze
+    /// loop too: it puts Link back at the far edge, no fall in potential) or takes damage (no cross-room distances,
+    /// no credit for a knockback); the step after one pays from where it left Link.
     fn critique_movement(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
         let (prev, curr) = (&change.previous, &change.state);
-        if change.health_lost != 0.0 || prev.full_location() != curr.full_location() {
+        if change.health_lost != 0.0 || change.entered_room() {
             self.room_steps = 0;
             return;
         }
