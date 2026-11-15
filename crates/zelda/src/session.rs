@@ -81,6 +81,9 @@ pub struct Session<N: Nes> {
     /// The run-time clips switch (round 22, default on): CLIP is offered only when the family has clips and this is
     /// on ([`Session::clips_effective`]). The env and the chain runner set it; nothing in the game state holds it.
     clips_allowed: bool,
+    /// Round 25 (a family's `clips: {clear_landing: true}`): no CLIP while a monster stands on its landing
+    /// (`crate::clips::landing_occupied`).
+    clear_landing: bool,
     /// Wraps (W/E) the objective says not to offer: their landing leaves the room only through an exit the
     /// objective doesn't count (`crate::objectives::wraps_into_wrong_exits`; the env sets it every step).
     vetoed_wraps: Vec<Direction>,
@@ -113,6 +116,7 @@ impl<N: Nes> Session<N> {
             disabled_kinds: Vec::new(),
             clips: false,
             clips_allowed: true,
+            clear_landing: false,
             vetoed_wraps: Vec::new(),
             bomb_targets: None,
             open_clip: None,
@@ -238,6 +242,16 @@ impl<N: Nes> Session<N> {
     /// CLIP is offered where a skip is available: the family's switch and the run-time switch both on.
     pub fn clips_effective(&self) -> bool {
         self.clips && self.clips_allowed
+    }
+
+    /// Offer a skip only while its landing is clear of monsters (round 25, `crate::clips::landing_occupied`); the
+    /// mask is recomputed when it changes.
+    pub fn set_clear_landing(&mut self, clear: bool) {
+        if self.clear_landing == clear {
+            return;
+        }
+        self.clear_landing = clear;
+        self.refresh_mask();
     }
 
     /// Wraps not to offer (`crate::objectives::wraps_into_wrong_exits`); the mask is recomputed when they change.
@@ -495,7 +509,7 @@ impl<N: Nes> Session<N> {
     fn compute_mask(&self, state: &GameView) -> ActionMask {
         let mut mask = compute_action_mask(state);
         if self.clips_effective() {
-            clips::allow_clips(&mut mask, state, &self.vetoed_wraps);
+            clips::allow_clips(&mut mask, state, &self.vetoed_wraps, self.clear_landing);
         }
         for &kind in &self.disabled_kinds {
             mask.disallow_kind(kind);

@@ -19,7 +19,7 @@ static DATA: LazyLock<Arc<GameData>> = LazyLock::new(common::game_data);
 fn make_env(nes: ZCore, clips: bool) -> Env {
     let mut config = (*DATA.specialists["ow-start"]).clone();
     config.ram_randomization = RamRandomization::default();
-    config.clips = ClipsConfig { enabled: clips, off_share: 0.0 };
+    config.clips = ClipsConfig { enabled: clips, off_share: 0.0, clear_landing: false };
     let opts = EnvOptions { start_state: Some("start".into()), ..Default::default() };
     SpecialistEnv::new(Arc::new(config), DATA.clone(), nes, TfzStore::new(), opts).expect("env")
 }
@@ -86,7 +86,7 @@ fn the_clips_switch_parses() {
         assert_eq!(parsed, want, "{value}");
     }
     let parsed = SpecialistConfig::from_yaml(&base, "test", Some(&DATA.map)).unwrap();
-    assert_eq!(parsed.clips, ClipsConfig { enabled: false, off_share: 0.0 }, "default off");
+    assert_eq!(parsed.clips, ClipsConfig { enabled: false, off_share: 0.0, clear_landing: false }, "default off");
     // The JSON form round-trips (Python's `replace`).
     let json = SpecialistConfig::from_json(parsed.to_json(), Some(&DATA.map)).unwrap();
     assert_eq!(json.clips, parsed.clips);
@@ -136,7 +136,7 @@ fn a_clip_is_counted_and_the_episode_carries_its_target() {
 fn make_room_22_env(nes: ZCore, clips: bool) -> Env {
     let mut config = (*DATA.specialists["trap-room"]).clone();
     config.ram_randomization = RamRandomization::default();
-    config.clips = ClipsConfig { enabled: clips, off_share: 0.0 };
+    config.clips = ClipsConfig { enabled: clips, off_share: 0.0, clear_landing: false };
     let opts = EnvOptions { start_state: Some("1_22e_0".into()), ..Default::default() };
     SpecialistEnv::new(Arc::new(config), DATA.clone(), nes, TfzStore::new(), opts).expect("env")
 }

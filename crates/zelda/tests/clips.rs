@@ -1276,3 +1276,30 @@ fn the_path_search_knows_the_skips() {
     assert!(on.get(tile).unwrap() < off.get(tile).unwrap(), "{:?} vs {:?}", on.get(tile), off.get(tile));
     assert_eq!(first_jump(&s, &on), Some(Direction::N), "{}", describe(&s));
 }
+
+/// Round 25, `clear_landing`: 0x21's ladder clip N from (`$78`, `$8D`) lands on (`$78`, `$55`); with a Gel moved onto
+/// the landing CLIP N is masked for a session with `clear_landing` and still offered without; with the room emptied
+/// it is offered either way.
+#[test]
+fn a_clear_landing_masks_the_clip_while_a_monster_stands_on_it() {
+    let Some(mut s) = session() else { return };
+    let base = in_21(&mut s, 0x78, 0x8D, true);
+    let target = zelda::clips::skip_target(s.state(), Direction::N).expect("the ladder clip N");
+    assert_eq!(target.kind, SkipKind::Ladder);
+    assert_eq!(zelda::clips::landing(s.state(), &target), zelda::Position::new(0x78, 0x55));
+    let clip_n = Action::parse("CLIP N").unwrap();
+    let slot = s.state().enemies.first().expect("a Gel").index as u16;
+    s.nes_mut().poke(0x70 + slot, 0x80);
+    s.nes_mut().poke(0x84 + slot, 0x5D);
+    s.apply_ram(&[]);
+    assert!(zelda::clips::landing_occupied(s.state(), &target), "{}", describe(&s));
+    assert!(s.mask().is_allowed(&clip_n), "offered without clear_landing");
+    s.set_clear_landing(true);
+    assert!(!s.mask().is_allowed(&clip_n), "masked: a Gel on the landing");
+    s.restore(&base);
+    clear_monsters(&mut s);
+    s.set_clear_landing(true);
+    let target = zelda::clips::skip_target(s.state(), Direction::N).unwrap();
+    assert!(!zelda::clips::landing_occupied(s.state(), &target));
+    assert!(s.mask().is_allowed(&clip_n), "a clear landing: offered");
+}

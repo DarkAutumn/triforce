@@ -547,18 +547,22 @@ fn default_no_damage_steps() -> Option<i64> {
 pub const DEFAULT_CLIPS_OFF_SHARE: f64 = 0.5;
 
 /// `clips:` of a specialist (`SpecialistConfig::clips`): `true`/`false` (the YAML 1.1 words as [`de_bool`]) or
-/// `{enabled: BOOL, off_share: SHARE}`. `off_share` defaults to [`DEFAULT_CLIPS_OFF_SHARE`] when enabled, else 0;
-/// it is the probability that an episode whose switch nothing fixes (the start state, `set_clips_allowed`) starts
-/// with it off ([`ClipsConfig::draw`]). A family without clips still follows the switch's way through a stretch.
+/// `{enabled: BOOL, off_share: SHARE, clear_landing: BOOL}`. `off_share` defaults to [`DEFAULT_CLIPS_OFF_SHARE`] when
+/// enabled, else 0; it is the probability that an episode whose switch nothing fixes (the start state,
+/// `set_clips_allowed`) starts with it off ([`ClipsConfig::draw`]). A family without clips still follows the switch's
+/// way through a stretch. `clear_landing` (round 25, default false): CLIP is not offered while a monster stands on
+/// the skip's landing (`zelda::clips::landing_occupied`; Dungeon 4's 0x21, whose Gels gather on the ladder clip's
+/// landing strip).
 #[derive(Clone, Copy, Debug, PartialEq, Default, Serialize)]
 pub struct ClipsConfig {
     pub enabled: bool,
     pub off_share: f64,
+    pub clear_landing: bool,
 }
 
 impl ClipsConfig {
     pub fn new(enabled: bool) -> ClipsConfig {
-        ClipsConfig { enabled, off_share: if enabled { DEFAULT_CLIPS_OFF_SHARE } else { 0.0 } }
+        ClipsConfig { enabled, off_share: if enabled { DEFAULT_CLIPS_OFF_SHARE } else { 0.0 }, clear_landing: false }
     }
 
     /// An episode's switch: off with probability `off_share` (no draw from `rng` at 0 or 1).
@@ -583,6 +587,8 @@ impl<'de> Deserialize<'de> for ClipsConfig {
             enabled: bool,
             #[serde(default)]
             off_share: Option<f64>,
+            #[serde(default, deserialize_with = "de_bool")]
+            clear_landing: bool,
         }
         #[derive(Deserialize)]
         #[serde(untagged)]
@@ -591,11 +597,13 @@ impl<'de> Deserialize<'de> for ClipsConfig {
             Full(Full),
         }
         let raw = Raw::deserialize(d).map_err(|_| {
-            serde::de::Error::custom("expected true/false or {enabled: BOOL, off_share: SHARE in [0, 1]}")
+            serde::de::Error::custom(
+                "expected true/false or {enabled: BOOL, off_share: SHARE in [0, 1], clear_landing: BOOL}",
+            )
         })?;
         match raw {
             Raw::Flag(enabled) => Ok(ClipsConfig::new(enabled)),
-            Raw::Full(Full { enabled, off_share }) => {
+            Raw::Full(Full { enabled, off_share, clear_landing }) => {
                 let mut clips = ClipsConfig::new(enabled);
                 if let Some(share) = off_share {
                     if !(0.0..=1.0).contains(&share) {
@@ -603,6 +611,7 @@ impl<'de> Deserialize<'de> for ClipsConfig {
                     }
                     clips.off_share = share;
                 }
+                clips.clear_landing = clear_landing;
                 Ok(clips)
             }
         }

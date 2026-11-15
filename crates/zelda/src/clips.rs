@@ -340,13 +340,43 @@ pub fn skip_available(state: &GameView, direction: Direction) -> bool {
 
 /// Allows CLIP in every direction a skip is available but `except` (the session does it while a specialist with
 /// `clips: true` has the run-time switch on; `except` are the wraps the objective vetoes,
-/// `crate::objectives::wraps_into_wrong_exits`).
-pub fn allow_clips(mask: &mut ActionMask, state: &GameView, except: &[Direction]) {
+/// `crate::objectives::wraps_into_wrong_exits`). With `clear_landing` (round 25, a family's `clips: {clear_landing:
+/// true}`) not while a monster stands on the skip's landing ([`landing_occupied`]).
+pub fn allow_clips(mask: &mut ActionMask, state: &GameView, except: &[Direction], clear_landing: bool) {
     for d in CARDINALS {
-        if !except.contains(&d) && skip_available(state, d) {
+        if except.contains(&d) {
+            continue;
+        }
+        let Some(target) = skip_target(state, d) else { continue };
+        if !(clear_landing && landing_occupied(state, &target)) {
             mask.allow(ActionKind::Clip, Some(d));
         }
     }
+}
+
+/// A monster closer to the landing than this on both axes (pixels) occupies it ([`landing_occupied`]).
+pub const LANDING_CLEAR: i32 = 24;
+
+/// Where the skip `target` puts Link when its macro is done: Link's across coordinate, and along the heading T passed
+/// by `-end` (X wraps round the screen).
+pub fn landing(state: &GameView, target: &SkipTarget) -> Position {
+    let along = i32::from(target.t) - i32::from(target.end) * sign(target.direction);
+    let (x, y) = (state.link.position.x, state.link.position.y);
+    match target.direction {
+        Direction::W | Direction::E => Position::new(along.rem_euclid(0x100), y),
+        _ => Position::new(x, along),
+    }
+}
+
+/// A live monster (not dying) within [`LANDING_CLEAR`] pixels of the skip's landing on both axes (round 25: in Dungeon
+/// 4's 0x21 the Gels gather on the landing strip above the island, and 41 of the 66 hearts lost there in 295 chain
+/// visits were lost on `CLIP N`; with a monster that near at the decision 47% of clips were hit within 90 frames,
+/// without 14%).
+pub fn landing_occupied(state: &GameView, target: &SkipTarget) -> bool {
+    let at = landing(state, target);
+    state.enemies.iter().any(|e| {
+        !e.is_dying() && (e.position.x - at.x).abs() < LANDING_CLEAR && (e.position.y - at.y).abs() < LANDING_CLEAR
+    })
 }
 
 fn wrap_target(state: &GameView, direction: Direction) -> Option<SkipTarget> {
