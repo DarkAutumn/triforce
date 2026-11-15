@@ -357,8 +357,8 @@ test them, keep what helps, and log everything.
   the same batch again skips what is done (an existing chain output, an evaluation file holding the same
   measurement; `--redo` measures again).
 - **Training and evaluation jobs lower their own priority and wait their turn: you do nothing** (Lee, Nov 13 and
-  Nov 15). `scripts/train_round.py`, `triforce train`, `triforce evaluate`, `triforce eval-chain` and `triforce
-  eval-batch` set their own CPU priority to nice 15 at start (never raised; recorded in the plan and `run.json`;
+  Nov 15). `scripts/train_round.py`, `triforce train`, `triforce evaluate`, `triforce eval-chain`, `triforce
+  eval-batch` and `triforce select-checkpoint` set their own CPU priority to nice 15 at start (never raised; recorded in the plan and `run.json`;
   what they start inherits it), and at most two of them run at once on the machine: a third waits until one ends,
   then they start first come, first served (`triforce/jobs.py`; two at once is a bit faster than one, more is not:
   load averages of 120). A job that has to wait prints `triforce: NAME is paused until resources are available: 2
