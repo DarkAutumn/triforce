@@ -259,6 +259,8 @@ def parse_args(argv=None):
                         help=f"default ${registry.MODELS_DIR_ENV} or <repo>/models")
     parser.add_argument('--save-every', type=int, default=10, help="checkpoint every N iterations (and at the end)")
     parser.add_argument('--learning-rate', type=float, default=PPOConfig.learning_rate)
+    parser.add_argument('--gamma', type=float, default=PPOConfig.gamma,
+                        help="discount per 8 frames (frame-aware GAE); nearer 1 is a longer horizon")
     parser.add_argument('--ent-anneal', type=float, default=PPOConfig.ent_anneal,
                         help="share of the iterations, at the end, over which the entropy bonus falls to 0")
     parser.add_argument('--shaping-anneal', type=int, default=PPOConfig.shaping_anneal,
@@ -580,7 +582,7 @@ def _train(args, specialist: str, run_id: str, root, out_dir: Path, events: Even
     task = TrainTask(config, str(out_dir), start_state=args.start_state, curriculum=curriculum,
                      states_dir=args.states_dir)
 
-    ppo_config = PPOConfig(target_steps=args.steps_per_update, learning_rate=args.learning_rate,
+    ppo_config = PPOConfig(target_steps=args.steps_per_update, learning_rate=args.learning_rate, gamma=args.gamma,
                            ent_anneal=args.ent_anneal, shaping_anneal=args.shaping_anneal,
                            sil_coeff=args.sil_coeff, sil_value_coeff=args.sil_value_coeff,
                            sil_capacity=args.sil_capacity, search=args.search, search_coeff=args.search_coeff,
