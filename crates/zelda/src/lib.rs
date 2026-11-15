@@ -25,6 +25,7 @@ pub mod room;
 pub mod room_entry;
 pub mod room_state;
 pub mod session;
+pub mod spawns;
 pub mod submenu;
 pub mod tables;
 pub mod tiles;

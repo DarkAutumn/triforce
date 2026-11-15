@@ -3,9 +3,9 @@
 
 use crate::config::{RewardConfig, SpecialistConfig};
 use std::sync::Arc;
-use zelda::enums::{Direction, item};
+use zelda::enums::{Direction, Tile, item};
 use zelda::game::GameView;
-use zelda::objectives::{GameCompletion, Objective};
+use zelda::objectives::{GameCompletion, Objective, ObjectiveKind};
 use zelda::room::{Target, Wavefront};
 
 /// A state's objective and PBRS wavefront.
@@ -40,8 +40,9 @@ fn item_targets<'a>(reward: &'a RewardConfig, state: &'a GameView) -> impl Itera
 }
 
 /// The wavefront to `objective`'s `targets` (locked doors count as open while Link holds a key in a dungeon; the
-/// grid-point skips are jumps when the objective's specialist has clips on).
-fn wavefront_to(state: &GameView, objective: &Objective, targets: &[Target]) -> Wavefront {
+/// grid-point skips are jumps when the objective's specialist has clips on; with `reward.spawn_cost` the tiles round
+/// the monsters still on their spawn spots cost that much more, [`spawn_costs`]).
+fn wavefront_to(state: &GameView, objective: &Objective, targets: &[Target], reward: &RewardConfig) -> Wavefront {
     let locked: Vec<Direction> = if state.keys() > 0 && state.level() > 0 {
         [Direction::N, Direction::S, Direction::E, Direction::W]
             .into_iter()
@@ -50,7 +51,23 @@ fn wavefront_to(state: &GameView, objective: &Objective, targets: &[Target]) -> 
     } else {
         Vec::new()
     };
-    state.room().wavefront(targets, &[], &locked, objective.clips)
+    let costs = spawn_costs(objective, reward);
+    state.room().wavefront_with(targets, &[], &locked, objective.clips, &costs)
+}
+
+/// The path-search costs of `objective`'s spawn hazards under `reward.spawn_cost` (round 25): each tile of
+/// [`zelda::spawns::hazard_tiles`] round each monster still on its spawn spot, the cost times the tile's weight (2
+/// where Link would touch it, 1 a tile further). None with the switch off (0) or while the objective is a fight.
+pub fn spawn_costs(objective: &Objective, reward: &RewardConfig) -> Vec<(Tile, u8)> {
+    if reward.spawn_cost == 0 || objective.kind == ObjectiveKind::Fight {
+        return Vec::new();
+    }
+    objective
+        .spawn_hazards
+        .iter()
+        .flat_map(|h| h.tiles())
+        .map(|(t, weight)| (t, weight.saturating_mul(reward.spawn_cost)))
+        .collect()
 }
 
 /// Whether a specialist needs the wavefront: for PBRS or for its `target` observation.
@@ -82,7 +99,7 @@ pub fn attach_objective(
     objective.pbrs_targets.extend(item_targets(reward, state));
     let wavefront = (wavefront && !state.game_over()).then(|| {
         let targets: Vec<Target> = objective.pbrs_targets.iter().copied().collect();
-        Arc::new(wavefront_to(state, &objective, &targets))
+        Arc::new(wavefront_to(state, &objective, &targets, reward))
     });
     Attached {
         objective,
@@ -104,7 +121,7 @@ pub fn target_wavefront(
     targets.extend(item_targets(reward, state));
     targets.sort_unstable();
     targets.dedup();
-    Some(wavefront_to(state, objective, &targets))
+    Some(wavefront_to(state, objective, &targets, reward))
 }
 
 /// Direction bits (E 1, W 2, S 4, N 8) of the sides `objective`'s next rooms lie on from `state`'s room (a maze

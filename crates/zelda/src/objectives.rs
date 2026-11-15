@@ -105,6 +105,9 @@ pub struct Objective {
     /// The route step Link plays here refuses the room's treasure (routes.yaml `treasure: refuse`, Dungeon 5's 0x65
     /// westbound): taking it costs (the env critic's `penalty-refused-treasure`).
     pub treasure_refused: bool,
+    /// The monsters still on the spawn spots the game put them on this visit (round 25, [`crate::spawns`]). A family
+    /// with `reward.spawn_cost` charges the tiles round them in its path search.
+    pub spawn_hazards: Vec<crate::spawns::SpawnHazard>,
 }
 
 /// What Link holds on entering a route step: the triforce pieces earlier steps took (bit `level - 1`), the sword
@@ -392,6 +395,8 @@ pub struct GameCompletion {
     /// 0x60's wrap exit, round 24): it stays on, the clip way holds, until he can walk to an exit
     /// ([`GameCompletion::set_clips_allowed`]).
     off_pending: bool,
+    /// The monsters of Link's room visit still on their spawn spots ([`Objective::spawn_hazards`]).
+    spawns: crate::spawns::SpawnWatch,
 }
 
 impl GameCompletion {
@@ -446,6 +451,7 @@ impl GameCompletion {
             repick: false,
             replan: None,
             off_pending: false,
+            spawns: Default::default(),
         })
     }
 
@@ -737,6 +743,7 @@ impl GameCompletion {
     pub fn objectives(&mut self, prev: Option<&GameView>, state: &GameView) -> Objective {
         let here = state.full_location();
         let entered = prev.is_some_and(|p| p.full_location() != here);
+        let spawn_hazards = self.spawns.update(entered, state);
         // A switch off turned off now, or held until Link can walk to an exit (round 24), or, past a wrap into a room
         // part only the wrap reaches (0x55's river), until the stretch rejoins. On entering a room the step Link plays
         // there is picked first: the hold asks where that step is (0x54's, past the wrap; 0x4f's, the rejoin).
@@ -773,6 +780,7 @@ impl GameCompletion {
                 retreats: BTreeSet::new(),
                 clips: self.clips_effective(),
                 treasure_refused: false,
+                spawn_hazards,
             };
         }
         self.update_exits(state);
@@ -804,6 +812,7 @@ impl GameCompletion {
             treasure_refused: self
                 .current_step(state.full_location())
                 .is_some_and(|s| s.treasure == crate::game_map::TreasureRule::Refuse),
+            spawn_hazards,
         }
     }
 
@@ -1724,6 +1733,7 @@ mod tests {
             retreats: BTreeSet::new(),
             clips: false,
             treasure_refused: false,
+            spawn_hazards: Vec::new(),
         };
         for (row, correct) in [(3, true), (4, true), (15, false), (16, false)] {
             assert_eq!(

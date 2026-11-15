@@ -955,8 +955,8 @@ const TARGET_DIRECTIONS: [Direction; 4] = [Direction::N, Direction::S, Direction
 /// The next step from `tile` down `wavefront` (`legal` by direction index for a walk): the walking neighbour or the
 /// jump (a grid-point skip the search knew, `Wavefront::jumps_from`) whose distance plus its cost is lowest and no
 /// more than `distance` (ties: walks in N, S, W, E order, then jumps): (direction index, tile, distance).  A step's
-/// cost is 1 for a walk or the jump's, plus `onto` of the tile it lands on (game.yaml `path_costs`,
-/// `zelda::room::Room::path_cost`), as the search counted it.
+/// cost is 1 for a walk or the jump's, plus `onto` of the tile it lands on (the extra step cost the search counted:
+/// game.yaml `path_costs` and the spawn hazards, `zelda::room::Wavefront::step_cost`).
 fn descend(
     wavefront: &Wavefront,
     tile: (i32, i32),
@@ -1003,7 +1003,7 @@ fn target_features(state: &GameView, wavefront: Option<&Wavefront>) -> [f32; TAR
         // block is no step), further on the room's tile rule; the wavefront also holds tiles he can't step into.
         // No legal lower step: no direction.
         let room = state.room();
-        let onto = |t: (i32, i32)| room.path_cost(t.0, t.1);
+        let onto = |t: (i32, i32)| wavefront.step_cost(t);
         let step = if tile == start {
             descend(wavefront, tile, d, |i| state.can_link_move(TARGET_DIRECTIONS[i]), onto)
         } else {

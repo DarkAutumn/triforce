@@ -248,6 +248,13 @@ pub struct RewardConfig {
     /// 20 × ((1 − w) + w × hp/max_hp) (better-play §1b; 0.5 is the long-standing formula).
     #[serde(default = "half")]
     pub exit_health_weight: f64,
+    /// Round 25: the extra path-search cost of a step onto a tile round a monster still on the spawn spot the game
+    /// put it on this visit (`zelda::spawns`; twice this where Link would touch it, this on the ring one tile
+    /// further, `zelda::spawns::hazard_tiles`), so PBRS and the `target` observation go round the spawns ahead of an
+    /// entry. 0 (the default): off, the search as before. Not while the objective is a fight (its targets are the
+    /// monsters).
+    #[serde(default)]
+    pub spawn_cost: u8,
 }
 
 impl Default for RewardConfig {
@@ -263,6 +270,7 @@ impl Default for RewardConfig {
             shaping_scale: 1.0,
             frame_penalty: 0.0,
             exit_health_weight: 0.5,
+            spawn_cost: 0,
         }
     }
 }

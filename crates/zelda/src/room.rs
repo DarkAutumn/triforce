@@ -329,10 +329,7 @@ impl Room {
 
     /// The extra cost of a path-search step onto tile (column, row): 0 off screen and without `path_costs`.
     pub fn path_cost(&self, tc: i32, tr: i32) -> i32 {
-        if self.path_cost.is_empty() || !in_bounds(tc, tr) {
-            return 0;
-        }
-        i32::from(self.path_cost[index(tc, tr)])
+        step_cost(&self.path_cost, (tc, tr))
     }
 
     /// Water the ladder is laid over: `$F4` in a dungeon, [`OW_WATER_TILES`] (bar the walkable ones) overworld.
@@ -658,19 +655,49 @@ impl Room {
         locked_doors: &[Direction],
         clips: bool,
     ) -> Wavefront {
+        self.wavefront_with(targets, impassible, locked_doors, clips, &[])
+    }
+
+    /// [`Room::wavefront`] with `extra` step costs on top of the room's `path_costs`: a step onto one of the tiles
+    /// costs its amount more (several entries on a tile add up; round 25, the monsters still at their spawn spots,
+    /// `zelda::objectives::Objective::spawn_hazards`).  Empty: [`Room::wavefront`] exactly.
+    pub fn wavefront_with(
+        &self,
+        targets: &[Target],
+        impassible: &[Tile],
+        locked_doors: &[Direction],
+        clips: bool,
+        extra: &[(Tile, u8)],
+    ) -> Wavefront {
         let jumps = if clips { self.skip_jumps() } else { &[] };
+        let costs = self.step_costs(extra);
         if locked_doors.is_empty() {
-            return self.wavefront_inner(targets, impassible, jumps);
+            return self.wavefront_inner(targets, impassible, jumps, costs);
         }
         let mut room = self.clone();
         for &direction in locked_doors {
             room.add_locked_door_corridor(direction);
             room.exits.lists[exit_slot(direction)] = Some(vec![Self::door_exit_tile(direction)]);
         }
-        room.wavefront_inner(targets, impassible, jumps)
+        room.wavefront_inner(targets, impassible, jumps, costs)
     }
 
-    fn wavefront_inner(&self, targets: &[Target], impassible: &[Tile], jumps: &[Jump]) -> Wavefront {
+    /// The per-tile step costs of a search: the room's `path_costs` plus `extra` (empty when both are).
+    fn step_costs(&self, extra: &[(Tile, u8)]) -> Vec<u8> {
+        if extra.is_empty() {
+            return self.path_cost.clone();
+        }
+        let mut grid = if self.path_cost.is_empty() { vec![0u8; CELLS] } else { self.path_cost.clone() };
+        for &((tc, tr), cost) in extra {
+            if in_bounds(tc, tr) {
+                let cell = &mut grid[index(tc, tr)];
+                *cell = cell.saturating_add(cost);
+            }
+        }
+        grid
+    }
+
+    fn wavefront_inner(&self, targets: &[Target], impassible: &[Tile], jumps: &[Jump], costs: Vec<u8>) -> Wavefront {
         let impassible: HashSet<Tile> = impassible.iter().copied().collect();
         let mut starts: HashSet<Tile> = HashSet::new();
         let mut groups: Vec<(Direction, Vec<Tile>)> = Vec::new();
@@ -703,8 +730,16 @@ impl Room {
             }
         }
         starts.retain(|t| !impassible.contains(t));
-        Wavefront::compute(self, starts, &impassible, jumps)
+        Wavefront::compute(self, starts, &impassible, jumps, costs)
     }
+}
+
+/// The extra cost of a step onto `tile` in a per-tile cost grid (0 off screen or for an empty grid).
+fn step_cost(costs: &[u8], (tc, tr): Tile) -> i32 {
+    if costs.is_empty() || !in_bounds(tc, tr) {
+        return 0;
+    }
+    i32::from(costs[index(tc, tr)])
 }
 
 /// Neighbor deltas and the direction Link at the neighbor moves to reach the source tile.
@@ -722,10 +757,19 @@ pub struct Wavefront {
     offscreen: Vec<Tile>,
     /// The skips the search used (`Room::wavefront` with clips), for walking down it (`Wavefront::jumps_from`).
     jumps: Vec<Jump>,
+    /// The extra cost of a step onto each tile the search counted (the room's `path_costs` and the search's own,
+    /// [`Room::wavefront_with`]); empty: none.
+    costs: Vec<u8>,
 }
 
 impl Wavefront {
-    fn compute(room: &Room, starts: HashSet<Tile>, impassible: &HashSet<Tile>, jumps: &[Jump]) -> Wavefront {
+    fn compute(
+        room: &Room,
+        starts: HashSet<Tile>,
+        impassible: &HashSet<Tile>,
+        jumps: &[Jump],
+        costs: Vec<u8>,
+    ) -> Wavefront {
         let mut grid = vec![-1i32; CELLS];
         let mut offscreen = Vec::new();
         let mut starts: Vec<Tile> = starts.into_iter().collect();
@@ -749,7 +793,7 @@ impl Wavefront {
                 open.then_some((nx, ny))
             })
         };
-        if jumps.is_empty() && room.path_cost.is_empty() {
+        if jumps.is_empty() && costs.is_empty() {
             // Unit steps: breadth first.
             let mut todo: VecDeque<(Tile, i32)> = starts.into_iter().map(|t| (t, 0)).collect();
             while let Some((tile, dist)) = todo.pop_front() {
@@ -758,11 +802,12 @@ impl Wavefront {
                     todo.push_back(((nx, ny), dist + 1));
                 }
             }
-            return Wavefront { grid, offscreen, jumps: Vec::new() };
+            return Wavefront { grid, offscreen, jumps: Vec::new(), costs };
         }
-        // Jumps cost more than a step, and a `path_costs` tile more than a plain one: Dijkstra, a jump relaxing its
-        // start from its end (the search runs from the targets back toward Link, so the step relaxed from `tile` is
-        // Link's step onto it and pays its path cost). `best` holds tentative distances; `grid` the settled ones.
+        // Jumps cost more than a step, and a costed tile (`path_costs`, spawn hazards) more than a plain one:
+        // Dijkstra, a jump relaxing its start from its end (the search runs from the targets back toward Link, so the
+        // step relaxed from `tile` is Link's step onto it and pays its cost). `best` holds tentative distances; `grid`
+        // the settled ones.
         let mut best = vec![i32::MAX; CELLS];
         let mut todo: BinaryHeap<Reverse<(i32, Tile)>> = starts.into_iter().map(|t| Reverse((0, t))).collect();
         let mut by_end: Vec<&Jump> = jumps.iter().filter(|j| in_bounds(j.from.0, j.from.1)).collect();
@@ -776,7 +821,7 @@ impl Wavefront {
                 }
                 grid[i] = dist;
             }
-            let onto = room.path_cost(tile.0, tile.1);
+            let onto = step_cost(&costs, tile);
             let next = neighbours(&grid, tile).into_iter().flatten().map(|t| (t, 1 + onto));
             let first = by_end.partition_point(|j| j.to < tile);
             let jumped = by_end[first..].iter().take_while(|j| j.to == tile).map(|j| (j.from, j.cost + onto));
@@ -789,7 +834,13 @@ impl Wavefront {
                 todo.push(Reverse((dist + cost, (nx, ny))));
             }
         }
-        Wavefront { grid, offscreen, jumps: jumps.to_vec() }
+        Wavefront { grid, offscreen, jumps: jumps.to_vec(), costs }
+    }
+
+    /// The extra cost of a step onto `tile` the search counted (0 off screen and without costs): a walk down the
+    /// wavefront (the `target` observation) takes the step whose distance plus 1 plus this is lowest.
+    pub fn step_cost(&self, tile: Tile) -> i32 {
+        step_cost(&self.costs, tile)
     }
 
     /// The jumps that start on `tile` (skips the search knows; none without clips).
@@ -803,6 +854,7 @@ impl Wavefront {
             grid: vec![-1; CELLS],
             offscreen: Vec::new(),
             jumps: Vec::new(),
+            costs: Vec::new(),
         };
         for ((x, y), d) in distances {
             if in_bounds(x, y) {
