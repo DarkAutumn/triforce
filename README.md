@@ -1,9 +1,9 @@
 # Triforce: a deep learning agent for The Legend of Zelda (NES)
 
 Triforce trains reinforcement learning agents to play *The Legend of Zelda* on the NES. The agents play from the
-start of the game through Dungeon 2, go get the white sword, clear Dungeon 1 and Dungeon 3, and finish on the
-triforce piece at the end of Dungeon 4, with a few detours along the way (a heart container, the bow, the raft, the
-ladder).
+start of the game through Dungeon 2, go get the white sword, clear Dungeons 1, 3 and 4, cross the overworld to the
+mountain (two heart containers, 100 rupees, the Lost Hills), and finish on the triforce piece at the end of Dungeon
+5, with a few detours along the way (heart containers, the bow, the raft, the ladder, the recorder).
 
 ![Six runs by the trained models, played back with play-zelda.py](docs/images/play-zelda.png)
 
@@ -11,7 +11,7 @@ ladder).
 
 - **No pixels.** The networks never see the screen. Every observation is built from the game's RAM: Link, the
   enemies, projectiles and items, the room's tiles, and a pointer to the current objective.
-- **One model per kind of room.** There are 24 specialist PPO models, grouped by the enemies they face (Goriyas,
+- **One model per kind of room.** There are 28 specialist PPO models, grouped by the enemies they face (Goriyas,
   Darknuts, the Moldorm, each boss, and so on). A runner follows a fixed route through the game and hands each
   room to its specialist.
 - **Actions that mean something.** Each action is a short move (eight directions), a sword swing, an item, or a
@@ -25,19 +25,22 @@ ladder).
 
 ## How well it plays
 
-Out of 1,000 runs from the start of the game with the current team (round 22's models, round 23's code and act
-mode `temperature:0.5+relax:16`, `docs/experiments/round23.md` §11), with the speedrunners' clips allowed and with
-them switched off for the whole run:
+Out of 1,000 runs from the start of the game with the current team (round 24's models, act mode
+`temperature:0.5+relax:16`, `docs/experiments/round24.md` §10), with the speedrunners' clips allowed and with them
+switched off for the whole run:
 
 | Link reaches | Clips on | Clips off |
 |---|---:|---:|
-| Dungeon 1 (after Dungeon 2 and the white sword) | 81% | 67% |
-| Dungeon 3 | 64% | 48% |
-| The Dungeon 3 triforce | 34% | 23% |
-| The Dungeon 4 triforce (the end of the route) | 29% | 15% |
+| Dungeon 1 (after Dungeon 2 and the white sword) | 81% | 65% |
+| Dungeon 3 | 67% | 47% |
+| The Dungeon 3 triforce | 42% | 28% |
+| The Dungeon 4 triforce | 33% | 19% |
+| Dungeon 5 | 33% | 18% |
+| The Dungeon 5 triforce (the end of the route) | 5% | 0.3% |
 
-Round 22's measurement of the same models (each acting by its own sample or argmax mode, before 3:0x5b's route fix)
-gave 14% and 5%.
+Dungeon 5 is the hard part: of 1,000 runs started at its entrance, 35% reach its triforce with clips on and 22%
+without with this team, and 46% and 34% with the Darknut model promoted after it. Round 23's team, on the route
+that ended in Dungeon 4, reached the D4 triforce in 29% and 15%.
 
 Every round of training is written up in `docs/experiments/` (start with the newest `round*.md`), and
 `docs/experiments/backlog.md` has what's next.
@@ -89,7 +92,8 @@ cargo test --release --workspace --features zelda/zcore        # Rust tests (~1 
 .venv/bin/python -m triforce.explore --specialist ow-zora --parallel 16   # Go-Explore: trajectories/ow-zora
 .venv/bin/python -m triforce.train --specialist ow-zora --parallel 16   # curriculum: on in ow-zora.yaml
 .venv/bin/python scripts/train_round.py --round round1          # train + evaluate every specialist (promotes only with --promote)
-uv run training-gui.py                                          # live monitor: every running training/evaluation on the machine, any worktree (job registry, $TRIFORCE_JOBS_DIR), else the newest logs/ folder
+uv run training-gui.py                                          # live monitor: every running training/evaluation on the machine, any worktree (job registry, $TRIFORCE_JOBS_DIR), else the newest logs/ folder; also serves http://<host>:22222/
+uv run training-gui.py --web-only                               # only the web view, no window (no display needed, e.g. over SSH)
 .venv/bin/python play-zelda.py 4x3                               # watch replays of the promoted models' runs as they are simulated: the best so far (keys b w k d r g: best/success/stuck/died/random/golden; n next; s sound, click a cell to hear it; u/+/-/p; c clips off/on; --controller, --act argmax|sample|model, --power-on, --stop-at, --clips on|off)
 .venv/bin/python play-zelda.py 3x2 --live                        # the top left cell is a live game: c turns clips off (and on) for the rest of that run, the route re-plans from where Link stands
 .venv/bin/python play-zelda.py 2x3 runs/replays                  # or a folder of replay files, round and round (one FILE.tfreplay: on loop)
@@ -102,6 +106,7 @@ uv run training-gui.py                                          # live monitor: 
 .venv/bin/python -m triforce.entry_states install target/entry-states/<ts>   # then copy the finished build into triforce/states
 .venv/bin/python -m triforce.entry_states idle                  # regenerate the power-on idle states (triforce/states/power_on) after a state-format or emulator change
 triforce promote <specialist> <run-id>
+triforce --models-dir models convert-model --promoted --out target/converted-models   # widen 1.4.1 runs to 1.4.2's action kinds (copies; RUN_DIR... for single runs)
 triforce eval-chain --runs 20 --parallel 20                     # route d2first; writes runs/eval-chain-<yymmdd-HHMMSS>.jsonl + .meta.json
 triforce eval-chain --from 4_71s_0 --runs 20 --clips off       # every run with clips off (the plain way through every stretch); --clips-off-from 4:0x31 turns them off on the way
 triforce eval-chain --runs 20 --parallel 20 --power-on --stop-at step:24   # from console power on (random idle delay per seed) to the overworld with Dungeon 2's triforce
@@ -119,6 +124,16 @@ Training GUI charts use the plotted history (respecting **skip startup**). Succe
 bands and ticks, enclosing every displayed success series and the early-stop/eval reference lines; any value below 25%
 restores the full 0–100% range. Health change encloses both real and total series with ±0.2 hearts of padding;
 the "no change" reference appears only when zero is within that range.
+
+The training GUI also serves a read-only web view of what runs now, for a phone or another machine:
+`http://<host>:22222/` (`--web-port N`; `--web-host HOST`, default `0.0.0.0`, every interface: anyone on the network
+can watch; `--no-web` turns it off, `--web-only` runs it without a window or display). No picking: one card per
+training run, evaluation and eval-chain going on, newest start on top, with the window's row and detail tabs (bar,
+steps or episodes, speed, elapsed, time left, success, the charts, the evaluation, the last 15 console lines), one
+line per live plan with its progress and queue, and the machine line. A run that ends stays 60 seconds with its
+final figures. The page asks for `/api/state` (JSON) every second; nothing else is served. The web view is on unless
+`--no-web` is given; a taken port (a second training-gui) is an error: one line and exit 1 (`--web-port N` for
+another port).
 
 Evaluations go through `triforce eval-batch NAME` (`triforce/eval_batch.py`): one log folder, every evaluation
 listed up front, shown in the training GUI as one group named NAME with a progress bar per evaluation; its Eval tab

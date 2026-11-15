@@ -61,10 +61,10 @@ latest frame. Tools and tests that need a single game use `triforce._native.Game
 | Item | Contract |
 |---|---|
 | `zcore::ZCore` | One NES. `run_frame(buttons, render)` runs one frame with the raw NES button byte; with `render=false` no pixels are written but timing is identical. `ram()` 2 KiB, `prg_ram()` 8 KiB; `poke` only `$0000-$07FF`/`$6000-$7FFF`. |
-| `zelda::actions` | `ACTION_SCHEMA_VERSION` (2); `ActionKind` = MOVE, WAIT, SWORD, BEAMS, BOMB, BOOMERANG, ARROW, CLIP; `DIRECTIONS` (N,S,W,E,NW,NE,SW,SE); `DURATIONS` (4,8,16,32). `Action` with index conversion and text parsing (`MOVE N 16`, `CLIP W`: CLIP is directional, cardinal, untimed). `ActionMask` with `kind[K]`, `direction[K,8]`, `duration[K,4]`; flat form bool[`MASK_SIZE`=104] = K + K·8 + K·4. A kind whose direction (or duration) row is all False doesn't use that head. Python `triforce.actions` keeps `Action`/`parse`/index helpers and a read-only `ActionMask.from_flat`. |
-| `zelda::executor` | `Executor::execute(action, state) -> OptionResult(frames, interrupt, control_frames, projectile_blocks, clip, menu_frames)`; blocks count confirmed shield collisions in executed frames, including attack/settling/uncontrollable frames. Attacks are played with the controller alone ("Attacks by buttons" below): no memory is written; an attack the buttons can't make from the state presses nothing. An attack press the game didn't read (a lag frame) is held one more frame. A BOMB, BOOMERANG or ARROW whose item isn't the selected one first chooses it on the item sub-screen; those frames are `menu_frames` (inside `frames`). A CLIP runs the grid-point skip macro ("Grid-point skip" below; MOVE never does); `clip` reports its `ClipOutcome`. |
+| `zelda::actions` | `ACTION_SCHEMA_VERSION` (3); `ActionKind` = MOVE, WAIT, SWORD, BEAMS, BOMB, BOOMERANG, ARROW, CLIP, RECORDER, FOOD, CANDLE (head indices 0-10; round 24 added the last three after CLIP, every older index kept); `DIRECTIONS` (N,S,W,E,NW,NE,SW,SE); `DURATIONS` (4,8,16,32). `Action` with index conversion and text parsing (`MOVE N 16`, `CLIP W`: CLIP is directional, cardinal, untimed; `RECORDER` takes no direction and no duration; `FOOD W`, `CANDLE N` are cardinal, untimed). `ActionMask` with `kind[K]`, `direction[K,8]`, `duration[K,4]`; flat form bool[`MASK_SIZE`=143] = K + K·8 + K·4 (K = 11). A kind whose direction (or duration) row is all False doesn't use that head. Python `triforce.actions` keeps `Action`/`parse`/index helpers and a read-only `ActionMask.from_flat`. |
+| `zelda::executor` | `Executor::execute(action, state) -> OptionResult(frames, interrupt, control_frames, projectile_blocks, clip, menu_frames)`; blocks count confirmed shield collisions in executed frames, including attack/settling/uncontrollable frames. Attacks are played with the controller alone ("Attacks by buttons" below): no memory is written; an attack the buttons can't make from the state presses nothing. An attack press the game didn't read (a lag frame) is held one more frame. A BOMB, BOOMERANG, ARROW, RECORDER, FOOD or CANDLE whose item isn't the selected one first chooses it on the item sub-screen; those frames are `menu_frames` (inside `frames`). RECORDER then presses B and waits out the tune's freeze (`FluteTimer` `$3C`, 151 frames without a play update after the press: also `menu_frames`; "Item kinds" below). A CLIP runs the grid-point skip macro ("Grid-point skip" below; MOVE never does); `clip` reports its `ClipOutcome`. |
 | `zelda::Session` | `load(state, LoadOptions { randomize_rng, fresh_room, controllable, overrides }, rng)`; `randomize_rng` writes a natural RNG state and the spawn draws right after the restore ("Randomness at a start" below), `rng_phase()` reports the phase, `write_rng(phase)` writes one at the current frame (a chain checkpoint's redraw); controllable curriculum frames are not advanced before the first action; normal entries gain control through their transition. `act(action) -> Change`; `state()`, `mask()`, `snapshot()`/`restore()` (restore sets `steps`/`total_frames` from the snapshot and clears the look-ahead ledger; `checkpoint()`/`resume()` also keep the frame counter and the ledger), `set_render`, `set_frame_sink`, `capture_pre_entry`/`last_pre_entry`, `set_disabled_kinds`, `set_clips` (both recompute the mask when they change). `just_exited_cave` is set on any cave or dungeon mouth (live entries and loaded states alike) and clears when Link's tile changes. Python: `triforce._native.Game` (`set_clips(enabled)`, `skip_available(direction)`, `Change.clip`). |
-| `zelda::Change` | previous/current `GameView`, action, frames, menu_frames, interrupt, health lost/gained, enemies hit/stunned, items gained, changed location, gained triforce, action mask, executed projectile blocks, the skip's `clip` outcome; `observed.enemies_killed`: slots whose monster died in the step, counted by the game's `RoomKills` or not (a Vire's Red Keese, Gleeok's heads), which restart the room-stall count. `frames` are the frames that count against the action: the option's minus its item sub-screen frames (`menu_frames`, the game paused). Discounting (`StepInfo.frames`, the pool's `Outcome.frames`, `rollout_buffer.py`), the frame penalty, the observation's history `frames`, heart timers and linger use `frames`; counts of frames played (`Session.total_frames`, `episode_frames`, visits, chain records, the pool's emulated frames, replays) add `menu_frames` back (`StepInfo.menu_frames`, Python `Change.menu_frames`, info `menu_frames`). Look-ahead credit via `FutureCreditLedger` does not add simulated blocks; a weapon that finishes drops its unused predictions; the look-ahead keeps the action's last rendered frame (`Game.screen()` works right after it). |
+| `zelda::Change` | previous/current `GameView`, action, frames, menu_frames, interrupt, health lost/gained, enemies hit/stunned, items gained, changed location, gained triforce, action mask, executed projectile blocks, the skip's `clip` outcome; `observed.enemies_killed`: slots whose monster died in the step, counted by the game's `RoomKills` or not (a Vire's Red Keese, Gleeok's heads), which restart the room-stall count. `frames` are the frames that count against the action: the option's minus its paused or frozen frames (`menu_frames`: the item sub-screen, the recorder's tune). Discounting (`StepInfo.frames`, the pool's `Outcome.frames`, `rollout_buffer.py`), the frame penalty, the observation's history `frames`, heart timers and linger use `frames`; counts of frames played (`Session.total_frames`, `episode_frames`, visits, chain records, the pool's emulated frames, replays) add `menu_frames` back (`StepInfo.menu_frames`, Python `Change.menu_frames`, info `menu_frames`). Look-ahead credit via `FutureCreditLedger` does not add simulated blocks; a weapon that finishes drops its unused predictions; the look-ahead keeps the action's last rendered frame (`Game.screen()` works right after it). |
 | `triforce-py/describe.rs`, `play.py` | Text dumps (`Game.describe_state/describe_change`) and the interactive `python -m triforce.play` tool. |
 
 Objects are classified once (`zelda::enums::ObjectClass::of`, from the game's `Obj_Update` jump table) and
@@ -83,9 +83,33 @@ credited once.
 The action mask (`zelda::actions::compute_action_mask`) offers only what the game would do. An attack is legal
 only where the game would start the weapon (Link's state allows it, the weapon's slot is free, the sword isn't
 blocked: `$4C`/`$52E` mask SWORD and BEAMS) and the buttons can make that strike from where Link stands
-(`GameView::attack_directions(kind)`, `sword_directions()`; `zelda::attack::plan`, below). A BOMB, BOOMERANG or ARROW
-that isn't the selected item also needs the item sub-screen to open (`zelda::submenu::can_open`: a play mode, not
-paused, no flute tune or candle brightening).
+(`GameView::attack_directions(kind)`, `sword_directions()`; `zelda::attack::plan`, below). A B item (BOMB, BOOMERANG,
+ARROW, RECORDER, FOOD, CANDLE) that isn't the selected item also needs the item sub-screen to open
+(`zelda::submenu::can_open`: a play mode, not paused, no flute tune or candle brightening).
+
+### Item kinds: RECORDER, FOOD, CANDLE (round 24, version 1.4.2.0)
+
+Three B items, each chosen on the real sub-screen by buttons (slots 5, 6 and 4) and used with B like a bomb; no
+memory is written (decisions 2026-11-14 "Three item kinds and the model conversion"):
+
+- **RECORDER** (no direction, no duration). Offered where `actions::recorder_wanted`: a dungeon room in play that
+  holds a big Digdogger (`$38`/`$39`) and hasn't heard the recorder since Link came in (`FluteUsedState` `$51B` = 0),
+  with the recorder held (`$65C`), no tune playing, the sub-screen able to open (or the recorder selected) and B
+  surviving Link's facing's border band (no turn: in a doorway it isn't offered). The executor selects it, presses
+  B and waits while `FluteTimer` runs: the big one starts its shrink inside the freeze and splits on the first play
+  frame (B+152, scout D5Boss); the 151 frames without a play update are `menu_frames` (no input, no movement, no
+  hit: only the NMI's frame timers run, so a bomb's fuse burns meanwhile). On the overworld it summons the
+  whirlwind or drains 0x42's pond: not offered yet (the function says so; a round that uses it widens it).
+- **FOOD** `<N|S|W|E>`: the bait in slot `$0F`, `$10` px ahead of Link once he faces the direction (one turn
+  frame, as BOMB). Offered with the food held and slot `$0F` empty (no boomerang out, no bait down); never used up.
+- **CANDLE** `<N|S|W|E>`: a fire in slot `$10`/`$11` ahead of Link that moves on 16 px and stands (about 94
+  frames). Offered with a candle held, a free fire slot and, blue, no fire yet in this room (`HasUsedCandle` `$513`).
+
+Every family has them off: `items: {recorder: true, food: true, candle: true}` (`env::config::ItemsConfig`, default
+false) turns one on. `penalty-attack-miss` charges none of them (CANDLE's fire hits later, like a bomb); no
+look-ahead or other critic term was added. The observation spells their mask bits out (`link`'s
+`recorder_usable`, `food_usable`, `candle_usable`), as `bomb_usable` and `clip_usable_*` do: whether the room heard
+the recorder or a blue candle's fire was used, and the family's switch, are visible nowhere else.
 
 BOMB follows the acting family's `items: {bombs: MODE}` (`env::config::BombUse`, Lee Nov 11; in `SpecialistEnv` and
 chains, recomputed every step): `never`; `tenth`, only for the 10th damage-free kill (`$50` HelpDropCount = 9: a
@@ -212,9 +236,23 @@ Link's state 0, no knockback, and
   frame, the action sequence from 0x76's E edge into Dungeon 3: 779 frames, monsters removed). A hit before the
   bound aborts as for the wrap; past it Link stays on the row (X `$F1`-`$00`), never stuck: MOVE W walks back into
   the zone (or, from X `$00`, leaves by the W edge, which finishes the cut skip: `OpenClip::finished_by`). The
-  mirrored shape (a W wrap onto a solid right edge, then Right; 0x60 into 0x5F) is not offered: no route needs it.
+  mirrored shape (a W wrap onto a solid right edge, then Right) is not offered: no route needs it. Round 24: 0x51,
+  0x3e, 0x0c and 0x60 have wrap exits too; 0x60's is round the world (room id - 1: `MapLocation::direction_to`
+  makes 0x5f its W neighbour, entered from E) and lands on 0x5f's water, on rows 9-10 only.
   `wraps_into_wrong_exits` vetoes the wrap exit unless the room behind the W exit is one of the objective's next
   rooms. The room-to-room search (`GameMap::find_all_routes`) never takes a `wrap` exit; a route step may.
+- **wrap in** (overworld, round 24): a game.yaml W or E exit with `wrap_in: [lo, hi]` (0x55's W part, cut off by
+  the river) is reached only by the plain wrap toward it on those rows (`Room::wrap_in`): the path search jumps from
+  the wrap's zone to the landing tile at the opposite edge (`clips::skip_jumps`), the one plain overworld wrap that
+  is a jump.
+- **overworld ladder clip** (round 24; W, E): in the game's ladder rooms (asm:Ladder_RoomIdsOW, `Room::ladder`), the
+  dungeon ladder clip's reach with the screen bounds, no border band and a lay point allowed on water: 0x5f from
+  the arrival at X `$F0` (L), T `$E0`, the relay at `$D0` onto the heart's platform, Link ends at `$C0`; 38 frames,
+  the heart container taken at `$C8` on the way (`crates/zelda/tests/d5_leg.rs`). The plain overworld ladder works
+  as in a dungeon there (overworld water `$8D`-`$98` but `$8D`/`$91`: `Room::is_water`, crossings,
+  `GameView::lays_ladder`). Room 0x1f's wall gap (X `$80`, Y < `$56`, asm:Tile_GetAtObjOffset@SetTile) is in the room
+  model and the mask. The run-time switch off waits while `objectives::stranded` (no exit walkable, one with the
+  skips: 0x5f's water), so the clip way holds there.
 - **block clip** (dungeon, N or S; no ladder out): not in a doorway, X on the column line and inside the X border
   band, T the first grid point ahead (at most 16 pixels) whose N/S test is blocked by a square that also blocks 8
   pixels further (a 16-pixel square of blocks, statues or wall, never water `$F4`: with the ladder one square of
@@ -357,15 +395,15 @@ Python sees the layout as
 | Key | dtype / shape | Notes |
 |---|---|---|
 | `room_id` | int64 [1] | index < `ROOM_VOCAB` |
-| `room_state` | float32 [84] | per-room flags from `docs/ram-catalog.md` |
-| `link` | float32 [84] | schema 3 ends with `bomb_usable` (the mask allows BOMB: the mask is no network input), `bomb_reserve`, `bombs_spare` (bombs above it), `help_count` (`$50`/10), `next_kill_arms`, `drop_armed`, `drop_is_bombs`, `fairy_next` (`$627` = 15); schema 4 adds `clip_usable_N/S/W/E` (the skip is available and the specialist has `clips: true`) |
+| `room_state` | float32 [85] | per-room flags from `docs/ram-catalog.md`; schema 5 ends with `maze_step` (`MazeStep` / 4 in a maze room, else 0: which loop of the Lost Hills this is) |
+| `link` | float32 [87] | schema 3 ends with `bomb_usable` (the mask allows BOMB: the mask is no network input), `bomb_reserve`, `bombs_spare` (bombs above it), `help_count` (`$50`/10), `next_kill_arms`, `drop_armed`, `drop_is_bombs`, `fairy_next` (`$627` = 15); schema 4 adds `clip_usable_N/S/W/E` (the skip is available and the specialist has `clips: true`); schema 5 `recorder_usable`, `food_usable`, `candle_usable` (the mask allows the kind) |
 | `entity_types` | int64 [12] | 0 = empty slot |
 | `entity_features` | float32 [12, 33] | feature 0 = presence |
 | `grid` | int64 [22, 32] | tile class per 8px tile, row-major |
-| `history` | float32 [35] | last action kind/dir/duration, frames since |
+| `history` | float32 [38] | last action kind (11)/dir/duration, frames since |
 | `objective` | float32 [10] | all zeros when `objective` is off |
 | `target` | float32 [8] | all zeros when `obs.target` is off |
-| `action_mask` | bool [104] | flat `ActionMask` |
+| `action_mask` | bool [143] | flat `ActionMask` |
 
 When the objective block is on, the env attaches the objective (`crates/env/src/objective.rs`) before calling
 the builder.
@@ -383,7 +421,11 @@ a `one_room` specialist (also from a room of its own family), as at a training e
 1.3.2.0, Nov 11) replaced `link`'s always-zero `selected_*` slice with the bomb and forced-drop features (the table),
 so schema 1 and 2 checkpoints no longer load (their `link` is 81 wide): every family retrained. Schema 4 (version
 1.3.3.0, Nov 12) added the CLIP kind (`history` one-hots 8 kinds, the mask is 104 wide) and `link`'s
-`clip_usable_*`: no schema 3 checkpoint loads (action schema 2).
+`clip_usable_*`: no schema 3 checkpoint loads (action schema 2). Schema 5 (version 1.4.2.0, Nov 14) added RECORDER,
+FOOD and CANDLE (`history` one-hots 11 kinds, the new ones after `kind_CLIP`; the mask is 143 wide; action schema 3)
+and `link`'s `recorder_usable`, `food_usable`, `candle_usable` at its end, and `room_state`'s `maze_step` at its end
+(round 24, the maze slice). A 1.4.1 checkpoint is widened by
+`triforce convert-model` (`triforce/convert.py`, below), not retrained.
 Checkpoints saved before r56 carry `model_config.grid_encoder: 'conv'`; the conv encoder is the only one left, so
 `ModelConfig.from_dict` drops that key and refuses any other encoder.
 
@@ -493,6 +535,12 @@ pays `reward-boss-stunned` / charges `penalty-boss-ate-bomb` from the same count
 successful episodes with a stun and no swallow: stun-and-sword kills, not swallow kills; overall, per room and
 start state), `visited_rooms` `boss_stuns_per_visit`/`boss_eats_per_visit` (zelda-map's sidebar, when non-zero);
 chain `RoomRecord.boss_stuns/boss_eats`.
+
+Digdogger (round 24): RECORDER is offered only where a big Digdogger ($38/$39) has not heard the tune
+(`zelda::actions::recorder_wanted`; the family needs `items: {recorder: true}`, boss-digdogger has it). The play that
+starts his split (FluteUsedState $51B rising from 0 with a big one in the room) pays `reward-recorder-split` (0.75)
+once per room and episode; a recorder use is never `penalty-attack-miss`. The small Digdogger ($18) is in
+`enemy::BOSS_KINDS`: its hits pay `reward-boss-hit`, and its death is the boss kill for linger's `boss_kill_steps`.
 
 ### Lingering (`crates/zelda/src/linger.rs`)
 
@@ -662,7 +710,9 @@ Bombs (Lee, Nov 11): placing one costs `penalty-bomb-used` (−0.25, also what a
 hit the look-ahead credits to it pays `reward-bomb-hit` (0.5, plus the usual `reward-hit`), a 10th damage-free kill
 made with a bomb (it arms a forced drop of 4 bombs) pays `reward-armed-bomb-drop` (0.75) on the step it happens, and
 a bomb pickup pays `reward-gained-bombs` (0.5) like other item
-pickups (cheat grants don't count); the map/compass reward is not paid on a level change; dropped-item lifetimes
+pickups (cheat grants don't count), but the room treasure of a route step with `treasure: refuse` (round 24, 5:0x65
+westbound) costs `penalty-refused-treasure` (−0.75) instead (`Objective::treasure_refused`; its item-taken flag
+rising); the map/compass reward is not paid on a level change; dropped-item lifetimes
 count half-frames; the look-ahead credits only what a prediction adds over the ones still pending. Curriculum
 starts take their track's seed state's route step.
 
@@ -687,6 +737,19 @@ every step, so following an enemy that moves away pays again, and knockback rese
   (`model.widen_policy` via `registry.load_model(obs_spec=...)`): every weight is copied and the towers' input
   columns for the new keys start at zero, so it acts exactly as before; the optimizer state starts fresh (the
   iteration/step counters still continue for the same specialist) and the saved checkpoint has the new layout.
+- **Converting a 1.4.1 checkpoint** (round 24): `triforce convert-model RUN_DIR... --out DIR` or `triforce
+  --models-dir MODELS convert-model --promoted --out DIR` (`triforce/convert.py`) writes `DIR/<specialist>/<run>/`, a
+  full copy of the run dir with the widened `ckpt.pt`, the source untouched. The first tower layers get zero columns
+  for the added features (matched by feature name: `convert.ADDED`); `kind_head` rows for the new kinds copy WAIT's
+  with the bias 5 lower (`NEW_KIND_BIAS_BELOW_WAIT`: never above WAIT, which is always legal; drawn at most `e^-5` as
+  often as WAIT when first unmasked); `kind_embedding` rows copy BOMB's (FOOD, CANDLE) or WAIT's (RECORDER); the Adam
+  moments are padded with zeros (so `--load` continues as from the source; the new entries get no gradient while
+  masked). The copy is stamped with this code's version, its `act` file re-bound to the new sha1 (same mode),
+  `promoted` copied, and `convert.json` names the source sha1 and version; `eval.json` stays the source's (bound to
+  its sha1). Anything but exactly the 1.4.1 layout and stamp is refused; loading an unconverted 1.4.1 run says how
+  to convert it. The Rust policy drops first-layer input columns no weight reads (`Policy::live`): a zero column
+  changes no output but would move later columns into other lanes of the fixed-order dot product, so a widened model
+  computes bit for bit what its source did (`zero_input_columns_change_no_bit`).
 - `models/<specialist>/promoted` holds the promoted run id; `triforce promote <specialist> <run-id> [--act MODE]`
   sets it. How a run's model acts is `<run dir>/act` (`registry.act_mode`), one line `<mode> <ckpt.pt sha1>`:
   an act mode (`docs/rust-actor.md` "Act modes"; without the file `registry.DEFAULT_ACT`, the project's rule
@@ -763,6 +826,18 @@ every step, so following an enemy that moves away pays again, and knockback rese
   earlier run had measured it) or failed. Its Eval tab lists every entry's result and, for a selected entry, the
   outcomes with their share of the evaluation, `108× (10.8%)`: of the chain's runs (where the failed runs ended),
   or of the family evaluation's episodes (start room and ending; `eval` event `by_room_failures`).
+- Web view (`training-gui.py`, `WebState`/`WebServer`): beside the window (or alone, `--web-only`, no display
+  needed) a stdlib `ThreadingHTTPServer` on `--web-host` (default `0.0.0.0`, every interface) port `--web-port`
+  (default 22222; `--no-web` off) answers GET `/` (one page, no external assets, its first snapshot inlined) and
+  `/api/state` (JSON), 404 for anything else; nothing reaches the filesystem from a request. Its own thread builds a
+  snapshot a second from its own `Training` models, found as [currently running] finds folders, so the window and
+  the server never wait for each other; the window's widgets and the page share the Qt-free presentation code
+  (`plan_meta`, `row_phase`, `row_badge`, `chain_bar`, `CHARTS`/`run_chart_data`/`chart_bounds`,
+  `run_eval_sections`). No selection: a card per active run (training run, batch evaluation, eval-chain), newest
+  start first; pending runs only in their live plan's queue line; a run that ended stays 60 s after its end
+  (`WEB_EXPIRE`; a run seen running whose process died, from when that was seen), so runs that ended before the
+  server started never show. A taken port (a second training-gui) is an error: one line on stderr and exit 1, with
+  or without a window; `--no-web` is the only way to run without the web view.
 - Job registry (`jobs.py`): `TrainingPlan` registers every plan at its start (`jobs.register`) as one JSON file in
   `jobs.jobs_dir()` (`$TRIFORCE_JOBS_DIR`, else `$XDG_STATE_HOME/triforce/jobs`, else
   `$HOME/.local/state/triforce/jobs`: per user, outside every checkout), `<host>-<pid>-<process start>-<log
@@ -822,6 +897,13 @@ every step, so following an enemy that moves away pays again, and knockback rese
   `$627` = n, `$51` = 0), so bomb use and the 10th kill's forced bomb drop come up in every family's training.
   Curriculum starts get them too (like hp); harvested starts don't (they keep what the upstream specialist handed
   over).
+- Staged starts (round 24; darknut): `ram_randomization: {room_kills: {'(5, 0x05)': [1, 5]}, room_kills_share: 0.5}`
+  banks k kills in `LevelKillCounts` before a pre-entry start's dungeon room is entered (`LoadOptions::banked_kills`,
+  asm:RoomHistory_ModifyObjCountUW), so the game makes k fewer monsters and clearing the rest clears the room. Only a
+  training env draws it (`EnvOptions::staged_kills`, set by the training pool; Python `Env(..., staged_kills=True)`,
+  `Env.banked_kills`); evaluation, chains, exploration, state builds and play never stage. The explorer stages by
+  request: `python -m triforce.explore --room-kills 5:0x05=K` writes the track `<state>~k<K>`; `--clips off` explores
+  with the run-time switch off (`<state>~plain`, 5:0x64's plain way).
 - `evaluate.evaluate_specialist(specialist, checkpoint, episodes_per_state=100, parallel=1, seed=0,
   act=None, on_episode=None, *, threads=None, states_dir=None, events=None, replays=None, streams=(),
   state='embed', keyframe_frames=600)` plays every seed start state N
@@ -913,8 +995,8 @@ every step, so following an enemy that moves away pays again, and knockback rese
   a step leaving through one targets its `dock:` tile (`asm:Dock_Update` sails from there), and path searches use a
   raft crossing only while Link holds the raft.
   An overworld cave hidden behind a rock wall (game.yaml `bomb_secret`) is entered through that wall's tiles.
-  Training episodes take their step from the start state's name and Link's progress
-  (`zelda::objectives::start_route`, `env::start_states::state_entry`).
+  Training episodes take their step from the start state's name (its entry and visit, "Entry states" below) and
+  Link's progress (`zelda::objectives::start_route`, `env::start_states::StateName`).
 - **Underworld item cellars** (mode 9; Dungeon 1's bow cellar 0x7f under 0x22, Dungeon 3's raft cellar 0x0f under
   0x69) are sub-rooms like caves:
   `GameView::full_location` sets `in_cave` in a cave (mode $B) or a cellar (`in_cellar`, mode 9), whose
@@ -944,8 +1026,36 @@ every step, so following an enemy that moves away pays again, and knockback rese
   them (load error otherwise) and list the looping edges as exits back into the room. A maze room gets a synthetic
   exit `maze` to its destination costing the sequence's length in the Dijkstra; `GameMap::exit_direction` turns
   "toward the destination" into the sequence's next direction for `MazeStep` ($52F), used by the objective's exit
-  targets (no route cache in a maze room) and the observation's objective direction. A routes.yaml step leaving
-  through a maze's sequence is a load error: the envs don't model a room visit that loops back into itself.
+  targets (no route cache in a maze room) and the observation's objective direction.
+- **Routes through a maze** (round 24): a routes.yaml step leaves a maze room by `exit: maze` (its sequence, into the
+  destination: `d2first`'s 0x1b entered from E on the mountain stretch's plain way, then 0x0b entered from S) or by its free edge; a step leaving through a
+  looping edge, or `exit: maze` on a room that is no maze, is a load error. A **maze loop** (`zelda::MazeLoop`,
+  `Change::maze_loop`: Link stays in the maze room and either `MazeStep` rose or the step ended on a room
+  transition; its edge is Link's facing, the direction the game tests) is a room transition though the room id
+  doesn't change (`Change::entered_room`). It is correct (`MazeLoop::correct`) when it advanced the sequence and the
+  objective leads toward the maze's destination; any other loop (an edge that reset `MazeStep`, or any loop when the
+  objective leaves by the free edge, as `d2first`'s 0x1b W) is a wrong exit of the room. Endings: a correct loop goes
+  on, a wrong one ends a training episode `exit-wrong`; the no-progress and no-damage counters restart. Rewards: a
+  correct loop pays `reward-new-location` once per maze step (`reward-revisit-location` again), a wrong one
+  `penalty-wrong-location`; no PBRS or stall penalty on the loop step (Link lands at the far edge). Linger: a correct
+  loop is progress, a wrong one only a new baseline. Observation: `room_changed`, `entered_from` the edge Link
+  stands at, fresh velocities, and `room_state` `maze_step` (`MazeStep` / 4 in a maze room, else 0; schema 5). Visits and chain records go on through a loop; `RoomRecord.maze_loops` /
+  `maze_wrong_loops` count them and each wrong loop is one of the run's wrong exits (`wrong-exit-limit`); the heart
+  tracker counts the floor's hearts as left. Go-Explore's cell key holds the maze step (`env::explore::maze_step`)
+  and a loop that advances it is progress, so `explore`, `entry_states build --route R` and `path --route R`
+  (whose explored objective now follows R) cross the maze. Tests: `crates/env/tests/maze.rs`.
+- **Terminal steps**: `exit: terminal` (a scouting route's last room, run with `--stop-at`) is only entered, so its
+  room needs no family.
+- **The leg's clips switch** (round 24): a switch off on a stretch's clip way past its `wrap_in` exit (0x55's river:
+  in 0x55's W part, which Link can walk to the W exit from, and 0x54 .. 0x5f of `coast-heart`) waits for the
+  rejoin 0x4f (`GameCompletion::past_wrap_in`): from W of the river no walk leads back to the plain way, and the
+  map's room graph, which treats 0x55 as one room, would send Link E into 0x55's W part and back. On entering a
+  room the step he plays there is picked before the hold is asked, so the switch is off from the rejoin's first
+  frame. Turned off in 0x55 on the dock side (before the wrap) the plain way takes over at once; elsewhere it
+  re-plans to the plain way from the nearest room (`crates/zelda/tests/d5_leg.rs` `the_switch_off_in_*`: the coast
+  stretch turned off in each of its clip-way rooms). Cheated bombs (`zelda::cheats::bomb_need`): none in a
+  `requires_bombs` room once what it is bombed for is open (0x2c's rock wall on the leg, 5:0x66 and 5:0x65 on the
+  way back). `eval-chain --stop-at` refuses a room only the other way plays (exit 2; 0:0x59 with clips on).
 - `Route.load(name, stop_at=None, start_from=None, states_dir=None, *, stop_step=None, power_on=None,
   checkpoint=None, clips=True, clips_off_from=None)` reads `triforce/routes.yaml` (`clips`: the run-time switch a
   run starts with; `clips_off_from`: a route step (int) or room where it turns off; "The run-time clips switch"
@@ -1069,9 +1179,10 @@ every step, so following an enemy that moves away pays again, and knockback rese
   (a room entry through a correct exit where the acting specialist changes; not same-family entries, retreats,
   wrong exits or the run's first room), saves the entry's pre-entry snapshot (the same kind of state
   `entry_states` writes: the frame before the room entry, so a load replays the entry and
-  redraws the spawn) as `DIR/<new specialist>/<level>_<room><side>_h<seed>_<n>.state` (`harvest_filename`: `side`
-  is the routes.yaml entry, `zelda::objectives::route_entry`, spelled like the seed states: n/s/e/w, `s` down a
-  level's stairs, `c` out of a cave, cellar or level, `cave` a cave or cellar interior; `n` = the room's index in the
+  redraws the spawn) as `DIR/<new specialist>/<level>_<room><side>[_v<visit>]_h<seed>_<n>.state`
+  (`harvest_filename`: `side` is the routes.yaml entry, `zelda::objectives::route_entry`, spelled like the seed
+  states: n/s/e/w, `s` down a level's stairs, `c` out of a cave, cellar or level, `cave` a cave or cellar interior;
+  `_v<visit>` the visit of the route step Link plays there, "Entry states" below; `n` = the room's index in the
   run; a Wallmaster drag is no entry and isn't saved). Names depend on the run seed and room index only, so the
   files are the same for any `--parallel`/`--threads`; a rerun of a seed overwrites its files. `DIR` defaults to
   `paths.HARVESTED_DIR` (`<states dir>/harvested`), which is where every specialist's `harvested_dir`
@@ -1102,7 +1213,7 @@ The file layout is in `crates/replay/src/lib.rs`. It holds:
 | STATES | `TFZSTATE` blobs: START (embedded source), END (always), KEYFRAME (optional, every N frames), CHECKPOINT (a stitch boundary); each with its route step and the cheat grants still held, so a chain can continue from it |
 | EVENTS | CONTROL (the models take over), ROOM (level, room, route step, acting policy), OUTCOME (a room visit's), EPISODE (a training-style episode's ending), SEGMENT (a stitch boundary) |
 | REWARDS (optional) | every reward term of every step, scored by the code training uses (`rewards::score_step`, `env::RewardTrack`; chains are cut into the acting specialist's episodes) |
-| DECISIONS (optional) | every model decision: policy, action, value and the whole factored distribution (104 log-probabilities: kind[8], direction[kind][8], duration[kind][4]; META `actions` describes the space, so replays recorded with 7 kinds and 91 still read) |
+| DECISIONS (optional) | every model decision: policy, action, value and the whole factored distribution (143 log-probabilities: kind[11], direction[kind][8], duration[kind][4]; META `actions` describes the space, so replays recorded with 7 kinds and 91, or 8 kinds and 104, still read) |
 
 A record at frame `k` applies after input frame `k - 1` and before input frame `k`.
 
@@ -1191,12 +1302,15 @@ A power-on run is shown from the frame the models took over. When a replay ends 
   win, then the furthest route step, then the most hearts at the end, then the fewest frames from the moment the
   models took over). Each queue holds `--capacity` (32) runs. A cell on `best` takes the top one, which owes
   `best` `--parallel` candidate runs per missing entry; `best` hands out runs once it was half full. The feed
-  pauses the pool (`Pool::set_paused`) while no queue wants a run and resumes it when a cell takes one. A queue
-  that would never fill (an ending that hardly happens) does not keep the simulations running: after
+  pauses the pool (`Pool::set_paused`) while no queue wants a run and resumes it when a cell takes one. `stuck`
+  never asks for a run (stuck runs are rare: it holds those that came by, and its cells wait once they are
+  watched), so with `best`, `success`, `died` and `random` full the simulations stop. A queue of the others
+  that would never fill (an ending that hardly happens) does not keep them running either: after
   `--patience` (64) finished runs in a row that no queue took they wait for the next take (0: never).
   `--replays DIR` saves every simulated run. `--from`, `--power-on`, `--stop-at`, `--stall-steps` and `--act`
   shape the runs as in `zelda-headless.py`.
-- **Acting** (`--act`, chosen at startup, for the simulations and the live cell alike): `registry.PLAY_ACT`
+- **Acting** (`--act`, Options > Act mode while watching; the simulations and the live cell alike):
+  `registry.PLAY_ACT`
   (default, `temperature:0.5+relax:16` since round 23: a sharpened draw at every decision, a plain one while Link
   is stalled) draws every action, an act mode applies to every model (`argmax` takes the most likely one; `sample`
   draws from the whole policy), `model` follows each model's registered mode. Runs
@@ -1211,9 +1325,14 @@ A power-on run is shown from the frame the models took over. When a replay ends 
   is read again each time round. More cells than files leaves the rest dark.
 - `n` sends every cell to its next replay. The title shows the source, the queues' stock, the runs simulated
   and how they ended, whether the simulations run, the cells' frame rate and the sound; a cell's strip shows
-  the run's seed, the room, the acting specialist with its act mode ("goriya (sample)", from the recording's META
-  or, in the live cell, the policies) and cheated items used. `--benchmark SECONDS` prints
+  the run's seed, the room, the acting specialist and cheated items used. `--benchmark SECONDS` prints
   the frame rate as JSON and quits (silent).
+- **Menus** (`Window.add_menus`): Show (the sources, the next replay, the live cell on or off), Playback (pause,
+  uncapped, faster, slower), Options (clips, the act mode: `play-zelda.py` `MENU_ACTS` and the one given with
+  `--act`), View (sound, the controller drawing: `ReplayGrid.set_controller`, the cells' scale). An item names its
+  key and is not a shortcut: the window's key handling stays the only one, and the check marks are read back
+  from the window after every change. The act mode and the live cell remake the grid (`Window.remake`: the old
+  grid stops, a new one starts on the same source, cap, clips, controller, pause and sound, with empty queues).
 - **Clips** (round 22). `--clips on|off` is the run-time switch the simulations start with (default on); key `c`
   turns it off and on (`ReplayGrid.set_clips`: `EnvPool.set_clips_allowed` on the simulations' pool, so every run
   started afterwards; the runs already queued keep theirs). Each feed entry carries the switch its run was played
@@ -1289,7 +1408,13 @@ is joined at the end. It prints a JSON summary (`out`, `frames`, `seconds`, `wid
 Start states are `TFZSTATE` files in `triforce/states/` (`paths.STATES_DIR`, `$TRIFORCE_STATES_DIR`), listed in
 `triforce/states/entry_states.json`. `python -m triforce.entry_states start` writes `start.state` from the base
 movie `corpus/movies/power_on_to_start.tfmovie` at its first controllable frame; `build [--chains 0,1,2]
-[--start-step N --source STATE]` follows the route; `path --source STATE --rooms 1:0x33,... [--chain C]
+[--start-step N --source STATE] [--attempts N] [--skip-fights L:0xRR:ENTRY,...]` follows the route (round 24:
+`--skip-fights` crosses those steps' rooms with every monster put into its death sparkle, the game's own kill, and
+marks the states after it `fight_skipped` in the manifest: placeholders for a fight beyond the explorer, to be
+replaced by harvested ones (round 24's 48 after the Olive Garden were: `eval-chain --harvest` sources, `build
+--start-step` from them, the source's hearts refilled by `write_entry_state`); a step's skipped key is not required
+and a refused treasure taken fails the crossing);
+`path --source STATE --rooms 1:0x33,... [--chain C]
 [--route R]` enters off-route rooms in order. `start`, `build` and `path` write into a staging directory (`--out`,
 default `target/entry-states/<yymmdd-HHMMSS>`), merging each file's manifest entry into `<out>/entry_states.json`
 (atomically) as soon as the file is written, and exit 1 when a crossing failed; `install DIR [--partial]` copies a
@@ -1306,6 +1431,70 @@ cost. Discovery and exact replay both enforce these requirements before returnin
 This preserves intended off-route traversal without accepting premature key-room exits or depleted inventory.
 `step_config` turns bombs on only in `requires_bombs` rooms and masks them everywhere else. Route changes still require rebuilding and auditing
 downstream inventories and refreshing affected curriculum snapshots; old filenames alone do not prove progress.
+
+**State names** (round 24). A start state is `<level>_<room><side>[_v<visit>]_<chain>.state`: `room` two lower-case
+hex digits, `side` the routes.yaml entry (`n`/`s`/`e`/`w`; `c` out of a cave, cellar or dungeon stairs; `cave` a cave
+or cellar interior, entered from S), `chain` 0-2. `visit` is the route's visit to that room from that side
+(`zelda::game_map::route_visits`, `GameMap.visits`, the `visit` of `_native.route_steps()`): 1 + the earlier steps
+entering the room from that side, not counting the other way of the step's own stretch (its `parts` step is the same
+visit on the other way: `0_55n` for both) nor a step right after one entering the room the same way (another target
+of the same visit: clips-gauntlet). The first visit has no `_v` field, so every name from before round 24 is its
+first visit and stays valid; a later one is `_v2`, `_v3`, ... without leading zeros (`0_1be_v2_0`, the leg to
+Dungeon 5 entering 0x1b from E again; `5_07cave_v2_1`, Dungeon 5's tunnel cellar from the 0x06 side). The number
+changes only when a step entering the same room from the same side is added earlier on the route, never with the
+step numbers. A family's room glob `<level>_<room>*_[0-9]` takes every visit; trajectory directories, `by_state`
+keys and the GUI's labels carry the name as it is. One implementation per language reads them:
+`env::start_states::StateName` (Rust; `_native.state_name(name)` gives Python its `(level, room, in_cave, entry,
+visit)`, used by `runner` `--from` and `room_stats`), `entry_states.parse_state_name` (the audit's NAME rule, chain
+0-2) and `zelda-map.py`'s picture choice; `entry_states.state_stem` and `StateName::stem` make them.
+
+A state finds its step by its name: the step of the route (of every route without one) entering its room from its
+side with its visit (any visit when the route has none such), then with Link's progress (`StepProgress`), then on the
+clips switch's way (`objectives::start_route`, `start_clips`; the chain's `--from`, `chain.rs` `start_step`,
+`runner._start_step`, `room_stats.state_step`). In play a room entry picks its step by entry and progress, the
+first at or after the current step (`route_step_at`), so a later visit whose progress equals an earlier one's (the
+tunnel cellar before the recorder is progress) still follows the route. The audit takes a manifest's `route_step`
+first, else the name's step (`RouteIndex.by_name`). `build` names each step's file by its visit; `path` walks on from
+its source's step (its manifest's) and names each room by the next step entering it that way after the previous one
+(`route_step_index(..., after=)`). A cellar's entry is always `S` (`route_entry`); the two visits of a tunnel cellar
+are told apart by the visit, which is which ladder Link came down on that route.
+
+**Hearts along a way.** HEARTS expects 3 + one per heart-container room before the step **on the way the step is
+on** (`RouteIndex.hearts`): a stretch lists its clip way before its plain way, so a plain-way step counts the shared
+steps and the plain way's (the leg's coast-heart has 0x5f on both ways: 8 hearts up to it on either way, 9 after),
+a clip-way or shared step the shared steps and the clip way's.
+
+## Draft routes, the dungeon probe and a level's rooms from the ROM (`draft_routes.py`, `probe.py`, `scripts/level_rooms.py`)
+
+For planning a part of the game before any of it is built (Nov 13; `docs/routes/first-quest.md`).
+
+- **`scripts/level_rooms.py LEVEL... [--append-to triforce/game.yaml]`** writes a dungeon's `game.yaml` rooms from
+  the ROM's level data as `zelda-asm/tools/romdata.py` decodes it: exits from the door types toward the level's
+  own rooms (`locked`, `bomb_walls`, `shutter: true` on the side that is a shutter), the stairs' cellar as the
+  `cave` exit, monsters, the room item, `trigger`, push blocks, `dark`. A treasure cellar is an in-cave room with
+  `N` up to its room; a tunnel cellar has `W` (the left ladder) and `E` (the right ladder) to the two rooms it
+  joins, each of which has a `cave` exit to it. Levels 5-9 were written by it. `_native.game_rooms()` returns each
+  room's `exits` with their kind, its `trigger` and `dark` (for display: nothing plays by `shutter`, `trigger` or
+  `dark`).
+- **`triforce/probe.py`** (`Probe(states_dir)`): `enter_level(n)` loads `start.state`, sets the room id to the
+  level's overworld entrance and walks Link into 0x77's cave mouth, so the game loads level n and he stands in its
+  start room; `enter_room(level, room[, entry])` leaves the room on screen through an open doorway with the room id
+  set to the target's neighbour (whose door type is opened in the level block's RAM copy first), so the game
+  scrolls into the target and draws it; a hop through another room turns Link when the start room has no open door
+  on the needed side. `playfield(level, room)` is the room's picture, lit, monsters out. `door_type` / `doors` read
+  the level block in RAM. `tests/test_draft_routes.py` holds every `game.yaml` dungeon door (levels 1-9) against
+  it. It writes RAM: it is for looking and checking, never for play.
+- **`triforce/draft_routes.yaml`, `draft_routes.py`:** a draft is `{extends: <routes.yaml route>, steps}`; a step
+  is a routes.yaml step plus `note`, `leg`, `wrap: true` (a screen wrap in the room; required to leave through a
+  `game.yaml` wrap exit), `takes` (what an overworld cave gives), `exit: recorder` / `entry: recorder` (the
+  whirlwind) and `exit: end`. `steps(name)` returns `route_steps`-shaped dicts, `problems(steps)` checks them
+  against `game.yaml` (the room exists, the exit is one of its exits and leads into the next step's room from the
+  side that step says). Only `zelda-map.py` reads drafts.
+- **`zelda-map.py`** draws a draft like a route (`--route NAME`, the Route selector), a wrap step dashed, the
+  whirlwind as a dotted curve, a tunnel as a link between its two rooms; door marks on every dungeon level (open,
+  key door, bomb wall, shutter on its side, stairs with what the cellar holds or where the tunnel leads); the
+  Labels overlay (each room's id, flags, monsters, treasure and the selected route's notes); dungeon rooms without
+  a savestate are pictured through the probe.
 
 ## Emulator verification (`tf`, `corpus/`)
 

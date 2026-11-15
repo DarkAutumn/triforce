@@ -1900,3 +1900,317 @@ A whole-repo review (`target/review-ledger.md`, 192 findings) is being worked th
   `temperature:0.5` 11: small but real loops, the failure a watcher sees as broken). One rule: what is measured is
   what is watched, and per-family tuning lost (the best mode per family, 24.7%).
 - **Version:** 1.4.1.2 (the round's REV): models load unchanged.
+
+## 2026-11-13 — The rest of the first quest: a draft route, drawn on the map before anything is built (Lee)
+
+- **What:** `triforce/draft_routes.yaml` `first-quest` extends `d2first` with Lee's overworld legs and a path
+  through Dungeons 5, 7, 6, 8 and 9 to Zelda (`docs/routes/first-quest.md`). A draft is read only by
+  `zelda-map.py`; `routes.yaml`, the objective, the chain runner and training are untouched, and no version number
+  moves. `game.yaml` got every room of levels 5-9 from the ROM (`scripts/level_rooms.py`), four overworld wrap
+  exits, and `shutter: true` on shutter sides (for display).
+- **Lee's decisions:** the order 5, 7, the magic sword (after Dungeon 7's heart makes twelve), 6, 8, 9; the
+  overworld legs room for room, with screen wraps (0x51, 0x60 round the world into 0x5f, 0x3e, 0x0c) and the
+  recorder's whirlwind (0x0b to 0x45, 0x22 to 0x3c, 0x6d to 0x37); the heart containers of 0x5f, 0x2f and 0x47;
+  arrows at 0x44 and food at 0x34; carried keys are used for the shorter dungeon ways; the red ring is taken in
+  level 9; 0x17 is crossed with the ladder, not a wrap. "I think those routes are solvable for you without me
+  needing to walk you through every room. I will make some adjustments then": the agent routes the dungeons and
+  presents them on the map.
+- **The agent's choices, open to Lee's adjustment:** the shortest path through each level's room graph that takes
+  what the game needs; without level 6's wand and level 8's book and magic key; level 9's three key doors paid with
+  carried keys (6:0x2d's and 8:0x4c's keys are picked up for them); level 9's bombs from the Patra of 0x16.
+- **Why a draft and not a route:** a routes.yaml route needs every room tagged with a family that has a config,
+  and its steps feed the objective; five dungeons with unbuilt mechanics (the recorder, food, the candle, shops,
+  the whirlwind) cannot meet that, and Lee wanted to see and correct the route first.
+- **Evidence:** every draft step was walked in the emulator, one continuous game per dungeon and for the
+  overworld, fights skipped (monsters put into the game's own death state), level 9 to the end of the game.
+  `game.yaml`'s door kinds equal the level blocks in RAM for all 236 dungeon rooms
+  (`tests/test_draft_routes.py`). The level documents carry the traces.
+- **Open:** `first-quest.md` "Open questions for Lee" (bombs, rupees, keys or the magic key, the overworld ladder
+  clip, clips off on the wrap exits, rings).
+
+## 2026-11-14 — The first-quest draft, Lee's first review: bombs, keys, plain ways (Lee)
+
+- **Bombs:** the speedrun route buys none. Room bombs on the way only: 5:0x65's Gibdo, 7:0x1b's Blue Goriyas
+  (fought when the bag isn't full; not 7:0x0c's Dodongos), 9:0x16's Patra (no extra rooms for bombs); otherwise
+  drops, conserving bombs, or a cheated bomb. 5:0x56's Dodongos maybe later. No rupee detours.
+- **Keys:** a cheated key ends no run, but the aim is a clean run with no cheats: the route takes the keys it has
+  (6:0x2d's, 8:0x4c's for level 9). No magic key.
+- **Clips off:** every overworld leg has a plain way through the same heart containers (0x5f, 0x2f, Dungeon 5); the
+  recorder is allowed with clips off. 0x51 without its wrap exit: S into the Lost Woods, N W S W, out in 0x60, N.
+  The draft holds them as `stretch:` blocks like `d2first` (`triforce/draft_routes.py`, `exit: maze` for a maze's
+  sequence); `zelda-map.py`'s Clips selector shows either way whenever the route has a stretch.
+- **The overworld ladder clip and the rest of the movement** are the next phase; this one ends with the draft.
+- **No blue ring:** a different route. No wand, no book.
+
+## 2026-11-14 — Three item kinds and the model conversion (round 24, 1.4.2.0)
+
+- **What:** RECORDER (8), FOOD (9), CANDLE (10) after CLIP, every older head index kept. Each a B item chosen on
+  the sub-screen by buttons and used with B, no memory written. RECORDER takes no direction and is offered only
+  where `actions::recorder_wanted` (a dungeon room holding a big Digdogger that hasn't heard it; never on the
+  overworld yet); FOOD and CANDLE are cardinal, placed ahead like BOMB, tested in the game and masked for every
+  family (`items: {recorder|food|candle}` default off). `penalty-attack-miss` charges none of them.
+- **The tune's freeze counts as menu frames:** after the recorder's B, 151 frames have no play update (no input,
+  no movement, no hit; only the NMI's frame timers run); like the sub-screen they are out of discounting and frame
+  penalties, in every total of frames played. The split comes on the first play frame (B+152).
+- **Observation:** `history`'s kind one-hot grows to 11; `link` ends in `recorder_usable`, `food_usable`,
+  `candle_usable` (the mask bit, as `bomb_usable`: whether the room heard the recorder or a blue candle burned is
+  visible nowhere else). Schemas: observation 5, action 3; mask 143, joint 352.
+- **Conversion, not retraining:** `triforce convert-model` widens 1.4.1 checkpoints (zero columns by feature name;
+  new kind rows = WAIT's with bias −5, so never preferred while WAIT is legal and drawn at most e^-5 as often when
+  first unmasked; embeddings from BOMB/WAIT; Adam moments zero-padded). The Rust policy drops all-zero first-layer
+  columns and keeps the plain draw's noise columns fixed when kinds are added, so a converted model is bit-identical.
+- **Proof:** the 24 promoted runs, 20 episodes per state, seed 0, original on 1.4.1.2 vs converted on 1.4.2.0, in
+  argmax and `temperature:0.5+relax:16`: every compared pair per-episode identical (outcome, steps, frames, hearts,
+  whole records); the table is in the branch's final report (`target/proof/`).
+## 2026-11-14 — State names for later visits; hearts counted along each way (round 24)
+
+- **What:** a route may enter a room from the same side more than once. Each visit has its own start states,
+  `<level>_<room><side>_v<visit>_<chain>` (`_v2`, `_v3`, ...; the first visit keeps the bare name), its own curriculum
+  tracks (the trajectory directory is the state's name) and its own audit rule. The visit is
+  `zelda::game_map::route_visits`: 1 + the earlier steps entering the room from that side, not counting the other way
+  of the step's own stretch (both `parts` steps are one visit, one name) nor a step right after one entering the room
+  the same way (clips-gauntlet's second target of a visit). A state starts the step its name spells: single-room
+  training and evaluation (`start_route`/`start_clips` take the name's visit, then Link's progress), a chain's
+  `--from` (`chain.rs` `start_step`, `runner._start_step`), room statistics (`room_stats.state_step`), harvested
+  handoffs (named for the visit of the step Link plays). `path` names each room by the next step entering it that
+  way after its source's step. The audit's HEARTS rule counts heart-container rooms along the way a step is on: a
+  stretch lists its clip way first, so the plain way's steps no longer count the clip way's heart room (the leg's
+  coast-heart: 0x5f on both ways). Max hearts: 8 after Dungeon 4, 9 after 0x5f, 10 after 0x2f's cave, 11 after
+  Digdogger.
+- **Why:** the leg to Dungeon 5 enters nine `d2first` (room, side) pairs again (`0_59w`, `0_5aw`, `0_5bw`, `0_5cw`,
+  `0_5dw`, `0_2ds`, `0_2ce`, `0_1cs`, `0_1be`) and Dungeon 5's tunnel cellar 0x07 is entered from S twice; the old
+  names wrote both visits to one file and the audit took the first step of a name. A number by visit, not by step,
+  stays the same when steps are added earlier on the route, reads as what it is, and is safe in file names and in
+  the families' room globs (`<level>_<room>*_[0-9]` takes every visit, so no specialist yaml changes). Every
+  existing name is a first visit. A cellar's entry stays `S`: the two tunnel visits differ by visit (which ladder Link
+  came down follows from the route), so no new entry letter.
+- **Evidence:** the audit of the 397 shipped states, text and JSON (route step and expected hearts of every state),
+  is identical before and after; every specialist's start states start the same (route, step) on six seeds each
+  (2382 resets, identical); `crates/env/tests/state_visits.rs` (a test route `revisit` from the D4 triforce:
+  `0_5dw_v2_0` with that visit's progress starts the second visit and its objective leads S to 0x6d, `0_5dw_0` N to
+  0x4d, a plain copy named `_v2` starts the second visit by its name; `--from 0_5dw_v2_0` starts after the first);
+  `game_map` `route_visits_name_each_visit_once` (every route: one name per visit); `start_states`
+  `state_names_round_trip`; `tests/test_entry_states.py` (the audit on `revisit`: 8 hearts up to 0x5f on either
+  way, 9 after the rejoin; `path` names `_v2` files after the D4 triforce).
+## 2026-11-14 — Dungeon 5 as route steps (round 24, slice `r24-d5`)
+
+- **Route `d5`** (`{extends: d2first}`; docs/routes/d5.md): the draft's 23 steps with the owner's notes. The leg
+  joins it later; until then a development state from `triforce.probe.write_entry_state` (written inventory, never
+  installed).
+- **The recorder is route progress** (`waypoint: recorder`, `StepProgress::recorder`, `GameView::recorder`): it
+  tells the tunnel cellar 0x07's two visits apart and sends a Link who left the Olive Garden's cellar without it back
+  down. **A tunnel cellar is left by the step's ladder** (game.yaml exits E/W of an in_cave room: X ≥ $80 or not).
+- **`treasure: refuse`** (0x65 westbound, the owner's "never westbound"): no objective, and the pickup (the room's
+  item-taken flag rising) costs `penalty-refused-treasure` (−0.75) instead of paying. `Objective::treasure_refused`
+  carries it to the critic. A new reward term (REWARD_TERMS 56).
+- **Bombed-open walls are open to the path searches** (`seed_from_room_flags` and `update_opened_doors` record bomb
+  walls by their room flag as they did key doors): 0x06's way back down to the tunnel needs 0x64's E wall, bombed
+  from 0x65. Before, a bomb wall outside a `requires_bombs` room was never passable for the Dijkstra though its
+  `bomb_wall` doc said "or once it is open". Changes only an off-route or stairs-step objective behind such a wall.
+- **Bombs room by room:** gibdo `required` (0x66 W and 0x65 W, `requires_bombs`), darknut and boss-digdogger `free`
+  with `bomb_reserve` 8 (Link holds at most 8) except 0 on the Olive Garden's first visit and on Digdogger; zol,
+  pols-voice, dodongo-crossing, equipment-room `tenth`. The 10th kill's bomb stays everywhere.
+- **Families:** darknut (+0x64, 0x05, 0x06, 0x37; `clips: true`, measured: no clip site in its Dungeon 3 rooms, so
+  nothing changes there), gibdo (0x76, 0x66, 0x65, 0x47, 0x26, 0x14: the empty rooms by the dungeon's main family),
+  pols-voice (0x25 and 0x27: its Pols Voices are what 0x27 asks Link to get past), dodongo-crossing (0x56; no `boss-`
+  prefix), boss-digdogger (0x24), zol (+0x57), equipment-room (+0x04, 0x07). The Olive Garden is game.yaml's second
+  room `name:`.
+- **Digdogger:** the big body is 4x4 tiles (`Enemy::dims`) and not killable in the observation; no new feature: its
+  type ($38 → $18) and the killable bit tell the model the room heard the recorder. Its rewards wait for the recorder
+  kind (second pass).
+- **Sword-through needs no reward change:** a hit pays `reward-hit`, walking into the flashing monster costs nothing
+  (tested in 0x47); a parried Darknut hit is a miss, as it gives no flash.
+## 2026-11-14 — Digdogger's recorder and rewards (round 24, integration)
+
+- **boss-digdogger plays the recorder:** `items: {recorder: true}`; the mask offers RECORDER where a big Digdogger
+  hasn't heard it (`recorder_wanted`, out of the doorway: no B item is offered there).
+- **The split pays once:** the RECORDER step on which FluteUsedState ($51B) rises from 0 with a big Digdogger in the
+  room pays `reward-recorder-split` (0.75, as a Dodongo stun), once per room and episode (REWARD_TERMS 57). A recorder
+  use was already never `penalty-attack-miss` (`r24-kinds`).
+- **The small Digdogger ($18) is a boss** (`enemy::BOSS_KINDS`): its hits pay `reward-boss-hit` instead of
+  `reward-hit` (it is the only form a weapon hurts, so the boss fight's hits are its hits), and linger's boss kill is
+  its death, not the split. $18 appears only from a split (Dungeon 5's 0x24, Dungeon 7's three), so nothing else
+  changes. No version bump: the round's COMPAT change (1.4.2.0) is not released yet.
+- **Evidence:** `crates/env/tests/critic.rs` `digdogger_recorder_split_pays_once_and_the_small_one_is_the_boss`;
+  `tests/test_d5.py::test_the_boss_family_plays_the_recorder` (the family's env in 5:0x24: offered, played, split,
+  paid once, masked after, a sword hit on the small one pays `reward-boss-hit`).
+## 2026-11-14 — The leg to Dungeon 5: its clip way (round 24, branch `r24-leg`)
+
+The overworld leg from the Dungeon 4 triforce to Dungeon 5's entrance, the clip way, as the scouting route `d5leg`
+(`{extends: d2first}`, the Dungeon 4 precedent; no stretches, no plain ways: the full route comes with the Lost
+Hills). Decided by the agent building it (the owner away):
+
+- **Round the world is a neighbour.** `MapLocation::direction_to` (and Python `get_direction_to`) follow the game's
+  next-room rule (asm:Room_CalcNextRoomForDoor): out of column 0 W is room id - 1, out of column 15 E id + 1. 0x60's
+  wrap exit into 0x5f is then an ordinary W exit for `route_entry` (entry E), `exit_direction`, `OpenClip`, the
+  harvest names and the stretch check, with no second rule beside it.
+- **0x55's W part is a game.yaml exit key, `wrap_in: [9, 10]`** (an overworld W/E exit reached only by the screen
+  wrap toward it on those rows): the path search gets the wrap as a jump there alone. Elsewhere the overworld wrap
+  stays no jump (round 21).
+- **The overworld ladder** in the game's ladder rooms (asm:Ladder_RoomIdsOW): overworld water (`$8D`-`$98` but the
+  walkable `$8D`/`$91`), crossings and MOVE onto water as in a dungeon, and the ladder clip W/E with the screen
+  bounds, no border band and a lay point allowed on water (0x5f's arrival at X `$F0`).
+- **An overworld room's own item is an objective** (0x5f's heart container, the only one the game makes): taken by
+  default, `treasure: skip` leaves it, the room's item flag says it is gone; `treasure_tile` stands in for the few
+  frames before the game makes it. Not a waypoint: a stretch may not hold one, and both ways take it.
+- **A step leaving through its cave makes the cave the objective** (0x0b into Dungeon 5 on a route with no later
+  triforce step), whatever the milestone target says.
+- **The heart waypoint's baseline resets** when a waypoint is done, so 0x2f's take-any cave is judged on its own.
+- **The clips switch holds where Link would be stranded** (`objectives::stranded`: an overworld room with no exit he
+  can walk to and one he can reach with the skips: 0x5f's water from the wrap exit to the heart's platform). A switch
+  off there waits until he can walk on; the envs' CLIP mask follows `GameCompletion::clips_allowed`. Anywhere else
+  it takes effect at once, as before.
+- **Families by enemy** for the clip way's new rooms (Zoras ow-zora, Moblins ow-moblin, Lynels ow-lynel, Peahats
+  ow-peahat, Tektites ow-tektite, 0x0b's Leever ow-leever, 0x2f/0x0f and their caves ow-start); no start_states
+  until the leg's states are installed.
+
+## 2026-11-14 — A maze loop is a room transition; routes leave a maze by `exit: maze` (round 24, slice r24-maze)
+
+- **Decision:** a routes.yaml step leaves the Lost Hills (0x1b) or the Lost Woods (0x61) by `exit: maze`, its
+  sequence into the maze's destination; leaving by an edge that loops back is a load error. A loop back into the
+  maze room (`zelda::MazeLoop`, `Change::maze_loop`) is a room transition everywhere a run is followed (endings,
+  rewards, linger, the observation's history, visits, chain records, the heart tracker), though the room id doesn't
+  change. A loop is **correct** when it advanced `MazeStep` ($52F) and the objective leads toward the maze's
+  destination; every other loop is a wrong exit of the room (a training episode ends `exit-wrong`, a chain counts
+  it among the run's wrong exits). Correct loops pay `reward-new-location` once per maze step and count as
+  progress. `RoomRecord.maze_loops` / `maze_wrong_loops` count them; a chain visit goes on through loops (one
+  record per visit, no bounce).
+- **Detection:** same maze room before and after the step, and either `MazeStep` rose (only a matching loop raises
+  it) or the step ended on a room transition (the scroll); the loop's edge is Link's facing, the direction
+  asm:Maze_CheckStep tests. Random play in 0x1b found no other step that matches (`crates/env/tests/maze.rs`).
+- **What a model sees of the maze:** `room_changed` and `entered_from` on each loop, and the room_state feature
+  `maze_step` (the last one: `MazeStep` / the sequence's length in a maze room, 0, 1/4, 2/4, 3/4 through the Lost
+  Hills; 0 elsewhere, also in 0x0b where `MazeStep` stays 3). It rides on the action kinds' schema 5: `convert.ADDED`
+  gives it a zero column, so a converted 1.4.1 model acts as before (`tests/test_convert.py` drops the column with
+  the other added ones and gets bit-identical outputs).
+- **Changed for `d2first`:** its 0x1b step leaves W, so an N loop there is now a wrong exit (it was invisible
+  before: the episode went on). Nothing changes outside maze rooms: 20 runs `eval-chain --from 0_3cc_0` with the
+  promoted models give the same jsonl as `main` (the two new record keys dropped), and that segment crosses 0x1b.
+- **Scouting route `d5maze`** (`{extends: d2first}`): 0x2d N→W, 0x2c E→N, 0x1c S→W, 0x1b E→maze, 0x0b S→cave,
+  ending on entering 5:0x76 (`exit: terminal`, which needs no family). 0x0b is tagged `ow-leever` (success
+  `enter-room:5:0x76`, the same line as the leg slice). Its tests start from `0_1be_0` with the D4-end progress
+  written in: no played state of the leg exists yet, and `d2first`'s own 0x1b step is picked for the state as it is.
+- **Tooling:** Go-Explore's cell key holds the maze step and a loop that advances it is progress; `entry_states path
+  --route R` now explores under R's objective (so a maze step on R is followed).
+
+## 2026-11-14 — Dungeon 5's states and curricula: staged starts, skipped fights (round 24, `r24-d5b`)
+
+- **Staged starts by the game's room history:** `ram_randomization: {room_kills: {'(5, 0x05)': [1, 5]},
+  room_kills_share: 0.5}` banks k kills in `LevelKillCounts` before a dungeon room's entry
+  (asm:RoomHistory_ModifyObjCountUW), so the game itself makes k fewer monsters, and clearing the rest clears the
+  room (its push block moves, the Olive Garden's stairs appear; tested with a real sword kill). Training envs only
+  (`EnvOptions::staged_kills`, set by the training pool): evaluation, chains, exploration, state builds and play
+  meet the room as the game has it. darknut stages the Olive Garden 1-5 and 0x64 1-5 (5 = 0x64's plain way back,
+  whose kills stay in the room history), half the resets each. Chosen over a share of hand-made states: the game's
+  own mechanism, no file per count, and the full room stays half the resets.
+- **The explorer on staged starts:** `python -m triforce.explore --room-kills 5:0x05=K` (track `<state>~k<K>`),
+  `--clips off` (track `<state>~plain`: 0x64's fight and push, a room whose one step both ways share). Measured on
+  the Olive Garden (3000 iterations; 8000 for 4-6 alive): with no bombs it clears 1-2 Darknuts (3 not), with 4
+  bombs 1-5 (6 not), with 8 bombs all 6 (178 steps, 4 hearts left).
+- **Skipped fights in state builds:** `entry_states build --skip-fights 5:0x05:E` crosses that step's room with
+  every monster put into its death sparkle as it comes out (ObjMetastate `$10`, asm:Obj_EndMetastate: the game counts
+  the kills and drops what it drops), so the rooms after it get states now; their manifest entries say
+  `fight_skipped: true` and they are to be replaced by states harvested from chain runs once a model clears the
+  Olive Garden.
+- **Builds keep the route's rules:** a step's skipped key is not required (`treasure: skip`, 0x47, 0x26), a
+  refused treasure taken fails the crossing (0x65 westbound), and the step task gives the family's recorder, food
+  and candle (Digdogger).
+
+## 2026-11-14 — The leg and Dungeon 5 in `d2first` (round 24, integration)
+
+- **One route:** `d2first` goes on from the D4 triforce (step 133) through the leg (134-185: stretches
+  `coast-heart`, `lake-3e`, `mountain`, each with a clip way and a plain way) and Dungeon 5 (186-208, ending on its
+  triforce); the scouting routes `d5`, `d5leg`, `d5maze` are gone and `draft_routes.yaml` starts at Dungeon 5's exit
+  (docs/routes/d5-leg.md, d5.md).
+- **The coast stretch's switch off waits for the rejoin** once Link is past 0x55's river: on its clip way after the
+  `wrap_in` step, and on that step itself once he stands where he can walk to its W exit (0x55's W part).
+  Measured in the running game for every clip-way room (0x55's W part, 0x54, 0x53, 0x52, 0x51, 0x50, 0x60, 0x5f):
+  each reaches 0x4f by the clip way, the switch off there, and goes on by the shared steps into the lake's plain
+  way; turned off in 0x55 on the dock side, the plain way takes over at once. Without the W-part rule a switch off
+  there left Link stuck in the W part (the plain way's E exit, which he can't walk to); with it, but the hold asked
+  with the step of the room before, it let go on entering 0x54 and he bounced between 0x55 and 0x54. Now the step
+  of a room just entered is picked before the hold is asked, so the switch is also off from the rejoin's first frame.
+- **No cheated bomb where the wall is open** (`cheats::bomb_need`): 0x2c on the plain mountain way, 5:0x66 and
+  5:0x65 on the way back. The F148 harvest test moved to 3:0x5b's first visit (its E wall still closed).
+- **`--stop-at` a room only the other way plays** is refused up front (exit 2), as the native route already refused
+  it (with clips on, 0:0x59 is the coast plain way's).
+- **zelda-map's route plan** follows each way: a stretch's plain way starts from what Link carried where the
+  stretch parts (0x5f's container, on both ways, counted once: 11 hearts at the D5 triforce, not 12).
+- **The audit lists the new steps' states as MISSING (216 lines, 72 names x 3 chains, steps 134-208) until they are
+  built:** round 22 built its states on the route branch before merging (`7e2a865` before `90c5d13`), so there is
+  no precedent for hiding them; the route goes into `r24` now because the state builds and Dungeon 5's second pass
+  build on it. Every other audit line is clean (397 states, 0 problems), and no test needs a new state.
+
+## 2026-11-14 — The leg's states and curricula (round 24, branch `r24-legstates`)
+
+- **Chain `c` of the leg is played from `4_03s_<c>`**, not all three chains from `4_03s_0` as the leg slice's
+  scouting build did: the three Dungeon 4 runs carry different rupees (68/57/63) and bombs (0/2/6), and Dungeon 5
+  spends bombs (two walls, the Olive Garden, Digdogger), so its entrance states should keep the three histories
+  (`docs/routes/d5-leg.md` ledger). Three builds, one chain each; chain 0 is bit-identical to the single-source build.
+- **A stretch's rejoin keeps the clip way's states** (`0_4fs`, `0_1ds` are reached on both ways under one name;
+  `path` builds the plain way's copies, which stay staged). Dungeon 5's entrance `5_76s_0..2` is `r24`'s (Dungeon
+  5's second pass built its 66 later states from it, all three chains descending from `4_03s_0`); this build's
+  `5_76s_0` is bit-identical, its `_1`/`_2` stay staged. The plain way's entrance from `0_0bs` was played the same
+  way (into 5:0x76 in 12-78 steps).
+- **ow-start plays one room per episode** (`one_room: true`, `max_steps` 1000 → 600), the last family whose
+  episodes ran on across its rooms. A curriculum frame starts the step its track's seed state enters by, and an
+  explored cell restarts its route step at the seed's: a track that leaves a cave back into its room (0x2f, 0x0f,
+  0x77) is judged as if Link were walking in. The first explore of `0_0fs` showed it: the explorer scored a second
+  walk into 0x0f's cave as correct, and the replay ended there as a wrong exit (`REPLAY MISMATCH`, no track). Every
+  room entry of the family has its own start state, so nothing is lost.
+- **Curricula:** ow-start (0x2f's take-any cave and its pier, 0x0f's rupees, the Lost Hills' four Ns) and ow-lynel
+  (0x60's wrap exit on two rows only) get `curriculum: {enabled: true}`, explored on every state of the family so
+  the curriculum's half of the resets covers all of it; ow-zora, ow-moblin, ow-peahat and ow-leever had one and got
+  tracks for their new states. ow-tektite and ow-octorok stay without: their leg rooms are walks (0x0c's wrap is one
+  CLIP from the arrival).
+- **ow-lynel `clips: {enabled: true, off_share: 0.5}`** written out: its leg rooms (0x50, 0x60) are on the clip way
+  only, so their states fix the switch on; 0x0a has no CLIP to mask. ow-zora keeps `off_share: 0.75` (0x55 from N,
+  0x3f, 0x4f draw the switch; 0x5f has a state per way).
+
+## 2026-11-15 — Round 24's training and promotions (round 24, `r74`)
+
+- **Continue, don't retrain:** every family that gained rooms (darknut, zol, equipment-room and the eight overworld
+  families of the leg) continued its converted promoted run (`--load`, `--stop-success 0.99 --sil-coeff 0.1`), 4M
+  steps a run at most; the four new families (gibdo, pols-voice, boss-digdogger, dodongo-crossing) from scratch. None
+  failed to learn its new rooms, so none was restarted from scratch.
+- **Three streams of `--parallel 6`** (18 of the 20 threads, evaluations beside them) instead of one round of 16:
+  darknut alone needed most of the night, and the other families could finish beside it.
+- **darknut five times, with staged curriculum tracks added between runs:** the explorer cleared the Olive Garden
+  with 3 Darknuts alive (3 of 3 states), 4 (3 of 3) and 5 (1 of 3), never with 6; each solved track went into
+  `trajectories/darknut` at the next run's start. The Garden rose 39 → 73% with no bombs held, 59 → 87% with 8.
+- **Promoted by the standing rule** (success, then hearts, over the old rooms on today's states and over the new
+  ones; act `temperature:0.5+relax:16`): 15 families at 02:30, every continued family equal or better on its old
+  rooms but ow-moblin `0_3ds` with clips off (94.3% against 97.7%, 1.4 standard errors), accepted for the leg's
+  rooms it gained. The chains were measured on this team (darknut r74-darknut4).
+- **Not used:** `ow-tektite/r74-leg` (a duplicate trained by a stream stopped by hand) and the interrupted
+  `ow-leever/r74-leg`.
+
+## 2026-11-15 — darknut r74-darknut5 promoted on the Olive Garden's hearts (round 24)
+
+- **What:** r74-darknut5 (r74-darknut4 + 4M) replaces r74-darknut4 after the 1000-run chains were measured.
+- **Why:** in the Olive Garden by bombs held (0 / 2 / 4 / 8, 300 episodes each, 1200 pooled) it wins 80.9 ± 1.1%
+  against 78.6 ± 1.2% (within noise) and loses 2.92 ± 0.08 hearts a fight against 3.54 ± 0.08 (about 5 standard
+  errors); its canonical evaluation is no worse anywhere (97.3% −0.55 against 97.0% −0.62; old rooms 99.5% −0.20
+  against −0.21; 0x64's plain way 69.7% against 67.0%). The rule ranks by success, then hearts, and the hearts Link
+  carries out of the Garden are what the way back lacks (round24.md §11).
+- The Dungeon 5 segment was measured again under it, clips on and off (tag `r74b-1k`, round24.md §9).
+
+## 2026-11-15 — The played states after the Olive Garden (round 24)
+
+- **What:** the 48 `fight_skipped` states (`5_04cave` to `5_14s`, chains 0-2) are replaced by played ones. Chain
+  runs from `5_76s_<c>` (40 a chain, `--stop-at step:194 --harvest`, darknut r74-darknut3) gave 99 harvested
+  `5_04cave` states; the source of each chain is a run whose hearts out of the Garden were about the chain's median
+  (5 / 6 / 7 hearts: seeds 2, 11, 17; chain 2's median run, seed 10, failed the build at 0x66 W→N's fight), and the
+  rest of each chain was built from it (`entry_states build --start-step 193 --chains c`).
+- **Hearts refilled** in the three `5_04cave_<c>` the way every entry state is written (`write_entry_state`:
+  `refill_hearts`, `make_snapshot_fresh`, the load check): entry states are full-health and training draws the hp;
+  the manifest's `health` keeps the walk's own value, as in every built entry.
+- Installed with nothing running; the manifest entries are the played builds' (no `fight_skipped` left); audit 613
+  states, 0 problems. The curricula of the seven families whose states changed were explored again.
+
+## 2026-11-15 — 1.5.0.0 (round 24)
+
+- MINOR 5: the route completes five dungeons. The version carries round 24's model-incompatible change (the action
+  kinds, 1.4.2.0), so COMPAT and REV are 0. The promoted runs (stamped 1.4.2.0, the same observation, action space
+  and network) are stamped 1.5.0.0 by `triforce stamp --force` (a different stamp is only overwritten with
+  `--force`); other 1.4.2 runs need the same or `--allow-incompatible-models`.
