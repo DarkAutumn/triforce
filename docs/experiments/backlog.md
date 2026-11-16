@@ -3,14 +3,73 @@
 Ideas and problems found but not acted on yet, with the round that found them. (Named `todo.md` until Nov 8; older
 round docs still call it that.)
 
-## Next projects (the owner, Nov 11-12; ordered Nov 15 after round 24): top of the list
+## Next (the owner, Nov 16): the rest of the game
+
+"Now d7 d6 d8 d9. You have the scouting runs for the route, to get the magic sword." And: "It's going to be harder
+than you think." The order is Dungeon 7, the magic sword, Dungeons 6, 8 and 9 (Ganon, Zelda), breadth first: each
+stretch gets rooms, states, families and a first trained team at a working rate, then the next; one optimisation
+round over the whole route after the first complete run. The plan and everything known about the stretch are in
+`docs/routes/rest-of-game.md` (the survival budget, the ledgers, everything the engine lacks, softlocks, families,
+the gap list of what must be walked in the game first, where the documents disagree, the open questions, the order
+of work) and the documents it indexes (`d7.md`, `d6.md`, `d8.md`, `d9.md`, `late-monsters.md`, `late-mechanics.md`).
+The owner's decisions of Nov 16 are in `docs/decisions.md` ("The rest of the game").
+
+## Done (Nov 16): round 25 (leave rooms with more hearts; 1.5.0.1)
+
+round25.md. From the game start to the D5 triforce 4.8 | 0.3% → 19.7 | 2.6% (clips on | off, models alone); the
+Dungeon 5 segment 34.9 → 68.0 | 22.0 → 47.5%.
+
+- [x] **Hearts priced by what they are worth to the run** (`reward.heart_value`; item 1 below): eleven dungeon
+  families continued with it.
+- [x] **Manhandla's bombs** (item 1b below): `boss-manhandla/r75-mh-fight`.
+- [x] **0x37's column** (item 5 below): `path_costs` and the scripted rule cloned (`train --demos`),
+  `darknut/r75-d537-c5`.
+- [x] **Spawn spots on the objective's path**: `path_costs` in 0:0x27 and 0:0x1f, `ow-peahat/r75-bow-ow`.
+- [x] **The job line** for trainings and evaluations; **checkpoints chosen by the chain**; **the honest planner** as a
+  second act mode.
+
+### Left open by round 25
+
+- [ ] **The Olive Garden** (item 3 below) is the route's largest loss with clips on: 143 of 1000 full runs die there
+  and a visit costs 3.86 hearts; hearts' price did not shorten the fight.
+- [ ] **3:0x59 N→S** still costs 1.28 hearts a visit (the largest bleed before Manhandla).
+- [ ] **Manhandla** kills 16% of his visits (108 of 1000 full runs), and is the planner's largest loss too. Sword
+  kills arm no bomb drop (fewer bombs into Dungeon 4); the fairy on a 16th kill overrides the forced drop.
+- [ ] **Dungeon 2 gained nothing** (88.2%): at three containers the Goriya rooms and Moldorm lose 0.6-0.8 hearts a
+  visit; 2:0x1e and 2:0x5e end 75 of 1000 full runs.
+- [ ] **Clips off:** 2.6% from the start. The plain 0x64 fight (item 6 below) ends 220 of 1000 full runs.
+- [ ] **The planner's stuck runs** (round25.md §12): more than the models' (6 → 33 on the full route with the round
+  24 team; `darknut exceeded 2000 steps`, a cave beside the route). To be looked at before the planner is the golden
+  path's mode.
+- [ ] **The planner as a teacher** (`round25-planner-teacher.md`): analysed, not trained. Proposed order: a penalty
+  on the refused action labelled by `plan:1:1` during rollouts, then a cross-entropy target, on darknut and ow-peahat
+  first.
+- [ ] **Refit `heart_value.json`** from `r75-1k` when the families are next retrained (Link now carries about one
+  heart more into the late rooms than the table was fitted on).
+- [ ] **Heart value's untried arms:** the exit term alone (`r25-value-a`), the low-health multiplier
+  (`r25-value-c`), scales other than 20; the overworld families and the bosses were not retrained with it.
+- [ ] **Spawn hazards as a general rule** (`reward.spawn_cost`, branch `r25-spawns`, not landed): untrained it hurts
+  or does nothing and does not reproduce the hand-placed 0x27 gain (a hazard is given up 16 px off its spot, and the
+  risen Peahat is then in the corridor); variants `follow` and `spot` were not measured. Its one trained lead,
+  ow-octorok (0x37 out of the cave 0.24 → 0.00 hearts a visit; +0.39 ± 0.04 hearts after Dungeon 1 but −2.3 ± 1.7
+  points of arrivals after Dungeon 2 at 300 runs), was not confirmed at 1000 runs. Hand-placed `path_costs` with a
+  retrain are what worked (0x27, 0x1f): candidates 0:0x2d, 0:0x38, 0:0x37 out of the cave, 3:0x49, 3:0x69.
+- [ ] **The ladder clip's landing in 4:0x21** (`clips: {clear_landing: true}`, same branch, not landed): CLIP
+  withheld while a monster stands within 24 px of the landing; 0x21 0.234 → 0.180 hearts a visit, +32 frames, +0.05
+  ± 0.01 hearts at 4:0x11 at 300 runs; no 1000-run check.
+- [ ] **ow-tektite's wrap out of 0x1a** (`wrap_in`, branch `r25-bleedow-tr`, not landed): 0x1a 0.41 → 0.29 hearts a
+  visit but its deaths 9 → 16 and arrivals −0.7 ± 0.9 at 1000 runs.
+- [ ] **Low-health act rules** (branch `r25-act`, rejected): seven variants, no effect beyond noise; hits per
+  decision at 2 hearts or fewer never drop.
+
+## The list before round 25 (the owner, Nov 11-12; ordered Nov 15 after round 24)
 
 Round 24 (round24.md) completed Dungeon 5: from its entrance 34.9 | 22.0% of runs (clips on | off) reach the D5
 triforce (46.4 | 34.0% with darknut r74-darknut5, promoted after the chains), from the D4 triforce 15.2 | 2.9%, from
 the game start 4.8 | 0.3%. The order: the hearts item first, where the owner placed it (Nov 14), then what the round
 24 chains lose in Dungeon 5 (items 2-6, measured with r74-darknut4 unless said), then the r72 list.
 
-### 1. Next: leave rooms with more hearts (the owner, Nov 14)
+### 1. Done in round 25: leave rooms with more hearts (the owner, Nov 14)
 
 "We beat the room with 1 heart and died in the next." Find out how to train the models to value health for what
 it is worth to the run. Not by changing the route and not by buying potions.
@@ -64,12 +123,32 @@ won), from the round 23 chains (`r73-1k` and `r73-1k-noclips`: the D2, D3 and D4
 Tried before and dropped: a flat damage penalty for rooms Link only crosses (round 6, twice: no chain gain), a
 "collect hearts" objective (round 6 §10: more pickups on d2-rope, no chain gain).
 
+**Supply (round 25, `Pickups`; measured with the chain's new supply fields, 1000 full runs clips on, r74 team with
+darknut5):** the supply is nearly used. 102 kills a run; 8.2 hearts and 1.06 fairies drop, 0.52 fairies are taken
+(healing about 0.76 hearts a run); 93% of runs make a 10-kill damage-free streak somewhere (3.3 a run), 74% a
+16-kill one (1.4 a run; Manhandla's reviving base, moldorm, D2's ropes and Goriyas, vire 4:0x12). Hearts left while
+Link is hurt are the overworld families' (no item targets): the heart lies 2 tiles away and the exit 9-17, and the
+model walks past it; the dungeon families take nearly all. `reward.heal_targets` on ow-tektite, ow-octorok and
+ow-zora, untrained (the pointer alone), 300 paired runs from `0_3cc_0` to the D1 triforce: +0.12 ± 0.04 hearts at
+Dungeon 1's entrance, no frame cost, 253 = 253 arrivals. Not pursued: the drop order (needs `$52A` in the
+observation, a schema change, for a few tenths of a heart), streak protection (fairies already fall often; a
+fairy left while hurt is 0.12 hearts a run outside Aquamentus' room), wallmaster gathering (Aquamentus kills only
+arrivals under 1 heart: 17 of 39, 0 of 1645 at 1 or more; at most the 16 Aquamentus deaths per 1000 full runs).
+
 **Proposed order:** (a) option 7, one chain set with a health-aware act rule against the standing one (no
 training); (b) option 1 with option 3 folded in, on the families that feed the four rooms of the table (vire,
 like-like, trap-room and stalfos-keese-gel in Dungeon 4; darknut and zol in Dungeon 3; d2-rope and goriya in
 Dungeon 2), judged by chains, since single rooms cannot see it; (c) option 5 for wallmaster (item 7 below), where
 gathering was lost. Items 2 (Gleeok at low health), 4 (the plain way's heart cost), 7 and 8 below are cases of
 this one.
+
+### 1b. Manhandla (round 25, `r25-manhandla`)
+
+Done: his dropped bombs are taken (`drops_first`, `left_drop_penalty`, the drop forced in training), and the fight is
+won more (r75-mh-fight; docs/routes/d3.md "Manhandla's drop"). Open: the fight's gain is the bomb range 2-8 and a
+second million steps together (no control arm); the new model kills with the sword more often, which arms no bomb
+drop, so Link enters Dungeon 4 with 0.5 bombs fewer and its walls take more cheated bombs; at 1 heart the fight is
+still lost half the time.
 
 ### 2. The way back after the Olive Garden at low hearts (round 24)
 
@@ -97,8 +176,11 @@ as an ending in training.
 ### 5. 0x37's column (round 24)
 
 The models cross at X `$78` (the probe's median), not the owner's `$70` (one ladder crossing; D5Paths: 0 hits in 54
-of 54 at `$70` swinging, hit in 17-30 of 54 at `$78`); 94 deaths per 1000 D5 runs. Ideas: the objective's path on
-column `$70`, a curriculum track there.
+of 54 at `$70` swinging, hit in 17-30 of 54 at `$78`); 94 deaths per 1000 D5 runs. Round 25 (§5): `path_costs` and
+hand-made tracks did not move the model (it never samples MOVE W there); cloning the scripted rule (`train --demos`,
+`r75-d537-c5`) did: 0.20 hearts a visit, 28 deaths per 1000 (from 1.19, 91), the other rooms kept. Left: the clone's
+missed swings (the rule loses 0.03); one DAgger round made it worse; more rule rows near the Darknut, or cloning at
+0.1 with an anchor on the other rooms.
 
 ### 6. The plain 0x64 (round 24, clips off)
 
@@ -582,9 +664,18 @@ Left open by round 21 (round21.md §10):
   2:0x1e was not taken (overall 94.7% −0.12 by argmax, 14 loops; it plays sample): take it first.
 - [ ] **Clips for levels 5-9.** Only levels 1 and 4 were scanned for skips; level 5's Blue Darknut rooms (`$05`,
   `$64`: blocks round their stairs; `zelda-asm/levels/level-5.md`) are the first to check when the route gets there.
-- [ ] **The final PPO update can change a model after its last logged iteration** (round21-trap-room.md §4:
+- [x] **The final PPO update can change a model after its last logged iteration** (round21-trap-room.md §4:
   `kind-nocur` s1 fell from 100% to 75% training success in its last two iterations; `long-north` s1 logged 100% for
-  10 iterations, its checkpoint scores 75-82%). There is no best-checkpoint selection.
+  10 iterations, its checkpoint scores 75-82%). There is no best-checkpoint selection. **Done (round 25, `r25-ckpt`):**
+  `train --checkpoint-every N` keeps numbered checkpoints and `triforce select-checkpoint` chooses one by a chain
+  segment, confirmed on fresh seeds (decisions 2026-11-15 "Checkpoints are chosen by the chain"). On darknut's 4M
+  continuation of r74-darknut5 the 17 checkpoints differ on the D5 segment by no more than noise (42.4-47.7%, SE
+  1.6); selection gained +0.4 ± 2.2 points over the promoted run after confirmation.
+- [ ] **Darknut loses the Olive Garden's hearts as it trains on** (round 25, `r75-ck-darknut`): hearts out of the
+  Garden in the D5 chain were 6.43 with r74-darknut5, 6.2-6.4 in the first 600 of 977 more iterations (5.96 once) and
+  5.9-6.1 in the last 300 (SD 0.17 across checkpoints, SE 0.08 each) while its training metrics stayed level; the
+  D5 arrivals follow it (correlation 0.69). A longer darknut training is no free gain; what to train against (hearts
+  out of the Garden as the measure, a hearts term) is open.
 - [ ] **`triforce.explore --variant` loses its tracks when `--specialist` is a YAML path** (it looks under the path,
   the explorer writes under the config name, and still prints "solved" with the wrong path; round21-trap-room.md
   §4). `1_22e_0` and `1_22e_1` give identical explore tracks for every seed.
