@@ -4,9 +4,37 @@ Read this first, then `README.md` (setup, commands), `docs/architecture.md` (mod
 `docs/experiments/round*.md` (start with its Summary) plus `docs/experiments/backlog.md` (the experiment backlog,
 called `todo.md` before Nov 8; where the work stands and what to try next, in order).
 
-## Where things stand (Nov 15)
+## Where things stand (Nov 16)
 
-- **Now (Nov 15, round 24, 1.5.0.0):** `d2first` runs from the game start to the **D5 triforce** (209 steps;
+- **Now (Nov 16, round 25, 1.5.0.1):** the route is unchanged (`d2first`, game start to the D5 triforce, 209 steps);
+  the round was "leave rooms with more hearts" (`docs/experiments/round25.md`, decisions 2026-11-15 and 2026-11-16).
+  Chains, 1000 runs per segment, models alone, clips on (`r75-1k`) | off (`r75-1k-noclips`), round 24 → 25: D2 89.9 →
+  88.2 | 89.9 → 88.2%, D3 67.3 → 81.0 | 67.3 → 81.0%, D4 81.3 → 92.3 | 59.7 → 79.9%, the leg 99.8 → 99.9 | 92.0 →
+  97.0%, D5 34.9 → **68.0** | 22.0 → 47.5%, from the start to the D5 triforce 4.8 → **19.7** | 0.3 → 2.6%. What did
+  it: `reward.heart_value` (hearts priced by V(route step, hearts) = the chance to reach the next triforce alive,
+  `triforce/heart_value.json`, fitted by `python -m triforce.heart_value <chain jsonl>...`; on for eleven dungeon
+  families: darknut, gibdo, goriya, vire, stalfos-keese-gel, moldorm, zol, like-like, d2-rope, trap-room,
+  equipment-room, continued 244 iterations with `--sil-coeff 0.1`); Manhandla (`ram_randomization.drop_bombs`,
+  `reward.drops_first`, `left_drop_penalty`); `path_costs` in game.yaml (the objective's path off the monsters' spawn
+  spots: 0:0x27, 0:0x1f, 5:0x37); `train --demos` (a scripted rule's clean runs cloned during PPO: 5:0x37's column,
+  `scripts/experiments/r25_d5_37_tracks.py --demos`); `reward.heal_targets` on ow-tektite, ow-octorok, ow-zora.
+  **The honest planner** (the owner, Nov 16): act mode `temperature:0.5+relax:16+plan:16:1` (`registry.PLAN_ACT`;
+  before each action the emulator tries it on redrawn random numbers and takes another if Link is hit) runs BESIDE
+  the models, never as a default: models alone are the primary number and what training optimises; the planner is
+  reported beside them (the full route 82.6% with clips on), and is for the golden path, play and as a teacher.
+  **Measuring** (round25.md §7, §9): a 1000-run chain has a standard error of 1.6 points; separate trainings of one
+  family differ by more than checkpoints of one training, so an arm needs seeds (three) and a comparison with the
+  promoted model on the chain; continuations of round 24-25 models pass `--sil-coeff 0.1`; `train
+  --checkpoint-every N` and `triforce select-checkpoint` choose a checkpoint by a chain segment with fresh-seed
+  confirmation. **Jobs** (trainings, evaluations, chains) wait their turn in one line for the machine by themselves:
+  two regular places, shortest estimate first with waiting counted, and an express place for jobs under ten
+  minutes; never `--no-wait`, never kill a waiting job. **Next** (the owner, Nov 16): the rest of the game, Dungeons
+  7, 6, 8, 9 with the magic sword after 7, breadth first to Ganon (`docs/routes/rest-of-game.md`: the survival
+  budget, everything the engine lacks, the gap list of what must be walked, the order of work; `d7.md`, `d6.md`,
+  `d8.md`, `d9.md`, `late-monsters.md`, `late-mechanics.md`). Left open by round 25 (backlog): the Olive Garden (143
+  of 1000 full runs), Manhandla (16% of his visits), Dungeon 2 (no gain), clips off (the plain 0x64), the planner's
+  stuck runs, the planner as a teacher.
+- **Round 24 (Nov 15, 1.5.0.0):** `d2first` runs from the game start to the **D5 triforce** (209 steps;
   `docs/experiments/round24.md`, decisions 2026-11-14 and 2026-11-15). After the D4 triforce comes the leg (steps
   134-185, `docs/routes/d5-leg.md`): the raft back to 0x55, the stretches `coast-heart` (0x5f's heart container,
   round the world and the overworld ladder clip, or the plain coast), `lake-3e` and `mountain` (the plain way through
@@ -220,7 +248,7 @@ test them, keep what helps, and log everything.
 
 ## Versioning (Lee, Nov 11)
 
-- **One version, `MAJOR.MINOR.COMPAT.REV`, in the `VERSION` file** (now `1.5.0.0`: five dungeons, round 24; it
+- **One version, `MAJOR.MINOR.COMPAT.REV`, in the `VERSION` file** (now `1.5.0.1`: five dungeons, round 25; it
   carries round 24's action kinds, 1.4.2.0). It is the single source:
   `triforce.__version__` and `_native.VERSION` read it, `pyproject.toml` repeats it and the Cargo workspace version
   is its first three numbers (`tests/test_version.py` checks all of them).
@@ -317,6 +345,8 @@ test them, keep what helps, and log everything.
   `.venv/bin/maturin develop --release`.
 - Tests: `.venv/bin/python -m pytest -q` and `cargo test --release --workspace --features zelda/zcore` (on an idle
   machine about 2.5 and 1.5 minutes after the build; next to a training round 2-3x that, from oversubscription).
+  Every Python test fails after 15 minutes (`$TRIFORCE_TEST_TIMEOUT` seconds, `tests/conftest.py`), so a hang ends
+  as a failure with its traceback; run long suites and smoke runs under a timeout too (`timeout 3600 ...`).
   Keep them green. Emulator changes: `tf ladder-golden` before, `tf ladder-diff` after (README);
   behaviour gate for emulator changes: `scripts/port_gate.sh LABEL`.
 - Training GUI: `uv run training-gui.py` (PEP 723 script; it also serves a read-only web view of the current runs on
@@ -354,24 +384,47 @@ test them, keep what helps, and log everything.
   argmax'`. A failed entry is marked and the batch goes on (exit 1); SIGTERM marks the rest `interrupted`; running
   the same batch again skips what is done (an existing chain output, an evaluation file holding the same
   measurement; `--redo` measures again).
-- **Training and evaluation run at nice 15** (Lee, Nov 13): `scripts/train_round.py`, `triforce train`, `triforce
-  evaluate`, `triforce eval-chain` and `triforce eval-batch` lower their own CPU priority at start (`--nice N`, 0
-  leaves it alone; `$TRIFORCE_NICE` changes the default machine-wide; never raised, recorded in the plan and
-  `run.json`) and what they start inherits it. Play and replay tools (`play-zelda.py`, `zelda-headless.py`,
-  `create-video.py`, `zelda-map.py`, `tf replay`, explore, entry_states) keep normal priority. I/O priority is left
-  alone.
+- **Training and evaluation jobs lower their own priority and wait their turn: you do nothing** (Lee, Nov 13 and
+  Nov 15). `scripts/train_round.py`, `triforce train`, `triforce evaluate`, `triforce eval-chain`, `triforce
+  eval-batch` and `triforce select-checkpoint` set their own CPU priority to nice 15 at start (never raised; recorded in the plan and `run.json`;
+  what they start inherits it), and at most two of them run at once on the machine, plus one short job (estimated
+  at most 10 minutes) in an express place beside them. The others wait, the shortest first: each job estimates its
+  own run time from what it will do (training steps, evaluation episodes, chain route steps) and how long such work
+  took lately (the registry's finished jobs), and the line is ordered by estimate minus half the time waited, so a
+  long job moves up as it waits and is never starved (`triforce/jobs.py`; two at once is a bit faster than one,
+  more is not: load averages of 120). A job that has to wait prints `triforce: NAME is paused until resources are
+  available: estimated 40 minutes; 2 jobs are running (A, B); 1 job is ahead in line (C). It starts by itself; next
+  update in 5 minutes.`, repeats it every 5 minutes and prints `triforce: NAME starts after waiting N minutes` when
+  it starts; the training GUI lists it as waiting in the order the line will drain, with its estimate. **Seeing
+  that line, wait** (check back as for any long job; a long job can wait for hours behind short ones, that is by
+  design): don't kill it or the jobs it waits for, don't stagger, split or nice jobs by hand, don't restart it with
+  `--no-wait`. A job that dies, running or waiting, stops counting by itself (liveness comes from `/proc`, nothing
+  has to report in). The opt-outs exist for the owner: `--nice N` (0 leaves the priority alone; `$TRIFORCE_NICE`
+  changes the default), `--no-wait` (start now; still counts as running for the others; `$TRIFORCE_NO_WAIT=1` for a
+  wrapper), `$TRIFORCE_MAX_JOBS` (regular places, default 2, 0 = no limit). A round or batch waits once as one job;
+  its own trainings, evaluations and chains don't wait again. Play, replay and build tools (`play-zelda.py`,
+  `zelda-headless.py`, `create-video.py`, `zelda-map.py`, `tf replay`, explore, entry_states) keep normal priority
+  and never wait: they are interactive, short, or build data that a job waits on. I/O priority is left alone.
 - **Compare models fairly:** re-evaluate the old model under the *current* yaml (hp distribution, one_room) before
   comparing, and rank by success **and** `mean_health_change` (per-room numbers are in `eval.json` `by_room`). A model
   that wins 3% more but takes twice the damage loses in a chain. After a COMPAT bump the old model doesn't load:
-  compare with its own `eval.json`, knowing the code under it differs (round 21).
+  compare with its own `eval.json`, knowing the code under it differs (round 21). **Single rooms don't decide a
+  promotion; the chain does** (round 25): r74-darknut4 and r74-darknut5 were both 97% in single rooms and 34.9 /
+  46.4% on the Dungeon 5 segment. Measure the segments the family plays (1000 runs, clips on first), and report a
+  number measured on seeds that were not used to choose it: the best of several noisy chains is biased up
+  (`triforce select-checkpoint` does both). Two models on the same 1000 seeds differ by 2.2 points of noise
+  (standard error of the paired difference; same seeds don't make different models' runs alike): about 5 points is
+  a result, 2-3 points need 2000-5000 runs an arm; secondaries such as the hearts on entering a room are sharper.
 - **Every job is in the job registry, and every job has a plan** (Lee, Nov 13; replaces round 21's "start single
   trainings without `--events`"). Each plan (`train_round.py`, `triforce train|evaluate|eval-chain|eval-batch`,
   from any worktree or `--logs-dir`) registers itself in `$HOME/.local/state/triforce/jobs/` (`$XDG_STATE_HOME`;
   `$TRIFORCE_JOBS_DIR` overrides; `triforce/jobs.py`) with its folder, checkout, branch and commit, and marks the
-  entry when it ends, so `training-gui.py`'s [currently running] lists every job on the machine with its checkout,
-  and those that ended in the last 24 hours under "finished". `--events FILE` into a folder without a
-  `training.json` now writes a plan there (a driver's folder with a plan keeps owning the stream). Still invisible:
-  a job that writes neither (`--no-log`), or a second `--events` job into a folder whose plan is someone else's.
+  entry when it ends, so `training-gui.py`'s [currently running] lists every job on the machine with its checkout
+  (waiting ones as queued), and those that ended in the last 24 hours under "finished". The registry is also the
+  line jobs wait in. `--events FILE` into a folder without a `training.json` now writes a plan there (a driver's
+  folder with a plan keeps owning the stream). Not shown by the GUI (but still waiting its turn and counted): a job
+  that writes no folder (`--no-log`). Invisible, and neither waiting nor counted: a job whose `--events` go into a
+  folder whose plan is someone else's (it is taken for that plan's child, as a round's trainings are).
 - **Chain segments** (20–40 runs each; several at once go in one batch: `triforce eval-batch NAME --chain 'd2:
   --from 2_7ds_0 --runs 40' --chain ...`, or all ten with `--chains TAG`): full `triforce eval-chain --runs 20
   --parallel 10` (route `d2first`, the default); Dungeon 2 `--from 2_7ds_0`; after Dungeon 2 `--from 0_3cc_0`;
@@ -418,8 +471,14 @@ test them, keep what helps, and log everything.
 Nothing is promoted unless `--promote` is given (then only after a successful evaluation; `<round>-summary.json`
 `previous_promoted` keeps the replaced run ids and act modes). Exit 0 completed, 1 failed (any specialist not ok,
 or a chain error), 2 unknown or untrainable `--specialists`. One SIGTERM stops training and evaluations and ends
-open runs `interrupted`. `--train-args` expands only `{name}`; `--models-dir` defaults to `$TRIFORCE_MODELS_DIR`
-or `<repo>/models`. Event logs go to `logs/<yymmdd>_<NNN>_<round>/` (the GUI's input). `--parallel 16` is the
+open runs `interrupted` (also while it waits its turn). `--train-args` expands only `{name}`; `--models-dir` defaults
+to `$TRIFORCE_MODELS_DIR` or `<repo>/models`. Event logs go to `logs/<yymmdd>_<NNN>_<round>/` (the GUI's input).
+With two trainings or evaluations already running, the round waits its turn before anything starts (the "paused
+until resources are available" line; Working rules): start it as usual and let it wait. `--parallel 16` is the
 measured best for a run alone; two rounds at once take `--parallel 8` each (20 hardware threads;
-`docs/performance.md` "How many envs"). Then compare, `triforce promote <specialist> <run-id>`, run the chain
-segments, write the results into the round doc, commit.
+`docs/performance.md` "How many envs"). For a family whose rooms the chains can score, train with `--checkpoint-every
+N` (about 16 checkpoints a run) and choose the checkpoint by its segment: `triforce select-checkpoint FAMILY RUN
+--segment d5 --runs 1000 --confirm 1000 [--confirm-top 3]` (one batch job: every checkpoint, the run's last and the
+promoted run on seeds 0-999, the best again on 1000-1999; `selection.json` in the run dir; `--apply` makes the choice
+the run's `ckpt.pt`, which then needs a new evaluation). Then compare, `triforce promote <specialist> <run-id>`, run
+the chain segments, write the results into the round doc, commit.
