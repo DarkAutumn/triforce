@@ -77,70 +77,6 @@ def test_chart_range_updates_when_switching_runs(qapp):
     assert chart.y_bounds() == (0.90, 1.0)
 
 
-def fake_process(proc: Path, pid: int, args: list[str], cwd: Path, environ: dict | None = None):
-    entry = proc / str(pid)
-    entry.mkdir(parents=True)
-    (entry / 'cmdline').write_bytes(b''.join(arg.encode() + b'\0' for arg in args))
-    (entry / 'cwd').symlink_to(cwd)
-    if environ is None:
-        (entry / 'environ').mkdir()     # unreadable as a file
-    else:
-        (entry / 'environ').write_bytes(b''.join(f'{k}={v}'.encode() + b'\0' for k, v in environ.items()))
-
-
-@pytest.fixture
-def checkout(tmp_path):
-    """A checkout with logs/ and a venv, plus an unrelated working directory with logs/ of its own."""
-    repo = tmp_path / 'repo'
-    (repo / 'triforce').mkdir(parents=True)
-    (repo / 'triforce' / 'events.py').write_text('')
-    (repo / 'logs').mkdir()
-    (repo / '.venv' / 'bin').mkdir(parents=True)
-    (repo / '.venv' / 'bin' / 'triforce').write_text('#!python\n')
-    elsewhere = tmp_path / 'elsewhere'
-    (elsewhere / 'logs').mkdir(parents=True)
-    (elsewhere / 'rel').mkdir()
-    (elsewhere / 'envlogs').mkdir()
-    (tmp_path / 'abs').mkdir()
-    (tmp_path / 'link').symlink_to(repo)
-    return tmp_path
-
-
-@pytest.mark.parametrize('case', [
-    'module', 'logs-dir-rel', 'logs-dir-abs', 'console', 'console-logs-dir', 'env-empty', 'env-rel', 'symlink',
-    'empty-cmdline', 'no-environ', 'module-outside', 'not-triforce'])
-def test_process_log_roots_finds_every_triforce_entry_point(checkout, case):
-    repo, elsewhere, absdir = checkout / 'repo', checkout / 'elsewhere', checkout / 'abs'
-    python, console = str(repo / '.venv/bin/python'), str(repo / '.venv/bin/triforce')
-    env = {'HOME': '/home/x'}
-    shapes = {
-        'module': (['python3', '-m', 'triforce.train'], repo, env, {repo / 'logs'}),
-        'logs-dir-rel': (['python', '-m', 'triforce.train', '--logs-dir', 'rel'], elsewhere, env,
-                         {elsewhere / 'logs', elsewhere / 'rel'}),
-        'logs-dir-abs': (['python', '-m', 'triforce.train', f'--logs-dir={absdir}'], elsewhere, env,
-                         {elsewhere / 'logs', absdir}),
-        'console': ([python, console, 'eval-chain', '--runs', '20'], elsewhere, env,
-                    {elsewhere / 'logs', repo / 'logs'}),
-        'console-logs-dir': ([python, console, 'eval-chain', '--logs-dir', str(absdir)], elsewhere, env,
-                             {elsewhere / 'logs', repo / 'logs', absdir}),
-        'env-empty': (['python', '-m', 'triforce.evaluate'], elsewhere, {**env, gui.LOGS_DIR_ENV: ''},
-                      {elsewhere / 'logs'}),
-        'env-rel': (['python', '-m', 'triforce.evaluate'], elsewhere, {**env, gui.LOGS_DIR_ENV: 'envlogs'},
-                    {elsewhere / 'logs', elsewhere / 'envlogs'}),
-        'symlink': (['python', '-m', 'triforce.train'], checkout / 'link', env, {repo / 'logs'}),
-        'empty-cmdline': ([], repo, env, set()),
-        'no-environ': (['python', '-m', 'triforce.train'], repo, None, {repo / 'logs'}),
-        'module-outside': ([python, '-m', 'triforce.evaluate'], elsewhere, {**env, 'VIRTUAL_ENV': str(repo / '.venv')},
-                           {elsewhere / 'logs', repo / 'logs'}),
-        'not-triforce': (['python', '-m', 'http.server'], repo, env, set()),
-    }
-    args, cwd, environ, expected = shapes[case]
-    proc = checkout / 'proc'
-    fake_process(proc, 4242, args, cwd, environ)
-    (proc / 'self').mkdir()                 # non-pid entries are skipped
-    assert gui.process_log_roots(proc) == {path.resolve() for path in expected}
-
-
 def iso(ts):
     from datetime import datetime, timezone
     return datetime.fromtimestamp(ts, timezone.utc).isoformat()
@@ -264,19 +200,14 @@ def test_plan_alive_is_unknown_for_finished_and_other_host_plans():
     assert gui.plan_is_live(running_plan(os.getpid(), now))
 
 
-def test_a_real_triforce_process_its_log_roots_and_liveness(tmp_path):
-    """A child whose argv looks like a triforce run: process_log_roots on the real /proc finds its roots, its plan
-    is live while it runs and not once it is killed; unreadable and non-object plans are skipped."""
+def test_a_real_process_and_its_plans_liveness(tmp_path):
+    """A plan is live while its process runs and not once it is killed; unreadable and non-object plans are
+    skipped."""
     import json
     import subprocess
     import sys
     import time
-    work = tmp_path / 'work'
-    for folder in ('logs', 'out', 'envlogs'):
-        (work / folder).mkdir(parents=True)
-    env = {**os.environ, gui.LOGS_DIR_ENV: 'envlogs'}
-    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', '-m', 'triforce.train',
-                              '--logs-dir', 'out'], cwd=work, env=env)
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
     try:
         plan_dir, broken, listed = tmp_path / 'run', tmp_path / 'broken', tmp_path / 'listed'
         for folder in (plan_dir, broken, listed):
@@ -284,12 +215,6 @@ def test_a_real_triforce_process_its_log_roots_and_liveness(tmp_path):
         (plan_dir / gui.PLAN_FILE).write_text(json.dumps(running_plan(child.pid, time.time())))
         (broken / gui.PLAN_FILE).write_text('{"status": "running", ')
         (listed / gui.PLAN_FILE).write_text('[1, 2]')
-        deadline = time.monotonic() + 10
-        while (work / 'logs').resolve() not in gui.process_log_roots() and time.monotonic() < deadline:
-            time.sleep(0.05)                    # until the child's cwd and environ are set up
-        base = tmp_path.resolve()
-        roots = {root for root in gui.process_log_roots() if root == base or base in root.parents}
-        assert roots == {(work / folder).resolve() for folder in ('logs', 'out', 'envlogs')}
         scanner = gui.LiveScanner()
         assert scanner.live([broken, plan_dir, listed, tmp_path / 'missing']) == [plan_dir]
         assert gui.plan_alive(json.loads((plan_dir / gui.PLAN_FILE).read_text())) is True
@@ -353,7 +278,6 @@ def test_clear_finished_keeps_only_live_folders(qapp, tmp_path, monkeypatch):
     ones, and a training that starts later still appears."""
     import json
     import time
-    monkeypatch.setattr(gui, 'process_log_roots', lambda: set())      # only tmp_path's folders
     monkeypatch.setattr(gui, 'read_registry', lambda: [])
     monkeypatch.setattr(gui.MachineStatus, 'sample', lambda self: None)
 
@@ -392,7 +316,6 @@ def test_currently_running_stays_selected_while_nothing_runs(qapp, tmp_path, mon
     folders not cleared yet), and a training that starts later appears in it."""
     import json
     import time
-    monkeypatch.setattr(gui, 'process_log_roots', lambda: set())
     monkeypatch.setattr(gui, 'read_registry', lambda: [])
     monkeypatch.setattr(gui.MachineStatus, 'sample', lambda self: None)
 
@@ -549,7 +472,6 @@ def test_a_batch_plan_becomes_one_row_per_evaluation(qapp, tmp_path):
 
 def test_a_batch_shows_in_the_window(qapp, tmp_path, monkeypatch):
     import time
-    monkeypatch.setattr(gui, 'process_log_roots', lambda: set())
     monkeypatch.setattr(gui, 'read_registry', lambda: [])
     monkeypatch.setattr(gui.MachineStatus, 'sample', lambda self: None)
     folder = tmp_path / '261113_001_r71-evals'
@@ -614,7 +536,6 @@ def test_registry_folders_tell_live_recent_and_old_jobs_apart(tmp_path):
 def test_currently_running_lists_jobs_of_other_checkouts(qapp, tmp_path, monkeypatch):
     """Jobs registered from two other worktrees: the live one in [currently running] with its checkout, the
     finished one under the 'finished' heading; 'Clear finished' hides it."""
-    monkeypatch.setattr(gui, 'process_log_roots', lambda: set())
     monkeypatch.setattr(gui.MachineStatus, 'sample', lambda self: None)
     registry = tmp_path / 'jobs'
     monkeypatch.setenv(gui.JOBS_DIR_ENV, str(registry))
@@ -659,8 +580,9 @@ def training_events(start, iterations, *, end=None):
     return events
 
 
-def web_plan(root, name, *, created, pid=None, status='running', finished=None, runs=(), kind='round'):
-    """A log folder: its plan (``runs``: (entry, events) pairs, each run's events in ``<name>.jsonl``)."""
+def web_plan(root, name, *, created, pid=None, status='running', finished=None, runs=(), kind='round', extra=None):
+    """A log folder: its plan (``runs``: (entry, events) pairs, each run's events in ``<name>.jsonl``; ``extra``: more
+    top-level plan keys)."""
     import json
     folder = root / name
     folder.mkdir(exist_ok=True)
@@ -670,15 +592,14 @@ def web_plan(root, name, *, created, pid=None, status='running', finished=None, 
         if events is not None:
             write_events(folder / f"{entry.get('name') or entry['specialist']}.jsonl", events)
     plan = {**running_plan(pid or os.getpid(), created), 'status': status, 'name': name, 'kind': kind,
-            'finished': iso(finished) if finished else None, 'runs': entries}
+            'finished': iso(finished) if finished else None, 'runs': entries, **(extra or {})}
     (folder / gui.PLAN_FILE).write_text(json.dumps(plan))
     return folder
 
 
 @pytest.fixture
 def web_env(monkeypatch):
-    """Only the test's own logs root: no other process's roots, no job registry."""
-    monkeypatch.setattr(gui, 'process_log_roots', lambda: set())
+    """Only the test's own logs root: no job registry."""
     monkeypatch.setattr(gui, 'read_registry', lambda: [])
 
 
@@ -880,3 +801,264 @@ def test_web_only_runs_without_a_display(tmp_path):
     finally:
         child.terminate()
         child.wait(timeout=10)
+
+
+# ---------------------------------------------------------------------------------------------------- the job queue
+
+def queue_job(registry, root, name, *, kind, pid, status, queued_ts, created, run_status='pending', events=None,
+              estimate=None, lane=None, admitted=None):
+    """A job's log folder (its plan: one ow-start run) and its registry entry (``<host>-<pid>-<start>-<name>.json``),
+    queued since ``queued_ts`` and, unless ``status`` is 'queued', admitted at ``admitted`` (default now).  With an
+    ``estimate`` (seconds) entry and plan carry ``work``, ``estimate`` and ``lane``; without, they record none."""
+    import json
+    import socket
+    new = {} if estimate is None else {'work': {'train_steps': 1000}, 'estimate': estimate, 'lane': lane}
+    folder = web_plan(root, name, created=created, pid=pid, status=status, kind=kind, extra=new,
+                      runs=[({'specialist': 'ow-start', 'status': run_status}, events)])
+    registry.mkdir(exist_ok=True)
+    start = gui.process_started(pid)
+    (registry / f"{socket.gethostname()}-{pid}-{int(start)}-{name}.json").write_text(json.dumps({
+        'schema': 1, 'host': socket.gethostname(), 'pid': pid, 'pid_start': start, 'started': iso(queued_ts),
+        'name': name, 'kind': kind, 'log_dir': str(folder), 'plan': str(folder / gui.PLAN_FILE), 'status': status,
+        'finished': None, 'queued': iso(queued_ts), 'queued_ts': queued_ts,
+        'admitted': None if status == 'queued' else iso(admitted or time_now()), 'no_wait': False, **new}))
+    return folder
+
+
+def test_queue_state_reads_the_registry_or_falls_back_to_the_plans_queue(tmp_path):
+    import json
+    import socket
+    now = time_now()
+    assert [gui.ordinal(n) for n in (1, 2, 3, 4, 11, 12, 13, 21, 22, 111)] == [
+        '1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '111th']
+    queued = {**running_plan(os.getpid(), now), 'status': 'queued'}
+    assert gui.plan_alive(queued) is True and gui.plan_is_live(queued)
+    me = gui.process_started(os.getpid())
+    entry = {'host': socket.gethostname(), 'pid': os.getpid(), 'pid_start': me, 'status': 'queued'}
+    assert gui.job_alive(entry) is True and gui.job_alive({**entry, 'status': 'completed'}) is False
+    assert gui.job_alive({**entry, 'pid_start': me - 3600}) is False
+    # no registry entry: the plan's own queue (as of its last rewrite)
+    plan = {**queued, 'queue': {'queued': iso(now - 90), 'place': 3, 'running': ['r25-a (round)'],
+                                'ahead': ['x (eval)', 'y (round)'], 'limit': 2, 'checked': iso(now), 'admitted': None,
+                                'waited': None}}
+    state = gui.queue_state(tmp_path / 'job', plan, [])
+    assert state == {'place': 3, 'running': ['r25-a (round)'], 'ahead': ['x (eval)', 'y (round)'], 'limit': 2,
+                     'since': pytest.approx(now - 90, abs=1), 'estimate': None, 'lane': None}
+    assert gui.waiting_text(state, state['since'] + 61) == 'waiting · 3rd in line · for r25-a (round) · 1m 01s'
+    # a plan's queue with an estimate (top-level, else the queue's) and the wait, coarse
+    new = {**plan, 'queue': {**plan['queue'], 'estimate': 2400.0, 'work': {'train_steps': 10 ** 6},
+                             'score': 2355.0, 'lane': None}}
+    state = gui.queue_state(tmp_path / 'job', new, [])
+    assert state['estimate'] == 2400.0 and state['lane'] is None
+    assert gui.waiting_text(state, state['since'] + 725) == \
+        'waiting · 3rd in line · for r25-a (round) · ~40 min · waited 12m'
+    state = gui.queue_state(tmp_path / 'job', {**new, 'estimate': 40.0}, [])
+    assert gui.queue_times(state, state['since'] + 42) == ('short ~40 s', 'waited 42s')
+    assert gui.waiting_text(gui.queue_state(tmp_path / 'job', queued, []), now) == 'waiting'
+    # in the registry: a job without a log folder (--no-log) ahead of it holds its place
+    registry = tmp_path / 'jobs'
+    registry.mkdir()
+    (registry / 'a.json').write_text(json.dumps({**entry, 'name': 'quiet', 'kind': 'eval', 'log_dir': None,
+                                                 'queued_ts': now - 200}))
+    (registry / 'b.json').write_text(json.dumps({**entry, 'name': 'job', 'kind': 'round',
+                                                 'log_dir': str(tmp_path / 'job'), 'queued_ts': now - 100}))
+    (registry / 'c.json').write_text(json.dumps({**entry, 'name': 'old', 'kind': 'round', 'status': 'completed',
+                                                 'log_dir': str(tmp_path / 'old'), 'queued_ts': now - 300}))
+    state = gui.queue_state(tmp_path / 'job', plan, gui.read_registry(registry))
+    assert state['place'] == 2 and state['ahead'] == ['quiet (eval)'] and state['since'] == now - 100
+    assert state['running'] == [] and state['limit'] == 2       # the test's own process: not waited for
+    assert state['estimate'] is None
+    # by score (estimate - AGING * seconds waited), the short job before the long one that joined first
+    (registry / 'a.json').write_text(json.dumps({**entry, 'name': 'quiet', 'kind': 'eval', 'log_dir': None,
+                                                 'queued_ts': now - 200, 'estimate': 3000.0, 'lane': None}))
+    (registry / 'b.json').write_text(json.dumps({**entry, 'name': 'job', 'kind': 'round', 'estimate': 60.0,
+                                                 'log_dir': str(tmp_path / 'job'), 'queued_ts': now - 100}))
+    state = gui.queue_state(tmp_path / 'job', plan, gui.read_registry(registry), now=now)
+    assert state['place'] == 1 and state['ahead'] == [] and state['estimate'] == 60.0
+    # a long job that has waited long enough goes first: 2400 - 0.5 * 6000 = -600 < 60 - 0.5 * 100 = 10
+    (registry / 'd.json').write_text(json.dumps({**entry, 'name': 'patient', 'kind': 'round', 'log_dir': None,
+                                                 'queued_ts': now - 6000, 'estimate': 2400.0}))
+    state = gui.queue_state(tmp_path / 'job', plan, gui.read_registry(registry), now=now)
+    assert state['place'] == 2 and state['ahead'] == ['patient (round)']
+
+
+def test_estimates_and_run_times_read_coarsely():
+    assert [gui.fmt_estimate(s) for s in (3, 40, 42, 59, 180, 2400, 3599, 3600, 4800, 7290)] == [
+        '~5 s', '~40 s', '~40 s', '~1 min', '~3 min', '~40 min', '~1 h', '~1 h', '~1 h 20 min', '~2 h']
+    assert [gui.fmt_coarse(s) for s in (0, 42, 725, 3725)] == ['0s', '42s', '12m', '1h 02m']
+    now = float(int(time_now()))        # whole seconds: a stamp keeps microseconds, 'ran 30s' must not read 29.99
+    folder = Path('/nonexistent/261115_009_x')
+    # an old plan (no estimate, no lane): nothing; the plan's own lane and estimate (ran since it was created)
+    assert gui.run_facts(folder, running_plan(os.getpid(), now), [], now) == {'express': False, 'est': ''}
+    plan = {**running_plan(os.getpid(), now - 30), 'lane': 'express', 'estimate': 40.0}
+    assert gui.run_facts(folder, plan, [], now) == {'express': True, 'est': 'est ~40 s · ran 30s'}
+    # the registry entry's lane, estimate and admission win (an entry without a lane runs in the regular lane)
+    import socket
+    entry = {'host': socket.gethostname(), 'pid': os.getpid(), 'status': 'running', 'log_dir': str(folder),
+             'estimate': 2400.0, 'admitted': iso(now - 725)}
+    assert gui.run_facts(folder, plan, [entry], now) == {'express': True, 'est': 'est ~40 min · ran 12m'}
+    assert gui.run_facts(folder, {**plan, 'lane': None}, [entry], now) == {'express': False,
+                                                                           'est': 'est ~40 min · ran 12m'}
+
+
+def test_a_queued_job_waits_its_turn_in_the_window_and_the_web_view(qapp, tmp_path, monkeypatch):
+    """Two jobs run, two wait (separate processes): [currently running] lists the waiting ones after the running ones
+    with their place in line and what they wait for, the web view as 'waiting' lines without cards; the window title
+    and the cards count only the running jobs.  Admitted, a job runs like any other; its process gone, it is lost."""
+    import subprocess
+    monkeypatch.setattr(gui.MachineStatus, 'sample', lambda self: None)
+    registry, root = tmp_path / 'jobs', tmp_path / 'logs'
+    root.mkdir()
+    monkeypatch.setenv(gui.JOBS_DIR_ENV, str(registry))
+    now, me = time_now(), gui.process_started(os.getpid())
+    a = queue_job(registry, root, '261115_001_r25-a', kind='round', pid=os.getpid(), status='running',
+                  queued_ts=now - 3600, created=me, run_status='running', events=training_events(now - 20, 4))
+    b = queue_job(registry, root, '261115_002_eval-b', kind='eval', pid=os.getpid(), status='running',
+                  queued_ts=now - 1800, created=me + 0.5, run_status='running', events=training_events(now - 10, 2))
+    first, second = subprocess.Popen(['sleep', '600']), subprocess.Popen(['sleep', '600'])
+    window = None
+    try:
+        q1_ts, q2_ts = now - 900, now - 725
+        q1 = queue_job(registry, root, '261115_003_q1', kind='round', pid=first.pid, status='queued', queued_ts=q1_ts,
+                       created=time_now())
+        q2_created = time_now()
+        q2 = queue_job(registry, root, '261115_004_q2', kind='round', pid=second.pid, status='queued',
+                       queued_ts=q2_ts, created=q2_created)
+        running = '261115_001_r25-a (round), 261115_002_eval-b (eval)'
+        window = gui.Window(root, None)
+        assert window.live_mode and window._shown_dirs() == [b, a, q1, q2]     # running first, then in line
+        views = {view.dir: view for view in window.views}
+        assert views[q2].model.status() == 'queued' and gui.STATUS['queued'] == (gui.C.warn, 'queued')
+        assert views[q2].model.statuses() == ['pending']
+        assert views[q2].header.waiting(q2_ts + 725) == f'waiting · 2nd in line · for {running} · 12m 05s'
+        assert views[q1].header.waiting(q1_ts + 5) == f'waiting · 1st in line · for {running} · 5s'
+        assert views[a].header.waiting(now) == ''
+        # plans that record no estimate and no lane: no express marker, no estimate
+        assert views[a].header.facts(now) == {'express': False, 'est': ''}
+        assert window.queues[q1]['estimate'] is None
+        views[a].header.grab()
+        title = window.windowTitle()
+        assert a.name in title and b.name in title and 'q1' not in title and 'q2' not in title
+        assert title.count('·') == 1                                            # two plans
+
+        clock = [q2_ts + 725]
+        state = gui.WebState(root, clock=lambda: clock[0], machine=lambda: '', scan_every=0)
+        snapshot = state.refresh()
+        assert sorted(card['plan'] for card in snapshot['cards']) == [a.name, b.name]
+        assert sum(card['active'] for card in snapshot['cards']) == 2
+        assert [plan['plan'] for plan in snapshot['plans']] == [b.name, a.name]
+        assert [(line['plan'], line['place_label']) for line in snapshot['waiting']] == [
+            (q1.name, '1st in line'), (q2.name, '2nd in line')]
+        line = snapshot['waiting'][1]
+        assert line['status'] == 'queued' and line['color'] == gui.C.warn.name() and line['plan_kind'] == 'round'
+        assert line['waits'] == f'for {running}' and line['waited'] == '12m 05s'
+        assert line['ahead'] == ['261115_003_q1 (round)'] and line['place'] == 2
+        assert line['text'] == f'waiting · 2nd in line · for {running} · 12m 05s'
+        assert line['estimate'] == ''
+        assert all(not plan['express'] and plan['est'] == '' for plan in snapshot['plans'])
+        assert all(not card['express'] and card['est'] == '' for card in snapshot['cards'])
+
+        # admitted: the plan and its entry say running, its run starts
+        queue_job(registry, root, q2.name, kind='round', pid=second.pid, status='running', queued_ts=q2_ts,
+                  created=q2_created, run_status='running', events=training_events(time_now(), 2))
+        window._scan_and_update()
+        window.poll(force=True)
+        assert window._shown_dirs() == [q2, b, a, q1]
+        views = {view.dir: view for view in window.views}
+        assert views[q2].model.status() == 'running' and views[q2].header.waiting(now) == ''
+        assert window.queues[q1]['place'] == 1 and '261115_004_q2 (round)' in window.queues[q1]['running']
+        assert q2.name in window.windowTitle() and 'q1' not in window.windowTitle()
+        snapshot = state.refresh()
+        assert [line['plan'] for line in snapshot['waiting']] == [q1.name]
+        assert snapshot['waiting'][0]['place_label'] == '1st in line'
+        assert sum(card['active'] for card in snapshot['cards']) == 3 and len(snapshot['plans']) == 3
+
+        # the waiting job's process is gone: lost, under the finished heading; off the web view's waiting lines
+        first.kill()
+        first.wait()
+        window._scan_and_update()
+        window.poll(force=True)
+        assert window._shown_dirs() == [q2, b, a, q1] and window._heading_at == 3
+        views = {view.dir: view for view in window.views}
+        assert views[q1].model.status() == 'lost' and gui.STATUS['lost'][1] == 'process gone'
+        assert views[q1].header.waiting(now) == '' and q1 not in window.queues
+        snapshot = state.refresh()
+        assert snapshot['waiting'] == [] and q1.name not in [plan['plan'] for plan in snapshot['plans']]
+        assert q1.name not in [card['plan'] for card in snapshot['cards']]
+    finally:
+        if window is not None:
+            window.close()
+            window.deleteLater()
+        for child in (first, second):
+            child.kill()
+            child.wait()
+
+
+def test_waiting_jobs_drain_shortest_first_and_running_ones_show_lane_and_estimate(qapp, tmp_path, monkeypatch):
+    """The waiting jobs are listed (window and web view) in the order they will start, by score (a long
+    job that joined first after a short one; a long one that has waited long enough before it), with their estimate
+    and wait.  A running job shows its
+    estimate and time run, and 'express' in the express lane."""
+    import subprocess
+    monkeypatch.setattr(gui.MachineStatus, 'sample', lambda self: None)
+    registry, root = tmp_path / 'jobs', tmp_path / 'logs'
+    root.mkdir()
+    monkeypatch.setenv(gui.JOBS_DIR_ENV, str(registry))
+    now, me = time_now(), gui.process_started(os.getpid())
+    a = queue_job(registry, root, '261115_001_r26-a', kind='round', pid=os.getpid(), status='running',
+                  queued_ts=now - 800, created=me, run_status='running', events=training_events(now - 20, 4),
+                  estimate=300.0, lane='express', admitted=now - 725)
+    b = queue_job(registry, root, '261115_002_eval-b', kind='eval', pid=os.getpid(), status='running',
+                  queued_ts=now - 3800, created=me + 0.5, run_status='running', events=training_events(now - 10, 2),
+                  estimate=2400.0, lane='regular', admitted=now - 3725)
+    children = [subprocess.Popen(['sleep', '600']) for _ in range(4)]
+    window = None
+    try:
+        # scores at now: long 4800 - 0.5 * 600 = 4500, short 300 - 30 = 270, patient 2400 - 3000 = -600
+        long_ts, short_ts, patient_ts = now - 600, now - 60, now - 6000
+        long = queue_job(registry, root, '261115_003_long', kind='round', pid=children[0].pid, status='queued',
+                         queued_ts=long_ts, created=time_now(), estimate=4800.0)
+        short = queue_job(registry, root, '261115_004_short', kind='eval', pid=children[1].pid, status='queued',
+                          queued_ts=short_ts, created=time_now(), estimate=300.0)
+        patient = queue_job(registry, root, '261115_005_patient', kind='round', pid=children[2].pid,
+                            status='queued', queued_ts=patient_ts, created=time_now(), estimate=2400.0)
+        running = '261115_001_r26-a (round), 261115_002_eval-b (eval)'
+        regular = '261115_002_eval-b (eval)'        # a job too long for the express place doesn't wait for a's
+        window = gui.Window(root, None)
+        assert window._shown_dirs() == [b, a, patient, short, long]       # running, then in the order they start
+        views = {view.dir: view for view in window.views}
+        assert views[patient].header.waiting(patient_ts + 6000) == \
+            f'waiting · 1st in line · for {regular} · ~40 min · waited 1h 40m'
+        assert views[short].header.waiting(short_ts + 725) == \
+            f'waiting · 2nd in line · for {running} · short ~5 min · waited 12m'
+        assert views[long].header.waiting(long_ts + 600) == \
+            f'waiting · 3rd in line · for {regular} · ~1 h 20 min · waited 10m'
+        assert views[a].header.facts(now) == {'express': True, 'est': 'est ~5 min · ran 12m'}
+        assert views[b].header.facts(now) == {'express': False, 'est': 'est ~40 min · ran 1h 02m'}
+        assert views[short].header.facts(now) == {'express': False, 'est': ''}
+        for path in (a, b, short):
+            views[path].header.grab()
+
+        state = gui.WebState(root, clock=lambda: now, machine=lambda: '', scan_every=0)
+        snapshot = state.refresh()
+        assert [(line['plan'], line['place_label'], line['estimate'], line['waited'])
+                for line in snapshot['waiting']] == [
+            (patient.name, '1st in line', '~40 min', 'waited 1h 40m'),
+            (short.name, '2nd in line', 'short ~5 min', 'waited 1m'),
+            (long.name, '3rd in line', '~1 h 20 min', 'waited 10m')]
+        assert snapshot['waiting'][2]['ahead'] == ['261115_005_patient (round)', '261115_004_short (eval)']
+        plans = {plan['plan']: plan for plan in snapshot['plans']}
+        assert (plans[a.name]['express'], plans[a.name]['est']) == (True, 'est ~5 min · ran 12m')
+        assert (plans[b.name]['express'], plans[b.name]['est']) == (False, 'est ~40 min · ran 1h 02m')
+        cards = {card['plan']: card for card in snapshot['cards']}
+        assert (cards[a.name]['express'], cards[a.name]['est']) == (True, 'est ~5 min · ran 12m')
+        assert (cards[b.name]['express'], cards[b.name]['est']) == (False, 'est ~40 min · ran 1h 02m')
+        page = gui.web_page().decode()
+        assert '.pill.express{color:var(--warn)}' in page and 'card.est]' in page and 'job.estimate' in page
+    finally:
+        if window is not None:
+            window.close()
+            window.deleteLater()
+        for child in children:
+            child.kill()
+            child.wait()

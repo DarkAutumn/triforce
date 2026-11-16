@@ -119,6 +119,42 @@ class Route:
                               f"{start}; steps: {start + 1}..={len(steps) - 1}")
         return Route(name, start_from or 'start', stop_at, stop_step, power_on, checkpoint, start, clips, clips_off_from)
 
+    def steps_played(self) -> int:
+        """How many route steps a run that gets to the end plays (an estimate's chain work, ``jobs.work``)."""
+        return steps_played(self.name, self.start_step, self.terminal, self.stop_step)
+
+
+def steps_played(route_name: str, start_step: int = 0, stop_room: Optional[MapLocation] = None,
+                 stop_step: Optional[int] = None) -> int:
+    """The route steps from ``start_step`` to a run's end (``stop_step``, the first later step in ``stop_room``,
+    else the route's last step), at least 1; both ways of a stretch count, so this is an upper bound."""
+    steps = _native.route_steps(route_name)
+    if stop_step is not None:
+        return max(1, stop_step - start_step)
+    if stop_room is not None:
+        room = (stop_room.level, stop_room.value, stop_room.in_cave)
+        found = next((step['index'] for step in steps[start_step + 1:]
+                      if (step['level'], step['room'], step['in_cave']) == room), None)
+        if found is not None:
+            return max(1, found - start_step)
+    return max(1, len(steps) - start_step)
+
+
+def chain_steps(route_name: str, runs: int, start_from: Optional[str] = None, stop_at: Optional[str] = None) -> int:
+    """A chain's work in route steps (``jobs.work`` ``chain_steps``): ``runs`` x the steps each plays from the start
+    state ``start_from`` (a route entry state name or path; None: the game start) to ``stop_at`` (``--stop-at``);
+    without checking either (a malformed one counts the whole route)."""
+    try:
+        steps = _native.route_steps(route_name)
+        start = _start_step(steps, Path(start_from).stem) if start_from and start_from != 'start' else 0
+        stop_room, stop_step = parse_stop(stop_at)
+        return runs * steps_played(route_name, start, stop_room, stop_step)
+    except (RunnerError, ValueError, _native.ConfigError):
+        try:
+            return runs * len(_native.route_steps(route_name))
+        except _native.ConfigError:
+            return 0
+
 
 def _power_on(options: dict) -> dict:
     """A power-on start's ``{'name', 'delay', 'max_delay'}`` checked and filled in (name LINK, a random delay over
@@ -171,6 +207,8 @@ class RoomRecord:
     max_health: int = 0
     keys_in: Optional[int] = None   # keys carried on entering / leaving the room (None in pre-Nov-6 records)
     keys_out: Optional[int] = None
+    bombs_in: Optional[int] = None  # natural bombs carried on entering / leaving the room (None before round 25)
+    bombs_out: Optional[int] = None
     outcome: str = 'in-progress'    # exit-correct, exit-wrong, retreat, retreat-limit, missed (heart waypoint), death,
     #                                 stuck (room or run budgets, wrong-exit or bounce limit), milestone, error
     # Dropped hearts during the visit: healed = real hearts gained, wasted = taken - healed, left = still on the
@@ -197,7 +235,8 @@ class RoomRecord:
     boss_eats: int = 0
     # Bombs in the visit (crates/zelda/src/bombs.rs): placed, enemy hits credited to them, placed without a hit,
     # damage dealt (wood-sword hits: HP lost, a kill's remaining HP), 10th damage-free kills (any weapon), bombs
-    # placed while the next kill was the 10th, forced bomb drops armed (a bomb made the 10th kill), bomb pickups.
+    # placed while the next kill was the 10th, forced bomb drops armed (a bomb made the 10th kill), bomb pickups;
+    # round 25: dropped bombs that appeared, were taken, were left on the floor on leaving, expired.
     # 0 in older records.
     bomb_placed: int = 0
     bomb_hits: int = 0
@@ -207,6 +246,10 @@ class RoomRecord:
     bomb_tenth_tries: int = 0
     bomb_armed: int = 0
     bomb_picked_up: int = 0
+    bomb_dropped: int = 0
+    bomb_drop_taken: int = 0
+    bomb_drop_left: int = 0
+    bomb_drop_expired: int = 0
     # Grid-point skips in the visit (crates/zelda/src/clips.rs): completed, aborted, completed per direction, and
     # aborted ones a MOVE finished (round 22). 0 in older records.
     clip_done: int = 0
@@ -226,12 +269,23 @@ class RoomRecord:
     clips_flips: List[dict] = field(default_factory=list)
     # Decisions taken in the visit (crates/zelda/src/decisions.rs, triforce/variety.py): n, low1/low5 (chosen with
     # probability under 1%/5% under the policy), low1_hit/low5_hit/low1_death/low5_death (followed by a hit or death
-    # within 4 decisions), surprisal, act_entropy and actions (hex, two digits per decision).  {} in older records.
+    # within 4 decisions), surprisal, act_entropy, actions (hex, two digits per decision), health ([decisions,
+    # hits on their own step] by Link's half hearts at the decision; round 25) and, when the act mode's foresight ran
+    # (``guard:K``, ``plan:K:S[:R]``), foresight (outcomes, trials, trial_frames, replaced).  {} in older records.
     decisions: dict = field(default_factory=dict)
     # Maze loops during the visit (round 24, crates/zelda/src/change.rs MazeLoop): correct ones (the sequence's next
     # edge, the visit goes on) and wrong ones (each one of the run's wrong exits).  0 in older records.
     maze_loops: int = 0
     maze_wrong_loops: int = 0
+    # Round 25 (crates/zelda/src/supply.rs; 0/[] in older records): kills in the visit, the damage-free kill streak
+    # ($627) on entering and its highest value, fairies dropped and taken, and every dropped heart or fairy
+    # ({kind, step, deficit, to_drop, to_objective, fate: taken|expired|left|death, after, hits}).
+    kills: int = 0
+    streak_in: int = 0
+    streak_max: int = 0
+    fairies_dropped: int = 0
+    fairies_taken: int = 0
+    drops: List[dict] = field(default_factory=list)
 
 
 @dataclass

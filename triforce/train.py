@@ -3,8 +3,9 @@
     python -m triforce.train --specialist stalfos-keese-gel [--load CKPT] [--parallel N] [--threads N]
         [--iterations N] [--steps-per-update N] [--device cuda|cpu] [--run-id ID] [--models-dir DIR]
         [--stop-success RATE [--stop-patience N]] [--curriculum TRAJECTORIES_DIR] [--events JSONL | --logs-dir DIR]
-        [--ent-anneal SHARE] [--shaping-anneal N] [--best-of-n RUNS [--best-keep K] [--best-every N]
-        [--best-coeff C] [--best-parallel P]] [--sil-coeff C [--sil-value-coeff B] [--sil-capacity ROWS]]
+        [--ent-coeff C] [--ent-anneal SHARE] [--shaping-anneal N] [--best-of-n RUNS [--best-keep K] [--best-every N]
+        [--best-coeff C] [--best-parallel P]] [--demos FILE... [--demo-coeff C]]
+        [--sil-coeff C [--sil-value-coeff B] [--sil-capacity ROWS]]
         [--search JSON [--search-coeff C]] [--plr [--plr-beta B] [--plr-rho R] [--plr-uniform U]]
         [--ppg [--ppg-every N] [--ppg-aux-epochs E] [--ppg-clone-coeff C]]
 
@@ -44,11 +45,15 @@ trajectory.json times (``curriculum_tracks``).
 ``--shaping-anneal N`` (outcome fine-tuning, better-play §1a) lowers the pool's shaping scale (``reward.shaping_scale``:
 every non-terminal reward and penalty is multiplied by it) linearly to 0 over the first N iterations, then keeps it
 at 0, so the policy optimizes the health-scaled terminal outcome (plus ``reward.frame_penalty``, if set).
-``--ent-anneal SHARE`` lowers the entropy bonus linearly to 0 over the last SHARE of the iterations (§6b).
+``--ent-coeff C`` sets the entropy bonus (default 0.01); ``--ent-anneal SHARE`` lowers it linearly to 0 over the last
+SHARE of the iterations (§6b).
 ``--best-of-n RUNS`` (best-of-N self-distillation, §3; ``best_of_n.py``): at the start and every ``--best-every``
 iterations the current policy plays RUNS episodes from every seed start state on its own ``EvalTask`` pool
 (``--best-parallel`` envs), and its best ``--best-keep`` successful runs per state (success, hearts lost, frames)
 become the behavior-cloning batch, weighted ``--best-coeff`` (the demo-regularization term; ``best/*`` metrics).
+``--demos FILE... [--demo-coeff C]`` (``demos.py``) fills the same term, for the whole run, with demonstration rows
+recorded from a scripted rule (``losses/demo_bc_loss``, ``charts/demo_bc_accuracy``); not with ``--best-of-n``. A row
+whose duration is ``demos.ANY_DURATION`` clones its kind and direction only.
 ``--sil-coeff C`` (self-imitation learning, §3; ``ppo.SilReplay``): each rollout's rows whose λ=1 return R beat the
 critic's value V(s) go into a FIFO replay of ``--sil-capacity`` rows; every minibatch adds
 ``C · (−log π(a|s) · max(0, R − V) + ½ β · max(0, R − V)²)`` over a minibatch-sized uniform sample of it
@@ -72,6 +77,10 @@ the policy from before the phase (C = ``--ppg-clone-coeff``; ``ppg/value_loss``,
 iterations that run one).
 ``--curriculum`` starts a share of episodes along trajectories found by ``triforce.explore`` (backward
 curriculum, native ``CurriculumSpec``); its shared progress file is ``<run dir>/curriculum.json``.
+``--checkpoint-every N`` (round 25) also keeps the checkpoint of every Nth iteration of this run as
+``<run dir>/checkpoints/it<iteration:06d>/`` (``registry.snapshot_checkpoint``: ``ckpt.pt`` as saved then, with its
+``version`` and ``act``), for choosing a checkpoint by the chain (``triforce select-checkpoint``);
+``--checkpoint-keep K`` keeps only the newest K.  Without it nothing differs.
 
 Live progress goes to an event stream (``events.py``): ``--events FILE`` appends to a caller-owned stream
 (``scripts/train_round.py``); otherwise the run gets its own ``logs/<yymmdd>_<NNN>_<specialist>/`` folder with
@@ -105,9 +114,10 @@ from . import registry
 from ._native import CurriculumSpec, EnvPool, TrainTask
 from .best_of_n import collect_best, success_by_state
 from .clips import OFF_LABEL, episode_jobs
+from .demos import load_demos
 from .events import (LOGS_DIR_ENV, PROGRESS_METRICS, EventLog, TrainingPlan, has_plan, new_log_dir,
                      write_json_atomic)
-from .jobs import add_nice_argument, lower_priority
+from .jobs import add_job_arguments, begin_job, work
 from .metrics import MetricsLogger, format_summary
 from .model import ModelConfig, ZeldaPolicy, obs_spec_from_space
 from .observation import observation_space
@@ -258,7 +268,15 @@ def parse_args(argv=None):
     parser.add_argument('--models-dir', default=None,
                         help=f"default ${registry.MODELS_DIR_ENV} or <repo>/models")
     parser.add_argument('--save-every', type=int, default=10, help="checkpoint every N iterations (and at the end)")
+    parser.add_argument('--checkpoint-every', type=int, default=0, metavar='N',
+                        help="also keep a numbered checkpoint every N iterations of this run in <run>/checkpoints/"
+                             "it<iteration>/ (each loadable like ckpt.pt; registry.snapshot_checkpoint; 0 = none, "
+                             "the default)")
+    parser.add_argument('--checkpoint-keep', type=int, default=0, metavar='K',
+                        help="keep only the newest K numbered checkpoints (0 = all)")
     parser.add_argument('--learning-rate', type=float, default=PPOConfig.learning_rate)
+    parser.add_argument('--ent-coeff', type=float, default=PPOConfig.ent_coeff,
+                        help="entropy bonus weight (default %(default)s)")
     parser.add_argument('--ent-anneal', type=float, default=PPOConfig.ent_anneal,
                         help="share of the iterations, at the end, over which the entropy bonus falls to 0")
     parser.add_argument('--shaping-anneal', type=int, default=PPOConfig.shaping_anneal,
@@ -274,6 +292,10 @@ def parse_args(argv=None):
     parser.add_argument('--best-every', type=int, default=20)
     parser.add_argument('--best-coeff', type=float, default=0.2)
     parser.add_argument('--best-parallel', type=int, default=4, help="envs of the best-of-N collection pool")
+    parser.add_argument('--demos', nargs='+', default=None, metavar='FILE',
+                        help="demonstration files (triforce.demos, .npz) to behavior-clone during PPO (weight "
+                             "--demo-coeff); not with --best-of-n, which fills the same term")
+    parser.add_argument('--demo-coeff', type=float, default=0.2, help="weight of the --demos cloning loss")
     parser.add_argument('--sil-coeff', type=float, default=PPOConfig.sil_coeff,
                         help="self-imitation learning (better-play §3): weight of the SIL loss on replayed rows whose "
                              "Monte-Carlo return beat the critic; 0 = off")
@@ -331,7 +353,7 @@ def parse_args(argv=None):
                              "owns the stream and writes its final 'end', else this run writes a plan beside it; "
                              "default: a new folder under --logs-dir with training.json and <specialist>.jsonl")
     parser.add_argument('--logs-dir', default=None, help=f"default ${LOGS_DIR_ENV} or <repo>/logs")
-    add_nice_argument(parser)
+    add_job_arguments(parser)
     parser.add_argument('--allow-incompatible-models', action='store_true',
                         help="--load / warm-start from a model whose version differs from this code's in its first "
                              "three numbers")
@@ -360,11 +382,17 @@ def run_status(run_dir) -> Optional[str]:
 
 
 def cli(argv=None) -> int:
-    """``python -m triforce.train`` / ``triforce train``: lowers its priority (``--nice``, ``triforce.jobs``), trains,
-    then exits 0, or ``EXIT_INTERRUPTED`` if the run was interrupted (its checkpoint and summary are still saved)."""
+    """``python -m triforce.train`` / ``triforce train``: lowers its priority and waits its turn (``--nice``,
+    ``--no-wait``, ``triforce.jobs``), trains, then exits 0, or ``EXIT_INTERRUPTED`` if the run was interrupted (its
+    checkpoint and summary are still saved) or stopped while it waited (nothing trained)."""
     interrupt_on_sigterm()
-    lower_priority(parse_args(argv).nice)
-    return EXIT_INTERRUPTED if run_status(main(argv)) == 'interrupted' else 0
+    begin_job(parse_args(argv))
+    try:
+        run_dir = main(argv)
+    except KeyboardInterrupt:
+        print("[train] stopped before training started", flush=True)
+        return EXIT_INTERRUPTED
+    return EXIT_INTERRUPTED if run_status(run_dir) == 'interrupted' else 0
 
 
 def resolve_warm_start(value: str, root) -> Path:
@@ -413,6 +441,8 @@ def validate_args(args):
               (args.stop_bombs_delta >= 0, "--stop-bombs-delta must be >= 0"),
               (args.stop_check_gap >= 1, "--stop-check-gap must be >= 1"),
               (args.best_of_n <= 0 or args.best_every >= 1, "--best-every must be >= 1"),
+              (not (args.demos and args.best_of_n > 0), "--demos and --best-of-n both fill the cloning term"),
+              (args.demo_coeff >= 0, "--demo-coeff must be >= 0"),
               (args.steps_per_update >= args.parallel, "--steps-per-update must be >= --parallel"),
               (args.device != 'cuda' or torch.cuda.is_available(),
                "--device cuda (the default) needs a GPU, and none is available: pass --device cpu to train on the CPU")]
@@ -432,7 +462,8 @@ def open_events(args, specialist: str, run_id: str, run_dir: Path, argv: list[st
     plan = TrainingPlan(stream.parent, specialist, 'train', [{
         'specialist': specialist, 'run_id': run_id, 'events': stream.name, 'run_dir': str(run_dir),
         'target_iterations': args.iterations, 'target_steps': args.iterations * steps_per_iteration(args)}],
-                        command=['python', '-m', 'triforce.train', *argv], nice=os.nice(0))
+                        command=['python', '-m', 'triforce.train', *argv], nice=os.nice(0),
+                        work=work(train_steps=args.iterations * steps_per_iteration(args)))
     plan.update_run(0, status='running')
     print(f"[train] events: {stream}")
     return EventLog(stream, **context), plan
@@ -498,8 +529,8 @@ def main(argv=None) -> Path:
     root = registry.models_root(args.models_dir)
     run_id = args.run_id or registry.new_run_id()
     out_dir = registry.run_dir(specialist, run_id, root)
+    events, plan = open_events(args, specialist, run_id, out_dir, argv)     # waits its turn (triforce.jobs)
     out_dir.mkdir(parents=True, exist_ok=True)
-    events, plan = open_events(args, specialist, run_id, out_dir, argv)
     try:
         summary = _train(args, specialist, run_id, root, out_dir, events)
     except Exception as error:
@@ -519,7 +550,8 @@ def main(argv=None) -> Path:
 
 # A run dir's files from an earlier training (``set_aside_previous``); train.log belongs to the caller
 # (scripts/train_round.py tees the current run's output into it).
-PREVIOUS_RUN_FILES = ('ckpt.pt', 'metrics.jsonl', 'train_summary.json', 'act', 'curriculum.json', 'run.json', 'tb')
+PREVIOUS_RUN_FILES = ('ckpt.pt', 'metrics.jsonl', 'train_summary.json', 'act', 'curriculum.json', 'run.json', 'tb',
+                      registry.SNAPSHOTS_NAME, 'selection.json')
 
 
 def set_aside_previous(out_dir: Path, continuing: bool) -> Optional[Path]:
@@ -581,7 +613,8 @@ def _train(args, specialist: str, run_id: str, root, out_dir: Path, events: Even
                      states_dir=args.states_dir)
 
     ppo_config = PPOConfig(target_steps=args.steps_per_update, learning_rate=args.learning_rate,
-                           ent_anneal=args.ent_anneal, shaping_anneal=args.shaping_anneal,
+                           ent_coeff=args.ent_coeff, ent_anneal=args.ent_anneal, shaping_anneal=args.shaping_anneal,
+                           demo_bc_coeff=args.demo_coeff if args.demos else 0.0,
                            sil_coeff=args.sil_coeff, sil_value_coeff=args.sil_value_coeff,
                            sil_capacity=args.sil_capacity, search=args.search, search_coeff=args.search_coeff,
                            plr=args.plr, plr_beta=args.plr_beta, plr_rho=args.plr_rho, plr_uniform=args.plr_uniform,
@@ -644,6 +677,10 @@ def _train(args, specialist: str, run_id: str, root, out_dir: Path, events: Even
                 'best/kept': best.kept, 'best/states': best.states, 'best/steps': best.steps}
 
     best_metrics = refresh_best(0) if args.best_of_n > 0 else {}
+    if args.demos:
+        ppo.demo_batch = load_demos(args.demos)
+        print(f"[train] demonstrations: {ppo.demo_batch[2].shape[0]} rows from {', '.join(args.demos)} "
+              f"(weight {args.demo_coeff})", flush=True)
 
     def save():
         registry.save_checkpoint(specialist, run_id, network, ppo.optimizer, iterations=state['iteration'],
@@ -757,6 +794,10 @@ def _train(args, specialist: str, run_id: str, root, out_dir: Path, events: Even
                              or k.startswith('linger/room/')})
         if result.iteration % args.save_every == 0:
             save()
+        if args.checkpoint_every > 0 and result.iteration % args.checkpoint_every == 0:
+            if state['saved'] != state['iteration']:
+                save()
+            registry.snapshot_checkpoint(ckpt, state['iteration'], args.checkpoint_keep)
         if stop:
             print(f"[train] early stop: balanced success_rate >= {args.stop_success} for {args.stop_patience} "
                   "iterations, confirmed by an evaluation", flush=True)

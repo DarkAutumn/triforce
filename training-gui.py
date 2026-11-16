@@ -18,12 +18,16 @@ one for 60 s.  A second training-gui on the same port does not start: it says so
 Picking a folder in the dropdown stops the automatic switching; picking [currently running] turns it back on.
 [currently running] covers every live training and evaluation on this machine, whatever checkout or logs root it
 writes to: every job registers its plan in the machine's job registry (``triforce/jobs.py``; ``jobs_dir``:
-``$TRIFORCE_JOBS_DIR``, else ``$XDG_STATE_HOME/triforce/jobs``, else ``$HOME/.local/state/triforce/jobs``), and the
-roots of the running triforce processes (``process_log_roots``) are scanned too, for jobs of older code.  Folders
-from elsewhere are listed with their checkout and branch.  Below the live folders, under a 'finished' heading: the
-folders whose training ended while shown, and the registered jobs (any checkout) that ended in the last 24 hours
-(``RECENT_SECONDS``; a job whose process died without ending its plan shows as 'process gone').  'Clear finished'
-hides those, leaving the live ones, and trainings that start later still appear.
+``$TRIFORCE_JOBS_DIR``, else ``$XDG_STATE_HOME/triforce/jobs``, else ``$HOME/.local/state/triforce/jobs``).  Folders
+from elsewhere are listed with their checkout and branch.  A job waiting its turn (``$TRIFORCE_MAX_JOBS`` run at
+once, plus an express place for a short one) is listed below the running ones as 'queued', in the order the jobs
+will start: shortest estimate first, older ones moving up as they wait.  Each shows its place in line, the jobs it
+waits for, its estimate and how long it
+has waited; a running job shows its estimate beside how long it has run, and 'express' when it took the express
+place.  The GUI only reads the registry, it controls nothing.  Below the live folders, under a 'finished' heading:
+the folders whose training ended while shown, and the registered jobs (any checkout) that ended in the last 24 hours
+(``RECENT_SECONDS``; a job whose process died without ending its plan, a waiting one too, shows as 'process gone').
+'Clear finished' hides those, leaving the live ones, and trainings that start later still appear.
 
 Reads ``training.json`` (the plan, rewritten atomically) and tails ``round.jsonl`` plus every ``<specialist>.jsonl``
 twice a second; see ``triforce/events.py`` for the format.  Self-contained (PEP 723 inline dependencies): it does
@@ -90,6 +94,7 @@ class C:
 # status -> (color, label)
 STATUS = {
     'pending': (C.idle, 'pending'),
+    'queued': (C.warn, 'queued'),           # waiting its turn in the job queue (purple: in between)
     'starting': (C.accent, 'starting'),
     'training': (C.accent, 'training'),
     'evaluating': (C.eval, 'evaluating'),
@@ -180,6 +185,27 @@ def fmt_duration(seconds) -> str:
     if minutes:
         return f'{minutes}m {secs:02d}s'
     return f'{secs}s'
+
+
+def fmt_coarse(seconds) -> str:
+    """Seconds -> 1h 02m / 12m / 42s (a wait, a run's time so far: no seconds once it is minutes)."""
+    seconds = max(0, int(seconds))
+    hours, rest = divmod(seconds, 3600)
+    if hours:
+        return f'{hours}h {rest // 60:02d}m'
+    return f'{rest // 60}m' if rest >= 60 else f'{rest}s'
+
+
+def fmt_estimate(seconds) -> str:
+    """An estimate, rounded as far as it can be trusted: ~40 s (5 s steps), ~3 min, ~1 h 20 min (10 min steps)."""
+    rounded = round(seconds / 5) * 5
+    if rounded < 60:
+        return f'~{max(5, rounded)} s'
+    minutes = round(seconds / 60)
+    if minutes < 60:
+        return f'~{minutes} min'
+    hours, minutes = divmod(round(seconds / 600) * 10, 60)
+    return f'~{hours} h {minutes} min' if minutes else f'~{hours} h'
 
 
 def fmt_pct(value) -> str:
@@ -754,10 +780,13 @@ def process_started(pid: int, proc: Path = Path('/proc')) -> float | None:
 PID_START_SLACK = 2.0   # seconds; the plan is written by its process after it started, never before
 
 
+LIVE_STATUSES = ('queued', 'running')   # a plan's (and a registry entry's) status while its process should be there
+
+
 def plan_alive(plan: dict) -> bool | None:
-    """Is a 'running' plan's training process still there?  None when unknown (finished, other host).  A process
-    that started after the plan was created has reused the pid: the plan's process is gone."""
-    if plan.get('status') != 'running':
+    """Is a 'running' (or 'queued': waiting its turn) plan's process still there?  None when unknown (finished, other
+    host).  A process that started after the plan was created has reused the pid: the plan's process is gone."""
+    if plan.get('status') not in LIVE_STATUSES:
         return None
     pid = plan.get('pid')
     if not pid or plan.get('host') != socket.gethostname():
@@ -777,9 +806,9 @@ def plan_alive(plan: dict) -> bool | None:
 
 
 def plan_is_live(plan: dict) -> bool:
-    """A training is going on: the plan says running and its process isn't known to be dead (another host's
-    plan can't be checked, so it counts)."""
-    return plan.get('status') == 'running' and plan_alive(plan) is not False
+    """A training is going on or waits its turn: the plan says running (or queued) and its process isn't known to be
+    dead (another host's plan can't be checked, so it counts)."""
+    return plan.get('status') in LIVE_STATUSES and plan_alive(plan) is not False
 
 
 class Training:
@@ -852,7 +881,7 @@ class Training:
 
     def status(self) -> str:
         status = self.plan.get('status') or 'pending'
-        if status == 'running' and self.live is False:
+        if status in LIVE_STATUSES and self.live is False:
             return 'lost'
         return status
 
@@ -870,7 +899,10 @@ class Training:
         return parse_time(self.plan.get('finished'))
 
     def run_status(self, run: 'Run') -> str:
-        """The run's status under this plan: a finished plan's unfinished runs are not active."""
+        """The run's status under this plan: a finished plan's unfinished runs are not active; a queued plan (waiting
+        its turn) has started none."""
+        if self.plan.get('status') == 'queued':
+            return 'pending'
         return run.status(self.live, self.plan.get('status') or 'running')
 
     def statuses(self) -> list[str]:
@@ -993,7 +1025,7 @@ class Training:
         elif start is not None:
             status = {'running': 'running', 'lost': 'lost'}.get(self.status(), 'interrupted')
         else:
-            status = 'pending' if self.plan.get('status') == 'running' else 'skipped'
+            status = 'pending' if self.plan.get('status') in LIVE_STATUSES else 'skipped'
         return {'status': status, 'runs': (start or {}).get('runs') or runs, 'parallel': (start or {}).get('parallel'),
                 'start': start, 'result': result, 'error': error, 'progress': progress}
 
@@ -1123,83 +1155,15 @@ def find_log_dirs(root: Path) -> list[Path]:
         return []
 
 
-TRIFORCE_ARGS = ('triforce.', 'train_round.py')
-
-
-def is_checkout(path: Path) -> bool:
-    """A triforce checkout (its ``logs/`` is the default logs root of the code it holds)."""
-    return (path / 'triforce' / 'events.py').is_file()
-
-
-def process_log_roots(proc: Path = Path('/proc')) -> set[Path]:
-    """Where the triforce Python processes running on this machine write their event logs (Linux ``/proc``; empty
-    elsewhere).  A process counts when it runs ``-m triforce...``, a ``triforce...``/``train_round.py`` script or
-    the ``triforce`` console script.  Its roots: each ``--logs-dir``, a non-empty ``$TRIFORCE_LOGS_DIR``, ``logs/``
-    of its working directory, ``logs/`` of the ``.py`` script's checkout, and ``logs/`` of every checkout its code
-    comes from (the console script's or the venv python's checkout, ``$VIRTUAL_ENV/..``): a ``python -m
-    triforce.X`` started outside a checkout writes to the venv's checkout.  Only existing directories."""
-    roots: set[Path] = set()
-    try:
-        entries = [entry for entry in proc.iterdir() if entry.name.isdigit()]
-    except OSError:
-        return roots
-    for entry in entries:
-        try:
-            args = [arg.decode(errors='replace') for arg in (entry / 'cmdline').read_bytes().split(b'\0') if arg]
-            if not args or not Path(args[0]).name.startswith('python'):
-                continue
-            console = len(args) > 1 and Path(args[1]).name == 'triforce'
-            if not console and not any(key in arg for arg in args[1:] for key in TRIFORCE_ARGS):
-                continue
-            cwd = Path(os.readlink(entry / 'cwd'))
-        except OSError:
-            continue
-        try:
-            environ = (entry / 'environ').read_bytes().split(b'\0')
-        except OSError:
-            environ = []
-        found = [cwd / 'logs']
-        checkouts = []
-        for index, arg in enumerate(args):
-            value = args[index + 1] if index + 1 < len(args) else None
-            if arg == '--logs-dir' and value:
-                found.append(cwd / value)
-            elif arg.startswith('--logs-dir='):
-                found.append(cwd / arg.split('=', 1)[1])
-            elif arg.endswith('.py') and not arg.startswith('-'):
-                script = (cwd / arg).parent
-                found.append((script.parent if script.name == 'scripts' else script) / 'logs')
-        if console:
-            checkouts.append((cwd / args[1], 'resolve'))
-        python = cwd / args[0]
-        if python.parent.name == 'bin' and python.parent.parent.name == '.venv':
-            checkouts.append((python, 'plain'))
-        for item in environ:
-            name, _, value = item.decode(errors='replace').partition('=')
-            if name == LOGS_DIR_ENV and value:
-                found.append(cwd / value)
-            elif name == 'VIRTUAL_ENV' and value:
-                checkouts.append((cwd / value / 'bin' / 'python', 'plain'))
-        for path, how in checkouts:
-            try:
-                path = path.resolve() if how == 'resolve' else path
-            except OSError:
-                continue
-            if len(path.parents) > 2 and is_checkout(path.parents[2]):
-                found.append(path.parents[2] / 'logs')
-        for path in found:
-            try:
-                path = path.resolve()
-            except OSError:
-                continue
-            if path.is_dir():
-                roots.add(path)
-    return roots
-
-
 # The machine's job registry (``triforce/jobs.py``): every plan any checkout's jobs started, one JSON file each.
 JOBS_DIR_ENV = 'TRIFORCE_JOBS_DIR'
 RECENT_SECONDS = 24 * 3600     # finished registered jobs stay in [currently running] (under 'finished') this long
+# The line's order (as ``triforce.jobs``): a queued job's score is its estimate (seconds) minus AGING seconds per
+# second it has waited, lowest first; a job estimated at EXPRESS_SECONDS or less may also take one of EXPRESS_JOBS
+# express places besides the ``$TRIFORCE_MAX_JOBS`` regular ones.
+AGING = 0.5
+EXPRESS_SECONDS = 600
+EXPRESS_JOBS = 1
 
 
 def jobs_dir() -> Path:
@@ -1212,7 +1176,8 @@ def jobs_dir() -> Path:
 
 
 def read_registry(directory: Path | None = None) -> list[dict]:
-    """Every readable job of the registry."""
+    """Every readable job of the registry, each with ``path`` (its file).  A job without a log folder (``--no-log``)
+    is among them: it is never shown, but it holds its place in the queue."""
     directory = jobs_dir() if directory is None else directory
     jobs = []
     try:
@@ -1224,15 +1189,15 @@ def read_registry(directory: Path | None = None) -> list[dict]:
             data = json.loads(path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             continue
-        if isinstance(data, dict) and data.get('log_dir'):
-            jobs.append(data)
+        if isinstance(data, dict):
+            jobs.append({**data, 'path': str(path)})
     return jobs
 
 
 def job_alive(job: dict, proc: Path = Path('/proc')) -> bool | None:
-    """Is a registered job running?  False once it ended or its process is gone (a pid now used by a process that
-    started at another time counts as gone); None for another host's unfinished job."""
-    if job.get('status') != 'running':
+    """Is a registered job running or waiting its turn ('queued')?  False once it ended or its process is gone (a pid
+    now used by a process that started at another time counts as gone); None for another host's unfinished job."""
+    if job.get('status') not in LIVE_STATUSES:
         return False
     if job.get('host') != socket.gethostname():
         return None
@@ -1244,10 +1209,13 @@ def job_alive(job: dict, proc: Path = Path('/proc')) -> bool | None:
 
 
 def registry_folders(jobs: list[dict], now: float, proc: Path = Path('/proc')) -> tuple[list[Path], list[Path]]:
-    """(log folders of running jobs, of jobs that ended in the last ``RECENT_SECONDS``: finished, or their process
-    gone without a final status), each with its plan, newest first."""
+    """(log folders of live jobs (running or queued), of jobs that ended in the last ``RECENT_SECONDS``: finished, or
+    their process gone without a final status), each with its plan, newest first.  Jobs without a folder are left
+    out."""
     live, recent = [], []
     for job in jobs:
+        if not job.get('log_dir'):
+            continue
         folder = Path(job['log_dir'])
         if not (folder / PLAN_FILE).is_file():
             continue
@@ -1260,6 +1228,115 @@ def registry_folders(jobs: list[dict], now: float, proc: Path = Path('/proc')) -
             recent.append(folder)
     order = lambda paths: sorted(dict.fromkeys(paths), key=log_dir_key, reverse=True)  # noqa: E731
     return order(live), order(recent)
+
+
+def job_label(job: dict) -> str:
+    """A registry entry as a queue names it (as ``triforce.jobs.label``): its log folder and kind,
+    '261115_001_r25-a (round)'; a job without a folder by its name."""
+    name = Path(job['log_dir']).name if job.get('log_dir') else job.get('name') or f"pid {job.get('pid')}"
+    return f"{name} ({job['kind']})" if job.get('kind') else name
+
+
+def job_entry(log_dir: Path, jobs: list[dict], status: str) -> dict | None:
+    """The registry entry of this host with ``status`` whose log folder is ``log_dir``, None if there is none."""
+    host, target = socket.gethostname(), log_dir.resolve()
+    return next((job for job in jobs if job.get('status') == status and job.get('host') == host
+                 and job.get('log_dir') and Path(job['log_dir']).resolve() == target), None)
+
+
+def known(*values):
+    """The first value that is not None (None if all are)."""
+    return next((value for value in values if value is not None), None)
+
+
+def queue_order(queued: list[dict], now: float) -> list[dict]:
+    """The live queued entries in the order they will start (as ``triforce.jobs``): by score, estimate - AGING *
+    seconds waited, lowest first, ties by join time and file name (an entry without an estimate counts as 0)."""
+    def score(job):
+        return ((job.get('estimate') or 0.0) - AGING * max(0.0, now - (job.get('queued_ts') or now)),
+                job.get('queued_ts') or 0.0, Path(job.get('path') or '').name)
+    return sorted(queued, key=score)
+
+
+def queue_state(log_dir: Path, plan: dict, jobs: list[dict], proc: Path = Path('/proc'),
+                now: float | None = None) -> dict:
+    """A queued plan's place in the job queue: {'place': 1-based or None, 'running': labels of the jobs it waits for,
+    'ahead': labels of the queued jobs before it, 'limit': jobs run at once or None, 'since': Unix seconds it joined
+    the line or None, 'estimate': seconds it is expected to run or None, 'lane': 'regular' | 'express' | None}.
+    From the registry while the plan's entry is there and queued on this host:
+    the line is this host's live queued entries in the order they will start (``queue_order`` at ``now``), what it
+    waits for the live running ones of other processes.  Otherwise (no entry, another host, an entry already
+    admitted) the plan's own ``queue`` says it, as of its last rewrite."""
+    recorded = plan.get('queue') or {}
+    state = {'place': recorded.get('place'), 'running': list(recorded.get('running') or []),
+             'ahead': list(recorded.get('ahead') or []), 'limit': recorded.get('limit'),
+             'since': parse_time(recorded.get('queued')), 'estimate': known(plan.get('estimate'),
+                                                                            recorded.get('estimate')),
+             'lane': plan.get('lane') or recorded.get('lane')}
+    entry = job_entry(log_dir, jobs, 'queued')
+    if entry is None:
+        return state
+    host = socket.gethostname()
+    live = [job for job in jobs if job.get('host') == host and job_alive(job, proc)]
+    line = queue_order([job for job in live if job.get('status') == 'queued'], time.time() if now is None else now)
+    if entry not in line:
+        return state
+    place = line.index(entry)
+    state.update(place=place + 1, ahead=[job_label(job) for job in line[:place]],
+                 running=[job_label(job) for job in live
+                          if job.get('status') == 'running' and job.get('pid') != entry.get('pid')
+                          and not (job.get('lane') == 'express'
+                                   and (entry.get('estimate') or 0) > EXPRESS_SECONDS)],
+                 estimate=known(entry.get('estimate'), state['estimate']), lane=entry.get('lane') or state['lane'])
+    if entry.get('queued_ts') is not None:
+        state['since'] = entry['queued_ts']
+    return state
+
+
+def run_facts(log_dir: Path, plan: dict, jobs: list[dict], now: float) -> dict:
+    """A running plan's lane and timing: {'express': in the express lane (its registry entry's or its plan's
+    ``lane``), 'est': 'est ~40 min · ran 12m' (ran: since it was admitted, else since the plan was created), '' for
+    a plan that records no estimate}."""
+    entry = job_entry(log_dir, jobs, 'running') or {}
+    recorded = plan.get('queue') or {}
+    lane = entry.get('lane') or plan.get('lane') or recorded.get('lane')
+    estimate = known(entry.get('estimate'), plan.get('estimate'), recorded.get('estimate'))
+    est = ''
+    if estimate is not None:
+        start = known(parse_time(entry.get('admitted')), parse_time(recorded.get('admitted')),
+                      parse_time(plan.get('created')))
+        est = f"est {fmt_estimate(estimate)}" + (f" · ran {fmt_coarse(now - start)}" if start is not None else '')
+    return {'express': lane == 'express', 'est': est}
+
+
+def ordinal(number: int) -> str:
+    """1 -> '1st', 2 -> '2nd', 11 -> '11th'."""
+    suffix = 'th' if 10 <= number % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(number % 10, 'th')
+    return f"{number}{suffix}"
+
+
+def queue_times(state: dict, now: float) -> tuple[str, str]:
+    """A queued plan's (estimate, wait): ('~3 min', 'waited 12m'), the estimate 'short ~3 min' when it is short
+    enough for the express place; ('', '12m 05s') for a plan that records no estimate."""
+    since, estimate = state.get('since'), state.get('estimate')
+    if estimate is None:
+        return '', fmt_duration(now - since) if since is not None else ''
+    label = fmt_estimate(estimate)
+    if EXPRESS_JOBS and estimate <= EXPRESS_SECONDS:
+        label = f"short {label}"
+    return label, f"waited {fmt_coarse(now - since)}" if since is not None else ''
+
+
+def waiting_text(state: dict, now: float) -> str:
+    """A queued plan's line: 'waiting · 2nd in line · for r25-a (round), eval-b (eval) · ~40 min · waited 12m'
+    ('waiting · ... · 12m 05s' for a plan that records no estimate)."""
+    parts = ['waiting']
+    if state.get('place'):
+        parts.append(f"{ordinal(state['place'])} in line")
+    if state.get('running'):
+        parts.append('for ' + ', '.join(state['running']))
+    parts += [part for part in queue_times(state, now) if part]
+    return ' · '.join(parts)
 
 
 def checkout_label(plan: dict) -> str:
@@ -1945,6 +2022,9 @@ class Header(Clickable):
         color, label = STATUS.get(status, (C.muted, status))
         x += paint_pill(p, x, rect.top() + 17, label.upper(), color) + 6
         x += paint_pill(p, x, rect.top() + 17, str(model.plan.get('kind', '')), C.muted) + 6
+        facts = self.facts(now)
+        if facts['express']:
+            x += paint_pill(p, x, rect.top() + 17, 'express', C.warn) + 6
         where = checkout_label(model.plan)
         if where:
             paint_pill(p, x, rect.top() + 17, where, C.faint)
@@ -1979,16 +2059,39 @@ class Header(Clickable):
         fraction = model.fraction(now)
         paint_bar_label(p, bar, f'{fraction:.0%}', 9.5)
 
-        summary = plan_counts(model, statuses)
+        x, y = left, bar.bottom() + 22
+        waiting = self.waiting(now)
+        if waiting:
+            p.setFont(font(9.5, QFont.Weight.Bold))
+            p.setPen(STATUS['queued'][0])
+            p.drawText(QPointF(x, y), waiting)
+            x += p.fontMetrics().horizontalAdvance(waiting) + 18
+        summary = plan_counts(model, statuses) + ([facts['est']] if facts['est'] else [])
         p.setFont(font(9.5))
         p.setPen(C.muted)
-        p.drawText(QPointF(left, bar.bottom() + 22), '   ·   '.join(summary))
+        p.drawText(QPointF(x, y), '   ·   '.join(summary))
         eta = model.eta(now)
         if eta is not None:
             p.setFont(font(10, QFont.Weight.Bold))
             p.setPen(C.text)
             p.drawText(QRectF(left, bar.bottom() + 8, right - left, 18), Qt.AlignmentFlag.AlignRight,
                        f"≈ {fmt_duration(eta)} left")
+
+    def waiting(self, now: float) -> str:
+        """A queued plan's waiting line ('' for any other plan): its place in line, what it waits for, its estimate
+        and how long it has waited."""
+        model = self.view.model
+        if model is None or model.status() != 'queued':
+            return ''
+        queue = self.view.owner.queues.get(model.dir) or queue_state(model.dir, model.plan, [], now=now)
+        return waiting_text(queue, now)
+
+    def facts(self, now: float) -> dict:
+        """A running plan's ``run_facts`` (its express lane, 'est ~40 min · ran 12m'); nothing for any other plan."""
+        model = self.view.model
+        if model is None or model.status() != 'running':
+            return {'express': False, 'est': ''}
+        return run_facts(model.dir, model.plan, self.view.owner.jobs, now)
 
 
 def chain_sections(result: dict) -> list:
@@ -2931,6 +3034,8 @@ class Window(QMainWindow):
         self.recent: list[Path] = []        # registered jobs (any checkout) that ended in the last RECENT_SECONDS
         self.cleared: set[Path] = set()     # finished folders 'Clear finished' hid (they don't come back)
         self._heading_at: int | None = None
+        self.queues: dict[Path, dict] = {}  # live queued folders -> queue_state (refreshed by each scan)
+        self.jobs: list[dict] = []          # the job registry as of the last scan (running jobs' lanes, estimates)
         self.scanner = LiveScanner()
         self.selection: tuple[Path | None, object] | None = None    # (folder, run index | 'round')
         self.auto_selection = True
@@ -3028,18 +3133,21 @@ class Window(QMainWindow):
     def _scan(self):
         """Lists the log folders (dropdown) and finds the live ones; [currently running] can always be picked.
         Besides the root's folders: the folders of the jobs in the machine's job registry (every checkout's: the
-        live ones and those that ended in the last ``RECENT_SECONDS``), and the live folders of the other logs roots
-        running processes use (jobs of code from before the registry)."""
+        live ones and those that ended in the last ``RECENT_SECONDS``).  A live folder whose plan is queued gets its
+        place in the job queue (``queues``)."""
         dirs = find_log_dirs(self.root)
         root = self.root.resolve()
-        others = [path for other in sorted(process_log_roots()) if other != root for path in find_log_dirs(other)]
-        registered, recent = registry_folders(read_registry(), time.time())
-        dirs += [path for path in self.scanner.live(registered + others) if path not in dirs]
+        jobs, now = read_registry(), time.time()
+        registered, recent = registry_folders(jobs, now)
+        dirs += [path for path in self.scanner.live(registered) if path not in dirs]
         self.recent = [path for path in recent if path not in self.cleared]
         dirs += [path for path in self.recent if path not in dirs]
         if not self.live_mode:
             dirs += [shown for shown in self._shown_dirs() if shown not in dirs]   # a folder outside root
         self.live_dirs = self.scanner.live(dirs)
+        self.jobs = jobs
+        self.queues = {path: queue_state(path, self.scanner.plan(path), jobs, now=now) for path in self.live_dirs
+                       if self.scanner.plan(path).get('status') == 'queued'}
         if dirs != self.dirs or self.combo.count() == 0:
             self.dirs = dirs
             self.combo.blockSignals(True)
@@ -3099,8 +3207,12 @@ class Window(QMainWindow):
                       key=log_dir_key, reverse=True)
 
     def _show_live(self):
-        """[currently running]: the live folders, newest first, then the 'finished' heading and the finished ones."""
+        """[currently running]: the live folders, newest first, the queued ones (waiting their turn) last in the
+        order they will start (their place in line), then the 'finished' heading and the finished ones."""
         live = sorted((path for path in self.kept if path in self.live_dirs), key=log_dir_key, reverse=True)
+        waiting = sorted((path for path in live if path in self.queues),
+                         key=lambda path: self.queues[path].get('place') or math.inf)
+        live = [path for path in live if path not in self.queues] + waiting
         finished = self._finished()
         heading = len(live) if finished else None
         if live + finished != self._shown_dirs() or heading != self._heading_at or not self.views:
@@ -3472,14 +3584,18 @@ class MachineSampler:
 
 
 class WebState:
-    """What the page shows: the runs going on now, newest start first, and each live plan's queue.
+    """What the page shows: the runs going on now, newest start first, each live plan's queue, and the jobs waiting
+    their turn in the job queue.
 
     Its folders are found as [currently running] finds them (the logs root, the job registry, the running triforce
     processes' roots), each read by its own ``Training``.  A card is a training run of a round, an evaluation of a
-    batch, or a plan's eval-chain; pending runs are only listed in their plan's line.  A run that ended stays
-    ``expire`` seconds after its end (the time its events or plan record; a run seen running that ended without one,
-    e.g. its process died, from when it was seen ended), so runs that ended before the server started never show.
-    ``clock`` is the time source (tests inject one); ``machine`` returns the machine line."""
+    batch, or a plan's eval-chain; pending runs are only listed in their plan's line.  A queued plan (waiting its turn)
+    has no cards and no plan line: it is a 'waiting' line (its place in line, what it waits for, its estimate, since
+    when; in the order they will start) until it runs, or until its process is gone; a running plan in the express
+    lane says so, and one with an estimate shows it beside its time run.  A run that ended stays ``expire`` seconds
+    after its end (the time its events or plan record; a run seen running that ended without one, e.g. its process
+    died, from when it was seen ended), so runs that ended before the server started never show.  ``clock`` is the
+    time source (tests inject one); ``machine`` returns the machine line."""
 
     def __init__(self, root: Path, *, clock=time.time, expire: float = WEB_EXPIRE, machine=None,
                  scan_every: float = WEB_SCAN):
@@ -3495,9 +3611,10 @@ class WebState:
         self.ended: dict[str, float] = {}     # cards seen active that ended without a time of their own
         self.first_seen: dict[str, float] = {}
         self._scanned = None
+        self.jobs: list[dict] = []            # the job registry as of the last scan
         self._lock = threading.Lock()
         self.snapshot: dict = {}
-        self._body = json.dumps({'loading': True, 'cards': [], 'plans': []}).encode()
+        self._body = json.dumps({'loading': True, 'cards': [], 'plans': [], 'waiting': []}).encode()
 
     def body(self) -> bytes:
         """The latest snapshot as JSON."""
@@ -3510,12 +3627,12 @@ class WebState:
         return ended is not None and now - ended < self.expire
 
     def scan(self, now: float):
-        """Finds the folders to read: every live plan, and plans that ended within ``expire`` seconds."""
+        """Finds the folders to read: every live plan (running or queued), and plans that ended within ``expire``
+        seconds; keeps the registry for the queued plans' places in line."""
         dirs = find_log_dirs(self.root)
-        root = self.root.resolve()
-        others = [path for other in sorted(process_log_roots()) if other != root for path in find_log_dirs(other)]
-        registered, recent = registry_folders(read_registry(), now)
-        candidates = list(dict.fromkeys(dirs + registered + others + recent))
+        self.jobs = read_registry()
+        registered, recent = registry_folders(self.jobs, now)
+        candidates = list(dict.fromkeys(dirs + registered + recent))
         live = set(self.scanner.live(candidates))
         self.dropped -= live
         for path in candidates:
@@ -3558,15 +3675,22 @@ class WebState:
                 started = (chain['start'] or {}).get('ts') or self.first_seen.setdefault(key, now)
                 cards.append({'id': key, 'started_ts': started, 'status': chain['status'], 'expires_in': left,
                               **chain_card(model, chain, now)})
+        facts = self._facts(model, now)
         for card in cards:
             color, label = STATUS.get(card['status'], (C.muted, card['status']))
             card.update(status_label=label, color=color.name(), active=card['status'] in ACTIVE,
-                        started=fmt_clock(card['started_ts']))
+                        started=fmt_clock(card['started_ts']), **facts)
         return cards
 
-    @staticmethod
-    def _plan_line(model: Training, now: float) -> dict:
-        """A live plan's line: its header's facts and the runs it has queued."""
+    def _facts(self, model: Training, now: float) -> dict:
+        """A running plan's ``run_facts`` (express lane, 'est ~40 min · ran 12m'); nothing for any other plan."""
+        if model.status() != 'running':
+            return {'express': False, 'est': ''}
+        return run_facts(model.dir, model.plan, self.jobs, now)
+
+    def _plan_line(self, model: Training, now: float) -> dict:
+        """A live plan's line: its header's facts (its express lane, estimate and time run) and the runs it has
+        queued."""
         statuses = model.statuses()
         queued = [run.name for run, status in zip(model.runs, statuses) if status == 'pending']
         chain = model.chain()
@@ -3577,7 +3701,21 @@ class WebState:
         return {'id': str(model.dir), **plan_fields(model), 'status': model.status(), 'status_label': label,
                 'color': color.name(), 'fraction': model.fraction(now), 'eta': fmt_duration(eta) if eta is not None
                 else '', 'meta': plan_meta(model, now), 'counts': plan_counts(model, statuses), 'queued': queued,
-                'created_ts': model.created_ts}
+                'created_ts': model.created_ts, **self._facts(model, now)}
+
+    def _waiting_line(self, model: Training, now: float) -> dict:
+        """A queued plan's line: its place in line (the order they will start), name, kind, what it waits for, its
+        estimate and for how long it has waited."""
+        queue = queue_state(model.dir, model.plan, self.jobs, now=now)
+        color, label = STATUS['queued']
+        place = queue['place']
+        estimate, waited = queue_times(queue, now)
+        return {'id': str(model.dir), **plan_fields(model), 'status': 'queued', 'status_label': label,
+                'color': color.name(), 'place': place, 'place_label': f"{ordinal(place)} in line" if place else '',
+                'running': queue['running'], 'ahead': queue['ahead'], 'limit': queue['limit'],
+                'waits': ('for ' + ', '.join(queue['running'])) if queue['running'] else '',
+                'estimate': estimate, 'waited': waited,
+                'text': waiting_text(queue, now), 'created_ts': model.created_ts}
 
     def refresh(self) -> dict:
         """Reads what changed and builds a new snapshot; returns it (the server's thread calls this)."""
@@ -3586,9 +3724,12 @@ class WebState:
         if self._scanned is None or tick - self._scanned >= self.scan_every:
             self._scanned = tick
             self.scan(now)
-        cards, plans = [], []
+        cards, plans, waiting = [], [], []
         for path, model in list(self.models.items()):
             model.poll()
+            if model.status() == 'queued':
+                waiting.append(self._waiting_line(model, now))
+                continue
             shown = self._cards(model, now)
             cards += shown
             if model.status() == 'running':
@@ -3598,8 +3739,10 @@ class WebState:
                 self.dropped.add(path)
         cards.sort(key=lambda card: (-card['started_ts'], card['id']))
         plans.sort(key=lambda plan: (-(plan['created_ts'] or 0), plan['id']))
+        waiting.sort(key=lambda line: (line['place'] or math.inf, line['created_ts'] or 0, line['id']))
         snapshot = json_safe({'now': now, 'clock': fmt_clock(now), 'host': socket.gethostname(),
-                              'machine': self.machine(), 'expire': self.expire, 'plans': plans, 'cards': cards})
+                              'machine': self.machine(), 'expire': self.expire, 'plans': plans, 'waiting': waiting,
+                              'cards': cards})
         body = json.dumps(snapshot, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
         with self._lock:
             self.snapshot, self._body = snapshot, body
@@ -3645,6 +3788,11 @@ main{padding:12px 16px 48px;max-width:2600px;margin:0 auto}
 .muted{color:var(--muted)}.faint{color:var(--faint)}
 .queued{color:var(--muted);flex-basis:100%}
 .queued b{color:var(--faint);font-weight:600}
+#waiting{display:flex;flex-direction:column;gap:6px;margin:-8px 0 14px}
+#waiting:empty{display:none}
+.plan.waiting{border-style:dashed;border-color:var(--c)}
+.plan.waiting .dot{animation:none}
+.plan.waiting .wl{color:var(--c);font-weight:700}
 #empty{color:var(--muted);text-align:center;padding:70px 10px;font-size:16px}
 #empty small{display:block;color:var(--faint);font-size:13px;margin-top:6px}
 #cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,640px),1fr));gap:14px;align-items:start}
@@ -3662,6 +3810,7 @@ main{padding:12px 16px 48px;max-width:2600px;margin:0 auto}
 .pill:empty{display:none}
 .pill.status{color:var(--c);text-transform:uppercase}
 .pill.kind,.pill.ends{color:var(--muted)}
+.pill.express{color:var(--warn)}
 .badge{margin-left:auto;display:flex;gap:6px;align-items:baseline;font-weight:700;font-size:13px}
 .badge .note{color:var(--faint);font-size:11px;font-weight:600}
 .badge .pill{font-size:12px}
@@ -3728,7 +3877,7 @@ pre.log{margin:6px 0 0;background:#11141a;border-radius:8px;padding:8px 10px;col
 <body>
 <header><span class="brand">&#9650; Triforce<small>training monitor &middot; currently running</small></span>
 <span class="machine" id="machine"></span><span class="conn" id="conn">connecting…</span></header>
-<main><div id="plans"></div><div id="empty" hidden></div><div id="cards"></div></main>
+<main><div id="plans"></div><div id="waiting"></div><div id="empty" hidden></div><div id="cards"></div></main>
 <script>
 'use strict';
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -3832,7 +3981,8 @@ function skeleton() {
   const el = document.createElement('article');
   el.className = 'card';
   el.innerHTML = '<div class="top"><span class="dot"></span><span class="name"></span><span class="family"></span>' +
-    '<span class="pill status"></span><span class="pill kind"></span><span class="pill ends"></span>' +
+    '<span class="pill status"></span><span class="pill kind"></span><span class="pill express"></span>' +
+    '<span class="pill ends"></span>' +
     '<span class="badge"></span></div><div class="sub"></div><div class="where"></div><div class="phase"></div>' +
     '<div class="bar"><div class="fill"></div><div class="blocks"></div><div class="label"></div></div>' +
     '<div class="facts"></div><div class="lines"></div>' +
@@ -3853,6 +4003,7 @@ function update(el, card) {
   setText($('.family', el), card.family && card.family !== card.name ? card.family : '');
   setText($('.pill.status', el), card.status_label);
   setText($('.pill.kind', el), card.kind);
+  setText($('.pill.express', el), card.express ? 'express' : '');
   setText($('.pill.ends', el), card.active || card.expires_in == null ? '' :
     `ended · gone in ${Math.max(0, Math.ceil(card.expires_in))}s`);
   const badge = card.badge;
@@ -3860,7 +4011,7 @@ function update(el, card) {
     `<span class="pill" style="color:${color}">${esc(text)}</span>` : `<span style="color:${color}">${esc(text)}</span>`)
     .join('') + (badge.note ? `<span class="note">${esc(badge.note)}</span>` : ''));
   setText($('.sub', el), [card.plan + (card.plan_kind ? ` (${card.plan_kind})` : ''), card.checkout,
-    card.act ? `act ${card.act}` : '', `started ${card.started}`].filter(Boolean).join('  ·  '));
+    card.act ? `act ${card.act}` : '', `started ${card.started}`, card.est].filter(Boolean).join('  ·  '));
   setText($('.where', el), card.where);
   const phase = $('.phase', el);
   setText(phase, card.phase);
@@ -3931,12 +4082,23 @@ function render(state) {
     const queued = plan.queued.length ? `<span class="queued"><b>queued</b> ${esc(plan.queued.join(', '))}</span>` : '';
     return `<div class="plan" style="--c:${plan.color}"><span class="dot"></span><span class="pname">` +
       `${esc(plan.plan)}</span><span class="pill" style="color:var(--muted)">${esc(plan.plan_kind)}</span>` +
+      (plan.express ? '<span class="pill express">express</span>' : '') +
       (plan.checkout ? `<span class="pill" style="color:var(--faint)">${esc(plan.checkout)}</span>` : '') +
       `<span class="mini"><span style="width:${pct(plan.fraction)}%"></span></span><b>` +
       `${Math.floor(pct(plan.fraction))}%</b>` + (plan.eta ? `<span>≈ ${esc(plan.eta)} left</span>` : '') +
+      (plan.est ? `<span>${esc(plan.est)}</span>` : '') +
       `<span class="muted">${esc(plan.counts.join('  ·  '))}</span>` +
       `<span class="faint">${esc(plan.meta.join('  ·  '))}</span>${queued}</div>`;
   }).join(''));
+  // Jobs waiting their turn in the job queue: a line each, in the order they will start (no cards until they run).
+  setHTML($('#waiting'), (state.waiting || []).map(job =>
+    `<div class="plan waiting" style="--c:${job.color}"><span class="dot"></span><span class="wl">waiting` +
+    (job.place_label ? ` · ${esc(job.place_label)}` : '') + `</span><span class="pname">${esc(job.plan)}</span>` +
+    `<span class="pill" style="color:var(--muted)">${esc(job.plan_kind)}</span>` +
+    (job.checkout ? `<span class="pill" style="color:var(--faint)">${esc(job.checkout)}</span>` : '') +
+    (job.waits ? `<span class="muted">${esc(job.waits)}</span>` : '') +
+    (job.estimate ? `<span>${esc(job.estimate)}</span>` : '') +
+    (job.waited ? `<span>${esc(job.waited)}</span>` : '') + '</div>').join(''));
   const container = $('#cards'), seen = new Set();
   let previous = null;
   for (const card of state.cards || []) {
@@ -3956,6 +4118,7 @@ function render(state) {
   const empty = $('#empty');
   empty.hidden = !!(state.cards || []).length || state.loading;
   setHTML(empty, (state.plans || []).length ? 'Nothing is running right now; the plans above have runs queued.' :
+    (state.waiting || []).length ? 'Nothing is running right now; the jobs above wait their turn.' :
     'Nothing is running.<small>Trainings and evaluations that start appear here by themselves.</small>');
   const active = (state.cards || []).filter(card => card.active).length;
   document.title = active ? `${active} running — Triforce training` : 'Triforce training';

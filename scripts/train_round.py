@@ -4,6 +4,7 @@
     python scripts/train_round.py --round round1 [--steps 2000000] [--steps-per-update 4096] [--parallel 16]
         [--device cuda] [--models-dir models] [--specialists a,b] [--episodes-per-state 100] [--eval-act MODE]
         [--chain-runs 20] [--chain-parallel 10] [--skip-existing] [--promote] [--train-args '...{name}...']
+        [--checkpoint-every N [--checkpoint-keep K]] [--nice N] [--no-wait]
 
 Specialists (trainable, with seed start states; route order of the route, ``d2first``) train one at a time as
 ``python -m triforce.train ... --run-id <round> --stop-success 0.95 --stop-patience 5`` with the log teed to
@@ -23,7 +24,9 @@ recorded for that specialist and the round moves on; the round then ends 'failed
 fails), else 'completed' with exit 0.  Only finished trainings play in the chain.  Rerun with ``--skip-existing``
 to resume (finished runs, train_summary.json status completed/early_stop, are only re-evaluated, and promoted with
 ``--promote``; an unfinished run dir is renamed ``<run>.partial-N`` and trained fresh).
-``--train-args`` passes extra training arguments (``{name}`` expands to the specialist).  ``--chain-runs 0`` skips
+``--train-args`` passes extra training arguments (``{name}`` expands to the specialist).  ``--checkpoint-every N``
+and ``--checkpoint-keep K`` go to every training (numbered checkpoints, ``triforce.train``; for ``triforce
+select-checkpoint``).  ``--chain-runs 0`` skips
 the chain.  One SIGTERM/Ctrl-C stops the trainer and every evaluation (at its next episode) and ends every open
 run 'interrupted'.
 
@@ -32,8 +35,10 @@ with ``training.json`` (every specialist in run order with its status), ``<speci
 (training progress from ``triforce.train --events``, then ``eval`` and a final ``end``), ``<specialist>.log``
 console output, and ``round.jsonl`` / ``round.log`` for the round itself (chain results, errors, final ``end``).
 
-Priority: the round lowers its own CPU priority at start (``--nice N``, default ``$TRIFORCE_NICE`` else 15; 0 leaves
-it alone; ``triforce.jobs``), recorded in ``training.json`` (``nice``); the trainings and evaluations inherit it.
+Priority and turn: the round lowers its own CPU priority at start (``--nice N``, default ``$TRIFORCE_NICE`` else 15;
+0 leaves it alone; ``triforce.jobs``), recorded in ``training.json`` (``nice``); the trainings and evaluations inherit
+it.  It then waits its turn among the machine's trainings and evaluations as one job (``--no-wait`` starts it at
+once): its own trainings, evaluations and chain don't wait again.
 """
 
 import argparse
@@ -54,10 +59,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # pylint: disable=wrong-import-position
 from triforce import _native, registry
 from triforce.cli import chain_progress_events, eval_chain, meta_path
+from triforce.clips import default_mode, switches
 from triforce.evaluate import default_output, eval_event, evaluate_specialist, write_result
 from triforce.events import LOGS_DIR_ENV, EventLog, TrainingPlan, new_log_dir, write_json_atomic
-from triforce.jobs import add_nice_argument, child_env, lower_priority
+from triforce.jobs import add_job_arguments, begin_job, child_env, work
 from triforce.metrics import read_jsonl
+from triforce.runner import steps_played
 from triforce.specialist import list_specialists, load_specialist
 from triforce.train import interrupt_on_sigterm, run_status
 
@@ -104,8 +111,12 @@ def parse_args(argv=None):
     parser.add_argument('--train-args', default='',
                         help="extra arguments for triforce.train (one string; {name} expands to the specialist, "
                              "everything else, braces included, is passed as is)")
+    parser.add_argument('--checkpoint-every', type=int, default=0, metavar='N',
+                        help="every training keeps a numbered checkpoint every N iterations (triforce.train; 0 = none)")
+    parser.add_argument('--checkpoint-keep', type=int, default=0, metavar='K',
+                        help="only the newest K numbered checkpoints are kept (0 = all)")
     parser.add_argument('--logs-dir', default=None, help=f"event logs root (default ${LOGS_DIR_ENV} or <repo>/logs)")
-    add_nice_argument(parser)
+    add_job_arguments(parser)
     return parser.parse_args(argv)
 
 
@@ -135,7 +146,9 @@ def train(name: str, args, models: Path, run_dir: Path, log_dir: Path) -> int:
                '--parallel', str(args.parallel), '--device', args.device, '--models-dir', str(models),
                '--stop-success', str(STOP_SUCCESS), '--stop-patience', str(STOP_PATIENCE),
                '--events', str(log_dir / f'{name}.jsonl'),
-               *(['--confirm-act', args.eval_act] if args.eval_act != registry.MODEL_ACT else [])]
+               *(['--confirm-act', args.eval_act] if args.eval_act != registry.MODEL_ACT else []),
+               *(['--checkpoint-every', str(args.checkpoint_every)] if args.checkpoint_every > 0 else []),
+               *(['--checkpoint-keep', str(args.checkpoint_keep)] if args.checkpoint_keep > 0 else [])]
     command += shlex.split(args.train_args.replace('{name}', name))
     run_dir.mkdir(parents=True, exist_ok=True)
     say(f"[round] training {name}: {' '.join(command)}")
@@ -372,6 +385,17 @@ def check_names(names: list[str]) -> Optional[str]:
     return '; '.join(problems) + f" (trainable: {', '.join(default_specialists())})"
 
 
+def round_work(args, names: list[str], iterations: int) -> dict:
+    """The round's work (``triforce.jobs``): every specialist's training steps and evaluation episodes (seed states
+    x episodes per state x the clips switch states its evaluation plays: no state is loaded to count them), and the
+    chain's route steps."""
+    configs = [load_specialist(name) for name in names]
+    episodes = sum(len(config.resolve_start_states()) * args.episodes_per_state * len(switches(default_mode(config)))
+                   for config in configs)
+    return work(train_steps=len(names) * iterations * args.steps_per_update, eval_episodes=episodes,
+                chain_steps=args.chain_runs * steps_played(_native.DEFAULT_ROUTE))
+
+
 def main(argv=None):
     """Runs the round with a log folder: training.json (plan), round.jsonl/round.log and per-specialist streams.
     Returns 0 when every specialist trained and evaluated and the chain (if any) ran, 1 otherwise, 2 for unknown
@@ -384,17 +408,18 @@ def main(argv=None):
         print(f"train_round: {problem}", file=sys.stderr)
         return 2
     models.mkdir(parents=True, exist_ok=True)
-    args.nice = lower_priority(args.nice)      # from here on: the niceness the round runs at
+    args.nice = begin_job(args)      # from here on: the niceness the round runs at
 
     log_dir = new_log_dir(args.round, args.logs_dir)
     _CONSOLE['file'] = open(log_dir / 'round.log', 'a', encoding='utf-8')  # pylint: disable=consider-using-with
     iterations = iterations_for(args)
-    plan = TrainingPlan(log_dir, args.round, 'round', [
+    plan = TrainingPlan(log_dir, args.round, 'round', [     # waits its turn (triforce.jobs)
         {'specialist': name, 'run_id': args.round, 'events': f'{name}.jsonl', 'log': f'{name}.log',
          'run_dir': str(registry.run_dir(name, args.round, models)), 'target_iterations': iterations,
          'target_steps': iterations * args.steps_per_update} for name in names],
                         command=[sys.executable, *sys.argv], models_dir=str(models), steps_budget=args.steps,
-                        events='round.jsonl', log='round.log', chain_runs=args.chain_runs, nice=args.nice)
+                        events='round.jsonl', log='round.log', chain_runs=args.chain_runs, nice=args.nice,
+                        work=round_work(args, names, iterations))
     events = EventLog(log_dir / 'round.jsonl', round=args.round)
     events.emit('start', specialists=names, steps_budget=args.steps, models_dir=str(models), log_dir=str(log_dir),
                 promote=args.promote, train_args=args.train_args, pid=os.getpid(), nice=args.nice)

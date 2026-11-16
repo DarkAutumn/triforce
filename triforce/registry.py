@@ -11,8 +11,10 @@ The models root is, in order: the ``root`` argument, ``$TRIFORCE_MODELS_DIR``, `
 
 How a run's model acts (better-play §6b) is ``<run dir>/act``: ``<mode> <sha1 of ckpt.pt>``, ``mode`` being an act
 mode spelling (docs/rust-actor.md "Act modes": ``sample``, the default when the file is absent, ``argmax``,
-``temperature:T``, ``floor:P``, ``minp:R``, ``topp:P``, ``escape:N`` and ``+`` combinations; ``parse_act`` gives
-the canonical spelling), chosen by evaluating and set with ``promote --act``.  The mode belongs to the weights it was measured for: when ``ckpt.pt`` no longer has that
+``temperature:T``, ``floor:P``, ``minp:R``, ``topp:P``, ``escape:N``, ``relax:N`` and ``+`` combinations, optionally
+with a foresight part ``+guard:K`` or ``+plan:K:S[:R]`` and followed by ``+low:H:MODE`` for low health;
+``parse_act`` gives the canonical spelling), chosen by evaluating and set with ``promote --act``.  The mode belongs to
+the weights it was measured for: when ``ckpt.pt`` no longer has that
 hash (retrained or replaced in place) or the file is the old one-word format, ``act_mode`` warns and returns
 ``sample``.  Chains, the watch player and evaluation follow it unless told otherwise.
 
@@ -26,6 +28,11 @@ written by ``save_checkpoint``.  A model whose first three numbers differ from t
 known to be compatible.  The stamp is a file of its own because ``act`` and ``eval.json`` bind to ``ckpt.pt``'s
 sha1: stamping must not rewrite the checkpoint.
 
+Numbered checkpoints (``train --checkpoint-every N``, round 25): ``<run dir>/checkpoints/it<iteration:06d>/`` each
+hold a copy of ``ckpt.pt`` as saved at that iteration with its own ``version`` and ``act`` (bound to that copy's
+sha1), so a numbered checkpoint dir is used wherever a run dir is (``eval-chain --checkpoint NAME=DIR``, ``evaluate
+--checkpoint DIR``, ``train --load DIR``); ``snapshot_checkpoint`` writes one, ``list_snapshots`` lists them.
+
 CLI: ``python -m triforce.registry list <specialist>`` / ``promote <specialist> <run-id> [--act MODE]``.
 """
 
@@ -35,6 +42,7 @@ import json
 import numbers
 import os
 import pickle
+import shutil
 import time
 import warnings
 from pathlib import Path
@@ -52,10 +60,16 @@ CHECKPOINT_NAME = 'ckpt.pt'
 PROMOTED_NAME = 'promoted'
 ACT_NAME = 'act'
 VERSION_NAME = 'version'
+SNAPSHOTS_NAME = 'checkpoints'
 # The act mode of the whole project (round 23, decided Nov 14; docs/decisions.md "One act mode"): evaluation,
 # chains, the early-stop confirmation, a run without an ``act`` file, and play (``PLAY_ACT``).
 ACT_RULE = 'temperature:0.5+relax:16'
 DEFAULT_ACT = ACT_RULE
+# The honest planner (round 25, the owner's decision of Nov 16; docs/decisions.md "The honest planner beside the
+# models"): the project's rule with one-step foresight against one future whose random numbers are redrawn
+# (docs/rust-actor.md "Foresight"). A second, labelled act mode beside the models alone (chain reports, the golden
+# path, play, a teacher to try); never a default.
+PLAN_ACT = f'{ACT_RULE}+plan:16:1'
 # ``--act model``: each model acts by its own act mode.
 MODEL_ACT = 'model'
 
@@ -79,8 +93,13 @@ def act_argument(allow_model: bool = True):
     return parse
 
 
+# ``%%``: argparse formats help strings.
 ACT_HELP = ("act mode: sample, argmax, temperature:T, floor:P, minp:R, topp:P, escape:N, relax:N or a '+' "
-            "combination (docs/rust-actor.md \"Act modes\")")
+            "combination, optionally with foresight (+guard:K: try the action against the game's own future and take "
+            "the next of the K best that loses no health; +plan:K:S[:R]: the same against S futures with the game's "
+            "random numbers redrawn, refused when it loses health in more than the share R of them) and followed by "
+            "+low:H:MODE (MODE while Link holds H hearts or fewer, or H%% of his maximum) (docs/rust-actor.md \"Act "
+            "modes\")")
 
 
 # How the play tools (play-zelda.py with its live cell, zelda-headless.py, the golden path) act by default: never
@@ -90,9 +109,15 @@ PLAY_ACT = ACT_RULE
 
 def draws(mode: str) -> bool:
     """Whether act mode ``mode`` draws every decision at random (``sample``, the rules, and ``relax``: a rule's draw,
-    a plain one when stalled), unlike ``argmax`` and ``escape`` (argmax until stalled)."""
-    mode = parse_act(mode)
-    return mode != 'argmax' and 'escape:' not in mode
+    a plain one when stalled), unlike ``argmax`` and ``escape`` (argmax until stalled); with ``+low:H:MODE`` both
+    parts must draw."""
+    return all(style != 'argmax' and 'escape:' not in style for style in _styles(parse_act(mode)))
+
+
+def _styles(mode: str) -> list:
+    """The styles of canonical act mode ``mode``: the normal one, and the low-health one when it has ``+low:H:``."""
+    normal, low, rest = mode.partition('+low:')
+    return [normal, rest.split(':', 1)[1]] if low else [normal]
 
 
 def act_override(choice: str) -> Optional[str]:
@@ -163,6 +188,41 @@ def save_checkpoint(specialist: str, run_id: str, network, optimizer=None, *, it
     os.replace(tmp, path)
     write_model_version(path)
     return path
+
+
+def snapshot_dir(run: Path, iteration: int) -> Path:
+    """``<run dir>/checkpoints/it<iteration:06d>``: the numbered checkpoint of ``iteration``."""
+    return Path(run) / SNAPSHOTS_NAME / f'it{int(iteration):06d}'
+
+
+def snapshot_checkpoint(checkpoint, iteration: int, keep: int = 0) -> Path:
+    """Copies the run's ``ckpt.pt`` (``checkpoint``: the file or its run dir, as just saved at ``iteration``) into
+    its numbered checkpoint dir (``snapshot_dir``) with the run's version stamp and act mode, the act bound to the
+    copy's sha1; ``keep`` > 0 then removes all but the newest ``keep`` numbered checkpoints.  Returns the dir."""
+    ckpt = _resolve(checkpoint)
+    target = snapshot_dir(ckpt.parent, iteration)
+    target.mkdir(parents=True, exist_ok=True)
+    tmp = target / f'.{CHECKPOINT_NAME}.{os.getpid()}.tmp'
+    shutil.copyfile(ckpt, tmp)
+    os.replace(tmp, target / CHECKPOINT_NAME)
+    write_model_version(target, model_version(ckpt) or __version__)
+    set_act_mode(target, act_mode(ckpt))
+    if keep > 0:
+        for _, old in list_snapshots(ckpt.parent)[:-keep]:
+            shutil.rmtree(old)
+    return target
+
+
+def list_snapshots(run) -> list[tuple[int, Path]]:
+    """(iteration, dir) of a run dir's numbered checkpoints that hold a ``ckpt.pt``, oldest first."""
+    base = Path(run) / SNAPSHOTS_NAME
+    if not base.is_dir():
+        return []
+    found = []
+    for path in base.iterdir():
+        if path.name.startswith('it') and path.name[2:].isdigit() and (path / CHECKPOINT_NAME).is_file():
+            found.append((int(path.name[2:]), path))
+    return sorted(found)
 
 
 def _plain_metrics(metrics: dict) -> dict:
