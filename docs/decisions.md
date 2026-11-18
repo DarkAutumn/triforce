@@ -2413,6 +2413,101 @@ the documents it indexes), treated as a project nobody is sure can be finished. 
    identical, otherwise every family retrained; reported with the COMPAT bump.
 
 The route's order stays Lee's of Nov 13: 5, 7, the magic sword, 6, 8, 9 (`docs/routes/first-quest.md`).
+
+## 2026-11-16 — Schema 6: the one input change for Dungeon 7 to Ganon, every model converted (round 26, 1.5.1.0)
+
+The owner, Nov 16 (decision 6): "A change that breaks trained models is allowed when a family cannot be trained
+without it: convert where the models stay identical, else retrain; reported with the COMPAT bump. All input changes
+are to be made in ONE break." Design: `docs/observation-next.md` (its §9 is what was built and walked); the tables
+as built: `docs/architecture.md` "Observation".
+
+- **What changed.** `OBS_SCHEMA_VERSION` 6, version 1.5.1.0 (COMPAT +1). Columns added at the end of three blocks,
+  nothing else: 8 entity features (33 → 41: `touch_harms`, `weapon_target`, `touch_damage`, `visible`, `phase`,
+  `phase_time`, `in_line`, `ringleader`), 6 `link` (87 → 93: `sword_blocked`, `sword_blocked_time`,
+  `arrow_usable`, `rupee_reserve`, `rupees_spare`, `rupees_few`), 4 `room_state` (85 → 89: `frame_phase_32`,
+  `frame_phase_64`, `wallmaster_cooldown`, `wallmaster_lure`). The per-type rules are one function,
+  `zelda::object_rules`. A per-family switch `obs.hidden_positions: ram | last_seen | zero` (default `ram`, today's)
+  decides what a hidden Red Wizzrobe's or Ganon's position shows: the owner's later answer is a yaml value, not a
+  second break. No schema 5 column changes meaning or value: the corrections the late monsters need (a boomerang
+  coming home harms nothing, Patra's body can't be hit while a child lives, Manhandla's base never dies, a
+  Wallmaster in the wall is not on the floor) are new columns beside the frozen `hurts_on_touch`, `killable`,
+  `active`, `hidden`; `tests/test_obs_legacy.py` pins every schema 5 column (hashes over every family's start states
+  and 50 seeded steps each, recorded on 1.5.0.0) and passes on 1.5.1.0.
+- **Why one break, and why now.** Every input Dungeons 7-9 and Ganon need (`docs/routes/rest-of-game.md` (a), (b),
+  (d), `late-monsters.md` §2-§6) is in this one layout, so rounds 26-29 add families and rules, never another
+  layout. Correcting the old columns in place instead would have forced goriya (Red Goriyas' boomerangs coming
+  home), boss-manhandla (the base) and wallmaster (hands in the wall) to retrain; new columns force none.
+- **Plan A (chosen) against plan B.** A: extend `triforce convert-model` to the entity features (zero
+  `input_proj` columns by feature name, beside round 24's tower widening) and make the Rust policy drop
+  `input_proj`'s all-zero columns as it drops the towers' (`Policy::entity_live`): a zero column adds nothing, but
+  it moves the later columns into other lanes of the fixed-order dot product (without the drop one extra column
+  changed the last bits in 224 of 240 decisions). About a day of one builder, no training. B: retrain all 28
+  families from scratch: their summed lineage is 178.2M env steps (darknut 41.2M, ow-moblin 20.0M, goriya 13.0M,
+  boss-manhandla 10.0M, ...), 66 stream-hours, about 33 hours in the machine's two training places before
+  evaluations, act checks and chains, with no assurance of getting back to the chain numbers rounds 15-25 reached
+  (round 22's ow-moblin from scratch was no better than continuing; the Olive Garden needed 20M of continuation).
+  A's cost: four redundant legacy columns, which the optimisation round after the first complete run can drop
+  when every family retrains anyway.
+- **The conversion.** `triforce --models-dir MODELS convert-model --promoted --out DIR` converted the 28 promoted
+  1.5.0 runs of the current families (copies; the sources untouched), stamped 1.5.1.0, `act` files re-bound to the
+  new sha1s. The four retired families that still have a promoted run but no yaml (d1-melee, d1-wallmaster,
+  d2-goriya, ow-leever-peahat) were skipped.
+- **The proof.** Every promoted run, 20 episodes per state, seed 0, in both act modes: the originals on 1.5.0.0
+  (`triforce eval-batch --families all --acts argmax,temperature:0.5+relax:16 --episodes-per-state 20 --seed 0
+  --parallel 10 --jobs 2 --eval-parallel 5`, branch `r26-obsref` at 34acf55) against the converted copies on
+  1.5.1.0 (the same command with `--models-dir` the converted copies, branch `r26-obsbuild`), compared episode by
+  episode by `scripts/experiments/r26_obs_proof_compare.py` (matched by start state and seed; the whole record:
+  outcome, ending, steps, frames, health, hearts, linger, bombs, visits; and every summary field but the model's
+  path, sha1, hash, version and the code's git description; the new config key `obs.hidden_positions` must be
+  `ram`). **38,360 of 38,360 episodes identical, every summary equal:**
+
+| Family | Episodes per act | `argmax` identical | `temperature:0.5+relax:16` identical | Success (argmax / temperature) |
+|---|---:|---:|---:|---|
+| boss-aquamentus | 60 | 60 | 60 | 100.0% / 100.0% |
+| boss-digdogger | 60 | 60 | 60 | 100.0% / 100.0% |
+| boss-dodongo | 60 | 60 | 60 | 100.0% / 100.0% |
+| boss-gleeok | 60 | 60 | 60 | 98.3% / 100.0% |
+| boss-manhandla | 60 | 60 | 60 | 91.7% / 95.0% |
+| d2-rope | 360 | 360 | 360 | 97.8% / 98.1% |
+| darknut | 1800 | 1800 | 1800 | 97.4% / 97.8% |
+| dodongo-crossing | 60 | 60 | 60 | 100.0% / 100.0% |
+| equipment-room | 360 | 360 | 360 | 99.7% / 100.0% |
+| gibdo | 480 | 480 | 480 | 98.8% / 99.6% |
+| goriya | 300 | 300 | 300 | 94.7% / 95.0% |
+| like-like | 120 | 120 | 120 | 100.0% / 99.2% |
+| moldorm | 60 | 60 | 60 | 93.3% / 91.7% |
+| ow-boulder | 360 | 360 | 360 | 100.0% / 100.0% |
+| ow-leever | 300 | 300 | 300 | 100.0% / 100.0% |
+| ow-lynel | 480 | 480 | 480 | 98.5% / 99.4% |
+| ow-moblin | 1620 | 1620 | 1620 | 99.2% / 99.1% |
+| ow-octorok | 2160 | 2160 | 2160 | 98.8% / 98.9% |
+| ow-peahat | 720 | 720 | 720 | 97.2% / 97.2% |
+| ow-start | 1420 | 1420 | 1420 | 97.9% / 99.9% |
+| ow-tektite | 1320 | 1320 | 1320 | 99.5% / 99.8% |
+| ow-zora | 2400 | 2400 | 2400 | 99.6% / 99.6% |
+| pols-voice | 120 | 120 | 120 | 100.0% / 100.0% |
+| stalfos-keese-gel | 2040 | 2040 | 2040 | 99.8% / 100.0% |
+| trap-room | 840 | 840 | 840 | 99.8% / 99.9% |
+| vire | 1080 | 1080 | 1080 | 98.5% / 99.5% |
+| wallmaster | 60 | 60 | 60 | 100.0% / 100.0% |
+| zol | 420 | 420 | 420 | 99.8% / 100.0% |
+
+- **What a model meets now.** A converted model reads exactly its schema 5 inputs; the new columns carry values from
+  the first step but weigh nothing until a family trains on (a continuation from the converted run, as each round
+  extends a family). Training on them changes those models' behaviour: a REV bump and a re-measure, not this break.
+- **Outside this break: the opened bomb holes (branch `r26-steps`, a2c8f4f).** `Room::with_open_doorways` makes an
+  opened N or W bomb hole a doorway of the room view, so after a bomb the `target` block and the PBRS change in
+  4:0x21 N, 4:0x11 N, 5:0x25 N and 7:0x69 N: an input-meaning change in those rooms, which this proof (run without
+  it) does not cover. Measured by its builder on `d2first` (300 runs, the models' act modes): the round 25 models
+  play it the same (172 of 177 differing runs differ only in action probabilities, with identical moves; arrivals
+  at D4 160 against 160, at D5 68 against 67). Counted as a behaviour change of the merge (REV, re-measure), not a
+  COMPAT break.
+- **Walked, and still to walk.** The probes of the build (Wizzrobes, Ganon's death, the ringleader, the Bubble's
+  block, Patra's children, Lanmola's waiting segments, the Wallmaster lure one pixel off the wall) confirmed every
+  row they reached (`docs/observation-next.md` §9); Gohma's eye with real arrows, Ganon's phases with real hits,
+  `in_line` against each shooter's own test and a Red Wizzrobe's `phase_time` with retries are code only until
+  their rounds walk them.
+
 ## 2026-11-17 — One line, one rule: the fallback for older code is gone (Lee)
 
 The machine was restarted on Nov 17 with every job stopped, so no process of the code from before the scored line
@@ -2428,3 +2523,197 @@ no leftover 'in case the old version of the code' is running."
   worktrees that were behind `main` with nothing of their own were fast-forwarded to it.
 - **Rule from here:** a new worktree branches from a branch that has this commit; a branch from before it is
   merged with `main` before anything is trained or evaluated in its worktree.
+
+## 2026-11-17 — The leg to Dungeon 7 and Dungeon 7 are `d2first` (round 26)
+
+Round 26 first carried the stretch as a scouting route `d7` (`{extends: d2first}`, steps 209-247), as round 24 had
+scouted the leg and Dungeon 5. Before any state was built it was merged into the trained route, for the reason round
+24 gave: the route is the owner's and fixed, and two routes mean two sets of states, chains and step numbers.
+
+- **`d2first` has 248 steps** and ends on taking the D7 triforce in 7:0x2b (steps 0-208 unchanged: the game start to
+  the D5 triforce; 209-247 the leg from 0:0x0b and Dungeon 7). The route `d7` is gone; the draft `first-quest`
+  starts at Dungeon 7's exit.
+- **Comparing with round 25.** A full run now plays on after the D5 triforce, so "the full route" of round 25 is
+  `--stop-at step:209` (the first step after the triforce, reached only by the route's own exit) or the yardstick's
+  milestone `full→post-d5`; the segment `d5` arrives at 0:0x0b entered after 5:0x14 (`eval_batch.TARGETS`). The new
+  segments are `post-d5` (from `0_0bc_0`) and `d7` (from `7_79s_0`); room-stats has the scopes `to-d7` and `d7`.
+- **`heart_value.json`** has a row per route step, so the merge made the table stale and `GameData::load` failed in
+  every tool, the fitter included. The length is now checked where a specialist is handed out
+  (`GameData::specialist`, the Python config build); the fitter gives the steps up to a triforce that no chain has
+  played no curve at all (not the prior's flat 1), and the env prices hearts there by the plain health terms. The
+  table was refit from its own r74 chains: rows 0-208 are identical, 209-247 have no curve. So the eleven
+  `heart_value` families train Dungeon 7's rooms without the heart price until a team reaches the D7 triforce
+  often enough to fit one (`python -m triforce.heart_value <chain jsonl>...`).
+- **No version bump:** no trained model reads the route's length; on steps 0-208 the chains play as before
+  (round26.md §5).
+
+## 2026-11-17 — 7:0x1b is fought only at 4 bombs or fewer; clips off is not a concern (Lee)
+
+Lee, on the room the explorer could not clear: "as long as you bomb into it, that room IS clearable. You do so to
+grab the bombs. Only grab bombs at 4 or less, otherwise traverse the room and get out asap." And: "Clips-off is not
+a problem. We might even drop it in the future."
+
+- **7:0x1b** (six Blue Goriyas; the four bombs appear when all are dead; E is a key door, so the room can be
+  crossed with the Goriyas alive): the route step is `treasure: {if_bombs_below: 5}` (it was `8`, "when the bag
+  isn't full", 2026-11-14). By the ledger a run arrives with 0-1 bombs (three walls before it), so the fight stays
+  the usual case and it is the room's bombs that open 0x0c's and 0x29's walls; a run that cannot win it and leaves
+  has those two bombs cheated and counted.
+- **What stays open in the room** (not rules, work): no full-fight track (the explorer's search does not find 18
+  white-sword hits under six boomerangs; staged starts with 2-5 kills banked exist on all chains); today's goriya
+  model wins 4%, the honest planner 5 of 10; the rule is read live, so a Link crossing with 5 who throws a bomb as a
+  weapon turns the crossing into the fight (round 23's 3:0x5b problem); the N key door spends a key if touched (to
+  be vetoed with round 27's `keep_out` doorways when that branch is merged).
+- **Clips off:** still built (a plain way for every stretch) and measured in the chains of record, but no work is
+  spent on it: no tuning, no scoping of a clip family's switch to single rooms, and its numbers gate nothing.
+
+## 2026-11-17 — A granted bomb opens the wall and does nothing else; the reserve holds inside bomb-wall rooms (round 26)
+
+Lee's standing decision is that bombs a run lacks are cheated and counted, aim zero. The first 1000-run chain of
+Dungeon 7 counted 7.7 cheated bombs a run. They were no need of the route: a `requires_bombs` room tops Link up to
+one bomb whenever he holds none, and the Nov 11 rule let a `free` family bomb anywhere in such a room whatever the
+reserve ("It doesn't apply in `requires_bombs` rooms"). goriya threw the granted bomb at a Goriya and was handed the
+next (3.9 bombs a visit of 7:0x19 with none of its own); darknut did the same in 3:0x5b.
+
+- **Rule A.** While the cheat ledger holds a granted bomb in a room whose bomb is for something it opens
+  (`zelda::cheats::bomb_opens`: every `requires_bombs` room but Dodongo's), BOMB is offered only in reach of what
+  the objective leaves through (`ItemsConfig::bomb_targets` with `CheatLedger::granted`, both envs), in every mode
+  but `never`. So a cheated bomb in such a room is a bomb laid at the route's wall.
+  - *The criterion is the outstanding grant*, not "Link holds none of his own": F173 uses the grant first, so after
+    a pickup the next bomb laid would still be the cheated one wherever it lands.
+  - *The 10th kill* did let a grant be spent as a weapon (BOMB anywhere, a forced drop of four for one cheated bomb):
+    with a granted bomb outstanding it no longer lifts the limit. With bombs of his own it stays as it was.
+  - *Dodongo's room 2:0x0e* is `requires_bombs` without a wall: there the granted bomb is the weapon (Lee, Nov 8),
+    unchanged. Manhandla's room grants none once Link is in (its only bomb wall is his way in).
+- **Rule B (replaces the Nov 11 sentence).** The reserve means the same inside a bomb-wall room as outside: a
+  `free` family at or below it is kept to the route's wall there, the wall open or shut. A fight the bombs are kept
+  for says so on its own route step, as Digdogger, the Olive Garden and Dungeon 7's Aquamentus already did:
+  `bomb_reserve: 0` on 3:0x5b's last pass (Link's own bombs are the fight's; the room's four, taken after it, pay
+  for both walls and Manhandla) and in Manhandla's room; 6 again on 0x5c and from 0x3d on.
+  - *Measured first as "only while a wall is still shut"* (so Manhandla needed no route data): Dungeon 7 kept 0.18
+    cheated bombs a run, because in 7:0x19 Link threw his second bomb at a Goriya once the wall was open (68 of 250
+    visits) and paid for 0x1a's wall with a granted one; and Dungeon 3 lost 16.3 points (3:0x5b's last pass without
+    bombs: deaths 3 → 20 of 294, hearts lost 0.13 → 0.74, Manhandla 35 → 62). Rejected in that form.
+  - *B2* (keep only the last bomb for the room's wall) was not built: it would leave Dungeon 7 two granted bombs a
+    run (0x19, 0x1a) where B leaves none, and the route's reserve already says what 3:0x5b needs.
+  - *The reserve is an observation input* (`bomb_reserve`, `bombs_spare`): darknut on that pass and boss-manhandla
+    read 0 where they read 6. Measured: they play as under rule A alone (below). No COMPAT bump (no layout or
+    meaning changed); a REV bump is due at the merge (the mask and a route's data changed what trained models may
+    do).
+- **Measured** (300 runs a segment, seeds 0-299, models alone, clips on, round 25's models with the first team's
+  goriya `r76-goriya2`; paired differences with their standard error; `scripts/experiments/r26_bomb_table.py`):
+
+  | | out of Dungeon 3 | D3 and D4 (step 134) | cheated bombs, D3+D4 | Dungeon 5 | Dungeon 7 cheated bombs a run | D7 runs reaching 0x1b / 0x0d |
+  |---|---:|---:|---:|---:|---:|---:|
+  | before | 84.7% | 75.0% | 1.79 | 66.0%, 0 cheated | 7.77 | 179 / 33 |
+  | rule A | 79.3% (−5.3 ± 1.8) | 69.0% (−6.0 ± 1.9) | 1.01 | the same 300 runs | 1.57 | 176 / 28 |
+  | A + B, first form | 68.3% (−16.3 ± 3.2) | 58.7% | 0.49 | the same 300 runs | 0.18 | 167 / 36 |
+  | **A + B as built** | 79.3% (−5.3 ± 3.2) | 72.3% (−2.7 ± 3.8) | 1.00 | the same 300 runs | **0.00** | 170 / 37 |
+
+  - *Dungeon 7:* 7.77 → 0.00 cheated bombs a run, and the Blue Goriya wall rooms do not fall apart without the
+    bombs: 0x69 costs 1.07 → 1.66 hearts a visit, 0x19 kills 33 → 36 of 281, 0x1a 49 → 56 of two visits, and as many
+    runs reach 0x1b and the Wallmaster room as before; one of 300 took the triforce.
+  - *Dungeon 5:* untouched (gibdo is `required`; the 300 runs are the same room for room).
+  - *Dungeon 3:* about 5 points lost, all of it rule A: the 95 of 294 last passes of 3:0x5b that arrive with 0-1
+    bombs had used 3.1 cheated bombs each as their weapon; without them they lose 0.61 hearts there (it was −0.09)
+    and Manhandla kills 27 of them (14). The other 199 play as before. Not weakened to save the number: darknut
+    needs a continuation under the rule (the fight by sword at 0-1 bombs).
+  - *What is still counted:* 3:0x5b 131 per 300 runs, F173's accounting (the granted bomb is used first at the wall
+    although Link then holds the room's four); Dungeon 4's walls 169 per 300 (runs that arrive with none: honest).
+- **Left as it is:** F173; `cheats::bomb_need` (a room keeps its need while any of its bomb walls is shut, also one
+  the route never opens: 7:0x69's W, 4:0x11's E and W; the bomb in hand is unusable and taken back on leaving).
+
+## 2026-11-17 — Every completed stretch lands in the main checkout, pushed and playable (Lee)
+
+Lee: "I want to add a directive, that after each completion (like d6 done, d8 -> d9 etc) gets merged back into
+triforce and pushed. I really want to be able to do play-zelda and see the progress as you work."
+
+- **What lands:** each stretch of the rest of the game when its first team takes it at a working rate (decision 2
+  of 2026-11-16): Dungeon 7 with its leg, the magic sword and Dungeon 6, Dungeon 8, Dungeon 9 with Ganon. It sharpens
+  decision 3 ("a report, a tag and a push per dungeon"): the push is of `main`, and the main checkout itself is left
+  able to play the stretch.
+- **How:** the checklist in `AGENTS.md` "Lee's standing rules": `main` merged into the line and the suites green,
+  `main` fast-forwarded, the module rebuilt in the main checkout, the promoted runs copied into its `models/` with
+  their `promoted`, `act`, `version` and `eval.json`, trajectories copied, a short chain from the main checkout as
+  the proof, the tag, the push, the report.
+- **Not held back:** a stretch is landed when it is complete, not together with a later one. The optimisation round
+  after the first complete game lands the same way.
+- **In between:** work in progress is watched from the line's worktree with its own models
+  (`TRIFORCE_MODELS_DIR=$PWD/models .venv/bin/python play-zelda.py`).
+
+## 2026-11-17 — The remaining dungeons are prepared in parallel; training is the serial resource (Lee)
+
+Lee: "You KNOW we are doing d7 d6 d8 d9. Why do it sequentially when you could do it in parallel? Do your best to
+parallelize this, and at the end you can always clean up, refine, like you would have done anyway. I mean look at
+the retraining you would do... that all can be front loaded looking at the dungeons first anyway."
+
+- **Lanes.** Each stretch (Dungeon 7, the magic sword and Dungeon 6, Dungeon 8, Dungeon 9 with Ganon) has its own
+  lane of work that needs no job place: walk the running game, build the route vocabulary (steps, masks, objectives,
+  families), build start states and curricula (fights the explorer cannot clear are skipped or staged; inventories
+  staged from the ledgers, rebuilt from chain runs' harvested states later), write the family files. The lanes run
+  at once, one worktree each; a lane's next step starts when its previous one reports.
+- **The serial resource** is the job line's two places (trainings, evaluations, chains): preparation exists to keep
+  it fed. Order: the next landing's families first (Dungeon 7), then whichever lane has states ready.
+- **A family is trained once on all its rooms.** A family whose monsters are in several of the remaining dungeons
+  (Wizzrobes in 6 and 9, Blue Darknuts in 8 beside Dungeon 5's, Like-Likes, Zols, Gibdos, Pols Voices) waits for
+  those rooms' states and trains on them together, instead of being continued once per dungeon. A scripted rule
+  that wins a room in the walks becomes demonstration rows (`train --demos`) during preparation.
+- **Integration.** The vocabulary branches of Dungeons 8 and 9 start from Dungeon 6's and are merged in route order
+  by one integration step with the suites and a full-route identity chain, as round 26's three branches were.
+- **Landing is unchanged:** each stretch lands on `main` when its team takes its segment (the entry above); the
+  clean-up and tuning round comes after the first complete game.
+- **Given up for it:** the honest planner's 1000-run chains with clips off for round 25 (the clips-on set is in
+  round25.md §13); they are measured when the line is idle.
+- **The CPU is the scarce resource, not the GPU** (Lee, the same day: "the CPU load is the problem not the gpu
+  load... You are constantly overloading the cpu. Optimize for that. But really, just let the cpu queueing handle
+  most of this... Just make sure training and evals go into the queue (as they already do!)"). The job line stays
+  as it is and carries everything that plays models. What agents start outside it is capped: one heavy thing at a
+  time per agent (an explorer, a state build, cargo, pytest or a many-trial walk script), explorers on 4 threads,
+  `CARGO_BUILD_JOBS=4`, all under `nice -n 10`, full suites once at the end of a task, and nothing heavy started
+  while the load average is above 30. The GPU has not been a limit in any round.
+
+## 2026-11-18 — Clips only: the no-clip way is dropped; the Lanmola room is clipped (Lee)
+
+Lee: "The lanmola room should be bypassed with a block clip. From here on, you can drop the no-clip runs. They
+were an interesting spot of comparison, but should be dropped in favor of just clipping through blocks when needed."
+(Nov 17 already: "Clips-off is not a problem. We might even drop it in the future.")
+
+- **Supersedes** the Nov 13 rule (round 22) that clip families train half their episodes with CLIP masked and that
+  every chain and evaluation is measured both ways, and decision 4 of 2026-11-16 ("clips off built and measured,
+  not tuned").
+- **From here on:** chains, checkpoint selection and evaluations with clips on only; no `-noclips` tags; a clip
+  family's new rounds train with `off_share: 0`; no new plain way is built; a room the route clips is not fought,
+  staged or demonstrated (Dungeon 9: 0x55's Lanmolas, 0x07 before the ring, 0x20 from N, 0x03); where a hard room
+  can be passed by a block clip, that is the way (the remaining hard rooms of Dungeons 6-8 are scanned for it).
+- **Kept as it is:** the route's existing plain ways and forks, the run-time switch and `play-zelda.py`'s key `c`
+  (from Dungeon 7 onward a run with clips off plays ways no model is trained on), the clips-off numbers already in
+  the round documents.
+- **What it buys:** half of every clip family's training episodes, half of the chain measurements, and in Dungeon 9
+  the worst fight of the stretch (0x07 before the red ring: 9.35 hearts by the rule against 1.3 by the clip).
+
+## 2026-11-18 — goriya `r76-goriya4-s78` at its checkpoint it004511, ow-zora `r76-zora-arrows`; boss-digdogger and wallmaster kept (round 26)
+
+- **What:** three continuations of `r76-goriya3` (seeds 76, 77, 78; 488 iterations, `--sil-coeff 0.1`, the food
+  demos at 0.05, a checkpoint every 30) on the code with the bomb rule and `heart_value.json`'s curves for steps
+  209-247; one of boss-digdogger `r76-b` (`r76-digdogger2`). Each run's checkpoint chosen by the `d7` segment
+  (`select-checkpoint`, 1000 screen seeds, the best and the last again on 1000 fresh ones).
+- **Chosen:** `r76-goriya4-s78` it004511, 40.0% on the fresh seeds against 25.4% for `r76-goriya3` (+14.6 ± 2.0;
+  `s77`'s last 36.2%, `s76`'s it004601 33.4%). The rooms it also plays before Dungeon 7 were checked on 1000 paired
+  runs: Dungeon 1 −0.2 ± 0.4, Dungeon 2 −2.1 ± 1.7, both within two standard errors. The best of three seeds on
+  fresh seeds, not the run with the best old segments (`s77`: +0.6 and +0.9): Dungeon 7 is what the stretch needs,
+  and the 3.8 points between them is more than either old segment moved.
+- **ow-zora `r76-zora-arrows`** (244 iterations from `r76-b` with the 75 harvested starts of 0:0x44 entered at X 128,
+  round26.md §15): the leg's arrivals at Dungeon 7 98.4% against 90.9% on fresh seeds. ow-zora plays every
+  overworld stretch, so a run is promoted only if none of the four earlier stretches is worse beyond two standard
+  errors of the paired difference (1000 runs each, the same seeds for both): after Dungeon 2 +1.4 ± 1.0, after
+  Dungeons 1 and 3 equal (100%), the leg to Dungeon 5 −0.1 ± 0.1. The harvested states are not committed (as every
+  harvested state); the yaml's `harvested_fraction` finds none in a fresh clone and trains on the seed states.
+- **Kept:** boss-digdogger `r76-b` (`r76-digdogger2` led the screen by 1.7 points and lost it on fresh seeds, 25.2
+  against 25.4%); wallmaster `r76-wall-1` (round26.md §14).
+- **Measured:** the chain of record `r76-1k` (round26.md §16).
+
+## 2026-11-18 — 1.6.0.0: six dungeons (round 26)
+
+MINOR +1: the route completes Dungeon 7, from its entrance in 40.0% of 1000 runs with the models alone (`r76-1k-d7`),
+above the working rate the owner set for a first team (about 30%, decisions 2026-11-16). COMPAT 0, REV 0: nothing a
+loaded model reads changed since 1.5.1.0, so the 1.5.1 runs are stamped 1.6.0.0 (`triforce stamp`), not converted.
+The Cargo workspace is 1.6.0.

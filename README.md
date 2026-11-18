@@ -25,24 +25,28 @@ mountain (two heart containers, 100 rupees, the Lost Hills), and finish on the t
 
 ## How well it plays
 
-Out of 1,000 runs from the start of the game with the current team (round 25's models, act mode
-`temperature:0.5+relax:16`, `docs/experiments/round25.md` §13), with the speedrunners' clips allowed and with them
-switched off for the whole run:
+Out of 1,000 runs from the start of the game with the current team (round 26's models, act mode
+`temperature:0.5+relax:16`, the speedrunners' clips allowed; `docs/experiments/round26.md` §16):
 
-| Link reaches | Clips on | Clips off |
+| Link reaches | Round 26 | Round 25 |
 |---|---:|---:|
-| Dungeon 1 (after Dungeon 2 and the white sword) | 84% | 68% |
-| Dungeon 3 | 74% | 57% |
-| The Dungeon 3 triforce | 57% | 42% |
-| The Dungeon 4 triforce | 51% | 32% |
-| Dungeon 5 | 51% | 32% |
-| The Dungeon 5 triforce (the end of the route) | 20% | 2.6% |
+| Dungeon 1 (after Dungeon 2 and the white sword) | 75% | 84% |
+| Dungeon 3 | 65% | 74% |
+| The Dungeon 3 triforce | 50% | 57% |
+| The Dungeon 4 triforce | 44% | 51% |
+| Dungeon 5 | 44% | 51% |
+| The Dungeon 5 triforce | 22% | 20% (the end of round 25's route) |
+| Dungeon 7 | 22% | |
+| The Dungeon 7 triforce (the end of the route) | 6.7% | |
 
-Dungeon 5 is still the hard part: of 1,000 runs started at its entrance, 68% reach its triforce with clips on and
-48% without. Round 24's team reached the D5 triforce in 5% and 0.3% of runs from the start. With the planner
-switched on (an act mode that tries each action in the emulator before playing it, on random numbers of its own, and
-takes another if Link is hit; `docs/experiments/round25.md` §12), 83% of runs from the start reach the D5 triforce
-with clips on; the models alone are the number the training is judged by.
+Since round 26 the route runs on from the Dungeon 5 triforce through the whirlwind, two shops and a pond to Dungeon
+7 and its triforce. Of 1,000 runs started at Dungeon 7's entrance, 40% take its triforce; its six Blue Goriyas in
+one room (7:0x1b) are what loses most of the rest. Dungeon 2 lost eight points since round 25, all in its two Goriya
+rooms (the Goriya model was retrained for Dungeon 7), which is why the early rows fell. With the planner switched
+on (an act mode that tries each action in the emulator before playing it, on random numbers of its own, and takes
+another if Link is hit; `docs/experiments/round25.md` §12), 85% of runs from the start reach the Dungeon 7 triforce;
+the models alone are the number the training is judged by. Clips off (the no-clip way) is no longer measured (the
+owner, Nov 18).
 
 Every round of training is written up in `docs/experiments/` (start with the newest `round*.md`), and
 `docs/experiments/backlog.md` has what's next.
@@ -108,12 +112,12 @@ uv run training-gui.py --web-only                               # only the web v
 .venv/bin/python -m triforce.entry_states install target/entry-states/<ts>   # then copy the finished build into triforce/states
 .venv/bin/python -m triforce.entry_states idle                  # regenerate the power-on idle states (triforce/states/power_on) after a state-format or emulator change
 triforce promote <specialist> <run-id>
-triforce --models-dir models convert-model --promoted --out target/converted-models   # widen 1.4.1 runs to 1.4.2's action kinds (copies; RUN_DIR... for single runs)
+triforce --models-dir models convert-model --promoted --out target/converted-models   # widen 1.5.0 runs to schema 6's observation (copies; RUN_DIR... for single runs)
 triforce eval-chain --runs 20 --parallel 20                     # route d2first; writes runs/eval-chain-<yymmdd-HHMMSS>.jsonl + .meta.json
 triforce eval-chain --from 4_71s_0 --runs 20 --clips off       # every run with clips off (the plain way through every stretch); --clips-off-from 4:0x31 turns them off on the way
 triforce eval-chain --runs 20 --parallel 20 --power-on --stop-at step:24   # from console power on (random idle delay per seed) to the overworld with Dungeon 2's triforce
 triforce eval-chain --runs 20 --parallel 20 --replays runs/replays   # also record every run as runs/replays/<seed>-<ending>.tfreplay (--streams rewards,decisions,keyframes)
-triforce eval-batch r71-1k --chains r71-1k --runs 1000 --act model   # the eight chain segments as one batch (one log folder, a GUI bar each) into target/r56-chains/r71-1k-*.jsonl, then yardstick + room-stats
+triforce eval-batch r71-1k --chains r71-1k --runs 1000 --act model   # the twelve chain segments (full, d2, post-d2, d1, post-d1, d3, post-d3, d4, post-d4, d5, post-d5, d7) as one batch (one log folder, a GUI bar each) into target/r56-chains/r71-1k-*.jsonl, then yardstick + room-stats
 triforce eval-batch r71-families --families all --acts sample,argmax --jobs 4   # every family's promoted run in both act modes, 4 side by side
 triforce eval-batch r71-check --chain 'd3: --from 3_7cs_0 --runs 200' --evaluate 'darknut: --specialist darknut --act argmax'   # a mixed batch (rerun: skips what is done)
 triforce room-stats r70-1k                                     # per-room stats by scope (full run, segments, room only) of target/r56-chains/r70-1k-*.jsonl -> r70-1k-room-stats.json
@@ -130,7 +134,8 @@ the "no change" reference appears only when zero is within that range.
 The training GUI also serves a read-only web view of what runs now, for a phone or another machine:
 `http://<host>:22222/` (`--web-port N`; `--web-host HOST`, default `0.0.0.0`, every interface: anyone on the network
 can watch; `--no-web` turns it off, `--web-only` runs it without a window or display). No picking: one card per
-training run, evaluation and eval-chain going on, newest start on top, with the window's row and detail tabs (bar,
+training run, evaluation and eval-chain, what runs now on top (the newest start first; a run that starts pushes the
+others down), the runs that just ended below (the newest end first), with the window's row and detail tabs (bar,
 steps or episodes, speed, elapsed, time left, success, the charts, the evaluation, the last 15 console lines), one
 line per live plan with its progress and queue, and the machine line. A run that ends stays 60 seconds with its
 final figures. The page asks for `/api/state` (JSON) every second; nothing else is served. The web view is on unless
