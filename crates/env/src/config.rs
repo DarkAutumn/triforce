@@ -324,6 +324,11 @@ pub struct ObsConfig {
     /// Fill the `target` observation block: the walk to the nearest PBRS wavefront target (exit or item).
     #[serde(default, deserialize_with = "de_bool")]
     pub target: bool,
+    /// What the entity positions show for a hidden object of the types whose position the game keeps while it is
+    /// not drawn (`zelda::object_rules::HIDDEN_POSITION_TYPES`: a Red Wizzrobe between appearances, Ganon while
+    /// invisible; round 26). Default `ram`.
+    #[serde(default)]
+    pub hidden_positions: HiddenPositions,
 }
 
 impl Default for ObsConfig {
@@ -331,8 +336,21 @@ impl Default for ObsConfig {
         ObsConfig {
             objective: true,
             target: false,
+            hidden_positions: HiddenPositions::Ram,
         }
     }
+}
+
+/// `obs.hidden_positions`: `ram` the position RAM holds (more than a player sees), `last_seen` where it was at its
+/// last visible observation in the room (what a player remembers), `zero` none (that it exists and its phase only).
+/// Velocities are 0 while it is hidden and on its first visible observation after (`last_seen`, `zero`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HiddenPositions {
+    #[default]
+    Ram,
+    LastSeen,
+    Zero,
 }
 
 /// `curriculum:` block: the backward curriculum over `trajectories/<name>` (off unless enabled).
@@ -366,7 +384,8 @@ impl Default for CurriculumConfig {
 
 /// `items: {bombs: ...}`: when the specialist may place bombs (Lee, Nov 11).  Every mode but `never` also allows
 /// the 10th damage-free kill's bomb (`$50` = 9: a bomb kill then arms a forced bomb drop), whatever the room and the
-/// reserve: that bomb pays itself back.
+/// reserve: that bomb pays itself back.  In every mode a granted bomb (`zelda::cheats`) only opens the wall
+/// ([`ItemsConfig::bomb_targets`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BombUse {
@@ -377,8 +396,12 @@ pub enum BombUse {
     Tenth,
     /// In the family's game.yaml `requires_bombs` rooms (the 0x2c rock wall, D3's bomb wall), and the 10th kill.
     Required,
-    /// Wherever there is something to bomb: in `requires_bombs` rooms always, elsewhere while Link holds more than
-    /// the route's bomb reserve (routes.yaml `bomb_reserve`); and the 10th kill.
+    /// Wherever there is something to bomb while Link holds more than the route's bomb reserve (routes.yaml
+    /// `bomb_reserve`), and the 10th kill.  In a `requires_bombs` room also at or below the reserve: where the
+    /// room's bomb is for a wall, only at the wall the objective leaves through (round 26: the reserve means the same
+    /// inside a bomb-wall room as outside, [`ItemsConfig::bomb_targets`]; a fight the reserve is kept for has a
+    /// route step with a lower one: 0 for Manhandla and for 3:0x5b's last pass); in Dodongo's room (no wall)
+    /// anywhere.
     Free,
 }
 
@@ -399,7 +422,10 @@ impl BombUse {
 
 /// `items:` block: inventory items the specialist may use (false = masked out even when Link has it; bombs:
 /// [`BombUse`]). `recorder`, `food` and `candle` (round 24) are off unless a family turns them on: no family before
-/// Dungeon 5 uses them, and a model that never had them unmasked never learned what they do.
+/// Dungeon 5 uses them, and a model that never had them unmasked never learned what they do. `arrows` too (round 26,
+/// the lead's answer 1: every shot costs a rupee the route needs for Gohma's and Ganon's arrows; the families that
+/// need arrows turn it on), and where on, ARROW waits while Link holds no more rupees than the route's
+/// `rupee_reserve` (the game itself refuses at 0, asm:Arrow_Wield).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ItemsConfig {
@@ -407,7 +433,7 @@ pub struct ItemsConfig {
     pub bombs: BombUse,
     #[serde(default = "yes", deserialize_with = "de_bool")]
     pub boomerang: bool,
-    #[serde(default = "yes", deserialize_with = "de_bool")]
+    #[serde(default, deserialize_with = "de_bool")]
     pub arrows: bool,
     #[serde(default, deserialize_with = "de_bool")]
     pub recorder: bool,
@@ -422,7 +448,7 @@ impl Default for ItemsConfig {
         ItemsConfig {
             bombs: BombUse::default(),
             boomerang: true,
-            arrows: true,
+            arrows: false,
             recorder: false,
             food: false,
             candle: false,
@@ -431,40 +457,65 @@ impl Default for ItemsConfig {
 }
 
 impl ItemsConfig {
-    /// Action kinds masked out in `state` with `reserve` bombs to keep, in kind order.
-    pub fn disabled_kinds(&self, map: &zelda::GameMap, state: &zelda::GameView, reserve: u8) -> Vec<ActionKind> {
-        self.kinds_off(self.bombs.allows(map, state, reserve))
+    /// Action kinds masked out in `state` with `bomb_reserve` bombs and `rupee_reserve` rupees to keep (routes.yaml),
+    /// in kind order.
+    pub fn disabled_kinds(
+        &self,
+        map: &zelda::GameMap,
+        state: &zelda::GameView,
+        bomb_reserve: u8,
+        rupee_reserve: u8,
+    ) -> Vec<ActionKind> {
+        let arrows = self.arrows && state.rupees() > i32::from(rupee_reserve);
+        self.kinds_off(self.bombs.allows(map, state, bomb_reserve), arrows)
     }
 
-    /// What BOMB is kept to in `state` (round 22, 4:0x21's bomb waste): in a `requires_bombs` room where the mode is
-    /// `required`, only bombs landing in reach of what the objective leaves through (`zelda::objectives::
-    /// route_bomb_targets`: the intact route bomb wall, 0x2c's and 0x67's rock walls; none while it fights first)
-    /// and not yet reached by a live bomb of Link's (round 23, `zelda::bombs::BombTarget::awaits_bomb`, applied by
-    /// the session's mask); not when the next kill arms a forced drop (any bomb kill pays itself back).  None: no
-    /// limit (other modes and rooms; `free` families bomb where they like).
+    /// What BOMB is kept to in `state`: only bombs landing in reach of what the objective leaves through
+    /// (`zelda::objectives::route_bomb_targets`: the intact route bomb wall, 0x2c's and 0x67's rock walls; none
+    /// while it fights first) and not yet reached by a live bomb of Link's (round 23,
+    /// `zelda::bombs::BombTarget::awaits_bomb`, applied by the session's mask).  None: no limit.  In a
+    /// `requires_bombs` room, in every mode but `never`:
+    /// - while a granted bomb is outstanding (`granted`, the cheat ledger's `CheatLedger::granted`) and the room's
+    ///   bomb is for something it opens (`zelda::cheats::bomb_opens`: not Dodongo's room, where the granted bomb is
+    ///   the weapon): a granted bomb opens the wall and does nothing else (round 26), on the 10th kill too;
+    /// - where the mode is `required` (round 22, 4:0x21's bomb waste), and where it is `free` in a room whose bomb is
+    ///   for something it opens while Link holds no more bombs of his own than the route's `reserve` (round 26: the
+    ///   reserve means the same inside a bomb-wall room as outside, its wall open or shut); neither when the next
+    ///   kill arms a forced drop (any bomb kill pays itself back).
     pub fn bomb_targets(
         &self,
         map: &zelda::GameMap,
         state: &zelda::GameView,
         objective: Option<&zelda::objectives::Objective>,
+        reserve: u8,
+        granted: i32,
     ) -> Option<Vec<zelda::bombs::BombTarget>> {
-        let limited = self.bombs == BombUse::Required
-            && map.requires_bombs(state.full_location())
-            && !state.next_kill_arms_drop();
+        let room = state.full_location();
+        if self.bombs == BombUse::Never || !map.requires_bombs(room) {
+            return None;
+        }
+        let opens = zelda::cheats::bomb_opens(map, room);
+        let grant = granted > 0 && opens;
+        let kept = match self.bombs {
+            BombUse::Required => true,
+            BombUse::Free => opens && state.bombs() - granted <= i32::from(reserve),
+            BombUse::Tenth | BombUse::Never => false,
+        };
+        let limited = grant || (kept && !state.next_kill_arms_drop());
         limited.then(|| objective.map_or_else(Vec::new, |o| zelda::objectives::route_bomb_targets(map, state, o)))
     }
 
     /// Action kinds masked out whatever the state (`bombs: never`, `boomerang: false`, `arrows: false`, and
     /// `recorder`, `food`, `candle` unless on).
     pub fn fixed_disabled_kinds(&self) -> Vec<ActionKind> {
-        self.kinds_off(self.bombs != BombUse::Never)
+        self.kinds_off(self.bombs != BombUse::Never, self.arrows)
     }
 
-    fn kinds_off(&self, bombs: bool) -> Vec<ActionKind> {
+    fn kinds_off(&self, bombs: bool, arrows: bool) -> Vec<ActionKind> {
         [
             (bombs, ActionKind::Bomb),
             (self.boomerang, ActionKind::Boomerang),
-            (self.arrows, ActionKind::Arrow),
+            (arrows, ActionKind::Arrow),
             (self.recorder, ActionKind::Recorder),
             (self.food, ActionKind::Food),
             (self.candle, ActionKind::Candle),
@@ -1035,6 +1086,9 @@ impl GameData {
     }
 
     /// Configs == game.yaml tags == routes.yaml families; every route step's room is tagged with its specialist.
+    /// `triforce/heart_value.json` is not checked here but where a specialist is handed out ([`Self::specialist`]):
+    /// after a route change the data, the route and the fitter (`python -m triforce.heart_value`, which reads the
+    /// route through this) must still load to refit it (round 26).
     fn cross_check(&self) -> Result<(), ConfigError> {
         let mut families: Vec<&String> = self.families.keys().collect();
         families.sort();
@@ -1046,7 +1100,6 @@ impl GameData {
         }
         for (name, config) in &self.specialists {
             self.check_chain_hp(config)?;
-            self.check_heart_values(config)?;
             let rooms: BTreeSet<MapLocation> = config.rooms.iter().copied().collect();
             let tagged: BTreeSet<MapLocation> =
                 self.map.rooms_for_specialist(name).into_iter().collect();
@@ -1096,6 +1149,7 @@ impl GameData {
     /// A specialist by name, or a config loaded from a `.yaml` path.
     pub fn specialist(&self, name_or_path: &str) -> Result<Arc<SpecialistConfig>, ConfigError> {
         if let Some(config) = self.specialists.get(name_or_path) {
+            self.check_heart_values(config)?;
             return Ok(config.clone());
         }
         if name_or_path.ends_with(".yaml") && Path::new(name_or_path).exists() {
@@ -1364,13 +1418,40 @@ mod tests {
         let items = ItemsConfig { bombs: BombUse::Tenth, arrows: false, recorder: true, ..Default::default() };
         let (food, candle) = (ActionKind::Food, ActionKind::Candle);
         assert_eq!(items.fixed_disabled_kinds(), vec![ActionKind::Arrow, food, candle]);
-        assert_eq!(items.disabled_kinds(&map, &view(field, 4, 0), 0), vec![ActionKind::Bomb, ActionKind::Arrow, food, candle]);
-        assert_eq!(items.disabled_kinds(&map, &view(field, 4, 9), 0), vec![ActionKind::Arrow, food, candle]);
-        // The round 24 kinds are off by default; a family's yaml turns them on.
+        assert_eq!(items.disabled_kinds(&map, &view(field, 4, 0), 0, 0), vec![ActionKind::Bomb, ActionKind::Arrow, food, candle]);
+        assert_eq!(items.disabled_kinds(&map, &view(field, 4, 9), 0, 0), vec![ActionKind::Arrow, food, candle]);
+        // The round 24 kinds are off by default, and (round 26) the arrows; a family's yaml turns them on.
         let default: ItemsConfig = serde_yaml_ng::from_str("{}").unwrap();
-        assert!(!(default.recorder || default.food || default.candle));
-        let on: ItemsConfig = serde_yaml_ng::from_str("{recorder: true, food: true, candle: true}").unwrap();
+        assert!(!(default.arrows || default.recorder || default.food || default.candle));
+        assert_eq!(default, ItemsConfig::default());
+        let on: ItemsConfig = serde_yaml_ng::from_str("{arrows: true, recorder: true, food: true, candle: true}").unwrap();
         assert_eq!(on.fixed_disabled_kinds(), vec![]);
+    }
+
+    /// Round 26: a family with arrows shoots only above the route's rupee reserve (`rupee_reserve`); without arrows
+    /// never; the game's own refusal at 0 rupees is the inventory's (`GameView::available_actions`).
+    #[test]
+    fn arrows_wait_above_the_rupee_reserve() {
+        use zelda::{GameView, Var, tables::RAM_SIZE};
+        let map = std::sync::Arc::new(zelda::GameMap::builtin());
+        let view = |rupees: u8| {
+            let mut ram = [0u8; RAM_SIZE];
+            ram[Var::Mode.addr() as usize] = 5;
+            ram[Var::Location.addr() as usize] = 0x44;
+            ram[Var::Rupees.addr() as usize] = rupees;
+            ram[Var::Arrows.addr() as usize] = 1;
+            ram[Var::Bow.addr() as usize] = 1;
+            GameView::new(&ram, 0, false, map.clone())
+        };
+        let arrows = ItemsConfig { arrows: true, ..Default::default() };
+        let off = |items: &ItemsConfig, rupees, reserve| {
+            items.disabled_kinds(&map, &view(rupees), 0, reserve).contains(&ActionKind::Arrow)
+        };
+        assert!(!off(&arrows, 3, 2) && off(&arrows, 2, 2) && off(&arrows, 0, 0));
+        assert!(!off(&arrows, 1, 0), "no reserve: down to the game's own limit");
+        assert!(off(&ItemsConfig::default(), 200, 0), "arrows off by default");
+        assert!(view(1).available_actions()[ActionKind::Arrow.index()]);
+        assert!(!view(0).available_actions()[ActionKind::Arrow.index()], "the game refuses an arrow at 0 rupees");
     }
 
     #[test]

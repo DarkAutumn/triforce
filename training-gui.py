@@ -12,8 +12,9 @@ evaluations (``triforce eval-batch``: one group per batch, a row per evaluation;
     uv run training-gui.py --web-only               # no window: only the web view (no display needed)
 
 Beside the window it serves a read-only web view of the runs going on now at http://<host>:22222/ (``--web-port``,
-``--web-host``: default every interface; ``--no-web`` to go without): one card per run, newest first, a finished
-one for 60 s.  A second training-gui on the same port does not start: it says so and exits 1.
+``--web-host``: default every interface; ``--no-web`` to go without): one card per run, the running ones on top (the
+one that started last first), below them the ended ones (the one that ended last first; each for 60 s).  A second
+training-gui on the same port does not start: it says so and exits 1.
 
 Picking a folder in the dropdown stops the automatic switching; picking [currently running] turns it back on.
 [currently running] covers every live training and evaluation on this machine, whatever checkout or logs root it
@@ -24,10 +25,15 @@ once, plus an express place for a short one) is listed below the running ones as
 will start: shortest estimate first, older ones moving up as they wait.  Each shows its place in line, the jobs it
 waits for, its estimate and how long it
 has waited; a running job shows its estimate beside how long it has run, and 'express' when it took the express
-place.  The GUI only reads the registry, it controls nothing.  Below the live folders, under a 'finished' heading:
-the folders whose training ended while shown, and the registered jobs (any checkout) that ended in the last 24 hours
-(``RECENT_SECONDS``; a job whose process died without ending its plan, a waiting one too, shows as 'process gone').
-'Clear finished' hides those, leaving the live ones, and trainings that start later still appear.
+place.  The GUI only reads the registry, it controls nothing.  The running folders are on top, the one that began to
+run last first: a job that starts is added at the top and pushes the others down.  Then the waiting ones, in the
+order they will start.  Below the live folders, under a 'finished' heading: the folders whose training ended while
+shown, and the registered jobs (any checkout) that ended in the last 60 minutes (``RECENT_SECONDS``; a job whose
+process died without ending its plan, a waiting one too, shows as 'process gone'), the one that ended last first:
+a folder that ends joins that list at its top, so nothing below the running folders ever changes places.  A
+finished folder leaves the list by itself 60 minutes after it ended (after the window saw it end, for one that was
+shown live), so the list never piles up; 'Clear finished' hides them at once, leaving the live ones, and trainings
+that start later still appear.
 
 Reads ``training.json`` (the plan, rewritten atomically) and tails ``round.jsonl`` plus every ``<specialist>.jsonl``
 twice a second; see ``triforce/events.py`` for the format.  Self-contained (PEP 723 inline dependencies): it does
@@ -1157,7 +1163,7 @@ def find_log_dirs(root: Path) -> list[Path]:
 
 # The machine's job registry (``triforce/jobs.py``): every plan any checkout's jobs started, one JSON file each.
 JOBS_DIR_ENV = 'TRIFORCE_JOBS_DIR'
-RECENT_SECONDS = 24 * 3600     # finished registered jobs stay in [currently running] (under 'finished') this long
+RECENT_SECONDS = 3600          # finished jobs stay in [currently running] (under 'finished') this long, then leave
 # The line's order (as ``triforce.jobs``): a queued job's score is its estimate (seconds) minus AGING seconds per
 # second it has waited, lowest first; a job estimated at EXPRESS_SECONDS or less may also take one of EXPRESS_JOBS
 # express places besides the ``$TRIFORCE_MAX_JOBS`` regular ones.
@@ -1293,18 +1299,30 @@ def queue_state(log_dir: Path, plan: dict, jobs: list[dict], proc: Path = Path('
     return state
 
 
+def run_start(log_dir: Path, plan: dict, jobs: list[dict]) -> float | None:
+    """When a plan began to run (Unix seconds): when it was admitted (its registry entry's stamp, else its plan's),
+    else when the plan was created."""
+    entry = job_entry(log_dir, jobs, 'running') or {}
+    return known(parse_time(entry.get('admitted')), parse_time((plan.get('queue') or {}).get('admitted')),
+                 parse_time(plan.get('created')))
+
+
+def plan_ended(plan: dict) -> float | None:
+    """When a plan ended (Unix seconds): its ``finished`` stamp, else (its process gone without one) its last
+    rewrite, else its creation."""
+    return known(parse_time(plan.get('finished')), parse_time(plan.get('updated')), parse_time(plan.get('created')))
+
+
 def run_facts(log_dir: Path, plan: dict, jobs: list[dict], now: float) -> dict:
     """A running plan's lane and timing: {'express': in the express lane (its registry entry's or its plan's
-    ``lane``), 'est': 'est ~40 min · ran 12m' (ran: since it was admitted, else since the plan was created), '' for
-    a plan that records no estimate}."""
+    ``lane``), 'est': 'est ~40 min · ran 12m' (ran: since ``run_start``), '' for a plan that records no estimate}."""
     entry = job_entry(log_dir, jobs, 'running') or {}
     recorded = plan.get('queue') or {}
     lane = entry.get('lane') or plan.get('lane') or recorded.get('lane')
     estimate = known(entry.get('estimate'), plan.get('estimate'), recorded.get('estimate'))
     est = ''
     if estimate is not None:
-        start = known(parse_time(entry.get('admitted')), parse_time(recorded.get('admitted')),
-                      parse_time(plan.get('created')))
+        start = run_start(log_dir, plan, jobs)
         est = f"est {fmt_estimate(estimate)}" + (f" · ran {fmt_coarse(now - start)}" if start is not None else '')
     return {'express': lane == 'express', 'est': est}
 
@@ -1923,6 +1941,7 @@ def paint_sparkline(p: QPainter, rect: QRectF, points: list[tuple[float, float]]
     p.setPen(QPen(with_alpha(C.border, 255), 1, Qt.PenStyle.DotLine))
     p.drawLine(QPointF(rect.left(), rect.bottom()), QPointF(rect.right(), rect.bottom()))
     if len(points) >= 2:
+        points = thin(points, max(2, int(rect.width())))    # a point a pixel: a run's 500 iterations in 78 pixels
         x0, x1 = points[0][0], points[-1][0]
         span = (x1 - x0) or 1
 
@@ -1990,15 +2009,42 @@ class Header(Clickable):
         self.view = view
         self.setFixedHeight(138)
         self.shown = {}
+        self.settled = False        # nothing left to animate until the folder's data changes (FolderView.poll)
+        self._facts = (None, {})    # (second, registry snapshot) -> run_facts: looked up once a second, not a paint
+        self._second = None         # the second a waiting plan's header was last repainted in
 
-    def step(self):
-        """Eases each segment toward its run's progress (called every frame)."""
+    def targets(self) -> dict:
+        """Each run's bar fill now, by run index."""
         model = self.view.model
         if model is None:
-            return
+            return {}
         now = time.time()
-        for run, status in zip(model.runs, model.statuses()):
-            self.shown[run.index] = ease(self.shown.get(run.index, 0.0), run.fraction(now, status))
+        return {run.index: run.fraction(now, status) for run, status in zip(model.runs, model.statuses())}
+
+    def step(self):
+        """Eases each segment toward its run's progress (called every frame while ``animating``)."""
+        for index, target in self.targets().items():
+            self.shown[index] = ease(self.shown.get(index, 0.0), target)
+
+    def animating(self) -> bool:
+        """Is the header due a step and a repaint this frame?  Every frame while its plan runs (the shimmer and
+        stripes of its segments) or a segment still eases toward its fill; once a second while its plan waits in
+        line (only its clocks move); never once a finished folder has settled.  [currently running] keeps a day of
+        finished folders (Nov 18: 153 of them stepped and repainted 30 times a second took a whole core)."""
+        model = self.view.model
+        if model is None or self.settled:
+            return False
+        status = model.status()
+        if status == 'running':
+            return True
+        if any(abs(self.shown.get(index, 0.0) - target) > 0.001 for index, target in self.targets().items()):
+            return True
+        if status == 'queued':
+            second = int(time.time())
+            due, self._second = second != self._second, second
+            return due
+        self.settled = True
+        return False
 
     def paintEvent(self, _event):
         model = self.view.model
@@ -2087,11 +2133,16 @@ class Header(Clickable):
         return waiting_text(queue, now)
 
     def facts(self, now: float) -> dict:
-        """A running plan's ``run_facts`` (its express lane, 'est ~40 min · ran 12m'); nothing for any other plan."""
+        """A running plan's ``run_facts`` (its express lane, 'est ~40 min · ran 12m'); nothing for any other plan.
+        Kept for the second and the registry snapshot it was read in: the lookup walks every registry entry, and
+        the header is painted 30 times a second while its plan runs."""
         model = self.view.model
         if model is None or model.status() != 'running':
             return {'express': False, 'est': ''}
-        return run_facts(model.dir, model.plan, self.view.owner.jobs, now)
+        key = (int(now), id(self.view.owner.jobs))
+        if self._facts[0] != key:
+            self._facts = (key, run_facts(model.dir, model.plan, self.view.owner.jobs, now))
+        return self._facts[1]
 
 
 def chain_sections(result: dict) -> list:
@@ -2191,17 +2242,23 @@ class RunRow(Clickable):
         self.view = view
         self.index = index
         self.shown = 0.0
+        self.settled = False        # nothing left to animate until the folder's data changes (FolderView.poll)
         self.setFixedHeight(self.HEIGHT)
 
     def step(self):
-        """Eases the bar toward the run's progress (called every frame)."""
+        """Eases the bar toward the run's progress (called every frame while ``animating``)."""
         self.shown = ease(self.shown, self.target())
 
     def animating(self) -> bool:
+        """While the run trains or evaluates, or its bar still eases; a settled row is not looked at again until
+        its folder's data changes."""
         model = self.view.model
-        if model is None or self.index >= len(model.runs):
+        if model is None or self.index >= len(model.runs) or self.settled:
             return False
-        return model.run_status(model.runs[self.index]) in ACTIVE or abs(self.shown - self.target()) > 0.001
+        if model.run_status(model.runs[self.index]) in ACTIVE or abs(self.shown - self.target()) > 0.001:
+            return True
+        self.settled = True
+        return False
 
     def target(self) -> float:
         """Bar fill: training progress, or episodes evaluated while evaluating."""
@@ -2896,9 +2953,11 @@ class FolderView(QWidget):
             self.rows.append(row)
         for row in self.rows:
             row.shown = 0.0
+            row.settled = False
 
     def poll(self, force: bool = False) -> bool:
-        """Reads new events; True if anything changed."""
+        """Reads new events; True if anything changed.  What changed is repainted here: the frame timer only
+        repaints what animates."""
         if self.model is None:
             self.header.update()
             return False
@@ -2907,11 +2966,19 @@ class FolderView(QWidget):
             self.rebuild_rows()
         if changed or force:
             self.chain_card.refresh()
+            self.header.settled = False
+            self.header.update()
+            for row in self.rows:
+                row.settled = False
+                row.update()
         return changed
 
     def frame(self):
-        self.header.step()
-        self.header.update()
+        """One animation frame: only what animates is stepped and repainted (a live plan's header, a run that is
+        training or evaluating, a bar still easing)."""
+        if self.header.animating():
+            self.header.step()
+            self.header.update()
         for row in self.rows:
             if row.animating():
                 row.step()
@@ -3029,7 +3096,8 @@ class Window(QMainWindow):
         self.auto_live = initial is None
         self.live_mode = False
         self.kept: list[Path] = []          # folders shown in this [currently running] session (live or finished;
-                                            # 'Clear finished' drops the finished ones)
+                                            # 'Clear finished' drops the finished ones, RECENT_SECONDS expires them)
+        self.left_live: dict[Path, float] = {}  # kept folders no longer live -> when the window first saw that
         self.live_dirs: list[Path] = []
         self.recent: list[Path] = []        # registered jobs (any checkout) that ended in the last RECENT_SECONDS
         self.cleared: set[Path] = set()     # finished folders 'Clear finished' hid (they don't come back)
@@ -3084,7 +3152,7 @@ class Window(QMainWindow):
         self.views_layout.setSpacing(18)
         self.views_layout.addStretch(1)
         # [currently running]: the live folders first, then this heading and the finished ones.
-        self.finished_heading = QLabel(f"FINISHED · LAST {RECENT_SECONDS // 3600} H", left)
+        self.finished_heading = QLabel(f"FINISHED · LAST {RECENT_SECONDS // 60} MIN", left)
         self.finished_heading.setStyleSheet(f"color: {C.muted.name()}; font-weight: 700; padding: 6px 2px 0 2px;")
         self.finished_heading.hide()
         splitter.addWidget(scrolling(left))
@@ -3183,6 +3251,7 @@ class Window(QMainWindow):
         picked stays put."""
         if self.live_mode:
             self.kept += [path for path in self.live_dirs if path not in self.kept]
+            self._expire_finished(time.time())
             self._show_live()
         elif self.auto_live:
             self._enter_live()
@@ -3192,6 +3261,13 @@ class Window(QMainWindow):
         """What an empty view says."""
         return 'nothing is running' if self.live_mode else f"no training logs under {self.root}"
 
+    def _expire_finished(self, now: float):
+        """Drops the kept folders that stopped being live more than ``RECENT_SECONDS`` ago (by the window's own
+        clock: a job that dies has no finish stamp, and should still be seen as 'process gone' for the hour)."""
+        ended = {path: self.left_live.get(path, now) for path in self.kept if path not in self.live_dirs}
+        self.left_live = {path: seen for path, seen in ended.items() if now - seen <= RECENT_SECONDS}
+        self.kept = [path for path in self.kept if path in self.live_dirs or path in self.left_live]
+
     def _enter_live(self):
         self.live_mode = True
         self.kept = list(self.live_dirs)
@@ -3200,19 +3276,24 @@ class Window(QMainWindow):
         self._sync_combo()
 
     def _finished(self) -> list[Path]:
-        """[currently running]'s finished folders, newest first: kept ones whose training ended and the registry's
-        recently ended jobs, minus what 'Clear finished' hid."""
+        """[currently running]'s finished folders, the one that ended last first (``plan_ended``; a folder that ends
+        joins at the top, the others keep their order): kept ones whose training ended and the registry's recently
+        ended jobs, minus what 'Clear finished' hid."""
         paths = {path for path in self.kept if path not in self.live_dirs} | set(self.recent)
         return sorted((path for path in paths if path not in self.live_dirs and path not in self.cleared),
-                      key=log_dir_key, reverse=True)
+                      key=lambda path: (plan_ended(self.scanner.plan(path)) or 0.0, log_dir_key(path)), reverse=True)
 
     def _show_live(self):
-        """[currently running]: the live folders, newest first, the queued ones (waiting their turn) last in the
-        order they will start (their place in line), then the 'finished' heading and the finished ones."""
-        live = sorted((path for path in self.kept if path in self.live_dirs), key=log_dir_key, reverse=True)
+        """[currently running]: the running folders, the one that began to run last on top (``run_start``: a job
+        that starts is added at the top and pushes the others down), the queued ones (waiting their turn) after them
+        in the order they will start (their place in line), then the 'finished' heading and the finished ones."""
+        live = [path for path in self.kept if path in self.live_dirs]
+        running = sorted((path for path in live if path not in self.queues), reverse=True,
+                         key=lambda path: (run_start(path, self.scanner.plan(path), self.jobs) or 0.0,
+                                           log_dir_key(path)))
         waiting = sorted((path for path in live if path in self.queues),
-                         key=lambda path: self.queues[path].get('place') or math.inf)
-        live = [path for path in live if path not in self.queues] + waiting
+                         key=lambda path: (self.queues[path].get('place') or math.inf, log_dir_key(path)))
+        live = running + waiting
         finished = self._finished()
         heading = len(live) if finished else None
         if live + finished != self._shown_dirs() or heading != self._heading_at or not self.views:
@@ -3584,8 +3665,10 @@ class MachineSampler:
 
 
 class WebState:
-    """What the page shows: the runs going on now, newest start first, each live plan's queue, and the jobs waiting
-    their turn in the job queue.
+    """What the page shows: the runs going on now on top, the one that started last first (a run that starts is added
+    at the top and pushes the others down), below them the runs that ended, the one that ended last first (a run that
+    ends joins them at their top, so below the running cards nothing changes places); each live plan's queue, the
+    plan that began to run last first; and the jobs waiting their turn in the job queue.
 
     Its folders are found as [currently running] finds them (the logs root, the job registry, the running triforce
     processes' roots), each read by its own ``Training``.  A card is a training run of a round, an evaluation of a
@@ -3641,18 +3724,18 @@ class WebState:
             if path in live or self._recent(self.scanner.plan(path), now):
                 self.models[path] = Training(path)
 
-    def _visible(self, key: str, active: bool, ended, now: float) -> tuple[bool, float | None]:
-        """(shown, seconds left on the page) of a card: active ones always, ended ones ``expire`` seconds after
-        ``ended`` (or after they were seen ended)."""
+    def _visible(self, key: str, active: bool, ended, now: float) -> tuple[bool, float | None, float | None]:
+        """(shown, seconds left on the page, when it ended) of a card: active ones always, ended ones ``expire``
+        seconds after ``ended`` (or after they were seen ended)."""
         if active:
             self.seen_active.add(key)
             self.ended.pop(key, None)
-            return True, None
+            return True, None, None
         if ended is None and key in self.seen_active:
             ended = self.ended.setdefault(key, now)
         if ended is None or now - ended >= self.expire:
-            return False, None
-        return True, self.expire - (now - ended)
+            return False, None, None
+        return True, self.expire - (now - ended), ended
 
     def _cards(self, model: Training, now: float) -> list[dict]:
         cards = []
@@ -3661,20 +3744,20 @@ class WebState:
             if status in ('pending', 'skipped'):
                 continue
             key = f"{model.dir}#{run.index}"
-            shown, left = self._visible(key, status in ACTIVE, run.finished_ts or model.finished_ts, now)
+            shown, left, ended = self._visible(key, status in ACTIVE, run.finished_ts or model.finished_ts, now)
             if shown:
                 started = run.started_ts or self.first_seen.setdefault(key, now)
-                cards.append({'id': key, 'started_ts': started, 'status': status, 'expires_in': left,
-                              **run_card(model, run, status, now)})
+                cards.append({'id': key, 'started_ts': started, 'ended_ts': ended, 'status': status,
+                              'expires_in': left, **run_card(model, run, status, now)})
         chain = model.chain()
         if chain is not None and chain['status'] not in ('pending', 'skipped'):
             key = f"{model.dir}#chain"
             ended = (chain['result'] or chain['error'] or {}).get('ts') or model.finished_ts
-            shown, left = self._visible(key, chain['status'] == 'running', ended, now)
+            shown, left, ended = self._visible(key, chain['status'] == 'running', ended, now)
             if shown:
                 started = (chain['start'] or {}).get('ts') or self.first_seen.setdefault(key, now)
-                cards.append({'id': key, 'started_ts': started, 'status': chain['status'], 'expires_in': left,
-                              **chain_card(model, chain, now)})
+                cards.append({'id': key, 'started_ts': started, 'ended_ts': ended, 'status': chain['status'],
+                              'expires_in': left, **chain_card(model, chain, now)})
         facts = self._facts(model, now)
         for card in cards:
             color, label = STATUS.get(card['status'], (C.muted, card['status']))
@@ -3701,7 +3784,8 @@ class WebState:
         return {'id': str(model.dir), **plan_fields(model), 'status': model.status(), 'status_label': label,
                 'color': color.name(), 'fraction': model.fraction(now), 'eta': fmt_duration(eta) if eta is not None
                 else '', 'meta': plan_meta(model, now), 'counts': plan_counts(model, statuses), 'queued': queued,
-                'created_ts': model.created_ts, **self._facts(model, now)}
+                'created_ts': model.created_ts, 'started_ts': run_start(model.dir, model.plan, self.jobs),
+                **self._facts(model, now)}
 
     def _waiting_line(self, model: Training, now: float) -> dict:
         """A queued plan's line: its place in line (the order they will start), name, kind, what it waits for, its
@@ -3737,8 +3821,10 @@ class WebState:
             elif not shown and not self._recent(model.plan, now):
                 del self.models[path]
                 self.dropped.add(path)
-        cards.sort(key=lambda card: (-card['started_ts'], card['id']))
-        plans.sort(key=lambda plan: (-(plan['created_ts'] or 0), plan['id']))
+        # Running cards first, newest start on top; then the ended ones, newest end on top.
+        cards.sort(key=lambda card: (not card['active'], -(card['started_ts'] if card['active'] else card['ended_ts']),
+                                     card['id']))
+        plans.sort(key=lambda plan: (-(plan['started_ts'] or 0), plan['id']))
         waiting.sort(key=lambda line: (line['place'] or math.inf, line['created_ts'] or 0, line['id']))
         snapshot = json_safe({'now': now, 'clock': fmt_clock(now), 'host': socket.gethostname(),
                               'machine': self.machine(), 'expire': self.expire, 'plans': plans, 'waiting': waiting,

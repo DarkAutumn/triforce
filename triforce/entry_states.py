@@ -84,8 +84,10 @@ START_STATE = 'start'
 # Not part of the room's monster list at entry: Zoras (spawned by water rooms) and the overworld Boulders (object type
 # $20 = decimal 32, named '32' natively and 'Unknown_32' in game.yaml), which the boulder spawner (type $1F) drops
 # later (asm:Boulder_UpdateSpawner).  Hazards (the spawner, $1F = decimal 31 = game.yaml 'Unknown_31', Bubbles, traps)
-# are not enemies at all: a state's enemy list leaves them out (zelda's object classifier, review F067).
-NOT_ROOM_MONSTERS = ('Zora', 'Unknown_32', '32', 'Unknown_31', 'Bubble', 'BlueBubble', 'RedBubble', 'Trap')
+# are not enemies at all: a state's enemy list leaves them out (zelda's object classifier, review F067); nor are
+# persons, such as Dungeon 7's Grumble Goriya in 7:0x28 ($36 = decimal 54, game.yaml 'Unknown_54'; round 26).
+NOT_ROOM_MONSTERS = ('Zora', 'Unknown_32', '32', 'Unknown_31', 'Bubble', 'BlueBubble', 'RedBubble', 'Trap',
+                     'Unknown_54')
 BASE_HEARTS = 3                      # Link's containers at the start; each heart container on the route adds one
 
 # RAM (docs/ram-catalog.md; zelda::room_entry, zelda::room_state).
@@ -123,11 +125,16 @@ class RouteStep:
         return f"{state_stem(self.level, self.room, self.in_cave, self.entry, self.visit)}_{chain}.state"
 
 
+# The file-name side of each routes.yaml entry that isn't a room edge.
+ENTRY_SIDES = {'cave': 'c', 'recorder': 'r'}
+
+
 def state_stem(level: int, room: int, in_cave: bool, entry: str, visit: int = 1) -> str:
     """A state name without its chain (docs/architecture.md "Start states"): ``<level>_<room><side>[_v<visit>]``,
-    side n/s/e/w, ``c`` out of a cave or dungeon stairs, ``cave`` a cave or cellar interior; a later visit of the
-    route to the room from that side (2, 3, ...) adds ``_v<visit>``, the first has none."""
-    side = 'cave' if in_cave else ('c' if entry == 'cave' else entry.lower())
+    side n/s/e/w, ``c`` out of a cave or dungeon stairs, ``r`` set down by the whirlwind (round 26), ``cave`` a cave or
+    cellar interior; a later visit of the route to the room from that side (2, 3, ...) adds ``_v<visit>``, the first
+    has none."""
+    side = 'cave' if in_cave else ENTRY_SIDES.get(entry, entry.lower())
     return f"{level}_{room:02x}{side}" + (f"_v{visit}" if visit > 1 else '')
 
 
@@ -338,16 +345,20 @@ def write_entry_state(game: Game, pre_entry: Snapshot, path: str, expected: MapL
 OBJ_METASTATE = 0x405                # ObjMetastate (asm:Obj_EndMetastate): $10 starts a death sparkle
 DEATH_SPARKLE = 0x10
 FIGHT_SKIP_FRAMES = 600
+OBJ_TYPE, DROPPED_ITEM, MONSTER_SLOTS = 0x34F, 0x60, range(1, 12)     # ObjType; a death's slot becomes a drop ($60)
+DROP_SETTLE_FRAMES = 8
 
 
 def fight_skipped_source(source: str, out_dir: str, states_dir: str = STATES_DIR) -> str:
     """A source whose room fight is skipped by the game's own death (round 24, ``build --skip-fights``): loaded from
     the pre-entry ``source`` (its room fresh), every monster put into its death sparkle as it comes out (ObjMetastate
-    $10, asm:Obj_EndMetastate: the game counts the kill, drops what it drops and clears the room), the hearts kept,
-    until the room is empty; written as ``<out_dir>/<source's name>`` (the same route entry), a controllable state
-    the explorer goes on from.  Stands in for a fight beyond the explorer (the Olive Garden's six Blue Darknuts), so
-    the rooms after it get states now; those states are marked ``fight_skipped`` and are to be replaced by played
-    ones."""
+    $10, asm:Obj_EndMetastate: the game counts the kill and clears the room, so its own treasure appears), the hearts
+    kept, until the room is empty; written as ``<out_dir>/<source's name>`` (the same route entry), a controllable
+    state the explorer goes on from.  What the dead monsters drop is removed (round 26: six kills at once left 4
+    bombs and rupees lying in 7:0x1a, which the explorer took: a state after a skipped fight holds what the route's
+    ledger gives a run that fought, the room's treasure and no luck).  Stands in for a fight beyond the explorer
+    (the Olive Garden's six Blue Darknuts, 7:0x1a and 7:0x1b's Goriyas), so the rooms after it get states now; those
+    states are marked ``fight_skipped`` and are to be replaced by played ones."""
     game = Game(seed=0, states_dir=str(states_dir))
     state = game.load(source, randomize_rng=False, fresh_room=True)
     hearts = (game.read(CONTAINERS_ADDR), game.read(CONTAINERS_ADDR + 1))
@@ -362,6 +373,11 @@ def fight_skipped_source(source: str, out_dir: str, states_dir: str = STATES_DIR
             break
     else:
         raise RuntimeError(f"{source}: the room's monsters did not die in {FIGHT_SKIP_FRAMES} frames")
+    for _ in range(DROP_SETTLE_FRAMES):
+        for slot in MONSTER_SLOTS:
+            if game.read(OBJ_TYPE + slot) == DROPPED_ITEM:
+                game.write(OBJ_TYPE + slot, 0)
+        game.press('NONE', 1)
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, os.path.basename(source if source.endswith('.state') else f'{source}.state'))
     game.save_state_file(path)
@@ -623,7 +639,7 @@ def install(staged: str, states_dir: str = STATES_DIR, partial: bool = False) ->
 
 # --- audit ---
 
-STATE_NAME = re.compile(r'^(\d)_([0-9a-f]{2})(n|s|e|w|c|cave)(?:_v([2-9]|[1-9]\d+))?_([0-2])$')
+STATE_NAME = re.compile(r'^(\d)_([0-9a-f]{2})(n|s|e|w|c|r|cave)(?:_v([2-9]|[1-9]\d+))?_([0-2])$')
 HEARTS_NEVER = 16                    # a 16-heart state is never a route state (Lee)
 
 
@@ -657,14 +673,24 @@ def _named_room(label: str) -> Optional[tuple]:
         return None
 
 
+WHIRLWIND_RELEASE_X = 0x80          # the whirlwind sets Link down here, facing E (asm:Whirlwind_Update_Full)
+OBJ_TYPE, OBJ_WHIRLWIND = 0x34F, 0x2E   # object types by slot; the whirlwind's (`zelda::whirlwind::OBJ_WHIRLWIND`)
+
+
 def entry_side(state) -> str:
     """The side Link entered his room from, as a file name spells it (n/s/e/w, ``c`` out of a cave, cellar or
-    level, ``cave`` inside one), read at the first controllable frame: Link faces into the room from the edge he
-    came through; coming out of a cave or cellar he faces S away from the top edge."""
+    level, ``r`` set down by the whirlwind, ``cave`` inside one), read at the first controllable frame: Link faces into
+    the room from the edge he came through; coming out of a cave or cellar he faces S away from the top edge; the
+    whirlwind brings him in from the W edge facing E, as a walk in from the W does, but with the whirlwind in the
+    room (a built ``r`` state's first playable frame: X 0, carried for 87 more frames), and lets him go at X $80."""
     level, _, in_cave = state.full_location
     if in_cave:
         return 'cave'
     link = state.link
+    if level == 0 and link['direction'] == 'E' and (
+            link['x'] == WHIRLWIND_RELEASE_X
+            or any(state.read(OBJ_TYPE + slot) == OBJ_WHIRLWIND for slot in range(1, 12))):
+        return 'r'
     facing = {'E': 'w', 'W': 'e', 'N': 's'}.get(link['direction'])
     if facing is not None:
         return facing
