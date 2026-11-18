@@ -33,7 +33,7 @@ pub fn whirlwind_level(location: MapLocation) -> Option<u8> {
 }
 
 /// An overworld secret over a room's stairs that a route step opens without a bomb (game.yaml `entrance:` with
-/// `how: armos` or `how: recorder` and its `tile`; a rock wall is `bomb_secret`).
+/// `how: armos`, `how: recorder` or `how: push` and its `tile`; a rock wall is `bomb_secret`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Secret {
     /// The room's secret Armos statue (asm:Spawn_CheckTouchedArmosOrGravestone): Link pressing into it from a side
@@ -44,12 +44,19 @@ pub enum Secret {
     /// frames after the tune's freeze (B+232); the pond fills again on every visit, whatever room flag `$80` says
     /// (Walks26, Nov 16), so every visit plays it again.
     Recorder(Tile),
+    /// The pushed gravestone of Q1 room 0x21 (round 27; tile object `$65` in slot `$0B`, the magic sword's cave):
+    /// `Tile` is the stone's top-left tile, where the stairs show once it has slid a square (32 frames from the first
+    /// frame Link presses into it on its column; walked, docs/routes/d6-walks.md §2). The route pushes it from below
+    /// (Link's tile two rows under it, MOVE N: [`crate::GameView::is_secret_push_direction`]) and Link stops on the
+    /// stairs square: pressing on into the moved stone releases a flying Ghini. The stairs last until the room is
+    /// left (the stone is back on every entry, whatever room flag `$20` says).
+    Push(Tile),
 }
 
 impl Secret {
     pub fn tile(self) -> Tile {
         match self {
-            Secret::Armos(t) | Secret::Recorder(t) => t,
+            Secret::Armos(t) | Secret::Recorder(t) | Secret::Push(t) => t,
         }
     }
 }
@@ -174,6 +181,11 @@ pub struct RoomExit {
     /// `shutter: true` (a dungeon door): this side of the doorway is a shutter (door type 7), shut on entry and
     /// opened by the room's `trigger`.  For display (`zelda-map.py`); nothing plays by it.
     pub shutter: bool,
+    /// `keep_out: true` (round 27; a dungeon doorway): MOVE into this doorway is offered only while the objective
+    /// leaves through it (`crate::objectives::doorways_kept_out`), and a MOVE along its lane ends at its mouth
+    /// (`crate::Session::set_vetoed_doorways`). For a key door off the route, where one frame of pressing spends a
+    /// key (6:0x29 N), and an open doorway into a room that shuts Link in off the route (6:0x28 N: Gleeok; 6:0x2c S).
+    pub keep_out: bool,
 }
 
 /// A game.yaml room.
@@ -338,7 +350,8 @@ const ROOM_KEYS: [&str; 23] = [
     "dark",
     "path_costs",
 ];
-const EXIT_KEYS: [&str; 8] = ["level", "location", "in_cave", "locked", "shutter", "span", "wrap", "wrap_in"];
+const EXIT_KEYS: [&str; 9] =
+    ["level", "location", "in_cave", "locked", "shutter", "span", "wrap", "wrap_in", "keep_out"];
 const RAFT_EXIT_KEYS: [&str; 3] = ["level", "location", "dock"];
 const EXIT_NAMES: [&str; 5] = ["N", "S", "E", "W", "cave"];
 const STEP_KEYS: [&str; 12] = [
@@ -350,7 +363,8 @@ const STEP_ENTRIES: [&str; 7] = ["start", "N", "S", "E", "W", "cave", RECORDER];
 /// `maze` ([`MAZE_EXIT`]): a maze room left by its sequence, into the maze's destination; `recorder` ([`RECORDER`]):
 /// carried off by the whirlwind.
 const STEP_EXITS: [&str; 9] = ["N", "S", "E", "W", "cave", "triforce", "terminal", MAZE_EXIT, RECORDER];
-const WAYPOINTS: [&str; 9] = ["heart", "rupees", "bow", "raft", "ladder", "recorder", "arrows", "food", "candle"];
+const WAYPOINTS: [&str; 10] =
+    ["heart", "rupees", "bow", "raft", "ladder", "recorder", "arrows", "food", "candle", "sword"];
 /// The ware a purchase waypoint (`waypoint: arrows` / `food`) buys: the game.yaml treasure of its shop's cave room.
 pub const PURCHASES: [(&str, &str); 2] = [("arrows", "wood-arrow"), ("food", "food")];
 const DIRECTIONS: [&str; 4] = ["N", "S", "E", "W"];
@@ -883,6 +897,10 @@ fn parse_rooms(text: &str) -> Result<IndexMap<MapLocation, GameRoom>, MapError> 
                         "{exit_what}: wrap_in needs an overworld room's W or E exit that isn't a wrap exit"
                     ));
                 }
+                let keep_out = flag(dest, "keep_out", &exit_what)?;
+                if keep_out && (level == 0 || loc.in_cave || dir == "cave") {
+                    return err(format!("{exit_what}: keep_out is a dungeon room's doorway (N, S, E, W)"));
+                }
                 exits.insert(
                     dir.clone(),
                     RoomExit {
@@ -896,6 +914,7 @@ fn parse_rooms(text: &str) -> Result<IndexMap<MapLocation, GameRoom>, MapError> 
                         wrap,
                         wrap_in,
                         shutter: flag(dest, "shutter", &exit_what)?,
+                        keep_out,
                     },
                 );
             }
@@ -933,6 +952,7 @@ fn parse_rooms(text: &str) -> Result<IndexMap<MapLocation, GameRoom>, MapError> 
                         wrap: false,
                         wrap_in: None,
                         shutter: false,
+                        keep_out: false,
                     },
                 );
             }
@@ -986,6 +1006,7 @@ fn parse_rooms(text: &str) -> Result<IndexMap<MapLocation, GameRoom>, MapError> 
                     wrap: false,
                     wrap_in: None,
                     shutter: false,
+                    keep_out: false,
                 },
             );
         }
@@ -1044,8 +1065,9 @@ fn parse_rooms(text: &str) -> Result<IndexMap<MapLocation, GameRoom>, MapError> 
     Ok(rooms)
 }
 
-/// The [`Secret`] of a game.yaml room's `entrance:` block (`how: armos` or `how: recorder`, with its `tile`); None for
-/// the other ways in (open, bomb: `bomb_secret`, burn, push: not built yet) and for rooms without the block.
+/// The [`Secret`] of a game.yaml room's `entrance:` block (`how: armos`, `how: recorder` or, in a room with a `cave`
+/// exit, `how: push`: 0x21's gravestone, round 27; with its `tile`); None for the other ways in (open, bomb:
+/// `bomb_secret`, burn, the pushed rocks of rooms no route enters) and for rooms without the block.
 fn secret(entry: &Value, loc: MapLocation, what: &str) -> Result<Option<Secret>, MapError> {
     let Some(entrance) = get(entry, "entrance") else {
         return Ok(None);
@@ -1054,6 +1076,7 @@ fn secret(entry: &Value, loc: MapLocation, what: &str) -> Result<Option<Secret>,
     let make: fn(Tile) -> Secret = match how.as_deref() {
         Some("armos") => Secret::Armos,
         Some("recorder") => Secret::Recorder,
+        Some("push") if get(entry, "exits").is_some_and(|e| get(e, "cave").is_some()) => Secret::Push,
         _ => return Ok(None),
     };
     if loc.level != 0 || loc.in_cave {
@@ -1156,6 +1179,14 @@ impl GameMap {
                 {
                     return err(format!(
                         "{at}: waypoint {kind} buys {ware} in an overworld cave whose treasure it is (game.yaml has {:?})",
+                        room.treasure
+                    ));
+                }
+                if kind == "sword"
+                    && (step.level != 0 || !step.in_cave || !room.treasure.as_deref().is_some_and(|t| t.ends_with("-sword")))
+                {
+                    return err(format!(
+                        "{at}: waypoint sword takes a sword in an overworld cave whose treasure it is (game.yaml has {:?})",
                         room.treasure
                     ));
                 }
@@ -1659,6 +1690,8 @@ mod tests {
                 loc(4, 0x21),
                 loc(5, 0x65),
                 loc(5, 0x66),
+                // Round 27: Dungeon 6's one bomb wall on the way (0x28 E).
+                loc(6, 0x28),
                 // Round 26: Dungeon 7's five bomb walls on the way with three keys (level-7.md "Walked with three keys").
                 loc(7, 0x0c),
                 loc(7, 0x19),
@@ -1682,13 +1715,14 @@ mod tests {
     }
 
     /// `requires_rupees: N` parses as a byte; round 26 sets it on the two shops the route buys from (0x44's arrows
-    /// 80, 0x34's food 60, their caves); an unknown or untagged room needs none.
+    /// 80, 0x34's food 60, their caves), round 27 on Gohma's room (2: the reserve and a shot, while it lives); an
+    /// unknown or untagged room needs none.
     #[test]
     fn requires_rupees_is_an_optional_byte() {
         let map = GameMap::builtin();
         let tagged: Vec<(L, u8)> =
             map.rooms().values().filter_map(|r| Some((r.location, r.requires_rupees?))).collect();
-        assert_eq!(tagged, [(L::new(0, 0x34, true), 60), (L::new(0, 0x44, true), 80)]);
+        assert_eq!(tagged, [(L::new(0, 0x34, true), 60), (L::new(0, 0x44, true), 80), (L::new(6, 0x1c, false), 2)]);
         assert_eq!(map.requires_rupees(loc(0, 0x2c)), 0);
         assert_eq!(map.requires_rupees(loc(0, 0x44)), 0, "the room outside the shop needs none");
         let tagged = GAME_YAML.replacen("  requires_bombs: true", "  requires_rupees: 80\n  requires_bombs: true", 1);
@@ -1705,18 +1739,18 @@ mod tests {
     /// white sword at 0x0a, D1 (the bow cellar) to its triforce, Dungeon 3 (the raft cellar) to its triforce, by raft
     /// to Dungeon 4 (the ladder cellar) to its triforce, then (round 24) the leg (0x2f's heart cave, 0x0f's rupees)
     /// and Dungeon 5 (the recorder cellar) to its triforce, then (round 26) the leg (the arrows, the food) and Dungeon
-    /// 7 (the candle cellar) ending on its triforce.  Every step leaves through an exit game.yaml has (caves,
-    /// triforces and the whirlwind aside), into the next step's room; a triforce warps Link out to its level's
-    /// entrance.
+    /// 7 (the candle cellar) to its triforce, then (round 27) the magic sword and Dungeon 6 ending on its triforce.
+    /// Every step leaves through an exit game.yaml has (caves, triforces and the whirlwind aside), into the next step's
+    /// room; a triforce warps Link out to its level's entrance.
     #[test]
     fn d2first_route_connects() {
         let map = GameMap::builtin();
         let steps = &map.routes["d2first"];
         assert_eq!((steps[0].entry.as_str(), steps[0].location()), ("start", START));
         let last = steps.last().unwrap();
-        assert_eq!((last.location(), last.exit.as_str()), (loc(7, 0x2b), "triforce"));
+        assert_eq!((last.location(), last.exit.as_str()), (loc(6, 0x0c), "triforce"));
         let triforces: Vec<u8> = steps.iter().filter(|s| s.exit == "triforce").map(|s| s.level).collect();
-        assert_eq!(triforces, [2, 1, 3, 4, 5, 7]);
+        assert_eq!(triforces, [2, 1, 3, 4, 5, 7, 6]);
         // Each way is a walk: consecutive steps on the way of the clips switch lead into each other.
         for clips in [true, false] {
             let way: Vec<&RouteStep> = map.way_steps(DEFAULT_ROUTE, clips).map(|(_, s)| s).collect();
@@ -1729,6 +1763,7 @@ mod tests {
                         3 => 0x74,
                         4 => 0x45,
                         5 => 0x0b,
+                        7 => 0x42,
                         level => panic!("no step after the level {level} triforce"),
                     };
                     assert_eq!((next.location(), next.entry.as_str()), (loc(0, entrance), "cave"));
@@ -1759,7 +1794,8 @@ mod tests {
                 (L::new(5, 0x04, true), "recorder"),
                 (L::new(0, 0x44, true), "arrows"),
                 (L::new(0, 0x34, true), "food"),
-                (L::new(7, 0x4a, true), "candle")
+                (L::new(7, 0x4a, true), "candle"),
+                (L::new(0, 0x21, true), "sword")
             ]
         );
         assert!(!steps.iter().any(|s| s.location() == loc(0, 0x39) || s.location() == loc(2, 0x4f)));
@@ -1771,7 +1807,8 @@ mod tests {
         );
         // 0x5b's last pass (W) takes its bombs whatever Link holds (round 23; decisions 2026-11-14); Dungeon 5's
         // crossed rooms skip their items, 0x66 on entry too, and 0x65 refuses its bombs westbound (round 24); Dungeon
-        // 7 leaves 0x69's bombs, 0x38's rupees and 0x0c's item and takes 0x1b's bombs at 4 bombs or fewer (the owner, Nov 17).
+        // 7 leaves 0x69's bombs, 0x38's rupees and 0x0c's item and takes 0x1b's bombs at 4 bombs or fewer (the owner, Nov 17);
+        // Dungeon 6 leaves 0x68's compass, 0x28's rupees and 0x29's key (round 27).
         let rules: Vec<_> = steps
             .iter()
             .filter(|s| s.treasure != TreasureRule::Take)
@@ -1795,6 +1832,9 @@ mod tests {
                 (loc(7, 0x38), "E", TreasureRule::Skip),
                 (loc(7, 0x1b), "W", TreasureRule::IfBombsBelow(5)),
                 (loc(7, 0x0c), "S", TreasureRule::Skip),
+                (loc(6, 0x68), "S", TreasureRule::Skip),
+                (loc(6, 0x28), "S", TreasureRule::Skip),
+                (loc(6, 0x29), "W", TreasureRule::Skip),
             ]
         );
         let reserves: Vec<_> = steps.iter().filter_map(|s| Some((s.location(), s.bomb_reserve?))).collect();
@@ -1815,12 +1855,15 @@ mod tests {
                 (L::new(7, 0x79, false), 3),
                 (L::new(7, 0x1b, false), 2),
                 (L::new(7, 0x2a, false), 0),
+                (L::new(0, 0x42, false), 2),
+                (L::new(6, 0x29, false), 1),
             ],
             "Dungeon 3 keeps 6 bombs from its entrance (round 22: two walls and a spare each, two for Manhandla) but \
              on 0x5b's last pass and on Manhandla (round 26: 0, the fights the bombs are for), \
              Dungeon 4 2 (its two bomb walls), the leg 2 (Dungeon 5's two walls), Dungeon 5 8 but in the Olive \
              Garden's first visit and on Digdogger (round 24); Dungeon 7 3 (the walls before 0x1b's bombs), 2 from \
-             0x1b (two more walls), none on Aquamentus (round 26)"
+             0x1b (two more walls), none on Aquamentus (round 26); 2 from Dungeon 7's exit (0x28's wall and one owed \
+             to Dungeon 8), 1 after 0x28 (round 27)"
         );
     }
 
@@ -2013,7 +2056,7 @@ mod tests {
     /// and 3:0x4b (off the route since round 22, still tagged so a chain that strays into it has a model) have a
     /// specialist; the experiment route `clips-gauntlet` (round 21) crosses rooms of the default route only (round 26
     /// merged the leg to Dungeon 7 and Dungeon 7 into the default route: the shops 0x44 and 0x34 with their caves, the
-    /// pond 0x42 and Dungeon 7's way).
+    /// pond 0x42 and Dungeon 7's way; round 27 the magic sword and Dungeon 6).
     #[test]
     fn only_route_rooms_are_tagged() {
         let map = GameMap::builtin();
@@ -2028,17 +2071,23 @@ mod tests {
         let strays: BTreeSet<L> = [loc(3, 0x4b)].into();
         assert!(route.is_disjoint(&strays));
         assert_eq!(tagged, route.union(&strays).copied().collect());
-        // Beyond the default route's own rooms: the alternate (4:0x20 is on the D4 stretch's plain way since round
-        // 22).
+        // Beyond the default route's own rooms: the alternate (4:0x20 is on the D4 stretch's plain way since round 22).
         let default: BTreeSet<L> = map.routes[DEFAULT_ROUTE].iter().map(RouteStep::location).collect();
         let beyond: BTreeSet<L> = route.difference(&default).copied().collect();
         assert_eq!(beyond, [loc(0, 0x78)].into());
-        // Round 26's steps (209 on) add 24 rooms: the shops and the pond with the shops' caves, and Dungeon 7's way.
+        // Round 26's steps (209-247) add 24 rooms: the shops and the pond with the shops' caves, and Dungeon 7's way.
         let before: BTreeSet<L> = map.routes[DEFAULT_ROUTE][..209].iter().map(RouteStep::location).collect();
         let d7: BTreeSet<L> =
-            map.routes[DEFAULT_ROUTE][209..].iter().map(RouteStep::location).filter(|l| !before.contains(l)).collect();
+            map.routes[DEFAULT_ROUTE][209..248].iter().map(RouteStep::location).filter(|l| !before.contains(l)).collect();
         assert_eq!(d7.len(), 24, "{d7:?}");
         assert!(d7.iter().all(|l| l.level == 7 || [0x34, 0x42, 0x44].contains(&l.value)), "{d7:?}");
+        // Round 27's (248 on) add 24 more: the Lost Woods, the graveyard's four rooms with the sword cave, 0x32, 0x22
+        // and Dungeon 6's sixteen.
+        let before: BTreeSet<L> = map.routes[DEFAULT_ROUTE][..248].iter().map(RouteStep::location).collect();
+        let d6: BTreeSet<L> =
+            map.routes[DEFAULT_ROUTE][248..].iter().map(RouteStep::location).filter(|l| !before.contains(l)).collect();
+        assert_eq!(d6.len(), 24, "{d6:?}");
+        assert!(d6.iter().all(|l| l.level == 6 || [0x61, 0x40, 0x41, 0x31, 0x21, 0x32, 0x22].contains(&l.value)), "{d6:?}");
     }
 
     /// The bow detour: 0x22's stairs lead into the cellar (an in_cave room under its own id) and its ladder back;
@@ -2368,7 +2417,7 @@ mod tests {
         }
         let stretches = &map.stretches[DEFAULT_ROUTE];
         let names: Vec<&str> = stretches.iter().map(|s| s.name.as_str()).collect();
-        assert_eq!(names, ["d3-approach", "d4-island", "coast-heart", "lake-3e", "mountain", "dock-44"]);
+        assert_eq!(names, ["d3-approach", "d4-island", "coast-heart", "lake-3e", "mountain", "dock-44", "woods"]);
         let s = &stretches[1];
         let steps = &map.routes[DEFAULT_ROUTE];
         assert_eq!((s.name.as_str(), s.clips.len(), s.plain.len(), s.plain.end), ("d4-island", 2, 4, s.rejoin));
@@ -2447,33 +2496,76 @@ mod tests {
     /// Round 26: the default route goes on from the D5 triforce (step 208) to the D7 triforce (scouted as the route
     /// `d7`, merged Nov 16): the whirlwind out of 0x0b into 0x45 (`exit`/`entry: recorder`), the dock-44 stretch, the
     /// two purchases (`waypoint: arrows` / `food` in the shops' caves), the pond 0x42 into Dungeon 7, its candle
-    /// cellar (`waypoint: candle`) and tunnel, its triforce last; the shops' and the pond's secrets load from
+    /// cellar (`waypoint: candle`) and tunnel, its triforce at step 247; the shops' and the pond's secrets load from
     /// game.yaml `entrance:`.
     #[test]
     fn the_leg_to_dungeon_7_speaks_the_new_vocabulary() {
         let map = GameMap::builtin();
         let (base, steps) = (209, &map.routes[DEFAULT_ROUTE]);
-        assert_eq!(steps.len(), 248);
         assert_eq!((steps[208].location(), steps[208].exit.as_str()), (loc(5, 0x14), "triforce"));
         let at = |i: usize| (steps[i].location(), steps[i].entry.as_str(), steps[i].exit.as_str());
         assert_eq!(at(209), (loc(0, 0x0b), "cave", RECORDER));
         assert_eq!(at(210), (loc(0, 0x45), RECORDER, "S"));
         assert_eq!(whirlwind_level(loc(0, 0x45)), Some(4));
         let waypoints: Vec<(usize, &str)> =
-            steps.iter().enumerate().skip(base).filter_map(|(i, s)| Some((i, s.waypoint.as_deref()?))).collect();
+            steps[..248].iter().enumerate().skip(base).filter_map(|(i, s)| Some((i, s.waypoint.as_deref()?))).collect();
         assert_eq!(waypoints, [(218, "arrows"), (221, "food"), (238, "candle")]);
         assert_eq!(steps[218].rupee_reserve, Some(2));
         assert_eq!(at(227), (loc(0, 0x42), "S", "cave"));
         assert_eq!(at(228), (loc(7, 0x79), "S", "N"));
         assert_eq!(at(244), (L::new(7, 0x7b, true), "S", "W"));
         assert_eq!(at(247), (loc(7, 0x2b), "W", "triforce"));
-        assert_eq!(map.stretches[DEFAULT_ROUTE].last().unwrap().name, "dock-44");
+        assert_eq!(map.stretches[DEFAULT_ROUTE].iter().filter(|s| s.rejoin < 248).last().unwrap().name, "dock-44");
         assert_eq!(map.get(loc(0, 0x34)).unwrap().secret, Some(Secret::Armos((8, 8))));
         assert_eq!(map.get(loc(0, 0x42)).unwrap().secret, Some(Secret::Recorder((12, 10))));
         assert_eq!(map.get(loc(0, 0x44)).unwrap().secret, None, "an open mouth");
         // Visits: 0x55 from N is the leg's second (d2first's coast stretch first), 0x44 from S the first.
         assert_eq!(map.visits[DEFAULT_ROUTE][211], 2);
         assert_eq!(map.visits[DEFAULT_ROUTE][217], 1);
+    }
+
+    /// Round 27's steps 248-280 of `d2first` (scouted as the route `d6`, merged): the stretch `woods`, the pushed
+    /// gravestone (`Secret::Push`, only in a room with a `cave` exit), `waypoint: sword` on its cave, Dungeon 6's
+    /// reserves and `keep_out` doorways; the loader refuses `keep_out` off a dungeon doorway and `waypoint: sword` off a
+    /// sword cave.
+    #[test]
+    fn the_d6_steps_speak_the_new_vocabulary() {
+        let map = GameMap::builtin();
+        let (base, steps) = (248, &map.routes[DEFAULT_ROUTE]);
+        assert_eq!(steps.len(), 281);
+        let at = |i: usize| (steps[i].location(), steps[i].entry.as_str(), steps[i].exit.as_str());
+        assert_eq!(at(247), (loc(7, 0x2b), "W", "triforce"));
+        assert_eq!(at(248), (loc(0, 0x42), "cave", "S"));
+        assert_eq!(at(253), (loc(0, 0x61), "N", MAZE_EXIT));
+        assert_eq!(at(259), (loc(0, 0x21), "S", "cave"));
+        assert_eq!((at(260), steps[260].waypoint.as_deref()), ((L::new(0, 0x21, true), "S", "S"), Some("sword")));
+        assert_eq!(at(275), (L::new(6, 0x08, true), "S", "E"));
+        assert_eq!(at(280), (loc(6, 0x0c), "S", "triforce"));
+        let woods = map.stretches[DEFAULT_ROUTE].last().unwrap();
+        assert_eq!((woods.name.as_str(), woods.clips.clone(), woods.plain.clone(), woods.rejoin), ("woods", 250..252, 252..256, 256));
+        let reserves: Vec<(usize, Option<u8>, Option<u8>)> = steps[base..]
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.bomb_reserve.is_some() || s.rupee_reserve.is_some())
+            .map(|(i, s)| (base + i, s.bomb_reserve, s.rupee_reserve))
+            .collect();
+        assert_eq!(reserves, [(248, Some(2), None), (272, Some(1), None), (279, None, Some(1))]);
+        assert_eq!(map.get(loc(0, 0x21)).unwrap().secret, Some(Secret::Push((18, 10))));
+        assert_eq!(map.get(loc(0, 0x1e)).unwrap().secret, None, "a pushed rock no route enters");
+        assert_eq!(map.get(L::new(0, 0x21, true)).unwrap().treasure.as_deref(), Some("magic-sword"));
+        let kept_out: Vec<(L, &str)> = map
+            .rooms()
+            .values()
+            .flat_map(|r| r.exits.values().filter(|e| e.keep_out).map(|e| (r.location, e.direction.as_str())))
+            .collect();
+        assert_eq!(kept_out, [(loc(6, 0x28), "N"), (loc(6, 0x29), "N"), (loc(6, 0x2c), "S")]);
+        let load = |game: &str, routes: &str| GameMap::from_yaml(game, routes).map(|_| ()).map_err(|e| e.0);
+        let overworld = GAME_YAML.replacen("      location: '0x01'\n", "      location: '0x01'\n      keep_out: true\n", 1);
+        assert_ne!(overworld, GAME_YAML);
+        assert!(load(&overworld, ROUTES_YAML).unwrap_err().contains("keep_out is a dungeon room's doorway"));
+        let cellar = ROUTES_YAML.replacen("exit: N, waypoint: bow", "exit: N, waypoint: sword", 1);
+        assert_ne!(cellar, ROUTES_YAML);
+        assert!(load(GAME_YAML, &cellar).unwrap_err().contains("waypoint sword takes a sword"));
     }
 
     /// The loader refuses whirlwind steps that don't pair up, a whirlwind into a room it never lands in, and a
@@ -2556,7 +2648,8 @@ mod tests {
     /// way along row 5 again (0x59-0x5d from W), the lake stretch's clip way N into 0x2d, the plain mountain way
     /// (0x2c from E, 0x1c from S, 0x1b from E) and Dungeon 5's tunnel cellar on the way back, and the leg to Dungeon
     /// 7's (round 26): 0x55 from N again (either way of dock-44), 0x54 from E, the plain 0x64 from E, 0x53 and 0x52
-    /// from E; its stretch `parts` are one visit on two ways.  On every route two steps share a room, entry and visit
+    /// from E, and the leg to the magic sword's (round 27): 0x51 from E on both ways of `woods`, 0x50 from E on its
+    /// clip way; its stretch `parts` are one visit on two ways.  On every route two steps share a room, entry and visit
     /// only as the two ways of one stretch or as consecutive targets.  A second entry from the same side is visit 2,
     /// a step right after it entering the same way another target of visit 2; an alternate standing in for a step is
     /// numbered there.
@@ -2590,6 +2683,9 @@ mod tests {
                 ow(0x64, "E"),
                 ow(0x53, "E"),
                 ow(0x52, "E"),
+                ow(0x51, "E"),
+                ow(0x50, "E"),
+                ow(0x51, "E"),
             ]
         );
         for (route, steps) in &map.routes {

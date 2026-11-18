@@ -1221,6 +1221,13 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         // The facings the route plays the recorder with (round 26: the whirlwind's count, the pond, a Digdogger fought).
         let facings = self.objectives.as_ref().map(|gc| gc.recorder_facings(self.session.state()));
         self.session.set_recorder_facings(facings);
+        // Round 27: ARROW's facings by the route (N under a Gohma) and the doorways MOVE keeps out of.
+        let arrows = self.objectives.as_ref().and_then(|gc| gc.arrow_facings(self.session.state()));
+        self.session.set_arrow_facings(arrows);
+        let doorways = self.objective.as_ref().map_or(0, |objective| {
+            zelda::objectives::doorways_kept_out(&self.data.map, self.session.state(), objective)
+        });
+        self.session.set_vetoed_doorways(doorways);
         self.session.set_clips(config.clips.enabled);
         // The switch in force: a switch off waits while Link stands stranded without the skips (round 24).
         let allowed = self.objectives.as_ref().map_or(self.clips_allowed, GameCompletion::clips_allowed);
@@ -1568,8 +1575,8 @@ mod tests {
         let map = GameMap::builtin();
         let states = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../triforce/states");
         let r = Route::load(&map, &states, "d2first", None, None).unwrap();
-        // d2first ends on taking the Dungeon 7 triforce (round 26, Nov 16), not an earlier one.
-        assert_eq!((r.terminal, r.final_triforce), (None, Some(7)));
+        // d2first ends on taking the Dungeon 6 triforce (round 27, Nov 18), not an earlier one.
+        assert_eq!((r.terminal, r.final_triforce), (None, Some(6)));
         assert_eq!(r.start_state, "start");
         let stop = MapLocation::new(2, 0x0e, false);
         let r = Route::load(&map, &states, "d2first", Some(stop), Some("2_7ds_0")).unwrap();
