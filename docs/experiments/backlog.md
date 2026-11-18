@@ -14,6 +14,68 @@ the gap list of what must be walked in the game first, where the documents disag
 of work) and the documents it indexes (`d7.md`, `d6.md`, `d8.md`, `d9.md`, `late-monsters.md`, `late-mechanics.md`).
 The owner's decisions of Nov 16 are in `docs/decisions.md` ("The rest of the game").
 
+## Round 26 (the leg to Dungeon 7 and Dungeon 7): found while building, training and measuring (Nov 17-18)
+
+round26.md §7-16. Dungeon 7 landed at 40.0% from its entrance (1.6.0.0, §16); what is open:
+
+- [ ] **Dungeon 7 next, by what the chain of record loses** (`r76-1k-d7`, round26.md §16): 7:0x1b kills 324 of
+  the 872 runs that enter it (Link comes in with 4.27 hearts), 0x1c 79 of 548, 0x1a from the cellar 48, 0x19 31.
+  The planner beside takes 95.3% and loses only by timeouts in the Wallmaster room 0x0d (13 of 300).
+- [ ] **Dungeon 2's Goriya rooms since round 25** (`r76-1k-full` against `r75-1k-full`, 1000 paired runs): out of
+  Dungeon 2 79.2 against 87.6% (−8.4 ± 1.6), all in goriya's rooms: 2:0x5e 78 deaths against 36, 2:0x1e 73 against
+  38, at the same hearts on entering (single rooms: `r75-f-a` 91.0 / 93.0%, `r76-goriya4-s78` 87.7 / 90.7%). The
+  loss came with goriya's Dungeon 7 continuations (`r76-goriya2` to `-4`); no single paired check showed it
+  beyond noise (`s78` −2.1 ± 1.7 against `r76-goriya3`). Next: a goriya continuation judged on `d7` and `d2` together,
+  or Dungeon 2's rooms weighted up in its training (2 of its 16 rooms, Dungeons 1 and 2 together 4).
+- [ ] **darknut under the bomb rule** (round26.md §13, decisions 2026-11-17): Dungeon 3 loses about 5 points
+  (84.7 → 79.3% of 300 paired runs) because the last pass of 3:0x5b had cheated bombs as its weapon when Link came
+  with 0-1 (95 of 294 passes; now 0.61 hearts lost there and Manhandla kills 27 of them, 14 before). One darknut
+  continuation under the rule (round 25's settings), its checkpoint chosen by the D3 and D5 segments.
+- [x] **goriya under the bomb rule:** `r76-goriya3` (one continuation; round26.md §13): no cheated bomb in 1000
+  Dungeon 7 runs, 70.4% of runs reach 7:0x1b (58.0% with `r76-goriya2` under the old rule), 18.3% the Wallmaster
+  room (11.4%). Promoted with the rule's merge, then replaced by `r76-goriya4-s78` (§16).
+- [ ] **Cheated bombs still counted:** 3:0x5b about 0.44 a Dungeon 3 run (F173: the granted bomb is used first at
+  the wall although Link holds the room's four by then; the owner's call whether a pickup repays a grant), Dungeon
+  4's walls 0.56 a run (runs that arrive with none). `cheats::bomb_need` keeps a room's need while any bomb wall is
+  shut, also one the route never opens (7:0x69 W, 4:0x11 E and W): the bomb in hand is unusable and taken back.
+- [x] **The first team.** The baseline `r76-base` was 0 of 200 on both segments (round26.md §11). The first team
+  (`r76t1-1k`, §15) took Dungeon 7 in 26.3% of 1000 runs; the second (`r76-1k`, §16: goriya `r76-goriya4-s78`) in
+  40.0%.
+- [ ] **7:0x1b has no full-fight track.** The explorer does not clear six Blue Goriyas (9000 iterations, 190k env
+  steps a state, twice); the staged starts with kills banked (`--room-kills`) are solved. The family trains the
+  full room from `room_kills` staging only. Its 21 states after it are `fight_skipped`: rebuild them from harvested
+  chain states once a model clears the room (`eval-chain --harvest`, as round 24's after the Olive Garden).
+- [ ] **`clips:` has no room list.** goriya's `clips: true` (for 7:0x1a) also offers CLIP in 7:0x29, 7:0x18 and
+  7:0x2b (`scripts/experiments/r26_clip_scan.py`; nowhere in its Dungeon 1 and 2 rooms, where today's model plays
+  the same episodes with the switch on, off or `clips: false`). Scoping needs `rooms:` in `env::config::ClipsConfig`,
+  read where the family's switch is set (`SpecialistEnv`, `ChainEnv`, `GameCompletion::set_clips`). Decide after the
+  first goriya training: does the model waste steps on the skips of those three rooms?
+- [ ] **The explorer turns a cheat grant into Link's own item.** `SpecialistEnv::restore` begins the cheat ledger
+  anew, so a bomb granted for a wall and not yet placed is Link's after the next cell restore: chain 2's states
+  from `7_4acave_2` on held one bomb too many and were rebuilt by hand (`r26_d7_states.py bombs`). The ledger's
+  grants should be part of what a cell saves and restores.
+- [x] **`heart_value.json` has no curve for steps 209-247:** refit with the first team's chains (`5db220a`; steps
+  0-208 unchanged); the second team's goriya trained with it.
+- [ ] **0x34 back out of its cave costs 2.5 hearts a visit** with today's ow-leever (the woken Armos walks off its
+  square onto the stairs' exit; 15 deaths in 120 episodes).
+- [ ] **7:0x1c's leave-and-return shortcut** (one small Digdogger dead, out W and back in: the room is empty,
+  `d7-walks.md` §5) is not in the route; the explorer needs 161-300 steps for the three small ones (boss-digdogger
+  `max_steps` 900).
+- [ ] **7:0x0d: a clock taken while a hand lives ends the room** (round26.md "7:0x0d, the Wallmaster room"): the
+  hands that come out afterwards stay inside the wall, out of the sword's reach. The objective no longer leads to a
+  lying clock there, but nothing stops a knock or a swing from taking it, and then nothing leads out. **Leaving W
+  into 0x0c and coming back resets the clock and keeps the kills** (walked): the objective could make W the way
+  while Link holds the clock with a Wallmaster alive (a one-room episode would need that exit and the re-entry to
+  count as no failure). Not built.
+- [ ] **The `target` block has no direction on the tile it leads to**, also where more is needed there: beside
+  7:0x0d's block off its grid point (the push counts only on (`$D0`, `$8D`)), and on the stairs' tile a pixel or two
+  short of them. The rule of `r26_d7_0d_demos.py` has a case for each; a model has to find the last step itself.
+- [ ] **A MOVE whose last frame is the first of a stairs transition ends `exit-wrong`** (found in 7:0x0d, 1 of 300
+  rule runs: `7_0dw_1`, seed 1080 of `r26_d7_0d_demos.py --measure`). `MOVE N 8` from (`$D0`, `$6A`) returned after
+  its 9 frames with no interrupt and the room read 7:0x7b, not yet a cellar (`in_cave` false): the end conditions
+  took it for another room. The winning runs took the same stairs as a `transition` interrupt (115 frames) and
+  `exit-correct`. If that is the cause, the executor should finish a transition that begins on a MOVE's last frame.
+
 ## Done (Nov 16): round 25 (leave rooms with more hearts; 1.5.0.1)
 
 round25.md. From the game start to the D5 triforce 4.8 | 0.3% → 19.7 | 2.6% (clips on | off, models alone); the
@@ -41,6 +103,9 @@ Dungeon 5 segment 34.9 → 68.0 | 22.0 → 47.5%.
 - [ ] **The planner's stuck runs** (round25.md §12): more than the models' (6 → 33 on the full route with the round
   24 team; `darknut exceeded 2000 steps`, a cave beside the route). To be looked at before the planner is the golden
   path's mode.
+- [ ] **The planner's chains with clips off for the round 25 team** (`CLIPS=off TAG=r75-1k-plan-noclips`, segments
+  full, d4, d5): not measured; given up on Nov 17 for the parallel preparation of Dungeons 6-9 (decisions 2026-11-17).
+  The clips-on set is complete (round25.md §13: D3 96.7%, D4 99.9%, D5 97.7% arrivals, full route 82.6%).
 - [ ] **The planner as a teacher** (`round25-planner-teacher.md`): analysed, not trained. Proposed order: a penalty
   on the refused action labelled by `plan:1:1` during rollouts, then a cross-entropy target, on darknut and ow-peahat
   first.
