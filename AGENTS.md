@@ -4,8 +4,31 @@ Read this first, then `README.md` (setup, commands), `docs/architecture.md` (mod
 `docs/experiments/round*.md` (start with its Summary) plus `docs/experiments/backlog.md` (the experiment backlog,
 called `todo.md` before Nov 8; where the work stands and what to try next, in order).
 
-## Where things stand (Nov 18)
+## Where things stand (Nov 19)
 
+- **Round 27, landed (Nov 16-19, 1.7.0.0; `docs/experiments/round27.md`, the
+  stretch `docs/routes/d6.md` §14-15):** the magic sword and Dungeon 6. **`d2first` has 281 steps and ends on the
+  D6 triforce** (steps 248-280: out of 0:0x42, the wrap exit of 0x51 or the Lost Woods, 0x50, the graveyard,
+  0x21's gravestone and the magic sword cave, 0x32 and 0x22, Dungeon 6 with 0x38's and 0x3a's blocks, 0x28's bomb
+  wall, the tunnel 0x08 and Gohma; decisions 2026-11-19). New in the engine and the route: the gravestone as a
+  pushed secret (`entrance: {how: push}`; a MOVE ends before any gravestone square), `waypoint: sword`, doorways
+  with `keep_out: true`, Gohma's ARROW facing and stand tile, the scripted walk `crates/zelda/tests/d6.rs`, 96 start
+  states, three scripted rules (`r27_d6_rules.py`), `heart_value.json` refit to step 280, the segments `post-d7`
+  (`0_42c_0`) and `d6` (`6_79s_0`). New families ow-ghini, wizzrobe, boss-gohma (31 in all). **One team from two
+  lanes** (round27.md §14.1): wizzrobe `r80-wplan-s78` (priced by the heart value, trained longer, and taught by the
+  honest planner's play of 0x38 and 0x3a), ow-ghini `r77-ghini`, boss-gohma `r77-gohma`, ow-lynel `r27l-lynel-s81`
+  (a joint continuation that plays 0:0x0a after Dungeon 2 and the leg's 0x50, 0x60, 0x32, 0x22; round27.md §14.4),
+  `r77-b` for ow-moblin, like-like, stalfos-keese-gel, trap-room, vire and zol; round 26's goriya, ow-zora,
+  wallmaster, dodongo-crossing and equipment-room. Chains of record `r77-1k` and, for the stretches ow-lynel plays,
+  `r77b-1k` (1000 runs a segment, models alone, clips on; `r76-1k` in brackets): after D2 94.0 (95.7; −1.7 ± 1.0),
+  D1 98.7 (99.0), after D1 100, D3 78.6 (78.2), after D3 100, D4 91.1 (92.1), the leg 100 (99.9), D5 69.1 (68.7),
+  `post-d5` 98.7, `post-d7` 99.7% reach Dungeon 6 and 12.9% its triforce, **`d6` 30.0%** (killers 6:0x3a 376 of
+  824 entered with 6.1 hearts, 0x38 128, 0x2c 81, Gohma 32); the full route (1000, paired with `r76-1k-full`) Dungeon
+  1 left 64.2% (64.6), the D5 triforce **23.3% (22.4; +0.9 ± 1.9)**, Dungeon 7 entered 22.8% (21.9), the D7
+  triforce **6.1% (6.7; −0.6 ± 1.1)**, **the D6 triforce 1.1%**. The planner beside: `d6` 67.3%, `post-d7` 43.7%,
+  the full route 37.7%. The landing was first held for ow-lynel (`r77-b` lost 0:0x0a: the full route's D5
+  triforce 14.3% against 27.0% of 300 paired runs; decisions 2026-11-19). **Next:** Dungeon 6's 0x38 and 0x3a at
+  the hearts runs bring, 0x0a's second visit (backlog), Dungeons 8 and 9 in their lanes.
 - **Round 26, landed (Nov 16-18, 1.6.0.0; `docs/experiments/round26.md`; the plan for the rest of the game:
   `docs/routes/rest-of-game.md`):** the leg from Dungeon 5 to Dungeon 7 and Dungeon 7. **`d2first` has 248 steps
   and ends on the D7 triforce** (steps 209-247: 0x0b's recorder and the whirlwind to 0x45, 0x44's arrows, 0x34's
@@ -202,8 +225,11 @@ ladder clip or round by 0x30 and 0x20, 0x01's key, Gleeok) and its triforce, the
 Hills) and Dungeon 5 (0x64's block clip, the Olive Garden and the recorder, the way back, Digdogger) and its
 triforce, then (round 26, 1.6.0.0) the leg to Dungeon 7 (the whirlwind from 0x0b to 0x45, the arrows
 of 0x44's shop, the food behind 0x34's Armos, 0x42's pond) and Dungeon 7 (`docs/routes/d7.md`: Blue Goriyas, the
-Grumble, the red candle, two Digdoggers, the Wallmaster room, Aquamentus) and its triforce (the route ends on
-taking it). Lee owns the direction; the standing invitation is to come up with ideas,
+Grumble, the red candle, two Digdoggers, the Wallmaster room, Aquamentus) and its triforce, then (round 27, 1.7.0.0)
+the leg to the magic sword (the Lost Woods or the wrap exit out of 0x51, the graveyard, 0x21's gravestone and the
+sword cave) and Dungeon 6 (`docs/routes/d6.md`: Wizzrobes, 0x38's and 0x3a's blocks, 0x28's bomb wall, the tunnel,
+Gohma by arrows) and its triforce (the route ends on taking it). Lee owns the direction; the standing invitation is
+to come up with ideas,
 test them, keep what helps, and log everything.
 
 ## Lee's standing rules
@@ -241,15 +267,19 @@ test them, keep what helps, and log everything.
   cave; ow-peahat 0x45 by the whirlwind; ow-zora 0x55, 0x54, 0x65, 0x44 and its cave; ow-octorok 0x64 from E to N;
   ow-moblin 0x53, 0x52, 0x42) and Dungeon 7's rooms: goriya (0x79, 0x69, 0x59, 0x49, 0x38, 0x28, 0x18, 0x19, 0x1a,
   0x1b, 0x29, 0x2b), boss-digdogger (0x39, 0x1c), equipment-room (the cellars 0x4a, 0x7b), dodongo-crossing (0x0c),
-  wallmaster (0x0d), boss-aquamentus (0x2a). 3:0x4b left the route in round 22 but stays tagged (no start states); 0:0x56 and
-  0:0x57 are back on the route (the coast stretch's plain way).
+  wallmaster (0x0d), boss-aquamentus (0x2a). Round 27 adds the leg to the magic sword (ow-moblin 0x42 from the cave,
+  0x52 from N, 0x51, the Lost Woods 0x61; ow-lynel 0x50, 0x60, 0x32, 0x22; the new ow-ghini: the graveyard 0x40,
+  0x41, 0x31, 0x21 and its sword cave) and Dungeon 6's rooms: the new wizzrobe (0x78, 0x38, 0x28, 0x29, 0x3a, 0x2c),
+  stalfos-keese-gel (0x79, 0x58, the triforce room 0x0c), zol (0x68), trap-room (0x48), vire (0x39, 0x2d), like-like
+  (0x1d), equipment-room (the tunnel 0x08), the new boss-gohma (0x1c). 3:0x4b left the route in round 22 but stays
+  tagged (no start states); 0:0x56 and 0:0x57 are back on the route (the coast stretch's plain way).
 - Rejected ideas stay rejected (marked in `backlog.md`), e.g. skipping the optional D1 boomerang *pickup*. (Lee
   also had the boomerang usable vs masked after D1 tested: round 10 §2, no effect; the boomerang stays.)
 - **Start states** (`triforce/states/`, `TFZSTATE` files) must be clean pre-entry states: delete bad ones
   rather than keep them (originals are on the `v2-stable-retro` branch). No 16-heart states: max hearts follow
   the route (3 through Dungeon 2, 4 after Dodongo, 5 after the 0x2c heart cave, 6 after Aquamentus, 7 after
   Manhandla, 8 after Gleeok, 9 after 0x5f's heart container, 10 after 0x2f's cave, 11 after Digdogger, 12 after
-  Dungeon 7's Aquamentus), counted
+  Dungeon 7's Aquamentus, 13 after Gohma), counted
   along the stretch way a step is on (a plain-way step doesn't count the clip way's heart room). States are chains
   0–2, `<level>_<room><entry>[_v<visit>]_<chain>`: a later visit of the route to a room from the same side adds
   `_v2`, `_v3`, ... (`0_1be_v2_0`; the first visit keeps the bare name; `docs/architecture.md` "State names"). Boss
@@ -271,6 +301,12 @@ test them, keep what helps, and log everything.
   block clip, that is the way. What exists stays: the route's plain ways and `stretch:` forks, the run-time switch
   and `play-zelda.py`'s key `c` (turning clips off now plays ways no model is trained on from Dungeon 7 onward),
   the clips-off numbers of rounds 22-26 in their documents.
+- **No potions, no CONTINUE** (Lee, Nov 19: "We aren't doing potions or continues, that's the call"): a run is one
+  life from where it starts to the ending, and it never buys or takes a potion (0x47's take-any gives the heart
+  container; the medicine shops are not on the route). A death ends the run; the game's CONTINUE is not modelled,
+  measured or trained. The survival budget of Dungeons 6, 8 and 9 (more hearts lost by the rooms than the
+  containers hold, no refill but drops) is closed by play: hearts carried into the dear rooms (`reward.heart_value`,
+  starts at the hearts runs bring), block clips, drops, the planner as a teacher.
 - **Bombs (Lee, Nov 11; supersedes "bombs only where the route needs them"; round 26: granted bombs and the reserve
   inside bomb-wall rooms)**: a family's `items: {bombs: MODE}`
   (`env::config::BombUse`, checked every step in training and chains): `free` (goriya, darknut, moldorm, Dodongo,
@@ -311,9 +347,9 @@ test them, keep what helps, and log everything.
 
 ## Versioning (Lee, Nov 11)
 
-- **One version, `MAJOR.MINOR.COMPAT.REV`, in the `VERSION` file** (now `1.6.0.0`: six dungeons, round 26's Dungeon
-  7; it carries round 26's schema 6 observation of 1.5.1.0, the one input change for Dungeon 7 to Ganon, decisions
-  2026-11-16; the 1.5.1 runs are stamped 1.6.0.0, not converted). It is the single source:
+- **One version, `MAJOR.MINOR.COMPAT.REV`, in the `VERSION` file** (now `1.7.0.0`: seven dungeons, round 27's magic
+  sword and Dungeon 6; it carries round 26's schema 6 observation of 1.5.1.0, the one input change for Dungeon 7 to
+  Ganon, decisions 2026-11-16; the 1.6.0 runs are stamped 1.7.0.0, not converted). It is the single source:
   `triforce.__version__` and `_native.VERSION` read it, `pyproject.toml` repeats it and the Cargo workspace version
   is its first three numbers (`tests/test_version.py` checks all of them).
   - `MAJOR` changes only when Lee says so.
@@ -508,15 +544,18 @@ test them, keep what helps, and log everything.
   that writes no folder (`--no-log`). Invisible, and neither waiting nor counted: a job whose `--events` go into a
   folder whose plan is someone else's (it is taken for that plan's child, as a round's trainings are).
 - **Chain segments** (20–40 runs each; several at once go in one batch: `triforce eval-batch NAME --chain 'd2:
-  --from 2_7ds_0 --runs 40' --chain ...`, or all twelve with `--chains TAG`): full `triforce eval-chain --runs 20
+  --from 2_7ds_0 --runs 40' --chain ...`, or all fourteen with `--chains TAG`): full `triforce eval-chain --runs 20
   --parallel 10` (route `d2first`, the default); Dungeon 2 `--from 2_7ds_0`; after Dungeon 2 `--from 0_3cc_0`;
   Dungeon 1 `--from 1_73s_0`; after Dungeon 1 `--from 0_37c_0`; Dungeon 3 `--from 3_7cs_0`; after Dungeon 3
   `--from 0_74c_0`; Dungeon 4 `--from 4_71s_0` (round 22: the same names; `3_7cs`, `0_74c` and `4_71s` rebuilt);
   after Dungeon 4 (the leg) `--from 0_45c_0`; Dungeon 5 `--from 5_76s_0` (round 24); after Dungeon 5 (the leg to
-  Dungeon 7) `--from 0_0bc_0`; Dungeon 7 `--from 7_79s_0` (round 26). The route ends on the D7 triforce since
-  round 26: round 25's full route is `--stop-at step:209` (or the yardstick's milestone `full→post-d5`).
-  The five stretches (`d3-approach` after Dungeon 1, `d4-island` in Dungeon 4, `coast-heart`, `lake-3e`, `mountain`
-  on the leg) follow the run-time switch: `--clips
+  Dungeon 7) `--from 0_0bc_0`; Dungeon 7 `--from 7_79s_0` (round 26); after Dungeon 7 (the leg to the magic sword,
+  `post-d7`) `--from 0_42c_0`; Dungeon 6 `--from 6_79s_0` (round 27). The route ends on the D6 triforce since
+  round 27: round 26's full route is `--stop-at step:248` (or the yardstick's milestone `full→post-d7`), round 25's
+  `--stop-at step:209` (`full→post-d5`).
+  The seven stretches (`d3-approach` after Dungeon 1, `d4-island` in Dungeon 4, `coast-heart`, `lake-3e`, `mountain`
+  on the leg to Dungeon 5, `dock-44` on the leg to Dungeon 7, `woods` on the leg to the magic sword) follow the
+  run-time switch: `--clips
   on|off` measures each way (`--clips-off-from ROOM|step:N` flips it mid-run). `--from`/`--stop-at` are checked
   before any run
   (`--stop-at` must be a route room after the start step on the way the run plays, or `step:N`, a later route step,

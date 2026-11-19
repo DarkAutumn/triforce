@@ -194,7 +194,8 @@ route step wants it) and in the objective (targets, outcomes).
 - **States and segments.** The entry side `r` names a state entered by the whirlwind (`0_45r_<chain>`,
   `entry_states.ENTRY_SIDES`, `StateName`). The stretch is part of `d2first` (decisions 2026-11-17: the scouting
   route `d7` was merged before any state was built), so its segments are two more of `eval_batch.SEGMENTS`:
-  `post-d5` from `0_0bc_0` (arrival: 7:0x79) and `d7` from `7_79s_0` (the D7 triforce, the route's end); `d5` arrives
+  `post-d5` from `0_0bc_0` (arrival: 7:0x79) and `d7` from `7_79s_0` (the D7 triforce; arrival 0:0x42 entered after
+  7:0x2b since round 27 runs on); `d5` arrives
   at 0:0x0b entered after 5:0x14, and a run of round 25's full route is `--stop-at step:209`. Room-stats has the
   scopes `to-d7` and `d7`. The start states of steps 209-247 (114: 38 a chain) come from
   `scripts/experiments/r26_d7_states.py sources` (the D5 triforce-room states with the bombs a run brings: 3, 4
@@ -208,6 +209,61 @@ route step wants it) and in the objective (targets, outcomes).
 - **Walked** (`crates/zelda/tests/d7.rs`, from `5_14s_0`, monsters removed): every step and its rule asserted, to the
   D7 triforce; beside it a wrong ware is `missed`, the rupee top-up, the whirlwind mask for seven counter and piece
   cases, the Armos from either side.
+
+### The magic sword and Dungeon 6 (round 27; `docs/routes/d6.md` §14; steps 248-280 of `d2first`)
+
+The same rule as for the leg to Dungeon 7: no macros. The gravestone, the sword, the doorways and Gohma's arrow are
+played by MOVE, BOMB and ARROW; what is new lives in the objective (targets, outcomes), in the mask, and in where a
+MOVE ends.
+
+- **Route** (routes.yaml): steps 248-280 of `d2first`, which ends on the D6 triforce (built as the scouting route
+  `d6` = `{extends: d2first}`, merged in round 27; decisions 2026-11-19; segments `post-d7` from `0_42c_0`, arrival
+  6:0x79, and `d6` from `6_79s_0`, the route's end). The steps (the stretch `woods`: the wrap exit out of
+  0x51 into 0x50, or 0x51 S, the Lost Woods by `exit: maze`, 0x60, 0x50 from S; the graveyard; 0x21 and its cave;
+  0x31, 0x32, 0x22; Dungeon 6's sixteen steps). `waypoint: sword` on the magic sword's cave step
+  (`objectives::WAYPOINT_SWORD`): done once Link holds the cave's sword, `missed` on leaving the overworld room
+  without it or on standing in the cave with fewer heart containers than `SWORD_UPGRADES` asks (the old man refuses
+  under 12). `GameCompletion::sword_target` (the sword milestone that leads a Link who may take a better sword to its
+  cave from anywhere) keeps to sword caves the route enters by a step without a waypoint (`sword_caves`: the wood and
+  white swords); a waypoint cave is a stop in route order, and a sword cave the route never enters is no target.
+- **The pushed gravestone** (`game_map::Secret::Push(tile)`, game.yaml `entrance: {how: push, tile}` in a room with a
+  `cave` exit: 0:0x21). `GameCompletion::cave_tiles`: the stairs once they show, before that Link's tile two rows
+  under the stone. `GameView::is_secret_push_direction(N)` (the stone's four tiles `$BC`-`$BF` still there, Link on
+  the grid point under it on its column) makes the mask offer MOVE N there. `Executor::run_timed` holds the press as
+  for a push block while the stone slides (`GameView::secret_push_sliding`: tile object `$65` in slot `$0B` off its
+  square) and **ends the MOVE when Link stands on the uncovered stairs square** (a MOVE N from the stairs presses
+  nothing either): two frames later the game takes him down. The stairs are not kept by the game (the stone is back
+  on every entry, room flag `$20` notwithstanding), and nothing here remembers them.
+- **Where a MOVE ends without another frame of its direction** (`Executor::run_timed`, before every frame of a MOVE):
+  (1) on an overworld grid point whose next tiles in that direction are gravestone tiles (`game::is_gravestone_tile`;
+  one frame of pressing there releases a flying Ghini, asm:Spawn_CheckTouchedArmosOrGravestone; the secret stone
+  from below is the one exception, on the action's first frame); (2) on the stone's stairs; (3) at the mouth of a
+  dungeon doorway the session vetoes (`Executor::vetoed_doorways`, `game::at_doorway_mouth`: at the room's bound on
+  the doorway's line, on a grid point, not in a doorway). The interrupt is `Wall`. None of the three can happen in a
+  room of `d2first` before step 248 (no gravestone tiles, no Push secret, no `keep_out` exit).
+- **Masks** (`Session::compute_mask`; the env sets both every step in `update_disabled_kinds`, training and chains):
+  `set_vetoed_doorways(objectives::doorways_kept_out(map, state, objective))`: game.yaml exits with `keep_out: true`
+  (6:0x28 N into Gleeok's room, 6:0x29 N, a key door that takes a key on one frame of pressing, 6:0x2c S into a room
+  of five Wizzrobes that shuts) whose room the objective neither leaves toward nor counts as a retreat: no MOVE into
+  them from the mouth. `set_arrow_facings(GameCompletion::arrow_facings(state))`: N while a Gohma lives
+  (`objectives::gohma`), None elsewhere; the family switch (`items.arrows`, on for boss-gohma only) and the rupee
+  reserve apply as before. Which frame to shoot on is the model's (the eye's state and Gohma's offset are schema 6
+  columns); a miss costs its rupee.
+- **Gohma's target** (`objectives::gohma_stand`, used by `dungeon_room_objective`'s fight): the tile on the row Y
+  `$AD` that holds X = Gohma's X − 3, every X of which is inside the walked kill window (Link's X − Gohma's X in
+  [−10, +5]); it follows Gohma. After the kill the heart container and the N shutter by the room's `treasure` rule.
+- **Data** (game.yaml): 0:0x21's `cave` exit, its cave room with `treasure: magic-sword`, and `path_costs` (out of
+  the cave by row Y `$7D` and column X `$20`: the room's Ghini is made under the exit spot); 6:0x28
+  `requires_bombs` (BOMB for the `required` wizzrobe family only in reach of its E wall); 6:0x1c
+  `requires_rupees: 2` (`cheats::rupee_need`: in a dungeon room the need lasts while its Gohma lives). Reserves
+  (routes.yaml): bombs 2 from 0x42, 1 from 6:0x29; rupees 2, 1 from 6:0x1c.
+- **Families**: new `ow-ghini` (the graveyard and the sword cave), `wizzrobe` (6:0x78, 0x28, 0x29, 0x2c, 0x38,
+  0x3a), `boss-gohma` (6:0x1c), with start states since the states step (round27.md §5-6); the
+  stretch's other rooms joined ow-moblin, ow-lynel, stalfos-keese-gel, zol, trap-room, vire, like-like and
+  equipment-room.
+- **Walked** (`crates/zelda/tests/d6.rs`, from `7_2bw_0`, monsters removed but Gohma): to the D6 triforce by the
+  objective and the masks, each step's rule asserted; beside it the plain way of `woods`, the cave's refusal, a
+  gravestone never pressed, the three doorways.
 
 ### Randomness at a start (`crates/zelda/src/rng.rs`, `room_entry.rs`; round 22)
 
@@ -802,9 +858,13 @@ off, the full route's with the segments' (each arrival bin's own transitions mix
 that assumes the damage a room deals does not depend on the hearts brought, a Kaplan-Meier estimate over the step's
 visits; backwards from each triforce; made non-decreasing in hearts); refit it after a round that changes the team
 or the route. The table names each step's room, entry, exit and visit, and a family that reads it refuses to load
-when they no longer match the route (`GameData::check_heart_values`); a family that doesn't read it ignores it. The
-terms: `exit: true` makes the success terminal's health part V(next step, hearts out) / V(next step, max hearts)
-instead of hp/max_hp (still weighted by w); `potential: S` pays S × (V(step, after) − V(step, before)) for every
+when they no longer match the route the table names (`GameData::check_heart_values`); a family that doesn't read it
+ignores it. A table prices its own route and every route whose steps are its first ones (`HeartValues::prices`;
+round 27: a table fitted on a scouting route that extends `d2first` prices both, and its rows 0-247 are the
+`d2first` fit's; since `d6` was merged the table is `d2first`'s, 281 rows); on a route it does not price the family
+is paid the plain health reward. The terms: `exit: true` makes the success terminal's health part V(next step,
+hearts out) / V(next step, max hearts) instead of hp/max_hp (still weighted by w); `potential: S` pays S ×
+(V(step, after) − V(step, before)) for every
 change of hearts in a room (a hit or a pickup; not the triforce's refill or a heart container) at the room's route
 step, as `reward-heart-value` / `penalty-heart-value`, beside the flat `penalty-lost-health` /
 `reward-gained-health`; `low_health: F` adds F × (1 − hearts after / max) × the step's `penalty-lost-health` to the
@@ -1264,7 +1324,7 @@ every step, so following an enemy that moves away pays again, and knockback rese
   `--parallel` envs, chains and the report alone. `--chain` takes everything `eval-chain` does but `--append`
   (its output is written as `<output>.tmp` and moved into place when it succeeded; a segment start without
   `--stop-at` also counts arrivals at the next segment's start room); `--evaluate` everything `evaluate` does.
-  `--chains TAG` is `r56_chains.sh`: the twelve segments into `target/r56-chains/<TAG>-<segment>.jsonl` (+ `.log`),
+  `--chains TAG` is `r56_chains.sh`: the fourteen segments into `target/r56-chains/<TAG>-<segment>.jsonl` (+ `.log`),
   then the report entry (`scripts/yardstick.py report`, `triforce room-stats TAG`); `--families` the evaluation of
   each family's promoted (or `--run-id`) run in each of `--acts` (`model` or act mode spellings; `--clips` for
   every one; `--output-dir DIR` writes `DIR/<family>-<act>[-clips<mode>].json` instead of into the run dir). A

@@ -2524,6 +2524,45 @@ no leftover 'in case the old version of the code' is running."
 - **Rule from here:** a new worktree branches from a branch that has this commit; a branch from before it is
   merged with `main` before anything is trained or evaluated in its worktree.
 
+## 2026-11-17 — Round 27's working answers: the magic sword and Dungeon 6 (the lead; Lee may overrule any of them)
+
+`docs/routes/d6-walks.md` §10 ends with nine questions that are Lee's. Round 27's route vocabulary (the scouting
+route `d6`, `docs/routes/d6.md` §14) had to be built before he answered, so the lead gave each a **working answer**.
+They are not Lee's decisions: each is the cheapest thing to undo that the walks support, and each names what
+changes if he says otherwise.
+
+1. **0x38 and 0x3a, and the 30% bar.** Keep the aim (a first team at about 30% on its segment, decision 2 of Nov
+   16) and report honestly. The walks' best plays of the two rooms multiply to 20% from full hearts before any other
+   room is counted, and the stretch's survival budget does not close (`docs/experiments/round27.md` §3): if the
+   first trained team stays under the bar, the report says so with the rooms' numbers, and the bar is Lee's to move.
+2. **Hidden positions for Red Wizzrobes.** The wizzrobe family trains on `obs.hidden_positions: ram` (today's
+   default). The walk shows `ram`, `last_seen` and `zero` tell a model the same about where a Red will appear
+   (nothing: the spot is drawn on the frame it starts to fade in). The question stays open for Ganon, whose hidden
+   position is live in RAM.
+3. **The phase counter.** `phase` and `phase_time` stay (schema 6): a Red's frames to its shot are what a player
+   reads from the fade. Removing them would be a second model-breaking change, which Lee ruled out.
+4. **Bombs in Dungeon 6.** `required` at 0x28's door spot (the room is `requires_bombs`; BOMB only in reach of its
+   E wall) and `tenth` everywhere else for the wizzrobe family; no counted cheats for bombs as weapons. vire keeps
+   `free`, held by the route's reserve (2 until 0x28, 1 after: Link holds exactly the reserve, so only a dropped
+   bomb is free). If Lee prefers `free` with counted cheats, it is one line of the family's yaml.
+5. **The doorways into 0x18 and 0x3c, and 0x29's key door.** Masked: game.yaml `keep_out: true` on 6:0x28 N, 6:0x29
+   N and 6:0x2c S; no MOVE into them is offered while the route does not leave through them, and a MOVE toward one
+   ends at its mouth. By the precedent that a mask offers only what the route step uses (the BOMB mask of `required`
+   families). Only doorways game.yaml names are masked: wrong exits elsewhere stay endings.
+6. **Rupees and Gohma's arrow.** ARROW is offered in Gohma's room facing N while Link holds more rupees than the
+   reserve (1 there), **not** only when the shot would kill: a miss costs a rupee, and the model learns the eye's
+   window from schema 6's columns. Runs arrive with 28-40 rupees; a purse at or under the reserve is topped up to 2
+   while Gohma lives (cheated and counted). The aimed mask (a miss impossible) remains the alternative if a trained
+   boss-gohma wastes the purse.
+7. **The gravestone.** Pushed from below (the walk: 40 of 40 at 0.07 hearts, no flying Ghini; the draft said from
+   above), and Link stops on the stairs square. The cave's refusal under 12 containers ends the run as `missed`:
+   on this route Link has 12 after Dungeon 7, and a run that went on with the white sword has no measurable chance
+   in 0x38 and 0x3a.
+8. **The graveyard's family.** `ow-ghini`, its own (families are by enemy), initialised from ow-moblin's promoted
+   run, which crossed all four rooms 100% zero-shot.
+9. **ow-lynel's 0x50.** Retrained for the corridor N from both entries (the wrap's E and the plain way's S), with
+   0x60 E → N, 0x32 and 0x22; the clip way keeps its own 0x50 step. Neither way is played today (0 of 40).
+
 ## 2026-11-17 — The leg to Dungeon 7 and Dungeon 7 are `d2first` (round 26)
 
 Round 26 first carried the stretch as a scouting route `d7` (`{extends: d2first}`, steps 209-247), as round 24 had
@@ -2717,3 +2756,66 @@ MINOR +1: the route completes Dungeon 7, from its entrance in 40.0% of 1000 runs
 above the working rate the owner set for a first team (about 30%, decisions 2026-11-16). COMPAT 0, REV 0: nothing a
 loaded model reads changed since 1.5.1.0, so the 1.5.1 runs are stamped 1.6.0.0 (`triforce stamp`), not converted.
 The Cargo workspace is 1.6.0.
+
+## 2026-11-19 — No potions, no CONTINUE (Lee)
+
+Asked what closes the survival budget of the last stretches (Dungeon 9's rooms cost 18.6 hearts against 15
+containers in the second team's chain, with no refill but drops; arriving with 12 hearts instead of 15 cuts the share
+of runs that end the game from 14.3% to 3.9%), with the potion and the game's CONTINUE as the two route-level
+answers. Lee: "We aren't doing potions or continues, that's the call."
+
+- A run is one life from its start to the ending. A death ends it; CONTINUE is not modelled, measured or trained.
+- No potion is bought or taken: 0x47's take-any stays the heart container, no medicine shop joins the route.
+- The budget is closed by play: hearts carried into the dear rooms (heart value, starts at the hearts runs really
+  bring), block clips where one exists, drops, and the planner as a teacher (it wins 73% of Dungeon 9 and 69% of
+  Dungeon 6 with the same inputs, by losing about half the hearts).
+- The other open items (Dungeon 2's loss with the Dungeon 7 Goriya, Dungeon 8's landing, the leg's hearts, a complete
+  run from power on) are the lead's to schedule.
+
+## 2026-11-19 — The magic sword and Dungeon 6 are `d2first` (round 27)
+
+Round 27 carried the stretch as the scouting route `d6` (`{extends: d2first}`, steps 248-280) while its states,
+families and first team were built; with a team over the working rate on Dungeon 6 it was merged into the trained
+route, as round 26 merged `d7`.
+
+- **`d2first` has 281 steps** and ends on taking the D6 triforce in 6:0x0c (steps 0-247 unchanged: the game start to
+  the D7 triforce; 248-280 the leg to the magic sword and Dungeon 6). The route `d6` is gone; the draft
+  `first-quest` starts at Dungeon 6's exit.
+- **Comparing with round 26:** its full route is `--stop-at step:248` or the yardstick's milestone `full→post-d7`;
+  the segment `d7` arrives at 0:0x42 entered after 7:0x2b. The new segments are `post-d7` (from `0_42c_0`) and `d6`
+  (from `6_79s_0`).
+- **`heart_value.json`** is refit under `d2first` from the same 26 chain files; the table came out byte-identical
+  to the one composed from `d2first`'s rows 0-247 and `d6`'s 248-280 (round27.md §13.2).
+
+## 2026-11-19 — One team from two lanes; the landing held for ow-lynel, then landed (round 27)
+
+- **One team:** no family changed on both `main` (round 26) and the Dungeon 6 lane from different bases, so each
+  family takes the side that changed it: wizzrobe `r80-wplan-s78`, ow-ghini `r77-ghini`, boss-gohma `r77-gohma` and
+  `r77-b` for ow-lynel, ow-moblin, like-like, stalfos-keese-gel, trap-room, vire and zol from the lane; goriya
+  `r76-goriya4-s78`, ow-zora `r76-zora-arrows`, wallmaster `r76-wall-1`, dodongo-crossing `r76-c` and
+  equipment-room `r76-c` from `main` (equipment-room also plays the tunnel 6:0x08: 99.9% against the lane's
+  `r75-f-c` 99.5% of 2700 single-room episodes). Round27.md §14.1.
+- **Measured** (`r77-1k`, round27.md §14.2): `d6` 30.0%, `post-d7` 14.4%; every earlier segment within noise of
+  `r76-1k` but after Dungeon 2, 90.1% against 95.7% (−5.6 ± 1.2), lost to ow-lynel `r77-b` in 0:0x0a. On the full
+  route (300 runs, the same seeds) that is the D5 triforce 14.3% against 27.0% (−12.7 ± 3.3).
+- **Held** (the lead, Nov 18): round 26 landed with Dungeon 2's goriya loss, and this stretch was to land the same
+  way, but halving the runs that reach the D5 triforce is not a price for a stretch the full route finishes in 1 of
+  300, and the owner watches runs from the start. `main`'s ow-lynel `r74-lynel` plays 0x0a and cannot play the leg's
+  0x50, the lane's the other way round, so one joint continuation trains both. It lands when the stretches ow-lynel
+  plays are measured again (after Dungeon 2 and the leg to Dungeon 5 paired with `r76-1k`, `post-d7`, the full
+  route at 1000 runs paired with `r76-1k-full`) and the full route's D5 and D7 triforce rates are within noise of
+  `main`'s.
+- **Landed** (Nov 19) with the joint continuation `r27l-lynel-s81` (from `r79t5-lynel`, 0x0a's harvested handoffs at
+  `harvested_fraction: 0.2` and `r74-lynel`'s clean 0x0a runs as demonstrations; round27.md §14.4), stamped 1.7.0.0.
+  `r77b-1k`: after Dungeon 2 94.0% (−1.7 ± 1.0 against `r76-1k`), the leg to Dungeon 5 1000 of 1000, `post-d7` 99.7%
+  to Dungeon 6 and 12.9% to its triforce; the full route of 1000 runs, paired with `r76-1k-full`, the D5 triforce
+  23.3% against 22.4% (+0.9 ± 1.9) and the D7 triforce 6.1% against 6.7% (−0.6 ± 1.1): within noise, so the gate
+  is met. The D6 triforce 1.1% from the start. The run's training-only yaml and script changes stay on the ow-lynel
+  lane's branch for the later integration.
+
+## 2026-11-19 — 1.7.0.0: seven dungeons (round 27)
+
+MINOR +1: the route completes Dungeon 6, from its entrance in 30.0% of 1000 runs with the models alone (`r77-1k-d6`),
+the working rate the owner set for a first team (about 30%, decisions 2026-11-16). COMPAT 0, REV 0: nothing a
+loaded model reads changed since 1.5.1.0, so the 1.6.0 runs are stamped 1.7.0.0 (`triforce stamp`), not converted.
+The Cargo workspace is 1.7.0.
