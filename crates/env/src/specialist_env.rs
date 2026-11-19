@@ -637,7 +637,28 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         };
         let machine = self.store.load(&name)?;
         // A staged start (training only): the kills banked for the start's pending dungeon room, before its entry.
-        let banked_kills = self.draw_banked_kills();
+        // Before them (round 29) the kills the route's earlier visit left in a room it comes back to (routes.yaml
+        // `banked_kills`, by the start state's name): the game keeps those, the fresh-room write would undo them.
+        // Where the stretch's two ways keep different kills there (9:0x07 out of the ring cellar: the clip way left it
+        // full), the switch is decided here, before the load (a curriculum start keeps it on, as below).
+        let mut banked_kills = self.draw_banked_kills();
+        let mut early_clips = None;
+        if self.curriculum_tag.is_none()
+            && let Some(named) = crate::start_states::StateName::parse(&name)
+        {
+            let (map, route) = (&self.data.map, self.config.route.as_deref());
+            let (at, entry, visit) = (named.location, Some(named.entry), Some(named.visit));
+            let clips = if zelda::objectives::banked_kills_follow_clips(map, at, entry, visit, route) {
+                let on = self.clips_plan.unwrap_or_else(|| self.config.clips.draw(&mut self.rng));
+                early_clips = Some(on);
+                on
+            } else {
+                true
+            };
+            if let Some(kills) = zelda::objectives::start_banked_kills(map, at, entry, visit, route, clips) {
+                banked_kills.insert(0, ((at.level, at.value), kills));
+            }
+        }
         let opts = LoadOptions {
             randomize_rng: true,
             fresh_room: self.config.fresh_rooms,
@@ -686,7 +707,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let route = self.config.route.as_deref();
         let fixed = start_clips(&self.data.map, state.full_location(), entry, visit, route, &state);
         self.clips_fixed = fixed;
-        self.clips_allowed = match fixed.or(self.clips_plan) {
+        self.clips_allowed = match fixed.or(self.clips_plan).or(early_clips) {
             Some(on) => on,
             None if self.curriculum_tag.is_some() => true,
             None => self.config.clips.draw(&mut self.rng),
@@ -773,17 +794,26 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
     fn update_disabled_kinds(&mut self, objective: &zelda::objectives::Objective) {
         let reserve = self.objectives.as_ref().map_or(0, GameCompletion::bomb_reserve);
         let rupees = self.objectives.as_ref().map_or(0, GameCompletion::rupee_reserve);
-        let kinds = self.config.items.disabled_kinds(&self.data.map, self.session.state(), reserve, rupees);
+        // Round 28: a route step may name its own bomb mode (8:0x6e, crossed by the mask of `required`).
+        let step_bombs = self.objectives.as_ref().and_then(|gc| gc.step_bombs(self.session.state()));
+        let items = self.config.items.on_step(step_bombs);
+        let mut kinds = items.disabled_kinds(&self.data.map, self.session.state(), reserve, rupees);
+        // Round 29: a route step may put the sword away (`sword: false`, 9:0x06's old man).
+        if self.objectives.as_ref().is_some_and(|gc| !gc.step_sword(self.session.state())) {
+            kinds.extend([zelda::ActionKind::Sword, zelda::ActionKind::Beams]);
+        }
         self.session.set_disabled_kinds(&kinds);
         let granted = self.cheats.granted(CheatItem::Bombs);
-        let targets =
-            self.config.items.bomb_targets(&self.data.map, self.session.state(), Some(objective), reserve, granted);
+        let targets = items.bomb_targets(&self.data.map, self.session.state(), Some(objective), reserve, granted);
         self.session.set_bomb_targets(targets.as_deref());
         let facings = self.objectives.as_ref().map(|gc| gc.recorder_facings(self.session.state()));
         self.session.set_recorder_facings(facings);
         // Round 27: ARROW's facings by the route (N under a Gohma) and the doorways MOVE keeps out of.
         let arrows = self.objectives.as_ref().and_then(|gc| gc.arrow_facings(self.session.state()));
         self.session.set_arrow_facings(arrows);
+        // Round 28: CANDLE's facings by the route (on the overworld only at the tree a step burns).
+        let candle = self.objectives.as_ref().and_then(|gc| gc.candle_facings(self.session.state()));
+        self.session.set_candle_facings(candle);
         let doorways = zelda::objectives::doorways_kept_out(&self.data.map, self.session.state(), objective);
         self.session.set_vetoed_doorways(doorways);
         self.session.set_clips(self.config.clips.enabled);

@@ -1049,6 +1049,32 @@ fn timeout_catches_stuck_link_and_rooms_without_progress() {
     assert_eq!((ending.as_deref(), n), (Some(NO_PROGRESS), 2001));
 }
 
+/// Round 28: decisions made or ended while a Like-Like holds Link (`IsLinkParalyzed` `$512`) are not counted toward
+/// the position limit (he cannot move until it dies): a hold of any length is not `stuck`, the count from before the
+/// hold is kept (not begun anew), and standing still after it counts on.
+#[test]
+fn a_hold_does_not_count_toward_stuck() {
+    let base = Ram::new();
+    let mut held = base.clone();
+    held.0[0x512] = 1;
+    let (still, caught, holding, freed) =
+        (step(&base, &base, "WAIT 8"), step(&base, &held, "WAIT 8"), step(&held, &held, "SWORD N"), step(&held, &base, "SWORD N"));
+    let mut c = conditions(&[EXIT_CORRECT], false, None);
+    for _ in 0..30 {
+        assert_eq!(ends(&mut c, &still, &[EAST], 0), None);
+    }
+    assert_eq!(ends(&mut c, &caught, &[EAST], 0), None);
+    for _ in 0..500 {
+        assert_eq!(ends(&mut c, &holding, &[EAST], 0), None);
+    }
+    assert_eq!(ends(&mut c, &freed, &[EAST], 0), None);
+    // 30 counted before the hold: the 20th still decision after it is the 50th.
+    for _ in 1..20 {
+        assert_eq!(ends(&mut c, &still, &[EAST], 0), None);
+    }
+    assert_eq!(ends(&mut c, &still, &[EAST], 0).as_deref(), Some(STUCK));
+}
+
 /// F078: the no-new-room limit follows the specialist's max_steps: with max_steps 3000 a one_room episode moving
 /// in its room has no ending through step 3000 (the env's `max-steps` truncation comes first).
 #[test]
@@ -1249,8 +1275,9 @@ fn heart_value_terms() {
 }
 
 /// The shipped table matches the route it names; an edited route is refused by the families that read it, and the
-/// curve interpolates between half hearts.  Round 27: `d2first` runs to the D6 triforce, and Dungeon 7's and
-/// Dungeon 6's steps have curves (round 26's and round 27's chains).
+/// curve interpolates between half hearts.  Dungeon 7's and Dungeon 6's steps have curves (round 26's and round 27's
+/// chains), Dungeon 8's (round 28's) and level 9's (round 29's); since 1.9.0.0 `d2first` runs to the end of the game
+/// and the table is its own, 358 rows.
 #[test]
 fn heart_value_table_checks_the_route() {
     let data = common::game_data();
@@ -1264,7 +1291,7 @@ fn heart_value_table_checks_the_route() {
     let err = values.check(&moved, visits).unwrap_err().0;
     assert!(err.contains("step 64") && err.contains("refit"), "{err}");
     assert!(values.check(&steps[1..], &visits[1..]).is_err());
-    assert!(values.check(&steps[..248], &visits[..248]).is_err(), "fewer steps");
+    assert!(values.check(&steps[..297], &visits[..297]).is_err(), "fewer steps");
     assert_eq!(values.routes, ["d2first"]);
     let curve = values.curve(Some(64), true).unwrap();
     assert!(approx(curve.at(0.75), (curve.values[1] + curve.values[2]) / 2.0));
@@ -1273,9 +1300,12 @@ fn heart_value_table_checks_the_route() {
     // Steps on one way only have no curve on the other (0x31 E -> N is the clip way's).
     let clip_only = steps.iter().position(|s| s.way == Some(zelda::game_map::Way::Clips)).unwrap();
     assert!(values.curve(Some(clip_only), false).is_none() && values.curve(Some(clip_only), true).is_some());
-    // Dungeon 7's 0x1b (step 240) and Dungeon 6's 0x38 (step 270) are priced.
-    assert_eq!((values.steps[240].room.as_str(), values.steps[270].room.as_str()), ("7:0x1b", "6:0x38"));
-    assert!([240, 270].iter().all(|&k| values.curve(Some(k), true).is_some_and(|c| c.top() > c.at(6.0))));
+    // Dungeon 7's 0x1b from W (step 240), Dungeon 6's 0x38 (step 270), Dungeon 8's 0x3e (step 291) and level 9's
+    // 0x10 (step 340, the silver arrow's Wizzrobes) are priced.
+    for (k, room) in [(240, "7:0x1b"), (270, "6:0x38"), (291, "8:0x3e"), (340, "9:0x10")] {
+        assert_eq!(values.steps[k].room, room);
+        assert!(values.curve(Some(k), true).is_some_and(|c| c.top() > c.at(6.0)), "{room}");
+    }
     let mut config = heart_config(true, 0.0, 0.0);
     data.check_heart_values(&config).unwrap();
     assert!(data.heart_values_for(&config, "d2first").is_some());
