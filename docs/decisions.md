@@ -2524,45 +2524,6 @@ no leftover 'in case the old version of the code' is running."
 - **Rule from here:** a new worktree branches from a branch that has this commit; a branch from before it is
   merged with `main` before anything is trained or evaluated in its worktree.
 
-## 2026-11-17 — Round 27's working answers: the magic sword and Dungeon 6 (the lead; Lee may overrule any of them)
-
-`docs/routes/d6-walks.md` §10 ends with nine questions that are Lee's. Round 27's route vocabulary (the scouting
-route `d6`, `docs/routes/d6.md` §14) had to be built before he answered, so the lead gave each a **working answer**.
-They are not Lee's decisions: each is the cheapest thing to undo that the walks support, and each names what
-changes if he says otherwise.
-
-1. **0x38 and 0x3a, and the 30% bar.** Keep the aim (a first team at about 30% on its segment, decision 2 of Nov
-   16) and report honestly. The walks' best plays of the two rooms multiply to 20% from full hearts before any other
-   room is counted, and the stretch's survival budget does not close (`docs/experiments/round27.md` §3): if the
-   first trained team stays under the bar, the report says so with the rooms' numbers, and the bar is Lee's to move.
-2. **Hidden positions for Red Wizzrobes.** The wizzrobe family trains on `obs.hidden_positions: ram` (today's
-   default). The walk shows `ram`, `last_seen` and `zero` tell a model the same about where a Red will appear
-   (nothing: the spot is drawn on the frame it starts to fade in). The question stays open for Ganon, whose hidden
-   position is live in RAM.
-3. **The phase counter.** `phase` and `phase_time` stay (schema 6): a Red's frames to its shot are what a player
-   reads from the fade. Removing them would be a second model-breaking change, which Lee ruled out.
-4. **Bombs in Dungeon 6.** `required` at 0x28's door spot (the room is `requires_bombs`; BOMB only in reach of its
-   E wall) and `tenth` everywhere else for the wizzrobe family; no counted cheats for bombs as weapons. vire keeps
-   `free`, held by the route's reserve (2 until 0x28, 1 after: Link holds exactly the reserve, so only a dropped
-   bomb is free). If Lee prefers `free` with counted cheats, it is one line of the family's yaml.
-5. **The doorways into 0x18 and 0x3c, and 0x29's key door.** Masked: game.yaml `keep_out: true` on 6:0x28 N, 6:0x29
-   N and 6:0x2c S; no MOVE into them is offered while the route does not leave through them, and a MOVE toward one
-   ends at its mouth. By the precedent that a mask offers only what the route step uses (the BOMB mask of `required`
-   families). Only doorways game.yaml names are masked: wrong exits elsewhere stay endings.
-6. **Rupees and Gohma's arrow.** ARROW is offered in Gohma's room facing N while Link holds more rupees than the
-   reserve (1 there), **not** only when the shot would kill: a miss costs a rupee, and the model learns the eye's
-   window from schema 6's columns. Runs arrive with 28-40 rupees; a purse at or under the reserve is topped up to 2
-   while Gohma lives (cheated and counted). The aimed mask (a miss impossible) remains the alternative if a trained
-   boss-gohma wastes the purse.
-7. **The gravestone.** Pushed from below (the walk: 40 of 40 at 0.07 hearts, no flying Ghini; the draft said from
-   above), and Link stops on the stairs square. The cave's refusal under 12 containers ends the run as `missed`:
-   on this route Link has 12 after Dungeon 7, and a run that went on with the white sword has no measurable chance
-   in 0x38 and 0x3a.
-8. **The graveyard's family.** `ow-ghini`, its own (families are by enemy), initialised from ow-moblin's promoted
-   run, which crossed all four rooms 100% zero-shot.
-9. **ow-lynel's 0x50.** Retrained for the corridor N from both entries (the wrap's E and the plain way's S), with
-   0x60 E → N, 0x32 and 0x22; the clip way keeps its own 0x50 step. Neither way is played today (0 of 40).
-
 ## 2026-11-17 — The leg to Dungeon 7 and Dungeon 7 are `d2first` (round 26)
 
 Round 26 first carried the stretch as a scouting route `d7` (`{extends: d2first}`, steps 209-247), as round 24 had
@@ -2661,6 +2622,178 @@ next (3.9 bombs a visit of 7:0x19 with none of its own); darknut did the same in
 - **Left as it is:** F173; `cheats::bomb_need` (a room keeps its need while any of its bomb walls is shut, also one
   the route never opens: 7:0x69's W, 4:0x11's E and W; the bomb in hand is unusable and taken back on leaving).
 
+## 2026-11-17 — Round 27's working answers: the magic sword and Dungeon 6 (the lead; Lee may overrule any of them)
+
+`docs/routes/d6-walks.md` §10 ends with nine questions that are Lee's. Round 27's route vocabulary (the scouting
+route `d6`, `docs/routes/d6.md` §14) had to be built before he answered, so the lead gave each a **working answer**.
+They are not Lee's decisions: each is the cheapest thing to undo that the walks support, and each names what
+changes if he says otherwise.
+
+1. **0x38 and 0x3a, and the 30% bar.** Keep the aim (a first team at about 30% on its segment, decision 2 of Nov
+   16) and report honestly. The walks' best plays of the two rooms multiply to 20% from full hearts before any other
+   room is counted, and the stretch's survival budget does not close (`docs/experiments/round27.md` §3): if the
+   first trained team stays under the bar, the report says so with the rooms' numbers, and the bar is Lee's to move.
+2. **Hidden positions for Red Wizzrobes.** The wizzrobe family trains on `obs.hidden_positions: ram` (today's
+   default). The walk shows `ram`, `last_seen` and `zero` tell a model the same about where a Red will appear
+   (nothing: the spot is drawn on the frame it starts to fade in). The question stays open for Ganon, whose hidden
+   position is live in RAM.
+3. **The phase counter.** `phase` and `phase_time` stay (schema 6): a Red's frames to its shot are what a player
+   reads from the fade. Removing them would be a second model-breaking change, which Lee ruled out.
+4. **Bombs in Dungeon 6.** `required` at 0x28's door spot (the room is `requires_bombs`; BOMB only in reach of its
+   E wall) and `tenth` everywhere else for the wizzrobe family; no counted cheats for bombs as weapons. vire keeps
+   `free`, held by the route's reserve (2 until 0x28, 1 after: Link holds exactly the reserve, so only a dropped
+   bomb is free). If Lee prefers `free` with counted cheats, it is one line of the family's yaml.
+5. **The doorways into 0x18 and 0x3c, and 0x29's key door.** Masked: game.yaml `keep_out: true` on 6:0x28 N, 6:0x29
+   N and 6:0x2c S; no MOVE into them is offered while the route does not leave through them, and a MOVE toward one
+   ends at its mouth. By the precedent that a mask offers only what the route step uses (the BOMB mask of `required`
+   families). Only doorways game.yaml names are masked: wrong exits elsewhere stay endings.
+6. **Rupees and Gohma's arrow.** ARROW is offered in Gohma's room facing N while Link holds more rupees than the
+   reserve (1 there), **not** only when the shot would kill: a miss costs a rupee, and the model learns the eye's
+   window from schema 6's columns. Runs arrive with 28-40 rupees; a purse at or under the reserve is topped up to 2
+   while Gohma lives (cheated and counted). The aimed mask (a miss impossible) remains the alternative if a trained
+   boss-gohma wastes the purse.
+7. **The gravestone.** Pushed from below (the walk: 40 of 40 at 0.07 hearts, no flying Ghini; the draft said from
+   above), and Link stops on the stairs square. The cave's refusal under 12 containers ends the run as `missed`:
+   on this route Link has 12 after Dungeon 7, and a run that went on with the white sword has no measurable chance
+   in 0x38 and 0x3a.
+8. **The graveyard's family.** `ow-ghini`, its own (families are by enemy), initialised from ow-moblin's promoted
+   run, which crossed all four rooms 100% zero-shot.
+9. **ow-lynel's 0x50.** Retrained for the corridor N from both entries (the wrap's E and the plain way's S), with
+   0x60 E → N, 0x32 and 0x22; the clip way keeps its own 0x50 step. Neither way is played today (0 of 40).
+
+## 2026-11-17 — Round 28's working answers: the leg to Dungeon 8 and Dungeon 8 (the lead; Lee may overrule any of them)
+
+`docs/routes/d8-walks.md` §10 ends with nine questions that are Lee's. Round 28's route vocabulary (the scouting
+route `d8`, `docs/routes/d8.md` §15) had to be built before he answered, so the lead gave each a **working answer**,
+as round 27 did. They are not Lee's decisions: each is the cheapest thing to undo that the walks support, and each
+names what changes if he says otherwise.
+
+1. **The leg.** Out of Dungeon 6 the recorder twice from the spot the game sets Link down on in 0x22 (the whirlwind
+   was built in round 26; the room's family, ow-lynel, gets `items: {recorder: true}`), then on foot: 0x3c S, 0x4c E,
+   0x4d S, 0x5d S by its right opening, 0x6d. Rooms go to families by enemy and were theirs already: 0x22 ow-lynel,
+   0x3c and 0x4c ow-octorok, 0x4d, 0x5d and 0x6d ow-moblin. The leg has no clip: `d8` has one way and no stretch.
+2. **The burned tree of 0:0x6d** is a secret kind, `burn` (game.yaml's `entrance: {how: burn}`, which nothing read):
+   the objective targets the stand tiles of the tree's row (the three E of it, facing W, which is where the route's
+   N entry comes down; the three W of it, facing E, for a Link who came by 0x5d's left opening), the model plays its
+   own `CANDLE` there, and the stairs are the target once they show. No macro. CANDLE is on for ow-moblin (`items:
+   {candle: true}`) and offered on the overworld only where a fire made on the spot burns the route's tree, toward
+   it, while it stands and no fire of Link's burns: never beside 0x4d's shop tree, two rooms before in the same
+   family. The plain way is the same step (clips change nothing here).
+3. **Dungeon 8's steps** are the draft's ten, checked against the walked trace: 0x7e N, 0x6e's N bomb wall, 0x5e
+   fought for its key and the N shutter, 0x4e's N key door, 0x3e fought for the E shutter, the one-way 0x3f to its
+   stairs, the tunnel 0x2f out by its left ladder (`exit: W`; the right one leads back into 0x3f), 0x4c with its
+   corner key and N bomb wall, Gleeok, the piece. Both keys are taken (0x5e's pays 0x4e's door, 0x4c's corner key
+   is Dungeon 9's third). game.yaml's wrong note on 0:0x5d ("only the right opening counts") is corrected in this
+   step: the file's bytes are in every run's data stamp, which is why the walk left it alone, and a vocabulary step
+   changes the file anyway.
+4. **Bombs.** BOMB in 0x6e and 0x4c only at their walls (both rooms `requires_bombs`, both played by the BOMB mask of
+   `required`). 0x3f's four bombs by Lee's rule for 7:0x1b (Nov 17: a room is fought for its bombs only at 4 bombs
+   or fewer, else crossed): `treasure: {if_bombs_below: 5}`. A run arrives there with 0 (one bomb in, 0x6e's wall),
+   so the fight is the usual case, and its bombs pay 0x4c's wall and 0:0x05's rock wall on the way to Dungeon 9; a
+   run that cannot win it and leaves by the stairs has 0x4c's bomb cheated and counted. Reserves: 1 to 0x6e's wall,
+   2 from 0x5e (the two walls still ahead), 1 after 0x4c's. `rupee_reserve: 8` from 8:0x4c: its arrows (the walk: 2.8
+   a crossing, 5 at most) are paid from what Link holds above 8 (runs arrive with 25-40), and 8 shots stay for
+   Ganon's silver arrow. The 8 is the lead's number, not a measured need.
+5. **Masks.** `keep_out: true` on 8:0x5e E and 8:0x4e W (key doors off the route: each takes a key on the first frame
+   of pressing into it). ARROW is on for 0x4c's family (`arrows: true` on pols-voice), **not** narrowed to "a Pols
+   Voice on Link's line": a miss costs a rupee and the model learns the line from the positions it sees, as with
+   Gohma's eye (round 27's answer 6). The aimed mask stays the alternative if a trained pols-voice wastes the purse.
+6. **Families, by enemy.** darknut: 0x5e and 0x3e (fought), and the two rooms that are only crossed, 0x4e and 0x3f
+   (a Blue and two Red Darknuts, three Gibdos, two Bubbles: half Darknuts, and today's darknut model is the one that
+   crosses 0x3f 40 of 40). pols-voice: 0x4c. boss-gleeok: the four-headed fight. **0x6e stays boss-manhandla** (a
+   Manhandla is in it) though it is crossed, not fought: a route step may now name its own bomb mode (`bombs:
+   required` on the step replaces the family's `items.bombs` there), which was the smallest mechanism that keeps the
+   room with its monster's family. If Lee would rather have it in a crossing family (trap-room and gibdo crossed it
+   60 of 60 zero-shot), it is the step's `specialist:` and one line of game.yaml. Fighting a Darknut room in parts is
+   dropped from the plan (the walk: no gain); `MAX_RETREATS` stays as it is.
+7. **The `stuck` rule against a hold** (found by the Dungeon 9 walk, needed from Dungeon 6 on: 6:0x38 and 0x3a hold
+   three Like-Likes each). A one-room episode ended `stuck` after 50 decisions in one place, and a Link held by a
+   Like-Like cannot move. Decisions made or ended while he is held (`IsLinkParalyzed` `$512`) no longer count toward
+   the 50; the count neither grows nor starts anew, and `max-steps` still ends a hold that never does. The rule lives
+   in the single-room env (`env::end_conditions`, the `Timeout` condition); a chain run has no such limit (it ends a
+   room by its step count or its family's no-progress limit), so chains play as before.
+8. **Demonstrations.** The walks' winning scripts are rules over the env's own actions in
+   `scripts/experiments/r28_demos.py` (one rule a room: the whirlwind, the tree, 0x5e, 0x3e, 0x4c, Gleeok), each with
+   the share of runs it wins through the env from staged states (`docs/experiments/round28.md` §5). They are for
+   `train --demos` beside the planner, not instead of it; which teacher a family gets is decided when it is trained.
+9. **Proof.** `crates/zelda/tests/d8.rs` walks the stretch by the objective and the masks from Dungeon 6's triforce
+   to Dungeon 8's, and the round 25 team plays 300 full-route `d2first` runs on the build before and after the
+   change, compared field by field (round28.md §4).
+
+Not answered here, still Lee's (round28.md §7): the bar for the stretch (the best plays leave about four hearts
+after Gleeok), and whether 0x5e and 0x3e are trained with hearts-at-exit priced above everything else.
+
+## 2026-11-17 — Round 29's working answers: the leg to Dungeon 9, Dungeon 9, Ganon and the end (the lead; Lee may overrule any of them)
+
+`docs/routes/d9-walks.md` ends with six questions and `docs/routes/d9-fights-walks.md` §9 with seven that are Lee's.
+Round 29's route vocabulary (the scouting route `d9`, `docs/routes/d9.md` §13) had to be built before he answered,
+so the lead gave each a **working answer**, as rounds 27 and 28 did. They are not Lee's decisions: each is the
+cheapest thing to undo that the walks support, and each names what changes if he says otherwise.
+
+1. **The red ring detour is taken.** On the crossings alone it loses 1.4 hearts and costs three bombs
+   (`d9-walks.md` §4); it pays through the fights: by the best play seen the fights cost 41 hearts without the ring
+   and 26 with it (`d9-fights-walks.md` §6). So `d9` has the detour's nine steps (0x26 E wall, 0x27 N wall, 0x17 N
+   wall, 0x07 emptied, cellar 0x00 with `waypoint: ring`, and back). Without the ring the route would be the same
+   steps less 321-328, and 0x16 left N on its first visit.
+2. **0x16's Patra is fought for its four bombs, after the ring** (step 329, the second visit, from S). On the first
+   visit (step 319, W to S) it is passed: `treasure: skip`. By rule the fight costs 8.65 hearts without the ring and
+   2.33 with it, so its place after the detour is the walk's.
+3. **Missing bombs are cheated and counted.** A run with no drops reaches 0:0x6d with none and meets five walls
+   before 0x16's four (the rock wall of 0:0x05, 9:0x65 N, 0x26 E, 0x27 N, 0x17 N): each is one bomb written and
+   counted in the run's ledger, by the standing rule (Lee, Nov 14: bombs only from rooms on the way and drops, else
+   cheated). `bomb_reserve` is the walls ahead before the next bombs (5 from 0x6d, one fewer after each; 4 again
+   from 0x06, down to 0 after 0x04's). A full bag out of Dungeon 8 is not made a goal of the earlier rounds.
+4. **9:0x14 is cleared** (`treasure: clear` on step 317): walking its spiral a Like-Like holds Link in 20 of 20
+   runs (4.4 hearts), killing what stands in the lane costs 0.05. The room's exit counts only when its five
+   Like-Likes are dead. The same key on 0x20's first visit (step 337): its five Wizzrobes are fought on arrival, so
+   the second visit finds the room empty and the block moves at once.
+5. **0x47's potion ends the step as `missed`.** The take-any cave's left ware takes the fifteenth heart container
+   for good; nothing masks the walk onto it. The step's `waypoint: heart` is satisfied by the container alone, and a
+   Link who leaves with the potion has missed it: the run ends there, as a refused sword cave does.
+6. **The silver arrow is a masked action, not a learned one.** ARROW is offered in Ganon's room only while he is
+   brown, only facing him, only from his row or column (Link's Y − his in 0..20, or Link's X − his in −3..17), and
+   never in Zelda's room. `requires_rupees: 1` in 9:0x42 while he lives (topped up to 1, cheated and counted, when
+   Link has none); `rupee_reserve: 1` through level 9. The walk: one arrow kills in 20 of 20, a wooden arrow or a
+   shot at the blue Ganon only burns the rupee the kill needs.
+7. **The walks' fighters are demonstrations.** `scripts/experiments/r29_demos.py` asks each of them once per
+   environment action and plays its choice by MOVE, WAIT, SWORD, BEAMS, BOMB, CANDLE, RECORDER and ARROW; the rows of
+   the runs that win are for `train --demos`, beside the planner, for the new families (lanmola, patra, ganon) and
+   the widened wizzrobe. The shares each rule wins through the env are in `docs/experiments/round29.md` §6. The
+   Patra rule kills the child in slot 3 first while the first pattern runs (the pattern then never changes): that
+   quirk is in the demonstrations and in no reward. The one-worm re-entry of 0x55 is not used (it is a wrong exit
+   and no cheaper).
+8. **The first frame of game mode `$13` is the route's last step**: 9:0x32 `exit: end`, the ending
+   `game-completed`, a chain run's success "the game ended in ...". The credits are not played.
+9. **Ganon's hidden position stays on `ram`** (`obs.hidden_positions`, the default; the ganon family names
+   nothing) **until Lee decides.** The walk's table, 20 runs each from 15 hearts
+   (`d9-fights-walks.md` §4.6):
+
+   | Eyes | no ring | red ring |
+   |---|---|---|
+   | `ram` (his true position every frame) | 20 of 20, 1.25 hearts lost | 20 of 20, 0.31 |
+   | the screen, "tells" (the last flash, a fireball's birth, the two jump spots) | 14 of 20, 6.25 | 20 of 20, 1.79 |
+   | the screen, "sweep" (no births) | 10 of 20, 10.1 | 20 of 20, 3.68 |
+
+   With `last_seen` or `zero` the fight objective's target, which follows his RAM position, would leak it through
+   the `target` input and would have to change with the key.
+10. **`keep_out` on 9:0x26 S and W** is the vocabulary step's own addition, beside the walk's 0x63 N and S: 0x26
+    is crossed twice with exactly the keys the route needs, and both are key doors off the way.
+11. **The block clips of the ring rooms are the clips way** (the lead's working answer to the owner's question 3,
+    round 29's states step; clips on is the owner's primary way): with the run-time clips switch on 0x55, 0x07, 0x20
+    (from N) and 0x03 are left by `CLIP` to their stairs with their monsters alive; 0x61 is fought (its clip and the
+    return past the live Patra cost 1.40 hearts against 0.63); every fight stays the clips-off way. Built as three
+    one-step stretches of `d9` (`ring-07`, `arrow-20`, `arrow-20n`: the return visits find 0x07 and 0x20 full on the
+    clip way, holding the kills of their fights on the plain way; 0x20's first visit is crossed, not emptied, with
+    clips), a stretch whose two ways leave a room by the same exit as different steps (`routes.yaml` header),
+    `clips: true` for wizzrobe, lanmola and like-like (half their episodes with CLIP masked, the standing rule; not
+    scoped to rooms, the owner's word: on the clip way the objective also takes a skip through 9:0x51's blocks and
+    out of 0x04's ring), and a start's kept kills that follow the switch (`objectives::start_banked_kills`; the env
+    decides the switch before loading such a state). If Lee says no, the stretches and the three `clips:` lines go.
+
+Not answered here, still Lee's (round29.md §8): the survival gap (the best plays seen cost about 23 hearts on the
+route and 26 in the fights with the ring, of 15 containers and no refill; with the block clips of 0x55, 0x07, 0x20
+and 0x03 the fights cost 15), and the clips way above.
+
 ## 2026-11-17 — Every completed stretch lands in the main checkout, pushed and playable (Lee)
 
 Lee: "I want to add a directive, that after each completion (like d6 done, d8 -> d9 etc) gets merged back into
@@ -2757,6 +2890,53 @@ above the working rate the owner set for a first team (about 30%, decisions 2026
 loaded model reads changed since 1.5.1.0, so the 1.5.1 runs are stamped 1.6.0.0 (`triforce stamp`), not converted.
 The Cargo workspace is 1.6.0.
 
+## 2026-11-18 — The no-clip runs are dropped; the Lanmola room is bypassed by its block clip (Lee)
+
+Lee, Nov 18: "From here on, you can drop the no-clip runs. They were an interesting spot of comparison, but should
+be dropped in favor of just clipping through blocks when needed." And: "The lanmola room should be bypassed with a
+block clip." As the lead passed it on, and as the first Dungeon 9 team applied it (round29.md §16):
+
+- **No clips-off measurement**: no `CLIPS=off` chain, no `-noclips` tag, no `--clips both` evaluation. Chains,
+  checkpoint selection and evaluations play with the run-time clips switch on.
+- **No episode with CLIP masked**: a clip family's yaml is `clips: {enabled: true, off_share: 0}` from the next
+  round that trains it (round 29's first team: wizzrobe, lanmola, like-like, ow-moblin, ow-zora, ow-leever,
+  ow-boulder, ow-lynel, stalfos-keese-gel; the others keep their line until they are trained again). A family with
+  `off_share: 0` is evaluated with the switch on only (`triforce.clips.default_mode`; it was `both` for every clip
+  family). A start state the route enters on its plain way alone still fixes the switch off, so such a state is
+  still drawn in training and is left out of a clips-on evaluation.
+- **A room the route clips is not fought**: 9:0x55 (the Lanmolas), 0x07 on its first visit, 0x20 from N, 0x03. The
+  family's work there is the `CLIP` and the way on; their fights get no demonstration rows, no staged starts
+  (wizzrobe's `room_kills` lost 0x07 and 0x20) and no curriculum tracks.
+- **No new plain way** is built; the plain ways in the route stay as they are, untrained.
+
+This supersedes Nov 13's "the models need to be trained with clips enabled, and also with the clip action masked"
+and round 29's working answer 11 in so far as it kept the fights as the clips-off way.
+
+## 2026-11-18 — Round 29's first two teams: what was kept for the stretch and why (round 29)
+
+- **What:** the second team for steps 297-357 (round29.md §16-17): lanmola `r79b-lanmola`, wizzrobe `r79b-wizz-s80`,
+  patra `r79b-patra`, like-like `r79b-like`, zol `r79b-zol`, ow-boulder `r79b-boulder`; ganon, ow-moblin, ow-zora,
+  ow-leever, ow-lynel, stalfos-keese-gel the first team's `r79t5-*`. Chains `r79b-1k`: `d9` 143 of 1000 end the game
+  (the first team 5; +13.8 ± 1.1 paired), `post-d8` 39 of 1000 (997 reach Dungeon 9).
+- **Two heart fits taken from the Dungeon 8 team's branch** (`d6`, `d8`) before the first round: the wizzrobe run
+  continued was trained with Dungeon 6's hearts priced, and without the table its Dungeon 6 episodes would have been
+  priced by the plain health terms. Then **`heart_value.json` fitted on `d9`** (rows 0-296 equal to the `d8` table's
+  field by field), so one table prices `d2first`, `d6`, `d8` and `d9`.
+- **wizzrobe is kept for this stretch only.** Every wizzrobe run trained here learns level 9 and pays in Dungeon 6
+  (`r79t5-wizz` 6:0x38 78.0% → 70.7%, past the three-point bar; `r79b-wizz-s80` 72.0%, 0x3a 79.0% against 72.0%).
+  Nothing else plays level 9's Wizzrobe rooms, so the stretch's chains use it; the run for the whole route is the
+  Dungeon 6 lane's call. Of three seeds, s80 was chosen by the dear rooms before the ring (0x07, 0x65, 0x30).
+- **A room not learned is looked at before a second round**, and the cause decided the fix: 0:0x17 from S had no
+  curriculum (its explorer tracks never loaded) and no demonstrations, so `curriculum: {enabled: true}` and the
+  ladder rule's rows (`r29_demos.py ladder-17`); 9:0x55's clip worked but the lane to it wandered, so the explorer's
+  three wandering tracks were set aside for the clip rule's, the demonstration rows tripled at twice the weight and
+  the round doubled. Both rooms went to 300 of 300.
+- **A mask was tried and not used**: `keep_out` on 9:0x55's S doorway does not hold at the entry square (backlog);
+  reverted rather than changing the executor in the middle of a round.
+- **Unconfirmed starting runs**: `r78-skg` and `r76-zora-arrows` were continued as their families' newest before
+  their own teams' chains confirmed them; `r79t5-base` (the continued runs under this code, same states and seeds)
+  judged every continued run on equal terms.
+
 ## 2026-11-19 — No potions, no CONTINUE (Lee)
 
 Asked what closes the survival budget of the last stretches (Dungeon 9's rooms cost 18.6 hearts against 15
@@ -2819,3 +2999,61 @@ MINOR +1: the route completes Dungeon 6, from its entrance in 30.0% of 1000 runs
 the working rate the owner set for a first team (about 30%, decisions 2026-11-16). COMPAT 0, REV 0: nothing a
 loaded model reads changed since 1.5.1.0, so the 1.6.0 runs are stamped 1.7.0.0 (`triforce stamp`), not converted.
 The Cargo workspace is 1.7.0.
+
+## 2026-11-19 — Dungeons 8 and 9 are `d2first`; one landing for the last three stretches; 1.9.0.0 (rounds 28-29)
+
+Rounds 28 and 29 carried their stretches as the scouting routes `d8` (`{extends: d6}`, steps 281-296) and `d9`
+(`{extends: d8}`, steps 297-357) while their states, families and teams were built, each lane on the one before it
+(round 28 on round 27's branch, round 29 on round 28's). With each stretch taken by a team at a working rate, the
+lanes are merged (`r29-land`: `r27-land`, round 28's `r26-steps27-walks28-team4` and round 29's line) and both
+routes are folded into the trained route, as rounds 26 and 27 folded `d7` and `d6`.
+
+- **`d2first` has 358 steps and ends with the game**: Zelda's room 9:0x32, `exit: end` (the first frame of game
+  mode `$13`). Steps 0-280 are unchanged (the game start to the D6 triforce), 281-296 the leg to Dungeon 8 and
+  Dungeon 8, 297-357 the leg to Dungeon 9, Dungeon 9, Ganon and Zelda's room. The routes `d8` and `d9` are gone
+  (`_native.routes()` is `d2first` and `clips-gauntlet`); the 222 manifest entries of their states name `d2first`.
+- **The draft `first-quest` is removed**: every step it held is now in the route (`draft_routes.yaml` keeps its
+  header and says so).
+- **Comparing with the lanes:** round 28's segments end on the D8 triforce at `--stop-at step:297`, round 27's full
+  route at `--stop-at step:281` (`full→post-d6`). The new segments are `post-d6` (`0_22c_0`), `d8` (`8_7es_0`),
+  `post-d8` (`0_6dc_0`) and `d9` (`9_76s_0`), eighteen with the earlier ones; `d6` now arrives at 0:0x22 after 6:0x0c
+  and `d8` at 0:0x6d after 8:0x2c.
+- **`heart_value.json`** names `d2first`; refit on it from the same 30 chain files, it is byte-identical.
+- **One landing for the last three stretches** (the lead): Dungeon 6 was held for ow-lynel (2026-11-19 above), and
+  the Dungeon 9 team differs from the Dungeon 6 and Dungeon 8 lanes' promoted runs in ten families, judged in none
+  of those lanes but wizzrobe. So the three stretches land together, with one team for the whole route chosen
+  family by family and its chains measured on the merged line, rather than three landings that would each decide
+  the same families again.
+- **1.9.0.0:** MINOR +2, the route completes Dungeons 8 and 9 and the game: the D8 triforce from Dungeon 8's
+  entrance in 27.2% of 1000 runs (`r78-dark-1k-d8`; the landed team 24.8%, `r29land-1k-d8`, −2.4 ± 1.9 paired), the
+  end of the game from Dungeon 9's entrance in 31.0% of 1000 (`r79c-1k-d9`; `r29land-1k-d9` the same runs), the
+  working rate for a first team (about 30%, 2026-11-16). COMPAT 0, REV 0: nothing a loaded model reads changed
+  since 1.5.1.0, so the earlier runs are stamped 1.9.0.0 (`triforce stamp`), not converted. The Cargo workspace is
+  1.9.0. **There is no 1.8.0.0**: Dungeons 8 and 9 land together (one landing, above), so MINOR goes from 7 to 9.
+
+## 2026-11-19 — One team for the whole route (1.9.0.0)
+
+The lanes trained some families lane after lane, each lane judging them only on its own stretch. The landed team
+is one run per family for all 358 steps, chosen this way:
+
+- **The census** (`docs/experiments/route-team.md`): the newest run of every family's lineage, played as one team
+  on one code line over every segment of the route, 1000 runs a segment, paired by seed with the chain that segment
+  was accepted with (worse or better beyond noise = more than two standard errors of the paired difference). Every
+  family that lost a segment got one swap test (the segment again with only its run swapped back) and a
+  single-room evaluation of the swapped-in run on the later stretches' states. A family whose newest run lost an
+  earlier segment and whose older run could not play the later stretches was owed a joint continuation.
+- **Three joint continuations**, one per family the census (or round 26) found torn between stretches: ow-lynel
+  `r27l-lynel-s81` (round27.md §15: `r79t5-lynel` lost 0:0x0a's second visit after Dungeon 2, −11.8 points),
+  goriya `r77-goriya5-s80` (round26.md §17: `r76-goriya4-s78`, trained for Dungeon 7, lost Dungeon 2's Goriya
+  rooms), ow-zora `r29z-zora-s91` (round29.md §19: `r79t5-zora` lost the arrow shop after Dungeon 5, −14.7 points;
+  `r76-zora-arrows` cannot play 0:0x27 and 0x47 from E on the leg to Dungeon 9).
+- **The recipe they share:** a continuation trained for new rooms dilutes the old ones (goriya: Dungeon 2's rooms
+  fell from 40% to 11% of the resets; ow-zora: an unfinishable cave curriculum took half of them), and the old
+  rooms drift where single-room evaluation does not look (the chain enters them with fewer hearts than the seed
+  states). Handoff states harvested from the chain's own runs at the chain's hearts (`eval-chain --harvest`, or cut
+  from chain replays), drawn at `harvested_fraction` 0.2-0.33, restore them. Each continuation is chosen on the
+  segments of every stretch the family plays, not only its own.
+- **The bar:** every one of the 18 segments within noise of its reference or better, 1000 runs each
+  (`r29land-1k`, round29.md §20). Met: none is worse beyond noise; Dungeon 2 +10.1, Dungeon 3 +4.5, `d7` +6.6 and
+  the full route's milestones to Dungeon 5 +7 to +10 points better. From the start the models alone end the game
+  in 0 of 1000 runs, the planner in 89 of 300.

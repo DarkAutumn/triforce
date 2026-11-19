@@ -216,11 +216,11 @@ The same rule as for the leg to Dungeon 7: no macros. The gravestone, the sword,
 played by MOVE, BOMB and ARROW; what is new lives in the objective (targets, outcomes), in the mask, and in where a
 MOVE ends.
 
-- **Route** (routes.yaml): steps 248-280 of `d2first`, which ends on the D6 triforce (built as the scouting route
-  `d6` = `{extends: d2first}`, merged in round 27; decisions 2026-11-19; segments `post-d7` from `0_42c_0`, arrival
-  6:0x79, and `d6` from `6_79s_0`, the route's end). The steps (the stretch `woods`: the wrap exit out of
-  0x51 into 0x50, or 0x51 S, the Lost Woods by `exit: maze`, 0x60, 0x50 from S; the graveyard; 0x21 and its cave;
-  0x31, 0x32, 0x22; Dungeon 6's sixteen steps). `waypoint: sword` on the magic sword's cave step
+- **Route** (routes.yaml): steps 248-280 of `d2first`, which ended on the D6 triforce until 1.9.0.0 (built as the
+  scouting route `d6` = `{extends: d2first}`, merged in round 27; decisions 2026-11-19; segments `post-d7` from
+  `0_42c_0`, arrival 6:0x79, and `d6` from `6_79s_0`, arrival 0:0x22). The steps (the stretch `woods`: the wrap
+  exit out of 0x51 into 0x50, or 0x51 S, the Lost Woods by `exit: maze`, 0x60, 0x50 from S; the graveyard; 0x21 and
+  its cave; 0x31, 0x32, 0x22; Dungeon 6's sixteen steps). `waypoint: sword` on the magic sword's cave step
   (`objectives::WAYPOINT_SWORD`): done once Link holds the cave's sword, `missed` on leaving the overworld room
   without it or on standing in the cave with fewer heart containers than `SWORD_UPGRADES` asks (the old man refuses
   under 12). `GameCompletion::sword_target` (the sword milestone that leads a Link who may take a better sword to its
@@ -264,6 +264,101 @@ MOVE ends.
 - **Walked** (`crates/zelda/tests/d6.rs`, from `7_2bw_0`, monsters removed but Gohma): to the D6 triforce by the
   objective and the masks, each step's rule asserted; beside it the plain way of `woods`, the cave's refusal, a
   gravestone never pressed, the three doorways.
+
+### The leg to Dungeon 8 and Dungeon 8 (round 28; `docs/routes/d8.md` §15, scouting route `d8`)
+
+The same rule again: no macros. The whirlwind, the tree and the walls are played by RECORDER, CANDLE and BOMB; what
+is new lives in the objective (targets), in the mask, and in which bomb mode a step plays under.
+
+- **Route** (routes.yaml): `d8` = `{extends: d6}` plus steps 281-296, one way (no stretch). A step may carry
+  `bombs: never|tenth|required|free` (`game_map::STEP_BOMBS`, `RouteStep::bombs`): its own bomb mode, see below.
+- **The burned tree** (`game_map::Secret::Burn(tile)`, game.yaml `entrance: {how: burn, tile}` in a room with a
+  `cave` exit: 0:0x6d). `GameCompletion::cave_tiles`: the stairs once they show, before that the three tiles E and
+  the three W of the tree on its row. `GameView::secret_burn` is the tree while it stands (no stairs tile in the
+  room); `GameView::burn_facings` the facing a fire made where Link stands would burn it from (W from the tree's X
+  + `$18`..`$2F`, E from − `$28`..− `$11`, within 8 pixels of its row; walked, `d8-walks.md` §1.3);
+  `GameView::link_fire_burning` whether a fire of his is out (slots `$10`/`$11`, state `$2x`). The room flag keeps
+  the stairs; nothing here remembers them.
+- **Masks** (`Session::compute_mask`; the env sets them every step in `update_disabled_kinds`, training and chains).
+  `set_candle_facings(GameCompletion::candle_facings(state))`: on the overworld `burn_facings` while the objective
+  heads for the stairs (`ObjectiveKind::Cave`) and no fire of Link's burns, else nothing; in a dungeon None (the
+  family's `items.candle` alone). The bomb mode in force is `ItemsConfig::on_step(GameCompletion::step_bombs(state))`:
+  the step's `bombs:` while Link is in the step's room, else the family's; `disabled_kinds` and `bomb_targets` read
+  that (8:0x6e: boss-manhandla, `free`, plays the room under `required`: BOMB only in reach of the N wall).
+  RECORDER at 0x22, ARROW in 8:0x4c and the two `keep_out` key doors (8:0x5e E, 8:0x4e W) are the rules of rounds
+  26 and 27 with new data.
+- **`stuck` under a hold** (`env::end_conditions::EndCondition::Timeout`, single-room episodes): a decision made or
+  ended while a Like-Like holds Link (`GameView::link_held`: `IsLinkParalyzed` `$512`) neither counts toward the 50
+  decisions in one place nor starts the count anew. `ChainEnv` has no position limit (a chain room ends by its step
+  count or its family's no-progress limit; the stall budget is the player's), so chains are untouched.
+- **Data** (game.yaml): level 8's ten rooms tagged; `requires_bombs` on 8:0x6e and 8:0x4c; `keep_out` on 8:0x5e E
+  and 8:0x4e W; the note on 0:0x5d's S exit corrected (both openings reach the tree; the `span` stays the right
+  one). Reserves (routes.yaml): bombs 1 from 0:0x22, 2 from 8:0x5e, 1 from 8:0x3c; rupees 8 from 8:0x4c.
+- **Families**: no new one. darknut +8:0x5e, 0x4e, 0x3e, 0x3f; boss-manhandla +8:0x6e; pols-voice +8:0x4c with
+  `items: {bombs: required, arrows: true}`; boss-gleeok +8:0x3c; stalfos-keese-gel +8:0x7e, 0x2c; equipment-room
+  +8:0x2f; ow-lynel `recorder: true`; ow-moblin `candle: true`. None of the stretch's rooms has start states yet.
+- **Walked** (`crates/zelda/tests/d8.rs`): from the D6 triforce (staged by walking round 27's steps from
+  `7_2bw_0`) to the D8 triforce by the objective and the masks, each step's rule asserted, Gleeok's heads cut by
+  the walk's own swings; beside it CANDLE at both trees, 0x3f at 5 and 4 bombs, the two key doors, 0x6e's BOMB mask,
+  0x4c's ARROW at the rupee reserve.
+- **Demonstrations** (`scripts/experiments/r28_demos.py`): the walks' scripts as rules over env actions, with a
+  scaffold of staged states under `d8` until the stretch has its own (`docs/experiments/round28.md` §5).
+
+### The leg to Dungeon 9, Dungeon 9 and the end (round 29; `docs/routes/d9.md` §13, scouting route `d9`)
+
+No macros here either: the whirlwind, the tree, the walls and Ganon's arrow are RECORDER, CANDLE, BOMB and ARROW;
+the new things are an exit kind, step keys, targets and masks.
+
+- **Route** (routes.yaml): `d9` = `{extends: d8}` plus steps 297-354, one way (no stretch). New step keys
+  (`game_map::STEP_KEYS`, `RouteStep`): `exit: end` (`END_EXIT`; `check_ends`: the route's last step, a dungeon
+  room, on no stretch), `banked_kills: 1-15` (a dungeon room an earlier step of the route is in), `sword: false`;
+  new waypoints `ring` and `silver-arrow` (`WAYPOINTS`).
+- **The end of the game** (`objectives::game_ended`: game mode `MODE_END` = `$13`, the first frame after Link stood
+  in front of Zelda). `GameCompletion::ends_game` is the step with `exit: end`; its objective (`end_objective`) is
+  a move to `zelda_tiles`: the tiles on the row 13 pixels under Zelda (object type `$37`), within 8 pixels of her
+  X. After the route's last waypoint the end room is the objective's last target (`end_target`), so a return visit
+  with nothing left to fetch still has one. `env::end_conditions::EndCondition::GameCompleted` is the ending
+  `game-completed` (a success where the family lists it: ganon); `env::chain::Route::final_end` ends a chain run
+  "the game ended in ..." as `final_triforce` ends one on a piece; `triforce/runner.py` accepts a route that ends
+  on `end`. A replay of such a run is a `win` (`pool::zelda::envs::chain_ending`: by the run's result).
+- **What a step is matched by** (`objectives::StepProgress`): the red ring (`GameView::red_ring`) and the silver
+  arrow (`GameView::silver_arrow`) join pieces, sword, bow, raft, ladder and recorder. A state that holds one of
+  them where the route does not is off the route, as with any of the others.
+- **Kept kills** (`objectives::start_banked_kills`): the `banked_kills` of the step a start state's name spells
+  (room, side, visit). `SpecialistEnv::reset` and a chain's `--from` write them into the level's kill count for
+  the start room after the fresh-room write, so the room's entry makes what the game makes on that visit; without
+  the key a start room is fresh as before. The entry-state audit loads fresh and sees the full room.
+- **Doors and rooms** (game.yaml): an exit's `never_opens: true` (a shutter with no trigger: `GameMap`'s path
+  search does not leave through it); `keep_out` (round 27) on four more key doors; a room's `requires_pieces: N`
+  (9:0x66: with fewer pieces the objective is `missed`, as a refused sword cave).
+- **Secrets**: `GameView::burn_facings` answers S from within 8 pixels of the tree's X, one to two squares above
+  its row (0:0x47); `GameCompletion::cave_tiles` targets those tiles when the tree is entered from above.
+  `objectives::route_bomb_targets` knows a rock wall whose cave is a level's entrance (0:0x05: the next room is
+  the level's first, which `MapLocation::direction_to` calls S of every overworld room, so it is asked first).
+  0:0x17 carries a `path_costs` row under its top water.
+- **Fights** (`objectives`): `patra_children`: while a child lives the children are the targets, then the body.
+  `ganon` reads his slot and `GanonPhase` (Hidden, Shown, Brown, Dying; from `ObjState`, `ObjTimer`, the scene
+  phase `$445` and the dying count `$42C`); `ganon_tiles`: hidden, the tiles a stab reaches a 16-pixel monster at
+  his position + 8 from; shown, both jump spots (asm:Ganon_StartXs); brown, `ganon_stand`: the tiles of his row
+  and column two squares clear of him; dying, his ashes. The Triforce of Power is the room's treasure (the
+  frozen-frames rule takes the fanfare).
+- **Masks** (`Session::compute_mask`, set every step by the env, training and chains):
+  `set_arrow_facings(ganon_arrow_facings(...))`: ARROW only while he is brown, toward him, with Link's Y − his in
+  0..=20 (sideways) or Link's X − his in −3..=17 (up or down), never in Zelda's room; SWORD and BEAMS off on a
+  step with `sword: false` (`GameCompletion::step_sword`); `cheats::rupee_need`: game.yaml `requires_rupees: 1` in
+  9:0x42 counts only while Ganon lives. BOMB by the rules of round 22 and 28 (`requires_bombs` on 0:0x05 and the
+  eight wall rooms; 0:0x07 and 0:0x05 name their step's mode).
+- **Data** (game.yaml): 39 rooms of level 9 and the leg tagged; `bomb_secret` on 0:0x05; 0:0x47's cave room.
+  Reserves (routes.yaml): bombs 5 from 0:0x6d, one fewer after each wall, 4 again from 9:0x06, 0 after 0x04's;
+  rupees 1 from 9:0x76, 0 in 9:0x42.
+- **Families**: lanmola, patra, ganon (new, `trainable: false`, no start states); wizzrobe, like-like,
+  stalfos-keese-gel, zol, equipment-room and six overworld families widened; ow-zora `candle: true`.
+- **Walked** (`crates/zelda/tests/d9.rs`): from the D8 triforce to mode `$13` by the objective and the masks, and
+  six side tests (kept kills, the potion, seven pieces, 0x63's doors, the arrow mask, the end).
+- **Demonstrations** (`scripts/experiments/r29_demos.py`): the walks' fighters asked once per env action, with a
+  scaffold of staged states under `d9` (`docs/experiments/round29.md` §6). **Clips**
+  (`scripts/experiments/r29_clips.py`): the engine's skip search offers the block clip in the five ring rooms; no
+  level 9 family has `clips:` yet (`d9.md` §13.4).
 
 ### Randomness at a start (`crates/zelda/src/rng.rs`, `room_entry.rs`; round 22)
 
@@ -861,10 +956,12 @@ or the route. The table names each step's room, entry, exit and visit, and a fam
 when they no longer match the route the table names (`GameData::check_heart_values`); a family that doesn't read it
 ignores it. A table prices its own route and every route whose steps are its first ones (`HeartValues::prices`;
 round 27: a table fitted on a scouting route that extends `d2first` prices both, and its rows 0-247 are the
-`d2first` fit's; since `d6` was merged the table is `d2first`'s, 281 rows); on a route it does not price the family
-is paid the plain health reward. The terms: `exit: true` makes the success terminal's health part V(next step,
-hearts out) / V(next step, max hearts) instead of hp/max_hp (still weighted by w); `potential: S` pays S ×
-(V(step, after) − V(step, before)) for every
+`d2first` fit's; since `d6` was merged the table is `d2first`'s, 281 rows; round 28: fitted with `--route d8`, which
+extends `d2first`, Dungeon 8's steps have curves; round 29: fitted with `--route d9`, rows 0-296 as before, it prices
+all three and level 9's steps have curves, V after the route's last step, the ending, being 1); on a route it does
+not price the family is paid the plain health reward. The terms: `exit: true` makes the success terminal's health
+part V(next step, hearts out) / V(next step, max hearts) instead of hp/max_hp (still weighted by w); `potential: S`
+pays S × (V(step, after) − V(step, before)) for every
 change of hearts in a room (a hit or a pickup; not the triforce's refill or a heart container) at the room's route
 step, as `reward-heart-value` / `penalty-heart-value`, beside the flat `penalty-lost-health` /
 `reward-gained-health`; `low_health: F` adds F × (1 − hearts after / max) × the step's `penalty-lost-health` to the
@@ -1248,7 +1345,8 @@ every step, so following an enemy that moves away pays again, and knockback rese
   resets keep transition/fresh-room handling unchanged.
 - Chain-matched health (`chain_hp.py`): `python -m triforce.chain_hp <chain jsonl ...>` writes
   `triforce/chain_hp.json`, the hearts Link entered each room with in chain runs (a run's start room isn't counted).
-  No profile ships: build one from current-route chains started at the game start. A specialist with
+  The profile shipped is round 29's (the second Dungeon 9 team's `post-d8` and `d9` chains: the leg's and level 9's
+  rooms; wizzrobe, patra, ganon and like-like draw from it at `chain_hp: 0.5`). A specialist with
   `ram_randomization: {chain_hp: p}` draws its reset hp from its start room's list in a share `p` of room-entry
   resets (not curriculum starts); the rest keep the `hp` / `full_hp` draw. A config with `chain_hp` and no room
   with at least 5 arrivals is refused.
@@ -1461,10 +1559,11 @@ every step, so following an enemy that moves away pays again, and knockback rese
   randomization is skipped; the idle is skipped through `triforce/states/power_on/idle_<frames>.state` when the
   files are there); `checkpoint` (`{'state': TFZSTATE bytes, 'step', 'granted'}`: the state another run ended
   in, restored as is on its route step with the cheat ledger's grants, no frame run and nothing redrawn; an
-  entry of a recording's `Replay.states()` is one). It ends on taking its last step's triforce (d2first:
-  Dungeon 3's, since Nov 9); `stop_at` (`L:0xRR[:cave]`) ends it on entering that room instead, `stop_step`
-  (`--stop-at step:N`) on entering route step N's room by the route's own exit from the room before it (a
-  wrong exit that lands there with the step's progress doesn't count; reason `reached route step N (...)`).
+  entry of a recording's `Replay.states()` is one). It ends on taking its last step's triforce, or on the end of
+  the game for a last step `exit: end` (d2first since 1.9.0.0); `stop_at` (`L:0xRR[:cave]`) ends it on entering
+  that room instead, `stop_step` (`--stop-at step:N`) on entering route step N's room by the route's own exit from
+  the room before it (a wrong exit that lands there with the step's progress doesn't count; reason `reached route
+  step N (...)`).
   All are checked up front: `start_from` must exist, the three starts and the two stops are exclusive, and a
   stop must be after the start's route step. A missed `heart` waypoint ends
   the run as a failure (room outcome `missed`); so does a retreat beyond `MAX_RETREATS` (3) per run
@@ -1888,7 +1987,8 @@ For planning a part of the game before any of it is built (Nov 13; `docs/routes/
   `game.yaml` wrap exit), `takes` (what an overworld cave gives), `exit: recorder` / `entry: recorder` (the
   whirlwind) and `exit: end`. `steps(name)` returns `route_steps`-shaped dicts, `problems(steps)` checks them
   against `game.yaml` (the room exists, the exit is one of its exits and leads into the next step's room from the
-  side that step says). Only `zelda-map.py` reads drafts.
+  side that step says). Only `zelda-map.py` reads drafts. Since 1.9.0.0 none is shipped: `first-quest` moved into
+  `routes.yaml` part by part (rounds 24-29) until `d2first` reached the end of the game.
 - **`zelda-map.py`** draws a draft like a route (`--route NAME`, the Route selector), a wrap step dashed, the
   whirlwind as a dotted curve, a tunnel as a link between its two rooms; door marks on every dungeon level (open,
   key door, bomb wall, shutter on its side, stairs with what the cellar holds or where the tunnel leads); the
