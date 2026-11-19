@@ -14,6 +14,168 @@ the gap list of what must be walked in the game first, where the documents disag
 of work) and the documents it indexes (`d7.md`, `d6.md`, `d8.md`, `d9.md`, `late-monsters.md`, `late-mechanics.md`).
 The owner's decisions of Nov 16 are in `docs/decisions.md` ("The rest of the game").
 
+### The whole game (1.9.0.0, Nov 19): the optimisation round over the whole route
+
+round29.md §20. The route ends the game; one team plays it. From the start the models alone end it in 0 of 1000
+runs (Dungeon 9 entered by 4), the planner in 89 of 300. What loses the full route (`r29land-1k-full`, runs ended
+per 1000), in order:
+
+- [ ] **Dungeon 5 (278), 5:0x05 first (141, darknut `r78-dark37-s85`)**: at the route's hearts (6.40 in) it loses
+  1.67 hearts a visit against `main`'s `r75-d537-c5`'s 1.25 at the same hearts (6-7.9 in: 63 deaths of 334 against
+  30 of 244); the `d5` segment from full hearts is +3.5 ± 2.0. Suggested (not tested): darknut continued with
+  Dungeon 5's handoffs at the chain's hearts (the recipe of decisions 2026-11-19, "One team for the whole route").
+  Then 0x64 40, 0x47 28, 0x65 27.
+- [ ] **`d7` (165)**: 7:0x1b's six Goriyas 77, 0x1a 27, 0x19 17.
+- [ ] **Dungeon 3 (140)**: Manhandla 3:0x4d 97.
+- [ ] **Dungeon 2 (121)**: goriya 2:0x1e 41, 0x5e 29; moldorm 0x3e 22.
+- [ ] **Dungeon 1 (92)**: 1:0x44 25, 0x35 15, 0x23 15.
+- [ ] **`d6` (73)**: wizzrobe 6:0x3a 33, 0x38 15.
+- [ ] **After Dungeon 2 (56)**: ow-lynel 0:0x0a 21, ow-zora 0x38 13, ow-tektite 0x1a 13.
+- [ ] **Dungeon 4 (50)**: Gleeok 4:0x13 36.
+- [ ] **The hearts carried in**: from the start Dungeon 5 is entered with 7.74 of 10 hearts, Dungeon 9 with 12.25 of
+  15; `d8` (24.8%) and `d9` (31.0%) at full hearts are the last factors, and every heart kept earlier is one in them
+  (round29.md §18.3 for Dungeon 9's rooms).
+- [ ] **Cheap**: ow-start `r74-leg2`'s three unfinishable 0x2f take-any cave tracks (`0_2fcave_*`, the item "A
+  take-any cave's curriculum can never finish" below): half its resets idle.
+
+### Round 29 (begun Nov 17): the leg to Dungeon 9, Dungeon 9, Ganon and the end
+
+round29.md; the walks `docs/routes/d9-walks.md` and `d9-fights-walks.md`; the route as built `docs/routes/d9.md`
+§13; the lead's working answers `docs/decisions.md` 2026-11-17 ("Round 29's working answers"). Built on round 28's
+branch.
+
+- [x] **The walks** (Nov 17): the route part and the fights, every room in the running game.
+- [x] **The route vocabulary** (Nov 17): the scouting route `d9` (steps 297-354, one way), `exit: end` and
+  `game-completed`, waypoints `ring` and `silver-arrow`, `banked_kills`, `sword: false`, `never_opens`,
+  `requires_pieces`, a tree burned from above, a rock wall over a level's stairs as a bomb target, Patra's children
+  first, Ganon's phases, arrow mask and rupee, families lanmola, patra, ganon, the scripted walk
+  `crates/zelda/tests/d9.rs` to the first frame of mode `$13`.
+- [x] **The block clips of the ring rooms** scanned and walked (`scripts/experiments/r29_clips.py`; round29.md §5).
+- [x] **The walks' fighters as rules over env actions** (`scripts/experiments/r29_demos.py`; round29.md §6).
+- [x] **The survival budget does not close.** About 23 hearts for the route and 26 for the fights with the ring, of
+  15 containers and no refill; 37.9 with the clips (round29.md §3, §5). Measured by the second team (round29.md
+  §17.5): the rooms' mean losses add to 18.6 hearts on `d9`; a run that takes the ring with 8 to 9.9 hearts ends the
+  game 17% of the time, with 4 to 5.9 1-2%. **Closed by the owner (Nov 19): no potions, no CONTINUE; a run is one
+  life.** What is left is play: the hearts carried into 0x10, 0x30, 0x05 and the leg's hearts.
+- [x] **Start states** of steps 297-357, chains 0-2 (174; round29.md §9): no fight skipped, every fight played by
+  a rule's won run (`r29_demos.py --harvest`); `audit --route d9` clean.
+- [x] **The clips way**: one-step stretches `ring-07`, `arrow-20`, `arrow-20n`; `clips: true` for wizzrobe, lanmola
+  and like-like (round29.md §9).
+- [ ] **`clips:` has no room or step list** (round 26's item): CLIP is offered at 27 points of every ring room on
+  every visit, and the explorer clips 0x51 and 0x04 too.
+- [ ] **Merge `d9` into `d2first`** when the owner fixes the route, after `d6` and `d8`; refit
+  `triforce/heart_value.json`.
+- [x] **Curricula** (round29.md §10): 159 of 159 crossings; the fights and staged starts at 3000 iterations 80 of
+  99 (not solved: patra 0x16 ×2, 0x61 ×3, 0x52 ×1, wizzrobe 0x10 ×1, 0x30 ×2, 0x07 plain ×3, and 7 staged starts of
+  0x05, 0x10 and 0x07); 48 rule tracks (one a fight state).
+- [x] **The rules from the real states and the demonstrations** (round29.md §11): 16 rules × 300 runs from own
+  hearts, 8 hearts and the family's draws; 16 files in `target/r29-demos/` (972,347 rows), each trained in a
+  2-iteration proof round (§12).
+- [x] **The baseline `r79-base`** (round29.md §13): 0 of 100 on `post-d8` and `d9`.
+- [x] **A first team** (`r79t5-*`, round29.md §16): `d9` 5 of 1000 end the game; 0:0x17 from S and 9:0x55's clip
+  not learned. **A second team** (`r79b-*`, §17): both learned; `d9` 143 of 1000, `post-d8` 39 of 1000 (997 reach
+  Dungeon 9). **A third team** (`r79c-*`, §18): `d9` 310 of 1000 (+16.7 ± 1.8 paired), `post-d8` 105 of 1000
+  (+6.6 ± 1.1); the planner beside 85.3% and 75.3% of 300; both runs recorded and verified.
+- [ ] **The fought Wizzrobe rooms entered low** (the third team, round29.md §18.2): 0x10 (210 deaths of 808
+  entering with 5.9 hearts), 0x30 (115 of 535 with 4.2), 0x05 (69 of 912 with 6.9) end 394 of `d9`'s 690 lost runs;
+  Ganon (49 of 359 with 3.4) and patra's 0x52 (40 of 399 with 3.5) next. At the same hearts on entering the planner
+  loses a tenth (0x05) to a third (0x30) of the models' hearts a visit; in 0x10 four fifths. The hearts before them:
+  0x27 to its wall 2.23 a visit, 0x17 to its wall 2.55, 0x16's fight 0.93, 0x05 1.12.
+- [ ] **The leg's hearts**: runs reach Dungeon 9 with 12.06 of 15 (the rock wall 0:0x05 1.25 a visit, the planner
+  0.76; 0:0x07 0.45) and end the game a third as often as from 15 (10.5% of arrivals against 31.0%; round29.md
+  §18.2). ow-lynel, ow-boulder and ow-zora play the other lanes' legs: a round on them is judged there too.
+- [ ] **The planner as a teacher, a second pass** (round29.md §18.3): `plan9-*` again from the third team's runs,
+  with `chain_hp.json` and `heart_value.json` refitted from `r79c-1k`, in 0x05, 0x30, 0x16's fight, 0x52, 0x07, Ganon,
+  0x65 from the arrival's hearts and 0:0x05's rock wall.
+- [ ] **The stretch's team lands after Dungeons 6 and 8**: ten of its families differ from the Dungeon 6 and
+  Dungeon 8 lanes' promoted runs (ow-moblin, ow-zora, ow-leever, ow-lynel, ow-boulder, stalfos-keese-gel, like-like,
+  zol, wizzrobe; equipment-room against Dungeon 8's); only wizzrobe was judged on another lane's segment (`d6`).
+  Each needs a joint decision at the landing.
+- [ ] **`keep_out` misses at the entry square** (round29.md §17.2): with 9:0x55's S doorway in `keep_out`, MOVE S
+  from ($78, $BD), where every start and every arrival stands, walks Link out in two decisions; the executor's veto
+  does not hold there (`at_doorway_mouth` false). Not traced; an engine change. The 0x55 bounces it was for are gone
+  with lanmola `r79b-lanmola`.
+- [ ] **The ring's cellar `stuck`** (equipment-room's 2000 steps: 5 of 942 `d9` runs and 9 of 788 `post-d8` with
+  the second team, 0 of 938 and 5 of 810 with the third) and patra's 3000-step limit (3, then 4 runs): not looked at.
+- [x] **wizzrobe for the whole route**: `r79c-wj-s85` (checkpoint it002424; a joint training on Dungeon 6's and
+  level 9's rooms from `r80-wplan-s78`) holds `d6` (314 against 316 of 1000, −0.2 ± 2.1 paired) and plays `d9`
+  better than `r79b-wizz-s80` (+14.7 ± 1.8 confirmed); round29.md §18.1. One seed of three held Dungeon 6 (s84
+  −11.8, s86 −8.1): a next joint round needs more of Dungeon 6's weight in the draws, or `plan38-3a`'s coefficient up.
+- [ ] **`no-damage` cuts rule runs** (600 actions without a hit): wizzrobe-05/-10/-30 and patra-16 with the
+  family's draws (30 of 300) wait for a shot that does not come.
+- [ ] **Ganon's hidden position** is on `ram` until the owner decides; `last_seen` or `zero` needs the fight target
+  changed too (it follows his RAM position).
+- [ ] **What the env's grain costs the rules** (round29.md §6): where a rule wins fewer runs or loses more hearts
+  through MOVE and WAIT of 4 frames than the frame script did.
+- [ ] **Python tests** of `game-completed` and of a reset's kept kills through `_native.Env`: the states exist now
+  (`9_32s`, `9_07c`, `9_10c`, `9_20n`, `9_61c`).
+- [ ] **A crossing family** for the Wizzrobe and Patra rooms that are only crossed (five and two rooms): today they
+  are their monsters' families'.
+- [ ] **0x30's stairs on a Trap's home**: the lure of `d9-walks.md` §3.4 is no rule of the objective.
+- [ ] **Drops** in the Wizzrobe rooms (hearts and fairies from 24 Wizzrobes) were not measured by any walk.
+- [x] **One ow-zora for every stretch** (round29.md §19): `r29z-zora-s91` (from `r79t5-zora`: the cave curriculum
+  out, the chain's entries harvested, `r76-zora-arrows`' crossings as demos) passes the gate (`post-d5` 98.4% = 98.4%,
+  after Dungeon 2 94.5% = 94.5%, +0.10 hearts). Promoted in the landed team; its other stretches are the legs of
+  `r29land-1k` (round29.md §20.2: none worse beyond noise).
+- [ ] **A take-any cave's curriculum can never finish** (round29.md §19.1): the explorer's track of a `waypoint:
+  heart` cave goes on past the purchase, so a start from its later states already holds the container and never
+  meets the waypoint; the first stage never passes and `curriculum.fraction` (0.5) sends half of all resets there, 600
+  idle steps each. Seen in ow-zora `r79t5-zora` (`0_47cave_*`, the second half of its training) and ow-start
+  `r74-leg2` (`0_2fcave_*`). Fix in the curriculum or the explorer (end such a track at the waypoint, or count a start
+  past it as passed); until then leave those tracks out of the family's trajectories.
+
+### Round 28 (begun Nov 17): the leg from Dungeon 6 and Dungeon 8
+
+round28.md; the walks `docs/routes/d8-walks.md`; the route as built `docs/routes/d8.md` §15; the lead's working
+answers `docs/decisions.md` 2026-11-17 ("Round 28's working answers"). Built on round 27's branch (Dungeons 6, 8 and
+9 are prepared side by side).
+
+- [x] **The walks** (Nov 17): every room of the stretch in the running game.
+- [x] **The route vocabulary** (Nov 17): the scouting route `d8` (steps 281-296, one way), the burned tree
+  (`Secret::Burn`, CANDLE only where it burns the route's tree), a step's own bomb mode (`bombs:`; 8:0x6e stays
+  boss-manhandla's), `keep_out` on 8:0x5e E and 8:0x4e W, ARROW and `required` bombs for pols-voice, 0x3f's bombs at
+  4 or fewer, reserves, `stuck` not counting a Like-Like's hold, the scripted walk `crates/zelda/tests/d8.rs` to
+  the D8 triforce, the walks' scripts as rules over env actions (`scripts/experiments/r28_demos.py`).
+- [x] **Start states** of steps 281-296, chains 0-2 (Nov 17, round28.md §6): 48 states, audit clean, no fight
+  skipped (the explorer cleared 0x5e on all three chains and 0x3e on two; 0x3e on chain 2, 0x4c and Gleeok were
+  played by their rules, `r28_demos.py ROOM --harvest`); family patterns, darknut's `room_kills` for 0x5e and 0x3e;
+  chain segments `post-d6` and `d8`; the baseline `r78-base`: 0 of 100 on both (round28.md §12).
+- [ ] **Finish the tracks**: `FIGHTS=only SKIP_DONE=1 nice -n 10 scripts/experiments/r28_d8_curricula.sh` (the
+  explorer's full fights of 0x5e and 0x3e and their staged starts `~k1`..; 0x4c on chains 1 and 2 failed at 9000
+  iterations; Gleeok untried). Every state already has a track, the fights' from the rules (round28.md §9).
+- [ ] **The large demonstration files do not train beside other trainings**: `train --demos` takes all rows in one
+  piece; darknut-5e (92,878 rows) and gleeok (106,171) died with `CUDA out of memory` (3.9 and 4.5 GiB asked, about
+  3 free), darknut-3e (103,208) untried; whirlwind, tree and pols (71,721) trained. Batch the demonstration loss in
+  `triforce.train`, or write the files with `--runs 40` (round28.md §10).
+- [ ] **Rebuild the stretch's states when Dungeon 6's skipped fights are replaced** (they descend from `6_0cs`;
+  their bombs, 4 / 7 / 3 in 0x5e, are Dungeon 6's luck and not the ledger's 0: chain 1 does not fight 0x3f).
+- [ ] **0x4e: 38 of 120 baseline episodes end `stuck`** (darknut `r75-d537-c5`, 0 successes; the walk's scaffold
+  had 15 of 40); **pols' rule stands still 50 decisions in 4 of 300 runs** (always the same four seeds).
+- [ ] **`triforce evaluate --states`** (the baseline works around it with yaml copies); **`train_round.py`'s
+  estimate ignores `--iterations` in `--train-args`** (a 5-minute proof round estimated itself at 6.5 hours).
+- [ ] **Merge `d8` into `d2first`** when the owner fixes the route, after `d6`; refit `triforce/heart_value.json`
+  (darknut, stalfos-keese-gel and equipment-room price hearts by the table of their route).
+- [ ] **Curricula and a first team**: darknut on open floors with statue fire (today 1 of 80 in 0x5e and 0x3e),
+  pols-voice with ARROW (0 of 60), boss-gleeok with four heads from the S wall at 4-13 hearts (0 of 20), ow-lynel's
+  two plays (0 of 40), ow-moblin's tree (0 of 40), boss-manhandla's crossing. The rules of `r28_demos.py` as
+  demonstrations (`train --demos`), run again from the real states.
+- [ ] **The main risk: the survival budget closes by about four hearts** only if every room is played as well as its
+  best script (round28.md §3), and Dungeon 8's piece is the last refill of the game.
+- [x] **Gleeok from 6 hearts through the env's actions** (Nov 17, round28.md §10): the first rule (17 of 30) lost
+  to fireballs (102 of 136 hearts in 30 runs) because a waiting shot was carried 14 frames and seen nowhere, a
+  starting shot was read at a quarter of its speed, and Link's own way ignored the grid turn and the wall. Rebuilt
+  (`Seer`, `link_path`): 28 of 30 on the same seeds, 267 of 300 from 6 hearts on the real states (the frame script:
+  26 of 30). No new action. Left: flying heads (still a straight line of 14 frames).
+- [ ] **`rupee_reserve: 8` at 8:0x4c** is the lead's number: a run with 8 rupees or fewer gets no arrow there. Check
+  the purses of real chain arrivals when a chain reaches Dungeon 8.
+- [ ] **CANDLE in dungeons has no route rule** (the family's switch alone); Dungeon 9's dark rooms need a decision
+  before a dungeon family turns `candle` on. **A tree burned facing N or S** (0:0x47, Dungeon 9's leg) is not in
+  `GameView::burn_facings`.
+- [ ] **darknut's `clips: true` in Dungeon 8**: CLIP is offered wherever a skip exists (`clips:` has no room list,
+  round 26's item); not scanned for 8:0x5e, 0x4e, 0x3e, 0x3f.
+- [ ] **0x3f's corridor Darknut** (a W-facing Darknut in the one-wide corridor before the stairs): not isolated by
+  the walks.
+
 ### Round 27 (Nov 17-19): the magic sword and Dungeon 6
 
 round27.md; the walks `docs/routes/d6-walks.md`; the route as built `docs/routes/d6.md` §14, as trained §15; the
@@ -24,12 +186,13 @@ lead's working answers `docs/decisions.md` 2026-11-17. Dungeon 6 is trained to 3
   0x60, 0x32 and 0x22 and lost 0:0x0a after Dungeon 2 (39 deaths in 1000 runs against `r74-lynel`'s 13; on the
   full route the D5 triforce 14.3 against 27.0% of 300 paired runs). `r27l-lynel-s81` (from `r79t5-lynel`: 0x0a's
   harvested handoffs at `harvested_fraction: 0.2`, `r74-lynel`'s clean 0x0a runs as demonstrations) plays both:
+  after Dungeon 2 94.5% with 3.17 hearts against `r74-lynel`'s 95.3% with 3.20 on the same seeds (−0.8 ± 0.9);
   `r77b-1k` after Dungeon 2 94.0% (−1.7 ± 1.0 against `r76-1k`), the full route of 1000 the D5 triforce 23.3% and
   the D7 triforce 6.1% against 22.4% and 6.7% paired. Its yaml (`harvested_fraction`) and the demos script's
-  `--act` are on the ow-lynel lane's branch, not merged yet (the script conflicts; training only).
+  `--act` are merged at 1.9.0.0 (`r29-land`).
 - [ ] **0x0a's second visit** (out of the white sword's cave): still 0.2 hearts a visit against `r74-lynel`'s 0.14
-  (after Dungeon 2, 0x0a kills 25 of 1000 runs against 13). Next lever, written on the ow-lynel lane's branch and
-  not trained: its starts at the chain's hearts (`scripts/experiments/r27_lynel_states.py`) with
+  (after Dungeon 2, 0x0a kills 25 of 1000 runs against 13), and seeds 82 and 83 confirmed only 92.1-92.8%. Next
+  lever, written and not trained: its starts at the chain's hearts (`scripts/experiments/r27_lynel_states.py`) with
   `harvested_fraction: 0.35`.
 - [ ] **What loses Dungeon 6** (`r77-1k-d6`, round27.md §14.3): 6:0x3a kills 376 of 824 visits (entered with 6.1
   hearts), 0x38 128 of 1000 (10.6), then 0x2c 81, Gohma 32; on `post-d7`, entered with 10.3 hearts instead of 12,
@@ -84,12 +247,18 @@ round26.md §7-16. Dungeon 7 landed at 40.0% from its entrance (1.6.0.0, §16); 
 - [ ] **Dungeon 7 next, by what the chain of record loses** (`r76-1k-d7`, round26.md §16): 7:0x1b kills 324 of
   the 872 runs that enter it (Link comes in with 4.27 hearts), 0x1c 79 of 548, 0x1a from the cellar 48, 0x19 31.
   The planner beside takes 95.3% and loses only by timeouts in the Wallmaster room 0x0d (13 of 300).
-- [ ] **Dungeon 2's Goriya rooms since round 25** (`r76-1k-full` against `r75-1k-full`, 1000 paired runs): out of
+- [x] **Dungeon 2's Goriya rooms since round 25** (`r76-1k-full` against `r75-1k-full`, 1000 paired runs): out of
   Dungeon 2 79.2 against 87.6% (−8.4 ± 1.6), all in goriya's rooms: 2:0x5e 78 deaths against 36, 2:0x1e 73 against
   38, at the same hearts on entering (single rooms: `r75-f-a` 91.0 / 93.0%, `r76-goriya4-s78` 87.7 / 90.7%). The
   loss came with goriya's Dungeon 7 continuations (`r76-goriya2` to `-4`); no single paired check showed it
-  beyond noise (`s78` −2.1 ± 1.7 against `r76-goriya3`). Next: a goriya continuation judged on `d7` and `d2` together,
-  or Dungeon 2's rooms weighted up in its training (2 of its 16 rooms, Dungeons 1 and 2 together 4).
+  beyond noise (`s78` −2.1 ± 1.7 against `r76-goriya3`). **Cause and fix (round26.md §17):** Dungeon 2's rooms
+  fell from 40% to 11% of goriya's resets; `harvested_fraction: 0.33` with Dungeon 2's chain handoffs gives it back.
+  `r77-goriya5-s80` (last; three seeds, all at or above round 25 on Dungeon 2): Dungeon 2 90.6% on fresh seeds
+  (`s78` 82.7, +7.9 ± 1.5), `d7` 47.1% confirmed (37.6 on the same seeds, +9.5 ± 2.1), Dungeon 1 99.6 (+0.6 ± 0.3).
+  In `r29-land`'s team (round29.md §20): evaluated (97.6%, −0.34 hearts), promoted, and `r29land-1k` Dungeon 2
+  91.6% (+10.1 ± 1.5 against `r76-1k`), Dungeon 1 99.8%, `d7` 46.6% (+6.6 ± 2.1); the full route Dungeon 2 left
+  87.8% (+6.9 ± 1.6 against `r77b-1k-full`). A per-room reset weight in the yaml would do this without harvested
+  states outside git.
 - [ ] **darknut under the bomb rule** (round26.md §13, decisions 2026-11-17): Dungeon 3 loses about 5 points
   (84.7 → 79.3% of 300 paired runs) because the last pass of 3:0x5b had cheated bombs as its weapon when Link came
   with 0-1 (95 of 294 passes; now 0.61 hearts lost there and Manhandla kills 27 of them, 14 before). One darknut
