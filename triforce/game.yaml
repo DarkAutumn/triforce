@@ -91,6 +91,9 @@ rooms:
     wares: [[blue-potion, 40], [red-potion, 68]]  # [item, rupees], left to right
 - level: 0
   location: '0x05'
+  specialist: ow-lynel  # round 29: the leg to Dungeon 9; the rock wall over its stairs (`bombs: required` on the step)
+  requires_bombs: true  # the rock wall: one bomb facing N from X $48-$58 (walked, docs/routes/d9-walks.md §1.4)
+  bomb_secret: [10, 12]
   exits:
     E:
       level: 0
@@ -114,6 +117,7 @@ rooms:
     tile: [10, 12]
 - level: 0
   location: '0x06'
+  specialist: ow-lynel  # round 29: the leg to Dungeon 9 (E → W along Y $8D)
   exits:
     E:
       level: 0
@@ -128,6 +132,7 @@ rooms:
   treasure: null
 - level: 0
   location: '0x07'  # off-route neighbour of 0x17 (d2first, Nov 8): exits and enemies from the emulator
+  specialist: ow-lynel  # round 29: the leg to Dungeon 9 (S → W; `bombs: never` on the step: its cave takes 20 rupees)
   exits:
     E:
       level: 0
@@ -464,6 +469,11 @@ rooms:
     Unknown_32: 2
     Zora: 1
   treasure: null
+  # Round 29 (the leg to Dungeon 9, S to N over the river): E of the river the room's top row of water (tile rows
+  # 8-9, rock above it) is no crossing, but Link pressing Up under it lays the ladder there and can then only go
+  # back down (asm:Ladder_CheckAndDraw: never sideways). The path keeps a row below it (Y $8D and down), where the
+  # ladder crosses the river W.
+  path_costs: [{cols: [14, 31], rows: [9, 9], cost: 8}]
 - level: 0
   location: '0x18'
   specialist: ow-boulder
@@ -1418,6 +1428,7 @@ rooms:
     wares: [[magic-shield, 90], [food, 100], [heart, 10]]  # [item, rupees], left to right
 - level: 0
   location: '0x47'
+  specialist: ow-zora  # round 29: the leg to Dungeon 9; the burned tree over the heart container's cave
   exits:
     E:
       level: 0
@@ -1425,6 +1436,10 @@ rooms:
     W:
       level: 0
       location: '0x46'
+    cave:  # round 29: the take-any cave under the tree (burned by CANDLE S from the strip above it)
+      level: 0
+      location: '0x47'
+      in_cave: true
   enemies:
     Zora: 1
   treasure: null
@@ -1434,6 +1449,17 @@ rooms:
     how: burn
     tile: [22, 14]
     wares: [red-potion, heart-container]
+- level: 0
+  location: '0x47'
+  in_cave: true
+  specialist: ow-zora
+  exits:
+    S:
+      level: 0
+      location: '0x47'
+  enemies: null
+  treasure: heart-container  # right ware (x=152): the fifteenth container; the left one is a potion, and taking it leaves no container (walked, d9-walks.md §1.3)
+  treasure_tile: [19, 11]
 - level: 0
   location: '0x48'
   specialist: ow-leever  # d2first to Dungeon 3 (Nov 9)
@@ -1879,10 +1905,11 @@ rooms:
     S:
       level: 0
       location: '0x6d'
-      # Two openings (X $30 and X $C0).  The left one enters 0x6d W of its tree, from where only N and W lead;
-      # the right one reaches 0x6d's E edge, and the tree burns from there too (red candle facing W from X
-      # $B8-$C0 on row Y $5D: stairs 92 frames later; walked Nov 14).  Only the right one counts.  No d2first
-      # step leaves 0x5d S: the first-quest draft's plain way and Dungeon 8 approach do.
+      # Two openings (X $30 and X $C0).  The left one enters 0x6d W of its tree, the right one E of it; the tree
+      # burns from both sides (walked Nov 17, docs/routes/d8-walks.md §1.3: the red candle facing W from X $B8-$CF
+      # or facing E from X $78-$8F on row Y $5D, stairs 92 frames later, 30 of 30 each).  The route's exit is the
+      # right one: from it the tree is one room's width of walking nearer.  d2first leaves 0x5d S since round 28
+      # (step 285).
       span: [24, 25]
     W:
       level: 0
@@ -2273,7 +2300,7 @@ rooms:
     RedMoblin: 4  # attr C $44: object $04, FoeCounts[1]
   treasure: null
   edge_spawn: true  # its monsters walk in from the screen edges (attr F bit 3)
-  entrance:  # cave index $08 (OW attr B >> 2); tree (burn it) at x=160 y=96
+  entrance:  # cave index $08 (OW attr B >> 2); tree (burn it) at x=160 y=96. Round 28: `how: burn` in a room with a `cave` exit is the route's `Secret::Burn`: the stand tiles are the row's three E of the tree (facing W) and three W of it (facing E), CANDLE is offered there only, the stairs show 92 frames after B and the room flag keeps them
     cave: '0x08'
     contents: level-8
     how: burn
@@ -5262,6 +5289,7 @@ rooms:
   stairs: [16, 10]
 - level: 8
   location: '0x2c'  # the triforce room
+  specialist: stalfos-keese-gel
   exits:
     S:  # open here; a shutter on 0x3c's side
       level: 8
@@ -5313,6 +5341,7 @@ rooms:
   bomb_walls: [E]
 - level: 8
   location: '0x3c'  # the boss room
+  specialist: boss-gleeok
   exits:
     N:  # shutter
       level: 8
@@ -5340,6 +5369,7 @@ rooms:
   treasure: null
 - level: 8
   location: '0x3e'
+  specialist: darknut
   exits:
     N:  # bomb wall
       level: 8
@@ -5359,6 +5389,7 @@ rooms:
   trigger: kill-all  # attr F & 7 = 1
 - level: 8
   location: '0x3f'
+  specialist: darknut
   exits:
     W:  # shutter
       level: 8
@@ -5373,7 +5404,7 @@ rooms:
     BlueDarknut: 1
     RedDarknut: 2
     Gibdo: 3
-  treasure: bombs
+  treasure: bombs  # 4, at (X $78, Y $8D) once its six are dead (the Bubbles do not count; walked Nov 17). The route's step takes them only at 4 bombs or fewer (`treasure: {if_bombs_below: 5}`), else Link crosses
   trigger: kill-all-item  # attr F & 7 = 7
   stairs: [26, 10]
 - level: 8
@@ -5393,6 +5424,7 @@ rooms:
   dark: true
 - level: 8
   location: '0x4c'
+  specialist: pols-voice
   exits:
     N:  # bomb wall
       level: 8
@@ -5407,8 +5439,9 @@ rooms:
       in_cave: true
   enemies:
     PolsVoice: 8
-  treasure: key
+  treasure: key  # in the open from the first frame, at (X $D0, Y $60) in the NE corner behind the long way round (walked Nov 17: with arrows 30 of 30 at 0.40 hearts)
   bomb_walls: [N]
+  requires_bombs: true  # round 28: the route's only way on is the N wall (one bomb from (X $78, Y $5D) facing up); BOMB for the `required` pols-voice family only in reach of it
   trigger: kill-all  # attr F & 7 = 1
   stairs: [18, 8]
 - level: 8
@@ -5431,6 +5464,7 @@ rooms:
   trigger: kill-all  # attr F & 7 = 1
 - level: 8
   location: '0x4e'
+  specialist: darknut
   exits:
     N:
       level: 8
@@ -5439,10 +5473,11 @@ rooms:
     S:  # open here; a shutter on 0x5e's side
       level: 8
       location: '0x5e'
-    W:
+    W:  # one frame of Left at its mouth spends a key (walked Nov 17), off the route: a Gohma's room
       level: 8
       location: '0x4d'
       locked: true
+      keep_out: true
   enemies:
     Bubble: 2
     BlueDarknut: 1
@@ -5480,15 +5515,17 @@ rooms:
   dark: true
 - level: 8
   location: '0x5e'
+  specialist: darknut
   exits:
     N:  # shutter
       level: 8
       location: '0x4e'
       shutter: true
-    E:
+    E:  # a key is taken on the frame Link reaches its door spot (walked Nov 17; with no key and the shutters opening he passes unpaid and the door stays open), off the route: a dead end
       level: 8
       location: '0x5f'
       locked: true
+      keep_out: true
     S:  # bomb wall
       level: 8
       location: '0x6e'
@@ -5514,6 +5551,7 @@ rooms:
   dark: true
 - level: 8
   location: '0x6e'
+  specialist: boss-manhandla
   exits:
     N:  # bomb wall
       level: 8
@@ -5525,6 +5563,7 @@ rooms:
     Manhandla: 1
   treasure: 5-rupees
   bomb_walls: [N]
+  requires_bombs: true  # round 28: crossed to the N wall with the route's one bomb (from (X $78, Y $5D) facing up; walked 60 of 60); the route's step is `bombs: required`, so BOMB is offered only in reach of the wall
   trigger: kill-all-item  # attr F & 7 = 7
 - level: 8
   location: '0x7c'
@@ -5560,6 +5599,7 @@ rooms:
   trigger: kill-all-item  # attr F & 7 = 7
 - level: 8
   location: '0x7e'  # the start room: S leaves to the overworld
+  specialist: stalfos-keese-gel
   exits:
     N:
       level: 8
@@ -5587,6 +5627,7 @@ rooms:
 - level: 8
   location: '0x2f'
   in_cave: true  # the tunnel between 0x4c and 0x3f (side view)
+  specialist: equipment-room
   exits:
     E:  # up the right ladder (attr B = $3F)
       level: 8
@@ -5650,6 +5691,7 @@ rooms:
   treasure: null
 - level: 9
   location: '0x03'
+  specialist: like-like  # round 29: 2 Zols, 2 Like-Likes, 2 Bubbles (the Breakfast Room again): emptied for its block
   exits:
     E:  # bomb wall
       level: 9
@@ -5668,6 +5710,8 @@ rooms:
   stairs: [16, 10]
 - level: 9
   location: '0x04'
+  specialist: wizzrobe  # round 29: crossed from the tunnel to its W bomb wall among 4 Traps and 4 Wizzrobes
+  requires_bombs: true
   exits:
     W:  # bomb wall
       level: 9
@@ -5685,6 +5729,7 @@ rooms:
   stairs: [16, 10]
 - level: 9
   location: '0x05'
+  specialist: wizzrobe  # round 29: emptied for its block (the stairs to the tunnel 0x70)
   exits:
     E:  # bomb wall
       level: 9
@@ -5703,6 +5748,8 @@ rooms:
   stairs: [26, 4]
 - level: 9
   location: '0x06'
+  specialist: stalfos-keese-gel  # round 29: the old man; the W bomb wall (`sword: false` on the step)
+  requires_bombs: true
   exits:
     S:
       level: 9
@@ -5717,6 +5764,7 @@ rooms:
   bomb_walls: [W]
 - level: 9
   location: '0x07'
+  specialist: wizzrobe  # round 29: the red ring's room, emptied for its block before the ring
   exits:
     S:  # bomb wall
       level: 9
@@ -5735,6 +5783,7 @@ rooms:
   stairs: [16, 10]
 - level: 9
   location: '0x10'
+  specialist: wizzrobe  # round 29: the silver arrow's room, emptied for its block
   exits:
     S:  # bomb wall
       level: 9
@@ -5804,6 +5853,7 @@ rooms:
   dark: true
 - level: 9
   location: '0x14'
+  specialist: like-like  # round 29: the spiral of 5 Like-Likes, fought (`treasure: clear`)
   exits:
     E:
       level: 9
@@ -5822,6 +5872,7 @@ rooms:
   stairs: [18, 8]
 - level: 9
   location: '0x15'
+  specialist: wizzrobe  # round 29: crossed W → E on the ladder (dark, 3 Blue Wizzrobes)
   exits:
     E:
       level: 9
@@ -5841,6 +5892,7 @@ rooms:
   dark: true
 - level: 9
   location: '0x16'
+  specialist: patra  # round 29: crossed W → S, then fought from S for its four bombs
   exits:
     N:
       level: 9
@@ -5858,6 +5910,8 @@ rooms:
   trigger: kill-all-item  # attr F & 7 = 7
 - level: 9
   location: '0x17'
+  specialist: wizzrobe  # round 29: crossed twice (the ring detour); its N bomb wall
+  requires_bombs: true
   exits:
     N:  # bomb wall
       level: 9
@@ -5874,6 +5928,8 @@ rooms:
   bomb_walls: [N, S]
 - level: 9
   location: '0x20'
+  specialist: wizzrobe  # round 29: emptied on the first visit (out of the tunnel), its N bomb wall; empty on the way back
+  requires_bombs: true
   exits:
     N:  # bomb wall
       level: 9
@@ -5987,6 +6043,8 @@ rooms:
   trigger: kill-all-item  # attr F & 7 = 7
 - level: 9
   location: '0x26'
+  specialist: stalfos-keese-gel  # round 29: 8 Gels, crossed twice (the ring detour); its E bomb wall
+  requires_bombs: true
   exits:
     N:
       level: 9
@@ -5998,10 +6056,12 @@ rooms:
       level: 9
       location: '0x36'
       locked: true
+      keep_out: true  # round 29: a key door off the route; one frame of pressing spends a key the route needs
     W:
       level: 9
       location: '0x25'
       locked: true
+      keep_out: true  # round 29: as its S door
   enemies:
     BlueGel: 8
   treasure: 5-rupees
@@ -6009,6 +6069,8 @@ rooms:
   trigger: kill-all-item  # attr F & 7 = 7
 - level: 9
   location: '0x27'
+  specialist: patra  # round 29: a Patra crossed twice (the ring detour); its N bomb wall
+  requires_bombs: true
   exits:
     N:  # bomb wall
       level: 9
@@ -6026,6 +6088,7 @@ rooms:
   trigger: kill-all-item  # attr F & 7 = 7
 - level: 9
   location: '0x30'
+  specialist: wizzrobe  # round 29: emptied for its block among 4 Traps (the stairs to the tunnel 0x67)
   exits:
     E:  # bomb wall
       level: 9
@@ -6048,6 +6111,8 @@ rooms:
   stairs: [26, 4]
 - level: 9
   location: '0x31'
+  specialist: wizzrobe  # round 29: crossed S → W to its bomb wall (Like-Likes and Wizzrobes)
+  requires_bombs: true
   exits:
     N:  # open here; a shutter on 0x21's side
       level: 9
@@ -6056,6 +6121,7 @@ rooms:
       level: 9
       location: '0x41'
       shutter: true
+      never_opens: true  # round 29: 200 frames of pressing from the arrival spot, the room full and emptied (d9-walks.md §3.2)
     W:  # bomb wall
       level: 9
       location: '0x30'
@@ -6068,6 +6134,7 @@ rooms:
   bomb_walls: [W]
 - level: 9
   location: '0x32'
+  specialist: ganon  # round 29: Zelda's room, the route's last step (`exit: end`)
   exits:
     S:  # shutter
       level: 9
@@ -6169,6 +6236,7 @@ rooms:
   trigger: kill-all-item  # attr F & 7 = 7
 - level: 9
   location: '0x41'
+  specialist: like-like  # round 29: crossed S → N in the dark among 4 Traps and 4 Like-Likes
   exits:
     N:  # open here; a shutter on 0x31's side
       level: 9
@@ -6177,12 +6245,15 @@ rooms:
       level: 9
       location: '0x51'
       shutter: true
+      never_opens: true  # round 29: as 0x31's (d9-walks.md §3.2)
   enemies:  # $4A: four blade traps (type $49 on screen), one per corner
     LikeLike: 4
   treasure: null
   dark: true
 - level: 9
   location: '0x42'  # the boss room
+  specialist: ganon  # round 29
+  requires_rupees: 1  # the silver arrow costs a rupee, and with none the room is sealed for good (walked, docs/routes/d9-fights-walks.md §4.4); while Ganon lives
   exits:
     N:  # shutter
       level: 9
@@ -6283,6 +6354,7 @@ rooms:
   dark: true
 - level: 9
   location: '0x51'
+  specialist: like-like  # round 29: crossed S → N between the rows of blocks past 6 Like-Likes
   exits:
     N:  # open here; a shutter on 0x41's side
       level: 9
@@ -6300,6 +6372,7 @@ rooms:
   trigger: kill-all  # attr F & 7 = 1
 - level: 9
   location: '0x52'
+  specialist: patra  # round 29: fought out of the tunnel for its N shutter (Ganon's door)
   exits:
     N:  # shutter
       level: 9
@@ -6350,6 +6423,7 @@ rooms:
   bomb_walls: [E]
 - level: 9
   location: '0x55'
+  specialist: lanmola  # round 29: both red Lanmolas, then the block and the stairs
   exits:
     N:  # bomb wall
       level: 9
@@ -6406,6 +6480,7 @@ rooms:
   dark: true
 - level: 9
   location: '0x61'
+  specialist: patra  # round 29: its key, the fight for its block; the Patra stays dead on the way back
   exits:
     N:
       level: 9
@@ -6427,6 +6502,7 @@ rooms:
   stairs: [16, 10]
 - level: 9
   location: '0x62'
+  specialist: stalfos-keese-gel  # round 29: 8 Keese, crossed E → W
   exits:
     E:
       level: 9
@@ -6441,15 +6517,18 @@ rooms:
   trigger: kill-all-item  # attr F & 7 = 7
 - level: 9
   location: '0x63'
+  specialist: zol  # round 29: 5 Zols, crossed from the tunnel to its W key door
   exits:
     N:
       level: 9
       location: '0x53'
       locked: true
+      keep_out: true  # round 29: takes the route's last key on the first frame of the press (walked, d9-walks.md §3.2)
     S:
       level: 9
       location: '0x73'
       locked: true
+      keep_out: true  # round 29: as its N door
     W:
       level: 9
       location: '0x62'
@@ -6479,6 +6558,8 @@ rooms:
   treasure: null
 - level: 9
   location: '0x65'
+  specialist: wizzrobe  # round 29: crossed E → N in the dark on the ladder to its bomb wall (5 Wizzrobes, 3 Bubbles)
+  requires_bombs: true
   exits:
     N:  # bomb wall
       level: 9
@@ -6498,6 +6579,8 @@ rooms:
   dark: true
 - level: 9
   location: '0x66'
+  specialist: stalfos-keese-gel  # round 29: the old man's room; with all eight pieces he is gone
+  requires_pieces: 8  # he opens the shutters only to a Link with all eight (walked, d9-walks.md §2): with fewer the route is missed
   exits:
     N:  # shutter
       level: 9
@@ -6560,6 +6643,7 @@ rooms:
   stairs: [16, 10]
 - level: 9
   location: '0x76'  # the start room: S leaves to the overworld
+  specialist: stalfos-keese-gel  # round 29: the entrance (nothing in it)
   exits:
     N:
       level: 9
@@ -6569,6 +6653,7 @@ rooms:
 - level: 9
   location: '0x60'
   in_cave: true  # the tunnel between 0x14 and 0x55 (side view)
+  specialist: equipment-room  # round 29: left by the route step's ladder
   exits:
     E:  # up the right ladder (attr B = $55)
       level: 9
@@ -6582,6 +6667,7 @@ rooms:
 - level: 9
   location: '0x70'
   in_cave: true  # the tunnel between 0x63 and 0x05 (side view)
+  specialist: equipment-room  # round 29
   exits:
     E:  # up the right ladder (attr B = $05)
       level: 9
@@ -6608,6 +6694,7 @@ rooms:
 - level: 9
   location: '0x75'
   in_cave: true  # the tunnel between 0x20 and 0x61 (side view)
+  specialist: equipment-room  # round 29: passed twice (in right, out left; then in left, out right)
   exits:
     E:  # up the right ladder (attr B = $61)
       level: 9
@@ -6621,6 +6708,7 @@ rooms:
 - level: 9
   location: '0x67'
   in_cave: true  # the tunnel between 0x30 and 0x04 (side view)
+  specialist: equipment-room  # round 29
   exits:
     E:  # up the right ladder (attr B = $04)
       level: 9
@@ -6634,6 +6722,7 @@ rooms:
 - level: 9
   location: '0x77'
   in_cave: true  # the tunnel between 0x52 and 0x03 (side view)
+  specialist: equipment-room  # round 29
   exits:
     E:  # up the right ladder (attr B = $03)
       level: 9
@@ -6647,6 +6736,7 @@ rooms:
 - level: 9
   location: '0x00'
   in_cave: true  # the item cellar under 0x07 (side view)
+  specialist: equipment-room  # round 29: the red ring (`waypoint: ring`)
   exits:
     N:  # up the ladder (attr A = attr B = $07)
       level: 9
@@ -6657,6 +6747,7 @@ rooms:
 - level: 9
   location: '0x4f'
   in_cave: true  # the item cellar under 0x10 (side view)
+  specialist: equipment-room  # round 29: the silver arrow (`waypoint: silver-arrow`)
   exits:
     N:  # up the ladder (attr A = attr B = $10)
       level: 9
