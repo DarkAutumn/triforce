@@ -251,6 +251,31 @@ rooms:
     tile: [16, 2]
     wares: [[magic-shield, 160], [key, 100], [blue-candle, 60]]  # [item, rupees], left to right
 - level: 0
+  location: '0x0c'
+  routes: [d3first]  # phase X: d3first's candle shop (d2first crosses the room by the wrap exit)
+  exits:
+    cave:  # d3first-walks-a.md §5: the shop's open mouth, the blue candle
+      level: 0
+      location: '0x0c'
+      in_cave: true
+- level: 0
+  location: '0x0c'
+  in_cave: true
+  routes: [d3first]
+  specialist: ow-tektite
+  exits:
+    S:
+      level: 0
+      location: '0x0c'
+  enemies: null
+  # The shop $1E (phase X, d3first): magic shield 160 (X $58), key 100 (X $78), the blue candle 60 (X $98, d3first's
+  # `waypoint: blue-candle`; walked Nov 19, d3first-walks-a.md §5: the right ware). Laid out as 0x44's and 0x34's:
+  # off the other wares' squares. One ware a visit; any sets 0x0c's item flag $10.
+  treasure: blue-candle
+  treasure_tile: [19, 11]
+  requires_rupees: 60
+  path_costs: [{cols: [11, 11], rows: [11, 12], cost: 255}, {cols: [15, 15], rows: [11, 12], cost: 255}]
+- level: 0
   location: '0x0d'
   specialist: ow-tektite  # round 24: the clip way to Dungeon 5 (from S, W)
   exits:
@@ -853,6 +878,10 @@ rooms:
     RedLeever: 4
   treasure: null
 - level: 0
+  location: '0x29'
+  routes: [d3first]
+  specialist: ow-leever  # phase X: d3first after Level 1, W -> E (scrollable: the wrap)
+- level: 0
   location: '0x2a'
   exits:
     E:
@@ -867,6 +896,10 @@ rooms:
   enemies:
     BlueLeever: 6
   treasure: null
+- level: 0
+  location: '0x2a'
+  routes: [d3first]
+  specialist: ow-leever  # phase X: d3first after Level 1, W -> E (scrollable: the wrap)
 - level: 0
   location: '0x2b'
   exits:
@@ -884,6 +917,10 @@ rooms:
     Peahat: 3
     RedLeever: 1
   treasure: null
+- level: 0
+  location: '0x2b'
+  routes: [d3first]
+  specialist: ow-leever  # phase X: d3first after Level 1, W -> E (scrollable: the wrap; Leevers and Peahats)
 - level: 0
   location: '0x2c'
   specialist: ow-tektite
@@ -953,6 +990,32 @@ rooms:
     how: bomb
     tile: [10, 2]
     rupees: 30
+- level: 0
+  location: '0x2d'
+  routes: [d3first]
+  # Secret (phase X, d3first; walked Nov 19, d3first-walks-a.md §5): a rock wall tile object at x=80 y=80, tiles
+  # (10-11, 2-3); one bomb facing N from ($50,$5D) opens it (room flag $80) to the secret-rupee cave $21: 30 rupees.
+  # d2first crosses the room by its edges and plays it without the secret.
+  requires_bombs: true    # d3first's 30 secret (zelda::cheats cheats one in)
+  bomb_secret: [10, 2]
+  exits:
+    cave:
+      level: 0
+      location: '0x2d'
+      in_cave: true
+- level: 0
+  location: '0x2d'
+  in_cave: true
+  routes: [d3first]
+  specialist: ow-zora
+  exits:
+    S:
+      level: 0
+      location: '0x2d'
+  enemies: null
+  # "IT'S A SECRET TO EVERYBODY": one rupee ware in the middle, taken walking up at X $78 (as 0x67's), the cave's
+  # default treasure tile; 30 rupees, once per game (room flag $10 of 0x2d).
+  treasure: 30-rupees
 - level: 0
   location: '0x2e'
   specialist: ow-zora  # round 24: the plain way of the leg's lake stretch (0x3e N, W to 0x2d)
@@ -1250,6 +1313,28 @@ rooms:
     tile: [18, 8]
     rupees: 30
 - level: 0
+  location: '0x3d'
+  routes: [d3first]
+  exits:
+    cave:  # phase X (d3first, docs/routes/d3first-walks-b.md §3): the Armos stairs (d2first crosses the room S -> N,
+      # E -> N and plays it without them)
+      level: 0
+      location: '0x3d'
+      in_cave: true
+- level: 0
+  location: '0x3d'
+  in_cave: true
+  routes: [d3first]
+  specialist: ow-moblin
+  exits:
+    S:
+      level: 0
+      location: '0x3d'
+  enemies: null
+  # The Armos's secret (phase X, d3first): one rupee ware in the middle, taken walking up at X $78; 30 rupees, once
+  # per game. Out of the cave Link stands above the stairs at ($90,$6D): E a square before S (S takes him back down).
+  treasure: 30-rupees
+- level: 0
   location: '0x3e'
   specialist: ow-zora  # round 24: to Dungeon 5, E -> W by the wrap exit
   exits:
@@ -1426,6 +1511,10 @@ rooms:
     how: burn
     tile: [18, 14]
     wares: [[magic-shield, 90], [food, 100], [heart, 10]]  # [item, rupees], left to right
+- level: 0
+  location: '0x46'
+  routes: [d3first]
+  specialist: ow-zora  # phase X: d3first from Level 4 to Level 1, S -> E (its one monster is a Zora, as 0x47's)
 - level: 0
   location: '0x47'
   specialist: ow-zora  # round 29: the leg to Dungeon 9; the burned tree over the heart container's cave
@@ -2030,6 +2119,28 @@ rooms:
     how: burn
     tile: [16, 4]
     rupees: 100
+- level: 0
+  location: '0x62'
+  routes: [d3first]
+  specialist: ow-moblin  # phase X: d3first's dead woods 100 secret (5 Blue Moblins, edge spawns, as 0x61 and 0x63)
+  exits:
+    cave:  # d3first-walks-b.md §3: the burned tree's stairs (the blue candle facing W from ($A0,$5D))
+      level: 0
+      location: '0x62'
+      in_cave: true
+- level: 0
+  location: '0x62'
+  in_cave: true
+  routes: [d3first]
+  specialist: ow-moblin
+  exits:
+    S:
+      level: 0
+      location: '0x62'
+  enemies: null
+  # "IT'S A SECRET TO EVERYBODY": one rupee ware in the middle, taken walking up at X $78; 100 rupees, once per game
+  # (room flag $90 after it: the burned tree's $80 and the item's $10). Out of the cave Link stands at ($60,$7D).
+  treasure: 100-rupees
 - level: 0
   location: '0x63'
   specialist: ow-moblin  # d2first to Dungeon 3 (Nov 9)
@@ -3302,6 +3413,10 @@ rooms:
     BlueKeese: 5
   treasure: bombs
   trigger: kill-all-item  # attr F & 7 = 7
+- level: 3
+  location: '0x4a'
+  routes: [d3first]
+  specialist: stalfos-keese-gel  # phase X: d3first's way in, E -> W, its 5 Blue Keese killed for the bombs
 - level: 3
   location: '0x4b'
   specialist: zol
@@ -5452,6 +5567,7 @@ rooms:
   treasure: key  # in the open from the first frame, at (X $D0, Y $60) in the NE corner behind the long way round (walked Nov 17: with arrows 30 of 30 at 0.40 hearts)
   bomb_walls: [N]
   requires_bombs: true  # round 28: the route's only way on is the N wall (one bomb from (X $78, Y $5D) facing up); BOMB for the `required` pols-voice family only in reach of it
+  requires_rupees: 9  # round 32: a Pols Voice dies to an arrow (a rupee a shot); topped up (cheated, counted) while one lives: the route's reserve of 8 and a shot
   trigger: kill-all  # attr F & 7 = 1
   stairs: [18, 8]
 - level: 8
