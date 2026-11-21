@@ -3083,6 +3083,97 @@ After watching the first complete game (`corpus/replays/v1-golden-ending.tfrepla
   that works is walked and logged in a "For the owner" section; trainings in the shared queue in the order
   optimisation round, the `d2first` changes, `d3first`; finished pieces land and are pushed without asking.
 
+## 2026-11-19 — A second route beside `d2first`: state namespaces, per-route promotion (phase X plumbing)
+
+- **States per route by a name prefix, not a folder:** a route with routes.yaml `states: NS` has its start states
+  as `NS_<name>` in the same states dir and manifest. A folder would have kept the file names alike and made every
+  label (trajectories, `by_state`, curriculum tracks, GUI names) collide between the routes; the prefix keeps them
+  apart with no change for `d2first`, whose bare names, files and manifest stay exactly as they were.
+- **A family draws every route's states by default** (`state_routes:` narrows it): the sword and hearts are inputs,
+  so one model may serve both routes ("the models should overlap in most cases"). A family that prices hearts or
+  draws chain hearts needs its tables per namespace (`heart_value.<NS>.json`, `chain_hp.<NS>.json`) once it has
+  states there; it is refused, not silently mispriced, until one exists or `state_routes:` leaves the route out.
+- **`promoted.<route>` overrides `promoted` on that route**, optional; everything that plays resolves it by the
+  route it plays.
+- **Two constants:** `registry.MAIN_ROUTE` (the route tools play when none is named; flipped to `d3first` when its
+  golden path reaches the ending) and the engine's `DEFAULT_ROUTE` (the route of bare names; `d2first` for good).
+- **Segment and room-stats tables keyed by route** (`eval_batch.ROUTE_SEGMENTS`, `room_stats.ROUTE_SCOPES`);
+  `d2first`'s unchanged.
+- No model input changed: no COMPAT bump; 2.0.0.0 is the owner's MAJOR for `d3first`.
+
+## 2026-11-19 — `d3first` as route data: shared blocks, its own legs (phase X)
+
+The lead's decisions while Lee is away (`docs/routes/d3first.md`):
+
+- **Dungeon insides are written once:** routes.yaml `blocks:` with `{include: NAME}` in both routes; every dungeon
+  but Dungeon 3's way in, and the legs both routes take (to Level 4 after Dungeon 3, everything from the whirlwind's
+  landing on 0x45 to the end). `d2first` is pinned field for field by a golden list; phase IX's changes go into the
+  blocks and reach both routes. What differs between the routes inside a block (sword, hearts, items, the bag) is
+  their states', not route data.
+- **Where the walks corrected the lead's guesses, the walked way is the route:** Level 4 to Level 1 by 0x55, 0x56,
+  0x46, 0x47, 0x48, 0x38; 0x2d to the candle shop by 0x2c, 0x1c, 0x0c; Level 3's landing to the world wrap by 0x73,
+  0x63, 0x62, 0x52, 0x51's wrap exit, 0x50, 0x60's wrap exit.
+- **Screen scrolls are the families' CLIP**, not route data; the wrap exits of 0x75, 0x0c, 0x51, 0x60, 0x3e are
+  d3first's only ways (no plain way, no stretch).
+- **Dungeon 1 is the shared block** although this route needs neither 0x23's nor 0x53's key (noted for Lee).
+- **Bombs for the Olive Garden with the wood sword: no new cheat.** A reserve of 8 from Level 4's exit to Dungeon 5
+  keeps what Link finds; walls are cheated as before. A reserve of 1 through Dungeon 2 keeps Dodongo's bomb from the
+  goriya and moldorm families.
+- **Rupees:** no reserve of its own (its own steps hold no arrows); the shared reserves from the arrows on are where
+  the ledger says it runs dry; Ganon's and 8:0x4c's arrows have no cheat (noted for Lee).
+- **Rooms both routes cross keep d2first's play:** what d3first knows of a room that d2first never played (the caves
+  it enters, 0x2d's rock wall, the tags of the rooms only it crosses) is its own game.yaml entry (`routes:
+  [d3first]`) in its own map; d2first plays the shared rooms, its observations and masks bit for bit those of
+  before (one shared map had changed four schema 5 traces: off-route paths through the new tags, 0x2d's bomb).
+- **New vocabulary:** `blocks:`/`include:`, `waypoint: blue-candle` (a purchase). The recorder's facings out of
+  Levels 5 and 2 need none (the engine computes them; ow-octorok gets `items: {recorder: true}`). No model input
+  changed: no COMPAT bump.
+
+## 2026-11-20 — `d3first`'s bag and the arrow rooms' rupees are cheated (round 32)
+
+Lee's list for `d3first` says Link needs "at or around 30 rupees leaving Level 1 and 5-8 bombs" and then: "The 'you
+need x bombs and rupees' can be ignored since we have the ability to cheat them to the character in game". The
+lead's decisions (supersede 2026-11-19's "Bombs for the Olive Garden with the wood sword: no new cheat" and "Ganon's
+and 8:0x4c's arrows have no cheat"):
+
+- **A route grant** (routes.yaml `grant: {bombs: N}`, `zelda::cheats`): the first time a run reaches the step the
+  bag is topped up to N; the units added stay granted until used, in whichever room, cheated and counted there;
+  what is still granted when a run ends counts nothing. `d3first` only: Dungeon 5's entrance (step 97) grants 8
+  bombs; the entrance step moved out of the shared `dungeon-5` block into each route (`d2first`'s steps unchanged).
+- **The two kinds are two tallies of the ledger**: a room's grant (`granted`: taken back on leaving, the only one
+  that keeps BOMB to the wall) and the route's (`route`: never taken back, bound to no wall, the Olive Garden's
+  weapon, kept there by the reserve of 8 from Level 4's exit; 0 in the Garden). A use takes the room's first, then
+  the route's, then Link's own. While a route grant is outstanding a room's need is met by the room's own grant
+  alone, so 5:0x66's and 5:0x65's walls grant and take their own bomb and the bag reaches the Garden whole.
+- **8:0x4c needs the reserve and a shot** (`requires_rupees: 9`) while a Pols Voice lives, on both routes, as
+  Gohma's room; Ganon's room has needed its rupee while he lives since round 29 (ARROW only in his brown phase).
+  `d2first` arrives with 22-38 rupees: never topped up.
+- **A state's context carries both kinds** (replay STATES, chain checkpoints `route_granted`): `REPLAY_VERSION` 1
+  (version 0 still reads), so a golden path's next segment continues the bag. No model input changed: no COMPAT bump.
+
+## 2026-11-20 — A route's own runs play up to its cutoff (round 32)
+
+A run trained for `d3first`'s wood-sword rooms (darknut `r32d3-dark-s32`, boss-manhandla `r32d3-manh`, promoted for
+`d3first`) lost the magic-sword rooms of the same families later on the route: Dungeon 8 5.3% against 26.2% with
+the route's default darknut and manhandla.  The lead's design, built as given:
+
+- **The route says where its own runs stop** (routes.yaml `own_models_until: {waypoint: NAME}`): before that step a
+  family plays its `promoted.<route>` run if it has one, from it on its default `promoted` run.  `d3first`'s marker
+  is the magic sword's step (`waypoint: sword`, 0:0x21's cave), by its waypoint rather than a step number, which
+  moves whenever the route changes; the waypoint must mark exactly one step of the route, on no stretch.  A route
+  without the key plays its route runs everywhere (phase X's rule, unchanged).
+- **One place resolves which run plays a step**: the engine's policy key per step (`GameMap::step_policy`:
+  `family@route` before the cutoff, `family` after) and the registry's run of a key (`registry.policy_run`).
+  Every tool that plays loads its policies through `runner.Policies` and its chain picks the key by the step, so
+  `eval-chain`, `eval-batch`, `select-checkpoint`, `play-zelda.py`, the golden path and `zelda-headless.py` agree.
+- **Overrides name the part:** `--checkpoint FAMILY=PATH` plays both parts (it is the family's model for the
+  chain), `FAMILY@ROUTE=PATH` the route's part only; a selection whose start is before the cutoff is a selection of
+  the route's run (its candidates replace `FAMILY@ROUTE`, its reference is the route's promoted run).
+- **Records name what played:** a room record carries `policy` only where a route's run played it, so `d2first`'s
+  chain files are as before; provenance and replay headers list both runs of a family.
+- **A change of part is no handoff:** harvesting (`--harvest`) still saves states only where the family changes.
+- **Training is not touched:** a round trains one run; which states it draws is the family yaml's `state_routes`.
+
 ## 2026-11-20 — Rounds 30 and 31 land as one (1.9.0.1)
 
 The optimisation round (round 30: five lanes, one family at a time, each run confirmed on fresh seeds in its own
@@ -3108,3 +3199,35 @@ then again on the new one.
   to swap back for either.
 - **1.9.0.1:** REV +1 (promoted models replaced; a route and reward-vocabulary change the models play; no input
   change). The models are stamped 1.9.0.0 and load as they are.
+
+## 2026-11-20 — 2.0.0.0: `d3first` is the main route (rounds 32 and 33 land)
+
+Lee's condition (Nov 19): `d3first` "becomes the main route when it works, 'works as defined as "a golden path
+eventually succeeds"'". With the route's team three golden paths from console power on, the models alone, ended
+the game (176, 135 and 91 runs; round32.md §11). The lead's decisions for the landing, Lee being away:
+
+- **One landing, 2.0.0.0** (Lee's MAJOR for `d3first`; no input changed, so no COMPAT bump and every 1.9 run is
+  stamped 2.0.0.0): both routes, the route's team, the flip, round 33's qualified `d2first` runs.
+- **The flip:** `registry.MAIN_ROUTE = 'd3first'`: `play-zelda.py`, `zelda-headless.py` and the golden path,
+  `eval-chain`, `eval-batch --chains` and the chains script play `d3first` when no route is named; `d2first` by
+  `--route d2first`. The engine's `DEFAULT_ROUTE` (the route of bare start-state names) stays `d2first`, so every
+  state name, harvested file and chain record of `d2first` keeps its meaning.
+- **The route's team is what the race ended the game with:** fifteen `promoted.d3first` runs (steps 0-205) beside
+  every family's default. Three were landed before their trainers' other-segment checks ended (goriya
+  `r32d1-goriya`, stalfos-keese-gel `r32d1-skg`, ow-octorok `r32turn-oct-s34`); those checks and the chains of record
+  have measured them since (the Dungeon 1 trainer's final batch; ow-octorok confirmed on seeds 0-999: `post-d2`
+  99.9%, 0:0x37's trip in 1000 of 1000 runs). ow-leever stays `r32d1-leever`: `r32turn-leever` was +0.5 ± 0.5 on
+  `post-d5`, not better beyond noise. There is no rate bar for `d3first`'s segments: they are reported (round32.md
+  §12). Not checked: only that `d3first_4_71s_*` hold fewer bombs than runs bring (4.3), so the `d4` segment cheats
+  1.27 wall bombs a run.
+- **`d2first` must not be worse:** the segments whose default runs changed (round 33's wizzrobe `r33w-s93`, vire
+  `r33-vire-s95` and like-like `r33-like-s83`: Dungeon 6, Dungeon 4 for vire and like-like, Dungeon 9, `post-d7`)
+  paired with 1.9.0.1's chains of record, the full route's milestones (1000 runs) not worse beyond noise, and two
+  unchanged segments run for run against them (300 runs each) to show that the landing's code plays `d2first` as
+  1.9.0.1 did. All passed (round33.md "The landing": `d6` +8.2 ± 2.0, `d4` +2.2 ± 1.2, `d9` +40.6 ± 2.0, `post-d7`
+  and the two unchanged segments run for run; the full route ends the game in 4 of 1000): no run swapped back.
+- **Like-like for 9:0x56** (round 33's second lane): its line came in minutes after the landing was assembled and
+  before any chain of record had started with the team; taken (`r33-like-s83`, `d9` +35.8 ± 1.9 on fresh seeds,
+  `d4` and `d6` not worse) and the one `d2first` chain already measured without it played again.
+- **The corpus** gains `d3first`'s golden path from power on to the ending (`corpus/replays/v2-golden-ending.tfreplay`,
+  `REPLAY_VERSION` 1, 149,758 bytes).

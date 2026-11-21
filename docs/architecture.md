@@ -817,7 +817,29 @@ action) except where the room Link is in *needs* some (`cheats::needs`), Lee's N
 - **rupees:** the game.yaml `requires_rupees: N` amount of a shop's cave the route buys from (round 26: 0x44's cave
   80 for the wood arrow, 0x34's cave 60 for the food), until a ware is bought there (the overworld room's item flag
   `$10`, set by any purchase) and not while a rupee change is pending (`$67D`/`$67E`: the game adds and takes rupees
-  one per frame). Walked (`crates/zelda/tests/d7.rs`): from 30 rupees the two shops cheat 50 and 60.
+  one per frame). Walked (`crates/zelda/tests/d7.rs`): from 30 rupees the two shops cheat 50 and 60. In a dungeon
+  room, while the monster its arrows are for lives (a rupee a shot): Gohma's 6:0x1c (round 27, 2: the reserve of 1
+  and a shot), Ganon's 9:0x42 until he begins to die (round 29, 1; ARROW is offered only in his brown phase), the
+  Pols Voices of 8:0x4c (round 32, 9: the reserve of 8 and a shot; `d3first` arrives with 1-10 rupees, `d2first`
+  with 22-38).
+
+**Route grants** (round 32, routes.yaml `grant: {bombs: N}`, `RouteStep::grant`; the owner on `d3first`'s bombs and
+rupees: "can be ignored since we have the ability to cheat them to the character in game"): the first time a run
+reaches a step with a grant (`CheatLedger::follow_route`, after the objective has followed the action; at a run's or
+episode's start for its start step) the item's *bag* (its count without a room's grant) is topped up to N and the
+units added are *route-granted*. The ledger keeps the two kinds as two tallies per item, never mixed: `granted` (a
+room's need: taken back on leaving the room, reported by `CheatLedger::granted`, the one `ItemsConfig::bomb_targets`
+reads, so a room's bomb still only opens the wall) and `route` (`CheatLedger::route_granted`: outlives the room,
+outstanding until used, not bound to a wall: it is the weapon the route gives, kept by the route's `bomb_reserve`
+until the fight it is for). A fall uses a room's grant first, then the route's, then Link's own; every granted unit
+used is cheated in the room where it is used, and what is still route-granted when a run ends counts nothing. While
+a route grant of an item is outstanding, a room's need for it is met by the room's own grant alone (the bag is set
+aside): `d3first`'s one grant, 8 bombs at Dungeon 5's entrance (step 97), reaches the Olive Garden whole while
+5:0x66's and 5:0x65's walls grant and take their own bomb (9 in hand there; `crates/env/tests/d3first_bag.rs`).
+Chain records carry `route_bombs_in` (the route's bombs on entering; `bombs_in` + it is the bag), and a state's
+context carries both kinds (`cheats::Grants`: `ChainEnv::context`, a replay STATES record, a chain checkpoint's
+`granted` and `route_granted`), so a golden path's next segment continues the bag. A state saved from a run (a
+harvest's pre-entry, `CheatStep::left_with`) holds the route's units as Link's own.
 
 `CheatLedger`, shared by `SpecialistEnv` and `ChainEnv` (one per episode or run), runs at episode/run start and after
 every action with one rule for every item, writes any change with `Session::apply_ram` and carries the rebuilt state
@@ -826,7 +848,8 @@ Below the need, the count is topped up to it and the top-up is *granted* (outsta
 use (`used`; bombs placed); a fall uses the grant first, and those units are *cheated* uses (`cheated`; a grant
 merely given never counts); while the need holds the floor re-arms. A natural rise (a pickup) leaves the grant alone:
 the granted units are used first, so a pickup over a cheated bomb still counts that bomb as cheated when it is placed
-(0x2c: Link leaves with exactly the 4 bombs he picked up, 1 cheated). Leaving the room takes back what is still granted, never natural units; elsewhere counts go up and down
+(0x2c: Link leaves with exactly the 4 bombs he picked up, 1 cheated). Leaving the room takes back what the room still
+grants, never natural units nor a route's (above); elsewhere counts go up and down
 naturally. Visits count `keys_gained` on natural keys (`CheatLedger::natural`), so a cheated key is no gain.
 Reports (`_native.CHEAT_ITEMS` = bombs, keys, rupees): terminal `info['bombs'] = {used}` and
 `info['cheated'] = {bombs, keys, rupees}` → training `bombs/used` and `cheated/bombs`, `cheated/keys`,
@@ -845,7 +868,8 @@ hits: an enemy's HP lost, a kill's remaining HP), `tenth_kills` (`$50` 9 → 10,
 (gone with lifetime left, or with Link's count up), `drop_left` (on the floor when Link left the room),
 `drop_expired`. Terminal `info['bombs']` holds them next to `used` → training `bombs/<stat>` per episode
 (progress events too); eval `mean_bomb_<stat>` and per-visit `bomb_<stat>` / `bomb_<stat>_per_visit`; chain
-`RoomRecord.bomb_<stat>`. Chain records also carry `bombs_in` / `bombs_out` (natural bombs on entering and leaving).
+`RoomRecord.bomb_<stat>`. Chain records also carry `bombs_in` / `bombs_out` (natural bombs on entering and leaving)
+and `route_bombs_in` (a route grant's bombs on entering).
 
 Boss fights (`crates/env/src/critic.rs` `BossTransitions`): a Dodongo whose ObjState ($AC+slot) enters 2 was
 *stunned* by a bomb's smoke (the sword can kill him then; a stun timer that goes up is a new stun); a rise in
@@ -1326,8 +1350,11 @@ every step, so following an enemy that moves away pays again, and knockback rese
   (failures), so it is not used for stopping.
 - `python -m triforce.explore --specialist NAME` (Go-Explore phase A; `crates/env/src/explore.rs`, CLI `explore.py`): per seed start state, an
   archive of cells (level, room, in_cave, tile // 2, whole hearts, living enemies, their total health, keys,
-  boomerang, the room's push block still unpushed) with exact `Session`
-  snapshots; random legal actions from cells chosen by progress/closeness/novelty; the best success is replayed
+  boomerang, the room's push block still unpushed) with the env's exact checkpoints (`SpecialistEnv::save`/`load`:
+  a cell continues the episode its path played, as the replay from the start does: the cheat ledger's grants, the
+  route step, the critic's and the end conditions' counts; round 32: restarting an episode at a cell made a granted
+  bomb Link's own, and d3first's 3:0x5b W -> E, entered with no bombs, got tracks the replay refused); random legal
+  actions from cells chosen by progress/closeness/novelty; the best success is replayed
   and written as `trajectories/<specialist>/<state>/NNNN.state` + `trajectory.json`. `SpecialistEnv::restore(snapshot)`
   starts an episode from an exact snapshot.
 - Backward curriculum (`crates/env/src/curriculum.rs`): on when the specialist's config has `curriculum: {enabled: on}`
@@ -1694,7 +1721,7 @@ every step, so following an enemy that moves away pays again, and knockback rese
 
 ## Replays (`crates/replay`, `crates/pool/src/zelda`, `replay.py`)
 
-A replay (`.tfreplay`, `TFREPLAY`, `REPLAY_VERSION` 0) is one run or episode, exact enough to play back bit for
+A replay (`.tfreplay`, `TFREPLAY`, `REPLAY_VERSION` 1; version 0 files still read) is one run or episode, exact enough to play back bit for
 bit on the emulator alone: no env, reward or model code is needed, so a replay outlives changes to all three.
 The file layout is in `crates/replay/src/lib.rs`. It holds:
 
@@ -1705,7 +1732,7 @@ The file layout is in `crates/replay/src/lib.rs`. It holds:
 | INPUTS | the controller byte of every frame, run-length encoded |
 | EDITS | every memory write that was not the game's: `(frame, address, previous byte, new byte)` (load randomization, hp draws, cheat grants, anything poked) |
 | CHEATS | cheated items spent: `(frame, item, count)` |
-| STATES | `TFZSTATE` blobs: START (embedded source), END (always), KEYFRAME (optional, every N frames), CHECKPOINT (a stitch boundary); each with its route step and the cheat grants still held, so a chain can continue from it |
+| STATES | `TFZSTATE` blobs: START (embedded source), END (always), KEYFRAME (optional, every N frames), CHECKPOINT (a stitch boundary); each with its route step and the cheat grants still held, a room's and (version 1, round 32) a route step's, so a chain can continue from it |
 | EVENTS | CONTROL (the models take over), ROOM (level, room, route step, acting policy), OUTCOME (a room visit's), EPISODE (a training-style episode's ending), SEGMENT (a stitch boundary) |
 | REWARDS (optional) | every reward term of every step, scored by the code training uses (`rewards::score_step`, `env::RewardTrack`; chains are cut into the acting specialist's episodes) |
 | DECISIONS (optional) | every model decision: policy, action, value and the whole factored distribution (143 log-probabilities: kind[11], direction[kind][8], duration[kind][4]; META `actions` describes the space, so replays recorded with 7 kinds and 91, or 8 kinds and 104, still read) |
@@ -1900,6 +1927,95 @@ that cell shows a result), so sound and picture stay together. In a grid of seve
 yellow frame. The picture is piped to ffmpeg as it is made; the sound goes to a temporary WAV beside `OUT` and
 is joined at the end. It prints a JSON summary (`out`, `frames`, `seconds`, `width`, `height`, `replays`,
 `sound`, `heard`, `took`); exit 1 when a replay can't be played or ffmpeg fails, 2 on a bad command line.
+
+## Routes: two routes, state namespaces, per-route promotion (phase X, 2.0.0.0)
+
+`d2first` and `d3first` go through many of the same rooms with other hearts, swords and items (decisions
+2026-11-19 "Two routes"). What keeps them apart:
+
+- **The main route** is one constant, `triforce/registry.py` `MAIN_ROUTE` (`'d3first'` since 2.0.0.0, when a golden
+  path on `d3first` reached the ending; `d2first` before): the default `--route` of `triforce eval-chain`, `eval-batch
+  --chains` (and `scripts/experiments/r56_chains.sh`, which passes `ROUTE` only when set), `play-zelda.py`,
+  `zelda-headless.py` (and its golden path) and the first route `zelda-map.py` lists. The engine's `DEFAULT_ROUTE`
+  (`zelda::game_map`, `_native.DEFAULT_ROUTE`) is another thing and stays `d2first`: the route of bare start-state
+  names and of a family that names no `route:`.
+- **A route's start-state namespace** (routes.yaml `{states: NS, steps: [...]}`, or with `extends:`; a route
+  extending another keeps its namespace; `GameMap::namespaces`, `_native.route_namespace`): its start states are
+  `NS_<name>` (`d3first_3_7cs_0.state`, harvested `d3first_3_7cs_h4_7.state`) in the same `triforce/states/` (and
+  `harvested/<family>/`) and the same `entry_states.json`. `d2first` has none: its files, names and manifest entries
+  are as they were. `NS` is a lower-case letter, then letters, digits or `-`; a name's namespace ends at its first
+  `_` followed by a level digit and `_` (`zelda::game_map::state_namespace`, `bare_state`, `namespaced_state`).
+  `StateName::parse`, `_native.state_name` and `entry_states.parse_state_name` read past it; the game start
+  `start` is every route's. Labels keep the namespace, so trajectories (`trajectories/<family>/d3first_3_7cs_0`),
+  `by_state` keys and curriculum tracks of the two routes never collide.
+- **Which route a start plays:** its namespace's (`SpecialistEnv::reset`: `GameData::state_route`, the family's
+  `route:` when it is in that namespace, else the namespace's first route; a curriculum start its track's seed
+  state's); a bare name the family's `route:` (None: any route with bare names; a route with a namespace is never
+  chosen for a bare name, `objectives::start_candidates`); the game start the family's `route:`.
+- **A bare name on a namespaced route is that route's state:** `eval-chain --route d3first --from 3_7cs_0` plays
+  `d3first_3_7cs_0` (`GameMap::route_state`, `_native.route_state`; another route's name is refused), as do
+  `entry_states build|path --route d3first --source 3_7cs_0`, `play-zelda.py`/`zelda-headless.py --from`.
+- **Families draw both routes' states:** a relative `start_states` glob without a namespace is matched in each of
+  the family's namespaces (`SpecialistConfig::resolve_start_states`; harvested states filtered alike); yaml
+  `state_routes: [d3first]` trains on that route's states only (default: every route's). The sword and hearts are
+  inputs: one model can serve both. A family drawing a namespace's states needs that namespace's tables where it
+  uses them: `reward.heart_value` `triforce/heart_value.<NS>.json` (`python -m triforce.heart_value CHAINS...
+  --route d3first` writes it), `ram_randomization.chain_hp` `triforce/chain_hp.<NS>.json` (`python -m
+  triforce.chain_hp CHAINS... --route d3first`); without one it is refused with both fixes named (a table, or
+  `state_routes:`). The check counts a namespace only once states of the family exist there, and it is the draws'
+  (`GameData::check_draws`, an env that draws the family's start states: training, a family evaluation): loading or
+  handing out the family checks only the bare names' tables (`check_config`), so the data, the state builder, the
+  runner and the chain keep working while a route's states are built, before its chains can fit its tables.
+- **Entry states:** `entry_states build|path --route R` names files in R's namespace; `audit` checks every state by
+  its namespace's route (steps, hearts, boss rooms) and lists MISSING of the default route and of every route with
+  states; `audit --route R` audits R's states only (and `--states` globs without a namespace in R's).
+- **A promoted run per route, optional:** `models/<family>/promoted` stays every route's; `promoted.<route>`
+  (`triforce promote FAMILY RUN --route R`) overrides it on R (`registry.promoted_run(family, root, route)`).
+  Chains, evaluation batches, select-checkpoint (`--route`), play and the golden path resolve it by the route
+  they play; `triforce list` shows each `route=run` and where it plays, `triforce stamp` stamps them too. A replay
+  names the route and each model's checkpoint (`<family>/<run>/ckpt.pt`), so it records which run played.
+- **A route's own runs play its part only** (round 32; decisions 2026-11-20 "A route's own runs play up to its
+  cutoff"): routes.yaml `own_models_until: {waypoint: NAME}` on a route (kept by a route extending it) marks the one
+  step (on no stretch) from which every family plays its default `promoted` run; before it a family with a
+  `promoted.<route>` plays that one. `d3first`'s is `{waypoint: sword}`, the magic sword's cave (0:0x21, step 206:
+  its run trained for the wood-sword rooms lost the magic-sword rooms of its family). A route without the key
+  (`d2first`) plays its route runs everywhere, as before. **One place decides a step's run**: the engine names each
+  step's policy (`zelda::GameMap::step_policy`, `_native.step_policy`: `family@route` before the cutoff, else
+  `family`; `GameMap::own_models_until`, `_native.own_models_until`), and `registry.policy_run(key, root, route)`
+  names the run of a key (`family@R`: `promoted.<R>`; `family`: `promoted` on a route with the key, else
+  `promoted_run`). `runner.Policies` loads both runs of such a family as two policies (`family` and `family@route`,
+  the same config) and the chain (`ChainEnv::route_parts`, `_native.ChainTask(policies=)`) plays a room by its step's
+  key (a room off the route by the run's last step: a wrong exit stays in its part) when that policy is loaded, else
+  by the family's. Every tool that plays goes through them: `eval-chain` (its
+  `--checkpoint FAMILY=PATH` plays both parts, `FAMILY@ROUTE=PATH` the route's part only, refused on a route without
+  the key), `eval-batch`, `play-zelda.py` and the theater's simulations, the golden path, `zelda-headless.py`;
+  `select-checkpoint` selects the part its start is in (`Plan.policy`: a start before the cutoff replaces
+  `FAMILY@ROUTE` only, its reference the route's run, else the default; `selection.json` `policy`). A room record
+  played by a route's run says so (`policy: darknut@d3first`; absent for the family's own, so `d2first`'s records
+  are as before); the chain's provenance and a replay's header list each policy with its checkpoint, and a replay's
+  room events name the policy that played (a run of both parts names both runs). Training is not touched: a round
+  trains one run, and which states a route's run draws is its yaml's `state_routes`.
+- **Segments and scopes per route:** `eval_batch.ROUTE_SEGMENTS[route]` (segments, arrival targets, milestones;
+  start states by bare name) and `room_stats.ROUTE_SCOPES[route]` (the room-stats scopes; `room-stats` takes the
+  route from the chain files). `d2first`'s are the tables of before, unchanged; `d3first`'s (`D3FIRST_SEGMENTS`,
+  `D3FIRST_SCOPES`) follow its order. A route without a table is measured by `--chain` entries or `--segments`.
+- **Shared definitions:** what both routes play alike (every dungeon's inside but Dungeon 3's way in, and the legs
+  after Dungeon 3 and after Dungeon 7) is written once in routes.yaml's top-level `blocks:` (name -> a list of steps
+  and stretches) and spliced into a route's list by an element `{include: NAME}` (`zelda::game_map` `parse_element`;
+  a block holds no include, every block is included somewhere). The steps are the route's own once spliced (numbers,
+  visits, stretches, reserves follow the route's list), so a change to a block reaches both routes; `d2first`'s steps
+  are pinned field for field by `tests/fixtures/d2first_steps.json`. A route's own reserves before a block hold in
+  it until a step of the block sets one.
+- **A route's own rooms:** a game.yaml room entry with `routes: [NAME, ...]` is the room as those routes play it:
+  over the shared entry of the room its keys replace the shared ones and its `exits:` are added by key; without one
+  it is a room only they have (`zelda::game_map` `parse_rooms`). Each such route plays its own map (the shared rooms
+  with its own over them, `GameMap::route_map`; its steps are checked against it); the others play the shared map,
+  so what one route learns of a room changes nothing another plays. The env sets its session's map for the
+  episode's route (`Session::set_map`, at reset from the start state's route and at every episode's start), the
+  chain for its route; the state builder and the tools by `_native.Game(route=)`, `game_rooms(route)` and
+  `specialist_for(room, route)`. A family's rooms are the rooms any route tags with it (`GameMap::played_maps`).
+
+No model input changes: no COMPAT bump for any of this (2.0.0.0 is the owner's MAJOR for `d3first`).
 
 ## Entry states (`entry_states.py`)
 
