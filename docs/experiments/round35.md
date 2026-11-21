@@ -2,7 +2,7 @@
 
 ## Dungeon 3 on `d3first`: Manhandla at the hearts runs bring (boss-manhandla, zol, stalfos-keese-gel)
 
-**State of this section.** In progress in the round's worktree (branch `r35-d3`). The base team is main's
+**State of this section.** Stopped at the owner's checkpoint (branch `r35-d3`): the ledger (§1) and the Manhandla analysis (§2) are done; the trainings of §3 were stopped or finished untried; nothing was selected, measured on a chain, promoted or landed. The base team is main's
 2.0.0.1 team with darknut `r34d5-dg-s362` (it012716, round 34's Olive Garden continuation, promoted `--route
 d3first` here); darknut's rooms are held as they are. Families: boss-manhandla (`r32d3-manh`), zol
 (`r34d3-zol-s341`), stalfos-keese-gel (`r34d3-skg-s341`).
@@ -110,3 +110,33 @@ ev() { echo "$1: --specialist $F/spec.yaml --checkpoint models/boss-manhandla/r3
 triforce eval-batch r35d3-manh-fight --parallel 10 --evaluate "$(ev model temperature:0.5+relax:16)" --evaluate "$(ev plan temperature:0.5+relax:16+plan:16:1)"
 python scripts/experiments/r35d3_manhandla.py model=$F/rep-model:$F/model.json plan=$F/rep-plan:$F/plan.json
 ```
+
+### 3. The trainings (stopped at the owner's checkpoint: nothing selected or measured on the chain)
+
+Every training 244 iterations planned, `--parallel 8 --checkpoint-every 30 --demo-coeff 0.05 --sil-coeff 0.1
+--stop-success 1.01`, from the family's `d3first` route run; harvested starts from the base team's `d3` harvest
+(seeds 10000-10999) at the chains' hearts and bombs (`scripts/experiments/r35d3_specs.py`).
+
+- **boss-manhandla** (`r35d3-manh-s351..353`, from `r32d3-manh`): every reset a harvested entry into 3:0x4d, half
+  the models' (478) and half the planner's (265, twice each; `harvested_fraction` 1.0); demonstrations: the planner
+  over `r32d3-manh` from 150 models' and 150 planner's entries, 2 episodes each (400 of 600 won, 17,474 rows).
+  **Stopped**: s351 at iteration 58 of 244 (one checkpoint, it003694), s353 at 72 (it003694, it003724); s352 never
+  started (it waited in the queue).
+- **zol** (`r35d3-zol-s351`, the plain recipe) and the **hit-price arm** (`r35d3-zolhp-s351`: the zol yaml's
+  existing `reward.heart_value.potential`, the price of a change of hearts in the run's odds V(step, hearts), raised
+  from 20 to 40; nothing else differs): from `r34d3-zol-s341`, `harvested_fraction` 0.25 (the base team's handoffs
+  into 0x4b, 0x49, 0x3d and main's zol handoffs of Dungeons 4 and 5); demonstrations: the planner from `3_6bs`,
+  `3_49e`, `3_4bs`, `3_7be` (20 each) and 120 handoffs into 0x49 and 0x4b (2 each), 20,662 rows. **Both finished**
+  (244 iterations, checkpoints it001730-it001940 and `last`); their selections (to 0x59's door, `--stop-at
+  step:13`, seeds 2000-2999 and 3000-3999) were stopped before a chain played.
+- **stalfos-keese-gel** (`r35d3-skg-s351`, from `r34d3-skg-s341`): `harvested_fraction` 0.25 (962 handoffs into 0x4a
+  and main's Dungeon 1 and 4 handoffs); demonstrations: the planner from `3_4ae` (30 each, 90 of 90 won) and 90
+  handoffs (2 each), 11,870 rows, with round 32's `stalfos-keese-gel.npz`. **Finished** (244 iterations,
+  it002299-it002509 and `last`); its selection was stopped before a chain played.
+
+No verdict: no run of this section was chosen or compared with its route run on a chain; `d3` and the first
+milestone stand at the base team's (`d3` 23.2% on seeds 0-999), the hit-price arm has no result. Where to go on:
+the Manhandla trainings from the start (the recipe above), then the shortlist in his room (every checkpoint on 160
+harvested entries, 2 episodes each) and `select-checkpoint` on `d3` (`--from d3first_3_7cs_0 --stop-at step:24`);
+the three finished runs' selections as queued (screen 2000-2999, confirmation 3000-3999, arrivals and hearts into
+0x59), then `d3`, `d4`, `d1` and the game start to the D3 triforce on seeds 0-999 and a fresh set.
