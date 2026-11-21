@@ -341,6 +341,18 @@ impl<N: Nes> Session<N> {
         self.refresh_mask();
     }
 
+    /// Plays `map` from now on (phase X: the map of the route an episode plays, `GameMap::route_map`); the state and
+    /// the mask are rebuilt when it is another.
+    pub fn set_map(&mut self, map: Arc<GameMap>) {
+        if Arc::ptr_eq(&self.map, &map) {
+            return;
+        }
+        self.map = map;
+        if self.state.is_some() {
+            self.rebuild();
+        }
+    }
+
     fn refresh_mask(&mut self) {
         if let Some(state) = self.state.clone() {
             self.mask = self.compute_mask(&state);

@@ -7,8 +7,9 @@ use crate::enums::{Direction, MapLocation, Tile};
 use indexmap::IndexMap;
 use serde_yaml_ng::Value;
 use std::cmp::Reverse;
-use std::collections::{BTreeSet, BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
 use std::path::Path;
+use std::sync::Arc;
 
 pub const LOCKED_COST: i32 = 4;
 pub const DEFAULT_ROUTE: &str = "d2first";
@@ -377,20 +378,22 @@ const EXIT_KEYS: [&str; 10] =
     ["level", "location", "in_cave", "locked", "shutter", "span", "wrap", "wrap_in", "keep_out", "never_opens"];
 const RAFT_EXIT_KEYS: [&str; 3] = ["level", "location", "dock"];
 const EXIT_NAMES: [&str; 5] = ["N", "S", "E", "W", "cave"];
-const STEP_KEYS: [&str; 16] = [
+const STEP_KEYS: [&str; 17] = [
     "level", "room", "in_cave", "specialist", "entry", "exit", "waypoint", "retreat", "treasure", "bomb_reserve",
-    "rupee_reserve", "bombs", "drops", "banked_kills", "sword", "note",
+    "rupee_reserve", "bombs", "drops", "banked_kills", "sword", "grant", "note",
 ];
 /// `recorder` ([`RECORDER`]): set down by the whirlwind.
 const STEP_ENTRIES: [&str; 7] = ["start", "N", "S", "E", "W", "cave", RECORDER];
 /// `maze` ([`MAZE_EXIT`]): a maze room left by its sequence, into the maze's destination; `recorder` ([`RECORDER`]):
 /// carried off by the whirlwind; `end` ([`END_EXIT`]): the game ends in this room.
 const STEP_EXITS: [&str; 10] = ["N", "S", "E", "W", "cave", "triforce", "terminal", MAZE_EXIT, RECORDER, END_EXIT];
-const WAYPOINTS: [&str; 12] = [
-    "heart", "rupees", "bow", "raft", "ladder", "recorder", "arrows", "food", "candle", "sword", "ring", "silver-arrow",
+const WAYPOINTS: [&str; 13] = [
+    "heart", "rupees", "bow", "raft", "ladder", "recorder", "arrows", "food", "blue-candle", "candle", "sword", "ring",
+    "silver-arrow",
 ];
-/// The ware a purchase waypoint (`waypoint: arrows` / `food`) buys: the game.yaml treasure of its shop's cave room.
-pub const PURCHASES: [(&str, &str); 2] = [("arrows", "wood-arrow"), ("food", "food")];
+/// The ware a purchase waypoint (`waypoint: arrows` / `food` / `blue-candle`) buys: the game.yaml treasure of its
+/// shop's cave room.
+pub const PURCHASES: [(&str, &str); 3] = [("arrows", "wood-arrow"), ("food", "food"), ("blue-candle", "blue-candle")];
 /// A step's `bombs:` ([`RouteStep::bombs`], round 28): the bomb modes of a family's `items:` (`env::config::BombUse`).
 pub const STEP_BOMBS: [&str; 4] = ["never", "tenth", "required", "free"];
 /// A step's `drops:` ([`RouteStep::drops_first`], round 31): `first` is the one value.
@@ -535,6 +538,10 @@ pub struct RouteStep {
     /// (`crate::objectives::start_banked_kills`; a start state's own room is otherwise made fresh), so the room makes
     /// that many fewer monsters, as on a played run. None: a full room.
     pub banked_kills: Option<u8>,
+    /// `grant: {bombs: N}` (phase X; items `bombs`, `keys`, `rupees`): on entering this step Link's count of the item
+    /// is topped up to N, and the units added stay granted until used, whichever room that is (a route grant,
+    /// `crate::cheats`: d3first's bag for the Olive Garden, given at Dungeon 5's entrance). Zero: none.
+    pub grant: crate::cheats::ItemCounts<u8>,
     /// `sword: false` (round 29): SWORD and BEAMS are masked on this step (9:0x06, the old man who answers a fourth
     /// sword hit with two fireballs that stay while Link is in the room, d9-walks.md §2). Default true.
     pub sword: bool,
@@ -615,6 +622,71 @@ pub struct GameMap {
     pub alternates: Vec<Alternate>,
     /// Per (route, clips switch): the ranks of the steps on that way.
     route_ranks: HashMap<(String, bool), RouteRanks>,
+    /// Each route's start-state namespace (routes.yaml `states:`, phase X; inherited through `extends:`): its start
+    /// states are `<namespace>_<name>` ([`namespaced_state`]). A route without one (`d2first`) has bare names.
+    pub namespaces: HashMap<String, String>,
+    /// Each route's cutoff for its own runs (routes.yaml `own_models_until: {waypoint: NAME}`, round 32; inherited
+    /// through `extends:`): the index of the step marked so. Before it a family plays its run promoted for the route
+    /// (`promoted.<route>`), from it on its default run ([`GameMap::step_policy`]). A route without one plays its
+    /// route runs on every step.
+    pub own_models_until: HashMap<String, usize>,
+    /// The maps of the routes that play some rooms otherwise (game.yaml entries with `routes:`, phase X): this map's
+    /// rooms with theirs over them ([`GameMap::route_map`]). Empty in a route's own map.
+    route_maps: BTreeMap<String, Arc<GameMap>>,
+}
+
+/// game.yaml's rooms by route, for the routes that play them otherwise ([`GameMap::route_map`]).
+type RouteRooms = BTreeMap<String, IndexMap<MapLocation, GameRoom>>;
+
+/// What joins a family and a route in a policy key ([`route_policy`]).
+pub const POLICY_ROUTE_SEP: char = '@';
+
+/// The policy key of `family`'s run promoted for `route`'s own part (`darknut@d3first`; [`GameMap::step_policy`]).
+pub fn route_policy(family: &str, route: &str) -> String {
+    format!("{family}{POLICY_ROUTE_SEP}{route}")
+}
+
+/// A policy key's family and, for a route part's key, its route (`darknut@d3first` -> (`darknut`, Some(`d3first`))).
+pub fn split_policy(key: &str) -> (&str, Option<&str>) {
+    match key.split_once(POLICY_ROUTE_SEP) {
+        Some((family, route)) => (family, Some(route)),
+        None => (key, None),
+    }
+}
+
+/// A routes.yaml `states:` namespace: a lower-case letter, then lower-case letters, digits and `-` (no `_`: a state
+/// name's namespace ends at its first `_`).
+pub fn valid_namespace(ns: &str) -> bool {
+    ns.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+        && ns.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// A start state's name in a namespace: `d3first_3_7cs_0` (`ns` Some), else the bare name. The game start (`start`)
+/// is shared by every route and never takes a namespace.
+pub fn namespaced_state(ns: Option<&str>, name: &str) -> String {
+    match ns {
+        Some(ns) if name != "start" => format!("{ns}_{name}"),
+        _ => name.to_owned(),
+    }
+}
+
+/// The namespace a start state's name or path spells (`…/d3first_3_7cs_0.state` -> `d3first`): the part before
+/// its first `_` when that is a namespace ([`valid_namespace`]) and a state name follows (a level digit, then `_`);
+/// None for a bare name.
+pub fn state_namespace(name: &str) -> Option<&str> {
+    let base = name.rsplit('/').next().unwrap_or(name);
+    let (ns, rest) = base.split_once('_')?;
+    let level = rest.as_bytes();
+    (valid_namespace(ns) && level.len() > 1 && level[0].is_ascii_digit() && level[1] == b'_').then_some(ns)
+}
+
+/// A start state's name without its namespace (`d3first_3_7cs_0` -> `3_7cs_0`; a bare name as is).
+pub fn bare_state(name: &str) -> &str {
+    let base = name.rsplit('/').next().unwrap_or(name);
+    match state_namespace(base) {
+        Some(ns) => &base[ns.len() + 1..],
+        None => base,
+    }
 }
 
 fn get<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
@@ -681,6 +753,7 @@ fn parse_step(v: &Value) -> Result<RouteStep, MapError> {
         bombs: one_of("bombs", &STEP_BOMBS, false)?,
         drops_first: one_of("drops", &STEP_DROPS, false)?.is_some(),
         banked_kills: get(v, "banked_kills").map(|n| as_u8(n, &format!("{what}: banked_kills"))).transpose()?,
+        grant: step_grant(get(v, "grant"), &what)?,
         sword: match get(v, "sword") {
             None => true,
             Some(Value::Bool(b)) => *b,
@@ -690,6 +763,24 @@ fn parse_step(v: &Value) -> Result<RouteStep, MapError> {
         way: None,
         stretch: None,
     })
+}
+
+/// A step's `grant:` ([`RouteStep::grant`]): a mapping of item names (`crate::cheats::CheatItem::name`) to counts.
+fn step_grant(v: Option<&Value>, what: &str) -> Result<crate::cheats::ItemCounts<u8>, MapError> {
+    use crate::cheats::{CheatItem, ItemCounts};
+    let mut grant = ItemCounts::default();
+    let Some(v) = v else { return Ok(grant) };
+    let what = format!("{what}: grant");
+    check_keys(v, &CheatItem::ALL.map(CheatItem::name), &what)?;
+    for item in CheatItem::ALL {
+        if let Some(n) = get(v, item.name()) {
+            grant[item] = as_u8(n, &format!("{what}: {}", item.name()))?;
+        }
+    }
+    if !CheatItem::ALL.iter().any(|&item| grant[item] > 0) {
+        return err(format!("{what}: grants nothing"));
+    }
+    Ok(grant)
 }
 
 type Routes = IndexMap<String, Vec<RouteStep>>;
@@ -706,10 +797,29 @@ fn room_entry(v: Option<&Value>, what: &str) -> Result<(MapLocation, String), Ma
     Ok((step_location(v)?, entry))
 }
 
-/// One list element of a route: a step, or a `stretch:` block (round 22) whose `clips:` and `plain:` steps follow
-/// each other in the list, tagged with their way. `claims` collects each stretch's `parts`/`rejoins` for
-/// [`check_stretch`].
-fn parse_element(v: &Value, steps: &mut Vec<RouteStep>, claims: &mut Vec<StretchClaim>) -> Result<(), MapError> {
+/// routes.yaml `blocks:` (phase X): named lists of route elements (steps and `stretch:` blocks), each spliced into a
+/// route where an element `{include: NAME}` stands, so two routes share one definition (a dungeon's inside).
+type Blocks<'a> = HashMap<&'a str, &'a [Value]>;
+
+/// One list element of a route: a step, a `stretch:` block (round 22) whose `clips:` and `plain:` steps follow
+/// each other in the list, tagged with their way, or (phase X) `{include: NAME}`: the elements of the block NAME.
+/// `claims` collects each stretch's `parts`/`rejoins` for [`check_stretch`].
+fn parse_element(v: &Value, steps: &mut Vec<RouteStep>, claims: &mut Vec<StretchClaim>, blocks: &Blocks)
+    -> Result<(), MapError> {
+    if let Some(name) = get(v, "include") {
+        check_keys(v, &["include"], "routes.yaml include")?;
+        let name = name.as_str().ok_or_else(|| MapError(format!("routes.yaml include: a block's name, got {name:?}")))?;
+        let Some(list) = blocks.get(name) else {
+            return err(format!("routes.yaml include: {name:?} is not a block of `blocks:`"));
+        };
+        for element in *list {
+            if get(element, "include").is_some() {
+                return err(format!("routes.yaml block {name:?}: an include inside a block"));
+            }
+            parse_element(element, steps, claims, blocks)?;
+        }
+        return Ok(());
+    }
     let Some(name) = get(v, "stretch") else {
         steps.push(parse_step(v)?);
         return Ok(());
@@ -785,13 +895,17 @@ fn check_stretch(route: &str, steps: &[RouteStep], claim: &StretchClaim) -> Resu
     }
 }
 
-/// A route is a list of steps, or `{extends: <route above>, steps: [...]}`: that route's steps, then these. Either
-/// list may hold `stretch:` blocks.
-fn parse_route(name: &str, value: &Value, routes: &Routes) -> Result<Vec<RouteStep>, MapError> {
+/// A route is a list of steps, or `{extends: <route above>, steps: [...], states: NS}`: that route's steps (none
+/// without `extends`), then these. Either list may hold `stretch:` blocks. `states:` names the route's start-state
+/// namespace (phase X; [`GameMap::namespaces`]); a route extending another takes its namespace unless it names one.
+/// `own_models_until: {waypoint: NAME}` (round 32; [`GameMap::own_models_until`]) marks the step up to which the
+/// route's own runs play: the one step of the route (on no stretch) with that waypoint; inherited as `states:`.
+fn parse_route(name: &str, value: &Value, routes: &Routes, tables: &RouteTables, blocks: &Blocks)
+    -> Result<(Vec<RouteStep>, Option<String>, Option<usize>), MapError> {
     let parse = |mut steps: Vec<RouteStep>, list: &[Value]| -> Result<Vec<RouteStep>, MapError> {
         let mut claims = Vec::new();
         for v in list {
-            parse_element(v, &mut steps, &mut claims)?;
+            parse_element(v, &mut steps, &mut claims, blocks)?;
         }
         for claim in &claims {
             check_stretch(name, &steps, claim)?;
@@ -799,22 +913,58 @@ fn parse_route(name: &str, value: &Value, routes: &Routes) -> Result<Vec<RouteSt
         Ok(steps)
     };
     if let Some(list) = value.as_sequence() {
-        return parse(Vec::new(), list);
+        return Ok((parse(Vec::new(), list)?, None, None));
     }
     let what = format!("routes.yaml: route {name:?}");
     if !value.is_mapping() {
-        return err(format!("{what} is not a list of steps (or `extends:` and `steps:`)"));
+        return err(format!("{what} is not a list of steps (or `extends:`, `states:` and `steps:`)"));
     }
-    check_keys(value, &["extends", "steps"], &what)?;
-    let base = opt_string(value, "extends", &what)?
-        .ok_or_else(|| MapError(format!("{what}: needs `extends:` (the route it continues)")))?;
-    let Some(base_steps) = routes.get(&base) else {
-        return err(format!("{what}: extends {base:?}, which is not a route above it"));
+    check_keys(value, &["extends", "steps", "states", "own_models_until"], &what)?;
+    let base = opt_string(value, "extends", &what)?;
+    let states = opt_string(value, "states", &what)?;
+    if base.is_none() && states.is_none() {
+        return err(format!("{what}: needs `extends:` (the route it continues) or `states:` (its own states)"));
+    }
+    if let Some(ns) = &states
+        && !valid_namespace(ns)
+    {
+        return err(format!("{what}: states {ns:?} must be a lower-case letter, then letters, digits or '-'"));
+    }
+    let base_steps = match &base {
+        None => Vec::new(),
+        Some(base) => match routes.get(base) {
+            Some(steps) => steps.clone(),
+            None => return err(format!("{what}: extends {base:?}, which is not a route above it")),
+        },
     };
     let Some(list) = get(value, "steps").and_then(Value::as_sequence) else {
         return err(format!("{what}: needs a `steps:` list"));
     };
-    parse(base_steps.clone(), list)
+    let ns = states.or_else(|| base.as_ref().and_then(|b| tables.namespaces.get(b).cloned()));
+    let steps = parse(base_steps, list)?;
+    let own = match get(value, "own_models_until") {
+        None => base.and_then(|b| tables.own_models.get(&b).copied()),
+        Some(marker) => Some(own_models_step(&what, marker, &steps)?),
+    };
+    Ok((steps, ns, own))
+}
+
+/// The step a route's `own_models_until: {waypoint: NAME}` marks: the route's one step with that waypoint, on no
+/// stretch (both ways of a stretch must fall on one side of it).
+fn own_models_step(what: &str, marker: &Value, steps: &[RouteStep]) -> Result<usize, MapError> {
+    let what = format!("{what}: own_models_until");
+    check_keys(marker, &["waypoint"], &what)?;
+    let Some(waypoint) = opt_string(marker, "waypoint", &what)? else {
+        return err(format!("{what} needs {{waypoint: NAME}} (the step that waypoint marks)"));
+    };
+    let marked: Vec<usize> = (0..steps.len()).filter(|&i| steps[i].waypoint.as_deref() == Some(&waypoint)).collect();
+    match marked.as_slice() {
+        [i] if steps[*i].way.is_none() => Ok(*i),
+        [i] => err(format!("{what}: the step of waypoint {waypoint:?} is on stretch {:?}", steps[*i].stretch)),
+        [] => err(format!("{what}: no step of the route has waypoint {waypoint:?}")),
+        _ => err(format!("{what}: waypoint {waypoint:?} marks {} steps of the route ({marked:?}), not one",
+                         marked.len())),
+    }
 }
 
 /// The stretches of a route's steps (consecutive steps of one stretch name: the clip way's, then the plain way's).
@@ -869,22 +1019,59 @@ pub fn visit_at(steps: &[RouteStep], stretches: &[Stretch], index: usize, step: 
     (earlier + usize::from(begins(index))).max(1) as u32
 }
 
-fn parse_routes(text: &str) -> Result<(Routes, Vec<Alternate>), MapError> {
+/// Per route: its start-state namespace ([`GameMap::namespaces`]) and its own runs' cutoff
+/// ([`GameMap::own_models_until`]).
+#[derive(Clone, Default)]
+struct RouteTables {
+    namespaces: HashMap<String, String>,
+    own_models: HashMap<String, usize>,
+}
+
+fn parse_routes(text: &str) -> Result<(Routes, Vec<Alternate>, RouteTables), MapError> {
     let data: Value =
         serde_yaml_ng::from_str(text).map_err(|e| MapError(format!("routes.yaml: {e}")))?;
     let map = data
         .as_mapping()
         .ok_or_else(|| MapError("routes.yaml: not a mapping".into()))?;
+    let mut blocks: Blocks = HashMap::new();
+    if let Some(map) = get(&data, "blocks") {
+        let Some(map) = map.as_mapping() else {
+            return err("routes.yaml: blocks is not a mapping of names to lists of steps");
+        };
+        for (name, list) in map {
+            let (Some(name), Some(list)) = (name.as_str(), list.as_sequence().filter(|l| !l.is_empty())) else {
+                return err(format!("routes.yaml: blocks: {name:?} is not a name with a non-empty list of steps"));
+            };
+            blocks.insert(name, list.as_slice());
+        }
+    }
     let mut routes = IndexMap::new();
+    let mut tables = RouteTables::default();
     for (name, value) in map {
         let Some(name) = name.as_str() else {
             return err(format!("routes.yaml: a top-level key that isn't a name: {name:?}"));
         };
-        if name == "alternates" || name == "families" {
+        if matches!(name, "alternates" | "families" | "blocks") {
             continue;
         }
-        let steps = parse_route(name, value, &routes)?;
+        let (steps, ns, own) = parse_route(name, value, &routes, &tables, &blocks)?;
         routes.insert(name.to_owned(), steps);
+        if let Some(ns) = ns {
+            tables.namespaces.insert(name.to_owned(), ns);
+        }
+        if let Some(own) = own {
+            tables.own_models.insert(name.to_owned(), own);
+        }
+    }
+    let included: std::collections::HashSet<&str> = map
+        .values()
+        .filter_map(Value::as_sequence)
+        .chain(map.values().filter_map(|v| get(v, "steps")).filter_map(Value::as_sequence))
+        .flatten()
+        .filter_map(|v| get(v, "include").and_then(Value::as_str))
+        .collect();
+    if let Some(unused) = blocks.keys().filter(|name| !included.contains(*name)).min() {
+        return err(format!("routes.yaml: block {unused:?} is included by no route"));
     }
     let mut alternates = Vec::new();
     if let Some(list) = get(&data, "alternates") {
@@ -909,22 +1096,91 @@ fn parse_routes(text: &str) -> Result<(Routes, Vec<Alternate>), MapError> {
             });
         }
     }
-    Ok((routes, alternates))
+    Ok((routes, alternates, tables))
 }
 
-fn parse_rooms(text: &str) -> Result<IndexMap<MapLocation, GameRoom>, MapError> {
+/// game.yaml's rooms as every route plays them (the entries without `routes:`), and per route the rooms it plays
+/// otherwise (phase X): an entry with `routes: [NAME, ...]` is the room as those routes play it. Where a base entry
+/// lists the room, the routes' entry patches it (its keys replace the base's; `exits:` adds or replaces exits by
+/// key); else it is a room only those routes know (a cave only they enter). `d2first` keeps the game data it was
+/// trained on, while `d3first` knows the rooms it plays that `d2first` never did (their caves, their bomb need, their
+/// family tags).
+fn parse_rooms(text: &str) -> Result<(IndexMap<MapLocation, GameRoom>, RouteRooms), MapError> {
     let data: Value =
         serde_yaml_ng::from_str(text).map_err(|e| MapError(format!("game.yaml: {e}")))?;
     let Some(list) = data.get("rooms").and_then(Value::as_sequence) else {
         return err("game.yaml: needs a `rooms:` list");
     };
     let mut rooms = IndexMap::new();
+    let mut bases: HashMap<MapLocation, &Value> = HashMap::new();
+    let mut patches = Vec::new();
     for entry in list {
-        let level = as_u8(&entry["level"], "level")?;
-        let room_id = hex(&entry["location"], &format!("game.yaml room on level {level}: location"))?;
-        let what = format!("game.yaml room {level}:{room_id:#04x}");
-        let loc = MapLocation::new(level, room_id, flag(entry, "in_cave", &what)?);
-        let what = format!("game.yaml room {loc}");
+        if get(entry, "routes").is_some() {
+            patches.push(entry);
+            continue;
+        }
+        let (loc, room) = parse_room(entry)?;
+        if rooms.insert(loc, room).is_some() {
+            return err(format!("game.yaml room {loc}: listed twice"));
+        }
+        bases.insert(loc, entry);
+    }
+    let mut overlays = RouteRooms::new();
+    for entry in patches {
+        let (loc, what) = room_location(entry)?;
+        let names = get(entry, "routes")
+            .and_then(Value::as_sequence)
+            .filter(|names| !names.is_empty())
+            .and_then(|names| names.iter().map(|n| n.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>())
+            .ok_or_else(|| MapError(format!("{what}: routes must be a list of route names")))?;
+        let mut merged = bases.get(&loc).map_or_else(|| entry.clone(), |base| patched(base, entry));
+        if let Some(map) = merged.as_mapping_mut() {
+            map.remove("routes");
+        }
+        let (_, room) = parse_room(&merged)?;
+        for name in names {
+            if overlays.entry(name.clone()).or_default().insert(loc, room.clone()).is_some() {
+                return err(format!("{what}: listed twice for route {name}"));
+            }
+        }
+    }
+    Ok((rooms, overlays))
+}
+
+/// `base` (a game.yaml room entry) with a route's entry `patch` applied: its keys replace the base's, its `exits`
+/// are added to the base's by key.
+fn patched(base: &Value, patch: &Value) -> Value {
+    let mut merged = base.clone();
+    let (Some(into), Some(from)) = (merged.as_mapping_mut(), patch.as_mapping()) else {
+        return merged;
+    };
+    for (key, value) in from {
+        match (key.as_str(), into.get_mut(key).and_then(Value::as_mapping_mut), value.as_mapping()) {
+            (Some("exits"), Some(exits), Some(more)) => {
+                for (name, exit) in more {
+                    exits.insert(name.clone(), exit.clone());
+                }
+            }
+            _ => {
+                into.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    merged
+}
+
+/// A game.yaml room entry's location, and how errors name the room.
+fn room_location(entry: &Value) -> Result<(MapLocation, String), MapError> {
+    let level = as_u8(&entry["level"], "level")?;
+    let room_id = hex(&entry["location"], &format!("game.yaml room on level {level}: location"))?;
+    let what = format!("game.yaml room {level}:{room_id:#04x}");
+    let loc = MapLocation::new(level, room_id, flag(entry, "in_cave", &what)?);
+    Ok((loc, format!("game.yaml room {loc}")))
+}
+
+fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
+    {
+        let (loc, what) = room_location(entry)?;
         let mut exits = IndexMap::new();
         if let Some(map) = get(entry, "exits") {
             let Some(map) = map.as_mapping() else {
@@ -945,23 +1201,23 @@ fn parse_rooms(text: &str) -> Result<IndexMap<MapLocation, GameRoom>, MapError> 
                 let span = get(dest, "span").map(|s| pair(s, &format!("{exit_what}: span"))).transpose()?;
                 let locked = flag(dest, "locked", &exit_what)?;
                 let wrap = flag(dest, "wrap", &exit_what)?;
-                if wrap && (level != 0 || loc.in_cave || dir != "W" || span.is_none()) {
+                if wrap && (loc.level != 0 || loc.in_cave || dir != "W" || span.is_none()) {
                     return err(format!(
                         "{exit_what}: wrap needs an overworld room's W exit with a span (the rows the wrap exit is safe on)"
                     ));
                 }
                 let wrap_in = get(dest, "wrap_in").map(|s| pair(s, &format!("{exit_what}: wrap_in"))).transpose()?;
-                if wrap_in.is_some() && (level != 0 || loc.in_cave || !matches!(dir.as_str(), "W" | "E") || wrap) {
+                if wrap_in.is_some() && (loc.level != 0 || loc.in_cave || !matches!(dir.as_str(), "W" | "E") || wrap) {
                     return err(format!(
                         "{exit_what}: wrap_in needs an overworld room's W or E exit that isn't a wrap exit"
                     ));
                 }
                 let keep_out = flag(dest, "keep_out", &exit_what)?;
-                if keep_out && (level == 0 || loc.in_cave || dir == "cave") {
+                if keep_out && (loc.level == 0 || loc.in_cave || dir == "cave") {
                     return err(format!("{exit_what}: keep_out is a dungeon room's doorway (N, S, E, W)"));
                 }
                 let never_opens = flag(dest, "never_opens", &exit_what)?;
-                if never_opens && (level == 0 || loc.in_cave || dir == "cave") {
+                if never_opens && (loc.level == 0 || loc.in_cave || dir == "cave") {
                     return err(format!("{exit_what}: never_opens is a dungeon room's doorway (N, S, E, W)"));
                 }
                 exits.insert(
@@ -1127,11 +1383,8 @@ fn parse_rooms(text: &str) -> Result<IndexMap<MapLocation, GameRoom>, MapError> 
         };
         // Unknown keys last: a missing required block (`maze:`) gets its own message first.
         check_keys(entry, &ROOM_KEYS, &what)?;
-        if rooms.insert(loc, room).is_some() {
-            return err(format!("{what}: listed twice"));
-        }
+        Ok((loc, room))
     }
-    Ok(rooms)
 }
 
 /// The [`Secret`] of a game.yaml room's `entrance:` block (`how: armos`, `how: recorder` or, in a room with a `cave`
@@ -1220,9 +1473,35 @@ impl GameMap {
     }
 
     pub fn from_yaml(game: &str, routes: &str) -> Result<GameMap, MapError> {
-        let rooms = parse_rooms(game)?;
-        let (routes, alternates) = parse_routes(routes)?;
-        let steps = routes.iter().flat_map(|(name, steps)| steps.iter().map(move |s| (name.as_str(), s)));
+        let (rooms, mut overlays) = parse_rooms(game)?;
+        let (routes, alternates, tables) = parse_routes(routes)?;
+        // The rooms of a route the routes.yaml lacks (a test's own routes beside the bundled game.yaml) go unused.
+        overlays.retain(|route, _| routes.contains_key(route));
+        let mut route_maps = BTreeMap::new();
+        for (route, own) in overlays {
+            let mut played = rooms.clone();
+            played.extend(own);
+            let map = GameMap::assemble(played, routes.clone(), alternates.clone(), tables.clone(), |r| r == route)?;
+            route_maps.insert(route, Arc::new(map));
+        }
+        let mut map = GameMap::assemble(rooms, routes, alternates, tables, |r| !route_maps.contains_key(r))?;
+        map.route_maps = route_maps;
+        Ok(map)
+    }
+
+    /// The map of `rooms` with every route's tables; the steps of the routes `checked` selects (and the alternates)
+    /// are checked against these rooms (a route with rooms of its own is checked in its own map).
+    fn assemble(
+        rooms: IndexMap<MapLocation, GameRoom>,
+        routes: Routes,
+        alternates: Vec<Alternate>,
+        tables: RouteTables,
+        checked: impl Fn(&str) -> bool,
+    ) -> Result<GameMap, MapError> {
+        let steps = routes
+            .iter()
+            .filter(|(name, _)| checked(name))
+            .flat_map(|(name, steps)| steps.iter().map(move |s| (name.as_str(), s)));
         let alternate_steps = alternates.iter().flat_map(|a| a.with.iter().map(|s| ("alternates", s)));
         for (route, step) in steps.chain(alternate_steps) {
             let at = format!("routes.yaml: {route}: step {} {}", step.location(), step.entry);
@@ -1304,7 +1583,7 @@ impl GameMap {
         }
         let stretches: HashMap<String, Vec<Stretch>> =
             routes.iter().map(|(name, steps)| (name.clone(), stretches_of(steps))).collect();
-        for (route, list) in &stretches {
+        for (route, list) in stretches.iter().filter(|(name, _)| checked(name)) {
             check_stretch_ways(route, &routes[route], list, &rooms)?;
         }
         let visits = routes.iter().map(|(name, steps)| (name.clone(), route_visits(steps))).collect();
@@ -1315,16 +1594,74 @@ impl GameMap {
             visits,
             alternates,
             route_ranks: HashMap::new(),
+            namespaces: tables.namespaces,
+            own_models_until: tables.own_models,
+            route_maps: BTreeMap::new(),
         };
         map.route_ranks = map
             .routes
             .iter()
             .flat_map(|(name, steps)| [true, false].map(|clips| ((name.clone(), clips), map.route_ranks(steps, clips))))
             .collect();
-        for (route, steps) in &map.routes {
+        for (route, steps) in map.routes.iter().filter(|(name, _)| checked(name)) {
             crate::objectives::check_route_ways(&map, route, steps).map_err(MapError)?;
         }
         Ok(map)
+    }
+
+    /// The map `route` plays: its own (game.yaml rooms with `routes: [route]` over the others), else this one.
+    pub fn route_map(self: &Arc<Self>, route: &str) -> Arc<GameMap> {
+        self.route_maps.get(route).cloned().unwrap_or_else(|| self.clone())
+    }
+
+    /// [`GameMap::route_map`] by reference.
+    pub fn for_route(&self, route: &str) -> &GameMap {
+        self.route_maps.get(route).map_or(self, |map| map.as_ref())
+    }
+
+    /// This map and every route's own map ([`GameMap::route_map`]): what any route plays.
+    pub fn played_maps(&self) -> impl Iterator<Item = &GameMap> {
+        std::iter::once(self).chain(self.route_maps.values().map(|map| map.as_ref()))
+    }
+
+    /// The start-state namespace of `route` (routes.yaml `states:`), None for bare names.
+    pub fn namespace(&self, route: &str) -> Option<&str> {
+        self.namespaces.get(route).map(String::as_str)
+    }
+
+    /// The policy key of route step `step` played by `family` (round 32): `family@route` ([`route_policy`]) before
+    /// the route's `own_models_until` step, where the route's own run plays; else `family`, its default run. On a
+    /// route without the key every step is `family` (the route's run, where it has one, plays everywhere). The one
+    /// place a step's part is decided: the chain, and through `_native.step_policy` every tool that plays.
+    pub fn step_policy(&self, route: &str, step: usize, family: &str) -> String {
+        match self.own_models_until.get(route) {
+            Some(&until) if step < until => route_policy(family, route),
+            _ => family.to_owned(),
+        }
+    }
+
+    /// The routes whose start states are in namespace `ns` (None: bare names), in routes.yaml order.
+    pub fn namespace_routes(&self, ns: Option<&str>) -> Vec<&str> {
+        self.routes.keys().map(String::as_str).filter(|r| self.namespace(r) == ns).collect()
+    }
+
+    /// A start state's name on `route`: a bare name (`3_7cs_0`) in the route's namespace (`d3first_3_7cs_0`); a name
+    /// that already has the route's namespace, `start` and paths as given. A name in another namespace is an error.
+    pub fn route_state(&self, route: &str, name: &str) -> Result<String, String> {
+        let base = name.rsplit('/').next().unwrap_or(name);
+        let named = state_namespace(base);
+        let own = self.namespace(route);
+        if named.is_some() && named != own {
+            return Err(format!(
+                "start state '{name}' is in namespace {:?}; route '{route}' has {}",
+                named.unwrap_or_default(),
+                own.map_or("bare names".to_owned(), |ns| format!("namespace {ns:?}"))
+            ));
+        }
+        if name.contains('/') || named.is_some() || own.is_none() {
+            return Ok(name.to_owned());
+        }
+        Ok(namespaced_state(own, name))
     }
 
     /// The steps of `route` on the way the clips switch selects (`clips`), with their indices.
@@ -1837,6 +2174,8 @@ mod tests {
             ]
         );
         assert!(!map.requires_bombs(loc(9, 0x7f)));
+        // Phase X: 0x2d's rock wall is d3first's (its 30 secret); d2first plays the room without it.
+        assert!(!map.requires_bombs(loc(0, 0x2d)) && map.for_route("d3first").requires_bombs(loc(0, 0x2d)));
         let room = map.get(loc(0, 0x2c)).unwrap();
         assert_eq!(room.bomb_secret, Some((18, 12)));
         assert_eq!(room.exits["cave"].destination, L::new(0, 0x2c, true));
@@ -1858,13 +2197,21 @@ mod tests {
         let map = GameMap::builtin();
         let tagged: Vec<(L, u8)> =
             map.rooms().values().filter_map(|r| Some((r.location, r.requires_rupees?))).collect();
-        // Round 29: Ganon's room (1: the silver arrow's rupee, while he lives).
+        // Round 29: Ganon's room (1: the silver arrow's rupee, while he lives). Phase X: d3first's candle shop (60),
+        // a room of d3first's own. Round 32: 8:0x4c (9: the reserve of 8 and a shot, while a Pols Voice lives).
         assert_eq!(
             tagged,
-            [(L::new(0, 0x34, true), 60), (L::new(0, 0x44, true), 80), (L::new(6, 0x1c, false), 2), (L::new(9, 0x42, false), 1)]
+            [
+                (L::new(0, 0x34, true), 60),
+                (L::new(0, 0x44, true), 80),
+                (L::new(6, 0x1c, false), 2),
+                (L::new(8, 0x4c, false), 9),
+                (L::new(9, 0x42, false), 1)
+            ]
         );
         assert_eq!(map.requires_rupees(loc(0, 0x2c)), 0);
         assert_eq!(map.requires_rupees(loc(0, 0x44)), 0, "the room outside the shop needs none");
+        assert_eq!(map.for_route("d3first").requires_rupees(L::new(0, 0x0c, true)), 60);
         let tagged = GAME_YAML.replacen("  requires_bombs: true", "  requires_rupees: 80\n  requires_bombs: true", 1);
         assert_ne!(tagged, GAME_YAML);
         let map = GameMap::from_yaml(&tagged, ROUTES_YAML).unwrap();
@@ -2246,30 +2593,55 @@ mod tests {
     }
 
     /// Only the routes' played rooms (the bow detour included; a `terminal` step's room is only entered), the alternate
-    /// and the rooms that left the route, still tagged so a chain that strays into one has a model (3:0x4b since round
-    /// 22; round 31, phase IX: Dungeon 1's key rooms 0x72 and 0x74 with 0x52 and 0x42, and 9:0x65) have a specialist;
-    /// the experiment route `clips-gauntlet` (round 21) crosses rooms of the default route only (round 26 merged the
-    /// leg to Dungeon 7 and Dungeon 7 into the default route: the shops 0x44 and 0x34 with their caves, the pond 0x42
-    /// and Dungeon 7's way; round 27 the magic sword and Dungeon 6; rounds 28-29 Dungeons 8 and 9 to the end).
+    /// and the rooms that left the route, still tagged so a chain that strays into one has a model (round 31, phase
+    /// IX: Dungeon 1's key rooms 0x72 and 0x74 with 0x52 and 0x42, and 9:0x65; 3:0x4b is d3first's since phase X)
+    /// have a specialist; the experiment route `clips-gauntlet` (round 21) crosses rooms of the default route only
+    /// (round 26 merged the leg to Dungeon 7 and Dungeon 7 into the default route: the shops 0x44 and 0x34 with their
+    /// caves, the pond 0x42 and Dungeon 7's way; round 27 the magic sword and Dungeon 6; rounds 28-29 Dungeons 8 and 9
+    /// to the end).
     #[test]
     fn only_route_rooms_are_tagged() {
         let map = GameMap::builtin();
-        assert_eq!(map.routes.keys().collect::<Vec<_>>(), [DEFAULT_ROUTE, "clips-gauntlet"]);
+        assert_eq!(map.routes.keys().collect::<Vec<_>>(), [DEFAULT_ROUTE, "d3first", "clips-gauntlet"]);
         let played = map.routes.values().flatten().filter(|s| s.exit != "terminal");
         let mut route: BTreeSet<L> = played.map(RouteStep::location).collect();
         route.extend(map.alternates.iter().flat_map(|a| a.with.iter().map(RouteStep::location)));
         assert!(route.contains(&L::new(1, 0x7f, true)) && route.contains(&loc(1, 0x22)));
         // 0x56 and 0x57 (strays since round 22) are on the coast stretch's plain way since round 24.
         assert!(route.contains(&loc(0, 0x56)) && route.contains(&loc(0, 0x57)));
-        let tagged: BTreeSet<L> = map.rooms().values().filter(|r| r.specialist.is_some()).map(|r| r.location).collect();
-        let strays: BTreeSet<L> =
-            [loc(3, 0x4b), loc(1, 0x72), loc(1, 0x74), loc(1, 0x52), loc(1, 0x42), loc(9, 0x65)].into();
+        // Any route's rooms (phase X: d3first's own game.yaml rooms included, `GameMap::played_maps`).
+        let tagged: BTreeSet<L> = map
+            .played_maps()
+            .flat_map(|m| m.rooms().values().filter(|r| r.specialist.is_some()).map(|r| r.location))
+            .collect();
+        // Phase X: 3:0x4b, a stray since round 22, is d3first's (its way into Dungeon 3); round 31's strays stay.
+        let strays: BTreeSet<L> = [loc(1, 0x72), loc(1, 0x74), loc(1, 0x52), loc(1, 0x42), loc(9, 0x65)].into();
         assert!(route.is_disjoint(&strays));
         assert_eq!(tagged, route.union(&strays).copied().collect());
-        // Beyond the default route's own rooms: the alternate (4:0x20 is on the D4 stretch's plain way since round 22).
+        // Beyond the default route's own rooms: the alternate (4:0x20 is on the D4 stretch's plain way since round 22)
+        // and d3first's own rooms (phase X: Dungeon 3's way in, the Level 4 -> 1 leg's 0x46, row 2 E of 0x28, the
+        // secrets' and the candle shop's caves, the dead woods).
         let default: BTreeSet<L> = map.routes[DEFAULT_ROUTE].iter().map(RouteStep::location).collect();
         let beyond: BTreeSet<L> = route.difference(&default).copied().collect();
-        assert_eq!(beyond, [loc(0, 0x78)].into());
+        let cave = |room: u8| L::new(0, room, true);
+        assert_eq!(
+            beyond,
+            [
+                loc(0, 0x78),
+                loc(3, 0x4b),
+                loc(3, 0x4a),
+                loc(0, 0x46),
+                loc(0, 0x29),
+                loc(0, 0x2a),
+                loc(0, 0x2b),
+                cave(0x2d),
+                cave(0x0c),
+                loc(0, 0x62),
+                cave(0x62),
+                cave(0x3d)
+            ]
+            .into()
+        );
         // Round 26's steps (205-243 since round 31) add 24 rooms: the shops and the pond with the shops' caves, and
         // Dungeon 7's way.
         let before: BTreeSet<L> = map.routes[DEFAULT_ROUTE][..205].iter().map(RouteStep::location).collect();
@@ -2297,6 +2669,61 @@ mod tests {
         assert_eq!(d9.len(), 39, "{d9:?}");
         assert!(d9.iter().all(|l| l.level == 9 || [0x47, 0x07, 0x06, 0x05].contains(&l.value)), "{d9:?}");
         assert_eq!(d9.iter().filter(|l| l.level == 9 && l.in_cave).count(), 7);
+    }
+
+    /// Phase X: the rooms `d3first` plays otherwise (game.yaml entries with `routes: [d3first]`) are its map's
+    /// only (`GameMap::route_map`): the family tags of the rooms only it crosses, the caves it enters, 0x2d's rock
+    /// wall. `d2first` (and every route without rooms of its own) plays the shared rooms, the game data its models
+    /// were trained on: a tag there opens a path the objective's search takes off the route (ow-lynel's 0x50 from
+    /// 0x60, the schema 5 trace `0_60n_2`), a `requires_bombs` offers BOMB and grants a bomb (ow-zora's 0x2d).
+    #[test]
+    fn a_routes_own_rooms_leave_the_shared_map_alone() {
+        let map = Arc::new(GameMap::builtin());
+        assert!(Arc::ptr_eq(&map.route_map(DEFAULT_ROUTE), &map));
+        assert!(Arc::ptr_eq(&map.route_map("clips-gauntlet"), &map));
+        let d3 = map.route_map("d3first");
+        let cave = |room: u8| L::new(0, room, true);
+        let own: BTreeSet<L> = d3.rooms().iter().filter(|(l, r)| map.get(**l) != Some(r)).map(|(l, _)| *l).collect();
+        assert_eq!(
+            own,
+            [
+                loc(0, 0x0c),
+                cave(0x0c),
+                loc(0, 0x29),
+                loc(0, 0x2a),
+                loc(0, 0x2b),
+                loc(0, 0x2d),
+                cave(0x2d),
+                loc(0, 0x3d),
+                cave(0x3d),
+                loc(0, 0x46),
+                loc(0, 0x62),
+                cave(0x62),
+                loc(3, 0x4a)
+            ]
+            .into()
+        );
+        assert_eq!(d3.rooms().len(), map.rooms().len() + 4, "d3first's four caves");
+        let tags = [(loc(0, 0x29), "ow-leever"), (loc(0, 0x46), "ow-zora"), (loc(0, 0x62), "ow-moblin")];
+        for (room, family) in tags.into_iter().chain([(loc(3, 0x4a), "stalfos-keese-gel")]) {
+            assert_eq!(map.get(room).unwrap().specialist, None, "{room}");
+            assert_eq!(d3.get(room).unwrap().specialist.as_deref(), Some(family), "{room}");
+        }
+        for room in [0x0c, 0x2d, 0x3d, 0x62] {
+            assert!(!map.get(loc(0, room)).unwrap().exits.contains_key("cave") && map.get(cave(room)).is_none());
+            assert_eq!(d3.get(loc(0, room)).unwrap().exits["cave"].destination, cave(room));
+        }
+        // A patch replaces its keys and adds exits; the rest is the shared room's.
+        let (shared, wall) = (map.get(loc(0, 0x2d)).unwrap(), d3.get(loc(0, 0x2d)).unwrap());
+        assert_eq!((shared.requires_bombs, shared.bomb_secret), (false, None));
+        assert_eq!((wall.requires_bombs, wall.bomb_secret), (true, Some((10, 2))));
+        assert_eq!(wall.exits.keys().collect::<Vec<_>>(), ["N", "E", "S", "W", "cave"]);
+        assert_eq!((&wall.enemies, &wall.specialist), (&shared.enemies, &shared.specialist));
+        // d3first's steps are checked against its own map: without its 0x0c entry (a route name routes.yaml lacks is
+        // a test's, its rooms unused) the shop's cave is no exit of 0x0c.
+        let unknown = GAME_YAML.replacen("routes: [d3first]", "routes: [d4first]", 1);
+        let e = GameMap::from_yaml(&unknown, ROUTES_YAML).unwrap_err().0;
+        assert!(e.contains("d3first") && e.contains("0x0c"), "{e}");
     }
 
     /// The bow detour: 0x22's stairs lead into the cellar (an in_cave room under its own id) and its ladder back;
@@ -2713,9 +3140,9 @@ mod tests {
         assert!(e.contains("parts at") && e.contains("d4-island"), "{e}");
         let e = broken("rejoins: {level: 4, room: '0x11', entry: S}", "rejoins: {level: 4, room: '0x12', entry: W}");
         assert!(e.contains("rejoins at"), "{e}");
-        let e = broken("  - {level: 4, room: '0x20', specialist: vire, entry: S, exit: E}\n", "");
+        let e = broken("    - {level: 4, room: '0x20', specialist: vire, entry: S, exit: E}\n", "");
         assert!(e.contains("the plain way") && e.contains("leaves by"), "{e}");
-        let e = broken("  parts: {level: 4", "  part: x\n  parts: {level: 4");
+        let e = broken("    parts: {level: 4", "    part: x\n    parts: {level: 4");
         assert!(e.contains("part"), "{e}");
         // Round 29: both ways may leave the parts room by the same exit when their steps differ otherwise (Dungeon 9's
         // `ring-07`: the plain way's 0x07 keeps the kills of its fight), not when they are the same step.
@@ -2741,6 +3168,34 @@ mod tests {
         ] {
             let error = load(&bad).unwrap_err().0;
             assert!(error.contains(why), "{error}");
+        }
+    }
+
+    /// Phase X: `{include: NAME}` splices the steps of the block NAME of `blocks:` where it stands (two routes share
+    /// one definition); a block's stretch is checked as the route's own; an unknown block, an include inside a block
+    /// and a block no route includes are load errors.
+    #[test]
+    fn routes_include_blocks() {
+        let load = |text: &str| GameMap::from_yaml(GAME_YAML, text);
+        let start = "{level: 0, room: '0x77', entry: start, exit: N}";
+        let block = "blocks:\n  k:\n  - {level: 0, room: '0x67', entry: S, exit: E}\n  - {level: 0, room: '0x68', entry: W, exit: N}\n";
+        let map = load(&format!("a:\n- {start}\n- include: k\nb:\n  states: bee\n  steps:\n  - {start}\n  - include: k\n{block}")).unwrap();
+        assert_eq!(map.routes["a"], map.routes["b"]);
+        assert_eq!(map.routes["a"].iter().map(|s| s.room).collect::<Vec<_>>(), [0x77, 0x67, 0x68]);
+        assert_eq!(map.routes.keys().collect::<Vec<_>>(), ["a", "b"], "a block is no route");
+        let shipped = GameMap::builtin();
+        let d2 = &shipped.routes[DEFAULT_ROUTE];
+        let island = shipped.stretches[DEFAULT_ROUTE].iter().find(|s| s.name == "d4-island").expect("d4-island, a block's");
+        assert_eq!((d2[island.rejoin].level, d2[island.rejoin].room), (4, 0x11));
+        for (bad, why) in [
+            (format!("a:\n- {start}\n- include: j\n{block}"), "\"j\" is not a block"),
+            (format!("a:\n- {start}\n{block}"), "block \"k\" is included by no route"),
+            (format!("a:\n- {start}\n- include: k\nblocks:\n  k:\n  - include: k\n"), "an include inside a block"),
+            (format!("a:\n- {start}\n- {{include: k, level: 0}}\n{block}"), "unknown key"),
+            (format!("a:\n- {start}\n- include: k\nblocks:\n  k: []\n"), "non-empty list"),
+        ] {
+            let error = load(&bad).unwrap_err().0;
+            assert!(error.contains(why), "{why}: {error}");
         }
     }
 
@@ -2843,7 +3298,11 @@ mod tests {
         let overworld = GAME_YAML.replacen("      location: '0x01'\n", "      location: '0x01'\n      keep_out: true\n", 1);
         assert_ne!(overworld, GAME_YAML);
         assert!(load(&overworld, ROUTES_YAML).unwrap_err().contains("keep_out is a dungeon room's doorway"));
-        let cellar = ROUTES_YAML.replacen("exit: N, waypoint: bow", "exit: N, waypoint: sword", 1);
+        // (d3first shares the bow's cellar: a second sword step there would be refused by its own_models_until
+        // marker first, so the marker goes for this check.)
+        let cellar = ROUTES_YAML
+            .replacen("exit: N, waypoint: bow", "exit: N, waypoint: sword", 1)
+            .replacen("  own_models_until: {waypoint: sword}\n", "", 1);
         assert_ne!(cellar, ROUTES_YAML);
         assert!(load(GAME_YAML, &cellar).unwrap_err().contains("waypoint sword takes a sword"));
     }
@@ -3051,7 +3510,7 @@ mod tests {
             assert!(ROUTES_YAML.contains(old), "{old}");
             load(GAME_YAML, &ROUTES_YAML.replacen(old, new, 1)).unwrap_err()
         };
-        let e = swap("entry: S, exit: end}", "entry: S, exit: end}\n- {level: 9, room: '0x42', specialist: ganon, entry: S, exit: N}");
+        let e = swap("entry: S, exit: end}", "entry: S, exit: end}\n  - {level: 9, room: '0x42', specialist: ganon, entry: S, exit: N}");
         assert!(e.contains("exit end is the route's last step"), "{e}");
         let e = swap("entry: E, exit: cave, bomb_reserve: 3}", "entry: E, exit: cave, bomb_reserve: 3, banked_kills: 2}");
         assert!(e.contains("no earlier step of the route is in this room"), "{e}");
@@ -3064,6 +3523,34 @@ mod tests {
         let overworld = GAME_YAML.replacen("      location: '0x01'\n", "      location: '0x01'\n      never_opens: true\n", 1);
         assert_ne!(overworld, GAME_YAML);
         assert!(load(&overworld, ROUTES_YAML).unwrap_err().contains("never_opens is a dungeon room's doorway"));
+    }
+
+    /// Round 32, `grant:` (a route grant, `crate::cheats`): d3first's Dungeon 5 entrance is the one step that grants
+    /// (8 bombs), on no other step of any route; an item the ledger doesn't cheat, a count that isn't a byte or a
+    /// grant of nothing is refused.
+    #[test]
+    fn a_step_grant_names_cheated_items() {
+        use crate::cheats::ItemCounts;
+        let map = GameMap::builtin();
+        let grants: Vec<(&str, MapLocation, ItemCounts<u8>)> = map
+            .routes
+            .iter()
+            .flat_map(|(name, steps)| steps.iter().map(move |s| (name.as_str(), s)))
+            .filter(|(_, s)| s.grant != ItemCounts::default())
+            .map(|(name, s)| (name, s.location(), s.grant))
+            .collect();
+        assert_eq!(grants, [("d3first", loc(5, 0x76), ItemCounts { bombs: 8, keys: 0, rupees: 0 })]);
+        let entrance = "exit: N, bomb_reserve: 8, grant: {bombs: 8}}";
+        let swap = |new: &str| {
+            assert!(ROUTES_YAML.contains(entrance));
+            GameMap::from_yaml(GAME_YAML, &ROUTES_YAML.replacen(entrance, new, 1)).unwrap_err().0
+        };
+        let e = swap("exit: N, bomb_reserve: 8, grant: {arrows: 8}}");
+        assert!(e.contains("grant: unknown key"), "{e}");
+        let e = swap("exit: N, bomb_reserve: 8, grant: {bombs: 300}}");
+        assert!(e.contains("grant: bombs"), "{e}");
+        let e = swap("exit: N, bomb_reserve: 8, grant: {bombs: 0}}");
+        assert!(e.contains("grants nothing"), "{e}");
     }
 
     /// The loader refuses whirlwind steps that don't pair up, a whirlwind into a room it never lands in, and a

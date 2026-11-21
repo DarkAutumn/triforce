@@ -23,8 +23,8 @@ import torch
 from . import __version__, _native, replay
 from .paths import STATES_DIR
 from .provenance import code_version, data_hash, location_text, models_header
-from .registry import (CHECKPOINT_NAME, DEFAULT_ACT, act_mode, checkpoint_sha1, load_model, parse_act,
-                       promoted_checkpoint, require_compatible)
+from .registry import (CHECKPOINT_NAME, DEFAULT_ACT, act_mode, checkpoint_sha1, load_model, own_models_until,
+                       parse_act, policy_checkpoint, require_compatible, route_part_key, route_policy, split_policy)
 from .replay import ReplayDir
 from .specialist import SpecialistConfig, list_specialists, load_specialist
 from .zelda_enums import MapLocation
@@ -42,8 +42,9 @@ class RunnerError(RuntimeError):
 class Route:
     """Where a route starts and what ends it.  The start: ``start_state`` (``'start'``: the game start state), or
     ``power_on`` (``{'name', 'delay', 'max_delay'}``: console power on, ``delay`` None = drawn per run seed from
-    ``0..=max_delay``), or ``checkpoint`` (``{'state': bytes, 'step': int, 'granted': [bombs, keys, rupees]}``:
-    the state another run ended in, e.g. ``Replay.states()[-1]``).  The end: ``terminal`` (a room), or
+    ``0..=max_delay``), or ``checkpoint`` (``{'state': bytes, 'step': int, 'granted': [bombs, keys, rupees],
+    'route_granted': [bombs, keys, rupees]}``: the state another run ended in, e.g. ``Replay.states()[-1]``, and the
+    items a room and a route step granted that Link still holds there).  The end: ``terminal`` (a room), or
     ``stop_step`` (a route step, reached by the route's own exit), or neither: the route's last triforce.
     ``start_step``: the route step the start is on."""
     name: str
@@ -86,7 +87,11 @@ class Route:
         if len(starts) > 1:
             raise RunnerError(f"{' and '.join(starts)} are exclusive: each replaces the game start")
         start = 0
-        if start_from is not None:
+        if start_from is not None:      # phase X: `--route d3first --from 3_7cs_0` plays d3first_3_7cs_0
+            try:
+                start_from = _native.route_state(name, start_from)
+            except ValueError as err:
+                raise RunnerError(str(err)) from err
             path = _start_state_path(start_from, states_dir)
             if not path.is_file():
                 near = difflib.get_close_matches(path.stem, [p.stem for p in path.parent.glob('*.state')], n=5)
@@ -102,6 +107,7 @@ class Route:
                                   f"(0..={len(steps) - 1})")
             checkpoint = {'state': bytes(checkpoint['state']), 'step': start,
                           'granted': list(checkpoint.get('granted') or (0, 0, 0)),
+                          'route_granted': list(checkpoint.get('route_granted') or (0, 0, 0)),
                           'randomize_rng': bool(checkpoint.get('randomize_rng', False))}
         if stop_at is not None:
             later = [(s['level'], s['room'], s['in_cave']) for s in steps[start + 1:]]
@@ -200,6 +206,9 @@ class RoomRecord:
     room: str
     in_cave: bool
     specialist: str
+    # The policy that played the visit when it is not the family's own (round 32: ``family@route``, the route's own
+    # run before its ``own_models_until`` step; the run is the chain's provenance ``models``).  Absent: the family's.
+    policy: Optional[str] = None
     steps: int = 0
     frames: int = 0
     health_in: float = 0.0
@@ -209,6 +218,9 @@ class RoomRecord:
     keys_out: Optional[int] = None
     bombs_in: Optional[int] = None  # natural bombs carried on entering / leaving the room (None before round 25)
     bombs_out: Optional[int] = None
+    # Bombs of a route grant (routes.yaml `grant:`, crates/zelda/src/cheats.rs) held on entering the room (round 32:
+    # d3first's bag from Dungeon 5's entrance; bombs_in + route_bombs_in is the bag).  0 in older records.
+    route_bombs_in: int = 0
     outcome: str = 'in-progress'    # exit-correct, exit-wrong, retreat, retreat-limit, missed (heart waypoint), death,
     #                                 stuck (room or run budgets, wrong-exit or bounce limit), milestone, error
     # Dropped hearts during the visit: healed = real hearts gained, wasted = taken - healed, left = still on the
@@ -313,8 +325,12 @@ class RunResult:
         return {item: sum(getattr(room, f'cheated_{item}') for room in self.rooms) for item in _native.CHEAT_ITEMS}
 
     def to_dict(self) -> dict:
-        """JSON-friendly dict."""
-        return asdict(self)
+        """JSON-friendly dict (a room's ``policy`` only where it is not the family's)."""
+        data = asdict(self)
+        for room in data['rooms']:
+            if room['policy'] is None:
+                del room['policy']
+        return data
 
     @staticmethod
     def from_dict(data: dict) -> 'RunResult':
@@ -346,23 +362,37 @@ def write_jsonl(path, results: List[RunResult], append: bool = False):
 class Policies:
     """The specialists' Rust networks for a chain pool, in policy-index order, plus why the others are missing.
 
-    ``checkpoints`` (name -> checkpoint file or run dir) overrides the registry's promoted model; ``networks``
-    (name -> a ``ZeldaPolicy``) supplies a model directly; ``specialist_configs`` (name -> config) replaces a
-    specialist's canonical YAML at runtime.  ``checkpoints`` afterwards maps each loaded name to its file and
-    ``acts`` holds, per policy, its model's act mode (the run's, ``registry.act_mode``; a given network acts by
-    ``registry.DEFAULT_ACT``)."""
+    A policy is named by its key (round 32, ``registry.policy_run``): the family, and on a route with
+    ``own_models_until`` also ``family@route`` for a family with a run promoted for the route, which plays the
+    family's rooms before that step (the engine picks a step's key, ``zelda::GameMap::step_policy``); the family's
+    key plays its default run there.  On a route without the key a family's ``promoted.<route>`` plays every step
+    under the family's key (phase X).
+
+    ``checkpoints`` (key -> checkpoint file or run dir) overrides the registry's run: a family's key both parts, a
+    ``family@route`` key the route's part only; ``networks`` (key -> a ``ZeldaPolicy``) supplies a model directly
+    (a family's for both parts); ``specialist_configs`` (family -> config) replaces a specialist's canonical YAML at
+    runtime.  ``checkpoints`` afterwards maps each loaded key to its file and ``acts`` holds, per policy, its model's
+    act mode (the run's, ``registry.act_mode``; a given network acts by ``registry.DEFAULT_ACT``)."""
 
     def __init__(self, models_dir=None, checkpoints: Optional[Dict[str, str]] = None,
                  specialist_configs: Optional[Dict[str, SpecialistConfig]] = None,
-                 networks: Optional[Dict[str, object]] = None, names: Optional[Iterable[str]] = None):
-        # pylint: disable=too-many-arguments, too-many-positional-arguments
+                 networks: Optional[Dict[str, object]] = None, names: Optional[Iterable[str]] = None,
+                 route: Optional[str] = None):
+        # pylint: disable=too-many-arguments, too-many-positional-arguments, too-many-locals
         overrides = dict(checkpoints or {})
         configs = dict(specialist_configs or {})
         given = dict(networks or {})
-        known = set(names if names is not None else list_specialists()) | set(given) | set(configs)
-        unknown = sorted(set(overrides) - known)
+        known = (set(names if names is not None else list_specialists())
+                 | {split_policy(key)[0] for key in given} | set(configs))
+        unknown = sorted(key for key in overrides if split_policy(key)[0] not in known)
         if unknown:
             raise RunnerError(f"--checkpoint for unknown specialist(s) {unknown}; known: {sorted(known)}")
+        parts = own_models_until(route) is not None
+        for key in [*overrides, *given]:
+            part = split_policy(key)[1]
+            if part is not None and (part != route or not parts):
+                raise RunnerError(f"{key}: a route's part is played only on a route with own_models_until, "
+                                  f"the route it names (this chain plays {route})")
         for name, path in overrides.items():
             if not Path(path).is_file() and not (Path(path) / CHECKPOINT_NAME).is_file():
                 raise RunnerError(f"--checkpoint {name}={path}: no checkpoint file there")
@@ -373,26 +403,34 @@ class Policies:
         self.acts: List[str] = []
         self.missing: Dict[str, str] = {}
         for name in sorted(known):
-            network = given.get(name)
-            act = DEFAULT_ACT
-            if network is None:
-                if name in overrides:
-                    path = overrides[name]
-                else:
-                    try:
-                        path = promoted_checkpoint(name, models_dir)
-                    except FileNotFoundError as err:
-                        self.missing[name] = str(err)
-                        continue
-                require_compatible(path)
-                with torch.random.fork_rng():   # building the network draws init weights; keep seeds intact
-                    network, _ = load_model(path)
-                self.checkpoints[name] = str(path)
-                act = act_mode(path)
-            self.names.append(name)
-            self.configs.append(configs.get(name) or load_specialist(name))
-            self.policies.append(network.to_native())
-            self.acts.append(act)
+            keys = [name]
+            if parts:
+                part = route_policy(name, route)
+                # A family's override or network plays both parts; else the route's own run, where it has one.
+                if part in overrides or part in given or (
+                        name not in overrides and name not in given and route_part_key(name, models_dir, route)):
+                    keys.append(part)
+            for key in keys:
+                network = given.get(key)
+                act = DEFAULT_ACT
+                if network is None:
+                    if key in overrides:
+                        path = overrides[key]
+                    else:
+                        try:
+                            path = policy_checkpoint(key, models_dir, route)
+                        except FileNotFoundError as err:
+                            self.missing[key] = str(err)
+                            continue
+                    require_compatible(path)
+                    with torch.random.fork_rng():   # building the network draws init weights; keep seeds intact
+                        network, _ = load_model(path)
+                    self.checkpoints[key] = str(path)
+                    act = act_mode(path)
+                self.names.append(key)
+                self.configs.append(configs.get(name) or load_specialist(name))
+                self.policies.append(network.to_native())
+                self.acts.append(act)
 
     def modes(self, act: Optional[str] = None) -> List[str]:
         """Per policy the act mode it plays by: its own (``acts``) for None, else ``act`` for every policy."""
@@ -437,7 +475,8 @@ class ChainPool:
                                  harvest=None if harvest is None else str(harvest),
                                  stop_step=route.stop_step, power_on=route.power_on, checkpoint=route.checkpoint,
                                  clips=route.clips, clips_off_from=route.clips_off_from,
-                                 hold_finished_frame=hold_finished_frame, clips_live=clips_live)
+                                 hold_finished_frame=hold_finished_frame, clips_live=clips_live,
+                                 policies=policies.names)
         num_envs = max(1, min(num_envs, len(seeds)))
         self.pool = _native.EnvPool(task, num_envs=num_envs, threads=threads, seed=seed, fps=fps, record=record)
 
@@ -495,7 +534,7 @@ class Runner:
                  max_steps: int = DEFAULT_MAX_STEPS,
                  specialist_configs: Optional[Dict[str, SpecialistConfig]] = None,
                  networks: Optional[Dict[str, object]] = None, parallel: int = 1, threads: Optional[int] = None,
-                 states_dir=None, harvest=None):
+                 states_dir=None, harvest=None, route: Optional[str] = None):
         """
         checkpoints: specialist name → checkpoint path, overriding the registry's promoted model.
         specialist_configs: specialist name → loaded config, replacing its canonical YAML at runtime.
@@ -503,9 +542,10 @@ class Runner:
         parallel: envs in the chain pool; threads: its worker threads (default min(parallel, cores)).
         act: None = each model's act mode (registry), else this act mode for all.
         harvest: save every handoff's pre-entry state under this directory (``ChainPool``).
+        route: the route whose promoted runs play (phase X: ``promoted.<route>`` over ``promoted``; None: ``promoted``).
         """
         # pylint: disable=too-many-arguments, too-many-positional-arguments
-        self.policies = Policies(models_dir, checkpoints, specialist_configs, networks)
+        self.policies = Policies(models_dir, checkpoints, specialist_configs, networks, route=route)
         self.act = None if act is None else parse_act(act)
         self.max_steps = max_steps
         self.parallel = parallel
@@ -537,6 +577,7 @@ class Runner:
             model['checkpoint_sha1'] = None if checkpoint is None else checkpoint_sha1(checkpoint)
             model['config_sha256'] = hashlib.sha256(config.to_json().encode()).hexdigest()
         checkpoint = route.checkpoint and {'step': route.checkpoint['step'], 'granted': route.checkpoint['granted'],
+                                           'route_granted': route.checkpoint['route_granted'],
                                            'randomize_rng': route.checkpoint['randomize_rng'],
                                            'state_sha1': hashlib.sha1(route.checkpoint['state']).hexdigest()}
         return {'route': route.name, 'start_from': None if route.start_state == 'start' else route.start_state,

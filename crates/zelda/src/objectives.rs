@@ -49,6 +49,10 @@ pub const WAYPOINT_RECORDER: &str = "recorder";
 /// next visit). Leaving the room without it, or buying another ware, is `missed`.
 pub const WAYPOINT_ARROWS: &str = "arrows";
 pub const WAYPOINT_FOOD: &str = "food";
+/// routes.yaml `waypoint: blue-candle` (phase X, `d3first`'s shop cave of 0:0x0c): buy the blue candle, a purchase as
+/// the arrows; done once Link holds a candle (`InvCandle` $65B). (Dungeon 7's red candle is a cellar's item,
+/// [`WAYPOINT_CANDLE`], taken whatever candle Link holds.)
+pub const WAYPOINT_BLUE_CANDLE: &str = "blue-candle";
 /// routes.yaml `waypoint: candle` (round 26, Dungeon 7's cellar 0x4a under 0x1a): take the cellar's red candle, as the
 /// bow (no route step needs it to tell visits apart).
 pub const WAYPOINT_CANDLE: &str = "candle";
@@ -397,12 +401,13 @@ fn item_taken(room: MapLocation, state: &GameView) -> bool {
     flags & FLAG_ITEM_TAKEN != 0
 }
 
-/// For a purchase waypoint ([`WAYPOINT_ARROWS`], [`WAYPOINT_FOOD`]): whether Link holds its ware (`InvArrow` $659,
-/// `InvFood` $65D). None for other kinds.
+/// For a purchase waypoint ([`WAYPOINT_ARROWS`], [`WAYPOINT_FOOD`], [`WAYPOINT_BLUE_CANDLE`]): whether Link holds its
+/// ware (`InvArrow` $659, `InvFood` $65D, `InvCandle` $65B). None for other kinds.
 fn purchase_held(kind: &str, state: &GameView) -> Option<bool> {
     match kind {
         WAYPOINT_ARROWS => Some(state.arrows() != crate::enums::ArrowKind::None),
         WAYPOINT_FOOD => Some(state.var(crate::vars::Var::Food) != 0),
+        WAYPOINT_BLUE_CANDLE => Some(state.var(crate::vars::Var::Candle) != 0),
         _ => None,
     }
 }
@@ -882,6 +887,13 @@ impl GameCompletion {
         Some(if burns { state.burn_facings() } else { 0 })
     }
 
+    /// The routes.yaml `grant:` of the route step Link is playing (round 32, `crate::cheats::CheatLedger::follow_route`);
+    /// None off the route or on a step without one.
+    pub fn step_grant(&self) -> Option<crate::cheats::ItemCounts<u8>> {
+        let grant = self.map.routes.get(&self.route)?.get(self.step?)?.grant;
+        crate::cheats::CheatItem::ALL.iter().any(|&item| grant[item] > 0).then_some(grant)
+    }
+
     /// The bomb mode of the route step Link plays in `state`'s room (routes.yaml `bombs:`, round 28), instead of his
     /// family's `items: {bombs:}`; None: the family's own (no such step, or Link is not in its room).
     pub fn step_bombs(&self, state: &GameView) -> Option<&str> {
@@ -1155,6 +1167,7 @@ impl GameCompletion {
             WAYPOINT_RUPEES => "the rupees",
             WAYPOINT_ARROWS => "the arrows",
             WAYPOINT_FOOD => "the food",
+            WAYPOINT_BLUE_CANDLE => "the blue candle",
             WAYPOINT_SWORD => "the sword",
             _ => return,
         };
@@ -2260,8 +2273,9 @@ pub fn route_bomb_targets(map: &GameMap, state: &GameView, objective: &Objective
 
 /// The route steps `start_route` would choose among for an episode starting in `location` entered from `entry`, the
 /// `visit` a start state's name spells (`game_map::route_visits`; None when no name says): the steps of `route`, of
-/// every route without one, entering the room from `entry`; of those, the visit's when there are any; of those, the
-/// ones with exactly Link's progress when there are any. With their way: (route, step, way).
+/// every route with bare state names without one (phase X: a route with a `states:` namespace is only ever named, its
+/// states say so), entering the room from `entry`; of those, the visit's when there are any; of those, the ones with
+/// exactly Link's progress when there are any. With their way: (route, step, way).
 fn start_candidates<'a>(
     map: &'a GameMap,
     location: MapLocation,
@@ -2272,7 +2286,7 @@ fn start_candidates<'a>(
 ) -> Vec<(&'a str, usize, Option<crate::game_map::Way>)> {
     let mut candidates: Vec<(&str, usize, bool, bool)> = Vec::new();
     for (name, steps) in &map.routes {
-        if route.is_some_and(|r| r != name) {
+        if route.map_or(map.namespace(name).is_some(), |r| r != name) {
             continue;
         }
         let progress = route_progress(map, steps);
@@ -2338,7 +2352,7 @@ pub fn start_banked_kills(
     }
     let mut found: Vec<(bool, bool, Option<u8>)> = Vec::new();
     for (name, steps) in &map.routes {
-        if route.is_some_and(|r| r != name) {
+        if route.map_or(map.namespace(name).is_some(), |r| r != name) {
             continue;
         }
         for (i, step) in steps.iter().enumerate() {

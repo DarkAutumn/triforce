@@ -158,7 +158,7 @@ ROUTE31_CHANGES = {
 # with CLIP masked: `off_share: 0` as a family is next trained) changed these yamls, so their traces are played at
 # the recorded share.  No column's computation is involved.
 RECORDED_OFF_SHARE = {'darknut': 0.5, 'ow-boulder': 0.5, 'ow-leever': 0.5, 'ow-lynel': 0.5, 'ow-moblin': 0.75,
-                      'ow-zora': 0.75, 'stalfos-keese-gel': 0.5}
+                      'ow-zora': 0.75, 'stalfos-keese-gel': 0.5, 'vire': 0.5}
 
 
 def _old_columns(obs: dict) -> dict:
@@ -193,8 +193,9 @@ def family_hashes(name: str, recorded=None) -> dict:
     """{start state file name: sha256 of the schema 5 columns of the reset and ``STEPS`` steps from it}, over every
     start state of the family or only the ``recorded`` ones (file names): a state's seed is its place in the sorted
     list of the record (all of them when there is none), so neither states added after the record (round 26: Dungeon
-    7's) nor states deleted since (round 31: the rooms that left the route) shift the recorded ones."""
-    config = _native.SpecialistConfig.load(name)
+    7's) nor states deleted since (round 31: the rooms that left the route) shift the recorded ones.  The record is
+    of `d2first`'s states (phase X: a family's `d3first_*` states are another route's, drawn with its own tables)."""
+    config = _native.SpecialistConfig.load(name).replace(state_routes=['d2first'])
     if name in RECORDED_OFF_SHARE:
         config = config.replace(clips={'enabled': True, 'off_share': RECORDED_OFF_SHARE[name]})
     env = _native.Env(config, states_dir=str(REPO_STATES_DIR), seed=0, strict_actions=False)

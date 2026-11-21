@@ -53,6 +53,7 @@ import torch
 from . import __version__
 from ._native import ACTION_SCHEMA_VERSION, OBS_SCHEMA_VERSION, OBS_SPEC
 from ._native import act_mode as act_mode_spelling
+from ._native import routes as native_routes
 
 MODELS_DIR_ENV = 'TRIFORCE_MODELS_DIR'
 ALLOW_INCOMPATIBLE_ENV = 'TRIFORCE_ALLOW_INCOMPATIBLE_MODELS'
@@ -72,6 +73,13 @@ DEFAULT_ACT = ACT_RULE
 PLAN_ACT = f'{ACT_RULE}+plan:16:1'
 # ``--act model``: each model acts by its own act mode.
 MODEL_ACT = 'model'
+# The main route (phase X, the owner, Nov 19): the route every tool plays and measures when none is named
+# (`play-zelda.py`, `zelda-headless.py` and the golden path, `zelda-map.py`, `triforce eval-chain`, `eval-batch
+# --chains` and the chains script `scripts/experiments/r56_chains.sh`). `d3first` since 2.0.0.0: its golden path
+# reached the ending ("d3 will be the main run when it works ... d2 will be the secondary"); `d2first` by `--route
+# d2first`. The engine's `DEFAULT_ROUTE` (`zelda::game_map`) is another thing: the route of bare start-state names,
+# `d2first` for good.
+MAIN_ROUTE = 'd3first'
 
 
 def parse_act(text: str, allow_model: bool = False) -> str:
@@ -391,17 +399,20 @@ def list_runs(specialist: str, root=None) -> list[str]:
     return sorted(p.name for p in base.iterdir() if (p / CHECKPOINT_NAME).is_file())
 
 
-def promote(specialist: str, run_id: str, root=None, act: Optional[str] = None) -> Path:
-    """Marks run_id as the specialist's promoted model (``<models>/<specialist>/promoted`` holds the id); ``act``
-    also sets how the run acts (``set_act_mode``)."""
+def promote(specialist: str, run_id: str, root=None, act: Optional[str] = None, route: Optional[str] = None) -> Path:
+    """Marks run_id as the specialist's promoted model (``<models>/<specialist>/promoted`` holds the id; with ``route``,
+    phase X, ``promoted.<route>``: that route's run, over ``promoted`` there); ``act`` also sets how the run acts
+    (``set_act_mode``)."""
+    if route is not None and route not in native_routes():
+        raise ValueError(f"unknown route {route!r} (routes.yaml has {native_routes()})")
     ckpt = checkpoint_path(specialist, run_id, root)
     if not ckpt.is_file():
         raise FileNotFoundError(f"No checkpoint for {specialist}/{run_id}: {ckpt}")
     load_checkpoint(ckpt)
     if act is not None:
         set_act_mode(ckpt, act)
-    pointer = models_root(root) / specialist / PROMOTED_NAME
-    tmp = pointer.with_suffix('.tmp')
+    pointer = promoted_pointer(specialist, root, route)
+    tmp = pointer.with_name(f'.{pointer.name}.{os.getpid()}.tmp')
     tmp.write_text(run_id + '\n', encoding='utf-8')
     os.replace(tmp, pointer)
     return pointer
@@ -466,20 +477,94 @@ def set_act_mode(checkpoint, mode: str) -> Path:
     return path
 
 
-def promoted_run(specialist: str, root=None) -> str:
-    """The promoted run id.  Raises FileNotFoundError if none is promoted."""
-    pointer = models_root(root) / specialist / PROMOTED_NAME
+def promoted_pointer(specialist: str, root=None, route: Optional[str] = None) -> Path:
+    """The file naming the specialist's promoted run: ``promoted``, or (phase X) for ``route`` its own
+    ``promoted.<route>``, which overrides ``promoted`` on that route where it exists."""
+    return models_root(root) / specialist / (PROMOTED_NAME if route is None else f'{PROMOTED_NAME}.{route}')
+
+
+def promoted_run(specialist: str, root=None, route: Optional[str] = None) -> str:
+    """The promoted run id: on ``route``, its ``promoted.<route>`` when there is one (phase X: a run promoted for one
+    route only), else ``promoted`` (every route's).  Raises FileNotFoundError if none is promoted."""
+    if route is not None and promoted_pointer(specialist, root, route).is_file():
+        return promoted_pointer(specialist, root, route).read_text(encoding='utf-8').strip()
+    pointer = promoted_pointer(specialist, root)
     if not pointer.is_file():
         raise FileNotFoundError(f"No promoted model for specialist '{specialist}' ({pointer})")
     return pointer.read_text(encoding='utf-8').strip()
 
 
-def promoted_checkpoint(specialist: str, root=None) -> Path:
-    """Path of the promoted run's ``ckpt.pt``."""
-    path = checkpoint_path(specialist, promoted_run(specialist, root), root)
+def route_promotions(specialist: str, root=None) -> dict[str, str]:
+    """Route -> run of every ``promoted.<route>`` of the specialist (phase X)."""
+    base = models_root(root) / specialist
+    prefix = f'{PROMOTED_NAME}.'
+    if not base.is_dir():
+        return {}
+    return {p.name[len(prefix):]: p.read_text(encoding='utf-8').strip()
+            for p in sorted(base.iterdir()) if p.name.startswith(prefix) and p.suffix != '.tmp' and p.is_file()}
+
+
+def promoted_checkpoint(specialist: str, root=None, route: Optional[str] = None) -> Path:
+    """Path of the promoted run's ``ckpt.pt`` (on ``route``: ``promoted_run``)."""
+    path = checkpoint_path(specialist, promoted_run(specialist, root, route), root)
     if not path.is_file():
         raise FileNotFoundError(f"Promoted run for '{specialist}' has no checkpoint: {path}")
     return path
+
+
+# Round 32: which run plays a route step.  The step's policy key is the engine's (``zelda::GameMap::step_policy``,
+# ``_native.step_policy``): ``family@route`` before the route's ``own_models_until`` step (routes.yaml), else
+# ``family``.  ``policy_run`` turns a key into the run that plays it; every tool that plays goes through the two.
+POLICY_ROUTE_SEP = '@'      # zelda::game_map::POLICY_ROUTE_SEP
+
+
+def route_policy(family: str, route: str) -> str:
+    """The policy key of ``family``'s run for ``route``'s own part (``darknut@d3first``)."""
+    return f'{family}{POLICY_ROUTE_SEP}{route}'
+
+
+def split_policy(key: str) -> tuple[str, Optional[str]]:
+    """A policy key's family and, for a route part's key, its route."""
+    family, sep, route = key.partition(POLICY_ROUTE_SEP)
+    return family, (route if sep else None)
+
+
+def own_models_until(route: Optional[str]) -> Optional[int]:
+    """The index of the step up to which ``route``'s own runs play (routes.yaml ``own_models_until``); None: a route
+    whose own runs (``promoted.<route>``) play every step, no route, or a name routes.yaml lacks (a chain file's route
+    read back by a tool that plays nothing)."""
+    from ._native import own_models_until as native_until  # pylint: disable=import-outside-toplevel
+    return None if route is None or route not in native_routes() else native_until(route)
+
+
+def policy_run(key: str, root=None, route: Optional[str] = None) -> str:
+    """The run that plays policy ``key`` on ``route``: for ``family@R`` the family's ``promoted.<R>``; for a family
+    its ``promoted`` on a route with ``own_models_until`` (its own runs play only before that step), else
+    ``promoted_run(family, root, route)`` (``promoted.<route>`` over ``promoted``).  FileNotFoundError without one."""
+    family, part = split_policy(key)
+    if part is not None:
+        pointer = promoted_pointer(family, root, part)
+        if not pointer.is_file():
+            raise FileNotFoundError(f"No run of '{family}' promoted for route {part} ({pointer})")
+        return pointer.read_text(encoding='utf-8').strip()
+    return promoted_run(family, root, None if own_models_until(route) is not None else route)
+
+
+def policy_checkpoint(key: str, root=None, route: Optional[str] = None) -> Path:
+    """Path of the ``ckpt.pt`` of the run that plays policy ``key`` on ``route`` (``policy_run``)."""
+    family, _ = split_policy(key)
+    path = checkpoint_path(family, policy_run(key, root, route), root)
+    if not path.is_file():
+        raise FileNotFoundError(f"The run of '{key}' has no checkpoint: {path}")
+    return path
+
+
+def route_part_key(family: str, root=None, route: Optional[str] = None) -> Optional[str]:
+    """``family@route`` when ``route`` has ``own_models_until`` and the family a run promoted for it (a second policy
+    plays the family's rooms before that step), else None."""
+    if own_models_until(route) is None or not promoted_pointer(family, root, route).is_file():
+        return None
+    return route_policy(family, route)
 
 
 def main(argv=None):
@@ -493,6 +578,8 @@ def main(argv=None):
     promote_parser.add_argument('run_id')
     promote_parser.add_argument('--act', type=act_argument(allow_model=False), default=None,
                                 help=f"also set how the run acts ({ACT_HELP})")
+    promote_parser.add_argument('--route', default=None,
+                                help="promote the run for this route only (promoted.<route>, over promoted there)")
     args = parser.parse_args(argv)
 
     if args.command == 'list':
@@ -500,15 +587,18 @@ def main(argv=None):
             current = promoted_run(args.specialist, args.models_dir)
         except FileNotFoundError:
             current = None
+        routes = route_promotions(args.specialist, args.models_dir)
         for run_id in list_runs(args.specialist, args.models_dir):
             path = checkpoint_path(args.specialist, run_id, args.models_dir)
             ckpt = _torch_load(path)
             mark = '*' if run_id == current else ' '
             success = ckpt.get('metrics', {}).get('success_rate')
+            only = [route for route, run in routes.items() if run == run_id]
             print(f"{mark} {run_id}  iterations={ckpt.get('iterations')} steps={ckpt.get('steps')} "
-                  f"success_rate={success} act={act_mode(path)}")
+                  f"success_rate={success} act={act_mode(path)}"
+                  + (f" promoted on {','.join(only)}" if only else ''))
     else:
-        print(promote(args.specialist, args.run_id, args.models_dir, args.act))
+        print(promote(args.specialist, args.run_id, args.models_dir, args.act, args.route))
 
 
 if __name__ == '__main__':

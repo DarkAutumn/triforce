@@ -39,7 +39,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use zelda::bombs::BombStats;
 use zelda::clips::ClipStats;
-use zelda::cheats::{CheatItem, CheatLedger, ItemCounts};
+use zelda::cheats::{CheatItem, CheatLedger, Grants, ItemCounts};
 use zelda::executor::Interrupt;
 use zelda::game::GameView;
 use zelda::hearts::{HeartSummary, HeartTracker, HeartView};
@@ -427,6 +427,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let mut session = Session::new(nes, data.map.clone());
         session.look_ahead = if opts.skip_look_ahead { zelda::LookAhead::Bombs } else { zelda::LookAhead::All };
         let pool = if opts.start_state.is_none() && !opts.explicit_starts {
+            // Phase X: the tables of every namespace the pool draws from (a route's once it holds the family's states).
+            data.check_draws(&config)?;
             let mut pool = StartStatePool::new(&config, &data.states_dir)?;
             pool.weights = opts.start_weights;
             Some(pool)
@@ -571,8 +573,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
     }
 
     /// What a run continuing from the current state needs beyond the machine: the route step Link is
-    /// playing (None off the route) and the cheat-granted items he holds.
-    pub fn context(&self) -> (Option<usize>, ItemCounts<u8>) {
+    /// playing (None off the route) and the cheat-granted items he holds, by kind.
+    pub fn context(&self) -> (Option<usize>, Grants) {
         (self.objectives.as_ref().and_then(GameCompletion::step), self.cheats.grants())
     }
 
@@ -636,6 +638,27 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             },
         };
         let machine = self.store.load(&name)?;
+        // Phase X: the route a start plays is its state's namespace's (`d3first_3_7cs_0` plays `d3first`; a curriculum
+        // start its track's seed state's), bare names the family's `route:` (None: any route with bare names); the
+        // game start, shared by every route, the family's `route:`.
+        let seed_name = entry_name.as_deref().unwrap_or(&name);
+        let ns = zelda::game_map::state_namespace(seed_name).map(str::to_owned);
+        if let Some(ns) = &ns
+            && self.data.map.namespace_routes(Some(ns)).is_empty()
+        {
+            return Err(EnvError::StartState(format!(
+                "start state {name} is in namespace {ns:?}, which no route of routes.yaml has (`states:`)"
+            )));
+        }
+        let state_route = if state_label(seed_name) == "start" {
+            self.config.route.clone()
+        } else {
+            self.data.state_route(&self.config, ns.as_deref()).map(str::to_owned)
+        };
+        // The map the start's route plays (game.yaml rooms of its own over the others, `GameMap::route_map`); bare
+        // names without a family route play the shared rooms.
+        let map = state_route.as_deref().map_or_else(|| self.data.map.clone(), |r| self.data.map.route_map(r));
+        self.session.set_map(map.clone());
         // A staged start (training only): the kills banked for the start's pending dungeon room, before its entry.
         // Before them (round 29) the kills the route's earlier visit left in a room it comes back to (routes.yaml
         // `banked_kills`, by the start state's name): the game keeps those, the fresh-room write would undo them.
@@ -646,16 +669,16 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         if self.curriculum_tag.is_none()
             && let Some(named) = crate::start_states::StateName::parse(&name)
         {
-            let (map, route) = (&self.data.map, self.config.route.as_deref());
+            let route = state_route.as_deref();
             let (at, entry, visit) = (named.location, Some(named.entry), Some(named.visit));
-            let clips = if zelda::objectives::banked_kills_follow_clips(map, at, entry, visit, route) {
+            let clips = if zelda::objectives::banked_kills_follow_clips(&map, at, entry, visit, route) {
                 let on = self.clips_plan.unwrap_or_else(|| self.config.clips.draw(&mut self.rng));
                 early_clips = Some(on);
                 on
             } else {
                 true
             };
-            if let Some(kills) = zelda::objectives::start_banked_kills(map, at, entry, visit, route, clips) {
+            if let Some(kills) = zelda::objectives::start_banked_kills(&map, at, entry, visit, route, clips) {
                 banked_kills.insert(0, ((at.level, at.value), kills));
             }
         }
@@ -683,7 +706,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             let spec = &self.config.ram_randomization;
             let chain =
                 if spec.chain_hp.is_some_and(|p| p != 0.0) && self.curriculum_tag.is_none() {
-                    self.data.chain_profile(state.full_location())
+                    self.data.chain_profile(ns.as_deref(), state.full_location())
                 } else {
                     None
                 };
@@ -704,8 +727,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         // A start the route enters on one way of a stretch only fixes the switch (4:0x21 from S: the clip way); else
         // `set_clips_allowed`'s, else a draw from the env's generator (`clips: {off_share}`, round 22). A curriculum
         // start keeps it on: its track was explored with the switch on (`explore::explore_config`).
-        let route = self.config.route.as_deref();
-        let fixed = start_clips(&self.data.map, state.full_location(), entry, visit, route, &state);
+        let route = state_route.as_deref();
+        let fixed = start_clips(&map, state.full_location(), entry, visit, route, &state);
         self.clips_fixed = fixed;
         self.clips_allowed = match fixed.or(self.clips_plan).or(early_clips) {
             Some(on) => on,
@@ -713,7 +736,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             None => self.config.clips.draw(&mut self.rng),
         };
         let (route, step) = start_route(
-            &self.data.map,
+            &map,
             state.full_location(),
             entry,
             visit,
@@ -797,14 +820,15 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         // Round 28: a route step may name its own bomb mode (8:0x6e, crossed by the mask of `required`).
         let step_bombs = self.objectives.as_ref().and_then(|gc| gc.step_bombs(self.session.state()));
         let items = self.config.items.on_step(step_bombs);
-        let mut kinds = items.disabled_kinds(&self.data.map, self.session.state(), reserve, rupees);
+        let mut kinds = items.disabled_kinds(self.session.game_map(), self.session.state(), reserve, rupees);
         // Round 29: a route step may put the sword away (`sword: false`, 9:0x06's old man).
         if self.objectives.as_ref().is_some_and(|gc| !gc.step_sword(self.session.state())) {
             kinds.extend([zelda::ActionKind::Sword, zelda::ActionKind::Beams]);
         }
         self.session.set_disabled_kinds(&kinds);
         let granted = self.cheats.granted(CheatItem::Bombs);
-        let targets = items.bomb_targets(&self.data.map, self.session.state(), Some(objective), reserve, granted);
+        let map = self.session.game_map();
+        let targets = items.bomb_targets(map, self.session.state(), Some(objective), reserve, granted);
         self.session.set_bomb_targets(targets.as_deref());
         let facings = self.objectives.as_ref().map(|gc| gc.recorder_facings(self.session.state()));
         self.session.set_recorder_facings(facings);
@@ -814,14 +838,14 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         // Round 28: CANDLE's facings by the route (on the overworld only at the tree a step burns).
         let candle = self.objectives.as_ref().and_then(|gc| gc.candle_facings(self.session.state()));
         self.session.set_candle_facings(candle);
-        let doorways = zelda::objectives::doorways_kept_out(&self.data.map, self.session.state(), objective);
+        let doorways = zelda::objectives::doorways_kept_out(self.session.game_map(), self.session.state(), objective);
         self.session.set_vetoed_doorways(doorways);
         self.session.set_clips(self.config.clips.enabled);
         // The switch in force: a switch off waits while Link stands stranded without the skips (round 24).
         let allowed = self.objectives.as_ref().map_or(self.clips_allowed, GameCompletion::clips_allowed);
         self.session.set_clips_allowed(allowed);
         let vetoed = if self.session.clips_effective() {
-            zelda::objectives::wraps_into_wrong_exits(&self.data.map, self.session.state(), objective)
+            zelda::objectives::wraps_into_wrong_exits(self.session.game_map(), self.session.state(), objective)
         } else {
             Vec::new()
         };
@@ -832,7 +856,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
 
     /// Starts an episode from the session's state (loaded or restored).
     fn begin_episode(&mut self, name: String) -> Result<(Observation, StepInfo), EnvError> {
-        let mut gc = GameCompletion::new(self.data.map.clone(), &self.route, self.route_step)
+        self.session.set_map(self.data.map.route_map(&self.route));
+        let mut gc = GameCompletion::new(self.session.game_map().clone(), &self.route, self.route_step)
             .map_err(|e| EnvError::Config(crate::ConfigError(e)))?;
         gc.set_clips(self.config.clips.enabled);
         gc.set_clips_allowed(self.clips_allowed);
@@ -1007,6 +1032,11 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             &self.config.reward,
             needs_wavefront(&self.config),
         );
+        // A route step's grant on reaching it (routes.yaml `grant:`): the state carries on with it.
+        let state = self
+            .cheats
+            .follow_route(&mut self.session, self.objectives.as_ref().expect("episode started"))
+            .unwrap_or(state);
         self.update_disabled_kinds(&curr.objective);
         self.linger.update(
             &LingerState::of(&change.previous, &prev.objective),
@@ -1034,7 +1064,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             &mut self.end_conditions,
             &Critique {
                 change: &change,
-                map: &self.data.map,
+                map: self.session.game_map(),
                 prev_objective: &prev.objective,
                 objective: &curr.objective,
                 prev_wavefront: prev.wavefront.as_deref(),

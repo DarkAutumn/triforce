@@ -148,8 +148,11 @@ fn check_seeds(seeds: impl IntoIterator<Item = u64>) -> PyResult<()> {
 }
 
 /// Chain runs of `route`, one per seed. `configs` are the specialists that have policies (names or configs; a
-/// config replaces the canonical YAML), in policy-index order: each row's `policy` is the acting specialist's
-/// index here. A specialist in `missing` (name -> reason, e.g. no promoted model) ends a run that needs it as
+/// config replaces the canonical YAML), in policy-index order: each row's `policy` is the acting policy's index
+/// here. `policies` (round 32; default the configs' names) names each policy by its key: the family, or
+/// `family@route` for the run of the route's own part (`zelda::GameMap::step_policy`; only on a route with
+/// `own_models_until`), whose config is the family's. A specialist in `missing` (name -> reason, e.g. no promoted
+/// model) ends a run that needs it as
 /// `error`; any other unlisted specialist does too. `stall_steps` (the watch player's stall budget, off by
 /// default): room events carry `stalled` once a room has gone that many actions without damage dealt or taken,
 /// and the run ends `stuck` at twice as many; room events also carry `cheated` (`{bombs, keys, rupees}`), the run's
@@ -161,9 +164,10 @@ fn check_seeds(seeds: impl IntoIterator<Item = u64>) -> PyResult<()> {
 /// A run starts from the game start state, or from one of: `start_from` (a state name or path); `power_on`
 /// (`{'name': 'LINK', 'delay': None, 'max_delay': 32766}`: console power on, the name registered after `delay`
 /// idle frames on the file-select screen, None = drawn per run seed from `0..=max_delay`; no memory is
-/// written); `checkpoint` (`{'state': bytes, 'step': int, 'granted': [bombs, keys, rupees], 'randomize_rng':
-/// False}`: a state another run reached, as is, or with `randomize_rng` a natural RNG state drawn per run
-/// seed, so that runs acting by argmax differ; an entry of `Replay.states()` is one). It ends at the route's
+/// written); `checkpoint` (`{'state': bytes, 'step': int, 'granted': [bombs, keys, rupees], 'route_granted':
+/// [bombs, keys, rupees], 'randomize_rng': False}`: a state another run reached, as is (Link holds `granted` of a
+/// room's grant and `route_granted` of a route step's, `zelda::cheats`), or with `randomize_rng` a natural RNG state
+/// drawn per run seed, so that runs acting by argmax differ; an entry of `Replay.states()` is one). It ends at the route's
 /// end, or on entering `stop_at` (a room) or route step `stop_step`'s room (on the route). `clips` / `clips_off_from`:
 /// the run-time clips switch every run starts with and where it turns off (round 22); `EnvPool.set_clips_allowed`
 /// changes it while the pool plays: for the runs started from then on, and with `clips_live` also for the runs in
@@ -171,6 +175,8 @@ fn check_seeds(seeds: impl IntoIterator<Item = u64>) -> PyResult<()> {
 #[pyclass(module = "triforce._native", name = "ChainTask", frozen)]
 pub struct PyChainTask {
     configs: Vec<Arc<SpecialistConfig>>,
+    /// The policy key of each config ([`PyChainTask::new`]'s `policies`).
+    names: Vec<String>,
     route: Route,
     seeds: Vec<u64>,
     max_steps: u64,
@@ -212,17 +218,15 @@ fn with_checkpoint(route: Route, map: &zelda::GameMap, checkpoint: &Bound<'_, Py
     };
     let state: Vec<u8> = field("state")?.extract().map_err(|_| config_err("checkpoint['state'] must be bytes"))?;
     let step: usize = field("step")?.extract().map_err(|_| config_err("checkpoint['step'] must be a route step"))?;
-    let granted: [u8; 3] = match checkpoint.get_item("granted")? {
-        Some(granted) => granted
-            .extract()
-            .map_err(|_| config_err("checkpoint['granted'] must be [bombs, keys, rupees]"))?,
-        None => [0; 3],
+    let counts = |key: &str| -> PyResult<zelda::cheats::ItemCounts<u8>> {
+        let bad = || config_err(format!("checkpoint['{key}'] must be [bombs, keys, rupees]"));
+        let [bombs, keys, rupees]: [u8; 3] = match checkpoint.get_item(key)?.filter(|value| !value.is_none()) {
+            Some(value) => value.extract().map_err(|_| bad())?,
+            None => [0; 3],
+        };
+        Ok(zelda::cheats::ItemCounts { bombs, keys, rupees })
     };
-    let granted = zelda::cheats::ItemCounts {
-        bombs: granted[0],
-        keys: granted[1],
-        rupees: granted[2],
-    };
+    let granted = zelda::cheats::Grants { room: counts("granted")?, route: counts("route_granted")? };
     let redraw = match checkpoint.get_item("randomize_rng")? {
         Some(value) => value.extract().map_err(|_| config_err("checkpoint['randomize_rng'] must be a bool"))?,
         None => false,
@@ -237,7 +241,7 @@ impl PyChainTask {
     #[pyo3(signature = (configs, route, seeds, stop_at=None, start_from=None, max_steps=50000, missing=None,
                         states_dir=None, stall_steps=None, hold_finished_frame=false, harvest=None,
                         stop_step=None, power_on=None, checkpoint=None, clips=true, clips_off_from=None,
-                        clips_live=false))]
+                        clips_live=false, policies=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -258,6 +262,7 @@ impl PyChainTask {
         clips: bool,
         clips_off_from: Option<&Bound<'_, PyAny>>,
         clips_live: bool,
+        policies: Option<Vec<String>>,
     ) -> PyResult<Self> {
         check_seeds(seeds.iter().copied())?;
         let configs = configs
@@ -301,8 +306,28 @@ impl PyChainTask {
             }
         };
         route = route.with_clips(&data.map, clips, off_from).map_err(config_err)?;
+        let names = match policies {
+            None => configs.iter().map(|c| c.name.clone()).collect(),
+            Some(names) => names,
+        };
+        if names.len() != configs.len() {
+            return Err(config_err(format!("{} policy names for {} configs", names.len(), configs.len())));
+        }
+        for (key, config) in names.iter().zip(&configs) {
+            let (family, part) = zelda::game_map::split_policy(key);
+            let own = data.map.own_models_until.contains_key(&route.name);
+            if family != config.name || part.is_some_and(|r| r != route.name || !own) {
+                return Err(config_err(format!(
+                    "policy {key:?} plays {}: a policy is its family or, on a route with own_models_until, \
+                     family@route ({:?})",
+                    config.name,
+                    zelda::game_map::route_policy(&config.name, &route.name)
+                )));
+            }
+        }
         Ok(PyChainTask {
             configs,
+            names,
             route,
             seeds,
             max_steps,
@@ -318,7 +343,7 @@ impl PyChainTask {
     /// The policy names, in policy-index order.
     #[getter]
     fn policies(&self) -> Vec<String> {
-        self.configs.iter().map(|c| c.name.clone()).collect()
+        self.names.clone()
     }
 }
 
@@ -444,11 +469,9 @@ fn build(py: Python<'_>, task: &Bound<'_, PyAny>, opts: PoolOptions) -> PyResult
         let store = TfzStore::new(&data, rom.clone());
         let route = t.route.clone();
         let seeds = Jobs::new(t.seeds.iter().copied());
-        let policies: Vec<Arc<str>> = t
-            .configs
-            .iter()
-            .map(|c| Arc::from(c.name.as_str()))
-            .collect();
+        let policies: Vec<Arc<str>> = t.names.iter().map(|n| Arc::from(n.as_str())).collect();
+        let route_parts: std::collections::HashSet<String> =
+            t.names.iter().filter(|n| zelda::game_map::split_policy(n).1.is_some()).cloned().collect();
         let configs: HashMap<String, Arc<SpecialistConfig>> = t
             .configs
             .iter()
@@ -468,6 +491,7 @@ fn build(py: Python<'_>, task: &Bound<'_, PyAny>, opts: PoolOptions) -> PyResult
             );
             let chain = env.chain_mut();
             chain.configs = configs.clone();
+            chain.route_parts = route_parts.clone();
             chain.max_steps = t.max_steps;
             chain.stall_steps = t.stall_steps;
             chain.set_harvest(t.harvest.clone());
@@ -480,7 +504,7 @@ fn build(py: Python<'_>, task: &Bound<'_, PyAny>, opts: PoolOptions) -> PyResult
         return Ok(PyEnvPool {
             pool,
             curriculum: None,
-            policies: t.configs.iter().map(|c| c.name.clone()).collect(),
+            policies: t.names.clone(),
             kind: Kind::Chain,
             shaping: None,
             start_weights: None,

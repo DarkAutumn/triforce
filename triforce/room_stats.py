@@ -135,8 +135,44 @@ SCOPES = (
     Scope('to-d9', 'segment', 'To the end: 0:0x6d → the end of the game', 'post-d8', '0_6dc_0', None),
     Scope('d9', 'dungeon', 'Dungeon 9: 9:0x76 → the end of the game', 'd9', '9_76s_0', None),
 )
+# d3first (phase X; docs/routes/d3first.md): its segments (`eval_batch.ROUTE_SEGMENTS['d3first']`) cut at each
+# dungeon's exit in its own order, Dungeons 3, 4, 1, 5, 2, 7, 6, 8, 9; the legs after Dungeon 7 are d2first's.
+D3FIRST_SCOPES = (
+    Scope('full', 'full', 'Full run: start → the end of the game', 'full', 'start', None),
+    Scope('to-d3', 'segment', 'To D3: start → out of Dungeon 3 (0:0x74)', 'full', 'start', '0_74c_0'),
+    Scope('to-d4', 'segment', 'To D4: 0:0x74 → out of Dungeon 4 (0:0x45)', 'post-d3', '0_74c_0', '0_45c_0'),
+    Scope('to-d1', 'segment', 'To D1: 0:0x45 → out of Dungeon 1 (0:0x37)', 'post-d4', '0_45c_0', '0_37c_v2_0'),
+    Scope('to-d5', 'segment', 'To D5: 0:0x37 → out of Dungeon 5 (0:0x0b)', 'post-d1', '0_37c_v2_0', '0_0bc_0'),
+    Scope('to-d2', 'segment', 'To D2: 0:0x0b → out of Dungeon 2 (0:0x3c)', 'post-d5', '0_0bc_0', '0_3cc_0'),
+    Scope('to-d7', 'segment', 'To D7: 0:0x3c → out of Dungeon 7 (0:0x42)', 'post-d2', '0_3cc_0', '0_42c_0'),
+    Scope('d3', 'dungeon', 'Dungeon 3: 3:0x7c → out (0:0x74)', 'd3', '3_7cs_0', '0_74c_0'),
+    Scope('d4', 'dungeon', 'Dungeon 4: 4:0x71 → out (0:0x45)', 'd4', '4_71s_0', '0_45c_0'),
+    Scope('d1', 'dungeon', 'Dungeon 1: 1:0x73 → out (0:0x37)', 'd1', '1_73s_0', '0_37c_v2_0'),
+    Scope('d5', 'dungeon', 'Dungeon 5: 5:0x76 → out (0:0x0b)', 'd5', '5_76s_0', '0_0bc_0'),
+    Scope('d2', 'dungeon', 'Dungeon 2: 2:0x7d → out (0:0x3c)', 'd2', '2_7ds_0', '0_3cc_0'),
+    Scope('d7', 'dungeon', 'Dungeon 7: 7:0x79 → out (0:0x42)', 'd7', '7_79s_0', '0_42c_0'),
+    *(scope for scope in SCOPES if scope.name in ('to-d6', 'd6', 'to-d8', 'd8', 'to-d9', 'd9')),
+)
+# Phase X: each route's scopes (start and cut states by bare name: a route with a start-state namespace has them in
+# it), beside its segment table (`eval_batch.ROUTE_SEGMENTS`).
+ROUTE_SCOPES = {'d2first': SCOPES, 'd3first': D3FIRST_SCOPES}
 ROOM_SCOPE = 'room'
 ROOM_LABEL = 'Room only: isolated single-room evaluations'
+
+
+def route_scopes(route: str) -> tuple:
+    """``route``'s scopes (``ROUTE_SCOPES``); RoomStatsError for a route without a table."""
+    if route not in ROUTE_SCOPES:
+        raise RoomStatsError(f"route {route!r} has no room-stats scopes (room_stats.ROUTE_SCOPES has "
+                             f"{sorted(ROUTE_SCOPES)})")
+    return ROUTE_SCOPES[route]
+
+
+def _bare(name: str) -> str:
+    """A state name without its route's namespace (phase X: ``d3first_3_7cs_0`` -> ``3_7cs_0``)."""
+    from ._native import state_namespace  # pylint: disable=import-outside-toplevel
+    namespace = state_namespace(name)
+    return name[len(namespace) + 1:] if namespace else name
 
 
 class RoomStatsError(Exception):
@@ -530,7 +566,7 @@ def load_evals_by_clips(models_dir: Path, run_id: Optional[str] = None, team: Op
             if directory.name in current and (directory / registry.PROMOTED_NAME).is_file():
                 chosen.append((directory.name, registry.promoted_run(directory.name, root), None))
     for name, run, mode in chosen:
-        directory = root / name
+        directory = root / registry.split_policy(name)[0]      # a route part's key (round 32) is its family's run
         read = None
         if run_id and (directory / run_id / registry.CHECKPOINT_NAME).is_file():
             read = read_eval(directory / run_id)
@@ -624,12 +660,21 @@ def room_scope(models_dir: Path, team: Optional[dict[str, dict]]) -> dict:
 
 # ---------------------------------------------------------------------------------------------------- the file
 
-def promoted_runs(models_dir: Path) -> dict[str, str]:
-    """Each current family's promoted run (absent: none promoted)."""
+def promoted_runs(models_dir: Path, route: Optional[str] = None) -> dict[str, str]:
+    """Each current family's promoted run by policy key (``registry.policy_run`` on ``route``: its ``promoted.<route>``
+    over ``promoted``, phase X; on a route with ``own_models_until`` its ``promoted`` and, as ``family@route``, its
+    route's run, round 32; absent: none promoted)."""
     from .specialist import list_specialists  # pylint: disable=import-outside-toplevel
     root = Path(models_dir)
-    return {name: registry.promoted_run(name, root) for name in list_specialists()
-            if (root / name / registry.PROMOTED_NAME).is_file()}
+    found = {}
+    for name in list_specialists():
+        for key in (name, registry.route_part_key(name, root, route)):
+            try:
+                if key is not None:
+                    found[key] = registry.policy_run(key, root, route)
+            except FileNotFoundError:
+                continue
+    return found
 
 
 def noclips_tag(tag: str) -> str:
@@ -646,6 +691,25 @@ def _start_switch(runs: list[dict], provenance: dict) -> list[dict]:
     return [run if run.get('clips') is not None else {**run, 'clips': clips} for run in runs]
 
 
+def tag_route(tags: list[str], chains_dir: Path) -> str:
+    """The route a tag's chains played (phase X: it picks the scopes): the first chain file's recorded route (its
+    ``.meta.json``, else its first run's)."""
+    paths = [path for name in tags for path in sorted(Path(chains_dir).glob(f'{name}-*.jsonl'))]
+    if not paths:
+        raise RoomStatsError(f"no chain files {tags[0]}-*.jsonl in {chains_dir}")
+    for path in paths:
+        meta = path.with_name(path.name + '.meta.json')
+        route = json.loads(meta.read_text(encoding='utf-8')).get('provenance', {}).get('route') \
+            if meta.is_file() else None
+        if not route:
+            with open(path, encoding='utf-8') as file:
+                line = next((text for text in file if text.strip()), None)
+            route = json.loads(line).get('route') if line else None
+        if route:
+            return route
+    raise RoomStatsError(f"no chain file {tags[0]}-*.jsonl in {chains_dir} records its route (pass --route)")
+
+
 def build(tag: str, chains_dir: Path = CHAINS_DIR, models_dir=None, route: Optional[str] = None,
           noclips: Optional[str] = None) -> dict:
     """The room-stats file of ``<chains_dir>/<tag>-*.jsonl``: every scope whose chain file exists, and the room
@@ -657,7 +721,8 @@ def build(tag: str, chains_dir: Path = CHAINS_DIR, models_dir=None, route: Optio
     chains_dir, models_dir = Path(chains_dir), registry.models_root(models_dir)
     tags = [tag, *([noclips] if noclips else [])]
     loaded, scopes, team, plans, found = {}, {}, None, {}, set()
-    for scope in SCOPES:
+    table = route_scopes(route or tag_route(tags, chains_dir))
+    for scope in table:
         paths = {}                          # resolved -> the path of the first tag that has it
         for name in tags:
             path = chains_dir / f'{name}-{scope.file}.jsonl'
@@ -672,7 +737,7 @@ def build(tag: str, chains_dir: Path = CHAINS_DIR, models_dir=None, route: Optio
                 loaded[resolved] = read_chain(path)
             file_runs, provenance = loaded[resolved]
             start = provenance.get('start_from') or 'start'
-            if provenance and start.rsplit('/', 1)[-1] != scope.start:
+            if provenance and _bare(start.rsplit('/', 1)[-1]) != scope.start:
                 raise RoomStatsError(f"{path.name} starts from {start}, scope {scope.name} from {scope.start}")
             routes |= {run.get('route') for run in file_runs}
             routes |= {provenance['route']} if provenance.get('route') else set()
@@ -698,9 +763,9 @@ def build(tag: str, chains_dir: Path = CHAINS_DIR, models_dir=None, route: Optio
         'format': FORMAT, 'tag': tag, 'tags': tags, 'noclips': noclips,
         'created': time.strftime('%Y-%m-%dT%H:%M:%S'), 'version': __version__,
         'route': sorted(plans)[0] if len(plans) == 1 else sorted(plans),
-        'team': team, 'promoted': promoted_runs(models_dir),
+        'team': team, 'promoted': promoted_runs(models_dir, sorted(plans)[0] if len(plans) == 1 else None),
         'segments': [{'name': s.name, 'kind': s.kind, 'label': s.label, 'file': s.file, 'start': s.start,
-                      'cut': s.cut} for s in SCOPES],
+                      'cut': s.cut} for s in table],
         'scopes': scopes,
     }
 

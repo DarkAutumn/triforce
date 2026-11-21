@@ -220,6 +220,17 @@ def test_promote_round_trip_and_listing(tmp_path, monkeypatch):
     registry.promote('d1-test', '20260102-b')
     assert registry.promoted_run('d1-test') == '20260102-b'
     assert registry.list_runs('d1-test') == ['20260101-a', '20260102-b']     # 'promoted' is not a run
+    # Phase X: a run promoted for one route only (promoted.<route>) plays that route; every other route, and a
+    # caller naming none, keeps promoted.
+    with pytest.raises(ValueError, match='unknown route'):
+        registry.promote('d1-test', '20260101-a', route='no-such-route')
+    pointer = registry.promote('d1-test', '20260101-a', route='clips-gauntlet')
+    assert pointer == tmp_path / 'd1-test' / 'promoted.clips-gauntlet'
+    assert registry.promoted_run('d1-test', route='clips-gauntlet') == '20260101-a'
+    assert registry.promoted_run('d1-test', route='d2first') == '20260102-b'
+    assert registry.promoted_run('d1-test') == '20260102-b'
+    assert registry.route_promotions('d1-test') == {'clips-gauntlet': '20260101-a'}
+    assert registry.list_runs('d1-test') == ['20260101-a', '20260102-b']
 
 
 def test_models_root_prefers_the_argument_then_the_environment(tmp_path, monkeypatch):
@@ -293,6 +304,15 @@ def test_one_act_mode_for_the_project(tmp_path):
     run = tmp_path / 'd1-test' / 'a'
     assert not (run / 'act').exists()
     assert registry.act_mode(run) == registry.act_mode(run / 'ckpt.pt') == registry.ACT_RULE
+
+
+def test_the_main_route_is_d3first_and_bare_names_stay_d2first():
+    """2.0.0.0 (the owner, Nov 19: d3first becomes the main route when a golden path on it reaches the ending): the
+    tools play d3first when no route is named; the engine's route of bare start-state names stays d2first."""
+    from triforce import _native, eval_batch
+    assert registry.MAIN_ROUTE == 'd3first'
+    assert _native.DEFAULT_ROUTE == 'd2first'
+    assert eval_batch.route_segments() == eval_batch.ROUTE_SEGMENTS['d3first']
 
 
 def test_set_act_mode_moves_an_evaluation_of_the_other_mode_aside(tmp_path):
