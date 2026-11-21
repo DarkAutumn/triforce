@@ -65,7 +65,7 @@ def test_every_run_is_one_replay_file_that_replays_on_the_emulator_alone(chain_r
         assert (meta['ending']['result'], meta['ending']['reason']) == (result.result, result.reason)
         assert meta['ending']['outcome'] == result.rooms[-1].outcome
         assert [model['name'] for model in meta['models']] == sorted(model['name'] for model in meta['models'])
-        assert (recording.version, recording.source) == (0, {'kind': 'state', 'name': 'start'})
+        assert (recording.version, recording.source) == (1, {'kind': 'state', 'name': 'start'})
         # The start state is embedded: the file replays without the states dir, to the state it recorded.
         report = _native.replay_verify(recording.data)
         assert (report['frames'], report['states']) == (recording.frames, len(recording.states()))
@@ -126,8 +126,8 @@ def test_a_replay_that_names_its_state_needs_that_state_file(scripted_models, st
 
 def test_eval_chain_records_the_scripted_segment_as_wins(scripted_models, tmp_path, capsys):
     folder, output = tmp_path / 'replays', tmp_path / 'chain.jsonl'
-    chain = ['--models-dir', str(scripted_models), 'eval-chain', '--no-log', '--from', str(require_state(SEGMENT_STATE)),
-             '--stop-at', f'step:{SEGMENT_STOP_STEP}']
+    chain = ['--models-dir', str(scripted_models), 'eval-chain', '--no-log', '--route', 'd2first', '--from',
+             str(require_state(SEGMENT_STATE)), '--stop-at', f'step:{SEGMENT_STOP_STEP}']
     assert cli.main([*chain, '--runs', '2', '--parallel', '2', '--replays', str(folder), '--streams',
                      'decisions,rewards', '--output', str(output)]) == 0
     assert f'replays in {folder}' in capsys.readouterr().out
