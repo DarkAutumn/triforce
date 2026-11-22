@@ -97,12 +97,26 @@ every number by at most 0.02.
 | obs + contact from the observation | 0.059 | 0.181 | 0.968, **0.733** ± 0.008 | 0.970, **0.650** ± 0.011 |
 | contact alone (no observation) | 0.051 | 0.165 | 0.970, 0.743 | 0.969, 0.663 |
 | obs, 30 epochs | 0.077 | 0.154 | 0.969, 0.717 ± 0.008 | 0.972, 0.628 ± 0.012 |
+| obs, 60 epochs | 0.035 | 0.189 | 0.970, **0.729** ± 0.007 | 0.973, **0.663** ± 0.012 |
+| obs + contact geometry (RAM), 30 epochs | 0.007 | 0.251 | 0.968, **0.765** ± 0.008 | 0.972, **0.718** ± 0.011 |
+| obs + contact from the observation, 30 epochs | 0.007 | 0.303 | 0.960, 0.743 ± 0.009 | 0.962, 0.671 ± 0.012 |
+| obs, a lost candidate weighted 4 | 0.276 | 0.202 | 0.955, 0.611 ± 0.010 | 0.959, 0.513 ± 0.013 |
+| obs, 30% of the episodes, 30 epochs | 0.099 | 0.222 | 0.944, 0.613 ± 0.010 | 0.946, 0.495 ± 0.014 |
 | obs, a fresh network (not the policy's weights) | 0.115 | 0.153 | 0.959, 0.658 | 0.961, 0.547 |
 | obs, 10% / 30% of the training episodes | 0.208 / 0.162 | 0.266 / 0.207 | 0.459 / 0.550 | 0.292 / 0.422 |
 | obs + contact, 30% of the episodes | 0.070 | 0.256 | 0.935, 0.655 | 0.939, 0.575 |
 | obs, label: hit within 4 / 8 frames | 0.107 / 0.116 | 0.156 / 0.151 | 0.595 / 0.639 | 0.456 / 0.527 |
 | trees on RAM + per-slot offsets | | 0.136 | 0.977, **0.749** ± 0.009 | 0.976, 0.659 |
 | trees on the observation (no grid) | | 0.132 | 0.978, **0.761** ± 0.008 | 0.978, **0.684** ± 0.011 |
+| trees on the observation + RAM + offsets | | 0.117 | 0.982, **0.787** ± 0.008 | 0.983, **0.706** ± 0.010 |
+
+Trained longer, the observation network closes half its gap to the trees (60 epochs 0.729 / 0.663) and the contact
+features' gain shrinks to +0.04 / +0.06 against it (contact geometry at 30 epochs 0.765 / 0.718, the best network
+number); both long runs overfit (training loss 0.007-0.035, held-out log loss rising from 0.154 to 0.19-0.30) while
+the matched precision still rises: the ranking improves as the calibration degrades. Weighting the lost candidates
+(the class balance) costs 0.05 / 0.03; 30% of the data for three times the epochs does not make up for the data
+(0.613 / 0.495 against 0.658 / 0.541). The trees on the observation, the RAM and the offsets together are the best
+of all (0.787 / 0.706); their gain is 27% the per-slot offsets, 21% the entity features, 8% Link's own RAM bytes.
 
 **By RAM group** (obs + one group's bytes; groups `r36_hit_common.RAM_GROUPS`): Link's own bytes (slot 0 of every
 object array, `$56`, `$57`, `$512`, `$34B`) 0.692 / 0.598; the ungrouped rest (zero-page scratch, room bytes) 0.690
@@ -198,13 +212,20 @@ types whose next move they decide (Goriya, Darknut, Lynel, Moblin); the gain is 
   frame and the hitting slot, which is exactly the per-entity label (who touched, when); but it labels one action a
   decision and few of them are hits (3.2% of the model's own draws against 18.8% of the planner's candidates). The
   look-ahead labels for untaken actions are what a veto needs (most hits are avoidable by another action: only
-  11-23% of refused draws had every alternative lost) and cost about one action's frames each. The comparison of
-  the two training sets (`--train-on taken` against all candidates) is queued, not measured (below).
+  11-23% of refused draws had every alternative lost) and cost about one action's frames each.
+- **Measured** (goriya, obs, 10 epochs, the same held-out candidates; `--train-on`): every judged candidate (530,429
+  training rows, 18.7% lost) 0.658 / 0.541; each decision's own draw only, both modes (439,898, 5.5%) 0.659 /
+  **0.563**; the model-alone episodes' draws only, the real outcome of the action taken (211,324, 3.2%) 0.506 /
+  0.499, and with contact features from the observation 0.601 / 0.596. The look-ahead's verdicts on the candidates
+  not taken add nothing to the draws' numbers at 10 epochs (they are what a veto's second and third choices are
+  judged on, which the matched P = R does not measure); the action taken alone is worth about 40% of the data
+  (between the 30% and the 100% points of the learning curve) and the contact features help it most (+0.10 / +0.10).
+  A hit head trained in reinforcement on the actions taken alone starts near 0.50 on the model's draws; with the
+  look-ahead's candidates beside them it reaches the numbers of §3.
 
 ### 6. Not measured
 
-- `--train-on own|taken` (which labels), 30 epochs with contact features, 60 epochs without, a positive weight of 4,
-  30% of the data at 30 epochs: queued as `target/r36/batch5.sh` / `batch6.sh` when the round ended.
+- 90 epochs and beyond; the label comparison at 30 epochs.
 - A label "hit within N frames after the action": not collected (the trial stops at the action's end); the shorter
   horizons tested were not easier.
 - Capacity beyond the policy's size; darknut with more data.
