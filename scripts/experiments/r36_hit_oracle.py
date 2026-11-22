@@ -30,7 +30,7 @@ import torch.nn.functional as F
 from torch import nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from r36_hit_common import contact_features, group_of, load, ram_columns, summary  # noqa: E402
+from r36_hit_common import contact_features, contact_from_obs, group_of, load, ram_columns, summary  # noqa: E402
 
 from triforce import registry  # noqa: E402
 from triforce.guard import JOINT, make_guard  # noqa: E402
@@ -99,7 +99,7 @@ def main(argv) -> int:
     parser.add_argument('checkpoint', type=Path)
     parser.add_argument('out', type=Path)
     parser.add_argument('--inputs', choices=['obs', 'obs+ram', 'ram', 'obs+contact', 'contact'], default='obs')
-    parser.add_argument('--contact', choices=['all', 'geometry', 'timing'], default='all',
+    parser.add_argument('--contact', choices=['all', 'geometry', 'timing', 'obs'], default='all',
                         help="which contact features (r36_hit_common.contact_features) with --inputs *contact")
     parser.add_argument('--drop', nargs='*', default=[])
     parser.add_argument('--smooth', action='store_true',
@@ -160,8 +160,9 @@ def main(argv) -> int:
     else:
         obs_dev = {}
     if use_contact:
-        extra = np.concatenate([contact_features(d['ram'][i:i + 50000], args.contact)
-                                for i in range(0, len(d['ram']), 50000)]).astype(np.float16)
+        source = d['ram'] if args.contact != 'obs' else data.obs['entity_features']
+        make = (lambda a: contact_from_obs(a)) if args.contact == 'obs' else (lambda a: contact_features(a, args.contact))
+        extra = np.concatenate([make(source[i:i + 50000]) for i in range(0, len(source), 50000)]).astype(np.float16)
         extra_dev = torch.as_tensor(extra).to(device)
         n_in, encode = extra.shape[1], lambda x: x.float()
     elif use_ram:

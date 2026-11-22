@@ -191,6 +191,41 @@ GEOMETRY = ['harmful', 'ddx', 'ddy', 'gap_x', 'gap_y', 'vx', 'vy', 'aligned'] + 
 TIMING = ['to_grid', 'obj_timer', 'wants_shoot', 'waiting', 'turn_timer', 'invincible']
 
 
+def _extrapolate(ddx, ddy, vx, vy, harmful, out: dict) -> None:
+    """The contact and closest-approach columns: both in straight lines for ``HORIZON`` frames, Link standing or
+    walking N, S, W, E; the game's touch test is both middle distances under 9 pixels."""
+    t = np.arange(HORIZON + 1, dtype=np.float32)
+    for name, (lxv, lyv) in zip(('stand', 'N', 'S', 'W', 'E'), SCENARIOS):
+        rx = ddx[..., None] + (vx - lxv * LINK_SPEED)[..., None] * t
+        ry = ddy[..., None] + (vy - lyv * LINK_SPEED)[..., None] * t
+        gap = np.maximum(np.abs(rx), np.abs(ry)) - 9
+        touch = gap < 0
+        first = np.where(touch.any(-1), touch.argmax(-1), HORIZON + 1)
+        out[f'contact_{name}'] = np.where(harmful, (HORIZON + 1 - first) / (HORIZON + 1), 0).astype(np.float32)
+        out[f'closest_{name}'] = np.where(harmful, np.clip(gap.min(-1), 0, 64) / 32, 2).astype(np.float32)
+
+
+def contact_from_obs(entity_features: np.ndarray) -> np.ndarray:
+    """The ``geometry`` columns of ``contact_features`` computed from the observation alone (per observation entity
+    slot): ``harmful`` its ``touch_harms``, the offsets ``dx`` x 255 and ``dy`` x 176 pixels (corner to corner: the
+    half widths taken as equal), the velocities ``vx``, ``vy`` x 4 pixels per frame (measured since the last
+    observation). ``[N, 12 * len(GEOMETRY)]``: what the network could compute itself, put in the game's terms."""
+    from triforce import _native  # pylint: disable=import-outside-toplevel
+    names = list(_native.ENTITY_FEATURES)
+    col = {n: names.index(n) for n in ('presence', 'dx', 'dy', 'vx', 'vy', 'touch_harms')}
+    ef = entity_features.astype(np.float32)
+    harmful = ef[..., col['touch_harms']] > 0
+    ddx, ddy = ef[..., col['dx']] * 255, ef[..., col['dy']] * 176
+    vx, vy = ef[..., col['vx']] * 4, ef[..., col['vy']] * 4
+    out = {'harmful': harmful.astype(np.float32), 'ddx': ddx / 32, 'ddy': ddy / 32,
+           'gap_x': np.maximum(np.abs(ddx) - 8, 0) / 32, 'gap_y': np.maximum(np.abs(ddy) - 8, 0) / 32,
+           'vx': vx, 'vy': vy, 'aligned': ((np.abs(ddx) < 9) | (np.abs(ddy) < 9)).astype(np.float32)}
+    _extrapolate(ddx, ddy, vx, vy, harmful, out)
+    present = (ef[..., col['presence']] > 0)[..., None]
+    per = np.stack([out[k].astype(np.float32) for k in GEOMETRY], axis=-1) * present
+    return per.reshape(len(ef), -1)
+
+
 def contact_features(ram: np.ndarray, which: str = 'all') -> np.ndarray:
     """Per object slot 1-12, what the game's collision rule makes of the RAM at a decision (round 36's representation
     test): ``[N, 12 * F + 1]`` float32. ``geometry``: whether the slot can harm Link on touch now (live, not dying or
@@ -223,15 +258,7 @@ def contact_features(ram: np.ndarray, which: str = 'all') -> np.ndarray:
     out['gap_y'] = np.maximum(np.abs(ddy) - 8, 0) / 32
     out['vx'], out['vy'] = vx, vy
     out['aligned'] = ((np.abs(ddx) < 9) | (np.abs(ddy) < 9)).astype(np.float32)
-    t = np.arange(HORIZON + 1, dtype=np.float32)
-    for name, (lxv, lyv) in zip(('stand', 'N', 'S', 'W', 'E'), SCENARIOS):
-        rx = ddx[..., None] + (vx - lxv * LINK_SPEED)[..., None] * t
-        ry = ddy[..., None] + (vy - lyv * LINK_SPEED)[..., None] * t
-        gap = np.maximum(np.abs(rx), np.abs(ry)) - 9
-        touch = gap < 0
-        first = np.where(touch.any(-1), touch.argmax(-1), HORIZON + 1)
-        out[f'contact_{name}'] = np.where(harmful, (HORIZON + 1 - first) / (HORIZON + 1), 0).astype(np.float32)
-        out[f'closest_{name}'] = np.where(harmful, np.clip(gap.min(-1), 0, 64) / 32, 2).astype(np.float32)
+    _extrapolate(ddx, ddy, vx, vy, harmful, out)
     grid = r[:, 0x394 + slots]
     grid = np.where(grid >= 128, grid - 256, grid)
     out['to_grid'] = np.where(speed > 0, np.clip((16 - np.abs(grid)) / np.maximum(speed, 1e-3), 0, 64) / 32, 2)
