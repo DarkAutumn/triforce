@@ -72,6 +72,32 @@ def test_engine_columns_equal_the_bench_features(name):
     assert checked == 5 * CHUNK
 
 
+@pytest.mark.parametrize('name, shot', [('goriya', 0x5C), ('gleeok', 0x56)])
+def test_shots_are_tokens_with_their_own_velocity_and_contact(name, shot):
+    """Shots (ObjType $53 and up in object slots 1-11: a Goriya's boomerang $5C, Gleeok's fireball $56) get both
+    blocks like monsters: their velocity from their own ObjDir and q-speed, "harms" only while flying out (ObjState
+    $10-$1F: a boomerang on its way home harms nothing), and contact times by the same straight-line rule."""
+    path = DATASETS / f'{name}.npz'
+    if not path.is_file():
+        pytest.skip(f"{path}: the round 36 collection is not here")
+    with np.load(path) as z:
+        rows = slice(0, 20000)
+        ram, grid = z['ram'][rows], z['obs/grid'][rows]
+        ef, types = z['obs/entity_features'][rows], z['obs/entity_types'][rows]
+    rel, contact = _native.danger_blocks(ram, grid, ef)
+    row, slot = np.nonzero(types == shot)
+    assert len(row) > 1000
+    c = contact[row, slot]
+    state = ram[row, 0xAC + slot + 1]
+    flying_out = (state & 0xF0) == 0x10
+    harms = c[:, 2] > 0
+    assert not (harms & ~flying_out).any() and harms.any()
+    speed = np.hypot(c[:, 0], c[:, 1])
+    assert (speed[harms] > 0).mean() > 0.8           # a flying shot moves at its own q-speed
+    assert (c[harms, 3:8].max(-1) > 0).any() and not c[~harms, 3:8].any()
+    assert (rel[row, slot, 4] >= 0).all()             # the gap column is filled for shots as for monsters
+
+
 def test_the_engine_fills_the_keys_from_its_own_state(game):
     """Every observation's ``entity_rel`` / ``entity_contact`` are ``danger_blocks`` of the same RAM, grid and
     entity features, inside the space's bounds, and something moves in them over a fight (Dungeon 7, Goriyas)."""

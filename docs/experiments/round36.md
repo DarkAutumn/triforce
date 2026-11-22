@@ -854,8 +854,22 @@ touch rule asm:Link_CheckMonsterTouch_NoReset, and for Link standing or walking 
 they touch within 32 frames, once in straight lines and once stopped at walls). `env::observation::danger_blocks`
 computes them, with the game's pieces in `zelda::contact` (asm:Obj_GetMiddle's middle, the touch rule, the
 velocity, the wall stop). **They are arithmetic on the current state** (the RAM, the tile grid, the entity block):
-no emulator step, nothing looked ahead; the extrapolation is the touch test applied to straight lines. *For the
-owner:* does this count as a "small calculation" and not look-ahead?
+no emulator step, nothing looked ahead; the extrapolation is the touch test applied to straight lines. **The owner
+(Nov 22): allowed** ("This is fine, hopefully you do this with projectiles too").
+
+**Shots are covered as monsters are.** A shot is an object in slots 1-11 (ObjType `$53` and up), so it is an entity
+token with both blocks: its velocity from its own ObjDir and ObjQSpeedFrac, "harms" only while flying out (ObjState
+`$10-$1F`, the touch rule: a boomerang on its way home harms nothing and reads 0 contact), and its contact time by
+the same rule as a monster's: both middles moving straight on (the shot at its velocity, Link standing or walking
+each way at 1.5 px a frame) until within 9 px on both axes, in frames 0-32; shots are never stopped at walls.
+Tested in `tests/test_obs_v7.py`: the parity test covers every token of the sampled rows, shots included, bit for
+bit; `test_shots_are_tokens_with_their_own_velocity_and_contact` checks a Goriya's boomerang `$5C` and Gleeok's
+fireball `$56` (harms only flying out, moving when harmful, contact read only when harmful). In the collections
+(150,000 decisions each): the boomerang `$5C` harms in 42% of its observations (the rest on its way back), moves in
+87% at 2.0 px a frame; Gleeok's fireball `$56` harms in 91%, moves at 2.5 px a frame, and is within 8 px of
+touching Link standing in 35%; a type `$55` shot in Goriya rooms harms in 80%. Not covered by a test: an Octorok's
+rock, a Wizzrobe's spell and Aquamentus's fireballs (no collection of their rooms); the fireballs' true paths are
+slopes (`Fireball_*` bytes), so their ObjDir velocity is the nearest of eight directions.
 
 **`triforce/nets/hitnet.py`** (`--arch hitnet`, a `LabNet`): today's room embedding, tile-grid convs and float
 vectors; the entity encoder replaced by tokens (type embedding, `entity_features`, `entity_rel`,
@@ -903,10 +917,10 @@ Goriya's route run (`r32d1-goriya`) plays Dungeon 7's crossings, where the plann
 yardstick's goriya@d3first entries (120 episodes, the bench's seeds), the teacher and the planner on the same
 network and seeds:
 
-| goriya@d3first, yardstick | success | hearts lost an episode | hits a room visit |
+| goriya@d3first, yardstick | hits a room visit | hearts lost an episode | success |
 |---|---:|---:|---:|
-| the teacher, `r32d1-goriya` (`temperature:0.5+relax:16`) | 98.3% | 0.204 | 0.783 |
-| the planner on it (`temperature:0.5+relax:16+plan:16:1`) | 100% | −0.138 (it gains) | 0.233 |
+| the teacher, `r32d1-goriya` (`temperature:0.5+relax:16`) | 0.783 | 0.204 | 98.3% |
+| the planner on it (`temperature:0.5+relax:16+plan:16:1`) | 0.233 | −0.138 (it gains) | 100% |
 
 The planner takes 30% of the teacher's hits. The arms, all students of that teacher (KL weight 1.0 for 100
 iterations, fading to 0 over 200), 400 iterations of 4,096 decisions on 8 envs, seed 36 (a second seed, 37, where
@@ -942,15 +956,18 @@ Half the supervised number (0.82 on the model's own draws, trained on 2 million 
 rising at the end: in a run the head gets about one look-ahead label every four decisions. On the yardstick (120
 episodes, paired on the bench's seeds):
 
-| goriya@d3first | success | hearts lost an episode | hits a room visit |
+| goriya@d3first | hits a room visit | hearts lost an episode | success |
 |---|---:|---:|---:|
-| teacher | 98.3% | 0.204 | 0.783 |
-| planner on the teacher | 100% | −0.138 | 0.233 |
-| C (head as an auxiliary loss) | 98.3% | 0.300 | 0.883 |
-| D (head fed to the policy) | 97.5% | 0.229 | 0.767 |
-| C − teacher, paired | +0.000 ± 0.017 | +0.096 ± 0.082 | +0.100 ± 0.103 (an episode) |
-| D − teacher, paired | −0.008 ± 0.014 | +0.025 ± 0.075 | −0.017 ± 0.089 (an episode) |
-| D − C, paired | −0.008 ± 0.019 | −0.071 ± 0.093 | −0.117 ± 0.115 (an episode) |
+| teacher | 0.783 | 0.204 | 98.3% |
+| planner on the teacher | 0.233 | −0.138 | 100% |
+| A (today's shape) | 0.825 | 0.229 | 99.2% |
+| C (head as an auxiliary loss) | 0.883 | 0.300 | 98.3% |
+| D (head fed to the policy) | 0.767 | 0.229 | 97.5% |
+| A − teacher, paired (hits an episode) | +0.042 ± 0.099 | +0.025 ± 0.079 | +0.008 ± 0.014 |
+| C − teacher, paired | +0.100 ± 0.103 | +0.096 ± 0.082 | +0.000 ± 0.017 |
+| D − teacher, paired | −0.017 ± 0.089 | +0.025 ± 0.075 | −0.008 ± 0.014 |
+| D − C, paired | −0.117 ± 0.115 | −0.071 ± 0.093 | −0.008 ± 0.019 |
+| A − D, paired | +0.058 ± 0.108 | +0.000 ± 0.089 | +0.017 ± 0.017 |
 
 **Arm A, the control (today's shape, a fresh `ZeldaPolicy` student of the same teacher, the same recipe; 18
 minutes on the Rust actor against 63-64 for the served HitNets):** 99.2% success, 0.229 hearts lost, 0.825 hits a

@@ -500,7 +500,7 @@ class HitNetBench(nn.Module):
         full = {**obs_spec, **{k: {'shape': list(OBS_SPEC[k]['shape']), 'vocab': None}
                                for k in ('entity_rel', 'entity_contact')}}
         self.net = nets.create('hitnet', full, tokens=spec['hitnet_tokens'], hit=spec['hitnet_head'],
-                               hit_prior=base_rate)
+                               hit_prior=base_rate, feed=spec['hitnet_feed'])
         self.per_duration = spec['hitnet_head'] == 'joint'
 
     def parameter_count(self) -> int:
@@ -546,7 +546,7 @@ def parse(name: str) -> dict:
     spec = {'name': name, 'trees': parts[0] in ('trees', 'guard35'), 'tokens': [], 'grid': True, 'patch': False,
             'linkx': False, 'cflat': False, 'entity': 'mean', 'layers': 1, 'hidden': 256, 'depth': 3,
             'head': 'joint', 'init': 'random', 'slot': True, 'frame': True, 'hitnet': False,
-            'hitnet_tokens': ['type', 'features', 'rel', 'contact'], 'hitnet_head': 'joint'}
+            'hitnet_tokens': ['type', 'features', 'rel', 'contact'], 'hitnet_head': 'joint', 'hitnet_feed': False}
     for p in parts:
         if p in TOKEN_GROUPS:
             spec['tokens'].append(p)
@@ -578,6 +578,8 @@ def parse(name: str) -> dict:
             spec['hitnet'] = True
         elif p == 'hitkd':
             spec['hitnet_head'] = 'kind_direction'
+        elif p == 'feed':
+            spec['hitnet_feed'] = True
         elif p in ('norel', 'nocontact', 'nofeatures'):
             spec['hitnet_tokens'] = [g for g in spec['hitnet_tokens'] if g != p[2:]]
         elif p not in ('base', 'trees', 'guard35'):
@@ -637,6 +639,9 @@ def main(argv) -> int:
     parser.add_argument('--results', type=Path, default=R36 / 'bench.jsonl')
     parser.add_argument('--table', action='store_true', help='print the results table (markdown) and exit')
     parser.add_argument('--device', default='cuda')
+    parser.add_argument('--save', default=None, metavar='NAME/RUN',
+                        help="hitnet only: save the trained network as models/NAME/RUN (a lab run's --load: the "
+                             "trunk and hit tower trained here, the policy and value towers fresh)")
     args = parser.parse_args(argv)
     if args.table:
         print_table(args.results)
@@ -755,6 +760,10 @@ def main(argv) -> int:
             history.append({'epoch': epoch + 1, 'train_loss': total / len(order), 'log_loss': s['log_loss'],
                             'pr0': s['draw0']['pr'], 'pr1': s['draw1']['pr']})
             print(json.dumps(history[-1]), flush=True)
+    if args.save and spec['hitnet']:
+        name, run = args.save.split('/', 1)
+        path = registry.save_checkpoint(name, run, net.net.cpu(), extra={'bench': spec['name'], 'family': args.family})
+        print(f'saved {path}', flush=True)
     result = summary(data, scores, held_c)
     minutes = (time.time() - t0) / 60
     tag = f"{args.family}-{spec['name']}-e{epochs}-f{args.train_frac:g}-s{args.seed}"
