@@ -100,6 +100,8 @@ pub struct StepInfo {
     /// Monster hits the step saw (`zelda::Observed::hits`: damage dealt, observed, no look-ahead; not in the info
     /// dict).
     pub hits: u32,
+    /// A Bubble's touch landed in the step (`zelda::Change::bubble_touched`; not in the info dict).
+    pub blocked: bool,
     pub action: Option<Action>,
     /// This step's reward terms (`rewards`).
     pub rewards: Vec<(&'static str, f64)>,
@@ -822,9 +824,11 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
     fn update_disabled_kinds(&mut self, objective: &zelda::objectives::Objective) {
         let reserve = self.objectives.as_ref().map_or(0, GameCompletion::bomb_reserve);
         let rupees = self.objectives.as_ref().map_or(0, GameCompletion::rupee_reserve);
-        // Round 28: a route step may name its own bomb mode (8:0x6e, crossed by the mask of `required`).
+        // Round 28: a route step may name its own bomb mode (8:0x6e, crossed by the mask of `required`); round 37: the
+        // route's bomb rules may take BOMB as a weapon off (the mode capped at `required`).
         let step_bombs = self.objectives.as_ref().and_then(|gc| gc.step_bombs(self.session.state()));
-        let items = self.config.items.on_step(step_bombs);
+        let weapon = self.objectives.as_ref().is_none_or(|gc| !gc.weapon_bombs_off(self.session.state()));
+        let items = self.config.items.on_step(step_bombs, weapon);
         let mut kinds = items.disabled_kinds(self.session.game_map(), self.session.state(), reserve, rupees);
         // Round 29: a route step may put the sword away (`sword: false`, 9:0x06's old man).
         if self.objectives.as_ref().is_some_and(|gc| !gc.step_sword(self.session.state())) {
@@ -1169,6 +1173,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         info.menu_frames = change.menu_frames;
         info.health_lost = change.health_lost;
         info.hits = change.observed.hits() as u32;
+        info.blocked = change.bubble_touched();
         info.interrupt = change.interrupt;
         info.action = Some(action);
         info.rewards = rewards.terms().collect();
@@ -1191,6 +1196,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             rewards: Vec::new(),
             health_lost: 0.0,
             hits: 0,
+            blocked: false,
             // full_location: an underworld cellar is a sub-room like a cave (`1:0x7f:cave`), as in the visits.
             room: {
                 let l = state.full_location();
