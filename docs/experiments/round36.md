@@ -837,3 +837,60 @@ makes of it under reinforcement is the next experiment's question.
 Scripts: `r35_guard_data.py --probe` (labels with the RAM), `r36_hit_common.py` (data, RAM groups, contact features,
 metrics), `r36_hit_oracle.py` (the classifier), `r36_hit_trees.py` (trees and attribution), `r36_hit_errors.py`
 (error tables), `r36_hit_table.py` (the tables above).
+
+## Observation v7 and the hit network (branch `r36-obs`)
+
+**The question** (backlog Track M, queue 6 and 7): experiment 2 chose the inputs and the shape on a supervised
+screen. Does a network built that way, trained by reinforcement with a hit head, take fewer hits than today's
+networks, and by how much against the teacher and the planner?
+
+### 1. What was built
+
+**Observation schema 7** (`docs/architecture.md` "Observation", the table there). Two NEW keys after
+`action_mask`, so today's networks and the Rust actor never see them: `entity_rel` [12, 10] (each entity's
+middle-to-middle offset from Link in pixels / 8, the gaps before the 9-pixel touch test passes, touching, in his
+row / column, the coarse offset) and `entity_contact` [12, 23] (velocity from ObjDir and the q-speed, the game's
+touch rule asm:Link_CheckMonsterTouch_NoReset, and for Link standing or walking N, S, W, E how soon and how close
+they touch within 32 frames, once in straight lines and once stopped at walls). `env::observation::danger_blocks`
+computes them, with the game's pieces in `zelda::contact` (asm:Obj_GetMiddle's middle, the touch rule, the
+velocity, the wall stop). **They are arithmetic on the current state** (the RAM, the tile grid, the entity block):
+no emulator step, nothing looked ahead; the extrapolation is the touch test applied to straight lines. *For the
+owner:* does this count as a "small calculation" and not look-ahead?
+
+**`triforce/nets/hitnet.py`** (`--arch hitnet`, a `LabNet`): today's room embedding, tile-grid convs and float
+vectors; the entity encoder replaced by tokens (type embedding, `entity_features`, `entity_rel`,
+`entity_contact`: `tokens` picks the groups) with Link's `link` block as a token of its own, two transformer
+layers of width 128 (4 heads), Link's final token (not a mean) joining the trunk; policy and value towers and the
+heads as today (256 wide, 3 layers); the hit head on its own tower (256, 3 layers) returned as `aux['hit']`
+[B, 352]; `feed` puts its probabilities, gradient stopped, into the policy tower's input; `detach_body` keeps the
+hit loss off the trunk. `hit: joint` is one logit a joint action (352), `kind_direction` one a kind and direction
+slot (11 × 8 = 88) shared by the four durations.
+
+**The lab** logs the hit head's held-out precision = recall on every rollout before it trains on it
+(`lab.auxiliary.held_out`: `charts/aux_hit_pr_taken` on the actions taken, their real outcome, the model's own
+draws; `charts/aux_hit_pr_judged` with the tried candidates; `..._lost_*` the labels behind each).
+
+### 2. The checks: parity, the old networks, the supervised screen
+
+**Parity** (`tests/test_obs_v7.py`). The engine's columns (`_native.danger_blocks` on each recorded decision's
+RAM, tile grid and entity block) equal experiment 2's numpy (`r36_hit_bench.token_features`: `rel`; `ramvel`,
+`contact` without its repeated "harms", `wall`) **bit for bit** on 20,000 decisions of each collection (goriya,
+Gleeok, darknut: five blocks of 4,000 spread over each), and every observation the engine builds holds exactly
+`danger_blocks` of its own state (a Dungeon 7 Goriya fight, 60 steps).
+
+**The supervised screen from the engine's columns** (`r36_hit_bench.py hitnet --family goriya --seed S`: the lab's
+`HitNet` trunk and hit tower, fed `entity_rel` / `entity_contact` as the engine computes them; 10 epochs, the bench's
+splits; P = R on the planner's / the model's own held-out draws):
+
+| goriya | parameters (trunk + hit tower) | seed 0 | seed 1 | mean | held-out log loss |
+|---|---:|---|---|---|---:|
+| `hitnet` (352 outputs) | 914,668 | 0.867 / 0.818 | 0.868 / 0.812 | **0.868 / 0.815** | 0.066 |
+| `hitnet+hitkd` (88 outputs: kind × direction, durations share) | 846,820 | 0.850 / 0.806 | 0.854 / 0.803 | 0.852 / 0.804 | 0.078 |
+| experiment 2's best (`rel+ramvel+contact+wall+linktok2`, its numpy) | 914,796 | 0.868 / 0.814 | 0.864 / 0.815 | 0.866 / 0.814 | 0.065 |
+
+The engine's columns reproduce the screen's number. **The head is one logit a joint action (352)**: the
+kind × direction head is 0.016 / 0.011 lower and less calibrated. Hits land early, but not always (a quarter after
+frame 4, and the
+late hits of MOVE 32 are the ones the duration decides), and four times the labels a logit does not buy it back.
+
+
