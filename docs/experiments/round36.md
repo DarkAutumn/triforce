@@ -895,6 +895,10 @@ late hits of MOVE 32 are the ones the duration decides), and four times the labe
 
 ### 3. The first reinforcement runs: goriya's `d3first` rooms (in progress)
 
+**Every number in this section is on 2.0.0.3's order of `d3first`** (the route before the corrected order of
+2.0.0.5, which enters Dungeon 7 with fewer containers and bombs): the teacher, the start states, the `d7` record
+(`r35land-1k-d7`, 42.3%) and the arms all belong to it; the branch stays on that order until the arms are measured.
+
 Goriya's route run (`r32d1-goriya`) plays Dungeon 7's crossings, where the planner's edge is largest. On the
 yardstick's goriya@d3first entries (120 episodes, the bench's seeds), the teacher and the planner on the same
 network and seeds:
