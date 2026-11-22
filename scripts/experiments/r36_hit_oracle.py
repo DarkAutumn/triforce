@@ -30,7 +30,7 @@ import torch.nn.functional as F
 from torch import nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from r36_hit_common import RAM_GROUPS, group_of, load, ram_columns, summary  # noqa: E402
+from r36_hit_common import contact_features, group_of, load, ram_columns, summary  # noqa: E402
 
 from triforce import registry  # noqa: E402
 from triforce.guard import JOINT, make_guard  # noqa: E402
@@ -45,13 +45,20 @@ def ram_encode(x: torch.Tensor) -> torch.Tensor:
     return torch.cat([(f / 255).unsqueeze(-1), signed.unsqueeze(-1), bits], dim=-1).flatten(1)
 
 
+def ram_smooth(x: torch.Tensor) -> torch.Tensor:
+    """uint8 ``[B, C]`` → ``[B, C * 2]``: value / 255 and signed value / 128 (``--smooth``)."""
+    f = x.float()
+    return torch.cat([f / 255, torch.where(x >= 128, f - 256, f) / 128], dim=-1)
+
+
 class Oracle(nn.Module):
-    def __init__(self, guard: ZeldaPolicy | None, n_ram: int, feature_dim: int):
+    def __init__(self, guard: ZeldaPolicy | None, n_in: int, feature_dim: int, encode):
         super().__init__()
         self.guard = guard
-        self.n_ram = n_ram
-        if n_ram:
-            self.ram = nn.Sequential(nn.Linear(n_ram * 10, 512), nn.LayerNorm(512), nn.ReLU(),
+        self.n_in = n_in
+        self.encode = encode
+        if n_in:
+            self.ram = nn.Sequential(nn.Linear(n_in, 512), nn.LayerNorm(512), nn.ReLU(),
                                      nn.Linear(512, 256), nn.LayerNorm(256), nn.ReLU())
             if guard is not None:
                 self.proj = nn.Linear(256, feature_dim)
@@ -60,12 +67,12 @@ class Oracle(nn.Module):
             else:
                 self.head = nn.Sequential(nn.Linear(256, 256), nn.LayerNorm(256), nn.ReLU(), nn.Linear(256, JOINT))
 
-    def forward(self, obs: dict, ram: torch.Tensor | None) -> torch.Tensor:
+    def forward(self, obs: dict, extra: torch.Tensor | None) -> torch.Tensor:
         if self.guard is None:
-            return self.head(self.ram(ram_encode(ram)))
+            return self.head(self.ram(self.encode(extra)))
         features = self.guard._features(obs)  # pylint: disable=protected-access
-        if self.n_ram:
-            features = features + self.proj(self.ram(ram_encode(ram)))
+        if self.n_in:
+            features = features + self.proj(self.ram(self.encode(extra)))
         _, value = self.guard.mlp_extractor(features)
         return self.guard.value_head(value)
 
@@ -91,8 +98,12 @@ def main(argv) -> int:
     parser.add_argument('data', type=Path)
     parser.add_argument('checkpoint', type=Path)
     parser.add_argument('out', type=Path)
-    parser.add_argument('--inputs', choices=['obs', 'obs+ram', 'ram'], default='obs')
+    parser.add_argument('--inputs', choices=['obs', 'obs+ram', 'ram', 'obs+contact', 'contact'], default='obs')
+    parser.add_argument('--contact', choices=['all', 'geometry', 'timing'], default='all',
+                        help="which contact features (r36_hit_common.contact_features) with --inputs *contact")
     parser.add_argument('--drop', nargs='*', default=[])
+    parser.add_argument('--smooth', action='store_true',
+                        help="RAM bytes as value / 255 and signed value / 128 only (no bits: less to memorise)")
     parser.add_argument('--only', nargs='*', default=[])
     parser.add_argument('--train-frac', type=float, default=1.0)
     parser.add_argument('--epochs', type=int, default=10)
@@ -122,8 +133,9 @@ def main(argv) -> int:
         train_c = train_c[np.isin(d['row_episode'][data.c_row[train_c]], keep)]
     held_idx = np.flatnonzero(held_c)
 
-    use_obs = args.inputs != 'ram'
-    use_ram = args.inputs != 'obs'
+    use_obs = args.inputs.startswith('obs')
+    use_ram = args.inputs.endswith('ram')
+    use_contact = args.inputs.endswith('contact')
     columns = np.zeros(0, dtype=np.int64)
     if use_ram:
         columns = ram_columns(d['ram'], data.c_row[train_c])
@@ -147,22 +159,31 @@ def main(argv) -> int:
             feature_dim = guard._features(gather(obs_dev, torch.zeros(2, dtype=torch.long, device=device))).shape[-1]  # pylint: disable=protected-access
     else:
         obs_dev = {}
-    model = Oracle(guard, len(columns), feature_dim).to(device)
+    if use_contact:
+        extra = np.concatenate([contact_features(d['ram'][i:i + 50000], args.contact)
+                                for i in range(0, len(d['ram']), 50000)]).astype(np.float16)
+        extra_dev = torch.as_tensor(extra).to(device)
+        n_in, encode = extra.shape[1], lambda x: x.float()
+    elif use_ram:
+        extra_dev = torch.as_tensor(d['ram'][:, columns]).to(device)
+        n_in, encode = len(columns) * (2 if args.smooth else 10), (ram_smooth if args.smooth else ram_encode)
+    else:
+        extra_dev, n_in, encode = None, 0, None
+    model = Oracle(guard, n_in, feature_dim, encode).to(device)
     if guard is None:
         rate = float(y_all[train_c].mean())
         nn.init.constant_(model.head[-1].bias, float(np.log(rate / (1 - rate))))
-    ram_dev = torch.as_tensor(d['ram'][:, columns]).to(device) if use_ram else None
     rows_dev = torch.as_tensor(data.c_row).to(device)
     joint_dev = torch.as_tensor(data.c_joint).to(device)
     y_dev = torch.as_tensor(y_all.astype(np.float32)).to(device)
     print(f"{args.inputs} drop={args.drop} only={args.only}: {len(train_c)} training candidates "
-          f"(rate {y_all[train_c].mean():.4f}), {len(held_idx)} held out, {len(columns)} RAM bytes; "
+          f"(rate {y_all[train_c].mean():.4f}), {len(held_idx)} held out, {len(columns)} RAM bytes, {n_in} inputs; "
           f"loaded in {time.time() - t0:.0f}s", flush=True)
 
     def logits_of(idx: torch.Tensor) -> torch.Tensor:
         rows = rows_dev[idx]
         obs = gather(obs_dev, rows) if use_obs else {}
-        ram = ram_dev[rows] if use_ram else None
+        ram = extra_dev[rows] if extra_dev is not None else None
         out = model(obs, ram)
         return out[torch.arange(len(idx), device=device), joint_dev[idx]]
 

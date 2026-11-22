@@ -76,6 +76,7 @@ def main(argv) -> int:
     parser.add_argument('--depth', type=int, default=8)
     parser.add_argument('--drop', nargs='*', default=[])
     parser.add_argument('--device', default='cuda')
+    parser.add_argument('--threads', type=int, default=4)
     args = parser.parse_args(argv)
     data = load(args.data)
     held = data.held_rows[data.c_row]
@@ -92,7 +93,7 @@ def main(argv) -> int:
     print(f'{args.inputs}: {x_tr.shape} training, {x_te.shape} held out', flush=True)
     model = xgb.XGBClassifier(n_estimators=args.rounds, max_depth=args.depth, learning_rate=0.08, subsample=0.8,
                               colsample_bytree=0.6, tree_method='hist', device=args.device, eval_metric='logloss',
-                              max_bin=256)
+                              max_bin=256, n_jobs=args.threads)
     model.fit(x_tr, y_tr)
     scores = model.predict_proba(x_te)[:, 1]
     result = summary(data, scores, held)

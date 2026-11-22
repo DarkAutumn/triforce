@@ -181,3 +181,66 @@ def summary(data: Data, scores: np.ndarray, mask: np.ndarray) -> dict:
             out[f'draw{mode}'] = {'n': int(m.sum()), 'lost': int(y[m].sum()), 'auc': auc(scores[m], y[m]),
                                   'pr': matched(scores[m], y[m]), 'pr_se': bootstrap_pr(scores[m], y[m], episodes[m])}
     return out
+
+
+LINK_SPEED = 1.5        # pixels per frame (measured: MOVE 4 frames moves him 6)
+HORIZON = 32            # frames the contact features look ahead
+SCENARIOS = [(0, 0), (0, -1), (0, 1), (-1, 0), (1, 0)]  # Link stands, walks N, S, W, E (the action index order)
+GEOMETRY = ['harmful', 'ddx', 'ddy', 'gap_x', 'gap_y', 'vx', 'vy', 'aligned'] + \
+    [f'contact_{n}' for n in ('stand', 'N', 'S', 'W', 'E')] + [f'closest_{n}' for n in ('stand', 'N', 'S', 'W', 'E')]
+TIMING = ['to_grid', 'obj_timer', 'wants_shoot', 'waiting', 'turn_timer', 'invincible']
+
+
+def contact_features(ram: np.ndarray, which: str = 'all') -> np.ndarray:
+    """Per object slot 1-12, what the game's collision rule makes of the RAM at a decision (round 36's representation
+    test): ``[N, 12 * F + 1]`` float32. ``geometry``: whether the slot can harm Link on touch now (live, not dying or
+    stunned; a shot only flying out, asm:Link_CheckMonsterTouch_NoReset), the offset of its middle from Link's
+    (asm:Obj_GetMiddle; / 32), the gap per axis before the game's 9-pixel touch test passes, its velocity from ObjDir
+    and its q-speed (/ 64 px per frame), whether it is in Link's row or column, and, extrapolating both in straight
+    lines for 32 frames with Link standing or walking N, S, W, E at 1.5 px per frame, how soon they touch ((33 - t) /
+    33, 0 never) and how close they come (gap / 32). ``timing``: frames to its next grid point at its speed (where a
+    walker turns; / 32), its ObjTimer (/ 64), Shooter_ObjWantsToShoot, a Goriya waiting for its boomerang (state bit
+    7), Wanderer_ObjTurnTimer (/ 256), its invincibility timer (/ 32). Last column: Link's own invincibility timer
+    (/ 32)."""
+    n = len(ram)
+    slots = np.arange(1, 13)
+    r = ram.astype(np.int32)
+    typ, state = r[:, 0x34F + slots], r[:, 0xAC + slots]
+    meta, stun = r[:, 0x405 + slots], r[:, 0x3D + slots]
+    attr, direction, qspeed = r[:, 0x4BF + slots], r[:, 0x98 + slots], r[:, 0x3BC + slots]
+    harmful = (typ != 0) & (meta == 0) & (stun == 0) & ((typ < 0x53) | ((state & 0xF0) == 0x10))
+    mx = r[:, 0x70 + slots] + np.where(attr & 0x40, 4, 8)
+    my = r[:, 0x84 + slots] + 8
+    ddx = ((mx - (r[:, 0x70:0x71] + 8) + 128) % 256 - 128).astype(np.float32)
+    ddy = ((my - (r[:, 0x84:0x85] + 8) + 128) % 256 - 128).astype(np.float32)
+    speed = qspeed / 64.0
+    vx = np.where(direction & 1, speed, 0) - np.where(direction & 2, speed, 0)
+    vy = np.where(direction & 4, speed, 0) - np.where(direction & 8, speed, 0)
+    out = {}
+    out['harmful'] = harmful.astype(np.float32)
+    out['ddx'], out['ddy'] = ddx / 32, ddy / 32
+    out['gap_x'] = np.maximum(np.abs(ddx) - 8, 0) / 32
+    out['gap_y'] = np.maximum(np.abs(ddy) - 8, 0) / 32
+    out['vx'], out['vy'] = vx, vy
+    out['aligned'] = ((np.abs(ddx) < 9) | (np.abs(ddy) < 9)).astype(np.float32)
+    t = np.arange(HORIZON + 1, dtype=np.float32)
+    for name, (lxv, lyv) in zip(('stand', 'N', 'S', 'W', 'E'), SCENARIOS):
+        rx = ddx[..., None] + (vx - lxv * LINK_SPEED)[..., None] * t
+        ry = ddy[..., None] + (vy - lyv * LINK_SPEED)[..., None] * t
+        gap = np.maximum(np.abs(rx), np.abs(ry)) - 9
+        touch = gap < 0
+        first = np.where(touch.any(-1), touch.argmax(-1), HORIZON + 1)
+        out[f'contact_{name}'] = np.where(harmful, (HORIZON + 1 - first) / (HORIZON + 1), 0).astype(np.float32)
+        out[f'closest_{name}'] = np.where(harmful, np.clip(gap.min(-1), 0, 64) / 32, 2).astype(np.float32)
+    grid = r[:, 0x394 + slots]
+    grid = np.where(grid >= 128, grid - 256, grid)
+    out['to_grid'] = np.where(speed > 0, np.clip((16 - np.abs(grid)) / np.maximum(speed, 1e-3), 0, 64) / 32, 2)
+    out['obj_timer'] = np.minimum(r[:, 0x28 + slots] / 64, 4)
+    out['wants_shoot'] = (r[:, 0x412 + slots] != 0) & np.isin(typ, [0x01, 0x02, 0x03, 0x04, 0x05, 0x06])
+    out['waiting'] = ((state & 0x80) != 0) & np.isin(typ, [0x05, 0x06])
+    out['turn_timer'] = r[:, 0x478 + slots] / 256
+    out['invincible'] = np.minimum(r[:, 0x4F0 + slots] / 32, 2)
+    names = GEOMETRY if which == 'geometry' else TIMING if which == 'timing' else GEOMETRY + TIMING
+    live = (typ != 0)[..., None]
+    per = np.stack([out[k].astype(np.float32) for k in names], axis=-1) * live
+    return np.concatenate([per.reshape(n, -1), np.minimum(r[:, 0x4F0:0x4F1] / 32, 2).astype(np.float32)], axis=1)
