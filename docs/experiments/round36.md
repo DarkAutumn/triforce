@@ -231,6 +231,85 @@ types whose next move they decide (Goriya, Darknut, Lynel, Moblin); the gain is 
 - Capacity beyond the policy's size; darknut with more data.
 - Any play: no chain or veto was run with a new classifier.
 
+### 7. The bench: hit prediction as the test of inputs and shapes
+
+**Why.** A representation or a network shape that cannot read the hit from the state under supervision will not
+learn to dodge under reinforcement; one that can is worth a reinforcement run. Supervised training on the three
+collections takes one or two minutes a candidate.
+
+**The bench** (`scripts/experiments/r36_hit_bench.py CANDIDATE --family F [--seed S] [--epochs E] [--train-frac
+P]`; `--table` renders `target/r36/bench.jsonl`). Fixed splits (every 7th episode held out, as round 35), 10 epochs,
+seeds 0 and 1, AdamW 4e-4 one-cycle, batch 1024, BCE on every judged candidate of future 0. Scored: P = R on the
+held-out draws of the planner's episodes / the model's own, the held-out log loss on every judged candidate, the
+minutes (one RTX 4090, shared). A candidate is `+`-joined parts; `base` is today's policy shape (room embedding, a
+1-layer entity transformer mean-pooled, the tile conv, the float blocks, a 256-wide 3-layer tower, one hit logit per
+joint action: round 35's guard) from scratch, `policy` the same initialised from the family's checkpoint. Inputs are
+computed from the dataset's observation and RAM (no look-ahead; the engine does not change here), per entity token
+(observation slot i is RAM object slot i + 1):
+- `rel`: Link-relative geometry in pixels on a scale where the 9-pixel touch test is one step: the middle-to-middle
+  offset / 8 (asm:Obj_GetMiddle: ObjX + 8, or + 4 with ObjAttr `$40`; Y + 8) clipped to ±12, the gap on each axis
+  before the test passes (max(|d| − 8, 0) / 8) and the larger of the two, touching, in his row, in his column, the
+  offset / 64 (10 columns);
+- `ramvel`: the velocity from ObjDir `$98` and the q-speed `$3BC` (px / frame) and the game's touch rule (`harmful`);
+- `contact`: the first agent's extrapolation per token (both in straight lines for 32 frames, Link standing or walking
+  N S W E at 1.5 px / frame: how soon they touch, how close they come); `wall`: the same stopped at walls (Link
+  stops where his lower half meets a tile class he cannot walk; walking monsters likewise; shots and fliers do not);
+- `prev1` / `prev2`: the previous one / two observations' offset and measured velocity of the same slot;
+- `patch`: a 9 x 9 tile patch centred on Link beside the whole grid, `patchonly` instead of it; `linkx`: Link's own
+  bytes (ObjState[0] bits, ObjTimer[0], his invincibility timer, the knockback); `cflat`: the first agent's flat
+  contact block (RAM slots 1-12) through a zero-initialised projection (its "obs + contact geometry").
+
+Shapes: `linktok2` / `linktok3` Link as a token (his float block) attending to the entity tokens, 2 / 3 layers of
+width 128, his final token the entity block's output (no mean pool); `relnet` each entity paired with Link by an MLP,
+pooled by max and by sum; `w2x` / `w4x` towers 512 / 1024 wide, `deep` 6 layers; `critic` the action as an input
+(one forward an action, one logit); `ehead` a per-entity head: each entity's final state with the tower's summary
+gives a hazard per (kind, direction, time bin: frames 0-3, 4-7, 8-15, 16+), plus an "other" hazard from the tower;
+the action's probability is 1 − exp(−the hazards of its kind and direction summed over entities and over the bins
+its duration covers), trained as competing risks on the verdict, the hit's frame bin and the hitting slot the probe
+recorded (`noslot`, `noframe`: without them). `trees`: XGBoost on the flat observation, as §3.
+
+**Goriya** (10 epochs; two seeds where two values are given; the full table is at the end of this section):
+
+| goriya | parameters | planner draws P = R | model draws P = R | held-out log loss |
+|---|---:|---|---|---:|
+| **rel + Link token (2 layers)** | 911,724 | **0.861** | **0.819** | 0.068 |
+| rel + ramvel + contact + wall | 639,020 | 0.852 (0.852 / 0.851) | 0.793 (0.794 / 0.791) | 0.072 |
+| Link token, 3 layers (the observation alone) | 1,042,924 | 0.851 | 0.786 | 0.076 |
+| rel + contact | 638,188 | 0.849 | 0.782 | 0.075 |
+| Link token, 2 layers (the observation alone) | 910,444 | 0.844 | 0.776 | 0.077 |
+| rel | 637,484 | 0.834 (0.835 / 0.834) | 0.767 (0.768 / 0.765) | 0.079 |
+| per-entity head (the observation alone) | 715,212 | 0.787 (0.786 / 0.789) | 0.687 (0.688 / 0.686) | 0.117 |
+| the first agent's contact block (fresh / from the policy) | 995,946 | 0.777 / 0.756 | 0.717 / 0.699 | 0.137 |
+| trees on the observation | | 0.763 (0.762 / 0.764) | 0.683 (0.681 / 0.686) | 0.133 |
+| base, towers 4x wide | 3,222,700 | 0.683 | 0.607 | 0.148 |
+| base (today's shape, from scratch) | 636,844 | 0.661 (0.662 / 0.660) | 0.562 (0.552 / 0.572) | 0.152 |
+| policy (today's shape from the checkpoint; §3's "obs") | 636,844 | 0.659 | 0.542 | 0.158 |
+| round 35's guard (5 epochs, as trained) | | 0.595 | 0.482 | 0.177 |
+
+What moves goriya:
+- **Link-relative pixels per entity are most of it**: `rel` alone +0.17 / +0.20 over today's shape, 0.07 / 0.08 above
+  the trees, the held-out log loss halved. The information was all in the observation (`dx / 255`); a 9-pixel test
+  is 0.035 on that scale and today's network never resolves it. The same geometry as the first agent's flat block
+  (RAM slots in a row) is worth 0.06 / 0.05 less than as columns of each entity's token.
+- **Or the network finds it itself when Link attends to the entities**: no mean pool, Link's token asking the entity
+  tokens, gets 0.844-0.851 / 0.776-0.786 from the plain observation; the mean pool, not the inputs' scale alone, is
+  what loses the geometry. Both together are the best candidate: 0.861 / 0.819.
+- **Extrapolation adds a little on top of `rel`**: contact +0.015 / +0.015, the same stopped at walls +0.01 / +0.016,
+  both with the RAM velocity +0.018 / +0.026 (0.852 / 0.793, two seeds within 0.003). The wall stop is worth as much
+  as the straight line, not more.
+- **Nothing else**: the RAM velocity alone +0.01 / +0.00; a 9 x 9 Link-centred patch beside or instead of the grid
+  0.00 (with or without `rel`); Link's own state bytes 0.00; the previous observations +0.05 / +0.06 on the plain
+  observation (they carry offsets in pixels / 8) and −0.003 / −0.014 on top of `rel`: measured motion adds nothing to
+  what the RAM velocity gives, and neither adds to `rel`.
+- **The per-entity head teaches the geometry, then adds nothing**: on the plain observation +0.125 / +0.125 (two
+  seeds within 0.003), and the gain is the hitting slot's label: without it the head is today's shape (0.661 /
+  0.552); without the hit frame 0.717 / 0.653; without both 0.593 / 0.537. With `rel` −0.006 / −0.001 (two seeds),
+  with the Link token −0.004 / −0.004: once the inputs or the shape give the geometry, who hit is no longer news.
+- **Capacity is not the bottleneck**: towers 2x / 4x wide +0.004 / +0.017 and +0.022 / +0.045, 6 layers +0.005 /
+  +0.013 on the observation; 2x on `rel` +0.014 / +0.013. The action as an input (a critic's shape) −0.01 / −0.03; a
+  relational block (pairs pooled by max and sum) −0.02 / −0.03 on the observation, −0.01 / +0.01 on `rel`.
+
+
 Scripts: `r35_guard_data.py --probe` (labels with the RAM), `r36_hit_common.py` (data, RAM groups, contact features,
 metrics), `r36_hit_oracle.py` (the classifier), `r36_hit_trees.py` (trees and attribution), `r36_hit_errors.py`
 (error tables), `r36_hit_table.py` (the tables above).

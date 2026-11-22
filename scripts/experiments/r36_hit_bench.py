@@ -38,7 +38,8 @@ action, one logit) instead of one output an action; ``ehead`` a per-entity head:
 summary) gives a hazard per (kind, direction, time bin: frames 0-3, 4-7, 8-15, 16+) plus one "other" hazard from the
 tower; the action's hit probability is 1 - exp(-sum of the hazards of its kind and direction over the bins its
 duration covers); trained as competing risks on the verdict, the hit frame's bin and the hitting slot the probe
-recorded (``tried_hit_frame``, ``tried_hit_slot``).
+recorded (``tried_hit_frame``, ``tried_hit_slot``); ``noslot`` leaves the slot out (the entities share the event as
+their hazards say), ``noframe`` the frame (the hit counted in the last bin the action covers).
 
 ``trees``: XGBoost (600 rounds, depth 8) on the flat observation (``r36_hit_trees.features``), ``trees+rel+...``
 with the token inputs flattened beside it. ``guard35``: round 35's guard scored as it is (goriya only).
@@ -485,6 +486,8 @@ def hazard_loss(hazards, joint, lost, hit_bin, hit_slot):
     at = total.gather(1, b.unsqueeze(-1)).squeeze(-1).clamp(min=1e-6)
     event = -torch.log(-torch.expm1(-at))
     rows = torch.arange(len(joint), device=joint.device)
+    if hit_slot is None:    # ``noslot``: who hit is not told; the entities share the event as the hazards say
+        return (survive + lost * event).mean()
     share = -torch.log(hazards[rows, hit_slot, b].clamp(min=1e-6) / at)
     return (survive + lost * (event + share)).mean()
 
@@ -495,7 +498,7 @@ def parse(name: str) -> dict:
     parts = name.split('+')
     spec = {'name': name, 'trees': parts[0] in ('trees', 'guard35'), 'tokens': [], 'grid': True, 'patch': False,
             'linkx': False, 'cflat': False, 'entity': 'mean', 'layers': 1, 'hidden': 256, 'depth': 3,
-            'head': 'joint', 'init': 'random'}
+            'head': 'joint', 'init': 'random', 'slot': True, 'frame': True}
     for p in parts:
         if p in TOKEN_GROUPS:
             spec['tokens'].append(p)
@@ -519,6 +522,8 @@ def parse(name: str) -> dict:
             spec['hidden'] = 1024
         elif p == 'deep':
             spec['depth'] = 6
+        elif p in ('noslot', 'noframe'):
+            spec[p[2:]] = False
         elif p in ('critic', 'ehead'):
             spec['head'] = p
         elif p not in ('base', 'trees', 'guard35'):
@@ -614,7 +619,9 @@ def main(argv) -> int:
         network = registry.load_model(checkpoint)[0]
         obs_spec = network.config.obs_spec
         keys = ['entity_features', 'entity_types', 'room_id'] + VECTOR_KEYS + (['grid'] if spec['grid'] else [])
-        dev = {k: torch.as_tensor(data.obs[k] if k != 'entity_features' else data.obs[k].astype(np.float16)).to(device)
+        # half precision on the device for the 2-million-row collection (the float vectors too: GPU memory is shared)
+        half = {'entity_features'} | (set(VECTOR_KEYS) if len(data.d['mask']) > 1_000_000 else set())
+        dev = {k: torch.as_tensor(data.obs[k].astype(np.float16) if k in half else data.obs[k]).to(device)
                for k in keys}
         if spec['tokens']:
             dev['tokens'] = torch.as_tensor(np.concatenate([feats[g] for g in spec['tokens']], axis=-1)).to(device)
@@ -640,8 +647,9 @@ def main(argv) -> int:
             present = data.obs['entity_features'][data.c_row, :, 0] > 0
             ok = (hs >= 0) & (hs < 12)
             ok[ok] &= present[np.flatnonzero(ok), hs[ok]]
-            bin_dev = torch.as_tensor(np.where(hf >= 0, BINS[np.clip(hf, 0, len(BINS) - 1)], 3)).to(device)
-            slot_dev = torch.as_tensor(np.where(ok, hs, 12)).to(device)
+            bins = np.where(hf >= 0, BINS[np.clip(hf, 0, len(BINS) - 1)], 3) if spec['frame'] else np.full(len(hf), 3)
+            bin_dev = torch.as_tensor(bins).to(device)
+            slot_dev = torch.as_tensor(np.where(ok, hs, 12)).to(device) if spec['slot'] else None
         print(f"{spec['name']} on {args.family}: {params} parameters, {len(train_c)} training candidates (rate "
               f"{rate:.4f}), {len(held_idx)} held out; loaded in {time.time() - t0:.0f}s", flush=True)
 
@@ -669,7 +677,8 @@ def main(argv) -> int:
                 idx = order[i:i + args.batch]
                 out = forward(idx)
                 if spec['head'] == 'ehead':
-                    loss = hazard_loss(out, joint_dev[idx], y_dev[idx], bin_dev[idx], slot_dev[idx])
+                    loss = hazard_loss(out, joint_dev[idx], y_dev[idx], bin_dev[idx],
+                                       None if slot_dev is None else slot_dev[idx])
                 else:
                     loss = F.binary_cross_entropy_with_logits(out, y_dev[idx])
                 optimizer.zero_grad()
