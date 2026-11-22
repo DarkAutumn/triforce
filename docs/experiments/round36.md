@@ -228,7 +228,7 @@ types whose next move they decide (Goriya, Darknut, Lynel, Moblin); the gain is 
 - 90 epochs and beyond; the label comparison at 30 epochs.
 - A label "hit within N frames after the action": not collected (the trial stops at the action's end); the shorter
   horizons tested were not easier.
-- Capacity beyond the policy's size; darknut with more data.
+- Darknut and Gleeok with more data (the larger collection is goriya's, §7); capacity is measured in §7.
 - Any play: no chain or veto was run with a new classifier.
 
 ### 7. The bench: hit prediction as the test of inputs and shapes
@@ -268,7 +268,7 @@ the action's probability is 1 − exp(−the hazards of its kind and direction s
 its duration covers), trained as competing risks on the verdict, the hit's frame bin and the hitting slot the probe
 recorded (`noslot`, `noframe`: without them). `trees`: XGBoost on the flat observation, as §3.
 
-**Goriya** (10 epochs; two seeds where two values are given; the full table is at the end of this section):
+**Goriya** (10 epochs; two seeds where two values are given; every row: `r36_hit_bench.py --table`):
 
 | goriya | parameters | planner draws P = R | model draws P = R | held-out log loss |
 |---|---:|---|---|---:|
@@ -352,6 +352,23 @@ What moves goriya:
   darknut that turns at a grid point by its random number (`Random+1,X`) partway through a long action: the game's
   random numbers (`$18-$24`) are not in the observation and, given as RAM bytes, were memorised rather than used
   (§3).
+
+**More data** (goriya: the same command with 600 + 600 runs a state and seed 50000, 1,546,538 decisions, 165 minutes
+in the job queue of which 109 waiting; with the first collection 2,059,552 decisions, family `goriya-all`, every
+7th episode held out: 141,061 model draws; 10 epochs, seed 0; P = R planner's / model's draws, ± about 0.005):
+
+| training candidates | 212 k (10%) | 519 k (25%) | 1.04 M (50%) | 2.13 M (100%) |
+|---|---|---|---|---|
+| rel + ramvel + contact + wall + Link token | 0.836 / 0.783 | 0.859 / 0.818 | 0.875 / 0.836 | **0.887 / 0.851** |
+| rel + ramvel + contact + wall | 0.807 / 0.751 | 0.841 / 0.797 | 0.857 / 0.812 | 0.870 / 0.828 |
+| Link token, 3 layers (the observation alone) | 0.732 / 0.663 | 0.838 / 0.795 | 0.864 / 0.828 | (running at the end) |
+| base (today's shape) | 0.579 / 0.485 | 0.652 / 0.566 | 0.706 / 0.638 | 0.747 / 0.696 |
+
+More data still pays at 2 million decisions but less each doubling for the recommended candidate (+0.023 / +0.035,
++0.016 / +0.018, +0.012 / +0.015): it is near its flat part. Today's shape gains +0.04-0.07 a doubling and at 2
+million is below the recommendation at 212 thousand: data substitutes for the representation slowly. The Link token
+alone needs data (0.732 / 0.663 at 10%, level with the engine block from 50% on); the engine's columns make the
+network data-efficient, which is what a reinforcement run's early labels need.
 
 ### 8. What it means for the program: the input block and the shape for the first reinforcement runs with a hit head
 
