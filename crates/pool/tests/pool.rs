@@ -213,6 +213,7 @@ impl PoolEnv for Fake {
         Ok(Some(Trial {
             lost: *action == 0,
             frames: self.cfg.frames_per_step,
+            hit: None,
         }))
     }
 }

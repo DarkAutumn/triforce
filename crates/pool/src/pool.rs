@@ -61,6 +61,10 @@ pub trait PoolEnv: Send + 'static {
         Ok(None)
     }
 
+    /// [`Pool::play`] recording only: appends the env's raw state at the current decision to `out` (round 36's
+    /// label logging: the game's RAM beside the observation), for an env asked to probe. Default: nothing.
+    fn probe(&mut self, _out: &mut Vec<u8>) {}
+
     /// [`Pool::play`] only: policy `policy` decided `action` on the current observation (`decision`; with its
     /// whole distribution when the actor keeps one), just before `step` executes it.  For recording.
     fn decided(
@@ -926,8 +930,8 @@ struct PlayWork<E: PoolEnv, Ac: Actor<E::Action>> {
     play: Option<Play<E::Action>>,
     /// A foreseen decision's alternatives (kept for its allocation).
     alternatives: Vec<(E::Action, Decision)>,
-    /// The decision's judged candidates (action, future, lost, score), for the recorded play's `tried`.
-    tried: Vec<(E::Action, i32, bool, f32)>,
+    /// The decision's judged candidates (action, future, lost, score, the trial), for the recorded play's `tried`.
+    tried: Vec<(E::Action, i32, bool, f32, Trial)>,
     /// Audit futures a plan's candidate is also tried on, recorded and never deciding (`TRIFORCE_PLAN_AUDIT`; 0).
     audit: u32,
 }
@@ -961,7 +965,7 @@ impl<E: PoolEnv, Ac: Actor<E::Action>> PlayWork<E, Ac> {
             let vetoed = score > foresight.veto;
             foresee.trials += 1;
             if keep {
-                self.tried.push((action.clone(), -1, vetoed, score));
+                self.tried.push((action.clone(), -1, vetoed, score, Trial::default()));
             }
             return Ok(Some(vetoed));
         }
@@ -971,16 +975,15 @@ impl<E: PoolEnv, Ac: Actor<E::Action>> PlayWork<E, Ac> {
         };
         let mut losses = 0;
         for f in 0..foresight.trials() {
-            let Some(Trial { lost, frames }) =
-                env.trial(action, key(f)).map_err(|error| PoolError::Env { env: id, error })?
-            else {
+            let Some(trial) = env.trial(action, key(f)).map_err(|error| PoolError::Env { env: id, error })? else {
                 return Ok(None);
             };
+            let lost = trial.lost;
             foresee.trials += 1;
-            foresee.frames += frames;
+            foresee.frames += trial.frames;
             losses += lost as u32;
             if keep {
-                self.tried.push((action.clone(), f as i32, lost, lost as u8 as f32));
+                self.tried.push((action.clone(), f as i32, lost, lost as u8 as f32, trial));
             }
             if foresight.decided(losses, f + 1) {
                 break;
@@ -989,10 +992,8 @@ impl<E: PoolEnv, Ac: Actor<E::Action>> PlayWork<E, Ac> {
         if keep && foresight.futures > 0 {
             for a in 0..self.audit {
                 let f = foresight.trials() + a;
-                if let Some(Trial { lost, .. }) =
-                    env.trial(action, key(f)).map_err(|error| PoolError::Env { env: id, error })?
-                {
-                    self.tried.push((action.clone(), f as i32, lost, lost as u8 as f32));
+                if let Some(trial) = env.trial(action, key(f)).map_err(|error| PoolError::Env { env: id, error })? {
+                    self.tried.push((action.clone(), f as i32, trial.lost, trial.lost as u8 as f32, trial));
                 }
             }
         }
@@ -1090,13 +1091,16 @@ impl<E: PoolEnv, Ac: Actor<E::Action>> Work<E> for PlayWork<E, Ac> {
             let layout = (self.record == Record::Observations).then(|| slot.obs.layout());
             let play = self.play.get_or_insert_with(|| Play::new(slot.job, layout));
             let at = play.actions.len() as u32;
-            play.tried.extend(self.tried.drain(..).map(|(action, future, lost, score)| Tried {
+            play.tried.extend(self.tried.drain(..).map(|(action, future, lost, score, trial)| Tried {
                 decision: at,
                 action,
                 future,
                 lost,
                 score,
+                frames: trial.frames,
+                hit: trial.hit,
             }));
+            env.probe(&mut play.ram);
             play.policy.push(slot.policy);
             play.actions.push(action.clone());
             play.decisions.push(decision);

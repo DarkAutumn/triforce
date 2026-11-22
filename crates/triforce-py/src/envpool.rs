@@ -949,6 +949,20 @@ fn play_dict<'py>(py: Python<'py>, env: usize, play: &Play<ZeldaAction>) -> PyRe
     tried.set_item("future", PyArray::from_vec(py, play.tried.iter().map(|t| t.future).collect()))?;
     tried.set_item("lost", PyArray::from_vec(py, play.tried.iter().map(|t| t.lost).collect()))?;
     tried.set_item("score", PyArray::from_vec(py, play.tried.iter().map(|t| t.score).collect()))?;
+    // Round 36's probe (`TRIFORCE_PLAN_PROBE`): each trial's frames and where its loss landed (frame of the action,
+    // the monster slot nearest Link then and its type, a shot touching him; -1 / 0 without a loss), and the RAM at
+    // every decision ([steps, 2048]; absent without the probe).
+    tried.set_item("frames", PyArray::from_vec(py, play.tried.iter().map(|t| t.frames).collect()))?;
+    let hit = |f: fn(&pool::rollout::HitAt) -> i32| -> Vec<i32> {
+        play.tried.iter().map(|t| t.hit.as_ref().map_or(-1, f)).collect()
+    };
+    tried.set_item("hit_frame", PyArray::from_vec(py, hit(|h| h.frame as i32)))?;
+    tried.set_item("hit_slot", PyArray::from_vec(py, hit(|h| h.slot as i32)))?;
+    tried.set_item("hit_type", PyArray::from_vec(py, hit(|h| h.obj_type as i32)))?;
+    tried.set_item("hit_shot", PyArray::from_vec(py, hit(|h| h.shot as i32)))?;
+    if n > 0 && !play.ram.is_empty() {
+        d.set_item("ram", PyArray::from_slice(py, &play.ram).reshape([n, play.ram.len() / n])?)?;
+    }
     d.set_item("tried", tried)?;
     if let Some(obs) = &play.obs {
         let o = PyDict::new(py);

@@ -85,14 +85,37 @@ fn trial<M: Nes>(session: &mut Session<M>, action: &ZeldaAction, future: Option<
     let [kind, direction, duration] = head_indices(*action)?;
     let action = Action::from_indices(kind, direction, duration).map_err(|e| EnvError::InvalidAction(e.0))?;
     if session.try_state().is_none() || !session.mask().is_allowed(&action) {
-        return Ok(Some(Trial { lost: true, frames: 0 }));
+        return Ok(Some(Trial { lost: true, frames: 0, hit: None }));
     }
     let phase = future.map(|key| zelda::rng::draw_phase(&mut ChaCha8Rng::seed_from_u64(key)));
+    session.probe_trials = plan_probe();
     let outcome = session.trial(action, phase)?;
     Ok(Some(Trial {
         lost: outcome.lost(),
         frames: outcome.frames,
+        hit: outcome.hit.map(|h| crate::rollout::HitAt {
+            frame: h.frame,
+            slot: h.slot,
+            obj_type: h.obj_type,
+            shot: h.shot,
+        }),
     }))
+}
+
+/// `TRIFORCE_PLAN_PROBE` (round 36, docs/experiments/round36.md "What the observation lacks"): a recording play keeps
+/// the game's RAM at every decision ([`PoolEnv::probe`]) and every trial reports where Link's health first dropped
+/// (`Session::probe_trials`). Label logging only: no observation, action or outcome changes. Off when unset.
+fn plan_probe() -> bool {
+    static PROBE: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("TRIFORCE_PLAN_PROBE").is_ok_and(|v| v == "1"));
+    *PROBE
+}
+
+/// [`PoolEnv::probe`] on `session`: its RAM when `TRIFORCE_PLAN_PROBE` is on.
+fn probe<M: Nes>(session: &Session<M>, out: &mut Vec<u8>) {
+    if plan_probe() {
+        out.extend_from_slice(session.nes().ram());
+    }
 }
 
 /// Renders every real frame of `session` (gated by the pool's render flag in [`PoolNes`]), publishes rendered
@@ -705,6 +728,10 @@ where
         trial(self.env.session_mut(), action, future)
     }
 
+    fn probe(&mut self, out: &mut Vec<u8>) {
+        probe(self.env.session(), out);
+    }
+
     fn decided(&mut self, policy: i64, action: &ZeldaAction, decision: &Decision, distribution: Option<&[f32]>) {
         let health = link_health(self.env.session());
         self.env.note_decision(decision_note(action, decision, health));
@@ -1054,6 +1081,10 @@ where
         trial(self.chain.session_mut(), action, future)
     }
 
+    fn probe(&mut self, out: &mut Vec<u8>) {
+        probe(self.chain.session(), out);
+    }
+
     fn decided(&mut self, policy: i64, action: &ZeldaAction, decision: &Decision, distribution: Option<&[f32]>) {
         let health = link_health(self.chain.session());
         self.chain.note_decision(decision_note(action, decision, health));
@@ -1159,6 +1190,14 @@ where
             TaskEnv::Train(_) => Ok(None),
             TaskEnv::Eval(e) => e.trial(action, future),
             TaskEnv::Chain(e) => e.trial(action, future),
+        }
+    }
+
+    fn probe(&mut self, out: &mut Vec<u8>) {
+        match self {
+            TaskEnv::Train(_) => {}
+            TaskEnv::Eval(e) => e.probe(out),
+            TaskEnv::Chain(e) => e.probe(out),
         }
     }
 

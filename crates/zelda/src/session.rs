@@ -65,6 +65,42 @@ pub struct TrialOutcome {
     pub game_over: bool,
     /// Frames the trial emulated (the option's, menus included; no look-ahead).
     pub frames: u32,
+    /// The first frame Link's health dropped, with [`Session::probe_trials`] on (round 36, label logging).
+    pub hit: Option<TrialHit>,
+}
+
+/// Where a trial's first loss of health landed (round 36, docs/experiments/round36.md "What the observation lacks"):
+/// the frame of the action (0: its first) and, at that frame, the occupied monster slot (1-12, `ObjType` nonzero)
+/// nearest Link (`ObjX`/`ObjY` corner to corner) with its type, and `IsShotCollidingWithLink`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrialHit {
+    pub frame: u32,
+    pub slot: u8,
+    pub obj_type: u8,
+    pub shot: bool,
+}
+
+/// [`TrialHit`] from the RAM of the frame Link's health first dropped (`frame`: that frame's index in the action).
+fn trial_hit(ram: &[u8; 0x800], frame: u32) -> TrialHit {
+    const OBJ_X: usize = 0x70;
+    const OBJ_Y: usize = 0x84;
+    const OBJ_TYPE: usize = 0x34F;
+    const SHOT_COLLIDING: usize = 0x34B;
+    let (lx, ly) = (ram[OBJ_X] as i32, ram[OBJ_Y] as i32);
+    let nearest = (1..=12usize)
+        .filter(|&s| ram[OBJ_TYPE + s] != 0)
+        .min_by_key(|&s| (ram[OBJ_X + s] as i32 - lx).abs() + (ram[OBJ_Y + s] as i32 - ly).abs());
+    TrialHit {
+        frame,
+        slot: nearest.unwrap_or(0) as u8,
+        obj_type: nearest.map_or(0, |s| ram[OBJ_TYPE + s]),
+        shot: ram[SHOT_COLLIDING] != 0,
+    }
+}
+
+/// Link's health as one number that falls when he is hurt (filled hearts, then the partial heart).
+fn health_word(ram: &[u8; 0x800]) -> u32 {
+    (ram[0x66F] as u32 & 0x0F) << 8 | ram[0x670] as u32
 }
 
 impl TrialOutcome {
@@ -131,6 +167,8 @@ pub struct Session<N: Nes> {
     stash: Option<Stash<N>>,
     /// The RNG phase the last `load` or `write_rng` wrote (None: the last load wrote none, or a `restore`).
     rng_phase: Option<u32>,
+    /// Trials report where Link's health first dropped ([`TrialOutcome::hit`]; round 36's label logging; off).
+    pub probe_trials: bool,
 }
 
 impl<N: Nes> Session<N> {
@@ -157,6 +195,7 @@ impl<N: Nes> Session<N> {
             look_ahead: LookAhead::All,
             stash: None,
             rng_phase: None,
+            probe_trials: false,
         }
     }
 
@@ -588,8 +627,25 @@ impl<N: Nes> Session<N> {
             self.rebuild();
         }
         let start = self.machine.frame;
+        let watch = self.probe_trials.then(|| {
+            let watch = Arc::new(std::sync::Mutex::new((0u32, health_word(self.machine.nes.ram()), None)));
+            let seen = watch.clone();
+            self.machine.sink = Some(Box::new(move |nes: &N| {
+                let mut w = seen.lock().unwrap();
+                let health = health_word(nes.ram());
+                if w.2.is_none() && health < w.1 {
+                    w.2 = Some(trial_hit(nes.ram(), w.0));
+                }
+                (w.0, w.1) = (w.0 + 1, health);
+            }));
+            watch
+        });
         let result = self.act(action);
         let frames = (self.machine.frame - start) as u32;
+        let hit = watch.and_then(|w| {
+            self.machine.sink = None;
+            w.lock().unwrap().2
+        });
         self.resume(&checkpoint);
         self.look_ahead = look_ahead;
         self.set_simulating(simulating);
@@ -599,6 +655,7 @@ impl<N: Nes> Session<N> {
             health_lost: change.health_lost,
             game_over: change.state.game_over(),
             frames,
+            hit,
         })
     }
 

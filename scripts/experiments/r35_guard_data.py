@@ -65,18 +65,22 @@ def play(config, policy, starts: list[str], seed: int, act: str, parallel: int) 
 
 
 def collect(family: str, checkpoint: Path, out: Path, stems: list[str], runs: int, model_runs: int, audit: int,
-            parallel: int, seed: int, route: str | None) -> None:
+            parallel: int, seed: int, route: str | None, probe: bool = False) -> None:
     config = load_specialist(family)
     registry.require_compatible(checkpoint)
     network = registry.load_model(checkpoint)[0]
     keys = sorted(network.config.obs_spec)
     policy = network.to_native()
     os.environ['TRIFORCE_PLAN_AUDIT'] = str(audit)
+    if probe:
+        os.environ['TRIFORCE_PLAN_PROBE'] = '1'
     names = state_names(stems, route)
     obs = {k: [] for k in keys}
-    rows = {'mask': [], 'row_episode': [], 'row_decision': [], 'row_action': []}
+    rows = {'mask': [], 'row_episode': [], 'row_decision': [], 'row_action': []} | ({'ram': []} if probe else {})
     eps = {'ep_seed': [], 'ep_state': [], 'ep_mode': [], 'ep_success': [], 'ep_lost': [], 'ep_start_health': []}
     tried = {'tried_row': [], 'tried_joint': [], 'tried_future': [], 'tried_lost': []}
+    probed = ('frames', 'hit_frame', 'hit_slot', 'hit_type', 'hit_shot') if probe else ()
+    tried.update({f'tried_{k}': [] for k in probed})
     base = 0
     for mode, (act, n, offset) in enumerate([(registry.PLAN_ACT, runs, 0), (MODEL_ACT, model_runs, 1_000_000)]):
         if n == 0:
@@ -105,6 +109,10 @@ def collect(family: str, checkpoint: Path, out: Path, stems: list[str], runs: in
             tried['tried_joint'].append(((a[:, 0] * DIRECTIONS + a[:, 1]) * DURATIONS + a[:, 2]).astype(np.int16))
             tried['tried_future'].append(np.asarray(t['future'], dtype=np.int8))
             tried['tried_lost'].append(np.asarray(t['lost'], dtype=bool))
+            for k in probed:
+                tried[f'tried_{k}'].append(np.asarray(t[k], dtype=np.int16))
+            if probe:
+                rows['ram'].append(np.asarray(p['ram'], dtype=np.uint8).reshape(steps, -1))
             base += steps
         print(f"{act}: {len(records)} episodes, {sum(len(p['actions']) for p in plays.values())} decisions")
     arrays = {f'obs/{k}': np.concatenate(v) for k, v in obs.items()}
@@ -134,6 +142,10 @@ def main(argv) -> int:
     parser.add_argument('--audit', type=int, default=1, help="audit futures a judged candidate is also tried on")
     parser.add_argument('--parallel', type=int, default=10)
     parser.add_argument('--seed', type=int, default=35000)
+    parser.add_argument('--probe', action='store_true',
+                        help="round 36 (TRIFORCE_PLAN_PROBE): also the RAM at every decision (`ram` [N, 2048]) and "
+                             "per judged candidate its frames and where its loss landed (`tried_frames`, "
+                             "`tried_hit_frame` -1 without a loss, `tried_hit_slot`, `tried_hit_type`, `tried_hit_shot`)")
     add_job_arguments(parser)
     args = parser.parse_args(argv)
     nice = begin_job(args)
@@ -143,7 +155,7 @@ def main(argv) -> int:
                                                  'status': 'evaluating'}], nice=nice,
                     work=work(eval_episodes=3 * episodes)):
         collect(args.family, args.checkpoint, args.out, args.states, args.runs, args.model_runs, args.audit,
-                args.parallel, args.seed, args.route)
+                args.parallel, args.seed, args.route, args.probe)
     return 0
 
 

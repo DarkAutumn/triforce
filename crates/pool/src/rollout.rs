@@ -53,12 +53,24 @@ pub struct Refused {
 }
 
 /// One trial of an action ([`crate::PoolEnv::trial`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Trial {
     /// The action lost health (or the game).
     pub lost: bool,
     /// Frames the trial emulated.
     pub frames: u32,
+    /// Where the loss landed, for an env that probes its trials (round 36's label logging; None otherwise).
+    pub hit: Option<HitAt>,
+}
+
+/// Where a trial's first loss of health landed (round 36): the frame of the action (0: its first), the env's
+/// object slot nearest the agent then with its type, and whether a shot touched the agent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HitAt {
+    pub frame: u32,
+    pub slot: u8,
+    pub obj_type: u8,
+    pub shot: bool,
 }
 
 /// What the env reports about the moment of a decision ([`crate::PoolEnv::situation`]); act modes read it.
@@ -253,12 +265,16 @@ pub struct Tried<A> {
     pub future: i32,
     pub lost: bool,
     pub score: f32,
+    /// The trial's frames and where its loss landed (round 36; 0 and None for a learned guard's verdict).
+    pub frames: u32,
+    pub hit: Option<HitAt>,
 }
 
 /// One episode as played: decision `t` acted on `obs` row `t` with policy `policy[t]`, chose `actions[t]` and
 /// the actor reported `decisions[t]`. `job` is the episode's key ([`crate::Start::job`]): with the task's job
 /// list it identifies the episode, and replaying `actions` reproduces it. `tried`: every candidate its foresight
-/// judged, in order.
+/// judged, in order. `ram`: the env's raw state at each decision, rows of equal length back to back, for an env that
+/// probes ([`crate::PoolEnv::probe`]; round 36's label logging), else empty.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Play<A> {
     pub job: i64,
@@ -267,6 +283,7 @@ pub struct Play<A> {
     pub decisions: Vec<Decision>,
     pub obs: Option<ObsColumns>,
     pub tried: Vec<Tried<A>>,
+    pub ram: Vec<u8>,
 }
 
 impl<A> Play<A> {
@@ -278,6 +295,7 @@ impl<A> Play<A> {
             decisions: Vec::new(),
             obs: layout.map(|l| ObsColumns::new(l, 0)),
             tried: Vec::new(),
+            ram: Vec::new(),
         }
     }
 
