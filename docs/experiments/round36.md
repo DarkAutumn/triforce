@@ -927,5 +927,36 @@ Each is then benched against the teacher (`python -m triforce.lab.bench run --ne
 --keys goriya@d3first`, `compare`), and the best on the `d7` segment chain (1,000 runs from `d3first_7_79s_0` to
 route step 194, `--checkpoint goriya@d3first=<run>`) against the record (`r35land-1k-d7`: 42.3%).
 
+**Arms C and D (seed 36; A and B still queued when this was written).** Both train to the teacher's success
+(training success 0.96-0.985 from iteration ~150). The hit head's held-out precision = recall on the policy's own
+states (each rollout before it trains on it; pooled over iterations by lost labels; the action taken / every judged
+candidate):
+
+| iterations | C | D |
+|---|---|---|
+| 1-50 | 0.071 / 0.070 | 0.086 / 0.081 |
+| 151-200 | 0.308 / 0.310 | 0.294 / 0.291 |
+| 351-400 | **0.454 / 0.458** | **0.462 / 0.462** |
+
+Half the supervised number (0.82 on the model's own draws, trained on 2 million recorded decisions), and still
+rising at the end: in a run the head gets about one look-ahead label every four decisions. On the yardstick (120
+episodes, paired on the bench's seeds):
+
+| goriya@d3first | success | hearts lost an episode | hits a room visit |
+|---|---:|---:|---:|
+| teacher | 98.3% | 0.204 | 0.783 |
+| planner on the teacher | 100% | −0.138 | 0.233 |
+| C (head as an auxiliary loss) | 98.3% | 0.300 | 0.883 |
+| D (head fed to the policy) | 97.5% | 0.229 | 0.767 |
+| C − teacher, paired | +0.000 ± 0.017 | +0.096 ± 0.082 | +0.100 ± 0.103 (an episode) |
+| D − teacher, paired | −0.008 ± 0.014 | +0.025 ± 0.075 | −0.017 ± 0.089 (an episode) |
+| D − C, paired | −0.008 ± 0.019 | −0.071 ± 0.093 | −0.117 ± 0.115 (an episode) |
+
+**Neither takes fewer hits than the teacher**, and both are far from the planner (a third of the teacher's hits).
+D is level with the teacher within the errors and faster than C (−8.2 ± 2.4 decisions an episode); its edge over
+C on hits is one standard error. A head that reads hits at 0.46 is too weak to steer the policy; the next step is
+a head that reads them at the screen's level inside the run: the hit tower and trunk pretrained on the recorded
+goriya decisions before reinforcement, or more look-ahead labels a decision.
+
 
 
