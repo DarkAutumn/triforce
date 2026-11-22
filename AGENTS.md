@@ -1,13 +1,56 @@
 # Agent instructions (triforce)
 
 Read this first, then `README.md` (setup, commands), `docs/architecture.md` (modules), and the newest
-`docs/experiments/round*.md` (start with its Summary) plus `docs/experiments/backlog.md` (the experiment backlog,
-called `todo.md` before Nov 8; where the work stands and what to try next, in order).
+`docs/experiments/round*.md` (start with its Summary) plus `docs/experiments/backlog.md` (the long-term plan since
+Nov 21: the program, the experiment queue, what to try next, in order; everything before that is in
+`docs/experiments/backlog.old.md`, called `todo.md` before Nov 8: a "backlog" section named in an older document is
+there).
 
-## Where things stand (Nov 21)
+## Where things stand (Nov 22)
+
+- **The program since Nov 21 (the owner; `docs/experiments/backlog.md`, decisions 2026-11-21 "The program"): the
+  corrected d3 route, played by one network.** Two things at once, both needing retraining, in many rounds of
+  experiments and not one attempt. **(1) The route `d3first` is replaced** by the owner's corrected order:
+  Dungeons 3, 4, 1, 0x2c's heart, 0x2d's rupees, Dungeon 2, 0x0f's 100 rupees, Dungeon 5, the recorder to Level
+  4's screen, the raft to 0x55, a wrong warp there to the meat under the Armos (0x34), the arrows, Dungeon 7 (wood
+  sword, 9 containers), the world wrap at 0x60, the hearts at 0x5f and 0x2f, a wrong warp at 0x3f into the
+  graveyard, the magic sword, Dungeons 6, 8, 9 (0x47's heart and the red ring kept; no blue candle). Both wrong
+  warps are a whirlwind carrying Link over a dock (found in the disassembly and reproduced in the emulator, Nov
+  21). **(2) Fewer networks, toward one:** the end goal is the game beaten on that route by a single network (a
+  handful is acceptable; one body with heads chosen by the route step is one model); the observation, the
+  architecture and the training method are all open to experiment ("You may change the observation drastically
+  [...] you have full access to the game's ram"), with a hit-prediction head inside the network as the first
+  design idea (the guard of round 35, made a piece of the network; look-ahead in training only). The scale to
+  think in: the world-record holder's 252 completions in 13,135 attempts. Bombs are never bought (drops only); a
+  required wall's missing bomb is still cheated and counted, for now; what the game can answer is found in the
+  emulator, not asked. The route landed in 2.0.0.5 (next bullet); retraining has not started.
+
+- **2.0.0.5 (Nov 22; round36.md "The corrected route"; decisions 2026-11-22 "2.0.0.5"): the corrected `d3first` is
+  the route.** 292 steps in the owner's order (above), `d2first` untouched (its step list and a 100-run chain
+  identical to `main`'s before the landing). **Nothing retrained: today's 51 networks.** Hearts 7 / 8 / 9 at Levels 2 / 5 / 7 and 12
+  at the magic sword; 861 entry states (steps 90-216 rebuilt on three chains, `entry_states audit` clean). **The
+  recorder's plays were found by search** (the whirlwind's index, `$523`, is one chain over the route; out of Level
+  5: two facing S; 0x55 in the water: N, a one-frame turn W, play; 0x3f beside the dock: N twice; out of Level 6:
+  turn up, then two; out of Level 8: one S); the owner's remembered counts ("twice" at 0x55, "once" at 0x3f) fit no
+  index history of this order. **The two dock warps are a macro the engine plays once Link is on the dock step**
+  (`zelda::session::dock_warp_mask`: MOVE S off the dock, CLIP N where the block clip is legal, RECORDER on the
+  water spot, which plays the whole sequence; SWORD S from the dock while a monster stands below, WAIT on the spot
+  while a shot flies; a wrong landing ends the run `dock-warp-missed`). Baseline, models alone, 1000 runs a segment
+  from its entry state (300 where marked): D3 23.2%, D4 18.5%, D1 93.3% (300), the leg to Level 2 99.1%, D2
+  99.8%, to Level 5 100%, **D5 31.2%** (8 bombs brought; 7.0% in 2.0.0.3's order), **Level 5 to Level 7 78.9%**
+  (the 0x55 warp; 31.7% before the dock's sword strike and wait), **D7 13.1%** (9 containers, 2 bombs: goriya at
+  7:0x1b loses 689 a 1000), **Level 7 to Level 6 22.4%** (ow-lynel at 0x50 and 0x60), D6 36.4%, **out of Level 6
+  32.0%** (300; ow-lynel walks back into Level 6), D8 40.0% (300), D9 51.3% (300); from the start the D3, D4, D1
+  triforces as before (23.5%, 4.5%, 3.8%), 30 take Dungeon 2's, 6 Dungeon 5's, none ends the game. **The golden
+  race from power on wins three of three** (411 runs together; tries per segment D3 6/9/4, D4 4/38/7, D1 1/3/4, D2
+  1/2/2, D5 12/3/7, D7 with the 0x55 warp 29/64/42, D6 with the 0x3f warp and the sword 39/15/38, D8 16/13/16, D9
+  25/6/5); the shortest (152,051 frames) is `corpus/replays/v2-golden-ending.tfreplay` (`v2-single-ending` stays:
+  a single run on 2.0.0.3's order). The lab's yardstick was re-made on the corrected route's states and harvested
+  entries (`docs/lab.md` "The yardstick"). What the baseline leaves open, in the order it costs the route:
+  backlog Track R.
 
 - **2.0.0.3 (Nov 21; round35.md "The checkpoint"; decisions 2026-11-21 "2.0.0.3"): the owner's checkpoint. Nothing
-  runs; the work waits for his direction** (backlog "Where the work stopped"). Two calls of his: **no bag of bombs**
+  runs; the work waits for his direction** (backlog.old.md "Where the work stopped"). Two calls of his: **no bag of bombs**
   ("Don't blindly add 8 bombs. The goal is a win without a cheated bomb."): `d3first`'s Dungeon 5 entrance grants
   nothing any more and no route grants anything (the wall-bomb rule stands: a required wall with no bomb in hand is
   given one, counted); and **the learned guard waits** (a second network that predicts from the observation
@@ -427,11 +470,14 @@ called `todo.md` before Nov 8; where the work stands and what to try next, in or
 ## Goal
 
 Specialist PPO models (one per room family) that carry the two routes of `triforce/routes.yaml` from the game start
-(console power on) to the end of the game: **`d3first`, the main route since 2.0.0.0** (`docs/routes/d3first.md`:
-the wood sword through Dungeons 3, 4, 1, 5, 2 and 7, Dungeon 3 by its W rooms 0x4b, 0x4a, 0x49, the raft and the
-ladder for Dungeon 4, heart rock, 0x2d's secret and the candle shop, the recorder's warps out of Levels 5 and 2, the
-dead woods' tree and the world wrap to the magic sword, then Dungeons 6, 8 and 9 as on `d2first`; its golden path
-ends the game), and **`d2first`**: the chain from the game
+(console power on) to the end of the game: **`d3first`, the main route since 2.0.0.0, in the owner's corrected
+order since round 36** (`docs/routes/d3first.md`, walks `d3first-walks-c.md`: the wood sword through Dungeons 3, 4,
+1, 2, 5 and 7, Dungeon 3 by its W rooms 0x4b, 0x4a, 0x49, the raft and the ladder for Dungeon 4, heart rock, 0x2d's
+and 0x0f's rupees, the recorder's warp out of Level 5 to 0x45, the raft to 0x55 and **two dock warps** (a block clip
+north into the water beside a raft dock and the recorder: the whirlwind carries Link over the dock and the game sets
+him down one row above the level's stand-in room; 0x55 to the meat's screen 0x34 on the way to Dungeon 7, 0x3f
+into the graveyard 0x31) to the magic sword, then Dungeons 6, 8 and 9 as on `d2first`), and **`d2first`**: the
+chain from the game
 start through Dungeon 2, the 0x2c heart cave, the white sword and Dungeon 1 (the bow), then S to 0x67's secret
 cave (bomb its wall, 30 rupees) and on to Dungeon 3 by the wrap exit through 0x75 (clips on) or along row 6 (clips
 off) (the raft; 0x5b E → 0x5c → 0x4c S, Manhandla), then by raft to Dungeon 4 (the ladder, 0x21's island by the
@@ -600,7 +646,10 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
 
 ## Versioning (Lee, Nov 11)
 
-- **One version, `MAJOR.MINOR.COMPAT.REV`, in the `VERSION` file** (now `2.0.0.3`: `d3first`'s bag of 8 bombs at
+- **One version, `MAJOR.MINOR.COMPAT.REV`, in the `VERSION` file** (now `2.0.0.5`: the owner's corrected `d3first`,
+  the two dock warps as engine macros, its rebuilt states, the lab's yardstick on them; no network retrained;
+  2.0.0.4 was the lab, `docs/lab.md`: runs over several families, teachers, networks of any shape beside today's,
+  the yardstick; no network's play changed; 2.0.0.3 was `d3first`'s bag of 8 bombs at
   Dungeon 5 removed, the owner's checkpoint; 2.0.0.2 was round 34's two late `d3first`
   route runs, darknut `r34d5-dg-s362` and boss-digdogger `r34d7b-dig-s1`; 2.0.0.1 was round 34's other `d3first`
   route runs, Dungeon 4's entrance states, Dungeon 7's bag reserve and the training-only stall ending; runs stamped
@@ -812,12 +861,14 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   (the main route, no `--route` needed; `eval_batch.D3FIRST_SEGMENTS`, its states `d3first_*` named bare):** full
   `triforce eval-chain --runs 20 --parallel 10`; Dungeon 3 `--from 3_7cs_0` (to `step:24`); after Dungeon 3 `--from
   0_74c_0` (`step:31`); Dungeon 4 `--from 4_71s_0` (`step:53`); after Dungeon 4 `--from 0_45c_0` (`step:61`); Dungeon
-  1 `--from 1_73s_0` (`step:79`); after Dungeon 1 `--from 0_37c_v2_0` (`step:97`); Dungeon 5 `--from 5_76s_0`
-  (`step:120`); after Dungeon 5 `--from 0_0bc_0` (`step:145`, the recorder's warp to Level 3's landing); Dungeon 2
-  `--from 2_7ds_0` (`step:155`); after Dungeon 2 `--from 0_3cc_0` (`step:174`, the warp to 0x45, Level 7); Dungeon 7
-  `--from 7_79s_0` (`step:194`); after Dungeon 7 `--from 0_42c_0` (`step:211`, the magic sword on the way); Dungeon 6
-  `--from 6_79s_0` (`step:227`); after Dungeon 6 `--from 0_22c_0` (`step:233`); Dungeon 8 `--from 8_7es_0`
-  (`step:243`); after Dungeon 8 `--from 0_6dc_0` (`step:258`); Dungeon 9 `--from 9_76s_0` (to the ending).
+  1 `--from 1_73s_0` (`step:79`); after Dungeon 1 `--from 0_37c_v2_0` (`step:97`: 0x2c's heart, 0x2d's rupees, to
+  Level 2); Dungeon 2 `--from 2_7ds_0` (`step:107`); after Dungeon 2 `--from 0_3cc_0` (`step:124`: 0x0f's rupees, to
+  Level 5); Dungeon 5 `--from 5_76s_0` (`step:147`); after Dungeon 5 `--from 0_0bc_0` (`step:160`: the recorder to
+  0x45, the raft, the dock warp at 0x55, the meat, the arrows); Dungeon 7 `--from 7_79s_0` (`step:180`); after
+  Dungeon 7 `--from 0_42c_0` (`step:199`: the wrap at 0x60, 0x5f's and 0x2f's hearts, the dock warp at 0x3f, the
+  magic sword); Dungeon 6 `--from 6_79s_0` (`step:215`); after Dungeon 6 `--from 0_22c_0` (`step:221`); Dungeon 8
+  `--from 8_7es_0` (`step:231`); after Dungeon 8 `--from 0_6dc_0` (`step:246`); Dungeon 9 `--from 9_76s_0` (to the
+  ending).
   **`d2first` (`--route d2first`):** full `triforce eval-chain --route d2first --runs 20
   --parallel 10`; Dungeon 2 `--from 2_7ds_0`; after Dungeon 2 `--from 0_3cc_0`;
   Dungeon 1 `--from 1_73s_0` (round 31: to its triforce's exit, `step:64`; the door trick leaves by 0:0x37 first);
