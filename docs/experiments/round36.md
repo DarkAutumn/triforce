@@ -309,6 +309,121 @@ What moves goriya:
   +0.013 on the observation; 2x on `rel` +0.014 / +0.013. The action as an input (a critic's shape) −0.01 / −0.03; a
   relational block (pairs pooled by max and sum) −0.02 / −0.03 on the observation, −0.01 / +0.01 on `rel`.
 
+### 8. What it means for the program: the input block and the shape for the first reinforcement runs with a hit head
+
+**The recommendation.** Give the policy the engine's Link-relative danger block per entity (observation schema 7)
+and let Link attend to the entities as a token (no mean pool); put the hit head on its own tower over the same body,
+one logit per joint action, its stopped probabilities an input of the policy tower (the lab's `hithead` wiring). On
+the bench this is `base+rel+ramvel+contact+wall+linktok2`: 914,796 parameters, P = R 0.866 / 0.814 on goriya (two
+seeds within 0.004), against 0.661 / 0.562 for today's shape, 0.763 / 0.683 for the trees and 0.595 / 0.482 for
+round 35's guard.
+
+**From the engine: new per-entity columns** (computed each step from RAM; listed in the order of measured gain, slot
+i of the observation being object slot i + 1; Gleeok's heads and the treasure slot from the positions the observation
+already uses):
+1. **Link-relative geometry, 10 columns** (`rel`; +0.17 / +0.20 goriya, +0.07 / +0.07 darknut and +0.06 / +0.07
+   Gleeok over the policy-initialised observation network): the middle-to-middle offset in pixels / 8, clipped to ±12
+   (`ObjX` `$70+i` + 8, or + 4 when `ObjAttr` `$4BF+i` has `$40`; `ObjY` `$84+i` + 8; Link's `$70` + 8, `$84` + 8,
+   asm:Obj_GetMiddle), the gap on each axis before the touch test passes, max(|d| − 8, 0) / 8, and the larger of the
+   two, touching (both under 9), in his row, in his column (|dy| or |dx| under 9), the offset / 64.
+2. **Contact, stopped at walls, 23 columns** (`ramvel`, `contact`, `wall`; on top of `rel` +0.018 / +0.026 goriya,
+   +0.014 / +0.020 Gleeok, +0.008 / +0.001 darknut; on top of the Link token +0.005 / −0.005 goriya): the velocity
+   from `ObjDir` `$98+i` and the q-speed `$3BC+i` (/ 64 px a frame), the game's touch rule (`ObjType` `$34F+i`,
+   `ObjMetastate` `$405+i` 0, `ObjStunTimer` `$3D+i` 0, a shot only in `ObjState` `$AC+i` `$10-$1F`;
+   asm:Link_CheckMonsterTouch_NoReset), and for Link standing or walking N S W E: how soon they touch within 32
+   frames ((33 − t) / 33) and how close they come (gap / 32), once in straight lines and once stopped at walls (the
+   tile grid's walkable classes under Link's lower half; walking monsters likewise, shots and fliers not).
+
+Not worth columns (each measured at 0.00 ± 0.01 or below): a Link-centred tile patch, the previous observations'
+entity blocks (measured motion), Link's own state bytes, the RAM velocity alone, the raw RAM (§3). The tile grid and
+every schema 6 block stay.
+
+**Computed by the network:** the Link token. Link's float block projected to a token, the entity tokens (their
+features, the new columns, the type embedding) projected beside it, 2 transformer layers of width 128 (4 heads),
+Link's final token the entity block's output: on the plain observation alone it gets 0.844-0.851 / 0.776-0.786 on
+goriya, i.e. the network can find the geometry itself once it is not mean-pooled away; with the engine's columns it
+gets the most. Wider or deeper towers, a relational block, a critic's shape and a Link-centred patch are not needed.
+
+**The hit head and its labels.** One logit per joint action (352) on a tower of today's size; trained by BCE on the
+action taken's real outcome and on the look-ahead's verdicts for candidates not taken (the lab's `--aux hit=hit:C
+--try-others K:P`). The verdicts on untaken candidates are required, not a refinement: trained on the actions taken
+alone the same network reaches 0.506 / 0.499 (§5), and a veto's second choice is judged on them. The per-entity
+head (hazards per entity and time bin, trained on the hitting slot and frame) is the strongest teacher on the plain
+observation (+0.125 / +0.125 on goriya, from the slot label) but adds nothing once the geometry is given (−0.006 /
+−0.001 with `rel`, −0.004 / −0.004 with `rel` and the Link token, two seeds; on Gleeok and darknut the head with
+every input, 0.748 / 0.657 and 0.850 / 0.769, is level with the plain head on `rel` and the Link token, 0.745 / 0.670
+and 0.844 / 0.778): the lab needs no hit slot or hit frame in its trials.
+
+**The cost of a learned veto** (held-out model-alone episodes; the veto refuses as often as the look-ahead finds a
+hit, i.e. at P = R on the model's draws; per 1000 decisions of the model playing alone):
+
+| | goriya: hits caught / safe draws refused | Gleeok | darknut |
+|---|---|---|---|
+| hits a 1000 decisions (the look-ahead's veto rate) | 31.9 | 15.6 | 12.4 |
+| round 35's guard (`guard-a`) | 15.4 / 16.5 | | |
+| today's shape from scratch (two seeds) | 17.9 / 14.0 | 6.9 / 8.7 | 7.0 / 5.4 |
+| trees on the observation | 21.8 / 10.1 | 8.8 / 6.8 | 6.9 / 5.5 |
+| the recommendation (engine block + Link token) | **26.0 / 5.9** | | |
+
+**The class, as a specification.** `r36-lab` does not merge into `r36-hit` without conflicts (round 35's guard
+attachment against the lab's external policies, in `triforce/runner.py` and `crates/triforce-py/src/envpool.rs`), so
+the class is written here, not in `triforce/nets/`; it is the bench's candidate with the lab's towers and heads
+(`nets/wide.py`, `nets/hithead.py`), and runs on schema 6 as it is (the Link token alone) until the engine's columns
+land, which then only widen `entity_features`:
+
+```python
+@register
+class HitNet(LabNet):
+    """Link as a token over the entity tokens; a per-action hit head whose stopped probabilities feed the policy."""
+    arch = 'hitnet'
+    defaults = {'d_model': 128, 'layers': 2, 'hidden_dim': 256, 'depth': 3, 'hit_dim': 256, 'hit_input': True}
+
+    def __init__(self, config: dict):
+        super().__init__(config)
+        c, spec = self.config, self.config.obs_spec
+        d = c['d_model']
+        features = spec['entity_features']['shape'][1]           # schema 7: today's 41 + the 33 danger columns
+        self.room_embedding = nn.Embedding(spec['room_id']['vocab'], 16)
+        self.type_embedding = nn.Embedding(spec['entity_types']['vocab'], 16)
+        self.link_proj = layer_init(nn.Linear(spec['link']['shape'][0], d))
+        self.token_proj = layer_init(nn.Linear(features + 16, d))
+        self.role = nn.Parameter(torch.zeros(2, d))              # Link's token, an entity's token
+        layer = nn.TransformerEncoderLayer(d, 4, 2 * d, dropout=0.0, batch_first=True)
+        self.transformer = nn.TransformerEncoder(layer, c['layers'], enable_nested_tensor=False)
+        self.link_out = layer_init(nn.Linear(d, 128))
+        self.grid_encoder = GridEncoder(spec['grid']['vocab'], 22, 32, ModelConfig.from_dict({'obs_spec': spec}))
+        self.vector_keys = sorted(k for k in spec if k not in _SPECIAL_KEYS)
+        n = 16 + 128 + self.grid_encoder.output_dim + sum(spec[k]['shape'][0] for k in self.vector_keys)
+        self.hit_tower = tower(n, c['hit_dim'], 3)
+        self.hit_head = nn.Linear(c['hit_dim'], JOINT)          # zero weights, bias at the base rate's logit
+        self.policy_tower = tower(n + (JOINT if c['hit_input'] else 0), c['hidden_dim'], c['depth'], nn.Tanh)
+        self.value_tower = tower(n, c['hidden_dim'], c['depth'])
+        # kind_head, kind_condition, kind_embedding, direction_head, duration_head, value_head: as nets/wide.py
+
+    def body(self, obs: dict) -> torch.Tensor:
+        ef = obs['entity_features'].float()
+        empty = ef[..., 0] <= 0
+        tokens = self.token_proj(torch.cat([ef, self.type_embedding(obs['entity_types'].long())], -1)) + self.role[1]
+        link = (self.link_proj(obs['link'].float()) + self.role[0]).unsqueeze(1)
+        mask = torch.cat([torch.zeros_like(empty[:, :1]), empty], dim=1)
+        y = self.transformer(torch.cat([link, tokens], dim=1), src_key_padding_mask=mask)
+        return torch.cat([self.room_embedding(obs['room_id'].long().reshape(-1)), torch.relu(self.link_out(y[:, 0])),
+                          self.grid_encoder(obs['grid'])] + [obs[k].float() for k in self.vector_keys], dim=-1)
+
+    def heads(self, obs: dict, state=None):
+        features = self.body(obs)
+        hit = self.hit_head(self.hit_tower(features))           # [B, 352]: kind * 32 + direction * 4 + duration
+        policy_in = torch.cat([features, torch.sigmoid(hit).detach()], -1) if self.config['hit_input'] else features
+        policy = self.policy_tower(policy_in)
+        conditioned = torch.relu(self.kind_condition(policy).unsqueeze(1) + self.kind_embedding.weight)
+        return Heads(self.kind_head(policy), self.direction_head(conditioned), self.duration_head(conditioned),
+                     self.value_head(self.value_tower(features)).view(-1), {'hit': hit}), None
+```
+
+Run as the lab's `hithead` is (`--arch hitnet --aux hit=hit:C --try-others K:P`). The bench's number for this
+body and hit tower is the one to expect from the hit head when it is trained on the same labels; what the policy
+makes of it under reinforcement is the next experiment's question.
+
 
 Scripts: `r35_guard_data.py --probe` (labels with the RAM), `r36_hit_common.py` (data, RAM groups, contact features,
 metrics), `r36_hit_oracle.py` (the classifier), `r36_hit_trees.py` (trees and attribution), `r36_hit_errors.py`
