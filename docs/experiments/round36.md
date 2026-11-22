@@ -893,4 +893,35 @@ kind × direction head is 0.016 / 0.011 lower and less calibrated. Hits land ear
 frame 4, and the
 late hits of MOVE 32 are the ones the duration decides), and four times the labels a logit does not buy it back.
 
+### 3. The first reinforcement runs: goriya's `d3first` rooms (in progress)
+
+Goriya's route run (`r32d1-goriya`) plays Dungeon 7's crossings, where the planner's edge is largest. On the
+yardstick's goriya@d3first entries (120 episodes, the bench's seeds), the teacher and the planner on the same
+network and seeds:
+
+| goriya@d3first, yardstick | success | hearts lost an episode | hits a room visit |
+|---|---:|---:|---:|
+| the teacher, `r32d1-goriya` (`temperature:0.5+relax:16`) | 98.3% | 0.204 | 0.783 |
+| the planner on it (`temperature:0.5+relax:16+plan:16:1`) | 100% | −0.138 (it gains) | 0.233 |
+
+The planner takes 30% of the teacher's hits. The arms, all students of that teacher (KL weight 1.0 for 100
+iterations, fading to 0 over 200), 400 iterations of 4,096 decisions on 8 envs, seed 36 (a second seed, 37, where
+the queue allows):
+
+```
+python -m triforce.lab.train --name r36obs-X --run-id r36obs-X-s36 --families goriya@d3first --parallel 8 \
+    --iterations 400 --teacher-coeff 1.0 --teacher-hold 100 --teacher-fade 200 --checkpoint-every 50 --seed 36 ARM
+```
+
+- A, today's shape (a fresh `ZeldaPolicy`): no `ARM` options;
+- B, the representation alone: `--arch hitnet --arch-config '{"hit": "none"}'`;
+- C, the hit head as an auxiliary loss: `--arch hitnet --aux hit=hit:0.5 --try-others 4:0.25`;
+- D, C with the head's probabilities fed to the policy tower: `--arch hitnet --arch-config '{"feed": true}'
+  --aux hit=hit:0.5 --try-others 4:0.25`.
+
+Each is then benched against the teacher (`python -m triforce.lab.bench run --network models/r36obs-X/<run>
+--keys goriya@d3first`, `compare`), and the best on the `d7` segment chain (1,000 runs from `d3first_7_79s_0` to
+route step 194, `--checkpoint goriya@d3first=<run>`) against the record (`r35land-1k-d7`: 42.3%).
+
+
 
