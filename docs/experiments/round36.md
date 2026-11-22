@@ -952,11 +952,17 @@ episodes, paired on the bench's seeds):
 | D − teacher, paired | −0.008 ± 0.014 | +0.025 ± 0.075 | −0.017 ± 0.089 (an episode) |
 | D − C, paired | −0.008 ± 0.019 | −0.071 ± 0.093 | −0.117 ± 0.115 (an episode) |
 
-**Neither takes fewer hits than the teacher**, and both are far from the planner (a third of the teacher's hits).
-D is level with the teacher within the errors and faster than C (−8.2 ± 2.4 decisions an episode); its edge over
-C on hits is one standard error. A head that reads hits at 0.46 is too weak to steer the policy; the next step is
-a head that reads them at the screen's level inside the run: the hit tower and trunk pretrained on the recorded
-goriya decisions before reinforcement, or more look-ahead labels a decision.
+**Arm A, the control (today's shape, a fresh `ZeldaPolicy` student of the same teacher, the same recipe; 18
+minutes on the Rust actor against 63-64 for the served HitNets):** 99.2% success, 0.229 hearts lost, 0.825 hits a
+room visit. A − teacher: success +0.008 ± 0.014, hearts +0.025 ± 0.079, hits +0.042 ± 0.099 an episode; A − D:
+success +0.017 ± 0.017, hearts +0.000 ± 0.089, hits +0.058 ± 0.108, decisions +0.2 ± 1.8.
+
+**No arm takes fewer hits than the teacher or than today's shape**: A, C and D are level with each other and with
+the teacher within one standard error, and all are far from the planner (a third of the teacher's hits). D is
+faster than C (−8.2 ± 2.4 decisions an episode) and level with A. A head that reads hits at 0.46 is too weak to
+steer the policy; the next step is a head that reads them at the screen's level inside the run: the hit tower and
+trunk pretrained on the recorded goriya decisions before reinforcement, or more look-ahead labels a decision. B
+(the representation alone) was still queued.
 
 
 
