@@ -272,11 +272,12 @@ recorded (`noslot`, `noframe`: without them). `trees`: XGBoost on the flat obser
 
 | goriya | parameters | planner draws P = R | model draws P = R | held-out log loss |
 |---|---:|---|---|---:|
-| **rel + Link token (2 layers)** | 911,724 | **0.861** | **0.819** | 0.068 |
-| rel + ramvel + contact + wall | 639,020 | 0.852 (0.852 / 0.851) | 0.793 (0.794 / 0.791) | 0.072 |
-| Link token, 3 layers (the observation alone) | 1,042,924 | 0.851 | 0.786 | 0.076 |
+| **rel + ramvel + contact + wall + Link token (2 layers)** | 914,796 | **0.866** (0.868 / 0.864) | **0.814** (0.814 / 0.815) | 0.065 |
+| rel + Link token (2 layers) | 911,724 | 0.861 (0.861 / 0.861) | 0.811 (0.819 / 0.802) | 0.068 |
+| rel + ramvel + contact + wall | 639,020 | 0.851 (0.852 / 0.849) | 0.790 (0.794 / 0.785) | 0.072 |
+| Link token, 3 layers (the observation alone) | 1,042,924 | 0.850 (0.851 / 0.849) | 0.784 (0.786 / 0.782) | 0.076 |
 | rel + contact | 638,188 | 0.849 | 0.782 | 0.075 |
-| Link token, 2 layers (the observation alone) | 910,444 | 0.844 | 0.776 | 0.077 |
+| Link token, 2 layers (the observation alone) | 910,444 | 0.844 (0.844 / 0.844) | 0.777 (0.776 / 0.777) | 0.077 |
 | rel | 637,484 | 0.834 (0.835 / 0.834) | 0.767 (0.768 / 0.765) | 0.079 |
 | per-entity head (the observation alone) | 715,212 | 0.787 (0.786 / 0.789) | 0.687 (0.688 / 0.686) | 0.117 |
 | the first agent's contact block (fresh / from the policy) | 995,946 | 0.777 / 0.756 | 0.717 / 0.699 | 0.137 |
@@ -292,10 +293,12 @@ What moves goriya:
   is 0.035 on that scale and today's network never resolves it. The same geometry as the first agent's flat block
   (RAM slots in a row) is worth 0.06 / 0.05 less than as columns of each entity's token.
 - **Or the network finds it itself when Link attends to the entities**: no mean pool, Link's token asking the entity
-  tokens, gets 0.844-0.851 / 0.776-0.786 from the plain observation; the mean pool, not the inputs' scale alone, is
-  what loses the geometry. Both together are the best candidate: 0.861 / 0.819.
+  tokens, gets 0.844-0.850 / 0.777-0.784 from the plain observation (2-3 layers, two seeds each); the mean pool, not
+  the inputs' scale alone, is what loses the geometry. `rel` with the Link token 0.861 / 0.811, and with the whole
+  block 0.866 / 0.814: the best candidate.
 - **Extrapolation adds a little on top of `rel`**: contact +0.015 / +0.015, the same stopped at walls +0.01 / +0.016,
-  both with the RAM velocity +0.018 / +0.026 (0.852 / 0.793, two seeds within 0.003). The wall stop is worth as much
+  both with the RAM velocity +0.017 / +0.023 (0.851 / 0.790, two seeds); with the Link token +0.005 / +0.003, inside
+  the seed spread (0.819 / 0.802 for one candidate's two seeds on the model's draws). The wall stop is worth as much
   as the straight line, not more.
 - **Nothing else**: the RAM velocity alone +0.01 / +0.00; a 9 x 9 Link-centred patch beside or instead of the grid
   0.00 (with or without `rel`); Link's own state bytes 0.00; the previous observations +0.05 / +0.06 on the plain
@@ -303,11 +306,46 @@ What moves goriya:
   what the RAM velocity gives, and neither adds to `rel`.
 - **The per-entity head teaches the geometry, then adds nothing**: on the plain observation +0.125 / +0.125 (two
   seeds within 0.003), and the gain is the hitting slot's label: without it the head is today's shape (0.661 /
-  0.552); without the hit frame 0.717 / 0.653; without both 0.593 / 0.537. With `rel` −0.006 / −0.001 (two seeds),
-  with the Link token −0.004 / −0.004: once the inputs or the shape give the geometry, who hit is no longer news.
+  0.552); without the hit frame 0.717 / 0.653; without both 0.593 / 0.537. With `rel` −0.006 / −0.001, with `rel`
+  and the Link token −0.003 / 0.000, with the whole block and the Link token −0.004 / −0.004 (two seeds each); with
+  the Link token alone −0.011 / −0.022 (one seed): once the inputs or the shape give the geometry, who hit is no
+  longer news.
 - **Capacity is not the bottleneck**: towers 2x / 4x wide +0.004 / +0.017 and +0.022 / +0.045, 6 layers +0.005 /
   +0.013 on the observation; 2x on `rel` +0.014 / +0.013. The action as an input (a critic's shape) −0.01 / −0.03; a
   relational block (pairs pooled by max and sum) −0.02 / −0.03 on the observation, −0.01 / +0.01 on `rel`.
+
+**Boss-gleeok and darknut** (two seeds each, mean and the two values):
+
+| | boss-gleeok planner / model draws | darknut planner / model draws |
+|---|---|---|
+| rel + Link token | **0.745** (0.747 / 0.743) / **0.670** (0.674 / 0.666) | **0.844** (0.845 / 0.843) / **0.778** (0.787 / 0.769) |
+| rel + ramvel + contact + wall + Link token + per-entity head | 0.748 (0.742 / 0.754) / 0.657 (0.654 / 0.660) | 0.850 (0.851 / 0.849) / 0.769 (0.772 / 0.766) |
+| rel + ramvel + contact + wall | 0.724 (0.719 / 0.729) / 0.643 (0.642 / 0.644) | 0.808 (0.811 / 0.805) / 0.731 (0.731 / 0.731) |
+| rel | 0.710 (0.700 / 0.720) / 0.623 (0.624 / 0.622) | 0.800 (0.801 / 0.799) / 0.730 (0.725 / 0.734) |
+| the same from the policy's checkpoint (the encoders it shares) | 0.710 (0.709 / 0.711) / 0.622 (0.616 / 0.628) | 0.767 (0.774 / 0.760) / 0.690 (0.693 / 0.687) |
+| Link token (the observation alone) | 0.696 (0.693 / 0.698) / 0.631 (0.628 / 0.634) | 0.767 (0.782 / 0.753) / 0.687 (0.699 / 0.675) |
+| the first agent's contact block, from the policy | 0.699 (0.704 / 0.693) / 0.621 (0.622 / 0.620) | 0.723 (0.733 / 0.714) / 0.639 (0.637 / 0.640) |
+| trees on the observation | 0.664 (0.661 / 0.667) / 0.567 (0.561 / 0.573) | 0.646 (0.643 / 0.649) / 0.557 (0.550 / 0.564) |
+| policy (today's shape from the checkpoint) | 0.653 (0.653 / 0.652) / 0.552 (0.549 / 0.555) | 0.728 (0.732 / 0.724) / 0.670 (0.667 / 0.673) |
+| per-entity head (the observation alone) | 0.555 (0.547 / 0.563) / 0.470 (0.451 / 0.489) | 0.743 (0.744 / 0.742) / 0.668 (0.673 / 0.664) |
+| base (today's shape from scratch) | 0.508 (0.528 / 0.489) / 0.442 (0.455 / 0.429) | 0.643 (0.645 / 0.640) / 0.564 (0.567 / 0.561) |
+
+- **The ranking holds**: `rel` with the Link token is the best or level with the best in all three families; `rel`
+  alone is the largest single step; the per-entity head never adds once the geometry is given.
+- **Unlike goriya, today's shape needs the policy's weights** on Gleeok and darknut (from scratch it is 0.10-0.15
+  worse; on goriya the two are level, as the first agent found), but with `rel` the checkpoint's weights no longer
+  help (Gleeok level, darknut −0.04): a new input block starts better from scratch.
+- **Darknut moves.** Nothing the first agent tried moved it (±0.02; the flat contact block here 0.723 / 0.639 against
+  the policy's 0.728 / 0.670). The same geometry per entity token does: `rel` +0.07 / +0.06 over the policy, and with
+  the Link token +0.12 / +0.11 (0.844 / 0.778). It was the flat, slot-ordered form that hid it, not the darknut.
+- **What darknut still misses** (`r36_hit_errors.py` on the held-out draws, `rel` with the Link token against the
+  policy's network; pooled P = R 0.828 against 0.708): hits in the action's first 4 frames are now caught (missed 1-2%
+  against 9%), frames 4-7 16% (26%); the misses left are late: frames 8-15 36% (63%), 16+ 87% (92%), the last quarter
+  of a long action, BEAMS 29% (391 hits), the red Darknut 41% (81 hits). They are concentrated (36 cells of room ×
+  hitter × action × hit frame hold all 197 misses, the largest five 62%). The likely cause, not measured here: a
+  darknut that turns at a grid point by its random number (`Random+1,X`) partway through a long action: the game's
+  random numbers (`$18-$24`) are not in the observation and, given as RAM bytes, were memorised rather than used
+  (§3).
 
 ### 8. What it means for the program: the input block and the shape for the first reinforcement runs with a hit head
 
@@ -326,8 +364,8 @@ already uses):
    (`ObjX` `$70+i` + 8, or + 4 when `ObjAttr` `$4BF+i` has `$40`; `ObjY` `$84+i` + 8; Link's `$70` + 8, `$84` + 8,
    asm:Obj_GetMiddle), the gap on each axis before the touch test passes, max(|d| − 8, 0) / 8, and the larger of the
    two, touching (both under 9), in his row, in his column (|dy| or |dx| under 9), the offset / 64.
-2. **Contact, stopped at walls, 23 columns** (`ramvel`, `contact`, `wall`; on top of `rel` +0.018 / +0.026 goriya,
-   +0.014 / +0.020 Gleeok, +0.008 / +0.001 darknut; on top of the Link token +0.005 / −0.005 goriya): the velocity
+2. **Contact, stopped at walls, 23 columns** (`ramvel`, `contact`, `wall`; on top of `rel` +0.017 / +0.023 goriya,
+   +0.014 / +0.020 Gleeok, +0.008 / +0.001 darknut; on top of the Link token +0.005 / +0.003 goriya): the velocity
    from `ObjDir` `$98+i` and the q-speed `$3BC+i` (/ 64 px a frame), the game's touch rule (`ObjType` `$34F+i`,
    `ObjMetastate` `$405+i` 0, `ObjStunTimer` `$3D+i` 0, a shot only in `ObjState` `$AC+i` `$10-$1F`;
    asm:Link_CheckMonsterTouch_NoReset), and for Link standing or walking N S W E: how soon they touch within 32
@@ -350,9 +388,9 @@ action taken's real outcome and on the look-ahead's verdicts for candidates not 
 alone the same network reaches 0.506 / 0.499 (§5), and a veto's second choice is judged on them. The per-entity
 head (hazards per entity and time bin, trained on the hitting slot and frame) is the strongest teacher on the plain
 observation (+0.125 / +0.125 on goriya, from the slot label) but adds nothing once the geometry is given (−0.006 /
-−0.001 with `rel`, −0.004 / −0.004 with `rel` and the Link token, two seeds; on Gleeok and darknut the head with
-every input, 0.748 / 0.657 and 0.850 / 0.769, is level with the plain head on `rel` and the Link token, 0.745 / 0.670
-and 0.844 / 0.778): the lab needs no hit slot or hit frame in its trials.
+−0.001 with `rel`, −0.004 / −0.004 with the whole block and the Link token, two seeds; on Gleeok and darknut the
+head with every input, 0.748 / 0.657 and 0.850 / 0.769, is level with the plain head on `rel` and the Link token,
+0.745 / 0.670 and 0.844 / 0.778): the lab needs no hit slot or hit frame in its trials.
 
 **The cost of a learned veto** (held-out model-alone episodes; the veto refuses as often as the look-ahead finds a
 hit, i.e. at P = R on the model's draws; per 1000 decisions of the model playing alone):
@@ -361,8 +399,9 @@ hit, i.e. at P = R on the model's draws; per 1000 decisions of the model playing
 |---|---|---|---|
 | hits a 1000 decisions (the look-ahead's veto rate) | 31.9 | 15.6 | 12.4 |
 | round 35's guard (`guard-a`) | 15.4 / 16.5 | | |
-| today's shape from scratch (two seeds) | 17.9 / 14.0 | 6.9 / 8.7 | 7.0 / 5.4 |
+| today's shape from the family's checkpoint (`policy`) | 17.3 / 14.6 | 8.6 / 7.0 | 8.3 / 4.1 |
 | trees on the observation | 21.8 / 10.1 | 8.8 / 6.8 | 6.9 / 5.5 |
+| rel + Link token (two seeds) | 25.9 / 6.0 | 10.5 / 5.1 | 9.6 / 2.8 |
 | the recommendation (engine block + Link token) | **26.0 / 5.9** | | |
 
 **The class, as a specification.** `r36-lab` does not merge into `r36-hit` without conflicts (round 35's guard
