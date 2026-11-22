@@ -113,6 +113,9 @@ def main(argv) -> int:
     parser.add_argument('--init', choices=['policy', 'random'], default='policy')
     parser.add_argument('--seed', type=int, default=0)
     parser.add_argument('--pos-weight', type=float, default=1.0, help="weight of a lost candidate in the loss")
+    parser.add_argument('--train-on', choices=['all', 'own', 'taken'], default='all',
+                        help="training labels: every judged candidate; only each decision's own draw; only the "
+                             "draws of the model-alone episodes (plan:1:1: the action taken, its real outcome)")
     parser.add_argument('--scores', type=Path, default=None)
     parser.add_argument('--device', default='cuda')
     args = parser.parse_args(argv)
@@ -132,6 +135,11 @@ def main(argv) -> int:
         rng = np.random.default_rng(args.seed)
         keep = rng.choice(episodes, int(round(len(episodes) * args.train_frac)), replace=False)
         train_c = train_c[np.isin(d['row_episode'][data.c_row[train_c]], keep)]
+    if args.train_on != 'all':
+        keep = data.c_own[train_c]
+        if args.train_on == 'taken':
+            keep &= data.mode_of_row[data.c_row[train_c]] == 1
+        train_c = train_c[keep]
     held_idx = np.flatnonzero(held_c)
 
     use_obs = args.inputs.startswith('obs')
