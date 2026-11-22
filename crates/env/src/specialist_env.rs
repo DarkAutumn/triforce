@@ -95,6 +95,11 @@ pub struct StepInfo {
     /// The step's frames on the item sub-screen (paused; `zelda::Change::menu_frames`).
     pub menu_frames: u32,
     pub interrupt: Option<Interrupt>,
+    /// Hearts the step's action lost, net of what it gained (`zelda::Change::health_lost`; not in the info dict).
+    pub health_lost: f64,
+    /// Monster hits the step saw (`zelda::Observed::hits`: damage dealt, observed, no look-ahead; not in the info
+    /// dict).
+    pub hits: u32,
     pub action: Option<Action>,
     /// This step's reward terms (`rewards`).
     pub rewards: Vec<(&'static str, f64)>,
@@ -832,6 +837,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.session.set_bomb_targets(targets.as_deref());
         let facings = self.objectives.as_ref().map(|gc| gc.recorder_facings(self.session.state()));
         self.session.set_recorder_facings(facings);
+        let dock = self.objectives.as_ref().and_then(|gc| gc.dock_warp(self.session.state()));
+        self.session.set_dock_warp(dock);
         // Round 27: ARROW's facings by the route (N under a Gohma) and the doorways MOVE keeps out of.
         let arrows = self.objectives.as_ref().and_then(|gc| gc.arrow_facings(self.session.state()));
         self.session.set_arrow_facings(arrows);
@@ -1160,6 +1167,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let mut info = self.info(&state);
         info.frames = change.frames;
         info.menu_frames = change.menu_frames;
+        info.health_lost = change.health_lost;
+        info.hits = change.observed.hits() as u32;
         info.interrupt = change.interrupt;
         info.action = Some(action);
         info.rewards = rewards.terms().collect();
@@ -1180,6 +1189,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             interrupt: None,
             action: None,
             rewards: Vec::new(),
+            health_lost: 0.0,
+            hits: 0,
             // full_location: an underworld cellar is a sub-room like a cave (`1:0x7f:cave`), as in the visits.
             room: {
                 let l = state.full_location();

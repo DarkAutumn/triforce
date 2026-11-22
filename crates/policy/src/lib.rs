@@ -11,6 +11,7 @@
 
 pub mod act;
 pub mod kernels;
+pub mod logits;
 pub mod noise;
 
 pub use act::{ActMode, Choose, Low, Rule, Style, Threshold};
@@ -75,7 +76,14 @@ pub struct ModelConfig {
     pub grid_channels: Vec<usize>,
     pub grid_out_dim: usize,
     pub hidden_dim: usize,
+    /// Layers of each tower (`model.py` `MlpExtractor`; absent in a checkpoint: 3).
+    #[serde(default = "default_tower_depth")]
+    pub tower_depth: usize,
     pub obs_spec: BTreeMap<String, KeySpec>,
+}
+
+fn default_tower_depth() -> usize {
+    3
 }
 
 impl ModelConfig {
@@ -308,26 +316,41 @@ impl Conv {
     }
 }
 
+/// `tower_depth` × (linear, LayerNorm, activation): ReLU, and the last Tanh (policy) or ReLU (value).
 struct Tower {
-    layers: [Linear; 3],
-    norms: [Norm; 3],
+    layers: Vec<Linear>,
+    norms: Vec<Norm>,
     last_tanh: bool,
 }
 
 impl Tower {
+    /// The tower on `x`, its output in `a` (`b`: working memory, both `hidden_dim` long).
     fn apply(&self, x: &[f32], a: &mut [f32], b: &mut [f32]) {
-        self.layers[0].apply(x, a);
-        layer_norm(a, &self.norms[0].gamma, &self.norms[0].beta);
-        relu(a);
-        self.layers[1].apply(a, b);
-        layer_norm(b, &self.norms[1].gamma, &self.norms[1].beta);
-        relu(b);
-        self.layers[2].apply(b, a);
-        layer_norm(a, &self.norms[2].gamma, &self.norms[2].beta);
-        if self.last_tanh {
-            tanh(a);
-        } else {
-            relu(a);
+        let depth = self.layers.len();
+        for (i, (layer, norm)) in self.layers.iter().zip(&self.norms).enumerate() {
+            let out: &mut [f32] = match i {
+                0 => {
+                    layer.apply(x, a);
+                    &mut *a
+                }
+                _ if i % 2 == 1 => {
+                    layer.apply(a, b);
+                    &mut *b
+                }
+                _ => {
+                    layer.apply(b, a);
+                    &mut *a
+                }
+            };
+            layer_norm(out, &norm.gamma, &norm.beta);
+            if i + 1 < depth || !self.last_tanh {
+                relu(out);
+            } else {
+                tanh(out);
+            }
+        }
+        if depth % 2 == 0 {
+            a.copy_from_slice(b);
         }
     }
 }
@@ -587,21 +610,18 @@ impl Policy {
             + config.grid_out_dim
             + vector_sizes.iter().sum::<usize>();
         let hidden = config.hidden_dim;
+        let depth = config.tower_depth;
+        if depth == 0 {
+            return err("tower_depth must be at least 1");
+        }
         let tower = |w: &mut Weights, name: &str, last_tanh: bool| -> Result<Tower, PolicyError> {
             let p = format!("mlp_extractor.{name}");
-            Ok(Tower {
-                layers: [
-                    w.linear(&format!("{p}.0"), hidden, features)?,
-                    w.linear(&format!("{p}.3"), hidden, hidden)?,
-                    w.linear(&format!("{p}.6"), hidden, hidden)?,
-                ],
-                norms: [
-                    w.norm(&format!("{p}.1"), hidden)?,
-                    w.norm(&format!("{p}.4"), hidden)?,
-                    w.norm(&format!("{p}.7"), hidden)?,
-                ],
-                last_tanh,
-            })
+            let (mut layers, mut norms) = (Vec::with_capacity(depth), Vec::with_capacity(depth));
+            for i in 0..depth {
+                layers.push(w.linear(&format!("{p}.{}", 3 * i), hidden, if i == 0 { features } else { hidden })?);
+                norms.push(w.norm(&format!("{p}.{}", 3 * i + 1), hidden)?);
+            }
+            Ok(Tower { layers, norms, last_tanh })
         };
         let mut policy_tower = tower(&mut w, "policy_net", true)?;
         let mut value_tower = tower(&mut w, "value_net", false)?;
@@ -1137,6 +1157,45 @@ impl Policy {
         let value = self.towers(input, s);
         self.joint(input, legal_kinds, s, out)?;
         finite_output(value, 0.0)
+    }
+
+    /// The raw head logits of every kind in [`logits::Heads`]' layout (the kind head, then every kind's direction
+    /// row, then every kind's duration row; unmasked) into `out`; returns the value. [`logits::Heads::act`] on them
+    /// is [`Policy::act`] bit for bit (the generic acting path's reference, docs/lab.md).
+    pub fn logits(&self, input: &Input, s: &mut Scratch, out: &mut [f32]) -> Result<f32, PolicyError> {
+        self.check(input)?;
+        let (kinds, dirs, durs) = (self.kinds, self.directions, self.durations);
+        if out.len() != kinds * (1 + dirs + durs) {
+            return err(format!("logits need {} values, got {}", kinds * (1 + dirs + durs), out.len()));
+        }
+        let value = self.towers(input, s);
+        self.kind_head.apply(&s.tower_a, &mut s.logits);
+        out[..kinds].copy_from_slice(&s.logits[..kinds]);
+        self.kind_condition.apply(&s.tower_a, &mut s.condition_base);
+        let dur_base = kinds + kinds * dirs;
+        for kind in 0..kinds {
+            for (c, (b, e)) in s
+                .conditioned
+                .iter_mut()
+                .zip(s.condition_base.iter().zip(self.kind_embedding.row(kind as i64)))
+            {
+                *c = (*b + e).max(0.0);
+            }
+            self.direction_head.apply(&s.conditioned, &mut s.logits);
+            out[kinds + kind * dirs..kinds + (kind + 1) * dirs].copy_from_slice(&s.logits[..dirs]);
+            self.duration_head.apply(&s.conditioned, &mut s.logits);
+            out[dur_base + kind * durs..dur_base + (kind + 1) * durs].copy_from_slice(&s.logits[..durs]);
+        }
+        finite_output(value, 0.0)
+    }
+
+    /// The heads' sizes as [`logits::Heads`].
+    pub fn logit_heads(&self) -> logits::Heads {
+        logits::Heads {
+            kinds: self.kinds,
+            directions: self.directions,
+            durations: self.durations,
+        }
     }
 
     /// The joint log-probs (`joint_log_probs`) from `s.tower_a`.

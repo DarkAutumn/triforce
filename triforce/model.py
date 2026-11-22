@@ -79,12 +79,16 @@ class ModelConfig:
     grid_channels: tuple = (16, 32, 32)
     grid_out_dim: int = 128
     hidden_dim: int = 256
+    # Layers of each tower (MlpExtractor); a checkpoint without it has 3, and 3 isn't written (older code reads it).
+    tower_depth: int = 3
     obs_spec: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         """Plain-data form for checkpoints."""
         result = asdict(self)
         result['grid_channels'] = list(self.grid_channels)
+        if self.tower_depth == 3:
+            del result['tower_depth']
         return result
 
     @staticmethod
@@ -160,20 +164,21 @@ def _masked_head(logits, mask, given, deterministic, noise=None):
 
 
 class MlpExtractor(nn.Module):
-    """Separate policy and value towers (ported from v1)."""
-    def __init__(self, input_size: int, hidden: int):
+    """Separate policy and value towers (ported from v1) of ``depth`` layers each (linear, LayerNorm, ReLU; the policy
+    tower's last activation Tanh)."""
+    def __init__(self, input_size: int, hidden: int, depth: int = 3):
         super().__init__()
         self.output_dim = hidden
-        self.policy_net = nn.Sequential(
-            layer_init(nn.Linear(input_size, hidden)), nn.LayerNorm(hidden), nn.ReLU(),
-            layer_init(nn.Linear(hidden, hidden)), nn.LayerNorm(hidden), nn.ReLU(),
-            layer_init(nn.Linear(hidden, hidden)), nn.LayerNorm(hidden), nn.Tanh(),
-        )
-        self.value_net = nn.Sequential(
-            layer_init(nn.Linear(input_size, hidden)), nn.LayerNorm(hidden), nn.ReLU(),
-            layer_init(nn.Linear(hidden, hidden)), nn.LayerNorm(hidden), nn.ReLU(),
-            layer_init(nn.Linear(hidden, hidden)), nn.LayerNorm(hidden), nn.ReLU(),
-        )
+
+        def tower(last) -> nn.Sequential:
+            layers: list[nn.Module] = []
+            for i in range(depth):
+                layers += [layer_init(nn.Linear(input_size if i == 0 else hidden, hidden)), nn.LayerNorm(hidden),
+                           last() if i == depth - 1 else nn.ReLU()]
+            return nn.Sequential(*layers)
+
+        self.policy_net = tower(nn.Tanh)
+        self.value_net = tower(nn.ReLU)
 
     def forward(self, features):
         """(policy_features, value_features)."""
@@ -241,10 +246,12 @@ class PolicyOutput:
     head_entropy: dict             # name → [B] entropy (0 where the head doesn't apply)
     head_applies: dict             # name → [B] bool
     head_log_prob: dict            # name → [B] log-prob of that head's choice (0 where the head doesn't apply)
+    aux: Optional[dict] = None     # a lab network's auxiliary outputs (``nets.Heads.aux``); None for ZeldaPolicy
 
 
 class ZeldaPolicy(nn.Module):
     """Actor-critic for one specialist.  Same architecture for every specialist; only weights differ."""
+    arch = 'zelda'      # triforce.nets: a checkpoint without model_config['arch'] is this network
 
     def __init__(self, observation_space: Optional[spaces.Dict] = None, config: ModelConfig | dict | None = None):
         super().__init__()
@@ -276,7 +283,7 @@ class ZeldaPolicy(nn.Module):
         features = config.room_embed_dim + self.entity_encoder.output_dim + self.grid_encoder.output_dim + vector_size
         self.feature_dim = features
         hidden = config.hidden_dim
-        self.mlp_extractor = MlpExtractor(features, hidden)
+        self.mlp_extractor = MlpExtractor(features, hidden, config.tower_depth)
 
         self.kind_head = layer_init(nn.Linear(hidden, NUM_KINDS), std=0.01)
         self.kind_condition = layer_init(nn.Linear(hidden, hidden))
@@ -321,6 +328,17 @@ class ZeldaPolicy(nn.Module):
         obs = self._batch(obs)
         _, value_features = self.mlp_extractor(self._features(obs))
         return self.value_head(value_features).view(-1)
+
+    def heads(self, obs, state=None):
+        """(``nets.Heads``, None): the raw logits of every kind's heads and the value, the lab's interface
+        (``triforce.nets``), so the network can also be served (``nets.serve``) like an experimental one."""
+        from .nets.base import Heads  # pylint: disable=import-outside-toplevel,cyclic-import
+        del state
+        obs = self._batch(obs)
+        policy_features, value_features = self.mlp_extractor(self._features(obs))
+        conditioned = torch.relu(self.kind_condition(policy_features).unsqueeze(1) + self.kind_embedding.weight)
+        return Heads(self.kind_head(policy_features), self.direction_head(conditioned),
+                     self.duration_head(conditioned), self.value_head(value_features).view(-1)), None
 
     # ------------------------------------------------------------------ policy
 

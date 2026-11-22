@@ -110,6 +110,9 @@ pub struct Session<N: Nes> {
     /// (`crate::objectives::GameCompletion::recorder_facings`: the whirlwind's count, the pond, a Digdogger fought);
     /// None: the game state's alone ([`crate::actions::recorder_wanted`]).  The env sets it every step.
     recorder_facings: Option<u8>,
+    /// The level of the dock warp the route plays in this room (round 36, `crate::objectives::GameCompletion::dock_warp`;
+    /// None: none), which the engine plays: see [`dock_warp_mask`]. The env sets it every step.
+    dock_warp: Option<u8>,
     /// ARROW only facing these ways ([`Direction::value`] bits), round 27: the route's rule
     /// (`crate::objectives::GameCompletion::arrow_facings`: N in Gohma's room, whose eye an arrow reaches only from
     /// below); None: every way the game allows.  The env sets it every step.
@@ -150,6 +153,7 @@ impl<N: Nes> Session<N> {
             vetoed_wraps: Vec::new(),
             bomb_targets: None,
             recorder_facings: None,
+            dock_warp: None,
             arrow_facings: None,
             candle_facings: None,
             vetoed_doorways: 0,
@@ -299,6 +303,16 @@ impl<N: Nes> Session<N> {
             return;
         }
         self.bomb_targets = targets.map(<[_]>::to_vec);
+        self.refresh_mask();
+    }
+
+    /// The dock warp the route plays here (round 36; None: none); the mask is recomputed when it changes.
+    pub fn set_dock_warp(&mut self, level: Option<u8>) {
+        if self.dock_warp == level {
+            return;
+        }
+        self.dock_warp = level;
+        self.executor.dock_warp = level;
         self.refresh_mask();
     }
 
@@ -655,8 +669,65 @@ impl<N: Nes> Session<N> {
                 }
             }
         }
+        if let Some(level) = self.dock_warp
+            && let Some(only) = dock_warp_mask(state, level, self.clips_effective())
+        {
+            mask = only;
+        }
         mask
     }
+}
+
+/// The mask of a dock warp (round 36, docs/routes/d3first.md "The wrong warps"), played by the engine once Link
+/// reaches it, while its whirlwind is still to be called (`crate::whirlwind::Plan::Play`); None elsewhere (the mask
+/// as it is). On the land below the dock's row W of the dock, CLIP N into the water only (with clips on:
+/// [`clips::dock_clip_target`]); in the water on the row, RECORDER only (the executor plays every play the
+/// whirlwind's index needs and waits for the pickup: `Executor::run_dock_warp`); on the dock below its trigger after
+/// the raft's ride down, MOVE S only (any other first step puts Link on the trigger, and the raft takes him back up:
+/// asm:Dock_Update). Two of them give way to what would otherwise get Link hit (round 36, the dock warps with the
+/// monsters live, docs/routes/d3first-walks-c.md §3): on the dock, SWORD S instead of the step off while a monster
+/// stands on the land below it (its touch there knocks Link back onto the dock's trigger and the raft takes him up;
+/// waiting lets it reach him on the dock), and on the water spot WAIT instead of the plays while a shot is in the
+/// air (a Zora's fireball or an Octorok's rock: hit during the plays, he is knocked off the whirlwind's row and it
+/// goes by, `Plan::Missed`, none again until the room is entered again). The clip is not held back: waiting on the
+/// land beside an Octorok gets him hit there.
+fn dock_warp_mask(state: &GameView, level: u8, clips_on: bool) -> Option<ActionMask> {
+    use crate::whirlwind::{Plan, plan};
+    if state.level() != 0 || !matches!(plan(state, level), Plan::Play { .. }) {
+        return None;
+    }
+    let (dock_x, row) = state.room().dock()?;
+    let (x, y) = (state.link.position.x, state.link.position.y);
+    let shot_out = !state.projectiles.is_empty();
+    let mut only = ActionMask::default();
+    if clips::on_dock_spot(state) {
+        if !crate::actions::recorder_playable(state) {
+            return None;
+        }
+        if shot_out {
+            only.allow(ActionKind::Wait, None);
+        } else {
+            only.allow(ActionKind::Recorder, None);
+        }
+    } else if clips_on && clips::dock_clip_target(state).is_some() {
+        only.allow(ActionKind::Clip, Some(Direction::N));
+    } else if x == dock_x && (row + 1..row + 8).contains(&y) {
+        // The land tile the step off the dock ends on: a monster within a tile and a half of it touches Link there.
+        let below = (dock_x, row + 16);
+        let blocked = state.enemies.iter().any(|e| {
+            e.id != crate::enums::enemy::ZORA
+                && (e.position.x - below.0).abs() < 24
+                && (e.position.y - below.1).abs() < 24
+        });
+        if blocked {
+            only.allow(ActionKind::Sword, Some(Direction::S));
+        } else {
+            only.allow(ActionKind::Move, Some(Direction::S));
+        }
+    } else {
+        return None;
+    }
+    Some(only)
 }
 
 /// Link stands on an overworld cave or dungeon mouth (the entrance tile is right above him).
