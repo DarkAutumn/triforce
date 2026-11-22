@@ -974,6 +974,24 @@ minutes on the Rust actor against 63-64 for the served HitNets):** 99.2% success
 room visit. A − teacher: success +0.008 ± 0.014, hearts +0.025 ± 0.079, hits +0.042 ± 0.099 an episode; A − D:
 success +0.017 ± 0.017, hearts +0.000 ± 0.089, hits +0.058 ± 0.108, decisions +0.2 ± 1.8.
 
+**Replays to watch** (the owner's goal is combat that looks skilled, not lucky): 10 runs each of the `d7` segment
+from `d3first_7_79s_0` to route step 194, seeds 0-9, arm D for goriya@d3first and today's team otherwise, against
+the teacher (today's team) on the same seeds: `target/r36obs/replays-d/` (2 of 10 reach the end) and
+`target/r36obs/replays-teacher/` (4 of 10), `<seed>-<ending>.tfreplay` (`tf replay info|verify FILE`; untracked):
+
+```
+triforce eval-chain --route d3first --from d3first_7_79s_0 --stop-at step:194 --runs 10 --first-seed 0 \
+    --parallel 10 [--checkpoint goriya@d3first=models/r36obs-d/r36obs-d-s36] --replays target/r36obs/replays-X
+```
+
+**Closing the head's gap (arm P, running).** Before concluding that the head does not help play, a head that reads
+hits at the screen's level: HitNet with `feed`, its trunk and hit tower first trained on the 2.1 million recorded
+goriya decisions (`r36_hit_bench.py hitnet+feed --family goriya-all --seed 0 --save
+r36obs-pre/hitnet-feed-goriya-all`: **0.886 / 0.857**, the bench's best), then the same reinforcement recipe with
+twice the look-ahead labels a decision (`--load models/r36obs-pre/hitnet-feed-goriya-all --aux hit=hit:0.5
+--try-others 8:0.5`, run id `r36obs-p-s36`). Its held-out precision in the run and its yardstick against the
+teacher, A and D are the next numbers of this section.
+
 **No arm takes fewer hits than the teacher or than today's shape**: A, C and D are level with each other and with
 the teacher within one standard error, and all are far from the planner (a third of the teacher's hits). D is
 faster than C (−8.2 ± 2.4 decisions an episode) and level with A. A head that reads hits at 0.46 is too weak to
