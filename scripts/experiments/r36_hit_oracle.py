@@ -112,6 +112,7 @@ def main(argv) -> int:
     parser.add_argument('--horizon', type=int, default=0)
     parser.add_argument('--init', choices=['policy', 'random'], default='policy')
     parser.add_argument('--seed', type=int, default=0)
+    parser.add_argument('--pos-weight', type=float, default=1.0, help="weight of a lost candidate in the loss")
     parser.add_argument('--scores', type=Path, default=None)
     parser.add_argument('--device', default='cuda')
     args = parser.parse_args(argv)
@@ -203,7 +204,8 @@ def main(argv) -> int:
         total = 0.0
         for i in range(0, len(order), args.batch):
             idx = order[i:i + args.batch]
-            loss = F.binary_cross_entropy_with_logits(logits_of(idx), y_dev[idx])
+            loss = F.binary_cross_entropy_with_logits(logits_of(idx), y_dev[idx],
+                                                      pos_weight=torch.tensor(args.pos_weight, device=device))
             optimizer.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
