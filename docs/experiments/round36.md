@@ -361,13 +361,14 @@ in the job queue of which 109 waiting; with the first collection 2,059,552 decis
 |---|---|---|---|---|
 | rel + ramvel + contact + wall + Link token | 0.836 / 0.783 | 0.859 / 0.818 | 0.875 / 0.836 | **0.887 / 0.851** |
 | rel + ramvel + contact + wall | 0.807 / 0.751 | 0.841 / 0.797 | 0.857 / 0.812 | 0.870 / 0.828 |
-| Link token, 3 layers (the observation alone) | 0.732 / 0.663 | 0.838 / 0.795 | 0.864 / 0.828 | (running at the end) |
+| Link token, 3 layers (the observation alone) | 0.732 / 0.663 | 0.838 / 0.795 | 0.864 / 0.828 | 0.879 / 0.842 |
 | base (today's shape) | 0.579 / 0.485 | 0.652 / 0.566 | 0.706 / 0.638 | 0.747 / 0.696 |
 
 More data still pays at 2 million decisions but less each doubling for the recommended candidate (+0.023 / +0.035,
 +0.016 / +0.018, +0.012 / +0.015): it is near its flat part. Today's shape gains +0.04-0.07 a doubling and at 2
 million is below the recommendation at 212 thousand: data substitutes for the representation slowly. The Link token
-alone needs data (0.732 / 0.663 at 10%, level with the engine block from 50% on); the engine's columns make the
+alone needs data (0.732 / 0.663 at 10%; from 50% on above the engine block in today's shape and 0.01 below the
+recommendation); the engine's columns make the
 network data-efficient, which is what a reinforcement run's early labels need.
 
 ### 8. What it means for the program: the input block and the shape for the first reinforcement runs with a hit head
