@@ -145,13 +145,13 @@ been retrained on the corrected order):
 - **`d2first` gets the same bomb rules later** (the owner: "d2-first is also in-scope for bomb rules for when we go
   back and work on that single-model. Don't waste time on d2 first until we've completed this work on d3-first,
   entirely."): the rules are route-level switches, off for `d2first` until then.
-- [ ] **Two route changes from the owner's watching (Nov 22):** (2:0x5e crossed landed with 2.0.0.6; 0x2d's cave,
-  confirmed by the owner, is on branch `r38-2d`, to land as 2.0.0.7) "Drop the fight with the
+- [x] **Two route changes from the owner's watching (Nov 22)** (done: 2:0x5e crossed, landed with 2.0.0.6;
+  0:0x2d's cave dropped in 2.0.0.7, round38.md "0x2d dropped"): "Drop the fight with the
   goriyas in d2 0x5e, that's only for d2 first. (It's high bomb chances on start of a d2 run, but needless
   heart/time wasting in the d3 first route). Overworld: drop the bomb for rupees in 0xd2, keep the armos rupees in
   3d (losing too many hearts in that d2 fight, and it's redundant with 0x3d)... we may have to cheat rupees more,
   but that 1 30 secret + the 100 secret + drops is the intended route." So on `d3first` 2:0x5e is crossed, and the
-  bomb-wall cave of 0:0x2d (the lead's reading of "0xd2": to confirm with the owner) is left out; the purse is then
+  bomb-wall cave of 0:0x2d (the owner confirmed: "0x2d is indeed what I meant") is left out; the purse is then
   10 + 30 + 100 and drops against the meat and the arrows, with the shortfall cheated and counted.
 - **An input to try, the owner's idea (Nov 22): a shooter's threat lane.** "maybe a projectile-using enemy with no
   current projectile always has a 'danger zone' in front of them unless their projectile is in air... at which
@@ -176,10 +176,13 @@ been retrained on the corrected order):
   before going north. While these aren't run killers or anything, they are unaesthetic to watch [...] you could
   create an 'aimless walk' score, where there are no enemies and all link has to do is go to the cave, door,
   heart, triforce, etc (and isn't being actively pushed to an item... walking towards a heart that disappears
-  shouldn't count). Some amount of missed steps is totally fine"). A score first: in a room with no monster that
-  can hurt him and a fixed goal, the frames Link takes beyond the shortest walk to it (the objective's own path),
-  a room visit and a run, in the yardstick and the chain records; then training against it (less important than
-  combat: the owner). The opening screen and 8:0x4c are the two cases to tone down.
+  shouldn't count). Some amount of missed steps is totally fine"). **The score is built and measured** (round38.md
+  "Aimless walking": `aimless_frames` and its companions in every chain room record, visit, rollout, bench and
+  room-stats; `penalty-aimless`, default off). Both rooms are confident loops that only sampling breaks (golden
+  replay: 457 and 1,282 aimless frames; today's medians 493 and 3,723 a visit, 0x4c 7% stuck). Act mode alone:
+  `relax:4` trims the opening about 14%, nothing helps 0x4c. Next: the first training experiment written there
+  (`ow-start` and `pols-voice` fine-tuned with `penalty-aimless` 0.002 and 0.005 a frame against 0); below combat
+  (the owner).
 - [ ] **Later, the owner's stated goal:** a win without a cheated bomb. Drops only; the walls' shortfall is counted
   until the bomb economy closes it (old backlog "A win without a cheated bomb").
 
