@@ -313,12 +313,17 @@ What moves goriya:
 - **Capacity is not the bottleneck**: towers 2x / 4x wide +0.004 / +0.017 and +0.022 / +0.045, 6 layers +0.005 /
   +0.013 on the observation; 2x on `rel` +0.014 / +0.013. The action as an input (a critic's shape) −0.01 / −0.03; a
   relational block (pairs pooled by max and sum) −0.02 / −0.03 on the observation, −0.01 / +0.01 on `rel`.
+- **Longer training does not change the order**: today's network from the checkpoint at 60 epochs 0.730 / 0.665 (the
+  first agent's 0.729 / 0.663), still below every candidate with `rel` or the Link token at 10; the two best at 30
+  epochs 0.863 / 0.804 and 0.862 / 0.812, as at 10: they reach their number by epoch 9-12 and then only overfit (the
+  held-out log loss 0.065-0.068 at 10 epochs, 0.094-0.096 at 30).
 
 **Boss-gleeok and darknut** (two seeds each, mean and the two values):
 
 | | boss-gleeok planner / model draws | darknut planner / model draws |
 |---|---|---|
-| rel + Link token | **0.745** (0.747 / 0.743) / **0.670** (0.674 / 0.666) | **0.844** (0.845 / 0.843) / **0.778** (0.787 / 0.769) |
+| rel + ramvel + contact + wall + Link token | **0.770** (0.771 / 0.768) / **0.678** (0.668 / 0.688) | **0.852** (0.855 / 0.848) / **0.778** (0.778 / 0.778) |
+| rel + Link token | 0.745 (0.747 / 0.743) / 0.670 (0.674 / 0.666) | 0.844 (0.845 / 0.843) / 0.778 (0.787 / 0.769) |
 | rel + ramvel + contact + wall + Link token + per-entity head | 0.748 (0.742 / 0.754) / 0.657 (0.654 / 0.660) | 0.850 (0.851 / 0.849) / 0.769 (0.772 / 0.766) |
 | rel + ramvel + contact + wall | 0.724 (0.719 / 0.729) / 0.643 (0.642 / 0.644) | 0.808 (0.811 / 0.805) / 0.731 (0.731 / 0.731) |
 | rel | 0.710 (0.700 / 0.720) / 0.623 (0.624 / 0.622) | 0.800 (0.801 / 0.799) / 0.730 (0.725 / 0.734) |
@@ -330,8 +335,9 @@ What moves goriya:
 | per-entity head (the observation alone) | 0.555 (0.547 / 0.563) / 0.470 (0.451 / 0.489) | 0.743 (0.744 / 0.742) / 0.668 (0.673 / 0.664) |
 | base (today's shape from scratch) | 0.508 (0.528 / 0.489) / 0.442 (0.455 / 0.429) | 0.643 (0.645 / 0.640) / 0.564 (0.567 / 0.561) |
 
-- **The ranking holds**: `rel` with the Link token is the best or level with the best in all three families; `rel`
-  alone is the largest single step; the per-entity head never adds once the geometry is given.
+- **The ranking holds**: goriya's best (the whole block with the Link token) is the best in all three families; `rel`
+  alone is the largest single step; the extrapolation adds most on Gleeok (+0.025 / +0.008 over `rel` with the Link
+  token), nothing on darknut; the per-entity head never adds once the geometry is given.
 - **Unlike goriya, today's shape needs the policy's weights** on Gleeok and darknut (from scratch it is 0.10-0.15
   worse; on goriya the two are level, as the first agent found), but with `rel` the checkpoint's weights no longer
   help (Gleeok level, darknut −0.04): a new input block starts better from scratch.
@@ -352,9 +358,10 @@ What moves goriya:
 **The recommendation.** Give the policy the engine's Link-relative danger block per entity (observation schema 7)
 and let Link attend to the entities as a token (no mean pool); put the hit head on its own tower over the same body,
 one logit per joint action, its stopped probabilities an input of the policy tower (the lab's `hithead` wiring). On
-the bench this is `base+rel+ramvel+contact+wall+linktok2`: 914,796 parameters, P = R 0.866 / 0.814 on goriya (two
-seeds within 0.004), against 0.661 / 0.562 for today's shape, 0.763 / 0.683 for the trees and 0.595 / 0.482 for
-round 35's guard.
+the bench this is `base+rel+ramvel+contact+wall+linktok2`: 914,796 parameters, P = R (planner's / model's draws, two
+seeds) 0.866 / 0.814 on goriya, 0.770 / 0.678 on Gleeok, 0.852 / 0.778 on darknut, against today's network from
+the family's checkpoint 0.659 / 0.542, 0.653 / 0.552, 0.728 / 0.670, the trees 0.763 / 0.683, 0.664 / 0.567, 0.646
+/ 0.557, and round 35's guard 0.595 / 0.482 (goriya).
 
 **From the engine: new per-entity columns** (computed each step from RAM; listed in the order of measured gain, slot
 i of the observation being object slot i + 1; Gleeok's heads and the treasure slot from the positions the observation
@@ -365,9 +372,10 @@ already uses):
    asm:Obj_GetMiddle), the gap on each axis before the touch test passes, max(|d| − 8, 0) / 8, and the larger of the
    two, touching (both under 9), in his row, in his column (|dy| or |dx| under 9), the offset / 64.
 2. **Contact, stopped at walls, 23 columns** (`ramvel`, `contact`, `wall`; on top of `rel` +0.017 / +0.023 goriya,
-   +0.014 / +0.020 Gleeok, +0.008 / +0.001 darknut; on top of the Link token +0.005 / +0.003 goriya): the velocity
-   from `ObjDir` `$98+i` and the q-speed `$3BC+i` (/ 64 px a frame), the game's touch rule (`ObjType` `$34F+i`,
-   `ObjMetastate` `$405+i` 0, `ObjStunTimer` `$3D+i` 0, a shot only in `ObjState` `$AC+i` `$10-$1F`;
+   +0.014 / +0.020 Gleeok, +0.008 / +0.001 darknut; on top of the Link token +0.005 / +0.003 goriya, +0.025 /
+   +0.008 Gleeok, +0.008 / 0.000 darknut): the velocity from `ObjDir` `$98+i` and the q-speed `$3BC+i` (/ 64 px a
+   frame), the game's touch rule (`ObjType` `$34F+i`, `ObjMetastate` `$405+i` 0, `ObjStunTimer` `$3D+i` 0, a shot
+   only in `ObjState` `$AC+i` `$10-$1F`;
    asm:Link_CheckMonsterTouch_NoReset), and for Link standing or walking N S W E: how soon they touch within 32
    frames ((33 − t) / 33) and how close they come (gap / 32), once in straight lines and once stopped at walls (the
    tile grid's walkable classes under Link's lower half; walking monsters likewise, shots and fliers not).
@@ -402,7 +410,7 @@ hit, i.e. at P = R on the model's draws; per 1000 decisions of the model playing
 | today's shape from the family's checkpoint (`policy`) | 17.3 / 14.6 | 8.6 / 7.0 | 8.3 / 4.1 |
 | trees on the observation | 21.8 / 10.1 | 8.8 / 6.8 | 6.9 / 5.5 |
 | rel + Link token (two seeds) | 25.9 / 6.0 | 10.5 / 5.1 | 9.6 / 2.8 |
-| the recommendation (engine block + Link token) | **26.0 / 5.9** | | |
+| the recommendation (engine block + Link token, two seeds) | **26.0 / 5.9** | **10.6 / 5.0** | **9.6 / 2.8** |
 
 **The class, as a specification.** `r36-lab` does not merge into `r36-hit` without conflicts (round 35's guard
 attachment against the lab's external policies, in `triforce/runner.py` and `crates/triforce-py/src/envpool.rs`), so
