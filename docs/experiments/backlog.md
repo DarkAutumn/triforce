@@ -269,7 +269,12 @@ been retrained on the corrected order):
   demos of the line (`train --demos`) or a path cost off the Peahats' reach. Find the row and the line in the
   emulator first (walk it, count hits over seeds); measure 0x1f's hits and hearts lost a visit before/after. A
   route change: ow-tektite and ow-peahat trained on it (the fresh generation, or `d3first`-only continuations
-  measured on the leg).
+  measured on the leg). **Built (round 40, branch `r40-peahat`; round40.md "0x1e's row and 0x1f's line"):** the row
+  is Y $5D (tile row 4; `d3first`'s 0x1e E `span: [4, 4]`, 0x1f's strip cost dropped, `d3first_0_1fw_*` rebuilt);
+  E held from 0x1f's first frame to X $80, then N: no hit in 500. But one frame late is 0.71 hits, and the executor
+  spends a no-button frame after every action: open, the lead's call before the generation trains: a macro for the
+  line, or no decision frame between MOVEs in one direction; without one, no demos of it (they would teach a line hit
+  in 85% of runs).
 - [ ] **Later, the owner's stated goal:** a win without a cheated bomb. Drops only; the walls' shortfall is counted
   until the bomb economy closes it (old backlog "A win without a cheated bomb").
 

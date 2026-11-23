@@ -108,6 +108,7 @@ block reward, enemy positions as distance and direction). They are listed where 
 | Nov 21 | The corrected `d3first` order with wrong warps ("it's what I told you, but it's wrong") | Owner | Worked: 2.0.0.5, golden 3/3 | r36 |
 | Nov 22 | Cross 2:0x5e on `d3first`; drop the 0:0x2d rupee cave | Owner (from replays) | Worked: 2.0.0.6, 2.0.0.7 | r37, r38 |
 | Nov 23 | Moldorm passed through; take 9:0x56's key instead | Joint (agents' key ledger showed the key only matters in D9; owner's call) | Open (round 39) | bl |
+| Nov 23 | Leave 0:0x1e E on the row where Link's head meets the rocks; cross 0x1f E and N only, missing the Peahats | Owner (agents found the row, Y $5D, measured the line and built `d3first`'s span) | Modified: no hit in 500 when E is held from 0x1f's first frame, but one frame late 0.71 hits; the env's decision frame after every action makes it unplayable for a network as is (a macro or no decision frame between MOVEs is the lead's call); the row and the strip are in `d3first` | r40 "0x1e's row" |
 
 ## Speedrun tricks: clips, wraps, warps
 

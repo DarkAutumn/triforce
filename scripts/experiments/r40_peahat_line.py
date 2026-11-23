@@ -20,11 +20,12 @@ runs) or, with ``--seeds N``, N fresh draws a state; prints the rule per entry r
 ``trace``: one clean crossing frame by frame (Link and the Peahats) into OUT.txt.
 ``demos``: demonstration rows (``triforce.demos``) for ``train --demos`` (ow-peahat): the rule as env actions
 (``MOVE N`` to the strip, ``MOVE E`` to X $80, ``MOVE N``) from ``d3first_0_1fw_0..2`` over seeds 1000..; the
-decisions of runs that leave N without losing health are kept.
+decisions of runs that leave N without losing health are kept.  Not for training as the executor stands: the line has
+a one-frame margin and every action ends with a no-button frame, so 45 of 300 rule runs were clean (round40.md "The
+margin is one frame"); it is right once MOVEs in one direction play without that frame.
 """
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
