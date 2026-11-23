@@ -4,6 +4,7 @@ crosses 0:0x1f W -> N by holding E along that row to X $80 and N through the wal
 
     python scripts/experiments/r40_peahat_line.py rows [--seeds 500]
     python scripts/experiments/r40_peahat_line.py states DIR... [--chain CHAIN.jsonl] [--out OUT.json]
+    TRIFORCE_HOLD_MOVES=same|all python scripts/experiments/r40_peahat_line.py envline DIR... [--out OUT.json]
     python scripts/experiments/r40_peahat_line.py back [--seeds 300]
     python scripts/experiments/r40_peahat_line.py trace OUT.txt [--seed 0]
     python scripts/experiments/r40_peahat_line.py demos OUT.npz [--runs 200]

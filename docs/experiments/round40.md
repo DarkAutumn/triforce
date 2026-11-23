@@ -149,3 +149,66 @@ these comes first:
 Without either, ow-peahat learns 0x1f from the row with the objective's line as its target and dodges as today
 (0.49 hits a visit), and the measurement to make after the fresh generation trains is step 112's hits a visit on the
 chain `after Dungeon 2` against 0.489 here.
+
+### The closing no-button frame (the lead's follow-up)
+
+**Where and why.** `zelda::executor::Executor::execute` plays every action (MOVE, WAIT, the attacks, the items,
+CLIP), then `skip_uncontrollable`: frames with no buttons through scrolls, cave entries, stuns and level
+transitions, and then **one more frame with no buttons** before the next decision. That last frame is the owner's
+v2 Python `skip_uncontrollable_states` (`triforce/zelda_cooldown_handler.py`, commit 8c3f585f: "obs, _, _, info =
+self.act_for(self.none_action, 1)"), ported to Rust as it was; no reason is written down. What it does in the game:
+A and B are read as new presses (the sword, the items need the button up a frame before it goes down again), so a
+release frame matters after an attack; directions are read as held, so after a MOVE the frame does nothing but stop
+Link for a frame. It is not grid alignment (Link keeps walking to the grid while a perpendicular direction is held)
+and not the turn's latch.
+
+**What it costs, the 2.0.0.13 win** (`corpus/replays/single-run-d3first-2.0.0.13-55-networks.tfreplay`, 159,769
+frames, 7,378 network decisions; read from the replay's per-frame input stream): **2,851 frames are a single frame
+of no buttons between two frames holding the same direction** (Link stands still only because of it), **1.78% of
+the run** (1.97% of the frames after the first decision), 47.5 seconds; the decision stream has 3,025 MOVEs followed
+by a MOVE in the same direction (the rest end in a scroll or a wall). Another 2,130 such frames sit between two
+different directions (a turn) and 598 between a direction and an A/B press.
+
+**The switch** (`zelda::executor::HoldMoves`, commit 913dd4af; off by default):
+- `Off`: as today; every action closes with the frame.
+- `Same`: a MOVE leaves the frame owed; the next action plays it first unless it is a MOVE in the same direction,
+  which walks on without it. A turn and every non-MOVE action still get it.
+- `All`: no MOVE closes with it (attacks, items, WAIT, CLIP still do).
+- Set by `$TRIFORCE_HOLD_MOVES` (`same` or `1`, `all`) for every session a process makes, or
+  `Session::set_hold_moves`; a chain's META `chain` records `hold_moves` when it is on. With it off nothing changes
+  (`skip_uncontrollable(.., close: true)` is the old code path); `crates/zelda/tests/hold_moves.rs` plays MOVE E 8,
+  MOVE E 8, WAIT 4 from 0x1f's entry: Off 9/9/5 frames, Same 8/8/6, All 8/8/5, Link at the same X; MOVE E then
+  MOVE N: Off 9/5, Same 8/5, All 8/4.
+
+**What else changes with it on:**
+- A MOVE's `frames` is one less; under `Same` the owed frame is counted in the next action's `frames` (not its
+  `control_frames`); the session's total frames are the run's.
+- The observation after a MOVE is taken one frame earlier (before the frame, not after): Link stands where he
+  stood, the monsters are a frame behind. The network decides on a frame-earlier picture.
+- Pushing (blocks, gravestones, the Armos): the game counts held frames; today each closing frame restarts the
+  count between MOVEs, on it carries across consecutive MOVEs, so a push can finish in fewer decisions.
+- After a MOVE, an attack (All) or the dock warp's RECORDER (All) starts one frame earlier: the dock warp's plays
+  were found by search at today's timing and must be checked (post-d5's 0x55 and post-d7's 0x3f).
+- Unchanged: `menu_frames` (attacks and items only), the MOVE's stall counter (two still frames inside one MOVE),
+  the act modes' `relax:N`/`escape:N` (they count decisions), `stuck`, `linger`, `no_damage_max` (steps). Per-frame
+  reward terms (`penalty-aimless`) see a few frames fewer.
+- A snapshot keeps no owed frame (`Session::restore` clears it): a run resumed from a snapshot under `Same` starts
+  without it. Foresight trials keep it (`SessionCheckpoint`), so `plan`/`guard` stay exact.
+
+**For the 0x1f line, `Same` is not enough:** the line turns from E to N at X $80, and under `Same` that turn still
+plays the owed frame, so the env-action line is still a frame late. `All` removes it.
+
+**Recommendation (before measurement):** `All` for the fresh generation, for everything, not a 0x1f macro: the
+frame after a MOVE serves no input purpose, it costs 1.8% of a winning run in straight walking alone (more with the
+turns), and the same frame decides the 0x1f race; a macro would fix one room. Kept: the frame after attacks and
+items (A/B must be released). To check before the generation trains, with today's team as measurement only: the
+two dock warps, the block pushes and clips, and whether today's networks break (they were trained with the frame).
+
+**Not yet run (waits for the lead's review):** the measurements, all from the worktree, each its own job:
+1. off identity (`d3first` post-d7 and `d2first` post-d4, 200 runs, seeds 0-199): this branch against main
+   (`triforce-r40-peahat-base`, at main 23412d57), run for run.
+2. `TRIFORCE_HOLD_MOVES=same` and `=all`, `d3first` post-d7 (`--from 0_42c_0 --stop-at 6:0x79`, the walk with the
+   wrap, the hearts, the 0x3f dock warp and the magic sword), 200 runs paired with 1's off run: frames to each step,
+   success, hits.
+3. `r40_peahat_line.py envline target/r40-peahat/harvest` under off, `same` and `all`: the env-action line on the 1000
+   harvested 0x1f states (hits, frames).
