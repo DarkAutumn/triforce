@@ -364,9 +364,9 @@ A, B after B, Start after Start, Select after Select); never after a MOVE (direc
 after an attack or an item only where the next action presses that same button while it is still down. In today's
 executor that never happens by itself: every attack and item ends with frames of no buttons while its animation,
 freeze or sub-screen settles (`run_attack`, `play_recorder`, `select_item`), so the closing frame was never the release.
-The cut-over plays: no closing frame after any action; at an action's start the executor reads `ButtonsDown`, and if
-its first press is a latched button the game holds, one frame of no buttons comes first. WAIT 4 is 4 frames, a CLIP
-ends where its sequence ends.
+The cut-over plays (v2, `r40-noclose` @ c44da789): no closing frame after a MOVE; every other action keeps it (the
+docks need it after a WAIT, measured below); at an action's start the executor reads `ButtonsDown`, and if its first
+press is a latched button the game holds, one frame of no buttons comes first.
 
 **Proved on the emulator** (tests on `r40-noclose`, `crates/zelda/tests/release_frame.rs`; the same on `r40-peahat`'s
 `hold_moves.rs` against today's executor):
@@ -412,3 +412,33 @@ step cap 48 for the shorter WAITs).
 | entry states, harvested states, curriculum tracks | states (the tracks are `.state` files a decision apart): unaffected; a rebuild would differ in its frames |
 | corpus replays (`tf replay verify`) | input streams per frame: unaffected; a new recording differs |
 | `gain_control` (a load's first decision) | kept with its frame: start states begin where they did |
+
+**Measured, today's team (2.0.0.13 networks), 200 runs a chain, seeds 0-199, paired with the closing frame kept
+(`off`); losses are the rooms the failed runs ended in.** post-d7 is `--from 0_42c_0 --stop-at 6:0x79`, post-d5
+`--from 0_0bc_0 --stop-at 7:0x79`; post-d5 changed with 2.0.0.14's whirlwind macro (0x0b), so its last two rows are
+paired with `off` on the merged code (91.0%, `post-d5-off-macro`), the others with `off` before it (84.5%).
+
+| rule | post-d7 | its losses | post-d5 | its losses |
+|---|---|---|---|---|
+| off (today) | 99.0% | 0x3f 2 | 84.5% | 0x55 14, 0x1b 7, 0x34 4 |
+| same | 2.0% (-97.0 ± 1.4) | 0x21 194 | not run | |
+| all | 2.0% (-97.0 ± 1.2) | 0x21 193 | 61.5% (-23.0 ± 4.1) | 5:0x65 31, 5:0x64 27, 0x55 5 |
+| all + the stairs' frame | 97.5% (-1.5 ± 1.3) | 0x3f 4 | not run | |
+| release (+ stairs, shove) | 22.0% (-77.0 ± 3.1) | 0x3f 156 | 49.5% (-35.0 ± 4.2) | 0x55 33, 5:0x6x 61 |
+| release + a CLIP's frame | 20.5% (-78.5 ± 2.9) | 0x3f 159 | 49.5% (-35.0 ± 4.2) | 0x55 34, 5:0x6x 61 |
+| cut-over v1 (release + CLIP; macro on) | 21.5% (-77.5 ± 3.0) | 0x3f 157 | 70.0% (-21.0 ± 3.7) | 0x55 51, 0x45 5 |
+| **cut-over v2 (frame kept after all but a MOVE; macro on)** | **98.0% (-1.0 ± 1.2)** | 0x3f 3 | **87.5% (-3.5 ± 3.0)** | 0x34 9, 0x55 8, 0x45 7 |
+
+Cut-over v2 against `off`: post-d7 hearts on arrival +0.08 ± 0.16 and 182 ± 55 frames shorter (-3.1%); post-d5
+(`triforce stats compare`) hearts lost a run -0.16 ± 0.17, 0x42 reached 263 ± 84 frames sooner (-4.4 s). The 0x1f line
+as env actions on the 1000 harvested 0x1f entries: `off` 1.000 hits a crossing (1000 of 1000, 247 frames), `same`
+1.000, `all` and `release` 0 hits in 1000 (205 frames); v2 plays MOVEs as `all` does.
+
+**Engine against network.** The engine was wrong at the new timing in three places, all fixed on `r40-noclose` before
+anything trains: 0x21's gravestone stairs (a frame of no buttons when a MOVE stops on them); the docks' raft landings
+at 0x55 and 0x3f (a WAIT cut short by the landing, then MOVE N on the next frame, sails the raft back to 0x45 or 0x2f:
+seed 5 at 0x55 shows WAIT at frame 1104, MOVE N at 1106 under `release` and at 1107 under `all`; v2 keeps the frame
+after every action but a MOVE, and the losses go from 159 to 3 and 51 to 8); and a MOVE started in Link's shove (its
+frames now neither count nor stall). The CLIP's frame was a wrong first guess (with it alone 0x3f still lost 159).
+Today's networks, not trained for the timing, lose 0x0b: they walk back into Level 5 before the whirlwind (`all`:
+5:0x64/0x65/0x66 lost 62 runs); with 2.0.0.14's whirlwind macro that loss is gone (v1 and v2 lose no run in Level 5).
