@@ -81,6 +81,13 @@ MODEL_ACT = 'model'
 MAIN_ROUTE = 'd3first'
 
 
+def hold_moves_mode() -> str:
+    """The executor's `HoldMoves` this process plays with (``$TRIFORCE_HOLD_MOVES``, read once by the Rust side:
+    ``same`` or ``1`` -> ``same``, ``all``, anything else ``off``): a chain's META and a training's run.json record
+    it, so no run's timing hangs on an unrecorded variable (round 40, a measurement switch)."""
+    return {'1': 'same', 'same': 'same', 'all': 'all'}.get(os.environ.get('TRIFORCE_HOLD_MOVES', ''), 'off')
+
+
 def parse_act(text: str, allow_model: bool = False) -> str:
     """The canonical spelling of act mode ``text`` (``_native.act_mode``; ``model`` too with ``allow_model``);
     raises ValueError for anything else."""

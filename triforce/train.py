@@ -637,7 +637,8 @@ def _train(args, specialist: str, run_id: str, root, out_dir: Path, events: Even
                    'parameters': network.parameter_count(), 'model_config': network.config.to_dict(),
                    'ppo_config': ppo_config.to_dict(), 'start_iteration': start_iteration,
                    'start_steps': start_steps, 'curriculum': trajectories, 'curriculum_tracks': tracks,
-                   'harvested': harvested, 'nice': os.nice(0)}, file, indent=2, default=str)
+                   'harvested': harvested, 'nice': os.nice(0), 'hold_moves': registry.hold_moves_mode()},
+                  file, indent=2, default=str)
 
     print(f"[train] {specialist} run={run_id} dir={out_dir}")
     print(f"[train] parameters={network.parameter_count():,} "

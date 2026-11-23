@@ -24,8 +24,8 @@ from . import __version__, _native, replay
 from .paths import STATES_DIR
 from .provenance import (checkpoint_description, code_version, data_hash, location_text, models_header,
                          network_description, replay_models)
-from .registry import (CHECKPOINT_NAME, DEFAULT_ACT, act_mode, checkpoint_sha1, load_model, own_models_until,
-                       parse_act, policy_checkpoint, route_part_key, route_policy, split_policy)
+from .registry import (CHECKPOINT_NAME, DEFAULT_ACT, act_mode, checkpoint_sha1, hold_moves_mode, load_model,
+                       own_models_until, parse_act, policy_checkpoint, route_part_key, route_policy, split_policy)
 from .replay import ReplayDir
 from .specialist import SpecialistConfig, list_specialists, load_specialist
 from .zelda_enums import MapLocation
@@ -848,8 +848,8 @@ def route_header(route: Route) -> dict:
               'stop_at': location_text(route.terminal), 'stop_step': route.stop_step, 'clips': route.clips,
               'clips_off_from': (route.clips_off_from if isinstance(route.clips_off_from, (int, type(None)))
                                  else location_text(route.clips_off_from))}
-    hold = {'1': 'same', 'same': 'same', 'all': 'all'}.get(os.environ.get('TRIFORCE_HOLD_MOVES', ''))
-    if hold:
+    hold = hold_moves_mode()
+    if hold != 'off':
         # Round 40: a MOVE's closing no-button frame left out (`zelda::executor::HoldMoves`).
         header['hold_moves'] = hold
     return header
