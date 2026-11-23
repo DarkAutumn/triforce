@@ -22,7 +22,8 @@ import torch
 
 from . import __version__, _native, replay
 from .paths import STATES_DIR
-from .provenance import code_version, data_hash, location_text, models_header
+from .provenance import (checkpoint_description, code_version, data_hash, location_text, models_header,
+                         network_description, replay_models)
 from .registry import (CHECKPOINT_NAME, DEFAULT_ACT, act_mode, checkpoint_sha1, load_model, parse_act,
                        promoted_checkpoint, require_compatible)
 from .replay import ReplayDir
@@ -372,6 +373,8 @@ class Policies:
         self.checkpoints: Dict[str, str] = {}
         self.acts: List[str] = []
         self.missing: Dict[str, str] = {}
+        # Per key the network as a replay's META describes it (``provenance.replay_models``: no path).
+        self.described: Dict[str, dict] = {}
         for name in sorted(known):
             network = given.get(name)
             act = DEFAULT_ACT
@@ -386,9 +389,12 @@ class Policies:
                         continue
                 require_compatible(path)
                 with torch.random.fork_rng():   # building the network draws init weights; keep seeds intact
-                    network, _ = load_model(path)
+                    network, saved = load_model(path)
+                self.described[name] = checkpoint_description(network, saved, path)
                 self.checkpoints[name] = str(path)
                 act = act_mode(path)
+            else:
+                self.described[name] = network_description(network)
             self.names.append(name)
             self.configs.append(configs.get(name) or load_specialist(name))
             self.policies.append(network.to_native())
@@ -443,8 +449,7 @@ class ChainPool:
 
     def play(self):
         """Every env starts acting on its own (``EnvPool.play``)."""
-        self.pool.play(self.policies.policies, act=self.acts,
-                       distributions=bool(self.record and self.record.get('decisions')))
+        self.pool.play(self.policies.policies, act=self.acts)
 
     def poll_events(self) -> List[dict]:
         """The pool's events since the last call; with ``replays`` set, every finished run's recording (a
@@ -523,7 +528,7 @@ class Runner:
 
     def record_meta(self, route: Route, **extra) -> dict:
         """The META object of recordings of ``route`` played by this runner (``chain_meta``)."""
-        return chain_meta(self.policies, self.act, route, **extra)
+        return chain_meta(self.policies, self.act, route, max_steps=self.max_steps, **extra)
 
     def provenance(self, route: Route) -> dict:
         """What plays ``route``: per policy its name, checkpoint, ``ckpt.pt`` sha1, Rust network hash, act mode and
@@ -672,8 +677,34 @@ def chain_summary(results: List[RunResult]) -> dict:
     return summary
 
 
-def chain_meta(policies: Policies, act: Optional[str], route: Route, **extra) -> dict:
+def route_header(route: Route) -> dict:
+    """What a chain plays of ``route`` (``Runner.provenance``, a replay's META ``chain``): its name, start state, power
+    on, checkpoint (its state by SHA-1), end, clips."""
+    checkpoint = route.checkpoint and {'step': route.checkpoint['step'], 'granted': route.checkpoint['granted'],
+                                       'route_granted': route.checkpoint['route_granted'],
+                                       'randomize_rng': route.checkpoint['randomize_rng'],
+                                       'state_sha1': hashlib.sha1(route.checkpoint['state']).hexdigest()}
+    return {'route': route.name, 'start_from': None if route.start_state == 'start' else route.start_state,
+            'power_on': route.power_on, 'checkpoint': checkpoint,
+            'stop_at': location_text(route.terminal), 'stop_step': route.stop_step, 'clips': route.clips,
+            'clips_off_from': (route.clips_off_from if isinstance(route.clips_off_from, (int, type(None)))
+                               else location_text(route.clips_off_from))}
+
+
+def chain_meta(policies: Policies, act: Optional[str], route: Route, max_steps: Optional[int] = None,
+               **extra) -> dict:
     """The META object of recordings of ``route`` played by ``policies`` (``replay.meta``; ``act``:
-    ``ChainPool``'s; ``extra``: more entries): what ``replay.record_options`` takes."""
-    models = models_header(policies.names, policies.policies, policies.checkpoints, policies.modes(act))
-    return replay.meta('chain', models, route.name, stop_text(route), **extra)
+    ``ChainPool``'s; ``extra``: more entries): what ``replay.record_options`` takes.  Its ``chain`` is the chain's
+    provenance a reader needs without the repository (``replay.chain_records``): ``route_header`` (a start state by
+    name, never a path), the step cap, the families without a network (names only: the reasons name paths), and the
+    route's length and triforce steps (``route_steps``, ``triforces``: [[step, level], ...])."""
+    models = replay_models(policies.names, policies.policies, policies.modes(act), policies.described)
+    for model, config in zip(models, policies.configs):
+        model['config_sha256'] = hashlib.sha256(config.to_json().encode()).hexdigest()
+    header = route_header(route)
+    if header['start_from'] is not None:
+        header['start_from'] = Path(header['start_from']).name.removesuffix('.state')
+    steps = _native.route_steps(route.name)
+    chain = {**header, 'max_steps': max_steps, 'missing': sorted(policies.missing), 'route_steps': len(steps),
+             'triforces': [[step['index'], step['level']] for step in steps if step.get('exit') == 'triforce']}
+    return replay.meta('chain', models, route.name, stop_text(route), chain=chain, **extra)
