@@ -24,10 +24,12 @@ import numpy as np
 import torch
 
 from .. import _native
+from ..actions import NUM_DIRECTIONS, NUM_DURATIONS, NUM_KINDS
 
 DEFAULT_GATHER = 0.005      # at most this many seconds a batch waits for the other active envs' rows
 ACTIVE_SECONDS = 1.0        # an env that asked this recently is waited for (``Server._loop``)
 CPU_THREADS = 4             # torch threads when serving on the CPU
+JOINT = NUM_KINDS * NUM_DIRECTIONS * NUM_DURATIONS     # hit logits per row (``kind * 32 + direction * 4 + duration``)
 
 
 def serve_device() -> torch.device:
@@ -40,6 +42,15 @@ def serve_half() -> bool:
     """``$TRIFORCE_SERVE_HALF=1``: run served networks in half precision on the GPU (autocast float16; measured in
     docs/lab.md "Acting speed"; the logits differ from float32 within the half's precision)."""
     return os.environ.get('TRIFORCE_SERVE_HALF', '') not in ('', '0')
+
+
+def _flat(heads) -> torch.Tensor:
+    """The logits, the value and the hit head's logits per joint action (NaN without one) side by side (one copy
+    back)."""
+    flat = heads.flat().float()
+    hit = heads.aux.get('hit')
+    hit = torch.full((flat.shape[0], JOINT), float('nan'), device=flat.device) if hit is None else hit.float()
+    return torch.cat([flat, heads.value.float().unsqueeze(-1), hit], dim=-1)
 
 
 def weights_hash(network: torch.nn.Module) -> int:
@@ -118,9 +129,10 @@ class Server:
     def answer(self, batch: dict):
         """Runs every network on its rows of ``batch`` (an ``ExternalQueue.take`` dict) and answers them."""
         models = batch['model']
-        count = len(models)
-        logits = np.empty((count, self.queue.logits_size), dtype=np.float32)
+        count, size = len(models), self.queue.logits_size
+        logits = np.empty((count, size), dtype=np.float32)
         values = np.empty(count, dtype=np.float32)
+        hit = np.empty((count, JOINT), dtype=np.float32)
         for model in np.unique(models):
             rows = np.nonzero(models == model)[0]
             network = self.models[int(model)]
@@ -129,13 +141,13 @@ class Server:
             state = self._state_rows(network, int(model), batch, rows)
             with torch.autocast('cuda', dtype=torch.float16, enabled=self.half):
                 heads, new_state = network.heads(obs, state)
-            # One copy back: the logits and the value side by side.
-            out = torch.cat([heads.flat().float(), heads.value.float().unsqueeze(-1)], dim=-1).cpu().numpy()
-            logits[rows] = out[:, :-1]
-            values[rows] = out[:, -1]
+            out = _flat(heads).cpu().numpy()        # one copy back: the logits, value and hit side by side
+            logits[rows] = out[:, :size]
+            values[rows] = out[:, size]
+            hit[rows] = out[:, size + 1:]
             if new_state is not None:
                 self._keep_states(int(model), batch, rows, new_state)
-        self.queue.answer(batch['slot'], logits, values)
+        self.queue.answer(batch['slot'], logits, values, hit)
         self.batches += 1
         self.rows += count
 
