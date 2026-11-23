@@ -18,6 +18,7 @@ mod actor;
 mod envs;
 mod nes;
 mod search;
+mod thinking;
 
 pub use actor::{ActorScratch, PolicyActor};
 pub use envs::{ChainRunEnv, ClipsSwitch, EvalEnv, EvalJob, PoolChainEnv, PoolSpecialistEnv, TaskEnv, TrainEnv};
