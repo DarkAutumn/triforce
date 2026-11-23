@@ -3,7 +3,7 @@
 crosses 0:0x1f W -> N by holding E along that row to X $80 and N through the wall gap: the Peahats miss him.
 
     python scripts/experiments/r40_peahat_line.py rows [--seeds 500]
-    python scripts/experiments/r40_peahat_line.py states DIR... [--seeds 1]
+    python scripts/experiments/r40_peahat_line.py states DIR... [--chain CHAIN.jsonl] [--out OUT.json]
     python scripts/experiments/r40_peahat_line.py back [--seeds 300]
     python scripts/experiments/r40_peahat_line.py trace OUT.txt [--seed 0]
     python scripts/experiments/r40_peahat_line.py demos OUT.npz [--runs 200]
@@ -13,9 +13,10 @@ row (``Game.load`` of ``d3first_0_1fw_<seed % 3>`` with ``ram_overrides``; every
 spawn cycle from its seed, as every start does): from rows below $5D Link first holds N to $5D (N and E only), then
 E to X $80, then N.  Prints hits, hearts lost, frames and successes per crossing, and the same with E held on the
 entry row itself (``straight``; rows $60-$64 snap onto the rocks of row 6 and stall).
-``states``: the same rule from saved 0x1f entry states (``eval-chain --harvest`` of the networks' 0x1e crossings:
-the rows today's ow-tektite leaves by), each with its own RNG (the draw the network met: paired with the chain's
-runs) or, with ``--seeds N``, N fresh draws a state; prints the rule per entry row.
+``states``: from saved 0x1f entry states (``eval-chain --harvest`` of the networks' 0x1e crossings, names
+``0_1fw_h<seed>_<n>``: the rows today's ow-tektite leaves by), per entry row: the network's own visit (step 112) from
+the chain record of the same seed, and the rule on the state's own RNG (the draw the network met) from its row, from
+Y $5D, and from Y $5D in the executor's grain.  A queued job (``triforce job run ... --timeout``).
 ``back``: step 116 (0x1f N -> W) down X $80 to the strip and W, against down to Y $85 and W.
 ``trace``: one clean crossing frame by frame (Link and the Peahats) into OUT.txt.
 ``demos``: demonstration rows (``triforce.demos``) for ``train --demos`` (ow-peahat): the rule as env actions
@@ -26,6 +27,7 @@ margin is one frame"); it is right once MOVEs in one direction play without that
 """
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -57,16 +59,18 @@ def line_button(x: int, y: int, row: int | None) -> str:
     return 'RIGHT' if x < GAP_X else 'UP'
 
 
-def cross(g, state, seed: int, entry_y: int | None = None, row: int | None = STRIP_Y, trace=None, randomize=True):
+def cross(g, state, seed: int, entry_y: int | None = None, row: int | None = STRIP_Y, trace=None, randomize=True,
+          grain: bool = False):
     """One crossing of 0x1f from its W entry by the rule; (hits, hearts lost, frames, left N).  `randomize`: the
-    load draws a natural RNG state and spawn cycle from `seed` (False: the state's own)."""
+    load draws a natural RNG state and spawn cycle from `seed` (False: the state's own).  `grain`: the executor's
+    grain, a no-button frame after every 32 frames of MOVE (the best a network's `MOVE E 32` can do)."""
     overrides = {'link_y': entry_y} if entry_y is not None else None
     s = g.load(state, randomize_rng=randomize, ram_overrides=overrides, seed=seed)
     health = start = s.health
     hits = frames = 0
     while frames < LIMIT and g.read(ROOM_ID) == ROOM_1F:
         x, y = g.read(LINK_X), g.read(LINK_Y)
-        button = line_button(x, y, row)
+        button = 0 if grain and frames % 33 == 32 else line_button(x, y, row)
         if trace is not None:
             trace.append((frames, button, x, y, health, peahats(g)))
         s = g.press(button, 1)
@@ -94,27 +98,65 @@ def rows(seeds: int) -> None:
         print(f"Y ${y:02X} straight E: {summary(straight)}", flush=True)
 
 
-def states(dirs: list[str], seeds: int) -> None:
-    """The rule from harvested 0x1f W entry states, grouped by Link's entry row: with one seed each state keeps its
-    own RNG (the draw the network met there: paired with its chain run), with more each load draws a fresh one."""
+def network_visits(chain: str) -> dict[int, dict]:
+    """Per seed, the chain's first visit of 0x1f at step 112 (W -> N): hits, hearts lost, died there."""
+    visits = {}
+    for line in Path(chain).read_text().splitlines():
+        run = json.loads(line)
+        for room in run['rooms']:
+            if room['level'] == 0 and room['room'] == '0x1f' and not room['in_cave'] and room.get('step') == 112:
+                died = 'died' in run.get('reason', '') and "room 0x1f" in run.get('reason', '') and \
+                    room is run['rooms'][-1]
+                visits[run['seed']] = {'hits': room.get('hits', 0) or 0, 'hearts': room['health_in'] - room['health_out'],
+                                       'died': died, 'frames': room['frames']}
+                break
+    return visits
+
+
+def states(dirs: list[str], chain: str | None, out: str | None) -> None:
+    """Harvested 0x1f W entry states (``eval-chain --harvest``, names ``0_1fw_h<seed>_<n>``), grouped by Link's entry
+    row: the network's own visit from the chain record (same seed), and the rule on the state's own RNG (the draw the
+    network met) from the state's row and from Y $5D, frame by frame and in the executor's grain."""
     # pylint: disable=import-outside-toplevel
+    import re
     from collections import defaultdict
+    from triforce import jobs
+    jobs.require_job()
     g = game()
-    paths = sorted(p for d in dirs for p in Path(d).rglob('*.state'))
-    by_row = defaultdict(list)
-    for path in paths:
+    visits = network_visits(chain) if chain else {}
+    paths = sorted(p for d in dirs for p in Path(d).rglob('*0_1fw_h*.state'))
+    rows_ = defaultdict(list)
+    for done, path in enumerate(paths):
+        seed = int(re.search(r'_h(\d+)_', path.name).group(1))
         snap = path.read_bytes()
         g.load(snap, randomize_rng=False)
         if g.read(ROOM_ID) != ROOM_1F or g.read(LINK_X) > 8:
             continue
         y = g.read(LINK_Y)
-        for k in range(seeds):
-            by_row[y].append(cross(g, snap, k, randomize=seeds > 1))
-    total = []
-    for y in sorted(by_row):
-        total += by_row[y]
-        print(f"entry Y ${y:02X}: {len(by_row[y])} crossings, rule {summary(by_row[y])}")
-    print(f"all: {summary(total)}")
+        rows_[y].append({'seed': seed, 'net': visits.get(seed),
+                         'rule_own': cross(g, snap, 0, randomize=False),
+                         'rule_5d': cross(g, snap, 0, entry_y=STRIP_Y, randomize=False),
+                         'grain_5d': cross(g, snap, 0, entry_y=STRIP_Y, randomize=False, grain=True)})
+        jobs.progress(done + 1, len(paths), 'states')
+
+    def mean(items, key):
+        return sum(key(i) for i in items) / len(items) if items else float('nan')
+
+    def line(label, items):
+        net = [i['net'] for i in items if i['net']]
+        return (f"| {label} | {len(items)} | {mean(net, lambda v: v['hits']):.3f} | {mean(net, lambda v: v['hearts']):.3f} | "
+                f"{sum(v['died'] for v in net)} | {mean(items, lambda i: i['rule_own'][0]):.3f} | "
+                f"{mean(items, lambda i: i['rule_5d'][0]):.3f} | {mean(items, lambda i: i['grain_5d'][0]):.3f} |")
+    print("| entry Y | crossings | network hits | network hearts lost | deaths in 0x1f | rule from its row | "
+          "line from $5D | line from $5D, executor grain |")
+    print("|---|---:|---:|---:|---:|---:|---:|---:|")
+    every = []
+    for y in sorted(rows_):
+        every += rows_[y]
+        print(line(f"${y:02X}", rows_[y]))
+    print(line('all', every))
+    if out:
+        Path(out).write_text(json.dumps({f"{y:#04x}": v for y, v in sorted(rows_.items())}, indent=1))
 
 
 def back(seeds: int) -> None:
@@ -203,11 +245,13 @@ def main(argv) -> int:
     parser.add_argument('--seeds', type=int, default=None)
     parser.add_argument('--seed', type=int, default=0)
     parser.add_argument('--runs', type=int, default=200)
+    parser.add_argument('--chain', default=None, help="states: the chain record (jsonl) the states were harvested from")
+    parser.add_argument('--out', default=None, help="states: per-crossing results (json)")
     args = parser.parse_args(argv)
     if args.mode == 'rows':
         rows(args.seeds or 500)
     elif args.mode == 'states':
-        states(args.paths, args.seeds or 1)
+        states(args.paths, args.chain, args.out)
     elif args.mode == 'back':
         back(args.seeds or 300)
     elif args.mode == 'trace':
