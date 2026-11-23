@@ -212,3 +212,80 @@ two dock warps, the block pushes and clips, and whether today's networks break (
    success, hits.
 3. `r40_peahat_line.py envline target/r40-peahat/harvest` under off, `same` and `all`: the env-action line on the 1000
    harvested 0x1f states (hits, frames).
+
+### The cut-over: the fresh generation plays without the closing frame (the owner's decision, Nov 23)
+
+The owner decided on the finding above (decisions 2026-11-23 "The fresh generation plays without the closing
+no-button frame"): the frame goes for 2.0.1.0, no switch kept, on condition that every side effect is tested and
+nothing rests on memory. The agents (Peahat40) found the rule in the disassembly, proved it on the emulator, measured
+today's team without the frame, and built the cut-over (branch `r40-noclose`, not for landing until the generation's
+code lands).
+
+**How the game reads the controller** (zelda-asm, `asm:` names):
+- `asm:Input_ReadOneController` keeps two bytes per controller: `ButtonsDown` ($FA, held this frame) and
+  `ButtonsPressed` ($F8, held now and not at the last read). Bits: A $80, B $40, Select $20, Start $10, the four
+  directions in the low nibble.
+- Walking reads **held** directions: `asm:Mode5Play_Update@CheckMenu` sets Link's `ObjInputDir` from `ButtonsDown` & $0F
+  every frame; `asm:Link_HandleInput` turns and moves him from it (and returns at once while `ObjShoveDir`, Link's
+  knockback, is set: no direction is read during a shove).
+- The sword and every B item read **new presses**: `asm:Link_HandleInput` calls `Sword_Wield` on `ButtonsPressed` & $80
+  and `Link_WieldItem` on `ButtonsPressed` & $40 (bombs `Bomb_Wield`, the recorder `Flute_Wield`, the candle, the
+  boomerang, the arrows, the food).
+- Select (pause) and Start (the sub-screen) read **new presses**: `asm:Mode5Play_Update` and `asm:Submenu`'s
+  `@CheckStart`.
+- A push block counts **held** frames: `asm:PushBlock_State0Idle` needs `ObjInputDir` toward the block on $10 frames in a
+  row; one frame without it restarts the count.
+
+**The rule:** a frame of release is needed only before a new press of a button the game still reads as held (A after
+A, B after B, Start after Start, Select after Select); never after a MOVE (directions are held, not latched), and
+after an attack or an item only where the next action presses that same button while it is still down. In today's
+executor that never happens by itself: every attack and item ends with frames of no buttons while its animation,
+freeze or sub-screen settles (`run_attack`, `play_recorder`, `select_item`), so the closing frame was never the release.
+The cut-over plays: no closing frame after any action; at an action's start the executor reads `ButtonsDown`, and if
+its first press is a latched button the game holds, one frame of no buttons comes first. WAIT 4 is 4 frames, a CLIP
+ends where its sequence ends.
+
+**Proved on the emulator** (tests on `r40-noclose`, `crates/zelda/tests/release_frame.rs`; the same on `r40-peahat`'s
+`hold_moves.rs` against today's executor):
+- MOVE E 8, MOVE E 8, WAIT 4, MOVE N 4 take 8, 8, 4, 4 frames (9, 9, 5, 5 today) and Link walks the same pixels.
+- After MOVE E 8, MOVE S 4, WAIT 4, SWORD E and BOMB E, the next SWORD (E, S) swings and the next BOMB (E, S) leaves the
+  bag, exactly as with the closing frame (a bomb right after a bomb waits for the first, `asm:Bomb_Wield`, one in fuse).
+- A held 40 frames past its swing, then SWORD at once: with no release no swing (3 frames), with the release it swings
+  (17 frames). B held 200 frames past its bomb, then BOMB at once: no bomb without the release, one with it. RIGHT held,
+  then MOVE E 8: 8 frames, Link walks (no release needed).
+
+**Found by the tests, fixed in the cut-over** (each a behaviour the closing frame had hidden):
+1. **0x21's gravestone** (the magic sword's cave): the MOVE ends on the stairs the pushed stone uncovered (walking on
+   presses into the moved stone) and the game takes the stairs on a frame Link presses nothing; the closing frame gave
+   it. Without it every MOVE ended there at once and the run stood still: post-d7 under `all` and `same`, 193 of 200
+   `ow-ghini exceeded 2000 steps` at step 191. Fix: one frame of no buttons when a MOVE stops on those stairs.
+2. **A MOVE right after a hit** can start in Link's shove (knockback), when the game reads no direction; a shove into
+   a wall stands still and the MOVE ended as `Wall` after two still frames. Fix: a MOVE's shove frames count neither
+   toward its duration nor as still frames (`MAX_SHOVE_FRAMES` 16).
+3. **Pushes:** three MOVE N 8 against 1:0x22's west block now push it (24 held frames); before, each closing frame
+   restarted the count. The game's own rule, now as a human plays it (`clips.rs` updated).
+
+**Tests that pinned today's timing** (updated on `r40-noclose`, each with a note): `executor.rs` unit tests (WAIT
+frames, the swing's buttons, the sub-screen's press), `clips.rs` (CLIP N 14 -> 13 frames, the 0x22 walk 218 -> 210,
+4:0x50 [424, 318] -> [410, 310], the west block's three MOVE N 8), `bomb_mask.rs` (8 -> 9 waits of 16 for the door to
+open after the good bomb), `env/tests/clips_switch.rs` (the cut ladder clip at 4:0x21: seed 0's hit now leaves Link
+on the ladder at Y $7D, where it only goes back down; the test takes the first seed a MOVE finishes),
+`env/tests/specialist_env.rs` (the shield block inside the beam's own frames, projectile at X 178 not 180; Dodongo's
+step cap 48 for the shorter WAITs).
+
+**Everything tuned or counted at today's timing:**
+| what | status |
+|---|---|
+| dock warps 0x55, 0x3f (`run_dock_warp`) | closed loop on the game (plays from the whirlwind index after each freeze): re-proven by the chains below |
+| whirlwinds 0x0b, 0x22 (the recorder's plays, found by search) and r40-gen-eng's whirlwind macros and position masks | today's network walks into Level 5's mouth before the whirlwind at 0x0b without the frame (below); the macros on `r40-gen-eng` (its `executor.rs` and `whirlwind_macro.rs` pin frames) must be re-proven on the cut-over: a merge conflict in `executor.rs` too |
+| every CLIP (`run_skip`, a per-frame decision table) | closed loop; 13 frames for 14; re-proven by `clips.rs` and the chains |
+| block and gravestone pushes | held-frame counts now carry across MOVEs (the rule); the gravestone's stairs fixed (1 above) |
+| `attack::plan` turn frames, `beams::shot_meets` frames from the press | both counted from the action's own start or press: unaffected |
+| contact and threat columns' horizons, the history input's "frames since" | predictions from the observed frame: unaffected in meaning; the observation after a MOVE is a frame earlier and every action a frame shorter (networks retrain on it) |
+| `menu_frames` | attacks and items only: unaffected |
+| the planner's trials (`plan:`/`guard:` act modes) | `Session::trial` plays the same executor: consistent |
+| stall / linger / relax / escape / stuck counts | decisions or frames inside one MOVE: unaffected (the shove fix, 2 above) |
+| per-frame reward terms (`frame_penalty`, `penalty-aimless`) | a few frames fewer per decision |
+| entry states, harvested states, curriculum tracks | states (the tracks are `.state` files a decision apart): unaffected; a rebuild would differ in its frames |
+| corpus replays (`tf replay verify`) | input streams per frame: unaffected; a new recording differs |
+| `gain_control` (a load's first decision) | kept with its frame: start states begin where they did |

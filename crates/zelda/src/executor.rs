@@ -529,7 +529,9 @@ impl<S> Executor<S> {
                 let close = match self.hold_moves {
                     HoldMoves::Off => true,
                     HoldMoves::Same | HoldMoves::All => action.kind != ActionKind::Move,
-                    HoldMoves::Release => false,
+                    // A CLIP keeps it: the dock warps' clips end with Link on the dock, and a press on the next
+                    // frame sails the raft (measured round 40: post-d7's 0x3f, 3,369 wrong exits into 0x2f by raft).
+                    HoldMoves::Release => action.kind == ActionKind::Clip,
                 };
                 self.skip_uncontrollable(m, Some(location), capture, close)?;
                 if action.kind == ActionKind::Move && self.hold_moves == HoldMoves::Same {
