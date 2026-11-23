@@ -227,7 +227,7 @@ def envline(dirs: list[str], out: str | None) -> None:
             if g.read(ROOM_ID) != ROOM_1F:
                 break
             g.act(env_action(bytes(g.ram()[:0x800])))
-            s = g.state()
+            s = g.state
             hits += s.health < health
             health = s.health
         results.append((hits, start - health, g.total_frames - start_frame, g.read(ROOM_ID) == ROOM_0F))
