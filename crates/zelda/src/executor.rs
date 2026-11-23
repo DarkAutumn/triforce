@@ -628,7 +628,21 @@ impl<S> Executor<S> {
                     .into_iter()
                     .any(|t| crate::game::is_gravestone_tile(tile(t)))
         };
+        // Round 40, the modes without a MOVE's closing frame: on the stairs the pushed stone uncovered the game takes
+        // them on a frame Link presses nothing (walking on presses into the moved stone); the closing frame gave it.
+        let unclosed = self.hold_moves != HoldMoves::Off;
+        let on_stairs = |m: &Machine<N>| -> bool {
+            let Some((c, r)) = stone else { return false };
+            let tiles = &m.nes.prg_ram()[TILE_LAYOUT.0 - 0x800..][..TILE_LAYOUT.1];
+            let inside = (0..crate::room::COLS).contains(&c) && (0..crate::room::ROWS).contains(&r);
+            let (px, py) = (i32::from(m.ram()[ADDR_LINK_X]), i32::from(m.ram()[ADDR_LINK_Y]));
+            inside && tiles[(c * crate::room::ROWS + r) as usize] == crate::room::STAIRS_TOP_LEFT_TILE
+                && (px, py) == (c * 8, r * 8 + 0x3D)
+        };
         if is_move && stops(m, first, self.vetoed_doorways) {
+            if unclosed && on_stairs(m) {
+                self.step(m, 0, 1);
+            }
             return Some(Interrupt::Wall);
         }
         if is_move && !pushing && !state.can_link_move(action.direction) {
@@ -646,6 +660,9 @@ impl<S> Executor<S> {
         let mut stalled = 0;
         for _ in 0..action.duration {
             if is_move && !first && stops(m, first, self.vetoed_doorways) {
+                if unclosed && on_stairs(m) {
+                    self.step(m, 0, 1);
+                }
                 return Some(Interrupt::Wall);
             }
             first = false;
@@ -660,7 +677,9 @@ impl<S> Executor<S> {
             if is_move {
                 if after.link != before.link {
                     stalled = 0;
-                } else if !pushing && after.ladder == before.ladder {
+                } else if !pushing && after.ladder == before.ladder && !(unclosed && m.read(0xC0) != 0) {
+                    // (Round 40, the modes without the closing frame: frames of a shove don't count, the game reads
+                    // no direction then, asm:Link_HandleInput returns while ObjShoveDir, $C0, is set.)
                     // Link moves at least every other frame; two still frames means he hit something (a frame that
                     // puts the ladder away or lays it is still too, asm:Ladder_CheckAndDraw@StashLadder).
                     stalled += 1;
