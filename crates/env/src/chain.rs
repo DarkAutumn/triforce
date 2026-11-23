@@ -781,6 +781,17 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         self.linger.tail_steps()
     }
 
+    /// The route's objectives (None before a run starts): the route and step a replay's TARGETS label (the back-test's
+    /// minimal stream; read-only, nothing in play uses it).
+    pub fn completion(&self) -> Option<&GameCompletion> {
+        self.objectives.as_ref()
+    }
+
+    /// The acting specialist's reward shaping (None before a run starts), for a replay's TARGETS (read-only).
+    pub fn acting_reward(&self) -> Option<&crate::config::RewardConfig> {
+        self.current.as_ref().map(|c| &c.config.reward)
+    }
+
     /// Cheated items used so far this run.
     pub fn cheated(&self) -> ItemCounts {
         self.cheats.cheated
