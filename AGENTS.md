@@ -699,9 +699,17 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   the owner asks for a check-in the lead opens it in the editor without asking (`code-insiders
   target/owner-review/CHECKIN.md`) and gives only a brief console summary with the tables; heavy text and decisions
   stay in the document. After the owner answers, the answered parts move to a dated "answered" section.
-- **The 250 test for every versioned team** (the owner, Nov 23): 250 runs from console power on in the express lane,
-  the best and worst runs and up to three stuck runs in different rooms kept as replays, and a long-term JSON of the
-  statistics committed and compared build to build (branch `r39-runs250`, `scripts/full_runs.py`).
+- **The 250-run test of every versioned build** (the owner, Nov 23: "When you build a new model that looks
+  'interesting' [...] I want you do 250 runs and record the best and worst [...] save up to 3 runs that end 'stuck',
+  with each [...] having a different room [...] capture detailed statistics about these runs [...] a .json that goes
+  along with each run of this test that we persist long term [...] from power on, not a save state [...] should also
+  always fit in the 'fast lane' for the queue"). `scripts/full_runs.py runs250 [--models-dir DIR --team NAME]`
+  freezes the team's pointers, plays 250 runs of `d3first` from console power on through the job line in the express
+  place (`eval-chain --express`), keeps the best, the worst and up to 3 stuck runs in different rooms (copies under
+  `target/`, archived to the backup with `archive_replays.py --kind runs-250`, never `replays/`) and commits the
+  record `docs/runs250/<version>[_<team>].json` (endings by kind, triforce rates, deaths and stucks per room and step,
+  hits and hearts lost per visit, cheated items per run, median frames to each triforce). `full_runs.py analyze
+  OLD.json NEW.json` compares records (binomial standard errors) and prints the Markdown for the check-in.
 - **0x0a before the white sword:** leaving S is a `retreat` (routes.yaml `retreat: S`; neutral by default, ow-lynel
   ships `endings: {retreat: soft-failure}` for the baseline), and a chain run goes on (0x1a sends Link back N).
   Whether a model learns to use it is open.
@@ -748,7 +756,10 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
 
 ## Versioning (the owner, Nov 11; the third number and model compatibility redefined Nov 23)
 
-- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.0.12`: `ow-lynel`'s `late.d3first` run for the leg
+- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.0.13`: `d3first` crosses 2:0x3e (the
+  Moldorm left) and takes 9:0x56's key instead, moldorm `r39t-moldorm` through `promoted.d3first` and like-like
+  `r39t-like` through `late.d3first` (Dungeon 9 6.7% -> 51.2% against 53.0% fighting the Moldorm, 1000 runs paired;
+  round39.md "Moldorm crossed, 9:0x56's key: the two fine-tunes"); 2.0.0.12 was `ow-lynel`'s `late.d3first` run for the leg
   after Dungeon 6 (33.3% -> 100.0%, 1000 runs; decisions 2026-11-23); 2.0.0.11 was `ow-lynel@d3first` for the leg
   after Dungeon 7 (24% -> 99%), rupees rewarded once a pickup and the beam terms, round38.md "Beams at range; rupees
   per pickup"; 2.0.0.10 was a fresh `ow-start@d3first` for
@@ -993,6 +1004,15 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   should still write a plan, so it shows its progress (`tests/test_training_gui.py` lists every entry point).
   Invisible, and neither waiting nor counted: a job whose `--events` go into a folder whose plan is someone else's
   (it is taken for that plan's child, as a round's trainings are).
+- **Every job is named for who runs it and what it measures** (the owner, Nov 23: "I have no idea which ones in
+  the queues would be theirs"). A tool's own name says neither (`zol` three times for three seeds,
+  `eval-chain-d3first-power-on` for every version's 250 test), so every job an agent starts sets
+  `TRIFORCE_JOB_NAME` (`jobs.job_name`: the name in the queue, the log folder and the training GUI), or gives
+  `train_round.py --round` / `eval-batch NAME` a name by the same convention: **`<work>-<subject>-<what>`**, lower
+  case with dashes: `<work>` the piece of work or its branch (`backtest`, `r40-fresh`, `r40-fireline`, `one38`),
+  `<subject>` the version, team or family measured (`v2.0.0.2`, `2012`, `zol`, `d2bw8`), `<what>` the job (`250`,
+  `golden`, `smoke`, `d3-1k`, `train-s1`, `rooms`). Examples: `backtest-v2.0.0.2-250`, `backtest-v1.9.0.0-smoke`,
+  `r40-fresh-zol-train-s2`, `r40-fireline-zol-scratch-s1`, `one38-d2bw8-d4-1k`, `r40-2012-d3-1k`.
 - **Chain segments** (20–40 runs each; several at once go in one batch: `triforce eval-batch NAME --chain 'd3:
   --from 3_7cs_0 --runs 40' --chain ...`, or every segment of a route with `--chains TAG [--route R]`). **`d3first`
   (the main route, no `--route` needed; `eval_batch.D3FIRST_SEGMENTS`, its states `d3first_*` named bare):** full
