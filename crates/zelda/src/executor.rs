@@ -389,9 +389,12 @@ pub struct Executor<S> {
     pub hold_moves: HoldMoves,
     /// The direction of the last MOVE whose closing no-button frame is still owed (`HoldMoves::Same`).
     held_move: Option<Direction>,
+    /// `HoldMoves::Release`: the latched buttons (A, B, Select, Start) the game read as held when this action began;
+    /// the action's first frame that presses one of them is preceded by one frame of no buttons.
+    release: u8,
 }
 
-/// [`Executor::hold_moves`]: what becomes of a MOVE's closing no-button frame.
+/// [`Executor::hold_moves`]: what becomes of an action's closing no-button frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HoldMoves {
     /// Every action closes with it (how today's networks were trained).
@@ -401,15 +404,31 @@ pub enum HoldMoves {
     Same,
     /// Never after a MOVE.
     All,
+    /// Never; instead an action whose first press is a button the game still reads as held is preceded by one
+    /// frame of no buttons (the game takes A, B, Select and Start as new presses, directions as held:
+    /// asm:Input_ReadOneController, asm:Link_HandleInput, asm:Mode5Play_Update).
+    Release,
 }
 
-/// `$TRIFORCE_HOLD_MOVES` (`same` or `1`, `all`) sets [`Executor::hold_moves`] for every session the process makes
-/// (round 40, the measurement switch; today's networks were trained with the frame, so it is off unless set).
+/// The game's held buttons of controller 1 (`ButtonsDown`, $FA: A $80, B $40, Select $20, Start $10, the read's
+/// bit order) as the executor's latched button bits ([`buttons`]).
+fn latched_held<N: Nes>(m: &Machine<N>) -> u8 {
+    let down = m.read(0xFA);
+    [(0x80, buttons::A), (0x40, buttons::B), (0x20, buttons::SELECT), (0x10, buttons::START)]
+        .iter()
+        .filter(|(game, _)| down & game != 0)
+        .fold(0, |bits, (_, ours)| bits | ours)
+}
+
+/// `$TRIFORCE_HOLD_MOVES` (`same` or `1`, `all`, `release`) sets [`Executor::hold_moves`] for every session the
+/// process makes (round 40, the measurement switch; today's networks were trained with the frame, so it is off unless
+/// set).
 pub fn hold_moves_default() -> HoldMoves {
     static MODE: std::sync::LazyLock<HoldMoves> =
         std::sync::LazyLock::new(|| match std::env::var("TRIFORCE_HOLD_MOVES").as_deref() {
             Ok("1" | "same") => HoldMoves::Same,
             Ok("all") => HoldMoves::All,
+            Ok("release") => HoldMoves::Release,
             _ => HoldMoves::Off,
         });
     *MODE
@@ -427,6 +446,7 @@ impl<S> Default for Executor<S> {
             dock_warp: None,
             hold_moves: hold_moves_default(),
             held_move: None,
+            release: 0,
         }
     }
 }
@@ -483,6 +503,9 @@ impl<S> Executor<S> {
             {
                 self.step(m, 0, 1);
             }
+            if self.hold_moves == HoldMoves::Release {
+                self.release = latched_held(m);
+            }
             let action_start = m.frame;
             let mut clip = None;
             let mut menu_frames = 0;
@@ -503,9 +526,13 @@ impl<S> Executor<S> {
             };
             let control_frames = (m.frame - action_start) as u32;
             if interrupt != Some(Interrupt::GameOver) && !is_game_over_mode(m.read(ADDR_MODE)) {
-                let is_move = action.kind == ActionKind::Move;
-                self.skip_uncontrollable(m, Some(location), capture, !is_move || self.hold_moves == HoldMoves::Off)?;
-                if is_move && self.hold_moves == HoldMoves::Same {
+                let close = match self.hold_moves {
+                    HoldMoves::Off => true,
+                    HoldMoves::Same | HoldMoves::All => action.kind != ActionKind::Move,
+                    HoldMoves::Release => false,
+                };
+                self.skip_uncontrollable(m, Some(location), capture, close)?;
+                if action.kind == ActionKind::Move && self.hold_moves == HoldMoves::Same {
                     self.held_move = Some(action.direction);
                 }
             }
@@ -522,8 +549,17 @@ impl<S> Executor<S> {
         result
     }
 
-    /// One or more real frames, watching shield collisions while an option executes.
+    /// One or more real frames, watching shield collisions while an option executes.  The action's first frame
+    /// that presses a latched button the game still reads as held (`HoldMoves::Release`) is preceded by one frame
+    /// of no buttons, so the game sees a new press.
     fn step<N: Nes>(&mut self, m: &mut Machine<N>, buttons: u8, frames: u32) {
+        if std::mem::take(&mut self.release) & buttons != 0 {
+            self.step_frames(m, 0, 1);
+        }
+        self.step_frames(m, buttons, frames);
+    }
+
+    fn step_frames<N: Nes>(&mut self, m: &mut Machine<N>, buttons: u8, frames: u32) {
         let Some(blocks) = self.blocks.as_mut() else {
             m.step(buttons, frames);
             return;

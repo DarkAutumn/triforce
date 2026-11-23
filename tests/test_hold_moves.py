@@ -9,7 +9,7 @@ from triforce import registry, runner
 
 
 @pytest.mark.parametrize('value, mode', [(None, 'off'), ('', 'off'), ('0', 'off'), ('1', 'same'), ('same', 'same'),
-                                         ('all', 'all'), ('ALL', 'off')])
+                                         ('all', 'all'), ('release', 'release'), ('ALL', 'off')])
 def test_hold_moves_mode_reads_the_variable_as_the_executor_does(monkeypatch, value, mode):
     if value is None:
         monkeypatch.delenv('TRIFORCE_HOLD_MOVES', raising=False)
