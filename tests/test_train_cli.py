@@ -69,6 +69,10 @@ def test_train_then_resume(states_dir, tmp_path):
     assert all(resumed['optimizer']['state'][p]['step'] > first_steps[p] for p in first_steps)
     run = json.loads((second / 'run.json').read_text())
     assert run['args']['parallel'] == 2 and run['args']['threads'] == 2
+    # Round 40: the parent by identity (family, run, iterations, SHA-1), never a path; none from scratch.
+    assert json.loads((first / 'run.json').read_text())['parent'] is None
+    assert run['parent'] == {'family': checkpoint['specialist'], 'run': 'first', 'iterations': 1,
+                             'sha1': registry.checkpoint_sha1(first)}
 
 
 def test_supplied_config_and_explicit_start_state(states_dir, tmp_path):
@@ -533,10 +537,14 @@ def test_train_error_is_logged_before_raising(states_dir, tmp_path):
     assert events[1]['status'] == 'error'
 
 
-def test_train_events_into_a_folder_without_a_plan_writes_one(states_dir, tmp_path):
+def test_train_events_into_a_folder_without_a_plan_writes_one(states_dir, tmp_path, monkeypatch):
     """``--events FILE`` with no training.json beside it: the run writes its plan there (the GUI lists it), ends
-    its own stream and is in the job registry."""
-    from triforce import jobs
+    its own stream and records the folder and plan in its job's queue row (``jobs.record_plan``)."""
+    from triforce import jobqueue, jobs
+    monkeypatch.setenv(jobqueue.QUEUE_DIR_ENV, str(tmp_path / 'queue'))
+    con = jobqueue.connect()
+    job = con.execute("INSERT INTO jobs (status) VALUES ('running')").lastrowid
+    monkeypatch.setenv(jobs.JOB_ID_ENV, str(job))
     folder = tmp_path / 'somewhere'
     events_path = folder / 'mine.jsonl'
     with pytest.raises(Exception):
@@ -546,8 +554,9 @@ def test_train_events_into_a_folder_without_a_plan_writes_one(states_dir, tmp_pa
     assert plan['kind'] == 'train' and plan['status'] == 'failed' and plan['runs'][0]['events'] == 'mine.jsonl'
     assert plan['runs'][0]['status'] == 'error' and plan['checkout'] and 'branch' in plan
     assert [e['event'] for e in read_jsonl(str(events_path))] == ['error', 'train_end', 'end']
-    (job,) = [job for job in jobs.read_jobs() if job['log_dir'] == str(folder.resolve())]
-    assert job['status'] == 'failed' and job['kind'] == 'train' and job['pid'] == os.getpid()
+    (row,) = jobqueue.read_jobs(con, 'id = ?', (job,))
+    assert (row['log_dir'], row['plan']) == (str(folder.resolve()), str((folder / 'training.json').resolve()))
+    con.close()
 
 
 def test_an_interrupted_run_saves_but_exits_130(states_dir, tmp_path):
@@ -604,6 +613,8 @@ def test_training_into_an_existing_run_dir_sets_the_old_run_aside(states_dir, tm
     assert not (run_dir / 'act').exists() and not (run_dir / 'eval-sample.json').exists()
     assert (run_dir.with_name('x.prev-3') / 'eval-sample.json').is_file()
     assert registry.load_checkpoint(run_dir)['iterations'] == 2
+    # A same-dir continuation is the run itself: its first training's parent (none, from scratch) stays.
+    assert json.loads((run_dir / 'run.json').read_text())['parent'] is None
 
 
 def test_a_load_continuation_resumes_the_curriculum(states_dir, tmp_path):
@@ -741,3 +752,21 @@ def test_round_driver_sets_unfinished_runs_aside_and_skips_finished_ones(tmp_pat
     assert calls == [run_dir, run_dir]                                     # finished: skipped
     kinds = [e['event'] for e in read_jsonl(str(tmp_path / f'{SPECIALIST}.jsonl'))]
     assert kinds.count('partial_set_aside') == 1 and kinds[-1] == 'skipped'
+
+
+def test_a_task_that_draws_harvested_states_refuses_to_train_without_them(states_dir, tmp_path):
+    """A recipe must not change silently: with ``harvested_fraction`` above 0 and no harvested state to draw, the
+    training stops before it starts (Nov 23: a worktree without the main checkout's harvested states trained two runs
+    on seed states alone, noticed only in run.json)."""
+    empty = tmp_path / 'none'
+    empty.mkdir()
+    config = tmp_path / 'short.yaml'
+    config.write_text("name: ow-start\nrooms: ['(0, 0x77)', '(0, 0x77, cave)', '(0, 0x39)']\n"
+                      f"start_states: ['start']\nsuccess: [exit-correct]\nmax_steps: 4\n"
+                      f"harvested_states: {empty}\nharvested_fraction: 0.5\n")
+    with pytest.raises(SystemExit) as stopped:
+        train.main(['--specialist', str(config), '--states-dir', str(states_dir), '--parallel', '2',
+                    '--steps-per-update', '16', '--iterations', '1', '--models-dir', str(tmp_path),
+                    '--run-id', 'none', '--seed', '3', '--device', 'cpu'])
+    assert 'harvested states' in str(stopped.value) and str(empty) in str(stopped.value)
+    assert not (tmp_path / 'ow-start' / 'none' / 'run.json').exists()
