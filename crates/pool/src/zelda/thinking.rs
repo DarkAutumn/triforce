@@ -83,7 +83,7 @@ fn targets(
     _state: &GameView,
     _reward: &RewardConfig,
 ) -> Targets {
-    let flags = [objective.treasure_refused, objective.drops_first, false, objective.clips]
+    let flags = [objective.treasure_refused, false, false, objective.clips] // 1.7.0.0: no drops_first yet
         .iter()
         .enumerate()
         .fold(0u8, |bits, (i, &on)| bits | u8::from(on) << i);
