@@ -54,6 +54,8 @@ pub struct SessionCheckpoint<S> {
     state: Option<Arc<GameView>>,
     mask: ActionMask,
     open_clip: Option<OpenClip>,
+    /// The executor's owed closing frame (`Executor::hold_moves`), so a trial resumes bit-identically.
+    held_move: Option<Direction>,
 }
 
 /// What [`Session::trial`] found.
@@ -318,6 +320,19 @@ impl<N: Nes> Session<N> {
         self.refresh_mask();
     }
 
+    /// Round 40: what becomes of a MOVE's closing no-button frame ([`crate::executor::HoldMoves`]; default
+    /// `$TRIFORCE_HOLD_MOVES`, off). Takes effect from the next action.
+    pub fn set_hold_moves(&mut self, mode: crate::executor::HoldMoves) {
+        self.executor.hold_moves = mode;
+        if mode != crate::executor::HoldMoves::Same {
+            self.executor.set_held_move(None);
+        }
+    }
+
+    pub fn hold_moves(&self) -> crate::executor::HoldMoves {
+        self.executor.hold_moves
+    }
+
     /// The facings RECORDER is kept to (None: the game state's rule, the `recorder_facings` field's); the mask is
     /// recomputed when they change.
     pub fn set_recorder_facings(&mut self, facings: Option<u8>) {
@@ -478,6 +493,8 @@ impl<N: Nes> Session<N> {
         self.machine.nes.restore(&snapshot.machine);
         self.executor.was_in_cave = snapshot.was_in_cave;
         self.executor.just_exited_cave = snapshot.just_exited_cave;
+        // A snapshot keeps no owed closing frame (`Executor::hold_moves`): the next action starts without it.
+        self.executor.set_held_move(None);
         self.total_frames = snapshot.total_frames;
         self.steps = snapshot.steps;
         self.ledger.clear();
@@ -497,6 +514,7 @@ impl<N: Nes> Session<N> {
             state: self.state.clone(),
             mask: self.mask,
             open_clip: self.open_clip,
+            held_move: self.executor.held_move(),
         }
     }
 
@@ -513,6 +531,7 @@ impl<N: Nes> Session<N> {
         self.state.clone_from(&checkpoint.state);
         self.mask = checkpoint.mask;
         self.open_clip = checkpoint.open_clip;
+        self.executor.set_held_move(checkpoint.held_move);
     }
 
     /// Simulation mode (search): frames don't render or reach the frame sink (no publishing, pacing or pause

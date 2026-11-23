@@ -206,6 +206,36 @@ def env_action(ram: bytes) -> str:
     return 'MOVE E 4'
 
 
+def envline(dirs: list[str], out: str | None) -> None:
+    """The line as env actions (`env_action`, played by the executor through `Game.act`) from every harvested 0x1f
+    entry with Link put on Y $5D and the state's own RNG; `$TRIFORCE_HOLD_MOVES` picks the executor's closing frame
+    (round 40).  Prints hits, crossings hit, frames and successes."""
+    # pylint: disable=import-outside-toplevel
+    import os
+    from triforce import jobs
+    jobs.require_job()
+    g = game()
+    paths = sorted(p for d in dirs for p in Path(d).rglob('*0_1fw_h*.state'))
+    results = []
+    for done, path in enumerate(paths):
+        s = g.load(path.read_bytes(), randomize_rng=False, ram_overrides={'link_y': STRIP_Y})
+        health = start = s.health
+        start_frame = g.total_frames
+        hits = 0
+        for _ in range(60):
+            if g.read(ROOM_ID) != ROOM_1F:
+                break
+            g.act(env_action(bytes(g.ram()[:0x800])))
+            s = g.state()
+            hits += s.health < health
+            health = s.health
+        results.append((hits, start - health, g.total_frames - start_frame, g.read(ROOM_ID) == ROOM_0F))
+        jobs.progress(done + 1, len(paths), 'states')
+    print(f"hold_moves={os.environ.get('TRIFORCE_HOLD_MOVES', 'off')}: {summary(results)}")
+    if out:
+        Path(out).write_text(json.dumps(results))
+
+
 def demos(out: Path, runs: int) -> None:
     # pylint: disable=import-outside-toplevel
     from triforce._native import Env
@@ -240,7 +270,7 @@ def demos(out: Path, runs: int) -> None:
 
 def main(argv) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('mode', choices=('rows', 'states', 'back', 'trace', 'demos'))
+    parser.add_argument('mode', choices=('rows', 'states', 'envline', 'back', 'trace', 'demos'))
     parser.add_argument('paths', nargs='*', help="states: harvest dirs; trace: OUT.txt; demos: OUT.npz")
     parser.add_argument('--seeds', type=int, default=None)
     parser.add_argument('--seed', type=int, default=0)
@@ -254,6 +284,8 @@ def main(argv) -> int:
         states(args.paths, args.chain, args.out)
     elif args.mode == 'back':
         back(args.seeds or 300)
+    elif args.mode == 'envline':
+        envline(args.paths, args.out)
     elif args.mode == 'trace':
         trace(Path(args.paths[0]), args.seed)
     else:

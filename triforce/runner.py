@@ -843,11 +843,16 @@ def route_header(route: Route) -> dict:
                                        'route_granted': route.checkpoint['route_granted'],
                                        'randomize_rng': route.checkpoint['randomize_rng'],
                                        'state_sha1': hashlib.sha1(route.checkpoint['state']).hexdigest()}
-    return {'route': route.name, 'start_from': None if route.start_state == 'start' else route.start_state,
-            'power_on': route.power_on, 'checkpoint': checkpoint,
-            'stop_at': location_text(route.terminal), 'stop_step': route.stop_step, 'clips': route.clips,
-            'clips_off_from': (route.clips_off_from if isinstance(route.clips_off_from, (int, type(None)))
-                               else location_text(route.clips_off_from))}
+    header = {'route': route.name, 'start_from': None if route.start_state == 'start' else route.start_state,
+              'power_on': route.power_on, 'checkpoint': checkpoint,
+              'stop_at': location_text(route.terminal), 'stop_step': route.stop_step, 'clips': route.clips,
+              'clips_off_from': (route.clips_off_from if isinstance(route.clips_off_from, (int, type(None)))
+                                 else location_text(route.clips_off_from))}
+    hold = {'1': 'same', 'same': 'same', 'all': 'all'}.get(os.environ.get('TRIFORCE_HOLD_MOVES', ''))
+    if hold:
+        # Round 40: a MOVE's closing no-button frame left out (`zelda::executor::HoldMoves`).
+        header['hold_moves'] = hold
+    return header
 
 
 def chain_meta(policies: Policies, act: Optional[str], route: Route, max_steps: Optional[int] = None,

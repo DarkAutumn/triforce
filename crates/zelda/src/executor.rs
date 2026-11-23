@@ -380,6 +380,39 @@ pub struct Executor<S> {
     /// The level of the dock warp the route plays here (round 36, kept by `Session`: `crate::Session::set_dock_warp`):
     /// RECORDER played in the water on a dock's row plays the whole sequence ([`Executor::run_dock_warp`]).
     pub dock_warp: Option<u8>,
+    /// Round 40 (off by default; [`hold_moves_default`]): every action closes with one frame of no buttons
+    /// ([`Executor::skip_uncontrollable`], from the owner's v2 `skip_uncontrollable_states`), so two MOVEs in one
+    /// direction leave Link standing still for a frame between them (2,851 frames, 1.8% of the 2.0.0.13 win).
+    /// [`HoldMoves::Same`]: a MOVE leaves that frame owed ([`Executor::held_move`]), the next action plays it first
+    /// unless it is a MOVE in the same direction, which walks on without it. [`HoldMoves::All`]: a MOVE has no
+    /// closing frame at all (nothing a MOVE presses needs releasing: directions are held, not latched).
+    pub hold_moves: HoldMoves,
+    /// The direction of the last MOVE whose closing no-button frame is still owed (`HoldMoves::Same`).
+    held_move: Option<Direction>,
+}
+
+/// [`Executor::hold_moves`]: what becomes of a MOVE's closing no-button frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HoldMoves {
+    /// Every action closes with it (how today's networks were trained).
+    #[default]
+    Off,
+    /// Not between two MOVEs in the same direction.
+    Same,
+    /// Never after a MOVE.
+    All,
+}
+
+/// `$TRIFORCE_HOLD_MOVES` (`same` or `1`, `all`) sets [`Executor::hold_moves`] for every session the process makes
+/// (round 40, the measurement switch; today's networks were trained with the frame, so it is off unless set).
+pub fn hold_moves_default() -> HoldMoves {
+    static MODE: std::sync::LazyLock<HoldMoves> =
+        std::sync::LazyLock::new(|| match std::env::var("TRIFORCE_HOLD_MOVES").as_deref() {
+            Ok("1" | "same") => HoldMoves::Same,
+            Ok("all") => HoldMoves::All,
+            _ => HoldMoves::Off,
+        });
+    *MODE
 }
 
 impl<S> Default for Executor<S> {
@@ -392,6 +425,8 @@ impl<S> Default for Executor<S> {
             blocks: None,
             vetoed_doorways: 0,
             dock_warp: None,
+            hold_moves: hold_moves_default(),
+            held_move: None,
         }
     }
 }
@@ -402,6 +437,17 @@ impl<S> Executor<S> {
         self.was_in_cave = false;
         self.just_exited_cave = false;
         self.last_pre_entry = None;
+        self.held_move = None;
+    }
+
+    /// The direction of the MOVE whose closing no-button frame is owed (`hold_moves`), for checkpoints.
+    pub fn held_move(&self) -> Option<Direction> {
+        self.held_move
+    }
+
+    /// Puts back a checkpoint's owed frame ([`Executor::held_move`]).
+    pub fn set_held_move(&mut self, held: Option<Direction>) {
+        self.held_move = held;
     }
 
     /// Skips frames until Link is controllable.  Returns frames elapsed.
@@ -412,7 +458,7 @@ impl<S> Executor<S> {
     ) -> Result<u32, ZeldaError> {
         let start = m.frame;
         self.step(m, 0, 1);
-        self.skip_uncontrollable(m, None, capture)?;
+        self.skip_uncontrollable(m, None, capture, true)?;
         Ok((m.frame - start) as u32)
     }
 
@@ -430,6 +476,14 @@ impl<S> Executor<S> {
         let location = (state.level(), state.location(), state.full_location().in_cave);
         self.blocks = Some(Vec::new());
         let result = (|| {
+            // `hold_moves`: the closing frame the last MOVE left owed, played now unless this MOVE walks on the
+            // same way (then Link never stands still between the two).
+            if let Some(d) = self.held_move.take()
+                && !(action.kind == ActionKind::Move && action.direction == d)
+            {
+                self.step(m, 0, 1);
+            }
+            let action_start = m.frame;
             let mut clip = None;
             let mut menu_frames = 0;
             let interrupt = if action.kind == ActionKind::Clip {
@@ -447,9 +501,13 @@ impl<S> Executor<S> {
                 menu_frames = frames;
                 interrupt
             };
-            let control_frames = (m.frame - start) as u32;
+            let control_frames = (m.frame - action_start) as u32;
             if interrupt != Some(Interrupt::GameOver) && !is_game_over_mode(m.read(ADDR_MODE)) {
-                self.skip_uncontrollable(m, Some(location), capture)?;
+                let is_move = action.kind == ActionKind::Move;
+                self.skip_uncontrollable(m, Some(location), capture, !is_move || self.hold_moves == HoldMoves::Off)?;
+                if is_move && self.hold_moves == HoldMoves::Same {
+                    self.held_move = Some(action.direction);
+                }
             }
             Ok(OptionResult {
                 frames: (m.frame - start) as u32,
@@ -874,11 +932,15 @@ impl<S> Executor<S> {
         (m.frame - start) as u32
     }
 
+    /// Steps (no buttons) through scrolls, cave entries, stuns and level transitions until Link is controllable, then
+    /// one more frame of no buttons when `close` (every action's closing frame; a MOVE under `hold_moves` leaves it
+    /// owed, [`Executor::held_move`]).
     fn skip_uncontrollable<N: Nes>(
         &mut self,
         m: &mut Machine<N>,
         start_location: Option<(u8, u8, bool)>,
         capture: &mut dyn FnMut(&Machine<N>, &Self) -> S,
+        close: bool,
     ) -> Result<(), ZeldaError> {
         let mut controllable = false;
         for _ in 0..MAX_UNCONTROLLABLE_FRAMES {
@@ -911,7 +973,9 @@ impl<S> Executor<S> {
             });
         }
         self.was_in_cave = m.read(ADDR_MODE) == MODE_CAVE;
-        self.step(m, 0, 1);
+        if close {
+            self.step(m, 0, 1);
+        }
         Ok(())
     }
 }
