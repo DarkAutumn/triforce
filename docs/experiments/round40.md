@@ -58,12 +58,32 @@ column 4).
 `r38-2d-1k-post-d2`, 1000 runs from `0_3cc_0` with the same two runs): 0x1f step 112 **0.489 hits, 0.244 hearts a
 visit**, 326 frames, no death or stuck; 0x1e step 111 no hit, 142 frames; step 116 no hit (226 frames), step 117
 0.011 hits. The 250-run record of 2.0.0.11 (`docs/runs250/2.0.0.11.json`): step 112 16 hits in 53 visits (0.30).
-Where today's ow-tektite leaves 0x1e is not known yet (the old `d3first_0_1fw_0..2`, the explorer's crossings, entered
-on Y $8D, $85 and $7D, the rows of the table's 0.77-1.00). The distribution, with the rule paired against the network on the same
-states and RNG, is the queued chain `eval-chain --from 0_1ew_0 --stop-at step:113 --runs 1000 --harvest
-target/r40-peahat/harvest --harvest-every-room --output target/r40-peahat/base-1e-1f.jsonl` (started before the span
-was built, main's models), then `r40_peahat_line.py states target/r40-peahat/harvest`; not finished when this was
-written (the machine at a load of 210).
+
+**Where today's team leaves 0x1e, and what Y $5D would have saved** (after the restart, queue jobs #48 and #69; the
+2.0.0.13 team, the same two runs; a worktree at `main` without the span, so every row is a correct exit): the chain
+`eval-chain --from 0_1ew_0 --stop-at step:113 --runs 1000 --harvest ... --harvest-every-room` (seeds 0-999, all 1000
+reach 0x0f), every 0x1f entry harvested, then `r40_peahat_line.py states` on those 1000 states with their own RNG,
+paired with the chain's own visit of the same seed:
+
+| exit row out of 0x1e | runs | network hits in 0x1f | network hearts lost | deaths in 0x1f | the rule from that row | the line from Y $5D | the line from Y $5D, executor grain |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **Y $85 (tile row 9)** | **1000** | **0.567 ± 0.025** | **0.283 ± 0.013** | 0 | 1.000 | **0.000** | 1.000 |
+
+- **ow-tektite left 0x1e on the row it came in by:** 1000 of 1000 left E on Y $85, the row of `d3first_0_1ew_0`, in
+  142 frames with no hit (it walks E without changing row). The chain starts every run from that one state, so it
+  shows one entry row only; that runs entering 0x1e from 0x1d on other rows leave on those rows is a guess, not
+  measured.
+- **The network in 0x1f from Y $85:** 584 runs no hit, 288 one, 114 two, 10 three, 4 four or more (one run took 7);
+  330 frames, no death.
+- **What Y $5D would have saved, paired:** the frame-held line from Y $5D took no hit on every one of the 1000 states.
+  That saves **0.567 ± 0.025 hits and 0.283 ± 0.013 hearts a crossing**, about 0.28 hearts on every run that reaches
+  0x1f, and 181 frames (149 against 330). In the executor's grain (one no-button frame every 33) the same line takes 1
+  hit on every state: 0.43 more hits than the network, not fewer.
+- **Only one spawn layout in this set:** each scripted column has the same result on all 1000 states, so the 1000
+  harvested entries hold one 0x1f layout, with the column Peahat on ($80, $7D). The cause is inferred, not checked:
+  the chain's start from one state does not vary the spawn cycle 0x1f gets. The network's spread then comes from its
+  own play and the Peahats' later random turns. The 500-seed table above covers every layout (6 in 7 hold the column
+  Peahat).
 
 ### The margin is one frame, and the env's decision frame takes it
 
