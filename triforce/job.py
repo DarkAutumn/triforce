@@ -579,6 +579,8 @@ def build_parser() -> argparse.ArgumentParser:
     show = sub.add_parser('list', help="the queue: running, waiting and recently finished jobs")
     show.add_argument('--all', action='store_true', help="every finished job, not only the last hour's")
     show.add_argument('--calibration', action='store_true', help="estimates against actual times, per kind")
+    top = sub.add_parser('top', help="move a waiting job to the top of its lane's line (the GUI's right click)")
+    top.add_argument('job_id', type=int, metavar='ID', help="the job's number (#ID in `triforce job list`)")
     doctor = sub.add_parser('doctor', help="the checks every job start makes, for a checkout (exit 1 on a red flag)")
     doctor.add_argument('path', nargs='?', default='.', help="a folder of the checkout (default this one)")
     past = sub.add_parser('history', help="every job that ended: when it queued, started and ended, where it ran")
@@ -975,6 +977,20 @@ def cmd_list(args) -> int:
     return 0
 
 
+def cmd_top(args) -> int:
+    """``triforce job top ID``: the waiting job ``ID`` goes to the top of its lane's line (``jobqueue.move_to_top``);
+    exit 1 when it isn't waiting (it started, ended, or no such job)."""
+    con = q.connect()
+    try:
+        if not q.move_to_top(con, args.job_id):
+            say(f"job #{args.job_id} is not waiting in the queue: nothing moved")
+            return 1
+    finally:
+        con.close()
+    say(f"job #{args.job_id} is at the top of its lane's line")
+    return 0
+
+
 def cmd_history(args) -> int:
     """``triforce job history``: the queue's record of every ended job (``jobqueue.past``), newest last; with
     ``--metrics`` what the owner checks from it (``jobqueue.lane_metrics``)."""
@@ -1028,7 +1044,7 @@ def main(argv=None) -> int:
         if args.verb in verbs:
             return verbs[args.verb](args, extra)
         return {'setup': cmd_setup, 'list': cmd_list, 'progress': cmd_progress, 'history': cmd_history,
-                'wait': cmd_wait, 'doctor': cmd_doctor}[args.verb](args)
+                'wait': cmd_wait, 'doctor': cmd_doctor, 'top': cmd_top}[args.verb](args)
     except JobError as error:
         print(f"triforce job: error: {error}", file=sys.stderr)
         return 2

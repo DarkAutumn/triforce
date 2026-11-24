@@ -44,6 +44,35 @@ def test_the_tools_lane_is_first_come_first_served():
     assert ids(q.line(jobs_, q.TOOLS_LANE, NOW)) == [2, 1]
 
 
+def test_a_job_moved_to_the_top_goes_first_in_its_lane_the_latest_moved_first():
+    short, long_, older = row(1, estimate=60), row(2, estimate=3600), row(3, estimate=3600, queued=NOW - 2 * 3600)
+    assert ids(q.line([short, long_, older], q.JOBS_LANE, NOW)) == [3, 1, 2]
+    long_['topped_ts'] = NOW - 10
+    assert ids(q.line([short, long_, older], q.JOBS_LANE, NOW)) == [2, 3, 1]
+    short['topped_ts'] = NOW
+    assert ids(q.line([short, long_, older], q.JOBS_LANE, NOW)) == [1, 2, 3]
+    # It takes the next place it can use: a long one a regular place, never the express one.
+    assert q.assign(q.line([short, long_, older], q.JOBS_LANE, NOW), ['express-1'], q.JOBS_LANE) == {1: 'express-1'}
+    assert q.assign([long_, older], ['express-1', 'regular-1'], q.JOBS_LANE) == {2: 'regular-1'}
+    tools = [row(4, lane=q.TOOLS_LANE, queued=NOW - 5), row(5, lane=q.TOOLS_LANE, queued=NOW, topped_ts=NOW)]
+    assert ids(q.line(tools, q.TOOLS_LANE, NOW)) == [5, 4]
+    assert q.tags(long_, NOW, 2).startswith('queued #2 (moved to top) ~1h')
+
+
+def test_move_to_top_marks_only_a_waiting_job(tmp_path):
+    con = q.connect(tmp_path)
+    try:
+        for job_id, status in ((1, 'queued'), (2, 'running'), (3, 'queued')):
+            con.execute("INSERT INTO jobs (id, status, lane, queued_ts) VALUES (?, ?, ?, ?)",
+                        (job_id, status, q.JOBS_LANE, NOW))
+        assert q.move_to_top(con, 3, NOW + 5) and not q.move_to_top(con, 2) and not q.move_to_top(con, 9)
+        rows = {job['id']: job.get('topped_ts') for job in q.read_jobs(con)}
+        assert rows == {1: None, 2: None, 3: NOW + 5}
+        assert ids(q.line(q.read_jobs(con), q.JOBS_LANE, NOW + 6)) == [3, 1]
+    finally:
+        con.close()
+
+
 def test_places_regular_express_and_tools():
     long_, short, asked = row(1, estimate=3600), row(2, estimate=60), row(3, estimate=7200, express=1)
     free = ['regular-1', 'regular-2', 'express-1']

@@ -30,6 +30,11 @@ express place while it is free, else a regular place.  The tools lane (builds an
 served, at most ``len(TOOL_PLACES)`` at once, never behind a training or a chain.  A waiting wrapper holds no model
 and no GPU memory; it checks its turn every ``POLL_SECONDS``.
 
+Moved to the top (the owner, Nov 24: the GUI's right click, ``triforce job top ID``): a queued job's ``topped_ts``
+puts it ahead of every job of its lane that wasn't moved, the latest moved first; it then takes the next free place it
+can use as before (the express place only when it is express-sized, else a regular one; a tools place in the tools
+lane).  A row without it (every job queued before the column existed) keeps its place by score or join time.
+
 Estimates.  A tool's work (``UNITS``: training steps, evaluation episodes, chain route steps) comes from its arguments
 (``jobs.announce``, asked before anything loads); its estimate is the work at the rates refitted from ``history``
 (``rates``: per unit, over the ``RATE_WINDOW`` latest completed jobs that did some of it).  A command the queue
@@ -82,7 +87,7 @@ _COLUMNS = {
     'commit_id': 'TEXT', 'host': 'TEXT', 'pid': 'INTEGER', 'child': 'INTEGER', 'nice': 'INTEGER', 'work': 'TEXT',
     'estimate': 'REAL', 'express': 'INTEGER', 'timeout': 'REAL', 'status': 'TEXT', 'place': 'TEXT',
     'queued_ts': 'REAL', 'admitted_ts': 'REAL', 'finished_ts': 'REAL', 'exit_code': 'INTEGER', 'result': 'TEXT',
-    'log_dir': 'TEXT', 'plan': 'TEXT', 'steps': 'TEXT', 'progress': 'TEXT', 'flags': 'TEXT'}
+    'log_dir': 'TEXT', 'plan': 'TEXT', 'steps': 'TEXT', 'progress': 'TEXT', 'flags': 'TEXT', 'topped_ts': 'REAL'}
 _JSON = ('command', 'work', 'steps', 'progress', 'flags')
 SCHEMA = (f"CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, "
           f"{', '.join(f'{name} {kind}' for name, kind in _COLUMNS.items())});"
@@ -208,11 +213,23 @@ def express_sized(job: dict) -> bool:
 
 
 def line(jobs: list[dict], lane: str, now: float) -> list[dict]:
-    """The queued jobs of ``lane`` in the order they start: by score (jobs lane) or join time (tools lane)."""
+    """The queued jobs of ``lane`` in the order they start: those moved to the top first, the latest moved first
+    (``move_to_top``), then the rest by score (jobs lane) or join time (tools lane)."""
     queued = [job for job in jobs if job.get('status') == 'queued' and job.get('lane') == lane]
+    topped = sorted((job for job in queued if job.get('topped_ts')), key=lambda job: (-job['topped_ts'], job['id']))
+    rest = [job for job in queued if not job.get('topped_ts')]
     if lane == TOOLS_LANE:
-        return sorted(queued, key=lambda job: (job['queued_ts'] or 0.0, job['id']))
-    return sorted(queued, key=lambda job: (score(job, now), job['queued_ts'] or 0.0, job['id']))
+        return topped + sorted(rest, key=lambda job: (job['queued_ts'] or 0.0, job['id']))
+    return topped + sorted(rest, key=lambda job: (score(job, now), job['queued_ts'] or 0.0, job['id']))
+
+
+def move_to_top(con: sqlite3.Connection, job_id: int, now: Optional[float] = None) -> bool:
+    """Puts a queued job at the top of its lane's line (``topped_ts``: now).  False when it isn't waiting any more
+    (it started, ended or was never queued): nothing changes."""
+    now = time.time() if now is None else now
+    with transaction(con):
+        cursor = con.execute("UPDATE jobs SET topped_ts = ? WHERE id = ? AND status = 'queued'", (now, job_id))
+    return cursor.rowcount == 1
 
 
 def assign(ordered: list[dict], free: list[str], lane: str) -> dict:
@@ -493,7 +510,8 @@ def tags(job: dict, now: float, place: Optional[int] = None) -> str:
     if job.get('status') == 'queued':
         size = '' if estimate is None else (' express' if express_sized(job) else '') + f" ~{short(estimate)}"
         at = '' if place is None else f" #{place}"
-        return f"queued{at}{size} waited {short(now - (job.get('queued_ts') or now))}"
+        topped = ' (moved to top)' if job.get('topped_ts') else ''
+        return f"queued{at}{topped}{size} waited {short(now - (job.get('queued_ts') or now))}"
     ran = (None if job.get('admitted_ts') is None or job.get('finished_ts') is None
            else job['finished_ts'] - job['admitted_ts'])
     code = '' if job.get('exit_code') is None else f" exit {job['exit_code']}"

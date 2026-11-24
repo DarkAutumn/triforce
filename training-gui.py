@@ -64,8 +64,8 @@ from PySide6.QtCore import QObject, QPointF, QProcess, QRectF, Qt, QTimer, Signa
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetrics, QLinearGradient, QPainter, QPainterPath,
                            QPalette, QPen)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel,
-                               QMainWindow, QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QStackedWidget,
-                               QTabWidget, QVBoxLayout, QWidget)
+                               QMainWindow, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSplitter,
+                               QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
 
 from triforce import jobqueue
 
@@ -3444,7 +3444,8 @@ class FolderView(QWidget):
     """One entry of the left column: a queue job without a log folder: its card (``JobCard``: its bars and steps);
     a job with one: one box (the ``Header`` drawing ``job_box``), then its folder's rows and eval-chain card; a log
     folder no job owns: its header, rows and eval-chain card.  ``key``: the job's (``job_key``), else the folder's
-    path (None for the empty view)."""
+    path (None for the empty view).  A right click on a waiting job's view offers to move it to the top of its
+    lane's line (``jobqueue.move_to_top``; the owner, Nov 24)."""
 
     def __init__(self, owner, model: 'Training | None', job: dict | None = None, place: int | None = None):
         super().__init__()
@@ -3473,6 +3474,8 @@ class FolderView(QWidget):
         layout.addWidget(self.chain_card)
         self.rows: list[RunRow] = []
         self.rebuild_rows()
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._context_menu)
 
     @property
     def dir(self) -> Path | None:
@@ -3497,6 +3500,21 @@ class FolderView(QWidget):
 
     def _clicked(self, key):
         self.owner.select(self, key)
+
+    def _context_menu(self, pos):
+        """Right click: for a job still waiting, "Move to top of the line"; then the queue is read again."""
+        if self.job is None or self.job.get('status') != 'queued':
+            return
+        menu = QMenu(self)
+        move = menu.addAction(f"Move #{self.job['id']} to the top of the line")
+        if menu.exec(self.mapToGlobal(pos)) != move:
+            return
+        con = jobqueue.connect()
+        try:
+            jobqueue.move_to_top(con, self.job['id'])
+        finally:
+            con.close()
+        self.owner._scan_and_update()
 
     def rebuild_rows(self):
         count = len(self.model.runs) if self.model else 0
