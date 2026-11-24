@@ -458,7 +458,7 @@ d3first:
   - {level: 3, room: '0x4b', specialist: zol, entry: S, exit: W}
   - {level: 3, room: '0x4a', specialist: stalfos-keese-gel, entry: E, exit: W}
   - {level: 3, room: '0x49', specialist: zol, entry: E, exit: S}
-  - {level: 3, room: '0x59', specialist: darknut, entry: N, exit: S, bomb_reserve: 4}
+  - {level: 3, room: '0x59', specialist: darknut, entry: N, exit: S, bomb_reserve: 3}
   - include: dungeon-3
   - include: to-level-4
   - include: dungeon-4
