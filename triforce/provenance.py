@@ -101,13 +101,13 @@ def network_description(network, checkpoint: Optional[dict] = None) -> dict:
     saved dict, when it has one), its architecture (name, parameter count, config without the observation layout),
     whether it is served from Python, and the names of the outputs DECISIONS record of it (META ``outputs``,
     ``OUTPUTS``: distribution, value, and hit when it has a hit head).  No path."""
-    from . import nets  # pylint: disable=import-outside-toplevel,cyclic-import
-    config = network.config.to_dict()
-    arch = nets.arch_of(config)
+    # Back-test (2.0.0.3 and older): no ``triforce.nets`` yet; every network is a ``ZeldaPolicy`` played in Rust.
+    config = network.config.to_dict() if hasattr(getattr(network, 'config', None), 'to_dict') else {}
+    arch = 'zelda'
     hit = any(name.rsplit('.', 1)[-1] == 'hit_head' for name, _ in network.named_modules())
     out = {'architecture': {'name': arch, 'parameters': sum(p.numel() for p in network.parameters()),
                             'config': _without_layout(config)},
-           'served': arch != nets.ZELDA,
+           'served': False,
            'outputs': ['distribution', 'value', *(['hit'] if hit else [])]}
     if checkpoint is not None:
         out.update({'family': checkpoint.get('specialist'), 'run': checkpoint.get('run_id'),
