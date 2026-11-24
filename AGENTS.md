@@ -1014,7 +1014,9 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   - `triforce job setup BRANCH [--from main]`: the worktree `../triforce-<branch>` with `roms` and `trajectories`
     linked (never `models`: a worktree's runs and pointers are its own), its venv and its build. `triforce job list
     [--calibration]`: what runs, what waits and in which order, what ended in the last hour; `--calibration`
-    compares estimates with actual times per kind.
+    compares estimates with actual times per kind. `triforce job top ID` (or a right click on a waiting job in the
+    GUI; the owner, Nov 24): the job goes to the top of its lane's line, the latest moved first, and takes the next
+    place it can use (express only when express-sized). It is the owner's control: agents don't move their own jobs.
   - `triforce job history [--since 24h] [--agent A] [--metrics] [--json]`: **every job's row is kept for good**
     (the owner, Nov 23): when it queued, started and ended, its place, estimate, exit and command. `--metrics`:
     the jobs that ran in the express place longer than 10 minutes, those in a regular place that took 10 minutes or
