@@ -620,7 +620,8 @@ bomb_rules:
     # visit is a fight either way): the blanket floor (as landed) 12.6% to the triforce, 701 of 733 entering 0x1b
     # lost per 1000, hearts 3.59 in, 1.30 out, 4.16 bombs out of it; with the line below 12.7%, 685, 3.59 / 1.29, 3.99;
     # walls cheated later a run 7:0x1a 0.754 both, 6:0x28 0.024 / 0.027.  Uncomment to cross it with 2 or more:
-    # treasure_below_rooms: [{level: 7, room: '0x1b', below: 2}]
+    # Round 40, Switch40's crossing arm (branch r40-switch-cross, never merged): 7:0x1b always crossed.
+    treasure_below_rooms: [{level: 7, room: '0x1b', below: 0}]
 # Round 40 (the fresh generation, 2.0.1.0; decisions 2026-11-23 "The fresh generation's design calls";
 # docs/routes/d3first.md "The engine's macros"): what the engine plays instead of the network, by route name.  A macro
 # is a fixed button sequence offered as one choice among the family's actions, masked by Link's position only, never
