@@ -33,8 +33,9 @@ use zelda::graphics::monsters::{Arrival, Monster, SpawnConfig};
 /// The version of what the renders draw: part of every render's key.
 pub const RENDERER_VERSION: u32 = 1;
 
-/// The canvases [`Assets::canvas`] knows.
-pub const CANVAS_NAMES: [&str; 11] = [
+/// The canvases [`Assets::canvas`] knows: each map of rooms, and each map's monsters as a canvas of its own (a layer
+/// to put over the map, or not).
+pub const CANVAS_NAMES: [&str; 22] = [
     "overworld",
     "dungeons",
     "dungeon1",
@@ -46,10 +47,21 @@ pub const CANVAS_NAMES: [&str; 11] = [
     "dungeon7",
     "dungeon8",
     "dungeon9",
+    "overworld-enemies",
+    "dungeons-enemies",
+    "dungeon1-enemies",
+    "dungeon2-enemies",
+    "dungeon3-enemies",
+    "dungeon4-enemies",
+    "dungeon5-enemies",
+    "dungeon6-enemies",
+    "dungeon7-enemies",
+    "dungeon8-enemies",
+    "dungeon9-enemies",
 ];
 
-/// The name of the enemies layer in every room canvas (`overworld`, `dungeonN`).
-pub const ENEMIES: &str = "enemies";
+/// The suffix of a map's monsters canvas (`overworld-enemies`).
+pub const ENEMIES: &str = "-enemies";
 
 /// One monster of a room, as kept: its animation, its top-left in the room and what it is.
 #[derive(Clone, Debug)]
@@ -177,52 +189,58 @@ impl Assets {
         Ok(canvas)
     }
 
-    /// A level's rooms as a canvas of room renders (z 0) and an `enemies` layer (z 1) of each room's enemies canvas,
-    /// both `width` x `height`; room `r` at its grid place less `corner` (column, row).
-    fn rooms_canvas(&self, level: u8, corner: (u8, u8), size: (u32, u32), lit: bool, config: &SpawnConfig)
+    /// A level's rooms as a canvas of room renders, or (`enemies`) of each room's monsters canvas, `size`; room `r`
+    /// at its grid place less `corner` (column, row).
+    fn rooms_canvas(&self, level: u8, corner: (u8, u8), size: (u32, u32), enemies: bool, lit: bool, config: &SpawnConfig)
     -> anyhow::Result<Canvas> {
         let mut canvas = Canvas::new(size.0, size.1);
-        let mut enemies = Canvas::new(size.0, size.1);
         for room in level_rooms(&self.prg, level)? {
             let name = room_name(level, room);
             let x = (i32::from(room % 16) - i32::from(corner.0)) * ROOM_W as i32;
             let y = (i32::from(room / 16) - i32::from(corner.1)) * ROOM_H as i32;
-            let (key, render) = self.render(&name, lit)?;
-            canvas.add(Item::new(name.clone(), Content::Render { key, render }, x, y))?;
-            let room_enemies = self.enemies_canvas(level, room, config)?;
-            if !room_enemies.items.is_empty() {
-                enemies.add(Item::new(name, Content::Canvas(Arc::new(room_enemies)), x, y))?;
+            if enemies {
+                let room_enemies = self.enemies_canvas(level, room, config)?;
+                if !room_enemies.items.is_empty() {
+                    canvas.add(Item::new(name, Content::Canvas(Arc::new(room_enemies)), x, y))?;
+                }
+            } else {
+                let (key, render) = self.render(&name, lit)?;
+                canvas.add(Item::new(name, Content::Render { key, render }, x, y))?;
             }
         }
-        let mut layer = Item::new(ENEMIES, Content::Canvas(Arc::new(enemies)), 0, 0);
-        layer.z = 1;
-        canvas.add(layer)?;
         Ok(canvas)
     }
 
-    /// A canvas by name ([`CANVAS_NAMES`]), its monsters placed by `config`:
-    /// - `overworld`: 4096 x 1408, the 128 room renders (`room-0-RR`) at their map places and the `enemies` layer;
-    /// - `dungeonN`: the bounding box of the level's rooms, its room renders and its `enemies` layer;
-    /// - `dungeons`: 8192 x 1408, the nine `dungeonN` canvases at their places in the `dungeons` render. With every
-    ///   `enemies` layer hidden it composes pixel for pixel to that render.
+    /// A canvas by name ([`CANVAS_NAMES`]):
+    /// - `overworld`: 4096 x 1408, the 128 room renders (`room-0-RR`) at their map places;
+    /// - `dungeonN`: the bounding box of the level's rooms, its room renders;
+    /// - `dungeons`: 8192 x 1408, the nine `dungeonN` canvases at their places in the `dungeons` render (composed, it
+    ///   is pixel for pixel that render);
+    /// - `<map>-enemies`: the same size, each room's monsters (a canvas named as the room) where the room is, placed
+    ///   by `config`; `lit` is unused.
     pub fn canvas(&self, name: &str, lit: bool, config: &SpawnConfig) -> anyhow::Result<Canvas> {
-        if name == "overworld" {
-            return self.rooms_canvas(0, (0, 0), (16 * ROOM_W, 8 * ROOM_H), lit, config);
+        let (map, enemies) = match name.strip_suffix(ENEMIES) {
+            Some(map) => (map, true),
+            None => (name, false),
+        };
+        if map == "overworld" {
+            return self.rooms_canvas(0, (0, 0), (16 * ROOM_W, 8 * ROOM_H), enemies, lit, config);
         }
-        if let Some(level) = crate::dungeon_level(name) {
+        if let Some(level) = crate::dungeon_level(map) {
             let rooms = level_rooms(&self.prg, level)?;
             let corner = dungeon_corner(&rooms);
             let cols = u32::from(rooms.iter().map(|r| r % 16).max().unwrap_or(0) - corner.0 + 1);
             let rows = u32::from(rooms.iter().map(|r| r / 16).max().unwrap_or(0) - corner.1 + 1);
-            return self.rooms_canvas(level, corner, (cols * ROOM_W, rows * ROOM_H), lit, config);
+            return self.rooms_canvas(level, corner, (cols * ROOM_W, rows * ROOM_H), enemies, lit, config);
         }
-        match name {
+        match map {
             "dungeons" => {
                 let mut canvas = Canvas::new(2 * dungeons_grid_x(7), 8 * ROOM_H);
                 for level in 1..=9 {
-                    let dungeon = self.canvas(&format!("dungeon{level}"), lit, config)?;
+                    let part = if enemies { format!("dungeon{level}{ENEMIES}") } else { format!("dungeon{level}") };
+                    let dungeon = self.canvas(&part, lit, config)?;
                     let (x, y) = dungeon_origin(&self.prg, level)?;
-                    canvas.add(Item::new(format!("dungeon{level}"), Content::Canvas(Arc::new(dungeon)), x as i32, y as i32))?;
+                    canvas.add(Item::new(part, Content::Canvas(Arc::new(dungeon)), x as i32, y as i32))?;
                 }
                 Ok(canvas)
             }
@@ -288,6 +306,7 @@ pub fn definition(canvas: &Canvas) -> Value {
             let content = match &i.content {
                 Content::Render { key, .. } => json!({"render": key}),
                 Content::Animation { key, .. } => json!({"animation": key}),
+                Content::Live { key, .. } => json!({"live": key}),
                 Content::Canvas(child) => json!({"canvas": definition(child)}),
             };
             json!({"name": i.name, "content": content, "x": i.x, "y": i.y, "scale": i.scale, "z": i.z,

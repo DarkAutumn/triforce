@@ -105,10 +105,12 @@ flowchart LR
    drawn at the start, as in the game: Leevers, Zoras, Wallmasters, Red Wizzrobes, Ganon, worm segments not out yet.
    In video-render each monster is an animation (`enemies::room_enemies`), kept per room as a durable artifact.
 4. **Rooms as canvases, fast** (built, not yet reviewed by the owner): `room-L-RR` renders; the canvases `overworld`
-   (its 128 rooms) and `dungeonN` (its rooms in their bounding box), each with an `enemies` layer at z 1 (a canvas of
-   each room's monsters) that can be hidden; `dungeons` the canvas of the nine dungeon canvases (with every enemies
-   layer hidden it is byte for byte the `dungeons` render, as are `dungeonN` and `overworld` their renders: tests);
-   `focus(paths, dim, transparency)` at any depth (`dungeon5`, or `room-0-67` and `enemies/room-0-67` together). A
+   (its 128 rooms) and `dungeonN` (its rooms in their bounding box), and beside each its monsters as a canvas of
+   their own, the same size (`overworld-enemies`, `dungeonN-enemies`, `dungeons-enemies`: one item a room, named as
+   the room), laid over the map on a layer above it (since the replays: before, an `enemies` item inside each map);
+   `dungeons` the canvas of the nine dungeon canvases (byte for byte the `dungeons` render, as are `dungeonN` and
+   `overworld` their renders: tests); `focus(paths, dim, transparency)` at any depth (`dungeon5`, or
+   `map/room-0-67` and `enemies/room-0-67` together). A
    `scene::Scene` makes a canvas ready for cameras: what never changes is composed once into one picture (so rooms
    join without seams at any zoom), each animation keeps a pyramid a frame, and a shot resamples those layers
    through the camera at frame t (at a whole-number zoom it equals the composed canvas: a test). Measured: all 11
@@ -119,6 +121,30 @@ flowchart LR
    the animations whose frame changed (`Scene::shoot_after`, equal to a full shot: a test); the animations' frame
    lengths are the game's (measured in play: walkers and Octoroks 6 frames, Darknut, Stalfos, Like-Like 8, Vire and
    Rope 10, Tektite 16, Keese about 3).
+5. **Replays** (built Nov 27, the owner's ask after phase 4; not yet reviewed): a `TFREPLAY` played on the emulator
+   as a **live render** (`canvas::Live`: drawn when a frame is asked for, a picture and where it sits, or nothing),
+   in one of two modes (`video_render::replays`):
+   - **As played**: the whole 256 x 240 screen, status bar and all, what `play-zelda.py` shows.
+   - **Overlay**: only the play area (256 x 176) in the **world** (`video_render::world`: one coordinate space, the
+     overworld's 16 x 8 rooms at the top, the dungeons' two grids a room's height below, 8192 x 2992) at the room it
+     shows: over the overworld the room 0x77 is replaced by the game while Link is in it, then 0x78 when he walks
+     on; a room scroll slides it between the two rooms as the screen does. Where it is comes from RAM: the level and
+     `RoomId`, during a scroll the room it started from and the scroll registers (horizontal: `CurHScroll` and the
+     odd name table, 0 -> 256 going right, 508 -> 256 going left; vertical: `VScrollAddr`'s tile row through the
+     stacked name tables, 8 -> 30 going down, 30 -> 8 going up), held at the room left during a scroll's init (the
+     walk out through a dungeon door, a whirlwind setting off), the stairs and the first frames into a cellar or a
+     cave; nothing is drawn but in the room modes (no title, file select, level load, menus), nor while a level's
+     curtain is still closed. Caves and cellars draw at their room's place.
+   Either leaves out of its timeline, on request, the **menuing** (`SubmenuState` != 0 or the Select pause; always
+   in an overlay) and the **room scrolls** (game mode 7); its frame `t` is then the `t`-th frame kept. It seeks both
+   ways: a mark every 600 replay frames (`replay::Player::mark`, `restore_mark`), so going back costs at most 600
+   frames of emulation (the emulator runs about 4,400 frames a second unrendered). Proven on the corpus's golden run
+   (`golden-d3first-51-networks`, power on to the end, 153,136 frames; `video-render --test replays`): as played is
+   the emulator's screen frame by frame, forward and back; the skips leave out exactly the 7,159 menuing frames and
+   the scrolls, to the replay's end; the overlay's picture lies on its rooms' renders (up to the palette, which a
+   dark room changes) in every frame sampled through the run's first 60,000, mid-scroll ones included. Sound is not
+   rendered yet: when it is, the music runs from the render's first frame on the game's own timeline, a skipped menu
+   or scroll never making the song jump, and the effects line up with the frames shown.
 
 ## The outer definition (planned)
 
@@ -153,13 +179,17 @@ segments:
 - **The script lives with its segment.** Once narration is recorded, whisper's word timestamps are aligned to the
   script; a segment's length can follow its narration, and a callout can be anchored to a word.
 
-## The preview GUI (Python, planned)
+## The preview GUI (Python, built in part)
 
 What a piece will look like without rendering a video file: a PySide6 tool of its own (not `play-zelda.py`) that plays
 a segment, a render, a canvas or a camera live from the spec, jumps to any time or anchor, steps frame by frame, and
 shows the screen as the final video would. It draws through the same compositor as the final render, so what it shows
-is what the video gets. The first piece of it is `video/video-view.py RENDER` (built in phase 1): one render, pan and
-zoom.
+is what the video gets. Built so far, `video/video-view.py`: the world canvas (the overworld and the dungeons, each
+map's monsters a layer above it) with a replay over it (z 2): menus and a control panel for the background (none,
+overworld, dungeons: one at a time), the monsters (all, and the overworld's and the dungeons' apart), the replay
+(file, mode off / as played / overlay, skip menuing, skip room scrolls, follow the game, zoom to it), playback (play,
+step either way, restart) and the frames a second (+ and - by 10, as in `play-zelda.py`); the window's view is the
+camera. With a name it shows one render or canvas instead.
 
 ## Renders in detail (planned)
 
@@ -220,25 +250,31 @@ video/
   crates/         video-only Rust crates: video-render (renders), video-py (the pyo3 module trivideo._video)
                   (built: phase 1)
   py/             the video Python library trivideo (built: phase 1)
-  video-view.py   the viewer of one render, pan and zoom (built: phase 1)
+  video-view.py   the viewer: the world and a replay, or one render or canvas (built: phase 1, the GUI phase 5)
 ```
 
 Building and testing (directly, not through the job queue, until the owner says otherwise):
 
 - `trivideo`: `cd video/py && VIRTUAL_ENV=$PWD/../../.venv ../../.venv/bin/maturin develop --release` (installs
   `trivideo` editable into the checkout's venv; `video-view.py` also finds it by path).
-- The viewer: `.venv/bin/python video/video-view.py NAME [--unlit] [--screenshot PATH] [--frame N]`, NAME a render
-  (`overworld`, `dungeons`, `dungeon1`-`dungeon9`, `room-L-RR`, `tiles-overworld`, `tiles-dungeon`) or `canvas:NAME`
-  (`overworld`, `dungeons`, `dungeonN`; with `--arrival up|down|left|right|level-start|out-of-cave`, `--spawn-cycle`,
-  `--edge-cell`, `--no-enemies`, `--focus PATH` (repeatable) `--dim D --transparency T`). Keys: space plays and
-  pauses, `.` steps a frame, `e` shows or hides the monsters. The view opens 1920 x 1080 screen pixels, the video's
-  frame (`--camera WxH`; the title shows its size).
+- The viewer: `.venv/bin/python video/video-view.py` (the world, the golden replay as an overlay; `--replay PATH`,
+  `--mode off|as-played|overlay`, `--skip-menus`, `--skip-scrolls`, `--start N`, `--background
+  none|overworld|dungeons`, `--no-overworld-enemies`, `--no-dungeon-enemies`, `--no-follow`, `--fps N`), or
+  `video-view.py NAME` for one render (`overworld`, `dungeons`, `dungeon1`-`dungeon9`, `room-L-RR`, `tiles-overworld`,
+  `tiles-dungeon`) or `canvas:NAME` (a map with its monsters; `--arrival up|down|left|right|level-start|out-of-cave`,
+  `--spawn-cycle`, `--edge-cell`, `--no-enemies`, `--focus PATH` (repeatable) `--dim D --transparency T`); both
+  take `--unlit`, `--frame N`, `--camera WxH` (default 1920 x 1080, the video's frame) and `--screenshot PATH`. Keys:
+  space plays and pauses, `.` and `,` step, `r` restarts, `+` / `-` change the frames a second by 10 (`0`: 60), `e`
+  the monsters, `f` follows the game, `g` zooms to it, Home fits, the wheel and Page Up / Down zoom, arrows pan.
 - From Python: `trivideo.render(name, lit=True)`; `c = trivideo.canvas('dungeons', arrival='left', spawn_cycle=3)`,
-  `c.focus('dungeon5', dim=0.7, transparency=0.3)`, `c.focus(['room-0-67', 'enemies/room-0-67'], dim=0.5)`,
-  `c.set('dungeon5/enemies', visible=False)`, `c.enemies(False)`, `c.compose(t)`, `s = c.scene()`,
-  `s.shoot(x, y, zoom, w, h, t)`; `trivideo.Scene.of_render(render)`; `trivideo.assets_dir()` (`$TRIVIDEO_ASSETS`
-  overrides it).
-- The video suite: `cargo test --profile release-tests -p video-render`. The game ports are tested in zelda's suite
+  `c.focus('dungeon5', dim=0.7, transparency=0.3)`, `trivideo.canvas('dungeons-enemies')`; `w =
+  trivideo.Canvas.empty('world', *trivideo.WORLD_SIZE)`, `w.add('overworld', c, *trivideo.WORLD_OVERWORLD, z=0)`,
+  `r = trivideo.replay(path, 'overlay', skip_scrolls=True)`, `w.add('replay', r, z=2)`, `r.position(t)`,
+  `r.replay_frame(t)`, `w.remove('replay')`, `w.set('overworld', visible=False)`, `c.compose(t)`, `s = w.scene()`,
+  `s.shoot(x, y, zoom, w, h, t)`, `s.live`; `trivideo.Scene.of_render(render)`; `trivideo.assets_dir()`
+  (`$TRIVIDEO_ASSETS` overrides it).
+- The video suite: `cargo test --profile release-tests -p video-render` (`--test replays` plays the corpus's golden
+  run, about 2 minutes). The game ports are tested in zelda's suite
   (`--features zelda/zcore`): `--test room_graphics` (every named state that reaches a room in play: its tile map,
   attribute bytes, background palette and patterns against RAM and the PPU, the pixels of four rooms a level
   against the screen, and no background animating), `--test room_monsters` (the slots, starts and facings the game
@@ -246,11 +282,14 @@ Building and testing (directly, not through the job queue, until the owner says 
 
 ## Open questions
 
+- **The third replay mode.** The owner asked for "three render modes" and described two (as played, overlay).
 - How keyframed camera moves are written in the spec (and eased).
 - Fonts: the game's own font from its CHR, TTF fonts, or both; how text scales in a render.
-- The status bar (first render).
 - Where the Remotion agent skills live so Claude Code finds them from the repo root.
 - Whether the video suite joins `triforce job test` as a suite (`video`) or runs directly.
+- Stills: doors closed and secrets unfound (as built), or as a replay leaves them.
+- An overlay over a background of the other map (Dungeons chosen, Link on the overworld) draws on nothing; whether
+  the background should follow the game.
 
 ## Log
 
@@ -285,3 +324,6 @@ Building and testing (directly, not through the job queue, until the owner says 
   research in the session's spawn and sprite reports, the lead integrating), video-render `enemies`, `scene`,
   animations in canvases, item visibility, paths and multi-path focus, room renders, the room canvases; the viewer
   plays them.
+- **Nov 27, replays built** (the owner: replays as played and as an overlay, a real GUI, "build that and see where
+  we get"; then "we should have the option of skipping screen scroll too"): phase 5 above. The monsters became
+  canvases of their own (`*-enemies`) so the GUI toggles them as layers; `replay::Player` gained marks to seek back.

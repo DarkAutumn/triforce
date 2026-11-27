@@ -1665,6 +1665,7 @@ version = "2.0.0"
 dependencies = [
  "anyhow",
  "png",
+ "replay",
  "serde_json",
  "sha1_smol",
  "tempfile",

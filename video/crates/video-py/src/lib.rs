@@ -6,9 +6,11 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 use std::path::PathBuf;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use video_render::assets::Assets;
 use video_render::canvas as rcanvas;
+use video_render::canvas::Live;
+use video_render::replays::{ReplayMode, ReplayRender, Skips};
 use video_render::scene::{Scene, Shot};
 use zelda::graphics::monsters::{Arrival, SpawnConfig};
 
@@ -36,13 +38,16 @@ fn assets_root() -> PathBuf {
         })
 }
 
-/// The process's assets over the checkout's ROM (`$TRIFORCE_ROM`, the shared store's, `roms/zelda.nes`).
-static ASSETS: LazyLock<Result<Assets, String>> = LazyLock::new(|| {
+/// The checkout's ROM (`$TRIFORCE_ROM`, the shared store's, `roms/zelda.nes`).
+static ROM: LazyLock<Result<Arc<zcore::Rom>, String>> = LazyLock::new(|| {
     let path = paths::rom_path(&paths::checkout())?;
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let rom = zcore::Rom::from_ines(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(Assets::new(assets_root(), rom.prg()))
+    zcore::Rom::from_ines(&bytes).map_err(|e| format!("{}: {e}", path.display()))
 });
+
+/// The process's assets over the checkout's ROM.
+static ASSETS: LazyLock<Result<Assets, String>> =
+    LazyLock::new(|| ROM.as_ref().map(|rom| Assets::new(assets_root(), rom.prg())).map_err(Clone::clone));
 
 fn assets() -> PyResult<&'static Assets> {
     ASSETS.as_ref().map_err(err)
@@ -90,6 +95,10 @@ fn item_dict<'py>(py: Python<'py>, i: &rcanvas::Item) -> PyResult<Bound<'py, PyD
             d.set_item("key", key)?;
             d.set_item("period", animation.period())?;
         }
+        rcanvas::Content::Live { key, .. } => {
+            d.set_item("kind", "live")?;
+            d.set_item("key", key)?;
+        }
         rcanvas::Content::Canvas(_) => d.set_item("kind", "canvas")?,
     }
     let (w, h) = i.content.size();
@@ -108,6 +117,55 @@ fn item_dict<'py>(py: Python<'py>, i: &rcanvas::Item) -> PyResult<Bound<'py, PyD
 
 #[pymethods]
 impl PyCanvas {
+    /// An empty canvas `width` x `height` named `name` (the name its composed frame 0 is kept under).
+    #[staticmethod]
+    fn empty(name: &str, width: u32, height: u32) -> PyCanvas {
+        PyCanvas { name: name.to_owned(), canvas: rcanvas::Canvas::new(width, height) }
+    }
+
+    /// Puts `content` on the canvas as item `name` at (x, y), on layer `z`, scaled by the whole number `scale`:
+    /// a `Canvas` (as it is now), a `Replay`, or a render's name (drawn `lit`).
+    #[pyo3(signature = (name, content, x=0, y=0, z=0, scale=1, lit=true))]
+    #[allow(clippy::too_many_arguments)]
+    fn add(
+        &mut self,
+        py: Python<'_>,
+        name: &str,
+        content: &Bound<'_, PyAny>,
+        x: i32,
+        y: i32,
+        z: i32,
+        scale: u32,
+        lit: bool,
+    ) -> PyResult<()> {
+        let content = if let Ok(canvas) = content.cast::<PyCanvas>() {
+            rcanvas::Content::Canvas(Arc::new(canvas.borrow().canvas.clone()))
+        } else if let Ok(replay) = content.cast::<PyReplay>() {
+            let replay = replay.get();
+            rcanvas::Content::Live { key: replay.render.key.clone(), live: Arc::clone(&replay.render) as Arc<dyn Live> }
+        } else if let Ok(render_name) = content.extract::<String>() {
+            let assets = assets()?;
+            let (key, render) = py.detach(|| assets.render(&render_name, lit)).map_err(anyhow_err)?;
+            rcanvas::Content::Render { key, render }
+        } else {
+            return Err(err("content is a Canvas, a Replay or a render's name"));
+        };
+        let mut item = rcanvas::Item::new(name, content, x, y);
+        item.z = z;
+        item.scale = scale;
+        self.canvas.add(item).map_err(anyhow_err)
+    }
+
+    /// Takes item `name` off the canvas (an error when there is none).
+    fn remove(&mut self, name: &str) -> PyResult<()> {
+        let before = self.canvas.items.len();
+        self.canvas.items.retain(|i| i.name != name);
+        if self.canvas.items.len() == before {
+            return Err(err(format!("no item {name}")));
+        }
+        Ok(())
+    }
+
     #[getter]
     fn name(&self) -> &str {
         &self.name
@@ -278,6 +336,13 @@ impl PyScene {
         self.scene.period
     }
 
+    /// Whether a live render (a replay) is in the scene: every frame is drawn when asked, so its period says
+    /// nothing of when it repeats.
+    #[getter]
+    fn live(&self) -> bool {
+        self.scene.live
+    }
+
     #[getter]
     fn rooms(&self) -> Vec<Room> {
         self.scene.rooms.iter().map(|r| (r.level, r.room, r.x, r.y)).collect()
@@ -305,16 +370,106 @@ impl PyScene {
     }
 }
 
+/// A replay as a live render, for a canvas (`Canvas.add`): played on the emulator frame by frame.
+#[pyclass(name = "Replay", module = "trivideo._video", frozen)]
+struct PyReplay {
+    render: Arc<ReplayRender>,
+}
+
+#[pymethods]
+impl PyReplay {
+    /// What identifies it: the file's SHA-1, the mode with its skips, the start.
+    #[getter]
+    fn key(&self) -> &str {
+        &self.render.key
+    }
+
+    /// `as-played` or `overlay`.
+    #[getter]
+    fn mode(&self) -> &'static str {
+        match self.render.mode() {
+            ReplayMode::AsPlayed => "as-played",
+            ReplayMode::Overlay => "overlay",
+        }
+    }
+
+    /// Whether menuing is left out of the timeline (always in an overlay).
+    #[getter]
+    fn skip_menus(&self) -> bool {
+        self.render.skips().menus
+    }
+
+    /// Whether the room scrolls are left out of the timeline.
+    #[getter]
+    fn skip_scrolls(&self) -> bool {
+        self.render.skips().scrolls
+    }
+
+    /// The replay frame the render's frame 0 is.
+    #[getter]
+    fn start(&self) -> u32 {
+        self.render.start()
+    }
+
+    /// The replay's input frames.
+    #[getter]
+    fn replay_frames(&self) -> u32 {
+        self.render.replay_frames()
+    }
+
+    /// The area it draws in: the screen (256 x 240) as played, the world as an overlay.
+    #[getter]
+    fn size(&self) -> (u32, u32) {
+        self.render.size()
+    }
+
+    /// The replay frame render frame `t` shows; None past the replay's end.
+    fn replay_frame(&self, py: Python<'_>, t: u64) -> PyResult<Option<u32>> {
+        py.detach(|| self.render.replay_frame(t)).map_err(anyhow_err)
+    }
+
+    /// Where the picture of render frame `t` is in its area: (x, y, width, height); None when it draws nothing then.
+    fn position(&self, py: Python<'_>, t: u64) -> PyResult<Option<(i32, i32, u32, u32)>> {
+        let frame = py.detach(|| self.render.at(t)).map_err(anyhow_err)?;
+        Ok(frame.map(|f| (f.x, f.y, f.image.width, f.image.height)))
+    }
+}
+
+/// The replay at `path` drawn `mode` (`as-played`: the whole screen; `overlay`: the play area where its room is in
+/// the world), from replay frame `start`, leaving out the menuing (`skip_menus`, always in an overlay) and the room
+/// scrolls (`skip_scrolls`).
+#[pyfunction]
+#[pyo3(signature = (path, mode="as-played", skip_menus=false, skip_scrolls=false, start=0))]
+fn replay(py: Python<'_>, path: PathBuf, mode: &str, skip_menus: bool, skip_scrolls: bool, start: u32) -> PyResult<PyReplay> {
+    let mode = match mode {
+        "as-played" => ReplayMode::AsPlayed,
+        "overlay" => ReplayMode::Overlay,
+        _ => return Err(err(format!("unknown replay mode {mode}; known: as-played, overlay"))),
+    };
+    let rom = Arc::clone(ROM.as_ref().map_err(err)?);
+    let bytes = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
+    let skips = Skips { menus: skip_menus, scrolls: skip_scrolls };
+    let render = py
+        .detach(|| ReplayRender::open(rom, bytes, mode, skips, start))
+        .map_err(|e| err(format!("{}: {e:#}", path.display())))?;
+    Ok(PyReplay { render: Arc::new(render) })
+}
+
 #[pymodule]
 mod _video {
     #[pymodule_export]
-    use super::{PyCanvas, PyScene, assets_dir, canvas, render};
+    use super::{PyCanvas, PyReplay, PyScene, assets_dir, canvas, render, replay};
 
     #[pymodule_init]
     fn init(m: &pyo3::Bound<'_, pyo3::types::PyModule>) -> pyo3::PyResult<()> {
         use pyo3::types::PyModuleMethods;
         m.add("RENDER_NAMES", video_render::RENDER_NAMES.to_vec())?;
         m.add("CANVAS_NAMES", video_render::assets::CANVAS_NAMES.to_vec())?;
-        m.add("ARRIVALS", vec!["up", "down", "left", "right", "level-start", "out-of-cave"])
+        m.add("ARRIVALS", vec!["up", "down", "left", "right", "level-start", "out-of-cave"])?;
+        // The world (`video_render::world`): its size and where the overworld and the dungeons sit in it.
+        use video_render::world;
+        m.add("WORLD_SIZE", (world::WIDTH, world::HEIGHT))?;
+        m.add("WORLD_OVERWORLD", world::OVERWORLD)?;
+        m.add("WORLD_DUNGEONS", world::DUNGEONS)
     }
 }

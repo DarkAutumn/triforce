@@ -2,9 +2,10 @@
 //! monsters, and the durable artifacts.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use video_render::assets::{Assets, ENEMIES};
 use video_render::camera::Camera;
-use video_render::canvas::Canvas;
+use video_render::canvas::{Canvas, Content, Item};
 use video_render::scene::Scene;
 use video_render::{RENDER_NAMES, ROOM_H, ROOM_W, Render, dungeon, dungeons, overworld, render};
 use zcore::Rom;
@@ -73,39 +74,37 @@ fn unknown_render_names_the_known_ones() {
     assert_eq!(err, format!("unknown render bogus; known: {}, room-<level>-<room hex>", RENDER_NAMES.join(", ")));
 }
 
-/// Hide every `enemies` layer of a canvas (the canvas's own, and each nested dungeon's).
-fn hide_enemies(canvas: &mut Canvas) {
-    let names: Vec<String> = canvas.items.iter().map(|i| i.name.clone()).collect();
-    for name in names {
-        if name == ENEMIES {
-            canvas.item_mut(ENEMIES).unwrap().visible = false;
-        } else if let Ok(item) = canvas.item_mut(&format!("{name}/{ENEMIES}")) {
-            item.visible = false;
-        }
-    }
+/// A map's canvas with its monsters canvas over it: items `map` (z 0) and `enemies` (z 1).
+fn with_enemies(assets: &Assets, map: &str) -> Canvas {
+    let config = SpawnConfig::default();
+    let rooms = assets.canvas(map, true, &config).unwrap();
+    let enemies = assets.canvas(&format!("{map}{ENEMIES}"), true, &config).unwrap();
+    assert_eq!((rooms.width, rooms.height), (enemies.width, enemies.height));
+    let mut canvas = Canvas::new(rooms.width, rooms.height);
+    canvas.add(Item::new("map", Content::Canvas(Arc::new(rooms)), 0, 0)).unwrap();
+    let mut layer = Item::new("enemies", Content::Canvas(Arc::new(enemies)), 0, 0);
+    layer.z = 1;
+    canvas.add(layer).unwrap();
+    canvas
 }
 
 #[test]
-fn room_canvases_without_monsters_are_the_room_renders() {
+fn room_canvases_are_the_room_renders() {
     let Some(prg) = prg() else { return };
     let dir = tempfile::tempdir().unwrap();
     let assets = Assets::new(dir.path(), &prg);
     let config = SpawnConfig::default();
     for lit in [true, false] {
-        let mut canvas = assets.canvas("dungeons", lit, &config).unwrap();
-        hide_enemies(&mut canvas);
-        let composed = canvas.compose(0).unwrap();
+        let composed = assets.canvas("dungeons", lit, &config).unwrap().compose(0).unwrap();
         let whole = dungeons(&prg, lit).unwrap();
         assert!(composed.image == whole.image, "lit {lit}: the dungeons canvas differs from the dungeons render");
         assert_eq!(room_set(&composed), room_set(&whole));
         for level in 1..=9 {
-            let mut canvas = assets.canvas(&format!("dungeon{level}"), lit, &config).unwrap();
-            hide_enemies(&mut canvas);
+            let canvas = assets.canvas(&format!("dungeon{level}"), lit, &config).unwrap();
             assert!(canvas.compose(0).unwrap().image == dungeon(&prg, level, lit).unwrap().image, "dungeon{level}");
         }
     }
-    let mut canvas = assets.canvas("overworld", true, &config).unwrap();
-    hide_enemies(&mut canvas);
+    let canvas = assets.canvas("overworld", true, &config).unwrap();
     assert!(canvas.compose(0).unwrap().image == overworld(&prg).image, "the overworld canvas differs");
 }
 
@@ -116,7 +115,6 @@ fn focus_leaves_one_dungeon_as_it_is() {
     let assets = Assets::new(dir.path(), &prg);
     let whole = dungeons(&prg, true).unwrap();
     let mut canvas = assets.canvas("dungeons", true, &SpawnConfig::default()).unwrap();
-    hide_enemies(&mut canvas);
     canvas.focus(&["dungeon5"], 1.0, 0.0).unwrap();
     let dimmed = canvas.compose(0).unwrap();
     canvas.focus(&["dungeon5"], 0.0, 1.0).unwrap();
@@ -138,13 +136,9 @@ fn a_scene_at_a_whole_zoom_is_the_composed_canvas() {
     let Some(prg) = prg() else { return };
     let dir = tempfile::tempdir().unwrap();
     let assets = Assets::new(dir.path(), &prg);
-    let mut canvas = assets.canvas("dungeon1", true, &SpawnConfig::default()).unwrap();
-    let enemies = match &canvas.items.iter().find(|i| i.name == ENEMIES).unwrap().content {
-        video_render::canvas::Content::Canvas(enemies) => enemies.clone(),
-        _ => unreachable!("the enemies layer is a canvas"),
-    };
-    let room = enemies.items[0].name.clone(); // the first room with monsters
-    canvas.focus(&[room.as_str(), &format!("{ENEMIES}/{room}")], 0.6, 0.0).unwrap();
+    let mut canvas = with_enemies(&assets, "dungeon1");
+    let room = assets.canvas("dungeon1-enemies", true, &SpawnConfig::default()).unwrap().items[0].name.clone();
+    canvas.focus(&[&format!("map/{room}"), &format!("enemies/{room}")], 0.6, 0.0).unwrap();
     let scene = Scene::new(&canvas).unwrap();
     assert!(scene.period > 1, "dungeon 1's monsters do not move");
     for t in [0, 1, 5, 17, 100] {
@@ -166,8 +160,8 @@ fn shots_from_the_last_shot_are_the_full_shots() {
     let Some(prg) = prg() else { return };
     let dir = tempfile::tempdir().unwrap();
     let assets = Assets::new(dir.path(), &prg);
-    let mut canvas = assets.canvas("dungeons", true, &SpawnConfig::default()).unwrap();
-    canvas.focus(&["dungeon1"], 0.4, 0.2).unwrap();
+    let mut canvas = with_enemies(&assets, "dungeons");
+    canvas.focus(&["map/dungeon1", "enemies/dungeon1-enemies"], 0.4, 0.2).unwrap();
     let scene = Scene::new(&canvas).unwrap();
     for camera in [
         Camera { x: -10.0, y: 30.0, zoom: 0.37, width: 960, height: 540 },

@@ -1,14 +1,34 @@
 """The triforce video's Python library (video/DESIGN.md). Renders, monster animations and canvases come from its own
 Rust module, trivideo._video; each is a durable artifact under assets_dir() (a PNG and a JSON sidecar, named by the
-key of its inputs), read back instead of drawn again. A Scene is a render or a canvas made ready for cameras."""
+key of its inputs), read back instead of drawn again. A Replay is a TFREPLAY played on the emulator as a live render.
+A Scene is a render or a canvas made ready for cameras."""
 
 from dataclasses import dataclass
 from pathlib import Path
 
 from trivideo import _video
-from trivideo._video import ARRIVALS, CANVAS_NAMES, RENDER_NAMES
+from trivideo._video import ARRIVALS, CANVAS_NAMES, RENDER_NAMES, WORLD_DUNGEONS, WORLD_OVERWORLD, WORLD_SIZE
 
-__all__ = ["ARRIVALS", "CANVAS_NAMES", "RENDER_NAMES", "Canvas", "Render", "Scene", "assets_dir", "canvas", "render"]
+__all__ = [
+    "ARRIVALS",
+    "CANVAS_NAMES",
+    "RENDER_NAMES",
+    "REPLAY_MODES",
+    "WORLD_DUNGEONS",
+    "WORLD_OVERWORLD",
+    "WORLD_SIZE",
+    "Canvas",
+    "Render",
+    "Replay",
+    "Scene",
+    "assets_dir",
+    "canvas",
+    "render",
+    "replay",
+]
+
+#: How a replay is drawn: the whole screen as the game draws it, or the play area where its room is in the world.
+REPLAY_MODES = ("as-played", "overlay")
 
 
 @dataclass(frozen=True)
@@ -31,12 +51,43 @@ def render(name: str, lit: bool = True) -> Render:
     return Render(name, width, height, rgba, rooms, key)
 
 
+class Replay:
+    """A replay played on the emulator, frame by frame, as a live render for a canvas (`Canvas.add`). Its frame `t`
+    is the replay frame `replay_frame(t)` (frames left out with `skip_menus` / `skip_scrolls` don't count);
+    `position(t)` is where its picture is in its area, (x, y, width, height), None when it draws nothing."""
+
+    def __init__(self, inner):
+        self._inner = inner
+
+    mode = property(lambda self: self._inner.mode)
+    skip_menus = property(lambda self: self._inner.skip_menus)
+    skip_scrolls = property(lambda self: self._inner.skip_scrolls)
+    start = property(lambda self: self._inner.start)
+    replay_frames = property(lambda self: self._inner.replay_frames)
+    size = property(lambda self: self._inner.size)
+    key = property(lambda self: self._inner.key)
+
+    def replay_frame(self, t: int) -> int | None:
+        return self._inner.replay_frame(t)
+
+    def position(self, t: int) -> tuple[int, int, int, int] | None:
+        return self._inner.position(t)
+
+
+def replay(path: str | Path, mode: str = "as-played", skip_menus: bool = False, skip_scrolls: bool = False,
+           start: int = 0) -> Replay:
+    """The replay at `path` drawn `mode` (one of REPLAY_MODES: `as-played`, the whole 256 x 240 screen; `overlay`,
+    the play area at its room in the world, WORLD_SIZE), from replay frame `start`, leaving out the menuing
+    (`skip_menus`; an overlay always does) and the room scrolls (`skip_scrolls`)."""
+    return Replay(_video.replay(Path(path), mode, skip_menus, skip_scrolls, start))
+
+
 class Scene:
     """A render or a canvas made ready for cameras. `shoot(x, y, zoom, width, height, t=0)`: RGBA bytes of what a
     camera sees at frame `t` with the picture point (x, y) at its top-left corner and `zoom` output pixels per
     picture pixel (any positive number): each output pixel the area-weighted average of the pixels it covers (linear
     light; exact nearest-neighbour at a whole-number zoom on whole pixels), transparent outside. `period`: the frames
-    after which everything in it has looped (1 when nothing moves)."""
+    after which everything in it has looped (1 when nothing moves); `live`: a replay is in it (no period)."""
 
     def __init__(self, inner):
         self._inner = inner
@@ -58,6 +109,10 @@ class Scene:
         return self._inner.period
 
     @property
+    def live(self) -> bool:
+        return self._inner.live
+
+    @property
     def rooms(self) -> list[tuple[int, int, int, int]]:
         return self._inner.rooms
 
@@ -66,12 +121,17 @@ class Scene:
 
 
 class Canvas:
-    """Renders, animations and canvases placed with x, y, scale, z, visibility, dim and transparency (each in
-    [0, 1]). Items are named by paths through nested canvases ("dungeon5/enemies"). `focus` dims and/or fades all but
-    some items, `set` changes one, `compose` draws a frame, `scene` makes it ready for cameras."""
+    """Renders, animations, replays and canvases placed with x, y, scale, z, visibility, dim and transparency (each
+    in [0, 1]). Items are named by paths through nested canvases ("dungeons/dungeon5"). `add` and `remove` put items
+    on and off, `focus` dims and/or fades all but some items, `set` changes one, `compose` draws a frame, `scene`
+    makes it ready for cameras."""
 
     def __init__(self, inner):
         self._inner = inner
+
+    @classmethod
+    def empty(cls, name: str, width: int, height: int) -> "Canvas":
+        return cls(_video.Canvas.empty(name, width, height))
 
     @property
     def name(self) -> str:
@@ -93,6 +153,18 @@ class Canvas:
         """The items of the canvas, or of the nested canvas at `path`."""
         return self._inner.items(path)
 
+    def add(self, name: str, content: "Canvas | Replay | str", x: int = 0, y: int = 0, z: int = 0, scale: int = 1,
+            lit: bool = True) -> "Canvas":
+        """Put `content` on as item `name`: a Canvas (as it is now), a Replay, or a render's name (drawn `lit`),
+        its top-left at (x, y), on layer `z`, scaled by the whole number `scale`."""
+        inner = content._inner if isinstance(content, (Canvas, Replay)) else content
+        self._inner.add(name, inner, x, y, z, scale, lit)
+        return self
+
+    def remove(self, name: str) -> "Canvas":
+        self._inner.remove(name)
+        return self
+
     def set(self, path: str, **changes) -> "Canvas":
         """Change an item: any of x, y, scale, z, visible, dim, dim_color, transparency."""
         self._inner.set(path, **changes)
@@ -104,15 +176,6 @@ class Canvas:
         self._inner.focus([paths] if isinstance(paths, str) else list(paths), dim, transparency)
         return self
 
-    def enemies(self, visible: bool) -> "Canvas":
-        """Show or hide every `enemies` layer (overworld, dungeonN, and each dungeon of `dungeons`)."""
-        for item in self.items():
-            if item["name"] == "enemies":
-                self.set("enemies", visible=visible)
-            elif item["kind"] == "canvas" and any(i["name"] == "enemies" for i in self.items(item["name"])):
-                self.set(f'{item["name"]}/enemies', visible=visible)
-        return self
-
     def compose(self, t: int = 0) -> Render:
         width, height, rgba, rooms, key = self._inner.compose(t)
         return Render(f"canvas:{self.name}", width, height, rgba, rooms, key)
@@ -122,10 +185,11 @@ class Canvas:
 
 
 def canvas(name: str, lit: bool = True, arrival: str = "up", spawn_cycle: int = 0, edge_cell: int = 0x40) -> Canvas:
-    """The canvas `name` (one of CANVAS_NAMES): rooms as renders and each room's monsters in an `enemies` layer,
-    placed as the game places them for Link arriving `arrival` (one of ARRIVALS: walking into the room up, down,
-    left or right, the level's start, out of the room's cave) with SpawnCycle `spawn_cycle` (0-8) and
-    CurEdgeSpawnCell `edge_cell`. `dungeons` holds the nine dungeon canvases."""
+    """The canvas `name` (one of CANVAS_NAMES): a map's rooms as renders (`overworld`, `dungeonN`, `dungeons`), or
+    the monsters of those rooms alone (`overworld-enemies`, `dungeonN-enemies`, `dungeons-enemies`: the same size,
+    to lay over the map on a layer of its own), placed as the game places them for Link arriving `arrival` (one of
+    ARRIVALS: walking into the room up, down, left or right, the level's start, out of the room's cave) with
+    SpawnCycle `spawn_cycle` (0-8) and CurEdgeSpawnCell `edge_cell`. `dungeons` holds the nine dungeon canvases."""
     return Canvas(_video.canvas(name, lit, arrival, spawn_cycle, edge_cell))
 
 

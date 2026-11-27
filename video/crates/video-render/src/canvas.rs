@@ -41,6 +41,24 @@ impl Animation {
     }
 }
 
+/// A render drawn when it is asked for, frame by frame (a replay played on the emulator): at frame `t` a picture and
+/// where its top-left sits in the render's own area, or nothing at all that frame.
+pub trait Live: Send + Sync + std::fmt::Debug {
+    /// The area it draws in, in its own pixels (a picture moving over the world: the world's size).
+    fn size(&self) -> (u32, u32);
+    /// The picture at frame `t`, None when it draws nothing.
+    fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>>;
+}
+
+/// One frame of a [`Live`] render.
+#[derive(Clone, Debug)]
+pub struct LiveFrame {
+    pub image: Arc<Image>,
+    /// Its top-left corner in the live render's area.
+    pub x: i32,
+    pub y: i32,
+}
+
 /// What an item draws.
 #[derive(Clone, Debug)]
 pub enum Content {
@@ -48,6 +66,8 @@ pub enum Content {
     Render { key: String, render: Arc<Render> },
     /// An animation, with the key of its durable artifact.
     Animation { key: String, animation: Arc<Animation> },
+    /// A live render, with what identifies it (a replay's file hash and mode).
+    Live { key: String, live: Arc<dyn Live> },
     Canvas(Arc<Canvas>),
 }
 
@@ -59,6 +79,7 @@ impl Content {
             Content::Animation { animation, .. } => {
                 animation.frames.first().map_or((0, 0), |f| (f.render.image.width, f.render.image.height))
             }
+            Content::Live { live, .. } => live.size(),
             Content::Canvas(canvas) => (canvas.width, canvas.height),
         }
     }
@@ -68,6 +89,7 @@ impl Content {
         match self {
             Content::Render { .. } => false,
             Content::Animation { animation, .. } => animation.frames.len() > 1,
+            Content::Live { .. } => true,
             Content::Canvas(canvas) => canvas.is_animated(),
         }
     }
@@ -210,6 +232,7 @@ impl Canvas {
             let rooms = match &item.content {
                 Content::Render { render, .. } => render.rooms.clone(),
                 Content::Animation { animation, .. } => animation.at(0).rooms.clone(),
+                Content::Live { .. } => Vec::new(),
                 Content::Canvas(canvas) => canvas.compose_rooms(),
             };
             for room in rooms {
@@ -234,6 +257,15 @@ impl Canvas {
             let child: &Render = match &item.content {
                 Content::Render { render, .. } => render,
                 Content::Animation { animation, .. } => animation.at(t),
+                Content::Live { live, .. } => {
+                    if let Some(frame) = live.at(t)? {
+                        let mut at = item.clone();
+                        at.x += frame.x * item.scale as i32;
+                        at.y += frame.y * item.scale as i32;
+                        draw(&mut out.image, &frame.image, &at);
+                    }
+                    continue;
+                }
                 Content::Canvas(canvas) => {
                     composed = canvas.compose(t)?;
                     &composed

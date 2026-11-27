@@ -104,6 +104,35 @@ fn seeking_lands_on_the_machine_that_playing_there_reaches() {
     assert!(player.seek(401).is_err());
 }
 
+/// A mark taken while playing is a point to come back to: restored after playing on (past an edit) or after a seek
+/// elsewhere, playing on from it reaches the machine playing straight through reaches, frame for frame.
+#[test]
+fn a_restored_mark_plays_on_as_playing_straight() {
+    let Some(rom) = rom() else { return };
+    let replay = Replay::parse(power_on_replay(&rom).0).unwrap();
+    let mut straight = Player::open(rom.clone(), replay.clone(), &no_files).unwrap();
+    let mut player = Player::open(rom.clone(), replay.clone(), &no_files).unwrap();
+    player.seek(330).unwrap();
+    let mark = player.mark();
+    assert_eq!(mark.frame(), 330);
+    while player.step(false).unwrap() {}
+    for back in [true, false] {
+        if back {
+            player.restore_mark(&mark);
+        } else {
+            player.seek(20).unwrap();
+            player.restore_mark(&mark);
+        }
+        straight.seek(330).unwrap();
+        assert_eq!(player.frame(), 330);
+        while straight.step(false).unwrap() {
+            assert!(player.step(false).unwrap());
+            assert!(state_file::machines_equal(&player.nes().snapshot(), &straight.nes().snapshot()));
+        }
+        assert!(!player.step(false).unwrap());
+    }
+}
+
 /// A RESET event (version 3) presses the console's RESET before its frame's edits: a recording with one between
 /// two stretches of play and one after its last frame verifies, plays to the recorded machine (the title screen
 /// again, the game's own reset code having run) and seeks across the press both ways.
