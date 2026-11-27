@@ -81,8 +81,10 @@ MODELS_DIR_ENV = 'TRIFORCE_MODELS_DIR'      # registry.MODELS_DIR_ENV: a models 
 # (load 3-5): one process 410-433 s; 6 processes 78 s, 8 61 s, 12 71 s.  The tools lane runs two test jobs at
 # once: two suites of 8 leave 4 of the 20 threads to the owner's player and the jobs.
 PYTEST_WORKERS = 8
-# The Rust suite: the release-tests profile is release without link-time optimisation (Cargo.toml)
-CARGO_TEST = ('cargo', 'test', '--profile', 'release-tests', '--workspace', '--features', 'zelda/zcore')
+# The Rust suite: the release-tests profile is release without link-time optimisation (Cargo.toml). The video's
+# crates (video/crates/*) build with the workspace but are their own suite (video/DESIGN.md "Ground rules").
+CARGO_TEST = ('cargo', 'test', '--profile', 'release-tests', '--workspace', '--features', 'zelda/zcore',
+              '--exclude', 'video-render', '--exclude', 'video-py')
 
 
 class JobError(Exception):

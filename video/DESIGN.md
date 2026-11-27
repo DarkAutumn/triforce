@@ -27,20 +27,22 @@ kept beside it; git has it).
 - **Expensive renders are cached by content**: a render's key is the hash of its inputs (replay SHA-1s, renderer
   version, parameters), so editing the timeline never re-renders footage that didn't change.
 
-## The model: renders, cameras, the canvas (planned)
+## The model: render, canvas, camera, screen (planned; the owner, Nov 27)
 
 ```mermaid
 flowchart LR
-  r1[Render: the overworld<br/>replays + stills, NES pixels] --> c1[Camera 1<br/>rectangle over a render]
-  r2[Render: Dungeon 1<br/>irregular shape] --> c2[Camera 2]
-  c1 -->|x, y, z, scale| canvas[Canvas<br/>1920 x 1080, 60 fps]
-  c2 -->|x, y, z, scale| canvas
-  canvas --> yt[YouTube video]
+  r1[Render: the overworld<br/>NES pixels, any shape] -->|x, y, scale, z| cv1[Canvas: the world]
+  r2[Render: Dungeon 1] -->|x, y, scale, z| cv2[Canvas: the dungeons]
+  r3[Render: Dungeon 2] -->|x, y, scale, z| cv2
+  cv1 --> cam1[Camera 1<br/>moving rectangle over a canvas]
+  cv2 --> cam2[Camera 2]
+  cam1 -->|x, y, z, scale| screen[Screen<br/>1920 x 1080, 60 fps]
+  cam2 -->|x, y, z, scale| screen
+  screen --> yt[YouTube video]
 ```
 
 - **A render** is pixel-accurate output of exactly what it is told to draw, in NES pixels, at no fixed resolution and
-  of no fixed shape. Every pixel outside what it draws is transparent. It is not only gameplay: a render is a set of
-  elements placed in its own pixel space, on its own clock, for example
+  of no fixed shape. Every pixel outside what it draws is transparent. There are many. It is not only gameplay:
   - rooms, as stills or live from replays ("the overworld" is 16 x 8 rooms; "Dungeon 1" is its rooms where they are,
     not their bounding box), with gameplay stitched across them and no status bar;
   - the game's sprites, animated, at given coordinates and scales (every enemy with its name beside it), drawn from
@@ -48,41 +50,64 @@ flowchart LR
   - text fixed in the render ("Dungeon 1" over Dungeon 1's rooms, staying with them as a camera pans past).
   Whether the status bar is part of a render, an element or a render of its own is settled by the first render that
   needs it.
-- **A camera** is a rectangle over one render, in the render's pixels, and **moves**: its rectangle is keyframed over
-  time (pans, zooms, following Link). It sees what the render drew and transparency everywhere else; it never fills
-  anything in. Several cameras can look at one render (the whole map and a close-up of one room). Text can be fixed in
-  a camera (it stays put in the camera's view whatever the camera looks at).
-- **The canvas** is always 1920 x 1080 at 60 frames a second: the final YouTube frame. A scene is a list of cameras
-  placed on it with x, y, z and scale, and canvas text with its own z ("Chapter 1: ..."); a higher z is drawn over a
-  lower one, and where a camera is transparent what is below shows through (Dungeon 1's camera over the overworld's:
-  the overworld shows around the dungeon's rooms). The canvas is composed in Rust, by one compositor the preview GUI
-  and the final render share.
-- **Text** has a font, the text, a start frame and a duration, and is fixed at one of three levels: in a render (moves
-  and scales with whatever camera looks at it), in a camera, or on the canvas.
-- **Time is counted in frames, 60 to the second**, everywhere in the spec: one NES frame is one canvas frame (the
+- **A canvas** holds N renders and/or other canvases, each placed with x, y, scale and z; it has any size and shape.
+  No recursion: a canvas never contains itself, directly or through another. Example: the dungeons canvas holds one
+  render per dungeon at its place in the levels' grids.
+- **A camera** is a rectangular viewport into one canvas, with a position and a zoom, and **moves**: keyframed over
+  frames (pans, zooms, following Link). It sees what the canvas holds and passes transparency through everywhere
+  else; it never fills anything in. Several cameras can look at one canvas (the whole map and a close-up of one room).
+  Text can be fixed in a camera (it stays put in the camera's view whatever the camera looks at).
+- **The screen** is the singleton: always 1920 x 1080 at 60 frames a second, the final YouTube frame. A scene places
+  cameras on it with x, y, z and scale, and screen text with its own z ("Chapter 1: ..."); a higher z is drawn over a
+  lower one, and where a camera is transparent what is below shows through. Canvases and the screen are composed in
+  Rust, by one compositor the preview GUI and the final render share.
+- **Dim and transparency, both**, each a float in [0, 1] on anything placed on a canvas. **Dim** fades it toward a
+  colour (black by default; 1 is all that colour). **Transparency** scales its alpha (1 is invisible: what is below
+  shows). "Everything but Dungeon 5" can be dimmed, made see-through, or both.
+- **Text** has a font, the text, a start frame and a duration, and is fixed at one of four levels: in a render, on a
+  canvas (both move and scale with whatever camera looks at them), in a camera, or on the screen.
+- **Time is counted in frames, 60 to the second**, everywhere in the spec: one NES frame is one screen frame (the
   NES's 60.0988 played at 60, 0.16% slow; the game audio resampled to match). A time may be written in seconds
   (`2.5s`); the spec converts it to frames (150) and frames are what everything downstream sees.
 - **Scaling** is nearest-neighbour by whole numbers only for now (a fractional scale is refused); fractional scaling is
   built when a shot needs it.
 
+## Phases (the owner, Nov 27; a checkpoint with him after each)
+
+1. **Rooms from the ROM** (built, at the owner's checkpoint): every room drawn from its tile map and the game's tiles
+   (reusable tile helpers, `zelda::graphics`), dungeon rooms lit or unlit (default lit; ignored for rooms always lit),
+   the viewer `video-view.py` (pan and zoom as `zelda-map.py`), the renders `overworld` and `dungeons`.
+2. **Per-dungeon renders and the canvas**: each dungeon a render; the dungeons canvas of them (z 0, their grid places)
+   pixel-identical to part 1's `dungeons`; dim and transparency of all but one (API); renders and the canvas kept as
+   durable artifacts.
+3. **Animation and enemies**: every background that animates in the game animated (checked in the running game
+   first: `zelda-asm` names none); each room's enemies as renders, still but animated (Keese flapping), at the game's
+   start positions for a chosen spawn configuration.
+4. **Rooms as canvases, fast**: the overworld a canvas of room renders, each dungeon a canvas of rooms, the dungeons
+   canvas of those; enemies as renders at a higher z, toggleable; dim all but one; everything in seconds (Rust blits,
+   CUDA allowed).
+
 ## The outer definition (planned)
 
 `video/video.yaml`: what the video is, edited by hand, validated by one schema every layer reads. It declares the
-renders, the cameras over them, and the timeline: segments in order, each with its scene (cameras on the canvas),
-its time in each render, its audio and its script. A first sketch, to be replaced by what we build:
+renders, the canvases that place them, the cameras over the canvases, and the timeline: segments in order, each with
+its scene (cameras on the screen), its time in each render, its audio and its script. A first sketch, to be replaced
+by what we build:
 
 ```yaml
 renders:
   overworld: {kind: worldmap, level: 0, replays: [replays/...golden...tfreplay], menus: cut, scrolls: stitched}
   d1: {kind: worldmap, level: 1, replays: [...]}
+canvases:
+  world: [{render: overworld, x: 0, y: 0, z: 0, scale: 1}, {render: d1, x: 0, y: 1500, z: 1, scale: 1, dim: 0.5}]
 cameras:
-  ow-wide: {render: overworld, rect: [0, 0, 4096, 1408]}
-  d1: {render: d1, rect: [...]}
+  ow-wide: {canvas: world, rect: [0, 0, 4096, 1408]}
+  d1: {canvas: world, rect: [...]}
 segments:
   - id: d1-intro
     from: {event: room-entered, room: '1:0x73'}    # anchors are game events, not frame numbers
     to:   {event: triforce, level: 1}
-    scene:
+    screen:
       - {camera: ow-wide, x: 0, y: 0, z: 0, scale: 3}
       - {camera: d1, x: 1200, y: 100, z: 1, scale: 5}
     audio: {game: {music: continuous, effects: true}, voice: vo/d1-intro.wav}
@@ -98,9 +123,10 @@ segments:
 ## The preview GUI (Python, planned)
 
 What a piece will look like without rendering a video file: a PySide6 tool of its own (not `play-zelda.py`) that plays
-a segment, a render or a camera live from the spec, jumps to any time or anchor, steps frame by frame, and shows the
-canvas as the final video would. It draws through the same compositor as the final render, so what it shows is what
-the video gets.
+a segment, a render, a canvas or a camera live from the spec, jumps to any time or anchor, steps frame by frame, and
+shows the screen as the final video would. It draws through the same compositor as the final render, so what it shows
+is what the video gets. The first piece of it is `video/video-view.py RENDER` (built in phase 1): one render, pan and
+zoom.
 
 ## Renders in detail (planned)
 
@@ -128,7 +154,7 @@ layers:
 - **Game audio as stems**: music and effects apart through `zcore::tracks` (as `create-video.py --split-audio`).
   Effects are cut with their frames (short crossfades at the cuts); music is rendered continuous for the segment so a
   cut doesn't jump the song.
-- **Frame rate**: the NES runs 60.0988 frames a second, the canvas 60. One NES frame per canvas frame (0.16% slow)
+- **Frame rate**: the NES runs 60.0988 frames a second, the screen 60. One NES frame per screen frame (0.16% slow)
   and the game audio resampled to the same clock, so picture and sound stay together over long segments.
 
 `crates/theater` (play-zelda's grid and `create-video.py`'s renderer) is the existing art here and is reused where it
@@ -158,9 +184,22 @@ video/
   audio/          gitignored: raw/, work/, out/, transcripts/, analysis/ (built)
   assets/         gitignored: the content-addressed cache of renders, stems, transcripts (built: empty)
   video.yaml      the outer definition (planned)
-  crates/         video-only Rust crates (planned)
-  py/             the video Python library: preview GUI, build (planned)
+  crates/         video-only Rust crates: video-render (renders), video-py (the pyo3 module trivideo._video)
+                  (built: phase 1)
+  py/             the video Python library trivideo (built: phase 1)
+  video-view.py   the viewer of one render, pan and zoom (built: phase 1)
 ```
+
+Building and testing (directly, not through the job queue, until the owner says otherwise):
+
+- `trivideo`: `cd video/py && VIRTUAL_ENV=$PWD/../../.venv ../../.venv/bin/maturin develop --release` (installs
+  `trivideo` editable into the checkout's venv; `video-view.py` also finds it by path).
+- The viewer: `.venv/bin/python video/video-view.py overworld|dungeons|tiles-overworld|tiles-dungeon [--unlit]
+  [--screenshot PATH]`.
+- The video suite: `cargo test --profile release-tests -p video-render`. The room decoding itself is tested in
+  zelda's suite: `cargo test --profile release-tests -p zelda --features zelda/zcore --test room_graphics` (every
+  named state that reaches a room in play: its tile map, attribute bytes, background palette and patterns against
+  RAM and the PPU, and the pixels of four rooms a level against the screen).
 
 ## Open questions
 
@@ -178,3 +217,14 @@ video/
   canvas composed in Rust; whole-number nearest-neighbour scaling until fractional is needed; cameras move; text in
   renders, cameras and on the canvas; time in frames at 60 (seconds converted); renders as elements, not only
   gameplay; video crates in the main workspace, out of training's suite; the video Python library's own pyo3 module.
+- **Nov 27, later**: the owner's four concepts replace the three (render, canvas, camera, screen: the old canvas is
+  the screen, and a canvas now places renders and canvases); dim and transparency both kept; the four phases, each
+  ending in a checkpoint with him. Phase 1's plan: rooms decoded from the ROM in Rust (`zelda::graphics`, proven
+  against the emulator by `crates/zelda/tests/room_graphics.rs`), no ROM-derived data committed; `dungeons` is two
+  16 x 8 grids side by side (levels 1-6, levels 7-9), no cellars; doors closed and secrets unfound in stills.
+- **Nov 27, phase 1 built**: `zelda::graphics` (tiles, level blocks and info, the level's rooms as `romdata.Level`
+  finds them, the tile map by ports of `RoomLayout_LayOutRoomOW`/`Secret_RestoreStairsOW` and the dungeon walls,
+  doors and floor, the attribute bytes, the palette) matches the game in all 1723 named states that reach a room in
+  play (all ten levels; 120 in dark rooms, every one unlit) and the screen pixel for pixel in 40; `video-render`
+  (`overworld` 4096 x 1408, `dungeons` 8192 x 1408 with 236 rooms, two tile sheets) in about 50 ms; `trivideo` and
+  `video-view.py`. `Rom::prg` is public; training's `CARGO_TEST` excludes the video crates.
