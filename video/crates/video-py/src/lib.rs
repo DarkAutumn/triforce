@@ -433,6 +433,12 @@ impl PyReplay {
         let frame = py.detach(|| self.render.at(t)).map_err(anyhow_err)?;
         Ok(frame.map(|f| (f.x, f.y, f.image.width, f.image.height)))
     }
+
+    /// The first frame from `t` on that draws something: `t` as played, the first showing a room in an overlay (a
+    /// power-on replay shows none through its title and file select); None when nothing is drawn to the end.
+    fn first_drawn(&self, py: Python<'_>, t: u64) -> PyResult<Option<u64>> {
+        py.detach(|| self.render.first_drawn(t)).map_err(anyhow_err)
+    }
 }
 
 /// The replay at `path` drawn `mode` (`as-played`: the whole screen; `overlay`: the play area where its room is in

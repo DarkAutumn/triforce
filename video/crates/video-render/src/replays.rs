@@ -259,6 +259,26 @@ impl Stream {
         Ok(Some(self.kept[t as usize]))
     }
 
+    /// The first render frame from `t` on that draws something (any as played; a room in an overlay), found without
+    /// drawing; None when nothing is drawn to the replay's end.
+    fn first_drawn(&mut self, mut t: u64) -> anyhow::Result<Option<u64>> {
+        loop {
+            let Some(f) = self.replay_frame(t)? else { return Ok(None) };
+            if self.mode == ReplayMode::AsPlayed {
+                return Ok(Some(t));
+            }
+            // The scan may just have run `f`; else stand before it and run it.
+            if self.player.frame() != f + 1 {
+                self.go_to(f)?;
+                self.step(false)?;
+            }
+            if play_area_origin(self.player.nes().ram(), &self.track).is_some() {
+                return Ok(Some(t));
+            }
+            t += 1;
+        }
+    }
+
     fn frame(&mut self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
         if let Some((at, frame)) = &self.last
             && *at == t
@@ -379,6 +399,12 @@ impl ReplayRender {
     /// The replay frame render frame `t` shows (None past the end).
     pub fn replay_frame(&self, t: u64) -> anyhow::Result<Option<u32>> {
         self.stream.lock().unwrap_or_else(std::sync::PoisonError::into_inner).replay_frame(t)
+    }
+
+    /// The first render frame from `t` on that draws something: `t` as played, the first frame showing a room in an
+    /// overlay (a power-on replay shows none through its title and file select); None when nothing is drawn to the end.
+    pub fn first_drawn(&self, t: u64) -> anyhow::Result<Option<u64>> {
+        self.stream.lock().unwrap_or_else(std::sync::PoisonError::into_inner).first_drawn(t)
     }
 }
 

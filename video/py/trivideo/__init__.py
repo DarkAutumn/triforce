@@ -73,6 +73,11 @@ class Replay:
     def position(self, t: int) -> tuple[int, int, int, int] | None:
         return self._inner.position(t)
 
+    def first_drawn(self, t: int = 0) -> int | None:
+        """The first frame from `t` on that draws something: `t` as played; in an overlay the first showing a room (a
+        power-on replay shows none through its title and file select)."""
+        return self._inner.first_drawn(t)
+
 
 def replay(path: str | Path, mode: str = "as-played", skip_menus: bool = False, skip_scrolls: bool = False,
            start: int = 0) -> Replay:

@@ -502,9 +502,14 @@ class Window(QMainWindow):
                     self.canvas.add('replay', self.replay, x, y, z=2, scale=AS_PLAYED_SCALE)
                 else:
                     self.canvas.add('replay', self.replay, z=2)
-        self.jump(0)
+        self.jump(self.first_frame())
         self.rebuild()
         self.follow_game()
+
+    def first_frame(self) -> int:
+        """The replay's first frame that draws something (in an overlay, the first showing a room)."""
+        first = self.replay.first_drawn(0) if self.replay is not None else None
+        return first or 0
 
     def replay_frame_now(self) -> int:
         """The replay frame shown now (the start when there is none)."""
@@ -625,7 +630,8 @@ class Window(QMainWindow):
     def restart(self):
         if self.replay is not None and self.replay.start != 0:
             self.load_replay(0)
-        self.jump(0)
+        else:
+            self.jump(self.first_frame())
         self.sync()
 
     def set_fps(self, fps: int):
@@ -704,7 +710,7 @@ def main():
                         help="canvas:NAME: an item of the map to leave as it is (e.g. dungeon5); repeat for more")
     parser.add_argument('--dim', type=float, default=0.0, help='with --focus: dim the other items toward black, 0-1')
     parser.add_argument('--transparency', type=float, default=0.0, help='with --focus: fade the other items, 0-1')
-    parser.add_argument('--frame', type=int, default=0, help='the frame to show first')
+    parser.add_argument('--frame', type=int, help="the frame to show first (default the replay's first drawn)")
     parser.add_argument('--camera', default='1920x1080', metavar='WxH',
                         help="the view's size in screen pixels: the camera (default 1920x1080, the video's)")
     parser.add_argument('--screenshot', metavar='PATH', help='save the window after its first paint and exit')
@@ -753,7 +759,8 @@ def main():
         window.load_replay(args.start)
     else:
         window.rebuild()
-    window.jump(args.frame)
+    if args.frame is not None:
+        window.jump(args.frame)
     if window.follow and world and window.replay is not None:
         window.frame_game(margin=1.0)  # the room played and its neighbours
     window.sync()

@@ -111,6 +111,9 @@ fn the_overlay_lands_on_the_rooms_it_shows() {
     let world = world.compose(0).unwrap().image;
     let render = ReplayRender::open(Arc::clone(&rom), golden(), ReplayMode::Overlay, Skips::default(), 0).unwrap();
     assert_eq!(render.size(), (world::WIDTH, world::HEIGHT));
+    // A power-on replay shows no room through its title, file select and name entry.
+    let first = render.first_drawn(0).unwrap().expect("the run shows a room");
+    assert!(first > 1000 && render.at(first - 1).unwrap().is_none() && render.at(first).unwrap().is_some(), "{first}");
     let (mut checked, mut blank, mut scrolling, mut unlike) = (0, 0, 0, 0);
     let mut worst: Vec<(u64, u64, i32, i32, u32, bool)> = Vec::new();
     for t in (0..60_000u64).step_by(3) {
