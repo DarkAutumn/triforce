@@ -162,6 +162,27 @@ fn a_scene_at_a_whole_zoom_is_the_composed_canvas() {
 }
 
 #[test]
+fn shots_from_the_last_shot_are_the_full_shots() {
+    let Some(prg) = prg() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let assets = Assets::new(dir.path(), &prg);
+    let mut canvas = assets.canvas("dungeons", true, &SpawnConfig::default()).unwrap();
+    canvas.focus(&["dungeon1"], 0.4, 0.2).unwrap();
+    let scene = Scene::new(&canvas).unwrap();
+    for camera in [
+        Camera { x: -10.0, y: 30.0, zoom: 0.37, width: 960, height: 540 },
+        Camera { x: 300.3, y: 200.7, zoom: 2.5, width: 640, height: 360 },
+    ] {
+        let mut last = None;
+        for t in [0, 1, 2, 3, 7, 8, 30, 31, 200, 199] {
+            let shot = scene.shoot_after(&camera, t, last).unwrap();
+            assert!(shot.image == scene.shoot(&camera, t).unwrap(), "zoom {} frame {t}", camera.zoom);
+            last = Some(shot);
+        }
+    }
+}
+
+#[test]
 fn every_room_with_a_drawn_monster_shows_it() {
     let Some(prg) = prg() else { return };
     let dir = tempfile::tempdir().unwrap();

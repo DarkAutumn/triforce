@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / 'py'))
 
 import trivideo  # noqa: E402
 from PySide6.QtCore import QPoint, QPointF, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QColor, QImage, QPainter  # noqa: E402
+from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPixmap  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMainWindow, QWidget  # noqa: E402
 
 FIT_MARGIN = 12         # pixels around the picture when fitted
@@ -56,6 +56,13 @@ class SceneView(QWidget):
         self._press: QPoint | None = None
         self._last = QPointF()
         self._dragging = False
+        tile = QPixmap(2 * CHECKER, 2 * CHECKER)
+        tile.fill(CHECKER_COLORS[0])
+        tiler = QPainter(tile)
+        tiler.fillRect(CHECKER, 0, CHECKER, CHECKER, CHECKER_COLORS[1])
+        tiler.fillRect(0, CHECKER, CHECKER, CHECKER, CHECKER_COLORS[1])
+        tiler.end()
+        self.checker = QBrush(tile)
 
     def set_scene(self, scene: trivideo.Scene):
         self.scene = scene
@@ -98,9 +105,7 @@ class SceneView(QWidget):
 
     def paintEvent(self, _event):
         painter = QPainter(self)
-        for y in range(0, self.height(), CHECKER):
-            for x in range(0, self.width(), CHECKER):
-                painter.fillRect(x, y, CHECKER, CHECKER, CHECKER_COLORS[(x // CHECKER + y // CHECKER) % 2])
+        painter.fillRect(self.rect(), self.checker)
         ratio = self.devicePixelRatioF()
         width, height = round(self.width() * ratio), round(self.height() * ratio)
         if width > 0 and height > 0:

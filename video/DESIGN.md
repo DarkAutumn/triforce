@@ -114,7 +114,11 @@ flowchart LR
    through the camera at frame t (at a whole-number zoom it equals the composed canvas: a test). Measured: all 11
    canvases built from nothing in 0.28 s (364 room renders and 364 rooms' monsters drawn and kept, 13 MB), from
    their artifacts in 0.17 s; a scene in 0.2-0.5 s; a 1920 x 1080 shot of the whole overworld at any frame 17.5 ms,
-   of the dungeons zoomed 2.7x 27 ms. The viewer plays the animations at 60 frames a second.
+   of the dungeons zoomed 2.7x 27 ms. The viewer plays at 60 frames a second at 1920 x 1080 (measured: 60 paints a
+   second, 5.5 ms a paint on the overworld, 7 ms on the dungeons): a still camera shoots again only the pixels of
+   the animations whose frame changed (`Scene::shoot_after`, equal to a full shot: a test); the animations' frame
+   lengths are the game's (measured in play: walkers and Octoroks 6 frames, Darknut, Stalfos, Like-Like 8, Vire and
+   Rope 10, Tektite 16, Keese about 3).
 
 ## The outer definition (planned)
 

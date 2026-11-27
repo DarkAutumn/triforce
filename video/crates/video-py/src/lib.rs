@@ -6,10 +6,10 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 use std::path::PathBuf;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 use video_render::assets::Assets;
 use video_render::canvas as rcanvas;
-use video_render::scene::Scene;
+use video_render::scene::{Scene, Shot};
 use zelda::graphics::monsters::{Arrival, SpawnConfig};
 
 /// Placement of one room in a render: (level, room, x, y).
@@ -197,7 +197,7 @@ impl PyCanvas {
     /// The canvas made ready for cameras (`Scene`), as it is now.
     fn scene(&self, py: Python<'_>) -> PyResult<PyScene> {
         let scene = py.detach(|| Scene::new(&self.canvas)).map_err(anyhow_err)?;
-        Ok(PyScene { scene })
+        Ok(PyScene { scene, last: Mutex::new(None) })
     }
 }
 
@@ -241,6 +241,8 @@ fn canvas(py: Python<'_>, name: &str, lit: bool, arrival: &str, spawn_cycle: u8,
 #[pyclass(name = "Scene", module = "trivideo._video")]
 struct PyScene {
     scene: Scene,
+    /// The last shot: the next one at the same camera only shoots again what moved.
+    last: Mutex<Option<Shot>>,
 }
 
 #[pymethods]
@@ -257,7 +259,7 @@ impl PyScene {
             .into_iter()
             .map(|(level, room, x, y)| video_render::RoomPlacement { level, room, x, y })
             .collect();
-        Ok(PyScene { scene: py.detach(|| Scene::of_image(image, rooms)) })
+        Ok(PyScene { scene: py.detach(|| Scene::of_image(image, rooms)), last: Mutex::new(None) })
     }
 
     #[getter]
@@ -294,8 +296,12 @@ impl PyScene {
         t: u64,
     ) -> PyResult<Bound<'py, PyBytes>> {
         let camera = video_render::camera::Camera { x, y, zoom, width, height };
-        let image = py.detach(|| self.scene.shoot(&camera, t)).map_err(anyhow_err)?;
-        Ok(PyBytes::new(py, &image.rgba))
+        let mut guard = self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let last = guard.take();
+        let shot = py.detach(move || self.scene.shoot_after(&camera, t, last)).map_err(anyhow_err)?;
+        let bytes = PyBytes::new(py, &shot.image.rgba);
+        *guard = Some(shot);
+        Ok(bytes)
     }
 }
 

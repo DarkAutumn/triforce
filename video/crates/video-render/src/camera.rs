@@ -196,6 +196,27 @@ impl Look {
     }
 }
 
+/// A rectangle of output pixels: columns `x0..x1`, rows `y0..y1`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rect {
+    pub x0: u32,
+    pub y0: u32,
+    pub x1: u32,
+    pub y1: u32,
+}
+
+impl Rect {
+    pub fn intersect(self, other: Rect) -> Option<Rect> {
+        let r = Rect {
+            x0: self.x0.max(other.x0),
+            y0: self.y0.max(other.y0),
+            x1: self.x1.min(other.x1),
+            y1: self.y1.min(other.y1),
+        };
+        (r.x0 < r.x1 && r.y0 < r.y1).then_some(r)
+    }
+}
+
 impl Camera {
     fn check(&self) -> anyhow::Result<()> {
         ensure!(self.zoom.is_finite() && self.zoom > 0.0, "camera zoom {} is not a positive number", self.zoom);
@@ -213,12 +234,12 @@ impl Camera {
     /// Draw what the camera sees of a picture placed at `place`, with `looks` applied innermost first, over `out`
     /// (the camera's size). Only the output pixels the picture covers are touched.
     pub fn shoot_onto(&self, pyramid: &Pyramid, place: Place, looks: &[Look], out: &mut Image) -> anyhow::Result<()> {
-        self.check()?;
-        ensure!((out.width, out.height) == (self.width, self.height), "the output is not the camera's size");
-        if looks.iter().any(|l| l.transparency >= 1.0) {
-            return Ok(());
-        }
-        // The picture's own camera: its pixels per output pixel and the picture point at output (0, 0).
+        let all = Rect { x0: 0, y0: 0, x1: self.width, y1: self.height };
+        self.shoot_onto_clipped(pyramid, place, looks, out, all)
+    }
+
+    /// The output pixels a picture of `size` placed at `place` covers, if any.
+    pub fn covers(&self, size: (u32, u32), place: Place) -> Option<Rect> {
         let zoom = self.zoom * place.scale;
         let (cx, cy) = ((self.x - place.x) / place.scale, (self.y - place.y) / place.scale);
         let span = |c: f64, size: u32, limit: u32| -> (u32, u32) {
@@ -226,11 +247,27 @@ impl Camera {
             let end = ((f64::from(size) - c) * zoom).ceil().min(f64::from(limit));
             if end <= first { (0, 0) } else { (first as u32, end as u32) }
         };
-        let (ox0, ox1) = span(cx, pyramid.width(), self.width);
-        let (oy0, oy1) = span(cy, pyramid.height(), self.height);
-        if ox0 >= ox1 || oy0 >= oy1 {
+        let (x0, x1) = span(cx, size.0, self.width);
+        let (y0, y1) = span(cy, size.1, self.height);
+        (x0 < x1 && y0 < y1).then_some(Rect { x0, y0, x1, y1 })
+    }
+
+    /// [`Camera::shoot_onto`], touching only the output pixels inside `clip`.
+    pub fn shoot_onto_clipped(&self, pyramid: &Pyramid, place: Place, looks: &[Look], out: &mut Image, clip: Rect)
+    -> anyhow::Result<()> {
+        self.check()?;
+        ensure!((out.width, out.height) == (self.width, self.height), "the output is not the camera's size");
+        if looks.iter().any(|l| l.transparency >= 1.0) {
             return Ok(());
         }
+        let Some(Rect { x0: ox0, y0: oy0, x1: ox1, y1: oy1 }) =
+            self.covers((pyramid.width(), pyramid.height()), place).and_then(|r| r.intersect(clip))
+        else {
+            return Ok(());
+        };
+        // The picture's own camera: its pixels per output pixel and the picture point at output (0, 0).
+        let zoom = self.zoom * place.scale;
+        let (cx, cy) = ((self.x - place.x) / place.scale, (self.y - place.y) / place.scale);
         let footprint = 1.0 / zoom; // picture pixels per output pixel
         let level = if footprint > 1.0 { (footprint.log2().floor() as usize).min(pyramid.levels.len() - 1) } else { 0 };
         let scale = f64::from(1u32 << level);

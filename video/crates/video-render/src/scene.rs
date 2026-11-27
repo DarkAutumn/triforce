@@ -11,7 +11,7 @@
 //! layer lies in are applied after resampling. Unlike `Canvas::compose`, a layer inside a smaller canvas is not
 //! clipped to that canvas.
 
-use crate::camera::{Camera, Look, Place, Pyramid};
+use crate::camera::{Camera, Look, Place, Pyramid, Rect};
 use crate::canvas::{Canvas, Content, Item};
 use crate::{Image, RoomPlacement};
 
@@ -20,11 +20,40 @@ enum Picture {
     Frames { durations: Vec<u32>, period: u64, pyramids: Vec<Pyramid> },
 }
 
+impl Picture {
+    /// Which frame shows at `t` (0 for a still).
+    fn index(&self, t: u64) -> usize {
+        let Picture::Frames { durations, period, .. } = self else { return 0 };
+        let mut left = t % (*period).max(1);
+        for (i, d) in durations.iter().enumerate() {
+            if left < u64::from(*d) {
+                return i;
+            }
+            left -= u64::from(*d);
+        }
+        durations.len() - 1
+    }
+
+    fn at(&self, t: u64) -> &Pyramid {
+        match self {
+            Picture::Still(p) => p,
+            Picture::Frames { pyramids, .. } => &pyramids[self.index(t)],
+        }
+    }
+}
+
 struct Layer {
     picture: Picture,
     place: Place,
     /// Innermost first.
     looks: Vec<Look>,
+}
+
+/// A shot and what it was taken with, to take the next frame's from.
+pub struct Shot {
+    pub camera: Camera,
+    pub t: u64,
+    pub image: Image,
 }
 
 /// A canvas ready to shoot.
@@ -78,24 +107,48 @@ impl Scene {
     pub fn shoot(&self, camera: &Camera, t: u64) -> anyhow::Result<Image> {
         let mut out = Image::new(camera.width, camera.height);
         for layer in &self.layers {
-            let pyramid = match &layer.picture {
-                Picture::Still(p) => p,
-                Picture::Frames { durations, period, pyramids } => {
-                    let mut left = t % (*period).max(1);
-                    let mut index = pyramids.len() - 1;
-                    for (i, d) in durations.iter().enumerate() {
-                        if left < u64::from(*d) {
-                            index = i;
-                            break;
-                        }
-                        left -= u64::from(*d);
-                    }
-                    &pyramids[index]
-                }
-            };
-            camera.shoot_onto(pyramid, layer.place, &layer.looks, &mut out)?;
+            camera.shoot_onto(layer.picture.at(t), layer.place, &layer.looks, &mut out)?;
         }
         Ok(out)
+    }
+
+    /// What `camera` sees at frame `t`, from the last shot when the camera has not moved: only the output pixels of
+    /// the animations whose frame changed are shot again (every layer, clipped to each). The same picture as
+    /// [`Scene::shoot`], at the cost of the pieces that move: the way to play a scene at 60 frames a second.
+    pub fn shoot_after(&self, camera: &Camera, t: u64, last: Option<Shot>) -> anyhow::Result<Shot> {
+        let Some(mut shot) = last.filter(|s| s.camera == *camera) else {
+            return Ok(Shot { camera: *camera, t, image: self.shoot(camera, t)? });
+        };
+        if shot.t == t {
+            return Ok(shot);
+        }
+        // Where every layer lands now (an animation's frames all have one size), then which animations changed.
+        let covers: Vec<Option<Rect>> = self
+            .layers
+            .iter()
+            .map(|l| {
+                let p = l.picture.at(t);
+                camera.covers((p.width(), p.height()), l.place)
+            })
+            .collect();
+        let dirty = self.layers.iter().zip(&covers).filter_map(|(l, cover)| {
+            let moved = matches!(l.picture, Picture::Frames { .. }) && l.picture.index(t) != l.picture.index(shot.t);
+            if moved { *cover } else { None }
+        });
+        let row_bytes = camera.width as usize * 4;
+        for rect in dirty {
+            for y in rect.y0..rect.y1 {
+                let at = y as usize * row_bytes;
+                shot.image.rgba[at + rect.x0 as usize * 4..at + rect.x1 as usize * 4].fill(0);
+            }
+            for (layer, cover) in self.layers.iter().zip(&covers) {
+                if cover.is_some_and(|c| c.intersect(rect).is_some()) {
+                    camera.shoot_onto_clipped(layer.picture.at(t), layer.place, &layer.looks, &mut shot.image, rect)?;
+                }
+            }
+        }
+        shot.t = t;
+        Ok(shot)
     }
 }
 
