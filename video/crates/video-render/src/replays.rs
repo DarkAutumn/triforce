@@ -18,7 +18,9 @@
 //! Seeking: the player keeps a mark every [`MARK_EVERY`] replay frames it passes, so going back costs at most that
 //! many frames of emulation (about 0.15 s), and a frame further on is reached by playing forward.
 
+use crate::assets::Assets;
 use crate::canvas::{Live, LiveFrame};
+use crate::visits::{MENUING, ReplayIndex, SCROLLING, Timeline};
 use crate::world::{self, room_origin};
 use crate::{Image, ROOM_H, ROOM_W};
 use anyhow::{Context, bail};
@@ -68,6 +70,8 @@ const PLAY_TOP: usize = 64;
 mod ram {
     pub const CUR_LEVEL: usize = 0x10;
     pub const GAME_MODE: usize = 0x12;
+    pub const GAME_SUBMODE: usize = 0x13;
+    pub const IS_SPRITE0_CHECK_ACTIVE: usize = 0xE3;
     pub const ROOM_ID: usize = 0xEB;
     pub const LINK_DIR: usize = 0x98;
     pub const PAUSE_STATE: usize = 0xE0;
@@ -88,11 +92,13 @@ const ROOM_MODES: [u8; 12] = [0x03, 0x04, 0x05, 0x06, 0x07, 0x09, 0x0A, 0x0B, 0x
 /// Game mode 3, the level's curtain unfurling.
 const UNFURL_MODE: u8 = 0x03;
 /// Game mode 7: the room scroll.
-const SCROLL_MODE: u8 = 0x07;
+pub(crate) const SCROLL_MODE: u8 = 0x07;
 /// Modes entering a cellar or cave (and leaving one): their init frames still show the room before.
 const SUBROOM_MODES: [u8; 4] = [0x09, 0x0A, 0x0B, 0x0C];
 /// Game mode $10: the stairs, played in the room Link leaves (the level is already the next one).
 const STAIRS_MODE: u8 = 0x10;
+/// During a vertical scroll, the line of the row `VScrollAddr` names that the play area's top line shows.
+const VSCROLL_SPLIT_LINE: i32 = 5;
 
 /// Whether the frame just run is menuing: the item submenu open (or opening, closing) or the game paused by Select.
 pub fn menuing(ram: &[u8; 0x800]) -> bool {
@@ -100,7 +106,7 @@ pub fn menuing(ram: &[u8; 0x800]) -> bool {
 }
 
 /// What the overlay remembers from frame to frame: the room whose picture the play area last showed settled, the
-/// room a scroll in progress started from, and the last frame's game mode.
+/// room a scroll in progress started from, the last frame's game mode, and the scroll registers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Track {
     /// (level, room) last shown settled.
@@ -109,6 +115,13 @@ pub struct Track {
     /// too).
     pub scroll_from: (u8, u8),
     pub mode: u8,
+    /// The scroll state the frame's picture was drawn with: what the frame before left in RAM
+    /// (`OddBaseNameTableOverride`, `CurHScroll`, `VScrollAddrHi`, `VScrollAddrLo`, `IsSprite0CheckActive`,
+    /// `GameSubmode`), which the frame's NMI and status-bar split hand to the PPU. What a frame leaves is the next
+    /// frame's picture.
+    pub drawn_with: [u8; 6],
+    /// The scroll state the frame left.
+    pub left: [u8; 6],
 }
 
 impl Track {
@@ -123,6 +136,15 @@ impl Track {
             shown: if settled { here } else { self.shown },
             scroll_from: if mode == SCROLL_MODE && self.mode != SCROLL_MODE { here } else { self.scroll_from },
             mode,
+            drawn_with: self.left,
+            left: [
+                ram[ram::ODD_BASE_NAME_TABLE],
+                ram[ram::CUR_H_SCROLL],
+                ram[ram::V_SCROLL_ADDR_HI],
+                ram[ram::V_SCROLL_ADDR_LO],
+                ram[ram::IS_SPRITE0_CHECK_ACTIVE],
+                ram[ram::GAME_SUBMODE],
+            ],
         }
     }
 }
@@ -149,15 +171,17 @@ pub fn play_area_origin(ram: &[u8; 0x800], track: &Track) -> Option<(i32, i32)> 
         return Some(room_origin(ram[ram::CUR_LEVEL], ram[ram::ROOM_ID]));
     }
     // The scroll's init (Link walking out through a dungeon's door, a whirlwind setting off) still shows the room
-    // left; the scroll registers count only once it updates.
+    // left; the split (`Scroll_WaitSprite0AndSplit`) moves the play area only while it is on and the scroll is past
+    // its submode 0, as the frame before left them.
     let (x, y) = room_origin(track.scroll_from.0, track.scroll_from.1);
-    if !updating {
+    let [odd, h_scroll, v_hi, v_lo, split, drawn_submode] = track.drawn_with;
+    if !updating || split == 0 || drawn_submode == 0 {
         return Some((x, y));
     }
     let dir = ram[ram::LINK_DIR] & 0x0F;
     Some(match dir {
         1 | 2 => {
-            let scroll = i32::from(ram[ram::ODD_BASE_NAME_TABLE] & 1) * 256 + i32::from(ram[ram::CUR_H_SCROLL]);
+            let scroll = i32::from(odd & 1) * 256 + i32::from(h_scroll);
             match (scroll, dir) {
                 (0, _) => (x, y),
                 (_, 1) => (x + scroll, y),
@@ -165,12 +189,16 @@ pub fn play_area_origin(ram: &[u8; 0x800], track: &Track) -> Option<(i32, i32)> 
             }
         }
         4 | 8 => {
-            let addr = usize::from(ram[ram::V_SCROLL_ADDR_HI]) << 8 | usize::from(ram[ram::V_SCROLL_ADDR_LO]);
+            let addr = usize::from(v_hi) << 8 | usize::from(v_lo);
             if !(0x2000..0x3000).contains(&addr) {
                 return Some((x, y));
             }
+            // The split writes the address mid-frame (`Scroll_WaitSprite0AndSplit`, cycle-counted after the
+            // sprite-0 hit): a `$2xxx` address starts the row at fine Y 2, and the write lands three lines above
+            // the play area, whose top line so shows the row's line 5 (measured on the golden run's scrolls).
             let row = (((addr >> 11) & 1) * 30 + ((addr & 0x3FF) >> 5)) as i32;
-            if dir == 4 { (x, y + (row - 8) * 8) } else { (x, y + (row - 30) * 8) }
+            let top = y + VSCROLL_SPLIT_LINE;
+            if dir == 4 { (x, top + (row - 8) * 8) } else { (x, top + (row - 30) * 8) }
         }
         _ => (x, y),
     })
@@ -327,6 +355,8 @@ pub struct ReplayRender {
     skips: Skips,
     frames: u32,
     start: u32,
+    rom: Arc<Rom>,
+    bytes: Arc<Vec<u8>>,
     /// What identifies it: the replay file's SHA-1, the mode with its skips, and the start.
     pub key: String,
 }
@@ -344,12 +374,13 @@ impl ReplayRender {
     pub fn open(rom: Arc<Rom>, bytes: Vec<u8>, mode: ReplayMode, skips: Skips, start: u32) -> anyhow::Result<ReplayRender> {
         let skips = Skips { menus: skips.menus || mode == ReplayMode::Overlay, ..skips };
         let sha1 = sha1_smol::Sha1::from(&bytes).digest().to_string();
+        let kept = Arc::new(bytes.clone());
         let replay = Replay::parse(bytes).context("read the replay")?;
         let frames = replay.frames();
         if start >= frames {
             bail!("start frame {start} is past the replay's {frames} frames");
         }
-        let player = Player::open(rom, replay, &|name| {
+        let player = Player::open(Arc::clone(&rom), replay, &|name| {
             Err(std::io::Error::other(format!("the replay starts from state file {name}, which videos do not read")))
         })
         .context("play the replay")?;
@@ -375,7 +406,27 @@ impl ReplayRender {
             marks: BTreeMap::new(),
             last: None,
         };
-        Ok(ReplayRender { stream: Mutex::new(stream), mode, skips, frames, start, key: format!("{sha1}/{mode_name}/{start}") })
+        Ok(ReplayRender {
+            stream: Mutex::new(stream),
+            mode,
+            skips,
+            frames,
+            start,
+            rom,
+            bytes: kept,
+            key: format!("{sha1}/{mode_name}/{start}"),
+        })
+    }
+
+    /// The replay's index (`crate::visits`), kept in `assets` (made on first use: one pass over the replay).
+    pub fn replay_index(&self, assets: &Assets, progress: impl FnMut(u32, u32)) -> anyhow::Result<ReplayIndex> {
+        assets.replay_index(Arc::clone(&self.rom), self.bytes.to_vec(), progress)
+    }
+
+    /// This render's timeline over the replay (its start, the frames it leaves out), from the replay's index.
+    pub fn timeline(&self, index: &ReplayIndex) -> Timeline {
+        let leave_out = (u8::from(self.skips.menus) * MENUING) | (u8::from(self.skips.scrolls) * SCROLLING);
+        Timeline::new(&index.flags, self.start, leave_out)
     }
 
     pub fn mode(&self) -> ReplayMode {

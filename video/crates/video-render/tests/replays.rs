@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use video_render::canvas::{Canvas, Content, Item, Live};
 use video_render::replays::{ReplayMode, ReplayRender, Skips, menuing};
-use video_render::world;
+use video_render::{visits, world};
 use zcore::Rom;
 
 const GOLDEN: &str = "../../../corpus/replays/golden-d3first-51-networks.tfreplay";
@@ -116,6 +116,22 @@ fn the_overlay_lands_on_the_rooms_it_shows() {
     assert!(first > 1000 && render.at(first - 1).unwrap().is_none() && render.at(first).unwrap().is_some(), "{first}");
     let (mut checked, mut blank, mut scrolling, mut unlike) = (0, 0, 0, 0);
     let mut worst: Vec<(u64, u64, i32, i32, u32, bool)> = Vec::new();
+    // Mid-scroll frames placed exactly: their pixels equal the world's at the place given more than at a few pixels
+    // off (a frame late, a horizontal scroll is 1-4 pixels off; a vertical split misread, 5 or 8).
+    let offsets = [(-4, 0), (-2, 0), (-1, 0), (1, 0), (2, 0), (4, 0), (0, -8), (0, -5), (0, -1), (0, 1), (0, 5), (0, 8)];
+    let equal_at = |frame: &video_render::canvas::LiveFrame, dx: i32, dy: i32| {
+        let mut same = 0;
+        for y in (0..176).step_by(2) {
+            for x in (0..256).step_by(2) {
+                let (wx, wy) = (frame.x + x + dx, frame.y + y + dy);
+                if wx >= 0 && wy >= 0 && wx < world::WIDTH as i32 && wy < world::HEIGHT as i32 {
+                    same += usize::from(frame.image.pixel(x as u32, y as u32) == world.pixel(wx as u32, wy as u32));
+                }
+            }
+        }
+        same
+    };
+    let (mut placed, mut misplaced) = (0, Vec::new());
     for t in (0..60_000u64).step_by(3) {
         let Some(frame) = render.at(t).unwrap() else { continue };
         assert_eq!((frame.image.width, frame.image.height), (256, 176));
@@ -146,6 +162,13 @@ fn the_overlay_lands_on_the_rooms_it_shows() {
         // A position off the room grid is a scroll in progress.
         let between = frame.x % 256 != 0 || frame.y % 176 != 0;
         scrolling += usize::from(between);
+        if between {
+            let here = equal_at(&frame, 0, 0);
+            match offsets.iter().find(|&&(dx, dy)| equal_at(&frame, dx, dy) > here) {
+                Some(&off) => misplaced.push((t, off)),
+                None => placed += 1,
+            }
+        }
         if share < 0.5 {
             unlike += 1;
             // Runs of unlike frames: (first t, last t, x, y, least % alike, any mid-scroll).
@@ -162,10 +185,128 @@ fn the_overlay_lands_on_the_rooms_it_shows() {
         checked += 1;
     }
     eprintln!("{checked} overlay frames checked, {blank} nearly blank, {scrolling} mid-scroll, {unlike} mostly unlike the rooms: {worst:?}");
+    eprintln!("mid-scroll frames best where placed: {placed}; better elsewhere: {}", misplaced.len());
     assert!(checked > 12_000 && scrolling > 500, "{checked} frames, {scrolling} mid-scroll");
+    // Some scrolls match as well a few pixels off: rooms of repeating floor, a dark room's palette fading.
+    assert!(misplaced.len() * 10 < placed, "{placed} mid-scroll frames placed, better elsewhere: {misplaced:?}");
     // Unlike: caves (black, with their person), cellars, a level's curtain. Never a frame mid-scroll.
     assert!(
         unlike * 50 < checked && worst.iter().all(|w| !w.5),
         "runs of frames mostly unlike the rooms (t from, to, x, y, least % alike, mid-scroll): {worst:?}"
     );
+}
+
+/// The replay's index: a flag a frame (the menuing as the skips find it), visits back to back, and each visit's
+/// monsters where the game spawned them: every frame a captured monster stands in its spawn cloud, the game has it
+/// at the captured place. The index is kept and read back the same.
+#[test]
+fn the_index_finds_the_visits_and_where_monsters_spawned() {
+    let Some(rom) = rom() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let assets = video_render::assets::Assets::new(dir.path(), rom.prg());
+    let render = ReplayRender::open(Arc::clone(&rom), golden(), ReplayMode::Overlay, Skips::default(), 0).unwrap();
+    let index = render.replay_index(&assets, |_, _| {}).unwrap();
+    assert_eq!(index.flags.len(), render.replay_frames() as usize);
+    let menuing = index.flags.iter().filter(|&&f| f & visits::MENUING != 0).count();
+    let scrolling = index.flags.iter().filter(|&&f| f & visits::SCROLLING != 0).count();
+    assert_eq!(menuing, 7159, "the menuing frames the skips leave out");
+    assert!(scrolling > 1000, "{scrolling} scrolling frames");
+    assert_eq!(render.replay_index(&assets, |_, _| panic!("indexed again")).unwrap(), index, "read back");
+
+    let visits = &index.visits;
+    // 240 times the run comes into another room, 256 entries with the returns out of caves and cellars.
+    assert_eq!(visits.len(), 256, "{} visits", visits.len());
+    assert_eq!((visits[0].level, visits[0].room), (0, 0x77), "the run starts in ox77");
+    for pair in visits.windows(2) {
+        assert!(pair[0].start < pair[0].end && pair[0].end == pair[1].start, "{:?} then {:?}", pair[0], pair[1]);
+    }
+    let with_monsters = visits.iter().filter(|v| !v.monsters.is_empty()).count();
+    assert!(with_monsters * 2 > visits.len(), "{with_monsters} of {} visits have monsters", visits.len());
+
+    // Each visit's monsters, against the game: in their clouds (metastate 1-3) they stand where they were taken.
+    let mut p = player(&rom);
+    let (mut checked, mut v) = (0usize, 0usize);
+    while p.step(false).unwrap() {
+        let f = p.frame() - 1;
+        while v + 1 < visits.len() && visits[v + 1].start <= f {
+            v += 1;
+        }
+        let visit = &visits[v];
+        if f < visit.start || f - visit.start > 300 {
+            continue;
+        }
+        let ram = p.nes().ram();
+        for m in &visit.monsters {
+            let s = usize::from(m.slot);
+            if ram[0x34F + s] == m.kind && (1..=3).contains(&ram[0x405 + s]) && ram[0x492 + s] == 0 {
+                assert_eq!(
+                    (ram[0x70 + s], ram[0x84 + s]),
+                    (m.x, m.y),
+                    "frame {f}: level {} room 0x{:02x} slot {s} type ${:02X} in its cloud away from where it was taken",
+                    visit.level,
+                    visit.room,
+                    m.kind
+                );
+                checked += 1;
+            }
+        }
+    }
+    eprintln!("{} visits, {with_monsters} with monsters; {checked} cloud frames at the captured place", visits.len());
+    assert!(checked > 5000, "{checked} cloud frames checked");
+}
+
+/// The replay's monsters canvas: at each frame a room shows the monsters of its next visit, none while it is being
+/// visited, none after its last visit; rooms never visited have nothing.
+#[test]
+fn replay_enemies_show_each_rooms_next_visit() {
+    let Some(rom) = rom() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let assets = video_render::assets::Assets::new(dir.path(), rom.prg());
+    let skips = Skips { menus: true, scrolls: true };
+    let render = ReplayRender::open(Arc::clone(&rom), golden(), ReplayMode::Overlay, skips, 0).unwrap();
+    let index = render.replay_index(&assets, |_, _| {}).unwrap();
+    let timeline = render.timeline(&index);
+    for clouds in [false, true] {
+        let canvas = visits::enemies_canvas(rom.prg(), &index, &timeline, clouds).unwrap();
+        assert!(!canvas.items.is_empty());
+        // Every visit of ox77, and the frames between.
+        let room = (0u8, 0x77u8);
+        let visits: Vec<(usize, &visits::Visit)> =
+            index.visits.iter().enumerate().filter(|(_, v)| (v.level, v.room) == room).collect();
+        assert!(visits.len() >= 2, "ox77 visited {} times", visits.len());
+        let shown = |t: u64| -> Vec<String> {
+            canvas.items.iter().filter(|i| i.name.ends_with("room-0-77") && i.shown_at(t)).map(|i| i.name.clone()).collect()
+        };
+        let mut before = 0u32;
+        for &(n, v) in &visits {
+            let (from, until) = (timeline.render_frame(before), timeline.render_frame(v.start));
+            if from < until && !v.monsters.is_empty() {
+                assert_eq!(shown(from), [format!("visit-{n}-room-0-77")], "ox77 before its visit {n}");
+                assert_eq!(shown(until - 1), [format!("visit-{n}-room-0-77")]);
+            }
+            let inside = timeline.render_frame(v.start);
+            if inside < timeline.render_frame(v.end) {
+                assert!(shown(inside).is_empty(), "ox77 shows monsters while visited ({n}): {:?}", shown(inside));
+            }
+            before = v.end;
+        }
+        assert!(shown(timeline.render_frame(before) + 1).is_empty(), "ox77 after its last visit");
+        // Nothing but rooms the run visits.
+        let visited: std::collections::BTreeSet<String> =
+            index.visits.iter().map(|v| video_render::room_name(v.level, v.room)).collect();
+        for item in &canvas.items {
+            assert!(visited.iter().any(|r| item.name.ends_with(r.as_str())), "{} was never visited", item.name);
+        }
+        // A scene of it plays like its full shots.
+        let scene = video_render::scene::Scene::new(&canvas).unwrap();
+        assert!(scene.live);
+        let (x, y) = world::room_origin(0, 0x77);
+        let camera = video_render::camera::Camera { x: f64::from(x) - 300.0, y: f64::from(y) - 200.0, zoom: 1.5, width: 960, height: 540 };
+        let mut last = None;
+        for t in [0, 1, 7, 17_000, 17_001, 17_400, 30_000, 17_000] {
+            let shot = scene.shoot_after(&camera, t, last).unwrap();
+            assert!(shot.image == scene.shoot(&camera, t).unwrap(), "clouds {clouds}: frame {t}");
+            last = Some(shot);
+        }
+    }
 }

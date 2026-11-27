@@ -1,13 +1,16 @@
 //! A room's monsters as animations (`video/DESIGN.md` phase 3): each object the game puts in the room, at its start
-//! position for a chosen spawn configuration (`zelda::graphics::monsters`), standing still and animating as it does
-//! in the game (`zelda::graphics::sprites::idle_animation`), drawn from the level's own sprite patterns and the
-//! room's sprite palette.
+//! position for a chosen spawn configuration (`zelda::graphics::monsters`) or as a replay spawned it
+//! (`crate::visits`), standing still and animating as it does in the game
+//! (`zelda::graphics::sprites::idle_animation`), or as its spawn cloud (`sprites::spawn_cloud`) looping; drawn from
+//! the level's own sprite patterns and the room's sprite palette.
 
 use crate::canvas::{Animation, AnimationFrame};
 use crate::{Image, Render, ROOM_H, ROOM_W};
 use zcore::machine::PALETTE;
 use zelda::graphics::monsters::{Monster, SpawnConfig, room_monsters};
-use zelda::graphics::sprites::{Sprite, idle_animation, sprite_palette, sprite_patterns};
+use zelda::graphics::sprites::{
+    SPAWN_CLOUD_IMAGES, SPAWN_CLOUD_STEP, Sprite, idle_animation, spawn_cloud, sprite_palette, sprite_patterns,
+};
 use zelda::graphics::{PatternTable, background_patterns};
 
 /// Where the play area starts on the screen: a sprite's room Y is its screen top row minus this.
@@ -66,36 +69,69 @@ fn draw_sprites(image: &mut Image, origin: (i32, i32), sprites: &[Sprite], sourc
 /// The monsters of a room for a spawn configuration, each that the game draws as an animation (a monster the game
 /// does not draw at the room's start has none).
 pub fn room_enemies(prg: &[u8], level: u8, room: u8, config: &SpawnConfig) -> Vec<MonsterAnimation> {
-    let source = SpriteSource {
+    monster_animations(prg, level, room, &room_monsters(prg, level, room, config))
+}
+
+/// `monsters` of a room, each that the game draws standing still and animating (`idle_animation`).
+pub fn monster_animations(prg: &[u8], level: u8, room: u8, monsters: &[Monster]) -> Vec<MonsterAnimation> {
+    let source = sprite_source(prg, level, room);
+    monsters
+        .iter()
+        .filter_map(|m| {
+            let frames = idle_animation(prg, level, room, m);
+            animate(*m, frames.iter().map(|f| (&f.sprites[..], u32::from(f.duration.max(1)))), &source)
+        })
+        .collect()
+}
+
+/// The spawn clouds of `monsters` of a room: where each the game draws stands, its cloud, images 1-3 six frames each,
+/// looping (`Obj_AnimateMetastate`).
+pub fn cloud_animations(prg: &[u8], level: u8, room: u8, monsters: &[Monster]) -> Vec<MonsterAnimation> {
+    let source = sprite_source(prg, level, room);
+    monsters
+        .iter()
+        .filter(|m| m.visible)
+        .filter_map(|m| {
+            let clouds: Vec<Vec<Sprite>> = SPAWN_CLOUD_IMAGES.iter().map(|&i| spawn_cloud(prg, m.x, m.y, i)).collect();
+            animate(*m, clouds.iter().map(|s| (&s[..], u32::from(SPAWN_CLOUD_STEP))), &source)
+        })
+        .collect()
+}
+
+fn sprite_source(prg: &[u8], level: u8, room: u8) -> SpriteSource {
+    SpriteSource {
         sprites: sprite_patterns(prg, level),
         background: background_patterns(prg, level == 0),
         palette: sprite_palette(prg, level, room),
-    };
-    let mut out = Vec::new();
-    for monster in room_monsters(prg, level, room, config) {
-        let frames = idle_animation(prg, level, room, &monster);
-        let all: Vec<&Sprite> = frames.iter().flat_map(|f| &f.sprites).collect();
-        if all.is_empty() {
-            continue;
-        }
-        let x0 = all.iter().map(|s| sprite_origin(s).0).min().unwrap_or(0);
-        let y0 = all.iter().map(|s| sprite_origin(s).1).min().unwrap_or(0);
-        let x1 = all.iter().map(|s| sprite_origin(s).0 + 8).max().unwrap_or(0);
-        let y1 = all.iter().map(|s| sprite_origin(s).1 + 16).max().unwrap_or(0);
-        let (w, h) = ((x1 - x0) as u32, (y1 - y0) as u32);
-        let animation = Animation {
-            frames: frames
-                .iter()
-                .map(|f| {
-                    let mut image = Image::new(w, h);
-                    draw_sprites(&mut image, (x0, y0), &f.sprites, &source);
-                    AnimationFrame { duration: u32::from(f.duration.max(1)), render: Render { image, rooms: Vec::new() } }
-                })
-                .collect(),
-        };
-        out.push(MonsterAnimation { monster, x: x0, y: y0, animation });
     }
-    out
+}
+
+/// One monster's frames (sprites, duration) as an animation in the bounding box of every frame; None when nothing
+/// is drawn.
+fn animate<'a>(
+    monster: Monster,
+    frames: impl Iterator<Item = (&'a [Sprite], u32)> + Clone,
+    source: &SpriteSource,
+) -> Option<MonsterAnimation> {
+    let all: Vec<&Sprite> = frames.clone().flat_map(|(s, _)| s).collect();
+    if all.is_empty() {
+        return None;
+    }
+    let x0 = all.iter().map(|s| sprite_origin(s).0).min().unwrap_or(0);
+    let y0 = all.iter().map(|s| sprite_origin(s).1).min().unwrap_or(0);
+    let x1 = all.iter().map(|s| sprite_origin(s).0 + 8).max().unwrap_or(0);
+    let y1 = all.iter().map(|s| sprite_origin(s).1 + 16).max().unwrap_or(0);
+    let (w, h) = ((x1 - x0) as u32, (y1 - y0) as u32);
+    let animation = Animation {
+        frames: frames
+            .map(|(sprites, duration)| {
+                let mut image = Image::new(w, h);
+                draw_sprites(&mut image, (x0, y0), sprites, source);
+                AnimationFrame { duration, render: Render { image, rooms: Vec::new() } }
+            })
+            .collect(),
+    };
+    Some(MonsterAnimation { monster, x: x0, y: y0, animation })
 }
 
 /// A room's monsters drawn into one room-sized picture at frame `t`: for tests and stills.

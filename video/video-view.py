@@ -5,7 +5,7 @@ chosen frames a second.
 
     .venv/bin/python video/video-view.py                              # the world, the golden replay as an overlay
     .venv/bin/python video/video-view.py --replay RUN.tfreplay --mode as-played --skip-menus
-    .venv/bin/python video/video-view.py --background dungeons --no-overworld-enemies
+    .venv/bin/python video/video-view.py --no-dungeons --no-overworld-enemies --replay-enemies --clouds
     .venv/bin/python video/video-view.py overworld                    # one render
     .venv/bin/python video/video-view.py room-1-73 [--unlit]
     .venv/bin/python video/video-view.py canvas:dungeon1 --arrival left --spawn-cycle 4
@@ -17,16 +17,24 @@ overworld or the dungeons the room is replaced by the game being played, and a r
 room as the screen does; it never shows the menuing. Either can leave the menuing and the room scrolls out of its
 timeline.
 
+The monsters come two ways, each a layer of its own over the maps: every room's monsters where the game places them
+for a chosen arrival (the overworld's, the dungeons'), and the monsters the replay meets (Monsters from the replay):
+each room the replay visits shows the monsters of its next visit where they really spawned, none while the replay
+is in it and none after its last visit; As spawn clouds draws their spawn clouds instead. The first time for a
+replay it is read once (some 30 seconds) and kept.
+
 The controls are in the panel on the right and in the menus; the keys: space plays and pauses, . and , step one
 frame, r goes back to the start, + and - change the frames a second by 10 (0 back to 60), e shows or hides the
-monsters, f follows the game with the camera (a drag stops it), g zooms to the game, Home fits the whole picture,
-the mouse wheel and Page Up / Page Down zoom, a left drag and the arrow keys pan. The window's view is a camera,
-1920 x 1080 screen pixels by default (the video's frame; --camera WxH, the screen permitting): any zoom, resampled
-by area. The checkerboard is where nothing is drawn; the status bar names the pixel under the cursor and its room.
+monsters, m the monsters from the replay, c their spawn clouds, f follows the game with the camera (a drag stops
+it), g zooms to the game, Home fits the whole picture, the mouse wheel and Page Up / Page Down zoom, a left drag and
+the arrow keys pan. The window's view is a camera, 1920 x 1080 screen pixels by default (the video's frame; --camera
+WxH, the screen permitting): any zoom, resampled by area. The checkerboard is where nothing is drawn; the status bar
+names the pixel under the cursor and its room.
 """
 
 import argparse
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -37,7 +45,7 @@ from PySide6.QtCore import QPoint, QPointF, QSignalBlocker, Qt, QTimer  # noqa: 
 from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QImage, QKeySequence, QPainter, QPixmap  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QCheckBox, QComboBox, QDockWidget, QFileDialog, QGroupBox, QHBoxLayout, QLabel, QMainWindow,
-    QMessageBox, QPushButton, QRadioButton, QVBoxLayout, QWidget)
+    QMessageBox, QPushButton, QVBoxLayout, QWidget)
 
 FIT_MARGIN = 12         # pixels around the picture when fitted
 ZOOM_STEP = 1.15        # per wheel notch or Page Up / Page Down
@@ -52,7 +60,8 @@ FPS_RANGE = (10, 600)
 GOLDEN = Path(__file__).resolve().parent.parent / 'corpus' / 'replays' / 'golden-d3first-51-networks.tfreplay'
 AS_PLAYED_SCALE = 4     # the as-played screen in the world: 1024 x 960 ...
 AS_PLAYED_AT = (16 * 256 + 512, 224)  # ... right of the overworld, above the dungeons
-BACKGROUNDS = ('none', 'overworld', 'dungeons')
+BACKGROUNDS = ('overworld', 'dungeons')  # the maps behind, each on or off (in the first quest they never overlap)
+BACKGROUND_LABELS = {'overworld': 'Overworld', 'dungeons': 'Dungeons'}
 MODES = ('off', 'as-played', 'overlay')
 MODE_LABELS = {'off': 'Off', 'as-played': 'As played', 'overlay': 'Overlay'}
 
@@ -225,10 +234,15 @@ class Window(QMainWindow):
         super().__init__()
         self.title, self.canvas, self.world = title, canvas, world
         self.has_enemies = canvas is not None and (world or any(i['name'] == 'enemies' for i in canvas.items()))
-        self.background = 'overworld'
+        self.backgrounds = {name: True for name in BACKGROUNDS}  # each map drawn or not
         self.enemies = True
         self.overworld_enemies = True
         self.dungeon_enemies = True
+        self.replay_enemies = False  # the monsters the replay meets, from its index
+        self.clouds = False  # ... drawn as their spawn clouds
+        self.replay_enemies_job = 0  # the newest request; an older thread's result is dropped
+        self.replay_enemies_done = None  # (job, canvas or error) a thread finished with
+        self.replay_enemies_busy = False
         self.replay_path: Path | None = None
         self.replay: trivideo.Replay | None = None
         self.mode = 'off'
@@ -250,6 +264,9 @@ class Window(QMainWindow):
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self.tick)
         self.timer.start(4)
+        self.poller = QTimer(self)  # the replay's monsters being made in a thread
+        self.poller.timeout.connect(self.poll_replay_enemies)
+        self.poller.start(200)
 
     # --- actions, menus, the panel ---
 
@@ -265,17 +282,19 @@ class Window(QMainWindow):
     def build_actions(self):
         self.act_open = self.action('&Open replay...', self.open_replay, 'Ctrl+O')
         self.act_quit = self.action('&Quit', self.close, 'Ctrl+Q')
-        self.background_group = QActionGroup(self)
         self.act_background = {}
         for name in BACKGROUNDS:
-            act = self.action(name.capitalize(), lambda _=False, n=name: self.set_background(n), checkable=True)
-            self.background_group.addAction(act)
+            act = self.action(BACKGROUND_LABELS[name], lambda on, n=name: self.set_background(n, on), checkable=True)
             self.act_background[name] = act
         self.act_enemies = self.action('&Enemies', lambda on: self.set_enemies(enemies=on), 'E', checkable=True)
         self.act_ow_enemies = self.action('&Overworld enemies', lambda on: self.set_enemies(overworld=on),
                                           checkable=True)
         self.act_dg_enemies = self.action('&Dungeon enemies', lambda on: self.set_enemies(dungeons=on),
                                           checkable=True)
+        self.act_replay_enemies = self.action('&Monsters from the replay', lambda on: self.set_replay_enemies(on=on),
+                                              'M', checkable=True)
+        self.act_clouds = self.action('As spawn &clouds', lambda on: self.set_replay_enemies(clouds=on),
+                                      'C', checkable=True)
         self.act_follow = self.action('&Follow the game', self.set_follow, 'F', checkable=True)
         self.act_frame_game = self.action('&Zoom to the game', lambda: self.frame_game(), 'G')
         self.act_fit = self.action('F&it the whole picture', self.fit, 'Home')
@@ -312,6 +331,8 @@ class Window(QMainWindow):
         if self.world:
             view.addAction(self.act_ow_enemies)
             view.addAction(self.act_dg_enemies)
+            view.addAction(self.act_replay_enemies)
+            view.addAction(self.act_clouds)
             view.addSeparator()
             view.addAction(self.act_follow)
             view.addAction(self.act_frame_game)
@@ -338,12 +359,12 @@ class Window(QMainWindow):
         if self.world:
             box = QGroupBox('Background')
             box_layout = QVBoxLayout(box)
-            self.radio_background = {}
+            self.check_background = {}
             for name in BACKGROUNDS:
-                radio = QRadioButton(name.capitalize())
-                radio.toggled.connect(lambda on, n=name: on and self.set_background(n))
-                box_layout.addWidget(radio)
-                self.radio_background[name] = radio
+                check = QCheckBox(BACKGROUND_LABELS[name])
+                check.toggled.connect(lambda on, n=name: self.set_background(n, on))
+                box_layout.addWidget(check)
+                self.check_background[name] = check
             layout.addWidget(box)
         if self.has_enemies:
             box = QGroupBox('Monsters')
@@ -358,6 +379,15 @@ class Window(QMainWindow):
                 self.check_dg_enemies.toggled.connect(lambda on: self.set_enemies(dungeons=on))
                 box_layout.addWidget(self.check_ow_enemies)
                 box_layout.addWidget(self.check_dg_enemies)
+                self.check_replay_enemies = QCheckBox('Monsters from the replay')
+                self.check_replay_enemies.setToolTip('Each room the replay visits shows the monsters of its next '
+                                                     'visit where they spawned; gone after its last visit')
+                self.check_replay_enemies.toggled.connect(lambda on: self.set_replay_enemies(on=on))
+                self.check_clouds = QCheckBox('As spawn clouds')
+                self.check_clouds.toggled.connect(lambda on: self.set_replay_enemies(clouds=on))
+                self.label_replay_enemies = QLabel()
+                for widget in (self.check_replay_enemies, self.check_clouds, self.label_replay_enemies):
+                    box_layout.addWidget(widget)
             layout.addWidget(box)
         if self.world:
             box = QGroupBox('Replay')
@@ -409,7 +439,7 @@ class Window(QMainWindow):
         layout.addWidget(box)
         layout.addStretch(1)
         for widget in panel.findChildren(QWidget):
-            if isinstance(widget, (QCheckBox, QRadioButton, QComboBox, QPushButton)):
+            if isinstance(widget, (QCheckBox, QComboBox, QPushButton)):
                 widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the view and the menus
         dock = QDockWidget('Controls', self)
         dock.setObjectName('controls')
@@ -424,8 +454,8 @@ class Window(QMainWindow):
                 widget.setChecked(on)
         if self.world:
             for name in BACKGROUNDS:
-                check(self.act_background[name], name == self.background)
-                check(self.radio_background[name], name == self.background)
+                check(self.act_background[name], self.backgrounds[name])
+                check(self.check_background[name], self.backgrounds[name])
             for mode in MODES:
                 check(self.act_mode[mode], mode == self.mode)
             with QSignalBlocker(self.combo_mode):
@@ -449,6 +479,14 @@ class Window(QMainWindow):
             check(self.check_dg_enemies, self.dungeon_enemies)
             for widget in (self.act_ow_enemies, self.check_ow_enemies, self.act_dg_enemies, self.check_dg_enemies):
                 widget.setEnabled(self.enemies)
+            for widget in (self.act_replay_enemies, self.check_replay_enemies):
+                check(widget, self.replay_enemies)
+                widget.setEnabled(self.enemies and not off)
+            for widget in (self.act_clouds, self.check_clouds):
+                check(widget, self.clouds)
+                widget.setEnabled(self.enemies and self.replay_enemies and not off)
+            self.label_replay_enemies.setText(self.replay_enemies_status())
+            self.label_replay_enemies.setVisible(bool(self.label_replay_enemies.text()))
         if self.has_enemies:
             check(self.act_enemies, self.enemies)
             check(self.check_enemies, self.enemies)
@@ -464,17 +502,22 @@ class Window(QMainWindow):
         if self.canvas is None:
             return
         if self.world:
-            self.canvas.set('overworld', visible=self.background == 'overworld')
-            self.canvas.set('dungeons', visible=self.background == 'dungeons')
+            for name in BACKGROUNDS:
+                self.canvas.set(name, visible=self.backgrounds[name])
             self.canvas.set('overworld-enemies', visible=self.enemies and self.overworld_enemies)
             self.canvas.set('dungeons-enemies', visible=self.enemies and self.dungeon_enemies)
+            if self.has_item('replay-enemies'):
+                self.canvas.set('replay-enemies', visible=self.enemies and self.replay_enemies)
         elif self.has_enemies:
             self.canvas.set('enemies', visible=self.enemies)
         self.view.set_scene(self.canvas.scene())
         self.update_title()
 
-    def set_background(self, name: str):
-        self.background = name
+    def has_item(self, name: str) -> bool:
+        return any(i['name'] == name for i in self.canvas.items())
+
+    def set_background(self, name: str, on: bool):
+        self.backgrounds[name] = on
         self.rebuild()
         self.sync()
 
@@ -484,6 +527,67 @@ class Window(QMainWindow):
         self.dungeon_enemies = self.dungeon_enemies if dungeons is None else dungeons
         self.rebuild()
         self.sync()
+
+    # --- the monsters the replay meets ---
+
+    def set_replay_enemies(self, on=None, clouds=None):
+        changed = clouds is not None and clouds != self.clouds
+        self.replay_enemies = self.replay_enemies if on is None else on
+        self.clouds = self.clouds if clouds is None else clouds
+        if self.replay_enemies and (changed or not self.has_item('replay-enemies')):
+            self.make_replay_enemies()
+        else:
+            self.rebuild()
+        self.sync()
+
+    def make_replay_enemies(self, wait: bool = False):
+        """Drop the replay's monsters canvas and, when they are wanted, make it again for the replay as it is now
+        (its timeline) in a thread (`wait`: here and now): the first time for a replay its index is made (one pass,
+        some 30 seconds)."""
+        self.replay_enemies_job += 1
+        if self.has_item('replay-enemies'):
+            self.canvas.remove('replay-enemies')
+            self.rebuild()
+        if not self.replay_enemies or self.replay is None:
+            self.replay_enemies_busy = False
+            return
+        job, replay, clouds = self.replay_enemies_job, self.replay, self.clouds
+
+        def make():
+            try:
+                self.replay_enemies_done = (job, trivideo.replay_enemies(replay, clouds))
+            except ValueError as e:
+                self.replay_enemies_done = (job, e)
+        self.replay_enemies_busy = True
+        if wait:
+            make()
+            self.poll_replay_enemies()
+        else:
+            threading.Thread(target=make, daemon=True).start()
+
+    def poll_replay_enemies(self):
+        """Put a finished replay monsters canvas on the world (if still the newest), or show how far it is."""
+        done, self.replay_enemies_done = self.replay_enemies_done, None
+        if done is not None and done[0] == self.replay_enemies_job:
+            self.replay_enemies_busy = False
+            if isinstance(done[1], Exception):
+                QMessageBox.warning(self, 'video-view', f'monsters from the replay: {done[1]}')
+                self.replay_enemies = False
+            else:
+                self.canvas.add('replay-enemies', done[1], z=1)
+                self.rebuild()
+            self.sync()
+        elif self.replay_enemies_busy:
+            self.label_replay_enemies.setText(self.replay_enemies_status())
+            self.label_replay_enemies.setVisible(True)
+
+    def replay_enemies_status(self) -> str:
+        if not self.replay_enemies_busy:
+            return ''
+        frame, frames = trivideo.index_progress()
+        if frames and frame < frames:
+            return f'reading the replay ({100 * frame // frames}%)...'
+        return 'placing the monsters...'
 
     def load_replay(self, start: int):
         """The replay item made again for the mode and skips, its frame 0 at replay frame `start`."""
@@ -505,6 +609,7 @@ class Window(QMainWindow):
         self.jump(self.first_frame())
         self.rebuild()
         self.follow_game()
+        self.make_replay_enemies()  # on the new replay's own timeline
 
     def first_frame(self) -> int:
         """The replay's first frame that draws something (in an overlay, the first showing a room)."""
@@ -694,9 +799,13 @@ def main():
     parser.add_argument('--skip-menus', action='store_true', help='leave the menuing out of the replay as played')
     parser.add_argument('--skip-scrolls', action='store_true', help='leave the room scrolls out of the replay')
     parser.add_argument('--start', type=int, default=0, help='the replay frame to start at')
-    parser.add_argument('--background', choices=BACKGROUNDS, default='overworld', help='the world: the map behind')
+    parser.add_argument('--no-overworld', action='store_true', help='the world: no overworld map')
+    parser.add_argument('--no-dungeons', action='store_true', help='the world: no dungeons map')
     parser.add_argument('--no-overworld-enemies', action='store_true', help="the world: hide the overworld's monsters")
     parser.add_argument('--no-dungeon-enemies', action='store_true', help="the world: hide the dungeons' monsters")
+    parser.add_argument('--replay-enemies', action='store_true',
+                        help="the world: the monsters the replay meets, each room's next visit's")
+    parser.add_argument('--clouds', action='store_true', help='with --replay-enemies: their spawn clouds')
     parser.add_argument('--no-follow', action='store_true', help="the world: the camera doesn't follow the game")
     parser.add_argument('--fps', type=int, default=FPS, help=f'frames a second (default {FPS})')
     parser.add_argument('--unlit', action='store_true', help='dark dungeon rooms unlit')
@@ -744,9 +853,10 @@ def main():
     window.fps = min(FPS_RANGE[1], max(FPS_RANGE[0], args.fps))
     window.enemies = not args.no_enemies
     if world:
-        window.background = args.background
+        window.backgrounds = {'overworld': not args.no_overworld, 'dungeons': not args.no_dungeons}
         window.overworld_enemies = not args.no_overworld_enemies
         window.dungeon_enemies = not args.no_dungeon_enemies
+        window.replay_enemies, window.clouds = args.replay_enemies, args.clouds
         window.follow = not args.no_follow
         window.replay_path = args.replay
         window.mode = args.mode
@@ -766,6 +876,8 @@ def main():
     window.sync()
     if args.screenshot:
         window.playing = False
+        if world and window.replay_enemies:
+            window.make_replay_enemies(wait=True)
         window.sync()
 
         def grab():

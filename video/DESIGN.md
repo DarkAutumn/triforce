@@ -129,9 +129,13 @@ flowchart LR
      overworld's 16 x 8 rooms at the top, the dungeons' two grids a room's height below, 8192 x 2992) at the room it
      shows: over the overworld the room 0x77 is replaced by the game while Link is in it, then 0x78 when he walks
      on; a room scroll slides it between the two rooms as the screen does. Where it is comes from RAM: the level and
-     `RoomId`, during a scroll the room it started from and the scroll registers (horizontal: `CurHScroll` and the
-     odd name table, 0 -> 256 going right, 508 -> 256 going left; vertical: `VScrollAddr`'s tile row through the
-     stacked name tables, 8 -> 30 going down, 30 -> 8 going up), held at the room left during a scroll's init (the
+     `RoomId`, during a scroll the room it started from and the scroll registers as the frame before left them (a
+     frame's picture is drawn with what the NMI and the status-bar split hand the PPU: the previous frame's values;
+     taken from the frame itself, a horizontal scroll sat 2-4 pixels ahead) and only while the split is on
+     (`IsSprite0CheckActive`) past the scroll's submode 0 (horizontal: `CurHScroll` and the odd name table, 0 -> 256
+     going right, 508 -> 256 going left; vertical: `VScrollAddr`'s tile row through the stacked name tables, 8 -> 30
+     going down, 30 -> 8 going up, the play area's top line showing the row's line 5: the split writes the address
+     mid-frame, three lines above the play area, at fine Y 2), held at the room left during a scroll's init (the
      walk out through a dungeon door, a whirlwind setting off), the stairs and the first frames into a cellar or a
      cave; nothing is drawn but in the room modes (no title, file select, level load, menus), nor while a level's
      curtain is still closed. Caves and cellars draw at their room's place.
@@ -142,9 +146,26 @@ flowchart LR
    (`golden-d3first-51-networks`, power on to the end, 153,136 frames; `video-render --test replays`): as played is
    the emulator's screen frame by frame, forward and back; the skips leave out exactly the 7,159 menuing frames and
    the scrolls, to the replay's end; the overlay's picture lies on its rooms' renders (up to the palette, which a
-   dark room changes) in every frame sampled through the run's first 60,000, mid-scroll ones included. Sound is not
+   dark room changes) in every frame sampled through the run's first 60,000, mid-scroll ones included, and a
+   mid-scroll frame matches the rooms best where it is placed, not 1, 2, 4, 5 or 8 pixels off (2,019 of 2,030; the
+   rest repeating floors and dark rooms). An overlay opens at its first frame that shows a room (a power-on replay
+   shows none for its first 17,193 frames: the title, the file select, the name). Sound is not
    rendered yet: when it is, the music runs from the render's first frame on the game's own timeline, a skipped menu
    or scroll never making the song jump, and the effects line up with the frames shown.
+6. **The monsters a replay meets** (built Nov 27, the owner's ask after the replays; not yet reviewed): a replay's
+   **index** (`video_render::visits`, kept as an artifact: one pass over the replay, some 25 seconds) holds every
+   frame's flags (menuing, scrolling) and every **visit** (from the frame `Room_EnterCommon` runs to the next
+   visit's; the golden run has 256) with the monsters the game spawned in it: each slot typed at the entry, taken on
+   the frame its init ran, where the game put it (proven: in 17,678 frames of spawn clouds through the run, every
+   cloud stands where its monster was taken). The canvas `replay_enemies` (the world's size) shows, on a replay
+   render's own timeline, in each room the monsters of its **next visit**: before the first visit the first's, from
+   the end of each visit the next's, none while the replay is in the room, none after its last visit; rooms never
+   visited stay empty; cellars and caves (no place of their own) are left out. Each visit's set is an item shown
+   for a time (`canvas::Item::during`, which scenes honour: a layer comes and goes, and a still camera shoots again
+   only where it did). **Spawn clouds** instead: each monster the game would show as its spawn cloud
+   (`zelda::graphics::sprites::spawn_cloud`, `Anim_DrawCloud`: the bomb's dust, images 1-3, sprite palette 1),
+   looping six frames an image; proven against OAM (132,378 clouds of the named states, `room_sprites`
+   `spawn_clouds_match_the_game`). It is its own canvas, a layer apart from the maps' monsters.
 
 ## The outer definition (planned)
 
@@ -185,8 +206,9 @@ What a piece will look like without rendering a video file: a PySide6 tool of it
 a segment, a render, a canvas or a camera live from the spec, jumps to any time or anchor, steps frame by frame, and
 shows the screen as the final video would. It draws through the same compositor as the final render, so what it shows
 is what the video gets. Built so far, `video/video-view.py`: the world canvas (the overworld and the dungeons, each
-map's monsters a layer above it) with a replay over it (z 2): menus and a control panel for the background (none,
-overworld, dungeons: one at a time), the monsters (all, and the overworld's and the dungeons' apart), the replay
+map's monsters a layer above it) with a replay over it (z 2): menus and a control panel for the background (the
+overworld and the dungeons, each on or off: in the first quest they never overlap), the monsters (all, the
+overworld's and the dungeons' apart, and the monsters from the replay, as themselves or as spawn clouds), the replay
 (file, mode off / as played / overlay, skip menuing, skip room scrolls, follow the game, zoom to it), playback (play,
 step either way, restart) and the frames a second (+ and - by 10, as in `play-zelda.py`); the window's view is the
 camera. With a name it shows one render or canvas instead.
@@ -258,23 +280,26 @@ Building and testing (directly, not through the job queue, until the owner says 
 - `trivideo`: `cd video/py && VIRTUAL_ENV=$PWD/../../.venv ../../.venv/bin/maturin develop --release` (installs
   `trivideo` editable into the checkout's venv; `video-view.py` also finds it by path).
 - The viewer: `.venv/bin/python video/video-view.py` (the world, the golden replay as an overlay; `--replay PATH`,
-  `--mode off|as-played|overlay`, `--skip-menus`, `--skip-scrolls`, `--start N`, `--background
-  none|overworld|dungeons`, `--no-overworld-enemies`, `--no-dungeon-enemies`, `--no-follow`, `--fps N`), or
+  `--mode off|as-played|overlay`, `--skip-menus`, `--skip-scrolls`, `--start N`, `--no-overworld`, `--no-dungeons`,
+  `--no-overworld-enemies`, `--no-dungeon-enemies`, `--replay-enemies [--clouds]`, `--no-follow`, `--fps N`), or
   `video-view.py NAME` for one render (`overworld`, `dungeons`, `dungeon1`-`dungeon9`, `room-L-RR`, `tiles-overworld`,
   `tiles-dungeon`) or `canvas:NAME` (a map with its monsters; `--arrival up|down|left|right|level-start|out-of-cave`,
   `--spawn-cycle`, `--edge-cell`, `--no-enemies`, `--focus PATH` (repeatable) `--dim D --transparency T`); both
   take `--unlit`, `--frame N`, `--camera WxH` (default 1920 x 1080, the video's frame) and `--screenshot PATH`. Keys:
   space plays and pauses, `.` and `,` step, `r` restarts, `+` / `-` change the frames a second by 10 (`0`: 60), `e`
-  the monsters, `f` follows the game, `g` zooms to it, Home fits, the wheel and Page Up / Down zoom, arrows pan.
+  the monsters, `m` the monsters from the replay, `c` their spawn clouds, `f` follows the game, `g` zooms to it, Home
+  fits, the wheel and Page Up / Down zoom, arrows pan.
 - From Python: `trivideo.render(name, lit=True)`; `c = trivideo.canvas('dungeons', arrival='left', spawn_cycle=3)`,
   `c.focus('dungeon5', dim=0.7, transparency=0.3)`, `trivideo.canvas('dungeons-enemies')`; `w =
   trivideo.Canvas.empty('world', *trivideo.WORLD_SIZE)`, `w.add('overworld', c, *trivideo.WORLD_OVERWORLD, z=0)`,
   `r = trivideo.replay(path, 'overlay', skip_scrolls=True)`, `w.add('replay', r, z=2)`, `r.position(t)`,
   `r.replay_frame(t)`, `w.remove('replay')`, `w.set('overworld', visible=False)`, `c.compose(t)`, `s = w.scene()`,
-  `s.shoot(x, y, zoom, w, h, t)`, `s.live`; `trivideo.Scene.of_render(render)`; `trivideo.assets_dir()`
+  `s.shoot(x, y, zoom, w, h, t)`, `s.live`; `trivideo.replay_enemies(r, clouds=False)` (a canvas for `w.add(...,
+  z=1)`; `trivideo.index_progress()` while the index is first made); `trivideo.Scene.of_render(render)`;
+  `trivideo.assets_dir()`
   (`$TRIVIDEO_ASSETS` overrides it).
 - The video suite: `cargo test --profile release-tests -p video-render` (`--test replays` plays the corpus's golden
-  run, about 2 minutes). The game ports are tested in zelda's suite
+  run, about 3 minutes). The game ports are tested in zelda's suite
   (`--features zelda/zcore`): `--test room_graphics` (every named state that reaches a room in play: its tile map,
   attribute bytes, background palette and patterns against RAM and the PPU, the pixels of four rooms a level
   against the screen, and no background animating), `--test room_monsters` (the slots, starts and facings the game
@@ -288,8 +313,6 @@ Building and testing (directly, not through the job queue, until the owner says 
 - Where the Remotion agent skills live so Claude Code finds them from the repo root.
 - Whether the video suite joins `triforce job test` as a suite (`video`) or runs directly.
 - Stills: doors closed and secrets unfound (as built), or as a replay leaves them.
-- An overlay over a background of the other map (Dungeons chosen, Link on the overworld) draws on nothing; whether
-  the background should follow the game.
 
 ## Log
 
@@ -327,3 +350,7 @@ Building and testing (directly, not through the job queue, until the owner says 
 - **Nov 27, replays built** (the owner: replays as played and as an overlay, a real GUI, "build that and see where
   we get"; then "we should have the option of skipping screen scroll too"): phase 5 above. The monsters became
   canvases of their own (`*-enemies`) so the GUI toggles them as layers; `replay::Player` gained marks to seek back.
+- **Nov 27, scrolls placed and the replay's monsters** (the owner: "Scrolling is slightly off, it redraws the room a
+  pixel or two to the left"; Background as checkboxes; the monsters a replay meets, each room's next visit's; spawn
+  clouds instead): the overlay takes the scroll registers the picture was drawn with; phase 6 above; the background's
+  None dropped.

@@ -62,11 +62,20 @@ struct Layer {
     place: Place,
     /// Innermost first.
     looks: Vec<Look>,
+    /// The frames it is drawn in (the items it lies in, intersected); None: always.
+    during: Option<(u64, u64)>,
 }
 
 impl Layer {
+    fn shown(&self, t: u64) -> bool {
+        self.during.is_none_or(|(from, until)| (from..until).contains(&t))
+    }
+
     /// Draw the layer at `t` over `out`, only inside `clip`.
     fn shoot(&self, camera: &Camera, t: u64, out: &mut Image, clip: Rect) -> anyhow::Result<()> {
+        if !self.shown(t) {
+            return Ok(());
+        }
         match &self.picture {
             Picture::Still(p) => camera.shoot_onto_clipped(p, self.place, &self.looks, out, clip),
             Picture::Frames { pyramids, .. } => {
@@ -90,6 +99,9 @@ impl Layer {
 
     /// The output pixels the layer covers at `t`.
     fn covers(&self, camera: &Camera, t: u64) -> anyhow::Result<Option<Rect>> {
+        if !self.shown(t) {
+            return Ok(None);
+        }
         Ok(match &self.picture {
             Picture::Still(p) => camera.covers((p.width(), p.height()), self.place),
             Picture::Frames { pyramids, .. } => {
@@ -104,11 +116,16 @@ impl Layer {
 
     /// Whether what it draws at `t` differs from what it drew at `before`.
     fn changed(&self, t: u64, before: u64) -> bool {
-        match &self.picture {
-            Picture::Still(_) => false,
-            Picture::Frames { .. } => self.picture.index(t) != self.picture.index(before),
-            Picture::Live { .. } => t != before,
+        let shown = self.shown(t);
+        if shown != self.shown(before) {
+            return true;
         }
+        shown
+            && match &self.picture {
+                Picture::Still(_) => false,
+                Picture::Frames { .. } => self.picture.index(t) != self.picture.index(before),
+                Picture::Live { .. } => t != before,
+            }
     }
 }
 
@@ -127,9 +144,9 @@ pub struct Scene {
     /// Every room of the visible renders, where it lands (the canvas's rooms at frame 0).
     pub rooms: Vec<RoomPlacement>,
     /// The frames after which every animation in the scene has looped together (1 when nothing moves; a live render
-    /// does not count: it never loops).
+    /// and items shown for a time do not count: they never loop).
     pub period: u64,
-    /// Whether a live render is in it (it changes every frame).
+    /// Whether something in it changes without a period: a live render (a replay), items shown for a time.
     pub live: bool,
 }
 
@@ -149,12 +166,12 @@ impl Scene {
     /// Cut `canvas` into layers (static runs composed now).
     pub fn new(canvas: &Canvas) -> anyhow::Result<Scene> {
         let mut layers = Vec::new();
-        cut(canvas, Place::ORIGIN, &[], &mut layers)?;
+        cut(canvas, Place::ORIGIN, &[], None, &mut layers)?;
         let period = layers.iter().fold(1u64, |p, l| match &l.picture {
             Picture::Frames { period, .. } if *period > 0 => p / gcd(p, *period) * period,
             _ => p,
         });
-        let live = layers.iter().any(|l| matches!(l.picture, Picture::Live { .. }));
+        let live = layers.iter().any(|l| l.during.is_some() || matches!(l.picture, Picture::Live { .. }));
         Ok(Scene { layers, width: canvas.width, height: canvas.height, rooms: canvas.compose_rooms(), period, live })
     }
 
@@ -162,7 +179,12 @@ impl Scene {
     pub fn of_image(image: Image, rooms: Vec<RoomPlacement>) -> Scene {
         let (width, height) = (image.width, image.height);
         Scene {
-            layers: vec![Layer { picture: Picture::Still(Pyramid::new(image)), place: Place::ORIGIN, looks: Vec::new() }],
+            layers: vec![Layer {
+                picture: Picture::Still(Pyramid::new(image)),
+                place: Place::ORIGIN,
+                looks: Vec::new(),
+                during: None,
+            }],
             width,
             height,
             rooms,
@@ -229,8 +251,26 @@ fn bounds(items: &[Item]) -> Option<(i32, i32, u32, u32)> {
     b.filter(|(x0, y0, x1, y1)| x1 > x0 && y1 > y0).map(|(x0, y0, x1, y1)| (x0, y0, (x1 - x0) as u32, (y1 - y0) as u32))
 }
 
-/// Cut a canvas placed at `place` inside items with `outer` looks (innermost first) into layers.
-fn cut(canvas: &Canvas, place: Place, outer: &[Look], layers: &mut Vec<Layer>) -> anyhow::Result<()> {
+/// The frames both `a` and `b` show (None: always); `Err` when they share none.
+fn meet(a: Option<(u64, u64)>, b: Option<(u64, u64)>) -> Result<Option<(u64, u64)>, ()> {
+    match (a, b) {
+        (None, x) | (x, None) => Ok(x),
+        (Some((a0, a1)), Some((b0, b1))) => {
+            let (from, until) = (a0.max(b0), a1.min(b1));
+            if from < until { Ok(Some((from, until))) } else { Err(()) }
+        }
+    }
+}
+
+/// Cut a canvas placed at `place` inside items with `outer` looks (innermost first), shown during `during`, into
+/// layers.
+fn cut(
+    canvas: &Canvas,
+    place: Place,
+    outer: &[Look],
+    during: Option<(u64, u64)>,
+    layers: &mut Vec<Layer>,
+) -> anyhow::Result<()> {
     let mut order: Vec<&Item> = canvas.items.iter().filter(|i| i.visible).collect();
     order.sort_by_key(|i| i.z);
     let mut run: Vec<Item> = Vec::new();
@@ -251,16 +291,17 @@ fn cut(canvas: &Canvas, place: Place, outer: &[Look], layers: &mut Vec<Layer>) -
         }).collect();
         let image = flat.compose(0)?.image;
         let at = Place { x: place.x + f64::from(cx0) * place.scale, y: place.y + f64::from(cy0) * place.scale, ..place };
-        layers.push(Layer { picture: Picture::Still(Pyramid::new(image)), place: at, looks: outer.to_vec() });
+        layers.push(Layer { picture: Picture::Still(Pyramid::new(image)), place: at, looks: outer.to_vec(), during });
         Ok(())
     };
     for item in order {
         item.check()?;
-        if !item.content.is_animated() {
+        if !item.changes() {
             run.push(item.clone());
             continue;
         }
         flush(&mut run, layers)?;
+        let Ok(during) = meet(during, item.during) else { continue };
         let child_place = Place {
             x: place.x + f64::from(item.x) * place.scale,
             y: place.y + f64::from(item.y) * place.scale,
@@ -268,24 +309,21 @@ fn cut(canvas: &Canvas, place: Place, outer: &[Look], layers: &mut Vec<Layer>) -
         };
         let mut looks: Vec<Look> = look_of(item).into_iter().collect();
         looks.extend_from_slice(outer);
-        match &item.content {
+        let picture = match &item.content {
             Content::Animation { animation, .. } => {
                 let durations: Vec<u32> = animation.frames.iter().map(|f| f.duration).collect();
                 let pyramids = animation.frames.iter().map(|f| Pyramid::new(f.render.image.clone())).collect();
-                layers.push(Layer {
-                    picture: Picture::Frames { durations, period: animation.period(), pyramids },
-                    place: child_place,
-                    looks,
-                });
+                Picture::Frames { durations, period: animation.period(), pyramids }
             }
-            Content::Live { live, .. } => layers.push(Layer {
-                picture: Picture::Live { live: Arc::clone(live), last: Mutex::new(Vec::new()) },
-                place: child_place,
-                looks,
-            }),
-            Content::Canvas(child) => cut(child, child_place, &looks, layers)?,
-            Content::Render { .. } => unreachable!("a render does not change"),
-        }
+            Content::Live { live, .. } => Picture::Live { live: Arc::clone(live), last: Mutex::new(Vec::new()) },
+            Content::Canvas(child) => {
+                cut(child, child_place, &looks, during, layers)?;
+                continue;
+            }
+            // A render only changes by coming and going.
+            Content::Render { render, .. } => Picture::Still(Pyramid::new(render.image.clone())),
+        };
+        layers.push(Layer { picture, place: child_place, looks, during });
     }
     flush(&mut run, layers)
 }

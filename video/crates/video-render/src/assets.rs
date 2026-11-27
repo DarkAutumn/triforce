@@ -10,6 +10,7 @@
 //! <root>/enemies/<room name>/<key>.json the monsters (slot, type, start), each one's place and frames in the strip
 //! <root>/canvases/<name>/<key>.png      a composed canvas (frame 0)
 //! <root>/canvases/<name>/<key>.json     its definition (every item, each render or animation by its key)
+//! <root>/replays/<replay sha1>/<key>.json  a replay's index (`crate::visits`): its frames' flags, its visits
 //! ```
 //!
 //! A render's key hashes [`RENDERER_VERSION`], the PRG image's SHA-1, its name and `lit` (where it matters); a room's
@@ -18,6 +19,7 @@
 
 use crate::canvas::{Animation, AnimationFrame, Canvas, Content, Item};
 use crate::enemies::room_enemies;
+use crate::visits::{INDEX_VERSION, ReplayIndex, index};
 use crate::{
     Image, ROOM_H, ROOM_W, Render, RoomPlacement, dungeon_corner, dungeon_origin, dungeons_grid_x, level_rooms,
     room_name, uses_lit,
@@ -28,6 +30,7 @@ use std::fs::File;
 use std::io::{BufReader, BufWriter};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use zcore::Rom;
 use zelda::graphics::monsters::{Arrival, Monster, SpawnConfig};
 
 /// The version of what the renders draw: part of every render's key.
@@ -126,6 +129,33 @@ impl Assets {
                              "prg_sha1": self.prg_sha1, "lit": lit || !uses_lit(name)});
         save(&base, &render, sidecar)?;
         Ok((key, Arc::new(render)))
+    }
+
+    /// A replay's index (`crate::visits`), read from its artifact or made (one pass over the replay on `rom`, which
+    /// `progress` follows as (frame, frames)) and kept.
+    pub fn replay_index(&self, rom: Arc<Rom>, bytes: Vec<u8>, progress: impl FnMut(u32, u32)) -> anyhow::Result<ReplayIndex> {
+        let replay_sha1 = sha1_hex(&bytes);
+        let key = sha1_hex(
+            json!({"kind": "replay-index", "version": INDEX_VERSION, "prg_sha1": self.prg_sha1,
+                   "replay_sha1": replay_sha1})
+            .to_string()
+            .as_bytes(),
+        );
+        let path = self.root.join("replays").join(&replay_sha1).join(format!("{key}.json"));
+        if path.is_file() {
+            let kept: Value = serde_json::from_str(&std::fs::read_to_string(&path)?)
+                .with_context(|| format!("read {}", path.display()))?;
+            ensure!(kept["key"] == key.as_str(), "{}: key {} is not {key}", path.display(), kept["key"]);
+            return ReplayIndex::from_json(&kept["index"]).with_context(|| format!("read {}", path.display()));
+        }
+        let made = index(rom, bytes, progress)?;
+        let kept = json!({"kind": "replay-index", "key": key, "version": INDEX_VERSION, "prg_sha1": self.prg_sha1,
+                          "replay_sha1": replay_sha1, "index": made.to_json()});
+        std::fs::create_dir_all(path.parent().expect("a folder"))?;
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_string(&kept)? + "\n")?;
+        std::fs::rename(&tmp, &path)?;
+        Ok(made)
     }
 
     /// The key of a room's enemies.
@@ -310,7 +340,8 @@ pub fn definition(canvas: &Canvas) -> Value {
                 Content::Canvas(child) => json!({"canvas": definition(child)}),
             };
             json!({"name": i.name, "content": content, "x": i.x, "y": i.y, "scale": i.scale, "z": i.z,
-                   "visible": i.visible, "dim": i.dim, "dim_color": i.dim_color, "transparency": i.transparency})
+                   "visible": i.visible, "dim": i.dim, "dim_color": i.dim_color, "transparency": i.transparency,
+                   "during": i.during})
         })
         .collect();
     json!({"kind": "canvas", "width": canvas.width, "height": canvas.height, "items": items})

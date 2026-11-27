@@ -11,6 +11,7 @@ pub mod canvas;
 pub mod enemies;
 pub mod replays;
 pub mod scene;
+pub mod visits;
 pub mod world;
 
 use anyhow::{Context, bail};

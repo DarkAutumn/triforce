@@ -6,6 +6,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use video_render::assets::Assets;
 use video_render::canvas as rcanvas;
@@ -112,6 +113,7 @@ fn item_dict<'py>(py: Python<'py>, i: &rcanvas::Item) -> PyResult<Bound<'py, PyD
     d.set_item("dim", i.dim)?;
     d.set_item("dim_color", (i.dim_color[0], i.dim_color[1], i.dim_color[2]))?;
     d.set_item("transparency", i.transparency)?;
+    d.set_item("during", i.during)?;
     Ok(d)
 }
 
@@ -461,10 +463,40 @@ fn replay(py: Python<'_>, path: PathBuf, mode: &str, skip_menus: bool, skip_scro
     Ok(PyReplay { render: Arc::new(render) })
 }
 
+/// How far the replay index being made has got: (frame, frames); (0, 0) before any.
+static INDEX_PROGRESS: AtomicU64 = AtomicU64::new(0);
+
+/// How far the replay index being made (by `replay_enemies`, the first time for a replay) has got: (frame, frames).
+#[pyfunction]
+fn index_progress() -> (u32, u32) {
+    let p = INDEX_PROGRESS.load(Ordering::Relaxed);
+    ((p >> 32) as u32, p as u32)
+}
+
+/// The monsters `replay` meets (`video_render::visits::enemies_canvas`), a canvas the world's size: each room shows
+/// the monsters of its next visit as they spawned in the replay, nothing while it is visited or after its last
+/// visit, on `replay`'s own timeline (its start and the frames it leaves out); `clouds` draws each as its looping
+/// spawn cloud. The replay's index is made the first time (one pass over the replay, `index_progress`) and kept.
+#[pyfunction]
+#[pyo3(signature = (replay, clouds=false))]
+fn replay_enemies(py: Python<'_>, replay: &PyReplay, clouds: bool) -> PyResult<PyCanvas> {
+    let assets = assets()?;
+    let render = Arc::clone(&replay.render);
+    let canvas = py
+        .detach(|| {
+            let index = render.replay_index(assets, |f, n| {
+                INDEX_PROGRESS.store(u64::from(f) << 32 | u64::from(n), Ordering::Relaxed);
+            })?;
+            video_render::visits::enemies_canvas(assets.prg(), &index, &render.timeline(&index), clouds)
+        })
+        .map_err(anyhow_err)?;
+    Ok(PyCanvas { name: if clouds { "replay-clouds" } else { "replay-enemies" }.to_owned(), canvas })
+}
+
 #[pymodule]
 mod _video {
     #[pymodule_export]
-    use super::{PyCanvas, PyReplay, PyScene, assets_dir, canvas, render, replay};
+    use super::{PyCanvas, PyReplay, PyScene, assets_dir, canvas, index_progress, render, replay, replay_enemies};
 
     #[pymodule_init]
     fn init(m: &pyo3::Bound<'_, pyo3::types::PyModule>) -> pyo3::PyResult<()> {

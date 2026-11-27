@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex};
 use zcore::{Rom, ZCore};
 use zelda::graphics::monsters::Monster;
 use zelda::graphics::sprites::{
-    GleeokView, ObjView, Sprite, draw_object, idle_animation, idle_views, sprite_chr, sprite_palette, type_attr,
+    GleeokView, ObjView, Sprite, draw_object, idle_animation, idle_views, spawn_cloud, sprite_chr, sprite_palette,
+    type_attr,
 };
 
 fn repo() -> PathBuf {
@@ -319,6 +320,62 @@ fn draws_match_the_game() {
     for k in &t.out {
         assert!(t.checked.contains_key(k) || !ported(*k), "type ${k:02X} seen out of its cloud but never checked");
     }
+}
+
+/// Every spawn cloud the game draws in the first 120 frames of each named state's room is `spawn_cloud` of the
+/// slot's position and the metastate it was in (the image the update draws before it may step on).
+#[test]
+fn spawn_clouds_match_the_game() {
+    let Some(rom) = rom() else { return };
+    let prg = rom.prg();
+    let counts = Mutex::new([0usize; 4]);
+    let failures = Mutex::new(Vec::new());
+    for_states(|name, path| {
+        let Some(mut core) = to_play(&rom, path) else { return };
+        for frame in 1..=120 {
+            let before = *core.ram();
+            core.run_frame(0, false);
+            let ram = core.ram();
+            if ram[0x12] != 5 {
+                break;
+            }
+            let mut oam: Vec<Sprite> = ram[0x200..0x300]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|r| r[0] < 0xEF)
+                .map(|r| Sprite { y: r[0], tile: r[1], attr: r[2], x: r[3] })
+                .collect();
+            for slot in 1..=0x0B {
+                let image = before[0x405 + slot];
+                let kind = ram[0x34F + slot];
+                if kind == 0 || !(1..=3).contains(&image) || before[0x492 + slot] != 0 || before[0x34F + slot] != kind {
+                    continue;
+                }
+                let want = spawn_cloud(prg, ram[0x70 + slot], ram[0x84 + slot], image);
+                counts.lock().unwrap()[usize::from(image)] += 1;
+                if !take_all(&mut oam, &want) {
+                    failures.lock().unwrap().push(format!(
+                        "{name} frame {frame} slot {slot}: cloud image {image} {want:02X?} not all in OAM {oam:02X?}"
+                    ));
+                }
+            }
+        }
+    });
+    let counts = counts.into_inner().unwrap();
+    let failures = failures.into_inner().unwrap();
+    eprintln!("spawn clouds checked by image 1-3: {:?}", &counts[1..]);
+    let mut by_state: BTreeMap<&str, usize> = BTreeMap::new();
+    for f in &failures {
+        *by_state.entry(f.split(' ').next().unwrap_or("")).or_default() += 1;
+    }
+    assert!(
+        failures.is_empty(),
+        "{} mismatches, by state {by_state:?}:\n{}",
+        failures.len(),
+        failures[..failures.len().min(3)].join("\n")
+    );
+    assert!(counts[1..].iter().all(|&n| n > 100), "too few clouds: {counts:?}");
 }
 
 /// The types of the first quest's room lists and the objects their inits make.

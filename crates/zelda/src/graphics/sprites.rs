@@ -338,7 +338,12 @@ impl Draw<'_> {
     /// picks the shape (`Anim_WriteSpecificItemSprites`). The flash timer it reads is slot $0F's, a weapon's, taken
     /// as 0.
     fn item(&mut self, item: u8, x: u8, y: u8, attr: u8) {
-        let i = usize::from(self.prg[off::ITEM_FRAME_OFFSETS + usize::from(item)]);
+        self.item_frame(item, 0, x, y, attr)
+    }
+
+    /// `Anim_WriteSpecificItemSprites` for frame image `frame` of item slot `item`, not flipped.
+    fn item_frame(&mut self, item: u8, frame: u8, x: u8, y: u8, attr: u8) {
+        let i = usize::from(self.prg[off::ITEM_FRAME_OFFSETS + usize::from(item)].wrapping_add(frame));
         let left = self.prg[off::ITEM_FRAME_TILES + i];
         if left == 0xF3 || (0x20..0x62).contains(&left) {
             self.out.push(Sprite { x: x.wrapping_add(4), y, tile: left, attr });
@@ -353,6 +358,20 @@ impl Draw<'_> {
             self.out.push(Sprite { x: x.wrapping_add(8), y, tile: left.wrapping_add(2), attr });
         }
     }
+}
+
+/// The images of the spawn cloud, in order (`Obj_AnimateMetastate`: metastates 1-3 draw cloud images 1-3).
+pub const SPAWN_CLOUD_IMAGES: [u8; 3] = [1, 2, 3];
+/// Frames each spawn-cloud image lasts after the first (whose length the monster's init chooses).
+pub const SPAWN_CLOUD_STEP: u16 = 6;
+
+/// `Anim_DrawCloud`: the spawn cloud's image `image` (1-3) for an object at (x, y), as `Obj_AnimateMetastate`
+/// draws it: frame `image` of item slot 1 (the bomb's dust), sprite palette 1, not flipped.
+pub fn spawn_cloud(prg: &[u8], x: u8, y: u8, image: u8) -> Vec<Sprite> {
+    let obj = ObjView::default();
+    let mut d = Draw { prg, obj: &obj, out: Vec::new() };
+    d.item_frame(1, image, x, y, 1);
+    d.out
 }
 
 /// The sprites the game writes for one object this frame, from its RAM after its update ([`ObjView`]); empty when

@@ -23,8 +23,10 @@ __all__ = [
     "Scene",
     "assets_dir",
     "canvas",
+    "index_progress",
     "render",
     "replay",
+    "replay_enemies",
 ]
 
 #: How a replay is drawn: the whole screen as the game draws it, or the play area where its room is in the world.
@@ -202,3 +204,17 @@ def assets_dir() -> Path:
     """Where renders, animations and composed canvases are kept: $TRIVIDEO_ASSETS, else the checkout's
     video/assets."""
     return Path(_video.assets_dir())
+
+
+def replay_enemies(replay: Replay, clouds: bool = False) -> Canvas:
+    """The monsters `replay` is going to meet, a canvas the world's size (WORLD_SIZE): each room it visits shows the
+    monsters of its next visit where they spawned in the replay, nothing while the replay is in the room and nothing
+    after its last visit; rooms it never visits stay empty. Timed by `replay`'s own frames (its start, the frames it
+    leaves out). `clouds`: each monster's looping spawn cloud instead of the monster. The first call for a replay
+    makes its index (one pass over it, some 30 seconds; `index_progress()`), kept under assets_dir()."""
+    return Canvas(_video.replay_enemies(replay._inner, clouds))
+
+
+def index_progress() -> tuple[int, int]:
+    """How far the replay index being made has got: (frame, frames)."""
+    return _video.index_progress()

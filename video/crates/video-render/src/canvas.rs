@@ -114,10 +114,12 @@ pub struct Item {
     pub dim_color: [u8; 3],
     /// 0 opaque as it is, 1 invisible.
     pub transparency: f32,
+    /// Drawn only from frame `.0` up to (not including) frame `.1`; None: always.
+    pub during: Option<(u64, u64)>,
 }
 
 impl Item {
-    /// A content at (x, y), scale 1, z 0, visible, no dim, no transparency.
+    /// A content at (x, y), scale 1, z 0, visible, no dim, no transparency, always drawn.
     pub fn new(name: impl Into<String>, content: Content, x: i32, y: i32) -> Item {
         Item {
             name: name.into(),
@@ -130,10 +132,11 @@ impl Item {
             dim: 0.0,
             dim_color: [0, 0, 0],
             transparency: 0.0,
+            during: None,
         }
     }
 
-    /// Refuses a scale below 1 and a dim or transparency outside [0, 1].
+    /// Refuses a scale below 1, a dim or transparency outside [0, 1] and an empty `during`.
     pub fn check(&self) -> anyhow::Result<()> {
         ensure!(self.scale >= 1, "item {}: scale {} is not a whole number of 1 or more", self.name, self.scale);
         ensure!((0.0..=1.0).contains(&self.dim), "item {}: dim {} is not in [0, 1]", self.name, self.dim);
@@ -143,7 +146,20 @@ impl Item {
             self.name,
             self.transparency
         );
+        if let Some((from, until)) = self.during {
+            ensure!(from < until, "item {}: shown from frame {from} until {until}, which is never", self.name);
+        }
         Ok(())
+    }
+
+    /// Whether it is drawn at frame `t` (visible, and inside `during`).
+    pub fn shown_at(&self, t: u64) -> bool {
+        self.visible && self.during.is_none_or(|(from, until)| (from..until).contains(&t))
+    }
+
+    /// Whether what it draws changes with the frame: its content moves, or it comes and goes.
+    pub fn changes(&self) -> bool {
+        self.during.is_some() || self.content.is_animated()
     }
 }
 
@@ -220,12 +236,12 @@ impl Canvas {
 
     /// Whether any visible item changes with the frame.
     pub fn is_animated(&self) -> bool {
-        self.items.iter().any(|i| i.visible && i.content.is_animated())
+        self.items.iter().any(|i| i.visible && i.changes())
     }
 
     /// Every room of the visible renders, where it lands on this canvas (as `compose(0)` lists them, without drawing).
     pub fn compose_rooms(&self) -> Vec<RoomPlacement> {
-        let mut order: Vec<&Item> = self.items.iter().filter(|i| i.visible).collect();
+        let mut order: Vec<&Item> = self.items.iter().filter(|i| i.shown_at(0)).collect();
         order.sort_by_key(|i| i.z);
         let mut out = Vec::new();
         for item in order {
@@ -249,7 +265,7 @@ impl Canvas {
     /// items scaled or placed partly outside the canvas included as they fall).
     pub fn compose(&self, t: u64) -> anyhow::Result<Render> {
         let mut out = Render { image: Image::new(self.width, self.height), rooms: Vec::new() };
-        let mut order: Vec<&Item> = self.items.iter().filter(|i| i.visible).collect();
+        let mut order: Vec<&Item> = self.items.iter().filter(|i| i.shown_at(t)).collect();
         order.sort_by_key(|i| i.z); // stable: equal z in the order added
         for item in order {
             item.check()?;
