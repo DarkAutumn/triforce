@@ -10,8 +10,10 @@
 
 Mouse wheel zooms around the cursor, a left drag pans, the arrow keys pan, + and - zoom around the centre, Home
 fits the whole picture, space pauses and plays, . steps one frame while paused, e shows or hides the monsters. The
-window is a camera: any zoom, resampled by area (sharp zoomed in, averaged zoomed out). The checkerboard behind the
-picture is where it is transparent; the status bar names the pixel under the cursor, its room and the frame.
+window's view is a camera, 1920 x 1080 screen pixels by default (the video's frame; --camera WxH, the screen
+permitting; the title shows its size): any zoom, resampled by area (sharp zoomed in, averaged zoomed out). The
+checkerboard behind the picture is where it is transparent; the status bar names the pixel under the cursor, its
+room and the frame.
 """
 
 import argparse
@@ -166,7 +168,7 @@ class Window(QMainWindow):
         self.title, self.canvas = title, canvas
         self.view = SceneView(scene, self.show_point)
         self.setCentralWidget(self.view)
-        self.resize(1600, 900)
+        self.statusBar()  # created now, so its height is known when the camera is sized
         self.playing = True
         self.enemies = True
         self.started = time.monotonic()
@@ -176,10 +178,27 @@ class Window(QMainWindow):
         self.timer.start(1000 // FPS)
         self.update_title()
 
+    def camera_size(self) -> tuple[int, int]:
+        """The view's size in physical pixels: what the camera shoots."""
+        ratio = self.view.devicePixelRatioF()
+        return round(self.view.width() * ratio), round(self.view.height() * ratio)
+
+    def size_camera(self, width: int, height: int):
+        """Resize the window so the view (the camera) is `width` x `height` physical pixels (the screen permitting)."""
+        ratio = self.view.devicePixelRatioF()
+        self.resize(self.width() - self.view.width() + round(width / ratio),
+                    self.height() - self.view.height() + round(height / ratio))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.update_title()
+
     def update_title(self):
         scene = self.view.scene
         moving = f', loops every {scene.period} frames' if scene.period > 1 else ''
-        self.setWindowTitle(f'video-view: {self.title} ({scene.width} x {scene.height}{moving})')
+        width, height = self.camera_size()
+        self.setWindowTitle(f'video-view: {self.title} ({scene.width} x {scene.height}{moving}); '
+                            f'camera {width} x {height}')
 
     def tick(self):
         """Advance the frame by the clock (60 a second), so a slow paint skips frames instead of slowing time."""
@@ -237,6 +256,8 @@ def main():
     parser.add_argument('--dim', type=float, default=0.0, help='with --focus: dim the other items toward black, 0-1')
     parser.add_argument('--transparency', type=float, default=0.0, help='with --focus: fade the other items, 0-1')
     parser.add_argument('--frame', type=int, default=0, help='the frame to show first (and paused, with --screenshot)')
+    parser.add_argument('--camera', default='1920x1080', metavar='WxH',
+                        help="the view's size in screen pixels: the camera (default 1920x1080, the video's)")
     parser.add_argument('--screenshot', metavar='PATH', help='save the window after its first paint and exit')
     args = parser.parse_args()
     canvas = None
@@ -260,6 +281,10 @@ def main():
     window.view.frame = args.frame
     window.started = time.monotonic() - args.frame / FPS
     window.show()
+    camera = args.camera.lower().split('x')
+    if len(camera) != 2 or not all(c.isdigit() and int(c) > 0 for c in camera):
+        parser.error(f'--camera {args.camera} is not WxH')
+    window.size_camera(int(camera[0]), int(camera[1]))
     if args.screenshot:
         window.playing = False
 

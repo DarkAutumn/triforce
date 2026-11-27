@@ -227,7 +227,8 @@ Building and testing (directly, not through the job queue, until the owner says 
   (`overworld`, `dungeons`, `dungeon1`-`dungeon9`, `room-L-RR`, `tiles-overworld`, `tiles-dungeon`) or `canvas:NAME`
   (`overworld`, `dungeons`, `dungeonN`; with `--arrival up|down|left|right|level-start|out-of-cave`, `--spawn-cycle`,
   `--edge-cell`, `--no-enemies`, `--focus PATH` (repeatable) `--dim D --transparency T`). Keys: space plays and
-  pauses, `.` steps a frame, `e` shows or hides the monsters.
+  pauses, `.` steps a frame, `e` shows or hides the monsters. The view opens 1920 x 1080 screen pixels, the video's
+  frame (`--camera WxH`; the title shows its size).
 - From Python: `trivideo.render(name, lit=True)`; `c = trivideo.canvas('dungeons', arrival='left', spawn_cycle=3)`,
   `c.focus('dungeon5', dim=0.7, transparency=0.3)`, `c.focus(['room-0-67', 'enemies/room-0-67'], dim=0.5)`,
   `c.set('dungeon5/enemies', visible=False)`, `c.enemies(False)`, `c.compose(t)`, `s = c.scene()`,
