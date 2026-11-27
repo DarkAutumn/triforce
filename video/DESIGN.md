@@ -13,10 +13,15 @@ kept beside it; git has it).
   - Reimplemented NES / Zelda rendering (drawing the background, sprites and HUD as layers, a room as a still, room
     and world coordinates) goes into the existing crates beside the rest of the reimplemented game (`zcore`,
     `zelda`, ...), tested in those crates' suites like any other change there.
-  - Video-only Rust (renders, cameras, the canvas, encoding) is in video-only crates.
-  - Video-only Python (the preview GUI, the build of a video) is a library of its own, not part of `triforce`.
+  - Video-only Rust (renders, cameras, the canvas, encoding) is in video-only crates under `video/crates/`, **members
+    of the main Cargo workspace** (decided Nov 27): a training change must at least keep them building, since they
+    depend on its crates.
+  - Video-only Python (the preview GUI, the build of a video) is a library of its own, not part of `triforce`. It
+    reaches video-only Rust through **its own small pyo3 module**, never through `triforce._native`.
 - **Video tests are their own suite**: the video-only crates', the video Python library's and the Remotion app's
-  tests, run on their own and never by training's suites.
+  tests. Training's suites leave them out (`triforce job test rust` excludes the video crates from its `cargo test
+  --workspace` once the first one exists); they run when a `video` branch is complete and merges into `main`, so
+  training work stays fast.
 - **Pinned dependencies.** npm: exact versions, `package-lock.json` committed, `.npmrc` `save-exact=true`, installs
   by `npm ci`; the Remotion agent skills locked to a commit (`skills-lock.json`). Cargo: `Cargo.lock` committed.
 - **Expensive renders are cached by content**: a render's key is the hash of its inputs (replay SHA-1s, renderer
@@ -33,17 +38,32 @@ flowchart LR
   canvas --> yt[YouTube video]
 ```
 
-- **A render** is pixel-accurate NES output of exactly what it is told to draw, in NES pixels, at no fixed
-  resolution and of no fixed shape: "the overworld" is 16 x 8 rooms, "Dungeon 1" is its rooms where they are, not
-  their bounding box. Every pixel outside what it draws is transparent. A render has its own clock (frames of its
-  replays); a static render is one frame.
-- **A camera** is a rectangle over one render, in the render's pixels. It sees what the render drew and transparency
-  everywhere else; it never fills anything in. Several cameras can look at one render (the whole map and a close-up
-  of one room).
-- **The canvas** is always 1920 x 1080 at 60 frames a second: the final YouTube frame. A scene on the canvas is a list
-  of cameras, each placed with x, y, z and scale; a higher z is drawn over a lower one, and where a camera is
-  transparent the cameras below show through (Dungeon 1's camera over the overworld's: the overworld shows around the
-  dungeon's rooms).
+- **A render** is pixel-accurate output of exactly what it is told to draw, in NES pixels, at no fixed resolution and
+  of no fixed shape. Every pixel outside what it draws is transparent. It is not only gameplay: a render is a set of
+  elements placed in its own pixel space, on its own clock, for example
+  - rooms, as stills or live from replays ("the overworld" is 16 x 8 rooms; "Dungeon 1" is its rooms where they are,
+    not their bounding box), with gameplay stitched across them and no status bar;
+  - the game's sprites, animated, at given coordinates and scales (every enemy with its name beside it), drawn from
+    the game's own graphics, not from a screen of the game;
+  - text fixed in the render ("Dungeon 1" over Dungeon 1's rooms, staying with them as a camera pans past).
+  Whether the status bar is part of a render, an element or a render of its own is settled by the first render that
+  needs it.
+- **A camera** is a rectangle over one render, in the render's pixels, and **moves**: its rectangle is keyframed over
+  time (pans, zooms, following Link). It sees what the render drew and transparency everywhere else; it never fills
+  anything in. Several cameras can look at one render (the whole map and a close-up of one room). Text can be fixed in
+  a camera (it stays put in the camera's view whatever the camera looks at).
+- **The canvas** is always 1920 x 1080 at 60 frames a second: the final YouTube frame. A scene is a list of cameras
+  placed on it with x, y, z and scale, and canvas text with its own z ("Chapter 1: ..."); a higher z is drawn over a
+  lower one, and where a camera is transparent what is below shows through (Dungeon 1's camera over the overworld's:
+  the overworld shows around the dungeon's rooms). The canvas is composed in Rust, by one compositor the preview GUI
+  and the final render share.
+- **Text** has a font, the text, a start frame and a duration, and is fixed at one of three levels: in a render (moves
+  and scales with whatever camera looks at it), in a camera, or on the canvas.
+- **Time is counted in frames, 60 to the second**, everywhere in the spec: one NES frame is one canvas frame (the
+  NES's 60.0988 played at 60, 0.16% slow; the game audio resampled to match). A time may be written in seconds
+  (`2.5s`); the spec converts it to frames (150) and frames are what everything downstream sees.
+- **Scaling** is nearest-neighbour by whole numbers only for now (a fractional scale is refused); fractional scaling is
+  built when a shot needs it.
 
 ## The outer definition (planned)
 
@@ -144,13 +164,9 @@ video/
 
 ## Open questions
 
-- Where the canvas is composed (cameras placed and scaled): in Rust, shared by the preview and the final render, with
-  Remotion drawing its layers over the result; or as camera videos stacked in Remotion.
-- Scaling NES pixels: nearest-neighbour at any scale, or integer scales only.
-- Whether cameras move over time (pans, zooms, following Link) and how that is written in the spec.
-- The video-only crates: a Cargo workspace of their own (training's `cargo test --workspace` never builds them) or
-  members of the main one excluded from its suite.
-- How the video Python library reaches video-only Rust: its own pyo3 module, or through `triforce._native`.
+- How keyframed camera moves are written in the spec (and eased).
+- Fonts: the game's own font from its CHR, TTF fonts, or both; how text scales in a render.
+- The status bar (first render).
 - Where the Remotion agent skills live so Claude Code finds them from the repo root.
 - Whether the video suite joins `triforce job test` as a suite (`video`) or runs directly.
 
@@ -158,4 +174,7 @@ video/
 
 - **Nov 27**: the first design meeting; the branch and worktree; this document. The model of renders, cameras and the
   canvas (the owner). The Remotion app moved from `~/src/triforce-video` into `video/remotion/` (reinstalled with
-  `npm ci` from the lockfile, compositions listed and a still rendered); the old directory deleted.
+  `npm ci` from the lockfile, compositions listed and a still rendered); the old directory deleted. Decided: the
+  canvas composed in Rust; whole-number nearest-neighbour scaling until fractional is needed; cameras move; text in
+  renders, cameras and on the canvas; time in frames at 60 (seconds converted); renders as elements, not only
+  gameplay; video crates in the main workspace, out of training's suite; the video Python library's own pyo3 module.
