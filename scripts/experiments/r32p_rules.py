@@ -2,17 +2,20 @@
 over the environment's own actions; their won runs as demonstration rows (`train --demos`) and rule tracks
 (docs/experiments/round32.md "Prerequisites"; the walks: docs/routes/d3first-walks-a.md).
 
-    python scripts/experiments/r32p_rules.py ROOM [--runs N] [--chains 0,1,2] [--hearts own|family|chain|H]
+    python scripts/experiments/r32p_rules.py ROOM [--runs N] [--chains 0,1,2] [--hearts own|reset|family|chain|H]
                                                 [--out FILE.npz] [--tracks DIR [--per-state N] [--max-loss H]]
-                                                [--verbose]
+                                                [--verbose] [--layout route|valid|N]
 
 ROOM plays its `d3first` route step from the route's installed states (`d3first_<stem>_<chain>`), N runs a state
-(seeds 1000..), through the family's own environment; the play loop, the rows (a MOVE or WAIT cloned without its
-duration, an item or sword row written several times), the tracks (`DIR/<state>~rule<seed>`, DIR is the family's
-track directory) and the printed lines are round 29's (`r29_demos.play`), pointed at d3first's own steps.
-`--hearts chain` draws every reset's hearts from the route's chain arrivals in the room (the family's config with
-`ram_randomization.chain_hp: 1.0` and `state_routes: [d3first]`; `triforce/chain_hp.d3first.json`): the hearts the
-route's chains bring.
+(seeds 1000..), through the environment of the family's `d3first` task (`lab.collect.task_yaml`: the generation's
+`specialists/d3first/<family>.yaml` where there is one, else the family's own); the play loop, the rows (a MOVE or
+WAIT cloned without its duration, an item or sword row written several times), the tracks (`DIR/<state>~rule<seed>`,
+DIR is the family's track directory) and the printed lines are round 29's (`r29_demos.play`), pointed at d3first's
+own steps.  `--hearts reset` draws nothing at all, the room's `DRAWS` included: every run starts from the explorer's
+own reset of the state (`env::explore::explore_config`), the start a curriculum track must have (round 40, Tracks41:
+`r40_tracks.py audit`).  `--hearts chain` draws every reset's hearts from the route's chain arrivals in the room (the
+task's config with `ram_randomization.chain_hp: 1.0` and `state_routes: [d3first]`; `triforce/chain_hp.d3first.json`):
+the hearts the route's chains bring.
 
 ROOM is one of (the walks' rule each ports, `r32_d3first.LEGS`/`VARIANTS`):
 
@@ -57,15 +60,19 @@ Later rooms (round 32's training of Level 5 to the ending; the walks: docs/route
 
     tree-62       0:0x62 E->cave (ow-moblin, step 124): the floor walk to ($A0,$5D), CANDLE W where the mask offers it
                   (the dead woods' tree, `r32b_leg.r62`), the fire waited out (three WAIT 32), W onto the stairs.
-    digdogger-24  5:0x24 E->N (boss-digdogger, step 118): RECORDER where the mask offers it, then the bomb fighter on
+    digdogger-24  5:0x24 E->N (boss-digdogger, step 143): RECORDER where the mask offers it, then the bomb fighter on
                   the small one (`r32b_d5.DigFighter`'s: bombs only on it, no shield), the heart container where it
                   lies (the room item), the N door.
-    digdogger-1c  7:0x1c W->N (boss-digdogger, step 187): RECORDER, the bomb fighter on the three small ones, the N
+    digdogger-1c  7:0x1c W->N (boss-digdogger, step 171): RECORDER, the bomb fighter on the three small ones, the N
                   shutter.
-    goriya-1b     7:0x1b W->E (goriya, step 186; round 34): the walks' sword fighter (`r32_walks.Fighter`, the wood
-                  sword) on the six Blue Goriyas until the room is all dead, the room's 4 bombs where they lie, the
-                  E key door.  `--hearts chain` draws 1 bomb (`DRAWS`: the route's arrivals spend the bag down to
-                  the reserve before 0x1b, so the bombs are wanted).
+    goriya-1b     7:0x1b W->E (goriya, step 170; round 34; round 45 as the route judges it): with 7 bombs or fewer
+                  in the bag on entering (d3first's floor, routes.yaml round 37 `bomb_rules`: a fight for the room's
+                  bombs whenever the bag isn't full; leaving E without them is `exit-wrong` there), the stun fighter
+                  (`stun_fighter`: the boomerang on a Goriya in Link's lane, then the sword on the stunned one; no
+                  bomb, the room is `bombs: tenth`) on the six Blue Goriyas until the room is all dead, the room's 4
+                  bombs where they lie, the E key door; with a full bag, no fight: the floor walk to the E key door.
+                  `--hearts family` takes the task's draws (bag 0-8 on half the resets, 1-5 Goriyas killed already
+                  on half), so both ways are played.
 
 Not ported: 5:0x66 W->N (gibdo, `r32b_d7.Fight` 52/60 in the walks): the env fighter's floor graph has no water, so
 it waits on the near shore while the last Gibdo walks the far one (0 of 12); gibdo's teacher there is the planner."""
@@ -79,28 +86,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import r28_demos                                                  # noqa: E402
 import r29_demos                                                  # noqa: E402
 import r32_walks                                                  # noqa: E402  (round 29's Bot: overworld bounds)
-from r29_demos import (BOMBS, LETTER, OBJ_TYPE, OBJ_X, OBJ_Y, PARALYZED, ROOM_ALL_DEAD, Decided, Way, action, go,
-                       make_bot)                                  # noqa: E402
+from r29_demos import (BOMBS, LETTER, OBJ_DIR, OBJ_META, OBJ_TYPE, OBJ_X, OBJ_Y, PARALYZED, ROOM_ALL_DEAD, Decided,
+                       Way, action, go, make_bot)                 # noqa: E402
 
 ROUTE = 'd3first'
 RUPEES, INV_CANDLE, HEARTS, KEYS = 0x66D, 0x65B, 0x66F, 0x66E
 GLEEOK2 = 0x43                                                    # level 4's two-headed Gleeok (r32_walks.GLEEOK2)
 DIGDOGGER_SMALL = 0x18                                            # r26_walks.DIGDOGGER_SMALL
 
-# room -> (family, d3first's route step)
-ROOMS = {'darknut-59': ('darknut', 13), 'dash-69': ('darknut', 14), 'garden-05': ('darknut', 103),
+# room -> (family, d3first's route step: 2.0.0.7's numbers, round 40; the 0:0x2d cave, 0:0x0c and 0:0x62 rooms are no
+# longer on the route)
+ROOMS = {'darknut-59': ('darknut', 13), 'dash-69': ('darknut', 14), 'garden-05': ('darknut', 128),
          'manhandla-4d': ('boss-manhandla', 22),
          'gleeok-13': ('boss-gleeok', 51), 'mouth-37': ('ow-octorok', 62), 'wall-2d': ('ow-zora', 88),
          'rupees-2d': ('ow-zora', 89), 'candle-0c': ('ow-tektite', 94), 'wrap-0c': ('ow-tektite', 95),
          'zol-6b': ('zol', 8), 'zol-4b': ('zol', 10), 'like-like-32': ('like-like', 38), 'vire-31': ('vire', 37),
          'vire-12': ('vire', 50), 'scroll-29': ('ow-leever', 82), 'scroll-2a': ('ow-leever', 83),
-         'scroll-2b': ('ow-leever', 84), 'tree-62': ('ow-moblin', 124), 'digdogger-24': ('boss-digdogger', 118),
-         'digdogger-1c': ('boss-digdogger', 187), 'goriya-1b': ('goriya', 186)}
+         'scroll-2b': ('ow-leever', 84), 'tree-62': ('ow-moblin', 124), 'digdogger-24': ('boss-digdogger', 143),
+         'digdogger-1c': ('boss-digdogger', 171), 'goriya-1b': ('goriya', 170)}
 
-# room -> the family's ram_randomization over-ridden for it (every --hearts but own): what the route brings there.
+# room -> the family's ram_randomization over-ridden for it (every --hearts but reset): what the route brings there.
 DRAWS = {'darknut-59': {'bombs_share': 0.0},
-         'garden-05': {'bombs': [8, 8], 'bombs_share': 1.0, 'room_kills_share': 0.0},
-         'goriya-1b': {'bombs': [1, 1], 'bombs_share': 1.0, 'room_kills_share': 0.0}}
+         'garden-05': {'bombs': [8, 8], 'bombs_share': 1.0, 'room_kills_share': 0.0}}
 ROOM = None                                                       # the room played (main)
 
 
@@ -114,18 +121,22 @@ def route_step(index, route=ROUTE):
 
 
 def rule_env(family, state, hearts):
-    """`r29_demos.rule_env` with the run-time clips switch on in every episode (d3first's steps 0-97 are the clip
-    way, as the chains play them; a clip family's training draw would turn it off in half of them, and 0:0x0c's way
-    out W is the E wrap), and `--hearts chain`: the family's draws with every reset's hearts from the route's chain
-    arrivals in the room (`chain_hp: 1.0`), drawing d3first's states only; the room's `DRAWS` over the family's."""
+    """`r29_demos.rule_env` on the family's `d3first` task with the run-time clips switch on in every episode
+    (d3first's steps 0-97 are the clip way, as the chains play them; a clip family's training draw would turn it off
+    in half of them, and 0:0x0c's way out W is the E wrap); `--hearts reset`: no draw at all (the explorer's reset,
+    `explore_config`); `--hearts chain`: the task's draws with every reset's hearts from the route's chain arrivals in
+    the room (`chain_hp: 1.0`), drawing d3first's states only; the room's `DRAWS` over the task's."""
     from triforce._native import Env, Game                      # pylint: disable=import-outside-toplevel
+    from triforce.lab.collect import task_yaml                  # pylint: disable=import-outside-toplevel
     from triforce.paths import STATES_DIR                       # pylint: disable=import-outside-toplevel
     from triforce.specialist import load_specialist             # pylint: disable=import-outside-toplevel
-    config = load_specialist(family)
+    config = load_specialist(task_yaml(f'{family}@{ROUTE}'))
     if config.to_dict()['clips']['enabled']:
         config = config.replace(clips={'enabled': True, 'off_share': 0.0})
     draws = DRAWS.get(ROOM, {})
-    if hearts == 'own':
+    if hearts == 'reset':
+        config = config.replace(ram_randomization={})
+    elif hearts == 'own':
         config = config.replace(ram_randomization=dict(draws))
     elif hearts == 'chain':
         spec = dict(config.to_dict()['ram_randomization'], chain_hp=1.0, **draws)
@@ -136,32 +147,37 @@ def rule_env(family, state, hearts):
         config = config.replace(ram_randomization={'hp': [share, share], 'full_hp': 0.0, **draws})
     else:
         config = config.replace(ram_randomization=dict(config.to_dict()['ram_randomization'], **draws))
-    return Env(config, explicit_starts=True, strict_actions=False, seed=0)
+    env = Env(config, explicit_starts=True, strict_actions=False, seed=0)
+    if r29_demos.LAYOUT is not None:                              # --layout (r29_demos.main; round 45)
+        env.set_layout(r29_demos.LAYOUT)
+    return env
 
 
 # ---- the fighters with bombs, asked once per action ------------------------------------------------------------------
 
 class Bombed(Exception):
-    """The fighter lays a bomb toward `button` (the env's `BOMB <d>`)."""
+    """The fighter uses an item toward `button`: `kind` BOMB (the env's `BOMB <d>`) or BOOMERANG (`BOOMERANG <d>`)."""
 
-    def __init__(self, button):
+    def __init__(self, button, kind='BOMB'):
         super().__init__(button)
         self.button = button
+        self.kind = kind
 
 
 def act(bot, method, ok, leave=None):
-    """`r29_demos.action`, with the fighter's bomb (`Decided(('BOMB', button))`) played as `BOMB <d>`."""
+    """`r29_demos.action`, with the fighter's bomb or boomerang (`Decided(('BOMB'|'BOOMERANG', button))`) played as
+    `BOMB <d>` or `BOOMERANG <d>`."""
     def first():
         try:
             method()
         except Decided as d:
-            if isinstance(d.choice, tuple) and d.choice[0] == 'BOMB':
-                raise Bombed(d.choice[1]) from d
+            if isinstance(d.choice, tuple) and d.choice[0] in ('BOMB', 'BOOMERANG'):
+                raise Bombed(d.choice[1], d.choice[0]) from d
             raise
     try:
         return action(bot, first, ok, leave)
     except Bombed as b:
-        return f'BOMB {LETTER[b.button]}'
+        return f'{b.kind} {LETTER[b.button]}'
 
 
 def _spread(trail, x1, y1, n):
@@ -238,6 +254,94 @@ def manhandla_fighter():
                 self.toward(goals)
             return r32_walks.Fighter.fight_frame(self)
     return EnvManhandla
+
+
+GORIYAS = (0x05, 0x06)                                            # Blue, Red (crates/zelda/src/enums.rs)
+GORIYA_BOOMERANG = 0x5C                                           # the Goriyas' thrown boomerang (a shot, 0x53-0x5C)
+STUN_TIMER = 0x3D                                                 # + slot (crates/zelda/src/tables.rs OBJ_STUN_TIMER)
+
+
+def stun_fighter():
+    """`r32_walks.Fighter` that stuns Goriyas with Link's boomerang and swords them while they stand (the owner,
+    Nov 26, on 7:0x1b: "coupled with closing the gap and hitting"): a Goriya in Link's lane 16-112 px ahead, not
+    stunned, with no boomerang of Link's out, gets `BOOMERANG <d>` (where the mask offers it); while any Goriya is
+    stunned the stances are that one's alone (close the gap and stab); and a Goriya's boomerang is dangerous all along
+    its way back, the segment from where it is to the Goriya that threw it, not only where it flies next."""
+
+    class EnvStun(r32_walks.Fighter):
+        ok = staticmethod(lambda _step: False)
+        stun_reach = 0x70
+        stun_wait = 48                     # frames before another throw (Link's boomerang out and back)
+        lane_reach = 0x50                  # how far down its facing lane a Goriya's throw is kept off
+
+        def stunned(self):
+            w = self.w
+            return [s for s in self.prev if self.prev[s][0] in GORIYAS and self.is_target(s)
+                    and w.r(STUN_TIMER + s) > 8]
+
+        def stances(self):
+            held = self.stunned()
+            if not held:
+                return super().stances()
+            keep = self.prev
+            self.prev = {s: o for s, o in keep.items() if s in held or self.prev[s][0] not in GORIYAS}
+            try:
+                return super().stances()
+            finally:
+                self.prev = keep
+
+        def harms(self, s: int) -> bool:
+            """A Goriya's boomerang hurts in every state of its flight (the shots' `state & 0xF0 == 0x10` test of
+            the base misses it on its way back)."""
+            return self.prev[s][0] == GORIYA_BOOMERANG or super().harms(s)
+
+        def danger(self, spot, frames=None, first: int = 0) -> bool:
+            if super().danger(spot, frames, first):
+                return True
+            for _s, (t, x, y) in self.prev.items():
+                if t != GORIYA_BOOMERANG:
+                    continue
+                owners = [o for o in self.prev.values() if o[0] in GORIYAS]
+                if not owners:
+                    continue
+                _, ox, oy = min(owners, key=lambda o: abs(o[1] - x) + abs(o[2] - y))
+                for i in range(9):            # the way back, sampled
+                    px, py = x + (ox - x) * i / 8, y + (oy - y) * i / 8
+                    if abs(px - spot[0]) < self.touch and abs(py - spot[1]) < self.touch:
+                        return True
+            w = self.w
+            for s, (t, x, y) in self.prev.items():    # the lane a Goriya faces, where it throws, unless it is stunned
+                if t not in GORIYAS or w.r(STUN_TIMER + s) or w.r(OBJ_META + s):
+                    continue
+                dx, dy = {1: (1, 0), 2: (-1, 0), 4: (0, 1), 8: (0, -1)}.get(w.r(OBJ_DIR + s), (0, 0))
+                along = (spot[0] - x) * dx + (spot[1] - y) * dy
+                across = abs((spot[0] - x) * dy) + abs((spot[1] - y) * dx)
+                if 0 < along <= self.lane_reach and across < self.touch:
+                    return True
+            return False
+
+        def stun_button(self):
+            w = self.w
+            if self.frames < getattr(self, 'stun_ready', 0):
+                return None
+            for s, (t, x, y) in self.prev.items():
+                if t not in GORIYAS or not self.is_target(s) or w.r(STUN_TIMER + s):
+                    continue
+                for button, (dx, dy) in r32_walks.AHEAD.items():
+                    along = (x - w.x) * dx + (y - w.y) * dy
+                    across = abs((x - w.x) * dy) + abs((y - w.y) * dx)
+                    if 16 <= along <= self.stun_reach and across <= 6 and self.ok(f'BOOMERANG {LETTER[button]}'):
+                        return button
+            return None
+
+        def fight_frame(self):
+            if self.can_act() and not self.stunned():
+                button = self.stun_button()
+                if button and not self.danger((self.w.x, self.w.y), 4):
+                    self.stun_ready = self.frames + self.stun_wait
+                    raise Decided(('BOOMERANG', button))
+            r32_walks.Fighter.fight_frame(self)
+    return EnvStun
 
 
 def out(letter):
@@ -446,6 +550,23 @@ def heart_item_way(door):
     return way
 
 
+def goriya_1b_rule():
+    """7:0x1b as d3first's route judges it: the fight for the room's bombs when the bag holds 7 or fewer on the
+    first ask (the stun fighter: boomerang, close in, sword; no bomb, the room is `bombs: tenth`), else (a full bag)
+    the walk to the E key door past the Goriyas."""
+    fight = fight_rule(stun_fighter,
+                       lambda bot: Way(room_item(bot, taken(BOMBS, lambda before, now: now > before)),
+                                       go(bot, (0xD0, 0x8D), 'E'), out('E')))
+    cross = walk_rule(lambda bot: Way(go(bot, (0xD0, 0x8D), 'E'), out('E')))
+    state = {}
+
+    def rule(ram, ok):
+        if 'way' not in state:
+            state['way'] = fight if ram[BOMBS] <= 7 else cross
+        return state['way'](ram, ok)
+    return rule
+
+
 RULES = {
     'darknut-59': lambda: fight_rule(bomb_fighter, lambda bot: Way(go(bot, (0x78, 0xBD), 'S'), out('S'))),
     'dash-69': lambda: walk_rule(lambda bot: Way(go(bot, (0xC8, 0x8D), 'E'), out('E'))),
@@ -469,9 +590,7 @@ RULES = {
     'tree-62': lambda: walk_rule(lambda bot: Way(go(bot, (0xA0, 0x5D), 'W'), burn('W'), out('W'))),
     'digdogger-24': lambda: digdogger_rule(heart_item_way((0x78, 0x5D))),
     'digdogger-1c': lambda: digdogger_rule(lambda bot: Way(go(bot, (0x78, 0x5D), 'N'), out('N'))),
-    'goriya-1b': lambda: fight_rule(lambda: r32_walks.Fighter,
-                                    lambda bot: Way(room_item(bot, taken(BOMBS, lambda before, now: now > before)),
-                                                    go(bot, (0xD0, 0x8D), 'E'), out('E'))),
+    'goriya-1b': goriya_1b_rule,
 }
 
 

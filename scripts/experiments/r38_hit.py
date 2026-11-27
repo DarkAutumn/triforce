@@ -264,13 +264,13 @@ def write_manifests(out: Path, goriya_states: int, goriya_episodes: int, episode
     states, source = yardstick.choose_states('goriya', goriya_states, ROOT / 'triforce' / 'states')
     goriya = {**base, 'episodes': goriya_episodes, 'states_per_family': goriya_states,
               'entries': [{'key': 'goriya@d3first', 'family': 'goriya', 'source': source, 'states': states}]}
-    room = {**base, 'episodes': episodes_0x1b, 'states_per_family': 3,
-            'entries': [{'key': '7:0x1b', 'family': YAML_0X1B, 'source': 'seed',
-                         'states': [f'd3first_7_1bw_{i}' for i in range(3)]}]}
+    # round 44: d3first has one state per door (chain 0)
+    room = {**base, 'episodes': episodes_0x1b, 'states_per_family': 1,
+            'entries': [{'key': '7:0x1b', 'family': YAML_0X1B, 'source': 'seed', 'states': ['d3first_7_1bw_0']}]}
     out.mkdir(parents=True, exist_ok=True)
     write_json_atomic(out / 'manifest-goriya.json', goriya)
     write_json_atomic(out / 'manifest-0x1b.json', room)
-    print(f'[manifests] goriya {len(states)} states x {goriya_episodes}; 7:0x1b 3 states x {episodes_0x1b}')
+    print(f'[manifests] goriya {len(states)} states x {goriya_episodes}; 7:0x1b 1 state x {episodes_0x1b}')
 
 
 def bench(manifests: list[str], arms: list[str], out: Path, parallel: int, logs_dir=None) -> None:
@@ -336,21 +336,18 @@ def table(directory: Path, base: str) -> str:
 def retrain(init: str, sources: list[str], save: str, epochs: int, lr: float, batch: int, device, seed: int,
              weights: list[float], fraction: float = 1.0, by_row: bool = False) -> None:
     """The hit network's trunk and hit tower trained on every source's training candidates (BCE, AdamW one-cycle,
-    as experiment 2's bench), from ``init`` (a ``hitnet`` or ``hitshift`` checkpoint, or ``fresh:POLICY``: a new
-    ``hitnet`` on that policy's observation plus schema 7's fields, as experiment 2's bench builds it); P = R on each
-    source's held-out decisions after every epoch. ``fraction``: the share of each source's training decisions kept
-    (drawn by decision, the same draw for a given seed: the data curve)."""
+    as experiment 2's bench), from ``init`` (a ``hitnet`` or ``hitshift`` checkpoint); P = R on each source's
+    held-out decisions after every epoch. ``fraction``: the share of each source's training decisions kept (drawn by
+    decision, the same draw for a given seed: the data curve). Round 40 retired ``fresh:POLICY`` (a new ``hitnet``
+    with the default tokens alone, so never one reading ``threat`` or ``chase``): a generation's student is a
+    ``hitnet`` whose hit head trains in the same pass as its imitation (``r36_merge_distill.py train --arch hitnet
+    --arch-config ... --aux hit=hit:C``, docs/lab.md "Stage 2")."""
+    if init.startswith('fresh:'):
+        raise SystemExit("retrain --init fresh:... is retired (round 40): train a hitnet's head with its imitation, "
+                         "r36_merge_distill.py train --arch hitnet --aux hit=hit:C")
     torch.manual_seed(seed)
     data = [load_rows(s) for s in sources]
-    if init.startswith('fresh:'):
-        from triforce._native import OBS_SPEC  # pylint: disable=import-outside-toplevel
-        spec = {**load(init[len('fresh:'):]).config.obs_spec,
-                **{k: {'shape': list(OBS_SPEC[k]['shape']), 'vocab': None} for k in ('entity_rel', 'entity_contact')}}
-        rate = float(np.mean(np.concatenate([r.c_lost[~r.held[r.c_row]] for r in data])))
-        network = nets.create('hitnet', spec, hit='joint', hit_prior=rate)
-    else:
-        network = load(init)
-    network = network.to(device)
+    network = load(init).to(device)
     hitnet = network.hit if isinstance(network, nets.ARCHS['hitshift']) else network
     keys = None
     for rows in data:
