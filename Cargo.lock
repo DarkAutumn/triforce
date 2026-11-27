@@ -1663,6 +1663,10 @@ name = "video-render"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "png",
+ "serde_json",
+ "sha1_smol",
+ "tempfile",
  "test-rom",
  "zcore",
  "zelda",

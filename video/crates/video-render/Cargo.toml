@@ -9,8 +9,12 @@ publish = false
 
 [dependencies]
 anyhow = "1.0.104"
+png = "0.18.1"
+serde_json = "1.0.154"
+sha1_smol = "1.0.1"
 zcore = { path = "../../../crates/zcore" }
 zelda = { path = "../../../crates/zelda" }
 
 [dev-dependencies]
+tempfile = "3.27.0"
 test-rom = { path = "../../../crates/test-rom" }

@@ -24,8 +24,12 @@ kept beside it; git has it).
   training work stays fast.
 - **Pinned dependencies.** npm: exact versions, `package-lock.json` committed, `.npmrc` `save-exact=true`, installs
   by `npm ci`; the Remotion agent skills locked to a commit (`skills-lock.json`). Cargo: `Cargo.lock` committed.
-- **Expensive renders are cached by content**: a render's key is the hash of its inputs (replay SHA-1s, renderer
-  version, parameters), so editing the timeline never re-renders footage that didn't change.
+- **Renders and canvases are kept by content** (built for stills in phase 2): a render's key is the hash of its
+  inputs (renderer version, the ROM's PRG SHA-1, name, parameters; later replay SHA-1s), a composed canvas's the
+  hash of its definition, so editing the timeline never re-renders footage that didn't change. They are kept under
+  `video/assets/` (gitignored: drawn from the ROM) as `renders/<name>/<key>.png` + `.json` and
+  `canvases/<name>/<key>.png` + `.json` (the definition: every item, a render by its key), read back instead of
+  drawn again. A change to what a render draws for the same inputs bumps `assets::RENDERER_VERSION`.
 
 ## The model: render, canvas, camera, screen (planned; the owner, Nov 27)
 
@@ -77,9 +81,11 @@ flowchart LR
 1. **Rooms from the ROM** (built, at the owner's checkpoint): every room drawn from its tile map and the game's tiles
    (reusable tile helpers, `zelda::graphics`), dungeon rooms lit or unlit (default lit; ignored for rooms always lit),
    the viewer `video-view.py` (pan and zoom as `zelda-map.py`), the renders `overworld` and `dungeons`.
-2. **Per-dungeon renders and the canvas**: each dungeon a render; the dungeons canvas of them (z 0, their grid places)
-   pixel-identical to part 1's `dungeons`; dim and transparency of all but one (API); renders and the canvas kept as
-   durable artifacts.
+2. **Per-dungeon renders and the canvas** (built, not yet reviewed by the owner): `dungeon1`-`dungeon9`, each the
+   bounding box of its rooms, transparent outside them; the canvas `dungeons` (8192 x 1408) of the nine at their
+   grid places, z 0, composes byte for byte to part 1's `dungeons` (a test); dim and transparency of all but one
+   (`canvas.focus("dungeon5", dim, transparency)`, Rust and Python); renders and composed canvases kept as durable
+   artifacts.
 3. **Animation and enemies**: every background that animates in the game animated (checked in the running game
    first: `zelda-asm` names none); each room's enemies as renders, still but animated (Keese flapping), at the game's
    start positions for a chosen spawn configuration.
@@ -182,7 +188,7 @@ video/
   DESIGN.md       this document (built)
   remotion/       the Remotion app; its agent skills in .claude/skills (built: moved here Nov 27)
   audio/          gitignored: raw/, work/, out/, transcripts/, analysis/ (built)
-  assets/         gitignored: the content-addressed cache of renders, stems, transcripts (built: empty)
+  assets/         gitignored: renders and composed canvases by key (built: phase 2), later stems, transcripts
   video.yaml      the outer definition (planned)
   crates/         video-only Rust crates: video-render (renders), video-py (the pyo3 module trivideo._video)
                   (built: phase 1)
@@ -194,8 +200,12 @@ Building and testing (directly, not through the job queue, until the owner says 
 
 - `trivideo`: `cd video/py && VIRTUAL_ENV=$PWD/../../.venv ../../.venv/bin/maturin develop --release` (installs
   `trivideo` editable into the checkout's venv; `video-view.py` also finds it by path).
-- The viewer: `.venv/bin/python video/video-view.py overworld|dungeons|tiles-overworld|tiles-dungeon [--unlit]
-  [--screenshot PATH]`.
+- The viewer: `.venv/bin/python video/video-view.py NAME [--unlit] [--screenshot PATH]`, NAME a render (`overworld`,
+  `dungeons`, `dungeon1`-`dungeon9`, `tiles-overworld`, `tiles-dungeon`) or `canvas:dungeons` (with `--focus
+  dungeon5 --dim D --transparency T`).
+- From Python: `trivideo.render(name, lit=True)`; `c = trivideo.canvas('dungeons')`, `c.focus('dungeon5', dim=0.7,
+  transparency=0.3)`, `c.set('dungeon5', z=1, scale=2, dim_color=(0, 0, 64))`, `c.compose()`; `trivideo.assets_dir()`
+  (`$TRIVIDEO_ASSETS` overrides it).
 - The video suite: `cargo test --profile release-tests -p video-render`. The room decoding itself is tested in
   zelda's suite: `cargo test --profile release-tests -p zelda --features zelda/zcore --test room_graphics` (every
   named state that reaches a room in play: its tile map, attribute bytes, background palette and patterns against
@@ -228,3 +238,9 @@ Building and testing (directly, not through the job queue, until the owner says 
   play (all ten levels; 120 in dark rooms, every one unlit) and the screen pixel for pixel in 40; `video-render`
   (`overworld` 4096 x 1408, `dungeons` 8192 x 1408 with 236 rooms, two tile sheets) in about 50 ms; `trivideo` and
   `video-view.py`. `Rom::prg` is public; training's `CARGO_TEST` excludes the video crates.
+- **Nov 27, phase 2 built** (the owner: "keep going another phase", phase 1 not yet reviewed): the renders
+  `dungeon1`-`dungeon9` and `dungeon_origin`; `canvas::Canvas` (items with x, y, whole-number scale, z, dim toward a
+  colour, transparency; composed lowest z first, straight-alpha over, clipped; children held by value, so a canvas
+  can't contain itself); `assets::Assets` (the durable artifacts above); the canvas `dungeons` equal to the
+  `dungeons` render byte for byte, lit and unlit; `focus` tested to leave Dungeon 5 as it is and dim the rest to
+  black or hide it. The canvas from nothing in 0.34 s, from its artifacts in 0.16 s (16 MB on disk).

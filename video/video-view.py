@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Look at one of the video's renders: pan and zoom as in zelda-map.py.
+"""Look at one of the video's renders or canvases: pan and zoom as in zelda-map.py.
 
     .venv/bin/python video/video-view.py overworld
     .venv/bin/python video/video-view.py dungeons [--unlit]
+    .venv/bin/python video/video-view.py dungeon5
+    .venv/bin/python video/video-view.py canvas:dungeons [--focus dungeon5 --dim 0.7 --transparency 0.3]
 
 Mouse wheel zooms around the cursor, a left drag pans, the arrow keys pan, + and - zoom around the centre, Home
-fits the whole render. The checkerboard behind the render is where it is transparent; the status bar names the
-render pixel under the cursor and its room.
+fits the whole picture. The checkerboard behind it is where it is transparent; the status bar names the pixel under
+the cursor and its room.
 """
 
 import argparse
@@ -177,13 +179,26 @@ class Window(QMainWindow):
 
 
 def main():
+    names = [*trivideo.RENDER_NAMES, *(f'canvas:{n}' for n in trivideo.CANVAS_NAMES)]
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('render', choices=trivideo.RENDER_NAMES)
-    parser.add_argument('--unlit', action='store_true', help='dark dungeon rooms unlit (dungeons only)')
+    parser.add_argument('name', choices=names, help='a render, or canvas:NAME')
+    parser.add_argument('--unlit', action='store_true', help='dark dungeon rooms unlit')
+    parser.add_argument('--focus', metavar='ITEM', help="a canvas's item to leave as it is (e.g. dungeon5)")
+    parser.add_argument('--dim', type=float, default=0.0, help='with --focus: dim the other items toward black, 0-1')
+    parser.add_argument('--transparency', type=float, default=0.0, help='with --focus: fade the other items, 0-1')
     parser.add_argument('--screenshot', metavar='PATH', help='save the window after its first paint and exit')
     args = parser.parse_args()
+    if args.name.startswith('canvas:'):
+        canvas = trivideo.canvas(args.name.removeprefix('canvas:'), lit=not args.unlit)
+        if args.focus:
+            canvas.focus(args.focus, dim=args.dim, transparency=args.transparency)
+        render = canvas.compose()
+    elif args.focus:
+        parser.error('--focus is for a canvas (canvas:NAME)')
+    else:
+        render = trivideo.render(args.name, lit=not args.unlit)
     app = QApplication(sys.argv)
-    window = Window(trivideo.render(args.render, lit=not args.unlit))
+    window = Window(render)
     window.show()
     if args.screenshot:
         def grab():
