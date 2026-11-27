@@ -169,10 +169,44 @@ fn canvas(py: Python<'_>, name: &str, lit: bool) -> PyResult<PyCanvas> {
     Ok(PyCanvas { name: name.to_owned(), canvas })
 }
 
+/// A picture ready for cameras: it and its successive halvings. `shoot` is what a camera at (x, y) (the picture
+/// point at the output's top-left), zoom (output pixels per picture pixel, any positive number) and an output size
+/// sees: area-weighted in linear light, transparent outside the picture.
+#[pyclass(name = "Pyramid", module = "trivideo._video")]
+struct PyPyramid {
+    pyramid: video_render::camera::Pyramid,
+}
+
+#[pymethods]
+impl PyPyramid {
+    #[new]
+    fn new(py: Python<'_>, width: u32, height: u32, rgba: &[u8]) -> PyResult<PyPyramid> {
+        if rgba.len() != width as usize * height as usize * 4 {
+            return Err(err(format!("{} bytes are not {width} x {height} RGBA", rgba.len())));
+        }
+        let image = video_render::Image { width, height, rgba: rgba.to_vec() };
+        Ok(PyPyramid { pyramid: py.detach(|| video_render::camera::Pyramid::new(image)) })
+    }
+
+    fn shoot<'py>(
+        &self,
+        py: Python<'py>,
+        x: f64,
+        y: f64,
+        zoom: f64,
+        width: u32,
+        height: u32,
+    ) -> PyResult<Bound<'py, PyBytes>> {
+        let camera = video_render::camera::Camera { x, y, zoom, width, height };
+        let image = py.detach(|| camera.shoot(&self.pyramid)).map_err(anyhow_err)?;
+        Ok(PyBytes::new(py, &image.rgba))
+    }
+}
+
 #[pymodule]
 mod _video {
     #[pymodule_export]
-    use super::{PyCanvas, assets_dir, canvas, render};
+    use super::{PyCanvas, PyPyramid, assets_dir, canvas, render};
 
     #[pymodule_init]
     fn init(m: &pyo3::Bound<'_, pyo3::types::PyModule>) -> pyo3::PyResult<()> {

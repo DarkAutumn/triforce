@@ -18,8 +18,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'py'))
 
 import trivideo  # noqa: E402
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QColor, QImage, QPainter, QPixmap  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QColor, QImage, QPainter  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMainWindow, QWidget  # noqa: E402
 
 FIT_MARGIN = 12         # pixels around the render when fitted
@@ -33,7 +33,8 @@ CHECKER_COLORS = (QColor('#202020'), QColor('#2a2a2a'))
 
 class RenderView(QWidget):
     """One render as a zoomable, pannable picture: a scale (screen px per render px) and the screen position of the
-    render's top-left corner. Only the visible part of the render is drawn, nearest-neighbour."""
+    render's top-left corner. The view is a camera: each paint shoots the visible part through trivideo's resampler
+    (area-weighted, sharp when zoomed in, averaged when zoomed out), at the screen's physical pixels."""
 
     def __init__(self, render: trivideo.Render, on_hover):
         super().__init__()
@@ -41,9 +42,7 @@ class RenderView(QWidget):
         self.setMouseTracking(True)
         self.setMinimumSize(400, 300)
         self.render_ = render
-        self._rgba = render.rgba        # QImage borrows the bytes
-        image = QImage(self._rgba, render.width, render.height, render.width * 4, QImage.Format.Format_RGBA8888)
-        self.pixmap = QPixmap.fromImage(image)
+        self.pyramid = trivideo.Pyramid(render)
         self.on_hover = on_hover
         self.scale = 1.0
         self.origin = QPointF(0, 0)
@@ -92,17 +91,14 @@ class RenderView(QWidget):
         for y in range(0, self.height(), CHECKER):
             for x in range(0, self.width(), CHECKER):
                 painter.fillRect(x, y, CHECKER, CHECKER, CHECKER_COLORS[(x // CHECKER + y // CHECKER) % 2])
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
-        # The visible part of the render, widened to whole render pixels.
-        left = max(0, int(-self.origin.x() // self.scale))
-        top = max(0, int(-self.origin.y() // self.scale))
-        right = min(self.render_.width, int((self.width() - self.origin.x()) // self.scale) + 1)
-        bottom = min(self.render_.height, int((self.height() - self.origin.y()) // self.scale) + 1)
-        if right > left and bottom > top:
-            source = QRectF(left, top, right - left, bottom - top)
-            target = QRectF(self.origin.x() + left * self.scale, self.origin.y() + top * self.scale,
-                            (right - left) * self.scale, (bottom - top) * self.scale)
-            painter.drawPixmap(target, self.pixmap, source)
+        ratio = self.devicePixelRatioF()
+        width, height = round(self.width() * ratio), round(self.height() * ratio)
+        if width > 0 and height > 0:
+            rgba = self.pyramid.shoot(-self.origin.x() / self.scale, -self.origin.y() / self.scale,
+                                      self.scale * ratio, width, height)
+            image = QImage(rgba, width, height, width * 4, QImage.Format.Format_RGBA8888)
+            image.setDevicePixelRatio(ratio)
+            painter.drawImage(QPointF(0, 0), image)
         painter.end()
 
     def resizeEvent(self, _event):

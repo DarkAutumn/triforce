@@ -8,7 +8,7 @@ from pathlib import Path
 from trivideo import _video
 from trivideo._video import CANVAS_NAMES, RENDER_NAMES
 
-__all__ = ["CANVAS_NAMES", "RENDER_NAMES", "Canvas", "Render", "assets_dir", "canvas", "render"]
+__all__ = ["CANVAS_NAMES", "RENDER_NAMES", "Canvas", "Pyramid", "Render", "assets_dir", "canvas", "render"]
 
 
 @dataclass(frozen=True)
@@ -75,3 +75,17 @@ def canvas(name: str, lit: bool = True) -> Canvas:
 def assets_dir() -> Path:
     """Where renders and composed canvases are kept: $TRIVIDEO_ASSETS, else the checkout's video/assets."""
     return Path(_video.assets_dir())
+
+
+class Pyramid:
+    """A render ready for cameras. `shoot(x, y, zoom, width, height)`: RGBA bytes of what a camera sees with the
+    render point (x, y) at its top-left corner, `zoom` output pixels per render pixel (any positive number), each
+    output pixel the area-weighted average of the render pixels it covers (linear light; exact nearest-neighbour at a
+    whole-number zoom on whole pixels); transparent outside the render."""
+
+    def __init__(self, render: Render):
+        self.render = render
+        self._inner = _video.Pyramid(render.width, render.height, render.rgba)
+
+    def shoot(self, x: float, y: float, zoom: float, width: int, height: int) -> bytes:
+        return self._inner.shoot(x, y, zoom, width, height)

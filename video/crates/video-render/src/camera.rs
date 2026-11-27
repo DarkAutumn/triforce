@@ -1,0 +1,314 @@
+//! Cameras (`video/DESIGN.md` "The model"): a rectangular view into a picture at any position and any zoom,
+//! fractional included. Each output pixel is the area-weighted average of the picture pixels it covers, in linear
+//! light with premultiplied alpha:
+//!
+//! - zoomed out, every covered pixel counts (no shimmer, no moiré, thin lines fade instead of blinking);
+//! - zoomed in by a fraction, NES pixels stay sharp blocks of even size, only the one output pixel on a boundary
+//!   mixing its two neighbours;
+//! - at a whole-number zoom on whole-pixel positions, it is exactly nearest-neighbour.
+//!
+//! Zoomed out, it samples a [`Pyramid`] level (each a 2 x 2 average of the one below) on which the footprint of an
+//! output pixel is 1 to 2 pixels wide, so a frame costs at most 3 x 3 reads a pixel whatever the zoom.
+
+use crate::Image;
+use anyhow::ensure;
+use std::sync::LazyLock;
+
+/// sRGB byte to linear light.
+static TO_LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
+    std::array::from_fn(|i| {
+        let c = i as f32 / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    })
+});
+
+/// Steps of the linear-to-sRGB table.
+const ENCODE_STEPS: usize = 65536;
+
+/// Linear light (quantized to 1/65535) to the nearest sRGB byte; exact on every value of [`TO_LINEAR`].
+static TO_SRGB: LazyLock<Vec<u8>> = LazyLock::new(|| {
+    let lin = &*TO_LINEAR;
+    let mut out = vec![0u8; ENCODE_STEPS];
+    let mut c = 0usize;
+    for (i, slot) in out.iter_mut().enumerate() {
+        let v = i as f32 / (ENCODE_STEPS - 1) as f32;
+        while c < 255 && (lin[c + 1] - v).abs() <= (lin[c] - v).abs() {
+            c += 1;
+        }
+        *slot = c as u8;
+    }
+    out
+});
+
+fn encode(linear: f32) -> u8 {
+    TO_SRGB[(linear.clamp(0.0, 1.0) * (ENCODE_STEPS - 1) as f32).round() as usize]
+}
+
+/// A picture and its successive halvings: level `n` has one pixel per `2^n x 2^n` pixels of level 0.
+pub struct Pyramid {
+    levels: Vec<Image>,
+}
+
+impl Pyramid {
+    pub fn new(image: Image) -> Pyramid {
+        let mut levels = vec![image];
+        loop {
+            let last = levels.last().expect("level 0");
+            if last.width <= 1 && last.height <= 1 {
+                break;
+            }
+            let next = halve(last);
+            levels.push(next);
+        }
+        Pyramid { levels }
+    }
+
+    pub fn width(&self) -> u32 {
+        self.levels[0].width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.levels[0].height
+    }
+
+    pub fn level(&self, n: usize) -> &Image {
+        &self.levels[n]
+    }
+}
+
+/// One level up: each pixel the average of the 2 x 2 below it (a pixel past the edge counts as transparent).
+fn halve(src: &Image) -> Image {
+    let (w, h) = (src.width.div_ceil(2), src.height.div_ceil(2));
+    let mut out = Image::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            let mut acc = Accumulator::default();
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let (sx, sy) = (2 * x + dx, 2 * y + dy);
+                if sx < src.width && sy < src.height {
+                    acc.add(src.pixel(sx, sy), 0.25);
+                } else {
+                    acc.area += 0.25;
+                }
+            }
+            let i = (y as usize * w as usize + x as usize) * 4;
+            out.rgba[i..i + 4].copy_from_slice(&acc.finish());
+        }
+    }
+    out
+}
+
+/// A weighted sum of straight-alpha sRGB pixels, in premultiplied linear light.
+#[derive(Default)]
+struct Accumulator {
+    color: [f32; 3],
+    alpha: f32,
+    area: f32,
+}
+
+impl Accumulator {
+    #[inline]
+    fn add(&mut self, px: [u8; 4], weight: f32) {
+        self.area += weight;
+        if px[3] == 0 {
+            return;
+        }
+        let a = weight * f32::from(px[3]) / 255.0;
+        let lin = &*TO_LINEAR;
+        for c in 0..3 {
+            self.color[c] += a * lin[usize::from(px[c])];
+        }
+        self.alpha += a;
+    }
+
+    #[inline]
+    fn finish(&self) -> [u8; 4] {
+        if self.alpha <= 0.0 || self.area <= 0.0 {
+            return [0; 4];
+        }
+        let a = (self.alpha / self.area * 255.0).round().clamp(0.0, 255.0) as u8;
+        if a == 0 {
+            return [0; 4];
+        }
+        let inv = 1.0 / self.alpha;
+        [encode(self.color[0] * inv), encode(self.color[1] * inv), encode(self.color[2] * inv), a]
+    }
+}
+
+/// A camera: the picture point at the output's top-left corner, the zoom (output pixels per picture pixel) and the
+/// output size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    pub x: f64,
+    pub y: f64,
+    pub zoom: f64,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The source pixels one output column (or row) covers on a level, with the length of each inside the footprint.
+fn taps(start: f64, footprint: f64, size: u32) -> Vec<(u32, f32)> {
+    let end = start + footprint;
+    let mut out = Vec::with_capacity(3);
+    let mut i = start.floor();
+    while i < end {
+        let covered = (end.min(i + 1.0) - start.max(i)) as f32;
+        if covered > 0.0 {
+            // A tap past the picture still counts as area: transparent.
+            out.push((if i >= 0.0 && i < f64::from(size) { i as u32 } else { u32::MAX }, covered));
+        }
+        i += 1.0;
+    }
+    out
+}
+
+impl Camera {
+    /// What the camera sees of the picture; transparent outside it.
+    pub fn shoot(&self, pyramid: &Pyramid) -> anyhow::Result<Image> {
+        ensure!(self.zoom.is_finite() && self.zoom > 0.0, "camera zoom {} is not a positive number", self.zoom);
+        ensure!(self.x.is_finite() && self.y.is_finite(), "camera position ({}, {}) is not finite", self.x, self.y);
+        let footprint = 1.0 / self.zoom; // picture pixels per output pixel
+        let level = if footprint > 1.0 { (footprint.log2().floor() as usize).min(pyramid.levels.len() - 1) } else { 0 };
+        let scale = f64::from(1u32 << level);
+        let src = &pyramid.levels[level];
+        let step = footprint / scale;
+        let columns: Vec<Vec<(u32, f32)>> =
+            (0..self.width).map(|ox| taps((self.x + f64::from(ox) * footprint) / scale, step, src.width)).collect();
+        let mut out = Image::new(self.width, self.height);
+        let row_bytes = self.width as usize * 4;
+        if row_bytes == 0 {
+            return Ok(out);
+        }
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(16);
+        let rows_per = (self.height as usize).div_ceil(threads).max(1);
+        std::thread::scope(|scope| {
+            for (chunk, block) in out.rgba.chunks_mut(rows_per * row_bytes).enumerate() {
+                let columns = &columns;
+                scope.spawn(move || {
+                    for (r, line) in block.chunks_mut(row_bytes).enumerate() {
+                        let oy = (chunk * rows_per + r) as f64;
+                        let rows = taps((self.y + oy * footprint) / scale, step, src.height);
+                        for (px, cols) in line.as_chunks_mut::<4>().0.iter_mut().zip(columns) {
+                            let mut acc = Accumulator::default();
+                            for &(sy, wy) in &rows {
+                                for &(sx, wx) in cols {
+                                    if sx == u32::MAX || sy == u32::MAX {
+                                        acc.area += wx * wy;
+                                    } else {
+                                        acc.add(src.pixel(sx, sy), wx * wy);
+                                    }
+                                }
+                            }
+                            *px = acc.finish();
+                        }
+                    }
+                });
+            }
+        });
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A picture of distinct opaque colours with some transparent and half-transparent pixels.
+    fn picture(w: u32, h: u32) -> Image {
+        let mut image = Image::new(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                let i = ((y * w + x) * 4) as usize;
+                let a = match (x + 3 * y) % 7 {
+                    0 => 0,
+                    1 => 128,
+                    _ => 255,
+                };
+                image.rgba[i..i + 4].copy_from_slice(&[(x * 37 % 256) as u8, (y * 91 % 256) as u8, ((x ^ y) * 13) as u8, a]);
+            }
+        }
+        image
+    }
+
+    #[test]
+    fn the_srgb_round_trip_is_exact() {
+        for c in 0..=255u8 {
+            assert_eq!(encode(TO_LINEAR[usize::from(c)]), c);
+        }
+    }
+
+    #[test]
+    fn whole_number_zoom_is_nearest_neighbour() {
+        let image = picture(23, 17);
+        let pyramid = Pyramid::new(image.clone());
+        for zoom in [1u32, 2, 3, 5] {
+            for (x0, y0) in [(0i32, 0i32), (3, 2), (-4, -1)] {
+                let camera =
+                    Camera { x: f64::from(x0), y: f64::from(y0), zoom: f64::from(zoom), width: 61, height: 40 };
+                let shot = camera.shoot(&pyramid).unwrap();
+                for oy in 0..shot.height {
+                    for ox in 0..shot.width {
+                        let (sx, sy) = (x0 + (ox / zoom) as i32, y0 + (oy / zoom) as i32);
+                        let want = if (0..23).contains(&sx) && (0..17).contains(&sy) {
+                            let p = image.pixel(sx as u32, sy as u32);
+                            if p[3] == 0 { [0; 4] } else { p }
+                        } else {
+                            [0; 4]
+                        };
+                        assert_eq!(shot.pixel(ox, oy), want, "zoom {zoom} at ({x0}, {y0}), output ({ox}, {oy})");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn zooming_out_averages_in_linear_light() {
+        // A black and white checkerboard seen at half size is the linear mid-grey, sRGB 188, not 128.
+        let mut image = Image::new(8, 8);
+        for y in 0..8 {
+            for x in 0..8 {
+                let v = if (x + y) % 2 == 0 { 255 } else { 0 };
+                let i = ((y * 8 + x) * 4) as usize;
+                image.rgba[i..i + 4].copy_from_slice(&[v, v, v, 255]);
+            }
+        }
+        let pyramid = Pyramid::new(image);
+        for zoom in [0.5, 0.25, 0.3, 0.125] {
+            let shot = Camera { x: 0.0, y: 0.0, zoom, width: 1, height: 1 }.shoot(&pyramid).unwrap();
+            assert_eq!(shot.pixel(0, 0), [188, 188, 188, 255], "zoom {zoom}");
+        }
+    }
+
+    #[test]
+    fn fractional_zoom_keeps_pixels_sharp() {
+        // At 2.5x every output pixel inside one source pixel is exactly it; one on a boundary mixes two.
+        let image = picture(10, 4);
+        let pyramid = Pyramid::new(image.clone());
+        let shot = Camera { x: 0.0, y: 0.0, zoom: 2.5, width: 25, height: 10 }.shoot(&pyramid).unwrap();
+        let mut mixed = 0;
+        for oy in 0..10 {
+            for ox in 0..25 {
+                let (x0, x1) = (f64::from(ox) / 2.5, f64::from(ox + 1) / 2.5);
+                let (y0, y1) = (f64::from(oy) / 2.5, f64::from(oy + 1) / 2.5);
+                if x0.floor() == (x1 - 1e-9).floor() && y0.floor() == (y1 - 1e-9).floor() {
+                    let p = image.pixel(x0 as u32, y0 as u32);
+                    assert_eq!(shot.pixel(ox, oy), if p[3] == 0 { [0; 4] } else { p }, "output ({ox}, {oy})");
+                } else {
+                    mixed += 1;
+                }
+            }
+        }
+        // 10 source columns over 25 outputs: 5 boundary columns; 4 rows over 10: 2 boundary rows.
+        assert_eq!(mixed, 5 * 10 + 2 * 25 - 5 * 2);
+    }
+
+    #[test]
+    fn half_covered_edges_are_half_transparent() {
+        let mut image = Image::new(2, 2);
+        image.rgba.chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&[255, 0, 0, 255]));
+        let pyramid = Pyramid::new(image);
+        let shot = Camera { x: -0.5, y: 0.0, zoom: 1.0, width: 1, height: 1 }.shoot(&pyramid).unwrap();
+        assert_eq!(shot.pixel(0, 0), [255, 0, 0, 128]);
+    }
+}

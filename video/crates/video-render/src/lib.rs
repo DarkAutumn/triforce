@@ -5,6 +5,7 @@
 //! canvas ([`canvas`]) places renders and canvases; [`assets`] keeps renders and composed canvases on disk.
 
 pub mod assets;
+pub mod camera;
 pub mod canvas;
 
 use anyhow::{Context, bail};
