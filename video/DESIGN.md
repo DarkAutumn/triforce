@@ -73,8 +73,13 @@ flowchart LR
 - **Time is counted in frames, 60 to the second**, everywhere in the spec: one NES frame is one screen frame (the
   NES's 60.0988 played at 60, 0.16% slow; the game audio resampled to match). A time may be written in seconds
   (`2.5s`); the spec converts it to frames (150) and frames are what everything downstream sees.
-- **Scaling** is nearest-neighbour by whole numbers only for now (a fractional scale is refused); fractional scaling is
-  built when a shot needs it.
+- **Scaling** (the owner, Nov 27, after zooming the viewer far out: nearest-neighbour shimmered and lost lines):
+  **cameras zoom by any amount**, canvas items by whole numbers only (a fractional item scale waits for a shot that
+  needs it). A camera's output pixel is the area-weighted average of the picture pixels it covers, in linear light
+  with premultiplied alpha (`camera::Camera::shoot` over a `camera::Pyramid` of 2 x 2 halvings): zoomed out it
+  averages (no shimmer or moiré, thin lines fade instead of blinking), zoomed in by a fraction NES pixels stay sharp
+  blocks with one mixed pixel at a boundary, and a whole-number zoom on whole pixels is exactly nearest-neighbour
+  (tested). The viewer's window is a camera and draws through it (a 1600 x 900 shot in about 17 ms).
 
 ## Phases (the owner, Nov 27; a checkpoint with him after each)
 
