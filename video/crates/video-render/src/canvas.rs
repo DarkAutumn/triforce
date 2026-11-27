@@ -1,18 +1,76 @@
-//! Canvases (`video/DESIGN.md` "The model"): N renders and/or canvases, each placed with x, y, a whole-number scale
-//! and z, and each with a dim (fade toward a colour) and a transparency, both in [0, 1]. Composing draws the items
-//! lowest z first (equal z in the order added), nearest-neighbour, straight-alpha "over"; what lies outside the
-//! canvas is clipped. A canvas holds its children by value (`Arc`), so it can never contain itself.
+//! Canvases (`video/DESIGN.md` "The model"): N renders, animations and/or canvases, each placed with x, y, a
+//! whole-number scale and z, each visible or not and with a dim (fade toward a colour) and a transparency, both in
+//! [0, 1]. Composing at a frame draws the visible items lowest z first (equal z in the order added),
+//! nearest-neighbour, straight-alpha "over"; what lies outside the canvas is clipped. A canvas holds its children by
+//! value (`Arc`), so it can never contain itself.
 
 use crate::{Image, Render, RoomPlacement};
 use anyhow::{bail, ensure};
 use std::sync::Arc;
 
+/// One picture of an animation and how many frames (1/60 s) it shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AnimationFrame {
+    pub duration: u32,
+    pub render: Render,
+}
+
+/// A render that changes over time: its frames, looped. Every frame has the same size.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Animation {
+    pub frames: Vec<AnimationFrame>,
+}
+
+impl Animation {
+    /// The loop's length in frames.
+    pub fn period(&self) -> u64 {
+        self.frames.iter().map(|f| u64::from(f.duration)).sum()
+    }
+
+    /// The picture at frame `t` (looped).
+    pub fn at(&self, t: u64) -> &Render {
+        let period = self.period().max(1);
+        let mut left = t % period;
+        for frame in &self.frames {
+            if left < u64::from(frame.duration) {
+                return &frame.render;
+            }
+            left -= u64::from(frame.duration);
+        }
+        &self.frames.last().expect("an animation has frames").render
+    }
+}
+
 /// What an item draws.
 #[derive(Clone, Debug)]
 pub enum Content {
-    /// A render, with the key of its durable artifact (`assets::render_key`).
+    /// A render, with the key of its durable artifact (`assets::Assets::render_key`).
     Render { key: String, render: Arc<Render> },
+    /// An animation, with the key of its durable artifact.
+    Animation { key: String, animation: Arc<Animation> },
     Canvas(Arc<Canvas>),
+}
+
+impl Content {
+    /// Width and height in its own pixels.
+    pub fn size(&self) -> (u32, u32) {
+        match self {
+            Content::Render { render, .. } => (render.image.width, render.image.height),
+            Content::Animation { animation, .. } => {
+                animation.frames.first().map_or((0, 0), |f| (f.render.image.width, f.render.image.height))
+            }
+            Content::Canvas(canvas) => (canvas.width, canvas.height),
+        }
+    }
+
+    /// Whether it changes with the frame.
+    pub fn is_animated(&self) -> bool {
+        match self {
+            Content::Render { .. } => false,
+            Content::Animation { animation, .. } => animation.frames.len() > 1,
+            Content::Canvas(canvas) => canvas.is_animated(),
+        }
+    }
 }
 
 /// One thing on a canvas.
@@ -27,6 +85,8 @@ pub struct Item {
     /// Whole-number nearest-neighbour scale, 1 or more.
     pub scale: u32,
     pub z: i32,
+    /// Drawn at all (a layer switched off is not drawn and its rooms are not listed).
+    pub visible: bool,
     /// 0 drawn as it is, 1 all `dim_color`.
     pub dim: f32,
     pub dim_color: [u8; 3],
@@ -35,9 +95,20 @@ pub struct Item {
 }
 
 impl Item {
-    /// A content at (x, y), scale 1, z 0, no dim, no transparency.
+    /// A content at (x, y), scale 1, z 0, visible, no dim, no transparency.
     pub fn new(name: impl Into<String>, content: Content, x: i32, y: i32) -> Item {
-        Item { name: name.into(), content, x, y, scale: 1, z: 0, dim: 0.0, dim_color: [0, 0, 0], transparency: 0.0 }
+        Item {
+            name: name.into(),
+            content,
+            x,
+            y,
+            scale: 1,
+            z: 0,
+            visible: true,
+            dim: 0.0,
+            dim_color: [0, 0, 0],
+            transparency: 0.0,
+        }
     }
 
     /// Refuses a scale below 1 and a dim or transparency outside [0, 1].
@@ -75,37 +146,98 @@ impl Canvas {
         Ok(())
     }
 
-    pub fn item_mut(&mut self, name: &str) -> anyhow::Result<&mut Item> {
+    /// The item at `path`: an item's name, or names through nested canvases joined by `/` (`dungeon5/enemies`).
+    /// A nested canvas shared with another holder is copied first (`Arc::make_mut`).
+    pub fn item_mut(&mut self, path: &str) -> anyhow::Result<&mut Item> {
+        let (name, rest) = match path.split_once('/') {
+            Some((name, rest)) => (name, Some(rest)),
+            None => (path, None),
+        };
         let names: Vec<String> = self.items.iter().map(|i| i.name.clone()).collect();
-        match self.items.iter_mut().find(|i| i.name == name) {
-            Some(item) => Ok(item),
-            None => bail!("the canvas has no item {name}; it has: {}", names.join(", ")),
+        let Some(item) = self.items.iter_mut().find(|i| i.name == name) else {
+            bail!("the canvas has no item {name}; it has: {}", names.join(", "));
+        };
+        let Some(rest) = rest else { return Ok(item) };
+        match &mut item.content {
+            Content::Canvas(child) => Arc::make_mut(child).item_mut(rest),
+            _ => bail!("item {name} is not a canvas, so {path} names nothing"),
         }
     }
 
-    /// Everything but `name` dimmed by `dim` and made `transparency` see-through; `name` drawn as it is.
-    pub fn focus(&mut self, name: &str, dim: f32, transparency: f32) -> anyhow::Result<()> {
-        self.item_mut(name)?;
+    /// Everything but the items at `paths` (and the canvases on the way to them) dimmed by `dim` and made
+    /// `transparency` see-through; the items at `paths` drawn as they are. At each canvas on the way, the items off
+    /// every path get the look.
+    pub fn focus(&mut self, paths: &[&str], dim: f32, transparency: f32) -> anyhow::Result<()> {
+        ensure!(!paths.is_empty(), "focus on nothing");
+        for path in paths {
+            self.item_mut(path)?;
+        }
         for item in &mut self.items {
-            let other = item.name != name;
-            item.dim = if other { dim } else { 0.0 };
-            item.transparency = if other { transparency } else { 0.0 };
+            let below: Vec<&str> = paths
+                .iter()
+                .filter_map(|p| match p.split_once('/') {
+                    Some((name, rest)) if name == item.name => Some(rest),
+                    _ => None,
+                })
+                .collect();
+            let on_path = paths.iter().any(|p| p.split('/').next() == Some(item.name.as_str()));
+            let target = paths.iter().any(|p| *p == item.name);
+            item.dim = if on_path { 0.0 } else { dim };
+            item.transparency = if on_path { 0.0 } else { transparency };
+            if on_path
+                && !target
+                && !below.is_empty()
+                && let Content::Canvas(child) = &mut item.content
+            {
+                Arc::make_mut(child).focus(&below, dim, transparency)?;
+            }
             item.check()?;
         }
         Ok(())
     }
 
-    /// The canvas drawn: its picture and every room of its renders where it lands (rooms of items scaled or placed
-    /// partly outside the canvas included as they fall).
-    pub fn compose(&self) -> anyhow::Result<Render> {
+    /// Whether any visible item changes with the frame.
+    pub fn is_animated(&self) -> bool {
+        self.items.iter().any(|i| i.visible && i.content.is_animated())
+    }
+
+    /// Every room of the visible renders, where it lands on this canvas (as `compose(0)` lists them, without drawing).
+    pub fn compose_rooms(&self) -> Vec<RoomPlacement> {
+        let mut order: Vec<&Item> = self.items.iter().filter(|i| i.visible).collect();
+        order.sort_by_key(|i| i.z);
+        let mut out = Vec::new();
+        for item in order {
+            let rooms = match &item.content {
+                Content::Render { render, .. } => render.rooms.clone(),
+                Content::Animation { animation, .. } => animation.at(0).rooms.clone(),
+                Content::Canvas(canvas) => canvas.compose_rooms(),
+            };
+            for room in rooms {
+                let (x, y) = (item.x + (room.x * item.scale) as i32, item.y + (room.y * item.scale) as i32);
+                if x >= 0 && y >= 0 {
+                    out.push(RoomPlacement { x: x as u32, y: y as u32, ..room });
+                }
+            }
+        }
+        out
+    }
+
+    /// The canvas drawn at frame `t`: its picture and every room of its visible renders where it lands (rooms of
+    /// items scaled or placed partly outside the canvas included as they fall).
+    pub fn compose(&self, t: u64) -> anyhow::Result<Render> {
         let mut out = Render { image: Image::new(self.width, self.height), rooms: Vec::new() };
-        let mut order: Vec<&Item> = self.items.iter().collect();
+        let mut order: Vec<&Item> = self.items.iter().filter(|i| i.visible).collect();
         order.sort_by_key(|i| i.z); // stable: equal z in the order added
         for item in order {
             item.check()?;
-            let child = match &item.content {
-                Content::Render { render, .. } => render.clone(),
-                Content::Canvas(canvas) => Arc::new(canvas.compose()?),
+            let composed;
+            let child: &Render = match &item.content {
+                Content::Render { render, .. } => render,
+                Content::Animation { animation, .. } => animation.at(t),
+                Content::Canvas(canvas) => {
+                    composed = canvas.compose(t)?;
+                    &composed
+                }
             };
             draw(&mut out.image, &child.image, item);
             for room in &child.rooms {
@@ -153,7 +285,7 @@ fn draw(dst: &mut Image, src: &Image, item: &Item) {
 }
 
 /// Straight-alpha "over": exact for an opaque or invisible source.
-fn over(dst: &mut [u8], src: [u8; 4]) {
+pub(crate) fn over(dst: &mut [u8], src: [u8; 4]) {
     let sa = u32::from(src[3]);
     if sa == 0 {
         return;
@@ -192,7 +324,7 @@ mod tests {
         top.z = 1;
         canvas.add(top).unwrap();
         canvas.add(item("bottom", solid(4, 2, [200, 0, 0, 255]), 0, 0)).unwrap();
-        let image = canvas.compose().unwrap().image;
+        let image = canvas.compose(0).unwrap().image;
         assert_eq!(image.pixel(0, 0), [200, 0, 0, 255]);
         assert_eq!(image.pixel(1, 1), [10, 20, 30, 255]);
         assert_eq!(image.pixel(2, 0), [10, 20, 30, 255]);
@@ -204,16 +336,16 @@ mod tests {
         let mut canvas = Canvas::new(2, 1);
         canvas.add(item("a", solid(1, 1, [100, 100, 100, 255]), 0, 0)).unwrap();
         canvas.add(item("b", solid(1, 1, [100, 100, 100, 255]), 1, 0)).unwrap();
-        canvas.focus("b", 0.5, 0.0).unwrap();
-        let image = canvas.compose().unwrap().image;
+        canvas.focus(&["b"], 0.5, 0.0).unwrap();
+        let image = canvas.compose(0).unwrap().image;
         assert_eq!(image.pixel(0, 0), [50, 50, 50, 255]);
         assert_eq!(image.pixel(1, 0), [100, 100, 100, 255]);
-        canvas.focus("b", 0.0, 1.0).unwrap();
-        assert_eq!(canvas.compose().unwrap().image.pixel(0, 0), [0, 0, 0, 0]);
-        canvas.focus("b", 0.0, 0.5).unwrap();
-        assert_eq!(canvas.compose().unwrap().image.pixel(0, 0), [100, 100, 100, 128]);
-        assert!(canvas.focus("c", 0.5, 0.0).is_err());
-        assert!(canvas.focus("b", 1.5, 0.0).is_err());
+        canvas.focus(&["b"], 0.0, 1.0).unwrap();
+        assert_eq!(canvas.compose(0).unwrap().image.pixel(0, 0), [0, 0, 0, 0]);
+        canvas.focus(&["b"], 0.0, 0.5).unwrap();
+        assert_eq!(canvas.compose(0).unwrap().image.pixel(0, 0), [100, 100, 100, 128]);
+        assert!(canvas.focus(&["c"], 0.5, 0.0).is_err());
+        assert!(canvas.focus(&["b"], 1.5, 0.0).is_err());
     }
 
     #[test]

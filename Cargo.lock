@@ -1656,6 +1656,7 @@ dependencies = [
  "pyo3",
  "video-render",
  "zcore",
+ "zelda",
 ]
 
 [[package]]

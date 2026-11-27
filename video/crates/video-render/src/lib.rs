@@ -1,12 +1,15 @@
 //! The video's renders, canvases and their durable artifacts (`video/DESIGN.md` "The model"). A render is a picture
 //! in NES pixels, of any shape, transparent wherever it draws nothing: `overworld` (16 x 8 rooms), `dungeons` (the
 //! first quest's levels 1-6 and 7-9 as two 16 x 8 grids side by side), `dungeon1`-`dungeon9` (one level's rooms,
-//! its bounding box transparent outside them), the two tile sheets; drawn from the ROM by `zelda::graphics`. A
-//! canvas ([`canvas`]) places renders and canvases; [`assets`] keeps renders and composed canvases on disk.
+//! its bounding box transparent outside them), `room-L-RR` (one room), the two tile sheets; drawn from the ROM by
+//! `zelda::graphics`. [`enemies`] draws a room's monsters as animations; a canvas ([`canvas`]) places renders,
+//! animations and canvases; a camera ([`camera`]) and a scene ([`scene`]) look at them; [`assets`] keeps them on disk.
 
 pub mod assets;
 pub mod camera;
 pub mod canvas;
+pub mod enemies;
+pub mod scene;
 
 use anyhow::{Context, bail};
 use zcore::machine::PALETTE;
@@ -86,12 +89,32 @@ pub const RENDER_NAMES: [&str; 13] = [
 
 /// Whether a render draws dark rooms, so that `lit` changes it.
 pub fn uses_lit(name: &str) -> bool {
-    name == "dungeons" || dungeon_level(name).is_some()
+    name == "dungeons" || dungeon_level(name).is_some() || parse_room_name(name).is_some_and(|(level, _)| level > 0)
 }
 
 /// The level of a `dungeonN` render name.
 pub fn dungeon_level(name: &str) -> Option<u8> {
     name.strip_prefix("dungeon").and_then(|n| n.parse().ok()).filter(|n| (1..=9).contains(n))
+}
+
+/// The render name of one room: `room-<level>-<room in hex>` (`room-0-77`, `room-5-05`).
+pub fn room_name(level: u8, room: u8) -> String {
+    format!("room-{level}-{room:02x}")
+}
+
+/// The level and room of a [`room_name`].
+pub fn parse_room_name(name: &str) -> Option<(u8, u8)> {
+    let (level, room) = name.strip_prefix("room-")?.split_once('-')?;
+    let level: u8 = level.parse().ok().filter(|l| *l <= 9)?;
+    let room = u8::from_str_radix(room, 16).ok().filter(|r| *r < 0x80)?;
+    (room_name(level, room) == name).then_some((level, room))
+}
+
+/// One room, 256 x 176, pristine (doors closed, secrets unfound), dark rooms lit or not.
+pub fn room(prg: &[u8], level: u8, room: u8, lit: bool) -> Render {
+    let mut render = Render { image: Image::new(ROOM_W, ROOM_H), rooms: Vec::new() };
+    draw_room(&mut render, prg, &background_patterns(prg, level == 0), level, room, (0, 0), lit);
+    render
 }
 
 /// A grid of 16 x 8 rooms is this wide and high.
@@ -121,7 +144,7 @@ pub fn overworld(prg: &[u8]) -> Render {
 }
 
 /// Where a dungeon sits in the `dungeons` render: left grid for levels 1-6, right grid for 7-9.
-fn dungeons_grid_x(level: u8) -> u32 {
+pub fn dungeons_grid_x(level: u8) -> u32 {
     if level <= 6 { 0 } else { GRID_W }
 }
 
@@ -139,7 +162,8 @@ pub fn dungeons(prg: &[u8], lit: bool) -> anyhow::Result<Render> {
     Ok(render)
 }
 
-fn level_rooms(prg: &[u8], level: u8) -> anyhow::Result<Vec<u8>> {
+/// A level's rooms (`zelda::graphics::level_rooms`); the overworld's 128.
+pub fn level_rooms(prg: &[u8], level: u8) -> anyhow::Result<Vec<u8>> {
     let rooms = graphics::level_rooms(prg, level).map_err(anyhow::Error::msg)?;
     if rooms.is_empty() {
         bail!("level {level} has no rooms");
@@ -148,7 +172,7 @@ fn level_rooms(prg: &[u8], level: u8) -> anyhow::Result<Vec<u8>> {
 }
 
 /// The top-left room column and row of a level's rooms.
-fn dungeon_corner(rooms: &[u8]) -> (u8, u8) {
+pub fn dungeon_corner(rooms: &[u8]) -> (u8, u8) {
     (rooms.iter().map(|r| r % 16).min().unwrap_or(0), rooms.iter().map(|r| r / 16).min().unwrap_or(0))
 }
 
@@ -187,16 +211,19 @@ pub fn tile_sheet(prg: &[u8], overworld: bool) -> Render {
     Render { image, rooms: Vec::new() }
 }
 
-/// A render by name ([`RENDER_NAMES`]); `lit` matters only where [`uses_lit`].
+/// A render by name ([`RENDER_NAMES`] or a [`room_name`]); `lit` matters only where [`uses_lit`].
 pub fn render(name: &str, prg: &[u8], lit: bool) -> anyhow::Result<Render> {
     if let Some(level) = dungeon_level(name) {
         return dungeon(prg, level, lit).with_context(|| format!("render {name}"));
+    }
+    if let Some((level, r)) = parse_room_name(name) {
+        return Ok(room(prg, level, r, lit));
     }
     Ok(match name {
         "overworld" => overworld(prg),
         "dungeons" => dungeons(prg, lit)?,
         "tiles-overworld" => tile_sheet(prg, true),
         "tiles-dungeon" => tile_sheet(prg, false),
-        _ => bail!("unknown render {name}; known: {}", RENDER_NAMES.join(", ")),
+        _ => bail!("unknown render {name}; known: {}, room-<level>-<room hex>", RENDER_NAMES.join(", ")),
     })
 }

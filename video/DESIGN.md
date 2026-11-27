@@ -91,12 +91,30 @@ flowchart LR
    grid places, z 0, composes byte for byte to part 1's `dungeons` (a test); dim and transparency of all but one
    (`canvas.focus("dungeon5", dim, transparency)`, Rust and Python); renders and composed canvases kept as durable
    artifacts.
-3. **Animation and enemies**: every background that animates in the game animated (checked in the running game
-   first: `zelda-asm` names none); each room's enemies as renders, still but animated (Keese flapping), at the game's
-   start positions for a chosen spawn configuration.
-4. **Rooms as canvases, fast**: the overworld a canvas of room renders, each dungeon a canvas of rooms, the dungeons
-   canvas of those; enemies as renders at a higher z, toggleable; dim all but one; everything in seconds (Rust blits,
-   CUDA allowed).
+3. **Animation and enemies** (built, not yet reviewed by the owner): no background animates in Zelda 1 play, checked
+   in the running game (`zelda` test `backgrounds_never_animate`: 213 rooms, 80 on the overworld with its water,
+   five idle seconds each, the background palette and patterns never change; the one palette change is Ganon's room
+   fading in once, a scene). Each room's monsters (`zelda::graphics::monsters::room_monsters`: the room's list,
+   `Spawn_AssignPositions`, edge walk-ins and the per-type inits, for a chosen `SpawnConfig`: how Link arrives,
+   `SpawnCycle`, `CurEdgeSpawnCell`) stand at their start, animating in place as in the game
+   (`zelda::graphics::sprites::idle_animation` over `draw_object`, from the level's sprite patterns and the room's
+   sprite palette). Proven against the emulator: every slot's type, start and facing in 1,701 room entries (7,188
+   slots, 54 types; `room_monsters`), the sprite patterns and palettes of 1,723 rooms and 764,137 object draws equal
+   to the OAM the game wrote (59 types; `room_sprites`). Approximated: facings the game draws at random (a fixed
+   default), Manhandla still (it animates by random movement), Keese and Peahat flapping at their top speed. Not
+   drawn at the start, as in the game: Leevers, Zoras, Wallmasters, Red Wizzrobes, Ganon, worm segments not out yet.
+   In video-render each monster is an animation (`enemies::room_enemies`), kept per room as a durable artifact.
+4. **Rooms as canvases, fast** (built, not yet reviewed by the owner): `room-L-RR` renders; the canvases `overworld`
+   (its 128 rooms) and `dungeonN` (its rooms in their bounding box), each with an `enemies` layer at z 1 (a canvas of
+   each room's monsters) that can be hidden; `dungeons` the canvas of the nine dungeon canvases (with every enemies
+   layer hidden it is byte for byte the `dungeons` render, as are `dungeonN` and `overworld` their renders: tests);
+   `focus(paths, dim, transparency)` at any depth (`dungeon5`, or `room-0-67` and `enemies/room-0-67` together). A
+   `scene::Scene` makes a canvas ready for cameras: what never changes is composed once into one picture (so rooms
+   join without seams at any zoom), each animation keeps a pyramid a frame, and a shot resamples those layers
+   through the camera at frame t (at a whole-number zoom it equals the composed canvas: a test). Measured: all 11
+   canvases built from nothing in 0.28 s (364 room renders and 364 rooms' monsters drawn and kept, 13 MB), from
+   their artifacts in 0.17 s; a scene in 0.2-0.5 s; a 1920 x 1080 shot of the whole overworld at any frame 17.5 ms,
+   of the dungeons zoomed 2.7x 27 ms. The viewer plays the animations at 60 frames a second.
 
 ## The outer definition (planned)
 
@@ -205,16 +223,21 @@ Building and testing (directly, not through the job queue, until the owner says 
 
 - `trivideo`: `cd video/py && VIRTUAL_ENV=$PWD/../../.venv ../../.venv/bin/maturin develop --release` (installs
   `trivideo` editable into the checkout's venv; `video-view.py` also finds it by path).
-- The viewer: `.venv/bin/python video/video-view.py NAME [--unlit] [--screenshot PATH]`, NAME a render (`overworld`,
-  `dungeons`, `dungeon1`-`dungeon9`, `tiles-overworld`, `tiles-dungeon`) or `canvas:dungeons` (with `--focus
-  dungeon5 --dim D --transparency T`).
-- From Python: `trivideo.render(name, lit=True)`; `c = trivideo.canvas('dungeons')`, `c.focus('dungeon5', dim=0.7,
-  transparency=0.3)`, `c.set('dungeon5', z=1, scale=2, dim_color=(0, 0, 64))`, `c.compose()`; `trivideo.assets_dir()`
-  (`$TRIVIDEO_ASSETS` overrides it).
-- The video suite: `cargo test --profile release-tests -p video-render`. The room decoding itself is tested in
-  zelda's suite: `cargo test --profile release-tests -p zelda --features zelda/zcore --test room_graphics` (every
-  named state that reaches a room in play: its tile map, attribute bytes, background palette and patterns against
-  RAM and the PPU, and the pixels of four rooms a level against the screen).
+- The viewer: `.venv/bin/python video/video-view.py NAME [--unlit] [--screenshot PATH] [--frame N]`, NAME a render
+  (`overworld`, `dungeons`, `dungeon1`-`dungeon9`, `room-L-RR`, `tiles-overworld`, `tiles-dungeon`) or `canvas:NAME`
+  (`overworld`, `dungeons`, `dungeonN`; with `--arrival up|down|left|right|level-start|out-of-cave`, `--spawn-cycle`,
+  `--edge-cell`, `--no-enemies`, `--focus PATH` (repeatable) `--dim D --transparency T`). Keys: space plays and
+  pauses, `.` steps a frame, `e` shows or hides the monsters.
+- From Python: `trivideo.render(name, lit=True)`; `c = trivideo.canvas('dungeons', arrival='left', spawn_cycle=3)`,
+  `c.focus('dungeon5', dim=0.7, transparency=0.3)`, `c.focus(['room-0-67', 'enemies/room-0-67'], dim=0.5)`,
+  `c.set('dungeon5/enemies', visible=False)`, `c.enemies(False)`, `c.compose(t)`, `s = c.scene()`,
+  `s.shoot(x, y, zoom, w, h, t)`; `trivideo.Scene.of_render(render)`; `trivideo.assets_dir()` (`$TRIVIDEO_ASSETS`
+  overrides it).
+- The video suite: `cargo test --profile release-tests -p video-render`. The game ports are tested in zelda's suite
+  (`--features zelda/zcore`): `--test room_graphics` (every named state that reaches a room in play: its tile map,
+  attribute bytes, background palette and patterns against RAM and the PPU, the pixels of four rooms a level
+  against the screen, and no background animating), `--test room_monsters` (the slots, starts and facings the game
+  gives a room's monsters), `--test room_sprites` (sprite patterns, palettes and every object's draw against OAM).
 
 ## Open questions
 
@@ -249,3 +272,11 @@ Building and testing (directly, not through the job queue, until the owner says 
   can't contain itself); `assets::Assets` (the durable artifacts above); the canvas `dungeons` equal to the
   `dungeons` render byte for byte, lit and unlit; `focus` tested to leave Dungeon 5 as it is and dim the rest to
   black or hide it. The canvas from nothing in 0.34 s, from its artifacts in 0.16 s (16 MB on disk).
+- **Nov 27, the camera** (the owner zoomed the viewer far out: "the pixels don't blend together properly"; "Go
+  ahead and fix this. Cameras only first (though I guess assume the viewport on video-view IS a camera for now).
+  Then go ahead and finish the phases"): area-weighted resampling in linear light over a pyramid, cameras at any
+  zoom; the viewer draws through it.
+- **Nov 27, phases 3 and 4 built** (above): `zelda::graphics::{monsters, sprites}` (ported by two agents from the
+  research in the session's spawn and sprite reports, the lead integrating), video-render `enemies`, `scene`,
+  animations in canvases, item visibility, paths and multi-path focus, room renders, the room canvases; the viewer
+  plays them.

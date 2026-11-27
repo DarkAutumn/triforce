@@ -47,6 +47,16 @@ pub fn room_tiles_by_column(prg: &[u8], level: u8, room: u8, state: RoomState) -
     map
 }
 
+/// The overworld room's tile object, the type `Room_SetUpTileObjOW` puts in object slot $0B when the room is entered
+/// fresh: the dock ($61) in rooms $3F and $55, else the layout's placeholder (`RoomTileObjType`, 0 for none).
+pub fn ow_tile_object(prg: &[u8], room: u8) -> u8 {
+    if room == 0x3F || room == 0x55 {
+        return 0x61;
+    }
+    let mut scratch = [0u8; 704];
+    lay_out_ow(prg, &level_block(prg, grid_of(0)), room, 0, &mut scratch)
+}
+
 /// `RoomLayout_LayOutRoomOW` and `RoomLayout_LayOutRoomOrCaveOW`: 16 columns of 11 squares from the room's layout.
 /// Returns the room's tile object type (`RoomTileObjType`; 0 when no placeholder was laid out).
 fn lay_out_ow(prg: &[u8], block: &LevelBlock, room: u8, flags: u8, map: &mut [u8; 704]) -> u8 {
@@ -74,7 +84,7 @@ fn lay_out_ow(prg: &[u8], block: &LevelBlock, room: u8, flags: u8, map: &mut [u8
             }
             if (0xE5..=0xEA).contains(&tile) {
                 // RoomLayout_CheckTileObj: the placeholder is the room's tile object, drawn as its real tile.
-                tile_obj = 0x62 + (tile - 0xE5);
+                tile_obj = prg[rom::OW_TILE_OBJ_TYPES + usize::from(tile - 0xE5)];
                 tile = obj_tiles[usize::from(tile - 0xE5)];
             }
             write_square_ow(prg, map, cursor, index, tile);

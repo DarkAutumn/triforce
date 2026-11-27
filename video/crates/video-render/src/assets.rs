@@ -1,31 +1,64 @@
-//! Durable artifacts (`video/DESIGN.md` "Ground rules": cached by content): every render and every composed canvas
-//! is kept on disk under the assets root (`video/assets/`, gitignored: they are drawn from the ROM) as a PNG and a
-//! JSON sidecar, named by the key of its inputs, and read back instead of drawn again.
+//! Durable artifacts (`video/DESIGN.md` "Ground rules": cached by content): every render, every room's monster
+//! animations and every composed canvas is kept on disk under the assets root (`video/assets/`, gitignored: they
+//! are drawn from the ROM) as a PNG and a JSON sidecar, named by the key of its inputs, and read back instead of
+//! drawn again.
 //!
 //! ```text
-//! <root>/renders/<name>/<key>.png    the picture (RGBA8, straight alpha)
-//! <root>/renders/<name>/<key>.json   what it is: kind, name, key, inputs, size, rooms
-//! <root>/canvases/<name>/<key>.png   the composed canvas
-//! <root>/canvases/<name>/<key>.json  its definition (every item, each render by its key) and rooms
+//! <root>/renders/<name>/<key>.png       the picture (RGBA8, straight alpha)
+//! <root>/renders/<name>/<key>.json      what it is: kind, name, key, inputs, size, rooms
+//! <root>/enemies/<room name>/<key>.png  every frame of every monster of the room, stacked top to bottom
+//! <root>/enemies/<room name>/<key>.json the monsters (slot, type, start), each one's place and frames in the strip
+//! <root>/canvases/<name>/<key>.png      a composed canvas (frame 0)
+//! <root>/canvases/<name>/<key>.json     its definition (every item, each render or animation by its key)
 //! ```
 //!
-//! A render's key hashes [`RENDERER_VERSION`], the PRG image's SHA-1, its name and `lit` (where it matters); a
-//! canvas's hashes its definition. Change what a render draws for the same inputs: bump [`RENDERER_VERSION`].
+//! A render's key hashes [`RENDERER_VERSION`], the PRG image's SHA-1, its name and `lit` (where it matters); a room's
+//! enemies' key the same with the room and the spawn configuration; a canvas's hashes its definition. Change what is
+//! drawn for the same inputs: bump [`RENDERER_VERSION`].
 
-use crate::canvas::{Canvas, Content, Item};
-use crate::{Image, Render, RoomPlacement, dungeon_origin, uses_lit};
+use crate::canvas::{Animation, AnimationFrame, Canvas, Content, Item};
+use crate::enemies::room_enemies;
+use crate::{
+    Image, ROOM_H, ROOM_W, Render, RoomPlacement, dungeon_corner, dungeon_origin, dungeons_grid_x, level_rooms,
+    room_name, uses_lit,
+};
 use anyhow::{Context, bail, ensure};
 use serde_json::{Value, json};
 use std::fs::File;
 use std::io::{BufReader, BufWriter};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use zelda::graphics::monsters::{Arrival, Monster, SpawnConfig};
 
 /// The version of what the renders draw: part of every render's key.
 pub const RENDERER_VERSION: u32 = 1;
 
 /// The canvases [`Assets::canvas`] knows.
-pub const CANVAS_NAMES: [&str; 1] = ["dungeons"];
+pub const CANVAS_NAMES: [&str; 11] = [
+    "overworld",
+    "dungeons",
+    "dungeon1",
+    "dungeon2",
+    "dungeon3",
+    "dungeon4",
+    "dungeon5",
+    "dungeon6",
+    "dungeon7",
+    "dungeon8",
+    "dungeon9",
+];
+
+/// The name of the enemies layer in every room canvas (`overworld`, `dungeonN`).
+pub const ENEMIES: &str = "enemies";
+
+/// One monster of a room, as kept: its animation, its top-left in the room and what it is.
+#[derive(Clone, Debug)]
+pub struct KeptMonster {
+    pub monster: Monster,
+    pub x: i32,
+    pub y: i32,
+    pub animation: Arc<Animation>,
+}
 
 /// The assets root over one ROM.
 pub struct Assets {
@@ -38,6 +71,16 @@ fn sha1_hex(bytes: &[u8]) -> String {
     sha1_smol::Sha1::from(bytes).digest().to_string()
 }
 
+fn config_json(config: &SpawnConfig) -> Value {
+    let arrival = match config.arrival {
+        Arrival::FromNeighbour { dir } => json!({"from_neighbour": dir}),
+        Arrival::LevelStart => json!("level_start"),
+        Arrival::OutOfCave { walked_out } => json!({"out_of_cave": walked_out}),
+        Arrival::OutOfCellar { cellar } => json!({"out_of_cellar": cellar}),
+    };
+    json!({"arrival": arrival, "spawn_cycle": config.spawn_cycle, "edge_cell": config.edge_cell})
+}
+
 impl Assets {
     /// The artifacts under `root` of renders drawn from `prg` (`zcore::Rom::prg`).
     pub fn new(root: impl Into<PathBuf>, prg: &[u8]) -> Assets {
@@ -46,6 +89,10 @@ impl Assets {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    pub fn prg(&self) -> &[u8] {
+        &self.prg
     }
 
     /// The key of a render's inputs. `lit` counts only where it changes the render.
@@ -59,7 +106,7 @@ impl Assets {
     pub fn render(&self, name: &str, lit: bool) -> anyhow::Result<(String, Arc<Render>)> {
         let key = self.render_key(name, lit);
         let base = self.root.join("renders").join(name).join(&key);
-        if let Some(render) = load(&base, &key)? {
+        if let Some((render, _)) = load(&base, &key)? {
             return Ok((key, Arc::new(render)));
         }
         let render = crate::render(name, &self.prg, lit)?;
@@ -69,17 +116,113 @@ impl Assets {
         Ok((key, Arc::new(render)))
     }
 
-    /// A canvas by name ([`CANVAS_NAMES`]). `dungeons`: 8192 x 1408, items `dungeon1`-`dungeon9` (the renders) at
-    /// their places in the `dungeons` render, z 0: composed as it is, it is pixel for pixel that render.
-    pub fn canvas(&self, name: &str, lit: bool) -> anyhow::Result<Canvas> {
+    /// The key of a room's enemies.
+    pub fn enemies_key(&self, level: u8, room: u8, config: &SpawnConfig) -> String {
+        let inputs = json!({"kind": "enemies", "version": RENDERER_VERSION, "prg_sha1": self.prg_sha1,
+                            "level": level, "room": room, "spawn": config_json(config)});
+        sha1_hex(inputs.to_string().as_bytes())
+    }
+
+    /// A room's monsters as animations, read from their artifact or drawn and kept: (key, monsters).
+    pub fn enemies(&self, level: u8, room: u8, config: &SpawnConfig) -> anyhow::Result<(String, Vec<KeptMonster>)> {
+        let key = self.enemies_key(level, room, config);
+        let base = self.root.join("enemies").join(room_name(level, room)).join(&key);
+        if let Some((strip, sidecar)) = load(&base, &key)? {
+            return Ok((key, unstack(&strip.image, &sidecar)?));
+        }
+        let drawn = room_enemies(&self.prg, level, room, config);
+        let width = drawn.iter().map(|m| m.animation.frames[0].render.image.width).max().unwrap_or(1);
+        let height: u32 = drawn.iter().flat_map(|m| &m.animation.frames).map(|f| f.render.image.height).sum();
+        let mut strip = Image::new(width, height.max(1));
+        let mut row = 0u32;
+        let mut listed = Vec::new();
+        for m in &drawn {
+            let (w, h) = (m.animation.frames[0].render.image.width, m.animation.frames[0].render.image.height);
+            let mut durations = Vec::new();
+            for f in &m.animation.frames {
+                for y in 0..h {
+                    let src = &f.render.image.rgba[(y * w * 4) as usize..((y + 1) * w * 4) as usize];
+                    let at = (((row + y) * width) * 4) as usize;
+                    strip.rgba[at..at + src.len()].copy_from_slice(src);
+                }
+                row += h;
+                durations.push(f.duration);
+            }
+            let mo = &m.monster;
+            listed.push(json!({"slot": mo.slot, "kind": mo.kind, "start": [mo.x, mo.y], "dir": mo.dir,
+                               "visible": mo.visible, "x": m.x, "y": m.y, "width": w, "height": h,
+                               "durations": durations}));
+        }
+        let sidecar = json!({"kind": "enemies", "key": key, "version": RENDERER_VERSION, "prg_sha1": self.prg_sha1,
+                             "level": level, "room": room, "spawn": config_json(config), "monsters": listed});
+        let render = Render { image: strip, rooms: Vec::new() };
+        save(&base, &render, sidecar.clone())?;
+        Ok((key, unstack(&render.image, &sidecar)?))
+    }
+
+    /// A room's enemies as a canvas the room's size: one animation a monster, a lower slot drawn over a higher one.
+    pub fn enemies_canvas(&self, level: u8, room: u8, config: &SpawnConfig) -> anyhow::Result<Canvas> {
+        let (key, monsters) = self.enemies(level, room, config)?;
+        let mut canvas = Canvas::new(ROOM_W, ROOM_H);
+        for m in monsters {
+            let mut item = Item::new(
+                format!("slot-{:02x}", m.monster.slot),
+                Content::Animation { key: format!("{key}/{}", m.monster.slot), animation: m.animation },
+                m.x,
+                m.y,
+            );
+            item.z = -i32::from(m.monster.slot);
+            canvas.add(item)?;
+        }
+        Ok(canvas)
+    }
+
+    /// A level's rooms as a canvas of room renders (z 0) and an `enemies` layer (z 1) of each room's enemies canvas,
+    /// both `width` x `height`; room `r` at its grid place less `corner` (column, row).
+    fn rooms_canvas(&self, level: u8, corner: (u8, u8), size: (u32, u32), lit: bool, config: &SpawnConfig)
+    -> anyhow::Result<Canvas> {
+        let mut canvas = Canvas::new(size.0, size.1);
+        let mut enemies = Canvas::new(size.0, size.1);
+        for room in level_rooms(&self.prg, level)? {
+            let name = room_name(level, room);
+            let x = (i32::from(room % 16) - i32::from(corner.0)) * ROOM_W as i32;
+            let y = (i32::from(room / 16) - i32::from(corner.1)) * ROOM_H as i32;
+            let (key, render) = self.render(&name, lit)?;
+            canvas.add(Item::new(name.clone(), Content::Render { key, render }, x, y))?;
+            let room_enemies = self.enemies_canvas(level, room, config)?;
+            if !room_enemies.items.is_empty() {
+                enemies.add(Item::new(name, Content::Canvas(Arc::new(room_enemies)), x, y))?;
+            }
+        }
+        let mut layer = Item::new(ENEMIES, Content::Canvas(Arc::new(enemies)), 0, 0);
+        layer.z = 1;
+        canvas.add(layer)?;
+        Ok(canvas)
+    }
+
+    /// A canvas by name ([`CANVAS_NAMES`]), its monsters placed by `config`:
+    /// - `overworld`: 4096 x 1408, the 128 room renders (`room-0-RR`) at their map places and the `enemies` layer;
+    /// - `dungeonN`: the bounding box of the level's rooms, its room renders and its `enemies` layer;
+    /// - `dungeons`: 8192 x 1408, the nine `dungeonN` canvases at their places in the `dungeons` render. With every
+    ///   `enemies` layer hidden it composes pixel for pixel to that render.
+    pub fn canvas(&self, name: &str, lit: bool, config: &SpawnConfig) -> anyhow::Result<Canvas> {
+        if name == "overworld" {
+            return self.rooms_canvas(0, (0, 0), (16 * ROOM_W, 8 * ROOM_H), lit, config);
+        }
+        if let Some(level) = crate::dungeon_level(name) {
+            let rooms = level_rooms(&self.prg, level)?;
+            let corner = dungeon_corner(&rooms);
+            let cols = u32::from(rooms.iter().map(|r| r % 16).max().unwrap_or(0) - corner.0 + 1);
+            let rows = u32::from(rooms.iter().map(|r| r / 16).max().unwrap_or(0) - corner.1 + 1);
+            return self.rooms_canvas(level, corner, (cols * ROOM_W, rows * ROOM_H), lit, config);
+        }
         match name {
             "dungeons" => {
-                let mut canvas = Canvas::new(8192, 1408);
+                let mut canvas = Canvas::new(2 * dungeons_grid_x(7), 8 * ROOM_H);
                 for level in 1..=9 {
-                    let render_name = format!("dungeon{level}");
-                    let (key, render) = self.render(&render_name, lit)?;
+                    let dungeon = self.canvas(&format!("dungeon{level}"), lit, config)?;
                     let (x, y) = dungeon_origin(&self.prg, level)?;
-                    canvas.add(Item::new(render_name, Content::Render { key, render }, x as i32, y as i32))?;
+                    canvas.add(Item::new(format!("dungeon{level}"), Content::Canvas(Arc::new(dungeon)), x as i32, y as i32))?;
                 }
                 Ok(canvas)
             }
@@ -87,21 +230,56 @@ impl Assets {
         }
     }
 
-    /// A canvas composed, read from its artifact or composed and kept under `name`: (key, render).
+    /// A canvas composed at frame 0, read from its artifact or composed and kept under `name`: (key, render).
     pub fn compose(&self, name: &str, canvas: &Canvas) -> anyhow::Result<(String, Render)> {
         let definition = definition(canvas);
         let key = sha1_hex(definition.to_string().as_bytes());
         let base = self.root.join("canvases").join(name).join(&key);
-        if let Some(render) = load(&base, &key)? {
+        if let Some((render, _)) = load(&base, &key)? {
             return Ok((key, render));
         }
-        let render = canvas.compose()?;
+        let render = canvas.compose(0)?;
         save(&base, &render, json!({"kind": "canvas", "name": name, "key": key, "definition": definition}))?;
         Ok((key, render))
     }
 }
 
-/// A canvas as data: every item, a render by its key, a canvas by its own definition.
+/// A room's monsters back out of their strip and sidecar.
+fn unstack(strip: &Image, sidecar: &Value) -> anyhow::Result<Vec<KeptMonster>> {
+    let mut out = Vec::new();
+    let mut row = 0u32;
+    for m in sidecar["monsters"].as_array().context("sidecar monsters")? {
+        let n = |k: &str| m[k].as_i64().with_context(|| format!("sidecar monster {k}"));
+        let (w, h) = (n("width")? as u32, n("height")? as u32);
+        let mut frames = Vec::new();
+        for d in m["durations"].as_array().context("sidecar durations")? {
+            let mut image = Image::new(w, h);
+            for y in 0..h {
+                let at = (((row + y) * strip.width) * 4) as usize;
+                image.rgba[(y * w * 4) as usize..((y + 1) * w * 4) as usize]
+                    .copy_from_slice(&strip.rgba[at..at + (w * 4) as usize]);
+            }
+            row += h;
+            frames.push(AnimationFrame {
+                duration: d.as_u64().context("duration")? as u32,
+                render: Render { image, rooms: Vec::new() },
+            });
+        }
+        let start = &m["start"];
+        let monster = Monster {
+            slot: n("slot")? as u8,
+            kind: n("kind")? as u8,
+            x: start[0].as_u64().context("start x")? as u8,
+            y: start[1].as_u64().context("start y")? as u8,
+            dir: n("dir")? as u8,
+            visible: m["visible"].as_bool().context("visible")?,
+        };
+        out.push(KeptMonster { monster, x: n("x")? as i32, y: n("y")? as i32, animation: Arc::new(Animation { frames }) });
+    }
+    Ok(out)
+}
+
+/// A canvas as data: every item, a render or animation by its key, a canvas by its own definition.
 pub fn definition(canvas: &Canvas) -> Value {
     let items: Vec<Value> = canvas
         .items
@@ -109,10 +287,11 @@ pub fn definition(canvas: &Canvas) -> Value {
         .map(|i| {
             let content = match &i.content {
                 Content::Render { key, .. } => json!({"render": key}),
+                Content::Animation { key, .. } => json!({"animation": key}),
                 Content::Canvas(child) => json!({"canvas": definition(child)}),
             };
             json!({"name": i.name, "content": content, "x": i.x, "y": i.y, "scale": i.scale, "z": i.z,
-                   "dim": i.dim, "dim_color": i.dim_color, "transparency": i.transparency})
+                   "visible": i.visible, "dim": i.dim, "dim_color": i.dim_color, "transparency": i.transparency})
         })
         .collect();
     json!({"kind": "canvas", "width": canvas.width, "height": canvas.height, "items": items})
@@ -145,8 +324,8 @@ fn save(base: &Path, render: &Render, mut sidecar: Value) -> anyhow::Result<()> 
     Ok(())
 }
 
-/// Read `<base>.png` and `<base>.json`; None when either is missing.
-fn load(base: &Path, key: &str) -> anyhow::Result<Option<Render>> {
+/// Read `<base>.png` and `<base>.json`: the picture and the sidecar; None when either is missing.
+fn load(base: &Path, key: &str) -> anyhow::Result<Option<(Render, Value)>> {
     let (png_path, json_path) = (base.with_extension("png"), base.with_extension("json"));
     if !png_path.is_file() || !json_path.is_file() {
         return Ok(None);
@@ -173,5 +352,5 @@ fn load(base: &Path, key: &str) -> anyhow::Result<Option<Render>> {
             RoomPlacement { level: n(0) as u8, room: n(1) as u8, x: n(2), y: n(3) }
         })
         .collect();
-    Ok(Some(Render { image: Image { width: info.width, height: info.height, rgba }, rooms }))
+    Ok(Some((Render { image: Image { width: info.width, height: info.height, rgba }, rooms }, sidecar)))
 }

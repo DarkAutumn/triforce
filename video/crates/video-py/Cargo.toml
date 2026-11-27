@@ -17,3 +17,4 @@ paths = { path = "../../../crates/paths" }
 pyo3 = { version = "0.30", features = ["abi3-py312"] }
 video-render = { path = "../video-render" }
 zcore = { path = "../../../crates/zcore" }
+zelda = { path = "../../../crates/zelda" }

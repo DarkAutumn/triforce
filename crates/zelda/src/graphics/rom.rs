@@ -56,6 +56,8 @@ pub const OW_SQUARE_TILES: usize = 0x1697C;
 pub const OW_SECONDARY_SQUARE_TILES: usize = 0x169B4;
 /// `RoomLayout_TileObjSquareTilesOW` (6 bytes): the tile drawn for placeholder squares $E5-$EA.
 pub const OW_TILE_OBJ_SQUARE_TILES: usize = 0x16976;
+/// `RoomLayout_TileObjTypes` (6 bytes): the tile object type of placeholder squares $E5-$EA.
+pub const OW_TILE_OBJ_TYPES: usize = 0x16970;
 /// `ColumnDirectoryOW` (bank 6; copied to RAM as `RoomLayout_ColumnDirectoryOW`): 16 CPU addresses of the overworld
 /// column heaps in bank 5. Entry 0 is patched in RAM to `RoomLayout_ColumnHeapOW0` in the overworld, which it
 /// already is.

@@ -162,50 +162,125 @@ fn taps(start: f64, footprint: f64, size: u32) -> Vec<(u32, f32)> {
     out
 }
 
+/// Where a picture sits in the camera's world: its top-left corner and its (whole-number) scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub x: f64,
+    pub y: f64,
+    pub scale: f64,
+}
+
+impl Place {
+    pub const ORIGIN: Place = Place { x: 0.0, y: 0.0, scale: 1.0 };
+}
+
+/// A dim (toward `dim_color`) and a transparency applied to a picture after resampling, as a canvas item's are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    pub dim: f32,
+    pub dim_color: [u8; 3],
+    pub transparency: f32,
+}
+
+impl Look {
+    /// Apply the look to a straight-alpha sRGB pixel (as `canvas::Canvas::compose` does).
+    pub fn apply(&self, px: &mut [u8; 4]) {
+        if self.dim != 0.0 {
+            for (c, &to) in px.iter_mut().zip(&self.dim_color) {
+                *c = (f32::from(*c) * (1.0 - self.dim) + f32::from(to) * self.dim).round() as u8;
+            }
+        }
+        if self.transparency != 0.0 {
+            px[3] = (f32::from(px[3]) * (1.0 - self.transparency)).round() as u8;
+        }
+    }
+}
+
 impl Camera {
-    /// What the camera sees of the picture; transparent outside it.
-    pub fn shoot(&self, pyramid: &Pyramid) -> anyhow::Result<Image> {
+    fn check(&self) -> anyhow::Result<()> {
         ensure!(self.zoom.is_finite() && self.zoom > 0.0, "camera zoom {} is not a positive number", self.zoom);
         ensure!(self.x.is_finite() && self.y.is_finite(), "camera position ({}, {}) is not finite", self.x, self.y);
-        let footprint = 1.0 / self.zoom; // picture pixels per output pixel
+        Ok(())
+    }
+
+    /// What the camera sees of the picture; transparent outside it.
+    pub fn shoot(&self, pyramid: &Pyramid) -> anyhow::Result<Image> {
+        let mut out = Image::new(self.width, self.height);
+        self.shoot_onto(pyramid, Place::ORIGIN, &[], &mut out)?;
+        Ok(out)
+    }
+
+    /// Draw what the camera sees of a picture placed at `place`, with `looks` applied innermost first, over `out`
+    /// (the camera's size). Only the output pixels the picture covers are touched.
+    pub fn shoot_onto(&self, pyramid: &Pyramid, place: Place, looks: &[Look], out: &mut Image) -> anyhow::Result<()> {
+        self.check()?;
+        ensure!((out.width, out.height) == (self.width, self.height), "the output is not the camera's size");
+        if looks.iter().any(|l| l.transparency >= 1.0) {
+            return Ok(());
+        }
+        // The picture's own camera: its pixels per output pixel and the picture point at output (0, 0).
+        let zoom = self.zoom * place.scale;
+        let (cx, cy) = ((self.x - place.x) / place.scale, (self.y - place.y) / place.scale);
+        let span = |c: f64, size: u32, limit: u32| -> (u32, u32) {
+            let first = (-c * zoom).floor().max(0.0);
+            let end = ((f64::from(size) - c) * zoom).ceil().min(f64::from(limit));
+            if end <= first { (0, 0) } else { (first as u32, end as u32) }
+        };
+        let (ox0, ox1) = span(cx, pyramid.width(), self.width);
+        let (oy0, oy1) = span(cy, pyramid.height(), self.height);
+        if ox0 >= ox1 || oy0 >= oy1 {
+            return Ok(());
+        }
+        let footprint = 1.0 / zoom; // picture pixels per output pixel
         let level = if footprint > 1.0 { (footprint.log2().floor() as usize).min(pyramid.levels.len() - 1) } else { 0 };
         let scale = f64::from(1u32 << level);
         let src = &pyramid.levels[level];
         let step = footprint / scale;
         let columns: Vec<Vec<(u32, f32)>> =
-            (0..self.width).map(|ox| taps((self.x + f64::from(ox) * footprint) / scale, step, src.width)).collect();
-        let mut out = Image::new(self.width, self.height);
+            (ox0..ox1).map(|ox| taps((cx + f64::from(ox) * footprint) / scale, step, src.width)).collect();
         let row_bytes = self.width as usize * 4;
-        if row_bytes == 0 {
-            return Ok(out);
-        }
-        let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(16);
-        let rows_per = (self.height as usize).div_ceil(threads).max(1);
-        std::thread::scope(|scope| {
-            for (chunk, block) in out.rgba.chunks_mut(rows_per * row_bytes).enumerate() {
-                let columns = &columns;
-                scope.spawn(move || {
-                    for (r, line) in block.chunks_mut(row_bytes).enumerate() {
-                        let oy = (chunk * rows_per + r) as f64;
-                        let rows = taps((self.y + oy * footprint) / scale, step, src.height);
-                        for (px, cols) in line.as_chunks_mut::<4>().0.iter_mut().zip(columns) {
-                            let mut acc = Accumulator::default();
-                            for &(sy, wy) in &rows {
-                                for &(sx, wx) in cols {
-                                    if sx == u32::MAX || sy == u32::MAX {
-                                        acc.area += wx * wy;
-                                    } else {
-                                        acc.add(src.pixel(sx, sy), wx * wy);
-                                    }
-                                }
+        let rows = (oy1 - oy0) as usize;
+        let region = &mut out.rgba[oy0 as usize * row_bytes..oy1 as usize * row_bytes];
+        let shade_rows = |first_row: usize, block: &mut [u8]| {
+            for (r, line) in block.chunks_mut(row_bytes).enumerate() {
+                let oy = f64::from(oy0) + (first_row + r) as f64;
+                let taps_y = taps((cy + oy * footprint) / scale, step, src.height);
+                let line = &mut line[ox0 as usize * 4..ox1 as usize * 4];
+                for (px, cols) in line.as_chunks_mut::<4>().0.iter_mut().zip(&columns) {
+                    let mut acc = Accumulator::default();
+                    for &(sy, wy) in &taps_y {
+                        for &(sx, wx) in cols {
+                            if sx == u32::MAX || sy == u32::MAX {
+                                acc.area += wx * wy;
+                            } else {
+                                acc.add(src.pixel(sx, sy), wx * wy);
                             }
-                            *px = acc.finish();
                         }
                     }
-                });
+                    let mut value = acc.finish();
+                    for look in looks {
+                        look.apply(&mut value);
+                    }
+                    crate::canvas::over(px, value);
+                }
+            }
+        };
+        // Threads pay off only on a large region (a whole screen), not on a sprite.
+        let pixels = rows * (ox1 - ox0) as usize;
+        let threads =
+            if pixels < 1 << 16 { 1 } else { std::thread::available_parallelism().map_or(4, |n| n.get()).min(16) };
+        if threads == 1 {
+            shade_rows(0, region);
+            return Ok(());
+        }
+        let rows_per = rows.div_ceil(threads).max(1);
+        std::thread::scope(|scope| {
+            for (chunk, block) in region.chunks_mut(rows_per * row_bytes).enumerate() {
+                let shade_rows = &shade_rows;
+                scope.spawn(move || shade_rows(chunk * rows_per, block));
             }
         });
-        Ok(out)
+        Ok(())
     }
 }
 
