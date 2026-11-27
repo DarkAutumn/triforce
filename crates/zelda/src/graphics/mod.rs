@@ -6,8 +6,10 @@
 pub mod chr;
 pub mod layout;
 pub mod levels;
+pub mod monsters;
 pub mod palette;
 pub mod rom;
+pub mod sprites;
 
 pub use chr::{PatternTable, Tile, background_chr, background_patterns, decode_tile};
 pub use layout::{RoomState, TileMap, play_area_attrs, room_tiles, room_tiles_by_column, square_palettes};

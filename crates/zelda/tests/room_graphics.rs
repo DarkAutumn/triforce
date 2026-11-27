@@ -216,3 +216,50 @@ fn level_rooms_are_disjoint_within_a_block() {
     }
     assert_eq!(level_rooms(prg, 0).unwrap().len(), 128);
 }
+
+/// Palette changes that are a scene, not an animation: Ganon's room fades from dark to light once as he appears
+/// (`asm:Ganon_ScenePhase0_LiftInDark`).
+const SCENE_FADES: [(u8, u8); 1] = [(9, 0x42)];
+
+/// No room's background animates by itself (the video's phase 3 question: "does water move?"): in every room a
+/// named state reaches (one state a room, [`SCENE_FADES`] aside), five idle seconds of play change neither the
+/// background palette nor the background patterns. The tile map may change, by events only (shutters closing as Link
+/// enters, a block, a door).
+#[test]
+fn backgrounds_never_animate() {
+    let Some(rom) = rom() else { return };
+    let mut seen = std::collections::BTreeSet::new();
+    let mut changed = Vec::new();
+    for path in named_states() {
+        let Some(play) = to_play(&rom, &path, false) else { continue };
+        if !seen.insert((play.level, play.room)) || SCENE_FADES.contains(&(play.level, play.room)) {
+            continue;
+        }
+        let mut core = play.core;
+        let look = |core: &ZCore| -> Vec<u8> {
+            (0x3F00..0x3F10).chain(0x1000..0x2000).map(|a| core.bus().ppu_bus_peek(a)).collect()
+        };
+        let first = look(&core);
+        for frame in 1..=300 {
+            core.run_frame(0, false);
+            if core.ram()[0x12] != 5 {
+                break; // Link died or left: the room's own frames are over
+            }
+            let now = if frame % 5 == 0 { look(&core) } else { continue };
+            if now != first {
+                let palette: Vec<usize> = (0..16).filter(|&i| now[i] != first[i]).collect();
+                let tiles: std::collections::BTreeSet<usize> =
+                    (16..now.len()).filter(|&i| now[i] != first[i]).map(|i| (i - 16) / 16).collect();
+                changed.push(format!(
+                    "level {} room 0x{:02x} at frame {frame}: palette entries {palette:?}, tiles {tiles:02X?}",
+                    play.level, play.room
+                ));
+                break;
+            }
+        }
+    }
+    let overworld = seen.iter().filter(|&&(l, _)| l == 0).count();
+    eprintln!("rooms watched: {} ({overworld} overworld)", seen.len());
+    assert!(overworld >= 50 && seen.len() >= 150, "too few rooms watched");
+    assert!(changed.is_empty(), "background palette or patterns changed:\n{}", changed.join("\n"));
+}
