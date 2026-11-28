@@ -6615,6 +6615,50 @@ on both, the rooms that lose are played by keys this arm does not train (7x1b go
 same health on arrival (6x3a 7.7 hearts against 7.9). 4b and arm 6 end in 6x3a from D7's triforce 42 and 47 times
 on these seeds as well, against c1-768's 32. The whole route on 300 runs, 11.7% against 15.3% (-3.7 ± 2.8): its
 runs pass D3 and D4 more often (259 and 205 of 300 against 219 and 182) and more of them die later: seven in D1
-(c1-768: two), four of them arriving with half a heart to one heart, three at Aquamentus. Both legs are being
-played again on fresh seeds, and the whole route on 1000 runs (seeds 0-999, paired with 2.0.1.0's official route).
+(c1-768: two), four of them arriving with half a heart to one heart, three at Aquamentus.
+
+On fresh seeds (2000-2299, both networks): D7 from D5's triforce 79.3% against 83.3% (**-4.0 ± 3.0**), D6 from
+D7's triforce 76.0% against 73.3% (+2.7 ± 3.4). Pooled over the 600 seeds the D6 leg is level (-1.3) and **the D7
+leg is 466 of 600 against 501 (-5.8 ± 2.2)**: the deaths spread over rooms of keys it does not train (7x1b goriya
+47 against 38, 7x1c Digdogger 22 against 15, 7x39 Digdogger 5 against 1), Link arriving in D7 with the same health
+(7.66 hearts against 7.73); Digdogger loses 0.35 hearts in 7x1c against 0.14. The lead's ruling (Nov 28): a loss
+elsewhere at 2.6 standard errors, so **arm 7 is not 2.0.1.1**, whatever the whole route says. Arm 8 aims at the
+row: arm 7 with the rehearsal of the 28 untrained keys at weight 3 (`--rehearse-coeff 3`). Arm 7's whole route on
+1000 runs (seeds 0-999, paired with 2.0.1.0's official `2010-1k-route`): **16.5% against 13.3% (+3.2 ± 1.6)**,
+median frames of a finished game 136,528 against 135,961; ends 3x4d 78 (187), 4x13 126 (108), 6x3a 62 (36), 7x1b
+54 (32): the D3 gain carries to the end of the game though the D7 and D6 legs give some of it back.
+
+**Arm 8: arm 7 with the rehearsal at weight 3 (`ppo-d3all-man0-reh3`).** In training `rehearse_kl` 0.0088 over
+iterations 51-100 (arm 7: 0.0133), the teacher's KL and Manhandla's training success as arm 7's (0.025, 0.93). Judged
+first on the row it aims at: D7 from D5's triforce 80.7% (-3.0 ± 3.1) on seeds 1000-1299, 82.3% (-1.0 ± 3.0) on
+2000-2299, **pooled 81.5% against 83.5% (-2.0 ± 2.2)**; from D7's entrance 83.3% (+1.7 ± 3.1).
+
+Every scope then (seeds 1000-1299, paired with c1-768; fresh seeds 2000-2299 where played, c1-768 on the same
+seeds):
+
+| dungeon | from | c1-768 | arm 8 | difference | seeds 2000-2299 | ends (c1-768), seeds 1000 |
+|---|---|---:|---:|---:|---:|---|
+| D3 | start | 73.0% | 80.7% | **+7.7 ± 3.4** | **+8.0 ± 3.3** | 3x4d 38 (51), 3x69 8 (13) |
+| D3 | entrance | 75.3% | 83.0% | **+7.7 ± 3.3** | **+9.7 ± 3.1** | 3x4d 35 (52) |
+| D4 | D3's triforce | 80.0% | 79.0% | -1.0 ± 3.3 | | 4x13 54 (52) |
+| D4 | entrance | 85.3% | 89.0% | +3.7 ± 2.8 | | 4x13 31 (38) |
+| D1 | D4's triforce | 99.0% | 100.0% | +1.0 ± 0.6 | | |
+| D1 | entrance | 100.0% | 100.0% | +0.0 ± 0.0 | | |
+| D2 | D1's triforce | 99.7% | 100.0% | +0.3 ± 0.3 | | |
+| D2 | entrance | 100.0% | 100.0% | +0.0 ± 0.0 | | |
+| D5 | D2's triforce | 81.0% | 79.7% | -1.3 ± 3.3 | +3.0 ± 3.5 | 5x24 29 (26) |
+| D5 | entrance | 86.0% | 88.7% | +2.7 ± 2.7 | +5.7 ± 2.9 | 5x24 21 (24) |
+| D7 | D5's triforce | 83.7% | 80.7% | -3.0 ± 3.1 | -1.0 ± 3.0 | 7x1b 14 (20), 7x1c 14 (10) |
+| D7 | entrance | 81.7% | 83.3% | +1.7 ± 3.1 | | 7x1c 13 (16) |
+| D6 | D7's triforce | 74.0% | 74.7% | +0.7 ± 3.3 | +6.0 ± 3.6 | 6x3a 37 (32) |
+| D6 | entrance | 89.0% | 91.0% | +2.0 ± 2.5 | | 6x3a 17 (24) |
+| D8 | D6's triforce | 98.7% | 99.0% | +0.3 ± 0.9 | | |
+| D8 | entrance | 100.0% | 99.3% | -0.7 ± 0.5 | | 8x3e 2 (0) |
+| D9 | D8's triforce | 41.3% | 39.0% | -2.3 ± 3.8 | | 9x52 42 (27), 9x10 38 (36), 9x42 25 (42) |
+| D9 | entrance | 52.7% | 54.7% | +2.0 ± 4.2 | | 9x52 32 (30), 9x42 28 (33) |
+
+The 1000-run D3 segments: **from the start 84.5% (+11.0 ± 1.8), from the entrance 82.5% (+7.2 ± 1.8)**, Manhandla
+ending 96 and 95 runs (2.0.1.0: 188, 168). Tiers: cheap +0.2 ± 0.2, none losing; rooms -0.1 ± 0.2, one row
+(darknut 5_64c -10.0 ± 3.9; D5's chains level or ahead on both seed sets). The rehearsal at 3 costs a little of
+arm 7's D3 gain (+12.3 / +12.1 there) and takes the D7 leg back to level.
 
