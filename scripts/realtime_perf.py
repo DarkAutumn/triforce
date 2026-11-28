@@ -13,7 +13,8 @@ frames (``EnvPool.emulated_frames``: the frames its decisions played, no look-ah
 each game's frames a second (mean, spread), game seconds simulated per wall second (all frames / 60.0988 / wall
 seconds), decisions a second, frames a decision, the machine's and this process's CPU, the GPU's utilisation
 (``nvidia-smi``, the whole card) and how busy the server thread was. ``--render`` renders every env's frames (a
-watched game's cost; chains render nothing). One JSON line per N goes to ``--out``; the table is printed at the end.
+watched game's cost; chains render nothing); ``--threads`` gives the pool more (or fewer) worker threads than a
+chain's min(N, cores). One JSON line per N goes to ``--out``; the table is printed at the end.
 A job of the machine's queue (``jobs.require_job``); the measured points are its progress.
 """
 import argparse
@@ -86,7 +87,8 @@ def measure(runner, route, server, games: int, args, gpu: GpuSampler) -> dict:
     seeds = range(args.first_seed, args.first_seed + max(SEEDS, games * 100))
     runs = {'ended': 0, 'steps': 0, 'frames': 0}
     measuring = False
-    with runner.pool(route, seeds, num_envs=games) as chain:
+    threads = min(games, args.threads or os.cpu_count() or 1)
+    with runner.pool(route, seeds, num_envs=games, threads=threads) as chain:
         pool = chain.pool
         if args.render:
             for env in range(games):
@@ -127,7 +129,7 @@ def measure(runner, route, server, games: int, args, gpu: GpuSampler) -> dict:
     frames = sum(frames1) - sum(frames0)
     decisions = rows1 - rows0
     own = (own1.user + own1.system) - (own0.user + own0.system)
-    return {'games': games, 'threads': min(games, os.cpu_count() or 1), 'render': args.render,
+    return {'games': games, 'threads': threads, 'render': args.render,
             'warmup': args.warmup, 'seconds': round(wall, 2),
             'fps_mean': round(statistics.fmean(fps), 2), 'fps_min': round(min(fps), 2), 'fps_max': round(max(fps), 2),
             'fps_sd': round(statistics.pstdev(fps), 2), 'realtime': statistics.fmean(fps) >= args.target,
@@ -150,7 +152,9 @@ def table(points: list[dict], target: float) -> str:
              '|---:|---|:---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|']
     for p in sorted(points, key=lambda p: (p['render'], p['games'])):
         gpu = '-' if p['gpu_util'] is None else f"{p['gpu_util']:.0f}%"
-        lines.append(f"| {p['games']}{' (render)' if p['render'] else ''} | {p['fps_mean']:,.1f} ({p['fps_min']:,.1f}-"
+        label = ' (render)' if p['render'] else ''
+        label += f", {p['threads']} threads" if p['threads'] != min(p['games'], os.cpu_count() or 1) else ''
+        lines.append(f"| {p['games']}{label} | {p['fps_mean']:,.1f} ({p['fps_min']:,.1f}-"
                      f"{p['fps_max']:,.1f}, {p['fps_sd']:,.1f}) | {'yes' if p['fps_mean'] >= target else 'no'} | "
                      f"{p['games_below_target']} | {p['game_seconds_per_second']:,.1f} | "
                      f"{p['decisions_per_second']:,.0f} | {p['frames_per_decision']} | {p['cpu_machine']:.0f}% | "
@@ -171,6 +175,8 @@ def main(argv=None) -> int:
     parser.add_argument('--seconds', type=float, default=90.0, help="seconds measured at each N")
     parser.add_argument('--first-seed', type=int, default=0)
     parser.add_argument('--render', action='store_true', help="render every env's frames (as a watched game)")
+    parser.add_argument('--threads', type=int, default=None,
+                        help="the pool's worker threads (default min(games, cores), as a chain's)")
     parser.add_argument('--out', default=None,
                         help="JSON lines, one a point (default target/perf/realtime/<team>-<yymmdd-HHMMSS>.jsonl)")
     args = parser.parse_args(argv)
