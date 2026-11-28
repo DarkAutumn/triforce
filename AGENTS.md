@@ -52,10 +52,13 @@ there).
   GROUP=NAME/RUN@itN --scopes dN --runs 2` through the queue).
 - **Pitfall found Nov 28: edits landing in the main checkout.** A subagent's tools start in the lead's directory,
   the main checkout, so a relative path (`crates/zelda/src/executor.rs`) and every path a review or doc names under
-  `/home/leculver/git/triforce/` is main's copy; three agents edited main by mistake on Nov 28. Edit only by absolute
-  path under your own worktree (`/home/leculver/git/triforce-<branch>/...`); if an edit lands in main anyway, undo
-  exactly your lines with the edit tool and tell the lead: never run `git checkout`, `restore` or `reset` in main
-  (its uncommitted files, such as `uv.lock`, are the owner's).
+  `/home/leculver/git/triforce/` is main's copy, and the eval `commit` helper commits to the repository of that
+  directory: four agents edited main by mistake on Nov 28, one of them committing on main. Edit only by absolute path
+  under your own worktree (`/home/leculver/git/triforce-<branch>/...`) and commit with
+  `commit.draft(repo="/home/leculver/git/triforce-<branch>")`; if an edit lands in main anyway, undo exactly your
+  lines with the edit tool and tell the lead: never run `git checkout`, `restore` or `reset` in main (its uncommitted
+  files, such as `uv.lock`, are the owner's). Suites on a merge run with `--build` (a module older than its sources
+  refuses every tool, and the suite fails by the dozens with `SystemExit: 2`).
 - **Talking with the owner:** when he says "talk first" or "not a directive", make no edits and send no instructions
   to agents until he is satisfied; talk big changes through with him before creating agents.
 
