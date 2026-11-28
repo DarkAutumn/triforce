@@ -6,7 +6,7 @@ Nov 21: the program, the experiment queue, what to try next, in order; everythin
 `docs/experiments/backlog.old.md`, called `todo.md` before Nov 8: a "backlog" section named in an older document is
 there).
 
-## Where things stand (Nov 27)
+## Where things stand (Nov 28)
 
 - **Now: 2.0.1.0 landed (Nov 27): the fresh generation's one network, `gen1-one/c1-768`**, a 768-wide `hitnet`
   copied from the fourteen stage-1 group teachers (trained from scratch, `triforce/groups.yaml`) and corrected once on
@@ -15,10 +15,14 @@ there).
   from both starts (from the previous triforce D3 43.2 → 73.5%, D4 45.8 → 79.9%, D6 18.2 → 73.6%, D9 22.6 → 41.6%);
   **the whole route 133 of 1000 (13.3%; 2.0.0.15: 3), 18 inside the north star of 37:00, the best without a
   cheated item 36:49.578.**
-  **Next: 2.0.1.1**, PPO from `c1-768` as an experiment, Dungeon 3 first (the teacher held, a floor, the student's
-  own arrivals; one change at a time; round40.md §7): an arm that beats 2.0.1.0 on the chains without losing
-  elsewhere becomes 2.0.1.1. The owner's check-in file is `target/owner-review/CHECKIN.md` in the main checkout (only
-  what's new since he last read it; older ones beside it).
+  **2.0.1.1 landed Nov 28 for comparison, not best** (`gen1-one/ppo-d3all-man0-reh3`: PPO on Dungeon 3 with the
+  critic at 0.05, the teachers held but on Manhandla, the network's own arrivals, rehearsal ×3; round40.md §7b,
+  `docs/model-versions.md` "2.0.1.1"): D3 +11, the whole route 132 of 1000, level; **2.0.1.0 stays the best model and
+  the store's current team** (at parity faster wins, and it was faster only within noise; decisions 2026-11-28).
+  **Next: 2.0.1.2**, Ppo55's arm 9 (`gen1-one/ppo-d9-a8-free3`, PPO on Dungeon 9 from 2.0.1.1: the D9 leg +20.2 ±
+  2.2), if its 1000-run whole route holds; then Dungeons 6 and 7 (late dungeons first: the owner, Nov 28). The
+  owner's check-in file is `target/owner-review/CHECKIN.md` in the main checkout (only what's new since he last read
+  it; older ones beside it).
 - **Branches and worktrees for the generation.** `main` holds the 2.0.0.16 team and the tools; **all generation work
   is on `r40-int`** (worktree `../triforce-r40-int`, the integration branch; `r40-gen` points at its last green
   commit). A piece of work is a branch from r40-int in its own worktree: `triforce job setup NAME --from r40-int
