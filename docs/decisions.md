@@ -3637,6 +3637,25 @@ at today's timing found and re-proven or re-searched (the dock warps' plays, the
 and gravestone pushes, attacks' turn frames, the planner's trials, anything that counts frames per action); and the
 chains with the frame removed on today's team, for what breaks.
 
+As built (Peahat40, branch `r40-noclose`; measured on today's team in `docs/experiments/round40.md` of `r40-peahat`):
+a MOVE that leaves Link in play ends on its last frame, and the next decision comes on the next frame. Every other
+action, a MOVE that ends in a transition (a scroll, stairs, a cave, a stun) and a MOVE that played no frame keep the
+one frame of no buttons after it. A press of a button the game still holds as down (`ButtonsDown`,
+asm:Input_ReadOneController) gets one released frame before it, as the game reads A, B, Start and Select only as new
+presses. Dropping the frame after every action instead lost the docks (a WAIT cut short by the raft's landing, then
+MOVE N on the next frame, sails it back: post-d7 22.0% against 99.0%), so the measured rule keeps it there. On
+today's team (200 runs, paired by seed with today's executor): post-d7 99.5% against 99.0% (+0.5 ± 0.9), 139 ± 65
+frames shorter (2.4%); post-d5 89.0% against 91.0% (-2.0 ± 3.0, the same rooms lost: 0x45/0x55's raft bounce,
+0x34), 270 ± 90 frames shorter (4.6%), hearts +0.14 ± 0.15. The frame had hidden seven engine faults, each fixed in
+the executor: the 0x21 gravestone stairs (asm:Warp_CheckUnderLink, tested after Link moves: a MOVE stopping on the
+uncovered stairs gets a released frame), a MOVE started during a shove (asm:Shove_Update: shove frames do not count
+toward its duration), the raft landings at 0x55 and 0x3f (asm:Dock_Update: the frame kept after a WAIT), the secret
+Armos (asm:Spawn_CheckTouchedArmosOrGravestone: a MOVE into it holds its press), decisions during play's own init
+(asm:Nmi_Isr, IsUpdatingMode: a MOVE ending in a transition keeps the frame), a Start on a lag frame (asm:Nmi_Isr:
+the item sub-screen's Start held a second frame when unread, as the attacks' press already was) and a MOVE that
+stops before its first frame (no game frame at all: such MOVEs repeated to the 2000-step limit in 0x3f; it keeps
+the frame).
+
 ## 2026-11-23 — 2.0.1.0's team is the one network; no 51-network team is built or tested (the owner)
 
 The owner, after the one network `r38c/d2b-all-w8` won the golden path (37:56.351) and ended the game unbroken in 6 of
@@ -3808,6 +3827,24 @@ row, E to the stairs at tiles (26-27, 10-11); and the way back out), given to th
 one in the way and walks through it). The room's goal, tracked like the wrap and the no-kill goals: hits taken in
 3:0x69 a visit, on each pass, toward zero. No bomb is used there (the reserve of 4).
 
+## 2026-11-24 — 2.0.1.0: an item's target tiles are the tiles Link takes it from (the lead)
+
+Peahat40 found it in the d9 walk on the cut-over timing: in Ganon's room the objective's targets for the Triforce of
+Power were the tiles Link's sprite overlaps it from, and a MOVE stopped Link on one of them at X $6C, 11 pixels from
+the Triforce at $77, where the game never hands it over (asm:Item_TryTake: |dX| < 9). The lead's ruling for the
+fresh generation's branch: "an item's target tiles are the tiles Link can take it from, nothing wider".
+
+So `zelda::game::take_tiles` gives every item target (room items, drops, items a monster carries, the Triforces, the
+Triforce of Power, 0x5f's heart container, cellar items, cave wares; the observation's "item on this target" flag and
+the supply tracker's drops too): axis by axis, the tiles all of whose positions within Link's bounds pass the game's
+take test (asm:Item_TryTake: |dX| < 9 and |Y + 3 - item Y| < 9; a cave ware, asm:Cave_State2TalkOrShopOrDoorCharge:
+X equal, Y within 5 of $98); on an axis where no tile does (a ware's single X; Ganon's ashes low in his room, whose
+bottom row Link fills only to $BD), the tiles whose grid point passes it. A clock that brings out a Wallmaster keeps
+the wider avoidance set (`touch_tiles`: every tile some position of which takes it). Tested against the game per item
+kind (`crates/zelda/tests/take_tiles.rs`); the d9 walk takes the Triforce of Power without the walker aid it needed.
+The audit (old targets against the take test): every room item's lower row lay 2 pixels outside it, a drop's or the
+ashes' tiles up to 11, a cave ware's tile 7 (its X must be exact).
+
 ## 2026-11-24 — Dungeon 3's bombs: the reserve in 3:0x59 is 5; 6 at Manhandla is fine (the owner)
 
 States40 measured the last pass through 3:0x5b in the emulator (round40.md): today's objective leaves it with 7 and
@@ -3859,3 +3896,266 @@ at none before) and are recorded with this reason. `REV` +1: training resets and
 randomised hearts change for today's team (they read lower, truthfully); no network changed and no chain can.
 For the fresh generation it means every network trains on hearts that mean what they show.
 
+## 2026-11-24 — Darknuts as the owner fights them, into the fresh generation (the owner)
+
+The owner showed how Darknuts are fought (three takes of the Olive Garden in `emu-zelda.py`, his rules and his
+answers quoted whole in `docs/owner/darknuts.md`): never follow one on its own line; shadow it at 90 degrees, 1.25
+to 1.5 tiles off and a little ahead, sword its side and keep walking the way it was going; with bombs, stand where
+the monsters clump and lay a bomb only where it catches two or more. The game's code gives one cause for all of it
+(`asm:Wanderer_MoveAndTurn`: a turn toward the chase target at a grid point when the target is within 8 pixels on
+an axis; the chase target flips between Link and his mirror point, which coincide near (128, 128)).
+
+Decided for 2.0.1.0:
+- **Two inputs** ("Yes that's fine. Do that in this upcoming 2.0.1"): where the monsters are sent (the flip and the
+  target), and per monster that it may turn toward Link at its next grid point and when.
+- **The movement code of every monster is read for the chase target** (which follow it, the exceptions, "red
+  wizzrobes right?") and the hotspot's bounds measured in tiles; the network is to learn the hotspot indirectly
+  ("It would be good to indirectly teach this to the model"): clump them where bombs are wanted, and in kill-all
+  rooms so Link does not chase them down.
+- **A scripted Darknut fighter from his rules, and demonstrations from it** for the teachers, with direct following
+  discouraged and a bomb laid where it hits two or more ("if you can figure out how it's a huge win").
+- Gibdos: likely the same as Darknuts once their movement code is read; Stalfos are not worth the care.
+
+## 2026-11-24 — 2.0.1.0's stage 1 starts: the network, the teachers and what seed 1 holds (the owner and the lead)
+
+**The network is 768 wide everywhere** (the owner: "So the wider model is better (we think)? Go with the better
+one"). The lead had pinned the code's default of 256 for the generation without saying it was smaller than round
+38's one network (768 wide, which copied every family better than today's shape: held-out KL 0.089 against 0.125,
++1.4 ± 0.3 points on the bench); the owner asked ("Did we reduce the network size?"). The measurement is for one
+network holding every family; for group teachers and single bosses 768 is a judgement, one shape throughout. So
+that no run takes a default again, the network lives in `triforce/groups.yaml` (`hitnet`, tokens `type, features,
+rel, threat, chase`, `feed`, the room identity, `hidden_dim` 768; `--aux hit=hit:0.5`, `--try-others 4:0.25`),
+`--group NAME` alone trains it, an override on the command line is printed in the run's log, and the manifest says
+where each setting came from.
+
+**The teachers** (the lead, on the owner's "groups with exceptions is yes to all [...] start with your idea"):
+four groups (overworld, walkers, others, rooms) and each of the seven bosses its own teacher, since "a head each"
+would need a network that does not exist. The walkers are the families the owner's Darknut rules are about.
+
+**Seed 1 of all eleven first** (the lead, the owner not having ruled on one seed against three): it is the first
+step either way. Baked into it at the lead's defaults, each a retrain of the teachers it touches if the owner
+changes it: `reward.aimless_penalty` 0.002 (on round 38's one-seed pair alone); `items.bomb_catch` 2 on the Darknut
+task (the owner's "you always want to hit 2+ darknuts with one bomb"; measured as a mask on today's network);
+`reward.chase_penalty` 0 (a later arm, not a default); 7:0x1b a fight; no tracked goal is also a reward term
+(the wraps, the crossings without a kill, the hit-free lines and the carriers are tracked and read on the chains).
+
+**A chain gives each slot the rules of the network in it** (the lead): a slot whose network reads the generation's
+inputs plays under the route's task (inputs, masks, clips, step budgets); a slot with one of today's networks
+plays as before. A teacher is judged in its families' slots beside today's networks in the others
+(`triforce eval-batch NAME --teacher GROUP=RUN`), on the dungeons those families play, from the previous triforce
+and from the entrance, against the baseline `r40-2015-1k`.
+
+**The queue** (the owner): its places are one file he edits, `~/.local/state/triforce/queues.yaml` (express 1 with
+a job length of 10 minutes, regular 2, a spare place while the load average is at or under 15, tools 2). Agents do
+not edit it.
+
+## 2026-11-24 — The owner's answers to the stage 1 check-in (the owner)
+
+- **Seed 1's settings stand** ("fine" to all nine): the aimless penalty 0.002, the two-Darknut bomb mask, no
+  following cost (a later test arm), 7:0x1b a fight, the 50-50 drop cycle at 3:0x5b's first pass, the reserve of 5
+  in 3:0x59, the four groups and seven boss teachers, 768 wide, 3 million steps a family.
+- **Seeds: one to evaluate, then two more** ("1 to evaluate, then 2 more is the right path"): each teacher's seed 1
+  is judged first; a teacher that learns well gets seeds 2 and 3 without more work; one that does not is fixed
+  before more CPU time is spent on it.
+- **The generation is judged from the previous triforce** (the leg and the dungeon), not from each entrance.
+- **The hotspot is tracked only** for now; teaching it (demonstrations, a side task) is for later.
+- **The queue stays as it is** ("load average 30+. That's plenty"): one express place, two regular, a spare at
+  load 15 or less, tools; more places buy nothing.
+- **Main moves onto the store** (yes): round40.md "The removal plan".
+- The agents' request budget of 600 is saved for good.
+
+## 2026-11-24 — 2.0.1.0 trains with clips on only; clips are decided before a retrain (the owner)
+
+The owner: "Turn off no clips for the rest of the training runs from here on. We always want to train with clips on
+for 2.0.1.0. Mark down somewhere that this is a decision to make before starting a retrain, and we shouldn't go
+forward without knowing [...] We may still train noclips models in the future, but the default choice is going to
+be clips=yes for all for 99% of the models unless I specify otherwise."
+
+- **What happened:** his Nov 18 decision ("drop the no-clip runs") set `off_share: 0` for each clip family "from the
+  next round that trains it". The generation trains every family again, but five `d3first` task files kept round
+  22's bare `clips: true` (half the episodes with CLIP masked): ow-start, ow-tektite, ow-octorok, ow-peahat
+  (inherited from `specialists/ow-peahat.yaml`) and trap-room (from `specialists/trap-room.yaml`). The lead missed
+  it in review; it was never put to the owner as a choice. The overworld teacher trained about 24% of its episodes
+  with clips off until iteration 986 (16.2 million steps).
+- **Done:** the five files `clips: {enabled: true, off_share: 0}` (`254a34a4`, also in the stage 1 worktree); the
+  overworld teacher stopped at iteration 986 and resumed with them (`--except code,clips,effective_sha256,
+  yaml_sha256`; job #1324); the rooms teacher starts with them; the lab trainer refuses a task with `off_share` above
+  0 unless `--allow-clips-off` (`40a7ca8d`); AGENTS.md "Clips only" says clips are confirmed for every task before
+  a retrain's first training.
+- **Left as it is:** start states that the route enters only on its plain way still fix the switch off (a stray 2
+  of 370 walkers' episodes); the GUI shows the on/off split only when clips off is 10% or more of a run's episodes.
+
+## 2026-11-25 — Darknuts are their own teacher; stage 1 restarts on a fixed start-state draw (the owner's question, the lead's decision)
+
+The owner, Nov 24, watching the walkers' teacher: "I'm starting to wonder if darknuts might should just be a solo
+class like a boss is [...] Their shield is also truly a unique property [...] Be sure of your choice and confidently
+make it. Do what's best for the resulting speedruns", without regard to training time or the cost already sunk.
+
+- **What had happened** (round40.md "What the teachers train on", "Darknuts their own teacher"): Darknut did not
+  collapse. On its seed states its success rose 0.64 → 0.78 between iterations 114 and 912. The training curve fell
+  because the pool walked its harvested states in file-name order and one env entered a block harvested under
+  `d3first`'s first order (Dungeon 5 before Dungeon 2), where a step that leaves by stairs has no target and every
+  exit is wrong. 10,853 of the 55,489 harvested states the teachers could draw were such stale states.
+- **The decision: split.** `triforce/groups.yaml` has a teacher `darknut` (Darknut alone, 20 games, 30M steps) and
+  the walkers are nine families (18 games, 27M). In the group Darknut's eighteen room entries shared two games of
+  twenty: 3:0x59 from N got 787 room starts, the Olive Garden from E 862 and 3:0x5b's last pass 636 in 15.6M steps,
+  and those rooms stayed at 0.23, 0.08 and 0.36. The other nine families were at 0.92-1.00 early and need nothing
+  from Darknuts; a boss shows a family learns alone; stage 2's one network learns from every teacher either way.
+  The Darknut task keeps its rooms as they are, those with other monsters too.
+- **The restart:** the harvested snapshot `261124-gen2` (the stale states out) is current; the draw is fixed
+  (random order, shares by room entry, stale states refused at reset, entries under 20 states not drawn,
+  plain-way-only seed states left out of a clips-on task); every teacher that drew harvested states or had not
+  started runs again from scratch from `triforce-gen2` (`3e085d3d`): `gen1-darknut/s1`, `gen1-walkers/s1b`,
+  `gen1-overworld/s1b`, others, rooms, Ganon, Aquamentus, Manhandla, Digdogger. Kept: Dodongo, Gohma (no harvested
+  draws) and Gleeok (279 valid states). `gen1-walkers/s1` (stopped at 950) and `gen1-overworld/s1` (986: a quarter
+  of its episodes clips-off, 5% of ow-tektite's a step back out of the room) stay in the store as the record.
+- **Before a retrain** (with the clips rule of Nov 24): `python -m triforce.harvest_audit audit --snapshot NAME`
+  must find nothing invalid.
+
+## 2026-11-25 — Only real starts: the spawn layouts the project served were mostly ones the game never shows (the owner's find)
+
+**The find is the owner's.** Playing rooms on `emu-zelda.py` he saw monster patterns he had never met in years of
+playing the game: "sometimes the patterns of the enemies aren't familiar at all [...] 5x47 [...] The fast path
+through this room is just hold north and never let go. 0-3 gibdos may path through your way in the room's topmost
+(door adjacent) row, and the one under that... never in the third tile from the top [...] That 4th replay above
+does NOT fit that pattern and I've never seen it before", and asked whether the seeds served in the emulator "and
+also for training!" are ever reachable by playing the game.
+
+- **What was served** (Seeds43, round40.md "Real starts"). A dungeon room's monsters stand where the spawn cycle
+  `$524` puts them (nine spots walked from it, asm:Spawn_AssignPositions); the random numbers only decide how they
+  walk. The game zeroes `$524` at power on and reset and moves it by a fixed map at each room entry, so real play
+  on the route brings one value to almost every door (5x47 from S: 6 in 331 of 331 power-on runs). Every start the
+  project served, in `emu-zelda.py` and at every training reset, redrew it uniformly from nine. **Two measures,
+  kept apart:** against "what this route brings to that door", 78-89% of the resets of 5x47, the Olive Garden,
+  3x59, 3x5b and 3x69 were in another layout: the route's own layout got a ninth of the practice. Against "any game
+  of Zelda could reach it" (the owner's definition for 2.0.1.0, below; proven by searching the game's door maps
+  over every order of rooms and every clear pattern), 97% of the uniform draws were reachable and 3.0% were not:
+  of 140 dungeon doors with monsters 132 have four or more reachable layouts. The owner's rule for 5x47 is exactly
+  the route's layout's: with it a Gibdo stands in Link's column on the third row in 0.0% of the random phases, with
+  the other served layouts in 55-68%. His odd take had `$524` = 7, which the game gives a player who first clears
+  5x64's Blue Darknuts: reachable, by a play nobody makes.
+- **What it reached:** the seed states (each built from loads with a drawn value: 80% of the dungeon ones hold a
+  `$524` that is not the route's, and each one fixed chase state where real play has both), the `d3first` dungeon
+  curriculum tracks (172: 25 in the route's layout, 132 in another reachable one, 15 in an unreachable one), the
+  Darknut fighter's demonstrations (the route's layout in 16-34 of 150 visits a case), the harvested states, and
+  every dungeon segment chain started from an entrance (a drawn value lasts 13-16 rooms; the 1000-run baseline's
+  entrance draws were outside the values power-on runs hold there in 44-89% of runs). Full runs from power on and
+  the golden race were never affected. zcore against Mesen over the golden run's 153,136 frames: identical game
+  state on 152,988, one 15-frame stretch at frame 120,480 a frame-interrupt ahead, nothing near 5x47.
+- **The owner's rule from here on** (his "north star", in spirit): one save state per door; the layout real, never
+  written; "We should never train on an un-real state. And the pool of states we train on should be pulled from
+  ALL possible VALID states, with none being a 'surprise' for the model"; `emu-zelda.py` "Never serve an unreal
+  room". **For 2.0.1.0, valid means "any game of zelda not just this route could reach them"**: the generic model
+  first ("Memorizing the rooms and route are for later"; a later retrain may train on the route's layouts alone).
+  The route's own layout may weigh more: the lead set it at one half of a door's resets, the rest spread evenly
+  over the door's other reachable values. Chase state 50/50 and the random phase uniform, as real play has them.
+  Hearts keep their range; harvested states are retired; failed states are still drawn more often in training and
+  evaluation uses the plain distribution. `emu-zelda.py` defaults to the route's layout.
+- **All training stopped** (Nov 25, 08:40) and **every teacher restarts from scratch** on the combined fixes (real
+  starts; the trainer's network served with CUDA graphs, Perf43; `carriers: fight` on 3x5b's first pass,
+  Carrier43), the Darknut teacher first in the queue (the owner: "if it doesn't go well, you can inspect and
+  retrain"). No trained weights are carried over. The route gets `clear: true|false` on every step (the owner:
+  "There's nothing sacred about the route file").
+- **Clips, settled the same morning:** on in every episode of every task, the overworld's screen wrap on every
+  overworld family (ow-ghini too), Patra's rooms included ("9x61 is VERY clippable with a patra in it"); the one
+  exception "I definitely don't want clipping in the equipment rooms".
+- **Power-on memory** (the owner's second question): no value a real console holds at power on in the bytes
+  asm:Reset_ClearRam skips can change the random sequence, the spawn cycle or anything a run sees
+  (asm:Reset_RunGame writes or hides each before use); zcore's all-zero power-on RAM is equivalent.
+
+## 2026-11-25 — The drop counters at a reset: real triples, between real play and uniform (the owner's directive, the lead's shares)
+
+The owner, on finding that 13 tasks kept the start state's own forced-drop counter and every task its drop cycle:
+"Everything else needs to not take in the state's streak count, fairy count, OR global kill count which affects
+drop tables. It should be a distribution of those things and nothing 'unreal'", then: "something closer to real
+values than uniform [...] somewhere between uniform and what we see in practice [...] make the decision, record the
+reasoning behind it and go", from runs "from power on or 0x77 only".
+
+- **The game** (asm:Drop_SetUpItem, asm:Link_BeHarmed): `$627` counts kills since Link was last hit, uncapped, and
+  a death that ends while it reads 16 gives a fairy; `$50` counts the same kills capped at 10, forces a drop at 10
+  (a bomb if that kill was a bomb kill, `$51`) and is zeroed by each forced drop or fairy; `$52A`, the drop cycle
+  0-9, steps with every death and is untouched by a hit. So "fairy count = streak + a random 0-5" (the owner's
+  first thought) is not a pair the game holds.
+- **Measured**: 507 power-on runs, 77,465 room entries (Seeds43's scan). Kills since the last hit at a room entry:
+  dungeons 0: 23.0%, 1-3: 34.4%, 4-9: 23.4%, 10-15: 9.2%, 16+: 10.0%; overworld 0: 53.7%, 1-3: 29.9%, 4-9: 6.9%,
+  10-15: 2.8%, 16+: 6.6%; by level from Dungeon 3's 25.7% at 16+ to Dungeon 7's 61.2% at 0. The drop cycle is
+  close to even. 9% of real entries do not fit a simple formula between `$50` and `$627`.
+- **The rule**: a reset draws the triple (`$627`, `$50`, `$51`) from the triples real play held, never computed;
+  the kills value with probability 2/3 from the real distribution of its kind of door (dungeon or overworld) and
+  1/3 uniform over 0-15; the drop cycle uniform 0-9. For dungeons: 0: 17%, 1-3: 29%, 4-9: 28%, 10-15: 19%, 16+: 7%.
+- **Why these shares**: closer to real than to uniform, as asked; the band where a fairy is one to six unhurt kills
+  away at twice real play's share (and half of uniform's) because a better network goes unhurt longer than the old
+  ones did, and should not meet its first fairy in a chain; pooled by kind of door and not per door, since a door's
+  own distribution is the old networks' habit there (Dungeon 7: hit on entry six times in ten).
+- **Exceptions, the owner's**: 3:0x5b's first pass keeps its draw (cycle 0 or 1: "to train what to do");
+  Manhandla's and Dodongo's rooms get rules of their own so bombs are never left on the floor ("we need to teach
+  it to not skip the bombs [...] and we need to make sure training runs see manhandla drop bombs"): leaving with
+  bombs on the floor and room in the bag fails the training episode, and the armed bomb drop stays frequent there.
+
+## 2026-11-26 — The version at the 1000-run check is 2.0.1.0; the next retrain is 2.0.2.0 (the owner)
+
+The owner: "The next retrain will be x.0.2.0 [...] When we do the 1000-chain check, THAT is officially x.0.1.0, and
+any subsequent changes will up the far right number." So the generation being trained now is stamped 2.0.1.0 when
+its finished network is measured on the 1000-run chains; every change after that is 2.0.1.1, 2.0.1.2, ...; the next
+fresh retrain (WAIT with a direction, statues as entities and the rest of the backlog's "next retrain" entries) is
+2.0.2.0. The 1000-run chains of that check are recorded as replays and kept on local disk (not archived to
+`/backup`; they may be deleted early) to be watched and mined (backlog, "The fresh generation (2.0.1.0)").
+
+## 2026-11-27 — The north star: 37 minutes (the owner)
+
+The owner, Nov 27: "We have a new goal for the project: 37 minutes or less from the time link is controllable to the
+time the game completes standing next to zelda. That's our north star."
+
+- **Measured** from the first frame Link can be controlled (after the file select and the name) to the frame he
+  stands beside Zelda: 37 minutes = 133,419 frames at 60.0988 frames a second. A run's time is read from its replay.
+- **It sits on top of the program** (backlog "The program": one network, one unbroken run, skilled-looking play).
+  Every experiment reports what it does to a finished run's time beside its success; a route, an action or a reward
+  is also judged by the frames it costs or saves.
+- **For scale:** the first golden path of 2.0.0.0 took 153,308 frames from power on (42.5 minutes, name entry
+  included).
+
+## 2026-11-27 — `gen1-one/c1-768` is 2.0.1.0; an improvement on it is 2.0.1.1 (the owner)
+
+The owner, Nov 27 (after the fading PPO lost Dungeon 3): "c1-768 is [2.0].1.0. If you find a way to improve it,
+it's [2.0].1.1." The one network after imitation and one correction round (whole route 46 of 300, 15.3%; the
+teachers' team 14.0%; 4 runs inside the north star) is the generation's network. Its 1000-run chains (every segment
+and the whole route, replays kept on local disk: decisions 2026-11-26) are the official 2.0.1.0 measurement. The PPO
+experiments go on from it (round40.md §7); an arm that beats it on the chains without losing elsewhere becomes
+2.0.1.1.
+
+## 2026-11-27 — Power-on runs start on the frame rule: delays 0, 4, 8, ... by run seed (the owner)
+
+The owner, Nov 27: "stop randomizing the start windows. It makes no sense to wait 5+ minutes on the starting
+screen... Instead figure out the frame rule for the game. How many frames in a 'chunk' to change behavior. Then I
+want you to start runs deterministically from that frames. From power on 0 frames delayed. Then N frames (the frame
+rule that changes the RNG), then 2*N and so on. That makes things much more repeatable and more 'natural' in terms of
+how people play it."
+
+- **The frame rule is 4 frames** (`zelda::power_on::FRAME_RULE`; zelda-asm/mechanics.md "Random numbers"). At the
+  first controllable frame every delay is another machine (the random bytes `$18-$24` and `FrameCounter` `$15`
+  move every frame). But the start room `$77` has no monster, and the first thing every route does (`d2first`'s and
+  `d3first`'s step 0: the sword cave) is a walk down a cave entrance that moves Link 1 pixel only on frames with
+  `FrameCounter AND 3 = 0` (asm:Mode10Stairs_Update_Full): it ends on such a frame, so four consecutive delays reach
+  the cave on the same frame since power on, with the same random bytes and `FrameCounter`, and the next four 4
+  frames later.
+- **Measured** (the d3first golden replay's start-room inputs, then its inputs from the cave on, compared per
+  delay; delays 0-239 and 4000-4007, 16608-16613, 32760-32766): 68 timing classes, every whole one exactly 4 delays
+  wide (`{0,1,2}`, `{3,...,6}`, `{7,...,10}`, ...; where the boundaries fall depends on the frames Link takes to the
+  entrance), no game shared by two classes, and each class holds exactly one multiple of 4. Inside a class the
+  game is the same except for the chase timer (`ChaseLongTimer` `$4A`, `IsChasingOtherTarget` `$60`, the target
+  `$61-$62`), which the start room reloads from `Random+1` every few tens of frames: 58 of the 68 classes split into
+  2 or 3 variants by it (126 distinct plays over 261 delays). So a step of 4 always changes the game; a step of 1
+  sometimes does not. `cargo test -p zelda --test power_on` (`the_frame_rule_is_four_frames`) checks the classes
+  at the cycle's start, middle and end.
+- **A run's delay is its run seed in frame rules**: seed k waits 4k frames (`zelda::power_on::run_delay`,
+  `_native.power_on_delay`; `env::chain` without a fixed delay). Every power-on tool numbers its runs by seed, from
+  `--first-seed` (default 0): a golden race's first segment plays seeds 0, 1, 2, ... (its first run waits 0 frames,
+  then 4, then 8); `eval-chain --power-on` run i is seed FIRST_SEED + i; the 250 test is seeds 0-249 (0 to 996
+  frames); `zelda-headless.py --power-on` COUNT runs are seeds FIRST_SEED...; `play-zelda.py`'s simulations seeds
+  FIRST_SEED... (its live cell FIRST_SEED + 1,000,000...). The cycle holds 8192 frame rules (delays 0..32764 of
+  the RNG's 32767-frame period): from seed 8192 on the delays start again at 0 (seed 8192 is seed 0's game; with
+  argmax the same run, with drawing acts the same start and other draws). `--delay N` still fixes one delay for
+  every run. The random draw over 0..=32766 (and `max_delay`) is gone; nothing brings it back unless the owner
+  asks. Runs from a route's saved start state are unchanged.
+- **What it costs**: the 250 test idles 0 to 996 frames (at most 17 s of game time) instead of up to 9 minutes; the
+  idle states (`triforce/states/power_on`) are unchanged and still match.

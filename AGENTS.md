@@ -6,7 +6,50 @@ Nov 21: the program, the experiment queue, what to try next, in order; everythin
 `docs/experiments/backlog.old.md`, called `todo.md` before Nov 8: a "backlog" section named in an older document is
 there).
 
-## Where things stand (Nov 22)
+## Where things stand (Nov 27)
+
+- **Now: 2.0.1.0 landed (Nov 27): the fresh generation's one network, `gen1-one/c1-768`**, a 768-wide `hitnet`
+  copied from the fourteen stage-1 group teachers (trained from scratch, `triforce/groups.yaml`) and corrected once on
+  its own states (decisions 2026-11-27; `docs/experiments/round40.md` "Summary" and "Stage 2";
+  `docs/model-versions.md` "2.0.1.0"). Its 1000-run chains against 2.0.0.15, paired: every dungeon better or level
+  from both starts (from the previous triforce D3 43.2 → 73.5%, D4 45.8 → 79.9%, D6 18.2 → 73.6%, D9 22.6 → 41.6%);
+  **the whole route 133 of 1000 (13.3%; 2.0.0.15: 3), 18 inside the north star of 37:00, the best without a
+  cheated item 36:49.578.**
+  **Next: 2.0.1.1**, PPO from `c1-768` as an experiment, Dungeon 3 first (the teacher held, a floor, the student's
+  own arrivals; one change at a time; round40.md §7): an arm that beats 2.0.1.0 on the chains without losing
+  elsewhere becomes 2.0.1.1. The owner's check-in file is `target/owner-review/CHECKIN.md` in the main checkout (only
+  what's new since he last read it; older ones beside it).
+- **Branches and worktrees for the generation.** `main` holds the 2.0.0.16 team and the tools; **all generation work
+  is on `r40-int`** (worktree `../triforce-r40-int`, the integration branch; `r40-gen` points at its last green
+  commit). A piece of work is a branch from r40-int in its own worktree: `triforce job setup NAME --from r40-int
+  --agent NAME` (`../triforce-NAME`, venv and build included). r40-based branches keep `triforce/data_pins.yaml`
+  **deleted** (main has it, pinning `trajectories: 261124-gen2`; never bring it into r40-int). Order: build → the
+  lead's review (a reviewer agent for anything large) → merge by exact commit hash into r40-int → `triforce job
+  build` (if Rust changed) → `triforce job test python rust check` → push → then run. **Trainings and long
+  judgements run from frozen worktrees** cut at a reviewed commit (`triforce job setup genN --from <commit>`,
+  `../triforce-gen7` … `gen14`): never merge, rebuild or edit a worktree while a job runs from it. Only the lead
+  merges. Run the generation's tools (`triforce judge`, `--team` with `@GROUP` slots, `triforce.lab.train` with
+  groups) from an r40-based worktree: main's copy is older.
+- **The shared store** (`~/triforce-shared/`; `docs/data-layout.md`, `docs/store-paths.md`, `docs/lab.md`): runs as
+  `<name>/<run>` with numbered checkpoints addressable as `<name>/<run>-itNNNNNN`; a team spec is `current` (2.0.0.15's
+  store team) plus slots: `current+@GROUP=gen1-GROUP/RUN` fills every member family of a group (`groups.yaml`; after
+  the Wizzrobe split `@others` no longer covers `wizzrobe`: add `+@wizzrobe=...`). Teachers train with `python -m
+  triforce.lab.train --name gen1-GROUP --run-id RUN --group GROUP [--load NAME/RUN or path]` (a `--load` of a network
+  without a newer token group widens it with zero weights). Chains of a team: `triforce eval-batch NAME --team SPEC
+  --chain 'SEG: --runs N --act model --route d3first --from STATE --stop-at step:N'`, through `triforce job run
+  --express --detach` (`--desc` ≤ 120 characters: r40-int's tool refuses a longer one loudly, main's `--detach`
+  only in the unit's log), then `triforce job wait UNIT`.
+- **Pitfalls found Nov 27:** give every `eval-batch` job its own NAME (one name over several jobs is refused as a
+  duplicate entry); `eval-batch --teacher` adds its own scope entries, so don't combine it with a `--chain` of the same
+  scope (use `--team`); read a detached job's log the moment it starts (a refused job only says so there); after
+  merging Rust changes run `triforce job build` before `triforce job test`. A numbered checkpoint is a store run
+  (`NAME/RUN-itNNNNNN`) only once a `--teacher` or `--with ...@itN` has made it: naming it in `--team` before that
+  fails at once with only the team line in the job's log (make it with a 2-run `eval-batch --teacher
+  GROUP=NAME/RUN@itN --scopes dN --runs 2` through the queue).
+- **Talking with the owner:** when he says "talk first" or "not a directive", make no edits and send no instructions
+  to agents until he is satisfied; talk big changes through with him before creating agents.
+
+## Where things stood (Nov 22)
 
 - **The program since Nov 21 (the owner; `docs/experiments/backlog.md`, decisions 2026-11-21 "The program"): the
   corrected d3 route, played by one network.** Two things at once, both needing retraining, in many rounds of
@@ -350,8 +393,9 @@ there).
   promoted model on the chain; continuations of round 24-25 models pass `--sil-coeff 0.1`; `train
   --checkpoint-every N` and `triforce select-checkpoint` choose a checkpoint by a chain segment with fresh-seed
   confirmation. **Jobs** (trainings, evaluations, chains, races, scripts) go through `triforce job` (one line for
-  the machine: two regular places, shortest estimate first with waiting counted, and an express place for jobs under
-  ten minutes; builds and tests have two places of their own); never kill a job only to get ahead (one nobody needs
+  the machine, its queues the owner's file: two regular places, shortest estimate first with waiting counted, an
+  express place for jobs under ten minutes and a spare place while the load average is at or under 15; builds and
+  tests have two places of their own); never kill a job only to get ahead (one nobody needs
   any more is ended). **Next**
   (the owner, Nov 16): the rest of the game, Dungeons
   7, 6, 8, 9 with the magic sword after 7, breadth first to Ganon (`docs/routes/rest-of-game.md`: the survival
@@ -491,6 +535,13 @@ there).
 
 ## Goal
 
+**The north star (the owner, Nov 27): "37 minutes or less from the time link is controllable to the time the game
+completes standing next to zelda."** Measured from the first frame Link can be controlled to the frame he stands
+beside Zelda: 37 minutes is 133,419 frames at the NES's 60.0988 frames a second. It sits on top of the program's
+goals (one network, one unbroken run, skilled-looking play): every change is judged also by what it does to the
+time of a finished run. For scale: the first golden path of 2.0.0.0 took 153,308 frames from power on (42.5 minutes,
+name entry included).
+
 Specialist PPO models (one per room family) that carry the two routes of `triforce/routes.yaml` from the game start
 (console power on) to the end of the game: **`d3first`, the main route since 2.0.0.0, in the owner's corrected
 order since round 36** (`docs/routes/d3first.md`, walks `d3first-walks-c.md`: the wood sword through Dungeons 3, 4,
@@ -542,13 +593,14 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   play-zelda and see the progress as you work"). A stretch is a dungeon with its leg (the D7 triforce, the magic
   sword and the D6 triforce, D8, D9 and Ganon), complete when its first team takes it at a working rate. Landing
   means all of: `main` merged into the line of work and the five suites green there; `main` fast-forwarded; the
-  module rebuilt in the main checkout (`.venv/bin/maturin develop --release`); every promoted run copied into the
-  main checkout's `models/` with its `promoted`, `act`, `version` and `eval.json`,
-  the trajectories copied, the start states as committed; a short chain run from the main checkout as the proof
+  module rebuilt in the main checkout (`.venv/bin/maturin develop --release`); the landed team made in the shared
+  store and set current (`triforce-lead team`; since Nov 24 main has no `models/` of its own and reads the store's
+  current team like every worktree), its data snapshots installed and set current (`triforce-lead data`), the start
+  states as committed; a short chain run from the main checkout as the proof
   that `play-zelda.py` there plays the new stretch; the tag `v<VERSION>`; `git push` of `main` and the tag; the
   report. Nothing else waits on the next stretch: a stretch is never held back to be landed together with a later
   one. Work in progress is watched from its worktree in the meantime (`cd ../triforce-<line> &&
-  TRIFORCE_MODELS_DIR=$PWD/models .venv/bin/python play-zelda.py 3x2`).
+  TRIFORCE_TEAM=<team spec> .venv/bin/python play-zelda.py 3x2`).
 - **Log every experiment** in `docs/experiments/roundN.md` (setup, numbers, what was promoted, what wasn't and why)
   and every idea or problem found along the way in `docs/experiments/backlog.md`.
 - **Note where each idea came from** in the round doc: the owner's (from his own messages only), the agents', or
@@ -595,15 +647,26 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   the route (3 through Dungeon 2, 4 after Dodongo, 5 after the 0x2c heart cave, 6 after Aquamentus, 7 after
   Manhandla, 8 after Gleeok, 9 after 0x5f's heart container, 10 after 0x2f's cave, 11 after Digdogger, 12 after
   Dungeon 7's Aquamentus, 13 after Gohma, 14 after Gleeok of Dungeon 8, 15 after 0x47's heart container), counted
-  along the stretch way a step is on (a plain-way step doesn't count the clip way's heart room). States are chains
-  0–2, `<level>_<room><entry>[_v<visit>]_<chain>`: a later visit of the route to a room from the same side adds
-  `_v2`, `_v3`, ... (`0_1be_v2_0`; the first visit keeps the bare name; `docs/architecture.md` "State names"). Boss
-  rooms keep only the fight entry. Build
-  states with `python -m triforce.entry_states build|path` (staged under `target/entry-states/<ts>`, then
-  `entry_states install <dir>`) and check them with `... audit` (it enforces these rules and exits 1 on a problem).
-  A room whose fight the explorer can't clear (round 24: the Olive Garden) is crossed by `build --skip-fights` (the
-  states after it marked `fight_skipped`) until a model clears it; then those states are rebuilt from chain runs'
-  harvested states (`eval-chain --harvest`), their hearts refilled as every entry state's (`write_entry_state`).
+  along the stretch way a step is on (a plain-way step doesn't count the clip way's heart room).
+  States are named `<level>_<room><entry>[_v<visit>]_<chain>`: a later visit of the route to a room from the same
+  side adds `_v2`, `_v3`, ... (`0_1be_v2_0`; the first visit keeps the bare name; `docs/architecture.md` "State
+  names"). Boss rooms keep only the fight entry.
+  **`d3first` (a route with its own start states): one state per door, real, from one walk** (round 44, the owner,
+  Nov 25: "We should only need 1 save state per 'door/entry' to a room to do all of our work", "The layout that
+  spawns should be real, not fake", "We should never train on an un-real state"): chain 0 only, every state from
+  `python -m triforce.entry_states walk --route d3first` (power on by controller inputs, the machine carried from door
+  to door with no redraw, no fresh room, no refill; each room's kills by routes.yaml `clear:`; after Dungeon 1 each
+  leg and dungeon walked as its own segment from the dungeon exit's checked state, `walk --segment`), its record
+  `triforce/states/d3first_walk.json` (each walk's commit and start, every door's walk, bytes and file sha256). A
+  state no walk made, or a walked file edited afterwards, is UNWALKED to the audit; `build` and `path` refuse the
+  route.
+  Its rooms hold the memory real play leaves (3x5b's last pass makes 2 Darknuts; 3x59 from S, 1x23 from W, the
+  Olive Garden out of its cellar make none). `d2first` keeps chains 0–2 built by `entry_states build|path`
+  (staged under `target/entry-states/<ts>`, then `entry_states install <dir>`). Check every state with `...
+  audit` (it enforces these rules and exits 1 on a problem). On `d2first` a room whose fight the explorer can't
+  clear (round 24: the Olive Garden) is crossed by `build --skip-fights` (the states after it marked
+  `fight_skipped`) until a model clears it; then those states are rebuilt from chain runs' harvested states
+  (`eval-chain --harvest`), their hearts refilled as every entry state's (`write_entry_state`).
 - **Training mixes full health (sword beams) and partial health** (`full_hp: 0.5`; partial down to
   `hp: [0.15, max]`; the owner, Nov 12: boss-gleeok `[0.5, max]`). The beam look-ahead must credit the firing step.
 - **Clips only: the no-clip way is dropped** (the owner, Nov 18; supersedes "clip families train with clips on and with
@@ -616,6 +679,12 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   block clip, that is the way. What exists stays: the route's plain ways and `stretch:` forks, the run-time switch
   and `play-zelda.py`'s key `c` (turning clips off now plays ways no model is trained on from Dungeon 7 onward),
   the clips-off numbers of rounds 22-26 in their documents.
+  **Clips are a decision to make before any retrain starts** (the owner, Nov 24: "We always want to train with clips
+  on for 2.0.1.0 [...] the default choice is going to be clips=yes for all for 99% of the models unless I specify
+  otherwise"): every task trains with `clips: {enabled: true, off_share: 0}` unless the owner has named clips-off
+  training for it, and the lead confirms it for every task before the first training of a retrain (2.0.1.0's
+  first teachers inherited round 22's bare `clips: true`, half the episodes with CLIP masked, in five task files).
+  The lab trainer refuses a task with `off_share` above 0 unless `--allow-clips-off` (`lab.recipe.check_clips_off`).
 - **No potions, no CONTINUE** (the owner, Nov 19: "We aren't doing potions or continues, that's the call"): a run is one
   life from where it starts to the ending, and it never buys or takes a potion (0x47's take-any gives the heart
   container; the medicine shops are not on the route). A death ends the run; the game's CONTINUE is not modelled,
@@ -667,7 +736,10 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
      kill); in a fight the family's mode and the reserve stand; the overworld is untouched.
   2. "0x5b is a great example, the point of fighting the darknuts in that room is to get the bomb drop, wasting the
      bombs to kill them is not the right play. BUT link still needs to bomb the wall to get through there. So no
-     bombs except the 1 to blow up the wall." `wall_only: [3:0x5b]`: no weapon bomb there, a fight or not.
+     bombs except the 1 to blow up the wall." `wall_only: [3:0x5b]`: no weapon bomb there, a fight or not. Made a
+     blanket rule on Nov 26 ("we should NOT be using bombs in rooms we fight for bombs, other than 10th streak to get
+     more bombs or to open wall-doors"): `treasure_wall_only: true`, every step taking its room's bombs plays as a
+     `wall_only` room (2:0x1e, 3:0x4a, 3:0x5b's last pass, 5:0x65 E, 7:0x1b, 8:0x3f, 9:0x16 N).
   3. "I want to raise the 'get bombs from this room' floor, so in 0x5b he should fight the darknuts if he has 7 or
      less bombs, up from whatever it was. This is a blanket rule not for this room." `treasure_below: 8`: every
      step taking a room's bombs fights for them when Link comes in with 7 or fewer (a step's own `if_bombs_below`
@@ -701,7 +773,7 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   version** (the owner, Nov 23; layout: `/backup/triforce/README.md`, contents: `INDEX.md`): run dirs once under
   `models/runs/` (`scripts/backup_models.py store`), the team each version played in `models/teams/<version>.json`
   (**at every landing:** `scripts/backup_models.py manifest VERSION <a chain of the landed team>.meta.json`, then
-  `store` main's `models/` with `--source <date>_main` and `index`), worktree data under
+  `triforce-lead backup --apply` through the queue and `index`), worktree data under
   `worktree-data/<date>_<branch>/`. Remove a finished worktree with `scripts/tidy_worktrees.sh NAME...` (replays,
   models and data kept that way first). `/backup` (a separate 8 TB disk) keeps
   at least 2 TB free. **What must be kept** (the owner, Nov 22): "a golden replay saved per model version (and if
@@ -710,11 +782,43 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   the model [...] Best is defined as 'fewest cheated items, completed in the fewest frames' in that order." Other
   replays (deaths included) may be kept to peek at later, within reason. Near the 2 TB floor: **ask the owner what
   to trim; never trim without asking.**
+- **The owner's takes are filed only when he names them** (the owner, Nov 25: "Place these somewhere durable (along
+  with the other replays I make for you, this may be an ongoing thing)", and the same day: "not all save states I
+  play need saving, only the ones I tell you about. I might save a few by accident, I might save some but make
+  better ones and not use the others"): what he plays on `emu-zelda.py` is saved into `~/triforce-review/played/`
+  (his; read and copy, never move, rename or delete there). The lead files the ones he names, and only those:
+  `scripts/owner_takes.py add NAME...` (a queue job; a file name under `~/triforce-review/` or a path, all or none)
+  checks each is his and verifies, copies it under his file name into `replays/owner/<room>/` (a whole game:
+  `replays/owner/game/`), archives it (`archive_replays.py --kind owner --keep-names`) and rewrites
+  `replays/owner/INDEX.md`; commit what it filed. `owner_takes.py sync` files nothing new (it archives what is
+  filed and rewrites the index). A take the yaml of solved rooms uses must be filed.
+- **Solved rooms are recorded and compared, never trained on** (the owner, Nov 25: "We aren't going to change the
+  trainers or this run. However, we are going to compare at the end of this full retraining if the agents learned
+  the 'Solved' route or not."): a room he calls solved (a human-perfect way through that works every time) is an
+  entry of `triforce/solved_rooms.yaml` (the way in the lead's words beside his, the takes, the conditions, the
+  phase test's rates, the criteria; `docs/owner/solved-rooms.md`). **No cellar is ever solved** (the Keese move).
+  At the end of a retrain `triforce solved compare` reads the new team's chain replays beside the last team's and
+  the table goes into the round's document. Nothing in the file reaches a reward, a task, a demonstration or the
+  route unless he says so.
 - **Check-ins are a document** (the owner, Nov 23): the lead keeps `target/owner-review/CHECKIN.md` as the check-in
   itself, written as it goes (decisions owed, results, golden and single runs with their paths, newest first). When
   the owner asks for a check-in the lead opens it in the editor without asking (`code-insiders
   target/owner-review/CHECKIN.md`) and gives only a brief console summary with the tables; heavy text and decisions
   stay in the document. After the owner answers, the answered parts move to a dated "answered" section.
+  **Every check-in opens with "How it's going"** (the owner, Nov 26: "I can't course correct from raw numbers, I need
+  them, but I desperately need a qualitative assessment too"): a plain verdict (going well / mixed / off the rails)
+  on whether training is working and whether the model being built is on track to match or beat the previous team,
+  with the reasons, what worries the lead, what he is doing about it and what he would change; then the numbers,
+  each table saying in a line whether it is good or bad and against what (the previous team on its own route, and
+  on the same starts). When something looks off and enough has trained to show it, the lead may record replays for
+  the owner to watch (paths in the check-in, what to look for) and ask what he sees: he often spots what is going on
+  or points somewhere the lead didn't look.
+  **A quick read the moment a training finishes** (the owner, Nov 26: "when something completes a SMALL benchmark
+  should be run to get a read [...] a couple of minutes [...] up to 10 [...] I want a read, not certainty"): the lab
+  trainer does not evaluate at the end of a run, so the lead queues, as soon as a training ends, a few minutes of
+  express chains of the rooms it plays (from each dungeon's entrance, about 100 runs) beside the previous team on the
+  same starts, and writes the read into the check-in before the owner asks. No evaluations along the way while a
+  training runs, unless the owner asks for a check-in mid-run: then measure its latest checkpoint at once.
 - **The 250-run test of every versioned build** (the owner, Nov 23: "When you build a new model that looks
   'interesting' [...] I want you do 250 runs and record the best and worst [...] save up to 3 runs that end 'stuck',
   with each [...] having a different room [...] capture detailed statistics about these runs [...] a .json that goes
@@ -754,8 +858,8 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   both routes and is measured on both.
 - **Old worktrees are deleted once their work is on `main`** (the owner, Nov 19: "you can always delete old worktrees.
   Once things are merged into main, delete them and keep stuff tidy"): `git worktree remove` (the branch stays);
-  first copy out what is not in git and still wanted: promoted run dirs into `models/`, demonstration files into
-  `target/demos/` (every `--demos` file a lineage used must stay findable there), harvested states, chains of record.
+  first copy out what is not in git and still wanted into the shared store (runs, demonstration snapshots: every
+  `--demos` file a lineage used must stay findable there), harvested states, chains of record.
 - **Experiment data is cleaned up as it stops being needed** (the owner, Nov 22: "Yes please clean up experiment data
   occasionally. When we don't need it remove it, but you can run all the way down to 30gb free and we are ok... I
   still want it cleaned up before then"): recorded datasets and their caches, finished rounds' worktree data under
@@ -847,7 +951,8 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
 - Tag releases `vX.Y.Z.R` on `main`. **Models are not checked in** (too large; kept in `/backup/triforce`, "Backups").
 - **Replays are `TFREPLAY` files** (`crates/replay`, `triforce/replay.py`) with their own integer `REPLAY_VERSION`,
   independent of the repo version. Every format change bumps it (the owner, Nov 23: replays never need to be
-  readable by older readers; version 2 added TARGETS, MASKS and the always-on DECISIONS); a reader refuses a newer
+  readable by older readers; version 2 added TARGETS, MASKS and the always-on DECISIONS, version 3 (Nov 25) the RESET
+  event, the console's RESET button `zcore::ZCore::reset` pressed by `emu-zelda.py --reset`); a reader refuses a newer
   replay by name and
   keeps reading every earlier version it can. `corpus/replays/` must keep verifying (`tf replay verify`, a cargo
   test): a deliberate break moves those files to `corpus/replays/retired/`, bumps `REPLAY_VERSION` and records new
@@ -881,6 +986,8 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   `tf replay info FILE`, `tf replay verify FILE... [--jobs N]` (the emulator alone, the files side by side on every
   core unless `--jobs`, reported in name order; exit 1 on a divergence). The golden path
   is a race, so which seed wins a segment can differ between two invocations; each saved replay is exact.
+  `tf replay clip FILE|DIR... --room 7:1b [--visit N|all] [--playable] --out DIR`: each visit to one room as a
+  replay of its own from the machine state there (`--playable`: mode 5 only; docs/architecture.md "Replays").
   `play-zelda.py` plays replays: of runs it simulates in the background and files into queues
   (`best`, `success`, `stuck`, `died`, `random`, `golden`; `crates/theater`), or of the files of a PATH. Its
   simulations run unpaced on `--parallel` (8) cores until the queues are full: mind that next to a training
@@ -934,21 +1041,26 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   `linger/max_steps`, `linger/tail_steps`, `linger/worst_steps` (and frames), eval's per-room summaries and chain
   `RoomRecord.linger`, alongside success, health and selected replays. Metric semantics are in architecture.md.
 - **A run can start from console power on, and its only randomness is then one number** (Nov 11; `zelda::power_on`,
-  `eval-chain --power-on [--name NAME] [--delay N|random]`). The game's random numbers (`$18–$24`) shift once per
+  `eval-chain --power-on [--name NAME] [--delay N]`). The game's random numbers (`$18–$24`) shift once per
   frame in every game mode and depend on nothing else, with a period of 32767 frames. So the run idles `delay`
   frames on the file-select screen before entering the name: **valid delays are 0..=32766**, every value a
-  different game, and no memory is written (no RNG poke, no spawn-cycle or edge-cell draw). `random` (the
-  default) draws the delay from the run's seed. The idle frames are skipped through saved machine states
+  different game, and no memory is written (no RNG poke, no spawn-cycle or edge-cell draw). **Without `--delay` a
+  run's delay is its seed in frame rules of 4 frames** (the owner, Nov 27: no random start windows; r40-int's
+  decisions 2026-11-27 and zelda-asm/mechanics.md "The frame rule"): seed k waits 4k frames
+  (`zelda::power_on::run_delay`), so the golden race's first run waits 0, then 4, 8, ...; the 250 test waits
+  0..996; past seed 8192 the delays start again at 0. The frame rule: the sword cave's walk down moves Link only when
+  `FrameCounter AND 3 = 0` (asm:Mode10Stairs_Update_Full). The idle frames are skipped through saved machine states
   (`triforce/states/power_on/idle_<frames>.state`, one every 2000 frames); the run is the same with or without
   them. **Regenerate them with `python -m triforce.entry_states idle` whenever the state format or the emulator's
   behaviour changes** (`cargo test -p env --test power_on_idle` fails until then). The name is 1 to 8 of A–Z, 0–9
-  and space; `ZELDA` is refused (it starts the second quest).
+  and space; a run refuses `ZELDA` (it starts the second quest; `emu-zelda.py --name ZELDA` plays it).
 
 ## Environment
 
 - Setup (README "Getting started"): `uv venv --python 3.12 .venv`, then `uv pip install --python .venv/bin/python -e
   '.[dev]'` (pytest, pytest-xdist, pyyaml, PySide6, pygame). Python 3.12; RTX 4090, 10 cores / 20 threads. ROM at
-  `roms/zelda.nes` (or `$TRIFORCE_ROM`); `triforce job setup BRANCH` makes a worktree with all of it. After changing
+  `roms/zelda.nes`, `$TRIFORCE_ROM` or the shared store's `rom/zelda.nes`; `triforce job setup BRANCH` makes a
+  worktree that reads the store. After changing
   any crate, rebuild the module: `triforce job build --agent A --task T` (`maturin develop --release`, niced). The
   build stamps the module with the sources it was built from; the queued tools refuse a module without that stamp
   or older than its sources (round 40, `triforce.build`): rebuild with `triforce job build`.
@@ -997,8 +1109,9 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   checkout while a training round is running.** Training and the background evaluation import the code fresh; a
   mid-round change broke two evaluations (round 6). Code changes go in a worktree (e.g. `../triforce-dev`):
   fast-forward it from `main` first, commit and test there (build its own module with maturin into a separate
-  venv, or test the Rust side with `cargo test`), then merge into main once no round is running. A worktree needs
-  `roms/zelda.nes`.
+  venv, or test the Rust side with `cargo test`), then merge into main once no round is running. A worktree finds the
+  ROM, data and team in the shared store (main too, since its own folders went aside on Nov 24 into
+  `../triforce.aside-261124` beside the checkout, put back with `python -m triforce.reconcile back`).
 - Throwaway scripts live in `/tmp`. A `/tmp` script imports the installed (main) `triforce`.
 - **Entry states are saved mid-scroll** (pre-entry: the frame before the room entry, game mode `$12` = 4, scroll
   complete). For one-off investigations (screenshots, ASCII tile maps, objective/wavefront checks) never read the
@@ -1038,18 +1151,37 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
     (`zelda-headless.py --golden --power-on --clips on --act model --parallel 16`), at most `--timeout`, which is its
     estimate; running out of time is a result ("no golden path in 10 minutes", exit 0); its replays are archived.
   - `triforce job build --agent A --task T` (`maturin develop --release`, then the module's stamp) and `triforce job
-    test python|rust|asm|all --agent A --task T [--build]` (`--build`: build, then test, as one entry): their own
-    lane, two at once on the machine, first come first served, never behind a training; nice 10 and
+    test python|rust|asm|all --agent A --task T [--build]` (`--build`: build, then test, as one entry): the tools
+    queue, two at once on the machine, first come first served, never behind a training; nice 10 and
     `CARGO_BUILD_JOBS=4`. Every build and every suite goes through them (`--timeout 60m` replaces `timeout 3600`).
   - `triforce job setup BRANCH [--from main]`: the worktree `../triforce-<branch>` with `roms` and `trajectories`
     linked (never `models`: a worktree's runs and pointers are its own), its venv and its build. `triforce job list
-    [--calibration]`: what runs, what waits and in which order, what ended in the last hour; `--calibration`
-    compares estimates with actual times per kind.
+    [--calibration]`: what runs, what waits and in which order (each waiting job with what it waits for), what ended
+    in the last hour, under a line of the queues; `--calibration` compares estimates with actual times per kind.
+    `triforce job queues`: the queues in force, each open or closed (and why), what runs in it and waits for it.
   - `triforce job history [--since 24h] [--agent A] [--metrics] [--json]`: **every job's row is kept for good**
     (the owner, Nov 23): when it queued, started and ended, its place, estimate, exit and command. `--metrics`:
-    the jobs that ran in the express place longer than 10 minutes, those in a regular place that took 10 minutes or
-    less, and the kinds of job always out of the queue within 2 minutes of joining it. Numbers to look at; nothing
-    acts on them.
+    the jobs that ran in a queue with a `max-job-length` (express) longer than it, those in another that took that
+    long or less, and the kinds of job always out of the queue within 2 minutes of joining it. Numbers to look at;
+    nothing acts on them.
+  - **Every training's steps a second is on record, and SLOW is reported at once** (the owner, Nov 25: "I want the
+    resulting steps per second to be visible to the agent that started the training and waits on it [...] you
+    should immediately know if something is outside of bounds from the output of training"; round40.md "Steps a
+    second on record"). A training (`triforce train`, `triforce.lab.train`) reports its steps, the last
+    iteration's, the run's mean and the rollout's steps a second and its shape (network and width, games, look-ahead)
+    to its job; the wrapper keeps a sample every 2 minutes (time, steps, rates, load average, the jobs running
+    beside it) in the queue's db. Its **normal**: the median steps a second a game of the ended trainings of the same
+    shape beside as many other trainings (3 of them or more, 10 minutes each), else Perf43's reference
+    (`jobspeed.REFERENCE`), else none ("NO NORMAL"). **SLOW**: more than a quarter below its normal for more than ten
+    minutes; `triforce job wait` (a report every 5 minutes) and `triforce job list` print a `SLOW:` line (how far
+    below, since when, what runs beside it), the GUI's card shows it in the warning colour, the job's log gets a
+    notice (the job goes on). The **last line** of every training (the wrapper's, and again `triforce job wait`'s)
+    is its verdict: mean steps a second (a game), normal, IN BOUNDS or OUT OF BOUNDS (how far below, for how long,
+    what ran beside it), for a completed, failed or interrupted run alike. `triforce job speed [JOB...] [--last N]
+    [--since 24h]` answers from the db alone for any training past or running (`--series JOB`: its samples;
+    `--backfill`: trainings of older code, from their run folders). **The lead's standing instruction: an agent that
+    waits on a training and sees SLOW or OUT OF BOUNDS reports it to the lead at once, with the line; the lead
+    starts an investigation agent.** Don't kill or restart the training for it.
   - **`--detach` on `run`, `golden`, `build`, `test`, and `triforce job wait UNIT...`** (Nov 23): a job can wait in
     line for hours, and a wrapper started from a shell call or an agent's background job dies when that call's own
     time limit or the agent ends (it happened to the lead twice and to two agents in one afternoon: a chain cut
@@ -1058,10 +1190,23 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
     `~/.local/state/triforce/detached/<unit>.log`. `triforce job wait UNIT... [--timeout 30m]` follows it and exits
     with the job's own exit code; stopping `wait` stops nothing and it can be run again. **Use `--detach` for every
     job that may wait or run longer than your shell call lives**; stop one with `systemctl --user stop UNIT`.
-  Two jobs run at once in the regular places, plus one estimated at 10 minutes or less (or `--express`) in the
-  express place; the others wait, the shortest estimate first, a long one moving up as it waits (estimate minus half
-  the time waited). A waiting job is only its wrapper: no model, no GPU memory, a check a second. It prints
-  `triforce job: #12 A-T-S waits for a place: estimated 40 minutes; 2 jobs are running (...)` every 5 minutes and
+  **The queues are one file, the owner's** (Nov 24: "configurable from a yaml file [...] we just edit/save the file
+  and the queue can work a bit differently"): `~/.local/state/triforce/queues.yaml`, beside `queue.db`; agents do
+  NOT edit it. Each queue a `name`, `max-parallel` (its places, `<name>-1`...) and optionally `max-job-length` (only
+  jobs estimated at or under it, or `--express`) and `load-average-max` (a place only while the machine's 1-minute
+  load average is at or under it; read once a minute, one reading for every wrapper; above it nothing new starts
+  there, running work goes on). In force (the default, without a file): **express** 1 place, jobs of 10 minutes or
+  less; **regular** 2; **spare** 1, while the load average is at or under 15; **tools** 2, builds and test suites
+  and nothing else. A job takes the first free place of the queues it may take, in the file's order (10 minutes or
+  less: express, regular, spare; longer: regular, spare); the others wait, the shortest estimate first, a long one
+  moving up as it waits (estimate minus half the time waited). Every waiting job reads the file at each check, so an
+  edit counts within a second; a file that can't be read or breaks a limit (1 to 4 places a queue, 8 in all; a job
+  length of 1m to 24h; a load line of 1 to 60; known keys, distinct names, a `tools` queue, one queue without either
+  limit) is ignored, the configuration last in force stays, and the waiting jobs, `job list`, `job queues` and the
+  GUI say so. A job queued from a checkout older than the file keeps to the places of Nov 23 (regular-1, regular-2,
+  express-1, tools-1, tools-2) whatever the file says. A waiting job is only its wrapper: no model, no GPU memory, a
+  check a second. It prints `triforce job: #12 A-T-S (run) waits for a place in regular (2 of 2 running); spare is
+  closed: load 22.4 above 15; estimated 40 minutes; 2 jobs are running (...)` every 5 minutes and
   `... starts (regular-1, nice 15, ...)` when it starts. **Seeing that line, wait**: don't kill jobs to get ahead,
   don't split or stagger them by hand. **The owner can move a waiting job to the top of its line** (the GUI's right
   click, `triforce job top ID [--undo]`); agents do NOT use `job top` on their own work. **A job there is no reason

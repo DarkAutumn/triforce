@@ -35,14 +35,27 @@ and the store keeps them in `layout.json` for tools that are not Python.
    checkpoint SHA-1 and default act mode recorded. A continuation (`train --load FAMILY/RUN` or a team slot), a
    checkpoint chosen by `select-checkpoint --apply`, a converted model is a **new run with a parent**. An interrupted
    training leaves its run open; its owner (the same agent) continues it in place with `train --resume FAMILY/RUN`.
+   **A numbered checkpoint** (`<run>/checkpoints/it<NNNNNN>/`, round 41) becomes a sealed run of its own,
+   `<family>/<run>-it<NNNNNN>` (origin `checkpoint`, parent the run), so a team can play it while the run still
+   trains (`triforce store checkpoint FAMILY/RUN@it228|@latest`, `eval-batch --teacher GROUP=FAMILY/RUN@it228`): the
+   parent is only read, never written or sealed; the weights are a copy when the parent is open (a hard link would
+   share the file's modes with the training's own file) and a hard link when it is sealed; a checkpoint the trainer
+   is still writing is refused (the trainer renames `ckpt.pt` into place, then writes `version`, then `act` naming
+   the new file's SHA-1: an open run's checkpoint is complete once its `act` names its `ckpt.pt`); the same
+   checkpoint again is the same run. Its `run.json`: `checkpoint` (parent, the parent's status then, iteration,
+   steps, SHA-1, source, `copied` or `linked`, act mode), `parent` and `manifest` (the parent's, with
+   `networks.checkpoint`), so `triforce manifest diff` and a team record name the weights.
 3. **What used to be written into a run dir after training** (`eval*.json`, `selection.json`, `act`) is filed by the
    job that made it, indexed by the run (`triforce store outputs --run FAMILY/RUN`); the act mode is the run's sealed
    default and each team slot's. A tool given a team reads a run's filed evaluations as files of the run (the view).
 4. **A team** names per slot a sealed run, its checkpoint SHA-1, its act mode and whether it has a hit head. Slots:
    `family` (what `promoted` was), `family@route` (`promoted.<route>`), `family@route:late` (`late.<route>`). A tool
    plays `--team NAME` (default the current one) or an experiment's override, `--team NAME+zol@d3first=r40-x-s401`
-   (`+SLOT=RUN`, repeatable; `RUN` alone is of the slot's family), and records the effective team (name, overrides,
-   content hash, every slot) with its result: a chain's provenance `team`, a run's `run.json` and index row.
+   (`+SLOT=RUN`, repeatable, a later one winning; `RUN` alone is of the slot's family; round 40: `+@GROUP=FAMILY/RUN`
+   puts one run in every slot of a teacher's families, `family@route` and `family@route:late` each, `store.groups`;
+   a family, run or team name holding `+` cannot be written in a spec and is refused when allocated), and records the
+   effective team (name, overrides, content hash, every slot) with its result: a chain's provenance `team`, a run's
+   `run.json` and index row. `triforce-lead team new NAME --base TEAM --slot @GROUP=FAMILY/RUN` makes it lasting.
 5. **Data** is read by name: `train --data harvested=NAME` (default the kind's current snapshot), recorded with the
    run. `eval-chain --harvest` without a folder writes into the job's folder, never into a snapshot; a harvest becomes
    training data only when the lead installs it.
@@ -51,8 +64,9 @@ and the store keeps them in `layout.json` for tools that are not Python.
    the run statistics' compact row); the raw files in the job's folder are what a later trim may remove.
    `triforce store summaries --run FAMILY/RUN | --team NAME` lists them over time.
 7. **Missing is an error** that names where it looked (the ROM, a snapshot, a run, a team).
-8. **Only the store writes the store.** Agents use `triforce store ...` to look; the tools call `triforce.store` to
-   allocate, seal and file. Nobody copies, links, moves or edits anything there by hand.
+8. **Only the store writes the store.** Agents use `triforce store ...` to look (and `triforce store checkpoint`,
+   which only adds a sealed run); the tools call `triforce.store` to allocate, seal and file. Nobody copies, links,
+   moves or edits anything there by hand.
 
 ## The statistics tables (the aggregate kept for good)
 
@@ -101,7 +115,7 @@ links: `triforce store view TEAM --into DIR`. What resolves where:
 |---|---|---|---|
 | ROM | `$TRIFORCE_ROM` (only it) | store `rom/zelda.nes` | `<checkout>/roms/zelda.nes` |
 | networks | `--models-dir` | `--team` / `$TRIFORCE_TEAM` | `$TRIFORCE_MODELS_DIR`, `<checkout>/models`, the store's current team |
-| harvested, harvested-rooms, trajectories, demos | `--data KIND=NAME` (`train`) | the caller's own folder | the store's current snapshot |
+| harvested, harvested-rooms, trajectories, demos | `--data KIND=NAME` (`train`) | the caller's own folder | the snapshot the checkout pins (`triforce/data_pins.yaml`), else the store's current snapshot |
 | run written by `train` | `--models-dir` (as before) | the store (a store team plays) | |
 
 One rule for every reader of the data, not only `triforce train`'s command line: `paths::data_dir` in Rust
@@ -114,13 +128,57 @@ one, else the store's snapshot). When neither exists the reader refuses, naming 
 `triforce job doctor` prints where each kind resolves for its checkout. `explore` writes new tracks into a
 checkout's `trajectories/` only while it has one, else into `target/trajectories`: a new folder would shadow the
 snapshot for every reader. The test suites' session store links the machine store's current snapshots, so they
-play the same states in a checkout with the old links or without them.
+play the same states in a checkout with the old links or without them; `triforce job test` names the store's current
+team (`$TRIFORCE_TEAM`) and the Python suite gives its tests a read-only view of it, never a checkout's `models/`.
+
+**Pins** (Nov 25): a branch whose code no longer matches the store's current snapshot of a kind names the one it
+reads in `triforce/data_pins.yaml`, committed, so every worktree of the branch reads it (`kind: snapshot` lines,
+`#` comments; `paths.pins`, the Rust twin `paths::pins` with the same rule; a malformed line is refused naming it).
+The order is the caller's own folder, then the pin, then the store's current snapshot; a pinned snapshot the store
+does not hold is refused (`paths.data_missing` names the pin), never quietly replaced by the current one. Python
+reads the pins of the checkout `triforce/paths.py` lives in, Rust those of the checkout `crates/paths` was built
+from. `triforce job doctor` says `store snapshot NAME (pinned by .../triforce/data_pins.yaml: ...)`, a training's
+source line `pinned by triforce/data_pins.yaml`, and its manifest's data record carries `'pinned': true` beside the
+snapshot's name; the test suites' session store links the pinned snapshots beside the current ones. No file, no
+pins: the default. `main` pins `trajectories: 261124-gen2` (the store's current, `261125-all4`, is the fresh
+generation's, without the old `d3first` tracks of the walked doors that main's three-chain states and tasks
+draw); the generation's branch `r40-int` has no pins: it deletes the file in one commit after it merges main, and
+keeps it deleted on every later merge (git keeps a deletion against an unchanged file; when main changes the file,
+the merge stops on a modify/delete conflict, resolved with `git rm triforce/data_pins.yaml`). When a branch catches
+up with the current snapshot it deletes its pin.
 
 Every tool that plays or trains says at its start, in one line, which it took and why, and its manifest carries the
 same line (`models.why`; a training's `sources`): `models: store team 2.0.0.13 (--team; sha256 ...)`,
 `models: --models-dir /path (the layout before the store)`, `harvested: this checkout's folder /path (the layout
 before the store)`, `trajectories: store snapshot 261122-52fb5b17 (current: /path)`. A temporary team view a process
 left behind (the queue's dry call ends with `os._exit`) is removed by the next tool that makes one.
+
+## The reconciliation of the main checkout: old paths and where the same thing is now
+
+The main checkout kept its own folders after the import of Nov 23, so it read them and not the store. The
+reconciliation moves them aside (`python -m triforce.reconcile`, round40.md "Main reads the store"): every folder
+below, compared by content first (`reconcile compare`; Nov 24: every one identical to a store item, nothing only in
+main), then renamed into one dated folder beside the checkout (`reconcile aside`; `reconcile back` puts them back).
+Main's `target/` (but `target/demos`), `logs/`, `runs/`, `replays/` stay: per checkout. A document that cites an old
+path (the experiment docs are history and keep them) is read with this table; every concrete path cited in
+`docs/`, `AGENTS.md` and `README.md` is looked up in `docs/store-paths.md`.
+
+| old path (a checkout before the store) | what it was | now |
+|---|---|---|
+| `roms/zelda.nes` | the ROM | `rom/zelda.nes` of the store (`paths.rom()`, the `paths` crate) |
+| `trajectories/<family>/<track>/` | curriculum tracks | `data/trajectories/<snapshot>/<family>/<track>/`; main's folder of Nov 23 is snapshot `261122-52fb5b17`, the default is `data/trajectories/current` (`triforce store data`) |
+| `trajectories.prev-r60`, `-r70`, `-r71` | hand-made older copies | snapshots `261109-2dfee7b9`, `261113-2ebb5ce2`, `261113-578619ff` |
+| `triforce/states/harvested/<family>/` | chain handoff states | `data/harvested/<snapshot>/<family>/`; main's is `261123-ad612e94` |
+| `triforce/states/harvested-rooms/<family>/` | the bench's room entries | `data/harvested-rooms/261123-aabd5d07/<family>/` |
+| `target/demos/<path>.npz` | demonstration files | `data/demos/<snapshot>/<path>.npz`; main's is `261122-453e1975` |
+| `models/<family>/<run>/` (`ckpt.pt`, `run.json`, `metrics.jsonl`, `checkpoints/`, `tb/` ...) | a network run | `runs/<family>/<run>/`, sealed (`triforce store runs FAMILY/RUN`); `<family>` may be a group's path (`r38head-hit/all`) |
+| `models/<family>/<run>/eval*.json`, `act`, `selection.json` | written after the training | filed by job, indexed by the run (`triforce store outputs --run FAMILY/RUN`; the import's are under `jobs/475-lead-store-import/evaluate/<family>/<run>/` and `act/<family>/<run>/`); the act mode is the run's sealed default and each team slot's; a tool given a team reads them as files of the run (the view) |
+| `models/<family>/promoted`, `promoted.<route>`, `late.<route>` | the team of record | slots `family`, `family@route`, `family@route:late` of a team (`triforce store teams NAME`); `teams/current` names the team of record (2.0.0.15: main's pointers of Nov 23, every slot run and act mode the same, compared Nov 24) |
+| `models/<round>-summary.json`, `models/chain-*.jsonl`, `models/<name>-evidence/*.json` | loose records | filed records `models/<path>` (`triforce store outputs --kind record`), at `jobs/475-lead-store-import/record/models/<path>` |
+| any other file under `models/` (pictures, logs, retired curricula of the evidence folders) | no home | `legacy/import-261123/models/<path>` (listed in its `LIST.txt`) |
+| `models/` as a folder a tool takes (`--models-dir`, an old version's tree) | an old-style team | `triforce store view TEAM --into DIR` |
+| a run deleted before the store, kept by a backup | | `/backup/triforce/models/runs/<family>/<run>` (`runs.jsonl`); not in the store |
+| `target/<...>` of a worktree, `runs/`, `logs/` | scratch | a removed worktree's: `/backup/triforce/worktree-data/<date>_<branch>/`; main's stay in main |
 
 ## Hardcoded locations replaced (each is now `triforce.paths`)
 
@@ -219,6 +277,12 @@ Two facts frame everything below:
   elsewhere:** the Rust pool with seed states and an empty folder draws only seed states
   (`start_states.rs:321-325`), which is what the lab's trainings get; a harvested file deleted while a training
   runs sends its resets back to the seed states (F159, `start_states.rs:337-351`).
+- **Stale:** a name outlives the route that wrote it (round 42: 2.0.0.5's reorder left a fifth of `harvested`
+  261124-gen1 holding pieces and items of no step of today's `d3first`; `261124-gen2` is it without them). `python -m
+  triforce.harvest_audit audit --snapshot NAME --out X.jsonl --invalid X.txt` checks a snapshot against the route as
+  it stands (exit 1 on an invalid state); a training reset refuses a harvested start off the route's progress
+  (`zelda::objectives::start_on_route`) and a chain's harvest writes none. Run it on a snapshot before it is set
+  current and before a retrain.
 - **Nature:** shared data set. **Backup:** none for main's folder (783M); a removed worktree's harvests are under
   `/backup/triforce/worktree-data/<date>_<branch>/`.
 
@@ -382,7 +446,8 @@ Line numbers are `23412d57`'s. **Refused**: the run stops before it starts and n
 11. `--load VALUE` that is no existing path was read as a family name (`train.py:394-398`). **Refused** with what
     was looked for (a directory without `ckpt.pt` too).
 12. A worktree with its own `models/` (even a partial one) gave the test suites that team (`job.py:691-697`).
-    **Fixed**: the suites read the main checkout's team always.
+    **Fixed**: the suites read the main checkout's team always; since the reconciliation's preparation (Store41,
+    Nov 24) they play the store's current team (`job.test_steps`, `$TRIFORCE_TEAM`), never a checkout's folder.
 13. `eval-chain --specialist-config YAML` for a family the runs never play: accepted and unused. **Refused**.
 14. `eval-chain --harvest` without DIR wrote into the shared harvested folder (`cli.py:454`). **Refused** with a
     models folder: DIR is required; with a store team it writes into the job's folder of the store, never a snapshot.

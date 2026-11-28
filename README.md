@@ -173,20 +173,26 @@ uv run training-gui.py --web-only                               # only the web v
 .venv/bin/python play-zelda.py 2x3 runs/replays                  # or a folder of replay files, round and round (one FILE.tfreplay: on loop)
 .venv/bin/python play-zelda.py 1x1 run.tfreplay --thoughts       # over the picture: what the replay says the agent was steered to (objective, targets), could do (the mask) and chose (network, action, probability, danger)
 .venv/bin/python play-zelda.py 1x1 corpus/replays/golden-d3first-single-network.tfreplay   # ONE network in every slot beating the game by a golden path on d3first, from power on (golden-d3first-51-networks: the 51 specialists'; golden-d2first-34-networks: d2first's; single-run-d3first-old-order-51-networks: one unbroken run on 2.0.0.3's order)
-uv run emu-zelda.py 5 05 --bombs 0                              # play a room yourself (Dungeon 5's 0x05; level o = overworld) from d3first's start state, PS5 controller or keyboard; DONE on leaving the room or dying; square/S saves a replay to ~/triforce-review/played/ (paused or DONE); triangle/R1 start over; -/+ the rate (--entry, --visit, --chain, --route, --hearts, --keys, --seed, --no-sound, --scale; --help for the keys)
+uv run emu-zelda.py 5 05 --bombs 0                              # play a room yourself (Dungeon 5's 0x05; level o = overworld) from d3first's start state, PS5 controller or keyboard; DONE on leaving the room or dying; square/S saves a replay to ~/triforce-review/played/ (paused or DONE); L1/F5 saves the machine state there; triangle/R1 start over; -/+ the rate (--entry, --visit, --chain, --route, --hearts, --keys, --rupees, --item bombs|boomerang|..., --enemies N, --seed, --invincible, --bombs infinite, --no-sound, --scale; --help for the keys)
+uv run emu-zelda.py --reset 120 --invincible --bombs infinite   # the whole game yourself from console power on (--name NAME, LINK by default, ZELDA the second quest; --reset [DELAY]: RESET after the game starts, DELAY frames on the file-select screen; --keys/--rupees N|infinite); DONE at the ending (Link touches Zelda); replays start_<name>[_reset<delay>]..._<time>.tfreplay
+.venv/bin/python scripts/owner_takes.py add NAME...           # (a queue job) file the takes the owner names (file names under ~/triforce-review/ or paths; all or none) into replays/owner/<room>/ under his names: verify, archive, rewrite replays/owner/INDEX.md (sync: nothing new, archive and index only)
+triforce solved check                                           # triforce/solved_rooms.yaml: every entry on its route, every take named verifies and scores as solved (list: the entries)
+triforce solved compare NEW_REPLAYS,NEW.jsonl OLD_REPLAYS --label new --label old   # (a queue job) whether each team plays the solved rooms the solved way: a table a team, then side by side (--json OUT)
+.venv/bin/python scripts/solved_phases.py 5x47-S --seeds 3000  # (a queue job, on a checkout with the round-43 load rule) a solved room's scripted ways over thousands of phases in the route's layout
 .venv/bin/python create-video.py wins.mp4 2x3 runs/wins --sound  # film replays on a grid into a video (needs ffmpeg; 1x1 by default; --sound: the middle cell's, else the top left one's; --no-music, --no-sound-effects, --no-heart-beep; --split-audio: music and effects as two audio tracks; --controller; --thoughts)
 .venv/bin/python zelda-headless.py runs/wins 3 --wins-only       # no window: play until 3 runs won, keep them as replays (--deaths-only, --stuck-only, --power-on, --stop-at step:N, --clips off, --route d2first)
 .venv/bin/python zelda-headless.py runs/golden 1 --golden --power-on   # the golden path on d3first: games race triforce to triforce from each winner's state, stitched into one replay (--route d2first for the other)
 .venv/bin/python zelda-map.py                                   # room map + per-room stats by scope: full run, segment, room only; clips both/on/off (--stats FILE, --route d2first, --rerender)
 .venv/bin/python -m triforce.run --seed 1                      # --render (window) or --video out.mp4 (ffmpeg)
-.venv/bin/python -m triforce.entry_states build --chains 0,1,2  # regenerate start states into target/entry-states/<ts> (start/build/path/install/audit)
+.venv/bin/python -m triforce.entry_states build --chains 0,1,2  # regenerate d2first's start states into target/entry-states/<ts> (start/build/path/install/audit)
+.venv/bin/python -m triforce.entry_states walk --route d3first  # d3first's: one state per door, one real walk from power on (round 44; the record triforce/states/d3first_walk.json)
 .venv/bin/python -m triforce.entry_states install target/entry-states/<ts>   # then copy the finished build into triforce/states
 .venv/bin/python -m triforce.entry_states idle                  # regenerate the power-on idle states (triforce/states/power_on) after a state-format or emulator change
 triforce promote <specialist> <run-id>
 triforce --models-dir models convert-model --promoted --out target/converted-models   # widen 1.5.0 runs to schema 6's observation (copies; RUN_DIR... for single runs)
 triforce eval-chain --runs 20 --parallel 20                     # route d3first (the main route; --route d2first for the other); writes runs/eval-chain-<yymmdd-HHMMSS>.jsonl + .meta.json
 triforce eval-chain --from 4_71s_0 --runs 20 --clips off       # every run with clips off (the plain way through every stretch); --clips-off-from 4:0x31 turns them off on the way
-triforce eval-chain --runs 20 --parallel 20 --power-on --stop-at step:24   # from console power on (random idle delay per seed) to the overworld with Dungeon 3's triforce (d2first's step 24: Dungeon 2's)
+triforce eval-chain --runs 20 --parallel 20 --power-on --stop-at step:24   # from console power on (seed k idles 4k frames: one frame rule a seed) to the overworld with Dungeon 3's triforce (d2first's step 24: Dungeon 2's)
 triforce eval-chain --runs 20 --parallel 20 --replays runs/replays   # also record every run as runs/replays/<seed>-<ending>.tfreplay (its decisions, targets and masks; --streams rewards,keyframes)
 triforce eval-batch r71-1k --chains r71-1k --runs 1000 --act model   # the fourteen chain segments (full, d2, post-d2, d1, post-d1, d3, post-d3, d4, post-d4, d5, post-d5, d7, post-d7, d6) as one batch (one log folder, a GUI bar each) into target/r56-chains/r71-1k-*.jsonl, then yardstick + room-stats
 triforce eval-batch r71-families --families all --acts sample,argmax --jobs 4   # every family's promoted run in both act modes, 4 side by side
@@ -194,6 +200,7 @@ triforce eval-batch r71-check --chain 'd3: --from 3_7cs_0 --runs 200' --evaluate
 triforce room-stats r70-1k                                     # per-room stats by scope (full run, segments, room only) of target/r56-chains/r70-1k-*.jsonl -> r70-1k-room-stats.json
 triforce room-stats r72-1k --noclips                           # with r72-1k-noclips-*.jsonl (CLIPS=off TAG=r72-1k-noclips r56_chains.sh): by_clips per room -> r72-1k-both-room-stats.json
 cargo run --release -p triforce-tools --bin tf -- replay verify runs/replays/*.tfreplay   # replay them on the emulator alone (replay info FILE prints one)
+cargo run --release -p triforce-tools --bin tf -- replay clip runs/replays --room 7:1b --playable --out runs/7x1b   # each visit to Dungeon 7's 0x1b as a replay of its own, <stem>_7x1b_v<N>.tfreplay, only the frames in mode 5 (--visit N; 0:77 an overworld room, 0:77:cave its cave)
 cargo run --release -p triforce-tools --bin tf -- --help        # movies, zcore goldens/self-diff, trace, corpus, bench
 ```
 
@@ -213,6 +220,28 @@ final figures. The page asks for `/api/state` (JSON) every second; nothing else 
 `--no-web` is given; a taken port (a second training-gui) is an error: one line and exit 1 (`--web-port N` for
 another port).
 
+Each running job's card (window and web view) shows at its top right what it costs the machine, sampled every 3
+seconds by the GUI alone (`triforce/jobload.py`; a job is never asked anything), e.g. `CPU 13.4 cores (67%) · load
+21.8 · waiting 38%`; when the card is narrow this text alone is cut (the waiting share first, then the load, then
+the CPU's share), never anything else on the card:
+
+- **CPU**: the cores the job uses now, its systemd unit's cgroup's `cpu.stat` `usage_usec` between two samples, and
+  that as a share of the machine's 20 threads.
+- **load**: what the job adds to the load average (the kernel keeps none per job): its threads that are runnable
+  (running or waiting for a CPU, state R in `/proc`), smoothed over a minute as the kernel smooths its own 1-minute
+  load average (the kernel's also counts threads waiting on the disk, state D).
+- **waiting**: the share of the last 10 seconds in which some of its threads were ready to run and got no CPU (its
+  cgroup's `cpu.pressure`, `some avg10`): a starved job, which its cores alone do not show.
+
+An ended job shows its CPU time in all and its mean cores over its run. Over the list, under the queues' line:
+`LOAD jobs: 31.2 cores · load 33.0 · machine: 19.4 of 20 cores · load 35.1 · outside the queue: 1.8 cores · load
+2.1`, the outside part in the warning colour while more than 3 cores have been busy outside the queue for a minute
+(a job that skipped it), with the busiest process there named (and in the tooltip); a job that just ended still
+counts in the jobs' load as it fades from the kernel's 1-minute average. A job started without
+`--detach` has no unit of its own: it is followed by its wrapper's process tree (no waiting share, no total at its
+end). Every rate the GUI prints is a number of one or more (the owner, Nov 25): `4.5 tests/s`, else the time one
+takes, `4.0 s/test`, `2.5 min/chain`; a training's steps a second stay `steps/s`.
+
 Evaluations go through `triforce eval-batch NAME` (`triforce/eval_batch.py`): one log folder, every evaluation
 listed up front, shown in the training GUI as one group named NAME with a progress bar per evaluation; its Eval tab
 gives each outcome its share (`108× (10.8%)` of a chain's runs or of a family evaluation's episodes).
@@ -227,16 +256,22 @@ triforce job build --agent A --task T                                    # matur
 triforce job test SUITE... --agent A --task T [--build]                 # python, asm, check, rust or all, side by side (--build: build first, one entry)
 triforce job setup BRANCH [--from main]                                  # worktree ../triforce-<branch>: links, venv, build
 triforce job list [--calibration]                                        # what runs, what waits in order, what ended in the last hour
+triforce job queues [--init]                                             # the queues in force, open or closed, what runs and waits (--init: write the file)
 triforce job progress DONE [TOTAL] --unit U                              # progress from a shell script running as a job
 ```
 
 Each verb blocks until the work is done; output and exit code are the command's, and SIGTERM or Ctrl-C stops the
-job. Two jobs run at once in the regular places plus one estimated at 10 minutes or less (or `--express`) in the
-express place; the others wait, the shortest estimate first, a long one moving up as it waits (a tool's estimate
-comes from its work and the queue's history; any other command needs `--timeout`, which is its estimate and where
-it is stopped, exit 124). Builds and test suites have their own lane, two at once, first come first served, at nice
-10 with `CARGO_BUILD_JOBS=4`; jobs run at nice 15, below the owner's player. A waiting job is only its wrapper (no
-model, no GPU memory); `nice`, `ionice`, `timeout` or `CARGO_BUILD_JOBS=` after `--` are refused. The tools
+job. The places come from one file the owner edits, `~/.local/state/triforce/queues.yaml` (`triforce job queues
+--init` writes the default; without it the default is in force): a list of queues, each a `name`, `max-parallel`
+and optionally `max-job-length` (only jobs estimated at or under it, or `--express`) and `load-average-max` (a place
+only while the 1-minute load average is at or under it, read once a minute). The default: express (1 place, jobs of
+10 minutes or less), regular (2), spare (1, while the load average is at or under 15) and tools (2, builds and test
+suites). A job tries the queues in the file's order; the others wait, the shortest estimate first, a long one
+moving up as it waits (a tool's estimate comes from its work and the queue's history; any other command needs
+`--timeout`, which is its estimate and where it is stopped, exit 124). Builds and test suites run in the tools
+queue, first come first served, at nice 10 with `CARGO_BUILD_JOBS=4`; jobs run at nice 15, below the owner's player.
+A waiting job is only its wrapper (no model, no GPU memory) and says what it waits for; `nice`, `ionice`, `timeout`
+or `CARGO_BUILD_JOBS=` after `--` are refused. The tools
 (`triforce train|evaluate|eval-chain|eval-batch|select-checkpoint`, `train_round.py`, `full_runs.py`, the lab's
 train, record and bench, every script that plays, trains or crunches) refuse to run outside a job unless a terminal
 is attached, so the commands under "Commands" work as typed at a shell. The queue is one SQLite database
@@ -336,6 +371,8 @@ Coverage (`cargo llvm-cov --release --workspace --features zelda/zcore --summary
 ## History
 
 This is the third version of the project. The older two are kept on their own branches.
+Every version of the model, from v1 to the generation training now, with what each changed and how far it got:
+[`docs/model-versions.md`](docs/model-versions.md).
 
 **v1** ([`v1-original-design`](https://github.com/DarkAutumn/triforce/tree/v1-original-design)) was a hand-written
 project to learn reinforcement learning, built on stable-retro and stable-baselines3. It used a few models (overworld

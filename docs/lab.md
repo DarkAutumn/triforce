@@ -60,10 +60,19 @@ bucket (1, 2, 4, ..., 64; rows padded by repeating the last) and replays it: 0.6
 at 32 (a `hitshift` of 2.4M parameters). The answers agree with the eager forward within 2e-5 (3,000 real batches
 of four networks, no top-action change); a 20-run chain logging every decision matched the eager chain decision
 for decision. A graph's first three replays are checked against the eager forward; a capture that fails or a
-replay that disagrees serves that network eagerly from then on, with a warning. Recurrent networks stay eager, and
-so does every network served in a training or recording process (`triforce.train`, `lab.train`, `lab.record` call
-`serve.learner_process()`): a capture on the server thread and the learner's own GPU work on the main thread fail
-each other in every capture mode (Nov 23, a darknut continuation's first rollout).
+replay that disagrees serves that network eagerly from then on, with a warning. Recurrent networks stay eager. A
+capture on the server thread and a learner's own GPU work on its main thread fail each other in every capture mode
+(Nov 23, a darknut continuation's first rollout, f8def785), so a recording (`lab.record`) and `triforce.train` serve
+eagerly (`serve.learner_process()`), and **the lab trainer captures only while nothing else uses the GPU** (Nov 25,
+`serve.learner_process(graphs=True)`, round40.md "Where a teacher's time goes"): every bucket of a network at its
+first batch (the training's first rollout, while the learner waits for it), never later; each later rollout copies
+the new weights into the same served copy (`Server.serve_copy`), whose graphs read them in place. Its manifest
+records it (`training.serve`); `TRIFORCE_SERVE_GRAPHS=0` serves eagerly as before. The lab trainer's server also
+copies a batch's observation arrays to the GPU in one copy from a pinned buffer (`_Graph` `staged`;
+`TRIFORCE_SERVE_STAGING=0`: one copy an array) and answers no hit logits (a training never reads them, a play's
+records do; `TRIFORCE_SERVE_HITS=1` keeps them): about a quarter less of the server thread's time a batch (round40.md
+"The second step"). A capture that fails, out of memory included, serves that network eagerly from then on with one
+warning line; the captures' memory is logged (7 graphs, about 166 MB for the generation's 768-wide `hitnet`).
 With graphs the batch window drops from 5 ms to 1 ms (`GRAPH_GATHER`; `TRIFORCE_SERVE_GATHER` overrides): a
 forward is cheap, so answering sooner beats a fuller batch. The 200-run `d3first` chain from `3_7cs_0` with four
 `hitshift` networks (106,936 decisions, every run identical across the three):
@@ -78,8 +87,35 @@ forward is cheap, so answering sooner beats a fuller batch. The 200-run `d3first
 each copy under the id of a temporary that died at once; the next network often had the same id and replaced the
 earlier one at its index, so a chain serving two or more torch networks could play one family's rooms with
 another's network (2 processes of 3 when loading four; which family, random per process). A dead network's key is
-now forgotten and indices are never reused (`tests/test_lab_nets.py`). Unaffected: one served network per process
-(also loaded one after another, each arm replacing the last), networks the Rust actor plays.
+now forgotten and its index is never handed to another network while anything can still ask for it
+(`tests/test_lab_nets.py`). Unaffected: one served network per process (also loaded one after another, each arm
+replacing the last), networks the Rust actor plays.
+
+**A served network is freed once nothing holds it (Nov 27).** Indices were never reused and nothing was freed: a
+bench or evaluation loop that loads its checkpoint per entry (`evaluate_specialist`: `to_native()` per load) kept
+every copy and its CUDA graphs, and Stage52's job #2579 (a 768-wide hitnet) grew past 12 GB and died of CUDA OOM
+after 5,320 of 5,980 episodes. Each `ExternalPolicy` now holds a lease on its index, shared by every pool actor
+built from it (`pool::zelda::ModelLease`; `ExternalQueue.leases(model)` counts them). Once the network's key has
+died (`serve_copy`'s default key: the network object) and no lease is left, the server drops the copy, its graphs
+and recurrent states, and gives the index to the next new network. An index whose key lives (a training's learner,
+an explicit key, a network handed to `Server.policy` itself: held there for the server's life) is kept as before.
+A collection may run again inside itself (dropping a network runs another one's finalizer): each index is taken out
+of the orphans before anything is dropped and freed once. Eight loads served, played and dropped in a row: one
+index, nothing left served, the GPU memory allocated the same after each, every load's answer to a recorded batch
+identical bit for bit and its plays' actions the same (`tests/test_lab_nets.py`, with the pool still playing after
+its policy is gone and the reentrant collection). A short bench of a 768-wide hitnet (`gen1-darknut/s1r`, one
+darknut entry six times, 2 episodes each): 1 network served and 19.0 MB allocated after every entry; before the fix
+1 to 6 networks, 19.0 to 115.2 MB allocated and 90 to 408 MB reserved.
+
+**Every server closed at exit (Nov 27).** Gen18's chain job #2626 (D4 from its entrance, 100 runs) played all its
+runs, then died at exit with "terminate called without an active exception": the batch marked it failed and kept
+only the `.tmp` output. The server's thread is a daemon; when the interpreter finalized while it was inside a
+torch op, Python 3.12 ended the thread as it took the GIL back inside torch's C++, and C++ aborted the process.
+Reproduced on the CPU: a pool of 8 envs still playing a 1024-wide network served beside two others, the process
+exiting after 1 s: 7 exits of 10 aborted (exit code 134) and one hung. Now an `atexit` hook
+(`serve._close_servers`) closes every live server and joins its thread before the interpreter finalizes (a pool
+still playing fails its waiting envs: the process is ending): 18 exits of 18 clean, and
+`tests/test_lab_nets.py` runs that process three times and asks for exit code 0.
 
 **Chosen: (c) with (a) as the generic path.** A network the Rust actor knows (`ZeldaPolicy`) plays as before, bit
 for bit (100 chain runs of `d3first` from `3_7cs_0`, seeds 0-99, today's networks: every run's record identical,
@@ -160,16 +196,18 @@ new checkpoints load side by side: the architecture is part of what decides whet
 ## Several families in one run
 
 ```
-python -m triforce.lab.train --name zol+skg --families zol stalfos-keese-gel --parallel 8 --iterations 80 \
-    --load models/zol/r79b-zol --teacher-coeff 1.0 --teacher-hold 20 --teacher-fade 60 --seed 36
+python -m triforce.lab.train --name zol-skg --families zol@d3first stalfos-keese-gel@d3first --state-route d3first \
+    --parallel 8 --iterations 80 --load models/zol/r79b-zol --teacher-coeff 1.0 --teacher-hold 20 \
+    --teacher-fade 60 --seed 36
 ```
 
 - `--families KEY[=YAML]`: a family (`zol`) or a route's own run (`zol@d3first`, the wood-sword half) with its task
   yaml when it isn't the family's (`zol@d3first=path/zol.yaml`). Without one, a route part reads
-  `specialists/<route>/<family>.yaml` when it exists (`lab.collect.task_yaml`): the seventeen `specialists/d3first/`
-  files are the wood-sword runs' tasks rebuilt from round 34's recipe (the family's yaml with `state_routes:
-  [d3first]`, `ram_randomization.chain_hp: 1.0`, `harvested_fraction: 0.3`; the files each run trained on lived in
-  worktrees that are gone, and some runs also narrowed the rooms). Each yaml stays its task: rooms, start states,
+  `specialists/<route>/<family>.yaml` when it exists (`lab.collect.task_yaml`): the 34 `specialists/d3first/`
+  files, one a family of the route, are the generation's tasks (round40.md "The generation's tasks"); 21 began as the
+  wood-sword runs' tasks rebuilt from round 34's recipe (the family's yaml with `state_routes: [d3first]`,
+  `ram_randomization.chain_hp: 1.0`, `harvested_fraction: 0.3`; the files each run trained on lived in worktrees
+  that are gone, and some runs also narrowed the rooms). Each yaml stays its task: rooms, start states,
   hp and item randomisation, masks, rewards, `max_steps`, curriculum (its progress in `<run>/tasks/<key>/`),
   harvested starts (`harvested_fraction`: drawn as in `triforce train`, `tests/test_lab_memory.py`).
 - Every family has its own `EnvPool` and collector; `--parallel` envs are split by `--shares KEY=W` (default
@@ -187,7 +225,156 @@ python -m triforce.lab.train --name zol+skg --families zol stalfos-keese-gel --p
   (PPO with a network without memory), `--stop-success X --stop-patience N` (every family's own `EarlyStop` must
   hold, then an evaluation of each family, `CONFIRM_EPISODES` episodes a seed state, must reach X; logged
   `family/<key>/balanced_success_rate`; without `triforce train`'s hearts and bombs plateau rules).
-- Not supported in a lab run (absent): PLR, search, best-of-N, SIL, PPG.
+- Not supported in a lab run (absent): PLR, search, best-of-N, SIL, PPG, the entropy and shaping anneals, the hearts
+  and bombs plateau stop rules. None of them was needed by a family trained from scratch to reach its promoted
+  network in round 40's zol check (round40.md "The lab trainer for the generation's teachers").
+
+### Groups of families (the generation's teachers)
+
+`triforce/groups.yaml` names each teacher of the fresh generation (2.0.1.0) and its members, each a policy key
+`family@d3first` (its task: `specialists/d3first/<family>.yaml` where there is one, else the family's), with optional
+env shares by member: four groups (`overworld`, `walkers`, `others`, `rooms`), three families alone (`darknut`,
+`goriya`, `wizzrobe`) and the seven bosses, one teacher each (`boss-manhandla`, `boss-gleeok`, `boss-aquamentus`,
+`boss-dodongo`, `boss-digdogger`, `boss-gohma`, `ganon`). A team spec's `+@GROUP=FAMILY/RUN` fills the slots of the
+group's members as the file names them now: when a family leaves a group, a run trained with it there serves it
+only by its own slot (the Wizzrobes after Nov 27: `+@others=gen1-others/s1r4+@wizzrobe=gen1-others/s1r4`; without
+the second, their slots keep the base team's run).
+`lab.groups.load()` reads and checks it (a member on another route, a family in two teachers, a share of no member,
+a name with `+` are refused); `tests/test_lab_groups.py` holds every family `_native.route_steps('d3first')` names to
+exactly one teacher and loads every member's task with and without `--state-route d3first`.
+
+The file also pins the network the generation trains, once for every teacher (the owner, Nov 24: 768 wide
+everywhere; the lead's pins):
+
+```yaml
+network:
+  arch: hitnet
+  arch_config: {tokens: [type, features, rel, threat, chase], feed: true, room: true, hidden_dim: 768}
+  aux: [hit=hit:0.5]
+  try_others: "4:0.25"
+```
+
+(4,960,388 parameters.) A teacher may override a key with its own `network:` (`arch_config` key by key; another
+`arch` takes none of the file's `arch_config`). So `--group NAME` alone trains the pinned recipe:
+
+```
+python -m triforce.lab.train --name gen-rooms --group rooms --parallel 8 --iterations 977 --checkpoint-every 61 \
+    --seed 1
+```
+
+`--group NAME` is `--families <its members> --state-route <its route>` (refused beside `--families` or another
+`--state-route`; `--shares` overrides a member's share) with the group's `--arch`, `--arch-config`, `--aux` and
+`--try-others` (`lab.train.apply_network`). Any of those four given on the command line overrides the file
+(`--arch-config` key by key over the file's, all of it for another `--arch`), and the run prints one line naming what
+it changed: `[lab] --group rooms: the command line overrides the group file's arch_config.hidden_dim 768 -> 256`.
+The manifest records each key's source (`networks.student.sources`: `group file`, `command line` or `default`) and
+the file's block (`task.group.network`), so `triforce manifest diff` between a run from the file and one with an
+override names the key. A group file without the block, and `--families` without `--group`, train as before
+(`zelda`, no auxiliary target, no look-ahead unless given). `--state-route` keeps each task's curriculum settings, its
+`untracked` declaration among them (until Nov 24 `route_only` dropped it and refused such a task).
+
+A teacher is judged in chains while it still trains (round 41): each numbered checkpoint becomes a sealed run of its
+own (`triforce store checkpoint gen1-walkers/s1@it228`, `<run>-it000228`; the open run is only read), which
+`triforce eval-batch NAME --teacher walkers=gen1-walkers/s1@it228` (or `@latest`) plays, and `triforce judge
+checkpoints walkers=gen1-walkers/s1 --dungeons d3 --runs 300 --plan` gives one express job a checkpoint and scope,
+then the table by iteration when run again (`docs/architecture.md` "A teacher's numbered checkpoints judged").
+
+### The recipe on record
+
+A lab run writes `triforce train`'s kind of manifest (`triforce.manifest`, kind `lab-train`) into `run.json`'s
+`manifest` before anything trains (`lab.recipe.build`):
+
+- `task`: the group (name, route, members, shares), the route, every task by `manifest.task` (yaml and its hash, the
+  `extends` chain, the effective config and its hash; the route's folder of track links written relative to the
+  checkout), the envs per task;
+- `data`: per task its seed states by glob, harvested states and curriculum tracks (a folder of links is hashed
+  through them), and the demonstration files with their groups;
+- `networks`: `student` (architecture, settings, the observation layout's hash, parameters, the keys it reads),
+  `warm_start` (a `--load`), `teachers` (each checkpoint's SHA-1);
+- `training`: the PPO settings, the auxiliary targets, `--try-others`, the teacher term, the sampling, rehearsal,
+  the stop rule; then `arguments`, `seeds` (`seed`, and `pools`, what the pools were seeded with), `job`, `code`, `rom`.
+
+`--same-recipe-as RUN [--except KEY,...]` (RUN a run dir or a store run `NAME/RUN`) refuses to start unless this
+run's manifest is RUN's but for its own identity and seeds (`manifest.RUN_PATHS`: the run id, the set name, the
+seed, `--resume`, the job) and the keys named. `triforce manifest diff A B` reads two lab runs (dirs or store names):
+two seeds of one recipe differ in `arguments.run_id`, `arguments.seed`, `seeds.*` and the job alone; a changed task
+switch shows as `task.tasks.<key>.effective.obs.<switch>`, a changed member as `task.group.members` and the task's
+entries, an architecture key as `networks.student.config.<key>` (`tests/test_lab_recipe.py`).
+
+### Refusals
+
+Each stops the run before the queue gives it a place (exit 2), with what to change (`lab.recipe`):
+
+- a `--name` or `--run-id` holding `+` (a team spec splits its slots on `+`, so no `--team` could name the run;
+  refused as the arguments are read): use `-` or `_`;
+- a task with no `state_routes` and no `--state-route` (it would draw every route's states, `d2first`'s too):
+  `--state-route d3first` (`--group` sets it), or `--all-routes` for a run meant to;
+- a task's `warm_start` (the lab never loads one: `--load` names the start, and the generation trains from scratch):
+  set it to null, or `--allow-warm-start` to train without it;
+- tasks that set an `obs.` switch differently (one network reads one observation);
+- a network that reads `obs.threat`'s, `obs.chase`'s or `obs.shooter`'s blocks (`hitnet`'s token groups `threat`,
+  `chase`, `shooter`; also inside a `hitshift`) while the tasks leave the switch off (it would read zeros), or tasks that
+  turn one on that the network does not read (`lab.recipe.SWITCH_KEYS`; `obs.target` and `obs.objective` fill blocks
+  every network reads, so only the agreement covers them; a loaded `hitnet` is widened first, "Continuing with a new
+  input" below);
+- demonstrations (the tasks' `demos:` and `--demos`) without a key the network reads, or with a switch's block all
+  zeros where the tasks turn the switch on: the cloning term runs the network on their rows (`ppo.demo_log_prob`).
+  Today's darknut files (schema 8, recorded with the switches off) hold no `chase`/`entity_chase` and a zero
+  `entity_threat`: record them again, or `--no-task-demos`.
+
+For other tools: `lab.recipe.create_network(arch, arch_config, families)` (a fresh network checked against the
+tasks), `network_reads`, `check_obs_agree`, `check_network_reads`, `check_demos`, `build`; `lab.groups.load/get`;
+`lab.collect.parse_families`.
+
+### Resume
+
+A SIGTERM (the queue's stop, `systemctl --user stop`) ends a lab run `interrupted` where it is (a TensorBoard write
+finishes first, `train.interrupts_held`): it saves `ckpt.pt` (the weights as they are, counted at the last finished
+iteration: an update cut midway stays partly applied, as in `triforce train`) and `train_summary.json` and exits
+130; a crash saves the checkpoint too. A store run stays open. `--resume NAME/RUN` with the same command line
+continues it: it refuses a recipe that differs from the recorded one (as `--same-recipe-as`, `--except` allowed),
+restores the weights, the optimizer, the iteration and step counters, each task's curriculum progress
+(`<run>/tasks/<key>/curriculum.json`), the need sampler's recent outcomes and the teacher term's place in its fade,
+cuts `metrics.jsonl` back to the checkpoint, records the attempt under `run.json` `resumes`, and trains to the same
+`--iterations` total (a store run is sealed then). Its pools are seeded `seed + 1,000,003 × the iteration it resumes
+at`, so it plays fresh episodes: a stopped and resumed run ends at the same iteration and step counts as one straight
+through, not with the same weights (`tests/test_lab_recipe.py`). Not restored: each env's start-state badness (the
+Rust pool's failure weights, in memory, as in `triforce train --resume`) and the early stop's streak. A run stopped
+before its first save starts over in the same run.
+
+### Continuing with a new input
+
+The owner's order (Nov 26): architecture changes are a later option, and nothing already trained is thrown away: a
+trained teacher gets a new input by widening with zero weights (it plays exactly as before) and continuing. For a
+`hitnet` the lab does it at `--load` (`recipe.widen_loaded`, `nets.hitnet.widen_tokens`): when the run asks for
+`--arch hitnet` with `tokens` (the group file's `network:`, or `--arch-config`) naming groups the loaded network does
+not read, it is rebuilt with them on today's observation layout, every weight copied, and the projections' input
+columns of the new groups (the token projection's; Link's own for `chase`) zero. The log says so (`[lab] --load ...:
+widened with the token group(s) shooter (their input columns zero: it acts exactly as loaded)`), `run.json`'s
+`model_config` has the new tokens and `source` the checkpoint loaded. A group the run would drop, a layout that
+changes another layer's shape, or a loaded parameter the rebuilt network has no place for is refused. As with every
+`--load`, the optimizer starts fresh; the new columns get gradient as soon as their blocks are non-zero. `--load`
+names what `triforce train`'s does (`train.resolve_warm_start`): a checkpoint or run dir, a store run `FAMILY/RUN`,
+a team slot `family@route`, a family.
+
+The overworld teacher with schema 10's `shooter` group (round40.md "Every shooter"): `triforce/groups.yaml`'s
+`overworld` reads it (since Stage52 every teacher's network block does, and every generation task turns
+`obs.shooter` on), so its continuation is
+`python -m triforce.lab.train --name gen1-overworld --run-id RUN --group overworld --load gen1-overworld/s1r2-c1 ...`
+(the dry call, `TRIFORCE_JOB_ESTIMATE`, passes every check and
+widens it: 6,552,000 steps at the c1 run's 20 × 16384 × 400). **The proof that it plays as before**
+(`scripts/experiments/r49_widen_proof.py`, job #2221; chains #2202 and #2204):
+
+- 1,511 observations recorded from the ten tasks (up to eight seed states each, the source network acting; 609 with a
+  shooter row filled, 212 rows with `will_throw` 1): every head, the value and the hit logits of `s1r2-c1` and its
+  widened copy equal **bit for bit on the CPU** in batches of 1,511, 20 and 1, and on the GPU in whole batches; on the
+  GPU in batches of 20 and 1 the widened copy differs by at most 7.9e-6 (the GPU's matrix kernels follow the inner
+  width, which the three columns change), while the source itself differs by up to 1.9e-3 between those batch sizes; the
+  argmax action of all 1,511 the same in every case;
+- chains, store team `current+@overworld=gen1-overworld/s1r2-c1` against the same with the widened checkpoint in the
+  ten `ow-*@d3first` slots (`--checkpoint`), `post-d5` and `post-d7`, 200 runs each, seeds 0-199: **identical run for
+  run** (157 and 195 of 200; 2,511,024 frames), every record field but the served network's two float diagnostics
+  (`act_entropy`, `surprisal`, within 1.5e-5), as two chains of the source itself differ (within 1.6e-5).
 
 ### What a lab job writes (and the training GUI)
 
@@ -353,8 +540,10 @@ once per rollout over its family's rows in batches of 4096 (`lab.collect.Teacher
 - **With PPO** (`--mode ppo`): `loss += c · KL(teacher ‖ student)` over the 352 joint actions (the exact factored
   KL: kind, direction and duration together), plus `--teacher-value-coeff` · ½(V − V_teacher)² (off by default:
   teachers' values are on their own reward scales). The weight `c` is `--teacher-coeff` for `--teacher-hold`
-  iterations, then falls linearly to 0 over `--teacher-fade` (0: stays). Logged: `losses/teacher_kl`,
-  `charts/teacher_coeff`.
+  iterations, then falls linearly over `--teacher-fade` (0: stays) to `--teacher-floor` (0 by default), which it
+  keeps (Stage52: the one network's PPO on Dungeon 3 with the teacher faded to 0 lost 45 points of D3 from its
+  entrance as the term faded, round40.md §7). Logged: `losses/teacher_kl`, `charts/teacher_coeff`; the manifest's
+  `training.teacher` holds `floor` when one is set.
 - **Imitation alone** (`--mode imitate`): no PPO, the student minimises the KL (and the value term) over each
   rollout for `--epochs` epochs; logged `charts/teacher_agreement` (the student's most likely joint action is the
   teacher's). `--actor student` (default) collects on the student's own states: DAgger, the distribution it will
@@ -365,6 +554,77 @@ once per rollout over its family's rows in batches of 4096 (`lab.collect.Teacher
   CKPT] --rollouts N --out DIR` writes `DIR/shard-NNNN.npz` (every observation key as `obs/<key>`,
   `action_mask`, `action`, `teacher_joint` `[n, 352]` (`-inf` illegal), `teacher_value`, `family`) and
   `DIR/dataset.json` (families, actor, teachers, envs); `lab.record.load(DIR)` reads it back.
+
+## Stage 2: one network from its teachers
+
+The generation (2.0.1.0) trains group and boss teachers with `lab.train --group NAME` (above), then ONE student
+learns from them; only the student is versioned and tested. Stage 2 is four commands, in order, each a job of the
+queue (`triforce job run ... --`); round 38 made its one network this way (`docs/experiments/round38-one.md`), and
+its numbers are the defaults and the scale below. A teacher is named per family or per group by run: a store run
+`NAME/RUN`, a run dir, a `ckpt.pt` or a team slot `family@route[:late]` (`train.resolve_warm_start`).
+
+1. **Record the teachers' play** (`scripts/experiments/r36_merge_record.py`):
+
+   ```
+   r36_merge_record.py --out DATA --group walkers others rooms ... \
+       --teacher-group walkers=walkers/RUN --teacher-group others=others/RUN ... \
+       --teacher boss-gleeok=boss-gleeok/RUN ... --try-others 4:0.25 --sources resets entries [--decisions 20480]
+   ```
+
+   Reads: the keys (`--group`'s members, `--keys KEY[=YAML]`), each key's task (`specialists/d3first/<family>.yaml`,
+   so the generation's observation switches; `=YAML` another), the route's start states and harvested entries (the
+   group's route, `--state-route`), the named teachers. Writes `DATA/<key>/<source>/shard-NNNN.npz` (every
+   observation key, the mask, the action taken, `teacher_joint`, `teacher_value`, and the hit labels:
+   `health_lost`, `blocked`, `tried_actions`, `tried_lost`, `tried_blocked`; `lab.record.shard_arrays`) and
+   `meta.json` (the teacher's run and checkpoint SHA-1, the task's yaml and config hashes, the observation switches,
+   the start states and harvested states drawn by content, the code and ROM). `--try-others K:P` sets the hit
+   labels' cost: every decision of a share P tries K candidates (`8:1.0` recorded 14 to 71 decisions a second on 4
+   envs in round 40's proof; `4:0.25` is what the lab's trainings use). Refused: a key without a named teacher
+   once any is named (never today's team in its place), and a teacher (or `--student`) that reads a block whose
+   switch is off in the task (`lab.recipe.network_reads`: it would read zeros). Without any `--teacher` it records
+   the team in use's networks (`late.<route>` over `promoted` for a bare key), as round 38 did.
+   `--sources rooms --harvest DIR` adds an every-room harvest (`eval-chain --harvest DIR --harvest-every-room`):
+   the room entries a chain makes from a room of the same family, which the handoff harvest never saves.
+2. **Cache** (`scripts/experiments/r36_merge_distill.py cache --data DATA [DATA2...] --cache CACHE`): every shard
+   into one array a field (`CACHE/<field>.npy`), each row's key, source, data dir and whether it is held out (the
+   last env of each rollout: whole episodes). A field is kept when every shard has it: data recorded before round
+   40 has no hit labels, and a cache that mixes it in has none.
+3. **Imitate** (`r36_merge_distill.py train --cache CACHE --name NAME --run-id RUN --arch hitnet --arch-config
+   '{"tokens": ["type", "features", "rel", "threat", "chase", "shooter"], "feed": true}' --aux hit=hit:C`): KL(teacher ‖
+   student) over the 352 joint actions, `--value-coeff` (0.02) · ½(V − V_teacher)², and the lab's own auxiliary
+   loss (`lab.auxiliary.aux_loss`: the hit head's binary cross-entropy on the action taken and the tried
+   candidates) in one pass; the network from `lab.recipe.create_network` (1,609,220 parameters at 256 wide with the
+   `shooter` group, the union of the teachers' inputs: every generation task fills it, `_generation.yaml`). From
+   scratch it runs round 38's first pass (20 epochs, lr 1e-3); `--init NAME/RUN` (a second pass on more data, or a
+   correction round's imitation) its later passes (5 epochs, lr 3e-4). Writes a normal run (`ckpt.pt`, playable
+   and loadable by `lab.train --load`) and `distill.json`: per epoch the training KL, value and auxiliary losses, and
+   on the held-out rows per key the KL, top-1 agreement (joint and per head), the value's error, the hit loss and
+   the hit head's precision = recall on the actions taken and on every judged candidate. Refused: a student that
+   reads a block a source of the cache recorded with its switch off. In a checkout that plays the store (no models
+   folder) the run is a store run `NAME/RUN` (Stage52: origin `distill`, its parent the `--init` run, its data the
+   cache, the recordings and their teachers; sealed after the last epoch; an existing run id refused); the
+   generation's student is `gen1-one/<run>`. It plays every slot of the route as
+   `$(python scripts/experiments/r52_one_team.py gen1-one/RUN)` = `current+@overworld=gen1-one/RUN+@walkers=...`,
+   one `+@GROUP=` a group of `groups.yaml` (both slots of every family), for `--team` and the bench's `run --team`.
+4. **Correct on the student's own states** (DAgger): step 1 with `--student NAME/RUN` (the student acts, the
+   named teachers label its decisions) into a new data dir, then steps 2 and 3 with `--data DATA DAGGER --init
+   NAME/RUN`. With `--sources rooms --harvest DIR`, DIR an every-room harvest of the student's own chains, it is
+   round 38's correction: the rooms the student brings itself to, at the hearts it brings.
+
+Then PPO with a fading teacher (`lab.train --load NAME/RUN --teacher-coeff C --teacher-hold N --teacher-fade N
+--teacher KEY=CKPT ... --aux hit=hit:C --try-others K:P`, above).
+
+**Round 38's scale, and what is still a judgement.** Round 38 recorded 20,480 decisions a source (97 sources: the
+resets and handoff entries of 51 keys, 1,986,560 rows; 83 minutes once it had the machine), 921,600 rows of an
+every-room harvest (200 chains of each of 17 segments, 45 keys), then ONE correction round (400 chains of five
+dungeons with the every-room harvest on, 20,608 arrivals, 18 keys, 737,280 rows), each a 5-epoch pass at lr 3e-4 on
+all the data so far. Held-out KL went 0.118 → 0.100 with the every-room rows and → 0.089 after the correction round,
+and the correction round alone closed 4 to 11 points of a dungeon's chain rate. Its student was 768 wide; the
+generation's is 256 wide, so how many decisions a family needs (round 38's 20,480 a source is a start, not a
+measurement), whether more than one correction round pays, which rooms the correction harvest plays (round 38 chose
+them from the rooms tier and the chains), and the
+hit loss's weight `C` beside the KL (the lab's examples use 0.5) are judgements the first real run makes, by the
+held-out KL and the hit head's precision on held-out rows, then the rooms tier and the chains.
 
 ## The yardstick
 
@@ -387,7 +647,11 @@ once per rollout over its family's rows in batches of 4096 (`lab.collect.Teacher
 - `run --team --out team.json` (today's networks), `run --network CKPT --keys zol stalfos-keese-gel --out
   student.json` (one network for some keys), `run --checkpoint KEY=CKPT ...`, `compare team.json student.json`;
   `run --act MODE` plays another act mode than the manifest's (the planner beside a result:
-  `temperature:0.5+relax:16+plan:16:1`, for networks the Rust actor plays).
+  `temperature:0.5+relax:16+plan:16:1`, for networks the Rust actor plays). A network that reads the generation's
+  switched blocks (`runner.switched_reads`: `threat`, `chase`, `shooter`) plays each entry with the config its chain
+  slot has (`runner.chain_config(family, route, trained=True)`: the route task's inputs and rules of play), today's
+  networks on the family's own task as the references were played (`bench.network_task`); teachers and their student
+  are compared on the same footing. A store team spec plays as `TRIFORCE_TEAM=SPEC ... run --team`.
 - **Full tier** (`bench.json` `full`): the route's segment chains as the landings run them, `triforce eval-batch
   TAG --chains TAG --route d3first --runs 1000 --act model`, a candidate's networks given with `--checkpoint`; the
   `full` segment is the route from the start. It is what decides; the cheap tier only shortlists.

@@ -276,6 +276,23 @@ under its name switches them on there):
   `{level: 7, room: '0x1b', below: 2}` (the owner: "you have the ability to skip that fight for bombs if it kills
   too many runs"); measured both ways in round37.md (`d7` 12.6% with the floor, 12.7% crossing: the runs bring 0.21
   bombs, so nearly every visit fights either way) and left commented under `bomb_rules` for the lead.
+- `treasure_wall_only: true` (round 40; the owner, Nov 26: "we should NOT be using bombs in rooms we fight for bombs,
+  other than 10th streak to get more bombs or to open wall-doors"). Every step that takes its room's bombs (the
+  floor's steps above) plays as a `wall_only` room, a fight for them or a crossing with a full bag alike: BOMB only
+  at the wall the step leaves through and on the 10th damage-free kill. One rule over the route, not a room list or a
+  `bombs:` per step: it follows the steps that take a room's bombs as the route changes, and the steps that leave
+  them (3:0x5b's first pass, 9:0x16 southbound) are untouched. Play changes at one step: 8:0x3f's Darknuts (`free`,
+  above the reserve of 2) lose their weapon bomb. 7:0x1b's Blue Goriyas had it off already by the step's `bombs:
+  tenth` (the same, replaced by the rule); 2:0x1e's Red Goriyas by the reserve of 8 there; 3:0x4a, 5:0x65 eastbound
+  and 9:0x16 northbound are `required` families'; 3:0x5b's last pass is `wall_only` already (its E wall).
+- `wall_first_rooms: [3:0x5b]` (round 40, the fresh generation; the owner's ordering, decisions 2026-11-24 "Dungeon
+  3's bombs": "Leave that room with 7 isn't a hard rule. 6 is fine. 7 is if we didn't drop to 4, and had a bomb to use
+  on the wall THEN pick up the treasure bomb drop"). On the last pass (W to E, through the room's own bomb wall) the
+  wall is bombed before the room's four are a target whenever taking them first would overflow the bag (5 or more of
+  his own), and the floor above is judged on Link's own bombs at every decision there, so after the wall they are
+  fought for and taken (in with 5 to 8, out with 8); with 4 or fewer the order as before (in with 4, out with 7).
+  Every bag test of these rules counts Link's own bombs, never a cheated wall bomb in the bag (docs/architecture.md
+  "Link's own bombs").
 - The 10th kill: every mode but `never` offers BOMB when the next kill is the 10th damage-free one (`$50` = 9; its
   bomb kill arms a forced drop of four), in a crossing, in 3:0x5b and on the overworld, below any reserve, as before
   (`never` is boss-gleeok's: only the sword hurts Gleeok; the `never` steps 0:0x07 and the state builders'). A
@@ -286,12 +303,13 @@ under its name switches them on there):
 The dungeon steps of `d3first` by what the rules make of them (step numbers of 2.0.0.7; the engine's objective as
 the scout read it every 30 frames of the golden replay, round37.md; cellars left out). **Clear**: BOMB by the
 family's mode above the reserve while the fight lasts. **Clear < 8**: a fight only when Link comes in with 7 or
-fewer. **Wall**: a crossing whose exit is a bomb wall (one bomb). **Owner's**: no weapon bomb, the wall's and the
-10th kill's only. **Cross**: no bomb but the 10th kill's.
+fewer; since round 40's `treasure_wall_only` with no weapon bomb, as **Owner's**. **Wall**: a crossing whose exit is a
+bomb wall (one bomb). **Owner's**: no weapon bomb, the wall's and the 10th kill's only. **Cross**: no bomb but the
+10th kill's.
 
 | Level | Clear | Clear < 8 | Clear + wall | Wall | Owner's | Cross |
 |---|---|---|---|---|---|---|
-| 3 | 0x6b S→N (8); 0x4b S→W (10); 0x59 N→S (13); 0x4d W→N (22) | 0x4a E→W (11) | — | 0x4c S→E (21) | 0x5b S→N (9); 0x5b W→E (19, < 8, wall) | 0x7c S→W (6); 0x7b E→N (7); 0x49 E→S (12); 0x69 N→cave (14); 0x69 cave→N (16); 0x59 S→E (17); 0x5a W→E (18); 0x5c W→N (20); 0x3d S→triforce (23) |
+| 3 | 0x6b S→N (8); 0x4b S→W (10); 0x59 N→S (13); 0x4d W→N (22) | 0x4a E→W (11) | — | 0x4c S→E (21) | 0x5b S→N (9); 0x5b W→E (19, < 8, wall; round 40: the wall first at 5 or more, `wall_first_rooms`) | 0x7c S→W (6); 0x7b E→N (7); 0x49 E→S (12); 0x69 N→cave (14); 0x69 cave→N (16); 0x59 S→E (17); 0x5a W→E (18); 0x5c W→N (20); 0x3d S→triforce (23) |
 | 4 | 0x31 W→E (37); 0x32 W→cave (38); 0x12 N→E (50); 0x13 W→N (51) | — | — | 0x21 S→N (42); 0x21 W→N (46); 0x11 S→N (47) | — | 0x71 S→N (31); 0x61 S→N (32); 0x51 S→W (33); 0x50 E→N (34); 0x40 S→N (35); 0x30 S→E (36); 0x32 cave→W (40); 0x31 E→N (41); 0x31 E→W (43); 0x30 E→N (44); 0x20 S→E (45); 0x01 S→E (48); 0x02 W→S (49); 0x03 S→triforce (52) |
 | 1 | 0x23 S→W (68); 0x44 W→E (75); 0x35 S→E (77) | — | 0x53 S→N (65) | — | — | 0x73 S→S (61); 0x73 S→N (63); 0x63 S→N (64); 0x43 S→N (66); 0x33 S→N (67); 0x22 E→cave (69); 0x22 cave→E (71); 0x23 W→S (72); 0x33 N→S (73); 0x43 N→E (74); 0x45 W→N (76); 0x36 W→triforce (78) |
 | 2 | 0x7e W→N (96); 0x4e S→N (99); 0x2e S→N (101); 0x0e S→W (103) | 0x1e S→N (102) | — | — | — | 0x7d S→E (95); 0x6e S→N (97); 0x5e S→N (98: crossed since round 37, the owner); 0x3e S→N (100: crossed since round 39, the owner); 0x0d E→triforce (104) |
@@ -299,7 +317,7 @@ fewer. **Wall**: a crossing whose exit is a bomb wall (one bomb). **Owner's**: n
 | 7 | 0x49 S→N (161); 0x1c W→N (171); 0x0d W→cave (173); 0x2a W→E (176) | 0x1b W→E (170) | — | 0x69 S→N (159); 0x19 W→E (166); 0x1a cave→E (169); 0x0c S→E (172); 0x29 cave→E (175) | — | 0x79 S→N (158); 0x59 S→N (160); 0x39 S→W (162); 0x38 E→N (163); 0x28 S→N (164); 0x18 S→E (165); 0x1a W→cave (167); 0x2b W→triforce (177) |
 | 6 | 0x58 S→N (200); 0x38 S→N (202); 0x39 N→E (205); 0x3a W→cave (206); 0x2d N→W (209); 0x1c S→N (211) | — | — | 0x28 S→E (203) | — | 0x79 S→W (197); 0x78 E→N (198); 0x68 S→N (199); 0x48 S→N (201); 0x29 W→S (204); 0x1d cave→S (208); 0x2c E→N (210); 0x0c S→triforce (212) |
 | 8 | 0x5e S→N (221); 0x3e S→E (223); 0x3c S→N (227) | 0x3f W→cave (224) | — | 0x6e S→N (220); 0x4c cave→N (226) | — | 0x7e S→N (219); 0x4e S→N (222); 0x2c S→triforce (228) |
-| 9 | 0x14 cave→E (249); 0x05 E→cave (264); 0x61 E→cave (268); 0x10 S→cave (272); 0x30 E→cave (282); 0x52 cave→N (287); 0x42 S→N (288) | 0x16 S→N (262) | 0x56 S→W (246: its key, round 39); 0x20 cave→N (271, plain way) | 0x26 N→E (252); 0x27 W→N (253); 0x17 S→N (254); 0x06 S→W (263); 0x20 cave→N (270); 0x31 S→W (281); 0x04 cave→W (284) | — | 0x76 S→N (244); 0x66 S→N (245); 0x55 E→cave (247); 0x15 W→E (250); 0x16 W→S (251); 0x07 S→cave (255); 0x07 cave→S (257, 258); 0x17 N→S (259); 0x27 N→W (260); 0x26 E→N (261); 0x63 cave→W (266); 0x62 E→W (267); 0x10 cave→S (274); 0x20 N→cave (275, 276); 0x61 cave→N (278); 0x51 S→N (279); 0x41 S→N (280); 0x03 E→cave (285); 0x32 S→end (289) |
+| 9 | 0x14 cave→E (249); 0x05 E→cave (264); 0x61 E→cave (269, plain way; round 44: the clip way, 268, clips past its Patra); 0x10 S→cave (273); 0x30 E→cave (284); 0x52 cave→N (289); 0x42 S→N (290) | 0x16 S→N (262) | 0x56 S→W (246: its key, round 39); 0x20 cave→N (272, plain way) | 0x26 N→E (252); 0x27 W→N (253); 0x17 S→N (254); 0x06 S→W (263); 0x20 cave→N (271); 0x31 S→W (283); 0x04 cave→W (286) | — | 0x76 S→N (244); 0x66 S→N (245); 0x55 E→cave (247); 0x15 W→E (250); 0x16 W→S (251); 0x07 S→cave (255); 0x07 cave→S (257, 258); 0x17 N→S (259); 0x27 N→W (260); 0x26 E→N (261); 0x63 cave→W (266); 0x62 E→W (267); 0x61 E→cave (268, clip way); 0x10 cave→S (275); 0x20 N→cave (276, 277); 0x61 cave→N (279, 280); 0x51 S→N (281); 0x41 S→N (282); 0x03 E→cave (287); 0x32 S→end (291) |
 
 A clear room becomes a crossing once its fight is over (3:0x59's Darknuts dead, a treasure taken, a shutter open):
 the mask follows the objective every step. 8:0x6e's step `bombs: required` (the shared block's, for `d2first`) is
@@ -387,6 +405,13 @@ From the first walks (`d3first-walks-a.md`, `-b.md`), still standing:
 
 ## For the agents that build its states
 
+**Round 44 (the owner, Nov 25): one state per door, from one real walk.** Every `d3first` state is now chain 0 and
+comes from `python -m triforce.entry_states walk --route d3first` (power on, the machine carried door to door, no
+redraw, no fresh room, no refill; each room's kills by the step's routes.yaml `clear:`; `docs/architecture.md`
+"Entry states", "The real walk"), recorded in `triforce/states/d3first_walk.json`. Everything below this paragraph
+describes the three-chain states it replaced (chains 1 and 2 are gone; `build` and `path` refuse the route), kept
+for the history of the fights the explorer could not end.
+
 Numbers of 2.0.0.7 (round 38: 290 steps). Steps 0-88 and 215-289 are the first order's states (round 32, below; the
 to-level-8 visits of 0x4c from N and 0x4d from W renamed `_v2`, the corrected order visiting both first on the way to
 Level 2; 0x2d's step 88 now leaves S). Steps 89-153 were rebuilt in round 38 by the explorer from
@@ -422,6 +447,12 @@ Also skipped in round 36: 2:0x1e (104), Dodongo 2:0x0e (105), 5:0x66 from W (137
 Gohma 6:0x1c (213). The explorer needed 8 attempts at 5:0x65 from E (chains 0, 2) and 2:0x3e (chain 1).
 
 ## The states as built
+
+**Round 44** (the real walk): `walk --route d3first` from commit `d1cdfdd8` (the record names it, the power-on `LINK`
+with 16610 idle frames, the corpus golden's), one state per door of both ways (the d4-island plain way walked as a
+branch from 4x31's E door); `install` replaced the 855 three-chain states. Each door's bytes against real power-on
+runs: `scripts/experiments/r44_states_proof.py table`; the placement check: `... placement` (round40.md, "The real
+walk").
 
 **Round 38** (2.0.0.7, 0x2d's cave dropped): steps 89-153 (`0_3dn` to `0_44c`) rebuilt by `python -m
 triforce.entry_states build --route d3first --start-step 88 --source 'd3first_0_2dw_{chain}' --last-step 153
