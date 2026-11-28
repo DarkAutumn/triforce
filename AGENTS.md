@@ -1063,8 +1063,11 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   run's delay is its seed in frame rules of 4 frames** (the owner, Nov 27: no random start windows; r40-int's
   decisions 2026-11-27 and zelda-asm/mechanics.md "The frame rule"): seed k waits 4k frames
   (`zelda::power_on::run_delay`), so the golden race's first run waits 0, then 4, 8, ...; the 250 test waits
-  0..996; past seed 8192 the delays start again at 0. The frame rule: the sword cave's walk down moves Link only when
-  `FrameCounter AND 3 = 0` (asm:Mode10Stairs_Update_Full). The idle frames are skipped through saved machine states
+  0..996; from seed 8192 the delays start again at 0, because `MAX_DELAY` (32766) caps the wait, not because the game
+  repeats (it has 32767 frame-rule games; lifting the cap is the owner's call), and `eval-chain` refuses a power-on
+  chain that would play two seeds 8192 apart with models that don't draw. The frame rule: the sword cave's walk down
+  moves Link only when `FrameCounter AND 3 = 0` (asm:Mode10Stairs_Update_Full). The idle frames are skipped through
+  saved machine states
   (`triforce/states/power_on/idle_<frames>.state`, one every 2000 frames); the run is the same with or without
   them. **Regenerate them with `python -m triforce.entry_states idle` whenever the state format or the emulator's
   behaviour changes** (`cargo test -p env --test power_on_idle` fails until then). The name is 1 to 8 of A–Z, 0–9
