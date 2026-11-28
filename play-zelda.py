@@ -93,7 +93,8 @@ model's registered act mode); the Options menu changes it while watching.  A run
 so those are redrawn from the run's seed whenever a start state is loaded (the game start, --from, and each
 checkpoint of a golden path); a run from console power on gets them from its idle delay instead: by default the
 run's seed in frame rules of 4 frames (the simulations' seeds FIRST_SEED, FIRST_SEED + 1, ... wait 4 x seed frames;
-zelda::power_on::run_delay), and with a fixed --delay the menu offers only the modes that draw.
+zelda::power_on::run_delay; the live cell's seeds count down, so it plays the frame rules below FIRST_SEED, none of
+the simulations'), and with a fixed --delay the menu offers only the modes that draw.
 """
 
 import argparse

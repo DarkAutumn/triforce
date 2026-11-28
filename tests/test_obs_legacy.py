@@ -81,6 +81,16 @@ WIZZ50_HOLD_CHANGES = {'like-like': {
 # these hashes; compared again, each still first differs from the base at a shove or a catch pose.
 NOOPS52_CHANGES = json.loads(
     (Path(__file__).parent / 'fixtures' / 'obs_schema5_noops52.json').read_text(encoding='utf-8'))
+# The catch pose's `$31` tail and off-grid presses across Link's line (FableNoops, Nov 28; docs/architecture.md
+# beside the action mask): the mask offers the attacks while Link is `$31` (the six frames after the catch, where a
+# decision comes; `run_attack` waits them out), and off the grid past a dungeon bound no MOVE across his line that
+# only turns him (asm:Link_ModifyDirOnGridLine). Compared step by step with its base 602dd962 (same seeds, the test's
+# own procedure, Link's RAM and the mask dumped at every step), each of these 125 traces first differs in the mask
+# alone: 124 at a decision in `$31`, the mask gaining attacks and losing nothing (BOOMERANG in all, SWORD in 93,
+# BEAMS in 30, BOMB in 7), and one (like-like `4_32w_2`, step 9: X `$1B` past the W bound, facing E, offset 3) losing
+# MOVE N and S, which turned him W and moved nothing.
+FABLENOOPS_CHANGES = json.loads(
+    (Path(__file__).parent / 'fixtures' / 'obs_schema5_fablenoops.json').read_text(encoding='utf-8'))
 # The traces both sides of the generation's merges changed, with their hashes on the merged code.
 # - Main's weapon rooms (2.0.0.15) and this branch's closing-frame cut-over: boss-manhandla `3_4dw_2`, which runs out
 #   of bombs within its 50 steps (each side's own hash for it is in `WEAPON_ROOM_CHANGES` and `ROUND40_CHANGES`; the
@@ -350,7 +360,8 @@ def test_schema5_columns_are_unchanged(name):
                | WEAPON_ROOM_CHANGES.get(name, {}) | HEARTS_ENCODING_CHANGES.get(name, {})
                | ROUND40_CHANGES.get(name, {}) | ROUND40_TARGETS_CHANGES.get(name, {})
                | ROUND40_MERGE_CHANGES.get(name, {}) | ROOMS49_BAND_CHANGES.get(name, {})
-               | WIZZ50_HOLD_CHANGES.get(name, {}) | NOOPS52_CHANGES.get(name, {}))
+               | WIZZ50_HOLD_CHANGES.get(name, {}) | NOOPS52_CHANGES.get(name, {})
+               | FABLENOOPS_CHANGES.get(name, {}))
     kept = {state: digest for state, digest in recorded.items() if state not in ROUTE31_DELETED}
     assert family_hashes(name, recorded) == kept | changed
 

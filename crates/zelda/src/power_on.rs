@@ -4,7 +4,9 @@
 //! **The delay is the run's randomness.**  The game's random number generator (`$18–$24`) is shifted once per
 //! NMI in every game mode and depends on nothing else, and its period is 32767 frames.  So the delays
 //! `0..=`[`MAX_DELAY`] (32766) give every distinct RNG phase at the first controllable frame, and no memory
-//! needs to be written.  The idle sits on the file-select screen, before the name is entered, so one saved
+//! needs to be written.  (They are not every game: `FrameCounter` (`$15`, period 256) runs on beside it, and the
+//! frame rule below reads it; a delay one period on starts with the same random numbers but reaches the first
+//! cave on another phase.)  The idle sits on the file-select screen, before the name is entered, so one saved
 //! machine state per idle length serves every name: `triforce/states/power_on/idle_<frames>.state`, one every
 //! [`IDLE_STEP`] frames ([`idle_state_name`], [`nearest_idle`]).  A run loads the nearest one at or below its
 //! delay and idles the rest; without the files it idles every frame.
@@ -17,7 +19,12 @@
 //! the same frame since power on, with the same RNG phase and `FrameCounter`, and a step of 4 always reaches it
 //! 4 frames later (another RNG phase, another game).  Inside one frame rule only the chase timer (`$4A`, `$60`
 //! to `$62`, drawn in the start room) can still differ.  So a run's delay is [`run_delay`] of its index (the
-//! run seed): 0, 4, 8, ..., one per frame rule.
+//! run seed): 0, 4, 8, ..., one per frame rule, up to [`MAX_DELAY`]: the first [`FRAME_RULES`] (8192) frame
+//! rules, waits 0 to 32764.  That is a cap of `MAX_DELAY`, not a cycle of the game: delay 4k reaches the cave on
+//! RNG phase `F0 + 4k` mod 32767, and since 4 and 32767 share no factor, k = 0..32767 gives 32767 games (delay
+//! 32768, past the cap, is none of the first frame rules': `delay_32768_is_another_game_than_the_first_frame_rules`
+//! in `tests/power_on.rs`).  Seeds from 8192 on take the first frame rules again; lifting the cap (waits of up to
+//! 9 minutes) is the owner's call.
 //!
 //! The inputs are those of `corpus/scripts/power_on_to_start.txt` (the base movie every start state comes
 //! from), with its asserts as [`ZeldaError::Boot`] errors.  Every frame runs unrendered.
@@ -25,7 +32,7 @@
 use crate::executor::buttons::{A, DOWN, LEFT, RIGHT, SELECT, START, UP};
 use crate::{Nes, ZeldaError};
 
-/// The largest idle: one frame short of the RNG's period (module doc).
+/// The largest idle: one frame short of the RNG's period (module doc); also the cap of [`run_delay`].
 pub const MAX_DELAY: u32 = 32766;
 /// A saved idle state every this many frames...
 pub const IDLE_STEP: u32 = 2000;
@@ -36,11 +43,12 @@ pub const DEFAULT_NAME: &str = "LINK";
 /// The frame rule: four consecutive delays reach the first cave on the same frame, a step of 4 frames always
 /// on another (module doc).
 pub const FRAME_RULE: u32 = 4;
-/// The frame-rule starts in the RNG's period: delays 0, 4, ..., 32764 (8192 of them).
+/// The frame-rule starts up to [`MAX_DELAY`]: delays 0, 4, ..., 32764 (8192 of them; the cap's, not the game's).
 pub const FRAME_RULES: u32 = MAX_DELAY / FRAME_RULE + 1;
 
 /// The delay of power-on run `index` (its run seed): `index` frame rules, 0, 4, 8, ...; from index
-/// [`FRAME_RULES`] (8192) on, the delays start again at 0 (index 8192 is run 0's game).
+/// [`FRAME_RULES`] (8192) on, the delays start again at 0 (index 8192 is run 0's game), because [`MAX_DELAY`] caps
+/// the wait, not because the game repeats (module doc).
 pub fn run_delay(index: u64) -> u32 {
     (index % u64::from(FRAME_RULES)) as u32 * FRAME_RULE
 }

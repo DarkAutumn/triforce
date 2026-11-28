@@ -74,6 +74,7 @@ def test_a_two_family_run_with_teachers_trains_links_and_loads_once(tmp_path, lo
     metrics = lines[-1]
     metrics = metrics.get('metrics', metrics)
     assert 'losses/teacher_kl' in metrics and metrics['charts/teacher_coeff'] == 0.0     # faded at iteration 2
+    assert metrics['losses/teacher_kl'] > 0.0          # measured at weight 0, not 0.0 like perfect agreement
     assert any(k.startswith('family/ow-start/') for k in metrics)
     assert any(k.startswith('family/ow-start@d3first/') for k in metrics)
     checkpoint = registry.load_checkpoint(run)
@@ -108,32 +109,57 @@ def run_summary(run):
 
 def test_the_teacher_term_holds_fades_and_stops_at_its_floor(capsys):
     """Stage52: held for --teacher-hold iterations, then linear over --teacher-fade down to --teacher-floor, which it
-    keeps; the floor is recorded only when set (a run without one keeps its recipe), in [0, --teacher-coeff]."""
+    keeps; the floor is recorded only when set (a run without one keeps its recipe), in [0, --teacher-coeff], and
+    only with a fade (without one the weight never reaches it)."""
     base = ['--name', 'x', '--families', 'zol', '--teacher-coeff', '1.0', '--teacher-hold', '10',
             '--teacher-fade', '20']
     faded = train.parse_args(base)
     assert [train.teacher_coeff(faded, i) for i in (1, 10, 20, 30, 31, 100)] == [1.0, 1.0, 0.5, 0.0, 0.0, 0.0]
     floor = train.parse_args([*base, '--teacher-floor', '0.3'])
     assert [train.teacher_coeff(floor, i) for i in (1, 10, 20, 26, 30, 100)] == [1.0, 1.0, 0.5, 0.3, 0.3, 0.3]
-    kept = train.parse_args([*base[:-2], '--teacher-fade', '0', '--teacher-floor', '0.3'])
-    assert train.teacher_coeff(kept, 100) == 1.0
     faded.aux = floor.aux = []
     record = lambda args: train.training_settings(args, train.PPOConfig(), None, 64, False, {})['teacher']
     assert 'floor' not in record(faded) and record(floor)['floor'] == 0.3
-    for bad in ('-0.1', '1.5'):
+    for bad in (['--teacher-floor', '-0.1'], ['--teacher-floor', '1.5'],
+                ['--teacher-fade', '0', '--teacher-floor', '0.3']):
         with pytest.raises(SystemExit):
-            train.parse_args([*base, '--teacher-floor', bad])
-    assert '--teacher-floor' in capsys.readouterr().err
+            train.parse_args([*base, *bad])
+    err = capsys.readouterr().err
+    assert '--teacher-floor 1.5: the weight the fade stops at lies in [0, --teacher-coeff 1.0]' in err
+    assert '--teacher-floor 0.3 without --teacher-fade' in err
 
 
-def test_the_critic_weight_is_a_flag_and_recorded():
-    """Ppo53: --vf-coeff sets PPO's critic weight (default PPOConfig's) and the manifest's ppo settings record it."""
+def test_imitation_refuses_the_flags_its_loss_ignores(capsys):
+    """``--mode imitate`` minimises the teachers' KL at weight 1 alone: a schedule, per-family weights, rehearsal or a
+    critic weight would be recorded as applied while doing nothing, so each is refused; its weight defaults to 1
+    before the floor's bound is checked; ``--actor teacher`` is imitation's only."""
+    base = ['--name', 'x', '--families', 'zol', '--mode', 'imitate']
+    assert train.parse_args(base).teacher_coeff == 1.0
+    assert train.parse_args([*base, '--teacher-coeff', '1.0']).teacher_coeff == 1.0
+    for flags in (['--teacher-coeff', '0.5'], ['--teacher-hold', '3'], ['--teacher-fade', '3'],
+                  ['--teacher-floor', '0.3'], ['--teacher-weight', 'zol=0'], ['--rehearse', 'cache'],
+                  ['--vf-coeff', '0.1']):
+        with pytest.raises(SystemExit):
+            train.parse_args([*base, *flags])
+        assert f'{flags[0]}: --mode imitate does not use them' in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        train.parse_args(['--name', 'x', '--families', 'zol', '--actor', 'teacher'])
+    assert '--actor teacher is for --mode imitate' in capsys.readouterr().err
+
+
+def test_the_critic_weight_is_a_flag_and_recorded(capsys):
+    """Ppo53: --vf-coeff sets PPO's critic weight (default PPOConfig's) and the manifest's ppo settings record it; a
+    negative weight is refused."""
     base = ['--name', 'x', '--families', 'zol']
     assert train.parse_args(base).vf_coeff == train.PPOConfig.vf_coeff
     args = train.parse_args([*base, '--vf-coeff', '0.05'])
     args.aux = []
     cfg = train.PPOConfig(vf_coeff=args.vf_coeff)
     assert train.training_settings(args, cfg, None, 64, False, {})['ppo']['vf_coeff'] == 0.05
+    assert train.parse_args([*base, '--vf-coeff', '0']).vf_coeff == 0.0
+    with pytest.raises(SystemExit):
+        train.parse_args([*base, '--vf-coeff', '-0.1'])
+    assert "--vf-coeff -0.1: the critic's weight is 0 or more" in capsys.readouterr().err
 
 
 def test_imitation_alone_with_the_teachers_acting_and_the_recorder(tmp_path, logs_dir):

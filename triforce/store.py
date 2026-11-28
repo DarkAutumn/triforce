@@ -37,6 +37,7 @@ import os
 import shutil
 import sqlite3
 import stat
+import sys
 import tempfile
 import time
 from dataclasses import dataclass
@@ -513,15 +514,20 @@ def _new_name(family: str, wanted: Optional[str], con) -> str:
 
 
 def allocate_run(family: str, name: Optional[str] = None, parent: Optional[Run] = None, origin: str = 'train',
-                 team: Optional[dict] = None, data: Optional[list] = None, entry: str = PUBLIC) -> Run:
+                 team: Optional[dict] = None, data: Optional[list] = None, entry: str = PUBLIC,
+                 parent_sha1: Optional[str] = None) -> Run:
     """A new open run ``runs/<family>/<name>/`` (``name`` unique in the family, else a sortable new one), owned by
     this job (``$TRIFORCE_JOB_ID``) and its agent; ``parent`` (a run this one starts from), ``team`` (the effective
-    team it was trained against) and ``data`` (the snapshots it read) are recorded.  Its trainer writes it, then
-    ``seal_run``.  A family or name a team spec cannot carry (``check_spec_name``) is refused."""
+    team it was trained against) and ``data`` (the snapshots it read) are recorded.  ``parent_sha1``: the SHA-1 of
+    the checkpoint file actually loaded (a numbered checkpoint of ``parent``, or ``parent`` still open), else the
+    parent's sealed ``sha1``.  Its trainer writes it, then ``seal_run``.  A family or name a team spec cannot carry
+    (``check_spec_name``) is refused."""
     check_spec_name(family, 'family')
     if name:
         check_spec_name(name)
     parent_row = get_run(parent) if parent is not None else None
+    if parent_sha1 is None and parent_row is not None:
+        parent_sha1 = parent_row['sha1']
     caller = who()
     what = {'family': family, 'name': name, 'parent': parent and parent.identity, 'origin': origin}
     with writing('run-allocate', what, entry) as con:
@@ -531,10 +537,18 @@ def allocate_run(family: str, name: Optional[str] = None, parent: Optional[Run] 
         con.execute('INSERT INTO runs (family, name, status, created, owner_job, owner_agent, parent, parent_sha1, '
                     'origin, team, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                     (family, name, OPEN, time.time(), caller['job'], caller['agent'],
-                     parent and parent.identity, parent_row and parent_row['sha1'], origin,
+                     parent and parent.identity, parent_sha1, origin,
                      None if team is None else json.dumps(team_record(team)),
                      None if data is None else json.dumps(data)))
     return run
+
+
+def drop_open_run(run: Run):
+    """Removes an open run that holds nothing worth keeping (a training stopped before its first checkpoint): its
+    folder and its row, so the same command can allocate it again.  A sealed run is refused."""
+    if get_run(run)['status'] != OPEN:
+        raise StoreError(f"run {run.identity} is sealed: a sealed run is never removed")
+    _drop_open(run)
 
 
 def resume_run(run: Run, entry: str = PUBLIC) -> Run:
@@ -1133,7 +1147,9 @@ def effective_team(spec: str) -> dict:
     """The team ``spec`` names (``parse_team_spec``) with its overrides applied in order (a later one wins):
     ``{'name': spec, 'base', 'base_sha256', 'overrides', 'groups', 'sha256', 'slots'}``; ``overrides`` holds every slot
     set (a group's expanded), ``groups`` each group's run.  An override's run is a sealed store run (``RUN`` alone: of
-    the slot's family).  This dict is what a run, a chain and an evaluation record as the team they played."""
+    the slot's family).  This dict is what a run, a chain and an evaluation record as the team they played.  Each
+    ``@GROUP`` says on stderr which slots it filled: they come from this checkout's ``triforce/groups.yaml``, so one
+    spec fills other slots in a checkout whose groups differ."""
     base_name, overrides = parse_team_spec(spec)
     base = read_team(base_name)
     slots = {key: dict(slot) for key, slot in base['slots'].items()}
@@ -1145,6 +1161,8 @@ def effective_team(spec: str) -> dict:
         named.append(f'+{key}={run}')
         if key.startswith(GROUP_SLOT):
             group_runs[key[len(GROUP_SLOT):]] = run
+            print(f"triforce: team {spec}: {key}={run} fills {len(keys)} slots (this checkout's groups.yaml): "
+                  + ', '.join(keys), file=sys.stderr, flush=True)
     return {'name': base['name'] + ''.join(named), 'base': base['name'], 'base_sha256': base['sha256'],
             'overrides': {key: slots[key]['run'] for key in changed}, 'groups': group_runs,
             'sha256': _team_sha256(slots), 'slots': slots}

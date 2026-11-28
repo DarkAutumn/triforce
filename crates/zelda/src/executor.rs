@@ -502,7 +502,8 @@ impl<S> Executor<S> {
                 // stops before its first frame): no action passes without the game running a frame (post-d7: 2 runs
                 // in 0x3f repeated MOVE E so, to the 2000-step limit in a few hundred frames). An action that ended
                 // with Link's shove keeps none either: the next decision comes on his first free frame. Nor does a
-                // MOVE after which only the boomerang's catch pose was waited out (Link is free again, `$31`).
+                // MOVE after which only the boomerang's catch pose was waited out: Link is in its `$31` tail, six
+                // frames in which he walks and the mask offers the attacks (`run_attack` waits it out before its press).
                 if (action.kind != ActionKind::Move && !in_shove) || transition || m.frame == start {
                     self.step(m, 0, 1);
                     // A boomerang caught on that frame puts Link in its pose: no decision comes in it either.
@@ -740,9 +741,10 @@ impl<S> Executor<S> {
     /// stand-still and a frame cap end it cleanly. Link is left where he stands, from where MOVE (and the skip itself,
     /// after its back-off) works again; a wrap exit cut past the bound leaves him at X `$F1`-`$00` on its row, where
     /// MOVE E or W goes on and MOVE W from X `$00` leaves by the W edge (zelda-asm/mechanics.md). A returning boomerang
-    /// caught during the skip puts Link in the catch pose (`$20`, `$21`, then `$31` for a frame), in which the game
-    /// zeroes his move (asm:Walker_Move@SetMovingDir): those frames are waited out with nothing pressed (at most
-    /// `MAX_POSE_FRAMES`), outside the decision table and the stand-still count, as `run_attack` does before its press.
+    /// caught during the skip puts Link in the catch pose (`$20` a frame, `$21` six, then `$31` six), in which the game
+    /// zeroes his move (`$2x`, asm:Walker_Move@SetMovingDir) and refuses A and B: those frames are waited out with
+    /// nothing pressed (at most `MAX_POSE_FRAMES`), outside the decision table and the stand-still count, as
+    /// `run_attack` does before its press.
     fn run_skip<N: Nes>(
         &mut self,
         m: &mut Machine<N>,
@@ -863,8 +865,9 @@ impl<S> Executor<S> {
         }
         // The turn, closed loop on the real game (a lag frame repeats a decision); a few frames past the plan's
         // count end it. A returning boomerang caught during the turn puts Link in the catch pose ($20 -> $21 -> $31
-        // -> 0), and the game reads A and B only once his state is 0 again (asm:Link_HandleInput): those frames are
-        // waited out with nothing pressed, so the press that follows is a new one.
+        // -> 0, the `$31` six frames), and the game reads A and B only once his state is 0 again (asm:Link_HandleInput):
+        // those frames are waited out with nothing pressed, so the press that follows is a new one. So is the `$31`
+        // tail a decision comes in after a catch (the mask offers the attacks there, `GameView::weapon_ready`).
         let mut before = FrameWatch::new(m.ram());
         let start_near = before.near;
         let (mut turns, mut posed) = (0, 0);
@@ -1538,13 +1541,14 @@ pub(crate) mod tests {
         assert!(!is_level_transition(&m, Some((1, 0x44, false))));
     }
 
-    /// The boomerang's catch on frame 2: Link's state `$20` after it, `$21` after frames 3-8, `$31` after frame 9
-    /// (asm:Boomerang_UpdateSlowAndReturn, asm:Link_AdvanceItemUseState). Link walks W a pixel a frame but in the pose.
+    /// The boomerang's catch on frame 2: Link's state `$20` after it, `$21` after frames 3-8, `$31` after frames 9-14
+    /// (asm:Boomerang_UpdateSlowAndReturn, asm:Link_AdvanceItemUseState; zelda-asm/items.md's trace). Link walks W a
+    /// pixel a frame but in the pose (`$2x`; `$31` does not stop him, asm:Walker_Move@SetMovingDir).
     fn catch_on_frame_2(frame: u64, ram: &mut [u8; 0x800]) {
         ram[ADDR_LINK_STATUS] = match frame {
             2 => 0x20,
             3..=8 => 0x21,
-            9 => 0x31,
+            9..=14 => 0x31,
             _ => 0,
         };
         if !(3..=9).contains(&frame) {
@@ -1553,7 +1557,8 @@ pub(crate) mod tests {
     }
 
     /// Noops52 (Nov 27): the catch pose's frames don't count toward a MOVE or a WAIT, which go on through them (a MOVE
-    /// holding its direction), and no decision comes inside the pose.
+    /// holding its direction), and no decision comes inside the pose. The next decision comes in its `$31` tail
+    /// (FableNoops, Nov 28: six frames, where the mask now offers the attacks).
     #[test]
     fn the_boomerang_catch_pose_is_waited_out_inside_the_action() {
         let mut ram = playable();
@@ -1562,25 +1567,25 @@ pub(crate) mod tests {
         let result = execute(&mut m, "MOVE W 4").unwrap();
         assert_eq!((result.interrupt, result.frames), (None, 4 + 7), "4 walked frames and the 7 of the pose");
         assert_eq!(m.nes.buttons, vec![buttons::LEFT; 11], "the direction held through the pose");
-        assert_ne!(m.nes.ram[ADDR_LINK_STATUS] & 0xF0, CATCH_POSE);
+        assert_eq!(m.nes.ram[ADDR_LINK_STATUS], 0x31);
 
         let mut m = scripted(ram, catch_on_frame_2);
         let result = execute(&mut m, "WAIT 4").unwrap();
         assert_eq!((result.control_frames, result.frames), (4 + 7, 4 + 7 + 1));
-        assert_ne!(m.nes.ram[ADDR_LINK_STATUS] & 0xF0, CATCH_POSE);
+        assert_eq!(m.nes.ram[ADDR_LINK_STATUS], 0x31);
 
         // Caught on a WAIT's closing frame (frame 5): the pose is skipped after it, 7 frames.
         let mut m = scripted(ram, |frame, ram| {
             ram[ADDR_LINK_STATUS] = match frame {
                 5 => 0x20,
                 6..=11 => 0x21,
-                12 => 0x31,
+                12..=17 => 0x31,
                 _ => 0,
             }
         });
         let result = execute(&mut m, "WAIT 4").unwrap();
         assert_eq!((result.control_frames, result.frames), (4, 4 + 1 + 7));
-        assert_ne!(m.nes.ram[ADDR_LINK_STATUS] & 0xF0, CATCH_POSE);
+        assert_eq!(m.nes.ram[ADDR_LINK_STATUS], 0x31);
     }
 
     /// A shove: `ObjShoveDir` `$82` (W, first frame), validated on frame 1, 4 pixels on frames 2-9, cleared on frame

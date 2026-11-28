@@ -42,6 +42,8 @@ const ANIMATION_BOOMERANG_MAX: u8 = 0x57;
 const DOORWAY_REQUIRED_X: i32 = 0x78;
 const DOORWAY_REQUIRED_Y: i32 = 0x8D;
 const CAVE_PERSON_LINE_Y: i32 = 0x8E;
+/// `Link_GoStraight` (asm:Link_ModifyDirOnGridLine case 4): Link keeps his direction until the next grid point.
+const LINK_GO_STRAIGHT: u16 = 0x57;
 const OW_EDGE_N: i32 = 0x3D;
 const OW_EDGE_W: i32 = 0x00;
 const OW_EDGE_E: i32 = 0xF0;
@@ -787,17 +789,30 @@ impl GameView {
         let tiles = self.current_tiles();
         let armos = |&(x, y): &Tile| (0xC0..=0xC3).contains(&tiles[(x * crate::room::ROWS + y) as usize]);
         let (x, y) = (self.link.position.x, self.link.position.y);
-        // Once the statue's Armos is made it fades in on the square for `$3F` frames, and a press there makes nothing
-        // (asm:Spawn_CheckTouchedArmosOrGravestone@FindObjAtLocation: an object at the square's X and Y; Noops52,
-        // Nov 27: in 0:0x34 the push was offered again about ten times a run at four frames each).
+        // The game makes the Armos in the highest free slot ($0B down to $01, asm:Obj_FindEmptyMonsterSlot), and only
+        // when there is one and its `ObjUninitialized` ($492) is nonzero (a slot freed by zeroing only its type stays
+        // initialized). It then looks from $0B down, the free slot skipped, for a slot at the square's X and Y: an
+        // object there (once made, the Armos fades in on the square for `$3F` frames) or an empty initialized slot
+        // makes nothing; an empty uninitialized one ends the search (asm:Spawn_CheckTouchedArmosOrGravestone; Noops52,
+        // Nov 27: in 0:0x34 the push was offered again about ten times a run at four frames each; FableNoops, Nov 28:
+        // the slot rules).
+        let id = |slot: usize| table(&self.ram, tables::OBJ_ID, slot);
+        let uninitialized = |slot: usize| self.peek(0x492 + slot as u16) != 0;
         let (sx, sy) = (c * 8, r * 8 + 0x40);
-        let woken = (1..=0x0B).any(|slot| {
-            table(&self.ram, tables::OBJ_ID, slot) != 0
-                && i32::from(table(&self.ram, tables::OBJ_POS_X, slot)) == sx
-                && i32::from(table(&self.ram, tables::OBJ_POS_Y, slot)) == sy
+        let on_square = |slot: &usize| {
+            i32::from(table(&self.ram, tables::OBJ_POS_X, *slot)) == sx
+                && i32::from(table(&self.ram, tables::OBJ_POS_Y, *slot)) == sy
+        };
+        let spawns = (1..=0x0Busize).rev().find(|&slot| id(slot) == 0).is_some_and(|free| {
+            uninitialized(free)
+                && (1..=0x0Busize)
+                    .rev()
+                    .filter(|&slot| slot != free)
+                    .find(on_square)
+                    .is_none_or(|slot| id(slot) == 0 && uninitialized(slot))
         });
         statue.iter().all(armos)
-            && !woken
+            && spawns
             && self.var(Var::LinkGridOffset) == 0
             && Room::hotspot_tiles(x, y, direction).iter().any(|t| statue.contains(t))
     }
@@ -937,14 +952,25 @@ impl GameView {
                 return direction == Direction::S;
             }
             // Off the grid no tile is tested, but in a dungeon room outside a doorway the room bounds are, at any
-            // offset (asm:Walker_Move@CheckBoundary, then asm:Doorway_CheckLink): a press along Link's line past a
-            // bound moves him only through a doorway that lets him, or with the ladder out (asm:Ladder_CheckAndDraw
-            // sets his move again: 4:0x21's ladder clip N; Noops52, Nov 27: in 8:0x6e, a pixel past the N bound below
-            // the bombable wall, MOVE N was offered and moved nothing).
-            let along = Direction::from_value(facing).is_some_and(|f| direction == f || direction == f.opposite());
+            // offset (asm:Walker_Move@CheckBoundary, then asm:Doorway_CheckLink): a press past a bound moves him only
+            // through a doorway that lets him (a press along his line: the door is touched only by the input's own
+            // direction), or with the ladder out (asm:Ladder_CheckAndDraw sets his move again: 4:0x21's ladder clip
+            // N; Noops52, Nov 27: in 8:0x6e, a pixel past the N bound below the bombable wall, MOVE N was offered and
+            // moved nothing). A press across his line moves him along it (asm:Link_ModifyDirOnGridLine cases 4-6):
+            // back the way he came while the offset is under 4 and he is still walking away from the grid point he
+            // left, else on in his facing (FableNoops, Nov 28: there MOVE E and W were the same no-op).
+            let Some(f) = Direction::from_value(facing) else { return true };
+            let along = direction == f || direction == f.opposite();
+            let moving = if along {
+                direction
+            } else {
+                let offset = self.byte(Var::LinkGridOffset) as i8;
+                let away = if f.value() & 0x0A != 0 { offset < 0 } else { offset > 0 };
+                if self.peek(LINK_GO_STRAIGHT) == 0 && offset.unsigned_abs() < 4 && away { f.opposite() } else { f }
+            };
             let ladder_out = self.byte(Var::LadderSlot) != 0;
-            if underworld_room && doorway_dir == 0 && !ladder_out && along && at_dungeon_bound(px, py, direction) {
-                return self.can_pass_doorway(px, py, direction);
+            if underworld_room && doorway_dir == 0 && !ladder_out && at_dungeon_bound(px, py, moving) {
+                return along && self.can_pass_doorway(px, py, direction);
             }
             return true;
         }
@@ -1068,16 +1094,18 @@ impl GameView {
 
     /// In a dungeon room Link is in its N doorway, or at its mouth with the door letting him through: asm:Walker_Move
     /// runs asm:Doorway_CheckLink after asm:Person_BlockLinkMovingUp, and it sets his move up again there (the person
-    /// line holds him only inside the room; Review46: 7:0x28 left N past the Grumble).
+    /// line holds him only inside the room; Review46: 7:0x28 left N past the Grumble). In the doorway with
+    /// `DoorwayDir` another way (S, having come in by the N door) asm:Doorway_CheckLink@InDoorway falls to its narrow
+    /// spans, finds the N one (X `$78`, Y `$3D`-`$5B`) and passes its door the same way (FableNoops, Nov 28: MOVE N was
+    /// refused there).
     fn doorway_passes_north(&self, px: i32, py: i32) -> bool {
         let doorway = self.byte(Var::DoorwayDir);
+        let passes = || px == DOORWAY_REQUIRED_X && self.can_pass_doorway(px, py, Direction::N);
         self.level() > 0
             && !self.in_cellar()
             && (doorway == Direction::N.value()
-                || (doorway == 0
-                    && px == DOORWAY_REQUIRED_X
-                    && at_dungeon_bound(px, py, Direction::N)
-                    && self.can_pass_doorway(px, py, Direction::N)))
+                || (doorway == 0 && at_dungeon_bound(px, py, Direction::N) && passes())
+                || (doorway != 0 && (0x3D..0x5C).contains(&py) && passes()))
     }
 
     pub(crate) fn can_pass_doorway(&self, px: i32, py: i32, direction: Direction) -> bool {
@@ -1363,7 +1391,9 @@ impl GameView {
     /// Link's shove (knockback, `ObjShoveDir` `$C0` set), if one runs: its direction and the pixels it will still
     /// carry him. It moves him `ObjShoveDistance` (`$D3`, `$20` from asm:Shove_Begin) pixels at 4 a frame, one at a
     /// time, and ends early where asm:Shove_MovePixels stops it: on a grid point (snapped to it) facing an unwalkable
-    /// tile, or at a room bound (`RoomBoundLeft`-`RoomBoundDown`, at any grid offset). A shove's first frame only
+    /// tile, or at a room bound (`RoomBoundLeft`-`RoomBoundDown`, at any grid offset), or, shoved up with a person
+    /// line in the room ([`Self::person_line`]), while his Y is below `$8E` (asm:Person_BlockLinkMovingUp; FableNoops,
+    /// Nov 28: the mask offered a MOVE N 16 for a shove that carried him nothing). A shove's first frame only
     /// validates it (asm:Shove_Update), turning one across Link's facing axis off the grid to the opposite of his
     /// facing.
     pub fn link_shove(&self) -> Option<(Direction, i32)> {
@@ -1390,7 +1420,7 @@ impl GameView {
             Direction::E => (1, 0, 1),
             _ => return None,
         };
-        let mut travel = 0;
+        let (mut travel, line) = (0, self.person_line());
         for _ in 0..i32::from(self.peek(0xD3)) {
             if offset == 0 {
                 (x, y) = (x & 0xF8, (y & 0xF8) | 5);
@@ -1404,7 +1434,7 @@ impl GameView {
                 Direction::N => y < bounds[2],
                 _ => y >= bounds[3],
             };
-            if past {
+            if past || (direction == Direction::N && line && y < CAVE_PERSON_LINE_Y) {
                 break;
             }
             (x, y, travel) = (x + dx, y + dy, travel + 1);
@@ -1416,8 +1446,12 @@ impl GameView {
         Some((direction, travel))
     }
 
-    /// The game would start `kind`'s weapon now (Link_HandleInput and the *_Wield routines): Link is in his normal
-    /// state ($AC = 0), the sword is not blocked and its slot ($B9) is free for SWORD/BEAMS, the boomerang ($BB) and
+    /// The game would start `kind`'s weapon now, or on the first frame it reads A and B again (Link_HandleInput and
+    /// the *_Wield routines): Link is in his normal state ($AC = 0) or in the `$31` tail of an item-use or catch pose
+    /// (six frames after a caught boomerang, zelda-asm/items.md; the game reads A and B only at 0, and
+    /// `Executor::run_attack` waits the pose out with nothing pressed, so its press lands on the first legal frame;
+    /// FableNoops, Nov 28: masked there, the decisions after a catch offered no attack for up to six frames). The
+    /// sword is not blocked and its slot ($B9) is free for SWORD/BEAMS, the boomerang ($BB) and
     /// arrow ($BE) slots are free or hold a state with bit 7 (in $0F food, which a throw replaces; never in $12;
     /// asm:Boomerang_Wield, asm:Arrow_Wield), and Bomb_Wield finds a bomb slot ($BC/$BD). The food needs
     /// slot $0F empty (asm:Food_Wield: no boomerang out, no food down); the candle an empty $10 or $11 and, blue, no
@@ -1425,7 +1459,7 @@ impl GameView {
     /// $3C; asm:Flute_Wield leaves Link's state at 0).
     pub fn weapon_ready(&self, kind: crate::enums::ActionKind) -> bool {
         use crate::enums::ActionKind as K;
-        if self.link.status != 0 {
+        if !matches!(self.link.status, 0 | 0x31) {
             return false;
         }
         let free_or_back = |s: u8| s == 0 || s & 0x80 != 0;

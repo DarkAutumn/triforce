@@ -64,8 +64,8 @@ from . import groups
 from .auxiliary import AuxLoss, aux_loss, held_out
 from .collect import MultiCollector, NeedSampler, Teachers, parse_families, teacher_paths
 from .recipe import (Refused, build as build_recipe, check_clips_off, check_demos, check_network_reads,
-                     check_obs_agree, check_routes, check_same, check_warm_start, create_network, read_reference,
-                     widen_loaded)
+                     check_obs_agree, check_rehearsal, check_routes, check_same, check_warm_start, create_network,
+                     read_reference, widen_loaded)
 from .rehearse import Rehearsal
 
 REFERENCE = Path(__file__).with_name('reference.json')
@@ -188,9 +188,29 @@ def parse_args(argv=None):
     parser.add_argument('--logs-dir', default=None,
                         help="the root of the run's log folder (default logs/, $TRIFORCE_LOGS_DIR)")
     args = parser.parse_args(argv)
+    if args.mode == 'imitate':
+        # ``imitate`` minimises KL(teacher ‖ student) at weight 1 (+ --teacher-value-coeff, the aux losses) alone: the
+        # PPO terms, the schedule, the per-family weights and rehearsal are not in its loss, so a flag for them would
+        # be recorded in the manifest as applied while doing nothing.
+        ignored = [flag for flag, value, default in (
+            ('--teacher-coeff', args.teacher_coeff, (0.0, 1.0)), ('--teacher-hold', args.teacher_hold, (0,)),
+            ('--teacher-fade', args.teacher_fade, (0,)), ('--teacher-floor', args.teacher_floor, (0.0,)),
+            ('--teacher-weight', args.teacher_weight, ([],)), ('--rehearse', args.rehearse, (None,)),
+            ('--vf-coeff', args.vf_coeff, (PPOConfig.vf_coeff,))) if value not in default]
+        if ignored:
+            parser.error(f"{', '.join(ignored)}: --mode imitate does not use them (its loss is the teachers' KL at "
+                         f"weight 1, --teacher-value-coeff and --aux)")
+        args.teacher_coeff = 1.0
+    elif args.actor == 'teacher':
+        parser.error("--actor teacher is for --mode imitate (PPO trains on the student's own samples)")
     if not 0.0 <= args.teacher_floor <= max(args.teacher_coeff, 0.0):
         parser.error(f"--teacher-floor {args.teacher_floor}: the weight the fade stops at lies in [0, --teacher-coeff "
                      f"{args.teacher_coeff}]")
+    if args.teacher_floor > 0 and args.teacher_fade <= 0:
+        parser.error(f"--teacher-floor {args.teacher_floor} without --teacher-fade: the weight never fades, so it "
+                     f"never reaches a floor (it stays --teacher-coeff {args.teacher_coeff})")
+    if args.vf_coeff < 0:
+        parser.error(f"--vf-coeff {args.vf_coeff}: the critic's weight is 0 or more")
     for flag, value in (('--name', args.name), ('--run-id', args.run_id)):
         if value and '+' in value:
             parser.error(f"{flag}: '+' separates the slots of a team spec, so no --team could name this run; use '-' "
@@ -538,7 +558,10 @@ def training_settings(args, cfg: PPOConfig, tried, steps_per_env: int, recurrent
     if args.teacher_coeff > 0 or args.mode == 'imitate':
         teacher = {'coeff': args.teacher_coeff, 'hold': args.teacher_hold, 'fade': args.teacher_fade,
                    'value_coeff': args.teacher_value_coeff, 'weights': teacher_weights}
-        if args.teacher_floor > 0:      # only when set: a run without one keeps the recipe it always had (--resume)
+        # Only when set: ``training.teacher`` of a run without one reads as before Stage52.  (``arguments`` holds every
+        # flag, so a run started before ``--teacher-floor`` and ``--vf-coeff`` existed resumes with ``--except
+        # teacher_floor,vf_coeff``: refused loudly without it, never silently.)
+        if args.teacher_floor > 0:
             teacher['floor'] = args.teacher_floor
     sampling = {'kind': args.sampling}
     if args.sampling == 'need':
@@ -602,10 +625,6 @@ def main(argv=None) -> Path:
         # A measurement's cap (round40.md "Where a teacher's time goes"): torch's allocator stops at this share of
         # the card, so the suites beside it keep their memory; an allocation past it fails as out of memory.
         torch.cuda.set_per_process_memory_fraction(float(os.environ[GPU_FRACTION_ENV]))
-    if args.mode == 'imitate' and args.teacher_coeff <= 0:
-        args.teacher_coeff = 1.0
-    if args.actor == 'teacher' and args.mode != 'imitate':
-        raise SystemExit("--actor teacher is for --mode imitate (PPO trains on the student's own samples)")
     group = expand_group(args)
     sources = apply_network(args, group)
     if args.seed is not None:
@@ -650,6 +669,11 @@ def main(argv=None) -> Path:
         network, source, parent = initial_network(args, models)
     check_network_reads(network, families)
     check_demos(network, families, args.demos)
+    rehearsed = None
+    if args.rehearse:
+        names = json.loads((Path(args.rehearse) / 'cache.json').read_text(encoding='utf-8'))['keys']
+        rehearsed = args.rehearse_keys if args.rehearse_keys is not None else [k for k in names if k not in keys]
+        check_rehearsal(network, args.rehearse, rehearsed)
     tried = parse_try_others(args.try_others)
     recurrent = getattr(network, 'recurrent', False)
     if recurrent and steps_per_env % args.bptt:
@@ -663,6 +687,11 @@ def main(argv=None) -> Path:
     seed = (recorded_seed if recorded_seed is not None else args.seed if args.seed is not None
             else int.from_bytes(os.urandom(4), 'little'))
     pool_seed = seed + RESUME_SEED_STRIDE * start_iteration
+    # Rehearsal: the rows held are drawn with the seed the run started with (its --seed, else 0, as always; a resume
+    # without --seed keeps the started run's rows), its minibatch draws from there plus the resumed iteration's stride
+    # (fresh draws, not the first iterations' again).
+    started = (resume.record.get('args') or {}).get('seed') if resume is not None else args.seed
+    rehearse_seeds = {'rows': started or 0, 'draws': (started or 0) + RESUME_SEED_STRIDE * start_iteration}
     cfg = PPOConfig(target_steps=steps_per_env * args.parallel, learning_rate=args.learning_rate,
                     ent_coeff=args.ent_coeff, num_epochs=args.epochs, vf_coeff=args.vf_coeff,
                     demo_bc_coeff=args.demo_coeff if args.demos else 0.0)
@@ -694,7 +723,9 @@ def main(argv=None) -> Path:
               f"steps)" if resume.checkpoint is not None else
               f"[lab] resuming {args.resume}: no checkpoint was saved; it starts over", flush=True)
     elif team is not None:      # a store team plays: the run is the store's, sealed when the training ends
-        stored = store.allocate_run(args.name, args.run_id, origin='lab', team=team)
+        loaded = store.run_of_path(source) if source else None
+        stored = store.allocate_run(args.name, args.run_id, parent=loaded, origin='lab', team=team,
+                                    parent_sha1=parent['sha1'] if loaded else None)
         run_id, root = stored.name, paths.runs_dir()
         print(f"[lab] store run {stored.identity} (open until the training ends)", flush=True)
     else:
@@ -715,7 +746,13 @@ def main(argv=None) -> Path:
     else:
         run = resume.record
         entry = {'iteration': start_iteration, 'steps': start_steps, 'job': recipe['job'],
-                 'commit': recipe['code']['commit'], 'seeds': recipe['seeds'], 'time': round(time.time(), 1)}
+                 'commit': recipe['code']['commit'], 'seeds': recipe['seeds'], 'time': round(time.time(), 1),
+                 # What --except let this resume change from the recorded recipe (``manifest.same_recipe``'s
+                 # differences, all excepted once ``check_same`` passed): the rest trains under these.
+                 'except': list(args.except_),
+                 'changed': [{'path': d['path'], 'was': d['b'], 'now': d['a']}
+                             for d in manifest.same_recipe(recipe, resume.record['manifest'])[0]],
+                 'rehearse_seeds': rehearse_seeds if args.rehearse else None}
         summary_path = out_dir / 'train_summary.json'
         if summary_path.is_file():
             entry['previous'] = json.loads(summary_path.read_text(encoding='utf-8'))
@@ -751,10 +788,8 @@ def main(argv=None) -> Path:
             write_json_atomic(out_dir / 'run.json', run, default=str)
         rehearsal = None
         if args.rehearse:
-            names = json.loads((Path(args.rehearse) / 'cache.json').read_text(encoding='utf-8'))['keys']
-            rehearsed = args.rehearse_keys if args.rehearse_keys is not None else [k for k in names
-                                                                                   if k not in keys]
-            rehearsal = Rehearsal(Path(args.rehearse), rehearsed, args.rehearse_rows, seed=args.seed or 0)
+            rehearsal = Rehearsal(Path(args.rehearse), rehearsed, args.rehearse_rows, seed=rehearse_seeds['rows'],
+                                  draw_seed=rehearse_seeds['draws'])
             print(f"[lab] rehearsal: {rehearsal.rows:,} rows of {len(rehearsed)} keys from {args.rehearse} "
                   f"(weight {args.rehearse_coeff})", flush=True)
         curricula = {}

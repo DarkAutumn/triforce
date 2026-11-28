@@ -241,12 +241,47 @@ fn the_frame_rule_is_four_frames() {
         }
         let inner = &classes[1..classes.len() - 1];
         assert!(inner.len() >= 4 && inner.iter().all(|class| class.len() == 4), "{classes:?}");
-        assert!(inner.iter().all(|class| class.iter().filter(|&&d| d % 4 == 0).count() == 1), "{classes:?}");
+        // The delays runs take (multiples of 4, `run_delay`): each reaches the cave exactly 4 frames after the one
+        // before, with another RNG.
+        let ruled: Vec<_> = arrivals.iter().filter(|a| a.0 % power_on::FRAME_RULE == 0).collect();
+        for pair in ruled.windows(2) {
+            let ((delay, _, frame, rng, _), (_, _, last_frame, last_rng, _)) = (pair[1], pair[0]);
+            assert_eq!(*frame, last_frame + power_on::FRAME_RULE, "delay {delay}: one frame rule after the last");
+            assert_ne!(rng, last_rng, "delay {delay}: another RNG phase");
+        }
     }
 }
 
-/// A power-on run's delay without a fixed one: its index (the run seed) in frame rules, 0, 4, 8, ...; the
-/// delays start again at 0 after the 8192 frame rules of the RNG's period.
+/// FableFrameRule (Nov 28): the 8192 frame rules of `run_delay` are a cap of [`MAX_DELAY`], not a cycle of the game.
+/// Delay 32768 (past the cap, reached through `power_on::idle` directly) starts with delay 1's RNG, one period on,
+/// but `FrameCounter` is 3 off mod 4, so it reaches the cave on an RNG phase none of the delays 0..8 reaches: another
+/// game. (The game has 32767 frame-rule games from power on: `4k` for k in 0..32767; seeds reach 8192 of them.)
+#[test]
+fn delay_32768_is_another_game_than_the_first_frame_rules() {
+    let Some(mut nes) = open_core() else { return };
+    power_on::to_file_select(&mut nes).unwrap();
+    let file_select = nes.snapshot();
+    // (the first controllable frame's RNG and FrameCounter, the cave's RNG and FrameCounter)
+    let mut arrive = |delay: u32| {
+        nes.restore(&file_select);
+        power_on::idle(&mut nes, delay);
+        power_on::register_and_start(&mut nes, "LINK").unwrap();
+        let start = (nes.ram()[RNG].to_vec(), nes.peek(0x15));
+        into_the_sword_cave(&mut nes);
+        (start, (nes.ram()[RNG].to_vec(), nes.peek(0x15)))
+    };
+    let far = arrive(32768);
+    let near: Vec<_> = (0..=8).map(&mut arrive).collect();
+    assert_eq!(far.0.0, near[1].0.0, "delay 32768 starts with delay 1's RNG (the register's period is 32767)");
+    assert_ne!(far.0.1 & 3, near[1].0.1 & 3, "but on another FrameCounter phase");
+    for (delay, (_, cave)) in near.iter().enumerate() {
+        assert_ne!(&far.1, cave, "delay 32768 reaches the cave as delay {delay} does");
+    }
+}
+
+/// A power-on run's delay without a fixed one: its index (the run seed) in frame rules, 0, 4, 8, ...; from index
+/// 8192 on the delays start again at 0: `MAX_DELAY` (32766) caps the wait, not the game (the delays past it are
+/// other games, `delay_32768_is_another_game_than_the_first_frame_rules`).
 #[test]
 fn a_runs_delay_is_its_index_in_frame_rules() {
     assert_eq!(power_on::FRAME_RULES, 8192);
