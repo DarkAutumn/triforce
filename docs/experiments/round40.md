@@ -6707,9 +6707,23 @@ against 25-42, and a won D9 is 400-500 frames faster; Patra's 9x52 is the room t
 seed set, worse on the other).
 
 Elsewhere, against 2.0.1.1 on the same seeds (1000-1299 unless noted): D3 from the start +3.7 ± 3.1, from the
-entrance +0.3 ± 3.1; D4 from D3's triforce +6.3 ± 3.1, from the entrance +1.0 ± 2.5; D1 and D2 100% both ways
-(D2 entrance included); D6 from D7's triforce +2.0 ± 3.3 (seeds 2000-2299 +0.7 ± 3.4), from its entrance -0.7 ±
-2.5, Wizzrobe's 6x3a ending 27 (37) and 18 (31) from the leg; tiers cheap +0.7 ± 0.2, rooms +0.3 ± 0.3, no losing
-row. Freeing Wizzrobe for D9 costs D6 time, not runs: a won D6 is 190-280 frames slower (9,178 against 8,986 from
-the entrance).
+entrance +0.3 ± 3.1; D4 from D3's triforce +6.3 ± 3.1, from the entrance +1.0 ± 2.5; D1 and D2 100% both ways; D5
+from D2's triforce -0.7 ± 3.3, from the entrance -0.7 ± 2.6; D7 from D5's triforce +2.0 ± 3.0, from the entrance
+-1.3 ± 3.3; D6 from D7's triforce +2.0 ± 3.3 (seeds 2000-2299 +0.7 ± 3.4), from its entrance -0.7 ± 2.5, Wizzrobe's
+6x3a ending 27 (37) and 18 (31) from the leg; D8 +0.3 ± 0.7 and +0.7 ± 0.5. D9 against 2.0.1.1 on seeds 2000-2299:
+from the leg 60.7% against 44.3% (+16.3 ± 4.0), from the entrance 72.3% against 55.0% (+17.3 ± 3.9). Tiers
+against 2.0.1.1: cheap +0.7 ± 0.2, rooms +0.3 ± 0.3, no losing row. Freeing Wizzrobe for D9 costs D6 a little time,
+not runs: a won D6 is 190-280 frames slower (9,178 against 8,986 from the entrance).
+
+The 1000-run D9 leg (seeds 0-999, paired with 2.0.1.1's official `2011-1k-post-d8`, the lead's job #2830):
+**60.7% against 40.5% (+20.2 ± 2.2)**, Ganon 9x42 ending 41 runs against 110, 9x30 26 against 63, 9x10 98 against
+130, Patra 9x52 96 against 102; a won leg 27,987 frames against 28,470.
+
+**Where it stood when the session ended (Nov 28, ~09:50):** arm 9's 1000-run D9 entrance segment (job #2833,
+`p53-a9-d9-1k`) and its 1000-run whole route (#2842, `p53-a9-route-1k`, to pair with 2.0.1.1's `2011-1k-route`,
+job #2825) running or queued; arm 10 (`gen1-one/ppo-d67-a9-free`, job #2843: from arm 9, the keys of D6 and D7 on
+every room they play with arm 9's own D6/D7 arrivals (`target/p53/harvest-a9`), Wizzrobe, Goriya and Digdogger
+free with D9's Ganon/Patra and Manhandla kept as free families, the rest held, critic 0.05, rehearsal 3, 24 envs)
+queued. Arm 9 is the 2.0.1.2 candidate if its whole route is at or above 2.0.1.1's; resume notes
+`target/p53/RESUME.md` (ppo53 worktree).
 
