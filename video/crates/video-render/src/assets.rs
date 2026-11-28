@@ -343,7 +343,7 @@ pub fn definition(canvas: &Canvas) -> Value {
             };
             json!({"name": i.name, "content": content, "x": i.x, "y": i.y, "scale": i.scale, "z": i.z,
                    "visible": i.visible, "dim": i.dim, "dim_color": i.dim_color, "transparency": i.transparency,
-                   "during": i.during})
+                   "during": i.during, "animation_speed": i.animation_speed})
         })
         .collect();
     json!({"kind": "canvas", "width": canvas.width, "height": canvas.height, "items": items})

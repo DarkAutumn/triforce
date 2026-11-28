@@ -5,10 +5,12 @@ canvases:
     - canvas: overworld
     - canvas: overworld-enemies
       z: 1
+      animation-speed: 0.5
   dungeons-alive:
     - canvas: dungeons
     - canvas: dungeons-enemies
       z: 1
+      animation-speed: 0.5
 
 cameras:
   overworld-cam:

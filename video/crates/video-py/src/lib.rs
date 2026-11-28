@@ -115,6 +115,7 @@ fn item_dict<'py>(py: Python<'py>, i: &rcanvas::Item) -> PyResult<Bound<'py, PyD
     d.set_item("dim_color", (i.dim_color[0], i.dim_color[1], i.dim_color[2]))?;
     d.set_item("transparency", i.transparency)?;
     d.set_item("during", i.during)?;
+    d.set_item("animation_speed", i.animation_speed)?;
     Ok(d)
 }
 
@@ -200,9 +201,10 @@ impl PyCanvas {
         canvas.items.iter().map(|i| item_dict(py, i)).collect()
     }
 
-    /// Change the item at `path`; arguments left out stay as they are.
+    /// Change the item at `path`; arguments left out stay as they are. `animation_speed`: how fast the animations in
+    /// it run (1 the game's speed, 0.5 half).
     #[pyo3(signature = (path, *, x=None, y=None, scale=None, z=None, visible=None, dim=None, dim_color=None,
-                        transparency=None))]
+                        transparency=None, animation_speed=None))]
     #[allow(clippy::too_many_arguments)]
     fn set(
         &mut self,
@@ -215,6 +217,7 @@ impl PyCanvas {
         dim: Option<f32>,
         dim_color: Option<[u8; 3]>,
         transparency: Option<f32>,
+        animation_speed: Option<f64>,
     ) -> PyResult<()> {
         let item = self.canvas.item_mut(path).map_err(anyhow_err)?;
         let mut changed = item.clone();
@@ -226,6 +229,7 @@ impl PyCanvas {
         changed.dim = dim.unwrap_or(changed.dim);
         changed.dim_color = dim_color.unwrap_or(changed.dim_color);
         changed.transparency = transparency.unwrap_or(changed.transparency);
+        changed.animation_speed = animation_speed.unwrap_or(changed.animation_speed);
         changed.check().map_err(anyhow_err)?;
         *item = changed;
         Ok(())

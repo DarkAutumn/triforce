@@ -181,7 +181,8 @@ class Canvas:
         return self
 
     def set(self, path: str, **changes) -> "Canvas":
-        """Change an item: any of x, y, scale, z, visible, dim, dim_color, transparency."""
+        """Change an item: any of x, y, scale, z, visible, dim, dim_color, transparency, animation_speed (how fast
+        the animations in it run: 1 the game's speed, 0.5 half)."""
         self._inner.set(path, **changes)
         return self
 

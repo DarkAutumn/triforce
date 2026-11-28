@@ -44,6 +44,7 @@ def one_shot(end: str) -> list[int]:
 def test_the_introduction_reads_as_written():
     spec = intro()
     assert list(spec.canvases) == ["overworld-alive", "dungeons-alive"]
+    assert [[i.animation_speed for i in items] for items in spec.canvases.values()] == [[1.0, 0.5], [1.0, 0.5]]
     assert [c.size for c in spec.cameras.values()] == [(1920, 1080), (1920, 1080)]
     assert [s.name for s in spec.shots] == ["overworld-pan", "dungeons-pan"]
     assert [(c.seconds, c.file) for c in spec.cues] == [(0.0, None), (9.0, None)]
@@ -144,6 +145,7 @@ BASE = "cameras: {c: {canvas: overworld, fit: height}}\nshots: {s: {show: c, for
     ("cameras: {overworld: {canvas: overworld, fit: height}}\nshots: {s: {show: overworld, for: 1s}}", "",
      "is the name of a canvas"),
     ("canvases: {a: [{canvas: b}], b: [{canvas: a}]}\n" + BASE, "", "holds itself"),
+    ("canvases: {a: [{canvas: overworld-enemies, animation-speed: 0}]}\n" + BASE, "", "is not above 0"),
 ])
 def test_errors_say_where(definition, script, message):
     with pytest.raises(scenes.SceneError, match=message) as error:

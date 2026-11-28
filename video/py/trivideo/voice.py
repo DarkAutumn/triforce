@@ -17,7 +17,7 @@ import numpy as np
 
 import trivideo
 
-VOICE = "am_fenrir"  # the project's one stand-in voice
+VOICE = "am_michael"  # the project's one stand-in voice
 RATE = 48_000
 SAMPLES_PER_FRAME = RATE // 60  # 800
 VIDEO_DIR = Path(__file__).resolve().parents[2]

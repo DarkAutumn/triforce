@@ -13,7 +13,7 @@
 //! canvas.
 
 use crate::camera::{Camera, Look, Place, Pyramid, Rect, default_threads};
-use crate::canvas::{Canvas, Content, Item, Live};
+use crate::canvas::{Canvas, Content, Item, Live, animation_frame};
 use crate::{Image, RoomPlacement};
 use std::sync::{Arc, Mutex};
 
@@ -22,15 +22,17 @@ type LiveCache = Vec<(u64, Option<(Arc<Pyramid>, i32, i32)>)>;
 
 enum Picture {
     Still(Pyramid),
-    Frames { durations: Vec<u32>, period: u64, pyramids: Vec<Pyramid> },
+    /// An animation run at `speed` (the items it lies in, multiplied): at frame t it shows its frame
+    /// `floor(t * speed)`.
+    Frames { durations: Vec<u32>, period: u64, pyramids: Vec<Pyramid>, speed: f64 },
     Live { live: Arc<dyn Live>, last: Mutex<LiveCache> },
 }
 
 impl Picture {
     /// Which frame of an animation shows at `t` (0 for anything else).
     fn index(&self, t: u64) -> usize {
-        let Picture::Frames { durations, period, .. } = self else { return 0 };
-        let mut left = t % (*period).max(1);
+        let Picture::Frames { durations, period, speed, .. } = self else { return 0 };
+        let mut left = animation_frame(t, *speed) % (*period).max(1);
         for (i, d) in durations.iter().enumerate() {
             if left < u64::from(*d) {
                 return i;
@@ -171,12 +173,22 @@ impl Stage {
     /// Cut `canvas` into layers (static runs composed now).
     pub fn new(canvas: &Canvas) -> anyhow::Result<Stage> {
         let mut layers = Vec::new();
-        cut(canvas, Place::ORIGIN, &[], None, &mut layers)?;
+        cut(canvas, Place::ORIGIN, &[], None, 1.0, &mut layers)?;
+        // An animation at a speed whose loop is not a whole number of frames never loops with the others.
+        let mut endless = false;
         let period = layers.iter().fold(1u64, |p, l| match &l.picture {
-            Picture::Frames { period, .. } if *period > 0 => p / gcd(p, *period) * period,
+            Picture::Frames { period, speed, .. } if *period > 0 => {
+                let frames = *period as f64 / speed;
+                if (frames - frames.round()).abs() > 1e-9 || frames.round() < 1.0 {
+                    endless = true;
+                    return p;
+                }
+                let frames = frames.round() as u64;
+                p / gcd(p, frames) * frames
+            }
             _ => p,
         });
-        let live = layers.iter().any(|l| l.during.is_some() || matches!(l.picture, Picture::Live { .. }));
+        let live = endless || layers.iter().any(|l| l.during.is_some() || matches!(l.picture, Picture::Live { .. }));
         Ok(Stage { layers, width: canvas.width, height: canvas.height, rooms: canvas.compose_rooms(), period, live })
     }
 
@@ -317,13 +329,14 @@ fn meet(a: Option<(u64, u64)>, b: Option<(u64, u64)>) -> Result<Option<(u64, u64
     }
 }
 
-/// Cut a canvas placed at `place` inside items with `outer` looks (innermost first), shown during `during`, into
-/// layers.
+/// Cut a canvas placed at `place` inside items with `outer` looks (innermost first), shown during `during`, its
+/// animations run at `speed`, into layers.
 fn cut(
     canvas: &Canvas,
     place: Place,
     outer: &[Look],
     during: Option<(u64, u64)>,
+    speed: f64,
     layers: &mut Vec<Layer>,
 ) -> anyhow::Result<()> {
     let mut order: Vec<&Item> = canvas.items.iter().filter(|i| i.visible).collect();
@@ -364,15 +377,16 @@ fn cut(
         };
         let mut looks: Vec<Look> = look_of(item).into_iter().collect();
         looks.extend_from_slice(outer);
+        let speed = speed * item.animation_speed;
         let picture = match &item.content {
             Content::Animation { animation, .. } => {
                 let durations: Vec<u32> = animation.frames.iter().map(|f| f.duration).collect();
                 let pyramids = animation.frames.iter().map(|f| Pyramid::new(f.render.image.clone())).collect();
-                Picture::Frames { durations, period: animation.period(), pyramids }
+                Picture::Frames { durations, period: animation.period(), pyramids, speed }
             }
             Content::Live { live, .. } => Picture::Live { live: Arc::clone(live), last: Mutex::new(Vec::new()) },
             Content::Canvas(child) => {
-                cut(child, child_place, &looks, during, layers)?;
+                cut(child, child_place, &looks, during, speed, layers)?;
                 continue;
             }
             // A render only changes by coming and going.

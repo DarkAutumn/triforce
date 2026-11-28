@@ -54,6 +54,7 @@ class Item:
     scale: int = 1
     dim: float = 0.0
     transparency: float = 0.0
+    animation_speed: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -237,7 +238,8 @@ def _definition(data, name: str, path: str, definition: str) -> Spec:
         parsed = []
         for i, item in enumerate(items):
             iw = f"{where}[{i}]"
-            _keys(iw, item, ("canvas", "x", "y", "z", "scale", "dim", "transparency"), ("canvas",))
+            _keys(iw, item, ("canvas", "x", "y", "z", "scale", "dim", "transparency", "animation-speed"),
+                  ("canvas",))
             parsed.append(Item(
                 canvas=str(item["canvas"]),
                 x=_int(f"{iw}.x", item.get("x", 0)),
@@ -245,7 +247,8 @@ def _definition(data, name: str, path: str, definition: str) -> Spec:
                 z=_int(f"{iw}.z", item.get("z", 0)),
                 scale=_int(f"{iw}.scale", item.get("scale", 1), 1),
                 dim=_number(f"{iw}.dim", item.get("dim", 0), unit=True),
-                transparency=_number(f"{iw}.transparency", item.get("transparency", 0), unit=True)))
+                transparency=_number(f"{iw}.transparency", item.get("transparency", 0), unit=True),
+                animation_speed=_number(f"{iw}.animation-speed", item.get("animation-speed", 1), positive=True)))
         canvases[cname] = parsed
     known_canvases = BUILTIN_CANVASES | set(canvases)
     for cname, items in canvases.items():
@@ -587,8 +590,9 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
             seen[item.canvas] = seen.get(item.canvas, 0) + 1
             item_name = item.canvas if seen[item.canvas] == 1 else f"{item.canvas}-{seen[item.canvas]}"
             built.add(item_name, inner_canvas, item.x, item.y, item.z, item.scale)
-            if item.dim or item.transparency:
-                built.set(item_name, dim=item.dim, transparency=item.transparency)
+            if item.dim or item.transparency or item.animation_speed != 1:
+                built.set(item_name, dim=item.dim, transparency=item.transparency,
+                          animation_speed=item.animation_speed)
         return built
 
     used = []

@@ -206,7 +206,7 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   a frame's views (camera pictures at their places, by z) and renders frames side by side, one thread a frame.
 - **Script**: `@M:SS` (or `@M:SS.fff`) starts a cue at that scene time; the lines under it are its text. `@0:00
   [audio/intro0.wav]` plays that recording (a path under `video/`); without brackets the text is spoken by the
-  **stand-in voice**, Kokoro-82M `am_fenrir` for the whole project (`trivideo.voice.VOICE`), until every cue has its
+  **stand-in voice**, Kokoro-82M `am_michael` for the whole project (`trivideo.voice.VOICE`), until every cue has its
   recording. Kokoro runs in an environment of its own (`uv run --script trivideo/kokoro_worker.py`: torch and spaCy
   stay out of training's venv); each cue's snippet is kept under `video/assets/voice/<scene>/` by a key of its text
   (or its recording's file, size and time) and every other file there is deleted, so a changed cue leaves nothing
