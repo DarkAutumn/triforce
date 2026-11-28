@@ -6765,3 +6765,24 @@ against 25 and 14), Wizzrobe's 6x3a does not move. **Arm 10 is out** (the D7 leg
 its other scopes were not run. **Arm 11 (`gen1-one/ppo-d67-a9-dighold`)**: arm 10 with Digdogger held at 1.0, the
 one change (job #2869).
 
+**Arm 9 lands as 2.0.1.2** (the lead, Nov 28); from here arms are judged against it (arm 9's own files until its
+official chains are in). Arms stay on the frozen gen23 worktree for comparability (r40-int's boomerang-catch mask
+fix is not in it).
+
+**Arm 11** (seeds 1000-1299, paired with arm 9):
+
+| scope | from | arm 9 | arm 10 | arm 11 | arm 11 − arm 9 | ends arm 11 (arm 9) | frames of a win (arm 9) |
+|---|---|---:|---:|---:|---:|---|---|
+| D7 | D5's triforce | 82.7% | 75.7% | 79.7% | -3.0 ± 3.1 | 7x1b 20 (25), 7x1c 10 (6), 7x0d 7 (6) | 19,962 (19,207) |
+| D7 | entrance | 82.0% | 84.3% | 86.0% | +4.0 ± 2.9 | 7x1c 9 (18), 7x1b 12 (14), 7x0d 9 (8) | 14,073 (13,580) |
+| D6 | D7's triforce | 76.7% | 78.3% | 62.3% | **-14.3 ± 3.4** | 6x3a 50 (27), 6x38 15 (11), 6x29 13 (5) | 15,441 (14,948) |
+| D6 | entrance | 90.3% | 91.3% | 82.0% | **-8.3 ± 2.8** | 6x3a 32 (16), 6x38 9 (6) | 9,548 (9,178) |
+
+Held, Digdogger is back (7x1c 10 and 9 endings), but Wizzrobe's 6x3a doubles its endings on both starts, though
+arm 10, with the same Wizzrobe recipe, held D6 level: freeing Wizzrobe and Goriya is unstable from one training to
+the next, and the trainer's own numbers show neither (Wizzrobe's success 0.95-0.98 through the 100 iterations).
+Freed, Goriya is also slow: of the D7 leg's 755 extra frames at the median, 7x1b alone costs about 300 (paired wins).
+**Arm 11 is out.** Back to D9, the route's largest loss (158 of the 374 runs reaching it end there): **arm 12** is a
+second D9 round from arm 9 on arm 9's own D9 arrivals (`target/p53/harvest-a9`, job #2907), arm 9's recipe
+otherwise.
+
