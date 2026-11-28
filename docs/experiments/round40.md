@@ -6726,6 +6726,24 @@ lead's jobs #2830 and #2826; Ppo55 from here, `target/p53/speed.py` for the spee
 Patra's 9x52 is level on 1000 runs from both starts; Ganon's 9x42 and 9x30 end fewer than half as many runs, 9x10
 a quarter to a third fewer.
 
+**Arm 9's whole route** (1000 runs, seeds 0-999, `p53-a9-route-1k`, job #2842, paired with 2.0.1.1's official
+`2011-1k-route`, job #2825): **21.6% against 13.2% (+8.4 ± 1.7)**, 216 games against 132 (2.0.1.0: 133, +8.3 ± 1.7).
+Speed: the median won game 135,747 frames against 135,626 (level); the fastest win 36:17.747 (seed 353, 4 cheated
+items) against 36:06.299 (seed 571, 9); the fastest without a cheated item 36:34.470 (seed 345) against 36:36.134
+(seed 919); 30 games inside the north star of 37:00 against 19. Ends: 4x13 156 (153), 3x4d 80 (96), 5x24 48 (59),
+7x1b 51 (48), 6x3a 31 (56), 9x52 47 (28). Through the route, passed / reached (passed = entered the next dungeon;
+D9: won; `target/p53/through.py`):
+
+| | D3 | D4 | D1 | D2 | D5 | D7 | D6 | D8 | D9 | games |
+|---|---|---|---|---|---|---|---|---|---|---:|
+| 2.0.1.1 | 845 / 1000 (84.5%) | 674 / 845 (79.8%) | 671 / 674 | 671 / 671 | 563 / 671 (83.9%) | 423 / 563 (75.1%) | 327 / 423 (77.3%) | 324 / 327 | 132 / 324 (40.7%) | 132 |
+| arm 9 | 868 / 1000 (86.8%) | 701 / 868 (80.8%) | 700 / 701 | 700 / 700 | 587 / 700 (83.9%) | 438 / 587 (74.6%) | 374 / 438 (85.4%) | 374 / 374 | 216 / 374 (57.8%) | 216 |
+
+D9 gives the most (57.8% against 40.7% of the runs that reach it), D6 the next (Wizzrobe's 6x3a ending 31 runs
+against 56); D3 to D7 are level. **Arm 9 clears the bar** (better on D9 by 20 points on 1000 runs from both starts,
+no scope below noise, the whole route 8.4 points above 2.0.1.1 on the same seeds, as fast at the median) **and is
+the 2.0.1.2 candidate**, reported to the lead (Nov 28).
+
 **Arm 10 (`gen1-one/ppo-d67-a9-free`, Dungeons 6 and 7 from arm 9)**: from arm 9, the keys that play D6 and D7
 (`ppo_tasks_levels.py` 6,7), each on every room it plays, with arm 9's own every-room arrivals in D6 and D7
 (`target/p53/harvest-a9`, 300 runs each from the leg and the entrance) at 0.67; Wizzrobe, Goriya and Digdogger free
