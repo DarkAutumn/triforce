@@ -701,6 +701,12 @@ d3first:
 # more, a full bag too); the floor is judged on his own bombs as they are, so after the wall's bomb the four are fought
 # for and taken.  Otherwise the order as before.  3:0x5b's last pass (W -> E): in with 5 to 8, the wall, the fight,
 # the bombs, out with 8; in with 4, the fight, the bombs, the wall, out with 7.
+# `tenth_off: [{level, room}, ...]` (the owner, Nov 28: "the 10th streak is unimpeachable [...] However we need a way
+# to disable the '10th bomb slot' in rooms where no human would choose to do it [...] only PERFECT play will kill a
+# wizzrobe several rooms later to get the bombs, so we simply shouldn't bomb for the 10th in that room"): the one
+# exception to the 10th-kill bomb.  In these rooms a kill streak of 9 does not offer BOMB (a replay's mask names it
+# `tenth-off`); the room's other bomb rules stand.  On d3first 9:0x62, the Keese room on the way to Patra 2 (one
+# visit, E -> W): seed 817 spent 2 bombs there and lost the armed drop at the next room's first hit.
 bomb_rules:
   d3first:
     fights_only: true
@@ -710,6 +716,7 @@ bomb_rules:
     carrier_targets: true
     wall_grant: objective
     wall_first_rooms: [{level: 3, room: '0x5b'}]
+    tenth_off: [{level: 9, room: '0x62'}]
     # 7:0x1b both ways (round 37, d7 from 7_79s_0, 1000 runs, seeds 0-999; runs bring 0.21 bombs, so nearly every
     # visit is a fight either way): the blanket floor (as landed) 12.6% to the triforce, 701 of 733 entering 0x1b
     # lost per 1000, hearts 3.59 in, 1.30 out, 4.16 bombs out of it; with the line below 12.7%, 685, 3.59 / 1.29, 3.99;

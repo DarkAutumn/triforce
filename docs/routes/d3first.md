@@ -244,7 +244,10 @@ The owner watched a golden replay (Nov 22). His words:
    less bombs, up from whatever it was. This is a blanket rule not for this room."
 
 And over all three: "we must ALWAYS allow bombs and deeply encourage them if we are on the 10th kill force drop, no
-matter the room or enemies, that remains true."
+matter the room or enemies, that remains true." With one exception (Nov 28, the last item below): "the 10th streak
+is unimpeachable [...] However we need a way to disable the '10th bomb slot' in rooms where no human would choose to
+do it [...] only PERFECT play will kill a wizzrobe several rooms later to get the bombs, so we simply shouldn't bomb
+for the 10th in that room."
 
 They are routes.yaml's top-level `bomb_rules:` under `d3first` (`zelda::game_map::BombRules`; `d2first` names none
 and is unchanged: the owner puts it in scope "when we go back and work on that single-model", and the same entry
@@ -299,6 +302,14 @@ under its name switches them on there):
   granted (cheated) bomb still opens only its wall, the 10th kill too (round 26). The bomb kill is paid
   `reward-armed-bomb-drop` (0.75) and the drop's pickup `reward-gained-bombs` (0.5), in every family; not using
   the bomb costs nothing.
+- `tenth_off: [9:0x62]` (the owner, Nov 28): the 10th kill's one exception. In these rooms a streak of 9 offers no
+  BOMB (`zelda::objectives::GameCompletion::tenth_bomb`, `env::config::ItemsConfig::tenth`; a replay's mask names
+  it `tenth-off`, which the bomb metrics read as `never`'s: no 10th-kill window); the room's other rules stand (a
+  wall the step leaves through, a `free` family above the reserve). 9:0x62 is the Keese room on the way to Patra 2
+  (one visit, E → W, stalfos-keese-gel: `required`, no wall, so no BOMB there at all): its Keese make the 10th kill
+  cheap, but the drop it arms is kept only by perfect play to a Wizzrobe rooms later; seed 817 spent 2 bombs there
+  and lost the drop at the next room's first hit. A room list under the route's name, not a step field: the step is
+  in the `dungeon-9-from-55` block `d2first` shares.
 
 The dungeon steps of `d3first` by what the rules make of them (step numbers of 2.0.0.7; the engine's objective as
 the scout read it every 30 frames of the golden replay, round37.md; cellars left out). **Clear**: BOMB by the

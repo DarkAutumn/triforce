@@ -376,7 +376,7 @@ class Played:
     def counts_text(self) -> str:
         state = self.state
         return (f"hearts {state.health:g}/{state.max_health}   bombs {state.bombs}   keys {state.keys}   rupees "
-                f"{state.ram[COUNTS['rupees'][0]]}")
+                f"{state.purse}")
 
     def replay(self) -> bytes:
         raise NotImplementedError

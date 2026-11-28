@@ -247,7 +247,7 @@ impl Walk {
         let reserve = self.gc.bomb_reserve();
         let bombs = match f.bombs.as_str() {
             "never" => false,
-            _ if state.next_kill_arms_drop() => true,
+            _ if state.next_kill_arms_drop() && self.gc.tenth_bomb(&state) => true,
             "tenth" => false,
             "required" => map.requires_bombs(state.full_location()),
             _ => map.requires_bombs(state.full_location()) || state.bombs() > i32::from(reserve),

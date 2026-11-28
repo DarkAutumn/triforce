@@ -241,9 +241,15 @@ impl PyGameState {
     fn keys(&self) -> i32 {
         self.view.keys()
     }
+    /// `InvRupees` ($66D): the count the game shows and checks (a shop's price, the arrow's refusal at 0).
     #[getter]
     fn rupees(&self) -> i32 {
         self.view.rupees()
+    }
+    /// Link's purse: `InvRupees` + `InvRupeesToAdd` - `InvRupeesToSubtract`, what he holds once the count settles.
+    #[getter]
+    fn purse(&self) -> i32 {
+        self.view.purse()
     }
     #[getter]
     fn bombs(&self) -> i32 {

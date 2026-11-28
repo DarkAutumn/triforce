@@ -165,11 +165,13 @@ pub fn describe_state(state: &GameView, mask: Option<&ActionMask>) -> String {
             link.status
         ),
         format!(
-            "Inventory: sword={} bombs={} keys={} rupees={} boomerang={} bow={} arrows={} beams={} triforce={}",
+            "Inventory: sword={} bombs={} keys={} rupees={}{} boomerang={} bow={} arrows={} beams={} triforce={}",
             sword_name(state.sword()),
             state.bombs(),
             state.keys(),
-            state.rupees(),
+            state.purse(),
+            // The purse, and while a count runs the count the game shows and checks (`InvRupees`).
+            if state.purse() == state.rupees() { String::new() } else { format!(" (counted {})", state.rupees()) },
             boomerang_name(state.boomerang()),
             state.bow() as u8,
             arrow_name(state.arrows()),
