@@ -11,17 +11,21 @@ watching needs (``crates/replay`` ``rewrite``: no decisions, targets, masks, rew
 PATH: replays, or folders of them (``*.tfreplay``; a chain's runs ``<seed>-<ending>.tfreplay``).  Two passes:
 
 1. No emulation: every replay's ROOM events and VISIT records give its room visits: the room (``3x4d``, the
-   overworld ``ox55``, a cave ``ox77cave``), the visit (``v2``: the second time the run enters that room), the
-   family that played it, its frames (seconds = frames / 60.0988, as the chain records) and outcome.  The
-   statistics of each room+visit are over the selected runs (``--wins-only``: the wins): the 10% mark, median, 90%
-   mark (linearly interpolated quantiles, numpy's default and ``time-wasters.md``'s; ``run_stats.py`` uses the
-   nearest rank), mean, and "lost" = mean - 10% mark; a room+visit in fewer than 80% of the runs is a detour and
-   has no bucket.  A visit's bucket: ``slowest`` above its room+visit's 90% mark, ``slow`` above the median up to
-   the 90% mark, ``fastest`` below the 10% mark (``all``: every visit).  A 0-frame record (the milestone a won run
-   ends on) is no visit; a record whose frames don't end at its own event is warned about; a file that is a slice
-   itself (META kind ``clip``), has no seed or can't be read is skipped with a line.  Then every slice to write is
-   decided: two files of different replays under one name (the same seed or file name in two folders), or a
-   ``--visits`` seed in two replays given, stop the run.
+   overworld ``ox55``, a cave ``ox77cave``), the visit (``v2``: the second time the run enters that room; a stitched
+   replay's segment that starts in the room the one before ended in goes on with that visit), the family that played
+   it, its frames (seconds = frames / 60.0988, as the chain records) and outcome.  The statistics of each room+visit
+   are over the completed visits of the selected runs (``--wins-only``: the wins; ``--losses-only``: the others;
+   neither: both, with a warning): a visit is completed when the run went on past it (every visit of a win; every
+   visit of another run but the one it ended in, a death or a cut).  They are the 10% mark, median, 90% mark
+   (linearly interpolated quantiles, numpy's default and ``time-wasters.md``'s; ``run_stats.py`` uses the nearest
+   rank), mean, and "lost" = mean - 10% mark; a room+visit reached by fewer than 80% of the runs is a detour and
+   has no bucket.  A completed visit's bucket: ``slowest`` above its room+visit's 90% mark, ``slow`` above the
+   median up to the 90% mark, ``fastest`` below the 10% mark (``all``: every visit, the one a run ended in too,
+   which has no other bucket).  A 0-frame record (the milestone a won run ends on) is no visit; a record whose
+   frames don't end at its own event is warned about; a file that is a slice itself (META kind ``clip``), has no
+   seed or can't be read is skipped with a line.  Then every slice to write is decided: two files of different
+   replays under one name (the same seed or file name in two folders), or a ``--visits`` seed in two replays given,
+   stop the run.
 2. The replays with something to write, each walked once in the emulator (``--parallel`` processes): the machine
    at each chosen visit's first and last frame (``replay_cut_states``), then each slice written
    (``replay_rewrite``) and verified bit-exactly (``replay_verify``; ``--no-verify`` skips it).  A replay or file
@@ -92,6 +96,7 @@ class Visit:
     entry: int
     exit: int
     outcome: str
+    completed: bool = True      # the run went on past it (not the visit a lost or cut run ended in)
     bucket: Optional[str] = None
     marks: dict = field(default_factory=dict)
 
@@ -120,8 +125,10 @@ class Visit:
 def read_visits(path: str) -> dict:
     """Pass 1 for one replay: its seed, ending, frames and room visits (ROOM events paired with VISIT records; a
     visit the replay ends in without a record runs to its last frame; a 0-frame record, the milestone a won run
-    ends on, is no visit).  ``warnings``: a visit whose record's frames don't end at the record's own event.
-    ``skip``: why the file is no run to slice (unreadable, a slice itself (META kind ``clip``), no seed)."""
+    ends on, is no visit; a stitched replay's first ROOM after a SEGMENT, of the room the segment before ended in,
+    goes on with that visit, which ends at its next VISIT record's event).  The visit a run that
+    is no win ends in is not ``completed``.  ``warnings``: a visit whose record's frames don't end at the record's own
+    event.  ``skip``: why the file is no run to slice (unreadable, a slice itself (META kind ``clip``), no seed)."""
     try:
         replay = _native.Replay(Path(path).read_bytes())
         meta = replay.meta
@@ -136,10 +143,12 @@ def read_visits(path: str) -> dict:
     seed = int(seed if seed is not None else digits.group(0))
     models = meta.get('models') or []
     entered: dict = defaultdict(int)
-    visits, warnings, open_ = [], [], None
+    # open_: (level, room, cave, entry frame, policy, whether it goes on across a stitch); joined: the frame of the
+    # SEGMENT event whose next segment's first ROOM is not read yet.
+    visits, warnings, open_, joined = [], [], None, None
 
     def close(at: int, family: Optional[str], outcome: str):
-        level, room, cave, frame, policy = open_
+        level, room, cave, frame, policy, _ = open_
         if at <= frame:
             return
         if family is None:
@@ -150,20 +159,40 @@ def read_visits(path: str) -> dict:
                             family, frame, at, outcome))
 
     for event in replay.events():
-        if event['type'] == 'room':
+        if event['type'] == 'segment':
+            joined = event['frame']
+        elif event['type'] == 'room':
+            here = (event['level'], event['room'], bool(event['in_cave']))
+            at_join, joined = joined, None
+            if at_join is not None:
+                # The next segment of a stitched replay starts in the room the last one ended in: the same visit.
+                if open_ is not None and open_[:3] == here:
+                    open_ = (*open_[:5], True)
+                    continue
+                last = visits[-1] if visits else None
+                if open_ is None and last is not None and last.exit == at_join and \
+                        (last.level, last.room, last.cave) == here:
+                    visits.pop()
+                    entered[here] -= 1
+                    open_ = (*here, last.entry, event['policy'], True)
+                    continue
             if open_ is not None:       # entered without the last one's record: it ends here
                 close(event['frame'], None, 'unrecorded')
-            open_ = (event['level'], event['room'], bool(event['in_cave']), event['frame'], event['policy'])
+            open_ = (*here, event['frame'], event['policy'], False)
         elif event['type'] == 'visit' and open_ is not None:
             record = event['record']
             end = open_[3] + int(record['frames'])
-            if end != event['frame']:
+            if open_[5]:
+                end = event['frame']    # the record counts its own segment's frames only
+            elif end != event['frame']:
                 warnings.append(f"{room_tag(*open_[:3])} at frame {open_[3]}: the record's {record['frames']} frames "
                                 f"end at {end}, its event is at {event['frame']}")
             close(end, record.get('specialist'), str(record.get('outcome')))
             open_ = None
     if open_ is not None:
         close(replay.frames, None, replay.ending)
+    if visits and replay.ending != 'win':
+        visits[-1].completed = False
     return {'path': path, 'seed': seed, 'ending': replay.ending, 'frames': replay.frames, 'visits': visits,
             'warnings': warnings}
 
@@ -179,28 +208,35 @@ def quantile(values: list, q: float) -> float:
 
 
 def room_stats(runs: list) -> dict:
-    """Per room+visit over ``runs``: its runs, marks (``fast`` the 10% mark, ``median``, ``slow`` the 90% mark),
-    ``mean``, ``lost`` (mean - fast), ``family`` and ``detour`` (in fewer than 80% of the runs)."""
+    """Per room+visit of ``runs``: ``runs`` (the completed visits) and over them the marks (``fast`` the 10% mark,
+    ``median``, ``slow`` the 90% mark; None when no run completed it), ``mean`` and ``lost`` (mean - fast);
+    ``family`` and ``detour`` (reached by fewer than 80% of the runs) over every visit."""
     times, families = defaultdict(list), defaultdict(lambda: defaultdict(int))
     for run in runs:
         for visit in run['visits']:
-            times[visit.key].append(visit.seconds)
             families[visit.key][visit.family] += 1
+            if visit.completed:
+                times[visit.key].append(visit.seconds)
     stats = {}
-    for key, values in times.items():
-        values.sort()
+    for key, family in families.items():
+        values = sorted(times[key])
+        s = {'runs': len(values), 'family': max(family, key=family.get),
+             'detour': sum(family.values()) < DETOUR * len(runs)}
+        if not values:
+            stats[key] = {**s, 'fast': None, 'median': None, 'slow': None, 'mean': None, 'lost': 0.0}
+            continue
         mean = sum(values) / len(values)
         fast, slow = quantile(values, 0.1), quantile(values, 0.9)
-        stats[key] = {'runs': len(values), 'fast': fast, 'median': quantile(values, 0.5), 'slow': slow, 'mean': mean,
-                      'lost': mean - fast, 'family': max(families[key], key=families[key].get),
-                      'detour': len(values) < DETOUR * len(runs)}
+        stats[key] = {**s, 'fast': fast, 'median': quantile(values, 0.5), 'slow': slow, 'mean': mean,
+                      'lost': mean - fast}
     return stats
 
 
 def bucket(visit: Visit, stats: dict) -> Optional[str]:
-    """The visit's bucket against its room+visit's marks (None: a detour, or between the 10% mark and the median)."""
+    """The visit's bucket against its room+visit's marks (None: a detour, a visit not completed, or between the 10%
+    mark and the median)."""
     s = stats[visit.key]
-    if s['detour']:
+    if s['detour'] or not visit.completed:
         return None
     if visit.seconds > s['slow']:
         return 'slowest'
@@ -211,7 +247,8 @@ def bucket(visit: Visit, stats: dict) -> Optional[str]:
 
 def marks(stats: dict, key: tuple) -> dict:
     s = stats[key]
-    return {name: round(s[name], 2) for name in ('fast', 'median', 'slow', 'mean', 'lost')}
+    return {name: None if s[name] is None else round(s[name], 2)
+            for name in ('fast', 'median', 'slow', 'mean', 'lost')}
 
 
 def parse_rooms(text: str) -> list:
@@ -364,12 +401,14 @@ def slice_ending(v: Visit) -> dict:
 
 
 def write(path: str, outputs: list, verify: bool) -> list:
-    """Pass 2 for one replay: the machine at every cut in one walk, then each output written (and verified).  A
-    failure is reported as the output's ``error`` (every output's when the walk fails), never raised."""
+    """Pass 2 for one replay: the machine at every cut in one walk, then each output written (and verified) from the
+    replay parsed once.  A failure is reported as the output's ``error`` (every output's when the walk fails), never
+    raised."""
     try:
         data = Path(path).read_bytes()
         frames = sorted({f for o in outputs for v in o.visits for f in (v.entry, v.exit)})
         cuts = _native.replay_cut_states(data, frames)
+        source = _native.Replay(data)
     except Exception as e:  # pylint: disable=broad-exception-caught
         return [{'dest': o.dest, 'error': f"{path}: {e}"} for o in outputs]
     done = []
@@ -377,7 +416,7 @@ def write(path: str, outputs: list, verify: bool) -> list:
         try:
             windows = [{'from': v.entry, 'to': v.exit, 'start': cuts[v.entry][0], 'end': cuts[v.exit][1],
                         'about': v.about()} for v in o.visits]
-            sliced = _native.replay_rewrite(data, watch=True, windows=windows, ending=o.ending)
+            sliced = _native.replay_rewrite(source, watch=True, windows=windows, ending=o.ending)
             report = _native.replay_verify(sliced) if verify else None
             dest = Path(o.dest)
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -408,14 +447,14 @@ def write_index(index: dict, compile_: bool, out: Path, written: Optional[set] =
                  '|---|---:|---|---:|---|---:|---|---:|---:|---:|---:|---|']
         total = 0.0
         for v in visits:
-            m = v.marks
+            m = {name: '-' if value is None else value for name, value in v.marks.items()}
             name = v.name() if not compile_ else f"{v.tag} v{v.number} at {total:.1f} s"
             lines.append(f"| {name} | {v.seed} | {v.tag} | {v.number} | {v.family} | {v.seconds:.2f} | "
                          f"{v.bucket or '-'} | {m['fast']} | {m['median']} | {m['slow']} | {m['mean']} | {v.outcome} |")
             total += v.seconds
         title = path.stem if compile_ else str(Path(where).relative_to(out)) if Path(where) != out else out.name
         head = (f"# {title}\n\n{len(visits)} visits, {total:.1f} s in all; marks: the room+visit's over the "
-                f"selected runs (seconds, linearly interpolated quantiles).\n\n")
+                f"completed visits of the selected runs (seconds, linearly interpolated quantiles).\n\n")
         path.write_text(head + '\n'.join(lines) + '\n')
 
 
@@ -445,8 +484,10 @@ def parse_args(argv=None):
     parser.add_argument('paths', nargs='+', metavar='PATH')
     parser.add_argument('--out', required=True)
     side = parser.add_mutually_exclusive_group()
-    side.add_argument('--wins-only', action='store_true')
-    side.add_argument('--losses-only', action='store_true')
+    side.add_argument('--wins-only', action='store_true', help="only won runs (their every visit is completed)")
+    side.add_argument('--losses-only', action='store_true',
+                      help="only the other runs; neither: both, with a warning (the marks are over completed "
+                           "visits only, but a room fewer runs reach becomes a detour)")
     parser.add_argument('--rooms', nargs='?', const='all', default=None, metavar='N|ROOMS')
     parser.add_argument('--bosses', nargs='?', const='all', default=None, metavar='N|NAMES')
     parser.add_argument('--families', nargs='?', const='all', default=None, metavar='N|NAMES')
@@ -485,6 +526,11 @@ def main(argv=None) -> int:
             if (args.wins_only and run['ending'] != 'win') or (args.losses_only and run['ending'] == 'win'):
                 continue
             runs.append(run)
+        if not (args.wins_only or args.losses_only):
+            print("warning: neither --wins-only nor --losses-only: wins and losses alike; the marks are over the "
+                  "completed visits (not the one a lost run ended in, which gets no bucket), and a room+visit "
+                  "reached by fewer than 80% of all the runs (the losses stop early) is a detour without buckets",
+                  flush=True)
         if not runs:
             raise SystemExit("no run selected")
         stats = room_stats(runs)
