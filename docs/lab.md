@@ -238,7 +238,8 @@ env shares by member: four groups (`overworld`, `walkers`, `others`, `rooms`), t
 `boss-dodongo`, `boss-digdogger`, `boss-gohma`, `ganon`). A team spec's `+@GROUP=FAMILY/RUN` fills the slots of the
 group's members as the file names them now: when a family leaves a group, a run trained with it there serves it
 only by its own slot (the Wizzrobes after Nov 27: `+@others=gen1-others/s1r4+@wizzrobe=gen1-others/s1r4`; without
-the second, their slots keep the base team's run).
+the second, their slots keep the base team's run). Every tool that resolves such a spec says on stderr which slots
+each `@GROUP` filled (`triforce: team SPEC: @others=... fills N slots (this checkout's groups.yaml): ...`).
 `lab.groups.load()` reads and checks it (a member on another route, a family in two teachers, a share of no member,
 a name with `+` are refused); `tests/test_lab_groups.py` holds every family `_native.route_steps('d3first')` names to
 exactly one teacher and loads every member's task with and without `--state-route d3first`.
@@ -335,12 +336,15 @@ iteration: an update cut midway stays partly applied, as in `triforce train`) an
 continues it: it refuses a recipe that differs from the recorded one (as `--same-recipe-as`, `--except` allowed),
 restores the weights, the optimizer, the iteration and step counters, each task's curriculum progress
 (`<run>/tasks/<key>/curriculum.json`), the need sampler's recent outcomes and the teacher term's place in its fade,
-cuts `metrics.jsonl` back to the checkpoint, records the attempt under `run.json` `resumes`, and trains to the same
-`--iterations` total (a store run is sealed then). Its pools are seeded `seed + 1,000,003 × the iteration it resumes
+cuts `metrics.jsonl` back to the checkpoint, records the attempt under `run.json` `resumes` (with `except` and
+`changed`: every recipe path `--except` let it change, as `{path, was, now}`, so the iterations after it are on
+record; and `rehearse_seeds`), and trains to the same `--iterations` total (a store run is sealed then). Its pools
+are seeded `seed + 1,000,003 × the iteration it resumes
 at`, so it plays fresh episodes: a stopped and resumed run ends at the same iteration and step counts as one straight
 through, not with the same weights (`tests/test_lab_recipe.py`). Not restored: each env's start-state badness (the
 Rust pool's failure weights, in memory, as in `triforce train --resume`) and the early stop's streak. A run stopped
-before its first save starts over in the same run.
+before its first save starts over in the same run.  A store run made with `--team` and `--load NAME/RUN` records that
+run as its parent in the store (`parent_sha1`: the hash of the file loaded).
 
 ### Continuing with a new input
 
@@ -426,7 +430,11 @@ CACHE` keeps the others in the loss: a distillation cache (`scripts/experiments/
 teachers' rows of every key, `r36_merge_record.py`) is read once (`--rehearse-rows`, 300,000 by default, the same
 number a key; `--rehearse-keys`, by default every key of the cache not in `--families`), and every PPO minibatch adds
 `--rehearse-coeff` (1.0) × KL(teacher ‖ student) on as many of its rows as the minibatch has (`lab/rehearse.py`;
-logged `losses/rehearse_kl`). The rehearsal does not fade.
+logged `losses/rehearse_kl`). The rehearsal does not fade. Its rows are the run's: drawn with the seed the run started
+with (`--seed`, else 0), a resume's minibatch draws going on from a fresh seed. A cache whose rehearsed keys were
+recorded with a switch off for a block the student reads (`cache.json` `recorded[].obs`; a cache without `recorded`
+for a student reading any switched block) is refused (`recipe.check_rehearsal`), as `r36_merge_distill.py train`
+refuses such sources: the student would be pulled toward the teacher's labels on inputs it reads as zeros.
 
 `--state-route ROUTE` puts every family on one route's states alone (`lab.collect.route_only`: `state_routes:
 [ROUTE]` for its start-state globs and harvested starts, the globs the route has no state for dropped, the curriculum
@@ -542,14 +550,18 @@ once per rollout over its family's rows in batches of 4096 (`lab.collect.Teacher
   teachers' values are on their own reward scales). The weight `c` is `--teacher-coeff` for `--teacher-hold`
   iterations, then falls linearly over `--teacher-fade` (0: stays) to `--teacher-floor` (0 by default), which it
   keeps (Stage52: the one network's PPO on Dungeon 3 with the teacher faded to 0 lost 45 points of D3 from its
-  entrance as the term faded, round40.md §7). Logged: `losses/teacher_kl`, `charts/teacher_coeff`; the manifest's
-  `training.teacher` holds `floor` when one is set. The critic's own weight is `--vf-coeff` (PPO's ½(V − R)², 0.5
-  by default): the value tower is the network's own, but its gradient reaches the policy through the shared trunk
-  (round40.md §7b).
+  entrance as the term faded, round40.md §7); a floor without a fade is refused (the weight would never reach it).
+  Logged: `losses/teacher_kl` (measured at weight 0 too, not trained: the drift once the term is faded out),
+  `charts/teacher_coeff`; the manifest's `training.teacher` holds `floor` when one is set. The critic's own weight is
+  `--vf-coeff` (PPO's ½(V − R)², 0.5 by default, 0 or more): the value tower is the network's own, but its gradient
+  reaches the policy through the shared trunk (round40.md §7b).
 - **Imitation alone** (`--mode imitate`): no PPO, the student minimises the KL (and the value term) over each
   rollout for `--epochs` epochs; logged `charts/teacher_agreement` (the student's most likely joint action is the
-  teacher's). `--actor student` (default) collects on the student's own states: DAgger, the distribution it will
-  have to play, so its errors are the ones that compound; `--actor teacher` collects on the teachers' states: a
+  teacher's). Its loss is the KL at weight 1, so `--teacher-coeff` (but 1), `--teacher-hold`, `--teacher-fade`,
+  `--teacher-floor`, `--teacher-weight`, `--rehearse` and `--vf-coeff` are refused there (recorded, they would claim
+  an effect they don't have). `--actor student` (default) collects on the student's own states: DAgger, the
+  distribution it will have to play, so its errors are the ones that compound; `--actor teacher` collects on the
+  teachers' states: a
   fixed distribution, which is what a capacity test wants (does a network of this size represent these policies?)
   but which over-states how well the student plays.
 - **Datasets** for offline work: `python -m triforce.lab.record --families ... --actor teacher|student [--student

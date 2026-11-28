@@ -6,7 +6,7 @@ Nov 21: the program, the experiment queue, what to try next, in order; everythin
 `docs/experiments/backlog.old.md`, called `todo.md` before Nov 8: a "backlog" section named in an older document is
 there).
 
-## Where things stand (Nov 27)
+## Where things stand (Nov 28)
 
 - **Now: 2.0.1.0 landed (Nov 27): the fresh generation's one network, `gen1-one/c1-768`**, a 768-wide `hitnet`
   copied from the fourteen stage-1 group teachers (trained from scratch, `triforce/groups.yaml`) and corrected once on
@@ -15,10 +15,14 @@ there).
   from both starts (from the previous triforce D3 43.2 → 73.5%, D4 45.8 → 79.9%, D6 18.2 → 73.6%, D9 22.6 → 41.6%);
   **the whole route 133 of 1000 (13.3%; 2.0.0.15: 3), 18 inside the north star of 37:00, the best without a
   cheated item 36:49.578.**
-  **Next: 2.0.1.1**, PPO from `c1-768` as an experiment, Dungeon 3 first (the teacher held, a floor, the student's
-  own arrivals; one change at a time; round40.md §7): an arm that beats 2.0.1.0 on the chains without losing
-  elsewhere becomes 2.0.1.1. The owner's check-in file is `target/owner-review/CHECKIN.md` in the main checkout (only
-  what's new since he last read it; older ones beside it).
+  **2.0.1.1 landed Nov 28 for comparison, not best** (`gen1-one/ppo-d3all-man0-reh3`: PPO on Dungeon 3 with the
+  critic at 0.05, the teachers held but on Manhandla, the network's own arrivals, rehearsal ×3; round40.md §7b,
+  `docs/model-versions.md` "2.0.1.1"): D3 +11, the whole route 132 of 1000, level; **2.0.1.0 stays the best model and
+  the store's current team** (at parity faster wins, and it was faster only within noise; decisions 2026-11-28).
+  **Next: 2.0.1.2**, Ppo55's arm 9 (`gen1-one/ppo-d9-a8-free3`, PPO on Dungeon 9 from 2.0.1.1: the D9 leg +20.2 ±
+  2.2), if its 1000-run whole route holds; then Dungeons 6 and 7 (late dungeons first: the owner, Nov 28). The
+  owner's check-in file is `target/owner-review/CHECKIN.md` in the main checkout (only what's new since he last read
+  it; older ones beside it).
 - **Branches and worktrees for the generation.** `main` holds the 2.0.0.16 team and the tools; **all generation work
   is on `r40-int`** (worktree `../triforce-r40-int`, the integration branch; `r40-gen` points at its last green
   commit). A piece of work is a branch from r40-int in its own worktree: `triforce job setup NAME --from r40-int
@@ -46,6 +50,11 @@ there).
   (`NAME/RUN-itNNNNNN`) only once a `--teacher` or `--with ...@itN` has made it: naming it in `--team` before that
   fails at once with only the team line in the job's log (make it with a 2-run `eval-batch --teacher
   GROUP=NAME/RUN@itN --scopes dN --runs 2` through the queue).
+- **Pitfall found Nov 28: edits landing in the main checkout.** Reviews and docs name files by their path in
+  `/home/leculver/git/triforce/` (main); two agents edited main's copy by mistake and then restored it with `git
+  checkout --`. Edit only under your own worktree's path (`../triforce-<branch>/...`); if an edit lands in main
+  anyway, stop and tell the lead: never run `git checkout`, `restore` or `reset` in main (its uncommitted files, such
+  as `uv.lock`, are the owner's).
 - **Talking with the owner:** when he says "talk first" or "not a directive", make no edits and send no instructions
   to agents until he is satisfied; talk big changes through with him before creating agents.
 
@@ -588,6 +597,17 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   clean-ups back with a list and reads the result again), **run** (the lead hands the experiments to the same
   agent or a new one, on the reviewed commit). A branch marked `LANDABLE` is a proposal; suites passing is
   necessary, never sufficient. Agents: say in the report where the risky parts are and what was not tested.
+- **A fable review for every large piece of work** (the owner, Nov 28): the `fable-reviewer` agent (read-only senior
+  review; it builds and tests nothing, so the lead runs whatever checks its findings call for) reviews (1) a large
+  piece of work after it is tested and validated, before it merges toward `main`, and (2) unreviewed changes about to
+  start a multi-hour training they have never run in. Give it the base, the commits and the intent. **Where the change
+  models the game** (masks, executor frames, enemy or item features, RAM reads, timers, doors, warps), tell it to
+  validate the code against the disassembly in `zelda-asm/` (each cited `asm:` routine does what the code assumes);
+  as appropriate, not for pure tooling. Fix its findings unless shown wrong, then validate with tests and, if
+  needed, a self-review; **no second fable review of the fixes unless major changes were made and their size and
+  scope demand another review**, and none again for a change already reviewed before its training when it later
+  merges. Small changes don't need one. Several related commits go in one review; unrelated ones in separate
+  reviews (a handful at most at once).
 - **Every completed stretch lands in the main checkout and is pushed, playable** (the owner, Nov 17: "after each
   completion (like d6 done, d8 -> d9 etc) gets merged back into triforce and pushed. I really want to be able to do
   play-zelda and see the progress as you work"). A stretch is a dungeon with its leg (the D7 triforce, the magic
@@ -952,8 +972,8 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
 - **Replays are `TFREPLAY` files** (`crates/replay`, `triforce/replay.py`) with their own integer `REPLAY_VERSION`,
   independent of the repo version. Every format change bumps it (the owner, Nov 23: replays never need to be
   readable by older readers; version 2 added TARGETS, MASKS and the always-on DECISIONS, version 3 (Nov 25) the RESET
-  event, the console's RESET button `zcore::ZCore::reset` pressed by `emu-zelda.py --reset`); a reader refuses a newer
-  replay by name and
+  event, the console's RESET button `zcore::ZCore::reset` pressed by `emu-zelda.py --reset`, version 4 (Nov 28) the
+  LOAD event and LOADED state, a savestate loaded mid-replay, stored once); a reader refuses a newer replay by name and
   keeps reading every earlier version it can. `corpus/replays/` must keep verifying (`tf replay verify`, a cargo
   test): a deliberate break moves those files to `corpus/replays/retired/`, bumps `REPLAY_VERSION` and records new
   ones. Replacing a corpus file pins new facts: `crates/tools/tests/cli.rs` `the_replay_corpus_still_verifies`
@@ -988,6 +1008,10 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   is a race, so which seed wins a segment can differ between two invocations; each saved replay is exact.
   `tf replay clip FILE|DIR... --room 7:1b [--visit N|all] [--playable] --out DIR`: each visit to one room as a
   replay of its own from the machine state there (`--playable`: mode 5 only; docs/architecture.md "Replays").
+  Cutting replays down is `replay::rewrite` (`_native.replay_rewrite`): only some streams (`watch=True`: what
+  watching needs), only some stretches (each from the machine there, `replay_cut_states`; several joined by LOAD
+  events). `scripts/replay_slicer.py` (a queue job) cuts whole runs into room visits by room, boss and family and
+  by speed bucket against each room+visit's marks over the runs, or `--compile`s a run's visits back to back.
   `play-zelda.py` plays replays: of runs it simulates in the background and files into queues
   (`best`, `success`, `stuck`, `died`, `random`, `golden`; `crates/theater`), or of the files of a PATH. Its
   simulations run unpaced on `--parallel` (8) cores until the queues are full: mind that next to a training
@@ -1048,8 +1072,11 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   run's delay is its seed in frame rules of 4 frames** (the owner, Nov 27: no random start windows; r40-int's
   decisions 2026-11-27 and zelda-asm/mechanics.md "The frame rule"): seed k waits 4k frames
   (`zelda::power_on::run_delay`), so the golden race's first run waits 0, then 4, 8, ...; the 250 test waits
-  0..996; past seed 8192 the delays start again at 0. The frame rule: the sword cave's walk down moves Link only when
-  `FrameCounter AND 3 = 0` (asm:Mode10Stairs_Update_Full). The idle frames are skipped through saved machine states
+  0..996; from seed 8192 the delays start again at 0, because `MAX_DELAY` (32766) caps the wait, not because the game
+  repeats (it has 32767 frame-rule games; lifting the cap is the owner's call), and `eval-chain` refuses a power-on
+  chain that would play two seeds 8192 apart with models that don't draw. The frame rule: the sword cave's walk down
+  moves Link only when `FrameCounter AND 3 = 0` (asm:Mode10Stairs_Update_Full). The idle frames are skipped through
+  saved machine states
   (`triforce/states/power_on/idle_<frames>.state`, one every 2000 frames); the run is the same with or without
   them. **Regenerate them with `python -m triforce.entry_states idle` whenever the state format or the emulator's
   behaviour changes** (`cargo test -p env --test power_on_idle` fails until then). The name is 1 to 8 of A–Z, 0–9

@@ -4152,11 +4152,16 @@ how people play it."
   `--first-seed` (default 0): a golden race's first segment plays seeds 0, 1, 2, ... (its first run waits 0 frames,
   then 4, then 8); `eval-chain --power-on` run i is seed FIRST_SEED + i; the 250 test is seeds 0-249 (0 to 996
   frames); `zelda-headless.py --power-on` COUNT runs are seeds FIRST_SEED...; `play-zelda.py`'s simulations seeds
-  FIRST_SEED... (its live cell FIRST_SEED + 1,000,000...). The cycle holds 8192 frame rules (delays 0..32764 of
-  the RNG's 32767-frame period): from seed 8192 on the delays start again at 0 (seed 8192 is seed 0's game; with
-  argmax the same run, with drawing acts the same start and other draws). `--delay N` still fixes one delay for
-  every run. The random draw over 0..=32766 (and `max_delay`) is gone; nothing brings it back unless the owner
-  asks. Runs from a route's saved start state are unchanged.
+  FIRST_SEED... (its live cell counted down from FIRST_SEED + 2 × 999,424 − 1, Nov 28: other frame rules than the
+  simulations'). Seeds reach the first 8192 frame rules (delays 0..32764, capped by `MAX_DELAY`, one short of the
+  RNG's 32767-frame period): from seed 8192 on the delays start again at 0 (seed 8192 is seed 0's game; with
+  argmax the same run, with drawing acts the same start and other draws; `eval-chain` refuses a power-on chain
+  without `--delay` whose models don't all draw when it holds two such seeds, Nov 28). The 8192 is the cap's, not
+  the game's (FableFrameRule, Nov 28): delay 4k reaches the cave on RNG phase F0 + 4k mod 32767, so k = 0..32766
+  are 32767 games, and delay 32768 is none of the first frame rules' (`tests/power_on.rs`,
+  `delay_32768_is_another_game_than_the_first_frame_rules`); lifting the cap means waits of up to 9 minutes, the
+  owner's call. `--delay N` still fixes one delay for every run. The random draw over 0..=32766 (and `max_delay`)
+  is gone; nothing brings it back unless the owner asks. Runs from a route's saved start state are unchanged.
 - **What it costs**: the 250 test idles 0 to 996 frames (at most 17 s of game time) instead of up to 9 minutes; the
   idle states (`triforce/states/power_on`) are unchanged and still match.
 
@@ -4174,3 +4179,14 @@ how people play it."
   topped up to one bomb for about a second in 9x17 and 9x20 and taken back unused, is a zero-cheat run: "That extra
   bomb doesn't count. This is a successful run." (The top-ups themselves go away in 2.0.2.0: backlog, "Bombs: no
   priming".)
+
+## 2026-11-28 — At parity in games finished, speed decides the best model; land what we built anyway (the owner)
+
+- **The next metric is speed**: with 2.0.1.1 level with 2.0.1.0 on whole games finished, "the next metric is 'how
+  fast'": a version's 1000-run whole route reports its fastest win and its fastest win with zero cheated items
+  beside its success, and the median frames of its wins, paired with the previous version on the same seeds.
+- **Landing is not "best"**: a model we spent a lot of time on is landed and tagged even if it is slower, for
+  comparison ("Some experiments won't be successful, but we still want to persist the model we built to compare
+  against"), unless it loses more games (outside noise). Which model is **the best** is recorded separately and may
+  not be the newest: better on games finished beyond noise wins; at parity, faster wins. `docs/model-versions.md`
+  names the best model at its top; the store's current team (what `play-zelda.py` plays) is the best model.
