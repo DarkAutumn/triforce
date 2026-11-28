@@ -1,11 +1,10 @@
 """zelda-map.py: savestate names, merging evals' per-room stats, room-stats scopes, the window (Qt offscreen),
-screenshot rendering, routes and drafts, door marks, labels."""
+the rooms' pictures, routes and drafts, door marks, labels."""
 
 import importlib.util
 import json
 import os
 import re
-import shutil
 from pathlib import Path
 
 import pytest
@@ -17,7 +16,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402  pylint: disable=wrong-
 
 from triforce.room_stats import FORMAT as ROOM_STATS_FORMAT  # noqa: E402  pylint: disable=wrong-import-position
 
-from .conftest import require_state  # noqa: E402  pylint: disable=wrong-import-position
+from .conftest import require_rom  # noqa: E402  pylint: disable=wrong-import-position
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('zelda_map', ROOT / 'zelda-map.py')
@@ -74,7 +73,7 @@ def models(tmp_path):
     return models
 
 
-def test_state_names_and_picture_choice(tmp_path):
+def test_state_names(tmp_path):
     assert zelda_map.parse_state_name('0_4ce_1') == (0, 0x4c, 'e', 1, 1)
     assert zelda_map.parse_state_name('0_77cave_0') == (0, 0x77, 'cave', 0, 1)
     assert zelda_map.parse_state_name('0_37c_2') == (0, 0x37, 'c', 2, 1)
@@ -86,16 +85,13 @@ def test_state_names_and_picture_choice(tmp_path):
     states = zelda_map.scan_states(tmp_path)
     assert states == {(0, 0x37, False): ['0_37c_0', '0_37e_0', '0_37e_1', '0_37e_v2_0'],
                       (0, 0x77, True): ['0_77cave_0']}
-    assert zelda_map.pick_state(states[(0, 0x37, False)]) == '0_37e_0'
-    assert zelda_map.pick_state(['0_37e_v2_0', '0_37e_0']) == '0_37e_0'
-    # A subfolder's states (the Dungeon 4 scouting states) are found too; the folder's own picture a shared room.
+    # A subfolder's states (the Dungeon 4 scouting states) are found too, after the folder's own.
     (tmp_path / 'd4').mkdir()
     for name in ('0_37e_0', '4_32w_0', 'idle_12'):
         (tmp_path / 'd4' / f'{name}.state').write_bytes(b'')
     states = zelda_map.scan_states(tmp_path)
     assert states[(0, 0x37, False)] == ['0_37c_0', '0_37e_0', '0_37e_1', '0_37e_v2_0', 'd4/0_37e_0']
     assert states[(4, 0x32, False)] == ['d4/4_32w_0'] and len(states) == 3
-    assert zelda_map.pick_state(states[(0, 0x37, False)]) == '0_37e_0'
     assert zelda_map.parse_state_name('d4/4_60cave_2') == (4, 0x60, 'cave', 2, 1)
 
 
@@ -174,7 +170,7 @@ def test_window_overlays_selection_and_zoom(qapp, models, tmp_path):
     assert 0x35 in window.view.badges and 0x22 not in window.view.badges
     window.select_room(0x44)
     html = window.details.text()
-    for text in ('1_44w_0 (pictured)', 'goriya', 'RedGoriya', 'Visits', '40', 'heart 0.38', 'n 30 · w 7 · death 3',
+    for text in ('1_44w_0', 'goriya', 'RedGoriya', 'Visits', '40', 'heart 0.38', 'n 30 · w 7 · death 3',
                  '-0.50 ♥'):
         assert text in html
     window.select_room(0x23)
@@ -350,7 +346,7 @@ def test_the_clips_selector_splits_rooms_and_the_route(qapp, models, tmp_path):
 
 def test_screenshot_with_the_clips_selector(qapp, models, tmp_path, monkeypatch):
     path = write_clips_room_stats(tmp_path / 'r99-both-room-stats.json')
-    monkeypatch.setattr(zelda_map, 'render_screens', lambda *args: ({}, zelda_map.Counter()))
+    monkeypatch.setattr(zelda_map, 'room_pictures', dict)
     for clips in ('off', 'both'):
         out = tmp_path / f'map-{clips}.png'
         assert zelda_map.main(['--models-dir', str(models), '--stats', str(path), '--route', 'd2first', '--clips',
@@ -462,75 +458,25 @@ def test_dungeon_cellars_are_drawn_with_their_entrance(qapp, models):
     window.close()
 
 
-def test_render_screens_caches_playfields(tmp_path):
-    states_dir = tmp_path / 'states'
-    states_dir.mkdir()
-    shutil.copy(require_state('1_73s_0'), states_dir)
-    states = zelda_map.scan_states(states_dir)
-    screens, rendered = zelda_map.render_screens(states, tmp_path / 'screens', states_dir)
-    assert rendered == {1: 1}
-    path = screens[(1, 0x73, False)]
-    from PIL import Image  # pylint: disable=import-outside-toplevel
-    with Image.open(path) as image:
-        assert image.size == (zelda_map.TILE_W, zelda_map.TILE_H)
-    _, rendered = zelda_map.render_screens(states, tmp_path / 'screens', states_dir)
-    assert not rendered
-    _, rendered = zelda_map.render_screens(states, tmp_path / 'screens', states_dir, rerender=True)
-    assert rendered == {1: 1}
-
-
-def test_overworld_rooms_without_a_savestate_are_walked_into(tmp_path, monkeypatch):
-    states_dir = tmp_path / 'states'
-    states_dir.mkdir()
-    for name in ('start', '0_77c_0', '0_1cs_0'):
-        shutil.copy(require_state(name), states_dir)
-    states = zelda_map.scan_states(states_dir)
-    assert len(zelda_map.walk_in_rooms(states)) == 126
-    # Two of them (0x0b lies above the Lost Hills, 0x1b, its only opening: entered with the maze's fourth step).
-    walked = ((0, 0x0b, False), (0, 0x1f, False))
-    monkeypatch.setattr(zelda_map, 'walk_in_rooms', lambda states: [key for key in walked if key not in states])
-    screens, rendered = zelda_map.render_screens(states, tmp_path / 'screens', states_dir)
-    assert rendered == {0: 4}
-    from PIL import Image  # pylint: disable=import-outside-toplevel
-    for key in ((0, 0x0b, False), (0, 0x1f, False)):
-        with Image.open(screens[key]) as image:
-            assert image.size == (zelda_map.TILE_W, zelda_map.TILE_H)
-        assert zelda_map.screen_source(screens[key]) == 'start walk-in'
-    assert zelda_map.screen_source(screens[(0, 0x77, False)]) == '0_77c_0'
-    game = zelda_map.Game(render=True, states_dir=str(states_dir))
-    zelda_map.walk_in_playfield(game, states_dir / 'start.state', 0x0b)
-    link_y = game.read(0x84)                    # he came in by the S edge, where the scroll leaves him at y $DD
-    assert (game.read(zelda_map.ROOM_ID), game.read(zelda_map.MODE), link_y) == (0x0b, 5, 0xDD)
-    _, rendered = zelda_map.render_screens(states, tmp_path / 'screens', states_dir)
-    assert not rendered
-    # A savestate for a walked-in room replaces its picture, even when the file is older than the PNG (0x1c's state
-    # file stands in for one of 0x1f: only the name and the date matter here).
-    shutil.copy(require_state('0_1cs_0'), states_dir / '0_1fs_0.state')
-    os.utime(states_dir / '0_1fs_0.state', (0, 0))
-    _, rendered = zelda_map.render_screens(zelda_map.scan_states(states_dir), tmp_path / 'screens', states_dir)
-    assert rendered == {0: 1}
-    assert zelda_map.screen_source(screens[(0, 0x1f, False)]) == '0_1fs_0'
-
-
-def test_a_failed_rerender_keeps_the_cache(tmp_path, monkeypatch):
-    states_dir = tmp_path / 'states'
-    states_dir.mkdir()
-    shutil.copy(require_state('1_73s_0'), states_dir)
-    states = zelda_map.scan_states(states_dir)
-    screens, _ = zelda_map.render_screens(states, tmp_path / 'screens', states_dir)
-    path = screens[(1, 0x73, False)]
-    stray = tmp_path / 'screens' / zelda_map.screen_name((1, 0x22, False))      # a room whose savestate went
-    shutil.copy(path, stray)
-
-    def no_rom(*_args, **_kwargs):
-        raise FileNotFoundError('ROM not found')
-    monkeypatch.setattr(zelda_map, 'Game', no_rom)
-    with pytest.raises(FileNotFoundError):
-        zelda_map.render_screens(states, tmp_path / 'screens', states_dir, rerender=True)
-    assert path.is_file() and stray.is_file()
-    monkeypatch.undo()
-    zelda_map.render_screens(states, tmp_path / 'screens', states_dir, rerender=True)
-    assert path.is_file() and not stray.exists()
+def test_room_pictures_are_the_video_renders_with_their_monsters():
+    """Every room of the overworld and of a dungeon's map is pictured, the size of a room; a room game.yaml gives
+    monsters shows them over its bare render.  The video's module is a suite of its own: skipped where it isn't
+    built."""
+    require_rom()
+    try:
+        pictures = zelda_map.room_pictures(levels=(0, 1))
+    except ImportError as error:
+        pytest.skip(str(error))
+    rooms = zelda_map.game_rooms()
+    assert {key for key in pictures if key[0] == 0} == {(0, room, False) for room in range(128)}
+    assert {key for key in pictures if key[0] == 1} == {key for key in rooms if key[0] == 1 and not key[2]}
+    assert all((image.width(), image.height()) == (zelda_map.TILE_W, zelda_map.TILE_H) for image in pictures.values())
+    import trivideo  # pylint: disable=import-outside-toplevel  # room_pictures found it
+    for key in ((0, 0x01, False), (1, 0x44, False)):    # Red Lynels; Red Goriyas
+        assert rooms[key]['enemies'], key
+        bare = trivideo.render(f'room-{key[0]}-{key[1]:02x}')
+        image = pictures[key].convertToFormat(zelda_map.QImage.Format.Format_RGBA8888)
+        assert bytes(image.constBits()) != bare.rgba, key       # the monsters are drawn over the room
 
 
 def step(index, level, room, entry, exit_, **more):
@@ -746,42 +692,6 @@ def test_the_shipped_drafts_are_drawn_whole(qapp, models):
             numbers = {int(number) for number in re.findall(r'#(\d+)', written)}
             assert {s['index'] for s in window.plan if s['level'] == level} <= numbers, (name, level)
         window.close()
-
-
-def test_dungeon_rooms_without_a_savestate_are_probed(tmp_path, monkeypatch, capsys):
-    states_dir = tmp_path / 'states'
-    states_dir.mkdir()
-    for name in ('start', '1_73s_0'):
-        shutil.copy(require_state(name), states_dir)
-    states = zelda_map.scan_states(states_dir)
-    probed = zelda_map.probe_rooms(zelda_map.game_rooms(), states)
-    assert (1, 0x73, False) not in probed and (1, 0x7f, True) not in probed       # a savestate; a cellar
-    assert {(1, 0x74, False), (9, 0x42, False)} <= set(probed) and all(level > 0 for level, _, _ in probed)
-    monkeypatch.setattr(zelda_map, 'walk_in_rooms', lambda states: [])             # not the 128 overworld rooms
-    rooms = [(1, 0x74, False), (5, 0x76, False)]
-    screens, rendered = zelda_map.render_screens(states, tmp_path / 'screens', states_dir, False, rooms)
-    assert rendered == {1: 2, 5: 1} and set(screens) == {(1, 0x73, False), *rooms}
-    from PIL import Image  # pylint: disable=import-outside-toplevel
-    with Image.open(screens[(5, 0x76, False)]) as image:
-        assert image.size == (zelda_map.TILE_W, zelda_map.TILE_H) and image.getbbox()     # a picture, not black
-    assert zelda_map.screen_source(screens[(5, 0x76, False)]) == 'probe'
-    _, rendered = zelda_map.render_screens(states, tmp_path / 'screens', states_dir, False, rooms)
-    assert not rendered
-
-    class Stuck(zelda_map.Probe):
-        def playfield(self, level, room):
-            if room == 0x74:
-                raise zelda_map.ProbeError('no way in')
-            return super().playfield(level, room)
-    monkeypatch.setattr(zelda_map, 'Probe', Stuck)
-    # A room the probe can't get into: said, its cached picture kept; a new one stays without.
-    screens, rendered = zelda_map.render_screens(states, tmp_path / 'screens', states_dir, True,
-                                                 [*rooms, (1, 0x63, False)])
-    assert 'no picture of 1:0x74 (no way in)' in capsys.readouterr().err
-    assert rendered == {1: 2, 5: 1} and (1, 0x74, False) in screens and (1, 0x63, False) in screens
-    os.remove(screens[(1, 0x74, False)])
-    screens, rendered = zelda_map.render_screens(states, tmp_path / 'screens', states_dir, False, rooms)
-    assert not rendered and (1, 0x74, False) not in screens
 
 
 def test_the_map_starts_on_the_clip_way():

@@ -221,7 +221,6 @@ Two facts frame everything below:
 | `runs/` | 95M, 4 files | per checkout (default chain outputs) | appended | no |
 | `replays/` | 57M, 691 files (61 tracked) | shared (golden and single runs to watch) | added to | yes, `/backup/triforce/replays` (compressed) |
 | `.play/` | 28K | per checkout (one interactive session) | yes | no |
-| `screens/` | 1.8M, 390 files | per checkout cache of `zelda-map.py` | yes | no |
 | `golden-*.mp4` (repo root) | 2 files | owner's outputs | no | no |
 | `triforce/_native.abi3.so` | 7.3M | per checkout (build) | rebuilt | no |
 | `.venv/` | 5.6G | per checkout | rebuilt | no |
@@ -366,9 +365,10 @@ Four kinds of thing share one folder:
   Read by `play-zelda.py`, `scripts/speedrun.py:183`, `tf replay`. **Nature:** shared (to watch).
   **Backup:** `/backup/triforce/replays/<version>/` (bzip2 / 7z) by `archive_replays.py`.
 
-### `.play/`, `screens/`, `golden-*.mp4`, `triforce/states/*.png|*.yaml|*.lock`
+### `.play/`, `golden-*.mp4`, `triforce/states/*.png|*.yaml|*.lock`
 - `.play/session.pkl`: `python -m triforce.play`'s session (`triforce/play.py:28`, relative to the cwd).
-- `screens/`: `zelda-map.py`'s room pictures (`zelda-map.py:138`, `--screens-dir`).
+- `screens/` (an old checkout's): `zelda-map.py`'s room screenshots before Nov 28, no longer read (its pictures are
+  the video's renders, kept under `video/assets/`); safe to delete.
 - `golden-*.mp4`: `create-video.py` outputs the owner asked for.
 - `triforce/states/*.png`, `*.yaml`: scratch of state tools; `**/*.lock` (`entry_states.json.lock`): the entry-state
   manifest's lock. All per checkout, none read by a run.

@@ -241,7 +241,8 @@ read through the PPU's existing peeks (`Ppu::ppu_bus_peek`, `chr_peek`, the OAM)
 layers:
 
 - **A room as a still**: the background layer of the room's first playable frame (`$12 == 5`): the room as the game
-  draws it, no Link, no monsters. Replaces `screens/` (zelda-map.py's walk-in screenshots) for the video.
+  draws it, no Link, no monsters. Replaces `screens/` (zelda-map.py's walk-in screenshots; zelda-map.py draws the
+  video's renders since Nov 28).
 - **A room as a living thing**: `zelda-asm/`'s documents name no animated background tiles in a room (no CHR swaps;
   the palette changes named are the flute's pond and the end-of-level flash; to confirm in the game), so "living"
   means the background changes by events: doors and shutters opening, bombed walls, burned bushes, pushed blocks and
