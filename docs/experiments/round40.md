@@ -6558,9 +6558,63 @@ uncut, the harvested starts c1-768's D3 arrivals plus im768's every-room arrival
 | D8 | D6's triforce | 98.7% | 99.7% | +1.0 ± 0.7 | |
 | D8 | entrance | 100.0% | 99.0% | -1.0 ± 0.6 | |
 
-Training the darknut key on D5's and D8's rooms as well (2,616 of its 6,663 harvested starts) does not stop the loss there: D5's Darknut
-rooms 5x05 and 5x64 still kill 29 runs from D2's triforce against 11. What PPO does to the key in D3 it does in
-D5, where the returns are thinner. The imitation control showed the Darknut half of 4b's D3 gain is the teachers'
-on its own arrivals, and the PPO half Manhandla's: arm 7 keeps the teacher held on every key but Manhandla's
-(`--teacher-weight boss-manhandla@d3first=0`, teacher 1.0 throughout, critic 0.05, the every-room tasks).
+Training the darknut key on D5's and D8's rooms as well (2,616 of its 6,663 harvested starts) does not stop the
+loss there: D5's Darknut rooms 5x05 and 5x64 still kill 29 runs from D2's triforce against 11. What PPO does to the
+key in D3 it does in D5, where the returns are thinner. The imitation control showed the Darknut half of 4b's D3
+gain is the teachers' on its own arrivals, and the PPO half Manhandla's: arm 7 keeps the teacher held on every key
+but Manhandla's (`--teacher-weight boss-manhandla@d3first=0`, teacher 1.0 throughout, critic 0.05, the every-room
+tasks).
+
+Held arm 4a (D3's starts only) on D5 for comparison: from D2's triforce 76.3% (-4.7 ± 3.4), from the entrance
+81.3% (-4.7 ± 2.9), the Darknut room 5x37 ending 8 and 10 runs against 2: with the teacher held on D3's states
+only, D5's Darknut rooms still slip (4b: -13.7 and -7.0).
+
+Tiers of the later arms against c1-768 (success, cheap / rooms): arm 5 +0.4 ± 0.2 / -0.4 ± 0.3 (one row, vire
+4_31w -6.7 ± 3.2); arm 6 +0.2 ± 0.2 / +0.6 ± 0.2, none; the imitation control -0.6 ± 0.2 / -1.0 ± 0.3, boss-gleeok
+-10.8 ± 2.8 on the cheap tier and 4_13w **-36.7 ± 7.1** on the rooms tier (`train.imitate` does not rehearse: what
+the rehearsal holds, 100 iterations of imitation on six keys let go). Arm 6's clean tiers beside its D5 chains: the
+tiers cannot pass an arm; every candidate needs every scope's chains.
+
+**Arm 7: the teacher held on every key but Manhandla's (`ppo-d3all-own-hold-man0-vf005`**: from c1-768, the six
+keys on every room they play with their own arrivals at 0.67 (arm 6's tasks), critic 0.05, teacher 1.0 throughout,
+`--teacher-weight boss-manhandla@d3first=0`; 100 iterations):
+
+| dungeon | from | c1-768 | arm 7 | difference | ends (c1-768) |
+|---|---|---:|---:|---:|---|
+| D3 | start | 73.0% | **86.3%** | **+13.3 ± 3.3** | 3x4d 22 (51), 3x69 5 (13), 3x59 9 (3) |
+| D3 | entrance | 75.3% | **88.0%** | **+12.7 ± 3.1** | 3x4d 16 (52), 3x69 8 (8) |
+| D5 | D2's triforce | 81.0% | 78.7% | -2.3 ± 3.3 | 5x24 35 (26), 5x37 7 (2), 5x05 2 (6) |
+| D5 | entrance | 86.0% | 87.3% | +1.3 ± 2.8 | 5x24 19 (24) |
+| D4 | D3's triforce | 80.0% | 83.3% | +3.3 ± 3.3 | 4x13 42 (52) |
+| D4 | entrance | 85.3% | 91.7% | +6.3 ± 2.7 | 4x13 24 (38) |
+| D1 | D4's triforce | 99.0% | 100.0% | +1.0 ± 0.6 | |
+| D1 | entrance | 100.0% | 99.7% | -0.3 ± 0.3 | |
+| D2 | D1's triforce | 99.7% | 99.3% | -0.3 ± 0.6 | |
+| D2 | entrance | 100.0% | 99.7% | -0.3 ± 0.3 | |
+| D7 | D5's triforce | 83.7% | **76.0%** | **-7.7 ± 3.3** | 7x1b 30 (20), 7x1a 7 (2) |
+| D7 | entrance | 81.7% | 83.7% | +2.0 ± 3.1 | 7x1c 19 (16) |
+| D6 | D7's triforce | 74.0% | 68.7% | -5.3 ± 3.4 | 6x3a 50 (32) |
+| D6 | entrance | 89.0% | 88.3% | -0.7 ± 2.6 | 6x3a 28 (24) |
+| D8 | D6's triforce | 98.7% | 100.0% | +1.3 ± 0.7 | |
+| D8 | entrance | 100.0% | 100.0% | +0.0 ± 0.0 | |
+| D9 | D8's triforce | 41.3% | 43.7% | +2.3 ± 4.2 | 9x10 38 (36), 9x42 28 (42) |
+| D9 | entrance | 52.7% | 60.0% | +7.3 ± 4.1 | 9x42 33 (33), 9x30 7 (14) |
+| whole route | start | 15.3% | 11.7% | -3.7 ± 2.8 | 4x13 50 (34), 3x4d 22 (51), 6x3a 20 (9) |
+
+Manhandla free takes the whole of 4b's gain in D3 (and a little more); the darknut key held on its own arrivals in
+every dungeon keeps D5. **Confirmed**: on fresh seeds 2000-2299 (c1-768 on the same seeds) D3 from the start
+84.3% (+7.7 ± 3.2), from the entrance 85.0% (+8.3 ± 3.1), D5 from D2's triforce 82.3% (+6.7 ± 3.4), from its
+entrance 88.7% (+6.7 ± 2.9); on the 1000-run D3 segments (seeds 0-999, against 2.0.1.0's official files) **from
+the start 85.8% (+12.3 ± 1.7), from the entrance 87.4% (+12.1 ± 1.7)**, Manhandla ending 78 and 70 runs where
+2.0.1.0 ends 188 and 168. Tiers: cheap +0.1 ± 0.2, none losing; rooms -0.1 ± 0.2, one row (boss-aquamentus 1_35s
+-11.7 ± 5.4, a key it does not train).
+
+Two rows of the table are beyond or near two standard errors: D7 from D5's triforce (-7.7 ± 3.3) and D6 from D7's
+triforce (-5.3 ± 3.4), both legs that start where the previous dungeon left Link and both fine from the entrance;
+on both, the rooms that lose are played by keys this arm does not train (7x1b goriya, 6x3a wizzrobe), with the
+same health on arrival (6x3a 7.7 hearts against 7.9). 4b and arm 6 end in 6x3a from D7's triforce 42 and 47 times
+on these seeds as well, against c1-768's 32. The whole route on 300 runs, 11.7% against 15.3% (-3.7 ± 2.8): its
+runs pass D3 and D4 more often (259 and 205 of 300 against 219 and 182) and more of them die later: seven in D1
+(c1-768: two), four of them arriving with half a heart to one heart, three at Aquamentus. Both legs are being
+played again on fresh seeds, and the whole route on 1000 runs (seeds 0-999, paired with 2.0.1.0's official route).
 
