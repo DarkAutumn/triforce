@@ -63,6 +63,12 @@ there).
   lines with the edit tool and tell the lead: never run `git checkout`, `restore` or `reset` in main (its uncommitted
   files, such as `uv.lock`, are the owner's). Suites on a merge run with `--build` (a module older than its sources
   refuses every tool, and the suite fails by the dozens with `SystemExit: 2`).
+- **Pitfall found Nov 28: a teacher that collapsed at the end of its run** (Aqua57). Two of the fourteen gen1 teachers
+  shipped a final checkpoint that had collapsed in its last 5-8% of iterations, and success alone hid it (Link still
+  finished the room, slowly): `gen1-boss-aquamentus/s1r` (1x35 at it678: Link wanders ~10 s after the kill in every
+  network since) and `gen1-ganon/s1r` (9x42 in its last 12 iterations; healthy: `gen1-ganon/s1r-it720`; 2.0.1.2 freed
+  Ganon from it). Before shipping or holding a teacher at full pull, check each room's success **and linger tail**
+  over the last 30 iterations against the run's best window (`metrics.jsonl`), and take the last healthy checkpoint.
 - **Talking with the owner:** when he says "talk first" or "not a directive", make no edits and send no instructions
   to agents until he is satisfied; talk big changes through with him before creating agents.
 
