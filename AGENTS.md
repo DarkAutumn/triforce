@@ -588,6 +588,16 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   clean-ups back with a list and reads the result again), **run** (the lead hands the experiments to the same
   agent or a new one, on the reviewed commit). A branch marked `LANDABLE` is a proposal; suites passing is
   necessary, never sufficient. Agents: say in the report where the risky parts are and what was not tested.
+- **A fable review for every large piece of work** (the owner, Nov 28): the `fable-reviewer` agent (read-only senior
+  review; it builds and tests nothing, so the lead runs whatever checks its findings call for) reviews (1) a large
+  piece of work after it is tested and validated, before it merges toward `main`, and (2) unreviewed changes about to
+  start a multi-hour training they have never run in. Give it the base, the commits and the intent. **Where the change
+  models the game** (masks, executor frames, enemy or item features, RAM reads, timers, doors, warps), tell it to
+  validate the code against the disassembly in `zelda-asm/` (each cited `asm:` routine does what the code assumes);
+  as appropriate, not for pure tooling. Fix its findings unless shown wrong, then validate with tests and, if
+  needed, a self-review; **never a second fable review of the fixes**, and none again for a change already reviewed
+  before its training when it later merges. Small changes don't need one. Several related commits go in one review;
+  unrelated ones in separate reviews (a handful at most at once).
 - **Every completed stretch lands in the main checkout and is pushed, playable** (the owner, Nov 17: "after each
   completion (like d6 done, d8 -> d9 etc) gets merged back into triforce and pushed. I really want to be able to do
   play-zelda and see the progress as you work"). A stretch is a dungeon with its leg (the D7 triforce, the magic
