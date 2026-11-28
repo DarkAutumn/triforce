@@ -239,8 +239,8 @@ pub struct RoomExit {
 pub struct GameRoom {
     pub location: MapLocation,
     /// `name: Breakfast Room*`: what people call the room.  For display only (`describe`, the viewer's strip).  A
-    /// trailing `*` marks one of the owner's canonical names (Nov 24: the Olive Garden, the Breakfast Room, Reverse
-    /// C); a name without it is a working name that may change.
+    /// trailing `*` marks a canonical name (the owner's, Nov 24: the Olive Garden, the Breakfast Room, Reverse C; the
+    /// official names he gave on Nov 28); a name without it is a working name that may change.
     pub name: Option<String>,
     /// Exits by key ('N', 'S', 'E', 'W', 'cave') in file order; a maze room also gets [`MAZE_EXIT`] last.
     pub exits: IndexMap<String, RoomExit>,
@@ -3559,13 +3559,13 @@ mod tests {
         assert_eq!(breakfast.push_block, [Direction::N, Direction::S, Direction::E, Direction::W]);
         assert_eq!(breakfast.exits["cave"].destination, L::new(4, 0x60, true));
         assert_eq!(map.get(L::new(4, 0x60, true)).unwrap().treasure.as_deref(), Some("ladder"));
-        // Named rooms: the owner's three canonical names carry a `*` (the Breakfast Room 4:0x32, the Olive Garden
-        // 5:0x05, Reverse C 9:0x10); the others are working names (Nov 24: Dungeon 3's 0x59, 0x5b, 0x69).
+        // Named rooms: canonical names carry a `*` (the owner's, Nov 24, and the official ones he gave on Nov 28);
+        // a name without it is a working name (Dungeon 3's raft room 0x69). A name is unique: the owner calls a room
+        // by it.
         let names: Vec<&str> = map.rooms().values().filter_map(|r| r.name.as_deref()).collect();
-        let canonical: BTreeSet<&str> = names.iter().copied().filter(|n| n.ends_with('*')).collect();
-        assert_eq!(canonical, ["Breakfast Room*", "Olive Garden*", "Reverse C*"].into_iter().collect::<BTreeSet<_>>());
+        assert_eq!(names.iter().collect::<BTreeSet<_>>().len(), names.len(), "{names:?}");
         assert_eq!(map.get(loc(9, 0x10)).unwrap().name.as_deref(), Some("Reverse C*"));
-        assert_eq!(names.len(), 6, "{names:?}");
+        assert_eq!(map.get(loc(3, 0x69)).unwrap().name.as_deref(), Some("raft room"));
         // The two locked doors the route opens (0x30 E, 0x31 N, whose other side is 0x21 S), the bomb walls into and
         // out of the rupee room, the push-block shutter.
         assert!(room(0x30).exits["E"].locked && room(0x31).exits["N"].locked && room(0x21).exits["S"].locked);

@@ -680,10 +680,9 @@ def test_a_show_reads_what_the_strip_says_from_the_replay(recordings):  # pylint
     first, last = win.status(win.start), win.status(win.frames)
     assert (first['specialist'], first['level'], first['room'], first['rooms']) == ('ow-octorok', 0, 0x3c, 1)
     assert (last['room'], last['rooms'], last['name']) == (0x4c, 2, None)
-    # The owner's canonical names carry a `*` (game.yaml, Nov 24); the others are working names.
-    assert play_grid.room_names() == {(4, 0x32, False): 'Breakfast Room*', (5, 0x05, False): 'Olive Garden*',
-                                      (9, 0x10, False): 'Reverse C*', (3, 0x59, False): 'darknut lock room',
-                                      (3, 0x5b, False): 'darknut treasure room', (3, 0x69, False): 'raft room'}
+    # The names the strip shows are game.yaml's (the owner's canonical ones carry a `*`, Nov 24).
+    assert play_grid.room_names() == {room: info['name'] for room, info in _native.game_rooms().items()
+                                      if info['name']}
     assert last['cheated'] == {'bombs': 0, 'keys': 0, 'rupees': 0}
 
     # A run from power on is watched from the moment the models took over; before it there is no room.
