@@ -14,6 +14,7 @@ the exit code is the command's (the wrapper's own lines go to stderr, ``triforce
     triforce job run|golden|build|test ... --detach     (start outside this shell; prints a unit name)
     triforce job wait UNIT... [--timeout 30m]           (follow detached jobs; stopping it stops nothing)
     triforce job top ID [--undo]                        (the owner's: a waiting job to the top of its own line)
+    triforce job queues [--init]                        (the queues in force, what runs and waits; --init: the file)
 
 ``run`` takes the job's place in line before the command starts and runs it at nice ``RUN_NICE``.  A training or
 evaluation tool of this code (``jobs.announce``) is asked its work first (a dry call: its arguments are checked, an
@@ -22,13 +23,16 @@ an old version's tool) needs ``--timeout``, its stated duration and its estimate
 (SIGTERM, then SIGKILL after ``GRACE_SECONDS``) and the job ends ``timeout``.  ``golden`` races the golden path
 (``zelda-headless.py --golden`` with ``GOLDEN_FLAGS``) for at most ``--timeout``, its estimate; running out of time
 is a result ("no golden path in N minutes", exit 0), and every replay it made is archived
-(``scripts/archive_replays.py``).  ``build`` and ``test`` use the tools lane (at most two at once, first come first
-served, never behind a training or a chain) at nice ``TOOL_NICE`` with ``CARGO_BUILD_JOBS`` = ``CARGO_JOBS``;
-``test --build`` is one entry with both steps.  ``setup`` makes a worktree ``../triforce-<branch>`` with ``roms``,
-``trajectories`` and ``models`` linked from the main checkout, its venv and its build, as one tools-lane entry.
+(``scripts/archive_replays.py``).  ``build`` and ``test`` use the tools lane (the tools queue of the queues' file,
+first come first served, never behind a training or a chain) at nice ``TOOL_NICE`` with ``CARGO_BUILD_JOBS`` =
+``CARGO_JOBS``; ``test --build`` is one entry with both steps.  ``setup`` makes a worktree ``../triforce-<branch>``,
+its venv and its build, as one tools-lane entry (with the shared store: no links, the worktree reads the store; before
+it: ``roms``, ``trajectories`` and the harvested states linked from the main checkout).
 Priority and time limits are the queue's: ``nice``, ``ionice``, ``timeout`` or ``CARGO_BUILD_JOBS=`` after ``--`` are
 refused.  ``top`` moves a waiting job to the top of its own line, or back (``jobqueue.move_to_top``; the training
-GUI's right click does the same): the owner's; agents don't use it on their own work.
+GUI's right click does the same): the owner's; agents don't use it on their own work.  ``queues`` prints the queues in
+force (``queue_dir()/queues.yaml``, ``jobqueue.load_config``), what each runs, what waits and whether it is open;
+``--init`` writes the default file for the owner to edit.
 
 This module imports neither ``triforce._native`` nor torch: it works before the first build.
 """
@@ -39,6 +43,7 @@ import os
 import re
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -49,7 +54,7 @@ from typing import Callable, Optional, Union
 
 from . import build
 from . import jobqueue as q
-from . import jobs
+from . import jobs, jobspeed
 from .jobs import JOB_ESTIMATE_ENV, JOB_ID_ENV, JOB_LABEL_ENV
 
 RUN_NICE = 15               # trainings, evaluations, chains, golden races, scripts
@@ -58,6 +63,7 @@ CARGO_JOBS = 4
 GRACE_SECONDS = 30.0        # after a timeout's or a stop's SIGTERM, the command's group is killed
 STEP_POLL_SECONDS = 0.25    # how often a job with several commands running looks which of them ended
 WAIT_POLL_SECONDS = 5.0     # how often `triforce job wait` looks whether a detached job ended
+WAIT_REPORT_SECONDS = 300.0 # how often `triforce job wait` says a running job's progress and steps a second
 WAIT_TAIL_LINES = 40        # how much of a detached job's output `triforce job wait` shows when it ended
 DESC_LIMIT = 120
 GOLDEN_FLAGS = ('--golden', '--power-on', '--clips', 'on', '--act', 'model', '--parallel', '16')
@@ -69,6 +75,8 @@ TOOL_MODULES = ('triforce.train', 'triforce.evaluate', 'triforce.eval_batch', 't
                 'triforce.lab.train', 'triforce.lab.record', 'triforce.lab.bench')
 TOOL_SCRIPTS = ('train_round.py', 'full_runs.py', 'zelda-headless.py')
 SUITES = ('python', 'asm', 'check', 'rust')     # ``triforce job test``'s suites, in the order they are shown
+TEAM_ENV = 'TRIFORCE_TEAM'                  # store.TEAM_ENV: the team the test suites play (``test_steps``)
+MODELS_DIR_ENV = 'TRIFORCE_MODELS_DIR'      # registry.MODELS_DIR_ENV: a models folder, kept when the caller sets it
 # The Python suite's processes (pytest-xdist, a test to whichever is free).  Measured Nov 23 on a quiet machine
 # (load 3-5): one process 410-433 s; 6 processes 78 s, 8 61 s, 12 71 s.  The tools lane runs two test jobs at
 # once: two suites of 8 leave 4 of the 20 threads to the owner's player and the jobs.
@@ -86,12 +94,10 @@ def say(text: str):
 
 
 def parse_duration(text: str) -> float:
-    """``90s``, ``40m``, ``2h``, ``1h30m`` -> seconds."""
-    parts = re.fullmatch(r'\s*(?:(\d+(?:\.\d+)?)h)?\s*(?:(\d+(?:\.\d+)?)m)?\s*(?:(\d+(?:\.\d+)?)s)?\s*', text or '')
-    if not text or not parts or not any(parts.groups()):
+    """``90s``, ``40m``, ``2h``, ``1h30m`` -> seconds (``jobqueue.seconds``)."""
+    total = q.seconds(text)
+    if total is None:
         raise argparse.ArgumentTypeError(f"'{text}' is not a duration (90s, 40m, 2h, 1h30m)")
-    hours, minutes, seconds = (float(group or 0) for group in parts.groups())
-    total = hours * 3600 + minutes * 60 + seconds
     if total <= 0:
         raise argparse.ArgumentTypeError(f"'{text}' is not a positive duration")
     return total
@@ -105,6 +111,13 @@ def check_description(text: Optional[str]) -> str:
         raise JobError(f"--desc is one sentence of at most {DESC_LIMIT} characters (this one has {len(text)}"
                        f"{' and several lines' if chr(10) in text else ''})")
     return text
+
+
+def fit_description(text: str) -> str:
+    """A generated ``--desc`` (one line) cut to ``DESC_LIMIT`` characters, ``...`` marking the cut: the last guard of
+    a tool that writes ``triforce job run`` commands, which should say its meaningful part within the limit itself."""
+    text = ' '.join(text.split())
+    return text if len(text) <= DESC_LIMIT else text[:DESC_LIMIT - 3].rstrip() + '...'
 
 
 def check_command(command: list[str], options: bool = False):
@@ -267,7 +280,8 @@ class Wrapper:
         """Records the job as ``queued`` and holds its job lock (its liveness) from the same transaction on."""
         now = time.time()
         row = {**fields, 'status': 'queued', 'queued_ts': now, 'host': os.uname().nodename, 'pid': os.getpid(),
-               'nice': fields.get('nice'), 'top_aware': 1}     # this wrapper honours a move to the top (``q.line``)
+               'nice': fields.get('nice'), 'top_aware': 1,     # this wrapper honours a move to the top (``q.line``)
+               'queues_aware': 1}                              # and reads the queues' file (``q.options``)
         columns = [key for key in row if key in q._COLUMNS]     # pylint: disable=protected-access
         values = [json.dumps(row[key]) if key in q._JSON and row[key] is not None else row[key]  # pylint: disable=protected-access
                   for key in columns]
@@ -292,7 +306,7 @@ class Wrapper:
     def wait(self) -> float:
         """Blocks until the job has a place (its lock held and its row ``running``); returns the seconds waited."""
         began = time.monotonic()
-        update = None
+        update = ignored = None
         while True:
             self.check_stop()
             with q.transaction(self.con):
@@ -307,10 +321,10 @@ class Wrapper:
             waited = time.monotonic() - began
             if self.place_fd is not None:
                 return waited
-            if update is None or time.monotonic() >= update:
-                say(f"{self.name} waits for a place: {current.reason(self.row)}. It starts by itself; next update in "
+            if update is None or time.monotonic() >= update or current.ignored != ignored:
+                say(f"{self.name} {current.reason(self.row)}. It starts by itself; next update in "
                     f"{q.duration(q.UPDATE_SECONDS)}.")
-                update = time.monotonic() + q.UPDATE_SECONDS
+                update, ignored = time.monotonic() + q.UPDATE_SECONDS, current.ignored
             time.sleep(q.POLL_SECONDS)
 
     def set_steps(self, steps: list[dict]):
@@ -506,6 +520,9 @@ def run_job(fields: dict, steps: list[Step], timeout: Optional[float] = None,
         stop = threading.Event()
         if lines is not None:
             threading.Thread(target=count_lines, args=(*lines, stop), daemon=True).start()
+        # A training's steps a second: sampled, judged against its normal, a notice when it turns SLOW (jobspeed).
+        watch = jobspeed.Watch(wrapper.id, say, wrapper.directory)
+        threading.Thread(target=watch.run, args=(stop,), daemon=True).start()
         try:
             code = wrapper.run_steps(steps, timeout)
         finally:
@@ -526,6 +543,12 @@ def run_job(fields: dict, steps: list[Step], timeout: Optional[float] = None,
         wrapper.finish(status, code, result)
         say(f"{wrapper.name} {status}{f' ({result})' if result else ''} after {q.duration(time.monotonic() - began)}"
             f" (exit {code})")
+        try:        # a training's last line: its mean steps a second against its normal, in or out of bounds
+            speed = watch.final()
+        except (OSError, sqlite3.Error):
+            speed = None
+        if speed:
+            say(speed)
         return code
     except Stopped as stop:
         if wrapper.id is not None:
@@ -556,8 +579,8 @@ def build_parser() -> argparse.ArgumentParser:
     run = sub.add_parser('run', help="run a command in the job queue (-- COMMAND...)")
     _common(run)
     run.add_argument('--express', action='store_true',
-                     help=f"ask for the express place whatever the estimate (it is for jobs of "
-                          f"{q.EXPRESS_SECONDS / 60:.0f} minutes or less)")
+                     help="may take a queue with a max-job-length (express) whatever the estimate "
+                          "(`triforce job queues` shows the lengths)")
     run.add_argument('--timeout', type=parse_duration, default=None,
                      help="stop the command after this long (40m, 2h); required for a command the queue can't "
                           "measure (a script, an old version's tool), where it is the estimate too")
@@ -575,7 +598,8 @@ def build_parser() -> argparse.ArgumentParser:
     golden.add_argument('--subtask', default=None, help="default: the version raced (or the --models-dir team)")
     golden.add_argument('--desc', default=None)
     golden.add_argument('--timeout', type=parse_duration, required=True,
-                        help="how long the race may run: its estimate (10m or less: the express place)")
+                        help="how long the race may run: its estimate (under a queue's max-job-length, e.g. "
+                             "express's 10m, it may take that queue)")
     golden.add_argument('--out', default=None, help="the replays' folder (default runs/golden/<yymmdd-hhmmss>)")
     golden.add_argument('--count', type=int, default=1, help="golden paths raced, each from its own seeds")
     builder = sub.add_parser('build', help="maturin develop --release in this checkout (tools lane), then its stamp")
@@ -598,6 +622,10 @@ def build_parser() -> argparse.ArgumentParser:
                                      "it on their own work), or back to its own place (--undo)")
     top.add_argument('job', type=int, help="the job's id (triforce job list)")
     top.add_argument('--undo', action='store_true', help="back to its own place in the line")
+    queues = sub.add_parser('queues', help="the queues in force (queue_dir()/queues.yaml, the owner's to edit): what "
+                                           "runs, what waits, which are open")
+    queues.add_argument('--init', action='store_true',
+                        help="write the default file first (never over one that is there)")
     doctor = sub.add_parser('doctor', help="the checks every job start makes, for a checkout (exit 1 on a red flag)")
     doctor.add_argument('path', nargs='?', default='.', help="a folder of the checkout (default this one)")
     past = sub.add_parser('history', help="every job that ended: when it queued, started and ended, where it ran")
@@ -611,6 +639,16 @@ def build_parser() -> argparse.ArgumentParser:
     wait.add_argument('units', nargs='+', metavar='UNIT', help="the unit names --detach printed")
     wait.add_argument('--timeout', type=parse_duration, default=None,
                       help="give up waiting after this long (exit 124; the jobs go on)")
+    speed = sub.add_parser('speed', help="trainings' steps a second from the record: shape, start, end, steps, mean, "
+                                         "normal, in or out of bounds, the jobs beside each")
+    speed.add_argument('jobs', nargs='*', type=int, metavar='JOB', help="these jobs (default: --last 10)")
+    speed.add_argument('--last', type=int, default=None, metavar='N', help="the N latest trainings (running too)")
+    speed.add_argument('--since', type=parse_duration, default=None, metavar='DURATION',
+                       help="the trainings that ran within this long (24h, 90m)")
+    speed.add_argument('--series', type=int, default=None, metavar='JOB', help="one training's samples")
+    speed.add_argument('--backfill', action='store_true',
+                       help="fill the record of trainings that ran before it from their logs' run folders "
+                            "(metrics.jsonl); again later, it adds what an older code's training ran since")
     return parser
 
 
@@ -624,7 +662,14 @@ def detach(args, head: list[str], extra: list[str]) -> int:
     caller's process tree, and the caller returns at once.  A job that waits its turn for hours then no longer dies
     with the shell or the agent that queued it (Nov 23: with 30 jobs in line, callers' own time limits killed
     waiting wrappers).  Its output goes to ``detached_dir()/<unit>.log``; ``triforce job wait UNIT`` follows it;
-    ``systemctl --user stop UNIT`` stops it (one SIGTERM to the wrapper, as for any job)."""
+    ``systemctl --user stop UNIT`` stops it (one SIGTERM to the wrapper, as for any job).  What the job would refuse
+    at once (a ``--desc`` past ``DESC_LIMIT``, a refused command) is refused here, before the unit starts: the
+    caller's exit code and stderr say so, not only the unit's log (Rooms49, Nov 27)."""
+    if args.verb == 'run':
+        check_description(args.desc)
+        check_command(extra)
+    elif args.verb == 'golden' and args.desc is not None:
+        check_description(args.desc)
     if shutil.which('systemd-run') is None:
         raise JobError("--detach needs systemd-run (a systemd user session); run the job without it")
     label = '-'.join(str(part) for part in (args.agent, args.task, getattr(args, 'subtask', None) or args.verb)
@@ -649,13 +694,63 @@ def unit_active(unit: str) -> bool:
     return state.stdout.strip() in ('active', 'activating')
 
 
+UNIT_JOB = re.compile(r'^triforce job: #(\d+) ')
+
+
+def unit_job(unit: str) -> Optional[int]:
+    """The queue's id of a detached unit's job (its log's first ``triforce job: #ID`` line), None before it joined."""
+    try:
+        with open(detached_dir() / f'{unit}.log', encoding='utf-8', errors='replace') as file:
+            for line in file:
+                found = UNIT_JOB.match(line)
+                if found:
+                    return int(found.group(1))
+    except OSError:
+        return None
+    return None
+
+
+def wait_report(con, job_id: int, now: float) -> list[str]:
+    """What ``triforce job wait`` says of a running job every ``WAIT_REPORT_SECONDS``: its progress and, for a
+    training, its steps a second against its normal (``jobspeed.speed_line``) and the SLOW line when it is
+    (``jobspeed.slow_line``)."""
+    found = q.read_jobs(con, 'id = ?', (job_id,))
+    if not found or found[0]['status'] != 'running':
+        return []
+    job = found[0]
+    lines = [f"{q.label(job)} {q.tags(job, now)}", *(f"  {line}" for line in q.progress_lines(job, now))]
+    speed = jobspeed.speed_line(job)
+    if speed:
+        lines.append(f"  {speed}")
+    slow = jobspeed.slow_line(con, job)
+    if slow:
+        lines.append(f"  {slow}")
+    return lines
+
+
 def cmd_wait(args) -> int:
     """``triforce job wait UNIT...``: blocks until the detached jobs ended, shows the end of each one's output and
-    exits with the worst of their exit codes (1 for a job that ended without its closing line: killed).  Stopping
-    this command stops nothing: the jobs go on, and it can be run again."""
+    exits with the worst of their exit codes (1 for a job that ended without its closing line: killed).  Every
+    ``WAIT_REPORT_SECONDS`` it says each running job's progress, a training's steps a second against its normal and
+    SLOW when it is; a training's last line is its verdict (``jobspeed.final_line``: IN or OUT OF BOUNDS).
+    Stopping this command stops nothing: the jobs go on, and it can be run again."""
     deadline = None if args.timeout is None else time.monotonic() + args.timeout
     pending, worst = list(args.units), 0
+    reported = None
     while pending:
+        if reported is None or time.monotonic() - reported >= WAIT_REPORT_SECONDS:
+            reported = time.monotonic()
+            try:
+                con = q.connect()
+                try:
+                    for unit in pending:
+                        job_id = unit_job(unit)
+                        for line in [] if job_id is None else wait_report(con, job_id, time.time()):
+                            say(line)
+                finally:
+                    con.close()
+            except (OSError, sqlite3.Error):
+                pass
         for unit in list(pending):
             if unit_active(unit):
                 continue
@@ -672,12 +767,30 @@ def cmd_wait(args) -> int:
             if closing is None:
                 say(f"{unit} ended without its closing line (killed?); its output: {log}")
             worst = max(worst, 1 if closing is None else int(closing.group(1)))
+            verdict = final_speed(unit_job(unit))
+            if verdict:
+                say(verdict)
         if pending:
             if deadline is not None and time.monotonic() >= deadline:
                 say(f"still going: {', '.join(pending)}")
                 return 124
             time.sleep(WAIT_POLL_SECONDS)
     return worst
+
+
+def final_speed(job_id: Optional[int]) -> Optional[str]:
+    """A training's verdict from the record (``jobspeed.final_line``), None for another job or an unreadable db."""
+    if job_id is None:
+        return None
+    try:
+        con = q.connect()
+        try:
+            found = q.read_jobs(con, 'id = ?', (job_id,))
+            return jobspeed.final_line(con, found[0]) if found else None
+        finally:
+            con.close()
+    except (OSError, sqlite3.Error):
+        return None
 
 
 # What a legacy worktree reads through the links ``setup`` made (``docs/data-layout.md``).
@@ -759,8 +872,8 @@ def _fields(args, verb: str, lane: str, kind: str, command: list, cwd: Path, nic
 
 def cmd_doctor(args) -> int:
     """``triforce job doctor [PATH]``: the checks every job start makes (``checkout_flags``, the module's stamp
-    included) for the checkout at PATH (default this one), each one's answer printed, then where each data kind
-    resolves for it (``data_lines``); exit 1 when one is red."""
+    included) for the checkout at PATH (default this one), each one's answer printed, then where the ROM and the
+    networks (``team_lines``) and each data kind (``data_lines``) resolve for it; exit 1 when one is red."""
     root = git_root(Path(args.path).resolve())
     if root is None:
         raise JobError(f"{args.path} is in no git checkout")
@@ -768,25 +881,54 @@ def cmd_doctor(args) -> int:
     print(f"{root}: {'clean' if not flags else f'{len(flags)} flag(s)'}")
     for entry in flags:
         print(f"  {'RED FLAG' if entry['level'] == 'red' else 'note'} {entry['code']}: {entry['text']}")
-    for line in data_lines(root):
+    for line in team_lines(root) + data_lines(root):
         print(f"  {line}")
     return 1 if any(entry['level'] == 'red' for entry in flags) else 0
 
 
+def team_lines(root: Path) -> list[str]:
+    """Where the ROM (``paths.rom_candidates``' rule) and the networks a tool plays without ``--models-dir`` or
+    ``--team`` (``registry.models_root``'s rule: ``$TRIFORCE_TEAM``, ``$TRIFORCE_MODELS_DIR``, the checkout's
+    ``models/``, the store's current team) resolve for the checkout ``root``."""
+    from . import paths  # pylint: disable=import-outside-toplevel
+    explicit = os.environ.get(paths.ROM_ENV, '').strip()
+    roms = [Path(explicit)] if explicit else [paths.shared_root() / paths.STORE_ROM, root / paths.CHECKOUT_ROM]
+    rom = next((path for path in roms if path.is_file()), None)
+    lines = [f"rom: {rom}" if rom else f"rom: missing: looked in {', '.join(map(str, roms))}"]
+    team, models = os.environ.get(TEAM_ENV, '').strip(), os.environ.get(MODELS_DIR_ENV, '').strip()
+    current = paths.current_team() if paths.store_exists() else None
+    if team:
+        lines.append(f"models: store team {team} (${TEAM_ENV})")
+    elif models:
+        lines.append(f"models: ${MODELS_DIR_ENV} {models} (the layout before the store)")
+    elif (root / 'models').exists():
+        lines.append(f"models: this checkout's folder {root / 'models'} (the layout before the store)")
+    elif current:
+        lines.append(f"models: store team {current} (current: {paths.teams_dir() / paths.CURRENT})")
+    else:
+        lines.append(f"models: missing: no {root / 'models'} and no current team in the store at "
+                     f"{paths.shared_root()}")
+    return lines
+
+
 def data_lines(root: Path) -> list[str]:
     """Where each data kind resolves for the checkout ``root`` (``paths.data_dir``): ``this checkout's folder``,
-    ``store snapshot NAME`` (current), or ``missing`` with both places looked in."""
+    ``store snapshot NAME`` (pinned by the checkout's ``triforce/data_pins.yaml``, or current), or ``missing`` with
+    both places looked in."""
     from . import paths  # pylint: disable=import-outside-toplevel
+    pinned = paths.pins(root)
     lines = []
     for kind, relative in paths.CHECKOUT_DATA.items():
         legacy = root / relative
-        folder = paths.data_dir(kind, legacy)
+        folder = paths.data_dir(kind, legacy, root)
         if folder == legacy and legacy.exists():
-            lines.append(f"{kind}: this checkout's folder {legacy} (the layout before the store)")
+            lines.append(f"{kind}: this checkout's folder {legacy} (the layout before the store)"
+                         + (f"; the pin {pinned[kind]} is not read while it exists" if kind in pinned else ""))
         elif folder != legacy:
-            lines.append(f"{kind}: store snapshot {folder.name} (current: {folder})")
+            why = f"pinned by {root / paths.PINS_FILE}" if kind in pinned else 'current'
+            lines.append(f"{kind}: store snapshot {folder.name} ({why}: {folder})")
         else:
-            lines.append(f"{kind}: missing: {paths.data_missing(kind, legacy)}")
+            lines.append(f"{kind}: missing: {paths.data_missing(kind, legacy, root)}")
     return lines
 
 
@@ -859,7 +1001,8 @@ def cmd_golden(args, extra: list[str]) -> int:
         version = 'unknown'
     subtask = args.subtask or (Path(models).name if models else version)
     minutes = args.timeout / 60
-    description = check_description(args.desc or f"Golden race of {subtask} for at most {minutes:g} minutes.")
+    description = check_description(args.desc or fit_description(f"Golden race of {subtask} for at most {minutes:g} "
+                                                                 f"minutes."))
     out = Path(args.out or root / 'runs' / 'golden' / time.strftime('%y%m%d-%H%M%S'))
     python = checkout_python(root)
     command = [python, str(root / 'zelda-headless.py'), str(out), str(args.count), *GOLDEN_FLAGS, *extra]
@@ -892,16 +1035,20 @@ def test_steps(root: Path, suites: list[str], extra: list[str]) -> list[Step]:
     workspace's test programs side by side, ``triforce.cargo_tests``, which reports ``Rust tests`` done of the
     listed total).  Every pytest run and the Rust suite write a timing log into the logs folder
     (``triforce.testlog``; ``triforce test-times`` reads them).  They run at the same time (``together``) and none
-    is ``required``: each runs whatever another did.  The suites read the main checkout's ``models``
-    (``$TRIFORCE_MODELS_DIR``; a few tests read the promoted team), whatever a worktree's own holds (round 40: a
-    partial one gave the tests a partial team); a ``$TRIFORCE_MODELS_DIR`` already set is kept."""
+    is ``required``: each runs whatever another did.  The suites play the store's current team: its name, read once
+    when the job is made (``$TRIFORCE_TEAM``; the python suite's ``tests/conftest.py`` gives its tests a read-only view
+    of it as ``$TRIFORCE_MODELS_DIR``), never a checkout's ``models/`` (round 40: a worktree's partial one gave the
+    tests a partial team; the reconciliation: the main checkout's folder is moved aside).  A ``$TRIFORCE_TEAM`` or
+    ``$TRIFORCE_MODELS_DIR`` already set is kept."""
+    from . import paths  # pylint: disable=import-outside-toplevel
     python = checkout_python(root)
     env = {'CARGO_BUILD_JOBS': str(CARGO_JOBS)}
-    if not os.environ.get('TRIFORCE_MODELS_DIR'):
-        models = main_checkout(root) / 'models'
-        if not models.is_dir():
-            raise JobError(f"the test suites read the main checkout's team and {models} is not a folder")
-        env['TRIFORCE_MODELS_DIR'] = str(models)
+    if not os.environ.get(TEAM_ENV) and not os.environ.get(MODELS_DIR_ENV):
+        team = paths.current_team() if paths.store_exists() else None
+        if team is None:
+            raise JobError(f"the test suites play the store's current team and there is none: "
+                           f"{paths.teams_dir() / paths.CURRENT} is missing (set {TEAM_ENV} to a team to play)")
+        env[TEAM_ENV] = team
     # The runner runs every test program whatever another did (cargo alone stops at the first failing one, Nov 23:
     # one failing program hid the state of thirty others for a 25-minute run).
     cargo = [*CARGO_TEST, *extra]
@@ -965,8 +1112,8 @@ def cmd_setup(args) -> int:
         # With the shared store (``triforce.paths.store_exists``) a worktree gets no links and no models folder: its
         # tools read the ROM, the data snapshots and the teams from the store (``docs/data-layout.md``).  Until the
         # lead makes it (the staged cutover), a worktree links what it always did: ``roms``, ``trajectories`` and
-        # the harvested start states (never ``models``: it reads the main checkout's team with ``--models-dir``,
-        # its tests with ``$TRIFORCE_MODELS_DIR``, ``test_steps``).
+        # the harvested start states (never ``models``: it read the main checkout's team with ``--models-dir``; the
+        # suites play the store's current team, ``test_steps``).
         from .paths import store_exists  # pylint: disable=import-outside-toplevel
         if store_exists():
             return 0
@@ -1007,8 +1154,10 @@ def cmd_list(args) -> int:
             return 0
         with q.transaction(con):
             q.sweep(con, q.queue_dir(), now)
-        since = 0.0 if args.all else now - 3600
-        jobs = q.read_jobs(con, "status IN ('queued', 'running') OR finished_ts >= ?", (since,))
+            since = 0.0 if args.all else now - 3600
+            jobs = q.read_jobs(con, "status IN ('queued', 'running') OR finished_ts >= ?", (since,))
+            state = q.survey(con, q.queue_dir(), now, jobs)
+        speeds = {job['id']: speed_lines(con, job) for job in jobs if job.get('speed')}
     finally:
         con.close()
     running = [job for job in jobs if job['status'] == 'running']
@@ -1016,12 +1165,18 @@ def cmd_list(args) -> int:
     places = {job['id']: index + 1 for lane in (q.JOBS_LANE, q.TOOLS_LANE)
               for index, job in enumerate(q.line(jobs, lane, now))}
     ended = sorted((job for job in jobs if job['status'] in q.ENDED), key=lambda job: -(job['finished_ts'] or 0))
+    print(f"queues: {state.summary()}")
+    if state.config.warning():
+        print(f"WARNING: {state.config.warning()}")
     for title, group in (('running', running), ('waiting', waiting), ('finished', ended)):
         if not group:
             continue
         print(f"{title}:")
         for job in group:
-            lines = q.describe(job, now, places.get(job['id']))
+            lines = q.describe(job, now, places.get(job['id']), state.config)
+            if job['status'] == 'queued':
+                lines.insert(3, state.waits(job))
+            lines[3:3] = speeds.get(job['id'], [])
             print(f"  #{job['id']} {lines[0]}")
             for line in lines[1:]:
                 if line:
@@ -1031,22 +1186,44 @@ def cmd_list(args) -> int:
     return 0
 
 
+def speed_lines(con, job: dict) -> list[str]:
+    """A training's speed in ``triforce job list``: running, its steps a second against its normal
+    (``jobspeed.speed_line``) and SLOW when it is; ended, its verdict (``jobspeed.final_line``)."""
+    if job['status'] == 'running':
+        return [line for line in (jobspeed.speed_line(job), jobspeed.slow_line(con, job)) if line]
+    if job['status'] in q.ENDED:
+        line = jobspeed.final_line(con, job)
+        return [f"speed {line.split(' speed: ', 1)[-1]}"] if line else []
+    return []
+
+
 def cmd_history(args) -> int:
     """``triforce job history``: the queue's record of every ended job (``jobqueue.past``), newest last; with
     ``--metrics`` what the owner checks from it (``jobqueue.lane_metrics``)."""
     con = q.connect()
     try:
         rows = q.past(con, None if args.since is None else time.time() - args.since, args.agent)
+        with q.transaction(con):
+            config = q.load_config(q.queue_dir(), con)
     finally:
         con.close()
     if args.metrics:
-        metrics = q.lane_metrics(rows)
+        metrics = q.lane_metrics(rows, config)
         if args.json:
             print(json.dumps(metrics, indent=1))
             return 0
-        for title, key in ((f"in the express place but ran longer than {q.duration(q.EXPRESS_SECONDS)}", 'express_long'),
-                           (f"in a regular place but ran {q.duration(q.EXPRESS_SECONDS)} or less", 'regular_short')):
-            print(f"{title}: {len(metrics[key])} of {metrics['jobs'][key.split('_', maxsplit=1)[0]]} jobs")
+        limited = [queue for queue in config.queues if queue.max_job_length is not None]
+        others = [queue for queue in config.lane(q.JOBS_LANE) if queue.max_job_length is None]
+        shortest = min((queue.max_job_length for queue in limited), default=None)
+        for title, key, queues in (
+                (f"in {' or '.join(f'{queue.name} (at most {q.short(queue.max_job_length)})' for queue in limited)}"
+                 f" but ran longer", 'express_long', limited),
+                (f"in {' or '.join(queue.name for queue in others)} but ran {q.duration(shortest)} or less",
+                 'regular_short', others)):
+            if shortest is None:
+                break
+            total = sum(metrics['jobs'].get(queue.name, 0) for queue in queues)
+            print(f"{title}: {len(metrics[key])} of {total} jobs")
             for row in metrics[key]:
                 print(f"  #{row['id']} {row['name']}  ran {q.short(row['ran'])} (estimated "
                       f"{q.short(row['estimate'])}{', asked --express' if row['express'] else ''})  {row['what']}")
@@ -1071,6 +1248,62 @@ def cmd_history(args) -> int:
     return 0
 
 
+def cmd_speed(args) -> int:
+    """``triforce job speed [JOB...] [--last N] [--since DURATION] [--series JOB] [--backfill]``: trainings' steps a
+    second from the queue's db alone (round40.md "Steps a second on record"): per training its shape, start, end,
+    steps, mean steps a second (and a game), its normal, IN or OUT OF BOUNDS (a running one: SLOW now or not) and
+    the jobs beside it; ``--series``: one training's samples (time, steps, rates, load, the jobs running then)."""
+    con = q.connect()
+    try:
+        if args.backfill:
+            with q.transaction(con):
+                filled = jobspeed.backfill(con, detached_dir())
+            print(f"backfilled {filled} trainings")
+            return 0
+        if args.series is not None:
+            found = q.read_jobs(con, 'id = ?', (args.series,))
+            if not found:
+                raise JobError(f"no job #{args.series}")
+            job = found[0]
+            print(f"#{job['id']} {job.get('name')} [{(job.get('speed') or {}).get('shape', 'no speed reported')}]")
+            print(f"{'time':19s} {'steps':>11s} {'steps/s':>8s} {'iteration':>9s} {'mean':>7s} {'rollout':>7s} "
+                  f"{'load':>5s} {'trainings':>9s}  beside")
+            for row in jobspeed.samples(con, job['id']):
+                print(f"{(q.iso(row['ts']) or '?')[:19]:19s} {row['steps']:11,.0f} {jobspeed.sps(row['rate']):>8s} "
+                      f"{jobspeed.sps(row['sps']):>9s} {jobspeed.sps(row['mean']):>7s} "
+                      f"{jobspeed.sps(row['rollout']):>7s} {'?' if row['load'] is None else f'{row['load']:.1f}':>5s} "
+                      f"{row['trainings']:9d}  {' '.join(f'#{i}' for i in row['others'])}")
+            return 0
+        if args.jobs:
+            jobs = [job for job in q.read_jobs(con, f"id IN ({', '.join('?' * len(args.jobs))})", tuple(args.jobs))]
+        else:
+            since = None if args.since is None else time.time() - args.since
+            jobs = q.read_jobs(con, "speed IS NOT NULL" + ('' if since is None else
+                                                           " AND (finished_ts IS NULL OR finished_ts >= ?)"),
+                               () if since is None else (since,))
+            if args.since is None or args.last is not None:
+                jobs = jobs[-(args.last or 10):]
+        for job in jobs:
+            report = job.get('speed') or {}
+            if not report:
+                print(f"#{job['id']} {job.get('name')}: no steps a second on record (not a training, or older code)")
+                continue
+            end = 'running' if job['status'] == 'running' else (q.iso(job.get('finished_ts')) or '?')[:16]
+            print(f"#{job['id']} {job.get('name')} [{report.get('shape')}] {job['status']}")
+            last = '' if report.get('gpu_mb') is None else f" (last {report['gpu_mb'] / 1024:.1f} GB)"
+            gpu = ('' if report.get('gpu_peak_mb') is None else
+                   f", GPU memory peak {report['gpu_peak_mb'] / 1024:.1f} GB{last}")
+            print(f"    {(q.iso(job.get('admitted_ts')) or '?')[:16]} to {end}, {report.get('steps') or 0:,.0f} steps"
+                  + gpu + ('' if not report.get('backfilled') else ' (backfilled from its run folder: no load average)'))
+            line = jobspeed.final_line(con, job) or ''
+            print(f"    {line.split(' speed: ', 1)[-1]}")
+            if job['status'] == 'running':
+                print(f"    now: {jobspeed.slow_line(con, job) or jobspeed.speed_line(job)}")
+    finally:
+        con.close()
+    return 0
+
+
 def cmd_top(args) -> int:
     """``triforce job top ID [--undo]``: the waiting job to the top of its own line, or back to its place
     (``jobqueue.move_to_top``); prints that line as it now stands.  A job that isn't waiting is an error naming its
@@ -1092,6 +1325,29 @@ def cmd_top(args) -> int:
     return 0
 
 
+def cmd_queues(args) -> int:
+    """``triforce job queues [--init]``: the queues in force (``jobqueue.survey``: where they come from, the ignored
+    file's warning, the load reading, each queue open or closed with why, what runs and waits; each line in the order
+    it starts, with what each job waits for); ``--init`` writes the default file first (``write_default_config``,
+    never over one that is there)."""
+    directory = q.queue_dir()
+    if args.init:
+        try:
+            print(f"wrote {q.write_default_config(directory)}: edit and save it, every waiting job reads it")
+        except FileExistsError as error:
+            raise JobError(f"{q.config_path(directory)} is there already: edit it, or move it away first") from error
+    con = q.connect(directory)
+    try:
+        now = time.time()
+        with q.transaction(con):
+            q.sweep(con, directory, now)
+            state = q.survey(con, directory, now)
+    finally:
+        con.close()
+    print('\n'.join(state.lines(now)))
+    return 0
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     head, extra = (argv[:argv.index('--')], argv[argv.index('--') + 1:]) if '--' in argv else (argv, [])
@@ -1101,13 +1357,15 @@ def main(argv=None) -> int:
             return detach(args, head, extra)
         if args.verb == 'run':
             return cmd_run(args, extra)
-        if extra and args.verb in ('setup', 'list', 'progress', 'history', 'wait', 'doctor', 'top'):
+        if extra and args.verb in ('setup', 'list', 'progress', 'history', 'wait', 'doctor', 'top', 'queues',
+                                   'speed'):
             raise JobError(f"{args.verb} takes nothing after --")
         verbs = {'golden': cmd_golden, 'build': cmd_build, 'test': cmd_test}
         if args.verb in verbs:
             return verbs[args.verb](args, extra)
         return {'setup': cmd_setup, 'list': cmd_list, 'progress': cmd_progress, 'history': cmd_history,
-                'wait': cmd_wait, 'doctor': cmd_doctor, 'top': cmd_top}[args.verb](args)
+                'wait': cmd_wait, 'doctor': cmd_doctor, 'top': cmd_top, 'queues': cmd_queues,
+                'speed': cmd_speed}[args.verb](args)
     except JobError as error:
         print(f"triforce job: error: {error}", file=sys.stderr)
         return 2

@@ -21,7 +21,9 @@ read-only ones are read-only on disk so an accident fails; missing is an error n
 is a row of the audit log (when, job, agent, entry point, what).
 
 Public operations (``entry='public'``): ``allocate_run`` / ``seal_run`` / ``resume_run`` / ``derive_run`` (the
-trainings and ``select-checkpoint --apply``), ``job_folder`` / ``file_output`` (every tool's outputs, one kept summary
+trainings and ``select-checkpoint --apply``), ``checkpoint_run`` (a numbered checkpoint of a run, open or sealed, as a
+sealed run of its own: ``triforce store checkpoint``, ``eval-batch --teacher GROUP=FAMILY/RUN@itN``), ``job_folder`` /
+``file_output`` (every tool's outputs, one kept summary
 row each), and the read side (``runs``, ``teams``, ``snapshots``, ``read_team``, ``effective_team``, ``team_view``,
 ``write_view``).  The lead's (``triforce.lead``, ``entry='lead'``): install a snapshot, set a kind's current one,
 make a team, set the current team, the import, delete, back up.
@@ -515,7 +517,10 @@ def allocate_run(family: str, name: Optional[str] = None, parent: Optional[Run] 
     """A new open run ``runs/<family>/<name>/`` (``name`` unique in the family, else a sortable new one), owned by
     this job (``$TRIFORCE_JOB_ID``) and its agent; ``parent`` (a run this one starts from), ``team`` (the effective
     team it was trained against) and ``data`` (the snapshots it read) are recorded.  Its trainer writes it, then
-    ``seal_run``."""
+    ``seal_run``.  A family or name a team spec cannot carry (``check_spec_name``) is refused."""
+    check_spec_name(family, 'family')
+    if name:
+        check_spec_name(name)
     parent_row = get_run(parent) if parent is not None else None
     caller = who()
     what = {'family': family, 'name': name, 'parent': parent and parent.identity, 'origin': origin}
@@ -645,6 +650,201 @@ def _drop_open(run: Run):
         shutil.rmtree(run.path, ignore_errors=True)
     with writing('run-drop', {'run': run.identity}, PUBLIC) as con:
         con.execute('DELETE FROM runs WHERE family = ? AND name = ? AND status = ?', (run.family, run.name, OPEN))
+
+
+# Round 41 (Check41): a numbered checkpoint of a run (``checkpoints/it<NNNNNN>/``, ``registry.snapshot_checkpoint``)
+# made a sealed run a team can play, ``<run>-it<NNNNNN>`` beside its parent, while the parent trains on or after.
+CHECKPOINT_ORIGIN = 'checkpoint'
+
+
+def checkpoint_run_name(parent: Run, iteration: int) -> Run:
+    """The sealed run a numbered checkpoint becomes: ``FAMILY/RUN-it<NNNNNN>``."""
+    return Run(parent.family, f'{parent.name}-it{int(iteration):06d}')
+
+
+def split_checkpoint(text: str) -> tuple[str, Optional[object]]:
+    """``FAMILY/RUN@it228`` (also ``@it000228``, ``@228``) -> (``FAMILY/RUN``, 228); ``@latest`` -> 'latest';
+    without such a suffix -> (text, None)."""
+    head, sep, tail = text.rpartition('@')
+    if sep and head:
+        if tail == 'latest':
+            return head, 'latest'
+        digits = tail[2:] if tail.startswith('it') else tail
+        if digits.isdigit():
+            return head, int(digits)
+    return text, None
+
+
+def numbered_checkpoints(parent: Run, sealed: bool) -> list[dict]:
+    """The numbered checkpoints of ``parent`` (``checkpoints/it<NNNNNN>/``), oldest first: ``iteration``, ``dir``,
+    ``complete`` and, complete, ``sha1``; else ``why``.  The trainer writes one in this order
+    (``registry.snapshot_checkpoint``): ``ckpt.pt`` through a temporary name and a rename, then ``version``, then
+    ``act`` holding the new ``ckpt.pt``'s SHA-1.  So a checkpoint of an open run is complete when its ``act`` names
+    its ``ckpt.pt``'s SHA-1; of a sealed run (nothing writes it) when its ``ckpt.pt`` exists."""
+    from . import registry  # pylint: disable=import-outside-toplevel
+    found = []
+    for iteration, folder in sorted((int(p.name[2:]), p) for p in (parent.path / registry.SNAPSHOTS_NAME).glob('it*')
+                                    if p.name[2:].isdigit() and p.is_dir()):
+        ckpt, act = folder / CHECKPOINT, folder / registry.ACT_NAME
+        item = {'iteration': iteration, 'dir': folder, 'complete': False}
+        if not ckpt.is_file():
+            item['why'] = f"no {CHECKPOINT} yet (the trainer renames it into place when written)"
+        elif sealed:
+            item.update(complete=True, sha1=file_sha1(ckpt))
+        elif not act.is_file():
+            item['why'] = f"no {registry.ACT_NAME} yet (the trainer writes it last)"
+        else:
+            sha1, named = file_sha1(ckpt), (act.read_text(encoding='utf-8').split() + ['', ''])[1]
+            if named == sha1:
+                item.update(complete=True, sha1=sha1)
+            else:
+                item['why'] = f"its {registry.ACT_NAME} names other weights ({named[:12] or 'none'}, {CHECKPOINT} is " \
+                              f"{sha1[:12]}): being written"
+        found.append(item)
+    return found
+
+
+def checkpoint_info(run: Run) -> Optional[dict]:
+    """What a run made by ``checkpoint_run`` records of its checkpoint (``run.json`` ``checkpoint``: parent,
+    iteration, steps, SHA-1, ...), None for any other run."""
+    path = run.path / 'run.json'
+    try:
+        return json.loads(path.read_text(encoding='utf-8')).get(CHECKPOINT_ORIGIN) if path.is_file() else None
+    except ValueError:
+        return None
+
+
+def parent_curricula(parent: Run) -> Optional[dict]:
+    """The curriculum of each task of a lab run as it reads now (``tasks/<key>/curriculum.json``: per seed state its
+    track's ``point`` and ``length``), with the iteration its ``metrics.jsonl`` last logged: a numbered checkpoint
+    keeps no curriculum of its own, so a checkpoint run made soon after its checkpoint records the closest there is.
+    None for a run without one; a file caught mid-write is left out."""
+    tasks = {}
+    for path in sorted((parent.path / 'tasks').glob('*/curriculum.json')):
+        try:
+            states = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        tasks[path.parent.name] = {state: {key: track.get(key) for key in ('point', 'length')}
+                                   for state, track in states.items() if isinstance(track, dict)}
+    if not tasks:
+        return None
+    return {'iteration': last_iteration(parent.path / 'metrics.jsonl'), 'tasks': tasks}
+
+
+def last_iteration(metrics: Path) -> Optional[int]:
+    """The iteration of the last whole line of a training's ``metrics.jsonl`` (a line is tens of KB: read back from
+    the end in a growing window), None without one."""
+    if not metrics.is_file():
+        return None
+    size, window = metrics.stat().st_size, 1 << 18
+    with open(metrics, 'rb') as file:
+        while True:
+            file.seek(max(0, size - window))
+            lines = file.read().splitlines()
+            for line in reversed(lines[1:] if window < size else lines):
+                try:
+                    return int(json.loads(line)['iteration'])
+                except (ValueError, KeyError, TypeError):
+                    continue
+            if window >= size:
+                return None
+            window *= 4
+
+
+def checkpoint_run(parent: Run, iteration, make: bool = True, entry: str = PUBLIC) -> dict:
+    """The sealed run ``FAMILY/RUN-it<NNNNNN>`` (``checkpoint_run_name``) holding ``parent``'s numbered checkpoint of
+    ``iteration`` (an int, or ``'latest'``: the newest completely written one) as its ``ckpt.pt``, made when it does
+    not exist yet (``make``; otherwise only resolved).  The parent may be open (a training writing it) or sealed, and
+    is only read: never written, never sealed.  The weights are a copy when the parent is open (a hard link would
+    share the file's modes, and sealing would make the training's own file read-only) and a hard link when it is
+    sealed (its files are read-only already).  A checkpoint still being written (``numbered_checkpoints``) is
+    refused.  The same checkpoint again is the same run (idempotent); a run of that name holding other weights is
+    refused.  Its ``run.json``: ``checkpoint`` (parent, its status, iteration, steps, SHA-1, source, ``copied`` or
+    ``linked``, act mode, the parent's curricula as they read then: ``parent_curricula``), ``parent``
+    (``lineage.identity``) and ``manifest``: the parent's, with
+    ``networks.checkpoint`` added, so ``triforce manifest diff`` names the weights.  Returns the run's identity and
+    those fields with ``exists`` (before this call) and ``made``."""
+    from . import lineage, manifest, registry  # pylint: disable=import-outside-toplevel
+    row = get_run(parent)
+    sealed = row['status'] == SEALED
+    found = numbered_checkpoints(parent, sealed)
+    folder = parent.path / registry.SNAPSHOTS_NAME
+    listed = ', '.join(f"{c['iteration']}{'' if c['complete'] else ' (being written)'}" for c in found) or 'none'
+    if iteration == 'latest':
+        complete = [c for c in found if c['complete']]
+        if not complete:
+            raise MissingError(f"run {parent.identity} has no completely written numbered checkpoint in {folder} "
+                               f"(found: {listed})")
+        chosen = complete[-1]
+    else:
+        chosen = next((c for c in found if c['iteration'] == int(iteration)), None)
+        if chosen is None:
+            raise MissingError(f"run {parent.identity} has no numbered checkpoint of iteration {int(iteration)} "
+                               f"({folder / f'it{int(iteration):06d}'}; found: {listed})")
+        if not chosen['complete']:
+            raise StoreError(f"{chosen['dir']} is still being written ({chosen['why']}); try again in a minute")
+    run = checkpoint_run_name(parent, chosen['iteration'])
+    source = chosen['dir'] / CHECKPOINT
+    out = {'run': run.identity, 'parent': parent.identity, 'parent_status': row['status'],
+           'iteration': chosen['iteration'], 'checkpoint_sha1': chosen['sha1'], 'source': _relative(source),
+           'weights': 'linked' if sealed else 'copied'}
+
+    def existing() -> Optional[dict]:
+        have = run_row(run)
+        if have is None:
+            return None
+        if have['status'] != SEALED or have['origin'] != CHECKPOINT_ORIGIN or have['parent'] != parent.identity \
+                or have['sha1'] != chosen['sha1']:
+            raise StoreError(f"run {run.identity} exists ({have['status']}, origin {have['origin']}, parent "
+                             f"{have['parent']}, sha1 {(have['sha1'] or '-')[:12]}) and is not {source} (sha1 "
+                             f"{chosen['sha1'][:12]}): a run is never written twice")
+        return {**out, **(checkpoint_info(run) or {}), 'run': run.identity, 'exists': True, 'made': False}
+
+    done = existing()
+    if done is not None or not make:
+        return done or {**out, 'exists': False, 'made': False}
+    try:
+        allocate_run(run.family, run.name, parent=parent, origin=CHECKPOINT_ORIGIN, entry=entry)
+    except StoreError:
+        done = existing()       # made meanwhile by another process: the same run
+        if done is None:
+            raise
+        return done
+    try:
+        link_tree(source, run.path / CHECKPOINT, link=sealed)
+        out['weights'] = 'linked' if (run.path / CHECKPOINT).stat().st_ino == source.stat().st_ino else 'copied'
+        sha1 = file_sha1(run.path / CHECKPOINT)
+        if sha1 != chosen['sha1']:
+            raise StoreError(f"{source} changed while it was read (sha1 {chosen['sha1'][:12]} -> {sha1[:12]})")
+        stamp = chosen['dir'] / registry.VERSION_NAME
+        if stamp.is_file():
+            (run.path / registry.VERSION_NAME).write_text(stamp.read_text(encoding='utf-8'), encoding='utf-8')
+        saved = registry.load_checkpoint(run.path / CHECKPOINT, check_schema=False)
+        if saved.get('iterations') is not None and int(saved['iterations']) != chosen['iteration']:
+            raise StoreError(f"{source} holds iteration {saved['iterations']}, not {chosen['iteration']}")
+        act = registry.act_mode(source)
+        try:
+            parent_manifest = manifest.read(parent.path)
+        except ValueError:
+            parent_manifest = {'schema': 0, 'unknown': ['the parent run records no manifest']}
+        info = {**out, 'steps': saved.get('steps'), 'act': act, 'when': time.time(),
+                'curriculum': parent_curricula(parent)}
+        info.pop('run')
+        recorded = {**parent_manifest, 'networks': {**(parent_manifest.get('networks') or {}), CHECKPOINT_ORIGIN: {
+            key: info[key] for key in ('parent', 'iteration', 'steps', 'checkpoint_sha1')}}}
+        (run.path / 'run.json').write_text(json.dumps({
+            CHECKPOINT_ORIGIN: info, 'parent': lineage.identity(saved, run.path / CHECKPOINT),
+            'manifest': recorded}, indent=2, default=str) + '\n', encoding='utf-8')
+        seal_run(run, act=act, entry=entry)
+    except BaseException:
+        if sealed:      # the link is the sealed parent's own file: never left writable through this run
+            run.path.chmod(0o755)
+            (run.path / CHECKPOINT).unlink(missing_ok=True)
+            source.chmod(0o444)
+        _drop_open(run)
+        raise
+    return {**out, **info, 'run': run.identity, 'exists': False, 'made': True}
 
 
 def install_run(run: Run, source: Path, act: str, exclude: Iterable[str] = (), origin: str = 'import',
@@ -790,6 +990,7 @@ def _hit_head(ckpt: Path) -> bool:
 def slot_of(run: Run, act: Optional[str] = None, hit_head: Optional[bool] = None) -> dict:
     """A team slot playing sealed ``run``: its identity, checkpoint SHA-1, act mode (``act``, else the run's
     default) and whether its network has a hit head."""
+    check_spec_name(run.identity)
     row = get_run(run)
     if row['status'] != SEALED:
         raise StoreError(f"run {run.identity} is open: only a sealed run plays in a team")
@@ -862,35 +1063,91 @@ def set_current_team(name: str, entry: str = LEAD) -> dict:
     return team
 
 
+# Round 40 (the fresh generation): one run in every slot of a teacher's families, ``+@GROUP=FAMILY/RUN``.  ``@`` cannot
+# start a slot (a slot starts with its family), so a group never collides with a family's name.
+GROUP_SLOT = '@'
+SPEC_SEPARATOR = '+'
+
+
+def groups() -> dict[str, tuple[str, tuple]]:
+    """Teacher name -> (route, member families), from the generation's groups file (``triforce/groups.yaml``,
+    ``triforce.lab.groups.load``)."""
+    from .lab import groups as lab_groups  # pylint: disable=import-outside-toplevel
+    return {name: (group.route, tuple(group.families)) for name, group in lab_groups.load().items()}
+
+
+def group_slots(name: str) -> list[str]:
+    """Every slot a teacher's run plays: ``family@route`` and ``family@route:late`` of each member family, so it plays
+    every step of its families on its route (before the route's ``own_models_until`` and after it: a late slot the
+    base lacks is added, since the bare slot it would otherwise fall back to also plays ``d2first``), and the bare
+    slot (``d2first``, today's team) stays the base's."""
+    known = groups()
+    if name not in known:
+        raise StoreError(f"no group {name!r} (groups: {', '.join(sorted(known))})")
+    route, families = known[name]
+    return [slot_key(family, route, late) for family in families for late in (False, True)]
+
+
+def check_spec_name(name: str, what: str = 'run'):
+    """A family, run or team name a team spec can carry: StoreError for one holding ``+`` (the spec splits on it)."""
+    if SPEC_SEPARATOR in name:
+        raise StoreError(f"{what} {name!r} holds {SPEC_SEPARATOR!r}, on which a team spec splits (--team "
+                         f"NAME+SLOT=FAMILY/RUN): no spec could name it; choose a name without it")
+
+
+def apply_override(slots: dict, key: str, value: str) -> list[str]:
+    """Sets ``slots[key]`` to sealed run ``value`` (``RUN`` alone: of the slot's family), or for ``@GROUP`` every
+    slot of ``group_slots(GROUP)`` to ``FAMILY/RUN``; returns the slot keys set."""
+    if key.startswith(GROUP_SLOT):
+        if '/' not in value:
+            raise StoreError(f"{key}={value}: a group's run is FAMILY/RUN (a group has no family of its own)")
+        keys, slot = group_slots(key[len(GROUP_SLOT):]), slot_of(parse_run(value))
+    else:
+        keys, slot = [key], slot_of(parse_run(value, split_slot(key)[0]))
+    for each in keys:
+        slots[each] = dict(slot)
+    return keys
+
+
 def parse_team_spec(spec: str) -> tuple[str, list[tuple[str, str]]]:
-    """``NAME[+SLOT=RUN]...`` (``2.0.0.13+zol@d3first=r40-x-s401+darknut=darknut/r41-y``) -> (NAME, [(slot,
-    run)]); NAME ``current`` is the team of record."""
-    base, *rest = spec.split('+')
+    """``NAME[+SLOT=RUN]...`` (``2.0.0.13+zol@d3first=r40-x-s401+darknut=darknut/r41-y``; ``+@GROUP=FAMILY/RUN``: the
+    run in every slot of a group's families, ``group_slots``) -> (NAME, [(slot or @GROUP, run)]); NAME ``current`` is
+    the team of record."""
+    base, *rest = spec.split(SPEC_SEPARATOR)
     overrides = []
     for part in rest:
         key, sep, value = part.partition('=')
         if not sep or not key or not value:
-            raise StoreError(f"--team {spec}: each override is +SLOT=RUN (SLOT: family, family@route or "
-                             f"family@route:late; RUN: RUN or FAMILY/RUN), not {part!r}")
-        split_slot(key)
+            raise StoreError(f"--team {spec}: each override is +SLOT=RUN (SLOT: family, family@route, "
+                             f"family@route:late or @GROUP; RUN: RUN or FAMILY/RUN; a name holding "
+                             f"{SPEC_SEPARATOR!r} cannot be written in a spec), not {part!r}")
+        if key.startswith(GROUP_SLOT):
+            group_slots(key[len(GROUP_SLOT):])
+        else:
+            split_slot(key)
         overrides.append((key, value))
     return base or paths.CURRENT, overrides
 
 
 def effective_team(spec: str) -> dict:
-    """The team ``spec`` names (``parse_team_spec``) with its overrides applied: ``{'name': spec, 'base', 'base_sha256',
-    'overrides', 'sha256', 'slots'}``.  An override's run is a sealed store run (``RUN`` alone: of the slot's family).
-    This dict is what a run, a chain and an evaluation record as the team they played."""
+    """The team ``spec`` names (``parse_team_spec``) with its overrides applied in order (a later one wins):
+    ``{'name': spec, 'base', 'base_sha256', 'overrides', 'groups', 'sha256', 'slots'}``; ``overrides`` holds every slot
+    set (a group's expanded), ``groups`` each group's run.  An override's run is a sealed store run (``RUN`` alone: of
+    the slot's family).  This dict is what a run, a chain and an evaluation record as the team they played."""
     base_name, overrides = parse_team_spec(spec)
     base = read_team(base_name)
     slots = {key: dict(slot) for key, slot in base['slots'].items()}
+    changed, named, group_runs = [], [], {}
     for key, value in overrides:
-        family, _, _ = split_slot(key)
-        slots[key] = slot_of(parse_run(value, family))
-    name = base['name'] + ''.join(f'+{key}={slots[key]["run"]}' for key, _ in overrides)
-    return {'name': name, 'base': base['name'], 'base_sha256': base['sha256'],
-            'overrides': {key: slots[key]['run'] for key, _ in overrides}, 'sha256': _team_sha256(slots),
-            'slots': slots}
+        keys = apply_override(slots, key, value)
+        changed = [k for k in changed if k not in keys] + keys
+        run = slots[keys[0]]['run']
+        named.append(f'+{key}={run}')
+        if key.startswith(GROUP_SLOT):
+            group_runs[key[len(GROUP_SLOT):]] = run
+    return {'name': base['name'] + ''.join(named), 'base': base['name'], 'base_sha256': base['sha256'],
+            'overrides': {key: slots[key]['run'] for key in changed}, 'groups': group_runs,
+            'sha256': _team_sha256(slots), 'slots': slots}
 
 
 def team_record(team: dict) -> dict:
