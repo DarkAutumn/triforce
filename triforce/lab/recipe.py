@@ -26,6 +26,7 @@ term, sampling), ``arguments``, ``seeds``, ``job``."""
 
 import hashlib
 import json
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -160,6 +161,42 @@ def check_demos(network, families, files):
                       "with --no-task-demos\n  " + '\n  '.join(problems))
 
 
+def switched_off_recordings(network, recorded, sources=None, keys=None) -> list[str]:
+    """The recorded sources of a distillation cache (``cache.json``'s ``recorded``; only those of ``sources`` and
+    ``keys`` when given) whose observation switch was off for a block ``network`` reads, as ``<data>/<key>/<source>
+    obs.<switch>``: their rows hold that block as zeros."""
+    reads = network_reads(network)
+    problems = []
+    for entry in recorded:
+        if (sources and entry['source'] not in sources) or (keys is not None and entry['key'] not in keys):
+            continue
+        for switch, switched in SWITCH_KEYS.items():
+            if any(k in reads for k in switched) and not (entry.get('obs') or {}).get(switch):
+                problems.append(f"{entry['data']}/{entry['key']}/{entry['source']} obs.{switch}")
+    return problems
+
+
+def check_rehearsal(network, cache, keys):
+    """``--rehearse CACHE`` for ``keys``: the cache holds every block the network reads, and none of those keys' rows
+    was recorded with the switch of a block it reads off (``switched_off_recordings``; a cache that records no
+    switches, ``recorded``, cannot say, so it is refused for a network that reads a switched block)."""
+    meta = json.loads((Path(cache) / 'cache.json').read_text(encoding='utf-8'))
+    reads = network_reads(network)
+    held = {f[len('obs/'):] for f in meta.get('fields', []) if f.startswith('obs/')}
+    missing = sorted(reads - held)
+    switched = sorted(k for keys_ in SWITCH_KEYS.values() for k in keys_ if k in reads)
+    if missing:
+        problems = [f"no {', '.join(missing)}"]
+    elif switched and 'recorded' not in meta:
+        problems = [f"no 'recorded' (the sources' observation switches): the network reads {', '.join(switched)}"]
+    else:
+        problems = switched_off_recordings(network, meta.get('recorded', []), keys=set(keys))
+    if problems:
+        raise Refused(f"--rehearse {cache}: rows the network would be pulled toward on inputs it reads as zeros "
+                      "(record those sources with the switch on and build the cache again, or rehearse other keys "
+                      "with --rehearse-keys)\n  " + '\n  '.join(problems))
+
+
 def create_network(arch: str, arch_config: Optional[dict] = None, families=None):
     """A fresh network of ``arch`` (``nets``) with ``arch_config`` on today's observation layout; with ``families``
     (``lab.collect.parse_families``) the tasks' switches are checked against it first (``check_obs_agree``,
@@ -179,6 +216,10 @@ def widen_loaded(network, arch: str, arch_config: Optional[dict] = None):
     tokens = (arch_config or {}).get('tokens')
     if tokens is None or arch != 'hitnet' or nets.arch_of(network.config.to_dict()) != 'hitnet':
         return network, []
+    dropped = [g for g in network.config['tokens'] if g not in tokens]
+    if dropped:
+        raise Refused(f"--load: the network reads the token group(s) {', '.join(dropped)}, which --arch-config tokens "
+                      f"{list(tokens)} leaves out: a loaded network keeps every group it reads (name them in tokens)")
     added = [g for g in tokens if g not in network.config['tokens']]
     if not added:
         return network, []

@@ -215,10 +215,14 @@ def run_bench(networks: dict[str, str], manifest: dict, parallel: int, states_di
               log=print, progress=None) -> dict:
     """Plays every manifest entry whose key ``networks`` names (key -> checkpoint), one row per entry (its
     ``name``, else its key), each on the config ``network_task`` gives its network; ``progress`` (an
-    ``events.JobProgress``) hears the episodes played and their success after each entry."""
+    ``events.JobProgress``) hears the episodes played and their success after each entry.  An entry that would play
+    exactly what an earlier one played (the same network, config and states: a network reading the switched blocks
+    plays a family's bare key and ``KEY@route`` on its route slot's one config) is played once, under the earlier
+    row, and said: two copies would count its episodes twice in ``total``."""
     rows, total_seconds, decisions = {}, 0.0, 0
     route = manifest_route(manifest)
     reads: dict[str, dict] = {}
+    seen: dict[tuple, str] = {}
     for entry in manifest['entries']:
         key = entry['key']
         if key not in networks:
@@ -228,6 +232,11 @@ def run_bench(networks: dict[str, str], manifest: dict, parallel: int, states_di
         if checkpoint not in reads:
             reads[checkpoint] = switched_reads(registry.load_model(checkpoint)[0])
         config, directory = network_task(key, entry, checkpoint, route, states_dir, reads[checkpoint])
+        same = (str(checkpoint), directory, json.dumps(config.to_dict(), sort_keys=True, default=str))
+        if same in seen:
+            log(f"[bench] {label}: the same network, config and states as {seen[same]}: played once, as {seen[same]}")
+            continue
+        seen[same] = label
         began = time.time()
         result = evaluate_specialist(config, checkpoint, episodes_per_state=manifest['episodes'],
                                      parallel=parallel, seed=manifest['seed'], act=act or manifest['act'],

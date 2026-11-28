@@ -19,7 +19,7 @@ from triforce.metrics import MetricsLogger
 from triforce.specialist import load_specialist
 
 from .conftest import lab_start_task as start_task
-from .networks import native_spec
+from .networks import native_spec, random_network
 
 
 def _common(models, *families) -> list[str]:
@@ -271,3 +271,106 @@ def test_an_interrupted_store_run_stays_open_and_resumes_then_seals(shared, tmp_
     out = train.main([*argv, '--resume', 'gen/r1'])
     assert store.get_run(run)['status'] == store.SEALED
     assert json.loads((out / 'train_summary.json').read_text())['iterations'] == 3
+
+
+def test_a_store_run_loaded_from_a_store_run_records_its_parent_and_the_files_hash(shared, tmp_path):
+    """``lab.train --team T --load NAME/RUN`` (the PPO arms from ``gen1-one/c1-768``): the new store run's parent is
+    the loaded run, its ``parent_sha1`` the hash of the file loaded (FableTraining: no parent was recorded)."""
+    teacher = store.allocate_run('ow-start', 't')
+    registry.save_checkpoint('ow-start', 't', random_network(3), root=paths.runs_dir())
+    sealed = store.seal_run(teacher)
+    store.create_team('t1', {'ow-start': store.slot_of(teacher)}, 'test')
+    train.main(['--name', 'gen', '--run-id', 'r2', '--team', 't1', '--families', f'ow-start={start_task()}',
+                '--parallel', '1', '--steps-per-update', '32', '--device', 'cpu', '--all-routes', '--no-curriculum',
+                '--seed', '5', '--iterations', '1', '--load', 'ow-start/t'])
+    row = store.get_run(store.Run('gen', 'r2'))
+    assert row['parent'] == 'ow-start/t' and row['parent_sha1'] == sealed['sha1']
+
+
+def test_a_resume_crossing_the_hold_keeps_the_schedule_and_records_what_except_changed(tmp_path, monkeypatch):
+    """A run stopped at iteration 2 of 4 (hold 1, fade 2, floor 0.25) and resumed with ``--except teacher_floor
+    --teacher-floor 0.5``: the first resumed update uses ``teacher_coeff(args, 3)`` of the resumed flags, and the
+    resume entry of ``run.json`` records the changed settings (``changed``, ``except``) and the rehearsal seeds."""
+    registry.save_checkpoint('ow-start', 'teach-a', random_network(1), root=tmp_path)
+    registry.promote('ow-start', 'teach-a', tmp_path)
+    extra = ['--teacher-coeff', '1.0', '--teacher-hold', '1', '--teacher-fade', '2', '--save-every', '1']
+    with monkeypatch.context() as patch:
+        _stop_at(patch, 2)
+        stopped = _run(tmp_path, 'h1', *extra, '--teacher-floor', '0.25', seed='9', iterations='4')
+    assert registry.load_checkpoint(stopped)['iterations'] == 2
+    with pytest.raises(recipe.Refused, match='floor'):
+        _run(tmp_path, 'h1', *extra, '--teacher-floor', '0.5', '--resume', 'gen/h1', seed='9', iterations='4')
+    resumed = _run(tmp_path, 'h1', *extra, '--teacher-floor', '0.5', '--resume', 'gen/h1', '--except',
+                   'teacher_floor,floor', iterations='4', seed='9')
+    lines = [json.loads(line) for line in (resumed / 'metrics.jsonl').read_text().splitlines()]
+    coeffs = {line['iteration']: line.get('metrics', line)['charts/teacher_coeff'] for line in lines}
+    now = train.parse_args(['--name', 'x', '--families', 'zol', *extra, '--teacher-floor', '0.5'])
+    assert coeffs == {1: 1.0, 2: 0.5, 3: train.teacher_coeff(now, 3), 4: train.teacher_coeff(now, 4)} == {
+        1: 1.0, 2: 0.5, 3: 0.5, 4: 0.5}
+    entry, = json.loads((resumed / 'run.json').read_text())['resumes']
+    changed = {c['path']: (c['was'], c['now']) for c in entry['changed']}
+    assert changed['training.teacher.floor'] == (0.25, 0.5) and changed['arguments.teacher_floor'] == (0.25, 0.5)
+    assert entry['except'] == ['teacher_floor', 'floor'] and entry['rehearse_seeds'] is None
+
+
+def test_a_rehearsal_of_rows_recorded_with_a_switch_off_is_refused(tmp_path):
+    """``--rehearse``: a cache key recorded with a switch off whose block the network reads is refused (its rows
+    hold the block as zeros); the keys rehearsed are the ones checked; a cache without ``recorded`` is refused for a
+    network reading a switched block, fine for one that reads none."""
+    cache = tmp_path / 'cache'
+    cache.mkdir()
+    fields = [f'obs/{k}' for k in native_spec() if k != 'action_mask'] + ['action_mask', 'teacher_joint']
+    recorded = [{'data': 'd', 'key': 'zol@d3first', 'source': 'resets', 'obs': {'threat': True, 'chase': True}},
+                {'data': 'd', 'key': 'goriya@d3first', 'source': 'resets', 'obs': {}}]
+    (cache / 'cache.json').write_text(json.dumps({'keys': ['goriya@d3first', 'zol@d3first'], 'fields': fields,
+                                                  'recorded': recorded}))
+    network = recipe.create_network('hitnet', {'tokens': ['type', 'features', 'rel', 'threat', 'chase']})
+    with pytest.raises(recipe.Refused, match=r'd/goriya@d3first/resets obs\.threat'):
+        recipe.check_rehearsal(network, cache, ['goriya@d3first', 'zol@d3first'])
+    recipe.check_rehearsal(network, cache, ['zol@d3first'])
+    (cache / 'cache.json').write_text(json.dumps({'keys': ['zol@d3first'], 'fields': fields}))
+    with pytest.raises(recipe.Refused, match="no 'recorded'"):
+        recipe.check_rehearsal(network, cache, ['zol@d3first'])
+    recipe.check_rehearsal(recipe.create_network('zelda', {}), cache, ['zol@d3first'])
+    (cache / 'cache.json').write_text(json.dumps({'keys': ['zol@d3first'], 'fields': fields[1:],
+                                                  'recorded': recorded}))
+    with pytest.raises(recipe.Refused, match=f"no {fields[0][4:]}"):
+        recipe.check_rehearsal(network, cache, ['zol@d3first'])
+
+
+def test_lab_train_refuses_a_rehearsal_cache_recorded_with_its_students_switch_off(tmp_path):
+    """The reviewer's case end to end: a shooter-reading hitnet on a shooter task, ``--rehearse`` a cache whose source
+    recorded no switches on: refused before anything is made (it trained, pulled toward zeros)."""
+    task = _task(tmp_path, 'shooter', obs={'shooter': True})
+    cache = tmp_path / 'cache'
+    cache.mkdir()
+    fields = [f'obs/{k}' for k in native_spec() if k != 'action_mask'] + ['action_mask', 'teacher_joint']
+    (cache / 'cache.json').write_text(json.dumps({'keys': ['zol@d3first'], 'fields': fields, 'recorded': [
+        {'data': 'd', 'key': 'zol@d3first', 'source': 'resets', 'obs': {}}]}))
+    small = {'d_model': 16, 'layers': 1, 'link_out': 16, 'hidden_dim': 32, 'depth': 1, 'hit_dim': 16, 'hit_depth': 1}
+    with pytest.raises(recipe.Refused, match=r'zol@d3first/resets obs\.shooter'):
+        train.main(['--name', 'reh', '--run-id', 'r1', '--families', f'ow-start={task}', '--parallel', '1',
+                    '--steps-per-update', '32', '--device', 'cpu', '--models-dir', str(tmp_path / 'models'),
+                    '--all-routes', '--iterations', '1', '--arch', 'hitnet', '--arch-config',
+                    json.dumps({**small, 'tokens': ['type', 'features', 'shooter']}), '--rehearse', str(cache)])
+    assert not (tmp_path / 'models' / 'reh').exists()
+
+
+def test_the_darknut_teacher_refuses_its_task_demos_recorded_before_the_shooter_block():
+    """e093604c (``obs.shooter`` in every generation task, ``shooter`` in every teacher's tokens): ``--group darknut``
+    as recorded is refused by ``check_demos``, its task's ``demos:`` files holding no ``entity_shooter``; re-running
+    that stage-1 teacher needs them recorded again, or ``--no-task-demos`` (round40.md, Stage52), which drops the
+    cloning term."""
+    from triforce.inputs import MissingInput, task_demos
+    from .conftest import REPO_STATES_DIR
+    group = groups.get('darknut')
+    families = parse_families(list(group.members), 1, {}, group.route, curriculum=False,
+                              states_dir=str(REPO_STATES_DIR))
+    try:
+        files = [str(path) for path in task_demos(families[0].config)[0]]
+    except MissingInput as error:
+        pytest.skip(f"the demos data is not here: {error}")
+    assert files
+    network = recipe.create_network(group.network['arch'], group.network['arch_config'])
+    with pytest.raises(recipe.Refused, match='no entity_shooter'):
+        recipe.check_demos(network, families, files)

@@ -88,6 +88,25 @@ def test_a_bench_run_and_its_paired_comparison(states_dir, tmp_path, logs_dir):
     assert '| missing |' in bench.format_compare(against_old)
 
 
+def test_an_entry_playing_what_an_earlier_one_played_is_played_once(states_dir, tmp_path):
+    """A family's bare key and ``KEY@route`` played by one network on one config and the same states (a generation
+    network on its route slot's config; FableTraining): one row, its episodes counted once in ``total``, and said; a
+    different network for the second key plays it."""
+    manifest = {'format': 1, 'act': registry.DEFAULT_ACT, 'episodes': 2, 'seed': 7, 'clips': 'on',
+                'entries': [{'key': key, 'family': 'ow-start', 'source': 'seed', 'states': ['start']}
+                            for key in ('ow-start', 'ow-start@d3first')]}
+    paths = [str(registry.save_checkpoint('ow-start', f'n{seed}', random_network(seed), root=tmp_path))
+             for seed in (1, 2)]
+    said = []
+    once = bench.run_bench({'ow-start': paths[0], 'ow-start@d3first': paths[0]}, manifest, 2, states_dir=states_dir,
+                           log=said.append)
+    assert list(once['keys']) == ['ow-start'] and once['total']['episodes'] == 2
+    assert any('ow-start@d3first: the same network, config and states as ow-start' in line for line in said)
+    both = bench.run_bench({'ow-start': paths[0], 'ow-start@d3first': paths[1]}, manifest, 2, states_dir=states_dir,
+                           log=lambda _: None)
+    assert list(both['keys']) == ['ow-start', 'ow-start@d3first'] and both['total']['episodes'] == 4
+
+
 def test_bench_speed_times_a_network_on_the_rust_actor_and_served_by_torch(states_dir, tmp_path, logs_dir):
     """``python -m triforce.lab.bench speed`` end to end on a small network, the Rust actor and the CPU server (it
     crashed on r40-int at affde0e6: ``_play_policy`` passed ``evaluate._play`` an argument it no longer takes)."""

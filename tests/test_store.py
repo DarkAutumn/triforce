@@ -123,9 +123,10 @@ def test_teams_overrides_and_views(shared):
         (view / 'zol' / 'r3' / 'eval.json').write_text('{}')
 
 
-def test_a_group_puts_one_run_in_every_slot_of_its_families_on_its_route(shared):
+def test_a_group_puts_one_run_in_every_slot_of_its_families_on_its_route(shared, capsys):
     """``+@GROUP=FAMILY/RUN`` (round 40): every member family's route slot and late slot (added where the base has
-    none), the bare slots (``d2first``) and a family in no group left as the base has them."""
+    none), the bare slots (``d2first``) and a family in no group left as the base has them; the slots a group filled
+    are said (stderr: they are this checkout's groups file's)."""
     old, late, melee = _sealed('gibdo', 'r1'), _sealed('gibdo', 'r2'), _sealed('d1-melee', 'r1')
     zol, teacher = _sealed('zol', 'r1'), _sealed('walkers', 'r9')
     base = {'gibdo': store.slot_of(old), 'gibdo@d3first': store.slot_of(old),
@@ -139,6 +140,9 @@ def test_a_group_puts_one_run_in_every_slot_of_its_families_on_its_route(shared)
     assert team['name'] == 't1+@walkers=walkers/r9' and team['groups'] == {'walkers': 'walkers/r9'}
     expected = {f'{family}@d3first{late}' for family in walkers for late in ('', ':late')}
     assert set(team['overrides']) == expected and set(team['overrides'].values()) == {'walkers/r9'}
+    said = capsys.readouterr().err
+    assert f"@walkers=walkers/r9 fills {len(expected)} slots" in said
+    assert all(slot in said for slot in expected)
     assert team['slots']['gibdo@d3first:late']['run'] == 'walkers/r9'         # the base's late slot replaced
     assert team['slots']['zol@d3first:late']['run'] == 'walkers/r9'           # one added where the base had none
     assert (team['slots']['gibdo']['run'], team['slots']['zol']['run']) == ('gibdo/r1', 'zol/r1')

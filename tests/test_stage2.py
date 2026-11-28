@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import torch
 
-from triforce import nets, paths, registry, store
+from triforce import manifest, nets, paths, registry, store
 from triforce.lab import groups
 from triforce.lab.recipe import create_network
 from triforce.observation import observation_space
@@ -189,12 +189,102 @@ def test_imitation_files_its_run_in_the_store_sealed_with_its_parent_and_data(di
     data, = json.loads(first['data'])
     assert data['cache'] == str((tmp_path / 'cache').resolve()) and data['teachers'] == ['gen1-walkers/s1']
     assert data['from'] == [str((tmp_path / 'data').resolve())] and data['rows'] == 2 * 512
-    assert (Path(first['path']) / 'distill.json').is_file()
+    assert data['cache_json_sha256'] == manifest.file_sha256(tmp_path / 'cache' / 'cache.json')
+    assert (data['train_rows'], data['sources'], data['fraction']) == (512, None, 1.0)
+    assert json.loads((Path(first['path']) / 'distill.json').read_text())['status'] == 'completed'
     assert first['sha1'] == registry.checkpoint_sha1(Path(first['path']) / 'ckpt.pt')
     distill.train(_args(tmp_path / 'cache', name='gen1-one', run_id='c1', init='gen1-one/im', epochs=1))
     assert store.get_run(store.Run('gen1-one', 'c1'))['parent'] == 'gen1-one/im'
     with pytest.raises(store.StoreError, match='gen1-one/im exists in the store'):
         distill.train(_args(tmp_path / 'cache', name='gen1-one', run_id='im', epochs=1))
+
+
+def test_a_cache_built_from_relative_paths_records_them_resolved(distill, tmp_path, monkeypatch):
+    """``from``: the data dirs as the cache's build resolved them (a train from another worktree resolved them
+    against its own cwd, naming folders that never existed)."""
+    _recording(tmp_path / 'data', 'zol@d3first', 1, 2, True, 1)
+    monkeypatch.chdir(tmp_path)
+    distill.build_cache(['data'], tmp_path / 'cache')
+    assert json.loads((tmp_path / 'cache' / 'cache.json').read_text())['from'] == [str((tmp_path / 'data').resolve())]
+
+
+def test_imitation_from_a_numbered_checkpoint_records_that_files_hash_and_only_the_sources_trained(
+        distill, shared, tmp_path):
+    """``--init RUN/checkpoints/itNNNNNN``: the store's parent is the run and its ``parent_sha1`` the file loaded,
+    not the run's sealed final; with ``--sources`` the provenance lists only those sources' teachers."""
+    _recording(tmp_path / 'data', 'zol@d3first', 1, 2, True, 1)
+    meta = tmp_path / 'data' / 'zol@d3first' / 'resets' / 'meta.json'
+    meta.write_text(json.dumps({**json.loads(meta.read_text()), 'teacher': 'gen1-walkers/s1'}))
+    distill.build_cache([str(tmp_path / 'data')], tmp_path / 'cache')
+    parent = store.allocate_run('gen1-one', 'p')
+    network = create_network('hitnet', SMALL)
+    registry.save_checkpoint('gen1-one', 'p', network, iterations=1, root=paths.runs_dir())
+    numbered = registry.snapshot_checkpoint(parent.path, 1) / registry.CHECKPOINT_NAME
+    with torch.no_grad():
+        next(network.parameters()).add_(1.0)
+    registry.save_checkpoint('gen1-one', 'p', network, iterations=2, root=paths.runs_dir())
+    sealed = store.seal_run(parent)
+    assert sealed['sha1'] != registry.checkpoint_sha1(numbered)
+    distill.train(_args(tmp_path / 'cache', name='gen1-one', run_id='c1', init=str(numbered), epochs=1))
+    row = store.get_run(store.Run('gen1-one', 'c1'))
+    assert row['parent'] == 'gen1-one/p' and row['parent_sha1'] == registry.checkpoint_sha1(numbered)
+    distill.train(_args(tmp_path / 'cache', name='gen1-one', run_id='c2', epochs=1, sources=['entries', 'resets']))
+    assert json.loads(store.get_run(store.Run('gen1-one', 'c2'))['data'])[0]['teachers'] == ['gen1-walkers/s1']
+    with pytest.raises(SystemExit, match='make no batch'):
+        distill.train(_args(tmp_path / 'cache', name='gen1-one', run_id='c3', epochs=1, sources=['entries']))
+    assert store.run_row(store.Run('gen1-one', 'c3')) is None          # refused before the store had it
+
+
+def test_a_run_whose_rows_make_no_batch_is_refused_before_the_store_has_it(distill, shared, tmp_path):
+    """Fewer train rows than ``--batch`` (a small ``--fraction``, a narrow ``--sources``): no step would train, and the
+    run sealed an untrained network as a distill run; refused before it is allocated."""
+    _recording(tmp_path / 'data', 'zol@d3first', 1, 2, True, 1)
+    distill.build_cache([str(tmp_path / 'data')], tmp_path / 'cache')
+    with pytest.raises(SystemExit, match='512 train rows make no batch of --batch 1024'):
+        distill.train(_args(tmp_path / 'cache', name='gen1-one', run_id='few', epochs=1, batch=1024))
+    assert store.run_row(store.Run('gen1-one', 'few')) is None
+
+
+@pytest.mark.parametrize('stop_at', [1, 2])
+def test_a_stopped_imitation_is_sealed_as_its_last_epoch_left_it_or_removed(distill, shared, tmp_path, monkeypatch,
+                                                                            stop_at):
+    """SIGTERM (the queue's ``--timeout``) during epoch ``stop_at`` of 3: after a finished epoch the run is sealed
+    with that epoch's network, ``distill.json`` saying ``stopped`` and the epochs trained; before any, the open run
+    is removed and the same command starts it again (it was stranded open, its run id taken)."""
+    _recording(tmp_path / 'data', 'zol@d3first', 1, 2, True, 1)
+    distill.build_cache([str(tmp_path / 'data')], tmp_path / 'cache')
+    evaluate, calls = distill.evaluate, []
+
+    def stopping(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == stop_at:
+            raise KeyboardInterrupt('signal 15')
+        return evaluate(*args, **kwargs)
+    monkeypatch.setattr(distill, 'evaluate', stopping)
+    with pytest.raises(KeyboardInterrupt):
+        distill.train(_args(tmp_path / 'cache', name='gen1-one', run_id='cut', epochs=3))
+    run = store.Run('gen1-one', 'cut')
+    if stop_at == 1:
+        assert store.run_row(run) is None and not run.path.exists()
+        monkeypatch.setattr(distill, 'evaluate', evaluate)
+        distill.train(_args(tmp_path / 'cache', name='gen1-one', run_id='cut', epochs=1))
+        assert store.get_run(run)['status'] == store.SEALED
+        return
+    row = store.get_run(run)
+    assert row['status'] == store.SEALED and row['sha1'] == registry.checkpoint_sha1(run.path / 'ckpt.pt')
+    record = json.loads((run.path / 'distill.json').read_text())
+    assert record['status'] == 'stopped' and [h['epoch'] for h in record['history']] == [1]
+    assert record['stopped'] == {'epochs': 1, 'of': 3, 'error': 'KeyboardInterrupt: signal 15'}
+    assert registry.load_checkpoint(run.path)['iterations'] == 1
+
+
+def test_a_named_team_sends_the_run_to_the_store_beside_a_models_folder(distill, shared, tmp_path, monkeypatch):
+    """``$TRIFORCE_TEAM`` makes ``registry.models_root`` a read-only team view even where ``<repo>/models`` exists:
+    the run is then the store's (``registry.team_in_use``), never written into the view."""
+    monkeypatch.setattr(paths, 'legacy_models_dir', lambda: tmp_path)          # a models folder exists
+    assert not distill.plays_store()
+    monkeypatch.setattr(registry, 'team_in_use', lambda root=None: {'name': 't'})
+    assert distill.plays_store()
 
 
 def test_one_network_in_every_slot_of_the_generation():

@@ -27,11 +27,15 @@ key on the held-out rows (``distill.json`` in the run): KL, top-1 agreement of t
 it has a choice (kind; direction and duration given the teacher's kind), the value's squared error and, per
 auxiliary output, its loss and (``hit`` targets) precision = recall on the actions taken and on every judged
 candidate (``auxiliary.matched_precision``).  The checkpoint is a normal run (``registry.save_checkpoint``), playable
-by the bench and loadable by ``lab.train --load``. In a checkout that plays the store (no models folder:
-``$TRIFORCE_MODELS_DIR``, ``<repo>/models``) it is a store run ``NAME/RUN``, as ``lab.train --team`` makes one
-(``store.allocate_run``, origin ``distill``, its parent the ``--init`` run, its data the cache and the recordings it
-came from with their teachers; an existing run id is refused), written every epoch and sealed after the last; a
-team slot then names it (``current+@GROUP=NAME/RUN`` for each group, ``scripts/experiments/r52_one_team.py``).
+by the bench and loadable by ``lab.train --load``. In a checkout that plays the store (a store team in use, or no
+models folder: ``$TRIFORCE_MODELS_DIR``, ``<repo>/models``) it is a store run ``NAME/RUN``, as ``lab.train --team``
+makes one (``store.allocate_run``, origin ``distill``, its parent the ``--init`` run with the hash of the file loaded,
+its data the cache, its ``cache.json`` hash, the rows and sources trained and the recordings it came from with their
+teachers; an existing run id is refused, and so is a run whose rows make no batch), written every epoch and sealed
+after the last; a team slot then names it (``current+@GROUP=NAME/RUN`` for each group,
+``scripts/experiments/r52_one_team.py``).  A run stopped early (SIGTERM: the queue's ``--timeout`` or stop; an error)
+is sealed as its last finished epoch left it, ``distill.json`` ``status: stopped`` (continue it with ``--init`` under
+a new run id), or removed from the store when no epoch finished (the same command starts it again).
 Both are jobs of the machine's queue (``jobs.require_job``: ``triforce job run ... --timeout 3h --
 .venv/bin/python scripts/experiments/r36_merge_distill.py train ...``)."""
 
@@ -48,14 +52,14 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from triforce import nets, paths, registry, store
+from triforce import manifest, nets, paths, registry, store
 from triforce.jobs import require_job
 from triforce.lab.auxiliary import JUDGED, AuxLoss, aux_loss, joint_index, matched_precision, target_values, \
     tried_labels
-from triforce.lab.recipe import SWITCH_KEYS, create_network, network_reads
+from triforce.lab.recipe import create_network, switched_off_recordings
 from triforce.nets import roomheads  # noqa: F401  pylint: disable=unused-import  (registers 'roomheads')
 from triforce.ppo import joint_kl
-from triforce.train import resolve_warm_start
+from triforce.train import interrupt_on_sigterm, interrupts_held, resolve_warm_start
 
 STEPS_PER_ENV = 512
 SOURCES = ('resets', 'entries', 'dagger', 'rooms')
@@ -121,7 +125,8 @@ def build_cache(data_dirs: list[str], cache: Path):
     for array in [*out.values(), *meta_arrays.values()]:
         array.flush()
     (cache / 'cache.json').write_text(json.dumps({'keys': keys, 'sources': list(SOURCES), 'data': tags,
-                                                  'fields': fields, 'rows': total, 'from': data_dirs,
+                                                  'fields': fields, 'rows': total,
+                                                  'from': [str(Path(d).resolve()) for d in data_dirs],
                                                   'recorded': sources}, indent=1))
     print(f"cache: {total:,} rows, {len(keys)} keys, {len(shards)} shards -> {cache}", flush=True)
 
@@ -267,16 +272,8 @@ def prefetch(data: Data, order: np.ndarray, batch: int, device, labels: bool, de
 
 def refused_sources(network, data: Data, sources) -> list[str]:
     """The recorded sources (of ``sources``, every one with None) whose observation switch was off for a block the
-    student reads (``lab.recipe.network_reads``), as ``<data>/<key>/<source> obs.<switch>``."""
-    reads = network_reads(network)
-    problems = []
-    for entry in data.meta.get('recorded', []):
-        if sources and entry['source'] not in sources:
-            continue
-        for switch, keys in SWITCH_KEYS.items():
-            if any(k in reads for k in keys) and not entry['obs'].get(switch):
-                problems.append(f"{entry['data']}/{entry['key']}/{entry['source']} obs.{switch}")
-    return problems
+    student reads (``lab.recipe.switched_off_recordings``), as ``<data>/<key>/<source> obs.<switch>``."""
+    return switched_off_recordings(network, data.meta.get('recorded', []), sources=sources)
 
 
 def initial_network(args):
@@ -290,23 +287,32 @@ def initial_network(args):
 
 
 def plays_store() -> bool:
-    """Whether the run goes to the store: this checkout has no models folder (``$TRIFORCE_MODELS_DIR``,
-    ``<repo>/models``, ``registry.models_root``'s first places) and the store is made."""
-    return (not os.environ.get(registry.MODELS_DIR_ENV) and not paths.legacy_models_dir().exists()
-            and paths.store_exists())
+    """Whether the run goes to the store: a store team is in use (``registry.team_in_use``: ``$TRIFORCE_TEAM``, whose
+    models root is a read-only team view, or the current team in a checkout without a models folder), or this checkout
+    has no models folder (``$TRIFORCE_MODELS_DIR``, ``<repo>/models``, ``registry.models_root``'s first places) and
+    the store is made."""
+    return registry.team_in_use(None) is not None or (
+        not os.environ.get(registry.MODELS_DIR_ENV) and not paths.legacy_models_dir().exists()
+        and paths.store_exists())
 
 
-def file_in_store(args, data, init) -> 'store.Run':
+def file_in_store(args, data, init, train_rows: int) -> 'store.Run':
     """The open store run ``NAME/RUN`` (``store.allocate_run``: an existing one is refused), origin ``distill``, its
-    parent the ``--init`` network's run when that is a store run, its data the cache, the recordings it holds and
-    their teachers and students; sealed by ``train`` after the last epoch (a run stopped before stays open)."""
-    recorded = data.meta.get('recorded', [])
-    provenance = {'kind': 'distill-cache', 'cache': str(Path(args.cache).resolve()), 'rows': data.meta['rows'],
-                  'from': [str(Path(d).resolve()) for d in data.meta.get('from', [])],
+    parent the ``--init`` network's run when that is a store run (with the SHA-1 of the file loaded: a numbered
+    checkpoint's, not its run's), its data the cache (its ``cache.json`` hash, the rows trained on, ``--sources`` and
+    ``--fraction``), the recordings it holds (as the cache resolved them when built) and the teachers and students of
+    the sources trained on; sealed by ``train`` after the last epoch (``train``: a run stopped before)."""
+    recorded = [r for r in data.meta.get('recorded', []) if not args.sources or r['source'] in args.sources]
+    cache = Path(args.cache).resolve()
+    provenance = {'kind': 'distill-cache', 'cache': str(cache),
+                  'cache_json_sha256': manifest.file_sha256(cache / 'cache.json'), 'rows': data.meta['rows'],
+                  'train_rows': train_rows, 'sources': args.sources, 'fraction': args.fraction,
+                  'from': list(data.meta.get('from', [])),
                   'teachers': sorted({str(r['teacher']) for r in recorded if r.get('teacher')}),
                   'students': sorted({str(r['student']) for r in recorded if r.get('student')})}
     parent = store.run_of_path(init['file']) if init else None
-    run = store.allocate_run(args.name, args.run_id, parent=parent, origin='distill', data=[provenance])
+    run = store.allocate_run(args.name, args.run_id, parent=parent, origin='distill', data=[provenance],
+                             parent_sha1=init['sha1'] if parent else None)
     print(f"[distill] store run {run.identity} (open until the last epoch)"
           + (f", from {parent.identity}" if parent else ''), flush=True)
     return run
@@ -348,67 +354,100 @@ def train(args):
     params = network.parameter_count()
     steps_per_epoch = len(train_rows) // args.batch
     total_steps = steps_per_epoch * args.epochs
+    if total_steps == 0:
+        raise SystemExit(f"{len(train_rows):,} train rows make no batch of --batch {args.batch} over {args.epochs} "
+                         f"epochs: nothing would train (a larger --fraction, more --sources or a smaller --batch)")
     optimizer = torch.optim.Adam(network.parameters(), lr=args.lr, eps=1e-5)
     warmup = min(500, total_steps // 20)
     schedule = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: min(1.0, (s + 1) / max(1, warmup))
                                                  * 0.5 * (1 + math.cos(math.pi * min(1.0, s / max(1, total_steps)))))
-    stored = file_in_store(args, data, init) if plays_store() else None
+    stored = file_in_store(args, data, init, int(len(train_rows))) if plays_store() else None
     root = paths.runs_dir() if stored is not None else registry.models_root(None)
     print(f"[distill] {args.name}/{args.run_id}: {nets.arch_of(network.config.to_dict())}, {params:,} parameters, "
           f"{len(train_rows):,} train rows, {len(val_rows):,} held out, {total_steps} steps ({args.epochs} epochs, "
           f"lr {args.lr}, value {args.value_coeff}, aux {args.aux or 'none'}, from {args.init or 'scratch'})",
           flush=True)
-    history = []
+    history: list = []
+    folder = registry.run_dir(args.name, args.run_id, root)
+
+    def record(status: str, stopped=None):
+        (folder / 'distill.json').write_text(json.dumps(
+            {'status': status, 'stopped': stopped, 'args': vars(args), 'parameters': params, 'init': init,
+             'cache': data.meta, 'train_rows': int(len(train_rows)), 'held_out_rows': int(len(val_rows)),
+             'history': history, 'held_out': history[-1]['val'] if history else None}, indent=1, default=str))
+
+    interrupt_on_sigterm()          # the queue's --timeout and stop: SIGTERM, handled below as an interrupt
     began = time.time()
-    step = 0
-    path = None
-    for epoch in range(1, args.epochs + 1):
-        order = rng.permutation(train_rows)
-        kl_sum, v_sum, n = 0.0, 0.0, 0
-        aux_sum: dict = {}
-        for obs, mask, joint, value, labels in prefetch(data, order, args.batch, device, bool(aux_losses)):
-            student, student_value, aux = forward(network, obs, mask)
-            kl = joint_kl(joint, student)
-            vloss = 0.5 * (student_value - value).pow(2).mean()
-            loss = kl + args.value_coeff * vloss
-            if aux_losses:
-                term, stats = aux_loss(aux_losses, aux, labels, slice(None))
-                loss = loss + term
-                for spec in aux_losses:
-                    aux_sum[spec.output] = aux_sum.get(spec.output, 0.0) + stats[f'losses/aux_{spec.output}']
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(network.parameters(), 1.0)
-            optimizer.step()
-            schedule.step()
-            step += 1
-            kl_sum += float(kl.detach())
-            v_sum += float(vloss.detach())
-            n += 1
-        val = evaluate(network, data, val_rows, device, aux_losses)
-        row = {'epoch': epoch, 'train_kl': kl_sum / max(1, n), 'train_value': v_sum / max(1, n),
-               **{f'train_aux_{k}': v / max(1, n) for k, v in aux_sum.items()},
-               'val': val['total'], 'seconds': round(time.time() - began, 1)}
-        history.append(row)
-        hit = ''.join(f" | aux {k} train {row[f'train_aux_{k}']:.4f} held out {val['total'][f'aux_{k}']:.4f}"
-                      + (f" P=R taken {val['total'][f'aux_{k}_pr_taken']:.3f} judged "
-                         f"{val['total'][f'aux_{k}_pr_judged']:.3f}" if f'aux_{k}_pr_taken' in val['total'] else '')
-                      for k in aux_sum)
-        print(f"[distill] epoch {epoch}: train kl {row['train_kl']:.4f} | held out kl {val['total']['kl']:.4f} "
-              f"joint {val['total']['joint']:.3f} kind {val['total']['kind']:.3f} dir {val['total']['direction']:.3f} "
-              f"dur {val['total']['duration']:.3f} value se {val['total']['value_se']:.3f}{hit} "
-              f"({row['seconds']:.0f}s)", flush=True)
-        path = registry.save_checkpoint(args.name, args.run_id, network, iterations=epoch, steps=step,
-                                        root=root, extra={'distill': {**vars(args), 'parameters': params,
-                                                                      'init': init}})
-    (path.parent / 'distill.json').write_text(json.dumps(
-        {'args': vars(args), 'parameters': params, 'init': init, 'cache': data.meta,
-         'train_rows': int(len(train_rows)), 'held_out_rows': int(len(val_rows)), 'history': history,
-         'held_out': val}, indent=1, default=str))
+    try:
+        for epoch in range(1, args.epochs + 1):
+            run_epoch(args, network, data, train_rows, val_rows, rng, device, aux_losses, optimizer, schedule,
+                      history, epoch, root, began, {'parameters': params, 'init': init})
+    except BaseException as error:
+        stopped = {'epochs': len(history), 'of': args.epochs, 'error': f"{type(error).__name__}: {error}"}
+        if not history:
+            if stored is not None:
+                store.drop_open_run(stored)
+                print(f"[distill] stopped before its first epoch ended ({stopped['error']}): store run "
+                      f"{stored.identity} removed (nothing was saved); the same command starts it again", flush=True)
+        else:
+            record('stopped', stopped)
+            if stored is not None:
+                store.seal_run(stored)
+                print(f"[distill] stopped after epoch {len(history)} of {args.epochs} ({stopped['error']}): store run "
+                      f"{stored.identity} sealed as epoch {len(history)} left it, marked 'stopped' in its "
+                      f"distill.json; continue it with --init {stored.identity} under a new --run-id", flush=True)
+        raise
+    record('completed')
     if stored is not None:
         store.seal_run(stored)
         print(f"[distill] store run {stored.identity} sealed", flush=True)
-    print(f"[distill] done: {path}", flush=True)
+    print(f"[distill] done: {registry.checkpoint_path(args.name, args.run_id, root)}", flush=True)
+
+
+def run_epoch(args, network, data, train_rows, val_rows, rng, device, aux_losses, optimizer, schedule, history: list,
+              epoch: int, root, began: float, extra: dict):
+    """One epoch over ``train_rows`` and its held-out evaluation, then the checkpoint and the epoch's row of
+    ``history`` together (a SIGTERM waits for both: ``history`` is always what the saved network trained)."""
+    # pylint: disable=too-many-arguments, too-many-positional-arguments, too-many-locals
+    step = schedule.last_epoch      # the optimizer steps so far (LambdaLR counts one a step)
+    order = rng.permutation(train_rows)
+    kl_sum, v_sum, n = 0.0, 0.0, 0
+    aux_sum: dict = {}
+    for obs, mask, joint, value, labels in prefetch(data, order, args.batch, device, bool(aux_losses)):
+        student, student_value, aux = forward(network, obs, mask)
+        kl = joint_kl(joint, student)
+        vloss = 0.5 * (student_value - value).pow(2).mean()
+        loss = kl + args.value_coeff * vloss
+        if aux_losses:
+            term, stats = aux_loss(aux_losses, aux, labels, slice(None))
+            loss = loss + term
+            for spec in aux_losses:
+                aux_sum[spec.output] = aux_sum.get(spec.output, 0.0) + stats[f'losses/aux_{spec.output}']
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(network.parameters(), 1.0)
+        optimizer.step()
+        schedule.step()
+        step += 1
+        kl_sum += float(kl.detach())
+        v_sum += float(vloss.detach())
+        n += 1
+    val = evaluate(network, data, val_rows, device, aux_losses)
+    row = {'epoch': epoch, 'train_kl': kl_sum / max(1, n), 'train_value': v_sum / max(1, n),
+           **{f'train_aux_{k}': v / max(1, n) for k, v in aux_sum.items()},
+           'val': val['total'], 'seconds': round(time.time() - began, 1)}
+    hit = ''.join(f" | aux {k} train {row[f'train_aux_{k}']:.4f} held out {val['total'][f'aux_{k}']:.4f}"
+                  + (f" P=R taken {val['total'][f'aux_{k}_pr_taken']:.3f} judged "
+                     f"{val['total'][f'aux_{k}_pr_judged']:.3f}" if f'aux_{k}_pr_taken' in val['total'] else '')
+                  for k in aux_sum)
+    print(f"[distill] epoch {epoch}: train kl {row['train_kl']:.4f} | held out kl {val['total']['kl']:.4f} "
+          f"joint {val['total']['joint']:.3f} kind {val['total']['kind']:.3f} dir {val['total']['direction']:.3f} "
+          f"dur {val['total']['duration']:.3f} value se {val['total']['value_se']:.3f}{hit} "
+          f"({row['seconds']:.0f}s)", flush=True)
+    with interrupts_held():
+        registry.save_checkpoint(args.name, args.run_id, network, iterations=epoch, steps=step, root=root,
+                                 extra={'distill': {**vars(args), **extra}})
+        history.append(row)
 
 
 def main(argv=None):

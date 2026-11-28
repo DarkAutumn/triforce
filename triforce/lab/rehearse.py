@@ -7,6 +7,7 @@ them, the same number from every key named, are read into host memory once; ever
 ``coeff`` · KL(teacher ‖ π_θ) on a sample of them as large as the minibatch (``ppo.PPO.rehearsal``)."""
 import json
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 import torch
@@ -15,9 +16,10 @@ LONG_FIELDS = ('room_id', 'entity_types', 'grid')
 
 
 class Rehearsal:
-    """A fixed sample of a cache's rows for ``keys``, drawn per minibatch."""
+    """A fixed sample of a cache's rows for ``keys`` (drawn with ``seed``), drawn per minibatch (with ``draw_seed``,
+    default ``seed``: a resumed run's draws go on fresh, its rows stay the run's)."""
 
-    def __init__(self, cache: Path, keys: list[str], rows: int, seed: int = 0):
+    def __init__(self, cache: Path, keys: list[str], rows: int, seed: int = 0, draw_seed: Optional[int] = None):
         cache = Path(cache)
         meta = json.loads((cache / 'cache.json').read_text(encoding='utf-8'))
         names = meta['keys']
@@ -45,7 +47,7 @@ class Rehearsal:
             elif field == 'teacher_joint':
                 self.joint = values
         self.rows = len(index)
-        self.generator = torch.Generator().manual_seed(seed)
+        self.generator = torch.Generator().manual_seed(seed if draw_seed is None else draw_seed)
 
     def sample(self, n: int, device) -> tuple[dict, torch.Tensor, torch.Tensor]:
         """(observations, masks, teacher joint log-probs as float32) of ``n`` rows drawn with replacement."""

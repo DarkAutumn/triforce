@@ -665,6 +665,12 @@ class PPO:
                             value_se = (new_value - b_teacher_value[mb]).pow(2)
                             loss = loss + self.teacher_value_coeff * 0.5 * (
                                 value_se if weight is None else value_se * weight).mean()
+                    elif b_teacher is not None:
+                        # Weight 0 (faded out, no floor): measured, not trained, so ``losses/teacher_kl`` keeps
+                        # showing the drift from the teachers (it read 0.0 here, like perfect agreement).
+                        with torch.no_grad():
+                            teacher_kl = joint_kl(b_teacher[mb], joint_of(),
+                                                  None if b_teacher_weight is None else b_teacher_weight[mb])
                     if self.rehearsal is not None and self.rehearsal_coeff > 0:
                         r_obs, r_masks, r_joint = self.rehearsal.sample(minibatch_size, self.device)
                         rehearse_kl = joint_kl(r_joint, network.joint_log_probs(r_obs, r_masks))

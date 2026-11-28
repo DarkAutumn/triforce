@@ -12,8 +12,8 @@ from triforce import _native, nets
 from triforce.evaluate import evaluate_specialist
 from triforce.lab import train
 from triforce.lab.auxiliary import matched_precision
-from triforce.lab.recipe import Refused
-from triforce.nets.hitnet import widen_tokens
+from triforce.lab.recipe import Refused, widen_loaded
+from triforce.nets.hitnet import TOKEN_GROUPS, widen_tokens
 
 from .conftest import lab_start_task as start_task
 from .networks import native_spec
@@ -134,6 +134,44 @@ def test_a_network_widened_with_a_token_group_computes_exactly_what_it_did():
     old.register_buffer('stray', torch.zeros(1))            # a loaded parameter the rebuilt network has no place for
     with pytest.raises(ValueError, match="drop the loaded parameters \\['stray'\\]"):
         widen_tokens(old, ['type', 'features', 'rel', 'threat', 'shooter'], spec)
+
+
+def test_a_group_inserted_between_the_network_s_groups_moves_the_later_columns():
+    """``contact`` sits between ``rel`` and ``threat`` in the column order (``TOKEN_GROUPS``): widening a network
+    that has ``threat`` with it opens zero columns in the middle and moves ``threat``'s and the type's after them;
+    it computes exactly what it did (FableShooter)."""
+    spec = native_spec()
+    torch.manual_seed(4)
+    old = nets.create('hitnet', spec, tokens=['type', 'features', 'threat'], **SMALL)
+    with torch.no_grad():
+        for p in old.parameters():
+            p.add_(0.05 * torch.randn_like(p))
+    wide = widen_tokens(old, ['type', 'features', 'contact', 'threat'], spec)
+    assert list(TOKEN_GROUPS).index('contact') < list(TOKEN_GROUPS).index('threat')
+    width = {g: spec[TOKEN_GROUPS[g]]['shape'][1] for g in ('features', 'contact', 'threat')}
+    a, b = width['features'], width['features'] + width['contact']
+    weight, before = wide.token_proj.weight, old.token_proj.weight
+    assert torch.equal(weight[:, :a], before[:, :a])
+    assert not weight[:, a:b].any()
+    assert torch.equal(weight[:, b:], before[:, a:])                 # threat, then the type embedding, moved
+    old.eval(), wide.eval()
+    obs = _obs(batch=32, seed=1)
+    x, _ = old.heads(obs)
+    y, _ = wide.heads(obs)
+    for name in ('kind', 'direction', 'duration', 'value'):
+        assert torch.equal(getattr(x, name), getattr(y, name)), name
+
+
+def test_a_loaded_network_whose_group_the_run_leaves_out_is_refused_even_with_nothing_added():
+    """``recipe.widen_loaded``: tokens that drop one of the loaded network's groups are refused whether or not they
+    add one (before, an empty ``added`` returned the network as loaded and the run trained its token set)."""
+    network = nets.create('hitnet', native_spec(), tokens=['type', 'features', 'shooter'], **SMALL)
+    with pytest.raises(Refused, match="token group\\(s\\) shooter"):
+        widen_loaded(network, 'hitnet', {'tokens': ['type', 'features']})
+    with pytest.raises(Refused, match="token group\\(s\\) shooter"):
+        widen_loaded(network, 'hitnet', {'tokens': ['type', 'features', 'rel']})
+    same, added = widen_loaded(network, 'hitnet', {'tokens': ['shooter', 'type', 'features']})
+    assert same is network and added == []
 
 
 def test_empty_slots_are_masked_and_link_alone_is_fine():
