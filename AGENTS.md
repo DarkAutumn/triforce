@@ -46,6 +46,11 @@ there).
   (`NAME/RUN-itNNNNNN`) only once a `--teacher` or `--with ...@itN` has made it: naming it in `--team` before that
   fails at once with only the team line in the job's log (make it with a 2-run `eval-batch --teacher
   GROUP=NAME/RUN@itN --scopes dN --runs 2` through the queue).
+- **Pitfall found Nov 28: edits landing in the main checkout.** Reviews and docs name files by their path in
+  `/home/leculver/git/triforce/` (main); two agents edited main's copy by mistake and then restored it with `git
+  checkout --`. Edit only under your own worktree's path (`../triforce-<branch>/...`); if an edit lands in main
+  anyway, stop and tell the lead: never run `git checkout`, `restore` or `reset` in main (its uncommitted files, such
+  as `uv.lock`, are the owner's).
 - **Talking with the owner:** when he says "talk first" or "not a directive", make no edits and send no instructions
   to agents until he is satisfied; talk big changes through with him before creating agents.
 
