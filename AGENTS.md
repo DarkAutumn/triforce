@@ -595,9 +595,10 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   models the game** (masks, executor frames, enemy or item features, RAM reads, timers, doors, warps), tell it to
   validate the code against the disassembly in `zelda-asm/` (each cited `asm:` routine does what the code assumes);
   as appropriate, not for pure tooling. Fix its findings unless shown wrong, then validate with tests and, if
-  needed, a self-review; **never a second fable review of the fixes**, and none again for a change already reviewed
-  before its training when it later merges. Small changes don't need one. Several related commits go in one review;
-  unrelated ones in separate reviews (a handful at most at once).
+  needed, a self-review; **no second fable review of the fixes unless major changes were made and their size and
+  scope demand another review**, and none again for a change already reviewed before its training when it later
+  merges. Small changes don't need one. Several related commits go in one review; unrelated ones in separate
+  reviews (a handful at most at once).
 - **Every completed stretch lands in the main checkout and is pushed, playable** (the owner, Nov 17: "after each
   completion (like d6 done, d8 -> d9 etc) gets merged back into triforce and pushed. I really want to be able to do
   play-zelda and see the progress as you work"). A stretch is a dungeon with its leg (the D7 triforce, the magic
