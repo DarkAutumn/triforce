@@ -205,3 +205,32 @@ fn the_dock_warp_gives_way_to_a_hit_coming() {
     place(&mut s, 0, 0, 0);
     assert!(allowed(&s, "RECORDER"));
 }
+
+/// FableNoops (Nov 28): shoved on the dock (a hit knocks Link S off it), the dock masks wait the shove out, aided or
+/// unaided: the mask is the game's own, one MOVE the shove's way of its duration and no WAIT (`Executor::run_shove`
+/// plays any timed action as the shove). Before, the aided mask offered MOVE S alone, of every duration, and the
+/// unaided one added MOVE S of every duration to the shove's.
+#[test]
+fn a_shove_on_the_dock_takes_the_dock_masks_off() {
+    let Some(mut s) = off_the_raft("d3first_0_55n_v2_0", 0x1F, 3) else { return };
+    tidy(&mut s);
+    let on_dock = at(&s);
+    zelda::Nes::poke(s.nes_mut(), 0xC0, 0x84);
+    zelda::Nes::poke(s.nes_mut(), 0xD3, 0x20);
+    s.apply_ram(&[]);
+    s.set_warp(None);
+    let plain = *s.mask();
+    let moves: Vec<_> = ["N", "S", "W", "E"]
+        .iter()
+        .flat_map(|d| [4, 8, 16, 32].map(|u| format!("MOVE {d} {u}")))
+        .filter(|a| plain.is_allowed(&Action::parse(a).unwrap()))
+        .collect();
+    assert!(moves.len() == 1 && moves[0].starts_with("MOVE S") && !allowed(&s, "WAIT 4"), "{moves:?} {on_dock:?}");
+    for unaided in [false, true] {
+        s.set_warp(Some(Warp::Dock { level: 4, unaided }));
+        assert_eq!(*s.mask(), plain, "unaided {unaided}: the shove's mask");
+    }
+    act(&mut s, &moves[0]);
+    assert_eq!(s.state().var(Var::LinkShoveDir), 0, "the MOVE played the shove out");
+    assert!(at(&s).2 > on_dock.2, "shoved S off the dock: {:?}", at(&s));
+}

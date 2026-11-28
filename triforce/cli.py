@@ -134,10 +134,44 @@ def check_output(output, provenance: Optional[dict], append: bool) -> Optional[d
         raise RunnerError(f"--append: {output} was played by different inputs ({', '.join(differ)} differ; "
                           f"see {meta}); write a new --output")
     seeds = set(range(provenance['first_seed'], provenance['first_seed'] + provenance['runs']))
-    taken = {s for b in existing['batches'] for s in range(b['first_seed'], b['first_seed'] + b['runs'])}
+    taken = batch_seeds(existing['batches'])
     if seeds & taken:
         raise RunnerError(f"--append: seeds {sorted(seeds & taken)[:10]} are already in {output}")
     return existing
+
+
+def batch_seeds(batches) -> set:
+    """The seeds of an eval-chain sidecar's ``batches``."""
+    return {s for b in batches for s in range(b['first_seed'], b['first_seed'] + b['runs'])}
+
+
+def appended_seeds(output, append: bool) -> set:
+    """The seeds already in ``output`` that ``--append`` adds to (none without it or for a new file)."""
+    meta = None if output is None else meta_path(output)
+    if not append or meta is None or not meta.is_file():
+        return set()
+    return batch_seeds(json.loads(meta.read_text(encoding='utf-8'))['batches'])
+
+
+def check_power_on_seeds(power_on: Optional[dict], seeds, drawing: bool):
+    """FableFrameRule (Nov 28): from console power on without ``--delay`` a run's game is its seed's frame rule, the
+    seed mod ``_native.POWER_ON_FRAME_RULES`` (8192: ``zelda::power_on::run_delay``, whose wait ``MAX_DELAY`` caps),
+    so where no model draws (``drawing`` False: ``registry.draws``) seeds k and k + 8192 are the same run bit for bit,
+    and a chain holding both counts it twice. Raises ``RunnerError`` for ``seeds`` (this batch's and those of the file
+    it is appended to) that hold such a pair; under a drawing act they are the same start with other draws."""
+    # pylint: disable=import-outside-toplevel
+    from . import _native
+    from .runner import RunnerError
+    if power_on is None or power_on.get('delay') is not None or drawing:
+        return
+    rules = _native.POWER_ON_FRAME_RULES
+    first = {}
+    for seed in sorted(seeds):
+        twin = first.setdefault(seed % rules, seed)
+        if twin != seed:
+            raise RunnerError(f"seeds {twin} and {seed} are the same game from console power on (a seed waits its "
+                              f"frame rule, seed mod {rules}), played the same way by an act mode that does not "
+                              f"draw: keep the chain's seeds within {rules} in a row, or use a drawing --act")
 
 
 class ChainOutput:
@@ -230,7 +264,7 @@ def _cmd_eval_chain(args):
     from .events import EventLog, has_plan, logged_job
     from .jobs import announce, work
     from . import manifest, store
-    from .registry import act_override, team_in_use, use_team
+    from .registry import act_override, draws, team_in_use, use_team
     from .runner import RunnerError, check_configs, check_overrides, check_team, parse_overrides, power_on_options
     from .specialist import load_specialist
     nice = os.nice(0)
@@ -256,8 +290,12 @@ def _cmd_eval_chain(args):
         raise RunnerError("--harvest needs a folder (DIR); without one it writes into the job's folder of the store, "
                           "which only a store team's chain has (round 40: a bare --harvest wrote into every "
                           "training's input)")
+    chain_seeds = range(args.first_seed, args.first_seed + args.runs)
     if output is not None:
         check_output(output, None, args.append)
+    if act_override(args.act) is not None:          # --act model: once the models' own modes are known
+        check_power_on_seeds(route.power_on, {*chain_seeds, *appended_seeds(output, args.append)},
+                             draws(act_override(args.act)))
     try:
         replay.options_from(args, {}) if args.replays is None else replay.parse_streams(args.streams)
     except ValueError as error:
@@ -294,6 +332,8 @@ def _cmd_eval_chain(args):
         except ValueError as error:
             raise RunnerError(str(error)) from error
         existing = check_output(output, provenance, args.append)
+        check_power_on_seeds(route.power_on, {*chain_seeds, *appended_seeds(output, args.append)},
+                             all(draws(mode) for mode in runner.policies.modes(runner.act)))
         events = (EventLog(stream) if stream is not None else
                   None if plan is None else EventLog(plan.directory / 'round.jsonl'))
         if events is not None:

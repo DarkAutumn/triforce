@@ -80,9 +80,22 @@ FILES = 'files'
 LIVE = 'live'               # the source of a live cell (``ReplayGrid(live=True)``: cell 0)
 DEFAULT_CAPACITY = 32
 DEFAULT_PATIENCE = 64
-SEEDS = 1_000_000           # seeds a simulation pool is given: more than a session plays
+# Seeds a simulation pool is given: more than a session plays. A whole number of power-on frame rules
+# (``zelda::power_on::FRAME_RULES``, 8192: without --delay seed k waits 4 (k mod 8192) frames), so the live
+# cell's seeds, counted down from FIRST_SEED + 2 * SEEDS - 1, play the frame rules FIRST_SEED - 1, FIRST_SEED - 2,
+# ... while the simulations count up from FIRST_SEED: no live game is one the simulations also play until the two
+# together have played all 8192 (FableFrameRule, Nov 28: with SEEDS = 1,000,000 live run n was simulation run
+# 576 + n, the same run bit for bit under a non-drawing act).
+SEEDS = 122 * _native.POWER_ON_FRAME_RULES
 # The banner of a replay by its header ending; other endings show their last room's outcome.
 OUTCOME_OF_ENDING = {'win': 'milestone', 'death': 'death', 'stuck': 'stuck', 'error': 'error'}
+
+
+def live_seeds(first_seed: int) -> range:
+    """The live cell's seeds on a grid whose simulations start at ``first_seed``: after the simulations' own (a replay
+    saved with --replays never overwrites one of theirs) and counted down, so that from power on they play other
+    frame rules than the simulations (``SEEDS``)."""
+    return range(first_seed + 2 * SEEDS - 1, first_seed + SEEDS - 1, -1)
 
 
 @dataclass(frozen=True)
@@ -749,8 +762,7 @@ class ReplayGrid:
             route = Route.load(self.route, self.stop_at, states_dir=self.states_dir, stop_step=self.stop_step,
                                clips=self._clips, **self.begin)
             record = replay.record_options(chain_meta(self._policies, self.act, route), **self.record)
-            # Seeds after the simulations' own: a replay saved with --replays never overwrites one of theirs.
-            seeds = range(self.first_seed + SEEDS, self.first_seed + 2 * SEEDS)
+            seeds = live_seeds(self.first_seed)
             live = LiveCell(route, self._policies, seeds, self.fps, record, self._clips,
                             act=self.act, states_dir=self.states_dir,
                             stall_steps=self.stall_steps)

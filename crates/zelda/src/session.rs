@@ -732,7 +732,10 @@ impl<N: Nes> Session<N> {
                 }
             }
         }
+        // The dock masks wait out a shove: its MOVE is the shove's (`Executor::run_shove` plays any timed action
+        // so), and their MOVE S or step-off sword would not be what runs (FableNoops, Nov 28).
         match self.warp {
+            _ if shoved => {}
             Some(Warp::Dock { level, unaided: false }) => {
                 if let Some(only) = dock_warp_mask(state, level, self.clips_effective()) {
                     mask = only;

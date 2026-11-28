@@ -201,7 +201,8 @@ def test_power_on_runs_start_the_game_by_inputs_and_wait_their_seeds_frame_rules
     provenance = runner.provenance(by_seed)
     assert provenance['power_on'] == {'name': 'LINK', 'delay': None}
     assert (provenance['start_from'], provenance['checkpoint'], provenance['stop_step']) == (None, None, None)
-    # A run's delay is its seed in frame rules of 4 frames; the cycle's 8192 frame rules wrap to 0.
+    # A run's delay is its seed in frame rules of 4 frames, the first 8192 of them (MAX_DELAY caps the wait): seed 8192
+    # waits 0 again.
     assert _native.POWER_ON_FRAME_RULE == 4
     assert [_native.power_on_delay(seed) for seed in (0, 1, 2, 249, 8191, 8192, 8193)] == [0, 4, 8, 996, 32764, 0, 4]
     _, recording = _play_recorded(runner, by_seed, 3)

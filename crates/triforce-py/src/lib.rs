@@ -378,6 +378,7 @@ mod _native {
         m.add("REPLAY_VERSION", ::replay::REPLAY_VERSION)?;
         m.add("MAX_POWER_ON_DELAY", zelda::power_on::MAX_DELAY)?;
         m.add("POWER_ON_FRAME_RULE", zelda::power_on::FRAME_RULE)?;
+        m.add("POWER_ON_FRAME_RULES", zelda::power_on::FRAME_RULES)?;
         m.add("MIN_HARVESTED_ENTRY", env::start_states::MIN_HARVESTED_ENTRY)?;
         m.add("POWER_ON_IDLE_STEP", zelda::power_on::IDLE_STEP)?;
         m.add("OBS_SCHEMA_VERSION", obs::OBS_SCHEMA_VERSION)?;

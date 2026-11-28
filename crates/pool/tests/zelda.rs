@@ -1132,6 +1132,34 @@ fn a_power_on_run_replays_from_its_inputs_alone() {
     replayed(&replay);
 }
 
+/// FableFrameRule (Nov 28): a run's delay from its seed (`delay: None`) through the env and the saved idle states:
+/// seeds 500 and 501 wait 2000 and 2004 frames (from `idle_02000`), 8191 waits 32764 (from `idle_30000`, then 2764
+/// idled frames), and 8192 waits 0 again (`MAX_DELAY` caps `run_delay`); each replay records that delay and verifies.
+#[test]
+fn a_power_on_run_without_a_delay_waits_its_seeds_frame_rule() {
+    let data = data();
+    let route = Route::load(&data.map, &data.states_dir, "d2first", None, None).unwrap();
+    let route = route.with_power_on("LINK", None).unwrap();
+    for (seed, delay, from_idle) in [(500u64, 2000u32, 2000u64), (501, 2004, 2000), (8191, 32764, 30000), (8192, 0, 0)] {
+        let Some(nes) = open_core() else { return };
+        let init = init();
+        let control = init.control.clone();
+        let jobs = Jobs::new([seed]);
+        let mut env = ChainRunEnv::new(data.clone(), nes, TfzStore, route.clone(), jobs, all_policies(&data), init, None);
+        env.chain_mut().max_steps = 5;
+        let options = RecordOptions {
+            embed_start: true,
+            ..Default::default()
+        };
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        let (_, replay) = play_chain_recorded(&mut env, &control, options, |mask, _| random_action(mask, &mut rng, None));
+        assert_eq!(replay.source().unwrap(), Source::PowerOn { name: "LINK".into(), delay }, "seed {seed}");
+        let skipped = u64::from(replay.frames()) - env.chain().session().nes().inner().1;
+        assert_eq!(skipped, if from_idle > 0 { 151 + from_idle } else { 0 }, "seed {seed}: from idle_{from_idle:05}");
+        replayed(&replay);
+    }
+}
+
 /// A run that reaches its stop step is a win, and its end state is a checkpoint: a run started from it embeds
 /// it as its start, and the two replays stitch into one that verifies.
 #[test]

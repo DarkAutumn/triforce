@@ -858,6 +858,21 @@ def test_pausing_stops_the_picture_and_the_result_clock(scripted_models, states_
         grid.stop()
 
 
+def test_the_live_cells_power_on_games_are_none_of_the_simulations():
+    """FableFrameRule (Nov 28): from power on without --delay a seed's game is its frame rule, seed mod 8192
+    (``_native.power_on_delay``). The live cell's seeds count down from below the simulations' first frame rule, so
+    no live game is one the simulations play until the two have played all 8192 between them (with SEEDS =
+    1,000,000, live run n was simulation run 576 + n)."""
+    rules = _native.POWER_ON_FRAME_RULES
+    assert rules == 8192 and play_grid.SEEDS % rules == 0 and play_grid.SEEDS > 990_000
+    for first in (0, 7, rules - 1, 123_456):
+        live = play_grid.live_seeds(first)
+        assert play_grid.SEEDS + first <= min(live) and max(live) < 2 * play_grid.SEEDS + first
+        simulated = {_native.power_on_delay(seed) for seed in range(first, first + 4096)}
+        watched = [_native.power_on_delay(seed) for seed in live[:rules - 4096]]
+        assert len(set(watched)) == len(watched) and not simulated & set(watched), first
+
+
 def test_a_live_cell_plays_while_watched_takes_the_clips_key_and_files_its_runs(scripted_models, states_dir,
                                                                                 tmp_path, monkeypatch):
     """--live: cell 0 is a run the models play as it is watched (its own one-env pool, the other cells replays).
@@ -873,7 +888,8 @@ def test_a_live_cell_plays_while_watched_takes_the_clips_key_and_files_its_runs(
         starts = _events(live, 'start')
         assert {m['source'] for m in starts} == {'live'} and {m['clips'] for m in starts} == {True}
         assert all(play_grid.SEEDS <= m['seed'] < 2 * play_grid.SEEDS for m in starts)
-        assert [m['seed'] for m in starts[:2]] == [play_grid.SEEDS, play_grid.SEEDS + 1], "seeds in order"
+        top = 2 * play_grid.SEEDS - 1
+        assert [m['seed'] for m in starts[:2]] == [top, top - 1], "seeds counted down"
         assert all((m['result'], m['outcome']) == ('success', 'milestone') for m in _events(live, 'end'))
         rooms = _events(live, 'room')
         assert rooms[0]['room'] == 0x3c and rooms[0]['clips'] is True and rooms[0]['clips_from'] is None
