@@ -6684,3 +6684,32 @@ difference; arm 7's rehearsed keys drift more (`rehearse_kl` 0.013 against 0.009
 well in D9 (48.7% conditional, Ganon 9x42 ending 22-28 runs from the leg on 300 against 42) and badly on the D7
 leg. It argues for training the late keys on purpose (D9 next), not for a looser rehearsal.
 
+### 7c. Dungeon 9 from 2.0.1.1 (the owner, Nov 28: late dungeons first, D9, then D6 and D7, early ones last)
+
+**Arm 9 (`gen1-one/ppo-d9-a8-free3`)**: from arm 8 (2.0.1.1), arm 8's recipe on the eight keys that play Dungeon 9
+(equipment-room, ganon, lanmola, like-like, patra, stalfos-keese-gel, wizzrobe, zol), each on every room it plays:
+the harvested starts arm 8's own every-room arrivals in D9 (`target/p53/harvest-a8`, 2 × 300 runs from D8's
+triforce and from D9's entrance, seeds 400000+) and im768's on their other levels, 0.67
+(`target/p53/ppo_tasks_levels.py`), plus Manhandla on its arm-7 task so the rehearsal does not pull its D3 gain
+back to the teacher; the teacher held at 1.0 except on the keys where D9 is lost (Ganon 9x42, Patra 9x52/9x16/9x61,
+Wizzrobe 9x10/9x30, all three D9-only or D6/D9-only) and Manhandla, weight 0; critic 0.05, rehearsal 3, 100
+iterations. Paired with 2.0.1.1 (arm 8) and c1-768 on the same seeds:
+
+| dungeon | from | seeds | c1-768 | 2.0.1.1 | arm 9 | − 2.0.1.1 | − c1-768 | ends (2.0.1.1) | frames of a win (2.0.1.1) |
+|---|---|---|---:|---:|---:|---:|---:|---|---|
+| D9 | D8's triforce | 1000-1299 | 41.3% | 39.0% | **62.7%** | **+23.7 ± 4.1** | +21.3 ± 3.9 | 9x52 26 (42), 9x10 21 (38), 9x42 12 (25), 9x30 9 (19) | 27,938 (28,347) |
+| D9 | entrance | 1000-1299 | 52.7% | 54.7% | **69.0%** | **+14.3 ± 3.9** | +16.3 ± 3.9 | 9x52 27 (32), 9x10 22 (28), 9x42 8 (28) | 23,378 (23,800) |
+| D9 | D8's triforce | 2000-2299 | 41.3% | | **60.7%** | | +19.3 ± 4.2 | 9x52 38 (c1-768 24), 9x10 18 (38), 9x42 16 (30) | 27,882 (c1-768 28,379) |
+| D9 | entrance | 2000-2299 | 58.0% | | **72.3%** | | +14.3 ± 4.0 | 9x52 26 (22), 9x42 14 (32), 9x30 6 (20) | 23,345 (23,851) |
+
+Ganon's room, the slowest of the route's late rooms (`~/zelda/time-wasters.md`), ends 12-16 runs from the leg
+against 25-42, and a won D9 is 400-500 frames faster; Patra's 9x52 is the room that does not move (better on one
+seed set, worse on the other).
+
+Elsewhere, against 2.0.1.1 on the same seeds (1000-1299 unless noted): D3 from the start +3.7 ± 3.1, from the
+entrance +0.3 ± 3.1; D4 from D3's triforce +6.3 ± 3.1, from the entrance +1.0 ± 2.5; D1 and D2 100% both ways
+(D2 entrance included); D6 from D7's triforce +2.0 ± 3.3 (seeds 2000-2299 +0.7 ± 3.4), from its entrance -0.7 ±
+2.5, Wizzrobe's 6x3a ending 27 (37) and 18 (31) from the leg; tiers cheap +0.7 ± 0.2, rooms +0.3 ± 0.3, no losing
+row. Freeing Wizzrobe for D9 costs D6 time, not runs: a won D6 is 190-280 frames slower (9,178 against 8,986 from
+the entrance).
+
