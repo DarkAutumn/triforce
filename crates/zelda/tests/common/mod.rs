@@ -1,5 +1,5 @@
-//! Shared test helpers: zcore over the ROM (and a frame-counting wrapper) and the named-state loader
-//! (`TFZSTATE` files in `triforce/states`).
+//! Shared test helpers: zcore over the ROM (and a frame-counting wrapper) and the named states (`TFZSTATE` files in
+//! `triforce/states`): listed, loaded, run into play.
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
@@ -69,4 +69,35 @@ pub fn load_named_state(name: &str) -> MachineState {
     zcore::state_file::decode(&rom().expect("ROM"), &bytes)
         .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
         .machine
+}
+
+/// Every named state's name (`triforce/states/<name>.state`), sorted.
+pub fn named_states() -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(repo().join("triforce/states"))
+        .expect("states dir")
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "state"))
+        .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// zcore loaded with the named state and run (frames drawn when `render`) to its first frame of play (game mode 5);
+/// None if it is not there within 600 frames (a cave or a cellar runs other modes).
+pub fn to_play(name: &str, render: bool) -> Option<ZCore> {
+    let mut core = open_core().expect("ROM");
+    core.restore(&load_named_state(name));
+    for _ in 0..600 {
+        if core.ram()[0x12] == 5 {
+            return Some(core);
+        }
+        core.run_frame(0, render);
+    }
+    (core.ram()[0x12] == 5).then_some(core)
+}
+
+/// Whether a dungeon room is a cellar (`d & $3F` is $3E or $3F); the overworld has none.
+pub fn is_cellar(prg: &[u8], level: u8, room: u8) -> bool {
+    level > 0 && zelda::graphics::level_block(prg, zelda::graphics::grid_of(level)).d[usize::from(room)] & 0x3F >= 0x3E
 }

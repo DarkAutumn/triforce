@@ -1,0 +1,16 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "trivideo"
+version = "0.1.0"
+description = "The triforce video's tools: renders, the viewer, the build of a video"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[tool.maturin]
+python-source = "."
+module-name = "trivideo._video"
+manifest-path = "../crates/video-py/Cargo.toml"
+features = ["pyo3/extension-module"]

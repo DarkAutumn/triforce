@@ -1,0 +1,21 @@
+[package]
+name = "video-render"
+description = "The video's renders: pictures in NES pixels, transparent where nothing is drawn"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow = "1.0.104"
+png = "0.18.1"
+replay = { path = "../../../crates/replay", features = ["zcore"] }
+serde_json = "1.0.154"
+sha1_smol = "1.0.1"
+zcore = { path = "../../../crates/zcore" }
+zelda = { path = "../../../crates/zelda" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+test-rom = { path = "../../../crates/test-rom" }

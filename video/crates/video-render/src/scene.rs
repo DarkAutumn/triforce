@@ -1,0 +1,435 @@
+//! A scene: a canvas made ready for cameras at any frame (`video/DESIGN.md` "The model", phase 4 "fast").
+//!
+//! The canvas tree is cut into layers, in drawing order. A run of items that never change (rooms) is composed once
+//! into one picture (the run's bounding box) with its pyramid; an animation (a monster) keeps one pyramid a frame; a
+//! live render (a replay) draws its picture when a frame is asked for; a canvas that changes is opened up and its
+//! own items cut the same way. A shot then resamples each layer through the camera onto the output, so a frame costs
+//! one resampling of the screen plus the moving pieces in view, never a recomposition.
+//!
+//! Static items are composed together before resampling so that neighbouring rooms join without a seam at a
+//! fractional zoom (two half-covered pixels drawn one over the other would not add up to an opaque one). An
+//! animation or a live picture is resampled on its own. The looks (dim, transparency) of the items a layer lies in
+//! are applied after resampling. Unlike `Canvas::compose`, a layer inside a smaller canvas is not clipped to that
+//! canvas.
+
+use crate::camera::{Camera, Look, Place, Pyramid, Rect};
+use crate::canvas::{Canvas, Content, Item, Live};
+use crate::{Image, RoomPlacement};
+use std::sync::{Arc, Mutex};
+
+/// A live render's last two frames: each frame number with its picture's pyramid and offset (None: nothing drawn).
+type LiveCache = Vec<(u64, Option<(Arc<Pyramid>, i32, i32)>)>;
+
+enum Picture {
+    Still(Pyramid),
+    Frames { durations: Vec<u32>, period: u64, pyramids: Vec<Pyramid> },
+    Live { live: Arc<dyn Live>, last: Mutex<LiveCache> },
+}
+
+impl Picture {
+    /// Which frame of an animation shows at `t` (0 for anything else).
+    fn index(&self, t: u64) -> usize {
+        let Picture::Frames { durations, period, .. } = self else { return 0 };
+        let mut left = t % (*period).max(1);
+        for (i, d) in durations.iter().enumerate() {
+            if left < u64::from(*d) {
+                return i;
+            }
+            left -= u64::from(*d);
+        }
+        durations.len() - 1
+    }
+
+    /// A live picture at `t` and its offset from the layer's place (in the layer's own pixels), if it draws. The two
+    /// frames last asked for are kept: a shot asks for this frame and the last shot's once each.
+    fn live_at(&self, t: u64) -> anyhow::Result<Option<(Arc<Pyramid>, i32, i32)>> {
+        let Picture::Live { live, last } = self else { return Ok(None) };
+        let mut cache = last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((_, picture)) = cache.iter().find(|(at, _)| *at == t) {
+            return Ok(picture.clone());
+        }
+        let picture = live.at(t)?.map(|f| (Arc::new(Pyramid::of(f.image)), f.x, f.y));
+        if cache.len() == 2 {
+            cache.remove(0);
+        }
+        cache.push((t, picture.clone()));
+        Ok(picture)
+    }
+}
+
+struct Layer {
+    picture: Picture,
+    place: Place,
+    /// Innermost first.
+    looks: Vec<Look>,
+    /// The frames it is drawn in (the items it lies in, intersected); None: always.
+    during: Option<(u64, u64)>,
+}
+
+impl Layer {
+    fn shown(&self, t: u64) -> bool {
+        self.during.is_none_or(|(from, until)| (from..until).contains(&t))
+    }
+
+    /// Draw the layer at `t` over `out`, only inside `clip`.
+    fn shoot(&self, camera: &Camera, t: u64, out: &mut Image, clip: Rect) -> anyhow::Result<()> {
+        if !self.shown(t) {
+            return Ok(());
+        }
+        match &self.picture {
+            Picture::Still(p) => camera.shoot_onto_clipped(p, self.place, &self.looks, out, clip),
+            Picture::Frames { pyramids, .. } => {
+                camera.shoot_onto_clipped(&pyramids[self.picture.index(t)], self.place, &self.looks, out, clip)
+            }
+            Picture::Live { .. } => match self.picture.live_at(t)? {
+                Some((p, x, y)) => camera.shoot_onto_clipped(&p, self.offset(x, y), &self.looks, out, clip),
+                None => Ok(()),
+            },
+        }
+    }
+
+    /// The place of a picture drawn `(x, y)` from the layer's top-left.
+    fn offset(&self, x: i32, y: i32) -> Place {
+        Place {
+            x: self.place.x + f64::from(x) * self.place.scale,
+            y: self.place.y + f64::from(y) * self.place.scale,
+            scale: self.place.scale,
+        }
+    }
+
+    /// The output pixels the layer covers at `t`.
+    fn covers(&self, camera: &Camera, t: u64) -> anyhow::Result<Option<Rect>> {
+        if !self.shown(t) {
+            return Ok(None);
+        }
+        Ok(match &self.picture {
+            Picture::Still(p) => camera.covers((p.width(), p.height()), self.place),
+            Picture::Frames { pyramids, .. } => {
+                let p = &pyramids[self.picture.index(t)];
+                camera.covers((p.width(), p.height()), self.place)
+            }
+            Picture::Live { .. } => {
+                self.picture.live_at(t)?.and_then(|(p, x, y)| camera.covers((p.width(), p.height()), self.offset(x, y)))
+            }
+        })
+    }
+
+    /// Whether what it draws at `t` differs from what it drew at `before`.
+    fn changed(&self, t: u64, before: u64) -> bool {
+        let shown = self.shown(t);
+        if shown != self.shown(before) {
+            return true;
+        }
+        shown
+            && match &self.picture {
+                Picture::Still(_) => false,
+                Picture::Frames { .. } => self.picture.index(t) != self.picture.index(before),
+                Picture::Live { .. } => t != before,
+            }
+    }
+}
+
+/// A shot and what it was taken with, to take the next frame's from.
+pub struct Shot {
+    pub camera: Camera,
+    pub t: u64,
+    pub image: Image,
+}
+
+/// A canvas ready to shoot.
+pub struct Scene {
+    layers: Vec<Layer>,
+    pub width: u32,
+    pub height: u32,
+    /// Every room of the visible renders, where it lands (the canvas's rooms at frame 0).
+    pub rooms: Vec<RoomPlacement>,
+    /// The frames after which every animation in the scene has looped together (1 when nothing moves; a live render
+    /// and items shown for a time do not count: they never loop).
+    pub period: u64,
+    /// Whether something in it changes without a period: a live render (a replay), items shown for a time.
+    pub live: bool,
+}
+
+fn look_of(item: &Item) -> Option<Look> {
+    (item.dim != 0.0 || item.transparency != 0.0).then_some(Look {
+        dim: item.dim,
+        dim_color: item.dim_color,
+        transparency: item.transparency,
+    })
+}
+
+fn gcd(a: u64, b: u64) -> u64 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+impl Scene {
+    /// Cut `canvas` into layers (static runs composed now).
+    pub fn new(canvas: &Canvas) -> anyhow::Result<Scene> {
+        let mut layers = Vec::new();
+        cut(canvas, Place::ORIGIN, &[], None, &mut layers)?;
+        let period = layers.iter().fold(1u64, |p, l| match &l.picture {
+            Picture::Frames { period, .. } if *period > 0 => p / gcd(p, *period) * period,
+            _ => p,
+        });
+        let live = layers.iter().any(|l| l.during.is_some() || matches!(l.picture, Picture::Live { .. }));
+        Ok(Scene { layers, width: canvas.width, height: canvas.height, rooms: canvas.compose_rooms(), period, live })
+    }
+
+    /// A scene of one picture.
+    pub fn of_image(image: Image, rooms: Vec<RoomPlacement>) -> Scene {
+        let (width, height) = (image.width, image.height);
+        Scene {
+            layers: vec![Layer {
+                picture: Picture::Still(Pyramid::new(image)),
+                place: Place::ORIGIN,
+                looks: Vec::new(),
+                during: None,
+            }],
+            width,
+            height,
+            rooms,
+            period: 1,
+            live: false,
+        }
+    }
+
+    /// What `camera` sees at frame `t`.
+    pub fn shoot(&self, camera: &Camera, t: u64) -> anyhow::Result<Image> {
+        let mut out = Image::new(camera.width, camera.height);
+        let all = Rect { x0: 0, y0: 0, x1: camera.width, y1: camera.height };
+        for layer in &self.layers {
+            layer.shoot(camera, t, &mut out, all)?;
+        }
+        Ok(out)
+    }
+
+    /// What `camera` sees at frame `t`, from the last shot when the camera has not moved or has moved by whole output
+    /// pixels at the same zoom ([`Camera::shift_from`]: a camera following Link on whole pixels): the last picture is
+    /// shifted, and only the output pixels it did not cover and those of the layers whose picture changed (where
+    /// they were and where they are) are shot again, every layer clipped to each. The same picture as
+    /// [`Scene::shoot`], at the cost of the pieces that move: the way to play a scene at 60 frames a second.
+    pub fn shoot_after(&self, camera: &Camera, t: u64, last: Option<Shot>) -> anyhow::Result<Shot> {
+        let Some((mut shot, (dx, dy))) = last.and_then(|s| camera.shift_from(&s.camera).map(|shift| (s, shift))) else {
+            return Ok(Shot { camera: *camera, t, image: self.shoot(camera, t)? });
+        };
+        let (w, h) = (i64::from(camera.width), i64::from(camera.height));
+        if dx.abs() >= w || dy.abs() >= h {
+            return Ok(Shot { camera: *camera, t, image: self.shoot(camera, t)? });
+        }
+        if (dx, dy) == (0, 0) && shot.t == t {
+            return Ok(shot);
+        }
+        let mut dirty = Vec::new();
+        if (dx, dy) != (0, 0) {
+            shift(&mut shot.image, dx, dy);
+            shot.camera = *camera;
+            // The pixels the last shot did not cover: a band of columns and a band of rows.
+            let (w, h) = (camera.width, camera.height);
+            let cols = |d: i64| if d > 0 { (w - d as u32, w) } else { (0, (-d) as u32) };
+            let rows = |d: i64| if d > 0 { (h - d as u32, h) } else { (0, (-d) as u32) };
+            if dx != 0 {
+                let (x0, x1) = cols(dx);
+                dirty.push(Rect { x0, y0: 0, x1, y1: h });
+            }
+            if dy != 0 {
+                let (y0, y1) = rows(dy);
+                dirty.push(Rect { x0: 0, y0, x1: w, y1 });
+            }
+        }
+        for layer in self.layers.iter().filter(|l| l.changed(t, shot.t)) {
+            let (before, now) = (layer.covers(camera, shot.t)?, layer.covers(camera, t)?);
+            dirty.extend(before);
+            if now != before {
+                dirty.extend(now);
+            }
+        }
+        let covers: Vec<Option<Rect>> = self.layers.iter().map(|l| l.covers(camera, t)).collect::<Result<_, _>>()?;
+        let row_bytes = camera.width as usize * 4;
+        for rect in dirty {
+            for y in rect.y0..rect.y1 {
+                let at = y as usize * row_bytes;
+                shot.image.rgba[at + rect.x0 as usize * 4..at + rect.x1 as usize * 4].fill(0);
+            }
+            for (layer, cover) in self.layers.iter().zip(&covers) {
+                if cover.is_some_and(|c| c.intersect(rect).is_some()) {
+                    layer.shoot(camera, t, &mut shot.image, rect)?;
+                }
+            }
+        }
+        shot.t = t;
+        Ok(shot)
+    }
+}
+
+/// Move `image` by (-dx, -dy) in place: the picture a camera moved by (dx, dy) output pixels sees of what it saw. The
+/// bands moved in from outside keep stale pixels; the caller shoots them again.
+fn shift(image: &mut Image, dx: i64, dy: i64) {
+    let (w, h) = (i64::from(image.width), i64::from(image.height));
+    let (x0, x1) = ((-dx).max(0), (w - dx).min(w)); // destination columns
+    if x0 >= x1 {
+        return;
+    }
+    let row_bytes = w as usize * 4;
+    let n = (x1 - x0) as usize * 4;
+    let rows = (-dy).max(0)..(h - dy).min(h);
+    // Down the picture when rows come from below, up it when they come from above, so no source is overwritten first.
+    let order: Box<dyn Iterator<Item = i64>> = if dy >= 0 { Box::new(rows) } else { Box::new(rows.rev()) };
+    for y in order {
+        let src = ((y + dy) as usize * row_bytes) + (x0 + dx) as usize * 4;
+        let dst = y as usize * row_bytes + x0 as usize * 4;
+        image.rgba.copy_within(src..src + n, dst);
+    }
+}
+
+/// The bounding box (canvas pixels) of what items draw: x, y, width, height.
+fn bounds(items: &[Item]) -> Option<(i32, i32, u32, u32)> {
+    let mut b: Option<(i32, i32, i32, i32)> = None;
+    for i in items {
+        let (w, h) = i.content.size();
+        let (x1, y1) = (i.x + (w * i.scale) as i32, i.y + (h * i.scale) as i32);
+        b = Some(match b {
+            None => (i.x, i.y, x1, y1),
+            Some((a, c, d, e)) => (a.min(i.x), c.min(i.y), d.max(x1), e.max(y1)),
+        });
+    }
+    b.filter(|(x0, y0, x1, y1)| x1 > x0 && y1 > y0).map(|(x0, y0, x1, y1)| (x0, y0, (x1 - x0) as u32, (y1 - y0) as u32))
+}
+
+/// The frames both `a` and `b` show (None: always); `Err` when they share none.
+fn meet(a: Option<(u64, u64)>, b: Option<(u64, u64)>) -> Result<Option<(u64, u64)>, ()> {
+    match (a, b) {
+        (None, x) | (x, None) => Ok(x),
+        (Some((a0, a1)), Some((b0, b1))) => {
+            let (from, until) = (a0.max(b0), a1.min(b1));
+            if from < until { Ok(Some((from, until))) } else { Err(()) }
+        }
+    }
+}
+
+/// Cut a canvas placed at `place` inside items with `outer` looks (innermost first), shown during `during`, into
+/// layers.
+fn cut(
+    canvas: &Canvas,
+    place: Place,
+    outer: &[Look],
+    during: Option<(u64, u64)>,
+    layers: &mut Vec<Layer>,
+) -> anyhow::Result<()> {
+    let mut order: Vec<&Item> = canvas.items.iter().filter(|i| i.visible).collect();
+    order.sort_by_key(|i| i.z);
+    let mut run: Vec<Item> = Vec::new();
+    // A run of static items composed into its bounding box (clipped to the canvas, as `compose` clips).
+    let flush = |run: &mut Vec<Item>, layers: &mut Vec<Layer>| -> anyhow::Result<()> {
+        let items = std::mem::take(run);
+        let Some((x0, y0, w, h)) = bounds(&items) else { return Ok(()) };
+        let (cx0, cy0) = (x0.max(0), y0.max(0));
+        let (cx1, cy1) = ((x0 + w as i32).min(canvas.width as i32), (y0 + h as i32).min(canvas.height as i32));
+        if cx1 <= cx0 || cy1 <= cy0 {
+            return Ok(());
+        }
+        let mut flat = Canvas::new((cx1 - cx0) as u32, (cy1 - cy0) as u32);
+        flat.items = items.into_iter().map(|mut i| {
+            i.x -= cx0;
+            i.y -= cy0;
+            i
+        }).collect();
+        let image = flat.compose(0)?.image;
+        let at = Place { x: place.x + f64::from(cx0) * place.scale, y: place.y + f64::from(cy0) * place.scale, ..place };
+        layers.push(Layer { picture: Picture::Still(Pyramid::new(image)), place: at, looks: outer.to_vec(), during });
+        Ok(())
+    };
+    for item in order {
+        item.check()?;
+        if !item.changes() {
+            run.push(item.clone());
+            continue;
+        }
+        flush(&mut run, layers)?;
+        let Ok(during) = meet(during, item.during) else { continue };
+        let child_place = Place {
+            x: place.x + f64::from(item.x) * place.scale,
+            y: place.y + f64::from(item.y) * place.scale,
+            scale: place.scale * f64::from(item.scale),
+        };
+        let mut looks: Vec<Look> = look_of(item).into_iter().collect();
+        looks.extend_from_slice(outer);
+        let picture = match &item.content {
+            Content::Animation { animation, .. } => {
+                let durations: Vec<u32> = animation.frames.iter().map(|f| f.duration).collect();
+                let pyramids = animation.frames.iter().map(|f| Pyramid::new(f.render.image.clone())).collect();
+                Picture::Frames { durations, period: animation.period(), pyramids }
+            }
+            Content::Live { live, .. } => Picture::Live { live: Arc::clone(live), last: Mutex::new(Vec::new()) },
+            Content::Canvas(child) => {
+                cut(child, child_place, &looks, during, layers)?;
+                continue;
+            }
+            // A render only changes by coming and going.
+            Content::Render { render, .. } => Picture::Still(Pyramid::new(render.image.clone())),
+        };
+        layers.push(Layer { picture, place: child_place, looks, during });
+    }
+    flush(&mut run, layers)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Render;
+    use crate::canvas::LiveFrame;
+
+    /// A picture whose colours vary pixel by pixel (opaque, or half transparent where `half`).
+    fn picture(w: u32, h: u32, seed: u32, half: bool) -> Image {
+        let mut image = Image::new(w, h);
+        for (i, px) in image.rgba.chunks_exact_mut(4).enumerate() {
+            let v = (i as u32).wrapping_mul(2654435761).wrapping_add(seed);
+            px.copy_from_slice(&[v as u8, (v >> 8) as u8, (v >> 16) as u8, if half && i % 3 == 0 { 128 } else { 255 }]);
+        }
+        image
+    }
+
+    /// A live render that walks a picture across its area, a pixel a frame, drawing nothing every seventh frame.
+    #[derive(Debug)]
+    struct Walker(Arc<Image>);
+
+    impl Live for Walker {
+        fn size(&self) -> (u32, u32) {
+            (200, 120)
+        }
+
+        fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
+            Ok((t % 7 != 6).then(|| LiveFrame { image: Arc::clone(&self.0), x: (t % 150) as i32, y: (t % 90) as i32 }))
+        }
+    }
+
+    /// The viewer's main path: a background, a timed item, a live picture moving, and a camera following it on whole
+    /// output pixels (and once off them): every shot from the last equals the full shot.
+    #[test]
+    fn shots_after_a_moving_live_picture_and_camera_are_full_shots() {
+        let mut canvas = Canvas::new(200, 120);
+        let background = Arc::new(Render { image: picture(200, 120, 1, false), rooms: Vec::new() });
+        canvas.add(Item::new("background", Content::Render { key: "bg".into(), render: background }, 0, 0)).unwrap();
+        let timed = Arc::new(Render { image: picture(30, 20, 2, true), rooms: Vec::new() });
+        let mut item = Item::new("timed", Content::Render { key: "timed".into(), render: timed }, 50, 40);
+        (item.z, item.during) = (1, Some((3, 9)));
+        canvas.add(item).unwrap();
+        let live = Walker(Arc::new(picture(24, 16, 3, true)));
+        let mut item = Item::new("live", Content::Live { key: "live".into(), live: Arc::new(live) }, 0, 0);
+        item.z = 2;
+        canvas.add(item).unwrap();
+        let scene = Scene::new(&canvas).unwrap();
+        assert!(scene.live);
+        for zoom in [3.0, 2.5, 0.75] {
+            let mut last = None;
+            for t in 0..24u64 {
+                // On whole output pixels, following the picture; off them at frame 12.
+                let off = if t == 12 { 0.3 } else { 0.0 };
+                let (x, y) = (((t % 150) as f64 * zoom).round() / zoom + off, ((t % 90) as f64 * zoom).round() / zoom);
+                let camera = Camera { x: x - 20.0, y: y - 10.0, zoom, width: 160, height: 90 };
+                let shot = scene.shoot_after(&camera, t, last).unwrap();
+                assert!(shot.image == scene.shoot(&camera, t).unwrap(), "zoom {zoom} frame {t}");
+                last = Some(shot);
+            }
+        }
+    }
+}

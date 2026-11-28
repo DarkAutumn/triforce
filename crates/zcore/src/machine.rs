@@ -113,7 +113,7 @@ impl Rom {
     }
 
     /// The PRG-ROM image (eight 16 KiB banks, the last one fixed at `$C000`).
-    pub(crate) fn prg(&self) -> &[u8] {
+    pub fn prg(&self) -> &[u8] {
         &self.bytes[16..]
     }
 }

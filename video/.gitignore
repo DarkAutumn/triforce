@@ -1,0 +1,5 @@
+# Not in git: recordings, renders, caches
+/audio/
+/assets/
+# Built by maturin develop
+/py/trivideo/*.so

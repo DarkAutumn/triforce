@@ -13,6 +13,8 @@ members = [
     "crates/test-rom",
     "crates/theater",
     "crates/paths",
+    "video/crates/video-render",
+    "video/crates/video-py",
 ]
 
 [workspace.package]
