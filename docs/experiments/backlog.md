@@ -621,7 +621,15 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   legal at zero bombs is at a required wall) that it leaked nowhere. Memory is then edited only when it matters.
   - **Keys**: probably less relevant (in a locked room without the key, the key is simply needed); when building
     this, test whether a key is ever granted and taken back unused, as bombs are, and fix it the same way if so.
-  - **Rupees**: today's behaviour stays; check it when this is built.
+  - **Rupees for arrows: the same, no priming** (the owner, Nov 28: "At 0 rupees in the ghoma fight, unmask arrow
+    firing, at 0 rupees and an arrow action, add the cheated rupee at that point, so we never add 1 then take it away
+    if not used"). Investigated (the lead, Nov 28): the fights do get their rupees today, primed: `zelda::cheats`
+    tops Link's rupees up on entry to the room's `requires_rupees` while the monster its arrows are for lives (Gohma
+    6x1c: 2, the route's reserve of 1 and a shot; Pols Voice 8x4c: 9; Ganon 9x42: 1, the silver arrow) and takes back
+    what is unused on leaving. Instead: write nothing up front; in those rooms, while the monster lives, ARROW is
+    offered at 0 rupees (the game refuses it at 0, asm:Arrow_Wield), and an ARROW at 0 grants the 1 rupee, then plays.
+    The shops (0x44's arrows, 0x34's food; `requires_rupees` 80 and 60) are a purchase, not an arrow: check them when
+    this is built.
 
 - **Bombs: a most-used cap beside the floor, for 2.0.2.0** (the owner, Nov 28: "We have a bomb minimum, which is
   fine, but I also want to add a 'use at most x bombs'"). A room step gets a cap on the bombs Link may use there
@@ -670,9 +678,12 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   getting the red ring. It's counter to our speedrun goals (no speedrunner gets it), and it allows sloppy play from
   then on. We are adding to the backlog that in TWO retrains from now, we are removing the red ring. This will not be
   the next retrain, but the one after that." d3first leaves out the ring stretch (9x16 S → 26, 27, 17, 07, the ring
-  cellar and back: 71.8 s in seed 817). Inspect817's estimate for seed 817 without it: Link dies in 9x10 at the game's
-  own damage (no ring = 4× the red ring's), so Dungeon 9 must be played much cleaner first (the Patras fought the
-  normal way, 9x10's Wizzrobes).
+  cellar and back: 71.8 s in seed 817). Inspect817's estimate for seed 817 without it (the same hits recounted at the
+  game's own damage, no ring = 4× the red ring's): Link dies in 9x10 (Reverse C) on the fifth Wizzrobe hit; the
+  network's Patra habit (inside the eyes, stabbing the centre: half a heart a touch with the ring, 2 without) would
+  not survive either. The retrain without the ring trains under full damage and should learn the cleaner play
+  itself; what 2.0.2.0 can add is the measure: its Dungeon 9 runs recounted at no-ring damage, to see beforehand
+  whether the Patras and 9x10 are getting clean enough.
 
 - **The blue Wizzrobe's movement as an input, for a later retrain** (the owner, Nov 27: "Leave it out [of the
   shooter key] but add to the backlog to investigate later. [...] the blue wizzrobes are less interesting in when
