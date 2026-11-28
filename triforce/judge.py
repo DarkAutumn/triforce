@@ -304,7 +304,7 @@ def owner_room(key: str) -> str:
     global _NAMES  # pylint: disable=global-statement
     if _NAMES is None:
         from ._native import game_rooms  # pylint: disable=import-outside-toplevel
-        _NAMES = {room: info['name'].rstrip('*') for room, info in game_rooms().items() if info.get('name')}
+        _NAMES = {room: info['name'] for room, info in game_rooms().items() if info.get('name')}
     level, room, cave = room_stats.parse_room_key(key)
     text = f"{'o' if level == 0 else level}x{room:02x}" + (' cave' if cave else '')
     name = _NAMES.get((level, room, cave))

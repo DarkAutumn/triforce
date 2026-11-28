@@ -623,6 +623,17 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
     this, test whether a key is ever granted and taken back unused, as bombs are, and fix it the same way if so.
   - **Rupees**: today's behaviour stays; check it when this is built.
 
+- **Bombs: a most-used cap beside the floor, for 2.0.2.0** (the owner, Nov 28: "We have a bomb minimum, which is
+  fine, but I also want to add a 'use at most x bombs'"). A room step gets a cap on the bombs Link may use there
+  beside today's floor (`treasure_below`, `if_bombs_below`, `bomb_reserve`). **First Factor (3x5b): keep the floor of
+  2 and use no more than 2**, and fight the room only when Link comes in with **6 or fewer bombs, 5 or fewer after
+  the bomb for the doorway** ("only fight the room if at 6 or fewer bombs on entry, 5 or fewer after dropping the bomb
+  for the doorway"; today's floor is 7: `treasure_below: 8`). Not for 2.0.1.x.
+- **The clump spot, for 2.0.2.0** (the owner, Nov 28): "gently push the agent to the clump spot in rooms where it
+  makes sense, like the blue lagoons" (Blue Lagoon 1 and 2, 8x5e and 8x3e; `docs/owner/darknuts.md` for the spot
+  where Darknuts bunch). A small shaping term toward the spot, not a rule; which rooms is the lead's call with the
+  owner (the Olive Garden, 5x64, Second Factor are candidates). Not for 2.0.1.x.
+
 - **The blue Wizzrobe's movement as an input, for a later retrain** (the owner, Nov 27: "Leave it out [of the
   shooter key] but add to the backlog to investigate later. [...] the blue wizzrobes are less interesting in when
   they fire but when they change direction. [...] Typically chasing a blue wizzrobe is safest. They seem to have a
