@@ -10,27 +10,28 @@ in the running game; `(unverified)` a statement not confirmed in the code. Monst
 Contents (generated; `L` = line in this file):
 
 <!-- toc -->
-- L36 Game modes and the frame loop
-- L105 Object slots and update order
-- L155 Random numbers
-- L184 Timers
-- L225 Link's movement: grid, speed and sub-pixels
-- L289 Tile collision and walking half into blocks
-- L346 Screen edges and room transitions
-- L400 Screen wrap (overworld)
-- L489 Grid-point skip: block clip, ladder clip and their run-up
-- L779 Doorways, doors, keys, shutters and bomb walls
-- L836 Push blocks and room secrets
-- L871 Stairs, cellars and caves
-- L914 Lost Woods and Lost Hills (mazes)
-- L929 Special-cased rooms
-- L970 Ladder and raft
-- L994 Monster spawning, edge spawns and respawn (room history)
-- L1059 Combat: collision boxes, damage, invincibility, knockback, stun
-- L1131 Hearts, rings and death
-- L1168 Room flags and saved state
-- L1197 Level data formats
-- L1210 Second quest differences
+- L37 Game modes and the frame loop
+- L106 Object slots and update order
+- L156 Random numbers
+- L197 Timers
+- L238 Link's movement: grid, speed and sub-pixels
+- L302 Tile collision and walking half into blocks
+- L359 Screen edges and room transitions
+- L413 Screen wrap (overworld)
+- L502 Grid-point skip: block clip, ladder clip and their run-up
+- L796 Doorways, doors, keys, shutters and bomb walls
+- L853 Push blocks and room secrets
+- L888 Stairs, cellars and caves
+- L931 Lost Woods and Lost Hills (mazes)
+- L946 Special-cased rooms
+- L987 Ladder and raft
+- L1011 Monster spawning, edge spawns and respawn (room history)
+- L1076 Who chases what
+- L1130 Combat: collision boxes, damage, invincibility, knockback, stun
+- L1202 Hearts, rings and death
+- L1239 Room flags and saved state
+- L1268 Level data formats
+- L1281 Second quest differences
 <!-- /toc -->
 
 # Game modes and the frame loop
@@ -180,6 +181,18 @@ One 13-byte shift register, `Random` at `$18`-`$24`, is the only random source; 
 - Can: pausing or opening the submenu, which freezes the timers and the world but not the register, so the world resumes against different random bytes. [`Nmi_Isr@UpdateTimers`](src/bank7/run-game-nmi.asm#L239) [`Mode5Play_Update@CheckPaused`](src/bank7/mode5-play-update.asm#L89)
 - Can: which slot a monster is in (kill order, room history lowering the count), since the slot is the byte index. [`Room_EnterCommon@StoreObjCount`](src/bank5/enter-room.asm#L331) [`Obj_FindEmptyMonsterSlot`](src/bank7/object-stubs-destroy-monster.asm#L169)
 - Spawn positions are not random: they walk a 9-entry list from `SpawnCycle`, which carries over between rooms. [`Spawn_AssignPositions`](src/bank5/spawn-positions.asm#L64) [`SpawnCycle`](src/Variables.inc#L460)
+
+**The frame rule (a start from power on)**
+
+"Frame rule" is the speedrunning term for the period of frames that changes the random numbers, or that counts towards something: the step of waiting after which the game's outcome changes. **For a game started from power on, every 4 frames is a frame rule.**
+- Every frame of waiting before control (on the title or file-select screen, in the name entry) gives another register and another `FrameCounter` on the first gameplay frame: both step once per frame, and (trace) one more frame of waiting on the file-select screen starts the game exactly one frame later. [`Nmi_Isr@LoopRandom`](src/bank7/run-game-nmi.asm#L295) [`FrameCounter`](src/Variables.inc#L22) [`Mode1Menu_Update_Sub0Choose`](src/bank2/mode1-menu-update.asm#L55)
+- The start room (`$77`) has no monster; the only random number it reads is `Random+1` AND 7 for `ChaseLongTimer` whenever that expires. [`Mode5Play_UpdateWorld@UpdateWeapons`](src/bank7/mode5-play-update.asm#L154) [`ChaseLongTimer`](src/Variables.inc#L58)
+- The walk down a cave or dungeon entrance (tile `$24`) moves Link 1 pixel only on frames with `FrameCounter` AND 3 = 0 and ends with the 16th such move, so it ends on a frame whose `FrameCounter` is a multiple of 4, 61 to 64 frames after it starts. [`Mode10Stairs_Update_Full`](src/bank5/mode8-continue-mode10-stairs.asm#L176) [`Mode10Stairs_Init`](src/bank5/mode-inits-obj-lists.asm#L82)
+- So 4 consecutive waits that walk Link the same way into the first entrance (the sword cave of room `$77`) end that walk on the same frame since power on: the same register, `FrameCounter` and `LongTimerCycle` there and from then on. Which 4 waits share a frame rule depends on how many frames Link takes to the entrance. (trace) Two walks to the sword cave: waits 1-4, 5-8, 9-12, ... share a frame rule in one, waits 3-6, 7-10, 11-14, ... in the other. [`Mode10Stairs_Update_Full`](src/bank5/mode8-continue-mode10-stairs.asm#L176) [`LongTimerCycle`](src/Variables.inc#L41)
+- A wait 4 frames longer always ends the walk 4 frames later: another register, so another game (monster turns, drops, edge spawns, the chase timer's reloads). [`Mode10Stairs_Update_Full`](src/bank5/mode8-continue-mode10-stairs.asm#L176) [`Nmi_Isr@ScrambleRandom`](src/bank7/run-game-nmi.asm#L279)
+- Inside one frame rule only what the start room drew before the walk can still differ: the chase state, `ChaseLongTimer` (`$4A`), `IsChasingOtherTarget` (`$60`) and the chase target (`$61`-`$62`), and Link's animation counter. (trace) Over 261 waits (0-239 and some near 4000, 16610 and 32766), 58 of 68 frame rules split into 2 or 3 games by the chase state, and no game is shared by two frame rules. [`ChaseLongTimer`](src/Variables.inc#L58) [`IsChasingOtherTarget`](src/Variables.inc#L141)
+- Use: one start per frame rule, waiting 0, 4, 8, ... frames on the file-select screen, gives a different game at every step and leaves out no frame rule; the register's period of 32767 frames holds 8192 of them (waits 0 to 32764). [`Mode10Stairs_Update_Full`](src/bank5/mode8-continue-mode10-stairs.asm#L176) [`Reset_ClearRam`](src/bank5/save-ram-clear-ram.asm#L81)
+- The step out of a cave or dungeon entrance is quantized the same way (1 pixel on frames with `FrameCounter` AND 3 = 0). [`Mode4Enter_StepOutside`](src/bank7/update-mode-dispatch.asm#L247)
 
 # Timers
 
@@ -594,6 +607,8 @@ The table holds in all four directions (trace: room `$22` east block from all fo
 - A press during the swing is case 6 without the step back and without the fraction flip. From 1 pixel past G in the working cadence (the sword state: heading up or left c = T + 7, `$FF`, `$00`; down or right T - 7, `$01`, `$80`) Link stays at offset +-7 and the following s crosses T in the working cadence (trace: room `$22`, Up 13, A, Right, Up: (`$A0`, `$8D`); room `$77`, X = `$07` with Up+A: left wrap). [`Link_SetInputDir@ReverseDir`](src/bank5/link-handle-input.asm#L404)
 - So with the sword the skip works from two consecutive frames of the approach (1 and 3 pixels past G), plain from one (3 past G); no other position works with or without it (trace: every frame of the approach from Y `$AD`, both cadences). [`Link_EndMoveAndAnimate@TruncGridOffset`](src/bank7/link-animate-ladder.asm#L177)
 - Timing: A on the frame that starts 1 or 3 pixels past G (Link does not move on it; A with the perpendicular on the same frame works too), the perpendicular on any of the next 12 frames and held at most 12 frames, then s (trace: held 13 frames from 1 past G it carries Link back onto G). Link's move is zeroed on the A frame (state `$10`) and on the 12 frames after it (state `$11`, timed by the sword's states 1 and 2); then state `$31` lasts 1 frame and lets him move. [`Sword_Wield`](src/bank5/wield-items.asm#L59) [`Sword_UpdateSwordOrRod`](src/bank7/sword-and-rod.asm#L100) [`Link_AdvanceItemUseState`](src/bank7/object-animation.asm#L223)
+- The 12 frames count from A, not from the press: the perpendicular must be up again by the 12th frame after A. Still held on the first frame Link can move, it moves him as an ordinary press would, back onto G, and the skip is lost (trace: level 5 room `$64`, lower-left block, Right pressed on the 6th frame of the swing and held 9 frames: Link back on G at (`$70`, `$AD`); Right for that one frame only: the clip). [`Link_AdvanceItemUseState`](src/bank7/object-animation.asm#L223) [`Link_SetInputDir@ReverseDir`](src/bank5/link-handle-input.asm#L404)
+- A monster's touch during the swing knocks Link back and ends the try like any knockback (trace: level 5 room `$64`, a Blue Darknut walking up Link's column touched him on the 9th frame of the swing and pushed him onto T). [`Shove_Update`](src/bank7/shove.asm#L55)
 - B items freeze Link the same way (state `$10`): bomb, arrow (bow, arrows and a rupee), boomerang and rod all skip from 1 pixel past G (trace). The candle freezes him too, but its fire lies on his path and burns him: knocked back, no skip (trace). B with nothing usable (0 bombs) does not freeze him. [`Link_WieldItem`](src/bank5/wield-items.asm#L95) [`Link_UseItem_SetState10`](src/bank1/bomb-candle-wield.asm#L143) [`Fire_Update`](src/bank7/fire.asm#L44)
 - A must not be masked: facing the edge in the overworld's outer border band (X < `$07`, X >= `$E9`, Y < `$45`, Y >= `$D6`) A is cleared. The sword states at the screen bounds are X `$07` (left, allowed), X `$E9` (right), Y `$44` (top) and Y `$D6` (bottom), the last three masked: only the left edge has a sword position (trace: right, top and bottom edges did not wrap with the sword; at X `$E9` A did nothing and the room changed; the plain X `$EB` wraps). [`Link_FilterInput`](src/bank5/border-input-mask.asm#L54) [`Link_BorderBounds`](src/bank5/border-input-mask.asm#L38)
 - On a laid ladder there is no sword position: the ladder code runs after the zeroing and puts a moving direction back (case C for the step back, case A forward), so Link moves during the swing and the press acts as without the sword (trace: room `$5F`, Up+A at X `$E7`: step back to `$E8`, stopped at `$E0`; room `$21`, every frame from Y `$86` to `$7D` with A on any of 3 frames around the press: only the plain trick state works). A alone on the trick frame is an idle frame there, and the press on the next frame still works (trace). [`Ladder_CheckAndDraw@HandleInput`](src/bank5/ladder.asm#L125)
@@ -602,8 +617,10 @@ The table holds in all four directions (trace: room `$22` east block from all fo
 **Block clip**
 - Rule, heading up into a 16-pixel solid square whose top is `by`: T = `by` + 5, where the square stops Link; G = `by` + `$0D`; G' = `by` + `$15`. One skip takes him to Y = `by` - 3 = T - 8, half inside the square, where the next test reads its upper tile row and stops him (trace: east block of level 1 room `$22`, (`$A0`, `$95`) to (`$A0`, `$8D`): the press frame plus 10 frames of Up). [`Walker_CheckTileCollision@CheckGridOffset`](src/bank7/walker-collision-screen-edge.asm#L101)
 - The way on is sideways: at Y = `by` - 3 his hotspot (Y + `$0B`) is in the square's lower tile row, and a left or right test reads only the one tile ahead in that row (X - 8 or X + `$10`), never the tile he stands in; where that tile is open he walks out sideways with his upper body overlapping the square. [`Tile_GetAtObjOffset@FetchTile`](src/bank7/tile-collision.asm#L144)
+- Not before he stops there: until the frame the offset is reset at Y = `by` - 3, a perpendicular press is case 6 again (Up+Left reduces to Left): one pixel past T it reverses him onto T, back in front of the square, and the skip is lost (in layout `$1A` the sideways test from T reads a diagonal block, so neither Up nor the sideways move goes on). Hold s alone until Y = `by` - 3 (the press frame plus 10 frames of s in the plain recipe), then the sideways direction alone (trace: level 5 room `$64`, east block and lower-right block: Up+Left at Y `$94` put Link back on `$95`; from the same frame Up 5 more frames to `$8D`, then Left, took the stairs). [`Link_SetInputDir@ReverseDir`](src/bank5/link-handle-input.asm#L404) [`Walker_CheckTileCollision@CheckGridOffset`](src/bank7/walker-collision-screen-edge.asm#L101)
 - From the side the clip leads nowhere: vertical tests read two columns (X / 8 and X / 8 + 1), so a Link stopped 8 pixels into a square from the side (X = `bx` + 8 or `bx` - 8) still reads a block column going up or down, and the square's second column going on (trace: from the right of the east block of room `$22` he stops at (`$A8`, `$8D`): Left and Up blocked; only Right and Down move). [`Tile_GetAtObjOffset@FetchTile`](src/bank7/tile-collision.asm#L144)
 - Room `$22` (level 1, layout `$1A`): blocks at (`$80`,`$70`), (`$70`,`$80`), (`$90`,`$80`), (`$60`,`$90`) (the push block), (`$A0`,`$90`), (`$70`,`$A0`), (`$90`,`$A0`), (`$80`,`$B0`); stairs at (`$80`,`$90`), taken at (`$80`, `$8D`); inside squares (`$80`,`$80`), (`$70`,`$90`), (`$90`,`$90`), (`$80`,`$A0`). [`Warp_CheckUnderLink`](src/bank5/warps-stairs-caves.asm#L55)
+- Layout `$1A` is also the layout of level 5 rooms `$06` and `$64`, level 7 `$1A` and `$29`, level 8 `$1F` and `$7C`, level 9 `$03`, `$04`, `$07`, `$20`, `$55`, `$61` and `$74` (the layout lists of `levels/level-N.md`): the same blocks at the same coordinates, so the clips and walks for room `$22` here hold there; which block pushes and whether the centre square is stairs are per room (stairs are tiles `$70`-`$73` under Link). [`RoomLayout_LayOutUWFloor`](src/bank5/uw-floor-push-block.asm#L73) [`Warp_CheckUnderLink`](src/bank5/warps-stairs-caves.asm#L55)
 - Room `$22` recipe (Link's state 0, no knockback, only Up held when he leaves G, Link on the block's column; nothing in the inventory): from (`$E0`, `$8D`) in the E doorway Left to X `$B0` (36 frames), Down to Y `$AD` (23), Left to X `$A0` (11), Up 14, Right 1, Up 10, Left 22: Link is on the stairs (mode `$10`, then 9, cellar `$7F`), 117 frames, no damage (trace). [`Link_HandleInput`](src/bank5/link-handle-input.asm#L68)
 - Into the diamond: from (`$A0`, `$8D`) the left test reads (`$98`, `$98`), the inside square (`$90`, `$90`), so Left walks him in; on X = `$80` the stairs take him (trace: 22 frames of Left from the clip). [`Tile_GetAtObjOffset@FetchTile`](src/bank7/tile-collision.asm#L144) [`Warp_CheckUnderLink`](src/bank5/warps-stairs-caves.asm#L55)
 
@@ -1055,6 +1072,60 @@ Monsters are made when a room is entered (modes 4, 9, `$B`, `$C`) from two attri
 - Monsters no weapon harms (Bubbles) are in the count, so a room holding them is never banked all dead. [`Bubble_Update`](src/bank4/bubble-keese.asm#L93) [`RoomHistory_SaveKillCountUW`](src/bank5/room-history-uw.asm#L110)
 - Entry, flags all dead and room out of the history: a non-recurring room makes nothing, permanently; any other room has its flags bits 6-7 and banked count cleared and refills. [`RoomHistory_ModifyObjCountUW`](src/bank5/room-history-uw.asm#L50)
 - `LevelKillCounts` is zeroed only when a level is loaded (mode 2), so after leaving and re-entering a dungeon a partly cleared room is full again while a dead boss stays dead. [`Mode2Load_Init`](src/bank7/init-mode-dispatch.asm#L147)
+
+# Who chases what
+
+Which point each moving monster steers by: the chase target `ChaseTargetX/Y` (`$61`/`$62`), Link's real position (`ObjX`/`ObjY` of slot 0), or neither. Three questions are answered for every type: (1) **following it on its line from behind**, can it turn straight back at Link; (2) **walking beside it off its line** (outside its alignment window), is the only turn toward Link a 90-degree one; (3) **does it gather at the point (128, 128)**, where Link and his mirror point coincide. In the tables: yes, no, partly; `-` when the question does not apply.
+
+**The chase target and the point where it holds still**
+- While `IsChasingOtherTarget` (`$60`) is 0 the target is copied from Link's corner every frame; each time `ChaseLongTimer` (`$4A`, 10-frame units) is found at 0 it is reloaded with `Random+1` AND 7 and the flag toggles; on 0 -> 1 the target becomes (X EOR `$FF`, Y EOR `$FF`) = (255 - X, 255 - Y) and stays there until the flag returns to 0: up to 70 frames on Link, up to 70 on the mirror. [`Mode5Play_UpdateWorld@CheckChaseTarget`](src/bank7/mode5-play-update.asm#L145) [`Mode5Play_UpdateWorld@UpdateWeapons`](src/bank7/mode5-play-update.asm#L154)
+- The mirror's fixed point is (127.5, 127.5): Link's corner at X 127-128 has its mirror 1 pixel away; at a distance d from that point the mirror is 2d away on the other side. Where Link stands near it, a target-steered monster is sent at him during both spells; elsewhere half of the time it is sent to the far side of the screen. [`Mode5Play_UpdateWorld@UpdateWeapons`](src/bank7/mode5-play-update.asm#L154)
+- Food on the ground replaces the target every frame (after the copy from Link) when the room's first monster type is `$03`-`$0A`, `$12`, `$1B` or `$1C`; every target-steered monster in the room then goes for the food. [`Boomerang_UpdateOrFood`](src/bank7/boomerang-arrow-food.asm#L70)
+
+**The grid wanderers: all three hold**
+- On a frame whose move leaves the grid offset a multiple of 16, with q-speed not 0: when `Random+1,X` <= the turn rate ((rate + 1) in 256) and the target is less than 9 pixels off on X it faces the target vertically, else less than 9 off on Y it faces it horizontally; otherwise, once its turn timer is 0, it turns perpendicular to its facing, toward the target. Every turn reloads the timer from `Random,X`. [`Wanderer_MoveAndTurn`](src/bank4/walker-wanderer-common.asm#L224)
+- So (1) followed on its line, Link is inside the 9-pixel window at every grid point and it turns straight back at him with the rate's chance whenever the target is on him; (2) more than 8 pixels off its line it can turn back only toward the mirror, never along Link's line, and its turns toward Link are the 90-degree ones (the homing turn when it comes level with him, the timer turn toward his side); (3) it gathers where the two targets coincide. [`Wanderer_MoveAndTurn`](src/bank4/walker-wanderer-common.asm#L224)
+- A frame that moves no pixel leaves the offset at 0, and the update decides again: at q-speed `$20` a grid point gets one or two decisions, at `$40` one. [`Obj_MoveByQSpeed`](src/bank7/walker-move.asm#L244) [`Wanderer_MoveAndTurn`](src/bank4/walker-wanderer-common.asm#L224)
+- A wanderer blocked by a tile on the frame after its decision takes another direction (a random perpendicular, then its opposite, then back), which can reverse it whatever the target. [`Walker_AltDir_GetRandomObjPerpendicularDir`](src/bank7/walker-collision-screen-edge.asm#L335)
+- On the overworld the X test can wrap: a monster at X `$00` with the mirror at X `$F8`-`$FF` (Link at X 0-7) reads it as 1-8 pixels off. [`Wanderer_MoveAndTurn`](src/bank4/walker-wanderer-common.asm#L224)
+
+| type | rate, chance a decision | q-speed | the routine |
+|---|---|---|---|
+| Darknut red `$0B`, blue `$0C` | `$80`, 129/256 | `$20`, `$28` | [`Darknut_Update`](src/bank4/darknut-gibdo.asm#L89) |
+| Gibdo `$30` (walks as a red Darknut; a boomerang stun freezes it) | `$80`, 129/256 | `$20` | [`Gibdo_Update`](src/bank4/darknut-gibdo.asm#L69) |
+| Stalfos `$2A` | `$80`, 129/256 | `$20` | [`Stalfos_Update`](src/bank4/stalfos.asm#L43) |
+| Like-Like `$17` (not while it holds Link) | `$80`, 129/256 | `$20` | [`LikeLike_Update`](src/bank4/like-like.asm#L46) |
+| Vire `$12` (walking; the hop sums to 0 over a square; hit, it flies the weapon's way and splits into Keese) | `$80`, 129/256 | `$20` | [`Vire_State0Wander`](src/bank4/vire.asm#L116) |
+| Bubble `$2B`-`$2D` | `$40`, 65/256 | `$40` | [`Bubble_Update`](src/bank4/bubble-keese.asm#L93) |
+| Ghini `$21` | `$FF`, always | `$20` | [`Ghini_Update`](src/bank4/ghini-armos.asm#L56) |
+| Moblin `$03`/`$04` (no decision while it stands to shoot) | `$A0`, 161/256 | `$20` | [`Moblin_Update`](src/bank4/moblin-lynel-shooting.asm#L55) |
+| Octorok `$07`/`$08`; `$09`/`$0A` (no decision while it stands to shoot) | `$70`, 113/256; `$A0`, 161/256 | `$20` slow, `$40` fast | [`Octorok_Update`](src/bank4/octorok.asm#L48) |
+| Blue Leever `$0F` (in every burrow state) | `$A0`, 161/256 | `$08`-`$20` by state | [`Leever_UpdateBlue`](src/bank4/leever.asm#L79) |
+| Zol `$13`, Gel `$14`/`$15` (a pause of `$08`-`$48` frames at each square) | `$20`, 33/256 | `$18`, `$40` | [`Zol_WalkAndPause`](src/bank4/zol-gel.asm#L350) |
+| Dodongo `$31`/`$32` (tested at X + `$10` unless it faces left) | `$20`, 33/256 | `$20` | [`Dodongo_State0Move`](src/bank4/dodongo.asm#L125) |
+
+**The Goriya rule: (1) yes, certain; (2) no; (3) within `$51` pixels**
+- Goriya `$05`/`$06` (nothing while its boomerang is out), Lynel `$01`/`$02` and Armos `$1E` decide at every grid point with no random gate and no timer: the longer of the unsigned distances to the target (the vertical on a tie), if under `$51`, gives the facing toward it on that axis. [`Goriya_Update`](src/bank4/goriya.asm#L45) [`Lynel_Update`](src/bank4/moblin-lynel-shooting.asm#L69) [`Armos_Update`](src/bank4/ghini-armos.asm#L304)
+- Followed within `$51` pixels on its line it turns back at Link at its next grid point every time. Off its line it still turns back whenever Link is farther behind it along its line than he is off it (an 8-pixel window does not exist here); level with it or ahead of it, it keeps its facing or turns 90 degrees toward him, whichever axis is the longer. Beyond `$51` it keeps its facing (tiles aside). [`Goriya_Update`](src/bank4/goriya.asm#L45)
+
+**Steered by Link's real position (they ignore the mirror: (3) no)**
+- Rope `$28`: walks at `$20` turning at random when its timer (0-`$3F` frames) runs out; at grid offset 0 with Link's corner less than 8 pixels off its column it rushes vertically at him, else less than 8 off its row horizontally, at `$60` (1.5 pixels a frame), until its facing changes. (1) yes, certain, at three times its walk; (2) no: coming level with Link it charges him. [`Rope_Update`](src/bank4/rope.asm#L51)
+- Blue Wizzrobe `$23`: every `$40` steps (128 frames), alternating the axis, it turns toward Link's side on that axis at any distance; it teleports to a random diagonal `$20` pixels from itself, and shoots on a 32-frame beat only while it already faces Link along a shared 16-pixel row or his exact column. (1) yes on its turn beat; (2) no, the turn needs no alignment; Link stays off its rows and columns. [`Wizzrobe_Blue_TurnTowardLinkIfNeeded`](src/bank4/wizzrobe.asm#L230) [`Wizzrobe_Blue_ChooseTeleportTarget`](src/bank4/wizzrobe.asm#L320) [`Wizzrobe_Blue_TryShooting`](src/bank4/wizzrobe.asm#L469)
+- Red Wizzrobe `$24`: appears 2-5 squares from Link in a cardinal direction, facing him, and shoots once along that facing on its 16th solid frame; it never walks. (1)-(3) `-`: leave its row or column before the shot; it can be hit while solid. [`Wizzrobe_Red_State3Appear`](src/bank4/wizzrobe.asm#L615) [`Wizzrobe_Red_State2Solid`](src/bank4/wizzrobe.asm#L667)
+- Ganon `$3E`: the Blue Wizzrobe's turn toward Link every `$40` frames, fireballs at Link's real position. (1) yes, (2) no. [`Ganon_MoveAndShoot`](src/bank4/ganon.asm#L195)
+- Lanmola `$3A`/`$3B`: at its points the head turns toward Link with chance 128/256; the horizontal direction only when it is not a reversal and matches Link's facing, else the vertical one, which may be a reversal. (1) on a column yes, on a row no; (2) no. [`Lanmola_UpdateHead`](src/bank4/lanmola.asm#L167)
+- Red Leever `$10`: surfaces `$28` pixels from Link along his facing (or behind him), turns round and runs straight until blocked. (1)-(3) `-`. [`Leever_UpdateRed`](src/bank4/leever.asm#L252)
+- Trap `$49`/`$4A`: charges when Link is less than `$0E` pixels off its row or column, in its allowed directions only. (1)-(3) `-`: stay off its lines. [`Trap_Update_Full`](src/bank1/trap-rupee-stash.asm#L189)
+- Wallmaster `$27`: comes out only while Link stands against a wall, at a fixed offset along the wall from him, then follows a fixed path. (1)-(3) `-`: stay off the walls. [`Wallmaster_CalcStartPosition`](src/bank4/wallmaster.asm#L434)
+- Zora `$11`, statues, Aquamentus, Gohma, Gleeok's heads, Ganon: their fireballs are aimed once at Link's real position and fly straight; the shooter's own movement is random or fixed (Zora none, Aquamentus paces X `$87`-`$C8`, Gohma out and back, Gleeok's attached heads a fixed weave). [`Fireball_Update`](src/bank4/monster-shots-fireballs.asm#L286) [`Zora_TrySpawn`](src/bank4/zora-ow-inits.asm#L77) [`Statue_Update`](src/bank4/statues.asm#L86) [`Aquamentus_Move`](src/bank4/aquamentus.asm#L86) [`Gohma_Update`](src/bank4/gohma.asm#L63) [`Gleeok_MoveHead`](src/bank4/gleeok-head-body.asm#L285)
+
+**Turning one 45-degree step at a time: (1) no, (2) `-`, (3) partly or yes**
+- The fliers turn at most one 8-way step toward the target (`Dir_TurnObjTowardTarget8`) every `$10` frames while chasing, so a reversal takes four steps (64 frames): Keese `$1B`-`$1D` chase on 96/256 of their decisions, Peahat `$1A` on 80/256, the flying Ghini `$22` on 96/256 (partly); Moldorm `$41` on 192/256, Patra `$47`/`$48` on 192/256, Gleeok's flying head `$46` on 208/256 (yes). Patra's orbiters `$25`/`$26` follow Patra. [`Flyer_State2Chase`](src/bank4/fairy-flyer-common.asm#L377) [`Dir_TurnObjTowardTarget8`](src/bank4/fairy-flyer-common.asm#L407) [`Keese_Update`](src/bank4/bubble-keese.asm#L163) [`Peahat_DecideFlightState`](src/bank4/flying-ghini-peahat.asm#L162) [`Ghini_UpdateFlying`](src/bank4/flying-ghini-peahat.asm#L45) [`Moldorm_DecideFlightState`](src/bank4/moldorm.asm#L281) [`Patra_DecideFlightState`](src/bank4/patra.asm#L148) [`Flyer_GleeokHeadDecideState`](src/bank4/gleeok.asm#L130) [`Patra_UpdateChild_State1Orbit`](src/bank4/patra.asm#L261)
+- Manhandla `$3C` and Digdogger `$38`/`$39`/`$18`: every `$10` frames one 45-degree step, toward the target on 128/256, else at random (partly). [`Manhandla_Update`](src/bank4/manhandla.asm#L60) [`Digdogger_ChangeSpeedAndTurn`](src/bank4/digdogger.asm#L215)
+- Tektite `$0D`/`$0E`: at each take-off at most one 45-degree step toward the target, always with a sideways part (partly). Boulders fall in the screen half that holds the target's X (partly). [`Jumper_Update`](src/bank4/tektite-boulder.asm#L166) [`Boulder_UpdateSpawner`](src/bank4/tektite-boulder.asm#L62)
+
+**Neither**
+- Pols Voice `$16`: walks a random direction (`Random,X` AND 3), then jumps; it never reads a target. [`PolsVoice_Update`](src/bank4/pols-voice.asm#L82)
 
 # Combat: collision boxes, damage, invincibility, knockback, stun
 
