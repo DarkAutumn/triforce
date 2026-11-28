@@ -6786,3 +6786,10 @@ Freed, Goriya is also slow: of the D7 leg's 755 extra frames at the median, 7x1b
 second D9 round from arm 9 on arm 9's own D9 arrivals (`target/p53/harvest-a9`, job #2907), arm 9's recipe
 otherwise.
 
+**Arm 12 (`gen1-one/ppo-d9-a9-free`)**: from arm 9, the same eight D9 keys plus Manhandla, each on every room it
+plays, with arm 9's own every-room arrivals in D9 (job #2907: 300 runs from D8's triforce, 61.3% won, and 300 from
+the entrance, 74.3%, seeds 400000+; 833 Ganon arrivals, 4,013 Patra, 7,390 Wizzrobe) and im768's elsewhere at 0.67
+(`tasks/d9all-a9-man.args`); teacher held at 1.0 except Ganon, Patra, Wizzrobe and Manhandla (0); critic 0.05,
+rehearsal 3, 100 iterations (job #2934, sealed). Its measurements wait for the owner's performance test, which needs
+an idle machine (the lead, Nov 28).
+
