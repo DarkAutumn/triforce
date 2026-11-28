@@ -6500,4 +6500,67 @@ recipe lands in the same place: D3 from the start 84.0% (+11.0 ± 3.5 against c1
 the entrance 85.7% (+10.3 ± 3.2; -2.0 ± 2.8), its wins faster still (10,608 / 9,378 frames). The entropy bonus is
 not what drifts (the screens said so too).
 
+**The control: imitation alone on the same starts (`ppo-d3-own-imitate`**: `--mode imitate --actor student`, the
+own-arrival tasks, 100 iterations, no PPO terms; what the teachers' KL on the student's own arrivals does without
+the returns). D3 from the start 78.3% (+5.3 ± 3.5 against c1-768), from the entrance 75.7% (+0.3 ± 3.5); ends from
+the start 3x4d 51 (c1-768 51), 3x69 5 (13), from the entrance 3x4d 58 (52), 3x69 1 (8). **4b − imitation +6.7 ±
+3.2 / +12.0 ± 3.0.** The two halves of the gain come apart: imitation on its own arrivals (a correction round
+confined to Dungeon 3) mends the Darknut rooms and leaves Manhandla where the teachers have it; PPO's returns, once
+the teacher is gone and the critic no longer moves the trunk, take Manhandla past the teachers (51 → 20 ends) and
+give a few Darknut runs back (3x69/3x59 21 from the start against imitation's 7).
+
+**4b elsewhere: every scope of a judgement and the whole route** (300 runs, seeds 1000-1299, paired with Stage52's
+c1-768 files):
+
+| dungeon | from | c1-768 | 4b | difference | where 4b's runs end (c1-768) |
+|---|---|---:|---:|---:|---|
+| D4 | D3's triforce | 80.0% | 84.3% | +4.3 ± 3.2 | 4x13 45 (52) |
+| D4 | entrance | 85.3% | 87.0% | +1.7 ± 2.6 | 4x13 36 (38) |
+| D1 | D4's triforce | 99.0% | 100.0% | +1.0 ± 0.6 | |
+| D1 | entrance | 100.0% | 100.0% | +0.0 ± 0.0 | |
+| D2 | D1's triforce | 99.7% | 99.7% | +0.0 ± 0.5 | |
+| D2 | entrance | 100.0% | 99.7% | -0.3 ± 0.3 | |
+| D5 | D2's triforce | 81.0% | **67.3%** | **-13.7 ± 3.5** | 5x24 44 (26), 5x05 15 (6), 5x66 10 (1) |
+| D5 | entrance | 86.0% | **79.0%** | **-7.0 ± 3.0** | 5x24 42 (24) |
+| D7 | D5's triforce | 83.7% | 82.0% | -1.7 ± 3.1 | 7x1b 20 (20), 7x1c 10 (10) |
+| D7 | entrance | 81.7% | 82.3% | +0.7 ± 3.2 | 7x1c 22 (16), 7x1b 13 (10) |
+| D6 | D7's triforce | 74.0% | 75.0% | +1.0 ± 3.5 | 6x3a 42 (32), 6x38 4 (13), 0x3f 8 (8) |
+| D6 | entrance | 89.0% | 86.7% | -2.3 ± 2.6 | 6x3a 27 (24), 6x2c 8 (2) |
+| D8 | D6's triforce | 98.7% | 98.3% | -0.3 ± 0.9 | |
+| D8 | entrance | 100.0% | 99.7% | -0.3 ± 0.3 | |
+| D9 | D8's triforce | 41.3% | 46.0% | +4.7 ± 3.9 | 9x10 34 (36), 9x52 28 (27), 9x30 24 (17), 9x42 22 (42) |
+| D9 | entrance | 52.7% | 59.0% | +6.3 ± 4.2 | 9x42 33 (33), 9x10 25 (29), 9x52 23 (30) |
+| whole route | start | 15.3% | 14.0% | -1.3 ± 2.9 | 4x13 43 (34), 5x24 25 (16), 3x4d 20 (51) |
+
+**4b loses Dungeon 5, and the tiers do not see it.** Health lost per room in D5 from its entrance, 4b against
+c1-768: the darknut key's rooms 5x37 0.69 against 0.28 hearts, 5x05 0.43 against 0.26, 5x64 0.32 against 0.26;
+every other room within ±0.1 (5x14, where hearts are taken, aside). Link reaches Digdogger (5x24) with 4.4 hearts
+instead of 5.2 and dies there 42 times against 24. The darknut key was trained on Dungeon 3's starts only, and the
+same key plays D5's and D8's Darknut rooms: what PPO taught it in D3 (a different fight than the teachers', KL 0.37
+at the end) costs hits in D5. The tiers start each room at full health from fixed states (5_05e +0.0, 5_37s -1.7,
+5_64c -8.3 there): a few extra hits a room show only when they add up before a boss. The six keys play elsewhere
+too (darknut D3/D5/D8, zol D3-D6 and D9, stalfos-keese-gel D1/D3/D4/D6/D8/D9, trap-room D1/D3/D4/D6,
+equipment-room every dungeon, Manhandla D3/D8): "PPO on Dungeon 3" is PPO on six keys, and each key must train on
+every room it plays.
+
+**Arm 6: arm 4b with the six keys on every room they play (`ppo-d3all-own-fade-vf005`**; their d3first tasks
+uncut, the harvested starts c1-768's D3 arrivals plus im768's every-room arrivals on their other levels
+(`target/s52/harvest-im768`), 0.67; `target/p53/ppo_tasks_all.py`). Not enough:
+
+| dungeon | from | c1-768 | arm 6 | difference | ends (c1-768) |
+|---|---|---:|---:|---:|---|
+| D3 | start | 73.0% | 84.0% | +11.0 ± 3.4 | 3x4d 35 (51), 3x69 7 (13) |
+| D3 | entrance | 75.3% | 83.7% | +8.3 ± 3.3 | 3x4d 32 (52) |
+| D5 | D2's triforce | 81.0% | **70.7%** | **-10.3 ± 3.3** | 5x24 37 (26), 5x05 15 (6), 5x64 14 (5) |
+| D5 | entrance | 86.0% | 81.0% | -5.0 ± 3.1 | 5x24 30 (24), 5x64 5 (0) |
+| D6 | D7's triforce | 74.0% | 69.7% | -4.3 ± 3.7 | 6x3a 47 (32) |
+| D6 | entrance | 89.0% | 86.3% | -2.7 ± 2.6 | 6x3a 21 (24), 6x2c 8 (2) |
+| D8 | D6's triforce | 98.7% | 99.7% | +1.0 ± 0.7 | |
+| D8 | entrance | 100.0% | 99.0% | -1.0 ± 0.6 | |
+
+Training the darknut key on D5's and D8's rooms as well (2,616 of its 6,663 harvested starts) does not stop the loss there: D5's Darknut
+rooms 5x05 and 5x64 still kill 29 runs from D2's triforce against 11. What PPO does to the key in D3 it does in
+D5, where the returns are thinner. The imitation control showed the Darknut half of 4b's D3 gain is the teachers'
+on its own arrivals, and the PPO half Manhandla's: arm 7 keeps the teacher held on every key but Manhandla's
+(`--teacher-weight boss-manhandla@d3first=0`, teacher 1.0 throughout, critic 0.05, the every-room tasks).
 
