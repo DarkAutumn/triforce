@@ -633,6 +633,18 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   makes sense, like the blue lagoons" (Blue Lagoon 1 and 2, 8x5e and 8x3e; `docs/owner/darknuts.md` for the spot
   where Darknuts bunch). A small shaping term toward the spot, not a rule; which rooms is the lead's call with the
   owner (the Olive Garden, 5x64, Second Factor are candidates). Not for 2.0.1.x.
+- **The Breakfast Room (4x32): up to 2 bombs, never below 5, for 2.0.2.0** (the owner, Nov 28): "allow up to 2 bombs
+  to be used in the breakfast room, not dropping below 5 bombs. You are trying to hit one bomb on both the like like
+  and the zol as you enter, near the top. Then another bomb opportunistically if the other zol lines up. It's a lot
+  of swings to get the Zol -> gel down. But really it helps if sword locked due to bubble." A cap of 2 (the "most
+  used" cap above) with a floor of 5. Not for 2.0.1.x.
+- **Aquamentus: one bomb each, for 2.0.2.0** (the owner, Nov 28): "allow 1 bomb to be used on both aquamentus": 1x35
+  and 7x2a, a cap of 1. The floor in 7x2a: **3**. The floor in 1x35: the lead works it out from what the route needs
+  after Dungeon 1 before its next bomb source ("Figure out the right amount for the end of d1 based on what comes
+  after"). Not for 2.0.1.x.
+- **9x61 (Patra 2): skip its key, for 2.0.2.0** (the owner, Nov 28: "link goes after the key, but it's not needed. In
+  the next retrain make sure that key is skipped"; seed 817 in 2.0.1.0's eval fetched it). Check the route's key
+  budget through Dungeon 9 first (Inspect817's report). Not for 2.0.1.x.
 
 - **The blue Wizzrobe's movement as an input, for a later retrain** (the owner, Nov 27: "Leave it out [of the
   shooter key] but add to the backlog to investigate later. [...] the blue wizzrobes are less interesting in when
