@@ -6662,3 +6662,25 @@ ending 96 and 95 runs (2.0.1.0: 188, 168). Tiers: cheap +0.2 ± 0.2, none losing
 (darknut 5_64c -10.0 ± 3.9; D5's chains level or ahead on both seed sets). The rehearsal at 3 costs a little of
 arm 7's D3 gain (+12.3 / +12.1 there) and takes the D7 leg back to level.
 
+**Arm 8's whole route** (1000 runs, seeds 0-999, paired with 2.0.1.0's official route): **13.2% against 13.3%
+(-0.1 ± 1.5)**, median frames of a finished game 135,626 against 135,961; ends 3x4d 96 (187), 4x13 153 (108), 6x3a
+56 (36), 7x1b 48 (32). Through the route, reached / passed:
+
+| | D3 | D4 | D1 | D2 | D5 | D7 | D6 | D8 | D9 | games |
+|---|---|---|---|---|---|---|---|---|---|---:|
+| 2.0.1.0 | 736 / 1000 | 611 / 736 (83.0%) | 607 / 611 | 605 / 607 | 504 / 605 (83.3%) | 408 / 498 (81.9%) | 316 / 382 (82.7%) | 316 / 316 | 133 / 316 (42.1%) | 133 |
+| arm 7 | 858 / 1000 | 713 / 858 (83.1%) | 706 / 713 | 706 / 706 | 590 / 706 (83.6%) | 462 / 588 (78.6%) | 340 / 438 (77.6%) | 339 / 340 | 165 / 339 (48.7%) | 165 |
+| arm 8 | 845 / 1000 | 674 / 845 (79.8%) | 671 / 674 | 671 / 671 | 567 / 671 (84.5%) | 457 / 563 (81.2%) | 327 / 423 (77.3%) | 324 / 327 | 132 / 324 (40.7%) | 132 |
+
+(The rows are conditional, unpaired; Link enters D4 with 3.8 hearts in all three, Gleeok's room with 2.7-2.8.) Arm 8
+keeps D3's gain through D1 and D2 and gives it back in D4, D6 and D9. **The lead's ruling (Nov 28): arm 8 clears the
+bar** (better on D3, nothing below noise on any scope, the whole route level) **and lands as 2.0.1.1** (the owner:
+an arm that clears it is landed; he keeps 2.0.1.0 and tests 2.0.1.1 himself). From here arms are judged against it.
+
+**Why arm 7 wins more games** (16.5% against arm 8's 13.2%, +3.3 ± 1.6 paired) though it loses the D7 leg: paired
+with 2.0.1.0 by seed, arm 7 finishes 36 games 2.0.1.0 lost in D3 (arm 8: 29), 23 lost in D4 (15), 22 lost in D7
+(11) and 34 lost in D9 (26), and loses about as many games 2.0.1.0 won (112 against 117). No single room makes the
+difference; arm 7's rehearsed keys drift more (`rehearse_kl` 0.013 against 0.009) and the drift happened to land
+well in D9 (48.7% conditional, Ganon 9x42 ending 22-28 runs from the leg on 300 against 42) and badly on the D7
+leg. It argues for training the late keys on purpose (D9 next), not for a looser rehearsal.
+
