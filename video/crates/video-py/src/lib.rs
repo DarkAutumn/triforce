@@ -141,7 +141,8 @@ impl PyCanvas {
         lit: bool,
     ) -> PyResult<()> {
         let content = if let Ok(canvas) = content.cast::<PyCanvas>() {
-            rcanvas::Content::Canvas(Arc::new(canvas.borrow().canvas.clone()))
+            let canvas = canvas.try_borrow().map_err(|_| err("a canvas cannot hold itself"))?;
+            rcanvas::Content::Canvas(Arc::new(canvas.canvas.clone()))
         } else if let Ok(replay) = content.cast::<PyReplay>() {
             let replay = replay.get();
             rcanvas::Content::Live { key: replay.render.key.clone(), live: Arc::clone(&replay.render) as Arc<dyn Live> }
@@ -184,12 +185,13 @@ impl PyCanvas {
     }
 
     /// The items of this canvas, or of the nested canvas at `path`, in the order added, each a dict: name, kind
-    /// (render, animation or canvas), key, width, height, x, y, scale, z, visible, dim, dim_color, transparency.
+    /// (render, animation, live or canvas), key (not for a canvas), period (an animation), width, height, x, y,
+    /// scale, z, visible, dim, dim_color, transparency, during (the frames it is shown, None: always).
     #[pyo3(signature = (path=None))]
-    fn items<'py>(&mut self, py: Python<'py>, path: Option<&str>) -> PyResult<Vec<Bound<'py, PyDict>>> {
+    fn items<'py>(&self, py: Python<'py>, path: Option<&str>) -> PyResult<Vec<Bound<'py, PyDict>>> {
         let canvas = match path {
             None => &self.canvas,
-            Some(path) => match &self.canvas.item_mut(path).map_err(anyhow_err)?.content {
+            Some(path) => match &self.canvas.item(path).map_err(anyhow_err)?.content {
                 rcanvas::Content::Canvas(child) => &**child,
                 _ => return Err(err(format!("{path} is not a canvas"))),
             },
@@ -363,11 +365,10 @@ impl PyScene {
         t: u64,
     ) -> PyResult<Bound<'py, PyBytes>> {
         let camera = video_render::camera::Camera { x, y, zoom, width, height };
-        let mut guard = self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let last = guard.take();
+        let last = self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         let shot = py.detach(move || self.scene.shoot_after(&camera, t, last)).map_err(anyhow_err)?;
         let bytes = PyBytes::new(py, &shot.image.rgba);
-        *guard = Some(shot);
+        *self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(shot);
         Ok(bytes)
     }
 }
@@ -441,6 +442,24 @@ impl PyReplay {
     fn first_drawn(&self, py: Python<'_>, t: u64) -> PyResult<Option<u64>> {
         py.detach(|| self.render.first_drawn(t)).map_err(anyhow_err)
     }
+
+    /// The same replay drawn another way (as `replay` takes them), keeping the places this one has already
+    /// played to: it seeks there at once instead of from power on.
+    #[pyo3(signature = (mode, skip_menus=false, skip_scrolls=false, start=0))]
+    fn reopen(&self, py: Python<'_>, mode: &str, skip_menus: bool, skip_scrolls: bool, start: u32) -> PyResult<PyReplay> {
+        let mode = replay_mode(mode)?;
+        let skips = Skips { menus: skip_menus, scrolls: skip_scrolls };
+        let render = py.detach(|| self.render.reopen(mode, skips, start)).map_err(anyhow_err)?;
+        Ok(PyReplay { render: Arc::new(render) })
+    }
+}
+
+fn replay_mode(mode: &str) -> PyResult<ReplayMode> {
+    match mode {
+        "as-played" => Ok(ReplayMode::AsPlayed),
+        "overlay" => Ok(ReplayMode::Overlay),
+        _ => Err(err(format!("unknown replay mode {mode}; known: as-played, overlay"))),
+    }
 }
 
 /// The replay at `path` drawn `mode` (`as-played`: the whole screen; `overlay`: the play area where its room is in
@@ -449,11 +468,7 @@ impl PyReplay {
 #[pyfunction]
 #[pyo3(signature = (path, mode="as-played", skip_menus=false, skip_scrolls=false, start=0))]
 fn replay(py: Python<'_>, path: PathBuf, mode: &str, skip_menus: bool, skip_scrolls: bool, start: u32) -> PyResult<PyReplay> {
-    let mode = match mode {
-        "as-played" => ReplayMode::AsPlayed,
-        "overlay" => ReplayMode::Overlay,
-        _ => return Err(err(format!("unknown replay mode {mode}; known: as-played, overlay"))),
-    };
+    let mode = replay_mode(mode)?;
     let rom = Arc::clone(ROM.as_ref().map_err(err)?);
     let bytes = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
     let skips = Skips { menus: skip_menus, scrolls: skip_scrolls };
@@ -494,7 +509,7 @@ fn replay_enemies(py: Python<'_>, replay: &PyReplay, clouds: bool) -> PyResult<P
     let canvas = py
         .detach(|| {
             let index = replay_index(&render)?;
-            video_render::visits::enemies_canvas(assets.prg(), &index, &render.timeline(&index), clouds)
+            video_render::visits::enemies_canvas(assets.prg(), render.sha1(), &index, &render.timeline(&index), clouds)
         })
         .map_err(anyhow_err)?;
     Ok(PyCanvas { name: if clouds { "replay-clouds" } else { "replay-enemies" }.to_owned(), canvas })

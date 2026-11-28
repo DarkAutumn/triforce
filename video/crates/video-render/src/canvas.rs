@@ -185,7 +185,24 @@ impl Canvas {
     }
 
     /// The item at `path`: an item's name, or names through nested canvases joined by `/` (`dungeon5/enemies`).
-    /// A nested canvas shared with another holder is copied first (`Arc::make_mut`).
+    pub fn item(&self, path: &str) -> anyhow::Result<&Item> {
+        let (name, rest) = match path.split_once('/') {
+            Some((name, rest)) => (name, Some(rest)),
+            None => (path, None),
+        };
+        let Some(item) = self.items.iter().find(|i| i.name == name) else {
+            let names: Vec<&str> = self.items.iter().map(|i| i.name.as_str()).collect();
+            bail!("the canvas has no item {name}; it has: {}", names.join(", "));
+        };
+        let Some(rest) = rest else { return Ok(item) };
+        match &item.content {
+            Content::Canvas(child) => child.item(rest),
+            _ => bail!("item {name} is not a canvas, so {path} names nothing"),
+        }
+    }
+
+    /// The item at `path`, to change ([`Canvas::item`]). A nested canvas shared with another holder is copied first
+    /// (`Arc::make_mut`).
     pub fn item_mut(&mut self, path: &str) -> anyhow::Result<&mut Item> {
         let (name, rest) = match path.split_once('/') {
             Some((name, rest)) => (name, Some(rest)),
@@ -207,8 +224,10 @@ impl Canvas {
     /// every path get the look.
     pub fn focus(&mut self, paths: &[&str], dim: f32, transparency: f32) -> anyhow::Result<()> {
         ensure!(!paths.is_empty(), "focus on nothing");
+        ensure!((0.0..=1.0).contains(&dim), "dim {dim} is not in [0, 1]");
+        ensure!((0.0..=1.0).contains(&transparency), "transparency {transparency} is not in [0, 1]");
         for path in paths {
-            self.item_mut(path)?;
+            self.item(path)?;
         }
         for item in &mut self.items {
             let below: Vec<&str> = paths
@@ -401,5 +420,31 @@ mod tests {
         let mut dst = [0u8, 0, 200, 255];
         over(&mut dst, [200, 0, 0, 128]);
         assert_eq!(dst, [100, 0, 100, 255]);
+    }
+
+    #[test]
+    fn an_item_shown_for_a_time_is_drawn_only_then() {
+        let mut canvas = Canvas::new(1, 1);
+        let mut timed = item("timed", solid(1, 1, [10, 20, 30, 255]), 0, 0);
+        timed.during = Some((5, 8));
+        canvas.add(timed).unwrap();
+        assert!(canvas.is_animated());
+        for (t, drawn) in [(0, false), (4, false), (5, true), (7, true), (8, false)] {
+            assert_eq!(canvas.compose(t).unwrap().image.pixel(0, 0)[3] == 255, drawn, "frame {t}");
+        }
+        let mut never = item("never", solid(1, 1, [0; 4]), 0, 0);
+        never.during = Some((3, 3));
+        assert!(canvas.add(never).is_err());
+    }
+
+    #[test]
+    fn a_refused_focus_changes_nothing() {
+        let mut canvas = Canvas::new(2, 1);
+        canvas.add(item("a", solid(1, 1, [100, 100, 100, 255]), 0, 0)).unwrap();
+        canvas.add(item("b", solid(1, 1, [100, 100, 100, 255]), 1, 0)).unwrap();
+        let before = canvas.compose(0).unwrap().image;
+        assert!(canvas.focus(&["b"], 1.5, 0.0).is_err());
+        assert!(canvas.focus(&["b"], 0.5, -0.1).is_err());
+        assert!(canvas.compose(0).unwrap().image == before);
     }
 }

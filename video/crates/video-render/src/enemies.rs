@@ -1,11 +1,11 @@
 //! A room's monsters as animations (`video/DESIGN.md` phase 3): each object the game puts in the room, at its start
 //! position for a chosen spawn configuration (`zelda::graphics::monsters`) or as a replay spawned it
 //! (`crate::visits`), standing still and animating as it does in the game
-//! (`zelda::graphics::sprites::idle_animation`), or as its spawn cloud (`sprites::spawn_cloud`) looping; drawn from
-//! the level's own sprite patterns and the room's sprite palette.
+//! (`zelda::graphics::sprites::idle_animation`), or as its spawn cloud at its fullest, held (`sprites::spawn_cloud`);
+//! drawn from the level's own sprite patterns and the room's sprite palette.
 
 use crate::canvas::{Animation, AnimationFrame};
-use crate::{Image, Render, ROOM_H, ROOM_W};
+use crate::{Image, Render};
 use zcore::machine::PALETTE;
 use zelda::graphics::monsters::{Monster, SpawnConfig, room_monsters};
 use zelda::graphics::sprites::{
@@ -78,7 +78,7 @@ pub fn monster_animations(prg: &[u8], level: u8, room: u8, monsters: &[Monster])
     monsters
         .iter()
         .filter_map(|m| {
-            let frames = idle_animation(prg, level, room, m);
+            let frames = idle_animation(prg, level, m);
             animate(*m, frames.iter().map(|f| (&f.sprites[..], u32::from(f.duration.max(1)))), &source)
         })
         .collect()
@@ -132,26 +132,4 @@ fn animate<'a>(
             .collect(),
     };
     Some(MonsterAnimation { monster, x: x0, y: y0, animation })
-}
-
-/// A room's monsters drawn into one room-sized picture at frame `t`: for tests and stills.
-pub fn room_enemies_at(enemies: &[MonsterAnimation], t: u64) -> Image {
-    let mut image = Image::new(ROOM_W, ROOM_H);
-    for m in enemies {
-        let frame = &m.animation.at(t).image;
-        for y in 0..frame.height as i32 {
-            for x in 0..frame.width as i32 {
-                let (rx, ry) = (m.x + x, m.y + y);
-                if rx < 0 || ry < 0 || rx >= ROOM_W as i32 || ry >= ROOM_H as i32 {
-                    continue;
-                }
-                let px = frame.pixel(x as u32, y as u32);
-                if px[3] != 0 {
-                    let i = (ry as usize * ROOM_W as usize + rx as usize) * 4;
-                    image.rgba[i..i + 4].copy_from_slice(&px);
-                }
-            }
-        }
-    }
-    image
 }

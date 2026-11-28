@@ -22,7 +22,7 @@ use crate::assets::Assets;
 use crate::canvas::{Live, LiveFrame};
 use crate::visits::{MENUING, ReplayIndex, SCROLLING, Timeline};
 use crate::world::{self, room_origin};
-use crate::{Image, ROOM_H, ROOM_W};
+use crate::Image;
 use anyhow::{Context, bail};
 use replay::{Player, PlayerMark, Replay};
 use std::collections::BTreeMap;
@@ -109,7 +109,8 @@ pub fn menuing(ram: &[u8; 0x800]) -> bool {
 }
 
 /// What the overlay remembers from frame to frame: the room whose picture the play area last showed settled, the
-/// room a scroll in progress started from, the last frame's game mode, and the scroll registers.
+/// room a scroll in progress started from, the last frame's game mode, and the scroll registers. Replay indexes keep
+/// what this reads (`crate::visits`): change what it does, bump `visits::INDEX_VERSION`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Track {
     /// (level, room) last shown settled.
@@ -162,7 +163,8 @@ impl Track {
 /// going left. A vertical scroll moves the play area's top row (`VScrollAddr`) one tile row at a time through the
 /// name tables stacked (table 0 rows 0-29, table 2 rows 30-59): from row 8 (the room left) to 30 going down, from
 /// 30 to 8 going up (the room entered). The stairs and the first frames into a cellar or cave still show the room
-/// before; a level's curtain shows nothing until it opens.
+/// before; a level's curtain shows nothing until it opens. Kept in replay indexes: a change bumps
+/// `visits::INDEX_VERSION`.
 pub fn play_area_origin(ram: &[u8; 0x800], track: &Track) -> Option<(i32, i32)> {
     let mode = ram[ram::GAME_MODE];
     let updating = ram[ram::IS_UPDATING_MODE] != 0;
@@ -246,6 +248,8 @@ struct Stream {
     marks: BTreeMap<u32, (PlayerMark, Track)>,
     /// The last frame drawn: render frame, picture and Link's centre.
     last: Option<(u64, Drawn)>,
+    /// The last `first_drawn` answer: from which render frame, and what.
+    first: Option<(u64, Option<u64>)>,
 }
 
 impl Stream {
@@ -311,9 +315,20 @@ impl Stream {
         Ok(Some(self.kept[t as usize]))
     }
 
-    /// The first render frame from `t` on that draws something (any as played; a room in an overlay), found without
-    /// drawing; None when nothing is drawn to the replay's end.
-    fn first_drawn(&mut self, mut t: u64) -> anyhow::Result<Option<u64>> {
+    /// The first render frame from `t` on that draws something (any as played; a room in an overlay); None when
+    /// nothing is drawn to the replay's end. Each candidate is played (the scan renders at most one frame).
+    fn first_drawn(&mut self, t: u64) -> anyhow::Result<Option<u64>> {
+        if let Some((at, first)) = self.first
+            && at == t
+        {
+            return Ok(first);
+        }
+        let first = self.scan_first_drawn(t)?;
+        self.first = Some((t, first));
+        Ok(first)
+    }
+
+    fn scan_first_drawn(&mut self, mut t: u64) -> anyhow::Result<Option<u64>> {
         loop {
             let Some(f) = self.replay_frame(t)? else { return Ok(None) };
             if self.mode == ReplayMode::AsPlayed {
@@ -390,6 +405,13 @@ pub struct ReplayRender {
     pub key: String,
 }
 
+impl ReplayRender {
+    /// The replay file's SHA-1.
+    pub fn sha1(&self) -> &str {
+        self.key.split('/').next().expect("the key starts with the SHA-1")
+    }
+}
+
 impl std::fmt::Debug for ReplayRender {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ReplayRender").field("key", &self.key).field("mode", &self.mode).field("skips", &self.skips).finish_non_exhaustive()
@@ -401,10 +423,27 @@ impl ReplayRender {
     /// refused), drawn in `mode` from replay frame `start`, leaving out the frames of `skips` (an overlay leaves the
     /// menuing out whatever `skips` says).
     pub fn open(rom: Arc<Rom>, bytes: Vec<u8>, mode: ReplayMode, skips: Skips, start: u32) -> anyhow::Result<ReplayRender> {
+        ReplayRender::with_marks(rom, Arc::new(bytes), mode, skips, start, BTreeMap::new())
+    }
+
+    /// The same replay drawn another way: `mode`, `skips` and `start` as [`ReplayRender::open`] takes them. The
+    /// marks this render's player has kept come along, so the new one seeks as fast at once.
+    pub fn reopen(&self, mode: ReplayMode, skips: Skips, start: u32) -> anyhow::Result<ReplayRender> {
+        let marks = self.stream.lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.clone();
+        ReplayRender::with_marks(Arc::clone(&self.rom), Arc::clone(&self.bytes), mode, skips, start, marks)
+    }
+
+    fn with_marks(
+        rom: Arc<Rom>,
+        bytes: Arc<Vec<u8>>,
+        mode: ReplayMode,
+        skips: Skips,
+        start: u32,
+        marks: BTreeMap<u32, (PlayerMark, Track)>,
+    ) -> anyhow::Result<ReplayRender> {
         let skips = Skips { menus: skips.menus || mode == ReplayMode::Overlay, ..skips };
-        let sha1 = sha1_smol::Sha1::from(&bytes).digest().to_string();
-        let kept = Arc::new(bytes.clone());
-        let replay = Replay::parse(bytes).context("read the replay")?;
+        let sha1 = sha1_smol::Sha1::from(&bytes[..]).digest().to_string();
+        let replay = Replay::parse(bytes.to_vec()).context("read the replay")?;
         let frames = replay.frames();
         if start >= frames {
             bail!("start frame {start} is past the replay's {frames} frames");
@@ -432,8 +471,9 @@ impl ReplayRender {
             scanned: start,
             track: Track::default(),
             rendered: None,
-            marks: BTreeMap::new(),
+            marks,
             last: None,
+            first: None,
         };
         Ok(ReplayRender {
             stream: Mutex::new(stream),
@@ -442,7 +482,7 @@ impl ReplayRender {
             frames,
             start,
             rom,
-            bytes: kept,
+            bytes,
             key: format!("{sha1}/{mode_name}/{start}"),
         })
     }
@@ -512,6 +552,3 @@ impl Live for ReplayRender {
         Ok(self.stream.lock().unwrap_or_else(std::sync::PoisonError::into_inner).frame(t)?.0)
     }
 }
-
-/// The play area's size.
-pub const PLAY_AREA: (u32, u32) = (ROOM_W, ROOM_H);

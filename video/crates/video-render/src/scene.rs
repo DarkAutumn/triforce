@@ -48,7 +48,7 @@ impl Picture {
         if let Some((_, picture)) = cache.iter().find(|(at, _)| *at == t) {
             return Ok(picture.clone());
         }
-        let picture = live.at(t)?.map(|f| (Arc::new(Pyramid::new((*f.image).clone())), f.x, f.y));
+        let picture = live.at(t)?.map(|f| (Arc::new(Pyramid::of(f.image)), f.x, f.y));
         if cache.len() == 2 {
             cache.remove(0);
         }
@@ -221,7 +221,7 @@ impl Scene {
         }
         let mut dirty = Vec::new();
         if (dx, dy) != (0, 0) {
-            shot.image = shifted(&shot.image, dx, dy);
+            shift(&mut shot.image, dx, dy);
             shot.camera = *camera;
             // The pixels the last shot did not cover: a band of columns and a band of rows.
             let (w, h) = (camera.width, camera.height);
@@ -261,23 +261,24 @@ impl Scene {
     }
 }
 
-/// `image` moved by (-dx, -dy): the picture a camera moved by (dx, dy) output pixels sees of what it saw; the pixels
-/// moved in from outside are transparent.
-fn shifted(image: &Image, dx: i64, dy: i64) -> Image {
+/// Move `image` by (-dx, -dy) in place: the picture a camera moved by (dx, dy) output pixels sees of what it saw. The
+/// bands moved in from outside keep stale pixels; the caller shoots them again.
+fn shift(image: &mut Image, dx: i64, dy: i64) {
     let (w, h) = (i64::from(image.width), i64::from(image.height));
-    let mut out = Image::new(image.width, image.height);
     let (x0, x1) = ((-dx).max(0), (w - dx).min(w)); // destination columns
     if x0 >= x1 {
-        return out;
+        return;
     }
     let row_bytes = w as usize * 4;
-    for y in (-dy).max(0)..(h - dy).min(h) {
+    let n = (x1 - x0) as usize * 4;
+    let rows = (-dy).max(0)..(h - dy).min(h);
+    // Down the picture when rows come from below, up it when they come from above, so no source is overwritten first.
+    let order: Box<dyn Iterator<Item = i64>> = if dy >= 0 { Box::new(rows) } else { Box::new(rows.rev()) };
+    for y in order {
         let src = ((y + dy) as usize * row_bytes) + (x0 + dx) as usize * 4;
         let dst = y as usize * row_bytes + x0 as usize * 4;
-        let n = (x1 - x0) as usize * 4;
-        out.rgba[dst..dst + n].copy_from_slice(&image.rgba[src..src + n]);
+        image.rgba.copy_within(src..src + n, dst);
     }
-    out
 }
 
 /// The bounding box (canvas pixels) of what items draw: x, y, width, height.
@@ -369,4 +370,66 @@ fn cut(
         layers.push(Layer { picture, place: child_place, looks, during });
     }
     flush(&mut run, layers)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Render;
+    use crate::canvas::LiveFrame;
+
+    /// A picture whose colours vary pixel by pixel (opaque, or half transparent where `half`).
+    fn picture(w: u32, h: u32, seed: u32, half: bool) -> Image {
+        let mut image = Image::new(w, h);
+        for (i, px) in image.rgba.chunks_exact_mut(4).enumerate() {
+            let v = (i as u32).wrapping_mul(2654435761).wrapping_add(seed);
+            px.copy_from_slice(&[v as u8, (v >> 8) as u8, (v >> 16) as u8, if half && i % 3 == 0 { 128 } else { 255 }]);
+        }
+        image
+    }
+
+    /// A live render that walks a picture across its area, a pixel a frame, drawing nothing every seventh frame.
+    #[derive(Debug)]
+    struct Walker(Arc<Image>);
+
+    impl Live for Walker {
+        fn size(&self) -> (u32, u32) {
+            (200, 120)
+        }
+
+        fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
+            Ok((t % 7 != 6).then(|| LiveFrame { image: Arc::clone(&self.0), x: (t % 150) as i32, y: (t % 90) as i32 }))
+        }
+    }
+
+    /// The viewer's main path: a background, a timed item, a live picture moving, and a camera following it on whole
+    /// output pixels (and once off them): every shot from the last equals the full shot.
+    #[test]
+    fn shots_after_a_moving_live_picture_and_camera_are_full_shots() {
+        let mut canvas = Canvas::new(200, 120);
+        let background = Arc::new(Render { image: picture(200, 120, 1, false), rooms: Vec::new() });
+        canvas.add(Item::new("background", Content::Render { key: "bg".into(), render: background }, 0, 0)).unwrap();
+        let timed = Arc::new(Render { image: picture(30, 20, 2, true), rooms: Vec::new() });
+        let mut item = Item::new("timed", Content::Render { key: "timed".into(), render: timed }, 50, 40);
+        (item.z, item.during) = (1, Some((3, 9)));
+        canvas.add(item).unwrap();
+        let live = Walker(Arc::new(picture(24, 16, 3, true)));
+        let mut item = Item::new("live", Content::Live { key: "live".into(), live: Arc::new(live) }, 0, 0);
+        item.z = 2;
+        canvas.add(item).unwrap();
+        let scene = Scene::new(&canvas).unwrap();
+        assert!(scene.live);
+        for zoom in [3.0, 2.5, 0.75] {
+            let mut last = None;
+            for t in 0..24u64 {
+                // On whole output pixels, following the picture; off them at frame 12.
+                let off = if t == 12 { 0.3 } else { 0.0 };
+                let (x, y) = (((t % 150) as f64 * zoom).round() / zoom + off, ((t % 90) as f64 * zoom).round() / zoom);
+                let camera = Camera { x: x - 20.0, y: y - 10.0, zoom, width: 160, height: 90 };
+                let shot = scene.shoot_after(&camera, t, last).unwrap();
+                assert!(shot.image == scene.shoot(&camera, t).unwrap(), "zoom {zoom} frame {t}");
+                last = Some(shot);
+            }
+        }
+    }
 }

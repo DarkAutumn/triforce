@@ -40,8 +40,6 @@ pub mod info {
     pub const SHORTCUT_OR_ITEM_POS: usize = 0x29;
     /// `LevelInfo_SubmenuMapRotation`.
     pub const SUBMENU_MAP_ROTATION: usize = 0x2D;
-    /// `LevelInfo_StartRoomId`.
-    pub const START_ROOM: usize = 0x2F;
     /// `LevelInfo_CellarRoomIdArray`: 10 room ids, $FF-padded.
     pub const CELLARS: usize = 0x34;
     /// `LevelInfo_SubmenuMapMask`: 16 bytes, per map column bit 7 - r set = a room in row r.

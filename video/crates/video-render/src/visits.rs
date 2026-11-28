@@ -7,6 +7,7 @@
 //! the game spawned them: each slot typed at the entry, taken on the frame its init ran (`ObjUninitialized` cleared;
 //! as `zelda`'s `room_monsters` test reads the game), with the spawn position and facing the game gave it.
 
+use crate::assets::RENDERER_VERSION;
 use crate::canvas::{Canvas, Content, Item};
 use crate::enemies::{cloud_animations, monster_animations};
 use crate::replays::{SCROLL_MODE, Track, link_centre, menuing};
@@ -16,11 +17,13 @@ use replay::{Player, Replay};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use zcore::Rom;
-use zelda::graphics::monsters::Monster;
+use zelda::graphics::monsters::{Monster, starts_visible};
 use zelda::graphics::{grid_of, level_block};
 
-/// The index's format; a new one makes every kept index stale.
-pub const INDEX_VERSION: u32 = 2;
+/// The index's version: bump it when what an index holds changes for the same replay, its format or what it reads
+/// from the game (`crate::replays`'s `menuing`, `Track`, `play_area_origin`, `link_centre`; `starts_visible`).
+/// A new one makes every kept index stale.
+pub const INDEX_VERSION: u32 = 3;
 
 /// A frame's flags: the frame was menuing ([`menuing`]).
 pub const MENUING: u8 = 1;
@@ -64,17 +67,6 @@ pub struct ReplayIndex {
     /// plus where his sprite is drawn on it), None when the overlay draws nothing.
     pub link: Vec<Option<(i16, i16)>>,
     pub visits: Vec<Visit>,
-}
-
-/// Whether the game draws an object of `kind` in `slot` once it is out (its spawn cloud over): not a Leever
-/// underground, a Zora under water, the boulder spawner, a hidden Red Wizzrobe, a Wallmaster in the wall, Ganon, a
-/// Patra child but the first. The same calls as the inits `zelda::graphics::monsters` ports.
-pub fn starts_visible(kind: u8, slot: u8) -> bool {
-    match kind {
-        0x0F | 0x10 | 0x11 | 0x1F | 0x24 | 0x27 | 0x3E => false,
-        0x25 | 0x26 => slot == 2,
-        _ => true,
-    }
 }
 
 /// Whether a slot's type is one of the room's monsters (not a shot, an item, a tile object or the recorder's
@@ -209,21 +201,27 @@ impl Timeline {
 /// Frames on each side of a jump of Link's place that the camera takes to glide over it: a step through a doorway (16
 /// pixels in one frame with the scroll left out) becomes a glide over twice this many frames, eased in and out.
 pub const FOLLOW_REACH: usize = 16;
-/// A median over this many frames on each side first takes out the frames that draw Link where he is not for a
-/// moment (the first frames into a room draw him at his place in the room left, up to four frames).
+/// Frames a moment drawn elsewhere lasts at most: the first frames into a room draw Link at his place in the room
+/// left (up to four); a departure of more than [`FOLLOW_CUT`] that comes back within this many frames is not a cut,
+/// and the camera holds where he was through it.
 pub const FOLLOW_SPIKES: usize = 4;
-/// A move of Link's place by more than this in one frame (pixels, after the median) is a jump the camera glides over
-/// (he walks at most 2 a frame): a doorway, a knock back.
+/// A move of Link's place by more than this in one frame (pixels) is a jump the camera glides over (he walks at most
+/// 2 a frame): a doorway, a knock back.
 pub const FOLLOW_JUMP: i32 = 4;
-/// A jump of Link's place by more than this (pixels, after the median) is a cut: the camera follows him there at once
-/// (into a cave or a cellar, a level's start, the screen wrap, a whirlwind).
+/// A jump of Link's place by more than this (pixels) is a cut: the camera follows him there at once (into a cave or a
+/// cellar, a level's start, the screen wrap, a whirlwind).
 pub const FOLLOW_CUT: i32 = 64;
 
+/// Chebyshev distance between two places.
+fn apart(a: (i32, i32), b: (i32, i32)) -> i32 {
+    (a.0 - b.0).abs().max((a.1 - b.1).abs())
+}
+
 /// A camera's path that keeps Link in the middle of its view, one place a render frame of `timeline` (None where the
-/// overlay draws nothing): Link's place each frame, without its momentary spikes (a median), exactly, but for his
-/// jumps (more than [`FOLLOW_JUMP`], up to [`FOLLOW_CUT`]), which the camera glides over in
-/// 2 x [`FOLLOW_REACH`] frames centred on the jump, eased (the camera moves on as he moves on, never back); a cut
-/// moves it at once.
+/// overlay draws nothing): Link's place each frame, held through the moments he is drawn elsewhere
+/// ([`FOLLOW_SPIKES`]), exactly, but for his jumps (more than [`FOLLOW_JUMP`], up to [`FOLLOW_CUT`]), which the
+/// camera glides over in 2 x [`FOLLOW_REACH`] frames centred on the jump, eased (the camera moves on as he moves on,
+/// never back); a cut moves it at once.
 pub fn follow_path(index: &ReplayIndex, timeline: &Timeline) -> Vec<Option<(f32, f32)>> {
     let raw: Vec<Option<(i32, i32)>> =
         timeline.frames().iter().map(|&f| index.link[f as usize].map(|(x, y)| (i32::from(x), i32::from(y)))).collect();
@@ -239,26 +237,38 @@ pub fn follow_path(index: &ReplayIndex, timeline: &Timeline) -> Vec<Option<(f32,
         while i < raw.len() && raw[i].is_some() {
             i += 1;
         }
-        let run: Vec<(i32, i32)> = raw[start..i].iter().map(|p| p.expect("in the run")).collect();
-        let median: Vec<(i32, i32)> = (0..run.len())
-            .map(|j| {
-                let window = &run[j.saturating_sub(FOLLOW_SPIKES)..(j + FOLLOW_SPIKES + 1).min(run.len())];
-                let mut xs: Vec<i32> = window.iter().map(|p| p.0).collect();
-                let mut ys: Vec<i32> = window.iter().map(|p| p.1).collect();
-                xs.sort_unstable();
-                ys.sort_unstable();
-                (xs[xs.len() / 2], ys[ys.len() / 2])
-            })
-            .collect();
+        let mut run: Vec<(i32, i32)> = raw[start..i].iter().map(|p| p.expect("in the run")).collect();
+        // Moments drawn elsewhere: away by more than a cut and back within FOLLOW_SPIKES frames. Back where his walk
+        // goes on, the moment is bridged along it; back a jump away (a doorway), held, and the jump glided as any.
+        let mut j = 1;
+        while j < run.len() {
+            let before = run[j - 1];
+            if apart(run[j], before) > FOLLOW_CUT
+                && let Some(back) = (j + 1..=(j + FOLLOW_SPIKES).min(run.len() - 1))
+                    .find(|&k| apart(run[k], before) <= FOLLOW_CUT)
+            {
+                let after = run[back];
+                let frames = (back - j + 1) as i32;
+                let walked = apart(after, before) <= FOLLOW_JUMP * frames;
+                for (n, p) in run[j..back].iter_mut().enumerate() {
+                    let n = n as i32 + 1;
+                    *p = if walked {
+                        (before.0 + (after.0 - before.0) * n / frames, before.1 + (after.1 - before.1) * n / frames)
+                    } else {
+                        before
+                    };
+                }
+                j = back;
+            }
+            j += 1;
+        }
         // Pieces between cuts, each followed on its own.
         let mut from = 0;
-        for j in 1..=median.len() {
-            let cut = j == median.len()
-                || (median[j].0 - median[j - 1].0).abs().max((median[j].1 - median[j - 1].1).abs()) > FOLLOW_CUT;
-            if !cut {
+        for j in 1..=run.len() {
+            if j < run.len() && apart(run[j], run[j - 1]) <= FOLLOW_CUT {
                 continue;
             }
-            let piece = &median[from..j];
+            let piece = &run[from..j];
             // Its jumps: (frame, dx, dy).
             let jumps: Vec<(usize, i32, i32)> = (1..piece.len())
                 .map(|k| (k, piece[k].0 - piece[k - 1].0, piece[k].1 - piece[k - 1].1))
@@ -356,8 +366,15 @@ impl ReplayIndex {
 /// room's first visit, the monsters of that visit as they spawned; from the end of each visit, those of the next one;
 /// after its last visit, nothing. A visit's own time shows none (the replay is there). Each room's set is an item
 /// shown during its frames of `timeline` (`Item::during`); `clouds` draws every monster as its spawn cloud.
-/// Cellars and caves have no place of their own among the rooms and are left out.
-pub fn enemies_canvas(prg: &[u8], index: &ReplayIndex, timeline: &Timeline, clouds: bool) -> anyhow::Result<Canvas> {
+/// Cellars and caves have no place of their own among the rooms and are left out. `replay` names the replay (its
+/// file's SHA-1): with the index's and the renderer's versions it keys each animation by its content.
+pub fn enemies_canvas(
+    prg: &[u8],
+    replay: &str,
+    index: &ReplayIndex,
+    timeline: &Timeline,
+    clouds: bool,
+) -> anyhow::Result<Canvas> {
     let mut canvas = Canvas::new(world::WIDTH, world::HEIGHT);
     let mut last_end: BTreeMap<(u8, u8), u32> = BTreeMap::new();
     for (n, v) in index.visits.iter().enumerate() {
@@ -377,7 +394,11 @@ pub fn enemies_canvas(prg: &[u8], index: &ReplayIndex, timeline: &Timeline, clou
         }
         let mut room = Canvas::new(ROOM_W, ROOM_H);
         for m in animations {
-            let key = format!("visit-{n}/slot-{:02x}{}", m.monster.slot, if clouds { "/cloud" } else { "" });
+            let key = format!(
+                "{replay}/index-{INDEX_VERSION}/renderer-{RENDERER_VERSION}/visit-{n}/slot-{:02x}{}",
+                m.monster.slot,
+                if clouds { "/cloud" } else { "" }
+            );
             let mut item = Item::new(
                 format!("slot-{:02x}", m.monster.slot),
                 Content::Animation { key, animation: Arc::new(m.animation) },
@@ -393,4 +414,91 @@ pub fn enemies_canvas(prg: &[u8], index: &ReplayIndex, timeline: &Timeline, clou
         canvas.add(item)?;
     }
     Ok(canvas)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_timeline_numbers_the_frames_it_keeps() {
+        // Frames 0-9 from replay frame 2; 4 and 5 menuing, 7 scrolling.
+        let mut flags = vec![0u8; 10];
+        (flags[4], flags[5], flags[7]) = (MENUING, MENUING, SCROLLING);
+        let timeline = Timeline::new(&flags, 2, MENUING | SCROLLING);
+        assert_eq!(timeline.frames(), [2, 3, 6, 8, 9]);
+        // A replay frame left out shows at the next kept frame's place; before the start, at 0.
+        let at: Vec<u64> = (0..=10).map(|f| timeline.render_frame(f)).collect();
+        assert_eq!(at, [0, 0, 0, 1, 2, 2, 2, 3, 3, 4, 5]);
+        assert_eq!(Timeline::new(&flags, 0, 0).frames().len(), 10, "nothing left out");
+    }
+
+    /// An index whose Link stands at `link` frame by frame.
+    fn index_of(link: Vec<Option<(i16, i16)>>) -> ReplayIndex {
+        ReplayIndex { flags: vec![0; link.len()], link, visits: Vec::new() }
+    }
+
+    fn along(index: &ReplayIndex) -> Vec<Option<(f32, f32)>> {
+        follow_path(index, &Timeline::new(&index.flags, 0, 0))
+    }
+
+    #[test]
+    fn the_path_glides_over_a_jump_and_cuts_at_a_cut() {
+        // Walking right a pixel a frame, a doorway's 16-pixel step at frame 50, a cut (a cave) at 100, nothing drawn
+        // from 140.
+        let link: Vec<Option<(i16, i16)>> = (0..160i16)
+            .map(|f| match f {
+                0..50 => Some((100 + f, 50)),
+                50..100 => Some((116 + f, 50)),
+                100..140 => Some((1000, 700)),
+                _ => None,
+            })
+            .collect();
+        let path = along(&index_of(link.clone()));
+        let at = |t: usize| path[t].expect("drawn");
+        // Walking: exactly on Link, away from the jump.
+        for t in [10, 30, 70, 90] {
+            assert_eq!(at(t), (f32::from(link[t].unwrap().0), 50.0), "frame {t}");
+        }
+        // The jump: a glide, never back, at most a few pixels a frame.
+        for t in 30..70 {
+            let step = at(t + 1).0 - at(t).0;
+            assert!((0.0..=3.0).contains(&step), "frame {t}: a step of {step}");
+        }
+        // The cut: there at once; nothing drawn, no place.
+        assert_eq!(at(100), (1000.0, 700.0));
+        assert!(path[140..].iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn the_path_ignores_a_moment_drawn_elsewhere() {
+        // The first frames into a room draw Link where he stood in the room left, for up to four frames.
+        let mut link: Vec<Option<(i16, i16)>> = (0..60).map(|f| Some((200 + f as i16, 80))).collect();
+        for p in &mut link[30..33] {
+            *p = Some((-50, 80));
+        }
+        let path = along(&index_of(link));
+        for t in 28..36 {
+            assert!((path[t].unwrap().0 - (200.0 + t as f32)).abs() <= 1.0, "frame {t}: {:?}", path[t]);
+        }
+    }
+
+    #[test]
+    fn an_index_reads_back_as_it_was_written() {
+        let index = ReplayIndex {
+            flags: vec![0, 0, MENUING, MENUING | SCROLLING, SCROLLING, 0],
+            link: vec![None, Some((-3, 7)), Some((-3, 7)), Some((4096, 2990)), None, None],
+            visits: vec![
+                Visit { level: 0, room: 0x77, start: 0, end: 4, monsters: Vec::new() },
+                Visit {
+                    level: 3,
+                    room: 0x5b,
+                    start: 4,
+                    end: 6,
+                    monsters: vec![Monster { slot: 2, kind: 0x0C, x: 0x40, y: 0x8D, dir: 8, visible: false }],
+                },
+            ],
+        };
+        assert_eq!(ReplayIndex::from_json(&index.to_json()).unwrap(), index);
+    }
 }

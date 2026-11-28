@@ -19,8 +19,8 @@ kept beside it; git has it).
   - Video-only Python (the preview GUI, the build of a video) is a library of its own, not part of `triforce`. It
     reaches video-only Rust through **its own small pyo3 module**, never through `triforce._native`.
 - **Video tests are their own suite**: the video-only crates', the video Python library's and the Remotion app's
-  tests. Training's suites leave them out (`triforce job test rust` excludes the video crates from its `cargo test
-  --workspace` once the first one exists); they run when a `video` branch is complete and merges into `main`, so
+  tests. Training's suites leave them out (`triforce job test rust` excludes `video-render` and `video-py` from its
+  `cargo test --workspace`); they run when a `video` branch is complete and merges into `main`, so
   training work stays fast.
 - **Pinned dependencies.** npm: exact versions, `package-lock.json` committed, `.npmrc` `save-exact=true`, installs
   by `npm ci`; the Remotion agent skills locked to a commit (`skills-lock.json`). Cargo: `Cargo.lock` committed.
@@ -31,7 +31,7 @@ kept beside it; git has it).
   `canvases/<name>/<key>.png` + `.json` (the definition: every item, a render by its key), read back instead of
   drawn again. A change to what a render draws for the same inputs bumps `assets::RENDERER_VERSION`.
 
-## The model: render, canvas, camera, screen (planned; the owner, Nov 27)
+## The model: render, canvas, camera, screen (the owner, Nov 27; render, canvas and camera built, the screen planned)
 
 ```mermaid
 flowchart LR
@@ -92,9 +92,9 @@ flowchart LR
    (`canvas.focus("dungeon5", dim, transparency)`, Rust and Python); renders and composed canvases kept as durable
    artifacts.
 3. **Animation and enemies** (built, not yet reviewed by the owner): no background animates in Zelda 1 play, checked
-   in the running game (`zelda` test `backgrounds_never_animate`: 213 rooms, 80 on the overworld with its water,
-   five idle seconds each, the background palette and patterns never change; the one palette change is Ganon's room
-   fading in once, a scene). Each room's monsters (`zelda::graphics::monsters::room_monsters`: the room's list,
+   once in the running game (a probe, not kept: 213 rooms, 80 on the overworld with its water, five idle seconds
+   each, the background palette and patterns never change; the one palette change is Ganon's room fading in once, a
+   scene). Each room's monsters (`zelda::graphics::monsters::room_monsters`: the room's list,
    `Spawn_AssignPositions`, edge walk-ins and the per-type inits, for a chosen `SpawnConfig`: how Link arrives,
    `SpawnCycle`, `CurEdgeSpawnCell`) stand at their start, animating in place as in the game
    (`zelda::graphics::sprites::idle_animation` over `draw_object`, from the level's sprite patterns and the room's
@@ -142,7 +142,9 @@ flowchart LR
    Either leaves out of its timeline, on request, the **menuing** (`SubmenuState` != 0 or the Select pause; always
    in an overlay) and the **room scrolls** (game mode 7); its frame `t` is then the `t`-th frame kept. It seeks both
    ways: a mark every 600 replay frames (`replay::Player::mark`, `restore_mark`), so going back costs at most 600
-   frames of emulation (the emulator runs about 4,400 frames a second unrendered). Proven on the corpus's golden run
+   frames of emulation (the emulator runs about 4,400 frames a second unrendered); another way of drawing the same
+   replay (`ReplayRender::reopen`, the viewer's mode and skip switches) takes the marks along and is there at once.
+   Proven on the corpus's golden run
    (`golden-d3first-51-networks`, power on to the end, 153,136 frames; `video-render --test replays`): as played is
    the emulator's screen frame by frame, forward and back; the skips leave out exactly the 7,159 menuing frames and
    the scrolls, to the replay's end; the overlay's picture lies on its rooms' renders (up to the palette, which a
@@ -173,8 +175,9 @@ flowchart LR
    his jumps; a jump of more than 4 pixels in a frame (a doorway with the room scrolls left out: 16; a knock back) is
    taken out and put back as a glide eased over the 32 frames around it, so the camera keeps moving the way he goes
    and never steps back; a jump of more than 64 (into a cave or a cellar, the screen wrap, a whirlwind) is a cut. A
-   median over 9 frames first removes the frames that draw Link where he is not for a moment (the first frames into
-   a room draw him where he stood in the room left, up to four frames). Proven on the golden run with the menus and
+   moment drawn elsewhere (the first frames into a room draw him where he stood in the room left, up to four
+   frames: away by more than a cut and back) is bridged along his walk, or held when he comes back a jump away.
+   Proven on the golden run with the menus and
    the scrolls left out (`video-render --test replays`): the index's Link is the render's frame by frame, Link is
    exactly centred in 90% of frames, the camera moves at most 5 pixels a frame (Link's own fastest move and a
    glide's steepest), and through all 154 doorways Link walks straight through, the camera never moves back. A
@@ -327,6 +330,10 @@ Building and testing (directly, not through the job queue, until the owner says 
 ## Open questions
 
 - **The third replay mode.** The owner asked for "three render modes" and described two (as played, overlay).
+- **Replays index-first?** (the review, Nov 28) A replay render finds its frames by playing (lazily, frame by
+  frame); the index (`visits`) already holds every frame's flags and whether it draws. Built from the index, the
+  timeline, `first_drawn` and the viewer's end-of-replay walk become lookups, at the cost of reading the whole
+  replay (some 25 seconds, once per replay) before the first picture. The owner's call.
 - How keyframed camera moves are written in the spec (and eased).
 - Fonts: the game's own font from its CHR, TTF fonts, or both; how text scales in a render.
 - Where the Remotion agent skills live so Claude Code finds them from the repo root.
@@ -376,3 +383,12 @@ Building and testing (directly, not through the job queue, until the owner says 
 - **Nov 27, the held cloud and the camera on Link** (the owner: "just be the full cloud"; follow should "pan with
   link as he moves around the room [...] smooth transition through doorways without any pixel blips or jumps
   forward/back" with the room scrolls skipped): phase 7 above; the cloud's image 1 held.
+- **Nov 28, a review before the merge** (fable, the owner's ask; the fixes): a still camera off the output grid
+  reuses its shot again (the shift path had dropped it); `--arrival out-of-cave` no longer panics on the dungeons;
+  the scene's last shot is no longer locked across the GIL release; the viewer's mode and skip switches reopen the
+  replay with its marks (no replay from power on), `first_drawn` is remembered; the last shot is shifted in place,
+  a live picture's pyramid built only when zoomed out; one visibility rule (`zelda::graphics::monsters::
+  starts_visible`) for the port and the index (the Lanmola and Moldorm segments: `INDEX_VERSION` 3); replay
+  monsters keyed by the replay, the index's and the renderer's versions; the path holds or bridges a moment drawn
+  elsewhere instead of a median; dead code, stale docs and pinned golden-run counts gone; unit tests without the ROM
+  (timeline, path, index round trip, timed items, a live layer under a moving camera).

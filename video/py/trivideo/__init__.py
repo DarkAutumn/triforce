@@ -81,12 +81,18 @@ class Replay:
         power-on replay shows none through its title and file select)."""
         return self._inner.first_drawn(t)
 
+    def reopen(self, mode: str, skip_menus: bool = False, skip_scrolls: bool = False, start: int = 0) -> "Replay":
+        """The same replay drawn another way (as `replay` takes them), seeking at once to where this one has played
+        (it keeps the marks this one made) instead of from power on."""
+        return Replay(self._inner.reopen(mode, skip_menus, skip_scrolls, start))
+
 
 def replay(path: str | Path, mode: str = "as-played", skip_menus: bool = False, skip_scrolls: bool = False,
            start: int = 0) -> Replay:
     """The replay at `path` drawn `mode` (one of REPLAY_MODES: `as-played`, the whole 256 x 240 screen; `overlay`,
     the play area at its room in the world, WORLD_SIZE), from replay frame `start`, leaving out the menuing
-    (`skip_menus`; an overlay always does) and the room scrolls (`skip_scrolls`)."""
+    (`skip_menus`; an overlay always does) and the room scrolls (`skip_scrolls`). Another way of drawing a replay
+    already open: `Replay.reopen`, which seeks at once to where the open one has played."""
     return Replay(_video.replay(Path(path), mode, skip_menus, skip_scrolls, start))
 
 
@@ -95,7 +101,8 @@ class Scene:
     camera sees at frame `t` with the picture point (x, y) at its top-left corner and `zoom` output pixels per
     picture pixel (any positive number): each output pixel the area-weighted average of the pixels it covers (linear
     light; exact nearest-neighbour at a whole-number zoom on whole pixels), transparent outside. `period`: the frames
-    after which everything in it has looped (1 when nothing moves); `live`: a replay is in it (no period)."""
+    after which everything in it has looped (1 when nothing moves); `live`: something in it changes without a period
+    (a replay, items shown for a time)."""
 
     def __init__(self, inner):
         self._inner = inner

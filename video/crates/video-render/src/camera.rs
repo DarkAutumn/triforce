@@ -12,7 +12,7 @@
 
 use crate::Image;
 use anyhow::ensure;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, OnceLock};
 
 /// sRGB byte to linear light.
 static TO_LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
@@ -44,35 +44,53 @@ fn encode(linear: f32) -> u8 {
     TO_SRGB[(linear.clamp(0.0, 1.0) * (ENCODE_STEPS - 1) as f32).round() as usize]
 }
 
-/// A picture and its successive halvings: level `n` has one pixel per `2^n x 2^n` pixels of level 0.
+/// A picture and its successive halvings: level `n` has one pixel per `2^n x 2^n` pixels of level 0. The halvings
+/// are made the first time a camera zoomed out needs them (a live picture shot zoomed in never makes them).
 pub struct Pyramid {
-    levels: Vec<Image>,
+    base: Arc<Image>,
+    above: OnceLock<Vec<Image>>,
 }
 
 impl Pyramid {
     pub fn new(image: Image) -> Pyramid {
-        let mut levels = vec![image];
-        loop {
-            let last = levels.last().expect("level 0");
-            if last.width <= 1 && last.height <= 1 {
-                break;
-            }
-            let next = halve(last);
-            levels.push(next);
-        }
-        Pyramid { levels }
+        Pyramid::of(Arc::new(image))
+    }
+
+    /// A pyramid over a picture held elsewhere (no copy).
+    pub fn of(base: Arc<Image>) -> Pyramid {
+        Pyramid { base, above: OnceLock::new() }
     }
 
     pub fn width(&self) -> u32 {
-        self.levels[0].width
+        self.base.width
     }
 
     pub fn height(&self) -> u32 {
-        self.levels[0].height
+        self.base.height
     }
 
-    pub fn level(&self, n: usize) -> &Image {
-        &self.levels[n]
+    /// The number of levels: halvings down to a 1 x 1 picture.
+    fn levels(&self) -> usize {
+        let (mut w, mut h, mut n) = (self.base.width, self.base.height, 1);
+        while w > 1 || h > 1 {
+            (w, h, n) = (w.div_ceil(2), h.div_ceil(2), n + 1);
+        }
+        n
+    }
+
+    fn level(&self, n: usize) -> &Image {
+        if n == 0 {
+            return &self.base;
+        }
+        let above = self.above.get_or_init(|| {
+            let mut above: Vec<Image> = Vec::new();
+            for _ in 1..self.levels() {
+                let next = halve(above.last().unwrap_or(&self.base));
+                above.push(next);
+            }
+            above
+        });
+        &above[n - 1]
     }
 }
 
@@ -232,10 +250,13 @@ impl Camera {
         (snap(self.x * self.zoom), snap(self.y * self.zoom))
     }
 
-    /// The whole output pixels this camera is moved by from `before` when it is that camera moved on the output
-    /// pixel grid (the same size and zoom, both on whole output pixels): what `before` shot, shifted by them, is
-    /// what this one shoots there.
+    /// The whole output pixels this camera is moved by from `before`: (0, 0) when it is `before`, else when it is
+    /// that camera moved on the output pixel grid (the same size and zoom, both on whole output pixels); what
+    /// `before` shot, shifted by them, is what this one shoots there.
     pub fn shift_from(&self, before: &Camera) -> Option<(i64, i64)> {
+        if self == before {
+            return Some((0, 0));
+        }
         if (self.width, self.height, self.zoom) != (before.width, before.height, before.zoom) {
             return None;
         }
@@ -245,17 +266,12 @@ impl Camera {
     }
 
     /// What the camera sees of the picture; transparent outside it.
-    pub fn shoot(&self, pyramid: &Pyramid) -> anyhow::Result<Image> {
+    #[cfg(test)]
+    fn shoot(&self, pyramid: &Pyramid) -> anyhow::Result<Image> {
         let mut out = Image::new(self.width, self.height);
-        self.shoot_onto(pyramid, Place::ORIGIN, &[], &mut out)?;
-        Ok(out)
-    }
-
-    /// Draw what the camera sees of a picture placed at `place`, with `looks` applied innermost first, over `out`
-    /// (the camera's size). Only the output pixels the picture covers are touched.
-    pub fn shoot_onto(&self, pyramid: &Pyramid, place: Place, looks: &[Look], out: &mut Image) -> anyhow::Result<()> {
         let all = Rect { x0: 0, y0: 0, x1: self.width, y1: self.height };
-        self.shoot_onto_clipped(pyramid, place, looks, out, all)
+        self.shoot_onto_clipped(pyramid, Place::ORIGIN, &[], &mut out, all)?;
+        Ok(out)
     }
 
     /// The output pixels a picture of `size` placed at `place` covers, if any.
@@ -272,7 +288,8 @@ impl Camera {
         (x0 < x1 && y0 < y1).then_some(Rect { x0, y0, x1, y1 })
     }
 
-    /// [`Camera::shoot_onto`], touching only the output pixels inside `clip`.
+    /// Draw what the camera sees of a picture placed at `place`, with `looks` applied innermost first, over `out`
+    /// (the camera's size), touching only the output pixels it covers inside `clip`.
     pub fn shoot_onto_clipped(&self, pyramid: &Pyramid, place: Place, looks: &[Look], out: &mut Image, clip: Rect)
     -> anyhow::Result<()> {
         self.check()?;
@@ -292,9 +309,9 @@ impl Camera {
         let (gx, gy) = self.on_grid();
         let (px, py) = (place.x * self.zoom, place.y * self.zoom);
         let footprint = 1.0 / zoom; // picture pixels per output pixel
-        let level = if footprint > 1.0 { (footprint.log2().floor() as usize).min(pyramid.levels.len() - 1) } else { 0 };
+        let level = if footprint > 1.0 { (footprint.log2().floor() as usize).min(pyramid.levels() - 1) } else { 0 };
         let scale = f64::from(1u32 << level);
-        let src = &pyramid.levels[level];
+        let src = pyramid.level(level);
         let step = footprint / scale;
         let columns: Vec<Vec<(u32, f32)>> =
             (ox0..ox1).map(|ox| taps(((gx + f64::from(ox)) - px) / zoom / scale, step, src.width)).collect();
@@ -379,6 +396,17 @@ mod tests {
         for c in 0..=255u8 {
             assert_eq!(encode(TO_LINEAR[usize::from(c)]), c);
         }
+    }
+
+    #[test]
+    fn shifts_between_cameras() {
+        let c = Camera { x: 300.3, y: 200.7, zoom: 2.5, width: 640, height: 360 };
+        assert_eq!(c.shift_from(&c), Some((0, 0)), "an unmoved camera off the grid reuses its shot");
+        let on = Camera { x: 400.0 / 2.5, y: 900.0 / 2.5, ..c };
+        let moved = Camera { x: 403.0 / 2.5, y: 898.0 / 2.5, ..on };
+        assert_eq!(moved.shift_from(&on), Some((3, -2)));
+        assert_eq!(c.shift_from(&on), None, "off the grid");
+        assert_eq!(Camera { zoom: 3.0, ..moved }.shift_from(&on), None, "another zoom");
     }
 
     #[test]

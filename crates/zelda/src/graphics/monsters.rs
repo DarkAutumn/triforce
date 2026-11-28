@@ -324,6 +324,20 @@ fn walker_facing(x: u8, y: u8, chase_x: u8, chase_y: u8) -> u8 {
     if chase_y.wrapping_sub(y) >= chase_x.wrapping_sub(x) { horizontal } else { vertical }
 }
 
+/// Whether the game draws an object of `kind` in `slot` once the room has settled (its spawn cloud over), as the
+/// inits leave it: not a Leever underground (burrower state 0), a Zora under water, the boulder spawner, a Red
+/// Wizzrobe hidden until it appears near Link, a Wallmaster inside the wall, Ganon (invisible but for the opening
+/// scene and after hits), a Patra child but the first (`Patra_UpdateChild` brings slot 2 out first), a Lanmola or
+/// Moldorm segment but the heads (slots 5 and $0A; the others start with no direction and are not drawn).
+pub fn starts_visible(kind: u8, slot: u8) -> bool {
+    match kind {
+        0x0F | 0x10 | 0x11 | 0x1F | 0x24 | 0x27 | 0x3E => false,
+        0x25 | 0x26 => slot == 2,
+        0x3A | 0x3B | 0x41 => slot == 5 || slot == 0x0A,
+        _ => true,
+    }
+}
+
 /// An object slot while the port runs the inits.
 #[derive(Clone, Copy, Default)]
 struct Slot {
@@ -333,7 +347,6 @@ struct Slot {
     dir: u8,
     /// `ObjUninitialized`: room entry sets it in slots 1-$0B; `Obj_Init` runs for a typed slot that has it.
     uninitialized: bool,
-    visible: bool,
 }
 
 /// [`room_monsters`] for an arrival spelled out in RAM terms. Runs the game's object loop (slots $0B down to 1, one
@@ -345,7 +358,7 @@ pub fn room_monsters_entering(prg: &[u8], level: u8, room: u8, entry: &Entry) ->
     let types = slot_types(prg, level, room);
     let mut slots = [Slot::default(); SLOTS];
     for (s, slot) in slots.iter_mut().enumerate().skip(1) {
-        *slot = Slot { kind: types[s], uninitialized: true, visible: true, ..Slot::default() };
+        *slot = Slot { kind: types[s], uninitialized: true, ..Slot::default() };
     }
     if let Some((spots, _)) = spawn_spots(prg, level, room, entry) {
         for (s, &(x, y)) in spots.iter().enumerate() {
@@ -378,7 +391,8 @@ pub fn room_monsters_entering(prg: &[u8], level: u8, room: u8, entry: &Entry) ->
         .filter(|&s| init.slots[s].kind != 0)
         .map(|s| {
             let o = init.slots[s];
-            Monster { slot: s as u8, kind: o.kind, x: o.x, y: o.y, dir: o.dir, visible: o.visible }
+            let visible = starts_visible(o.kind, s as u8);
+            Monster { slot: s as u8, kind: o.kind, x: o.x, y: o.y, dir: o.dir, visible }
         })
         .collect()
 }
@@ -415,23 +429,13 @@ impl Init<'_> {
             // Darknut_Init, Rope_Init, Bubble_Init, Gel_Init).
             0x01..=0x0C | 0x0F | 0x10 | 0x12..=0x17 | 0x21 | 0x28 | 0x2A..=0x2D | 0x30 => {
                 o.dir = walker_facing(o.x, o.y, chase_x, chase_y);
-                // Leever_Init: a Leever starts underground (burrower state 0, not drawn).
-                o.visible = !matches!(kind, 0x0F | 0x10);
             }
-            // Tektite_Init, Boulder_Init, Boulder_InitSpawner: `Tektite_StartDirs[Random+1,X & 3]`. The boulder
-            // spawner is never drawn.
-            0x0D | 0x0E | 0x1F | 0x20 => {
-                o.dir = prg[TEKTITE_START_DIRS];
-                o.visible = kind != 0x1F;
-            }
-            // A Zora: under water until it surfaces.
-            0x11 => o.visible = false,
+            // Tektite_Init, Boulder_Init, Boulder_InitSpawner: `Tektite_StartDirs[Random+1,X & 3]`.
+            0x0D | 0x0E | 0x1F | 0x20 => o.dir = prg[TEKTITE_START_DIRS],
             // Peahat_Init: faces up.
             0x1A => o.dir = 8,
             // Keese_InitBlue, Keese_InitRedOrBlack, Gleeok_InitFlyingHead: `Dir_EightWayDirs[Random,X & 7]`.
             0x1B..=0x1D | 0x46 => o.dir = prg[EIGHT_WAY_DIRS],
-            // Red Wizzrobe: hidden until it appears near Link; Wallmaster: inside the wall until Link is by one.
-            0x24 | 0x27 => o.visible = false,
             // Patra's children: `Patra_UpdateChild` brings each out above Patra (slot 1), radius $2C ($25) or $18
             // ($26), direction $80; slot 2 at its first update, the others one by one as slot 2 orbits.
             0x25 | 0x26 => {
@@ -440,7 +444,6 @@ impl Init<'_> {
                 o.x = px;
                 o.y = py.wrapping_sub(if kind == 0x25 { 0x2C } else { 0x18 });
                 o.dir = 0x80;
-                o.visible = s == 2;
             }
             // PondFairy_Init.
             0x2F => (o.x, o.y) = (0x78, 0x7D),
@@ -460,8 +463,6 @@ impl Init<'_> {
             0x3C => self.manhandla(s),
             // Aquamentus_Init.
             0x3D => (o.x, o.y) = (0xB0, 0x80),
-            // Ganon_Init: invisible but for the opening scene (at slot 1's spawn spot) and after hits.
-            0x3E => o.visible = false,
             0x41 => self.moldorm(),
             0x42..=0x45 => self.gleeok(),
             0x47 | 0x48 => self.patra(s),
@@ -492,7 +493,6 @@ impl Init<'_> {
                 y: self.prg[RUPEE_YS + t - 1],
                 dir: self.slots[t].dir,
                 uninitialized: false,
-                visible: true,
             };
         }
     }
@@ -534,7 +534,6 @@ impl Init<'_> {
                 y: 0x8D,
                 dir: if head { 8 } else { 0 },
                 uninitialized: false,
-                visible: head,
             };
         }
     }
@@ -553,7 +552,6 @@ impl Init<'_> {
                 y: by.wrapping_add(dy),
                 dir,
                 uninitialized: false,
-                visible: true,
             };
         }
     }
@@ -569,7 +567,6 @@ impl Init<'_> {
                 y: 0x70,
                 dir: if head { self.random_eight_way() } else { 0 },
                 uninitialized: false,
-                visible: head,
             };
         }
     }
@@ -610,7 +607,6 @@ impl Init<'_> {
                     y: self.prg[TRAP_YS + n],
                     dir: self.slots[t].dir,
                     uninitialized: false,
-                    visible: true,
                 };
             }
         }

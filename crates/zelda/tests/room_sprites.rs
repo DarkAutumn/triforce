@@ -1,63 +1,30 @@
 //! `zelda::graphics::sprites` against the running game: for every named state that reaches a room in play (game
-//! mode 5), the sprite pattern table and palette decoded from the ROM equal the PPU's, and for some 120 frames of
-//! play every monster slot's draw ported from the ROM equals sprites the game wrote to OAM that frame.
+//! mode 5), the sprite pattern table and palette decoded from the ROM equal the PPU's, for some 120 frames of play
+//! every monster slot's draw ported from the ROM equals sprites the game wrote to OAM that frame, and each type's
+//! idle loop holds its images as many frames as the game does.
 #![cfg(feature = "zcore")]
 
+mod common;
+
+use common::{named_states, rom, to_play};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use zcore::{Rom, ZCore};
+use std::sync::Mutex;
 use zelda::graphics::monsters::Monster;
 use zelda::graphics::sprites::{
-    GleeokView, ObjView, Sprite, draw_object, idle_animation, idle_views, spawn_cloud, sprite_chr, sprite_palette,
-    type_attr,
+    GleeokView, ObjView, Sprite, draw_object, idle_views, spawn_cloud, sprite_chr, sprite_palette,
 };
 
-fn repo() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-fn rom() -> Option<Arc<Rom>> {
-    test_rom::bytes().map(|bytes| Rom::from_ines(&bytes).expect("valid Zelda ROM"))
-}
-
-/// Every named state (`triforce/states/*.state`), sorted.
-fn named_states() -> Vec<PathBuf> {
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(repo().join("triforce/states"))
-        .expect("states dir")
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "state"))
-        .collect();
-    paths.sort();
-    paths
-}
-
-/// Load a state and run it to its first frame of mode 5; None if it doesn't get there within 600 frames.
-fn to_play(rom: &Arc<Rom>, path: &Path) -> Option<ZCore> {
-    let file = zcore::state_file::decode(rom, &std::fs::read(path).unwrap())
-        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let mut core = ZCore::power_on(rom.clone());
-    core.restore(&file.machine);
-    for _ in 0..600 {
-        if core.ram()[0x12] == 5 {
-            return Some(core);
-        }
-        core.run_frame(0, false);
-    }
-    None
-}
-
-/// Run `f` over the named states on all cores; `f` gets the state's file name.
-fn for_states(f: impl Fn(&str, &Path) + Sync) {
-    let paths = named_states();
+/// Run `f` over the named states on all cores; `f` gets the state's name.
+fn for_states(f: impl Fn(&str) + Sync) {
+    let names = named_states();
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {
         for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) {
             s.spawn(|| {
                 loop {
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(path) = paths.get(i) else { break };
-                    f(&path.file_name().unwrap().to_string_lossy(), path);
+                    let Some(name) = names.get(i) else { break };
+                    f(name);
                 }
             });
         }
@@ -137,8 +104,8 @@ fn sprite_patterns_and_palettes_match_the_game() {
     let chr: Vec<Box<[u8; 0x1000]>> = (0..=9).map(|l| sprite_chr(prg, l)).collect();
     let failures = Mutex::new(Vec::new());
     let per_level = Mutex::new(BTreeMap::<u8, usize>::new());
-    for_states(|name, path| {
-        let Some(mut core) = to_play(&rom, path) else { return };
+    for_states(|name| {
+        let Some(mut core) = to_play(name, false) else { return };
         // The palette Mode5Play_Init cues goes out with the next frame's transfer.
         for _ in 0..2 {
             core.run_frame(0, false);
@@ -203,8 +170,8 @@ fn draws_match_the_game() {
     let Some(rom) = rom() else { return };
     let prg = rom.prg();
     let tally = Mutex::new(Tally::default());
-    for_states(|name, path| {
-        let Some(mut core) = to_play(&rom, path) else { return };
+    for_states(|name| {
+        let Some(mut core) = to_play(name, false) else { return };
         let mut local = Tally::default();
         for frame in 1..=120 {
             // An object that was uninitialized or in its spawn cloud when the frame began runs no update (no
@@ -330,8 +297,8 @@ fn spawn_clouds_match_the_game() {
     let prg = rom.prg();
     let counts = Mutex::new([0usize; 4]);
     let failures = Mutex::new(Vec::new());
-    for_states(|name, path| {
-        let Some(mut core) = to_play(&rom, path) else { return };
+    for_states(|name| {
+        let Some(mut core) = to_play(name, false) else { return };
         for frame in 1..=120 {
             let before = *core.ram();
             core.run_frame(0, false);
@@ -386,28 +353,195 @@ const ROOM_TYPES: &[u8] = &[
     0x44, 0x45, 0x47, 0x48, 0x49, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F, 0x50, 0x51, 0x52,
 ];
 
+/// Frames of play watched from each named state for the idle timing.
+const TIMED_FRAMES: usize = 300;
+
+/// A type's idle loop as [`idle_views`] gives it, standing at a fixed place facing up in a level it appears in.
+fn idle_loop(prg: &[u8], kind: u8) -> (u8, Vec<(u16, ObjView)>) {
+    let level = if kind <= 0x11 || kind == 0x1A || kind == 0x20 || kind == 0x21 { 0 } else { 9 };
+    let slot = if matches!(kind, 0x3A | 0x3B | 0x41) { 5 } else { 1 };
+    (level, idle_views(prg, level, &Monster { slot, kind, x: 0x78, y: 0x8D, dir: 8, visible: true }))
+}
+
+/// How long the loop holds each image, the loop's last run joined to its first when they are the same image.
+fn loop_runs(prg: &[u8], level: u8, views: &[(u16, ObjView)]) -> BTreeSet<u16> {
+    let mut runs: Vec<u16> = views.iter().map(|&(n, _)| n).collect();
+    if views.len() > 1 && draw_object(prg, level, &views[0].1) == draw_object(prg, level, &views[views.len() - 1].1) {
+        let last = runs.pop().unwrap();
+        runs[0] += last;
+    }
+    runs.into_iter().collect()
+}
+
+/// The game's object drawn as its idle loop would draw it: `idle` (the loop's view: its pose, place and facing)
+/// with the counters the loop steps taken from the game's view. None when the game's object is not in the loop's
+/// pose (a Tektite mid-jump or crouching, a Leever underground, a flyer off its top speed `flyer_speed`, a Blue
+/// Wizzrobe not walking, a hand holding Link, ...).
+fn as_idle(idle: &ObjView, game: &ObjView, flyer_speed: u8) -> Option<ObjView> {
+    let posed = match game.kind {
+        0x0D | 0x0E => game.state == 0 && game.timer >= 0x21,
+        0x0F | 0x10 => game.state == 3,
+        // ObjCaptureTimer: Link is free.
+        0x17 => game.substate == 0,
+        // `Flyer_Move` adds `Flyer_ObjSpeed & $E0` a frame; the loop flies at the type's top speed.
+        0x1A => flyer_speed & 0xE0 == 0xA0,
+        0x1B..=0x1D => flyer_speed & 0xE0 == 0xC0,
+        // Walking (ObjTimer >= $10): the turn counter steps every other frame; it stands while the Wizzrobe
+        // waits to teleport (timer $0F-$01) and while it teleports (timer 0).
+        0x23 => game.timer >= 0x10,
+        0x24 => game.state >> 6 == 2,
+        0x25 | 0x26 => game.state == 1,
+        // On its trip with Link free: catching him closes the hand at once.
+        0x27 => game.state != 0 && game.substate == 0,
+        0x42..=0x45 => game.gleeok.is_some(),
+        _ => true,
+    };
+    posed.then(|| {
+        let mut v = *idle;
+        v.anim_frame = game.anim_frame;
+        v.dist_traveled = game.dist_traveled;
+        v.step = game.step;
+        v.frame_counter = game.frame_counter;
+        if let (Some(g), Some(o)) = (v.gleeok.as_mut(), game.gleeok) {
+            g.body_frame = o.body_frame;
+        }
+        v
+    })
+}
+
+/// Room types whose idle loop is not timed against the game, and why.
+const NOT_TIMED: &[(u8, &str)] = &[
+    (0x0D, "no named state shows a Blue Tektite on the ground; the Red one ($0E, the same update) is timed"),
+    (0x11, "Zora: the loop is one still image"),
+    (0x1C, "no named state shows a Red Keese at top speed; the Blue one ($1B, the same update) is timed"),
+    (0x1D, "no named state shows a Black Keese at top speed; the Blue one ($1B, the same update) is timed"),
+    (0x21, "Ghini: the loop is one still image"),
+    (0x2C, "no named state shows a Blue Bubble; the Bubble ($2B, the same update) is timed"),
+    (0x2D, "no named state shows a Red Bubble; the Bubble ($2B, the same update) is timed"),
+    (0x33, "no named state shows a Blue Gohma; the Red one ($34, the same update) is timed"),
+    (0x36, "Grumble: the loop is one still image"),
+    (0x37, "Zelda: the loop is one still image"),
+    (0x3A, "Lanmola: the loop is one still image (one segment a slot)"),
+    (0x3B, "Lanmola: the loop is one still image (one segment a slot)"),
+    (0x3C, "Manhandla: the loop is one still image (one part a slot)"),
+    (0x3E, "Ganon: the loop is one still image"),
+    (0x41, "Moldorm: the loop is one still image (one segment a slot)"),
+    (0x42, "the one-necked Gleeok: no room spawns it; $43 and $45 (the same body) are timed"),
+    (0x44, "no named state shows the three-necked Gleeok; $43 and $45 (the same body) are timed"),
+    (0x49, "trap: the loop is one still image"),
+    (0x4B, "person: the loop is one still image"),
+    (0x4C, "person: the loop is one still image"),
+    (0x4D, "person: the loop is one still image"),
+    (0x4E, "person: the loop is one still image"),
+    (0x4F, "person: the loop is one still image"),
+    (0x50, "person: the loop is one still image"),
+    (0x51, "person: the loop is one still image"),
+    (0x52, "person: the loop is one still image"),
+];
+
+/// Runs of one image every timed type must show at least.
+const MIN_RUNS: usize = 50;
+
+/// Per type: how many runs of one image of each length the game showed.
+type Runs = BTreeMap<u8, BTreeMap<u16, usize>>;
+
+/// Each type's idle loop ([`idle_views`]) holds each image as long as the game does. For [`TIMED_FRAMES`] frames of
+/// play from every named state, every slot out of its spawn cloud (not flashing, stunned or stopped by the clock)
+/// and in its loop's pose is drawn as the loop draws it; the runs of one image (a stretch's first and last aside,
+/// cut short) last as long as the loop's runs. Lag frames (the game's update did not run) are not counted. Every
+/// room type not in [`NOT_TIMED`] shows at least [`MIN_RUNS`] runs; every loop frame draws something.
 #[test]
-fn idle_animations_are_draws() {
+fn idle_animation_timing_matches_the_game() {
     let Some(rom) = rom() else { return };
     let prg = rom.prg();
-    let mut checked = 0;
-    for &kind in ROOM_TYPES {
-        let level = if kind <= 0x11 || kind == 0x1A || kind == 0x20 || kind == 0x21 { 0 } else { 9 };
-        let slot = if matches!(kind, 0x3A | 0x3B | 0x41) { 5 } else { 1 };
-        let monster = Monster { slot, kind, x: 0x78, y: 0x8D, dir: 8, visible: true };
-        let views = idle_views(prg, level, 0, &monster);
-        let frames = idle_animation(prg, level, 0, &monster);
-        assert!(!frames.is_empty(), "type ${kind:02X}: no frames");
-        assert_eq!(frames.len(), views.len());
-        for (f, (n, v)) in frames.iter().zip(&views) {
-            assert!(f.duration > 0 && f.duration == *n, "type ${kind:02X}: duration {}", f.duration);
-            assert!(!f.sprites.is_empty(), "type ${kind:02X}: an empty frame");
-            assert_eq!(f.sprites, draw_object(prg, level, v), "type ${kind:02X}");
-            assert_eq!(v.attr, type_attr(prg, kind));
+    let loops: BTreeMap<u8, (u8, Vec<(u16, ObjView)>)> = ROOM_TYPES.iter().map(|&k| (k, idle_loop(prg, k))).collect();
+    let runs = Mutex::new(Runs::new());
+    for_states(|name| {
+        let Some(mut core) = to_play(name, false) else { return };
+        let mut local = Runs::new();
+        // Per slot: the type of the stretch in the loop's pose, its last image, and its runs so far.
+        let mut stretches: [Option<(u8, Vec<Sprite>, Vec<u16>)>; 12] = Default::default();
+        let end = |stretch: &mut Option<(u8, Vec<Sprite>, Vec<u16>)>, local: &mut Runs| {
+            if let Some((kind, _, lens)) = stretch.take()
+                && lens.len() > 2
+            {
+                for &n in &lens[1..lens.len() - 1] {
+                    *local.entry(kind).or_default().entry(n).or_default() += 1;
+                }
+            }
+        };
+        for _ in 0..TIMED_FRAMES {
+            let before = *core.ram();
+            core.run_frame(0, false);
+            let ram = core.ram();
+            if ram[0x15] == before[0x15] && ram[0x12] == 5 {
+                // A lag frame: the game's update did not run (FrameCounter stands), so no object stepped.
+                continue;
+            }
+            let (level, playing) = (ram[0x10], ram[0x12] == 5 && ram[0x66C] == 0);
+            for (slot, stretch) in stretches.iter_mut().enumerate().skip(1) {
+                let game = view(ram, slot);
+                let kind = game.kind;
+                let out = playing
+                    && before[0x34F + slot] == kind
+                    && before[0x492 + slot] == 0
+                    && before[0x405 + slot] == 0
+                    && ram[0x405 + slot] == 0
+                    && ram[0x3D + slot] == 0
+                    && game.invincibility == 0;
+                let drawn = loops
+                    .get(&kind)
+                    .filter(|_| out)
+                    .and_then(|(_, views)| as_idle(&views[0].1, &game, ram[0x41F + slot]))
+                    .map(|v| draw_object(prg, level, &v));
+                match (drawn, stretch.as_mut()) {
+                    (Some(image), Some((k, last, lens))) if *k == kind => {
+                        if *last == image {
+                            *lens.last_mut().unwrap() += 1;
+                        } else {
+                            *last = image;
+                            lens.push(1);
+                        }
+                    }
+                    (drawn, _) => {
+                        end(stretch, &mut local);
+                        *stretch = drawn.map(|image| (kind, image, vec![1]));
+                    }
+                }
+            }
+            if ram[0x12] != 5 {
+                break;
+            }
         }
-        let hidden = Monster { visible: false, ..monster };
-        assert!(idle_animation(prg, level, 0, &hidden).is_empty());
-        checked += 1;
+        for stretch in &mut stretches {
+            end(stretch, &mut local);
+        }
+        let mut all = runs.lock().unwrap();
+        for (kind, lens) in local {
+            for (n, count) in lens {
+                *all.entry(kind).or_default().entry(n).or_default() += count;
+            }
+        }
+    });
+    let runs = runs.into_inner().unwrap();
+    let mut failures = Vec::new();
+    for (&kind, (level, views)) in &loops {
+        assert!(!views.is_empty(), "type ${kind:02X}: no idle frames");
+        assert!(views.iter().all(|(_, v)| !draw_object(prg, *level, v).is_empty()), "type ${kind:02X}: an empty frame");
+        let want = loop_runs(prg, *level, views);
+        let seen = runs.get(&kind).cloned().unwrap_or_default();
+        let not_timed = NOT_TIMED.iter().find(|&&(k, _)| k == kind).map(|&(_, why)| why);
+        match not_timed {
+            Some(why) => eprintln!("type ${kind:02X}: not timed: {why}"),
+            None => eprintln!("type ${kind:02X}: loop runs {want:?}, game runs (length: count) {seen:?}"),
+        }
+        let wrong: Vec<u16> = seen.keys().copied().filter(|n| !want.contains(n)).collect();
+        if !wrong.is_empty() {
+            failures.push(format!("type ${kind:02X}: the game holds images {wrong:?} frames, the loop {want:?}"));
+        }
+        if not_timed.is_none() && seen.values().sum::<usize>() < MIN_RUNS {
+            failures.push(format!("type ${kind:02X}: only {seen:?} runs seen"));
+        }
     }
-    eprintln!("idle animations checked: {checked} types");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

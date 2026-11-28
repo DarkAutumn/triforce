@@ -102,10 +102,6 @@ impl Assets {
         Assets { root: root.into(), prg: prg.to_vec(), prg_sha1: sha1_hex(prg) }
     }
 
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
     pub fn prg(&self) -> &[u8] {
         &self.prg
     }
@@ -152,7 +148,7 @@ impl Assets {
         let kept = json!({"kind": "replay-index", "key": key, "version": INDEX_VERSION, "prg_sha1": self.prg_sha1,
                           "replay_sha1": replay_sha1, "index": made.to_json()});
         std::fs::create_dir_all(path.parent().expect("a folder"))?;
-        let tmp = path.with_extension("json.tmp");
+        let tmp = temporary(&path);
         std::fs::write(&tmp, serde_json::to_string(&kept)? + "\n")?;
         std::fs::rename(&tmp, &path)?;
         Ok(made)
@@ -165,8 +161,14 @@ impl Assets {
         sha1_hex(inputs.to_string().as_bytes())
     }
 
-    /// A room's monsters as animations, read from their artifact or drawn and kept: (key, monsters).
+    /// A room's monsters as animations, read from their artifact or drawn and kept: (key, monsters). An arrival the
+    /// level cannot have (out of a cave in a dungeon, out of a cellar on the overworld) is an error.
     pub fn enemies(&self, level: u8, room: u8, config: &SpawnConfig) -> anyhow::Result<(String, Vec<KeptMonster>)> {
+        match config.arrival {
+            Arrival::OutOfCave { .. } => ensure!(level == 0, "only overworld rooms have caves to come out of"),
+            Arrival::OutOfCellar { .. } => ensure!(level > 0, "only dungeon rooms have cellars to come out of"),
+            _ => {}
+        }
         let key = self.enemies_key(level, room, config);
         let base = self.root.join("enemies").join(room_name(level, room)).join(&key);
         if let Some((strip, sidecar)) = load(&base, &key)? {
@@ -347,12 +349,22 @@ pub fn definition(canvas: &Canvas) -> Value {
     json!({"kind": "canvas", "width": canvas.width, "height": canvas.height, "items": items})
 }
 
+/// A temporary file beside `path`, unique to this process and call (two writers of one artifact never collide; the
+/// last rename wins with a whole file).
+fn temporary(path: &Path) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut name = path.file_name().expect("a file").to_os_string();
+    name.push(format!(".{}-{n}.tmp", std::process::id()));
+    path.with_file_name(name)
+}
+
 /// Write `<base>.png` and `<base>.json` (the sidecar plus size and rooms), each through a temporary file.
 fn save(base: &Path, render: &Render, mut sidecar: Value) -> anyhow::Result<()> {
     let dir = base.parent().expect("an artifact has a folder");
     std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
     let png = base.with_extension("png");
-    let tmp = base.with_extension("png.tmp");
+    let tmp = temporary(&png);
     {
         let file = File::create(&tmp).with_context(|| format!("create {}", tmp.display()))?;
         let mut encoder = png::Encoder::new(BufWriter::new(file), render.image.width, render.image.height);
@@ -368,7 +380,7 @@ fn save(base: &Path, render: &Render, mut sidecar: Value) -> anyhow::Result<()> 
     sidecar["height"] = json!(render.image.height);
     sidecar["rooms"] = json!(render.rooms.iter().map(|r| [r.level as u32, r.room as u32, r.x, r.y]).collect::<Vec<_>>());
     let json_path = base.with_extension("json");
-    let tmp = base.with_extension("json.tmp");
+    let tmp = temporary(&json_path);
     std::fs::write(&tmp, serde_json::to_string_pretty(&sidecar)? + "\n")?;
     std::fs::rename(&tmp, &json_path)?;
     Ok(())

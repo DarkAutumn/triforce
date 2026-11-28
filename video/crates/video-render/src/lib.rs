@@ -1,9 +1,11 @@
 //! The video's renders, canvases and their durable artifacts (`video/DESIGN.md` "The model"). A render is a picture
 //! in NES pixels, of any shape, transparent wherever it draws nothing: `overworld` (16 x 8 rooms), `dungeons` (the
 //! first quest's levels 1-6 and 7-9 as two 16 x 8 grids side by side), `dungeon1`-`dungeon9` (one level's rooms,
-//! its bounding box transparent outside them), `room-L-RR` (one room), the two tile sheets; drawn from the ROM by
-//! `zelda::graphics`. [`enemies`] draws a room's monsters as animations; a canvas ([`canvas`]) places renders,
-//! animations and canvases; a camera ([`camera`]) and a scene ([`scene`]) look at them; [`assets`] keeps them on disk.
+//! its bounding box transparent outside them), `room-L-RR` (one room of a level's map), the two tile sheets; drawn
+//! from the ROM by `zelda::graphics`. [`enemies`] draws a room's monsters as animations; a canvas ([`canvas`])
+//! places renders, animations and canvases; a camera ([`camera`]) and a scene ([`scene`]) look at them; [`assets`]
+//! keeps them on disk. [`replays`] plays a replay as a live render; [`visits`] indexes what a replay meets (rooms,
+//! monsters, Link's way) for the replay's monsters and a camera that follows him; [`world`] is where every room is.
 
 pub mod assets;
 pub mod camera;
@@ -220,6 +222,10 @@ pub fn render(name: &str, prg: &[u8], lit: bool) -> anyhow::Result<Render> {
         return dungeon(prg, level, lit).with_context(|| format!("render {name}"));
     }
     if let Some((level, r)) = parse_room_name(name) {
+        // A dungeon's rooms are its map's (cellars and other levels' rooms have no place, or another palette).
+        if level > 0 && !level_rooms(prg, level).map_err(anyhow::Error::msg)?.contains(&r) {
+            bail!("render {name}: room 0x{r:02x} is not one of level {level}'s rooms");
+        }
         return Ok(room(prg, level, r, lit));
     }
     Ok(match name {

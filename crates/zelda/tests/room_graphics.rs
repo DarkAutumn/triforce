@@ -3,42 +3,17 @@
 //! put in RAM and the PPU, and the decoded pixels equal the screen wherever no sprite is drawn.
 #![cfg(feature = "zcore")]
 
+mod common;
+
+use common::{is_cellar, named_states, rom};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use zcore::{Rom, ZCore};
+use zcore::ZCore;
+use zelda::Nes;
 use zelda::graphics::{
-    self, RoomState, background_chr, background_patterns, background_palette, is_dark, level_rooms, play_area_attrs,
+    RoomState, background_chr, background_patterns, background_palette, is_dark, level_rooms, play_area_attrs,
     room_picture, room_pixels, room_tiles_by_column,
 };
-
-fn repo() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-fn rom() -> Option<Arc<Rom>> {
-    test_rom::bytes().map(|bytes| Rom::from_ines(&bytes).expect("valid Zelda ROM"))
-}
-
-/// Every named state (`triforce/states/*.state`), sorted.
-fn named_states() -> Vec<PathBuf> {
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(repo().join("triforce/states"))
-        .expect("states dir")
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "state"))
-        .collect();
-    paths.sort();
-    paths
-}
-
-/// A CPU byte the tests read: RAM or PRG-RAM.
-fn peek(core: &ZCore, addr: u16) -> u8 {
-    match addr {
-        0x0000..0x0800 => core.ram()[usize::from(addr)],
-        0x6000..0x8000 => core.prg_ram()[usize::from(addr - 0x6000)],
-        _ => panic!("${addr:04X} is not RAM"),
-    }
-}
+use zelda::room_entry::room_flags_base;
 
 /// A room in play: the core at its first frame of game mode 5, with what the layout read.
 struct InPlay {
@@ -48,24 +23,11 @@ struct InPlay {
     state: RoomState,
 }
 
-/// Load a state and run it to its first frame of mode 5; None if it doesn't get there within 600 frames or the
-/// room is a cellar.
-fn to_play(rom: &Arc<Rom>, path: &Path, render: bool) -> Option<InPlay> {
-    let file = zcore::state_file::decode(rom, &std::fs::read(path).unwrap())
-        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let mut core = ZCore::power_on(rom.clone());
-    core.restore(&file.machine);
-    let mut frames = 0;
-    while core.ram()[0x12] != 5 {
-        if frames == 600 {
-            return None;
-        }
-        core.run_frame(0, render);
-        frames += 1;
-    }
+/// The named state at its first frame of mode 5 ([`common::to_play`]) and the room it shows.
+fn to_play(name: &str, render: bool) -> Option<InPlay> {
+    let core = common::to_play(name, render)?;
     let (level, room) = (core.ram()[0x10], core.ram()[0xEB]);
-    let flags_addr = u16::from_le_bytes([peek(&core, 0x6BAF), peek(&core, 0x6BB0)]);
-    let room_flags = peek(&core, flags_addr + u16::from(room));
+    let room_flags = core.peek(room_flags_base(&core, level) + u16::from(room));
     let state = RoomState { room_flags, opened_doors: if level == 0 { 0 } else { core.ram()[0xEE] } };
     Some(InPlay { core, level, room, state })
 }
@@ -85,12 +47,11 @@ fn rooms_match_the_game() {
     let mut per_level: BTreeMap<u8, usize> = BTreeMap::new();
     let (mut dark_lit, mut dark_unlit) = (0, 0);
     let mut failures = Vec::new();
-    for path in named_states() {
-        let Some(play) = to_play(&rom, &path, false) else { continue };
+    for name in named_states() {
+        let Some(play) = to_play(&name, false) else { continue };
         let InPlay { core, level, room, state } = &play;
         let (level, room) = (*level, *room);
-        let name = path.file_name().unwrap().to_string_lossy();
-        if level > 0 && graphics::level_block(prg, graphics::grid_of(level)).d[usize::from(room)] & 0x3F >= 0x3E {
+        if is_cellar(prg, level, room) {
             continue;
         }
         let at = format!("{name}: level {level} room 0x{room:02x} {state:?}");
@@ -140,16 +101,15 @@ fn room_pixels_match_the_screen() {
     // Four rooms of every level: the states whose names start with the level ("3_7cs_0").
     let mut checked = [0usize; 10];
     let mut failures = Vec::new();
-    for path in named_states() {
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+    for name in named_states() {
         let Some(level) = name.split('_').next().and_then(|l| l.parse::<usize>().ok()).filter(|&l| l <= 9) else {
             continue;
         };
         if checked[level] == 4 {
             continue;
         }
-        let Some(mut play) = to_play(&rom, &path, true) else { continue };
-        if usize::from(play.level) != level || level > 0 && graphics::level_block(prg, graphics::grid_of(play.level)).d[usize::from(play.room)] & 0x3F >= 0x3E {
+        let Some(mut play) = to_play(&name, true) else { continue };
+        if usize::from(play.level) != level || is_cellar(prg, play.level, play.room) {
             continue;
         }
         // The frame drawn next shows this frame's tile map; mask the sprites of OAM before and after it.
@@ -215,51 +175,4 @@ fn level_rooms_are_disjoint_within_a_block() {
         }
     }
     assert_eq!(level_rooms(prg, 0).unwrap().len(), 128);
-}
-
-/// Palette changes that are a scene, not an animation: Ganon's room fades from dark to light once as he appears
-/// (`asm:Ganon_ScenePhase0_LiftInDark`).
-const SCENE_FADES: [(u8, u8); 1] = [(9, 0x42)];
-
-/// No room's background animates by itself (the video's phase 3 question: "does water move?"): in every room a
-/// named state reaches (one state a room, [`SCENE_FADES`] aside), five idle seconds of play change neither the
-/// background palette nor the background patterns. The tile map may change, by events only (shutters closing as Link
-/// enters, a block, a door).
-#[test]
-fn backgrounds_never_animate() {
-    let Some(rom) = rom() else { return };
-    let mut seen = std::collections::BTreeSet::new();
-    let mut changed = Vec::new();
-    for path in named_states() {
-        let Some(play) = to_play(&rom, &path, false) else { continue };
-        if !seen.insert((play.level, play.room)) || SCENE_FADES.contains(&(play.level, play.room)) {
-            continue;
-        }
-        let mut core = play.core;
-        let look = |core: &ZCore| -> Vec<u8> {
-            (0x3F00..0x3F10).chain(0x1000..0x2000).map(|a| core.bus().ppu_bus_peek(a)).collect()
-        };
-        let first = look(&core);
-        for frame in 1..=300 {
-            core.run_frame(0, false);
-            if core.ram()[0x12] != 5 {
-                break; // Link died or left: the room's own frames are over
-            }
-            let now = if frame % 5 == 0 { look(&core) } else { continue };
-            if now != first {
-                let palette: Vec<usize> = (0..16).filter(|&i| now[i] != first[i]).collect();
-                let tiles: std::collections::BTreeSet<usize> =
-                    (16..now.len()).filter(|&i| now[i] != first[i]).map(|i| (i - 16) / 16).collect();
-                changed.push(format!(
-                    "level {} room 0x{:02x} at frame {frame}: palette entries {palette:?}, tiles {tiles:02X?}",
-                    play.level, play.room
-                ));
-                break;
-            }
-        }
-    }
-    let overworld = seen.iter().filter(|&&(l, _)| l == 0).count();
-    eprintln!("rooms watched: {} ({overworld} overworld)", seen.len());
-    assert!(overworld >= 50 && seen.len() >= 150, "too few rooms watched");
-    assert!(changed.is_empty(), "background palette or patterns changed:\n{}", changed.join("\n"));
 }

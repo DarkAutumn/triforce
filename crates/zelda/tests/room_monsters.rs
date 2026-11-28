@@ -10,43 +10,16 @@
 //! flown off its start, so only their type is compared (child 2 comes out at once and is compared in full).
 #![cfg(feature = "zcore")]
 
+mod common;
+
+use common::{is_cellar, load_named_state, named_states, open_core, rom};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use zcore::{Rom, ZCore};
+use zelda::Nes;
 use zelda::graphics::monsters::{
     Arrival, Entry, SpawnConfig, entry, room_monsters, room_monsters_entering, slot_types, spawn_spots,
 };
 use zelda::graphics::{self, RoomState, level_rooms};
 use zelda::room_entry::{is_pre_entry, make_room_fresh, pending_room, room_flags_base};
-
-fn repo() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-fn rom() -> Option<Arc<Rom>> {
-    test_rom::bytes().map(|bytes| Rom::from_ines(&bytes).expect("valid Zelda ROM"))
-}
-
-/// Every named state (`triforce/states/*.state`), sorted.
-fn named_states() -> Vec<PathBuf> {
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(repo().join("triforce/states"))
-        .expect("states dir")
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "state"))
-        .collect();
-    paths.sort();
-    paths
-}
-
-/// A CPU byte the tests read: RAM or PRG-RAM.
-fn peek(core: &ZCore, addr: u16) -> u8 {
-    match addr {
-        0x0000..0x0800 => core.ram()[usize::from(addr)],
-        0x6000..0x8000 => core.prg_ram()[usize::from(addr - 0x6000)],
-        _ => panic!("${addr:04X} is not RAM"),
-    }
-}
 
 const MODE: usize = 0x12;
 const IS_UPDATING_MODE: usize = 0x11;
@@ -100,15 +73,13 @@ enum Outcome {
     Cellar,
 }
 
-fn observe(rom: &Arc<Rom>, prg: &[u8], path: &Path) -> Outcome {
-    let file = zcore::state_file::decode(rom, &std::fs::read(path).unwrap())
-        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let mut core = ZCore::power_on(rom.clone());
-    core.restore(&file.machine);
+fn observe(prg: &[u8], name: &str) -> Outcome {
+    let mut core = open_core().expect("ROM");
+    core.restore(&load_named_state(name));
     let mut level_start = false;
     let mut frames = 0;
     let (level, room) = loop {
-        let read = |a: u16| peek(&core, a);
+        let read = |a: u16| core.peek(a);
         if is_pre_entry(read)
             && let Some(pending) = pending_room(read)
         {
@@ -123,20 +94,20 @@ fn observe(rom: &Arc<Rom>, prg: &[u8], path: &Path) -> Outcome {
         frames += 1;
     };
     level_start |= core.ram()[MODE] == 3;
-    if level > 0 && graphics::level_block(prg, graphics::grid_of(level)).d[usize::from(room)] & 0x3F >= 0x3E {
+    if is_cellar(prg, level, room) {
         return Outcome::Cellar;
     }
     make_room_fresh(&mut core, level, room);
     let flags = room_flags_base(&core, level) + u16::from(room);
     if level > 0 {
         // A fresh room's offer is not taken (`RoomFlags_GetItemTaken`, bit 4), so its person stays.
-        core.poke(flags, peek(&core, flags) & !0x10);
+        core.poke(flags, core.peek(flags) & !0x10);
     }
-    if peek(&core, INV_TRIFORCE) == 0xFF {
+    if core.peek(INV_TRIFORCE) == 0xFF {
         // With all eight pieces the level 9 entrance man leaves at once; the port keeps him.
         core.poke(INV_TRIFORCE, 0x7F);
     }
-    let room_flags = peek(&core, flags);
+    let room_flags = core.peek(flags);
     let (spawn_cycle, edge_cell) = (core.ram()[SPAWN_CYCLE], core.ram()[EDGE_SPAWN_CELL]);
     // A sentinel `Room_EnterCommon` overwrites (it zeroes $0300-$051F, then sets ObjUninitialized to $FF): some
     // states the RAM calls pre-entry were saved after the entry had already run.
@@ -145,14 +116,14 @@ fn observe(rom: &Arc<Rom>, prg: &[u8], path: &Path) -> Outcome {
     // To the end of the frame `Room_EnterCommon` ran in (mode 4's init, which leaves it updating).
     let mut frames = 0;
     while !(core.ram()[MODE] == 4 && core.ram()[IS_UPDATING_MODE] != 0) {
-        assert!(frames < 600, "{}: room 0x{room:02x} never entered", path.display());
+        assert!(frames < 600, "{name}: room 0x{room:02x} never entered");
         core.run_frame(0, false);
         frames += 1;
     }
     if core.ram()[OBJ_UNINITIALIZED + 1] == 0x5A {
         return Outcome::NotPreEntry;
     }
-    assert_eq!((core.ram()[0x10], core.ram()[0xEB]), (level, room), "{}: entered another room", path.display());
+    assert_eq!((core.ram()[0x10], core.ram()[0xEB]), (level, room), "{name}: entered another room");
     let ram = core.ram();
     let (link_dir, link_x, link_y) = (ram[OBJ_DIR], ram[OBJ_X], ram[OBJ_Y]);
     // The room's tile object ($5F-$69, slot $0B) is not a monster; leave it out.
@@ -170,7 +141,7 @@ fn observe(rom: &Arc<Rom>, prg: &[u8], path: &Path) -> Outcome {
     // Into play: the walk-in or the rise ends with mode 5.
     let mut frames = 0;
     while core.ram()[MODE] != 5 {
-        assert!(frames < 600, "{}: room 0x{room:02x} never reached play", path.display());
+        assert!(frames < 600, "{name}: room 0x{room:02x} never reached play");
         core.run_frame(0, false);
         frames += 1;
     }
@@ -227,9 +198,8 @@ fn room_monsters_match_the_game() {
     let mut arrivals: BTreeMap<String, usize> = BTreeMap::new();
     let (mut not_pre_entry, mut cellars, mut entries_derived, mut entries_exact) = (0, 0, 0, 0);
     let mut failures = Vec::new();
-    for path in named_states() {
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let o = match observe(&rom, prg, &path) {
+    for name in named_states() {
+        let o = match observe(prg, &name) {
             Outcome::Observed(o) => o,
             Outcome::NotPreEntry => {
                 not_pre_entry += 1;

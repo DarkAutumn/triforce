@@ -15,7 +15,7 @@
 use super::chr::PatternTable;
 use super::layout::ow_tile_object;
 use super::levels::{grid_of, level_block, level_info};
-use super::monsters::Monster;
+use super::monsters::{Monster, slot_types};
 
 /// One OAM record as the game writes it: the sprite's top row on screen is `y + 1`; sprites are 8x16, so `tile`
 /// bit 0 picks the pattern table and the top and bottom 8x8 tiles are `tile & $FE` and `tile | 1`; `attr` bits 1-0
@@ -163,21 +163,6 @@ fn row7_buffer(prg: &[u8], selector: u8) -> [u8; 4] {
     prg[buf + 3..buf + 7].try_into().expect("4 colours")
 }
 
-/// The object type the game puts in slot 1 of a fresh dungeon room (`Room_EnterCommon`): the room's monster list id
-/// when it is a single type, else the first type of its list.
-fn uw_slot1_type(prg: &[u8], level: u8, room: u8) -> u8 {
-    const SPAWN_OBJ_LIST_ADDRS: usize = 0x1473F; // `Spawn_ObjListAddrs` (bank 5)
-    let block = level_block(prg, grid_of(level));
-    let r = usize::from(room);
-    let id = (block.c[r] & 0x3F) + if block.d[r] & 0x80 != 0 { 0x40 } else { 0 };
-    if id < 0x62 {
-        id
-    } else {
-        let at = SPAWN_OBJ_LIST_ADDRS + 2 * usize::from(id - 0x62);
-        prg[5 * 0x4000 + usize::from(u16::from_le_bytes([prg[at], prg[at + 1]]) - 0x8000)]
-    }
-}
-
 /// The room's four sprite palette rows as `Mode5Play_Init` leaves them: the level info's rows (row 0 colour 1 =
 /// Link's tunic without a ring), row 3 by the boss in slot 1 (dungeon) or the room's tile object (overworld).
 pub fn sprite_palette(prg: &[u8], level: u8, room: u8) -> [[u8; 4]; 4] {
@@ -199,7 +184,7 @@ pub fn sprite_palette(prg: &[u8], level: u8, room: u8) -> [[u8; 4]; 4] {
         };
         rows[3] = row7_buffer(prg, selector);
     } else {
-        let kind = uw_slot1_type(prg, level, room);
+        let kind = slot_types(prg, level, room)[1];
         if let Some(i) = prg[off::BOSS_OBJ_TYPES..][..9].iter().position(|&t| t == kind) {
             rows[3] = row7_buffer(prg, prg[off::BOSS_BUF_SELECTORS + i]);
         }
@@ -723,8 +708,7 @@ fn draw_gleeok(d: &mut Draw) {
 /// The views of a monster standing at its start, frame by frame over one loop of its animation, each with how many
 /// frames it lasts: the counters the type's update steps (period per type, as the game's), position and facing
 /// fixed. Empty for a monster the game does not show at the start (`visible` false).
-pub fn idle_views(prg: &[u8], level: u8, room: u8, monster: &Monster) -> Vec<(u16, ObjView)> {
-    let _ = room;
+pub fn idle_views(prg: &[u8], level: u8, monster: &Monster) -> Vec<(u16, ObjView)> {
     if !monster.visible {
         return Vec::new();
     }
@@ -870,8 +854,8 @@ fn fly(v: &mut ObjView, speed: u8) {
 /// The monster standing still at its start position, animating as it does in the game: [`idle_views`] drawn with
 /// [`draw_object`]. A multi-part boss is one monster per slot, each its own part (Gleeok's slot 1 is the body and
 /// every neck). Empty when the game does not show it at the start.
-pub fn idle_animation(prg: &[u8], level: u8, room: u8, monster: &Monster) -> Vec<Frame> {
-    idle_views(prg, level, room, monster)
+pub fn idle_animation(prg: &[u8], level: u8, monster: &Monster) -> Vec<Frame> {
+    idle_views(prg, level, monster)
         .into_iter()
         .map(|(duration, v)| Frame { duration, sprites: draw_object(prg, level, &v) })
         .collect()

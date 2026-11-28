@@ -221,11 +221,13 @@ def map_with_enemies(name: str, lit: bool, arrival: str, spawn_cycle: int, edge_
 
 
 def world_canvas(lit: bool, arrival: str, spawn_cycle: int, edge_cell: int) -> trivideo.Canvas:
-    """The world: the overworld and the dungeons where trivideo places them, each map's monsters a layer above."""
+    """The world: the overworld and the dungeons where trivideo places them, each map's monsters a layer above.
+    `out-of-cave` places only the overworld's monsters (dungeons have no caves); the dungeons' are placed `up`."""
     world = trivideo.Canvas.empty('world', *trivideo.WORLD_SIZE)
     for name, (x, y) in (('overworld', trivideo.WORLD_OVERWORLD), ('dungeons', trivideo.WORLD_DUNGEONS)):
-        world.add(name, trivideo.canvas(name, lit, arrival, spawn_cycle, edge_cell), x, y, z=0)
-        world.add(f'{name}-enemies', trivideo.canvas(f'{name}-enemies', lit, arrival, spawn_cycle, edge_cell),
+        placed = 'up' if name == 'dungeons' and arrival == 'out-of-cave' else arrival
+        world.add(name, trivideo.canvas(name, lit, placed, spawn_cycle, edge_cell), x, y, z=0)
+        world.add(f'{name}-enemies', trivideo.canvas(f'{name}-enemies', lit, placed, spawn_cycle, edge_cell),
                   x, y, z=1)
     return world
 
@@ -246,9 +248,10 @@ class Background:
         def run():
             try:
                 result = work()
-            except ValueError as e:
-                result = e
-            self.done[kind] = (job, result)
+            except BaseException as e:  # a Rust panic too: reported, never a job left running forever
+                result = e if isinstance(e, Exception) else RuntimeError(str(e))
+            if self.jobs.get(kind) == job:  # an older job finishing late never replaces the newest's result
+                self.done[kind] = (job, result)
         if wait:
             run()
         else:
@@ -288,6 +291,7 @@ class Window(QMainWindow):
         self.path = None  # the camera's path along Link (trivideo.follow_path), once made
         self.replay_path: Path | None = None
         self.replay: trivideo.Replay | None = None
+        self.opened: tuple[Path, trivideo.Replay] | None = None  # the last replay opened and the file it is of
         self.mode = 'off'
         self.skip_menus = False
         self.skip_scrolls = False
@@ -643,13 +647,19 @@ class Window(QMainWindow):
         return 'placing the monsters...' if 'enemies' in busy else 'tracing Link...'
 
     def load_replay(self, start: int):
-        """The replay item made again for the mode and skips, its frame 0 at replay frame `start`."""
+        """The replay item made again for the mode and skips, its frame 0 at replay frame `start` (the replay this
+        window last opened from the same file reopened: it seeks at once to where it has played)."""
         if any(i['name'] == 'replay' for i in self.canvas.items()):
             self.canvas.remove('replay')
         self.replay = None
         if self.mode != 'off' and self.replay_path is not None:
             try:
-                self.replay = trivideo.replay(self.replay_path, self.mode, self.skip_menus, self.skip_scrolls, start)
+                args = (self.mode, self.skip_menus, self.skip_scrolls, start)
+                if self.opened is not None and self.opened[0] == self.replay_path:
+                    self.replay = self.opened[1].reopen(*args)
+                else:
+                    self.replay = trivideo.replay(self.replay_path, *args)
+                self.opened = (self.replay_path, self.replay)
             except ValueError as e:
                 QMessageBox.warning(self, 'video-view', str(e))
                 self.mode = 'off'
@@ -759,6 +769,8 @@ class Window(QMainWindow):
         """Show `frame`; past the replay's end, stop at its last frame."""
         frame = max(0, frame)
         if self.replay is not None and self.replay.replay_frame(frame) is None:
+            # A render has at most a frame for each replay frame from its start; the last is found from there.
+            frame = min(frame, self.replay.replay_frames - self.replay.start)
             while frame > 0 and self.replay.replay_frame(frame) is None:
                 frame -= 1
             self.playing = False

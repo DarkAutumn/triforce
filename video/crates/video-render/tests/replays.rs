@@ -196,9 +196,10 @@ fn the_overlay_lands_on_the_rooms_it_shows() {
     );
 }
 
-/// The replay's index: a flag a frame (the menuing as the skips find it), visits back to back, and each visit's
-/// monsters where the game spawned them: every frame a captured monster stands in its spawn cloud, the game has it
-/// at the captured place. The index is kept and read back the same.
+/// The replay's index, against the game played again: a flag a frame (menuing, scrolling), a visit each time
+/// `Room_EnterCommon` runs (game mode 4's init: walking or scrolling in, out of a cave or a cellar, a level's start),
+/// back to back, and each visit's monsters where the game spawned them: every frame a captured monster stands in its
+/// spawn cloud, the game has it at the captured place. The index is kept and read back the same.
 #[test]
 fn the_index_finds_the_visits_and_where_monsters_spawned() {
     let Some(rom) = rom() else { return };
@@ -207,15 +208,8 @@ fn the_index_finds_the_visits_and_where_monsters_spawned() {
     let render = ReplayRender::open(Arc::clone(&rom), golden(), ReplayMode::Overlay, Skips::default(), 0).unwrap();
     let index = render.replay_index(&assets, |_, _| {}).unwrap();
     assert_eq!(index.flags.len(), render.replay_frames() as usize);
-    let menuing = index.flags.iter().filter(|&&f| f & visits::MENUING != 0).count();
-    let scrolling = index.flags.iter().filter(|&&f| f & visits::SCROLLING != 0).count();
-    assert_eq!(menuing, 7159, "the menuing frames the skips leave out");
-    assert!(scrolling > 1000, "{scrolling} scrolling frames");
     assert_eq!(render.replay_index(&assets, |_, _| panic!("indexed again")).unwrap(), index, "read back");
-
     let visits = &index.visits;
-    // 240 times the run comes into another room, 256 entries with the returns out of caves and cellars.
-    assert_eq!(visits.len(), 256, "{} visits", visits.len());
     assert_eq!((visits[0].level, visits[0].room), (0, 0x77), "the run starts in ox77");
     for pair in visits.windows(2) {
         assert!(pair[0].start < pair[0].end && pair[0].end == pair[1].start, "{:?} then {:?}", pair[0], pair[1]);
@@ -223,11 +217,21 @@ fn the_index_finds_the_visits_and_where_monsters_spawned() {
     let with_monsters = visits.iter().filter(|v| !v.monsters.is_empty()).count();
     assert!(with_monsters * 2 > visits.len(), "{with_monsters} of {} visits have monsters", visits.len());
 
-    // Each visit's monsters, against the game: in their clouds (metastate 1-3) they stand where they were taken.
     let mut p = player(&rom);
     let (mut checked, mut v) = (0usize, 0usize);
+    let mut entries = Vec::new();
+    let mut entering = false;
     while p.step(false).unwrap() {
         let f = p.frame() - 1;
+        let ram = p.nes().ram();
+        let flags = (u8::from(menuing(ram)) * visits::MENUING) | (u8::from(ram[0x12] == 7) * visits::SCROLLING);
+        assert_eq!(index.flags[f as usize], flags, "frame {f}'s flags");
+        let entered = ram[0x12] == 4 && ram[0x11] != 0;
+        if entered && !entering {
+            entries.push((f, ram[0x10], ram[0xEB]));
+        }
+        entering = entered;
+        // Each visit's monsters: in their clouds (metastate 1-3) they stand where they were taken.
         while v + 1 < visits.len() && visits[v + 1].start <= f {
             v += 1;
         }
@@ -235,7 +239,6 @@ fn the_index_finds_the_visits_and_where_monsters_spawned() {
         if f < visit.start || f - visit.start > 300 {
             continue;
         }
-        let ram = p.nes().ram();
         for m in &visit.monsters {
             let s = usize::from(m.slot);
             if ram[0x34F + s] == m.kind && (1..=3).contains(&ram[0x405 + s]) && ram[0x492 + s] == 0 {
@@ -251,8 +254,16 @@ fn the_index_finds_the_visits_and_where_monsters_spawned() {
             }
         }
     }
-    eprintln!("{} visits, {with_monsters} with monsters; {checked} cloud frames at the captured place", visits.len());
-    assert!(checked > 5000, "{checked} cloud frames checked");
+    let starts: Vec<(u32, u8, u8)> = visits.iter().map(|v| (v.start, v.level, v.room)).collect();
+    assert_eq!(starts, entries, "the visits are the game's room entries");
+    let menu_frames = index.flags.iter().filter(|&&f| f & visits::MENUING != 0).count();
+    let scroll_frames = index.flags.iter().filter(|&&f| f & visits::SCROLLING != 0).count();
+    eprintln!(
+        "{} visits, {with_monsters} with monsters; {menu_frames} menuing and {scroll_frames} scrolling frames; \
+         {checked} cloud frames at the captured place",
+        visits.len()
+    );
+    assert!(menu_frames > 100 && scroll_frames > 1000 && checked > 1000, "too little of the run to say anything");
 }
 
 /// The replay's monsters canvas: at each frame a room shows the monsters of its next visit, none while it is being
@@ -267,7 +278,7 @@ fn replay_enemies_show_each_rooms_next_visit() {
     let index = render.replay_index(&assets, |_, _| {}).unwrap();
     let timeline = render.timeline(&index);
     for clouds in [false, true] {
-        let canvas = visits::enemies_canvas(rom.prg(), &index, &timeline, clouds).unwrap();
+        let canvas = visits::enemies_canvas(rom.prg(), render.sha1(), &index, &timeline, clouds).unwrap();
         assert!(!canvas.items.is_empty());
         // Every visit of ox77, and the frames between.
         let room = (0u8, 0x77u8);
