@@ -19,8 +19,10 @@ PATH: replays, or folders of them (``*.tfreplay``; a chain's runs ``<seed>-<endi
    visit of another run but the one it ended in, a death or a cut).  They are the 10% mark, median, 90% mark
    (linearly interpolated quantiles, numpy's default and ``time-wasters.md``'s; ``run_stats.py`` uses the nearest
    rank), mean, and "lost" = mean - 10% mark; a room+visit reached by fewer than 80% of the runs is a detour and
-   has no bucket.  A completed visit's bucket: ``slowest`` above its room+visit's 90% mark, ``slow`` above the
-   median up to the 90% mark, ``fastest`` below the 10% mark (``all``: every visit, the one a run ended in too,
+   has no bucket.  A completed visit's bucket, with D its room+visit's minimum drift (10% of its median, clamped to
+   1-5 s; ``--min-drift SECONDS`` fixes it: the owner, Nov 28, so one sword swing in a fast, consistent room is no
+   slow visit): ``slowest`` at least D over its room+visit's 90% mark, ``slow`` at least D over the median (and not
+   slowest), ``fastest`` at least D under the 10% mark (``all``: every visit, the one a run ended in too,
    which has no other bucket).  A 0-frame record (the milestone a won run ends on) is no visit; a record whose
    frames don't end at its own event is warned about; a file that is a slice itself (META kind ``clip``), has no
    seed or can't be read is skipped with a line.  Then every slice to write is decided: two files of different
@@ -67,6 +69,7 @@ from triforce import _native, jobs
 FPS = 60.0988
 SUFFIX = '.tfreplay'
 SPEEDS = ('slowest', 'slow', 'fastest', 'all')
+MIN_DRIFT = (1.0, 5.0)          # the default drift's clamp, seconds (10% of the median between)
 DETOUR = 0.8        # a room+visit in fewer of the selected runs than this has no bucket
 
 
@@ -207,10 +210,11 @@ def quantile(values: list, q: float) -> float:
     return values[low] + (values[high] - values[low]) * (at - low)
 
 
-def room_stats(runs: list) -> dict:
+def room_stats(runs: list, min_drift: Optional[float] = None) -> dict:
     """Per room+visit of ``runs``: ``runs`` (the completed visits) and over them the marks (``fast`` the 10% mark,
-    ``median``, ``slow`` the 90% mark; None when no run completed it), ``mean`` and ``lost`` (mean - fast);
-    ``family`` and ``detour`` (reached by fewer than 80% of the runs) over every visit."""
+    ``median``, ``slow`` the 90% mark; None when no run completed it), ``mean``, ``lost`` (mean - fast) and
+    ``drift`` (the minimum drift D past a mark for a bucket: ``min_drift`` when given, else 10% of the median
+    clamped to 1-5 s); ``family`` and ``detour`` (reached by fewer than 80% of the runs) over every visit."""
     times, families = defaultdict(list), defaultdict(lambda: defaultdict(int))
     for run in runs:
         for visit in run['visits']:
@@ -223,32 +227,33 @@ def room_stats(runs: list) -> dict:
         s = {'runs': len(values), 'family': max(family, key=family.get),
              'detour': sum(family.values()) < DETOUR * len(runs)}
         if not values:
-            stats[key] = {**s, 'fast': None, 'median': None, 'slow': None, 'mean': None, 'lost': 0.0}
+            stats[key] = {**s, 'fast': None, 'median': None, 'slow': None, 'mean': None, 'lost': 0.0, 'drift': None}
             continue
         mean = sum(values) / len(values)
-        fast, slow = quantile(values, 0.1), quantile(values, 0.9)
-        stats[key] = {**s, 'fast': fast, 'median': quantile(values, 0.5), 'slow': slow, 'mean': mean,
-                      'lost': mean - fast}
+        fast, median, slow = quantile(values, 0.1), quantile(values, 0.5), quantile(values, 0.9)
+        drift = min_drift if min_drift is not None else min(max(0.1 * median, MIN_DRIFT[0]), MIN_DRIFT[1])
+        stats[key] = {**s, 'fast': fast, 'median': median, 'slow': slow, 'mean': mean, 'lost': mean - fast,
+                      'drift': drift}
     return stats
 
 
 def bucket(visit: Visit, stats: dict) -> Optional[str]:
-    """The visit's bucket against its room+visit's marks (None: a detour, a visit not completed, or between the 10%
-    mark and the median)."""
+    """The visit's bucket against its room+visit's marks, at least its drift D past the mark (None: a detour, a
+    visit not completed, or within D of the marks that would bucket it)."""
     s = stats[visit.key]
     if s['detour'] or not visit.completed:
         return None
-    if visit.seconds > s['slow']:
+    if visit.seconds >= s['slow'] + s['drift']:
         return 'slowest'
-    if visit.seconds > s['median']:
+    if visit.seconds >= s['median'] + s['drift']:
         return 'slow'
-    return 'fastest' if visit.seconds < s['fast'] else None
+    return 'fastest' if visit.seconds <= s['fast'] - s['drift'] else None
 
 
 def marks(stats: dict, key: tuple) -> dict:
     s = stats[key]
     return {name: None if s[name] is None else round(s[name], 2)
-            for name in ('fast', 'median', 'slow', 'mean', 'lost')}
+            for name in ('fast', 'median', 'slow', 'mean', 'lost', 'drift')}
 
 
 def parse_rooms(text: str) -> list:
@@ -430,7 +435,8 @@ def write(path: str, outputs: list, verify: bool) -> list:
     return done
 
 
-def write_index(index: dict, compile_: bool, out: Path, written: Optional[set] = None):
+def write_index(index: dict, compile_: bool, out: Path, written: Optional[set] = None,
+                min_drift: Optional[float] = None):
     """``index.md`` a folder (a compilation: ``<run>.<bucket>.md``, with where each visit starts in it): its visits
     with their room+visit's marks; with ``written`` (the files pass 2 wrote), only those."""
     for where, visits in index.items():
@@ -443,18 +449,23 @@ def write_index(index: dict, compile_: bool, out: Path, written: Optional[set] =
         if not visits:
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        lines = ['| File | Seed | Room | Visit | Family | Seconds | Bucket | 10% | Median | 90% | Mean | Outcome |',
-                 '|---|---:|---|---:|---|---:|---|---:|---:|---:|---:|---|']
+        lines = ['| File | Seed | Room | Visit | Family | Seconds | Bucket | 10% | Median | 90% | Drift | Mean | '
+                 'Outcome |', '|---|---:|---|---:|---|---:|---|---:|---:|---:|---:|---:|---|']
         total = 0.0
         for v in visits:
             m = {name: '-' if value is None else value for name, value in v.marks.items()}
             name = v.name() if not compile_ else f"{v.tag} v{v.number} at {total:.1f} s"
             lines.append(f"| {name} | {v.seed} | {v.tag} | {v.number} | {v.family} | {v.seconds:.2f} | "
-                         f"{v.bucket or '-'} | {m['fast']} | {m['median']} | {m['slow']} | {m['mean']} | {v.outcome} |")
+                         f"{v.bucket or '-'} | {m['fast']} | {m['median']} | {m['slow']} | {m['drift']} | {m['mean']} | "
+                         f"{v.outcome} |")
             total += v.seconds
         title = path.stem if compile_ else str(Path(where).relative_to(out)) if Path(where) != out else out.name
+        drift = (f"--min-drift {min_drift:g} s" if min_drift is not None
+                 else "10% of the median, clamped to 1-5 s")
         head = (f"# {title}\n\n{len(visits)} visits, {total:.1f} s in all; marks: the room+visit's over the "
-                f"completed visits of the selected runs (seconds, linearly interpolated quantiles).\n\n")
+                f"completed visits of the selected runs (seconds, linearly interpolated quantiles).  Drift: the "
+                f"minimum D a visit must be past a mark for its bucket (slowest: 90% mark + D, slow: median + D, "
+                f"fastest: 10% mark - D), {drift}.\n\n")
         path.write_text(head + '\n'.join(lines) + '\n')
 
 
@@ -495,6 +506,9 @@ def parse_args(argv=None):
     parser.add_argument('--visits-into', default='visits', metavar='NAME')
     parser.add_argument('--speed', default='slowest', metavar='|'.join(SPEEDS))
     parser.add_argument('--top', type=int, default=None, metavar='N')
+    parser.add_argument('--min-drift', type=float, default=None, metavar='SECONDS',
+                        help="the minimum seconds past a mark for a bucket (default: 10%% of the room+visit's "
+                             "median, clamped to 1-5 s)")
     parser.add_argument('--seeds', default=None, metavar='SEED,...')
     parser.add_argument('--compile', action='store_true')
     parser.add_argument('--parallel', type=int, default=8, metavar='N')
@@ -533,7 +547,7 @@ def main(argv=None) -> int:
                   flush=True)
         if not runs:
             raise SystemExit("no run selected")
-        stats = room_stats(runs)
+        stats = room_stats(runs, args.min_drift)
         outputs, index = plan(args, runs, stats)
         read = time.monotonic() - began
         print(f"pass 1: {len(runs)} runs of {len(files)} replays, {sum(len(r['visits']) for r in runs)} visits, "
@@ -550,7 +564,7 @@ def main(argv=None) -> int:
             jobs.progress(done, len(futures), 'replays sliced')
     written = [r for r in results if 'error' not in r]
     failed = [r for r in results if 'error' in r]
-    write_index(index, args.compile, Path(args.out), {w['dest'] for w in written})
+    write_index(index, args.compile, Path(args.out), {w['dest'] for w in written}, args.min_drift)
 
     trees = defaultdict(lambda: [0, 0])
     root = Path(args.out)

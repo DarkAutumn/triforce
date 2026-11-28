@@ -477,8 +477,9 @@ def test_the_slicer_index_lists_exactly_the_slices_written(chain_replays, tmp_pa
 
 def test_the_slicer_buckets_each_visit_against_its_room_and_visit():
     """The marks are numpy's linear quantiles of the room+visit's seconds over the selected runs (as
-    ``time-wasters.md``): slowest above the 90% mark, slow above the median up to it, fastest below the 10% mark; a
-    room+visit in fewer than 80% of the runs (a detour) has no bucket."""
+    ``time-wasters.md``): slowest at least D over the 90% mark, slow at least D over the median, fastest at least D
+    under the 10% mark (D: 10% of the median clamped to 1-5 s, or ``--min-drift``); a room+visit in fewer than 80% of
+    the runs (a detour) has no bucket."""
     slicer = _script('replay_slicer')
     assert [slicer.quantile([0.0, 10.0], q) for q in (0.1, 0.5, 0.9)] == pytest.approx([1.0, 5.0, 9.0])
     assert slicer.quantile(list(map(float, range(11))), 0.9) == pytest.approx(9.0)
@@ -491,12 +492,30 @@ def test_the_slicer_buckets_each_visit_against_its_room_and_visit():
     stats = slicer.room_stats(runs)
     main, detour = stats[('3x59', 1)], stats[('3x60', 1)]
     assert (main['fast'], main['median'], main['slow']) == pytest.approx((10.9, 14.5, 20.2), abs=0.01)
+    assert main['drift'] == pytest.approx(0.1 * main['median'])
     assert main['lost'] == pytest.approx(main['mean'] - main['fast']) and not main['detour']
     assert detour['detour'] and detour['runs'] == 7               # 7 of 10 runs: under 80%
     buckets = [slicer.bucket(run['visits'][0], stats) for run in runs]
-    assert buckets == ['fastest', None, None, None, None, 'slow', 'slow', 'slow', 'slow', 'slowest']
+    assert buckets == [None, None, None, None, None, None, 'slow', 'slow', 'slow', 'slowest']   # 15 s: 0.5 over
+    exact = slicer.room_stats(runs, min_drift=0.0)
+    assert [slicer.bucket(run['visits'][0], exact) for run in runs] == \
+        ['fastest', None, None, None, None, 'slow', 'slow', 'slow', 'slow', 'slowest']
     assert slicer.bucket(runs[0]['visits'][1], stats) is None
     assert slicer.room_tag(0, 0x77, True) == 'ox77cave' and slicer.boss_name('boss-dodongo') == 'dodongo'
+
+    # The owner's case (Nov 28): a fast, consistent room (5 s ± a few frames) where one visit stopped for a sword
+    # swing, half a second over the median, is in no bucket (D clamps up to 1 s); a visit seconds over the 90% mark
+    # is still slowest; a long room's D clamps down to 5 s; --min-drift fixes D.
+    runs = [{'visits': [visit(seed, 0x59, seconds)]}
+            for seed, seconds in enumerate([5.0, 5.05, 5.1, 5.0, 5.1, 5.05, 5.0, 5.1, 5.6, 8.0])]
+    stats = slicer.room_stats(runs)
+    assert stats[('3x59', 1)]['drift'] == 1.0
+    assert runs[8]['visits'][0].seconds - stats[('3x59', 1)]['median'] == pytest.approx(0.525, abs=0.02)
+    assert [slicer.bucket(run['visits'][0], stats) for run in runs[8:]] == [None, 'slowest']
+    assert slicer.bucket(runs[8]['visits'][0], slicer.room_stats(runs, min_drift=0.0)) == 'slow'
+    long = [{'visits': [visit(seed, 0x59, 100.0 + seed)]} for seed in range(10)]
+    assert slicer.room_stats(long)[('3x59', 1)]['drift'] == 5.0
+    assert slicer.room_stats(long, min_drift=2.5)[('3x59', 1)]['drift'] == 2.5
 
     # Wins and losses together: the visit a lost run ended in (its death) is in no mark and has no bucket however slow;
     # a room+visit only a loss reached, and ended in, has no marks at all.
@@ -506,7 +525,7 @@ def test_the_slicer_buckets_each_visit_against_its_room_and_visit():
             for room, seconds, completed in visits]}
     runs = [run('win', (0x59, seconds, True)) for seconds in range(10, 20)]
     runs += [run('death', (0x59, 90.0, False)), run('death', (0x59, 15.0, True), (0x60, 5.0, False))]
-    stats = slicer.room_stats(runs)
+    stats = slicer.room_stats(runs, min_drift=0.0)
     main, lost = stats[('3x59', 1)], stats[('3x60', 1)]
     assert main['runs'] == 11 and not main['detour'] and main['slow'] < 20
     assert slicer.bucket(runs[10]['visits'][0], stats) is None and slicer.bucket(runs[9]['visits'][0], stats) == 'slowest'

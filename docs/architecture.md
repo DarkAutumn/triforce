@@ -2847,9 +2847,11 @@ A record at frame `k` applies after input frame `k - 1` and before input frame `
   family, frames (seconds = frames / 60.0988, the chain records' figure) and outcome; per room+visit over the
   completed visits of the selected runs (`--wins-only`, `--losses-only`; neither: both, with a warning; a visit is
   completed unless a run that is no win ended in it) the 10% mark, median, 90% mark, mean and lost (mean − 10%
-  mark), a room+visit reached by fewer than 80% of them a detour with no bucket. A completed visit's bucket:
-  `slowest` above its room+visit's 90% mark, `slow` above the median up to the 90% mark, `fastest` below the 10%
-  mark (`all`: every visit). Groupings
+  mark), a room+visit reached by fewer than 80% of them a detour with no bucket. A completed visit's bucket, D the
+  room+visit's minimum drift (10% of its median clamped to 1-5 s, or `--min-drift SECONDS`; the owner, Nov 28: one
+  sword swing in a fast, consistent room is no slow visit; shown in every index/compilation `.md`): `slowest` at
+  least D over its room+visit's 90% mark, `slow` at least D over the median (not slowest), `fastest` at least D
+  under the 10% mark (`all`: every visit). Groupings
   (any together, each its own tree): `--rooms [N|ROOMS]` (`rooms/<room>/v<N>/`; N: the N room+visits losing the
   most), `--bosses [N|NAMES]` (`bosses/<boss>/`: aquamentus, dodongo, manhandla, gleeok, digdogger, gohma, ganon),
   `--families [N|NAMES]` (`families/<family>/`; a group's lost is its room+visits' added up), `--visits
