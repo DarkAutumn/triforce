@@ -6790,6 +6790,33 @@ otherwise.
 plays, with arm 9's own every-room arrivals in D9 (job #2907: 300 runs from D8's triforce, 61.3% won, and 300 from
 the entrance, 74.3%, seeds 400000+; 833 Ganon arrivals, 4,013 Patra, 7,390 Wizzrobe) and im768's elsewhere at 0.67
 (`tasks/d9all-a9-man.args`); teacher held at 1.0 except Ganon, Patra, Wizzrobe and Manhandla (0); critic 0.05,
-rehearsal 3, 100 iterations (job #2934, sealed). Its measurements wait for the owner's performance test, which needs
-an idle machine (the lead, Nov 28).
+rehearsal 3, 100 iterations (job #2934, sealed). Measured after the owner's performance test, on gen23 like arm 9's
+files, every scope, seeds 1000-1299, paired with arm 9 (jobs #2969-2971):
+
+| scope | from | arm 9 | arm 12 | − arm 9 | ends arm 12 (arm 9) |
+|---|---|---:|---:|---:|---|
+| D9 | D8's triforce | 62.7% | 55.3% | -7.3 ± 3.9 | 9x52 38 (26), 9x10 35 (21), 9x42 12 (12) |
+| D9 | entrance | 69.0% | 66.7% | -2.3 ± 3.9 | 9x52 33 (27), 9x10 16 (22), 9x42 13 (8) |
+| D3 | start / entrance | 84.3% / 83.3% | 86.7% / 87.0% | +2.3 ± 2.7 / +3.7 ± 2.8 | |
+| D4 | D3's triforce / entrance | 85.3% / 90.0% | 83.0% / 88.7% | -2.3 ± 2.8 / -1.3 ± 2.6 | 4x13 45 (42) |
+| D1, D2 | both | 100% | 100% | 0 | |
+| D5 | D2's triforce / entrance | 79.0% / 88.0% | 82.0% / 91.3% | +3.0 ± 3.2 / +3.3 ± 2.4 | |
+| D7 | D5's triforce / entrance | 82.7% / 82.0% | 81.0% / 84.0% | -1.7 ± 3.0 / +2.0 ± 3.1 | 7x2a 15 (6), 7x1b 17 (25) |
+| D6 | D7's triforce / entrance | 76.7% / 90.3% | 76.3% / 85.7% | -0.3 ± 3.4 / -4.7 ± 2.6 | 6x3a 23 (16) |
+| D8 | D6's triforce / entrance | 99.3% / 100% | 99.7% / 99.3% | +0.3 ± 0.6 / -0.7 ± 0.5 | |
+
+A second D9 round on its own arrivals gains nothing: the D9 leg 7.3 points below arm 9 (1.9 standard errors), Patra's
+9x52 and Wizzrobe's 9x10 ending more runs, a won leg 318 frames slower. **Arm 12 is out**; no tiers or 1k for it.
+
+**The D7 leg** (the owner, Nov 28 15:20): 2.0.1.2 loses it to 2.0.1.1 on the official 1000 runs, 76.7% against
+81.1% (-4.4 ± 1.9; 7x1b 81 (70), 7x1c 46 (33)), the entrance level (+0.3 ± 1.7). Arms from here: **two training
+seeds per arm**, the teachers' pull kept on Digdogger, judged against 2.0.1.2's official files. Two shipped teachers
+are collapsed final checkpoints (Aqua57's scan): `gen1-ganon/s1r` (use `checkpoints/it000720`; arm 9 and 12 had
+Ganon free, so no pull) and `gen1-boss-aquamentus/s1r` (left to Aqua57). **Arm 13 (`gen1-one/ppo-d7-a9-noaq-s1`,
+`-s2`; `--seed 1`, `--seed 2`)**: trained from the frozen gen25 worktree (2.0.1.2's measured code), from 2.0.1.2, the
+keys of D7 but Aquamentus (Digdogger, dodongo-crossing, equipment-room, Goriya, Wallmaster) on every room they play
+with 2.0.1.2's own D7 arrivals (`harvest-a9`) at 0.67, Goriya free, the rest held at 1.0; D9's Ganon (teacher
+it000720), Patra and Wizzrobe and Manhandla kept as free families on their arm-9 tasks; critic 0.05, rehearsal 3,
+100 iterations (`tasks/d7all-a9-noaq.args`; jobs #2982, #2983). The first launch, with Aquamentus held to its
+collapsed teacher, was stopped at its start.
 
