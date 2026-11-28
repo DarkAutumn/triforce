@@ -4,7 +4,8 @@
         .venv/bin/python scripts/realtime_perf.py --team 2.0.1.2 [--games 1,2,4,...] [--warmup 30] [--seconds 90]
 
 Per N (``--games``, swept in order until the games' mean falls below ``--target`` frames a second, then bisected
-between the last N that held it and the first that didn't): one chain pool (``runner.ChainPool``) of N envs plays
+between the last N that held it and the first that didn't, until the two are within ``--resolution`` of the lower,
+5% by default; ``--resolution 0`` bisects to one game): one chain pool (``runner.ChainPool``) of N envs plays
 runs of ``--route`` from its start (clips on, the models' own act modes: ``--act model``; the networks served by the
 process's server, on the GPU unless ``$TRIFORCE_SERVE_DEVICE`` says otherwise), unpaced, with seeds enough that no
 env runs out: a finished run's env starts the next seed at once. After ``--warmup`` seconds every env's emulated game
@@ -170,6 +171,9 @@ def main(argv=None) -> int:
     parser.add_argument('--route', default=None, help="the route played (default registry.MAIN_ROUTE)")
     parser.add_argument('--games', default=SWEEP, help=f"the N swept, in order (default {SWEEP})")
     parser.add_argument('--no-bisect', action='store_true', help="measure only --games")
+    parser.add_argument('--resolution', type=float, default=0.05,
+                        help="bisect until the N that held and the N that didn't are within this fraction of the "
+                             "first (default 0.05, close enough: the points' noise is about 0.3%%; 0: to one game)")
     parser.add_argument('--target', type=float, default=60.1, help="the frames a second a game must keep on average")
     parser.add_argument('--warmup', type=float, default=30.0, help="seconds played before each measure")
     parser.add_argument('--seconds', type=float, default=90.0, help="seconds measured at each N")
@@ -227,7 +231,7 @@ def main(argv=None) -> int:
             failed = [p['games'] for p in points if not p['realtime']]
             if not args.no_bisect and held and failed:
                 low, high = max(held), min(g for g in failed if g > max(held))
-                while high - low > 1:
+                while high - low > max(1.0, args.resolution * low):
                     middle = (low + high) // 2
                     if point(middle)['realtime']:
                         low = middle
@@ -236,10 +240,12 @@ def main(argv=None) -> int:
     finally:
         gpu.close()
     print(f"\n{table(points, args.target)}\n")
-    held = [p for p in points if p['realtime'] and not p['render']]
+    held = [p for p in points if p['realtime']]
     if held:
         best = max(held, key=lambda p: p['games'])
-        print(f"most games at {args.target} fps or more on average: {best['games']} "
+        above = [p['games'] for p in points if not p['realtime'] and p['games'] > best['games']]
+        print(f"most games at {args.target} fps or more on average: {best['games']}"
+              f"{f' ({min(above)} did not)' if above else ''} "
               f"({best['fps_mean']:.1f} fps a game, {best['game_seconds_per_second']:.1f} game s a wall s, "
               f"{best['decisions_per_second']:,.0f} decisions a second)")
     print(f"points: {out}")
