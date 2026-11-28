@@ -35,13 +35,18 @@ def record(runner, route, seed, **options):
     return result, recording
 
 
-def _full_runs():
-    """``scripts/full_runs.py`` as a module."""
-    spec = importlib.util.spec_from_file_location('full_runs', Path(__file__).resolve().parents[1] / 'scripts'
-                                                  / 'full_runs.py')
+def _script(name):
+    """``scripts/<name>.py`` as a module."""
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parents[1] / 'scripts'
+                                                  / f'{name}.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _full_runs():
+    """``scripts/full_runs.py`` as a module."""
+    return _script('full_runs')
 
 
 def end_of(recording, states_dir=None):
@@ -247,7 +252,7 @@ def test_a_power_on_replay_is_inputs_alone(scripted_models, states_dir):
     assert other.end_ram()[0x18:0x25].tobytes() != recording.end_ram()[0x18:0x25].tobytes()
 
 
-def test_a_replay_cut_at_a_keyframe_continues_and_stitches(chain_replays):
+def test_a_replay_cut_at_a_keyframe_continues_and_stitches(chain_replays, tmp_path):
     folder, _, runner = chain_replays
     recording = _native.Replay(sorted(folder.iterdir())[0].read_bytes())
     states = recording.states()
@@ -276,6 +281,17 @@ def test_a_replay_cut_at_a_keyframe_continues_and_stitches(chain_replays):
     assert (checkpoint['frame'], checkpoint['state']) == (cut.frames, keyframe['state'])
     assert [event['frame'] for event in joined.events() if event['type'] == 'segment'] == [cut.frames]
     assert len(joined.decisions()['frame']) == len(cut.decisions()['frame']) + len(continued.decisions()['frame'])
+    # The slicer reads the joined run's visits as the continued run's, its first going on from the cut's start: the
+    # room the cut ends in and the continuation starts in is one visit, not a second entry.
+    slicer = _script('replay_slicer')
+    for name, part in (('joined', joined), ('continued', continued)):
+        (tmp_path / f'{name}.tfreplay').write_bytes(part.data)
+    both, rest = (slicer.read_visits(str(tmp_path / f'{name}.tfreplay')) for name in ('joined', 'continued'))
+    assert [v.key for v in both['visits']] == [v.key for v in rest['visits']] and not both['warnings']
+    first, entered = both['visits'][0], slicer.read_visits(str(sorted(folder.iterdir())[0]))['visits'][0].entry
+    assert (first.key, first.entry, first.exit) == (('ox77', 1), entered, rest['visits'][0].exit + cut.frames)
+    assert [(v.entry, v.exit) for v in both['visits'][1:]] == [(v.entry + cut.frames, v.exit + cut.frames)
+                                                             for v in rest['visits'][1:]]
     # Two runs that don't meet don't join.
     with pytest.raises(_native.ReplayError):
         _native.replay_stitch(recording.data, continued.data)
@@ -359,3 +375,140 @@ def test_replay_folders_keep_the_wanted_endings(chain_replays, tmp_path):
     with pytest.raises(ValueError, match='unknown replay stream'):
         replay.record_options({}, ['sound'])
     assert replay.parse_streams('keyframes, rewards') == ('rewards', 'keyframes') and replay.parse_streams('') == ()
+
+
+def test_the_slicer_cuts_runs_into_verified_room_visits_and_compilations(chain_replays, scripted_models, states_dir,
+                                                                          tmp_path):
+    """``scripts/replay_slicer.py``: pass 1 reads every run's room visits from its events alone (the frames and
+    families its chain recorded), pass 2 writes each chosen visit as a replay stripped to what watching needs,
+    starting from the machine at its entry and verifying bit for bit, and a run's visits back to back as one
+    replay joined by LOAD events."""
+    folder, results, _ = chain_replays
+    slicer = _script('replay_slicer')
+    runs = [slicer.read_visits(str(path)) for path in sorted(folder.iterdir())]
+    for run, result in zip(runs, results):
+        recorded = [room for room in result.rooms if room.frames > 0]     # a 0-frame milestone record is no visit
+        assert [v.exit - v.entry for v in run['visits']] == [room.frames for room in recorded]
+        assert [v.family for v in run['visits']] == [room.specialist for room in recorded]
+        assert run['visits'][0].tag == 'ox77' and run['visits'][0].number == 1 and not run['warnings']
+    stats = slicer.room_stats(runs)
+    out = tmp_path / 'out'
+    args = slicer.parse_args([str(folder), '--out', str(out), '--rooms', '--families', '--speed', 'all'])
+    outputs, index = slicer.plan(args, runs, stats)
+    assert outputs and {Path(o.dest).relative_to(out).parts[0] for o in outputs} == {'rooms', 'families'}
+    mine = [o for o in outputs if o.visits[0].path == runs[0]['path']]
+    for done, o in zip(slicer.write(runs[0]['path'], mine, True), mine):
+        visit = o.visits[0]
+        assert done['verified'] and done['frames'] == visit.exit - visit.entry
+        assert Path(done['dest']).name == visit.name() and visit.name().startswith(f'{visit.seed:08d}-{visit.tag}-v')
+        sliced = _native.Replay(Path(done['dest']).read_bytes())
+        assert sliced.meta['stripped']['sections'] == ['REWARDS', 'DECISIONS', 'TARGETS', 'MASKS']
+        assert sliced.meta['clip']['room'] == visit.tag
+        assert 'room' in [e['type'] for e in sliced.events() if e['frame'] == 0]
+    slicer.write_index(index, False, out)
+    assert (out / 'rooms' / 'ox77' / 'v1' / 'index.md').exists()
+
+    # The scripted segment one step further: 0x3c, then 0x4c, where Link dies; its two visits back to back.
+    two = tmp_path / 'two'
+    runner = Runner(models_dir=scripted_models, max_steps=60, states_dir=states_dir)
+    segment = Route.load('d2first', start_from=str(require_state(SEGMENT_STATE)), stop_step=SEGMENT_STOP_STEP + 1)
+    runner.run_many(segment, [0], record=replay.record_options(runner.record_meta(segment)),
+                    replays=replay.ReplayDir(two))
+    best = tmp_path / 'best'
+    args = slicer.parse_args([str(two), '--out', str(best), '--losses-only', '--compile', '--speed', 'all'])
+    runs = [slicer.read_visits(str(path)) for path in sorted(two.iterdir())]
+    assert [v.tag for v in runs[0]['visits']] == ['ox3c', 'ox4c']
+    assert [v.completed for v in runs[0]['visits']] == [True, False]        # Link dies in 0x4c
+    (compiled,), index = slicer.plan(args, runs, slicer.room_stats(runs))
+    done, = slicer.write(compiled.visits[0].path, [compiled], True)
+    assert done['verified'] and done['frames'] == sum(v.exit - v.entry for v in compiled.visits)
+    joined = _native.Replay(Path(done['dest']).read_bytes())
+    load, = [e for e in joined.events() if e['type'] == 'load']
+    assert load['frame'] == compiled.visits[0].exit - compiled.visits[0].entry
+    assert [part['room'] for part in joined.meta['clip']['parts']] == ['ox3c', 'ox4c']
+    slicer.write_index(index, True, best)
+    assert (best / f'{Path(runs[0]["path"]).stem}.all.md').exists()
+    # A slice read back as input is no run.
+    assert 'META kind clip' in slicer.read_visits(done['dest'])['skip']
+
+    # Two folders holding the same seed: a --visits of it is ambiguous, and the files would clash.
+    first, second = tmp_path / 'a', tmp_path / 'b'
+    for where in (first, second):
+        where.mkdir()
+        shutil.copy(sorted(folder.iterdir())[0], where)
+    both = [slicer.read_visits(str(path)) for path in [*first.iterdir(), *second.iterdir()]]
+    seed = both[0]['seed']
+    for options, message in ((['--visits', f'{seed}:ox77:v1'], 'more than one replay'),
+                             (['--rooms', '--speed', 'all'], 'from two replays')):
+        with pytest.raises(SystemExit, match=message):
+            slicer.plan(slicer.parse_args([str(first), str(second), '--out', str(out), *options]), both,
+                        slicer.room_stats(both))
+    args = slicer.parse_args([str(first), '--out', str(out), '--visits', f'{seed}:ox77:v1'])
+    (named,), index = slicer.plan(args, both[:1], slicer.room_stats(both[:1]))
+    assert Path(named.dest).parent == out / 'visits' and named.visits[0].key == ('ox77', 1)
+    for bad in (['--compile', '--visits', f'{seed}:ox77:v1'], ['--compile', '--top', '3']):
+        with pytest.raises(SystemExit):
+            slicer.parse_args([str(first), '--out', str(out), *bad])
+
+
+@pytest.mark.parametrize('relative', [True, False])
+def test_the_slicer_index_lists_exactly_the_slices_written(chain_replays, tmp_path, monkeypatch, relative):
+    """A folder's ``index.md`` lists the slices pass 2 wrote there and no other (a failed one is left out): the
+    planned and written paths are compared as strings, so ``--out`` given relative or absolute must match."""
+    folder, _, _ = chain_replays
+    slicer = _script('replay_slicer')
+    monkeypatch.chdir(tmp_path)
+    out = Path('slices') if relative else tmp_path / 'slices'
+    runs = [slicer.read_visits(str(path)) for path in sorted(folder.iterdir())]
+    args = slicer.parse_args([str(folder), '--out', str(out), '--rooms', '--speed', 'all'])
+    outputs, index = slicer.plan(args, runs, slicer.room_stats(runs))
+    # Pass 2 for the first run alone: the other runs' slices stand for files that failed.
+    mine = [o for o in outputs if o.visits[0].path == runs[0]['path']]
+    results = slicer.write(runs[0]['path'], mine, False)
+    assert len(mine) < len(outputs) and not [r for r in results if 'error' in r]
+    slicer.write_index(index, False, out, {r['dest'] for r in results})
+    indexes = sorted(out.glob('rooms/*/v*/index.md'))
+    assert indexes
+    for path in indexes:
+        listed = {line.split('|')[1].strip() for line in path.read_text().splitlines()[6:]}
+        on_disk = {p.name for p in path.parent.glob('*.tfreplay')}
+        assert listed == on_disk and all(name.startswith(f"{runs[0]['seed']:08d}-") for name in listed)
+
+
+def test_the_slicer_buckets_each_visit_against_its_room_and_visit():
+    """The marks are numpy's linear quantiles of the room+visit's seconds over the selected runs (as
+    ``time-wasters.md``): slowest above the 90% mark, slow above the median up to it, fastest below the 10% mark; a
+    room+visit in fewer than 80% of the runs (a detour) has no bucket."""
+    slicer = _script('replay_slicer')
+    assert [slicer.quantile([0.0, 10.0], q) for q in (0.1, 0.5, 0.9)] == pytest.approx([1.0, 5.0, 9.0])
+    assert slicer.quantile(list(map(float, range(11))), 0.9) == pytest.approx(9.0)
+
+    def visit(seed, room, seconds):
+        return slicer.Visit('x', seed, 'win', 3, room, False, 1, 'zol', 0, round(seconds * slicer.FPS), 'exit')
+
+    runs = [{'visits': [visit(seed, 0x59, seconds)] + ([visit(seed, 0x60, 5.0)] if seed < 7 else [])}
+            for seed, seconds in enumerate([10.0, 11, 12, 13, 14, 15, 16, 17, 18, 40])]
+    stats = slicer.room_stats(runs)
+    main, detour = stats[('3x59', 1)], stats[('3x60', 1)]
+    assert (main['fast'], main['median'], main['slow']) == pytest.approx((10.9, 14.5, 20.2), abs=0.01)
+    assert main['lost'] == pytest.approx(main['mean'] - main['fast']) and not main['detour']
+    assert detour['detour'] and detour['runs'] == 7               # 7 of 10 runs: under 80%
+    buckets = [slicer.bucket(run['visits'][0], stats) for run in runs]
+    assert buckets == ['fastest', None, None, None, None, 'slow', 'slow', 'slow', 'slow', 'slowest']
+    assert slicer.bucket(runs[0]['visits'][1], stats) is None
+    assert slicer.room_tag(0, 0x77, True) == 'ox77cave' and slicer.boss_name('boss-dodongo') == 'dodongo'
+
+    # Wins and losses together: the visit a lost run ended in (its death) is in no mark and has no bucket however slow;
+    # a room+visit only a loss reached, and ended in, has no marks at all.
+    def run(ending, *visits):
+        return {'ending': ending, 'visits': [
+            slicer.Visit('x', 0, ending, 3, room, False, 1, 'zol', 0, round(seconds * slicer.FPS), 'exit', completed)
+            for room, seconds, completed in visits]}
+    runs = [run('win', (0x59, seconds, True)) for seconds in range(10, 20)]
+    runs += [run('death', (0x59, 90.0, False)), run('death', (0x59, 15.0, True), (0x60, 5.0, False))]
+    stats = slicer.room_stats(runs)
+    main, lost = stats[('3x59', 1)], stats[('3x60', 1)]
+    assert main['runs'] == 11 and not main['detour'] and main['slow'] < 20
+    assert slicer.bucket(runs[10]['visits'][0], stats) is None and slicer.bucket(runs[9]['visits'][0], stats) == 'slowest'
+    assert (lost['runs'], lost['detour'], lost['fast']) == (0, True, None)
+    assert slicer.bucket(runs[11]['visits'][1], stats) is None and slicer.marks(stats, ('3x60', 1))['median'] is None
