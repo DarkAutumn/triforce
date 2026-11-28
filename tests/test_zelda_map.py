@@ -468,15 +468,15 @@ def test_room_pictures_are_the_video_renders_with_their_monsters():
     except ImportError as error:
         pytest.skip(str(error))
     rooms = zelda_map.game_rooms()
-    assert {key for key in pictures if key[0] == 0} == {(0, room, False) for room in range(128)}
-    assert {key for key in pictures if key[0] == 1} == {key for key in rooms if key[0] == 1 and not key[2]}
-    assert all((image.width(), image.height()) == (zelda_map.TILE_W, zelda_map.TILE_H) for image in pictures.values())
+    assert set(pictures[0].rooms) == set(range(128))
+    assert set(pictures[1].rooms) == {room for level, room, cave in rooms if level == 1 and not cave}
     import trivideo  # pylint: disable=import-outside-toplevel  # room_pictures found it
-    for key in ((0, 0x01, False), (1, 0x44, False)):    # Red Lynels; Red Goriyas
-        assert rooms[key]['enemies'], key
-        bare = trivideo.render(f'room-{key[0]}-{key[1]:02x}')
-        image = pictures[key].convertToFormat(zelda_map.QImage.Format.Format_RGBA8888)
-        assert bytes(image.constBits()) != bare.rgba, key       # the monsters are drawn over the room
+    for level, room in ((0, 0x01), (1, 0x44)):      # Red Lynels; Red Goriyas
+        assert rooms[(level, room, False)]['enemies']
+        image = pictures[level].room_image(room, zelda_map.TILE_W)
+        assert (image.width(), image.height()) == (zelda_map.TILE_W, zelda_map.TILE_H)
+        bare = trivideo.render(f'room-{level}-{room:02x}')
+        assert bytes(image.constBits()) != bare.rgba, (level, room)     # the monsters are drawn over the room
 
 
 def step(index, level, room, entry, exit_, **more):

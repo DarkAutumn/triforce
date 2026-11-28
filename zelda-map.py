@@ -11,9 +11,11 @@ One tab per level (Overworld, Dungeon 1-9).  Each level is the video's render of
 ``trivideo``: drawn from the ROM, not the emulator, kept under ``video/assets/``): every room pristine as the game
 draws it (doors closed, no secret opened, dark rooms lit) with its monsters standing where the game places them for
 Link walking in going up (``PICTURE_ARRIVAL``), so the overworld is the full 16x8 grid and a dungeon every room of
-its map.  The pictures need the video's module built once in the checkout (``cd video/py && maturin develop
---release``); without it, or without the ROM, the map is drawn with dark tiles and says why on stderr.  A dungeon
-is the bounding box of its known rooms (``game.yaml``, savestates, eval data).
+its map.  The view is a shot of the video's camera (each screen pixel the area-weighted average of the NES pixels it
+covers, in linear light): the pixels stay sharp at every zoom in, and nothing shimmers zoomed out.  The pictures need
+the video's module built once in the checkout (``cd video/py && maturin develop --release``); without it, or without
+the ROM, the map is drawn with dark tiles and says why on stderr.  A dungeon is the bounding box of its known rooms
+(``game.yaml``, savestates, eval data).
 
 Mouse wheel zooms around the cursor, dragging (or the arrow keys) pans, Home fits the map again, a click selects a
 room (the sidebar shows what is known about it).  The overlay buttons draw a value on every room with data in the
@@ -112,7 +114,7 @@ from pathlib import Path
 from typing import Optional
 
 import yaml
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSizeF, Qt, Signal
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QKeySequence, QPainter, QPainterPath,
                            QPalette, QPen, QPixmap, QPolygonF, QShortcut, QTextCharFormat, QTextLayout, QTextOption)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QMainWindow, QPushButton,
@@ -346,11 +348,33 @@ def scan_states(states_dir: Path) -> dict[Key, list[str]]:
 
 # ------------------------------------------------------------------------------------------------ room pictures
 
-def room_pictures(levels=LEVELS) -> dict[Key, QImage]:
-    """(level, room, False) -> the room's picture (256x176): the video's render of the level (``overworld``,
-    ``dungeonN``, dark rooms lit) under its monsters (``<map>-enemies``, as the game places them for
-    ``PICTURE_ARRIVAL``), composed by ``trivideo`` and cut into rooms.  Raises ImportError when the video's module
-    isn't built, ValueError when it can't draw (no ROM)."""
+class LevelPicture:
+    """A level as the video draws it (``room_pictures``): its rooms and their monsters as one ``trivideo`` scene, shot
+    by the video's camera: each screen pixel is the area-weighted average of the NES pixels it covers, in linear
+    light, so the NES pixels stay sharp at any zoom in and nothing shimmers or darkens zoomed out
+    (``video/DESIGN.md``)."""
+
+    def __init__(self, scene, rooms: dict[int, tuple[int, int]]):
+        self.scene = scene
+        self.rooms = rooms          # room -> its top-left corner in the scene
+
+    def shoot(self, x: float, y: float, zoom: float, width: int, height: int) -> QImage:
+        """What a camera with the scene point (x, y) at its top-left corner sees, ``zoom`` screen pixels a NES pixel;
+        transparent outside the rooms."""
+        data = self.scene.shoot(x, y, zoom, width, height)
+        return QImage(data, width, height, width * 4, QImage.Format.Format_RGBA8888).copy()
+
+    def room_image(self, room: int, width: int) -> QImage:
+        """One room, ``width`` screen pixels wide."""
+        x, y = self.rooms[room]
+        zoom = width / TILE_W
+        return self.shoot(x, y, zoom, width, round(TILE_H * zoom))
+
+
+def room_pictures(levels=LEVELS) -> dict[int, LevelPicture]:
+    """Level -> its picture: the video's render of the level (``overworld``, ``dungeonN``, dark rooms lit) under its
+    monsters (``<map>-enemies``, as the game places them for ``PICTURE_ARRIVAL``), composed by ``trivideo``.  Raises
+    ImportError when the video's module isn't built, ValueError when it can't draw (no ROM)."""
     sys.path.insert(0, str(VIDEO_PY))
     try:
         import trivideo     # pylint: disable=import-outside-toplevel  # the video's library, only for the pictures
@@ -366,9 +390,8 @@ def room_pictures(levels=LEVELS) -> dict[Key, QImage]:
         monsters = trivideo.canvas(f'{name}-enemies', lit=True, arrival=PICTURE_ARRIVAL)
         level_map = trivideo.Canvas.empty(f'zelda-map-{name}', rooms.width, rooms.height)
         picture = level_map.add('rooms', rooms).add('monsters', monsters, z=1).compose()
-        image = QImage(picture.rgba, picture.width, picture.height, picture.width * 4, QImage.Format.Format_RGBA8888)
-        for room_level, room, x, y in picture.rooms:
-            pictures[(room_level, room, False)] = image.copy(x, y, TILE_W, TILE_H)
+        pictures[level] = LevelPicture(trivideo.Scene.of_render(picture),
+                                       {room: (x, y) for _, room, x, y in picture.rooms})
     return pictures
 
 
@@ -1050,13 +1073,13 @@ class MapView(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMinimumSize(400, 300)
         self.bounds = (0, 0, GRID_COLS, GRID_ROWS)
-        self.tiles: dict[int, QPixmap] = {}
+        self.picture: Optional[LevelPicture] = None     # the level's rooms (None: dark tiles)
+        self._shot: Optional[tuple[tuple, QImage]] = None   # the last shot of the picture and where it was taken
         self.badges: dict[int, tuple[str, QColor]] = {}
         self.selected: Optional[int] = None
         self.scale = 1.0
         self.origin = QPointF(0, 0)
         self.fitted = True
-        self._scaled: dict[int, QPixmap] = {}
         self._press: Optional[QPoint] = None
         self._last = QPointF()
         self._dragging = False
@@ -1075,9 +1098,9 @@ class MapView(QWidget):
         self._laid: dict[int, tuple] = {}               # room -> its label laid out at this zoom (lay_label)
 
     # model
-    def set_level(self, bounds, tiles: dict[int, QPixmap], view: Optional[tuple] = None):
+    def set_level(self, bounds, picture: Optional[LevelPicture], view: Optional[tuple] = None):
         """Shows a level; ``view`` is a saved (scale, origin, fitted), else the map is fitted."""
-        self.bounds, self.tiles, self._scaled, self._laid = bounds, tiles, {}, {}
+        self.bounds, self.picture, self._shot, self._laid = bounds, picture, None, {}
         if view and not view[2]:
             self.scale, self.origin, self.fitted = view
             self.update()
@@ -1136,7 +1159,7 @@ class MapView(QWidget):
         self.scale = self.fit_scale()
         self.origin = QPointF((self.width() - width * self.scale) / 2, (self.height() - height * self.scale) / 2)
         self.fitted = True
-        self._scaled, self._laid = {}, {}
+        self._laid = {}
         self.update()
 
     def tile_rect(self, room: int) -> QRect:
@@ -1170,7 +1193,7 @@ class MapView(QWidget):
         self.origin = pos - anchor * scale
         self.scale = scale
         self.fitted = False
-        self._scaled, self._laid = {}, {}
+        self._laid = {}
         self.update()
 
     def pan(self, dx: float, dy: float):
@@ -1179,14 +1202,17 @@ class MapView(QWidget):
         self.update()
 
     # painting
-    def scaled_tile(self, room: int, size: QSize) -> QPixmap:
-        pixmap = self._scaled.get(room)
-        if pixmap is None or pixmap.size() != size:
-            mode = (Qt.TransformationMode.SmoothTransformation if size.width() < TILE_W
-                    else Qt.TransformationMode.FastTransformation)      # crisp NES pixels when zoomed in
-            pixmap = self.tiles[room].scaled(size, Qt.AspectRatioMode.IgnoreAspectRatio, mode)
-            self._scaled[room] = pixmap
-        return pixmap
+    def shot(self) -> QImage:
+        """The level's picture as the view shows it: one shot of the video's camera over the whole widget (the map
+        point at the widget's top-left corner, ``scale`` screen pixels a NES pixel), kept while the view stands."""
+        col0, row0, _, _ = self.bounds
+        room, (x, y) = next(iter(self.picture.rooms.items()))
+        dx, dy = x - (room % GRID_COLS - col0) * TILE_W, y - (room // GRID_COLS - row0) * TILE_H
+        place = (-self.origin.x() / self.scale + dx, -self.origin.y() / self.scale + dy, self.scale,
+                 self.width(), self.height())
+        if self._shot is None or self._shot[0] != place:
+            self._shot = place, self.picture.shoot(*place)
+        return self._shot[1]
 
     def paintEvent(self, _event):
         painter = QPainter(self)
@@ -1194,15 +1220,16 @@ class MapView(QWidget):
         view = self.rect()
         grid = QPen(with_alpha(C.border, 200), 1)
         for room in self.rooms():
+            if self.picture is not None and room in self.picture.rooms:
+                continue
             rect = self.tile_rect(room)
             if not rect.intersects(view) or rect.width() < 1 or rect.height() < 1:
                 continue
-            if room in self.tiles:
-                painter.drawPixmap(rect.topLeft(), self.scaled_tile(room, rect.size()))
-            else:
-                painter.fillRect(rect, C.card)
-                painter.setPen(grid)
-                painter.drawRect(rect.adjusted(0, 0, -1, -1))
+            painter.fillRect(rect, C.card)
+            painter.setPen(grid)
+            painter.drawRect(rect.adjusted(0, 0, -1, -1))
+        if self.picture is not None:
+            painter.drawImage(0, 0, self.shot())
         for room in self.dimmed:
             rect = self.tile_rect(room)
             if rect.intersects(view):
@@ -1701,10 +1728,10 @@ class MapWindow(QMainWindow):
     selected room's sidebar on the right; the data's sources in the status bar.  ``stats_path`` is a room-stats file
     (``triforce.room_stats``); without one, ``stats_dir`` is searched for the newest at every reload; with neither
     (or none found) the map shows the room-only scope of the promoted models' evaluations.  ``pictures`` are the
-    rooms' pictures (``room_pictures``; a room without one is a dark tile), ``clips`` is the selector's first state,
+    levels' pictures (``room_pictures``; a room without one is a dark tile), ``clips`` is the selector's first state,
     ``route`` the route drawn first (``route_names``; None: no route)."""
 
-    def __init__(self, models_dir: Path, pictures: dict[Key, QImage], states: dict[Key, list[str]],
+    def __init__(self, models_dir: Path, pictures: dict[int, LevelPicture], states: dict[Key, list[str]],
                  rooms: Optional[dict] = None, run_id: Optional[str] = None, route: Optional[str] = None,
                  stats_path: Optional[Path] = None, stats_dir: Optional[Path] = None, clips: str = BOTH):
         super().__init__()
@@ -1721,7 +1748,7 @@ class MapWindow(QMainWindow):
         self.shown: dict[int, list[int]] = {}       # route step index -> the map rooms it is drawn in (step_rooms)
         self.problems: list[str] = []               # what is wrong with a draft route (draft_routes.problems)
         self.data_status = ''                       # the status bar's text about the statistics
-        self.pixmaps = {key: QPixmap.fromImage(image) for key, image in pictures.items()}
+        self.pictures = pictures
         self.stats: dict[Key, dict] = {}            # the promoted models' merged evaluations (the details)
         self.sources: list[dict] = []
         self.stats_path, self.stats_dir = stats_path, stats_dir
@@ -1957,10 +1984,10 @@ class MapWindow(QMainWindow):
         if level != self.level or not keep_view:
             self.views[self.level] = self.view.view_state()
         self.level = level
-        tiles = {key[1]: pixmap for key, pixmap in self.pixmaps.items() if key[0] == level and not key[2]}
+        picture = self.pictures.get(level)
         bounds = level_bounds(level, self.level_rooms(level))
         view = self.view.view_state() if keep_view and bounds == self.view.bounds else self.views.get(level)
-        self.view.set_level(bounds, tiles, view)
+        self.view.set_level(bounds, picture, view)
         self.view.set_marks(door_marks(self.rooms, level), stairs_marks(self.rooms, level, self.cellars),
                             tunnel_links(self.cellars, level))
         self.view.set_route(route_rooms(self.plan, level, self.cellars, self.clips),
@@ -2086,9 +2113,9 @@ class MapWindow(QMainWindow):
                 if steps else ''))
             return
         self.title.setText(f'{level_name(self.level)} · 0x{room:02x}')
-        pixmap = self.pixmaps.get((self.level, room, False))
-        if pixmap:
-            self.picture.setPixmap(pixmap.scaledToWidth(400, Qt.TransformationMode.SmoothTransformation))
+        picture = self.pictures.get(self.level)
+        if picture is not None and room in picture.rooms:
+            self.picture.setPixmap(QPixmap.fromImage(picture.room_image(room, 400)))
         self.details.setText(self.room_html(self.level, room))
 
     def room_html(self, level: int, room: int) -> str:
