@@ -4253,6 +4253,7 @@ rooms:
   stairs: [16, 10]
 - level: 5
   location: '0x65'
+  name: Fort Gibdo*  # the owner (Nov 28): the Gibdo room on the route where a Gibdo carries the bombs
   specialist: gibdo  # Dungeon 5 (round 24)
   requires_bombs: true    # round 24: its W wall is bombed open into 0x64 (zelda::cheats cheats one in)
   exits:
@@ -4272,6 +4273,7 @@ rooms:
   bomb_walls: [E, W]
 - level: 5
   location: '0x66'
+  name: Burn Unit*  # the owner (Nov 28): the Gibdo room where a Gibdo carries the key
   specialist: gibdo  # Dungeon 5 (round 24)
   requires_bombs: true    # round 24: its W wall is bombed open into 0x65 (zelda::cheats cheats one in)
   exits:
