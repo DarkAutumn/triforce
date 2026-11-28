@@ -6373,3 +6373,377 @@ anything on the training tasks: success there is flat in both runs from the firs
 (boss-manhandla 0.77 → 0.75-0.81, darknut 0.95 → 0.92-0.95, the other four 0.97-0.99), so what PPO changes is
 not what its reward measures as better: what it moves is noise the teacher no longer holds down.
 
+**Arm 2: the floor at 0.3 (`ppo-d3-floor3`)** and **arm 3a: the student's own arrivals with the old fade
+(`ppo-d3-own-fade`**; 0.67 of the resets from c1-768's D3 harvest, curriculum off). Same measures:
+
+| | D3 from the start | D3 from its entrance | ends from the start | cheap tier | rooms tier | KL at it 100 |
+|---|---:|---:|---|---:|---:|---:|
+| ppo-d3-floor3 | 70.3% (-2.7 ± 3.4) | 71.3% (-4.0 ± 3.5) | 3x4d 47, 3x69 15, 3x59 13, 3x5b 10 | -0.3 ± 0.2, 1 losing row | -1.1 ± 0.3, 5 losing rows | 0.104 |
+| ppo-d3-own-fade | 54.0% (-19.0 ± 3.7) | 53.0% (-22.3 ± 3.9) | 3x4d 47, 3x59 37, 3x69 31, 3x5b 18 | -0.1 ± 0.2, none | -1.1 ± 0.3, 3 losing rows | 0.440 |
+
+floor3's losing rows: cheap ganon -11.7 ± 4.5; rooms goriya 7_1bw -18.3 ± 6.5, trap-room 4_02w -16.7 ± 4.9,
+boss-gleeok 4_13w -15.0 ± 6.6, darknut 5_64c and 8_3es -10.0 ± 4.6. own-fade's: rooms darknut 3_59n -15.0 ± 4.6,
+8_3fw -13.3 ± 6.0, 5_37s -6.7 ± 3.2. Against each other: floor3 − hold +5.3 ± 3.9 / +5.7 ± 3.8 (within noise: a
+floor is not shown better than holding); own-fade − ppo-d3 **+15.7 ± 4.0 / +23.0 ± 3.9**: the student's own
+arrivals halve what the fade loses (the Darknut rooms 3x59/3x69/3x5b 142 → 86 ends from the start), though its KL
+to the teachers on im768's arrivals ends higher (0.44 against 0.33): what it drifts to is better where it plays,
+and the probe's rows are not where it plays any more. The fade still loses 19-22 points. All three held or floored
+arms lose on the rooms tier (-0.7 to -1.1) on keys they never roll out: `losses/rehearse_kl` doubles in every PPO
+run (0.014 → 0.027), and the rehearsal (weight 1.0, 299,992 rows) does not hold boss-gleeok 4_13w, trap-room 4_02w or
+goriya 7_1bw.
+
+**What makes the early jump: ten-iteration screens.** ppo-d3-hold's recipe from c1-768 for 10 iterations (local
+runs, not in the store; checkpoints at 5 and 10), one change each, the same KL probe (`dagger1/rooms`, all six keys;
+c1-768 0.029):
+
+| screen | it 5 | it 10 | boss-manhandla at 10 | darknut at 10 | `losses/rehearse_kl` it 1 → 10 |
+|---|---:|---:|---:|---:|---|
+| base (hold's recipe) | 0.053 | 0.059 | 0.094 | 0.107 | 0.017 → 0.020 |
+| imitation only (`--mode imitate --actor student`): no PPO terms | 0.033 | **0.032** | 0.043 | 0.072 | |
+| entropy bonus 0 | 0.059 | 0.057 | 0.083 | 0.124 | 0.015 → 0.019 |
+| 3 epochs an iteration (10) | 0.045 | 0.055 | 0.083 | 0.106 | |
+| learning rate 3e-5 (1e-4) | 0.040 | 0.044 | 0.064 | 0.096 | 0.012 → 0.015 |
+| learning rate 1e-5 | 0.034 | 0.036 | 0.047 | 0.083 | 0.011 → 0.013 |
+| 1 epoch an iteration | 0.038 | 0.036 | 0.048 | 0.082 | 0.013 → 0.015 |
+| teacher weight 3.0 (1.0) | 0.042 | 0.048 | 0.066 | 0.105 | 0.015 → 0.022 |
+| base again (gen23) | 0.054 | 0.057 | 0.082 | 0.121 | 0.015 → 0.020 |
+| critic weight 0.05 (`--vf-coeff`; 0.5) | 0.041 | 0.043 | 0.065 | 0.091 | 0.013 → **0.014** |
+| critic weight 0 | 0.042 | **0.039** | 0.054 | 0.088 | 0.012 → **0.011** |
+
+The machinery is not it: the same rollouts, optimiser and hit loss with the teacher's KL alone (imitation does not
+rehearse: `train.imitate` takes no rehearsal) keep the network where it was. It is PPO's own terms, and not the
+entropy bonus; the jump shrinks with the step (lr, epochs), and a three-times teacher only slows it. The base
+reproduces (0.059, 0.057). **The critic is two thirds of it**: its ½(V − R)², about 2 at weight 0.5 and the
+largest term of the loss by far, reaches the policy through the shared trunk (`hitnet`'s value tower is its own,
+the transformer and grid encoder are shared). With its weight at 0.05 or 0 the jump is 0.029 → 0.039-0.043 (what
+remains is the policy gradient's own move), and **the rehearsed keys stop drifting** (`rehearse_kl` flat at
+0.011-0.014, where every full-weight run doubles it): the losses elsewhere look like the critic re-fitting the
+shared features for the six keys' returns (the tiers of arm 4 below test it). The critic loses little by it
+(explained variance 0.73-0.78 over the ten iterations at 0.05 or 0, 0.70-0.75 at 0.5: the distilled value head
+already predicts these returns).
+
+**Arm 3b: own arrivals with the teacher held (`ppo-d3-own-hold-b`**; `ppo-d3-own-hold` itself died out of GPU
+memory at its start, a third training beside two: the store keeps it open and empty; two trainings at a time from
+here). **Level with c1-768 on D3, the first arm that is**:
+
+| | D3 from the start | D3 from its entrance | ends from the start | cheap tier | rooms tier | KL at it 100 |
+|---|---:|---:|---|---:|---:|---:|
+| ppo-d3-own-hold-b | 75.3% (+2.3 ± 3.6) | 73.7% (-1.7 ± 3.5) | 3x4d 46, 3x69 9, 3x0f 5, 3x5b 5, 3x59 5 | +0.0 ± 0.2, none | -0.8 ± 0.3, 2 losing rows | 0.061 |
+| − ppo-d3-hold | +10.3 ± 3.7 | +8.0 ± 3.6 | | | | |
+
+Its losing rows are its own keys' rooms-tier entries from the seed starts (darknut 3_59n and 3_5bw, -13.3 ± 5.0 and
+± 5.6), the starts it now trains a third of the time; nothing outside Dungeon 3 loses, and its KL path is hold's
+(0.055 at 10, 0.06-0.07 after). The student's own arrivals are worth 8-10 points with the teacher held and 16-23
+with it faded: training where the network arrives, and not on the curriculum's mid-room tracks, is what keeps D3.
+
+**Arm 4a: arm 3b with the critic's weight at 0.05 (`ppo-d3-own-hold-vf005`**, gen23, `--vf-coeff 0.05`, one change
+from 3b). The first arm ahead of c1-768:
+
+| | D3 from the start | D3 from its entrance | ends from the start | cheap tier | rooms tier |
+|---|---:|---:|---|---:|---:|
+| ppo-d3-own-hold-vf005 | **83.3% (+10.3 ± 3.4)** | 78.3% (+3.0 ± 3.4) | 3x4d 36, 3x69 4, 3x59 4, 3x5b 2 | +0.1 ± 0.2, none | -0.2 ± 0.2, 1 losing row |
+| − ppo-d3-own-hold-b | +8.0 ± 3.2 | +4.7 ± 3.4 | | | |
+
+Manhandla, where c1-768 loses most (51 of 81 failures from the start), ends 36; the Darknut rooms 10 (c1-768 20).
+The tiers confirm the screens: with the critic at 0.05 the rooms tier's losses elsewhere are gone (-0.8 ± 0.3 →
+-0.2 ± 0.2; its own D3 rows 3_4dw +8.3, 3_69n +5.0, 3_59n +3.3); the one losing row is ganon 9_42s -8.3 ± 3.6 (5
+of 60; ganon on the cheap tier +0.0 ± 4.9; a key it does not train), at the size one row in a hundred reaches by
+chance, to be watched on Dungeon 9's chains. Its training: `losses/teacher_kl` 0.031 → 0.032 over the 100
+iterations (3b's 0.036 → 0.054), `rehearse_kl` 0.012 → 0.013 (3b's 0.015 → 0.023); the training success is flat
+again (Manhandla 0.78 in the first twenty iterations and the last twenty), so what it gains on the chains it does
+not show on its own tasks' T=1 samples (the chains play `temperature:0.5+relax:16`).
+
+On fresh seeds (2000-2299, c1-768 played on the same seeds, `p53-c1-*-s2000`) arm 4a is **-0.7 ± 3.3** from the
+start and +2.7 ± 3.3 from the entrance; pooled over the 600 seeds +4.8 ± 2.4 / +2.8 ± 2.3. Held at the teacher, it
+is about c1-768 (the 3x69 Darknut room better on both seed sets: 5 ends against 20 over 600 runs).
+
+**Arm 4b: arm 3a with the critic's weight at 0.05 (`ppo-d3-own-fade-vf005`**: own arrivals, the teacher held 20
+iterations and faded to 0 over 40, `--vf-coeff 0.05`; one change from 3a). **The fade, without the critic's drift,
+finally improves the network**:
+
+| | seeds | D3 from the start | D3 from its entrance | ends from the start (c1-768 on the same seeds) | frames of a win (c1-768) |
+|---|---|---:|---:|---|---|
+| ppo-d3-own-fade-vf005 | 1000-1299 | **85.0% (+12.0 ± 3.3)** | **87.7% (+12.3 ± 3.1)** | 3x4d 20 (51), 3x69 12 (13), 3x59 9 (3) | 10,802 / 9,499 (10,965 / 9,739) |
+| | 2000-2299 | **85.7% (+9.0 ± 3.2)** | **88.7% (+12.0 ± 3.1)** | 3x4d 29 (55), 3x69 6 (7), 3x59 3 (2) | 10,815 / 9,542 (11,022 / 9,785) |
+| − ppo-d3-own-fade (the same, critic 0.5) | 1000-1299 | +31.0 ± 3.5 | +34.7 ± 3.6 | | |
+
+Manhandla (3x4d) ends 49 runs of 600 from the start where c1-768 ends 106, and a finished run is 160-240 frames
+faster. After the fade its training finally moves: Manhandla's success on its training starts (T=1 samples) 0.765
+averaged over the first twenty iterations, 0.787 over 21-55, **0.838 over 56-100**; all six keys 0.954 → 0.961 →
+0.971; `rehearse_kl` within 0.011-0.016 throughout (3a's climbed to 0.029). Tiers: cheap +0.2 ± 0.2, rooms
+**+0.2 ± 0.3, no losing row on either** (the first arm with none).
+
+Its KL to the teachers on the probe's arrived rows runs away exactly as ppo-d3's did (0.040 at 10 and 20, 0.052
+at 40, 0.143 at 60, **0.499 at 100**; Manhandla's 0.90): leaving the teachers is not what lost Dungeon 3, and a KL
+to them is no guard for PPO. **What explains the drift**: the critic. Its ½(V − R)² at weight 0.5 (about 2, the
+largest term of the loss) re-fits the shared trunk (transformer, grid encoder) to the six keys' returns. Held, the
+teacher term pulls the policy back over what moved, at the cost of a doubled KL in ten iterations, 8-10 points of
+D3 and the losses on the keys it only rehearses; faded, nothing pulls back, and the policy follows features fitted
+for the value, not for acting (ppo-d3, own-fade). With the critic at 0.05 the same fade lets the policy gradient
+move the policy where the returns say: away from the teachers and better than them in Manhandla's room, with
+nothing elsewhere moving.
+
+**The 1000-run D3 segments** (seeds 0-999, paired with 2.0.1.0's official files
+`~/triforce-runs/2.0.1.0-1k/chains/2010-1k-{full,d3}.jsonl`; `target/p53/chains/p53-<tag>-{full,d3}-1k.jsonl`):
+
+| | D3 from the start | D3 from its entrance | 3x4d ends, start / entrance (2.0.1.0) | frames of a win, start / entrance (2.0.1.0) |
+|---|---:|---:|---|---|
+| 2.0.1.0 (c1-768) | 73.5% | 75.3% | 188 / 168 | 10,967 / 9,781 |
+| arm 4a (held, critic 0.05) | 77.8% (+4.3 ± 1.9) | 79.3% (+4.0 ± 1.9) | 169 / 146 | 10,920 / 9,691 |
+| **arm 4b (faded, critic 0.05)** | **87.5% (+14.0 ± 1.8)** | **86.1% (+10.8 ± 1.8)** | **60 / 67** | 10,793 / 9,476 |
+
+4b's other ends from the entrance: 3x69 34 (33), 3x59 27 (14), 3x5b 6 (8): Manhandla is where it gains; the
+Darknut room 3x59 gives a little back (13 runs in 1000).
+
+**Arm 5: arm 4b without the entropy bonus (`ppo-d3-own-fade-vf005-ent0`**, `--ent-coeff 0`). A second run of the
+recipe lands in the same place: D3 from the start 84.0% (+11.0 ± 3.5 against c1-768; -1.0 ± 3.1 against 4b), from
+the entrance 85.7% (+10.3 ± 3.2; -2.0 ± 2.8), its wins faster still (10,608 / 9,378 frames). The entropy bonus is
+not what drifts (the screens said so too).
+
+**The control: imitation alone on the same starts (`ppo-d3-own-imitate`**: `--mode imitate --actor student`, the
+own-arrival tasks, 100 iterations, no PPO terms; what the teachers' KL on the student's own arrivals does without
+the returns). D3 from the start 78.3% (+5.3 ± 3.5 against c1-768), from the entrance 75.7% (+0.3 ± 3.5); ends from
+the start 3x4d 51 (c1-768 51), 3x69 5 (13), from the entrance 3x4d 58 (52), 3x69 1 (8). **4b − imitation +6.7 ±
+3.2 / +12.0 ± 3.0.** The two halves of the gain come apart: imitation on its own arrivals (a correction round
+confined to Dungeon 3) mends the Darknut rooms and leaves Manhandla where the teachers have it; PPO's returns, once
+the teacher is gone and the critic no longer moves the trunk, take Manhandla past the teachers (51 → 20 ends) and
+give a few Darknut runs back (3x69/3x59 21 from the start against imitation's 7).
+
+**4b elsewhere: every scope of a judgement and the whole route** (300 runs, seeds 1000-1299, paired with Stage52's
+c1-768 files):
+
+| dungeon | from | c1-768 | 4b | difference | where 4b's runs end (c1-768) |
+|---|---|---:|---:|---:|---|
+| D4 | D3's triforce | 80.0% | 84.3% | +4.3 ± 3.2 | 4x13 45 (52) |
+| D4 | entrance | 85.3% | 87.0% | +1.7 ± 2.6 | 4x13 36 (38) |
+| D1 | D4's triforce | 99.0% | 100.0% | +1.0 ± 0.6 | |
+| D1 | entrance | 100.0% | 100.0% | +0.0 ± 0.0 | |
+| D2 | D1's triforce | 99.7% | 99.7% | +0.0 ± 0.5 | |
+| D2 | entrance | 100.0% | 99.7% | -0.3 ± 0.3 | |
+| D5 | D2's triforce | 81.0% | **67.3%** | **-13.7 ± 3.5** | 5x24 44 (26), 5x05 15 (6), 5x66 10 (1) |
+| D5 | entrance | 86.0% | **79.0%** | **-7.0 ± 3.0** | 5x24 42 (24) |
+| D7 | D5's triforce | 83.7% | 82.0% | -1.7 ± 3.1 | 7x1b 20 (20), 7x1c 10 (10) |
+| D7 | entrance | 81.7% | 82.3% | +0.7 ± 3.2 | 7x1c 22 (16), 7x1b 13 (10) |
+| D6 | D7's triforce | 74.0% | 75.0% | +1.0 ± 3.5 | 6x3a 42 (32), 6x38 4 (13), 0x3f 8 (8) |
+| D6 | entrance | 89.0% | 86.7% | -2.3 ± 2.6 | 6x3a 27 (24), 6x2c 8 (2) |
+| D8 | D6's triforce | 98.7% | 98.3% | -0.3 ± 0.9 | |
+| D8 | entrance | 100.0% | 99.7% | -0.3 ± 0.3 | |
+| D9 | D8's triforce | 41.3% | 46.0% | +4.7 ± 3.9 | 9x10 34 (36), 9x52 28 (27), 9x30 24 (17), 9x42 22 (42) |
+| D9 | entrance | 52.7% | 59.0% | +6.3 ± 4.2 | 9x42 33 (33), 9x10 25 (29), 9x52 23 (30) |
+| whole route | start | 15.3% | 14.0% | -1.3 ± 2.9 | 4x13 43 (34), 5x24 25 (16), 3x4d 20 (51) |
+
+**4b loses Dungeon 5, and the tiers do not see it.** Health lost per room in D5 from its entrance, 4b against
+c1-768: the darknut key's rooms 5x37 0.69 against 0.28 hearts, 5x05 0.43 against 0.26, 5x64 0.32 against 0.26;
+every other room within ±0.1 (5x14, where hearts are taken, aside). Link reaches Digdogger (5x24) with 4.4 hearts
+instead of 5.2 and dies there 42 times against 24. The darknut key was trained on Dungeon 3's starts only, and the
+same key plays D5's and D8's Darknut rooms: what PPO taught it in D3 (a different fight than the teachers', KL 0.37
+at the end) costs hits in D5. The tiers start each room at full health from fixed states (5_05e +0.0, 5_37s -1.7,
+5_64c -8.3 there): a few extra hits a room show only when they add up before a boss. The six keys play elsewhere
+too (darknut D3/D5/D8, zol D3-D6 and D9, stalfos-keese-gel D1/D3/D4/D6/D8/D9, trap-room D1/D3/D4/D6,
+equipment-room every dungeon, Manhandla D3/D8): "PPO on Dungeon 3" is PPO on six keys, and each key must train on
+every room it plays.
+
+**Arm 6: arm 4b with the six keys on every room they play (`ppo-d3all-own-fade-vf005`**; their d3first tasks
+uncut, the harvested starts c1-768's D3 arrivals plus im768's every-room arrivals on their other levels
+(`target/s52/harvest-im768`), 0.67; `target/p53/ppo_tasks_all.py`). Not enough:
+
+| dungeon | from | c1-768 | arm 6 | difference | ends (c1-768) |
+|---|---|---:|---:|---:|---|
+| D3 | start | 73.0% | 84.0% | +11.0 ± 3.4 | 3x4d 35 (51), 3x69 7 (13) |
+| D3 | entrance | 75.3% | 83.7% | +8.3 ± 3.3 | 3x4d 32 (52) |
+| D5 | D2's triforce | 81.0% | **70.7%** | **-10.3 ± 3.3** | 5x24 37 (26), 5x05 15 (6), 5x64 14 (5) |
+| D5 | entrance | 86.0% | 81.0% | -5.0 ± 3.1 | 5x24 30 (24), 5x64 5 (0) |
+| D6 | D7's triforce | 74.0% | 69.7% | -4.3 ± 3.7 | 6x3a 47 (32) |
+| D6 | entrance | 89.0% | 86.3% | -2.7 ± 2.6 | 6x3a 21 (24), 6x2c 8 (2) |
+| D8 | D6's triforce | 98.7% | 99.7% | +1.0 ± 0.7 | |
+| D8 | entrance | 100.0% | 99.0% | -1.0 ± 0.6 | |
+
+Training the darknut key on D5's and D8's rooms as well (2,616 of its 6,663 harvested starts) does not stop the
+loss there: D5's Darknut rooms 5x05 and 5x64 still kill 29 runs from D2's triforce against 11. What PPO does to the
+key in D3 it does in D5, where the returns are thinner. The imitation control showed the Darknut half of 4b's D3
+gain is the teachers' on its own arrivals, and the PPO half Manhandla's: arm 7 keeps the teacher held on every key
+but Manhandla's (`--teacher-weight boss-manhandla@d3first=0`, teacher 1.0 throughout, critic 0.05, the every-room
+tasks).
+
+Held arm 4a (D3's starts only) on D5 for comparison: from D2's triforce 76.3% (-4.7 ± 3.4), from the entrance
+81.3% (-4.7 ± 2.9), the Darknut room 5x37 ending 8 and 10 runs against 2: with the teacher held on D3's states
+only, D5's Darknut rooms still slip (4b: -13.7 and -7.0).
+
+Tiers of the later arms against c1-768 (success, cheap / rooms): arm 5 +0.4 ± 0.2 / -0.4 ± 0.3 (one row, vire
+4_31w -6.7 ± 3.2); arm 6 +0.2 ± 0.2 / +0.6 ± 0.2, none; the imitation control -0.6 ± 0.2 / -1.0 ± 0.3, boss-gleeok
+-10.8 ± 2.8 on the cheap tier and 4_13w **-36.7 ± 7.1** on the rooms tier (`train.imitate` does not rehearse: what
+the rehearsal holds, 100 iterations of imitation on six keys let go). Arm 6's clean tiers beside its D5 chains: the
+tiers cannot pass an arm; every candidate needs every scope's chains.
+
+**Arm 7: the teacher held on every key but Manhandla's (`ppo-d3all-own-hold-man0-vf005`**: from c1-768, the six
+keys on every room they play with their own arrivals at 0.67 (arm 6's tasks), critic 0.05, teacher 1.0 throughout,
+`--teacher-weight boss-manhandla@d3first=0`; 100 iterations):
+
+| dungeon | from | c1-768 | arm 7 | difference | ends (c1-768) |
+|---|---|---:|---:|---:|---|
+| D3 | start | 73.0% | **86.3%** | **+13.3 ± 3.3** | 3x4d 22 (51), 3x69 5 (13), 3x59 9 (3) |
+| D3 | entrance | 75.3% | **88.0%** | **+12.7 ± 3.1** | 3x4d 16 (52), 3x69 8 (8) |
+| D5 | D2's triforce | 81.0% | 78.7% | -2.3 ± 3.3 | 5x24 35 (26), 5x37 7 (2), 5x05 2 (6) |
+| D5 | entrance | 86.0% | 87.3% | +1.3 ± 2.8 | 5x24 19 (24) |
+| D4 | D3's triforce | 80.0% | 83.3% | +3.3 ± 3.3 | 4x13 42 (52) |
+| D4 | entrance | 85.3% | 91.7% | +6.3 ± 2.7 | 4x13 24 (38) |
+| D1 | D4's triforce | 99.0% | 100.0% | +1.0 ± 0.6 | |
+| D1 | entrance | 100.0% | 99.7% | -0.3 ± 0.3 | |
+| D2 | D1's triforce | 99.7% | 99.3% | -0.3 ± 0.6 | |
+| D2 | entrance | 100.0% | 99.7% | -0.3 ± 0.3 | |
+| D7 | D5's triforce | 83.7% | **76.0%** | **-7.7 ± 3.3** | 7x1b 30 (20), 7x1a 7 (2) |
+| D7 | entrance | 81.7% | 83.7% | +2.0 ± 3.1 | 7x1c 19 (16) |
+| D6 | D7's triforce | 74.0% | 68.7% | -5.3 ± 3.4 | 6x3a 50 (32) |
+| D6 | entrance | 89.0% | 88.3% | -0.7 ± 2.6 | 6x3a 28 (24) |
+| D8 | D6's triforce | 98.7% | 100.0% | +1.3 ± 0.7 | |
+| D8 | entrance | 100.0% | 100.0% | +0.0 ± 0.0 | |
+| D9 | D8's triforce | 41.3% | 43.7% | +2.3 ± 4.2 | 9x10 38 (36), 9x42 28 (42) |
+| D9 | entrance | 52.7% | 60.0% | +7.3 ± 4.1 | 9x42 33 (33), 9x30 7 (14) |
+| whole route | start | 15.3% | 11.7% | -3.7 ± 2.8 | 4x13 50 (34), 3x4d 22 (51), 6x3a 20 (9) |
+
+Manhandla free takes the whole of 4b's gain in D3 (and a little more); the darknut key held on its own arrivals in
+every dungeon keeps D5. **Confirmed**: on fresh seeds 2000-2299 (c1-768 on the same seeds) D3 from the start
+84.3% (+7.7 ± 3.2), from the entrance 85.0% (+8.3 ± 3.1), D5 from D2's triforce 82.3% (+6.7 ± 3.4), from its
+entrance 88.7% (+6.7 ± 2.9); on the 1000-run D3 segments (seeds 0-999, against 2.0.1.0's official files) **from
+the start 85.8% (+12.3 ± 1.7), from the entrance 87.4% (+12.1 ± 1.7)**, Manhandla ending 78 and 70 runs where
+2.0.1.0 ends 188 and 168. Tiers: cheap +0.1 ± 0.2, none losing; rooms -0.1 ± 0.2, one row (boss-aquamentus 1_35s
+-11.7 ± 5.4, a key it does not train).
+
+Two rows of the table are beyond or near two standard errors: D7 from D5's triforce (-7.7 ± 3.3) and D6 from D7's
+triforce (-5.3 ± 3.4), both legs that start where the previous dungeon left Link and both fine from the entrance;
+on both, the rooms that lose are played by keys this arm does not train (7x1b goriya, 6x3a wizzrobe), with the
+same health on arrival (6x3a 7.7 hearts against 7.9). 4b and arm 6 end in 6x3a from D7's triforce 42 and 47 times
+on these seeds as well, against c1-768's 32. The whole route on 300 runs, 11.7% against 15.3% (-3.7 ± 2.8): its
+runs pass D3 and D4 more often (259 and 205 of 300 against 219 and 182) and more of them die later: seven in D1
+(c1-768: two), four of them arriving with half a heart to one heart, three at Aquamentus.
+
+On fresh seeds (2000-2299, both networks): D7 from D5's triforce 79.3% against 83.3% (**-4.0 ± 3.0**), D6 from
+D7's triforce 76.0% against 73.3% (+2.7 ± 3.4). Pooled over the 600 seeds the D6 leg is level (-1.3) and **the D7
+leg is 466 of 600 against 501 (-5.8 ± 2.2)**: the deaths spread over rooms of keys it does not train (7x1b goriya
+47 against 38, 7x1c Digdogger 22 against 15, 7x39 Digdogger 5 against 1), Link arriving in D7 with the same health
+(7.66 hearts against 7.73); Digdogger loses 0.35 hearts in 7x1c against 0.14. The lead's ruling (Nov 28): a loss
+elsewhere at 2.6 standard errors, so **arm 7 is not 2.0.1.1**, whatever the whole route says. Arm 8 aims at the
+row: arm 7 with the rehearsal of the 28 untrained keys at weight 3 (`--rehearse-coeff 3`). Arm 7's whole route on
+1000 runs (seeds 0-999, paired with 2.0.1.0's official `2010-1k-route`): **16.5% against 13.3% (+3.2 ± 1.6)**,
+median frames of a finished game 136,528 against 135,961; ends 3x4d 78 (187), 4x13 126 (108), 6x3a 62 (36), 7x1b
+54 (32): the D3 gain carries to the end of the game though the D7 and D6 legs give some of it back.
+
+**Arm 8: arm 7 with the rehearsal at weight 3 (`ppo-d3all-man0-reh3`).** In training `rehearse_kl` 0.0088 over
+iterations 51-100 (arm 7: 0.0133), the teacher's KL and Manhandla's training success as arm 7's (0.025, 0.93). Judged
+first on the row it aims at: D7 from D5's triforce 80.7% (-3.0 ± 3.1) on seeds 1000-1299, 82.3% (-1.0 ± 3.0) on
+2000-2299, **pooled 81.5% against 83.5% (-2.0 ± 2.2)**; from D7's entrance 83.3% (+1.7 ± 3.1).
+
+Every scope then (seeds 1000-1299, paired with c1-768; fresh seeds 2000-2299 where played, c1-768 on the same
+seeds):
+
+| dungeon | from | c1-768 | arm 8 | difference | seeds 2000-2299 | ends (c1-768), seeds 1000 |
+|---|---|---:|---:|---:|---:|---|
+| D3 | start | 73.0% | 80.7% | **+7.7 ± 3.4** | **+8.0 ± 3.3** | 3x4d 38 (51), 3x69 8 (13) |
+| D3 | entrance | 75.3% | 83.0% | **+7.7 ± 3.3** | **+9.7 ± 3.1** | 3x4d 35 (52) |
+| D4 | D3's triforce | 80.0% | 79.0% | -1.0 ± 3.3 | | 4x13 54 (52) |
+| D4 | entrance | 85.3% | 89.0% | +3.7 ± 2.8 | | 4x13 31 (38) |
+| D1 | D4's triforce | 99.0% | 100.0% | +1.0 ± 0.6 | | |
+| D1 | entrance | 100.0% | 100.0% | +0.0 ± 0.0 | | |
+| D2 | D1's triforce | 99.7% | 100.0% | +0.3 ± 0.3 | | |
+| D2 | entrance | 100.0% | 100.0% | +0.0 ± 0.0 | | |
+| D5 | D2's triforce | 81.0% | 79.7% | -1.3 ± 3.3 | +3.0 ± 3.5 | 5x24 29 (26) |
+| D5 | entrance | 86.0% | 88.7% | +2.7 ± 2.7 | +5.7 ± 2.9 | 5x24 21 (24) |
+| D7 | D5's triforce | 83.7% | 80.7% | -3.0 ± 3.1 | -1.0 ± 3.0 | 7x1b 14 (20), 7x1c 14 (10) |
+| D7 | entrance | 81.7% | 83.3% | +1.7 ± 3.1 | | 7x1c 13 (16) |
+| D6 | D7's triforce | 74.0% | 74.7% | +0.7 ± 3.3 | +6.0 ± 3.6 | 6x3a 37 (32) |
+| D6 | entrance | 89.0% | 91.0% | +2.0 ± 2.5 | | 6x3a 17 (24) |
+| D8 | D6's triforce | 98.7% | 99.0% | +0.3 ± 0.9 | | |
+| D8 | entrance | 100.0% | 99.3% | -0.7 ± 0.5 | | 8x3e 2 (0) |
+| D9 | D8's triforce | 41.3% | 39.0% | -2.3 ± 3.8 | | 9x52 42 (27), 9x10 38 (36), 9x42 25 (42) |
+| D9 | entrance | 52.7% | 54.7% | +2.0 ± 4.2 | | 9x52 32 (30), 9x42 28 (33) |
+
+The 1000-run D3 segments: **from the start 84.5% (+11.0 ± 1.8), from the entrance 82.5% (+7.2 ± 1.8)**, Manhandla
+ending 96 and 95 runs (2.0.1.0: 188, 168). Tiers: cheap +0.2 ± 0.2, none losing; rooms -0.1 ± 0.2, one row
+(darknut 5_64c -10.0 ± 3.9; D5's chains level or ahead on both seed sets). The rehearsal at 3 costs a little of
+arm 7's D3 gain (+12.3 / +12.1 there) and takes the D7 leg back to level.
+
+**Arm 8's whole route** (1000 runs, seeds 0-999, paired with 2.0.1.0's official route): **13.2% against 13.3%
+(-0.1 ± 1.5)**, median frames of a finished game 135,626 against 135,961; ends 3x4d 96 (187), 4x13 153 (108), 6x3a
+56 (36), 7x1b 48 (32). Through the route, reached / passed:
+
+| | D3 | D4 | D1 | D2 | D5 | D7 | D6 | D8 | D9 | games |
+|---|---|---|---|---|---|---|---|---|---|---:|
+| 2.0.1.0 | 736 / 1000 | 611 / 736 (83.0%) | 607 / 611 | 605 / 607 | 504 / 605 (83.3%) | 408 / 498 (81.9%) | 316 / 382 (82.7%) | 316 / 316 | 133 / 316 (42.1%) | 133 |
+| arm 7 | 858 / 1000 | 713 / 858 (83.1%) | 706 / 713 | 706 / 706 | 590 / 706 (83.6%) | 462 / 588 (78.6%) | 340 / 438 (77.6%) | 339 / 340 | 165 / 339 (48.7%) | 165 |
+| arm 8 | 845 / 1000 | 674 / 845 (79.8%) | 671 / 674 | 671 / 671 | 567 / 671 (84.5%) | 457 / 563 (81.2%) | 327 / 423 (77.3%) | 324 / 327 | 132 / 324 (40.7%) | 132 |
+
+(The rows are conditional, unpaired; Link enters D4 with 3.8 hearts in all three, Gleeok's room with 2.7-2.8.) Arm 8
+keeps D3's gain through D1 and D2 and gives it back in D4, D6 and D9. **The lead's ruling (Nov 28): arm 8 clears the
+bar** (better on D3, nothing below noise on any scope, the whole route level) **and lands as 2.0.1.1** (the owner:
+an arm that clears it is landed; he keeps 2.0.1.0 and tests 2.0.1.1 himself). From here arms are judged against it.
+
+**Why arm 7 wins more games** (16.5% against arm 8's 13.2%, +3.3 ± 1.6 paired) though it loses the D7 leg: paired
+with 2.0.1.0 by seed, arm 7 finishes 36 games 2.0.1.0 lost in D3 (arm 8: 29), 23 lost in D4 (15), 22 lost in D7
+(11) and 34 lost in D9 (26), and loses about as many games 2.0.1.0 won (112 against 117). No single room makes the
+difference; arm 7's rehearsed keys drift more (`rehearse_kl` 0.013 against 0.009) and the drift happened to land
+well in D9 (48.7% conditional, Ganon 9x42 ending 22-28 runs from the leg on 300 against 42) and badly on the D7
+leg. It argues for training the late keys on purpose (D9 next), not for a looser rehearsal.
+
+### 7c. Dungeon 9 from 2.0.1.1 (the owner, Nov 28: late dungeons first, D9, then D6 and D7, early ones last)
+
+**Arm 9 (`gen1-one/ppo-d9-a8-free3`)**: from arm 8 (2.0.1.1), arm 8's recipe on the eight keys that play Dungeon 9
+(equipment-room, ganon, lanmola, like-like, patra, stalfos-keese-gel, wizzrobe, zol), each on every room it plays:
+the harvested starts arm 8's own every-room arrivals in D9 (`target/p53/harvest-a8`, 2 × 300 runs from D8's
+triforce and from D9's entrance, seeds 400000+) and im768's on their other levels, 0.67
+(`target/p53/ppo_tasks_levels.py`), plus Manhandla on its arm-7 task so the rehearsal does not pull its D3 gain
+back to the teacher; the teacher held at 1.0 except on the keys where D9 is lost (Ganon 9x42, Patra 9x52/9x16/9x61,
+Wizzrobe 9x10/9x30, all three D9-only or D6/D9-only) and Manhandla, weight 0; critic 0.05, rehearsal 3, 100
+iterations. Paired with 2.0.1.1 (arm 8) and c1-768 on the same seeds:
+
+| dungeon | from | seeds | c1-768 | 2.0.1.1 | arm 9 | − 2.0.1.1 | − c1-768 | ends (2.0.1.1) | frames of a win (2.0.1.1) |
+|---|---|---|---:|---:|---:|---:|---:|---|---|
+| D9 | D8's triforce | 1000-1299 | 41.3% | 39.0% | **62.7%** | **+23.7 ± 4.1** | +21.3 ± 3.9 | 9x52 26 (42), 9x10 21 (38), 9x42 12 (25), 9x30 9 (19) | 27,938 (28,347) |
+| D9 | entrance | 1000-1299 | 52.7% | 54.7% | **69.0%** | **+14.3 ± 3.9** | +16.3 ± 3.9 | 9x52 27 (32), 9x10 22 (28), 9x42 8 (28) | 23,378 (23,800) |
+| D9 | D8's triforce | 2000-2299 | 41.3% | | **60.7%** | | +19.3 ± 4.2 | 9x52 38 (c1-768 24), 9x10 18 (38), 9x42 16 (30) | 27,882 (c1-768 28,379) |
+| D9 | entrance | 2000-2299 | 58.0% | | **72.3%** | | +14.3 ± 4.0 | 9x52 26 (22), 9x42 14 (32), 9x30 6 (20) | 23,345 (23,851) |
+
+Ganon's room, the slowest of the route's late rooms (`~/zelda/time-wasters.md`), ends 12-16 runs from the leg
+against 25-42, and a won D9 is 400-500 frames faster; Patra's 9x52 is the room that does not move (better on one
+seed set, worse on the other).
+
+Elsewhere, against 2.0.1.1 on the same seeds (1000-1299 unless noted): D3 from the start +3.7 ± 3.1, from the
+entrance +0.3 ± 3.1; D4 from D3's triforce +6.3 ± 3.1, from the entrance +1.0 ± 2.5; D1 and D2 100% both ways; D5
+from D2's triforce -0.7 ± 3.3, from the entrance -0.7 ± 2.6; D7 from D5's triforce +2.0 ± 3.0, from the entrance
+-1.3 ± 3.3; D6 from D7's triforce +2.0 ± 3.3 (seeds 2000-2299 +0.7 ± 3.4), from its entrance -0.7 ± 2.5, Wizzrobe's
+6x3a ending 27 (37) and 18 (31) from the leg; D8 +0.3 ± 0.7 and +0.7 ± 0.5. D9 against 2.0.1.1 on seeds 2000-2299:
+from the leg 60.7% against 44.3% (+16.3 ± 4.0), from the entrance 72.3% against 55.0% (+17.3 ± 3.9). Tiers
+against 2.0.1.1: cheap +0.7 ± 0.2, rooms +0.3 ± 0.3, no losing row. Freeing Wizzrobe for D9 costs D6 a little time,
+not runs: a won D6 is 190-280 frames slower (9,178 against 8,986 from the entrance).
+
+The 1000-run D9 segments (seeds 0-999, paired with 2.0.1.1's official `2011-1k-post-d8` and `2011-1k-d9`, the
+lead's jobs #2830 and #2826; Ppo55 from here, `target/p53/speed.py` for the speed figures):
+
+| D9 from | 2.0.1.1 | arm 9 | − 2.0.1.1 | ends (2.0.1.1) | median frames of a win | fastest win (all zero-cheat) |
+|---|---:|---:|---:|---|---|---|
+| D8's triforce | 40.5% | **60.7%** | **+20.2 ± 2.2** | 9x52 96 (102), 9x10 98 (130), 9x42 41 (110), 9x30 26 (63) | 27,987 (28,470) | 7:13.220 (7:17.513) |
+| entrance | 49.2% | **68.3%** | **+19.1 ± 2.2** | 9x52 97 (101), 9x10 66 (107), 9x42 41 (100), 9x30 26 (63), 9x61 20 (42) | 23,376 (23,798) | 5:50.822 (5:55.431) |
+
+Patra's 9x52 is level on 1000 runs from both starts; Ganon's 9x42 and 9x30 end fewer than half as many runs, 9x10
+a quarter to a third fewer.
+
+**Arm 10 (`gen1-one/ppo-d67-a9-free`, Dungeons 6 and 7 from arm 9)**: from arm 9, the keys that play D6 and D7
+(`ppo_tasks_levels.py` 6,7), each on every room it plays, with arm 9's own every-room arrivals in D6 and D7
+(`target/p53/harvest-a9`, 300 runs each from the leg and the entrance) at 0.67; Wizzrobe, Goriya and Digdogger free
+(teacher weight 0), D9's Ganon and Patra and Manhandla kept as free families on their arm-9/arm-7 tasks, the rest
+held at 1.0; critic 0.05, rehearsal 3, 24 envs, 100 iterations (job #2843). The scopes it aims at first, seeds
+1000-1299, paired with arm 9 and 2.0.1.1 on the same seeds:
+
+| scope | from | 2.0.1.1 | arm 9 | arm 10 | − arm 9 | − 2.0.1.1 | ends (arm 9) | frames of a win (arm 9) |
+|---|---|---:|---:|---:|---:|---:|---|---|
+| D7 | D5's triforce | 80.7% | 82.7% | 75.7% | **-7.0 ± 3.3** | -5.0 ± 3.4 | 7x1c 38 (6), 7x1b 15 (25), 7x0d 9 (6) | 19,720 (19,207) |
+| D7 | entrance | 83.3% | 82.0% | 84.3% | +2.3 ± 2.9 | +1.0 ± 3.0 | 7x1c 29 (18), 7x1b 6 (14), 7x0d 9 (8) | 13,946 (13,580) |
+| D6 | D7's triforce | 74.7% | 76.7% | 78.3% | +1.7 ± 3.3 | +3.7 ± 3.3 | 6x3a 26 (27), 0x3f 14 (11), 6x38 7 (11) | 14,952 (14,948) |
+| D6 | entrance | 91.0% | 90.3% | 91.3% | +1.0 ± 2.3 | +0.3 ± 2.4 | 6x3a 16 (16), 6x38 6 (6) | 9,122 (9,178) |
+
+Freed, Digdogger (7x1c) loses its fight: 38 of the 285 runs that reach it from the leg die there against arm 9's 6
+of 278, with the same hearts brought in (median 6.5), and a won D7 is 360-510 frames slower; the trainer did not see
+it (Digdogger's own success 0.88-0.94 over the 100 iterations, no trend). Goriya's 7x1b gains (15 and 6 endings
+against 25 and 14), Wizzrobe's 6x3a does not move. **Arm 10 is out** (the D7 leg 2.1 standard errors below arm 9);
+its other scopes were not run. **Arm 11 (`gen1-one/ppo-d67-a9-dighold`)**: arm 10 with Digdogger held at 1.0, the
+one change (job #2869).
+
