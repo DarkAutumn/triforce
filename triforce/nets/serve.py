@@ -267,6 +267,7 @@ class Server:
                 self._graphs = {k: v for k, v in self._graphs.items() if k[0] != index}
                 self._eager.discard(index)
                 self._captured.discard(index)
+                self.graph_bytes -= self._graph_bytes.pop(index, 0)
         self._start()
         return self.queue.policy(index, weights_hash(network))
 
@@ -307,12 +308,14 @@ class Server:
     def _collect(self):
         """Frees every orphaned index no policy or pool actor holds any more: its network, CUDA graphs, recurrent
         states; the index is reused.  Nothing can ask for it (an asking env's actor holds its lease till answered),
-        so the answering thread never meets a freed index.  Reentrant: dropping a network or its graphs may run a
-        finalizer (``_forget``) that collects again on this thread, freeing indices of this call's list; each is
-        taken out of ``_orphans`` before anything is dropped and skipped once gone, so it is freed once."""
+        so the answering thread never meets a freed index.  Reentrant: dropping a network or its graphs (or a cyclic
+        collection while the list is built) may run a finalizer (``_forget``) that orphans and collects again on this
+        thread; the loop walks a copy of ``_orphans``, and each index is checked again (still orphaned, no lease) and
+        taken out of ``_orphans`` before anything is dropped, so it is freed once."""
         with self._lock:
-            for index in [i for i in self._orphans if self.queue.leases(i) == 0]:
-                if index not in self._orphans:
+            for index in list(self._orphans):
+                # Membership last: anything before it (the lease query too) may run a finalizer that frees it.
+                if self.queue.leases(index) != 0 or index not in self._orphans:
                     continue
                 self._orphans.discard(index)
                 self.models.pop(index, None)
@@ -331,27 +334,29 @@ class Server:
             self._thread.start()
 
     def _loop(self):
-        while not self.queue.closed:
-            # Wait for every env that asked in the last second (they step their emulators at different times; a
-            # batch per straggler costs a forward each), at most ``gather`` seconds.  With none active the thread
-            # blocks until a request comes (Nov 23: an idle server woke ten times a second, per served network).
-            now = time.monotonic()
-            self._seen = {slot: t for slot, t in self._seen.items() if now - t < ACTIVE_SECONDS}
-            batch = self.queue.take(timeout=0.1 if self._seen else IDLE_SECONDS, gather=self.gather,
-                                    target=max(1, len(self._seen)))
-            if batch is None:
-                if self._orphans:
-                    self._collect()
-                continue
-            now = time.monotonic()
-            for slot in batch['slot']:
-                self._seen[int(slot)] = now
-            try:
+        # Any failure here (an answer, an idle collection) closes the queue: an env asking afterwards fails with the
+        # reason rather than waiting for a thread that is gone.
+        try:
+            while not self.queue.closed:
+                # Wait for every env that asked in the last second (they step their emulators at different times; a
+                # batch per straggler costs a forward each), at most ``gather`` seconds.  With none active the thread
+                # blocks until a request comes (Nov 23: an idle server woke ten times a second, per served network).
+                now = time.monotonic()
+                self._seen = {slot: t for slot, t in self._seen.items() if now - t < ACTIVE_SECONDS}
+                batch = self.queue.take(timeout=0.1 if self._seen else IDLE_SECONDS, gather=self.gather,
+                                        target=max(1, len(self._seen)))
+                if batch is None:
+                    if self._orphans:
+                        self._collect()
+                    continue
+                now = time.monotonic()
+                for slot in batch['slot']:
+                    self._seen[int(slot)] = now
                 self.answer(batch)
-            except BaseException as error:  # pylint: disable=broad-exception-caught
-                self.error = error
-                self.queue.close(f"the network server failed: {type(error).__name__}: {error}")
-                raise
+        except BaseException as error:  # pylint: disable=broad-exception-caught
+            self.error = error
+            self.queue.close(f"the network server failed: {type(error).__name__}: {error}")
+            raise
 
     @torch.no_grad()
     def answer(self, batch: dict):
@@ -433,6 +438,7 @@ class Server:
         except Exception as error:     # pylint: disable=broad-exception-caught
             self._eager.add(model)
             self._graphs = {k: v for k, v in self._graphs.items() if k[0] != model}
+            self.graph_bytes -= self._graph_bytes.pop(model, 0)
             print(f"triforce: warning: served network {model} runs without CUDA graphs from now on (served eagerly, "
                   f"the run goes on): {type(error).__name__}: {error}", flush=True)
             return None

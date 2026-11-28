@@ -642,6 +642,9 @@ def test_a_freed_index_waits_for_every_policy_and_pool_that_holds_it(states_dir)
             records += [e['record'] for e in pool.poll_events() if e['type'] == 'eval']
         records += [e['record'] for e in pool.poll_events() if e['type'] == 'eval']
         assert len(records) == 2 and server.error is None
+        # The worker drops each finished job (its actor's lease) before it marks the env idle: back from
+        # ``wait_idle`` nothing holds the index, before ``close`` (FableServing).
+        assert server.queue.leases(0) == 0
         pool.close()
         gc.collect()
         server._collect()
@@ -651,6 +654,99 @@ def test_a_freed_index_waits_for_every_policy_and_pool_that_holds_it(states_dir)
     finally:
         gate.set()
         pool.close()
+        server.close()
+
+
+class _LeaseStub:
+    """A queue whose ``leases`` runs ``hook`` once (a finalizer firing inside ``_collect``'s snapshot)."""
+
+    closed = False
+
+    def __init__(self, hook):
+        self.hook = hook
+
+    def leases(self, _index):
+        hook, self.hook = self.hook, None
+        if hook is not None:
+            hook()
+        return 0
+
+    def close(self, _reason):
+        self.closed = True
+
+
+def test_a_finalizer_orphaning_an_index_while_the_orphans_are_listed_frees_each_once():
+    """A cyclic collection inside ``_collect``'s walk over ``_orphans`` may run a dead network's ``_forget`` there,
+    which orphans another index and collects again: the walk survives (it walks a copy) and each index is freed once
+    (FableServing)."""
+    server = Server(device='cpu')
+    real = server.queue
+    try:
+        server._keys = {'dead': 0, 'dying': 1}
+        server.models = {0: torch.nn.Linear(1, 1), 1: torch.nn.Linear(1, 1)}
+        server._next = 2
+        server._forget('dead')                     # index 0 orphaned (the real queue: no lease) and freed
+        assert server._free == [0]
+        server._free, server._orphans, server.models[0] = [], {0}, torch.nn.Linear(1, 1)
+        server.queue = _LeaseStub(lambda: server._forget('dying'))
+        server._collect()
+        assert sorted(server._free) == [0, 1] and not server._orphans and not server.models and not server._keys
+    finally:
+        server.queue = real
+        server.close()
+
+
+@pytest.mark.filterwarnings('ignore::pytest.PytestUnhandledThreadExceptionWarning')     # the thread re-raises it
+def test_a_failure_of_the_idle_collection_closes_the_queue():
+    """The server thread's idle ``_collect`` runs under the failure handler that answers do: it fails, the queue
+    closes with the reason and ``error`` is set, so an env asking afterwards fails instead of waiting forever."""
+    import time
+    server = Server(device='cpu')
+
+    def broken():
+        raise RuntimeError('collect failed')
+    server._collect = broken
+    server._orphans = {7}
+    server._seen = {0: time.monotonic() + 60}       # an env "active": the thread waits 0.1 s, not an hour
+    server._start()
+    server._thread.join(timeout=10)
+    assert not server._thread.is_alive()
+    assert server.queue.closed and isinstance(server.error, RuntimeError)
+    server.close()
+
+
+@pytest.mark.parametrize('where', ['to', 'weights_hash'])
+def test_a_failure_inside_policy_frees_its_index_once_the_network_dies(monkeypatch, where):
+    """``policy`` raising after its key took an index (the network's ``to``, ``weights_hash``): no lease exists, the
+    index is freed once the network dies, and the next network gets exactly one index, that one."""
+    import gc
+    server = Server(device='cpu')
+    try:
+        network = nets.create('wide', native_spec(), hidden_dim=32, depth=1)
+        if where == 'to':
+            original = type(network).to
+            calls = []
+
+            def to(self, *args, **kwargs):
+                if not calls:
+                    calls.append(1)
+                    raise RuntimeError('to failed')
+                return original(self, *args, **kwargs)
+            monkeypatch.setattr(type(network), 'to', to)
+        else:
+            monkeypatch.setattr(serve_module, 'weights_hash', lambda _network: (_ for _ in ()).throw(
+                RuntimeError('hash failed')))
+        with pytest.raises(RuntimeError, match='failed'):
+            server.serve_copy(network)
+        monkeypatch.undo()
+        assert list(server._keys.values()) == [0] and server.queue.leases(0) == 0
+        del network
+        gc.collect()
+        assert server._free == [0] and not server._keys and not server.models
+        other = nets.create('wide', native_spec(), hidden_dim=32, depth=1)
+        assert server.serve_copy(other).model == 0
+        assert list(server._keys.values()) == [0] and not server._free and server._next == 1
+    finally:
         server.close()
 
 
@@ -684,6 +780,42 @@ def test_a_process_ends_cleanly_while_its_served_networks_are_still_playing(stat
     env = {**os.environ, 'CUDA_VISIBLE_DEVICES': ''}
     for _ in range(3):
         done = subprocess.run([sys.executable, '-c', EXIT_WHILE_PLAYING, str(states_dir)],
+                              cwd=Path(__file__).parents[1], env=env, capture_output=True, text=True, timeout=120,
+                              check=False)
+        assert done.returncode == 0 and 'exiting' in done.stdout, (done.returncode, done.stderr[-2000:])
+        assert 'terminate called' not in done.stderr
+
+
+EXIT_WHILE_LEARNING = """
+import sys, tempfile, time
+import torch
+from triforce import _native, nets
+from triforce.nets.serve import learner_process
+from triforce.ppo import Collector
+from tests.networks import native_spec
+torch.set_num_threads(2)
+learner_process(graphs=True)
+config = _native.SpecialistConfig.load('ow-start').replace(start_states=['start'], max_steps=400)
+task = _native.TrainTask(config, tempfile.mkdtemp(), states_dir=sys.argv[1])
+pool = _native.EnvPool(task, num_envs=8, threads=8, seed=1)
+network = nets.create('wide', native_spec(), hidden_dim=1024, depth=4)
+collector = Collector(pool, 4096, 0.99, 0.95)
+collector.start(network)            # a daemon thread inside pool.rollout([served]), as a training's
+time.sleep(1.0)
+print('exiting', flush=True)
+"""
+
+
+def test_a_learner_process_ends_cleanly_while_its_rollout_thread_plays(states_dir):
+    """A training's shape (``ppo.Collector``, ``lab.collect``): the process ends while a daemon thread sits inside
+    ``pool.rollout([served copy])`` and the server's thread answers it: exit code 0, no hang."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    env = {**os.environ, 'CUDA_VISIBLE_DEVICES': ''}
+    for _ in range(3):
+        done = subprocess.run([sys.executable, '-c', EXIT_WHILE_LEARNING, str(states_dir)],
                               cwd=Path(__file__).parents[1], env=env, capture_output=True, text=True, timeout=120,
                               check=False)
         assert done.returncode == 0 and 'exiting' in done.stdout, (done.returncode, done.stderr[-2000:])

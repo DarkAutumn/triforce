@@ -1216,7 +1216,12 @@ impl<E: PoolEnv> Worker<E> {
             match (result, job) {
                 (Ok(Flow::Again), Some(job)) => self.again(id, job),
                 (Ok(Flow::Park), Some(job)) => self.park(id, job),
-                (result, _) => self.shared.finish(id, result),
+                (result, job) => {
+                    // The job (its actor, and the lease that holds a served network's index) goes before the env is
+                    // marked idle: a caller back from `wait_idle` / `rollout` sees no lease of this job.
+                    drop(job);
+                    self.shared.finish(id, result)
+                }
             }
         }
         for env in self.envs.iter_mut() {
