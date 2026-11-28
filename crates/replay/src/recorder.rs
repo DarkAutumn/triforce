@@ -30,6 +30,7 @@ pub struct Mark {
     edits: usize,
     edit_count: u32,
     edit_frame: u32,
+    loads: u32,
 }
 
 /// One run being recorded.
@@ -59,8 +60,9 @@ pub struct Recorder {
     meta: Map<String, Value>,
     /// The policies that made a decision (bit `policy`): META `models` describes the others briefly.
     acted: [u64; 4],
-    /// The frame of the last LOAD ([`Recorder::loaded_this_frame`]).
+    /// The frame of the last LOAD ([`Recorder::loaded_this_frame`]), and the LOADs recorded.
     last_load: Option<u32>,
+    loads: u32,
 }
 
 /// One decision as [`Recorder::decision`] takes it: who acted, the head indices taken, the value estimate, how the
@@ -106,6 +108,7 @@ impl Recorder {
             meta: Map::new(),
             acted: [0; 4],
             last_load: None,
+            loads: 0,
         }
     }
 
@@ -137,6 +140,7 @@ impl Recorder {
             edits: self.edits.bytes.len(),
             edit_count: self.edits.count,
             edit_frame: self.edits.last_frame,
+            loads: self.loads,
         }
     }
 
@@ -145,8 +149,10 @@ impl Recorder {
         mark.frames <= self.inputs.len() && mark.edits <= self.edits.bytes.len()
     }
 
-    /// Drops the frames and edits recorded since `mark`.  Nothing else is written during a look-ahead.
+    /// Drops the frames and edits recorded since `mark`.  Nothing else is written during a look-ahead; a LOAD since
+    /// the mark (its event and LOADED state past the frames kept) is a caller's error and panics.
     pub fn truncate(&mut self, mark: Mark) {
+        assert_eq!(self.loads, mark.loads, "a LOAD was recorded since the mark: a look-ahead cut back loads nothing");
         self.inputs.truncate(mark.frames);
         self.edits.bytes.truncate(mark.edits);
         self.edits.count = mark.edit_count;
@@ -291,6 +297,7 @@ impl Recorder {
         self.states.state(frame, StateKind::Loaded, context, self.edits.count, blob);
         self.keyframe = frame;
         self.last_load = Some(frame);
+        self.loads += 1;
         index
     }
 
@@ -302,6 +309,7 @@ impl Recorder {
         self.events.event(frame, &Event::Load { state: index, edits: self.edits.count, states: self.states.count });
         self.keyframe = frame;
         self.last_load = Some(frame);
+        self.loads += 1;
     }
 
     /// Whether a LOAD was recorded since the last frame.  A player presses a frame's RESETs before its loads, so a

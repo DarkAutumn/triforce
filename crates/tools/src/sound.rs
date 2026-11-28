@@ -19,6 +19,7 @@ use ::zcore::tracks::{self, Mix, Track, Tracks, jingle};
 use ::zcore::{Rom, ZCore};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
+use tfreplay::Watch;
 
 const RATE: f64 = 48_000.0;
 /// Frames without an effect before the effects track must be silent (the output filters settle).
@@ -448,20 +449,30 @@ pub fn sound(
     let (mut pairs, mut quiet_pairs, mut scratch) = (Vec::new(), Vec::new(), Vec::new());
     while player.frame() < end {
         let frame = player.frame();
-        let ran = player.step_watched(false, &mut |nes, after| {
-            if !after {
-                split.prepare(nes);
-                quiet.prepare(nes);
-                if check {
-                    let t = Instant::now();
-                    single.prepare(nes);
-                    checks.time_single += t.elapsed().as_secs_f64();
-                    let t = Instant::now();
-                    live.prepare(nes);
-                    checks.time_live += t.elapsed().as_secs_f64();
-                    checks.before(frame, nes, &split, &quiet);
+        let ran = player.step_watched(false, &mut |nes, watch| {
+            match watch {
+                // A LOAD (a compilation's join): every track picks up from the loaded machine, as the player's does.
+                Watch::Loaded => {
+                    for tracks in [&mut split, &mut quiet, &mut single, &mut live] {
+                        tracks.resume(nes);
+                    }
+                    return;
                 }
-                return;
+                Watch::Before => {
+                    split.prepare(nes);
+                    quiet.prepare(nes);
+                    if check {
+                        let t = Instant::now();
+                        single.prepare(nes);
+                        checks.time_single += t.elapsed().as_secs_f64();
+                        let t = Instant::now();
+                        live.prepare(nes);
+                        checks.time_live += t.elapsed().as_secs_f64();
+                        checks.before(frame, nes, &split, &quiet);
+                    }
+                    return;
+                }
+                Watch::After => {}
             }
             let t = Instant::now();
             split.run(nes, &mut pairs);

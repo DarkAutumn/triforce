@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use replay::{
     Context, Ending, Event, Player, REPLAY_VERSION, RecordOptions, Recorder, Replay, ReplayError, Report, Rewrite,
-    Source, StateKind, Window, cut_states, file_hash, rewrite, rewrite_played, stitch, verify,
+    Source, StateKind, Watch, Window, cut_states, file_hash, rewrite, rewrite_played, stitch, truncate, verify,
 };
 use serde_json::{Map, json};
+use zcore::tracks::{Mix, Tracks};
 use zcore::{Rom, ZCore, state_file};
 
 const START: u8 = 0x08;
@@ -390,4 +391,210 @@ fn rewrites_of_a_replay_with_loads_play_as_it_does() {
     let joined = Replay::parse(stitch(&halves[0], &halves[1], &same).unwrap()).unwrap();
     assert!(verify(rom.clone(), joined.clone(), &no_files).is_ok());
     plays_like(&rom, &replay, joined, &[(0, 400)]);
+}
+
+/// The machine after playing `frame` inputs of `replay` from its start, frame by frame (no seek).
+fn stepped(rom: &Arc<Rom>, replay: &Replay, frame: u32) -> zcore::MachineState {
+    let mut player = Player::open(rom.clone(), replay.clone(), &no_files).unwrap();
+    for _ in 0..frame {
+        assert!(player.step(false).unwrap());
+    }
+    player.nes().snapshot()
+}
+
+/// 400 frames from power on: a state saved at frame 150; at frame 250 RESET pressed, then that state loaded (the
+/// RESET's machine never runs); RESET alone at frame 350; one edit after the last frame.
+fn resetting_replay(rom: &Arc<Rom>) -> Replay {
+    let mut nes = ZCore::power_on(rom.clone());
+    let mut rec = Recorder::new(Arc::new(RecordOptions::default()));
+    rec.set_source(Source::PowerOn { name: "LINK".into(), delay: 0 });
+    drive(&mut nes, &mut rec, rom, 150);
+    let saved = nes.snapshot();
+    drive(&mut nes, &mut rec, rom, 100);
+    nes.reset();
+    rec.event(Event::Reset);
+    nes.restore(&saved);
+    rec.load_state(Context::default(), &state_file::encode(rom, &saved, 0));
+    drive(&mut nes, &mut rec, rom, 100);
+    nes.reset();
+    rec.event(Event::Reset);
+    drive(&mut nes, &mut rec, rom, 50);
+    rec.edit(0x6100, nes.prg_ram()[0x100], 0x5A);
+    nes.poke(0x6100, 0x5A);
+    Replay::parse(finish(&nes, rec, rom)).unwrap()
+}
+
+/// Windows whose first frame has a RESET and a LOAD (the window starts after the RESET and plays the LOAD), or a
+/// RESET alone in a later window of a compilation, and a window to the last frame (its END the machine before the
+/// edit after that frame, which it leaves out): each verifies and plays as the source does; a compilation seeks
+/// across its joins, onto them and a frame either side, forward and back, to the machine stepping there reaches.
+#[test]
+fn windows_at_resets_loads_and_the_end_play_as_the_source_does() {
+    let Some(rom) = rom() else { return };
+    let replay = resetting_replay(&rom);
+    for (from, to) in [(250, 300), (300, 400)] {
+        let (start, end) = window_states(&rom, &replay, from, to);
+        let window = Window { from, to, start: &start, end: Some(&end), about: Map::new() };
+        let cut = Replay::parse(rewrite(&replay, &Rewrite { windows: vec![window], ..Rewrite::default() }).unwrap()).unwrap();
+        assert!(verify(rom.clone(), cut.clone(), &no_files).is_ok(), "{from}..{to}");
+        let events: Vec<_> = cut.events().map(|e| e.unwrap()).map(|e| (e.frame, e.event)).collect();
+        if from == 250 {
+            // The RESET at `from` is before the START; the LOAD after it is played.
+            assert_eq!(events, [(0, Event::Load { state: 1, edits: 0, states: 1 })]);
+        } else {
+            assert_eq!(events, [(50, Event::Reset)]);
+            // The END is the machine after the last input, before the edit after it, which the window leaves out.
+            assert!(cut.edits().all(|e| e.unwrap().frame < 100));
+            let end = state_file::decode(&rom, cut.end_state().blob).unwrap().machine;
+            assert!(state_file::machines_equal(&end, &stepped(&rom, &replay, 400)));
+        }
+        plays_like(&rom, &replay, cut, &[(from, to)]);
+    }
+
+    let parts = [(60, 125), (250, 300), (350, 400)];
+    let starts: Vec<Vec<u8>> = parts.iter().map(|&(from, to)| window_states(&rom, &replay, from, to).0).collect();
+    let windows: Vec<Window<'_>> = parts
+        .iter()
+        .zip(&starts)
+        .map(|(&(from, to), start)| Window { from, to, start, end: None, about: Map::new() })
+        .collect();
+    let compiled = Replay::parse(rewrite_played(rom.clone(), &replay, &Rewrite { windows, ..Rewrite::watching() }).unwrap());
+    let compiled = compiled.unwrap();
+    assert!(verify(rom.clone(), compiled.clone(), &no_files).is_ok());
+    let events: Vec<_> = compiled.events().map(|e| e.unwrap()).map(|e| (e.frame, e.event)).collect();
+    assert!(!events.iter().any(|(_, e)| *e == Event::Reset), "every RESET is at a window's first frame: {events:?}");
+    plays_like(&rom, &replay, compiled.clone(), &parts);
+
+    // The joins are at 65 and 115.
+    let mut player = Player::open(rom.clone(), compiled.clone(), &no_files).unwrap();
+    for frame in [65, 64, 66, 115, 116, 114, 150, 65, 10, 0, 165, 66] {
+        player.seek(frame).unwrap();
+        assert_eq!(player.frame(), frame);
+        assert!(state_file::machines_equal(&player.nes().snapshot(), &stepped(&rom, &compiled, frame)), "frame {frame}");
+    }
+}
+
+/// A replay cut at a keyframe right before a LOAD (the LOAD goes), continued from that machine by a run that
+/// makes the same load at its first frame and later loads its START again, stitches back into a replay that
+/// verifies and plays as the source and the continuation do.
+#[test]
+fn a_cut_before_a_load_continues_and_stitches() {
+    let Some(rom) = rom() else { return };
+    let mut nes = ZCore::power_on(rom.clone());
+    let mut rec = Recorder::new(Arc::new(RecordOptions::default()));
+    rec.set_source(Source::PowerOn { name: "LINK".into(), delay: 0 });
+    drive(&mut nes, &mut rec, &rom, 150);
+    let (saved, blob) = (nes.snapshot(), state_file::encode(&rom, &nes.snapshot(), 0));
+    drive(&mut nes, &mut rec, &rom, 90);
+    let keyframe = nes.snapshot();
+    nes.restore(&saved);
+    rec.load_state(Context::default(), &blob);
+    drive(&mut nes, &mut rec, &rom, 60);
+    let source = Replay::parse(finish(&nes, rec, &rom)).unwrap();
+    let kinds: Vec<_> = source.states().map(|s| (s.frame, s.kind)).collect();
+    assert_eq!(kinds, [(120, StateKind::Keyframe), (240, StateKind::Keyframe), (240, StateKind::Loaded), (300, StateKind::End)]);
+    let cut = Replay::parse(truncate(&source, 1).unwrap()).unwrap();
+    assert!(!cut.has_loads());
+    assert!(verify(rom.clone(), cut.clone(), &no_files).is_ok());
+
+    let mut nes = ZCore::power_on(rom.clone());
+    nes.restore(&keyframe);
+    let mut rec = Recorder::new(Arc::new(RecordOptions::default()));
+    let start = state_file::encode(&rom, &keyframe, 0);
+    rec.state(StateKind::Start, Context::default(), &start);
+    nes.restore(&saved);
+    rec.load_state(Context::default(), &blob);
+    drive(&mut nes, &mut rec, &rom, 30);
+    nes.restore(&keyframe);
+    rec.reload(0);
+    drive(&mut nes, &mut rec, &rom, 30);
+    let rest = Replay::parse(finish(&nes, rec, &rom)).unwrap();
+    assert!(verify(rom.clone(), rest.clone(), &no_files).is_ok());
+
+    let same = |a: &[u8], b: &[u8]| state_file::same_machine(&rom, a, b).unwrap();
+    let joined = Replay::parse(stitch(&cut, &rest, &same).unwrap()).unwrap();
+    let loads: Vec<_> = joined
+        .events()
+        .map(|e| e.unwrap())
+        .filter_map(|e| match e.event {
+            Event::Load { state, .. } => Some((e.frame, joined.states().nth(state as usize).unwrap().kind)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(loads, [(240, StateKind::Loaded), (270, StateKind::Checkpoint)]);
+    assert!(verify(rom.clone(), joined.clone(), &no_files).is_ok());
+    plays_like(&rom, &source, Replay::parse(truncate(&joined, 1).unwrap()).unwrap(), &[(0, 240)]);
+    let mut player = Player::open(rom.clone(), joined, &no_files).unwrap();
+    player.seek(300).unwrap();
+    player.finish().unwrap();
+    assert!(state_file::machines_equal(&player.nes().snapshot(), &nes.snapshot()));
+}
+
+/// What watching needs leaves the keyframes out; a keyframe loaded again is stored as a LOADED state where it is
+/// first loaded, and the next load of it refers to that one.
+#[test]
+fn a_watching_rewrite_keeps_a_reloaded_keyframe() {
+    let Some(rom) = rom() else { return };
+    let mut nes = ZCore::power_on(rom.clone());
+    let mut rec = Recorder::new(Arc::new(RecordOptions::default()));
+    rec.set_source(Source::PowerOn { name: "LINK".into(), delay: 0 });
+    drive(&mut nes, &mut rec, &rom, 240);
+    let keyframe = nes.snapshot();
+    drive(&mut nes, &mut rec, &rom, 10);
+    for _ in 0..2 {
+        nes.restore(&keyframe);
+        rec.reload(1);
+        drive(&mut nes, &mut rec, &rom, 50);
+    }
+    let replay = Replay::parse(finish(&nes, rec, &rom)).unwrap();
+    let watch = Replay::parse(rewrite(&replay, &Rewrite::watching()).unwrap()).unwrap();
+    let states: Vec<_> = watch.states().map(|s| (s.frame, s.kind)).collect();
+    assert_eq!(states, [(250, StateKind::Loaded), (350, StateKind::End)]);
+    let loads: Vec<_> = watch.events().map(|e| e.unwrap()).filter(|e| matches!(e.event, Event::Load { .. })).collect();
+    let edits = |frame: u32| replay.edits().filter(|e| e.as_ref().unwrap().frame < frame).count() as u32;
+    assert_eq!(loads.iter().map(|e| (e.frame, e.event.clone())).collect::<Vec<_>>(), [
+        (250, Event::Load { state: 0, edits: edits(250), states: 0 }),
+        (300, Event::Load { state: 0, edits: edits(300), states: 1 }),
+    ]);
+    assert!(verify(rom.clone(), watch.clone(), &no_files).is_ok());
+    plays_like(&rom, &replay, watch, &[(0, 350)]);
+}
+
+/// Sound kept beside the player ([`Player::step_watched`], as `tf replay sound` keeps its tracks) is the player's own
+/// sound across a compilation's joins when it picks up at each LOAD ([`Watch::Loaded`]), and not when it does not.
+#[test]
+fn sound_beside_the_player_picks_up_at_a_load() {
+    let Some(rom) = rom() else { return };
+    let replay = resetting_replay(&rom);
+    let parts = [(60, 125), (250, 300), (300, 340)];
+    let starts: Vec<Vec<u8>> = parts.iter().map(|&(from, to)| window_states(&rom, &replay, from, to).0).collect();
+    let windows: Vec<Window<'_>> = parts
+        .iter()
+        .zip(&starts)
+        .map(|(&(from, to), start)| Window { from, to, start, end: None, about: Map::new() })
+        .collect();
+    let compiled = rewrite_played(rom.clone(), &replay, &Rewrite { windows, ..Rewrite::watching() }).unwrap();
+    let mut player = Player::open(rom.clone(), Replay::parse(compiled).unwrap(), &no_files).unwrap();
+    player.set_sound(Some(48_000.0));
+    let mut beside = Tracks::new(player.nes(), 48_000.0, Mix::ALL, false, false);
+    let mut deaf = Tracks::new(player.nes(), 48_000.0, Mix::ALL, false, false);
+    let (mut heard, mut missed) = (Vec::new(), Vec::new());
+    while player
+        .step_watched(false, &mut |nes, watch| match watch {
+            Watch::Loaded => beside.resume(nes),
+            Watch::Before => {
+                beside.prepare(nes);
+                deaf.prepare(nes);
+            }
+            Watch::After => {
+                beside.run(nes, &mut heard);
+                deaf.run(nes, &mut missed);
+            }
+        })
+        .unwrap()
+    {}
+    let own = std::mem::take(player.audio());
+    assert!(own.iter().any(|&s| s != 0.0), "the title screen has music");
+    assert_eq!(heard, own);
+    assert_ne!(missed, own);
 }

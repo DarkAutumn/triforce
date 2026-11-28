@@ -252,7 +252,7 @@ def test_a_power_on_replay_is_inputs_alone(scripted_models, states_dir):
     assert other.end_ram()[0x18:0x25].tobytes() != recording.end_ram()[0x18:0x25].tobytes()
 
 
-def test_a_replay_cut_at_a_keyframe_continues_and_stitches(chain_replays):
+def test_a_replay_cut_at_a_keyframe_continues_and_stitches(chain_replays, tmp_path):
     folder, _, runner = chain_replays
     recording = _native.Replay(sorted(folder.iterdir())[0].read_bytes())
     states = recording.states()
@@ -281,6 +281,17 @@ def test_a_replay_cut_at_a_keyframe_continues_and_stitches(chain_replays):
     assert (checkpoint['frame'], checkpoint['state']) == (cut.frames, keyframe['state'])
     assert [event['frame'] for event in joined.events() if event['type'] == 'segment'] == [cut.frames]
     assert len(joined.decisions()['frame']) == len(cut.decisions()['frame']) + len(continued.decisions()['frame'])
+    # The slicer reads the joined run's visits as the continued run's, its first going on from the cut's start: the
+    # room the cut ends in and the continuation starts in is one visit, not a second entry.
+    slicer = _script('replay_slicer')
+    for name, part in (('joined', joined), ('continued', continued)):
+        (tmp_path / f'{name}.tfreplay').write_bytes(part.data)
+    both, rest = (slicer.read_visits(str(tmp_path / f'{name}.tfreplay')) for name in ('joined', 'continued'))
+    assert [v.key for v in both['visits']] == [v.key for v in rest['visits']] and not both['warnings']
+    first, entered = both['visits'][0], slicer.read_visits(str(sorted(folder.iterdir())[0]))['visits'][0].entry
+    assert (first.key, first.entry, first.exit) == (('ox77', 1), entered, rest['visits'][0].exit + cut.frames)
+    assert [(v.entry, v.exit) for v in both['visits'][1:]] == [(v.entry + cut.frames, v.exit + cut.frames)
+                                                             for v in rest['visits'][1:]]
     # Two runs that don't meet don't join.
     with pytest.raises(_native.ReplayError):
         _native.replay_stitch(recording.data, continued.data)
@@ -407,6 +418,7 @@ def test_the_slicer_cuts_runs_into_verified_room_visits_and_compilations(chain_r
     args = slicer.parse_args([str(two), '--out', str(best), '--losses-only', '--compile', '--speed', 'all'])
     runs = [slicer.read_visits(str(path)) for path in sorted(two.iterdir())]
     assert [v.tag for v in runs[0]['visits']] == ['ox3c', 'ox4c']
+    assert [v.completed for v in runs[0]['visits']] == [True, False]        # Link dies in 0x4c
     (compiled,), index = slicer.plan(args, runs, slicer.room_stats(runs))
     done, = slicer.write(compiled.visits[0].path, [compiled], True)
     assert done['verified'] and done['frames'] == sum(v.exit - v.entry for v in compiled.visits)
@@ -485,3 +497,18 @@ def test_the_slicer_buckets_each_visit_against_its_room_and_visit():
     assert buckets == ['fastest', None, None, None, None, 'slow', 'slow', 'slow', 'slow', 'slowest']
     assert slicer.bucket(runs[0]['visits'][1], stats) is None
     assert slicer.room_tag(0, 0x77, True) == 'ox77cave' and slicer.boss_name('boss-dodongo') == 'dodongo'
+
+    # Wins and losses together: the visit a lost run ended in (its death) is in no mark and has no bucket however slow;
+    # a room+visit only a loss reached, and ended in, has no marks at all.
+    def run(ending, *visits):
+        return {'ending': ending, 'visits': [
+            slicer.Visit('x', 0, ending, 3, room, False, 1, 'zol', 0, round(seconds * slicer.FPS), 'exit', completed)
+            for room, seconds, completed in visits]}
+    runs = [run('win', (0x59, seconds, True)) for seconds in range(10, 20)]
+    runs += [run('death', (0x59, 90.0, False)), run('death', (0x59, 15.0, True), (0x60, 5.0, False))]
+    stats = slicer.room_stats(runs)
+    main, lost = stats[('3x59', 1)], stats[('3x60', 1)]
+    assert main['runs'] == 11 and not main['detour'] and main['slow'] < 20
+    assert slicer.bucket(runs[10]['visits'][0], stats) is None and slicer.bucket(runs[9]['visits'][0], stats) == 'slowest'
+    assert (lost['runs'], lost['detour'], lost['fast']) == (0, True, None)
+    assert slicer.bucket(runs[11]['visits'][1], stats) is None and slicer.marks(stats, ('3x60', 1))['median'] is None

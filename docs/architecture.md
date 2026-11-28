@@ -2790,7 +2790,11 @@ A record at frame `k` applies after input frame `k - 1` and before input frame `
   keyframe or the START) is the event alone. `LiveGame.load_savestate(bytes)` loads one mid-take (a
   `state_file()` of the same game), recorded so. Verify, seek, play-zelda and every rewrite play it: a stretch cut
   after a state's first load stores it again (a LOADED record) where the stretch first loads it; a stitch moves
-  the second replay's loads past the first's states and edits.
+  the second replay's loads past the first's states and edits. What keeps its own picture of the machine beside a
+  `Player` is told: `Player::step_watched` reports each LOAD (`Watch::Loaded`, before the frame's remaining edits),
+  where `tf replay sound`'s own tracks pick up from the loaded machine as the player's do; `tf replay clip` and
+  `replay_bomb_windows` refuse a replay that loads (`Replay::has_loads`: the jump would read as play). A
+  look-ahead cut back to a `Recorder::mark` must not have loaded (`truncate` panics).
 - **Cutting and joining.** `replay_truncate(data, state_index)` ends a replay at one of its keyframes or
   checkpoints; a chain started from that state (`Route.load(checkpoint=replay.states()[i])`) records a replay
   whose embedded START is that state; `replay_stitch(a, b)` joins the two (frames shifted, a SEGMENT event and a
@@ -2806,8 +2810,12 @@ A record at frame `k` applies after input frame `k - 1` and before input frame `
   is the source's input frames `from..to` with the machine before input `from` (after a RESET there, before the
   frame's loads and edits) as its embedded START and the machine before input `to` as its END: it carries those
   frames' records of every kept stream moved back by `from` and the TARGETS, MASKS and ROOM event in force at
-  `from` again at frame 0. Several windows (in order, apart) make one replay of the stretches back to back: each
-  after the first is loaded where the one before ends (its START a LOADED state and a LOAD event, after the one
+  `from` again at frame 0. What the env writes after a step (CHEATS, REWARDS and the OUTCOME, EPISODE and VISIT
+  events) is tagged with the frame after it, so a window takes those of `from + 1..=to` (`Window`): cut at room
+  entries, a slice holds its own visit's OUTCOME and VISIT at its end and not the room before's at its start, and a
+  window to the last frame keeps the run's last ones. Several windows (in order, apart) make one replay of the
+  stretches back to back: each after the first is loaded where the one before ends (its START a LOADED state and a
+  LOAD event, after the one
   before's END as a KEYFRAME, so verify checks every stretch). META is the source's with `kind` `clip`, `source`
   checkpoint, the ending (given, the source's when the last stretch reaches its end, else `unknown` "clipped") and
   `clip`: the window's `about` with `from`/`to` and the source's `kind` (several: `parts`, one a window, and `ends`
@@ -2815,15 +2823,18 @@ A record at frame `k` applies after input frame `k - 1` and before input frame `
   `segments` or `rng_phase`. `replay::cut_states(rom, replay, resolve, frames)` gives the machine at each cut in
   one pass (`start` after the frame's RESET, `end` before it); `replay::rewrite_played` finds the ENDs a window
   leaves out by playing the output. Python: `_native.replay_rewrite(data, watch=False, sections=None,
-  events=None, keyframes=None, windows=[{'from', 'to', 'start', 'end'?, 'about'?}], ending=None)` and
-  `_native.replay_cut_states(data, frames)`.
+  events=None, keyframes=None, windows=[{'from', 'to', 'start', 'end'?, 'about'?}], ending=None)` (`data` the bytes
+  or a parsed `Replay`, parsed once for many rewrites) and `_native.replay_cut_states(data, frames)`.
 - **The slicer** (`scripts/replay_slicer.py`, the owner, Nov 28; a queue job): cuts recorded runs down to room
   visits in two passes. Pass 1 reads every replay's ROOM events and VISIT records without the emulator: each visit's
-  room (`3x4d`, the overworld `ox55`, a cave `ox77cave`), visit number (the n-th entry into that room in the run),
+  room (`3x4d`, the overworld `ox55`, a cave `ox77cave`), visit number (the n-th entry into that room in the run;
+  in a stitched replay a segment's first ROOM, of the room the segment before ended in, goes on with that visit),
   family, frames (seconds = frames / 60.0988, the chain records' figure) and outcome; per room+visit over the
-  selected runs (`--wins-only`, `--losses-only`) the 10% mark, median, 90% mark, mean and lost (mean − 10% mark), a
-  room+visit in fewer than 80% of them a detour with no bucket. A visit's bucket: `slowest` above its
-  room+visit's 90% mark, `slow` above the median up to the 90% mark, `fastest` below the 10% mark. Groupings
+  completed visits of the selected runs (`--wins-only`, `--losses-only`; neither: both, with a warning; a visit is
+  completed unless a run that is no win ended in it) the 10% mark, median, 90% mark, mean and lost (mean − 10%
+  mark), a room+visit reached by fewer than 80% of them a detour with no bucket. A completed visit's bucket:
+  `slowest` above its room+visit's 90% mark, `slow` above the median up to the 90% mark, `fastest` below the 10%
+  mark (`all`: every visit). Groupings
   (any together, each its own tree): `--rooms [N|ROOMS]` (`rooms/<room>/v<N>/`; N: the N room+visits losing the
   most), `--bosses [N|NAMES]` (`bosses/<boss>/`: aquamentus, dodongo, manhandla, gleeok, digdogger, gohma, ganon),
   `--families [N|NAMES]` (`families/<family>/`; a group's lost is its room+visits' added up), `--visits
@@ -2833,8 +2844,9 @@ A record at frame `k` applies after input frame `k - 1` and before input frame `
   of its visits back to back (`00000817-win.slow.tfreplay`, several windows joined by LOADs) and its list
   (`.slow.md`: each visit with where it starts in the compilation, its seconds and its room+visit's marks).
   Pass 2 walks only the replays with something to write, once each in `--parallel` processes (`replay_cut_states`
-  at every visit's first and last frame), writes each file stripped for watching (`replay_rewrite(watch=True)`) and
-  verifies it (`replay_verify`). A slice of one visit is about 70 KB (two states and the source's META). The marks
+  at every visit's first and last frame), parses each once, writes each file stripped for watching
+  (`replay_rewrite(watch=True)`) and verifies it (`replay_verify`). A slice of one visit is about 70 KB (two states
+  and the source's META). The marks
   are linearly interpolated quantiles (numpy's default, `time-wasters.md`'s); `run_stats.py`'s room statistics
   use the nearest rank. A 0-frame record (the milestone a won run ends on) is no visit; a record whose frames
   don't end at its own event is warned about; an input that is a slice itself (META kind `clip`), has no seed or
@@ -2842,7 +2854,8 @@ A record at frame `k` applies after input frame `k - 1` and before input frame `
   replays, stop the run before pass 2; `--compile` takes neither `--visits` nor `--top`; a replay or file that fails
   in pass 2 is reported and left out of the index, and the run exits 1.
 - **Clips: one room of a run** (the owner, Nov 26: "show me just one room"). `tf replay clip FILE|DIR... --room
-  L:RR [--visit N|all] [--playable] --out DIR [--jobs N]` plays each replay and writes each visit to the room as a
+  L:RR [--visit N|all] [--playable] --out DIR [--jobs N]` plays each replay (one that loads savestates is refused)
+  and writes each visit to the room as a
   replay of its own, `<stem>_<L>x<RR>_v<N>.tfreplay` (`7:1b` -> `_7x1b_v1`; the room in hex, `0:77` an overworld
   room, `0:77:cave` the cave or cellar under it). A visit runs while `$10` CurLevel and `$EB` RoomId say the room
   (in or out of a cave or cellar by `$12` GameMode `$09-$0C`) and ends at a death there (`$12` = `$11`). The

@@ -271,8 +271,15 @@ def test_a_savestate_loaded_mid_take_replays_and_cuts_bit_for_bit():
     assert clip.frames == recording.frames - at and clip.meta['clip']['what'] == 'across the load'
     assert [s['kind'] for s in clip.states()] == ['start', 'loaded', 'end']
     assert _native.replay_verify(cut)['frames'] == clip.frames
+    # A parsed Replay rewrites as its bytes do (the slicer parses a run once for all its slices).
+    assert _native.replay_rewrite(recording, watch=True, windows=[window]) == cut
+    with pytest.raises(TypeError):
+        _native.replay_rewrite('a path is no replay')
     with pytest.raises(ValueError):
         _native.replay_rewrite(data, sections=['INPUTS'])
+    # The bomb metrics would take the jump at the load for play: refused.
+    with pytest.raises(_native.ReplayError, match='loads savestates'):
+        _native.replay_bomb_windows(data, [])
 
 
 def test_endings_of_a_done_take(tmp_path):

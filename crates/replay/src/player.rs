@@ -38,6 +38,18 @@ impl Load {
     }
 }
 
+/// Where [`Player::step_watched`] calls its watcher with the machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Watch {
+    /// A LOAD just restored a state, before the frame's remaining edits: sound kept beside the machine picks up
+    /// from here (`zcore::tracks::Tracks::resume`), as the player's own does.
+    Loaded,
+    /// The frame's edits are applied and it runs next (`Tracks::prepare`).
+    Before,
+    /// The frame ran (`Tracks::run`).
+    After,
+}
+
 /// A replay being played.  Before input frame `k` runs, a RESET event tagged `k` presses the console's RESET
 /// button (`ZCore::reset`), then the EDITS records tagged `k` are applied; a state recorded at frame `k` is the
 /// machine after that frame's RESET.  A LOAD event restores its state where it was recorded among the frame's edits
@@ -279,16 +291,17 @@ impl Player {
         }
     }
 
-    /// Presses RESET where a RESET event is tagged with the current frame, then goes through the frame's loads,
-    /// states (compared when `compare`; START and LOADED never are) and edits in their recorded order, each edit
-    /// after checking the byte it replaces.
-    fn apply_edits(&mut self, compare: bool) -> Result<(), ReplayError> {
+    /// Presses RESET where a RESET event is tagged with the current frame, then goes through the frame's loads
+    /// (each told to `watch`), states (compared when `compare`; START and LOADED never are) and edits in their
+    /// recorded order, each edit after checking the byte it replaces.
+    fn apply_edits(&mut self, compare: bool, watch: &mut dyn FnMut(&ZCore, Watch)) -> Result<(), ReplayError> {
         self.press_resets();
         loop {
             let point = (self.frame, self.edit as u32);
             if let Some(load) = self.loads.get(self.load).copied().filter(|l| l.key() == (point.0, point.1, self.state as u32)) {
                 self.load_state(load.state)?;
                 self.load += 1;
+                watch(&self.nes, Watch::Loaded);
                 continue;
             }
             if let Some(entry) = self.states.get(self.state).copied().filter(|s| (s.frame, s.edits) == point) {
@@ -316,21 +329,21 @@ impl Player {
         }
     }
 
-    fn advance(&mut self, render: bool, compare: bool, watch: &mut dyn FnMut(&ZCore, bool)) -> Result<bool, ReplayError> {
+    fn advance(&mut self, render: bool, compare: bool, watch: &mut dyn FnMut(&ZCore, Watch)) -> Result<bool, ReplayError> {
         let Some(&buttons) = self.inputs.get(self.frame as usize) else {
             return Ok(false);
         };
-        self.apply_edits(compare)?;
+        self.apply_edits(compare, watch)?;
         if let Some(tracks) = &mut self.sound {
             tracks.prepare(&self.nes);
         }
-        watch(&self.nes, false);
+        watch(&self.nes, Watch::Before);
         self.nes.run_frame(buttons, render);
         self.buttons = buttons;
         if let Some(tracks) = &mut self.sound {
             tracks.run(&self.nes, &mut self.audio);
         }
-        watch(&self.nes, true);
+        watch(&self.nes, Watch::After);
         self.frame += 1;
         Ok(true)
     }
@@ -340,9 +353,10 @@ impl Player {
         self.advance(render, false, &mut |_, _| {})
     }
 
-    /// [`Player::step`], calling `watch(nes, false)` once the frame's edits are applied and `watch(nes, true)`
-    /// once it ran: for sound kept beside the machine (`zcore::tracks::Tracks::prepare` and `run`).
-    pub fn step_watched(&mut self, render: bool, watch: &mut dyn FnMut(&ZCore, bool)) -> Result<bool, ReplayError> {
+    /// [`Player::step`], calling `watch` with the machine after each LOAD of the frame ([`Watch::Loaded`]), once
+    /// the frame's edits are applied ([`Watch::Before`]) and once it ran ([`Watch::After`]): for sound kept beside
+    /// the machine (`zcore::tracks::Tracks::resume`, `prepare` and `run`).
+    pub fn step_watched(&mut self, render: bool, watch: &mut dyn FnMut(&ZCore, Watch)) -> Result<bool, ReplayError> {
         self.advance(render, false, watch)
     }
 
@@ -413,7 +427,7 @@ impl Player {
         if self.frame != self.frames() {
             return format_error(format!("finish at frame {} of {}", self.frame, self.frames()));
         }
-        self.apply_edits(false)
+        self.apply_edits(false, &mut |_, _| {})
     }
 }
 
@@ -422,7 +436,7 @@ impl Player {
 pub fn verify(rom: Arc<Rom>, replay: Replay, resolve: Resolve<'_>) -> Result<Report, ReplayError> {
     let mut player = Player::open(rom, replay, resolve)?;
     while player.advance(false, true, &mut |_, _| {})? {}
-    player.apply_edits(true)?;
+    player.apply_edits(true, &mut |_, _| {})?;
     if let Some(missed) = player.states.get(player.state) {
         return Err(ReplayError::Diverged {
             frame: missed.frame,

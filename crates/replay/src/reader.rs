@@ -161,14 +161,11 @@ impl Replay {
     /// the records before it, at or before its frame and edits; the rest at or after) and of the EDITS (`edits`: the
     /// records before it, of its frame or earlier; the rest of its frame or later), and loads a record before it, or
     /// the LOADED record stored right there (its first load); the loads are in order; every LOADED state is first
-    /// loaded where it is stored.
+    /// loaded where it is stored.  Only the LOADs are decoded: the other events' payloads are stepped over.
     fn check_loads(&self, states: &[State<'_>], edits: u32) -> Result<(), ReplayError> {
         let mut loads = Vec::new();
-        for record in self.events() {
-            let record = record?;
-            if let Event::Load { state, edits, states } = record.event {
-                loads.push((record.frame, edits, states, state));
-            }
+        for load in self.load_records() {
+            loads.extend(load?);
         }
         if loads.is_empty() && states.iter().all(|s| s.kind != StateKind::Loaded) {
             return Ok(());
@@ -205,6 +202,42 @@ impl Replay {
             Some(i) => format_error(format!("STATES section: the LOADED state {i} is loaded by no LOAD where it is stored")),
             None => Ok(()),
         }
+    }
+
+    /// The LOAD events as `(frame, edits, states, state)`, None for every other event (its payload stepped over,
+    /// not decoded).
+    fn load_records(&self) -> Records<'_, Option<(u32, u32, u32, u32)>> {
+        /// Steps over `len` bytes.
+        fn skip(c: &mut Cursor<'_>, len: usize) -> Result<(), ReplayError> {
+            c.take(len)?;
+            Ok(())
+        }
+        self.records(section::EVENTS, 0, |c, frame, _| {
+            match c.u8()? {
+                EVENT_LOAD => {
+                    let (state, edits, states) = (c.varint()?, c.varint()?, c.varint()?);
+                    return Ok(Some((frame, edits, states, state)));
+                }
+                EVENT_ROOM => skip(c, 6)?,
+                EVENT_OUTCOME | EVENT_VISIT => {
+                    let len = c.varint()? as usize;
+                    skip(c, len)?;
+                }
+                EVENT_EPISODE => {
+                    let len = c.varint()? as usize;
+                    skip(c, len + 2)?;
+                }
+                EVENT_CONTROL | EVENT_SEGMENT | EVENT_RESET => {}
+                _ => return c.error("an unknown event"),
+            }
+            Ok(None)
+        })
+    }
+
+    /// Whether the replay loads a savestate anywhere (a LOAD event; version 4): a compilation's joins, a load
+    /// recorded mid-run.  What keeps its own state of the machine beside a [`crate::Player`] sees a jump there.
+    pub fn has_loads(&self) -> bool {
+        self.load_records().any(|load| matches!(load, Ok(Some(_))))
     }
 
     pub(crate) fn section(&self, kind: u16) -> Option<&Section> {
