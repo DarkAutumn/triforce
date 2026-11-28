@@ -897,7 +897,8 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
 
 ## Versioning (the owner, Nov 11; the third number and model compatibility redefined Nov 23)
 
-- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.0.16`: a training reset writes Link's hearts as the game holds them
+- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.1.2`; every version since 2.0.1.0 is in
+  `docs/model-versions.md`; 2.0.0.16: a training reset writes Link's hearts as the game holds them
   (`env::start_states::hearts_encoding`: a whole number of hearts below full was written with an empty partial heart,
   which the HUD draws the same but which survives one hit more: 22% of zol's and 15% of darknut's resets on `d3first`;
   found by the owner playing `emu-zelda.py`; chains and replays carry the game's own hearts and are unchanged, single-room
@@ -930,8 +931,9 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   end of the game; it carries round 26's schema 6 observation of 1.5.1.0, the one input change for Dungeon 7 to Ganon,
   decisions 2026-11-16; earlier runs are stamped 1.9.0.0, not converted; 2.0.0.0 changes no input, so a 1.9 run was
   stamped 2.0.0.0). It is the
-  single source: `triforce.__version__` and `_native.VERSION` read it, `pyproject.toml` repeats it and the Cargo
-  workspace version is its first three numbers (`tests/test_version.py` checks all of them).
+  single source: `triforce.__version__` and `_native.VERSION` read it, `pyproject.toml` and `uv.lock`'s entry for
+  the project repeat it (a bump updates both: uv rewrites a stale lock in any checkout that runs `uv run`) and the
+  Cargo workspace version is its first three numbers (`tests/test_version.py` checks all of them).
   - **A fresh generation breaks the ship of Theseus** (the owner, Nov 23): every network the version plays is trained
     from scratch by today's pipeline (route data, states, curricula, rewards, recipe): no weights carried from an
     earlier generation by continuing, warm-starting, converting or imitating its networks (a student may learn from
