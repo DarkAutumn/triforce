@@ -8,7 +8,7 @@ use crate::game::screen_with;
 use ::replay::{ENDINGS, EVENT_NAMES, Ending, Event, Names, OUTCOME_CLASSES, Player, Replay, Rewrite, Window, section};
 use numpy::{PyArray, PyArray1, PyArrayMethods};
 use parking_lot::Mutex;
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList};
 use serde_json::{Map, Value};
@@ -373,10 +373,12 @@ fn given(d: &Bound<'_, PyDict>) -> PyResult<Given> {
 }
 
 /// The replay rewritten (`crates/replay` `rewrite`): only some of its streams and only some stretches of it.
+/// `data`: the replay's bytes, or a `Replay` (parsed once for many rewrites of it, as the slicer's).
 /// `watch`: start from what watching needs (no REWARDS, DECISIONS, TARGETS, MASKS, keyframes, OUTCOME, EPISODE or
 /// VISIT events) instead of everything; `sections` (names of REWARDS, DECISIONS, TARGETS, MASKS), `events` (event
 /// type names; 'reset' and 'load' are always kept) and `keyframes` say what is kept instead.  `windows`: the
-/// stretches kept, in order, each a dict `{'from', 'to'}` (input frames, `to` excluded), `'start'` (the machine
+/// stretches kept, in order, each a dict `{'from', 'to'}` (input frames, `to` excluded; the records written after a
+/// step, CHEATS, REWARDS, OUTCOME, EPISODE and VISIT, those tagged `from + 1` to `to`), `'start'` (the machine
 /// before input `from` after its RESET, a TFZSTATE's bytes: `replay_cut_states`), optional `'end'` (before input
 /// `to`'s RESET; found by playing when left out) and `'about'` (META `clip` entries); the stretches after the first
 /// are loaded where the one before ends (LOAD events).  `ending`: `{'kind': one of ENDINGS, 'result', 'outcome',
@@ -386,7 +388,7 @@ fn given(d: &Bound<'_, PyDict>) -> PyResult<Given> {
 #[allow(clippy::too_many_arguments)]
 pub fn replay_rewrite<'py>(
     py: Python<'py>,
-    data: &[u8],
+    data: &Bound<'py, PyAny>,
     watch: bool,
     sections: Option<Vec<String>>,
     events: Option<Vec<String>>,
@@ -394,7 +396,17 @@ pub fn replay_rewrite<'py>(
     windows: Option<Vec<Bound<'py, PyDict>>>,
     ending: Option<Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyBytes>> {
-    let replay = parse(data)?;
+    let parsed;
+    let replay = match data.cast::<PyReplay>() {
+        Ok(given) => &given.get().replay,
+        Err(_) => {
+            let Ok(bytes) = data.cast::<PyBytes>() else {
+                return Err(PyTypeError::new_err("data: a replay's bytes or a Replay"));
+            };
+            parsed = parse(bytes.as_bytes())?;
+            &parsed
+        }
+    };
     let base = if watch { Rewrite::watching() } else { Rewrite::default() };
     let sections = match sections {
         None => base.sections,
@@ -442,7 +454,7 @@ pub fn replay_rewrite<'py>(
         ending,
     };
     let rom = context::rom(py)?;
-    let out = py.detach(|| ::replay::rewrite_played(rom, &replay, &spec)).map_err(replay_err)?;
+    let out = py.detach(|| ::replay::rewrite_played(rom, replay, &spec)).map_err(replay_err)?;
     Ok(PyBytes::new(py, &out))
 }
 
@@ -487,7 +499,9 @@ pub fn replay_verify<'py>(py: Python<'py>, data: &[u8], states_dir: Option<PathB
 /// FIGHT, BOMB allowed by the bomb rule, the mode `never`; `frame` the input frames run before the decision). Returns
 /// the run's windows: `[{'metric': 'tenth'|'carrier', 'open_frame', 'open_room', 'close_frame', 'close_room'
 /// ('3:0x5b', '0:0x77:cave'), 'outcome', 'killed_type', 'killed_slot' (None: nothing), 'full_bag', 'drop' (None, or
-/// 'none', 'pending', 'fell', 'taken', 'wasted', 'lost')}]`.
+/// 'none', 'pending', 'fell', 'taken', 'wasted', 'lost')}]`.  A replay that loads savestates (LOAD events: a
+/// compilation's joins) is refused with `ReplayError`: the machine jumps at a load, which the metrics would take for
+/// play.
 #[pyfunction]
 #[pyo3(signature = (data, facts, states_dir=None))]
 pub fn replay_bomb_windows<'py>(
@@ -498,6 +512,11 @@ pub fn replay_bomb_windows<'py>(
 ) -> PyResult<Bound<'py, PyList>> {
     use env::bomb_windows::{BombFrames, StepFacts};
     let (rom, replay, resolve) = (context::rom(py)?, parse(data)?, resolver(py, states_dir)?);
+    if replay.has_loads() {
+        return Err(ReplayError::new_err(
+            "the replay loads savestates (LOAD events, as a compilation's joins do): score the run it was cut from",
+        ));
+    }
     let edits: Vec<::replay::Edit> = replay.edits().collect::<Result<_, _>>().map_err(replay_err)?;
     let windows = py
         .detach(|| {

@@ -284,6 +284,12 @@ impl Event {
     pub fn plays(&self) -> bool {
         matches!(self, Event::Reset | Event::Load { .. })
     }
+
+    /// Whether the env writes the event after a step (OUTCOME, EPISODE, VISIT, like the CHEATS and REWARDS
+    /// records): it is tagged with the frame after the step's last input, so it belongs with the frames before it.
+    pub fn after_step(&self) -> bool {
+        matches!(self, Event::Outcome(_) | Event::Episode { .. } | Event::Visit(_))
+    }
 }
 
 /// How the recorded run ended.

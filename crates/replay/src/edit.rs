@@ -1,6 +1,8 @@
 //! Joining two replays end to start, cutting one at a state, and rewriting one: only some of its streams, and only
 //! some stretches of it (each starting from the machine state there, joined by LOAD events).
 
+use std::ops::Range;
+
 use serde_json::{Map, Value, json};
 
 use crate::format::{
@@ -353,12 +355,13 @@ fn payload(record: &[u8]) -> &[u8] {
     &record[len..]
 }
 
-/// Appends the records of a stream at source frames `from..limit` to `out`, moved to start at `base`; with `carry`
-/// (a stream written only when it changes) the last record before `from` too, at `base`, unless one is at `from`.
+/// Appends the records of a stream at source frames `keep` to `out`, moved so that source frame `from` lands at
+/// `base`; with `carry` (a stream written only when it changes) the last record before `keep` too, at `base`, unless
+/// one is at `from`.
 fn copy<T>(
     mut records: Records<'_, T>,
+    keep: Range<u32>,
     from: u32,
-    limit: u32,
     base: u32,
     carry: bool,
     out: &mut Stream,
@@ -370,11 +373,11 @@ fn copy<T>(
         let Some(record) = records.next() else { break };
         record?;
         let frame = records.frame();
-        if frame >= limit {
+        if frame >= keep.end {
             break;
         }
         let raw = payload(&bytes[start..records.position()]);
-        if frame < from {
+        if frame < keep.start {
             held = Some(raw).filter(|_| carry);
             continue;
         }
@@ -392,7 +395,12 @@ fn copy<T>(
 /// One stretch of a source replay that a [`Rewrite`] keeps.
 #[derive(Debug, Clone)]
 pub struct Window<'a> {
-    /// The source's input frames `from..to` (`to` excluded).
+    /// The source's input frames `from..to` (`to` excluded): their inputs, and the records tagged `from..to` of the
+    /// streams written before a frame (EDITS, DECISIONS, TARGETS, MASKS, states, the ROOM, CONTROL, SEGMENT, RESET
+    /// and LOAD events).  The records the env writes after a step (CHEATS, REWARDS and the OUTCOME, EPISODE and
+    /// VISIT events, [`Event::after_step`]) are tagged with the frame after it, so the stretch's are those tagged
+    /// `from + 1..=to` (from frame 0 when `from` is 0): a stretch cut at a room entry keeps its own visit's OUTCOME
+    /// and VISIT at its end and leaves the room before's at its start.
     pub from: u32,
     pub to: u32,
     /// The machine before input `from`: after that frame's RESET, before its loads and edits (a `TFZSTATE`).
@@ -472,10 +480,11 @@ struct OutState<'s> {
 /// `replay` rewritten by `spec` (the crate's building block for cutting replays down): the streams it keeps, over
 /// the stretches it keeps.  Without windows the output is the source with streams left out (its start, frames and
 /// ending kept).  With windows it starts (embedded) from the first one's `start` and plays each stretch's inputs,
-/// every kept stream's records of those frames moved to where the stretch lands, the RESET at its first frame
-/// excepted (`start` is after it); TARGETS, MASKS and the ROOM event in force at a stretch's first frame are written
-/// again there.  META is the source's; with windows `kind` `clip`, `source` `checkpoint`, no `segments` or
-/// `rng_phase` (they describe the whole) and `clip`: the window's `about` with `from`, `to` and the source's `kind`
+/// every kept stream's records of the stretch ([`Window`]: those written after a step are of the steps in it) moved
+/// to where the stretch lands, the RESET at its first frame excepted (`start` is after it); TARGETS, MASKS and the
+/// ROOM event in force at a stretch's first frame are written again there.  META is the source's; with windows `kind`
+/// `clip`, `source` `checkpoint`, no `segments` or `rng_phase` (they describe the whole) and `clip`: the window's
+/// `about` with `from`, `to` and the source's `kind`
 /// (several windows: `kind`, `parts`, one such object a window, and `ends` `keyframes`: each part's END is kept as a
 /// KEYFRAME before the next part's load, whatever `keyframes` says).  META `stripped` names the sections, events
 /// ([`EVENT_NAMES`]) and `keyframes` left out (with what the source had left out).
@@ -544,19 +553,21 @@ pub fn rewrite(replay: &Replay, spec: &Rewrite<'_>) -> Result<Vec<u8>, ReplayErr
             }
             frame += count;
         }
-        copy(replay.edits(), from, limit, base, false, &mut edits)?;
-        copy(replay.cheats(), from, limit, base, false, &mut cheats)?;
+        // What the env writes after a step goes with the stretch the step is in (`Window`).
+        let post = if windowed { from + u32::from(from > 0)..to.saturating_add(1) } else { from..limit };
+        copy(replay.edits(), from..limit, from, base, false, &mut edits)?;
+        copy(replay.cheats(), post.clone(), from, base, false, &mut cheats)?;
         if keep(section::REWARDS) {
-            copy(replay.rewards(), from, limit, base, false, &mut rewards)?;
+            copy(replay.rewards(), post.clone(), from, base, false, &mut rewards)?;
         }
         if keep(section::DECISIONS) {
-            copy(replay.decisions()?, from, limit, base, false, &mut decisions)?;
+            copy(replay.decisions()?, from..limit, from, base, false, &mut decisions)?;
         }
         if keep(section::TARGETS) {
-            copy(replay.targets(), from, limit, base, windowed, &mut targets)?;
+            copy(replay.targets(), from..limit, from, base, windowed, &mut targets)?;
         }
         if keep(section::MASKS) {
-            copy(replay.masks(), from, limit, base, windowed, &mut masks)?;
+            copy(replay.masks(), from..limit, from, base, windowed, &mut masks)?;
         }
 
         // The stretch's states and loads in their recorded order; a load of a state not written becomes a LOADED
@@ -618,11 +629,19 @@ pub fn rewrite(replay: &Replay, spec: &Rewrite<'_>) -> Result<Vec<u8>, ReplayErr
                 events.event(base, &room.event);
             }
         }
-        for record in all_events.iter().filter(|r| inside(r.frame)) {
-            match &record.event {
-                Event::Load { .. } => events.event(at(record.frame), &loads.next().expect("one a load")),
-                Event::Reset if windowed && record.frame == from => {}
-                event if event.plays() || spec.events.contains(&event.code()) => events.event(at(record.frame), event),
+        for record in all_events.iter().filter(|r| inside(r.frame) || post.contains(&r.frame)) {
+            let (frame, event) = (record.frame, &record.event);
+            match event {
+                Event::Load { .. } if inside(frame) => events.event(at(frame), &loads.next().expect("one a load")),
+                Event::Reset if windowed && frame == from => {}
+                event if event.after_step() => {
+                    if post.contains(&frame) && spec.events.contains(&event.code()) {
+                        events.event(at(frame), event);
+                    }
+                }
+                event if inside(frame) && (event.plays() || spec.events.contains(&event.code())) => {
+                    events.event(at(frame), event)
+                }
                 _ => {}
             }
         }

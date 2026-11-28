@@ -117,6 +117,6 @@ pub use format::{
 };
 pub use names::{Choice, Names, room_text};
 #[cfg(feature = "zcore")]
-pub use player::{Player, Report, cut_states, rewrite_played, verify};
+pub use player::{Player, Report, Watch, cut_states, rewrite_played, verify};
 pub use reader::{Records, Replay};
 pub use recorder::{Mark, RecordOptions, Recorder, Thought};

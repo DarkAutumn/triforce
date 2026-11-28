@@ -673,8 +673,12 @@ fn a_window_starts_where_it_was_cut() {
     let edits: Vec<_> =
         all(replay.edits()).into_iter().filter(|e| inside(e.frame)).map(|e| Edit { frame: e.frame - 50, ..e }).collect();
     assert_eq!(all(cut.edits()), edits);
-    let cheats: Vec<_> =
-        all(replay.cheats()).into_iter().filter(|c| inside(c.frame)).map(|c| Cheat { frame: c.frame - 50, ..c }).collect();
+    // The cheats are written after a step, tagged with the frame after it: the stretch's steps' are those of 51..=130.
+    let cheats: Vec<_> = all(replay.cheats())
+        .into_iter()
+        .filter(|c| (51..=130).contains(&c.frame))
+        .map(|c| Cheat { frame: c.frame - 50, ..c })
+        .collect();
     assert_eq!(all(cut.cheats()), cheats);
     let states: Vec<_> = cut.states().map(|s| (s.frame, s.kind, s.blob.to_vec())).collect();
     assert_eq!(states, [
@@ -730,6 +734,60 @@ fn a_window_starts_where_it_was_cut() {
     assert_eq!(kinds, [(0, StateKind::Start), (40, StateKind::Keyframe), (50, StateKind::End)]);
 }
 
+/// A window of the fixed game's frames `from..to` between stand-in states.
+fn window<'a>(from: u32, to: u32, start: &'a [u8], end: &'a [u8]) -> Window<'a> {
+    Window { from, to, start, end: Some(end), about: Map::new() }
+}
+
+/// What the env writes after a step (CHEATS, REWARDS, the OUTCOME, EPISODE and VISIT events) is tagged with the frame
+/// after it, a room entry's frame: a window from one room entry to the next keeps its own visit's OUTCOME and VISIT
+/// (at its last frame), not the visit before's (at its first); two windows meeting there share none; a window to the
+/// replay's last frame keeps the run's last records.
+#[test]
+fn a_window_keeps_what_its_own_steps_wrote() {
+    let replay = recorded(200, &[], true, true, 9);
+    let (start, end, second) = (blob(1), blob(2), blob(3));
+    let rewritten = |windows: Vec<Window<'_>>| {
+        Replay::parse(rewrite(&replay, &Rewrite { windows, ..Rewrite::default() }).unwrap()).unwrap()
+    };
+    let events = |replay: &Replay| -> Vec<(u32, Event)> {
+        all(replay.events()).into_iter().map(|e| (e.frame, e.event)).collect()
+    };
+    let source = events(&replay);
+    let room = |k: u32| source.iter().find(|(f, e)| *f == k && matches!(e, Event::Room { .. })).unwrap().1.clone();
+    let closed = |k: u32| [Event::Outcome(format!("exit-{k}")), Event::Visit(format!("{{\"room\": {k}}}"))];
+
+    // The room entered at 48 is left at 56; frame 48 also holds the OUTCOME and VISIT of the visit before.
+    let visit = rewritten(vec![window(48, 56, &start, &end)]);
+    assert_eq!(events(&visit), [(0, room(48)), (8, closed(56)[0].clone()), (8, closed(56)[1].clone())]);
+    let cheat = all(replay.cheats()).into_iter().find(|c| c.frame == 56).unwrap();
+    assert_eq!(all(visit.cheats()), [Cheat { frame: 8, ..cheat }]);
+    assert_eq!(streams(&visit, 0).rewards, [(8, "move".to_owned(), 56.0), (8, "time".to_owned(), -0.25)]);
+
+    // Two windows meeting at 48: its records go with the first, the second starts with its LOAD and ROOM.
+    let both = rewritten(vec![window(40, 48, &start, &end), window(48, 56, &second, &end)]);
+    let first_edits = all(both.edits()).iter().filter(|e| e.frame < 8).count() as u32;
+    let load = Event::Load { state: 2, edits: first_edits, states: 2 };
+    assert_eq!(events(&both), [
+        (0, room(40)),
+        (8, closed(48)[0].clone()),
+        (8, closed(48)[1].clone()),
+        (8, load),
+        (8, room(48)),
+        (16, closed(56)[0].clone()),
+        (16, closed(56)[1].clone()),
+    ]);
+    assert_eq!(all(both.cheats()).iter().map(|c| c.frame).collect::<Vec<_>>(), [8, 16]);
+
+    // To the last frame: the run's last records, EPISODE among them; the next room's entry is not the window's.
+    let last = rewritten(vec![window(192, 200, &start, &end)]);
+    let episode = Event::Episode { ending: "success-exit".into(), class: 0, terminated: true, truncated: false };
+    let [outcome, record] = closed(200);
+    assert_eq!(events(&last), [(0, room(192)), (8, outcome), (8, record), (8, episode)]);
+    assert_eq!(all(last.cheats()).len(), 1);
+    assert_eq!((last.frames(), last.ending_name()), (8, "win"));
+}
+
 /// A loaded state is stored once, where it is first loaded; loading it again is an event alone, and a stretch cut
 /// after its first load stores it again where the stretch first loads it.
 #[test]
@@ -779,6 +837,68 @@ fn a_load_in_an_older_version_is_refused() {
     bytes[8] = 3;
     let error = Replay::parse(bytes).unwrap_err().to_string();
     assert!(error.contains("a LOAD event or LOADED state in a version 3 replay"), "{error}");
+}
+
+/// Cutting at a keyframe that shares its frame with a LOAD: a LOAD before the keyframe is kept (the END is the
+/// loaded machine), one after it goes; a replay continued from that END that loads its START again stitches on, the
+/// load then of the CHECKPOINT the END became.
+#[test]
+fn a_cut_or_join_where_a_load_is() {
+    let mut rec = Recorder::new(options(false));
+    rec.set_source(Source::File { name: "0_77c_0".into(), file_hash: 1 });
+    play(&mut rec, 0, 40, &[40], false);
+    rec.load_state(context(40), &blob(99));
+    play(&mut rec, 0, 60, &[], false);
+    let source = Replay::parse(rec.finish(1, ending(1), context(60), &blob(60))).unwrap();
+    assert!(source.has_loads());
+    let cut = Replay::parse(truncate(&source, 0).unwrap()).unwrap();
+    assert!(!cut.has_loads());
+    assert_eq!(cut.states().map(|s| (s.frame, s.kind, s.blob[30])).collect::<Vec<_>>(), [(40, StateKind::End, 40)]);
+
+    let mut rec = Recorder::new(options(false));
+    rec.set_source(Source::File { name: "0_77c_0".into(), file_hash: 1 });
+    play(&mut rec, 0, 40, &[], false);
+    rec.load_state(context(40), &blob(99));
+    rec.state(StateKind::Keyframe, context(40), &blob(98));
+    play(&mut rec, 0, 60, &[], false);
+    let loaded = Replay::parse(rec.finish(1, ending(1), context(60), &blob(60))).unwrap();
+    let cut = Replay::parse(truncate(&loaded, 1).unwrap()).unwrap();
+    let states: Vec<_> = cut.states().map(|s| (s.frame, s.kind, s.blob[30])).collect();
+    assert_eq!(states, [(40, StateKind::Loaded, 99), (40, StateKind::End, 98)]);
+    let loads: Vec<_> = all(cut.events()).into_iter().filter(|e| matches!(e.event, Event::Load { .. })).collect();
+    let edits = cut.edits().count() as u32;
+    assert_eq!(loads, [EventRecord { frame: 40, event: Event::Load { state: 0, edits, states: 0 } }]);
+
+    // Continued from the END (blob 98), loading its START again at 50.
+    let mut rest = Recorder::new(options(false));
+    rest.state(StateKind::Start, context(40), &blob(98));
+    play(&mut rest, 40, 50, &[], false);
+    rest.reload(0);
+    play(&mut rest, 40, 60, &[], false);
+    let rest = Replay::parse(rest.finish(2, ending(1), context(60), &blob(61))).unwrap();
+    let joined = Replay::parse(stitch(&cut, &rest, &|_, _| false).unwrap()).unwrap();
+    let states: Vec<_> = joined.states().map(|s| (s.frame, s.kind, s.blob[30])).collect();
+    assert_eq!(states, [(40, StateKind::Loaded, 99), (40, StateKind::Checkpoint, 98), (60, StateKind::End, 61)]);
+    let loads: Vec<_> = all(joined.events())
+        .into_iter()
+        .filter_map(|e| match e.event {
+            Event::Load { state, states, .. } => Some((e.frame, state, states)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(loads, [(40, 0, 0), (50, 1, 2)]);
+}
+
+/// A look-ahead is cut back to its mark; one that loaded a state cannot be (its LOAD would stay behind).
+#[test]
+#[should_panic(expected = "a LOAD was recorded since the mark")]
+fn truncating_to_a_mark_before_a_load_is_refused() {
+    let mut rec = Recorder::new(options(false));
+    play(&mut rec, 0, 10, &[], false);
+    let mark = rec.mark();
+    play(&mut rec, 0, 12, &[], false);
+    rec.load_state(context(12), &blob(12));
+    rec.truncate(mark);
 }
 
 /// A RESET recorded after a LOAD before the next frame would be pressed before the load on playback: refused.

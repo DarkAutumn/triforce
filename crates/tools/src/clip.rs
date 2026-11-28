@@ -202,10 +202,16 @@ pub struct Clipped {
     pub written: usize,
 }
 
-/// Writes `file`'s clips into `options.out`.
+/// Writes `file`'s clips into `options.out`.  A replay that loads savestates (LOAD events: a compilation's joins)
+/// is refused: the machine jumps at a load, which the scan of visits would take for play.
 pub fn clip_file(rom: &Arc<Rom>, file: &Path, options: &Options, resolve: Resolve<'_>) -> Result<Clipped> {
     let bytes = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;
     let replay = Replay::parse(bytes).with_context(|| file.display().to_string())?;
+    ensure!(
+        !replay.has_loads(),
+        "{}: it loads savestates (LOAD events, as a compilation's joins do): clip the run it was cut from",
+        file.display()
+    );
     let meta = replay.meta()?;
     let room = options.room;
     let all = visits(&scan(rom, &replay, resolve)?, room);
