@@ -1223,8 +1223,21 @@ impl GameView {
         self.arrows() == ArrowKind::Silver
     }
 
+    /// `InvRupees` ($66D), the count the game itself checks: a shop's "can I buy"
+    /// (asm:Cave_State2TalkOrShopOrDoorCharge, `InvRupees` >= the price) and the arrow's refusal at 0
+    /// (asm:Arrow_Wield). Everywhere else Link's rupees are [`GameView::purse`].
     pub fn rupees(&self) -> i32 {
         self.var(Var::Rupees)
+    }
+
+    /// Link's purse: the rupees he holds once the count settles, `InvRupees` plus what is still to be counted in
+    /// (`InvRupeesToAdd`) minus what is still to be counted off (`InvRupeesToSubtract`). A pickup
+    /// (asm:Item_TakeOneRupee, five of them for the blue rupee) or a cave's gift (asm:Inv_PostRupeeCredit) raises
+    /// `InvRupeesToAdd` once, a shot arrow or a purchase `InvRupeesToSubtract`; asm:Inv_ChangeRupees then moves 1 a
+    /// second frame between them and `InvRupees`, which leaves this sum alone (0:0x0f's 100 rupees: 200 frames of
+    /// counting, the purse 100 from the first).
+    pub fn purse(&self) -> i32 {
+        self.var(Var::Rupees) + self.var(Var::RupeesToAdd) - self.var(Var::RupeesToSubtract)
     }
 
     pub fn bombs(&self) -> i32 {

@@ -533,8 +533,9 @@ impl Default for CurriculumConfig {
 
 /// `items: {bombs: ...}`: when the specialist may place bombs (the owner, Nov 11).  Every mode but `never` also allows
 /// the 10th damage-free kill's bomb (`$50` = 9: a bomb kill then arms a forced bomb drop), whatever the room and the
-/// reserve: that bomb pays itself back.  In every mode a granted bomb (`zelda::cheats`) only opens the wall
-/// ([`ItemsConfig::bomb_targets`]).
+/// reserve: that bomb pays itself back; the one exception is a route's `bomb_rules: {tenth_off}` rooms (the owner,
+/// Nov 28: 9:0x62 on `d3first`, [`ItemsConfig::tenth`]).  In every mode a granted bomb (`zelda::cheats`) only opens
+/// the wall ([`ItemsConfig::bomb_targets`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BombUse {
@@ -556,12 +557,13 @@ pub enum BombUse {
 
 impl BombUse {
     /// Whether BOMB may be placed in `state` (the game's own rules aside: bombs held, a free slot, something to
-    /// bomb), with `reserve` bombs to keep.
-    pub fn allows(self, map: &zelda::GameMap, state: &zelda::GameView, reserve: u8) -> bool {
+    /// bomb), with `reserve` bombs to keep; `tenth`: the 10th damage-free kill's bomb is offered here
+    /// (`zelda::objectives::GameCompletion::tenth_bomb`).
+    pub fn allows(self, map: &zelda::GameMap, state: &zelda::GameView, reserve: u8, tenth: bool) -> bool {
         let required = || map.requires_bombs(state.full_location());
         match self {
             BombUse::Never => false,
-            _ if state.next_kill_arms_drop() => true,
+            _ if tenth && state.next_kill_arms_drop() => true,
             BombUse::Tenth => false,
             BombUse::Required => required(),
             BombUse::Free => required() || state.bombs() > i32::from(reserve),
@@ -594,10 +596,11 @@ impl BombUse {
 /// `required`, `reserve`), a family's `items` switch, ARROW's `rupee-reserve`, a step's `sword-off`, and the rules
 /// that keep a kind to some directions: `bomb-targets` (BOMB only toward the wall it opens), `facings` (ARROW,
 /// CANDLE by the route), `doorways` (MOVE kept out of a doorway), `bomb-catch` (BOMB only where it would hurt
-/// `items.bomb_catch` monsters; Darknut40's switched-off proposal).
-pub const MASK_REASONS: [&str; 11] = [
+/// `items.bomb_catch` monsters; Darknut40's switched-off proposal); `tenth-off` (the owner, Nov 28: BOMB on a kill
+/// streak of 9 in a route's `bomb_rules: {tenth_off}` room, where the 10th kill's bomb is not offered).
+pub const MASK_REASONS: [&str; 12] = [
     "never", "tenth", "required", "reserve", "items", "rupee-reserve", "sword-off", "bomb-targets", "facings",
-    "doorways", "bomb-catch",
+    "doorways", "bomb-catch", "tenth-off",
 ];
 
 /// The route's direction rules in force, added to `rules` ([`ItemsConfig::mask_rules`]): BOMB kept to the bomb
@@ -625,8 +628,9 @@ pub fn route_mask_rules(
 /// [`BombUse`]). `recorder`, `food` and `candle` (round 24) are off unless a family turns them on: no family before
 /// Dungeon 5 uses them, and a model that never had them unmasked never learned what they do. `arrows` too (round 26,
 /// the lead's answer 1: every shot costs a rupee the route needs for Gohma's and Ganon's arrows; the families that
-/// need arrows turn it on), and where on, ARROW waits while Link holds no more rupees than the route's
-/// `rupee_reserve` (the game itself refuses at 0, asm:Arrow_Wield).
+/// need arrows turn it on), and where on, ARROW waits while Link's purse ([`zelda::GameView::purse`]: what he holds
+/// once the count settles) is no more than the route's `rupee_reserve` (the game itself refuses at an `InvRupees` of
+/// 0, asm:Arrow_Wield: `GameView::available_actions`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ItemsConfig {
@@ -648,6 +652,11 @@ pub struct ItemsConfig {
     /// lifts it wherever one bomb is right.
     #[serde(default)]
     pub bomb_catch: u8,
+    /// The 10th damage-free kill's bomb is offered (every mode but `never`); false only on a route step in a
+    /// `bomb_rules: {tenth_off}` room ([`ItemsConfig::on_step`]; the owner, Nov 28: 9:0x62 on `d3first`). Route data,
+    /// never a family's: not read from or written to its YAML.
+    #[serde(skip, default = "yes")]
+    pub tenth: bool,
 }
 
 impl Default for ItemsConfig {
@@ -660,6 +669,7 @@ impl Default for ItemsConfig {
             food: false,
             candle: false,
             bomb_catch: 0,
+            tenth: true,
         }
     }
 }
@@ -668,20 +678,28 @@ impl ItemsConfig {
     /// These switches on a route step with its own bomb mode (routes.yaml `bombs:`, round 28,
     /// `zelda::objectives::GameCompletion::step_bombs`; None: the family's): 8:0x6e, which boss-manhandla (`free`)
     /// crosses to its bomb wall by the mask of `required`. `weapon`: BOMB may be a weapon here (false where the
-    /// route's bomb rules take it off, round 37: the mode is [`BombUse::without_weapon`]).
-    pub fn on_step(&self, bombs: Option<&str>, weapon: bool) -> ItemsConfig {
+    /// route's bomb rules take it off, round 37: the mode is [`BombUse::without_weapon`]); `tenth`: the 10th kill's
+    /// bomb is offered here (false in a `tenth_off` room, `zelda::objectives::GameCompletion::tenth_bomb`).
+    pub fn on_step(&self, bombs: Option<&str>, weapon: bool, tenth: bool) -> ItemsConfig {
         let mode = bombs.and_then(BombUse::named).unwrap_or(self.bombs);
-        ItemsConfig { bombs: if weapon { mode } else { mode.without_weapon() }, ..self.clone() }
+        ItemsConfig { bombs: if weapon { mode } else { mode.without_weapon() }, tenth, ..self.clone() }
+    }
+
+    /// The next kill is the 10th damage-free one (`$50` = 9: a bomb kill arms a forced drop) and its bomb is offered
+    /// here ([`ItemsConfig::tenth`]).
+    fn tenth_kill(&self, state: &zelda::GameView) -> bool {
+        self.tenth && state.next_kill_arms_drop()
     }
 
     /// The `bomb_catch` limit in force in `state` (0: none): only for a `free` family's weapon bomb. Lifted where one
     /// bomb is right: while BOMB is kept to bomb targets (`targets`: a wall, a granted bomb), in a `requires_bombs`
     /// room (the walls, Dodongo's room), while a boss lives in the room (Manhandla, Gleeok, Digdogger, Aquamentus:
-    /// their bombs are the route's, one at a time), and on the 10th damage-free kill (that bomb arms a forced drop).
+    /// their bombs are the route's, one at a time), and on the 10th damage-free kill where its bomb is offered (that
+    /// bomb arms a forced drop).
     pub fn bomb_catch_in(&self, map: &zelda::GameMap, state: &zelda::GameView, targets: bool) -> u8 {
         let single = targets
             || map.requires_bombs(state.full_location())
-            || state.next_kill_arms_drop()
+            || self.tenth_kill(state)
             || state.active_enemies().any(|e| zelda::enums::enemy::is_boss(e.id));
         if self.bombs == BombUse::Free && !single { self.bomb_catch } else { 0 }
     }
@@ -695,13 +713,14 @@ impl ItemsConfig {
         bomb_reserve: u8,
         rupee_reserve: u8,
     ) -> Vec<ActionKind> {
-        let arrows = self.arrows && state.rupees() > i32::from(rupee_reserve);
-        self.kinds_off(self.bombs.allows(map, state, bomb_reserve), arrows)
+        let arrows = self.arrows && state.purse() > i32::from(rupee_reserve);
+        self.kinds_off(self.bombs.allows(map, state, bomb_reserve, self.tenth), arrows)
     }
 
     /// Why [`ItemsConfig::disabled_kinds`] masks each kind it masks (round 40, a replay's MASKS): BOMB by its mode
-    /// (`never`, `tenth`, `required`: not a room that requires bombs, `reserve`: no more than the route's reserve),
-    /// ARROW by `rupee-reserve` when on, every other kind (and ARROW off) by the family's `items` switch.
+    /// (`never`, `tenth`, `required`: not a room that requires bombs, `reserve`: no more than the route's reserve;
+    /// `tenth-off` instead on a kill streak of 9 where the 10th kill's bomb is not offered), ARROW by `rupee-reserve`
+    /// when on, every other kind (and ARROW off) by the family's `items` switch.
     pub fn mask_rules(
         &self,
         map: &zelda::GameMap,
@@ -713,6 +732,9 @@ impl ItemsConfig {
             .into_iter()
             .map(|kind| {
                 let why = match kind {
+                    ActionKind::Bomb if !self.tenth && state.next_kill_arms_drop() && self.bombs != BombUse::Never => {
+                        "tenth-off"
+                    }
                     ActionKind::Bomb => match self.bombs {
                         BombUse::Never => "never",
                         BombUse::Tenth => "tenth",
@@ -738,7 +760,7 @@ impl ItemsConfig {
     /// - where the mode is `required` (round 22, 4:0x21's bomb waste), and where it is `free` in a room whose bomb is
     ///   for something it opens while Link holds no more bombs of his own than the route's `reserve` (round 26: the
     ///   reserve means the same inside a bomb-wall room as outside, its wall open or shut); neither when the next
-    ///   kill arms a forced drop (any bomb kill pays itself back).
+    ///   kill arms a forced drop where its bomb is offered (any bomb kill pays itself back).
     pub fn bomb_targets(
         &self,
         map: &zelda::GameMap,
@@ -758,7 +780,7 @@ impl ItemsConfig {
             BombUse::Free => opens && state.bombs() - granted <= i32::from(reserve),
             BombUse::Tenth | BombUse::Never => false,
         };
-        let limited = grant || (kept && !state.next_kill_arms_drop());
+        let limited = grant || (kept && !self.tenth_kill(state));
         limited.then(|| objective.map_or_else(Vec::new, |o| zelda::objectives::route_bomb_targets(map, state, o)))
     }
 
@@ -2370,7 +2392,9 @@ mod tests {
     }
 
     /// Bombs by mode: `never` never; the 10th kill (`$50` = 9) in every other mode; `required` in requires_bombs
-    /// rooms; `free` there always and elsewhere above the reserve.
+    /// rooms; `free` there always and elsewhere above the reserve.  The owner, Nov 28: where the route's `tenth_off`
+    /// takes the 10th kill's bomb away (`tenth` false), a streak of 9 offers nothing the mode doesn't, and the mask
+    /// says `tenth-off`.
     #[test]
     fn bomb_use_modes() {
         use zelda::{GameView, Var, tables::RAM_SIZE};
@@ -2386,7 +2410,7 @@ mod tests {
         let (wall, field) = (0x2c, 0x2b);
         assert!(map.requires_bombs(view(wall, 0, 0).full_location()));
         assert!(!map.requires_bombs(view(field, 0, 0).full_location()));
-        let allows = |mode: BombUse, room, bombs, help, reserve| mode.allows(&map, &view(room, bombs, help), reserve);
+        let allows = |mode: BombUse, room, bombs, help, reserve| mode.allows(&map, &view(room, bombs, help), reserve, true);
         for help in [0, 8, 10] {
             assert!(!allows(BombUse::Tenth, field, 4, help, 0));
             assert!(allows(BombUse::Required, wall, 4, help, 3) && !allows(BombUse::Required, field, 4, help, 0));
@@ -2397,6 +2421,16 @@ mod tests {
             assert!(allows(mode, field, 1, 9, 5), "{mode:?}: the 10th kill's bomb goes below the reserve");
         }
         assert!(!allows(BombUse::Never, wall, 4, 9, 0));
+        let tenth_off = |mode: BombUse, room, bombs, reserve| mode.allows(&map, &view(room, bombs, 9), reserve, false);
+        assert!(!tenth_off(BombUse::Tenth, field, 4, 0) && !tenth_off(BombUse::Required, field, 4, 0));
+        assert!(!tenth_off(BombUse::Free, field, 3, 3) && tenth_off(BombUse::Free, field, 4, 3), "the reserve stands");
+        assert!(tenth_off(BombUse::Required, wall, 4, 0), "the wall stands");
+        let required = ItemsConfig { bombs: BombUse::Required, ..Default::default() };
+        let rules = |items: &ItemsConfig, help| items.mask_rules(&map, &view(field, 4, help), 0, 0);
+        assert!(!rules(&required, 9).iter().any(|&(kind, _)| kind == ActionKind::Bomb));
+        let off = required.on_step(None, true, false);
+        assert!(rules(&off, 9).contains(&(ActionKind::Bomb, "tenth-off")), "{:?}", rules(&off, 9));
+        assert!(rules(&off, 8).contains(&(ActionKind::Bomb, "required")), "below 9 the mode's own reason");
         let items = ItemsConfig { bombs: BombUse::Tenth, arrows: false, recorder: true, ..Default::default() };
         let (food, candle) = (ActionKind::Food, ActionKind::Candle);
         assert_eq!(items.fixed_disabled_kinds(), vec![ActionKind::Arrow, food, candle]);
@@ -2411,29 +2445,42 @@ mod tests {
     }
 
     /// Round 26: a family with arrows shoots only above the route's rupee reserve (`rupee_reserve`); without arrows
-    /// never; the game's own refusal at 0 rupees is the inventory's (`GameView::available_actions`).
+    /// never; the game's own refusal at 0 rupees is the inventory's (`GameView::available_actions`).  The owner, Nov
+    /// 28: the reserve is judged on Link's purse (`InvRupees` + `InvRupeesToAdd` - `InvRupeesToSubtract`): while
+    /// 0x0f's 100 rupees count in, ARROW is offered (the game's own check is `InvRupees` > 0), and an arrow's rupee
+    /// still to be counted off is spent.
     #[test]
     fn arrows_wait_above_the_rupee_reserve() {
         use zelda::{GameView, Var, tables::RAM_SIZE};
         let map = std::sync::Arc::new(zelda::GameMap::builtin());
-        let view = |rupees: u8| {
+        let view = |rupees: u8, add: u8, subtract: u8| {
             let mut ram = [0u8; RAM_SIZE];
             ram[Var::Mode.addr() as usize] = 5;
             ram[Var::Location.addr() as usize] = 0x44;
             ram[Var::Rupees.addr() as usize] = rupees;
+            ram[Var::RupeesToAdd.addr() as usize] = add;
+            ram[Var::RupeesToSubtract.addr() as usize] = subtract;
             ram[Var::Arrows.addr() as usize] = 1;
             ram[Var::Bow.addr() as usize] = 1;
             GameView::new(&ram, 0, false, map.clone())
         };
         let arrows = ItemsConfig { arrows: true, ..Default::default() };
         let off = |items: &ItemsConfig, rupees, reserve| {
-            items.disabled_kinds(&map, &view(rupees), 0, reserve).contains(&ActionKind::Arrow)
+            items.disabled_kinds(&map, &view(rupees, 0, 0), 0, reserve).contains(&ActionKind::Arrow)
         };
         assert!(!off(&arrows, 3, 2) && off(&arrows, 2, 2) && off(&arrows, 0, 0));
         assert!(!off(&arrows, 1, 0), "no reserve: down to the game's own limit");
         assert!(off(&ItemsConfig::default(), 200, 0), "arrows off by default");
-        assert!(view(1).available_actions()[ActionKind::Arrow.index()]);
-        assert!(!view(0).available_actions()[ActionKind::Arrow.index()], "the game refuses an arrow at 0 rupees");
+        assert!(view(1, 0, 0).available_actions()[ActionKind::Arrow.index()]);
+        assert!(!view(0, 0, 0).available_actions()[ActionKind::Arrow.index()], "the game refuses an arrow at 0 rupees");
+        let purse = |rupees, add, subtract, reserve| {
+            let v = view(rupees, add, subtract);
+            !arrows.disabled_kinds(&map, &v, 0, reserve).contains(&ActionKind::Arrow)
+                && v.available_actions()[ActionKind::Arrow.index()]
+        };
+        assert!(purse(3, 97, 0, 8), "counting in: the purse is 100");
+        assert!(!purse(9, 0, 1, 8), "an arrow's rupee to be counted off is spent: the purse is 8");
+        assert!(!purse(0, 100, 0, 8), "the game's own refusal at an InvRupees of 0 stands");
     }
 
     /// Round 28: a route step's own bomb mode replaces the family's on that step (`ItemsConfig::on_step`): a `free`
@@ -2443,15 +2490,16 @@ mod tests {
     #[test]
     fn a_step_names_its_own_bomb_mode() {
         let free = ItemsConfig { bombs: BombUse::Free, arrows: true, ..Default::default() };
-        assert_eq!(free.on_step(None, true), free);
-        assert_eq!(free.on_step(Some("sometimes"), true), free);
-        let step = free.on_step(Some("required"), true);
+        assert_eq!(free.on_step(None, true, true), free);
+        assert_eq!(free.on_step(Some("sometimes"), true, true), free);
+        let step = free.on_step(Some("required"), true, true);
         assert_eq!(step, ItemsConfig { bombs: BombUse::Required, ..free.clone() });
-        assert_eq!(free.on_step(None, false), step, "no weapon: free is required");
-        assert_eq!(free.on_step(Some("free"), false), step, "the step's free too");
+        assert_eq!(free.on_step(None, false, true), step, "no weapon: free is required");
+        assert_eq!(free.on_step(Some("free"), false, true), step, "the step's free too");
+        assert_eq!(free.on_step(None, true, false), ItemsConfig { tenth: false, ..free.clone() }, "a tenth_off room");
         for mode in [BombUse::Never, BombUse::Tenth, BombUse::Required] {
             assert_eq!(mode.without_weapon(), mode);
-            assert_eq!(free.on_step(Some(&format!("{mode:?}").to_lowercase()), false).bombs, mode);
+            assert_eq!(free.on_step(Some(&format!("{mode:?}").to_lowercase()), false, true).bombs, mode);
         }
         for (name, mode) in [("never", BombUse::Never), ("tenth", BombUse::Tenth), ("free", BombUse::Free)] {
             assert_eq!(BombUse::named(name), Some(mode));

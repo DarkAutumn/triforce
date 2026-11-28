@@ -1394,7 +1394,9 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         // route's bomb rules may take BOMB as a weapon off (the mode capped at `required`).
         let step_bombs = self.objectives.as_ref().and_then(|gc| gc.step_bombs(self.session.state()));
         let weapon = self.objectives.as_ref().is_none_or(|gc| !gc.weapon_bombs_off(self.session.state()));
-        let items = config.items.on_step(step_bombs, weapon);
+        // The owner, Nov 28: no 10th-kill bomb in the route's `bomb_rules: {tenth_off}` rooms (9:0x62 on d3first).
+        let tenth = self.objectives.as_ref().is_none_or(|gc| gc.tenth_bomb(self.session.state()));
+        let items = config.items.on_step(step_bombs, weapon, tenth);
         let mut rules = items.mask_rules(self.session.game_map(), self.session.state(), reserve, rupees);
         let mut kinds: Vec<ActionKind> = rules.iter().map(|&(kind, _)| kind).collect();
         // Round 29: a route step may put the sword away (`sword: false`, 9:0x06's old man).

@@ -892,7 +892,7 @@ def walk(route: str, out: str, iterations: int, patience: int, attempts: int = 6
         carry, path = os.path.join(out, 'carry', name), os.path.join(out, name)
         state = game.restore(pre_entry)
         game.save_state_file(carry)
-        facts = {**door_facts(game), 'bombs': state.bombs, 'keys': state.keys, 'rupees': state.rupees}
+        facts = {**door_facts(game), 'bombs': state.bombs, 'keys': state.keys, 'rupees': state.purse}
         refill_hearts(game)
         game.save_state_file(path)
         loaded = game.load(path, randomize_rng=False, fresh_room=False)

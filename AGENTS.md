@@ -777,7 +777,12 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   Over all three: "we must ALWAYS allow bombs and deeply encourage them if we are on the 10th kill force drop, no
   matter the room or enemies, that remains true." Every mode but `never` (boss-gleeok's) offers BOMB on the 10th
   damage-free kill in every room (a granted bomb still opens only its wall); the bomb kill pays
-  `reward-armed-bomb-drop`, the drop's pickup `reward-gained-bombs`, in every family.
+  `reward-armed-bomb-drop`, the drop's pickup `reward-gained-bombs`, in every family. **The one exception**
+  (the owner, Nov 28: "the 10th streak is unimpeachable [...] However we need a way to disable the '10th bomb slot'
+  in rooms where no human would choose to do it"): `bomb_rules: {tenth_off: [rooms]}`, where a streak of 9 offers
+  no BOMB (the mask's reason `tenth-off`; the room's other rules stand); on `d3first` only 9:0x62, the Keese room on
+  the way to Patra 2 (its drop is kept only by perfect play to a Wizzrobe rooms later: seed 817 spent 2 bombs there
+  and lost it at the next room's first hit). Add a room only on the owner's word.
 - **A new golden run after every big network change** (the owner, Nov 22: "When you make a big change to the
   networks, finish a training run, etc. I want a new golden run dropped somewhere and the path to be part of the
   checkin [...] I use these replays to spot check behavior and my knowledge of the game, so they are super

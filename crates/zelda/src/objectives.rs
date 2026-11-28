@@ -1202,13 +1202,19 @@ impl GameCompletion {
     /// dungeon room the objective does not fight (the route only crosses it, or its fight is over: a room that stops
     /// being a fight stops offering BOMB). There the env caps the family's mode, or the step's, at `required`
     /// (`env::config::ItemsConfig::on_step`): the bomb that opens the wall the objective leaves through and the 10th
-    /// damage-free kill's (arming a forced drop of four, always allowed: the owner, Nov 22), nothing else; `never`
-    /// stays never.
+    /// damage-free kill's (arming a forced drop of four, always allowed: the owner, Nov 22; but not in a `tenth_off`
+    /// room, [`GameCompletion::tenth_bomb`]), nothing else; `never` stays never.
     pub fn weapon_bombs_off(&self, state: &GameView) -> bool {
         let here = state.full_location();
         self.bomb_rules.wall_only.contains(&here)
             || (self.bomb_rules.treasure_wall_only && self.takes_room_bombs(here))
             || (self.bomb_rules.fights_only && here.level != 0 && self.last_kind != ObjectiveKind::Fight)
+    }
+
+    /// The 10th damage-free kill's bomb is offered in `state`'s room (`env::config::BombUse::allows`): everywhere but
+    /// the route's `bomb_rules: {tenth_off}` rooms (the owner, Nov 28: 9:0x62 on `d3first`).
+    pub fn tenth_bomb(&self, state: &GameView) -> bool {
+        !self.bomb_rules.tenth_off.contains(&state.full_location())
     }
 
     /// The route's carrier targets apply in `state`'s room (round 40, `BombRules::carrier_targets`): the switch is on,
