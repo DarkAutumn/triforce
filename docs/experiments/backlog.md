@@ -664,10 +664,10 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   we simply shouldn't bomb for the 10th in that room": 9x62 (seed 817 spent 2 bombs there and lost the armed drop at
   the next room's first hit). No per-chance limit. Being built now (RupeeTenth): a route-data switch per step, set
   on 9x62.
-- **Off the grid, a press across Link's line where the game carries him elsewhere** (Inspect817, Nov 28; the owner's
-  call): MOVE W is offered 3 pixels off the grid though the game walks Link back to the grid point (N), where W is
-  blocked (asm:Link_ModifyDirOnGridLine). A stricter mask would offer such a press only where its direction is
-  walkable from the grid point Link is carried to.
+- **Off the grid, a press across Link's line where the game carries him elsewhere, for 2.0.2.0** (Inspect817 found
+  it; the owner, Nov 28: "2.0.2.0 is the right place to tighten that"): MOVE W is offered 3 pixels off the grid though
+  the game walks Link back to the grid point (N), where W is blocked (asm:Link_ModifyDirOnGridLine). The mask offers
+  such a press only where its direction is walkable from the grid point Link is carried to.
 - **The observation's rupees read the raw count, for 2.0.2.0** (the lead's audit, Nov 28; the owner: `InvRupees`
   only where the game checks it, the purse everywhere else): `observation.rs` RUPEES, RUPEES_SPARE and RUPEES_FEW
   read `InvRupees` ($66D), so while a count runs (0x0f's 100 rupees: 200 frames) the network sees the purse climb one
