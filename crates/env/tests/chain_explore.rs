@@ -547,7 +547,7 @@ fn a_stop_step_ends_the_run_and_a_checkpoint_continues_it(nes: ZCore, data: &Arc
     assert!(error(load(None).with_checkpoint(&data.map, end.clone(), steps, Grants::default()))
         .contains("is not a step"));
     assert!(error(load(None).with_power_on("ZELDA", None)).contains("second quest"));
-    assert!(error(load(None).with_power_on("LINK", Some(power_on::MAX_DELAY + 1))).contains("at most 32766"));
+    assert!(load(None).with_power_on("LINK", Some(1_000_000)).is_ok(), "no cap on a fixed delay");
     let checkpoint = load(None).with_checkpoint(&data.map, end.clone(), 25, Grants::default()).unwrap();
     assert!(error(checkpoint.clone().with_stop_step(&data.map, 25)).contains("after its start step 25"));
 

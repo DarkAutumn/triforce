@@ -518,7 +518,7 @@ def cheats_meta(cheats: Cheats) -> dict:
 
 # ---------------------------------------------------------------------------------------------- the whole game
 
-MAX_RESET_DELAY = 32766                 # zelda::power_on::MAX_DELAY: the random bytes' period is 32767 frames
+MAX_RESET_DELAY = 32766                 # zelda::rng::PERIOD - 1: the random bytes' period is 32767 frames
 SCRIPT_FRAMES = 600                     # frames a scripted stretch (to the title, the file select, the game) may take
 ENDED = 'the ending: Link touched Zelda'
 

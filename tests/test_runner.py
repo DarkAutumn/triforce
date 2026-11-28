@@ -182,7 +182,7 @@ def test_route_checks_a_stop_step_a_power_on_start_and_a_checkpoint():
             ({'power_on': {}, 'checkpoint': checkpoint}, 'a power-on start and a checkpoint are exclusive'),
             ({'checkpoint': {**checkpoint, 'step': 10_000}}, "the checkpoint's step 10000 is not a step"),
             ({'power_on': {'name': 'ZELDA'}}, 'second quest'),
-            ({'power_on': {'delay': 32767}}, r'the power-on delay 32767 must be a frame count in 0\.\.=32766'),
+            ({'power_on': {'delay': 2**32}}, r'the power-on delay 4294967296 must be a frame count in 0\.\.=4294967295'),
             ({'power_on': {'max_delay': 40}}, r"unknown power-on options \['max_delay'\]"),
             ({'power_on': {'frames': 3}}, r"unknown power-on options \['frames'\]")]:
         with pytest.raises(RunnerError, match=message):
@@ -201,10 +201,11 @@ def test_power_on_runs_start_the_game_by_inputs_and_wait_their_seeds_frame_rules
     provenance = runner.provenance(by_seed)
     assert provenance['power_on'] == {'name': 'LINK', 'delay': None}
     assert (provenance['start_from'], provenance['checkpoint'], provenance['stop_step']) == (None, None, None)
-    # A run's delay is its seed in frame rules of 4 frames, the first 8192 of them (MAX_DELAY caps the wait): seed 8192
-    # waits 0 again.
-    assert _native.POWER_ON_FRAME_RULE == 4
-    assert [_native.power_on_delay(seed) for seed in (0, 1, 2, 249, 8191, 8192, 8193)] == [0, 4, 8, 996, 32764, 0, 4]
+    # A run's delay is its seed in frame rules of 4 frames, one per phase of the random numbers (the seeds' cycle,
+    # 32767): seed 32767 waits 0 again.
+    assert (_native.POWER_ON_FRAME_RULE, _native.POWER_ON_FRAME_RULES) == (4, 32767)
+    assert ([_native.power_on_delay(seed) for seed in (0, 1, 2, 249, 8191, 8192, 8193, 32766, 32767, 32768)]
+            == [0, 4, 8, 996, 32764, 32768, 32772, 131064, 0, 4])
     _, recording = _play_recorded(runner, by_seed, 3)
     assert recording.source == {'kind': 'power-on', 'name': 'LINK', 'delay': 12}
 

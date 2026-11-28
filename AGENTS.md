@@ -1067,17 +1067,20 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
 - **A run can start from console power on, and its only randomness is then one number** (Nov 11; `zelda::power_on`,
   `eval-chain --power-on [--name NAME] [--delay N]`). The game's random numbers (`$18–$24`) shift once per
   frame in every game mode and depend on nothing else, with a period of 32767 frames. So the run idles `delay`
-  frames on the file-select screen before entering the name: **valid delays are 0..=32766**, every value a
-  different game, and no memory is written (no RNG poke, no spawn-cycle or edge-cell draw). **Without `--delay` a
-  run's delay is its seed in frame rules of 4 frames** (the owner, Nov 27: no random start windows; r40-int's
-  decisions 2026-11-27 and zelda-asm/mechanics.md "The frame rule"): seed k waits 4k frames
-  (`zelda::power_on::run_delay`), so the golden race's first run waits 0, then 4, 8, ...; the 250 test waits
-  0..996; from seed 8192 the delays start again at 0, because `MAX_DELAY` (32766) caps the wait, not because the game
-  repeats (it has 32767 frame-rule games; lifting the cap is the owner's call), and `eval-chain` refuses a power-on
-  chain that would play two seeds 8192 apart with models that don't draw. The frame rule: the sword cave's walk down
-  moves Link only when `FrameCounter AND 3 = 0` (asm:Mode10Stairs_Update_Full). The idle frames are skipped through
-  saved machine states
-  (`triforce/states/power_on/idle_<frames>.state`, one every 2000 frames); the run is the same with or without
+  frames on the file-select screen before entering the name: **any delay**, and no memory is written (no RNG poke,
+  no spawn-cycle or edge-cell draw). **Without `--delay` a run's delay is its seed in frame rules of 4 frames** (the
+  owner, Nov 27: no random start windows; decisions 2026-11-27 and zelda-asm/mechanics.md "The frame rule"): seed k
+  waits 4k frames (`zelda::power_on::run_delay`), so the golden race's first run waits 0, then 4, 8, ...; the 250
+  test waits 0..996 and a 1000-run chain 0..3996 (evals and tests keep the early frame rules, "because that's how
+  people play the game": the owner, Nov 28). **No cap below the register's period** (the owner, Nov 28; decisions
+  2026-11-28 "No cap on the power-on wait"): seeds 0..32766 wait 0 to 131,064 frames (36 minutes), one start per
+  phase of the register at the first cave, and seed 32767 waits 0 again (`power_on::FRAME_RULES`), so `eval-chain`
+  refuses a power-on chain that would play two seeds 32767 apart with models that don't draw. (The game's own
+  frame-rule games run longer: `FrameCounter` and `LongTimerCycle` also step on the file-select screen; no run
+  waits that long.) The frame rule: the sword cave's walk down moves Link only when `FrameCounter AND 3 = 0`
+  (asm:Mode10Stairs_Update_Full). The idle frames are skipped through saved machine states
+  (`triforce/states/power_on/idle_<frames>.state`, one every 2000 frames up to 130000: a run idles at most 1999
+  frames itself); the run is the same with or without
   them. **Regenerate them with `python -m triforce.entry_states idle` whenever the state format or the emulator's
   behaviour changes** (`cargo test -p env --test power_on_idle` fails until then). The name is 1 to 8 of A–Z, 0–9
   and space; a run refuses `ZELDA` (it starts the second quest; `emu-zelda.py --name ZELDA` plays it).

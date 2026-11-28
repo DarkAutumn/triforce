@@ -197,17 +197,11 @@ impl Route {
         Err(format!("{what} replaces the game start: the route can't also start from a state or another way"))
     }
 
-    /// The route started from console power on instead of its start state (see [`RunStart::PowerOn`]; `delay`
-    /// at most `power_on::MAX_DELAY`).  Only for a route loaded without `start_from`.
+    /// The route started from console power on instead of its start state (see [`RunStart::PowerOn`]; any
+    /// delay).  Only for a route loaded without `start_from`.
     pub fn with_power_on(mut self, name: &str, delay: Option<u32>) -> Result<Route, String> {
         self.from_game_start("power on")?;
         power_on::name_cells(name).map_err(|e| e.to_string())?;
-        if delay.is_some_and(|delay| delay > power_on::MAX_DELAY) {
-            return Err(format!(
-                "the power-on delay is at most {} (the game RNG's period is 32767 frames)",
-                power_on::MAX_DELAY
-            ));
-        }
         self.start = RunStart::PowerOn {
             name: name.to_ascii_uppercase(),
             delay,
