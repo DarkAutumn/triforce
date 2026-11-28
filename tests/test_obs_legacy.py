@@ -91,6 +91,13 @@ NOOPS52_CHANGES = json.loads(
 # MOVE N and S, which turned him W and moved nothing.
 FABLENOOPS_CHANGES = json.loads(
     (Path(__file__).parent / 'fixtures' / 'obs_schema5_fablenoops.json').read_text(encoding='utf-8'))
+# A rupee's count is no item (Inspect817, Nov 28: asm:Inv_ChangeRupees moves InvRupeesToAdd into InvRupees one each
+# even frame, and every tick ended the action `item`). Compared step by step with r40-int's checkout at 49968b89
+# (same seeds, the test's own procedure), each of these 2 traces first differs on the action after a rupee taken
+# (still `item`, InvRupeesToAdd 0 -> 1): ow-octorok `0_67c_0` step 21 (a WAIT cut `item` after 2 frames, now 16) and
+# vire `4_30e_1` step 32 (a MOVE W 4 cut after 1 frame, now 4).
+INSPECT817_CHANGES = json.loads(
+    (Path(__file__).parent / 'fixtures' / 'obs_schema5_inspect817.json').read_text(encoding='utf-8'))
 # The traces both sides of the generation's merges changed, with their hashes on the merged code.
 # - Main's weapon rooms (2.0.0.15) and this branch's closing-frame cut-over: boss-manhandla `3_4dw_2`, which runs out
 #   of bombs within its 50 steps (each side's own hash for it is in `WEAPON_ROOM_CHANGES` and `ROUND40_CHANGES`; the
@@ -361,7 +368,7 @@ def test_schema5_columns_are_unchanged(name):
                | ROUND40_CHANGES.get(name, {}) | ROUND40_TARGETS_CHANGES.get(name, {})
                | ROUND40_MERGE_CHANGES.get(name, {}) | ROOMS49_BAND_CHANGES.get(name, {})
                | WIZZ50_HOLD_CHANGES.get(name, {}) | NOOPS52_CHANGES.get(name, {})
-               | FABLENOOPS_CHANGES.get(name, {}))
+               | FABLENOOPS_CHANGES.get(name, {}) | INSPECT817_CHANGES.get(name, {}))
     kept = {state: digest for state, digest in recorded.items() if state not in ROUTE31_DELETED}
     assert family_hashes(name, recorded) == kept | changed
 
