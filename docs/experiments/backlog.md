@@ -639,9 +639,10 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   of swings to get the Zol -> gel down. But really it helps if sword locked due to bubble." A cap of 2 (the "most
   used" cap above) with a floor of 5. Not for 2.0.1.x.
 - **Aquamentus: one bomb each, for 2.0.2.0** (the owner, Nov 28): "allow 1 bomb to be used on both aquamentus": 1x35
-  and 7x2a, a cap of 1. The floor in 7x2a: **3**. The floor in 1x35: the lead works it out from what the route needs
-  after Dungeon 1 before its next bomb source ("Figure out the right amount for the end of d1 based on what comes
-  after"). Not for 2.0.1.x.
+  and 7x2a, a cap of 1. The floor in 7x2a: **3**. The floor in 1x35 ("Figure out the right amount for the end of d1
+  based on what comes after"): **1**, worked out from the route (d3first steps 77-102): after Dungeon 1 the only bomb
+  the route needs before its next bomb source (2x1e's treasure, step 102) is ox2c's rock wall (steps 85-87, the heart
+  container cave); Dungeon 2's rooms before 2x1e need none. Not for 2.0.1.x.
 - **9x61 (Patra 2): skip its key, for 2.0.2.0** (the owner, Nov 28: "link goes after the key, but it's not needed. In
   the next retrain make sure that key is skipped"; seed 817 in 2.0.1.0's eval fetched it). Check the route's key
   budget through Dungeon 9 first (Inspect817's report). Not for 2.0.1.x.
