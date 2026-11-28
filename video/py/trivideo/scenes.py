@@ -1,0 +1,642 @@
+"""Scenes (video/DESIGN.md "Scenes"): a `.scene` file read into a spec, its shots resolved to the cameras on the
+screen frame by frame, and the frames rendered.
+
+A scene file is YAML (canvases, cameras, shots) up to a line `---`, then the script as plain prose: `@M:SS` (or
+`@M:SS.fff`, optionally followed by `[path/to/recording.wav]`) starts a cue, the lines under it are its text."""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+SCREEN = (1920, 1080)
+FPS = 60
+UNTIL_LIMIT = 36_000  # frames an `until` may take before it is an error (10 minutes)
+SCENES_DIR = Path(__file__).resolve().parents[2] / "scenes"
+RENDER_BATCH = 120  # frames rendered at a time
+
+ANCHORS = ("left", "right", "center", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right")
+FITS = ("height", "width", "all")
+CAMERA_PROPERTIES = ("left", "top", "width", "height", "right", "bottom", "x", "y", "zoom", "done")
+CANVAS_PROPERTIES = ("left", "top", "width", "height", "right", "bottom")
+COMPARISONS = ("=", "<", "<=", ">", ">=")
+EPSILON = 1e-6
+
+DURATION = re.compile(r"^(\d+(?:\.\d+)?)(s|f)$")
+CUE = re.compile(r"^@(\d+):([0-5]\d)(?:\.(\d{1,3}))?(?:\s+\[([^\]]+)\])?$")
+TERM = re.compile(r"^(?:(\d+(?:\.\d+)?)|([A-Za-z0-9_][A-Za-z0-9_-]*)\.([a-z]+))$")
+
+
+def _builtin_canvases() -> frozenset[str]:
+    from trivideo._video import CANVAS_NAMES  # noqa: PLC0415  (the built-in names come from the module)
+
+    return frozenset(CANVAS_NAMES)
+
+
+BUILTIN_CANVASES = _builtin_canvases()
+
+
+class SceneError(ValueError):
+    """A scene file that can't be read: the message names the file and its line, or the key."""
+
+
+@dataclass(frozen=True)
+class Item:
+    canvas: str
+    x: int = 0
+    y: int = 0
+    z: int = 0
+    scale: int = 1
+    dim: float = 0.0
+    transparency: float = 0.0
+
+
+@dataclass(frozen=True)
+class Move:
+    kind: str  # "pan" or "hold"
+    anchor: object = None  # a pan's anchor
+    speed: float | None = None  # a pan by speed: NES pixels a second
+    frames: int | None = None  # a pan's `over`, a hold's length
+
+
+@dataclass(frozen=True)
+class CameraSpec:
+    name: str
+    canvas: str
+    size: tuple[int, int]
+    fit: str | None
+    zoom: float | None
+    start: object
+    moves: tuple[Move, ...]
+
+
+@dataclass(frozen=True)
+class Placement:
+    camera: str
+    x: int = 0
+    y: int = 0
+    z: int = 0
+
+
+@dataclass(frozen=True)
+class Shot:
+    name: str
+    show: tuple[Placement, ...]
+    frames: int | None  # from `for`
+    until: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Cue:
+    seconds: float
+    text: str
+    line: int
+    file: str | None = None
+
+    @property
+    def stamp(self) -> str:
+        minutes, seconds = divmod(self.seconds, 60)
+        whole = f"@{int(minutes)}:{int(seconds):02d}"
+        fraction = round((seconds - int(seconds)) * 1000)
+        return whole + (f".{fraction:03d}" if fraction else "")
+
+
+@dataclass
+class Spec:
+    name: str
+    path: str
+    canvases: dict[str, list[Item]]
+    cameras: dict[str, CameraSpec]
+    shots: list[Shot]
+    cues: list[Cue]
+    definition: str
+
+
+# --- reading -------------------------------------------------------------------------------------------------------
+
+
+def duration(value, where: str = "duration") -> int:
+    """Frames from `8.7s`, `87f` or a bare number of seconds."""
+    if isinstance(value, bool):
+        raise SceneError(f"{where}: {value!r} is not a duration (8.7s, 87f or a number of seconds)")
+    if isinstance(value, (int, float)):
+        seconds = float(value)
+        frames = round(seconds * FPS)
+    else:
+        match = DURATION.match(str(value).strip())
+        if not match:
+            raise SceneError(f"{where}: {value!r} is not a duration (8.7s, 87f or a number of seconds)")
+        number, unit = match.groups()
+        if unit == "f":
+            if "." in number:
+                raise SceneError(f"{where}: {value!r}: frames are a whole number")
+            frames = int(number)
+        else:
+            frames = round(float(number) * FPS)
+    if frames < 1:
+        raise SceneError(f"{where}: {value!r} is less than one frame")
+    return frames
+
+
+def scene_path(name: str) -> Path:
+    """The file of scene `name` (`video/scenes/<name>.scene`), or `name` itself when it is a file."""
+    path = Path(name)
+    if path.suffix and path.is_file():
+        return path
+    path = SCENES_DIR / f"{name}.scene"
+    if path.is_file():
+        return path
+    found = sorted(p.stem for p in SCENES_DIR.glob("*.scene"))
+    raise SceneError(f"no scene {name!r}; scenes: {', '.join(found) or 'none'} (in {SCENES_DIR})")
+
+
+def load(name: str) -> Spec:
+    path = scene_path(name)
+    return parse(path.read_text(encoding="utf-8"), path.stem, str(path))
+
+
+def _keys(where: str, mapping: dict, allowed: tuple[str, ...], required: tuple[str, ...] = ()):
+    if not isinstance(mapping, dict):
+        raise SceneError(f"{where}: expected a mapping of {', '.join(allowed)}")
+    unknown = [k for k in mapping if k not in allowed]
+    if unknown:
+        raise SceneError(f"{where}: unknown key {unknown[0]!r}; known: {', '.join(allowed)}")
+    for key in required:
+        if key not in mapping:
+            raise SceneError(f"{where}: {key} is required")
+
+
+def _int(where: str, value, minimum: int | None = None) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise SceneError(f"{where}: {value!r} is not a whole number")
+    if minimum is not None and value < minimum:
+        raise SceneError(f"{where}: {value} is less than {minimum}")
+    return value
+
+
+def _number(where: str, value, positive: bool = False, unit: bool = False) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise SceneError(f"{where}: {value!r} is not a number")
+    if positive and value <= 0:
+        raise SceneError(f"{where}: {value} is not above 0")
+    if unit and not 0 <= value <= 1:
+        raise SceneError(f"{where}: {value} is not between 0 and 1")
+    return float(value)
+
+
+def _anchor(where: str, value):
+    if isinstance(value, str) and value in ANCHORS:
+        return value
+    if isinstance(value, list) and len(value) == 2 and all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) for v in value):
+        return (float(value[0]), float(value[1]))
+    raise SceneError(f"{where}: {value!r} is not an anchor ({', '.join(ANCHORS)} or [x, y])")
+
+
+def _split(text: str) -> tuple[str, str | None, int]:
+    """The definition, the script (None without `---`) and the line the script starts after."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if line.rstrip() == "---":
+            return "\n".join(lines[:i]), "\n".join(lines[i + 1:]), i + 1
+    return text, None, len(lines)
+
+
+def parse(text: str, name: str, path: str = "<scene>") -> Spec:
+    """A scene file's text read into a spec; every problem is a SceneError naming the file and its line or key."""
+    definition, script, script_line = _split(text)
+    untabbed = "\n".join(re.sub(r"^\t+", lambda m: "  " * len(m.group(0)), line) for line in definition.splitlines())
+    try:
+        data = yaml.safe_load(untabbed) or {}
+    except yaml.YAMLError as error:
+        mark = getattr(error, "problem_mark", None)
+        where = f"{path}:{mark.line + 1}" if mark is not None else path
+        raise SceneError(f"{where}: {getattr(error, 'problem', None) or error}") from None
+    try:
+        spec = _definition(data, name, path, definition)
+    except SceneError as error:
+        raise SceneError(f"{path}: {error}") from None
+    spec.cues = _script(script, path, script_line) if script is not None else []
+    return spec
+
+
+def _definition(data, name: str, path: str, definition: str) -> Spec:
+    _keys("the scene", data, ("canvases", "cameras", "shots"), ("cameras", "shots"))
+    canvases: dict[str, list[Item]] = {}
+    for cname, items in (data.get("canvases") or {}).items():
+        where = f"canvases.{cname}"
+        if cname in BUILTIN_CANVASES:
+            raise SceneError(f"{where}: {cname} is a built-in canvas; give yours another name")
+        if not isinstance(items, list) or not items:
+            raise SceneError(f"{where}: expected a list of items (- canvas: NAME)")
+        parsed = []
+        for i, item in enumerate(items):
+            iw = f"{where}[{i}]"
+            _keys(iw, item, ("canvas", "x", "y", "z", "scale", "dim", "transparency"), ("canvas",))
+            parsed.append(Item(
+                canvas=str(item["canvas"]),
+                x=_int(f"{iw}.x", item.get("x", 0)),
+                y=_int(f"{iw}.y", item.get("y", 0)),
+                z=_int(f"{iw}.z", item.get("z", 0)),
+                scale=_int(f"{iw}.scale", item.get("scale", 1), 1),
+                dim=_number(f"{iw}.dim", item.get("dim", 0), unit=True),
+                transparency=_number(f"{iw}.transparency", item.get("transparency", 0), unit=True)))
+        canvases[cname] = parsed
+    known_canvases = BUILTIN_CANVASES | set(canvases)
+    for cname, items in canvases.items():
+        for i, item in enumerate(items):
+            if item.canvas not in known_canvases:
+                raise SceneError(f"canvases.{cname}[{i}].canvas: no canvas {item.canvas!r}")
+    _no_cycles(canvases)
+
+    cameras: dict[str, CameraSpec] = {}
+    raw_cameras = data["cameras"]
+    if not isinstance(raw_cameras, dict) or not raw_cameras:
+        raise SceneError("cameras: expected a mapping of cameras")
+    for cam, raw in raw_cameras.items():
+        where = f"cameras.{cam}"
+        if cam in known_canvases:
+            raise SceneError(f"{where}: {cam} is the name of a canvas; give the camera another name")
+        _keys(where, raw, ("canvas", "size", "fit", "zoom", "start", "moves"), ("canvas",))
+        if raw["canvas"] not in known_canvases:
+            raise SceneError(f"{where}.canvas: no canvas {raw['canvas']!r}")
+        size = raw.get("size", list(SCREEN))
+        if not (isinstance(size, list) and len(size) == 2):
+            raise SceneError(f"{where}.size: expected [width, height]")
+        size = (_int(f"{where}.size", size[0], 1), _int(f"{where}.size", size[1], 1))
+        if ("fit" in raw) == ("zoom" in raw):
+            raise SceneError(f"{where}: give exactly one of fit ({', '.join(FITS)}) and zoom")
+        fit = raw.get("fit")
+        if fit is not None and fit not in FITS:
+            raise SceneError(f"{where}.fit: {fit!r} is not one of {', '.join(FITS)}")
+        zoom = _number(f"{where}.zoom", raw["zoom"], positive=True) if "zoom" in raw else None
+        start = _anchor(f"{where}.start", raw.get("start", "top-left"))
+        moves = []
+        for i, move in enumerate(raw.get("moves") or []):
+            mw = f"{where}.moves[{i}]"
+            if isinstance(move, dict) and "hold" in move:
+                _keys(mw, move, ("hold",))
+                moves.append(Move("hold", frames=duration(move["hold"], f"{mw}.hold")))
+                continue
+            _keys(mw, move, ("pan", "speed", "over"), ("pan",))
+            if ("speed" in move) == ("over" in move):
+                raise SceneError(f"{mw}: a pan takes exactly one of speed and over")
+            moves.append(Move(
+                "pan", anchor=_anchor(f"{mw}.pan", move["pan"]),
+                speed=_number(f"{mw}.speed", move["speed"], positive=True) if "speed" in move else None,
+                frames=duration(move["over"], f"{mw}.over") if "over" in move else None))
+        cameras[cam] = CameraSpec(cam, str(raw["canvas"]), size, fit, zoom, start, tuple(moves))
+
+    raw_shots = data["shots"]
+    if not isinstance(raw_shots, dict) or not raw_shots:
+        raise SceneError("shots: expected a mapping of shots, played in the order written")
+    shots = []
+    for sname, raw in raw_shots.items():
+        where = f"shots.{sname}"
+        _keys(where, raw, ("show", "for", "until"), ("show",))
+        show = raw["show"]
+        placements = []
+        for i, placed in enumerate(show if isinstance(show, list) else [show]):
+            pw = f"{where}.show[{i}]"
+            if isinstance(placed, str):
+                placed = {"camera": placed}
+            _keys(pw, placed, ("camera", "x", "y", "z"), ("camera",))
+            if placed["camera"] not in cameras:
+                raise SceneError(f"{pw}: no camera {placed['camera']!r}; cameras: {', '.join(cameras)}")
+            placements.append(Placement(str(placed["camera"]), _int(f"{pw}.x", placed.get("x", 0)),
+                                        _int(f"{pw}.y", placed.get("y", 0)), _int(f"{pw}.z", placed.get("z", 0))))
+        if not placements:
+            raise SceneError(f"{where}.show: no camera")
+        if "for" not in raw and "until" not in raw:
+            raise SceneError(f"shot {sname} needs for: or until: (until: <camera>.done ends it with the camera's "
+                             f"moves)")
+        frames = duration(raw["for"], f"{where}.for") if "for" in raw else None
+        until = raw.get("until", [])
+        until = tuple(str(c) for c in (until if isinstance(until, list) else [until]))
+        shown = {p.camera for p in placements}
+        for condition in until:
+            _check_condition(f"{where}.until", condition, shown, known_canvases)
+        shots.append(Shot(str(sname), tuple(placements), frames, until))
+    return Spec(name, path, canvases, cameras, shots, [], definition)
+
+
+def _no_cycles(canvases: dict[str, list[Item]]):
+    def visit(name: str, trail: tuple[str, ...]):
+        if name in trail:
+            raise SceneError(f"canvases.{trail[0]}: holds itself ({' -> '.join((*trail, name))})")
+        for item in canvases.get(name, []):
+            visit(item.canvas, (*trail, name))
+
+    for name in canvases:
+        visit(name, ())
+
+
+def _check_condition(where: str, condition: str, cameras: set[str], canvases: frozenset[str] | set[str]):
+    tokens = condition.split()
+    if len(tokens) == 1:
+        name, _, prop = tokens[0].partition(".")
+        if prop == "done" and name in cameras:
+            return
+        raise SceneError(f"{where}: {condition!r}: a single condition is <camera>.done of a camera the shot shows")
+    comparisons = [i for i, t in enumerate(tokens) if t in COMPARISONS]
+    if len(comparisons) != 1:
+        raise SceneError(f"{where}: {condition!r}: expected <sum> <comparison> <sum> with one of "
+                         f"{' '.join(COMPARISONS)}, spaces around each")
+    at = comparisons[0]
+    for side in (tokens[:at], tokens[at + 1:]):
+        if not side or len(side) % 2 == 0:
+            raise SceneError(f"{where}: {condition!r}: a side is terms joined by ' + ' or ' - '")
+        for i, token in enumerate(side):
+            if i % 2 == 1:
+                if token not in ("+", "-"):
+                    raise SceneError(f"{where}: {condition!r}: {token!r} is not + or -")
+                continue
+            match = TERM.match(token)
+            if not match:
+                raise SceneError(f"{where}: {condition!r}: {token!r} is not a number or name.property")
+            number, name, prop = match.groups()
+            if number is not None:
+                continue
+            if name in cameras:
+                if prop not in CAMERA_PROPERTIES or prop == "done":
+                    raise SceneError(f"{where}: {condition!r}: a camera has {', '.join(CAMERA_PROPERTIES[:-1])}")
+            elif name in canvases:
+                if prop not in CANVAS_PROPERTIES:
+                    raise SceneError(f"{where}: {condition!r}: a canvas has {', '.join(CANVAS_PROPERTIES)}")
+            else:
+                raise SceneError(f"{where}: {condition!r}: {name} is not a camera this shot shows nor a canvas")
+
+
+def _script(script: str, path: str, first_line: int) -> list[Cue]:
+    cues: list[Cue] = []
+    current: tuple[float, int, str | None] | None = None
+    text: list[str] = []
+
+    def close():
+        if current is None:
+            return
+        seconds, line, file = current
+        if not text:
+            raise SceneError(f"{path}:{line}: the cue has no text")
+        if cues and seconds <= cues[-1].seconds:
+            raise SceneError(f"{path}:{line}: the cue is not after the one before ({cues[-1].stamp})")
+        cues.append(Cue(seconds, " ".join(text), line, file))
+
+    for offset, raw in enumerate(script.splitlines()):
+        line_no = first_line + 1 + offset
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("@"):
+            match = CUE.match(line)
+            if not match:
+                raise SceneError(f"{path}:{line_no}: {line!r} is not a cue line (@M:SS, @M:SS.fff, then optionally "
+                                 f"[recording])")
+            close()
+            minutes, seconds, fraction, file = match.groups()
+            at = int(minutes) * 60 + int(seconds) + (int(fraction.ljust(3, "0")) / 1000 if fraction else 0.0)
+            current, text = (at, line_no, file.strip() if file else None), []
+            continue
+        if current is None:
+            raise SceneError(f"{path}:{line_no}: script text before the first cue (@0:00)")
+        text.append(line)
+    close()
+    return cues
+
+
+# --- resolving -----------------------------------------------------------------------------------------------------
+
+
+def camera_path(camera: CameraSpec, canvas_size: tuple[int, int]) -> list[tuple[float, float, float]]:
+    """(x, y, zoom) for each of the camera's own frames: its start, then each move."""
+    view_w, view_h = camera.size
+    canvas_w, canvas_h = canvas_size
+    if camera.fit == "height":
+        zoom = view_h / canvas_h
+    elif camera.fit == "width":
+        zoom = view_w / canvas_w
+    elif camera.fit == "all":
+        zoom = min(view_w / canvas_w, view_h / canvas_h)
+    else:
+        zoom = camera.zoom
+    vw, vh = view_w / zoom, view_h / zoom
+
+    def place(anchor, x: float, y: float) -> tuple[float, float]:
+        if isinstance(anchor, tuple):
+            return anchor
+        if anchor == "center":
+            return (canvas_w - vw) / 2, (canvas_h - vh) / 2
+        for part in anchor.split("-"):
+            if part == "left":
+                x = 0.0
+            elif part == "right":
+                x = canvas_w - vw
+            elif part == "top":
+                y = 0.0
+            elif part == "bottom":
+                y = canvas_h - vh
+        return x, y
+
+    x, y = place(camera.start, 0.0, 0.0)
+    path = [(x, y, zoom)]
+    for move in camera.moves:
+        if move.kind == "hold":
+            path.extend([(x, y, zoom)] * move.frames)
+            continue
+        tx, ty = place(move.anchor, x, y)
+        if move.frames is not None:
+            n = move.frames
+        else:
+            n = round(math.hypot(tx - x, ty - y) / move.speed * FPS) + 1
+        if n < 2:
+            path.append((tx, ty, zoom))
+        else:
+            # The first frame of the move is where the camera is (already in the path), the last exactly the end.
+            path.extend((x + (tx - x) * i / (n - 1), y + (ty - y) * i / (n - 1), zoom) for i in range(1, n))
+        x, y = tx, ty
+    return path
+
+
+@dataclass(frozen=True)
+class Placed:
+    camera: str
+    x: float
+    y: float
+    zoom: float
+
+
+def _value(token: str, state: dict[str, tuple[Placed, CameraSpec]], canvas_sizes: dict[str, tuple[int, int]]):
+    number, name, prop = TERM.match(token).groups()
+    if number is not None:
+        return float(number)
+    if name in state:
+        placed, spec = state[name]
+        w, h = spec.size[0] / placed.zoom, spec.size[1] / placed.zoom
+        return {"left": placed.x, "x": placed.x, "top": placed.y, "y": placed.y, "width": w, "height": h,
+                "right": placed.x + w, "bottom": placed.y + h, "zoom": placed.zoom}[prop]
+    w, h = canvas_sizes[name]
+    return {"left": 0.0, "top": 0.0, "width": float(w), "height": float(h), "right": float(w),
+            "bottom": float(h)}[prop]
+
+
+def _sum(tokens: list[str], state, canvas_sizes) -> float:
+    total = _value(tokens[0], state, canvas_sizes)
+    for op, term in zip(tokens[1::2], tokens[2::2]):
+        total += _value(term, state, canvas_sizes) * (1 if op == "+" else -1)
+    return total
+
+
+def timeline(spec: Spec, canvas_sizes: dict[str, tuple[int, int]]) -> list[list[list[Placed]]]:
+    """For each shot, for each of its frames, where each camera it shows is (in `show` order)."""
+    out = []
+    for shot in spec.shots:
+        paths = {p.camera: camera_path(spec.cameras[p.camera], canvas_sizes[spec.cameras[p.camera].canvas])
+                 for p in shot.show}
+        conditions = [c.split() for c in shot.until]
+        first_sign: dict[int, float] = {}
+        frames: list[list[Placed]] = []
+        f = 0
+        while True:
+            state = {}
+            placed = []
+            for p in shot.show:
+                path = paths[p.camera]
+                x, y, zoom = path[min(f, len(path) - 1)]
+                state[p.camera] = (Placed(p.camera, x, y, zoom), spec.cameras[p.camera])
+                placed.append(state[p.camera][0])
+            frames.append(placed)
+            if shot.frames is not None and len(frames) >= shot.frames:
+                break
+            if conditions:
+                # Every condition each frame (no short cut), so each `=` knows its side from the first frame on.
+                held = [_holds(i, c, f, state, paths, canvas_sizes, first_sign) for i, c in enumerate(conditions)]
+                if all(held):
+                    break
+            f += 1
+            if f >= UNTIL_LIMIT:
+                raise SceneError(f"{spec.path}: shot {shot.name}: until is not reached within 10 minutes")
+        out.append(frames)
+    return out
+
+
+def _holds(index: int, tokens: list[str], f: int, state, paths, canvas_sizes, first_sign: dict[int, float]) -> bool:
+    if len(tokens) == 1:
+        camera = tokens[0].partition(".")[0]
+        return f >= len(paths[camera]) - 1
+    at = next(i for i, t in enumerate(tokens) if t in COMPARISONS)
+    difference = _sum(tokens[:at], state, canvas_sizes) - _sum(tokens[at + 1:], state, canvas_sizes)
+    op = tokens[at]
+    if op == "=":
+        if abs(difference) <= EPSILON:
+            return True
+        start = first_sign.setdefault(index, difference)
+        return (start < 0) != (difference < 0)
+    return {"<": difference < -EPSILON, "<=": difference <= EPSILON, ">": difference > EPSILON,
+            ">=": difference >= -EPSILON}[op]
+
+
+def picture_key(spec: Spec, scale: float) -> str:
+    """What the picture depends on: the definition and the scale (the script does not change a frame)."""
+    return hashlib.sha1(f"{spec.definition}|{scale}".encode()).hexdigest()
+
+
+# --- building ------------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Scene:
+    spec: Spec
+    width: int
+    height: int
+    stages: list
+    frames: list[list[tuple]] = field(repr=False)
+    shots: list[tuple[int, str]]  # each shot's first frame and name
+
+    def shot_at(self, frame: int) -> str:
+        name = self.shots[0][1] if self.shots else ""
+        for first, shot in self.shots:
+            if first > frame:
+                break
+            name = shot
+        return name
+
+
+def build(spec: Spec, scale: float = 1.0) -> Scene:
+    """The scene's canvases made and each frame's cameras resolved, ready to render at `scale` of 1920 x 1080."""
+    import trivideo  # noqa: PLC0415  (the pure part above reads files without the module's ROM)
+
+    made: dict[str, trivideo.Canvas] = {}
+
+    def canvas(name: str) -> trivideo.Canvas:
+        if name in made:
+            return made[name]
+        if name in BUILTIN_CANVASES:
+            made[name] = trivideo.canvas(name)
+            return made[name]
+        inner = [(item, canvas(item.canvas)) for item in spec.canvases[name]]
+        width = max(item.x + c.width * item.scale for item, c in inner)
+        height = max(item.y + c.height * item.scale for item, c in inner)
+        made[name] = built = trivideo.Canvas.empty(f"{spec.name}/{name}", width, height)
+        seen: dict[str, int] = {}
+        for item, inner_canvas in inner:
+            seen[item.canvas] = seen.get(item.canvas, 0) + 1
+            item_name = item.canvas if seen[item.canvas] == 1 else f"{item.canvas}-{seen[item.canvas]}"
+            built.add(item_name, inner_canvas, item.x, item.y, item.z, item.scale)
+            if item.dim or item.transparency:
+                built.set(item_name, dim=item.dim, transparency=item.transparency)
+        return built
+
+    used = []
+    for shot in spec.shots:
+        for p in shot.show:
+            name = spec.cameras[p.camera].canvas
+            if name not in used:
+                used.append(name)
+    sizes = {}
+    stages = {}
+    for name in used:
+        c = canvas(name)
+        stages[name] = c.stage()
+        sizes[name] = (c.width, c.height)
+    for name in set(spec.canvases) - set(sizes):
+        sizes[name] = (canvas(name).width, canvas(name).height)
+
+    width, height = round(SCREEN[0] * scale), round(SCREEN[1] * scale)
+    frames: list[list[tuple]] = []
+    shots = []
+    for shot, shot_frames in zip(spec.shots, timeline(spec, sizes)):
+        shots.append((len(frames), shot.name))
+        for placed in shot_frames:
+            f = len(frames)
+            views = []
+            for p, state in zip(shot.show, placed):
+                cam = spec.cameras[p.camera]
+                views.append((stages[cam.canvas]._inner, state.x, state.y, state.zoom * scale,
+                              round(cam.size[0] * scale), round(cam.size[1] * scale), f,
+                              round(p.x * scale), round(p.y * scale), p.z))
+            frames.append(views)
+    return Scene(spec, width, height, list(stages.values()), frames, shots)
+
+
+def memory_needed(scene: Scene) -> int:
+    return len(scene.frames) * scene.width * scene.height * 3
+
+
+def render(scene: Scene, first: int = 0, count: int | None = None, progress=None, cancelled=None) -> list[bytes]:
+    """Frames `first` .. `first + count` as RGB bytes, rendered in batches; stops early when `cancelled()`."""
+    from trivideo import _video  # noqa: PLC0415
+
+    end = len(scene.frames) if count is None else min(len(scene.frames), first + count)
+    out: list[bytes] = []
+    for start in range(first, end, RENDER_BATCH):
+        if cancelled is not None and cancelled():
+            break
+        out.extend(_video.render_frames(scene.width, scene.height, scene.frames[start:min(end, start + RENDER_BATCH)]))
+        if progress is not None:
+            progress(len(out), end - first)
+    return out

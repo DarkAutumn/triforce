@@ -7,7 +7,7 @@ name = "trivideo"
 version = "0.1.0"
 description = "The triforce video's tools: renders, the viewer, the build of a video"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = ["numpy", "pyyaml"]
 
 [tool.maturin]
 python-source = "."

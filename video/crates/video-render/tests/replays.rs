@@ -308,15 +308,15 @@ fn replay_enemies_show_each_rooms_next_visit() {
         for item in &canvas.items {
             assert!(visited.iter().any(|r| item.name.ends_with(r.as_str())), "{} was never visited", item.name);
         }
-        // A scene of it plays like its full shots.
-        let scene = video_render::scene::Scene::new(&canvas).unwrap();
-        assert!(scene.live);
+        // A stage of it plays like its full shots.
+        let stage = video_render::stage::Stage::new(&canvas).unwrap();
+        assert!(stage.live);
         let (x, y) = world::room_origin(0, 0x77);
         let camera = video_render::camera::Camera { x: f64::from(x) - 300.0, y: f64::from(y) - 200.0, zoom: 1.5, width: 960, height: 540 };
         let mut last = None;
         for t in [0, 1, 7, 17_000, 17_001, 17_400, 30_000, 17_000] {
-            let shot = scene.shoot_after(&camera, t, last).unwrap();
-            assert!(shot.image == scene.shoot(&camera, t).unwrap(), "clouds {clouds}: frame {t}");
+            let shot = stage.shoot_after(&camera, t, last).unwrap();
+            assert!(shot.image == stage.shoot(&camera, t).unwrap(), "clouds {clouds}: frame {t}");
             last = Some(shot);
         }
     }

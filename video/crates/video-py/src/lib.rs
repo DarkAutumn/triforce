@@ -12,7 +12,8 @@ use video_render::assets::Assets;
 use video_render::canvas as rcanvas;
 use video_render::canvas::Live;
 use video_render::replays::{ReplayMode, ReplayRender, Skips};
-use video_render::scene::{Scene, Shot};
+use video_render::screen;
+use video_render::stage::{Shot, Stage};
 use zelda::graphics::monsters::{Arrival, SpawnConfig};
 
 /// Placement of one room in a render: (level, room, x, y).
@@ -76,7 +77,7 @@ fn assets_dir() -> PathBuf {
 
 /// A canvas: renders, animations and canvases placed with x, y, scale, z, visibility, dim and transparency. Items
 /// are named by paths through nested canvases (`dungeon5/enemies`). Change them with `set` or `focus`, draw it with
-/// `compose` (frame 0 kept as an artifact under the canvas's name) or make a `scene` for cameras.
+/// `compose` (frame 0 kept as an artifact under the canvas's name) or make a `stage` for cameras.
 #[pyclass(name = "Canvas", module = "trivideo._video")]
 struct PyCanvas {
     name: String,
@@ -256,10 +257,10 @@ impl PyCanvas {
         Ok(to_py(py, String::new(), &render))
     }
 
-    /// The canvas made ready for cameras (`Scene`), as it is now.
-    fn scene(&self, py: Python<'_>) -> PyResult<PyScene> {
-        let scene = py.detach(|| Scene::new(&self.canvas)).map_err(anyhow_err)?;
-        Ok(PyScene { scene, last: Mutex::new(None) })
+    /// The canvas made ready for cameras (`Stage`), as it is now.
+    fn stage(&self, py: Python<'_>) -> PyResult<PyStage> {
+        let stage = py.detach(|| Stage::new(&self.canvas)).map_err(anyhow_err)?;
+        Ok(PyStage { stage: Arc::new(stage), last: Mutex::new(None) })
     }
 }
 
@@ -300,19 +301,19 @@ fn canvas(py: Python<'_>, name: &str, lit: bool, arrival: &str, spawn_cycle: u8,
 /// A canvas or a render made ready for cameras: `shoot(x, y, zoom, width, height, t)` is what a camera with the
 /// picture point (x, y) at its top-left corner and `zoom` output pixels per picture pixel (any positive number) sees
 /// at frame `t`: area-weighted in linear light, transparent outside the picture.
-#[pyclass(name = "Scene", module = "trivideo._video")]
-struct PyScene {
-    scene: Scene,
+#[pyclass(name = "Stage", module = "trivideo._video", frozen)]
+struct PyStage {
+    stage: Arc<Stage>,
     /// The last shot: the next one at the same camera only shoots again what moved.
     last: Mutex<Option<Shot>>,
 }
 
 #[pymethods]
-impl PyScene {
-    /// A scene of one picture (RGBA bytes, straight alpha) and its rooms.
+impl PyStage {
+    /// A stage of one picture (RGBA bytes, straight alpha) and its rooms.
     #[staticmethod]
     #[pyo3(signature = (width, height, rgba, rooms=Vec::new()))]
-    fn of_image(py: Python<'_>, width: u32, height: u32, rgba: &[u8], rooms: Vec<Room>) -> PyResult<PyScene> {
+    fn of_image(py: Python<'_>, width: u32, height: u32, rgba: &[u8], rooms: Vec<Room>) -> PyResult<PyStage> {
         if rgba.len() != width as usize * height as usize * 4 {
             return Err(err(format!("{} bytes are not {width} x {height} RGBA", rgba.len())));
         }
@@ -321,35 +322,35 @@ impl PyScene {
             .into_iter()
             .map(|(level, room, x, y)| video_render::RoomPlacement { level, room, x, y })
             .collect();
-        Ok(PyScene { scene: py.detach(|| Scene::of_image(image, rooms)), last: Mutex::new(None) })
+        Ok(PyStage { stage: Arc::new(py.detach(|| Stage::of_image(image, rooms))), last: Mutex::new(None) })
     }
 
     #[getter]
     fn width(&self) -> u32 {
-        self.scene.width
+        self.stage.width
     }
 
     #[getter]
     fn height(&self) -> u32 {
-        self.scene.height
+        self.stage.height
     }
 
-    /// The frames after which every animation in the scene has looped together (1 when nothing moves).
+    /// The frames after which every animation on the stage has looped together (1 when nothing moves).
     #[getter]
     fn period(&self) -> u64 {
-        self.scene.period
+        self.stage.period
     }
 
-    /// Whether a live render (a replay) is in the scene: every frame is drawn when asked, so its period says
+    /// Whether a live render (a replay) is on the stage: every frame is drawn when asked, so its period says
     /// nothing of when it repeats.
     #[getter]
     fn live(&self) -> bool {
-        self.scene.live
+        self.stage.live
     }
 
     #[getter]
     fn rooms(&self) -> Vec<Room> {
-        self.scene.rooms.iter().map(|r| (r.level, r.room, r.x, r.y)).collect()
+        self.stage.rooms.iter().map(|r| (r.level, r.room, r.x, r.y)).collect()
     }
 
     #[pyo3(signature = (x, y, zoom, width, height, t=0))]
@@ -366,11 +367,48 @@ impl PyScene {
     ) -> PyResult<Bound<'py, PyBytes>> {
         let camera = video_render::camera::Camera { x, y, zoom, width, height };
         let last = self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let shot = py.detach(move || self.scene.shoot_after(&camera, t, last)).map_err(anyhow_err)?;
+        let shot = py.detach(move || self.stage.shoot_after(&camera, t, last)).map_err(anyhow_err)?;
         let bytes = PyBytes::new(py, &shot.image.rgba);
         *self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(shot);
         Ok(bytes)
     }
+}
+
+/// One camera on the screen: (stage, camera x, camera y, zoom, camera width, camera height, stage frame, screen x,
+/// screen y, z).
+type PyView = (Py<PyStage>, f64, f64, f64, u32, u32, u64, i32, i32, i32);
+
+/// Frames of the screen (`width` x `height`), each a list of views: RGB bytes a frame, rendered side by side.
+#[pyfunction]
+fn render_frames<'py>(
+    py: Python<'py>,
+    width: u32,
+    height: u32,
+    frames: Vec<Vec<PyView>>,
+) -> PyResult<Vec<Bound<'py, PyBytes>>> {
+    let frames: Vec<Vec<screen::View>> = frames
+        .into_iter()
+        .map(|views| {
+            views
+                .into_iter()
+                .map(|(stage, x, y, zoom, cw, ch, t, sx, sy, z)| screen::View {
+                    stage: Arc::clone(&stage.get().stage),
+                    camera: video_render::camera::Camera { x, y, zoom, width: cw, height: ch },
+                    t,
+                    x: sx,
+                    y: sy,
+                    z,
+                })
+                .collect()
+        })
+        .collect();
+    let frame_bytes = width as usize * height as usize * 3;
+    let mut out = vec![0u8; frames.len() * frame_bytes];
+    py.detach(|| screen::render(width, height, &frames, &mut out)).map_err(anyhow_err)?;
+    if frame_bytes == 0 {
+        return Ok(frames.iter().map(|_| PyBytes::new(py, &[])).collect());
+    }
+    Ok(out.chunks(frame_bytes).map(|chunk| PyBytes::new(py, chunk)).collect())
 }
 
 /// A replay as a live render, for a canvas (`Canvas.add`): played on the emulator frame by frame.
@@ -546,8 +584,8 @@ fn follow_path(py: Python<'_>, replay: &PyReplay) -> PyResult<PyFollowPath> {
 mod _video {
     #[pymodule_export]
     use super::{
-        PyCanvas, PyFollowPath, PyReplay, PyScene, assets_dir, canvas, follow_path, index_progress, render, replay,
-        replay_enemies,
+        PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, follow_path, index_progress, render,
+        render_frames, replay, replay_enemies,
     };
 
     #[pymodule_init]

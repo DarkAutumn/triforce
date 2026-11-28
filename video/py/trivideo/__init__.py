@@ -1,7 +1,7 @@
 """The triforce video's Python library (video/DESIGN.md). Renders, monster animations and canvases come from its own
 Rust module, trivideo._video; each is a durable artifact under assets_dir() (a PNG and a JSON sidecar, named by the
 key of its inputs), read back instead of drawn again. A Replay is a TFREPLAY played on the emulator as a live render.
-A Scene is a render or a canvas made ready for cameras."""
+A Stage is a render or a canvas made ready for cameras; scenes (video/scenes/*.scene) are in trivideo.scenes."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,7 +20,7 @@ __all__ = [
     "Canvas",
     "Render",
     "Replay",
-    "Scene",
+    "Stage",
     "assets_dir",
     "canvas",
     "follow_path",
@@ -96,7 +96,7 @@ def replay(path: str | Path, mode: str = "as-played", skip_menus: bool = False, 
     return Replay(_video.replay(Path(path), mode, skip_menus, skip_scrolls, start))
 
 
-class Scene:
+class Stage:
     """A render or a canvas made ready for cameras. `shoot(x, y, zoom, width, height, t=0)`: RGBA bytes of what a
     camera sees at frame `t` with the picture point (x, y) at its top-left corner and `zoom` output pixels per
     picture pixel (any positive number): each output pixel the area-weighted average of the pixels it covers (linear
@@ -108,8 +108,8 @@ class Scene:
         self._inner = inner
 
     @classmethod
-    def of_render(cls, render: Render) -> "Scene":
-        return cls(_video.Scene.of_image(render.width, render.height, render.rgba, render.rooms))
+    def of_render(cls, render: Render) -> "Stage":
+        return cls(_video.Stage.of_image(render.width, render.height, render.rgba, render.rooms))
 
     @property
     def width(self) -> int:
@@ -138,7 +138,7 @@ class Scene:
 class Canvas:
     """Renders, animations, replays and canvases placed with x, y, scale, z, visibility, dim and transparency (each
     in [0, 1]). Items are named by paths through nested canvases ("dungeons/dungeon5"). `add` and `remove` put items
-    on and off, `focus` dims and/or fades all but some items, `set` changes one, `compose` draws a frame, `scene`
+    on and off, `focus` dims and/or fades all but some items, `set` changes one, `compose` draws a frame, `stage`
     makes it ready for cameras."""
 
     def __init__(self, inner):
@@ -195,8 +195,8 @@ class Canvas:
         width, height, rgba, rooms, key = self._inner.compose(t)
         return Render(f"canvas:{self.name}", width, height, rgba, rooms, key)
 
-    def scene(self) -> Scene:
-        return Scene(self._inner.scene())
+    def stage(self) -> Stage:
+        return Stage(self._inner.stage())
 
 
 def canvas(name: str, lit: bool = True, arrival: str = "up", spawn_cycle: int = 0, edge_cell: int = 0x40) -> Canvas:

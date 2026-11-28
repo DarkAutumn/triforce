@@ -110,15 +110,15 @@ flowchart LR
    the room), laid over the map on a layer above it (since the replays: before, an `enemies` item inside each map);
    `dungeons` the canvas of the nine dungeon canvases (byte for byte the `dungeons` render, as are `dungeonN` and
    `overworld` their renders: tests); `focus(paths, dim, transparency)` at any depth (`dungeon5`, or
-   `map/room-0-67` and `enemies/room-0-67` together). A
-   `scene::Scene` makes a canvas ready for cameras: what never changes is composed once into one picture (so rooms
+   `map/room-0-67` and `enemies/room-0-67` together). A `stage::Stage` (called `Scene` until Nov 28) makes a
+   canvas ready for cameras: what never changes is composed once into one picture (so rooms
    join without seams at any zoom), each animation keeps a pyramid a frame, and a shot resamples those layers
    through the camera at frame t (at a whole-number zoom it equals the composed canvas: a test). Measured: all 11
    canvases built from nothing in 0.28 s (364 room renders and 364 rooms' monsters drawn and kept, 13 MB), from
-   their artifacts in 0.17 s; a scene in 0.2-0.5 s; a 1920 x 1080 shot of the whole overworld at any frame 17.5 ms,
+   their artifacts in 0.17 s; a stage in 0.2-0.5 s; a 1920 x 1080 shot of the whole overworld at any frame 17.5 ms,
    of the dungeons zoomed 2.7x 27 ms. The viewer plays at 60 frames a second at 1920 x 1080 (measured: 60 paints a
    second, 5.5 ms a paint on the overworld, 7 ms on the dungeons): a still camera shoots again only the pixels of
-   the animations whose frame changed (`Scene::shoot_after`, equal to a full shot: a test); the animations' frame
+   the animations whose frame changed (`Stage::shoot_after`, equal to a full shot: a test); the animations' frame
    lengths are the game's (measured in play: walkers and Octoroks 6 frames, Darknut, Stalfos, Like-Like 8, Vire and
    Rope 10, Tektite 16, Keese about 3).
 5. **Replays** (built Nov 27, the owner's ask after phase 4; not yet reviewed): a `TFREPLAY` played on the emulator
@@ -163,7 +163,7 @@ flowchart LR
    render's own timeline, in each room the monsters of its **next visit**: before the first visit the first's, from
    the end of each visit the next's, none while the replay is in the room, none after its last visit; rooms never
    visited stay empty; cellars and caves (no place of their own) are left out. Each visit's set is an item shown
-   for a time (`canvas::Item::during`, which scenes honour: a layer comes and goes, and a still camera shoots again
+   for a time (`canvas::Item::during`, which stages honour: a layer comes and goes, and a still camera shoots again
    only where it did). **Spawn clouds** instead: each monster the game would show as its spawn cloud at its fullest,
    held (`zelda::graphics::sprites::spawn_cloud`, `Anim_DrawCloud`: the bomb's dust, image 1 of 3, sprite palette
    1); proven against OAM (132,378 clouds of the named states, `room_sprites` `spawn_clouds_match_the_game`). It is
@@ -186,38 +186,47 @@ flowchart LR
    a test), and an output pixel inside one source pixel takes it as it is: following Link at 3x, a 1920 x 1080 shot
    with the replay moving costs about 11 ms (40 before) on the busy machine, the viewer about 54 paints a second.
 
-## The outer definition (planned)
+## Scenes (built Nov 28: the format, the screen, the stand-in voice, `video/view.py`)
 
-`video/video.yaml`: what the video is, edited by hand, validated by one schema every layer reads. It declares the
-renders, the canvases that place them, the cameras over the canvases, and the timeline: segments in order, each with
-its scene (cameras on the screen), its time in each render, its audio and its script. A first sketch, to be replaced
-by what we build:
+The video is made of **scenes** (the owner also says segments), one text file each, `video/scenes/<name>.scene`,
+edited by hand in any editor: YAML on top (canvases, cameras, shots), a line `---`, then the **script** as plain
+prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to work", the script never inside code.
 
-```yaml
-renders:
-  overworld: {kind: worldmap, level: 0, replays: [replays/...golden...tfreplay], menus: cut, scrolls: stitched}
-  d1: {kind: worldmap, level: 1, replays: [...]}
-canvases:
-  world: [{render: overworld, x: 0, y: 0, z: 0, scale: 1}, {render: d1, x: 0, y: 1500, z: 1, scale: 1, dim: 0.5}]
-cameras:
-  ow-wide: {canvas: world, rect: [0, 0, 4096, 1408]}
-  d1: {canvas: world, rect: [...]}
-segments:
-  - id: d1-intro
-    from: {event: room-entered, room: '1:0x73'}    # anchors are game events, not frame numbers
-    to:   {event: triforce, level: 1}
-    screen:
-      - {camera: ow-wide, x: 0, y: 0, z: 0, scale: 3}
-      - {camera: d1, x: 1200, y: 100, z: 1, scale: 5}
-    audio: {game: {music: continuous, effects: true}, voice: vo/d1-intro.wav}
-    script: |
-      Dungeon 1 ...
-```
+- **Canvas**: as in "The model". `overworld`, `dungeons`, `dungeon1`-`dungeon9` and each one's `-enemies` layer are
+  built in (named, never defined); a scene defines only the canvases it composes (`overworld-alive`: the overworld
+  with its monsters over it).
+- **Camera**: a definition: a canvas, **its own size** in screen pixels, how it frames the canvas (`fit: height |
+  width | all` or `zoom`), where it `start`s (`left`, `top-right`, `center`, `[x, y]`, ...) and its `moves` (`pan:
+  <anchor>` by `speed` or `over` a duration, `hold`), on its own clock.
+- **Shot**: the screen's arrangement for a span of time: the cameras it `show`s, each at a screen x, y and z (four
+  in a grid, overlapping, ...), and when it ends: `for: 8.7s` or `87f` (frames), `until:` a condition
+  (`overworld-cam.right = overworld-alive.right`, `cam.done`, `<`, `>=`, sums with ` + ` / ` - `; a list is AND),
+  both: whichever comes first. A scene is its shots in the order written; each shot starts its cameras' clocks at 0.
+- **Screen**: the fixed 1920 x 1080 at 60 frames a second; nothing to define. `video_render::screen::render` draws
+  a frame's views (camera pictures at their places, by z) and renders frames side by side, one thread a frame.
+- **Script**: `@M:SS` (or `@M:SS.fff`) starts a cue at that scene time; the lines under it are its text. `@0:00
+  [audio/intro0.wav]` plays that recording (a path under `video/`); without brackets the text is spoken by the
+  **stand-in voice**, Kokoro-82M `am_fenrir` for the whole project (`trivideo.voice.VOICE`), until every cue has its
+  recording. Kokoro runs in an environment of its own (`uv run --script trivideo/kokoro_worker.py`: torch and spaCy
+  stay out of training's venv); each cue's snippet is kept under `video/assets/voice/<scene>/` by a key of its text
+  (or its recording's file, size and time) and every other file there is deleted, so a changed cue leaves nothing
+  behind. A cue that is still speaking when the next starts, or a script running past the picture (the last frame
+  holds), is a warning.
+- **`video/view.py SCENE`** builds the whole scene into memory, then plays it at 60 fps: the canvases, the voice,
+  every frame (the introduction: 2187 frames, 13.6 GB, about 35 s on the busy machine), refusing a scene that would
+  leave less than 32 GB free (`--scale 0.5`). It pauses at the end; space, Restart (Home, R), -10 s / +10 s (Left,
+  Right), a frame either way (comma, period), Loop (L), a slider. Saving the scene file builds it again: a script edit
+  alone keeps the frames and only redoes the voice; a broken edit keeps the last good build playing and says why.
+  `--screenshot PATH --at SECONDS` saves one frame.
+- Code: `trivideo.scenes` (`parse`, `camera_path`, `timeline`, `build`, `render`), `trivideo.voice` (`speak`,
+  `mix`), `video_render::screen`, `_video.render_frames`. Tests: `video/tests` (the format, the paths and shots,
+  the voice cache and mix: no ROM, no Kokoro), `video-render`'s `screen::tests`.
 
-- **Anchors are game events** (room entered, route step, death, triforce, item), resolved through each render's
-  sidecar (below), so re-rendering with menus cut or scrolls stitched doesn't move every time after it.
-- **The script lives with its segment.** Once narration is recorded, whisper's word timestamps are aligned to the
-  script; a segment's length can follow its narration, and a callout can be anchored to a word.
+Where it goes next (not built): runs laid over the map so every room always has one playing (`runs:` items
+scheduled from each replay's index); text placed by room or on the screen with `from` / `for`; named cues that
+times and `until`s can refer to; easing, zooms, a camera following Link, transitions; each scene exported as a movie
+(the same frames piped to ffmpeg with the mixed audio) plus a JSON of its shot and cue times, which Remotion
+assembles with titles and captions.
 
 ## The preview GUI (Python, built in part)
 
@@ -289,11 +298,13 @@ video/
   remotion/       the Remotion app; its agent skills in .claude/skills (built: moved here Nov 27)
   audio/          gitignored: raw/, work/, out/, transcripts/, analysis/ (built)
   assets/         gitignored: renders and composed canvases by key (built: phase 2), later stems, transcripts
-  video.yaml      the outer definition (planned)
+  scenes/         the video's scenes, one .scene file each (built Nov 28)
+  view.py         plays a scene (built Nov 28)
+  tests/          the video Python library's tests (built Nov 28)
   crates/         video-only Rust crates: video-render (renders), video-py (the pyo3 module trivideo._video)
                   (built: phase 1)
   py/             the video Python library trivideo (built: phase 1)
-  video-view.py   the viewer: the world and a replay, or one render or canvas (built: phase 1, the GUI phase 5)
+  video-view.py   the world viewer: the world and a replay, or one render or canvas (built: phase 1, the GUI phase 5)
 ```
 
 Building and testing (directly, not through the job queue, until the owner says otherwise):
@@ -316,11 +327,13 @@ Building and testing (directly, not through the job queue, until the owner says 
   `c.focus('dungeon5', dim=0.7, transparency=0.3)`, `trivideo.canvas('dungeons-enemies')`; `w =
   trivideo.Canvas.empty('world', *trivideo.WORLD_SIZE)`, `w.add('overworld', c, *trivideo.WORLD_OVERWORLD, z=0)`,
   `r = trivideo.replay(path, 'overlay', skip_scrolls=True)`, `w.add('replay', r, z=2)`, `r.position(t)`,
-  `r.replay_frame(t)`, `w.remove('replay')`, `w.set('overworld', visible=False)`, `c.compose(t)`, `s = w.scene()`,
+  `r.replay_frame(t)`, `w.remove('replay')`, `w.set('overworld', visible=False)`, `c.compose(t)`, `s = w.stage()`,
   `s.shoot(x, y, zoom, w, h, t)`, `s.live`; `trivideo.replay_enemies(r, clouds=False)` (a canvas for `w.add(...,
-  z=1)`; `trivideo.index_progress()` while the index is first made); `trivideo.Scene.of_render(render)`;
+  z=1)`; `trivideo.index_progress()` while the index is first made); `trivideo.Stage.of_render(render)`;
   `trivideo.assets_dir()`
   (`$TRIVIDEO_ASSETS` overrides it).
+- The scenes: `.venv/bin/python -m pytest -q video/tests` (seconds, no ROM, no Kokoro); `video/view.py SCENE
+  --screenshot PATH --at SECONDS` to look at a frame without a window.
 - The video suite: `cargo test --profile release-tests -p video-render` (`--test replays` plays the corpus's golden
   run, about 3 minutes). The game ports are tested in zelda's suite
   (`--features zelda/zcore`): `--test room_graphics` (every named state that reaches a room in play: its tile map,
@@ -393,3 +406,9 @@ Building and testing (directly, not through the job queue, until the owner says 
   monsters keyed by the replay, the index's and the renderer's versions; the path holds or bridges a moment drawn
   elsewhere instead of a median; dead code, stale docs and pinned golden-run counts gone; unit tests without the ROM
   (timeline, path, index round trip, timed items, a live layer under a moving camera).
+- **Nov 28, scenes** (the owner: "start actually building the video"; his steers: scene files editable in Notepad,
+  the script as prose, a shot between the scene and the screen, cameras of their own size placed by the shot,
+  `for` / `until`, `[recording]` per cue with a stand-in voice until then): "Scenes" above; the first scene
+  `introduction`; `video/view.py`. `Scene` (a canvas ready for cameras) renamed `Stage`, so "scene" is the owner's.
+  The room between the overworld and the dungeons in `video-view.py`'s world is ours (`world::DUNGEONS`, a room's
+  height below the overworld), not the game's.

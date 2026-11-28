@@ -349,19 +349,19 @@ def scan_states(states_dir: Path) -> dict[Key, list[str]]:
 # ------------------------------------------------------------------------------------------------ room pictures
 
 class LevelPicture:
-    """A level as the video draws it (``room_pictures``): its rooms and their monsters as one ``trivideo`` scene, shot
+    """A level as the video draws it (``room_pictures``): its rooms and their monsters as one ``trivideo`` stage, shot
     by the video's camera: each screen pixel is the area-weighted average of the NES pixels it covers, in linear
     light, so the NES pixels stay sharp at any zoom in and nothing shimmers or darkens zoomed out
     (``video/DESIGN.md``)."""
 
-    def __init__(self, scene, rooms: dict[int, tuple[int, int]]):
-        self.scene = scene
-        self.rooms = rooms          # room -> its top-left corner in the scene
+    def __init__(self, stage, rooms: dict[int, tuple[int, int]]):
+        self.stage = stage
+        self.rooms = rooms          # room -> its top-left corner on the stage
 
     def shoot(self, x: float, y: float, zoom: float, width: int, height: int) -> QImage:
-        """What a camera with the scene point (x, y) at its top-left corner sees, ``zoom`` screen pixels a NES pixel;
+        """What a camera with the stage point (x, y) at its top-left corner sees, ``zoom`` screen pixels a NES pixel;
         transparent outside the rooms."""
-        data = self.scene.shoot(x, y, zoom, width, height)
+        data = self.stage.shoot(x, y, zoom, width, height)
         return QImage(data, width, height, width * 4, QImage.Format.Format_RGBA8888).copy()
 
     def room_image(self, room: int, width: int) -> QImage:
@@ -390,7 +390,7 @@ def room_pictures(levels=LEVELS) -> dict[int, LevelPicture]:
         monsters = trivideo.canvas(f'{name}-enemies', lit=True, arrival=PICTURE_ARRIVAL)
         level_map = trivideo.Canvas.empty(f'zelda-map-{name}', rooms.width, rooms.height)
         picture = level_map.add('rooms', rooms).add('monsters', monsters, z=1).compose()
-        pictures[level] = LevelPicture(trivideo.Scene.of_render(picture),
+        pictures[level] = LevelPicture(trivideo.Stage.of_render(picture),
                                        {room: (x, y) for _, room, x, y in picture.rooms})
     return pictures
 

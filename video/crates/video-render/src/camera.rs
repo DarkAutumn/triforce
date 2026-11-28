@@ -14,6 +14,11 @@ use crate::Image;
 use anyhow::ensure;
 use std::sync::{Arc, LazyLock, OnceLock};
 
+/// The threads a picture is drawn on when nothing else is drawing beside it.
+pub fn default_threads() -> usize {
+    std::thread::available_parallelism().map_or(4, |n| n.get()).min(16)
+}
+
 /// sRGB byte to linear light.
 static TO_LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
     std::array::from_fn(|i| {
@@ -270,7 +275,7 @@ impl Camera {
     fn shoot(&self, pyramid: &Pyramid) -> anyhow::Result<Image> {
         let mut out = Image::new(self.width, self.height);
         let all = Rect { x0: 0, y0: 0, x1: self.width, y1: self.height };
-        self.shoot_onto_clipped(pyramid, Place::ORIGIN, &[], &mut out, all)?;
+        self.shoot_onto_clipped(pyramid, Place::ORIGIN, &[], &mut out, all, default_threads())?;
         Ok(out)
     }
 
@@ -289,9 +294,16 @@ impl Camera {
     }
 
     /// Draw what the camera sees of a picture placed at `place`, with `looks` applied innermost first, over `out`
-    /// (the camera's size), touching only the output pixels it covers inside `clip`.
-    pub fn shoot_onto_clipped(&self, pyramid: &Pyramid, place: Place, looks: &[Look], out: &mut Image, clip: Rect)
-    -> anyhow::Result<()> {
+    /// (the camera's size), touching only the output pixels it covers inside `clip`, on up to `threads` threads.
+    pub fn shoot_onto_clipped(
+        &self,
+        pyramid: &Pyramid,
+        place: Place,
+        looks: &[Look],
+        out: &mut Image,
+        clip: Rect,
+        threads: usize,
+    ) -> anyhow::Result<()> {
         self.check()?;
         ensure!((out.width, out.height) == (self.width, self.height), "the output is not the camera's size");
         if looks.iter().any(|l| l.transparency >= 1.0) {
@@ -353,8 +365,7 @@ impl Camera {
         };
         // Threads pay off only on a large region (a whole screen), not on a sprite.
         let pixels = rows * (ox1 - ox0) as usize;
-        let threads =
-            if pixels < 1 << 16 { 1 } else { std::thread::available_parallelism().map_or(4, |n| n.get()).min(16) };
+        let threads = if pixels < 1 << 16 { 1 } else { threads.max(1) };
         if threads == 1 {
             shade_rows(0, region);
             return Ok(());

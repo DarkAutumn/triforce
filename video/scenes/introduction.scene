@@ -1,0 +1,47 @@
+# The opening: the whole overworld, then every dungeon.
+
+canvases:
+  overworld-alive:
+    - canvas: overworld
+    - canvas: overworld-enemies
+      z: 1
+  dungeons-alive:
+    - canvas: dungeons
+    - canvas: dungeons-enemies
+      z: 1
+
+cameras:
+  overworld-cam:
+    canvas: overworld-alive
+    size: [1920, 1080]
+    fit: height
+    start: left
+    moves:
+      - pan: right
+        speed: 200
+  dungeons-cam:
+    canvas: dungeons-alive
+    size: [1920, 1080]
+    fit: height
+    start: left
+    moves:
+      - pan: right
+        speed: 200
+
+shots:
+  overworld-pan:
+    show: overworld-cam
+    until: overworld-cam.right = overworld-alive.right
+  dungeons-pan:
+    show: dungeons-cam
+    until: dungeons-cam.right = dungeons-alive.right
+---
+# Lines that start with # are notes. A line that starts with @ and a time starts a cue; everything under it,
+# up to the next @ line, is its text. @0:00 [audio/intro0.wav] plays that recording (a path under video/);
+# without the brackets the text is spoken by the stand-in voice.
+
+@0:00
+This is The Legend of Zelda, one of the hardest games for the NES.
+
+@0:09
+Under it lie nine dungeons.
