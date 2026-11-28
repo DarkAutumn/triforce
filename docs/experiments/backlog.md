@@ -650,15 +650,29 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   The change (d3first only): `treasure: skip` on `patra-61n`'s clips line, and on `patra-61` plain and `patra-61n`
   plain; `R40[268] = ('9:0x61', 0)` in `scripts/experiments/r40_route.py`; `r40_route.py check`/`patch` for the states
   after step 279 (keys 1 → 0). Not for 2.0.1.x.
-- **The 10th-kill bomb has no per-chance limit** (Inspect817, Nov 28; waiting on the owner): at a kill streak of 9 the
-  10th-kill rule offers BOMB in every room and mode but `never` (`BombUse::allows`, `crates/env/src/config.rs`), and a
-  bomb that kills nothing leaves the streak at 9, so BOMB stays offered for every bomb Link holds. Seed 817 spent 2 in
-  9x62 (a `required` family's crossing: the first missed, the second armed the drop, the next room's first hit lost
-  it). Options: one 10th-kill bomb at a time (no BOMB while one of Link's is live), one per streak, one per visit.
+- **The 10th-kill bomb stays; one room is exempt** (Inspect817 found it, the owner decided, Nov 28): "Generally
+  speaking the 10th streak is unimpeachable [...] However we need a way to disable the '10th bomb slot' in rooms where
+  no human would choose to do it. [...] only PERFECT play will kill a wizzrobe several rooms later to get the bombs, so
+  we simply shouldn't bomb for the 10th in that room": 9x62 (seed 817 spent 2 bombs there and lost the armed drop at
+  the next room's first hit). No per-chance limit. Being built now (RupeeTenth): a route-data switch per step, set
+  on 9x62.
 - **Off the grid, a press across Link's line where the game carries him elsewhere** (Inspect817, Nov 28; the owner's
   call): MOVE W is offered 3 pixels off the grid though the game walks Link back to the grid point (N), where W is
   blocked (asm:Link_ModifyDirOnGridLine). A stricter mask would offer such a press only where its direction is
   walkable from the grid point Link is carried to.
+- **The observation's rupees read the raw count, for 2.0.2.0** (the lead's audit, Nov 28; the owner: `InvRupees`
+  only where the game checks it, the purse everywhere else): `observation.rs` RUPEES, RUPEES_SPARE and RUPEES_FEW
+  read `InvRupees` ($66D), so while a count runs (0x0f's 100 rupees: 200 frames) the network sees the purse climb one
+  at a time. For the next retrain they read the purse (`InvRupees` + `InvRupeesToAdd` − `InvRupeesToSubtract`), with
+  an observation schema bump (it changes what the columns mean, so not inside 2.0.1.x: it would refuse every
+  2.0.1.x network).
+- **No red ring, two retrains from now (2.0.3.0)** (the owner, Nov 28): "I think we are covering up real problems
+  getting the red ring. It's counter to our speedrun goals (no speedrunner gets it), and it allows sloppy play from
+  then on. We are adding to the backlog that in TWO retrains from now, we are removing the red ring. This will not be
+  the next retrain, but the one after that." d3first leaves out the ring stretch (9x16 S → 26, 27, 17, 07, the ring
+  cellar and back: 71.8 s in seed 817). Inspect817's estimate for seed 817 without it: Link dies in 9x10 at the game's
+  own damage (no ring = 4× the red ring's), so Dungeon 9 must be played much cleaner first (the Patras fought the
+  normal way, 9x10's Wizzrobes).
 
 - **The blue Wizzrobe's movement as an input, for a later retrain** (the owner, Nov 27: "Leave it out [of the
   shooter key] but add to the backlog to investigate later. [...] the blue wizzrobes are less interesting in when
