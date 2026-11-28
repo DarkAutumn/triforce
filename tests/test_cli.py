@@ -115,12 +115,12 @@ def test_eval_chain_rejects_an_unknown_route(tmp_path, capsys):
     (['--name', 'BOB'], "--name needs --power-on"),
     (['--name', 'BOB', '--delay', '3'], "--name and --delay need --power-on"),
     (['--power-on', '--name', 'ZELDA'], "power on: the name ZELDA starts the second quest"),
-    (['--power-on', '--delay', '32767'], "the power-on delay 32767 must be a frame count in 0..=32766"),
-    (['--power-on', '--delay', 'soon'], "--delay 'soon' must be a frame count in 0..=32766"),
-    (['--power-on', '--delay', 'random'], "--delay 'random' must be a frame count in 0..=32766"),
+    (['--power-on', '--delay', '4294967296'], "the power-on delay 4294967296 must be a frame count in 0..=4294967295"),
+    (['--power-on', '--delay', 'soon'], "--delay 'soon' must be a frame count in 0..=4294967295"),
+    (['--power-on', '--delay', 'random'], "--delay 'random' must be a frame count in 0..=4294967295"),
     (['--power-on', '--from', str(REPO_STATES_DIR / '2_7ds_0.state')], "are exclusive: each replaces the game start"),
     (['--checkpoint', 'models/goriya/x'], "is not SPECIALIST=PATH"),
-    (['--power-on', '--act', 'argmax', '--runs', '8193'], "seeds 0 and 8192 are the same game from console power on"),
+    (['--power-on', '--act', 'argmax', '--runs', '32768'], "seeds 0 and 32767 are the same game from console power on"),
     (['--checkpoint', 'gorya=models/goriya'], "unknown specialist(s) ['gorya']"),
 ])
 def test_eval_chain_checks_its_inputs_before_anything_runs(tmp_path, capsys, args, message):
@@ -233,24 +233,25 @@ def test_eval_chain_power_on_runs_wait_their_seeds_frame_rules(scripted_models, 
 
 
 def test_power_on_seeds_a_cycle_apart_are_refused_where_no_model_draws(tmp_path):
-    """FableFrameRule (Nov 28): from power on without --delay seeds k and k + 8192 wait the same frames
-    (``run_delay``'s cap), so under an act mode that does not draw they are one run counted twice: refused, also
-    across an --append; a drawing act, a fixed delay or a start state play them apart."""
+    """FableFrameRule (Nov 28): from power on without --delay seeds k and k + 32767 wait the same frames (the seeds'
+    cycle, one start per phase of the random numbers: ``run_delay``), so under an act mode that does not draw they are
+    one run counted twice: refused, also across an --append; a drawing act, a fixed delay or a start state play them
+    apart. Seeds 8192 apart (the old cap's cycle) are other games now."""
     power_on = {'name': 'LINK', 'delay': None}
-    with pytest.raises(RunnerError, match='seeds 0 and 8192 are the same game'):
-        cli.check_power_on_seeds(power_on, range(8193), drawing=False)
-    for given, seeds, drawing in [(power_on, range(8192), False), (power_on, range(5, 8197), False),
-                                  (power_on, range(8193), True), ({'name': 'LINK', 'delay': 7}, range(8193), False),
-                                  (None, range(8193), False)]:
+    with pytest.raises(RunnerError, match='seeds 0 and 32767 are the same game'):
+        cli.check_power_on_seeds(power_on, range(32768), drawing=False)
+    for given, seeds, drawing in [(power_on, range(32767), False), (power_on, range(5, 32772), False),
+                                  (power_on, range(8193), False), (power_on, range(32768), True),
+                                  ({'name': 'LINK', 'delay': 7}, range(32768), False), (None, range(32768), False)]:
         cli.check_power_on_seeds(given, seeds, drawing)
     # --append: the file's seeds count with the batch's.
     output = tmp_path / 'chain.jsonl'
     output.write_text('')
     cli.meta_path(output).write_text(json.dumps({'batches': [{'first_seed': 0, 'runs': 10, 'finished': True}]}))
     assert cli.appended_seeds(output, append=False) == set() and cli.appended_seeds(output, True) == set(range(10))
-    with pytest.raises(RunnerError, match='seeds 0 and 8192'):
-        cli.check_power_on_seeds(power_on, {*range(8192, 8200), *cli.appended_seeds(output, True)}, drawing=False)
-    cli.check_power_on_seeds(power_on, range(8192, 8200), drawing=False)
+    with pytest.raises(RunnerError, match='seeds 0 and 32767'):
+        cli.check_power_on_seeds(power_on, {*range(32767, 32775), *cli.appended_seeds(output, True)}, drawing=False)
+    cli.check_power_on_seeds(power_on, range(32767, 32775), drawing=False)
     assert cli.appended_seeds(tmp_path / 'new.jsonl', True) == set()
 
 

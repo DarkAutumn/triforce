@@ -1132,15 +1132,28 @@ fn a_power_on_run_replays_from_its_inputs_alone() {
     replayed(&replay);
 }
 
-/// FableFrameRule (Nov 28): a run's delay from its seed (`delay: None`) through the env and the saved idle states:
-/// seeds 500 and 501 wait 2000 and 2004 frames (from `idle_02000`), 8191 waits 32764 (from `idle_30000`, then 2764
-/// idled frames), and 8192 waits 0 again (`MAX_DELAY` caps `run_delay`); each replay records that delay and verifies.
+/// FableFrameRule (Nov 28) and FrameCap (Nov 28, the owner: no cap on the wait): a run's delay from its seed
+/// (`delay: None`) through the env and the saved idle states: seeds 500 and 501 wait 2000 and 2004 frames (from
+/// `idle_02000`), 8191, 8192 and 8193 wait 32764, 32768 and 32772 (from `idle_32000`), 32766 waits 131,064 (from
+/// `idle_130000`), and 32767 waits 0 again (the seeds' cycle, `power_on::FRAME_RULES`); each replay records that
+/// delay and verifies.  The seeds around the old cap of 32766 and the last one start other games (another RNG
+/// at the first controllable frame), and seed 32767 starts seed 0's game again, machine for machine.
 #[test]
 fn a_power_on_run_without_a_delay_waits_its_seeds_frame_rule() {
     let data = data();
     let route = Route::load(&data.map, &data.states_dir, "d2first", None, None).unwrap();
     let route = route.with_power_on("LINK", None).unwrap();
-    for (seed, delay, from_idle) in [(500u64, 2000u32, 2000u64), (501, 2004, 2000), (8191, 32764, 30000), (8192, 0, 0)] {
+    let mut controls = Vec::new();
+    for (seed, delay, from_idle) in [
+        (500u64, 2000u32, 2000u64),
+        (501, 2004, 2000),
+        (8191, 32764, 32000),
+        (8192, 32768, 32000),
+        (8193, 32772, 32000),
+        (32766, 131_064, 130_000),
+        (32767, 0, 0),
+        (0, 0, 0),
+    ] {
         let Some(nes) = open_core() else { return };
         let init = init();
         let control = init.control.clone();
@@ -1157,7 +1170,20 @@ fn a_power_on_run_without_a_delay_waits_its_seeds_frame_rule() {
         let skipped = u64::from(replay.frames()) - env.chain().session().nes().inner().1;
         assert_eq!(skipped, if from_idle > 0 { 151 + from_idle } else { 0 }, "seed {seed}: from idle_{from_idle:05}");
         replayed(&replay);
+        // The machine on the first controllable frame, played back from the replay's inputs.
+        let control = replay.events().map(|e| e.unwrap()).find(|e| e.event == Event::Control).unwrap().frame;
+        let mut player = Player::open(rom().unwrap(), replay.clone(), &read_state).unwrap();
+        player.seek(control).unwrap();
+        controls.push((seed, *player.nes().ram(), *player.nes().prg_ram()));
     }
+    let rng_of = |seed: u64| controls.iter().find(|c| c.0 == seed).unwrap().1[0x18..=0x24].to_vec();
+    for (i, a) in [8191, 8192, 8193, 32766, 0].into_iter().enumerate() {
+        for b in [8191, 8192, 8193, 32766, 0].into_iter().skip(i + 1) {
+            assert_ne!(rng_of(a), rng_of(b), "seeds {a} and {b}: other games");
+        }
+    }
+    let (again, first) = (&controls[controls.len() - 2], &controls[controls.len() - 1]);
+    assert!(again.1 == first.1 && again.2 == first.2, "seed 32767 is seed 0's game");
 }
 
 /// A run that reaches its stop step is a win, and its end state is a checkpoint: a run started from it embeds

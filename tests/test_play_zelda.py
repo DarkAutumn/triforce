@@ -859,12 +859,12 @@ def test_pausing_stops_the_picture_and_the_result_clock(scripted_models, states_
 
 
 def test_the_live_cells_power_on_games_are_none_of_the_simulations():
-    """FableFrameRule (Nov 28): from power on without --delay a seed's game is its frame rule, seed mod 8192
+    """FableFrameRule (Nov 28): from power on without --delay a seed's game is its frame rule, seed mod 32767
     (``_native.power_on_delay``). The live cell's seeds count down from below the simulations' first frame rule, so
-    no live game is one the simulations play until the two have played all 8192 between them (with SEEDS =
+    no live game is one the simulations play until the two have played all 32767 between them (with SEEDS =
     1,000,000, live run n was simulation run 576 + n)."""
     rules = _native.POWER_ON_FRAME_RULES
-    assert rules == 8192 and play_grid.SEEDS % rules == 0 and play_grid.SEEDS > 990_000
+    assert rules == 32767 and play_grid.SEEDS % rules == 0 and play_grid.SEEDS > 990_000
     for first in (0, 7, rules - 1, 123_456):
         live = play_grid.live_seeds(first)
         assert play_grid.SEEDS + first <= min(live) and max(live) < 2 * play_grid.SEEDS + first

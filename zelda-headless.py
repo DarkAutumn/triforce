@@ -20,8 +20,9 @@ The models draw their actions by default (registry.PLAY_ACT: every seed is a dif
 each model's registered act mode, --act MODE any act mode (docs/rust-actor.md "Act modes"; with argmax the runs
 differ by the game's random numbers, redrawn from the seed when a start state or a golden path's checkpoint is
 loaded).  --power-on starts every run from console power on by controller inputs alone; the run's randomness is
-then its delay, the idle frames on the file-select screen: --delay N (0..=32766) for every run, or by default the
-run's seed in frame rules of 4 frames (seed 0 waits 0 frames, seed 1 4, seed 2 8, ...; zelda::power_on::run_delay).
+then its delay, the idle frames on the file-select screen: --delay N (any frame count) for every run, or by default
+the run's seed in frame rules of 4 frames (seed 0 waits 0 frames, seed 1 4, seed 2 8, ..., seed 32766 131064; seed
+32767 waits 0 again: zelda::power_on::run_delay).
 A golden race's first segment plays seeds FIRST_SEED, FIRST_SEED + 1, ...: from seed 0 its first run waits 0
 frames, the next 4, then 8.
 

@@ -233,7 +233,12 @@ def test_boot_refuses_names_the_game_does_not_take(name, message):
         native.power_on_name(name)
 
 
-def test_boot_delay_is_limited_to_the_rng_period():
-    assert native.MAX_POWER_ON_DELAY == 32766 and native.power_on_name('link 2') == 'LINK 2'
-    with pytest.raises(ValueError, match='32766'):
-        native.Game().boot('LINK', 32767)
+def test_boot_takes_any_delay():
+    """No cap on the wait (the owner, Nov 28): delay 32767, refused before, boots; one period of the random numbers
+    on, it starts with delay 0's register ($18-$24) but another FrameCounter ($15): another game."""
+    assert not hasattr(native, 'MAX_POWER_ON_DELAY') and native.power_on_name('link 2') == 'LINK 2'
+    first, period = native.Game(), native.Game()
+    first.boot('LINK', 0)
+    assert period.boot('LINK', 32767).mode == 5
+    assert np.array_equal(period.ram()[0x18:0x25], first.ram()[0x18:0x25])
+    assert period.ram()[0x15] != first.ram()[0x15]

@@ -2412,18 +2412,20 @@ every step, so following an enemy that moves away pays again, and knockback rese
   run starts with; `clips_off_from`: a route step (int) or room where it turns off; "The run-time clips switch"
   above). A route starts at the `start` savestate, or at one of:
   `start_from` (a savestate); `power_on` (`{'name', 'delay'}`: console power on, the game booted by controller
-  inputs alone, `zelda::power_on`; the delay, the idle frames on the file-select screen, 0..=32766, is the run's
-  only randomness; when None it is the run seed in **frame rules of 4 frames** (`zelda::power_on::run_delay`,
+  inputs alone, `zelda::power_on`; the delay, the idle frames on the file-select screen, any frame count, is the
+  run's only randomness; when None it is the run seed in **frame rules of 4 frames** (`zelda::power_on::run_delay`,
   `_native.power_on_delay`: seed k waits 4k frames, so a golden race's first run, seed 0, waits none, the next 4,
-  then 8; from seed 8192 on the delays start again at 0, seed 8192 being seed 0's game: `MAX_DELAY` caps the wait,
-  the game itself has 32767 frame-rule games; `eval-chain` refuses two such seeds in a chain whose models don't
-  draw, and `play-zelda.py`'s live cell counts its seeds down so they play other frame rules than the
+  then 8; seeds 0..32766 wait up to 131,064 frames, one start per phase of the random numbers at the first cave,
+  and from seed 32767 (`_native.POWER_ON_FRAME_RULES`) on the delays start again at 0, seed 32767 being seed 0's
+  game (decisions 2026-11-28 "No cap on the power-on wait"); `eval-chain` refuses two such seeds in a chain whose
+  models don't draw, and `play-zelda.py`'s live cell counts its seeds down so they play other frame rules than the
   simulations'). The frame rule: the
   first cave walk (the sword cave) moves Link only on frames with `FrameCounter AND 3 = 0`
   (asm:Mode10Stairs_Update_Full), so four consecutive delays reach the cave on the same frame with the same random
   numbers and a step of 4 always reaches it on another (zelda-asm/mechanics.md "Random numbers", decisions
   2026-11-27); no memory is written and the load randomization is skipped; the idle is skipped through
-  `triforce/states/power_on/idle_<frames>.state` when the files are there); `checkpoint` (`{'state': TFZSTATE
+  `triforce/states/power_on/idle_<frames>.state`, one every 2000 frames up to 130000, when the files are there);
+  `checkpoint` (`{'state': TFZSTATE
   bytes, 'step', 'granted'}`: the state another run ended
   in, restored as is on its route step with the cheat ledger's grants, no frame run and nothing redrawn; an
   entry of a recording's `Replay.states()` is one). It ends on taking its last step's triforce, or on the end of

@@ -86,7 +86,7 @@ reset draws on top of a state (the spawn cycle, the chase state, the dividers, t
 audit, not this one (round 43, ``crates/env/src/start_states.rs``).
 
 ``idle`` writes the power-on idle states (``<states>/power_on/idle_<frames>.state``: the machine after 2000,
-4000, ..., 30000 idle frames on the file-select screen), which let a power-on run skip most of its delay.
+4000, ..., 130000 idle frames on the file-select screen), which let a power-on run skip most of its delay.
 Regenerate them whenever the state format or the emulator's behaviour changes.
 """
 
@@ -1549,7 +1549,7 @@ def build_parser() -> argparse.ArgumentParser:
                                    "route with states)")
     audit_parser.add_argument('--output', default=None, help="also write the rows as JSON")
     idle_parser = sub.add_parser('idle', help="write the power-on idle states (the file-select screen after 2000, "
-                                              "4000, ..., 30000 idle frames)")
+                                              "4000, ..., 130000 idle frames)")
     idle_parser.add_argument('--out', default=None, help="directory (default <states dir>/power_on)")
     return parser
 

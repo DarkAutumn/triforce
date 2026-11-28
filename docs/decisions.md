@@ -4190,3 +4190,34 @@ how people play it."
   against"), unless it loses more games (outside noise). Which model is **the best** is recorded separately and may
   not be the newest: better on games finished beyond noise wins; at parity, faster wins. `docs/model-versions.md`
   names the best model at its top; the store's current team (what `play-zelda.py` plays) is the best model.
+
+## 2026-11-28 — No cap on the power-on wait: one start per phase of the random numbers (the owner)
+
+The owner, Nov 28: "Using a wait for the beginning is fine for these training runs and selecting seeds, but the real
+evals and tests (for the 1000 run, for example) should be the early frame rules, because that's how people play the
+game. For training states, etc, you can use any legitimate, real state, so you can remove that cap yes."
+
+- **The cap is gone**: `zelda::power_on::MAX_DELAY` (32766) and `_native.MAX_POWER_ON_DELAY` are removed; a fixed
+  `--delay` is any frame count (the file-select screen waits forever: asm:Mode1Menu_Update_Sub0Choose has no
+  timer), and without one seed k waits 4k frames for every k in 0..32767 (`run_delay`), waits 0 to 131,064 frames
+  (36 minutes). Seeds 8192 and on, which waited seed k − 8192's frames, now play their own games (8191, 8192, 8193
+  wait 32764, 32768, 32772: three other register phases at the first controllable frame and the first cave).
+- **The seeds' cycle is 32767 frame rules** (`power_on::FRAME_RULES`, `_native.POWER_ON_FRAME_RULES`): delay 4k
+  reaches the first cave on register phase F0 + 4k (mod 32767), so seeds 0..32766 reach it on every phase once, and
+  seed 32767 waits 0 again (seed 0's run, machine for machine). That is the register's cycle, not the game's own:
+  on the file-select screen the register, `FrameCounter` (`$15`, period 256) and `LongTimerCycle` (`$26`, period 10)
+  step every frame, and besides them only the menu's sprite rotation (`RollingSpriteIndex`, `$341`, which every
+  gameplay frame sets anew) moves (measured), so a wait 4 × 32767 frames longer starts the game with the same
+  memory but `FrameCounter` 4 lower and `LongTimerCycle` 2 higher; the long timers then tick on other frames and Link
+  reaches the cave with the same register but another chase state (`$60-$62`): another game (`tests/power_on.rs`,
+  `a_wait_one_register_period_longer_is_another_game`). The waits 4k repeat the whole game
+  only after lcm(32767, 64, 5) = 10,485,440 frame rules (41.9 million frames, 8 days of waiting); no run waits that
+  long.
+- **What stays**: evals and tests keep seeds 0..N, the early frame rules (the 250 test 0..996 frames, a 1000-run
+  chain 0..3996). `eval-chain` still refuses a power-on chain without `--delay` whose models don't all draw when it
+  holds two seeds a cycle apart, now 32767 (was 8192); `play-zelda.py`'s live cell still counts its seeds down from
+  2 × `SEEDS` − 1 with `SEEDS` = 31 × 32767 (was 122 × 8192), so it plays other frame rules than the simulations.
+- **What it costs**: the saved idle states (`triforce/states/power_on`, `python -m triforce.entry_states idle`)
+  run to 130,000 frames (65 files, one every 2000 frames; 15 before), so no start idles more than 1999 frames
+  itself, as before (the old worst was 2764, seed 8191 from `idle_30000`). A replay records the delay its run
+  waited and verifies from power on (`tf replay verify`: every frame, 131,064 idle ones for seed 32766).
