@@ -362,8 +362,6 @@ impl Draw<'_> {
 
 /// The images of the spawn cloud, in order (`Obj_AnimateMetastate`: metastates 1-3 draw cloud images 1-3).
 pub const SPAWN_CLOUD_IMAGES: [u8; 3] = [1, 2, 3];
-/// Frames each spawn-cloud image lasts after the first (whose length the monster's init chooses).
-pub const SPAWN_CLOUD_STEP: u16 = 6;
 
 /// `Anim_DrawCloud`: the spawn cloud's image `image` (1-3) for an object at (x, y), as `Obj_AnimateMetastate`
 /// draws it: frame `image` of item slot 1 (the bomb's dust), sprite palette 1, not flipped.

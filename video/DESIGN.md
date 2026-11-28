@@ -162,10 +162,26 @@ flowchart LR
    the end of each visit the next's, none while the replay is in the room, none after its last visit; rooms never
    visited stay empty; cellars and caves (no place of their own) are left out. Each visit's set is an item shown
    for a time (`canvas::Item::during`, which scenes honour: a layer comes and goes, and a still camera shoots again
-   only where it did). **Spawn clouds** instead: each monster the game would show as its spawn cloud
-   (`zelda::graphics::sprites::spawn_cloud`, `Anim_DrawCloud`: the bomb's dust, images 1-3, sprite palette 1),
-   looping six frames an image; proven against OAM (132,378 clouds of the named states, `room_sprites`
-   `spawn_clouds_match_the_game`). It is its own canvas, a layer apart from the maps' monsters.
+   only where it did). **Spawn clouds** instead: each monster the game would show as its spawn cloud at its fullest,
+   held (`zelda::graphics::sprites::spawn_cloud`, `Anim_DrawCloud`: the bomb's dust, image 1 of 3, sprite palette
+   1); proven against OAM (132,378 clouds of the named states, `room_sprites` `spawn_clouds_match_the_game`). It is
+   its own canvas, a layer apart from the maps' monsters.
+7. **A camera that follows Link** (built Nov 27, the owner's ask; not yet reviewed): the replay's index also keeps,
+   each frame, the centre of Link's sprite in the world as the overlay draws it (the frame's place plus his position
+   the frame before: the sprite DMA, like the scroll, hands the PPU what the frame before left).
+   `visits::follow_path` makes a camera's path from it on a render's timeline: Link exactly in the middle, but for
+   his jumps; a jump of more than 4 pixels in a frame (a doorway with the room scrolls left out: 16; a knock back) is
+   taken out and put back as a glide eased over the 32 frames around it, so the camera keeps moving the way he goes
+   and never steps back; a jump of more than 64 (into a cave or a cellar, the screen wrap, a whirlwind) is a cut. A
+   median over 9 frames first removes the frames that draw Link where he is not for a moment (the first frames into
+   a room draw him where he stood in the room left, up to four frames). Proven on the golden run with the menus and
+   the scrolls left out (`video-render --test replays`): the index's Link is the render's frame by frame, Link is
+   exactly centred in 90% of frames, the camera moves at most 5 pixels a frame (Link's own fastest move and a
+   glide's steepest), and through all 154 doorways Link walks straight through, the camera never moves back. A
+   camera moving on whole output pixels reuses its last shot shifted (`Camera::shift_from`: each output pixel's
+   footprint is taken from the camera's place in output pixels, so the shifted picture is bit for bit the new one,
+   a test), and an output pixel inside one source pixel takes it as it is: following Link at 3x, a 1920 x 1080 shot
+   with the replay moving costs about 11 ms (40 before) on the busy machine, the viewer about 54 paints a second.
 
 ## The outer definition (planned)
 
@@ -209,7 +225,8 @@ is what the video gets. Built so far, `video/video-view.py`: the world canvas (t
 map's monsters a layer above it) with a replay over it (z 2): menus and a control panel for the background (the
 overworld and the dungeons, each on or off: in the first quest they never overlap), the monsters (all, the
 overworld's and the dungeons' apart, and the monsters from the replay, as themselves or as spawn clouds), the replay
-(file, mode off / as played / overlay, skip menuing, skip room scrolls, follow the game, zoom to it), playback (play,
+(file, mode off / as played / overlay, skip menuing, skip room scrolls, follow the game: in an overlay the camera on
+Link along the path above, as played on the screen; zoom to it), playback (play,
 step either way, restart) and the frames a second (+ and - by 10, as in `play-zelda.py`); the window's view is the
 camera. With a name it shows one render or canvas instead.
 
@@ -285,9 +302,11 @@ Building and testing (directly, not through the job queue, until the owner says 
   `video-view.py NAME` for one render (`overworld`, `dungeons`, `dungeon1`-`dungeon9`, `room-L-RR`, `tiles-overworld`,
   `tiles-dungeon`) or `canvas:NAME` (a map with its monsters; `--arrival up|down|left|right|level-start|out-of-cave`,
   `--spawn-cycle`, `--edge-cell`, `--no-enemies`, `--focus PATH` (repeatable) `--dim D --transparency T`); both
-  take `--unlit`, `--frame N`, `--camera WxH` (default 1920 x 1080, the video's frame) and `--screenshot PATH`. Keys:
+  take `--unlit`, `--frame N`, `--zoom Z`, `--camera WxH` (default 1920 x 1080, the video's frame) and
+  `--screenshot PATH`. Keys:
   space plays and pauses, `.` and `,` step, `r` restarts, `+` / `-` change the frames a second by 10 (`0`: 60), `e`
-  the monsters, `m` the monsters from the replay, `c` their spawn clouds, `f` follows the game, `g` zooms to it, Home
+  the monsters, `m` the monsters from the replay, `c` their spawn clouds, `f` follows the game (Link), `g` zooms to it,
+  Home
   fits, the wheel and Page Up / Down zoom, arrows pan.
 - From Python: `trivideo.render(name, lit=True)`; `c = trivideo.canvas('dungeons', arrival='left', spawn_cycle=3)`,
   `c.focus('dungeon5', dim=0.7, transparency=0.3)`, `trivideo.canvas('dungeons-enemies')`; `w =
@@ -354,3 +373,6 @@ Building and testing (directly, not through the job queue, until the owner says 
   pixel or two to the left"; Background as checkboxes; the monsters a replay meets, each room's next visit's; spawn
   clouds instead): the overlay takes the scroll registers the picture was drawn with; phase 6 above; the background's
   None dropped.
+- **Nov 27, the held cloud and the camera on Link** (the owner: "just be the full cloud"; follow should "pan with
+  link as he moves around the room [...] smooth transition through doorways without any pixel blips or jumps
+  forward/back" with the room scrolls skipped): phase 7 above; the cloud's image 1 held.

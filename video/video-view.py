@@ -115,7 +115,11 @@ class SceneView(QWidget):
         self.center_on(x + w / 2, y + h / 2)
 
     def center_on(self, x: float, y: float):
-        self.origin = QPointF(self.width() / 2 - x * self.scale, self.height() / 2 - y * self.scale)
+        """Put picture point (x, y) in the middle of the view, the picture on whole screen pixels (so a whole-number
+        zoom stays sharp as the camera moves)."""
+        ratio = self.devicePixelRatioF()
+        self.origin = QPointF(round((self.width() / 2 - x * self.scale) * ratio) / ratio,
+                              round((self.height() / 2 - y * self.scale) * ratio) / ratio)
         self.fitted = False
         self.update()
 
@@ -226,6 +230,46 @@ def world_canvas(lit: bool, arrival: str, spawn_cycle: int, edge_cell: int) -> t
     return world
 
 
+class Background:
+    """Work for the window done in threads, by kind: the newest request of a kind wins (an older one's result is
+    dropped), and the window takes the results on its own thread (`take`)."""
+
+    def __init__(self):
+        self.jobs: dict[str, int] = {}
+        self.done: dict[str, tuple[int, object]] = {}
+        self.running: set[str] = set()
+
+    def start(self, kind: str, work, wait: bool = False):
+        job = self.jobs[kind] = self.jobs.get(kind, 0) + 1
+        self.running.add(kind)
+
+        def run():
+            try:
+                result = work()
+            except ValueError as e:
+                result = e
+            self.done[kind] = (job, result)
+        if wait:
+            run()
+        else:
+            threading.Thread(target=run, daemon=True).start()
+
+    def cancel(self, kind: str):
+        self.jobs[kind] = self.jobs.get(kind, 0) + 1
+        self.running.discard(kind)
+
+    def take(self, kind: str):
+        """The newest request's result once it is done (a value or the exception), else None."""
+        done = self.done.pop(kind, None)
+        if done is None or done[0] != self.jobs.get(kind):
+            return None
+        self.running.discard(kind)
+        return done[1]
+
+    def busy(self) -> set[str]:
+        return set(self.running)
+
+
 class Window(QMainWindow):
     """The viewer. `world`: the world canvas with the background, monster and replay controls; else one canvas (with
     an `enemies` item to show or hide) or one render (`canvas` None)."""
@@ -240,9 +284,8 @@ class Window(QMainWindow):
         self.dungeon_enemies = True
         self.replay_enemies = False  # the monsters the replay meets, from its index
         self.clouds = False  # ... drawn as their spawn clouds
-        self.replay_enemies_job = 0  # the newest request; an older thread's result is dropped
-        self.replay_enemies_done = None  # (job, canvas or error) a thread finished with
-        self.replay_enemies_busy = False
+        self.background = Background()  # the replay's monsters and camera path, made in threads
+        self.path = None  # the camera's path along Link (trivideo.follow_path), once made
         self.replay_path: Path | None = None
         self.replay: trivideo.Replay | None = None
         self.mode = 'off'
@@ -264,8 +307,8 @@ class Window(QMainWindow):
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self.tick)
         self.timer.start(4)
-        self.poller = QTimer(self)  # the replay's monsters being made in a thread
-        self.poller.timeout.connect(self.poll_replay_enemies)
+        self.poller = QTimer(self)  # what the threads finish: the replay's monsters, the camera path
+        self.poller.timeout.connect(self.poll_background)
         self.poller.start(200)
 
     # --- actions, menus, the panel ---
@@ -385,8 +428,8 @@ class Window(QMainWindow):
                 self.check_replay_enemies.toggled.connect(lambda on: self.set_replay_enemies(on=on))
                 self.check_clouds = QCheckBox('As spawn clouds')
                 self.check_clouds.toggled.connect(lambda on: self.set_replay_enemies(clouds=on))
-                self.label_replay_enemies = QLabel()
-                for widget in (self.check_replay_enemies, self.check_clouds, self.label_replay_enemies):
+                self.label_background = QLabel()
+                for widget in (self.check_replay_enemies, self.check_clouds, self.label_background):
                     box_layout.addWidget(widget)
             layout.addWidget(box)
         if self.world:
@@ -485,8 +528,8 @@ class Window(QMainWindow):
             for widget in (self.act_clouds, self.check_clouds):
                 check(widget, self.clouds)
                 widget.setEnabled(self.enemies and self.replay_enemies and not off)
-            self.label_replay_enemies.setText(self.replay_enemies_status())
-            self.label_replay_enemies.setVisible(bool(self.label_replay_enemies.text()))
+            self.label_background.setText(self.background_status())
+            self.label_background.setVisible(bool(self.label_background.text()))
         if self.has_enemies:
             check(self.act_enemies, self.enemies)
             check(self.check_enemies, self.enemies)
@@ -544,50 +587,60 @@ class Window(QMainWindow):
         """Drop the replay's monsters canvas and, when they are wanted, make it again for the replay as it is now
         (its timeline) in a thread (`wait`: here and now): the first time for a replay its index is made (one pass,
         some 30 seconds)."""
-        self.replay_enemies_job += 1
         if self.has_item('replay-enemies'):
             self.canvas.remove('replay-enemies')
             self.rebuild()
         if not self.replay_enemies or self.replay is None:
-            self.replay_enemies_busy = False
+            self.background.cancel('enemies')
             return
-        job, replay, clouds = self.replay_enemies_job, self.replay, self.clouds
-
-        def make():
-            try:
-                self.replay_enemies_done = (job, trivideo.replay_enemies(replay, clouds))
-            except ValueError as e:
-                self.replay_enemies_done = (job, e)
-        self.replay_enemies_busy = True
+        replay, clouds = self.replay, self.clouds
+        self.background.start('enemies', lambda: trivideo.replay_enemies(replay, clouds), wait)
         if wait:
-            make()
-            self.poll_replay_enemies()
-        else:
-            threading.Thread(target=make, daemon=True).start()
+            self.poll_background()
 
-    def poll_replay_enemies(self):
-        """Put a finished replay monsters canvas on the world (if still the newest), or show how far it is."""
-        done, self.replay_enemies_done = self.replay_enemies_done, None
-        if done is not None and done[0] == self.replay_enemies_job:
-            self.replay_enemies_busy = False
-            if isinstance(done[1], Exception):
-                QMessageBox.warning(self, 'video-view', f'monsters from the replay: {done[1]}')
+    def make_path(self, wait: bool = False):
+        """The camera's path along Link for the replay as it is now (an overlay's), made in a thread (`wait`: here and
+        now)."""
+        self.path = None
+        if self.replay is None or self.mode != 'overlay':
+            self.background.cancel('path')
+            return
+        replay = self.replay
+        self.background.start('path', lambda: trivideo.follow_path(replay), wait)
+        if wait:
+            self.poll_background()
+
+    def poll_background(self):
+        """Take what the threads finished (the newest of each kind), or show how far they are."""
+        enemies = self.background.take('enemies')
+        if enemies is not None:
+            if isinstance(enemies, Exception):
+                QMessageBox.warning(self, 'video-view', f'monsters from the replay: {enemies}')
                 self.replay_enemies = False
             else:
-                self.canvas.add('replay-enemies', done[1], z=1)
+                self.canvas.add('replay-enemies', enemies, z=1)
                 self.rebuild()
             self.sync()
-        elif self.replay_enemies_busy:
-            self.label_replay_enemies.setText(self.replay_enemies_status())
-            self.label_replay_enemies.setVisible(True)
+        path = self.background.take('path')
+        if path is not None:
+            if isinstance(path, Exception):
+                QMessageBox.warning(self, 'video-view', f'the camera path along Link: {path}')
+            else:
+                self.path = path
+                self.follow_game()
+            self.sync()
+        if self.world and self.background.busy():
+            self.label_background.setText(self.background_status())
+            self.label_background.setVisible(True)
 
-    def replay_enemies_status(self) -> str:
-        if not self.replay_enemies_busy:
+    def background_status(self) -> str:
+        busy = self.background.busy()
+        if not busy:
             return ''
         frame, frames = trivideo.index_progress()
         if frames and frame < frames:
             return f'reading the replay ({100 * frame // frames}%)...'
-        return 'placing the monsters...'
+        return 'placing the monsters...' if 'enemies' in busy else 'tracing Link...'
 
     def load_replay(self, start: int):
         """The replay item made again for the mode and skips, its frame 0 at replay frame `start`."""
@@ -610,6 +663,7 @@ class Window(QMainWindow):
         self.rebuild()
         self.follow_game()
         self.make_replay_enemies()  # on the new replay's own timeline
+        self.make_path()
 
     def first_frame(self) -> int:
         """The replay's first frame that draws something (in an overlay, the first showing a room)."""
@@ -663,7 +717,14 @@ class Window(QMainWindow):
         return x, y, w, h
 
     def follow_game(self):
-        if self.follow and (rect := self.game_rect()) is not None:
+        """With follow on, centre the camera: on Link along the path (an overlay, once the path is made), else on the
+        game's picture."""
+        if not self.follow:
+            return
+        if self.mode == 'overlay' and self.path is not None:
+            if (at := self.path.at(self.view.frame)) is not None:
+                self.view.center_on(*at)
+        elif (rect := self.game_rect()) is not None:
             x, y, w, h = rect
             self.view.center_on(x + w / 2, y + h / 2)
 
@@ -820,6 +881,7 @@ def main():
     parser.add_argument('--dim', type=float, default=0.0, help='with --focus: dim the other items toward black, 0-1')
     parser.add_argument('--transparency', type=float, default=0.0, help='with --focus: fade the other items, 0-1')
     parser.add_argument('--frame', type=int, help="the frame to show first (default the replay's first drawn)")
+    parser.add_argument('--zoom', type=float, help='the camera zoom to start with: screen pixels per NES pixel')
     parser.add_argument('--camera', default='1920x1080', metavar='WxH',
                         help="the view's size in screen pixels: the camera (default 1920x1080, the video's)")
     parser.add_argument('--screenshot', metavar='PATH', help='save the window after its first paint and exit')
@@ -873,11 +935,18 @@ def main():
         window.jump(args.frame)
     if window.follow and world and window.replay is not None:
         window.frame_game(margin=1.0)  # the room played and its neighbours
+    if args.zoom:
+        window.view.scale = min(MAX_SCALE, max(1e-3, args.zoom))
+        window.view.fitted = False
+        window.follow_game()
     window.sync()
     if args.screenshot:
         window.playing = False
         if world and window.replay_enemies:
             window.make_replay_enemies(wait=True)
+        if world and window.mode == 'overlay':
+            window.make_path(wait=True)
+            window.follow_game()
         window.sync()
 
         def grab():

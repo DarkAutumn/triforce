@@ -310,3 +310,75 @@ fn replay_enemies_show_each_rooms_next_visit() {
         }
     }
 }
+
+/// The camera's path that follows Link, on an overlay with the menus and the room scrolls left out: Link where the
+/// render draws him (the index agrees with the render, frame by frame), the camera on him while he walks, and
+/// through every doorway a glide, never a jump nor a step back.
+#[test]
+fn the_follow_path_keeps_link_centred_and_glides_through_doorways() {
+    let Some(rom) = rom() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let assets = video_render::assets::Assets::new(dir.path(), rom.prg());
+    let skips = Skips { menus: true, scrolls: true };
+    let render = ReplayRender::open(Arc::clone(&rom), golden(), ReplayMode::Overlay, skips, 0).unwrap();
+    let index = render.replay_index(&assets, |_, _| {}).unwrap();
+    let timeline = render.timeline(&index);
+    let path = visits::follow_path(&index, &timeline);
+    let raw: Vec<Option<(i32, i32)>> = timeline
+        .frames()
+        .iter()
+        .map(|&f| index.link[f as usize].map(|(x, y)| (i32::from(x), i32::from(y))))
+        .collect();
+    // The index's Link is the render's.
+    for t in (17_000..40_000u64).step_by(97) {
+        assert_eq!(render.link_at(t).unwrap(), raw[t as usize], "frame {t}");
+    }
+    let (mut steps, mut off) = (Vec::new(), Vec::new());
+    let mut glides = 0;
+    for t in 1..path.len() {
+        let (Some(a), Some(b), Some(link)) = (path[t - 1], path[t], raw[t]) else { continue };
+        let step = (b.0 - a.0).abs().max((b.1 - a.1).abs());
+        if step > visits::FOLLOW_CUT as f32 {
+            continue; // a cut: into a cave, the screen wrap
+        }
+        steps.push(step);
+        off.push((b.0 - link.0 as f32).abs().max((b.1 - link.1 as f32).abs()));
+        // A doorway: Link's place jumps 16 pixels with the scroll left out; while he keeps going that way, so does
+        // the camera (no step back).
+        if let (Some(l0), Some(l1)) = (raw[t - 1], raw[t])
+            && (l1.0 - l0.0).abs().max((l1.1 - l0.1).abs()) == 16
+            && t >= 20
+            && t + 20 < path.len()
+        {
+            let dir = ((l1.0 - l0.0).signum() as f32, (l1.1 - l0.1).signum() as f32);
+            let along = |a: (f32, f32), b: (f32, f32)| (b.0 - a.0) * dir.0 + (b.1 - a.1) * dir.1;
+            let links: Vec<(f32, f32)> =
+                raw[t - 20..t + 20].iter().flatten().map(|&(x, y)| (x as f32, y as f32)).collect();
+            if links.windows(2).any(|w| along(w[0], w[1]) < 0.0) {
+                continue; // he turns back himself (into a screen wrap)
+            }
+            let around: Vec<(f32, f32)> = path[t - 20..t + 20].iter().flatten().copied().collect();
+            for w in around.windows(2) {
+                assert!(along(w[0], w[1]) > -0.01, "frame {t}: the camera steps back through a doorway: {around:?}");
+            }
+            glides += 1;
+        }
+    }
+    steps.sort_by(f32::total_cmp);
+    off.sort_by(f32::total_cmp);
+    let q = |v: &[f32], p: f64| v[((v.len() - 1) as f64 * p) as usize];
+    eprintln!(
+        "{} frames; camera step median {:.2} p99 {:.2} max {:.2}; off Link median {:.2} p90 {:.2} p99 {:.2}; {glides} doorway glides",
+        steps.len(),
+        q(&steps, 0.5),
+        q(&steps, 0.99),
+        q(&steps, 1.0),
+        q(&off, 0.5),
+        q(&off, 0.9),
+        q(&off, 0.99)
+    );
+    assert!(glides > 50, "{glides} doorways");
+    // At most Link's own fastest move (a knock back, 4) and a glide's steepest (16 pixels eased over 32 frames).
+    assert!(q(&steps, 1.0) <= 5.0, "the camera jumps {} pixels in a frame", q(&steps, 1.0));
+    assert!(q(&off, 0.5) == 0.0 && q(&off, 0.9) == 0.0, "Link off the centre while he walks");
+}

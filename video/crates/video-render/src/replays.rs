@@ -74,6 +74,9 @@ mod ram {
     pub const IS_SPRITE0_CHECK_ACTIVE: usize = 0xE3;
     pub const ROOM_ID: usize = 0xEB;
     pub const LINK_DIR: usize = 0x98;
+    /// Link's `ObjX`, `ObjY` (object slot 0).
+    pub const OBJ_X: usize = 0x70;
+    pub const OBJ_Y: usize = 0x84;
     pub const PAUSE_STATE: usize = 0xE0;
     pub const SUBMENU_STATE: usize = 0xE1;
     /// `CurHScroll` and `OddBaseNameTableOverride`: the horizontal room scroll.
@@ -115,13 +118,13 @@ pub struct Track {
     /// too).
     pub scroll_from: (u8, u8),
     pub mode: u8,
-    /// The scroll state the frame's picture was drawn with: what the frame before left in RAM
-    /// (`OddBaseNameTableOverride`, `CurHScroll`, `VScrollAddrHi`, `VScrollAddrLo`, `IsSprite0CheckActive`,
-    /// `GameSubmode`), which the frame's NMI and status-bar split hand to the PPU. What a frame leaves is the next
-    /// frame's picture.
-    pub drawn_with: [u8; 6],
-    /// The scroll state the frame left.
-    pub left: [u8; 6],
+    /// The state the frame's picture was drawn with: what the frame before left in RAM (`OddBaseNameTableOverride`,
+    /// `CurHScroll`, `VScrollAddrHi`, `VScrollAddrLo`, `IsSprite0CheckActive`, `GameSubmode`, Link's `ObjX` and
+    /// `ObjY`), which the frame's NMI, status-bar split and sprite DMA hand to the PPU. What a frame leaves is the
+    /// next frame's picture.
+    pub drawn_with: [u8; 8],
+    /// The state the frame left.
+    pub left: [u8; 8],
 }
 
 impl Track {
@@ -144,6 +147,8 @@ impl Track {
                 ram[ram::V_SCROLL_ADDR_LO],
                 ram[ram::IS_SPRITE0_CHECK_ACTIVE],
                 ram[ram::GAME_SUBMODE],
+                ram[ram::OBJ_X],
+                ram[ram::OBJ_Y],
             ],
         }
     }
@@ -174,7 +179,7 @@ pub fn play_area_origin(ram: &[u8; 0x800], track: &Track) -> Option<(i32, i32)> 
     // left; the split (`Scroll_WaitSprite0AndSplit`) moves the play area only while it is on and the scroll is past
     // its submode 0, as the frame before left them.
     let (x, y) = room_origin(track.scroll_from.0, track.scroll_from.1);
-    let [odd, h_scroll, v_hi, v_lo, split, drawn_submode] = track.drawn_with;
+    let [odd, h_scroll, v_hi, v_lo, split, drawn_submode, ..] = track.drawn_with;
     if !updating || split == 0 || drawn_submode == 0 {
         return Some((x, y));
     }
@@ -204,6 +209,25 @@ pub fn play_area_origin(ram: &[u8; 0x800], track: &Track) -> Option<(i32, i32)> 
     })
 }
 
+/// The centre of Link's sprite on the screen as the frame just run draws it ([`Track::drawn_with`]): his position
+/// the frame before, its top row on screen Y + 1, 16 x 16.
+pub fn link_on_screen(track: &Track) -> (i32, i32) {
+    let [.., link_x, link_y] = track.drawn_with;
+    (i32::from(link_x) + 8, i32::from(link_y) + 1 + 8)
+}
+
+/// The centre of Link's sprite in the world for the frame just run that left `ram` and `track` (already
+/// [`Track::after`] it): where the overlay puts the frame's picture plus where his sprite is drawn on it; None when
+/// the overlay draws nothing.
+pub fn link_centre(ram: &[u8; 0x800], track: &Track) -> Option<(i32, i32)> {
+    let (x, y) = play_area_origin(ram, track)?;
+    let (lx, ly) = link_on_screen(track);
+    Some((x + lx, y + ly - PLAY_TOP as i32))
+}
+
+/// A frame as drawn: the picture (None: nothing drawn) and Link's centre in the render's area.
+type Drawn = (Option<LiveFrame>, Option<(i32, i32)>);
+
 struct Stream {
     player: Player,
     mode: ReplayMode,
@@ -220,8 +244,8 @@ struct Stream {
     rendered: Option<(u32, Track)>,
     /// Marks by replay frame, each with the track there.
     marks: BTreeMap<u32, (PlayerMark, Track)>,
-    /// The last frame drawn: render frame and picture.
-    last: Option<(u64, Option<LiveFrame>)>,
+    /// The last frame drawn: render frame, picture and Link's centre.
+    last: Option<(u64, Drawn)>,
 }
 
 impl Stream {
@@ -307,15 +331,15 @@ impl Stream {
         }
     }
 
-    fn frame(&mut self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
-        if let Some((at, frame)) = &self.last
+    fn frame(&mut self, t: u64) -> anyhow::Result<Drawn> {
+        if let Some((at, drawn)) = &self.last
             && *at == t
         {
-            return Ok(frame.clone());
+            return Ok(drawn.clone());
         }
         let Some(f) = self.replay_frame(t)? else {
-            self.last = Some((t, None));
-            return Ok(None);
+            self.last = Some((t, (None, None)));
+            return Ok((None, None));
         };
         let ready = self.player.frame() == f + 1 && self.rendered.is_some_and(|(r, _)| r == f);
         if !ready {
@@ -325,16 +349,21 @@ impl Stream {
         let (_, track) = self.rendered.context("the frame was not rendered")?;
         let nes = self.player.nes();
         let pixels = nes.pixels().context("the frame was not rendered")?;
-        let frame = match self.mode {
-            ReplayMode::AsPlayed => Some(LiveFrame { image: Arc::new(to_rgba(pixels, 0, SCREEN_H)), x: 0, y: 0 }),
-            ReplayMode::Overlay => play_area_origin(nes.ram(), &track).map(|(x, y)| LiveFrame {
-                image: Arc::new(to_rgba(pixels, PLAY_TOP, SCREEN_H)),
-                x,
-                y,
-            }),
+        let (frame, link) = match self.mode {
+            ReplayMode::AsPlayed => (
+                Some(LiveFrame { image: Arc::new(to_rgba(pixels, 0, SCREEN_H)), x: 0, y: 0 }),
+                Some(link_on_screen(&track)),
+            ),
+            ReplayMode::Overlay => match play_area_origin(nes.ram(), &track) {
+                Some((x, y)) => (
+                    Some(LiveFrame { image: Arc::new(to_rgba(pixels, PLAY_TOP, SCREEN_H)), x, y }),
+                    link_centre(nes.ram(), &track),
+                ),
+                None => (None, None),
+            },
         };
-        self.last = Some((t, frame.clone()));
-        Ok(frame)
+        self.last = Some((t, (frame.clone(), link)));
+        Ok((frame, link))
     }
 }
 
@@ -429,6 +458,12 @@ impl ReplayRender {
         Timeline::new(&index.flags, self.start, leave_out)
     }
 
+    /// A camera's path that keeps Link in the middle of its view, one place a frame of this render (an overlay's:
+    /// in the world; `crate::visits::follow_path`).
+    pub fn follow_path(&self, index: &ReplayIndex) -> Vec<Option<(f32, f32)>> {
+        crate::visits::follow_path(index, &self.timeline(index))
+    }
+
     pub fn mode(&self) -> ReplayMode {
         self.mode
     }
@@ -457,6 +492,12 @@ impl ReplayRender {
     pub fn first_drawn(&self, t: u64) -> anyhow::Result<Option<u64>> {
         self.stream.lock().unwrap_or_else(std::sync::PoisonError::into_inner).first_drawn(t)
     }
+
+    /// Where the centre of Link's sprite is at render frame `t`, in the render's area (the world in an overlay, the
+    /// screen as played), as the frame draws him; None when the frame draws nothing.
+    pub fn link_at(&self, t: u64) -> anyhow::Result<Option<(i32, i32)>> {
+        Ok(self.stream.lock().unwrap_or_else(std::sync::PoisonError::into_inner).frame(t)?.1)
+    }
 }
 
 impl Live for ReplayRender {
@@ -468,7 +509,7 @@ impl Live for ReplayRender {
     }
 
     fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
-        self.stream.lock().unwrap_or_else(std::sync::PoisonError::into_inner).frame(t)
+        Ok(self.stream.lock().unwrap_or_else(std::sync::PoisonError::into_inner).frame(t)?.0)
     }
 }
 

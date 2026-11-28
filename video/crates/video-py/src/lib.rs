@@ -465,18 +465,27 @@ fn replay(py: Python<'_>, path: PathBuf, mode: &str, skip_menus: bool, skip_scro
 
 /// How far the replay index being made has got: (frame, frames); (0, 0) before any.
 static INDEX_PROGRESS: AtomicU64 = AtomicU64::new(0);
+/// One replay index made at a time: a second caller waits and reads the kept one.
+static INDEX_MAKING: Mutex<()> = Mutex::new(());
 
-/// How far the replay index being made (by `replay_enemies`, the first time for a replay) has got: (frame, frames).
+/// How far the replay index being made (the first time for a replay) has got: (frame, frames).
 #[pyfunction]
 fn index_progress() -> (u32, u32) {
     let p = INDEX_PROGRESS.load(Ordering::Relaxed);
     ((p >> 32) as u32, p as u32)
 }
 
+/// The replay's index from the assets (made the first time and kept), with the GIL released.
+fn replay_index(render: &ReplayRender) -> anyhow::Result<video_render::visits::ReplayIndex> {
+    let assets = assets().map_err(|e| anyhow::anyhow!("{e}"))?;
+    let _one = INDEX_MAKING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    render.replay_index(assets, |f, n| INDEX_PROGRESS.store(u64::from(f) << 32 | u64::from(n), Ordering::Relaxed))
+}
+
 /// The monsters `replay` meets (`video_render::visits::enemies_canvas`), a canvas the world's size: each room shows
 /// the monsters of its next visit as they spawned in the replay, nothing while it is visited or after its last
-/// visit, on `replay`'s own timeline (its start and the frames it leaves out); `clouds` draws each as its looping
-/// spawn cloud. The replay's index is made the first time (one pass over the replay, `index_progress`) and kept.
+/// visit, on `replay`'s own timeline (its start and the frames it leaves out); `clouds` draws each as its spawn
+/// cloud. The replay's index is made the first time (one pass over the replay, `index_progress`) and kept.
 #[pyfunction]
 #[pyo3(signature = (replay, clouds=false))]
 fn replay_enemies(py: Python<'_>, replay: &PyReplay, clouds: bool) -> PyResult<PyCanvas> {
@@ -484,19 +493,47 @@ fn replay_enemies(py: Python<'_>, replay: &PyReplay, clouds: bool) -> PyResult<P
     let render = Arc::clone(&replay.render);
     let canvas = py
         .detach(|| {
-            let index = render.replay_index(assets, |f, n| {
-                INDEX_PROGRESS.store(u64::from(f) << 32 | u64::from(n), Ordering::Relaxed);
-            })?;
+            let index = replay_index(&render)?;
             video_render::visits::enemies_canvas(assets.prg(), &index, &render.timeline(&index), clouds)
         })
         .map_err(anyhow_err)?;
     Ok(PyCanvas { name: if clouds { "replay-clouds" } else { "replay-enemies" }.to_owned(), canvas })
 }
 
+/// A camera's path that keeps Link in the middle of the view (`video_render::visits::follow_path`): `at(t)` is the
+/// place to centre on at frame `t` of the replay it was made for, None where its picture draws nothing.
+#[pyclass(name = "FollowPath", module = "trivideo._video", frozen)]
+struct PyFollowPath {
+    path: Vec<Option<(f32, f32)>>,
+}
+
+#[pymethods]
+impl PyFollowPath {
+    fn at(&self, t: u64) -> Option<(f32, f32)> {
+        self.path.get(usize::try_from(t).ok()?).copied().flatten()
+    }
+
+    fn __len__(&self) -> usize {
+        self.path.len()
+    }
+}
+
+/// The path a camera follows Link along through `replay` (an overlay: in the world), on its own timeline. Uses the
+/// replay's index, made the first time.
+#[pyfunction]
+fn follow_path(py: Python<'_>, replay: &PyReplay) -> PyResult<PyFollowPath> {
+    let render = Arc::clone(&replay.render);
+    let path = py.detach(|| replay_index(&render).map(|index| render.follow_path(&index))).map_err(anyhow_err)?;
+    Ok(PyFollowPath { path })
+}
+
 #[pymodule]
 mod _video {
     #[pymodule_export]
-    use super::{PyCanvas, PyReplay, PyScene, assets_dir, canvas, index_progress, render, replay, replay_enemies};
+    use super::{
+        PyCanvas, PyFollowPath, PyReplay, PyScene, assets_dir, canvas, follow_path, index_progress, render, replay,
+        replay_enemies,
+    };
 
     #[pymodule_init]
     fn init(m: &pyo3::Bound<'_, pyo3::types::PyModule>) -> pyo3::PyResult<()> {

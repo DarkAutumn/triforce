@@ -174,6 +174,20 @@ fn shots_from_the_last_shot_are_the_full_shots() {
             last = Some(shot);
         }
     }
+    // A camera following something on whole output pixels: each shot from the last, shifted, equals the full shot.
+    for zoom in [2.5, 3.0, 0.75] {
+        let mut last = None;
+        let moves = [(0, 0), (1, 0), (3, -2), (-7, 5), (0, 1), (40, 0), (-2, -40), (700, 0), (0, 0)];
+        let (mut gx, mut gy) = (400i64, 900i64); // the camera's place in output pixels
+        for (t, (dx, dy)) in moves.into_iter().enumerate() {
+            (gx, gy) = (gx + dx, gy + dy);
+            let camera = Camera { x: gx as f64 / zoom, y: gy as f64 / zoom, zoom, width: 640, height: 360 };
+            let t = t as u64 * 3;
+            let shot = scene.shoot_after(&camera, t, last).unwrap();
+            assert!(shot.image == scene.shoot(&camera, t).unwrap(), "zoom {zoom} frame {t} moved ({dx}, {dy})");
+            last = Some(shot);
+        }
+    }
 }
 
 #[test]

@@ -9,7 +9,7 @@
 
 use crate::canvas::{Canvas, Content, Item};
 use crate::enemies::{cloud_animations, monster_animations};
-use crate::replays::{SCROLL_MODE, menuing};
+use crate::replays::{SCROLL_MODE, Track, link_centre, menuing};
 use crate::{ROOM_H, ROOM_W, room_name, world};
 use anyhow::Context;
 use replay::{Player, Replay};
@@ -20,7 +20,7 @@ use zelda::graphics::monsters::Monster;
 use zelda::graphics::{grid_of, level_block};
 
 /// The index's format; a new one makes every kept index stale.
-pub const INDEX_VERSION: u32 = 1;
+pub const INDEX_VERSION: u32 = 2;
 
 /// A frame's flags: the frame was menuing ([`menuing`]).
 pub const MENUING: u8 = 1;
@@ -56,10 +56,13 @@ pub struct Visit {
     pub monsters: Vec<Monster>,
 }
 
-/// A replay's index: its frames' flags and its visits.
+/// A replay's index: its frames' flags, where Link is drawn on each, and its visits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReplayIndex {
     pub flags: Vec<u8>,
+    /// Each frame: the centre of Link's sprite in the world as the overlay draws the frame (its picture's place
+    /// plus where his sprite is drawn on it), None when the overlay draws nothing.
+    pub link: Vec<Option<(i16, i16)>>,
     pub visits: Vec<Visit>,
 }
 
@@ -95,6 +98,8 @@ pub fn index(rom: Arc<Rom>, bytes: Vec<u8>, mut progress: impl FnMut(u32, u32)) 
     })
     .context("play the replay")?;
     let mut flags = Vec::with_capacity(frames as usize);
+    let mut link = Vec::with_capacity(frames as usize);
+    let mut track = Track::default();
     let mut visits: Vec<Visit> = Vec::new();
     let mut open: Option<Open> = None;
     let mut entering = false;
@@ -103,6 +108,8 @@ pub fn index(rom: Arc<Rom>, bytes: Vec<u8>, mut progress: impl FnMut(u32, u32)) 
         let ram = player.nes().ram();
         let mode = ram[ram::GAME_MODE];
         flags.push((u8::from(menuing(ram)) * MENUING) | (u8::from(mode == SCROLL_MODE) * SCROLLING));
+        track = track.after(ram);
+        link.push(link_centre(ram, &track).map(|(x, y)| (x as i16, y as i16)));
         // `Room_EnterCommon` runs in mode 4's init and leaves the mode updating.
         let entered = mode == 4 && ram[ram::IS_UPDATING_MODE] != 0;
         if entered && !entering {
@@ -158,7 +165,7 @@ pub fn index(rom: Arc<Rom>, bytes: Vec<u8>, mut progress: impl FnMut(u32, u32)) 
         v.monsters.sort_by_key(|m| m.slot);
     }
     progress(frames, frames);
-    Ok(ReplayIndex { flags, visits })
+    Ok(ReplayIndex { flags, link, visits })
 }
 
 /// A render's timeline over a replay: which replay frames it keeps, from its start, as frame numbers of its own.
@@ -166,6 +173,8 @@ pub struct Timeline {
     start: u32,
     /// `kept[i]`: frames kept from `start` up to replay frame `start + i`.
     kept: Vec<u64>,
+    /// The replay frame of each render frame.
+    frames: Vec<u32>,
 }
 
 impl Timeline {
@@ -173,13 +182,15 @@ impl Timeline {
     /// `leave_out` ([`MENUING`], [`SCROLLING`]).
     pub fn new(flags: &[u8], start: u32, leave_out: u8) -> Timeline {
         let mut kept = Vec::with_capacity(flags.len().saturating_sub(start as usize) + 1);
-        let mut n = 0u64;
+        let mut frames = Vec::new();
         kept.push(0);
-        for &f in flags.iter().skip(start as usize) {
-            n += u64::from(f & leave_out == 0);
-            kept.push(n);
+        for (f, &bits) in flags.iter().enumerate().skip(start as usize) {
+            if bits & leave_out == 0 {
+                frames.push(f as u32);
+            }
+            kept.push(frames.len() as u64);
         }
-        Timeline { start, kept }
+        Timeline { start, kept, frames }
     }
 
     /// The render frame at which replay frame `f` would be shown (the first kept frame at or after it); 0 before
@@ -188,17 +199,111 @@ impl Timeline {
         let i = f.saturating_sub(self.start) as usize;
         self.kept[i.min(self.kept.len() - 1)]
     }
+
+    /// The replay frame each render frame shows.
+    pub fn frames(&self) -> &[u32] {
+        &self.frames
+    }
+}
+
+/// Frames on each side of a jump of Link's place that the camera takes to glide over it: a step through a doorway (16
+/// pixels in one frame with the scroll left out) becomes a glide over twice this many frames, eased in and out.
+pub const FOLLOW_REACH: usize = 16;
+/// A median over this many frames on each side first takes out the frames that draw Link where he is not for a
+/// moment (the first frames into a room draw him at his place in the room left, up to four frames).
+pub const FOLLOW_SPIKES: usize = 4;
+/// A move of Link's place by more than this in one frame (pixels, after the median) is a jump the camera glides over
+/// (he walks at most 2 a frame): a doorway, a knock back.
+pub const FOLLOW_JUMP: i32 = 4;
+/// A jump of Link's place by more than this (pixels, after the median) is a cut: the camera follows him there at once
+/// (into a cave or a cellar, a level's start, the screen wrap, a whirlwind).
+pub const FOLLOW_CUT: i32 = 64;
+
+/// A camera's path that keeps Link in the middle of its view, one place a render frame of `timeline` (None where the
+/// overlay draws nothing): Link's place each frame, without its momentary spikes (a median), exactly, but for his
+/// jumps (more than [`FOLLOW_JUMP`], up to [`FOLLOW_CUT`]), which the camera glides over in
+/// 2 x [`FOLLOW_REACH`] frames centred on the jump, eased (the camera moves on as he moves on, never back); a cut
+/// moves it at once.
+pub fn follow_path(index: &ReplayIndex, timeline: &Timeline) -> Vec<Option<(f32, f32)>> {
+    let raw: Vec<Option<(i32, i32)>> =
+        timeline.frames().iter().map(|&f| index.link[f as usize].map(|(x, y)| (i32::from(x), i32::from(y)))).collect();
+    let mut out = vec![None; raw.len()];
+    let mut i = 0;
+    while i < raw.len() {
+        // A run of frames that draw Link.
+        if raw[i].is_none() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < raw.len() && raw[i].is_some() {
+            i += 1;
+        }
+        let run: Vec<(i32, i32)> = raw[start..i].iter().map(|p| p.expect("in the run")).collect();
+        let median: Vec<(i32, i32)> = (0..run.len())
+            .map(|j| {
+                let window = &run[j.saturating_sub(FOLLOW_SPIKES)..(j + FOLLOW_SPIKES + 1).min(run.len())];
+                let mut xs: Vec<i32> = window.iter().map(|p| p.0).collect();
+                let mut ys: Vec<i32> = window.iter().map(|p| p.1).collect();
+                xs.sort_unstable();
+                ys.sort_unstable();
+                (xs[xs.len() / 2], ys[ys.len() / 2])
+            })
+            .collect();
+        // Pieces between cuts, each followed on its own.
+        let mut from = 0;
+        for j in 1..=median.len() {
+            let cut = j == median.len()
+                || (median[j].0 - median[j - 1].0).abs().max((median[j].1 - median[j - 1].1).abs()) > FOLLOW_CUT;
+            if !cut {
+                continue;
+            }
+            let piece = &median[from..j];
+            // Its jumps: (frame, dx, dy).
+            let jumps: Vec<(usize, i32, i32)> = (1..piece.len())
+                .map(|k| (k, piece[k].0 - piece[k - 1].0, piece[k].1 - piece[k - 1].1))
+                .filter(|&(_, dx, dy)| dx.abs().max(dy.abs()) > FOLLOW_JUMP)
+                .collect();
+            for (k, slot) in out[start + from..start + j].iter_mut().enumerate() {
+                // Link's place with each jump taken out as it happens and put back as an eased glide around it.
+                let (mut x, mut y) = (piece[k].0 as f32, piece[k].1 as f32);
+                for &(at, dx, dy) in &jumps {
+                    let done = f32::from(u8::from(k >= at));
+                    let glide = ease((k as f32 - at as f32 + FOLLOW_REACH as f32 + 0.5) / (2 * FOLLOW_REACH) as f32);
+                    x += (glide - done) * dx as f32;
+                    y += (glide - done) * dy as f32;
+                }
+                *slot = Some((x, y));
+            }
+            from = j;
+        }
+    }
+    out
+}
+
+/// Smoothstep: 0 up to 0, 1 from 1, easing in and out between.
+fn ease(s: f32) -> f32 {
+    let s = s.clamp(0.0, 1.0);
+    s * s * (3.0 - 2.0 * s)
 }
 
 impl ReplayIndex {
-    /// The index as JSON: the flags run-length coded (`[flags, count]` pairs), each visit with its monsters as
-    /// `[slot, kind, x, y, dir, visible]`.
+    /// The index as JSON: the flags run-length coded (`[flags, count]` pairs), Link's places too (`[x, y, count]`,
+    /// x = -32768 where nothing is drawn), each visit with its monsters as `[slot, kind, x, y, dir, visible]`.
     pub fn to_json(&self) -> serde_json::Value {
         let mut runs: Vec<[u32; 2]> = Vec::new();
         for &f in &self.flags {
             match runs.last_mut() {
                 Some(run) if run[0] == u32::from(f) => run[1] += 1,
                 _ => runs.push([u32::from(f), 1]),
+            }
+        }
+        let mut link: Vec<[i32; 3]> = Vec::new();
+        for p in &self.link {
+            let (x, y) = p.map_or((i32::from(i16::MIN), 0), |(x, y)| (i32::from(x), i32::from(y)));
+            match link.last_mut() {
+                Some(run) if (run[0], run[1]) == (x, y) => run[2] += 1,
+                _ => link.push([x, y, 1]),
             }
         }
         let visits: Vec<serde_json::Value> = self
@@ -211,7 +316,7 @@ impl ReplayIndex {
                                    "monsters": monsters})
             })
             .collect();
-        serde_json::json!({"frames": self.flags.len(), "flags": runs, "visits": visits})
+        serde_json::json!({"frames": self.flags.len(), "flags": runs, "link": link, "visits": visits})
     }
 
     pub fn from_json(value: &serde_json::Value) -> anyhow::Result<ReplayIndex> {
@@ -221,6 +326,13 @@ impl ReplayIndex {
             flags.extend(std::iter::repeat_n(n(&run[0])? as u8, n(&run[1])? as usize));
         }
         anyhow::ensure!(flags.len() as u64 == n(&value["frames"])?, "the flags do not cover the frames");
+        let mut link = Vec::new();
+        for run in value["link"].as_array().context("link")? {
+            let i = |k: usize| run[k].as_i64().context("a number");
+            let p = (i(0)? != i64::from(i16::MIN)).then_some((i(0)? as i16, i(1)? as i16));
+            link.extend(std::iter::repeat_n(p, i(2)? as usize));
+        }
+        anyhow::ensure!(link.len() == flags.len(), "Link's places do not cover the frames");
         let mut visits = Vec::new();
         for v in value["visits"].as_array().context("visits")? {
             let mut monsters = Vec::new();
@@ -236,14 +348,14 @@ impl ReplayIndex {
                 monsters,
             });
         }
-        Ok(ReplayIndex { flags, visits })
+        Ok(ReplayIndex { flags, link, visits })
     }
 }
 
 /// The monsters a replay is going to meet, on the world (`crate::world`), each room's on its own place: before a
 /// room's first visit, the monsters of that visit as they spawned; from the end of each visit, those of the next one;
 /// after its last visit, nothing. A visit's own time shows none (the replay is there). Each room's set is an item
-/// shown during its frames of `timeline` (`Item::during`); `clouds` draws every monster as its looping spawn cloud.
+/// shown during its frames of `timeline` (`Item::during`); `clouds` draws every monster as its spawn cloud.
 /// Cellars and caves have no place of their own among the rooms and are left out.
 pub fn enemies_canvas(prg: &[u8], index: &ReplayIndex, timeline: &Timeline, clouds: bool) -> anyhow::Result<Canvas> {
     let mut canvas = Canvas::new(world::WIDTH, world::HEIGHT);

@@ -224,6 +224,26 @@ impl Camera {
         Ok(())
     }
 
+    /// The camera's position in output pixels (`x * zoom`, `y * zoom`), snapped to whole pixels when it is within
+    /// a rounding error of them: every output pixel's footprint is taken from it, so a camera moved by whole output
+    /// pixels sees exactly what it saw, moved ([`Camera::shift_from`]).
+    fn on_grid(&self) -> (f64, f64) {
+        let snap = |v: f64| if (v - v.round()).abs() < 1e-6 { v.round() } else { v };
+        (snap(self.x * self.zoom), snap(self.y * self.zoom))
+    }
+
+    /// The whole output pixels this camera is moved by from `before` when it is that camera moved on the output
+    /// pixel grid (the same size and zoom, both on whole output pixels): what `before` shot, shifted by them, is
+    /// what this one shoots there.
+    pub fn shift_from(&self, before: &Camera) -> Option<(i64, i64)> {
+        if (self.width, self.height, self.zoom) != (before.width, before.height, before.zoom) {
+            return None;
+        }
+        let ((ax, ay), (bx, by)) = (self.on_grid(), before.on_grid());
+        let whole = |v: f64| v == v.round();
+        (whole(ax) && whole(ay) && whole(bx) && whole(by)).then_some(((ax - bx) as i64, (ay - by) as i64))
+    }
+
     /// What the camera sees of the picture; transparent outside it.
     pub fn shoot(&self, pyramid: &Pyramid) -> anyhow::Result<Image> {
         let mut out = Image::new(self.width, self.height);
@@ -265,36 +285,48 @@ impl Camera {
         else {
             return Ok(());
         };
-        // The picture's own camera: its pixels per output pixel and the picture point at output (0, 0).
+        // The picture's own camera: its pixels per output pixel, and the picture point of an output pixel: (the
+        // camera's place in output pixels + the pixel - the picture's place in output pixels) / zoom, so that a
+        // camera moved by whole output pixels computes the same numbers for the same picture point.
         let zoom = self.zoom * place.scale;
-        let (cx, cy) = ((self.x - place.x) / place.scale, (self.y - place.y) / place.scale);
+        let (gx, gy) = self.on_grid();
+        let (px, py) = (place.x * self.zoom, place.y * self.zoom);
         let footprint = 1.0 / zoom; // picture pixels per output pixel
         let level = if footprint > 1.0 { (footprint.log2().floor() as usize).min(pyramid.levels.len() - 1) } else { 0 };
         let scale = f64::from(1u32 << level);
         let src = &pyramid.levels[level];
         let step = footprint / scale;
         let columns: Vec<Vec<(u32, f32)>> =
-            (ox0..ox1).map(|ox| taps((cx + f64::from(ox) * footprint) / scale, step, src.width)).collect();
+            (ox0..ox1).map(|ox| taps(((gx + f64::from(ox)) - px) / zoom / scale, step, src.width)).collect();
         let row_bytes = self.width as usize * 4;
         let rows = (oy1 - oy0) as usize;
         let region = &mut out.rgba[oy0 as usize * row_bytes..oy1 as usize * row_bytes];
         let shade_rows = |first_row: usize, block: &mut [u8]| {
             for (r, line) in block.chunks_mut(row_bytes).enumerate() {
                 let oy = f64::from(oy0) + (first_row + r) as f64;
-                let taps_y = taps((cy + oy * footprint) / scale, step, src.height);
+                let taps_y = taps(((gy + oy) - py) / zoom / scale, step, src.height);
                 let line = &mut line[ox0 as usize * 4..ox1 as usize * 4];
                 for (px, cols) in line.as_chunks_mut::<4>().0.iter_mut().zip(&columns) {
-                    let mut acc = Accumulator::default();
-                    for &(sy, wy) in &taps_y {
-                        for &(sx, wx) in cols {
-                            if sx == u32::MAX || sy == u32::MAX {
-                                acc.area += wx * wy;
-                            } else {
-                                acc.add(src.pixel(sx, sy), wx * wy);
-                            }
+                    let mut value = match (&taps_y[..], &cols[..]) {
+                        // Inside one source pixel (zoomed in): that pixel, as the average of it alone gives.
+                        (&[(sy, _)], &[(sx, _)]) if sx != u32::MAX && sy != u32::MAX => {
+                            let p = src.pixel(sx, sy);
+                            if p[3] == 0 { [0; 4] } else { p }
                         }
-                    }
-                    let mut value = acc.finish();
+                        _ => {
+                            let mut acc = Accumulator::default();
+                            for &(sy, wy) in &taps_y {
+                                for &(sx, wx) in cols {
+                                    if sx == u32::MAX || sy == u32::MAX {
+                                        acc.area += wx * wy;
+                                    } else {
+                                        acc.add(src.pixel(sx, sy), wx * wy);
+                                    }
+                                }
+                            }
+                            acc.finish()
+                        }
+                    };
                     for look in looks {
                         look.apply(&mut value);
                     }

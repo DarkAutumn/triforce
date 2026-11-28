@@ -203,21 +203,45 @@ impl Scene {
         Ok(out)
     }
 
-    /// What `camera` sees at frame `t`, from the last shot when the camera has not moved: only the output pixels of
-    /// the layers whose picture changed (where they were and where they are) are shot again, every layer clipped to
-    /// each. The same picture as [`Scene::shoot`], at the cost of the pieces that move: the way to play a scene at 60
-    /// frames a second.
+    /// What `camera` sees at frame `t`, from the last shot when the camera has not moved or has moved by whole output
+    /// pixels at the same zoom ([`Camera::shift_from`]: a camera following Link on whole pixels): the last picture is
+    /// shifted, and only the output pixels it did not cover and those of the layers whose picture changed (where
+    /// they were and where they are) are shot again, every layer clipped to each. The same picture as
+    /// [`Scene::shoot`], at the cost of the pieces that move: the way to play a scene at 60 frames a second.
     pub fn shoot_after(&self, camera: &Camera, t: u64, last: Option<Shot>) -> anyhow::Result<Shot> {
-        let Some(mut shot) = last.filter(|s| s.camera == *camera) else {
+        let Some((mut shot, (dx, dy))) = last.and_then(|s| camera.shift_from(&s.camera).map(|shift| (s, shift))) else {
             return Ok(Shot { camera: *camera, t, image: self.shoot(camera, t)? });
         };
-        if shot.t == t {
+        let (w, h) = (i64::from(camera.width), i64::from(camera.height));
+        if dx.abs() >= w || dy.abs() >= h {
+            return Ok(Shot { camera: *camera, t, image: self.shoot(camera, t)? });
+        }
+        if (dx, dy) == (0, 0) && shot.t == t {
             return Ok(shot);
         }
         let mut dirty = Vec::new();
+        if (dx, dy) != (0, 0) {
+            shot.image = shifted(&shot.image, dx, dy);
+            shot.camera = *camera;
+            // The pixels the last shot did not cover: a band of columns and a band of rows.
+            let (w, h) = (camera.width, camera.height);
+            let cols = |d: i64| if d > 0 { (w - d as u32, w) } else { (0, (-d) as u32) };
+            let rows = |d: i64| if d > 0 { (h - d as u32, h) } else { (0, (-d) as u32) };
+            if dx != 0 {
+                let (x0, x1) = cols(dx);
+                dirty.push(Rect { x0, y0: 0, x1, y1: h });
+            }
+            if dy != 0 {
+                let (y0, y1) = rows(dy);
+                dirty.push(Rect { x0: 0, y0, x1: w, y1 });
+            }
+        }
         for layer in self.layers.iter().filter(|l| l.changed(t, shot.t)) {
-            dirty.extend(layer.covers(camera, shot.t)?);
-            dirty.extend(layer.covers(camera, t)?);
+            let (before, now) = (layer.covers(camera, shot.t)?, layer.covers(camera, t)?);
+            dirty.extend(before);
+            if now != before {
+                dirty.extend(now);
+            }
         }
         let covers: Vec<Option<Rect>> = self.layers.iter().map(|l| l.covers(camera, t)).collect::<Result<_, _>>()?;
         let row_bytes = camera.width as usize * 4;
@@ -235,6 +259,25 @@ impl Scene {
         shot.t = t;
         Ok(shot)
     }
+}
+
+/// `image` moved by (-dx, -dy): the picture a camera moved by (dx, dy) output pixels sees of what it saw; the pixels
+/// moved in from outside are transparent.
+fn shifted(image: &Image, dx: i64, dy: i64) -> Image {
+    let (w, h) = (i64::from(image.width), i64::from(image.height));
+    let mut out = Image::new(image.width, image.height);
+    let (x0, x1) = ((-dx).max(0), (w - dx).min(w)); // destination columns
+    if x0 >= x1 {
+        return out;
+    }
+    let row_bytes = w as usize * 4;
+    for y in (-dy).max(0)..(h - dy).min(h) {
+        let src = ((y + dy) as usize * row_bytes) + (x0 + dx) as usize * 4;
+        let dst = y as usize * row_bytes + x0 as usize * 4;
+        let n = (x1 - x0) as usize * 4;
+        out.rgba[dst..dst + n].copy_from_slice(&image.rgba[src..src + n]);
+    }
+    out
 }
 
 /// The bounding box (canvas pixels) of what items draw: x, y, width, height.

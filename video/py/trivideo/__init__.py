@@ -23,6 +23,7 @@ __all__ = [
     "Scene",
     "assets_dir",
     "canvas",
+    "follow_path",
     "index_progress",
     "render",
     "replay",
@@ -210,9 +211,18 @@ def replay_enemies(replay: Replay, clouds: bool = False) -> Canvas:
     """The monsters `replay` is going to meet, a canvas the world's size (WORLD_SIZE): each room it visits shows the
     monsters of its next visit where they spawned in the replay, nothing while the replay is in the room and nothing
     after its last visit; rooms it never visits stay empty. Timed by `replay`'s own frames (its start, the frames it
-    leaves out). `clouds`: each monster's looping spawn cloud instead of the monster. The first call for a replay
-    makes its index (one pass over it, some 30 seconds; `index_progress()`), kept under assets_dir()."""
+    leaves out). `clouds`: each monster's spawn cloud (at its fullest, held) instead of the monster. The first call for
+    a replay makes its index (one pass over it, some 30 seconds; `index_progress()`), kept under assets_dir()."""
     return Canvas(_video.replay_enemies(replay._inner, clouds))
+
+
+def follow_path(replay: Replay):
+    """The path a camera follows Link along through `replay` (an overlay: in the world), one place a frame of its own
+    timeline: `.at(t)` -> (x, y) to centre on, None where it draws nothing. Link stays in the middle while he walks;
+    a jump of his (a doorway with the scrolls left out, 16 pixels; a knock back) is a glide eased over 32 frames
+    around it; a cut (a cave, the screen wrap) moves the camera at once. Uses the replay's index (see
+    replay_enemies)."""
+    return _video.follow_path(replay._inner)
 
 
 def index_progress() -> tuple[int, int]:

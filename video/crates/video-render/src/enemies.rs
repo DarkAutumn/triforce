@@ -9,7 +9,7 @@ use crate::{Image, Render, ROOM_H, ROOM_W};
 use zcore::machine::PALETTE;
 use zelda::graphics::monsters::{Monster, SpawnConfig, room_monsters};
 use zelda::graphics::sprites::{
-    SPAWN_CLOUD_IMAGES, SPAWN_CLOUD_STEP, Sprite, idle_animation, spawn_cloud, sprite_palette, sprite_patterns,
+    SPAWN_CLOUD_IMAGES, Sprite, idle_animation, spawn_cloud, sprite_palette, sprite_patterns,
 };
 use zelda::graphics::{PatternTable, background_patterns};
 
@@ -84,16 +84,16 @@ pub fn monster_animations(prg: &[u8], level: u8, room: u8, monsters: &[Monster])
         .collect()
 }
 
-/// The spawn clouds of `monsters` of a room: where each the game draws stands, its cloud, images 1-3 six frames each,
-/// looping (`Obj_AnimateMetastate`).
+/// The spawn clouds of `monsters` of a room: where each the game draws stands, its cloud at its fullest (the first
+/// image, `Obj_AnimateMetastate`'s metastate 1), held.
 pub fn cloud_animations(prg: &[u8], level: u8, room: u8, monsters: &[Monster]) -> Vec<MonsterAnimation> {
     let source = sprite_source(prg, level, room);
     monsters
         .iter()
         .filter(|m| m.visible)
         .filter_map(|m| {
-            let clouds: Vec<Vec<Sprite>> = SPAWN_CLOUD_IMAGES.iter().map(|&i| spawn_cloud(prg, m.x, m.y, i)).collect();
-            animate(*m, clouds.iter().map(|s| (&s[..], u32::from(SPAWN_CLOUD_STEP))), &source)
+            let cloud = spawn_cloud(prg, m.x, m.y, SPAWN_CLOUD_IMAGES[0]);
+            animate(*m, std::iter::once((&cloud[..], 1)), &source)
         })
         .collect()
 }
