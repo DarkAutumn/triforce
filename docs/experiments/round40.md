@@ -6715,15 +6715,35 @@ from the leg 60.7% against 44.3% (+16.3 ± 4.0), from the entrance 72.3% against
 against 2.0.1.1: cheap +0.7 ± 0.2, rooms +0.3 ± 0.3, no losing row. Freeing Wizzrobe for D9 costs D6 a little time,
 not runs: a won D6 is 190-280 frames slower (9,178 against 8,986 from the entrance).
 
-The 1000-run D9 leg (seeds 0-999, paired with 2.0.1.1's official `2011-1k-post-d8`, the lead's job #2830):
-**60.7% against 40.5% (+20.2 ± 2.2)**, Ganon 9x42 ending 41 runs against 110, 9x30 26 against 63, 9x10 98 against
-130, Patra 9x52 96 against 102; a won leg 27,987 frames against 28,470.
+The 1000-run D9 segments (seeds 0-999, paired with 2.0.1.1's official `2011-1k-post-d8` and `2011-1k-d9`, the
+lead's jobs #2830 and #2826; Ppo55 from here, `target/p53/speed.py` for the speed figures):
 
-**Where it stood when the session ended (Nov 28, ~09:50):** arm 9's 1000-run D9 entrance segment (job #2833,
-`p53-a9-d9-1k`) and its 1000-run whole route (#2842, `p53-a9-route-1k`, to pair with 2.0.1.1's `2011-1k-route`,
-job #2825) running or queued; arm 10 (`gen1-one/ppo-d67-a9-free`, job #2843: from arm 9, the keys of D6 and D7 on
-every room they play with arm 9's own D6/D7 arrivals (`target/p53/harvest-a9`), Wizzrobe, Goriya and Digdogger
-free with D9's Ganon/Patra and Manhandla kept as free families, the rest held, critic 0.05, rehearsal 3, 24 envs)
-queued. Arm 9 is the 2.0.1.2 candidate if its whole route is at or above 2.0.1.1's; resume notes
-`target/p53/RESUME.md` (ppo53 worktree).
+| D9 from | 2.0.1.1 | arm 9 | − 2.0.1.1 | ends (2.0.1.1) | median frames of a win | fastest win (all zero-cheat) |
+|---|---:|---:|---:|---|---|---|
+| D8's triforce | 40.5% | **60.7%** | **+20.2 ± 2.2** | 9x52 96 (102), 9x10 98 (130), 9x42 41 (110), 9x30 26 (63) | 27,987 (28,470) | 7:13.220 (7:17.513) |
+| entrance | 49.2% | **68.3%** | **+19.1 ± 2.2** | 9x52 97 (101), 9x10 66 (107), 9x42 41 (100), 9x30 26 (63), 9x61 20 (42) | 23,376 (23,798) | 5:50.822 (5:55.431) |
+
+Patra's 9x52 is level on 1000 runs from both starts; Ganon's 9x42 and 9x30 end fewer than half as many runs, 9x10
+a quarter to a third fewer.
+
+**Arm 10 (`gen1-one/ppo-d67-a9-free`, Dungeons 6 and 7 from arm 9)**: from arm 9, the keys that play D6 and D7
+(`ppo_tasks_levels.py` 6,7), each on every room it plays, with arm 9's own every-room arrivals in D6 and D7
+(`target/p53/harvest-a9`, 300 runs each from the leg and the entrance) at 0.67; Wizzrobe, Goriya and Digdogger free
+(teacher weight 0), D9's Ganon and Patra and Manhandla kept as free families on their arm-9/arm-7 tasks, the rest
+held at 1.0; critic 0.05, rehearsal 3, 24 envs, 100 iterations (job #2843). The scopes it aims at first, seeds
+1000-1299, paired with arm 9 and 2.0.1.1 on the same seeds:
+
+| scope | from | 2.0.1.1 | arm 9 | arm 10 | − arm 9 | − 2.0.1.1 | ends (arm 9) | frames of a win (arm 9) |
+|---|---|---:|---:|---:|---:|---:|---|---|
+| D7 | D5's triforce | 80.7% | 82.7% | 75.7% | **-7.0 ± 3.3** | -5.0 ± 3.4 | 7x1c 38 (6), 7x1b 15 (25), 7x0d 9 (6) | 19,720 (19,207) |
+| D7 | entrance | 83.3% | 82.0% | 84.3% | +2.3 ± 2.9 | +1.0 ± 3.0 | 7x1c 29 (18), 7x1b 6 (14), 7x0d 9 (8) | 13,946 (13,580) |
+| D6 | D7's triforce | 74.7% | 76.7% | 78.3% | +1.7 ± 3.3 | +3.7 ± 3.3 | 6x3a 26 (27), 0x3f 14 (11), 6x38 7 (11) | 14,952 (14,948) |
+| D6 | entrance | 91.0% | 90.3% | 91.3% | +1.0 ± 2.3 | +0.3 ± 2.4 | 6x3a 16 (16), 6x38 6 (6) | 9,122 (9,178) |
+
+Freed, Digdogger (7x1c) loses its fight: 38 of the 285 runs that reach it from the leg die there against arm 9's 6
+of 278, with the same hearts brought in (median 6.5), and a won D7 is 360-510 frames slower; the trainer did not see
+it (Digdogger's own success 0.88-0.94 over the 100 iterations, no trend). Goriya's 7x1b gains (15 and 6 endings
+against 25 and 14), Wizzrobe's 6x3a does not move. **Arm 10 is out** (the D7 leg 2.1 standard errors below arm 9);
+its other scopes were not run. **Arm 11 (`gen1-one/ppo-d67-a9-dighold`)**: arm 10 with Digdogger held at 1.0, the
+one change (job #2869).
 
