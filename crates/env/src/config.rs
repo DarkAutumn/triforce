@@ -10,7 +10,7 @@
 
 use crate::critic::REWARD_PROFILES;
 use crate::end_conditions::{
-    DEFAULT_ENDINGS, ENTER_ROOM_PREFIX, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, SUCCESS_KINDS,
+    DEFAULT_ENDINGS, DROPS_LEFT, ENTER_ROOM_PREFIX, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, SUCCESS_KINDS,
     validate_success_kind,
 };
 use crate::heart_value::HeartValues;
@@ -23,6 +23,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use zelda::enums::ActionKind;
+use zelda::room_entry::{DoorRule, EntryRule};
 use zelda::{GameMap, MapLocation};
 
 /// A config, game data or state-file problem (`ConfigError(ValueError)` in Python).
@@ -73,6 +74,30 @@ pub fn parse_room(text: &str) -> Result<MapLocation, ConfigError> {
         return Err(bad());
     };
     Ok(MapLocation::new(level, room, parts.len() == 3))
+}
+
+/// A `ram_randomization` room key: '(level, 0xRR)', every start in the room, or (round 40) '(level, 0xRR, SIDE)', a
+/// start entering it from SIDE (N, S, W or E: the routes.yaml entry its state's name spells, `StateName::entry`), so
+/// a room the route crosses twice is told apart by its passes (3:0x5b: S on the first, W on the last).
+pub fn parse_room_key(text: &str) -> Result<(MapLocation, Option<&'static str>), ConfigError> {
+    let inner = text.trim().trim_start_matches('(').trim_end_matches(')');
+    if let Some((room, side)) = inner.rsplit_once(',') {
+        let entry = match side.trim() {
+            "N" => Some("N"),
+            "S" => Some("S"),
+            "W" => Some("W"),
+            "E" => Some("E"),
+            _ => None,
+        };
+        if let Some(entry) = entry {
+            let at = parse_room(room)?;
+            if at.in_cave {
+                return err(format!("Bad room {text:?}: a side names a room's doorway, not a cave's"));
+            }
+            return Ok((at, Some(entry)));
+        }
+    }
+    parse_room(text).map(|at| (at, None))
 }
 
 /// MapLocation -> '(1, 0x73)' / '(0, 0x77, cave)' (`specialist.format_room`).
@@ -215,6 +240,16 @@ fn half() -> f64 {
     0.5
 }
 
+/// The keys added after the generation's tasks were pinned (round 40, "The Goriya teacher") leave a config's JSON
+/// (`to_json`: manifests, `to_dict`, the pinned task hashes) untouched while they hold their default.
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
 /// `reward.sword_blocked_penalty`'s default (round 38): a Bubble's touch, priced flat at `REWARD_TINY`. Measured on
 /// `d3first`'s Bubble rooms (round38.md "A Bubble's touch"): a touch costs 0.07-0.08 hearts (0.04 at
 /// `penalty-lost-health`'s 0.25 a half heart) and about 90 frames of the visit; `REWARD_TINY` is the nearest step.
@@ -255,8 +290,16 @@ fn beam_unfired_penalty() -> f64 {
 pub struct RewardConfig {
     #[serde(default = "yes", deserialize_with = "de_bool")]
     pub pbrs: bool,
+    /// `reward-block-projectile` is `REWARD_MEDIUM` × this per shot the shield parries (`zelda::Change`'s
+    /// `projectile_blocks`).
     #[serde(default = "one")]
     pub block_reward: f64,
+    /// Round 40 ("The Goriya teacher"): `reward-block-projectile` decays on its own count of blocks a room (full for
+    /// the first `COMBAT_DECAY_THRESHOLD`, then halving), not on the room's combat count that hits and kills share
+    /// (default off: the shared count, under which a block late in a long fight pays almost nothing). Blocks still
+    /// advance the shared count, so hits and kills pay as without it.
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
+    pub block_own_decay: bool,
     #[serde(default, deserialize_with = "de_bool")]
     pub nearby_items: bool,
     #[serde(default)]
@@ -305,6 +348,26 @@ pub struct RewardConfig {
     /// monster or shot is in the room).
     #[serde(default)]
     pub aimless_penalty: f64,
+    /// Round 40 (Darknut40's switched-off proposal; the owner: "You never try to get to a darknut moving away from
+    /// you on your row by following them directly"): `penalty-chase` per frame of a step that ends with some Darknut
+    /// set to reverse onto Link at its next grid point (`zelda::darknut_rules::chasing`, `zelda::chase::TurnAt`'s
+    /// `reverse_link`: the condition `obs.chase`'s `entity_chase` shows), scaled by `shaping_scale` (positive
+    /// magnitude; 0 = off, the default).
+    #[serde(default)]
+    pub chase_penalty: f64,
+    /// Round 40 ("The Goriya teacher"; the owner, Nov 26: "penalize attacking near projectiles if there's no enemies
+    /// near the agent, and let the getting-hit penalty do the rest if there are nearby enemies"):
+    /// `penalty-exposed-attack` per decision that attacks (SWORD, BEAMS, BOMB, BOOMERANG, ARROW: the shield down)
+    /// with a harmful shot near for the attack's lockout, no monster near and, for a ranged attack, none aimed at
+    /// (`zelda::exposed`), scaled by `shaping_scale` (positive magnitude; 0 = off, the default).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub exposed_attack_penalty: f64,
+    /// Round 40 (Darknut40's switched-off proposal; the owner: "Just hitting a single darknut with a bomb is mostly a
+    /// waste"): `reward-bomb-hit` (paid per monster the bomb hurts) is paid only when it hurts at least this many;
+    /// fewer leave the bomb's cost (`penalty-bomb-used`) alone. Not where one bomb is right: a hit on a boss, the 10th
+    /// damage-free kill's bomb, a `requires_bombs` room (`env::critic`). 0 = off, the default.
+    #[serde(default)]
+    pub bomb_catch_min: u8,
     /// Multiplies every non-terminal reward and penalty (outcome fine-tuning, in [0, 1]); training's
     /// `--shaping-anneal` lowers it between rollouts.
     #[serde(default = "one")]
@@ -326,6 +389,7 @@ impl Default for RewardConfig {
         RewardConfig {
             pbrs: true,
             block_reward: 1.0,
+            block_own_decay: false,
             nearby_items: false,
             quiet_enemy_penalty: 0.0,
             fixed_pickup_reward: false,
@@ -339,6 +403,9 @@ impl Default for RewardConfig {
             beam_timed_reward: BEAM_TIMED_REWARD,
             beam_unfired_penalty: BEAM_UNFIRED_PENALTY,
             aimless_penalty: 0.0,
+            chase_penalty: 0.0,
+            exposed_attack_penalty: 0.0,
+            bomb_catch_min: 0,
             shaping_scale: 1.0,
             frame_penalty: 0.0,
             exit_health_weight: 0.5,
@@ -392,6 +459,16 @@ pub struct ObsConfig {
     /// the bomb carrier; `env::observation::threat_block`). Default off: zeros, as today's networks were trained.
     #[serde(default, deserialize_with = "de_bool")]
     pub threat: bool,
+    /// Fill the `chase` and `entity_chase` observation blocks (schema 9, round 40: where the monsters are sent, what a
+    /// grid-point walker may do at its next grid point; `env::observation::chase_blocks`). Default off: zeros, as
+    /// today's networks were trained.
+    #[serde(default, deserialize_with = "de_bool")]
+    pub chase: bool,
+    /// Fill the `entity_shooter` observation block (schema 10, round 40, "The Goriya teacher" and "Every shooter":
+    /// when each shooter fires next, every type `zelda::shooter::throw` covers; `env::observation::shooter_block`).
+    /// Default off: zeros, as today's networks were trained.
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
+    pub shooter: bool,
 }
 
 impl Default for ObsConfig {
@@ -401,6 +478,8 @@ impl Default for ObsConfig {
             target: false,
             hidden_positions: HiddenPositions::Ram,
             threat: false,
+            chase: false,
+            shooter: false,
         }
     }
 }
@@ -514,10 +593,11 @@ impl BombUse {
 /// The rules a replay's MASKS names (round 40; META `tables.mask_reasons`): BOMB's mode (`never`, `tenth`,
 /// `required`, `reserve`), a family's `items` switch, ARROW's `rupee-reserve`, a step's `sword-off`, and the rules
 /// that keep a kind to some directions: `bomb-targets` (BOMB only toward the wall it opens), `facings` (ARROW,
-/// CANDLE by the route), `doorways` (MOVE kept out of a doorway).
-pub const MASK_REASONS: [&str; 10] = [
+/// CANDLE by the route), `doorways` (MOVE kept out of a doorway), `bomb-catch` (BOMB only where it would hurt
+/// `items.bomb_catch` monsters; Darknut40's switched-off proposal).
+pub const MASK_REASONS: [&str; 11] = [
     "never", "tenth", "required", "reserve", "items", "rupee-reserve", "sword-off", "bomb-targets", "facings",
-    "doorways",
+    "doorways", "bomb-catch",
 ];
 
 /// The route's direction rules in force, added to `rules` ([`ItemsConfig::mask_rules`]): BOMB kept to the bomb
@@ -562,6 +642,12 @@ pub struct ItemsConfig {
     pub food: bool,
     #[serde(default, deserialize_with = "de_bool")]
     pub candle: bool,
+    /// Round 40 (Darknut40's switched-off proposal; the owner: "you always want to hit 2+ darknuts with one bomb"):
+    /// a weapon BOMB of a `free` family is offered only facing where a bomb laid now would hurt this many monsters
+    /// or more (`zelda::darknut_rules::bomb_catch`); 0 (the default): no such limit. [`ItemsConfig::bomb_catch_in`]
+    /// lifts it wherever one bomb is right.
+    #[serde(default)]
+    pub bomb_catch: u8,
 }
 
 impl Default for ItemsConfig {
@@ -573,6 +659,7 @@ impl Default for ItemsConfig {
             recorder: false,
             food: false,
             candle: false,
+            bomb_catch: 0,
         }
     }
 }
@@ -585,6 +672,18 @@ impl ItemsConfig {
     pub fn on_step(&self, bombs: Option<&str>, weapon: bool) -> ItemsConfig {
         let mode = bombs.and_then(BombUse::named).unwrap_or(self.bombs);
         ItemsConfig { bombs: if weapon { mode } else { mode.without_weapon() }, ..self.clone() }
+    }
+
+    /// The `bomb_catch` limit in force in `state` (0: none): only for a `free` family's weapon bomb. Lifted where one
+    /// bomb is right: while BOMB is kept to bomb targets (`targets`: a wall, a granted bomb), in a `requires_bombs`
+    /// room (the walls, Dodongo's room), while a boss lives in the room (Manhandla, Gleeok, Digdogger, Aquamentus:
+    /// their bombs are the route's, one at a time), and on the 10th damage-free kill (that bomb arms a forced drop).
+    pub fn bomb_catch_in(&self, map: &zelda::GameMap, state: &zelda::GameView, targets: bool) -> u8 {
+        let single = targets
+            || map.requires_bombs(state.full_location())
+            || state.next_kill_arms_drop()
+            || state.active_enemies().any(|e| zelda::enums::enemy::is_boss(e.id));
+        if self.bombs == BombUse::Free && !single { self.bomb_catch } else { 0 }
     }
 
     /// Action kinds masked out in `state` with `bomb_reserve` bombs and `rupee_reserve` rupees to keep (routes.yaml),
@@ -689,7 +788,8 @@ impl ItemsConfig {
 /// inclusive ranges; `full_hp`/`chain_hp` shares of resets (see `start_states::ram_randomization_values`);
 /// `bombs_share` the share of resets that draw `bombs` (the rest keep the start state's own count, what the route
 /// carries there: none in Dungeon 2; round 19); `help_count: [lo, hi]` a damage-free kill streak (`$50`, 0-9, and
-/// `$627` with it, no forced drop armed), so the 10th kill (a bomb kill arms a forced bomb drop) comes up in training.
+/// `$627` with it, no forced drop armed), so the 10th kill (a bomb kill arms a forced bomb drop) comes up in training;
+/// `drop_state: real` (round 43) the forced-drop counters as real play holds them at a door, and the drop cycle.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RamRandomization {
@@ -707,11 +807,21 @@ pub struct RamRandomization {
     pub keys: Option<(i64, i64)>,
     #[serde(default)]
     pub help_count: Option<(i64, i64)>,
+    /// `drop_state: real` (round 43, the owner, Nov 25: every room but 3:0x5b from S randomized, "closer to real values
+    /// than uniform"): at a seed reset the forced-drop counters (`$627` WorldKillCount, `$50` HelpDropCount, `$51`
+    /// IsHelpDropBomb) are a triple real play held at a room entry of the start's kind of door
+    /// (`start_states::drop_state_values`, `triforce/drop_state.json`) in place of the `help_count` draw, and the drop
+    /// cycle (`$52A` WorldKillCycle) is drawn 0-9; after every other draw. An entry listed in `room_kill_cycle`
+    /// (3:0x5b from S) keeps its own cycle and the `help_count` streak, drawn exactly as without this key; a curriculum
+    /// start keeps the counters and the cycle its track's state holds (mid-room: they are part of its play so far).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drop_state: Option<String>,
     /// `room_kills: {'(5, 0x05)': [1, 5]}` (round 24): a staged start, training only (`EnvOptions::staged_kills`):
     /// the room's kills banked before its entry (`LevelKillCounts`, asm:RoomHistory_ModifyObjCountUW), so the game
     /// itself makes that many fewer monsters (the Olive Garden's 6 Blue Darknuts, beyond the explorer and a new
     /// model). Drawn per reset from a pre-entry start into that dungeon room; evaluation, chains, exploration and
-    /// state builds never stage.
+    /// state builds never stage. A key with a side (round 40, [`parse_room_key`]: '(3, 0x5b, W)') stages only the
+    /// starts entering the room from it.
     #[serde(default)]
     pub room_kills: std::collections::BTreeMap<String, (i64, i64)>,
     /// Share of resets that draw `room_kills` (the rest keep the full room); absent = every reset.
@@ -726,30 +836,73 @@ pub struct RamRandomization {
     pub drop_bombs: Option<f64>,
     /// `room_bombs: {'(3, 0x5b)': [8, 8]}` (round 39, 3:0x5b with a full bag): a reset into a listed room draws its
     /// bombs from that room's range instead of `bombs`, with probability `room_bombs_share` (absent: every such
-    /// reset; the rest keep the `bombs` draw). Wherever `bombs` applies (not a harvested start); a reset into a room
-    /// not listed draws nothing more, so the family's random stream is unchanged there.
+    /// reset; the rest keep the `bombs` draw). Every start into the room, a harvested one too (round 43,
+    /// `start_states::harvested_room_values`); a reset into a room not listed draws nothing more, so the family's
+    /// random stream is unchanged there. A key with a side (round 40, [`parse_room_key`]) draws only for the starts
+    /// entering the room from it.
     #[serde(default)]
     pub room_bombs: std::collections::BTreeMap<String, (i64, i64)>,
     /// Share of resets into a `room_bombs` room that draw its range; absent = every one.
     #[serde(default)]
     pub room_bombs_share: Option<f64>,
+    /// `room_bomb_counts: {'(3, 0x59, N)': [4, 8]}` (round 40, the owner, Nov 23: "when we transition from 0x49 ->
+    /// 0x59 we should literally train with 4 or 8 bombs in 0x59 because those are the exact states we will have"):
+    /// every reset into the listed room (from its side, if the key names one: [`parse_room_key`]) holds one of the
+    /// listed counts, each as likely, in place of the `bombs` and `room_bombs` draws: a set, not a range. Every start
+    /// into the room, a harvested one too (round 43); a reset into a room not listed draws nothing more.
+    #[serde(default)]
+    pub room_bomb_counts: std::collections::BTreeMap<String, Vec<i64>>,
+    /// `room_kill_cycle: {'(3, 0x5b, S)': [0, 1]}` (round 40, the owner, Nov 23: "a 50-50 split training the 0x5b
+    /// south entry to north should have the kill count at 0 or 1 to teach bypass or kill"): every reset into the
+    /// listed room (from its side, if the key names one) holds the game's drop cycle (`$52A` WorldKillCycle, 0-9,
+    /// asm:Drop_SetUpItem: the column of the drop table the next death reads) at one of the listed values, each as
+    /// likely. At 0 the first Red Darknut's death reads drop group 2's column 1, bombs; at 1 column 2, no bombs.
+    /// Every start into the room, a harvested one too (round 43: the chains that harvested 3:0x5b's first pass had
+    /// killed on the way in, cycle 4 in all 1,792 states), whose kill counters then come from the `help_count` draw.
+    #[serde(default)]
+    pub room_kill_cycle: std::collections::BTreeMap<String, Vec<i64>>,
+}
+
+/// The value of `keys` (a `ram_randomization` map keyed by [`parse_room_key`]) for a start in `at` entered from
+/// `entry`: a key naming that side first, else one naming the room alone.
+fn room_value<'a, V>(
+    keys: &'a std::collections::BTreeMap<String, V>,
+    at: MapLocation,
+    entry: Option<&str>,
+) -> Option<&'a V> {
+    let parsed = || keys.iter().filter_map(|(key, v)| parse_room_key(key).ok().map(|(room, side)| (room, side, v)));
+    parsed()
+        .find(|&(room, side, _)| room == at && side.is_some() && side == entry)
+        .or_else(|| parsed().find(|&(room, side, _)| room == at && side.is_none()))
+        .map(|(_, _, v)| v)
 }
 
 impl RamRandomization {
-    /// `room_kills` by room: ((level, room), (lo, hi)).
-    pub fn staged_rooms(&self) -> Vec<((u8, u8), (u8, u8))> {
+    /// `room_kills` by room for a start entered from `entry`: ((level, room), (lo, hi)), the keys naming no side and
+    /// those naming `entry`.
+    pub fn staged_rooms(&self, entry: Option<&str>) -> Vec<((u8, u8), (u8, u8))> {
         self.room_kills
             .iter()
             .filter_map(|(room, &(lo, hi))| {
-                let at = parse_room(room).ok()?;
-                Some(((at.level, at.value), (lo as u8, hi as u8)))
+                let (at, side) = parse_room_key(room).ok()?;
+                side.is_none_or(|s| Some(s) == entry).then_some(((at.level, at.value), (lo as u8, hi as u8)))
             })
             .collect()
     }
 
-    /// The `room_bombs` range of the room `at`, if listed.
-    pub fn room_bombs_at(&self, at: MapLocation) -> Option<(i64, i64)> {
-        self.room_bombs.iter().find(|(room, _)| parse_room(room).is_ok_and(|r| r == at)).map(|(_, &range)| range)
+    /// The `room_bombs` range of the room `at` entered from `entry`, if listed.
+    pub fn room_bombs_at(&self, at: MapLocation, entry: Option<&str>) -> Option<(i64, i64)> {
+        room_value(&self.room_bombs, at, entry).copied()
+    }
+
+    /// The `room_bomb_counts` set of the room `at` entered from `entry`, if listed.
+    pub fn room_bomb_counts_at(&self, at: MapLocation, entry: Option<&str>) -> Option<&[i64]> {
+        room_value(&self.room_bomb_counts, at, entry).map(Vec::as_slice)
+    }
+
+    /// The `room_kill_cycle` set of the room `at` entered from `entry`, if listed.
+    pub fn room_kill_cycle_at(&self, at: MapLocation, entry: Option<&str>) -> Option<&[i64]> {
+        room_value(&self.room_kill_cycle, at, entry).map(Vec::as_slice)
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -775,6 +928,9 @@ impl RamRandomization {
                 ));
             }
         }
+        if self.drop_state.as_deref().is_some_and(|d| d != "real") {
+            return Err(format!("drop_state: 'real' is the one rule, got {:?}", self.drop_state));
+        }
         for (key, value, max) in [("bombs", self.bombs, 255), ("keys", self.keys, 255), ("help_count", self.help_count, 9)] {
             if let Some((lo, hi)) = value
                 && !(0 <= lo && lo <= hi && hi <= max)
@@ -785,7 +941,7 @@ impl RamRandomization {
             }
         }
         for (room, &(lo, hi)) in &self.room_kills {
-            let at = parse_room(room).map_err(|e| format!("room_kills: {}", e.0))?;
+            let (at, _) = parse_room_key(room).map_err(|e| format!("room_kills: {}", e.0))?;
             if at.level == 0 || at.in_cave {
                 return Err(format!("room_kills: {room}: only dungeon rooms bank kills (LevelKillCounts)"));
             }
@@ -794,9 +950,17 @@ impl RamRandomization {
             }
         }
         for (room, &(lo, hi)) in &self.room_bombs {
-            parse_room(room).map_err(|e| format!("room_bombs: {}", e.0))?;
+            parse_room_key(room).map_err(|e| format!("room_bombs: {}", e.0))?;
             if !(0 <= lo && lo <= hi && hi <= 255) {
                 return Err(format!("room_bombs: {room}: range must satisfy 0 <= lo <= hi <= 255, got [{lo}, {hi}]"));
+            }
+        }
+        for (key, sets, max) in [("room_bomb_counts", &self.room_bomb_counts, 255), ("room_kill_cycle", &self.room_kill_cycle, 9)] {
+            for (room, values) in sets {
+                parse_room_key(room).map_err(|e| format!("{key}: {}", e.0))?;
+                if values.is_empty() || values.iter().any(|&v| !(0..=max).contains(&v)) {
+                    return Err(format!("{key}: {room}: a non-empty list of values in 0-{max}, got {values:?}"));
+                }
             }
         }
         Ok(())
@@ -953,28 +1117,99 @@ pub struct SpecialistConfig {
     /// Share of resets drawn from the harvested dir (0, the default: harvested starts are opt-in).
     #[serde(default)]
     pub harvested_fraction: f64,
+    /// `demos: {files: [NAME, ...], coeff: C}` (round 40): demonstration files (`triforce.demos`) the task's
+    /// trainings clone at weight `C` (`train --demos`'s term), each named relative to the `demos` data kind
+    /// (`triforce.paths.data_dir('demos')`: the checkout's `target/demos` while it has one, else the store's current
+    /// snapshot); a name that resolves to nothing refuses the training (`triforce.inputs.task_demos`).  Read by the
+    /// Python trainers only.
+    #[serde(default)]
+    pub demos: Option<DemosConfig>,
     #[serde(default = "yes", deserialize_with = "de_bool")]
     pub trainable: bool,
     #[serde(default)]
     pub notes: Option<String>,
 }
 
-/// The YAML of the task file at `path` with its `extends:` chain merged ([`SpecialistConfig::from_file`]); `seen`:
-/// the files on the way, a loop's guard.
+/// A task's `demos:` ([`SpecialistConfig::demos`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DemosConfig {
+    /// File names under the `demos` data kind's folder (relative, no `..`).
+    pub files: Vec<String>,
+    /// The cloning term's weight (> 0).
+    pub coeff: f64,
+    /// One group name per file (round 40, the lead: "the demonstrations' rows are weighted by room"): each group
+    /// gets an equal share of the rows the cloning term draws, its files' rows pooled inside it
+    /// (`triforce.demos.row_weights`). Absent (the default): every row of every file equally likely, as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub groups: Option<Vec<String>>,
+}
+
+impl DemosConfig {
+    fn validate(&self) -> Result<(), String> {
+        if self.files.is_empty() {
+            return Err("files must name at least one demonstration file".into());
+        }
+        for file in &self.files {
+            let path = Path::new(file);
+            if file.is_empty()
+                || path.is_absolute()
+                || path.components().any(|c| !matches!(c, std::path::Component::Normal(_)))
+            {
+                return Err(format!("{file:?}: a file name relative to the demos data folder (no '..', not absolute)"));
+            }
+        }
+        if !(self.coeff.is_finite() && self.coeff > 0.0) {
+            return Err(format!("coeff must be a finite number above 0, got {}", self.coeff));
+        }
+        if let Some(groups) = &self.groups {
+            if groups.len() != self.files.len() {
+                return Err(format!("groups names {} groups for {} files: one a file", groups.len(), self.files.len()));
+            }
+            if groups.iter().any(|g| g.trim().is_empty()) {
+                return Err("groups: a group name may not be empty".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The YAML of the task file at `path` with its `extends:` merged ([`SpecialistConfig::from_file`]); `seen`: the
+/// files on the way down from the file first read, a loop's guard (a base two files of one list share is no loop).
 fn task_value(path: &Path, seen: &mut Vec<PathBuf>) -> Result<serde_yaml_ng::Value, ConfigError> {
     let fail = |msg: String| ConfigError(format!("{}: {msg}", path.display()));
     let real = path.canonicalize().map_err(|e| fail(e.to_string()))?;
     if seen.contains(&real) {
         return Err(fail(format!("extends: a loop through {}", real.display())));
     }
-    seen.push(real);
     let text = std::fs::read_to_string(path).map_err(|e| fail(e.to_string()))?;
     let mut value: serde_yaml_ng::Value = serde_yaml_ng::from_str(&text).map_err(|e| fail(e.to_string()))?;
-    let Some(base) = value.as_mapping_mut().and_then(|m| m.remove("extends")) else {
+    let Some(extends) = value.as_mapping_mut().and_then(|m| m.remove("extends")) else {
         return Ok(value);
     };
-    let base = base.as_str().ok_or_else(|| fail("extends: a path to a task file".into()))?;
-    let mut merged = task_value(&path.parent().unwrap_or(Path::new(".")).join(base), seen)?;
+    let bases: Vec<&str> = match &extends {
+        serde_yaml_ng::Value::Sequence(items) if !items.is_empty() => items.iter().map(|v| v.as_str()).collect(),
+        single => vec![single.as_str()],
+    }
+    .into_iter()
+    .collect::<Option<_>>()
+    .ok_or_else(|| fail("extends: a path to a task file, or a non-empty list of them".into()))?;
+    let folder = path.parent().unwrap_or(Path::new("."));
+    seen.push(real);
+    let mut merged: Option<serde_yaml_ng::Value> = None;
+    for base in bases {
+        let file = folder.join(base);
+        if !file.is_file() {
+            return Err(fail(format!("extends: {base}: no such task file ({})", file.display())));
+        }
+        let next = task_value(&file, seen)?;
+        match merged.as_mut() {
+            Some(merged) => merge_yaml(merged, next),
+            None => merged = Some(next),
+        }
+    }
+    seen.pop();
+    let mut merged = merged.expect("at least one base");
     merge_yaml(&mut merged, value);
     Ok(merged)
 }
@@ -1011,7 +1246,9 @@ impl SpecialistConfig {
     /// Reads the task file at `path` (round 40, `extends:`): a file with `extends: <path>` (relative to its own
     /// folder) is that file with this one's keys over it, mappings merged key by key and anything else replaced, so
     /// an experiment's task is its family's task plus the lines it changes; chains of `extends` are followed, a loop
-    /// is an error.  Then parsed and validated as [`Self::from_yaml`].
+    /// or a missing base is an error.  `extends: [<path>, ...]` (round 40, the fresh generation's d3first tasks: the
+    /// family's task and `_generation.yaml`'s switches) merges the bases in order, each over the one before, then
+    /// this file's keys over them all.  Then parsed and validated as [`Self::from_yaml`].
     pub fn from_file(path: &Path, map: Option<&GameMap>) -> Result<SpecialistConfig, ConfigError> {
         let source = path.display().to_string();
         let value = task_value(path, &mut Vec::new())?;
@@ -1085,6 +1322,12 @@ impl SpecialistConfig {
                     ),
                 ));
             }
+            if ending == DROPS_LEFT && ![HARD_FAILURE, SOFT_FAILURE].contains(&outcome.as_str()) {
+                return Err(fail(
+                    "endings",
+                    format!("ending {ending:?} is switched on by naming it, as a failure (round 43), got {outcome:?}"),
+                ));
+            }
         }
         if !REWARD_PROFILES.contains(&self.reward_profile.as_str()) {
             return Err(fail(
@@ -1097,6 +1340,8 @@ impl SpecialistConfig {
             ("reward.quiet_enemy_penalty", self.reward.quiet_enemy_penalty),
             ("reward.boss_ate_bomb_penalty", self.reward.boss_ate_bomb_penalty),
             ("reward.aimless_penalty", self.reward.aimless_penalty),
+            ("reward.chase_penalty", self.reward.chase_penalty),
+            ("reward.exposed_attack_penalty", self.reward.exposed_attack_penalty),
             ("reward.sword_blocked_penalty", self.reward.sword_blocked_penalty),
             ("reward.beam_kill_reward", self.reward.beam_kill_reward),
             ("reward.beam_timed_reward", self.reward.beam_timed_reward),
@@ -1120,6 +1365,9 @@ impl SpecialistConfig {
         self.ram_randomization
             .validate()
             .map_err(|e| fail("ram_randomization", e))?;
+        if let Some(demos) = &self.demos {
+            demos.validate().map_err(|e| fail("demos", e))?;
+        }
         let steps = 1..=i64::from(u32::MAX);
         if !steps.contains(&self.max_steps) {
             return Err(fail("max_steps", format!("max_steps must be in {steps:?}")));
@@ -1311,14 +1559,28 @@ pub struct GameData {
     pub namespace_heart_values: HashMap<String, Arc<HeartValues>>,
     /// Every specialists/*.yaml by name (sorted).
     pub specialists: IndexMap<String, Arc<SpecialistConfig>>,
+    /// Per route with tasks of its own (`specialists/<route>/<family>.yaml`), the configs a chain of the route plays
+    /// each of those families with ([`GameData::chain_specialist`]).
+    pub chain_specialists: HashMap<String, IndexMap<String, ChainConfigs>>,
     pub states_dir: PathBuf,
     pub trajectories_dir: PathBuf,
+    /// Round 43: per route state namespace ("" for bare names) the reset rule of its doors
+    /// (`triforce/entry_rule.<ns>.json`, written by `scripts/experiments/r43_seeds.py rule`): what a reset of a
+    /// pre-entry start state may write there, values some play of the game can bring to the door and nothing else.
+    pub entry_rules: HashMap<String, Arc<EntryRule>>,
+    /// Round 43: the forced-drop counters real play held at room entries (`triforce/drop_state.json`, built by
+    /// `scripts/experiments/r43_drop_state.py`), which a task's `ram_randomization.drop_state: real` draws from; None
+    /// without the file (a task that names it is then refused when its env is made).
+    pub drop_states: Option<Arc<crate::start_states::DropStates>>,
 }
 
 /// The repo root of this checkout (`crates/env/../..`).
 pub fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
+
+/// Round 43: the table `ram_randomization.drop_state: real` draws from ([`GameData::drop_states`]).
+pub const DROP_STATE_FILE: &str = "triforce/drop_state.json";
 
 /// A chain_hp key in a route state namespace: `d3first:1:0x44` (`ns` Some), else the room key.
 pub fn chain_key(ns: Option<&str>, location: MapLocation) -> String {
@@ -1344,6 +1606,136 @@ pub fn room_key(location: MapLocation) -> String {
         location.value,
         if location.in_cave { ":cave" } else { "" }
     )
+}
+
+/// The keys of a route's task (`specialists/<route>/<family>.yaml`) a chain of that route takes over the family's
+/// own task in **every** slot ([`GameData::chain_specialist`]; round 40, the fresh generation): only the observation
+/// switches. Today's networks read neither generation block, so they see what they always saw; every rule of play
+/// stays the family's own task's, as today's teams are chained.
+pub const CHAIN_FROM_ROUTE_TASK: [&str; 1] = ["obs"];
+
+/// The keys a chain takes from the route's task in a slot whose network was **trained on it** (round 40: a network
+/// that reads the generation's switched blocks, `runner.switched_reads`): every key the chain reads from the acting
+/// family's config, so play matches training. `obs`: the inputs. `items`: the masks (BOMB's mode and `bomb_catch`,
+/// CANDLE, every kind's switch), set every step. `clips`: `enabled` offers CLIP in the session every step (its
+/// `off_share` is training's alone). `reward`: its terms only score a chain that records rewards, but its target
+/// switches (`item_targets`, `heal_targets`, `drops_first`...) shape the `target` observation's wavefront, the
+/// ledger's wall-grant rule and the aimless score. `max_steps` and `no_progress_steps`: the room's step budget and its
+/// quiet-step cutoff, as the episode had them. `one_room`: a fresh observation (history reset) on every room entry.
+/// The rest stays the family's own and is never read by a chain: `rooms` (only a reward track's), `success`,
+/// `endings`, `no_damage_steps` (the chain has its own stall rule), `start_states`, `state_routes`, `route`,
+/// `ram_randomization`, `curriculum`, `harvested_*`, `demos`, `warm_start`, `notes`.
+pub const TRAINED_FROM_ROUTE_TASK: [&str; 7] =
+    ["obs", "items", "clips", "reward", "max_steps", "no_progress_steps", "one_room"];
+
+/// A family's chain configs on a route with a task for it ([`GameData::chain_specialist`]).
+#[derive(Clone, Debug)]
+pub struct ChainConfigs {
+    /// Its own task with the route task's [`CHAIN_FROM_ROUTE_TASK`] keys: any slot.
+    pub every: Arc<SpecialistConfig>,
+    /// Its own task with the route task's [`TRAINED_FROM_ROUTE_TASK`] keys: a slot whose network trained on it.
+    pub trained: Arc<SpecialistConfig>,
+}
+
+/// `own` with `keys` taken from `task` (the route's task, merged; a key the task leaves out: its default).
+fn overlay(
+    own: &Arc<SpecialistConfig>,
+    task: &serde_yaml_ng::Value,
+    keys: &[&str],
+    path: &Path,
+    map: &GameMap,
+) -> Result<Arc<SpecialistConfig>, ConfigError> {
+    let mut value = own.to_json();
+    let fields = value.as_object_mut().expect("a config is an object");
+    for key in keys {
+        match task.get(key) {
+            Some(v) => {
+                let v = serde_json::to_value(v).map_err(|e| ConfigError(format!("{}: {key}: {e}", path.display())))?;
+                fields.insert((*key).to_owned(), v);
+            }
+            None => {
+                fields.remove(*key);
+            }
+        }
+    }
+    let chained =
+        SpecialistConfig::from_json(value, Some(map)).map_err(|e| ConfigError(format!("{}: {}", path.display(), e.0)))?;
+    Ok(if chained == **own { own.clone() } else { Arc::new(chained) })
+}
+
+/// [`GameData::chain_specialists`]: per route with a folder of tasks under `specialists/`, each of its families'
+/// [`ChainConfigs`].
+fn chain_specialists(
+    root: &Path,
+    map: &GameMap,
+    specialists: &IndexMap<String, Arc<SpecialistConfig>>,
+) -> Result<HashMap<String, IndexMap<String, ChainConfigs>>, ConfigError> {
+    let mut out = HashMap::new();
+    for route in map.routes.keys() {
+        let mut configs = IndexMap::new();
+        for (family, own) in specialists {
+            let path = root.join("specialists").join(route).join(format!("{family}.yaml"));
+            if !path.is_file() {
+                continue;
+            }
+            let task = task_value(&path, &mut Vec::new())?;
+            let every = overlay(own, &task, &CHAIN_FROM_ROUTE_TASK, &path, map)?;
+            let trained = overlay(own, &task, &TRAINED_FROM_ROUTE_TASK, &path, map)?;
+            configs.insert(family.clone(), ChainConfigs { every, trained });
+        }
+        if !configs.is_empty() {
+            out.insert(route.clone(), configs);
+        }
+    }
+    Ok(out)
+}
+
+/// `triforce/entry_rule.<ns>.json`: `{"doors": [{"level", "room", "facing", "inside", "planned", "others": [...],
+/// "edge_cells": [...], "chase_targets": [[x, y], ...], "chase_timers": [...]}, ...]}` (`inside`: up a stair or out of
+/// a cave, `zelda::room_entry::enters_inside`; other keys say where each value came from).
+fn parse_entry_rule(text: &str, rel: &str) -> Result<EntryRule, ConfigError> {
+    let bad = |what: &str| ConfigError(format!("{rel}: {what}"));
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|e| bad(&e.to_string()))?;
+    let byte = |v: &serde_json::Value, what: &str| -> Result<u8, ConfigError> {
+        v.as_u64().and_then(|n| u8::try_from(n).ok()).ok_or_else(|| bad(&format!("{what}: not a byte: {v}")))
+    };
+    let bytes = |v: &serde_json::Value, what: &str| -> Result<Vec<u8>, ConfigError> {
+        v.as_array().map_or(Ok(Vec::new()), |a| a.iter().map(|b| byte(b, what)).collect())
+    };
+    let mut out = Vec::new();
+    for door in value.get("doors").and_then(|d| d.as_array()).ok_or_else(|| bad("no doors list"))? {
+        let key = (
+            byte(&door["level"], "level")?,
+            byte(&door["room"], "room")?,
+            byte(&door["facing"], "facing")?,
+            door["inside"].as_bool().unwrap_or(false),
+        );
+        let rule = DoorRule {
+            planned: byte(&door["planned"], "planned")?,
+            others: bytes(&door["others"], "others")?,
+            edge_cells: bytes(&door["edge_cells"], "edge_cells")?,
+            chase_targets: door["chase_targets"]
+                .as_array()
+                .map_or(Ok(Vec::new()), |a| {
+                    a.iter()
+                        .map(|t| match bytes(t, "chase_targets")?.as_slice() {
+                            &[x, y] => Ok((x, y)),
+                            _ => Err(bad(&format!("a chase target is [x, y]: {t}"))),
+                        })
+                        .collect()
+                })?,
+            chase_timers: bytes(&door["chase_timers"], "chase_timers")?,
+        };
+        let cycles: Vec<u8> = std::iter::once(rule.planned).chain(rule.others.iter().copied()).collect();
+        if cycles.iter().any(|&c| c >= zelda::room_entry::SPAWN_CYCLE_LENGTH)
+            || rule.others.contains(&rule.planned)
+            || rule.chase_timers.iter().any(|&t| t > 7)
+        {
+            return Err(bad(&format!("not a value the game holds at {key:?}: {door}")));
+        }
+        out.push((key, rule));
+    }
+    Ok(EntryRule::new(out))
 }
 
 impl GameData {
@@ -1413,6 +1805,19 @@ impl GameData {
             }
             specialists.insert(name, Arc::new(config));
         }
+        let chain_specialists = chain_specialists(root, &map, &specialists)?;
+        let mut entry_rules = HashMap::new();
+        for ns in std::iter::once(None).chain(namespaces.iter().copied().map(Some)) {
+            let rel = namespace_file("entry_rule", ns);
+            if root.join(&rel).exists() {
+                entry_rules.insert(ns.unwrap_or("").to_owned(), Arc::new(parse_entry_rule(&read(&rel)?, &rel)?));
+            }
+        }
+        let drop_states = if root.join(DROP_STATE_FILE).exists() {
+            Some(Arc::new(crate::start_states::DropStates::parse(&read(DROP_STATE_FILE)?, DROP_STATE_FILE)?))
+        } else {
+            None
+        };
         let data = GameData {
             root: root.to_path_buf(),
             map: Arc::new(map),
@@ -1421,8 +1826,11 @@ impl GameData {
             heart_values,
             namespace_heart_values,
             specialists,
+            chain_specialists,
             states_dir: root.join(STATES_DIR),
             trajectories_dir: paths::data_dir("trajectories", &root.join("trajectories")),
+            entry_rules,
+            drop_states,
         };
         data.cross_check()?;
         Ok(Arc::new(data))
@@ -1508,10 +1916,37 @@ impl GameData {
         ))
     }
 
+    /// The config a chain of `route` plays `family` with (round 40, the fresh generation): the family's own task
+    /// (`specialists/<family>.yaml`: its items and masks, rewards, clips and budgets, every rule of play, as today's
+    /// teams were chained with) with, where the route has a task for the family (`specialists/<route>/<family>.yaml`),
+    /// that task's [`CHAIN_FROM_ROUTE_TASK`] keys (the observation switches), or with `trained` (a slot whose network
+    /// trained on the route's task) its [`TRAINED_FROM_ROUTE_TASK`] keys: the inputs and every rule the chain applies.
+    pub fn chain_specialist(
+        &self,
+        family: &str,
+        route: &str,
+        trained: bool,
+    ) -> Result<Arc<SpecialistConfig>, ConfigError> {
+        match self.chain_specialists.get(route).and_then(|configs| configs.get(family)) {
+            Some(configs) => {
+                let config = if trained { &configs.trained } else { &configs.every };
+                self.check_config(config)?;
+                Ok(config.clone())
+            }
+            None => self.specialist(family),
+        }
+    }
+
     /// Hearts chain runs entered `location` with on the routes of state namespace `ns` (None: bare names; empty
     /// when unknown).
     pub fn chain_profile(&self, ns: Option<&str>, location: MapLocation) -> Option<&[f64]> {
         self.chain_hp.get(&chain_key(ns, location)).map(Vec::as_slice)
+    }
+
+    /// The reset rule of starts in namespace `ns` (None: bare names; None when the namespace has no `entry_rule`
+    /// file: its starts keep the uniform spawn draw).
+    pub fn entry_rule(&self, ns: Option<&str>) -> Option<Arc<EntryRule>> {
+        self.entry_rules.get(ns.unwrap_or("")).cloned()
     }
 
     /// The route a start state in namespace `ns` plays for `config` (phase X): the family's `route:` when its states
@@ -1710,7 +2145,8 @@ mod tests {
     #[test]
     fn room_kills_parse_and_reject_bad_rooms() {
         let c = minimal("ram_randomization: {room_kills: {'(5, 0x05)': [1, 5]}, room_kills_share: 0.5}\n").unwrap();
-        assert_eq!(c.ram_randomization.staged_rooms(), [((5, 0x05), (1, 5))]);
+        assert_eq!(c.ram_randomization.staged_rooms(None), [((5, 0x05), (1, 5))]);
+        assert_eq!(c.ram_randomization.staged_rooms(Some("E")), [((5, 0x05), (1, 5))], "a key without a side: every entry");
         for (bad, why) in [
             ("{room_kills: {'(0, 0x77)': [1, 2]}}", "dungeon rooms"),
             ("{room_kills: {'(5, 0x05)': [3, 2]}}", "0 <= lo <= hi <= 14"),
@@ -1728,12 +2164,75 @@ mod tests {
     #[test]
     fn room_bombs_parse_and_reject_bad_ranges() {
         let c = minimal("ram_randomization: {room_bombs: {'(3, 0x5b)': [8, 8]}, room_bombs_share: 0.5}\n").unwrap();
-        assert_eq!(c.ram_randomization.room_bombs_at(MapLocation::new(3, 0x5b, false)), Some((8, 8)));
-        assert_eq!(c.ram_randomization.room_bombs_at(MapLocation::new(3, 0x5c, false)), None);
+        assert_eq!(c.ram_randomization.room_bombs_at(MapLocation::new(3, 0x5b, false), None), Some((8, 8)));
+        assert_eq!(c.ram_randomization.room_bombs_at(MapLocation::new(3, 0x5b, false), Some("W")), Some((8, 8)));
+        assert_eq!(c.ram_randomization.room_bombs_at(MapLocation::new(3, 0x5c, false), None), None);
         for (bad, why) in [
             ("{room_bombs: {'(3, 0x5b)': [3, 2]}}", "0 <= lo <= hi <= 255"),
             ("{room_bombs: {'3:0x5b': [8, 8]}}", "Bad room"),
             ("{room_bombs_share: 2}", "probability"),
+        ] {
+            let e = minimal(&format!("ram_randomization: {bad}\n")).unwrap_err().0;
+            assert!(e.contains(why), "{bad}: {e}");
+        }
+    }
+
+    /// `demos` (round 40): file names relative to the demos data folder, a weight above 0, and optionally one group
+    /// name per file; absent by default, and no `groups` key in the serialized task without one.
+    #[test]
+    fn demos_parse_and_reject_bad_entries() {
+        assert_eq!(minimal("").unwrap().demos, None);
+        let c = minimal("demos: {files: [r40-d3-69-line.npz, sub/b.npz], coeff: 0.05}\n").unwrap();
+        let demos = c.demos.unwrap();
+        assert_eq!(demos.files, ["r40-d3-69-line.npz", "sub/b.npz"]);
+        assert_eq!(demos.coeff, 0.05);
+        assert_eq!(demos.groups, None);
+        assert!(!serde_json::to_string(&demos).unwrap().contains("groups"));
+        let c = minimal("demos: {files: [a.npz, b.npz, c.npz], coeff: 0.05, groups: [x, y, y]}\n").unwrap();
+        assert_eq!(c.demos.unwrap().groups.unwrap(), ["x", "y", "y"]);
+        for (bad, why) in [
+            ("{files: [], coeff: 0.05}", "at least one"),
+            ("{files: [/tmp/a.npz], coeff: 0.05}", "relative"),
+            ("{files: [../a.npz], coeff: 0.05}", "relative"),
+            ("{files: [a.npz], coeff: 0}", "above 0"),
+            ("{files: [a.npz], coeff: .nan}", "above 0"),
+            ("{files: [a.npz]}", "coeff"),
+            ("{files: [a.npz], coeff: 0.1, weight: 2}", "unknown field"),
+            ("{files: [a.npz, b.npz], coeff: 0.1, groups: [x]}", "one a file"),
+            ("{files: [a.npz], coeff: 0.1, groups: ['']}", "empty"),
+        ] {
+            let e = minimal(&format!("demos: {bad}\n")).unwrap_err().0;
+            assert!(e.contains(why), "{bad}: {e}");
+        }
+    }
+
+    /// Round 40: a room key may name the side its starts enter by ('(3, 0x5b, S)': the first pass, '(3, 0x5b, W)' the
+    /// last); `room_kills`, `room_bombs`, `room_bomb_counts` and `room_kill_cycle` read it, a key naming the side
+    /// before one naming the room alone.
+    #[test]
+    fn room_keys_name_a_side() {
+        assert_eq!(parse_room_key("(3, 0x5b, S)").unwrap(), (MapLocation::new(3, 0x5b, false), Some("S")));
+        assert_eq!(parse_room_key("(3, 0x5b)").unwrap(), (MapLocation::new(3, 0x5b, false), None));
+        assert_eq!(parse_room_key("(0, 0x77, cave)").unwrap(), (MapLocation::new(0, 0x77, true), None));
+        assert!(parse_room_key("(3, 0x5b, s)").is_err() && parse_room_key("(3, 0x5b, NE)").is_err());
+        let text = "ram_randomization: {room_kills: {'(3, 0x5b, W)': [2, 3], '(5, 0x05)': [1, 5]}, \
+                    room_bombs: {'(3, 0x5b, W)': [8, 8], '(3, 0x5b)': [0, 1]}, \
+                    room_bomb_counts: {'(3, 0x59, N)': [4, 8]}, room_kill_cycle: {'(3, 0x5b, S)': [0, 1]}}\n";
+        let r = minimal(text).unwrap().ram_randomization;
+        let (r5b, r59) = (MapLocation::new(3, 0x5b, false), MapLocation::new(3, 0x59, false));
+        assert_eq!(r.staged_rooms(Some("W")), [((3, 0x5b), (2, 3)), ((5, 0x05), (1, 5))]);
+        assert_eq!(r.staged_rooms(Some("S")), [((5, 0x05), (1, 5))], "the first pass stays full");
+        assert_eq!((r.room_bombs_at(r5b, Some("W")), r.room_bombs_at(r5b, Some("S"))), (Some((8, 8)), Some((0, 1))));
+        assert_eq!(r.room_bomb_counts_at(r59, Some("N")), Some(&[4, 8][..]));
+        assert_eq!((r.room_bomb_counts_at(r59, Some("S")), r.room_bomb_counts_at(r59, None)), (None, None));
+        assert_eq!(r.room_kill_cycle_at(r5b, Some("S")), Some(&[0, 1][..]));
+        assert_eq!(r.room_kill_cycle_at(r5b, Some("W")), None);
+        for (bad, why) in [
+            ("{room_bomb_counts: {'(3, 0x59, N)': []}}", "non-empty"),
+            ("{room_bomb_counts: {'(3, 0x59, N)': [4, 256]}}", "0-255"),
+            ("{room_kill_cycle: {'(3, 0x5b, S)': [10]}}", "0-9"),
+            ("{room_kill_cycle: {'(3, 0x5b, X)': [0]}}", "Bad room"),
+            ("{room_kills: {'(0, 0x77, S)': [1, 2]}}", "dungeon rooms"),
         ] {
             let e = minimal(&format!("ram_randomization: {bad}\n")).unwrap_err().0;
             assert!(e.contains(why), "{bad}: {e}");
@@ -1792,6 +2291,14 @@ mod tests {
             "reward: {boss_ate_bomb_penalty: .nan}",
             "reward: {aimless_penalty: -0.001}",
             "reward: {aimless_penalty: .nan}",
+            "reward: {chase_penalty: -0.001}",
+            "reward: {chase_penalty: .nan}",
+            "reward: {exposed_attack_penalty: -0.1}",
+            "reward: {exposed_attack_penalty: .nan}",
+            "reward: {block_own_decay: 2}",
+            "obs: {shooter: maybe}",
+            "reward: {bomb_catch_min: -1}",
+            "items: {bomb_catch: 256}",
             "reward: {sword_blocked_penalty: -0.25}",
             "reward: {sword_blocked_penalty: .nan}",
             "reward: {beam_kill_reward: -0.5}",
@@ -1820,6 +2327,10 @@ mod tests {
             "endings: {max-steps: hard-failure, no-damage: hard-failure, no-room-progress: soft-failure}",
             "reward: {sword_blocked_penalty: 0}",
             "reward: {aimless_penalty: 0.001}",
+            "reward: {chase_penalty: 0.002, bomb_catch_min: 2}",
+            "reward: {exposed_attack_penalty: 0.1, block_reward: 1.5, block_own_decay: true}",
+            "obs: {shooter: true}",
+            "items: {bombs: free, bomb_catch: 2}",
         ] {
             assert!(minimal(ok).is_ok(), "{ok} should load: {:?}", minimal(ok).err());
         }

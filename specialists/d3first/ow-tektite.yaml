@@ -2,6 +2,7 @@
 # rebuilt (the yaml it trained on lived in its round's worktree, gone): the family's yaml with state_routes
 # [d3first] and the run's own terms as its run.json and docs/experiments/round32.md ("Arm") record them: harvested
 # handoffs at 0.25, no chain_hp. The lab reads this file for the key f"{family}@d3first" (lab.collect.task_yaml).
+extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
 name: ow-tektite
 rooms:
 - (0, 0x1a)
@@ -13,11 +14,13 @@ rooms:
 - (0, 0x0d)
 - (0, 0x0c)
 - (0, 0x0c, cave)
-start_states:
+start_states:                             # round 45 (the lead, Nov 26): every walked Tektite door a seed (0x1e, 0x0d)
 - 0_2c*_[0-9]
 - 0_74*_[0-9]
 - 0_76*_[0-9]
 - 0_0c*_[0-9]
+- 0_1e*_[0-9]
+- 0_0d*_[0-9]
 success:
 - exit-correct
 - enter-room:3:0x7c
@@ -37,12 +40,9 @@ ram_randomization:
   - 0
   - 8
   bombs_share: 0.5
-  help_count:
-  - 0
-  - 9
 items:
   bombs: required
-clips: true
+clips: {enabled: true, off_share: 0}     # 2.0.1.0 trains clips on only (the owner, Nov 18 and Nov 24)
 one_room: true
 max_steps: 600
 warm_start: null
@@ -56,6 +56,9 @@ notes: 'Tektite rooms (the owner, Nov 8: their jump patterns are their own). 0x1
   Red Tektites, a Zora) W→E and E→W; on the mountain''s clip way 0x0d S→W and 0x0c from E W by its wrap exit (CLIP E on
   Y $65-$AD) onto the mountain top; on its plain way 0x2c from E (`0_2ce_v2`) N, its wall open since the heart cave (no
   cheated bomb, BOMB only for the 10th kill). No curriculum: each crossing is a walk or a single CLIP from the arrival.'
+curriculum:
+  untracked:                              # round 40 (the lead, Nov 24): no curriculum for 0x76; its explored tracks
+  - d3first_0_76e_[0-9]                   # walk across and kill (round40.md "Tracks"); the wrap is two actions the
+                                          # objective's targets carry
 state_routes:
 - d3first
-harvested_fraction: 0.25

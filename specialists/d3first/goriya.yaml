@@ -2,6 +2,7 @@
 # rebuilt (the yaml it trained on lived in its round's worktree, gone): the family's yaml with state_routes
 # [d3first] and the run's own terms as its run.json and docs/experiments/round32.md ("Arm") record them: harvested
 # handoffs at 0.25, no chain_hp. The lab reads this file for the key f"{family}@d3first" (lab.collect.task_yaml).
+extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
 name: goriya
 rooms:
 - (1, 0x44)
@@ -47,6 +48,14 @@ reward:
   heart_value:
     exit: true
     potential: 20
+  # Round 40, "The Goriya teacher" (the owner, Nov 26: "Yes to all four"; round40.md): a parried boomerang pays what
+  # its hit would cost (1 heart: penalty-lost-health 0.5, penalty-lost-beams 0.25 at full hearts): 0.5 x 1.5 = 0.75, on
+  # the room's own count of blocks (on the combat count, a block after 7x1b's first dozen hits paid 1/16 or less) ...
+  block_reward: 1.5
+  block_own_decay: true
+  # ... and an attack that drops the shield with a shot near and no monster near or aimed at costs
+  # (zelda::exposed; measured on the overworld recordings before it was switched on, round40.md).
+  exposed_attack_penalty: 0.1
 obs:
   objective: true
   target: true
@@ -59,9 +68,6 @@ ram_randomization:
   - 0
   - 8
   bombs_share: 0.5
-  help_count:
-  - 0
-  - 9
   room_kills:
     (7, 0x49):
     - 1
@@ -80,10 +86,7 @@ clips:
   enabled: true
   off_share: 0
 curriculum:
-  enabled: true
-  untracked:                              # round 40: the seed states that train without a track (triforce.inputs)
-  - d3first_7_49s_[0-9]
-harvested_fraction: 0.25
+  enabled: true                           # round 45: every walked door tracked (7x49 by a staged-kill track, Tracks45)
 one_room: true
 max_steps: 2000
 warm_start: null

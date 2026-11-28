@@ -28,8 +28,9 @@ use pyo3::prelude::*;
 /// `waypoint`, `retreat`, `treasure`: None to take the room's treasure, `skip`, `refuse`, `clear` or `if_bombs_below: N`,
 /// `bomb_reserve`: the step's routes.yaml `bomb_reserve` or None, `way`: 'clips' or 'plain' for a step of one way of
 /// a `stretch:` (None: both ways'), `stretch`: its name, `visit`: the route's visit to the room from that side,
-/// `zelda::game_map::route_visits`, which a later visit's state names spell). Both ways' steps are listed, numbered
-/// in file order.
+/// `zelda::game_map::route_visits`, which a later visit's state names spell, `carriers`: the step's `carriers:`,
+/// `goals`: what the step expects of a visit, `zelda::goals::step_goals`'s names). Both ways' steps are listed,
+/// numbered in file order.
 #[pyfunction]
 #[pyo3(signature = (route=zelda::game_map::DEFAULT_ROUTE))]
 fn route_steps<'py>(
@@ -44,10 +45,15 @@ fn route_steps<'py>(
         ))
     })?;
     let visits = &data.map.visits[route];
+    let map = data.map.route_map(route);
     steps
         .iter()
         .enumerate()
-        .map(|(i, s)| step_dict(py, route, i, s, visits[i]))
+        .map(|(i, s)| {
+            let d = step_dict(py, route, i, s, visits[i])?;
+            d.set_item("goals", zelda::goals::step_goals(&map, route, i).names())?;
+            Ok(d)
+        })
         .collect()
 }
 
@@ -79,6 +85,15 @@ fn step_dict<'py>(
     d.set_item("rupee_reserve", s.rupee_reserve)?;
     d.set_item("banked_kills", s.banked_kills)?;
     d.set_item("sword", s.sword)?;
+    d.set_item("carriers", s.carriers)?;
+    d.set_item("carrier_fight", s.carrier_fight)?;
+    // Round 44: `clear:` as written: True, False, a kill count, or None (a route without it).
+    match s.clear {
+        Some(zelda::game_map::StepClear::All) => d.set_item("clear", true)?,
+        Some(zelda::game_map::StepClear::None) => d.set_item("clear", false)?,
+        Some(zelda::game_map::StepClear::Kills(k)) => d.set_item("clear", k)?,
+        None => d.set_item("clear", py.None())?,
+    }
     d.set_item("way", s.way.map(|w| w.name()))?;
     d.set_item("stretch", s.stretch.as_deref())?;
     d.set_item("visit", visit)?;
@@ -299,6 +314,19 @@ fn paths(py: Python<'_>) -> PyResult<Bound<'_, pyo3::types::PyDict>> {
     Ok(d)
 }
 
+/// Whether the start state `name` (a name or path, harvested `..._h<seed>_<n>` alike), whose machine holds `state`, is
+/// a state `route` can be in (`zelda::objectives::start_on_route`, round 42: Link's triforce pieces and items the
+/// route's on entering a step of the room the name spells; the test a training reset applies to a harvested start).
+/// False for a name that isn't an entry state's.
+#[pyfunction]
+fn start_on_route(py: Python<'_>, route: &str, name: &str, state: &game::PyGameState) -> PyResult<bool> {
+    let data = context::data(py, None)?;
+    let data = known_route(&data, route)?;
+    Ok(env::start_states::StateName::parse(name).is_some_and(|n| {
+        zelda::objectives::start_on_route(&data.map, n.location, n.entry, n.visit, route, &state.view)
+    }))
+}
+
 #[pymodule]
 mod _native {
     use super::*;
@@ -307,7 +335,7 @@ mod _native {
     #[pymodule_export]
     use super::{
         families, game_rooms, own_models_until, paths, route_alternates, route_namespace, route_state, route_steps,
-        route_stretches, routes, specialist_for, state_name, state_namespace, step_policy,
+        route_stretches, routes, specialist_for, start_on_route, state_name, state_namespace, step_policy,
     };
     #[pymodule_export]
     use crate::config::PySpecialistConfig;
@@ -328,8 +356,9 @@ mod _native {
     use crate::emu::PyLiveGame;
     #[pymodule_export]
     use crate::game::{
-        PyChange, PyGame, PyGameState, PySnapshot, danger_blocks, hearts_encoding, observe, power_on_idle_states,
-        power_on_name, lane_probe, threat_blocks,
+        PyChange, PyGame, PyGameState, PySnapshot, chase_blocks, chase_probe, danger_blocks, exposed_probe,
+        hearts_encoding, observe, power_on_delay, power_on_idle_states, power_on_name, lane_probe, shooter_blocks,
+        shooter_probe, threat_blocks,
     };
     #[pymodule_export]
     use crate::policy::{PyPolicy, act_mode, act_probabilities, keyed_noise};
@@ -347,6 +376,8 @@ mod _native {
         m.add("VERSION", include_str!("../../../VERSION").trim())?;
         m.add("REPLAY_VERSION", ::replay::REPLAY_VERSION)?;
         m.add("MAX_POWER_ON_DELAY", zelda::power_on::MAX_DELAY)?;
+        m.add("POWER_ON_FRAME_RULE", zelda::power_on::FRAME_RULE)?;
+        m.add("MIN_HARVESTED_ENTRY", env::start_states::MIN_HARVESTED_ENTRY)?;
         m.add("POWER_ON_IDLE_STEP", zelda::power_on::IDLE_STEP)?;
         m.add("OBS_SCHEMA_VERSION", obs::OBS_SCHEMA_VERSION)?;
         m.add("OLDEST_OBS_SCHEMA", obs::OLDEST_OBS_SCHEMA)?;
@@ -389,6 +420,18 @@ mod _native {
         m.add(
             "ENTITY_THREAT_FEATURES",
             pyo3::types::PyTuple::new(py, &names.entity_threat)?,
+        )?;
+        m.add(
+            "CHASE_FEATURES",
+            pyo3::types::PyTuple::new(py, &names.chase)?,
+        )?;
+        m.add(
+            "ENTITY_CHASE_FEATURES",
+            pyo3::types::PyTuple::new(py, &names.entity_chase)?,
+        )?;
+        m.add(
+            "ENTITY_SHOOTER_FEATURES",
+            pyo3::types::PyTuple::new(py, &names.entity_shooter)?,
         )?;
         m.add(
             "HISTORY_FEATURES",

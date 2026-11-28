@@ -835,7 +835,10 @@ impl Walk {
                 self.line_up(spot, under_stone);
             }
             // A key door the objective leaves through: within a tile of its mouth Link is lined up (walker aid) and
-            // walks into it, which spends the key.
+            // walks into it, which spends the key. Round 40 (as in d6.rs): any dungeon doorway the objective leaves by
+            // (`Dir`) gets the same aid: without the closing frame of no buttons a turn off the grid carries Link on to
+            // the next grid point of the way he walked (9:0x42's N door after the Triforce of Power: N on X $70), so
+            // the walk's 8-frame MOVEs never stop on X $78.
             let key_door = CARDINALS.into_iter().find_map(|d| {
                 let (mx, my) = match d {
                     Direction::N => (0x78, 0x5D),
@@ -845,8 +848,12 @@ impl Walk {
                 };
                 let mouth = zelda::Position::new(mx, my).tile();
                 let near = (mouth.0 - here.0).abs() <= 1 && (mouth.1 - here.1).abs() <= 1;
-                let wanted = objective.targets.contains(&Target::Dir(d)) && state.is_door_locked(d);
-                (state.mode() == 5 && state.keys() > 0 && wanted && near).then_some((d, (mx, my)))
+                let wanted = objective.targets.contains(&Target::Dir(d));
+                let key = state.is_door_locked(d);
+                let p = state.link.position;
+                let off_line = if matches!(d, Direction::N | Direction::S) { p.x != mx } else { p.y != my };
+                let aid = if key { state.keys() > 0 } else { state.level() > 0 && off_line };
+                (state.mode() == 5 && aid && wanted && near).then_some((d, (mx, my)))
             });
             let action = if let Some((d, mouth)) = key_door {
                 self.line_up(mouth, matches!(d, Direction::N | Direction::S));
@@ -981,10 +988,12 @@ fn the_d9_route_is_walked_the_plain_way_from_the_d8_triforce_to_the_end_of_the_g
         assert!(k.candles.is_empty(), "no CANDLE once the stairs show");
     }
     assert_eq!(tree.last().unwrap().hearts, 14.0);
-    // Its cave (step 298, `waypoint: heart`): the right ware is the target; 15 containers, and (Link was full) 15
+    // Its cave (step 298, `waypoint: heart`): the right ware is the target (round 40: the tiles Link takes it from,
+    // X $98 exactly, Y within 5 of $98: rows 11 and 12 of its column); 15 containers, and (Link was full) 15
     // hearts; then out S.
     let cave = at(t, MapLocation::new(0, 0x47, true), 298);
-    assert_eq!((cave[0].kind, &cave[0].targets), (ObjectiveKind::Treasure, &[Target::Tile((19, 11))].into()));
+    let ware: BTreeSet<Target> = [Target::Tile((19, 11)), Target::Tile((19, 12))].into();
+    assert_eq!((cave[0].kind, &cave[0].targets), (ObjectiveKind::Treasure, &ware));
     assert_eq!((cave.last().unwrap().max_hearts, cave.last().unwrap().hearts), (15, 15.0));
     assert_eq!(cave.last().unwrap().kind, ObjectiveKind::Move);
 

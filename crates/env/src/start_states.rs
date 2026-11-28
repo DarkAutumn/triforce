@@ -1,13 +1,18 @@
 //! Start states for specialist episodes.
 //!
 //! - Seed states: the config's savestate globs; the room is verified from RAM after loading.
-//! - [`ProbabilisticSelector`]: round-robin from a random offset until every state has a result, then sampling
-//!   by each state's decayed mean badness (recency decay 0.9, failures ×2, damage ×1.5) over a 15% uniform floor.
+//! - [`ProbabilisticSelector`]: every state once in a random order (never the file names' order) until every state has
+//!   a result, then sampling by each state's decayed mean badness (recency decay 0.9, failures ×2, damage ×1.5) over a
+//!   15% uniform floor.
 //! - [`StartWeights`]: a training pool's shared seed-state weights (prioritized level replay); while set, seed draws
 //!   follow them instead of the selector's own weights.
 //! - Harvested states (`<harvested dir>/*.state` of the family's start-state namespaces, `state_routes:`) mix with
-//!   seed states at `harvested_fraction`.
-//! - [`ram_randomization_values`]: reset-time hp/bombs/keys; [`apply_room_bombs`]: a listed room's own bombs.
+//!   seed states at `harvested_fraction`, stratified by room entry (round 42): a harvested draw picks one of the
+//!   harvested room entries alike, then a state of it by the entry's own selector, so a room's share does not depend
+//!   on how many files were harvested for it.
+//! - [`ram_randomization_values`]: reset-time hp/bombs/keys; [`apply_room_values`]: a listed room's own bombs and
+//!   drop cycle, by the side the start enters from; [`apply_drop_state`]: the forced-drop counters real play holds at
+//!   a door and the drop cycle (`drop_state: real`, round 43).
 //!
 //! States are opaque here: a [`StateStore`] turns names into emulator states and writes captures.  Python's
 //! `random` streams are not reproduced; every draw comes from the caller's RNG.
@@ -16,7 +21,7 @@ use crate::config::{SpecialistConfig, format_room, glob};
 use crate::error::EnvError;
 use parking_lot::RwLock;
 use rand::{Rng, RngExt};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use zelda::objectives::route_entry;
@@ -31,6 +36,10 @@ pub const HARVEST_RESCAN_RESETS: u64 = 64;
 /// Rooms with fewer chain visits keep the `hp` draw; a config with `chain_hp` and no room this well profiled is
 /// refused (`GameData::check_chain_hp`).
 pub const MIN_CHAIN_SAMPLES: usize = 5;
+/// A harvested room entry with fewer states is not drawn while the pool has one with at least this many (round 42):
+/// every entry gets an equal share of the harvested resets, so five recovery states of 3:0x5b from N would take 3% of
+/// Darknut's resets. (A pool whose every entry is this small draws them all: nothing larger to protect.)
+pub const MIN_HARVESTED_ENTRY: usize = 20;
 
 /// Loads named or path savestates and writes captured ones.  Names are bare state names (`'1_44w_0'`, `'start'`)
 /// or paths; the store owns the file format.  The provided methods are what recording (`crates/replay`) and
@@ -89,17 +98,21 @@ struct StateResults {
     mass: f64,
     last: u64,
     seen: bool,
+    /// Drawn at least once (the warm-up draws each state once before any again).
+    drawn: bool,
 }
 
 /// Picks start states, favouring states that recently failed or lost health.
 ///
-/// - Warm-up: round-robin over the states, from an offset drawn from the caller's RNG on the first draw (so envs
-///   don't move in lockstep), until every state has a recorded result.
+/// - Warm-up: each state once, in a random order drawn from the caller's RNG (round 42: the order of the file names put
+///   a harvested room's whole block of files before the next room's, so an env spent most of a run in one room), until
+///   every state has a recorded result; a state drawn and still without a result leaves the warm-up's draws to the
+///   weighted ones below.
 /// - Then each state's weight is its decayed mean badness Σ(decay·term) / Σ(decay) over its own results (term: 1 for a
 ///   success, [`FAILURE_WEIGHT`] for a failure, × [`DAMAGE_WEIGHT`] when health was lost; decay [`DECAY_FACTOR`] per
 ///   result recorded since, for any state), and a draw picks a state with probability
-///   `UNIFORM_FLOOR / N + (1 - UNIFORM_FLOOR) · weight / Σ weights`.  A rate, not a count: drawing a state often
-///   doesn't raise its weight.
+///   `UNIFORM_FLOOR / N + (1 - UNIFORM_FLOOR) · weight / Σ weights` (uniform while no state has a result).  A rate,
+///   not a count: drawing a state often doesn't raise its weight.
 #[derive(Clone, Debug)]
 pub struct ProbabilisticSelector {
     states: Vec<String>,
@@ -107,8 +120,8 @@ pub struct ProbabilisticSelector {
     results: Vec<StateResults>,
     unseen: usize,
     clock: u64,
-    /// The next round-robin index; None until the first draw picks the offset.
-    next_round_robin: Option<usize>,
+    /// The states never drawn (the warm-up draws among them).
+    undrawn: Vec<usize>,
     /// The draw probabilities (reused across draws).
     drawn: Vec<f64>,
 }
@@ -126,7 +139,7 @@ impl ProbabilisticSelector {
             results: Vec::new(),
             unseen: 0,
             clock: 0,
-            next_round_robin: None,
+            undrawn: Vec::new(),
             drawn: Vec::new(),
         };
         selector.set_states(states);
@@ -155,20 +168,22 @@ impl ProbabilisticSelector {
             .map(|s| old.get(s).copied().unwrap_or_default())
             .collect();
         self.unseen = self.results.iter().filter(|r| !r.seen).count();
+        self.undrawn = (0..states.len()).filter(|&i| !self.results[i].drawn).collect();
         self.states = states;
     }
 
     /// The next start state.
     pub fn next<R: Rng + ?Sized>(&mut self, rng: &mut R) -> String {
         let n = self.states.len();
-        if self.unseen > 0 {
-            let i = *self
-                .next_round_robin
-                .get_or_insert_with(|| rng.random_range(0..n));
-            self.next_round_robin = Some(i + 1);
-            return self.states[i % n].clone();
+        if self.unseen > 0 && !self.undrawn.is_empty() {
+            let i = self.undrawn.swap_remove(rng.random_range(0..self.undrawn.len()));
+            self.results[i].drawn = true;
+            return self.states[i].clone();
         }
         let total: f64 = self.results.iter().map(StateResults::weight).sum();
+        if total <= 0.0 {
+            return self.states[rng.random_range(0..n)].clone();
+        }
         let floor = UNIFORM_FLOOR / n as f64;
         self.drawn.clear();
         self.drawn.extend(
@@ -248,7 +263,25 @@ impl StartWeights {
     }
 }
 
+/// A start state's room entry: its namespace, room, entry side and visit ([`StateName`]); None for a name that isn't
+/// an entry state's. Harvested states are grouped by it.
+type EntryKey = Option<(Option<String>, u8, u8, bool, &'static str, u32)>;
+
+fn entry_key(name: &str) -> EntryKey {
+    let named = StateName::parse(name)?;
+    let at = named.location;
+    Some((zelda::game_map::state_namespace(name).map(str::to_owned), at.level, at.value, at.in_cave, named.entry, named.visit))
+}
+
 /// Seed + harvested start states for one specialist.
+///
+/// With probability `harvested_fraction` (always without seed states) a reset starts from a harvested state: one of
+/// the harvested room entries (namespace, room, side, visit) alike, then a state of that entry by its own selector
+/// (badness within the entry). Else a seed state (the seed selector, or the shared weights while set). Round 42: one
+/// selector over every harvested file gave each room a share by its number of files (Darknut's 1,792 files of 3x5b's
+/// first pass against 150 of the Olive Garden's), and its warm-up walked them in file-name order. So every harvested
+/// entry gets `harvested_fraction / entries` of the resets, entries a seed state lacks included (8:0x3c's Gleeok,
+/// harvested only).
 #[derive(Clone, Debug)]
 pub struct StartStatePool {
     harvested_dir: PathBuf,
@@ -256,7 +289,8 @@ pub struct StartStatePool {
     namespaces: Vec<Option<String>>,
     harvested_fraction: f64,
     pub seed: Option<ProbabilisticSelector>,
-    pub harvested: Option<ProbabilisticSelector>,
+    /// The harvested states by room entry, each entry its own selector.
+    pub harvested: BTreeMap<EntryKey, ProbabilisticSelector>,
     /// Shared seed-state weights (training pools); None or unset = the seed selector's own weights.
     pub weights: Option<StartWeights>,
     /// The seed draw's weights under `weights` (reused across resets).
@@ -283,7 +317,7 @@ impl StartStatePool {
             } else {
                 Some(ProbabilisticSelector::new(seeds)?)
             },
-            harvested: None,
+            harvested: BTreeMap::new(),
             weights: None,
             drawn: Vec::new(),
             resets: 0,
@@ -336,9 +370,21 @@ impl StartStatePool {
                 if self.seed.is_none() { ", no seed states" } else { "" }
             )));
         }
-        match &mut self.harvested {
-            None => self.harvested = Some(ProbabilisticSelector::new(paths).expect("non-empty")),
-            Some(h) => h.set_states(paths),
+        let mut groups: BTreeMap<EntryKey, Vec<String>> = BTreeMap::new();
+        for path in paths {
+            groups.entry(entry_key(&path)).or_default().push(path);
+        }
+        if groups.values().any(|g| g.len() >= MIN_HARVESTED_ENTRY) {
+            groups.retain(|_, g| g.len() >= MIN_HARVESTED_ENTRY);
+        }
+        self.harvested.retain(|key, _| groups.contains_key(key));
+        for (key, paths) in groups {
+            match self.harvested.get_mut(&key) {
+                Some(h) => h.set_states(paths),
+                None => {
+                    self.harvested.insert(key, ProbabilisticSelector::new(paths).expect("non-empty"));
+                }
+            }
         }
         Ok(())
     }
@@ -350,17 +396,10 @@ impl StartStatePool {
         if self.draws_harvested() && self.resets.is_multiple_of(HARVEST_RESCAN_RESETS) {
             self.scan_harvested()?;
         }
-        if let Some(h) = &mut self.harvested
-            && (self.seed.is_none() || rng.random::<f64>() < self.harvested_fraction)
-        {
-            let path = h.next(rng);
-            if Path::new(&path).exists() {
-                return Ok(path);
-            }
-            return Err(EnvError::StartState(format!(
-                "harvested start state {path} was removed while this pool draws from {}",
-                self.harvested_dir.display()
-            )));
+        if !self.harvested.is_empty() && (self.seed.is_none() || rng.random::<f64>() < self.harvested_fraction) {
+            let entry = rng.random_range(0..self.harvested.len());
+            let path = self.harvested.values_mut().nth(entry).expect("an entry").next(rng);
+            return self.existing(path);
         }
         let seed = self.seed.as_mut().expect("seed states");
         if let Some(weights) = &self.weights
@@ -371,10 +410,24 @@ impl StartStatePool {
         Ok(seed.next(rng))
     }
 
+    /// `path`, a harvested state just drawn, while its file is there.
+    fn existing(&self, path: String) -> Result<String, EnvError> {
+        if Path::new(&path).exists() {
+            return Ok(path);
+        }
+        Err(EnvError::StartState(format!(
+            "harvested start state {path} was removed while this pool draws from {}",
+            self.harvested_dir.display()
+        )))
+    }
+
     /// Feeds an episode result back to whichever selector owns the state.
     pub fn record(&mut self, state: &str, success: bool, health_lost: bool) {
-        for selector in [&mut self.seed, &mut self.harvested].into_iter().flatten() {
-            selector.record(state, success, health_lost);
+        if let Some(seed) = &mut self.seed {
+            seed.record(state, success, health_lost);
+        }
+        if let Some(h) = self.harvested.get_mut(&entry_key(state)) {
+            h.record(state, success, health_lost);
         }
     }
 
@@ -560,29 +613,189 @@ pub fn ram_randomization_values<R: Rng + ?Sized>(
     if let Some((lo, hi)) = spec.keys {
         values.push((Var::Keys, rng.random_range(lo..=hi) as u8));
     }
-    if let Some((lo, hi)) = spec.help_count {
-        // A damage-free streak of `n` kills: the forced-drop count, no drop armed yet, the kill count with it.
-        let n = rng.random_range(lo..=hi) as u8;
-        values.extend([(Var::HelpDropCount, n), (Var::HelpDropValue, 0), (Var::KillStreak, n)]);
-    }
+    values.extend(help_count_values(spec, rng));
     values
 }
 
-/// `room_bombs` (round 39): a reset into a listed room `at` draws its bombs from the room's range, with probability
-/// `room_bombs_share`, in place of `bombs`' draw among `values`. A room not listed draws nothing (the random stream
-/// stays the family's).
-pub fn apply_room_bombs<R: Rng + ?Sized>(
+/// The `help_count` draw (a damage-free streak of `n` kills: the forced-drop count, no drop armed yet, the kill count
+/// with it), or nothing without one.
+pub fn help_count_values<R: Rng + ?Sized>(spec: &crate::config::RamRandomization, rng: &mut R) -> Vec<(Var, u8)> {
+    let Some((lo, hi)) = spec.help_count else { return Vec::new() };
+    let n = rng.random_range(lo..=hi) as u8;
+    vec![(Var::HelpDropCount, n), (Var::HelpDropValue, 0), (Var::KillStreak, n)]
+}
+
+/// A listed room's own values at a reset into `at`, entered from `entry` (the start state's route entry; a key naming
+/// a side applies only to it, `config::parse_room_key`), in place of the family-wide draws among `values`:
+/// - `room_bombs` (round 39): the bombs from the room's range, with probability `room_bombs_share`;
+/// - `room_bomb_counts` (round 40): the bombs, one of the room's listed counts (3:0x59 from N: 4 or 8);
+/// - `room_kill_cycle` (round 40): the game's drop cycle (`$52A`, asm:Drop_SetUpItem), one of the listed values
+///   (3:0x5b from S: 0, the first Darknut's death drops bombs 41% of the time, or 1, it drops none).
+///
+/// A room not listed draws nothing (the random stream stays the family's). The values are statements of how the route
+/// arrives, so they hold for a harvested start of the entry too ([`harvested_room_values`]).
+pub fn apply_room_values<R: Rng + ?Sized>(
     spec: &crate::config::RamRandomization,
     at: MapLocation,
+    entry: Option<&str>,
     rng: &mut R,
     values: &mut Vec<(Var, u8)>,
 ) {
-    let Some((lo, hi)) = spec.room_bombs_at(at) else { return };
-    if spec.room_bombs_share.is_some_and(|p| rng.random::<f64>() >= p) {
+    let mut set = |var: Var, value: i64| {
+        values.retain(|(v, _)| *v != var);
+        values.push((var, value as u8));
+    };
+    if let Some((lo, hi)) = spec.room_bombs_at(at, entry)
+        && spec.room_bombs_share.is_none_or(|p| rng.random::<f64>() < p)
+    {
+        set(Var::Bombs, rng.random_range(lo..=hi));
+    }
+    if let Some(counts) = spec.room_bomb_counts_at(at, entry) {
+        set(Var::Bombs, counts[rng.random_range(0..counts.len())]);
+    }
+    if let Some(cycles) = spec.room_kill_cycle_at(at, entry) {
+        set(Var::WorldKillCycle, cycles[rng.random_range(0..cycles.len())]);
+    }
+}
+
+/// The share of `drop_state: real` draws that take the kill count from real play's distribution at the start's kind
+/// of door; the rest take it uniform over 0-[`DROP_STATE_UNIFORM_KILLS`] (round 43, the owner, Nov 25: "closer to real
+/// values than uniform [...] somewhere between uniform and what we see in practice"). Two thirds real keeps the draw
+/// near what a route brings; the uniform third puts twice real play's share in the band where a fairy is one to six
+/// unhurt kills away (10-15), because a better network will be unhurt more often than the networks the table was
+/// played by. One table a kind of door (dungeon, overworld), never a table a door: a door's own values are those
+/// networks' habits (Dungeon 3 entered at 16+ kills 25.7% of the time, Dungeon 7 at 0 kills 61.2%).
+pub const DROP_STATE_REAL_SHARE: f64 = 2.0 / 3.0;
+/// The kill counts the uniform part of the draw spreads over: up to the fairy's (`$627` = 15: the next kill is the 16th).
+pub const DROP_STATE_UNIFORM_KILLS: u8 = 15;
+
+/// The forced-drop counters real play held at room entries (round 43, `triforce/drop_state.json`, built by
+/// `scripts/experiments/r43_drop_state.py` from Seeds43's scans of power-on replays): per kind of door, every triple
+/// (`$627` WorldKillCount, `$50` HelpDropCount, `$51` IsHelpDropBomb) seen with its count. A triple is written as play
+/// held it: the counters do not follow from one another (deaths that count for one and not the other, a forced drop
+/// spent, a fairy), so none is ever computed.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct DropStates {
+    /// Level 1-9 doors.
+    pub dungeon: Vec<(u8, u8, u8, u32)>,
+    /// Level 0 doors, caves included.
+    pub overworld: Vec<(u8, u8, u8, u32)>,
+}
+
+impl DropStates {
+    /// Parses the table; refuses an empty kind, a zero count, a kill count 0-15 the kind has no triple for (the
+    /// uniform part of the draw needs one), or a HelpDropCount above $0A (the game caps it there).
+    pub fn parse(text: &str, rel: &str) -> Result<DropStates, crate::config::ConfigError> {
+        let fail = |msg: String| crate::config::ConfigError(format!("{rel}: {msg}"));
+        let table: DropStates = serde_json::from_str(text).map_err(|e| fail(e.to_string()))?;
+        for (kind, rows) in [("dungeon", &table.dungeon), ("overworld", &table.overworld)] {
+            if rows.is_empty() || rows.iter().any(|r| r.3 == 0 || r.1 > 10) {
+                return Err(fail(format!("{kind}: triples with a count, HelpDropCount at most $0A")));
+            }
+            if let Some(k) = (0..=DROP_STATE_UNIFORM_KILLS).find(|&k| !rows.iter().any(|r| r.0 == k)) {
+                return Err(fail(format!("{kind}: no triple with kill count {k}")));
+            }
+        }
+        if table.armed().next().is_none() {
+            return Err(fail("no triple with a bomb drop armed ($50 = $0A, $51 set): `drop_bombs` copies one".into()));
+        }
+        Ok(table)
+    }
+
+    /// The triples of a kind of door.
+    pub fn rows(&self, overworld: bool) -> &[(u8, u8, u8, u32)] {
+        if overworld { &self.overworld } else { &self.dungeon }
+    }
+
+    /// The triples with a forced bomb drop armed (`$50` = $0A, `$51` set), of both kinds of door: what a training
+    /// reset copies when the task arms that drop (`drop_bombs`, [`armed_drop_values`]).
+    pub fn armed(&self) -> impl Iterator<Item = &(u8, u8, u8, u32)> + Clone {
+        self.dungeon.iter().chain(&self.overworld).filter(|r| r.1 >= 10 && r.2 != 0)
+    }
+}
+
+/// A real triple for a door of the kind `overworld` says ([`DropStates`]): the kill count by real play's distribution
+/// with probability [`DROP_STATE_REAL_SHARE`], else uniform over 0-[`DROP_STATE_UNIFORM_KILLS`]; then a triple with that
+/// kill count at its real frequency among them. The writes: `$627`, `$50`, `$51`.
+pub fn drop_state_values<R: Rng + ?Sized>(table: &DropStates, overworld: bool, rng: &mut R) -> [(Var, u8); 3] {
+    let rows = table.rows(overworld);
+    let kills = (rng.random::<f64>() >= DROP_STATE_REAL_SHARE).then(|| rng.random_range(0..=DROP_STATE_UNIFORM_KILLS));
+    let pool = rows.iter().filter(move |r| kills.is_none_or(|k| r.0 == k));
+    let row = pick_by_count(pool, rng);
+    [(Var::KillStreak, row.0), (Var::HelpDropCount, row.1), (Var::HelpDropValue, row.2)]
+}
+
+/// A real triple with a bomb drop armed ([`DropStates::armed`], at its real frequency among them), for a training reset
+/// whose task arms that drop (`drop_bombs`; round 43, the owner: "nothing unreal"): `$627` comes with `$50` = $0A and
+/// `$51` as the game held them, never a drawn kill count under two written bytes. The writes: `$627`, `$50`, `$51`.
+pub fn armed_drop_values<R: Rng + ?Sized>(table: &DropStates, rng: &mut R) -> [(Var, u8); 3] {
+    let row = pick_by_count(table.armed(), rng);
+    [(Var::KillStreak, row.0), (Var::HelpDropCount, row.1), (Var::HelpDropValue, row.2)]
+}
+
+/// One of `rows`, each as likely as its count.
+fn pick_by_count<'a, R: Rng + ?Sized>(
+    rows: impl Iterator<Item = &'a (u8, u8, u8, u32)> + Clone,
+    rng: &mut R,
+) -> &'a (u8, u8, u8, u32) {
+    let mut pick = rng.random_range(0..rows.clone().map(|r| u64::from(r.3)).sum::<u64>());
+    rows.into_iter()
+        .find(|r| {
+            let take = pick < u64::from(r.3);
+            pick = pick.saturating_sub(u64::from(r.3));
+            take
+        })
+        .expect("the pick lies within the counts")
+}
+
+/// `drop_state: real` at a seed reset into `at` from `entry` (round 43; the owner: every room but 3:0x5b from S
+/// randomized): the `help_count` streak among `values` is replaced by a real triple of the door's kind
+/// ([`drop_state_values`]) and the drop cycle `$52A` drawn 0-9 (a hit zeroes the counters and not the cycle, so every
+/// pair is one play can bring), after every other draw. An entry listed in `room_kill_cycle` keeps its own cycle and
+/// streak and draws nothing here (3:0x5b from S: its random stream as without the key). Nothing without the key.
+pub fn apply_drop_state<R: Rng + ?Sized>(
+    spec: &crate::config::RamRandomization,
+    table: &DropStates,
+    at: MapLocation,
+    entry: Option<&str>,
+    rng: &mut R,
+    values: &mut Vec<(Var, u8)>,
+) {
+    if spec.drop_state.is_none() || spec.room_kill_cycle_at(at, entry).is_some() {
         return;
     }
-    values.retain(|(var, _)| *var != Var::Bombs);
-    values.push((Var::Bombs, rng.random_range(lo..=hi) as u8));
+    values.retain(|(v, _)| {
+        !matches!(v, Var::KillStreak | Var::HelpDropCount | Var::HelpDropValue | Var::WorldKillCycle)
+    });
+    values.extend(drop_state_values(table, at.level == 0, rng));
+    values.push((Var::WorldKillCycle, rng.random_range(0..=9)));
+}
+
+/// A curriculum start past its track's first point (round 43, Tracks45; the lead: "a track start keeps its own
+/// mid-room state"): of the reset's family draws only the hearts stay (`hp`); the bag, the keys and the kill counters
+/// are the track state's own, and no room value or drop state is drawn for it. A 3:0x5b first-pass point after the
+/// kill keeps cycle 1 (no carrier lit, no second kill asked); a 3:0x59 point mid-fight keeps the bag its track held.
+/// The draws are still made (the random stream as a seed start's up to here); only their writes are dropped.
+pub fn track_point_values(values: &mut Vec<(Var, u8)>) {
+    values.retain(|(v, _)| matches!(v, Var::HeartsAndContainers | Var::PartialHearts));
+}
+
+/// A harvested start's values (round 43, Carrier43): it keeps the hearts, items and room its run handed over, but a
+/// room entry the task lists ([`apply_room_values`]) gets the room's values as a seed start does, or the state is not
+/// that room as the route arrives there (3:0x5b's first pass harvested on chains that killed on the way in: drop cycle
+/// 4 and a forced drop armed in every state, so the cycle-0 carriers the task draws for half its seed starts never
+/// showed). Where the entry lists `room_kill_cycle` the kill counters go with the cycle: the task's `help_count` draw
+/// (the streak a seed start of the room draws) replaces the run's. Nothing for an entry not listed.
+pub fn harvested_room_values<R: Rng + ?Sized>(
+    spec: &crate::config::RamRandomization,
+    at: MapLocation,
+    entry: Option<&str>,
+    rng: &mut R,
+) -> Vec<(Var, u8)> {
+    let mut values =
+        if spec.room_kill_cycle_at(at, entry).is_some() { help_count_values(spec, rng) } else { Vec::new() };
+    apply_room_values(spec, at, entry, rng, &mut values);
+    values
 }
 
 /// A chain handoff's harvested start-state file name, `[<ns>_]<stem>_h<seed>_<n>.state` (`n`: the run's room index;
@@ -638,26 +851,42 @@ mod tests {
             .collect()
     }
 
+    /// Round 42: the warm-up draws each state once, in a random order (not the names' order), before any again; once
+    /// every state is drawn, the states with results are weighted (an unseen one by the uniform floor alone).
     #[test]
-    fn selector_round_robins_from_an_offset_until_every_state_has_a_result() {
+    fn selector_warm_up_draws_every_state_once_in_a_random_order() {
         let mut r = rng();
-        let mut s = ProbabilisticSelector::new(vec!["a".into(), "b".into(), "c".into()]).unwrap();
-        let picks: Vec<String> = (0..4).map(|_| s.next(&mut r)).collect();
-        let first = s.states().iter().position(|x| *x == picks[0]).unwrap();
-        let expected: Vec<String> = (first..first + 4).map(|i| s.states()[i % 3].clone()).collect();
-        assert_eq!(picks, expected);
-        for _ in 0..6 {
-            s.record("a", true, false);
+        let mut s = ProbabilisticSelector::new(names(12)).unwrap();
+        let picks: Vec<String> = (0..12).map(|_| s.next(&mut r)).collect();
+        let unique: std::collections::HashSet<&String> = picks.iter().collect();
+        assert_eq!(unique.len(), 12, "{picks:?}");
+        let indices: Vec<usize> = picks.iter().map(|p| s.states().iter().position(|x| x == p).unwrap()).collect();
+        assert!(indices.windows(2).any(|w| w[1] != (w[0] + 1) % 12), "round-robin order {indices:?}");
+        for name in &picks[..11] {
+            s.record(name, true, false);
         }
-        s.record("b", true, false);
-        assert_eq!(s.next(&mut r), expected[1]);
-        assert!(s.weights().len() == 2);
+        // Every state drawn, one without a result: weighted draws (no state is drawn twice before that one).
+        let next = s.next(&mut r);
+        assert!(s.states().contains(&next));
+        assert_eq!(s.weights().len(), 11);
+    }
+
+    /// A harvested folder sorted by name holds one room's files after another's: the first draws of the warm-up spread
+    /// over the rooms instead of walking one room's block.
+    #[test]
+    fn selector_warm_up_spreads_over_blocks_of_names() {
+        let states: Vec<String> = (0..1000).map(|i| format!("room{}_{i:03}", i / 100)).collect();
+        let mut s = ProbabilisticSelector::new(states).unwrap();
+        let mut r = rng();
+        let rooms: std::collections::HashSet<String> =
+            (0..100).map(|_| s.next(&mut r)[..5].to_owned()).collect();
+        assert!(rooms.len() >= 9, "{rooms:?}");
     }
 
     /// Two envs (different RNG seeds) start on different states; a 200-state pool (more than the old 128-result
     /// memory) draws every state once during the warm-up and then leaves it.
     #[test]
-    fn selector_offsets_differ_by_seed_and_large_pools_leave_the_warm_up() {
+    fn selector_orders_differ_by_seed_and_large_pools_leave_the_warm_up() {
         let firsts: std::collections::HashSet<String> = (0..16)
             .map(|seed| {
                 let mut s = ProbabilisticSelector::new(names(3)).unwrap();
@@ -755,7 +984,7 @@ mod tests {
         std::fs::create_dir_all(&seeds).unwrap();
         std::fs::create_dir_all(&harvested).unwrap();
         std::fs::write(seeds.join("1_73s_0.state"), b"x").unwrap();
-        std::fs::write(harvested.join("h1.state"), b"x").unwrap();
+        std::fs::write(harvested.join("1_73s_h1_0.state"), b"x").unwrap();
         let text = format!(
             "name: t\nrooms: ['(1, 0x73)']\nsuccess: exit-correct\nstart_states: ['1_73*_[0-9]']\n\
              harvested_states: {}\n",
@@ -765,29 +994,29 @@ mod tests {
         // Opt-in (F069): the default fraction 0 never draws the harvested files.
         let mut pool = StartStatePool::new(&config, &seeds).unwrap();
         let mut r = rng();
-        assert!(pool.harvested.is_none());
+        assert!(pool.harvested.is_empty());
         assert!((0..200).all(|_| pool.next(&mut r).unwrap().ends_with("1_73s_0.state")));
         let mut half = config.clone();
         half.harvested_fraction = 0.5;
         let mut pool = StartStatePool::new(&half, &seeds).unwrap();
         let picks: Vec<String> = (0..400).map(|_| pool.next(&mut r).unwrap()).collect();
-        let n = picks.iter().filter(|p| p.ends_with("h1.state")).count();
+        let n = picks.iter().filter(|p| p.ends_with("1_73s_h1_0.state")).count();
         assert!((150..250).contains(&n), "{n}");
         // Round 40 (F159 reversed): a harvested file deleted under a running pool is an error, never a quiet return to
         // the seed states; a pool that draws harvested states from an empty dir is refused when it is built.
-        std::fs::remove_file(harvested.join("h1.state")).unwrap();
+        std::fs::remove_file(harvested.join("1_73s_h1_0.state")).unwrap();
         assert!((0..84).any(|_| matches!(pool.next(&mut r), Err(EnvError::StartState(_)))));
         assert!(matches!(StartStatePool::new(&half, &seeds), Err(EnvError::StartState(_))));
-        std::fs::write(harvested.join("h1.state"), b"x").unwrap();
+        std::fs::write(harvested.join("1_73s_h1_0.state"), b"x").unwrap();
         let mut only = config.clone();
         only.harvested_fraction = 1.0;
         let mut pool = StartStatePool::new(&only, &seeds).unwrap();
-        assert!((0..20).all(|_| pool.next(&mut r).unwrap().ends_with("h1.state")));
+        assert!((0..20).all(|_| pool.next(&mut r).unwrap().ends_with("1_73s_h1_0.state")));
         // Without seed states the harvested files are drawn at any fraction.
         let mut harvest_only = config.clone();
         harvest_only.start_states.clear();
         let mut pool = StartStatePool::new(&harvest_only, &seeds).unwrap();
-        assert!((0..5).all(|_| pool.next(&mut r).unwrap().ends_with("h1.state")));
+        assert!((0..5).all(|_| pool.next(&mut r).unwrap().ends_with("1_73s_h1_0.state")));
         let mut none = config.clone();
         none.start_states.clear();
         none.harvested_states = Some(dir.path().join("empty").display().to_string());
@@ -807,10 +1036,11 @@ mod tests {
         std::fs::create_dir_all(&seeds).unwrap();
         std::fs::create_dir_all(&harvested).unwrap();
         std::fs::write(seeds.join("d3first_1_73s_0.state"), b"x").unwrap();
+        std::fs::write(seeds.join("1_73s_0.state"), b"x").unwrap();
         std::fs::write(harvested.join("d3first_1_73s_h1_0.state"), b"x").unwrap();
         std::fs::write(harvested.join("1_73s_h1_0.state"), b"x").unwrap();
         let text = format!(
-            "name: t\nrooms: ['(1, 0x73)']\nsuccess: exit-correct\nstart_states: ['d3first_1_73*_[0-9]']\n\
+            "name: t\nrooms: ['(1, 0x73)']\nsuccess: exit-correct\nstart_states: ['1_73*_[0-9]']\n\
              harvested_states: {}\nharvested_fraction: 1.0\n",
             harvested.display()
         );
@@ -824,6 +1054,56 @@ mod tests {
         let picks: Vec<String> = (0..100).map(|_| pool.next(&mut r).unwrap()).collect();
         assert!(picks.iter().any(|p| p.ends_with("/1_73s_h1_0.state")));
         assert!(picks.iter().any(|p| p.ends_with("/d3first_1_73s_h1_0.state")));
+    }
+
+    /// Round 42: harvested draws are stratified by room entry: at 0.5, half the resets are harvested, split alike over
+    /// the harvested entries whatever their files (90, 25 and 20), an entry no seed state has included; an entry under
+    /// `MIN_HARVESTED_ENTRY` (5 files) is not drawn; the seed states keep the other half; within an entry every file
+    /// once before any again.
+    #[test]
+    fn pool_stratifies_harvested_draws_by_room_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let seeds = dir.path().join("seeds");
+        let harvested = dir.path().join("harvested");
+        std::fs::create_dir_all(&seeds).unwrap();
+        std::fs::create_dir_all(&harvested).unwrap();
+        for name in ["1_73s_0", "1_73e_0", "1_73w_0"] {
+            std::fs::write(seeds.join(format!("{name}.state")), b"x").unwrap();
+        }
+        // Side, files: an entry no seed state has (N: a room only chains bring, as 8:0x3c's Gleeok), a tiny one (W).
+        for (side, files) in [("s", 90), ("e", 25), ("n", 20), ("w", 5)] {
+            for i in 0..files {
+                std::fs::write(harvested.join(format!("1_73{side}_h{i}_3.state")), b"x").unwrap();
+            }
+        }
+        let text = format!(
+            "name: t\nrooms: ['(1, 0x73)']\nsuccess: exit-correct\nstart_states: ['1_73*_[0-9]']\n\
+             harvested_states: {}\nharvested_fraction: 0.5\n",
+            harvested.display()
+        );
+        let config = SpecialistConfig::from_yaml(&text, "t.yaml", None).unwrap();
+        let mut pool = StartStatePool::new(&config, &seeds).unwrap();
+        assert_eq!(pool.harvested.len(), 3);
+        let mut r = rng();
+        let picks: Vec<String> = (0..6000).map(|_| pool.next(&mut r).unwrap()).collect();
+        let count = |prefix: &str| picks.iter().filter(|p| state_label(p).starts_with(prefix)).count() as f64 / 6000.0;
+        for entry in ["1_73s_h", "1_73e_h", "1_73n_h"] {
+            assert!((count(entry) - 1.0 / 6.0).abs() < 0.03, "{entry}: {}", count(entry));
+        }
+        for seed in ["1_73s_0", "1_73e_0", "1_73w_0"] {
+            assert!((count(seed) - 1.0 / 6.0).abs() < 0.03, "{seed}: {}", count(seed));
+        }
+        assert_eq!(count("1_73w_h"), 0.0);
+        // Within an entry, every file once before any again.
+        let first: Vec<&String> = picks.iter().filter(|p| state_label(p).starts_with("1_73s_h")).take(90).collect();
+        assert_eq!(first.iter().collect::<std::collections::HashSet<_>>().len(), 90);
+        // Without seed states, the harvested entries share every reset alike.
+        let mut harvest_only = config.clone();
+        harvest_only.start_states.clear();
+        let mut pool = StartStatePool::new(&harvest_only, &seeds).unwrap();
+        let picks: Vec<String> = (0..3000).map(|_| pool.next(&mut r).unwrap()).collect();
+        let north = picks.iter().filter(|p| state_label(p).starts_with("1_73n_")).count() as f64 / 3000.0;
+        assert!((north - 1.0 / 3.0).abs() < 0.04, "{north}");
     }
 
     /// Unset shared weights draw exactly what the selector draws (same RNG, same sequence); set weights decide every
@@ -1066,7 +1346,7 @@ mod tests {
         let full = (0..400)
             .filter(|_| {
                 let mut values = ram_randomization_values(&spec, 3, &mut r, None);
-                apply_room_bombs(&spec, room, &mut r, &mut values);
+                apply_room_values(&spec, room, Some("W"), &mut r, &mut values);
                 let bombs: Vec<u8> = values.iter().filter(|(v, _)| *v == Var::Bombs).map(|b| b.1).collect();
                 assert_eq!(bombs.len(), 1, "{values:?}");
                 bombs[0] == 8
@@ -1076,9 +1356,157 @@ mod tests {
         let (mut a, mut b) = (rng(), rng());
         let mut values = ram_randomization_values(&spec, 3, &mut a, None);
         let before = values.clone();
-        apply_room_bombs(&spec, MapLocation::new(3, 0x5c, false), &mut a, &mut values);
+        apply_room_values(&spec, MapLocation::new(3, 0x5c, false), Some("W"), &mut a, &mut values);
         assert_eq!(values, before);
         ram_randomization_values(&spec, 3, &mut b, None);
         assert_eq!(a.random::<u64>(), b.random::<u64>(), "no draw for a room not listed");
+    }
+
+    /// Round 40: `room_bomb_counts` holds one of its counts and nothing between (3:0x59 from N: 4 or 8, about half
+    /// each), in place of the `bombs` draw; `room_kill_cycle` holds the drop cycle at one of its values (3:0x5b from S:
+    /// 0 or 1); a key naming a side leaves the room's other entries to the family's draws.
+    #[test]
+    fn room_bomb_counts_and_kill_cycle_hold_their_sets() {
+        let spec = RamRandomization {
+            bombs: Some((0, 8)),
+            room_bomb_counts: [("(3, 0x59, N)".to_owned(), vec![4, 8])].into(),
+            room_kill_cycle: [("(3, 0x5b, S)".to_owned(), vec![0, 1])].into(),
+            ..Default::default()
+        };
+        let (r59, r5b) = (MapLocation::new(3, 0x59, false), MapLocation::new(3, 0x5b, false));
+        let mut r = rng();
+        let draw = |r: &mut ChaCha8Rng, at, entry| {
+            let mut values = ram_randomization_values(&spec, 3, r, None);
+            apply_room_values(&spec, at, entry, r, &mut values);
+            values
+        };
+        let one = |values: &[(Var, u8)], var: Var| {
+            let found: Vec<u8> = values.iter().filter(|(v, _)| *v == var).map(|p| p.1).collect();
+            assert!(found.len() <= 1, "{values:?}");
+            found.first().copied()
+        };
+        let bombs: Vec<u8> = (0..400).map(|_| one(&draw(&mut r, r59, Some("N")), Var::Bombs).unwrap()).collect();
+        assert!(bombs.iter().all(|&b| b == 4 || b == 8), "{bombs:?}");
+        assert!((160..240).contains(&bombs.iter().filter(|&&b| b == 8).count()));
+        let cycles: Vec<u8> = (0..400).map(|_| one(&draw(&mut r, r5b, Some("S")), Var::WorldKillCycle).unwrap()).collect();
+        assert!(cycles.iter().all(|&c| c <= 1) && (160..240).contains(&cycles.iter().filter(|&&c| c == 0).count()));
+        for (at, entry) in [(r59, Some("S")), (r5b, Some("W")), (r59, None)] {
+            let values = draw(&mut r, at, entry);
+            assert_eq!(one(&values, Var::WorldKillCycle), None, "{at} {entry:?}");
+            assert!(one(&values, Var::Bombs).is_none_or(|b| b <= 8));
+        }
+    }
+
+    /// Round 43: a harvested start of a listed entry gets the room's values and nothing else of the family's draws
+    /// (no hearts, no bag); where the entry lists `room_kill_cycle`, the kill counters come with the cycle from the
+    /// `help_count` draw; an entry not listed draws nothing at all.
+    #[test]
+    fn a_harvested_start_holds_its_listed_rooms_values() {
+        let spec = RamRandomization {
+            hp: Some((HpBound::Fraction(0.15), HpBound::Max)),
+            bombs: Some((0, 8)),
+            help_count: Some((0, 9)),
+            room_bomb_counts: [("(3, 0x59, N)".to_owned(), vec![4, 8])].into(),
+            room_kill_cycle: [("(3, 0x5b, S)".to_owned(), vec![0, 1])].into(),
+            ..Default::default()
+        };
+        let (r59, r5b) = (MapLocation::new(3, 0x59, false), MapLocation::new(3, 0x5b, false));
+        let mut r = rng();
+        let vars = |values: &[(Var, u8)]| values.iter().map(|p| p.0).collect::<Vec<_>>();
+        for _ in 0..50 {
+            let values = harvested_room_values(&spec, r5b, Some("S"), &mut r);
+            assert_eq!(vars(&values), [Var::HelpDropCount, Var::HelpDropValue, Var::KillStreak, Var::WorldKillCycle]);
+            assert!(values[0].1 <= 9 && values[1].1 == 0 && values[2].1 == values[0].1 && values[3].1 <= 1, "{values:?}");
+            let values = harvested_room_values(&spec, r59, Some("N"), &mut r);
+            assert!(vars(&values) == [Var::Bombs] && matches!(values[0].1, 4 | 8), "{values:?}");
+        }
+        let mut b = r.clone();
+        for (at, entry) in [(r5b, Some("W")), (r59, Some("S"))] {
+            assert!(harvested_room_values(&spec, at, entry, &mut r).is_empty(), "{at} {entry:?}");
+        }
+        assert_eq!(r.random::<u64>(), b.random::<u64>(), "no draw for an entry not listed");
+    }
+
+    /// Round 43 (`drop_state: real`, the owner: every room randomized but 3:0x5b from S, "closer to real values than
+    /// uniform"), on the shipped table (`triforce/drop_state.json`):
+    /// - 3:0x5b from S keeps its `room_kill_cycle` and its `help_count` streak: the same values, value for value, and
+    ///   the same random stream after them, with or without the key;
+    /// - elsewhere only triples real play held at that kind of door are written (no counter computed from another),
+    ///   the kill counts' bands at 2/3 real + 1/3 uniform over 0-15, every drop cycle 0-9;
+    /// - a track start keeps its own counters and cycle (the streak's draw still made, nothing written).
+    #[test]
+    fn the_drop_state_is_real_play_everywhere_but_where_the_room_states_it() {
+        let table = DropStates::parse(include_str!("../../../triforce/drop_state.json"), "drop_state.json").unwrap();
+        let before = RamRandomization {
+            hp: Some((HpBound::Fraction(0.15), HpBound::Max)),
+            bombs: Some((0, 8)),
+            bombs_share: Some(0.5),
+            help_count: Some((0, 9)),
+            room_kill_cycle: [("(3, 0x5b, S)".to_owned(), vec![0, 1])].into(),
+            ..Default::default()
+        };
+        let after = RamRandomization { drop_state: Some("real".into()), ..before.clone() };
+        let draw = |spec: &RamRandomization, r: &mut ChaCha8Rng, at, entry| {
+            let mut values = ram_randomization_values(spec, 3, r, None);
+            apply_room_values(spec, at, entry, r, &mut values);
+            apply_drop_state(spec, &table, at, entry, r, &mut values);
+            values
+        };
+        let one = |values: &[(Var, u8)], var: Var| values.iter().filter(|p| p.0 == var).map(|p| p.1).next_back();
+        let (r5b, r4d, ow) =
+            (MapLocation::new(3, 0x5b, false), MapLocation::new(3, 0x4d, false), MapLocation::new(0, 0x77, false));
+        let (mut a, mut b) = (rng(), rng());
+        for _ in 0..300 {
+            assert_eq!(draw(&before, &mut a, r5b, Some("S")), draw(&after, &mut b, r5b, Some("S")));
+        }
+        assert_eq!(a.random::<u64>(), b.random::<u64>(), "3:0x5b from S draws nothing more");
+        let bands = [(0u8, 0u8), (1, 3), (4, 9), (10, 15), (16, 255)];
+        for (at, entry, overworld) in [(r4d, Some("W"), false), (ow, Some("E"), true)] {
+            let rows = table.rows(overworld);
+            let total: f64 = rows.iter().map(|r| f64::from(r.3)).sum();
+            let mut r = rng();
+            let (n, mut kills, mut cycles) = (30_000, [0u32; 5], [0u32; 10]);
+            for _ in 0..n {
+                let values = draw(&after, &mut r, at, entry);
+                let triple = (
+                    one(&values, Var::KillStreak).unwrap(),
+                    one(&values, Var::HelpDropCount).unwrap(),
+                    one(&values, Var::HelpDropValue).unwrap(),
+                );
+                assert!(rows.iter().any(|row| (row.0, row.1, row.2) == triple), "{triple:?} is no real triple");
+                kills[bands.iter().position(|&(lo, hi)| (lo..=hi).contains(&triple.0)).unwrap()] += 1;
+                cycles[usize::from(one(&values, Var::WorldKillCycle).unwrap())] += 1;
+            }
+            for (i, &(lo, hi)) in bands.iter().enumerate() {
+                let real = rows.iter().filter(|row| (lo..=hi).contains(&row.0)).map(|row| f64::from(row.3)).sum::<f64>();
+                let uniform = f64::from(hi.min(15).saturating_sub(lo) + 1) * f64::from(u8::from(lo <= 15)) / 16.0;
+                let want = DROP_STATE_REAL_SHARE * real / total + (1.0 - DROP_STATE_REAL_SHARE) * uniform;
+                let got = f64::from(kills[i]) / f64::from(n);
+                assert!((got - want).abs() < 0.015, "overworld {overworld}: kills {lo}-{hi}: {got:.3} against {want:.3}");
+            }
+            assert!(cycles.iter().all(|&c| (2_600..3_400).contains(&c)), "{cycles:?}");
+        }
+        // Dungeon doors only: a forced drop armed as bombs ($51) is real at a dungeon door and never at an overworld one.
+        assert!(table.dungeon.iter().any(|r| r.2 != 0) && table.overworld.iter().all(|r| r.2 == 0));
+        // A track point keeps its own state: only the hearts draw is written.
+        let mut values = ram_randomization_values(&after, 3, &mut rng(), None);
+        assert!(one(&values, Var::HelpDropCount).is_some() && one(&values, Var::HeartsAndContainers).is_some());
+        track_point_values(&mut values);
+        assert!(values.iter().all(|(v, _)| matches!(v, Var::HeartsAndContainers | Var::PartialHearts)), "{values:?}");
+        assert!(one(&values, Var::HeartsAndContainers).is_some(), "the hearts draw stays");
+        // A training reset that arms the bomb drop (`drop_bombs`): a real armed triple, at its real frequency.
+        let armed: Vec<(u8, u8, u8, u32)> = table.armed().copied().collect();
+        assert!(armed.iter().all(|r| r.1 == 10 && r.2 != 0 && r.0 >= 10), "{armed:?}");
+        let commonest = *armed.iter().max_by_key(|r| r.3).unwrap();
+        let mut r = rng();
+        let mut hits = 0;
+        for _ in 0..5_000 {
+            let [(k, kv), (h, hv), (b, bv)] = armed_drop_values(&table, &mut r);
+            assert_eq!((k, h, b), (Var::KillStreak, Var::HelpDropCount, Var::HelpDropValue));
+            assert!(armed.iter().any(|row| (row.0, row.1, row.2) == (kv, hv, bv)), "{kv} {hv} {bv} is no real armed triple");
+            hits += u32::from((kv, hv, bv) == (commonest.0, commonest.1, commonest.2));
+        }
+        let share = f64::from(commonest.3) / f64::from(armed.iter().map(|r| r.3).sum::<u32>());
+        assert!((f64::from(hits) / 5_000.0 - share).abs() < 0.03, "{hits} of 5000 against {share:.3}");
     }
 }

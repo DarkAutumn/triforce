@@ -26,6 +26,9 @@ use std::sync::Arc;
 
 pub const FLAG_ITEM_TAKEN: u8 = 0x10;
 pub const CAVE_TREASURE_TILE: Tile = (0x0F, 0x0B);
+/// The bombs a room's game.yaml `treasure: bombs` adds (the bombs item's value, asm:Item_IdToDescriptor; capped at the
+/// bag's size): the owner's ordering compares Link's own bombs plus these with the bag ([`GameCompletion::wall_first`]).
+pub const ROOM_BOMBS: i32 = 4;
 /// routes.yaml `waypoint: heart` (on a cave step): take the cave's heart container (game.yaml `treasure_tile`);
 /// done once the overworld room's item-taken flag is set.  Leaving its room without it is `missed`.
 pub const WAYPOINT_HEART: &str = "heart";
@@ -267,9 +270,39 @@ pub struct Objective {
     /// maximum are shaping targets for every family and, once this is no fight, the targets while Link can reach
     /// them (`env::objective`).
     pub bag_drops: bool,
+    /// Link's own bombs in the state the objective was made for (round 40: the bag less the cheated bombs in it,
+    /// `GameCompletion::own_bombs`): what every "is the bag full" test of the route's rules reads (`env::objective`,
+    /// the observation's `bomb_carrier`, the critic's drops left), so a cheated wall bomb never fills the bag.
+    pub own_bombs: i32,
     /// What each target is (round 40, a replay's TARGETS): every tile or direction of `targets` and the route's
     /// `pbrs_targets` with its [`Role`], an entity's tiles each under the same role. No observation or reward reads it.
     pub labels: Vec<Aim>,
+}
+
+impl Objective {
+    /// The bomb carriers this objective aims at (round 40, `crate::game_map::BombRules::carrier_targets`), as (object
+    /// slot, type), each once: the monsters of a crossing (a MOVE objective aims at monsters only so).
+    pub fn carriers(&self) -> BTreeSet<(u8, u8)> {
+        if self.kind != ObjectiveKind::Move {
+            return BTreeSet::new();
+        }
+        self.labels
+            .iter()
+            .filter_map(|(_, role)| match *role {
+                Role::Monster { slot, kind } => Some((slot, kind)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The carriers come before the door (round 43, a step's `carriers: fight`): the objective names bomb carriers and
+    /// aims at nothing that leads out (only them and the items lying in the room), so leaving now is leaving a carrier
+    /// alive while its death may drop bombs. The exit stays a correct room; training ends such an exit as
+    /// `carrier-left` (`env::end_conditions`), a chain goes on.
+    pub fn carriers_first(&self) -> bool {
+        !self.carriers().is_empty()
+            && self.labels.iter().all(|(_, role)| matches!(role, Role::Monster { .. } | Role::Item { .. }))
+    }
 }
 
 /// What Link holds on entering a route step: the triforce pieces earlier steps took (bit `level - 1`), the sword
@@ -594,9 +627,17 @@ pub struct GameCompletion {
     bomb_rules: BombRules,
     /// The route's `macros:` (round 40; none for a route without them).
     macros: Macros,
-    /// The bombs Link held on entering his room (or at the episode's start): the route's floor for a room's bombs is
+    /// Link's own bombs on entering his room (or at the episode's start): the route's floor for a room's bombs is
     /// judged by them ([`GameCompletion::step_treasure`]).
     entry_bombs: i32,
+    /// The cheated bombs in Link's bag (round 40: the cheat ledger's outstanding grants, `crate::cheats::CheatLedger`,
+    /// told before every objective by the env that keeps it: [`GameCompletion::set_cheated_bombs`]): every "is the bag
+    /// full" test of the route's rules counts his own bombs only ([`GameCompletion::own_bombs`]).
+    cheated_bombs: i32,
+    /// Link's own bombs at the last objective in his room, and whether they fell there on a wall-first step (the
+    /// wall's bomb laid: [`GameCompletion::wall_first`] is over for the visit).
+    visit_own_bombs: i32,
+    wall_bomb_laid: bool,
     /// Remembered room treasure per visited room (`RoomMemory.item`).
     rooms: HashMap<MapLocation, Option<String>>,
     /// The last map objective, keyed by its route key and the room's shape then: the intact bomb walls' direction
@@ -690,6 +731,9 @@ impl GameCompletion {
             bomb_rules: map.bomb_rules.get(route).cloned().unwrap_or_default(),
             macros: map.macros.get(route).cloned().unwrap_or_default(),
             entry_bombs: 0,
+            cheated_bombs: 0,
+            visit_own_bombs: 0,
+            wall_bomb_laid: false,
             rooms: HashMap::new(),
             last_route: None,
             collected_key_rooms: BTreeSet::new(),
@@ -934,14 +978,17 @@ impl GameCompletion {
     /// The treasure lying in the room is wanted below the maximum whatever he came in with (5:0x65's in the open, a
     /// crossing's room cleared anyway).  With N or more and no treasure lying there he crosses (`skip`): a bomb he
     /// spends in the room (3:0x5b's E wall) turns no crossing into a fight beside the opened wall (round 23's
-    /// trouble with a live floor, decisions 2026-11-14).
+    /// trouble with a live floor, decisions 2026-11-14). On a step through its room's own bomb wall in a
+    /// `wall_first_rooms` room ([`GameCompletion::wall_first_step`], round 40) the floor is judged on Link's own bombs
+    /// as they are now, not as they came in: after the wall's bomb the room's bombs are judged again (in with 8: the
+    /// wall, 7, then the fight for them). Bombs are always Link's own ([`GameCompletion::own_bombs`]).
     fn step_treasure(&self, location: MapLocation, state: &GameView) -> Option<TreasureRule> {
         let step = self.current_step(location)?;
         let floor = self.bomb_rules.treasure_below_at(location);
-        let bombs = self.map.get(location).is_some_and(|r| r.treasure.as_deref() == Some("bombs"));
+        let judged = if self.wall_first_step(location) { self.own_bombs(state) } else { self.entry_bombs };
         Some(match (step.treasure, floor) {
-            (TreasureRule::Take | TreasureRule::IfBombsBelow(_), Some(n)) if bombs => {
-                if self.entry_bombs < i32::from(n) || state.treasure().is_some() {
+            (_, Some(n)) if self.takes_room_bombs(location) => {
+                if judged < i32::from(n) || state.treasure().is_some() {
                     TreasureRule::IfBombsBelow(u8::try_from(state.bomb_max()).unwrap_or(u8::MAX))
                 } else {
                     TreasureRule::Skip
@@ -949,6 +996,51 @@ impl GameCompletion {
             }
             (rule, _) => rule,
         })
+    }
+
+    /// The current step takes the game.yaml bombs of `location`, its room (no `treasure:`, or `{if_bombs_below: M}`):
+    /// the steps the floor makes fight for them ([`GameCompletion::step_treasure`]) and the route's
+    /// `treasure_wall_only` keeps BOMB off as a weapon on ([`GameCompletion::weapon_bombs_off`]).
+    fn takes_room_bombs(&self, location: MapLocation) -> bool {
+        self.current_step(location)
+            .is_some_and(|step| matches!(step.treasure, TreasureRule::Take | TreasureRule::IfBombsBelow(_)))
+            && self.map.get(location).is_some_and(|r| r.treasure.as_deref() == Some("bombs"))
+    }
+
+    /// The current step leaves `location`, a room of the route's `bomb_rules: {wall_first_rooms}` (round 40: 3:0x5b on
+    /// `d3first`, its last pass W -> E), through one of the room's own bomb walls.
+    fn wall_first_step(&self, location: MapLocation) -> bool {
+        self.bomb_rules.wall_first_rooms.contains(&location)
+            && self
+                .current_step(location)
+                .is_some_and(|step| self.map.get(location).is_some_and(|r| r.bomb_walls.contains(&step.exit)))
+    }
+
+    /// The owner's ordering (decisions 2026-11-24, "Dungeon 3's bombs"): on a [`GameCompletion::wall_first_step`]
+    /// whose wall is still intact, the wall is bombed before the room's bombs are a target whenever taking them first
+    /// would overflow the bag (Link's own bombs + the room's [`ROOM_BOMBS`] > the bag's size: 5 or more of 8; a full
+    /// bag is the same case). Then the room's bombs are judged again ([`GameCompletion::step_treasure`]), so they are
+    /// fought for and taken: in with 5 to 8, out with 8; in with 4 or fewer, today's order (the bombs, the wall: 4 in, 7
+    /// out).
+    fn wall_first(&self, state: &GameView) -> bool {
+        let here = state.full_location();
+        self.wall_first_step(here)
+            && !self.wall_bomb_laid
+            && self.own_bombs(state) + ROOM_BOMBS > state.bomb_max()
+            && self.current_step(here).and_then(|s| Direction::from_exit(&s.exit)).is_some_and(|d| {
+                state.bomb_walls().iter().any(|w| w.wall_direction == d)
+            })
+    }
+
+    /// The cheated bombs in Link's bag now (the cheat ledger's outstanding grants, room's and route's), told by the
+    /// env before each objective: the route's bag tests count [`GameCompletion::own_bombs`].
+    pub fn set_cheated_bombs(&mut self, bombs: i32) {
+        self.cheated_bombs = bombs;
+    }
+
+    /// Link's own bombs in `state`: the bag less the cheated bombs ([`GameCompletion::set_cheated_bombs`]).
+    pub fn own_bombs(&self, state: &GameView) -> i32 {
+        (state.bombs() - self.cheated_bombs).max(0)
     }
 
     /// The room behind the current step's game.yaml exit `exit` (a direction or `cave`).
@@ -1105,15 +1197,36 @@ impl GameCompletion {
 
     /// The route's bomb rules (round 37, routes.yaml `bomb_rules:`) take BOMB as a weapon off in `state`'s room, after
     /// [`GameCompletion::objectives`] for `state`: it is one of the owner's rooms where a bomb only opens the way
-    /// (`wall_only`, 3:0x5b on `d3first`), or (`fights_only`) a dungeon room the objective does not fight (the route
-    /// only crosses it, or its fight is over: a room that stops being a fight stops offering BOMB). There the env caps
-    /// the family's mode, or the step's, at `required` (`env::config::ItemsConfig::on_step`): the bomb that opens the
-    /// wall the objective leaves through and the 10th damage-free kill's (arming a forced drop of four, always
-    /// allowed: the owner, Nov 22), nothing else; `never` stays never.
+    /// (`wall_only`, 3:0x5b on `d3first`), the current step takes the room's own bombs (`treasure_wall_only`, round
+    /// 40: the owner, Nov 26, "we should NOT be using bombs in rooms we fight for bombs"), or (`fights_only`) a
+    /// dungeon room the objective does not fight (the route only crosses it, or its fight is over: a room that stops
+    /// being a fight stops offering BOMB). There the env caps the family's mode, or the step's, at `required`
+    /// (`env::config::ItemsConfig::on_step`): the bomb that opens the wall the objective leaves through and the 10th
+    /// damage-free kill's (arming a forced drop of four, always allowed: the owner, Nov 22), nothing else; `never`
+    /// stays never.
     pub fn weapon_bombs_off(&self, state: &GameView) -> bool {
         let here = state.full_location();
         self.bomb_rules.wall_only.contains(&here)
+            || (self.bomb_rules.treasure_wall_only && self.takes_room_bombs(here))
             || (self.bomb_rules.fights_only && here.level != 0 && self.last_kind != ObjectiveKind::Fight)
+    }
+
+    /// The route's carrier targets apply in `state`'s room (round 40, `BombRules::carrier_targets`): the switch is on,
+    /// Link plays a route step in a dungeon room (not a cellar) and the step does not opt out (`carriers: false`).
+    /// [`GameCompletion::objectives`] then aims a crossing at the carriers as well as the exit
+    /// ([`crate::bomb_windows::bomb_carriers`]).
+    pub fn carrier_targets(&self, state: &GameView) -> bool {
+        let here = state.full_location();
+        self.bomb_rules.carrier_targets
+            && here.level != 0
+            && !here.in_cave
+            && self.current_step(here).is_some_and(|step| step.carriers)
+    }
+
+    /// A room's cheated wall bomb follows the objective (round 40, `BombRules::wall_grant_follows_objective`: routes.yaml
+    /// `wall_grant: objective`), not the room (`crate::cheats::CheatLedger::follow_objective`).
+    pub fn wall_grant_follows_objective(&self) -> bool {
+        self.bomb_rules.wall_grant_follows_objective
     }
 
     /// The room edge (N/S/E/W) the route step Link plays in `state`'s room leaves through: the step
@@ -1221,7 +1334,7 @@ impl GameCompletion {
             self.entry = route_entry(prev.full_location(), here).map(str::to_owned);
         }
         if entered || prev.is_none() {
-            self.entry_bombs = state.bombs();
+            self.entry_bombs = self.own_bombs(state);
         }
         if entered || self.repick {
             self.pick_step(state);
@@ -1229,6 +1342,15 @@ impl GameCompletion {
         if entered && self.apply_off_pending(state) && self.repick {
             self.pick_step(state);
         }
+        // The owner's ordering (`wall_first`) ends the moment the wall's bomb is laid: Link's own bombs fell in the room
+        // on its wall-first step (under `wall_only` a bomb there is the wall's, or the 10th kill's).
+        let own = self.own_bombs(state);
+        if entered || prev.is_none() {
+            self.wall_bomb_laid = false;
+        } else if own < self.visit_own_bombs && self.wall_first_step(here) {
+            self.wall_bomb_laid = true;
+        }
+        self.visit_own_bombs = own;
         self.open_raft_crossings(state);
         self.check_cave_waypoint(prev, state);
         // Every finished waypoint goes, not one per call (a completion without a step keeps them all at first); the
@@ -1253,7 +1375,7 @@ impl GameCompletion {
         }
         if self.missed.is_some() {
             self.last_kind = ObjectiveKind::Move;
-            return self.no_objective();
+            return self.no_objective(state);
         }
         if let Some(objective) = self.whirlwind_objective(state) {
             self.last_kind = objective.kind;
@@ -1266,18 +1388,40 @@ impl GameCompletion {
             kind = ObjectiveKind::Move;
         }
         let mut pbrs: BTreeSet<Target> = labels.iter().map(|a| a.0).collect();
+        let bounds = state.link_bounds();
         for item in &state.items {
-            labels.extend(aims(item.link_overlap_tiles(), Role::Item { slot: item.index as u8, item: item.id as u8 }));
+            labels.extend(aims(item.take_tiles(bounds), Role::Item { slot: item.index as u8, item: item.id as u8 }));
         }
+        // Round 40 (`BombRules::carrier_targets`): a dungeon room the route crosses aims at every monster whose death
+        // may drop bombs now as well as at the exit (the wavefront leads to the nearest of them); the observation's
+        // `bomb_carrier` is the same list. No weapon bomb is the rule's in a crossing (`fights_only`), so a Vire is
+        // one only to the magic sword. Once the cycle moves on (the kill was made, with a drop or not) or Link's own
+        // bombs fill the bag, none is left and the room is a plain crossing; the dropped bombs are taken as under a
+        // floor (`bag_drops`, below). Round 43 (`carriers: fight` on the step, 3:0x5b's first pass): while a carrier
+        // is named the exit is no target (no aim, no PBRS), so the kill comes before the door. The exit stays a
+        // correct room (`next_rooms`): a chain that leaves with a carrier alive goes on along the route, only a
+        // training episode ends there (`Objective::carriers_first`, the env's `carrier-left` ending).
+        let mut carriers: Vec<Aim> = Vec::new();
+        if kind == ObjectiveKind::Move && self.carrier_targets(state) {
+            for e in crate::bomb_windows::bomb_carriers(state, self.own_bombs(state), false, false) {
+                carriers.extend(aims(e.link_overlap_tiles(), Role::Monster { slot: e.index, kind: e.id }));
+            }
+        }
+        let carriers_first =
+            !carriers.is_empty() && self.current_step(here).is_some_and(|step| step.carrier_fight);
         if !matches!(
             kind,
             ObjectiveKind::Fight | ObjectiveKind::Treasure | ObjectiveKind::Cave
         ) {
             let (exit_aims, rooms) = self.map_objective(state);
-            pbrs.extend(exit_aims.iter().map(|a| a.0));
-            labels.extend(exit_aims);
+            if !carriers_first {
+                pbrs.extend(exit_aims.iter().map(|a| a.0));
+                labels.extend(exit_aims);
+            }
             next_rooms.extend(rooms);
         }
+        pbrs.extend(carriers.iter().map(|a| a.0));
+        labels.extend(carriers);
         self.last_kind = kind;
         Objective {
             kind,
@@ -1290,13 +1434,14 @@ impl GameCompletion {
                 .current_step(state.full_location())
                 .is_some_and(|s| s.treasure == crate::game_map::TreasureRule::Refuse),
             drops_first: self.current_step(state.full_location()).is_some_and(|s| s.drops_first),
-            bag_drops: self.bomb_rules.fills_the_bag(),
+            bag_drops: self.bomb_rules.fills_the_bag() || self.bomb_rules.carrier_targets,
+            own_bombs: self.own_bombs(state),
             labels,
         }
     }
 
     /// No target and no correct exit (the route is missed).
-    fn no_objective(&self) -> Objective {
+    fn no_objective(&self, state: &GameView) -> Objective {
         Objective {
             kind: ObjectiveKind::Move,
             targets: BTreeSet::new(),
@@ -1307,6 +1452,7 @@ impl GameCompletion {
             treasure_refused: false,
             drops_first: false,
             bag_drops: false,
+            own_bombs: self.own_bombs(state),
             labels: Vec::new(),
         }
     }
@@ -1322,7 +1468,7 @@ impl GameCompletion {
         let here = state.full_location();
         let (level, dock) = self.whirlwind_level_here(here)?;
         let landing = self.map.routes[&self.route][self.step? + 1].location();
-        let mut objective = self.no_objective();
+        let mut objective = self.no_objective(state);
         let tile = |x: i32, y: i32| Position::new(x, y).tile();
         match crate::whirlwind::plan(state, level) {
             Plan::Never => {
@@ -1743,12 +1889,12 @@ impl GameCompletion {
         if state.ram()[ROOM_FLAGS_OW as usize + (loc.value & 0x7F) as usize] & FLAG_ITEM_TAKEN != 0 {
             return None;
         }
-        if !self.step_treasure(loc, state).is_none_or(|rule| rule.wants(state.bombs())) {
+        if !self.step_treasure(loc, state).is_none_or(|rule| rule.wants(self.own_bombs(state))) {
             return None;
         }
         let role = Role::Treasure { item: treasure_index(room.treasure.as_deref()) };
         match state.treasure() {
-            Some(item) => Some(aims(item.link_overlap_tiles(), role).collect()),
+            Some(item) => Some(aims(item.take_tiles(state.link_bounds()), role).collect()),
             None => room.treasure_tile.map(|tile| vec![(Target::Tile(tile), role)]),
         }
     }
@@ -1793,10 +1939,17 @@ impl GameCompletion {
             let room = self.map.get(state.full_location());
             let role = Role::Treasure { item: treasure_index(room.and_then(|r| r.treasure.as_deref())) };
             if let Some(treasure) = state.treasure() {
-                return (ObjectiveKind::Treasure, aims(treasure.link_overlap_tiles(), role).collect(), Vec::new());
+                return (ObjectiveKind::Treasure, aims(treasure.take_tiles(state.link_bounds()), role).collect(), Vec::new());
             }
             let tile = room.and_then(|r| r.treasure_tile).unwrap_or(CAVE_TREASURE_TILE);
-            return (ObjectiveKind::Treasure, vec![(Target::Tile(tile), role)], Vec::new());
+            if state.in_cellar() {
+                return (ObjectiveKind::Treasure, vec![(Target::Tile(tile), role)], Vec::new());
+            }
+            // A cave's ware, in the column its tile names (game.yaml `treasure_tile`): the tiles Link takes it from
+            // (round 40: its X exactly, its Y within 5 of $98).
+            let ware = Position::new(tile.0 * 8, 0x98);
+            let tiles = crate::game::take_tiles(ware, crate::game::Take::Ware, state.link_bounds());
+            return (ObjectiveKind::Treasure, aims(tiles, role).collect(), Vec::new());
         }
         let (targets, rooms) = self.subroom_exit(state);
         (ObjectiveKind::Move, targets, rooms.into_iter().collect())
@@ -1854,9 +2007,11 @@ impl GameCompletion {
             item = None;
         }
         // The step's `treasure:` rule (routes.yaml; round 37: the route's floor for a room's bombs, judged on entering
-        // and held for the visit), read against what Link holds now: 0x5b's bombs stop mattering once he holds 4.
+        // and held for the visit), read against Link's own bombs now: 0x5b's bombs stop mattering once he holds 4.
+        // Round 40 (the owner's ordering): where taking the room's bombs first would overflow the bag, the wall the step
+        // leaves through comes first and the bombs are no target (no treasure, no fight for them) until it is bombed.
         let rule = self.step_treasure(loc, state);
-        let wanted = rule.is_none_or(|r| r.wants(state.bombs()));
+        let wanted = !self.wall_first(state) && rule.is_none_or(|r| r.wants(self.own_bombs(state)));
         let clear = rule == Some(TreasureRule::Clear);
         let mut kind = ObjectiveKind::None;
         let mut tiles = Vec::new();
@@ -1864,7 +2019,7 @@ impl GameCompletion {
             if wanted && !matches!(item.as_deref(), Some("map") | Some("compass")) {
                 kind = ObjectiveKind::Treasure;
                 let role = Role::Treasure { item: treasure_index(item.as_deref()) };
-                tiles.extend(aims(treasure.link_overlap_tiles(), role));
+                tiles.extend(aims(treasure.take_tiles(state.link_bounds()), role));
             }
         } else if !state.enemies.is_empty()
             && ((wanted && item.is_some())
@@ -2376,13 +2531,20 @@ pub fn ganon(state: &GameView) -> Option<(&crate::game::Enemy, GanonPhase)> {
 /// - Shown: the same for both spots he jumps to ([`GANON_JUMP_SPOTS`]); which one is the parity of the hit's frame,
 ///   which the state after it does not hold.
 /// - Brown: where one silver arrow kills him from ([`ganon_stand`]).
-/// - Dying: the tiles over his ashes, where the Triforce of Power shows (his position + 8).
+/// - Dying: the tiles Link takes the Triforce of Power from (round 40, [`crate::game::take_tiles`]) where it will
+///   show: at his position once his ashes are drawn, 8 right and 8 down of it before (asm:Ganon_UpdateDying moves
+///   him onto the ashes at count $50 and shows the room item there at $A0).
 pub fn ganon_tiles(state: &GameView, g: &crate::game::Enemy, phase: GanonPhase) -> Vec<Tile> {
     let body = |x: i32, y: i32| crate::game::overlap_tiles(Position::new(x + 8, y + 8), (2, 2));
     match phase {
         GanonPhase::Shown => GANON_JUMP_SPOTS.iter().flat_map(|&(x, y)| body(x, y)).collect(),
         GanonPhase::Brown => ganon_stand(state, g),
-        GanonPhase::Scene | GanonPhase::Hidden | GanonPhase::Dying => body(g.position.x, g.position.y),
+        GanonPhase::Scene | GanonPhase::Hidden => body(g.position.x, g.position.y),
+        GanonPhase::Dying => {
+            let shift = if state.peek(GANON_DYING_COUNT + u16::from(g.index)) < 0x50 { 8 } else { 0 };
+            let ashes = Position::new(g.position.x + shift, g.position.y + shift);
+            crate::game::take_tiles(ashes, crate::game::Take::Box, state.link_bounds())
+        }
     }
 }
 
@@ -2664,6 +2826,32 @@ pub fn start_route<R: Rng + ?Sized>(
     (chosen.0.to_owned(), Some(chosen.1))
 }
 
+/// Whether a start in `location` entered from `entry`, on the `visit` its state's name spells, is a state the route can
+/// be in (round 42): Link's progress ([`StepProgress`]: the triforce pieces, sword, bow, raft, ladder, recorder, red
+/// ring and silver arrow he holds) is the route's on entering a step of `route` there from `entry` on that visit, or,
+/// where the route never enters the room that way on that visit (a chain that wandered in; its harvest names such an
+/// entry visit 1), on entering any step of the room (a run back on the route's way). A chain handoff harvested on
+/// another order of the route fails (2.0.0.0's Dungeon 5 before Dungeon 2: no Dungeon 2 piece): no step there is
+/// played with what he holds, so a step leaving by stairs or a cave has no target and no correct exit
+/// (`route_next_with_progress`), and one leaving by an edge trains the room with what the route never brings.
+pub fn start_on_route(
+    map: &GameMap,
+    location: MapLocation,
+    entry: &str,
+    visit: u32,
+    route: &str,
+    state: &GameView,
+) -> bool {
+    let (Some(steps), Some(visits)) = (map.routes.get(route), map.visits.get(route)) else {
+        return false;
+    };
+    let progress = route_progress(map, steps);
+    let here: Vec<usize> = (0..steps.len()).filter(|&i| steps[i].location() == location).collect();
+    let named: Vec<usize> = here.iter().copied().filter(|&i| steps[i].entry == entry && visits[i] == visit).collect();
+    let steps_held = if named.is_empty() { &here } else { &named };
+    steps_held.iter().any(|&i| progress[i].matches(state))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2683,6 +2871,7 @@ mod tests {
             treasure_refused: false,
             drops_first: false,
             bag_drops: false,
+            own_bombs: 0,
             labels: Vec::new(),
         };
         for (row, correct) in [(3, true), (4, true), (15, false), (16, false)] {
@@ -2692,6 +2881,42 @@ mod tests {
                 "row {row}"
             );
         }
+    }
+
+    /// Round 42: a d3first start in 5:0x64 from E holding the route's progress there is on the route; the same
+    /// without Dungeon 2's piece (the first order's handoffs, Dungeon 5 before Dungeon 2) is not; an entry the route
+    /// never makes (from W) is judged by the room's steps, and passes with the progress of one of them.
+    #[test]
+    fn start_on_route_needs_the_routes_progress() {
+        use crate::vars::Var;
+        let map = Arc::new(GameMap::builtin());
+        let steps = &map.routes["d3first"];
+        let progress = route_progress(&map, steps);
+        let at = MapLocation::new(5, 0x64, false);
+        let i = steps.iter().position(|s| s.location() == at && s.entry == "E").unwrap();
+        let p = progress[i];
+        assert_eq!(p.triforces, 0b1111);
+        let view = |triforces: u8| {
+            let mut ram = crate::executor::tests::playable();
+            for (var, value) in [
+                (Var::Triforce, triforces),
+                (Var::Sword, p.sword as u8),
+                (Var::Bow, u8::from(p.bow)),
+                (Var::Raft, u8::from(p.raft)),
+                (Var::StepLadder, u8::from(p.ladder)),
+                (Var::Whistle, u8::from(p.recorder)),
+            ] {
+                ram[var.addr() as usize] = value;
+            }
+            let mut image = [0u8; crate::tables::RAM_SIZE];
+            image[..0x800].copy_from_slice(&ram);
+            GameView::new(&image, 0, false, map.clone())
+        };
+        assert!(start_on_route(&map, at, "E", 1, "d3first", &view(0b1111)));
+        assert!(!start_on_route(&map, at, "E", 1, "d3first", &view(0b1101)));
+        assert!(start_on_route(&map, at, "W", 1, "d3first", &view(0b1111)));
+        assert!(!start_on_route(&map, at, "W", 1, "d3first", &view(0b1101)));
+        assert!(!start_on_route(&map, at, "E", 1, "no-such-route", &view(0b1111)));
     }
 
     /// d2first: no sword before the 0x77 cave, the wood sword through the white-sword cave, the D2 triforce from the

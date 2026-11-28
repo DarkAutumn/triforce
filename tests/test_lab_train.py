@@ -6,18 +6,22 @@ import subprocess
 import sys
 
 import numpy as np
+import pytest
 import torch
 
 from triforce import jobs, nets, registry
 from triforce.lab import record, train
 from triforce.lab.collect import Teachers, task_yaml
-from triforce.specialist import load_specialist
+from triforce.specialist import load_specialist, task_files
 from triforce.runner import Policies
 
-from .conftest import ROOT, start_task
+from .conftest import ROOT, lab_start_task as start_task
 from .networks import native_spec, random_network
 
 YAML = str(ROOT / 'specialists' / 'ow-start.yaml')
+# The training tests' task (``start_task``: ow-start from the bare state ``start``) names no state_routes and the runs
+# no --state-route: round 40's refusal (``lab.recipe.check_routes``) stops that unless the run says --all-routes.
+ANY_ROUTE = '--all-routes'
 
 
 def _teachers(root):
@@ -31,13 +35,16 @@ def _teachers(root):
 def test_a_route_run_trains_on_its_own_yaml_where_there_is_one():
     """``family@d3first`` reads ``specialists/d3first/<family>.yaml`` (the wood-sword runs' tasks): each loads, on
     the route's states; a key without one (or without a route) reads the family's yaml."""
-    yamls = sorted((ROOT / 'specialists' / 'd3first').glob('*.yaml'))
-    assert len(yamls) == 21
+    # Round 40 (the generation's tasks, Tasks41): every family has its d3first task now (21 -> 34; wizzrobe's was
+    # the example of a key without one, d2first's keys are that now); `_generation.yaml` is their common block, no
+    # family's task.
+    yamls = task_files(ROOT / 'specialists' / 'd3first')
+    assert len(yamls) == 34
     for path in yamls:
         assert task_yaml(f'{path.stem}@d3first') == str(path)
         config = load_specialist(str(path))
         assert config.name == path.stem and list(config.state_routes) == ['d3first']
-    assert task_yaml('zol') == 'zol' and task_yaml('wizzrobe@d3first') == 'wizzrobe'
+    assert task_yaml('zol') == 'zol' and task_yaml('wizzrobe@d2first') == 'wizzrobe'
 
 
 def test_teachers_label_with_each_familys_network(tmp_path):
@@ -56,7 +63,7 @@ def test_teachers_label_with_each_familys_network(tmp_path):
 def test_a_two_family_run_with_teachers_trains_links_and_loads_once(tmp_path, logs_dir):
     _teachers(tmp_path)
     common = ['--families', f'ow-start={start_task()}', f'ow-start@d3first={start_task()}', '--parallel', '2',
-              '--steps-per-update', '64',
+              '--steps-per-update', '64', ANY_ROUTE,
               '--device', 'cpu', '--models-dir', str(tmp_path), '--seed', '3', '--save-every', '1']
     run = train.main(['--name', 'set', '--run-id', 'r1', '--iterations', '2', '--teacher-coeff', '1.0',
                       '--teacher-fade', '1', '--arch', 'wide', '--arch-config', '{"hidden_dim": 32, "depth": 1}',
@@ -99,9 +106,30 @@ def run_summary(run):
     return json.loads((run / 'train_summary.json').read_text())
 
 
+def test_the_teacher_term_holds_fades_and_stops_at_its_floor(capsys):
+    """Stage52: held for --teacher-hold iterations, then linear over --teacher-fade down to --teacher-floor, which it
+    keeps; the floor is recorded only when set (a run without one keeps its recipe), in [0, --teacher-coeff]."""
+    base = ['--name', 'x', '--families', 'zol', '--teacher-coeff', '1.0', '--teacher-hold', '10',
+            '--teacher-fade', '20']
+    faded = train.parse_args(base)
+    assert [train.teacher_coeff(faded, i) for i in (1, 10, 20, 30, 31, 100)] == [1.0, 1.0, 0.5, 0.0, 0.0, 0.0]
+    floor = train.parse_args([*base, '--teacher-floor', '0.3'])
+    assert [train.teacher_coeff(floor, i) for i in (1, 10, 20, 26, 30, 100)] == [1.0, 1.0, 0.5, 0.3, 0.3, 0.3]
+    kept = train.parse_args([*base[:-2], '--teacher-fade', '0', '--teacher-floor', '0.3'])
+    assert train.teacher_coeff(kept, 100) == 1.0
+    faded.aux = floor.aux = []
+    record = lambda args: train.training_settings(args, train.PPOConfig(), None, 64, False, {})['teacher']
+    assert 'floor' not in record(faded) and record(floor)['floor'] == 0.3
+    for bad in ('-0.1', '1.5'):
+        with pytest.raises(SystemExit):
+            train.parse_args([*base, '--teacher-floor', bad])
+    assert '--teacher-floor' in capsys.readouterr().err
+
+
 def test_imitation_alone_with_the_teachers_acting_and_the_recorder(tmp_path, logs_dir):
     _teachers(tmp_path)
     run = train.main(['--name', 'imit', '--run-id', 'r2', '--families', f'ow-start={start_task()}', '--parallel', '2',
+                      ANY_ROUTE,
                       '--steps-per-update', '64', '--device', 'cpu', '--models-dir', str(tmp_path), '--seed', '4',
                       '--iterations', '2', '--mode', 'imitate', '--actor', 'teacher', '--epochs', '2'])
     lines = (run / 'metrics.jsonl').read_text().splitlines()
@@ -142,7 +170,7 @@ def test_teacher_weights_need_targets_and_rehearsal(tmp_path):
                        '--device', 'cpu', '--models-dir', str(tmp_path), '--out', str(tmp_path / 'data')])
     _, data = record.load(out)
     _cache(data, tmp_path / 'cache', 'ow-start')
-    run = train.main(['--name', 'reh', '--run-id', 'r3', '--families', f'ow-start@d3first={start_task()}',
+    run = train.main(['--name', 'reh', '--run-id', 'r3', '--families', f'ow-start@d3first={start_task()}', ANY_ROUTE,
                       '--parallel', '1',
                       '--steps-per-update', '32', '--device', 'cpu', '--models-dir', str(tmp_path), '--seed', '5',
                       '--iterations', '2', '--teacher-coeff', '1.0',
@@ -163,7 +191,8 @@ def test_the_wrapper_dry_call_writes_the_training_steps_and_creates_nothing(tmp_
     estimate = tmp_path / 'estimate.json'
     environ = {**{k: v for k, v in os.environ.items() if k != jobs.JOB_ID_ENV}, jobs.JOB_ESTIMATE_ENV: str(estimate)}
     out = subprocess.run([sys.executable, '-m', 'triforce.lab.train', '--name', 'dry', '--run-id', 'r1', '--families',
-                          f'ow-start={start_task()}', '--parallel', '2', '--steps-per-update', '64', '--iterations',
+                          f'ow-start={start_task()}', ANY_ROUTE, '--parallel', '2', '--steps-per-update', '64',
+                          '--iterations',
                           '3', '--device',
                           'cpu', '--models-dir', str(tmp_path / 'models'), '--logs-dir', str(tmp_path / 'logs')],
                          env=environ, cwd=ROOT, capture_output=True, text=True, timeout=120, check=False)

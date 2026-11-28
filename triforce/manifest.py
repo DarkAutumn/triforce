@@ -37,7 +37,8 @@ from . import build as module_build
 from .paths import ROOT
 
 SCHEMA = 1
-GROUPS = ('code', 'task', 'data', 'networks', 'arguments')       # what ``group`` sorts a difference into
+# What ``group`` sorts a difference into (``training``: a lab run's resolved PPO, auxiliary and teacher settings).
+GROUPS = ('code', 'task', 'data', 'networks', 'training', 'arguments')
 RUN_FIELDS = ('seeds', 'job', 'kind', 'schema', 'output')         # differ from run to run of one recipe
 
 
@@ -135,8 +136,9 @@ def job() -> Optional[dict]:
 
 
 def task(config, path=None) -> dict:
-    """The task: family, yaml (label, SHA-256), its ``extends`` chain (``[{'yaml', 'sha256'}]``, the base first, and
-    the keys this file sets over it, ``overrides``) and the effective config after defaults (its SHA-256)."""
+    """The task: family, yaml (label, SHA-256), its ``extends`` chain (``[{'yaml', 'sha256'}]``, every base in merge
+    order, a base's own bases before it, and the keys this file sets over them, ``overrides``) and the effective
+    config after defaults (its SHA-256)."""
     import yaml as pyyaml  # pylint: disable=import-outside-toplevel
     effective = config.to_dict()
     text = json.dumps(effective, sort_keys=True)
@@ -148,21 +150,24 @@ def task(config, path=None) -> dict:
            'effective': effective, 'effective_sha256': hashlib.sha256(text.encode()).hexdigest()}
     own = pyyaml.safe_load(file.read_text(encoding='utf-8')) if file.is_file() else None
     if isinstance(own, dict) and 'extends' in own:
-        chain, current = [], file
-        while True:
+        def bases(current: Path, depth: int) -> list:
+            # `extends:` is a path or a list of them (round 40), merged in order: each base after its own bases.
             values = pyyaml.safe_load(current.read_text(encoding='utf-8'))
-            if not isinstance(values, dict) or 'extends' not in values or len(chain) > 16:
-                break
-            current = current.parent / values['extends']
-            chain.insert(0, {'yaml': label(current), 'sha256': file_sha256(current)})
-        out['extends'] = chain
+            named = values.get('extends') if isinstance(values, dict) and depth <= 16 else None
+            found = []
+            for base in [] if named is None else [named] if isinstance(named, str) else named:
+                base = current.parent / base
+                found += bases(base, depth + 1) + [{'yaml': label(base), 'sha256': file_sha256(base)}]
+            return found
+        out['extends'] = bases(file, 0)
         out['overrides'] = {key: value for key, value in own.items() if key != 'extends'}
     return out
 
 
-def data(config, states_dir=None, trajectories=None, start_state=None, demos=()) -> dict:
+def data(config, states_dir=None, trajectories=None, start_state=None, demos=(), demo_groups=None) -> dict:
     """The data sets a training of ``config`` draws: seed states per glob, harvested states, curriculum tracks,
-    demonstration files (``start_state``: a pinned start, the only state drawn)."""
+    demonstration files (``start_state``: a pinned start, the only state drawn; ``demo_groups``: one group a
+    demonstration file, each entry's ``group``, when the rows are drawn by group: ``demos.recipe``)."""
     from . import _native  # pylint: disable=import-outside-toplevel
     from .inputs import untracked  # pylint: disable=import-outside-toplevel
     base = Path(states_dir or _native.paths()['states_dir'])
@@ -178,12 +183,27 @@ def data(config, states_dir=None, trajectories=None, start_state=None, demos=())
                             **tree(config.resolve_harvested_states(states_dir))}
         if trajectories is not None:
             folder = Path(trajectories)
-            files = [p for p in folder.rglob('*') if p.is_file()]
+            # A folder of links to tracks (``lab.collect.route_only``) is hashed through them, by the links' names.
+            files = [path for top, _, names in os.walk(folder, followlinks=True)
+                     for path in (Path(top) / name for name in names) if path.is_file()]
             out['curriculum'] = {'dir': label(folder), 'tracks': len(list(folder.glob('*/trajectory.json'))),
                                  'untracked': untracked(config), **tree(files, folder)}
     if demos:
-        out['demos'] = [{'file': label(p), 'sha256': file_sha256(p)} for p in demos]
+        out['demos'] = demo_entries(demos, demo_groups)
     return out
+
+
+def demo_entries(demos, groups=None) -> list[dict]:
+    """``data.demos``: each demonstration file's label and hash, and its group when the rows are drawn by group (no
+    ``group`` key otherwise: a recipe without groups reads as before)."""
+    return [{'file': label(p), 'sha256': file_sha256(p), **({} if groups is None else {'group': groups[i]})}
+            for i, p in enumerate(demos)]
+
+
+def demo_groups(data_: dict) -> Optional[list[str]]:
+    """The demonstration files' groups a manifest's ``data`` records (``demo_entries``), None when it records none."""
+    entries = data_.get('demos') or []
+    return [e['group'] for e in entries] if entries and 'group' in entries[0] else None
 
 
 def network(path, act: Optional[str] = None) -> dict:
@@ -349,10 +369,16 @@ def legacy_chain(provenance: dict) -> dict:
 
 
 def read(source) -> dict:
-    """The manifest of a run dir (its ``run.json``), a ``run.json``, a chain output or its ``.meta.json``, an
-    evaluation's ``.meta.json``, or a statistics file (``.stats.json``); a record from before manifests is read by
-    ``legacy_train`` / ``legacy_chain``.  Raises ``ValueError`` for anything else."""
+    """The manifest of a run dir (its ``run.json``), a store run named ``FAMILY/RUN`` (a lab run ``NAME/RUN``), a
+    ``run.json``, a chain output or its ``.meta.json``, an evaluation's ``.meta.json``, or a statistics file
+    (``.stats.json``); a record from before manifests is read by ``legacy_train`` / ``legacy_chain``.  Raises
+    ``ValueError`` for anything else."""
     path = Path(source)
+    if not path.exists() and '/' in str(source) and not str(source).endswith('.json'):
+        from . import paths  # pylint: disable=import-outside-toplevel
+        family, _, run = str(source).strip('/').rpartition('/')
+        if paths.store_exists() and paths.run_dir(family, run).is_dir():
+            path = paths.run_dir(family, run)
     if path.is_dir():
         path = path / 'run.json'
     elif not path.name.endswith('.json') and Path(f'{path}.meta.json').is_file():
@@ -370,11 +396,12 @@ def read(source) -> dict:
     raise ValueError(f"{path}: holds no manifest and is no training's run.json or chain's .meta.json")
 
 
-# What may differ between two runs of one recipe (``same_recipe``): the run's own fields, its seeds, ids, outputs and
-# where it logs, and when its module was built.
+# What may differ between two runs of one recipe (``same_recipe``): the run's own fields, its seeds, ids (a lab run's
+# set name, the run it resumes), outputs and where it logs, and when its module was built.
 RUN_PATHS = ('schema', 'kind', 'seeds', 'job', 'output', 'code.module.built', 'arguments.seed', 'arguments.run_id',
-             'arguments.events', 'arguments.logs_dir', 'arguments.models_dir', 'arguments.output',
-             'arguments.same_recipe_as', 'arguments.same_team_as', 'arguments.except_', 'arguments.first_seed')
+             'arguments.name', 'arguments.resume', 'arguments.events', 'arguments.logs_dir', 'arguments.models_dir',
+             'arguments.output', 'arguments.same_recipe_as', 'arguments.same_team_as', 'arguments.except_',
+             'arguments.first_seed')
 
 
 def matches(path: str, key: str) -> bool:

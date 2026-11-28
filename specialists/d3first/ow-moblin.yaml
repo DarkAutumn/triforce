@@ -2,6 +2,7 @@
 # rebuilt (the yaml it trained on lived in its round's worktree, gone): the family's yaml with state_routes
 # [d3first] and the run's own terms as its run.json and docs/experiments/round32.md ("Arm") record them: harvested
 # handoffs at 0.25, no chain_hp. The lab reads this file for the key f"{family}@d3first" (lab.collect.task_yaml).
+extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
 name: ow-moblin
 rooms:
 - (0, 0x3d)
@@ -50,9 +51,6 @@ ram_randomization:
   - 0
   - 8
   bombs_share: 0.5
-  help_count:
-  - 0
-  - 9
 items:
   bombs: tenth
   recorder: true
@@ -61,10 +59,7 @@ clips:
   enabled: true
   off_share: 0
 curriculum:
-  enabled: true
-  untracked:                              # round 40: the seed states that train without a track (triforce.inputs)
-  - d3first_0_3ds_[0-9]
-  - d3first_0_4dw_v2_[0-9]
+  enabled: true                           # round 45: every walked door tracked (Tracks45)
 one_room: true
 max_steps: 600
 warm_start: null
@@ -87,4 +82,3 @@ notes: 'Moblin rooms. 0x5b, 0x5c, 0x5d and 0x4d from S on the way to D2; 0x4d fr
   zero-shot 0 of 40.'
 state_routes:
 - d3first
-harvested_fraction: 0.25

@@ -4,7 +4,7 @@
         [--iterations N] [--steps-per-update N] [--device cuda|cpu] [--run-id ID] [--models-dir DIR]
         [--stop-success RATE [--stop-patience N]] [--curriculum TRAJECTORIES_DIR] [--events JSONL | --logs-dir DIR]
         [--ent-coeff C] [--ent-anneal SHARE] [--shaping-anneal N] [--best-of-n RUNS [--best-keep K] [--best-every N]
-        [--best-coeff C] [--best-parallel P]] [--demos FILE... [--demo-coeff C]]
+        [--best-coeff C] [--best-parallel P]] [--demos FILE... [--demo-coeff C]] [--no-task-demos]
         [--sil-coeff C [--sil-value-coeff B] [--sil-capacity ROWS]]
         [--search JSON [--search-coeff C]] [--plr [--plr-beta B] [--plr-rho R] [--plr-uniform U]]
         [--ppg [--ppg-every N] [--ppg-aux-epochs E] [--ppg-clone-coeff C]]
@@ -53,7 +53,10 @@ iterations the current policy plays RUNS episodes from every seed start state on
 become the behavior-cloning batch, weighted ``--best-coeff`` (the demo-regularization term; ``best/*`` metrics).
 ``--demos FILE... [--demo-coeff C]`` (``demos.py``) fills the same term, for the whole run, with demonstration rows
 recorded from a scripted rule (``losses/demo_bc_loss``, ``charts/demo_bc_accuracy``); not with ``--best-of-n``. A row
-whose duration is ``demos.ANY_DURATION`` clones its kind and direction only.
+whose duration is ``demos.ANY_DURATION`` clones its kind and direction only.  A task's own ``demos: {files, coeff}``
+(round 40; ``inputs.task_demos``, names under the demos data folder) is cloned the same way: ``--demos`` adds to it,
+``--demo-coeff`` overrides its weight, ``--no-task-demos`` leaves it out; the manifest's ``data.demos`` lists every
+file cloned with its checksum.
 ``--sil-coeff C`` (self-imitation learning, §3; ``ppo.SilReplay``): each rollout's rows whose λ=1 return R beat the
 critic's value V(s) go into a FIFO replay of ``--sil-capacity`` rows; every minibatch adds
 ``C · (−log π(a|s) · max(0, R − V) + ½ β · max(0, R − V)²)`` over a minibatch-sized uniform sample of it
@@ -104,6 +107,7 @@ import sys
 import time
 import traceback
 from collections import Counter, deque
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -115,15 +119,16 @@ from . import lineage, manifest, paths, registry, store
 from ._native import CurriculumSpec, EnvPool, TrainTask
 from .best_of_n import collect_best, success_by_state
 from .clips import OFF_LABEL, episode_jobs
-from .demos import load_demos
+from .demos import load_demos, recipe as demo_recipe, row_weights
 from .events import (LOGS_DIR_ENV, PROGRESS_METRICS, EventLog, TrainingPlan, has_plan, new_log_dir,
                      write_json_atomic)
-from .jobs import announce, flag, work
+from .jobs import Speed, announce, flag, work
+from .jobspeed import network_name
 from .jobs import progress as job_progress
 from .metrics import MetricsLogger, format_summary
 from .model import ModelConfig, ZeldaPolicy, obs_spec_from_space
 from .observation import observation_space
-from .inputs import MissingInput, check_task
+from .inputs import MissingInput, check_task, task_demos
 from .ppo import PPO, IterationResult, PPOConfig
 from .run_stats import TRAIN_NAME as TRAIN_STATS
 from .run_stats import write_train as write_train_stats
@@ -310,7 +315,11 @@ def parse_args(argv=None):
     parser.add_argument('--demos', nargs='+', default=None, metavar='FILE',
                         help="demonstration files (triforce.demos, .npz) to behavior-clone during PPO (weight "
                              "--demo-coeff); not with --best-of-n, which fills the same term")
-    parser.add_argument('--demo-coeff', type=float, default=0.2, help="weight of the --demos cloning loss")
+    parser.add_argument('--demo-coeff', type=float, default=None,
+                        help="weight of the demonstrations' cloning loss (default: the task's demos: coeff, else "
+                             "0.2)")
+    parser.add_argument('--no-task-demos', action='store_true',
+                        help="leave out the demonstration files the task declares (demos:)")
     parser.add_argument('--sil-coeff', type=float, default=PPOConfig.sil_coeff,
                         help="self-imitation learning (better-play §3): weight of the SIL loss on replayed rows whose "
                              "Monte-Carlo return beat the critic; 0 = off")
@@ -382,12 +391,38 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
+_HELD = {'depth': 0, 'signum': None}       # ``interrupts_held``: how deep, and a SIGTERM that came meanwhile
+
+
 def interrupt_on_sigterm():
     """Makes SIGTERM raise KeyboardInterrupt, so a killed run still saves its checkpoint and writes its final
-    events.  (Background processes can inherit an ignored SIGINT; SIGTERM always arrives.)"""
+    events.  (Background processes can inherit an ignored SIGINT; SIGTERM always arrives.)  Inside
+    ``interrupts_held`` the signal is kept and raised as the block ends."""
     def handler(signum, frame):  # pylint: disable=unused-argument
+        if _HELD['depth']:
+            _HELD['signum'] = signum
+            return
         raise KeyboardInterrupt(f"signal {signum}")
     signal.signal(signal.SIGTERM, handler)
+
+
+@contextmanager
+def interrupts_held():
+    """A block a SIGTERM must not cut (``interrupt_on_sigterm``): the KeyboardInterrupt comes as it ends.  An
+    exception raised in library code that waits on a ``threading.Condition`` is not always a KeyboardInterrupt:
+    TensorBoard's writer puts each scalar on a bounded queue, and the interrupt raised while ``queue.put`` waits for
+    room can surface as ``RuntimeError: release unlocked lock`` (``Condition.wait`` re-acquires its lock in a Python
+    ``finally``), which no ``except KeyboardInterrupt`` catches: the training ends in a traceback, exit 1, without
+    its summary (Gen40fix: ``test_an_interrupted_run_saves_but_exits_130`` under load, whose SIGTERM follows the
+    first line of ``metrics.jsonl``, written just before the scalars)."""
+    _HELD['depth'] += 1
+    try:
+        yield
+    finally:
+        _HELD['depth'] -= 1
+    if not _HELD['depth'] and _HELD['signum'] is not None:
+        signum, _HELD['signum'] = _HELD['signum'], None
+        raise KeyboardInterrupt(f"signal {signum}")
 
 
 EXIT_INTERRUPTED = 130
@@ -493,7 +528,7 @@ def validate_args(args):
               (args.stop_check_gap >= 1, "--stop-check-gap must be >= 1"),
               (args.best_of_n <= 0 or args.best_every >= 1, "--best-every must be >= 1"),
               (not (args.demos and args.best_of_n > 0), "--demos and --best-of-n both fill the cloning term"),
-              (args.demo_coeff >= 0, "--demo-coeff must be >= 0"),
+              (args.demo_coeff is None or args.demo_coeff >= 0, "--demo-coeff must be >= 0"),
               (args.steps_per_update >= args.parallel, "--steps-per-update must be >= --parallel"),
               (args.device != 'cuda' or torch.cuda.is_available(),
                "--device cuda (the default) needs a GPU, and none is available: pass --device cpu to train on the CPU")]
@@ -639,8 +674,8 @@ def data_sources(args) -> dict:
 
 def source_lines(args, data: dict) -> dict:
     """kind -> one line saying which data the training reads and why (printed at its start, carried by its
-    manifest): this checkout's own folder (the layout before the store), a store snapshot (``--data`` or the kind's
-    current one), or none."""
+    manifest): this checkout's own folder (the layout before the store), a store snapshot (``--data``, the
+    checkout's pin in ``triforce/data_pins.yaml``, or the kind's current one), or none."""
     named = {item.partition('=')[0] for item in args.data}
     lines = {}
     for kind, (path, record) in data.items():
@@ -650,8 +685,8 @@ def source_lines(args, data: dict) -> dict:
         elif record.get('legacy'):
             lines[kind] = f"this checkout's folder {path} (the layout before the store)"
         else:
-            lines[kind] = (f"store snapshot {record['snapshot']} "
-                           f"({'--data' if kind in named else 'current'}: {path})")
+            why = '--data' if kind in named else f'pinned by {paths.PINS_FILE}' if record.get('pinned') else 'current'
+            lines[kind] = f"store snapshot {record['snapshot']} ({why}: {path})"
     return lines
 
 
@@ -718,7 +753,12 @@ def main(argv=None) -> Path:
     missing = [path for path in args.demos or () if not Path(path).is_file()]
     if missing:
         raise MissingInput(f"--demos {', '.join(missing)}: no such file")
-    recipe = recipe_manifest(args, config, source, probe.folder('trajectories'))
+    args.demos, args.demo_coeff, demo_groups = demo_recipe([] if args.no_task_demos else [task_demos(config)],
+                                                           args.demos, args.demo_coeff)
+    if args.demos and args.best_of_n > 0:
+        raise SystemExit("the task's demos and --best-of-n both fill the cloning term (--no-task-demos leaves the "
+                         "task's out)")
+    recipe = recipe_manifest(args, config, source, probe.folder('trajectories'), demo_groups)
     recipe['sources'] = {'models': registry.models_source(args.models_dir), **sources}
     if args.same_recipe_as:
         check_same_recipe(recipe, args.same_recipe_as, args.except_)
@@ -799,15 +839,16 @@ class RecipeMismatch(Exception):
     """``--same-recipe-as``: this training differs from the named run in more than ``--except`` allows."""
 
 
-def recipe_manifest(args, config, source: Optional[Path], trajectories_root: Optional[Path] = None) -> dict:
+def recipe_manifest(args, config, source: Optional[Path], trajectories_root: Optional[Path] = None,
+                    demo_groups: Optional[list[str]] = None) -> dict:
     """The training's manifest (``triforce.manifest``) as far as it is known before it starts: the task, the data it
-    draws (``trajectories_root``: ``Where``'s), the network it starts from, the arguments and the seed (``_train`` adds
-    the pool's seed)."""
+    draws (``trajectories_root``: ``Where``'s; ``demo_groups``: the demonstration files' groups, ``demos.recipe``),
+    the network it starts from, the arguments and the seed (``_train`` adds the pool's seed)."""
     networks = {} if source is None else {'warm_start': manifest.network(source)}
     return manifest.build('train', arguments_=vars(args), seeds={'seed': args.seed},
                           task=manifest.task(config, args.specialist),
                           data=manifest.data(config, args.states_dir, curriculum_dir(args, config, trajectories_root),
-                                             args.start_state, args.demos or ()),
+                                             args.start_state, args.demos or (), demo_groups),
                           networks=networks, models=manifest.models(args.models_dir))
 
 
@@ -996,9 +1037,12 @@ def _train(args, specialist: str, run_id: str, where: Where, out_dir: Path, even
 
     best_metrics = refresh_best(0) if args.best_of_n > 0 else {}
     if args.demos:
+        groups = manifest.demo_groups(recipe['data'])
         ppo.demo_batch = load_demos(args.demos)
+        ppo.demo_weights = row_weights(args.demos, groups)
+        drawn = 'every row alike' if groups is None else f'{len(set(groups))} groups, equal shares'
         print(f"[train] demonstrations: {ppo.demo_batch[2].shape[0]} rows from {', '.join(args.demos)} "
-              f"(weight {args.demo_coeff})", flush=True)
+              f"(weight {args.demo_coeff}; {drawn})", flush=True)
 
     def save():
         registry.save_checkpoint(specialist, run_id, network, ppo.optimizer, iterations=state['iteration'],
@@ -1100,11 +1144,13 @@ def _train(args, specialist: str, run_id: str, where: Where, out_dir: Path, even
         if stop:
             stop = confirm_stop(result.iteration)
         state['metrics'] = metrics
-        logger.log(state['iteration'], state['steps'], metrics)
+        with interrupts_held():                 # TensorBoard's queue: a SIGTERM waits for the scalars
+            logger.log(state['iteration'], state['steps'], metrics)
         print(f"[train] iter={state['iteration']} steps={state['steps']} " + format_summary(metrics), flush=True)
         elapsed = time.time() - started
         fraction = result.iteration / args.iterations
         job_progress(state['steps'] - start_steps, target_steps - start_steps, 'steps', specialist)
+        speed.update(state['steps'] - start_steps, metrics.get('charts/rollout_SPS'))
         events.emit('progress', iteration=state['iteration'], iterations=start_iteration + args.iterations,
                     steps=state['steps'], target_steps=target_steps, fraction=round(fraction, 4),
                     elapsed=round(elapsed, 1), sps=round((state['steps'] - start_steps) / elapsed, 1),
@@ -1127,6 +1173,10 @@ def _train(args, specialist: str, run_id: str, where: Where, out_dir: Path, even
         return True
 
     started = time.time()
+    # The run's steps a second for the queue (round40.md "Steps a second on record"; the Rust actor's network: no
+    # look-ahead in this trainer).
+    speed = Speed(network_name(network.config.to_dict()), args.parallel, None, total=target_steps - start_steps,
+                  began=started)
     status = 'completed'
     try:
         ppo.train(network, pool, args.iterations, callback=on_iteration, start_steps=start_steps,

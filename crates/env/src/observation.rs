@@ -38,14 +38,23 @@ use zelda::{Action, Change};
 /// 8 (round 40, "Observation v7's danger block"): one NEW key, `entity_threat` (per entity slot, range-aware: frames to
 /// contact within a horizon, the shooter's threat lane, the bomb carrier: `threat_block`), filled only with
 /// `obs.threat` (zeros otherwise, as `target`); no schema 7 key or column changes.
-pub const OBS_SCHEMA_VERSION: u32 = 8;
+/// 9 (round 40, "The chase target"): two NEW keys, `chase` (where the monsters are sent: the flip, the target relative
+/// to Link, the frames to the next flip, Link's offset from the mirror's fixed point) and `entity_chase` (per entity
+/// slot, what a grid-point walker may do at its next grid point), filled only with `obs.chase` (zeros otherwise:
+/// `chase_blocks`); no schema 8 key or column changes.
+/// 10 (round 40, "The Goriya teacher"; the owner's three columns, Nov 26): one NEW key, `entity_shooter` (per entity
+/// slot, when a shooter fires next: `loaded`, `throw_time`, `will_throw`; the Goriyas first, every shooter
+/// `zelda::shooter::throw` covers since "Every shooter": `shooter_block`), filled only with `obs.shooter` (zeros
+/// otherwise); no schema 9 key or column changes.
+pub const OBS_SCHEMA_VERSION: u32 = 10;
 
 /// The oldest observation schema whose checkpoints still load as they are (AGENTS.md "Versioning": compatibility is
 /// decided by the schema numbers, not the repo version): their `model_config.obs_spec` a subset of `OBS_SPEC` (same
 /// shapes and vocabularies), every column they read meaning what it meant. A change that only adds keys, or columns
 /// at a block's end, leaves it; one that changes what an existing column means raises it to the new
-/// `OBS_SCHEMA_VERSION` (older models are then widened by `triforce convert-model` or retrained). 6: schemas 7 and 8
-/// only added keys (`entity_rel`, `entity_contact`; `entity_threat`); schema 5 is widened by `convert-model`.
+/// `OBS_SCHEMA_VERSION` (older models are then widened by `triforce convert-model` or retrained). 6: schemas 7 to 10
+/// only added keys (`entity_rel`, `entity_contact`; `entity_threat`; `chase`, `entity_chase`; `entity_shooter`);
+/// schema 5 is widened by `convert-model`.
 pub const OLDEST_OBS_SCHEMA: u32 = 6;
 
 /// NES object slots 1-$B, then the room item ("treasure").
@@ -73,6 +82,12 @@ pub const ENTITY_REL_SIZE: usize = 10;
 pub const ENTITY_CONTACT_SIZE: usize = 23;
 /// Schema 8: `entity_threat` columns a slot (`threat_block`).
 pub const ENTITY_THREAT_SIZE: usize = 15;
+/// Schema 9: `chase` columns (`chase_blocks`).
+pub const CHASE_SIZE: usize = 7;
+/// Schema 9: `entity_chase` columns a slot (`chase_blocks`).
+pub const ENTITY_CHASE_SIZE: usize = 12;
+/// Schema 10: `entity_shooter` columns a slot (`shooter_block`).
+pub const ENTITY_SHOOTER_SIZE: usize = 3;
 
 const PLAY_Y0: f64 = 64.0;
 const PLAY_H: f64 = 176.0;
@@ -339,6 +354,11 @@ pub struct FeatureNames {
     pub entity_contact: Vec<String>,
     /// Schema 8: `entity_threat` columns.
     pub entity_threat: Vec<String>,
+    /// Schema 9: `chase` and `entity_chase` columns.
+    pub chase: Vec<String>,
+    pub entity_chase: Vec<String>,
+    /// Schema 10: `entity_shooter` columns.
+    pub entity_shooter: Vec<String>,
     pub target: Vec<String>,
 }
 
@@ -573,6 +593,12 @@ fn build_feature_names() -> FeatureNames {
         entity_threat.extend(["stand", "N", "S", "W", "E"].iter().map(|m| format!("{group}_{m}")));
     }
     entity_threat.extend(s(&["lane_ready", "lane_wait", "lane_in", "lane_soon", "bomb_carrier"]));
+    let chase = s(&["other", "target_dx", "target_dy", "flip_time", "hotspot_dx", "hotspot_dy", "mirror_gap"]);
+    let entity_chase = s(&[
+        "turns", "grid_time", "toward", "toward_N", "toward_S", "toward_W", "toward_E", "chance", "reverse",
+        "timer_turn", "toward_link", "reverse_link",
+    ]);
+    let entity_shooter = s(&["loaded", "throw_time", "will_throw"]);
 
     FeatureNames {
         room_state: rs,
@@ -584,6 +610,9 @@ fn build_feature_names() -> FeatureNames {
         entity_rel,
         entity_contact,
         entity_threat,
+        chase,
+        entity_chase,
+        entity_shooter,
     }
 }
 
@@ -601,7 +630,7 @@ pub struct ObsKeySpec {
 }
 
 /// Every observation key, in `observation_space` order.
-pub const OBS_SPEC: [ObsKeySpec; 13] = [
+pub const OBS_SPEC: [ObsKeySpec; 16] = [
     ObsKeySpec {
         key: "room_id",
         shape: &[1],
@@ -706,6 +735,30 @@ pub const OBS_SPEC: [ObsKeySpec; 13] = [
         low: 0.0,
         high: 1.0,
     },
+    ObsKeySpec {
+        key: "chase",
+        shape: &[CHASE_SIZE],
+        vocab: None,
+        dtype: "float32",
+        low: -1.0,
+        high: 1.0,
+    },
+    ObsKeySpec {
+        key: "entity_chase",
+        shape: &[NUM_ENTITY_SLOTS, ENTITY_CHASE_SIZE],
+        vocab: None,
+        dtype: "float32",
+        low: 0.0,
+        high: 1.0,
+    },
+    ObsKeySpec {
+        key: "entity_shooter",
+        shape: &[NUM_ENTITY_SLOTS, ENTITY_SHOOTER_SIZE],
+        vocab: None,
+        dtype: "float32",
+        low: 0.0,
+        high: 1.0,
+    },
 ];
 
 /// One observation (every key of `OBS_SPEC`).
@@ -730,6 +783,13 @@ pub struct Observation {
     /// Schema 8: per entity slot, range-aware contact, the shooter's lane, the bomb carrier (`threat_block`; all
     /// zero with `obs.threat` off).
     pub entity_threat: [[f32; ENTITY_THREAT_SIZE]; NUM_ENTITY_SLOTS],
+    /// Schema 9: where the monsters are sent (`chase_blocks`; all zero with `obs.chase` off).
+    pub chase: [f32; CHASE_SIZE],
+    /// Schema 9: per entity slot, what a grid-point walker may do at its next grid point (`chase_blocks`; all zero
+    /// with `obs.chase` off).
+    pub entity_chase: [[f32; ENTITY_CHASE_SIZE]; NUM_ENTITY_SLOTS],
+    /// Schema 10: per entity slot, when a shooter fires next (`shooter_block`; all zero with `obs.shooter` off).
+    pub entity_shooter: [[f32; ENTITY_SHOOTER_SIZE]; NUM_ENTITY_SLOTS],
 }
 
 /// `room_id` embedding index for (level, in_cave, room).
@@ -999,22 +1059,97 @@ pub fn threat_block(
     out
 }
 
+/// Schema 9's two blocks (round40.md "The chase target"; `zelda::chase`): where the monsters are sent and what each
+/// grid-point walker may do at its next grid point. Arithmetic on the current RAM only (no emulator step, no random
+/// byte). Observation slot `i` is RAM object slot `i + 1`; the treasure slot is all 0.
+///
+/// `chase` (`[7]`): `other` (`$60`: the monsters chase the stored point, not Link); `target_dx`, `target_dy` (the
+/// chase target `$61/$62` minus Link's corner, / 255: 0 while it is Link); `flip_time` (frames to the next flip of
+/// `$60`, `zelda::chase::flip_frames`, / 70); `hotspot_dx`, `hotspot_dy` (Link's corner minus the mirror's fixed point
+/// 127.5, / 128, clipped); `mirror_gap` (the larger axis gap between Link and his mirror, |2v - 255|, / 255).
+///
+/// `entity_chase` (`[12, 12]`), for a monster `zelda::chase::turn_at` covers (the wanderers and the Goriya rule; a
+/// live one that is not knocked back, stunned or frozen by the clock), else all 0: `turns` 1; `grid_time` (frames to
+/// the frame it decides at its next grid point, / 64, at most 1); `toward` (the chase target is within its turn
+/// window there: 8 px on an axis for a wanderer, $51 on the longer axis for the Goriya rule); `toward_{N,S,W,E}` (the
+/// direction of that turn); `chance` (the chance it is taken there: (rate + 1) / 256 a decision over the decisions it
+/// makes at the point, 1 for the Goriya rule; 0 without `toward`); `reverse` (that turn is a reversal: the target
+/// behind it on its line); `timer_turn` (its turn timer is out by then: without the homing turn it turns
+/// perpendicular, toward the target); `toward_link`, `reverse_link` (the same test with Link's own corner as the
+/// target: a turn at him, and whether it reverses onto him: the owner's "don't chase").
+pub fn chase_blocks(ram: &[u8]) -> ([f32; CHASE_SIZE], [[f32; ENTITY_CHASE_SIZE]; NUM_ENTITY_SLOTS]) {
+    use zelda::chase;
+    let c = chase::chase(ram);
+    let (lx, ly) = (ram[OBJ_X] as f32, ram[OBJ_Y] as f32);
+    let gap = |v: f32| (2.0 * v - 255.0).abs();
+    let global = [
+        b(c.other),
+        ((c.x as f32 - lx) / 255.0).clamp(-1.0, 1.0),
+        ((c.y as f32 - ly) / 255.0).clamp(-1.0, 1.0),
+        (c.flip as f32 / chase::FLIP_MAX as f32).min(1.0),
+        ((lx - chase::HOTSPOT) / 128.0).clamp(-1.0, 1.0),
+        ((ly - chase::HOTSPOT) / 128.0).clamp(-1.0, 1.0),
+        gap(lx).max(gap(ly)) / 255.0,
+    ];
+    let mut per = [[0f32; ENTITY_CHASE_SIZE]; NUM_ENTITY_SLOTS];
+    for (i, row) in per.iter_mut().enumerate().take(TREASURE_SLOT) {
+        let Some(t) = chase::turn_at(ram, i + 1) else {
+            continue;
+        };
+        let dir = t.toward.unwrap_or(0);
+        *row = [
+            1.0,
+            (t.point.frames as f32 / chase::MAX_FRAMES as f32).min(1.0),
+            b(t.toward.is_some()),
+            b(dir == 8),
+            b(dir == 4),
+            b(dir == 2),
+            b(dir == 1),
+            t.chance,
+            b(t.reverse()),
+            b(t.timer_turn.is_some()),
+            b(t.toward_link.is_some()),
+            b(t.reverse_link()),
+        ];
+    }
+    (global, per)
+}
+
+/// Schema 10's block (round40.md "The Goriya teacher", "Every shooter"; `zelda::shooter`): when each shooter fires
+/// next, from the current RAM only (no emulator step, no random byte read). Observation slot `i` is RAM object slot
+/// `i + 1`; the treasure slot and any object `zelda::shooter::throw` does not cover are all 0. Covered: the Goriyas
+/// `$05/$06`, Lynels `$01/$02`, Moblins `$03/$04`, Octoroks `$07-$0A`, the Zora `$11`, Aquamentus `$3D`, Gohma
+/// `$33/$34`, the red Wizzrobe `$24`.
+///
+/// `entity_shooter` (`[12, 3]`): `loaded` (it holds its next shot and can act: a Goriya live, not waiting for its
+/// boomerang, not stunned, no clock; each type's reading in `zelda::shooter`); `throw_time` (1 − the frames until its
+/// timer lets it shoot / 112 while loaded, at least 0: a Goriya's ObjTimer, a walking shooter's stand, the Zora's
+/// surfacing, ...; 0 otherwise); `will_throw` (the chance it shoots within the next 16 frames, the room as it stands:
+/// 1 or 0 by the game's rule, a red Goriya's by its 2-in-256 roll a frame on the frames the rest of the rule lets it).
+pub fn shooter_block(ram: &[u8]) -> [[f32; ENTITY_SHOOTER_SIZE]; NUM_ENTITY_SLOTS] {
+    let mut out = [[0f32; ENTITY_SHOOTER_SIZE]; NUM_ENTITY_SLOTS];
+    for (i, row) in out.iter_mut().enumerate().take(TREASURE_SLOT) {
+        if let Some(t) = zelda::shooter::throw(ram, i + 1) {
+            *row = [b(t.loaded), t.throw_time, t.will_throw];
+        }
+    }
+    out
+}
+
 /// `entity_threat`'s `bomb_carrier` per observation slot: the monsters whose death may drop bombs now, by the owner's
-/// Metric B, so the metric and the flag are one definition: while `zelda::bomb_windows::bomb_carrier_window` is open,
-/// each monster `is_bomb_carrier` says is one. Link's own bombs are the bag (`state.bombs()`: the cheated wall bombs
-/// are not told apart here, as the observation's `bombs` never did), the bomb rule is the mask's BOMB, and every
-/// monster must die when the objective is FIGHT. RAM object slot `e.index` (1-11) is observation slot `e.index - 1`.
+/// Metric B, so the metric and the flag are one definition (`zelda::bomb_windows::bomb_carriers`: while
+/// `bomb_carrier_window` is open, each monster `is_bomb_carrier` says is one; the route's carrier targets are the same
+/// list). Link's own bombs are the objective's (`Objective::own_bombs`: the bag less the cheated bombs in it, round
+/// 40, so a cheated wall bomb never closes the window; the observation's `bombs` still reads the bag), the bomb rule is
+/// the mask's BOMB, and every monster must die when the objective is FIGHT. RAM object slot `e.index` (1-11) is
+/// observation slot `e.index - 1`.
 fn bomb_carriers(state: &GameView, objective: &Objective, mask: &ActionMask) -> [bool; NUM_ENTITY_SLOTS] {
     let mut out = [false; NUM_ENTITY_SLOTS];
-    let own = state.bombs();
     let bomb_rule = mask.kind[ActionKind::Bomb.index()];
     let kill_all = objective.kind == ObjectiveKind::Fight;
-    if !zelda::bomb_windows::bomb_carrier_window(state, own, bomb_rule, kill_all) {
-        return out;
-    }
-    for e in &state.enemies {
+    for e in zelda::bomb_windows::bomb_carriers(state, objective.own_bombs, bomb_rule, kill_all) {
         let slot = e.index as usize;
-        if (1..=TREASURE_SLOT).contains(&slot) && zelda::bomb_windows::is_bomb_carrier(state, e, own, bomb_rule) {
+        if (1..=TREASURE_SLOT).contains(&slot) {
             out[slot - 1] = true;
         }
     }
@@ -1039,6 +1174,10 @@ pub struct ObservationBuilder {
     pub hidden_positions: HiddenPositions,
     /// Fill the `entity_threat` block (`obs.threat`; zeros otherwise).
     pub threat: bool,
+    /// Fill the `chase` and `entity_chase` blocks (`obs.chase`; zeros otherwise).
+    pub chase: bool,
+    /// Fill the `entity_shooter` block (`obs.shooter`; zeros otherwise).
+    pub shooter: bool,
     prev_room: Option<(u8, bool, u8)>,
     prev_types: [i64; NUM_ENTITY_SLOTS],
     prev_xy: [[f32; 2]; NUM_ENTITY_SLOTS],
@@ -1058,6 +1197,8 @@ impl ObservationBuilder {
             rupee_reserve: 0,
             hidden_positions: HiddenPositions::Ram,
             threat: false,
+            chase: false,
+            shooter: false,
             prev_room: None,
             prev_types: [0; NUM_ENTITY_SLOTS],
             prev_xy: [[0.0; 2]; NUM_ENTITY_SLOTS],
@@ -1076,6 +1217,18 @@ impl ObservationBuilder {
     /// The builder with `obs.threat` = `on`.
     pub fn with_threat(mut self, on: bool) -> ObservationBuilder {
         self.threat = on;
+        self
+    }
+
+    /// The builder with `obs.chase` = `on`.
+    pub fn with_chase(mut self, on: bool) -> ObservationBuilder {
+        self.chase = on;
+        self
+    }
+
+    /// The builder with `obs.shooter` = `on`.
+    pub fn with_shooter(mut self, on: bool) -> ObservationBuilder {
+        self.shooter = on;
         self
     }
 
@@ -1150,6 +1303,16 @@ impl ObservationBuilder {
         } else {
             [[0.0; ENTITY_THREAT_SIZE]; NUM_ENTITY_SLOTS]
         };
+        let (chase, entity_chase) = if self.chase {
+            chase_blocks(state.ram())
+        } else {
+            ([0.0; CHASE_SIZE], [[0.0; ENTITY_CHASE_SIZE]; NUM_ENTITY_SLOTS])
+        };
+        let entity_shooter = if self.shooter {
+            shooter_block(state.ram())
+        } else {
+            [[0.0; ENTITY_SHOOTER_SIZE]; NUM_ENTITY_SLOTS]
+        };
         Observation {
             room_id: room_index(rs.level, rs.in_cave, rs.room),
             room_state: room_state(&rs, state),
@@ -1168,6 +1331,9 @@ impl ObservationBuilder {
             entity_rel,
             entity_contact,
             entity_threat,
+            chase,
+            entity_chase,
+            entity_shooter,
         }
     }
 
@@ -1483,7 +1649,7 @@ fn target_features(state: &GameView, wavefront: Option<&Wavefront>) -> [f32; TAR
     v[7] = b(state
         .items
         .iter()
-        .any(|it| it.id >= 0 && it.link_overlap_tiles().contains(&tile)));
+        .any(|it| it.id >= 0 && it.take_tiles(state.link_bounds()).contains(&tile)));
     v
 }
 
@@ -1860,7 +2026,8 @@ mod tests {
         GameView::new(ram, 0, false, MAP.clone())
     }
 
-    fn none() -> Objective {
+    /// No objective; no cheat ledger, so the bag is Link's own.
+    fn none(state: &GameView) -> Objective {
         Objective {
             kind: ObjectiveKind::None,
             targets: Default::default(),
@@ -1871,6 +2038,7 @@ mod tests {
             treasure_refused: false,
             drops_first: false,
             bag_drops: false,
+            own_bombs: state.bombs(),
             labels: Vec::new(),
         }
     }
@@ -1880,9 +2048,12 @@ mod tests {
         let mask = ActionMask::default();
         rams.iter()
             .enumerate()
-            .map(|(i, ram)| match i {
-                0 => builder.reset(&view(ram), &none(), None, &mask),
-                _ => builder.build_state(&view(ram), &none(), None, &mask, None, 4, None, false),
+            .map(|(i, ram)| {
+                let state = view(ram);
+                match i {
+                    0 => builder.reset(&state, &none(&state), None, &mask),
+                    _ => builder.build_state(&state, &none(&state), None, &mask, None, 4, None, false),
+                }
             })
             .collect()
     }
@@ -1991,7 +2162,8 @@ mod tests {
         let link_of = |ram: &[u8; RAM_SIZE], reserve: u8, mask: &ActionMask| {
             let mut builder = ObservationBuilder::new(false, false);
             builder.rupee_reserve = reserve;
-            let v = builder.reset(&view(ram), &none(), None, mask).link;
+            let state = view(ram);
+            let v = builder.reset(&state, &none(&state), None, mask).link;
             [l::SWORD_BLOCKED, l::SWORD_BLOCKED_TIME, l::ARROW_USABLE, l::RUPEE_RESERVE, l::RUPEES_SPARE, l::RUPEES_FEW]
                 .map(|i| v[i])
         };

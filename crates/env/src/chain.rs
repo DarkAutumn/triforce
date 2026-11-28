@@ -23,7 +23,6 @@ use crate::reward_track::RewardTrack;
 use crate::rewards::Scored;
 use crate::specialist_env::{decisions_json, linger_json};
 use crate::start_states::{StateName, StateStore, harvest_filename, state_entry, state_visit};
-use rand::RngExt;
 use rand_chacha::ChaCha8Rng;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -42,6 +41,7 @@ use zelda::linger::{LingerState, LingerStep, LingerSummary, LingerTracker, linge
 use zelda::objectives::{GameCompletion, Objective, ObjectiveKind, exit_is_correct, start_route};
 use zelda::power_on;
 use zelda::room::Wavefront;
+use zelda::goals::{GoalRecord, GoalTracker, step_goals};
 use zelda::supply::{DropNote, SupplyStats, SupplyTracker};
 use zelda::{Action, ActionKind, Change, LoadOptions, MapLocation, Nes, Session};
 
@@ -68,8 +68,8 @@ pub enum RunStart {
     /// From the route's start state ([`Route::start_state`]): a natural RNG state and the spawns are drawn per run.
     State,
     /// From console power on (`zelda::power_on`): `name` is registered after `delay` idle frames on the
-    /// file-select screen (None: drawn per run from `0..=max_delay`).  No memory is written.
-    PowerOn { name: String, delay: Option<u32>, max_delay: u32 },
+    /// file-select screen (None: the run seed's frame rule, `power_on::run_delay`).  No memory is written.
+    PowerOn { name: String, delay: Option<u32> },
     /// From a state another run reached (a state file's bytes: a replay's end state or keyframe), exactly as
     /// it is: Link is on route step `step` and holds `granted` cheat-granted items (a room's and the route's).  With
     /// `redraw_rng` a natural RNG state is drawn per run after the state is restored ([`Route::redrawing_rng`]).
@@ -198,11 +198,11 @@ impl Route {
     }
 
     /// The route started from console power on instead of its start state (see [`RunStart::PowerOn`]; `delay`
-    /// and `max_delay` at most `power_on::MAX_DELAY`).  Only for a route loaded without `start_from`.
-    pub fn with_power_on(mut self, name: &str, delay: Option<u32>, max_delay: u32) -> Result<Route, String> {
+    /// at most `power_on::MAX_DELAY`).  Only for a route loaded without `start_from`.
+    pub fn with_power_on(mut self, name: &str, delay: Option<u32>) -> Result<Route, String> {
         self.from_game_start("power on")?;
         power_on::name_cells(name).map_err(|e| e.to_string())?;
-        if delay.unwrap_or(0).max(max_delay) > power_on::MAX_DELAY {
+        if delay.is_some_and(|delay| delay > power_on::MAX_DELAY) {
             return Err(format!(
                 "the power-on delay is at most {} (the game RNG's period is 32767 frames)",
                 power_on::MAX_DELAY
@@ -211,7 +211,6 @@ impl Route {
         self.start = RunStart::PowerOn {
             name: name.to_ascii_uppercase(),
             delay,
-            max_delay,
         };
         Ok(self)
     }
@@ -429,6 +428,9 @@ pub struct RoomRecord {
     /// 25).
     pub supply: SupplyStats,
     pub drops: Vec<DropNote>,
+    /// The route's goals for the visit: what its step expected and what happened (`zelda::goals`, round 40; JSON
+    /// `goal_<field>`).
+    pub goals: GoalRecord,
 }
 
 impl RoomRecord {
@@ -491,6 +493,7 @@ impl RoomRecord {
             maze_wrong_loops: 0,
             supply: SupplyStats::default(),
             drops: Vec::new(),
+            goals: GoalRecord::default(),
         }
     }
 
@@ -543,6 +546,9 @@ impl RoomRecord {
         }
         for (name, value) in self.clips.fields() {
             o.insert(format!("clip_{name}"), json!(value));
+        }
+        for (name, value) in self.goals.fields() {
+            o.insert(format!("goal_{name}"), json!(value));
         }
         m
     }
@@ -638,7 +644,9 @@ pub struct ChainEnv<N: Nes, St: StateStore<N::State>> {
     pub data: Arc<GameData>,
     session: Session<N>,
     store: St,
-    /// Specialist configs replacing the canonical YAML at runtime.
+    /// The caller's configs by policy key (a family `F`, or `F@route` for a route's part; round 40: a slot's config
+    /// follows the network in it, `runner.chain_config`), replacing [`GameData::chain_specialist`]'s. A key without
+    /// one plays its family's (`F`), else the data's.
     pub configs: HashMap<String, Arc<SpecialistConfig>>,
     /// The route-part policy keys the caller has a policy for (`family@route`, round 32;
     /// `zelda::GameMap::step_policy`): a room on a step before the route's `own_models_until` is played by its
@@ -676,6 +684,8 @@ pub struct ChainEnv<N: Nes, St: StateStore<N::State>> {
     mask_rules: Vec<(ActionKind, &'static str)>,
     hearts: HeartTracker,
     supply: SupplyTracker,
+    /// The acting room's goals (`zelda::goals`, round 40).
+    goals: GoalTracker,
     linger: LingerTracker,
     /// The acting room's calm stretches (`zelda::aimless`) and the state the next decision is taken in.
     aimless: AimlessTracker,
@@ -738,6 +748,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             prev_objective: None,
             hearts: HeartTracker::default(),
             supply: SupplyTracker::default(),
+            goals: GoalTracker::default(),
             linger: LingerTracker::default(),
             aimless: AimlessTracker::default(),
             aimless_at: None,
@@ -844,6 +855,15 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         (natural(CheatItem::Keys), natural(CheatItem::Bombs), self.cheats.route_granted(CheatItem::Bombs))
     }
 
+    /// `objective` targets the bomb wall the route leaves through (`objective::wall_is_next`, for the ledger's
+    /// `wall_grant: objective`), judged with the acting family's reward (the default one before the run's first).
+    fn wall_is_next(&self, objective: &Objective, state: &GameView) -> bool {
+        match &self.current {
+            Some(acting) => objective::wall_is_next(objective, state, &acting.config.reward),
+            None => objective::wall_is_next(objective, state, &crate::config::RewardConfig::default()),
+        }
+    }
+
     /// What a run continuing from the current state needs beyond the machine: the route step Link is
     /// playing (None off the route or before the first reset) and the cheat-granted items he holds, by kind.
     pub fn context(&self) -> (Option<usize>, Grants) {
@@ -895,16 +915,17 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         let seed = self.result.as_ref().and_then(|r| r.seed).unwrap_or(0);
         let visit = self.objectives.as_ref().and_then(|gc| Some(self.data.map.visits[gc.route()][gc.step()?]));
         let visit = visit.unwrap_or(1);
-        let Some(file) = harvest_filename(
-            change.previous.full_location(),
-            change.state.full_location(),
-            visit,
-            seed,
-            n,
-            self.data.map.namespace(&self.route.name),
-        ) else {
+        let (prev, curr) = (change.previous.full_location(), change.state.full_location());
+        let Some(file) = harvest_filename(prev, curr, visit, seed, n, self.data.map.namespace(&self.route.name)) else {
             return Ok(());
         };
+        // Round 42: only a state the route can be in is written, the test a training reset applies to a harvested
+        // start (`zelda::objectives::start_on_route`: Link's pieces and items the route's at a step of the room).
+        if let Some(entry) = zelda::objectives::route_entry(prev, curr)
+            && !zelda::objectives::start_on_route(&self.data.map, curr, entry, visit, &self.route.name, &change.state)
+        {
+            return Ok(());
+        }
         let dir = dir.join(name);
         let path = dir.join(file);
         let mut snapshot = pre_entry.clone();
@@ -943,6 +964,11 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             randomize_rng: true,
             fresh_room: true,
             banked_kills,
+            // Round 43, the reset rule (as a training reset's, drawn from the run's seed alone): the first room gets
+            // only values some play can bring to its door; the game carries `$524` on from there.
+            entry: self.data.entry_rule(self.data.map.namespace(&self.route.name)).map(|rule| {
+                zelda::room_entry::EntryDraw::new(rule, zelda::room_entry::Layout::Valid)
+            }),
             ..Default::default()
         };
         self.session.load(&machine, &opts, rng)?;
@@ -966,17 +992,17 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
     }
 
     /// Console power on to the first controllable frame by inputs alone (`zelda::power_on`): the run's delay
-    /// (drawn from `rng` unless fixed) is idled on the file-select screen, from the store's nearest saved idle
-    /// state when it has one (the emulator is told the inputs that state stands for, so a recording is the
-    /// same either way).
+    /// (unless fixed, the frame rule of its seed: `power_on::run_delay`; a run without a seed counts as seed 0)
+    /// is idled on the file-select screen, from the store's nearest saved idle state when it has one (the
+    /// emulator is told the inputs that state stands for, so a recording is the same either way).
     fn start_from_power_on(
         &mut self,
         name: &str,
         delay: Option<u32>,
-        max_delay: u32,
+        seed: Option<u64>,
         rng: &mut ChaCha8Rng,
     ) -> Result<GameCompletion, EnvError> {
-        let delay = delay.unwrap_or_else(|| rng.random_range(0..=max_delay));
+        let delay = delay.unwrap_or_else(|| power_on::run_delay(seed.unwrap_or(0)));
         let base = power_on::nearest_idle(delay);
         let idle = if base > 0 { self.store.power_on_idle(base)? } else { None };
         let nes = self.session.nes_mut();
@@ -1020,8 +1046,8 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
     }
 
     /// Starts a run as the route says ([`RunStart`]); `rng` draws what the start leaves to chance (a start
-    /// state's RNG bytes and spawn, a power-on start's delay).  A start that can't be loaded ends the run as
-    /// `error`.
+    /// state's RNG bytes and spawn); a power-on start's delay comes from `seed`.  A start that can't be loaded
+    /// ends the run as `error`.
     pub fn reset(
         &mut self,
         seed: Option<u64>,
@@ -1048,9 +1074,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         self.decision = None;
         let (started, granted) = match self.route.start.clone() {
             RunStart::State => (self.start_from_state(rng), None),
-            RunStart::PowerOn { name, delay, max_delay } => {
-                (self.start_from_power_on(&name, delay, max_delay, rng), None)
-            }
+            RunStart::PowerOn { name, delay } => (self.start_from_power_on(&name, delay, seed, rng), None),
             RunStart::Checkpoint { state, step, granted, redraw_rng } => {
                 (self.start_from_checkpoint(&state, step, redraw_rng, rng), Some(granted))
             }
@@ -1070,6 +1094,8 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         self.clips_flipped = false;
         self.entry_flip = None;
         gc.set_clips_allowed(self.clips_allowed);
+        // The route's bag tests count Link's own bombs: the ledger's grants left out (round 40).
+        gc.set_cheated_bombs(self.cheats.outstanding(CheatItem::Bombs));
         let mut objective = gc.objectives(None, &state);
         if self.clips_flip_due(&gc, state.full_location()) {
             self.clips_flipped = true;
@@ -1078,6 +1104,10 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             gc.set_clips_allowed(false);
             objective = gc.objectives(None, &state);
         }
+        // Under `wall_grant: objective` the wall's cheated bomb comes once the objective is made (`zelda::cheats`);
+        // `advance` reads the session's state.
+        let wall_next = self.wall_is_next(&objective, &state);
+        self.cheats.follow_objective(&mut self.session, &gc, wall_next);
         self.objective = Some(objective);
         self.objectives = Some(gc);
         Ok(self.advance())
@@ -1155,6 +1185,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         if let Some(clips) = clips {
             gc.set_clips(clips);
         }
+        gc.set_cheated_bombs(self.cheats.outstanding(CheatItem::Bombs));
         let mut flip = self.pending_clips.take().filter(|&on| on != self.clips_allowed);
         if let Some(on) = flip {
             gc.set_clips_allowed(on);
@@ -1175,7 +1206,13 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         // A route step's grant on reaching it (routes.yaml `grant:`): the state carries on with it.
         let gc = self.objectives.as_ref().expect("run started");
         let state = self.cheats.follow_route(&mut self.session, gc).unwrap_or(state);
+        // Under `wall_grant: objective`: the wall's cheated bomb given or taken back by the new objective (judged with
+        // the acting family's reward: its `drops_first` can put a drop before the wall).
+        let wall_next = self.wall_is_next(&objective, &state);
+        let gc = self.objectives.as_ref().expect("run started");
+        let state = self.cheats.follow_objective(&mut self.session, gc, wall_next).unwrap_or(state);
         self.supply.update(&change, &state, &objective);
+        self.goals.update(&change, &state, &objective);
         self.linger.update(
             &LingerState::of(&change.previous, &prev_objective),
             &LingerState::of(&state, &objective),
@@ -1209,6 +1246,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         let record = result.rooms.last_mut().expect("room record");
         record.linger = Some(summary);
         record.aimless = self.aimless.summary();
+        record.goals = self.goals.record;
         record.blocks += change.blocks() as u32;
         record.bombs_used += cheats.used.bombs;
         record.bombs.update(&change);
@@ -1374,7 +1412,10 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         let granted = self.cheats.granted(CheatItem::Bombs);
         let map = self.session.game_map();
         let targets = items.bomb_targets(map, self.session.state(), self.objective.as_ref(), reserve, granted);
+        // Round 40 (Darknut40's switched-off proposal, `items.bomb_catch`): a weapon bomb only where it catches enough.
+        let catch = items.bomb_catch_in(map, self.session.state(), targets.is_some());
         self.session.set_bomb_targets(targets.as_deref());
+        self.session.set_bomb_catch(catch);
         // The facings the route plays the recorder with (round 26: the whirlwind's count, the pond, a Digdogger fought).
         let facings = self.objectives.as_ref().map(|gc| gc.recorder_facings(self.session.state()));
         self.session.set_recorder_facings(facings);
@@ -1393,6 +1434,9 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         });
         self.session.set_vetoed_doorways(doorways);
         crate::config::route_mask_rules(&mut rules, targets.is_some(), arrows.is_some(), candle.is_some(), doorways);
+        if catch > 0 {
+            rules.push((ActionKind::Bomb, "bomb-catch"));
+        }
         self.mask_rules = rules;
         self.session.set_clips(config.clips.enabled);
         // The switch in force: a switch off waits while Link stands stranded without the skips (round 24).
@@ -1427,11 +1471,23 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         AimlessState::of(state, objective, objective::pulled(reward, objective, state))
     }
 
+    /// The config family `name` plays with: the caller's ([`ChainEnv::configs`]), else the one a chain of this route
+    /// plays the family with in any slot ([`GameData::chain_specialist`]: its own task, with the route task's
+    /// observation switches).
     fn config_for(&self, name: &str) -> Result<Arc<SpecialistConfig>, String> {
         if let Some(c) = self.configs.get(name) {
             return Ok(c.clone());
         }
-        self.data.specialist(name).map_err(|e| e.0)
+        self.data.chain_specialist(name, &self.route.name, false).map_err(|e| e.0)
+    }
+
+    /// The config policy `key` (family `name`'s slot) plays with: the caller's for the key, else
+    /// [`ChainEnv::config_for`] the family.
+    fn config_for_policy(&self, key: &str, name: &str) -> Result<Arc<SpecialistConfig>, String> {
+        match self.configs.get(key) {
+            Some(c) => Ok(c.clone()),
+            None => self.config_for(name),
+        }
     }
 
     /// The top of `Runner._run`'s loop: room bookkeeping, the observation and the budgets.
@@ -1594,6 +1650,9 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             record.step = on_step;
             record.policy = (key != name).then(|| key.clone());
             record.clips_flips.extend(self.entry_flip.take().map(|on| (0, on)));
+            let expected = on_step.map_or_else(Default::default, |i| step_goals(&map, &self.route.name, i));
+            self.goals.reset(&state, expected, &objective);
+            record.goals = self.goals.record;
             result.rooms.push(record);
             self.hearts.reset(&HeartView::of(&state));
             self.supply.reset(&state);
@@ -1609,7 +1668,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
                 .last_mut()
                 .unwrap()
                 .linger = Some(summary);
-            let config = self.config_for(&name)?;
+            let config = self.config_for_policy(&key, &name)?;
             let switch = self.current.as_ref().is_none_or(|c| *c.name != *key);
             // A one_room specialist trains on episodes that start at the room (a reset observation): give it the
             // same on every room entry, also from a room of its own family (F040).
@@ -1623,7 +1682,9 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             if switch {
                 self.builder = ObservationBuilder::new(config.obs.objective, config.obs.target)
                     .with_hidden_positions(config.obs.hidden_positions)
-                    .with_threat(config.obs.threat);
+                    .with_threat(config.obs.threat)
+                    .with_chase(config.obs.chase)
+                    .with_shooter(config.obs.shooter);
                 self.track = match self.rewards {
                     true => Some(RewardTrack::new(config.clone(), &state, &objective).map_err(|e| e.0)?),
                     false => None,

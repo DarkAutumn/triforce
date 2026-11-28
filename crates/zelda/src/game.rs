@@ -6,7 +6,7 @@
 
 use crate::enums::{
     AnimationKind, AnimationState, ArrowKind, BoomerangKind, Direction, MapLocation, ObjectClass,
-    Position, SwordKind, Tile, enemy,
+    GAMEPLAY_START_Y, Position, SwordKind, Tile, enemy,
 };
 use crate::game_map::GameMap;
 use crate::room::{Room, Tiles};
@@ -92,6 +92,77 @@ pub fn overlap_tiles(position: Position, dims: (i32, i32)) -> Vec<Tile> {
         }
     }
     out
+}
+
+/// How the game hands an item to Link (round 40, 2.0.1.0: an item's targets are the tiles Link takes it from).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Take {
+    /// A room item, a drop, the Triforces (asm:Item_TryTake): |Link X - item X| < 9 and |Link Y + 3 - item Y| < 9,
+    /// so Link's X within 8 of the item's and his Y from 11 above it to 5 below.
+    Box,
+    /// A cave ware (asm:Cave_State2TalkOrShopOrDoorCharge): Link's X equal to the ware's, his Y within 5 of $98.
+    Ware,
+}
+
+/// The X and Y ranges Link's position keeps to in play: a dungeon's (and a cave's or cellar's) walls stop him at X
+/// $20..$D0, Y $5D..$BD (asm:Room_ObjBoundsUW); the overworld's screen edges at X $00..$F0, Y $3D..$DD.
+pub type LinkBounds = [(i32, i32); 2];
+pub const UW_LINK_BOUNDS: LinkBounds = [(0x20, UW_BOUND_R), (0x5D, UW_BOUND_B)];
+pub const OW_LINK_BOUNDS: LinkBounds = [(OW_EDGE_W, OW_EDGE_E), (OW_EDGE_N, 0xDD)];
+
+/// Link's X or Y on its grid line within a tile (X on a multiple of 8, Y on $xD: 5 into the tile's rows).
+const GRID_IN_TILE: [i32; 2] = [0, 5];
+const TILE_ORIGIN: [i32; 2] = [0, GAMEPLAY_START_Y];
+
+/// The pixels of `axis` (0 X, 1 Y) the take test passes for an item at `at`.
+fn take_window(take: Take, at: Position, axis: usize) -> (i32, i32) {
+    match (take, axis) {
+        (Take::Box, 0) => (at.x - 8, at.x + 8),
+        (Take::Box, _) => (at.y - 11, at.y + 5),
+        (Take::Ware, 0) => (at.x, at.x),
+        (Take::Ware, _) => (0x98 - 5, 0x98 + 5),
+    }
+}
+
+/// The tiles of `axis` whose span (within Link's `bound`) meets `window` (`all`: lies wholly inside it).
+fn axis_tiles(window: (i32, i32), bound: (i32, i32), axis: usize, all: bool) -> Vec<i32> {
+    let origin = TILE_ORIGIN[axis];
+    let first = (bound.0 - origin).div_euclid(8);
+    let last = (bound.1 - origin).div_euclid(8);
+    (first..=last)
+        .filter(|&t| {
+            let (lo, hi) = ((origin + 8 * t).max(bound.0), (origin + 8 * t + 7).min(bound.1));
+            if all { window.0 <= lo && hi <= window.1 } else { lo <= window.1 && window.0 <= hi }
+        })
+        .collect()
+}
+
+/// The tiles Link takes an item at `at` from (round 40, the lead's rule for 2.0.1.0: "an item's target tiles are the
+/// tiles Link can take it from, nothing wider"), axis by axis: the tiles every one of whose positions within Link's
+/// `bounds` passes the take test; on an axis where no tile does (a ware's single X; an item low in a dungeon room,
+/// whose bottom row Link can't fill), the tiles whose grid line passes it (Link standing on the tile's grid point
+/// takes it).
+pub fn take_tiles(at: Position, take: Take, bounds: LinkBounds) -> Vec<Tile> {
+    let [xs, ys] = [0, 1].map(|axis| {
+        let window = take_window(take, at, axis);
+        let full = axis_tiles(window, bounds[axis], axis, true);
+        if !full.is_empty() {
+            return full;
+        }
+        let grid = |t: i32| TILE_ORIGIN[axis] + 8 * t + GRID_IN_TILE[axis];
+        axis_tiles(window, bounds[axis], axis, false)
+            .into_iter()
+            .filter(|&t| (window.0..=window.1).contains(&grid(t)) && (bounds[axis].0..=bounds[axis].1).contains(&grid(t)))
+            .collect()
+    });
+    xs.iter().flat_map(|&c| ys.iter().map(move |&r| (c, r))).collect()
+}
+
+/// The tiles on which some position of Link within `bounds` takes an item at `at` (a trap's tiles: the path search
+/// goes round every one).
+pub fn touch_tiles(at: Position, take: Take, bounds: LinkBounds) -> Vec<Tile> {
+    let [xs, ys] = [0, 1].map(|axis| axis_tiles(take_window(take, at, axis), bounds[axis], axis, false));
+    xs.iter().flat_map(|&c| ys.iter().map(move |&r| (c, r))).collect()
 }
 
 /// Tiles an object of `dims` at `position` occupies (`self_tiles`).
@@ -221,8 +292,14 @@ impl Item {
         self.position.tile()
     }
 
-    pub fn link_overlap_tiles(&self) -> Vec<Tile> {
-        overlap_tiles(self.position, self.dims())
+    /// The tiles Link takes it from ([`take_tiles`], asm:Item_TryTake).
+    pub fn take_tiles(&self, bounds: LinkBounds) -> Vec<Tile> {
+        take_tiles(self.position, Take::Box, bounds)
+    }
+
+    /// The tiles on which Link can touch it ([`touch_tiles`]).
+    pub fn touch_tiles(&self, bounds: LinkBounds) -> Vec<Tile> {
+        touch_tiles(self.position, Take::Box, bounds)
     }
 }
 
@@ -570,6 +647,11 @@ impl GameView {
         self.active_enemies().next().is_some()
     }
 
+    /// The X and Y ranges Link keeps to here ([`LinkBounds`]): the overworld's screen or a room's walls.
+    pub fn link_bounds(&self) -> LinkBounds {
+        if self.level() == 0 && !self.in_cave() { OW_LINK_BOUNDS } else { UW_LINK_BOUNDS }
+    }
+
     /// The room treasure position while it is on screen (treasure_flag == 0).
     pub fn treasure_location(&self) -> Option<Position> {
         (self.byte(Var::TreasureFlag) == 0)
@@ -705,7 +787,17 @@ impl GameView {
         let tiles = self.current_tiles();
         let armos = |&(x, y): &Tile| (0xC0..=0xC3).contains(&tiles[(x * crate::room::ROWS + y) as usize]);
         let (x, y) = (self.link.position.x, self.link.position.y);
+        // Once the statue's Armos is made it fades in on the square for `$3F` frames, and a press there makes nothing
+        // (asm:Spawn_CheckTouchedArmosOrGravestone@FindObjAtLocation: an object at the square's X and Y; Noops52,
+        // Nov 27: in 0:0x34 the push was offered again about ten times a run at four frames each).
+        let (sx, sy) = (c * 8, r * 8 + 0x40);
+        let woken = (1..=0x0B).any(|slot| {
+            table(&self.ram, tables::OBJ_ID, slot) != 0
+                && i32::from(table(&self.ram, tables::OBJ_POS_X, slot)) == sx
+                && i32::from(table(&self.ram, tables::OBJ_POS_Y, slot)) == sy
+        });
         statue.iter().all(armos)
+            && !woken
             && self.var(Var::LinkGridOffset) == 0
             && Room::hotspot_tiles(x, y, direction).iter().any(|t| statue.contains(t))
     }
@@ -821,18 +913,41 @@ impl GameView {
     /// Whether Link can move in `direction` (the NES flow of asm:Walker_Move).
     pub fn can_link_move(&self, direction: Direction) -> bool {
         let (px, py) = (self.link.position.x, self.link.position.y);
-        if self.in_cave() && direction == Direction::N && py < CAVE_PERSON_LINE_Y {
+        if direction == Direction::N
+            && py < CAVE_PERSON_LINE_Y
+            && (self.in_cave() || (self.person_line() && !self.doorway_passes_north(px, py)))
+        {
             return false;
         }
+        // asm:Link_FilterInput: in a dungeon's outer border band a press across Link's facing is dropped, off the grid
+        // too (Rooms49, Nov 26: one step into 1:0x22's E doorway, facing W off the grid, MOVE S was offered, moved
+        // nothing and was pressed until the chain's 2000 steps ran out).
+        let (level, facing) = (self.level(), self.byte(Var::LinkDirection));
+        let (x, y) = (self.byte(Var::LinkX), self.byte(Var::LinkY));
+        if crate::attack::direction_dropped(level, facing, x, y, direction) {
+            return false;
+        }
+        let doorway_dir = self.byte(Var::DoorwayDir);
+        // A cellar has no doorways or room bounds (asm:Walker_Move skips both in mode 9): only its tiles block.
+        let underworld_room = self.level() > 0 && !self.in_cellar();
         if self.var(Var::LinkGridOffset) != 0 {
             // Just out of a cave, a step short of the grid below the mouth, any move but S walks Link back in
             // (the game finishes the step along ObjDir first).
             if self.just_exited_cave {
                 return direction == Direction::S;
             }
+            // Off the grid no tile is tested, but in a dungeon room outside a doorway the room bounds are, at any
+            // offset (asm:Walker_Move@CheckBoundary, then asm:Doorway_CheckLink): a press along Link's line past a
+            // bound moves him only through a doorway that lets him, or with the ladder out (asm:Ladder_CheckAndDraw
+            // sets his move again: 4:0x21's ladder clip N; Noops52, Nov 27: in 8:0x6e, a pixel past the N bound below
+            // the bombable wall, MOVE N was offered and moved nothing).
+            let along = Direction::from_value(facing).is_some_and(|f| direction == f || direction == f.opposite());
+            let ladder_out = self.byte(Var::LadderSlot) != 0;
+            if underworld_room && doorway_dir == 0 && !ladder_out && along && at_dungeon_bound(px, py, direction) {
+                return self.can_pass_doorway(px, py, direction);
+            }
             return true;
         }
-        let doorway_dir = self.byte(Var::DoorwayDir);
         if doorway_dir != 0
             && let Some(dw) = Direction::from_value(doorway_dir)
             && direction != dw
@@ -848,8 +963,6 @@ impl GameView {
         if let Some(on) = self.ladder_move(direction) {
             return on;
         }
-        // A cellar has no doorways or room bounds (asm:Walker_Move skips both in mode 9): only its tiles block.
-        let underworld_room = self.level() > 0 && !self.in_cellar();
         if underworld_room && direction == Direction::N && py <= OW_EDGE_N {
             return px == DOORWAY_REQUIRED_X && self.is_door_open(Direction::N);
         }
@@ -873,7 +986,13 @@ impl GameView {
                 return walkable(room.tile(0x1F, row).max(past));
             }
         }
-        if room.can_link_move_from(px, py, direction) || self.lays_ladder(px, py, direction) {
+        if room.can_link_move_from(px, py, direction) {
+            // A ladder crossing (water the room model lets Link over) is walked only on the ladder the game lays,
+            // which takes an object slot ([`GameView::ladder_slot_ready`]; Noops52, Nov 27: 7:0x18 with its eleven
+            // objects laid none, and MOVE E onto the water was offered and moved nothing).
+            return !room.enters_ladder_crossing(px, py, direction) || self.ladder_slot_ready();
+        }
+        if self.lays_ladder(px, py, direction) {
             return true;
         }
         if room.is_cave_entry_direction(px, py, direction) && !self.just_exited_cave {
@@ -920,8 +1039,7 @@ impl GameView {
     /// Link on a grid point (the caller's offset test) of a room where the game lays the ladder (a dungeon room, an
     /// overworld ladder room: `crate::room::lays_ladder_in`) with the ladder, out of a doorway, facing water: the game
     /// lays the ladder one square ahead and walks him onto it (asm:Link_EndMoveAndAnimate@CheckLadder; over water
-    /// wider than one square he stops on it at its distance-0 point). It needs a monster slot, free or the one of a
-    /// ladder out that he is off (`ladder_move` is None there: it is put away first).
+    /// wider than one square he stops on it at its distance-0 point). It needs a slot ([`GameView::ladder_slot_ready`]).
     fn lays_ladder(&self, px: i32, py: i32, direction: Direction) -> bool {
         let here = self.full_location();
         if !crate::room::lays_ladder_in(here) || self.in_cellar() || !self.ladder() || self.byte(Var::DoorwayDir) != 0 {
@@ -932,9 +1050,34 @@ impl GameView {
         let water = Room::hotspot_tiles(px, py, direction)
             .into_iter()
             .all(|(c, r)| inside(c, r) && room.is_water(room.tile(c, r)));
-        water
-            && (self.byte(Var::LadderSlot) != 0
-                || (1..tables::OBJ_ID.1).any(|slot| self.ram[tables::OBJ_ID.0 + slot] == 0))
+        water && self.ladder_slot_ready()
+    }
+
+    /// The game has a slot to lay the ladder in: a free monster slot (asm:Obj_FindEmptyMonsterSlot), or the one of a
+    /// ladder out that Link is off (`ladder_move` is None there: it is put away first).
+    fn ladder_slot_ready(&self) -> bool {
+        self.byte(Var::LadderSlot) != 0 || (1..tables::OBJ_ID.1).any(|slot| self.ram[tables::OBJ_ID.0 + slot] == 0)
+    }
+
+    /// Object slot 1 holds the Grumble Goriya (`$36`) or a dungeon person (`$4B`-`$52`): Link cannot move up while
+    /// his Y is below `$8E` (asm:Walker_Move calls asm:Person_BlockLinkMovingUp then; a cave always does).
+    fn person_line(&self) -> bool {
+        let id = self.ram[tables::OBJ_ID.0 + 1];
+        id == 0x36 || (0x4B..=0x52).contains(&id)
+    }
+
+    /// In a dungeon room Link is in its N doorway, or at its mouth with the door letting him through: asm:Walker_Move
+    /// runs asm:Doorway_CheckLink after asm:Person_BlockLinkMovingUp, and it sets his move up again there (the person
+    /// line holds him only inside the room; Review46: 7:0x28 left N past the Grumble).
+    fn doorway_passes_north(&self, px: i32, py: i32) -> bool {
+        let doorway = self.byte(Var::DoorwayDir);
+        self.level() > 0
+            && !self.in_cellar()
+            && (doorway == Direction::N.value()
+                || (doorway == 0
+                    && px == DOORWAY_REQUIRED_X
+                    && at_dungeon_bound(px, py, Direction::N)
+                    && self.can_pass_doorway(px, py, Direction::N)))
     }
 
     pub(crate) fn can_pass_doorway(&self, px: i32, py: i32, direction: Direction) -> bool {
@@ -1215,6 +1358,62 @@ impl GameView {
     /// Like-Like dies): the game discards his directions, so he cannot move.
     pub fn link_held(&self) -> bool {
         self.peek(0x512) != 0
+    }
+
+    /// Link's shove (knockback, `ObjShoveDir` `$C0` set), if one runs: its direction and the pixels it will still
+    /// carry him. It moves him `ObjShoveDistance` (`$D3`, `$20` from asm:Shove_Begin) pixels at 4 a frame, one at a
+    /// time, and ends early where asm:Shove_MovePixels stops it: on a grid point (snapped to it) facing an unwalkable
+    /// tile, or at a room bound (`RoomBoundLeft`-`RoomBoundDown`, at any grid offset). A shove's first frame only
+    /// validates it (asm:Shove_Update), turning one across Link's facing axis off the grid to the opposite of his
+    /// facing.
+    pub fn link_shove(&self) -> Option<(Direction, i32)> {
+        let dir = self.byte(Var::LinkShoveDir);
+        if dir == 0 {
+            return None;
+        }
+        let facing = self.byte(Var::LinkDirection);
+        let mut offset = self.byte(Var::LinkGridOffset) as i8 as i32;
+        let mut direction = Direction::from_value(dir & 0x0F)?;
+        if dir & 0x80 != 0 && offset != 0 {
+            let across = if facing < 3 { dir & 0x0C != 0 } else { dir & 0x03 != 0 };
+            if across {
+                direction = Direction::from_value(facing)?.opposite();
+            }
+        }
+        let (mut x, mut y) = (self.link.position.x, self.link.position.y);
+        let bounds = [0x346u16, 0x347, 0x348, 0x349].map(|a| i32::from(self.peek(a)));
+        let room = self.room();
+        let (dx, dy, step) = match direction {
+            Direction::N => (0, -1, -1),
+            Direction::S => (0, 1, 1),
+            Direction::W => (-1, 0, -1),
+            Direction::E => (1, 0, 1),
+            _ => return None,
+        };
+        let mut travel = 0;
+        for _ in 0..i32::from(self.peek(0xD3)) {
+            if offset == 0 {
+                (x, y) = (x & 0xF8, (y & 0xF8) | 5);
+                if !Room::hotspot_tiles(x, y, direction).into_iter().all(|(c, r)| room.is_tile_walkable(c, r)) {
+                    break;
+                }
+            }
+            let past = match direction {
+                Direction::W => x < bounds[0],
+                Direction::E => x >= bounds[1],
+                Direction::N => y < bounds[2],
+                _ => y >= bounds[3],
+            };
+            if past {
+                break;
+            }
+            (x, y, travel) = (x + dx, y + dy, travel + 1);
+            offset += step;
+            if offset % 8 == 0 {
+                offset = 0;
+            }
+        }
+        Some((direction, travel))
     }
 
     /// The game would start `kind`'s weapon now (Link_HandleInput and the *_Wield routines): Link is in his normal

@@ -2,11 +2,16 @@
 
 import json
 
-from triforce import registry
+import pytest
+
+from triforce import nets, registry
 from triforce.events import PLAN_FILE, PROGRESS_FILE, progress_job
 from triforce.lab import bench
+from triforce.runner import RunnerError, chain_config, switched_reads
+from triforce.specialist import load_specialist
 
-from .networks import random_network
+from .conftest import require_rom
+from .networks import native_spec, random_network
 
 
 def test_states_spread_over_room_entries_prefer_the_route_and_fall_back_to_seed_states(tmp_path):
@@ -83,6 +88,25 @@ def test_a_bench_run_and_its_paired_comparison(states_dir, tmp_path, logs_dir):
     assert '| missing |' in bench.format_compare(against_old)
 
 
+def test_bench_speed_times_a_network_on_the_rust_actor_and_served_by_torch(states_dir, tmp_path, logs_dir):
+    """``python -m triforce.lab.bench speed`` end to end on a small network, the Rust actor and the CPU server (it
+    crashed on r40-int at affde0e6: ``_play_policy`` passed ``evaluate._play`` an argument it no longer takes)."""
+    manifest = {'format': 1, 'act': registry.DEFAULT_ACT, 'episodes': 2, 'seed': 7, 'clips': 'on',
+                'entries': [{'key': 'ow-start', 'family': 'ow-start', 'source': 'seed', 'states': ['start']}]}
+    manifest_path, out = tmp_path / 'bench.json', tmp_path / 'speed.json'
+    manifest_path.write_text(json.dumps(manifest))
+    checkpoint = registry.save_checkpoint('ow-start', 'n1', random_network(1), root=tmp_path)
+    assert bench.main(['speed', '--key', 'ow-start', '--paths', 'rust', 'cpu', '--network', str(checkpoint),
+                       '--manifest', str(manifest_path), '--states-dir', str(states_dir), '--parallel', '2',
+                       '--out', str(out)]) == 0
+    result = json.loads(out.read_text())
+    assert result['key'] == 'ow-start' and set(result['paths']) == {'rust', 'cpu'}
+    for row in result['paths'].values():
+        assert row['decisions'] > 0 and row['decisions_per_second'] > 0 and 0.0 <= row['success'] <= 1.0
+    assert result['paths']['rust']['decisions'] == result['paths']['cpu']['decisions']
+    assert any(logs_dir.glob('*_lab-speed'))
+
+
 def _row(successes):
     return {'records': [{'state': f's{i}', 'seed': i, 'success': s, 'hearts_lost': 0.0, 'hits': 0, 'visits': 1,
                          'decisions': 1, 'bombs': 0} for i, s in enumerate(successes)]}
@@ -108,7 +132,38 @@ def test_an_arrived_entry_plays_its_states_without_the_familys_randomization(tmp
     assert config.to_dict()['ram_randomization']['hp'] is not None
 
 
+def test_a_generation_network_plays_the_bench_on_the_routes_task_and_todays_on_its_own(tmp_path):
+    """Stage52: a network that reads the generation's switched blocks (`runner.switched_reads`) plays an entry with
+    the config its chain slot has (`runner.chain_config(..., trained=True)`: the route task's inputs and rules), not
+    the family's bare task, where its blocks would read zeros; today's networks play the bare task, as the
+    references were played; a block the route's task still leaves off is refused as a chain refuses it."""
+    require_rom()
+    small = {'d_model': 32, 'layers': 1, 'link_out': 32, 'hidden_dim': 32, 'depth': 1, 'hit_dim': 32, 'hit_depth': 1}
+    student = nets.create('hitnet', native_spec(), tokens=['type', 'features', 'rel', 'threat', 'chase', 'shooter'],
+                          feed=True, **small)
+    entry = {'key': 'darknut@d3first', 'family': 'darknut', 'source': bench.ROOMS, 'arrived': True,
+             'states': [f'{bench.ROOMS}/darknut/d3first_3_59n_h5_7']}
+    (tmp_path / bench.ROOMS).mkdir()
+    reads = switched_reads(student)
+    config, _ = bench.network_task('darknut@d3first', entry, None, 'd3first', tmp_path, reads)
+    routed = chain_config('darknut', 'd3first', trained=True).to_dict()
+    want = {k: v for k, v in routed.items() if k not in ('start_states', 'ram_randomization')}
+    assert {k: v for k, v in config.to_dict().items() if k in want} == want
+    assert config.obs.threat and config.obs.chase and config.to_dict()['obs'].get('shooter')
+    assert config.items.bomb_catch == 2 and config.to_dict()['ram_randomization']['hp'] is None
+    plain, _ = bench.network_task('darknut@d3first', entry, None, 'd3first', tmp_path, {})
+    bare = load_specialist('darknut').to_dict()
+    assert plain.to_dict()['obs'] == bare['obs'] and plain.items.bomb_catch == 0
+    with pytest.raises(RunnerError, match=r'obs\.chase and obs\.shooter and obs\.threat are off'):
+        bench.network_task('darknut', {**entry, 'key': 'darknut'}, None, 'd2first', tmp_path, reads)
+
+
 def test_the_rooms_manifest_keeps_the_room_entries_that_cost_the_team(tmp_path):
+    # The team's pointers only (the keys are read from them): darknut with a run of d3first's own part, as today's.
+    models = tmp_path / 'models' / 'darknut'
+    models.mkdir(parents=True)
+    (models / registry.PROMOTED_NAME).write_text('base\n')
+    (models / f'{registry.PROMOTED_NAME}.d3first').write_text('route\n')
     harvest = tmp_path / 'harvest' / 'darknut'
     harvest.mkdir(parents=True)
     for name in ['d3first_3_59n_h5_7', 'd3first_3_59n_h6_7', 'd3first_3_5bw_h5_9']:
@@ -120,15 +175,19 @@ def test_the_rooms_manifest_keeps_the_room_entries_that_cost_the_team(tmp_path):
     chains = tmp_path / 'harv.jsonl'
     chains.write_text(''.join(json.dumps(r) + '\n' for r in runs))
     states = tmp_path / 'states'
-    manifest = bench.make_rooms_manifest(tmp_path / 'harvest', [str(chains)], 12, 5, 380000, 0.1, states)
+    manifest = bench.make_rooms_manifest(tmp_path / 'harvest', [str(chains)], 12, 5, 380000, 0.1, states,
+                                         root=tmp_path / 'models')
     entry, = manifest['entries']                  # 0x5b lost nothing: out
     assert entry['key'] == 'darknut@d3first' and entry['name'] == 'darknut@d3first 3_59n' and entry['arrived']
     assert entry['team_visits'] == 2 and entry['team_deaths'] == 1 and entry['team_hearts_lost'] == 1.0
     assert entry['states'] == [f'{bench.ROOMS}/darknut/d3first_3_59n_h5_7', f'{bench.ROOMS}/darknut/d3first_3_59n_h6_7']
     assert (states / bench.ROOMS / 'darknut' / 'd3first_3_59n_h6_7.state').is_file()
+    # its route is its own (no full tier): `run --team` and `speed` read it so (a KeyError on 'full' before)
+    assert 'full' not in manifest and bench.manifest_route({**manifest, 'route': 'd2first'}) == 'd2first'
 
 
 def test_the_committed_manifest_covers_the_team():
     manifest = bench.load_manifest()
     assert manifest['act'] == registry.DEFAULT_ACT and len(manifest['entries']) == 51
     assert manifest['full']['segments'][0].startswith('full:')
+    assert bench.manifest_route(manifest) == manifest['full']['route'] == 'd3first'

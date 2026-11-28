@@ -52,6 +52,7 @@ from ..eval_batch import route_segments
 from ..evaluate import evaluate_specialist
 from ..events import progress_job, write_json_atomic
 from ..jobs import announce, work
+from ..runner import chain_config, check_inputs, switched_reads
 from ..specialist import load_specialist
 
 MANIFEST = Path(__file__).with_name('bench.json')
@@ -175,34 +176,60 @@ def summarize(episodes: list[dict]) -> dict:
             'beam_unfired_share': beams['lined_unfired'] / beams['lined'] if beams['lined'] else 0.0}
 
 
-def entry_task(entry: dict, states_dir=None):
+def entry_task(entry: dict, states_dir=None, trained: bool = False, route: str = ROUTE):
     """(config, states dir) that play a manifest entry's states: a harvested entry's from its family's folder under
     the entry's source (``harvested``, ``harvested-rooms``; start states resolve by bare name in one folder), seed
-    states from the states dir; an ``arrived`` entry with the family's ``ram_randomization`` off."""
+    states from the states dir; an ``arrived`` entry with the family's ``ram_randomization`` off. The family's own
+    task, as the references were played; ``trained`` (the network reads the generation's switched blocks,
+    ``runner.switched_reads``): the config a chain of ``route`` plays such a network's slot with
+    (``runner.chain_config``: the route task's inputs and rules of play), so the bench plays it as it trained and as
+    its chains play it."""
     base = Path(states_dir or _native.paths()['states_dir'])
     names = [Path(state).name for state in entry['states']]
     if entry['source'] != 'seed':       # harvested, harvested-rooms: the states dir's folder, else the snapshot
         base = paths.data_dir(entry['source'], base / entry['source']) / entry['family']
-    config = load_specialist(entry['family']).replace(start_states=names)
+    own = chain_config(entry['family'], route, trained=True) if trained else load_specialist(entry['family'])
+    config = own.replace(start_states=names)
     if entry.get('arrived'):
         config = config.replace(ram_randomization={})
     return config, str(base)
 
 
+def manifest_route(manifest: dict) -> str:
+    """The route a manifest's entries are on: the rooms tier's ``route``, the cheap tier's full tier's."""
+    return manifest.get('route') or manifest.get('full', {}).get('route') or ROUTE
+
+
+def network_task(key: str, entry: dict, checkpoint, route: str, states_dir=None, reads=None):
+    """``entry_task`` for the network in ``checkpoint`` playing ``key``: on the route's task where it reads the
+    generation's switched blocks (``reads``: its ``runner.switched_reads``, loaded when not given), refused
+    (``runner.check_inputs``) where that config still leaves one off."""
+    if reads is None:
+        reads = switched_reads(registry.load_model(checkpoint)[0])
+    config, directory = entry_task(entry, states_dir, trained=bool(reads), route=route)
+    check_inputs(key, reads, config, route)
+    return config, directory
+
+
 def run_bench(networks: dict[str, str], manifest: dict, parallel: int, states_dir=None, act: Optional[str] = None,
               log=print, progress=None) -> dict:
     """Plays every manifest entry whose key ``networks`` names (key -> checkpoint), one row per entry (its
-    ``name``, else its key); ``progress`` (an ``events.JobProgress``) hears the episodes played and their success
-    after each entry."""
+    ``name``, else its key), each on the config ``network_task`` gives its network; ``progress`` (an
+    ``events.JobProgress``) hears the episodes played and their success after each entry."""
     rows, total_seconds, decisions = {}, 0.0, 0
+    route = manifest_route(manifest)
+    reads: dict[str, dict] = {}
     for entry in manifest['entries']:
         key = entry['key']
         if key not in networks:
             continue
         label = entry.get('name', key)
-        config, directory = entry_task(entry, states_dir)
+        checkpoint = networks[key]
+        if checkpoint not in reads:
+            reads[checkpoint] = switched_reads(registry.load_model(checkpoint)[0])
+        config, directory = network_task(key, entry, checkpoint, route, states_dir, reads[checkpoint])
         began = time.time()
-        result = evaluate_specialist(config, networks[key], episodes_per_state=manifest['episodes'],
+        result = evaluate_specialist(config, checkpoint, episodes_per_state=manifest['episodes'],
                                      parallel=parallel, seed=manifest['seed'], act=act or manifest['act'],
                                      states_dir=directory, clips=manifest['clips'])
         seconds = time.time() - began
@@ -312,19 +339,19 @@ def _harvest_runs(chains: list[str]) -> dict:
 
 
 def make_rooms_manifest(harvest: Path, chains: list[str], states_per_room: int, episodes: int, seed: int,
-                        min_hearts: float, states_dir=None, route: str = ROUTE) -> dict:
+                        min_hearts: float, states_dir=None, route: str = ROUTE, root=None) -> dict:
     """The rooms tier from an every-room harvest of the team (``harvest``: ``<family>/<stem>_h<seed>_<n>.state``)
     and the chains that harvested it (their records tell what each harvested visit cost the team): one entry per
     room entry (stem) whose visits lost ``min_hearts`` or more a visit or any run, keyed by the policy that plays
-    its route step, ``states_per_room`` states by the fixed hash order.  The chosen states are copied under
-    ``<states>/harvested-rooms/<family>/``."""
+    its route step in the team of ``root`` (``registry.models_root``), ``states_per_room`` states by the fixed hash
+    order.  The chosen states are copied under ``<states>/harvested-rooms/<family>/``."""
     states_dir = Path(states_dir or _native.paths()['states_dir'])
     visits = _harvest_runs(chains)
     steps: dict = {}
     for step in _native.route_steps(route):
         steps.setdefault((step['level'], step['room'], bool(step['in_cave']), step['entry'], step['visit']),
                          step['index'])
-    team = set(team_keys())
+    team = set(team_keys(root))
     entries = []
     for folder in sorted(p for p in harvest.iterdir() if p.is_dir()):
         family = folder.name
@@ -368,19 +395,26 @@ def speed(key: str, manifest: dict, parallel: int, devices: list[str], states_di
     the Rust actor (``rust``) and the same network served by torch (``cpu``, ``cuda``, ``cuda-half``: autocast
     float16; ``nets.serve``)."""
     from ..nets import serve  # pylint: disable=import-outside-toplevel
-    checkpoint = checkpoint or registry.policy_checkpoint(key, root, manifest['full']['route'])
+    route = manifest_route(manifest)
+    checkpoint = checkpoint or registry.policy_checkpoint(key, root, route)
     entry = next(e for e in manifest['entries'] if e['key'] == key)
-    config, directory = entry_task(entry, states_dir)
+    config, directory = network_task(key, entry, checkpoint, route, states_dir)
     out = {}
     for path in devices:
         network = registry.load_model(checkpoint)[0]
+        server = None
         if path == 'rust':
             policy = network.to_native()
         else:
             device, _, half = path.partition('-')
-            policy = serve.Server(device=device, half=half == 'half').policy(network)
+            server = serve.Server(device=device, half=half == 'half')
+            policy = server.policy(network)
         began = time.time()
-        result = _play_policy(config, policy, manifest, parallel, directory)
+        try:
+            result = _play_policy(config, policy, manifest, parallel, directory)
+        finally:
+            if server is not None:
+                server.close()
         seconds = time.time() - began
         decisions = sum(r['steps'] for r in result)
         out[path] = {'decisions': decisions, 'seconds': round(seconds, 2), 'decisions_per_second': decisions / seconds,
@@ -395,7 +429,7 @@ def _play_policy(config, policy, manifest: dict, parallel: int, states_dir) -> l
                         None if states_dir is None else str(states_dir))
     task = _native.EvalTask(config, jobs, states_dir=None if states_dir is None else str(states_dir))
     with _native.EnvPool(task, num_envs=max(1, min(parallel, len(jobs))), threads=parallel, seed=0) as pool:
-        return _play(pool, policy, manifest['act'], len(jobs), None, None, False)
+        return _play(pool, policy, manifest['act'], len(jobs), None, None)
 
 
 def main(argv=None) -> int:
@@ -445,6 +479,9 @@ def main(argv=None) -> int:
     o.add_argument('--min-hearts', type=float, default=0.1,
                    help="a room entry joins when the team lost this many hearts a visit there (or a run)")
     o.add_argument('--states-dir', default=None)
+    o.add_argument('--models-dir', default=None, help="the team whose policy keys the entries take (default "
+                                                       "registry.models_root: the store's current team in a checkout "
+                                                       "without models/)")
     o.add_argument('--out', default=str(ROOMS_MANIFEST))
     args = parser.parse_args(argv)
     if args.command == 'manifest':
@@ -457,7 +494,7 @@ def main(argv=None) -> int:
         return 0
     if args.command == 'rooms':
         manifest = make_rooms_manifest(Path(args.harvest), args.chains, args.states_per_room, args.episodes,
-                                       args.seed, args.min_hearts, args.states_dir)
+                                       args.seed, args.min_hearts, args.states_dir, root=args.models_dir)
         write_json_atomic(args.out, manifest)
         print(f"[bench] rooms: {len(manifest['entries'])} room entries, "
               f"{sum(len(e['states']) for e in manifest['entries']) * manifest['episodes']} episodes")
@@ -481,7 +518,7 @@ def main(argv=None) -> int:
     if args.team:
         for entry in manifest['entries']:
             networks[entry['key']] = str(registry.policy_checkpoint(entry['key'], args.models_dir,
-                                                                    manifest['full']['route']))
+                                                                    manifest_route(manifest)))
     if args.network:
         for key in args.keys or [e['key'] for e in manifest['entries']]:
             networks[key] = args.network

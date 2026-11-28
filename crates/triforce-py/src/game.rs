@@ -285,6 +285,13 @@ impl PyGameState {
     fn room_kills(&self) -> i32 {
         self.view.room_kills()
     }
+    /// The B item slots Link holds (0 boomerang, 1 bombs, 2 arrow with the bow, 4 candle, 5 recorder, 6 food, 7
+    /// potion, 8 wand), as the item screen counts them (`zelda::submenu::holds`); `SelectedItemSlot` ($656) takes
+    /// one of these.
+    #[getter]
+    fn b_slots(&self) -> Vec<u16> {
+        (0..=8u8).filter(|&s| zelda::submenu::holds(|a| self.view.peek(a), s)).map(u16::from).collect()
+    }
 
     /// {x, y, tile, direction, status}.
     #[getter]
@@ -697,6 +704,8 @@ pub fn observe<'py>(py: Python<'py>, state: &PyGameState, rupee_reserve: u8) -> 
         treasure_refused: false,
         drops_first: false,
         bag_drops: false,
+        // No cheat ledger here: the bag is Link's own.
+        own_bombs: state.view.bombs(),
         labels: Vec::new(),
     };
     let obs = builder.reset(&state.view, &objective, None, &zelda::actions::ActionMask::default());
@@ -840,12 +849,183 @@ pub fn lane_probe<'py>(py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bou
     Ok(PyArray::from_vec(py, out).reshape([n, 12, 5])?.into_any())
 }
 
+/// The RAM rows `[N, W]` (W >= 2048: the 2 KB work RAM first, as datasets and `ReplayPlayer.ram` give them) as one
+/// slice and `N`.
+fn ram_rows<'py>(
+    py: Python<'py>,
+    ram: &Bound<'py, PyAny>,
+) -> PyResult<(numpy::PyReadonlyArrayDyn<'py, u8>, usize, usize)> {
+    use numpy::PyUntypedArrayMethods;
+    let ram = crate::policy::contiguous::<u8>(py, ram, "uint8", "ram")?;
+    let shape = ram.shape().to_vec();
+    if shape.len() != 2 || shape[1] < 0x800 {
+        return Err(PyValueError::new_err(format!("want ram [N, W >= 2048]; got {shape:?}")));
+    }
+    Ok((ram, shape[0], shape[1]))
+}
+
+/// Schema 9's `chase` `[N, 7]` and `entity_chase` `[N, 12, 12]` (`env::observation::chase_blocks`) of `N` RAM rows:
+/// what the engine puts in those keys with `obs.chase` on, for parity tests and the replay check.
+#[pyfunction]
+pub fn chase_blocks<'py>(
+    py: Python<'py>,
+    ram: &Bound<'py, PyAny>,
+) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)> {
+    use env::observation::{CHASE_SIZE, ENTITY_CHASE_SIZE, NUM_ENTITY_SLOTS};
+    let (ram, n, width) = ram_rows(py, ram)?;
+    let ram = ram.as_slice()?;
+    let mut global = Vec::with_capacity(n * CHASE_SIZE);
+    let mut per = Vec::with_capacity(n * NUM_ENTITY_SLOTS * ENTITY_CHASE_SIZE);
+    for i in 0..n {
+        let (g, p) = env::observation::chase_blocks(&ram[i * width..i * width + 0x800]);
+        global.extend_from_slice(&g);
+        per.extend_from_slice(p.as_flattened());
+    }
+    Ok((
+        PyArray::from_vec(py, global).reshape([n, CHASE_SIZE])?.into_any(),
+        PyArray::from_vec(py, per).reshape([n, NUM_ENTITY_SLOTS, ENTITY_CHASE_SIZE])?.into_any(),
+    ))
+}
+
+/// Columns of [`chase_probe`].
+const PROBE: usize = 11;
+
+/// `zelda::chase::turn_at` of every object slot 1-12 of `N` RAM rows, raw: `[N, 12, 11]` float32 per slot `rule` (0
+/// none, 1 wanderer, 2 Goriya rule), `frames` to its decision, `x`, `y` there, `dir` it moves in, `lingers` (decisions
+/// at the point if it keeps its direction), `toward` (direction bit of the turn toward the chase target, 0 none),
+/// `chance`, `timer_turn` (direction bit of the timer turn when its timer is out by then, 0 none), `toward_link`
+/// (0 none), `rate` (the turn rate, 256 for the Goriya rule). For `scripts/experiments/r40_chase_check.py`.
+#[pyfunction]
+pub fn chase_probe<'py>(py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    use zelda::chase::{Rule, turn_at};
+    let (ram, n, width) = ram_rows(py, ram)?;
+    let ram = ram.as_slice()?;
+    let mut out = vec![0f32; n * 12 * PROBE];
+    for i in 0..n {
+        let image = &ram[i * width..i * width + 0x800];
+        for slot in 1..=12usize {
+            let Some(t) = turn_at(image, slot) else {
+                continue;
+            };
+            let (kind, rate) = match t.rule {
+                Rule::Wanderer(r) => (1.0, r as f32),
+                Rule::Goriya => (2.0, 256.0),
+            };
+            let p = t.point;
+            out[(i * 12 + slot - 1) * PROBE..(i * 12 + slot) * PROBE].copy_from_slice(&[
+                kind,
+                p.frames as f32,
+                p.x as f32,
+                p.y as f32,
+                p.dir as f32,
+                p.lingers as f32,
+                t.toward.unwrap_or(0) as f32,
+                t.chance,
+                t.timer_turn.unwrap_or(0) as f32,
+                t.toward_link.unwrap_or(0) as f32,
+                rate,
+            ]);
+        }
+    }
+    Ok(PyArray::from_vec(py, out).reshape([n, 12, PROBE])?.into_any())
+}
+
+/// Schema 10's `entity_shooter` `[N, 12, 3]` (`env::observation::shooter_block`) of `N` RAM rows: what the engine puts
+/// in that key with `obs.shooter` on, for parity tests and the replay check.
+#[pyfunction]
+pub fn shooter_blocks<'py>(py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    use env::observation::{ENTITY_SHOOTER_SIZE, NUM_ENTITY_SLOTS};
+    let (ram, n, width) = ram_rows(py, ram)?;
+    let ram = ram.as_slice()?;
+    let mut out = Vec::with_capacity(n * NUM_ENTITY_SLOTS * ENTITY_SHOOTER_SIZE);
+    for i in 0..n {
+        out.extend_from_slice(env::observation::shooter_block(&ram[i * width..i * width + 0x800]).as_flattened());
+    }
+    Ok(PyArray::from_vec(py, out).reshape([n, NUM_ENTITY_SLOTS, ENTITY_SHOOTER_SIZE])?.into_any())
+}
+
+/// `zelda::shooter::throw` of every object slot 1-12 of `N` RAM rows, raw: `[N, 12, 5]` float32 per slot `covered`
+/// (1 a shooter the rule covers, else the row is 0), `loaded`, `throw_time`, `will_throw`, `next` (every condition of
+/// the shot but a red Goriya's random byte holds on the next frame). For `tests/test_obs_shooter.py`'s replay check.
+#[pyfunction]
+pub fn shooter_probe<'py>(py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let (ram, n, width) = ram_rows(py, ram)?;
+    let ram = ram.as_slice()?;
+    let mut out = vec![0f32; n * 12 * 5];
+    for i in 0..n {
+        let image = &ram[i * width..i * width + 0x800];
+        for slot in 1..=12usize {
+            if let Some(t) = zelda::shooter::throw(image, slot) {
+                out[(i * 12 + slot - 1) * 5..(i * 12 + slot) * 5].copy_from_slice(&[
+                    1.0,
+                    t.loaded as u8 as f32,
+                    t.throw_time,
+                    t.will_throw,
+                    t.next as u8 as f32,
+                ]);
+            }
+        }
+    }
+    Ok(PyArray::from_vec(py, out).reshape([n, 12, 5])?.into_any())
+}
+
+/// `zelda::exposed` of `N` decisions: RAM rows `[N, RAM_SIZE]` (CPU RAM and PRG-RAM, as `ReplayPlayer.ram` gives
+/// them) and each decision's action `kinds` (names, `SWORD`) and `directions` (names, `N`; `NONE` for none):
+/// `[N, 4]` float32 `shot_near` (for the kind's lockout; 0 for a kind that is no attack), `monster_near`, `aimed`,
+/// `exposed`. For `scripts/experiments/r48_exposed_attacks.py` (the measurement before the penalty is switched on).
+#[pyfunction]
+pub fn exposed_probe<'py>(
+    py: Python<'py>,
+    ram: &Bound<'py, PyAny>,
+    kinds: Vec<String>,
+    directions: Vec<String>,
+) -> PyResult<Bound<'py, PyAny>> {
+    use std::sync::{Arc, LazyLock};
+    use zelda::tables::RAM_SIZE;
+    use zelda::{ActionKind, Direction, exposed};
+    static MAP: LazyLock<Arc<zelda::GameMap>> = LazyLock::new(|| Arc::new(zelda::GameMap::builtin()));
+    let (ram, n, width) = ram_rows(py, ram)?;
+    if width < RAM_SIZE || kinds.len() != n || directions.len() != n {
+        return Err(PyValueError::new_err(format!(
+            "want ram [N, >= {RAM_SIZE}] and N kinds and directions; got width {width}, N {n}, {} kinds, {} \
+             directions",
+            kinds.len(),
+            directions.len()
+        )));
+    }
+    let ram = ram.as_slice()?;
+    let mut out = vec![0f32; n * 4];
+    for i in 0..n {
+        let kind = ActionKind::from_name(&kinds[i])
+            .ok_or_else(|| PyValueError::new_err(format!("unknown action kind {:?}", kinds[i])))?;
+        let direction = Direction::from_name(&directions[i])
+            .ok_or_else(|| PyValueError::new_err(format!("unknown direction {:?}", directions[i])))?;
+        let image: &[u8; RAM_SIZE] = ram[i * width..i * width + RAM_SIZE].try_into().unwrap();
+        let view = zelda::game::GameView::new(image, 0, false, MAP.clone());
+        let near = exposed::lockout(kind).is_some_and(|frames| exposed::shot_near(&view, frames));
+        out[i * 4..(i + 1) * 4].copy_from_slice(&[
+            near as u8 as f32,
+            exposed::monster_near(&view) as u8 as f32,
+            exposed::aimed(&view, kind, direction) as u8 as f32,
+            exposed::exposed(&view, kind, direction) as u8 as f32,
+        ]);
+    }
+    Ok(PyArray::from_vec(py, out).reshape([n, 4])?.into_any())
+}
+
 /// The name a power-on start registers for `name`: upper-cased.  ValueError if it can't be registered (1 to 8
 /// of A-Z, 0-9 and space, not all spaces) or starts the second quest (ZELDA).
 #[pyfunction]
 pub fn power_on_name(name: &str) -> PyResult<String> {
     zelda::power_on::name_cells(name).map_err(|e| PyValueError::new_err(e.to_string()))?;
     Ok(name.to_ascii_uppercase())
+}
+
+/// The file-select delay of power-on run `index` (its run seed) without a fixed delay: `index` frame rules
+/// (`zelda::power_on::run_delay`: 0, 4, 8, ...; from index 8192 on the delays start again at 0).
+#[pyfunction]
+pub fn power_on_delay(index: u64) -> u32 {
+    zelda::power_on::run_delay(index)
 }
 
 /// Link's hp as the game holds it (`env::start_states::hearts_encoding`, the training resets' own): `half_hearts`
@@ -931,6 +1111,7 @@ impl PyGame {
             controllable,
             overrides: overrides(ram_overrides)?,
             banked_kills: Vec::new(),
+            entry: None,
         };
         if let Some(seed) = seed {
             g.rng = ChaCha8Rng::seed_from_u64(seed);

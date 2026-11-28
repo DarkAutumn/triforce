@@ -33,10 +33,11 @@ const OFF: &str = "macros:\n  d3first:\n    whirlwinds: []\n    unaided_docks: f
 const ON: &str = "macros:\n  d3first:\n    whirlwinds: [{level: 0, room: '0x0b'}, {level: 0, room: '0x22'}]\n    \
                   unaided_docks: true\n";
 
-/// The map with `d3first`'s macros entry replaced by `entry`.
+/// The map with `d3first`'s macros entry replaced by `entry`. Round 40 (r40-route, the fresh generation's line of
+/// work): routes.yaml carries the fresh generation's entry (`ON`: the docks unaided too), not 2.0.0.14's `LANDED`.
 fn map_with(entry: &str) -> Arc<GameMap> {
-    assert!(ROUTES_YAML.contains(LANDED), "routes.yaml's d3first macros entry is the landed one");
-    Arc::new(GameMap::from_yaml(GAME_YAML, &ROUTES_YAML.replacen(LANDED, entry, 1)).unwrap())
+    assert!(ROUTES_YAML.contains(ON), "routes.yaml's d3first macros entry is the fresh generation's");
+    Arc::new(GameMap::from_yaml(GAME_YAML, &ROUTES_YAML.replacen(ON, entry, 1)).unwrap())
 }
 
 /// The map with every macro of `d3first` on (the fresh generation's entry).
@@ -143,6 +144,20 @@ impl Walk {
         }
         (self.s.state().full_location(), self.s.state().link.position.x)
     }
+
+    /// Waits (monsters removed) for the raft's ride down to end on the dock below its trigger.
+    fn ride_down(&mut self) {
+        for _ in 0..100 {
+            let st = self.s.state();
+            let (_, row) = st.room().dock().expect("a dock room");
+            if st.mode() == 5 && st.link.status == 0 && st.link.position.y > row && st.link.position.y < row + 8 {
+                return;
+            }
+            self.tidy();
+            self.act("WAIT 4");
+        }
+        panic!("no end of the ride down");
+    }
 }
 
 /// routes.yaml as landed (2.0.0.14): `d3first` plays its two whirlwinds as macros and its docks helped, and no other
@@ -152,14 +167,14 @@ impl Walk {
 fn the_macros_are_a_route_switch_whirlwinds_on_as_landed() {
     let landed = GameMap::builtin();
     assert_eq!(landed.macros[ROUTE].whirlwinds, [ow(0x0b), ow(0x22)].into_iter().collect());
-    assert!(!landed.macros[ROUTE].unaided_docks);
+    assert!(landed.macros[ROUTE].unaided_docks, "r40-route: the fresh generation's docks are unaided");
     assert!(!landed.macros.contains_key("d2first"));
     assert_eq!(map_with(OFF).macros[ROUTE], Macros::default());
     let on = map_on();
     assert_eq!(on.macros[ROUTE].whirlwinds, [ow(0x0b), ow(0x22)].into_iter().collect());
     assert!(on.macros[ROUTE].unaided_docks);
     for room in ["0x45", "0x55"] {
-        let bad = ROUTES_YAML.replacen(LANDED, &ON.replacen("0x0b", room, 1), 1);
+        let bad = ROUTES_YAML.replacen(ON, &ON.replacen("0x0b", room, 1), 1);
         let e = GameMap::from_yaml(GAME_YAML, &bad).unwrap_err().to_string();
         assert!(e.contains("is no whirlwind step's room"), "{room}: {e}");
     }
@@ -184,7 +199,8 @@ fn the_switch_decides_who_plays_the_whirlwind() {
 #[test]
 fn the_whirlwind_macro_is_masked_by_position_only() {
     let map = map_on();
-    for (state, room) in [("d3first_0_0bc_0", 0x0b), ("d3first_0_22c_1", 0x22), ("d3first_0_0bc_2", 0x0b)] {
+    // round 44: d3first has one state per door (chain 0): each room's one state, no longer three chains' variety
+    for (state, room) in [("d3first_0_0bc_0", 0x0b), ("d3first_0_22c_0", 0x22)] {
         let Some(mut w) = Walk::start(&map, state, room) else { return };
         let mut offered = 0;
         for step in ["WAIT 4", "MOVE E 8", "MOVE E 8", "MOVE S 8", "WAIT 8", "MOVE W 8", "MOVE W 8", "MOVE W 8",
@@ -222,20 +238,8 @@ fn one_recorder_plays_the_whole_whirlwind() {
 /// own actions, and the warp's part of the mask the same with and without them; as landed (aided) it is not.
 #[test]
 fn the_unaided_dock_never_looks_at_monsters() {
-    let raft_end = |w: &mut Walk| {
-        for _ in 0..100 {
-            let st = w.s.state();
-            let (_, row) = st.room().dock().expect("a dock room");
-            if st.mode() == 5 && st.link.status == 0 && st.link.position.y > row && st.link.position.y < row + 8 {
-                return;
-            }
-            w.tidy();
-            w.act("WAIT 4");
-        }
-        panic!("no end of the ride down");
-    };
     let Some(mut w) = Walk::start(&map_on(), "d3first_0_55n_v2_0", 0x55) else { return };
-    raft_end(&mut w);
+    w.ride_down();
     w.tidy();
     w.wire();
     assert!(matches!(w.gc.warp(w.s.state()), Some(Warp::Dock { level: 4, unaided: true })));
@@ -267,8 +271,9 @@ fn the_unaided_dock_never_looks_at_monsters() {
     assert_eq!(w.landing(0x55).0, ow(0x34), "the warp lands as aided");
 
     // As landed the dock gives way: a shot in the air takes the plays away.
-    let Some(mut aided) = Walk::start(&Arc::new(GameMap::builtin()), "d3first_0_55n_v2_0", 0x55) else { return };
-    raft_end(&mut aided);
+    // The helped dock is 2.0.0.14's entry (`LANDED`); this branch's routes.yaml has the fresh generation's (round 40).
+    let Some(mut aided) = Walk::start(&map_with(LANDED), "d3first_0_55n_v2_0", 0x55) else { return };
+    aided.ride_down();
     aided.tidy();
     aided.wire();
     aided.act("MOVE S 8");
@@ -284,4 +289,36 @@ fn the_unaided_dock_never_looks_at_monsters() {
     let clear = aided.warp_part();
     aided.place(0x55, 0xC0, 0x7D);
     assert_ne!(aided.warp_part(), clear, "aided, a shot holds the plays back");
+}
+
+/// Noops52 (Nov 27): a MOVE W or E on the dock's land stops on the clip's column only while the clip is offered there,
+/// and is not offered where it would stop before its first frame. Once the whirlwind has gone by (none again until
+/// the room is entered again) no clip is offered and the column stops nothing: before, Link facing N on it was offered
+/// MOVE W and E that ended at once, 887 times in one run.
+#[test]
+fn the_dock_column_stops_a_move_only_where_the_clip_is_offered() {
+    let Some(mut w) = Walk::start(&map_on(), "d3first_0_55n_v2_0", 0x55) else { return };
+    w.ride_down();
+    w.tidy();
+    w.wire();
+    w.act("MOVE S 8");
+    for _ in 0..8 {
+        if w.allowed("CLIP N") {
+            break;
+        }
+        w.tidy();
+        w.act("MOVE W 8");
+    }
+    let (column, _) = zelda::clips::dock_spot(w.s.state().room()).expect("a dock");
+    let at = |w: &Walk| (w.s.state().link.position.x, w.s.state().link.position.y);
+    let (x, y) = at(&w);
+    assert_eq!(x, column, "the walk W stopped on the clip's column");
+    assert!(w.allowed("CLIP N") && !w.allowed("MOVE W 8") && !w.allowed("MOVE E 8"), "{}", w.s.mask());
+    // The whirlwind gone by: summoned, none out (`whirlwind::Plan::Missed`).
+    zelda::Nes::poke(w.s.nes_mut(), zelda::whirlwind::SUMMONED, 1);
+    w.s.apply_ram(&[]);
+    w.wire();
+    assert!(!w.allowed("CLIP N") && w.allowed("MOVE W 8") && w.allowed("MOVE E 8"), "{}", w.s.mask());
+    w.act("MOVE W 8");
+    assert!(at(&w).0 < x && at(&w).1 == y, "walked W off the column: {:?}", at(&w));
 }

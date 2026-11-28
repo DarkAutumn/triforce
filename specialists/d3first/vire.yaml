@@ -4,6 +4,7 @@
 # harvested handoffs at 0.4, the family's chain_hp 0.5. The run trained on Dungeon 4's rooms with a harvest of
 # Dungeon 4 only (not kept); today's harvest holds Dungeon 6's 0x39 and 0x2d too, so the family's rooms stay. The
 # lab reads this file for the key f"{family}@d3first" (lab.collect.task_yaml).
+extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
 name: vire
 rooms:
 - (4, 0x71)
@@ -37,6 +38,7 @@ reward:
   heart_value:
     exit: true
     potential: 20
+  exposed_attack_penalty: 0.1             # the owner, Nov 26 (the walkers' eight, as the Goriya teacher's; round40.md)
 obs:
   objective: true
   target: true
@@ -50,22 +52,13 @@ ram_randomization:
   - 0
   - 8
   bombs_share: 0.5
-  help_count:
-  - 0
-  - 9
 items:
   bombs: free
 clips:
   enabled: true
   off_share: 0
-harvested_fraction: 0.4
 curriculum:
-  enabled: true
-  untracked:                              # round 40: the seed states that train without a track (triforce.inputs)
-  - d3first_4_20s_[0-9]
-  - d3first_4_30e_[0-9]
-  - d3first_6_2dn_[0-9]
-  - d3first_6_39n_[0-9]
+  enabled: true                           # round 45: every walked door tracked (Tracks45)
 one_room: true
 max_steps: 2000
 warm_start: null

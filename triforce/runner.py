@@ -21,7 +21,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 import torch
 
 from . import __version__, _native, replay
-from .paths import STATES_DIR
+from .paths import SPECIALISTS_DIR, STATES_DIR
 from .provenance import (checkpoint_description, checkpoint_label, code_version, data_hash, has_hit_head,
                          location_text, models_header, network_description, replay_models)
 from .registry import (CHECKPOINT_NAME, DEFAULT_ACT, act_mode, checkpoint_sha1, load_checkpoint, load_model,
@@ -42,12 +42,12 @@ class RunnerError(RuntimeError):
 @dataclass
 class Route:
     """Where a route starts and what ends it.  The start: ``start_state`` (``'start'``: the game start state), or
-    ``power_on`` (``{'name', 'delay', 'max_delay'}``: console power on, ``delay`` None = drawn per run seed from
-    ``0..=max_delay``), or ``checkpoint`` (``{'state': bytes, 'step': int, 'granted': [bombs, keys, rupees],
-    'route_granted': [bombs, keys, rupees]}``: the state another run ended in, e.g. ``Replay.states()[-1]``, and the
-    items a room and a route step granted that Link still holds there).  The end: ``terminal`` (a room), or
-    ``stop_step`` (a route step, reached by the route's own exit), or neither: the route's last triforce.
-    ``start_step``: the route step the start is on."""
+    ``power_on`` (``{'name', 'delay'}``: console power on, ``delay`` None = the run seed's frame rule,
+    ``_native.power_on_delay``: seed k waits 4k frames), or ``checkpoint`` (``{'state': bytes, 'step': int,
+    'granted': [bombs, keys, rupees], 'route_granted': [bombs, keys, rupees]}``: the state another run ended in,
+    e.g. ``Replay.states()[-1]``, and the items a room and a route step granted that Link still holds there).  The
+    end: ``terminal`` (a room), or ``stop_step`` (a route step, reached by the route's own exit), or neither: the
+    route's last triforce.  ``start_step``: the route step the start is on."""
     name: str
     start_state: str
     terminal: Optional[MapLocation] = None
@@ -192,22 +192,20 @@ def chain_entry(route_name: str, runs: int, parallel: int, start_from: Optional[
 
 
 def _power_on(options: dict) -> dict:
-    """A power-on start's ``{'name', 'delay', 'max_delay'}`` checked and filled in (name LINK, a random delay over
-    the whole range); ``RunnerError`` for a name the game can't register or a delay out of range."""
-    unknown = sorted(set(options) - {'name', 'delay', 'max_delay'})
+    """A power-on start's ``{'name', 'delay'}`` checked and filled in (name LINK; delay None: the run seed's frame
+    rule, ``_native.power_on_delay``); ``RunnerError`` for a name the game can't register or a delay out of range."""
+    unknown = sorted(set(options) - {'name', 'delay'})
     if unknown:
-        raise RunnerError(f"unknown power-on options {unknown} (name, delay, max_delay)")
+        raise RunnerError(f"unknown power-on options {unknown} (name, delay)")
     limit = _native.MAX_POWER_ON_DELAY
     try:
         name = _native.power_on_name(options.get('name') or 'LINK')
     except ValueError as err:
         raise RunnerError(str(err)) from err
-    delay, max_delay = options.get('delay'), options.get('max_delay')
-    max_delay = limit if max_delay is None else max_delay
-    for what, value in (('delay', delay), ('max delay', max_delay)):
-        if value is not None and (not isinstance(value, int) or not 0 <= value <= limit):
-            raise RunnerError(f"the power-on {what} {value!r} must be a frame count in 0..={limit}")
-    return {'name': name, 'delay': delay, 'max_delay': max_delay}
+    delay = options.get('delay')
+    if delay is not None and (not isinstance(delay, int) or not 0 <= delay <= limit):
+        raise RunnerError(f"the power-on delay {delay!r} must be a frame count in 0..={limit}")
+    return {'name': name, 'delay': delay}
 
 
 def _start_state_path(name: str, states_dir=None) -> Path:
@@ -361,6 +359,38 @@ class RoomRecord:
     fairies_dropped: int = 0
     fairies_taken: int = 0
     drops: List[dict] = field(default_factory=list)
+    # Round 40 (None/absent in older records; crates/zelda/src/goals.rs, docs/architecture.md "Route goals"): what the
+    # visit's route step expected, from the route's data (a screen wrap: the exit is a wrap exit or `wrap_in`; no hit:
+    # the room has a planned path, `path_costs`; the carriers: the route's carrier targets apply), and what happened:
+    # wraps completed, whether the objective was ever FIGHT (else the route crossed the room), WorldKillCycle on
+    # entering and the deaths that moved it, a carrier aimed at on entering and at all, carriers killed, the bombs they
+    # dropped and those taken (booleans as 0/1).
+    goal_wrap_expected: Optional[int] = None
+    goal_no_hit_expected: Optional[int] = None
+    goal_carriers_expected: Optional[int] = None
+    goal_wraps: Optional[int] = None
+    goal_fought: Optional[int] = None
+    goal_cycle_in: Optional[int] = None
+    goal_cycle_kills: Optional[int] = None
+    goal_carrier_in: Optional[int] = None
+    goal_carrier_seen: Optional[int] = None
+    goal_carrier_kills: Optional[int] = None
+    goal_carrier_bombs: Optional[int] = None
+    goal_carrier_bombs_taken: Optional[int] = None
+    # Round 46 (None/absent in older records; goals.rs): the living monsters on entering, at most and on leaving; the
+    # way out known, the shortest walk to it (8-pixel tiles) from where it was first known, the tiles walked, the
+    # detour (tiles the shortest walk through the farthest-off tile Link stood on adds), the frames of actions that
+    # ended farther from the way out and those of them with no bomb reason, drop-cycle deaths with a bomb reason.
+    goal_alive_in: Optional[int] = None
+    goal_alive_max: Optional[int] = None
+    goal_alive_out: Optional[int] = None
+    goal_way_known: Optional[int] = None
+    goal_way_in: Optional[int] = None
+    goal_walked: Optional[int] = None
+    goal_detour: Optional[int] = None
+    goal_away_frames: Optional[int] = None
+    goal_away_free_frames: Optional[int] = None
+    goal_reason_kills: Optional[int] = None
 
 
 @dataclass
@@ -445,6 +475,45 @@ def check_overrides(overrides: Dict[str, str], configs: Optional[Dict[str, Speci
     return known
 
 
+def chain_config(family: str, route: Optional[str], trained: bool = False) -> SpecialistConfig:
+    """The config a chain of ``route`` plays ``family`` with in one slot (``SpecialistConfig.for_chain``, round 40):
+    the family's own task (``specialists/<family>.yaml``: every rule of play) with the observation switches (``obs``)
+    of the route's task for it (``specialists/<route>/<family>.yaml``) where the route has one; ``trained`` (the
+    slot's network reads the generation's switched blocks, ``switched_reads``: it trained on the route's task) with
+    every key the chain reads from that task (``env::config::TRAINED_FROM_ROUTE_TASK``: the masks, budgets and
+    target switches too), so play matches training; no route: its own task."""
+    return load_specialist(family) if route is None else SpecialistConfig.for_chain(family, route, trained)
+
+
+def switched_reads(network) -> Dict[str, str]:
+    """The blocks a task fills only with its ``obs`` switch on (zeros otherwise) that ``network`` reads, block ->
+    switch (round 40: ``lab.recipe.SWITCH_KEYS`` and ``network_reads``, the lab's own reading: a ``hitnet``'s token
+    groups, also as a ``hitshift``'s hit body; ``ZeldaPolicy`` reads none of them)."""
+    from .lab.recipe import SWITCH_KEYS, network_reads  # pylint: disable=import-outside-toplevel
+    reads = network_reads(network)
+    return {key: switch for switch, keys in SWITCH_KEYS.items() for key in keys if key in reads}
+
+
+def check_inputs(key: str, reads: Dict[str, str], config: SpecialistConfig, route: Optional[str],
+                 given: bool = False):
+    """Raises ``RunnerError`` when the network of policy ``key`` reads a block (``reads``: ``switched_reads``) whose
+    ``obs`` switch is off in ``config``, the config it is chained with (``given``: a ``--specialist-config``): it
+    would read zeros where it trained on the block."""
+    # A switch at its default may be absent from the config's JSON (`obs.shooter`: env::config's `is_false`).
+    off = sorted({switch for switch in reads.values() if not getattr(config.obs, switch, False)})
+    if not off:
+        return
+    family = split_policy(key)[0]
+    routed = route is not None and (SPECIALISTS_DIR / route / f'{family}.yaml').is_file()
+    source = ('its --specialist-config' if given else f'specialists/{route}/{family}.yaml' if routed
+              else f'specialists/{family}.yaml' + (f' (route {route} has no task of its own for it)' if route else ''))
+    blocks = ', '.join(f"{block} (obs.{switch})" for block, switch in sorted(reads.items()) if switch in off)
+    raise RunnerError(f"{key}: family {family}'s network reads {blocks}, but "
+                      f"{' and '.join(f'obs.{s}' for s in off)} {'is' if len(off) == 1 else 'are'} off in the task "
+                      f"it is chained with, {source}: it would read zeros. Chain it on a route whose task for "
+                      f"{family} has the switch on, or give it a config that does (--specialist-config)")
+
+
 class Policies:
     """The specialists' Rust networks for a chain pool, in policy-index order, plus why the others are missing.
 
@@ -456,8 +525,11 @@ class Policies:
 
     ``checkpoints`` (key -> checkpoint file or run dir) overrides the registry's run: a family's key both parts, a
     ``family@route`` key the route's part only; ``networks`` (key -> a ``ZeldaPolicy``) supplies a model directly
-    (a family's for both parts); ``specialist_configs`` (family -> config) replaces a specialist's canonical YAML at
-    runtime.  ``checkpoints`` afterwards maps each loaded key to its file and ``acts`` holds, per policy, its model's
+    (a family's for both parts); ``specialist_configs`` (family -> config) replaces a specialist's config at runtime,
+    else each slot plays with ``chain_config``, by the network in it: its family's own task with the route task's
+    observation switches, and the route task's rules of play too where the network reads the generation's blocks.  A
+    network that reads an observation block its config's switch leaves zero is refused (``check_inputs``).
+    ``checkpoints`` afterwards maps each loaded key to its file and ``acts`` holds, per policy, its model's
     act mode (the run's, ``registry.act_mode``; a given network acts by ``registry.DEFAULT_ACT``); ``described``
     holds per key the network as a replay's META describes it (``provenance.replay_models``)."""
 
@@ -482,6 +554,7 @@ class Policies:
         # A run several keys name (a multi-family run promoted for several families, triforce.lab) loads once.
         loaded: Dict[str, object] = {}
         described: Dict[str, dict] = {}
+        reads: Dict[str, Dict[str, str]] = {}
         for name in sorted(known):
             keys = [name]
             if parts:
@@ -508,15 +581,20 @@ class Policies:
                             network, saved = load_model(path)
                             loaded[real] = network.to_native()
                             described[real] = checkpoint_description(network, saved, path)
+                            reads[real] = switched_reads(network)
                     native = loaded[real]
+                    read = reads[real]
                     self.described[key] = described[real]
                     self.checkpoints[key] = str(path)
                     act = act_mode(path)
                 else:
                     native = loaded.setdefault(f'network:{id(network)}', network.to_native())
+                    read = switched_reads(network)
                     self.described[key] = network_description(network)
+                config = configs.get(name) or chain_config(name, route, trained=bool(read))
+                check_inputs(key, read, config, route, given=name in configs)
                 self.names.append(key)
-                self.configs.append(configs.get(name) or load_specialist(name))
+                self.configs.append(config)
                 self.policies.append(native)
                 self.acts.append(act)
         self._check_heads(overrides, set(headless), models_dir, route)
@@ -782,18 +860,19 @@ STOP_AT_HELP = ("end the route on entering this room (e.g. 1:0x73), or on reachi
 
 def add_power_on_arguments(parser) -> None:
     """``--power-on``, ``--name`` and ``--delay``: a start from console power on (``power_on_options``)."""
-    limit = _native.MAX_POWER_ON_DELAY
+    limit, rule = _native.MAX_POWER_ON_DELAY, _native.POWER_ON_FRAME_RULE
     parser.add_argument('--power-on', action='store_true',
                         help="start every run from console power on, by controller inputs alone (title screen, "
                              "name entry, game start): no state file and no memory write; the run's randomness is "
-                             "--delay")
+                             "its file-select delay")
     parser.add_argument('--name', default=None, metavar='NAME',
                         help="with --power-on: the name to register (1 to 8 of A-Z, 0-9 and space; default LINK; "
                              "ZELDA is refused, it starts the second quest)")
-    parser.add_argument('--delay', default=None, metavar='N|random',
+    parser.add_argument('--delay', default=None, metavar='N',
                         help=f"with --power-on: idle frames on the file-select screen before the name is entered, "
-                             f"which set the game's random numbers: N in 0..={limit} (every value is a different "
-                             f"game), or 'random' (default): drawn from that range by each run's seed")
+                             f"which set the game's random numbers: N in 0..={limit} for every run; default: each "
+                             f"run's seed in frame rules of {rule} frames (seed 0 waits 0 frames, seed 1 {rule}, "
+                             f"seed 2 {2 * rule}, ...)")
 
 
 def power_on_options(args) -> Optional[dict]:
@@ -805,10 +884,9 @@ def power_on_options(args) -> Optional[dict]:
             raise RunnerError(f"{' and '.join(given)} need{'s' if len(given) == 1 else ''} --power-on")
         return None
     delay = None
-    if args.delay not in (None, 'random'):
+    if args.delay is not None:
         if not args.delay.isdecimal():
-            raise RunnerError(f"--delay {args.delay!r} must be a frame count in 0..={_native.MAX_POWER_ON_DELAY}, "
-                              f"or 'random'")
+            raise RunnerError(f"--delay {args.delay!r} must be a frame count in 0..={_native.MAX_POWER_ON_DELAY}")
         delay = int(args.delay)
     return _power_on({'name': args.name, 'delay': delay})
 

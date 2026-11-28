@@ -29,6 +29,7 @@ use zelda::game::GameView;
 use zelda::objectives::FLAG_ITEM_TAKEN;
 use zelda::room::Wavefront;
 use zelda::room_state::room_flags;
+use zelda::room_entry::{EntrySource, EntryValues, Layout};
 use zelda::{Action, Nes, SessionSnapshot};
 
 /// MOVE weight in a random action (WAIT and every other legal kind: 1).
@@ -53,6 +54,36 @@ impl AcceptSpec {
             && self.item_taken_room.is_none_or(|(l, r)| {
                 state.level() == l && room_flags(state.ram(), r) & FLAG_ITEM_TAKEN != 0
             })
+    }
+}
+
+/// The failure name of a path that killed what its [`KillSpec`] forbids (or not what it asks).
+pub const KILLS_FAILURE: &str = "kills";
+
+/// What a path may kill in its start room (round 44, the real walk: a step plays its plan's kills and no more; the
+/// game's own count `RoomKills`, `$34F`, asm:Obj_EndMetastate: child Gels, Red Keese and Zoras are not counted).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KillSpec {
+    /// The room's kill count is never above this while Link is in it (0: a crossing kills nothing).
+    pub max: Option<u8>,
+    /// On the last frame in the room the count is exactly this (a partial fight: 3:0x5b's first pass, one).
+    pub exact: Option<u8>,
+    /// On the last frame in the room no monster lives (a fight to the end, whatever the game counts: a Zol split
+    /// by the wood sword makes two child Gels, whose deaths it does not count).
+    pub clear: bool,
+}
+
+impl KillSpec {
+    /// The path has killed more than it may.
+    pub fn too_many(&self, state: &GameView) -> bool {
+        self.max.is_some_and(|m| state.room_kills() > i32::from(m))
+    }
+
+    /// `last`, the last frame in the room, holds what the path had to kill.
+    pub fn met(&self, last: &GameView) -> bool {
+        !self.too_many(last)
+            && self.exact.is_none_or(|n| last.room_kills() == i32::from(n))
+            && (!self.clear || last.enemies.iter().all(|e| e.is_dying()))
     }
 }
 
@@ -185,6 +216,35 @@ pub fn explore_config(config: &SpecialistConfig) -> SpecialistConfig {
     }
 }
 
+/// A track's `trajectory.json` `layout` (round 45): the layout asked for (`route`, `valid` or `cycle`), the RNG phase
+/// the reset wrote, and what the room is entered with (`entry`, the bytes the reset rule writes, read back before any
+/// frame runs: `$524` with whether it is the route's planned value and reachable at the door, the chase state, `$4A`,
+/// the divider `$26`, the edge cell `$525`; null for a start that is no pre-entry state: a cave, a cellar).
+pub fn layout_json(asked: Layout, phase: Option<u32>, entry: Option<EntryValues>) -> serde_json::Value {
+    let asked = match asked {
+        Layout::Route => "route",
+        Layout::Valid => "valid",
+        Layout::Cycle(_) => "cycle",
+    };
+    let entry = entry.map(|e| {
+        json!({
+            "door": e.door.map(|(level, room, facing, inside)| json!([level, room, facing, inside])),
+            "source": e.source.name(), "spawn_cycle": e.spawn_cycle, "planned": e.planned, "reachable": e.reachable,
+            "chase_flag": e.chase_flag, "chase_target": [e.chase_target.0, e.chase_target.1],
+            "chase_timer": e.chase_timer, "long_timer_cycle": e.long_timer_cycle, "edge_cell": e.edge_cell,
+        })
+    });
+    json!({"asked": asked, "rng_phase": phase, "entry": entry})
+}
+
+/// A track's `trajectory.json` `start` (round 45): what its first decision holds of the values a curriculum point
+/// past the track's first keeps rather than draws (the track-start rule): the bag `$658`, the drop cycle `$52A`, the
+/// help drop counter and value `$50`/`$51`, the kill streak `$627`, and the hearts.
+pub fn start_json(state: &GameView) -> serde_json::Value {
+    json!({"bombs": state.peek(0x658), "drop_cycle": state.peek(0x52A), "help_count": state.peek(0x50),
+           "help_value": state.peek(0x51), "kill_streak": state.peek(0x627), "health": state.health()})
+}
+
 /// (health, -steps, actions, ending) of the best success so far.
 type Candidate = (f64, i64, Vec<[usize; 3]>, Option<String>);
 
@@ -217,6 +277,15 @@ pub struct ExploreResult {
     pub env_steps: u64,
     pub cells: usize,
     pub seconds: f64,
+    /// What the search reached, for a state it did not solve (round 40, Tracks41): every episode of the search that
+    /// ended without success, by its ending (`truncated` / `terminated` when the env names none), in first-seen order.
+    pub failures: Vec<(String, u32)>,
+    /// The living enemies at the reset and the fewest any archived cell holds (the fight never won: above 0).
+    pub enemies: (usize, usize),
+    /// The most steps of any archived cell's path (against the task's `max_steps`).
+    pub longest: usize,
+    /// The best closeness to the objective of any archived cell (1.0 on it; 0 without a wavefront).
+    pub closest: f64,
 }
 
 /// Go-Explore over one specialist's env.
@@ -227,6 +296,13 @@ pub struct Explorer<N: Nes, St: StateStore<N::State>> {
     root: Option<EnvSnapshot<N::State>>,
     /// Set from another thread (Ctrl-C on the caller's): `explore` stops at its next iteration.
     stop: Option<Arc<AtomicBool>>,
+    /// The kills a path may make in its room ([`KillSpec`]; None: any).
+    kills: Option<KillSpec>,
+    /// The layout every `explore`'s reset serves (round 45; [`Explorer::set_layout`]).
+    layout: Layout,
+    /// The last `explore`'s reset: its RNG phase and what its room is entered with (`trajectory.json` `layout`), and
+    /// what its first decision holds of the values a curriculum point past the first keeps (`start`).
+    start: (Option<u32>, Option<EntryValues>, serde_json::Value),
 }
 
 impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
@@ -252,6 +328,9 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
             rng: ChaCha8Rng::seed_from_u64(seed),
             root: None,
             stop: None,
+            kills: None,
+            layout: Layout::Valid,
+            start: (None, None, serde_json::Value::Null),
         })
     }
 
@@ -273,6 +352,25 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
         self.stop = stop;
     }
 
+    /// Every later `explore` starts from its state's machine exactly (no redraw, no fresh room, no banked kills:
+    /// [`crate::specialist_env::EnvOptions::exact_starts`]; round 44, the real walk).
+    pub fn set_exact_starts(&mut self, exact: bool) {
+        self.env.set_exact_starts(exact);
+    }
+
+    /// The kills every later `explore`'s paths may make in their start room (round 44; None: any).
+    pub fn set_kills(&mut self, kills: Option<KillSpec>) {
+        self.kills = kills;
+    }
+
+    /// The layout every later `explore`'s reset serves (round 45; default `Valid`, the training draw): `Route` for a
+    /// curriculum track (the route's planned `$524`), `Cycle(v)` for a track in another reachable layout (refused at
+    /// the reset where the start's door cannot hold `v`).
+    pub fn set_layout(&mut self, layout: Layout) {
+        self.layout = layout;
+        self.env.set_layout(layout);
+    }
+
     /// Searches for a successful path from `start_state`; returns the best (most health, then fewest steps).
     pub fn explore(
         &mut self,
@@ -284,6 +382,17 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
     ) -> Result<ExploreResult, EnvError> {
         let started = Instant::now();
         self.env.reset(Some(self.seed), Some(start_state))?;
+        let entry = self.env.session().entry_values();
+        if let Layout::Cycle(value) = self.layout
+            && !entry.is_some_and(|e| e.source == EntrySource::Rule && e.spawn_cycle == value)
+        {
+            return Err(EnvError::StartState(format!(
+                "{start_state}: $524 = {value} is not a layout its door's reset rule holds (triforce/entry_rule.<ns>.json; \
+                 the reset wrote {:?})",
+                entry.map(|e| (e.source.name(), e.spawn_cycle))
+            )));
+        }
+        self.start = (self.env.session().rng_phase(), entry, start_json(self.env.session().state()));
         let root = self.env.save();
         let mut archive: IndexMap<CellKey, Cell<N::State>> = IndexMap::new();
         {
@@ -301,6 +410,9 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
             );
         }
         let mut best: Option<Candidate> = None;
+        let mut failures: IndexMap<String, u32> = IndexMap::new();
+        let start_enemies = archive.keys().next().map_or(0, |k| k.6);
+        let (mut fewest, mut longest, mut closest) = (start_enemies, 0usize, archive[0].closeness);
         let mut first_success: Option<u32> = None;
         let mut env_steps = 0u64;
         let mut iteration = 0;
@@ -327,10 +439,13 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
                 env_steps += 1;
                 actions.push(action.to_indices());
                 if step.terminated || step.truncated {
-                    let success = match accept {
+                    let reached = match accept {
                         Some(spec) => spec.accepts(self.env.session().state()),
                         None => step.info.outcome() == Some(SUCCESS),
                     };
+                    // The kills are judged on the last frame in the room (`before`): the room's count resets on entry.
+                    let killed_right = self.kills.is_none_or(|k| k.met(&before));
+                    let success = reached && killed_right;
                     if success {
                         let candidate = (step.info.health, -(actions.len() as i64));
                         if best.as_ref().is_none_or(|b| candidate > (b.0, b.1)) {
@@ -342,23 +457,38 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
                             ));
                         }
                         first_success.get_or_insert(i);
+                    } else {
+                        let name = if reached {
+                            KILLS_FAILURE
+                        } else {
+                            step.info.ending().unwrap_or(if step.truncated { "truncated" } else { "terminated" })
+                        };
+                        *failures.entry(name.to_owned()).or_default() += 1;
                     }
                     break;
                 }
                 let state = self.env.session().state().clone();
+                if self.kills.is_some_and(|k| k.too_many(&state)) {
+                    *failures.entry(KILLS_FAILURE.to_owned()).or_default() += 1;
+                    break;
+                }
                 progress += progress_events(&before, &state);
                 let key = cell_key(&state);
                 let known = archive.get(&key);
                 if known.is_none_or(|k| actions.len() < k.actions.len()) {
                     let chosen = known.map_or(0, |k| k.chosen);
                     let wf = self.env.objective().and_then(|a| a.wavefront.clone());
+                    let near = closeness(&state, wf.as_deref());
+                    fewest = fewest.min(key.6);
+                    longest = longest.max(actions.len());
+                    closest = closest.max(near);
                     archive.insert(
                         key,
                         Cell {
                             snapshot: self.env.save(),
                             actions: actions.clone(),
                             progress,
-                            closeness: closeness(&state, wf.as_deref()),
+                            closeness: near,
                             chosen,
                         },
                     );
@@ -372,6 +502,10 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
             env_steps,
             cells: archive.len(),
             seconds: started.elapsed().as_secs_f64(),
+            failures: failures.into_iter().collect(),
+            enemies: (start_enemies, fewest),
+            longest,
+            closest,
             ..Default::default()
         };
         if let Some((health, _, actions, ending)) = best {
@@ -432,6 +566,8 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
             "steps": result.actions.len(), "health": result.health, "actions": actions,
             "explore": {"iterations": result.iterations, "env_steps": result.env_steps, "cells": result.cells,
                         "seconds": (result.seconds * 10.0).round() / 10.0, "seed": self.seed},
+            "layout": layout_json(self.layout, self.start.0, self.start.1),
+            "start": self.start.2,
         });
         let mut out = Vec::new();
         let formatter = serde_json::ser::PrettyFormatter::with_indent(b" ");

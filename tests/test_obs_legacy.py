@@ -11,7 +11,30 @@ Six traces differ from the record since the round 26 route vocabulary was merged
 no column's computation, but what the room view and the objective say in the trace's last, terminal observation.
 Each was compared key by key against the schema 6 code without the vocabulary (same actions, same length; only the
 `target` block, in one also `objective`, and only in that last observation) and against the vocabulary's code
-without schema 6 (`objective`, `target`, `grid`, `history` and the mask equal at every step)."""
+without schema 6 (`objective`, `target`, `grid`, `history` and the mask equal at every step).
+
+Round 40 (the owner's cut-over: no closing frame of no buttons after a MOVE that stays in play; decisions
+2026-11-23) moved the traces themselves: from the first MOVE on, every decision comes a frame sooner, so the game
+states, and with them the observations and masks the seeded steps are drawn from, differ. No column's computation
+changed: against the main it branched from, the cut-over changes `crates/zelda/src/executor.rs` alone (its timing),
+nothing of the observation (`crates/env`, `triforce/convert.py`). The new hashes of the traces it moved are
+`tests/fixtures/obs_schema5_round40.json` (`ROUND40_CHANGES`), recorded once on branch `r40-noclose` at its timing,
+as the earlier changes were, and like the record never to be rerun to make this test pass.
+
+Round 40's item targets (2.0.1.0, the lead's rule: an item's target tiles are the tiles Link takes it from) moved
+the traces with a room item or a drop in view: the `target` block (and, through the targets, the steps the mask and
+the seeded draws lead to) of `crates/zelda/src/objectives.rs`'s items; no column's computation. Their hashes are
+`tests/fixtures/obs_schema5_round40_targets.json` (`ROUND40_TARGETS_CHANGES`), recorded once on branch
+`r40-gen-targets`.
+
+Round 40's line through 3:0x69 (Line40, decisions 2026-11-23 "3:0x69 is crossed by a line") gives the room
+`path_costs` on `d3first` only (game.yaml `routes: [d3first]`); these traces are `d2first`'s and keep their record.
+Line40 had put the costs on the shared room and re-recorded eight hashes; compared step by step (the same seeds, its
+module at dad5f435 against this branch's, the test's own procedure): the same actions and lengths, and of every key
+only `target` differs, where Link is in 3:0x69 (darknut `3_69c_0` steps 2-50, `3_69c_1` 2-22, 30-33 and 39-42,
+`3_69c_2` 2, 4 and 18-50, `3_69n_0` 1-45, `3_69n_2` 1-50; equipment-room `3_0fcave_0` step 25 and `3_0fcave_2` step
+8, the climb back into it; `3_69n_1` ends after 6 steps without a change). With the costs scoped those hashes are
+gone and the eight traces hash as recorded before the line."""
 
 import argparse
 import hashlib
@@ -28,6 +51,69 @@ from triforce.specialist import list_specialists
 from .conftest import REPO_STATES_DIR
 
 GOLDEN = Path(__file__).parent / 'fixtures' / 'obs_schema5_golden.json'
+ROUND40_CHANGES = json.loads((Path(__file__).parent / 'fixtures' / 'obs_schema5_round40.json').read_text(encoding='utf-8'))
+ROUND40_TARGETS_CHANGES = json.loads(
+    (Path(__file__).parent / 'fixtures' / 'obs_schema5_round40_targets.json').read_text(encoding='utf-8'))
+# The doorway band (Rooms49, Nov 26; `zelda::attack::direction_dropped`): asm:Link_FilterInput drops a press across
+# Link's facing in a dungeon's outer border band, and the mask no longer offers it there off the grid. Compared step by
+# step with its base 70fd44a2 (same seeds), each of these 122 traces first differs at a reset or step where Link stands
+# in the band (a doorway, or a cellar's top rows) with the same place and facing, and the mask loses the sideways MOVE
+# it offered (the wavefront target follows the mask); that press moved nothing (interrupt `wall`).
+ROOMS49_BAND_CHANGES = json.loads(
+    (Path(__file__).parent / 'fixtures' / 'obs_schema5_rooms49_band.json').read_text(encoding='utf-8'))
+# The Like-Like's hold (Wizz50, Nov 27; `zelda::compute_action_mask`): the game discards every direction while a
+# Like-Like holds Link (asm:IsLinkParalyzed), and the mask no longer offers MOVE then. Compared step by step with its
+# base 4147d381 (same seeds), each of these three traces first differs at a step where Link is held on both sides
+# (steps 45, 28 and 44), and only in the mask's MOVE kind, its four directions and its durations.
+WIZZ50_HOLD_CHANGES = {'like-like': {
+    '4_32c_0.state': 'c7f8e1e703691e4975938d841367a50c6408efbdf2311398c0383eedcee1b402',
+    '4_32c_1.state': '77c7bce9f14d0ad34d6a04278bff42aef6340c4f341e638ad27ea2b3a33a520c',
+    '4_32c_2.state': 'b68a2ac0b64e088195dfb36ee4d13217f040e48184a88e0dcc24d7db6f772be5',
+}}
+# Frames where Link can't act (Noops52, Nov 27; docs/architecture.md beside the action mask): while Link's shove runs
+# the mask offers one MOVE, the shove's way, and no WAIT, and that MOVE ends with the shove; the boomerang's catch
+# pose (`$AC` `$20`/`$21`) is played inside the running MOVE or WAIT and no decision comes in it. Compared step by
+# step with its base d735a666 (same seeds, the test's own procedure, Link's RAM dumped at every step), each of
+# these 203 traces first differs at one of the two: 87 at a decision in a shove (86 in the mask alone: the shove's
+# one MOVE, WAIT and every other MOVE gone; one also in a catch pose), 116 at a catch pose (82 a decision the base
+# handed out in the pose, 34 an action that ran the pose's frames longer, 7 or 8 more, fewer when cut short).
+# Review46's fixes (a shove's MOVE presses nothing; no closing frame after a wait for the pose alone) moved 22 of
+# these hashes; compared again, each still first differs from the base at a shove or a catch pose.
+NOOPS52_CHANGES = json.loads(
+    (Path(__file__).parent / 'fixtures' / 'obs_schema5_noops52.json').read_text(encoding='utf-8'))
+# The traces both sides of the generation's merges changed, with their hashes on the merged code.
+# - Main's weapon rooms (2.0.0.15) and this branch's closing-frame cut-over: boss-manhandla `3_4dw_2`, which runs out
+#   of bombs within its 50 steps (each side's own hash for it is in `WEAPON_ROOM_CHANGES` and `ROUND40_CHANGES`; the
+#   other two traces of the family keep the cut-over's).
+# - Main's heart encoding (2.0.0.16, `HEARTS_ENCODING_CHANGES`) on this branch's timing (Gen40fix, the merge
+#   5f5647c9): compared step by step with its first parent feabd634 (same seeds, same actions), every trace that
+#   moved differs at the reset only in the two heart bytes (H, $00) -> (H - 1, $FF), and its actions are the same
+#   to its end.  Four end on a hit Link survived with an empty heart before and now dies of: darknut `5_05c_2`
+#   (step 21; before: step 26), `5_64e_0` (step 10; before: 16), `5_64e_1` (step 31; before: 47), trap-room
+#   `1_22c_0` (step 33; before: all 50 steps).  Two hold one heart, the low nibble 0, and the game requests the
+#   low-hearts beep every frame (asm:Mode5Play_UpdateWorld; `Tune0Request` $40): ow-zora `0_38n_2` (not moved on
+#   main's timing) differs in one observation, step 27's velocity columns of `entity_features` scaled by 28 frames
+#   for 27, and dies at step 35 as before; darknut `3_69n_2` the same at step 5 (18 frames for 17), then its MOVE
+#   at step 46 ends a frame sooner ($15 213, not 214) with Link 2 pixels short (X $59, not $5B), and his and the
+#   Darknuts' positions differ from there to step 50.  trap-room `3_5ae_2` (moved on main) keeps the cut-over's
+#   hash: on this timing his hearts never fall below 2 in its 50 steps, and every observation is the same.
+ROUND40_MERGE_CHANGES = {
+    'boss-manhandla': {
+        '3_4dw_2.state': '0f9d1dab367c0057b97ec9fb0e12a240b89de6de4180254edcbccf61b1dc9b4e',
+    },
+    'darknut': {
+        '3_69n_2.state': 'f7e1f7175d1326193454cd3d8e6c8d2eb9249e536be85ca4909c3af8f3406324',
+        '5_05c_2.state': '9a94cc4f8927c5c637c45b24a018aa51dbf94b004151838831c7eca8f62d30c0',
+        '5_64e_0.state': 'd6f0492b8525891575992aebb402238e1ef8f70db35121d92017ae2b430f4109',
+        '5_64e_1.state': '5e6f2148a2ee3ca5cae9e30c83cc01e57fe84563c0c69ba28ab18b847d866b06',
+    },
+    'ow-zora': {
+        '0_38n_2.state': '7f877d63b8dfe64eaa6b17429b5256d05a9ab70cccd42de69e1a35efbcaa8591',
+    },
+    'trap-room': {
+        '1_22c_0.state': 'b07a09cae4faab7539cb467ee2db39b25dcaa9278ee75d6c2d3489cea65a0a58',
+    },
+}
 STEPS = 50
 KINDS, DIRECTIONS, DURATIONS = 11, 8, 4
 # Traces whose last observation the round 26 route vocabulary changed (docs/experiments/round26.md §5), with their
@@ -261,7 +347,10 @@ def test_schema5_columns_are_unchanged(name):
         pytest.skip(f"{name}: no schema 5 record (a family added after the record)")
     recorded = golden['families'][name]
     changed = (ROUTE_CHANGES.get(name, {}) | BOMB_RULE_CHANGES.get(name, {}) | ROUTE31_CHANGES.get(name, {})
-               | WEAPON_ROOM_CHANGES.get(name, {}) | HEARTS_ENCODING_CHANGES.get(name, {}))
+               | WEAPON_ROOM_CHANGES.get(name, {}) | HEARTS_ENCODING_CHANGES.get(name, {})
+               | ROUND40_CHANGES.get(name, {}) | ROUND40_TARGETS_CHANGES.get(name, {})
+               | ROUND40_MERGE_CHANGES.get(name, {}) | ROOMS49_BAND_CHANGES.get(name, {})
+               | WIZZ50_HOLD_CHANGES.get(name, {}) | NOOPS52_CHANGES.get(name, {}))
     kept = {state: digest for state, digest in recorded.items() if state not in ROUTE31_DELETED}
     assert family_hashes(name, recorded) == kept | changed
 

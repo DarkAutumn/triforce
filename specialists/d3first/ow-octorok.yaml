@@ -3,6 +3,7 @@
 # state_routes [d3first] and the run's own terms as its run.json and docs/experiments/round32.md ("Arm") record
 # them: harvested handoffs at 0.25, no chain_hp. The lab reads this file for the key f"{family}@d3first"
 # (lab.collect.task_yaml).
+extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
 name: ow-octorok
 rooms:
 - (0, 0x67)
@@ -41,13 +42,10 @@ ram_randomization:
   - 0
   - 8
   bombs_share: 0.5
-  help_count:
-  - 0
-  - 9
 items:
   bombs: required
   recorder: true
-clips: true
+clips: {enabled: true, off_share: 0}     # 2.0.1.0 trains clips on only (the owner, Nov 18 and Nov 24)
 one_room: true
 max_steps: 2000
 warm_start: null
@@ -62,4 +60,3 @@ notes: '0x37 (first visit) and 0x3c exit through the dungeon stairs: enter-room 
   docs/routes/d5-leg.md): 0x57 and 0x58 from W leave E; their states fix the switch off.'
 state_routes:
 - d3first
-harvested_fraction: 0.25

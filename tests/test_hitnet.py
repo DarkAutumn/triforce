@@ -3,6 +3,7 @@ schema 7, a hit head on its own tower; shapes, masks, the stopped gradient, a la
 the observation alone."""
 
 import json
+from pathlib import Path
 
 import pytest
 import torch
@@ -11,8 +12,10 @@ from triforce import _native, nets
 from triforce.evaluate import evaluate_specialist
 from triforce.lab import train
 from triforce.lab.auxiliary import matched_precision
+from triforce.lab.recipe import Refused
+from triforce.nets.hitnet import widen_tokens
 
-from .conftest import start_task
+from .conftest import lab_start_task as start_task
 from .networks import native_spec
 
 SMALL = {'d_model': 32, 'layers': 1, 'link_out': 32, 'hidden_dim': 32, 'depth': 1, 'hit_dim': 32, 'hit_depth': 1}
@@ -59,6 +62,80 @@ def test_without_a_hit_head_there_is_no_auxiliary_output_and_groups_switch_off()
         nets.create('hitnet', native_spec(), tokens=['walls'])
 
 
+def test_the_chase_group_feeds_the_entity_tokens_and_links_token():
+    spec = native_spec()
+    plain = nets.create('hitnet', spec, tokens=['type', 'features'], **SMALL)
+    chase = nets.create('hitnet', spec, tokens=['type', 'features', 'chase'], **SMALL)
+    assert chase.token_proj.in_features == plain.token_proj.in_features + spec['entity_chase']['shape'][1]
+    assert chase.link_proj.in_features == plain.link_proj.in_features + spec['chase']['shape'][0]
+    assert 'chase' not in chase.vector_keys and 'entity_chase' not in chase.vector_keys
+    assert chase.feature_dim == plain.feature_dim                # read through Link's token, not the trunk
+    obs = _obs()
+    other = {k: v.clone() for k, v in obs.items()}
+    other['chase'] = torch.rand_like(other['chase'])
+    other['entity_chase'] = torch.rand_like(other['entity_chase'])
+    chase.eval(), plain.eval()
+    assert not torch.allclose(chase.evaluate(obs, _mask()).value, chase.evaluate(other, _mask()).value)
+    assert torch.equal(plain.evaluate(obs, _mask()).value, plain.evaluate(other, _mask()).value)
+
+
+def test_the_shooter_group_feeds_the_entity_tokens_after_the_older_groups():
+    """Schema 10's group adds `entity_shooter` to each entity token, its columns last: a network without it reads every
+    other block where it always did and ignores the new key."""
+    spec = native_spec()
+    chase = nets.create('hitnet', spec, tokens=['type', 'features', 'rel', 'threat', 'chase'], **SMALL)
+    shooter = nets.create('hitnet', spec, tokens=['type', 'features', 'rel', 'threat', 'chase', 'shooter'], **SMALL)
+    assert shooter.token_proj.in_features == chase.token_proj.in_features + spec['entity_shooter']['shape'][1]
+    assert shooter.token_keys == chase.token_keys + ['entity_shooter']
+    assert shooter.link_proj.in_features == chase.link_proj.in_features
+    obs = _obs()
+    other = {k: v.clone() for k, v in obs.items()}
+    other['entity_shooter'] = torch.rand_like(other['entity_shooter'])
+    chase.eval(), shooter.eval()
+    assert not torch.allclose(shooter.evaluate(obs, _mask()).value, shooter.evaluate(other, _mask()).value)
+    assert torch.equal(chase.evaluate(obs, _mask()).value, chase.evaluate(other, _mask()).value)
+
+
+def test_a_network_widened_with_a_token_group_computes_exactly_what_it_did():
+    """``hitnet.widen_tokens`` (docs/lab.md "Continuing with a new input"): a network trained without the ``shooter``
+    group (and without ``chase``, Link's token widens too), on a layout without ``entity_shooter``, rebuilt with them:
+    every head, the value and the hit logits bit for bit the source's whatever the new blocks hold; the new columns
+    zero and trainable; a dropped group refused."""
+    spec = native_spec()
+    old_spec = {k: v for k, v in spec.items() if k != 'entity_shooter'}
+    torch.manual_seed(3)
+    old = nets.create('hitnet', old_spec, tokens=['type', 'features', 'rel', 'threat'], feed=True, **SMALL)
+    with torch.no_grad():
+        for p in old.parameters():
+            p.add_(0.05 * torch.randn_like(p))
+    wide = widen_tokens(old, ['type', 'features', 'rel', 'threat', 'chase', 'shooter'], spec)
+    assert wide.config['tokens'] == ['type', 'features', 'rel', 'threat', 'chase', 'shooter']
+    assert wide.config.obs_spec == spec and wide.token_keys == old.token_keys + ['entity_chase', 'entity_shooter']
+    extra = spec['entity_chase']['shape'][1] + spec['entity_shooter']['shape'][1]
+    assert wide.token_proj.in_features == old.token_proj.in_features + extra
+    old.eval(), wide.eval()
+    for seed in range(3):
+        obs = _obs(batch=64, seed=seed)
+        a, _ = old.heads(obs)
+        b, _ = wide.heads(obs)
+        for name in ('kind', 'direction', 'duration', 'value'):
+            assert torch.equal(getattr(a, name), getattr(b, name)), name
+        assert torch.equal(a.aux['hit'], b.aux['hit'])
+    # The new columns are zero and learn: a loss on the value reaches them once the new blocks are non-zero.
+    first = old.token_proj.in_features - old.config['type_dim']
+    assert not wide.token_proj.weight[:, first:first + extra].any()
+    assert torch.equal(wide.token_proj.weight[:, -old.config['type_dim']:], old.token_proj.weight[:, first:])
+    wide.train()
+    wide.heads(_obs())[0].value.sum().backward()
+    assert wide.token_proj.weight.grad[:, first:first + extra].abs().sum() > 0
+    assert wide.link_proj.in_features == old.link_proj.in_features + spec['chase']['shape'][0]
+    with pytest.raises(ValueError, match='dropped'):
+        widen_tokens(wide, ['type', 'features'], spec)
+    old.register_buffer('stray', torch.zeros(1))            # a loaded parameter the rebuilt network has no place for
+    with pytest.raises(ValueError, match="drop the loaded parameters \\['stray'\\]"):
+        widen_tokens(old, ['type', 'features', 'rel', 'threat', 'shooter'], spec)
+
+
 def test_empty_slots_are_masked_and_link_alone_is_fine():
     network = nets.create('hitnet', native_spec(), **SMALL).eval()
     obs = _obs()
@@ -88,8 +165,9 @@ def test_matched_precision():
 
 
 def test_a_hitnet_run_trains_its_head_and_plays_without_trials(states_dir, tmp_path):
+    # ow-start from the bare state ``start``: no state_routes, so --all-routes (round 40, ``lab.recipe.check_routes``)
     run = train.main(['--name', 'hitnet', '--run-id', 'h1', '--families', f'ow-start={start_task()}', '--parallel',
-                      '2',
+                      '2', '--all-routes',
                       '--steps-per-update', '64', '--device', 'cpu', '--models-dir', str(tmp_path), '--seed', '5',
                       '--iterations', '2', '--arch', 'hitnet', '--arch-config',
                       json.dumps({**SMALL, 'feed': True}), '--aux', 'hit=hit:0.5', '--try-others', '2:0.5'])
@@ -107,3 +185,27 @@ def test_a_hitnet_run_trains_its_head_and_plays_without_trials(states_dir, tmp_p
     assert play('argmax')['episodes'] == 2
     with pytest.raises(ValueError, match='no foresight'):
         play('argmax+guard:2')
+
+
+def test_a_loaded_run_is_widened_to_the_runs_token_groups(tmp_path, capsys):
+    """``--load`` of a hitnet run without the ``shooter`` group into a run that asks for it, on a task with
+    ``obs.shooter`` on: widened (``recipe.widen_loaded``), said, recorded in the run's ``model_config``; without the
+    group asked for, the network reads none of the switch's key and the run is refused."""
+    task = json.loads(Path(start_task()).read_text(encoding='utf-8'))
+    task['obs'] = {**task['obs'], 'shooter': True}
+    shooter_task = tmp_path / 'ow-start-shooter.yaml'
+    shooter_task.write_text(json.dumps(task), encoding='utf-8')
+    common = ['--parallel', '2', '--all-routes', '--steps-per-update', '64', '--device', 'cpu', '--models-dir',
+              str(tmp_path), '--seed', '5', '--iterations', '1', '--arch', 'hitnet']
+    first = train.main(['--name', 'hitnet', '--run-id', 'w0', '--families', f'ow-start={start_task()}', *common,
+                        '--arch-config', json.dumps({**SMALL, 'tokens': ['type', 'features']})])
+    capsys.readouterr()
+    second = train.main(['--name', 'hitnet', '--run-id', 'w1', '--families', f'ow-start={shooter_task}', *common,
+                         '--load', str(first), '--arch-config',
+                         json.dumps({**SMALL, 'tokens': ['type', 'features', 'shooter']})])
+    assert 'widened with the token group(s) shooter' in capsys.readouterr().out
+    record = json.loads((second / 'run.json').read_text(encoding='utf-8'))
+    assert record['model_config']['tokens'] == ['type', 'features', 'shooter'] and record['source'] == str(first)
+    with pytest.raises(Refused, match='reads none of entity_shooter'):
+        train.main(['--name', 'hitnet', '--run-id', 'w2', '--families', f'ow-start={shooter_task}', *common,
+                    '--load', str(first), '--arch-config', json.dumps({**SMALL, 'tokens': ['type', 'features']})])

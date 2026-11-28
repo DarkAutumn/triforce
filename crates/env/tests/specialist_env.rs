@@ -111,7 +111,13 @@ fn hp(lo: f64, hi: f64) -> RamRandomization {
     }
 }
 
+/// Plays `text`, first riding out Link's shove when one runs (its one MOVE until the shove ends; Noops52: the mask
+/// offers nothing else then), so a test's WAIT or MOVE is always the action it names.
 fn act(env: &mut Env, text: &str) -> StepResult {
+    while let Some(shove) = zelda::actions::shove_move(env.session().state()) {
+        let ridden = env.step(shove).unwrap();
+        assert!(!(ridden.terminated || ridden.truncated), "the episode ended riding out a shove before {text}");
+    }
     env.step(Action::parse(text).unwrap()).unwrap()
 }
 
@@ -184,37 +190,70 @@ fn random_legal_action(flat: &[bool; MASK_SIZE], rng: &mut ChaCha8Rng) -> [usize
     [kind, dir, dur]
 }
 
-/// One env step of a 1-ply lookahead walker: tries every legal MOVE 8 on a session snapshot and takes the one that
-/// leaves the room through a wanted exit or gets closest on the PBRS wavefront (objective exits/targets).
+/// One env step of a 1-ply lookahead walker: tries every legal MOVE 4 and MOVE 8 on a session snapshot and takes the
+/// one that leaves the room through a wanted exit or gets closest on the PBRS wavefront (objective exits/targets),
+/// the shorter on a tie (round 40: an item's targets are the tiles Link takes it from, and a bomb pack on the bottom
+/// row is taken from that row alone; eight frames carry Link past its grid line to Y $BE, from which E goes nowhere).
 fn greedy_step(env: &mut Env) -> Result<StepResult, EnvError> {
+    if let Some(shove) = zelda::actions::shove_move(env.session().state()) {
+        return env.step(shove);
+    }
     let attached = env.objective().expect("episode started").clone();
     let wanted = attached.objective.next_rooms;
     let wavefront = attached.wavefront;
     let snap = env.session().snapshot();
     let mut best: Option<(i32, Action)> = None;
     for direction in env.session().mask().directions(ActionKind::Move) {
-        let action = Action::new(ActionKind::Move, direction, 8).unwrap();
-        let change = env.session_mut().act(action)?;
-        let score = if change.gained_triforce() {
-            -1
-        } else if change.changed_location() {
-            if wanted.contains(&change.state.full_location()) {
+        for duration in [4, 8] {
+            let action = Action::new(ActionKind::Move, direction, duration).unwrap();
+            line_up_for_turn(env, direction);
+            let change = env.session_mut().act(action)?;
+            let score = if change.gained_triforce() {
                 -1
+            } else if change.changed_location() {
+                if wanted.contains(&change.state.full_location()) {
+                    -1
+                } else {
+                    9999
+                }
             } else {
-                9999
+                wavefront
+                    .as_ref()
+                    .and_then(|w| w.get(change.state.link.tile()))
+                    .unwrap_or(999)
+            };
+            env.session_mut().restore(&snap);
+            if best.is_none_or(|(s, _)| score < s) {
+                best = Some((score, action));
             }
-        } else {
-            wavefront
-                .as_ref()
-                .and_then(|w| w.get(change.state.link.tile()))
-                .unwrap_or(999)
-        };
-        env.session_mut().restore(&snap);
-        if best.is_none_or(|(s, _)| score < s) {
-            best = Some((score, action));
         }
     }
-    env.step(best.expect("a legal MOVE").1)
+    let action = best.expect("a legal MOVE").1;
+    line_up_for_turn(env, action.direction);
+    env.step(action)
+}
+
+/// Walker aid (controller input, round 40): before a turn toward `d`, Link is walked onto the grid line of the tile
+/// he is on. The game turns him on the nearest grid line, which may lie in the tile before (E from Y $88 in row 10
+/// went back to $85 in row 9; the closing frame of no buttons used to leave him on a grid line more often).
+fn line_up_for_turn(env: &mut Env, d: Direction) {
+    let facing = state(env).link.direction;
+    if !facing.is_cardinal() || d == facing || d == facing.opposite() {
+        return;
+    }
+    for _ in 0..8 {
+        let s = state(env);
+        let (tile, p) = (s.link.tile(), s.link.position);
+        let (gx, gy) = (tile.0 * 8, tile.1 * 8 + 0x3D);
+        let toward = if p.y != gy && matches!(d, Direction::E | Direction::W) {
+            if p.y < gy { Direction::S } else { Direction::N }
+        } else if p.x != gx && matches!(d, Direction::N | Direction::S) {
+            if p.x < gx { Direction::E } else { Direction::W }
+        } else {
+            return;
+        };
+        env.session_mut().press(zelda::executor::direction_buttons(toward), 1);
+    }
 }
 
 /// Steps until the episode ends; returns every step's result.
@@ -330,7 +369,8 @@ fn place_shield_projectile(s: &mut S, slots: &[u16]) {
     s.apply_ram(&[]);
 }
 
-fn no_objective() -> Objective {
+/// No objective; no cheat ledger, so the bag of `state` is Link's own.
+fn no_objective(state: &GameView) -> Objective {
     Objective {
         kind: ObjectiveKind::None,
         targets: BTreeSet::new(),
@@ -341,13 +381,14 @@ fn no_objective() -> Objective {
         treasure_refused: false,
         drops_first: false,
         bag_drops: false,
+        own_bombs: state.bombs(),
         labels: Vec::new(),
     }
 }
 
 /// `critique_gameplay` of one change outside an env (no objective, PBRS off unless the critic has it).
 fn critique(critic: &mut GameplayCritic, change: &Change, rewards: &mut StepRewards) {
-    let none = no_objective();
+    let none = no_objective(&change.previous);
     critic.critique(
         &Critique {
             change,
@@ -844,20 +885,26 @@ type BombCase = (&'static str, &'static str, &'static str, BombUse, i64, i64, bo
 /// Each case's start with its bombs and `$50` (the damage-free kill count), Link walked off the door tile (items
 /// can't be used there) until the enemies are out of their clouds: the session's mask, the observation's mask and
 /// its `bomb_usable` offer BOMB as the case says.
-fn bomb_cases(mut nes: ZCore, cases: &[BombCase]) -> ZCore {
+fn bomb_cases(nes: ZCore, cases: &[BombCase]) -> ZCore {
+    bomb_cases_on(nes, data(), cases)
+}
+
+/// [`bomb_cases`] on `data` (a routes.yaml of the test's own).
+fn bomb_cases_on(mut nes: ZCore, data: &Arc<GameData>, cases: &[BombCase]) -> ZCore {
     let usable = |obs: &env::observation::Observation| {
         let at = feature_names().link.iter().position(|n| n == "bomb_usable").unwrap();
         obs.link[at] == 1.0
     };
     for &(family, start, walk, mode, bombs, help, legal) in cases {
-        let mut env = make_env(nes, family, Some(start), |c| {
-            c.ram_randomization = RamRandomization {
-                bombs: Some((bombs, bombs)),
-                help_count: Some((help, help)),
-                ..Default::default()
-            };
-            c.items.bombs = mode;
-        });
+        let mut config = (*data.specialists[family]).clone();
+        config.ram_randomization = RamRandomization {
+            bombs: Some((bombs, bombs)),
+            help_count: Some((help, help)),
+            ..Default::default()
+        };
+        config.items.bombs = mode;
+        let opts = EnvOptions { start_state: Some(start.into()), ..Default::default() };
+        let mut env: Env = SpecialistEnv::new(Arc::new(config), data.clone(), nes, TfzStore::new(), opts).unwrap();
         env.reset(Some(0), None).unwrap();
         let mut obs = None;
         for _ in 0..10 {
@@ -898,15 +945,18 @@ fn the_owners_wall_only_room_offers_the_wall_and_the_tenth_kill() {
 }
 
 /// Round 37, the owner's first rule (`d3first`'s `bomb_rules: {fights_only: true}`): in a dungeon BOMB is a weapon
-/// only where the objective fights the room.  3:0x59 from N (five Red Darknuts, its S shutter: a clear room, the
-/// reserve 0) offers it at 4 bombs; 3:0x69 from N (`treasure: skip`: the route slides past its Darknuts to the raft's
-/// stairs, a crossing) does not at 7, nor at `$50` = 8, and does on the 10th kill (`$50` = 9: always, the owner).
+/// only where the objective fights the room.  3:0x59 from N (five Red Darknuts, its S shutter: a clear room) offers it
+/// above its reserve (round 40: 5, the owner, Nov 24, replacing Nov 23's 4: "don't go below 5 bombs in the d3 0x59";
+/// the reserve was 0, when this case offered it at 4): at 6, not at 5; 3:0x69 from N (`treasure: skip`: the route
+/// slides past its Darknuts to the raft's stairs, a crossing) does not at 7, nor at `$50` = 8, and does on the 10th
+/// kill (`$50` = 9: always, the owner).
 /// `d2first`'s 3:0x69 (no rules, reserve 6) still offers it at 7.
 #[test]
 fn bombs_are_a_weapon_only_where_the_route_must_clear_the_room() {
     let Some(nes) = open_core() else { return };
     bomb_cases(nes, &[
-        ("darknut", "d3first_3_59n_0", "MOVE S 16", BombUse::Free, 4, 0, true),
+        ("darknut", "d3first_3_59n_0", "MOVE S 16", BombUse::Free, 6, 0, true),
+        ("darknut", "d3first_3_59n_0", "MOVE S 16", BombUse::Free, 5, 0, false),
         ("darknut", "d3first_3_69n_0", "MOVE S 16", BombUse::Free, 7, 0, false),
         ("darknut", "d3first_3_69n_0", "MOVE S 16", BombUse::Free, 7, 8, false),
         ("darknut", "d3first_3_69n_0", "MOVE S 16", BombUse::Free, 7, 9, true),
@@ -919,7 +969,9 @@ fn bombs_are_a_weapon_only_where_the_route_must_clear_the_room() {
 /// of is a fight when Link comes in with 7 or fewer and a crossing with 8: 7:0x1b (round 34's floor of 2 gone),
 /// 8:0x3f (the shared step's `{if_bombs_below: 5}` gives way: 5 is a fight), 3:0x5b's last pass (whatever Link held,
 /// before).  `d2first`'s 8:0x3f keeps its 5.  A room's override (`treasure_below_rooms`, 7:0x1b `below: 2`, the
-/// crossing the owner allows if the fight kills too many runs) wins over the floor.
+/// crossing the owner allows if the fight kills too many runs) wins over the floor. Round 40 (the owner's ordering,
+/// `wall_first_rooms`): 3:0x5b's last pass at 5 to 8 is the wall first, no fight yet (was: a fight at 7, recorded so
+/// before the ruling: 7 + 4 overflows the bag); at 4 it is a fight, as before.
 #[test]
 fn the_route_fights_for_a_rooms_bombs_below_its_floor() {
     let Some(mut nes) = open_core() else { return };
@@ -939,7 +991,8 @@ fn the_route_fights_for_a_rooms_bombs_below_its_floor() {
         (data(), "darknut", "d3first_8_3fw_0", "MOVE E 16", 8, false),
         (data(), "darknut", "8_3fw_0", "MOVE E 16", 5, false),
         (data(), "darknut", "8_3fw_0", "MOVE E 16", 4, true),
-        (data(), "darknut", "d3first_3_5bw_0", "MOVE E 16", 7, true),
+        (data(), "darknut", "d3first_3_5bw_0", "MOVE E 16", 4, true),
+        (data(), "darknut", "d3first_3_5bw_0", "MOVE E 16", 7, false),
         (data(), "darknut", "d3first_3_5bw_0", "MOVE E 16", 8, false),
         (&crossing, "goriya", "d3first_7_1bw_0", "MOVE E 16", 7, false),
         (&crossing, "goriya", "d3first_7_1bw_0", "MOVE E 16", 1, true),
@@ -961,6 +1014,42 @@ fn the_route_fights_for_a_rooms_bombs_below_its_floor() {
         assert_eq!(objective(&env).kind == ObjectiveKind::Fight, fight, "{what}: {:?}", objective(&env).kind);
         nes = release(env);
     }
+}
+
+/// Round 40, the owner (Nov 26): "we should NOT be using bombs in rooms we fight for bombs, other than 10th streak to
+/// get more bombs or to open wall-doors" (`d3first`'s `bomb_rules: {treasure_wall_only: true}`): on a step that takes
+/// its room's bombs a `free` family places no weapon bomb in the fight for them (5 bombs: a fight under the floor,
+/// [`the_route_fights_for_a_rooms_bombs_below_its_floor`]): 8:0x3f's Darknuts and 7:0x1b's Blue Goriyas (its step's
+/// `bombs: tenth`, now the rule's), above their reserve of 2, at `$50` 0 and 8, neither room a wall to open; on the
+/// 10th damage-free kill (`$50` = 9) BOMB is offered (its bomb kill arms the drop, played in 8:0x3f by
+/// [`a_bomb_on_the_tenth_kill_arms_a_forced_bomb_drop`]). The same routes.yaml without the switch, and `d2first` (no
+/// rules), offer the weapon there. With a full bag 8:0x3f is a crossing, masked without the switch too (`fights_only`):
+/// on `d3first` the switch adds nothing there. 3:0x5b's last pass keeps its E wall's bomb:
+/// [`the_owners_order_in_3_5b_wall_then_bombs_then_out`].
+#[test]
+fn no_weapon_bomb_where_the_route_fights_for_a_rooms_bombs() {
+    let Some(nes) = open_core() else { return };
+    let nes = bomb_cases(nes, &[
+        ("darknut", "d3first_8_3fw_0", "MOVE E 16", BombUse::Free, 5, 0, false),
+        ("darknut", "d3first_8_3fw_0", "MOVE E 16", BombUse::Free, 5, 8, false),
+        ("darknut", "d3first_8_3fw_0", "MOVE E 16", BombUse::Free, 5, 9, true),
+        ("darknut", "8_3fw_0", "MOVE E 16", BombUse::Free, 5, 0, true),
+        ("goriya", "d3first_7_1bw_0", "MOVE E 16", BombUse::Free, 5, 0, false),
+        ("goriya", "d3first_7_1bw_0", "MOVE E 16", BombUse::Free, 5, 8, false),
+        ("goriya", "d3first_7_1bw_0", "MOVE E 16", BombUse::Free, 5, 9, true),
+        ("goriya", "7_1bw_0", "MOVE E 16", BombUse::Free, 5, 0, true),
+    ]);
+    let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
+    let switch = "    treasure_wall_only: true\n";
+    let routes = read("routes.yaml");
+    assert_eq!(routes.matches(switch).count(), 1, "d3first's switch");
+    let mut without = (**data()).clone();
+    without.map = Arc::new(zelda::GameMap::from_yaml(&read("game.yaml"), &routes.replace(switch, "")).unwrap());
+    bomb_cases_on(nes, &Arc::new(without), &[
+        ("darknut", "d3first_8_3fw_0", "MOVE E 16", BombUse::Free, 5, 0, true),
+        ("darknut", "d3first_8_3fw_0", "MOVE E 16", BombUse::Free, 8, 0, false),
+        ("goriya", "d3first_7_1bw_0", "MOVE E 16", BombUse::Free, 5, 0, true),
+    ]);
 }
 
 /// A darknut env at `start` (8:0x3f from W) with Link holding `bombs`, walked in until the room's monsters are
@@ -1026,7 +1115,8 @@ fn the_rooms_bombs_stay_wanted_after_a_drop() {
         assert_eq!(o.kind == ObjectiveKind::Treasure, wanted, "{what}: {:?}", o.kind);
         if wanted {
             let treasure = state(&env).treasure().expect("shown");
-            let tiles: BTreeSet<Target> = treasure.link_overlap_tiles().into_iter().map(Target::Tile).collect();
+            let tiles: BTreeSet<Target> =
+                treasure.take_tiles(state(&env).link_bounds()).into_iter().map(Target::Tile).collect();
             assert!(!o.pbrs_targets.is_empty() && o.pbrs_targets.is_subset(&tiles), "{what}: {:?}", o.pbrs_targets);
         }
         nes = release(env);
@@ -1035,7 +1125,8 @@ fn the_rooms_bombs_stay_wanted_after_a_drop() {
     for (start, now, first) in [("d3first_8_3fw_0", 6, true), ("d3first_8_3fw_0", 8, false), ("8_3fw_0", 4, false)] {
         let mut env = fought_and_cleared(nes, start, 2);
         let o = after(&mut env, now, false, Some(pack));
-        let drop = state(&env).items.iter().find(|it| it.id == item::BOMBS).expect("the pack").link_overlap_tiles();
+        let bounds = state(&env).link_bounds();
+        let drop = state(&env).items.iter().find(|it| it.id == item::BOMBS).expect("the pack").take_tiles(bounds);
         let tiles: BTreeSet<Target> = drop.into_iter().map(Target::Tile).collect();
         let what = format!("{start}: a pack, holding {now}: {:?}", o.pbrs_targets);
         assert_ne!(o.kind, ObjectiveKind::Fight, "{what}");
@@ -1055,11 +1146,23 @@ fn target_step(obs: &Observation) -> (char, Option<i32>) {
     (step, distance)
 }
 
-/// One decision toward the target observation's step (MOVE 8; WAIT 8 on the target or with no step).
+/// One decision toward the target observation's step (MOVE 4; WAIT 8 on the target or with no step). Four frames,
+/// not eight (round 40): eight carry Link 11 pixels, past a one-row turn (3:0x5b's way E from the bombs, taken now
+/// from row 6, the row Link takes them from: S from Y $85 to $90 and back, never on row 10's $8D); a turn is lined
+/// up first (`line_up_for_turn`).
 fn toward_target(env: &mut Env, obs: &Observation) -> Observation {
     match target_step(obs) {
         ('-', _) | (_, Some(0)) => act(env, "WAIT 8").obs,
-        (step, _) => act(env, &format!("MOVE {step} 8")).obs,
+        (step, _) => {
+            let d = match step {
+                'N' => Direction::N,
+                'S' => Direction::S,
+                'W' => Direction::W,
+                _ => Direction::E,
+            };
+            line_up_for_turn(env, d);
+            act(env, &format!("MOVE {step} 4")).obs
+        }
     }
 }
 
@@ -1070,16 +1173,30 @@ fn toward_target(env: &mut Env, obs: &Observation) -> Observation {
 /// dead) and 8 in the bag, the bomb spot before the E wall (the bombs are not wanted at 8: `treasure_below: 8`, read
 /// against the bag); BOMB E from there leaves 7 and the room's bombs are the target; taken (8), the way E (the spot
 /// while the smoke clears, then the opening). Entered with 4 (the fight's room): the bombs, the wall, and after the
-/// bomb (7, the treasure gone) the way E, never back. Entered with 8 and the Darknuts alive (a crossing): the wall,
-/// then the way E. `d2first` (no bomb rules) takes the bombs at 8 first, as it always did.
+/// bomb (7, the treasure gone) the way E, never back. `d2first` (no bomb rules) takes the bombs at 8 first, as it
+/// always did.
+///
+/// Round 40 (`bomb_rules: {wall_first_rooms: [3:0x5b]}`, the owner's ordering, decisions 2026-11-24 "Dungeon 3's
+/// bombs": the wall before the room's bombs whenever they would overflow the bag), the Darknuts alive (the fight is
+/// the RAM's: SETUP, the Darknuts removed while the objective is FIGHT, the room's bombs then shown by the game where
+/// it puts them). Entered with 8 the last pass was a crossing ("wall out", leaving with 7: 2.0.0.6's floor judged on
+/// entering); now the wall, then the fight for the bombs judged again at 7, the bombs, out with 8. Entered with 5:
+/// the same order (5 + 4 overflows), 4 after the wall, out with 8. Entered with 4: the fight, the bombs, the wall, out
+/// with 7. Entered with 0: no bomb in the bag through the fight (the wall's cheated bomb only while the wall is the
+/// objective, `wall_grant: objective`), then the room's four open the wall, out with 3 and nothing cheated.
+/// The wall's `BOMB E` goes through the env's strict mask: the bomb `wall_only` and round 40's `treasure_wall_only`
+/// (the owner, Nov 26: no bombs in a room fought for its bombs but "to open wall-doors") keep.
 #[test]
 fn the_owners_order_in_3_5b_wall_then_bombs_then_out() {
     let Some(mut nes) = open_core() else { return };
-    for (start, entering, alive, order) in [
-        ("d3first_3_5bw_0", 8, false, "wall bombs out"),
-        ("d3first_3_5bw_0", 4, false, "bombs wall out"),
-        ("d3first_3_5bw_0", 8, true, "wall out"),
-        ("3_5bw_0", 8, false, "bombs wall out"),
+    for (start, entering, alive, order, out) in [
+        ("d3first_3_5bw_0", 8, false, "wall bombs out", 8),
+        ("d3first_3_5bw_0", 4, false, "bombs wall out", 7),
+        ("d3first_3_5bw_0", 8, true, "wall fight bombs out", 8),
+        ("d3first_3_5bw_0", 5, true, "wall fight bombs out", 8),
+        ("d3first_3_5bw_0", 4, true, "fight bombs wall out", 7),
+        ("d3first_3_5bw_0", 0, true, "fight bombs wall out", 3),
+        ("3_5bw_0", 8, false, "bombs wall out", 7),
     ] {
         let mut env = if alive {
             let mut env = make_env(nes, "darknut", Some(start), |c| {
@@ -1102,7 +1219,7 @@ fn the_owners_order_in_3_5b_wall_then_bombs_then_out() {
         let spot: BTreeSet<Target> = [Target::Tile(zelda::objectives::bomb_spot(state(&env).room(), Direction::E))].into();
         let mut obs = act(&mut env, "MOVE E 4").obs;
         let (mut seen, mut trace, mut bombed) = (Vec::new(), Vec::new(), false);
-        for _ in 0..300 {
+        for _ in 0..400 {
             let s = state(&env).clone();
             if s.full_location() != MapLocation::new(3, 0x5b, false) {
                 break;
@@ -1110,8 +1227,13 @@ fn the_owners_order_in_3_5b_wall_then_bombs_then_out() {
             let o = objective(&env).clone();
             let p = s.link.position;
             trace.push(format!("({},{}) bombs {} {:?} {:?} treasure {:?} enemies {}", p.x, p.y, s.bombs(), o.kind, target_step(&obs), s.treasure().map(|t| (t.position.x, t.position.y)), s.enemies.len()));
-            let phase = if o.kind == ObjectiveKind::Treasure {
-                let tiles: BTreeSet<Target> = s.treasure().expect("shown").link_overlap_tiles().into_iter().map(Target::Tile).collect();
+            let phase = if o.kind == ObjectiveKind::Fight {
+                assert!(alive, "{what}: a fight in a cleared room: {trace:?}");
+                assert_eq!(i64::from(s.bombs()), entering - i64::from(bombed), "{what}: no wall bomb in the fight: {trace:?}");
+                "fight"
+            } else if o.kind == ObjectiveKind::Treasure {
+                let tiles: BTreeSet<Target> =
+                    s.treasure().expect("shown").take_tiles(s.link_bounds()).into_iter().map(Target::Tile).collect();
                 assert!(o.pbrs_targets.is_subset(&tiles), "{what}: the bombs alone: {:?}", o.pbrs_targets);
                 "bombs"
             } else {
@@ -1127,9 +1249,20 @@ fn the_owners_order_in_3_5b_wall_then_bombs_then_out() {
             if seen.last() != Some(&phase) {
                 seen.push(phase);
             }
-            obs = if phase == "wall" && target_step(&obs).1 == Some(0) {
+            obs = if phase == "fight" {
+                // SETUP: the fight, by RAM (the Darknuts removed); the game shows the room's bombs once they are gone.
+                let session = env.session_mut();
+                for slot in 1..=11u16 {
+                    if s.ram()[usize::from(0x34F + slot)] == enemy::RED_DARKNUT {
+                        session.nes_mut().poke(0x34F + slot, 0);
+                    }
+                }
+                session.apply_ram(&[]);
+                act(&mut env, "WAIT 8").obs
+            } else if phase == "wall" && target_step(&obs).1 == Some(0) {
+                let before = state(&env).bombs();
                 let obs = act(&mut env, "BOMB E").obs;
-                assert_eq!(state(&env).bombs(), 7, "{what}: the wall's bomb: {trace:?}");
+                assert_eq!(state(&env).bombs(), before - 1, "{what}: the wall's bomb: {trace:?}");
                 bombed = true;
                 obs
             } else {
@@ -1138,6 +1271,8 @@ fn the_owners_order_in_3_5b_wall_then_bombs_then_out() {
         }
         assert_eq!(state(&env).full_location(), MapLocation::new(3, 0x5c, false), "{what}: out E: {trace:?}");
         assert_eq!(seen.join(" "), order, "{what}: {trace:?}");
+        assert_eq!(state(&env).bombs(), out, "{what}: out with: {trace:?}");
+        assert_eq!(env.cheats.cheated.bombs, 0, "{what}: nothing cheated");
         nes = release(env);
     }
 }
@@ -1175,10 +1310,10 @@ fn d3first_crosses_dungeon_2s_goriya_room() {
 fn the_link_block_reads_the_routes_rupee_reserve() {
     let Some(mut nes) = open_core() else { return };
     let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
-    let step = "- {level: 1, room: '0x44', specialist: goriya, entry: W, exit: E}";
+    let step = "- {level: 1, room: '0x44', specialist: goriya, entry: W, exit: E, clear: true}";
     let routes = read("routes.yaml");
     assert_eq!(routes.matches(step).count(), 1, "the route's step of 1:0x44 from W");
-    let routes = routes.replace(step, &step.replace("exit: E}", "exit: E, rupee_reserve: 2}"));
+    let routes = routes.replace(step, &step.replace("exit: E,", "exit: E, rupee_reserve: 2,"));
     let mut with_reserve = (**data()).clone();
     with_reserve.map = Arc::new(zelda::GameMap::from_yaml(&read("game.yaml"), &routes).unwrap());
     let with_reserve = Arc::new(with_reserve);
@@ -1217,15 +1352,25 @@ fn the_link_block_reads_the_routes_rupee_reserve() {
 
 /// The 10th damage-free kill made with a bomb arms a forced bomb drop (`$51`, asm:Damage_KillMonster) and the
 /// drop falls as bombs: the step of the kill pays `reward-armed-bomb-drop`, once.  The search tries every legal
-/// bomb from each position (`save`/`load`) until one kills a Goriya.
+/// bomb from each position (`save`/`load`) until one kills a monster.  `d2first`'s 1:0x44 (Goriyas, a `free` family
+/// with a full bag), and round 40's `treasure_wall_only` on `d3first` (the owner, Nov 26: no bombs in a room fought
+/// for its bombs "other than 10th streak to get more bombs"): 8:0x3f's Darknuts fought for the room's bombs with 5 in
+/// the bag, where BOMB is masked below the 10th kill ([`no_weapon_bomb_where_the_route_fights_for_a_rooms_bombs`]).
 #[test]
 fn a_bomb_on_the_tenth_kill_arms_a_forced_bomb_drop() {
     let Some(nes) = open_core() else { return };
-    let mut env = make_env(nes, "goriya", Some("1_44w_0"), |c| {
+    let nes = tenth_kill_bomb_arms_the_drop(nes, "goriya", "1_44w_0", 8);
+    tenth_kill_bomb_arms_the_drop(nes, "darknut", "d3first_8_3fw_0", 5);
+}
+
+/// [`a_bomb_on_the_tenth_kill_arms_a_forced_bomb_drop`] for `family` at `start`, Link at full hearts with `bombs`
+/// and `$50` = 9.
+fn tenth_kill_bomb_arms_the_drop(nes: ZCore, family: &str, start: &str, bombs: i64) -> ZCore {
+    let mut env = make_env(nes, family, Some(start), |c| {
         c.ram_randomization = RamRandomization {
             hp: Some((HpBound::Max, HpBound::Max)),
             full_hp: Some(1.0),
-            bombs: Some((8, 8)),
+            bombs: Some((bombs, bombs)),
             help_count: Some((9, 9)),
             ..Default::default()
         };
@@ -1255,16 +1400,19 @@ fn a_bomb_on_the_tenth_kill_arms_a_forced_bomb_drop() {
         let w = if env.session().mask().is_allowed(&Action::parse(w).unwrap()) { w } else { "WAIT 8" };
         act(&mut env, w);
     }
-    let results = armed.expect("a bomb killed a Goriya on the 10th kill");
-    assert!(state(&env).help_drop_is_bombs(), "a bomb's 10th kill arms bombs");
+    let what = format!("{family} {start} with {bombs} bombs");
+    let results = armed.unwrap_or_else(|| panic!("{what}: a bomb killed a monster on the 10th kill"));
+    assert!(state(&env).help_drop_is_bombs(), "{what}: a bomb's 10th kill arms bombs");
+    assert_eq!(state(&env).bombs(), bombs as i32 - 1, "{what}: the one bomb");
     let arming = results.iter().filter(|r| term(&r.info, "reward-armed-bomb-drop").is_some()).count();
-    assert_eq!(arming, 1, "paid once, on the step the kill happened");
+    assert_eq!(arming, 1, "{what}: paid once, on the step the kill happened");
     // The drop falls as bombs once the death spark ends.
     for _ in 0..8 {
         act(&mut env, "WAIT 8");
     }
-    assert!(state(&env).items.iter().any(|i| i.id == item::BOMBS), "{:?}", state(&env).items);
-    assert_eq!((state(&env).help_drop_count(), state(&env).help_drop_is_bombs()), (0, false), "spent");
+    assert!(state(&env).items.iter().any(|i| i.id == item::BOMBS), "{what}: {:?}", state(&env).items);
+    assert_eq!((state(&env).help_drop_count(), state(&env).help_drop_is_bombs()), (0, false), "{what}: spent");
+    release(env)
 }
 
 #[test]
@@ -1573,6 +1721,59 @@ fn curriculum_start_takes_the_seed_states_route_step() {
     assert_eq!(curriculum, (seed.route().0.to_owned(), seed.route().1));
 }
 
+/// A two-point track of `seed` (a TFZSTATE `seed`'s first playable frame after `MOVE N 4`, then the same frame with
+/// `point` written: a moment inside the room's play) under `dir/<seed>`, and darknut@d3first's env on it, every
+/// reset a curriculum start at the second point.
+fn track_point_env(nes: ZCore, dir: &std::path::Path, seed: &str, point: &[(Var, u8)]) -> Env {
+    let track = dir.join(seed);
+    std::fs::create_dir_all(&track).unwrap();
+    let store = TfzStore::new();
+    let mut s = session(nes);
+    load(&mut s, seed, LoadOptions::default());
+    s.act(Action::parse("MOVE N 4").unwrap()).unwrap();
+    store.save(&track.join("0000.state"), &s.snapshot()).unwrap();
+    s.apply_ram(point);
+    store.save(&track.join("0001.state"), &s.snapshot()).unwrap();
+    std::fs::write(track.join("trajectory.json"), format!(r#"{{"start_state": "{seed}", "success": true}}"#)).unwrap();
+    let spec = CurriculumSpec::new(dir.to_path_buf(), dir.join("progress.json"), 1.0, 0.8);
+    let task = SpecialistConfig::from_file(&common::repo().join("specialists/d3first/darknut.yaml"), Some(&data().map))
+        .expect("darknut@d3first");
+    let opts = EnvOptions { curriculum: Some(Curriculum::new(spec).unwrap().shared()), ..Default::default() };
+    SpecialistEnv::new(Arc::new(task), data().clone(), s.into_nes(), TfzStore::new(), opts).unwrap()
+}
+
+/// Round 43 (Tracks45; the lead: "a track start keeps its own mid-room state"): a curriculum start past its track's
+/// first point draws only the hearts. 3:0x5b's first pass, a point after the kill (cycle 1): every reset keeps cycle 1
+/// (the seed's `room_kill_cycle` would draw 0 half the time), no carrier is lit, the step is a plain crossing (no
+/// `carriers: fight` second kill) and its N exit ends `exit-correct`, never `carrier-left`. 3:0x59 from N, a point
+/// mid-fight with 6 bombs (the seed's `room_bomb_counts` would draw 4 or 8): every reset keeps 6.
+#[test]
+fn a_track_point_keeps_its_own_cycle_bag_and_counters() {
+    let Some(nes) = open_core() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let point = [(Var::WorldKillCycle, 1), (Var::HelpDropCount, 3), (Var::HelpDropValue, 0), (Var::KillStreak, 3)];
+    let mut env = track_point_env(nes, &dir.path().join("a"), "d3first_3_5bs_0", &point);
+    let mut endings = Vec::new();
+    for seed in 0..12 {
+        let (obs, info) = env.reset(Some(seed), None).unwrap();
+        assert!(info.start_state.as_deref().is_some_and(|n| n.ends_with("0001.state")), "{:?}", info.start_state);
+        let s = state(&env);
+        assert_eq!((s.world_kill_cycle(), s.help_drop_count(), s.kill_streak()), (1, 3, 3), "seed {seed}");
+        assert!(obs.entity_threat.iter().all(|row| row[row.len() - 1] == 0.0), "no carrier lit");
+        assert!(!objective(&env).carriers_first() && objective(&env).carriers().is_empty());
+        let infos = walk(&mut env, 80);
+        endings.push(infos.last().and_then(|i| i.ending().map(str::to_owned)));
+    }
+    assert!(endings.iter().all(|e| e.as_deref() != Some("carrier-left")), "{endings:?}");
+    assert!(endings.iter().any(|e| e.as_deref() == Some("exit-correct")), "{endings:?}");
+    let mut env = track_point_env(release(env), &dir.path().join("b"), "d3first_3_59n_0", &[(Var::Bombs, 6)]);
+    for seed in 0..12 {
+        env.reset(Some(seed), None).unwrap();
+        assert_eq!(state(&env).bombs(), 6, "seed {seed}: the track point's bag");
+    }
+    release(env);
+}
+
 // --- tests/test_nearby_items.py ---
 
 /// stalfos-keese-gel at 1_73s_v2 (one empty room) with Link hurt at (120, y) and `drops` (kind, x, y) placed in
@@ -1668,7 +1869,8 @@ fn movement_reward(env: &mut Env, direction: &str) -> f64 {
 }
 
 fn finish(env: &mut Env) -> StepInfo {
-    for _ in 0..100 {
+    // 200 steps: the walker's MOVE 4 (`greedy_step`) halves its stride.
+    for _ in 0..200 {
         let r = greedy_step(env).unwrap();
         if r.terminated || r.truncated {
             return r.info;
@@ -1885,6 +2087,37 @@ fn forced_bomb_drop_arms_the_help_drop_in_training_envs_only() {
     }
 }
 
+/// Round 43 (`drop_state: real`, the owner: "nothing unreal"): a training reset that arms the bomb drop copies a real
+/// armed triple (`$627`, `$50` = $0A, `$51`) from the table, never a drawn kill count under the two written bytes; the
+/// re-arm after a step does the same.
+#[test]
+fn an_armed_bomb_drop_is_a_real_armed_triple() {
+    let Some(nes) = open_core() else { return };
+    let table = data().drop_states.clone().expect("triforce/drop_state.json");
+    let armed: BTreeSet<(u8, u8, u8)> = table.armed().map(|r| (r.0, r.1, r.2)).collect();
+    let opts = EnvOptions { start_state: Some("3_4dw_0".to_owned()), forced_drops: true, ..Default::default() };
+    let mut env = make_env_with(nes, "boss-manhandla", opts, |c| {
+        c.ram_randomization.drop_bombs = Some(1.0);
+        c.ram_randomization.drop_state = Some("real".into());
+    });
+    let triple = |env: &Env| {
+        let s = state(env);
+        (s.peek(0x627), s.peek(0x50), s.peek(0x51))
+    };
+    let mut seen = BTreeSet::new();
+    for seed in 0..40 {
+        env.reset(Some(seed), None).unwrap();
+        assert!(armed.contains(&triple(&env)), "seed {seed}: {:?} is no real armed triple", triple(&env));
+        seen.insert(triple(&env));
+        act(&mut env, "MOVE E 8");
+        if !state(&env).enemies.is_empty() {
+            assert!(armed.contains(&triple(&env)), "after a step: {:?}", triple(&env));
+        }
+    }
+    assert!(seen.len() >= 3, "several armed triples drawn: {seen:?}");
+    release(env);
+}
+
 /// `reward.heal_targets` (round 25): a heart pulls while Link is hurt, not at full health; a rupee never does.
 #[test]
 fn heal_targets_take_only_healing_drops_while_hurt() {
@@ -1910,7 +2143,9 @@ fn gameplay_rewards_a_real_shield_collision_in_weapon_settling() {
     let Some(nes) = open_core() else { return };
     let mut s = session(nes);
     place_shield_projectile(&mut s, &[11]);
-    s.nes_mut().poke(0x70 + 11, 180);
+    // Round 40: no frame of no buttons closes the action any more, so the projectile starts one frame's travel nearer
+    // than the 180 it had (its block fell in that closing frame) and meets the shield inside the beam's own frames.
+    s.nes_mut().poke(0x70 + 11, 178);
     s.apply_ram(&[]);
     let start = s.frame();
     let change = s.act(Action::parse("BEAMS E").unwrap()).unwrap();
@@ -1922,8 +2157,7 @@ fn gameplay_rewards_a_real_shield_collision_in_weapon_settling() {
     );
     let event = change.projectile_blocks[0];
     assert!(
-        start + (change.control_frames as u64) < event.frame
-            && event.frame <= start + change.frames as u64,
+        start < event.frame && event.frame <= start + change.frames as u64,
         "start {start} control {} frames {} event {}",
         change.control_frames,
         change.frames,
@@ -2001,6 +2235,53 @@ fn locked_door_reward_fires_once() {
         Some(REWARD_MEDIUM)
     );
     assert!(infos[hits[0]..].iter().any(|i| i.room == (6, 0x78, false)));
+}
+
+/// Round 43 (`endings: {drops-left: soft-failure}`, Manhandla's and Dodongo's tasks; the owner: never leave bombs
+/// behind): the same walk out of 6_79s with a dropped bomb pack written lying in the E part of the room (slot $B, type
+/// $60, item $00, its timer full; SETUP: RAM, after the reset, continued with `restore`). With the ending named and
+/// room in the bag the exit ends `drops-left`, a soft failure with no exit reward; with a full bag (nothing to take)
+/// or without the ending named it is `exit-correct` as before.
+#[test]
+fn leaving_wanted_bombs_behind_ends_drops_left_where_the_task_names_it() {
+    use zelda::Nes;
+    let Some(nes) = open_core() else { return };
+    let mut nes = Some(nes);
+    for (named, full, want) in [(true, false, "drops-left"), (true, true, "exit-correct"), (false, false, "exit-correct")] {
+        let mut env = make_env(nes.take().unwrap(), "stalfos-keese-gel", Some("6_79s_0"), |c| {
+            c.reward.item_targets = false;
+            c.reward.drops_first = false;
+            if named {
+                c.endings.insert("drops-left".into(), "soft-failure".into());
+            }
+        });
+        env.reset(Some(0), None).unwrap();
+        let max = env.session().state().bomb_max() as u8;
+        let mut snap = env.session().snapshot();
+        let slot = 0xB;
+        for (table, value) in [
+            (tables::OBJ_ID, 0x60),
+            (tables::OBJ_STATUS, item::BOMBS as u8),
+            (tables::ITEM_TIMER, 0xFF),
+            (tables::OBJ_POS_X, 0xC0),
+            (tables::OBJ_POS_Y, 0x80),
+        ] {
+            <ZCore as Nes>::poke_state(&mut snap.machine, (table.0 + slot) as u16, value);
+        }
+        <ZCore as Nes>::poke_state(&mut snap.machine, Var::Bombs.addr(), if full { max } else { 2 });
+        env.restore(&snap, "6_79s_0+bombs").unwrap();
+        assert!(env.session().state().items.iter().any(|it| it.id == item::BOMBS), "the bombs lie in the room");
+        let infos = walk(&mut env, 60);
+        let last = infos.last().unwrap();
+        assert_eq!(last.room, (6, 0x78, false), "named {named} full {full}");
+        assert_eq!(last.ending(), Some(want), "named {named} full {full}");
+        assert_eq!(has_term(last, "reward-new-location"), want == "exit-correct", "{:?}", last.rewards);
+        if want == "drops-left" {
+            assert_eq!(last.outcome(), Some("soft-failure"));
+            assert_eq!(term(last, PENALTY_TERMINAL_FAILURE), Some(-TERMINAL_FAILURE_PENALTY_VALUE));
+        }
+        nes = Some(release(env));
+    }
 }
 
 /// Same start, same RNG, same actions: PBRS on adds pbrs-movement outcomes, PBRS off has none, and every other
@@ -2346,7 +2627,8 @@ fn dodongo_stuns_and_swallows_count_per_episode_and_visit() {
     };
     let mut env = make_env_with(nes, "boss-dodongo", opts, |c| {
         c.curriculum.enabled = false;
-        c.max_steps = 40;
+        // 48 (40 before round 40): a WAIT 8 is 8 frames now, not 9, so the same wait takes more decisions.
+        c.max_steps = 48;
     });
     env.reset(Some(1), None).unwrap();
     let walking = |env: &Env| {
@@ -2829,9 +3111,60 @@ fn a_lying_clock_is_walked_round_while_a_wallmaster_lives() {
     let wavefront = attached.wavefront.as_ref().unwrap();
     let lying = &state(&env).items;
     assert_eq!((lying.len(), lying[0].id, lying[0].tile()), (1, item::CLOCK, (4, 13)));
-    for tile in [(3, 12), (4, 12), (3, 13), (4, 13)] {
+    // The tiles Link touches it from (round 40, `touch_tiles`: some position of each passes asm:Item_TryTake with the
+    // clock at ($20, $A6)): columns 4-5 (column 3 lies beyond the wall X $20), rows 12-14; before, its sprite's
+    // overlap (3-4, 12-13), which let Link walk E along row 12 at X $28, where the game hands him the clock.
+    for tile in [(4, 12), (5, 12), (4, 13), (5, 13), (4, 14), (5, 14)] {
         assert_eq!(wavefront.get(tile), None, "{tile:?}: Link would touch the clock");
     }
     assert_eq!((wavefront.get((4, 11)), wavefront.get((6, 12))), (Some(0), Some(3)), "the next spot up the wall");
-    assert_eq!(wavefront.get((5, 12)), Some(2), "past the clock, a tile E of it");
+    assert_eq!(wavefront.get((5, 11)), Some(1), "round the clock, a row above it");
+}
+
+/// Round 40 (the fresh generation's Dungeon 3, decisions 2026-11-23): darknut@d3first's training starts (the
+/// `ram_randomization` of specialists/d3first/darknut.yaml) on real resets. Into 3:0x5b from S (`d3first_3_5bs_0`)
+/// the game's drop cycle (`$52A`, asm:Drop_SetUpItem) is 0 or 1, about half each; into 3:0x59 from N
+/// (`d3first_3_59n_0`) Link holds exactly 4 or 8 bombs, about half each. The rooms' other passes keep the family's
+/// draws: 0x5b from W the drop cycle `drop_state: real` draws (round 43: 0-9, no longer its state's own), 0x59 from S
+/// the `bombs` range. Round 44: d3first has one state per door (chain 0), so each door's one state is checked.
+#[test]
+fn darknut_d3first_starts_hold_the_dungeon_3_plan() {
+    let Some(nes) = open_core() else { return };
+    let mut nes = Some(nes);
+    let task = SpecialistConfig::from_file(&common::repo().join("specialists/d3first/darknut.yaml"), Some(&data().map))
+        .expect("darknut@d3first");
+    let mut resets = |start: &str, spec: &RamRandomization, n: u64| -> Vec<(i32, u8)> {
+        let (out, back) = bombs_and_cycle(nes.take().unwrap(), start, spec, n);
+        nes = Some(back);
+        out
+    };
+    let spec = &task.ram_randomization;
+    let first = resets("d3first_3_5bs_0", spec, 100);
+    assert!(first.iter().all(|&(_, c)| c <= 1), "0x5b from S: {first:?}");
+    let zero = first.iter().filter(|&&(_, c)| c == 0).count();
+    assert!((30..=70).contains(&zero), "0x5b from S: the cycle at 0 in {zero} of 100");
+
+    let bombs = resets("d3first_3_59n_0", spec, 100);
+    assert!(bombs.iter().all(|&(b, _)| b == 4 || b == 8), "0x59 from N: {bombs:?}");
+    let full = bombs.iter().filter(|&&(b, _)| b == 8).count();
+    assert!((30..=70).contains(&full), "0x59 from N: 8 bombs in {full} of 100");
+
+    let last = resets("d3first_3_5bw_0", spec, 40);
+    let cycles: BTreeSet<u8> = last.iter().map(|&(_, c)| c).collect();
+    assert!(cycles.len() >= 5 && cycles.iter().all(|&c| c <= 9), "0x5b from W draws its cycle: {last:?}");
+    let back = resets("d3first_3_59s_0", spec, 40);
+    assert!(back.iter().any(|&(b, _)| b != 4 && b != 8), "0x59 from S draws `bombs`: {back:?}");
+}
+
+/// (bombs, drop cycle) after each of `n` darknut resets (seeds 0..n) into `start` under `spec`.
+fn bombs_and_cycle(nes: ZCore, start: &str, spec: &RamRandomization, n: u64) -> (Vec<(i32, u8)>, ZCore) {
+    let mut env = make_env(nes, "darknut", Some(start), |c| c.ram_randomization = spec.clone());
+    let out = (0..n)
+        .map(|seed| {
+            env.reset(Some(seed), None).unwrap();
+            let s = state(&env);
+            (s.bombs(), s.world_kill_cycle())
+        })
+        .collect();
+    (out, release(env))
 }

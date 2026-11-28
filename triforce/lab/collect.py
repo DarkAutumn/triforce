@@ -20,7 +20,8 @@ from typing import Optional
 import torch
 
 from .. import _native, lineage, paths, registry
-from ..inputs import MissingInput, check_curriculum, check_harvested, check_start_states, declaration, untracked
+from ..inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, declaration,
+                      small_harvested_entries, untracked)
 from ..paths import SPECIALISTS_DIR
 from ..metrics import RolloutMetrics
 from ..ppo import Collector
@@ -35,6 +36,7 @@ class Family:
     key: str
     config: SpecialistConfig
     envs: int = 1
+    yaml: str = ''          # the task: a yaml path, or a family name (its own yaml)
 
     @property
     def family(self) -> str:
@@ -63,12 +65,22 @@ def route_only(config: SpecialistConfig, route: str, states_dir=None, tracks_dir
     kept = [g for g in config.start_states if fnmatch.filter(names, g)]
     if not kept:
         raise SystemExit(f"{config.name}: no start state of route {route} matches {config.start_states}")
+    left_out = plain_way_only(config, route, names)
+    if left_out:
+        # A glob that matched a plain-way-only state becomes the names it keeps.
+        kept = [n for g in kept for n in ([g] if not set(fnmatch.filter(names, g)) & set(left_out)
+                                          else sorted(set(fnmatch.filter(names, g)) - set(left_out)))]
+        print(f"[lab] {config.name}: clips on in every episode (clips.off_share 0): {len(left_out)} seed states the "
+              f"route enters only on its plain way are left out: {', '.join(left_out)}", flush=True)
+        if not kept:
+            raise SystemExit(f"{config.name}: every start state of route {route} is on a plain way: {left_out}")
     config = config.replace(state_routes=[route], start_states=kept)
     if not config.curriculum.enabled:
         return config
     source = Path(config.curriculum.trajectories or paths.data_dir('trajectories') / config.name)
     tracks = sorted(p.parent for p in source.glob('*/trajectory.json')
-                    if json.loads(p.read_text(encoding='utf-8')).get('start_state', '').startswith(prefix))
+                    if (start := Path(json.loads(p.read_text(encoding='utf-8')).get('start_state', '')).stem)
+                    .startswith(prefix) and start[len(prefix):] not in left_out)
     if not tracks:
         # No track of the route: a curriculum of none only when the task declares every one of its states untracked.
         seeds = [Path(p).stem for p in config.resolve_start_states(states_dir)]
@@ -80,20 +92,44 @@ def route_only(config: SpecialistConfig, route: str, states_dir=None, tracks_dir
         return config.replace(curriculum={'enabled': False})
     out = Path(tracks_dir or paths.scratch('route-tracks')).resolve() / route / config.name
     out.mkdir(parents=True, exist_ok=True)
-    for track in tracks:
-        link = out / track.name
-        if not link.is_symlink():
-            link.symlink_to(track.resolve())
-    return config.replace(curriculum={'enabled': True, 'trajectories': str(out)})
+    # The folder is exactly the route's tracks of today's source: a link of a track gone from it is removed, one that
+    # points elsewhere (an earlier snapshot) is pointed again.
+    wanted = {track.name: track.resolve() for track in tracks}
+    for link in out.iterdir():
+        if link.is_symlink() and (link.name not in wanted or link.resolve() != wanted[link.name]):
+            link.unlink(missing_ok=True)
+    for name, target in wanted.items():
+        if not (out / name).is_symlink():
+            try:
+                (out / name).symlink_to(target)
+            except FileExistsError:     # another run of this checkout made it meanwhile
+                pass
+    # The task's other curriculum settings (fraction, threshold, the untracked declaration) stay.
+    return config.replace(curriculum={**config.to_dict()['curriculum'], 'enabled': True, 'trajectories': str(out)})
+
+
+def plain_way_only(config: SpecialistConfig, route: str, names: list[str]) -> list[str]:
+    """The seed states of ``names`` (the route's, without its namespace) a task with clips on in every episode
+    (``clips.off_share`` 0: the owner, Nov 24, 2.0.1.0 trains with clips on) never trains: those whose route steps
+    (by room, side and visit) are all on a stretch's plain way, so the start fixes the clips switch off (4:0x20 from S,
+    4:0x30 from E, 4:0x21 from W). Only of the task's own globs; none for a task that trains clips off."""
+    if config.clips.off_share > 0:
+        return []
+    ways = {}
+    for step in _native.route_steps(route):
+        key = (step['level'], step['room'], step['in_cave'], step['entry'], step['visit'])
+        ways.setdefault(key, set()).add(step['way'])
+    matched = sorted({n for g in config.start_states for n in fnmatch.filter(names, g)})
+    return [n for n in matched if ways.get(_native.state_name(n)) == {'plain'}]
 
 
 def parse_families(items, parallel: int, shares: Optional[dict] = None, state_route: Optional[str] = None,
-                   curriculum: bool = True, states_dir=None) -> list[Family]:
+                   curriculum: bool = True, states_dir=None, tracks_dir=None) -> list[Family]:
     """``key[=yaml]`` items (a key's task: the given yaml, else ``task_yaml``) with ``parallel`` envs split by
     ``shares`` (key -> weight; default equal), every family at least one; with ``state_route``, each task on that
-    route's states alone (``route_only``).  Every input a task declares is checked (``triforce.inputs``: its
-    start-state globs and harvested states under ``states_dir``, with ``curriculum`` its tracks); a missing one stops
-    the run."""
+    route's states alone (``route_only``, its links under ``tracks_dir``).  Every input a task declares is checked
+    (``triforce.inputs``: its start-state globs and harvested states under ``states_dir``, with ``curriculum`` its
+    tracks); a missing one stops the run."""
     families = []
     for item in items:
         key, _, path = item.partition('=')
@@ -101,14 +137,17 @@ def parse_families(items, parallel: int, shares: Optional[dict] = None, state_ro
         try:
             check_start_states(config, states_dir)
             if state_route:
-                config = route_only(config, state_route, states_dir)
-            check_harvested(config, states_dir)
+                config = route_only(config, state_route, states_dir, tracks_dir)
+            small = small_harvested_entries(check_harvested(config, states_dir))
+            if small:
+                print(f"[lab] {key}: harvested room entries under {_native.MIN_HARVESTED_ENTRY} states are not drawn: "
+                      + ', '.join(f'{stem} ({n})' for stem, n in small.items()), flush=True)
             if curriculum and config.curriculum.enabled:
                 check_curriculum(config, config.curriculum.trajectories or paths.data_dir('trajectories') / config.name,
                                  states_dir)
         except MissingInput as error:
             raise SystemExit(f"{key}: {error}" if key.split('@')[0] != config.name else str(error)) from None
-        families.append(Family(key, config))
+        families.append(Family(key, config, yaml=path or task_yaml(key)))
     keys = [f.key for f in families]
     if len(set(keys)) != len(keys):
         raise SystemExit(f"a family is named twice: {keys}")
@@ -124,6 +163,12 @@ def parse_families(items, parallel: int, shares: Optional[dict] = None, state_ro
     for family, count in zip(families, envs):
         family.envs = count
     return families
+
+
+def teacher_paths(keys, root=None, checkpoints: Optional[dict] = None, route: Optional[str] = None) -> dict:
+    """Each key's teacher checkpoint (``Teachers``): the given one, else ``registry.policy_checkpoint(key, root,
+    route)``."""
+    return {key: (checkpoints or {}).get(key) or registry.policy_checkpoint(key, root, route) for key in keys}
 
 
 class Teachers:
@@ -142,8 +187,9 @@ class Teachers:
         # Each teacher as run.json names it (round 40, `lineage.identity`: family, run, iterations, SHA-1).
         self.identities: dict[str, dict] = {}
         loaded: dict[str, tuple] = {}
+        chosen = teacher_paths(keys, root, checkpoints, route)
         for key in keys:
-            path = (checkpoints or {}).get(key) or registry.policy_checkpoint(key, root, route)
+            path = chosen[key]
             real = str(Path(path).resolve())
             if real not in loaded:
                 network, checkpoint = registry.load_model(path)
@@ -245,6 +291,8 @@ class MultiCollector:
         self._threads: list[threading.Thread] = []
         self._errors: list[BaseException] = []
         self._began = 0.0
+        self._served: Optional[tuple] = None      # the network server's counters when the rollout started
+        self.serve_stats: dict = {}
 
     @property
     def shares(self) -> dict[str, int]:
@@ -266,6 +314,7 @@ class MultiCollector:
             collector.resize(steps)
         self._errors = []
         self._began = time.time()
+        self._served = self._server_counters()
         extra = {} if self.tried is None else {'tried': self.tried}
 
         def run(collector, index, policy):
@@ -290,9 +339,32 @@ class MultiCollector:
         if self._errors:
             raise self._errors[0]
 
+    @staticmethod
+    def _server_counters() -> Optional[tuple]:
+        """(batches, rows, busy seconds, graphs replayed) of the process's network server, None when none serves
+        (``nets.serve``)."""
+        from ..nets import serve  # pylint: disable=import-outside-toplevel
+        server = serve._DEFAULT  # pylint: disable=protected-access
+        return None if server is None else (server.batches, server.rows, server.busy,
+                                            float(server.graphs and server.replaying))
+
     def take(self):
         self.wait()
         self.rollout_seconds = time.time() - self._began
+        now, began = self._server_counters(), self._served
+        self.serve_stats = {}
+        if now is not None and began is not None and self.rollout_seconds > 0:
+            batches, rows, busy = (a - b for a, b in zip(now[:3], began[:3]))
+            # The served network's side of the rollout: rows a batch, batches a second, the share of the rollout's
+            # wall time the server thread spent answering (the rest it gathered rows or waited), and whether it
+            # replayed CUDA graphs (1) or ran the eager forward (0).
+            self.serve_stats = {'charts/serve_rows_per_batch': rows / batches if batches else 0.0,
+                                'charts/serve_batches_per_second': batches / self.rollout_seconds,
+                                'charts/serve_busy': busy / self.rollout_seconds, 'charts/serve_graphs': began[3]}
+            from ..nets import serve  # pylint: disable=import-outside-toplevel
+            audit = serve._DEFAULT.audit  # pylint: disable=protected-access
+            if audit is not None:       # ``$TRIFORCE_SERVE_AUDIT``: the run's graphed answers so far against eager
+                self.serve_stats.update({f'charts/serve_audit_{key}': value for key, value in audit.items()})
         self.episodes = []
         for i, collector in enumerate(self.collectors):
             collector._result = {'seconds': self.rollout_seconds}  # pylint: disable=protected-access
@@ -387,6 +459,16 @@ class NeedSampler:
         """Adds a rollout's finished episodes of ``key`` (``episode`` events)."""
         for event in episodes:
             self.recent[key].append(event['info'].get('outcome') == 'success')
+
+    def state(self) -> dict:
+        """What a resumed run restores (``restore``): each family's recent outcomes, oldest first."""
+        return {key: [bool(x) for x in recent] for key, recent in self.recent.items()}
+
+    def restore(self, state: dict):
+        """The recent outcomes ``state`` saved; a family it does not name starts empty."""
+        for key, recent in self.recent.items():
+            recent.clear()
+            recent.extend(bool(x) for x in state.get(key, ()))
 
     def success(self, key: str) -> Optional[float]:
         recent = self.recent[key]

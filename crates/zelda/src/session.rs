@@ -33,6 +33,10 @@ pub struct LoadOptions {
     /// ((level, room), kills), that many kills banked in `LevelKillCounts` after `fresh_room`, so the game makes that
     /// many fewer monsters (asm:RoomHistory_ModifyObjCountUW); clearing the rest clears the room.
     pub banked_kills: Vec<((u8, u8), u8)>,
+    /// Round 43, the reset rule: with `randomize_rng`, a pre-entry state of a door the rule knows takes only values
+    /// some play can bring there (`room_entry::EntryRule`: `$524` by the layout asked for, the chase state, `$4A`,
+    /// the divider `$26`, `$525`, dealt from the env's decks); other doors keep the uniform spawn draw.
+    pub entry: Option<crate::room_entry::EntryDraw>,
 }
 
 /// Everything needed to resume a session exactly.
@@ -109,6 +113,10 @@ pub struct Session<N: Nes> {
     /// `crate::objectives::route_bomb_targets`) that no live bomb of Link's reaches yet (round 23,
     /// `BombTarget::awaits_bomb`); None: wherever the game places it.  The env sets it every step.
     bomb_targets: Option<Vec<crate::bombs::BombTarget>>,
+    /// BOMB only facing where a bomb laid now would hurt this many monsters or more
+    /// ([`crate::darknut_rules::bomb_catch`]); 0: no such limit (round 40, Darknut40's switched-off proposal, a
+    /// family's `items.bomb_catch`). The env sets it every step, 0 where a single bomb is right.
+    bomb_catch: u8,
     /// RECORDER only facing these ways ([`Direction::value`] bits; 0: not at all), round 26: the route's rule
     /// (`crate::objectives::GameCompletion::recorder_facings`: the whirlwind's count, the pond, a Digdogger fought);
     /// None: the game state's alone ([`crate::actions::recorder_wanted`]).  The env sets it every step.
@@ -138,6 +146,9 @@ pub struct Session<N: Nes> {
     stash: Option<Stash<N>>,
     /// The RNG phase the last `load` or `write_rng` wrote (None: the last load wrote none, or a `restore`).
     rng_phase: Option<u32>,
+    /// What the last `load` of a pre-entry state left for the room entry (`$524` and the rest the reset rule writes;
+    /// None: no load yet, a start that is no pre-entry state, or a `restore` came after it).
+    entry_values: Option<crate::room_entry::EntryValues>,
 }
 
 impl<N: Nes> Session<N> {
@@ -156,6 +167,7 @@ impl<N: Nes> Session<N> {
             clips_allowed: true,
             vetoed_wraps: Vec::new(),
             bomb_targets: None,
+            bomb_catch: 0,
             recorder_facings: None,
             warp: None,
             arrow_facings: None,
@@ -165,6 +177,7 @@ impl<N: Nes> Session<N> {
             look_ahead: LookAhead::All,
             stash: None,
             rng_phase: None,
+            entry_values: None,
         }
     }
 
@@ -310,6 +323,16 @@ impl<N: Nes> Session<N> {
         self.refresh_mask();
     }
 
+    /// The monsters a weapon bomb must be expected to hurt (0 lifts the limit: the `bomb_catch` field's rule); the
+    /// mask is recomputed when it changes.
+    pub fn set_bomb_catch(&mut self, at_least: u8) {
+        if self.bomb_catch == at_least {
+            return;
+        }
+        self.bomb_catch = at_least;
+        self.refresh_mask();
+    }
+
     /// The whirlwind step the engine plays here (round 36's dock warp, round 40's whirlwind macro; None: none); the
     /// mask is recomputed when it changes.
     pub fn set_warp(&mut self, warp: Option<Warp>) {
@@ -384,6 +407,12 @@ impl<N: Nes> Session<N> {
         self.rng_phase
     }
 
+    /// What the last `load` of a pre-entry state left in the bytes the room entry reads (round 45: the layout a
+    /// curriculum track is explored in); None for any other start or after a `restore`.
+    pub fn entry_values(&self) -> Option<crate::room_entry::EntryValues> {
+        self.entry_values
+    }
+
     /// Writes the RNG register `phase` steps after reset (`crate::rng::write`) at the current frame, no
     /// emulation, and rebuilds the state and mask; `rng_phase` becomes `phase`.
     pub fn write_rng(&mut self, phase: u32) -> &Arc<GameView> {
@@ -406,15 +435,25 @@ impl<N: Nes> Session<N> {
         self.ledger.clear();
         self.open_clip = None;
         self.rng_phase = None;
+        self.entry_values = None;
         if opts.randomize_rng {
             let phase = rng::draw_phase(rng);
             rng::write(nes, phase);
             self.rng_phase = Some(phase);
         }
         if is_pre_entry(|a| nes.peek(a)) {
-            if opts.randomize_rng {
-                randomize_spawn(nes, rng);
-            }
+            let source = if opts.randomize_rng {
+                if opts.entry.as_ref().is_some_and(|entry| entry.draw(nes, rng)) {
+                    crate::room_entry::EntrySource::Rule
+                } else {
+                    randomize_spawn(nes, rng);
+                    crate::room_entry::EntrySource::Uniform
+                }
+            } else {
+                crate::room_entry::EntrySource::Saved
+            };
+            let rule = opts.entry.as_ref().map(|entry| &*entry.rule);
+            self.entry_values = Some(crate::room_entry::EntryValues::read(&*nes, rule, source));
             let pending = if opts.fresh_room {
                 pending_room(|a| nes.peek(a))
             } else {
@@ -486,6 +525,7 @@ impl<N: Nes> Session<N> {
         self.ledger.clear();
         self.open_clip = None;
         self.rng_phase = None;
+        self.entry_values = None;
         self.rebuild();
         self.state()
     }
@@ -547,6 +587,7 @@ impl<N: Nes> Session<N> {
     pub fn act(&mut self, action: Action) -> Result<Change, ZeldaError> {
         let prev = self.state.clone().ok_or(ZeldaError::NotLoaded)?;
         let (total, steps) = (self.total_frames, self.steps);
+        self.executor.dock_clips = self.clips_effective();
         let result = self.executor.execute(
             &mut self.machine,
             &action,
@@ -666,8 +707,10 @@ impl<N: Nes> Session<N> {
                 }
             }
         }
+        // A shove's MOVE is the shove's (it stops at the room bound, never in a doorway: `Executor::run_shove`).
+        let shoved = state.var(crate::Var::LinkShoveDir) != 0;
         for d in crate::actions::CARDINALS {
-            if self.vetoed_doorways & d.value() != 0 && state.at_doorway_mouth(d) {
+            if !shoved && self.vetoed_doorways & d.value() != 0 && state.at_doorway_mouth(d) {
                 mask.disallow(ActionKind::Move, d);
             }
         }
@@ -678,6 +721,13 @@ impl<N: Nes> Session<N> {
                 let opens = crate::bombs::landing(state, d)
                     .is_some_and(|at| targets.iter().any(|t| t.in_reach(at) && wanted(t)));
                 if !opens {
+                    mask.disallow(ActionKind::Bomb, d);
+                }
+            }
+        }
+        if self.bomb_catch > 0 {
+            for d in mask.directions(ActionKind::Bomb) {
+                if crate::darknut_rules::bomb_catch(state, d) < self.bomb_catch {
                     mask.disallow(ActionKind::Bomb, d);
                 }
             }
@@ -768,6 +818,11 @@ fn unaided_dock_mask(mask: &mut ActionMask, state: &GameView, level: u8, clips_o
         }
     } else if clips_on && clips::dock_clip_target(state).is_some() {
         mask.allow(ActionKind::Clip, Some(Direction::N));
+        // On the clip's column a MOVE W or E ends before its first frame (`Executor::run_timed`): not offered there.
+        if state.var(crate::Var::LinkGridOffset) == 0 && clips::on_dock_column(state.room(), x, y) {
+            mask.disallow(ActionKind::Move, Direction::W);
+            mask.disallow(ActionKind::Move, Direction::E);
+        }
     } else if x == dock_x && (row + 1..row + 8).contains(&y) {
         for d in [Direction::N, Direction::W, Direction::E] {
             mask.disallow(ActionKind::Move, d);

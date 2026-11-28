@@ -12,7 +12,8 @@
 //! `zelda::cheats`), `boss` (`stuns`, `eats`: Dodongo stunned by a bomb's smoke or swallowing a bomb,
 //! [`BossTransitions`]), `clips` (`done`, `aborted`, `done_<dir>`: grid-point skips, `zelda::clips`), `target` and
 //! `entry` (the route step's exit and entry, `-` off the route), `bootstrap_truncation`, `curriculum`, plus
-//! `episode_steps`, `episode_frames`, `reward_total` and per-term episode totals `episode_rewards`).
+//! `episode_steps`, `episode_frames`, `hits` (the episode's steps that lost health, as a room visit's `hits`),
+//! `reward_total` and per-term episode totals `episode_rewards`).
 
 use crate::config::{GameData, SpecialistConfig};
 use crate::critic::{BossTransitions, Critique, GameplayCritic};
@@ -23,12 +24,12 @@ use crate::end_conditions::{
 };
 use crate::error::EnvError;
 use crate::heart_value::HeartContext;
-use crate::objective::{Attached, attach, needs_wavefront, pulled};
+use crate::objective::{Attached, attach, needs_wavefront, pulled, wall_is_next};
 use crate::observation::{Observation, ObservationBuilder};
 use crate::rewards::{Outcome, SUCCESS, Scored, score_step};
 use std::sync::atomic::{AtomicU64, Ordering};
 use crate::start_states::{
-    StartStatePool, StartWeights, StateStore, apply_room_bombs, ram_randomization_values,
+    StartStatePool, StartWeights, StateStore, apply_room_values, ram_randomization_values,
     state_entry, state_label, state_visit, verify_start_room,
 };
 use indexmap::IndexMap;
@@ -60,6 +61,13 @@ pub struct TerminalInfo {
     pub outcome: &'static str,
     /// Label of the episode's start state.
     pub start_state: String,
+    /// The start state is one of the pool's harvested states (round 42: training logs each room's seed and
+    /// harvested starts apart, `triforce.metrics`).
+    pub harvested: bool,
+    /// Round 45: the start room's spawn cycle `$524` is the route's planned one (`Some(true)`), another reachable or
+    /// written one (`Some(false)`); None where no door rule judged it (a curriculum start, a cave, a door the rule
+    /// lacks). Training logs each room's seed starts by layout (`triforce.metrics`).
+    pub route_layout: Option<bool>,
     pub start_health: f64,
     pub hearts: HeartSummary,
     pub linger: LingerSummary,
@@ -83,6 +91,9 @@ pub struct TerminalInfo {
     pub curriculum: Option<CurriculumInfo>,
     pub episode_steps: u64,
     pub episode_frames: u64,
+    /// The episode's steps that lost health (`zelda::visits::RoomVisit::hits`' definition; round 40: training logs
+    /// them by start room, `triforce.metrics`).
+    pub hits: u32,
     pub reward_total: f64,
     /// Episode totals per reward term, in first-seen order.
     pub episode_rewards: IndexMap<&'static str, f64>,
@@ -230,6 +241,8 @@ impl StepInfo {
             o.insert("ending".into(), json!(t.ending));
             o.insert("outcome".into(), json!(t.outcome));
             o.insert("start_state".into(), json!(t.start_state));
+            o.insert("harvested".into(), json!(t.harvested));
+            o.insert("route_layout".into(), json!(t.route_layout));
             o.insert("start_health".into(), json!(t.start_health));
             o.insert("hearts".into(), hearts_json(&t.hearts));
             o.insert("linger".into(), linger_json(&t.linger));
@@ -252,6 +265,7 @@ impl StepInfo {
             }
             o.insert("episode_steps".into(), json!(t.episode_steps));
             o.insert("episode_frames".into(), json!(t.episode_frames));
+            o.insert("hits".into(), json!(t.hits));
             o.insert("reward_total".into(), json!(t.reward_total));
             o.insert(
                 "episode_rewards".into(),
@@ -308,6 +322,7 @@ pub struct EnvSnapshot<S> {
     pending_clips: Option<bool>,
     episode_steps: u64,
     episode_frames: u64,
+    episode_hits: u32,
     reward_total: f64,
     episode_rewards: IndexMap<&'static str, f64>,
 }
@@ -341,6 +356,9 @@ pub struct SpecialistEnv<N: Nes, St: StateStore<N::State>> {
     staged_kills: bool,
     /// The kills the last reset banked in its start room (`ram_randomization.room_kills`), 0 if none.
     pub banked_kills: u8,
+    /// Round 43: this env's decks of the reset rule (`zelda::room_entry::Decks`): each door's few-valued factors
+    /// dealt evenly across this env's resets.
+    entry_decks: std::sync::Arc<std::sync::Mutex<zelda::room_entry::Decks>>,
     /// Training: `ram_randomization.drop_bombs` forces the room's next drop to be bombs (`EnvOptions::forced_drops`).
     forced_drops: bool,
     /// This episode forces it (drawn at reset).
@@ -348,6 +366,11 @@ pub struct SpecialistEnv<N: Nes, St: StateStore<N::State>> {
     /// Kills every reset banks, whatever the config draws ([`SpecialistEnv::set_banked_kills`]: exploring a staged
     /// start).
     fixed_kills: Option<Vec<((u8, u8), u8)>>,
+    /// Round 44: resets load the start state's machine exactly (`EnvOptions::exact_starts`).
+    exact_starts: bool,
+    /// Round 45: the layout a reset's reset rule serves (`Valid` for training and evaluation; the curriculum
+    /// builders' `Route` or one reachable `Cycle`, [`SpecialistEnv::set_layout`]).
+    layout: zelda::room_entry::Layout,
     pool: Option<StartStatePool>,
     curriculum: Option<SharedCurriculum>,
     critic: GameplayCritic,
@@ -372,8 +395,11 @@ pub struct SpecialistEnv<N: Nes, St: StateStore<N::State>> {
     /// The episode's route step exit and entry ([`TerminalInfo::target`]).
     episode_target: String,
     episode_entry: String,
+    /// The last reset's [`TerminalInfo::route_layout`].
+    episode_layout: Option<bool>,
     episode_steps: u64,
     episode_frames: u64,
+    episode_hits: u32,
     reward_total: f64,
     episode_rewards: IndexMap<&'static str, f64>,
     shaping: Option<ShapingDial>,
@@ -435,6 +461,10 @@ pub struct EnvOptions {
     /// A training env: resets draw the family's `ram_randomization.drop_bombs` (round 25, the room's next drop forced
     /// to bombs). Off for evaluation, chains, exploration, state builds and play: they meet the game's own drops.
     pub forced_drops: bool,
+    /// Round 44 (the real walk, `entry_states walk`): every reset loads its start state's machine exactly as saved:
+    /// no RNG, spawn-cycle or edge-cell redraw, no fresh room, no banked kills (`Session::load` with
+    /// `randomize_rng` and `fresh_room` off). Off everywhere else.
+    pub exact_starts: bool,
 }
 
 impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
@@ -473,7 +503,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         Ok(SpecialistEnv {
             builder: ObservationBuilder::new(config.obs.objective, config.obs.target)
                 .with_hidden_positions(config.obs.hidden_positions)
-                .with_threat(config.obs.threat),
+                .with_threat(config.obs.threat)
+                .with_chase(config.obs.chase)
+                .with_shooter(config.obs.shooter),
             specialist: Arc::from(config.name.as_str()),
             config,
             data,
@@ -492,7 +524,10 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             visits: opts.track_visits.then(VisitTracker::default),
             decision: None,
             staged_kills: opts.staged_kills,
+            exact_starts: opts.exact_starts,
+            layout: zelda::room_entry::Layout::Valid,
             banked_kills: 0,
+            entry_decks: Default::default(),
             forced_drops: opts.forced_drops,
             drop_bombs: false,
             fixed_kills: None,
@@ -516,8 +551,10 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             clip_stats: ClipStats::default(),
             episode_target: String::new(),
             episode_entry: String::new(),
+            episode_layout: None,
             episode_steps: 0,
             episode_frames: 0,
+            episode_hits: 0,
             reward_total: 0.0,
             episode_rewards: IndexMap::new(),
             clips_plan: None,
@@ -704,7 +741,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         // `banked_kills`, by the start state's name): the game keeps those, the fresh-room write would undo them.
         // Where the stretch's two ways keep different kills there (9:0x07 out of the ring cellar: the clip way left it
         // full), the switch is decided here, before the load (a curriculum start keeps it on, as below).
-        let mut banked_kills = self.draw_banked_kills();
+        let mut banked_kills = self.draw_banked_kills(state_entry(&name));
         let mut early_clips = None;
         if self.curriculum_tag.is_none()
             && let Some(named) = crate::start_states::StateName::parse(&name)
@@ -722,14 +759,32 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 banked_kills.insert(0, ((at.level, at.value), kills));
             }
         }
+        // Round 44 (`EnvOptions::exact_starts`, the real walk's builds): the machine as the file holds it, no draw
+        // and no write: no RNG or spawn redraw, no fresh room, no banked kills, no entry-rule draw.
+        if self.exact_starts {
+            banked_kills.clear();
+        }
         let opts = LoadOptions {
-            randomize_rng: true,
-            fresh_room: self.config.fresh_rooms,
+            randomize_rng: !self.exact_starts,
+            fresh_room: self.config.fresh_rooms && !self.exact_starts,
             controllable: self.curriculum_tag.is_some(),
             overrides: Vec::new(),
             banked_kills,
+            // Round 43, the reset rule: a door of a route with an `entry_rule` file takes only values some play can
+            // bring there (any valid layout, the route's own on half the resets; a curriculum builder's env the
+            // route's or one named, `set_layout`); other starts the uniform draw.
+            // Training's unseeded resets deal from this env's decks (even shares over a handful of resets); a seeded
+            // reset (evaluation: seed for seed the same start in every run, paired arms alike) draws from its seed alone.
+            entry: self.data.entry_rule(ns.as_deref()).filter(|_| !self.exact_starts).map(|rule| {
+                zelda::room_entry::EntryDraw {
+                    rule,
+                    decks: if seed.is_some() { Default::default() } else { self.entry_decks.clone() },
+                    layout: self.layout,
+                }
+            }),
         };
         let mut state = self.session.load(&machine, &opts, &mut self.rng)?.clone();
+        self.episode_layout = self.session.entry_values().and_then(|e| e.planned);
         let here = (state.level(), state.location());
         self.banked_kills = opts.banked_kills.iter().find(|(at, _)| *at == here && !state.full_location().in_cave).map_or(0, |b| b.1);
         if !self.verified.contains(&name) {
@@ -741,9 +796,12 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             )?;
             self.verified.insert(name.clone());
         }
-        // A harvested start (a real chain handoff) keeps the health and items the upstream specialist handed over.
-        if !self.pool.as_ref().is_some_and(|p| p.is_harvested(&name)) {
-            let spec = &self.config.ram_randomization;
+        // A harvested start (a real chain handoff) keeps the health and items the upstream specialist handed over, but
+        // for the room values a listed entry states (round 43: how the route arrives there, `harvested_room_values`).
+        let spec = &self.config.ram_randomization;
+        let values = if self.pool.as_ref().is_some_and(|p| p.is_harvested(&name)) {
+            crate::start_states::harvested_room_values(spec, state.full_location(), state_entry(&name), &mut self.rng)
+        } else {
             let chain =
                 if spec.chain_hp.is_some_and(|p| p != 0.0) && self.curriculum_tag.is_none() {
                     self.data.chain_profile(ns.as_deref(), state.full_location())
@@ -751,16 +809,32 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                     None
                 };
             let mut values = ram_randomization_values(spec, state.max_health(), &mut self.rng, chain);
-            apply_room_bombs(spec, state.full_location(), &mut self.rng, &mut values);
-            if !values.is_empty() {
-                state = self.session.apply_ram(&values).clone();
+            // A curriculum start past its track's first point is a moment inside the room's play (round 43, Tracks45):
+            // it keeps its bag, its kill counters and its drop cycle (a 3:0x5b first-pass point after the kill stays at
+            // cycle 1), and takes only the hearts draw (`start_states::track_point_values`). A seed start, or a track's
+            // first point (the room's entry), draws the room's own values (round 40: by the side the start enters
+            // from, its route entry: a track's is its seed state's), then the forced-drop counters and the drop cycle
+            // where the room states no cycle (round 43, `drop_state: real`), as real play brings them to a door.
+            if self.curriculum_tag.as_ref().is_some_and(|tag| tag.1 > 0) {
+                crate::start_states::track_point_values(&mut values);
+            } else {
+                let (at, entry) = (state.full_location(), state_entry(seed_name));
+                apply_room_values(spec, at, entry, &mut self.rng, &mut values);
+                if spec.drop_state.is_some() {
+                    let table = self.drop_table()?;
+                    crate::start_states::apply_drop_state(spec, &table, at, entry, &mut self.rng, &mut values);
+                }
             }
+            values
+        };
+        if !values.is_empty() {
+            state = self.session.apply_ram(&values).clone();
         }
         // A forced bomb drop (training only): the help drop armed as bombs from the start.
         let spec = &self.config.ram_randomization;
         self.drop_bombs = self.forced_drops
             && spec.drop_bombs.is_some_and(|p| rand::RngExt::random::<f64>(&mut self.rng) < p);
-        if let Some(armed) = self.arm_bomb_drop() {
+        if let Some(armed) = self.arm_bomb_drop()? {
             state = armed;
         }
         let entry_name = entry_name.as_deref().unwrap_or(&name);
@@ -786,6 +860,20 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             &state,
             self.clips_allowed,
         );
+        // Round 42: a harvested start is a state the route can be in (`zelda::objectives::start_on_route`: Link's
+        // pieces and items are the route's at a step of the room). A handoff harvested on another order of the route
+        // is refused, as a removed file is: it trains a room with no correct exit, or with what the route never brings.
+        if self.pool.as_ref().is_some_and(|p| p.is_harvested(&name))
+            && let (Some(r), Some(named)) = (state_route.as_deref(), crate::start_states::StateName::parse(&name))
+            && !zelda::objectives::start_on_route(&self.data.map, named.location, named.entry, named.visit, r, &state)
+        {
+            return Err(EnvError::StartState(format!(
+                "harvested start state {name} is no state of route {r} as it stands: Link's triforce pieces and items \
+                 are the route's at no step of {} (a harvest of another order of the route; audit the snapshot with \
+                 `python -m triforce.harvest_audit`)",
+                named.location
+            )));
+        }
         self.route = route;
         self.route_step = step;
         self.begin_episode(name)
@@ -800,6 +888,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         name: &str,
     ) -> Result<(Observation, StepInfo), EnvError> {
         self.curriculum_tag = None;
+        self.episode_layout = None;
         self.drop_bombs = false;
         self.session.restore(snapshot);
         self.clips_fixed = None;
@@ -816,10 +905,27 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.fixed_kills = kills;
     }
 
+    /// Every later reset loads its start state exactly ([`EnvOptions::exact_starts`]; the explorer of the real walk).
+    pub fn set_exact_starts(&mut self, exact: bool) {
+        self.exact_starts = exact;
+    }
+
+    /// The layout every later reset's reset rule serves (round 45; `Valid` unless set): `Route`, the route's planned
+    /// `$524` at every door the rule knows, is how curriculum tracks are explored; `Cycle(v)` one reachable value.
+    pub fn set_layout(&mut self, layout: zelda::room_entry::Layout) {
+        self.layout = layout;
+    }
+
+    /// The layout resets serve ([`SpecialistEnv::set_layout`]).
+    pub fn layout(&self) -> zelda::room_entry::Layout {
+        self.layout
+    }
+
     /// A reset's staged kills (`ram_randomization.room_kills`, training only, not for a curriculum start): with
-    /// probability `room_kills_share` (absent: always) a count drawn in each listed room's range; empty otherwise
-    /// (and no draw, so families without staged rooms keep their random stream).
-    fn draw_banked_kills(&mut self) -> Vec<((u8, u8), u8)> {
+    /// probability `room_kills_share` (absent: always) a count drawn in each listed room's range (a key naming a side:
+    /// only for a start entering by `entry`, round 40); empty otherwise (and no draw, so families without staged rooms
+    /// keep their random stream).
+    fn draw_banked_kills(&mut self, entry: Option<&str>) -> Vec<((u8, u8), u8)> {
         if let Some(fixed) = &self.fixed_kills {
             return fixed.clone();
         }
@@ -830,22 +936,42 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         if spec.room_kills_share.is_some_and(|p| rand::RngExt::random::<f64>(&mut self.rng) >= p) {
             return Vec::new();
         }
-        spec.staged_rooms().into_iter().map(|(at, (lo, hi))| (at, rand::RngExt::random_range(&mut self.rng, lo..=hi))).collect()
+        spec.staged_rooms(entry).into_iter().map(|(at, (lo, hi))| (at, rand::RngExt::random_range(&mut self.rng, lo..=hi))).collect()
     }
 
     /// With the episode's forced bomb drop ([`SpecialistEnv::drop_bombs`]) and a monster left in the room (alive or
     /// dying: the last hand's death sparkle ends in the drop, asm:Obj_EndMetastate), arms the game's help drop as
-    /// bombs (`HelpDropCount` $0A, `IsHelpDropBomb` 1; asm:Drop_SetUpItem) unless it is; any harm to Link clears both
-    /// (asm:Link_BeHarmed), so this runs after every step. The state written, None when nothing was.
-    fn arm_bomb_drop(&mut self) -> Option<Arc<GameView>> {
+    /// bombs (`HelpDropCount` $0A, `IsHelpDropBomb` set; asm:Drop_SetUpItem) unless it is; any harm to Link clears both
+    /// (asm:Link_BeHarmed), so this runs after every step. Under `drop_state: real` (round 43, the owner: "nothing
+    /// unreal") the three counters are a real armed triple (`start_states::armed_drop_values`: `$627` with them as the
+    /// game held it when a bomb drop was armed), at the reset and at every re-arm; without it the two bytes alone, as
+    /// before (`d2first`'s tasks). The state written, None when nothing was.
+    fn arm_bomb_drop(&mut self) -> Result<Option<Arc<GameView>>, EnvError> {
         let state = self.session.state();
         if !self.drop_bombs
             || state.enemies.is_empty()
             || (state.help_drop_count() == 10 && state.help_drop_is_bombs())
         {
-            return None;
+            return Ok(None);
         }
-        Some(self.session.apply_ram(&[(Var::HelpDropCount, 10), (Var::HelpDropValue, 1)]).clone())
+        let values = if self.config.ram_randomization.drop_state.is_some() {
+            let table = self.drop_table()?;
+            crate::start_states::armed_drop_values(&table, &mut self.rng).to_vec()
+        } else {
+            vec![(Var::HelpDropCount, 10), (Var::HelpDropValue, 1)]
+        };
+        Ok(Some(self.session.apply_ram(&values).clone()))
+    }
+
+    /// The table `drop_state: real` draws from ([`GameData::drop_states`]); refused when the checkout has none.
+    fn drop_table(&self) -> Result<Arc<crate::start_states::DropStates>, EnvError> {
+        self.data.drop_states.clone().ok_or_else(|| {
+            EnvError::Config(crate::config::ConfigError(format!(
+                "{}: ram_randomization.drop_state needs {} (scripts/experiments/r43_drop_state.py build)",
+                self.config.name,
+                crate::config::DROP_STATE_FILE
+            )))
+        })
     }
 
     /// The session's disabled kinds for Link's state: the config's `items` (bombs by [`crate::config::BombUse`],
@@ -874,7 +1000,10 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let granted = self.cheats.granted(CheatItem::Bombs);
         let map = self.session.game_map();
         let targets = items.bomb_targets(map, self.session.state(), Some(objective), reserve, granted);
+        // Round 40 (Darknut40's switched-off proposal, `items.bomb_catch`): a weapon bomb only where it catches enough.
+        let catch = items.bomb_catch_in(map, self.session.state(), targets.is_some());
         self.session.set_bomb_targets(targets.as_deref());
+        self.session.set_bomb_catch(catch);
         let facings = self.objectives.as_ref().map(|gc| gc.recorder_facings(self.session.state()));
         self.session.set_recorder_facings(facings);
         let warp = self.objectives.as_ref().and_then(|gc| gc.warp(self.session.state()));
@@ -888,6 +1017,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let doorways = zelda::objectives::doorways_kept_out(self.session.game_map(), self.session.state(), objective);
         self.session.set_vetoed_doorways(doorways);
         crate::config::route_mask_rules(&mut rules, targets.is_some(), arrows.is_some(), candle.is_some(), doorways);
+        if catch > 0 {
+            rules.push((zelda::ActionKind::Bomb, "bomb-catch"));
+        }
         self.mask_rules = rules;
         self.session.set_clips(self.config.clips.enabled);
         // The switch in force: a switch off waits while Link stands stranded without the skips (round 24).
@@ -912,14 +1044,18 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         gc.set_clips_allowed(self.clips_allowed);
         self.pending_clips = None;
         // The cheated items (a bomb, a key, rupees the room needs) are in the state everything below starts from.
-        let state = &self.cheats.begin(&mut self.session, &gc);
+        let state = self.cheats.begin(&mut self.session, &gc);
+        gc.set_cheated_bombs(self.cheats.outstanding(CheatItem::Bombs));
         let attached = attach(
             &mut gc,
             None,
-            state,
+            &state,
             &self.config.reward,
             needs_wavefront(&self.config),
         );
+        // Under `wall_grant: objective` the wall's cheated bomb comes once the objective is made (`zelda::cheats`).
+        let wall_next = wall_is_next(&attached.objective, &state, &self.config.reward);
+        let state = &self.cheats.follow_objective(&mut self.session, &gc, wall_next).unwrap_or(state);
         self.objectives = Some(gc);
         self.update_disabled_kinds(&attached.objective);
         let step = self.route_step.and_then(|i| self.data.map.routes.get(&self.route)?.get(i));
@@ -948,6 +1084,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.clip_stats = ClipStats::default();
         self.episode_steps = 0;
         self.episode_frames = 0;
+        self.episode_hits = 0;
         self.reward_total = 0.0;
         self.episode_rewards.clear();
         self.done = false;
@@ -997,6 +1134,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             pending_clips: self.pending_clips,
             episode_steps: self.episode_steps,
             episode_frames: self.episode_frames,
+            episode_hits: self.episode_hits,
             reward_total: self.reward_total,
             episode_rewards: self.episode_rewards.clone(),
         }
@@ -1023,6 +1161,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.pending_clips = snapshot.pending_clips;
         self.episode_steps = snapshot.episode_steps;
         self.episode_frames = snapshot.episode_frames;
+        self.episode_hits = snapshot.episode_hits;
         self.reward_total = snapshot.reward_total;
         self.episode_rewards.clone_from(&snapshot.episode_rewards);
         // The disabled kinds depend on the state (the 10th kill, the bomb count) and aren't in the session snapshot.
@@ -1071,12 +1210,14 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             self.objectives.as_ref().expect("episode started"),
             change.previous.full_location(),
         );
-        let state = self.arm_bomb_drop().unwrap_or(state);
+        let state = self.arm_bomb_drop()?.unwrap_or(state);
         self.left_with = cheats.left_with;
         let taken = self.hearts.taken;
         self.hearts.follow(&HeartView::of(&state), &change);
         let prev = self.attached.take().expect("episode started");
         let route_step = self.objectives.as_ref().and_then(GameCompletion::step);
+        // The route's bag tests count Link's own bombs: the ledger's grants left out (round 40).
+        self.objectives.as_mut().expect("episode started").set_cheated_bombs(self.cheats.outstanding(CheatItem::Bombs));
         let curr = attach(
             self.objectives.as_mut().expect("episode started"),
             Some(&change.previous),
@@ -1088,6 +1229,12 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let state = self
             .cheats
             .follow_route(&mut self.session, self.objectives.as_ref().expect("episode started"))
+            .unwrap_or(state);
+        // Under `wall_grant: objective`: the wall's cheated bomb given or taken back by the new objective.
+        let wall_next = wall_is_next(&curr.objective, &state, &self.config.reward);
+        let state = self
+            .cheats
+            .follow_objective(&mut self.session, self.objectives.as_ref().expect("episode started"), wall_next)
             .unwrap_or(state);
         self.update_disabled_kinds(&curr.objective);
         self.linger.update(
@@ -1144,9 +1291,24 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             let value = self.config.reward.aimless_penalty * f64::from(aimless.waste_frames) * scale;
             rewards.add(Outcome::penalty("penalty-aimless", -value));
         }
+        // `penalty-chase` (round 40, Darknut40's switched-off proposal, default off): the step's frames when it ends
+        // with some Darknut set to reverse onto Link at its next grid point (`zelda::darknut_rules::chasing`).
+        if self.config.reward.chase_penalty > 0.0 && !change.entered_room() && zelda::darknut_rules::chasing(&state) {
+            let value = self.config.reward.chase_penalty * f64::from(change.frames) * scale;
+            rewards.add(Outcome::penalty("penalty-chase", -value));
+        }
+        // `penalty-exposed-attack` (round 40, "The Goriya teacher", default off): a decision that drops the shield
+        // with a shot near and no monster near or aimed at (`zelda::exposed`), read from the state it was made in.
+        if self.config.reward.exposed_attack_penalty > 0.0
+            && zelda::exposed::exposed(&change.previous, change.action.kind, change.action.direction)
+        {
+            let value = self.config.reward.exposed_attack_penalty * scale;
+            rewards.add(Outcome::penalty("penalty-exposed-attack", -value));
+        }
 
         self.episode_steps += 1;
         self.episode_frames += (change.frames + change.menu_frames) as u64;
+        self.episode_hits += u32::from(change.health_lost > 0.0);
         let mut terminal = None;
         if let (Some(ending), Some(outcome)) = (ending, outcome) {
             self.hearts.finish(Some(&HeartView::of(&state)));
@@ -1176,6 +1338,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 ending,
                 outcome,
                 start_state: state_label(&self.episode_state).to_owned(),
+                harvested: self.pool.as_ref().is_some_and(|p| p.is_harvested(&self.episode_state)),
+                route_layout: self.episode_layout,
                 start_health: self.start_health,
                 hearts: self.hearts.summary(),
                 linger: self.linger.summary(),
@@ -1191,6 +1355,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 curriculum,
                 episode_steps: 0,
                 episode_frames: 0,
+                hits: 0,
                 reward_total: 0.0,
                 episode_rewards: IndexMap::new(),
             });
@@ -1225,6 +1390,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         if let Some(t) = &mut terminal {
             t.episode_steps = self.episode_steps;
             t.episode_frames = self.episode_frames;
+            t.hits = self.episode_hits;
             t.reward_total = self.reward_total;
             t.episode_rewards = self.episode_rewards.clone();
         }

@@ -139,6 +139,7 @@ fn objective(next_rooms: &[MapLocation]) -> Objective {
         treasure_refused: false,
         drops_first: false,
         bag_drops: false,
+        own_bombs: 0,
         labels: Vec::new(),
     }
 }
@@ -569,6 +570,36 @@ fn placing_a_bomb_costs_and_its_hits_pay() {
     assert!(critique(&mut critic(), &step(&base, &placed, "MOVE N 8")).is_empty());
 }
 
+/// Round 40 (Darknut40's switched-off proposal): with `reward.bomb_catch_min: 2` a bomb that hurts one monster pays
+/// no `reward-bomb-hit` (its cost stands), two or more are paid as always; where one bomb is right (a boss hit, the
+/// 10th damage-free kill's bomb) one is paid too. Off (0), one is paid as before.
+#[test]
+fn a_bomb_catch_minimum_pays_two_or_more() {
+    let mut target = Ram::new().with(Var::Bombs, 3);
+    target.enemy(3, enemy::RED_DARKNUT, 120, 121).enemy(4, enemy::RED_DARKNUT, 130, 121);
+    let placed = target.with(Var::BombOrFlameAnimation2, 19);
+    let two = || {
+        let mut c = critic();
+        c.bomb_catch_min = 2;
+        c
+    };
+    let one = critique(&mut two(), &hits(step(&target, &placed, "BOMB N"), &[(3, 1)]));
+    assert_eq!(names(&one), ["penalty-bomb-used"]);
+    let both = critique(&mut two(), &hits(step(&target, &placed, "BOMB N"), &[(3, 1), (4, 1)]));
+    assert!(both.contains("reward-bomb-hit") && both.contains("penalty-bomb-used"));
+    let off = critique(&mut critic(), &hits(step(&target, &placed, "BOMB N"), &[(3, 1)]));
+    assert_eq!(value(&off, "reward-bomb-hit"), REWARD_MEDIUM);
+    // A boss hit: Manhandla's bombs are one at a time.
+    let mut boss = Ram::new().with(Var::Bombs, 3);
+    boss.enemy(3, enemy::MANHANDLA, 120, 121);
+    let r = critique(&mut two(), &hits(step(&boss, &boss.with(Var::BombOrFlameAnimation2, 19), "BOMB N"), &[(3, 1)]));
+    assert_eq!(value(&r, "reward-bomb-hit"), REWARD_MEDIUM);
+    // The 10th damage-free kill's bomb (`$50` = 9 before it).
+    let tenth = target.with(Var::HelpDropCount, 9);
+    let r = critique(&mut two(), &hits(step(&tenth, &tenth.with(Var::BombOrFlameAnimation2, 19), "BOMB N"), &[(3, 1)]));
+    assert_eq!(value(&r, "reward-bomb-hit"), REWARD_MEDIUM);
+}
+
 // --- health ---
 
 #[test]
@@ -672,6 +703,51 @@ fn a_bubble_touch_costs_once_per_touch() {
     let mut off = critic();
     off.sword_blocked_penalty = 0.0;
     assert!(names(&critique(&mut off, &step(&free, &timer(0x10), "WAIT 8"))).is_empty());
+}
+
+/// Round 40 ("The Goriya teacher"): `reward-block-projectile` is `REWARD_MEDIUM` × `block_reward`; on the room's
+/// combat count a block after a long fight pays a fraction, with `block_own_decay` it decays on the room's blocks
+/// alone (full while at most `COMBAT_DECAY_THRESHOLD` came before, then halving).
+#[test]
+fn a_block_decays_on_the_combat_count_or_on_its_own() {
+    let mut base = Ram::new();
+    base.enemy(3, enemy::STALFOS, 40, 100);
+    let block = |base: &Ram| {
+        let mut change = step(base, base, "WAIT 8");
+        change.projectile_blocks =
+            vec![zelda::blocks::ProjectileBlock { frame: 0, slot: 4, projectile_id: 0x5C, full_location: ROOM }];
+        change
+    };
+    let fight = |critic: &mut GameplayCritic| {
+        for _ in 0..COMBAT_DECAY_THRESHOLD + 4 {
+            critique(critic, &hits(step(&base, &base, "SWORD N"), &[(3, 1)]));
+        }
+    };
+    let paid = |critic: &mut GameplayCritic| value(&critique(critic, &block(&base)), "reward-block-projectile");
+    let mut shared = critic();
+    shared.block_reward = 1.5;
+    fight(&mut shared);
+    assert!(approx(paid(&mut shared), REWARD_MEDIUM * 1.5 / 16.0));
+    let mut own = critic();
+    (own.block_reward, own.block_own_decay) = (1.5, true);
+    fight(&mut own);
+    for _ in 0..=COMBAT_DECAY_THRESHOLD {
+        assert!(approx(paid(&mut own), REWARD_MEDIUM * 1.5));
+    }
+    assert!(approx(paid(&mut own), REWARD_MEDIUM * 0.75));
+    // The blocks advanced the room's combat count all the same (the lead's ruling, Review46): the next hit pays what
+    // it pays without the switch, 12 hits and 10 blocks before it (22 events: 14 halvings).
+    let hit = |critic: &mut GameplayCritic| {
+        value(&critique(critic, &hits(step(&base, &base, "SWORD N"), &[(3, 1)])), "reward-hit")
+    };
+    let mut same = critic();
+    same.block_reward = 1.5;
+    fight(&mut same);
+    for _ in 0..=COMBAT_DECAY_THRESHOLD + 1 {
+        paid(&mut same);
+    }
+    let expected = REWARD_SMALL * 0.5f64.powi(COMBAT_DECAY_THRESHOLD + 6);
+    assert!(approx(hit(&mut own), expected) && approx(hit(&mut same), expected));
 }
 
 #[test]

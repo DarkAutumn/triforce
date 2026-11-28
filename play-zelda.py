@@ -91,8 +91,9 @@ draws sharpened and from the whole policy once Link stalls: docs/rust-actor.md "
 model's registered act mode); the Options menu changes it while watching.  A run whose models don't all draw
 (argmax, escape) is decided by the game's random numbers alone,
 so those are redrawn from the run's seed whenever a start state is loaded (the game start, --from, and each
-checkpoint of a golden path); a run from console power on gets them from its idle delay instead, which must
-then be random (with a fixed --delay the menu offers only the modes that draw).
+checkpoint of a golden path); a run from console power on gets them from its idle delay instead: by default the
+run's seed in frame rules of 4 frames (the simulations' seeds FIRST_SEED, FIRST_SEED + 1, ... wait 4 x seed frames;
+zelda::power_on::run_delay), and with a fixed --delay the menu offers only the modes that draw.
 """
 
 import argparse
@@ -168,7 +169,9 @@ def build_parser() -> argparse.ArgumentParser:
                      help="finished runs in a row that no queue took before the simulations wait for a run to be "
                           f"taken (default {DEFAULT_PATIENCE}; 0: they run until every queue is full)")
     sim.add_argument('--first-seed', type=int, default=0, help="the first simulated run's seed (default 0)")
-    sim.add_argument('--models-dir', default=None, help="models root (default $TRIFORCE_MODELS_DIR or models/)")
+    sim.add_argument('--models-dir', default=None,
+                     help="models root (default $TRIFORCE_TEAM's or $TRIFORCE_MODELS_DIR, this checkout's models/ "
+                          "while it has one, else the store's current team)")
     sim.add_argument('--act', type=registry.act_argument(), default=registry.PLAY_ACT,
                      help=f"the {registry.ACT_HELP} of every model (default {registry.PLAY_ACT}: runs differ), or "
                           "model: each model's registered act mode.  Runs that don't draw every action differ by "
@@ -237,7 +240,7 @@ def parse_args(argv=None, parser: Optional[argparse.ArgumentParser] = None) -> a
     if (args.act != registry.MODEL_ACT and not registry.draws(args.act) and args.power_on is not None
             and args.power_on['delay'] is not None):
         parser.error(f"--act {args.act} with a fixed --delay can play the same game every time: nothing else is "
-                     "random from console power on (use --delay random, or leave --delay out)")
+                     "random from console power on (leave --delay out: each run's seed is its delay)")
     return args
 
 

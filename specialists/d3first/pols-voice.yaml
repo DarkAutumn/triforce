@@ -4,6 +4,7 @@
 # learned 0x4c when the route took its key (round 31 left it: `treasure: skip`); its curriculum tracks walk to the
 # key in the NE corner and back W along the top row. Fine-tuned from it on today's objective (the N wall, no key) with
 # tracks explored on d3first's states. The lab reads this file for the key f"{family}@d3first" (lab.collect.task_yaml).
+extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
 name: pols-voice
 rooms: ['(5, 0x27)', '(5, 0x25)', '(8, 0x4c)']
 start_states: ['5_27*_[0-9]', '5_25*_[0-9]', '8_4c*_[0-9]']
@@ -12,14 +13,10 @@ success: [exit-correct]
 reward_profile: default
 reward: {pbrs: true, item_targets: true}
 obs: {objective: true, target: true}
-ram_randomization: {hp: [0.15, max], full_hp: 0.5, bombs: [0, 8], bombs_share: 0.5, help_count: [0, 9]}
+ram_randomization: {hp: [0.15, max], full_hp: 0.5, bombs: [0, 8], bombs_share: 0.5}
 items: {bombs: required, arrows: true}
 curriculum:
-  enabled: true
-  untracked:                              # round 40: the seed states that train without a track (triforce.inputs)
-  - d3first_5_25e_[0-9]
-  - d3first_5_27s_[0-9]
-  - d3first_8_4cc_[0-9]
+  enabled: true                           # round 45: every walked door tracked (Tracks45)
 one_room: true
 max_steps: 600
 warm_start: null

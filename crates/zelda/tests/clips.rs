@@ -265,6 +265,11 @@ fn a_hit_aborts_the_skip_and_link_can_go_on() {
     assert_eq!(clip.abort, Some(zelda::clips::ClipAbort::Interrupted(zelda::Interrupt::Damage)));
     assert!(c.health_lost > 0.0);
     assert_eq!((s.state().full_location(), s.state().mode()), (ow(0x5B), 5), "{}", describe(&s));
+    // Noops52 (Nov 27): the hit's shove is ridden out first (the mask offers its one MOVE then).
+    if let Some(shove) = zelda::actions::shove_move(s.state()) {
+        assert!(s.mask().is_allowed(&shove), "{}", describe(&s));
+        s.act(shove).unwrap();
+    }
     let after_hit = describe(&s);
     let before = s.state().link.position;
     assert!(s.mask().is_allowed(&Action::parse("MOVE E 8").unwrap()), "{after_hit}");
@@ -456,8 +461,9 @@ fn block_clip_west_push_block_of_level_1_room_22() {
 }
 
 /// The west block's push spot below it (Link stopped on T = ($60, $95)) is inside its clip zone: with clips on a
-/// plain MOVE N 16 or 32 still pushes the block ($10 frames against it), three MOVE N 8 don't (the count restarts
-/// between options), and CLIP N clips without a push.
+/// plain MOVE N 16 or 32 still pushes the block ($10 frames against it, asm:PushBlock_State0Idle), and so do three
+/// MOVE N 8 since round 40 (24 frames held without a break: no frame of no buttons closes a MOVE any more; before,
+/// the count restarted between them), and CLIP N clips without a push.
 #[test]
 fn the_west_blocks_push_spot_is_in_its_clip_zone() {
     let Some(mut s) = session() else { return };
@@ -479,7 +485,7 @@ fn the_west_blocks_push_spot_is_in_its_clip_zone() {
         act(&mut s, "WAIT 32");
         let label = format!("{moves:?}");
         assert_eq!(skips, u32::from(clipped), "{label}: {}", describe(&s));
-        let pushed = !clipped && moves.len() == 1;
+        let pushed = !clipped;
         assert_eq!(!s.state().push_block_pending(), pushed, "{label}: {}", describe(&s));
         if clipped {
             assert_eq!((link(&s).0, y(&s)), (0x60, 0x8D), "{label}: {}", describe(&s));
@@ -673,7 +679,7 @@ fn a_move_never_clips_in_a_dungeon() {
 
 /// The way through $22 with button-free actions only: from the E door MOVE W into the corner of the east block, MOVE
 /// S 8 and MOVE W (Link turns on the next grid point and the lower-right block stops him on G = ($A0, $9D)), one
-/// CLIP N, MOVE W 32 onto the stairs: in cellar $7F 218 frames after the room's first frame, no damage
+/// CLIP N, MOVE W 32 onto the stairs: in cellar $7F 212 frames after the room's first frame, no damage
 /// (mechanics.md: 117 frames from the doorway to the stairs by controller input, before the stairs' transition).
 #[test]
 fn the_way_through_22_by_moves_and_one_clip() {
@@ -694,7 +700,9 @@ fn the_way_through_22_by_moves_and_one_clip() {
         }
     }
     assert_eq!(s.state().full_location(), MapLocation::new(1, 0x7F, true), "{}", describe(&s));
-    assert_eq!((frames, skips, hurt), (218, 1, 0.0));
+    // 218 before round 40: each of the 8 actions closed with a frame of no buttons; now the CLIP and the last MOVE
+    // (it ends in the stairs' transition) do.
+    assert_eq!((frames, skips, hurt), (212, 1, 0.0));
 }
 
 const CARDINAL: [Direction; 4] = [Direction::N, Direction::S, Direction::W, Direction::E];
@@ -849,7 +857,9 @@ fn the_way_through_4_50_by_one_block_clip() {
         assert_eq!(hurt, 0.0, "clips {clips}");
         frames.push(total);
     }
-    assert_eq!(frames, [424, 318]);
+    // [424, 318] before round 40 (each action closed with a frame of no buttons; now a CLIP and a MOVE into a
+    // transition do).
+    assert_eq!(frames, [411, 312]);
 }
 
 /// The skip is never offered in a dungeon doorway: every door entry state of levels 1-9, held into the room a frame

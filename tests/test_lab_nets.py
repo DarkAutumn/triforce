@@ -250,6 +250,8 @@ def test_a_served_batch_comes_back_in_one_copy_and_half_precision_only_on_the_gp
 def test_cuda_graphs_answer_as_the_eager_forward_and_fall_back_when_they_disagree(observations, monkeypatch, capsys):
     """A graphed answer is the eager forward's for every batch size (rows padded to the bucket), a replaced network
     drops its graphs, and a graph that disagrees with the eager forward turns the network eager for good."""
+    # A chain's server: no learner in this process (a lab training test before this one in the worker marks it one).
+    monkeypatch.setattr(serve_module, '_LEARNER', {'on': False, 'graphs': False})
     torch.manual_seed(5)
     networks = [nets.create('wide', native_spec(), hidden_dim=64, depth=2) for _ in range(2)]
     answered = []
@@ -292,7 +294,7 @@ def test_a_learner_process_serves_eagerly_beside_its_own_gpu_work(observations, 
     capture on the server thread and the learner's forwards failed each other, in every capture mode): a learner
     process (``serve.learner_process``) serves eagerly, and both threads finish."""
     import threading
-    monkeypatch.setitem(serve_module._LEARNER, 'on', False)
+    monkeypatch.setattr(serve_module, '_LEARNER', {'on': False, 'graphs': False})
     assert Server(device='cuda').graphs
     serve_module.learner_process()
     torch.manual_seed(7)
@@ -333,6 +335,179 @@ def test_a_learner_process_serves_eagerly_beside_its_own_gpu_work(observations, 
     assert not server.graphs and not errors and not server._graphs
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs need the GPU")
+def test_a_lab_trainer_captures_every_bucket_at_its_first_batch_then_replays_beside_its_learner(observations,
+                                                                                                monkeypatch):
+    """The lab trainer (``learner_process(graphs=True)``, round40.md "Where a teacher's time goes"): the network's
+    every batch bucket is captured at its first batch, while nothing else uses the GPU; later batches replay beside
+    the learner's own GPU work on another thread and answer as the eager forward does; a later rollout's
+    ``serve_copy`` copies the new weights into the same served copy (its graphs kept and reading them), and never
+    captures again.  ``TRIFORCE_SERVE_GRAPHS=0`` still serves eagerly."""
+    import threading
+    monkeypatch.setattr(serve_module, '_LEARNER', {'on': False, 'graphs': False})
+    serve_module.learner_process(graphs=True)
+    torch.manual_seed(11)
+    learner_net = nets.create('wide', native_spec(), hidden_dim=64, depth=2).to('cuda')
+    answered = []
+
+    class Queue:
+        logits_size = 11 * 13
+
+        @staticmethod
+        def answer(slots, logits, values, hit):
+            answered.append(logits.copy())
+
+        @staticmethod
+        def policy(index, weights):
+            return index
+
+    def ask(server, n):
+        obs = {k: v[:n] for k, v in observations.items()}
+        server.answer({'obs': obs, 'slot': np.arange(n), 'model': np.zeros(n, dtype=np.int64), 'job': np.arange(n),
+                       'step': np.zeros(n, dtype=np.int64), 'bootstrap': np.zeros(n, dtype=bool)})
+        return answered[-1]
+
+    server = Server(device='cuda')
+    assert server.graphs and server.capture_all and server.gather == serve_module.GRAPH_GATHER
+    server.queue = Queue()
+    server._start = lambda: None
+    server.serve_copy(learner_net, key='student')
+    served = server.models[0]
+    first = ask(server, 3)                       # the first rollout: every bucket captured now
+    assert {size for _, size in server._graphs} == set(serve_module.GRAPH_BUCKETS)
+    eager = Server(device='cuda', graphs=False)
+    eager.queue = Queue()
+    eager.models[0] = served
+    assert np.allclose(first, ask(eager, 3), atol=1e-5)
+    batch = {k: torch.as_tensor(v).to('cuda') for k, v in observations.items()}
+    stop, errors = threading.Event(), []
+
+    def learner():
+        try:
+            optimizer = torch.optim.Adam(learner_net.parameters(), lr=1e-2)
+            while not stop.is_set():
+                heads = learner_net.heads(batch)[0]
+                loss = heads.flat().pow(2).mean() + heads.value.pow(2).mean()
+                optimizer.zero_grad()
+                loss.backward()
+                optimizer.step()
+                torch.cuda.synchronize()
+        except Exception as error:     # pylint: disable=broad-exception-caught
+            errors.append(error)
+    thread = threading.Thread(target=learner)
+    thread.start()
+    try:
+        graphs = dict(server._graphs)
+        for n in (1, 2, 5, 8, 3):                # replays beside the learner: no capture, no failure
+            assert np.allclose(ask(server, n), ask(eager, n), atol=1e-5)
+    finally:
+        stop.set()
+        thread.join()
+    assert not errors and not server._eager and server._graphs == graphs
+    # The next rollout: the learner's new weights copied into the same served copy, its graphs kept and current.
+    with torch.no_grad():
+        for parameter in learner_net.parameters():
+            parameter.add_(0.05)
+    server.serve_copy(learner_net, key='student')
+    assert server.models[0] is served and server._graphs == graphs
+    assert all(torch.equal(a, b) for a, b in zip(served.state_dict().values(), learner_net.state_dict().values()))
+    assert not np.allclose(ask(server, 3), first, atol=1e-5) and np.allclose(ask(server, 3), ask(eager, 3), atol=1e-5)
+    monkeypatch.setenv('TRIFORCE_SERVE_GRAPHS', '0')
+    assert not Server(device='cuda').graphs and serve_module.serve_mode()['forward'] == 'eager'
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs need the GPU")
+def test_a_lab_trainers_server_stages_one_copy_a_batch_and_answers_no_hit_logits(observations, monkeypatch):
+    """The lab trainer's server (round40.md "Where a teacher's time goes", the second step): a batch's observation
+    arrays go to the GPU as one copy from a pinned buffer (``_Graph`` ``staged``), and it answers no hit logits (a
+    training never reads them); the logits and values are the eager forward's, staged or not, for every batch size.
+    A chain's server (no learner) answers the hit logits; ``TRIFORCE_SERVE_HITS=1`` keeps them in a training."""
+    monkeypatch.setattr(serve_module, '_LEARNER', {'on': False, 'graphs': False})
+    eager = Server(device='cuda', graphs=False)
+    serve_module.learner_process(graphs=True)
+    torch.manual_seed(13)
+    network = nets.create('wide', native_spec(), hidden_dim=64, depth=2).to('cuda').eval()
+
+    def server(**env):
+        for key, value in env.items():
+            monkeypatch.setenv(key, value)
+        made = Server(device='cuda')
+        for key in env:
+            monkeypatch.delenv(key)
+        return made
+    servers = {'staged': server(), 'unstaged': server(TRIFORCE_SERVE_STAGING='0'),
+               'hits': server(TRIFORCE_SERVE_HITS='1'), 'eager': eager}
+    assert servers['staged'].staged and not servers['staged'].hits
+    assert not servers['unstaged'].staged and servers['hits'].hits and eager.hits
+    answered = {}
+    for name, each in servers.items():
+        class Queue:            # pylint: disable=too-few-public-methods
+            logits_size = 11 * 13
+
+            @staticmethod
+            def answer(slots, logits, values, hit, name=name):
+                answered[name] = (logits.copy(), values.copy(), None if hit is None else hit.copy())
+        each.queue = Queue()
+        each.models[0] = network
+    total = observations['action_mask'].shape[0]
+    for n in sorted({1, 3, min(5, total), total}):
+        for _ in range(4):          # past the checked replays
+            obs = {k: v[:n] for k, v in observations.items()}
+            for each in servers.values():
+                each.answer({'obs': obs, 'slot': np.arange(n), 'model': np.zeros(n, dtype=np.int64),
+                             'job': np.arange(n), 'step': np.zeros(n, dtype=np.int64),
+                             'bootstrap': np.zeros(n, dtype=bool)})
+            for name in ('staged', 'unstaged', 'hits'):
+                assert np.allclose(answered[name][0], answered['eager'][0], atol=1e-5)
+                assert np.allclose(answered[name][1], answered['eager'][1], atol=1e-5)
+            assert answered['staged'][2] is None and answered['unstaged'][2] is None
+            assert answered['hits'][2].shape == answered['eager'][2].shape == (n, serve_module.JOINT)
+    assert all(each._graphs and not each._eager for name, each in servers.items() if name != 'eager')
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs need the GPU")
+def test_a_capture_that_runs_out_of_gpu_memory_serves_eagerly_and_the_run_goes_on(observations, monkeypatch,
+                                                                                   capsys):
+    """A training whose first capture cannot get its GPU memory (the restart's three trainings beside a suite, the
+    lead's question of Nov 25): the network is served eagerly from then on with one warning line, the answers are the
+    eager forward's, and the GPU stays usable (the capture ended)."""
+    monkeypatch.setattr(serve_module, '_LEARNER', {'on': False, 'graphs': False})
+    eager = Server(device='cuda', graphs=False)
+    serve_module.learner_process(graphs=True)
+    torch.manual_seed(17)
+    network = nets.create('wide', native_spec(), hidden_dim=64, depth=2).to('cuda').eval()
+    heads, calls = network.heads, []
+
+    def short_of_memory(obs, state=None):
+        calls.append(torch.cuda.is_current_stream_capturing())
+        if calls[-1]:
+            raise torch.OutOfMemoryError("CUDA out of memory (the test's)")
+        return heads(obs, state)
+    monkeypatch.setattr(network, 'heads', short_of_memory)
+    server = Server(device='cuda')
+    answered = {}
+    for name, each in (('server', server), ('eager', eager)):
+        class Queue:            # pylint: disable=too-few-public-methods
+            logits_size = 11 * 13
+
+            @staticmethod
+            def answer(slots, logits, values, hit, name=name):
+                answered[name] = logits.copy()
+        each.queue = Queue()
+        each.models[0] = network
+    for n in (3, 5, 1):
+        obs = {k: v[:n] for k, v in observations.items()}
+        for each in (server, eager):
+            each.answer({'obs': obs, 'slot': np.arange(n), 'model': np.zeros(n, dtype=np.int64), 'job': np.arange(n),
+                         'step': np.zeros(n, dtype=np.int64), 'bootstrap': np.zeros(n, dtype=bool)})
+        assert np.allclose(answered['server'], answered['eager'], atol=1e-5)
+    assert any(calls) and 0 in server._eager and not server._graphs
+    assert not torch.cuda.is_current_stream_capturing()
+    assert (torch.ones(4, device='cuda') * 2).sum().item() == 8.0
+    warnings = [line for line in capsys.readouterr().out.splitlines() if 'runs without CUDA graphs' in line]
+    assert len(warnings) == 1 and 'OutOfMemoryError' in warnings[0] and 'the run goes on' in warnings[0]
+
+
 def test_networks_served_from_temporaries_never_share_an_index():
     """``load_model(path)[0].to_native()`` in a loop (``runner.Policies``): each temporary dies at once, and a later
     network may reuse its id; each must keep its own index and weights (Nov 22: chains with several served
@@ -355,8 +530,177 @@ def test_networks_served_from_temporaries_never_share_an_index():
         server.serve_copy(learner)
         server.serve_copy(learner)                                  # a live network's rollouts reuse one index
         assert len(server.models) == 7 and server._keys == {id(learner): 6}
+        policies.clear()                                            # the chain ends: its networks are freed
+        gc.collect()
+        server._collect()
+        assert list(server.models) == [6] and sorted(server._free) == list(range(6))
     finally:
         server.close()
+
+
+def test_a_bench_loop_of_served_networks_stays_flat(states_dir, observations):
+    """``evaluate_specialist`` loads its checkpoint per bench entry and serves a copy (``to_native``): every copy
+    and its CUDA graphs were kept, and Stage52's job #2579 (a 768-wide hitnet) grew to 12 GB and died of CUDA OOM
+    after 5320 episodes. Once a network and its policies are gone its index is freed and reused: the served set
+    and the GPU memory stay flat, every load answers a recorded batch bit for bit as the first and plays the same
+    actions (a play's float sums move in the last digit with how the envs' rows fall into batches)."""
+    import gc
+    config = _native.SpecialistConfig.load('ow-start').replace(start_states=['start'], max_steps=30)
+    task = _native.EvalTask(config, [('start', seed) for seed in range(2)], states_dir=str(states_dir))
+    device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    server = Server(device=device, graphs=device == 'cuda')
+    torch.manual_seed(7)
+    saved = nets.create('wide', native_spec(), hidden_dim=64, depth=2).state_dict()
+    n = observations['action_mask'].shape[0]
+    batch = {'obs': observations, 'slot': np.arange(n), 'model': np.zeros(n, dtype=np.int64), 'job': np.arange(n),
+             'step': np.zeros(n, dtype=np.int64), 'bootstrap': np.zeros(n, dtype=bool)}
+    answers, plays, memory = [], [], []
+
+    @torch.no_grad()
+    def answer():
+        """The served network's answer to the recorded batch, as the server computes it (its graph when it has one;
+        no request is in flight: the server thread waits for one)."""
+        network = server.models[0]
+        out = server._graphed(0, network, batch, np.arange(n)) if server.graphs else None
+        if out is None:
+            heads, _ = network.heads({k: torch.from_numpy(v).to(server.device) for k, v in observations.items()})
+            out = serve_module._flat(heads, server.hits).cpu().numpy()
+        return out
+
+    try:
+        for _ in range(8):
+            network = nets.create('wide', native_spec(), hidden_dim=64, depth=2)
+            network.load_state_dict(saved)
+            policy = server.serve_copy(network)
+            assert policy.model == 0 and server.queue.leases(0) == 1
+            answers.append(answer())
+            records = _play(task, policy, 'argmax', parallel=2)
+            plays.append([(r['outcome'], [v['decisions']['actions'] for v in r['visits']]) for r in records])
+            del network, policy
+            gc.collect()
+            server._collect()
+            assert not server.models and not server._graphs and not server._states and not server._keys
+            assert server.queue.leases(0) == 0 and server._free == [0]
+            if device == 'cuda':
+                memory.append(torch.cuda.memory_allocated())
+        assert all(np.array_equal(a, answers[0], equal_nan=True) for a in answers)    # no hit head: NaN hit rows
+        assert len(plays[0]) == 2 and all(play == plays[0] for play in plays)
+        assert len(set(memory)) <= 1, memory
+    finally:
+        server.close()
+
+
+def test_a_collection_inside_a_collection_frees_each_index_once():
+    """Dropping a freed network may run a finalizer that collects again on the same thread (a dead network's
+    ``_forget``): each index is freed once, never twice into ``_free``, and two live networks never share one."""
+    import weakref
+    server = Server(device='cpu')
+    try:
+        for index in range(3):
+            dropped = torch.nn.Linear(1, 1)
+            weakref.finalize(dropped, server._collect)          # runs inside the collection that drops it
+            server.models[index] = dropped
+            del dropped
+        server._orphans, server._next = {0, 1, 2}, 3
+        server._collect()
+        assert sorted(server._free) == [0, 1, 2] and not server._orphans and not server.models
+        live = [nets.create('wide', native_spec(), hidden_dim=32, depth=1) for _ in range(4)]
+        indices = [server.serve_copy(network).model for network in live]
+        assert sorted(indices) == [0, 1, 2, 3] and not server._free
+    finally:
+        server.close()
+
+
+def test_a_freed_index_waits_for_every_policy_and_pool_that_holds_it(states_dir):
+    """A network whose key died stays served while an ``ExternalPolicy`` of it lives, and while a pool plays with
+    it after that policy is gone (the actor holds its own lease); a new network meanwhile gets another index."""
+    import gc
+    import threading
+    server = Server(device='cpu')
+    config = _native.SpecialistConfig.load('ow-start').replace(start_states=['start'], max_steps=20)
+    task = _native.EvalTask(config, [('start', seed) for seed in range(2)], states_dir=str(states_dir))
+    pool = _native.EnvPool(task, num_envs=2, threads=2, seed=1)
+    gate = threading.Event()
+    answer = server.answer
+    server.answer = lambda batch: (gate.wait(), answer(batch))
+    try:
+        network = nets.create('wide', native_spec(), hidden_dim=32, depth=1)
+        kept = server.serve_copy(network)
+        del network
+        gc.collect()
+        server._collect()
+        assert server._orphans == {0} and 0 in server.models          # the policy still holds it
+        assert server.serve_copy(other := nets.create('wide', native_spec(), hidden_dim=32, depth=1)).model == 1
+        pool.play([kept], act='argmax')                                # its first request waits at the gate
+        del kept
+        gc.collect()
+        server._collect()
+        assert server.queue.leases(0) == 1 and 0 in server.models     # the pool's actor holds it
+        gate.set()
+        records = []
+        while not pool.wait_idle(timeout=0.1):
+            records += [e['record'] for e in pool.poll_events() if e['type'] == 'eval']
+        records += [e['record'] for e in pool.poll_events() if e['type'] == 'eval']
+        assert len(records) == 2 and server.error is None
+        pool.close()
+        gc.collect()
+        server._collect()
+        assert server._free == [0] and 0 not in server.models and server.queue.leases(0) == 0
+        assert server.serve_copy(nets.create('wide', native_spec(), hidden_dim=32, depth=1)).model == 0
+        assert server._keys[id(other)] == 1
+    finally:
+        gate.set()
+        pool.close()
+        server.close()
+
+
+EXIT_WHILE_PLAYING = """
+import sys, time
+import torch
+from triforce import _native, nets
+from tests.networks import native_spec
+torch.set_num_threads(2)
+config = _native.SpecialistConfig.load('ow-start').replace(start_states=['start'], max_steps=400)
+task = _native.EvalTask(config, [('start', seed) for seed in range(64)], states_dir=sys.argv[1])
+pool = _native.EnvPool(task, num_envs=8, threads=8, seed=1)
+networks = [nets.create('wide', native_spec(), hidden_dim=1024, depth=4) for _ in range(3)]
+policies = [network.to_native() for network in networks]
+pool.play([policies[0]], act='argmax')
+time.sleep(1.0)
+print('exiting', flush=True)
+"""
+
+
+def test_a_process_ends_cleanly_while_its_served_networks_are_still_playing(states_dir):
+    """A chain's process ends with its pool and the server's thread busy (several served networks, eight envs on
+    a network slow enough on the CPU that the thread is nearly always inside torch): the exit code is 0. Before
+    ``serve._close_servers`` the interpreter ended the daemon thread inside torch's C++ and the process died with
+    "terminate called without an active exception" (gen18's chain job #2626, after its 100 runs; 7 exits of 10
+    here, and one hung), so a job that had done its work was marked failed."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    env = {**os.environ, 'CUDA_VISIBLE_DEVICES': ''}
+    for _ in range(3):
+        done = subprocess.run([sys.executable, '-c', EXIT_WHILE_PLAYING, str(states_dir)],
+                              cwd=Path(__file__).parents[1], env=env, capture_output=True, text=True, timeout=120,
+                              check=False)
+        assert done.returncode == 0 and 'exiting' in done.stdout, (done.returncode, done.stderr[-2000:])
+        assert 'terminate called' not in done.stderr
+
+
+def test_every_server_is_closed_and_its_thread_joined_at_exit(monkeypatch):
+    """``_close_servers`` (atexit): each live server's queue closed and its thread ended before the interpreter
+    finalizes."""
+    import weakref
+    monkeypatch.setattr(serve_module, '_SERVERS', weakref.WeakSet())   # this test's servers only
+    servers = [Server(device='cpu') for _ in range(2)]
+    for server in servers:
+        server.policy(nets.create('wide', native_spec(), hidden_dim=32, depth=1))
+    assert all(server._thread.is_alive() for server in servers)
+    serve_module._close_servers()
+    assert all(server.queue.closed and not server._thread.is_alive() for server in servers)
 
 
 def test_architectures_side_by_side_save_load_and_play(states_dir, tmp_path):

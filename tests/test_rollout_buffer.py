@@ -301,6 +301,58 @@ def test_linger_metrics_weighted_curriculum_and_entry_rooms():
     assert summary['linger/room/0:0x77:cave/max_steps'] == 20
 
 
+def test_room_metrics_count_hits_and_exits_by_start_room_and_entry():
+    """Round 40: a room's own hits a visit and exit rate in training's log, by the start room and the step's entry;
+    curriculum episodes are left out as every per-episode metric."""
+    metrics = RolloutMetrics()
+    for outcome, hits, entry in (('success', 0, 'N'), ('failure', 2, 'N'), ('success', 1, 'cave')):
+        metrics.add_episode({'outcome': outcome, 'hits': hits, 'entry': entry, 'linger_room': [3, 0x69, False]})
+    metrics.add_episode({'outcome': 'success', 'hits': 5, 'entry': 'N', 'linger_room': [3, 0x69, False],
+                         'curriculum': {'track': 't', 'index': 1, 'length': 10, 'point': 1}})
+    summary = metrics.summary()
+    assert summary['hits'] == 1.0
+    assert (summary['room/3:0x69/N/episodes'], summary['room/3:0x69/N/success_rate'],
+            summary['room/3:0x69/N/hits']) == (2, 0.5, 1.0)
+    assert (summary['room/3:0x69/cave/episodes'], summary['room/3:0x69/cave/hits']) == (1, 1.0)
+
+
+def test_room_metrics_split_seed_and_harvested_starts():
+    """Round 42: a room's episodes and exit rate by start, seed state or harvested one (``info['harvested']``), so its
+    curve reads apart from what the sampler drew; an info without the flag (an older env) adds neither."""
+    metrics = RolloutMetrics()
+    for outcome, harvested in (('success', False), ('success', False), ('failure', True), ('success', True),
+                               ('failure', True)):
+        metrics.add_episode({'outcome': outcome, 'entry': 'E', 'linger_room': [5, 0x64, False],
+                             'harvested': harvested})
+    metrics.add_episode({'outcome': 'success', 'entry': 'S', 'linger_room': [5, 0x76, False]})
+    summary = metrics.summary()
+    assert summary['room/5:0x64/E/episodes'] == 5
+    assert (summary['room/5:0x64/E/seed_episodes'], summary['room/5:0x64/E/seed_success_rate']) == (2, 1.0)
+    assert summary['room/5:0x64/E/harvested_episodes'] == 3
+    assert abs(summary['room/5:0x64/E/harvested_success_rate'] - 1 / 3) < 1e-12
+    assert summary['room/5:0x76/S/episodes'] == 1
+    assert not any(k.startswith('room/5:0x76/S/') and ('seed' in k or 'harvested' in k) for k in summary)
+
+
+def test_room_metrics_split_the_layouts_and_count_curriculum_starts():
+    """Round 45: a room's starts by the layout the reset rule served (``info['route_layout']``: the route's spawn cycle
+    or another reachable one; null, as a cave start, adds neither), and its curriculum starts counted apart (they stay
+    out of the room's ``episodes``)."""
+    metrics = RolloutMetrics()
+    for outcome, layout in (('success', True), ('failure', True), ('failure', False), ('failure', None)):
+        metrics.add_episode({'outcome': outcome, 'entry': 'N', 'linger_room': [3, 0x59, False], 'harvested': False,
+                             'route_layout': layout})
+    for outcome in ('success', 'success', 'failure'):
+        metrics.add_episode({'outcome': outcome, 'entry': 'N', 'linger_room': [3, 0x59, False],
+                             'curriculum': {'track': 't', 'index': 1, 'length': 10, 'point': 1}})
+    summary = metrics.summary()
+    assert (summary['room/3:0x59/N/episodes'], summary['room/3:0x59/N/seed_episodes']) == (4, 4)
+    assert (summary['room/3:0x59/N/route_episodes'], summary['room/3:0x59/N/route_success_rate']) == (2, 0.5)
+    assert (summary['room/3:0x59/N/other_episodes'], summary['room/3:0x59/N/other_success_rate']) == (1, 0.0)
+    assert summary['room/3:0x59/N/curriculum_episodes'] == 3
+    assert abs(summary['room/3:0x59/N/curriculum_success_rate'] - 2 / 3) < 1e-12
+
+
 def test_linger_metrics_keep_historical_absence_and_measured_zero_distinct():
     metrics = RolloutMetrics()
     old = {'outcome': 'success'}

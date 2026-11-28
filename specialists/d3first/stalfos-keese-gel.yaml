@@ -3,6 +3,7 @@
 # state_routes [d3first] and the run's own terms as its run.json and docs/experiments/round34.md ("Dungeon 3")
 # record them: harvested handoffs at 0.25, no chain_hp, no curriculum tracks. The lab reads this file for the key
 # f"{family}@d3first" (lab.collect.task_yaml).
+extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
 name: stalfos-keese-gel
 rooms:
 - (1, 0x73)
@@ -60,6 +61,7 @@ reward:
   heart_value:
     exit: true
     potential: 20
+  exposed_attack_penalty: 0.1             # the owner, Nov 26 (the walkers' eight, as the Goriya teacher's; round40.md)
 obs:
   objective: true
   target: true
@@ -72,9 +74,6 @@ ram_randomization:
   - 0
   - 8
   bombs_share: 0.5
-  help_count:
-  - 0
-  - 9
 items:
   bombs: required
 clips:
@@ -102,4 +101,3 @@ notes: 'Rooms whose enemies are Stalfos, Keese and Gels (was d1-melee): Dungeon 
   zero-shot 34-40 of 40.'
 state_routes:
 - d3first
-harvested_fraction: 0.25

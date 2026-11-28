@@ -15,7 +15,7 @@ from triforce.lab.collect import Family, MultiCollector, NeedSampler
 from triforce.metrics import RolloutMetrics
 from triforce.rollout_buffer import RolloutBuffer
 
-from .conftest import REPO_STATES_DIR, ROOT, require_state, start_task
+from .conftest import REPO_STATES_DIR, ROOT, require_state, lab_start_task as start_task
 from .networks import native_spec
 
 
@@ -79,8 +79,9 @@ def test_a_recurrent_network_trains_on_sequences_and_plays(states_dir, tmp_path)
         if mode == 'imitate':
             registry.save_checkpoint('ow-start', 'teach', nets.create('zelda', native_spec()), root=tmp_path)
             registry.promote('ow-start', 'teach', tmp_path)
+        # ow-start from the bare state ``start``: no state_routes, so --all-routes (round 40, lab.recipe.check_routes)
         run = train.main(['--name', f'mem-{mode}', '--run-id', 'g1', '--families', f'ow-start={start_task()}',
-                          '--parallel', '2',
+                          '--parallel', '2', '--all-routes',
                           '--steps-per-update', '64', '--device', 'cpu', '--models-dir', str(tmp_path), '--seed', '6',
                           '--iterations', '2', '--arch', 'gru', '--bptt', '8', '--mode', mode,
                           '--arch-config', '{"hidden_dim": 32, "core_dim": 16}', *extra])
@@ -108,7 +109,7 @@ def test_a_need_sampled_run_changes_and_logs_each_familys_rows(tmp_path):
     yaml = tmp_path / 'short.yaml'
     yaml.write_text(_native.SpecialistConfig.load(start_task()).replace(max_steps=8).to_json())
     run = train.main(['--name', 'need', '--run-id', 'n1', '--families', f'ow-start={start_task()}',
-                      f'ow-start@d3first={yaml}',
+                      f'ow-start@d3first={yaml}', '--all-routes',
                       '--parallel', '2', '--steps-per-update', '64', '--device', 'cpu', '--models-dir', str(tmp_path),
                       '--seed', '7', '--iterations', '3', '--arch', 'wide', '--sampling', 'need',
                       '--need-target', '1.0', '--arch-config', '{"hidden_dim": 16, "depth": 1}',
@@ -129,8 +130,8 @@ def test_harvested_starts_are_drawn_in_a_multi_family_run(states_dir, tmp_path):
     seed = require_state('0_5bw_0')
     harvested = tmp_path / 'harvested'
     harvested.mkdir()
-    for i in range(2):
-        shutil.copy(seed, harvested / f'd3first_0_5bw_h{i}_0.state')
+    for i in range(2):     # round 42: a d2first state named as d3first's harvest would be refused (no d3first step)
+        shutil.copy(seed, harvested / f'0_5bw_h{i}_0.state')
     states = tmp_path / 'states'
     states.mkdir()
     shutil.copy(seed, states / '0_5bw_0.state')

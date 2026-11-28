@@ -6,6 +6,8 @@
                                            [--episodes-per-state N] [--seed S] [--clips on|off|both]
                                            [--output-dir DIR]]
                              [--chain '[ENTRY:] EVAL-CHAIN ARGS' ...] [--evaluate '[ENTRY:] EVALUATE ARGS' ...]
+                             [--teacher GROUP=FAMILY/RUN[@itN|@latest] ... [--base TEAM] [--dungeons dN,...]
+                                           [--scopes SCOPE,...] [--runs N] [--no-report] [--plan]]
                              [--parallel CORES] [--eval-parallel 4] [--jobs 1] [--redo]
                              [--logs-dir DIR] [--models-dir DIR]
 
@@ -29,6 +31,18 @@ A batch is a named list of evaluations, in command-line order:
   clip family; the headline then adds ``eval_clips_on_success_rate`` / ``eval_clips_off_success_rate``).
   ``--output-dir DIR`` writes each result to ``DIR/<specialist>-<act>[-clips<mode>].json`` instead of the run dir (a
   models directory that must stay untouched).
+- ``--teacher GROUP=FAMILY/RUN`` (round 40, ``triforce.judge``): a teacher of the generation judged in chains: the
+  team ``--base`` (default the team of record) with the run in every slot of the group's families
+  (``BASE+@GROUP=FAMILY/RUN``, ``store.group_slots``), one chain of ``--runs`` per scope a family of the group plays
+  (``judge.teacher_plan``: each dungeon from the previous triforce and from its entrance, stopped at the dungeon's
+  exit), written as ``<chains-dir>/<NAME>-<file>.jsonl``, then the report of the tag NAME and ``judge compare NAME``
+  against round 40's baseline (``<NAME>-judge.md``).  ``--dungeons d4,d5`` judges only those dungeons' scopes,
+  ``--scopes to-d3`` only those scopes; ``--no-report`` leaves out the report and the comparison (one chain a job,
+  ``triforce judge checkpoints`` collects them).  ``FAMILY/RUN@it228`` (``@latest``: the newest completely written)
+  plays the run's numbered checkpoint as its own sealed run ``FAMILY/RUN-it000228`` (``store.checkpoint_run``, made
+  when missing at the job's turn; the run itself is only read, so it may still be training).
+  ``--plan`` prints the scopes, which sealed run each checkpoint is (or would be), the team spec and the commands, and
+  runs nothing.
 
 Each evaluation runs as its own process (``python -m triforce.cli eval-chain`` / ``python -m triforce.evaluate``
 with ``--events <batch folder>/<entry>.jsonl``), its console output in ``<entry>.log`` (or the chain segment's own
@@ -589,6 +603,30 @@ def report_entry(tag: str, segments: list[str], chains_dir: Path, options: Optio
                  builder=build)
 
 
+def teacher_entries(tag: str, judged: list, options: Options, *, runs: int, route: str, chains_dir: Path,
+                    report: bool = True) -> list[Entry]:
+    """A teacher's judgement (``triforce.judge``): one chain per judged scope (``judge.Judged``: its file's start, to
+    its cut), written as ``<chains_dir>/<tag>-<file>.jsonl``, then (``report``) the report of a tag
+    (``report_entry``) and the comparison with the baseline (``judge compare``: ``<tag>-judge.md`` / ``.json``)."""
+    entries, files = [], []
+    for item in judged:
+        if item.scope.file in files:
+            continue
+        files.append(item.scope.file)
+        entries.append(chain_entry(item.scope.file, item.chain_args(runs, route), options,
+                                   output=chains_dir / f"{tag}-{item.scope.file}.jsonl",
+                                   log=chains_dir / f"{tag}-{item.scope.file}.log"))
+    if not report:
+        return entries
+    entries.append(report_entry(tag, files, chains_dir, options, route_segments(route)))
+    markdown, numbers = chains_dir / f"{tag}-judge.md", chains_dir / f"{tag}-judge.json"
+    command = [sys.executable, '-m', 'triforce.judge', 'compare', tag, '--chains-dir', str(chains_dir), '--route',
+               route, '--output', str(numbers), '--markdown', str(markdown)]
+    entries.append(Entry('compare', 'report', [command], parallel=1, cwd=ROOT, events=False, output=markdown,
+                         fields={'tag': tag}, complete=lambda _events: {}))
+    return entries
+
+
 def family_names(families: str, run_id: Optional[str], models_dir: Optional[str]) -> list[str]:
     """``all``: every specialist with a promoted run (or ``run_id``), in route order; else the listed names."""
     # pylint: disable=import-outside-toplevel
@@ -927,7 +965,116 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--team', default=None,
                         help="the store's team every entry plays (NAME, current, NAME+SLOT=RUN...); chain outputs "
                              "default to the job's folder of the store and every chain is filed by the job")
+    teacher = parser.add_argument_group('--teacher (triforce.judge)')
+    teacher.add_argument('--teacher', action='append', default=[], metavar='GROUP=FAMILY/RUN[@itN|@latest]',
+                         help="judge a teacher: --base with the run in every slot of the group's families, chained "
+                              "(--runs each) on every scope its families play, from the previous triforce and from "
+                              "the entrance, then the report and the comparison with the baseline (repeatable); "
+                              "@itN / @latest: the run's numbered checkpoint as its own sealed run FAMILY/RUN-itNNNNNN "
+                              "(store.checkpoint_run: made when missing, the run itself only read)")
+    teacher.add_argument('--base', default=None, help="the team the teacher joins (default: current)")
+    teacher.add_argument('--with', dest='with_', action='append', default=[], metavar='GROUP=FAMILY/RUN[@itN|@latest]',
+                         help="another group's run in its slots too, not judged (repeatable): a teacher judged beside "
+                              "the walkers' best checkpoint")
+    teacher.add_argument('--dungeons', default=None, metavar='dN,...',
+                         help="judge only these dungeons' scopes (default every one the group plays in)")
+    teacher.add_argument('--scopes', default=None, metavar='SCOPE,...',
+                         help="judge only these scopes (the plan's 'scope' column: to-d3, d3, ...); with "
+                              "--no-report, one chain a job")
+    teacher.add_argument('--plan', action='store_true',
+                         help="print the scopes, the team spec and the chain commands; run nothing")
     return parser
+
+
+def resolve_checkpoints(teachers: list[str], make: bool) -> tuple[list[str], list[dict]]:
+    """``GROUP=FAMILY/RUN@itN`` (or ``@latest``) items as ``GROUP=FAMILY/RUN-it<NNNNNN>`` (``store.checkpoint_run``:
+    made when ``make`` and missing), the others as given; returns (the items, each checkpoint's record with
+    ``group`` and ``given``)."""
+    from . import paths, store  # pylint: disable=import-outside-toplevel
+    items, resolved = [], []
+    for item in teachers:
+        group, sep, run = item.partition('=')
+        text, iteration = store.split_checkpoint(run) if sep else (run, None)
+        if iteration is not None:
+            try:
+                found = store.checkpoint_run(store.parse_run(text), iteration, make=make)
+            except (store.StoreError, paths.MissingError) as error:
+                raise BatchError(f"--teacher {item}: {error}") from None
+            resolved.append({'group': group, 'given': run, **found})
+            item = f"{group}={found['run']}"
+        items.append(item)
+    return items, resolved
+
+
+def checkpoint_text(record: dict) -> str:
+    """One line for a teacher played from a numbered checkpoint (``resolve_checkpoints``' record)."""
+    steps = f", {record['steps']:,} steps" if record.get('steps') is not None else ''
+    state = ('exists' if record['exists'] else 'made now' if record['made'] else
+             f"would be made: {record['weights']} from the {record['parent_status']} run")
+    return (f"teacher {record['group']}: {record['given']} is {record['run']} (iteration {record['iteration']} of "
+            f"{record['parent']}{steps}; sha1 {record['checkpoint_sha1'][:12]}; {state})")
+
+
+def prepare_teacher(args):
+    """``--teacher``: sets ``args.team`` (``BASE+@GROUP=FAMILY/RUN...``, ``--with``'s groups after the teacher's),
+    ``args.judged`` (``judge.teacher_plan``, the teacher's groups alone), ``args.teacher_route`` and
+    ``args.checkpoints`` (a run named by a numbered checkpoint: its sealed run, made here unless only planned:
+    ``--plan`` or the queue's dry call); BatchError for a wrong one."""
+    from . import jobs, judge  # pylint: disable=import-outside-toplevel
+    args.judged, args.checkpoints = None, []
+    if not args.teacher:
+        if args.base or args.plan or args.dungeons or args.scopes or args.with_:
+            raise BatchError("--base, --dungeons, --scopes, --with and --plan go with --teacher")
+        return
+    if args.team:
+        raise BatchError("--teacher plays --base with the teacher in its slots: give --base, not --team")
+    try:
+        route, groups = judge.teacher_families(args.teacher)
+        if args.with_:
+            with_route, with_groups = judge.teacher_families(args.with_)
+            if with_route != route or set(with_groups) & set(groups):
+                raise ValueError(f"--with {' '.join(args.with_)}: other groups of {route} than the teachers' "
+                                 f"({', '.join(groups)})")
+    except ValueError as error:
+        raise BatchError(str(error)) from None
+    args.judged = judge.teacher_plan(sorted({family for families in groups.values() for family in families}), route)
+    try:
+        args.judged = judge.select_scopes(args.judged, args.dungeons, args.scopes)
+    except ValueError as error:
+        raise BatchError(str(error)) from None
+    if not args.judged:
+        raise BatchError(f"--teacher: no family of {', '.join(groups)} plays a step of {route}")
+    make = not args.plan and not os.environ.get(jobs.JOB_ESTIMATE_ENV)
+    args.teacher, args.checkpoints = resolve_checkpoints(args.teacher, make=make)
+    args.with_, more = resolve_checkpoints(args.with_, make=make)
+    args.checkpoints += more
+    args.team = judge.teacher_spec(args.base or 'current', args.teacher + args.with_)
+    args.teacher_route = route
+
+
+def _pending(args) -> bool:
+    """A teacher's checkpoint run is not made yet (``--plan``, the queue's dry call): its team cannot resolve."""
+    return any(not record['exists'] and not record['made'] for record in getattr(args, 'checkpoints', None) or [])
+
+
+def print_plan(args, entries: list[Entry], tell: Callable[[str], None] = print):
+    """``--plan``: the scopes, each teacher played from a numbered checkpoint (its sealed run, existing or to be
+    made), the team spec (its slots changed) and each entry's commands."""
+    from . import judge, store  # pylint: disable=import-outside-toplevel
+    tell(f"# {args.name}: {', '.join(args.teacher)} on {args.teacher_route}, {args.runs} runs a chain\n")
+    tell('\n'.join(judge.plan_text(args.judged)) + '\n')
+    for record in args.checkpoints:
+        tell(checkpoint_text(record))
+    tell(f"team: {args.team}")
+    if _pending(args):
+        changed = sorted({key for item in args.teacher + args.with_
+                          for key in store.group_slots(item.partition('=')[0])})
+    else:
+        changed = sorted(store.effective_team(args.team)['overrides'])
+    tell(f"  {len(changed)} slots changed: {', '.join(changed)}\n")
+    for entry in entries:
+        for command in entry.commands:
+            tell(f"{entry.name}: TRIFORCE_TEAM={shlex.quote(args.team)} {shlex.join(str(c) for c in command)}")
 
 
 def build_entries(args, team: Optional[str] = None, output_root: Optional[Path] = None) -> list[Entry]:
@@ -938,6 +1085,10 @@ def build_entries(args, team: Optional[str] = None, output_root: Optional[Path] 
     from .room_stats import CHAINS_DIR
     options = Options(args.name, args.parallel, args.eval_parallel, args.models_dir, args.redo, team, output_root)
     entries = []
+    if getattr(args, 'judged', None):
+        entries += teacher_entries(args.name, args.judged, options, runs=args.runs, route=args.teacher_route,
+                                   chains_dir=Path(args.chains_dir or CHAINS_DIR).resolve(),
+                                   report=not args.no_report)
     for kind, value in getattr(args, 'entries', None) or []:
         if kind == 'chain':
             entries.append(chain_entry(*split_entry(value), options))
@@ -962,7 +1113,7 @@ def build_entries(args, team: Optional[str] = None, output_root: Optional[Path] 
                                         episodes_per_state=args.episodes_per_state, seed=args.seed, clips=args.clips,
                                         output_dir=output_dir)
     if not entries:
-        raise BatchError("nothing to run: give --chains, --families, --chain or --evaluate")
+        raise BatchError("nothing to run: give --chains, --families, --chain, --evaluate or --teacher")
     return entries
 
 
@@ -975,7 +1126,14 @@ def main(argv=None) -> int:
         return 2
     try:
         from . import registry, store  # pylint: disable=import-outside-toplevel
-        registry.use_team(args.team, args.models_dir)
+        prepare_teacher(args)
+        if args.plan:
+            print_plan(args, build_entries(args))
+            return 0
+        for record in args.checkpoints:
+            print(checkpoint_text(record), flush=True)
+        if not _pending(args):      # pending only in the queue's dry call, which ends in announce
+            registry.use_team(args.team, args.models_dir)
         entries = build_entries(args)
         announce('batch', batch_work(entries), args.name)
         team = registry.team_in_use(args.models_dir)
@@ -984,7 +1142,7 @@ def main(argv=None) -> int:
         return run_batch(args.name, entries, logs_dir=args.logs_dir, cores=args.parallel, jobs=args.jobs,
                          nice=os.nice(0), command=[sys.executable, '-m', 'triforce.eval_batch', *argv],
                          extra={'models_dir': args.models_dir, **({'team': team['name']} if team else {})})
-    except BatchError as error:
+    except (BatchError, store.StoreError) as error:
         print(f"triforce eval-batch: error: {error}", file=sys.stderr)
         return 2
 

@@ -107,23 +107,64 @@ def pytest_configure(config):  # pylint: disable=unused-argument
     # The shared store (``triforce.paths.shared_root``): a session root, never written in the machine's
     # (``~/triforce-shared``); a test that wants a store makes one under its tmp_path.  The ROM is found first, by
     # the rule the tools use, and pinned (``$TRIFORCE_ROM``) so the tests read the same one.  The machine store's
-    # current data snapshots are linked into the session root (read-only, as current there too): a checkout made
-    # after the store has no harvested/trajectories folders of its own and reads them by the same rule
-    # (``paths.data_dir``), so the suites play the same states with the old links or without them.
+    # current data snapshots, and the ones this checkout pins (``triforce/data_pins.yaml``), are linked into the
+    # session root (read-only, current there too): a checkout made after the store has no harvested/trajectories
+    # folders of its own and reads them by the same rule (``paths.data_dir``), so the suites play the same states
+    # with the old links or without them.
     from triforce import paths  # pylint: disable=import-outside-toplevel
     if not os.environ.get('TRIFORCE_ROM'):
         found = [path for path in paths.rom_candidates() if path.is_file()]
         if found:
             os.environ['TRIFORCE_ROM'] = str(found[0])
+    # The team the tests play when one is named (``$TRIFORCE_TEAM``: ``triforce job test`` names the store's current
+    # one, ``job.test_steps``): a read-only view of it in the machine's store (``store.write_view``), given as
+    # ``$TRIFORCE_MODELS_DIR`` like the models folder it replaces, so a test that names its own folder still wins;
+    # ``$TRIFORCE_TEAM`` itself is unset.  A plain ``pytest`` names none: a test that needs a team makes its own.
+    spec = os.environ.pop('TRIFORCE_TEAM', '').strip()
+    if spec:
+        from triforce import store  # pylint: disable=import-outside-toplevel
+        _session['team'] = Path(tempfile.mkdtemp(prefix='triforce-test-team-'))
+        try:
+            store.write_view(store.effective_team(spec), _session['team'] / 'models')
+        except (store.StoreError, paths.MissingError) as error:
+            raise pytest.UsageError(f"$TRIFORCE_TEAM {spec}: {error}") from error
+        os.environ['TRIFORCE_MODELS_DIR'] = str(_session['team'] / 'models')
     _session['shared'] = tempfile.mkdtemp(prefix='triforce-shared-')
+    pinned = paths.pins()       # this checkout's pins (triforce/data_pins.yaml): linked beside the current ones
     for kind in paths.DATA_KINDS:
         name = paths.current_name(kind)
-        if name and (paths.data_root(kind) / name).is_dir():
-            linked = Path(_session['shared']) / 'data' / kind
-            linked.mkdir(parents=True)
-            (linked / name).symlink_to(paths.data_root(kind) / name)
+        linked = Path(_session['shared']) / 'data' / kind
+        for snapshot in {name, pinned.get(kind)} - {None}:
+            if (paths.data_root(kind) / snapshot).is_dir():
+                linked.mkdir(parents=True, exist_ok=True)
+                (linked / snapshot).symlink_to(paths.data_root(kind) / snapshot)
+        if name and (linked / name).exists():
             (linked / paths.CURRENT).write_text(f'{name}\n', encoding='utf-8')
     os.environ['TRIFORCE_SHARED'] = _session['shared']
+    if not _controller(config):
+        _pin_code()
+
+
+def _pin_code():
+    """What a manifest and a record say of the code (``manifest.code``: commit, describe, the tracked files that
+    differ from HEAD, the module's stamp; ``provenance.code_version``) is read once a worker and served from then on.
+    Read live, a test that records two runs and compares them depended on nobody editing the checkout in between:
+    the lead's edit of tests/test_job_queue.py in r40-int at 14:03:53 (Nov 27) landed inside the 11 seconds of
+    test_lab_recipe's runs (19:03:44-19:03:55 UTC), a later run saw ``code.dirty`` and ``-dirty``, and
+    ``--same-recipe-as`` refused it (job #2587).  A suite tests the code as it was when its worker started; the live
+    reading stays the tools' own (child processes the tests start still read it)."""
+    import copy  # pylint: disable=import-outside-toplevel
+    import sys  # pylint: disable=import-outside-toplevel
+    from triforce import manifest, provenance  # pylint: disable=import-outside-toplevel
+    code, version = manifest.code(), provenance.code_version()
+    originals = {'code': manifest.code, 'code_version': provenance.code_version}
+    pinned = {'code': lambda: copy.deepcopy(code), 'code_version': lambda: version}
+    # Modules that imported the function by name before this (``from .provenance import code_version``) are pointed
+    # at the pinned one too.
+    for module in [m for name, m in sys.modules.items() if name == 'triforce' or name.startswith('triforce.')]:
+        for name, original in originals.items():
+            if getattr(module, name, None) is original:
+                setattr(module, name, pinned[name])
 
 
 def _report_suite(force: bool = False):
@@ -193,9 +234,12 @@ def pytest_sessionstart(session):
     game.save_state_file(str(_session['states_dir'] / 'start.state'))
     task = load_specialist('ow-start').replace(start_states=['start'])
     (_session['states_dir'] / START_TASK).write_text(task.to_json(), encoding='utf-8')
+    lab_task = task.replace(clips={'enabled': True, 'off_share': 0})
+    (_session['states_dir'] / LAB_START_TASK).write_text(lab_task.to_json(), encoding='utf-8')
 
 
 START_TASK = 'ow-start-from-start.yaml'
+LAB_START_TASK = 'ow-start-from-start-clips-on.yaml'
 
 
 def start_task() -> str:
@@ -206,8 +250,14 @@ def start_task() -> str:
     return str(_session['states_dir'] / START_TASK)
 
 
+def lab_start_task() -> str:
+    """``start_task`` with the clips switch on in every episode: the lab trainer refuses a task that plays some with
+    CLIP masked unless told (``lab.recipe.check_clips_off``; the owner, Nov 24)."""
+    return str(_session['states_dir'] / LAB_START_TASK)
+
+
 def pytest_unconfigure(config):  # pylint: disable=unused-argument
-    """Restores ``TRIFORCE_STATES_DIR`` and removes the session states dir and queue dir."""
+    """Restores ``TRIFORCE_STATES_DIR`` and removes the session states dir, queue dir, store and team view."""
     if 'states_dir' not in _session:
         return
     if _session['old_env'] is None:
@@ -217,6 +267,11 @@ def pytest_unconfigure(config):  # pylint: disable=unused-argument
     shutil.rmtree(_session.pop('states_dir'), ignore_errors=True)
     shutil.rmtree(_session.pop('queue_dir'), ignore_errors=True)
     shutil.rmtree(_session.pop('shared'), ignore_errors=True)
+    if 'team' in _session:
+        from triforce import store  # pylint: disable=import-outside-toplevel
+        team = _session.pop('team')
+        store.make_writable(team)
+        shutil.rmtree(team, ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)
@@ -226,6 +281,17 @@ def logs_dir(tmp_path, monkeypatch):
     path = tmp_path / 'logs'
     monkeypatch.setenv(LOGS_DIR_ENV, str(path))
     return path
+
+
+@pytest.fixture(autouse=True)
+def serve_state(monkeypatch):
+    """Each test starts as a fresh process would for served networks: not a learner, no default server yet.  A lab
+    training run in a test marks the worker's process a learner with graphs (``serve.learner_process``) and leaves
+    its default server behind; without this a later chain or server test in the same worker would serve as a
+    trainer does (no hit logits in its answers)."""
+    from triforce.nets import serve  # pylint: disable=import-outside-toplevel
+    monkeypatch.setattr(serve, '_LEARNER', {'on': False, 'graphs': False})
+    monkeypatch.setattr(serve, '_DEFAULT', None)
 
 
 TEST_TIMEOUT_ENV = 'TRIFORCE_TEST_TIMEOUT'

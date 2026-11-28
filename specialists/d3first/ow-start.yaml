@@ -5,6 +5,7 @@
 # fresh (no warm start) on d3first's ow-start rooms: 0x77 (the start: N, W, into the cave; the cave: the sword, S;
 # out of the cave: W), 0x0f and 0x2f (their caves, as the family's yaml). The lab reads this file for the key
 # f"{family}@d3first" (lab.collect.task_yaml).
+extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
 name: ow-start
 rooms: ['(0, 0x77)', '(0, 0x77, cave)', '(0, 0x2f)', '(0, 0x2f, cave)', '(0, 0x0f)', '(0, 0x0f, cave)']
 start_states: ['start', '0_77*_[0-9]', '0_2f*_[0-9]', '0_0f*_[0-9]']
@@ -13,20 +14,11 @@ success: [exit-correct]
 reward_profile: default
 reward: {pbrs: true}
 obs: {objective: true, target: true}
-ram_randomization: {hp: [0.15, max], full_hp: 0.5, bombs: [0, 8], bombs_share: 0.5, help_count: [0, 9]}
+ram_randomization: {hp: [0.15, max], full_hp: 0.5, bombs: [0, 8], bombs_share: 0.5}
 items: {bombs: tenth}
-clips: true
+clips: {enabled: true, off_share: 0}     # 2.0.1.0 trains clips on only (the owner, Nov 18 and Nov 24)
 curriculum:
-  enabled: true
-  untracked:                              # round 40: the seed states that train without a track (triforce.inputs)
-  - d3first_0_0fc_[0-9]
-  - d3first_0_0fcave_[0-9]
-  - d3first_0_0fs_[0-9]
-  - d3first_0_2fc_[0-9]
-  - d3first_0_2fcave_[0-9]
-  - d3first_0_2fs_[0-9]
-  - d3first_0_77c_[0-9]
-  - d3first_0_77cave_[0-9]
+  enabled: true                           # round 45: every walked door tracked (Tracks45)
 one_room: true
 max_steps: 600
 warm_start: null

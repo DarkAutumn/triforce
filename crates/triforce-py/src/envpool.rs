@@ -22,8 +22,8 @@ use crate::policy::{PyPolicy, parse_act_mode};
 use policy::ActMode;
 use pool::rollout::{EnvRollout, Play, Record, TryOthers};
 use pool::zelda::{
-    ChainRunEnv, ClipsSwitch, EvalEnv, EvalJob, ExternalQueue, GumbelSearch, HybridActor, Net, PolicyActor, RgbFn,
-    SearchConfig, TaskEnv, TrainEnv, ZeldaAction,
+    ChainRunEnv, ClipsSwitch, EvalEnv, EvalJob, ExternalQueue, GumbelSearch, HybridActor, ModelLease, Net, PolicyActor,
+    RgbFn, SearchConfig, TaskEnv, TrainEnv, ZeldaAction,
     ZeldaEvent,
 };
 use pool::{Column, Dtype, EnvInit, Jobs, Pool, PoolOptions};
@@ -164,11 +164,12 @@ fn check_seeds(seeds: impl IntoIterator<Item = u64>) -> PyResult<()> {
 /// `harvest_every_room` every correct room entry does, also one from a room of the same family.
 ///
 /// A run starts from the game start state, or from one of: `start_from` (a state name or path); `power_on`
-/// (`{'name': 'LINK', 'delay': None, 'max_delay': 32766}`: console power on, the name registered after `delay`
-/// idle frames on the file-select screen, None = drawn per run seed from `0..=max_delay`; no memory is
-/// written); `checkpoint` (`{'state': bytes, 'step': int, 'granted': [bombs, keys, rupees], 'route_granted':
-/// [bombs, keys, rupees], 'randomize_rng': False}`: a state another run reached, as is (Link holds `granted` of a
-/// room's grant and `route_granted` of a route step's, `zelda::cheats`), or with `randomize_rng` a natural RNG state
+/// (`{'name': 'LINK', 'delay': None}`: console power on, the name registered after `delay` idle frames on the
+/// file-select screen, None = the run seed's frame rule, `zelda::power_on::run_delay`: seed 0 waits 0 frames,
+/// seed 1 4, seed 2 8, ...; no memory is written); `checkpoint` (`{'state': bytes, 'step': int, 'granted':
+/// [bombs, keys, rupees], 'route_granted': [bombs, keys, rupees], 'randomize_rng': False}`: a state another run
+/// reached, as is (Link holds `granted` of a room's grant and `route_granted` of a route step's,
+/// `zelda::cheats`), or with `randomize_rng` a natural RNG state
 /// drawn per run seed, so that runs acting by argmax differ; an entry of `Replay.states()` is one). It ends at the route's
 /// end, or on entering `stop_at` (a room) or route step `stop_step`'s room (on the route). `clips` / `clips_off_from`:
 /// the run-time clips switch every run starts with and where it turns off (round 22); `EnvPool.set_clips_allowed`
@@ -197,18 +198,17 @@ fn config_err(message: impl Into<String>) -> PyErr {
 
 /// `route` with a `power_on` dict's start.
 fn with_power_on(route: Route, options: &Bound<'_, PyDict>) -> PyResult<Route> {
-    let (mut name, mut delay, mut max_delay) = (zelda::power_on::DEFAULT_NAME.to_owned(), None, zelda::power_on::MAX_DELAY);
+    let (mut name, mut delay) = (zelda::power_on::DEFAULT_NAME.to_owned(), None);
     for (key, value) in options.iter() {
         let key: String = key.extract()?;
         let bad = |want: &str| config_err(format!("power_on[{key:?}] must be {want}, not {value:?}"));
         match key.as_str() {
             "name" => name = value.extract().map_err(|_| bad("a name"))?,
             "delay" => delay = value.extract().map_err(|_| bad("a frame count or None"))?,
-            "max_delay" => max_delay = value.extract().map_err(|_| bad("a frame count"))?,
-            _ => return Err(config_err(format!("unknown power_on key {key:?} (name, delay, max_delay)"))),
+            _ => return Err(config_err(format!("unknown power_on key {key:?} (name, delay)"))),
         }
     }
-    route.with_power_on(&name, delay, max_delay).map_err(config_err)
+    route.with_power_on(&name, delay).map_err(config_err)
 }
 
 /// `route` continued from a `checkpoint` dict's state.
@@ -477,11 +477,9 @@ fn build(py: Python<'_>, task: &Bound<'_, PyAny>, opts: PoolOptions) -> PyResult
         let policies: Vec<Arc<str>> = t.names.iter().map(|n| Arc::from(n.as_str())).collect();
         let route_parts: std::collections::HashSet<String> =
             t.names.iter().filter(|n| zelda::game_map::split_policy(n).1.is_some()).cloned().collect();
-        let configs: HashMap<String, Arc<SpecialistConfig>> = t
-            .configs
-            .iter()
-            .map(|c| (c.name.clone(), c.clone()))
-            .collect();
+        // Each policy key's own config (round 40: a slot's config follows the network in it).
+        let configs: HashMap<String, Arc<SpecialistConfig>> =
+            t.names.iter().cloned().zip(t.configs.iter().cloned()).collect();
         let switch = ClipsSwitch::default();
         let make = |init: EnvInit| {
             let mut env = ChainRunEnv::new(
@@ -1260,13 +1258,13 @@ impl PyEnvPool {
         let (nets, external) = split_policies(&policies)?;
         // Training samples from the unmodified policy (PPO needs it); act modes are for plays.
         let mode = if deterministic { ActMode::ARGMAX } else { ActMode::SAMPLE };
-        if let Some((queue, which)) = external {
+        if let Some((queue, which, leases)) = external {
             if search.is_some() {
                 return Err(PyValueError::new_err("search needs Rust networks (an ExternalPolicy has no search)"));
             }
             let native = PolicyActor::new(&LAYOUT, nets.clone(), vec![mode; nets.len()]).map_err(PyValueError::new_err)?;
             let modes = vec![mode; which.len()];
-            let actor = Arc::new(HybridActor::new(native, queue, which, modes).map_err(PyValueError::new_err)?);
+            let actor = Arc::new(HybridActor::new(native, queue, which, modes, leases).map_err(PyValueError::new_err)?);
             let mut buffers = RolloutOut::borrow(out, self.pool.num_envs(), steps, None, tried_k)?;
             let rollouts = interruptible(
                 py,
@@ -1365,7 +1363,7 @@ impl PyEnvPool {
                 }
             },
         };
-        if let Some((queue, which)) = external {
+        if let Some((queue, which, leases)) = external {
             if replay.is_some() {
                 return Err(PyValueError::new_err(
                     "replays need Rust networks (an ExternalPolicy can't score a recorded action)",
@@ -1381,7 +1379,7 @@ impl PyEnvPool {
                 .map_err(PyValueError::new_err)?
                 .with_acting(true)
                 .with_distributions(true);
-            let actor = HybridActor::new(native, queue, which, modes).map_err(PyValueError::new_err)?;
+            let actor = HybridActor::new(native, queue, which, modes, leases).map_err(PyValueError::new_err)?;
             return py.detach(|| self.pool.play(Arc::new(actor), record)).map_err(pool_err);
         }
         let actor = match replay {
@@ -1581,13 +1579,15 @@ impl PyEnvPool {
 }
 
 /// The Rust networks of `policies` (each a `_native.Policy` or `_native.ExternalPolicy`) and, when some are
-/// external, their queue and which network acts for each policy index (one queue per call).
+/// external, their queue, which network acts for each policy index (one queue per call) and the external ones'
+/// leases (the actor holds them: its networks stay served while it lives).
 #[allow(clippy::type_complexity)]
 fn split_policies(
     policies: &[Bound<'_, PyAny>],
-) -> PyResult<(Vec<Arc<policy::Policy>>, Option<(Arc<ExternalQueue>, Vec<Net>)>)> {
+) -> PyResult<(Vec<Arc<policy::Policy>>, Option<(Arc<ExternalQueue>, Vec<Net>, Vec<Arc<ModelLease>>)>)> {
     let mut native = Vec::new();
     let mut which = Vec::new();
+    let mut leases = Vec::new();
     let mut queue: Option<Arc<ExternalQueue>> = None;
     for p in policies {
         if let Ok(p) = p.cast::<PyPolicy>() {
@@ -1600,12 +1600,13 @@ fn split_policies(
                 Some(q) if Arc::ptr_eq(q, &e.queue) => {}
                 Some(_) => return Err(PyValueError::new_err("every ExternalPolicy of a pool call needs the same queue")),
             }
-            which.push(Net::External(e.model));
+            which.push(Net::External(e.lease.model()));
+            leases.push(e.lease.clone());
         } else {
             return Err(PyTypeError::new_err("a policy must be a _native.Policy or a _native.ExternalPolicy"));
         }
     }
-    Ok((native, queue.map(|q| (q, which))))
+    Ok((native, queue.map(|q| (q, which, leases))))
 }
 
 /// (level, room, in_cave) tuples, for Python.

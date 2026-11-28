@@ -3,9 +3,11 @@ docs/experiments/round36.md "Observation v7 and the hit network"; experiment 2's
 
 The body keeps today's blocks but the entity encoder: the room embedding, the tile grid's convs, the float vectors
 (``history``, ``link``, ``objective``, ``room_state``, ``target``). The entities become tokens (any of the type
-embedding, ``entity_features``, schema 7's ``entity_rel`` and ``entity_contact``, schema 8's ``entity_threat``:
-``tokens``; ``threat`` needs a task with ``obs.threat`` on, the block reads zeros otherwise), Link's ``link`` block
-a token of its own, and ``layers`` transformer layers of width ``d_model`` let Link's token attend to them (empty
+embedding, ``entity_features``, schema 7's ``entity_rel`` and ``entity_contact``, schema 8's ``entity_threat``,
+schema 9's ``entity_chase``, schema 10's ``entity_shooter``: ``tokens``; ``threat`` needs a task with ``obs.threat``
+on, ``chase`` one with ``obs.chase`` on and ``shooter`` one with ``obs.shooter`` on, the blocks read zeros otherwise),
+Link's ``link`` block a token of its own (with the group ``chase``, schema 9's ``chase`` block beside it: where the
+monsters are sent), and ``layers`` transformer layers of width ``d_model`` let Link's token attend to them (empty
 slots masked); Link's final token, not a mean over the entities, joins the trunk. Policy and value towers and the
 kind-conditioned heads are today's. ``room: False`` leaves the room embedding out.
 
@@ -26,16 +28,21 @@ import torch
 from torch import nn
 
 from ..actions import NUM_DIRECTIONS, NUM_DURATIONS, NUM_KINDS
-from ..model import (ENTITY_CONTACT_KEY, ENTITY_FEATURES_KEY, ENTITY_REL_KEY, ENTITY_THREAT_KEY, ENTITY_TYPES_KEY,
-                     GRID_KEY, ROOM_KEY, _SPECIAL_KEYS, GridEncoder, ModelConfig, layer_init)
+from ..model import (CHASE_KEY, ENTITY_CHASE_KEY, ENTITY_CONTACT_KEY, ENTITY_FEATURES_KEY, ENTITY_REL_KEY,
+                     ENTITY_SHOOTER_KEY, ENTITY_THREAT_KEY, ENTITY_TYPES_KEY, GRID_KEY, ROOM_KEY, _SPECIAL_KEYS,
+                     GridEncoder, ModelConfig, layer_init)
 from . import register
 from .base import Heads, LabNet
 from .wide import tower
 
 JOINT = NUM_KINDS * NUM_DIRECTIONS * NUM_DURATIONS
 LINK_KEY = 'link'
+# In this order an entity token's columns are concatenated: a group added later goes last, so a network without it
+# reads its blocks where it always did.
 TOKEN_GROUPS = {'features': ENTITY_FEATURES_KEY, 'rel': ENTITY_REL_KEY, 'contact': ENTITY_CONTACT_KEY,
-                'threat': ENTITY_THREAT_KEY}
+                'threat': ENTITY_THREAT_KEY, 'chase': ENTITY_CHASE_KEY, 'shooter': ENTITY_SHOOTER_KEY}
+# Blocks a token group adds to Link's own token.
+LINK_GROUPS = {'chase': CHASE_KEY}
 HIT_SHAPES = {'joint': JOINT, 'kind_direction': NUM_KINDS * NUM_DIRECTIONS, 'none': 0}
 
 
@@ -61,9 +68,10 @@ class HitNet(LabNet):
         if c['feed'] and c['hit'] == 'none':
             raise ValueError("hitnet feed needs a hit head")
         self.token_keys = [TOKEN_GROUPS[g] for g in TOKEN_GROUPS if g in c['tokens']]
-        missing = [k for k in self.token_keys if k not in spec]
+        self.link_keys = [LINK_KEY] + [LINK_GROUPS[g] for g in LINK_GROUPS if g in c['tokens']]
+        missing = [k for k in self.token_keys + self.link_keys if k not in spec]
         if missing:
-            raise ValueError(f"hitnet tokens need observation keys {missing} (schema 7)")
+            raise ValueError(f"hitnet tokens need observation keys {missing} (schema 7 and later)")
         d = c['d_model']
         grid = ModelConfig()                                  # today's grid convs and room embedding sizes
         token_in = sum(spec[k]['shape'][1] for k in self.token_keys)
@@ -72,7 +80,7 @@ class HitNet(LabNet):
             token_in += c['type_dim']
         if c['room']:
             self.room_embedding = nn.Embedding(spec[ROOM_KEY]['vocab'], grid.room_embed_dim)
-        self.link_proj = layer_init(nn.Linear(spec[LINK_KEY]['shape'][0], d))
+        self.link_proj = layer_init(nn.Linear(sum(spec[k]['shape'][0] for k in self.link_keys), d))
         self.token_proj = layer_init(nn.Linear(token_in, d))
         self.role = nn.Parameter(torch.zeros(2, d))          # Link's token, an entity's token
         layer = nn.TransformerEncoderLayer(d_model=d, nhead=c['attention_heads'], dim_feedforward=2 * d,
@@ -108,7 +116,8 @@ class HitNet(LabNet):
         if 'type' in self.config['tokens']:
             parts.append(self.type_embedding(obs[ENTITY_TYPES_KEY].long()))
         tokens = self.token_proj(torch.cat(parts, dim=-1)) + self.role[1]
-        link = (self.link_proj(obs[LINK_KEY].float()) + self.role[0]).unsqueeze(1)
+        link_in = torch.cat([obs[k].float() for k in self.link_keys], dim=-1)
+        link = (self.link_proj(link_in) + self.role[0]).unsqueeze(1)
         mask = torch.cat([torch.zeros_like(empty[:, :1]), empty], dim=1)
         y = self.transformer(torch.cat([link, tokens], dim=1), src_key_padding_mask=mask)
         blocks = [torch.relu(self.link_out(y[:, 0])), self.grid_encoder(obs[GRID_KEY])]
@@ -132,3 +141,58 @@ class HitNet(LabNet):
         conditioned = torch.relu(self.kind_condition(policy).unsqueeze(1) + self.kind_embedding.weight)
         return Heads(self.kind_head(policy), self.direction_head(conditioned), self.duration_head(conditioned),
                      self.value_head(self.value_tower(features)).view(-1), aux), None
+
+
+def _blocks(tokens, spec: dict, type_dim: int):
+    """The column blocks of the token projection's and Link's projection's inputs, in order: ``(group, width)``."""
+    token = [(g, spec[TOKEN_GROUPS[g]]['shape'][1]) for g in TOKEN_GROUPS if g in tokens]
+    if 'type' in tokens:
+        token.append(('type', type_dim))
+    link = [(LINK_KEY, spec[LINK_KEY]['shape'][0])] + [(g, spec[LINK_GROUPS[g]]['shape'][0]) for g in LINK_GROUPS
+                                                        if g in tokens]
+    return {'token_proj.weight': token, 'link_proj.weight': link}
+
+
+def widen_tokens(network: HitNet, tokens, obs_spec: dict) -> HitNet:
+    """``network`` rebuilt to read the token groups ``tokens`` (its own and more) on the layout ``obs_spec``: every
+    weight copied, the projections' input columns of the added groups zero, so the widened network computes exactly
+    what ``network`` does whatever the new blocks hold (docs/lab.md "Continuing with a new input"), and training grows
+    them from there.  A dropped group, a block or layer whose shape the new layout changes, or a loaded parameter the
+    rebuilt network has no place for is refused (``ValueError``)."""
+    old = network.config
+    dropped = sorted(set(old['tokens']) - set(tokens))
+    unknown = sorted(set(tokens) - set(TOKEN_GROUPS) - {'type'})
+    if dropped or unknown:
+        raise ValueError(f"hitnet tokens {old['tokens']} can't become {list(tokens)}: "
+                         + (f"dropped {dropped}" if dropped else f"unknown {unknown}"))
+    ordered = [g for g in ('type', *TOKEN_GROUPS) if g in set(tokens)]
+    wide = HitNet({**old.to_dict(), 'tokens': ordered, 'obs_spec': obs_spec})
+    before, after = _blocks(old['tokens'], old.obs_spec, old['type_dim']), _blocks(ordered, obs_spec, old['type_dim'])
+    state = network.state_dict()
+    lost = sorted(set(state) - set(wide.state_dict()))
+    if lost:
+        raise ValueError(f"widening would drop the loaded parameters {lost}: the rebuilt network has no place for them")
+    with torch.no_grad():
+        for name, value in wide.state_dict().items():
+            if name in after:
+                starts, at = {}, 0
+                for group, width in after[name]:
+                    starts[group], at = (at, width), at + width
+                value.zero_()
+                at = 0
+                for group, width in before[name]:
+                    start, new_width = starts[group]
+                    if new_width != width:
+                        raise ValueError(f"hitnet group {group!r} is {width} columns wide in the network, {new_width} "
+                                         "in the new layout")
+                    value[:, start:start + width] = state[name][:, at:at + width]
+                    at += width
+            elif name not in state:
+                if not name.startswith('type_embedding.'):
+                    raise ValueError(f"widening adds {name}, which only the type embedding may")
+            elif value.shape != state[name].shape:
+                raise ValueError(f"widening changes {name} from {tuple(state[name].shape)} to {tuple(value.shape)}: the "
+                                 "new layout is not the network's plus token blocks")
+            else:
+                value.copy_(state[name])
+    return wide.to(next(network.parameters()).device)

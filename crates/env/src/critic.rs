@@ -5,7 +5,7 @@
 //! rewards and PBRS on the previous state's wavefront.
 
 use crate::config::{ConfigError, SpecialistConfig};
-use crate::end_conditions::RETREAT;
+use crate::end_conditions::{DROPS_LEFT, RETREAT};
 use crate::rewards::{
     NEUTRAL, Outcome, REWARD_LARGE, REWARD_MAXIMUM, REWARD_MEDIUM, REWARD_MINIMUM, REWARD_SMALL,
     REWARD_TINY, StepRewards,
@@ -175,6 +175,8 @@ pub struct Critique<'a> {
 pub struct GameplayCritic {
     pub pbrs: bool,
     pub block_reward: f64,
+    /// `reward.block_own_decay`: blocks decay on their own count a room ([`GameplayCritic::critique_block`]).
+    pub block_own_decay: bool,
     pub quiet_enemy_penalty: f64,
     /// `reward.fixed_pickup_reward`: health gained pays `REWARD_MAXIMUM` instead of the urgency scale.
     pub fixed_pickup_reward: bool,
@@ -190,9 +192,14 @@ pub struct GameplayCritic {
     pub beam_kill_reward: f64,
     pub beam_timed_reward: f64,
     pub beam_unfired_penalty: f64,
+    /// `reward.bomb_catch_min` (round 40; 0 off): [`GameplayCritic::critique_item_usage`].
+    pub bomb_catch_min: u8,
     /// The `retreat` ending is neutral (the default; `endings: {retreat: ...}` can make it a failure): leaving through
     /// a route step's `retreat` exit then costs no `penalty-wrong-location` either.
     pub neutral_retreat: bool,
+    /// The task names `drops-left` in its `endings` (round 43, Manhandla and Dodongo): an exit leaving wanted bombs
+    /// lying pays no exit reward, as that ending ends it ([`crate::rewards::drops_left`]).
+    pub drops_left_ends: bool,
     correct_locations: HashSet<MapLocation>,
     /// The maze steps (room, `MazeStep` after the loop) correct maze loops reached, rewarded like new rooms.
     correct_loops: HashSet<(MapLocation, u8)>,
@@ -202,6 +209,8 @@ pub struct GameplayCritic {
     puzzles_rewarded: HashSet<(MapLocation, String)>,
     /// `reward-beam-timed` payments per room, decayed as combat rewards are ([`COMBAT_DECAY_THRESHOLD`]).
     timed_shots: HashMap<MapLocation, i32>,
+    /// `reward-block-projectile` payments per room with `block_own_decay`, decayed as combat rewards are.
+    blocks: HashMap<MapLocation, i32>,
 }
 
 impl GameplayCritic {
@@ -211,13 +220,16 @@ impl GameplayCritic {
             block_reward,
             quiet_enemy_penalty,
             fixed_pickup_reward: false,
+            block_own_decay: false,
             boss_ate_bomb_penalty: REWARD_MEDIUM,
             left_drop_penalty: 0.0,
             sword_blocked_penalty: crate::config::SWORD_BLOCKED_PENALTY,
             beam_kill_reward: crate::config::BEAM_KILL_REWARD,
             beam_timed_reward: crate::config::BEAM_TIMED_REWARD,
             beam_unfired_penalty: crate::config::BEAM_UNFIRED_PENALTY,
+            bomb_catch_min: 0,
             neutral_retreat: true,
+            drops_left_ends: false,
             correct_locations: HashSet::new(),
             correct_loops: HashSet::new(),
             room_combat_counts: HashMap::new(),
@@ -225,6 +237,7 @@ impl GameplayCritic {
             stunned_enemies: HashSet::new(),
             puzzles_rewarded: HashSet::new(),
             timed_shots: HashMap::new(),
+            blocks: HashMap::new(),
         }
     }
 
@@ -241,6 +254,7 @@ impl GameplayCritic {
             config.reward.block_reward,
             config.reward.quiet_enemy_penalty,
         );
+        critic.block_own_decay = config.reward.block_own_decay;
         critic.fixed_pickup_reward = config.reward.fixed_pickup_reward;
         critic.boss_ate_bomb_penalty = config.reward.boss_ate_bomb_penalty;
         critic.left_drop_penalty = config.reward.left_drop_penalty;
@@ -248,7 +262,9 @@ impl GameplayCritic {
         critic.beam_kill_reward = config.reward.beam_kill_reward;
         critic.beam_timed_reward = config.reward.beam_timed_reward;
         critic.beam_unfired_penalty = config.reward.beam_unfired_penalty;
+        critic.bomb_catch_min = config.reward.bomb_catch_min;
         critic.neutral_retreat = config.endings.get(RETREAT).is_none_or(|outcome| outcome == NEUTRAL);
+        critic.drops_left_ends = config.endings.contains_key(DROPS_LEFT);
         Ok(critic)
     }
 
@@ -261,6 +277,7 @@ impl GameplayCritic {
         self.stunned_enemies.clear();
         self.puzzles_rewarded.clear();
         self.timed_shots.clear();
+        self.blocks.clear();
     }
 
     /// Decay multiplier for combat rewards in a room (counts the event).
@@ -486,6 +503,9 @@ impl GameplayCritic {
         }
     }
 
+    /// `reward-block-projectile`: `REWARD_MEDIUM` × `block_reward` a parried shot, decayed by the room's combat count,
+    /// which every block advances; with `block_own_decay` the value decays by the room's count of blocks instead (the
+    /// combat count still advances, so hits and kills pay as without the switch).
     fn critique_block(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let blocks = &c.change.projectile_blocks;
         if blocks.is_empty() {
@@ -493,7 +513,9 @@ impl GameplayCritic {
         }
         let mut value = 0.0;
         for event in blocks {
-            value += REWARD_MEDIUM * self.combat_decay(event.full_location) * self.block_reward;
+            let shared = self.combat_decay(event.full_location);
+            let decay = if self.block_own_decay { Self::decay(&mut self.blocks, event.full_location) } else { shared };
+            value += REWARD_MEDIUM * decay * self.block_reward;
         }
         if value != 0.0 {
             rewards.add(Outcome {
@@ -502,6 +524,20 @@ impl GameplayCritic {
                 count: blocks.len() as u32,
             });
         }
+    }
+
+    /// `reward.bomb_catch_min` (round 40, Darknut40's switched-off proposal): the step placed a bomb that hurt fewer
+    /// monsters than the minimum, where one bomb is not right (no boss hit, not the 10th damage-free kill's bomb, not
+    /// a `requires_bombs` room). Such a bomb pays no hit reward (`reward-hit`, `reward-bomb-hit`); its cost stands.
+    fn short_catch(&self, c: &Critique) -> bool {
+        let change = c.change;
+        let prev = &change.previous;
+        self.bomb_catch_min > 0
+            && change.placed_bomb()
+            && change.hits() < usize::from(self.bomb_catch_min)
+            && !prev.next_kill_arms_drop()
+            && !c.map.requires_bombs(prev.full_location())
+            && !change.enemies_hit.iter().any(|&(slot, _)| prev.enemy_by_index(slot).is_some_and(|e| enemy::is_boss(e.id)))
     }
 
     fn critique_attack(&mut self, c: &Critique, rewards: &mut StepRewards) {
@@ -540,7 +576,7 @@ impl GameplayCritic {
                     break;
                 }
             }
-        } else if hits != 0 {
+        } else if hits != 0 && !self.short_catch(c) {
             if !curr.in_cave() {
                 let decay = self.combat_decay(curr.full_location());
                 rewards.add(Outcome::reward("reward-hit", REWARD_SMALL * decay));
@@ -629,7 +665,8 @@ impl GameplayCritic {
     /// Bombs: placing one costs (`penalty-bomb-used`: a bomb that hits nothing is a loss), each hit the look-ahead
     /// credits to the placing step pays (`reward-bomb-hit`), and a 10th damage-free kill made with a bomb, which
     /// arms a forced drop of 4 bombs, pays `reward-armed-bomb-drop` on the step it happens (the owner, Nov 11; picking
-    /// the bombs up is `reward-gained-bombs`).
+    /// the bombs up is `reward-gained-bombs`). With `reward.bomb_catch_min` the hits of a bomb that hurt fewer pay
+    /// nothing ([`GameplayCritic::short_catch`]).
     fn critique_item_usage(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
         if change.armed_bomb_drop() {
@@ -637,11 +674,8 @@ impl GameplayCritic {
         }
         if change.placed_bomb() {
             rewards.add(Outcome::penalty("penalty-bomb-used", -REWARD_SMALL));
-            if change.hits() != 0 {
-                rewards.add_scaled(
-                    Outcome::reward("reward-bomb-hit", REWARD_MEDIUM),
-                    change.hits() as f64,
-                );
+            if change.hits() != 0 && !self.short_catch(c) {
+                rewards.add_scaled(Outcome::reward("reward-bomb-hit", REWARD_MEDIUM), change.hits() as f64);
             }
         }
     }
@@ -707,13 +741,19 @@ impl GameplayCritic {
                 .previous
                 .items
                 .iter()
-                .filter(|it| it.timer >= 16 && crate::objective::wanted_drop(&change.previous, it.id))
+                .filter(|it| it.timer >= 16 && crate::objective::wanted_drop(&change.previous, c.prev_objective.own_bombs, it.id))
                 .count();
             if left > 0 {
                 rewards.add(Outcome::penalty("penalty-left-drop", -self.left_drop_penalty * left as f64));
             }
         }
-        if exit_is_correct(c.map, &change.previous, c.prev_objective, curr) {
+        // Round 43: leaving a carrier alive where the step's carriers come first pays no exit (`carrier-left`), nor
+        // leaving wanted bombs lying where the task ends that (`drops-left`).
+        let left_behind = self.drops_left_ends && crate::rewards::drops_left(c);
+        if exit_is_correct(c.map, &change.previous, c.prev_objective, curr)
+            && !c.prev_objective.carriers_first()
+            && !left_behind
+        {
             if self.correct_locations.contains(&curr) {
                 rewards.add(Outcome::reward("reward-revisit-location", REWARD_TINY));
             } else {
