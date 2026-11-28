@@ -6436,4 +6436,68 @@ Its losing rows are its own keys' rooms-tier entries from the seed starts (darkn
 (0.055 at 10, 0.06-0.07 after). The student's own arrivals are worth 8-10 points with the teacher held and 16-23
 with it faded: training where the network arrives, and not on the curriculum's mid-room tracks, is what keeps D3.
 
+**Arm 4a: arm 3b with the critic's weight at 0.05 (`ppo-d3-own-hold-vf005`**, gen23, `--vf-coeff 0.05`, one change
+from 3b). The first arm ahead of c1-768:
+
+| | D3 from the start | D3 from its entrance | ends from the start | cheap tier | rooms tier |
+|---|---:|---:|---|---:|---:|
+| ppo-d3-own-hold-vf005 | **83.3% (+10.3 ± 3.4)** | 78.3% (+3.0 ± 3.4) | 3x4d 36, 3x69 4, 3x59 4, 3x5b 2 | +0.1 ± 0.2, none | -0.2 ± 0.2, 1 losing row |
+| − ppo-d3-own-hold-b | +8.0 ± 3.2 | +4.7 ± 3.4 | | | |
+
+Manhandla, where c1-768 loses most (51 of 81 failures from the start), ends 36; the Darknut rooms 10 (c1-768 20).
+The tiers confirm the screens: with the critic at 0.05 the rooms tier's losses elsewhere are gone (-0.8 ± 0.3 →
+-0.2 ± 0.2; its own D3 rows 3_4dw +8.3, 3_69n +5.0, 3_59n +3.3); the one losing row is ganon 9_42s -8.3 ± 3.6 (5
+of 60; ganon on the cheap tier +0.0 ± 4.9; a key it does not train), at the size one row in a hundred reaches by
+chance, to be watched on Dungeon 9's chains. Its training: `losses/teacher_kl` 0.031 → 0.032 over the 100
+iterations (3b's 0.036 → 0.054), `rehearse_kl` 0.012 → 0.013 (3b's 0.015 → 0.023); the training success is flat
+again (Manhandla 0.78 in the first twenty iterations and the last twenty), so what it gains on the chains it does
+not show on its own tasks' T=1 samples (the chains play `temperature:0.5+relax:16`).
+
+On fresh seeds (2000-2299, c1-768 played on the same seeds, `p53-c1-*-s2000`) arm 4a is **-0.7 ± 3.3** from the
+start and +2.7 ± 3.3 from the entrance; pooled over the 600 seeds +4.8 ± 2.4 / +2.8 ± 2.3. Held at the teacher, it
+is about c1-768 (the 3x69 Darknut room better on both seed sets: 5 ends against 20 over 600 runs).
+
+**Arm 4b: arm 3a with the critic's weight at 0.05 (`ppo-d3-own-fade-vf005`**: own arrivals, the teacher held 20
+iterations and faded to 0 over 40, `--vf-coeff 0.05`; one change from 3a). **The fade, without the critic's drift,
+finally improves the network**:
+
+| | seeds | D3 from the start | D3 from its entrance | ends from the start (c1-768 on the same seeds) | frames of a win (c1-768) |
+|---|---|---:|---:|---|---|
+| ppo-d3-own-fade-vf005 | 1000-1299 | **85.0% (+12.0 ± 3.3)** | **87.7% (+12.3 ± 3.1)** | 3x4d 20 (51), 3x69 12 (13), 3x59 9 (3) | 10,802 / 9,499 (10,965 / 9,739) |
+| | 2000-2299 | **85.7% (+9.0 ± 3.2)** | **88.7% (+12.0 ± 3.1)** | 3x4d 29 (55), 3x69 6 (7), 3x59 3 (2) | 10,815 / 9,542 (11,022 / 9,785) |
+| − ppo-d3-own-fade (the same, critic 0.5) | 1000-1299 | +31.0 ± 3.5 | +34.7 ± 3.6 | | |
+
+Manhandla (3x4d) ends 49 runs of 600 from the start where c1-768 ends 106, and a finished run is 160-240 frames
+faster. After the fade its training finally moves: Manhandla's success on its training starts (T=1 samples) 0.765
+averaged over the first twenty iterations, 0.787 over 21-55, **0.838 over 56-100**; all six keys 0.954 → 0.961 →
+0.971; `rehearse_kl` within 0.011-0.016 throughout (3a's climbed to 0.029). Tiers: cheap +0.2 ± 0.2, rooms
+**+0.2 ± 0.3, no losing row on either** (the first arm with none).
+
+Its KL to the teachers on the probe's arrived rows runs away exactly as ppo-d3's did (0.040 at 10 and 20, 0.052
+at 40, 0.143 at 60, **0.499 at 100**; Manhandla's 0.90): leaving the teachers is not what lost Dungeon 3, and a KL
+to them is no guard for PPO. **What explains the drift**: the critic. Its ½(V − R)² at weight 0.5 (about 2, the
+largest term of the loss) re-fits the shared trunk (transformer, grid encoder) to the six keys' returns. Held, the
+teacher term pulls the policy back over what moved, at the cost of a doubled KL in ten iterations, 8-10 points of
+D3 and the losses on the keys it only rehearses; faded, nothing pulls back, and the policy follows features fitted
+for the value, not for acting (ppo-d3, own-fade). With the critic at 0.05 the same fade lets the policy gradient
+move the policy where the returns say: away from the teachers and better than them in Manhandla's room, with
+nothing elsewhere moving.
+
+**The 1000-run D3 segments** (seeds 0-999, paired with 2.0.1.0's official files
+`~/triforce-runs/2.0.1.0-1k/chains/2010-1k-{full,d3}.jsonl`; `target/p53/chains/p53-<tag>-{full,d3}-1k.jsonl`):
+
+| | D3 from the start | D3 from its entrance | 3x4d ends, start / entrance (2.0.1.0) | frames of a win, start / entrance (2.0.1.0) |
+|---|---:|---:|---|---|
+| 2.0.1.0 (c1-768) | 73.5% | 75.3% | 188 / 168 | 10,967 / 9,781 |
+| arm 4a (held, critic 0.05) | 77.8% (+4.3 ± 1.9) | 79.3% (+4.0 ± 1.9) | 169 / 146 | 10,920 / 9,691 |
+| **arm 4b (faded, critic 0.05)** | **87.5% (+14.0 ± 1.8)** | **86.1% (+10.8 ± 1.8)** | **60 / 67** | 10,793 / 9,476 |
+
+4b's other ends from the entrance: 3x69 34 (33), 3x59 27 (14), 3x5b 6 (8): Manhandla is where it gains; the
+Darknut room 3x59 gives a little back (13 runs in 1000).
+
+**Arm 5: arm 4b without the entropy bonus (`ppo-d3-own-fade-vf005-ent0`**, `--ent-coeff 0`). A second run of the
+recipe lands in the same place: D3 from the start 84.0% (+11.0 ± 3.5 against c1-768; -1.0 ± 3.1 against 4b), from
+the entrance 85.7% (+10.3 ± 3.2; -2.0 ± 2.8), its wins faster still (10,608 / 9,378 frames). The entropy bonus is
+not what drifts (the screens said so too).
+
 
