@@ -6373,3 +6373,67 @@ anything on the training tasks: success there is flat in both runs from the firs
 (boss-manhandla 0.77 → 0.75-0.81, darknut 0.95 → 0.92-0.95, the other four 0.97-0.99), so what PPO changes is
 not what its reward measures as better: what it moves is noise the teacher no longer holds down.
 
+**Arm 2: the floor at 0.3 (`ppo-d3-floor3`)** and **arm 3a: the student's own arrivals with the old fade
+(`ppo-d3-own-fade`**; 0.67 of the resets from c1-768's D3 harvest, curriculum off). Same measures:
+
+| | D3 from the start | D3 from its entrance | ends from the start | cheap tier | rooms tier | KL at it 100 |
+|---|---:|---:|---|---:|---:|---:|
+| ppo-d3-floor3 | 70.3% (-2.7 ± 3.4) | 71.3% (-4.0 ± 3.5) | 3x4d 47, 3x69 15, 3x59 13, 3x5b 10 | -0.3 ± 0.2, 1 losing row | -1.1 ± 0.3, 5 losing rows | 0.104 |
+| ppo-d3-own-fade | 54.0% (-19.0 ± 3.7) | 53.0% (-22.3 ± 3.9) | 3x4d 47, 3x59 37, 3x69 31, 3x5b 18 | -0.1 ± 0.2, none | -1.1 ± 0.3, 3 losing rows | 0.440 |
+
+floor3's losing rows: cheap ganon -11.7 ± 4.5; rooms goriya 7_1bw -18.3 ± 6.5, trap-room 4_02w -16.7 ± 4.9,
+boss-gleeok 4_13w -15.0 ± 6.6, darknut 5_64c and 8_3es -10.0 ± 4.6. own-fade's: rooms darknut 3_59n -15.0 ± 4.6,
+8_3fw -13.3 ± 6.0, 5_37s -6.7 ± 3.2. Against each other: floor3 − hold +5.3 ± 3.9 / +5.7 ± 3.8 (within noise: a
+floor is not shown better than holding); own-fade − ppo-d3 **+15.7 ± 4.0 / +23.0 ± 3.9**: the student's own
+arrivals halve what the fade loses (the Darknut rooms 3x59/3x69/3x5b 142 → 86 ends from the start), though its KL
+to the teachers on im768's arrivals ends higher (0.44 against 0.33): what it drifts to is better where it plays,
+and the probe's rows are not where it plays any more. The fade still loses 19-22 points. All three held or floored
+arms lose on the rooms tier (-0.7 to -1.1) on keys they never roll out: `losses/rehearse_kl` doubles in every PPO
+run (0.014 → 0.027), and the rehearsal (weight 1.0, 299,992 rows) does not hold boss-gleeok 4_13w, trap-room 4_02w or
+goriya 7_1bw.
+
+**What makes the early jump: ten-iteration screens.** ppo-d3-hold's recipe from c1-768 for 10 iterations (local
+runs, not in the store; checkpoints at 5 and 10), one change each, the same KL probe (`dagger1/rooms`, all six keys;
+c1-768 0.029):
+
+| screen | it 5 | it 10 | boss-manhandla at 10 | darknut at 10 | `losses/rehearse_kl` it 1 → 10 |
+|---|---:|---:|---:|---:|---|
+| base (hold's recipe) | 0.053 | 0.059 | 0.094 | 0.107 | 0.017 → 0.020 |
+| imitation only (`--mode imitate --actor student`): no PPO terms | 0.033 | **0.032** | 0.043 | 0.072 | |
+| entropy bonus 0 | 0.059 | 0.057 | 0.083 | 0.124 | 0.015 → 0.019 |
+| 3 epochs an iteration (10) | 0.045 | 0.055 | 0.083 | 0.106 | |
+| learning rate 3e-5 (1e-4) | 0.040 | 0.044 | 0.064 | 0.096 | 0.012 → 0.015 |
+| learning rate 1e-5 | 0.034 | 0.036 | 0.047 | 0.083 | 0.011 → 0.013 |
+| 1 epoch an iteration | 0.038 | 0.036 | 0.048 | 0.082 | 0.013 → 0.015 |
+| teacher weight 3.0 (1.0) | 0.042 | 0.048 | 0.066 | 0.105 | 0.015 → 0.022 |
+| base again (gen23) | 0.054 | 0.057 | 0.082 | 0.121 | 0.015 → 0.020 |
+| critic weight 0.05 (`--vf-coeff`; 0.5) | 0.041 | 0.043 | 0.065 | 0.091 | 0.013 → **0.014** |
+| critic weight 0 | 0.042 | **0.039** | 0.054 | 0.088 | 0.012 → **0.011** |
+
+The machinery is not it: the same rollouts, optimiser and hit loss with the teacher's KL alone (imitation does not
+rehearse: `train.imitate` takes no rehearsal) keep the network where it was. It is PPO's own terms, and not the
+entropy bonus; the jump shrinks with the step (lr, epochs), and a three-times teacher only slows it. The base
+reproduces (0.059, 0.057). **The critic is two thirds of it**: its ½(V − R)², about 2 at weight 0.5 and the
+largest term of the loss by far, reaches the policy through the shared trunk (`hitnet`'s value tower is its own,
+the transformer and grid encoder are shared). With its weight at 0.05 or 0 the jump is 0.029 → 0.039-0.043 (what
+remains is the policy gradient's own move), and **the rehearsed keys stop drifting** (`rehearse_kl` flat at
+0.011-0.014, where every full-weight run doubles it): the losses elsewhere look like the critic re-fitting the
+shared features for the six keys' returns (the tiers of arm 4 below test it). The critic loses little by it
+(explained variance 0.73-0.78 over the ten iterations at 0.05 or 0, 0.70-0.75 at 0.5: the distilled value head
+already predicts these returns).
+
+**Arm 3b: own arrivals with the teacher held (`ppo-d3-own-hold-b`**; `ppo-d3-own-hold` itself died out of GPU
+memory at its start, a third training beside two: the store keeps it open and empty; two trainings at a time from
+here). **Level with c1-768 on D3, the first arm that is**:
+
+| | D3 from the start | D3 from its entrance | ends from the start | cheap tier | rooms tier | KL at it 100 |
+|---|---:|---:|---|---:|---:|---:|
+| ppo-d3-own-hold-b | 75.3% (+2.3 ± 3.6) | 73.7% (-1.7 ± 3.5) | 3x4d 46, 3x69 9, 3x0f 5, 3x5b 5, 3x59 5 | +0.0 ± 0.2, none | -0.8 ± 0.3, 2 losing rows | 0.061 |
+| − ppo-d3-hold | +10.3 ± 3.7 | +8.0 ± 3.6 | | | | |
+
+Its losing rows are its own keys' rooms-tier entries from the seed starts (darknut 3_59n and 3_5bw, -13.3 ± 5.0 and
+± 5.6), the starts it now trains a third of the time; nothing outside Dungeon 3 loses, and its KL path is hold's
+(0.055 at 10, 0.06-0.07 after). The student's own arrivals are worth 8-10 points with the teacher held and 16-23
+with it faded: training where the network arrives, and not on the curriculum's mid-room tracks, is what keeps D3.
+
+
