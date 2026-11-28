@@ -96,7 +96,12 @@ const OBJ_X: usize = 0x70;
 const OBJ_Y: usize = 0x84;
 const OBJ_ID: usize = 0x34F;
 const OBJ_SPAWN_STATE: usize = 0x405;
+/// The inventory bytes (asm:InvItems up to asm:InvRupeesToAdd) an item taken changes.
 const INVENTORY: (usize, usize) = (0x657, 0x67E);
+/// asm:InvRupees and asm:InvRupeesToAdd: a rupee taken goes to the second, which asm:Inv_ChangeRupees counts into the
+/// first one at a time on even frames (30 a second: 0x0f's 100 rupees take 200 frames).
+const ADDR_RUPEES: usize = 0x66D;
+const ADDR_RUPEES_TO_ADD: usize = 0x67D;
 
 /// NES controller bits.
 pub mod buttons {
@@ -296,7 +301,14 @@ struct FrameWatch {
     health: (u8, u8),
     containers: u8,
     ids: [u8; 11],
+    /// The inventory without asm:InvRupees and asm:InvRupeesToAdd, whose count ticks are no item ([`FrameWatch::rupees`]).
     inventory: [u8; INVENTORY.1 - INVENTORY.0],
+    /// Rupees held plus rupees still to be counted in: a rupee taken raises it, a tick of the count moves one from
+    /// the second to the first and leaves it alone, a debt counted off (asm:InvRupeesToSubtract) lowers it
+    /// (asm:Inv_ChangeRupees). Inspect817 (2.0.1.0's seed 817): after 0x0f's 100 rupees every MOVE ended `item` after
+    /// 2 frames for 200 frames, and in 0x1f MOVE S then MOVE W from 3 pixels off the grid (the game walks Link back
+    /// to the grid point, where W is blocked) looped 11 times.
+    rupees: u16,
     treasure_flag: u8,
     doors: (u8, u8),
     link: (u8, u8),
@@ -314,7 +326,13 @@ impl FrameWatch {
             health: (ram[ADDR_HEARTS] & 0x0F, ram[ADDR_PARTIAL_HEARTS]),
             containers: ram[ADDR_HEARTS] >> 4,
             ids: ram[OBJ_ID + 1..OBJ_ID + 12].try_into().unwrap(),
-            inventory: ram[INVENTORY.0..INVENTORY.1].try_into().unwrap(),
+            inventory: {
+                let mut inventory: [u8; INVENTORY.1 - INVENTORY.0] = ram[INVENTORY.0..INVENTORY.1].try_into().unwrap();
+                inventory[ADDR_RUPEES - INVENTORY.0] = 0;
+                inventory[ADDR_RUPEES_TO_ADD - INVENTORY.0] = 0;
+                inventory
+            },
+            rupees: u16::from(ram[ADDR_RUPEES]) + u16::from(ram[ADDR_RUPEES_TO_ADD]),
             treasure_flag: ram[ADDR_TREASURE_FLAG],
             doors: (ram[ADDR_OPENED_DOORS], ram[ADDR_TRIGGERED_DOOR_CMD]),
             link: (ram[ADDR_LINK_X], ram[ADDR_LINK_Y]),
@@ -359,6 +377,7 @@ fn detect_interrupt(before: &FrameWatch, after: &FrameWatch, start_near: u16) ->
         }
     }
     if after.inventory != before.inventory
+        || after.rupees > before.rupees
         || after.treasure_flag != before.treasure_flag
         || after.health > before.health
         || after.containers > before.containers
@@ -1334,6 +1353,40 @@ pub(crate) mod tests {
             Some(Interrupt::Item),
             "treasure taken"
         );
+    }
+
+    /// A playable frame with `rupees` held and `to_add` still to count in.
+    fn purse(rupees: u8, to_add: u8) -> [u8; 0x800] {
+        let mut ram = playable();
+        (ram[ADDR_RUPEES], ram[ADDR_RUPEES_TO_ADD]) = (rupees, to_add);
+        ram
+    }
+
+    /// Inspect817: a rupee taken is an item, the count's ticks (asm:Inv_ChangeRupees) are not.
+    #[test]
+    fn a_rupee_taken_is_an_item_and_its_count_is_not() {
+        assert_eq!(interrupt(&purse(10, 0), &purse(10, 5)), Some(Interrupt::Item), "five rupees taken");
+        assert_eq!(interrupt(&purse(10, 5), &purse(11, 4)), None, "one counted in");
+        assert_eq!(interrupt(&purse(10, 0), &purse(9, 0)), None, "one of a debt counted off");
+        assert_eq!(interrupt(&purse(10, 5), &purse(11, 5)), Some(Interrupt::Item), "one taken as one is counted in");
+        assert_eq!(interrupt(&purse(0xFF, 5), &purse(0xFF, 0)), None, "the rest of a gain dropped at 255");
+    }
+
+    /// Inspect817: a MOVE through the count of 0x0f's 100 rupees (one each even frame) plays its whole duration.
+    #[test]
+    fn a_move_plays_through_the_rupee_count() {
+        let mut ram = purse(80, 100);
+        ram[0x34A] = 0xFF; // every tile walkable
+        let mut m = scripted(ram, |frame, ram| {
+            ram[ADDR_LINK_X] -= 1;
+            if frame % 2 == 0 {
+                ram[ADDR_RUPEES_TO_ADD] -= 1;
+                ram[ADDR_RUPEES] += 1;
+            }
+        });
+        let result = execute(&mut m, "MOVE W 16").unwrap();
+        assert_eq!((result.interrupt, result.frames), (None, 16));
+        assert_eq!((m.nes.ram[ADDR_RUPEES], m.nes.ram[ADDR_RUPEES_TO_ADD]), (88, 92));
     }
 
     #[test]
