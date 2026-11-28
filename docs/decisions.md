@@ -4190,3 +4190,17 @@ how people play it."
   against"), unless it loses more games (outside noise). Which model is **the best** is recorded separately and may
   not be the newest: better on games finished beyond noise wins; at parity, faster wins. `docs/model-versions.md`
   names the best model at its top; the store's current team (what `play-zelda.py` plays) is the best model.
+
+## 2026-11-28 — Official evals from power on on the early frame rules; training may start anywhere real (the owner)
+
+- **Evals and tests that judge a version start the game the way people do**: "the real evals and tests (for the 1000
+  run, for example) should be the early frame rules, because that's how people play the game." The whole route of a
+  version's 1000-run measurement runs from console power on, seeds 0-999 (waits 0, 4, ..., 3996 frames;
+  `eval-chain --power-on`), as the 250 test (seeds 0-249) and the golden race (from seed 0) already do. A segment
+  that starts at a dungeon's entrance still starts from its saved state (no power-on run starts there). Compared
+  versions are measured the same way: 2.0.1.2's measurement plays 2.0.1.0's whole route from power on beside it.
+  Measurements before 2.0.1.2 (2.0.1.0's and 2.0.1.1's 1000-run whole routes) started from the route's start state.
+- **Training and seed selection may use any legitimate, real start**: "Using a wait for the beginning is fine for
+  these training runs and selecting seeds [...] For training states, etc, you can use any legitimate, real state, so
+  you can remove that cap yes." The 8192-seed cap of the frame rule (`MAX_DELAY`, decisions 2026-11-27) is lifted so
+  that every frame-rule game is reachable by its seed (FrameCap's branch).
