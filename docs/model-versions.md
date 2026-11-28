@@ -7,6 +7,10 @@ tags `v<VERSION>`, `docs/experiments/round*.md`, `docs/decisions.md`, `docs/expe
 branches, the backup's index (`/backup/triforce/INDEX.md`) and the old development checkout `triforce2` (below,
 "History not in this repository").
 
+**The best model: 2.0.1.0** (`gen1-one/c1-768`; the store's current team, what `play-zelda.py` plays). The best is
+not always the newest (decisions 2026-11-28): more games finished beyond noise wins; at parity, faster wins.
+2.0.1.1 finishes as many games and is faster only within noise, and a shade worse in every later dungeon.
+
 ## What a version is here
 
 - **One version for the code and the models it plays**, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file since Nov 11
@@ -595,6 +599,25 @@ Where runs still end most: Manhandla 3:0x4d (187 of 1000 on the whole route), Gl
 power on (board time; 28 runs over the nine segments). **250 test** (from power on, waits of 0, 4, 8, ... frames;
 `docs/runs250/2.0.1.0.json`): **34 of 250 end the game (13.6%; 2.0.0.16: 1 of 250)**, every triforce taken by 23-32
 points more runs than 2.0.0.16, median 135,763 frames to the end (2.0.0.16: 140,229).
+
+### 2.0.1.1 (Nov 28: `9f38a680`, tag `v2.0.1.1`; round 40 §7b)
+
+`gen1-one/ppo-d3all-man0-reh3`: 2.0.1.0 continued by PPO on Dungeon 3's six families (Ppo53's arm 8). Not the best
+model: landed and tagged for comparison (decisions 2026-11-28); 2.0.1.0 stays current.
+
+- The recipe (round40.md §7b, eight arms): PPO's critic re-fitting the shared trunk was what had lost Dungeon 3 when
+  the teachers' pull faded (`--vf-coeff 0.05` instead of 0.5); the starts are the network's own arrivals in every room
+  the six families play on the route; the teachers' pull held at full weight on every family but Manhandla's
+  (`--teacher-weight boss-manhandla@d3first=0`); the other 28 keys rehearsed three times as hard (`--rehearse-coeff
+  3`); 100 iterations of 16,384 steps from c1-768.
+- **Results** (1000 runs a scope, seeds 0-999, paired with 2.0.1.0's): Dungeon 3 84.5 | 82.5% (+11.0 ± 1.8 | +7.2 ±
+  1.8), Manhandla's 3:0x4d ending 96 runs instead of 188 from Dungeon 1's triforce; every other scope within noise,
+  the later dungeons a shade lower from their entrances (D4 −2.1, D7 −2.4, D6 −2.6, D9 −3.8 ± 2.3). **The whole
+  route: 132 of 1000 (2.0.1.0: 133)**; median win 135,627 frames (135,961), fastest win 36:06.299 (seed 571, 9
+  cheated items), **fastest win with nothing cheated 36:36.133** (seed 919; 2.0.1.0's 36:49.578), 19 wins inside the
+  north star (18). **Golden race: 35:18.860** (26 runs). **250 test** (`docs/runs250/2.0.1.1.json`): 35 of 250
+  (14.0%; 2.0.1.0: 34), every triforce before Dungeon 9 taken by 10-17 points more runs, Manhandla 22 of 236 entering
+  (62), 9:0x30 10 of 65 (1 of 44); median 137,073 frames to the end (135,763).
 
 ## The current workflow: the fresh generation (2.0.1.0)
 
