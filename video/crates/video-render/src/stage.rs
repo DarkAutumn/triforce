@@ -2,33 +2,47 @@
 //!
 //! The canvas tree is cut into layers, in drawing order. A run of items that never change (rooms) is composed once
 //! into one picture (the run's bounding box) with its pyramid; an animation (a monster) keeps one pyramid a frame; a
-//! live render (a replay) draws its picture when a frame is asked for; a canvas that changes is opened up and its
-//! own items cut the same way. A shot then resamples each layer through the camera onto the output, so a frame costs
-//! one resampling of the screen plus the moving pieces in view, never a recomposition.
+//! run of live renders (replays, an exploded replay's rooms) is composed when a frame is asked for, the part the
+//! camera sees; a canvas that changes is opened up and its own items cut the same way. A shot then resamples each
+//! layer through the camera onto the output, so a frame costs one resampling of the screen plus the moving pieces in
+//! view.
 //!
-//! Static items are composed together before resampling so that neighbouring rooms join without a seam at a
-//! fractional zoom (two half-covered pixels drawn one over the other would not add up to an opaque one). An
-//! animation or a live picture is resampled on its own. The looks (dim, transparency) of the items a layer lies in
-//! are applied after resampling. Unlike `Canvas::compose`, a layer inside a smaller canvas is not clipped to that
-//! canvas.
+//! Pictures that meet are composed together before resampling, so that neighbouring rooms join without a seam at a
+//! fractional zoom (two half-covered pixels drawn one over the other would not add up to an opaque one, and what is
+//! under them would show through the edge): the static runs once, the live runs every frame. An animation is
+//! resampled on its own. The looks (dim, transparency) of the items a layer lies in are applied after resampling.
+//! Unlike `Canvas::compose`, a layer inside a smaller canvas is not clipped to that canvas.
 
 use crate::camera::{Camera, Look, Place, Pyramid, Rect, default_threads};
-use crate::canvas::{Canvas, Content, Item, Live, animation_frame};
+use crate::canvas::{Canvas, Content, Item, Live, animation_frame, over};
 use crate::{Image, RoomPlacement};
 use std::sync::{Arc, Mutex};
 
-/// A live render's last two frames: each frame number with its picture's pyramid and offset (None: nothing drawn).
-type LiveCache = Vec<(u64, Option<(Arc<Pyramid>, i32, i32)>)>;
+/// A part of a live run in its own pixels: left, top, right, bottom.
+type Area = (i32, i32, i32, i32);
 
-/// Each layer's output pixels of one kind (covered, hidden), in drawing order.
-type Reach = Vec<Option<Rect>>;
+/// A live run's last two pictures: each frame number and part with the picture composed there (None: nothing drawn).
+type LiveCache = Vec<((u64, Area), Option<Arc<Pyramid>>)>;
+
+/// The alignment of a live run's composed part: its pyramid's halvings line up with the whole run's (zoomed out to
+/// 1/64), so that the part a camera sees is the same picture whichever part it is cut from.
+const ALIGN: i32 = 64;
+
+/// Each layer's output pixels it covers, in drawing order.
+type Covers = Vec<Option<Rect>>;
+/// Each layer's output pixels it hides, in drawing order.
+type Hides = Vec<Vec<Rect>>;
+
+/// A render of a live run and where its picture is drawn in the run's pixels: x, y, width, height.
+type PlacedLive<'a> = (&'a Arc<dyn Live>, (i32, i32, u32, u32));
 
 enum Picture {
     Still(Pyramid),
     /// An animation run at `speed` (the items it lies in, multiplied): at frame t it shows its frame
     /// `floor(t * speed)`.
     Frames { durations: Vec<u32>, period: u64, pyramids: Vec<Pyramid>, speed: f64 },
-    Live { live: Arc<dyn Live>, last: Mutex<LiveCache> },
+    /// Live renders composed together, the later over the earlier.
+    Lives { lives: Vec<Arc<dyn Live>>, last: Mutex<LiveCache> },
 }
 
 impl Picture {
@@ -45,19 +59,66 @@ impl Picture {
         durations.len() - 1
     }
 
-    /// A live picture at `t` and its offset from the layer's place (in the layer's own pixels), if it draws. The two
-    /// frames last asked for are kept: a shot asks for this frame and the last shot's once each.
-    fn live_at(&self, t: u64) -> anyhow::Result<Option<(Arc<Pyramid>, i32, i32)>> {
-        let Picture::Live { live, last } = self else { return Ok(None) };
-        let mut cache = last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some((_, picture)) = cache.iter().find(|(at, _)| *at == t) {
+    /// The live run's picture at `t` composed over `area` (in the run's own pixels), if anything draws there. A
+    /// render under an opaque one that covers it whole is not asked for its picture. The two pictures last made are
+    /// kept: a shot asks for its frame once a piece it draws.
+    fn composed(&self, t: u64, area: Area) -> anyhow::Result<Option<Arc<Pyramid>>> {
+        let Picture::Lives { lives, last } = self else { return Ok(None) };
+        if let Some((_, picture)) =
+            last.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().find(|(at, _)| *at == (t, area))
+        {
             return Ok(picture.clone());
         }
-        let picture = live.at(t)?.map(|f| (Arc::new(Pyramid::of(f.image)), f.x, f.y));
+        let (ax0, ay0, ax1, ay1) = area;
+        // From the top: what each render covers there, unless an opaque one above covers all of it.
+        let mut above: Vec<Area> = Vec::new();
+        let mut drawn = Vec::new();
+        for live in lives.iter().rev() {
+            let Some((x, y, w, h)) = live.place(t)? else { continue };
+            let r = (x.max(ax0), y.max(ay0), (x + w as i32).min(ax1), (y + h as i32).min(ay1));
+            if r.0 >= r.2 || r.1 >= r.3 || above.iter().any(|a| a.0 <= r.0 && a.1 <= r.1 && r.2 <= a.2 && r.3 <= a.3) {
+                continue;
+            }
+            if live.opaque(t) {
+                above.push((x, y, x + w as i32, y + h as i32));
+            }
+            drawn.push(live);
+        }
+        let picture = if drawn.is_empty() {
+            None
+        } else {
+            let mut image = Image::new((ax1 - ax0) as u32, (ay1 - ay0) as u32);
+            let width = image.width as usize;
+            for live in drawn.into_iter().rev() {
+                let Some(frame) = live.at(t)? else { continue };
+                let src = &frame.image;
+                let (fx, fy) = (frame.x - ax0, frame.y - ay0);
+                let (x0, x1) = (fx.max(0), (fx + src.width as i32).min(ax1 - ax0));
+                let (y0, y1) = (fy.max(0), (fy + src.height as i32).min(ay1 - ay0));
+                if x0 >= x1 || y0 >= y1 {
+                    continue;
+                }
+                let span = (x1 - x0) as usize * 4;
+                for y in y0..y1 {
+                    let s = ((y - fy) as usize * src.width as usize + (x0 - fx) as usize) * 4;
+                    let d = (y as usize * width + x0 as usize) * 4;
+                    let (from, to) = (&src.rgba[s..s + span], &mut image.rgba[d..d + span]);
+                    for (dst, px) in to.as_chunks_mut::<4>().0.iter_mut().zip(from.as_chunks::<4>().0) {
+                        match px[3] {
+                            255 => *dst = *px,
+                            0 => {}
+                            _ => over(dst, *px),
+                        }
+                    }
+                }
+            }
+            Some(Arc::new(Pyramid::new(image)))
+        };
+        let mut cache = last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if cache.len() == 2 {
             cache.remove(0);
         }
-        cache.push((t, picture.clone()));
+        cache.push(((t, area), picture.clone()));
         Ok(picture)
     }
 }
@@ -69,8 +130,8 @@ struct Layer {
     looks: Vec<Look>,
     /// The frames it is drawn in (the items it lies in, intersected); None: always.
     during: Option<(u64, u64)>,
-    /// No look makes it see-through, and every picture it draws is opaque over its whole area (a live render's: at
-    /// the frames it says so): it hides what it covers.
+    /// No look makes it see-through, and every picture it draws is opaque over its whole area (a live run's: each
+    /// render, at the frames it says so): it hides what it covers.
     opaque: bool,
 }
 
@@ -80,7 +141,7 @@ impl Layer {
             && match &picture {
                 Picture::Still(p) => p.opaque(),
                 Picture::Frames { pyramids, .. } => pyramids.iter().all(Pyramid::opaque),
-                Picture::Live { .. } => true,
+                Picture::Lives { .. } => true,
             };
         Layer { picture, place, looks, during, opaque }
     }
@@ -104,20 +165,53 @@ impl Layer {
                 clip,
                 threads,
             ),
-            Picture::Live { live, .. } => {
-                // A picture the camera does not see is not drawn (a live render may be costly to draw).
-                let seen = live.place(t)?.and_then(|(x, y, w, h)| camera.covers((w, h), self.offset(x, y)));
-                if !seen.is_some_and(|r| r.intersect(clip).is_some()) {
-                    return Ok(());
-                }
-                match self.picture.live_at(t)? {
-                    Some((p, x, y)) => {
-                        camera.shoot_onto_clipped(&p, self.offset(x, y), &self.looks, out, clip, threads)
+            Picture::Lives { .. } => {
+                // Only the part the camera sees is composed (a live render may be costly to draw).
+                let Some(area) = self.seen(camera, t)? else { return Ok(()) };
+                match self.picture.composed(t, area)? {
+                    Some(p) => {
+                        camera.shoot_onto_clipped(&p, self.offset(area.0, area.1), &self.looks, out, clip, threads)
                     }
                     None => Ok(()),
                 }
             }
         }
+    }
+
+    /// Each render of a live run that draws at `t`, where.
+    fn lives_at(&self, t: u64) -> anyhow::Result<Vec<PlacedLive<'_>>> {
+        let Picture::Lives { lives, .. } = &self.picture else { return Ok(Vec::new()) };
+        let mut placed = Vec::with_capacity(lives.len());
+        for live in lives {
+            if let Some(place) = live.place(t)? {
+                placed.push((live, place));
+            }
+        }
+        Ok(placed)
+    }
+
+    /// The part of a live run to compose at `t` for `camera`: what the camera sees of the renders' pictures (a margin
+    /// around it for the resampling), widened to [`ALIGN`].
+    fn seen(&self, camera: &Camera, t: u64) -> anyhow::Result<Option<Area>> {
+        let scale = self.place.scale;
+        let zoom = camera.zoom * scale;
+        let margin = (1.0 / zoom).ceil() + 1.0;
+        let (vx, vy) = ((camera.x - self.place.x) / scale, (camera.y - self.place.y) / scale);
+        let view = (
+            (vx - margin).floor() as i32,
+            (vy - margin).floor() as i32,
+            (vx + f64::from(camera.width) / zoom + margin).ceil() as i32,
+            (vy + f64::from(camera.height) / zoom + margin).ceil() as i32,
+        );
+        let mut seen: Option<Area> = None;
+        for (_, (x, y, w, h)) in self.lives_at(t)? {
+            let r = (x.max(view.0), y.max(view.1), (x + w as i32).min(view.2), (y + h as i32).min(view.3));
+            if r.0 < r.2 && r.1 < r.3 {
+                seen = Some(seen.map_or(r, |s| (s.0.min(r.0), s.1.min(r.1), s.2.max(r.2), s.3.max(r.3))));
+            }
+        }
+        let (down, up) = (|v: i32| v.div_euclid(ALIGN) * ALIGN, |v: i32| (v + ALIGN - 1).div_euclid(ALIGN) * ALIGN);
+        Ok(seen.map(|(x0, y0, x1, y1)| (down(x0), down(y0), up(x1), up(y1))))
     }
 
     /// The place of a picture drawn `(x, y)` from the layer's top-left.
@@ -140,27 +234,41 @@ impl Layer {
                 let p = &pyramids[self.picture.index(t)];
                 camera.covers((p.width(), p.height()), self.place)
             }
-            Picture::Live { live, .. } => {
-                live.place(t)?.and_then(|(x, y, w, h)| camera.covers((w, h), self.offset(x, y)))
+            Picture::Lives { .. } => {
+                let mut covers: Option<Rect> = None;
+                for (_, (x, y, w, h)) in self.lives_at(t)? {
+                    if let Some(r) = camera.covers((w, h), self.offset(x, y)) {
+                        covers = Some(covers.map_or(r, |c| Rect {
+                            x0: c.x0.min(r.x0),
+                            y0: c.y0.min(r.y0),
+                            x1: c.x1.max(r.x1),
+                            y1: c.y1.max(r.y1),
+                        }));
+                    }
+                }
+                covers
             }
         })
     }
 
-    /// The output pixels the layer hides at `t` (those it covers whole when it is opaque).
-    fn hides(&self, camera: &Camera, t: u64) -> anyhow::Result<Option<Rect>> {
+    /// The output pixels the layer hides at `t` (those it covers whole when it is opaque; a live run's: each opaque
+    /// render's).
+    fn hides(&self, camera: &Camera, t: u64) -> anyhow::Result<Vec<Rect>> {
         if !self.opaque || !self.shown(t) {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         Ok(match &self.picture {
-            Picture::Still(p) => camera.inside((p.width(), p.height()), self.place),
+            Picture::Still(p) => camera.inside((p.width(), p.height()), self.place).into_iter().collect(),
             Picture::Frames { pyramids, .. } => {
                 let p = &pyramids[self.picture.index(t)];
-                camera.inside((p.width(), p.height()), self.place)
+                camera.inside((p.width(), p.height()), self.place).into_iter().collect()
             }
-            Picture::Live { live, .. } if live.opaque(t) => {
-                live.place(t)?.and_then(|(x, y, w, h)| camera.inside((w, h), self.offset(x, y)))
-            }
-            Picture::Live { .. } => None,
+            Picture::Lives { .. } => self
+                .lives_at(t)?
+                .into_iter()
+                .filter(|(live, _)| live.opaque(t))
+                .filter_map(|(_, (x, y, w, h))| camera.inside((w, h), self.offset(x, y)))
+                .collect(),
         })
     }
 
@@ -174,7 +282,7 @@ impl Layer {
             && match &self.picture {
                 Picture::Still(_) => false,
                 Picture::Frames { .. } => self.picture.index(t) != self.picture.index(before),
-                Picture::Live { .. } => t != before,
+                Picture::Lives { .. } => t != before,
             }
     }
 }
@@ -234,8 +342,10 @@ impl Stage {
             }
             _ => p,
         });
-        let live = endless || layers.iter().any(|l| l.during.is_some() || matches!(l.picture, Picture::Live { .. }));
-        let in_order = layers.iter().any(|l| matches!(&l.picture, Picture::Live { live, .. } if live.in_order()));
+        let live = endless || layers.iter().any(|l| l.during.is_some() || matches!(l.picture, Picture::Lives { .. }));
+        let in_order = layers
+            .iter()
+            .any(|l| matches!(&l.picture, Picture::Lives { lives, .. } if lives.iter().any(|live| live.in_order())));
         let (width, height, rooms) = (canvas.width, canvas.height, canvas.compose_rooms());
         Ok(Stage { layers, width, height, rooms, period, live, in_order })
     }
@@ -274,7 +384,7 @@ impl Stage {
     }
 
     /// Each layer's output pixels at `t`: those it covers, and those it hides.
-    fn reach(&self, camera: &Camera, t: u64) -> anyhow::Result<(Reach, Reach)> {
+    fn reach(&self, camera: &Camera, t: u64) -> anyhow::Result<(Covers, Hides)> {
         let covers = self.layers.iter().map(|l| l.covers(camera, t)).collect::<Result<_, _>>()?;
         let hides = self.layers.iter().map(|l| l.hides(camera, t)).collect::<Result<_, _>>()?;
         Ok((covers, hides))
@@ -348,7 +458,7 @@ const MOST_PIECES: usize = 16;
 /// exploded replay under the same room of another) is drawn only in the edge pixels the one above covers in part,
 /// where it shows through; a layer hidden everywhere is not drawn at all. The pixels left out are all drawn over,
 /// opaque, later: the picture is the same as drawing everything.
-fn drawn(covers: &[Option<Rect>], hides: &[Option<Rect>], clip: Rect) -> Vec<Vec<Rect>> {
+fn drawn(covers: &[Option<Rect>], hides: &[Vec<Rect>], clip: Rect) -> Vec<Vec<Rect>> {
     let mut drawn = vec![Vec::new(); covers.len()];
     let mut above: Vec<Rect> = Vec::new();
     for i in (0..covers.len()).rev() {
@@ -366,7 +476,7 @@ fn drawn(covers: &[Option<Rect>], hides: &[Option<Rect>], clip: Rect) -> Vec<Vec
             continue;
         }
         drawn[i] = pieces;
-        above.extend(hides[i].and_then(|h| h.intersect(clip)));
+        above.extend(hides[i].iter().filter_map(|h| h.intersect(clip)));
     }
     drawn
 }
@@ -471,7 +581,20 @@ fn cut(
                 let pyramids = animation.frames.iter().map(|f| Pyramid::new(f.render.image.clone())).collect();
                 Picture::Frames { durations, period: animation.period(), pyramids, speed }
             }
-            Content::Live { live, .. } => Picture::Live { live: Arc::clone(live), last: Mutex::new(Vec::new()) },
+            Content::Live { live, .. } => {
+                // A live render next to another of the same place and looks (one exploded replay's rooms, two
+                // exploded replays one over the other) joins its run: composed together, then resampled once.
+                if let Some(Layer { picture: Picture::Lives { lives, .. }, place, looks: run_looks, during: d, .. }) =
+                    layers.last_mut()
+                    && *place == child_place
+                    && *run_looks == looks
+                    && *d == during
+                {
+                    lives.push(Arc::clone(live));
+                    continue;
+                }
+                Picture::Lives { lives: vec![Arc::clone(live)], last: Mutex::new(Vec::new()) }
+            }
             Content::Canvas(child) => {
                 cut(child, child_place, &looks, during, speed, layers)?;
                 continue;
@@ -567,10 +690,9 @@ mod tests {
         }
     }
 
-    /// What an opaque picture hides is not drawn: a picture hidden under it everywhere not at all, one the same size
-    /// and place under it (a room of one exploded replay under another's) only in the edge pixels it shows through.
-    /// The shots are the same as drawing everything, at any zoom (zoomed out, from the halvings) and from the last
-    /// shot.
+    /// What an opaque picture hides is not drawn (layers under it everywhere not at all, others only where they show
+    /// through), and the shots are the same as drawing everything, at any zoom (zoomed out, from the halvings) and
+    /// from the last shot.
     #[test]
     fn what_an_opaque_picture_hides_is_not_drawn() {
         let stage = |opaque: bool| {
@@ -585,6 +707,7 @@ mod tests {
             let mut item = Item::new("walker", Content::Live { key: "walker".into(), live: Arc::new(walker) }, 0, 0);
             item.z = 1;
             canvas.add(item).unwrap();
+            // The twin joins the walker's run (same place, no look); the dimmed cover is a layer of its own.
             let twin = Cover(Arc::new(picture(75, 53, 5, false)), opaque);
             let mut item = Item::new("twin", Content::Live { key: "twin".into(), live: Arc::new(twin) }, 0, 0);
             item.z = 2;
@@ -596,8 +719,7 @@ mod tests {
             Stage::new(&canvas).unwrap()
         };
         let (hiding, all) = (stage(true), stage(false));
-        let area = |r: &Rect| u64::from(r.x1 - r.x0) * u64::from(r.y1 - r.y0);
-        let (mut hidden, mut twin_covered, mut twin_drawn) = (0, 0, 0);
+        let mut hidden = 0;
         for zoom in [3.0, 1.7, 1.0, 0.767, 0.6, 0.31, 0.13] {
             for (i, t) in (0..10u64).enumerate() {
                 let camera = Camera { x: 10.3 + i as f64 * 1.37, y: 5.7 - i as f64 * 0.91, zoom, width: 160, height: 90 };
@@ -607,21 +729,104 @@ mod tests {
                 let whole = Rect { x0: 0, y0: 0, x1: camera.width, y1: camera.height };
                 let drawn = drawn(&covers, &hides, whole);
                 hidden += covers.iter().zip(&drawn).filter(|(c, d)| c.is_some() && d.is_empty()).count();
-                // The twin is the layer under the cover (the last two layers).
-                let twin = covers.len() - 2;
-                twin_covered += covers[twin].map_or(0, |c| area(&c));
-                twin_drawn += drawn[twin].iter().map(area).sum::<u64>();
             }
         }
         assert!(hidden > 0, "the cover hid nothing whole");
-        assert!(twin_drawn > 0, "the twin shows through the cover's edges somewhere");
-        assert!(twin_drawn * 5 < twin_covered, "the twin drawn {twin_drawn} of {twin_covered} pixels");
         let mut last = None;
         for t in 0..20u64 {
             let camera = Camera { x: f64::from(t as u32) / 2.0, y: 4.0, zoom: 2.0, width: 160, height: 90 };
             let shot = hiding.shoot_after(&camera, t, last).unwrap();
             assert!(shot.image == all.shoot(&camera, t).unwrap(), "frame {t} from the last shot");
             last = Some(shot);
+        }
+    }
+
+    /// A picture of `image` at `(x, y)`, opaque, counting the pictures it is asked for.
+    #[derive(Debug)]
+    struct Tile(Arc<Image>, i32, i32, std::sync::atomic::AtomicUsize);
+
+    impl Tile {
+        fn new(image: Image, x: i32, y: i32) -> Arc<Tile> {
+            Arc::new(Tile(Arc::new(image), x, y, 0.into()))
+        }
+
+        fn asked(&self) -> usize {
+            self.3.load(std::sync::atomic::Ordering::Relaxed)
+        }
+    }
+
+    impl Live for Tile {
+        fn size(&self) -> (u32, u32) {
+            (200, 120)
+        }
+
+        fn at(&self, _t: u64) -> anyhow::Result<Option<LiveFrame>> {
+            self.3.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Ok(Some(LiveFrame { image: Arc::clone(&self.0), x: self.1, y: self.2 }))
+        }
+
+        fn place(&self, _t: u64) -> anyhow::Result<Option<(i32, i32, u32, u32)>> {
+            Ok(Some((self.1, self.2, self.0.width, self.0.height)))
+        }
+
+        fn opaque(&self, _t: u64) -> bool {
+            true
+        }
+    }
+
+    fn stage_of(tiles: &[Arc<Tile>]) -> Stage {
+        let mut canvas = Canvas::new(200, 120);
+        for (i, tile) in tiles.iter().enumerate() {
+            let live: Arc<dyn Live> = Arc::clone(tile) as Arc<dyn Live>;
+            canvas.add(Item::new(format!("tile{i}"), Content::Live { key: format!("tile{i}"), live }, 0, 0)).unwrap();
+        }
+        Stage::new(&canvas).unwrap()
+    }
+
+    const ZOOMS: [f64; 6] = [2.3, 1.3, 0.767, 0.6, 0.31, 0.13];
+
+    fn camera(zoom: f64) -> Camera {
+        Camera { x: 3.37, y: 2.71, zoom, width: 160, height: 90 }
+    }
+
+    /// A render under an opaque one of its run that covers it whole (a room of the d2first explosion under the same
+    /// room of the d3first one) is never asked for its picture, and shows nowhere, not even at the edges.
+    #[test]
+    fn a_render_hidden_in_its_run_is_not_drawn() {
+        let under = Tile::new(picture(60, 40, 7, false), 20, 10);
+        let over = Tile::new(picture(60, 40, 8, false), 20, 10);
+        let both = stage_of(&[Arc::clone(&under), Arc::clone(&over)]);
+        let alone = stage_of(&[Tile::new(picture(60, 40, 8, false), 20, 10)]);
+        for zoom in ZOOMS {
+            assert!(both.shoot(&camera(zoom), 0).unwrap() == alone.shoot(&camera(zoom), 0).unwrap(), "zoom {zoom}");
+        }
+        assert_eq!(under.asked(), 0);
+        assert!(over.asked() > 0);
+    }
+
+    /// Renders that meet (neighbouring rooms) join without a seam at any zoom: the same shot as one render of both.
+    #[test]
+    fn renders_that_meet_join_without_a_seam() {
+        let (left, right) = (picture(50, 40, 9, false), picture(50, 40, 10, false));
+        let mut joined = Image::new(100, 40);
+        for y in 0..40 {
+            for x in 0..100 {
+                let p = if x < 50 { left.pixel(x, y) } else { right.pixel(x - 50, y) };
+                let i = ((y * 100 + x) * 4) as usize;
+                joined.rgba[i..i + 4].copy_from_slice(&p);
+            }
+        }
+        let two = stage_of(&[Tile::new(left, 21, 13), Tile::new(right, 71, 13)]);
+        let one = stage_of(&[Tile::new(joined, 21, 13)]);
+        for zoom in ZOOMS {
+            let shot = two.shoot(&camera(zoom), 0).unwrap();
+            assert!(shot == one.shoot(&camera(zoom), 0).unwrap(), "zoom {zoom}");
+            // Along the seam (x = 71 in the canvas), the row through the middle is opaque.
+            let seam = ((71.0 - 3.37) * zoom) as u32;
+            let row = ((33.0 - 2.71) * zoom) as u32;
+            if seam < 160 && row < 90 {
+                assert_eq!(shot.pixel(seam, row)[3], 255, "zoom {zoom}: the seam lets what is under it through");
+            }
         }
     }
 }
