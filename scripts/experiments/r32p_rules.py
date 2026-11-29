@@ -59,7 +59,7 @@ sword fighter, `r32_walks.Fighter`, until the room is all dead) and then their w
 Later rooms (round 32's training of Level 5 to the ending; the walks: docs/routes/d3first-walks-b.md):
 
     tree-62       0:0x62 E->cave (ow-moblin, step 124): the floor walk to ($A0,$5D), CANDLE W where the mask offers it
-                  (the dead woods' tree, `r32b_leg.r62`), the fire waited out (three WAIT 32), W onto the stairs.
+                  (the dead woods' tree, `r32b_leg.r62`), the fire waited out (six WAIT 16), W onto the stairs.
     digdogger-24  5:0x24 E->N (boss-digdogger, step 143): RECORDER where the mask offers it, then the bomb fighter on
                   the small one (`r32b_d5.DigFighter`'s: bombs only on it, no shield), the heart container where it
                   lies (the room item), the N door.
@@ -486,7 +486,7 @@ def scroll_rule():
 
 
 def burn(letter, waits=3):
-    """CANDLE toward `letter` where the mask offers it (the route's tree, from its stand), then `waits` WAIT 32
+    """CANDLE toward `letter` where the mask offers it (the route's tree, from its stand), then `waits` × 2 WAIT 16
     while the fire burns (walking into it costs half a heart)."""
     seen = {'waits': 0}
 
@@ -496,9 +496,9 @@ def burn(letter, waits=3):
                 seen['fired'] = True
                 return f'CANDLE {letter}'
             return 'WAIT 4'
-        if seen['waits'] < waits:
+        if seen['waits'] < 2 * waits:                   # each 32-frame wait as two WAIT 16 (action schema 4)
             seen['waits'] += 1
-            return 'WAIT 32'
+            return 'WAIT 16'
         return None
     return stage
 

@@ -20,7 +20,7 @@ route walk's staged states; round29.md §6 has those numbers.)
 ROOM is one of:
 
     whirlwind     0:0x6d (ow-moblin): RECORDER where the mask offers it, else WAIT.
-    tree          0:0x47 (ow-zora): to the square over the tree, CANDLE S where offered, three WAIT 32, MOVE S.
+    tree          0:0x47 (ow-zora): to the square over the tree, CANDLE S where offered, six WAIT 16, MOVE S.
     rock-wall     0:0x05 (ow-lynel): the walk's lane to the square under the wall, BOMB N where offered, MOVE N.
     ladder-17     0:0x17 from S (ow-boulder): N up X $88 to Y $9D, W along it over the river (the game lays the
                   ladder), N up the corridor at X $40 (round 29's second round: the family has no other rule).
@@ -375,9 +375,9 @@ def push(bot, stand, letter):
     def stage(ram, ok):
         at = (ram[OBJ_X + BLOCK], ram[OBJ_Y + BLOCK])
         if seen.setdefault('at', at) != at:
-            if not seen.get('waited'):
-                seen['waited'] = True
-                return 'WAIT 32'
+            if seen.get('waited', 0) < 2:                 # 32 frames as two WAIT 16 (action schema 4: 0/4/8/16)
+                seen['waited'] = seen.get('waited', 0) + 1
+                return 'WAIT 16'
             return None
         step = back(ram, ok)
         if step is not None:
@@ -496,9 +496,9 @@ def tree_rule():
                 state['fired'] = True
                 return 'CANDLE S'
             return walk(ram, ok)
-        if state['waits'] < 3:
+        if state['waits'] < 6:                          # three 32-frame waits as six WAIT 16 (action schema 4)
             state['waits'] += 1
-            return 'WAIT 32'
+            return 'WAIT 16'
         return down(ram, ok)
     return rule
 

@@ -28,7 +28,7 @@ fitted for d2first).  It is what stands in until the stretch has start states; n
 ROOM is one of:
 
     whirlwind    0:0x22 (ow-lynel): RECORDER where the mask offers it (twice), else WAIT.
-    tree         0:0x6d (ow-moblin): MOVE S to the tree's row, CANDLE W where the mask offers it, three WAIT 32 while
+    tree         0:0x6d (ow-moblin): MOVE S to the tree's row, CANDLE W where the mask offers it, six WAIT 16 while
                  the fire burns, then MOVE W onto the stairs.
     darknut-5e   8:0x5e (darknut): the fighter (below), then the key and the N door.
     darknut-3e   8:0x3e (darknut): the fighter, then round the statue by row Y $9D to the E door.
@@ -222,9 +222,9 @@ def tree_rule():
                 state['fired'] = True
                 return 'CANDLE W'
             return 'MOVE W 4' if x > 0xCF else 'MOVE E 4'
-        if state['waits'] < 3:
+        if state['waits'] < 6:                          # three 32-frame waits as six WAIT 16 (action schema 4)
             state['waits'] += 1
-            return 'WAIT 32'
+            return 'WAIT 16'
         return 'MOVE W 8'
     return rule
 
