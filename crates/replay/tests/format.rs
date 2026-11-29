@@ -315,11 +315,17 @@ fn a_recording_reads_back_every_stream() {
     let f = decisions[3].foresight.expect("frame 24 is foreseen");
     assert_eq!((f.outcome, f.trials, f.frames, f.vetoed().collect::<Vec<_>>()), (2, 3, 64, vec![24, 7]));
     assert!(decisions[6].low);
-    // Read for people: a kind with only the heads it has (WAIT and RECORDER have no direction; only MOVE and WAIT
-    // a duration), the legal actions most likely first, a vetoed joint action by name.
+    // Read for people: a kind with only the heads it has (RECORDER has no direction; only MOVE and WAIT a duration,
+    // WAIT's from its own lengths), the legal actions most likely first, a vetoed joint action by name.
     let names = replay::Names::of(&meta);
     let labels = [(0, 3, 2), (1, 0, 1), (2, 1, 0), (8, 0, 0)].map(|(k, d, u)| names.action_text(k, d, u));
-    assert_eq!(labels, ["MOVE E 16", "WAIT 8", "SWORD S", "RECORDER"]);
+    assert_eq!(labels, ["MOVE E 16", "WAIT N 4", "SWORD S", "RECORDER"]);
+    // A replay of action schema 3 (no `wait_durations`, WAIT undirected) reads as it was recorded.
+    let mut old = meta.clone();
+    let actions = old.get_mut("actions").and_then(|a| a.as_object_mut()).expect("META actions");
+    actions.remove("wait_durations");
+    actions["directional"][1] = serde_json::Value::Bool(false);
+    assert_eq!(replay::Names::of(&old).action_text(1, 0, 1), "WAIT 8");
     let choices = names.choices(d);
     assert_eq!(choices.iter().map(|c| c.joint as u16).collect::<std::collections::BTreeSet<_>>(), legal.iter().copied().collect());
     assert!(choices.windows(2).all(|w| w[0].p >= w[1].p) && choices.iter().all(|c| c.danger.is_some()));
@@ -334,6 +340,10 @@ fn a_recording_reads_back_every_stream() {
     assert_eq!(masks.iter().map(|m| m.frame).collect::<Vec<_>>(), [0, 16, 32, 48, 64, 80, 96]);
     assert_eq!(masks[1], Mask { frame: 16, ..mask(16) });
     assert!(masks[0].allows(4) && !masks[1].allows(4) && masks[1].blocked == [(4, 2)]);
+    // Read for people: WAIT's lengths are its own (schema 4), MOVE's the table's.
+    let kinds = &names.mask_json(&masks[0])["kinds"];
+    assert_eq!(kinds["WAIT"]["durations"], json!([0, 4, 8, 16]));
+    assert_eq!(kinds["MOVE"]["durations"], json!([4, 8, 16, 32]));
 
     let states: Vec<_> = replay.states().collect();
     assert_eq!(
@@ -577,17 +587,18 @@ fn newer_and_damaged_files_are_refused_without_a_panic() {
 
     assert_eq!(Replay::parse(b"TFMOVIE\0 not one of ours, but long enough to hold a header".to_vec()).unwrap_err().to_string(), "not a TFREPLAY file");
     let mut newer = bytes.clone();
-    newer[8] = 5;
+    let next = REPLAY_VERSION + 1;
+    newer[8] = next as u8;
     let error = Replay::parse(newer.clone()).unwrap_err();
-    assert_eq!(error, ReplayError::Version { found: 5, recorded_by: Some("1.3.1.0".into()) });
+    assert_eq!(error, ReplayError::Version { found: next, recorded_by: Some("1.3.1.0".into()) });
     assert_eq!(
         error.to_string(),
-        "replay version 5 (recorded by triforce 1.3.1.0); this reader reads up to 4: update"
+        format!("replay version {next} (recorded by triforce 1.3.1.0); this reader reads up to {REPLAY_VERSION}: update")
     );
     newer.truncate(60);
     assert_eq!(
         Replay::parse(newer).unwrap_err().to_string(),
-        "replay version 5; this reader reads up to 4: update"
+        format!("replay version {next}; this reader reads up to {REPLAY_VERSION}: update")
     );
 
     for cut in (0..bytes.len()).step_by(97) {

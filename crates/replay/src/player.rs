@@ -422,12 +422,60 @@ impl Player {
         Ok(())
     }
 
+    /// Where the player stands now (the machine and how far through the inputs, edits, RESETs, LOADs and states), to
+    /// come back to with [`Player::restore_mark`]: seeking backward without replaying from the last recorded state.
+    pub fn mark(&self) -> PlayerMark {
+        PlayerMark {
+            machine: self.nes.snapshot(),
+            frame: self.frame,
+            edit: self.edit,
+            reset: self.reset,
+            load: self.load,
+            state: self.state,
+            buttons: self.buttons,
+        }
+    }
+
+    /// Returns to a [`Player::mark`] of this replay; sound picks up where it lands, as after a seek.
+    pub fn restore_mark(&mut self, mark: &PlayerMark) {
+        self.nes.restore(&mark.machine);
+        self.frame = mark.frame;
+        self.edit = mark.edit;
+        self.reset = mark.reset;
+        self.buttons = mark.buttons;
+        // The cursors as they stood (a LOAD or a state at the mark's frame already passed or still to come).
+        self.load = mark.load;
+        self.state = mark.state;
+        if let Some(tracks) = &mut self.sound {
+            tracks.resume(&self.nes);
+        }
+    }
+
     /// Applies the edits tagged after the last frame.  Call once every frame has run.
     pub fn finish(&mut self) -> Result<(), ReplayError> {
         if self.frame != self.frames() {
             return format_error(format!("finish at frame {} of {}", self.frame, self.frames()));
         }
         self.apply_edits(false, &mut |_, _| {})
+    }
+}
+
+/// A point of a replay's playback ([`Player::mark`]).
+#[derive(Clone)]
+pub struct PlayerMark {
+    machine: MachineState,
+    frame: u32,
+    edit: usize,
+    reset: usize,
+    load: usize,
+    state: usize,
+    buttons: u8,
+}
+
+impl PlayerMark {
+    /// Input frames run at the mark.
+    pub fn frame(&self) -> u32 {
+        self.frame
     }
 }
 

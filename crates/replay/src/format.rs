@@ -11,8 +11,10 @@ pub const MAGIC: &[u8; 8] = b"TFREPLAY";
 /// the TARGETS and MASKS sections, DECISIONS quantized (a byte an entry, the hit head's danger, the act mode's draw
 /// and the foresight's vetoes; version 0 and 1 hold `f32`s) and the VISIT event.  Version 3 (Nov 25): the RESET
 /// event (the console's RESET button, `zcore::ZCore::reset`, pressed before that frame; `emu-zelda.py --reset`).
-/// Version 4 (Nov 28): the LOAD event and the LOADED state (a savestate loaded mid-replay, [`Event::Load`]).
-pub const REPLAY_VERSION: u32 = 4;
+/// Version 4 (Nov 28): the LOAD event and the LOADED state (a savestate loaded mid-replay, [`Event::Load`]). Version 5
+/// (2.0.2.0, action schema 4): META `actions` names WAIT's own lengths (`wait_durations`) and WAIT's direction head
+/// (`directional`); a replay without `wait_durations` reads its WAIT with `durations`, as recorded.
+pub const REPLAY_VERSION: u32 = 5;
 
 pub(crate) const HEADER_LEN: usize = 48;
 pub(crate) const ENTRY_LEN: usize = 32;
@@ -82,9 +84,13 @@ pub mod actions {
         "MOVE", "WAIT", "SWORD", "BEAMS", "BOMB", "BOOMERANG", "ARROW", "CLIP", "RECORDER", "FOOD", "CANDLE",
     ];
     pub const DIRECTIONS: [&str; 8] = ["N", "S", "W", "E", "NW", "NE", "SW", "SE"];
+    /// MOVE's lengths (META `durations`).
     pub const DURATIONS: [u8; 4] = [4, 8, 16, 32];
-    /// Whether a kind's direction head applies (WAIT and RECORDER have none: their one legal direction is no choice).
-    pub const DIRECTIONAL: [bool; 11] = [true, false, true, true, true, true, true, true, false, true, true];
+    /// WAIT's lengths (META `wait_durations`, action schema 4; a replay without it is older: WAIT used `DURATIONS`).
+    pub const WAIT_DURATIONS: [u8; 4] = [0, 4, 8, 16];
+    /// Whether a kind's direction head applies (RECORDER has none: its one legal direction is no choice; WAIT has
+    /// one since action schema 4, the way Link turns to face).
+    pub const DIRECTIONAL: [bool; 11] = [true, true, true, true, true, true, true, true, false, true, true];
     /// Whether a kind's duration head applies (MOVE and WAIT; the others take their one legal duration).
     pub const TIMED: [bool; 11] = [true, true, false, false, false, false, false, false, false, false, false];
     /// The button a kind presses: 0 none, 1 A, 2 B (CLIP: the d-pad only, the grid-point skip macro).

@@ -447,6 +447,7 @@ fn actions_meta(distribution: usize) -> Value {
         "kinds": actions::KINDS,
         "directions": actions::DIRECTIONS,
         "durations": actions::DURATIONS,
+        "wait_durations": actions::WAIT_DURATIONS,
         "directional": actions::DIRECTIONAL,
         "timed": actions::TIMED,
         "kind_buttons": actions::KIND_BUTTONS,

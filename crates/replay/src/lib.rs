@@ -15,7 +15,8 @@
 //! every older one.  Version 0: the first; 1 (round 32): STATES' route grants; 2 (Nov 23): TARGETS, MASKS, the
 //! quantized DECISIONS with the draw, the danger and the foresight, the VISIT event, META `tables`, DECISIONS
 //! always recorded; 3 (Nov 25): the RESET event, the console's RESET button (`emu-zelda.py --reset`); 4 (Nov 28):
-//! the LOAD event and the LOADED state, a savestate loaded mid-replay.
+//! the LOAD event and the LOADED state, a savestate loaded mid-replay; 5 (2.0.2.0): META `actions` names WAIT's own
+//! lengths (`wait_durations`) and its direction head (action schema 4).
 //!
 //! # Loading a savestate
 //!
@@ -40,7 +41,7 @@
 //! and `tables` the names TARGETS, MASKS and DECISIONS index.  A new output, role or table entry is written with
 //! its META description.
 //!
-//! # File layout, version 4
+//! # File layout, version 5
 //!
 //! All integers are little-endian; `varint` is unsigned LEB128.
 //!
@@ -117,6 +118,6 @@ pub use format::{
 };
 pub use names::{Choice, Names, room_text};
 #[cfg(feature = "zcore")]
-pub use player::{Player, Report, Watch, cut_states, rewrite_played, verify};
+pub use player::{Player, PlayerMark, Report, Watch, cut_states, rewrite_played, verify};
 pub use reader::{Records, Replay};
 pub use recorder::{Mark, RecordOptions, Recorder, Thought};
