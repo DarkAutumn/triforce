@@ -300,10 +300,8 @@ fn next_action(s: &S, objective: &Objective, nudge: u32) -> Action {
         .filter(|&d| state.keys() > 0 && !state.full_location().in_cave && state.is_door_locked(d))
         .collect();
     let wavefront = room.wavefront(&targets, &[], &locked, objective.clips);
-    // Off the grid the game takes a press across Link's line on the grid point it carries him to (2.0.2.0,
-    // `GameView::press_point`): the walk plans from that point's tile.
-    let across = if matches!(state.link.direction, Direction::W | Direction::E) { Direction::N } else { Direction::E };
-    let here = state.press_point(across).map_or(state.link.tile(), |(x, y)| zelda::enums::Position::new(x, y).tile());
+    // Off the grid the walk plans from the grid point a press across Link's line takes him to (2.0.2.0).
+    let here = state.press_tile();
     let (x, y) = (state.link.position.x, state.link.position.y);
     let moving = |d: Direction| {
         let (along, back) = match d {
@@ -766,6 +764,14 @@ fn the_secret_armos_wakes_to_move_from_its_side() {
         let above = w.s.state().clone();
         assert!(!above.can_link_move(Direction::S) && !above.is_secret_armos_direction(Direction::S));
         assert!(!w.s.mask().is_allowed(&Action::parse("MOVE S 16").unwrap()));
+        // Off the grid, 3 pixels below the side's grid point walking S away from it (asm:Link_ModifyDirOnGridLine
+        // case 6 carries Link back up to it): the push is judged from there (`GameView::press_point`, 2.0.2.0).
+        w.s.apply_ram(&[(Var::LinkX, x), (Var::LinkY, 0x80), (Var::LinkDirection, 4), (Var::LinkGridOffset, 3)]);
+        let below = w.s.state().clone();
+        assert_eq!(below.press_point(facing), Some((i32::from(x), 0x7D)), "{facing:?}");
+        assert!(below.is_secret_armos_direction(facing), "{facing:?}: off the grid");
+        let off_push = Action::new(ActionKind::Move, facing, 16).unwrap();
+        assert!(w.s.mask().is_allowed(&off_push), "{facing:?}: off the grid: {}", w.s.mask());
         place(&mut w, x, 0x7D, facing);
         let side = w.s.state().clone();
         let push = Action::new(ActionKind::Move, facing, 16).unwrap();

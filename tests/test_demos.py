@@ -65,6 +65,14 @@ def test_recorder_keeps_only_kept_episodes_and_round_trips(tmp_path):
     move = KINDS.index('MOVE')
     assert masks.shape == (8, MASK_SIZE)
     assert actions.tolist() == [[move, 0, 0], [move, 0, 0], [move, 0, 0], [move, 0, demos.ANY_DURATION]] * 2
+    # A file of another action schema (or of one before files named theirs) is refused: its triples mean other actions.
+    with np.load(tmp_path / 'd.npz') as data:
+        arrays = {k: data[k] for k in data.files}
+    np.savez(tmp_path / 'old.npz', **{k: v for k, v in arrays.items() if k != 'action_schema'})
+    np.savez(tmp_path / 'other.npz', **{**arrays, 'action_schema': np.asarray(_native.ACTION_SCHEMA_VERSION - 1)})
+    for name in ('old.npz', 'other.npz'):
+        with pytest.raises(ValueError, match='record them again'):
+            demos.load_demos([tmp_path / name])
 
 
 def test_train_clones_the_demonstrations(states_dir, tmp_path):

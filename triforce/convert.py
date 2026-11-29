@@ -105,9 +105,6 @@ def source_shape(key: str) -> list:
 def check_source(checkpoint: dict) -> None:
     """Raises ConvertError unless ``checkpoint`` is exactly the source layout."""
     problems = []
-    if ACTION_SCHEMA_VERSION != SOURCE_ACTION_SCHEMA:
-        problems.append(f"this code's action schema {ACTION_SCHEMA_VERSION} is not the source's {SOURCE_ACTION_SCHEMA}"
-                        " (this converter widens observations only)")
     if checkpoint.get('action_schema_version') != SOURCE_ACTION_SCHEMA:
         problems.append(f"action_schema_version {checkpoint.get('action_schema_version')} != {SOURCE_ACTION_SCHEMA}")
     if checkpoint.get('obs_schema_version') != SOURCE_OBS_SCHEMA:

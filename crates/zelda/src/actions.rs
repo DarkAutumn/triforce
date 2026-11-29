@@ -150,9 +150,13 @@ impl Action {
         Action::new(kind, d, u)
     }
 
-    /// (kind, direction, duration) head indices; non-applicable heads are 0 (a plain WAIT's direction too: resolve
-    /// it first, [`Action::resolved`]).
+    /// (kind, direction, duration) head indices; non-applicable heads are 0. A plain WAIT has no direction index (it is
+    /// Link's facing): resolve it first ([`Action::resolved`]); given one, this panics.
     pub fn to_indices(&self) -> [usize; 3] {
+        assert!(
+            !(self.kind == ActionKind::Wait && self.direction == Direction::None),
+            "{self}: a plain WAIT has no direction index; resolve it (Action::resolved) first"
+        );
         [
             self.kind.index(),
             if is_directional(self.kind) {
@@ -468,17 +472,32 @@ pub fn shove_move(state: &GameView) -> Option<Action> {
 }
 
 /// WAIT `d` is offered (schema 4): toward Link's facing always (a plain WAIT: nothing pressed); toward another way
-/// where its one frame of `d` is a turn the game takes ([`crate::attack::step`]: not dropped by asm:Link_FilterInput,
-/// not while a Like-Like holds him, `held`) and that neither leaves the room, enters a doorway nor opens a door, and
-/// that wakes no Armos and releases no Ghini ([`GameView::presses_statue`]): a WAIT that took Link out of the room
-/// would teach that a WAIT moves him.
+/// where its one frame of `d` is a turn the game takes and nothing more ([`crate::attack::step`]):
+/// - the frame turns him to face `d` (on a grid point, or a turn back off it, asm:Link_ModifyDirOnGridLine case 3):
+///   off the grid a press across his line never turns him but walks him on or back, and that one frame is the
+///   grid-point skip's priming press (mechanics.md "Grid-point skip", `crate::clips`);
+/// - not in a doorway (`DoorwayDir` set): a press across it walks him along it (asm:Link_ModifyDirInDoorway), a turn
+///   back can take him out of it (asm:Doorway_CheckLink) and, on the screen edge, out of the room
+///   (asm:Link_CheckScreenEdge, which runs there without the tile test);
+/// - not dropped by asm:Link_FilterInput, not while a Like-Like holds him (`held`);
+/// - no doorway entered, no door opened, the room not left;
+/// - no ladder laid ([`GameView::lays_ladder`]: the frame takes an object slot), no Armos woken and no Ghini released
+///   ([`GameView::presses_statue`]).
+///
+/// A WAIT that moved Link on would teach that a WAIT moves him.
 pub fn wait_turns(state: &GameView, d: Direction, held: bool) -> bool {
     if d == facing(state) {
         return true;
     }
-    !held
-        && crate::attack::step(state, &crate::attack::Link::read(&state.ram()[..0x800]), d).is_ok()
-        && !state.presses_statue(d)
+    let s = crate::attack::Link::read(&state.ram()[..0x800]);
+    if held || s.doorway != 0 {
+        return false;
+    }
+    // The ladder is laid on a frame that ends on a grid point facing water with the press held: where Link stands
+    // after the turning frame (a turn back off the grid can reach the grid point in it).
+    let Ok(n) = crate::attack::step(state, &s, d) else { return false };
+    let lays = n.offset == 0 && state.lays_ladder(i32::from(n.x), i32::from(n.y), d);
+    n.dir == d.value() && n.doorway == 0 && !lays && !state.presses_statue(d)
 }
 
 /// The way Link faces, as the WAIT that turns him nowhere (a plain WAIT); N where `ObjDir` holds no one direction.

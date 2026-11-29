@@ -340,6 +340,10 @@ fn a_recording_reads_back_every_stream() {
     assert_eq!(masks.iter().map(|m| m.frame).collect::<Vec<_>>(), [0, 16, 32, 48, 64, 80, 96]);
     assert_eq!(masks[1], Mask { frame: 16, ..mask(16) });
     assert!(masks[0].allows(4) && !masks[1].allows(4) && masks[1].blocked == [(4, 2)]);
+    // Read for people: WAIT's lengths are its own (schema 4), MOVE's the table's.
+    let kinds = &names.mask_json(&masks[0])["kinds"];
+    assert_eq!(kinds["WAIT"]["durations"], json!([0, 4, 8, 16]));
+    assert_eq!(kinds["MOVE"]["durations"], json!([4, 8, 16, 32]));
 
     let states: Vec<_> = replay.states().collect();
     assert_eq!(
@@ -583,17 +587,18 @@ fn newer_and_damaged_files_are_refused_without_a_panic() {
 
     assert_eq!(Replay::parse(b"TFMOVIE\0 not one of ours, but long enough to hold a header".to_vec()).unwrap_err().to_string(), "not a TFREPLAY file");
     let mut newer = bytes.clone();
-    newer[8] = 5;
+    let next = REPLAY_VERSION + 1;
+    newer[8] = next as u8;
     let error = Replay::parse(newer.clone()).unwrap_err();
-    assert_eq!(error, ReplayError::Version { found: 5, recorded_by: Some("1.3.1.0".into()) });
+    assert_eq!(error, ReplayError::Version { found: next, recorded_by: Some("1.3.1.0".into()) });
     assert_eq!(
         error.to_string(),
-        "replay version 5 (recorded by triforce 1.3.1.0); this reader reads up to 4: update"
+        format!("replay version {next} (recorded by triforce 1.3.1.0); this reader reads up to {REPLAY_VERSION}: update")
     );
     newer.truncate(60);
     assert_eq!(
         Replay::parse(newer).unwrap_err().to_string(),
-        "replay version 5; this reader reads up to 4: update"
+        format!("replay version {next}; this reader reads up to {REPLAY_VERSION}: update")
     );
 
     for cut in (0..bytes.len()).step_by(97) {

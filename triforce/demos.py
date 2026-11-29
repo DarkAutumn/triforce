@@ -156,7 +156,8 @@ class DemoRecorder:
 
 
 def save_demos(path, observations: list[dict], actions: list[tuple[int, int, int]]):
-    """Writes demonstration rows to ``path`` (``.npz``)."""
+    """Writes demonstration rows to ``path`` (``.npz``), with the action schema their indices are in
+    (``action_schema``: :func:`load_demos` refuses another)."""
     if not observations:
         raise ValueError("no demonstration rows to save")
     keys = sorted(observations[0])
@@ -165,17 +166,24 @@ def save_demos(path, observations: list[dict], actions: list[tuple[int, int, int
     arrays = {f'obs/{k}': np.stack([np.asarray(o[k]) for o in observations]) for k in keys if k != MASK_KEY}
     arrays['mask'] = np.stack([np.asarray(o[MASK_KEY]) for o in observations]).astype(bool)
     arrays['actions'] = np.asarray(actions, dtype=np.int64).reshape(-1, 3)
+    arrays['action_schema'] = np.asarray(_native.ACTION_SCHEMA_VERSION, dtype=np.int64)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     with open(path, 'wb') as file:
         np.savez_compressed(file, **arrays)
 
 
 def load_demos(paths) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tensor]:
-    """Reads one or more demonstration files as ``PPO.demo_batch``: (obs, masks, actions) tensors."""
+    """Reads one or more demonstration files as ``PPO.demo_batch``: (obs, masks, actions) tensors.  A file recorded
+    on another action schema (or before files named theirs: schema 3 and older) is refused (ValueError): its index
+    triples mean other actions (schema 4 gave WAIT a direction and the lengths 0-16)."""
     parts = []
     for path in paths:
         with np.load(path) as data:
             parts.append({k: data[k] for k in data.files})
+        schema = int(parts[-1]['action_schema']) if 'action_schema' in parts[-1] else None
+        if schema != _native.ACTION_SCHEMA_VERSION:
+            raise ValueError(f"{path}: demonstrations of action schema {schema or '3 or older'}, this code's is "
+                             f"{_native.ACTION_SCHEMA_VERSION}: record them again")
     keys = sorted(k for k in parts[0] if k.startswith('obs/'))
     for part, path in zip(parts, paths):
         if sorted(k for k in part if k.startswith('obs/')) != keys:

@@ -61,6 +61,10 @@ pub struct SessionCheckpoint<S> {
     open_clip: Option<OpenClip>,
 }
 
+/// The fewest frames a [`Session::trial`] judges an action on (2.0.2.0): a shorter action is followed by frames of
+/// no buttons up to it.
+pub const MIN_TRIAL_FRAMES: u32 = 4;
+
 /// What [`Session::trial`] found.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TrialOutcome {
@@ -633,12 +637,17 @@ impl<N: Nes> Session<N> {
         Ok(change)
     }
 
-    /// Executes `action` as a trial (act modes' foresight, `policy::act::Foresight`) and comes back to exactly where
-    /// the session stood: the machine (RAM, the game's random numbers, CPU and PPU), the frame and step counters, the
-    /// credit ledger, the state, the mask, the open clip and the last pre-entry snapshot. It runs in simulation mode
-    /// (nothing rendered, published or paced; a recording is cut back to the restore point) without the weapon
-    /// look-ahead (only Link's health is wanted). `rng_phase`: first write the game's random numbers at this phase
-    /// ([`crate::rng::write`]), a redrawn future; None: the game's own future.
+    /// Executes `action` as a trial (act modes' foresight, `policy::act::Foresight`, and the lab's tried labels) and
+    /// comes back to exactly where the session stood: the machine (RAM, the game's random numbers, CPU and PPU), the
+    /// frame and step counters, the credit ledger, the state, the mask, the open clip and the last pre-entry snapshot.
+    /// It runs in simulation mode (nothing rendered, published or paced; a recording is cut back to the restore point)
+    /// without the weapon look-ahead (only Link's health is wanted). `rng_phase`: first write the game's random
+    /// numbers at this phase ([`crate::rng::write`]), a redrawn future; None: the game's own future.
+    ///
+    /// An action shorter than [`MIN_TRIAL_FRAMES`] is judged on that many frames: frames of no buttons follow it, and
+    /// what they cost counts as the action's (the lead's decision, 2.0.2.0: WAIT 0 is 1 frame and WAIT D 0 2, and
+    /// a guard or planner judging them on those alone would almost never refuse them; the shortest action before
+    /// schema 4 ran 4-5).
     pub fn trial(&mut self, action: Action, rng_phase: Option<u32>) -> Result<TrialOutcome, ZeldaError> {
         let checkpoint = self.checkpoint();
         let pre_entry = self.executor.last_pre_entry.take();
@@ -651,16 +660,31 @@ impl<N: Nes> Session<N> {
         }
         let start = self.machine.frame;
         let result = self.act(action);
+        // The frames of no buttons up to the horizon, and what they cost: hearts, life, a Bubble's touch.
+        let padded = match &result {
+            Ok(change) if !change.state.game_over() && self.machine.frame - start < u64::from(MIN_TRIAL_FRAMES) => {
+                self.machine.step(0, MIN_TRIAL_FRAMES - (self.machine.frame - start) as u32);
+                let after = self.build_state();
+                let rose = |var: Var| after.peek(var.addr()) > change.state.peek(var.addr());
+                Some((
+                    (change.state.health() - after.health()).max(0.0),
+                    after.game_over(),
+                    rose(Var::SwordBlockedLongTimer) || rose(Var::SwordBlocked),
+                ))
+            }
+            _ => None,
+        };
         let frames = (self.machine.frame - start) as u32;
         self.resume(&checkpoint);
         self.look_ahead = look_ahead;
         self.set_simulating(simulating);
         self.executor.last_pre_entry = pre_entry;
         let change = result?;
+        let (lost, over, touched) = padded.unwrap_or((0.0, false, false));
         Ok(TrialOutcome {
-            health_lost: change.health_lost,
-            game_over: change.state.game_over(),
-            blocked: change.bubble_touched(),
+            health_lost: change.health_lost + lost,
+            game_over: change.state.game_over() || over,
+            blocked: change.bubble_touched() || touched,
             frames,
         })
     }

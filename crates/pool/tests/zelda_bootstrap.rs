@@ -12,7 +12,7 @@ use pool::{ObsData, Pool, PoolOptions};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use zcore::{MachineState, Rom, ZCore};
-use zelda::{Action, ActionMask, MASK_SIZE, SessionSnapshot};
+use zelda::{Action, ActionKind, ActionMask, MASK_SIZE, SessionSnapshot};
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -38,7 +38,8 @@ impl StateStore<MachineState> for TfzStore {
     }
 }
 
-/// WAITs; values every observation at `VALUE` (so a bootstrapped row shows it, a zero-value ending doesn't).
+/// WAITs (the first way the mask offers one); values every observation at `VALUE` (so a bootstrapped row shows it, a
+/// zero-value ending doesn't).
 struct Waits;
 
 const VALUE: f32 = 1.0;
@@ -59,8 +60,8 @@ impl Actor<ZeldaAction> for Waits {
     ) -> Result<(ZeldaAction, Decision), String> {
         let flat: [bool; MASK_SIZE] = obs.bool(ACTION_MASK).try_into().unwrap();
         let mask = ActionMask::from_flat(&flat);
-        let action = Action::parse("WAIT 8").map_err(|e| e.to_string())?;
-        assert!(mask.is_allowed(&action), "WAIT 8 is legal");
+        let way = *mask.directions(ActionKind::Wait).first().ok_or("WAIT is legal")?;
+        let action = Action::new(ActionKind::Wait, way, 8).map_err(|e| e.to_string())?;
         Ok((action.to_indices().map(|i| i as i64), Decision::default()))
     }
 

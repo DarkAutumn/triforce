@@ -118,7 +118,8 @@ fn act(env: &mut Env, text: &str) -> StepResult {
         let ridden = env.step(shove).unwrap();
         assert!(!(ridden.terminated || ridden.truncated), "the episode ended riding out a shove before {text}");
     }
-    env.step(Action::parse(text).unwrap()).unwrap()
+    let at = (state(env).full_location(), state(env).link.position);
+    env.step(Action::parse(text).unwrap()).unwrap_or_else(|e| panic!("{text} at {at:?}: {e:?}"))
 }
 
 fn term(info: &StepInfo, name: &str) -> Option<f64> {
@@ -233,24 +234,20 @@ fn greedy_step(env: &mut Env) -> Result<StepResult, EnvError> {
     env.step(action)
 }
 
-/// Walker aid (controller input, round 40): before a turn toward `d`, Link is walked onto the grid line of the tile
-/// he is on. The game turns him on the nearest grid line, which may lie in the tile before (E from Y $88 in row 10
-/// went back to $85 in row 9; the closing frame of no buttons used to leave him on a grid line more often).
+/// Walker aid (controller input, round 40): before a turn toward `d`, Link is walked onto the grid point the game
+/// takes the turn at (`GameView::press_point`: the one the mask judges it from since 2.0.2.0, which the target
+/// observation plans from too).
 fn line_up_for_turn(env: &mut Env, d: Direction) {
-    let facing = state(env).link.direction;
-    if !facing.is_cardinal() || d == facing || d == facing.opposite() {
-        return;
-    }
     for _ in 0..8 {
         let s = state(env);
-        let (tile, p) = (s.link.tile(), s.link.position);
-        let (gx, gy) = (tile.0 * 8, tile.1 * 8 + 0x3D);
-        let toward = if p.y != gy && matches!(d, Direction::E | Direction::W) {
+        let Some((gx, gy)) = s.press_point(d) else { return };
+        let p = s.link.position;
+        let toward = if p.y != gy {
             if p.y < gy { Direction::S } else { Direction::N }
-        } else if p.x != gx && matches!(d, Direction::N | Direction::S) {
-            if p.x < gx { Direction::E } else { Direction::W }
+        } else if p.x < gx {
+            Direction::E
         } else {
-            return;
+            Direction::W
         };
         env.session_mut().press(zelda::executor::direction_buttons(toward), 1);
     }

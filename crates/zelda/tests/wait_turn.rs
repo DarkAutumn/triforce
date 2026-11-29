@@ -70,57 +70,260 @@ fn wait_with_a_direction_turns_link_and_holds_nothing() {
     }
 }
 
-/// Every interior grid point of a few rooms with walls and blocks inside: Link put there at rest (test setup), walked
-/// two frames S (off the grid by 3 pixels, still walking away from the point he left), then the mask's MOVE W and
-/// MOVE E against the game: held, does the press ever move Link that way? The game walks him back N to the grid
-/// point first (asm:Link_ModifyDirOnGridLine case 6) and turns him there only where the way is open
-/// (asm:Walker_CheckTileCollision), so the mask offers exactly the presses that move him; both outcomes occur.
-#[test]
-fn an_off_grid_press_across_the_line_is_offered_only_where_the_grid_point_lets_it() {
-    use Direction::{E, S as South, W};
-    let (mut offered, mut refused) = (0, 0);
-    for state in ["1_44w_0", "d3first_0_1fw_0"] {
-        let Some(mut s) = session(state) else { return };
-        // The clock: monsters stand still and Link is invincible (nothing shoves him mid-scan).
-        s.nes_mut().poke(0x66C, 1);
-        s.apply_ram(&[]);
-        let room = s.snapshot();
-        let level = s.state().level();
-        // Inside the screen edges (a press there scrolls) and the dungeon room's bounds.
-        let (ys, xs) = if level == 0 { (0x45..=0xC5, 0x10..=0xE0) } else { (0x65..=0xB5, 0x28..=0xC8) };
-        for y in ys.step_by(8) {
-            for x in xs.clone().step_by(8) {
-                s.restore(&room);
-                for (addr, value) in [(0x70u16, x as u8), (0x84, y as u8), (0x394, 0), (0x98, 4)] {
-                    s.nes_mut().poke(addr, value); // Link put at rest on the grid point (test setup)
-                }
-                s.apply_ram(&[]);
-                if !s.state().can_link_move(South) {
+const CARDINALS: [Direction; 4] = [Direction::N, Direction::S, Direction::W, Direction::E];
+
+type Snap = zelda::SessionSnapshot<zcore::MachineState>;
+
+/// `state` loaded with the clock (monsters stand still, Link invincible: nothing moves him mid-scan) and, with
+/// `ladder`, the ladder in the bag (test setup), one frame of no buttons on (a push block is ready only after it,
+/// `$34D`).
+fn scan_session(state: &str, ladder: bool) -> Option<S> {
+    let mut s = session(state)?;
+    s.nes_mut().poke(0x66C, 1);
+    if ladder {
+        s.apply_ram(&[(Var::StepLadder, 1)]);
+    }
+    s.press(0, 1);
+    Some(s)
+}
+
+/// Where a scan looks: the load (states that enter by a door start in the doorway) and every frame of walking on into
+/// the room from it (the doorway, its mouth); every 16 pixels of the room, Link put at rest on the grid point facing
+/// each way (test setup) and walked that way 1 to 5 frames (off the grid by 1, 3, 4, 6 and 7 pixels: both of
+/// asm:Link_ModifyDirOnGridLine's cases, back under 4 pixels, on from 4).
+fn spots(s: &mut S) -> Vec<Snap> {
+    let room = s.state().full_location();
+    let in_room = |s: &S| s.state().full_location() == room && s.state().mode() == 5 && s.state().link.status == 0;
+    let load = s.snapshot();
+    let mut out = vec![load.clone()];
+    let facing = s.state().link.direction;
+    for _ in 0..24 {
+        s.press(direction_buttons(facing), 1);
+        if !in_room(s) {
+            break;
+        }
+        out.push(s.snapshot());
+    }
+    let (ys, xs) = if s.state().level() == 0 { (0x45..=0xC5, 0x10..=0xE0) } else { (0x5D..=0xBD, 0x20..=0xD0) };
+    for y in ys.step_by(16) {
+        for x in xs.clone().step_by(16) {
+            for heading in CARDINALS {
+                s.restore(&load);
+                s.apply_ram(&[
+                    (Var::LinkX, x as u8),
+                    (Var::LinkY, y as u8),
+                    (Var::LinkGridOffset, 0),
+                    (Var::LinkDirection, heading.value()),
+                    (Var::DoorwayDir, 0),
+                ]);
+                if !s.state().can_link_move(heading) {
                     continue;
                 }
-                s.press(direction_buttons(South), 2);
-                let offset = s.state().var(Var::LinkGridOffset);
-                if !(1..4).contains(&offset) || s.state().var(Var::DoorwayDir) != 0 {
-                    continue;
-                }
-                let here = s.snapshot();
-                for d in [W, E] {
-                    s.restore(&here);
-                    let mask = s.mask().is_allowed(&Action::new(ActionKind::Move, d, 8).unwrap());
-                    let x0 = s.state().link.position.x;
-                    let mut moved = false;
-                    for _ in 0..12 {
-                        s.press(direction_buttons(d), 1);
-                        let nx = s.state().link.position.x;
-                        moved |= if d == W { nx < x0 } else { nx > x0 };
+                out.push(s.snapshot());
+                for _ in 0..5 {
+                    s.press(direction_buttons(heading), 1);
+                    if !in_room(s) || s.state().var(Var::LinkGridOffset) == 0 {
+                        break;
                     }
-                    let label = format!("{state} from ({x:02X},{y:02X}) 3 px S: MOVE {}", d.name());
-                    assert_eq!(mask, moved, "{label}: the mask against the game");
-                    if moved { offered += 1 } else { refused += 1 }
+                    out.push(s.snapshot());
                 }
             }
         }
     }
-    eprintln!("{offered} presses offered, {refused} refused");
-    assert!(offered > 20 && refused > 5, "{offered} {refused}");
+    s.restore(&load);
+    out
+}
+
+/// Link's 8-bit move along `d` from `from` (a wrap crosses `$00`).
+fn along(d: Direction, from: (i32, i32), to: (i32, i32)) -> i8 {
+    let v = match d {
+        Direction::N => from.1 - to.1,
+        Direction::S => to.1 - from.1,
+        Direction::W => from.0 - to.0,
+        _ => to.0 - from.0,
+    };
+    v as u8 as i8
+}
+
+fn describe(s: &S) -> String {
+    let st = s.state();
+    format!(
+        "{:?} offset {} facing {:?} doorway {} ladder {}",
+        st.full_location(),
+        st.var(Var::LinkGridOffset),
+        st.link.direction,
+        st.var(Var::DoorwayDir),
+        st.var(Var::LadderSlot)
+    )
+}
+
+/// Off the grid, in rooms with walls and blocks inside, a dungeon and an overworld screen, every doorway walked into,
+/// the push block's room and the half-water squares of 1:0x33 with the ladder: every press across Link's line
+/// (`GameView::press_point`) against the game, held 12 frames: does it move Link that way? The game walks him on or
+/// back to the grid point first (asm:Link_ModifyDirOnGridLine cases 5 and 6) and turns him there only where the way
+/// is open (asm:Walker_CheckTileCollision), so the mask offers exactly the presses that move him; both outcomes occur.
+#[test]
+fn an_off_grid_press_across_the_line_is_offered_only_where_the_grid_point_lets_it() {
+    let (mut offered, mut refused) = (0, 0);
+    let states = [("1_44w_0", false), ("d3first_0_1fw_0", false), ("1_22e_0", false), ("d3first_1_33n_0", true)];
+    for (state, ladder) in states {
+        let Some(mut s) = scan_session(state, ladder) else { return };
+        let room = s.state().full_location();
+        for spot in spots(&mut s) {
+            for d in CARDINALS {
+                s.restore(&spot);
+                // A push block takes its press held longer than the scan's 12 frames before it slides
+                // (`a_push_block_is_pushed_from_off_the_grid`).
+                if s.state().press_point(d).is_none() || s.state().is_push_block_direction(d) {
+                    continue;
+                }
+                let mask = s.mask().is_allowed(&Action::new(ActionKind::Move, d, 8).unwrap());
+                let (from, label) = (at(&s), format!("{state} at {:?} {}", at(&s), describe(&s)));
+                let mut moved = false;
+                for _ in 0..12 {
+                    s.press(direction_buttons(d), 1);
+                    moved |= along(d, from, at(&s)) > 0 || s.state().full_location() != room;
+                }
+                assert_eq!(mask, moved, "{label}: MOVE {}: the mask against the game", d.name());
+                if moved { offered += 1 } else { refused += 1 }
+            }
+        }
+    }
+    eprintln!("{offered} presses across offered, {refused} refused");
+    assert!(offered > 50 && refused > 20, "{offered} {refused}");
+}
+
+/// Every WAIT D the mask offers away from Link's facing, wherever a scan looks (on and off the grid, in and at the
+/// mouth of doorways, by the ladder's water with the ladder, beside gravestones and Armos statues): played as WAIT D 0
+/// it turns Link to face D and does nothing else: he moves at most 2 pixels, stays in the room and out of (or in) the
+/// doorway he was, lays no ladder and wakes nothing (`zelda::actions::wait_turns`). And off the grid no press across
+/// his line is offered: it would walk him on, the grid-point skip's priming press.
+#[test]
+fn every_offered_wait_turns_link_and_does_nothing_else() {
+    let (mut offered, mut refused_across) = (0, 0);
+    let states = [
+        ("1_44w_0", false),
+        ("d3first_0_1fw_0", false),
+        ("1_33s_0", true),
+        ("4_21s_0", true),
+        ("0_21s_0", false),
+        ("0_34s_0", false),
+    ];
+    for (state, ladder) in states {
+        let Some(mut s) = scan_session(state, ladder) else { return };
+        for spot in spots(&mut s) {
+            for d in CARDINALS {
+                s.restore(&spot);
+                let st = s.state().clone();
+                if d == st.link.direction || st.link.direction == Direction::None {
+                    continue;
+                }
+                let wait = Action::new(ActionKind::Wait, d, 0).unwrap();
+                if !s.mask().is_allowed(&wait) {
+                    refused_across += u32::from(st.press_point(d).is_some());
+                    continue;
+                }
+                let label = format!("{state} at {:?} {}: WAIT {} 0", at(&s), describe(&s), d.name());
+                assert!(st.press_point(d).is_none(), "{label}: offered across the line");
+                let objects = |v: &zelda::GameView| (1..=11u16).filter(|&k| v.peek(0x34F + k) != 0).count();
+                let before = (st.full_location(), st.var(Var::DoorwayDir), st.var(Var::LadderSlot), objects(&st));
+                let from = at(&s);
+                s.act(wait).unwrap();
+                let now = s.state().clone();
+                assert_eq!(now.link.direction, d, "{label}: turned");
+                let after = (now.full_location(), now.var(Var::DoorwayDir), now.var(Var::LadderSlot), objects(&now));
+                assert_eq!(after, before, "{label}: room, doorway, ladder and objects");
+                let (dx, dy) = (now.link.position.x - from.0, now.link.position.y - from.1);
+                assert!(dx.abs() <= 2 && dy.abs() <= 2, "{label}: moved {dx},{dy}");
+                offered += 1;
+            }
+        }
+    }
+    eprintln!("{offered} WAIT turns offered; {refused_across} presses across refused");
+    assert!(offered > 200 && refused_across > 50, "{offered} {refused_across}");
+}
+
+/// The fable review's sequence (Nov 29): `MOVE s 8` from rest on a grid point ends 3 pixels before the next one in
+/// one of the skip's cadences, where one frame across the line then `MOVE s` skips the next grid point's tests
+/// (mechanics.md "Grid-point skip"). The frame across is a WAIT D 0, and it is not offered: off the grid a press
+/// across never turns Link.
+#[test]
+fn the_skip_priming_press_is_no_wait() {
+    let Some(mut s) = scan_session("d3first_0_1fw_0", false) else { return };
+    let load = s.snapshot();
+    for (heading, across) in [(Direction::E, [Direction::N, Direction::S]), (Direction::N, [Direction::W, Direction::E])]
+    {
+        s.restore(&load);
+        let way = heading.value();
+        s.apply_ram(&[(Var::LinkX, 0x60), (Var::LinkY, 0x8D), (Var::LinkGridOffset, 0), (Var::LinkDirection, way)]);
+        assert!(s.state().can_link_move(heading), "{heading:?}");
+        s.act(Action::new(ActionKind::Move, heading, 8).unwrap()).unwrap();
+        assert_ne!(s.state().var(Var::LinkGridOffset), 0, "{heading:?}: off the grid after MOVE 8");
+        for d in across {
+            let wait = Action::new(ActionKind::Wait, d, 0).unwrap();
+            assert!(!s.mask().is_allowed(&wait), "{heading:?}: WAIT {} 0 offered: {}", d.name(), s.mask());
+        }
+    }
+}
+
+/// In a doorway on the screen edge facing into the room (1:0x44's W doorway, X `$00`), a WAIT toward the edge would
+/// start the room change (asm:Link_CheckScreenEdge runs in a doorway without the tile test): not offered.
+#[test]
+fn no_wait_toward_the_screen_edge_from_a_doorway() {
+    let Some(mut s) = scan_session("1_44w_0", false) else { return };
+    let east = Direction::E.value();
+    s.apply_ram(&[(Var::LinkX, 0), (Var::LinkGridOffset, 0), (Var::LinkDirection, east), (Var::DoorwayDir, east)]);
+    assert!(!s.mask().is_allowed(&Action::parse("WAIT W 0").unwrap()), "{}", s.mask());
+}
+
+/// 1:0x33 and 5:0x47 have squares half floor, half water: going up or down the game's collision test takes the higher
+/// tile, water, and with the ladder it lays the ladder and walks Link onto it (asm:Tile_GetAtObjOffset,
+/// asm:Link_EndMoveAndAnimate@CheckLadder). The model held them walls (Act58's census: the game walked Link through
+/// them); on the grid point and off it the mask offers the MOVE, and the game moves Link that way.
+#[test]
+fn half_water_squares_take_the_ladder() {
+    for (state, x, y, d) in [
+        ("d3first_1_33n_0", 152u8, 0x6Du8, Direction::S),
+        ("d3first_1_33n_0", 168, 0xA5, Direction::N),
+        ("5_47s_0", 40, 0x5D, Direction::S),
+    ] {
+        let Some(mut s) = scan_session(state, true) else { return };
+        let label = format!("{state} ({x:02X},{y:02X}) {}", d.name());
+        let east = Direction::E.value();
+        s.apply_ram(&[(Var::LinkX, x), (Var::LinkY, y), (Var::LinkGridOffset, 0), (Var::LinkDirection, east), (Var::DoorwayDir, 0)]);
+        let on_grid = s.snapshot();
+        // Off the grid too: 3 pixels short of the point, 5 past the one before, walking E (case 5 carries him on to
+        // the point).
+        s.apply_ram(&[(Var::LinkX, x - 3), (Var::LinkGridOffset, 5)]);
+        let off_grid = s.snapshot();
+        for (spot, where_) in [(on_grid, "on the grid point"), (off_grid, "3 pixels before it")] {
+            s.restore(&spot);
+            let mask = s.mask().is_allowed(&Action::new(ActionKind::Move, d, 8).unwrap());
+            let from = at(&s);
+            let mut moved = false;
+            for _ in 0..12 {
+                s.press(direction_buttons(d), 1);
+                moved |= along(d, from, at(&s)) > 0;
+            }
+            assert!(moved, "{label} {where_}: the game moves Link that way");
+            assert!(mask, "{label} {where_}: the mask offers it");
+        }
+    }
+}
+
+/// The pushes the mask adds are judged from the press point off the grid too: in 1:0x22, 3 pixels E of the grid
+/// point above the push block, walking E away from it (case 6 carries Link back), MOVE S is offered and pushes the
+/// block.
+#[test]
+fn a_push_block_is_pushed_from_off_the_grid() {
+    let Some(mut s) = scan_session("1_22e_0", false) else { return };
+    let east = Direction::E.value();
+    s.apply_ram(&[(Var::LinkX, 99), (Var::LinkY, 125), (Var::LinkGridOffset, 3), (Var::LinkDirection, east), (Var::DoorwayDir, 0)]);
+    assert_eq!(s.state().press_point(Direction::S), Some((96, 125)));
+    assert!(s.state().is_push_block_direction(Direction::S));
+    assert!(s.mask().is_allowed(&Action::parse("MOVE S 32").unwrap()), "{}", s.mask());
+    act(&mut s, "MOVE S 32");
+    act(&mut s, "WAIT S 16");
+    act(&mut s, "WAIT S 16");
+    assert!(s.nes().peek(0x4CF) >= 1, "BlockPushComplete");
 }

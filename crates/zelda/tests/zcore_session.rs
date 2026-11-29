@@ -574,7 +574,8 @@ fn a_trial_leaves_the_session_exactly_as_it_was() {
         session.load(&machine, &opts, &mut ChaCha8Rng::seed_from_u64(3)).unwrap();
         session.set_capture_pre_entry(true);
     }
-    let mut rng = ChaCha8Rng::seed_from_u64(5);
+    // Seed 6: seed 5's walk left the room for 2:0x6e (no hits) once the 2.0.2.0 mask changed its draws.
+    let mut rng = ChaCha8Rng::seed_from_u64(6);
     let (mut lost, mut redrawn_differs) = (0, 0);
     for step in 0..300 {
         if s.state().game_over() {
@@ -597,11 +598,27 @@ fn a_trial_leaves_the_session_exactly_as_it_was() {
         assert_eq!((s.frame(), s.total_frames), (t.frame(), t.total_frames), "step {step}");
         let frames = |c: &zelda::Change| c.frames + c.menu_frames;
         assert_eq!((real.health_lost, frames(&real)), (twin.health_lost, frames(&twin)), "step {step}");
-        // The trial of the game's own future is the step itself.
-        assert_eq!((own.health_lost, own.frames), (real.health_lost, frames(&real)), "step {step}");
+        // The trial of the game's own future is the step itself, judged on at least `MIN_TRIAL_FRAMES` frames: a
+        // shorter step (WAIT 0, WAIT D 0) is followed by frames of no buttons, whose cost counts too.
+        let shortest = if real.state.game_over() { 0 } else { zelda::session::MIN_TRIAL_FRAMES };
+        let horizon = frames(&real).max(shortest);
+        assert_eq!(own.frames, horizon, "step {step}: {action}");
+        if frames(&real) >= zelda::session::MIN_TRIAL_FRAMES {
+            assert_eq!(own.health_lost, real.health_lost, "step {step}");
+        } else {
+            assert!(own.health_lost >= real.health_lost, "step {step}");
+        }
         lost += own.lost() as u32;
     }
-    assert!(lost >= 3, "trials that lose health ({lost})");
+    let end = s.state();
+    assert!(
+        lost >= 3,
+        "trials that lose health ({lost}); at the end {:?} at {:?} health {} game over {}",
+        end.full_location(),
+        end.link.position,
+        end.health(),
+        end.game_over()
+    );
     assert!(redrawn_differs > 0, "a redrawn future plays differently");
     assert_eq!(s.last_pre_entry().is_some(), t.last_pre_entry().is_some());
 }

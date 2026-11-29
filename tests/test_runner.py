@@ -293,8 +293,8 @@ def test_a_run_in_a_low_health_act_mode_replays_bit_exactly(states_dir, models_d
     route = Route.load('d2first', start_from=str(require_state('0_5aw_0')))
     record = replay.record_options(runner.record_meta(route))
     events = []
-    # Seed 2 (3 before round 40: on the timing without the closing frame its Link never dropped below 3 hearts).
-    with runner.pool(route, [2], record=record, num_envs=1, threads=1) as chain:
+    # Seed 3 (2 before 2.0.2.0's mask and target, 3 before round 40: there its Link never dropped below 3 hearts).
+    with runner.pool(route, [3], record=record, num_envs=1, threads=1) as chain:
         chain.play()
         while not chain.pool.wait_idle(timeout=0.05):
             events += chain.poll_events()

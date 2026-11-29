@@ -11,8 +11,10 @@ pub const MAGIC: &[u8; 8] = b"TFREPLAY";
 /// the TARGETS and MASKS sections, DECISIONS quantized (a byte an entry, the hit head's danger, the act mode's draw
 /// and the foresight's vetoes; version 0 and 1 hold `f32`s) and the VISIT event.  Version 3 (Nov 25): the RESET
 /// event (the console's RESET button, `zcore::ZCore::reset`, pressed before that frame; `emu-zelda.py --reset`).
-/// Version 4 (Nov 28): the LOAD event and the LOADED state (a savestate loaded mid-replay, [`Event::Load`]).
-pub const REPLAY_VERSION: u32 = 4;
+/// Version 4 (Nov 28): the LOAD event and the LOADED state (a savestate loaded mid-replay, [`Event::Load`]). Version 5
+/// (2.0.2.0, action schema 4): META `actions` names WAIT's own lengths (`wait_durations`) and WAIT's direction head
+/// (`directional`); a replay without `wait_durations` reads its WAIT with `durations`, as recorded.
+pub const REPLAY_VERSION: u32 = 5;
 
 pub(crate) const HEADER_LEN: usize = 48;
 pub(crate) const ENTRY_LEN: usize = 32;

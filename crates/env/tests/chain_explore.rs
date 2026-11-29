@@ -403,7 +403,8 @@ fn cave_bounce_hits_the_wrong_exit_limit(nes: ZCore, data: &Arc<GameData>) -> ZC
     c.max_steps = 5000;
     c.max_wrong_exits = 3;
     let south = parse("MOVE S 16");
-    let r = drive(&mut c, 0, |s, rng| {
+    // Seed 1: seed 0's random walk left the route into untagged 0:0x79 once the 2.0.2.0 mask changed its draws.
+    let r = drive(&mut c, 1, |s, rng| {
         if s.state().in_cave() && s.mask().is_allowed(&south) { south } else { random_policy(s, rng) }
     });
     let rooms: Vec<_> = r.rooms.iter().map(|x| (&x.room, x.in_cave, &x.outcome, x.steps)).collect();

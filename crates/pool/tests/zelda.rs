@@ -243,7 +243,7 @@ impl<F: FnMut(&ActionMask, i64) -> zelda::Action + Send> Actor<ZeldaAction> for 
     ) -> Result<(ZeldaAction, Decision), String> {
         let flat: [bool; MASK_SIZE] = obs.bool(ACTION_MASK).try_into().unwrap();
         let action = (self.0.lock())(&ActionMask::from_flat(&flat), job);
-        Ok((action.to_indices().map(|i| i as i64), Decision::default()))
+        Ok((indices_in(action, obs), Decision::default()))
     }
 
     fn value(&self, _: &ObsData, _: i64, _: &mut ()) -> Result<f32, String> {
@@ -477,7 +477,7 @@ impl Actor<ZeldaAction> for Recorder {
         } else {
             random_action(&mask, &mut ChaCha8Rng::seed_from_u64(0), None)
         };
-        Ok((action.to_indices().map(|i| i as i64), Decision::default()))
+        Ok((indices_in(action, obs), Decision::default()))
     }
 
     fn value(&self, _: &ObsData, _: i64, _: &mut ()) -> Result<f32, String> {
@@ -899,7 +899,7 @@ where
     let start = env.reset(obs.row(), &mut events).unwrap().expect("a run");
     loop {
         let flat: [bool; MASK_SIZE] = obs.bool(ACTION_MASK).try_into().unwrap();
-        let action = pick(&ActionMask::from_flat(&flat), &obs).to_indices().map(|i| i as i64);
+        let action = indices_in(pick(&ActionMask::from_flat(&flat), &obs), &obs);
         if env.step(action, obs.row(), &mut events).unwrap().terminated {
             break;
         }
@@ -1280,11 +1280,22 @@ fn the_replay_tables_are_the_games() {
     assert_eq!(replay::OUTCOME_CLASSES.to_vec(), env::rewards::OUTCOMES.to_vec());
 }
 
-fn wait_action() -> [i64; 3] {
-    zelda::Action::parse("WAIT 8")
-        .unwrap()
-        .to_indices()
-        .map(|i| i as i64)
+fn wait_action(obs: &ObsData) -> [i64; 3] {
+    indices_in(zelda::Action::parse("WAIT 8").unwrap(), obs)
+}
+
+/// The head indices of `action` chosen on `obs`: a plain WAIT (text `WAIT 8`, Link's facing) is the WAIT toward the
+/// facing the observation shows (`link`'s `facing_N`..`facing_E`, columns 5-8), as the session resolves it.
+fn indices_in(action: zelda::Action, obs: &ObsData) -> [i64; 3] {
+    use zelda::Direction;
+    let action = if action.kind == ActionKind::Wait && action.direction == Direction::None {
+        let link = obs.f32(LINK);
+        let way = (5..9).position(|i| link[i] > 0.5).unwrap_or(0);
+        zelda::Action { direction: [Direction::N, Direction::S, Direction::W, Direction::E][way], ..action }
+    } else {
+        action
+    };
+    action.to_indices().map(|i| i as i64)
 }
 
 fn eval_jobs() -> Vec<EvalJob> {
@@ -1333,7 +1344,7 @@ fn eval_jobs_are_shared_and_each_result_is_independent_of_the_env() {
     let mut expected = Vec::new();
     while direct.reset(obs.row(), &mut events).unwrap().is_some() {
         while !direct
-            .step(wait_action(), obs.row(), &mut events)
+            .step(wait_action(&obs), obs.row(), &mut events)
             .map(|o| o.terminated || o.truncated)
             .unwrap()
         {}

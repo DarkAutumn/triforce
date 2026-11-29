@@ -82,7 +82,10 @@ class Action:
         return Action(kind, dir_value, dur_value)
 
     def to_indices(self) -> np.ndarray:
-        """(kind, direction, duration) head indices; non-applicable heads are 0 (a plain WAIT's direction too)."""
+        """(kind, direction, duration) head indices; non-applicable heads are 0. A plain WAIT has no direction index
+        (it is Link's facing, which the native session resolves): ValueError."""
+        if self.kind == ActionKind.WAIT and self.direction == Direction.NONE:
+            raise ValueError(f"{self}: a plain WAIT has no direction index (Link's facing); name its direction")
         return np.array([int(self.kind),
                          DIRECTION_INDEX.get(self.direction, 0) if self.kind in DIRECTIONAL_KINDS else 0,
                          duration_index(self.kind).get(self.duration, 0) if self.kind in TIMED_KINDS else 0],

@@ -42,7 +42,10 @@ by its act mode (`docs/rust-actor.md` "Act modes": `sample`, `argmax`, or a rule
 as `floor:0.03`, optionally another for low health, `+low:H:MODE`, read from Link's hearts before each decision, and
 foresight, `+guard:K` / `+plan:K:S[:R]`: the decision's action tried in the emulator first (`Session::trial`) and
 replaced by the next of K when it would lose health; every draw uses Gumbel noise keyed to (episode job,
-decision)). The job is an eval job's or chain run's seed, or a per-episode key in training, so an episode plays the
+decision)). A trial judges an action on at least `MIN_TRIAL_FRAMES` (4) frames: a shorter one (WAIT 0 is 1 frame,
+WAIT D 0 2) is followed by frames of no buttons up to it, and what they cost counts as its (the lead's decision,
+2.0.2.0), for the guard and the planner as for the hit head's `--try-others` labels. The job is an eval job's or
+chain run's seed, or a per-episode key in training, so an episode plays the
 same on any env or thread.
 Training makes one `rollout(policies, T, buffers)` call per rollout: every env steps `T` decisions and the buffers
 get, per env, the `T + 1` observations, the actions, the Rust policy's log-prob/entropy/value, rewards, frames,
@@ -129,9 +132,12 @@ and with no ladder out; Inspect817, Nov 28: MOVE W was offered 3 pixels off the 
 to a grid point with a wall W of it), and the pushes the mask adds (a push block, the secret Armos and gravestone) are
 judged from that grid point too (`GameView::press_point`). WAIT (action schema 4) is offered toward Link's facing
 always (a plain WAIT: nothing pressed) and toward each other cardinal where one frame of it is a turn the game takes
-(`actions::wait_turns`: `attack::step` accepts the frame, so not dropped by asm:Link_FilterInput, not in a Like-Like's
-hold, and neither leaving the room, entering a doorway nor opening a door; and no overworld Armos or gravestone square
-ahead, `GameView::presses_statue`, which one frame wakes or opens, asm:Spawn_CheckTouchedArmosOrGravestone). The
+and nothing more (`actions::wait_turns`: `attack::step`'s frame leaves Link facing it and in no doorway, so not off
+the grid across his line, which walks him on or back and is the grid-point skip's priming press; none in a doorway,
+where a press across walks him along it and a turn back can take him out of it or, on the screen edge, out of the
+room; not dropped by asm:Link_FilterInput, not in a Like-Like's hold; neither leaving the room, entering a doorway
+nor opening a door; no ladder laid where the frame ends, `GameView::lays_ladder`; and no overworld Armos or gravestone
+square ahead, `GameView::presses_statue`, which one frame wakes or opens, asm:Spawn_CheckTouchedArmosOrGravestone). The
 executor presses that direction on the WAIT's first frame (Link turns, and moves a pixel or two where the way is
 open), then nothing for its duration, then the closing frame every action but a MOVE keeps: WAIT D 0 is 2 frames,
 a plain WAIT 0 one. The dock macro's WAIT is the one toward his facing. A secret Armos's statue push
@@ -793,7 +799,9 @@ the builder.
 Schema v2 added `target` (`TARGET_FEATURES`), filled only with `obs.target: true` (default false; the key always
 exists, so every specialist shares one layout). It reads the PBRS wavefront, which the env computes whenever
 `reward.pbrs` or `obs.target` is on (dropped items are targets as `reward.item_targets`/`nearby_items` say):
-`target_N/S/W/E` is a one-hot of the neighbour of Link's tile whose distance plus the step's cost (1, plus the
+`target_N/S/W/E` is a one-hot of the neighbour of Link's tile (off the grid the tile of the grid point a press across
+his line takes him to, `GameView::press_tile`, 2.0.2.0; his own tile where that one takes no step) whose distance
+plus the step's cost (1, plus the
 room's `path_costs` on that tile) is lowest and no more than his own, over legal steps only (ties N, S, W, E; all 0
 on a target tile, when unreachable or when no legal step goes lower), `target_distance` is Link's wavefront distance / 32 clamped
 to 1 (1 when unreachable or without a wavefront), `target_dx`/`target_dy` are the pixel offset from Link to the
@@ -2745,7 +2753,7 @@ file; the tools write it themselves, nobody runs anything for it.
 
 ## Replays (`crates/replay`, `crates/pool/src/zelda`, `replay.py`)
 
-A replay (`.tfreplay`, `TFREPLAY`, `REPLAY_VERSION` 4; versions 0-3 still read) is one run or episode, exact enough to play back bit for
+A replay (`.tfreplay`, `TFREPLAY`, `REPLAY_VERSION` 5; versions 0-4 still read; 5, action schema 4: META `actions` names WAIT's own lengths, `wait_durations`) is one run or episode, exact enough to play back bit for
 bit on the emulator alone: no env, reward or model code is needed, so a replay outlives changes to all three.
 Since version 2 (the owner, Nov 23) it also says on its own what the agent was steered to, what it could do and
 what it chose, named by its own META, so it can be shared and filmed without route data, networks or this code.

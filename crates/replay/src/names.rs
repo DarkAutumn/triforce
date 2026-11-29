@@ -244,7 +244,7 @@ impl Names {
                 .collect();
             let durations: Vec<u64> = (0..8)
                 .filter(|u| self.timed(k) && m.durations[k] & (1 << u) != 0)
-                .map(|u| self.durations.get(u).copied().unwrap_or(u as u64))
+                .map(|u| self.duration(k, u).unwrap_or(u as u64))
                 .collect();
             kinds.insert(self.kind(k), json!({"directions": directions, "durations": durations}));
         }
