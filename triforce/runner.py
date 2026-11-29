@@ -343,6 +343,15 @@ class RoomRecord:
     beam_shots_hit: Optional[int] = None
     beam_held_frames: Optional[int] = None
     beam_lost_frame: Optional[int] = None
+    # Clump58 (None/absent in older records; crates/zelda/src/clump.rs ClumpStats): Darknut hits landed and those from
+    # steps begun in the clump spot, Darknut deaths and those in steps begun there, the frames of the steps begun
+    # while a Darknut lived and of those begun in the spot.
+    clump_hits: Optional[int] = None
+    clump_spot_hits: Optional[int] = None
+    clump_kills: Optional[int] = None
+    clump_spot_kills: Optional[int] = None
+    clump_fight_frames: Optional[int] = None
+    clump_spot_frames: Optional[int] = None
     # Decisions taken in the visit (crates/zelda/src/decisions.rs, triforce/variety.py): n, low1/low5 (chosen with
     # probability under 1%/5% under the policy), low1_hit/low5_hit/low1_death/low5_death (followed by a hit or death
     # within 4 decisions), surprisal, act_entropy, actions (hex, two digits per decision), health ([decisions,

@@ -368,6 +368,10 @@ pub struct RewardConfig {
     /// damage-free kill's bomb, a `requires_bombs` room (`env::critic`). 0 = off, the default.
     #[serde(default)]
     pub bomb_catch_min: u8,
+    /// Clump58 (round40.md §7e; the owner, Nov 28: "see what happens if you start adding rewards for fighting in the
+    /// hot zone"): fighting Darknuts from the clump spot (`zelda::clump`). Off by default (absent from the JSON).
+    #[serde(default, skip_serializing_if = "ClumpSpotConfig::is_off")]
+    pub clump_spot: ClumpSpotConfig,
     /// Multiplies every non-terminal reward and penalty (outcome fine-tuning, in [0, 1]); training's
     /// `--shaping-anneal` lowers it between rollouts.
     #[serde(default = "one")]
@@ -406,11 +410,40 @@ impl Default for RewardConfig {
             chase_penalty: 0.0,
             exposed_attack_penalty: 0.0,
             bomb_catch_min: 0,
+            clump_spot: ClumpSpotConfig::default(),
             shaping_scale: 1.0,
             frame_penalty: 0.0,
             exit_health_weight: 0.5,
             heart_value: HeartValueConfig::default(),
         }
+    }
+}
+
+/// `reward.clump_spot:` (Clump58, round40.md §7e) two terms that pay fighting Darknuts from the clump spot
+/// (`zelda::clump`: Link's corner in X 120-128, Y 117-141, round (127.5, 127.5) where he and his mirror, the monsters'
+/// two chase targets, meet; measured where they bunch in every fight room), on a step whose objective is FIGHT with a
+/// Darknut in the room (`zelda::clump::darknut_fight`) as it begins, scaled by `shaping_scale`; both 0 (the default)
+/// = off.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClumpSpotConfig {
+    /// `reward-clump-spot` / `penalty-clump-spot`: `pull` × the fall of `zelda::clump::squares_out` (16-pixel squares
+    /// outside the spot) over the step: a potential's difference, so a visit nets at most `pull` × the squares Link
+    /// came in from, and walking out and back nets nothing. Not on a step that enters a room, loses health (the
+    /// knockback is not his walk) or ends the fight (its last kill).
+    #[serde(default)]
+    pub pull: f64,
+    /// `reward-clump-kill`: `kill` per Darknut's worth of health the step's hits take when it begins in the spot,
+    /// each hit its share (`zelda::clump::darknut_damage`: its damage over the Darknut's full health, red 4, blue 8
+    /// wooden-sword hits; the look-ahead's credited hits, a bomb's on the step that laid it), so a Darknut killed from
+    /// the spot pays `kill` whatever the weapon.
+    #[serde(default)]
+    pub kill: f64,
+}
+
+impl ClumpSpotConfig {
+    pub fn is_off(&self) -> bool {
+        self.pull == 0.0 && self.kill == 0.0
     }
 }
 
@@ -1423,6 +1456,8 @@ impl SpecialistConfig {
             ("reward.aimless_penalty", self.reward.aimless_penalty),
             ("reward.chase_penalty", self.reward.chase_penalty),
             ("reward.exposed_attack_penalty", self.reward.exposed_attack_penalty),
+            ("reward.clump_spot.pull", self.reward.clump_spot.pull),
+            ("reward.clump_spot.kill", self.reward.clump_spot.kill),
             ("reward.sword_blocked_penalty", self.reward.sword_blocked_penalty),
             ("reward.beam_kill_reward", self.reward.beam_kill_reward),
             ("reward.beam_timed_reward", self.reward.beam_timed_reward),
@@ -2376,6 +2411,9 @@ mod tests {
             "reward: {chase_penalty: .nan}",
             "reward: {exposed_attack_penalty: -0.1}",
             "reward: {exposed_attack_penalty: .nan}",
+            "reward: {clump_spot: {pull: -0.05}}",
+            "reward: {clump_spot: {kill: .nan}}",
+            "reward: {clump_spot: {pull: 0.05, radius: 24}}",
             "reward: {block_own_decay: 2}",
             "obs: {shooter: true}", // schema 11: entity_shooter is always filled, no switch
             "reward: {bomb_catch_min: -1}",
@@ -2411,12 +2449,20 @@ mod tests {
             "reward: {chase_penalty: 0.002, bomb_catch_min: 2}",
             "reward: {exposed_attack_penalty: 0.1, block_reward: 1.5, block_own_decay: true}",
             "items: {bombs: free, bomb_catch: 2}",
+            "reward: {clump_spot: {pull: 0.1, kill: 0.5}}",
+            "reward: {clump_spot: {kill: 0.5}}",
         ] {
             assert!(minimal(ok).is_ok(), "{ok} should load: {:?}", minimal(ok).err());
         }
         // Round 38: every family pays a Bubble's touch unless its yaml says otherwise.
         assert_eq!(minimal("").unwrap().reward.sword_blocked_penalty, SWORD_BLOCKED_PENALTY);
         assert_eq!(minimal("reward: {sword_blocked_penalty: 0}").unwrap().reward.sword_blocked_penalty, 0.0);
+        // Clump58: off unless named, and absent from the JSON (the pinned task hashes) while off.
+        let off = minimal("").unwrap();
+        assert!(off.reward.clump_spot.is_off() && off.to_json()["reward"].get("clump_spot").is_none());
+        let on = minimal("reward: {clump_spot: {pull: 0.1, kill: 0.5}}").unwrap();
+        assert_eq!(on.reward.clump_spot, ClumpSpotConfig { pull: 0.1, kill: 0.5 });
+        assert_eq!(on.to_json()["reward"]["clump_spot"], serde_json::json!({"pull": 0.1, "kill": 0.5}));
         let bad = |text: &str| SpecialistConfig::from_yaml(text, "t.yaml", None).is_err();
         assert!(bad(
             "name: t\nrooms: ['(1, 0x73)']\nsuccess: [exit-sideways]\n"

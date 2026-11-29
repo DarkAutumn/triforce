@@ -4,7 +4,9 @@
     .venv/bin/python scripts/full_runs.py run [--runs 100] [--first-seed 0] [--models-dir DIR] [--out DIR]
     .venv/bin/python scripts/full_runs.py report OUT_DIR [--from-replays]
     .venv/bin/python scripts/full_runs.py runs250 [--models-dir DIR] [--team NAME] [--out DIR] [--docs DIR] [--route R]
+                                                  [--version V]
     .venv/bin/python scripts/full_runs.py stats OUT_DIR [--team NAME] [--docs DIR] [--no-archive] [--from-replays]
+                                                [--version V]
     .venv/bin/python scripts/full_runs.py analyze JSON [JSON ...] [--markdown FILE] [--rooms N]
 
 ``run`` plays ``--runs`` runs of ``d3first`` from the start with every run recorded as a replay
@@ -51,7 +53,9 @@ that took each triforce, the endings by kind, deaths and stucks per room (room, 
 visit's hits and hearts lost per room, the cheated items and ending of each run, the median frames to each triforce
 and the kept replays, and the owner's two bomb metrics (``bomb_metrics``: a calculation over each replay,
 ``triforce/bomb_metrics.py``; every window in ``OUT_DIR/bomb_windows.jsonl``).  ``--team`` names a team other than
-main's (``2.0.0.11_one-d1w8.json``).  ``--from-replays``
+main's (``2.0.0.11_one-d1w8.json``).  ``--version`` names the version tested (the record's ``version`` and its file
+name, the kept replays' in the backup), else the chain's provenance says it (the version of the code that played,
+which may be the version before a bump).  ``--from-replays``
 builds the record from ``OUT_DIR/replays/`` (``replay.chain_records``: the runs, the provenance and the route facts;
 the commit is the replays' own, META ``commit``) and writes it as ``OUT_DIR/runs250.replays.json``; what no replay
 knows, the wall times (``events.jsonl``, ``timing.json``) and the lane (``training.json``), still comes from the
@@ -352,7 +356,7 @@ def runs250(args) -> int:
                                                  'commit': commit, 'chain_options': sorted(accepted)}) + '\n')
     if code not in (0, 1):
         return code
-    stats(out, args.team, record_docs(args, out), archive=not args.no_archive)
+    stats(out, args.team, record_docs(args, out), archive=not args.no_archive, version=args.version)
     if team is not None:
         file_runs250(out, team)
     return 0
@@ -502,6 +506,7 @@ def summarize(records: list, provenance: dict, route: dict, seconds=None, total_
         for level, frames in triforce_frames(record, route).items():
             triforce_at[level].append(frames)
         s = scores[record['seed']]
+        # Its own sum, not triforce.land's: the back-test runs a copy of this script in old versions' trees.
         cheated = {item: sum(room.get(f'cheated_{item}') or 0 for room in record.get('rooms') or [])
                    for item in ('bombs', 'keys', 'rupees')}
         rows.append([record['seed'], kind, None if last is None else room_key(last),
@@ -569,9 +574,11 @@ def record_name(version: str, team) -> str:
     return f"{version}{'_' + team if team else ''}.json"
 
 
-def stats(out: Path, team=None, docs: Path = DOCS, archive: bool = True, from_replays: bool = False) -> dict:
+def stats(out: Path, team=None, docs: Path = DOCS, archive: bool = True, from_replays: bool = False,
+          version=None) -> dict:
     """OUT_DIR's runs-250 record (module doc), from its ``runs.jsonl``, meta and the route, or ``from_replays``
-    alone (written as ``OUT_DIR/runs250.replays.json``)."""
+    alone (written as ``OUT_DIR/runs250.replays.json``).  ``version``: the version tested, named (the record's and
+    the kept replays' in the backup), else the chain's provenance (the version of the code that played)."""
     timing = json.loads((out / 'timing.json').read_text()) if (out / 'timing.json').exists() else {}
     if from_replays:
         from triforce import _native, replay  # pylint: disable=import-outside-toplevel
@@ -586,6 +593,8 @@ def stats(out: Path, team=None, docs: Path = DOCS, archive: bool = True, from_re
     plan = out / 'training.json'                 # the chain's plan: the place it took in the job line
     record['lane'] = json.loads(plan.read_text()).get('lane') if plan.exists() else None
     record['team_name'] = team or 'main'
+    if version is not None:
+        record['version'] = version
     kept_dir = out / 'kept'
     kept_dir.mkdir(exist_ok=True)
     for kept in record['kept']:
@@ -599,7 +608,8 @@ def stats(out: Path, team=None, docs: Path = DOCS, archive: bool = True, from_re
         kept['replay'] = copy.name
         if archive:
             done = subprocess.run([sys.executable, str(ROOT / 'scripts' / 'archive_replays.py'), '--kind', 'runs-250',
-                                   '--label', label, str(copy)], check=False).returncode
+                                   '--label', label, *(['--version', version] if version else []), str(copy)],
+                                  check=False).returncode
             if done:
                 print(f"full_runs: archive_replays.py failed ({done}) for {copy}", file=sys.stderr)
     record['bomb_metrics'] = bomb_windows(out)
@@ -779,11 +789,14 @@ def main(argv=None) -> int:
                        help="where the long-term record goes (default docs/runs250 for the full measure: 250 runs "
                             "from seed 0; a smoke's goes beside --out)")
     p_250.add_argument('--no-archive', action='store_true', help="don't archive the kept replays to the backup")
+    p_250.add_argument('--version', default=None,
+                       help="the version tested (the record's and the backup's; default the chain's provenance)")
     p_stats = sub.add_parser('stats', help="the runs-250 record and kept replays of a runs250 folder")
     p_stats.add_argument('out')
     p_stats.add_argument('--team', default=None)
     p_stats.add_argument('--docs', default=str(DOCS))
     p_stats.add_argument('--no-archive', action='store_true')
+    p_stats.add_argument('--version', default=None, help="the version tested (default the chain's provenance)")
     p_stats.add_argument('--from-replays', action='store_true',
                          help="build the record from OUT_DIR/replays alone (not runs.jsonl, its meta and the route)")
     p_analyze = sub.add_parser('analyze', help="compare runs-250 records (the first is the baseline)")
@@ -802,7 +815,8 @@ def main(argv=None) -> int:
     from triforce.jobs import require_job  # pylint: disable=import-outside-toplevel
     require_job()               # crunching and archiving many replays: a job (--timeout states how long)
     if args.command == 'stats':
-        stats(Path(args.out), args.team, Path(args.docs), archive=not args.no_archive, from_replays=args.from_replays)
+        stats(Path(args.out), args.team, Path(args.docs), archive=not args.no_archive, from_replays=args.from_replays,
+              version=args.version)
         return 0
     report(Path(args.out), from_replays=args.from_replays)
     return 0

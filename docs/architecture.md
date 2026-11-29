@@ -1560,6 +1560,18 @@ Darknut not facing against the bomb; MASKS reason `bomb-catch`; `Session::set_bo
 chain every step). Both are lifted where one bomb is right (`ItemsConfig::bomb_catch_in`,
 `GameplayCritic::short_catch`): a boss hit or alive, the 10th damage-free kill's bomb, a `requires_bombs` room, BOMB
 kept to bomb targets.
+The clump spot (Clump58, round40.md §7e; `zelda::clump`; off by default, absent from the task JSON while off):
+`reward.clump_spot: {pull, kill}` (each ≥ 0) on a step that begins with the objective FIGHT and a Darknut in the room
+(not dying). The spot is Link's corner in X 120-128, Y 117-141, round the point (127.5, 127.5) where he and his mirror,
+the monsters' two chase targets, meet (asm:Mode5Play_UpdateWorld@CheckChaseTarget); held there, the most Darknuts
+gather round him in every fight room where it can be reached (`scripts/experiments/r58_clump_map.py`). `pull` is
+`reward-clump-spot` / `penalty-clump-spot`, the value times the fall over the step of the 16-pixel squares from Link's
+corner to the spot's nearest point (a potential's difference), not on a step that enters a room, loses health or ends
+the fight; `kill` is `reward-clump-kill`, the value per Darknut's worth of health the step's credited hits take
+(each hit's damage over its full health, red 4, blue 8 wooden-sword hits) when the step begins in the spot. Both times
+the shaping scale; training envs only. A chain's room record counts the fight from the spot for any model
+(`clump_hits`, `clump_spot_hits`, `clump_kills`, `clump_spot_kills`, `clump_fight_frames`, `clump_spot_frames`:
+`zelda::clump::ClumpStats`, a step counted by where it began).
 The Goriya teacher's penalty (round 40, "The Goriya teacher"; the owner, Nov 26: "penalize attacking near projectiles
 if there's no enemies near the agent, and let the getting-hit penalty do the rest if there are nearby enemies"):
 `reward.exposed_attack_penalty` (default 0, off; ≥ 0) is `penalty-exposed-attack`, the value times the shaping scale,

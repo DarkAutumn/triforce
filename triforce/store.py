@@ -14,6 +14,8 @@ one SQLite index (``store.db``, WAL), no server.
     runs/<family>/<run>/     network runs: open while their training writes, then sealed (read-only)
     teams/<name>.json        immutable teams; teams/current names the team of record
     jobs/<job>-<label>/      what a job filed (evaluations, chain records, statistics, replay packs, harvests)
+    replays/<version>/<part>/ a landed version's replays (triforce.land): best/ (its golden and best whole run),
+                             1000/ (the official 1000-run measurement), 250/ (the 250-run test); read-only
     legacy/<import>/         what the import found no home for (listed in its report)
 
 Rules (the owner's): shared things are never modified in place, only added (installed, sealed, named), and the
@@ -24,8 +26,9 @@ Public operations (``entry='public'``): ``allocate_run`` / ``seal_run`` / ``resu
 trainings and ``select-checkpoint --apply``), ``checkpoint_run`` (a numbered checkpoint of a run, open or sealed, as a
 sealed run of its own: ``triforce store checkpoint``, ``eval-batch --teacher GROUP=FAMILY/RUN@itN``), ``job_folder`` /
 ``file_output`` (every tool's outputs, one kept summary
-row each), and the read side (``runs``, ``teams``, ``snapshots``, ``read_team``, ``effective_team``, ``team_view``,
-``write_view``).  The lead's (``triforce.lead``, ``entry='lead'``): install a snapshot, set a kind's current one,
+row each), ``file_replays`` (a landed version's replays, each part once: ``triforce land``), and the read side
+(``runs``, ``teams``, ``snapshots``, ``read_team``, ``effective_team``, ``team_view``, ``write_view``,
+``version_replays``).  The lead's (``triforce.lead``, ``entry='lead'``): install a snapshot, set a kind's current one,
 make a team, set the current team, the import, delete, back up.
 """
 
@@ -34,6 +37,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import stat
@@ -78,6 +82,8 @@ CREATE TABLE IF NOT EXISTS summaries (id INTEGER PRIMARY KEY AUTOINCREMENT, ts R
     output INTEGER);
 CREATE INDEX IF NOT EXISTS summaries_run ON summaries (run);
 CREATE INDEX IF NOT EXISTS summaries_team ON summaries (team);
+CREATE TABLE IF NOT EXISTS replays (version TEXT, part TEXT, created REAL, job TEXT, files INTEGER, bytes INTEGER,
+    sha256 TEXT, source TEXT, info TEXT, PRIMARY KEY (version, part));
 """
 
 
@@ -343,7 +349,7 @@ def init(entry: str = LEAD) -> Path:
     base = root()
     base.mkdir(parents=True, exist_ok=True)
     with writing('init', {'root': str(base)}, entry, create=True):
-        for name in ('rom', 'data', 'runs', 'teams', 'jobs', 'legacy'):
+        for name in ('rom', 'data', 'runs', 'teams', 'jobs', 'replays', 'legacy'):
             (base / name).mkdir(exist_ok=True)
         for kind in paths.DATA_KINDS:
             (base / 'data' / kind).mkdir(exist_ok=True)
@@ -1484,3 +1490,157 @@ def output_dir(what: str) -> Path:
     folder = job_folder() / what
     folder.mkdir(parents=True, exist_ok=True)
     return folder
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# A landed version's replays (``triforce.land``): ``replays/<version>/<part>/``, each part filed once
+
+VERSION_PATTERN = re.compile(r'\d+(\.\d+){3}')
+
+
+def check_version(version: str) -> str:
+    """``version`` as a landing names it (four numbers, ``2.0.1.2``: given by the landing, never read from a
+    replay's META); StoreError otherwise."""
+    if not isinstance(version, str) or not VERSION_PATTERN.fullmatch(version):
+        raise StoreError(f"{version!r} is not a version (four numbers, e.g. 2.0.1.2)")
+    return version
+
+
+def _version_key(version: str) -> tuple:
+    return tuple(int(part) for part in version.split('.'))
+
+
+def _filed(con, version: str, part: str) -> bool:
+    row = con.execute('SELECT 1 FROM replays WHERE version = ? AND part = ?', (version, part)).fetchone()
+    return row is not None
+
+
+def _refuse_filed(con, version: str, part: str, target: Path):
+    if _filed(con, version, part):
+        raise StoreError(f"{version}'s {part} replays are filed ({target}); a filed part is never changed "
+                         f"(`triforce land verify {version}` checks it)")
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _unfiled(con, version: str, part: str, target: Path) -> list[Path]:
+    """What a filing of the part that stopped left (``file_replays``): the staging folders of processes that are gone
+    (``.<part>.filing-<pid>``: a job's ``--timeout`` kills without an exception) and the part's folder without its
+    row (renamed into place by a filing whose transaction then failed)."""
+    found = [stale for stale in target.parent.glob(f'.{part}.filing-*')
+             if not (stale.name.rsplit('-', 1)[1].isdigit() and _alive(int(stale.name.rsplit('-', 1)[1])))]
+    return found + ([target] if target.exists() and not _filed(con, version, part) else [])
+
+
+def _remove_tree(path: Path):
+    make_writable(path)
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def file_replays(version: str, part: str, files: dict, info: dict, source: str, entry: str = PUBLIC) -> dict:
+    """Files ``replays/<version>/<part>/`` (``paths.REPLAY_PARTS``) once.  ``files`` maps each relative path to the
+    file it copies (a symbolic link is followed: its target is the content) or to the bytes it holds.  Every file is
+    copied into a folder beside the part's and its SHA-1 checked against its source's; the folder is made read-only
+    and renamed into place under the store's lock with its index row (``info``: what ``triforce replays`` prints;
+    ``source``: where it came from).  A part already filed is refused (StoreError).  What a stopped filing of the
+    part left (``_unfiled``) is removed first, under the lock.  Returns its row (``version_replays``)."""
+    check_version(version)
+    target = paths.version_replays(version, part)
+    con = connect()
+    try:
+        _refuse_filed(con, version, part, target)
+        stale = _unfiled(con, version, part, target) if target.parent.is_dir() else []
+    finally:
+        con.close()
+    if stale:
+        with writing('replays-sweep', {'version': version, 'part': part, 'removed': [p.name for p in stale]},
+                     entry) as con:
+            for path in _unfiled(con, version, part, target):
+                _remove_tree(path)
+    staging = target.with_name(f'.{part}.filing-{os.getpid()}')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    renamed = False
+    try:
+        staging.mkdir()
+        for done, (name, what) in enumerate(sorted(files.items()), 1):
+            relative = Path(name)
+            if relative.is_absolute() or not relative.parts or '..' in relative.parts:
+                raise StoreError(f"{name!r} is not a path inside {version}'s {part} replays")
+            copy = staging / relative
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            if isinstance(what, (bytes, bytearray)):
+                copy.write_bytes(what)
+                expected, origin = hashlib.sha1(what).hexdigest(), 'its bytes'
+            else:
+                origin = Path(what).resolve()
+                if not origin.is_file():
+                    raise MissingError(f"no file at {what} (filing {version}'s {part} replays)")
+                expected = file_sha1(origin)
+                shutil.copy2(origin, copy)
+            if file_sha1(copy) != expected:
+                raise StoreError(f"{copy}: its SHA-1 is not {origin}'s after the copy")
+            jobs.progress(done, len(files), 'files', label=f'{version} {part}')
+        sha256, count, size = tree_hash(staging)
+        make_readonly(staging)
+        caller = who()
+        with writing('replays-file', {'version': version, 'part': part, 'files': count, 'source': source},
+                     entry) as con:
+            _refuse_filed(con, version, part, target)
+            if target.exists():                 # a folder without its row: a filing whose transaction failed
+                _remove_tree(target)
+            con.execute('INSERT INTO replays VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                        (version, part, time.time(), caller['job'], count, size, sha256, source,
+                         json.dumps(info, sort_keys=True)))
+            os.rename(staging, target)
+            renamed = True
+    except BaseException:
+        if renamed and target.exists():         # its row rolled back: the folder goes with it
+            os.rename(target, staging)
+        if staging.exists():
+            _remove_tree(staging)
+        raise
+    return next(row for row in version_replays(version) if row['part'] == part)
+
+
+def version_replays(version: Optional[str] = None) -> list[dict]:
+    """The filed parts (version, part, created, job, files, bytes, sha256, source, ``info``, ``path``) of
+    ``version`` (None: of every version), by version then ``paths.REPLAY_PARTS``' order."""
+    con = connect()
+    try:
+        rows = [dict(row) for row in con.execute(
+            'SELECT * FROM replays' + (' WHERE version = ?' if version else ''), (version,) if version else ())]
+    finally:
+        con.close()
+    for row in rows:
+        row['info'] = json.loads(row['info']) if row['info'] else {}
+        row['path'] = str(paths.version_replays(row['version'], row['part']))
+    return sorted(rows, key=lambda row: (_version_key(row['version']), paths.REPLAY_PARTS.index(row['part'])))
+
+
+def verify_replays(version: str, strays: bool = True) -> list[str]:
+    """What is wrong with ``version``'s filed parts (each folder's content hash, file count and bytes against its
+    row; a row without its folder) and, with ``strays``, anything else in the version's folder (a filing under way,
+    or what a stopped one left: the next filing of that part removes it): [] when every part is as filed."""
+    problems, rows = [], version_replays(check_version(version))
+    for row in rows:
+        path = Path(row['path'])
+        if not path.is_dir():
+            problems.append(f"{row['part']}: no folder at {path}")
+            continue
+        found = tree_hash(path)
+        if found != (row['sha256'], row['files'], row['bytes']):
+            problems.append(f"{row['part']}: {path} holds {found[1]} files, {found[2]} bytes, sha256 "
+                            f"{found[0][:12]}; filed {row['files']}, {row['bytes']}, {row['sha256'][:12]}")
+    folder = paths.version_replays(version)
+    if strays and folder.is_dir():
+        problems += [f"{path.name}: in {folder} but not filed (a filing under way, or one that stopped)"
+                     for path in sorted(folder.iterdir()) if path.name not in {row['part'] for row in rows}]
+    return problems

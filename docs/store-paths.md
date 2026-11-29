@@ -118,3 +118,24 @@ plan-d3.jsonl}`, `r36/bench.jsonl`, `r37/{bench/r36w768e2-vs-ref.md, one-chains.
 r77a-1k-post-d7.jsonl, r79t5-1k-d9.jsonl}`, `r79/r79-plan-d6.jsonl`, `r79b/{replays-d9/00000009-win.tfreplay,
 replays-postd8/00000012-win.tfreplay, tracks-dropped/lanmola}`, `r79c/{replays-d9/00000000-win.tfreplay,
 replays-postd8/00000025-win.tfreplay}`, `replays/{golden, po, state}`, `traj`, `zasm/miniasm.py`.
+
+## `~/triforce-runs/` and the landed versions' replays (Replays58, Nov 29)
+
+The 1000-run measurements, golden races and best runs of 2.0.1.0 to 2.0.1.2 were kept by hand in
+`~/triforce-runs/` (local, unindexed). They are filed in the store's `replays/<version>/` (`docs/data-layout.md` "A
+landed version's replays"; `triforce replays VERSION` prints the paths), each file's SHA-1 checked against its source:
+
+| cited path | now |
+|---|---|
+| `~/triforce-runs/<version>-1k/<segment>/`, `chains/<tag>-<segment>.jsonl` (links into the store's job folders) | `replays/<version>/1000/<segment>/`, `1000/chains/<segment>.jsonl` (with `.meta.json`, `.stats.json`) |
+| `~/triforce-runs/<version>-1k/*.md`, `*.json` (the comparisons, `frames-and-cheats.md`) | `replays/<version>/1000/notes/` |
+| `~/triforce-runs/2.0.1.0-po/route-po/`, `chains/2010-po-route-po.jsonl` | `replays/2.0.1.0/1000/route-po/`, `1000/chains/route-po.jsonl` |
+| `~/triforce-runs/<version>-golden/golden-00000000-win.tfreplay` | `replays/<version>/best/<version>_d3first_golden_single-network_<frames>f.tfreplay` |
+| `~/triforce-review/watch/2.0.1.0-zero-cheat-sub37/` (seed 817, 36:49.578, from the start state) | `replays/2.0.1.0/best/2.0.1.0-zero-cheat-sub37/` |
+| the 250 tests' folders (`target/runs250/261127-215303` in main, `261128-095503` in `triforce-gen24`, `261128-145602` in `triforce-gen25`) | `replays/<version>/250/` (record, `kept/`, chain records) |
+| `~/triforce-runs/2.0.1.0-250-analysis.md` | not filed: `full_runs.py analyze docs/runs250/2.0.0.16.json docs/runs250/2.0.1.0.json` prints it |
+
+The best whole run by the owner's rule (from power on where the measurement has it): 2.0.1.0 seed 21 of `route-po`
+(37:22.956, no cheated item; seed 817's 36:49.578 is from the start state, kept in git and in
+`best/2.0.1.0-zero-cheat-sub37/`), 2.0.1.1 seed 919 of `route` (36:36.133; it has no whole game from power on), 2.0.1.2
+seed 880 of `route-po` (36:47.348).

@@ -20,6 +20,7 @@ Command lines share ``add_arguments`` / ``options_from`` (``--replays DIR``, ``-
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Collection, Iterable, Optional
 
@@ -185,3 +186,53 @@ def chain_route(files: Iterable) -> dict:
     item = next(iter(files))
     chain = _native.Replay(item if isinstance(item, (bytes, bytearray)) else Path(item).read_bytes()).meta['chain']
     return {'steps': chain['route_steps'], 'triforces': {step: level for step, level in chain['triforces']}}
+
+
+# --------------------------------------------------------------------------------------------------- names, cheats
+
+SINGLE_FILE_KINDS = ('golden', 'single-run')      # the kinds checked into the repository's ``replays/``
+
+
+def archive_info(data: bytes, version: Optional[str] = None) -> dict:
+    """What a replay is, from its META (and its frame count), as ``scripts/archive_replays.py`` and ``triforce
+    land`` name it: version (``version`` when given: a landing names its version, never the META's), route, kind
+    (``golden``: a race stitched from segment winners; ``single-run``: one unbroken run from power on or the start;
+    else ``chain-<start state>``), networks (``single-network`` or ``<n>-networks``), frames, ending, code and
+    stop."""
+    replay = _native.Replay(data)
+    found = replay.meta
+    source = str(found.get('source', ''))
+    golden = str(found.get('golden', '')) == 'True'
+    # From power on, or from the route's own start state ('start'), to the end with no stop: one unbroken run.
+    whole = (('power-on' in source or "'name': 'start'" in source)
+             and str(found.get('stop_at', 'None')) in ('None', ''))
+    if golden:
+        kind = 'golden'
+    elif whole:
+        kind = 'single-run'
+    else:
+        start = None if 'power-on' in source else re.search(r"'name': '([^']+)'", source)
+        kind = f"chain-{start.group(1) if start else 'power-on'}"
+    hashes = {m.get('hash') for m in found.get('models') or [] if m.get('hash')}
+    networks = 'single-network' if len(hashes) == 1 else f'{len(hashes)}-networks'
+    return {'version': version or str(found.get('triforce') or 'unknown'),
+            'route': str(found.get('route') or 'unknown'), 'kind': kind, 'networks': networks,
+            'frames': int(replay.frames), 'ending': str(replay.ending or 'none'), 'code': str(found.get('code', '')),
+            'stop_at': str(found.get('stop_at', ''))}
+
+
+def archive_name(info: dict, label: Optional[str] = None) -> str:
+    """A replay's name without its extension (``archive_info``):
+    ``<version>_<route>_<kind>_<networks>_<frames>f[_<ending>][_<label>]``; a golden or single run that won has no
+    ending."""
+    tail = '' if info['kind'] in SINGLE_FILE_KINDS and info['ending'] == 'win' else f"_{info['ending']}"
+    return (f"{info['version']}_{info['route']}_{info['kind']}_{info['networks']}_{info['frames']}f{tail}"
+            + (f'_{label}' if label else ''))
+
+
+def cheated(data: bytes) -> dict:
+    """The cheated items a replay's rooms used (its VISIT events' records), per item (``_native.CHEAT_ITEMS``) and
+    ``total``."""
+    rooms = [event['record'] for event in _native.Replay(data).events() if event['type'] == 'visit']
+    items = {item: sum(room.get(f'cheated_{item}') or 0 for room in rooms) for item in _native.CHEAT_ITEMS}
+    return {**items, 'total': sum(items.values())}
