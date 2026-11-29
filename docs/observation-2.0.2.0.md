@@ -180,30 +180,52 @@ stays").
 Test: `observation::tests::the_shove_landing_is_cut_at_a_wall` (mid-room, the full `$20`; 8 px from a wall on the
 shove's first frame, cut at the grid point there; against the wall, nothing left).
 
-## 5. Audit of the other hidden-value inputs (for the lead)
+## 5. The other hidden-value inputs: audited and replaced
 
-Read the game's hidden random outcome (listed, not changed unless noted):
+The audit found four more inputs that read a timer a random byte drew. r41-int is a fresh generation (every older
+schema is refused), so each now gives its fair version, from the same watch:
 
-- **`chase` `flip_time`** (schema 9, `zelda::chase::flip_frames`): reads `ChaseLongTimer` (`$4A`), reloaded at each
-  flip with `Random+1 AND 7` (asm:Mode5Play_UpdateWorld@CheckChaseTarget): **the drawn wait until the next flip of the
-  chase target**. A player sees the monsters turn to the mirror point (the flip itself) but not how long it lasts.
-  Cheating under the rule; not changed (the lead's call). A learnable replacement: frames since the last flip and the
-  uniform 0-7 × 10 chances.
-- **`entity_chase` `timer_turn`** (schema 9): reads `Wanderer_ObjTurnTimer` (`$478`), reloaded with `Random,X` (0-`$FF`
-  frames) at every turn (asm:Wanderer_MoveAndTurn): **a drawn wait**; the column says whether the wanderer's next
-  grid point will force its perpendicular turn. Cheating under the rule; not changed. A learnable replacement: frames
-  since its last turn (seen) and the uniform 0-255 chances.
-- **`entity_threat` `lane_wait`, `lane_soon`** (schema 8, `zelda::threat::lane`): read a Goriya's ObjTimer, the catch's
-  draw. **Changed** with item 2 (same value, same leak): the lane now reads the timer as the watch knows it
-  (`shooter::goriya_timer`, the expectation over the weighed catch timers). The walking shooters' lane reads their
-  stand (seen): kept.
-- **`entity_chase` `chance`** and the red Goriya's lane wait (128 frames) give chances, never the byte: fine.
-- **`entity_contact`, `entity_rel`, `entity_threat` `soon_*`/`near_*`**: positions, velocities and the touch rule, all
-  seen: fine.
-- **Schema 6 `phase_time`** (entity 38): for a blue Wizzrobe it reads ObjTimer or ObjRemDistance, i.e. **the walking
-  phase's drawn length** while it walks (round 26's table: "ObjRemDistance or ObjTimer"). Not changed (a schema 6 column
-  every network reads; the lead's call); `entity_wizzrobe` gives the learnable version beside it.
-- **`room_state` `wallmaster_cooldown`**: ObjTimer of slot 1, loaded `$60` per hand (asm:Wallmaster_Update), fixed: fine.
+- **`chase` `flip_time`** (schema 9). Each time `ChaseLongTimer` (`$4A`) is found at 0 the play update reloads it with
+  `Random+1 AND 7` and toggles `IsChasingOtherTarget` (`$60`; asm:Mode5Play_UpdateWorld@UpdateWeapons, the only code
+  that writes either); the timer ticks once every 10 frames with `LongTimerCycle` (`$26`, asm:Nmi_Isr@UpdateTimers).
+  Schema 9-10 read the drawn reload. **Now** (`zelda::chase::flip_expected`): the watch sees the flip (the monsters
+  turn to the mirror point or back to Link) and counts the frames since; the column is the expected frames to the next
+  flip over the reloads 0-7 (alike) whose flip is still to come, / 70. Where the 10-frame ticks fall is the game's
+  clock (`$26`, a fixed count from power on, as the frame counter's beats in `frame_phase_32`), not a draw.
+- **`entity_chase` `timer_turn`** (schema 9). A wanderer reloads `Wanderer_ObjTurnTimer` (`$478`) with `Random,X`
+  (0-255 frames) at every turn it takes at a grid point and counts it down once an update; with it at 0 a grid point
+  without the homing turn turns it perpendicular (asm:Wanderer_Return@TurnIfTime). Schema 9-10 read the drawn
+  timer (1 when it is out by the next grid point). **Now** (`zelda::chase::timer_turn_chance`): the watch sees each
+  turn (its facing changing on a grid point, not shoved) and counts the updates since, and remembers the last grid
+  point it passed without turning (its timer was not out there); the column is the share of the reloads still
+  possible that are out by the next grid point. A homing turn that keeps its facing reloads the timer unseen: the
+  column then counts from the turn a player saw, as he would.
+- **Schema 6 `phase_time`** (entity 38) of a **blue Wizzrobe** read ObjTimer while it walks: the walking phase's drawn
+  length. **Now 0 while it walks** (dropped: `entity_wizzrobe`'s `walked` and `stop_soon` are its fair version, no
+  duplicate); its stand (14 frames) and its teleport (`$20`) run from a start that is seen and keep their frames.
+- **Schema 6 `phase_time` of Gohma with its eye closed** read `Gohma_ObjNextOpenEyeCounter` (`$42C`), reloaded with
+  `$C0 OR Random,X` when an opening begins and counted down every second frame (asm:Gohma_Update@DecNextOpenEyeCounter:
+  openings 384 to 510 frames apart): a drawn wait the lead's list missed. **Now**
+  (`zelda::object_rules::gohma_next_open`): the watch counts the updates since its eye last began to open (seen); the
+  column is the expected frames to the next opening over the 64 reloads still to run out. With the eye open it reads
+  the `$80`-frame opening's frames left, seen.
+- **`entity_threat` `lane_wait`, `lane_soon`** (schema 8, `zelda::threat::lane`) read a Goriya's ObjTimer, the catch's
+  draw: changed with item 2 (`shooter::goriya_timer`, the expectation over the weighed catch timers). The walking
+  shooters' lane reads their stand (seen): kept.
+
+Read no draw (kept): `entity_chase` `chance` and the red Goriya's lane wait (128 frames) are chances, never the byte;
+`entity_contact`, `entity_rel`, `entity_threat` `soon_*`/`near_*` are positions, velocities and the touch rule;
+`room_state` `wallmaster_cooldown` is ObjTimer of slot 1, loaded `$60` per hand (asm:Wallmaster_Update), fixed; the other
+rows of `phase_time` (the red Wizzrobe's cycle, Ganon's hit flash and brown phase, Gohma's open eye) run from seen
+starts with fixed lengths.
+
+**The red Goriya's heat and `will_throw` never read the register.** `Gate::survival` and `Gate::hazard` are tables
+computed once over the register's whole cycle from its reset seed (`zelda::rng::natural`, `rng::step`): the share of
+the cycle's 32,767 phases, all alike, from which a run of n frames holds no pass. Nothing in `zelda::shooter` or
+`zelda::watch` reads `$18-$24`: the columns are functions of the frames the Goriya could have thrown (the watch) and
+those tables only. `shooter::tests::a_red_goriyas_heat_and_will_throw_never_read_the_register` plays two games alike
+but for the register (one with the Goriya's byte at `$23`, a throw, on every frame; one running the real cycle) for
+400 frames: the watch and every column are equal on every frame.
 
 ## 6. What the watch does not see, and the tests
 
@@ -228,3 +250,12 @@ Read the game's hidden random outcome (listed, not changed unless noted):
   its doubtful frames' throws match their chances; a red one throws about 2 in 256 of its sure frames; its heat never
   falls while it stays able; every other shooter's shot on the frame before and through the 16 frames before as before;
   a blue Wizzrobe's stands, turns and landings as its row said.
+- `crates/env/tests/chase.rs`: `flip_time` 20 frames after a watched flip (25 / 70 whatever `ChaseLongTimer` holds)
+  and past every reload (1 / 70); a Darknut's `timer_turn` the same whatever `$478` holds; `zelda::chase` and
+  `zelda::object_rules` (Gohma's next opening counted from the last, not `$42C`; a walking blue Wizzrobe's 0).
+
+**Cost.** One process, the golden `d3first` replay's first 30,000 frames (load average ~30-40): the watch takes 0.22 µs
+a frame against the emulator's 89.6 µs (0.25%); per decision, `entity_shooter` 0.05 µs, `entity_wizzrobe` 0.09 µs and
+both chase keys 0.18 µs, against ~15 emulated frames (~1.3 ms). The env's decisions a second (random legal actions,
+five families) were within the noise of a machine at load 30-50 (r41-int 184 and 165 a second, obs58 167 and 159,
+interleaved; the same tree swung by half per family between repeats).

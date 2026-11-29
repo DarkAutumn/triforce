@@ -874,20 +874,24 @@ fn ram_rows<'py>(
     Ok((ram, shape[0], shape[1]))
 }
 
-/// Schema 9's `chase` `[N, 7]` and `entity_chase` `[N, 12, 12]` (`env::observation::chase_blocks`) of `N` RAM rows:
-/// what the engine puts in those keys with `obs.chase` on, for parity tests and the replay check.
+/// Schema 9's `chase` `[N, 7]` and `entity_chase` `[N, 12, 12]` (`env::observation::chase_blocks`) of `N` RAM rows,
+/// `watch` the frames watched (`Watch`; None: none, a flip and every turn just now): what the engine puts in those
+/// keys with `obs.chase` on, for parity tests and the replay check.
 #[pyfunction]
+#[pyo3(signature = (ram, watch=None))]
 pub fn chase_blocks<'py>(
     py: Python<'py>,
     ram: &Bound<'py, PyAny>,
+    watch: Option<PyRef<'py, PyWatch>>,
 ) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)> {
     use env::observation::{CHASE_SIZE, ENTITY_CHASE_SIZE, NUM_ENTITY_SLOTS};
     let (ram, n, width) = ram_rows(py, ram)?;
     let ram = ram.as_slice()?;
+    let watch = watch.map(|w| w.inner.lock().clone()).unwrap_or_default();
     let mut global = Vec::with_capacity(n * CHASE_SIZE);
     let mut per = Vec::with_capacity(n * NUM_ENTITY_SLOTS * ENTITY_CHASE_SIZE);
     for i in 0..n {
-        let (g, p) = env::observation::chase_blocks(&ram[i * width..i * width + 0x800]);
+        let (g, p) = env::observation::chase_blocks(&ram[i * width..i * width + 0x800], &watch);
         global.extend_from_slice(&g);
         per.extend_from_slice(p.as_flattened());
     }

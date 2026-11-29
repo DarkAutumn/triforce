@@ -23,8 +23,8 @@ const OBJ_REM_DISTANCE: usize = 0x394;
 const GOHMA_EYE_STATE: usize = 0x46B;
 /// Gohma_ObjEyeOpenTimer.
 const GOHMA_EYE_OPEN_TIMER: usize = 0x444;
-/// Gohma_ObjNextOpenEyeCounter, one down every second frame; the same byte is Ganon_ObjDyingCount.
-const GOHMA_NEXT_OPEN: usize = 0x42C;
+/// Gohma_ObjNextOpenEyeCounter, one down every second frame (not read since schema 11: a random draw); the same byte is
+/// Ganon_ObjDyingCount.
 const GANON_DYING_COUNT: usize = 0x42C;
 /// Ganon_ScenePhase: 0, 1 Link holds the piece up; 2 the fight.
 const GANON_SCENE_PHASE: usize = 0x445;
@@ -113,9 +113,10 @@ impl Rules {
 }
 
 /// The rules of the object in NES slot `slot` (1-$B) of `ram` (CPU RAM from $0000), `clock` the held clock
-/// (InvClock), `legacy` its schema 5 answers. Rows are checked top to bottom (docs/architecture.md
-/// "Observation", the schema 6 table).
-pub fn object_rules(ram: &[u8], slot: usize, clock: bool, legacy: Legacy) -> Rules {
+/// (InvClock), `legacy` its schema 5 answers, `memory` the slot's watch (`crate::watch`: what `phase_time` may know of a
+/// timer a random byte drew, schema 11). Rows are checked top to bottom (docs/architecture.md "Observation", the
+/// schema 6 table).
+pub fn object_rules(ram: &[u8], slot: usize, clock: bool, legacy: Legacy, memory: &crate::watch::Slot) -> Rules {
     let t = ram[OBJ_TYPE + slot];
     let s = ram[OBJ_STATE + slot];
     let timer = ram[OBJ_TIMER + slot];
@@ -147,12 +148,15 @@ pub fn object_rules(ram: &[u8], slot: usize, clock: bool, legacy: Legacy) -> Rul
             let rem = ram[OBJ_REM_DISTANCE + slot];
             let teleporting = rem != 0;
             let v = if teleporting && !clock { 0.5 } else { 1.0 };
+            // Schema 11: no `phase_time` while it walks (its ObjTimer is the walking phase's random draw, asm:
+            // Wizzrobe_Blue_AlignWithNearestSquareAndRandomizeTimer; `entity_wizzrobe` gives what a player knows of
+            // it); the stand (14 frames) and the teleport (`$20`) run from a start that is seen.
             let (phase, left) = if teleporting {
                 (1.0, rem)
             } else if timer < 0x10 {
                 (0.5, timer)
             } else {
-                (0.0, timer)
+                (0.0, 0)
             };
             Rules::new(if clock { 0.0 } else { v }, v, v).phased(phase, f32::from(left))
         }
@@ -160,7 +164,19 @@ pub fn object_rules(ram: &[u8], slot: usize, clock: bool, legacy: Legacy) -> Rul
             // Only an arrow flying up into the open eye (state 3) hurts it (asm:Gohma_HandleWeaponCollision).
             let eye = ram[GOHMA_EYE_STATE + slot];
             let open = ram[GOHMA_EYE_OPEN_TIMER + slot];
-            let left = if open != 0 { f32::from(open) } else { 2.0 * f32::from(ram[GOHMA_NEXT_OPEN + slot]) };
+            // Open: `$80` frames from a start that is seen. Closed: the counter to the next opening was reloaded with
+            // `$C0 OR Random,X` (64 values alike) when this opening began, one down every second frame
+            // (asm:Gohma_Update@DecNextOpenEyeCounter): schema 11 gives the expected frames left over the reloads still
+            // possible after the updates since (the watch's), not the drawn one.
+            let left = if open != 0 {
+                f32::from(open)
+            } else {
+                let since = match memory.memory {
+                    crate::watch::Memory::Gohma { since } if memory.kind == t => since,
+                    _ => 0,
+                };
+                gohma_next_open(since)
+            };
             Rules::new(b(legacy.touch), b(eye == 3), 1.0).phased(f32::from(eye.min(3)) / 3.0, left)
         }
         enemy::GANON => ganon(ram, slot, s, timer),
@@ -229,6 +245,15 @@ pub fn wallmaster_lure_tiles() -> Vec<Tile> {
         }
     }
     tiles
+}
+
+/// The frames a player can expect until Gohma's eye opens again, `since` updates after its last opening began: that
+/// opening reloaded the counter with `$C0 OR Random,X` (`$C0-$FF`, 64 alike), one down every second frame
+/// (asm:Gohma_Update@DecNextOpenEyeCounter); the expectation of 2R − `since` over the reloads R still to run out (0 if
+/// none is: the watch missed the opening).
+pub fn gohma_next_open(since: u32) -> f32 {
+    let left: Vec<u32> = (0xC0..=0xFFu32).map(|r| 2 * r).filter(|&f| f > since).map(|f| f - since).collect();
+    if left.is_empty() { 0.0 } else { left.iter().sum::<u32>() as f32 / left.len() as f32 }
 }
 
 /// Ganon (asm:Ganon_ScenePhase2_Fight and its handlers).
@@ -306,7 +331,7 @@ mod tests {
     }
 
     fn rules(r: &[u8], slot: usize, clock: bool, legacy: Legacy) -> [f32; 5] {
-        let x = object_rules(r, slot, clock, legacy);
+        let x = object_rules(r, slot, clock, legacy, &crate::watch::Slot::default());
         [x.touch_harms, x.weapon_target, x.visible, x.phase, x.phase_time]
     }
 
@@ -336,7 +361,8 @@ mod tests {
     fn blue_wizzrobe_walks_stands_teleports() {
         let mut r = ram(2, enemy::BLUE_WIZZROBE, 0);
         r[OBJ_TIMER + 2] = 0x70;
-        assert_eq!(rules(&r, 2, false, ALIVE), [1.0, 1.0, 1.0, 0.0, time(112.0)]);
+        // Walking: its timer is the phase's random draw, not read (schema 11).
+        assert_eq!(rules(&r, 2, false, ALIVE), [1.0, 1.0, 1.0, 0.0, 0.0]);
         r[OBJ_TIMER + 2] = 0x0F;
         assert_eq!(rules(&r, 2, false, ALIVE), [1.0, 1.0, 1.0, 0.5, time(15.0)]);
         r[OBJ_TIMER + 2] = 0;
@@ -357,8 +383,15 @@ mod tests {
         assert_eq!(rules(&r, 1, false, ALIVE)[1], 0.0);
         r[GOHMA_EYE_STATE + 1] = 0;
         r[GOHMA_EYE_OPEN_TIMER + 1] = 0;
-        r[GOHMA_NEXT_OPEN + 1] = 250;
-        assert_eq!(rules(&r, 1, false, ALIVE), [1.0, 0.0, 1.0, 0.0, time(500.0)]);
+        // Closed: the counter's draw is not read; just after an opening began, every reload ($C0-$FF) is to come.
+        for counter in [250u8, 10] {
+            r[0x42C + 1] = counter;
+            assert_eq!(rules(&r, 1, false, ALIVE), [1.0, 0.0, 1.0, 0.0, time(447.0)]);
+        }
+        // 400 updates after it: only the reloads from $C9 on (2R > 400) are left, 56 frames on average.
+        let memory = crate::watch::Slot::new(enemy::RED_GOHMA, crate::watch::Memory::Gohma { since: 400 });
+        assert_eq!(object_rules(&r, 1, false, ALIVE, &memory).phase_time, time(56.0));
+        assert_eq!(gohma_next_open(600), 0.0);
     }
 
     #[test]

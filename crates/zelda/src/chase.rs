@@ -93,6 +93,35 @@ pub fn flip_frames(ram: &[u8]) -> u32 {
     cycle + 1 + 10 * (timer - 1)
 }
 
+/// The frames a player can expect until the next flip (the observation's `chase` `flip_time`, schema 11), not read from
+/// `ChaseLongTimer`: each flip reloads it with `Random+1 AND 7` (asm:Mode5Play_UpdateWorld@UpdateWeapons; 0-7 alike),
+/// so a reload `v` flips again `flip_frames` of the flip's frame later (1 for 0, else the cycle the flip left + 1 +
+/// 10 (v − 1)). `memory` the frames since the flip seen last and the cycle it left: the expectation, over the reloads
+/// still possible (those whose flip is still to come), of the frames left; 1 when none is (the watch missed a flip).
+pub fn flip_expected(memory: &crate::watch::ChaseMemory) -> f32 {
+    let cycle = u32::from(memory.cycle).min(9);
+    let left: Vec<u32> = (0..8u32)
+        .map(|v| if v == 0 { 1 } else { cycle + 1 + 10 * (v - 1) })
+        .filter(|&d| d > memory.since)
+        .map(|d| d - memory.since)
+        .collect();
+    if left.is_empty() { 1.0 } else { left.iter().sum::<u32>() as f32 / left.len() as f32 }
+}
+
+/// The chance a wanderer's turn timer is out `frames` updates from now (the observation's `entity_chase`
+/// `timer_turn`, schema 11), not read from `Wanderer_ObjTurnTimer`: its last turn reloaded it with `Random,X` (0-255
+/// alike) and each update counts it down (asm:Wanderer_MoveAndTurn), so a reload `T` is out from `T` updates after the
+/// turn on; a grid point passed without a turn since (`memory.quiet`) rules out every `T` that was out there. The
+/// share of the reloads still possible that are out by then.
+pub fn timer_turn_chance(memory: &crate::watch::TurnMemory, frames: u32) -> f32 {
+    let low = memory.quiet.map_or(0, |q| q + 1);
+    if low > 255 {
+        return 1.0;
+    }
+    let high = (memory.since + frames).min(255);
+    if high < low { 0.0 } else { (high - low + 1) as f32 / (256 - low) as f32 }
+}
+
 /// How a monster turns at a grid point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Rule {
@@ -447,5 +476,24 @@ mod tests {
         let t = turn_at(&r, 1).unwrap();
         assert_eq!(t.toward, None);
         assert_eq!(t.timer_turn, Some(8));
+    }
+
+    #[test]
+    fn the_flip_and_the_turn_timer_are_expectations_over_their_draws() {
+        use crate::watch::{ChaseMemory, TurnMemory};
+        // Just flipped, the ticks 5 frames off: the reloads 0-7 flip 1, 5, 15, ..., 65 frames on, alike.
+        let m = ChaseMemory { since: 0, cycle: 4, ..ChaseMemory::default() };
+        assert_eq!(flip_expected(&m), (1 + 5 + 15 + 25 + 35 + 45 + 55 + 65) as f32 / 8.0);
+        // 64 frames on only the reload 7 is left, a frame off; past it (a flip missed), due.
+        assert_eq!(flip_expected(&ChaseMemory { since: 64, ..m }), 1.0);
+        assert_eq!(flip_expected(&ChaseMemory { since: 65, ..m }), 1.0);
+        // A cycle above 9 ticks as 9 (it wraps at 10).
+        assert_eq!(flip_expected(&ChaseMemory { cycle: 0x30, ..m }), flip_expected(&ChaseMemory { cycle: 9, ..m }));
+        // Just turned: 16 of the 256 reloads are out within 15 updates.
+        assert_eq!(timer_turn_chance(&TurnMemory { since: 0, quiet: None }, 15), 16.0 / 256.0);
+        // A grid point 40 updates after it passed without a turn: the reloads 0-40 are ruled out.
+        assert_eq!(timer_turn_chance(&TurnMemory { since: 40, quiet: Some(40) }, 16), 16.0 / 215.0);
+        assert_eq!(timer_turn_chance(&TurnMemory { since: 240, quiet: Some(200) }, 16), 1.0);
+        assert_eq!(timer_turn_chance(&TurnMemory { since: 300, quiet: Some(300) }, 1), 1.0);
     }
 }

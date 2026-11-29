@@ -1,6 +1,8 @@
 """Observation schema 9 (round40.md "The chase target"): ``chase`` and ``entity_chase`` are ``_native.chase_blocks`` of
 the same RAM with ``obs.chase`` on, all zero with it off (the default), and the switch changes nothing else the env
-returns; in a Darknut room the turn column reads a Darknut's next grid point."""
+returns; in a Darknut room the turn column reads a Darknut's next grid point. ``flip_time`` and ``timer_turn`` read
+what the frames watched know (schema 11, ``zelda::watch``: the env's own watch), not the RAM alone: left out of the
+match."""
 
 import numpy as np
 
@@ -40,8 +42,12 @@ def test_the_blocks_are_chase_blocks_with_the_switch_and_zero_without():
                 assert np.array_equal(a[key], b[key]), key
         assert not b['chase'].any() and not b['entity_chase'].any()
         want_global, want_per = _native.chase_blocks(ram[None])
-        assert np.array_equal(a['chase'], want_global[0])
-        assert np.array_equal(a['entity_chase'], want_per[0])
+        flip, timer = list(CHASE_FEATURES).index('flip_time'), list(ENTITY_CHASE_FEATURES).index('timer_turn')
+        got_global, got_per = a['chase'].copy(), a['entity_chase'].copy()
+        got_global[flip] = want_global[0][flip] = 0
+        got_per[:, timer] = want_per[0][:, timer] = 0
+        assert np.array_equal(got_global, want_global[0])
+        assert np.array_equal(got_per, want_per[0])
         assert space['chase'].contains(a['chase'])
         assert space['entity_chase'].contains(a['entity_chase'])
         assert not a['entity_chase'][a['entity_features'][:, 0] <= 0].any()

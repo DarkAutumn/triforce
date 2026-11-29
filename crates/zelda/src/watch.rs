@@ -41,6 +41,16 @@ const FLUTE_TIMER: usize = 0x3C;
 const ROOM_BRIGHTENING: usize = 0x51E;
 /// The monster slots `$01-$0B`.
 pub const SLOTS: usize = 11;
+/// asm:ObjQSpeedFrac ($3BC + slot), asm:ObjGridOffset ($394 + slot): a walker on a grid point decides there.
+const OBJ_QSPEED: usize = 0x3BC;
+const OBJ_GRID_OFFSET: usize = 0x394;
+/// asm:IsChasingOtherTarget ($60), asm:LongTimerCycle ($26).
+const IS_CHASING_OTHER: usize = 0x60;
+const LONG_TIMER_CYCLE: usize = 0x26;
+/// asm:Gohma_ObjEyeOpenTimer ($444 + slot): loaded when its eye begins to open.
+const GOHMA_EYE_OPEN_TIMER: usize = 0x444;
+const GOHMA_BLUE: u8 = 0x33;
+const GOHMA_RED: u8 = 0x34;
 
 const GORIYA_BLUE: u8 = 0x05;
 const GORIYA_RED: u8 = 0x06;
@@ -49,10 +59,12 @@ const AQUAMENTUS: u8 = 0x3D;
 /// The walking shooters whose stand waits for `Random,X` `$F8` or more (asm:Shooter_RunShootTimer).
 pub const RED_WALKERS: [u8; 4] = [0x02, 0x04, 0x07, 0x08];
 
-/// The memory of every monster slot.
+/// The memory of every monster slot, and of the chase target's flips.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Watch {
     slots: [Slot; SLOTS],
+    /// The chase target's flips (None before the first frame).
+    chase: Option<ChaseMemory>,
     /// The previous frame's end, for what this frame's NMI and updates saw (None before the first frame).
     last: Option<Last>,
 }
@@ -81,13 +93,36 @@ struct Tick {
     room: bool,
 }
 
-/// One slot's memory: the object type it is about and that type's memory.
+/// One slot's memory: the object type it is about, that type's memory, and the frames since its last turn.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Slot {
     /// ObjType when last watched (0: none).
     pub kind: u8,
     pub memory: Memory,
+    pub turn: TurnMemory,
     prev: Prev,
+}
+
+/// A grid-point walker's turns as a watcher sees them (`crate::chase::timer_turn_chance`): a wanderer reloads its
+/// turn timer with `Random,X` (0-255 frames, alike) on every turn it takes at a grid point and counts it down once an
+/// update (asm:Wanderer_MoveAndTurn); a turn is seen as its facing changing on a grid point, not shoved.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TurnMemory {
+    /// Updates since its last turn (or since it was first watched).
+    pub since: u32,
+    /// `since` at the last grid point it passed without turning since then: its timer was not out there.
+    pub quiet: Option<u32>,
+}
+
+/// The chase target's flips as a watcher sees them (`crate::chase::flip_expected`): each flip of `$60` reloads
+/// `ChaseLongTimer` with `Random+1 AND 7` (asm:Mode5Play_UpdateWorld@UpdateWeapons).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ChaseMemory {
+    /// Frames the timers ticked since the last flip (or since the first frame watched).
+    pub since: u32,
+    /// LongTimerCycle (`$26`) as the flip's frame left it: where the 10-frame ticks fall.
+    pub cycle: u8,
+    pub(crate) flag: u8,
 }
 
 /// The bytes of the previous frame a memory compares.
@@ -98,6 +133,7 @@ struct Prev {
     metastate: u8,
     dir: u8,
     counter: u8,
+    eye_open: u8,
 }
 
 impl Prev {
@@ -108,6 +144,7 @@ impl Prev {
             metastate: ram[OBJ_METASTATE + slot],
             dir: ram[OBJ_DIR + slot],
             counter: ram[WIZZROBE_TURN_COUNTER + slot],
+            eye_open: ram[GOHMA_EYE_OPEN_TIMER + slot],
         }
     }
 }
@@ -123,6 +160,9 @@ pub enum Memory {
     /// Aquamentus: frames since its last volley (or since its spawn cloud ended: `cloud`).
     Aquamentus { since: u32, cloud: bool },
     Wizzrobe(WizzrobeMemory),
+    /// Gohma: updates since its eye last began to open (the counter to the next opening reloaded with `$C0 OR
+    /// Random,X`, asm:Gohma_Update@DecNextOpenEyeCounter).
+    Gohma { since: u32 },
 }
 
 /// The event that set a Goriya's ObjTimer.
@@ -179,6 +219,13 @@ pub struct WizzrobeMemory {
     pub turn_seen: bool,
 }
 
+impl Slot {
+    /// A slot watching an object of `kind` with `memory` (for tests and probes).
+    pub fn new(kind: u8, memory: Memory) -> Slot {
+        Slot { kind, memory, ..Slot::default() }
+    }
+}
+
 impl Watch {
     /// Forgets everything (a load or restore: the next frame starts every slot afresh).
     pub fn reset(&mut self) {
@@ -188,6 +235,11 @@ impl Watch {
     /// The memory of RAM object slot `slot` (1-11; any other slot has none).
     pub fn slot(&self, slot: usize) -> Slot {
         if (1..=SLOTS).contains(&slot) { self.slots[slot - 1] } else { Slot::default() }
+    }
+
+    /// The chase target's flips as watched (none before the first frame: a flip just now).
+    pub fn chase(&self) -> ChaseMemory {
+        self.chase.unwrap_or_default()
     }
 
     /// One real frame: `ram` is CPU RAM as the frame left it. A lag frame (the frame counter unmoved: the NMI did
@@ -205,16 +257,40 @@ impl Watch {
             None => Tick { timers: true, updates: !now.frozen, room: now.room },
         };
         self.last = Some(now);
+        let flag = ram[IS_CHASING_OTHER];
+        self.chase = Some(match self.chase {
+            Some(c) if c.flag == flag => ChaseMemory { since: c.since + u32::from(tick.timers), ..c },
+            // A flip (or the first frame watched): the timer reloaded on this frame.
+            _ => ChaseMemory { since: 0, cycle: ram[LONG_TIMER_CYCLE], flag },
+        });
         for slot in 1..=SLOTS {
             let s = &mut self.slots[slot - 1];
             let kind = ram[OBJ_TYPE + slot];
             if kind != s.kind {
-                *s = Slot { kind, memory: Memory::new(kind, ram, slot), prev: Prev::read(ram, slot) };
+                *s = Slot { kind, memory: Memory::new(kind, ram, slot), turn: TurnMemory::default(), prev: Prev::read(ram, slot) };
                 continue;
             }
             s.memory.frame(kind, ram, slot, &s.prev, tick);
+            if tick.updates {
+                turn_frame(&mut s.turn, ram, slot, &s.prev);
+            }
             s.prev = Prev::read(ram, slot);
         }
+    }
+}
+
+/// One update of a grid-point walker: a turn is its facing changed on a grid point (moving, not shoved); a grid point
+/// passed facing as before is a quiet one.
+fn turn_frame(t: &mut TurnMemory, ram: &[u8], slot: usize, prev: &Prev) {
+    t.since += 1;
+    let on_point = ram[OBJ_QSPEED + slot] != 0 && ram[OBJ_GRID_OFFSET + slot] & 0x0F == 0 && ram[OBJ_SHOVE_DIR + slot] == 0;
+    if !on_point {
+        return;
+    }
+    if ram[OBJ_DIR + slot] != prev.dir {
+        *t = TurnMemory::default();
+    } else {
+        t.quiet = Some(t.since);
     }
 }
 
@@ -229,6 +305,7 @@ impl Memory {
             k if RED_WALKERS.contains(&k) => Memory::Roller { run: 0 },
             AQUAMENTUS => Memory::Aquamentus { since: 0, cloud: ram[OBJ_METASTATE + slot] != 0 },
             BLUE_WIZZROBE => Memory::Wizzrobe(WizzrobeMemory::default()),
+            GOHMA_BLUE | GOHMA_RED => Memory::Gohma { since: 0 },
             _ => Memory::None,
         }
     }
@@ -275,6 +352,14 @@ impl Memory {
                 // seen when the facing changed with it, while it walks (not the landing's turn).
                 if counter != prev.counter && counter & 0x3F == 0 && timer >= 0x10 && ram[OBJ_DIR + slot] != prev.dir {
                     w.turn_seen = true;
+                }
+            }
+            Memory::Gohma { since } => {
+                // Its eye begins to open (the open timer loaded) when the counter reloads.
+                if ram[GOHMA_EYE_OPEN_TIMER + slot] > prev.eye_open {
+                    *since = 0;
+                } else if tick.updates {
+                    *since += 1;
                 }
             }
         }
@@ -442,5 +527,62 @@ mod tests {
         assert_eq!(w.slot(1).memory, Memory::Roller { run: 0 });
         w.reset();
         assert_eq!(w, Watch::default());
+    }
+
+    #[test]
+    fn a_walkers_turns_and_quiet_grid_points_are_kept_and_the_flips_counted() {
+        let mut r = vec![0u8; 0x800];
+        r[OBJ_TYPE + 2] = 0x0B; // a Darknut, walking up
+        (r[OBJ_DIR + 2], r[OBJ_QSPEED + 2], r[OBJ_GRID_OFFSET + 2]) = (8, 0x20, 1);
+        r[LONG_TIMER_CYCLE] = 7;
+        let mut w = Watch::default();
+        step(&mut w, &mut r);
+        for _ in 0..10 {
+            step(&mut w, &mut r);
+        }
+        assert_eq!(w.slot(2).turn, TurnMemory { since: 10, quiet: None });
+        // A grid point passed facing as before: its timer was not out there.
+        r[OBJ_GRID_OFFSET + 2] = 0x10;
+        step(&mut w, &mut r);
+        assert_eq!(w.slot(2).turn, TurnMemory { since: 11, quiet: Some(11) });
+        // The next one turned: counting again from the turn.
+        (r[OBJ_GRID_OFFSET + 2], r[OBJ_DIR + 2]) = (0x20, 1);
+        step(&mut w, &mut r);
+        assert_eq!(w.slot(2).turn, TurnMemory::default());
+        // Shoved onto a grid point facing elsewhere: not a turn.
+        r[OBJ_GRID_OFFSET + 2] = 0x21;
+        step(&mut w, &mut r);
+        (r[OBJ_GRID_OFFSET + 2], r[OBJ_SHOVE_DIR + 2], r[OBJ_DIR + 2]) = (0x30, 2, 4);
+        step(&mut w, &mut r);
+        assert_eq!(w.slot(2).turn, TurnMemory { since: 2, quiet: None });
+        // The chase target flipped 14 frames after the first: counted from the flip, with the cycle it left.
+        assert_eq!(w.chase().since, 14);
+        (r[IS_CHASING_OTHER], r[LONG_TIMER_CYCLE]) = (1, 3);
+        step(&mut w, &mut r);
+        assert_eq!((w.chase().since, w.chase().cycle), (0, 3));
+        // Paused: the timers tick on the frame the pause began (the NMI saw it unpaused), then stop; no update.
+        r[PAUSE_STATE] = 1;
+        step(&mut w, &mut r);
+        step(&mut w, &mut r);
+        assert_eq!(w.chase().since, 1);
+        assert_eq!(w.slot(2).turn.since, 3);
+    }
+
+    #[test]
+    fn gohmas_memory_counts_from_the_last_opening_of_its_eye() {
+        let mut r = vec![0u8; 0x800];
+        r[OBJ_TYPE + 1] = GOHMA_BLUE;
+        let mut w = Watch::default();
+        for _ in 0..11 {
+            step(&mut w, &mut r);
+        }
+        assert_eq!(w.slot(1).memory, Memory::Gohma { since: 10 });
+        // The counter ran out: the open timer loaded ($80), the counter reloaded on this frame.
+        r[GOHMA_EYE_OPEN_TIMER + 1] = 0x80;
+        step(&mut w, &mut r);
+        assert_eq!(w.slot(1).memory, Memory::Gohma { since: 0 });
+        r[GOHMA_EYE_OPEN_TIMER + 1] = 0x7F;
+        step(&mut w, &mut r);
+        assert_eq!(w.slot(1).memory, Memory::Gohma { since: 1 });
     }
 }

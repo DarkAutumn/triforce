@@ -833,8 +833,8 @@ walked = seen in the game by `scripts/experiments/r26_obs_probes.py`, Nov 16):
 |---|---|---|---|---|---|
 | Red Wizzrobe `$24`, clock held | 0 | 1 | 1 | s/255 | 0 |
 | Red Wizzrobe `$24` | solid `$80-$BF` 1, fading `$40-$7F`/`$C0-$FE` 0.5, hidden `$00-$3F`/`$FF` 0 (walked) | as `touch_harms` | as `touch_harms` | s/255 | to its shot at `$B0` (a lower bound: a rejected spot repeats `$00`) |
-| Blue Wizzrobe `$23` | teleporting (ObjRemDistance `$394` ≠ 0) 0.5, else 1, also flashing (walked); 0 under the clock | teleporting and no clock 0.5, else 1 | as `weapon_target` | teleporting 1, standing (ObjTimer < `$10`) 0.5, walking 0 | ObjRemDistance or ObjTimer |
-| Gohma `$33/$34` | `legacy_touch` | eye state (`$46B`) = 3 | 1 | eye / 3 | open timer `$444`, else 2 × `$42C` |
+| Blue Wizzrobe `$23` | teleporting (ObjRemDistance `$394` ≠ 0) 0.5, else 1, also flashing (walked); 0 under the clock | teleporting and no clock 0.5, else 1 | as `weapon_target` | teleporting 1, standing (ObjTimer < `$10`) 0.5, walking 0 | ObjRemDistance, or ObjTimer standing; 0 walking (schema 11: the walk's length is a draw, `entity_wizzrobe` gives its fair version) |
+| Gohma `$33/$34` | `legacy_touch` | eye state (`$46B`) = 3 | 1 | eye / 3 | open timer `$444`; closed, schema 11: the expected frames to the next opening over the reloads (`$C0-$FF`, two frames a step) still possible since the last opening began (`object_rules::gohma_next_open`, the watch's), not 2 × `$42C` |
 | Ganon `$3E`, `$445` < 2 (the entry scene) | 0 | 0 | 1 | 0 | 0 |
 | Ganon dying (`$42C` ≠ 0) | 0 (walked) | 0 | count < `$50` 1, else 0 | 1 | `$A0` − count |
 | Ganon brown (s ≠ 0) | 1 | 1 (silver arrow) | s ≥ `$30` 1, else 0.5 | 0.75 | 2·s |
@@ -936,7 +936,7 @@ nothing else) check it; round40.md has it against 250 replays.
 |---|---|---|
 | `chase` 0 | `other` | `$60`: the monsters are sent to the stored point (Link's mirror, or food), not Link |
 | `chase` 1-2 | `target_dx`, `target_dy` | the chase target (`$61`, `$62`) minus Link's corner, / 255: 0 while the target is Link |
-| `chase` 3 | `flip_time` | frames to the next toggle of `$60` / 70 (`zelda::chase::flip_frames`: `ChaseLongTimer` `$4A` ticks on the frames LongTimerCycle `$26` wraps) |
+| `chase` 3 | `flip_time` | schema 11: the expected frames to the next toggle of `$60`, over the reloads 0-7 still possible since the toggle watched last (`zelda::chase::flip_expected`), / 70; schema 9-10 read the drawn `ChaseLongTimer` |
 | `chase` 4-5 | `hotspot_dx`, `hotspot_dy` | Link's corner minus the mirror's fixed point (127.5, 127.5), / 128, clipped to ±1 |
 | `chase` 6 | `mirror_gap` | the larger of \|2X − 255\| and \|2Y − 255\| (how far apart Link and his mirror are) / 255 |
 | `entity_chase` 0 | `turns` | a monster `zelda::chase::rule` covers (wanderers: Darknuts, Gibdo, Stalfos, Like-Like, Vire, Bubbles, Ghini, Moblins, Octoroks, Blue Leever; the Goriya rule: Goriyas, Lynels), live, not knocked back, stunned or frozen by the clock, with a next grid point |
@@ -945,7 +945,7 @@ nothing else) check it; round40.md has it against 250 replays.
 | `entity_chase` 3-6 | `toward_{N,S,W,E}` | the direction of that turn |
 | `entity_chase` 7 | `chance` | the chance the turn is taken there: 1 − (1 − (rate + 1) / 256)^n over the n decisions it makes at the point (a frame without a pixel decides again), 1 for the Goriya rule; 0 without `toward` |
 | `entity_chase` 8 | `reverse` | that turn is a reversal (the target behind it on its line) |
-| `entity_chase` 9 | `timer_turn` | a wanderer whose turn timer (`$478`) is out by then: without the homing turn it turns perpendicular, toward the target |
+| `entity_chase` 9 | `timer_turn` | schema 11: a wanderer's chance that its turn timer is out by then (without the homing turn it turns perpendicular, toward the target), over the reloads (0-255) still possible since the turn watched last (`zelda::chase::timer_turn_chance`); schema 9-10 read the drawn `$478` |
 | `entity_chase` 10-11 | `toward_link`, `reverse_link` | the same window test with Link's own corner as the target, and whether that turn reverses onto him (the owner's "don't chase") |
 
 **Schema 10 (round 40, `docs/experiments/round40.md` "The Goriya teacher" and "Every shooter"; the owner's three
@@ -1014,6 +1014,10 @@ after every real frame (look-ahead frames do not), `Session::build_state` copies
   the timers the event could have drawn, weighed by what the watch saw (a blue Goriya's timer is ruled out once it
   could have thrown under it and did not); `may_throw` and `heat` at its end. `entity_threat`'s Goriya `lane_wait`
   and `lane_soon` read the same expectation (`shooter::goriya_timer`).
+- The other inputs that read a timer a random byte drew give their fair versions (docs/observation-2.0.2.0.md §5):
+  `chase` `flip_time` (`chase::flip_expected`), `entity_chase` `timer_turn` (`chase::timer_turn_chance`), entity
+  `phase_time` of a walking blue Wizzrobe (0) and of Gohma's closed eye (`object_rules::gohma_next_open`); the watch
+  keeps the frames since the chase target's last flip, each walker's last turn and Gohma's last opening.
 - One NEW key, `entity_wizzrobe` (a `model.TOKEN_KEYS` key, the hitnet token group `wizzrobe`, read by every
   generation network, `triforce/groups.yaml`): `zelda::wizzrobe::blue`, a row for a live blue Wizzrobe only.
 

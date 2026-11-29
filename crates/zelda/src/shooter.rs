@@ -828,6 +828,28 @@ mod tests {
     }
 
     #[test]
+    fn a_red_goriyas_heat_and_will_throw_never_read_the_register() {
+        // Two games alike but for the register ($18-$24): in one the Goriya's own byte holds $23 (a throw) on every
+        // frame, in the other the register runs its real cycle. The watch and every column read the same: only the
+        // frames it could throw and the gaps of the whole cycle (`Gate`), never where the register stands.
+        let (mut a, mut b) = (room(0x06), room(0x06));
+        let (mut wa, mut wb) = (caught(&mut a, 0x30), caught(&mut b, 0x30));
+        let mut bytes = rng::natural(rng::LEAD_IN + 1234);
+        for frame in 0..400 {
+            bytes = rng::step(&bytes);
+            a[rng::ADDR as usize..rng::ADDR as usize + rng::LEN].fill(0x23);
+            b[rng::ADDR as usize..rng::ADDR as usize + rng::LEN].copy_from_slice(&bytes);
+            tick(&mut a, &mut wa);
+            tick(&mut b, &mut wb);
+            assert_eq!(wa.slot(1).memory, wb.slot(1).memory, "frame {frame}");
+            let (ta, tb) = (throw(&a, 1, &wa.slot(1)).unwrap(), throw(&b, 1, &wb.slot(1)).unwrap());
+            assert_eq!(ta, tb, "frame {frame}");
+            assert_eq!(goriya_rule(&a, 1, 0, frame), goriya_rule(&b, 1, 0, frame), "frame {frame}");
+        }
+        assert!(throw(&a, 1, &wa.slot(1)).unwrap().heat > 0.9);
+    }
+
+    #[test]
     fn a_red_goriyas_heat_rises_while_it_could_throw_and_resets_on_a_throw() {
         let mut r = room(0x06);
         let mut w = caught(&mut r, 0x30);
