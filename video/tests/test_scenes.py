@@ -117,6 +117,20 @@ def test_room_names_are_the_canonical_ones():
     assert all(not n.endswith("*") and n == n.strip() for n in names.values())
 
 
+def test_an_as_played_replay_may_light_what_it_was_after():
+    def item(extra: str):
+        text = f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, {extra}}}]}}\n" + BASE
+        return scenes.parse(text, "t").canvases["a"][0]
+
+    assert item("highlights: true").highlights == 6
+    assert item("highlights: {detail: 4}").highlights == 4
+    assert item("highlights: false").highlights is None
+    with pytest.raises(scenes.SceneError, match="only a replay drawn as-played"):
+        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, highlights: true}}]}}\n" + BASE, "t")
+    with pytest.raises(scenes.SceneError, match="unknown key"):
+        item("highlights: {colour: gold}")
+
+
 def test_a_monster_is_an_item_by_name():
     item = scenes.parse("canvases: {a: [{monster: gleeok, level: 4, x: 8, scale: 3, animation-speed: 0.5}]}\n" + BASE,
                         "t").canvases["a"][0]

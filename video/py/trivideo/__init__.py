@@ -32,6 +32,7 @@ __all__ = [
     "explode_progress",
     "follow_path",
     "index_progress",
+    "highlights",
     "monster",
     "render",
     "replay",
@@ -98,12 +99,19 @@ class Replay:
 
 
 def replay(path: str | Path, mode: str = "as-played", skip_menus: bool = False, skip_scrolls: bool = False,
-           start: int = 0) -> Replay:
+           start: int = 0, highlights: bool = False) -> Replay:
     """The replay at `path` drawn `mode` (one of REPLAY_MODES: `as-played`, the whole 256 x 240 screen; `overlay`,
     the play area at its room in the world, WORLD_SIZE), from replay frame `start`, leaving out the menuing
-    (`skip_menus`; an overlay always does) and the room scrolls (`skip_scrolls`). Another way of drawing a replay
-    already open: `Replay.reopen`, which seeks at once to where the open one has played."""
-    return Replay(_video.replay(Path(path), mode, skip_menus, skip_scrolls, start))
+    (`skip_menus`; an overlay always does) and the room scrolls (`skip_scrolls`); `highlights` (as played only):
+    finding as it draws what the run was after, which `highlights` lights. Another way of drawing a replay already
+    open: `Replay.reopen`, which seeks at once to where the open one has played (and finds highlights if it did)."""
+    return Replay(_video.replay(Path(path), mode, skip_menus, skip_scrolls, start, highlights))
+
+
+def highlights(replay: Replay, detail: int = 6) -> "Canvas":
+    """What `replay` (opened with `highlights=True`) was after, lit in rainbow-gold over it: a canvas the screen's
+    size (256 x 240) drawn `detail` times finer, its frame t over the replay's frame t."""
+    return Canvas(_video.highlights(replay._inner, detail))
 
 
 def explode(path: str | Path, scrolls: bool = True, caves: bool = True, curtains: bool = True,

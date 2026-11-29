@@ -142,6 +142,7 @@ class Item:
     controller: "Controller | None" = None
     splits: "Splits | None" = None
     room_names: "RoomNames | None" = None
+    highlights: int | None = None  # the detail an as-played replay's highlights are drawn at, None: none
     monster: str | None = None
     monster_room: tuple[int | None, int | None] = (None, None)  # a monster's level and room
 
@@ -438,7 +439,7 @@ CANVAS_ITEM_KEYS = ("canvas", *ITEM_KEYS, "animation-speed")
 MONSTER_ITEM_KEYS = ("monster", "level", "room", *ITEM_KEYS, "animation-speed")
 EXPLODE_ONLY_KEYS = ("caves", "curtains", "blank-screens", "map", "hold-short-rooms")
 REPLAY_ITEM_KEYS = ("replay", "mode", "menus", "scrolls", *EXPLODE_ONLY_KEYS, "controller", "splits", "room-names",
-                    "start", *ITEM_KEYS)
+                    "highlights", "start", *ITEM_KEYS)
 CONTROLLER_KEYS = ("x", "y", "width", "detail")
 SPLITS_KEYS = ("x", "y", "width", "height", "detail", "font", "title", "subtitle", "splits")
 SPLIT_KEYS = ("name", "level", "wr", "boss")
@@ -505,6 +506,17 @@ def _item(where: str, item) -> Item:
                 raise SceneError(f"{where}.{key}: shown frame for frame with the replay, so not with {skip}: false")
     splits = _splits(f"{where}.splits", item["splits"]) if "splits" in item else None
     names = _room_names(f"{where}.room-names", item["room-names"]) if "room-names" in item else None
+    highlights = None
+    if "highlights" in item:
+        hw = f"{where}.highlights"
+        if mode != "as-played":
+            raise SceneError(f"{hw}: only a replay drawn as-played shows what it was after")
+        raw = item["highlights"]
+        if isinstance(raw, bool):
+            highlights = 6 if raw else None
+        else:
+            _keys(hw, raw, ("detail",))
+            highlights = _int(f"{hw}.detail", raw.get("detail", 6), 1)
     start = item.get("start", FIRST_DRAWN)
     if start != FIRST_DRAWN:
         start = _int(f"{where}.start", start, 0)
@@ -523,7 +535,8 @@ def _item(where: str, item) -> Item:
                 caves=_bool(f"{where}.caves", item.get("caves", True)),
                 curtains=_bool(f"{where}.curtains", item.get("curtains", True)),
                 blank_screens=_bool(f"{where}.blank-screens", item.get("blank-screens", False)),
-                map=world_map, hold=hold, start=start, controller=pad, splits=splits, room_names=names, **placed)
+                map=world_map, hold=hold, start=start, controller=pad, splits=splits, room_names=names,
+                highlights=highlights, **placed)
 
 
 def _time(where: str, value) -> float:
@@ -988,7 +1001,7 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
                                     map=item.map, hold=item.hold)[0], start
         skips = dict(skip_menus=not item.menus, skip_scrolls=not item.scrolls)
         opened = trivideo.replay(REPO / item.replay, item.mode, start=0 if item.start == FIRST_DRAWN else item.start,
-                                 **skips)
+                                 highlights=item.highlights is not None, **skips)
         if item.start != FIRST_DRAWN:
             return opened, item.start
         first = opened.first_drawn(0)
@@ -1027,6 +1040,10 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
             if item.dim or item.transparency or item.animation_speed != 1:
                 built.set(item_name, dim=item.dim, transparency=item.transparency,
                           animation_speed=item.animation_speed)
+            if item.highlights is not None:
+                # What the run was after, lit over it (the render finds it as it draws each frame).
+                built.add(f"{item_name}-highlights", trivideo.highlights(content, item.highlights), *place(item),
+                          item.z, item.scale)
             if item.controller is not None:
                 # The pad the replay is played with, from the same replay frame (an as-played replay leaves none out).
                 c = item.controller

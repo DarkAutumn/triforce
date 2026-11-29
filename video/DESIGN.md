@@ -265,6 +265,20 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   The three follow the replay frame for frame, so an item with `menus: false` or `scrolls: false` (a picture that
   leaves frames out) refuses them; their `x` and `y` may measure canvases like an item's (a canvas's own `top` and
   `left` are 0 and measure nothing).
+  `highlights: true` (or `{detail: 6}`): what the run was after, lit over the game in rainbow-gold (the owner, Nov 29:
+  the objective and its targets as one, "so it's obvious watching the replay"; gold the main colour, a wave of colours
+  travelling through it; "I don't want a gold box"), `video_render::highlight`: each frame's TARGETS record (held until
+  the next record or the next ROOM event; reward-only targets left out; drawn only on frames that show play) found in
+  the picture as the replay render draws it. A monster, a dropped item, the room's item (carried by a monster too),
+  the whirlwind, Zelda: a ring round the sprites the game drew for that object, the sprite left alone (the picture of
+  frame f shows the `$0200` table frame f - 1 wrote, measured 99.4% against 81.7% for frame f's, so the object's
+  sprites are `draw_object` of its slot's `obj_view` from the RAM before the frame, kept where that table holds them;
+  an item's by its row, Link's own pair left out). A bombable wall: a ring on the edge of the hole its bombing opens
+  (where the door's bombed face differs from its wall face, `zelda::graphics::layout::door_face`). Stairs, a push
+  block, a secret's thing (an Armos, a tree), a dock: turned gold, their white where they have it, else all but
+  their darkest lines (on the overworld, the thing apart from its ground: the commonest colour round its square). A
+  cave mouth: a ring round its black; a rock wall still to bomb, its 16 x 16 opening's edge. A dock warp's or a stand
+  spot: a ring on its square. Exits and the Wallmaster's lure are not lit (no thing to light).
 - **A monster** (the owner: "any monster, any place, any scale", built generically): `- monster: NAME` (a name of
   `trivideo.MONSTER_NAMES`: `manhandla`, `blue-darknut`, `gleeok-four`, ...) with the canvas item keys and `level`
   and `room`: drawn as the game draws it standing there, animating, in that room's patterns and palette; `level`
@@ -580,3 +594,11 @@ Building and testing (directly, not through the job queue, until the owner says 
   timing start (ours: the first frame Link can be moved).
   The owner's picks the same day: the game's font; the room-name plate after the room's scroll, not during it; the
   golds dropped, the columns `Time`, `+/- WR`, `WR`; Gleeok as one head (`gleeok-head`).
+- **Nov 29, what the run was after, lit** (the owner: replays carry the objective and its targets; "highlight these
+  things so it's obvious watching the replay", objective and target conflated, rainbow-gold, "I don't want a gold
+  box", the sprite left alone and lit round, the bombable wall's outline before it is bombed, the stairs' white
+  turned gold, the whirlwind lit): `highlights:` on an as-played replay, "What an as-played replay carries" above.
+  Measured first: a frame shows the sprite table the frame before wrote (99.4% of 3x4b's sprite pixels over 200
+  frames, 81.7% for the frame's own), now a test. `zelda::graphics::sprites::obj_view` (an object's view from RAM,
+  out of the sprite test) and `zelda::graphics::layout::door_face` (a door face's tiles) moved into the zelda crate
+  for it. About 5-9 ms a frame over the 5 of the replay alone (1152 x 1080, busy machine).

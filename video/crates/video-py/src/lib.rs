@@ -529,18 +529,44 @@ fn replay_mode(mode: &str) -> PyResult<ReplayMode> {
 
 /// The replay at `path` drawn `mode` (`as-played`: the whole screen; `overlay`: the play area where its room is in
 /// the world), from replay frame `start`, leaving out the menuing (`skip_menus`, always in an overlay) and the room
-/// scrolls (`skip_scrolls`).
+/// scrolls (`skip_scrolls`); `highlights` (as played only): finding as it draws what the run was after
+/// (`video_render::highlight`), for `highlights`.
 #[pyfunction]
-#[pyo3(signature = (path, mode="as-played", skip_menus=false, skip_scrolls=false, start=0))]
-fn replay(py: Python<'_>, path: PathBuf, mode: &str, skip_menus: bool, skip_scrolls: bool, start: u32) -> PyResult<PyReplay> {
+#[pyo3(signature = (path, mode="as-played", skip_menus=false, skip_scrolls=false, start=0, highlights=false))]
+fn replay(
+    py: Python<'_>,
+    path: PathBuf,
+    mode: &str,
+    skip_menus: bool,
+    skip_scrolls: bool,
+    start: u32,
+    highlights: bool,
+) -> PyResult<PyReplay> {
     let mode = replay_mode(mode)?;
     let rom = Arc::clone(ROM.as_ref().map_err(err)?);
     let bytes = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
     let skips = Skips { menus: skip_menus, scrolls: skip_scrolls };
     let render = py
-        .detach(|| ReplayRender::open(rom, bytes, mode, skips, start))
+        .detach(|| {
+            let render = ReplayRender::open(rom, bytes, mode, skips, start)?;
+            if highlights { render.highlighting() } else { Ok(render) }
+        })
         .map_err(|e| err(format!("{}: {e:#}", path.display())))?;
     Ok(PyReplay { render: Arc::new(render) })
+}
+
+/// What `replay` (opened with `highlights`) was after, lit (`video_render::highlight`): a canvas the screen's size
+/// (256 x 240) of one live render drawn `detail` times finer, its frame t over the replay's frame t.
+#[pyfunction]
+#[pyo3(signature = (replay, detail=6))]
+fn highlights(replay: &PyReplay, detail: u32) -> PyResult<PyCanvas> {
+    let lit = video_render::highlight::Highlights::new(Arc::clone(&replay.render), detail).map_err(anyhow_err)?;
+    let (w, h) = lit.size();
+    let mut canvas = rcanvas::Canvas::new(w, h);
+    let key = format!("highlights/{}/{detail}", replay.render.key);
+    canvas.add(rcanvas::Item::new("highlights", rcanvas::Content::Live { key, live: Arc::new(lit) }, 0, 0))
+        .map_err(anyhow_err)?;
+    Ok(PyCanvas { name: "highlights".into(), canvas })
 }
 
 /// A room of an exploded replay: (level, room, frames in its loop).
@@ -813,7 +839,8 @@ mod _video {
     #[pymodule_export]
     use super::{
         PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, controller, follow_path, index_progress,
-        monster, render, render_frames, replay, replay_enemies, room_names, song_capture, splits_panel, explode,
+        highlights, monster, render, render_frames, replay, replay_enemies, room_names, song_capture, splits_panel,
+        explode,
         explode_progress,
     };
 

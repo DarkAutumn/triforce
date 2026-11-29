@@ -41,6 +41,9 @@ canvases:
       # Each named room's name (game.yaml's canonical names) on a plate over the bottom of the game as Link comes in.
       room-names:
         font: game
+      # What the run is after, lit rainbow-gold over the game: the monsters it fights, the items and treasure it
+      # goes for, the whirlwind, the stairs, a wall it bombs (before it is bombed), and so on.
+      highlights: true
 
 cameras:
   # 240 rows to 1080: 4.5 screen pixels a game pixel; the screen shows 426 of them across.

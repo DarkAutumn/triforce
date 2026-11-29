@@ -20,6 +20,7 @@
 //! many frames of emulation (about 0.15 s), and a frame further on is reached by playing forward.
 
 use crate::assets::Assets;
+use crate::highlight::{Mark, Painter, Targeting};
 use crate::canvas::{Live, LiveFrame};
 use crate::visits::{MENUING, ReplayIndex, SCROLLING, Timeline};
 use crate::world::{self, room_origin};
@@ -89,12 +90,20 @@ pub fn link_centre(picture: &Picture) -> Option<(i32, i32)> {
     Some((x + lx, y + ly - PLAY_TOP as i32))
 }
 
-/// A frame as drawn: the picture (None: nothing drawn) and Link's centre in the render's area.
-type Drawn = (Option<LiveFrame>, Option<(i32, i32)>);
+/// A frame as drawn: the picture (None: nothing drawn), Link's centre in the render's area, and what the run was
+/// after, found in the picture (empty unless the render finds highlights).
+type Drawn = (Option<LiveFrame>, Option<(i32, i32)>, Arc<Vec<Mark>>);
 /// Where a frame's picture is: (x, y, width, height); None when nothing is drawn.
 type Place = Option<(i32, i32, u32, u32)>;
 /// Render frames whose place is remembered ([`Live::place`] asks for frames around the one drawn).
 const PLACES_KEPT: usize = 8;
+
+/// What a render finds its highlights with: the replay's targets over time and the pattern tables.
+struct Finding {
+    targeting: Targeting,
+    painter: Painter,
+    rom: Arc<Rom>,
+}
 
 struct Stream {
     player: Player,
@@ -118,6 +127,9 @@ struct Stream {
     places: VecDeque<(u64, Place)>,
     /// The last `first_drawn` answer: from which render frame, and what.
     first: Option<(u64, Option<u64>)>,
+    /// Highlights found as frames are drawn: what with, and the RAM the frame just run started from.
+    finding: Option<Arc<Finding>>,
+    before: Box<[u8; 0x800]>,
 }
 
 impl Stream {
@@ -126,6 +138,9 @@ impl Stream {
         let frame = self.player.frame();
         if frame.is_multiple_of(MARK_EVERY) && !self.marks.contains_key(&frame) {
             self.marks.insert(frame, (self.player.mark(), self.track));
+        }
+        if self.finding.is_some() {
+            self.before.copy_from_slice(self.player.nes().ram());
         }
         if !self.player.step(render)? {
             return Ok(false);
@@ -233,7 +248,7 @@ impl Stream {
 
     fn draw(&mut self, t: u64) -> anyhow::Result<Drawn> {
         let Some(f) = self.replay_frame(t)? else {
-            return Ok((None, None));
+            return Ok((None, None, Arc::default()));
         };
         let ready = self.player.frame() == f + 1 && self.ran.is_some_and(|(r, _, rendered)| r == f && rendered);
         if !ready {
@@ -242,17 +257,30 @@ impl Stream {
         }
         let (_, frame, _) = self.ran.context("the frame was not run")?;
         let pixels = self.player.nes().pixels().context("the frame was not rendered")?;
+        let marks = match &self.finding {
+            Some(finding)
+                if self.mode == ReplayMode::AsPlayed
+                    && matches!(frame.drawn.screen, Screen::Play(_))
+                    && frame.drawn.offset == (0, 0) =>
+            {
+                let targets = finding.targeting.at(f);
+                Arc::new(finding.painter.find(finding.rom.prg(), &self.before, pixels, targets))
+            }
+            _ => Arc::default(),
+        };
         Ok(match self.mode {
             ReplayMode::AsPlayed => (
                 Some(LiveFrame { image: Arc::new(to_rgba(pixels, 0, SCREEN_H)), x: 0, y: 0 }),
                 Some(link_on_screen(&frame.drawn)),
+                marks,
             ),
             ReplayMode::Overlay => match picture_origin(&frame.drawn) {
                 Some((x, y)) => (
                     Some(LiveFrame { image: Arc::new(to_rgba(pixels, PLAY_TOP, SCREEN_H)), x, y }),
                     link_centre(&frame.drawn),
+                    marks,
                 ),
-                None => (None, None),
+                None => (None, None, marks),
             },
         })
     }
@@ -262,7 +290,7 @@ impl Stream {
         if let Some(&(_, place)) = self.places.iter().find(|(at, _)| *at == t) {
             return Ok(place);
         }
-        let (frame, _) = self.frame(t)?;
+        let (frame, _, _) = self.frame(t)?;
         Ok(frame.map(|f| (f.x, f.y, f.image.width, f.image.height)))
     }
 }
@@ -319,7 +347,31 @@ impl ReplayRender {
     /// marks this render's player has kept come along, so the new one seeks as fast at once.
     pub fn reopen(&self, mode: ReplayMode, skips: Skips, start: u32) -> anyhow::Result<ReplayRender> {
         let marks = self.stream().marks.clone();
-        ReplayRender::with_marks(Arc::clone(&self.rom), Arc::clone(&self.bytes), mode, skips, start, marks)
+        let (rom, bytes) = (Arc::clone(&self.rom), Arc::clone(&self.bytes));
+        let render = ReplayRender::with_marks(rom, bytes, mode, skips, start, marks)?;
+        render.stream().finding.clone_from(&self.stream().finding);
+        Ok(render)
+    }
+
+    /// This render, finding as it draws each frame what the run was after (as played only; `crate::highlight`):
+    /// [`ReplayRender::marks`], drawn by a [`crate::highlight::Highlights`].
+    pub fn highlighting(self) -> anyhow::Result<ReplayRender> {
+        anyhow::ensure!(self.mode == ReplayMode::AsPlayed, "only a replay drawn as played shows what it was after");
+        let replay = Replay::parse(self.bytes.to_vec()).context("read the replay")?;
+        let (targeting, painter) = (Targeting::of(&replay)?, Painter::new(self.rom.prg()));
+        let finding = Finding { targeting, painter, rom: Arc::clone(&self.rom) };
+        self.stream().finding = Some(Arc::new(finding));
+        Ok(self)
+    }
+
+    /// Whether it finds what the run was after.
+    pub fn highlights(&self) -> bool {
+        self.stream().finding.is_some()
+    }
+
+    /// What render frame `t` was after, found in its picture (empty unless [`ReplayRender::highlighting`]).
+    pub fn marks(&self, t: u64) -> anyhow::Result<Arc<Vec<Mark>>> {
+        Ok(self.stream().frame(t)?.2)
     }
 
     fn with_marks(
@@ -364,6 +416,8 @@ impl ReplayRender {
             last: None,
             places: VecDeque::with_capacity(PLACES_KEPT),
             first: None,
+            finding: None,
+            before: Box::new([0; 0x800]),
         };
         Ok(ReplayRender {
             stream: Mutex::new(stream),

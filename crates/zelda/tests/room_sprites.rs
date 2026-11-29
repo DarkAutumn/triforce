@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use zelda::graphics::monsters::Monster;
 use zelda::graphics::sprites::{
-    GleeokView, ObjView, Sprite, draw_object, idle_views, spawn_cloud, sprite_chr, sprite_palette,
+    ObjView, Sprite, draw_object, idle_views, obj_view, spawn_cloud, sprite_chr, sprite_palette,
 };
 
 /// Run `f` over the named states on all cores; `f` gets the state's name.
@@ -29,48 +29,6 @@ fn for_states(f: impl Fn(&str) + Sync) {
             });
         }
     });
-}
-
-/// `GleeokNeckXs0-3` and `GleeokNeckYs0-3`.
-const GLEEOK_NECK_XS: [usize; 4] = [0x438, 0x452, 0x46C, 0x395];
-const GLEEOK_NECK_YS: [usize; 4] = [0x445, 0x45F, 0x479, 0x3BD];
-
-/// Slot `slot`'s view from RAM.
-fn view(ram: &[u8; 0x800], slot: usize) -> ObjView {
-    let kind = ram[0x34F + slot];
-    let gleeok = (slot == 1 && (0x42..=0x45).contains(&kind)).then(|| GleeokView {
-        body_frame: ram[0x4E7],
-        dead_necks: ram[0x511],
-        head_invincibility: ram[0x4F0 + 5],
-        neck_xs: GLEEOK_NECK_XS.map(|a| ram[a..a + 6].try_into().unwrap()),
-        neck_ys: GLEEOK_NECK_YS.map(|a| ram[a..a + 6].try_into().unwrap()),
-    });
-    ObjView {
-        slot: slot as u8,
-        kind,
-        x: ram[0x70 + slot],
-        y: ram[0x84 + slot],
-        dir: ram[0x98 + slot],
-        state: ram[0xAC + slot],
-        timer: ram[0x28 + slot],
-        anim_counter: ram[0x3D0 + slot],
-        anim_frame: ram[0x3E4 + slot],
-        attr: ram[0x4BF + slot],
-        invincibility: ram[0x4F0 + slot],
-        angle_frac: ram[0x380 + slot],
-        rem_distance: ram[0x394 + slot],
-        step: ram[0x412 + slot],
-        substate: ram[0x42C + slot],
-        dist_traveled: ram[0x437 + slot],
-        sub_image: ram[0x46B + slot],
-        manhandla_frame: ram[0x478 + slot],
-        frame_counter: ram[0x15],
-        inv_clock: ram[0x66C],
-        lanmola_speed: ram[0x4E6],
-        ganon_scene_phase: ram[0x445],
-        link_timer: ram[0x28],
-        gleeok,
-    }
 }
 
 /// Types whose draw is not ported, and why (`draw_object` returns nothing for them).
@@ -194,7 +152,7 @@ fn draws_match_the_game() {
                 .collect();
             let (mut checked_views, mut skipped_views) = (Vec::new(), Vec::new());
             for slot in 1..=0x0B {
-                let v = view(ram, slot);
+                let v = obj_view(ram, slot);
                 if v.kind == 0 {
                     continue;
                 }
@@ -480,7 +438,7 @@ fn idle_animation_timing_matches_the_game() {
             }
             let (level, playing) = (ram[0x10], ram[0x12] == 5 && ram[0x66C] == 0);
             for (slot, stretch) in stretches.iter_mut().enumerate().skip(1) {
-                let game = view(ram, slot);
+                let game = obj_view(ram, slot);
                 let kind = game.kind;
                 let out = playing
                     && before[0x34F + slot] == kind
