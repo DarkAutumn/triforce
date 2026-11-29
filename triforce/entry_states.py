@@ -356,6 +356,24 @@ def follow_to(snapshot: Snapshot, target: MapLocation, states_dir: str = STATES_
     return (game.last_pre_entry if state.full_location == target else None), state
 
 
+def step_accept(step: RouteStep, target: RouteStep, initial, rooms: dict) -> AcceptSpec:
+    """What a crossing of ``step`` into ``target`` from ``initial`` (the source as loaded) must hold: the room's key
+    taken where the step takes it, and every carried key kept but the one the direct door into ``target`` costs when
+    it is locked (opening an unrelated side door is not an allowed cost)."""
+    source_room = rooms.get((step.level, step.room, step.in_cave))
+    # Only dungeon rooms hold keys as room treasure. game.yaml also lists 'key' for overworld 0x5a (its room-item
+    # byte), which no exploration can satisfy.
+    # A key the step leaves (`treasure: skip`, round 24: Dungeon 5's 0x47, 0x26 and 0x66 on entry) is not required.
+    key_required = (step.level != 0 and source_room is not None and source_room['treasure'] == 'key'
+                    and step.treasure not in ('skip', 'refuse'))
+    minimum_keys = initial.keys + int(key_required and not room_flags(initial, step.room) & FLAG_ITEM_TAKEN)
+    direction = step.location.get_direction_to(target.location)
+    if step.level == target.level and step.in_cave == target.in_cave and direction != Direction.NONE:
+        minimum_keys = max(0, minimum_keys - int(initial.is_door_locked(direction.name)))
+    return AcceptSpec(target.location.as_tuple(), min_keys=minimum_keys,
+                      item_taken_room=(step.level, step.room) if key_required else None)
+
+
 def cross_room(step: RouteStep, target: RouteStep, source: str, seed: int, iterations: int, patience: int,
                attempts: int = 3, states_dir: str = STATES_DIR, rooms: Optional[dict] = None,
                objective: bool = False, route: str = DEFAULT_ROUTE) -> tuple:
@@ -370,20 +388,9 @@ def cross_room(step: RouteStep, target: RouteStep, source: str, seed: int, itera
     # pylint: disable=too-many-arguments, too-many-positional-arguments, too-many-locals
     stats = {'env_steps': 0, 'attempts': 0, 'seconds': 0.0}
     rooms = route_rooms(route) if rooms is None else rooms
-    source_room = rooms.get((step.level, step.room, step.in_cave))
-    # Only dungeon rooms hold keys as room treasure. game.yaml also lists 'key' for overworld 0x5a (its room-item
-    # byte), which no exploration can satisfy.
-    # A key the step leaves (`treasure: skip`, round 24: Dungeon 5's 0x47, 0x26 and 0x66 on entry) is not required.
-    key_required = (step.level != 0 and source_room is not None and source_room['treasure'] == 'key'
-                    and step.treasure not in ('skip', 'refuse'))
     game = Game(seed=0, states_dir=str(states_dir), route=route if route in native_routes() else None)
     initial = game.load(source, randomize_rng=False, fresh_room=True)
-    minimum_keys = initial.keys + int(key_required and not room_flags(initial, step.room) & FLAG_ITEM_TAKEN)
-    direction = step.location.get_direction_to(target.location)
-    if step.level == target.level and step.in_cave == target.in_cave and direction != Direction.NONE:
-        minimum_keys = max(0, minimum_keys - int(initial.is_door_locked(direction.name)))
-    accept = AcceptSpec(target.location.as_tuple(), min_keys=minimum_keys,
-                        item_taken_room=(step.level, step.room) if key_required else None)
+    accept = step_accept(step, target, initial, rooms)
 
     for attempt in range(attempts):
         explorer = Explorer(step_config(step, source, route, rooms), seed=seed * 1000 + attempt,
@@ -691,7 +698,10 @@ def walk_crossing(step: RouteStep, target: RouteStep, source: str, route: str, r
                   fights_dir: Optional[str] = None, parallel: int = 3, script: Optional[List[str]] = None) -> tuple:
     """One room of the walk: from ``source`` (the carried machine, loaded exactly as saved) the explorer finds a
     way to the step's objective-correct exit that kills what the step's ``clear:`` says and no more (``KillSpec``);
-    the replay of that way from the same machine gives the next door's pre-entry frame.  A fight to the end or a
+    the replay of that way from the same machine gives the next door's pre-entry frame, kept only when it holds the
+    route's keys (``step_accept``, as ``build``'s crossings: the room's key taken where the step takes it, no key spent
+    but on the direct door out; walk58: 4:0x31's N key door opened on the W->E crossing put 9 Dungeon 4 states a key
+    below the ledger; a refused way counts as ``refused`` in the failures).  A fight to the end or a
     partial fight the explorer cannot end is ended by ``sparkle_fight`` first (``how: sparkle``) and crossed from
     there; a room still not passed is played by the explorer once more with Link's hearts filled (``filled_source``,
     ``how: explorer, hearts filled``).  Attempt 0 runs alone, the rest (each its own seed) ``parallel`` at a time;
@@ -719,6 +729,7 @@ def walk_crossing(step: RouteStep, target: RouteStep, source: str, route: str, r
         plan.append(('hearts', kills, 'explorer, hearts filled'))
     initial = Game(seed=0, states_dir=str(states_dir)).load(source, randomize_rng=False, fresh_room=False)
     left = step.treasure in ('refuse', 'skip') and not room_flags(initial, step.room) & FLAG_ITEM_TAKEN
+    accept = step_accept(step, target, initial, rooms)
 
     def attempt(start: str, spec: dict, how: str, number: int) -> tuple:
         explorer = Explorer(step_config(step, start, route, rooms, fresh_rooms=False),
@@ -731,7 +742,8 @@ def walk_crossing(step: RouteStep, target: RouteStep, source: str, route: str, r
             state = explorer.state
             if state.full_location != target.location:
                 pre_entry, state = follow_to(explorer.snapshot(), target.location, states_dir)
-            if pre_entry is not None and not (left and room_flags(state, step.room) & FLAG_ITEM_TAKEN):
+            if pre_entry is not None and not (left and room_flags(state, step.room) & FLAG_ITEM_TAKEN) \
+                    and accept.accepts(state):
                 found = (result.health, -number, pre_entry,
                          dict(steps=len(result.actions), health=result.health, ending=result.ending, how=how,
                               attempt=number))
@@ -757,6 +769,9 @@ def walk_crossing(step: RouteStep, target: RouteStep, source: str, route: str, r
                     stats['seconds'] += result.seconds
                     if not result.success:
                         stats.setdefault('failures', {}).update(dict(result.failures))
+                    elif found is None:
+                        failures = stats.setdefault('failures', {})
+                        failures['refused'] = failures.get('refused', 0) + 1
                     if found is not None and (best is None or found[:2] > best[:2]):
                         best = found
                 if best is not None and best[0] >= initial.health:
