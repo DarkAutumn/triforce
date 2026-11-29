@@ -134,7 +134,10 @@ fn animate<'a>(
     Some(MonsterAnimation { monster, x: x0, y: y0, animation })
 }
 
-/// The monsters by name (`zelda::enums::enemy`'s, lower case with hyphens): what [`kind_named`] reads.
+/// The monsters by name (`zelda::enums::enemy`'s, lower case with hyphens): what [`kind_named`] reads. Only those a
+/// first-quest room's start places and draws (`every_monster_name_is_found_and_drawn`): not the Zora and the Armos
+/// (no room object at the start: the Zora comes up later, an Armos is a tile until touched), the Lanmolas and the
+/// Moldorm (their segments are drawn only once out), the gel or the red Keese (no room lists them at its start).
 pub const MONSTER_NAMES: &[(&str, u8)] = {
     use zelda::enums::enemy::*;
     &[
@@ -154,16 +157,12 @@ pub const MONSTER_NAMES: &[(&str, u8)] = {
         ("red-tektite", RED_TEKTITE),
         ("blue-leever", BLUE_LEEVER),
         ("red-leever", RED_LEEVER),
-        ("zora", ZORA),
         ("vire", VIRE),
         ("zol", ZOL),
-        ("gel", GREEN_GEL),
         ("pols-voice", POLS_VOICE),
         ("like-like", LIKE_LIKE),
         ("peahat", PEAHAT),
         ("blue-keese", BLUE_KEESE),
-        ("red-keese", RED_KEESE),
-        ("armos", ARMOS),
         ("ghini", GHINI),
         ("blue-wizzrobe", BLUE_WIZZROBE),
         ("red-wizzrobe", RED_WIZZROBE),
@@ -176,13 +175,9 @@ pub const MONSTER_NAMES: &[(&str, u8)] = {
         ("blue-gohma", BLUE_GOHMA),
         ("red-gohma", RED_GOHMA),
         ("digdogger", DIGDOGGER2),
-        ("digdogger-three", DIGDOGGER3),
-        ("red-lanmola", RED_LAMNOLA),
-        ("blue-lanmola", BLUE_LAMNOLA),
         ("manhandla", MANHANDLA),
         ("aquamentus", AQUAMENTUS),
         ("ganon", GANON),
-        ("moldorm", MOLDORM),
         ("gleeok", GLEEOK2),
         ("gleeok-three", GLEEOK3),
         ("gleeok-four", GLEEOK4),
@@ -308,19 +303,20 @@ fn paste(dst: &mut Image, src: &Image, x: i32, y: i32) {
 mod tests {
     use super::*;
 
-    /// Every boss of the first quest is found by name in its own room and drawn.
+    /// Every name a scene may give is a monster some first-quest room spawns (or a Gleeok's head) and draws.
     #[test]
-    fn the_bosses_are_found_and_drawn() {
+    fn every_monster_name_is_found_and_drawn() {
         let Some(bytes) = test_rom::bytes() else { return };
         let rom = zcore::Rom::from_ines(&bytes).unwrap();
-        for name in ["aquamentus", "dodongo", "manhandla", "gleeok", "digdogger", "red-gohma", "gleeok-four", "ganon"] {
-            let kind = kind_named(name).unwrap();
-            let (level, room) = home(rom.prg(), kind, None).unwrap_or_else(|| panic!("{name} spawns nowhere"));
-            assert!(level > 0, "{name} is a dungeon's");
-            let animation = monster(rom.prg(), kind, level, room).unwrap_or_else(|| panic!("{name} draws nothing"));
-            let frame = &animation.frames[0].render.image;
-            assert!(frame.rgba.chunks_exact(4).any(|p| p[3] == 255), "{name}: its first frame has pixels");
+        let mut missing = Vec::new();
+        for &(name, kind) in MONSTER_NAMES {
+            let drawn = home(rom.prg(), kind, None).and_then(|(level, room)| monster(rom.prg(), kind, level, room));
+            match drawn {
+                Some(a) if a.frames[0].render.image.rgba.chunks_exact(4).any(|p| p[3] == 255) => {}
+                _ => missing.push(name),
+            }
         }
+        assert!(missing.is_empty(), "found nowhere or drawn blank: {missing:?}");
         assert_eq!(kind_named("triforce"), None);
     }
 

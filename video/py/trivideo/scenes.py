@@ -64,11 +64,15 @@ MONSTERS = _monsters()
 
 def font_files(spec: str) -> tuple[str, str]:
     """A font's regular and bold files: `game` (the game's own tiles, `trivideo.splits_panel`), a font file's path
-    (both), or a family fontconfig knows (`FiraCode Nerd Font`, `Noto Sans`)."""
+    (both; a relative one under `video/`, like recordings), or a family fontconfig knows (`FiraCode Nerd Font`,
+    `Noto Sans`)."""
     import subprocess  # noqa: PLC0415
 
-    if spec == "game" or Path(spec).is_file():
+    if spec == "game":
         return spec, spec
+    file = Path(spec) if Path(spec).is_absolute() else REPO / "video" / spec
+    if file.is_file():
+        return str(file), str(file)
 
     def match(pattern: str) -> tuple[str, str]:
         try:
@@ -467,6 +471,8 @@ def _item(where: str, item) -> Item:
         if level is not None and level > 9:
             raise SceneError(f"{where}.level: {level} is not 0 (the overworld) to 9")
         room = _int(f"{where}.room", item["room"], 0) if "room" in item else None
+        if room is not None and room > 0x7F:
+            raise SceneError(f"{where}.room: {room:#04x} is not a room (0x00-0x7f)")
         speed = _number(f"{where}.animation-speed", item.get("animation-speed", 1), positive=True)
         return Item(monster=name, monster_room=(level, room), animation_speed=speed, **placed)
     _keys(where, item, REPLAY_ITEM_KEYS)
@@ -484,17 +490,19 @@ def _item(where: str, item) -> Item:
     pad = None
     if "controller" in item:
         cw = f"{where}.controller"
-        if mode != "as-played":
-            raise SceneError(f"{cw}: only a replay drawn as-played (the whole screen, frame for frame) takes one")
         _keys(cw, item["controller"], CONTROLLER_KEYS, ("x", "y"))
         raw = item["controller"]
         pad = Controller(x=_length(f"{cw}.x", raw["x"]), y=_length(f"{cw}.y", raw["y"]),
                          width=_int(f"{cw}.width", raw.get("width", 96), 1),
                          detail=_int(f"{cw}.detail", raw.get("detail", 6), 1))
-    for key in ("splits", "room-names"):
+    for key in ("controller", "splits", "room-names"):
         if key in item and mode != "as-played":
             raise SceneError(f"{where}.{key}: only a replay drawn as-played (the whole screen, frame for frame) "
                              "takes it")
+        # They read the replay frame by frame: a picture that leaves frames out would run behind them.
+        for skip in ("menus", "scrolls"):
+            if key in item and item.get(skip, True) is False:
+                raise SceneError(f"{where}.{key}: shown frame for frame with the replay, so not with {skip}: false")
     splits = _splits(f"{where}.splits", item["splits"]) if "splits" in item else None
     names = _room_names(f"{where}.room-names", item["room-names"]) if "room-names" in item else None
     start = item.get("start", FIRST_DRAWN)
@@ -612,9 +620,8 @@ def _definition(data, name: str, path: str, definition: str) -> Spec:
                 raise SceneError(f"canvases.{cname}[{i}].canvas: no canvas {item.canvas!r}")
             for key in ("x", "y"):
                 _check_length(f"canvases.{cname}[{i}].{key}", getattr(item, key), known_canvases)
-                if item.controller is not None:
-                    _check_length(f"canvases.{cname}[{i}].controller.{key}", getattr(item.controller, key),
-                                  known_canvases)
+                for label, attachment in _attachments(item):
+                    _check_length(f"canvases.{cname}[{i}].{label}.{key}", getattr(attachment, key), known_canvases)
     _no_cycles(canvases)
 
     cameras: dict[str, CameraSpec] = {}
@@ -691,14 +698,23 @@ def _definition(data, name: str, path: str, definition: str) -> Spec:
     return Spec(name, path, canvases, cameras, shots, [], definition, music)
 
 
+def _attachments(item: Item) -> list[tuple[str, object]]:
+    """What a replay item carries that is placed by x and y: (its key, it)."""
+    return [(label, a) for label, a in (("controller", item.controller), ("splits", item.splits),
+                                        ("room-names", item.room_names)) if a is not None]
+
+
 def _no_cycles(canvases: dict[str, list[Item]]):
-    """No canvas holds itself, nor is placed by its own size (through the canvases it holds or measures)."""
+    """No canvas holds itself, nor is placed by its own size (through the canvases it holds or measures; a left or
+    top is 0 and measures nothing)."""
     def visit(name: str, trail: tuple[str, ...]):
         if name in trail:
             raise SceneError(f"canvases.{trail[0]}: holds or measures itself ({' -> '.join((*trail, name))})")
         for item in canvases.get(name, []):
-            for other in ([item.canvas] if item.canvas is not None else []) + [
-                    n for key in ("x", "y") for n, _ in _named(getattr(item, key))]:
+            lengths = [getattr(placed, key) for placed in (item, *(a for _, a in _attachments(item)))
+                       for key in ("x", "y")]
+            measured = [n for length in lengths for n, prop in _named(length) if prop not in ("left", "top")]
+            for other in ([item.canvas] if item.canvas is not None else []) + measured:
                 visit(other, (*trail, name))
 
     for name in canvases:
@@ -852,9 +868,10 @@ def _value(token: str, state: dict[str, tuple[Placed, CameraSpec]], canvas_sizes
         w, h = spec.size[0] / placed.zoom, spec.size[1] / placed.zoom
         return {"left": placed.x, "x": placed.x, "top": placed.y, "y": placed.y, "width": w, "height": h,
                 "right": placed.x + w, "bottom": placed.y + h, "zoom": placed.zoom}[prop]
+    if prop in ("left", "top"):
+        return 0.0
     w, h = canvas_sizes[name]
-    return {"left": 0.0, "top": 0.0, "width": float(w), "height": float(h), "right": float(w),
-            "bottom": float(h)}[prop]
+    return {"width": float(w), "height": float(h), "right": float(w), "bottom": float(h)}[prop]
 
 
 def _sum(tokens: list[str], state, canvas_sizes) -> float:

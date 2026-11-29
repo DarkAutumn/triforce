@@ -36,7 +36,6 @@ __all__ = [
     "render",
     "replay",
     "replay_enemies",
-    "replay_moments",
     "room_names",
     "splits_panel",
 ]
@@ -140,8 +139,8 @@ def splits_panel(path: str | Path, splits: list[tuple], width: int, height: int,
                  font: str = "game", bold: str | None = None, title: str = "", subtitle: str = "") -> "Canvas":
     """A speedrun's splits beside the replay at `path`: a canvas of a panel `width` x `height` pixels drawn `detail`
     times finer, its frame t the panel at replay frame `start + t`. `splits`: (name, level or None for Zelda, the
-    world record's time there and the record holder's best for the segment in seconds, a boss's name or None);
-    fonts a file's path or `game` (the game's own tiles)."""
+    world record's time there in seconds, a boss's name or None); fonts a file's path or `game` (the game's own
+    tiles)."""
     return Canvas(_video.splits_panel(Path(path), splits, width, height, start, detail, font, bold, title, subtitle))
 
 
@@ -156,12 +155,6 @@ def monster(name: str, level: int | None = None, room: int | None = None) -> "Ca
     """A monster (one of MONSTER_NAMES) as the game draws it, animating, in the first room the game spawns it in, or
     in `level`'s `room` (that room's palette)."""
     return Canvas(_video.monster(name, level, room))
-
-
-def replay_moments(path: str | Path) -> dict:
-    """The replay's moments as replay frames: `controllable` (Link first moved), `triforces` ((level, frame) each
-    piece touched), `zelda` (Zelda touched), `rooms` ((frame, level, room) each room the picture comes to)."""
-    return _video.replay_moments(Path(path))
 
 
 class Stage:

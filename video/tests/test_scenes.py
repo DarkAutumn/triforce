@@ -1,5 +1,6 @@
 """trivideo.scenes: reading a .scene file, the cameras' paths and the shots' frames (no ROM, nothing rendered)."""
 
+import shutil
 import sys
 from pathlib import Path
 
@@ -67,6 +68,18 @@ def test_an_as_played_replay_may_show_its_controller():
         scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, controller: {{x: 1}}}}]}}\n" + BASE, "t")
     with pytest.raises(scenes.SceneError, match="only a replay drawn as-played"):
         scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, controller: {{x: 1, y: 2}}}}]}}\n" + BASE, "t")
+    # They follow the replay frame for frame: a picture leaving frames out is refused.
+    with pytest.raises(scenes.SceneError, match="not with scrolls: false"):
+        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, scrolls: false, room-names: true}}]}}\n"
+                     + BASE, "t")
+    # A canvas's own top is 0: no size is needed; its own width is a cycle; an unknown canvas is named.
+    assert scenes.resolve(pad.y, {}) == 176
+    with pytest.raises(scenes.SceneError, match="measures itself"):
+        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, splits: {{x: a.width, y: 0, width: 9, "
+                     f"height: 9, splits: [{{name: L, level: 1, wr: 5}}]}}}}]}}\n" + BASE, "t")
+    with pytest.raises(scenes.SceneError, match="room-names.x: no canvas 'b'"):
+        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, room-names: {{x: b.width}}}}]}}\n"
+                     + BASE, "t")
 
 
 def test_an_as_played_replay_may_carry_splits_against_a_record():
@@ -91,9 +104,10 @@ def test_an_as_played_replay_may_carry_splits_against_a_record():
             scenes.parse(text, "t")
     with pytest.raises(scenes.SceneError, match="only a replay drawn as-played"):
         scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, room-names: true}}]}}\n" + BASE, "t")
-    with pytest.raises(scenes.SceneError, match="no such font"):
-        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, room-names: {{font: Nofont Zz}}}}]}}\n"
-                     + BASE, "t")
+    if shutil.which("fc-match"):
+        with pytest.raises(scenes.SceneError, match="no such font"):
+            scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, room-names: {{font: Nofont Zz}}}}]}}\n"
+                         + BASE, "t")
 
 
 def test_room_names_are_the_canonical_ones():

@@ -119,7 +119,8 @@ mod tests {
     use super::*;
 
     fn names(moments: &Moments) -> Option<RoomNames> {
-        let font = Font::open(std::path::Path::new("/usr/share/fonts/noto/NotoSans-Regular.ttf")).ok()?;
+        let rom = zcore::Rom::from_ines(&test_rom::bytes()?).ok()?;
+        let font = Font::game(rom.prg());
         let named = HashMap::from([((4, 0x32), "Breakfast Room".to_string()), ((5, 0x05), "Olive Garden".to_string())]);
         Some(RoomNames::new(&named, moments, Arc::new(font), 0, (120, 16), 4))
     }

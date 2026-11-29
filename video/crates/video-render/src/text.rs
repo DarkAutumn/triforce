@@ -6,7 +6,7 @@
 use crate::Image;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// A glyph drawn: its coverage (0-255, `width` x `height`), its top-left from the pen on the baseline, its advance.
 #[derive(Clone, Debug)]
@@ -28,7 +28,7 @@ enum Kind {
 /// A font, its glyphs kept by (character, size).
 pub struct Font {
     kind: Kind,
-    glyphs: Mutex<HashMap<(char, u32), Glyph>>,
+    glyphs: Mutex<HashMap<(char, u32), Arc<Glyph>>>,
 }
 
 impl std::fmt::Debug for Font {
@@ -114,10 +114,13 @@ impl Font {
         Font { kind: Kind::Tiles(glyphs), glyphs: Mutex::new(HashMap::new()) }
     }
 
-    /// The height above the baseline of capitals and digits at `px`.
+    /// The height above the baseline of capitals and digits at `px` (an outline font's capital H).
     pub fn ascent(&self, px: f32) -> f32 {
         match &self.kind {
-            Kind::Outline(f) => f.horizontal_line_metrics(px).map_or(px * 0.8, |m| m.ascent),
+            Kind::Outline(f) => {
+                let m = f.metrics('H', px);
+                (m.height as i32 + m.ymin) as f32
+            }
             Kind::Tiles(_) => 7.0 * tile_scale(px) as f32,
         }
     }
@@ -155,10 +158,15 @@ impl Font {
         pen
     }
 
-    fn glyph(&self, c: char, px: f32) -> Glyph {
+    /// The glyph of `c` at `px`, drawn the first time; the lock is held only to find or keep it.
+    fn glyph(&self, c: char, px: f32) -> Arc<Glyph> {
         let key = (c, (px * 16.0).round() as u32);
+        if let Some(g) = self.glyphs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key) {
+            return Arc::clone(g);
+        }
+        let g = Arc::new(self.draw_glyph(c, px));
         let mut glyphs = self.glyphs.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        glyphs.entry(key).or_insert_with(|| self.draw_glyph(c, px)).clone()
+        Arc::clone(glyphs.entry(key).or_insert(g))
     }
 
     fn draw_glyph(&self, c: char, px: f32) -> Glyph {

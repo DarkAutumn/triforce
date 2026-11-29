@@ -242,8 +242,16 @@ impl Live for Pad {
 
     fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
         let buttons = self.buttons(t);
-        let mut drawn = self.drawn.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let image = Arc::clone(drawn.entry(buttons).or_insert_with(|| Arc::new(draw(self.pixels(), buttons))));
+        let kept = self.drawn.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&buttons).cloned();
+        let image = match kept {
+            Some(image) => image,
+            None => {
+                // Drawn outside the lock: other threads keep reading the pictures already made.
+                let image = Arc::new(draw(self.pixels(), buttons));
+                let mut drawn = self.drawn.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                Arc::clone(drawn.entry(buttons).or_insert(image))
+            }
+        };
         Ok(Some(LiveFrame { image, x: 0, y: 0 }))
     }
 

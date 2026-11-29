@@ -624,26 +624,18 @@ fn font(spec: &str) -> PyResult<Arc<video_render::text::Font>> {
     Ok(f)
 }
 
+/// One replay's moments read at a time: a second caller waits and reads the kept file.
+static MOMENTS_MAKING: Mutex<()> = Mutex::new(());
+
 /// The moments of the replay at `path` (`video_render::moments`), read once and kept under the assets.
 fn moments(py: Python<'_>, path: &std::path::Path) -> PyResult<video_render::moments::Moments> {
     let rom = Arc::clone(ROM.as_ref().map_err(err)?);
     let bytes = std::fs::read(path).map_err(|e| err(format!("{}: {e}", path.display())))?;
-    py.detach(|| video_render::moments::moments(rom, bytes, &assets_root().join("moments")))
-        .map_err(|e| err(format!("{}: {e:#}", path.display())))
-}
-
-/// The moments of the replay at `path` (`video_render::moments`), as replay frames: `controllable` (Link first moved),
-/// `triforces` ((level, frame) each piece touched), `zelda` (Zelda touched), `rooms` ((frame, level, room) each room
-/// the picture comes to). Read once and kept under the assets.
-#[pyfunction]
-fn replay_moments<'py>(py: Python<'py>, path: PathBuf) -> PyResult<Bound<'py, PyDict>> {
-    let m = moments(py, &path)?;
-    let d = PyDict::new(py);
-    d.set_item("controllable", m.controllable)?;
-    d.set_item("triforces", m.triforces)?;
-    d.set_item("zelda", m.zelda)?;
-    d.set_item("rooms", m.rooms)?;
-    Ok(d)
+    py.detach(|| {
+        let _one = MOMENTS_MAKING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        video_render::moments::moments(rom, bytes, &assets_root().join("moments"))
+    })
+    .map_err(|e| err(format!("{}: {e:#}", path.display())))
 }
 
 /// A monster by name as the game draws it in its room (`video_render::enemies::monster`): in `room` of `level` (that
@@ -653,6 +645,7 @@ fn monster_animation(name: &str, level: Option<u8>, room: Option<u8>) -> PyResul
     let prg = assets()?.prg();
     let kind = enemies::kind_named(name).ok_or_else(|| err(format!("no monster {name:?}")))?;
     let (level, room) = match (level, room) {
+        (_, Some(r)) if r >= 0x80 => return Err(err(format!("room {r:#04x}: a level's rooms are 0x00-0x7f"))),
         (Some(l), Some(r)) => (l, r),
         (_, Some(_)) => return Err(err("a monster's room needs its level")),
         (hint, None) => enemies::home(prg, kind, hint).ok_or_else(|| err(format!("{name} spawns in no room")))?,
@@ -686,6 +679,9 @@ fn splits_panel(
 ) -> PyResult<PyCanvas> {
     use video_render::splits::{Panel, Split, Style};
     let moments = moments(py, &path)?;
+    // What the panel shows, all of it, names the picture (a composed canvas is kept by its items' keys).
+    let key = format!("splits/{}/{start}/{width}x{height}/{detail}/{font}/{bold:?}/{title:?}/{subtitle:?}/{splits:?}",
+                      path.display());
     let splits = splits
         .into_iter()
         .map(|(name, level, wr, boss)| {
@@ -702,7 +698,6 @@ fn splits_panel(
     };
     let panel = Panel::new(splits, &moments, start, (width, height), detail, style);
     let mut canvas = rcanvas::Canvas::new(width, height);
-    let key = format!("splits/{}/{start}/{width}x{height}/{detail}/{font}", path.display());
     canvas.add(rcanvas::Item::new("splits", rcanvas::Content::Live { key, live: Arc::new(panel) }, 0, 0))
         .map_err(anyhow_err)?;
     Ok(PyCanvas { name: "splits".into(), canvas })
@@ -725,9 +720,11 @@ fn room_names(
     font: &str,
 ) -> PyResult<PyCanvas> {
     let moments = moments(py, &path)?;
-    let plate = video_render::names::RoomNames::new(&names, &moments, self::font(font)?, start, (width, height), detail);
+    let typeface = self::font(font)?;
+    let plate = video_render::names::RoomNames::new(&names, &moments, typeface, start, (width, height), detail);
     let mut canvas = rcanvas::Canvas::new(width, height);
-    let key = format!("room-names/{}/{start}/{width}x{height}/{detail}/{font}", path.display());
+    let sorted: std::collections::BTreeMap<_, _> = names.iter().collect();
+    let key = format!("room-names/{}/{start}/{width}x{height}/{detail}/{font}/{sorted:?}", path.display());
     canvas.add(rcanvas::Item::new("names", rcanvas::Content::Live { key, live: Arc::new(plate) }, 0, 0))
         .map_err(anyhow_err)?;
     Ok(PyCanvas { name: "room-names".into(), canvas })
@@ -816,8 +813,7 @@ mod _video {
     #[pymodule_export]
     use super::{
         PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, controller, follow_path, index_progress,
-        monster, render, render_frames, replay, replay_enemies, replay_moments, room_names, song_capture,
-        splits_panel, explode,
+        monster, render, render_frames, replay, replay_enemies, room_names, song_capture, splits_panel, explode,
         explode_progress,
     };
 

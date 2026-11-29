@@ -53,8 +53,9 @@ cameras:
 shots:
   run:
     show: cam
-    # To Zelda touched: replay frame 136,842, 2,207 seconds after frame 4200.
-    for: 2208s
+    # To Zelda touched, the replay's last frame (136,842): 132,643 frames from frame 4200 (the video counts 60 a
+    # second, the NES 60.0988).
+    for: 132643f
 ---
 @0:00
 The whole run.

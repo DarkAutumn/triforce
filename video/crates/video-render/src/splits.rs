@@ -32,10 +32,23 @@ pub struct Style {
     pub subtitle: String,
 }
 
+/// A boss icon: its animation and the box of opaque pixels over all its frames (x0, y0, x1, y1, inclusive), so every
+/// frame is scaled and placed alike.
+#[derive(Debug)]
+struct Icon {
+    animation: Animation,
+    bounds: (u32, u32, u32, u32),
+}
+
+/// What a frame of the panel shows that changes: the time shown (tenths), the current split, the splits taken,
+/// each icon's animation frame. Two frames alike are one picture.
+type Shown = (u64, Option<usize>, usize, Vec<usize>);
+
 /// The splits panel, a live render: frame `t` is replay frame `start + t`.
 #[derive(Debug)]
 pub struct Panel {
     splits: Vec<Split>,
+    icons: Vec<Option<Icon>>,
     /// The run's replay frame at each split, when it took it.
     ours: Vec<Option<u32>>,
     /// The replay frame the timer starts on.
@@ -45,6 +58,10 @@ pub struct Panel {
     height: u32,
     detail: u32,
     style: Style,
+    /// What never changes: the plate, its edge, the title, the column heads, the footer's line.
+    plate: Image,
+    /// The last frame drawn and what it shows.
+    last: std::sync::Mutex<Option<(Shown, Arc<Image>)>>,
 }
 
 type Rgba = [u8; 4];
@@ -60,6 +77,12 @@ const BEHIND: Rgba = [255, 104, 104, 255];
 const CURRENT: Rgba = [70, 100, 190, 80];
 const STRIPE: Rgba = [96, 170, 255, 255];
 
+/// The layout, in units of a 400th of the panel's width: the column's right edges (the run's time, its difference to
+/// the record's, the record's), the rows' top and the footer's height.
+const COLUMNS: [f32; 3] = [205.0, 300.0, 386.0];
+const ROWS_TOP: f32 = 80.0;
+const FOOTER: f32 = 80.0;
+
 impl Panel {
     /// The panel of `splits` for a run with `moments`, `width` x `height` canvas pixels drawn `detail` times finer;
     /// frame 0 is replay frame `start`.
@@ -73,52 +96,70 @@ impl Panel {
     ) -> Panel {
         let ours = splits.iter().map(|s| moments.split(s.level)).collect();
         let timer = moments.controllable.unwrap_or(0);
-        Panel { splits, ours, timer, start, width: width.max(1), height: height.max(1), detail: detail.max(1), style }
+        let icons = splits
+            .iter()
+            .map(|s| {
+                let animation = s.icon.clone()?;
+                let bounds = opaque_bounds(animation.frames.iter().map(|f| &f.render.image))?;
+                Some(Icon { animation, bounds })
+            })
+            .collect();
+        let (width, height, detail) = (width.max(1), height.max(1), detail.max(1));
+        let plate = plate(width * detail, height * detail, &style);
+        Panel {
+            splits,
+            icons,
+            ours,
+            timer,
+            start,
+            width,
+            height,
+            detail,
+            style,
+            plate,
+            last: std::sync::Mutex::new(None),
+        }
     }
 
-    /// The run's time at replay frame `f`, in seconds (0 before the timer starts).
+    /// The run's time at replay frame `f`, in seconds: 0 before the timer starts, held at the last split once taken.
     fn time(&self, f: u32) -> f64 {
+        let end = self.ours.last().copied().flatten().filter(|_| self.ours.iter().all(Option::is_some));
+        let f = end.map_or(f, |e| f.min(e));
         f64::from(f.saturating_sub(self.timer)) / FPS
+    }
+
+    /// What frame `f` shows that changes.
+    fn shown(&self, f: u32) -> Shown {
+        let tenths = (self.time(f) * 10.0).floor() as u64;
+        let current = self.ours.iter().position(|o| o.is_none_or(|of| of > f));
+        let taken = self.ours.iter().filter(|o| o.is_some_and(|of| of <= f)).count();
+        let icons = self.icons.iter().flatten().map(|i| frame_index(&i.animation, u64::from(f))).collect();
+        (tenths, current, taken, icons)
     }
 
     /// The panel at replay frame `f`.
     pub fn draw(&self, f: u32) -> Image {
-        let (w, h) = (self.width * self.detail, self.height * self.detail);
-        let mut image = Image::new(w, h);
-        let u = w as f32 / 400.0;
-        let hu = h as f32 / u;
-        // The plate: a rounded rectangle, darker down, edged.
-        fill_rounded(&mut image, (0.0, 0.0, w as f32, h as f32), 10.0 * u, |y| {
-            let k = y / h as f32;
-            let c = |i: usize| (TOP[i] + (BOTTOM[i] - TOP[i]) * k) as u8;
-            [c(0), c(1), c(2), 245]
-        });
-        stroke_rounded(&mut image, (0.0, 0.0, w as f32, h as f32), 10.0 * u, 1.0 * u, EDGE);
-        let (regular, bold) = (&self.style.regular, &self.style.bold);
-        bold.draw(&mut image, &self.style.title, 17.0 * u, 16.0 * u, 32.0 * u, TITLE);
-        regular.draw(&mut image, &self.style.subtitle, 11.0 * u, 16.0 * u, 50.0 * u, MUTED);
-        // Right edges of the columns: the run's time, its difference to the record's, the record's.
-        let cols = [205.0 * u, 300.0 * u, 386.0 * u];
-        for (label, right) in ["Time", "+/- WR", "WR"].iter().zip(cols) {
-            right_aligned(regular, &mut image, label, 9.5 * u, right, 72.0 * u, MUTED);
-        }
-        let footer = 80.0;
-        let (rows_top, rows_bottom) = (80.0, hu - footer);
-        let row_h = ((rows_bottom - rows_top) / self.splits.len().max(1) as f32).min(42.0);
+        let mut image = self.plate.clone();
+        let w = image.width as f32;
+        let u = w / 400.0;
+        let hu = image.height as f32 / u;
+        let regular = &self.style.regular;
+        let cols = COLUMNS.map(|c| c * u);
+        let row_h = ((hu - FOOTER - ROWS_TOP) / self.splits.len().max(1) as f32).min(42.0);
         let now = self.time(f);
         let current = self.ours.iter().position(|o| o.is_none_or(|of| of > f));
         for (i, split) in self.splits.iter().enumerate() {
-            let top = (rows_top + row_h * i as f32) * u;
+            let top = (ROWS_TOP + row_h * i as f32) * u;
             let mid = top + row_h * u / 2.0;
             let base = mid + 4.5 * u;
             let done = self.ours[i].filter(|&of| of <= f).map(|of| self.time(of));
             if current == Some(i) && f >= self.timer {
-                fill_rect(&mut image, (4.0 * u, top + 1.0 * u, w as f32 - 4.0 * u, top + row_h * u - 1.0 * u), CURRENT);
+                fill_rect(&mut image, (4.0 * u, top + 1.0 * u, w - 4.0 * u, top + row_h * u - 1.0 * u), CURRENT);
                 fill_rect(&mut image, (4.0 * u, top + 1.0 * u, 7.0 * u, top + row_h * u - 1.0 * u), STRIPE);
             }
-            if let Some(icon) = &split.icon {
-                let frame = &icon.at(animation_frame(u64::from(f), 1.0)).image;
-                draw_icon(&mut image, frame, (20.0 * u, mid), (row_h - 8.0).min(30.0) * u);
+            if let Some(icon) = &self.icons[i] {
+                let frame = &icon.animation.at(animation_frame(u64::from(f), 1.0)).image;
+                draw_icon(&mut image, frame, icon.bounds, (20.0 * u, mid), (row_h - 8.0).min(30.0) * u);
             }
             let name_color = if done.is_some() || current == Some(i) { TEXT } else { MUTED };
             regular.draw(&mut image, &split.name, 13.0 * u, 48.0 * u, base, name_color);
@@ -138,15 +179,80 @@ impl Panel {
             }
             right_aligned(regular, &mut image, &clock(split.wr), 13.0 * u, cols[2], base, MUTED);
         }
-        let line = (hu - footer + 4.0) * u;
-        fill_rect(&mut image, (12.0 * u, line, w as f32 - 12.0 * u, line + 1.0 * u), EDGE);
         let timer_color = match current {
             Some(i) if now > self.splits[i].wr => BEHIND,
             _ => TEXT,
         };
-        right_aligned(bold, &mut image, &clock(now), 44.0 * u, cols[2], (hu - 22.0) * u, timer_color);
+        right_aligned(&self.style.bold, &mut image, &clock(now), 44.0 * u, cols[2], (hu - 22.0) * u, timer_color);
         image
     }
+
+    /// Frame `f`'s picture: the last one again when it shows the same (the time moves a tenth every 6 frames).
+    fn picture(&self, f: u32) -> Arc<Image> {
+        let shown = self.shown(f);
+        let mut last = self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((s, image)) = last.as_ref()
+            && *s == shown
+        {
+            return Arc::clone(image);
+        }
+        drop(last);
+        let image = Arc::new(self.draw(f));
+        last = self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        *last = Some((shown, Arc::clone(&image)));
+        image
+    }
+}
+
+/// What every frame of a `w` x `h` panel shares: the plate (a rounded rectangle darker down, edged), the title and
+/// subtitle, the column heads and the footer's line.
+fn plate(w: u32, h: u32, style: &Style) -> Image {
+    let mut image = Image::new(w, h);
+    let (wf, hf) = (w as f32, h as f32);
+    let u = wf / 400.0;
+    let hu = hf / u;
+    fill_rounded(&mut image, (0.0, 0.0, wf, hf), 10.0 * u, |y| {
+        let k = y / hf;
+        let c = |i: usize| (TOP[i] + (BOTTOM[i] - TOP[i]) * k) as u8;
+        [c(0), c(1), c(2), 245]
+    });
+    stroke_rounded(&mut image, (0.0, 0.0, wf, hf), 10.0 * u, 1.0 * u, EDGE);
+    style.bold.draw(&mut image, &style.title, 17.0 * u, 16.0 * u, 32.0 * u, TITLE);
+    style.regular.draw(&mut image, &style.subtitle, 11.0 * u, 16.0 * u, 50.0 * u, MUTED);
+    for (label, right) in ["Time", "+/- WR", "WR"].iter().zip(COLUMNS) {
+        right_aligned(&style.regular, &mut image, label, 9.5 * u, right * u, 72.0 * u, MUTED);
+    }
+    let line = (hu - FOOTER + 4.0) * u;
+    fill_rect(&mut image, (12.0 * u, line, wf - 12.0 * u, line + 1.0 * u), EDGE);
+    image
+}
+
+/// The index of `animation`'s frame at `t`.
+fn frame_index(animation: &Animation, t: u64) -> usize {
+    let mut left = t % animation.period().max(1);
+    for (i, frame) in animation.frames.iter().enumerate() {
+        if left < u64::from(frame.duration) {
+            return i;
+        }
+        left -= u64::from(frame.duration);
+    }
+    animation.frames.len().saturating_sub(1)
+}
+
+/// The box of opaque pixels over all `images` (x0, y0, x1, y1, inclusive); None when none has any.
+fn opaque_bounds<'a>(images: impl Iterator<Item = &'a Image>) -> Option<(u32, u32, u32, u32)> {
+    let mut bounds: Option<(u32, u32, u32, u32)> = None;
+    for image in images {
+        for y in 0..image.height {
+            for x in 0..image.width {
+                if image.pixel(x, y)[3] > 0 {
+                    let (x0, y0, x1, y1) = bounds.unwrap_or((x, y, x, y));
+                    bounds = Some((x0.min(x), y0.min(y), x1.max(x), y1.max(y)));
+                }
+            }
+        }
+    }
+    bounds
 }
 
 impl Live for Panel {
@@ -156,7 +262,7 @@ impl Live for Panel {
 
     fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
         let f = u32::try_from(t + u64::from(self.start)).unwrap_or(u32::MAX);
-        Ok(Some(LiveFrame { image: Arc::new(self.draw(f)), x: 0, y: 0 }))
+        Ok(Some(LiveFrame { image: self.picture(f), x: 0, y: 0 }))
     }
 
     fn place(&self, _t: u64) -> anyhow::Result<Option<(i32, i32, u32, u32)>> {
@@ -252,15 +358,13 @@ pub fn stroke_rounded(image: &mut Image, (x0, y0, x1, y1): (f32, f32, f32, f32),
     }
 }
 
-/// Draw `icon`'s drawn part (its box of opaque pixels) as big as fits a `size` square, centred on (`cx`, `cy`); each
-/// output pixel the icon pixel under its centre (the panel is drawn finer than it is shown, which smooths it).
-fn draw_icon(image: &mut Image, icon: &Image, (cx, cy): (f32, f32), size: f32) {
-    let opaque = |x: u32, y: u32| icon.pixel(x, y)[3] > 0;
-    let cols: Vec<u32> = (0..icon.width).filter(|&x| (0..icon.height).any(|y| opaque(x, y))).collect();
-    let rows: Vec<u32> = (0..icon.height).filter(|&y| (0..icon.width).any(|x| opaque(x, y))).collect();
-    let (Some(&x0), Some(&x1), Some(&y0), Some(&y1)) = (cols.first(), cols.last(), rows.first(), rows.last()) else {
+/// Draw `icon`'s part inside `bounds` (the opaque box over all its animation's frames, which share one size) as big
+/// as fits a `size` square, centred on (`cx`, `cy`): every frame scaled and placed alike. Each output pixel is the
+/// icon pixel under its centre (the panel is drawn finer than it is shown, which smooths it).
+fn draw_icon(image: &mut Image, icon: &Image, (x0, y0, x1, y1): (u32, u32, u32, u32), (cx, cy): (f32, f32), size: f32) {
+    if x1 >= icon.width || y1 >= icon.height {
         return;
-    };
+    }
     let (w, h) = ((x1 - x0 + 1) as f32, (y1 - y0 + 1) as f32);
     let s = size / w.max(h);
     let (ow, oh) = ((w * s).round() as i32, (h * s).round() as i32);
@@ -294,14 +398,21 @@ mod tests {
         assert_eq!(delta(552.3), "+9:12.3");
     }
 
+    fn game_style() -> Option<Style> {
+        let rom = zcore::Rom::from_ines(&test_rom::bytes()?).ok()?;
+        let font = Arc::new(Font::game(rom.prg()));
+        Some(Style { regular: Arc::clone(&font), bold: font, title: "T".into(), subtitle: "S".into() })
+    }
+
+    fn split(name: &str, level: Option<u8>, wr: f64) -> Split {
+        Split { name: name.into(), level, wr, icon: None }
+    }
+
     /// The panel shows a split taken ahead of the record in blue (never green), and the run behind the record's time
     /// at the split it is on in red.
     #[test]
     fn a_split_taken_is_drawn_and_coloured() {
-        let Ok(font) = Font::open(std::path::Path::new("/usr/share/fonts/noto/NotoSans-Regular.ttf")) else { return };
-        let font = Arc::new(font);
-        let style = Style { regular: Arc::clone(&font), bold: font, title: "T".into(), subtitle: "S".into() };
-        let split = |name: &str, level, wr| Split { name: name.into(), level, wr, icon: None };
+        let Some(style) = game_style() else { return };
         let splits = vec![split("Level 3", Some(3), 130.0), split("Zelda", None, 400.0)];
         let moments = Moments { controllable: Some(100), triforces: vec![(3, 100 + 7212)], ..Moments::default() };
         let panel = Panel::new(splits, &moments, 0, (200, 200), 4, style);
@@ -319,5 +430,43 @@ mod tests {
         assert_eq!((early.width, early.height), (800, 800));
         let late = panel.draw(100 + (410.0 * FPS) as u32);
         assert!(has(&late, BEHIND), "410 s on the way to Zelda, the record's 400: behind");
+    }
+
+    /// Once the last split is taken the timer holds; frames that show the same are one picture; before the timer
+    /// starts nothing is lit.
+    #[test]
+    fn the_timer_stops_at_the_last_split() {
+        let Some(style) = game_style() else { return };
+        let moments = Moments { controllable: Some(100), zelda: Some(700), ..Moments::default() };
+        let panel = Panel::new(vec![split("Zelda", None, 9.0)], &moments, 0, (200, 200), 2, style);
+        assert_eq!(panel.time(700), panel.time(5000));
+        assert_eq!(panel.draw(701).rgba, panel.draw(5000).rgba);
+        let a = panel.picture(300);
+        assert!(Arc::ptr_eq(&a, &panel.picture(302)), "the time shown moves every 6 frames: one picture");
+        assert_eq!(panel.time(50), 0.0);
+        let lit = |image: &Image| image.rgba.chunks_exact(4).any(|p| p[..3] == STRIPE[..3]);
+        assert!(!lit(&panel.draw(50)) && lit(&panel.draw(300)));
+    }
+
+    /// An icon whose frames cover different extents is drawn in one box: frame by frame, the drawn part's box is
+    /// the same.
+    #[test]
+    fn an_icon_keeps_its_box_as_it_animates() {
+        let frame = |x: u32, y: u32| {
+            let mut image = Image::new(16, 16);
+            let i = ((y * 16 + x) * 4) as usize;
+            image.rgba[i..i + 4].copy_from_slice(&[255, 0, 0, 255]);
+            image
+        };
+        let (a, b) = (frame(2, 3), frame(12, 13));
+        let bounds = opaque_bounds([&a, &b].into_iter()).unwrap();
+        assert_eq!(bounds, (2, 3, 12, 13));
+        let drawn_box = |icon: &Image| {
+            let mut image = Image::new(64, 64);
+            draw_icon(&mut image, icon, bounds, (32.0, 32.0), 44.0);
+            opaque_bounds(std::iter::once(&image)).unwrap()
+        };
+        let (ba, bb) = (drawn_box(&a), drawn_box(&b));
+        assert!(ba.0 < 20 && ba.1 < 20 && bb.2 > 44 && bb.3 > 44, "{ba:?} {bb:?}: the two pixels at the box's corners");
     }
 }
