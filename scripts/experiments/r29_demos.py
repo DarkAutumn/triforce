@@ -796,7 +796,7 @@ def harvest(directory, what, state, seed, point, action, steps, health, ending, 
 
 
 def play(args):
-    from triforce.demos import DemoRecorder, action_indices, legal  # pylint: disable=import-outside-toplevel
+    from triforce.demos import DemoRecorder, action_indices, facing_of, legal  # pylint: disable=import-outside-toplevel
     from triforce.paths import STATES_DIR                       # pylint: disable=import-outside-toplevel
     from r28_demos import route_step                            # pylint: disable=import-outside-toplevel
     family, index = ROOMS[args.what]
@@ -826,10 +826,10 @@ def play(args):
             info, n, illegal = {}, 0, 0
             points, actions = [], []
             for n in range(1, args.max_steps + 1):
-                mask = obs['action_mask']
+                mask, facing = obs['action_mask'], facing_of(obs)
 
-                def ok(step, mask=mask):
-                    return legal(mask, action_indices(step))
+                def ok(step, mask=mask, facing=facing):     # action schema 4: a plain WAIT faces Link's way
+                    return legal(mask, action_indices(step, facing if step.split()[0] == 'WAIT' else None))
                 step = rule(ram, ok)
                 if not ok(step):                                 # a rule plays only what the mask offers
                     illegal += 1
