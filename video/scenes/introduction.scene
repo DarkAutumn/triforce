@@ -66,8 +66,8 @@ canvases:
       caves: false
       curtains: false
       hold-short-rooms:
-        under: 5s
-        to: 5s
+        under: 2s
+        to: 2s
       z: 2
   # The overworld, then the dungeons to its right.
   world-alive:
@@ -96,7 +96,4 @@ shots:
 # without the brackets the text is spoken by the stand-in voice.
 
 @0:00
-This is The Legend of Zelda, one of the hardest games for the NES.
-
-@0:09
-Under it lie nine dungeons.
+The legend of zelda.

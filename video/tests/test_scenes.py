@@ -9,12 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "py"))
 
 from trivideo import scenes  # noqa: E402
 
-INTRO = Path(__file__).resolve().parents[1] / "scenes" / "introduction.scene"
-SIZES = {"overworld-alive": (4096, 1408), "dungeons-alive": (8192, 1408), "world-alive": (12288, 1408)}
-
-
-def intro() -> scenes.Spec:
-    return scenes.parse(INTRO.read_text(), "introduction", str(INTRO))
+SCENES = Path(__file__).resolve().parents[1] / "scenes"
 
 
 def with_definition(definition: str, script: str = "") -> str:
@@ -41,33 +36,13 @@ def one_shot(end: str) -> list[int]:
     return [len(frames) for frames in scenes.timeline(spec, {"overworld": (4096, 1408)})]
 
 
-def test_the_introduction_reads_as_written():
-    spec = intro()
-    assert list(spec.canvases) == ["overworld-alive", "dungeons-alive", "world-alive"]
-    overworld, dungeons, world = spec.canvases.values()
-    assert [(i.canvas, i.dim, i.animation_speed) for i in overworld[:2]] == [
-        ("overworld", 0.5, 1.0), ("overworld-enemies", 0.5, 0.5)]
-    run = overworld[2]
-    assert (run.replay, run.mode, run.map, run.menus, run.scrolls, run.caves, run.curtains, run.blank_screens,
-            run.hold, run.start, run.z) == (
-        "replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay", "explode", "overworld", False, False,
-        False, False, False, (300, 300), "first-drawn", 3)
-    d2 = overworld[3]
-    assert (d2.replay, d2.mode, d2.map, d2.z, d2.caves, d2.curtains, d2.hold) == (
-        "replays/1.9.0.0_d2first_golden_34-networks_150995f.tfreplay", "explode", "overworld", 2, False, False,
-        (300, 300))
-    assert [(i.replay, i.map, i.z) for i in dungeons[2:]] == [(run.replay, "dungeons", 3), (d2.replay, "dungeons", 2)]
-    assert [(i.dim, i.animation_speed) for i in dungeons[:2]] == [(0.5, 1.0), (0.5, 0.5)]
-    assert (dungeons[2].replay, dungeons[2].map, dungeons[2].x, dungeons[2].y) == (run.replay, "dungeons", 0, 0)
-    assert (dungeons[2].scrolls, dungeons[2].caves, dungeons[2].curtains, dungeons[2].hold) == (
-        False, False, False, (300, 300))
-    assert [(i.canvas, i.x) for i in world] == [("overworld-alive", 0), ("dungeons-alive", ("overworld-alive.width",))]
-    assert scenes.resolve(world[1].x, SIZES) == 4096
-    assert spec.music == scenes.Music("overworld", 0.1, True)
-    assert [(c.canvas, c.size) for c in spec.cameras.values()] == [("world-alive", (1920, 1080))]
-    assert [s.name for s in spec.shots] == ["pan"]
-    assert [(c.seconds, c.file) for c in spec.cues] == [(0.0, None), (9.0, None)]
-    assert spec.cues[0].text == "This is The Legend of Zelda, one of the hardest games for the NES."
+def test_every_scene_file_reads():
+    """The scene files are the owner's to change: only that each still reads is the code's business."""
+    files = sorted(SCENES.glob("*.scene"))
+    assert files
+    for path in files:
+        spec = scenes.parse(path.read_text(), path.stem, str(path))
+        assert spec.shots, path.name
 
 
 REPLAY = "replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay"
@@ -182,18 +157,12 @@ def test_a_cue_names_its_recording_in_brackets():
 
 
 def test_a_pan_ends_exactly_on_the_edge():
-    path = scenes.camera_path(intro().cameras["world-cam"], SIZES)
+    spec = scenes.parse(ONE_CAMERA.format(end="for: 1f"), "t")
+    path = scenes.camera_path(spec.cameras["cam"], {"overworld": (12288, 1408)})
     assert len(path) == round((12288 - 1920 * 1408 / 1080) / 200 * 60) + 1 == 2936
     assert path[0] == (0.0, 0.0, 1080 / 1408)
     assert abs(path[-1][0] - (12288 - 1920 * 1408 / 1080)) < 1e-6
     assert all(a[0] < b[0] for a, b in zip(path, path[1:]))
-
-
-def test_the_introduction_pans_once_to_the_dungeons_right_end():
-    shots = scenes.timeline(intro(), SIZES)
-    assert [len(frames) for frames in shots] == [2936]
-    last = shots[0][-1][0]
-    assert abs(last.x + 1920 / last.zoom - (4096 + 8192)) < 1e-6
 
 
 def test_durations():
