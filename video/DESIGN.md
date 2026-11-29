@@ -205,12 +205,18 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   those together"), each room's loop set so that the first frame of its first visit shows on the scene frame the
   replay reaches it: following Link from room to room plays the game as it was played (a later visit comes round in
   its room's loop, not when the game came back). Never the menuing (`menus` is refused); `scrolls` an option (a
-  scroll's frames go to the room it scrolls into); a cave's or the stairs' frames to the room they are drawn over.
-  `video_render::explode`: the replay played once, rendered (a whole game about 45-60 s on the busy machine;
-  2.0.1.2's run: 206 rooms, 97,783 frames, 4.2 GB of play areas as colour indices), kept as
-  `video/assets/explode/<replay SHA-1>/<key>.bin` and `.json` and read back in about a second (`EXPLODE_VERSION`
-  bumped when what it keeps changes); one in memory a process, shared by a scene's maps and its rebuilds. Each room
-  is a live render the camera skips when it is off screen, and an opaque one: what it covers whole is not drawn (the
+  scroll's frames go to the room it scrolls into); a cave's or the stairs' frames to the room they are drawn over,
+  `caves: false` leaving the caves out (game modes `$0B`, `$0C`); `curtains: false` makes the black of the curtain
+  on a level see-through: the frames drawn while the level loads (mode 2) and while the room opens from the middle
+  (mode 3), each outside the tile columns the curtain has drawn, read from RAM (asm:Mode_UpdateCurtainEffect's
+  `ObjX[$0C]`, `ObjX[$0D]` as the frame before left them: the picture of a frame is drawn with those), never from
+  the colours. `video_render::explode`: the replay played once, rendered (a whole game about 45-60 s on the busy
+  machine; 2.0.1.2's run: 206 rooms, 97,783 frames, 4.2 GB of play areas as colour indices), kept as
+  `video/assets/explode/<replay SHA-1>/<key>.bin` and `.json` and read back in about a second; the key is the
+  options and a hash of the code that explodes (its source) and the ROM's program, so an edit to the code makes it
+  again, and saving one deletes that replay's others of other code or the same options. One in memory a process,
+  shared by a scene's maps and its rebuilds. Each room is a live render the camera skips when it is off screen, and
+  an opaque one (but at its see-through frames): what it covers whole is not drawn (the
   monsters walking under a room being played); frames render side by side (about 20 ms a 1920 x 1080 frame; the
   introduction builds in about 45 s). The world is the overworld over the dungeons, so a dungeons canvas takes it at
   `y: -1584`.
@@ -463,3 +469,9 @@ Building and testing (directly, not through the job queue, until the owner says 
   it covers whole, two pixels in from its edges for the zoomed-out halvings). Shots are the same pixel for pixel
   with and without it, at any zoom and from the last shot (a test). The introduction's monsters dimmed by half with
   the map under them.
+- **Nov 29, caves and the curtain** (the owner's ask: "an option to skip caves", "change the black bars from when
+  we leave a dungeon into transparency. You have to detect that mode of the black screen widening"): `caves: false`
+  and `curtains: false` on an exploded replay ("Explode" above), both on in the introduction; its music at 0.1. The
+  curtain's columns were measured on 2.0.1.2's run against the black tile columns of every curtain frame (a
+  throwaway probe): a frame shows the columns its previous frame left in RAM. The explosion's cache dropped its
+  version number for a hash of its own code (the owner: "Why are you versioning exploding?").

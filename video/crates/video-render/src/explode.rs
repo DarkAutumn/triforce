@@ -37,18 +37,65 @@ struct Room {
     frames: Vec<(u32, i16, i16)>,
 }
 
+/// What an explosion keeps of the replay (the menuing is always left out).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Keep {
+    /// The room scrolls.
+    pub scrolls: bool,
+    /// The caves (game modes `$0B`, `$0C`: asm:ModeBCave_Init, asm:ModeCShortcut_Init); without them a cave visit
+    /// leaves nothing in its room's loop.
+    pub caves: bool,
+    /// The black of the curtain on a level (mode 2's blank screen, mode 3's room opening from the middle); without it
+    /// what the curtain hides is see-through.
+    pub curtains: bool,
+}
+
+impl Default for Keep {
+    fn default() -> Keep {
+        Keep { scrolls: true, caves: true, curtains: true }
+    }
+}
+
 /// A replay exploded: every kept frame's picture, and the rooms they are drawn in.
 #[derive(Debug)]
 pub struct Exploded {
-    /// The kept frames' play areas, NES colour indices, one after another in the replay's order.
+    /// The kept frames' play areas, NES colour indices ([`CLEAR`] where see-through), one after another in the
+    /// replay's order.
     pictures: Vec<u8>,
     /// The replay frame of each kept frame.
     replay_frames: Vec<u32>,
+    /// The kept frames with see-through pixels, in order.
+    see_through: Vec<u32>,
     rooms: Vec<Room>,
 }
 
-/// What an explosion on disk is: bump it when what [`Exploded::new`] keeps changes for the same replay.
-pub const EXPLODE_VERSION: u32 = 1;
+/// The code that decides what an explosion keeps: a kept explosion made by other code is not read back.
+const SOURCES: [&str; 2] = [include_str!("explode.rs"), include_str!("replays.rs")];
+
+/// A see-through pixel of a kept picture (NES colour indices are below 64).
+const CLEAR: u8 = 0xFF;
+/// `GameMode` (asm:GameMode).
+const GAME_MODE: usize = 0x12;
+/// The curtain's two columns, `ObjX[$0C]` and `ObjX[$0D]` (asm:Mode_UpdateCurtainEffect): each a play area tile
+/// column + 1, the first moving left from `$10`, the second right from `$11`, a pair each step.
+const CURTAIN_LEFT: usize = 0x7C;
+const CURTAIN_RIGHT: usize = 0x7D;
+const CAVE_MODES: [u8; 2] = [0x0B, 0x0C];
+
+/// The play area's columns a frame drawn with `mode` and the curtain's columns `left`, `right` (what the frame before
+/// left in RAM) shows of the room, when the curtain is in front of it: mode 2 (the level loading) shows none; mode 3
+/// (asm:Mode3Unfurl_Update) the tile columns the curtain has drawn, `left + 1` to `right - 1` counted from 1 (the
+/// columns stepped in a frame's update reach the picture the frame after: measured on 2.0.1.2's run). Else None.
+fn curtain(mode: u8, left: u8, right: u8) -> Option<(usize, usize)> {
+    match mode {
+        2 => Some((0, 0)),
+        3 => {
+            let (x0, x1) = (usize::from(left) * 8, (usize::from(right).saturating_sub(1) * 8).min(SCREEN_W));
+            Some(if x1 > x0 { (x0, x1) } else { (0, 0) })
+        }
+        _ => None,
+    }
+}
 
 /// How far the explosion being made has got: replay frames played << 32 | frames.
 static PROGRESS: AtomicU64 = AtomicU64::new(0);
@@ -68,8 +115,8 @@ fn cell(x: i32, y: i32) -> (i32, i32) {
 type Placed = ((i32, i32), (i32, i32), (u8, u8));
 
 impl Exploded {
-    /// Play the replay once and explode it; `scrolls`: keep the room scrolls (the menuing is always left out).
-    pub fn new(rom: Arc<Rom>, bytes: Vec<u8>, scrolls: bool) -> anyhow::Result<Exploded> {
+    /// Play the replay once and explode it, keeping what `keep` says.
+    pub fn new(rom: Arc<Rom>, bytes: Vec<u8>, keep: Keep) -> anyhow::Result<Exploded> {
         let replay = Replay::parse(bytes).context("read the replay")?;
         let frames = replay.frames();
         let mut player = Player::open(rom, replay, &|name| {
@@ -79,24 +126,39 @@ impl Exploded {
         let mut track = Track::default();
         let mut pictures = Vec::with_capacity(frames as usize * PLAY);
         let mut replay_frames = Vec::new();
+        let mut see_through = Vec::new();
         // Each kept frame's room cell, picture place and the room the overlay shows; scroll frames wait for the room
         // they scroll into.
         let mut placed: Vec<Placed> = Vec::new();
         let mut scrolling: Vec<usize> = Vec::new();
+        // The game mode and the curtain's columns the frame before left in RAM: what a frame is drawn with.
+        let mut before = (0u8, 0u8, 0u8);
         while player.step(true)? {
             let f = player.frame() - 1;
             if f % 1024 == 0 {
                 PROGRESS.store(u64::from(f) << 32 | u64::from(frames), Ordering::Relaxed);
             }
             let ram = player.nes().ram();
+            let now = (ram[GAME_MODE], ram[CURTAIN_LEFT], ram[CURTAIN_RIGHT]);
+            let (mode, left, right) = std::mem::replace(&mut before, now);
             track = track.after(ram);
-            let scroll = ram[0x12] == SCROLL_MODE;
-            if menuing(ram) || (scroll && !scrolls) {
+            let scroll = ram[GAME_MODE] == SCROLL_MODE;
+            if menuing(ram) || (scroll && !keep.scrolls) || (!keep.caves && CAVE_MODES.contains(&mode)) {
                 continue;
             }
             let Some(origin) = play_area_origin(ram, &track) else { continue };
             let pixels = player.nes().pixels().context("the frame was not rendered")?;
+            let at = pictures.len();
             pictures.extend_from_slice(&pixels[PLAY_TOP * SCREEN_W..(PLAY_TOP + PLAY_H) * SCREEN_W]);
+            if let Some((x0, x1)) = curtain(mode, left, right).filter(|_| !keep.curtains) {
+                for row in pictures[at..].as_chunks_mut::<SCREEN_W>().0 {
+                    row[..x0].fill(CLEAR);
+                    row[x1.max(x0)..].fill(CLEAR);
+                }
+                if (x0, x1) != (0, SCREEN_W) {
+                    see_through.push(replay_frames.len() as u32);
+                }
+            }
             replay_frames.push(f);
             let here = cell(origin.0, origin.1);
             if scroll {
@@ -127,7 +189,7 @@ impl Exploded {
             room.frames.push((i as u32, (origin.0 - room.origin.0) as i16, (origin.1 - room.origin.1) as i16));
         }
         pictures.shrink_to_fit();
-        Ok(Exploded { pictures, replay_frames, rooms })
+        Ok(Exploded { pictures, replay_frames, see_through, rooms })
     }
 
     /// Kept frame `k`'s play area.
@@ -140,21 +202,36 @@ impl Exploded {
         self.replay_frames.len()
     }
 
-    /// Write it to `<base>.bin` (the pictures) and `<base>.json` (the rest), each whole or not at all.
-    fn save(&self, base: &Path) -> anyhow::Result<()> {
+    /// Write it to `<base>.bin` (the pictures) and `<base>.json` (the rest, with the `code` and `keep` it was made
+    /// with), each whole or not at all; then delete the others in its folder (the same replay's) made by other code or
+    /// with the same `keep`: an edit to the code leaves no stale 4 GB file behind.
+    fn save(&self, base: &Path, code: &str, keep: &str) -> anyhow::Result<()> {
         let rooms: Vec<serde_json::Value> = self
             .rooms
             .iter()
             .map(|r| json!({"level": r.level, "room": r.room, "origin": [r.origin.0, r.origin.1], "frames": r.frames}))
             .collect();
-        let json = json!({"version": EXPLODE_VERSION, "frames": self.frames(), "replay_frames": self.replay_frames,
-                          "rooms": rooms});
-        std::fs::create_dir_all(base.parent().context("a folder")?)?;
+        let json = json!({"code": code, "keep": keep, "frames": self.frames(), "replay_frames": self.replay_frames,
+                          "see_through": self.see_through, "rooms": rooms});
+        let dir = base.parent().context("a folder")?;
+        std::fs::create_dir_all(dir)?;
         for (ext, bytes) in [("bin", self.pictures.as_slice()), ("json", json.to_string().as_bytes())] {
             let path = base.with_extension(ext);
             let tmp = base.with_extension(format!("{ext}.{}.tmp", std::process::id()));
             std::fs::write(&tmp, bytes).with_context(|| format!("write {}", tmp.display()))?;
             std::fs::rename(&tmp, &path)?;
+        }
+        for entry in std::fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.extension().is_none_or(|e| e != "json") || path == base.with_extension("json") {
+                continue;
+            }
+            let other: serde_json::Value =
+                std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+            if other["code"] != code || other["keep"] == keep {
+                std::fs::remove_file(path.with_extension("bin")).ok();
+                std::fs::remove_file(&path)?;
+            }
         }
         Ok(())
     }
@@ -162,12 +239,11 @@ impl Exploded {
     /// Read it back from [`Exploded::save`]'s files; None when they are not there or not whole.
     fn load(base: &Path) -> Option<Exploded> {
         let json: serde_json::Value = serde_json::from_slice(&std::fs::read(base.with_extension("json")).ok()?).ok()?;
-        if json["version"] != EXPLODE_VERSION {
-            return None;
-        }
         let replay_frames: Vec<u32> = serde_json::from_value(json["replay_frames"].clone()).ok()?;
+        let see_through: Vec<u32> = serde_json::from_value(json["see_through"].clone()).ok()?;
         let pictures = std::fs::read(base.with_extension("bin")).ok()?;
-        if pictures.len() != replay_frames.len() * PLAY {
+        let frames = replay_frames.len();
+        if pictures.len() != frames * PLAY || see_through.iter().any(|&k| k as usize >= frames) {
             return None;
         }
         let mut rooms = Vec::new();
@@ -179,7 +255,7 @@ impl Exploded {
             }
             rooms.push(Room { level: r["level"].as_u64()? as u8, room: r["room"].as_u64()? as u8, origin, frames });
         }
-        Some(Exploded { pictures, replay_frames, rooms })
+        Some(Exploded { pictures, replay_frames, see_through, rooms })
     }
 
     /// The first kept frame at or after replay frame `frame` (the end when there is none).
@@ -237,8 +313,12 @@ impl Live for RoomLoop {
         let indices = self.exploded.picture(kept as usize);
         let mut image = Image::new(SCREEN_W as u32, PLAY_H as u32);
         for (out, &index) in image.rgba.as_chunks_mut::<4>().0.iter_mut().zip(indices.iter()) {
-            let [r, g, b] = PALETTE[usize::from(index & 0x3F)];
-            *out = [r, g, b, 255];
+            *out = if index == CLEAR {
+                [0; 4]
+            } else {
+                let [r, g, b] = PALETTE[usize::from(index & 0x3F)];
+                [r, g, b, 255]
+            };
         }
         Ok(Some(LiveFrame { image: Arc::new(image), x: x + i32::from(dx), y: y + i32::from(dy) }))
     }
@@ -253,15 +333,15 @@ impl Live for RoomLoop {
         false
     }
 
-    /// A play area is the game's picture: every pixel drawn.
-    fn opaque(&self) -> bool {
-        true
+    /// A play area is the game's picture, every pixel drawn, but where a curtain left out made it see-through.
+    fn opaque(&self, t: u64) -> bool {
+        self.exploded.see_through.binary_search(&self.frame(t).0).is_err()
     }
 }
 
-/// Explosions alive in this process, by replay SHA-1 and whether scrolls are kept: one scene's two maps, or a scene
-/// built again, share one.
-static MADE: Mutex<BTreeMap<(String, bool), Weak<Exploded>>> = Mutex::new(BTreeMap::new());
+/// Explosions alive in this process, by replay SHA-1 and what they keep: one scene's two maps, or a scene built again,
+/// share one.
+static MADE: Mutex<BTreeMap<(String, Keep), Weak<Exploded>>> = Mutex::new(BTreeMap::new());
 /// Held while an explosion is made, so that two asking for one make it once.
 static MAKING: Mutex<()> = Mutex::new(());
 
@@ -271,16 +351,20 @@ static MAKING: Mutex<()> = Mutex::new(());
 pub fn exploded(
     rom: Arc<Rom>,
     bytes: Vec<u8>,
-    scrolls: bool,
+    keep: Keep,
     dir: Option<&Path>,
 ) -> anyhow::Result<(Arc<Exploded>, String)> {
     let sha1 = sha1_smol::Sha1::from(&bytes).digest().to_string();
-    let name = format!("{sha1}/explode/scrolls-{scrolls}");
-    let prg_sha1 = sha1_smol::Sha1::from(rom.prg()).digest().to_string();
-    let file = json!({"kind": "explode", "version": EXPLODE_VERSION, "prg_sha1": prg_sha1, "scrolls": scrolls});
+    let Keep { scrolls, caves, curtains } = keep;
+    let name = format!("{sha1}/explode/scrolls-{scrolls}-caves-{caves}-curtains-{curtains}");
+    // What makes the pictures: this code and the game's program.
+    let mut made_by = sha1_smol::Sha1::from(SOURCES.concat());
+    made_by.update(rom.prg());
+    let code = made_by.digest().to_string();
+    let file = json!({"kind": "explode", "code": code, "scrolls": scrolls, "caves": caves, "curtains": curtains});
     let file_key = sha1_smol::Sha1::from(file.to_string().as_bytes()).digest().to_string();
     let base = dir.map(|d| d.join(&sha1).join(file_key));
-    let key = (sha1, scrolls);
+    let key = (sha1, keep);
     let _making = MAKING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(made) = MADE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key).and_then(Weak::upgrade)
     {
@@ -289,9 +373,9 @@ pub fn exploded(
     let made = match base.as_deref().and_then(Exploded::load) {
         Some(kept) => Arc::new(kept),
         None => {
-            let made = Exploded::new(rom, bytes, scrolls)?;
+            let made = Exploded::new(rom, bytes, keep)?;
             if let Some(base) = &base {
-                made.save(base)?;
+                made.save(base, &code, &format!("scrolls-{scrolls}-caves-{caves}-curtains-{curtains}"))?;
             }
             Arc::new(made)
         }
@@ -321,8 +405,12 @@ mod tests {
             };
             rooms[r].frames.push((k, 0, 0));
         }
-        let pictures = (0..30u8).flat_map(|k| [k; PLAY]).collect();
-        Arc::new(Exploded { pictures, replay_frames: (100..130).collect(), rooms })
+        let mut pictures: Vec<u8> = (0..30u8).flat_map(|k| [k; PLAY]).collect();
+        // Kept frame 14 (in B) half behind a curtain: its left half see-through.
+        for row in pictures[14 * PLAY..15 * PLAY].as_chunks_mut::<SCREEN_W>().0 {
+            row[..128].fill(CLEAR);
+        }
+        Arc::new(Exploded { pictures, replay_frames: (100..130).collect(), see_through: vec![14], rooms })
     }
 
     #[test]
@@ -357,19 +445,49 @@ mod tests {
         assert_eq!(frame.image.pixel(5, 5), [r, g, bl, 255]);
         assert_eq!(b.place(13).unwrap(), Some((256, 0, 256, 176)));
         assert!(!b.in_order());
+        assert!(b.opaque(13));
+        // Behind the curtain: see-through, and the room hides nothing then.
+        let frame = b.at(14).unwrap().unwrap();
+        assert_eq!((frame.image.pixel(5, 5), frame.image.pixel(200, 5)[3]), ([0; 4], 255));
+        assert!(!b.opaque(14));
     }
 
     #[test]
-    fn an_explosion_reads_back_as_it_was_kept() {
+    fn an_explosion_reads_back_as_it_was_kept_and_replaces_stale_ones() {
         let e = exploded();
         let dir = tempfile::tempdir().unwrap();
-        let base = dir.path().join("x").join("key");
-        e.save(&base).unwrap();
+        let at = |name: &str| dir.path().join("x").join(name);
+        e.save(&at("old-code"), "old", "a").unwrap();
+        e.save(&at("other-keep"), "new", "b").unwrap();
+        e.save(&at("same-keep"), "new", "a").unwrap();
+        e.save(&at("key"), "new", "a").unwrap();
+        let mut left: Vec<String> = std::fs::read_dir(dir.path().join("x"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        let want = ["key.bin", "key.json", "other-keep.bin", "other-keep.json"];
+        assert_eq!(left, want, "other code's and the old copy go");
+        let base = at("key");
         let back = Exploded::load(&base).unwrap();
         assert!(back.pictures == e.pictures && back.replay_frames == e.replay_frames);
+        assert_eq!(back.see_through, e.see_through);
         assert_eq!(back.rooms(), e.rooms());
         assert_eq!(back.rooms[2].frames, e.rooms[2].frames);
         std::fs::write(base.with_extension("bin"), [0u8; 10]).unwrap();
         assert!(Exploded::load(&base).is_none(), "a cut file is not read back");
+    }
+
+    /// What the curtain leaves of the room, as measured on 2.0.1.2's run (a frame is drawn with what the frame before
+    /// left in RAM).
+    #[test]
+    fn the_curtain_shows_the_columns_it_has_drawn() {
+        assert_eq!(curtain(2, 0, 0), Some((0, 0)), "loading: nothing yet");
+        assert_eq!(curtain(3, 0, 0), Some((0, 0)), "before the columns are set");
+        assert_eq!(curtain(3, 0x10, 0x11), Some((0, 0)), "the first pair is not drawn yet");
+        assert_eq!(curtain(3, 0x0F, 0x12), Some((120, 136)), "tile columns 15 and 16");
+        assert_eq!(curtain(3, 0x01, 0x20), Some((8, 248)), "the last frame: the edge columns still black");
+        assert_eq!(curtain(4, 0x00, 0x21), None);
+        assert_eq!(curtain(5, 0x0F, 0x12), None);
     }
 }

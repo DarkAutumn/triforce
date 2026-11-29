@@ -2,7 +2,7 @@
 
 music:
   song: overworld
-  volume: 0.4
+  volume: 0.1
   loop: true
 
 canvases:
@@ -15,10 +15,13 @@ canvases:
       dim: 0.5
     # The newest best whole run, exploded: every room it plays in at once, each looping its own frames, lined up
     # so that following Link plays the game. (overlay: one picture over the room the game is in; as-played: the
-    # whole screen, menus and all, in a box at x, y.) scrolls: false leaves the room scrolls out.
+    # whole screen, menus and all, in a box at x, y.) scrolls: false leaves the room scrolls out, caves: false the
+    # caves, curtains: false the black of the curtain opening on a level (see-through until the room is drawn).
     - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
       mode: explode
       scrolls: false
+      caves: false
+      curtains: false
       z: 2
   dungeons-alive:
     - canvas: dungeons
@@ -32,6 +35,8 @@ canvases:
     - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
       mode: explode
       scrolls: false
+      caves: false
+      curtains: false
       y: -1584
       z: 2
 

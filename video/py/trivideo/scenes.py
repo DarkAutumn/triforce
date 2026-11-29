@@ -62,7 +62,9 @@ class Item:
     """One thing on a canvas of the file: another canvas (`canvas`), or a replay (`replay`, a path relative to the
     checkout) drawn `mode` from replay frame `start` (`first-drawn`: the first frame that draws anything), with or
     without its menuing and room scrolls. A replay plays on the scene's clock: its frame t is the scene's frame t.
-    `explode`: every room it plays in at once, each looping its own frames (`trivideo.explode`), never menuing."""
+    `explode`: every room it plays in at once, each looping its own frames (`trivideo.explode`), never menuing;
+    `caves: false` leaves the caves out, `curtains: false` the black of the curtain opening on a level (see-through
+    where the room is not drawn yet)."""
     canvas: str | None = None
     x: int = 0
     y: int = 0
@@ -75,6 +77,8 @@ class Item:
     mode: str = "overlay"
     menus: bool = True
     scrolls: bool = True
+    caves: bool = True
+    curtains: bool = True
     start: int | str = FIRST_DRAWN
 
 
@@ -265,7 +269,8 @@ def _bool(where: str, value) -> bool:
 
 ITEM_KEYS = ("x", "y", "z", "scale", "dim", "transparency")
 CANVAS_ITEM_KEYS = ("canvas", *ITEM_KEYS, "animation-speed")
-REPLAY_ITEM_KEYS = ("replay", "mode", "menus", "scrolls", "start", *ITEM_KEYS)
+REPLAY_ITEM_KEYS = ("replay", "mode", "menus", "scrolls", "caves", "curtains", "start", *ITEM_KEYS)
+EXPLODE_ONLY_KEYS = ("caves", "curtains")
 
 
 def _item(where: str, item) -> Item:
@@ -291,12 +296,17 @@ def _item(where: str, item) -> Item:
         raise SceneError(f"{where}.mode: {mode!r} is not one of {', '.join(REPLAY_MODES)}")
     if mode == "explode" and "menus" in item:
         raise SceneError(f"{where}.menus: an exploded replay never shows the menuing")
+    for key in EXPLODE_ONLY_KEYS:
+        if key in item and mode != "explode":
+            raise SceneError(f"{where}.{key}: only an exploded replay (mode: explode) takes {key}")
     start = item.get("start", FIRST_DRAWN)
     if start != FIRST_DRAWN:
         start = _int(f"{where}.start", start, 0)
     menus = mode != "explode" and _bool(f"{where}.menus", item.get("menus", True))
     return Item(replay=str(item["replay"]), mode=mode, menus=menus,
-                scrolls=_bool(f"{where}.scrolls", item.get("scrolls", True)), start=start, **placed)
+                scrolls=_bool(f"{where}.scrolls", item.get("scrolls", True)),
+                caves=_bool(f"{where}.caves", item.get("caves", True)),
+                curtains=_bool(f"{where}.curtains", item.get("curtains", True)), start=start, **placed)
 
 
 def _music(raw) -> Music | None:
@@ -666,7 +676,8 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
     def replay(item: Item):
         if item.mode == "explode":
             start = 0 if item.start == FIRST_DRAWN else item.start
-            return trivideo.explode(REPO / item.replay, scrolls=item.scrolls, start=start)[0]
+            return trivideo.explode(REPO / item.replay, scrolls=item.scrolls, caves=item.caves,
+                                    curtains=item.curtains, start=start)[0]
         skips = dict(skip_menus=not item.menus, skip_scrolls=not item.scrolls)
         opened = trivideo.replay(REPO / item.replay, item.mode, start=0 if item.start == FIRST_DRAWN else item.start,
                                  **skips)

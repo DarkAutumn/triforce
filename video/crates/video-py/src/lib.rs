@@ -546,17 +546,26 @@ fn replay(py: Python<'_>, path: PathBuf, mode: &str, skip_menus: bool, skip_scro
 type RoomFrames = (u8, u8, usize);
 
 /// The replay at `path` exploded (`video_render::explode`): a canvas the world's size with every room the replay
-/// plays in looping its own frames, the menuing left out, the room scrolls kept with `scrolls`; its frame 0 is the
-/// first frame drawn at or after replay frame `start`. Returns the canvas and the rooms (level, room, frames).
+/// plays in looping its own frames, the menuing left out, the room scrolls kept with `scrolls`, the caves with
+/// `caves`, the curtain's black with `curtains` (else see-through); its frame 0 is the first frame drawn at or after
+/// replay frame `start`. Returns the canvas and the rooms (level, room, frames).
 #[pyfunction]
-#[pyo3(signature = (path, scrolls=true, start=0))]
-fn explode(py: Python<'_>, path: PathBuf, scrolls: bool, start: u32) -> PyResult<(PyCanvas, Vec<RoomFrames>)> {
+#[pyo3(signature = (path, scrolls=true, caves=true, curtains=true, start=0))]
+fn explode(
+    py: Python<'_>,
+    path: PathBuf,
+    scrolls: bool,
+    caves: bool,
+    curtains: bool,
+    start: u32,
+) -> PyResult<(PyCanvas, Vec<RoomFrames>)> {
     let rom = Arc::clone(ROM.as_ref().map_err(err)?);
     let bytes = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
+    let keep = video_render::explode::Keep { scrolls, caves, curtains };
     let (canvas, rooms) = py
         .detach(|| -> anyhow::Result<_> {
             let dir = assets_root().join("explode");
-            let (exploded, key) = video_render::explode::exploded(rom, bytes, scrolls, Some(&dir))?;
+            let (exploded, key) = video_render::explode::exploded(rom, bytes, keep, Some(&dir))?;
             anyhow::ensure!(exploded.frames() > 0, "it draws no room");
             let canvas = exploded.canvas(&key, exploded.kept_from(start))?;
             Ok((canvas, exploded.rooms()))

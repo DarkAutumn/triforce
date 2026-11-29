@@ -48,12 +48,13 @@ def test_the_introduction_reads_as_written():
     assert [(i.canvas, i.dim, i.animation_speed) for i in overworld[:2]] == [
         ("overworld", 0.5, 1.0), ("overworld-enemies", 0.5, 0.5)]
     run = overworld[2]
-    assert (run.replay, run.mode, run.menus, run.scrolls, run.start, run.z) == (
-        "replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay", "explode", False, False,
+    assert (run.replay, run.mode, run.menus, run.scrolls, run.caves, run.curtains, run.start, run.z) == (
+        "replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay", "explode", False, False, False, False,
         "first-drawn", 2)
     assert [(i.dim, i.animation_speed) for i in dungeons[:2]] == [(0.5, 1.0), (0.5, 0.5)]
     assert (dungeons[2].replay, dungeons[2].mode, dungeons[2].y) == (run.replay, "explode", -1584)
-    assert spec.music == scenes.Music("overworld", 0.4, True)
+    assert (dungeons[2].scrolls, dungeons[2].caves, dungeons[2].curtains) == (False, False, False)
+    assert spec.music == scenes.Music("overworld", 0.1, True)
     assert [c.size for c in spec.cameras.values()] == [(1920, 1080), (1920, 1080)]
     assert [s.name for s in spec.shots] == ["overworld-pan", "dungeons-pan"]
     assert [(c.seconds, c.file) for c in spec.cues] == [(0.0, None), (9.0, None)]
@@ -73,12 +74,18 @@ def test_a_replay_item_says_how_it_is_drawn():
     assert (item.mode, item.start, item.x) == ("as-played", 17000, 100)
 
 
-def test_an_exploded_replay_never_menus():
+def test_an_exploded_replay_never_menus_and_may_leave_caves_and_curtains_out():
     text = f"canvases: {{a: [{{replay: {REPLAY}, mode: explode, scrolls: false}}]}}\n" + BASE
     item = scenes.parse(text, "t").canvases["a"][0]
-    assert (item.mode, item.menus, item.scrolls) == ("explode", False, False)
+    assert (item.mode, item.menus, item.scrolls, item.caves, item.curtains) == ("explode", False, False, True, True)
     with pytest.raises(scenes.SceneError, match="never shows the menuing"):
         scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: explode, menus: false}}]}}\n" + BASE, "t")
+    text = f"canvases: {{a: [{{replay: {REPLAY}, mode: explode, caves: false, curtains: false}}]}}\n" + BASE
+    item = scenes.parse(text, "t").canvases["a"][0]
+    assert (item.caves, item.curtains) == (False, False)
+    for key in ("caves", "curtains"):
+        with pytest.raises(scenes.SceneError, match=f"only an exploded replay .* takes {key}"):
+            scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: overlay, {key}: false}}]}}\n" + BASE, "t")
 
 
 def test_a_cue_names_its_recording_in_brackets():

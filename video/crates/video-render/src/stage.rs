@@ -69,8 +69,8 @@ struct Layer {
     looks: Vec<Look>,
     /// The frames it is drawn in (the items it lies in, intersected); None: always.
     during: Option<(u64, u64)>,
-    /// Every picture it draws is opaque over its whole area, and no look makes it see-through: it hides what it
-    /// covers.
+    /// No look makes it see-through, and every picture it draws is opaque over its whole area (a live render's: at
+    /// the frames it says so): it hides what it covers.
     opaque: bool,
 }
 
@@ -80,7 +80,7 @@ impl Layer {
             && match &picture {
                 Picture::Still(p) => p.opaque(),
                 Picture::Frames { pyramids, .. } => pyramids.iter().all(Pyramid::opaque),
-                Picture::Live { live, .. } => live.opaque(),
+                Picture::Live { .. } => true,
             };
         Layer { picture, place, looks, during, opaque }
     }
@@ -157,9 +157,10 @@ impl Layer {
                 let p = &pyramids[self.picture.index(t)];
                 camera.inside((p.width(), p.height()), self.place)
             }
-            Picture::Live { live, .. } => {
+            Picture::Live { live, .. } if live.opaque(t) => {
                 live.place(t)?.and_then(|(x, y, w, h)| camera.inside((w, h), self.offset(x, y)))
             }
+            Picture::Live { .. } => None,
         })
     }
 
@@ -545,7 +546,7 @@ mod tests {
             Ok(Some((30, 20 + (t % 5) as i32, self.0.width, self.0.height)))
         }
 
-        fn opaque(&self) -> bool {
+        fn opaque(&self, _t: u64) -> bool {
             self.1
         }
     }
