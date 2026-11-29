@@ -336,12 +336,12 @@ impl Walk {
         let mode = self.gc.step_bombs(&state).map_or(f.bombs.clone(), str::to_owned);
         let bombs = match mode.as_str() {
             "never" => false,
-            _ if state.next_kill_arms_drop() => true,
+            _ if state.next_kill_arms_drop() && self.gc.tenth_bomb(&state) => true,
             "tenth" => false,
             "required" => required,
             _ => required || state.bombs() > i32::from(reserve),
         };
-        let arrows = f.arrows && state.rupees() > i32::from(self.gc.rupee_reserve());
+        let arrows = f.arrows && state.purse() > i32::from(self.gc.rupee_reserve());
         let sword = self.gc.step_sword(&state);
         let off: Vec<ActionKind> = [
             (bombs, ActionKind::Bomb),

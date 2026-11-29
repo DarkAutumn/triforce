@@ -239,8 +239,8 @@ pub struct RoomExit {
 pub struct GameRoom {
     pub location: MapLocation,
     /// `name: Breakfast Room*`: what people call the room.  For display only (`describe`, the viewer's strip).  A
-    /// trailing `*` marks one of the owner's canonical names (Nov 24: the Olive Garden, the Breakfast Room, Reverse
-    /// C); a name without it is a working name that may change.
+    /// trailing `*` marks a canonical name (the owner's, Nov 24: the Olive Garden, the Breakfast Room, Reverse C; the
+    /// official names he gave on Nov 28); a name without it is a working name that may change.
     pub name: Option<String>,
     /// Exits by key ('N', 'S', 'E', 'W', 'cave') in file order; a maze room also gets [`MAZE_EXIT`] last.
     pub exits: IndexMap<String, RoomExit>,
@@ -1131,6 +1131,14 @@ pub struct BombRules {
     /// bomb the room's bombs are fought for and taken. Each room's game.yaml treasure is bombs and the route has a step
     /// leaving it through a bomb wall. `crate::objectives::GameCompletion::wall_first`.
     pub wall_first_rooms: BTreeSet<MapLocation>,
+    /// `tenth_off: [{level, room}, ...]` (the owner, Nov 28: "the 10th streak is unimpeachable [...] However we need a
+    /// way to disable the '10th bomb slot' in rooms where no human would choose to do it"): the one exception to the
+    /// 10th-kill bomb. In these rooms a kill streak of 9 (`$50` = 9) does not offer BOMB; the room's other bomb rules
+    /// stand (the wall the step leaves through, a `free` family above the reserve). 9:0x62 on `d3first`: its Keese
+    /// make a streak's 10th kill cheap, but the drop it arms is kept only by perfect play to a Wizzrobe rooms later
+    /// (seed 817 spent 2 bombs there and lost the drop at the next room's first hit).
+    /// `crate::objectives::GameCompletion::tenth_bomb`.
+    pub tenth_off: BTreeSet<MapLocation>,
 }
 
 impl BombRules {
@@ -1161,6 +1169,7 @@ impl BombRules {
                 "carrier_targets",
                 "wall_grant",
                 "wall_first_rooms",
+                "tenth_off",
             ],
             &what,
         )?;
@@ -1206,6 +1215,7 @@ impl BombRules {
             carrier_targets: flag(v, "carrier_targets", &what)?,
             wall_grant_follows_objective,
             wall_first_rooms,
+            tenth_off: rooms("tenth_off", &["level", "room", "in_cave"])?.into_iter().map(|(loc, _)| loc).collect(),
         })
     }
 }
@@ -3559,13 +3569,13 @@ mod tests {
         assert_eq!(breakfast.push_block, [Direction::N, Direction::S, Direction::E, Direction::W]);
         assert_eq!(breakfast.exits["cave"].destination, L::new(4, 0x60, true));
         assert_eq!(map.get(L::new(4, 0x60, true)).unwrap().treasure.as_deref(), Some("ladder"));
-        // Named rooms: the owner's three canonical names carry a `*` (the Breakfast Room 4:0x32, the Olive Garden
-        // 5:0x05, Reverse C 9:0x10); the others are working names (Nov 24: Dungeon 3's 0x59, 0x5b, 0x69).
+        // Named rooms: canonical names carry a `*` (the owner's, Nov 24, and the official ones he gave on Nov 28);
+        // a name without it is a working name (Dungeon 3's raft room 0x69). A name is unique: the owner calls a room
+        // by it.
         let names: Vec<&str> = map.rooms().values().filter_map(|r| r.name.as_deref()).collect();
-        let canonical: BTreeSet<&str> = names.iter().copied().filter(|n| n.ends_with('*')).collect();
-        assert_eq!(canonical, ["Breakfast Room*", "Olive Garden*", "Reverse C*"].into_iter().collect::<BTreeSet<_>>());
+        assert_eq!(names.iter().collect::<BTreeSet<_>>().len(), names.len(), "{names:?}");
         assert_eq!(map.get(loc(9, 0x10)).unwrap().name.as_deref(), Some("Reverse C*"));
-        assert_eq!(names.len(), 6, "{names:?}");
+        assert_eq!(map.get(loc(3, 0x69)).unwrap().name.as_deref(), Some("raft room"));
         // The two locked doors the route opens (0x30 E, 0x31 N, whose other side is 0x21 S), the bomb walls into and
         // out of the rupee room, the push-block shutter.
         assert!(room(0x30).exits["E"].locked && room(0x31).exits["N"].locked && room(0x21).exits["S"].locked);
@@ -4216,7 +4226,8 @@ mod tests {
     }
 
     /// Round 37: a route's `bomb_rules:` (the owner's, Nov 22). `d3first`'s `wall_only` is 3:0x5b and its
-    /// `treasure_below` 8, no room of its own; round 40: `treasure_wall_only` on `d3first` (the owner, Nov 26);
+    /// `treasure_below` 8, no room of its own; round 40: `treasure_wall_only` on `d3first` (the owner, Nov 26); its
+    /// `tenth_off` 9:0x62 (the owner, Nov 28);
     /// `d2first` has none; the loader refuses an unknown key, an overworld room, a room none of the route's steps
     /// plays, a room's floor without `below`, a flag that is no bool and a route it doesn't know.
     #[test]
@@ -4227,6 +4238,7 @@ mod tests {
         assert_eq!((d3first.treasure_below, d3first.treasure_below_rooms.len()), (Some(8), 0));
         assert_eq!(d3first.treasure_below_at(loc(7, 0x1b)), Some(8));
         assert!(d3first.treasure_wall_only);
+        assert_eq!(d3first.tenth_off, [loc(9, 0x62)].into_iter().collect());
         assert!(!map.bomb_rules.contains_key("d2first"));
         let rules = "    wall_only: [{level: 3, room: '0x5b'}]\n";
         assert!(ROUTES_YAML.contains(rules));

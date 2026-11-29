@@ -28,17 +28,18 @@ pub struct StepFacts {
     /// The objective is FIGHT (every monster must die).
     pub kill_all: bool,
     /// The bomb rule allows BOMB (`crate::config::BombUse::allows` of the effective mode; in a replay's masks: BOMB
-    /// not blocked by `never`, `tenth`, `required` or `reserve`).
+    /// not blocked by `never`, `tenth`, `required`, `reserve` or `tenth-off`).
     pub bomb_allowed: bool,
-    /// The effective bomb mode is `never` (a replay's masks: BOMB blocked by `never`). Metric A asks this, not
-    /// `bomb_allowed`: every other mode allows the 10th kill's bomb, and a decision taken on 8 kills (`required`
-    /// outside a wall room says no) holds for the frames on 9 that follow within its action.
-    pub bomb_never: bool,
+    /// The 10th kill's bomb is not offered: the effective bomb mode is `never`, or the room is one of the route's
+    /// `bomb_rules: {tenth_off}` (a replay's masks: BOMB blocked by `never` or `tenth-off`). Metric A asks this, not
+    /// `bomb_allowed`: everywhere else every mode allows the 10th kill's bomb, and a decision taken on 8 kills
+    /// (`required` outside a wall room says no) holds for the frames on 9 that follow within its action.
+    pub tenth_off: bool,
 }
 
 impl WindowRules for StepFacts {
     fn tenth_rule(&mut self, _: &Arc<GameView>) -> bool {
-        !self.bomb_never
+        !self.tenth_off
     }
 
     fn carrier_rules(&mut self, _: &Arc<GameView>) -> (bool, bool) {
@@ -136,10 +137,10 @@ mod tests {
     #[test]
     fn facts_take_effect_by_frame_and_cheated_bombs_are_not_own() {
         let mut f = BombFrames::new();
-        f.facts(0, StepFacts { kill_all: true, bomb_allowed: true, bomb_never: false });
+        f.facts(0, StepFacts { kill_all: true, bomb_allowed: true, tenth_off: false });
         f.push(&frame(0x44, 2));
         f.push(&frame(0x44, 2));
-        f.facts(2, StepFacts { kill_all: false, bomb_allowed: true, bomb_never: false });
+        f.facts(2, StepFacts { kill_all: false, bomb_allowed: true, tenth_off: false });
         f.push(&frame(0x44, 2));
         f.push(&frame(0x45, 2));
         let windows = f.finish();

@@ -680,10 +680,9 @@ def test_a_show_reads_what_the_strip_says_from_the_replay(recordings):  # pylint
     first, last = win.status(win.start), win.status(win.frames)
     assert (first['specialist'], first['level'], first['room'], first['rooms']) == ('ow-octorok', 0, 0x3c, 1)
     assert (last['room'], last['rooms'], last['name']) == (0x4c, 2, None)
-    # The owner's canonical names carry a `*` (game.yaml, Nov 24); the others are working names.
-    assert play_grid.room_names() == {(4, 0x32, False): 'Breakfast Room*', (5, 0x05, False): 'Olive Garden*',
-                                      (9, 0x10, False): 'Reverse C*', (3, 0x59, False): 'darknut lock room',
-                                      (3, 0x5b, False): 'darknut treasure room', (3, 0x69, False): 'raft room'}
+    # The names the strip shows are game.yaml's (the owner's canonical ones carry a `*`, Nov 24).
+    assert play_grid.room_names() == {room: info['name'] for room, info in _native.game_rooms().items()
+                                      if info['name']}
     assert last['cheated'] == {'bombs': 0, 'keys': 0, 'rupees': 0}
 
     # A run from power on is watched from the moment the models took over; before it there is no room.
@@ -859,12 +858,12 @@ def test_pausing_stops_the_picture_and_the_result_clock(scripted_models, states_
 
 
 def test_the_live_cells_power_on_games_are_none_of_the_simulations():
-    """FableFrameRule (Nov 28): from power on without --delay a seed's game is its frame rule, seed mod 8192
+    """FableFrameRule (Nov 28): from power on without --delay a seed's game is its frame rule, seed mod 32767
     (``_native.power_on_delay``). The live cell's seeds count down from below the simulations' first frame rule, so
-    no live game is one the simulations play until the two have played all 8192 between them (with SEEDS =
+    no live game is one the simulations play until the two have played all 32767 between them (with SEEDS =
     1,000,000, live run n was simulation run 576 + n)."""
     rules = _native.POWER_ON_FRAME_RULES
-    assert rules == 8192 and play_grid.SEEDS % rules == 0 and play_grid.SEEDS > 990_000
+    assert rules == 32767 and play_grid.SEEDS % rules == 0 and play_grid.SEEDS > 990_000
     for first in (0, 7, rules - 1, 123_456):
         live = play_grid.live_seeds(first)
         assert play_grid.SEEDS + first <= min(live) and max(live) < 2 * play_grid.SEEDS + first

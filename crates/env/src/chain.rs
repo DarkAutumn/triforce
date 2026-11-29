@@ -29,6 +29,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use zelda::beams::BeamStats;
+use zelda::clump::ClumpStats;
 use zelda::bombs::BombStats;
 use zelda::clips::ClipStats;
 use zelda::decisions::{DecisionNote, DecisionStats};
@@ -197,17 +198,11 @@ impl Route {
         Err(format!("{what} replaces the game start: the route can't also start from a state or another way"))
     }
 
-    /// The route started from console power on instead of its start state (see [`RunStart::PowerOn`]; `delay`
-    /// at most `power_on::MAX_DELAY`).  Only for a route loaded without `start_from`.
+    /// The route started from console power on instead of its start state (see [`RunStart::PowerOn`]; any
+    /// delay).  Only for a route loaded without `start_from`.
     pub fn with_power_on(mut self, name: &str, delay: Option<u32>) -> Result<Route, String> {
         self.from_game_start("power on")?;
         power_on::name_cells(name).map_err(|e| e.to_string())?;
-        if delay.is_some_and(|delay| delay > power_on::MAX_DELAY) {
-            return Err(format!(
-                "the power-on delay is at most {} (the game RNG's period is 32767 frames)",
-                power_on::MAX_DELAY
-            ));
-        }
         self.start = RunStart::PowerOn {
             name: name.to_ascii_uppercase(),
             delay,
@@ -393,6 +388,8 @@ pub struct RoomRecord {
     pub bombs: BombStats,
     /// Sword shots and kills by range (`zelda::beams`, round 38; JSON `beam_<field>`).
     pub beams: BeamStats,
+    /// Darknut hits, kills and fight frames from the clump spot (`zelda::clump`, Clump58; JSON `clump_<field>`).
+    pub clump: ClumpStats,
     pub cheated: ItemCounts,
     /// Dodongo stuns and swallowed bombs during the visit ([`BossTransitions`]).
     pub boss_stuns: u32,
@@ -476,6 +473,7 @@ impl RoomRecord {
             bombs_used: 0,
             bombs: BombStats::default(),
             beams: BeamStats::default(),
+            clump: ClumpStats::default(),
             cheated: ItemCounts::default(),
             boss_stuns: 0,
             boss_eats: 0,
@@ -543,6 +541,9 @@ impl RoomRecord {
         }
         for (name, value) in self.beams.fields() {
             o.insert(format!("beam_{name}"), json!(value));
+        }
+        for (name, value) in self.clump.fields() {
+            o.insert(format!("clump_{name}"), json!(value));
         }
         for (name, value) in self.clips.fields() {
             o.insert(format!("clip_{name}"), json!(value));
@@ -1251,6 +1252,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         record.bombs_used += cheats.used.bombs;
         record.bombs.update(&change);
         record.beams.update(&change);
+        record.clump.update(&change);
         record.clips.update(&change);
         record.hits += u32::from(change.health_lost > 0.0);
         record.hits_dealt += change.observed.hits() as u32;
@@ -1400,7 +1402,9 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         // route's bomb rules may take BOMB as a weapon off (the mode capped at `required`).
         let step_bombs = self.objectives.as_ref().and_then(|gc| gc.step_bombs(self.session.state()));
         let weapon = self.objectives.as_ref().is_none_or(|gc| !gc.weapon_bombs_off(self.session.state()));
-        let items = config.items.on_step(step_bombs, weapon);
+        // The owner, Nov 28: no 10th-kill bomb in the route's `bomb_rules: {tenth_off}` rooms (9:0x62 on d3first).
+        let tenth = self.objectives.as_ref().is_none_or(|gc| gc.tenth_bomb(self.session.state()));
+        let items = config.items.on_step(step_bombs, weapon, tenth);
         let mut rules = items.mask_rules(self.session.game_map(), self.session.state(), reserve, rupees);
         let mut kinds: Vec<ActionKind> = rules.iter().map(|&(kind, _)| kind).collect();
         // Round 29: a route step may put the sword away (`sword: false`, 9:0x06's old man).

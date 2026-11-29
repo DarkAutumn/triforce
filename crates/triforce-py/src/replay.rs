@@ -495,8 +495,9 @@ pub fn replay_verify<'py>(py: Python<'py>, data: &[u8], states_dir: Option<PathB
 
 /// The owner's two bomb metrics over a replay (`env::bomb_windows::BombFrames`): every frame played from the
 /// replay's start, its EDITS (cheated bombs are not Link's own), and `facts`, the env's per-decision facts
-/// `[(frame, kill_all, bomb_allowed, bomb_never), ...]` in frame order (the replay's targets stream: the objective
-/// FIGHT, BOMB allowed by the bomb rule, the mode `never`; `frame` the input frames run before the decision). Returns
+/// `[(frame, kill_all, bomb_allowed, tenth_off), ...]` in frame order (the replay's targets stream: the objective
+/// FIGHT, BOMB allowed by the bomb rule, the 10th kill's bomb not offered: the mode `never` or a `tenth_off` room;
+/// `frame` the input frames run before the decision). Returns
 /// the run's windows: `[{'metric': 'tenth'|'carrier', 'open_frame', 'open_room', 'close_frame', 'close_room'
 /// ('3:0x5b', '0:0x77:cave'), 'outcome', 'killed_type', 'killed_slot' (None: nothing), 'full_bag', 'drop' (None, or
 /// 'none', 'pending', 'fell', 'taken', 'wasted', 'lost')}]`.  A replay that loads savestates (LOAD events: a
@@ -521,8 +522,8 @@ pub fn replay_bomb_windows<'py>(
     let windows = py
         .detach(|| {
             let mut frames = BombFrames::new();
-            for (frame, kill_all, bomb_allowed, bomb_never) in facts {
-                frames.facts(frame, StepFacts { kill_all, bomb_allowed, bomb_never });
+            for (frame, kill_all, bomb_allowed, tenth_off) in facts {
+                frames.facts(frame, StepFacts { kill_all, bomb_allowed, tenth_off });
             }
             let mut player = Player::open(rom, replay, &resolve)?;
             let mut edit = edits.iter().peekable();

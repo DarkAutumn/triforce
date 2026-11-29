@@ -81,12 +81,12 @@ LIVE = 'live'               # the source of a live cell (``ReplayGrid(live=True)
 DEFAULT_CAPACITY = 32
 DEFAULT_PATIENCE = 64
 # Seeds a simulation pool is given: more than a session plays. A whole number of power-on frame rules
-# (``zelda::power_on::FRAME_RULES``, 8192: without --delay seed k waits 4 (k mod 8192) frames), so the live
-# cell's seeds, counted down from FIRST_SEED + 2 * SEEDS - 1, play the frame rules FIRST_SEED - 1, FIRST_SEED - 2,
-# ... while the simulations count up from FIRST_SEED: no live game is one the simulations also play until the two
-# together have played all 8192 (FableFrameRule, Nov 28: with SEEDS = 1,000,000 live run n was simulation run
-# 576 + n, the same run bit for bit under a non-drawing act).
-SEEDS = 122 * _native.POWER_ON_FRAME_RULES
+# (``zelda::power_on::FRAME_RULES``, 32767: without --delay seed k waits 4 (k mod 32767) frames, one start per phase
+# of the game's random numbers), so the live cell's seeds, counted down from FIRST_SEED + 2 * SEEDS - 1, play the
+# frame rules FIRST_SEED - 1, FIRST_SEED - 2, ... while the simulations count up from FIRST_SEED: no live game is
+# one the simulations also play until the two together have played all 32767 (FableFrameRule, Nov 28: with SEEDS =
+# 1,000,000 live run n was simulation run 576 + n, the same run bit for bit under a non-drawing act).
+SEEDS = 31 * _native.POWER_ON_FRAME_RULES
 # The banner of a replay by its header ending; other endings show their last room's outcome.
 OUTCOME_OF_ENDING = {'win': 'milestone', 'death': 'death', 'stuck': 'stuck', 'error': 'error'}
 

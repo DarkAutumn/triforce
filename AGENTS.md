@@ -17,12 +17,16 @@ there).
   cheated item 36:49.578.**
   **2.0.1.1 landed Nov 28 for comparison, not best** (`gen1-one/ppo-d3all-man0-reh3`: PPO on Dungeon 3 with the
   critic at 0.05, the teachers held but on Manhandla, the network's own arrivals, rehearsal ×3; round40.md §7b,
-  `docs/model-versions.md` "2.0.1.1"): D3 +11, the whole route 132 of 1000, level; **2.0.1.0 stays the best model and
-  the store's current team** (at parity faster wins, and it was faster only within noise; decisions 2026-11-28).
-  **Next: 2.0.1.2**, Ppo55's arm 9 (`gen1-one/ppo-d9-a8-free3`, PPO on Dungeon 9 from 2.0.1.1: the D9 leg +20.2 ±
-  2.2), if its 1000-run whole route holds; then Dungeons 6 and 7 (late dungeons first: the owner, Nov 28). The
-  owner's check-in file is `target/owner-review/CHECKIN.md` in the main checkout (only what's new since he last read
-  it; older ones beside it).
+  `docs/model-versions.md` "2.0.1.1"): D3 +11, the whole route 132 of 1000, level.
+  **2.0.1.2 landed Nov 28: the best model and the store's current team** (`gen1-one/ppo-d9-a8-free3`, PPO on Dungeon 9
+  from 2.0.1.1, round40.md §7c): Dungeon 9 +20 from the leg; **the whole game from power on 222 of 1000 (2.0.1.0: 139,
+  +8.3 ± 1.7)**, golden race 34:39.093, fastest zero-cheat win 36:47.348; the leg from Dungeon 5 to Dungeon 7 down
+  (−6.5 against 2.0.1.0, 7:0x1b and 7:0x1c). Official measurements run the whole game from power on, on the early
+  frame rules (decisions 2026-11-28).
+  **Next:** Ppo55's arm 12 (a second Dungeon 9 round, trained), then the Dungeon 7 leg (two seeds an arm), then the
+  Aquamentus fights (Link wanders after the kill: a narrow 2.0.1.3 if it is learned behaviour). The owner's check-in
+  file is `target/owner-review/CHECKIN.md` in the main checkout (only what's new since he last read it; older ones
+  beside it).
 - **Branches and worktrees for the generation.** `main` holds the 2.0.0.16 team and the tools; **all generation work
   is on `r40-int`** (worktree `../triforce-r40-int`, the integration branch; `r40-gen` points at its last green
   commit). A piece of work is a branch from r40-int in its own worktree: `triforce job setup NAME --from r40-int
@@ -50,11 +54,30 @@ there).
   (`NAME/RUN-itNNNNNN`) only once a `--teacher` or `--with ...@itN` has made it: naming it in `--team` before that
   fails at once with only the team line in the job's log (make it with a 2-run `eval-batch --teacher
   GROUP=NAME/RUN@itN --scopes dN --runs 2` through the queue).
-- **Pitfall found Nov 28: edits landing in the main checkout.** Reviews and docs name files by their path in
-  `/home/leculver/git/triforce/` (main); two agents edited main's copy by mistake and then restored it with `git
-  checkout --`. Edit only under your own worktree's path (`../triforce-<branch>/...`); if an edit lands in main
-  anyway, stop and tell the lead: never run `git checkout`, `restore` or `reset` in main (its uncommitted files, such
-  as `uv.lock`, are the owner's).
+- **Pitfall found Nov 28: edits landing in the main checkout.** A subagent's tools start in the lead's directory,
+  the main checkout, so a relative path (`crates/zelda/src/executor.rs`) and every path a review or doc names under
+  `/home/leculver/git/triforce/` is main's copy, and the eval `commit` helper commits to the repository of that
+  directory: four agents edited main by mistake on Nov 28, one of them committing on main. Edit only by absolute path
+  under your own worktree (`/home/leculver/git/triforce-<branch>/...`) and commit with
+  `commit.draft(repo="/home/leculver/git/triforce-<branch>")`; if an edit lands in main anyway, undo exactly your
+  lines with the edit tool and tell the lead: never run `git checkout`, `restore` or `reset` in main (its uncommitted
+  files, such as `uv.lock`, are the owner's). Suites on a merge run with `--build` (a module older than its sources
+  refuses every tool, and the suite fails by the dozens with `SystemExit: 2`).
+- **Pitfall found Nov 28: a teacher that collapsed at the end of its run** (Aqua57). Two of the fourteen gen1 teachers
+  shipped a final checkpoint that had collapsed in its last 5-8% of iterations, and success alone hid it (Link still
+  finished the room, slowly): `gen1-boss-aquamentus/s1r` (1x35 at it678: Link wanders ~10 s after the kill in every
+  network since) and `gen1-ganon/s1r` (9x42 in its last 12 iterations; healthy: `gen1-ganon/s1r-it720`; 2.0.1.2 freed
+  Ganon from it). Before shipping or holding a teacher at full pull, check each room's success **and linger tail**
+  over the last 30 iterations against the run's best window (`metrics.jsonl`), and take the last healthy checkpoint.
+- **Pitfall found Nov 28: rehearsal undoes freed keys** (Aqua57). `lab.train`'s default rehearses every key outside
+  `--families` toward the cache's stored teacher labels at ×3, so a narrow PPO arm pulls keys that an earlier arm
+  freed and improved past their teachers back to them (and to a collapsed teacher's labels): the Aquamentus arm a1
+  gave back all of 2.0.1.2's Dungeon 9 gain (D8 triforce to the end 40.0% against 62.7%) and its 6x3a gain. Keep a
+  freed key as a free family on its task, or leave it out of `--rehearse-keys`; never rehearse a key whose teacher
+  collapsed.
+- **2.0.1.x is closed (the owner, Nov 28 evening)**: 2.0.1.2 is the generation's final model (22.2% of whole games
+  from power on); the Aquamentus arm and Dungeon 7's arm 14 were measured, not landed (round40.md §7c, §7d). Work
+  moves to 2.0.2.0 on `r41-int` (decisions 2026-11-28 "What goes into 2.0.2.0").
 - **Talking with the owner:** when he says "talk first" or "not a directive", make no edits and send no instructions
   to agents until he is satisfied; talk big changes through with him before creating agents.
 
@@ -773,7 +796,12 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   Over all three: "we must ALWAYS allow bombs and deeply encourage them if we are on the 10th kill force drop, no
   matter the room or enemies, that remains true." Every mode but `never` (boss-gleeok's) offers BOMB on the 10th
   damage-free kill in every room (a granted bomb still opens only its wall); the bomb kill pays
-  `reward-armed-bomb-drop`, the drop's pickup `reward-gained-bombs`, in every family.
+  `reward-armed-bomb-drop`, the drop's pickup `reward-gained-bombs`, in every family. **The one exception**
+  (the owner, Nov 28: "the 10th streak is unimpeachable [...] However we need a way to disable the '10th bomb slot'
+  in rooms where no human would choose to do it"): `bomb_rules: {tenth_off: [rooms]}`, where a streak of 9 offers
+  no BOMB (the mask's reason `tenth-off`; the room's other rules stand); on `d3first` only 9:0x62, the Keese room on
+  the way to Patra 2 (its drop is kept only by perfect play to a Wizzrobe rooms later: seed 817 spent 2 bombs there
+  and lost it at the next room's first hit). Add a room only on the owner's word.
 - **A new golden run after every big network change** (the owner, Nov 22: "When you make a big change to the
   networks, finish a training run, etc. I want a new golden run dropped somewhere and the path to be part of the
   checkin [...] I use these replays to spot check behavior and my knowledge of the game, so they are super
@@ -897,7 +925,8 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
 
 ## Versioning (the owner, Nov 11; the third number and model compatibility redefined Nov 23)
 
-- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.0.16`: a training reset writes Link's hearts as the game holds them
+- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.1.2`; every version since 2.0.1.0 is in
+  `docs/model-versions.md`; 2.0.0.16: a training reset writes Link's hearts as the game holds them
   (`env::start_states::hearts_encoding`: a whole number of hearts below full was written with an empty partial heart,
   which the HUD draws the same but which survives one hit more: 22% of zol's and 15% of darknut's resets on `d3first`;
   found by the owner playing `emu-zelda.py`; chains and replays carry the game's own hearts and are unchanged, single-room
@@ -930,8 +959,9 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   end of the game; it carries round 26's schema 6 observation of 1.5.1.0, the one input change for Dungeon 7 to Ganon,
   decisions 2026-11-16; earlier runs are stamped 1.9.0.0, not converted; 2.0.0.0 changes no input, so a 1.9 run was
   stamped 2.0.0.0). It is the
-  single source: `triforce.__version__` and `_native.VERSION` read it, `pyproject.toml` repeats it and the Cargo
-  workspace version is its first three numbers (`tests/test_version.py` checks all of them).
+  single source: `triforce.__version__` and `_native.VERSION` read it, `pyproject.toml` and `uv.lock`'s entry for
+  the project repeat it (a bump updates both: uv rewrites a stale lock in any checkout that runs `uv run`) and the
+  Cargo workspace version is its first three numbers (`tests/test_version.py` checks all of them).
   - **A fresh generation breaks the ship of Theseus** (the owner, Nov 23): every network the version plays is trained
     from scratch by today's pipeline (route data, states, curricula, rewards, recipe): no weights carried from an
     earlier generation by continuing, warm-starting, converting or imitating its networks (a student may learn from
@@ -1067,17 +1097,20 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
 - **A run can start from console power on, and its only randomness is then one number** (Nov 11; `zelda::power_on`,
   `eval-chain --power-on [--name NAME] [--delay N]`). The game's random numbers (`$18–$24`) shift once per
   frame in every game mode and depend on nothing else, with a period of 32767 frames. So the run idles `delay`
-  frames on the file-select screen before entering the name: **valid delays are 0..=32766**, every value a
-  different game, and no memory is written (no RNG poke, no spawn-cycle or edge-cell draw). **Without `--delay` a
-  run's delay is its seed in frame rules of 4 frames** (the owner, Nov 27: no random start windows; r40-int's
-  decisions 2026-11-27 and zelda-asm/mechanics.md "The frame rule"): seed k waits 4k frames
-  (`zelda::power_on::run_delay`), so the golden race's first run waits 0, then 4, 8, ...; the 250 test waits
-  0..996; from seed 8192 the delays start again at 0, because `MAX_DELAY` (32766) caps the wait, not because the game
-  repeats (it has 32767 frame-rule games; lifting the cap is the owner's call), and `eval-chain` refuses a power-on
-  chain that would play two seeds 8192 apart with models that don't draw. The frame rule: the sword cave's walk down
-  moves Link only when `FrameCounter AND 3 = 0` (asm:Mode10Stairs_Update_Full). The idle frames are skipped through
-  saved machine states
-  (`triforce/states/power_on/idle_<frames>.state`, one every 2000 frames); the run is the same with or without
+  frames on the file-select screen before entering the name: **any delay**, and no memory is written (no RNG poke,
+  no spawn-cycle or edge-cell draw). **Without `--delay` a run's delay is its seed in frame rules of 4 frames** (the
+  owner, Nov 27: no random start windows; decisions 2026-11-27 and zelda-asm/mechanics.md "The frame rule"): seed k
+  waits 4k frames (`zelda::power_on::run_delay`), so the golden race's first run waits 0, then 4, 8, ...; the 250
+  test waits 0..996 and a 1000-run chain 0..3996 (evals and tests keep the early frame rules, "because that's how
+  people play the game": the owner, Nov 28). **No cap below the register's period** (the owner, Nov 28; decisions
+  2026-11-28 "No cap on the power-on wait"): seeds 0..32766 wait 0 to 131,064 frames (36 minutes), one start per
+  phase of the register at the first cave, and seed 32767 waits 0 again (`power_on::FRAME_RULES`), so `eval-chain`
+  refuses a power-on chain that would play two seeds 32767 apart with models that don't draw. (The game's own
+  frame-rule games run longer: `FrameCounter` and `LongTimerCycle` also step on the file-select screen; no run
+  waits that long.) The frame rule: the sword cave's walk down moves Link only when `FrameCounter AND 3 = 0`
+  (asm:Mode10Stairs_Update_Full). The idle frames are skipped through saved machine states
+  (`triforce/states/power_on/idle_<frames>.state`, one every 2000 frames up to 130000: a run idles at most 1999
+  frames itself); the run is the same with or without
   them. **Regenerate them with `python -m triforce.entry_states idle` whenever the state format or the emulator's
   behaviour changes** (`cargo test -p env --test power_on_idle` fails until then). The name is 1 to 8 of A–Z, 0–9
   and space; a run refuses `ZELDA` (it starts the second quest; `emu-zelda.py --name ZELDA` plays it).

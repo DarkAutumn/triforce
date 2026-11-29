@@ -241,9 +241,15 @@ impl PyGameState {
     fn keys(&self) -> i32 {
         self.view.keys()
     }
+    /// `InvRupees` ($66D): the count the game shows and checks (a shop's price, the arrow's refusal at 0).
     #[getter]
     fn rupees(&self) -> i32 {
         self.view.rupees()
+    }
+    /// Link's purse: `InvRupees` + `InvRupeesToAdd` - `InvRupeesToSubtract`, what he holds once the count settles.
+    #[getter]
+    fn purse(&self) -> i32 {
+        self.view.purse()
     }
     #[getter]
     fn bombs(&self) -> i32 {
@@ -669,7 +675,7 @@ pub(crate) fn overrides(values: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(Var
 
 /// The saved idle states of a power-on start (`zelda::power_on`), made in one pass from power on: the machine
 /// after every `POWER_ON_IDLE_STEP` idle frames on the file-select screen, as `(name, TFZSTATE bytes)` with
-/// names `idle_02000` ... `idle_30000`.  `python -m triforce.entry_states idle` writes them under
+/// names `idle_02000` ... `idle_130000`.  `python -m triforce.entry_states idle` writes them under
 /// `<states>/power_on/`, where a power-on run finds the one nearest below its delay.
 #[pyfunction]
 pub fn power_on_idle_states(py: Python<'_>) -> PyResult<Vec<(String, Bound<'_, PyBytes>)>> {
@@ -1022,7 +1028,7 @@ pub fn power_on_name(name: &str) -> PyResult<String> {
 }
 
 /// The file-select delay of power-on run `index` (its run seed) without a fixed delay: `index` frame rules
-/// (`zelda::power_on::run_delay`: 0, 4, 8, ...; from index 8192 on the delays start again at 0).
+/// (`zelda::power_on::run_delay`: 0, 4, 8, ..., 131064; from index 32767 on the delays start again at 0).
 #[pyfunction]
 pub fn power_on_delay(index: u64) -> u32 {
     zelda::power_on::run_delay(index)
@@ -1126,7 +1132,7 @@ impl PyGame {
     }
 
     /// Boots the game from console power on by controller inputs alone (`zelda::power_on`): the file-select
-    /// screen, `delay` idle frames there (0..=32766: the game RNG's phase at the start), `name` registered in
+    /// screen, `delay` idle frames there (any frame count: the game RNG's phase at the start), `name` registered in
     /// slot 1 (1 to 8 of A-Z, 0-9 and space; not ZELDA), the game started, and control of Link gained.  No
     /// memory is written.  The machine must be at power on (a fresh `Game`).
     #[pyo3(signature = (name="LINK", delay=0))]

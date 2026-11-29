@@ -13,25 +13,25 @@ Contents (generated; `L` = line in this file):
 - L37 Game modes and the frame loop
 - L106 Object slots and update order
 - L156 Random numbers
-- L197 Timers
-- L238 Link's movement: grid, speed and sub-pixels
-- L302 Tile collision and walking half into blocks
-- L359 Screen edges and room transitions
-- L413 Screen wrap (overworld)
-- L502 Grid-point skip: block clip, ladder clip and their run-up
-- L796 Doorways, doors, keys, shutters and bomb walls
-- L853 Push blocks and room secrets
-- L888 Stairs, cellars and caves
-- L931 Lost Woods and Lost Hills (mazes)
-- L946 Special-cased rooms
-- L987 Ladder and raft
-- L1011 Monster spawning, edge spawns and respawn (room history)
-- L1076 Who chases what
-- L1130 Combat: collision boxes, damage, invincibility, knockback, stun
-- L1202 Hearts, rings and death
-- L1239 Room flags and saved state
-- L1268 Level data formats
-- L1281 Second quest differences
+- L198 Timers
+- L239 Link's movement: grid, speed and sub-pixels
+- L303 Tile collision and walking half into blocks
+- L360 Screen edges and room transitions
+- L414 Screen wrap (overworld)
+- L503 Grid-point skip: block clip, ladder clip and their run-up
+- L797 Doorways, doors, keys, shutters and bomb walls
+- L854 Push blocks and room secrets
+- L889 Stairs, cellars and caves
+- L932 Lost Woods and Lost Hills (mazes)
+- L947 Special-cased rooms
+- L988 Ladder and raft
+- L1012 Monster spawning, edge spawns and respawn (room history)
+- L1077 Who chases what
+- L1131 Combat: collision boxes, damage, invincibility, knockback, stun
+- L1203 Hearts, rings and death
+- L1240 Room flags and saved state
+- L1269 Level data formats
+- L1282 Second quest differences
 <!-- /toc -->
 
 # Game modes and the frame loop
@@ -191,7 +191,8 @@ One 13-byte shift register, `Random` at `$18`-`$24`, is the only random source; 
 - So 4 consecutive waits that walk Link the same way into the first entrance (the sword cave of room `$77`) end that walk on the same frame since power on: the same register, `FrameCounter` and `LongTimerCycle` there and from then on. Which 4 waits share a frame rule depends on how many frames Link takes to the entrance. (trace) Two walks to the sword cave: waits 1-4, 5-8, 9-12, ... share a frame rule in one, waits 3-6, 7-10, 11-14, ... in the other. [`Mode10Stairs_Update_Full`](src/bank5/mode8-continue-mode10-stairs.asm#L176) [`LongTimerCycle`](src/Variables.inc#L41)
 - A wait 4 frames longer always ends the walk 4 frames later: another register, so another game (monster turns, drops, edge spawns, the chase timer's reloads). [`Mode10Stairs_Update_Full`](src/bank5/mode8-continue-mode10-stairs.asm#L176) [`Nmi_Isr@ScrambleRandom`](src/bank7/run-game-nmi.asm#L279)
 - Inside one frame rule only what the start room drew before the walk can still differ: the chase state, `ChaseLongTimer` (`$4A`), `IsChasingOtherTarget` (`$60`) and the chase target (`$61`-`$62`), and Link's animation counter. (trace) Over 261 waits (0-239 and some near 4000, 16610 and 32766), 58 of 68 frame rules split into 2 or 3 games by the chase state, and no game is shared by two frame rules. [`ChaseLongTimer`](src/Variables.inc#L58) [`IsChasingOtherTarget`](src/Variables.inc#L141)
-- Use: one start per frame rule, waiting 0, 4, 8, ... frames on the file-select screen, gives a different game at every step. The register's period does not bound them: a wait of 4k frames reaches the entrance on register phase F0 + 4k (mod 32767), and 4 and 32767 share no factor, so the waits 4k for k = 0 to 32766 give 32767 different games; a wait one period longer starts with the same register but on another `FrameCounter` phase. (trace) The wait 32768 starts with the wait 1's register and reaches the sword cave with a register none of the waits 0-8 reach. The project caps its waits at 32766 frames (one short of the register's period, `zelda::power_on::MAX_DELAY`), so its runs use the first 8192 frame rules (waits 0 to 32764): a cap, not a cycle of the game. [`Mode10Stairs_Update_Full`](src/bank5/mode8-continue-mode10-stairs.asm#L176) [`Nmi_Isr@ScrambleRandom`](src/bank7/run-game-nmi.asm#L279)
+- Use: one start per frame rule, waiting 0, 4, 8, ... frames on the file-select screen, gives a different game at every step. The register's period does not bound them: a wait of 4k frames reaches the entrance on register phase F0 + 4k (mod 32767), and 4 and 32767 share no factor, so the waits 4k for k = 0 to 32766 give 32767 different games, every register phase once; a wait one period longer starts with the same register but on another `FrameCounter` phase. (trace) The wait 32768 starts with the wait 1's register and reaches the sword cave with a register none of the waits 0-8 reach. The project's runs take exactly those 32767 (`zelda::power_on::run_delay`: seed k waits 4k frames, 0 to 131,064, and seed 32767 waits 0 again; no cap below the register's period since Nov 28). [`Mode10Stairs_Update_Full`](src/bank5/mode8-continue-mode10-stairs.asm#L176) [`Nmi_Isr@ScrambleRandom`](src/bank7/run-game-nmi.asm#L279)
+- The register's period is not the game's: on the file-select screen the register, `FrameCounter` (period 256) and `LongTimerCycle` (period 10) step every frame, and besides them only the menu's sprite rotation `RollingSpriteIndex` moves (6 a frame, period 20), which every gameplay frame sets anew. So a wait 4 × 32767 frames longer starts the game with the same memory but `FrameCounter` 4 lower and `LongTimerCycle` 2 higher; the long timers then tick on other frames, the start room's chase timer reloads from the register on other frames, and Link reaches the entrance with the same register but another chase state (`IsChasingOtherTarget`, the chase target): another game. The waits 4k repeat the whole memory only every lcm(32767, 64, 5) = 10,485,440 frame rules (8 days of waiting). (trace) [`LongTimerCycle`](src/Variables.inc#L41) [`FrameCounter`](src/Variables.inc#L22) [`RollingSpriteIndex`](src/Variables.inc#L273) [`Sprite_HideObjectSprites`](src/bank1/modeb-cave-save-sprites.asm#L241) [`IsChasingOtherTarget`](src/Variables.inc#L141)
 - The step out of a cave or dungeon entrance is quantized the same way (1 pixel on frames with `FrameCounter` AND 3 = 0). [`Mode4Enter_StepOutside`](src/bank7/update-mode-dispatch.asm#L247)
 
 # Timers

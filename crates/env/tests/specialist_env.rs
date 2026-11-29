@@ -1052,6 +1052,38 @@ fn no_weapon_bomb_where_the_route_fights_for_a_rooms_bombs() {
     ]);
 }
 
+/// The owner, Nov 28 (`d3first`'s `bomb_rules: {tenth_off: [9:0x62]}`): the 10th-kill bomb's one exception. In
+/// 9:0x62, the Keese room on the way to Patra 2 (stalfos-keese-gel, `required`, no bomb wall), a kill streak of 9
+/// offers no BOMB and the mask names why (`tenth-off`, a replay's MASKS); 9:0x26 on the same route (the same family)
+/// and `d2first`'s 9:0x62 (no rule) offer it at 9, and so does d3first's 9:0x62 without the rule.
+#[test]
+fn the_tenth_kill_bomb_is_off_in_the_routes_tenth_off_rooms() {
+    let Some(nes) = open_core() else { return };
+    let nes = bomb_cases(nes, &[
+        ("stalfos-keese-gel", "d3first_9_62e_0", "MOVE W 16", BombUse::Required, 4, 9, false),
+        ("stalfos-keese-gel", "d3first_9_26e_0", "MOVE W 16", BombUse::Required, 4, 9, true),
+        ("stalfos-keese-gel", "9_62e_0", "MOVE W 16", BombUse::Required, 4, 9, true),
+    ]);
+    let mut env = make_env(nes, "stalfos-keese-gel", Some("d3first_9_62e_0"), |c| {
+        c.ram_randomization = RamRandomization { bombs: Some((4, 4)), help_count: Some((9, 9)), ..Default::default() };
+        c.items.bombs = BombUse::Required;
+    });
+    env.reset(Some(0), None).unwrap();
+    act(&mut env, "MOVE W 16");
+    assert_eq!(state(&env).help_drop_count(), 9);
+    assert!(env.mask_rules().contains(&(ActionKind::Bomb, "tenth-off")), "{:?}", env.mask_rules());
+    let nes = release(env);
+    let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
+    let rule = "    tenth_off: [{level: 9, room: '0x62'}]\n";
+    let routes = read("routes.yaml");
+    assert_eq!(routes.matches(rule).count(), 1, "d3first's rule");
+    let mut without = (**data()).clone();
+    without.map = Arc::new(zelda::GameMap::from_yaml(&read("game.yaml"), &routes.replace(rule, "")).unwrap());
+    bomb_cases_on(nes, &Arc::new(without), &[
+        ("stalfos-keese-gel", "d3first_9_62e_0", "MOVE W 16", BombUse::Required, 4, 9, true),
+    ]);
+}
+
 /// A darknut env at `start` (8:0x3f from W) with Link holding `bombs`, walked in until the room's monsters are
 /// active, then the room emptied (every monster slot cleared, as `zelda/tests/d8.rs`' `clear_room`).
 fn fought_and_cleared(nes: ZCore, start: &str, bombs: u8) -> Env {
@@ -1347,6 +1379,53 @@ fn the_link_block_reads_the_routes_rupee_reserve() {
             assert_eq!(obs.link[at("arrow_usable")] == 1.0, offered, "{what}");
             nes = release(env);
         }
+    }
+}
+
+/// The owner, Nov 28: ARROW's reserve is judged on Link's purse (`GameView::purse`: `InvRupees` + `InvRupeesToAdd` -
+/// `InvRupeesToSubtract`), not on the counter, which moves a rupee every second frame. 1:0x44 from W with the route
+/// step's `rupee_reserve: 8`, a MOVE decided while a count runs: with 1 shown and 100 to count in (0x0f's gift) ARROW
+/// is offered though the counter shows fewer than 8; with 20 shown and 15 to count off, not, though it shows more.
+#[test]
+fn arrows_follow_the_purse_while_the_rupees_count() {
+    let Some(mut nes) = open_core() else { return };
+    let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
+    let step = "- {level: 1, room: '0x44', specialist: goriya, entry: W, exit: E, clear: true}";
+    let routes = read("routes.yaml");
+    assert_eq!(routes.matches(step).count(), 1, "the route's step of 1:0x44 from W");
+    let routes = routes.replace(step, &step.replace("exit: E,", "exit: E, rupee_reserve: 8,"));
+    let mut with_reserve = (**data()).clone();
+    with_reserve.map = Arc::new(zelda::GameMap::from_yaml(&read("game.yaml"), &routes).unwrap());
+    let data = Arc::new(with_reserve);
+    for (rupees, add, subtract, offered) in [(1u8, 100u8, 0u8, true), (20, 0, 15, false)] {
+        let mut config = (*data.specialists["goriya"]).clone();
+        config.ram_randomization = RamRandomization::default();
+        config.items.arrows = true;
+        let opts = EnvOptions { start_state: Some("1_44w_0".into()), ..Default::default() };
+        let mut env: Env = SpecialistEnv::new(Arc::new(config), data.clone(), nes, TfzStore::new(), opts).unwrap();
+        env.reset(Some(0), None).unwrap();
+        // Off the door tile (items can't be used there).
+        for _ in 0..10 {
+            act(&mut env, "MOVE E 16");
+            if (0x20..=0xD0).contains(&state(&env).link.position.x) {
+                break;
+            }
+        }
+        env.session_mut().apply_ram(&[
+            (Var::Rupees, rupees),
+            (Var::RupeesToAdd, add),
+            (Var::RupeesToSubtract, subtract),
+            (Var::Arrows, 1),
+            (Var::Bow, 1),
+        ]);
+        act(&mut env, "MOVE E 4");
+        let s = state(&env);
+        let what = format!("{rupees} rupees, {add} to add, {subtract} to subtract: {} shown", s.rupees());
+        assert_eq!(s.purse(), i32::from(rupees) + i32::from(add) - i32::from(subtract), "{what}");
+        assert!(s.var(Var::RupeesToAdd) + s.var(Var::RupeesToSubtract) > 0, "{what}: still counting");
+        assert_eq!(s.rupees() > 8, !offered, "{what}: the counter alone says the opposite");
+        assert_eq!(env.session().mask().kind[ActionKind::Arrow.index()], offered, "{what}");
+        nes = release(env);
     }
 }
 

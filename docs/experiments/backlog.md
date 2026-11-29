@@ -612,6 +612,13 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   the overworld its WAIT acted as a 2-frame pause; the new overworld teacher's long WAITs run into transitions (67
   and 87 frames). Measure again on the finished 2.0.1.0's saved 1000-run replays, per room, before choosing.
 
+- **2.0.2.0's scope, decided Nov 28 evening** (decisions 2026-11-28 "What goes into 2.0.2.0"): every entry below
+  marked "for 2.0.2.0" is in, with these changes: keys are granted only when no key of the room's own (a drop or a
+  treasure) can still come; 8x4c gets no arrows (ARROW masked, crossed by the owner's line: a bomb north, round the
+  blocks, sword through the Pols Voices in the way) and no rupee top-up; 1x35's floor is 3, not 1; the clump spot is
+  an experiment from the 2.0.1.x networks first; the Goriyas' throw inputs become full observation members and the
+  blue Wizzrobe gets hints a player could learn (justified afterwards); a knockback input (where the shove lands)
+  beside today's mask. Out: statues, 9x16 northbound (the no-ring retrain), the no-ring measure. Training speed first.
 - **Bombs: no priming, for 2.0.2.0** (the owner, Nov 28): "I want to stop editing memory to 'prime' bombs." Today a
   wall that needs a bomb Link doesn't have gets one written into the bag up front (`zelda::cheats`, `wall_grant`),
   and taken back if unused (seed 817's 9x17 and 9x20: a bomb for about a second, never used). Instead: write nothing
@@ -621,7 +628,68 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   legal at zero bombs is at a required wall) that it leaked nowhere. Memory is then edited only when it matters.
   - **Keys**: probably less relevant (in a locked room without the key, the key is simply needed); when building
     this, test whether a key is ever granted and taken back unused, as bombs are, and fix it the same way if so.
-  - **Rupees**: today's behaviour stays; check it when this is built.
+  - **Rupees for arrows: the same, no priming** (the owner, Nov 28: "At 0 rupees in the ghoma fight, unmask arrow
+    firing, at 0 rupees and an arrow action, add the cheated rupee at that point, so we never add 1 then take it away
+    if not used"). Investigated (the lead, Nov 28): the fights do get their rupees today, primed: `zelda::cheats`
+    tops Link's rupees up on entry to the room's `requires_rupees` while the monster its arrows are for lives (Gohma
+    6x1c: 2, the route's reserve of 1 and a shot; Pols Voice 8x4c: 9; Ganon 9x42: 1, the silver arrow) and takes back
+    what is unused on leaving. Instead: write nothing up front; in those rooms, while the monster lives, ARROW is
+    offered at 0 rupees (the game refuses it at 0, asm:Arrow_Wield), and an ARROW at 0 grants the 1 rupee, then plays.
+    The shops (0x44's arrows, 0x34's food; `requires_rupees` 80 and 60) are a purchase, not an arrow: check them when
+    this is built.
+
+- **Bombs: a most-used cap beside the floor, for 2.0.2.0** (the owner, Nov 28: "We have a bomb minimum, which is
+  fine, but I also want to add a 'use at most x bombs'"). A room step gets a cap on the bombs Link may use there
+  beside today's floor (`treasure_below`, `if_bombs_below`, `bomb_reserve`). **First Factor (3x5b): keep the floor of
+  2 and use no more than 2**, and fight the room only when Link comes in with **6 or fewer bombs, 5 or fewer after
+  the bomb for the doorway** ("only fight the room if at 6 or fewer bombs on entry, 5 or fewer after dropping the bomb
+  for the doorway"; today's floor is 7: `treasure_below: 8`). Not for 2.0.1.x.
+- **The clump spot, for 2.0.2.0** (the owner, Nov 28): "gently push the agent to the clump spot in rooms where it
+  makes sense, like the blue lagoons" (Blue Lagoon 1 and 2, 8x5e and 8x3e; `docs/owner/darknuts.md` for the spot
+  where Darknuts bunch). A small shaping term toward the spot, not a rule; which rooms is the lead's call with the
+  owner (the Olive Garden, 5x64, Second Factor are candidates). Not for 2.0.1.x.
+- **The Breakfast Room (4x32): up to 2 bombs, never below 5, for 2.0.2.0** (the owner, Nov 28): "allow up to 2 bombs
+  to be used in the breakfast room, not dropping below 5 bombs. You are trying to hit one bomb on both the like like
+  and the zol as you enter, near the top. Then another bomb opportunistically if the other zol lines up. It's a lot
+  of swings to get the Zol -> gel down. But really it helps if sword locked due to bubble." A cap of 2 (the "most
+  used" cap above) with a floor of 5. Not for 2.0.1.x.
+- **Aquamentus: one bomb each, for 2.0.2.0** (the owner, Nov 28): "allow 1 bomb to be used on both aquamentus": 1x35
+  and 7x2a, a cap of 1. The floor in 7x2a: **3**. The floor in 1x35: **3** (the owner, Nov 28 evening: "only use a
+  bomb if we are at 4 or more [...] we do need to save more bombs for the run"; the lead's route reading had given
+  1: after Dungeon 1 only ox2c's rock wall needs a bomb before 2x1e's treasure). Not for 2.0.1.x.
+- **9x61 (Patra 2): skip its key, for 2.0.2.0** (the owner, Nov 28: "link goes after the key, but it's not needed. In
+  the next retrain make sure that key is skipped"; seed 817 in 2.0.1.0's eval fetched it, 245 frames, and still held
+  it at Zelda). Inspect817 (Nov 28): the key is never spent after it (`r40_route.py ledger`: step 279 "+1, left at the
+  end 1"); stretch `patra-61`'s clips line has `treasure: skip` but `patra-61n`'s does not, so the way back takes it.
+  The change (d3first only): `treasure: skip` on `patra-61n`'s clips line, and on `patra-61` plain and `patra-61n`
+  plain; `R40[268] = ('9:0x61', 0)` in `scripts/experiments/r40_route.py`; `r40_route.py check`/`patch` for the states
+  after step 279 (keys 1 → 0). Not for 2.0.1.x.
+- **The 10th-kill bomb stays; one room is exempt** (Inspect817 found it, the owner decided, Nov 28): "Generally
+  speaking the 10th streak is unimpeachable [...] However we need a way to disable the '10th bomb slot' in rooms where
+  no human would choose to do it. [...] only PERFECT play will kill a wizzrobe several rooms later to get the bombs, so
+  we simply shouldn't bomb for the 10th in that room": 9x62 (seed 817 spent 2 bombs there and lost the armed drop at
+  the next room's first hit). No per-chance limit. Being built now (RupeeTenth): a route-data switch per step, set
+  on 9x62.
+- **Off the grid, a press across Link's line where the game carries him elsewhere, for 2.0.2.0** (Inspect817 found
+  it; the owner, Nov 28: "2.0.2.0 is the right place to tighten that"): MOVE W is offered 3 pixels off the grid though
+  the game walks Link back to the grid point (N), where W is blocked (asm:Link_ModifyDirOnGridLine). The mask offers
+  such a press only where its direction is walkable from the grid point Link is carried to.
+- **The observation's rupees read the raw count, for 2.0.2.0** (the lead's audit, Nov 28; the owner: `InvRupees`
+  only where the game checks it, the purse everywhere else): `observation.rs` RUPEES, RUPEES_SPARE and RUPEES_FEW
+  read `InvRupees` ($66D), so while a count runs (0x0f's 100 rupees: 200 frames) the network sees the purse climb one
+  at a time. For the next retrain they read the purse (`InvRupees` + `InvRupeesToAdd` − `InvRupeesToSubtract`), with
+  an observation schema bump (it changes what the columns mean, so not inside 2.0.1.x: it would refuse every
+  2.0.1.x network).
+- **No red ring, two retrains from now (2.0.3.0)** (the owner, Nov 28): "I think we are covering up real problems
+  getting the red ring. It's counter to our speedrun goals (no speedrunner gets it), and it allows sloppy play from
+  then on. We are adding to the backlog that in TWO retrains from now, we are removing the red ring. This will not be
+  the next retrain, but the one after that." d3first leaves out the ring stretch (9x16 S → 26, 27, 17, 07, the ring
+  cellar and back: 71.8 s in seed 817). Inspect817's estimate for seed 817 without it (the same hits recounted at the
+  game's own damage, no ring = 4× the red ring's): Link dies in 9x10 (Reverse C) on the fifth Wizzrobe hit; the
+  network's Patra habit (inside the eyes, stabbing the centre: half a heart a touch with the ring, 2 without) would
+  not survive either. The retrain without the ring trains under full damage and should learn the cleaner play
+  itself; what 2.0.2.0 can add is the measure: its Dungeon 9 runs recounted at no-ring damage, to see beforehand
+  whether the Patras and 9x10 are getting clean enough.
 
 - **The blue Wizzrobe's movement as an input, for a later retrain** (the owner, Nov 27: "Leave it out [of the
   shooter key] but add to the backlog to investigate later. [...] the blue wizzrobes are less interesting in when

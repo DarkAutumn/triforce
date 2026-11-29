@@ -3456,7 +3456,7 @@ rooms:
   trigger: kill-all-item  # attr F & 7 = 7
 - level: 3
   location: '0x59'
-  name: darknut lock room  # the owner's working name (Nov 24): five Red Darknuts, the S shutter opens when they are dead
+  name: Second Factor*  # the owner (Nov 28): the second Darknut room, north of the raft room (his working name of Nov 24: darknut lock room); five Red Darknuts, the S shutter opens when they are dead
   specialist: darknut
   exits:
     N:
@@ -3493,7 +3493,7 @@ rooms:
   treasure: compass
 - level: 3
   location: '0x5b'  # the central Darknut room; its bombs appear when the Darknuts are dead
-  name: darknut treasure room  # the owner's working name (Nov 24)
+  name: First Factor*  # the owner (Nov 28): the first Darknut room (his working name of Nov 24: darknut treasure room)
   specialist: darknut
   requires_bombs: true    # round 22 (the owner, Nov 13): its E wall is bombed open into 0x5c on the last visit
   exits:
@@ -3648,6 +3648,7 @@ rooms:
   treasure: null
 - level: 4
   location: '0x01'  # Blue Keese over water; the key in the middle needs the ladder
+  name: Error Key*  # the owner (Nov 28): the key room with the Keese north of the rupee room 0x11
   specialist: stalfos-keese-gel  # round 22 (the owner, Nov 13): S in through the wall bombed from 0x11, the key, E out
   exits:
     E:
@@ -3728,6 +3729,7 @@ rooms:
   bomb_walls: [N, E, S, W]
 - level: 4
   location: '0x12'  # Vires; pushing the block (once they are dead) opens the E shutter into the boss room (secret trigger 4)
+  name: Sock Hop*  # the owner (Nov 28): the room west of Gleeok
   specialist: vire  # Dungeon 4 (Nov 11; round 22: entered from N, out of the trap room 0x02)
   exits:
     N:
@@ -3821,6 +3823,7 @@ rooms:
   dark: true
 - level: 4
   location: '0x31'  # Vires in a water maze; the land path winds from the W door to the E shutter (the ladder shortens it); the route leaves back N to 0x21
+  name: NSU Room*  # the owner (Nov 28): the Vire room west of the Breakfast Room (the ladder room)
   specialist: vire  # Dungeon 4 (Nov 11)
   exits:
     N:
@@ -3964,7 +3967,7 @@ rooms:
 # --- Dungeon 5 (level 5) (scripts/level_rooms.py from the ROM; zelda-asm/levels/level-5.md) ---
 - level: 5
   location: '0x05'  # 6 Blue Darknuts; a pushed block (the room clear) reveals the stairs to the recorder cellar 0x04
-  name: Olive Garden*  # the owner (Nov 14): the recorder looks like a breadstick; one of the hardest rooms of the game. `*`: canonical
+  name: Olive Garden*  # the owner (Nov 14): the recorder looks like a breadstick; one of the hardest rooms of the game; before Arcus's name it was the Room of Requirement (the owner, Nov 28). `*`: canonical
   specialist: darknut  # Dungeon 5 (round 24)
   exits:
     E:
@@ -4250,6 +4253,7 @@ rooms:
   stairs: [16, 10]
 - level: 5
   location: '0x65'
+  name: Fort Gibdo*  # the owner (Nov 28): the Gibdo room on the route where a Gibdo carries the bombs
   specialist: gibdo  # Dungeon 5 (round 24)
   requires_bombs: true    # round 24: its W wall is bombed open into 0x64 (zelda::cheats cheats one in)
   exits:
@@ -4269,6 +4273,7 @@ rooms:
   bomb_walls: [E, W]
 - level: 5
   location: '0x66'
+  name: Burn Unit*  # the owner (Nov 28): the Gibdo room where a Gibdo carries the key
   specialist: gibdo  # Dungeon 5 (round 24)
   requires_bombs: true    # round 24: its W wall is bombed open into 0x65 (zelda::cheats cheats one in)
   exits:
@@ -4627,6 +4632,7 @@ rooms:
   push_block_opens: N  # the shutter (trigger 4); the block needs the room clear (the Bubble does not count). Walked Nov 16: the push opens BOTH shutters (N 55 frames after it starts, S 9 frames later); the key names the route's
 - level: 6
   location: '0x39'
+  name: Room of No Drops*  # the owner (Nov 28): the Vire room west of the Magic Breakfast
   specialist: vire
   exits:
     N:  # shutter
@@ -4644,6 +4650,7 @@ rooms:
   dark: true
 - level: 6
   location: '0x3a'
+  name: Magic Breakfast*  # the owner (Nov 28): the room with the Like-Likes before the stairs down to the tunnel 0x08
   specialist: wizzrobe
   exits:
     W:  # open here; a shutter on 0x39's side
@@ -4689,6 +4696,7 @@ rooms:
   treasure: null
 - level: 6
   location: '0x58'
+  name: Belphry*  # the owner (Nov 28): Keese and statues that fire
   specialist: stalfos-keese-gel
   exits:
     N:  # shutter
@@ -5100,6 +5108,7 @@ rooms:
   treasure: null
 - level: 7
   location: '0x49'
+  name: River Room*  # the owner (Nov 28): Blue Goriyas and Keese, a full row of water between the doors
   specialist: goriya  # Dungeon 7 (round 26)
   exits:
     N:  # shutter
@@ -5485,6 +5494,7 @@ rooms:
   treasure: null
 - level: 8
   location: '0x3e'
+  name: Blue Lagoon 2*  # the owner (Nov 28): the second Blue Darknut room, two rooms north of Blue Lagoon 1 (0x5e)
   specialist: darknut
   exits:
     N:  # bomb wall
@@ -5632,6 +5642,7 @@ rooms:
   dark: true
 - level: 8
   location: '0x5e'
+  name: Blue Lagoon 1*  # the owner (Nov 28): the first Blue Darknut room, two rooms south of Blue Lagoon 2 (0x3e)
   specialist: darknut
   exits:
     N:  # shutter
@@ -6010,6 +6021,7 @@ rooms:
   dark: true
 - level: 9
   location: '0x16'
+  name: Patra 1*  # the owner (Nov 28)
   specialist: patra  # round 29: crossed W → S, then fought from S for its four bombs
   exits:
     N:
@@ -6490,6 +6502,7 @@ rooms:
   trigger: kill-all  # attr F & 7 = 1
 - level: 9
   location: '0x52'
+  name: Patra 3*  # the owner (Nov 28): beside Ganon
   specialist: patra  # round 29: fought out of the tunnel for its N shutter (Ganon's door)
   exits:
     N:  # shutter
@@ -6600,6 +6613,7 @@ rooms:
   dark: true
 - level: 9
   location: '0x61'
+  name: Patra 2*  # the owner (Nov 28): on the way to the silver arrow
   specialist: patra  # round 29: its key, the fight for its block; the Patra stays dead on the way back
   exits:
     N:

@@ -7,9 +7,9 @@ tags `v<VERSION>`, `docs/experiments/round*.md`, `docs/decisions.md`, `docs/expe
 branches, the backup's index (`/backup/triforce/INDEX.md`) and the old development checkout `triforce2` (below,
 "History not in this repository").
 
-**The best model: 2.0.1.0** (`gen1-one/c1-768`; the store's current team, what `play-zelda.py` plays). The best is
-not always the newest (decisions 2026-11-28): more games finished beyond noise wins; at parity, faster wins.
-2.0.1.1 finishes as many games and is faster only within noise, and a shade worse in every later dungeon.
+**The best model: 2.0.1.2** (`gen1-one/ppo-d9-a8-free3`; the store's current team, what `play-zelda.py` plays): 222 of
+1000 whole games from power on against 2.0.1.0's 139 (+8.3 ± 1.7). The best is not always the newest (decisions
+2026-11-28): more games finished beyond noise wins; at parity, faster wins.
 
 ## What a version is here
 
@@ -603,7 +603,7 @@ points more runs than 2.0.0.16, median 135,763 frames to the end (2.0.0.16: 140,
 ### 2.0.1.1 (Nov 28: `9f38a680`, tag `v2.0.1.1`; round 40 §7b)
 
 `gen1-one/ppo-d3all-man0-reh3`: 2.0.1.0 continued by PPO on Dungeon 3's six families (Ppo53's arm 8). Not the best
-model: landed and tagged for comparison (decisions 2026-11-28); 2.0.1.0 stays current.
+model: landed and tagged for comparison (decisions 2026-11-28); 2.0.1.0 stayed current until 2.0.1.2.
 
 - The recipe (round40.md §7b, eight arms): PPO's critic re-fitting the shared trunk was what had lost Dungeon 3 when
   the teachers' pull faded (`--vf-coeff 0.05` instead of 0.5); the starts are the network's own arrivals in every room
@@ -618,6 +618,28 @@ model: landed and tagged for comparison (decisions 2026-11-28); 2.0.1.0 stays cu
   north star (18). **Golden race: 35:18.860** (26 runs). **250 test** (`docs/runs250/2.0.1.1.json`): 35 of 250
   (14.0%; 2.0.1.0: 34), every triforce before Dungeon 9 taken by 10-17 points more runs, Manhandla 22 of 236 entering
   (62), 9:0x30 10 of 65 (1 of 44); median 137,073 frames to the end (135,763).
+
+### 2.0.1.2 (Nov 28: `e5a97227`, tag `v2.0.1.2`; round 40 §7c)
+
+`gen1-one/ppo-d9-a8-free3`: 2.0.1.1 continued by PPO on Dungeon 9 (Ppo53/Ppo55's arm 9). **The best model** from its
+landing. The version also carries the fable-review fixes of Nov 28 that change play (attacks offered in the six-frame
+pose after a boomerang catch; the shove, Armos, doorway, off-grid and dock mask fixes), measured with it (the frozen
+worktree at `e5a97227`). The rupee-count interrupt fix and RupeeTenth's (ARROW's reserve on the purse, no 10th-kill
+bomb in 9:0x62) came after its measurement and go out with the next version.
+
+- The recipe (round40.md §7c): arm 8's (2.0.1.1's) on Dungeon 9's eight families, starting from 2.0.1.1 on its own
+  Dungeon 9 arrivals; the teachers' pull taken off Ganon, Patra and the Wizzrobes (and Manhandla), held on the rest;
+  critic 0.05, rehearsal ×3, 100 iterations.
+- **Results** (the official 1000-run chains, seeds 0-999: each segment from its saved state, **the whole game from
+  console power on on the early frame rules**, decisions 2026-11-28; `~/triforce-runs/2.0.1.2-1k/`): **Dungeon 9 61.9
+  | 69.7%** from the previous triforce | its entrance (2.0.1.0 41.6 | 53.0%; +20.3 ± 2.2), Ganon's 9:0x42 ending 3.6% of
+  the leg's runs (2.0.1.1 11.0%); Dungeon 3 86.8% (+13.3), Dungeon 6 78.2% (+4.6), Dungeon 5 81.5% (+3.6); **the leg from
+  Dungeon 5 to Dungeon 7 down: 76.7% (2.0.1.0 83.2%, −6.5 ± 1.8; 2.0.1.1 81.1%, −4.4 ± 1.9)** at 7:0x1b and 7:0x1c, the
+  next target. **The whole game from power on: 222 of 1000 (22.2%; 2.0.1.0 on the same seeds and code 139, +8.3 ±
+  1.7)**, 41 wins inside the north star (20), 2 of them with nothing cheated (0); fastest win 35:32.305 (seed 50, 4
+  cheated items), **fastest win with nothing cheated 36:47.348** (seed 880); median win 37:32.4 (37:42.8). **Golden
+  race: 34:39.093.** **250 test** (`docs/runs250/2.0.1.2.json`): 49 of 250 (19.6%; 2.0.1.0 34), every triforce taken
+  by 6-16 points more runs, median 134,752 frames to the end (135,763).
 
 ## The current workflow: the fresh generation (2.0.1.0)
 

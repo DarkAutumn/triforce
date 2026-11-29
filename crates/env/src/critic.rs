@@ -41,7 +41,7 @@ const FLUTE_USED_STATE: u16 = 0x51B;
 
 /// Equipment pickups, in `_EQUIPMENT_ATTRS` order: (name, value). Bombs pay like rupees (a dropped resource); the
 /// cheat ledger's grants happen outside the action's `Change`, so a grant is no pickup. Rupees pay once per pickup by
-/// its size ([`rupees_posted`], [`rupee_reward`]), not this table's value.
+/// its size (Link's purse, [`GameView::purse`], and [`rupee_reward`]), not this table's value.
 const EQUIPMENT: [(&str, &str, f64); 21] = [
     ("sword", "reward-gained-sword", REWARD_MAXIMUM),
     ("arrows", "reward-gained-arrows", REWARD_MAXIMUM),
@@ -92,20 +92,11 @@ fn equipment_value(state: &GameView, attr: &str) -> i32 {
         "boomerang" => state.boomerang() as i32,
         "compass" => state.has_compass() as i32,
         "map" => state.has_map() as i32,
-        "rupees" => rupees_posted(state),
+        "rupees" => state.purse(),
         "keys" => state.keys(),
         "bombs" => state.bombs(),
         _ => unreachable!("equipment {attr}"),
     }
-}
-
-/// Rupees Link holds or is owed: `InvRupees` plus what is still to be counted in, minus what is still to be counted
-/// off. A pickup (asm:Item_TakeOneRupee, five of them for the blue rupee) or a cave's gift (asm:Inv_PostRupeeCredit)
-/// raises `InvRupeesToAdd` once; asm:Inv_ChangeRupees then moves 1 a second frame from it into `InvRupees`, which
-/// leaves this sum alone. So it rises on the step of the pickup by the amount, and not while the counter runs
-/// (round 38: Link waited in 0:0x0f's cave for the 100 rupees to count, paid at every step they did).
-fn rupees_posted(state: &GameView) -> i32 {
-    state.rupees() + state.var(Var::RupeesToAdd) - state.var(Var::RupeesToSubtract)
 }
 
 /// `reward-gained-rupees` for a pickup of `amount` rupees: a rupee `REWARD_MEDIUM` (what one paid before round 38),

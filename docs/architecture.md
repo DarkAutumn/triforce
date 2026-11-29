@@ -1451,6 +1451,18 @@ Darknut not facing against the bomb; MASKS reason `bomb-catch`; `Session::set_bo
 chain every step). Both are lifted where one bomb is right (`ItemsConfig::bomb_catch_in`,
 `GameplayCritic::short_catch`): a boss hit or alive, the 10th damage-free kill's bomb, a `requires_bombs` room, BOMB
 kept to bomb targets.
+The clump spot (Clump58, round40.md §7e; `zelda::clump`; off by default, absent from the task JSON while off):
+`reward.clump_spot: {pull, kill}` (each ≥ 0) on a step that begins with the objective FIGHT and a Darknut in the room
+(not dying). The spot is Link's corner in X 120-128, Y 117-141, round the point (127.5, 127.5) where he and his mirror,
+the monsters' two chase targets, meet (asm:Mode5Play_UpdateWorld@CheckChaseTarget); held there, the most Darknuts
+gather round him in every fight room where it can be reached (`scripts/experiments/r58_clump_map.py`). `pull` is
+`reward-clump-spot` / `penalty-clump-spot`, the value times the fall over the step of the 16-pixel squares from Link's
+corner to the spot's nearest point (a potential's difference), not on a step that enters a room, loses health or ends
+the fight; `kill` is `reward-clump-kill`, the value per Darknut's worth of health the step's credited hits take
+(each hit's damage over its full health, red 4, blue 8 wooden-sword hits) when the step begins in the spot. Both times
+the shaping scale; training envs only. A chain's room record counts the fight from the spot for any model
+(`clump_hits`, `clump_spot_hits`, `clump_kills`, `clump_spot_kills`, `clump_fight_frames`, `clump_spot_frames`:
+`zelda::clump::ClumpStats`, a step counted by where it began).
 The Goriya teacher's penalty (round 40, "The Goriya teacher"; the owner, Nov 26: "penalize attacking near projectiles
 if there's no enemies near the agent, and let the getting-hit penalty do the rest if there are nearby enemies"):
 `reward.exposed_attack_penalty` (default 0, off; ≥ 0) is `penalty-exposed-attack`, the value times the shaping scale,
@@ -2412,18 +2424,20 @@ every step, so following an enemy that moves away pays again, and knockback rese
   run starts with; `clips_off_from`: a route step (int) or room where it turns off; "The run-time clips switch"
   above). A route starts at the `start` savestate, or at one of:
   `start_from` (a savestate); `power_on` (`{'name', 'delay'}`: console power on, the game booted by controller
-  inputs alone, `zelda::power_on`; the delay, the idle frames on the file-select screen, 0..=32766, is the run's
-  only randomness; when None it is the run seed in **frame rules of 4 frames** (`zelda::power_on::run_delay`,
+  inputs alone, `zelda::power_on`; the delay, the idle frames on the file-select screen, any frame count, is the
+  run's only randomness; when None it is the run seed in **frame rules of 4 frames** (`zelda::power_on::run_delay`,
   `_native.power_on_delay`: seed k waits 4k frames, so a golden race's first run, seed 0, waits none, the next 4,
-  then 8; from seed 8192 on the delays start again at 0, seed 8192 being seed 0's game: `MAX_DELAY` caps the wait,
-  the game itself has 32767 frame-rule games; `eval-chain` refuses two such seeds in a chain whose models don't
-  draw, and `play-zelda.py`'s live cell counts its seeds down so they play other frame rules than the
+  then 8; seeds 0..32766 wait up to 131,064 frames, one start per phase of the random numbers at the first cave,
+  and from seed 32767 (`_native.POWER_ON_FRAME_RULES`) on the delays start again at 0, seed 32767 being seed 0's
+  game (decisions 2026-11-28 "No cap on the power-on wait"); `eval-chain` refuses two such seeds in a chain whose
+  models don't draw, and `play-zelda.py`'s live cell counts its seeds down so they play other frame rules than the
   simulations'). The frame rule: the
   first cave walk (the sword cave) moves Link only on frames with `FrameCounter AND 3 = 0`
   (asm:Mode10Stairs_Update_Full), so four consecutive delays reach the cave on the same frame with the same random
   numbers and a step of 4 always reaches it on another (zelda-asm/mechanics.md "Random numbers", decisions
   2026-11-27); no memory is written and the load randomization is skipped; the idle is skipped through
-  `triforce/states/power_on/idle_<frames>.state` when the files are there); `checkpoint` (`{'state': TFZSTATE
+  `triforce/states/power_on/idle_<frames>.state`, one every 2000 frames up to 130000, when the files are there);
+  `checkpoint` (`{'state': TFZSTATE
   bytes, 'step', 'granted'}`: the state another run ended
   in, restored as is on its route step with the cheat ledger's grants, no frame run and nothing redrawn; an
   entry of a recording's `Replay.states()` is one). It ends on taking its last step's triforce, or on the end of
@@ -2845,9 +2859,11 @@ A record at frame `k` applies after input frame `k - 1` and before input frame `
   family, frames (seconds = frames / 60.0988, the chain records' figure) and outcome; per room+visit over the
   completed visits of the selected runs (`--wins-only`, `--losses-only`; neither: both, with a warning; a visit is
   completed unless a run that is no win ended in it) the 10% mark, median, 90% mark, mean and lost (mean − 10%
-  mark), a room+visit reached by fewer than 80% of them a detour with no bucket. A completed visit's bucket:
-  `slowest` above its room+visit's 90% mark, `slow` above the median up to the 90% mark, `fastest` below the 10%
-  mark (`all`: every visit). Groupings
+  mark), a room+visit reached by fewer than 80% of them a detour with no bucket. A completed visit's bucket, D the
+  room+visit's minimum drift (10% of its median clamped to 1-5 s, or `--min-drift SECONDS`; the owner, Nov 28: one
+  sword swing in a fast, consistent room is no slow visit; shown in every index/compilation `.md`): `slowest` at
+  least D over its room+visit's 90% mark, `slow` at least D over the median (not slowest), `fastest` at least D
+  under the 10% mark (`all`: every visit). Groupings
   (any together, each its own tree): `--rooms [N|ROOMS]` (`rooms/<room>/v<N>/`; N: the N room+visits losing the
   most), `--bosses [N|NAMES]` (`bosses/<boss>/`: aquamentus, dodongo, manhandla, gleeok, digdogger, gohma, ganon),
   `--families [N|NAMES]` (`families/<family>/`; a group's lost is its room+visits' added up), `--visits
