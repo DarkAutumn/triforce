@@ -10,7 +10,7 @@
 use crate::assets::RENDERER_VERSION;
 use crate::canvas::{Canvas, Content, Item};
 use crate::enemies::{cloud_animations, monster_animations};
-use crate::replays::{SCROLL_MODE, Track, link_centre, menuing};
+use crate::replays::{Track, link_centre};
 use crate::{ROOM_H, ROOM_W, room_name, world};
 use anyhow::Context;
 use replay::{Player, Replay, StateKind};
@@ -20,11 +20,12 @@ use std::sync::{Arc, Mutex};
 use zcore::Rom;
 use zelda::graphics::monsters::{Monster, starts_visible};
 use zelda::graphics::{grid_of, level_block};
+use zelda::screen::{Screen, menuing};
 
 /// The index's version: bump it when what an index holds changes for the same replay, its format or what it reads
-/// from the game (`crate::replays`'s `menuing`, `Track`, `play_area_origin`, `link_centre`; `starts_visible`).
+/// from the game (`zelda::screen`, `crate::replays`'s `Track`, `play_area_origin`, `link_centre`; `starts_visible`).
 /// A new one makes every kept index stale.
-pub const INDEX_VERSION: u32 = 3;
+pub const INDEX_VERSION: u32 = 4;
 
 /// A frame's flags: the frame was menuing ([`menuing`]).
 pub const MENUING: u8 = 1;
@@ -143,7 +144,8 @@ impl Reader {
     /// Frame `f`, its RAM as the frame left it.
     fn frame(&mut self, f: u32, ram: &[u8; 0x800]) {
         let mode = ram[ram::GAME_MODE];
-        self.flags.push((u8::from(menuing(ram)) * MENUING) | (u8::from(mode == SCROLL_MODE) * SCROLLING));
+        let scrolling = Screen::read(ram) == Screen::Scroll;
+        self.flags.push((u8::from(menuing(ram)) * MENUING) | (u8::from(scrolling) * SCROLLING));
         self.track = self.track.after(ram);
         self.link.push(link_centre(ram, &self.track).map(|(x, y)| (x as i16, y as i16)));
         // `Room_EnterCommon` runs in mode 4's init and leaves the mode updating.

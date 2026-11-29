@@ -63,8 +63,8 @@ class Item:
     checkout) drawn `mode` from replay frame `start` (`first-drawn`: the first frame that draws anything), with or
     without its menuing and room scrolls. A replay plays on the scene's clock: its frame t is the scene's frame t.
     `explode`: every room of `map` it plays in at once, each looping its own frames (`trivideo.explode`), never
-    menuing; `caves: false` leaves the caves out, `curtains: false` the black of the curtain opening on a level
-    (see-through where the room is not drawn yet), `blank-screens: true` keeps the blank screens of going into or out
+    menuing; `caves: false` leaves the caves out, `curtains: false` a level's curtain (its frames, from the black of
+    the level loading to the room open), `blank-screens: true` keeps the blank screens of going into or out
     of a cave or cellar; `hold` (frames: under, to) holds a short room's last frame. `x` and `y` are numbers or
     expressions (`Length`)."""
     canvas: str | None = None

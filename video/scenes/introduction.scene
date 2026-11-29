@@ -17,7 +17,7 @@ canvases:
     # so that following Link plays the game. (overlay: one picture over the room the game is in; as-played: the
     # whole screen, menus and all, in a box at x, y.) map: the part of the world it covers, from its top-left
     # (world, overworld, dungeons). scrolls: false leaves the room scrolls out, caves: false the caves, curtains:
-    # false the black of the curtain opening on a level (see-through until the room is drawn); blank-screens: true
+    # false the curtain on a level (its frames left out: the room is there at once); blank-screens: true
     # would keep the blank screens of going into or out of a cave or cellar. hold-short-rooms: a room whose loop is
     # shorter than `under` holds its last frame until its loop lasts `to`.
     - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay

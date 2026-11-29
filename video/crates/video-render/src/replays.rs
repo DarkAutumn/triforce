@@ -29,6 +29,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use zcore::Rom;
 use zcore::machine::PALETTE;
+use zelda::screen::{Screen, menuing};
 
 /// Replay frames between two marks.
 pub const MARK_EVERY: u32 = 600;
@@ -56,7 +57,7 @@ impl Skips {
 
     /// Whether the frame just run, which left `ram`, is left out.
     pub fn leaves_out(self, ram: &[u8; 0x800]) -> bool {
-        (self.menus && menuing(ram)) || (self.scrolls && ram[ram::GAME_MODE] == SCROLL_MODE)
+        (self.menus && menuing(ram)) || (self.scrolls && Screen::read(ram) == Screen::Scroll)
     }
 }
 
@@ -69,7 +70,6 @@ const PLAY_TOP: usize = 64;
 /// RAM the renders read (`zelda-asm/src/Variables.inc`).
 mod ram {
     pub const CUR_LEVEL: usize = 0x10;
-    pub const GAME_MODE: usize = 0x12;
     pub const GAME_SUBMODE: usize = 0x13;
     pub const IS_SPRITE0_CHECK_ACTIVE: usize = 0xE3;
     pub const ROOM_ID: usize = 0xEB;
@@ -77,8 +77,6 @@ mod ram {
     /// Link's `ObjX`, `ObjY` (object slot 0).
     pub const OBJ_X: usize = 0x70;
     pub const OBJ_Y: usize = 0x84;
-    pub const PAUSE_STATE: usize = 0xE0;
-    pub const SUBMENU_STATE: usize = 0xE1;
     /// `CurHScroll` and `OddBaseNameTableOverride`: the horizontal room scroll.
     pub const CUR_H_SCROLL: usize = 0xFD;
     pub const ODD_BASE_NAME_TABLE: usize = 0x5F;
@@ -89,28 +87,12 @@ mod ram {
     pub const IS_UPDATING_MODE: usize = 0x11;
 }
 
-/// Game modes that show a room in the play area: unfurl, enter, play, leave, scroll, cellar, leave cellar, cave,
-/// shortcut cave, stairs, death, end of level.
-const ROOM_MODES: [u8; 12] = [0x03, 0x04, 0x05, 0x06, 0x07, 0x09, 0x0A, 0x0B, 0x0C, 0x10, 0x11, 0x12];
-/// Game mode 3, the level's curtain unfurling.
-const UNFURL_MODE: u8 = 0x03;
-/// Game mode 7: the room scroll.
-pub(crate) const SCROLL_MODE: u8 = 0x07;
-/// Modes entering a cellar or cave (and leaving one): their init frames still show the room before.
-const SUBROOM_MODES: [u8; 4] = [0x09, 0x0A, 0x0B, 0x0C];
-/// Game mode $10: the stairs, played in the room Link leaves (the level is already the next one).
-const STAIRS_MODE: u8 = 0x10;
 /// During a vertical scroll, the line of the row `VScrollAddr` names that the play area's top line shows.
 const VSCROLL_SPLIT_LINE: i32 = 5;
 
-/// Whether the frame just run is menuing: the item submenu open (or opening, closing) or the game paused by Select.
-pub fn menuing(ram: &[u8; 0x800]) -> bool {
-    ram[ram::SUBMENU_STATE] != 0 || ram[ram::PAUSE_STATE] == 1
-}
-
 /// What the overlay remembers from frame to frame: the room whose picture the play area last showed settled, the
-/// room a scroll in progress started from, the last frame's game mode, and the scroll registers. Replay indexes keep
-/// what this reads (`crate::visits`): change what it does, bump `visits::INDEX_VERSION`.
+/// room a scroll in progress started from, whether the last frame scrolled, and the scroll registers. Replay indexes
+/// keep what this reads (`crate::visits`): change what it does, bump `visits::INDEX_VERSION`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Track {
     /// (level, room) last shown settled.
@@ -118,7 +100,7 @@ pub struct Track {
     /// (level, room) the current scroll started from (`RoomId` on its first frame; the whirlwind's arrival room
     /// too).
     pub scroll_from: (u8, u8),
-    pub mode: u8,
+    pub scrolling: bool,
     /// The state the frame's picture was drawn with: what the frame before left in RAM (`OddBaseNameTableOverride`,
     /// `CurHScroll`, `VScrollAddrHi`, `VScrollAddrLo`, `IsSprite0CheckActive`, `GameSubmode`, Link's `ObjX` and
     /// `ObjY`), which the frame's NMI, status-bar split and sprite DMA hand to the PPU. What a frame leaves is the
@@ -129,17 +111,17 @@ pub struct Track {
 }
 
 impl Track {
-    /// The track after a frame that left `ram`.
+    /// The track after a frame that left `ram`: a room is shown settled when it is played or walked in or out of, a
+    /// cave or cellar when played in, a level's first room when its curtain opens on it.
     pub fn after(self, ram: &[u8; 0x800]) -> Track {
-        let mode = ram[ram::GAME_MODE];
-        let updating = ram[ram::IS_UPDATING_MODE] != 0;
+        let screen = Screen::read(ram);
         let here = (ram[ram::CUR_LEVEL], ram[ram::ROOM_ID]);
-        let settled = matches!(mode, 0x04 | 0x05 | 0x06 | 0x11 | 0x12)
-            || ((SUBROOM_MODES.contains(&mode) || mode == UNFURL_MODE) && updating);
+        let settled = matches!(screen, Screen::Room | Screen::Inside(_) | Screen::Curtain { laid_out: true, .. });
+        let scrolling = screen == Screen::Scroll;
         Track {
             shown: if settled { here } else { self.shown },
-            scroll_from: if mode == SCROLL_MODE && self.mode != SCROLL_MODE { here } else { self.scroll_from },
-            mode,
+            scroll_from: if scrolling && !self.scrolling { here } else { self.scroll_from },
+            scrolling,
             drawn_with: self.left,
             left: [
                 ram[ram::ODD_BASE_NAME_TABLE],
@@ -162,21 +144,20 @@ impl Track {
 /// and the scroll position (`OddBaseNameTableOverride` * 256 + `CurHScroll`) runs 0 -> 256 going right, 508 -> 256
 /// going left. A vertical scroll moves the play area's top row (`VScrollAddr`) one tile row at a time through the
 /// name tables stacked (table 0 rows 0-29, table 2 rows 30-59): from row 8 (the room left) to 30 going down, from
-/// 30 to 8 going up (the room entered). The stairs and the first frames into a cellar or cave still show the room
-/// before; a level's curtain shows nothing until it opens. Kept in replay indexes: a change bumps
-/// `visits::INDEX_VERSION`.
+/// 30 to 8 going up (the room entered). The stairs, and passing into or out of a cave or cellar until the place
+/// entered is laid out, still show the place before; a level's curtain shows nothing until it opens. Kept in replay
+/// indexes: a change bumps `visits::INDEX_VERSION`.
 pub fn play_area_origin(ram: &[u8; 0x800], track: &Track) -> Option<(i32, i32)> {
-    let mode = ram[ram::GAME_MODE];
+    let here = room_origin(ram[ram::CUR_LEVEL], ram[ram::ROOM_ID]);
+    match Screen::read(ram) {
+        Screen::NoRoom | Screen::Curtain { laid_out: false, .. } => return None,
+        Screen::Stairs | Screen::Passing { laid_out: false, .. } => {
+            return Some(room_origin(track.shown.0, track.shown.1));
+        }
+        Screen::Room | Screen::Inside(_) | Screen::Curtain { .. } | Screen::Passing { .. } => return Some(here),
+        Screen::Scroll => {}
+    }
     let updating = ram[ram::IS_UPDATING_MODE] != 0;
-    if !ROOM_MODES.contains(&mode) || (mode == UNFURL_MODE && !updating) {
-        return None;
-    }
-    if mode == STAIRS_MODE || (SUBROOM_MODES.contains(&mode) && !updating) {
-        return Some(room_origin(track.shown.0, track.shown.1));
-    }
-    if mode != SCROLL_MODE {
-        return Some(room_origin(ram[ram::CUR_LEVEL], ram[ram::ROOM_ID]));
-    }
     // The scroll's init (Link walking out through a dungeon's door, a whirlwind setting off) still shows the room
     // left; the split (`Scroll_WaitSprite0AndSplit`) moves the play area only while it is on and the scroll is past
     // its submode 0, as the frame before left them.

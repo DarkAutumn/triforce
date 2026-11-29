@@ -547,9 +547,9 @@ type RoomFrames = (u8, u8, usize);
 
 /// The replay at `path` exploded (`video_render::explode`): a canvas of `map` (`world`, `overworld`, `dungeons`) with
 /// every room the replay plays in there looping its own frames, the menuing left out, the room scrolls kept with
-/// `scrolls`, the caves with `caves`, the curtain's black with `curtains` (else see-through), the blank screens of
-/// going into or out of a cave or cellar with `blank_screens`; a room whose loop is shorter than `hold[0]` frames
-/// holds its last frame until it lasts `hold[1]`; its frame 0 is the first frame drawn at or after replay frame
+/// `scrolls`, the caves with `caves`, the curtain on a level with `curtains` (else its frames left out), the blank
+/// screens of going into or out of a cave or cellar with `blank_screens`; a room whose loop is shorter than `hold[0]`
+/// frames holds its last frame until it lasts `hold[1]`; its frame 0 is the first frame drawn at or after replay frame
 /// `start`. Returns the canvas and the rooms (level, room, frames).
 #[pyfunction]
 #[pyo3(signature = (path, scrolls=true, caves=true, curtains=true, blank_screens=false, start=0, map="world", hold=None))]

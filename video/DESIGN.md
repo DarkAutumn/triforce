@@ -213,22 +213,24 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   `dungeons`). Never the menuing (`menus` is refused); `scrolls` an option (a scroll's frames go to the room it
   scrolls into); a cave's or the stairs' frames to the room they are drawn over, `caves: false` leaving the caves
   out (game modes `$0B`, `$0C`, and the frames of leaving one, mode `$0A`, until its screen goes blank: the first
-  two still show the cave, the owner's "single frame in the cave"); the blank screens of going into or out of a cave or cellar (a play area of one
-  colour drawn in modes `$09`-`$0C`) always left out unless `blank-screens: true`; `curtains: false` makes the black
-  of the curtain on a level see-through: the frames drawn while the level loads (mode 2) and while the room opens
-  from the middle (mode 3), each outside the tile columns the curtain has drawn, read from RAM
-  (asm:Mode_UpdateCurtainEffect's `ObjX[$0C]`, `ObjX[$0D]` as the frame before left them: the picture of a frame is
-  drawn with those), never from the colours. `hold-short-rooms: {under: 5s, to: 5s}`: a room whose loop is shorter
-  than `under` holds its last frame until the loop lasts `to` (the owner: "The fast looping for short rooms is
-  distracting"); its first visit still lines up. `video_render::explode`: the replay played once, rendered (a whole
+  two still show the cave, the owner's "single frame in the cave"); the blank screens of going into or out of a
+  cave or cellar (a play area of one colour, passing into or out of one) always left out unless `blank-screens:
+  true`; `curtains: false` leaves out the curtain on a level: the frames drawn while the level loads (mode 2) and
+  while the room opens from the middle (mode 3), and the one after (the edges still black). (First it made the black
+  see-through, read from the curtain's columns in RAM; over the dimmed map that still played as a curtain, the room
+  wiped in from the middle: the owner, "There's still curtains opening coming out of a dungeon".) Which frames these
+  are is the zelda crate's
+  (`zelda::screen::Screen`: `Curtain`, `Passing`, `Inside`, ...); what is left out is the renderer's.
+  `hold-short-rooms: {under: 5s, to: 5s}`: a room whose loop is shorter than `under` holds its last frame until the
+  loop lasts `to` (the owner: "The fast looping for short rooms is distracting"); its first visit still lines up.
+  `video_render::explode`: the replay played once, rendered (a whole
   game about 45-60 s on the busy machine; 2.0.1.2's run: 206 rooms, 97,783 frames, 4.2 GB of play areas as colour
   indices), kept as `video/assets/explode/<replay SHA-1>/<key>.bin` and `.json` and read back in about a second; the
   key is what it keeps and a hash of the code that explodes (its source) and the ROM's program, so an edit to the
   code makes it again, and saving one deletes that replay's others of other code or the same options. One in memory
   a process, shared by a scene's maps and its rebuilds (the map and the hold are only how its canvas is cut). Each
-  room is a live render the camera skips when it is off screen, and an opaque one (but at its see-through frames):
-  what it covers whole is not drawn (the monsters walking under a room being played); frames render side by side
-  (about 20 ms a 1920 x 1080 frame).
+  room is a live render the camera skips when it is off screen, and an opaque one: what it covers whole is not drawn
+  (the monsters walking under a room being played); frames render side by side (about 20 ms a 1920 x 1080 frame).
 - **Music**: `music: {song: overworld, volume: 0.4, loop: true}` under the whole scene: one of the game's songs
   (`overworld`, `dungeon`, `level-9`, `title`, `ending`, `ganon`, `zelda`, `end-of-level`, `item`), captured once
   by the game's own sound driver alone (`zcore::tracks::capture`: the driver from zeroed RAM on its own 6502, no
@@ -493,3 +495,11 @@ Building and testing (directly, not through the job queue, until the owner says 
   2.0.1.2's run: going into a cave, out of one, into and out of a cellar, each blank in different submodes, so the
   rule is the mode and a single colour), and `hold-short-rooms` (the owner's "hold-ending { when: duration < 5s;
   min-time: 5s }", renamed); the introduction holds rooms under 5 s to 5 s.
+- **Nov 29, the screen's states in the zelda crate** (the owner: "whether we are in the middle of curtains, we are
+  in the middle of screen transitions, etc, should be in the zelda rust crate code"; the rules stay here):
+  `zelda::screen::Screen` reads from RAM what the play area shows (no room, a level's curtain and how far it has
+  opened, a room, a scroll, the stairs, inside a cave or cellar, passing into or out of one before or after the
+  place entered is laid out, from the modes' init jump tables); the overlay's placement, the index's flags and the
+  explosion's rules read it. Fixed with it: going into a cellar (and out of one), the cellar's first frames (the
+  room's last) were placed at the room above (the cellar); a cave's frames on the way out; and `curtains: false`
+  now leaves the curtain's frames out rather than making its black see-through. Replay indexes go to version 4.

@@ -3,9 +3,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use video_render::canvas::{Canvas, Content, Item, Live};
-use video_render::replays::{ReplayMode, ReplayRender, Skips, menuing};
+use video_render::replays::{ReplayMode, ReplayRender, Skips};
 use video_render::{visits, world};
 use zcore::Rom;
+use zelda::screen::menuing;
 
 const GOLDEN: &str = "../../../corpus/replays/golden-d3first-51-networks.tfreplay";
 

@@ -10,7 +10,7 @@
 //! comes round in the room's loop, not when the game came back).
 
 use crate::canvas::{Canvas, Content, Item, Live, LiveFrame};
-use crate::replays::{SCROLL_MODE, Track, menuing, play_area_origin};
+use crate::replays::{Track, play_area_origin};
 use crate::{Image, ROOM_H, ROOM_W, world};
 use anyhow::Context;
 use replay::{Player, Replay};
@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use zcore::Rom;
 use zcore::machine::PALETTE;
+use zelda::screen::{Screen, Underground, menuing};
 
 const SCREEN_W: usize = 256;
 const PLAY_TOP: usize = 64;
@@ -45,10 +46,10 @@ pub struct Keep {
     /// The caves (game modes `$0B`, `$0C`: asm:ModeBCave_Init, asm:ModeCShortcut_Init); without them a cave visit
     /// leaves nothing in its room's loop.
     pub caves: bool,
-    /// The black of the curtain on a level (mode 2's blank screen, mode 3's room opening from the middle); without it
-    /// what the curtain hides is see-through.
+    /// The curtain on a level (mode 2's blank screen, mode 3's room opening from the middle, the frame after it);
+    /// without it those frames are left out.
     pub curtains: bool,
-    /// The blank screens of going into or out of a cave or a cellar ([`blank_screen`]).
+    /// The blank screens of going into or out of a cave or a cellar (one colour all over, passing).
     pub blank_screens: bool,
 }
 
@@ -97,64 +98,15 @@ pub struct Hold {
 /// A replay exploded: every kept frame's picture, and the rooms they are drawn in.
 #[derive(Debug)]
 pub struct Exploded {
-    /// The kept frames' play areas, NES colour indices ([`CLEAR`] where see-through), one after another in the
-    /// replay's order.
+    /// The kept frames' play areas, NES colour indices, one after another in the replay's order.
     pictures: Vec<u8>,
     /// The replay frame of each kept frame.
     replay_frames: Vec<u32>,
-    /// The kept frames with see-through pixels, in order.
-    see_through: Vec<u32>,
     rooms: Vec<Room>,
 }
 
 /// The code that decides what an explosion keeps: a kept explosion made by other code is not read back.
 const SOURCES: [&str; 2] = [include_str!("explode.rs"), include_str!("replays.rs")];
-
-/// A see-through pixel of a kept picture (NES colour indices are below 64).
-const CLEAR: u8 = 0xFF;
-/// `GameMode` (asm:GameMode).
-const GAME_MODE: usize = 0x12;
-/// The curtain's two columns, `ObjX[$0C]` and `ObjX[$0D]` (asm:Mode_UpdateCurtainEffect): each a play area tile
-/// column + 1, the first moving left from `$10`, the second right from `$11`, a pair each step.
-const CURTAIN_LEFT: usize = 0x7C;
-const CURTAIN_RIGHT: usize = 0x7D;
-const CAVE_MODES: [u8; 2] = [0x0B, 0x0C];
-
-/// The play area's columns a frame drawn with `mode` and the curtain's columns `left`, `right` (what the frame before
-/// left in RAM) shows of the room, when the curtain is in front of it: mode 2 (the level loading) shows none; mode 3
-/// (asm:Mode3Unfurl_Update) the tile columns the curtain has drawn, `left + 1` to `right - 1` counted from 1 (the
-/// columns stepped in a frame's update reach the picture the frame after: measured on 2.0.1.2's run). Else None.
-fn curtain(mode: u8, left: u8, right: u8) -> Option<(usize, usize)> {
-    match mode {
-        2 => Some((0, 0)),
-        3 => {
-            let (x0, x1) = (usize::from(left) * 8, (usize::from(right).saturating_sub(1) * 8).min(SCREEN_W));
-            Some(if x1 > x0 { (x0, x1) } else { (0, 0) })
-        }
-        _ => None,
-    }
-}
-
-/// The game modes in which a cave or a cellar is gone into or left: the screen goes blank while the next one is laid
-/// out (asm:ModeBCave_Init, asm:ModeCShortcut_Init, asm:Mode9Cellar_Init, asm:ModeALeaveCellar_Init).
-const BLANKING_MODES: [u8; 4] = [0x09, 0x0A, 0x0B, 0x0C];
-
-/// Whether a play area drawn in game `mode` is one of those blank screens: drawn in one of [`BLANKING_MODES`] and of
-/// one colour all over (on 2.0.1.2's run: going into a cave its submodes 1-6, out of one 1-7, out of a cellar 4-9,
-/// into one from 3; no submode rule fits all four, and play in a room never draws a single colour).
-fn blank_screen(mode: u8, play: &[u8]) -> bool {
-    BLANKING_MODES.contains(&mode) && play.iter().all(|&p| p == play[0])
-}
-
-/// Leaving a cave or a cellar (asm:ModeALeaveCellar_Init).
-const LEAVE_MODE: u8 = 0x0A;
-
-/// Whether a frame drawn in game `mode` (`blank`: [`blank_screen`]) shows a cave, the frame before having shown one
-/// or not (`was`): every frame of the cave modes, and the frames of leaving one before its screen goes blank (on
-/// 2.0.1.2's run the first two still show the cave; leaving a cellar is the same mode, but never from a cave).
-fn cave_after(was: bool, mode: u8, blank: bool) -> bool {
-    CAVE_MODES.contains(&mode) || (mode == LEAVE_MODE && was && !blank)
-}
 
 /// How far the explosion being made has got: replay frames played << 32 | frames.
 static PROGRESS: AtomicU64 = AtomicU64::new(0);
@@ -185,47 +137,39 @@ impl Exploded {
         let mut track = Track::default();
         let mut pictures = Vec::with_capacity(frames as usize * PLAY);
         let mut replay_frames = Vec::new();
-        let mut see_through = Vec::new();
         // Each kept frame's room cell, picture place and the room the overlay shows; scroll frames wait for the room
         // they scroll into.
         let mut placed: Vec<Placed> = Vec::new();
         let mut scrolling: Vec<usize> = Vec::new();
-        // The game mode and the curtain's columns the frame before left in RAM: what a frame is drawn with.
-        let mut before = (0u8, 0u8, 0u8);
-        // Whether the frame shows a cave: from the first frame drawn in a cave mode to the blank screen of leaving it.
-        let mut in_cave = false;
+        // What the frame before showed: a frame is drawn with the curtain the frame before left.
+        let mut before = Screen::NoRoom;
         while player.step(true)? {
             let f = player.frame() - 1;
             if f % 1024 == 0 {
                 PROGRESS.store(u64::from(f) << 32 | u64::from(frames), Ordering::Relaxed);
             }
             let ram = player.nes().ram();
-            let now = (ram[GAME_MODE], ram[CURTAIN_LEFT], ram[CURTAIN_RIGHT]);
-            let (mode, left, right) = std::mem::replace(&mut before, now);
+            let screen = Screen::read(ram);
+            let drawn_with = std::mem::replace(&mut before, screen);
             track = track.after(ram);
-            let scroll = ram[GAME_MODE] == SCROLL_MODE;
-            if menuing(ram) || (scroll && !keep.scrolls) {
+            let scroll = screen == Screen::Scroll;
+            let curtain = matches!(drawn_with, Screen::Curtain { .. });
+            if menuing(ram)
+                || (scroll && !keep.scrolls)
+                || (!keep.caves && screen.shows(Underground::Cave))
+                || (!keep.curtains && curtain)
+            {
                 continue;
             }
             let Some(origin) = play_area_origin(ram, &track) else { continue };
             let pixels = player.nes().pixels().context("the frame was not rendered")?;
             let play = &pixels[PLAY_TOP * SCREEN_W..(PLAY_TOP + PLAY_H) * SCREEN_W];
-            let blank = blank_screen(mode, play);
-            in_cave = cave_after(in_cave, mode, blank);
-            if (!keep.caves && in_cave) || (!keep.blank_screens && blank) {
+            // Passing into or out of a cave or cellar, the screen is blank while the next place is laid out.
+            let blank = matches!(screen, Screen::Passing { .. }) && play.iter().all(|&p| p == play[0]);
+            if !keep.blank_screens && blank {
                 continue;
             }
-            let at = pictures.len();
             pictures.extend_from_slice(play);
-            if let Some((x0, x1)) = curtain(mode, left, right).filter(|_| !keep.curtains) {
-                for row in pictures[at..].as_chunks_mut::<SCREEN_W>().0 {
-                    row[..x0].fill(CLEAR);
-                    row[x1.max(x0)..].fill(CLEAR);
-                }
-                if (x0, x1) != (0, SCREEN_W) {
-                    see_through.push(replay_frames.len() as u32);
-                }
-            }
             replay_frames.push(f);
             let here = cell(origin.0, origin.1);
             if scroll {
@@ -256,7 +200,7 @@ impl Exploded {
             room.frames.push((i as u32, (origin.0 - room.origin.0) as i16, (origin.1 - room.origin.1) as i16));
         }
         pictures.shrink_to_fit();
-        Ok(Exploded { pictures, replay_frames, see_through, rooms })
+        Ok(Exploded { pictures, replay_frames, rooms })
     }
 
     /// Kept frame `k`'s play area.
@@ -279,7 +223,7 @@ impl Exploded {
             .map(|r| json!({"level": r.level, "room": r.room, "origin": [r.origin.0, r.origin.1], "frames": r.frames}))
             .collect();
         let json = json!({"code": code, "keep": keep, "frames": self.frames(), "replay_frames": self.replay_frames,
-                          "see_through": self.see_through, "rooms": rooms});
+                          "rooms": rooms});
         let dir = base.parent().context("a folder")?;
         std::fs::create_dir_all(dir)?;
         for (ext, bytes) in [("bin", self.pictures.as_slice()), ("json", json.to_string().as_bytes())] {
@@ -307,10 +251,8 @@ impl Exploded {
     fn load(base: &Path) -> Option<Exploded> {
         let json: serde_json::Value = serde_json::from_slice(&std::fs::read(base.with_extension("json")).ok()?).ok()?;
         let replay_frames: Vec<u32> = serde_json::from_value(json["replay_frames"].clone()).ok()?;
-        let see_through: Vec<u32> = serde_json::from_value(json["see_through"].clone()).ok()?;
         let pictures = std::fs::read(base.with_extension("bin")).ok()?;
-        let frames = replay_frames.len();
-        if pictures.len() != frames * PLAY || see_through.iter().any(|&k| k as usize >= frames) {
+        if pictures.len() != replay_frames.len() * PLAY {
             return None;
         }
         let mut rooms = Vec::new();
@@ -322,7 +264,7 @@ impl Exploded {
             }
             rooms.push(Room { level: r["level"].as_u64()? as u8, room: r["room"].as_u64()? as u8, origin, frames });
         }
-        Some(Exploded { pictures, replay_frames, see_through, rooms })
+        Some(Exploded { pictures, replay_frames, rooms })
     }
 
     /// The first kept frame at or after replay frame `frame` (the end when there is none).
@@ -399,12 +341,8 @@ impl Live for RoomLoop {
         let indices = self.exploded.picture(kept as usize);
         let mut image = Image::new(SCREEN_W as u32, PLAY_H as u32);
         for (out, &index) in image.rgba.as_chunks_mut::<4>().0.iter_mut().zip(indices.iter()) {
-            *out = if index == CLEAR {
-                [0; 4]
-            } else {
-                let [r, g, b] = PALETTE[usize::from(index & 0x3F)];
-                [r, g, b, 255]
-            };
+            let [r, g, b] = PALETTE[usize::from(index & 0x3F)];
+            *out = [r, g, b, 255];
         }
         Ok(Some(LiveFrame { image: Arc::new(image), x: x + i32::from(dx), y: y + i32::from(dy) }))
     }
@@ -419,9 +357,9 @@ impl Live for RoomLoop {
         false
     }
 
-    /// A play area is the game's picture, every pixel drawn, but where a curtain left out made it see-through.
-    fn opaque(&self, t: u64) -> bool {
-        self.exploded.see_through.binary_search(&self.frame(t).0).is_err()
+    /// A play area is the game's picture: every pixel drawn.
+    fn opaque(&self, _t: u64) -> bool {
+        true
     }
 }
 
@@ -493,12 +431,8 @@ mod tests {
             };
             rooms[r].frames.push((k, 0, 0));
         }
-        let mut pictures: Vec<u8> = (0..30u8).flat_map(|k| [k; PLAY]).collect();
-        // Kept frame 14 (in B) half behind a curtain: its left half see-through.
-        for row in pictures[14 * PLAY..15 * PLAY].as_chunks_mut::<SCREEN_W>().0 {
-            row[..128].fill(CLEAR);
-        }
-        Arc::new(Exploded { pictures, replay_frames: (100..130).collect(), see_through: vec![14], rooms })
+        let pictures: Vec<u8> = (0..30u8).flat_map(|k| [k; PLAY]).collect();
+        Arc::new(Exploded { pictures, replay_frames: (100..130).collect(), rooms })
     }
 
     /// Room `room` on the world's map, looping its own frames.
@@ -540,10 +474,6 @@ mod tests {
         assert_eq!(b.place(13).unwrap(), Some((256, 0, 256, 176)));
         assert!(!b.in_order());
         assert!(b.opaque(13));
-        // Behind the curtain: see-through, and the room hides nothing then.
-        let frame = b.at(14).unwrap().unwrap();
-        assert_eq!((frame.image.pixel(5, 5), frame.image.pixel(200, 5)[3]), ([0; 4], 255));
-        assert!(!b.opaque(14));
     }
 
     /// A short room holds its last frame to the length asked for; its first visit still lines up.
@@ -570,43 +500,6 @@ mod tests {
         assert_eq!(c.place(25).unwrap(), Some((768, 176, 256, 176)));
     }
 
-    /// Going into a cave, playing in it and leaving it, as on 2.0.1.2's run (the mode each frame is drawn with).
-    #[test]
-    fn a_cave_lasts_until_the_blank_screen_of_leaving_it() {
-        let frames = [
-            (0x10, false),
-            (0x0B, false),
-            (0x0B, true),
-            (0x0B, false),
-            (0x0A, false),
-            (0x0A, false),
-            (0x0A, true),
-            (0x0A, true),
-            (0x0A, false),
-            (0x04, false),
-        ];
-        let mut was = false;
-        let shown: Vec<bool> = frames
-            .iter()
-            .map(|&(mode, blank)| {
-                was = cave_after(was, mode, blank);
-                was
-            })
-            .collect();
-        assert_eq!(shown, [false, true, true, true, true, true, false, false, false, false]);
-        assert!(!cave_after(false, 0x0A, false), "leaving a cellar is no cave");
-    }
-
-    #[test]
-    fn only_a_single_colour_in_a_cave_or_cellar_change_is_a_blank_screen() {
-        let blank = [0x0Fu8; PLAY];
-        let mut drawn = blank;
-        drawn[PLAY / 2] = 0x30;
-        assert!(blank_screen(0x0B, &blank) && blank_screen(0x0A, &blank) && blank_screen(0x09, &blank));
-        assert!(!blank_screen(0x0B, &drawn), "a cave being drawn");
-        assert!(!blank_screen(0x05, &blank), "play is never taken for one");
-    }
-
     #[test]
     fn an_explosion_reads_back_as_it_was_kept_and_replaces_stale_ones() {
         let e = exploded();
@@ -626,23 +519,9 @@ mod tests {
         let base = at("key");
         let back = Exploded::load(&base).unwrap();
         assert!(back.pictures == e.pictures && back.replay_frames == e.replay_frames);
-        assert_eq!(back.see_through, e.see_through);
         assert_eq!(back.rooms(), e.rooms());
         assert_eq!(back.rooms[2].frames, e.rooms[2].frames);
         std::fs::write(base.with_extension("bin"), [0u8; 10]).unwrap();
         assert!(Exploded::load(&base).is_none(), "a cut file is not read back");
-    }
-
-    /// What the curtain leaves of the room, as measured on 2.0.1.2's run (a frame is drawn with what the frame before
-    /// left in RAM).
-    #[test]
-    fn the_curtain_shows_the_columns_it_has_drawn() {
-        assert_eq!(curtain(2, 0, 0), Some((0, 0)), "loading: nothing yet");
-        assert_eq!(curtain(3, 0, 0), Some((0, 0)), "before the columns are set");
-        assert_eq!(curtain(3, 0x10, 0x11), Some((0, 0)), "the first pair is not drawn yet");
-        assert_eq!(curtain(3, 0x0F, 0x12), Some((120, 136)), "tile columns 15 and 16");
-        assert_eq!(curtain(3, 0x01, 0x20), Some((8, 248)), "the last frame: the edge columns still black");
-        assert_eq!(curtain(4, 0x00, 0x21), None);
-        assert_eq!(curtain(5, 0x0F, 0x12), None);
     }
 }
