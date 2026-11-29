@@ -1077,28 +1077,24 @@ def teacher_checkpoint(run: str) -> Path:
 
 def check_teacher_health(args, groups: dict, route: str) -> dict:
     """Every ``--teacher`` and ``--with`` run's health for its group's families (``lab.health.check_teachers``,
-    before any checkpoint run is made): a checkpoint taken after a collapse is refused (BatchError) unless
-    ``--allow-unhealthy-teacher GROUP`` names its group (``judge checkpoints`` does for the checkpoints it measures);
-    the records go into the batch's plan (``teacher_health``)."""
+    before any checkpoint run is made; a line each): a ``--teacher`` checkpoint taken after a collapse is refused
+    (BatchError) unless ``--allow-unhealthy-teacher GROUP`` names its group (``judge checkpoints`` does for the
+    checkpoints it measures); a ``--with`` run is only reported (it is played beside the judged teacher, not judged).
+    The records go into the batch's plan (``teacher_health``)."""
     from .lab import health  # pylint: disable=import-outside-toplevel
-    runs = dict(item.partition('=')[::2] for item in args.teacher + args.with_)
-    families = {group: [name for family in groups[group] for name in (family, f'{family}@{route}')] for group in runs}
+    judged = dict(item.partition('=')[::2] for item in args.teacher)
+    beside = dict(item.partition('=')[::2] for item in args.with_)
+    families = {group: [name for family in groups[group] for name in (family, f'{family}@{route}')]
+                for group in [*judged, *beside]}
     try:
-        health.check_allowed(args.allow_unhealthy_teacher, runs)
-        records = health.check_teachers({group: str(teacher_checkpoint(run)) for group, run in runs.items()},
+        health.check_allowed(args.allow_unhealthy_teacher, judged)
+        records = health.check_teachers({group: str(teacher_checkpoint(run)) for group, run in judged.items()},
                                         args.allow_unhealthy_teacher, 'eval-batch --teacher', families)
+        records.update(health.check_teachers({group: str(teacher_checkpoint(run)) for group, run in beside.items()},
+                                             (), 'eval-batch --with', families, refuse_flagged=False))
     except health.Unhealthy as error:
         raise BatchError(str(error)) from None
     return records
-
-
-def teacher_health_text(record: dict) -> str:
-    """A teacher's health in one phrase: ``healthy (it720 of gen1-ganon/s1r)``, ``flagged (allowed): ...``."""
-    where = f"it{record['iteration']} of {record['run']}" if record.get('iteration') is not None else record['run']
-    text = f"{record['state']}{' (allowed)' if record.get('allowed') else ''} ({where}"
-    if record.get('last_healthy') is not None and record['state'] != 'healthy':
-        text += f"; last healthy it{record['last_healthy']}"
-    return text + ')' + (f": {record['flags'][0]}" if record.get('flags') else '')
 
 
 def _pending(args) -> bool:
@@ -1112,8 +1108,6 @@ def print_plan(args, entries: list[Entry], tell: Callable[[str], None] = print):
     from . import judge, store  # pylint: disable=import-outside-toplevel
     tell(f"# {args.name}: {', '.join(args.teacher)} on {args.teacher_route}, {args.runs} runs a chain\n")
     tell('\n'.join(judge.plan_text(args.judged)) + '\n')
-    for group, record in args.teacher_health.items():
-        tell(f"teacher {group}: {teacher_health_text(record)}")
     for record in args.checkpoints:
         tell(checkpoint_text(record))
     tell(f"team: {args.team}")
@@ -1181,8 +1175,6 @@ def main(argv=None) -> int:
         if args.plan:
             print_plan(args, build_entries(args))
             return 0
-        for group, record in args.teacher_health.items():
-            print(f"teacher {group}: {teacher_health_text(record)}", flush=True)
         for record in args.checkpoints:
             print(checkpoint_text(record), flush=True)
         if not _pending(args):      # pending only in the queue's dry call, which ends in announce

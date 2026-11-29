@@ -624,12 +624,12 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   success rate, but wasted movement may need to be a secondary metric we check when accepting which iteration to use
   for a teacher."; round40.md §7d: two gen1 teachers shipped after a late collapse). **Built** (TeacherCheck58,
   Nov 28; docs/lab.md "A teacher's health"; decisions 2026-11-28 "A teacher's checkpoint is judged on its health"):
-  training logs the aimless frames by start room beside success and the linger tail; `python -m
-  triforce.lab.health RUN` judges every saved checkpoint against the run's best (success, linger tail, aimless
-  frames) and names the last healthy one; `lab.train` writes `health.json` when a run ends, and every teacher
-  consumer (the teacher term, the rehearsal, `lab.record`, stage 2's recording and imitation, `eval-batch
-  --teacher`) refuses a flagged checkpoint without `--allow-unhealthy-teacher`, recorded in its manifest. On gen1 it
-  flags exactly the Aquamentus and Ganon finals and passes their it675 / it720 and the other twelve.
+  training logs per start room the shares of long tails, long post-kill times and long aimless walks beside success;
+  `python -m triforce.lab.health RUN` judges every saved checkpoint against each room's best so far and names the
+  last healthy one; `lab.train` writes `health.json` when a run ends, and every teacher consumer (the teacher term,
+  the rehearsal, `lab.record`, stage 2's recording and imitation, `r40_hit_data`, `eval-batch --teacher`) refuses a
+  flagged checkpoint without `--allow-unhealthy-teacher` and records its health. On gen1 it flags exactly the
+  Aquamentus and Ganon finals and passes their it675 / it720 and the other twelve.
 - **Bombs: no priming, for 2.0.2.0** (the owner, Nov 28): "I want to stop editing memory to 'prime' bombs." Today a
   wall that needs a bomb Link doesn't have gets one written into the bag up front (`zelda::cheats`, `wall_grant`),
   and taken back if unused (seed 817's 9x17 and 9x20: a bomb for about a second, never used). Instead: write nothing

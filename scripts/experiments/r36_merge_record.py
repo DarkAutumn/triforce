@@ -23,7 +23,8 @@ named: each key's network of the team in use on ``--state-route`` (``registry.po
 ``late.<route>`` over its ``promoted``), as round 38 recorded. A teacher (and a ``--student``) that reads a block whose
 observation switch is off in the task it records on is refused (``lab.recipe.network_reads``: it would read zeros), and
 so is a teacher whose checkpoint its health check flags (``lab.health.check_teachers``: taken after a collapse in one
-of the key's rooms) unless ``--allow-unhealthy-teacher KEY`` names it (``meta.json`` records it).
+of the key's rooms), or that has no training metrics to judge, unless ``--allow-unhealthy-teacher KEY`` names it
+(``meta.json`` records it; a line a teacher is printed, ``--dry-run`` too).
 
 Per key and source the key's teacher acting on ``--parallel`` envs (``lab.collect.MultiCollector``, ``--actor
 teacher``; with ``--student CKPT`` the student acts and the teacher labels its decisions: a correction round), every
@@ -289,7 +290,7 @@ def main(argv=None):
     try:
         check_allowed(args.allow_unhealthy_teacher, keys)
         teacher_health = check_teachers({key: str(path) for key, path in teacher_files.items()},
-                                        args.allow_unhealthy_teacher, 'r36_merge_record')
+                                        args.allow_unhealthy_teacher, 'r36_merge_record', refuse_unjudged=True)
     except Unhealthy as error:
         raise SystemExit(str(error)) from None
     plan = []

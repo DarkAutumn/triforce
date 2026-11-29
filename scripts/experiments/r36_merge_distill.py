@@ -22,9 +22,10 @@ defaults are round 38's first pass (20 epochs, lr 1e-3, value weight 0.02); from
 or a store run ``NAME/RUN``: a second pass, or a correction round's imitation) its second (5 epochs, lr 3e-4); each
 is an option. A student that reads a block whose observation switch was off in a source it trains on is refused
 (``lab.recipe.network_reads``: it would learn from zeros), and so are rows of a teacher whose checkpoint its health
-check flags (``lab.health.check_cache``: each source's recorded teacher judged for its key, taken after a collapse in
-one of its rooms) unless ``--allow-unhealthy-teacher KEY`` names the key (``distill.json`` ``teacher_health`` and the
-store run's data record it). Held out: the last env of every rollout (each env's
+check flags (``lab.health.check_cache``: each source's recorded run and iteration judged for its key, taken after a
+collapse in one of its rooms), or cannot judge (no training metrics, no teacher recorded), unless
+``--allow-unhealthy-teacher KEY`` names the key (``distill.json`` ``teacher_health`` and the store run's data record
+it). Held out: the last env of every rollout (each env's
 episodes are its own, so the held-out rows are whole episodes, a tenth with 10 envs; round 38's env 9). Reported per
 key on the held-out rows (``distill.json`` in the run): KL, top-1 agreement of the joint action and of each head where
 it has a choice (kind; direction and duration given the teacher's kind), the value's squared error and, per
@@ -359,7 +360,7 @@ def train(args):
     try:
         check_allowed(args.allow_unhealthy_teacher, data.meta['keys'])
         teacher_health = check_cache(args.cache, None, args.allow_unhealthy_teacher, 'r36_merge_distill train',
-                                     args.sources)
+                                     args.sources, refuse_unjudged=True)
     except Unhealthy as error:
         raise SystemExit(str(error)) from None
     network.to(device).train()

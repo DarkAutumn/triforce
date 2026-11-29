@@ -65,9 +65,10 @@ def test_a_two_family_run_with_teachers_trains_links_and_loads_once(tmp_path, lo
     common = ['--families', f'ow-start={start_task()}', f'ow-start@d3first={start_task()}', '--parallel', '2',
               '--steps-per-update', '64', ANY_ROUTE,
               '--device', 'cpu', '--models-dir', str(tmp_path), '--seed', '3', '--save-every', '1']
+    # The test's teachers have no training metrics: unjudged, refused without the override (lab.health).
     run = train.main(['--name', 'set', '--run-id', 'r1', '--iterations', '2', '--teacher-coeff', '1.0',
                       '--teacher-fade', '1', '--arch', 'wide', '--arch-config', '{"hidden_dim": 32, "depth": 1}',
-                      *common])
+                      '--allow-unhealthy-teacher', 'ow-start', 'ow-start@d3first', *common])
     assert run == tmp_path / 'set' / 'r1'
     lines = [json.loads(line) for line in (run / 'metrics.jsonl').read_text().splitlines()]
     assert len(lines) == 2
@@ -167,7 +168,8 @@ def test_imitation_alone_with_the_teachers_acting_and_the_recorder(tmp_path, log
     run = train.main(['--name', 'imit', '--run-id', 'r2', '--families', f'ow-start={start_task()}', '--parallel', '2',
                       ANY_ROUTE,
                       '--steps-per-update', '64', '--device', 'cpu', '--models-dir', str(tmp_path), '--seed', '4',
-                      '--iterations', '2', '--mode', 'imitate', '--actor', 'teacher', '--epochs', '2'])
+                      '--iterations', '2', '--mode', 'imitate', '--actor', 'teacher', '--epochs', '2',
+                      '--allow-unhealthy-teacher', 'ow-start'])
     lines = (run / 'metrics.jsonl').read_text().splitlines()
     assert len(lines) == 2 and 'charts/teacher_agreement' in lines[-1]
     assert nets.arch_of(registry.load_checkpoint(run)['model_config']) == nets.ZELDA
@@ -212,7 +214,7 @@ def test_teacher_weights_need_targets_and_rehearsal(tmp_path):
                       '--iterations', '2', '--teacher-coeff', '1.0',
                       '--teacher-weight', 'ow-start@d3first=0', '--sampling', 'need', '--need-target', '0.5',
                       '--need-target-for', 'ow-start@d3first=0.99', '--rehearse', str(tmp_path / 'cache'),
-                      '--rehearse-rows', '20'])
+                      '--rehearse-rows', '20', '--allow-unhealthy-teacher', 'ow-start'])
     metrics = json.loads((run / 'metrics.jsonl').read_text().splitlines()[-1])
     metrics = metrics.get('metrics', metrics)
     assert metrics['losses/teacher_kl'] == 0.0           # its only family has no teacher term

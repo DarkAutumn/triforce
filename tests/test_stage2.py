@@ -114,9 +114,12 @@ def _recording(out: Path, key: str, shards: int, envs: int, obs_on: bool, seed: 
 
 
 def _args(cache: Path, **over) -> argparse.Namespace:
+    # The recordings' teachers are no trained runs (no metrics): unjudged, which stage 2 refuses without the override
+    # (lab.health.check_cache), so every key of the cache is allowed unless a test says otherwise.
+    keys = json.loads((cache / 'cache.json').read_text())['keys'] if (cache / 'cache.json').is_file() else []
     values = dict(cache=str(cache), name='stage', run_id='s1', arch='hitnet', arch_config=json.dumps(SMALL),
                   init=None, epochs=None, batch=256, lr=None, value_coeff=0.02, aux=['hit=hit:1.0'], fraction=1.0,
-                  sources=None, val_data=None, val_shards=4, seed=0, device='cpu', allow_unhealthy_teacher=[])
+                  sources=None, val_data=None, val_shards=4, seed=0, device='cpu', allow_unhealthy_teacher=keys)
     values.update(over)
     return argparse.Namespace(**values)
 

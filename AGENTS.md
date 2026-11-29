@@ -69,9 +69,10 @@ there).
   network since) and `gen1-ganon/s1r` (9x42 in its last 12 iterations; healthy: `gen1-ganon/s1r-it720`; 2.0.1.2 freed
   Ganon from it). Since TeacherCheck58 the check is automatic (docs/lab.md "A teacher's health"): `lab.train` writes
   `health.json` into every run it finishes, `python -m triforce.lab.health RUN` prints each checkpoint's verdict (each
-  room's success, linger tail and aimless frames against the run's best) and the last healthy checkpoint, and every
-  teacher consumer refuses a flagged checkpoint unless `--allow-unhealthy-teacher` names it. Ship the last healthy
-  checkpoint (`FAMILY/RUN@itN`), never override to ship a flagged one.
+  room's success and long tails, after-kill times and aimless frames against its best so far) and the last healthy
+  checkpoint, and every teacher consumer refuses a flagged checkpoint unless `--allow-unhealthy-teacher` names it.
+  Ship the last healthy checkpoint (its file, `<run>/checkpoints/itNNNNNN/ckpt.pt`; `eval-batch`: `FAMILY/RUN@itN`),
+  never override to ship a flagged one.
 - **Pitfall found Nov 28: rehearsal undoes freed keys** (Aqua57). `lab.train`'s default rehearses every key outside
   `--families` toward the cache's stored teacher labels at ×3, so a narrow PPO arm pulls keys that an earlier arm
   freed and improved past their teachers back to them (and to a collapsed teacher's labels): the Aquamentus arm a1

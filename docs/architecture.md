@@ -1196,9 +1196,10 @@ and nullable boss-kill / heart-container-pickup action/frame timestamps.
 Terminal env `info['linger']` and `RoomRecord.linger` carry the summary. Training `linger/{max,tail}_{steps,frames}`
 are means over completed room-entry episodes; `linger/worst_{steps,frames}` are maxima across the iteration's
 envs. `curriculum/linger/*` is separate; `linger/room/<room>/*` groups by episode entry room, and since round 41 adds
-where a boss died `kill_episodes`, `after_kill_frames` (the kill to the episode's end) and `kill_to_item_frames` (to
-the heart container), beside `aimless/room/<room>/frames` (the episode's `zelda::aimless` frames; docs/lab.md "A
-teacher's health" judges them). These metrics reach
+`episodes` and `long_tail_episodes` (a tail above 10 s), where a boss died `kill_episodes`, `after_kill_frames` (the
+kill to the episode's end), `long_after_kill_episodes` (above 10 s) and `kill_to_item_frames` (to the heart
+container), beside `aimless/room/<room>/{frames,episodes,long_episodes}` (the episode's `zelda::aimless` frames,
+above 5 s; docs/lab.md "A teacher's health" tests the long shares as rates). These metrics reach
 progress events and the GUI. Eval records retain raw summaries and report `linger_{max,tail}_{steps,frames}` means
 and `linger_worst_{steps,frames}` maxima overall, per room and per start state. Older absent measurements remain
 absent, not zero. Multi-room env episodes reset their tail on each exit and retain the episode's worst gap;

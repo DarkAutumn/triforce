@@ -4309,15 +4309,20 @@ models? I.e. not just success rate, but wasted movement may need to be a seconda
 which iteration to use for a teacher." Two of 2.0.1.0's fourteen teachers had shipped a final checkpoint taken after a
 late collapse that success hid (round40.md §7d: `gen1-boss-aquamentus/s1r`'s 1x35, `gen1-ganon/s1r`'s 9x42).
 
-- **Built for 2.0.2.0** (TeacherCheck58; docs/lab.md "A teacher's health"): training logs, per start room, success,
-  the linger tail and the aimless frames an episode (`zelda::aimless`, the chains' definition); `python -m
-  triforce.lab.health RUN` judges each saved checkpoint's window (the last 100 episodes of a room, at most 30
-  iterations) against the run's best after its first 30% (success: Wilson bounds at z 2.5 and 0.05; the tail and the
-  aimless frames: 3 × the best quarter's level + 5 s) and names the last healthy checkpoint.
+- **Built for 2.0.2.0** (TeacherCheck58; docs/lab.md "A teacher's health"; fixed after FableHealth's review): training
+  logs, per start room, success and the shares of long episodes (the linger tail, a boss's kill to the episode's end,
+  the aimless frames an episode by `zelda::aimless`, the chains' definition); `python -m triforce.lab.health RUN`
+  judges each saved checkpoint's window (the last 100 episodes of a room, at most 30 iterations, widened to 100 for a
+  sparse room, else listed as not judged) against the room's best so far after the run's first 30% (the rates by
+  Wilson bounds at z 2.5, 0.15 past the level; gen1's means at 4 × their median + 10 s) and names the last healthy
+  checkpoint. Judged at every iteration, the 12 healthy gen1 teachers are flagged only in real dips (0-0.2% of the
+  late iterations for nine of them; others 11%, gohma 8%, rooms 7%: a room's success fell to 0-50% and recovered).
 - **Automatic**: `lab.train` writes the verdict into every run it finishes (`health.json`, before the store seals
-  it); the teacher term, the rehearsal of a cache, `lab.record`, stage 2's recording and imitation and `eval-batch
-  --teacher` refuse a flagged checkpoint unless `--allow-unhealthy-teacher` names it, and record every teacher's
-  health in their manifests.
+  it); the teacher term, the rehearsal of a cache, `lab.record`, stage 2's recording and imitation, `r40_hit_data` and
+  `eval-batch --teacher` refuse a flagged checkpoint unless `--allow-unhealthy-teacher` names it (the teacher term,
+  the rehearsal and stage 2 an unjudged one too: no training metrics), print a line a teacher and record every
+  teacher's health beside their manifests.
 - **Aimless frames are one of three measures, not the only one**: they caught Aquamentus (the room is calm after the
   kill) but not Ganon (never calm while he lives: 0 frames), whose collapse the tail and success caught. On gen1 the
-  judge flags exactly the two collapsed finals, passes their it675 / it720 and the other twelve shipped teachers.
+  judge flags exactly the two collapsed finals (Aquamentus from it684, Ganon from it727), passes their it675 / it720
+  and the other twelve shipped teachers.

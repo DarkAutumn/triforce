@@ -704,7 +704,8 @@ def checkpoints_health(plan: CheckpointsPlan) -> Optional[dict]:
     from .lab import health  # pylint: disable=import-outside-toplevel
     its = sorted({piece.iteration for piece in plan.pieces})
     judged = health.read_health(plan.parent.path)
-    if judged is None or any(it not in judged['checkpoints'] for it in its):
+    if judged is None or judged.get('settings') != health.settings() \
+            or any(it not in judged['checkpoints'] for it in its):
         try:
             judged = health.judge_run(plan.parent.path, extra=its)
         except (OSError, ValueError, KeyError):

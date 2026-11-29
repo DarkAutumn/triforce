@@ -6,41 +6,43 @@ a collapse in some room, from its training's ``metrics.jsonl`` alone.
 RUN is a run dir, a store run ``FAMILY/RUN`` or a ``ckpt.pt``.  Two of the fourteen gen1 teachers shipped a final
 checkpoint taken after such a collapse, and success alone hid it (round40.md §7d): ``gen1-boss-aquamentus/s1r``
 (1x35 from iteration 678 of 733: Link wanders ~10 s after the kill) and ``gen1-ganon/s1r`` (9x42 in its last 12
-iterations).  ``lab.train`` judges every run it trains when the training ends (``health.json`` in the run), and
-every consumer of a teacher refuses a flagged checkpoint without an override recorded in its manifest
-(``check_teachers``: ``lab.train``'s teacher term, ``lab.record``, stage 2's recording; ``check_cache``: the
-rehearsal of a cache and stage 2's imitation, by each source's recorded teacher; ``eval-batch --teacher``).  A teacher
-used for some keys is judged on those keys' families alone (a group run's other families do not count).
+iterations).  ``lab.train`` judges every run it trains when the training ends (``health.json`` in the run), and the
+consumers of a teacher judge the checkpoint they would use, print a line a teacher and refuse a flagged one without
+``--allow-unhealthy-teacher`` (``check_teachers``: ``lab.train``'s teacher term, ``lab.record``, stage 2's recording,
+``r40_hit_data``; ``check_cache``: the rehearsal of a cache and stage 2's imitation, each source's recorded run and
+iteration; ``eval-batch --teacher``); the teacher term, the rehearsal and stage 2 refuse an unjudged one too.  A
+teacher used for some keys is judged on those keys' families alone (a group run's other families do not count).
 
-**Subjects.** Every (family, start room) of the training's per-room metrics (``triforce.metrics``): its room-entry
-episodes and success (``room/<room>/<entry>/...``, the entries summed), the linger tail (``linger/room/<room>/
-tail_frames``: frames since the last progress at the episode's end), where a boss died the time from the kill to the
-episode's end (``linger/room/<room>/after_kill_frames``: the room's item and the exit; round 41, not in gen1's
-metrics, so judged by the tail's rule uncalibrated) and the aimless frames an episode (``aimless/room/<room>/frames``,
-``zelda::aimless``).  A run from before the per-room aimless frames is judged on each family's
-``waste_frames_per_episode`` instead (the rows' aimless waste, family-wide: room ``*``).
+**Subjects.** Every (family, start room) of the training's per-room metrics (``triforce.metrics``).  **Rates**,
+Wilson-tested: success (``room/<room>/<entry>/...``, the entries summed), and the shares of long episodes, round 41:
+``linger/room/<room>/long_tail_episodes`` (a tail, the frames since the last progress at the episode's end, above
+``metrics.LONG_TAIL_FRAMES``, 10 s), ``.../long_after_kill_episodes`` of ``.../kill_episodes`` (a boss's kill to the
+episode's end above 10 s) and ``aimless/room/<room>/long_episodes`` (``zelda::aimless`` frames above 5 s).
+**Means**, for runs from before those rates (gen1's): the linger tail by room and each family's
+``waste_frames_per_episode`` (the rows' aimless waste, family-wide: room ``*``).
 
 **Windows.** A window ending at an iteration is the shortest run of iterations ending there that holds ``--episodes``
-(100) of the subject's episodes, at most ``--window`` (30) iterations.  A fixed 30-iteration window would read Ganon's
-12-iteration collapse as 0.87 success against 0.97 and the rooms teacher's trap room, recovered in its last 12
-iterations, as 0.70 against 1.00: the evidence nearest the checkpoint decides, as many episodes for every room.  A
-window with fewer than ``MIN_EPISODES`` (20) is not judged.
+(100) of the room's episodes, at most ``--window`` (30) iterations; one with fewer than ``MIN_EPISODES`` (20) widens
+until it has them, to ``MAX_WINDOW`` (100) iterations, and a room without them even then is listed as not judged.  A
+fixed 30-iteration window would read Ganon's 12-iteration collapse as 0.87 success against 0.97 and the rooms
+teacher's trap room, recovered in its last 12 iterations, as 0.70 against 1.00: the evidence nearest the checkpoint
+decides, as many episodes for every room.
 
-**Levels.** Over the windows that begin after the first 30% of the run's iterations (``BURN_IN``) and hold enough
-episodes: the best success is the highest lower Wilson bound (``Z`` = 2.5) of a window's success; the tail's and the
-aimless frames' levels are the lower quartile of the windows' values (the run's best quarter: the mean tail of a
-boss room swings from 11 to 595 frames between healthy windows, so its single best window is noise).
+**Levels, the best so far.** At a checkpoint, over the windows that end there or before, begin after the run's first
+30% (``BURN_IN``) and hold enough episodes: success's highest lower Wilson bound (``Z`` 2.5), a long-episode share's
+lowest upper bound, a mean's median.  Against the run's best over all its iterations, a run still learning reads as
+collapsed until it peaks (gen1's digdogger, gleeok, rooms: 16-58% of their late iterations); against the best so far
+only a fall from where the run had been is flagged.
 
-**Flags** (justified on the 14 gen1 teachers, docs/lab.md "A teacher's health"):
+**Flags** (calibrated on every iteration of the 14 gen1 runs, docs/lab.md "A teacher's health"):
 
-- ``success``: the window's upper Wilson bound is more than ``SUCCESS_MARGIN`` (0.05) below the best success.  At
-  z = 2 a room of 3 episodes an iteration at 50% (binomial noise alone) was flagged at 1.5% of its checkpoints (a
-  group of 30 such rooms at a third of them); at 2.5, 0.1%;
-- ``tail``, ``after_kill`` and ``aimless``: the window's value is above ``RISE`` (3) times the level plus
-  ``RISE_FRAMES`` (300 frames, 5 s).
+- a rate: the window's bound is more than ``SUCCESS_MARGIN`` / ``RATE_MARGIN`` (0.15) past its level (success's
+  upper bound below, a long share's lower bound above);
+- a mean: above ``RISE`` (4) × its median + ``RISE_FRAMES`` (600 frames, 10 s): a windowed mean of a heavy-tailed
+  tail moves with a few timeouts (wallmaster 7x0d at 3 × the lower quartile + 5 s: flagged in 84 of 550 windows).
 
-A checkpoint is healthy when none of its subjects is flagged (unjudged when none has a window to judge); the last
-healthy checkpoint is the latest such one.  A dip that recovered before a checkpoint flags only the checkpoints whose
+A checkpoint is healthy when none of its rooms is flagged, unjudged when none could be judged; the last healthy
+checkpoint is the latest healthy one.  A dip that recovered before a checkpoint flags only the checkpoints whose
 windows fall in it."""
 
 import argparse
@@ -57,35 +59,46 @@ from typing import Iterable, Optional
 import numpy as np
 
 HEALTH_NAME = 'health.json'
-SCHEMA = 1
+SCHEMA = 2
 WINDOW = 30
 EPISODES = 100
 MIN_EPISODES = 20
+MAX_WINDOW = 100
 BURN_IN = 0.3
 Z = 2.5
-SUCCESS_MARGIN = 0.05
-RISE = 3.0
-RISE_FRAMES = 300.0
-QUANTILE = 0.25
-RISES = ('tail', 'aimless', 'after_kill')       # the time measures flagged by their rise
-METRICS = ('success', *RISES)
+SUCCESS_MARGIN = 0.15
+RATE_MARGIN = 0.15
+RISE = 4.0
+RISE_FRAMES = 600.0
+QUANTILE = 0.5
+FALLS = ('success',)                                       # rates flagged when they fall
+RISES = ('long_tail', 'long_after_kill', 'long_aimless')    # rates flagged when they rise
+MEANS = ('tail', 'aimless')         # means of runs without those rates (gen1's), flagged above their run's median
+METRICS = (*FALLS, *RISES, *MEANS)
 FAMILY_WIDE = '*'
 
 _ROOM = re.compile(r'^(?:family/([^/]+)/)?room/([^/]+)/[^/]+/(episodes|success_rate)$')
+# (pattern, metric, the count key's suffix, the base key's suffix): a rate's count over its own episodes.
+_RATES = ((re.compile(r'^(?:family/([^/]+)/)?linger/room/([^/]+)/long_tail_episodes$'), 'long_tail',
+           'long_tail_episodes', 'episodes'),
+          (re.compile(r'^(?:family/([^/]+)/)?linger/room/([^/]+)/long_after_kill_episodes$'), 'long_after_kill',
+           'long_after_kill_episodes', 'kill_episodes'),
+          (re.compile(r'^(?:family/([^/]+)/)?aimless/room/([^/]+)/long_episodes$'), 'long_aimless',
+           'long_episodes', 'episodes'))
 _LINGER = re.compile(r'^(?:family/([^/]+)/)?linger/room/([^/]+)/tail_frames$')
-_KILL = re.compile(r'^(?:family/([^/]+)/)?linger/room/([^/]+)/after_kill_frames$')
-_AIMLESS = re.compile(r'^(?:family/([^/]+)/)?aimless/room/([^/]+)/frames$')
-_WASTE = re.compile(r'^family/([^/]+)/(waste_frames_per_episode|episodes)$')
+_WASTE = re.compile(r'^family/([^/]+)/waste_frames_per_episode$')
 
 
 class Unhealthy(Exception):
-    """A teacher's checkpoint flagged by its health check, used without the consumer's override."""
+    """A teacher's checkpoint flagged (or, where refused, unjudged) by its health check, used without the consumer's
+    override."""
 
 
 @dataclass
 class Subject:
-    """One (family, room)'s numbers by iteration (aligned with ``Series.iterations``): episodes, and per metric the
-    episode-weighted sum and its weight."""
+    """One (family, room)'s numbers by iteration (aligned with ``Series.iterations``): its room-entry episodes (the
+    windows' size), and per metric a sum and its weight (a rate: its count and its episodes; a mean: the
+    episode-weighted sum and the episodes)."""
     family: str
     room: str
     episodes: np.ndarray
@@ -114,6 +127,8 @@ def read_series(path) -> Series:
     episodes = defaultdict(lambda: np.zeros(count))
     sums = defaultdict(lambda: np.zeros(count))
     weights = defaultdict(lambda: np.zeros(count))
+    tails = defaultdict(lambda: np.zeros(count)), defaultdict(lambda: np.zeros(count))
+    waste = defaultdict(lambda: np.zeros(count)), defaultdict(lambda: np.zeros(count))
     for index, (_, values) in enumerate(rows):
         room_episodes: dict = defaultdict(float)
         for key, value in values.items():
@@ -124,34 +139,35 @@ def read_series(path) -> Series:
                 room_episodes[subject] += value
                 sums[(*subject, 'success')][index] += value * rate
                 weights[(*subject, 'success')][index] += value
-        for subject, count_ in room_episodes.items():
-            episodes[subject][index] = count_
+        for subject, held in room_episodes.items():
+            episodes[subject][index] = held
         for key, value in values.items():
-            for pattern, metric in ((_LINGER, 'tail'), (_AIMLESS, 'aimless')):
+            for pattern, metric, suffix, base in _RATES:
                 match = pattern.match(key)
                 if match:
-                    subject = (match[1] or '', match[2])
-                    if room_episodes.get(subject):
-                        sums[(*subject, metric)][index] += value * room_episodes[subject]
-                        weights[(*subject, metric)][index] += room_episodes[subject]
-            match = _KILL.match(key)
-            if match:
-                kills = values.get(key[:-len('after_kill_frames')] + 'kill_episodes', 0.0)
-                if kills > 0:
-                    sums[(match[1] or '', match[2], 'after_kill')][index] += value * kills
-                    weights[(match[1] or '', match[2], 'after_kill')][index] += kills
-    per_room_aimless = any(key[2] == 'aimless' for key in sums)
-    if not per_room_aimless:
-        for index, (_, values) in enumerate(rows):
-            for key, value in values.items():
-                match = _WASTE.match(key)
-                if match and match[2] == 'waste_frames_per_episode':
-                    family_episodes = values.get(f'family/{match[1]}/episodes', 0.0)
-                    if family_episodes > 0:
-                        subject = (match[1], FAMILY_WIDE)
-                        episodes[subject][index] = family_episodes
-                        sums[(*subject, 'aimless')][index] += value * family_episodes
-                        weights[(*subject, 'aimless')][index] += family_episodes
+                    total = values.get(key[:-len(suffix)] + base, 0.0)
+                    if total > 0:
+                        sums[(match[1] or '', match[2], metric)][index] += value
+                        weights[(match[1] or '', match[2], metric)][index] += total
+            match = _LINGER.match(key)
+            if match and room_episodes.get((match[1] or '', match[2])):
+                held = room_episodes[(match[1] or '', match[2])]
+                tails[0][(match[1] or '', match[2])][index] += value * held
+                tails[1][(match[1] or '', match[2])][index] += held
+            match = _WASTE.match(key)
+            if match and values.get(f'family/{match[1]}/episodes', 0.0) > 0:
+                held = values[f'family/{match[1]}/episodes']
+                waste[0][match[1]][index] += value * held
+                waste[1][match[1]][index] += held
+    # The means judge only a run without the rates (gen1's): the linger tail by room, the rows' aimless waste by family.
+    if not any(key[2] == 'long_tail' for key in sums):
+        for subject in tails[0]:
+            sums[(*subject, 'tail')], weights[(*subject, 'tail')] = tails[0][subject], tails[1][subject]
+    if not any(key[2] == 'long_aimless' for key in sums):
+        for family in waste[0]:
+            episodes[(family, FAMILY_WIDE)] = waste[1][family]
+            sums[(family, FAMILY_WIDE, 'aimless')] = waste[0][family]
+            weights[(family, FAMILY_WIDE, 'aimless')] = waste[1][family]
     if any(family for family, _ in episodes):     # a lab run: its families' numbers, not the run's sums of them
         for subject in [s for s in episodes if not s[0]]:
             del episodes[subject]
@@ -173,7 +189,8 @@ def _wanted(key: str) -> bool:
 def wilson(successes: np.ndarray, n: np.ndarray, z: Optional[float] = None) -> tuple[np.ndarray, np.ndarray]:
     """(lower, upper) Wilson bounds of ``successes`` of ``n`` (n > 0; ``z`` default ``Z``)."""
     z = Z if z is None else z
-    p = successes / n
+    n = np.maximum(n, 1e-9)
+    p = np.clip(successes / n, 0.0, 1.0)
     denominator = 1 + z * z / n
     center = (p + z * z / (2 * n)) / denominator
     half = z * np.sqrt(np.maximum(p * (1 - p) / n + z * z / (4 * n * n), 0.0)) / denominator
@@ -182,120 +199,131 @@ def wilson(successes: np.ndarray, n: np.ndarray, z: Optional[float] = None) -> t
 
 @dataclass
 class Windows:
-    """Each iteration's window of one subject: its first index, episodes and per metric the value (NaN: none)."""
+    """Each iteration's window of one subject: its first index, its room-entry episodes, and per metric the window's
+    sum and weight (a rate's count and episodes)."""
     start: np.ndarray
     episodes: np.ndarray
-    values: dict
-    successes: np.ndarray
+    sums: dict
+    weights: dict
+
+    def value(self, metric: str) -> np.ndarray:
+        with np.errstate(invalid='ignore', divide='ignore'):
+            return np.where(self.weights[metric] > 0, self.sums[metric] / self.weights[metric], np.nan)
 
 
 def windows(subject: Subject, window: int = WINDOW, episodes: int = EPISODES) -> Windows:
-    """The window ending at every iteration (the module docstring)."""
+    """The window ending at every iteration (the module docstring): the shortest run of iterations holding
+    ``episodes`` of the room's episodes, at most ``window``; one that holds fewer than ``MIN_EPISODES`` then widens
+    until it does, to ``MAX_WINDOW`` iterations."""
     count = len(subject.episodes)
     cumulative = np.concatenate([[0.0], np.cumsum(subject.episodes)])
     ends = np.arange(count)
-    # The latest start i with episodes[i..end] >= episodes, never more than `window` iterations back.
-    found = np.searchsorted(cumulative, cumulative[ends + 1] - episodes, side='right') - 1
-    start = np.maximum(np.maximum(found, ends + 1 - window), 0)
+
+    def start_of(wanted: float, longest: int) -> np.ndarray:
+        # The latest start i with episodes[i..end] >= wanted, never more than `longest` iterations back.
+        found = np.searchsorted(cumulative, cumulative[ends + 1] - wanted, side='right') - 1
+        return np.maximum(np.maximum(found, ends + 1 - longest), 0)
+
+    start = start_of(episodes, window)
     held = cumulative[ends + 1] - cumulative[start]
-    values = {}
-    successes = np.zeros(count)
-    for metric in METRICS:
-        if metric not in subject.sums:
-            continue
+    start = np.where(held >= MIN_EPISODES, start, start_of(MIN_EPISODES, max(window, MAX_WINDOW)))
+    held = cumulative[ends + 1] - cumulative[start]
+    sums, weights = {}, {}
+    for metric in subject.sums:
         total = np.concatenate([[0.0], np.cumsum(subject.sums[metric])])
         weight = np.concatenate([[0.0], np.cumsum(subject.weights[metric])])
-        summed, weighed = total[ends + 1] - total[start], weight[ends + 1] - weight[start]
-        with np.errstate(invalid='ignore', divide='ignore'):
-            values[metric] = np.where(weighed > 0, summed / weighed, np.nan)
-        if metric == 'success':
-            successes = summed
-    return Windows(start, held, values, successes)
+        sums[metric] = total[ends + 1] - total[start]
+        weights[metric] = weight[ends + 1] - weight[start]
+    return Windows(start, held, sums, weights)
 
 
-@dataclass
-class Levels:
-    """A subject's run levels: the best success's lower bound, the time measures' lower quartile."""
-    success: Optional[float] = None
-    tail: Optional[float] = None
-    aimless: Optional[float] = None
-    after_kill: Optional[float] = None
-
-
-def levels(found: Windows, burn_in: float = BURN_IN, quantile: float = QUANTILE) -> Levels:
-    """The subject's levels over the windows that begin after the first ``burn_in`` of the iterations and hold
-    ``MIN_EPISODES`` (the module docstring); None where no window qualifies."""
+def levels(found: Windows, end: int, burn_in: float = BURN_IN, quantile: float = QUANTILE) -> dict:
+    """Per metric the subject's level at the iteration ``end`` (an index): over the windows that end there or before,
+    begin after the first ``burn_in`` of the run's iterations and hold ``MIN_EPISODES`` of the metric's episodes, a
+    falling rate's best (highest) lower Wilson bound, a rising rate's best (lowest) upper bound, a mean's median
+    (``quantile``).  The best so far, not the run's: a run still learning is not flagged, a collapse from where it
+    had been is."""
     first = math.ceil(burn_in * len(found.start))
-    usable = (found.start >= first) & (found.episodes >= MIN_EPISODES)
-    result = Levels()
-    if not usable.any():
-        return result
-    if 'success' in found.values:
-        lower, _ = wilson(found.successes[usable], found.episodes[usable])
-        result.success = float(np.max(lower))
-    for metric in RISES:
-        if metric in found.values:
-            values = found.values[metric][usable]
-            values = values[~np.isnan(values)]
-            if len(values):
-                setattr(result, metric, float(np.quantile(values, quantile)))
+    result = {}
+    for metric in found.sums:
+        sums, weights = found.sums[metric][:end + 1], found.weights[metric][:end + 1]
+        usable = ((found.start[:end + 1] >= first) & (weights >= MIN_EPISODES)
+                  & (found.episodes[:end + 1] >= MIN_EPISODES))
+        if not usable.any():
+            continue
+        if metric in FALLS or metric in RISES:
+            lower, upper = wilson(sums[usable], weights[usable])
+            result[metric] = float(np.max(lower)) if metric in FALLS else float(np.min(upper))
+        else:
+            result[metric] = float(np.quantile(sums[usable] / weights[usable], quantile))
     return result
 
 
 def rise_limit(level: float) -> float:
-    """The time measure (tail, aimless frames, the time after a kill) above which a window is flagged."""
+    """The mean (gen1's tail or aimless waste) above which a window is flagged."""
     return RISE * level + RISE_FRAMES
 
 
-def judge_subject(subject: Subject, found: Windows, level: Levels, index: int, iterations: np.ndarray) -> list[dict]:
+def judge_subject(subject: Subject, found: Windows, level: dict, index: int, iterations: np.ndarray) -> list[dict]:
     """The subject's numbers in the window ending at ``index`` against its levels: one entry per metric judged
     (``metric``, ``value``, ``level``, ``limit``, ``flagged``, ``margin``: how far inside its limit, negative when
-    flagged; ``episodes`` and ``window``: the first and last iteration)."""
+    flagged; a rate's ``bound`` and ``n``; ``episodes`` and ``window``: the first and last iteration).  None for a
+    subject without ``MIN_EPISODES`` even in its widest window (unjudged)."""
     held = float(found.episodes[index])
     if held < MIN_EPISODES:
-        return []
+        return None
     base = {'family': subject.family, 'room': subject.room, 'episodes': round(held, 1),
             'window': [int(iterations[found.start[index]]), int(iterations[index])]}
     out = []
-    if level.success is not None and 'success' in found.values:
-        _, upper = wilson(np.array([found.successes[index]]), np.array([held]))
-        limit = level.success - SUCCESS_MARGIN
-        out.append({**base, 'metric': 'success', 'value': round(float(found.values['success'][index]), 4),
-                    'upper': round(float(upper[0]), 4), 'level': round(level.success, 4), 'limit': round(limit, 4),
-                    'flagged': bool(upper[0] < limit), 'margin': round(float(upper[0] - limit), 4)})
-    for metric in RISES:
-        value = found.values.get(metric)
-        threshold = getattr(level, metric)
-        if value is None or threshold is None or np.isnan(value[index]):
+    for metric, threshold in level.items():
+        n = float(found.weights[metric][index])
+        if n <= 0 or (metric not in MEANS and n < MIN_EPISODES):
             continue
-        limit = rise_limit(threshold)
-        out.append({**base, 'metric': metric, 'value': round(float(value[index]), 1), 'level': round(threshold, 1),
-                    'limit': round(limit, 1), 'flagged': bool(value[index] > limit),
-                    'margin': round(float(1 - value[index] / limit), 4)})
+        value = float(found.sums[metric][index] / n)
+        if metric in MEANS:
+            limit = rise_limit(threshold)
+            out.append({**base, 'metric': metric, 'value': round(value, 1), 'level': round(threshold, 1),
+                        'limit': round(limit, 1), 'flagged': value > limit, 'margin': round(1 - value / limit, 4)})
+            continue
+        lower, upper = (float(b[0]) for b in wilson(np.array([found.sums[metric][index]]), np.array([n])))
+        if metric in FALLS:
+            limit, bound = threshold - SUCCESS_MARGIN, upper
+            flagged, margin = bound < limit, bound - limit
+        else:
+            limit, bound = threshold + RATE_MARGIN, lower
+            flagged, margin = bound > limit, limit - bound
+        out.append({**base, 'metric': metric, 'value': round(value, 4), 'bound': round(bound, 4), 'n': round(n, 1),
+                    'level': round(threshold, 4), 'limit': round(limit, 4), 'flagged': bool(flagged),
+                    'margin': round(margin, 4)})
     return out
 
 
 def judge(series: Series, checkpoints: Iterable[int], window: int = WINDOW, episodes: int = EPISODES) -> dict:
     """Every checkpoint's verdict (``checkpoints``: iterations; one past the series' last is judged at its last):
     ``checkpoints`` (by iteration: ``healthy``, ``flags``, ``closest``: per metric the judged subject nearest its
-    limit, ``judged``: the subjects with enough episodes), ``last_healthy`` and the settings."""
+    limit, ``judged``: the subjects with enough episodes, ``unjudged``: the others, ``families``), ``last_healthy``
+    and the settings."""
     iterations = series.iterations
-    prepared = []
-    for subject in series.subjects:
-        found = windows(subject, window, episodes)
-        prepared.append((subject, found, levels(found)))
+    prepared = [(subject, windows(subject, window, episodes)) for subject in series.subjects]
     result = {}
     for checkpoint in sorted(set(int(c) for c in checkpoints)):
         index = int(np.searchsorted(iterations, checkpoint, side='right')) - 1
         if index < 0:
-            result[checkpoint] = {'healthy': None, 'flags': [], 'closest': {}, 'judged': 0,
-                                  'why': 'no metrics before it'}
+            result[checkpoint] = {'healthy': None, 'flags': [], 'closest': {}, 'judged': 0, 'unjudged': [],
+                                  'families': [], 'why': 'no metrics before it'}
             continue
-        entries = []
-        judged = 0
-        for subject, found, level in prepared:
-            judged_here = judge_subject(subject, found, level, index, iterations)
-            judged += bool(judged_here)
+        entries, judged, unjudged = [], 0, []
+        for subject, found in prepared:
+            if not subject.episodes[:index + 1].any():
+                continue        # not played yet
+            judged_here = judge_subject(subject, found, levels(found, index), index, iterations)
+            if not judged_here:
+                unjudged.append({'family': subject.family, 'room': subject.room,
+                                 'episodes': round(float(found.episodes[index]), 1),
+                                 'why': 'no level yet' if judged_here is not None else
+                                 f"under {MIN_EPISODES} episodes in {MAX_WINDOW} iterations"})
+                continue
+            judged += 1
             entries += judged_here
         closest = {}
         for entry in entries:
@@ -303,18 +331,23 @@ def judge(series: Series, checkpoints: Iterable[int], window: int = WINDOW, epis
                 closest[entry['metric']] = entry
         flags = sorted((e for e in entries if e['flagged']), key=lambda e: e['margin'])
         result[checkpoint] = {'healthy': not flags if judged else None, 'flags': flags, 'closest': closest,
-                              'judged': judged, 'families': sorted({e['family'] for e in entries}),
-                              'at': int(iterations[index])}
+                              'judged': judged, 'unjudged': unjudged,
+                              'families': sorted({e['family'] for e in entries}), 'at': int(iterations[index])}
         if not judged:
-            result[checkpoint]['why'] = f"no subject has {MIN_EPISODES} episodes in its window"
+            result[checkpoint]['why'] = (f"no room has {MIN_EPISODES} episodes in its window and a level from after "
+                                         f"the run's first {BURN_IN:.0%}")
     healthy = [c for c, v in result.items() if v['healthy']]
     return {'checkpoints': result, 'last_healthy': max(healthy) if healthy else None,
             'settings': settings(window, episodes)}
 
 
 def settings(window: int = WINDOW, episodes: int = EPISODES) -> dict:
-    return {'window': window, 'episodes': episodes, 'min_episodes': MIN_EPISODES, 'burn_in': BURN_IN, 'z': Z,
-            'success_margin': SUCCESS_MARGIN, 'rise': RISE, 'rise_frames': RISE_FRAMES, 'quantile': QUANTILE}
+    from ..metrics import LONG_AFTER_KILL_FRAMES, LONG_AIMLESS_FRAMES, LONG_TAIL_FRAMES  # pylint: disable=C0415
+    return {'schema': SCHEMA, 'window': window, 'episodes': episodes, 'min_episodes': MIN_EPISODES,
+            'max_window': MAX_WINDOW, 'burn_in': BURN_IN, 'z': Z, 'success_margin': SUCCESS_MARGIN,
+            'rate_margin': RATE_MARGIN, 'rise': RISE, 'rise_frames': RISE_FRAMES, 'quantile': QUANTILE,
+            'long_tail_frames': LONG_TAIL_FRAMES, 'long_after_kill_frames': LONG_AFTER_KILL_FRAMES,
+            'long_aimless_frames': LONG_AIMLESS_FRAMES}
 
 
 # ------------------------------------------------------------------------------------------------------ runs
@@ -401,38 +434,63 @@ def _judged(run_dir: str, mtime: int, window: int, episodes: int, iteration: Opt
 
 def checkpoint_health(checkpoint, families: Optional[Iterable[str]] = None, window: int = WINDOW,
                       episodes: int = EPISODES) -> dict:
-    """The health of the checkpoint a teacher plays from (``locate``): ``run``, ``iteration``, ``state``
-    (``healthy``, ``flagged`` or ``unjudged``), ``flags``, ``last_healthy`` and ``source`` (the run's ``health.json``,
-    else its ``metrics.jsonl`` judged now, else none: ``unjudged``).  ``families``: the keys the teacher is used for
-    (a group teacher's other families' rooms do not count; a run that trained none of them under those names counts
-    every family)."""
+    """The health of the checkpoint a teacher plays from (``locate``, then ``run_health``)."""
     run_dir, iteration = locate(checkpoint)
-    record = {'checkpoint': str(checkpoint), 'run': str(run_dir), 'iteration': iteration, 'families': []}
-    health = read_health(run_dir)
-    if health is not None and (iteration is None or iteration in health['checkpoints']):
+    return {'checkpoint': str(checkpoint), **run_health(run_dir, iteration, families, window, episodes)}
+
+
+def run_health(run_dir, iteration: Optional[int], families: Optional[Iterable[str]] = None, window: int = WINDOW,
+               episodes: int = EPISODES) -> dict:
+    """The health of ``run_dir``'s checkpoint of ``iteration`` (None: its final one): ``run``, ``iteration``,
+    ``state`` (``healthy``, ``flagged`` or ``unjudged`` with ``why``), ``flags``, ``unjudged`` (the rooms without
+    enough episodes or a level), ``last_healthy`` and ``last_healthy_checkpoint`` (its file), and ``source``: the
+    run's ``health.json`` when written with today's settings (``settings``), else its ``metrics.jsonl`` judged now,
+    else none (``unjudged``).  ``families``: the keys the teacher is used for (a group teacher's other families' rooms
+    do not count; a run that trained none of them under those names counts every family)."""
+    run_dir = Path(run_dir)
+    record = {'run': str(run_dir), 'iteration': iteration, 'families': [], 'flags': [], 'unjudged': []}
+    written = health = read_health(run_dir)
+    if health is not None and health.get('settings') == settings(window, episodes) \
+            and (iteration is None or iteration in health['checkpoints']):
         source = HEALTH_NAME
     elif (run_dir / 'metrics.jsonl').is_file():
         try:
             health = _judged(str(run_dir), (run_dir / 'metrics.jsonl').stat().st_mtime_ns, window, episodes,
                              iteration)
         except (ValueError, KeyError) as error:
-            return {**record, 'state': 'unjudged', 'flags': [], 'source': None, 'why': str(error)}
-        source = 'metrics.jsonl'
+            return {**record, 'state': 'unjudged', 'source': None, 'why': f"its metrics.jsonl: {error}"}
+        stale = written is not None and written.get('settings') != settings(window, episodes)
+        source = 'metrics.jsonl' + (f" ({HEALTH_NAME} of other settings)" if stale else '')
     else:
-        return {**record, 'state': 'unjudged', 'flags': [], 'source': None,
-                'why': f"no {HEALTH_NAME} or metrics.jsonl in {run_dir}"}
+        return {**record, 'state': 'unjudged', 'source': None,
+                'why': f"no {HEALTH_NAME} or metrics.jsonl in {run_dir} (no training metrics to judge)"}
     iteration = health['final'] if iteration is None else iteration
     wanted = set(families or ()) & set(health.get('families') or ())
     found = states(health, wanted)
     state, flags = found[iteration]
+    verdict = health['checkpoints'][iteration]
     healthy = [it for it, (state_, _) in found.items() if state_ == 'healthy']
-    return {**record, 'iteration': iteration, 'state': state, 'flags': [flag_text(f) for f in flags],
-            'families': sorted(wanted), 'last_healthy': max(healthy) if healthy else None, 'source': source}
+    last = max(healthy) if healthy else None
+    out = {**record, 'iteration': iteration, 'state': state, 'flags': [flag_text(f) for f in flags],
+           'unjudged': [f"{u['family']} {u['room']}".strip() for u in verdict.get('unjudged', [])
+                        if not wanted or u['family'] in wanted],
+           'families': sorted(wanted), 'last_healthy': last,
+           'last_healthy_checkpoint': None if last is None else str(checkpoint_file(run_dir, last, health['final'])),
+           'source': source}
+    if state == 'unjudged':
+        out['why'] = verdict.get('why') or "none of the teacher's families had a room to judge"
+    return out
+
+
+def checkpoint_file(run_dir: Path, iteration: int, final: int) -> Path:
+    """The file of a run's checkpoint of ``iteration``: its final ``ckpt.pt`` or a numbered one (what ``--teacher
+    KEY=CKPT``, ``--load`` and ``r36_merge_record --teacher`` take; ``eval-batch`` takes ``FAMILY/RUN@itN``)."""
+    return run_dir / 'ckpt.pt' if iteration == final else run_dir / 'checkpoints' / f'it{iteration:06d}' / 'ckpt.pt'
 
 
 def states(health: dict, families: Optional[Iterable[str]] = None) -> dict:
     """Each judged checkpoint's (state, flags) for ``families`` alone (none: every family): ``healthy``, ``flagged``
-    or ``unjudged`` (none of those families had enough episodes)."""
+    or ``unjudged`` (none of those families had a room to judge)."""
     wanted = set(families or ())
     found = {}
     for iteration, verdict in health['checkpoints'].items():
@@ -456,103 +514,154 @@ def check_allowed(allowed: Iterable[str], names: Iterable[str]):
 
 
 def check_teachers(teachers: dict, allowed: Iterable[str] = (), what: str = '--teacher',
-                   families: Optional[dict] = None) -> dict:
+                   families: Optional[dict] = None, refuse_unjudged: bool = False,
+                   refuse_flagged: bool = True) -> dict:
     """Each teacher's ``checkpoint_health`` (``teachers``: name -> checkpoint; ``families``: name -> the keys it is
     used for, default the name itself, a policy key), with ``allowed`` (the name is in ``allowed``: its consumer's
-    ``--allow-unhealthy-teacher``); raises ``Unhealthy`` naming every flagged teacher not allowed, its flags and its
-    last healthy checkpoint.  The records go into the consumer's manifest."""
+    ``--allow-unhealthy-teacher``); prints a line a teacher (``teacher_line``) and raises ``Unhealthy`` naming every
+    flagged teacher not allowed (and, ``refuse_unjudged``, every unjudged one; ``refuse_flagged`` False: none, a
+    report), its flags and its last healthy checkpoint.  The records go into the consumer's record (``run.json``,
+    ``meta.json``, ...)."""
     allowed = set(allowed)
     records = {}
     for name, checkpoint in teachers.items():
         keys = (families or {}).get(name, [name])
         records[name] = {**checkpoint_health(checkpoint, keys), 'allowed': name in allowed}
-    refuse(records, what)
+    tell(records, what)
+    if refuse_flagged:
+        refuse(records, what, refuse_unjudged)
     return records
 
 
 def check_cache(cache, keys: Optional[Iterable[str]] = None, allowed: Iterable[str] = (), what: str = '--rehearse',
-                sources: Optional[Iterable[str]] = None) -> dict:
+                sources: Optional[Iterable[str]] = None, refuse_unjudged: bool = False) -> dict:
     """The health of the teachers whose labels a distillation cache holds for ``keys`` (default every key) and
-    ``sources`` (default every one): each recorded source's ``teacher`` (``cache.json`` ``recorded``: as named when
-    recorded, a store run, a run dir or a checkpoint; ``train.resolve_warm_start``) judged for its key, as
-    ``check_teachers`` (a key in ``allowed`` lets a flagged teacher in).  A teacher the cache does not name, or that no
-    longer resolves, is unjudged."""
+    ``sources`` (default every one), each recorded source judged for its key: the run and iteration its recording
+    recorded (``cache.json`` ``recorded`` ``teacher_health``: the checkpoint that labelled the rows), else, for a
+    cache from before that, its ``teacher`` as named then (a store run, a run dir or a checkpoint;
+    ``train.resolve_warm_start``: today's resolution of the name).  A teacher the cache does not name, or that no
+    longer resolves, is unjudged.  A key in ``allowed`` lets a flagged (or refused unjudged) teacher in; prints and
+    refuses as ``check_teachers``."""
     from ..inputs import MissingInput  # pylint: disable=import-outside-toplevel
     from ..train import resolve_warm_start  # pylint: disable=import-outside-toplevel
     meta = json.loads((Path(cache) / 'cache.json').read_text(encoding='utf-8'))
     keys = set(meta.get('keys') or []) if keys is None else set(keys)
-    named: dict = defaultdict(set)
+    named: dict = defaultdict(dict)
     for entry in meta.get('recorded') or []:
         if entry.get('key') in keys and (sources is None or entry.get('source') in sources):
-            named[entry['key']].add(str(entry.get('teacher')) if entry.get('teacher') else None)
+            recorded = entry.get('teacher_health') or {}
+            if recorded.get('run') and recorded.get('iteration') is not None:
+                label = f"{recorded['run']}@it{recorded['iteration']}"
+                named[entry['key']][label] = ('recorded', recorded['run'], int(recorded['iteration']))
+            elif entry.get('teacher'):
+                named[entry['key']][str(entry['teacher'])] = ('named', str(entry['teacher']), None)
+            else:
+                named[entry['key']][None] = ('none', None, None)
     allowed = set(allowed)
     records = {}
     for key in sorted(keys):
         found = []
-        for teacher in sorted(named.get(key) or {None}, key=str):
-            base = {'teacher': teacher, 'allowed': key in allowed}
-            if teacher is None:
-                found.append({**base, 'state': 'unjudged', 'flags': [],
+        for label, (kind, where, iteration) in sorted((named.get(key) or {None: ('none', None, None)}).items(),
+                                                      key=lambda item: str(item[0])):
+            base = {'teacher': label, 'allowed': key in allowed, 'flags': [], 'unjudged': []}
+            if kind == 'none':
+                found.append({**base, 'state': 'unjudged', 'run': None, 'iteration': None, 'source': None,
                               'why': f"{cache}'s cache.json names no teacher of {key}"})
-                continue
-            try:
-                checkpoint = resolve_warm_start(teacher, None)
-            except MissingInput as error:
-                found.append({**base, 'state': 'unjudged', 'flags': [], 'why': str(error)})
-                continue
-            found.append({**base, **checkpoint_health(checkpoint, [key])})
-        flagged = [r for r in found if r['state'] == 'flagged']
-        records[key] = {**(flagged or found)[0], 'teachers': found} if len(found) > 1 else found[0]
-    refuse(records, what)
+            elif kind == 'recorded':
+                found.append({**base, **run_health(where, iteration, [key]), 'teacher': label})
+            else:
+                try:
+                    checkpoint = resolve_warm_start(where, None)
+                except MissingInput as error:
+                    found.append({**base, 'state': 'unjudged', 'run': None, 'iteration': None, 'source': None,
+                                  'why': str(error)})
+                    continue
+                found.append({**base, **checkpoint_health(checkpoint, [key]), 'teacher': label})
+        worst = [r for r in found if r['state'] == 'flagged'] or [r for r in found if r['state'] == 'unjudged']
+        records[key] = {**(worst or found)[0], 'teachers': found} if len(found) > 1 else found[0]
+    tell(records, what)
+    refuse(records, what, refuse_unjudged)
     return records
 
 
-def refuse(records: dict, what: str):
-    """``Unhealthy`` naming every flagged record not allowed: its run and iteration, its first flags and its last
-    healthy checkpoint."""
-    refused = [name for name, record in records.items() if record['state'] == 'flagged' and not record['allowed']]
+def teacher_line(name: str, record: dict) -> str:
+    """One teacher's health in a line: ``ganon@d3first: flagged at it733 of <run> (health.json): <first flag>; last
+    healthy <file>``, ``zol@d3first: unjudged (<why>)``, with the rooms left unjudged and the override."""
+    where = (f" at it{record['iteration']} of {record['run']}" if record.get('iteration') is not None
+             else f" ({record['run']})" if record.get('run') else '')
+    text = f"{name}: {record['state']}{' (allowed)' if record.get('allowed') else ''}{where}"
+    if record.get('source'):
+        text += f" [{record['source']}]"
+    if record.get('why'):
+        text += f": {record['why']}"
+    if record.get('flags'):
+        text += f": {record['flags'][0]}" + (f" (+{len(record['flags']) - 1} more)" if len(record['flags']) > 1 else '')
+    if record['state'] != 'healthy' and record.get('last_healthy_checkpoint'):
+        text += f"; last healthy: it{record['last_healthy']} ({record['last_healthy_checkpoint']})"
+    if record.get('unjudged'):
+        shown = ', '.join(record['unjudged'][:4]) + (', ...' if len(record['unjudged']) > 4 else '')
+        text += f"; {len(record['unjudged'])} room(s) not judged: {shown}"
+    return text
+
+
+def tell(records: dict, what: str):
+    """Prints every teacher's ``teacher_line``."""
+    for name, record in records.items():
+        print(f"[health] {what}: teacher {teacher_line(name, record)}", flush=True)
+
+
+def refuse(records: dict, what: str, refuse_unjudged: bool = False):
+    """``Unhealthy`` naming every flagged record (and with ``refuse_unjudged`` every unjudged one) not allowed: its
+    run and iteration, its first flags or why it is unjudged, and its last healthy checkpoint's file."""
+    refused = [name for name, record in records.items() if not record['allowed'] and (
+        record['state'] == 'flagged' or (refuse_unjudged and record['state'] == 'unjudged'))]
     if not refused:
         return
-    lines = []
-    for name in refused:
-        record = records[name]
-        last = record.get('last_healthy')
-        lines.append(f"{name}: {record['run']} at iteration {record['iteration']} "
-                     f"({'; '.join(record['flags'][:3])}{'; ...' if len(record['flags']) > 3 else ''}); "
-                     f"last healthy checkpoint: {'none' if last is None else f'it{last}'}")
-    raise Unhealthy(f"{what}: a teacher's checkpoint was taken after a collapse or below its run's best "
-                    f"(triforce.lab.health): use its last healthy checkpoint (FAMILY/RUN@itN), or pass "
-                    f"--allow-unhealthy-teacher {' '.join(refused)} (recorded with the run)\n  "
-                    + '\n  '.join(lines))
+    lines = [teacher_line(name, records[name]) for name in refused]
+    raise Unhealthy(f"{what}: a teacher's checkpoint was taken after a collapse"
+                    + (", or its health cannot be judged" if refuse_unjudged else '')
+                    + " (triforce.lab.health): use its last healthy checkpoint (the file named; eval-batch: "
+                      f"FAMILY/RUN@itN), or pass --allow-unhealthy-teacher {' '.join(refused)} (recorded with the "
+                      "run)\n  " + '\n  '.join(lines))
 
 
 # ----------------------------------------------------------------------------------------------------- report
 
 def flag_text(entry: dict) -> str:
-    """One judged metric as text: ``ganon@d3first 9:0x42 success 0.23 (upper 0.31) < 0.90, 117 episodes it722-733``."""
+    """One judged metric as text: ``ganon@d3first 9:0x42 success 0.43 (upper 0.55) < 0.75, 102 episodes it723-733``,
+    ``... long_tail 0.42 (lower 0.31) > 0.25 of 96, ...``, ``... tail 1098 > 640 frames, ...``."""
     where = f"{entry['family']} {entry['room']}".strip()
     span = f"{entry['episodes']:.0f} episodes it{entry['window'][0]}-{entry['window'][1]}"
-    if entry['metric'] == 'success':
+    if entry['metric'] in FALLS:
         sign = '<' if entry['flagged'] else '>='
-        return (f"{where} success {entry['value']:.2f} (upper {entry['upper']:.2f}) {sign} {entry['limit']:.2f}, "
-                f"{span}")
+        return (f"{where} {entry['metric']} {entry['value']:.2f} (upper {entry['bound']:.2f}) {sign} "
+                f"{entry['limit']:.2f}, {span}")
+    if entry['metric'] in RISES:
+        sign = '>' if entry['flagged'] else '<='
+        return (f"{where} {entry['metric']} {entry['value']:.2f} (lower {entry['bound']:.2f}) {sign} "
+                f"{entry['limit']:.2f} of {entry['n']:.0f}, {span}")
     sign = '>' if entry['flagged'] else '<='
     return f"{where} {entry['metric']} {entry['value']:.0f} {sign} {entry['limit']:.0f} frames, {span}"
 
 
 def report(health: dict) -> str:
-    """The checkpoint table: verdict, then per metric the subject nearest its limit or the flags."""
+    """The checkpoint table: verdict, then per metric the subject nearest its limit or the flags, and the rooms not
+    judged."""
     lines = [f"{health['run']}: final it{health['final']} {health['verdict']}; last healthy checkpoint: "
              + ('none' if health['last_healthy'] is None else f"it{health['last_healthy']}")]
     for iteration, verdict in sorted(health['checkpoints'].items()):
         state = 'unjudged' if verdict['healthy'] is None else 'healthy' if verdict['healthy'] else 'FLAGGED'
         mark = ' (final)' if iteration == health['final'] else ''
-        lines.append(f"  it{iteration}{mark}: {state}")
+        lines.append(f"  it{iteration}{mark}: {state}" + (f" ({verdict['why']})" if verdict.get('why') else ''))
         shown = verdict['flags'][:4] if verdict['flags'] else list(verdict['closest'].values())
         for entry in shown:
             lines.append(f"      {flag_text(entry)}")
         if len(verdict['flags']) > 4:
             lines.append(f"      ... {len(verdict['flags']) - 4} more")
+        unjudged = verdict.get('unjudged') or []
+        if unjudged:
+            names = ', '.join(f"{u['family']} {u['room']} ({u['why']})".strip() for u in unjudged[:6])
+            lines.append(f"      not judged ({len(unjudged)}): {names}" + (', ...' if len(unjudged) > 6 else ''))
     return '\n'.join(lines)
 
 

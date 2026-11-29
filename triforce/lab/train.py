@@ -35,9 +35,11 @@ reads a block its tasks leave at zero (or does not read one they fill), a task d
 
 A teacher's health (docs/lab.md "A teacher's health", ``lab.health``): when a run ends (its checkpoint saved, the run
 not interrupted) its numbered checkpoints and its final one are judged by its ``metrics.jsonl`` and the verdict
-written into the run (``health.json``, before a store run is sealed); a run that uses teachers (the teacher term,
-``--rehearse``'s recorded labels) refuses one whose checkpoint is flagged unless ``--allow-unhealthy-teacher KEY``
-names it, and records every teacher's health in its manifest.
+written into the run (``health.json``, before a store run is sealed; a failure there is printed and the run sealed
+anyway); a run that uses teachers (the teacher term, a key of weight 0 aside; ``--rehearse``'s recorded labels)
+prints a line a teacher and refuses one whose checkpoint is flagged, or has no training metrics to judge, unless
+``--allow-unhealthy-teacher KEY`` names it, and records every teacher's health in ``run.json`` beside its manifest
+(``teacher_health``, and each resume's entry: the gate runs again).
 """
 
 import argparse
@@ -562,39 +564,42 @@ def keep_metrics(out_dir: Path, iteration: int):
         path.unlink()
 
 
-def judge_teachers(args, teacher_files: Optional[dict], rehearsed: Optional[list]) -> tuple:
-    """(the teachers' health, the rehearsed keys' recorded teachers' health): each teacher's checkpoint judged by its
-    training's metrics (``lab.health.check_teachers``, ``check_cache``); a checkpoint taken after a collapse is refused
-    unless ``--allow-unhealthy-teacher`` names its key, and the records go into the manifest."""
+def judge_teachers(args, teacher_files: Optional[dict], rehearsed: Optional[list], weights: dict) -> dict:
+    """The teachers' health for ``run.json``'s ``teacher_health`` (``teachers``: each key's teacher of the teacher
+    term, a key of weight 0 left out; ``rehearse``: the rehearsed keys' recorded teachers), judged by their trainings'
+    metrics (``lab.health.check_teachers``, ``check_cache``) and printed a line each; a checkpoint taken after a
+    collapse, or one whose health cannot be judged (no training metrics), is refused unless
+    ``--allow-unhealthy-teacher`` names its key.  Kept beside the manifest, not in it: a verdict is derived (the
+    teacher's SHA-1 in ``networks.teachers`` pins the teacher), and the gate runs again on ``--resume``."""
     allowed = list(args.allow_unhealthy_teacher)
+    used = {key: path for key, path in (teacher_files or {}).items() if weights.get(key, 1.0) != 0}
     try:
-        health.check_allowed(allowed, [*(teacher_files or {}), *(rehearsed or [])])
-        teachers = (health.check_teachers(teacher_files, allowed, 'lab.train') if teacher_files else None)
-        rehearse = (health.check_cache(args.rehearse, rehearsed, allowed, '--rehearse') if args.rehearse else None)
+        health.check_allowed(allowed, [*used, *(rehearsed or [])])
+        teachers = (health.check_teachers(used, allowed, 'lab.train', refuse_unjudged=True) if used else None)
+        rehearse = (health.check_cache(args.rehearse, rehearsed, allowed, '--rehearse', refuse_unjudged=True)
+                    if args.rehearse else None)
     except health.Unhealthy as error:
         raise Refused(str(error)) from None
-    return teachers, rehearse
+    return {'teachers': teachers, 'rehearse': rehearse, 'allowed': allowed}
 
 
 def write_run_health(out_dir: Path) -> dict:
     """The finished run's health (``lab.health.judge_run``: its numbered checkpoints and its final one) written into
-    it as ``health.json`` and printed; a run it cannot judge (no metrics) says so and stays without one, its teachers'
-    consumers judging it again (``lab.health.checkpoint_health``: unjudged)."""
+    it as ``health.json`` and printed.  Whatever fails here is printed and the run is sealed all the same (it stays
+    without ``health.json``; its teachers' consumers judge it again from its metrics)."""
     try:
         judged = health.judge_run(out_dir)
-    except (OSError, ValueError, KeyError) as error:
+        path = health.write_health(out_dir, judged)
+        print('[lab] health: ' + health.report(judged).replace('\n', '\n[lab] health: '), flush=True)
+    except Exception as error:  # pylint: disable=broad-except
         print(f"[lab] health: not judged ({type(error).__name__}: {error})", flush=True)
         return {'verdict': 'unjudged', 'last_healthy': None}
-    path = health.write_health(out_dir, judged)
-    print('[lab] health: ' + health.report(judged).replace('\n', '\n[lab] health: '), flush=True)
     print(f"[lab] health: written to {path}", flush=True)
     return judged
 
 
-def training_settings(args, cfg: PPOConfig, tried, steps_per_env: int, recurrent: bool, teacher_weights: dict,
-                      rehearse_health: Optional[dict] = None) -> dict:
-    """The manifest's ``training``: what the run trains with besides its tasks, data and networks
-    (``rehearse_health``: the rehearsed keys' teachers' health, ``judge_teachers``)."""
+def training_settings(args, cfg: PPOConfig, tried, steps_per_env: int, recurrent: bool, teacher_weights: dict) -> dict:
+    """The manifest's ``training``: what the run trains with besides its tasks, data and networks."""
     teacher = None
     if args.teacher_coeff > 0 or args.mode == 'imitate':
         teacher = {'coeff': args.teacher_coeff, 'hold': args.teacher_hold, 'fade': args.teacher_fade,
@@ -612,8 +617,7 @@ def training_settings(args, cfg: PPOConfig, tried, steps_per_env: int, recurrent
     if args.rehearse:
         cache = Path(args.rehearse) / 'cache.json'
         rehearse = {'cache': manifest.label(args.rehearse), 'cache_json_sha256': manifest.file_sha256(cache),
-                    'keys': args.rehearse_keys, 'rows': args.rehearse_rows, 'coeff': args.rehearse_coeff,
-                    'teacher_health': rehearse_health}
+                    'keys': args.rehearse_keys, 'rows': args.rehearse_rows, 'coeff': args.rehearse_coeff}
     return {'mode': args.mode, 'actor': args.actor if args.mode == 'imitate' else 'student',
             'iterations': args.iterations, 'parallel': args.parallel, 'steps_per_env': steps_per_env,
             'ppo': cfg.to_dict(), 'aux': list(args.aux), 'try_others': tried,
@@ -745,12 +749,10 @@ def main(argv=None) -> Path:
         raise SystemExit(f"--teacher-weight {unknown}: not in --families")
     teacher_files = ({key: str(path) for key, path in teacher_paths(keys, models, overrides, args.state_route).items()}
                      if wants_teachers else None)
-    teacher_health, rehearse_health = judge_teachers(args, teacher_files, rehearsed)
+    teacher_health = judge_teachers(args, teacher_files, rehearsed, weights)
     recipe = build_recipe(args, families, network, group=group, envs={f.key: f.envs for f in families},
-                          source=source, teachers=teacher_files, teacher_health=teacher_health, demos=args.demos or (),
-                          demo_groups=demo_groups,
-                          training=training_settings(args, cfg, tried, steps_per_env, recurrent, weights,
-                                                     rehearse_health),
+                          source=source, teachers=teacher_files, demos=args.demos or (), demo_groups=demo_groups,
+                          training=training_settings(args, cfg, tried, steps_per_env, recurrent, weights),
                           seeds={'seed': seed, 'pools': pool_seed}, sources=sources)
     if args.same_recipe_as:
         check_same(recipe, read_reference(args.same_recipe_as), args.except_,
@@ -786,8 +788,8 @@ def main(argv=None) -> Path:
                'envs': {f.key: f.envs for f in families}, 'arch': nets.arch_of(network.config.to_dict()),
                'parameters': network.parameter_count(), 'model_config': network.config.to_dict(),
                'ppo_config': cfg.to_dict(), 'source': source, 'parent': parent, 'teachers': teacher_files,
-               'teacher_ids': None, 'demos': manifest.demo_entries(args.demos or (), demo_groups),
-               'manifest': recipe}
+               'teacher_ids': None, 'teacher_health': teacher_health,
+               'demos': manifest.demo_entries(args.demos or (), demo_groups), 'manifest': recipe}
     else:
         run = resume.record
         entry = {'iteration': start_iteration, 'steps': start_steps, 'job': recipe['job'],
@@ -797,7 +799,8 @@ def main(argv=None) -> Path:
                  'except': list(args.except_),
                  'changed': [{'path': d['path'], 'was': d['b'], 'now': d['a']}
                              for d in manifest.same_recipe(recipe, resume.record['manifest'])[0]],
-                 'rehearse_seeds': rehearse_seeds if args.rehearse else None}
+                 'rehearse_seeds': rehearse_seeds if args.rehearse else None,
+                 'teacher_health': teacher_health}
         summary_path = out_dir / 'train_summary.json'
         if summary_path.is_file():
             entry['previous'] = json.loads(summary_path.read_text(encoding='utf-8'))
