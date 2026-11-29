@@ -104,6 +104,7 @@ pub fn snapshot_from_file(file: state_file::StateFile) -> SessionSnapshot<Machin
         just_exited_cave: file.flags & 2 != 0,
         total_frames: 0,
         steps: 0,
+        watch: Default::default(),
     }
 }
 
@@ -591,13 +592,14 @@ fn extract_buttons(obj: &Bound<'_, PyAny>) -> PyResult<u8> {
     })
 }
 
-/// `movie::Playback` over a session's emulator; once `stop` is set (Ctrl-C) the remaining frames are skipped.
-struct Player<'a>(&'a mut Session<ZCore>, bool, &'a AtomicBool);
+/// `movie::Playback` over a session (its frames through the machine: the frame counter and the watch see them, the
+/// render flag the session's); once `stop` is set (Ctrl-C) the remaining frames are skipped.
+struct Player<'a>(&'a mut Session<ZCore>, &'a AtomicBool);
 
 impl movie::Playback for Player<'_> {
     fn run_frame(&mut self, buttons: u8) {
-        if !self.2.load(Ordering::Relaxed) {
-            zelda::Nes::run_frame(self.0.nes_mut(), buttons, self.1);
+        if !self.1.load(Ordering::Relaxed) {
+            self.0.run_frame(buttons);
         }
     }
 
@@ -847,7 +849,7 @@ pub fn lane_probe<'py>(py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bou
         for slot in 1..=12usize {
             let o = &mut out[(i * 12 + slot - 1) * 5..(i * 12 + slot) * 5];
             o[3] = -1.0;
-            if let Some(lane) = zelda::threat::lane(view.ram(), slot, &grid, &zelda::watch::Slot::default()) {
+            if let Some(lane) = zelda::threat::lane(view.ram(), slot, &grid, &zelda::watch::Watch::default()) {
                 o[0] = lane.ready as u8 as f32;
                 o[1] = lane.wait;
                 o[2] = lane.inside as u8 as f32;
@@ -874,9 +876,9 @@ fn ram_rows<'py>(
     Ok((ram, shape[0], shape[1]))
 }
 
-/// Schema 9's `chase` `[N, 7]` and `entity_chase` `[N, 12, 12]` (`env::observation::chase_blocks`) of `N` RAM rows,
-/// `watch` the frames watched (`Watch`; None: none, a flip and every turn just now): what the engine puts in those
-/// keys with `obs.chase` on, for parity tests and the replay check.
+/// Schema 9's `chase` `[N, 8]` and `entity_chase` `[N, 12, 12]` (`env::observation::chase_blocks`) of `N` RAM rows,
+/// `watch` the frames watched (`Watch`; None: none, a player's first look): what the engine puts in those keys with
+/// `obs.chase` on, for parity tests and the replay check.
 #[pyfunction]
 #[pyo3(signature = (ram, watch=None))]
 pub fn chase_blocks<'py>(
@@ -960,13 +962,14 @@ impl PyWatch {
         PyWatch { inner: Mutex::new(zelda::watch::Watch::default()) }
     }
 
-    /// Feeds each RAM row as one real frame, in order.
+    /// Feeds each RAM row as one real frame, in order (a row of `RAM_SIZE` or more brings the room's tiles too, as
+    /// `ReplayPlayer.ram` gives them: the watch then tells a blocked monster's turn from a decision's).
     fn frame<'py>(&self, py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<()> {
         let (ram, n, width) = ram_rows(py, ram)?;
         let ram = ram.as_slice()?;
         let mut watch = self.inner.lock();
         for i in 0..n {
-            watch.frame(&ram[i * width..i * width + 0x800]);
+            watch.frame(&ram[i * width..(i + 1) * width]);
         }
         Ok(())
     }
@@ -1005,7 +1008,7 @@ impl PyWatch {
         for i in 0..n {
             let image = &ram[i * width..i * width + 0x800];
             for slot in 1..=12usize {
-                if let Some(t) = zelda::shooter::throw(image, slot, &watch.slot(slot)) {
+                if let Some(t) = zelda::shooter::throw(image, slot, &watch) {
                     out[(i * 12 + slot - 1) * PROBE..(i * 12 + slot) * PROBE].copy_from_slice(&[
                         1.0,
                         t.loaded as u8 as f32,
@@ -1039,6 +1042,41 @@ impl PyWatch {
             );
         }
         Ok(PyArray::from_vec(py, out).reshape([n, NUM_ENTITY_SLOTS, ENTITY_WIZZROBE_SIZE])?.into_any())
+    }
+
+    /// The belief over the chase target (`zelda::belief`) with a RAM row's Link and LongTimerCycle, for each of `N`
+    /// rows: `[N, 5]` float32 `other` (the chance of flag 1), `flip` (the expected frames to the next flip), `x`, `y`
+    /// (the favoured target), `weight` (its weight). For the replay checks.
+    fn belief_probe<'py>(&self, py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        let (ram, n, width) = ram_rows(py, ram)?;
+        let ram = ram.as_slice()?;
+        let watch = self.inner.lock();
+        let mut out = Vec::with_capacity(n * 5);
+        for i in 0..n {
+            let row = &ram[i * width..i * width + 0x800];
+            let belief = watch.belief(row);
+            let ((x, y), weight) = belief.favoured(zelda::watch::Watch::link_target(row));
+            let flip = belief.flip_expected(row[zelda::chase::LONG_TIMER_CYCLE]);
+            out.extend_from_slice(&[belief.other(), flip, x as f32, y as f32, weight]);
+        }
+        Ok(PyArray::from_vec(py, out).reshape([n, 5])?.into_any())
+    }
+
+    /// Each slot 1-12's memory as it stands: `[12, 6]` float32 `kind`, `turn_since`, `quiet` (-1 none), `out` (the
+    /// turn timer known 0), `wish`, `gohma_since` (-1 for any other memory). For the replay checks.
+    fn slot_probe<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let watch = self.inner.lock();
+        let mut out = Vec::with_capacity(12 * 6);
+        for slot in 1..=12usize {
+            let s = watch.slot(slot);
+            let gohma = match s.memory {
+                zelda::watch::Memory::Gohma { since } => since as f32,
+                _ => -1.0,
+            };
+            let quiet = s.turn.quiet.map_or(-1.0, |q| q as f32);
+            out.extend_from_slice(&[s.kind as f32, s.turn.since as f32, quiet, s.turn.out as u8 as f32, s.wish, gohma]);
+        }
+        Ok(PyArray::from_vec(py, out).reshape([12, 6])?.into_any())
     }
 }
 
@@ -1311,8 +1349,7 @@ impl PyGame {
             py,
             || {
                 let mut g = self.inner.lock();
-                let render = g.render;
-                movie::play(&mut Player(&mut g.session, render, &stop), &m, &dir)
+                movie::play(&mut Player(&mut g.session, &stop), &m, &dir)
                     .map_err(|e| format!("{e:#}"))?;
                 Ok::<_, String>(g.rebuild())
             },

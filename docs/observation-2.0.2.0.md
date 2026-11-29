@@ -16,10 +16,12 @@ the screen shows it until it acts. Such a value is never read. What a player can
 monster stops, lands, catches, appears) and what he can learn by watching (fixed timers, fixed periods, the chances of
 a random draw) is given, with the counting a human does in his head done for him. The counting needs memory across
 frames, which RAM does not keep: **`zelda::watch::Watch`**, one per session machine, sees the RAM after every real
-frame (`executor::Machine::step`, the same frames the game runs; look-ahead frames are not watched), and the
-observation reads it with the RAM (`GameView::watch`). A load or `Session::restore` forgets it (the start states are
-saved before a room entry, where every monster is then seen from its spawn); a `Session::checkpoint`/`resume` (search
-trials) keeps it exactly.
+frame (`executor::Machine::step`, the same frames the game runs, movie playback included; look-ahead frames are not
+watched), and the observation reads it with the RAM (`GameView::watched`, `GameView::watch`). A load (`Session::load`,
+a savestate loaded or the console reset under a live game) forgets it; an in-memory snapshot carries it
+(`Session::snapshot`/`restore`, `checkpoint`/`resume`: search trials, `SpecialistEnv::save`/`load`, the explorer's
+cells); a state decoded from bytes (`TFZSTATE` files, replay keyframes, a chain's checkpoint) has none, the format holds
+the machine only (§6).
 
 ## 1. Rupees read the purse (`link` `rupees`, `rupees_spare`, `rupees_few`)
 
@@ -68,6 +70,18 @@ thrown in none of those frames. Each timer is weighed by its chance times that n
 walked through the unchanged rule `shooter::goriya_rule`). Were every timer ruled out (the watch missed the event:
 it started mid-room), the timer reads as run out.
 
+**"Wants to shoot" (`$412`) is not read either.** A Goriya sets it at each grid point when the longer axis to the chase
+target is under `$51` px, and faces the target then (asm:Goriya_Update): a turn seen there shows it set; a grid point
+passed facing as before leaves it set only if the target lay that way within reach, which hangs on the chase target,
+itself hidden (§5). The watch keeps a chance per slot (`watch::Slot::wish`): 1 after a turn seen at a grid point, 0
+after its throw (asm:Shooter_ShootIfWanted clears it) and at its spawn (room entry zeroes `$0300-$051F`,
+asm:Room_EnterCommon), and after a grid point passed facing as before the belief's chance that the target lay that way
+within `$51` (`watch::decide`). `goriya_rule` takes the expectation over it. A blue one throws on the first frame it
+may, so each able frame it does not throw weighs the catch's timers and the wish together (`watch::goriya_frame`: a
+timer out keeps 1 − the wish of its weight; the wish keeps the chance it was clear or no timer still possible was out
+yet): a wish seen set rules a timer out at once, as before, and one in doubt is shown clear as the frames pass. A red
+one's run counts a frame able when its wish is more likely set than not.
+
 | Column | Value | Why a player could know it |
 |---|---|---|
 | `loaded` | live, boomerang home, not stunned, no clock | all on screen |
@@ -104,9 +118,14 @@ the shot at `$10`. Red types (`$02`, `$04`, `$07`, `$08`) start the stand only o
 more.
 
 **Audit.** `will_throw`/`may_throw` are 1 only inside a stand (it stopped: seen; the stand's length is fixed), and
-`throw_time` counts the stand: nothing hidden. Kept. **New:** `heat` for a red one, 1 − `Gate::RedWalker.survival(run)`
-over the frames in a row it could have started its stand (timer 0, the wish set, no invincibility) and did not; 0 in
-the stand. A blue one starts at once (no heat).
+`throw_time` counts the stand: nothing hidden. Kept; "wants to shoot" is no longer read there: a stand starts only with
+it set and nothing clears it before the shot (the stand's q-speed is 0, so no grid-point decision runs). **New:** `heat`
+for a red one, 1 − `Gate::RedWalker.survival(run)` over the frames in a row it could have started its stand (timer 0,
+no invincibility, and the wish as its decisions show it: set after a turn seen at a grid point, which every turn
+of a wanderer sets, asm:Wanderer_Return@SetDirTowardTarget; after a grid point passed facing as before, set only
+if a homing turn onto its own facing was drawn, `(rate + 1) / 256` with the target within 8 px on an axis under the
+belief, counted when more likely than not), and did not; 0 in the stand. A blue one starts at once (no heat).
+`watch::tests::a_red_walkers_heat_does_not_read_its_wish_byte`: two games alike but for `$412` read the same.
 
 ### Zora, Aquamentus, Gohma, the red Wizzrobe
 
@@ -182,36 +201,82 @@ shove's first frame, cut at the grid point there; against the wall, nothing left
 
 ## 5. The other hidden-value inputs: audited and replaced
 
-The audit found four more inputs that read a timer a random byte drew. r41-int is a fresh generation (every older
-schema is refused), so each now gives its fair version, from the same watch:
+The audit found more inputs that read a hidden draw. r41-int is a fresh generation (every older schema is refused), so
+each now gives its fair version, from the same watch:
 
-- **`chase` `flip_time`** (schema 9). Each time `ChaseLongTimer` (`$4A`) is found at 0 the play update reloads it with
-  `Random+1 AND 7` and toggles `IsChasingOtherTarget` (`$60`; asm:Mode5Play_UpdateWorld@UpdateWeapons, the only code
-  that writes either); the timer ticks once every 10 frames with `LongTimerCycle` (`$26`, asm:Nmi_Isr@UpdateTimers).
-  Schema 9-10 read the drawn reload. **Now** (`zelda::chase::flip_expected`): the watch sees the flip (the monsters
-  turn to the mirror point or back to Link) and counts the frames since; the column is the expected frames to the next
-  flip over the reloads 0-7 (alike) whose flip is still to come, / 70. Where the 10-frame ticks fall is the game's
-  clock (`$26`, a fixed count from power on, as the frame counter's beats in `frame_phase_32`), not a draw.
+- **The chase target** (`chase` `other`, `target_dx`, `target_dy`, `flip_time`; `entity_chase` `toward*`, `chance`,
+  `reverse`; a Goriya's `will_throw`/`may_throw` and its wish; a red walker's wish). The game: while
+  `IsChasingOtherTarget` (`$60`) is 0 the target (`ChaseTargetX/Y`, `$61/$62`) is Link's corner, copied every frame;
+  each world update that finds `ChaseLongTimer` (`$4A`) at 0 reloads it with `Random+1 AND 7` and toggles the flag; on
+  0 -> 1 the target becomes Link's corner mirrored (X EOR $FF, Y EOR $FF) unless the food moved it first, and stays
+  until the flag returns to 0 (asm:Mode5Play_UpdateWorld@CheckChaseTarget, the only code that writes `$4A`/`$60`); the
+  timer ticks on the frames LongTimerCycle (`$26`) wraps (asm:Nmi_Isr@UpdateTimers); food on the ground in a room
+  whose first monster it attracts is the target every frame (asm:Boomerang_UpdateOrFood@CheckMonsterType). **Nothing
+  on screen shows a toggle** until a monster decides at a grid point: schema 9-10 read `$60-$62` and `$4A`, the drawn
+  timer and its hidden expiry. **Now** (`zelda::belief::Belief`, in the watch): a weight for every (flag, timer) a
+  player cannot rule out, and for flag 1 the point of the flip it came from. Each frame runs the game's own process on
+  it: a tick (`$26` wrapped: the game's clock, a fixed count from power on, not a draw) moves every timer down, each
+  world update flips the weight at timer 0 to the other flag split over the 8 reloads alike (but a flip on the frame
+  right after a reload of 0 reloads 0 or 4 alike: the register shifts one bit a frame, asm:Nmi_Isr@ScrambleRandom, so
+  `Random+1`'s low bits are the frame before's bits 1-3, two of them 0; the golden `d3first` replay's 2,903 flips drew
+  0 and 4 about twice as often as each other value, 571 and 605 against 273-309, for that reason), a flip to 1 takes
+  the mirror of Link's corner (or the food) as it stands on that frame. Each decision a player sees weighs it
+  (`watch::decide`): a monster under the wanderer rule or the Goriya rule (`chase::rule`) arriving at a grid point,
+  turning or keeping its facing, weighs every target by the chance its rule gives what it did there (a wanderer:
+  `(rate + 1) / 256` homing when the target is within 8 px on an axis, else the perpendicular turn toward it if its
+  turn timer is out, with the watch's chance of that, else its facing kept; asm:Wanderer_MoveAndTurn; the Goriya rule:
+  toward the target along the longer axis when under `$51`, else kept; asm:Goriya_Update), each target keeping at
+  least 2% of its weight (a decision read wrongly, a turn the rules do not model, must not settle the flag for good);
+  a decision no target explains changes nothing. The columns: `other` the chance of flag 1; `target_dx/dy` the target
+  the belief favours
+  (Link, the food, or the flip's point with the most weight; Link on a tie) minus Link; `target_belief` (new, the
+  last column) that target's weight; `flip_time` the expected frames to the next toggle over the belief, / 70. Every
+  reader downstream takes the same favoured target: `entity_chase` (`chase::turn_toward`), a Goriya's rule
+  (`shooter::goriya_rule`), and through the wishes the watch keeps (§2) the heat and the threat lane. The flips no
+  monster shows are a player's guess, as they are a player's: with no decision seen the belief drifts back to even
+  odds within about 70 frames. `crates/env/tests/chase.rs` (a turn only flag 0 explains, one only flag 1 explains,
+  the flag's bytes changed alike), `zelda::belief` and `zelda::watch` tests; calibration below (§6).
 - **`entity_chase` `timer_turn`** (schema 9). A wanderer reloads `Wanderer_ObjTurnTimer` (`$478`) with `Random,X`
-  (0-255 frames) at every turn it takes at a grid point and counts it down once an update; with it at 0 a grid point
-  without the homing turn turns it perpendicular (asm:Wanderer_Return@TurnIfTime). Schema 9-10 read the drawn
-  timer (1 when it is out by the next grid point). **Now** (`zelda::chase::timer_turn_chance`): the watch sees each
-  turn (its facing changing on a grid point, not shoved) and counts the updates since, and remembers the last grid
-  point it passed without turning (its timer was not out there); the column is the share of the reloads still
-  possible that are out by the next grid point. A homing turn that keeps its facing reloads the timer unseen: the
-  column then counts from the turn a player saw, as he would.
+  (0-255 frames) at every turn it takes at a grid point and counts it down once an update of its own; with it at 0 a
+  grid point without the homing turn turns it perpendicular (asm:Wanderer_Return@TurnIfTime). Schema 9-10 read the
+  drawn timer. **Now** (`zelda::chase::timer_turn_chance`): the watch sees each turn and counts the updates since,
+  and remembers the last grid point it passed without turning (its timer was not out there); the column is the share
+  of the reloads still possible that are out by the next grid point. What counts: an update that counts the timer
+  down (none in the spawn cloud; for the types asm:Wanderer_Update runs, Darknuts, Gibdo, Stalfos, Like-Like, Vire,
+  Bubbles, Ghini, none while shoved, stunned or under the clock: that routine returns first; the Moblins, Octoroks
+  and the blue Leever enter asm:Wanderer_MoveAndTurn directly, which counts first). What is a turn: a facing changed on
+  the frame it arrives at a grid point, or on a later frame there when the way it faced was open; a facing changed
+  where the way was blocked is the tile test's (asm:Walker_CheckTileCollision runs only on a frame that starts on a
+  grid point and turns a blocked monster without a reload: `watch::blocked`, the room's bounds and the tile ahead read
+  from PRG-RAM as asm:Tile_GetAheadOfObj reads them) and counts as nothing (so does one the watch has no tiles for).
+  A monster spawned since the room was entered starts with the timer at 0 (asm:Room_EnterCommon zeroes
+  `$0300-$051F`; 829 of 829 spawns on the golden replays read 0): its first decision reloads it whatever it does, so
+  the column reads 1 until then. A grid point passed facing as before where the homing turn onto its own facing is more
+  likely than not under the belief (the target in line ahead) is read as a reload too; otherwise as a grid point
+  passed without one. Calibration in §6.
 - **Schema 6 `phase_time`** (entity 38) of a **blue Wizzrobe** read ObjTimer while it walks: the walking phase's drawn
   length. **Now 0 while it walks** (dropped: `entity_wizzrobe`'s `walked` and `stop_soon` are its fair version, no
-  duplicate); its stand (14 frames) and its teleport (`$20`) run from a start that is seen and keep their frames.
+  duplicate); its stand (14 frames) and its teleport (`$20`) run from a start that is seen and keep their frames. One
+  spawned since the room was entered has its step counter at 0 (asm:Room_EnterCommon zeroes `$0412`; 89 of 89 spawns
+  on the golden replays read 0): `entity_wizzrobe` `turn_known` from its first frame, as a player counting its steps.
 - **Schema 6 `phase_time` of Gohma with its eye closed** read `Gohma_ObjNextOpenEyeCounter` (`$42C`), reloaded with
   `$C0 OR Random,X` when an opening begins and counted down every second frame (asm:Gohma_Update@DecNextOpenEyeCounter:
   openings 384 to 510 frames apart): a drawn wait the lead's list missed. **Now**
   (`zelda::object_rules::gohma_next_open`): the watch counts the updates since its eye last began to open (seen); the
   column is the expected frames to the next opening over the 64 reloads still to run out. With the eye open it reads
-  the `$80`-frame opening's frames left, seen.
+  the `$80`-frame opening's frames left, seen. One spawned since the room was entered has the counter at 0 (room entry
+  zeroes `$042C`, asm:Room_EnterCommon) and opens on its first update: the watch reads it as past every reload (0).
 - **`entity_threat` `lane_wait`, `lane_soon`** (schema 8, `zelda::threat::lane`) read a Goriya's ObjTimer, the catch's
-  draw: changed with item 2 (`shooter::goriya_timer`, the expectation over the weighed catch timers). The walking
-  shooters' lane reads their stand (seen): kept.
+  draw, and its "wants to shoot": now the expectation over the weighed catch timers (`shooter::goriya_timer`) and over
+  the wish the watch keeps (§2). The walking shooters' lane reads their stand (seen): kept.
+- **Hidden positions** (`obs.hidden_positions`, schema 6): the default was `ram`, the position the game keeps for a Red
+  Wizzrobe between appearances and Ganon while invisible, which nothing on screen shows. **Now `last_seen`** by
+  default (`env::config::ObsConfig`, `ObservationBuilder`: where it was last drawn in the room, its velocity 0 while
+  hidden), for every family (Ganon's `specialists/ganon.yaml` named the question open); `ram` stays a value a task may
+  name.
+- **`history` `duration_0..3`** (renamed from `duration_4`, `_8`, `_16`, `_32`): the duration head's slot of the last
+  action, by index; a slot's length depends on the action kind (2.0.2.0's action schema gives WAIT and MOVE different
+  lengths).
 
 Read no draw (kept): `entity_chase` `chance` and the red Goriya's lane wait (128 frames) are chances, never the byte;
 `entity_contact`, `entity_rel`, `entity_threat` `soon_*`/`near_*` are positions, velocities and the touch rule;
@@ -229,33 +294,78 @@ but for the register (one with the Goriya's byte at `$23`, a throw, on every fra
 
 ## 6. What the watch does not see, and the tests
 
-- A watch that starts mid-room (a load not before a room entry, a `restore`) counts from its first frame as if the
-  event had just happened; the start states are pre-entry states, so in training every Goriya, Aquamentus and Wizzrobe
-  is watched from its spawn.
+- **Where the watch starts.** It counts from its first frame as if each event had just happened (a Goriya just caught,
+  Aquamentus's volley just come) and holds the chase target at its resting odds; a monster first seen on that frame is
+  not "spawned" (nothing known of its turn timer, its wish at even odds). The start states are pre-entry states, so a
+  training episode loaded from one watches every monster from its spawn. Mid-room starts do occur: the backward
+  curriculum's per-decision states (`env::explore`) when a track is trained on, `ChainEnv::start_from_checkpoint` (a
+  replay keyframe), a `SpecialistEnv::restore` of a decoded state. An in-memory snapshot carries the watch
+  (`SessionSnapshot::watch`: `Session::snapshot`/`restore`, the pre-entry captures, the pool's snapshots); bytes do
+  not: `TFZSTATE` holds the machine only (adding the watch is a format version, which stales every state), so those
+  starts begin unwatched.
+- **The decisions read.** A slot starts afresh on a new object type and on a spawn cloud beginning (metastate 1 from
+  0: asm:Obj_SetTypeAndClear; the same type in the next room's slot, which the room's entry cleared, read as a
+  spawn). A monster's own update, and so its decision, runs only from the frame after its cloud ends
+  (asm:Obj_AnimateMetastate runs instead until then). A facing changed while its input direction was 0 (its first
+  update after the init: asm:Walker_CheckTileCollision's alternate direction search turns it whatever the tiles) is
+  read as a blocked monster's turn. On the golden `d3first` replay these three brought a blue Goriya's "sure" frames
+  that did not throw from 338 to none.
 - **The frames counted are the game's.** A lag frame (the frame counter unmoved: the NMI did not run) changes nothing;
-  the frames after a pause or the item submenu tick no timer (asm:Nmi_Isr@UpdateTimers), so they add no frame since
-  the event; the flute's tune and a dark room brightening tick the timers but freeze the room (asm:Mode5Play_Update),
-  so no monster could act then: a run of able frames neither grows nor ends on them.
+  the frames after a pause or the item submenu tick no timer (asm:Nmi_Isr@UpdateTimers). The world update (the
+  monsters, the chase target) is decided per cause, as asm:Mode5Play_Update reads them: it runs when the flute timer
+  reads 0 after the NMI's tick (the frame the flute is played runs, its tune's frames do not), when the room was not
+  brightening as the frame began (the frame a candle starts it runs), when no pause is set as the update reads it (the
+  unpause frame runs, the pause frame does not), with the submenu closed before and after (Start opens it instead), and
+  in a play mode not being left (`GameMode` 5, 9, `$A`-`$C`, `IsUpdatingMode` set).
 - `goriya_able` reads the frame's end; the room for a shot must hold at the frame before's end and this one's (a slot
   freed, or a counted shot ended, later in the frame than the Goriya's own update does not count for it). A stun
   landed after the Goriya's update reads as unable for that frame (the cautious side: no timer ruled out wrongly).
   `tests/test_obs_shooter.py` measures what is left on the golden replay (at most 10 excused frames).
 - Tests on constructed RAM: `zelda::shooter` (the gates' longest runs 904/434; a blue Goriya's drawn timer not read,
   each wait ruled out in turn; a red Goriya's heat rising from the 48th frame, 1.0 past 905, 0 on the throw, 0 when it
-  stops being able; a red walker's heat; Aquamentus's reload not read until the mouth opens), `zelda::watch`,
-  `zelda::wizzrobe` (stop chances, the drawn timer not read, landings and their tile test, the turn known only after
-  one is seen), `crates/env/tests/shooter.rs` (the blocks through a fed watch), `env::observation::tests` (the purse
-  during a count, the shove cut at a wall). Against recorded games (`tests/test_obs_shooter.py`, golden `d3first` and
+  stops being able; a red walker's heat; Aquamentus's reload not read until the mouth opens), `zelda::watch` (the
+  freeze edges per cause, turns and grid points passed, a stunned, shoved or clocked wanderer not counting, a blocked
+  turn not a reload, the timer out from a spawn, the chase target learned from a decision and the flag's bytes not
+  read, a red walker's heat alike whatever `$412` holds), `zelda::belief` (the flips run forward; a decision settles
+  the flag; food), `zelda::wizzrobe` (stop chances, the drawn timer not read, landings and their tile test, the turn
+  known once seen or from a spawn), `crates/env/tests/shooter.rs` (the blocks through a fed watch, the wish from a turn
+  seen), `crates/env/tests/chase.rs` (the belief through decisions, `$4A`/`$60-$62` not read; `timer_turn` whatever
+  `$478` holds), `env::observation::tests` (the purse during a count, the shove cut at a wall). Through the session
+  (`crates/env/tests/watch_session.rs`): the env's watch equals a watch fed every real frame since the load (a frame
+  sink) and its chase, shooter and Wizzrobe blocks read alike, over 150 decisions in a Goriya room; a save/load and a
+  trial mid-room leave the next observation bit-identical; a restore takes the snapshot's watch, none from bytes, and
+  a reset of the watch forgets it. Against recorded games (`tests/test_obs_shooter.py`, golden `d3first` and
   `d2first`): no Goriya throws where the rule said it could not; a blue one always throws where it said it surely would;
   its doubtful frames' throws match their chances; a red one throws about 2 in 256 of its sure frames; its heat never
   falls while it stays able; every other shooter's shot on the frame before and through the 16 frames before as before;
   a blue Wizzrobe's stands, turns and landings as its row said.
-- `crates/env/tests/chase.rs`: `flip_time` 20 frames after a watched flip (25 / 70 whatever `ChaseLongTimer` holds)
-  and past every reload (1 / 70); a Darknut's `timer_turn` the same whatever `$478` holds; `zelda::chase` and
-  `zelda::object_rules` (Gohma's next opening counted from the last, not `$42C`; a walking blue Wizzrobe's 0).
 
-**Cost.** One process, the golden `d3first` replay's first 30,000 frames (load average ~30-40): the watch takes 0.22 µs
-a frame against the emulator's 89.6 µs (0.25%); per decision, `entity_shooter` 0.05 µs, `entity_wizzrobe` 0.09 µs and
-both chase keys 0.18 µs, against ~15 emulated frames (~1.3 ms). The env's decisions a second (random legal actions,
-five families) were within the noise of a machine at load 30-50 (r41-int 184 and 165 a second, obs58 167 and 159,
-interleaved; the same tree swung by half per family between repeats).
+**Calibration** (`tests/test_obs_belief.py`, a watch fed every frame of the golden replays with the room's tiles,
+against what the game did next; d3first / d2first):
+
+- **The chase flag.** On ~84,000 world frames each, the belief's chance of flag 1 against the flag, by tenths: 0.03 /
+  0.03 said, 0.03 / 0.02 true; 0.16 / 0.16 said, 0.16 / 0.19 true; ... 0.48 / 0.48 said, 0.46 / 0.49 true; 0.97 /
+  0.97 said, 0.93 / 0.91 true. Sure (under 1% or over 99%) and wrong on 32 frames of each. About 12% of the frames
+  are outside 0.3-0.7: most of the time no decision has shown the flag and the belief sits near even odds, as a
+  player's would.
+- **`flip_time`.** Over the waits the world ran through (74,000-76,000 frames each), expected frames to the next flip
+  24.8 / 24.9 against 23.5 / 23.6 real; by tenth of the prediction 18.3 against 18.0, 24.8 against 23.4, 32.4 against
+  30.5. The flips' own law is the game's: 2,532 of the 2,567 gaps between flips in uninterrupted play matched
+  `flip_frames` of the reload and the cycle exactly.
+- **`timer_turn`.** By tenths of the column (every 8th frame, each wanderer): 0.07 said, 0.13 true; 0.14 said, 0.22
+  true; 0.24, 0.27 / 0.25; 0.33, 0.29 / 0.33; the 1.0s (a long count with no reload seen) 0.53 / 0.40 true. The 1.0s
+  read high where a reload went unseen (a homing turn onto its own facing judged less likely than not, a decision turn
+  the watch cannot tell from a blocked one: the timer is then longer than the count). It reads low early after a
+  turn, which is not settled: the watch counts the timer's own steps down exactly (99.6% of the byte's), and the
+  reloads seen spread a little low (0-15 on 9% of 865 seen turns against 6% alike), which explains part of it. The test
+  bounds it at 0.12 a tenth.
+- **Gohma's next opening.** The golden replays kill both Gohmas in their first opening, so a run of 12,000 frames
+  in its room (6x1C, Link standing, his hearts kept full): 27 openings, every gap within 384-510 (as
+  `$C0 OR Random,X` two frames a step says), the expected wait 160 frames on average against 166 real.
+
+**Cost.** One process, the golden `d3first` replay's first 30,000 frames (load average ~45-60): the watch, with the
+belief, takes 0.82 µs a frame against the emulator's 190 µs (0.43%); per decision, `entity_shooter` 0.15 µs and both
+chase keys 14 µs (the belief's favoured target, every row against every row), against ~15 emulated frames (~2.9 ms
+at that load). Schema 11's first round, without the belief: 0.22 µs against 89.6 µs (0.25%), load ~30-40. The env's
+decisions a second (random legal actions, five families) were within the noise of a machine at load 30-50 (r41-int
+184 and 165 a second, obs58 167 and 159, interleaved; the same tree swung by half per family between repeats).

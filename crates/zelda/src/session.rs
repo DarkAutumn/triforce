@@ -40,7 +40,9 @@ pub struct LoadOptions {
     pub entry: Option<crate::room_entry::EntryDraw>,
 }
 
-/// Everything needed to resume a session exactly.
+/// Everything needed to resume a session exactly: the machine, the executor's flags, the counters and the watch (what a
+/// player watching the frames so far remembers, `crate::watch`). A state decoded from bytes (`TFZSTATE` files, replay
+/// keyframes, chain checkpoints) has none: the format holds the machine only, so its watch starts unwatched.
 #[derive(Clone, Debug)]
 pub struct SessionSnapshot<S> {
     pub machine: S,
@@ -48,15 +50,15 @@ pub struct SessionSnapshot<S> {
     pub just_exited_cave: bool,
     pub total_frames: u64,
     pub steps: u64,
+    pub watch: Watch,
 }
 
-/// Everything needed to continue a session mid-episode exactly (search): the snapshot plus the real-frame counter
-/// (the ledger's discount and expiry read it), the watch, the credit ledger and the current state and mask.
+/// Everything needed to continue a session mid-episode exactly (search): the snapshot (with the watch) plus the
+/// real-frame counter (the ledger's discount and expiry read it), the credit ledger and the current state and mask.
 #[derive(Clone, Debug)]
 pub struct SessionCheckpoint<S> {
     snapshot: SessionSnapshot<S>,
     frame: u64,
-    watch: Watch,
     ledger: FutureCreditLedger,
     state: Option<Arc<GameView>>,
     mask: ActionMask,
@@ -490,6 +492,17 @@ impl<N: Nes> Session<N> {
         Ok(self.state())
     }
 
+    /// Forgets the watch (the machine was replaced underneath the session: a savestate loaded, the console reset).
+    pub fn reset_watch(&mut self) {
+        self.machine.watch.reset();
+    }
+
+    /// Holds the raw controller byte for one real frame through the machine (the frame counter and the watch see it),
+    /// without rebuilding the state: movie playback, which rebuilds once at its end.
+    pub fn run_frame(&mut self, buttons: u8) {
+        self.machine.step(buttons, 1);
+    }
+
     /// Writes variables at the current frame (no emulation) and rebuilds the state and mask.
     pub fn apply_ram(&mut self, values: &[(Var, u8)]) -> &Arc<GameView> {
         for &(var, value) in values {
@@ -515,13 +528,14 @@ impl<N: Nes> Session<N> {
             just_exited_cave: self.executor.just_exited_cave,
             total_frames: self.total_frames,
             steps: self.steps,
+            watch: self.machine.watch.clone(),
         }
     }
 
-    /// Resumes a snapshot without stepping (steps and total frames come from the snapshot).
+    /// Resumes a snapshot without stepping (steps, total frames and the watch come from the snapshot).
     pub fn restore(&mut self, snapshot: &SessionSnapshot<N::State>) -> &Arc<GameView> {
         self.machine.nes.restore(&snapshot.machine);
-        self.machine.watch.reset();
+        self.machine.watch.clone_from(&snapshot.watch);
         self.executor.was_in_cave = snapshot.was_in_cave;
         self.executor.just_exited_cave = snapshot.just_exited_cave;
         self.total_frames = snapshot.total_frames;
@@ -534,13 +548,12 @@ impl<N: Nes> Session<N> {
         self.state()
     }
 
-    /// An exact checkpoint of the session mid-episode (unlike `snapshot`, it keeps the frame counter, the watch and
-    /// the credit ledger, so `resume` continues bit-identically).
+    /// An exact checkpoint of the session mid-episode (unlike `snapshot`, it keeps the frame counter and the credit
+    /// ledger, so `resume` continues bit-identically).
     pub fn checkpoint(&self) -> SessionCheckpoint<N::State> {
         SessionCheckpoint {
             snapshot: self.snapshot(),
             frame: self.machine.frame,
-            watch: self.machine.watch.clone(),
             ledger: self.ledger.clone(),
             state: self.state.clone(),
             mask: self.mask,
@@ -557,7 +570,7 @@ impl<N: Nes> Session<N> {
         self.total_frames = s.total_frames;
         self.steps = s.steps;
         self.machine.frame = checkpoint.frame;
-        self.machine.watch.clone_from(&checkpoint.watch);
+        self.machine.watch.clone_from(&s.watch);
         self.ledger.clone_from(&checkpoint.ledger);
         self.state.clone_from(&checkpoint.state);
         self.mask = checkpoint.mask;
@@ -670,14 +683,13 @@ impl<N: Nes> Session<N> {
     }
 
     fn build_state(&self) -> GameView {
-        let mut view = GameView::new(
+        GameView::watched(
             &self.machine.ram_image(),
             self.machine.frame,
             self.executor.just_exited_cave,
             self.map.clone(),
-        );
-        view.watch = self.machine.watch.clone();
-        view
+            self.machine.watch.clone(),
+        )
     }
 
     fn rebuild(&mut self) {
@@ -864,5 +876,6 @@ fn capture<N: Nes>(
         just_exited_cave: e.just_exited_cave,
         total_frames,
         steps,
+        watch: m.watch.clone(),
     }
 }

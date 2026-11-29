@@ -92,8 +92,8 @@ pub const ENTITY_REL_SIZE: usize = 10;
 pub const ENTITY_CONTACT_SIZE: usize = 23;
 /// Schema 8: `entity_threat` columns a slot (`threat_block`).
 pub const ENTITY_THREAT_SIZE: usize = 15;
-/// Schema 9: `chase` columns (`chase_blocks`).
-pub const CHASE_SIZE: usize = 7;
+/// Schema 9: `chase` columns (`chase_blocks`; schema 11: 8).
+pub const CHASE_SIZE: usize = 8;
 /// Schema 9: `entity_chase` columns a slot (`chase_blocks`).
 pub const ENTITY_CHASE_SIZE: usize = 12;
 /// Schema 10: `entity_shooter` columns a slot (`shooter_block`; schema 11: 5).
@@ -573,7 +573,8 @@ fn build_feature_names() -> FeatureNames {
     let mut history = vec!["has_last_action".to_string()];
     history.extend(ActionKind::ALL.iter().map(|k| format!("kind_{}", k.name())));
     history.extend(DIRECTIONS.iter().map(|d| format!("dir_{}", d.name())));
-    history.extend(DURATIONS.iter().map(|d| format!("duration_{d}")));
+    // By the duration head's slot: a slot's length depends on the action kind (schema 11).
+    history.extend((0..DURATIONS.len()).map(|i| format!("duration_{i}")));
     history.push("frames".into());
     history.extend(
         Interrupt::ALL
@@ -616,7 +617,9 @@ fn build_feature_names() -> FeatureNames {
         entity_threat.extend(["stand", "N", "S", "W", "E"].iter().map(|m| format!("{group}_{m}")));
     }
     entity_threat.extend(s(&["lane_ready", "lane_wait", "lane_in", "lane_soon", "bomb_carrier"]));
-    let chase = s(&["other", "target_dx", "target_dy", "flip_time", "hotspot_dx", "hotspot_dy", "mirror_gap"]);
+    let chase = s(&[
+        "other", "target_dx", "target_dy", "flip_time", "hotspot_dx", "hotspot_dy", "mirror_gap", "target_belief",
+    ]);
     let entity_chase = s(&[
         "turns", "grid_time", "toward", "toward_N", "toward_S", "toward_W", "toward_E", "chance", "reverse",
         "timer_turn", "toward_link", "reverse_link",
@@ -1083,7 +1086,7 @@ pub fn threat_block(
                 (0.0, 1.0)
             };
         }
-        if let Some(lane) = m.slot.filter(|_| m.backed).and_then(|s| threat::lane(ram, s, grid, &watch.slot(s))) {
+        if let Some(lane) = m.slot.filter(|_| m.backed).and_then(|s| threat::lane(ram, s, grid, watch)) {
             c[10] = b(lane.ready);
             c[11] = if lane.ready { (lane.wait / 32.0).min(1.0) } else { 0.0 };
             c[12] = b(lane.inside);
@@ -1101,43 +1104,45 @@ pub fn threat_block(
 
 /// Schema 9's two blocks (round40.md "The chase target"; `zelda::chase`): where the monsters are sent and what each
 /// grid-point walker may do at its next grid point. Arithmetic on the current RAM and `watch` (no emulator step, no
-/// random byte, no timer a random byte drew: schema 11). Observation slot `i` is RAM object slot `i + 1`; the
-/// treasure slot is all 0.
+/// random byte, no timer a random byte drew, and since schema 11 none of the chase flag's bytes `$4A`, `$60-$62`: the
+/// target is the watch's belief, `zelda::belief`, updated only by the monsters' decisions a player sees). Observation
+/// slot `i` is RAM object slot `i + 1`; the treasure slot is all 0.
 ///
-/// `chase` (`[7]`): `other` (`$60`: the monsters chase the stored point, not Link); `target_dx`, `target_dy` (the
-/// chase target `$61/$62` minus Link's corner, / 255: 0 while it is Link); `flip_time` (the frames a player can expect
-/// to the next flip of `$60`, over the reloads still possible since the flip watched last,
-/// `zelda::chase::flip_expected`, / 70; schema 9-10 read the drawn timer); `hotspot_dx`, `hotspot_dy` (Link's corner
+/// `chase` (`[8]`): `other` (the chance the monsters are sent to the stored point, not Link); `target_dx`,
+/// `target_dy` (the target the belief favours minus Link's corner, / 255: 0 while it is Link); `flip_time` (the
+/// expected frames to the next flip of the flag over the belief, / 70); `hotspot_dx`, `hotspot_dy` (Link's corner
 /// minus the mirror's fixed point 127.5, / 128, clipped); `mirror_gap` (the larger axis gap between Link and his
-/// mirror, |2v - 255|, / 255).
+/// mirror, |2v - 255|, / 255); `target_belief` (the belief's weight on the favoured target).
 ///
-/// `entity_chase` (`[12, 12]`), for a monster `zelda::chase::turn_at` covers (the wanderers and the Goriya rule; a
-/// live one that is not knocked back, stunned or frozen by the clock), else all 0: `turns` 1; `grid_time` (frames to
-/// the frame it decides at its next grid point, / 64, at most 1); `toward` (the chase target is within its turn
-/// window there: 8 px on an axis for a wanderer, $51 on the longer axis for the Goriya rule); `toward_{N,S,W,E}` (the
-/// direction of that turn); `chance` (the chance it is taken there: (rate + 1) / 256 a decision over the decisions it
-/// makes at the point, 1 for the Goriya rule; 0 without `toward`); `reverse` (that turn is a reversal: the target
-/// behind it on its line); `timer_turn` (a wanderer: the chance its turn timer is out by then, over the reloads still
-/// possible since the turn watched last, `zelda::chase::timer_turn_chance`; schema 9-10 read the drawn timer);
-/// `toward_link`, `reverse_link` (the same test with Link's own corner as the target: a turn at him, and whether it
-/// reverses onto him: the owner's "don't chase").
+/// `entity_chase` (`[12, 12]`), for a monster `zelda::chase::turn_toward` covers (the wanderers and the Goriya rule; a
+/// live one that is not knocked back, stunned or frozen by the clock) against the favoured target, else all 0: `turns`
+/// 1; `grid_time` (frames to the frame it decides at its next grid point, / 64, at most 1); `toward` (the target is
+/// within its turn window there: 8 px on an axis for a wanderer, $51 on the longer axis for the Goriya rule);
+/// `toward_{N,S,W,E}` (the direction of that turn); `chance` (the chance it is taken there: (rate + 1) / 256 a decision
+/// over the decisions it makes at the point, 1 for the Goriya rule; 0 without `toward`); `reverse` (that turn is a
+/// reversal: the target behind it on its line); `timer_turn` (a wanderer: the chance its turn timer is out by then,
+/// over the reloads still possible since the turn watched last, `zelda::chase::timer_turn_chance`; schema 9-10 read
+/// the drawn timer); `toward_link`, `reverse_link` (the same test with Link's own corner as the target: a turn at him,
+/// and whether it reverses onto him: the owner's "don't chase").
 pub fn chase_blocks(ram: &[u8], watch: &Watch) -> ([f32; CHASE_SIZE], [[f32; ENTITY_CHASE_SIZE]; NUM_ENTITY_SLOTS]) {
     use zelda::chase;
-    let c = chase::chase(ram);
+    let belief = watch.belief(ram);
+    let ((tx, ty), sure) = belief.favoured(Watch::link_target(ram));
     let (lx, ly) = (ram[OBJ_X] as f32, ram[OBJ_Y] as f32);
     let gap = |v: f32| (2.0 * v - 255.0).abs();
     let global = [
-        b(c.other),
-        ((c.x as f32 - lx) / 255.0).clamp(-1.0, 1.0),
-        ((c.y as f32 - ly) / 255.0).clamp(-1.0, 1.0),
-        (chase::flip_expected(&watch.chase()) / chase::FLIP_MAX as f32).min(1.0),
+        belief.other().clamp(0.0, 1.0),
+        ((tx as f32 - lx) / 255.0).clamp(-1.0, 1.0),
+        ((ty as f32 - ly) / 255.0).clamp(-1.0, 1.0),
+        (belief.flip_expected(ram[chase::LONG_TIMER_CYCLE]) / chase::FLIP_MAX as f32).min(1.0),
         ((lx - chase::HOTSPOT) / 128.0).clamp(-1.0, 1.0),
         ((ly - chase::HOTSPOT) / 128.0).clamp(-1.0, 1.0),
         gap(lx).max(gap(ly)) / 255.0,
+        sure.clamp(0.0, 1.0),
     ];
     let mut per = [[0f32; ENTITY_CHASE_SIZE]; NUM_ENTITY_SLOTS];
     for (i, row) in per.iter_mut().enumerate().take(TREASURE_SLOT) {
-        let Some(t) = chase::turn_at(ram, i + 1) else {
+        let Some(t) = chase::turn_toward(ram, i + 1, (tx, ty)) else {
             continue;
         };
         let timer_turn = match t.rule {
@@ -1185,7 +1190,7 @@ pub fn chase_blocks(ram: &[u8], watch: &Watch) -> ([f32; CHASE_SIZE], [[f32; ENT
 pub fn shooter_block(ram: &[u8], watch: &Watch) -> [[f32; ENTITY_SHOOTER_SIZE]; NUM_ENTITY_SLOTS] {
     let mut out = [[0f32; ENTITY_SHOOTER_SIZE]; NUM_ENTITY_SLOTS];
     for (i, row) in out.iter_mut().enumerate().take(TREASURE_SLOT) {
-        if let Some(t) = zelda::shooter::throw(ram, i + 1, &watch.slot(i + 1)) {
+        if let Some(t) = zelda::shooter::throw(ram, i + 1, watch) {
             *row = [b(t.loaded), t.throw_time, t.will_throw, t.may_throw, t.heat];
         }
     }
@@ -1299,7 +1304,7 @@ impl ObservationBuilder {
             target,
             bomb_reserve: 0,
             rupee_reserve: 0,
-            hidden_positions: HiddenPositions::Ram,
+            hidden_positions: HiddenPositions::LastSeen,
             threat: false,
             chase: false,
             prev_room: None,
@@ -1396,17 +1401,17 @@ impl ObservationBuilder {
         let (entity_rel, entity_contact) = danger_blocks(state.ram(), &grid, &entity_features);
         let entity_threat = if self.threat {
             let carriers = bomb_carriers(state, objective, mask);
-            threat_block(state.ram(), &grid, &entity_features, &carriers, &state.watch, ThreatParams::default())
+            threat_block(state.ram(), &grid, &entity_features, &carriers, state.watch(), ThreatParams::default())
         } else {
             [[0.0; ENTITY_THREAT_SIZE]; NUM_ENTITY_SLOTS]
         };
         let (chase, entity_chase) = if self.chase {
-            chase_blocks(state.ram(), &state.watch)
+            chase_blocks(state.ram(), state.watch())
         } else {
             ([0.0; CHASE_SIZE], [[0.0; ENTITY_CHASE_SIZE]; NUM_ENTITY_SLOTS])
         };
-        let entity_shooter = shooter_block(state.ram(), &state.watch);
-        let entity_wizzrobe = wizzrobe_block(state.ram(), &state.watch);
+        let entity_shooter = shooter_block(state.ram(), state.watch());
+        let entity_wizzrobe = wizzrobe_block(state.ram(), state.watch());
         Observation {
             room_id: room_index(rs.level, rs.in_cave, rs.room),
             room_state: room_state(&rs, state),
@@ -1528,7 +1533,7 @@ impl ObservationBuilder {
                 active: active && !dying,
                 settled: !dying && !spawning,
             };
-            let rules = object_rules(ram, i + 1, clock, legacy, &state.watch.slot(i + 1));
+            let rules = object_rules(ram, i + 1, clock, legacy, &state.watch().slot(i + 1));
             set_rules(f, rules);
             f[e::TOUCH_DAMAGE] = touch_damage_feature(t, ring);
             f[e::IN_LINE] = b(rules.visible > 0.0 && in_line(ram, i + 1));
@@ -1577,7 +1582,8 @@ impl ObservationBuilder {
                 continue;
             }
             let f = &mut feats[i];
-            // `obs.hidden_positions` (default `ram`: every position as RAM holds it): a hidden object of the types
+            // `obs.hidden_positions` (default `last_seen` since 2.0.2.0; `ram` every position as RAM holds it): a hidden
+            // object of the types
             // the owner's question names shows where it was last seen, or nowhere; its velocity is 0 while hidden and
             // on its first visible observation after.
             if self.hidden_positions != HiddenPositions::Ram

@@ -206,6 +206,7 @@ impl StateStore<MachineState> for TfzStore {
             just_exited_cave: file.flags & 2 != 0,
             total_frames: 0,
             steps: 0,
+            watch: Default::default(),
         })
     }
 
@@ -257,6 +258,7 @@ mod tests {
             just_exited_cave: false,
             total_frames: 5,
             steps: 1,
+            watch: Default::default(),
         };
         store.save(&dir.join("x.state"), &snapshot).unwrap();
         let file = store.read(&store.path("x")).ok().expect("readable");

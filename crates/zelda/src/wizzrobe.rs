@@ -246,5 +246,14 @@ mod tests {
         r[TURN_COUNTER + 1] = 0x80;
         frame(&mut w, &mut r);
         assert!(!blue(&r, 1, &w.slot(1), 16).unwrap().turn_known);
+        // One that appears after the watch's first frame spawned since the room was entered, its counter at 0
+        // (asm:Room_EnterCommon zeroes $0300-$051F): known from its first frame.
+        let mut r = room();
+        r[OBJ_TYPE + 1] = 0;
+        let mut w = Watch::default();
+        frame(&mut w, &mut r);
+        (r[OBJ_TYPE + 1], r[OBJ_TIMER + 1]) = (BLUE_WIZZROBE, 0xF0);
+        frame(&mut w, &mut r);
+        assert!(blue(&r, 1, &w.slot(1), 16).unwrap().turn_known);
     }
 }

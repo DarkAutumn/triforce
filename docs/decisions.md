@@ -4284,9 +4284,12 @@ The lead's draft (`~/zelda/2.0.2.0-discussion.md`, sections 0-7) with the owner'
   - *Built (Obs58, branch `obs58`, observation schema 11; every column justified in `docs/observation-2.0.2.0.md`):
     `entity_shooter` always filled, the Goriyas' and Aquamentus's drawn timers replaced by what the frames since the
     catch/volley tell (`zelda::watch`), `may_throw` and a `heat` reaching 1.0 at the register's longest run (905
-    frames for a red Goriya, 435 for a red walking shooter); `entity_wizzrobe`; the other inputs that read a drawn
-    timer replaced by their fair versions: `chase` `flip_time`, `entity_chase` `timer_turn`, `phase_time` of a walking
-    blue Wizzrobe (0) and of Gohma's closed eye. The watch costs 0.22 µs a frame against the emulator's 90 (0.25%).*
+    frames for a red Goriya, 435 for a red walking shooter); `entity_wizzrobe`; the other inputs that read a hidden
+    draw replaced by their fair versions: the chase target is a belief updated only by the turns a player sees
+    (`zelda::belief`; `chase` `other`, `target_dx/dy`, `flip_time`, new `target_belief`, and every reader downstream),
+    "wants to shoot" is what the decisions seen show, `entity_chase` `timer_turn` counts the updates that count it,
+    `phase_time` of a walking blue Wizzrobe (0) and of Gohma's closed eye; hidden positions (Ganon, red Wizzrobes)
+    default to `last_seen` (the lead's call after the fable review, Nov 28); `history` durations named by slot.*
 - **Not in 2.0.2.0:** statues as entities (backlog, "not big enough of a threat yet"); 9x16 northbound Patra (set
   aside for the retrain without the red ring); no measure at no-ring damage ("It's impossible to predict how the agent
   will play when it has to relearn those fights"); no more 10th-kill exemptions until he sees one.

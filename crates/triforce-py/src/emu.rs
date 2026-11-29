@@ -258,6 +258,7 @@ impl PyLiveGame {
         if let Some(rec) = nes.recorder_mut() {
             rec.event(Event::Reset);
         }
+        g.session.reset_watch();
         g.session.apply_ram(&[]);
         g.view()
     }
@@ -276,6 +277,7 @@ impl PyLiveGame {
         if let Some(rec) = nes.recorder_mut() {
             rec.load_state(Context::default(), state);
         }
+        g.session.reset_watch();
         g.session.apply_ram(&[]);
         g.restart_sound();
         g.view()

@@ -766,14 +766,14 @@ oldest schema whose checkpoints still load, "Checkpoint" below), `ROOM_VOCAB`,
 | `entity_types` | int64 [12] | 0 = empty slot |
 | `entity_features` | float32 [12, 41] | feature 0 = presence; schema 6 adds 33-40 (below) |
 | `grid` | int64 [22, 32] | tile class per 8px tile, row-major |
-| `history` | float32 [38] | last action kind (11)/dir/duration, frames since |
+| `history` | float32 [38] | last action kind (11)/dir/duration slot (`duration_0..3`, the duration head's index; its length depends on the kind), frames since |
 | `objective` | float32 [10] | all zeros when `objective` is off |
 | `target` | float32 [8] | all zeros when `obs.target` is off |
 | `action_mask` | bool [143] | flat `ActionMask` |
 | `entity_rel` | float32 [12, 10] | schema 7: Link-relative geometry per entity slot (below) |
 | `entity_contact` | float32 [12, 23] | schema 7: velocity, the touch rule and its extrapolation per entity slot (below) |
 | `entity_threat` | float32 [12, 15] | schema 8: range-aware contact, the shooter's threat lane, the bomb carrier per entity slot; all zero unless `obs.threat` (below) |
-| `chase` | float32 [7] | schema 9: where the monsters are sent (the chase target, its flip, Link from the mirror's fixed point); all zero unless `obs.chase` (below) |
+| `chase` | float32 [8] | schema 9: where the monsters are sent (schema 11: the watch's belief over the chase target, its flip, its weight; Link from the mirror's fixed point); all zero unless `obs.chase` (below) |
 | `entity_chase` | float32 [12, 12] | schema 9: per entity slot, what a grid-point walker may do at its next grid point; all zero unless `obs.chase` (below) |
 | `entity_shooter` | float32 [12, 5] | schema 10, always filled since schema 11: per entity slot, when a shooter fires next (below) |
 | `entity_wizzrobe` | float32 [12, 16] | schema 11: per entity slot, a blue Wizzrobe's movement as a player could learn it (below) |
@@ -854,13 +854,13 @@ walked = seen in the game by `scripts/experiments/r26_obs_probes.py`, Nov 16):
 | hazards (the boulder spawner `$1F`: `visible` 0) | `legacy_touch` | 0 | 1 | 0 | 0 |
 | items, the treasure (`visible` = its `active`), persons, other, tile objects | 0 | 0 | 1 | 0 | 0 |
 
-**Hidden positions** (`obs: {hidden_positions: ram | last_seen | zero}`, default `ram`,
-`env::config::HiddenPositions`): for an entity of `zelda::object_rules::HIDDEN_POSITION_TYPES` (a Red Wizzrobe,
-Ganon) whose `visible` is 0, `ram` shows the RAM position (more than a player sees), `last_seen` where it was at
-its last observation with a nonzero `visible` in this room (0 if never) with `dx`/`dy` relative to Link now, `zero`
+**Hidden positions** (`obs: {hidden_positions: ram | last_seen | zero}`, default `last_seen` since 2.0.2.0 (`ram`
+before), `env::config::HiddenPositions`): for an entity of `zelda::object_rules::HIDDEN_POSITION_TYPES` (a Red
+Wizzrobe, Ganon) whose `visible` is 0, `ram` shows the RAM position (more than a player sees), `last_seen` where it was
+at its last observation with a nonzero `visible` in this room (0 if never) with `dx`/`dy` relative to Link now, `zero`
 nothing; in both, its velocity is 0 while hidden and on its first visible observation after. Every other type and
-column is the same in every mode. The owner chooses the mode when round 27 (Wizzrobes) starts; no promoted family
-meets these types.
+column is the same in every mode. The owner's rule (2.0.2.0: never a hidden value) made `last_seen` the default for
+every family.
 
 **Schema 7 (round 36, `docs/experiments/round36.md` "Observation v7 and the hit network").** Two NEW keys, after
 `action_mask`; no schema 6 key or column changes (`tests/test_obs_legacy.py` still hashes every schema 5 column, the
@@ -924,28 +924,31 @@ by `soon_*` once they exist. The treasure slot and Gleeok's heads have no RAM sl
 column changes (`OLDEST_OBS_SCHEMA` stays 6). Both are `model.TOKEN_KEYS`: a `ZeldaPolicy` and the Rust actor never
 read them; `hitnet` reads them with the token group `chase` (`entity_chase` joins the entity tokens, `chase` joins
 Link's own token beside `link`). Filled only with **`obs.chase: true`** (`env::config::ObsConfig::chase`, default
-false: zeros). `env::observation::chase_blocks` computes both from the RAM alone (`zelda::chase`: the chase target
-`$60`-`$62` and asm:Mode5Play_UpdateWorld@CheckChaseTarget's flip, asm:Wanderer_MoveAndTurn's and asm:Goriya_Update's
-grid-point turns, asm:Obj_MoveByQSpeed's motion to the next grid point): no emulator step and no random byte, so the
-turn is given as a chance, never as the roll. `_native.chase_blocks(ram)` gives both for recorded RAM,
-`_native.chase_probe(ram)` the raw per-slot prediction (`scripts/experiments/r40_chase_check.py`).
-`zelda::chase`'s unit tests and `tests/test_obs_chase.py` (the env's blocks are `chase_blocks`, the switch changes
-nothing else) check it; round40.md has it against 250 replays.
+false: zeros). `env::observation::chase_blocks` computes both from the RAM and the watch (`zelda::chase`:
+asm:Wanderer_MoveAndTurn's and asm:Goriya_Update's grid-point turns, asm:Obj_MoveByQSpeed's motion to the next grid
+point; schema 11: the chase target is the watch's belief, `zelda::belief`, asm:Mode5Play_UpdateWorld@CheckChaseTarget's
+flips run forward and weighed by the decisions seen, never `$4A` or `$60`-`$62`): no emulator step and no random
+byte, so the turn is given as a chance, never as the roll. `_native.chase_blocks(ram, watch)` gives both for recorded
+RAM, `_native.chase_probe(ram)` the raw per-slot prediction against `$61/$62` (`scripts/experiments/r40_chase_check.py`).
+`zelda::chase`, `zelda::belief` and `zelda::watch`'s unit tests, `tests/test_obs_chase.py` (the switch changes nothing
+else), `crates/env/tests/watch_session.rs` (the env's blocks are a fed watch's) and `tests/test_obs_belief.py` (the
+belief, `flip_time` and `timer_turn` calibrated on the golden replays) check it; round40.md has it against 250 replays.
 
 | Key, columns | Names | Value |
 |---|---|---|
-| `chase` 0 | `other` | `$60`: the monsters are sent to the stored point (Link's mirror, or food), not Link |
-| `chase` 1-2 | `target_dx`, `target_dy` | the chase target (`$61`, `$62`) minus Link's corner, / 255: 0 while the target is Link |
-| `chase` 3 | `flip_time` | schema 11: the expected frames to the next toggle of `$60`, over the reloads 0-7 still possible since the toggle watched last (`zelda::chase::flip_expected`), / 70; schema 9-10 read the drawn `ChaseLongTimer` |
+| `chase` 0 | `other` | schema 11: the belief's chance that the monsters are sent to the stored point (Link's mirror, or food), not Link (`zelda::belief`: the game's flips run forward on a weight per flag and timer, weighed by each decision a player sees; never `$4A` or `$60-$62`); schema 9-10 read `$60` |
+| `chase` 1-2 | `target_dx`, `target_dy` | the target the belief favours (Link, the food, or a flip's mirror point; Link on a tie) minus Link's corner, / 255: 0 while it is Link |
+| `chase` 3 | `flip_time` | schema 11: the expected frames to the next toggle over the belief (`Belief::flip_expected`), / 70; schema 9-10 read the drawn `ChaseLongTimer` |
 | `chase` 4-5 | `hotspot_dx`, `hotspot_dy` | Link's corner minus the mirror's fixed point (127.5, 127.5), / 128, clipped to ±1 |
 | `chase` 6 | `mirror_gap` | the larger of \|2X − 255\| and \|2Y − 255\| (how far apart Link and his mirror are) / 255 |
+| `chase` 7 | `target_belief` | schema 11: the belief's weight on the favoured target |
 | `entity_chase` 0 | `turns` | a monster `zelda::chase::rule` covers (wanderers: Darknuts, Gibdo, Stalfos, Like-Like, Vire, Bubbles, Ghini, Moblins, Octoroks, Blue Leever; the Goriya rule: Goriyas, Lynels), live, not knocked back, stunned or frozen by the clock, with a next grid point |
 | `entity_chase` 1 | `grid_time` | frames to the frame of its next decision (walking on as asm:Obj_MoveByQSpeed moves it; walls aside) / 64 |
-| `entity_chase` 2 | `toward` | the current chase target is inside its turn window at that point: within 8 px on an axis (a wanderer; \|dX\| as a signed byte), or under $51 px on the longer axis (the Goriya rule) |
+| `entity_chase` 2 | `toward` | the favoured chase target (schema 11; `chase::turn_toward`) is inside its turn window at that point: within 8 px on an axis (a wanderer; \|dX\| as a signed byte), or under $51 px on the longer axis (the Goriya rule) |
 | `entity_chase` 3-6 | `toward_{N,S,W,E}` | the direction of that turn |
 | `entity_chase` 7 | `chance` | the chance the turn is taken there: 1 − (1 − (rate + 1) / 256)^n over the n decisions it makes at the point (a frame without a pixel decides again), 1 for the Goriya rule; 0 without `toward` |
 | `entity_chase` 8 | `reverse` | that turn is a reversal (the target behind it on its line) |
-| `entity_chase` 9 | `timer_turn` | schema 11: a wanderer's chance that its turn timer is out by then (without the homing turn it turns perpendicular, toward the target), over the reloads (0-255) still possible since the turn watched last (`zelda::chase::timer_turn_chance`); schema 9-10 read the drawn `$478` |
+| `entity_chase` 9 | `timer_turn` | schema 11: a wanderer's chance that its turn timer is out by then (without the homing turn it turns perpendicular, toward the target), over the reloads (0-255) still possible since the turn watched last (`zelda::chase::timer_turn_chance`: its own updates counted, a turn seen on arriving at a grid point, 1 from a spawn until it turns); schema 9-10 read the drawn `$478` |
 | `entity_chase` 10-11 | `toward_link`, `reverse_link` | the same window test with Link's own corner as the target, and whether that turn reverses onto him (the owner's "don't chase") |
 
 **Schema 10 (round 40, `docs/experiments/round40.md` "The Goriya teacher" and "Every shooter"; the owner's three
@@ -1000,10 +1003,13 @@ gates exactly the register's bytes.
 `docs/observation-2.0.2.0.md` justifies every column).** `OBS_SCHEMA_VERSION` and `OLDEST_OBS_SCHEMA` 11: existing
 columns change meaning, every 2.0.1.x network is refused. What a player watching the room remembers and RAM does not
 keep is **`zelda::watch::Watch`**: per monster slot, the frames since the visible event that set a hidden timer (a
-Goriya's catch or spawn cloud, Aquamentus's volley, a blue Wizzrobe's walking phase), how long a rolling shooter has
-been able to act without acting, whether a blue Wizzrobe's periodic turn was seen. `executor::Machine::step` feeds it
-after every real frame (look-ahead frames do not), `Session::build_state` copies it into `GameView::watch`, a load or
-`restore` forgets it, `checkpoint`/`resume` keep it. The changes:
+Goriya's catch or spawn cloud, Aquamentus's volley, a blue Wizzrobe's walking phase, Gohma's eye), how long a rolling
+shooter has been able to act without acting, a grid-point walker's turns and the chance its "wants to shoot" is set,
+whether a blue Wizzrobe's periodic turn is known; and the belief over the chase target (`zelda::belief`).
+`executor::Machine::step` feeds it with CPU RAM and PRG-RAM (the tiles) after every real frame (look-ahead frames do
+not; movie playback does), `Session::build_state` builds `GameView::watched` with it, a load (and a savestate loaded or
+the console reset under `LiveGame`) forgets it, `SessionSnapshot` carries it (`snapshot`/`restore`, `checkpoint`/
+`resume`); a state decoded from bytes has none (`TFZSTATE` holds the machine only). The changes:
 
 - `link` `rupees`, `rupees_spare`, `rupees_few` read the purse (`InvRupees` + to add − to subtract), not `InvRupees`
   (the table above); 3 columns at `link`'s end: 93-94 `shove_land_dx`, `shove_land_dy` (where Link's running shove
@@ -1014,10 +1020,13 @@ after every real frame (look-ahead frames do not), `Session::build_state` copies
   the timers the event could have drawn, weighed by what the watch saw (a blue Goriya's timer is ruled out once it
   could have thrown under it and did not); `may_throw` and `heat` at its end. `entity_threat`'s Goriya `lane_wait`
   and `lane_soon` read the same expectation (`shooter::goriya_timer`).
-- The other inputs that read a timer a random byte drew give their fair versions (docs/observation-2.0.2.0.md §5):
-  `chase` `flip_time` (`chase::flip_expected`), `entity_chase` `timer_turn` (`chase::timer_turn_chance`), entity
-  `phase_time` of a walking blue Wizzrobe (0) and of Gohma's closed eye (`object_rules::gohma_next_open`); the watch
-  keeps the frames since the chase target's last flip, each walker's last turn and Gohma's last opening.
+- The other inputs that read a hidden draw give their fair versions (docs/observation-2.0.2.0.md §5): the chase target
+  (`chase` `other`, `target_dx/dy`, `flip_time`, new `target_belief` at its end; `entity_chase`, a Goriya's rule and
+  the wishes downstream) is the watch's belief `zelda::belief` updated by the decisions seen; `entity_chase`
+  `timer_turn` (`chase::timer_turn_chance`); "wants to shoot" (`$412`) is the watch's `Slot::wish`, not the byte, for
+  a Goriya's throw, a red walker's heat and the threat lane; entity `phase_time` of a walking blue Wizzrobe (0) and of
+  Gohma's closed eye (`object_rules::gohma_next_open`); `obs.hidden_positions` defaults to `last_seen`; `history`'s
+  duration columns are named by slot (`duration_0..3`).
 - One NEW key, `entity_wizzrobe` (a `model.TOKEN_KEYS` key, the hitnet token group `wizzrobe`, read by every
   generation network, `triforce/groups.yaml`): `zelda::wizzrobe::blue`, a row for a live blue Wizzrobe only.
 

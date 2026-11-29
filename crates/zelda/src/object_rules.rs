@@ -252,8 +252,11 @@ pub fn wallmaster_lure_tiles() -> Vec<Tile> {
 /// (asm:Gohma_Update@DecNextOpenEyeCounter); the expectation of 2R − `since` over the reloads R still to run out (0 if
 /// none is: the watch missed the opening).
 pub fn gohma_next_open(since: u32) -> f32 {
-    let left: Vec<u32> = (0xC0..=0xFFu32).map(|r| 2 * r).filter(|&f| f > since).map(|f| f - since).collect();
-    if left.is_empty() { 0.0 } else { left.iter().sum::<u32>() as f32 / left.len() as f32 }
+    let (mut sum, mut n) = (0u32, 0u32);
+    for f in (0xC0..=0xFFu32).map(|r| 2 * r).filter(|&f| f > since) {
+        (sum, n) = (sum + f - since, n + 1);
+    }
+    if n == 0 { 0.0 } else { sum as f32 / n as f32 }
 }
 
 /// Ganon (asm:Ganon_ScenePhase2_Fight and its handlers).

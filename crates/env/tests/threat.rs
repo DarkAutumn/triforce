@@ -6,6 +6,7 @@
 use env::observation::{
     ENTITY_FEATURE_SIZE, ENTITY_THREAT_SIZE, NUM_ENTITY_SLOTS, ThreatParams, feature_names, threat_block,
 };
+use zelda::chase::opposite;
 use zelda::tiles::{Grid, TileClass};
 use zelda::watch::Watch;
 
@@ -78,20 +79,27 @@ impl Room {
         self
     }
 
-    /// Observation slot `i`'s columns, by name. The watch saw every Goriya catch its boomerang 113 frames before: any
-    /// timer the catch could draw has run out, as the RAM's timer (0) says (schema 11 reads it as a player knows it).
+    /// Observation slot `i`'s columns, by name. The watch saw every Goriya spawn 113 frames before (any timer a catch
+    /// could draw has run out, as the RAM's timer, 0, says: schema 11 reads it as a player knows it), in play; one
+    /// whose RAM says it wants to shoot was seen arriving at its grid point turning to its facing (the wish seen set:
+    /// the watch never reads `$412`), then standing there.
     fn threat(&self, i: usize) -> impl Fn(&str) -> f32 + use<> {
         let mut watch = Watch::default();
+        let goriyas: Vec<usize> = (1..=11).filter(|&s| matches!(self.ram[0x34F + s], 0x05 | 0x06)).collect();
+        let wanting = |s: usize| self.ram[0x412 + s] != 0 && self.ram[0xAC + s] & 0x80 == 0;
         let mut ram = self.ram.clone();
-        for s in 1..=11 {
-            if matches!(ram[0x34F + s], 0x05 | 0x06) {
-                ram[0xAC + s] |= 0x80;
-            }
-        }
-        watch.frame(&ram);
-        for k in 1..=113u8 {
+        for k in 0..=114u8 {
             ram.copy_from_slice(&self.ram);
+            (ram[0x12], ram[0x11]) = (5, 1);
             ram[0x15] = self.ram[0x15].wrapping_add(k);
+            for &s in &goriyas {
+                match k {
+                    0 => ram[0x34F + s] = 0,
+                    1 if wanting(s) => (ram[0x394 + s], ram[0x98 + s]) = (0x0F, opposite(self.ram[0x98 + s])),
+                    3.. if wanting(s) => ram[0x3BC + s] = 0,
+                    _ => {}
+                }
+            }
             watch.frame(&ram);
         }
         let block = threat_block(&self.ram, &self.grid, &self.feats, &[false; NUM_ENTITY_SLOTS], &watch, PARAMS);

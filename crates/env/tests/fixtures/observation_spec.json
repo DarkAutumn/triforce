@@ -252,10 +252,10 @@
   "dir_NE",
   "dir_SW",
   "dir_SE",
-  "duration_4",
-  "duration_8",
-  "duration_16",
-  "duration_32",
+  "duration_0",
+  "duration_1",
+  "duration_2",
+  "duration_3",
   "frames",
   "interrupt_damage",
   "interrupt_spawn",
@@ -354,7 +354,8 @@
   "flip_time",
   "hotspot_dx",
   "hotspot_dy",
-  "mirror_gap"
+  "mirror_gap",
+  "target_belief"
  ],
  "ENTITY_CHASE_FEATURES": [
   "turns",
@@ -507,7 +508,7 @@
   },
   "chase": {
    "shape": [
-    7
+    8
    ],
    "dtype": "float32",
    "low": -1.0,

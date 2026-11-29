@@ -185,20 +185,21 @@ GENERATION = ['ow-start', 'ow-tektite', 'ow-leever', 'ow-moblin', 'ow-octorok', 
 # like-like, vire and zol (their states got tracks); Tracks45 (round 45) dropped the rest of them (every walked
 # d3first door got tracks): boss-dodongo, boss-gleeok, boss-gohma, boss-manhandla, d2-rope, darknut, dodongo-crossing,
 # equipment-room, ganon, gibdo, goriya, lanmola, like-like, moldorm, ow-boulder, ow-ghini, ow-lynel, ow-moblin,
-# ow-peahat, ow-start, ow-zora, patra, pols-voice, trap-room, vire, wizzrobe and zol.
+# ow-peahat, ow-start, ow-zora, patra, pols-voice, trap-room, vire, wizzrobe and zol. Obs58 (2.0.2.0, schema 11):
+# `obs.hidden_positions` defaults to `last_seen`, every family's effective config with it.
 BARE_EFFECTIVE = {
-    'boss-aquamentus': '964037cc7c6772f7', 'boss-digdogger': '9fc25620d8af66a8', 'boss-dodongo': '7461eb48c333d15a',
-    'boss-gleeok': '192da91fd33fe237', 'boss-gohma': '4dbb47a3c834ff73', 'boss-manhandla': '8743ae0fc9027b57',
-    'd2-rope': '279e4949c7a2486f', 'darknut': '0954c38e71ae04a5', 'dodongo-crossing': 'c76e737302687a38',
-    'equipment-room': '9104ac87057c87a9', 'ganon': 'a9a0946f210b208f', 'gibdo': '73fa4086f6f1bb6f',
-    'goriya': 'a24a98a6ca911d59', 'lanmola': '8b26e87dc23965cd', 'like-like': '5456bb8f8dcabd4e',
-    'moldorm': '722cf1df9adcfa1f', 'ow-boulder': 'f1e62898c1a86a81', 'ow-ghini': 'a9f2595f23135885',
-    'ow-leever': '4d74f994b3d7d936', 'ow-lynel': 'b494620d0ef3ab8e', 'ow-moblin': '44379ed012f710b9',
-    'ow-octorok': '796292f6ddc66d68', 'ow-peahat': 'cf49a64afa791bfe', 'ow-start': 'e37b0a27c4a124dd',
-    'ow-tektite': '729c50d784b9d954', 'ow-zora': '3a0353c57ebbb36a', 'patra': '64baa281838a7c56',
-    'pols-voice': '6be5d292dfa6538c', 'stalfos-keese-gel': '8039e87cffe1a7ef', 'trap-room': '3baa0e14cfe200be',
-    'vire': 'f6ab857fd54ef5c6', 'wallmaster': 'feca0df6d2aac23f', 'wizzrobe': 'd0c8d9b6f762e71a',
-    'zol': '04d329a56258c10c',
+    'boss-aquamentus': 'fc0871eef588a1a3', 'boss-digdogger': '1080e2a4705028d8', 'boss-dodongo': '71b0f10996d83d79',
+    'boss-gleeok': '6710d97a270ece75', 'boss-gohma': 'bf485a1bd2ae839f', 'boss-manhandla': '400d80c8b3c24f87',
+    'd2-rope': 'a004246227823820', 'darknut': 'e8d472f4dd59112f', 'dodongo-crossing': '33f858cda4f576e9',
+    'equipment-room': 'f2db7b2ddbe74926', 'ganon': '25f24e8fa8d37c52', 'gibdo': '15cf6bdbe30b9da1',
+    'goriya': '8de2b3eece85fa2e', 'lanmola': '867b7308009d2939', 'like-like': 'edf327bd1942b193',
+    'moldorm': '9f00f07bf4a9d694', 'ow-boulder': 'ed01603ceb9ba94f', 'ow-ghini': '62e11332ad22e626',
+    'ow-leever': 'a907ce40b003cd0a', 'ow-lynel': '41d5f1e3b34f5af2', 'ow-moblin': 'cf6528021f285b39',
+    'ow-octorok': 'd02adb10e8a104a1', 'ow-peahat': 'ba4e0edb38f6237d', 'ow-start': '4f224c58f627c10e',
+    'ow-tektite': '87c5949a3ea0562e', 'ow-zora': '69cf61403793873f', 'patra': 'f3c4dd895705c1b0',
+    'pols-voice': 'e62f9ec7270f1fdd', 'stalfos-keese-gel': '482575e1560709eb', 'trap-room': '5760cfc509bddac3',
+    'vire': '48ce01c31e7206ea', 'wallmaster': 'fa9def761c124afa', 'wizzrobe': 'e3607510cbd7337f',
+    'zol': '40326906e850821f',
 }
 
 

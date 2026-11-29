@@ -438,7 +438,7 @@ fn velocity_is_position_delta() {
     let hist = &obs.history;
     assert!(
         hist[h("kind_WAIT")] == 1.0
-            && hist[h("duration_16")] == 1.0
+            && hist[h(&format!("duration_{}", zelda::actions::duration_index(16).unwrap()))] == 1.0
             && hist[h("has_last_action")] == 1.0
     );
     for d in ["N", "S", "W", "E", "NW", "NE", "SW", "SE"] {

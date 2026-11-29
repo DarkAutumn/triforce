@@ -40,8 +40,8 @@ def widen(source_dir: Path, out: Path):
     source, checkpoint = registry.load_model(source_dir / 'ckpt.pt')
     group = groups.get('overworld')
     wide, added = widen_loaded(source, 'hitnet', group.network['arch_config'])
-    if added != ['shooter']:
-        raise SystemExit(f"{source_dir}: expected to add the shooter group, added {added}")
+    if 'shooter' not in added:
+        raise SystemExit(f"{source_dir}: expected to add the shooter group (with any later ones), added {added}")
     out.mkdir(parents=True, exist_ok=True)
     saved = {**checkpoint, 'model_config': wide.config.to_dict(), 'state_dict': wide.state_dict(),
              'obs_schema_version': _native.OBS_SCHEMA_VERSION}

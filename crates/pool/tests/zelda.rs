@@ -134,6 +134,7 @@ impl StateStore<MachineState> for TfzStore {
             just_exited_cave: file.flags & 2 != 0,
             total_frames: 0,
             steps: 0,
+            watch: Default::default(),
         })
     }
 

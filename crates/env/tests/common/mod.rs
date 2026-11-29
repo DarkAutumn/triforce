@@ -106,6 +106,7 @@ pub fn decode_state(bytes: &[u8]) -> Result<zelda::SessionSnapshot<MachineState>
         just_exited_cave: file.flags & 2 != 0,
         total_frames: 0,
         steps: 0,
+        watch: Default::default(),
     })
 }
 

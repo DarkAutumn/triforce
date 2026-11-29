@@ -408,9 +408,9 @@ pub struct GameView {
     pub projectiles: Vec<Projectile>,
     /// Hazards by distance from Link.
     pub hazards: Vec<Hazard>,
-    /// What a player watching the room remembers up to this frame ([`crate::watch`]; the session's machine's, empty
-    /// for a view decoded from RAM alone).
-    pub watch: Watch,
+    /// What a player watching the room remembers up to this frame ([`crate::watch`]): the session's machine's
+    /// ([`GameView::watched`]); none for a view decoded from RAM alone ([`GameView::new`]: a player's first look).
+    watch: Watch,
     map: Arc<GameMap>,
     room: OnceLock<Room>,
     bomb_walls: OnceLock<Vec<BombWall>>,
@@ -450,12 +450,24 @@ fn by_distance<T>(v: &mut [T], key: impl Fn(&T) -> f32) {
 }
 
 impl GameView {
-    /// Decodes the RAM image (CPU RAM followed by PRG-RAM).
+    /// Decodes the RAM image (CPU RAM followed by PRG-RAM), unwatched: no frame before this one was seen
+    /// ([`GameView::watched`] for a session's view).
     pub fn new(
         ram: &[u8; RAM_SIZE],
         frame: u64,
         just_exited_cave: bool,
         map: Arc<GameMap>,
+    ) -> GameView {
+        GameView::watched(ram, frame, just_exited_cave, map, Watch::default())
+    }
+
+    /// Decodes the RAM image with `watch`, what a player watching the frames up to this one remembers.
+    pub fn watched(
+        ram: &[u8; RAM_SIZE],
+        frame: u64,
+        just_exited_cave: bool,
+        map: Arc<GameMap>,
+        watch: Watch,
     ) -> GameView {
         let ram = Box::new(*ram);
         let link = Link {
@@ -547,7 +559,7 @@ impl GameView {
             items,
             projectiles,
             hazards,
-            watch: Watch::default(),
+            watch,
             map,
             room: OnceLock::new(),
             bomb_walls: OnceLock::new(),
@@ -557,6 +569,11 @@ impl GameView {
     /// The RAM image (index `A` for CPU RAM, `A - 0x5800` for PRG-RAM).
     pub fn ram(&self) -> &[u8; RAM_SIZE] {
         &self.ram
+    }
+
+    /// What a player watching the frames up to this one remembers ([`crate::watch`]).
+    pub fn watch(&self) -> &Watch {
+        &self.watch
     }
 
     /// A byte by CPU address ($0000-$07FF, $6000-$7FFF).

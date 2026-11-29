@@ -62,7 +62,7 @@
 
 use crate::chase;
 use crate::rng;
-use crate::watch::{GoriyaMemory, Memory, Slot};
+use crate::watch::{GoriyaMemory, Memory, Slot, Watch};
 use std::sync::LazyLock;
 
 /// asm:ObjType ($34F + slot).
@@ -84,8 +84,6 @@ const OBJ_STUN: usize = 0x3D;
 /// asm:ObjShoveDir ($C0 + slot): bit 7 on a knockback's first frame; asm:ObjShoveDistance ($D3 + slot): pixels left.
 const OBJ_SHOVE_DIR: usize = 0xC0;
 const OBJ_SHOVE_DISTANCE: usize = 0xD3;
-/// asm:Shooter_ObjWantsToShoot ($412 + slot).
-const OBJ_WANTS_TO_SHOOT: usize = 0x412;
 /// asm:InvClock ($66C): nothing moves or throws while it is held.
 const INV_CLOCK: usize = 0x66C;
 /// asm:MonsterShotCount ($34C): counted shots in flight; asm:Shooter_ShootLimited allows at most 4.
@@ -232,15 +230,17 @@ pub struct Throw {
 }
 
 /// The shot of the object in RAM `slot` by its type (`None` for an object no rule covers: the module docstring), with
-/// `memory` the slot's watch ([`crate::watch::Watch::slot`]; one about another type, or none, reads as just begun).
-pub fn throw(ram: &[u8], slot: usize, memory: &Slot) -> Option<Throw> {
+/// `watch` the frames watched ([`crate::watch::Watch`]: the slot's memory, one about another type or none reading as
+/// just begun, and the chase target its belief favours).
+pub fn throw(ram: &[u8], slot: usize, watch: &Watch) -> Option<Throw> {
     let obj_type = ram[OBJ_TYPE + slot];
-    let memory = if memory.kind == obj_type { memory.memory } else { Memory::None };
+    let s = watch.slot(slot);
+    let s = if s.kind == obj_type { s } else { Slot::default() };
     match obj_type {
-        0x05 | 0x06 => goriya(ram, slot, &memory),
-        0x01..=0x04 | 0x07..=0x0A => walking(ram, slot, &memory),
+        0x05 | 0x06 => goriya(ram, slot, &s, watch.chase_target(ram).0),
+        0x01..=0x04 | 0x07..=0x0A => walking(ram, slot, &s.memory),
         ZORA => zora(ram, slot),
-        AQUAMENTUS => aquamentus(ram, slot, &memory),
+        AQUAMENTUS => aquamentus(ram, slot, &s.memory),
         0x33 | 0x34 => gohma(ram, slot),
         RED_WIZZROBE => red_wizzrobe(ram, slot),
         _ => None,
@@ -304,15 +304,16 @@ fn shove_end_point(ram: &[u8], slot: usize) -> (u8, u8, bool) {
 }
 
 /// The throw of the Goriya in RAM `slot` (`None` for any other object), with `memory` its watch
-/// ([`crate::watch::GoriyaMemory`]; any other reads as a catch this frame). Its ObjTimer is not read but in its spawn
-/// cloud (the cloud's steps are seen and fixed): from the frames since its catch (or since the cloud ended, the timer
-/// then 6), each timer the catch could have drawn ([`CATCH_TIMERS`]) is weighed by its chance and by the chance of what
-/// was seen since: a blue one throws on the first frame it may, so a timer under which it would have thrown already
-/// is ruled out; a red one passed its gate on none of the frames it could have thrown under that timer
+/// ([`crate::watch::GoriyaMemory`]; any other reads as a catch this frame; [`crate::watch::Slot::wish`] its "wants to
+/// shoot" as its decisions show it) and `target` the chase target the watch's belief favours. Its ObjTimer is not read
+/// but in its spawn cloud (the cloud's steps are seen and fixed): from the frames since its catch (or since the cloud
+/// ended, the timer then 6), each timer the catch could have drawn ([`CATCH_TIMERS`]) is weighed by its chance and by
+/// the chance of what was seen since: a blue one throws on the first frame it may, so a timer under which it would have
+/// thrown already is ruled out; a red one passed its gate on none of the frames it could have thrown under that timer
 /// ([`Gate::survival`] of each run). The columns are their expectation over the timers so weighed ([`goriya_rule`]
 /// under each), and `heat` (a red one) is 1 − [`Gate::survival`] of the current run. Were every timer ruled out (the
 /// watch missed the event), the timer reads as run out.
-pub fn goriya(ram: &[u8], slot: usize, memory: &Memory) -> Option<Throw> {
+pub fn goriya(ram: &[u8], slot: usize, memory: &Slot, target: (u8, u8)) -> Option<Throw> {
     let obj_type = ram[OBJ_TYPE + slot];
     if !matches!(obj_type, 0x05 | 0x06) {
         return None;
@@ -320,12 +321,13 @@ pub fn goriya(ram: &[u8], slot: usize, memory: &Memory) -> Option<Throw> {
     let metastate = ram[OBJ_METASTATE + slot];
     let waiting = ram[OBJ_STATE + slot] & 0x80 != 0;
     if metastate != 0 || waiting || ram[INV_CLOCK] != 0 {
-        return goriya_rule(ram, slot, ram[OBJ_TIMER + slot], 0);
+        return goriya_rule(ram, slot, ram[OBJ_TIMER + slot], 0, target, memory.wish);
     }
     let gate = goriya_gate(obj_type);
     let mut out = Throw::default();
-    for (timer, run, w) in timers(obj_type, memory) {
-        let t = goriya_rule(ram, slot, timer, run)?;
+    let (weighed, n) = timers(obj_type, &memory.memory);
+    for &(timer, run, w) in &weighed[..n] {
+        let t = goriya_rule(ram, slot, timer, run, target, memory.wish)?;
         out.loaded = t.loaded;
         out.throw_time += w * t.throw_time;
         out.will_throw += w * t.will_throw;
@@ -334,33 +336,37 @@ pub fn goriya(ram: &[u8], slot: usize, memory: &Memory) -> Option<Throw> {
             out.heat += w * (1.0 - gate.survival(run));
         }
     }
+    // The weights sum to 1 up to rounding: keep the expectations inside [0, 1].
+    for v in [&mut out.throw_time, &mut out.will_throw, &mut out.may_throw, &mut out.heat] {
+        *v = v.clamp(0.0, 1.0);
+    }
     Some(out)
 }
 
-/// The timers a live Goriya of `obj_type` may hold now, as [`goriya`] weighs them from `memory`: (ObjTimer now, the
-/// frames in a row it could have thrown under it, its weight; the weights sum to 1).
-fn timers(obj_type: u8, memory: &Memory) -> Vec<(u8, u32, f32)> {
+/// The timers a live Goriya of `obj_type` may hold now, as [`goriya`] weighs them from `memory`: the first `n` of
+/// (ObjTimer now, the frames in a row it could have thrown under it, its weight; the weights sum to 1).
+fn timers(obj_type: u8, memory: &Memory) -> ([(u8, u32, f32); 3], usize) {
     let m = match memory {
         Memory::Goriya(g) => *g,
         _ => GoriyaMemory::default(),
     };
     let gate = goriya_gate(obj_type);
-    let mut weighed: Vec<(u8, u32, f32)> = m
-        .hypotheses()
-        .iter()
-        .enumerate()
-        .map(|(k, &(timer, chance))| {
-            let left = (timer as u32).saturating_sub(m.since) as u8;
-            (left, m.run[k], chance * m.survived[k] * gate.survival(m.run[k]))
-        })
-        .filter(|&(_, _, w)| w > 0.0)
-        .collect();
-    let total: f32 = weighed.iter().map(|h| h.2).sum();
-    if total <= 0.0 {
-        return vec![(0, m.run.iter().copied().max().unwrap_or(0), 1.0)];
+    let mut weighed = [(0u8, 0u32, 0f32); 3];
+    let mut n = 0;
+    for (k, &(timer, chance)) in m.hypotheses().iter().enumerate() {
+        let w = chance * m.survived[k] * gate.survival(m.run[k]);
+        if w > 0.0 {
+            weighed[n] = ((timer as u32).saturating_sub(m.since) as u8, m.run[k], w);
+            n += 1;
+        }
     }
-    weighed.iter_mut().for_each(|h| h.2 /= total);
-    weighed
+    let total: f32 = weighed[..n].iter().map(|h| h.2).sum();
+    if total <= 0.0 {
+        weighed[0] = (0, m.run.iter().copied().max().unwrap_or(0), 1.0);
+        return (weighed, 1);
+    }
+    weighed[..n].iter_mut().for_each(|h| h.2 /= total);
+    (weighed, n)
 }
 
 /// The frames until the ObjTimer of the Goriya in RAM `slot` reads 0, as a player knows it (`memory`: [`goriya`]'s
@@ -371,19 +377,21 @@ pub fn goriya_timer(ram: &[u8], slot: usize, memory: &Memory) -> f32 {
     if ram[OBJ_METASTATE + slot] != 0 || ram[OBJ_STATE + slot] & 0x80 != 0 {
         return ram[OBJ_TIMER + slot] as f32;
     }
-    timers(obj_type, memory).iter().map(|&(timer, _, w)| w * timer as f32).sum()
+    let (weighed, n) = timers(obj_type, memory);
+    weighed[..n].iter().map(|&(timer, _, w)| w * timer as f32).sum()
 }
 
-/// The Goriya rule with ObjTimer `timer` and, for a red one, `run` frames in a row it could have thrown and did not:
-/// its throw. The frames walked, `t` = 1 the next frame:
+/// The Goriya rule with ObjTimer `timer`, for a red one `run` frames in a row it could have thrown and did not, the
+/// chase target `target` and the chance `wish` its "wants to shoot" is set now: its throw (the expectation over the
+/// wish). The frames walked, `t` = 1 the next frame:
 /// - the first frame its update can reach the throw: after the stun ([`long_timer_frames`]) and after a knockback
 ///   the game keeps (its first frame, then 4 pixels a frame, then the frame that ends it; a wall ending it sooner is
 ///   not walked). A knockback across the Goriya's facing axis off a grid point is dropped on its first frame
 ///   (asm:Shove_Update), and that frame's update goes on to the throw;
-/// - "wants to shoot": the flag as it stands until the frame it reaches its next grid point
-///   ([`chase::next_grid_point`], delayed by the stun and a dropped knockback's frame), from then the Goriya rule
-///   there ([`chase::goriya_facing`]) against the chase target as it stands; a kept knockback keeps the flag unless it
-///   ends on a grid point, where the frame that ends it decides again ([`shove_end_point`]);
+/// - "wants to shoot": `wish` until the frame it reaches its next grid point ([`chase::next_grid_point`], delayed by
+///   the stun and a dropped knockback's frame), from then the Goriya rule there ([`chase::goriya_facing`]) against
+///   `target`; a kept knockback keeps the flag unless it ends on a grid point, where the frame that ends it decides
+///   again ([`shove_end_point`]);
 /// - ObjTimer `T` reads 0 from frame `T` on;
 /// - a free monster slot and the shot count as they stand (a shot that ends within the frames, freeing the room for a
 ///   throw, is not foreseen);
@@ -393,7 +401,33 @@ pub fn goriya_timer(ram: &[u8], slot: usize, memory: &Memory) -> f32 {
 /// A red one's chance on each frame the rest lets it is its gate's [`Gate::hazard`] of the run so far (`run`, then
 /// the frames in a row the rule lets it). The test that skips the wait for the boomerang when the next slot holds an
 /// Armos (asm:Goriya_Update) is not modelled: no room holds both.
-pub fn goriya_rule(ram: &[u8], slot: usize, timer: u8, run: u32) -> Option<Throw> {
+pub fn goriya_rule(ram: &[u8], slot: usize, timer: u8, run: u32, target: (u8, u8), wish: f32) -> Option<Throw> {
+    let with = |wants: bool| goriya_rule_wanting(ram, slot, timer, run, target, wants);
+    if wish >= 1.0 {
+        return with(true);
+    }
+    let unset = with(false)?;
+    if wish <= 0.0 {
+        return Some(unset);
+    }
+    let set = with(true)?;
+    let blend = |a: f32, b: f32| wish * a + (1.0 - wish) * b;
+    Some(Throw {
+        will_throw: blend(set.will_throw, unset.will_throw),
+        may_throw: blend(set.may_throw, unset.may_throw),
+        ..unset
+    })
+}
+
+/// [`goriya_rule`] with "wants to shoot" `wants` now.
+fn goriya_rule_wanting(
+    ram: &[u8],
+    slot: usize,
+    timer: u8,
+    run: u32,
+    target: (u8, u8),
+    wants: bool,
+) -> Option<Throw> {
     let obj_type = ram[OBJ_TYPE + slot];
     if !matches!(obj_type, 0x05 | 0x06) {
         return None;
@@ -409,7 +443,7 @@ pub fn goriya_rule(ram: &[u8], slot: usize, timer: u8, run: u32) -> Option<Throw
         return Some(Throw { loaded, throw_time, ..Throw::default() });
     }
     let room = room_for_shot(ram, true);
-    let (tx, ty) = (ram[chase::CHASE_X], ram[chase::CHASE_Y]);
+    let (tx, ty) = target;
     // From frame `free` its update can reach the throw, from `fired` its ObjTimer reads 0; "wants to shoot" is
     // `wants_now` until frame `decided.0`, `decided.1` from then.
     let (free, fired, wants_now, decided) = if spawning {
@@ -440,7 +474,7 @@ pub fn goriya_rule(ram: &[u8], slot: usize, timer: u8, run: u32) -> Option<Throw
                 (p.frames + stun_end - 1 + u32::from(dropped), chase::goriya_facing(tx, ty, p.x, p.y).is_some())
             })
         };
-        (stun_end.max(shove_end), timer as u32, ram[OBJ_WANTS_TO_SHOOT + slot] != 0, decided)
+        (stun_end.max(shove_end), timer as u32, wants, decided)
     };
     let qualifies = |t: u32| {
         let wants = match decided {
@@ -467,10 +501,11 @@ pub fn goriya_rule(ram: &[u8], slot: usize, timer: u8, run: u32) -> Option<Throw
 /// - `loaded`: live (ObjMetastate 0), not stunned, no clock;
 /// - the frames until the timer lets it shoot: `T − $10` in its stand (`T` above `$10`), 33 at 0 (a stand starting
 ///   next frame), `T + 33` on its shot's frame and the 15 frames standing after it (`T` from `$10` to 1);
-/// - `will_throw`: 1 when its stand releases the shot within the horizon (`T` from `$11` to `$10` + [`HORIZON`]) and on
-///   that frame "wants to shoot" still holds (as it stands: no walk in a stand changes it), no clock, the stun reads 0,
-///   the room has space as it stands, and its invincibility timer reads 0 at the next frame's update (a hit after this
-///   frame's update cancels the stand on the next);
+/// - `will_throw`: 1 when its stand releases the shot within the horizon (`T` from `$11` to `$10` + [`HORIZON`]), no
+///   clock, the stun reads 0, the room has space as it stands, and its invincibility timer reads 0 at the next frame's
+///   update (a hit after this frame's update cancels the stand on the next). "Wants to shoot" is not read: a stand
+///   starts only with it set and nothing clears it before the shot (its q-speed is 0 in the stand, so it makes no
+///   grid-point decision), so a stand seen is a wish seen;
 /// - `heat` (a red one, [`crate::watch::RED_WALKERS`]): 1 − [`Gate::RedWalker`]'s survival of the frames in a row it
 ///   could have started its stand (timer 0, the wish set, no invincibility) and did not (`memory`'s run).
 pub fn walking(ram: &[u8], slot: usize, memory: &Memory) -> Option<Throw> {
@@ -491,7 +526,7 @@ pub fn walking(ram: &[u8], slot: usize, memory: &Memory) -> Option<Throw> {
     let next_even = ram[FRAME_COUNTER].wrapping_add(1) & 1 == 0;
     let hit = inv > u8::from(next_even);
     let at = (timer > SHOT_LEAVES).then(|| (timer - SHOT_LEAVES) as u32).filter(|&at| {
-        live && !clock && !hit && ram[OBJ_WANTS_TO_SHOOT + slot] != 0 && long_timer_frames(ram, stun) <= at
+        live && !clock && !hit && long_timer_frames(ram, stun) <= at
     });
     let mut t = timed(loaded, at, room_for_shot(ram, true));
     t.throw_time = if loaded { time_left(wait) } else { 0.0 };
@@ -554,15 +589,13 @@ pub fn aquamentus(ram: &[u8], slot: usize, memory: &Memory) -> Option<Throw> {
     } else if cloud || timer < AQUAMENTUS_MOUTH {
         time_left(timer as u32)
     } else {
-        let left: Vec<u32> = (0x70..=0x7Fu32)
-            .chain(0xF0..=0xFF)
-            .filter_map(|reload| reload.checked_sub(since).filter(|&l| l >= AQUAMENTUS_MOUTH as u32))
-            .collect();
-        if left.is_empty() {
-            time_left(AQUAMENTUS_MOUTH as u32)
-        } else {
-            left.iter().map(|&l| time_left(l)).sum::<f32>() / left.len() as f32
+        let (mut sum, mut n) = (0f32, 0u32);
+        for reload in (0x70..=0x7Fu32).chain(0xF0..=0xFF) {
+            if let Some(l) = reload.checked_sub(since).filter(|&l| l >= AQUAMENTUS_MOUTH as u32) {
+                (sum, n) = (sum + time_left(l), n + 1);
+            }
         }
+        if n == 0 { time_left(AQUAMENTUS_MOUTH as u32) } else { sum / n as f32 }
     };
     Some(t)
 }
@@ -602,15 +635,17 @@ pub fn red_wizzrobe(ram: &[u8], slot: usize) -> Option<Throw> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::watch::Watch;
 
     const OBJ_INPUT_DIR: usize = 0x3F8;
     const OBJ_QSPEED: usize = 0x3BC;
+    /// asm:Shooter_ObjWantsToShoot ($412 + slot): the rule's own input in these tests (the watch never reads it).
+    const OBJ_WANTS_TO_SHOOT: usize = 0x412;
 
     /// A loaded Goriya of `obj_type` in slot 1, 8 pixels past a grid point walking right at q-speed $20, wanting to
     /// shoot, Link (the chase target) 32 pixels right of it on its row; slot 2 free, no shot flying.
     fn room(obj_type: u8) -> Vec<u8> {
         let mut r = vec![0u8; 0x800];
+        (r[crate::watch::GAME_MODE], r[crate::watch::IS_UPDATING_MODE]) = (5, 1);
         r[OBJ_TYPE + 1] = obj_type;
         (r[OBJ_X + 1], r[OBJ_Y + 1]) = (0x40, 0x8D);
         r[OBJ_INPUT_DIR + 1] = 1;
@@ -622,9 +657,13 @@ mod tests {
         r
     }
 
-    /// The Goriya rule with the timer as RAM holds it and no run behind it.
+    /// The Goriya rule with the timer, the chase target and the wish as RAM holds them and no run behind it.
     fn rule(r: &[u8], slot: usize) -> Option<Throw> {
-        goriya_rule(r, slot, r[OBJ_TIMER + slot], 0)
+        goriya_rule(r, slot, r[OBJ_TIMER + slot], 0, target(r), f32::from(r[OBJ_WANTS_TO_SHOOT + slot] != 0))
+    }
+
+    fn target(r: &[u8]) -> (u8, u8) {
+        (r[chase::CHASE_X], r[chase::CHASE_Y])
     }
 
     fn red_within(frames: u32) -> f32 {
@@ -695,7 +734,7 @@ mod tests {
         let t = rule(&r, 1).unwrap();
         assert!(t.may_throw == 1.0 && (t.will_throw - red_within(HORIZON)).abs() < 1e-6, "{}", t.will_throw);
         // After a long run the register's own chance rises: 890 frames on, the 905th is a sure throw.
-        let late = goriya_rule(&r, 1, 0, 890).unwrap();
+        let late = goriya_rule(&r, 1, 0, 890, target(&r), 1.0).unwrap();
         assert_eq!(late.will_throw, 1.0);
         r[OBJ_TIMER + 1] = 10;
         assert!((rule(&r, 1).unwrap().will_throw - red_within(HORIZON - 9)).abs() < 1e-6);
@@ -752,7 +791,7 @@ mod tests {
         let mut r = room(0x05);
         (r[OBJ_METASTATE + 1], r[OBJ_TIMER + 1], r[OBJ_WANTS_TO_SHOOT + 1]) = (3, 1, 0);
         // The cloud ends next frame, the timer then at 6: it decides on its square and throws on frame 7.
-        let t = goriya(&r, 1, &Memory::None).unwrap();
+        let t = goriya(&r, 1, &Slot::default(), target(&r)).unwrap();
         assert_eq!((t.loaded, t.throw_time, t.may_throw, t.will_throw), (false, 0.0, 0.0, 1.0));
         // Its second step with 4 frames left: live on frame 10, the throw on 16, the horizon's last; 5 left: past it.
         (r[OBJ_METASTATE + 1], r[OBJ_TIMER + 1]) = (2, 4);
@@ -771,13 +810,15 @@ mod tests {
         w.frame(r);
     }
 
-    /// `r` (a Goriya in slot 1) with its boomerang out, then caught with ObjTimer `drawn`: the watch after the catch.
+    /// `r` (a Goriya in slot 1) with its boomerang out, then caught with ObjTimer `drawn`: the watch after the catch,
+    /// its wish set (as a turn at a grid point toward Link would have shown it).
     fn caught(r: &mut [u8], drawn: u8) -> Watch {
         let mut w = Watch::default();
         r[OBJ_STATE + 1] = 0x80;
         frame(&mut w, r);
         (r[OBJ_STATE + 1], r[OBJ_TIMER + 1]) = (0, drawn);
         frame(&mut w, r);
+        w.set_wish(1, 1.0);
         w
     }
 
@@ -792,7 +833,7 @@ mod tests {
         let mut r = room(0x05);
         // The catch drew $70, the longest: the columns do not see it.
         let mut w = caught(&mut r, 0x70);
-        let t = throw(&r, 1, &w.slot(1)).unwrap();
+        let t = throw(&r, 1, &w).unwrap();
         let expect = 48.0 / 256.0 * (1.0 - 48.0 / 112.0) + 64.0 / 256.0 * (1.0 - 80.0 / 112.0);
         assert!(t.loaded && (t.throw_time - expect).abs() < 1e-6, "{}", t.throw_time);
         assert_eq!((t.will_throw, t.may_throw, t.heat), (0.0, 0.0, 0.0));
@@ -800,30 +841,30 @@ mod tests {
             tick(&mut r, &mut w);
         }
         // 47 frames since the catch: the next may be the $30 timer's first.
-        let t = throw(&r, 1, &w.slot(1)).unwrap();
+        let t = throw(&r, 1, &w).unwrap();
         assert!((t.may_throw - 48.0 / 256.0).abs() < 1e-6, "{}", t.may_throw);
         assert!((t.will_throw - 48.0 / 256.0).abs() < 1e-6);
         // It could throw on frame 48 and did not: not $30. 79 frames on, $50 is in doubt.
         for _ in 0..32 {
             tick(&mut r, &mut w);
         }
-        let t = throw(&r, 1, &w.slot(1)).unwrap();
+        let t = throw(&r, 1, &w).unwrap();
         assert!((t.may_throw - 64.0 / 208.0).abs() < 1e-6, "{}", t.may_throw);
         // Not $50 either: from frame 111 the throw is sure on the next.
         for _ in 0..32 {
             tick(&mut r, &mut w);
         }
-        let t = throw(&r, 1, &w.slot(1)).unwrap();
+        let t = throw(&r, 1, &w).unwrap();
         assert_eq!((t.may_throw, t.will_throw, t.throw_time), (1.0, 1.0, 1.0 - 1.0 / 112.0));
         // Unable meanwhile (the wish clear), nothing was ruled out: all three timers stay in doubt.
         let mut r = room(0x05);
-        r[OBJ_WANTS_TO_SHOOT + 1] = 0;
         let mut w = caught(&mut r, 0x30);
+        w.set_wish(1, 0.0);
         for _ in 0..100 {
             tick(&mut r, &mut w);
         }
-        r[OBJ_WANTS_TO_SHOOT + 1] = 1;
-        let t = throw(&r, 1, &w.slot(1)).unwrap();
+        w.set_wish(1, 1.0);
+        let t = throw(&r, 1, &w).unwrap();
         assert!((t.may_throw - 112.0 / 256.0).abs() < 1e-6, "{}", t.may_throw);
     }
 
@@ -842,18 +883,18 @@ mod tests {
             tick(&mut a, &mut wa);
             tick(&mut b, &mut wb);
             assert_eq!(wa.slot(1).memory, wb.slot(1).memory, "frame {frame}");
-            let (ta, tb) = (throw(&a, 1, &wa.slot(1)).unwrap(), throw(&b, 1, &wb.slot(1)).unwrap());
+            let (ta, tb) = (throw(&a, 1, &wa).unwrap(), throw(&b, 1, &wb).unwrap());
             assert_eq!(ta, tb, "frame {frame}");
-            assert_eq!(goriya_rule(&a, 1, 0, frame), goriya_rule(&b, 1, 0, frame), "frame {frame}");
+            assert_eq!(goriya_rule(&a, 1, 0, frame, target(&a), 1.0), goriya_rule(&b, 1, 0, frame, target(&b), 1.0));
         }
-        assert!(throw(&a, 1, &wa.slot(1)).unwrap().heat > 0.9);
+        assert!(throw(&a, 1, &wa).unwrap().heat > 0.9);
     }
 
     #[test]
     fn a_red_goriyas_heat_rises_while_it_could_throw_and_resets_on_a_throw() {
         let mut r = room(0x06);
         let mut w = caught(&mut r, 0x30);
-        let heat = |r: &[u8], w: &Watch| throw(r, 1, &w.slot(1)).unwrap().heat;
+        let heat = |r: &[u8], w: &Watch| throw(r, 1, w).unwrap().heat;
         assert_eq!(heat(&r, &w), 0.0);
         let mut last = 0.0;
         for frame in 1..=400 {
@@ -879,12 +920,15 @@ mod tests {
         (r[OBJ_STATE + 1], r[OBJ_TIMER + 1]) = (0, 0x50);
         frame(&mut w, &mut r);
         assert_eq!(heat(&r, &w), 0.0);
+        // The throw cleared the wish; a turn at a grid point sets it again.
+        assert_eq!(w.slot(1).wish, 0.0);
+        w.set_wish(1, 1.0);
         // Able, then not (the wish cleared at a grid point): the heat goes back to 0 with the run.
         for _ in 0..150 {
             tick(&mut r, &mut w);
         }
         assert!(heat(&r, &w) > 0.0);
-        r[OBJ_WANTS_TO_SHOOT + 1] = 0;
+        w.set_wish(1, 0.0);
         tick(&mut r, &mut w);
         assert_eq!(heat(&r, &w), 0.0);
         // A blue Goriya has no heat.
@@ -905,7 +949,7 @@ mod tests {
             let t = walking(&r, 1, &none).unwrap();
             assert_eq!((t.loaded, t.will_throw, t.may_throw), (true, 0.0, 0.0), "{obj_type:#x}");
             assert!((t.throw_time - (1.0 - 33.0 / TIMER_MAX)).abs() < 1e-6);
-            assert_eq!(throw(&r, 1, &Slot::default()), Some(t));
+            assert_eq!(throw(&r, 1, &Watch::default()), Some(t));
             // In the stand: $11 shoots on the next frame, $20 on the horizon's last, $21 past it.
             r[OBJ_SHOOT_TIMER + 1] = 0x11;
             let t = walking(&r, 1, &none).unwrap();
@@ -922,9 +966,9 @@ mod tests {
         let mut r = room(0x03);
         r[OBJ_SHOOT_TIMER + 1] = 0x14;
         assert_eq!(walking(&r, 1, &none).unwrap().will_throw, 1.0);
-        // The wish cleared (a failed shot keeps it; nothing else clears it in a stand): no shot.
+        // A stand seen is a wish seen: the byte is not read.
         r[OBJ_WANTS_TO_SHOOT + 1] = 0;
-        assert_eq!(walking(&r, 1, &none).unwrap().will_throw, 0.0);
+        assert_eq!(walking(&r, 1, &none).unwrap().will_throw, 1.0);
         r[OBJ_WANTS_TO_SHOOT + 1] = 1;
         // A hit: the invincibility timer still running at the next update puts the timer back to 0. It counts down
         // on even frames before the update: 1 ends there on an even frame, holds on an odd one.
@@ -958,15 +1002,16 @@ mod tests {
         let mut r = room(0x04);
         let mut w = Watch::default();
         frame(&mut w, &mut r);
+        w.set_wish(1, 1.0);
         for _ in 0..64 {
             frame(&mut w, &mut r);
         }
-        let t = throw(&r, 1, &w.slot(1)).unwrap();
+        let t = throw(&r, 1, &w).unwrap();
         assert!((t.heat - (1.0 - Gate::RedWalker.survival(64))).abs() < 1e-6 && t.heat > 0.5, "{}", t.heat);
         // The stand starts (seen: it stops): no heat in it.
         r[OBJ_SHOOT_TIMER + 1] = 0x30;
         frame(&mut w, &mut r);
-        assert_eq!(throw(&r, 1, &w.slot(1)).unwrap().heat, 0.0);
+        assert_eq!(throw(&r, 1, &w).unwrap().heat, 0.0);
         // A blue Moblin starts at once: never any heat.
         let mut r = room(0x03);
         let mut w = Watch::default();
@@ -974,7 +1019,7 @@ mod tests {
             frame(&mut w, &mut r);
         }
         r[OBJ_SHOOT_TIMER + 1] = 0;
-        assert_eq!(throw(&r, 1, &w.slot(1)).unwrap().heat, 0.0);
+        assert_eq!(throw(&r, 1, &w).unwrap().heat, 0.0);
     }
 
     #[test]
@@ -1068,7 +1113,8 @@ mod tests {
         r[OBJ_STATE + 1] = 0xB8;
         r[MONSTER_SHOT_COUNT] = 4;
         assert_eq!(red_wizzrobe(&r, 1).unwrap().will_throw, 0.0);
-        assert!(throw(&room(0x23), 1, &Slot::default()).is_none() && throw(&room(0x55), 1, &Slot::default()).is_none());
+        let w = Watch::default();
+        assert!(throw(&room(0x23), 1, &w).is_none() && throw(&room(0x55), 1, &w).is_none());
     }
 
     #[test]

@@ -452,7 +452,7 @@ pub struct ObsConfig {
     pub target: bool,
     /// What the entity positions show for a hidden object of the types whose position the game keeps while it is
     /// not drawn (`zelda::object_rules::HIDDEN_POSITION_TYPES`: a Red Wizzrobe between appearances, Ganon while
-    /// invisible; round 26). Default `ram`.
+    /// invisible; round 26). Default `last_seen` since 2.0.2.0 (the owner's rule: never a hidden value).
     #[serde(default)]
     pub hidden_positions: HiddenPositions,
     /// Fill the `entity_threat` observation block (schema 8, round 40: range-aware contact, the shooter's threat lane,
@@ -471,7 +471,7 @@ impl Default for ObsConfig {
         ObsConfig {
             objective: true,
             target: false,
-            hidden_positions: HiddenPositions::Ram,
+            hidden_positions: HiddenPositions::LastSeen,
             threat: false,
             chase: false,
         }
@@ -484,8 +484,8 @@ impl Default for ObsConfig {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HiddenPositions {
-    #[default]
     Ram,
+    #[default]
     LastSeen,
     Zero,
 }

@@ -17,11 +17,11 @@ fn wcol(name: &str) -> usize {
     feature_names().entity_wizzrobe.iter().position(|n| n == name).unwrap_or_else(|| panic!("no column {name}"))
 }
 
-/// A Goriya of `obj_type` in RAM slot `slot`, standing (q-speed 0: no grid point ahead), wanting to shoot.
+/// A Goriya of `obj_type` in RAM slot `slot` 1 px before a grid point, walking up at q-speed $20.
 fn goriya(r: &mut [u8], slot: usize, obj_type: u8, timer: u8) {
     r[0x34F + slot] = obj_type;
     (r[0x70 + slot], r[0x84 + slot]) = (0x40, 0x8D);
-    r[0x412 + slot] = 1;
+    (r[0x98 + slot], r[0x3BC + slot], r[0x394 + slot]) = (8, 0x20, 0x0F);
     r[0x28 + slot] = timer;
 }
 
@@ -43,6 +43,7 @@ fn tick(r: &mut [u8], w: &mut Watch) {
 fn the_goriya_columns_read_the_catchs_chances_not_the_drawn_timer() {
     assert_eq!(feature_names().entity_shooter.len(), ENTITY_SHOOTER_SIZE);
     let mut r = vec![0u8; 0x800];
+    (r[0x12], r[0x11]) = (5, 1);                       // play (mode 5)
     (r[0x70], r[0x84]) = (0x60, 0x8D);
     goriya(&mut r, 1, 0x05, 0);
     goriya(&mut r, 2, 0x06, 0);
@@ -58,9 +59,19 @@ fn the_goriya_columns_read_the_catchs_chances_not_the_drawn_timer() {
         (r[0xAC + slot], r[0x28 + slot]) = (0, 0x30);
     }
     frame(&mut r, &mut w);
+    // On the next frame both reach their grid point and turn right, at Link 32 px off on their row: the wish is set,
+    // seen. Then they stand (q-speed 0: no grid point ahead).
+    for slot in 1..=2 {
+        (r[0x394 + slot], r[0x98 + slot]) = (0x10, 1);
+    }
+    tick(&mut r, &mut w);
+    assert!(w.slot(1).wish == 1.0 && w.slot(2).wish == 1.0);
+    for slot in 1..=3 {
+        r[0x3BC + slot] = 0;
+    }
     let (loaded, time, will, may, heat) =
         (col("loaded"), col("throw_time"), col("will_throw"), col("may_throw"), col("heat"));
-    for _ in 0..47 {
+    for _ in 0..46 {
         tick(&mut r, &mut w);
     }
     // RAM's timer reads 1 (a sure throw next frame); the columns know only the catch's chances: $30 at 48 in 256.

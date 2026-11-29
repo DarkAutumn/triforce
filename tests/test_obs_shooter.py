@@ -80,33 +80,41 @@ def _goriyas(path: Path) -> dict:
     """Every frame of a recorded game in a Goriya room, the watch fed every frame: per Goriya and frame before, the
     probe against the throw (a throw: ObjState bit 7 rising), the excuses where the rule's input moved under it in the
     frame (the chase target moved and the Goriya decides on a grid point that frame, Link's own move first; a knockback
-    the game keeps, which a wall may cut short), and each blue throw's 15 frames before."""
+    the game keeps, which a wall may cut short), the frames the watch could not see the rule's input (schema 11: its
+    "wants to shoot" in doubt, or the chase target its belief favoured not the game's: ``unseen``), and each blue
+    throw's 15 frames before."""
     player = _native.ReplayPlayer(path.read_bytes())
     watch = _native.Watch()
     out = {'blue_said_never': 0, 'blue_sure': np.zeros(2, int), 'blue_calibration': [0.0, 0],
            'red_never': 0, 'red_sure': np.zeros(2, int), 'red_heat_after_throw': [], 'red_heat_rises': [0, 0],
-           'excused': 0, 'throws': [], 'history': {}}
+           'excused': 0, 'unseen': 0, 'frames': 0, 'throws': [], 'history': {}}
     prev = None
     while player.frame < player.frames:
         player.step(1, False)
-        ram = np.asarray(player.ram(), dtype=np.uint8)[:0x800].copy()
-        watch.frame(ram[None])
+        image = np.asarray(player.ram(), dtype=np.uint8).copy()
+        ram = image[:0x800]
+        watch.frame(image[None])                    # with the room's tiles, as the engine's machine feeds it
         types = ram[OBJ_TYPE + 1:OBJ_TYPE + 12]
         if ram[GAME_MODE] != 5 or not np.isin(types, (0x05, 0x06)).any():
             prev = None
             continue
         probe = watch.shooter_probe(ram[None])[0]
+        wishes = watch.slot_probe()[:, 4]
+        belief = watch.belief_probe(ram[None])[0]
+        target_seen = (int(belief[2]), int(belief[3])) == (int(ram[CHASE_X]), int(ram[CHASE_Y]))
         room = bool(np.any(types == 0)) and ram[0x34C] < 4
         out['history'][player.frame] = ((int(ram[CHASE_X]), int(ram[CHASE_Y])), room,
-                                        {s: (float(probe[s - 1][P_WILL]), _kept_shove(ram, s))
+                                        {s: (float(probe[s - 1][P_WILL]), _kept_shove(ram, s),
+                                             not target_seen or wishes[s - 1] not in (0.0, 1.0))
                                          for s in range(1, 12) if ram[OBJ_TYPE + s] == 0x05})
         if prev is not None:
-            pram, pprobe = prev
+            pram, pprobe, pwishes, ptarget_seen = prev
             for s in range(1, 12):
                 t = pram[OBJ_TYPE + s]
                 if t not in (0x05, 0x06) or ram[OBJ_TYPE + s] != t:
                     continue
                 row = pprobe[s - 1]
+                out['frames'] += 1
                 threw = not pram[OBJ_STATE + s] & 0x80 and bool(ram[OBJ_STATE + s] & 0x80)
                 may = float(row[P_MAY])
                 if threw:
@@ -116,6 +124,9 @@ def _goriyas(path: Path) -> dict:
                 if (threw and may == 0) or (t == 0x05 and may == 1 and not threw):
                     if (moved and on_grid) or _kept_shove(pram, s):
                         out['excused'] += 1
+                        continue
+                    if not ptarget_seen or pwishes[s - 1] not in (0.0, 1.0):
+                        out['unseen'] += 1
                         continue
                 if t == 0x05:
                     out['blue_said_never'] += int(threw and may == 0)
@@ -133,7 +144,7 @@ def _goriyas(path: Path) -> dict:
                     elif row[P_HEAT] > 0 and probe[s - 1][P_HEAT] > 0:          # able on both frames
                         out['red_heat_rises'][0] += 1
                         out['red_heat_rises'][1] += int(probe[s - 1][P_HEAT] >= row[P_HEAT])
-        prev = (ram, probe)
+        prev = (ram, probe, wishes, target_seen)
     return out
 
 
@@ -141,12 +152,17 @@ def test_a_recorded_game_throws_when_the_rule_says():
     """Every frame of the corpus's golden ``d3first`` run in a Goriya room (Dungeons 1, 2 and 7), the watch fed every
     frame: no Goriya throws on a frame the probe of the frame before said it could not (``may_throw`` 0: its timer
     out under no timer the catch could have drawn, or another condition failing), but where the rule's input moved
-    under it; a blue one throws on every frame it said it surely would (``may_throw`` 1: every other timer ruled out by
-    the frames it did not throw), and where it was in doubt its throws come as often as the chances said (the catch's
-    $30/$50/$70 at 48, 64 and 144 in 256); a red one throws about 2 frames in 256 of those it surely could."""
+    under it or the watch could not see that input (schema 11: the wish in doubt, the target favoured not the game's;
+    a few of the throws); a blue one throws on every frame it said it surely would (``may_throw`` 1: every other timer
+    ruled out by the frames it did not throw), and where it was in doubt its throws come as often as the chances said
+    (the catch's $30/$50/$70 at 48, 64 and 144 in 256); a red one throws about 2 frames in 256 of those it surely
+    could."""
     out = _goriyas(GOLDEN)
     assert out['blue_said_never'] == 0 and out['red_never'] == 0
     assert out['excused'] <= 10, out['excused']
+    # The rule's input the watch could not see (the wish in doubt, the belief's target not the game's) on a throw said
+    # impossible or a sure throw that did not come: a small share of the Goriya frames.
+    assert out['unseen'] <= out['frames'] // 50, (out['unseen'], out['frames'])
     sure = out['blue_sure']
     assert sure[1] >= 30 and sure[0] == 0, sure
     expected, threw = out['blue_calibration']
@@ -169,8 +185,9 @@ def test_a_red_goriyas_heat_rises_while_it_holds_and_is_gone_once_it_throws():
 def test_every_blue_throw_was_in_will_throw_on_the_frames_before_it():
     """Each blue throw at frame f had ``will_throw`` above 0 on frames f-15..f-1 (the probe of frame g covers
     g+1..g+16): the rule never ruled out a throw that came, but where the chase target moved between that frame and
-    the throw, a kept knockback ran, or the room had no free slot or 4 shots flying then and a shot ended since (the
-    rule reads them as they stand)."""
+    the throw, a kept knockback ran, the room had no free slot or 4 shots flying then and a shot ended since (the
+    rule reads them as they stand), or the watch could not see the rule's input (the wish in doubt, the target its
+    belief favoured not the game's)."""
     out = _goriyas(GOLDEN)
     history = out['history']
     checked, excused, missed = 0, 0, []
@@ -185,13 +202,13 @@ def test_every_blue_throw_was_in_will_throw_on_the_frames_before_it():
             if history[g][2][s][0] > 0:
                 continue
             span = [history[k] for k in range(g, f) if k in history]
-            if (any(h[0] != target for h in span) or any(h[2].get(s, (0, False))[1] for h in span)
-                    or not history[g][1]):
+            if (any(h[0] != target for h in span) or any(h[2].get(s, (0, False, False))[1] for h in span)
+                    or any(h[2].get(s, (0, False, False))[2] for h in span) or not history[g][1]):
                 excused += 1
                 continue
             missed.append((f, s, g, history[g][2][s][0]))
     assert checked >= 50 * 10 and not missed, (checked, excused, missed[:10])
-    assert excused <= checked // 5, (excused, checked)
+    assert excused <= checked // 3, (excused, checked)
 
 
 # ---------------------------------------------------------------------------------------------- every other shooter

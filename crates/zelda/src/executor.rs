@@ -254,7 +254,7 @@ impl<N: Nes> Machine<N> {
         for _ in 0..frames {
             self.nes.run_frame(buttons, self.render);
             self.frame += 1;
-            self.watch.frame(self.nes.ram());
+            self.watch.frame_with_tiles(self.nes.ram(), Some(self.nes.prg_ram()));
             if let Some(sink) = self.sink.as_mut() {
                 sink(&self.nes);
             }

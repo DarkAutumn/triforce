@@ -76,7 +76,7 @@ def test_a_network_reading_a_block_whose_switch_is_off_is_named(recorder):
 
 
 def test_the_generation_network_has_its_pinned_size():
-    assert create_network('hitnet', GENERATION).parameter_count() == 1_611_524      # schema 11: link 96 wide
+    assert create_network('hitnet', GENERATION).parameter_count() == 1_611_652      # schema 11: link 96, chase 8 wide
 
 
 def _recording(out: Path, key: str, shards: int, envs: int, obs_on: bool, seed: int, tried: int = 3):
