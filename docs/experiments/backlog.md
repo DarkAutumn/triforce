@@ -694,14 +694,17 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   similar"; the r41-int build against this one on the same states, the mask without route narrowing): every
   `d3first` entry state (285) loses nothing (they are on the grid); on 2.0.1.2's 1000-run replays (25 runs of each of
   the 18 segment folders, 503,937 decisions) 72% of decisions are off the grid and 25.0% lose at least one MOVE
-  (175,525 directions; from 15.6% of decisions in d6 and d8 to 33.9% in post-d8; most in 4:0x32, 4:0x31, 9:0x10,
+  (175,175 directions; from 15.4% of decisions in d6 to 33.9% in post-d8; most in 4:0x32, 4:0x31, 9:0x10,
   9:0x14). **No decision is left without a real MOVE** (the all-four fallback never newly fires: the press along his
-  line stays offered, and with it the walk to the grid point). 2.0.1.2 chose a now-removed MOVE in 20,694 decisions
-  (4.1%); played, 20,681 of them moved Link nowhere that way. The other 13: 8 a tile changing under the action (a
+  line stays offered, and with it the walk to the grid point). 2.0.1.2 chose a now-removed MOVE in 20,564 decisions
+  (4.1%); played, 20,551 of them moved Link nowhere that way. The other 13: 8 a tile changing under the action (a
   bush or a hole opening in 0:0x44, 0:0x52, 0:0x05, the tile map changed within its frames) and 5 where the game
   walks Link through a square the room model holds a wall, already refused on the grid by 2.0.1.x's mask (1:0x51,
   S from (152, 109), N from (168, 165); 5:0x47, S from (40, 93)): a separate discrepancy of the room model, not
-  investigated here.
+  investigated here. The one consequence found was in the scripts: the tests' route walkers and the darknut fighter
+  (r40_darknut_fighter.py) lined Link up with a sideways press (the game walks him to the grid point first), and stood
+  still forever once it was masked (0:0x50, 0:0x51, 3:0x7c, 5:0x05's stairs); they now plan from the press point
+  (`GameView::press_point`), which also judges a push block, the secret Armos and gravestone pushes off the grid.
 - **The observation's rupees read the raw count, for 2.0.2.0** (the lead's audit, Nov 28; the owner: `InvRupees`
   only where the game checks it, the purse everywhere else): `observation.rs` RUPEES, RUPEES_SPARE and RUPEES_FEW
   read `InvRupees` ($66D), so while a count runs (0x0f's 100 rupees: 200 frames) the network sees the purse climb one
