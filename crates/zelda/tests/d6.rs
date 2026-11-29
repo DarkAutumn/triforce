@@ -244,8 +244,8 @@ impl Walk {
     }
 
     /// The env's per-step masks (`env::specialist_env::update_disabled_kinds`): the family's items and clips with
-    /// the route's reserves, the bomb targets of a `required` family, ARROW's facings, the doorways kept out of and
-    /// the vetoed wraps.
+    /// the route's reserves, the bomb targets of a `required` family, ARROW's facings, the doorways kept out of, the
+    /// vetoed wraps, and what the cheat ledger offers on demand (2.0.2.0, `zelda::cheats`).
     fn masks(&mut self, objective: &Objective) {
         let f = self.family_of();
         let state = self.s.state().clone();
@@ -260,7 +260,13 @@ impl Walk {
             "required" => required,
             _ => required || state.bombs() > i32::from(reserve),
         };
-        let arrows = f.arrows && state.purse() > i32::from(self.gc.rupee_reserve());
+        let wall_next = !zelda::objectives::route_bomb_targets(&map, &state, objective).is_empty()
+            && objective.labels.iter().any(|(_, role)| {
+                matches!(role, zelda::objectives::Role::BombWall { .. } | zelda::objectives::Role::Cave(_))
+            });
+        let on_demand = self.ledger.on_demand(&map, &self.gc, &state, wall_next);
+        self.s.set_on_demand(on_demand);
+        let arrows = f.arrows && (state.purse() > i32::from(self.gc.rupee_reserve()) || on_demand.arrow);
         let off: Vec<ActionKind> = [
             (bombs, ActionKind::Bomb),
             (true, ActionKind::Boomerang),
@@ -274,7 +280,7 @@ impl Walk {
         .map(|(_, k)| k)
         .collect();
         self.s.set_disabled_kinds(&off);
-        let limited = mode == "required" && required && !state.next_kill_arms_drop();
+        let limited = (mode == "required" || on_demand.bomb) && required && !state.next_kill_arms_drop();
         let targets = limited.then(|| zelda::objectives::route_bomb_targets(&map, &state, objective));
         self.s.set_bomb_targets(targets.as_deref());
         self.s.set_clips(f.clips);
@@ -609,10 +615,9 @@ impl Walk {
                 grid(&self.s, &objective)
             );
             self.ticks.push(self.tick(&objective, types, action));
-            let from = state.full_location();
             prev = Some(state);
-            self.s.act(action).unwrap();
-            self.ledger.after_action(&mut self.s, &self.gc, from);
+            let change = self.s.act(action).unwrap();
+            self.ledger.after_action(&mut self.s, &self.gc, &change);
         }
         assert!(done(&self.s), "the walk ended at {} ({} rooms)", describe(&self.s), visits.len());
         visits

@@ -98,6 +98,15 @@ FABLENOOPS_CHANGES = json.loads(
 # vire `4_30e_1` step 32 (a MOVE W 4 cut after 1 frame, now 4).
 INSPECT817_CHANGES = json.loads(
     (Path(__file__).parent / 'fixtures' / 'obs_schema5_inspect817.json').read_text(encoding='utf-8'))
+# Memory edited only when it matters (2.0.2.0, Econ58, Nov 28; `zelda::cheats`): no bomb is written into the bag on
+# entering a `requires_bombs` room any more (these `d2first` traces had one primed by the old room rule: 0:0x67's and
+# 0:0x2c's rock walls, 1:0x53, 3:0x5b, 3:0x4c, 4:0x21, 4:0x11's wall into 0x01, 5:0x66, 5:0x65, Dodongo's and
+# Manhandla's rooms); BOMB is offered on demand with the empty bag instead, the bomb written in when it is chosen. So
+# the bomb columns read 0 where they read 1, the mask's BOMB follows, and the seeded draws with it. No column's
+# computation changed. Recorded once on branch `econ58` (every trace that moved is in one of those rooms or walks into
+# one within its 50 steps: ow-start's `start.state` into 0:0x67).
+ON_DEMAND_CHANGES = json.loads(
+    (Path(__file__).parent / 'fixtures' / 'obs_schema5_on_demand.json').read_text(encoding='utf-8'))
 # The traces both sides of the generation's merges changed, with their hashes on the merged code.
 # - Main's weapon rooms (2.0.0.15) and this branch's closing-frame cut-over: boss-manhandla `3_4dw_2`, which runs out
 #   of bombs within its 50 steps (each side's own hash for it is in `WEAPON_ROOM_CHANGES` and `ROUND40_CHANGES`; the
@@ -368,7 +377,8 @@ def test_schema5_columns_are_unchanged(name):
                | ROUND40_CHANGES.get(name, {}) | ROUND40_TARGETS_CHANGES.get(name, {})
                | ROUND40_MERGE_CHANGES.get(name, {}) | ROOMS49_BAND_CHANGES.get(name, {})
                | WIZZ50_HOLD_CHANGES.get(name, {}) | NOOPS52_CHANGES.get(name, {})
-               | FABLENOOPS_CHANGES.get(name, {}) | INSPECT817_CHANGES.get(name, {}))
+               | FABLENOOPS_CHANGES.get(name, {}) | INSPECT817_CHANGES.get(name, {})
+               | ON_DEMAND_CHANGES.get(name, {}))
     kept = {state: digest for state, digest in recorded.items() if state not in ROUTE31_DELETED}
     assert family_hashes(name, recorded) == kept | changed
 

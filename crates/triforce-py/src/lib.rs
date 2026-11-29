@@ -85,6 +85,7 @@ fn step_dict<'py>(
     d.set_item("rupee_reserve", s.rupee_reserve)?;
     d.set_item("banked_kills", s.banked_kills)?;
     d.set_item("sword", s.sword)?;
+    d.set_item("arrows", s.arrows)?;
     d.set_item("carriers", s.carriers)?;
     d.set_item("carrier_fight", s.carrier_fight)?;
     // Round 44: `clear:` as written: True, False, a kill count, or None (a route without it).

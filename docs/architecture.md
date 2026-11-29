@@ -205,10 +205,17 @@ within `$10`) and, since round 23, not while one of Link's bombs (slot `$10`/`$1
   (`zelda::cheats::bomb_opens`), the wall open or shut (round 26: the reserve means the same inside a bomb-wall room
   as outside; before, such a room was free ground whatever the reserve);
 - for every family while the cheat ledger holds a granted bomb there (`CheatLedger::granted`; round 26, decisions
-  2026-11-17 "A granted bomb opens the wall and does nothing else"): the granted bomb opens the wall and does
-  nothing else. Not in Dodongo's room (no wall: the granted bomb is the weapon, the owner's Nov 8 rule).
+  2026-11-17 "A granted bomb opens the wall and does nothing else") or offers one on demand (2.0.2.0,
+  `ItemsConfig::on_demand`, "Cheated items" below): a cheated bomb opens the wall and does nothing else. Not in the
+  `bomb_weapon` rooms (Dodongo's, Manhandla's: the bomb is the weapon, the owner's Nov 8 and Nov 23 rules);
+- for a `free` family whose room's bomb budget is spent (2.0.2.0, routes.yaml `bomb_rules: {bomb_budgets}`: at most
+  `cap` weapon bombs a visit, never with `floor` or fewer of Link's own; `GameCompletion::bomb_budget` counts the
+  weapon bombs, neither the wall's nor the 10th kill's; in a room without a wall the cap masks BOMB, reason
+  `bomb-cap`). The budget's rooms play BOMB as a weapon (`free`) and its floor as the reserve, the route's blanket
+  `wall_only` and `treasure_wall_only` giving way; `fights_only` holds: First Factor 3:0x5b 2/2, the Breakfast Room
+  4:0x32 2/5, Aquamentus 1:0x35 1/3 and 7:0x2a 1/3 (`ItemsConfig::for_room`).
 
-The 10th damage-free kill lifts the first two limits (that bomb pays itself back), not the third: a granted bomb is
+The 10th damage-free kill lifts the limits but the cheated bomb's (that bomb pays itself back): a cheated bomb is
 not spent on a monster even for a forced drop. The game's own rule comes first (bombs held, a free slot, an enemy or a bomb wall) and BOMB stays legal at an
 unopened overworld rock wall. MOVE N at the overworld top edge scrolls; a key works only at the
 room bound next to the locked door; a push counts only when Link is aligned with the block and the room is clear;
@@ -348,7 +355,8 @@ MOVE ends.
 - **Data** (game.yaml): 0:0x21's `cave` exit, its cave room with `treasure: magic-sword`, and `path_costs` (out of
   the cave by row Y `$7D` and column X `$20`: the room's Ghini is made under the exit spot); 6:0x28
   `requires_bombs` (BOMB for the `required` wizzrobe family only in reach of its E wall); 6:0x1c
-  `requires_rupees: 2` (`cheats::rupee_need`: in a dungeon room the need lasts while its Gohma lives). Reserves
+  `arrow_weapon` (2.0.2.0, `cheats::arrow_required`: ARROW on demand at the reserve or below while its Gohma lives;
+  until 2.0.1.x `requires_rupees: 2`, topped up on entering). Reserves
   (routes.yaml): bombs 2 from 0x42, 1 from 6:0x29; rupees 2, 1 from 6:0x1c.
 - **Families**: new `ow-ghini` (the graveyard and the sword cave), `wizzrobe` (6:0x78, 0x28, 0x29, 0x2c, 0x38,
   0x3a), `boss-gohma` (6:0x1c), with start states since the states step (round27.md §5-6); the
@@ -438,8 +446,8 @@ the new things are an exit kind, step keys, targets and masks.
 - **Masks** (`Session::compute_mask`, set every step by the env, training and chains):
   `set_arrow_facings(ganon_arrow_facings(...))`: ARROW only while he is brown, toward him, with Link's Y − his in
   0..=20 (sideways) or Link's X − his in −3..=17 (up or down), never in Zelda's room; SWORD and BEAMS off on a
-  step with `sword: false` (`GameCompletion::step_sword`); `cheats::rupee_need`: game.yaml `requires_rupees: 1` in
-  9:0x42 counts only while Ganon lives. BOMB by the rules of round 22 and 28 (`requires_bombs` on 0:0x05 and the
+  step with `sword: false` (`GameCompletion::step_sword`); 9:0x42's game.yaml `arrow_weapon` (2.0.2.0; until 2.0.1.x
+  `requires_rupees: 1`): ARROW on demand at 0 rupees only while Ganon lives. BOMB by the rules of round 22 and 28 (`requires_bombs` on 0:0x05 and the
   eight wall rooms; 0:0x07 and 0:0x05 name their step's mode).
 - **Data** (game.yaml): 39 rooms of level 9 and the leg tagged; `bomb_secret` on 0:0x05; 0:0x47's cave room.
   Reserves (routes.yaml): bombs 5 from 0:0x6d, one fewer after each wall, 4 again from 9:0x06, 0 after 0x04's;
@@ -1078,42 +1086,59 @@ time that cost health). Drops already on the floor on entry are not followed. Fa
 ### Cheated items (`crates/zelda/src/cheats.rs`)
 
 Bombs ($658), keys ($66E) and rupees ($66D) stay natural (never refilled; `items: {bombs: ...}` only masks the
-action) except where the room Link is in *needs* some (`cheats::needs`), the owner's Nov 8–9 rule:
+action) except where the room Link is in needs some. **2.0.2.0: memory is edited only when it matters** (the owner,
+Nov 28: "I want to stop editing memory to 'prime' bombs"; decisions 2026-11-28 "What goes into 2.0.2.0"):
 
-- **bombs:** 1 in rooms game.yaml tags `requires_bombs: true` (Dodongo 2:0x0e; the rock walls of 0x2c and 0x67; the
-  bomb-wall rooms 3:0x5b, 3:0x4c, 4:0x21, 4:0x11, 5:0x66, 5:0x65, 7:0x69, 7:0x19, 7:0x1a, 7:0x0c, 7:0x29;
-  Manhandla's 3:0x4d, whose only bomb wall is the one Link comes in through, so it grants none), until what the room
-  is bombed for is open (an overworld rock wall's secret; every bomb wall
-  of a dungeon room, also one the route never opens: 7:0x69's W, 4:0x11's E and W; `cheats::bomb_need`). The
-  granted bomb only opens the wall: while it is outstanding the envs offer BOMB only in reach of what the objective
-  leaves through ("BOMB kept to the wall" above; round 26), so every cheated bomb of such a room was laid at the
-  route's wall. Dodongo's room has no wall (`cheats::bomb_opens` is false): there the granted bomb is the weapon;
-  **Round 40, the fresh generation** (routes.yaml `bomb_rules: {wall_grant: objective}`, on `d3first`; the owner,
-  Nov 23: "I want cheat-bombs to not show up unless the objective is to go into a wall that needs it (or dodongo d2
-  boss)"): in a room whose bomb opens something the need is 1 only while the objective, as the env attaches it,
-  targets the bomb wall or rock wall the route leaves through (`env::objective::wall_is_next`: the wall is among
-  `route_bomb_targets` and its bomb spot among the wavefront's targets, so not during a fight, a treasure, a drop
-  that replaces the exit or another exit). The ledger hears the verdict after every objective
-  (`CheatLedger::follow_objective`, in the specialist env and the chain, beside `follow_route`): nothing is given on
-  entering, the bomb comes when the wall turns next, and a grant still unused when the objective turns away is taken
-  back in the room, uncounted. Dodongo's and Manhandla's `bomb_weapon` rooms keep their need whatever the objective.
-  Tests: the ledger's `the_wall_grant_follows_the_objective`, `crates/env/tests/wall_grant.rs` (7:0x1a with the
-  candle to take, 3:0x5b's first pass, 7:0x1a out of the cellar, 3:0x5b's last pass with an empty bag, each against
-  the room rule), `boss_bombs.rs` (the weapon rooms on `d3first`);
-- **keys:** 1 in a dungeon room whose route step leaves through an edge whose door is still locked (the game's door
-  tiles, and no opening animation on it: `$54` 6–8 with `$55`'s bit, the game spends the key as it starts), unless
-  Link has the magic key or the room's treasure is a key whose item-taken flag isn't set: that key comes first, and
-  the cheated one only appears once it is taken and spent (back to 0). The step is the one
-  `GameCompletion::route_edge_exit` picks for the state before the objective follows it, so one-room training (the
-  start state's step) and chains (the step of every room entered) agree; off the route there is no key need;
-- **rupees:** the game.yaml `requires_rupees: N` amount of a shop's cave the route buys from (round 26: 0x44's cave
-  80 for the wood arrow, 0x34's cave 60 for the food), until a ware is bought there (the overworld room's item flag
-  `$10`, set by any purchase) and not while a rupee change is pending (`$67D`/`$67E`: the game adds and takes rupees
-  one per frame). Walked (`crates/zelda/tests/d7.rs`): from 30 rupees the two shops cheat 50 and 60. In a dungeon
-  room, while the monster its arrows are for lives (a rupee a shot): Gohma's 6:0x1c (round 27, 2: the reserve of 1
-  and a shot), Ganon's 9:0x42 until he begins to die (round 29, 1; ARROW is offered only in his brown phase), the
-  Pols Voices of 8:0x4c (round 32, 9: the reserve of 8 and a shot; `d3first` arrives with 1-10 rupees, `d2first`
-  with 22-38).
+- **On demand: bombs, and the arrows' rupees** (`CheatLedger::on_demand`, `cheats::OnDemand`). Where Link must use
+  the item to progress and holds none, the env tells the session (`Session::set_on_demand`, every step with the
+  other masks); the mask lifts the game's own refusal for lack of the item (`actions::compute_action_mask_on_demand`;
+  every other rule of the kind stands), a replay's MASKS names it `on-demand`, and `Session::act` writes the one unit
+  in just before the chosen action plays (`Change::on_demand`; `previous` already holds it). The ledger counts that
+  unit a room's grant (`CheatLedger::after_action`), so the action's own fall makes it one cheated use; nothing is
+  written up front, so nothing is taken back unused (2.0.1.x primed a wall's bomb on entering and took it back on
+  leaving: seed 817's 9x17 and 9x20 held one for about a second, never used). One unit at a time: none while a
+  room's grant of the item is outstanding.
+  - BOMB with an empty bag (`cheats::bomb_required`): in a room whose bomb opens something (`cheats::bomb_opens`:
+    `requires_bombs` with a dungeon bomb wall or an overworld rock wall: 0x2c, 0x67, 0:0x05, 1:0x53, 3:0x5b, 3:0x4c,
+    4:0x21, 4:0x11, 5:0x66, 5:0x65, 6:0x28, 7:0x69, 7:0x19, 7:0x1a, 7:0x0c, 7:0x29, 8:0x6e, 8:0x4c, 9:0x56 and Dungeon
+    9's walls) while it is still shut and the objective targets the wall the route leaves through
+    (`env::objective::wall_is_next`: the wall among `route_bomb_targets` and its bomb spot among the wavefront's
+    targets, so not during a fight, a treasure, a drop that replaces the exit or another exit), BOMB then kept to the
+    wall (`ItemsConfig::bomb_targets`); in a `bomb_weapon` room (Dodongo's 2:0x0e, Manhandla's 3:0x4d) while its boss
+    lives, anywhere in the room (the owner, Nov 23: "we always kill Manhandla with bombs [...] I'm fine with cheating
+    bombs when needed here": kept for Manhandla too). Never for the 10th kill nor as a weapon elsewhere. Round 40's
+    `bomb_rules: {wall_grant: objective}` and its `CheatLedger::follow_objective` went with the priming.
+  - ARROW with no rupee to spare (`cheats::arrow_required`): in a game.yaml `arrow_weapon` room (Gohma's 6:0x1c,
+    Ganon's 9:0x42; their `requires_rupees: 2` and `1` gone) while its boss lives (Ganon until he begins to die), with
+    the bow and an arrow, when the purse is at the route's `rupee_reserve` or below (0 in Ganon's room; 1 in Gohma's,
+    the rupee kept for Ganon, where the reserve alone would mask ARROW); ARROW's facings (N under Gohma, Ganon's
+    brown phase) stand. 8:0x4c's Pols Voices get no arrow at all (its step's `arrows: false`, `GameCompletion::
+    step_arrows`, mask reason `arrows-off`; its `requires_rupees: 9` and `rupee_reserve: 8` gone: the owner, "Arrows
+    aren't needed in that room").
+  - Backtest: `scripts/on_demand_backtest.py` walks saved replays and checks every decision with BOMB legal at 0
+    bombs (ARROW at 0 rupees) against the rule, from the replays alone (to be run at the end of 2.0.2.0's training).
+  Tests: the ledger's and the env's unit tests (`an_on_demand_bomb_is_one_cheated_use_and_never_returned`,
+  `a_bomb_is_required_only_at_the_route_wall_or_for_the_weapon_rooms_boss`,
+  `arrows_come_on_demand_only_for_the_arrow_bosses`, `on_demand_lifts_the_reserve_and_keeps_the_bomb_to_the_wall`),
+  `crates/env/tests/bomb_on_demand.rs` (7:0x1a with the candle to take, 3:0x5b's first pass, 7:0x1a out of the
+  cellar, 3:0x5b's last pass with an empty bag), `boss_bombs.rs` (the weapon rooms), `specialist_env.rs`
+  (Dodongo's, Gohma's, 8:0x4c), d9.rs (Ganon's silver arrow).
+- **On need: keys** (`cheats::needs`): 1 in a dungeon room whose route step leaves through an edge whose door is still
+  locked (the game's door tiles, and no opening animation on it: `$54` 6–8 with `$55`'s bit, the game spends the key
+  as it starts), unless Link has the magic key or a key of the room's own can still come (`cheats::room_key_pending`:
+  the room's item is a key whose item-taken flag isn't set, lying there, appearing on the clear or riding object
+  slot 1's Stalfos; no monster drops a key, asm:Drop_ItemTable): that key comes first, and the cheated one only
+  appears once it is taken and spent (back to 0). No action spends a key (Link walks into the door), so the key stays
+  a grant on need (the owner, Nov 28: "If no key drops in this room and the door is locked and we are at 0 keys, we
+  should grant the key"). The step is the one `GameCompletion::route_edge_exit` picks for the state before the
+  objective follows it, so one-room training (the start state's step) and chains (the step of every room entered)
+  agree; off the route there is no key need. A grant taken back unused is counted (`CheatLedger::returned`); the
+  d3first walks assert none (`d3first_walks.rs`);
+- **On need: the shops' rupees:** the game.yaml `requires_rupees: N` amount of a shop's cave the route buys from
+  (round 26: 0x44's cave 80 for the wood arrow, 0x34's cave 60 for the food), until a ware is bought there (the
+  overworld room's item flag `$10`, set by any purchase) and not while a rupee change is pending (`$67D`/`$67E`: the
+  game adds and takes rupees one per frame; `cheats::shop_need`, overworld only). Walked (`crates/zelda/tests/d7.rs`):
+  from 30 rupees the two shops cheat 50 and 60.
 
 **Route grants** (round 32, routes.yaml `grant: {bombs: N}`, `RouteStep::grant`; **no route has one since 2.0.0.3**:
 the owner, Nov 21, "don't blindly add 8 bombs: the goal is a win without a cheated bomb"; the mechanism and the

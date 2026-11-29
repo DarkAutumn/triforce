@@ -637,6 +637,20 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
     offered at 0 rupees (the game refuses it at 0, asm:Arrow_Wield), and an ARROW at 0 grants the 1 rupee, then plays.
     The shops (0x44's arrows, 0x34's food; `requires_rupees` 80 and 60) are a purchase, not an arrow: check them when
     this is built.
+  **Built (Econ58, Nov 28; docs/architecture.md "Cheated items"):** nothing is written up front any more. BOMB is
+  offered with an empty bag (`zelda::cheats::CheatLedger::on_demand`, `Session::set_on_demand`; a replay's MASKS
+  names it `on-demand`) only at the route's wall while it is the objective's target, and in Dodongo's and
+  Manhandla's rooms while the boss lives (Manhandla keeps the rule: the owner's Nov 23 "we always kill Manhandla with
+  bombs"); choosing it writes the one bomb in and plays it, one cheated bomb, nothing ever taken back. Keys: the
+  grant waits while the room's own key can still come (`cheats::room_key_pending`: the room item, lying, appearing on
+  the clear or carried; no monster drops a key, asm:Drop_ItemTable): that was already the rule, now named and
+  tested; a key grant taken back unused is counted (`CheatLedger::returned`) and the d3first walks assert none.
+  Arrows: Gohma's and Ganon's rooms are game.yaml `arrow_weapon` (their `requires_rupees` gone); ARROW is offered on
+  demand at a purse at the route's reserve or below while the boss lives (Gohma's step keeps its reserve of 1 for
+  Ganon, so there it is offered at 0 and 1), the rupee written in when it is chosen. The shops keep their top-up (a
+  purchase). 8x4c: `arrows: false` on its step, no `rupee_reserve`, no `requires_rupees`. Round 40's
+  `wall_grant: objective` went with the priming. Backtest: `scripts/on_demand_backtest.py` (to be run on 2.0.2.0's
+  training replays).
 
 - **Bombs: a most-used cap beside the floor, for 2.0.2.0** (the owner, Nov 28: "We have a bomb minimum, which is
   fine, but I also want to add a 'use at most x bombs'"). A room step gets a cap on the bombs Link may use there
@@ -644,6 +658,14 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   2 and use no more than 2**, and fight the room only when Link comes in with **6 or fewer bombs, 5 or fewer after
   the bomb for the doorway** ("only fight the room if at 6 or fewer bombs on entry, 5 or fewer after dropping the bomb
   for the doorway"; today's floor is 7: `treasure_below: 8`). Not for 2.0.1.x.
+  **Built (Econ58, Nov 28):** a list in the route's `bomb_rules` (`bomb_budgets: [{level, room, cap, floor}]`, not a
+  step key: the rooms' steps live in blocks d2first shares). In a budget room BOMB is a weapon (`free`) for at most
+  `cap` bombs a visit, never with `floor` or fewer of Link's own (the floor replaces the route reserve there); the
+  wall's bomb and the 10th kill's are neither counted nor capped (the wall's is progress, the 10th kill's pays itself
+  back); `wall_only` and `treasure_wall_only` give way, `fights_only` holds. First Factor 2/2 (3x5b left `wall_only`,
+  so its fight may now use 2 weapon bombs: the owner's "allow no more bombs used than 2"); its fight floor is
+  `treasure_below_rooms` 7, judged with the doorway's bomb counted back in (in with 6: wall, 5, fight; in with 7:
+  wall, 6, cross).
 - **The clump spot, for 2.0.2.0** (the owner, Nov 28): "gently push the agent to the clump spot in rooms where it
   makes sense, like the blue lagoons" (Blue Lagoon 1 and 2, 8x5e and 8x3e; `docs/owner/darknuts.md` for the spot
   where Darknuts bunch). A small shaping term toward the spot, not a rule; which rooms is the lead's call with the
@@ -653,10 +675,13 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   and the zol as you enter, near the top. Then another bomb opportunistically if the other zol lines up. It's a lot
   of swings to get the Zol -> gel down. But really it helps if sword locked due to bubble." A cap of 2 (the "most
   used" cap above) with a floor of 5. Not for 2.0.1.x.
+  **Built (Econ58, Nov 28):** `bomb_budgets` 4x32 cap 2, floor 5 (like-like plays BOMB as `free` in the room).
 - **Aquamentus: one bomb each, for 2.0.2.0** (the owner, Nov 28): "allow 1 bomb to be used on both aquamentus": 1x35
   and 7x2a, a cap of 1. The floor in 7x2a: **3**. The floor in 1x35: **3** (the owner, Nov 28 evening: "only use a
   bomb if we are at 4 or more [...] we do need to save more bombs for the run"; the lead's route reading had given
   1: after Dungeon 1 only ox2c's rock wall needs a bomb before 2x1e's treasure). Not for 2.0.1.x.
+  **Built (Econ58, Nov 28):** `bomb_budgets` 1x35 and 7x2a cap 1, floor 3 (boss-aquamentus plays BOMB as `free`
+  there).
 - **9x61 (Patra 2): skip its key, for 2.0.2.0** (the owner, Nov 28: "link goes after the key, but it's not needed. In
   the next retrain make sure that key is skipped"; seed 817 in 2.0.1.0's eval fetched it, 245 frames, and still held
   it at Zelda). Inspect817 (Nov 28): the key is never spent after it (`r40_route.py ledger`: step 279 "+1, left at the

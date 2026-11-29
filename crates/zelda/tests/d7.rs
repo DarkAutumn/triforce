@@ -239,7 +239,8 @@ impl Walk {
         self.families.entry(name.clone()).or_insert_with(|| family(&name)).clone()
     }
 
-    /// The env's per-step masks: the family's items and clips, the route's recorder facings and wraps; the facings.
+    /// The env's per-step masks: the family's items and clips, the route's recorder facings and wraps; the facings;
+    /// what the cheat ledger offers on demand (2.0.2.0: a wall's bomb with an empty bag, `zelda::cheats`).
     fn masks(&mut self, objective: &Objective) -> u8 {
         let f = self.family_of();
         let state = self.s.state().clone();
@@ -265,6 +266,15 @@ impl Walk {
         .map(|(_, k)| k)
         .collect();
         self.s.set_disabled_kinds(&off);
+        let wall_next = !zelda::objectives::route_bomb_targets(&map, &state, objective).is_empty()
+            && objective.labels.iter().any(|(_, role)| {
+                matches!(role, zelda::objectives::Role::BombWall { .. } | zelda::objectives::Role::Cave(_))
+            });
+        let on_demand = self.ledger.on_demand(&map, &self.gc, &state, wall_next);
+        self.s.set_on_demand(on_demand);
+        let targets = (on_demand.bomb && zelda::cheats::bomb_opens(&map, state.full_location()))
+            .then(|| zelda::objectives::route_bomb_targets(&map, &state, objective));
+        self.s.set_bomb_targets(targets.as_deref());
         self.s.set_clips(f.clips);
         self.gc.set_clips(f.clips);
         let facings = self.gc.recorder_facings(self.s.state());
@@ -536,10 +546,9 @@ impl Walk {
             let action = next_action(&self.s, &objective, still / 3);
             assert!(still < 2000, "stuck at {}\n{}", describe(&self.s), grid(&self.s, &objective));
             self.ticks.push(self.tick(&objective, facings, types, action));
-            let from = state.full_location();
             prev = Some(state);
-            self.s.act(action).unwrap();
-            self.ledger.after_action(&mut self.s, &self.gc, from);
+            let change = self.s.act(action).unwrap();
+            self.ledger.after_action(&mut self.s, &self.gc, &change);
         }
         assert!(done(&self.s), "the walk ended at {} ({} rooms)", describe(&self.s), visits.len());
         visits

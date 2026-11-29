@@ -225,8 +225,8 @@ pub fn recorded_targets(objective: &Objective, state: &GameView, reward: &Reward
     out
 }
 
-/// The objective's target is the bomb wall the route leaves through (round 40, `wall_grant: objective`;
-/// `zelda::cheats::CheatLedger::follow_objective`): the objective leaves through an intact bomb wall or a closed rock
+/// The objective's target is the bomb wall the route leaves through (round 40; 2.0.2.0: where the wall's bomb is
+/// offered on demand, `zelda::cheats::bomb_required`): the objective leaves through an intact bomb wall or a closed rock
 /// wall (`zelda::objectives::route_bomb_targets`), and the spot it is bombed from is among the targets the
 /// wavefront of [`target_wavefront`] leads to for `reward` (so not while the objective is a fight, a treasure or
 /// another exit, nor while a dropped item replaces the exit).

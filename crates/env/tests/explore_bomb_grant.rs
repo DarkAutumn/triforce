@@ -1,6 +1,7 @@
-//! The explorer's search and its replay agree in a bomb-wall room entered with an empty bag: d3first's 3:0x5b W -> E
-//! (`bomb_reserve: 0`), where Link arrives with no bombs, the cheat ledger grants the wall's one and BOMB is kept to
-//! the route's E wall while that grant is outstanding (`ItemsConfig::bomb_targets`).  The search used to start a new
+//! The explorer's search and its replay agree in a bomb-wall room entered with an empty bag: d3first's 3:0x5b W -> E,
+//! where Link arrives with no bombs and the wall's bomb is offered on demand once the E wall is the objective (2.0.2.0,
+//! `zelda::cheats`; until then the room granted it), BOMB kept to the route's E wall (`ItemsConfig::bomb_targets`).
+//! The search used to start a new
 //! episode at every cell it picked (`SpecialistEnv::restore`): the ledger began again and took the granted bomb for
 //! Link's own, so BOMB was free there, the search bombed a Darknut, and the replay from the start refused its track
 //! (`InvalidActionError: BOMB N is masked`, `python -m triforce.explore --specialist darknut --states
@@ -77,12 +78,11 @@ fn a_track_through_a_bomb_wall_room_with_an_empty_bag_replays() {
     env.set_banked_kills(Some(vec![KILLS]));
     env.reset(Some(SEED), Some(STATE)).unwrap();
     assert_eq!(env.route().0, "d3first");
-    // Round 40 (`d3first`'s `bomb_rules: {wall_grant: objective}`): the room's bomb is no longer handed over on
-    // entering; with a Darknut alive the objective is the fight, so the bag stays empty until the E wall is next (it
-    // was 1, granted by the room, under the room rule). The search and its replay must still agree on the grant that
-    // comes later in the episode, which is what this test is for.
-    assert_eq!(env.session().state().bombs(), 0, "the fight first: no wall bomb yet");
-    assert_eq!(env.context().1.room.bombs, 0, "nothing granted while the objective is the fight");
+    // 2.0.2.0: nothing is written up front; with a Darknut alive the objective is the fight, so the bag stays empty and
+    // BOMB is offered on demand only once the E wall is next. The search and its replay must agree on that bomb, which
+    // comes later in the episode: what this test is for.
+    assert_eq!(env.session().state().bombs(), 0, "nothing written up front");
+    assert_eq!(env.context().1.room.bombs, 0, "nothing granted");
 
     let mut explorer = Explorer::new(&config, data.clone(), nes, EmptyBag(TfzStore::new()), SEED).unwrap();
     explorer.set_banked_kills(Some(vec![KILLS]));

@@ -225,6 +225,7 @@ fn block_change(events: Vec<ProjectileBlock>, room: MapLocation, map: &Arc<GameM
         projectile_blocks: events,
         clip: None,
         clip_finished_by_move: false,
+        on_demand: None,
         previous: state.clone(),
         state,
         action_mask: ActionMask::default(),

@@ -974,36 +974,39 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         })
     }
 
-    /// The session's disabled kinds for Link's state: the config's `items` (bombs by [`crate::config::BombUse`],
-    /// with the route's bomb reserve at the step Link plays, arrows above its rupee reserve), and that bomb reserve for
-    /// the observation; the bomb targets BOMB is kept to (`ItemsConfig::bomb_targets`: a `required` family, any
-    /// family while a granted bomb is outstanding); the facings the
-    /// route plays the recorder with (`GameCompletion::recorder_facings`, round 26); its `clips:` switch and the
-    /// run-time one (the CLIP kind), and the wraps `objective` vetoes.  Recomputed every step: the 10th kill, the
-    /// bomb count and the cheat ledger's grant change within a room.
+    /// The session's disabled kinds for Link's state: the config's `items` as the route plays them in his room
+    /// (`ItemsConfig::for_room`: bombs by [`crate::config::BombUse`] with the bomb reserve, or a room's budget, in
+    /// force there; arrows above the rupee reserve; what is offered on demand, `zelda::cheats`), and that bomb reserve
+    /// for the observation; the bomb targets BOMB is kept to (`ItemsConfig::bomb_targets`: a `required` family, any
+    /// family while a cheated bomb is offered or outstanding); the facings the route plays the recorder with
+    /// (`GameCompletion::recorder_facings`, round 26); its `clips:` switch and the run-time one (the CLIP kind), and
+    /// the wraps `objective` vetoes.  Recomputed every step: the 10th kill, the bomb count and the cheat ledger's
+    /// grant change within a room.
     fn update_disabled_kinds(&mut self, objective: &zelda::objectives::Objective) {
-        let reserve = self.objectives.as_ref().map_or(0, GameCompletion::bomb_reserve);
+        let state = self.session.state().clone();
+        let map = self.session.game_map().clone();
         let rupees = self.objectives.as_ref().map_or(0, GameCompletion::rupee_reserve);
-        // Round 28: a route step may name its own bomb mode (8:0x6e, crossed by the mask of `required`); round 37: the
-        // route's bomb rules may take BOMB as a weapon off (the mode capped at `required`).
-        let step_bombs = self.objectives.as_ref().and_then(|gc| gc.step_bombs(self.session.state()));
-        let weapon = self.objectives.as_ref().is_none_or(|gc| !gc.weapon_bombs_off(self.session.state()));
-        // The owner, Nov 28: no 10th-kill bomb in the route's `bomb_rules: {tenth_off}` rooms (9:0x62 on d3first).
-        let tenth = self.objectives.as_ref().is_none_or(|gc| gc.tenth_bomb(self.session.state()));
-        let items = self.config.items.on_step(step_bombs, weapon, tenth);
-        let mut rules = items.mask_rules(self.session.game_map(), self.session.state(), reserve, rupees);
+        let wall_next = wall_is_next(objective, &state, &self.config.reward);
+        let (items, reserve) =
+            self.config.items.for_room(&map, self.objectives.as_ref(), &self.cheats, &state, wall_next);
+        let mut rules = items.mask_rules(&map, &state, reserve, rupees);
         let mut kinds: Vec<zelda::ActionKind> = rules.iter().map(|&(kind, _)| kind).collect();
-        // Round 29: a route step may put the sword away (`sword: false`, 9:0x06's old man).
-        if self.objectives.as_ref().is_some_and(|gc| !gc.step_sword(self.session.state())) {
+        // Round 29: a route step may put the sword away (`sword: false`, 9:0x06's old man); 2.0.2.0 the arrows
+        // (`arrows: false`, 8:0x4c).
+        if self.objectives.as_ref().is_some_and(|gc| !gc.step_sword(&state)) {
             kinds.extend([zelda::ActionKind::Sword, zelda::ActionKind::Beams]);
             rules.extend([(zelda::ActionKind::Sword, "sword-off"), (zelda::ActionKind::Beams, "sword-off")]);
         }
+        if self.objectives.as_ref().is_some_and(|gc| !gc.step_arrows(&state)) {
+            kinds.push(zelda::ActionKind::Arrow);
+            rules.push((zelda::ActionKind::Arrow, "arrows-off"));
+        }
         self.session.set_disabled_kinds(&kinds);
+        self.session.set_on_demand(items.on_demand);
         let granted = self.cheats.granted(CheatItem::Bombs);
-        let map = self.session.game_map();
-        let targets = items.bomb_targets(map, self.session.state(), Some(objective), reserve, granted);
+        let targets = items.bomb_targets(&map, &state, Some(objective), reserve, granted);
         // Round 40 (Darknut40's switched-off proposal, `items.bomb_catch`): a weapon bomb only where it catches enough.
-        let catch = items.bomb_catch_in(map, self.session.state(), targets.is_some());
+        let catch = items.bomb_catch_in(&map, &state, targets.is_some());
         self.session.set_bomb_targets(targets.as_deref());
         self.session.set_bomb_catch(catch);
         let facings = self.objectives.as_ref().map(|gc| gc.recorder_facings(self.session.state()));
@@ -1018,7 +1021,14 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.session.set_candle_facings(candle);
         let doorways = zelda::objectives::doorways_kept_out(self.session.game_map(), self.session.state(), objective);
         self.session.set_vetoed_doorways(doorways);
-        crate::config::route_mask_rules(&mut rules, targets.is_some(), arrows.is_some(), candle.is_some(), doorways);
+        crate::config::route_mask_rules(
+            &mut rules,
+            targets.is_some(),
+            arrows.is_some(),
+            candle.is_some(),
+            doorways,
+            items.on_demand,
+        );
         if catch > 0 {
             rules.push((zelda::ActionKind::Bomb, "bomb-catch"));
         }
@@ -1045,19 +1055,16 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         gc.set_clips(self.config.clips.enabled);
         gc.set_clips_allowed(self.clips_allowed);
         self.pending_clips = None;
-        // The cheated items (a bomb, a key, rupees the room needs) are in the state everything below starts from.
-        let state = self.cheats.begin(&mut self.session, &gc);
+        // The cheated items (a key, a shop's rupees the room needs) are in the state everything below starts from.
+        let state = &self.cheats.begin(&mut self.session, &gc);
         gc.set_cheated_bombs(self.cheats.outstanding(CheatItem::Bombs));
         let attached = attach(
             &mut gc,
             None,
-            &state,
+            state,
             &self.config.reward,
             needs_wavefront(&self.config),
         );
-        // Under `wall_grant: objective` the wall's cheated bomb comes once the objective is made (`zelda::cheats`).
-        let wall_next = wall_is_next(&attached.objective, &state, &self.config.reward);
-        let state = &self.cheats.follow_objective(&mut self.session, &gc, wall_next).unwrap_or(state);
         self.objectives = Some(gc);
         self.update_disabled_kinds(&attached.objective);
         let step = self.route_step.and_then(|i| self.data.map.routes.get(&self.route)?.get(i));
@@ -1210,7 +1217,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let (cheats, state) = self.cheats.after_action(
             &mut self.session,
             self.objectives.as_ref().expect("episode started"),
-            change.previous.full_location(),
+            &change,
         );
         let state = self.arm_bomb_drop()?.unwrap_or(state);
         self.left_with = cheats.left_with;
@@ -1231,12 +1238,6 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let state = self
             .cheats
             .follow_route(&mut self.session, self.objectives.as_ref().expect("episode started"))
-            .unwrap_or(state);
-        // Under `wall_grant: objective`: the wall's cheated bomb given or taken back by the new objective.
-        let wall_next = wall_is_next(&curr.objective, &state, &self.config.reward);
-        let state = self
-            .cheats
-            .follow_objective(&mut self.session, self.objectives.as_ref().expect("episode started"), wall_next)
             .unwrap_or(state);
         self.update_disabled_kinds(&curr.objective);
         self.linger.update(

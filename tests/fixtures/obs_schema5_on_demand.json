@@ -1,0 +1,41 @@
+{
+ "boss-dodongo": {
+  "2_0es_0.state": "31ab8a3f6d3a40c1e222cdee182695ee3cc3a364710c81eadb26670438168aec",
+  "2_0es_2.state": "3e609064a22a46198e85dca0270f84f8a9ddafcfffd1f7d3a1d7992bc3bbb63a"
+ },
+ "boss-manhandla": {
+  "3_4dw_2.state": "78489c014b0348f325040aa036632caf368e8486b679b0d2d014ef0aa3cc1354"
+ },
+ "darknut": {
+  "3_5bs_2.state": "9b5f7329576158e49a3aa4be738b7cd421be2fb769cae7bdeeb27bf2d2610d83",
+  "3_5bw_1.state": "026ee88f38e56c755ad441e4d9202b5d24be60669ed54b1d7961edd9e1da9293",
+  "3_5bw_2.state": "4c29190f4ac9a49941dae237eba6d0ee60a91535f77b2154c8270445c664d6c0"
+ },
+ "gibdo": {
+  "5_65e_1.state": "a5f962f3bb14af8476da86a7881c3ba83ef357b3701d1692d2f9f7bddd6b00f8",
+  "5_65e_2.state": "c53a7df945698efb2ae24e6db55ab8249752d30b7d9cdec1454bca2acd958998",
+  "5_66s_1.state": "b8011f63cf8ceedfe11f10d461db17d4de57a2ab5b6764c2abe119cd153857c8"
+ },
+ "ow-octorok": {
+  "0_67s_0.state": "de703bf70c9d572af12f5b5de20bb9ca84e712464f54f631600bf7b5ba7784cb",
+  "0_67s_1.state": "ebe21f19488e89e33ec37182189e34eed1ac5773027e9cc2f7da65273b804c1e",
+  "0_67s_2.state": "abf3bdf3d9a7a146be2d51a92d332d2db0b26137aa84f44c30c4881a703faa68"
+ },
+ "ow-start": {
+  "start.state": "47f9f84e1e7fa09352344f458d78251dd35b8375283bd823460321a41dd32f9a"
+ },
+ "ow-tektite": {
+  "0_2ce_1.state": "083b61bd2431b00ec189b6cc4065f306cd7416f65624b7d943e3378cd647bdc3"
+ },
+ "stalfos-keese-gel": {
+  "1_53s_1.state": "5c30ca33c8b211a9cd230b8c17a98b855fe641cd2f4c96b8af1ea43322237fba",
+  "1_53s_2.state": "7eda8b2b77a547c193cdeb62472804f0d669f3633c289273d9c89204ac16014f",
+  "4_01s_0.state": "400af2aa7ec87adefb785acdb7e100c5e9bd768f3868d7214897468eea2a85a5",
+  "4_01s_1.state": "02921f6b5d55f1dd218142940dff03e958f57af190f3ff7c19e3a3ef3204b09a",
+  "4_21s_0.state": "8e68730b8bcd7bd7305986496b9224dd2695f26bdf2277e8469258cb7743a69b",
+  "4_21w_0.state": "d68760b75c7124a6200b47d792f017e22857cb16b94b254b3f36d52ce32f5215"
+ },
+ "trap-room": {
+  "3_4cs_1.state": "2ec5dd6b817848b0b4a564d286a33feae1b49fbd1f4b909aa5d8d74aabed4bd5"
+ }
+}

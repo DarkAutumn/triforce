@@ -24,11 +24,18 @@ def test_d2first_is_its_golden_list():
     for step, want in zip(steps, golden):
         # Round 40 adds two keys the golden list predates: a step's `carriers:` and what it expects of a visit
         # (crates/zelda/src/goals.rs), round 43 `carriers: fight` (`carrier_fight`), round 44 `clear:` (the plan's
-        # kills, set on the shared blocks' steps by d3first and read by no play). Every field the list has is
-        # unchanged; the new ones change no play on d2first (no `carrier_targets` in its bomb rules: no step of it
-        # expects carriers, none fights for them).
+        # kills, set on the shared blocks' steps by d3first and read by no play), 2.0.2.0 `arrows:` (ARROW masked on
+        # a step). Every field the list has is unchanged but one: 2.0.2.0 took 8:0x4c's arrows and their reserve of 8
+        # away on the shared block's step (the owner, Nov 28: "Arrows aren't needed in that room"); the new ones change
+        # no other play on d2first (no `carrier_targets` in its bomb rules: no step of it expects carriers, none fights
+        # for them).
+        if (step['level'], step['room'], step['entry']) == (8, 0x4c, 'cave'):
+            want = {**want, 'rupee_reserve': None}
+            assert step['arrows'] is False, step['index']
+        else:
+            assert step['arrows'] is True, step['index']
         assert {k: step[k] for k in want} == want, step['index']
-        assert set(step) - set(want) == {'carriers', 'carrier_fight', 'goals', 'clear'}, step['index']
+        assert set(step) - set(want) == {'carriers', 'carrier_fight', 'goals', 'clear', 'arrows'}, step['index']
         assert 'carriers' not in step['goals'] and not step['carrier_fight'], step['index']
 
 

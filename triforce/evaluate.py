@@ -30,8 +30,8 @@ adds the hearts wasted by picking them up at (or near) full health, and ``hearts
 ``hearts_left`` are means per episode (also per room and per start state).  ``mean_bombs_used`` are bombs placed per
 episode (``records[i]['bombs']``), ``mean_bomb_<stat>`` its ``_native.BOMB_STATS`` (placed, hits, misses, damage,
 tenth_kills, tenth_tries, armed, picked_up: crates/zelda/src/bombs.rs) and ``mean_cheated_bombs`` / ``mean_cheated_keys`` / ``mean_cheated_rupees``
-cheated items used per episode (``records[i]['cheated']``: a room that needs an item Link lacks grants it, a bomb in
-``requires_bombs`` rooms, a key at a locked route door, rupees in ``requires_rupees`` shops:
+cheated items used per episode (``records[i]['cheated']``: a bomb Link asked for on demand at a wall or in a
+``bomb_weapon`` room, a rupee for Gohma's or Ganon's arrow, a key at a locked route door, rupees in ``requires_rupees`` shops:
 crates/zelda/src/cheats.rs), also per room and per start state.  ``mean_boss_stuns`` / ``mean_boss_eats`` are
 Dodongo stuns (a bomb's smoke; the sword can kill him then) and bombs he swallowed per episode
 (``records[i]['boss']``: ``stuns``, ``eats``;
