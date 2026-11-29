@@ -35,6 +35,7 @@ reads a block its tasks leave at zero (or does not read one they fill), a task d
 """
 
 import argparse
+import copy
 import json
 import math
 import os
@@ -55,9 +56,9 @@ from ..jobs import Speed, announce, work
 from ..jobspeed import lookahead_text, network_name
 from ..jobs import progress as job_progress
 from ..nets.base import LabNet
-from ..nets.serve import learner_process, serve_mode
+from ..nets.serve import flag, learner_process, serve_mode
 from ..metrics import MetricsLogger, format_summary
-from ..ppo import PPO, IterationResult, PPOConfig, joint_kl, minibatch_forward
+from ..ppo import PPO, IterationResult, PPOConfig, joint_kl, minibatch_forward, shared_heads, sync_rollouts
 from ..train import (CONFIRM_EPISODES, EXIT_INTERRUPTED, EarlyStop, curriculum_spec, interrupt_on_sigterm,
                      interrupts_held, resolve_warm_start, run_status)
 from . import groups
@@ -66,7 +67,7 @@ from .collect import MultiCollector, NeedSampler, Teachers, parse_families, teac
 from .recipe import (Refused, build as build_recipe, check_clips_off, check_demos, check_network_reads,
                      check_obs_agree, check_rehearsal, check_routes, check_same, check_warm_start, create_network,
                      read_reference, widen_loaded)
-from .rehearse import Rehearsal
+from .rehearse import STAGED_ENV, Rehearsal
 
 REFERENCE = Path(__file__).with_name('reference.json')
 KIND = 'lab-train'          # the plan kind of a lab run's log folder
@@ -404,8 +405,12 @@ class FamilyStop:
         if not proposed:
             return False
         rates = {}
+        # A copy of its own to serve (the review of Perf56): ``network.to_native()`` copies the weights into the
+        # served copy the next rollout, running beside this check, is playing from (``Server.serve_copy``'s rule:
+        # never while its rows are served); the copy dies with this check and its served index is freed.
+        policy = copy.deepcopy(network).to_native()
         for family in self.collector.families:
-            by_state = success_by_state(family.config, network.to_native(), CONFIRM_EPISODES,
+            by_state = success_by_state(family.config, policy, CONFIRM_EPISODES,
                                         seed=(self.args.seed or 0) + iteration, parallel=self.args.parallel,
                                         states_dir=self.args.states_dir, act=registry.DEFAULT_ACT)
             episodes = sum(e for _, e in by_state.values())
@@ -582,7 +587,24 @@ def training_settings(args, cfg: PPOConfig, tried, steps_per_env: int, recurrent
             # How the rollouts' network is served (``nets.serve.serve_mode``: CUDA graphs since Nov 25, round40.md
             # "Where a teacher's time goes"): the same actions within float tolerance; a manifest without it is an
             # older run, served eagerly (a resume only notes it: unknown there).
-            'serve': serve_mode()}
+            'serve': serve_mode(),
+            # The update's switches (Perf56, docs/performance.md "Where a lab training's time goes"): a run that
+            # inherits one from its shell differs (``TRIFORCE_PPO_SYNC=1`` is another training: each rollout acts with
+            # the updated weights). A manifest without them is an older run: two forwards a minibatch, the plain draw.
+            'switches': update_switches()}
+
+
+def update_switches() -> dict:
+    """``training.switches``: ``ppo.sync_rollouts``, ``ppo.shared_heads`` and ``lab.rehearse``'s staged draws."""
+    return {'sync': sync_rollouts(), 'shared_heads': shared_heads(), 'rehearse_staged': flag(STAGED_ENV, True)}
+
+
+def switches_text(switches: dict) -> str:
+    """The update's switches for its log's start (``[lab] update: ...``)."""
+    return ', '.join([
+        'each rollout after the update (TRIFORCE_PPO_SYNC=1)' if switches['sync'] else 'the rollout beside the update',
+        'one forward a minibatch' if switches['shared_heads'] else 'two forwards a minibatch (TRIFORCE_PPO_SHARED_HEADS=0)',
+        'staged rehearsal draws' if switches['rehearse_staged'] else 'plain rehearsal draws (TRIFORCE_REHEARSE_STAGED=0)'])
 
 
 def serving_text(network, served: dict) -> str:
@@ -825,6 +847,7 @@ def main(argv=None) -> Path:
         print(f"[lab] {args.name} run={run_id} dir={out_dir} arch={arch} "
               f"parameters={network.parameter_count():,} envs={collector.shares} mode={args.mode}", flush=True)
         print(f"[lab] serving: {serving_text(network, recipe['training']['serve'])}", flush=True)
+        print(f"[lab] update: {switches_text(recipe['training']['switches'])}", flush=True)
         logger = MetricsLogger(str(out_dir))
         state = {'iteration': start_iteration, 'steps': start_steps, 'metrics': {}, 'stopped_early': False,
                  'rollout_steps': 0.0, 'rollout_seconds': 0.0}

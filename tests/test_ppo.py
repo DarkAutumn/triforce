@@ -311,22 +311,39 @@ def test_entropy_bonus_anneals_to_zero_over_the_last_share_of_iterations(anneal,
     assert charted == pytest.approx([coeff * share for share in expected])
 
 
-def test_a_lab_networks_minibatch_runs_once_for_the_ppo_and_the_teacher_terms(monkeypatch):
+def _shift_networks():
+    from triforce.nets.beamshift import BeamShift
+    from triforce.nets.hitshift import HitShift
+
+    from .networks import random_network
+    from .test_hitshift import _hitnet
+    return {'hitnet': lambda: _hitnet(8),
+            'hitshift': lambda: HitShift.of(random_network(7, sharpen=3.0), _hitnet(8), 4.0),
+            'beamshift': lambda: BeamShift.of(HitShift.of(random_network(7, sharpen=3.0), _hitnet(8), 4.0),
+                                              _hitnet(9), 4.0)}
+
+
+@pytest.mark.parametrize('arch', ['hitnet', 'hitshift', 'beamshift'])
+def test_a_lab_networks_minibatch_runs_once_for_the_ppo_and_the_teacher_terms(monkeypatch, arch):
     """Perf56 (docs/performance.md "Where a lab training's time goes"): a lab network's minibatch is run once for the
-    PPO terms and the teacher's KL (``minibatch_forward``); the values, the joint log-probs and the gradients are
-    the two forwards' (``TRIFORCE_PPO_SHARED_HEADS=0``, as before) within float rounding."""
-    from triforce import nets
+    PPO terms and the teacher's KL (``minibatch_forward``, ``LabNet.evaluate_and_joint``; the shift networks add the
+    mask their heads read, the review's P1); the values, the joint log-probs and the gradients are the two forwards'
+    (``TRIFORCE_PPO_SHARED_HEADS=0``, as before) within float rounding, for rows with one legal kind and rows whose
+    kind has a sub-head masked whole."""
     from triforce.ppo import SHARED_HEADS_ENV, joint_kl, minibatch_forward
 
-    from .networks import native_spec
-    torch.manual_seed(4)
-    network = nets.create('hitnet', native_spec(), hidden_dim=32, depth=1, hit_dim=32, d_model=16, layers=1)
-    rows = 12
-    obs = {k: (torch.randint(0, v['vocab'], (rows, *v['shape'])) if v['vocab'] else torch.randn(rows, *v['shape']))
-           for k, v in native_spec().items() if k != MASK_KEY}
-    masks = torch.ones(rows, 11 * 13, dtype=torch.bool)
-    actions = torch.stack([torch.zeros(rows, dtype=torch.long)] * 3, dim=-1)
-    teacher = torch.log_softmax(torch.randn(rows, 352), dim=-1)
+    from .test_hitnet import _obs
+    network = _shift_networks()[arch]().train()
+    rows = 8
+    obs = _obs(rows, 3)                     # a rollout's rows: no mask among the observations
+    masks = torch.ones(rows, 11 + 11 * 8 + 11 * 4, dtype=torch.bool)
+    masks[:2, 1:11] = False                 # one legal kind
+    masks[2:4, 11 + 8 * 5: 11 + 8 * 6] = False                      # kind 5's directions masked whole
+    masks[4:6, 11 + 88 + 4 * 6: 11 + 88 + 4 * 7] = False            # kind 6's durations masked whole
+    masks[6:, [3, 7]] = False
+    with torch.no_grad():
+        actions = network.evaluate(obs, masks, deterministic=True).actions
+    teacher = torch.log_softmax(torch.randn(rows, 352, generator=torch.Generator().manual_seed(1)), dim=-1)
 
     def step(shared):
         monkeypatch.setenv(SHARED_HEADS_ENV, '1' if shared else '0')
@@ -334,15 +351,134 @@ def test_a_lab_networks_minibatch_runs_once_for_the_ppo_and_the_teacher_terms(mo
         out, joint_of = minibatch_forward(copy_, obs, masks, actions)
         joint = joint_of()
         legal = torch.where(torch.isfinite(joint.detach()), teacher, -torch.inf)
-        loss = -out.log_prob.mean() + out.value.pow(2).mean() + out.aux['hit'].mean() + joint_kl(
+        loss = -out.log_prob.mean() + out.value.pow(2).mean() - out.entropy.mean() + joint_kl(
             legal - torch.logsumexp(legal, dim=-1, keepdim=True), joint)
+        loss = loss + sum(value.mean() for value in out.aux.values())
+        assert torch.isfinite(loss)
         loss.backward()
         return out, joint, {name: p.grad.clone() for name, p in copy_.named_parameters() if p.grad is not None}
 
     (shared, joint_a, grads_a), (twice, joint_b, grads_b) = step(True), step(False)
     for name in ('log_prob', 'entropy', 'value'):
         assert torch.equal(getattr(shared, name), getattr(twice, name)), name
-    assert torch.equal(shared.aux['hit'], twice.aux['hit']) and torch.equal(joint_a, joint_b)
+    assert shared.aux.keys() == twice.aux.keys() and shared.aux
+    assert all(torch.equal(shared.aux[k], twice.aux[k]) for k in shared.aux) and torch.equal(joint_a, joint_b)
     assert grads_a.keys() == grads_b.keys() and grads_a
-    for name, grad in grads_a.items():
-        assert torch.allclose(grad, grads_b[name], rtol=1e-5, atol=1e-7), name
+    for name, grad in grads_a.items():      # float32 sums in another order: within 1e-4 of the gradient's scale
+        assert (grad - grads_b[name]).abs().max() <= 1e-4 * grads_b[name].abs().max() + 1e-7, name
+
+
+@pytest.mark.parametrize('arch', ['hitnet', 'hitshift', 'beamshift'])
+def test_a_teachers_labels_take_one_forward(arch):
+    """``LabNet.joint_and_value`` (a teacher's labels, ``lab.collect.Teachers.label``): the joint log-probs and the
+    value of the two forwards, bit for bit; the shift networks add their mask. (The value's reference is
+    ``evaluate``'s: ``BeamShift.get_value`` over a ``HitShift`` raises without the mask, as it always did.)"""
+    from .test_hitnet import _obs
+    network = _shift_networks()[arch]().eval()
+    obs = _obs(6, 5)
+    masks = torch.ones(6, 11 + 11 * 8 + 11 * 4, dtype=torch.bool)
+    masks[:2, 1:11] = False
+    with torch.no_grad():
+        joint, value = network.joint_and_value(obs, masks)
+        assert torch.equal(joint, network.joint_log_probs(obs, masks))
+        assert torch.equal(value, network.evaluate(obs, masks).value)
+
+
+def _rehearsal_cache(path, rows: int):
+    """A distillation cache of ``rows`` random rows in the native layout (the shift tests' observations)."""
+    import json
+
+    from .test_hitnet import _obs
+    obs = _obs(rows, 11)
+    fields = []
+    path.mkdir()
+    for key, value in obs.items():
+        np.save(path / f'obs_{key}.npy', value.numpy())
+        fields.append(f'obs/{key}')
+    np.save(path / 'action_mask.npy', np.ones((rows, 143), dtype=bool))
+    np.save(path / 'teacher_joint.npy', torch.log_softmax(torch.randn(rows, 352), -1).numpy().astype(np.float16))
+    np.save(path / 'key.npy', np.zeros(rows, dtype=np.uint8))
+    (path / 'cache.json').write_text(json.dumps({'keys': ['a@d3first'], 'fields': fields + ['action_mask',
+                                                                                             'teacher_joint']}))
+
+
+def test_an_update_with_one_forward_trains_as_the_two_forwards(tmp_path, monkeypatch):
+    """``PPO.optimize`` end to end (the teacher term with per-row weights, rehearsal, the hit head), from the same
+    seed with one forward a minibatch and with two (``TRIFORCE_PPO_SHARED_HEADS=0``): the same losses and the same
+    weights after the update, within float rounding."""
+    from triforce.lab.auxiliary import AuxLoss
+    from triforce.lab.rehearse import Rehearsal
+    from triforce.ppo import SHARED_HEADS_ENV
+
+    from .test_hitnet import _obs
+    _rehearsal_cache(tmp_path / 'cache', 64)
+    rows = 32
+    gen = torch.Generator().manual_seed(2)
+    network = _shift_networks()['hitnet']().train()
+    with torch.no_grad():
+        actions = network.evaluate(_obs(rows, 4), torch.ones(rows, 143, dtype=torch.bool), deterministic=True).actions
+    batch = {'obs': _obs(rows, 4), 'masks': torch.ones(rows, 143, dtype=torch.bool), 'actions': actions,
+             'logprobs': -torch.rand(rows, generator=gen), 'values': torch.randn(rows, generator=gen),
+             'advantages': torch.randn(rows, generator=gen), 'returns': torch.randn(rows, generator=gen),
+             'teacher_joint': torch.log_softmax(torch.randn(rows, 352, generator=gen), -1),
+             'teacher_weight': torch.rand(rows, generator=gen), 'health_lost': (torch.rand(rows, generator=gen) > 0.7)
+             .float(), 'blocked': torch.zeros(rows, dtype=torch.bool), 'hits': torch.zeros(rows, dtype=torch.long),
+             'frames': torch.full((rows,), 12.0)}
+
+    class Batch:
+        def __init__(self):
+            self.rows = rows
+
+        @staticmethod
+        def flatten(device):    # pylint: disable=unused-argument
+            return batch
+
+    def update(shared):
+        monkeypatch.setenv(SHARED_HEADS_ENV, '1' if shared else '0')
+        torch.manual_seed(9)
+        copy_ = copy.deepcopy(network)
+        ppo = PPO(PPOConfig(target_steps=rows, num_epochs=2, minibatches=2, target_kl=None, kl_rollback=None))
+        ppo.teacher_coeff, ppo.rehearsal_coeff = 1.0, 3.0
+        ppo.aux_losses = [AuxLoss.parse('hit=hit:0.5')]
+        ppo.rehearsal = Rehearsal(tmp_path / 'cache', ['a@d3first'], 64, seed=1)
+        stats = ppo.optimize(copy_, Batch())
+        return stats, copy_.state_dict()
+
+    (stats_a, weights_a), (stats_b, weights_b) = update(True), update(False)
+    assert stats_a['losses/updates'] == stats_b['losses/updates'] == 4
+    for key in ('losses/teacher_kl', 'losses/rehearse_kl', 'losses/policy_loss', 'losses/value_loss', 'losses/aux_hit'):
+        assert stats_a[key] == pytest.approx(stats_b[key], rel=1e-4, abs=1e-6), key
+    for name, value in weights_a.items():
+        assert torch.allclose(value, weights_b[name], rtol=1e-4, atol=1e-6), name
+
+
+@pytest.mark.parametrize('sync', [False, True])
+def test_each_rollout_runs_beside_the_update_or_after_it(monkeypatch, sync):
+    """``TRIFORCE_PPO_SYNC=1`` (a measurement): each rollout starts once the update before it ended; off (the
+    default), the next rollout plays during the update. Either way exactly one rollout an iteration, and the update's
+    seconds reported."""
+    from triforce.ppo import SYNC_ENV
+    if sync:
+        monkeypatch.setenv(SYNC_ENV, '1')
+    _seed()
+    network = ZeldaPolicy(synthetic.observation_space(), SMALL)
+    ppo = PPO(PPOConfig(target_steps=8, num_epochs=1))
+    pool = _bandit_pool()
+    events = []
+    rollout, optimize = pool.rollout, ppo.optimize
+
+    def rolled(*args, **kwargs):
+        events.append('rollout')
+        return rollout(*args, **kwargs)
+
+    def updated(*args, **kwargs):
+        events.append('update')
+        return optimize(*args, **kwargs)
+    monkeypatch.setattr(pool, 'rollout', rolled)
+    monkeypatch.setattr(ppo, 'optimize', updated)
+    seconds = []
+    ppo.train(network, pool, iterations=3, callback=lambda r: seconds.append(r.stats['charts/optimize_seconds']))
+    assert events.count('rollout') == 3 and events.count('update') == 3 and len(seconds) == 3
+    assert all(s >= 0 for s in seconds)
+    if sync:                    # overlapped, a rollout's thread and the update race to note themselves
+        assert events == ['rollout', 'update'] * 3

@@ -13,7 +13,6 @@
 #   sync      measurement: no rollout during the update (TRIFORCE_PPO_SYNC=1): the rollout alone, the update alone
 #   old       the update as before Perf56 (TRIFORCE_REHEARSE_STAGED=0 TRIFORCE_PPO_SHARED_HEADS=0); nostage /
 #             noshare: one of the two
-#   alt       iterations alternate old and new (TRIFORCE_PERF_ALTERNATE=1, odd ones old): both meet the same load
 #   pyspy     the job runs under py-spy (every thread, 50 Hz, idle samples kept): target/p56/profiles/<tag>-r<rep>.json
 #   KEY=VALUE an environment variable for the run (e.g. TRIFORCE_SERVE_GRAPHS=0)
 # ITERATIONS (default 6) iterations a run. Every job is queued detached; the units are printed. Inside a job the
@@ -69,7 +68,6 @@ EOF
             old) env+=(TRIFORCE_REHEARSE_STAGED=0 TRIFORCE_PPO_SHARED_HEADS=0) ;;
             nostage) env+=(TRIFORCE_REHEARSE_STAGED=0) ;;
             noshare) env+=(TRIFORCE_PPO_SHARED_HEADS=0) ;;
-            alt) env+=(TRIFORCE_PERF_ALTERNATE=1) ;;
             pyspy) wrap=(py-spy record --nonblocking --threads --idle --rate 50 --format speedscope
                          -o "$tree/target/p56/profiles/${config//+/-}-r$rep.json" --) ;;
             *=*) env+=("$part") ;;

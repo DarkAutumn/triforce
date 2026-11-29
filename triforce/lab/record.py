@@ -26,6 +26,7 @@ import numpy as np
 from .. import registry
 from ..events import progress_job
 from ..jobs import announce, work
+from ..nets.serve import flag
 from .collect import MultiCollector, Teachers, parse_families
 
 OVERLAP_ENV = 'TRIFORCE_RECORD_OVERLAP'     # '0': each shard labelled and written before the next rollout starts
@@ -102,24 +103,36 @@ def main(argv=None) -> Path:
             'try_others': args.try_others, 'state_route': args.state_route,
             'envs': collector.shares, 'steps_per_env': args.steps_per_env, 'seed': args.seed}, indent=2),
             encoding='utf-8')
-        # The next rollout plays while this one is labelled and written (Perf56; the same rollouts, the same weights).
-        overlap = os.environ.get(OVERLAP_ENV) != '0'
         try:
-            collector.start(student)
-            for shard in range(args.rollouts):
-                collector.take()
-                if overlap and shard + 1 < args.rollouts:
-                    collector.start(student)
-                collector.ready(student, args.device)
-                batch = collector.buffer.flatten('cpu')
+            for shard, (batch, _) in enumerate(rollout_shards(collector, student, args.device, args.rollouts)):
                 np.savez_compressed(out / f'shard-{shard:04d}.npz', **shard_arrays(batch))
                 print(f"[record] shard {shard}: {batch['masks'].shape[0]} rows", flush=True)
                 progress.update(progress.done + batch['masks'].shape[0])
-                if not overlap and shard + 1 < args.rollouts:
-                    collector.start(student)
         finally:
             collector.close()
     return out
+
+
+def rollout_shards(collector: MultiCollector, network, device, rollouts: int):
+    """Each of ``rollouts`` rollouts of ``collector`` played by ``network``, readied and flattened on the CPU
+    (``BufferSet.flatten``), with its episode events: ``(batch, episodes)`` in order. The next rollout plays while
+    the caller writes this one (Perf56: the collector's two buffers, as a training's rollout runs during its update;
+    the rollout after it, which reuses this buffer, starts only once the caller asks for the next shard). The same
+    rollouts, played by the same weights; ``TRIFORCE_RECORD_OVERLAP=0`` waits for each shard as before."""
+    if rollouts <= 0:
+        return
+    overlap = flag(OVERLAP_ENV, True)
+    collector.start(network)
+    for shard in range(rollouts):
+        collector.take()
+        episodes = list(collector.episodes)
+        more = shard + 1 < rollouts
+        if overlap and more:
+            collector.start(network)
+        collector.ready(network, device)
+        yield collector.buffer.flatten('cpu'), episodes
+        if not overlap and more:
+            collector.start(network)
 
 
 def load(directory) -> tuple[dict, dict]:

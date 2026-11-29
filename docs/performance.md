@@ -537,12 +537,14 @@ them; every number below has its load). Full report: `~/zelda/perf-training-2.0.
 
 **Changed** (each with the old way behind a switch, read when the run starts):
 
-- `ppo.minibatch_forward`: a lab network's minibatch runs once for the PPO terms and the teacher's KL (the values and
-  joint log-probs bit for bit the two forwards'; the gradients summed through one graph, equal within float rounding:
-  `tests/test_ppo.py`). `TRIFORCE_PPO_SHARED_HEADS=0`: two forwards.
+- `LabNet.evaluate_and_joint` (and `joint_and_value`, a teacher's labels): a lab network's minibatch runs once for
+  the PPO terms and the teacher's KL (the values and joint log-probs bit for bit the two forwards'; the gradients
+  summed through one graph, equal within float rounding: `tests/test_ppo.py`); `HitShift` and `BeamShift` add their
+  mask first, as for `evaluate`. `TRIFORCE_PPO_SHARED_HEADS=0`: two forwards.
 - `lab.rehearse.Rehearsal`: the rows kept in the cache's own dtypes (uint8 grids, a quarter of the host memory), a
   draw gathered into pinned buffers and copied asynchronously, widened to int64 on the GPU (the same rows, order and
-  values: `tests/test_lab_rehearse.py`). `TRIFORCE_REHEARSE_STAGED=0`: as before.
+  values: `tests/test_lab_rehearse.py`). `TRIFORCE_REHEARSE_STAGED=0`: a field at a time from pageable memory, of
+  the narrow fields (not the old int64 host gather, which cost most).
 - The recordings (`r36_merge_record.py`, `lab.record`): served with CUDA graphs (`learner_process(graphs=True)`,
   captured at a network's first batch, as the lab trainer's), and the next rollout plays while a shard is labelled
   and written (`TRIFORCE_RECORD_OVERLAP=0`: one after the other). Two keys of the correction recording, old and new
@@ -552,19 +554,40 @@ them; every number below has its load). Full report: `~/zelda/perf-training-2.0.
   when the learner came to take it, so a learner-bound run's `rollout_SPS` read the update's pace. New
   `charts/rollout_family_wait`: the share of the envs' rollout time their family had finished and waited for the
   slowest (8-13% in the PPO arm).
-- Measurement switches: `TRIFORCE_PPO_SYNC=1` (no rollout during the update), `TRIFORCE_PERF_ALTERNATE=1` (iterations
-  alternate the old and new update, both under the same load).
+- `TRIFORCE_PPO_SYNC=1` (a measurement): each rollout after the update before it; another training, since that
+  rollout acts with the updated weights. A run records the three update switches in `training.switches` and prints
+  them (`[lab] update: ...`).
 
 **The gain.** The update alone (`scripts/experiments/p56_learner.py`, 40 minibatches, no KL stop): 20.5 / 15.8 / 13.7
 s before, 4.6 / 29.7 / 8.5 s after (loads 37 / 37 / 33 and 17 / 59 / 30); the torch profiler's CUDA time 13.3 s
-against 4.3 s. A PPO arm, iterations alternating old and new (10 pairs, load 28-44): the update 18% shorter, the
-rollout 8%, the iteration 7.6% (medians: about +8% steps a second). A teacher (no teacher term, no rehearsal) is
-unchanged.
+against 4.3 s. A PPO arm, iterations alternating old and new (`TRIFORCE_PERF_ALTERNATE`, since removed; 10 old and
+11 new iterations, load 28-44): an iteration's cost is the longer of its update and the rollout that ran beside it.
+The median of the ratios of adjacent old/new iterations is 0.92 (-8%; the ratios spread from 0.25 to 1.6 with the
+load's spikes); the ratio of the two arms' medians is 0.70 (-30%). So +8% steps a second is the conservative
+reading, not a measured mean. A teacher (no teacher term, no rehearsal) is unchanged.
 
 **Tried, not kept:** the server's forwards on their own highest-priority CUDA stream (the learner's kernels no longer
 ahead of a replay): answer latency beside an update 0.61 ms against 0.52 ms on the default stream, the teacher's
-paired rollouts 5% and 11% shorter, and one PPO run died with an illegal memory access on the server thread (not
-reproduced without it, not root-caused): reverted. TF32 matmuls (changes the floats; inconclusive under the load).
+paired rollouts 5% and 11% shorter, and **both** runs of the second pair with it (a teacher and a PPO arm,
+21:50 and 21:51) died with an illegal memory access, the kernel logging a GPU MMU fault each (Xid 31, a read of an
+unmapped address): reverted. TF32 matmuls (changes the floats; inconclusive under the load).
+
+**After the review (Nov 28-29).**
+- **Learning curves.** A 50-iteration PPO arm on the new code against its twin with
+  `TRIFORCE_PPO_SHARED_HEADS=0 TRIFORCE_REHEARSE_STAGED=0` (same seed, back to back): `teacher_kl` 0.0132-0.0149
+  against 0.0140-0.0156 (10-iteration means), `rehearse_kl` falling 0.0149 → 0.0104 against 0.0151 → 0.0108, success
+  0.966-0.973 against 0.964-0.971, every family's last-20 success within 0.015.
+- **The network server thread is CPU-starved.** Its OS name is now `net-server` (`serve.name_os_thread`), so
+  `p56_threads.py` reads it. In a teacher at load 35-45 it waited for a CPU 34-47% of the time and ran 15-25%. A
+  thread can't take a better niceness than its process without privileges, and the games' threads three steps worse
+  (`renice`, tried) gave no clear gain and lost the games to the other jobs at load 74 (their rollout 67 s against
+  21-28 s): not kept.
+- **A teacher-acting recording** (`r36_merge_record.py`, the fourteen group teachers, graphs on, 34 keys): 1.63 GB
+  of GPU memory at most, steady (each key's teacher served, captured and freed in turn), the card at 18.2 GB
+  with a PPO arm and the other jobs beside it.
+- **The crash.** Both runs that died had the stream change, and the kernel logged a GPU MMU fault for each (Xid 31,
+  `FAULT_PDE ACCESS_TYPE_VIRT_READ`, the teacher at 21:50:36 and the PPO arm at 21:51:32). None in the runs without
+  it.
 
 ## What's left
 

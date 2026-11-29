@@ -206,14 +206,20 @@ class Teachers:
 
     @torch.no_grad()
     def label(self, key: str, obs: dict, masks: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """(joint log-probs ``[n, J]``, values ``[n]``) of ``key``'s teacher on the rows, on the CPU."""
+        """(joint log-probs ``[n, J]``, values ``[n]``) of ``key``'s teacher on the rows, on the CPU; a lab network's
+        from one forward a chunk (``LabNet.joint_and_value``, Perf56)."""
         network = self.networks[key]
         joints, values = [], []
         for begin in range(0, masks.shape[0], CHUNK):
             rows = slice(begin, begin + CHUNK)
             part = {k: v[rows].to(self.device) for k, v in obs.items()}
-            joints.append(network.joint_log_probs(part, masks[rows].to(self.device)).cpu())
-            values.append(network.get_value(part).cpu())
+            mask = masks[rows].to(self.device)
+            if hasattr(network, 'joint_and_value'):
+                joint, value = network.joint_and_value(part, mask)
+            else:
+                joint, value = network.joint_log_probs(part, mask), network.get_value(part)
+            joints.append(joint.cpu())
+            values.append(value.cpu())
         return torch.cat(joints), torch.cat(values)
 
 
@@ -311,6 +317,10 @@ class MultiCollector:
     def start(self, network):
         """Starts every family's rollout (each pool on its own thread, the GIL released while it steps)."""
         student = network.to_native() if self.actor == 'student' else None
+        # Every family's policy before any pool starts (the review of Perf56): a teacher made a served copy now
+        # (``Teachers.native``: a GPU copy on this thread) would otherwise meet the first family's pool asking, and
+        # the server capturing its CUDA graphs, which no other GPU work may run beside.
+        policies = [student if student is not None else self.teachers.native(f.key) for f in self.families]
         for collector, steps in zip(self.collectors, self.steps_for(network).values()):
             collector.resize(steps)
         self._errors = []
@@ -328,8 +338,7 @@ class MultiCollector:
             self._ended[position] = time.time()
 
         self._threads = []
-        for position, (family, collector) in enumerate(zip(self.families, self.collectors)):
-            policy = student if student is not None else self.teachers.native(family.key)
+        for position, (family, collector, policy) in enumerate(zip(self.families, self.collectors, policies)):
             thread = threading.Thread(target=run, args=(collector, collector._next, policy, position),  # pylint: disable=protected-access
                                       name=f'rollout-{family.key}', daemon=True)
             thread.start()

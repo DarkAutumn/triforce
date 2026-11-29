@@ -68,7 +68,7 @@ from triforce.lab import groups
 from triforce.lab.bench import HARVESTED, ROOMS_MANIFEST, ROUTE, load_manifest, team_keys
 from triforce.lab.collect import Family, MultiCollector, Teachers, parse_families, task_yaml
 from triforce.lab.recipe import SWITCH_KEYS, network_reads
-from triforce.lab.record import OVERLAP_ENV, shard_arrays
+from triforce.lab.record import rollout_shards, shard_arrays
 from triforce.lab.train import parse_try_others
 from triforce.specialist import load_specialist
 from triforce.train import resolve_warm_start
@@ -202,29 +202,18 @@ def record(key: str, config, states_dir, out: Path, rollouts: int, seed: int, te
     collector = MultiCollector([Family(key, config, envs)], out / 'run', STEPS_PER_ENV,
                                0.99, 0.95, seed=seed, states_dir=states_dir, teachers=teachers,
                                actor='teacher' if student is None else 'student', tried=tried)
-    rows = 0
+    rows = episodes = 0
     used: dict = {}
-    # The next rollout plays while this one is labelled and written (the collector's two buffers, as a training's
-    # rollout runs during its update; Perf56, docs/performance.md "Where a lab training's time goes"): the same
-    # rollouts, played by the same weights; ``TRIFORCE_RECORD_OVERLAP=0`` waits for each shard as before.
-    overlap = os.environ.get(OVERLAP_ENV) != '0'
     try:
         network = teachers.networks[key] if student is None else student
-        collector.start(network)
-        for shard in range(rollouts):
-            collector.take()
-            for event in collector.episodes:
+        # The next rollout plays while a shard is written (``lab.record.rollout_shards``, Perf56).
+        for shard, (batch, events) in enumerate(rollout_shards(collector, network, teachers.device, rollouts)):
+            for event in events:
                 name = str(event['info'].get('start_state', '?'))
                 used[name] = used.get(name, 0) + 1
-            if overlap and shard + 1 < rollouts:
-                collector.start(network)
-            collector.ready(network, teachers.device)
-            batch = collector.buffer.flatten('cpu')
             np.savez_compressed(out / f'shard-{shard:04d}.npz', **shard_arrays(batch))
             rows += batch['masks'].shape[0]
-            if not overlap and shard + 1 < rollouts:
-                collector.start(network)
-        episodes = len(collector.episodes)
+            episodes = len(events)
     finally:
         collector.close()
     return {'key': key, 'rows': rows, 'seconds': round(time.time() - began, 1), 'last_rollout_episodes': episodes,

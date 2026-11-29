@@ -40,7 +40,6 @@ policy where it was.  The phase has its own Adam (the paper's separate optimizer
 """
 
 import copy
-import os
 import random
 import threading
 import time
@@ -58,11 +57,11 @@ from .rollout_buffer import RolloutBuffer
 
 DEMO_DEVICE_BYTES = 4 << 30    # demonstration rows above this many bytes stay in host memory (PPO._demo_rows)
 # A measurement (Perf56, docs/performance.md "Where a lab training's time goes"): ``TRIFORCE_PPO_SYNC=1`` starts each
-# rollout only once the update before it ended, so the rollout and the update are each timed alone. Off: the next
-# rollout runs during the update (the default since Nov 9).
+# rollout only once the update before it ended, so the rollout and the update are each timed alone. That is another
+# training, not only another timing: the next rollout acts with the updated weights (overlapped it acts with the
+# weights from before the update, the default since Nov 9). A run records it (``lab.train`` ``training.switches``).
 SYNC_ENV = 'TRIFORCE_PPO_SYNC'
 SHARED_HEADS_ENV = 'TRIFORCE_PPO_SHARED_HEADS'     # '0': a lab network's minibatch run twice (``minibatch_forward``)
-ALTERNATE_ENV = 'TRIFORCE_PERF_ALTERNATE'          # '1': iterations alternate as before Perf56 and now (``_perf_mode``)
 DEMO_ACCURACY_ROWS = 8192      # charts/demo_bc_accuracy reads at most this many rows an update (PPO._demo_accuracy)
 
 
@@ -414,13 +413,6 @@ class PPO:
 
     # ------------------------------------------------------------------ optimizer
 
-    def _perf_mode(self, old: bool):
-        """``TRIFORCE_PERF_ALTERNATE=1`` (a measurement, Perf56): the update as before Perf56 (``old``: two forwards
-        a minibatch, the plain rehearsal draw) or as now, iteration by iteration, so both meet the same load."""
-        os.environ[SHARED_HEADS_ENV] = '0' if old else '1'
-        if self.rehearsal is not None:
-            self.rehearsal.staged = not old
-
     def setup_optimizer(self, network: nn.Module) -> torch.optim.Optimizer:
         """Creates the Adam optimizer for network (restoring checkpointed state if given)."""
         network.to(self.device)
@@ -481,8 +473,7 @@ class PPO:
         start = time.time()
         cpu_mark = time.process_time()      # the process's CPU (every thread) an iteration: ``charts/cpu_seconds``
         steps_this_run = 0
-        sync = os.environ.get(SYNC_ENV, '') not in ('', '0')
-        alternate = os.environ.get(ALTERNATE_ENV, '') not in ('', '0')
+        sync = sync_rollouts()
         shaping = shaping_for(1)
         collector.start(network)
         try:
@@ -495,9 +486,6 @@ class PPO:
                 # them. Without PLR it starts at once: readying the buffer (the learner's recompute, returns) needs
                 # the same weights, and the envs no longer idle through it. PLR's next weights need the advantages.
                 started = plr is None and iteration < iterations and not sync
-                old = alternate and iteration % 2 == 1
-                if alternate:
-                    self._perf_mode(old)
                 if started:
                     shaping = shaping_for(iteration + 1)
                     collector.start(network)
@@ -524,8 +512,6 @@ class PPO:
                 left = iterations - iteration
                 self.ent_coeff = cfg.ent_coeff * (min(1.0, left / anneal) if anneal else 1.0)
                 stats = self.optimize(network, buffer)
-                if alternate:
-                    stats['charts/perf_old'] = float(old)
                 if cfg.ppg:     # phasic policy gradient: keep the rollout; every ppg_every-th one, an auxiliary phase
                     if self.ppg is None:
                         self.ppg = PPGStore()
@@ -850,24 +836,33 @@ def minibatch_forward(network, obs: dict, masks, actions, sequence=None):
     """(``PolicyOutput`` of the minibatch's rows scoring ``actions``, a function giving their joint log-probs).
     ``sequence`` (a recurrent network; ``RolloutBuffer.recompute_sequence``): (``starts`` of the rows, the stored
     states the minibatch's sequences start from): the rows are unrolled as sequences (``LabNet.unroll``) and both
-    come from the same heads.  A lab network's rows without memory also run the network once for both (Perf56,
-    docs/performance.md "Where a lab training's time goes": the teacher term ran a second forward and backward of
-    the minibatch; the same values, the gradients summed through one graph instead of two;
-    ``TRIFORCE_PPO_SHARED_HEADS=0``: two forwards, as before)."""
+    come from the same heads.  A lab network's rows without memory also run the network once for both
+    (``LabNet.evaluate_and_joint``; Perf56, docs/performance.md "Where a lab training's time goes": the teacher term
+    ran a second forward and backward of the minibatch; the same values, the gradients summed through one graph
+    instead of two; ``TRIFORCE_PPO_SHARED_HEADS=0``: two forwards, as before)."""
     # pylint: disable=import-outside-toplevel,cyclic-import
-    from .nets.base import LabNet, factored_evaluate, factored_joint
+    from .nets.base import factored_evaluate, factored_joint
     if sequence is None:
-        if not isinstance(network, LabNet) or os.environ.get(SHARED_HEADS_ENV) == '0':
-            return (network.evaluate(obs, masks, actions),
-                    lambda: network.joint_log_probs(obs, masks))
-        obs = network._batch(obs)  # pylint: disable=protected-access
-        heads, mask = network._heads(obs), network._mask(obs, masks)  # pylint: disable=protected-access
-    else:
-        heads, _ = network.unroll(obs, sequence[0], sequence[1])
-        mask = masks.bool()
-    out = factored_evaluate(heads, mask, actions)
+        if hasattr(network, 'evaluate_and_joint') and shared_heads():
+            return network.evaluate_and_joint(obs, masks, actions)
+        return (network.evaluate(obs, masks, actions),
+                lambda: network.joint_log_probs(obs, masks))
+    heads, _ = network.unroll(obs, sequence[0], sequence[1])
+    out = factored_evaluate(heads, masks.bool(), actions)
     out.aux = heads.aux
-    return out, lambda: factored_joint(heads, mask)
+    return out, lambda: factored_joint(heads, masks.bool())
+
+
+def shared_heads() -> bool:
+    """``TRIFORCE_PPO_SHARED_HEADS`` (default on): a lab network's minibatch runs once (``minibatch_forward``)."""
+    from .nets.serve import flag  # pylint: disable=import-outside-toplevel,cyclic-import
+    return flag(SHARED_HEADS_ENV, True)
+
+
+def sync_rollouts() -> bool:
+    """``TRIFORCE_PPO_SYNC`` (default off): each rollout starts after the update before it (``SYNC_ENV``)."""
+    from .nets.serve import flag  # pylint: disable=import-outside-toplevel,cyclic-import
+    return flag(SYNC_ENV, False)
 
 
 def search_cross_entropy(target: torch.Tensor, joint_log_probs: torch.Tensor) -> torch.Tensor:

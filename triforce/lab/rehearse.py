@@ -6,17 +6,19 @@ teachers' joint log-probs as float16, each row's key in ``key.npy``, the key nam
 them, the same number from every key named, are read into host memory once; every PPO minibatch adds
 ``coeff`` · KL(teacher ‖ π_θ) on a sample of them as large as the minibatch (``ppo.PPO.rehearsal``)."""
 import json
-import os
 from pathlib import Path
 from typing import Optional
 
 import numpy as np
 import torch
 
+from ..nets.serve import flag
+
 LONG_FIELDS = ('room_id', 'entity_types', 'grid')
-# ``TRIFORCE_REHEARSE_STAGED=0``: a draw as before Perf56 (gathered and copied a field at a time from pageable
-# memory); else on the GPU one pinned buffer a field, copied asynchronously (``Rehearsal._staged``). The same rows,
-# values and order either way.
+# ``TRIFORCE_REHEARSE_STAGED=0``: a draw gathered and copied a field at a time from pageable memory (as before
+# Perf56, but of the narrow fields the rows now keep, widened after the copy: not the old int64 host gather);
+# else on the GPU one pinned buffer a field, copied asynchronously (``Rehearsal._staged``). The same rows, values and
+# order either way.
 STAGED_ENV = 'TRIFORCE_REHEARSE_STAGED'
 
 
@@ -54,7 +56,7 @@ class Rehearsal:
                 self.joint = values
         self.rows = len(index)
         self.generator = torch.Generator().manual_seed(seed if draw_seed is None else draw_seed)
-        self.staged = os.environ.get(STAGED_ENV, '') not in ('0',)
+        self.staged = flag(STAGED_ENV, True)
         self._buffers: Optional[dict] = None    # pinned host buffers of a draw (``_staged``)
         self._copied: Optional[torch.cuda.Event] = None
 

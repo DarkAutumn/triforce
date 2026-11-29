@@ -29,9 +29,15 @@ def _cache(path, rows: int = 500):
     return data
 
 
-def _draws(cache, device, count: int = 4, n: int = 64) -> list:
+def _draws(cache, device, count: int = 4, n: int = 64, sizes=None, staged=None) -> list:
+    """``count`` draws of ``n`` rows (``sizes``: one size a draw), with ``staged`` (a draw's flag; None: as made)."""
     rehearsal = Rehearsal(cache, ['a@d3first', 'b@d3first'], 300, seed=5)
-    return [rehearsal.sample(n, device) for _ in range(count)]
+    out = []
+    for i, size in enumerate(sizes or [n] * count):
+        if staged is not None:
+            rehearsal.staged = staged[i]
+        out.append(rehearsal.sample(size, device))
+    return out
 
 
 def _same(a, b):
@@ -70,4 +76,17 @@ def test_the_staged_rehearsal_draw_is_the_plain_one(tmp_path, monkeypatch):
         _same(a, b)
         _same(a, c)
     assert all(v.is_cuda for v in staged[0][0].values())
+
+
+@CUDA
+def test_a_staged_draw_of_another_size_or_after_a_plain_one_is_the_plain_one(tmp_path):
+    """The pinned buffers replaced when a draw's size changes, and the staged and plain draws taking turns (the
+    review's gaps): draw for draw the CPU's."""
+    _cache(tmp_path / 'cache')
+    sizes = [64, 32, 32, 100, 64, 64]
+    turns = [True, True, False, True, False, True]
+    on_gpu = _draws(tmp_path / 'cache', 'cuda', sizes=sizes, staged=turns)
+    on_cpu = _draws(tmp_path / 'cache', 'cpu', sizes=sizes)
+    for a, b in zip(on_gpu, on_cpu):
+        _same(a, b)
 
