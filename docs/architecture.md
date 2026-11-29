@@ -3568,7 +3568,8 @@ door's state gives training past a reset's draws is the progress, the overworld'
 memory, and none of a dungeon's memory reaches
 the next): each leg and the dungeon after it from the dungeon exit before it (0_37c_v2, 0_3cc, 0_0bc, 0_42c, 0_22c,
 0_6dc), its first machine that door's earlier state checked against the route and set to it
-(`scripts/experiments/r44_segments.py start`: containers, triforce, items, maps, compasses, the key ledger, the
+(`scripts/experiments/r44_segments.py start`: containers, triforce, items, the key ledger (no maps or compasses, which
+no step aims for: walk58, they hold what play gave), the
 overworld's taken, secret and kill bits, the next dungeon's room flags 0, and `$524`/`$525`/`$52A`/`$50`/`$627`/
 `$621-$626` from the real runs' next arrival at that screen) and `walk --segment <its checks>`. A step the explorer
 does not find a way through is given its actions, `walk --script STEP=FILE` (`play_script`: the machine loaded

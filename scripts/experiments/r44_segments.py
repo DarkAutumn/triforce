@@ -9,7 +9,8 @@ the route at that step, the plan's value written where the old state is off:
 
 - progress: the heart containers (``RouteIndex.hearts``), the triforce pieces, every item the route's steps before it
   take (the room's treasure or a cave's waypoint, the best grade so far: sword, arrows, candle, ring) and none it
-  takes later, the dungeon maps and compasses, the keys (round 40's key ledger, ``r40_route.py``);
+  takes later, the keys (round 40's key ledger, ``r40_route.py``); not the dungeon maps and compasses, which no route
+  step aims for (``objectives.rs``: a map or compass is never the treasure objective) and play holds or not (walk58);
 - the overworld's flags (``$67F``+room): bit 4 (a gift, ware or lying item taken) exactly on the screens and caves
   whose treasure or waypoint the route took before; the secret bits (5 stairs put back, 7 secret found) only on
   screens whose cave the route used before; the saved kill count (bits 0-2) 0 everywhere (the plan kills nothing on
@@ -45,7 +46,6 @@ from r44_states_proof import HARMLESS_EDITS, real_doors, version_key  # noqa: E4
 OBJ_DIR = 0x98
 OW_FLAGS, L16_FLAGS, L79_FLAGS = 0x67F, 0x6FF, 0x77F
 HEARTS, TRIFORCE, KEYS, BOMBS, BOMB_MAX, RUPEES, FOOD = 0x66F, 0x671, 0x66E, 0x658, 0x67C, 0x66D, 0x65D
-COMPASS, MAP, COMPASS9, MAP9 = 0x667, 0x668, 0x669, 0x66A
 # A treasure -> (address, value): the grade it gives (a later grade of the same address replaces it).
 ITEMS = {'wood-sword': (0x657, 1), 'white-sword': (0x657, 2), 'magic-sword': (0x657, 3),
          'wood-arrow': (0x659, 1), 'silver-arrow': (0x659, 2), 'bow': (0x65A, 1), 'red-candle': (0x65B, 2),
@@ -71,7 +71,7 @@ def expected(route: str, start: int, way: str = 'clips') -> dict:
     index = RouteIndex(route)
     waypoints = {s['index'] for s in r40_route.route() if s.get('waypoint')}
     want = {addr: 0 for addr in ITEM_ADDRS}
-    triforce, maps, compasses, caves, secrets = 0, 0, 0, set(), set()
+    triforce, caves, secrets = 0, set(), set()
     for step in steps:
         if step.index >= start:
             break
@@ -81,17 +81,12 @@ def expected(route: str, start: int, way: str = 'clips') -> dict:
             want[addr] = max(want[addr], value)
         if treasure == 'triforce' and 1 <= step.level <= 8:
             triforce |= 1 << (step.level - 1)
-        if treasure == 'map':
-            maps |= 1 << (step.level - 1)
-        if treasure == 'compass':
-            compasses |= 1 << (step.level - 1)
         if step.level == 0 and (treasure or step.index in waypoints):
             caves.add(step.room)
         if step.level == 0 and not step.in_cave and step.exit == 'cave':
             secrets.add(step.room)
     keys = r40_route.ledger_after(r40_route.route(), r40_route.key_events(r40_route.route(), _native.game_rooms(route)))
-    want.update({TRIFORCE: triforce, KEYS: keys[max(i for i in keys if i < start)],
-                 MAP: maps & 0xFF, COMPASS: compasses & 0xFF})
+    want.update({TRIFORCE: triforce, KEYS: keys[max(i for i in keys if i < start)]})
     nxt = next((s for s in steps if s.index > start and s.level), None)
     block = L79_FLAGS if nxt is None or nxt.level > 6 else L16_FLAGS
     level_rooms = sorted({s.room for s in steps if nxt is not None and s.level == nxt.level})
@@ -158,7 +153,7 @@ def cmd_start(args):
                        'set': False})
     else:
         check('heart containers', HEARTS, ((containers - 1) << 4) | (containers - 1))
-    names = {TRIFORCE: 'triforce', KEYS: 'keys', MAP: 'maps', COMPASS: 'compasses',
+    names = {TRIFORCE: 'triforce', KEYS: 'keys',
              **{addr: '/'.join(k for k, (a, _) in ITEMS.items() if a == addr) for addr in ITEM_ADDRS}}
     for addr, value in want['bytes'].items():
         check(names[addr], addr, value)

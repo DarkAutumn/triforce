@@ -262,7 +262,7 @@ def states():
 
 def progress_mismatches(game, step, way, key_rooms, cache) -> list:
     """What a state at ``step`` (on ``way``) holds off the route's progress (check only): heart containers, the items,
-    triforce, maps and compasses of `r44_segments.expected`, and each key room's item-taken flag (bit 4 of
+    triforce of `r44_segments.expected` (no maps or compasses: play's), and each key room's item-taken flag (bit 4 of
     `$6FF`/`$77F` + room: set exactly when the route took that key at an earlier step)."""
     import r44_segments  # pylint: disable=import-outside-toplevel,import-error
     if (step, way) not in cache:
@@ -299,7 +299,7 @@ def check_or_patch(patch: bool):
     plain_only = {s['index'] for s in plain} - set(after)
     after_plain = ledger_after(plain, key_events(plain, rooms))
     first_pass = next(s['index'] for s in steps if (s['level'], s['room'], s['entry']) == (3, 0x5b, 'S'))
-    # Check only (not patched): the containers (`RouteIndex.hearts`), the items, triforce, maps and compasses the
+    # Check only (not patched): the containers (`RouteIndex.hearts`), the items and triforce the
     # route's steps before take (`r44_segments.expected`), and each key room's item-taken flag set exactly when the
     # route took its key before (2.0.2.0: 9:0x61's left on both passes, its flag as play leaves it, clear).
     key_rooms = {}

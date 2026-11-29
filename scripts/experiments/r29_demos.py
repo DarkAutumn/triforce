@@ -65,6 +65,7 @@ REPEAT = {'RECORDER': 40, 'CANDLE': 40, 'BOMB': 40, 'ARROW': 40, 'SWORD': 4, 'BE
 OBJ_X, OBJ_Y, OBJ_DIR, OBJ_STATE, OBJ_TYPE, OBJ_META = 0x70, 0x84, 0x98, 0xAC, 0x34F, 0x405
 FRAME, MODE, LEVEL, ROOM, HEARTS, HEART_PARTIAL, KEYS, BOMBS = 0x15, 0x12, 0x10, 0xEB, 0x66F, 0x670, 0x66E, 0x658
 ROOM_ALL_DEAD, PARALYZED, POWER_TRIFORCE, BLOCK = 0x34D, 0x512, 0x672, 0x0B
+SHOVE_DIR = 0xC0                    # ObjShoveDir: non-zero while Link's shove runs (`GameView::link_shove`)
 BIT = {'RIGHT': 1, 'LEFT': 2, 'DOWN': 4, 'UP': 8}
 LETTER = {'RIGHT': 'E', 'LEFT': 'W', 'DOWN': 'S', 'UP': 'N'}
 
@@ -831,6 +832,9 @@ def play(args):
                 def ok(step, mask=mask, facing=facing):     # action schema 4: a plain WAIT faces Link's way
                     return legal(mask, action_indices(step, facing if step.split()[0] == 'WAIT' else None))
                 step = rule(ram, ok)
+                if not ok(step) and ram[SHOVE_DIR]:              # shoved: the one MOVE the knockback rule offers
+                    step = next((f'MOVE {d} {t}' for d in 'NSWE' for t in (4, 8, 16, 32) if ok(f'MOVE {d} {t}')),
+                                step)
                 if not ok(step):                                 # a rule plays only what the mask offers
                     illegal += 1
                     step = 'WAIT 4'
