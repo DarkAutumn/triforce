@@ -78,25 +78,23 @@ def diff(a, b):
 
 def segments(paths, labels):
     """One scope's chain file per arm, paired by seed with the first: success and its paired difference ± one SE,
-    median frames of a won run, the paired mean difference of frames on the seeds both won, health at the end of a
-    won run, and where the failed runs end."""
+    median frames of a won run, the paired mean difference of frames on the seeds both won, and where the failed runs
+    end."""
     runs = [{r['seed']: r for r in map(json.loads, Path(p).read_text().splitlines())} for p in paths]
     base = runs[0]
     ok = lambda r: r['result'] == 'success'
     end = lambda r: f"{r['rooms'][-1]['level']}x{int(r['rooms'][-1]['room'], 16):02x}"
-    print('| arm | runs | success | − base | median frames of a win | frames, both won − base | hearts left a win | '
-          'ends |')
-    print('|---|---:|---:|---:|---:|---:|---:|---|')
+    print('| arm | runs | success | − base | median frames of a win | frames, both won − base | ends |')
+    print('|---|---:|---:|---:|---:|---:|---|')
     for label, arm in zip(labels, runs):
         seeds = sorted(set(arm) & set(base))
         rate = statistics.fmean(ok(arm[s]) for s in seeds)
         won = [arm[s] for s in seeds if ok(arm[s])]
-        hearts = statistics.fmean(r['rooms'][-1]['health_in'] for r in won if r['rooms']) if won else math.nan
         ends = defaultdict(int)
         for s in seeds:
             if not ok(arm[s]) and arm[s]['rooms']:
                 ends[end(arm[s])] += 1
-        cells = [label, str(len(seeds)), f'{rate:.1%}', '', '', '', f'{hearts:.2f}',
+        cells = [label, str(len(seeds)), f'{rate:.1%}', '', '', '',
                  ', '.join(f'{k} {v}' for k, v in sorted(ends.items(), key=lambda kv: -kv[1])[:4])]
         cells[4] = f"{statistics.median(r['frames'] for r in won):,.0f}" if won else '-'
         if arm is not base:

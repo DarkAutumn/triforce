@@ -7063,3 +7063,38 @@ two, the last kill, off), `env::config`'s (the key's rejections, absent from the
 `tests/test_clump_spot.py` (the Garden from E, walked to the spot in the real environment: every unhurt step paid the
 fall of its squares; nothing with the key off).
 
+**The arms** (`target/clump58/train_arm.sh`, `make_tasks.py`; Ppo55's arm-14 recipe, §7c "The recipe lesson"): PPO
+from 2.0.1.2 (`gen1-one/ppo-d9-a8-free3`) on the darknut key alone, its task this checkout's darknut task with
+2.0.1.2's own arrivals in the five rooms at 0.67 of the resets (`target/clump58/harvest-2012`: 300 runs each of D3
+from the start and from its entrance, D5 and D8 from their legs and entrances, seeds 400000+; the other 0.33 the
+task's seed starts in all its twelve rooms), the teacher (`gen1-darknut/s1r`) held at 1.0 for the 100 iterations;
+the keys earlier arms freed (Ganon at it000720, Patra, Wizzrobe, Manhandla) as free families on their arm-9 and arm-7
+tasks; the other 28 cache2 keys rehearsed at ×3, boss-aquamentus left out (its collapsed teacher, §7d); critic 0.05,
+no curriculum, no task demonstrations, 20 envs, 16,384 steps an update. **Control** (`gen1-one/clump58-ctl-s1`,
+`-s2`): the term off. **Spot** (`gen1-one/clump58-spot-s1`, `-s2`): `reward.clump_spot: {pull: 0.1, kill: 0.5}`.
+Two training seeds each.
+
+**Measured** (`target/clump58/scopes.sh`, `scripts/experiments/r58_clump_rooms.py`): D3 from the start (`full`) and
+from its entrance, D5 from D2's triforce and its entrance, D8 from D6's triforce and its entrance, 300 runs (seeds
+0-299) a scope, paired by seed with the control arms on the same code and with 2.0.1.2's official files; per room,
+the right exit, hearts lost and frames a visit, Darknut kills from the spot. 2.0.1.2 itself on this code (the same
+seeds, leg and entrance pooled; jobs #3191 and #3201; every scope within noise of its official file, paired by seed)
+fights from the spot little:
+
+| room | visits | out | hearts lost a visit | frames a visit | Darknut kills a visit | from the spot | fight's frames in it |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 3x59 (N) | 599 | 98.5% | 0.32 | 1,086 | 4.93 | 0.39 | 8.4% |
+| 5x05 (E) | 600 | 98.0% | 1.26 | 1,965 | 5.91 | 0.23 | 5.1% |
+| 5x64 (E) | 600 | 100% | 0.00 | 201 (the block clip) | 0 | 0 | - |
+| 8x5e (S) | 600 | 99.5% | 0.88 | 918 | 5.00 | 0.42 | 15.4% |
+| 8x3e (S) | 600 | 99.7% | 0.65 | 1,016 | 5.99 | 0.40 | 9.0% |
+
+**A five-iteration screen of the spot arm** (local, `SCREEN=5`, job #3205; not the store): the plumbing holds
+(teacher KL 0.028 → 0.015, rehearsal KL 0.015, darknut success 0.96-1.00), and per darknut episode (every room of
+the key, crossings included) the term pays `reward-clump-spot` +0.67 and `penalty-clump-spot` −0.56 (net +0.11:
+2.0.1.2 enters and leaves the spot's neighbourhood about as much), `reward-clump-kill` +0.16, beside `reward-hit`
+0.81, the PBRS +1.92 / −0.73 and the success 18.1: about 1% of the return as 2.0.1.2 plays, up to 2.5-3 a fight
+visit if it fights from the spot.
+
+**Status:** stopped here before the four 100-iteration trainings, for the lead's review of the term and the recipe.
+
