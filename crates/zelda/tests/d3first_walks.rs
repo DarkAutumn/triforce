@@ -397,8 +397,14 @@ fn next_action(s: &S, objective: &Objective, nudge: u32) -> Action {
         Vec::new()
     };
     let wavefront = room.wavefront(&targets, &[], &locked, objective.clips);
-    // Off the grid the walk plans from the grid point a press across Link's line takes him to (2.0.2.0).
-    let here = state.press_tile();
+    // Off the grid the walk plans from the grid point a press across Link's line takes him to (2.0.2.0), unless that
+    // one is the target: then from his own tile, along his line onto it (3:0x5b's bomb spot, where alone a bomb falls
+    // on the wall).
+    let own = state.link.tile();
+    let here = match state.press_tile() {
+        press if wavefront.get(press) == Some(0) && wavefront.get(own).is_some() => own,
+        press => press,
+    };
     let (x, y) = (state.link.position.x, state.link.position.y);
     let moving = |d: Direction| {
         let (along, back) = match d {
