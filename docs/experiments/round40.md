@@ -7065,14 +7065,18 @@ fall of its squares; nothing with the key off).
 
 **The arms** (`target/clump58/train_arm.sh`, `make_tasks.py`; Ppo55's arm-14 recipe, §7c "The recipe lesson"): PPO
 from 2.0.1.2 (`gen1-one/ppo-d9-a8-free3`) on the darknut key alone, its task this checkout's darknut task with
-2.0.1.2's own arrivals in the five rooms at 0.67 of the resets (`target/clump58/harvest-2012`: 300 runs each of D3
-from the start and from its entrance, D5 and D8 from their legs and entrances, seeds 400000+; the other 0.33 the
-task's seed starts in all its twelve rooms), the teacher (`gen1-darknut/s1r`) held at 1.0 for the 100 iterations;
-the keys earlier arms freed (Ganon at it000720, Patra, Wizzrobe, Manhandla) as free families on their arm-9 and arm-7
-tasks; the other 28 cache2 keys rehearsed at ×3, boss-aquamentus left out (its collapsed teacher, §7d); critic 0.05,
-no curriculum, no task demonstrations, 20 envs, 16,384 steps an update. **Control** (`gen1-one/clump58-ctl-s1`,
-`-s2`): the term off. **Spot** (`gen1-one/clump58-spot-s1`, `-s2`): `reward.clump_spot: {pull: 0.1, kill: 0.5}`.
-Two training seeds each.
+2.0.1.2's own arrivals in the five rooms' passes with Darknuts alive at 0.67 of the resets (3,596 states,
+`target/clump58/harvest-2012`: 300 runs each of D3 from the start and from its entrance, D5 and D8 from their legs and
+entrances, seeds 400000+; the other 0.33 the task's seed starts in all its twelve rooms), the teacher
+(`gen1-darknut/s1r`) held at **0.5** for the 100 iterations (the lead, on review: at 1.0 a term worth about 1% of the
+return could not move the policy, and whether it moves is the question; 0.5 still anchors it), with **half the 20
+envs** (`--shares` 4:1:1:1:1 → darknut 10, Ganon 3, Patra 3, Wizzrobe 2, Manhandla 2: about 820,000 darknut steps
+over the 100 iterations of 16,384); the keys earlier arms freed (Ganon at it000720, Patra, Wizzrobe, Manhandla) as
+free families on their arm-9 and arm-7 tasks, there only so the rehearsal does not pull their gains back; the other 28
+cache2 keys rehearsed at ×3, boss-aquamentus left out (its collapsed teacher, §7d); critic 0.05, no curriculum, no
+task demonstrations. **Control** (`gen1-one/clump58-ctl-s1`, `-s2`): the term off. **Spot**
+(`gen1-one/clump58-spot-s1`, `-s2`): `reward.clump_spot: {pull: 0.1, kill: 0.5}`. Two training seeds each (`--seed
+1`, `2`); the arms differ only in the key.
 
 **Measured** (`target/clump58/scopes.sh`, `scripts/experiments/r58_clump_rooms.py`): D3 from the start (`full`) and
 from its entrance, D5 from D2's triforce and its entrance, D8 from D6's triforce and its entrance, 300 runs (seeds
@@ -7096,5 +7100,93 @@ the key, crossings included) the term pays `reward-clump-spot` +0.67 and `penalt
 0.81, the PBRS +1.92 / −0.73 and the success 18.1: about 1% of the return as 2.0.1.2 plays, up to 2.5-3 a fight
 visit if it fights from the spot.
 
-**Status:** stopped here before the four 100-iteration trainings, for the lead's review of the term and the recipe.
+**Status:** the lead approved the term and the recipe on review (Nov 29), with the teacher at 0.5 and half the envs
+for darknut (below).
+
+**The trainings** (jobs #3209 `clump58-ctl-s1`, #3210 `clump58-spot-s1`, #3212 `clump58-ctl-s2`, #3213
+`clump58-spot-s2`; 100 iterations, 1,638,000 steps, about 820,000 of them darknut's; all four sealed in the store).
+The queue's speed verdicts: ctl-s1 823 steps/s (normal 768), spot-s1 793 (762), ctl-s2 622 (774), spot-s2 625 (774),
+**all IN BOUNDS** (the seed-2 pair ran beside the seed-1 chains and other jobs). Darknut's training success 0.98 →
+0.99 in all four, teacher KL 0.021 → 0.018, rehearsal KL 0.014 → 0.009. In the spot arms `reward-clump-kill` a
+darknut episode stayed where it began (seed 1: 0.140 over the first ten iterations, 0.138 over the last ten; seed 2:
+0.121 → 0.138), and the pull's gross terms with it (+0.69 / −0.58 → +0.75 / −0.63): the trainer saw no move to the
+spot.
+
+**The five rooms** (300 runs a scope, seeds 0-299, the leg and the entrance pooled; both seeds of an arm pooled,
+1,196-1,200 visits a room; differences ± one standard error, unpaired; 5x64 is the block clip in every arm, 201
+frames, nothing to fight):
+
+| room | arm | out | hearts lost a visit | frames a visit | Darknut kills from the spot | fight's frames in it |
+|---|---|---:|---:|---:|---:|---:|
+| 3x59 | control | 99.2% | 0.26 | 1,065 | 0.40 of 4.97 | 9.4% |
+| | spot | 99.0% (−0.2 ± 0.4) | 0.25 (−0.01 ± 0.02) | 1,075 (+10 ± 10) | 0.44 (+0.04 ± 0.03) | 9.3% |
+| 5x05 | control | 99.3% | 1.15 | 1,936 | 0.23 of 5.98 | 5.4% |
+| | spot | 99.1% (−0.3 ± 0.4) | 1.08 (−0.07 ± 0.06) | 1,924 (−12 ± 17) | 0.23 (+0.00 ± 0.02) | 5.3% |
+| 8x5e | control | 99.7% | 0.87 | 913 | 0.48 of 5.00 | 16.4% |
+| | spot | 99.7% (+0.0 ± 0.2) | 0.94 (+0.06 ± 0.04) | **873 (−40 ± 6)** | 0.49 (+0.01 ± 0.03) | 15.0% |
+| 8x3e | control | 99.6% | 0.67 | 1,008 | 0.45 of 5.99 | 9.8% |
+| | spot | 99.7% (+0.1 ± 0.2) | 0.65 (−0.02 ± 0.04) | 1,007 (−1 ± 6) | 0.45 (+0.01 ± 0.03) | 9.6% |
+
+Per seed the rooms agree with the pool (3x59 +11 / +3 frames, the Garden −15 / −9, 8x5e −26 ± 9 / −55 ± 9, 8x3e
+0 / −3, each against its own seed's control; 2.0.1.2 on this code: 3x59 0.39 kills from the spot, the Garden 0.23,
+8x5e 0.42, 8x3e 0.40). **The term did not move where Link fights**: kills from the spot and the share of the fight
+spent there are the control's in all four rooms, on both seeds, and 2.0.1.2's.
+
+**The segments** (paired by seed with the same seed's control, the two seeds pooled; 600 pairs a scope):
+
+| scope | control (s1, s2) | spot (s1, s2) | spot − control, success | spot − control, frames of a run both won |
+|---|---:|---:|---:|---:|
+| D3 from the start | 89.3%, 88.0% | 84.3%, 88.0% | −2.5 ± 1.9 | +4 ± 31 (462) |
+| D3 from its entrance | 89.0%, 88.0% | 90.0%, 91.0% | +2.0 ± 1.8 | +24 ± 31 (480) |
+| D5 from D2's triforce | 78.3%, 79.3% | 79.3%, 83.3% | +2.5 ± 2.3 | −87 ± 72 (389) |
+| D5 from its entrance | 85.3%, 87.3% | 88.3%, 83.3% | −0.5 ± 2.0 | +125 ± 69 (444) |
+| D8 from D6's triforce | 100.0%, 99.7% | 100.0%, 99.0% | −0.3 ± 0.3 | **−112 ± 25 (596)** |
+| D8 from its entrance | 99.7%, 99.7% | 99.3%, 100.0% | +0.0 ± 0.3 | **−155 ± 25 (596)** |
+
+Against 2.0.1.2's official files on the same seeds every arm is within noise on success (−0.7 to +5.0 points, the
+largest +5.0 ± 2.5 for spot-s2 on D3 from its entrance). No success or hearts difference beyond noise anywhere. The
+one effect beyond noise is **time in Dungeon 8**, on both seeds (D8 from its entrance −111 ± 36 and −199 ± 33 frames
+against each seed's control; from the leg −123 ± 35 and −101 ± 35), and it is not the spot's: by room (wins of both D8
+scopes pooled, spot against control) it is Manhandla's 8x6e −59 ± 3 (seed 1 −37, seed 2 −80), 8x5e −40 ± 6, the
+crossing 8x4e −16 ± 5, 8x3c −10 ± 4. Manhandla is a free family on the same task in both arms and the term never
+fires in 8x6e or 8x4e; against 2.0.1.2 on this code the controls are the ones that moved there (8x6e +24 and +33
+frames slower, the spot arms −12 and −47), and in 8x5e, where the term fires, the gain comes without any more of the
+fight made from the spot (15.0% of its frames there against 16.4%). D5 shows nothing (the Garden −12 ± 17 frames
+pooled, +42 ± 18 on its entrance alone).
+
+**Dungeon 8 on 1,000 runs** (seeds 0-999, all four arms, paired with 2.0.1.2's official `2012-1k-post-d6` and
+`2012-1k-d8`; jobs #3227-#3230):
+
+| D8 from | arm | success (− official) | frames of a run both won, − official | − its seed's control | median frames of a win (official) |
+|---|---|---:|---:|---:|---:|
+| D6's triforce | ctl-s1 | 99.8% (+0.3 ± 0.3) | −16 ± 20 | | 9,073 (9,090) |
+| | ctl-s2 | 99.4% (−0.1 ± 0.3) | +0 ± 19 | | 9,094 |
+| | spot-s1 | 99.9% (+0.4 ± 0.2) | **−80 ± 19** | −65 ± 19 | 8,997 |
+| | spot-s2 | 99.3% (−0.2 ± 0.3) | **−102 ± 20** | −98 ± 20 | 8,986 |
+| entrance | ctl-s1 | 99.8% (−0.1 ± 0.2) | +40 ± 19 | | 6,686 (6,638) |
+| | ctl-s2 | 99.7% (−0.2 ± 0.2) | +58 ± 19 | | 6,699 |
+| | spot-s1 | 99.5% (−0.4 ± 0.2) | **−65 ± 19** | −104 ± 19 | 6,599 |
+| | spot-s2 | 99.8% (−0.1 ± 0.2) | **−94 ± 19** | −153 ± 18 | 6,566 |
+
+By room (the four 1k files of each arm pooled, wins, spot − control): Manhandla's 8x6e −59 ± 2 (seed 1 −36, seed
+2 −82), 8x5e −37 ± 3 (−15, −58), 8x4e −9 ± 3, 8x3e −3 ± 3. In 8x5e (3,999 visits an arm) the spot arms lose **more**
+health, 0.92 hearts a visit against 0.86 (+0.06 ± 0.02), with the same kills from the spot (0.48 of 5.00 both) and
+less of the fight in it (15.1% against 16.7%); in 8x3e 0.42 against 0.46 kills from it.
+
+**Verdict.** The hot-zone term does not do what it is for. On two training seeds, 300 runs of six scopes and 1,000
+of D8's two, the spot arms make no more of their Darknut kills from the clump spot than the controls or 2.0.1.2 (in
+every room within 0.04 a visit, 8-16% of the fight spent there in all arms), so the speedrunners' habit was not
+learned: at teacher 0.5 and about 1% of the return the agent kept its own way of fighting. Success and hearts:
+nothing beyond noise in 3x59, the Garden or 8x3e; 8x5e loses 0.06 hearts a visit more. Time: D3 and D5 unchanged
+(the Garden −12 ± 17 frames); **D8 is 65-100 frames faster than 2.0.1.2 on both seeds** (about 1.1-1.7 s a leg;
+the controls are 16 faster to 58 slower than it), but the gain sits in 8x6e (Manhandla, a free family on the same
+task in both arms, where the term never pays) and in 8x5e without any more fighting from the spot. Most likely a side
+effect of the extra shaping on the shared network (not tested further), not the lesson, and not something a reward
+named for the spot should be kept for. **Recommendation for 2.0.2.0: leave `reward.clump_spot` off** (the key stays
+in the code, off by default).
+Keep the chain's `clump_*` record fields: they measure the owner's habit for any model at no cost. If the habit is
+wanted, a 1%-of-return reward on a teacher-anchored student is not the lever; demonstrations from the spot (the
+fighter's hotspot rule, Darknut40) or a much larger term on a free key would be the next experiment, at the risk the
+lessons of §7c name for freed keys.
+
 
