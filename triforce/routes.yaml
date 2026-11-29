@@ -85,8 +85,9 @@
 # pay for what follows).  A bomb a room needs to progress (game.yaml `requires_bombs`, `zelda::cheats`) is offered
 # on demand with an empty bag, at its wall only (or, in a `bomb_weapon` room, as the boss's weapon).
 # `rupee_reserve: N` (round 26): the same for rupees, kept for the route's arrows: ARROW is masked while Link holds
-# N or fewer (families have arrows off unless their `items:` turns them on), but in a game.yaml `arrow_weapon` room
-# while its boss lives, where ARROW is offered on demand and its rupee granted when it is chosen (`zelda::cheats`).
+# N or fewer (families have arrows off unless their `items:` turns them on).  In a game.yaml `arrow_weapon` room while
+# its boss lives ARROW is offered on demand at 0 rupees and its rupee granted when it is chosen (`zelda::cheats`;
+# 2.0.2.0: Gohma's and Ganon's steps keep no rupee, reserve 0, the owner's "at 0 rupees").
 # `grant: {bombs: N}` (round 32; items `bombs`, `keys`, `rupees`): the first time a run reaches this step Link's count
 # of the item (without a room's grant) is topped up to N; the units added are granted by the route, outstanding until
 # used whichever room that is (cheated and counted there; leaving a room never takes them back) and bound to no wall;
@@ -422,8 +423,8 @@ d2first:
 # `arrow-20n`) 0x55, 0x07, 0x20 from N and 0x03 are left by the block clip with their monsters alive, 0x20's first
 # visit crosses to its wall without the fight, and the return visits find 0x07 and 0x20 full.  Bomb reserve: the
 # walls ahead before the next bombs (5 from 0x6d, one fewer after each; 4 again from 0x06 with 0x16's four, down to 0
-# after 0x04's): on a run with no drops the first five walls are cheated and counted.  Rupee reserve 1 through level 9
-# (Ganon's arrow), 0 in his room.
+# after 0x04's): on a run with no drops the first five walls are cheated and counted.  Rupee reserve 0 through level 9
+# (2.0.2.0: Ganon's arrow comes on demand at 0 rupees, as Gohma's).
 - include: to-level-9
 - include: dungeon-9
 # 0x56's key is left (d3first takes it, round 39: Moldorm's key is not taken on that route).
@@ -709,14 +710,16 @@ d3first:
 # the wall and out (6 or 7).
 # `bomb_budgets: [{level, room, cap: N, floor: M}, ...]` (2.0.2.0; the owner, Nov 28: "We have a bomb minimum, which
 # is fine, but I also want to add a 'use at most x bombs'"): the owner's own bomb budget for a room.  BOMB is a weapon
-# there (a `tenth` or `required` family's mode, or the step's, is `free` in the room) for at most N bombs a visit,
-# never while Link holds M or fewer of his own (M replaces the route's `bomb_reserve` in the room, the later steps
-# keep theirs); `wall_only` and `treasure_wall_only` give way to it, `fights_only` does not (no weapon bomb where the
-# objective only crosses).  The bomb that opens the wall the step leaves through and the 10th damage-free kill's are
-# neither counted nor held back by the cap (the wall's is progress, the 10th kill's pays itself back with a forced
-# drop of four); once N are spent BOMB is kept to those two (a replay's mask names it `bomb-cap`).  A list in the
-# route's rules, not a key on the steps: the rooms' steps live in blocks d2first shares.  On d3first: First Factor
-# (3:0x5b) cap 2, floor 2 ("keep a 2 bomb minimum in First Factor, but also allow no more bombs used than 2"); the
+# there (a `tenth` or `required` family's mode is `free` in the room, a `never` family's stays `never`; a step's own
+# `bombs:` wins over the budget's `free`, and no budget room's step has one) for at most N bombs a visit (counted
+# afresh on every visit), never while Link holds M or fewer of his own (M replaces the route's `bomb_reserve` in the
+# room, the later steps keep theirs); `wall_only` and `treasure_wall_only` give way to it, `fights_only` does not
+# (no weapon bomb where the objective only crosses).  The bomb that opens the wall the step leaves through and the
+# 10th damage-free kill's are neither counted nor held back by the cap (the wall's is progress, the 10th kill's pays
+# itself back with a forced drop of four); once N are spent BOMB is kept to those two (a replay's mask names it
+# `bomb-cap`).  A list in the route's rules, not a key on the steps: the rooms' steps live in blocks d2first shares.
+# On d3first: First Factor (3:0x5b) cap 2, floor 2 ("keep a 2 bomb minimum in First Factor, but also allow no more
+# bombs used than 2"); the
 # Breakfast Room (4:0x32) cap 2, floor 5 ("allow up to 2 bombs to be used in the breakfast room, not dropping below 5
 # bombs"); both Aquamentus rooms cap 1, floor 3 (1:0x35: "only use a bomb if we are at...4 or more [...] we do need
 # to save more bombs for the run"; 7:0x2a).
@@ -988,7 +991,7 @@ blocks:
   - {level: 6, room: '0x1d', specialist: like-like, entry: cave, exit: S, clear: false}
   - {level: 6, room: '0x2d', specialist: vire, entry: N, exit: W, bombs: tenth, clear: true}
   - {level: 6, room: '0x2c', specialist: wizzrobe, entry: E, exit: N, clear: false}
-  - {level: 6, room: '0x1c', specialist: boss-gohma, entry: S, exit: N, rupee_reserve: 1, clear: true}
+  - {level: 6, room: '0x1c', specialist: boss-gohma, entry: S, exit: N, rupee_reserve: 0, clear: true}
   - {level: 6, room: '0x0c', specialist: stalfos-keese-gel, entry: S, exit: triforce, clear: true}
   # From Level 6's entrance by the whirlwind (two plays facing down) to Level 2's entrance, then to Level 8's.
   to-level-8:
@@ -1027,7 +1030,7 @@ blocks:
   - {level: 0, room: '0x06', specialist: ow-lynel, entry: E, exit: W, clear: false}
   - {level: 0, room: '0x05', specialist: ow-lynel, entry: E, exit: cave, bombs: required, clear: false}
   dungeon-9:
-  - {level: 9, room: '0x76', specialist: stalfos-keese-gel, entry: S, exit: N, bomb_reserve: 4, rupee_reserve: 1, clear: true}
+  - {level: 9, room: '0x76', specialist: stalfos-keese-gel, entry: S, exit: N, bomb_reserve: 4, rupee_reserve: 0, clear: true}
   - {level: 9, room: '0x66', specialist: stalfos-keese-gel, entry: S, exit: N, clear: true}
   # 0x56 is each route's own (round 39): d2first crosses it, d3first fights it for its key.
   dungeon-9-from-55:

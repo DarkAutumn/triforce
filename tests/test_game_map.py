@@ -25,15 +25,19 @@ def test_d2first_is_its_golden_list():
         # Round 40 adds two keys the golden list predates: a step's `carriers:` and what it expects of a visit
         # (crates/zelda/src/goals.rs), round 43 `carriers: fight` (`carrier_fight`), round 44 `clear:` (the plan's
         # kills, set on the shared blocks' steps by d3first and read by no play), 2.0.2.0 `arrows:` (ARROW masked on
-        # a step). Every field the list has is unchanged but one: 2.0.2.0 took 8:0x4c's arrows and their reserve of 8
-        # away on the shared block's step (the owner, Nov 28: "Arrows aren't needed in that room"); the new ones change
-        # no other play on d2first (no `carrier_targets` in its bomb rules: no step of it expects carriers, none fights
-        # for them).
-        if (step['level'], step['room'], step['entry']) == (8, 0x4c, 'cave'):
+        # a step). Every field the list has is unchanged but these: 2.0.2.0 took 8:0x4c's arrows and their reserve of 8
+        # away on the shared block's step (the owner, Nov 28: "Arrows aren't needed in that room"), and the rupee kept
+        # for Ganon (`rupee_reserve: 1` on Gohma's 6:0x1c and on 9:0x76) went to 0 (Ganon's arrow comes on demand at 0
+        # rupees, the fable review); the new ones change no other play on d2first (no `carrier_targets` in its bomb
+        # rules: no step of it expects carriers, none fights for them).
+        room = (step['level'], step['room'])
+        if room == (8, 0x4c) and step['entry'] == 'cave':
             want = {**want, 'rupee_reserve': None}
             assert step['arrows'] is False, step['index']
         else:
             assert step['arrows'] is True, step['index']
+        if room in ((6, 0x1c), (9, 0x76)) and want['rupee_reserve'] == 1:
+            want = {**want, 'rupee_reserve': 0}
         assert {k: step[k] for k in want} == want, step['index']
         assert set(step) - set(want) == {'carriers', 'carrier_fight', 'goals', 'clear', 'arrows'}, step['index']
         assert 'carriers' not in step['goals'] and not step['carrier_fight'], step['index']
@@ -272,7 +276,7 @@ def test_dungeon_9_follows_the_d8_triforce_to_the_end_of_the_game():
         (322, 0x07, 5), (338, 0x10, 5), (340, 0x20, 15), (342, 0x61, 15)]
     assert [(s['index'], s['bomb_reserve']) for s in own if s['bomb_reserve'] is not None] == [
         (293, 5), (308, 4), (311, 3), (317, 2), (318, 1), (319, 0), (327, 4), (328, 3), (336, 2), (346, 1), (349, 0)]
-    assert [(s['index'], s['rupee_reserve']) for s in own if s['rupee_reserve'] is not None] == [(308, 1), (352, 0)]
+    assert [(s['index'], s['rupee_reserve']) for s in own if s['rupee_reserve'] is not None] == [(308, 0), (352, 0)]
     assert [(s['index'], s['bombs']) for s in own if s['bombs']] == [(305, 'never'), (307, 'required'), (310, 'required')]
     assert [(s['index'], s['treasure']) for s in own if s['treasure']] == [
         (310, 'skip'), (313, 'clear'), (314, 'skip'), (315, 'skip'), (316, 'skip'), (317, 'skip'), (324, 'skip'),

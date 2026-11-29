@@ -209,11 +209,14 @@ within `$10`) and, since round 23, not while one of Link's bombs (slot `$10`/`$1
   `ItemsConfig::on_demand`, "Cheated items" below): a cheated bomb opens the wall and does nothing else. Not in the
   `bomb_weapon` rooms (Dodongo's, Manhandla's: the bomb is the weapon, the owner's Nov 8 and Nov 23 rules);
 - for a `free` family whose room's bomb budget is spent (2.0.2.0, routes.yaml `bomb_rules: {bomb_budgets}`: at most
-  `cap` weapon bombs a visit, never with `floor` or fewer of Link's own; `GameCompletion::bomb_budget` counts the
-  weapon bombs, neither the wall's nor the 10th kill's; in a room without a wall the cap masks BOMB, reason
-  `bomb-cap`). The budget's rooms play BOMB as a weapon (`free`) and its floor as the reserve, the route's blanket
-  `wall_only` and `treasure_wall_only` giving way; `fights_only` holds: First Factor 3:0x5b 2/2, the Breakfast Room
-  4:0x32 2/5, Aquamentus 1:0x35 1/3 and 7:0x2a 1/3 (`ItemsConfig::for_room`).
+  `cap` weapon bombs a visit, counted afresh on every visit, never with `floor` or fewer of Link's own;
+  `GameCompletion::bomb_budget` counts the weapon bombs, neither the wall's nor the 10th kill's, judging each bomb
+  by where it fell (`bombs::new_bombs`: a weapon bomb laid while the wall's blasts is a weapon bomb); in a room
+  without a wall the cap masks BOMB, reason `bomb-cap`, in a wall room it keeps BOMB to the wall, reasons
+  `bomb-targets` and `bomb-cap`). The budget's rooms play BOMB as a weapon (`free`, a `never` family's stays
+  `never`; a step's own `bombs:` wins, and no budget room's step has one) and its floor as the reserve, the route's
+  blanket `wall_only` and `treasure_wall_only` giving way; `fights_only` holds: First Factor 3:0x5b 2/2, the
+  Breakfast Room 4:0x32 2/5, Aquamentus 1:0x35 1/3 and 7:0x2a 1/3 (`ItemsConfig::for_room`).
 
 The 10th damage-free kill lifts the limits but the cheated bomb's (that bomb pays itself back): a cheated bomb is
 not spent on a monster even for a forced drop. The game's own rule comes first (bombs held, a free slot, an enemy or a bomb wall) and BOMB stays legal at an
@@ -1093,11 +1096,14 @@ Nov 28: "I want to stop editing memory to 'prime' bombs"; decisions 2026-11-28 "
   the item to progress and holds none, the env tells the session (`Session::set_on_demand`, every step with the
   other masks); the mask lifts the game's own refusal for lack of the item (`actions::compute_action_mask_on_demand`;
   every other rule of the kind stands), a replay's MASKS names it `on-demand`, and `Session::act` writes the one unit
-  in just before the chosen action plays (`Change::on_demand`; `previous` already holds it). The ledger counts that
-  unit a room's grant (`CheatLedger::after_action`), so the action's own fall makes it one cheated use; nothing is
-  written up front, so nothing is taken back unused (2.0.1.x primed a wall's bomb on entering and took it back on
-  leaving: seed 817's 9x17 and 9x20 held one for about a second, never used). One unit at a time: none while a
-  room's grant of the item is outstanding.
+  in just before the chosen action plays, if the mask allows that action (`Change::on_demand`; `previous` already
+  holds it; a lenient caller's masked BOMB is played as the game would, with nothing written, and a unit written for
+  an action that fails is taken out again). The ledger counts that unit a room's grant (`CheatLedger::after_action`),
+  so the action's own fall makes it one cheated use; nothing is written up front, so nothing is taken back unused
+  but a unit whose press the game dropped (2.0.1.x primed a wall's bomb on entering and took it back on leaving:
+  seed 817's 9x17 and 9x20 held one for about a second, never used). One unit at a time: none while a room's grant
+  of the item is outstanding. What is taken back is reported (`CheatLedger::returned`: the env's terminal info
+  `returned`, training metrics `returned/<item>`, eval records, the backtest).
   - BOMB with an empty bag (`cheats::bomb_required`): in a room whose bomb opens something (`cheats::bomb_opens`:
     `requires_bombs` with a dungeon bomb wall or an overworld rock wall: 0x2c, 0x67, 0:0x05, 1:0x53, 3:0x5b, 3:0x4c,
     4:0x21, 4:0x11, 5:0x66, 5:0x65, 6:0x28, 7:0x69, 7:0x19, 7:0x1a, 7:0x0c, 7:0x29, 8:0x6e, 8:0x4c, 9:0x56 and Dungeon
@@ -1105,16 +1111,18 @@ Nov 28: "I want to stop editing memory to 'prime' bombs"; decisions 2026-11-28 "
     (`env::objective::wall_is_next`: the wall among `route_bomb_targets` and its bomb spot among the wavefront's
     targets, so not during a fight, a treasure, a drop that replaces the exit or another exit), BOMB then kept to the
     wall (`ItemsConfig::bomb_targets`); in a `bomb_weapon` room (Dodongo's 2:0x0e, Manhandla's 3:0x4d) while its boss
-    lives, anywhere in the room (the owner, Nov 23: "we always kill Manhandla with bombs [...] I'm fine with cheating
-    bombs when needed here": kept for Manhandla too). Never for the 10th kill nor as a weapon elsewhere. Round 40's
+    lives and his death is not yet certain (not dying; a Dodongo not bloated with his second bomb,
+    `Dodongo_ObjBombHits` $437, asm:Dodongo_State1Bloated_Wait), anywhere in the room (the owner, Nov 23: "we always
+    kill Manhandla with bombs [...] I'm fine with cheating bombs when needed here": kept for Manhandla too). Never
+    for the 10th kill nor as a weapon elsewhere. Round 40's
     `bomb_rules: {wall_grant: objective}` and its `CheatLedger::follow_objective` went with the priming.
-  - ARROW with no rupee to spare (`cheats::arrow_required`): in a game.yaml `arrow_weapon` room (Gohma's 6:0x1c,
-    Ganon's 9:0x42; their `requires_rupees: 2` and `1` gone) while its boss lives (Ganon until he begins to die), with
-    the bow and an arrow, when the purse is at the route's `rupee_reserve` or below (0 in Ganon's room; 1 in Gohma's,
-    the rupee kept for Ganon, where the reserve alone would mask ARROW); ARROW's facings (N under Gohma, Ganon's
-    brown phase) stand. 8:0x4c's Pols Voices get no arrow at all (its step's `arrows: false`, `GameCompletion::
-    step_arrows`, mask reason `arrows-off`; its `requires_rupees: 9` and `rupee_reserve: 8` gone: the owner, "Arrows
-    aren't needed in that room").
+  - ARROW with no rupee (`cheats::arrow_required`): in a game.yaml `arrow_weapon` room (Gohma's 6:0x1c, Ganon's
+    9:0x42; their `requires_rupees: 2` and `1` gone) while its boss lives (Ganon until he begins to die), with the bow
+    and an arrow, at 0 rupees (the owner's "at 0 rupees"; asm:Arrow_Wield refuses there). Both steps'
+    `rupee_reserve` is 0 (Gohma's 1, the rupee kept for Ganon, went: Ganon's arrow comes on demand too); ARROW's
+    facings (N under Gohma, Ganon's brown phase) stand. 8:0x4c's Pols Voices get no arrow at all (its step's
+    `arrows: false`, `GameCompletion::step_arrows`, mask reason `arrows-off`; its `requires_rupees: 9` and
+    `rupee_reserve: 8` gone: the owner, "Arrows aren't needed in that room").
   - Backtest: `scripts/on_demand_backtest.py` walks saved replays and checks every decision with BOMB legal at 0
     bombs (ARROW at 0 rupees) against the rule, from the replays alone (to be run at the end of 2.0.2.0's training).
   Tests: the ledger's and the env's unit tests (`an_on_demand_bomb_is_one_cheated_use_and_never_returned`,
@@ -1122,7 +1130,9 @@ Nov 28: "I want to stop editing memory to 'prime' bombs"; decisions 2026-11-28 "
   `arrows_come_on_demand_only_for_the_arrow_bosses`, `on_demand_lifts_the_reserve_and_keeps_the_bomb_to_the_wall`),
   `crates/env/tests/bomb_on_demand.rs` (7:0x1a with the candle to take, 3:0x5b's first pass, 7:0x1a out of the
   cellar, 3:0x5b's last pass with an empty bag), `boss_bombs.rs` (the weapon rooms), `specialist_env.rs`
-  (Dodongo's, Gohma's, 8:0x4c), d9.rs (Ganon's silver arrow).
+  (Dodongo's, Gohma's at 0 and 1 rupee, 8:0x4c; a masked BOMB on a lenient env, a trial and a save/load round trip,
+  a dropped press; 3:0x5b's cap with a weapon bomb during the wall's blast, 4:0x32's and 7:0x2a's budgets),
+  d3first_walks.rs (a budget counted afresh per visit), d9.rs (Ganon's silver arrow).
 - **On need: keys** (`cheats::needs`): 1 in a dungeon room whose route step leaves through an edge whose door is still
   locked (the game's door tiles, and no opening animation on it: `$54` 6–8 with `$55`'s bit, the game spends the key
   as it starts), unless Link has the magic key or a key of the room's own can still come (`cheats::room_key_pending`:
@@ -1132,13 +1142,15 @@ Nov 28: "I want to stop editing memory to 'prime' bombs"; decisions 2026-11-28 "
   a grant on need (the owner, Nov 28: "If no key drops in this room and the door is locked and we are at 0 keys, we
   should grant the key"). The step is the one `GameCompletion::route_edge_exit` picks for the state before the
   objective follows it, so one-room training (the start state's step) and chains (the step of every room entered)
-  agree; off the route there is no key need. A grant taken back unused is counted (`CheatLedger::returned`); the
-  d3first walks assert none (`d3first_walks.rs`);
+  agree; off the route there is no key need. The loader refuses a step that skips a key room's key (`treasure: skip`
+  or `refuse`) while leaving by a locked door: that wait would never end. A grant taken back unused is counted
+  (`CheatLedger::returned`); the d3first walks assert none (`d3first_walks.rs`);
 - **On need: the shops' rupees:** the game.yaml `requires_rupees: N` amount of a shop's cave the route buys from
   (round 26: 0x44's cave 80 for the wood arrow, 0x34's cave 60 for the food), until a ware is bought there (the
   overworld room's item flag `$10`, set by any purchase) and not while a rupee change is pending (`$67D`/`$67E`: the
-  game adds and takes rupees one per frame; `cheats::shop_need`, overworld only). Walked (`crates/zelda/tests/d7.rs`):
-  from 30 rupees the two shops cheat 50 and 60.
+  game adds and takes rupees one per frame; `cheats::shop_need`, overworld only: the loader refuses
+  `requires_rupees` on a dungeon room). Walked (`crates/zelda/tests/d7.rs`): from 30 rupees the two shops cheat 50
+  and 60.
 
 **Route grants** (round 32, routes.yaml `grant: {bombs: N}`, `RouteStep::grant`; **no route has one since 2.0.0.3**:
 the owner, Nov 21, "don't blindly add 8 bombs: the goal is a win without a cheated bomb"; the mechanism and the

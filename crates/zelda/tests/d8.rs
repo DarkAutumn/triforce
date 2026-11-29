@@ -264,7 +264,7 @@ impl Walk {
             && objective.labels.iter().any(|(_, role)| {
                 matches!(role, zelda::objectives::Role::BombWall { .. } | zelda::objectives::Role::Cave(_))
             });
-        let on_demand = self.ledger.on_demand(&map, &self.gc, &state, wall_next);
+        let on_demand = self.ledger.on_demand(&map, &state, wall_next);
         self.s.set_on_demand(on_demand);
         let arrows = f.arrows
             && self.gc.step_arrows(&state)
@@ -781,10 +781,10 @@ fn the_d8_route_is_walked_from_the_d6_triforce_to_the_d8_triforce() {
         [0x7e, 0x6e, 0x5e, 0x4e, 0x3e, 0x3f, 0x4c, 0x3c, 0x2c].into_iter().map(|r| (first(r).keys, first(r).bomb_count)).collect();
     assert_eq!(ledger, [(3, 1), (3, 1), (3, 0), (4, 0), (3, 0), (3, 0), (3, 4), (3, 3), (3, 3)]);
     assert_eq!(w.ledger.cheated.bombs + w.ledger.cheated.keys + w.ledger.cheated.rupees, 0);
-    // Reserves: bombs 1 to 0x6e's wall, 2 from 0x5e, 1 from Gleeok's room; rupees 1 (Gohma's step) on through
-    // (2.0.2.0: 8:0x4c's 8 went with its arrows).
+    // Reserves: bombs 1 to 0x6e's wall, 2 from 0x5e, 1 from Gleeok's room; rupees 0 (Gohma's step) on through
+    // (2.0.2.0: 8:0x4c's 8 went with its arrows; Ganon's arrow comes on demand at 0).
     let reserves: Vec<(u8, u8)> = [0x6e, 0x5e, 0x3f, 0x4c, 0x3c].into_iter().map(|r| (first(r).bomb_reserve, first(r).rupee_reserve)).collect();
-    assert_eq!(reserves, [(1, 1), (2, 1), (2, 1), (2, 1), (1, 1)]);
+    assert_eq!(reserves, [(1, 0), (2, 0), (2, 0), (2, 0), (1, 0)]);
 
     // The rooms were full when Link came in (the walk removes monsters; the fights are the models').
     for (room, monster) in [(0x6e, MANHANDLA), (0x5e, BLUE_DARKNUT), (0x4e, BLUE_DARKNUT), (0x3e, BLUE_DARKNUT), (0x3f, BLUE_DARKNUT), (0x4c, POLS_VOICE), (0x3c, GLEEOK4)] {
@@ -1088,6 +1088,6 @@ fn no_arrows_and_no_rupees_among_the_pols_voices() {
         look(&mut w, true);
         assert!(arrows(&w).is_empty(), "{rupees} rupees: {}", w.s.mask());
         assert_eq!(needs(w.s.game_map(), &w.gc, Some(here), w.s.state())[CheatItem::Rupees], 0, "{rupees} rupees");
-        assert!(!w.ledger.on_demand(w.s.game_map(), &w.gc, w.s.state(), false).arrow);
+        assert!(!w.ledger.on_demand(w.s.game_map(), w.s.state(), false).arrow);
     }
 }

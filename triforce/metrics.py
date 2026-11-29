@@ -33,7 +33,9 @@
 - ``bombs/used``: bombs Link placed per completed episode (``info['bombs']``), and ``cheated/bombs``,
   ``cheated/keys``, ``cheated/rupees``: cheated items used per completed episode (``info['cheated']``; a bomb asked
   for on demand at a wall or in a ``bomb_weapon`` room, a rupee for Gohma's or Ganon's arrow, a key at a locked route
-  door, rupees in ``requires_rupees`` shops; crates/zelda/src/cheats.rs).  ``bombs/<stat>`` for each of ``BOMB_STATS`` per
+  door, rupees in ``requires_rupees`` shops; crates/zelda/src/cheats.rs), and ``returned/bombs``, ``returned/keys``,
+  ``returned/rupees``: the same granted and taken back unused per completed episode (``info['returned']``,
+  ``CheatLedger::returned``).  ``bombs/<stat>`` for each of ``BOMB_STATS`` per
   completed episode (crates/zelda/src/bombs.rs): bombs placed, enemy hits credited to them, bombs that hit
   nothing, the damage they dealt (wood-sword hits: HP lost, a kill's remaining HP), 10th damage-free kills (any
   weapon), bombs placed while the next kill was the 10th, forced bomb drops armed, bomb pickups.
@@ -121,6 +123,7 @@ class RolloutMetrics:
         self.bombs_used = 0
         self.bomb_stats = Counter()
         self.cheated = Counter()
+        self.returned = Counter()
         self.boss_stuns = 0
         self.boss_eats = 0
         self.clip_stats = Counter()
@@ -212,6 +215,8 @@ class RolloutMetrics:
             self.bomb_stats[stat] += bombs.get(stat, 0)
         for item, n in (info.get('cheated') or {}).items():
             self.cheated[item] += n
+        for item, n in (info.get('returned') or {}).items():
+            self.returned[item] += n
         boss = info.get('boss') or {}
         self.boss_stuns += boss.get('stuns', 0)
         self.boss_eats += boss.get('eats', 0)
@@ -291,6 +296,7 @@ class RolloutMetrics:
                 result[f'bombs/{stat}'] = self.bomb_stats[stat] / eps
             for item in CHEAT_ITEMS:
                 result[f'cheated/{item}'] = self.cheated[item] / eps
+                result[f'returned/{item}'] = self.returned[item] / eps
             result['boss/stuns'] = self.boss_stuns / eps
             result['boss/eats'] = self.boss_eats / eps
             for stat in CLIP_STATS:

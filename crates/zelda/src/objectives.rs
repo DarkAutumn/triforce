@@ -1026,30 +1026,30 @@ impl GameCompletion {
                 .is_some_and(|step| self.map.get(location).is_some_and(|r| r.bomb_walls.contains(&step.exit)))
     }
 
-    /// One of Link's bombs went down at the wall the current step leaves `state`'s room through since `prev` (a
-    /// dungeon bomb wall, or the overworld rock wall over the step's cave): intact in `prev`, and a live bomb of his
-    /// lies in its reach now or the wall is open now.
+    /// The bomb of Link's that went down since `prev` went down at the wall the current step leaves `state`'s room
+    /// through (a dungeon bomb wall, or the overworld rock wall over the step's cave): the wall intact in `prev` and
+    /// the new bomb ([`crate::bombs::new_bombs`]) in its reach. Judged by the new bomb alone: a weapon bomb laid while
+    /// the wall's bomb blasts (the game takes it from the blast on, asm:Bomb_Wield) is no wall bomb. With no new bomb
+    /// left to see (it went off within the step), the wall opening in the step says it was the wall's.
     fn laid_at_route_wall(&self, prev: &GameView, state: &GameView) -> bool {
-        use crate::bombs::{BombTarget, live_bombs};
+        use crate::bombs::{BombTarget, new_bombs};
         let here = state.full_location();
         let Some(step) = self.current_step(here) else { return false };
-        let target = match Direction::from_exit(&step.exit) {
+        let (target, opened) = match Direction::from_exit(&step.exit) {
             Some(d) if prev.bomb_walls().iter().any(|w| w.wall_direction == d) => {
-                if !state.bomb_walls().iter().any(|w| w.wall_direction == d) {
-                    return true;
-                }
-                BombTarget::Wall(d)
+                (BombTarget::Wall(d), !state.bomb_walls().iter().any(|w| w.wall_direction == d))
             }
             None if step.exit == "cave" && prev.ow_bomb_secret_closed() => {
                 let Some(tile) = self.map.get(here).and_then(|r| r.bomb_secret) else { return false };
-                if !state.ow_bomb_secret_closed() {
-                    return true;
-                }
-                BombTarget::rock(tile)
+                (BombTarget::rock(tile), !state.ow_bomb_secret_closed())
             }
             _ => return false,
         };
-        live_bombs(state).any(|b| target.in_reach(b))
+        let mut fresh = new_bombs(prev, state).peekable();
+        if fresh.peek().is_none() {
+            return opened;
+        }
+        fresh.any(|b| target.in_reach(b))
     }
 
     /// The bomb budget in force in `state`'s room (2.0.2.0, routes.yaml `bomb_rules: {bomb_budgets}`, the owner's) and

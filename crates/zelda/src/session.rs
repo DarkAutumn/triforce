@@ -598,28 +598,37 @@ impl<N: Nes> Session<N> {
         self.stash.is_some()
     }
 
-    /// Executes one option and returns what changed. An action offered on demand ([`Session::set_on_demand`]) gets its
-    /// unit written in first (one bomb, one rupee), which the change's `previous` holds and `on_demand` names.
+    /// Executes one option and returns what changed. An action offered on demand ([`Session::set_on_demand`]) and
+    /// allowed by the mask gets its unit written in first (one bomb, one rupee), which the change's `previous` holds
+    /// and `on_demand` names; a masked one (a lenient caller) is played as the game would, with nothing written. When
+    /// the option fails, the unit written for it is taken out again (no unit in RAM the ledger never hears of).
     pub fn act(&mut self, action: Action) -> Result<Change, ZeldaError> {
-        let on_demand = if self.on_demand.offers(action.kind) {
+        let on_demand = if self.on_demand.offers(action.kind) && self.mask.is_allowed(&action) {
             crate::cheats::CheatItem::of_kind(action.kind)
         } else {
             None
         };
+        let mut before = 0;
         if let Some(item) = on_demand {
-            let count = self.state.as_ref().ok_or(ZeldaError::NotLoaded)?.var(item.var());
-            self.machine.set_var(item.var(), u8::try_from(count + 1).unwrap_or(u8::MAX));
+            before = self.state.as_ref().ok_or(ZeldaError::NotLoaded)?.var(item.var());
+            self.machine.set_var(item.var(), u8::try_from(before + 1).unwrap_or(u8::MAX));
             self.rebuild();
         }
         let prev = self.state.clone().ok_or(ZeldaError::NotLoaded)?;
         let (total, steps) = (self.total_frames, self.steps);
         self.executor.dock_clips = self.clips_effective();
-        let result = self.executor.execute(
-            &mut self.machine,
-            &action,
-            &prev,
-            &mut capture(total, steps),
-        )?;
+        let result = match self.executor.execute(&mut self.machine, &action, &prev, &mut capture(total, steps)) {
+            Ok(result) => result,
+            Err(e) => {
+                if let Some(item) = on_demand
+                    && i32::from(self.machine.nes.peek(item.var().addr())) == before + 1
+                {
+                    self.machine.set_var(item.var(), u8::try_from(before).unwrap_or(0));
+                    self.rebuild();
+                }
+                return Err(e);
+            }
+        };
         self.total_frames += result.frames as u64;
         self.steps += 1;
         let mut curr = Arc::new(self.build_state());

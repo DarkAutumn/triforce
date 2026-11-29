@@ -608,11 +608,13 @@ pub const MASK_REASONS: [&str; 15] = [
 ];
 
 /// The route's direction rules in force, added to `rules` ([`ItemsConfig::mask_rules`]): BOMB kept to the bomb
-/// targets, ARROW and CANDLE to the route's facings, MOVE out of the `doorways` (direction bits) it keeps out of; and
-/// what is offered on demand (`on-demand`, blocking nothing).
+/// targets (and `bomb-cap` beside it where the room's bomb budget is what keeps it there,
+/// [`ItemsConfig::bomb_cap_spent`]), ARROW and CANDLE to the route's facings, MOVE out of the `doorways` (direction
+/// bits) it keeps out of; and what is offered on demand (`on-demand`, blocking nothing).
 pub fn route_mask_rules(
     rules: &mut Vec<(ActionKind, &'static str)>,
     bomb_targets: bool,
+    bomb_cap: bool,
     arrow_facings: bool,
     candle_facings: bool,
     doorways: u8,
@@ -620,6 +622,7 @@ pub fn route_mask_rules(
 ) {
     for (on, kind, why) in [
         (bomb_targets, ActionKind::Bomb, "bomb-targets"),
+        (bomb_targets && bomb_cap, ActionKind::Bomb, "bomb-cap"),
         (arrow_facings, ActionKind::Arrow, "facings"),
         (candle_facings, ActionKind::Candle, "facings"),
         (doorways != 0, ActionKind::Move, "doorways"),
@@ -712,10 +715,11 @@ impl ItemsConfig {
 
     /// The family's switches as the route plays them in `state` (Link's room), with the bomb reserve in force there:
     /// the step's own bomb mode ([`ItemsConfig::on_step`]) and the route's bomb rules (BOMB as a weapon off, the 10th
-    /// kill's bomb); a room's bomb budget (2.0.2.0, `zelda::objectives::GameCompletion::bomb_budget`: the mode `free`
-    /// unless the family's or the step's says otherwise or `never`, its floor the reserve, the weapon bombs left);
-    /// what the cheat ledger offers on demand (`wall_next`: the objective's target is the wall the route leaves
-    /// through, `crate::objective::wall_is_next`). Off the route (no `completion`): the family's, reserve 0.
+    /// kill's bomb); a room's bomb budget (2.0.2.0, `zelda::objectives::GameCompletion::bomb_budget`: its floor the
+    /// reserve, the weapon bombs left, and the mode `free` unless the family's is `never`; a step's own `bombs:`
+    /// wins over the budget's `free`); what the cheat ledger offers on demand (`wall_next`: the objective's target is
+    /// the wall the route leaves through, `crate::objective::wall_is_next`). Off the route (no `completion`): the
+    /// family's, reserve 0.
     pub fn for_room(
         &self,
         map: &zelda::GameMap,
@@ -730,7 +734,7 @@ impl ItemsConfig {
         let mode = gc.step_bombs(state).or_else(|| budget.filter(|_| self.bombs != BombUse::Never).map(|_| "free"));
         let items = self.on_step(mode, !gc.weapon_bombs_off(state), gc.tenth_bomb(state));
         let left = budget.is_none_or(|(b, spent)| spent < b.cap);
-        (items.in_room(left, cheats.on_demand(map, gc, state, wall_next)), reserve)
+        (items.in_room(left, cheats.on_demand(map, state, wall_next)), reserve)
     }
 
     /// The next kill is the 10th damage-free one (`$50` = 9: a bomb kill arms a forced drop) and its bomb is offered
@@ -788,7 +792,7 @@ impl ItemsConfig {
                         BombUse::Never => "never",
                         BombUse::Tenth => "tenth",
                         BombUse::Required => "required",
-                        BombUse::Free if !self.weapon_left && state.bombs() > i32::from(bomb_reserve) => "bomb-cap",
+                        BombUse::Free if self.bomb_cap_spent(state, bomb_reserve, 0) => "bomb-cap",
                         BombUse::Free => "reserve",
                     },
                     ActionKind::Arrow if self.arrows => "rupee-reserve",
@@ -797,6 +801,15 @@ impl ItemsConfig {
                 (kind, why)
             })
             .collect()
+    }
+
+    /// A room's bomb budget is spent where it alone keeps a weapon bomb from Link (2.0.2.0, `bomb_rules:
+    /// {bomb_budgets}`): a `free` family, no weapon bomb left this visit, and more bombs of his own (`granted` aside)
+    /// than the reserve. Outside a `requires_bombs` room the mask says it for the blocked BOMB
+    /// ([`ItemsConfig::mask_rules`]); inside one BOMB is kept to the bomb targets and the mask says it beside them
+    /// ([`route_mask_rules`]).
+    pub fn bomb_cap_spent(&self, state: &zelda::GameView, reserve: u8, granted: i32) -> bool {
+        self.bombs == BombUse::Free && !self.weapon_left && state.bombs() - granted > i32::from(reserve)
     }
 
     /// What BOMB is kept to in `state`: only bombs landing in reach of what the objective leaves through
@@ -2560,7 +2573,7 @@ mod tests {
         assert_eq!(demand.bomb_targets(&map, &view(3, 0x5b, 0, 0), None, 0, 0), Some(Vec::new()), "the wall only");
         let rules = |o: OnDemand| {
             let mut rules = Vec::new();
-            route_mask_rules(&mut rules, false, false, false, 0, o);
+            route_mask_rules(&mut rules, false, false, false, false, 0, o);
             rules
         };
         assert_eq!(

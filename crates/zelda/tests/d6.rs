@@ -264,7 +264,7 @@ impl Walk {
             && objective.labels.iter().any(|(_, role)| {
                 matches!(role, zelda::objectives::Role::BombWall { .. } | zelda::objectives::Role::Cave(_))
             });
-        let on_demand = self.ledger.on_demand(&map, &self.gc, &state, wall_next);
+        let on_demand = self.ledger.on_demand(&map, &state, wall_next);
         self.s.set_on_demand(on_demand);
         let arrows = f.arrows && (state.purse() > i32::from(self.gc.rupee_reserve()) || on_demand.arrow);
         let off: Vec<ActionKind> = [
@@ -719,8 +719,8 @@ fn the_d6_route_is_walked_from_the_d7_triforce_to_the_d6_triforce() {
         [0x79, 0x78, 0x48, 0x28, 0x29, 0x39, 0x2c, 0x1c].into_iter().map(|r| (first(r).keys, first(r).bomb_count)).collect();
     assert_eq!(ledger, [(2, 2), (1, 2), (2, 2), (2, 2), (2, 1), (3, 1), (4, 1), (3, 1)]);
     assert_eq!(w.ledger.cheated.bombs + w.ledger.cheated.keys + w.ledger.cheated.rupees, 0);
-    // Reserves: bombs 2 through 0x28, 1 from 0x29; rupees 2, and 1 from Gohma's room.
-    assert_eq!((first(0x28).bomb_reserve, first(0x29).bomb_reserve, first(0x2c).rupee_reserve, first(0x1c).rupee_reserve), (2, 1, 2, 1));
+    // Reserves: bombs 2 through 0x28, 1 from 0x29; rupees 2, and 0 from Gohma's room (2.0.2.0: ARROW on demand at 0).
+    assert_eq!((first(0x28).bomb_reserve, first(0x29).bomb_reserve, first(0x2c).rupee_reserve, first(0x1c).rupee_reserve), (2, 1, 2, 0));
     // 0x29 (step 268, round 31): its key, on the floor inside the water ring from the first frame, is the target
     // from the W hole and taken by the door row over the ring (the ladder), then the S exit.
     let dark = at(t, uw(0x29), 268);

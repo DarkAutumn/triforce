@@ -21,7 +21,10 @@ bombs is right only
 and a decision with ARROW legal at 0 rupees only in an ``arrow_weapon`` room (Gohma's 6:0x1c, Ganon's 9:0x42) while
 its boss lives ($33/$34, $3E).  Every such decision must also carry the mask's ``on-demand`` rule (MASKS
 ``blocked``), and every decision carrying it must be one of them.  Anything else is a leak: listed (``--show``
-of each kind) and the exit code is 1.  The summary counts the checked decisions by room.
+of each kind) and the exit code is 1.  The summary counts the checked decisions by room, and the units returned
+(``CheatLedger::returned``: granted, never used, taken back on leaving a room; a key granted on need, an on-demand
+bomb or rupee whose press the game dropped): every EDITS write that lowers $658, $66E or $66D after the first
+decision (the ledger's take-back; nothing else writes those counts down).
 """
 import argparse
 import sys
@@ -34,7 +37,8 @@ import yaml
 from triforce import _native
 
 REPO = Path(__file__).resolve().parents[1]
-BOMBS, RUPEES = 0x658, 0x66D
+BOMBS, KEYS, RUPEES = 0x658, 0x66E, 0x66D
+COUNTS = {BOMBS: 'bombs', KEYS: 'keys', RUPEES: 'rupees'}
 OBJ_TYPE = 0x34F
 ROOM_FLAGS_OW = 0x67F
 WEAPON_BOSSES = {0x31, 0x32, 0x3C}
@@ -78,7 +82,8 @@ def name(room: tuple) -> str:
 
 
 def check(path: str, rooms: dict) -> dict:
-    """The replay's checked decisions: counts by (kind, room), and the leaks as (kind, frame, room, why)."""
+    """The replay's checked decisions: counts by (kind, room), the leaks as (kind, frame, room, why), and the units
+    returned by item (module doc)."""
     data = Path(path).read_bytes()
     replay = _native.Replay(data)
     masks, targets = replay.masks(), replay.targets()
@@ -87,7 +92,11 @@ def check(path: str, rooms: dict) -> dict:
     room_frames = [e['frame'] for e in room_events]
     frames = [int(f) for f in replay.decisions()['frame']]
     player = _native.ReplayPlayer(data)
-    counts, leaks = Counter(), []
+    counts, leaks, returned = Counter(), [], Counter()
+    first = frames[0] if frames else 0
+    for frame, addr, prev, value in replay.edits().tolist():
+        if frame >= first and addr in COUNTS and value < prev:
+            returned[COUNTS[addr]] += prev - value
     for frame in frames:
         mask = last_at(masks, frame, mask_frames)
         if mask is None:
@@ -127,7 +136,7 @@ def check(path: str, rooms: dict) -> dict:
                 leaks.append(('ARROW', frame, name(room), "0 rupees but the mask names no on-demand"))
         elif 'ARROW' in demand and not (flags.get('arrow_weapon') and alive & ARROW_BOSSES):
             leaks.append(('ARROW', frame, name(room), "on-demand off an arrow boss"))
-    return {'path': path, 'counts': counts, 'leaks': leaks}
+    return {'path': path, 'counts': counts, 'leaks': leaks, 'returned': returned}
 
 
 def replays(paths: list) -> list:
@@ -148,7 +157,7 @@ def main(argv=None) -> int:
         print('no replay found', file=sys.stderr)
         return 2
     rooms = load_rooms()
-    counts, leaks, failed = Counter(), [], []
+    counts, leaks, failed, returned = Counter(), [], [], Counter()
     with ProcessPoolExecutor(max_workers=max(1, args.parallel)) as pool:
         futures = {pool.submit(check, f, rooms): f for f in files}
         for future, path in futures.items():
@@ -159,7 +168,10 @@ def main(argv=None) -> int:
                 continue
             counts.update(result['counts'])
             leaks.extend((path, *leak) for leak in result['leaks'])
+            returned.update(result['returned'])
     print(f"{len(files)} replays, {len(failed)} unreadable")
+    given_back = ', '.join(f"{item} {returned[item]}" for item in COUNTS.values())
+    print(f"returned (granted, never used, taken back): {given_back}")
     for kind in ('BOMB', 'ARROW'):
         by_room = {room: n for (k, room), n in counts.items() if k == kind}
         total = sum(by_room.values())

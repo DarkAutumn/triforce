@@ -17,7 +17,7 @@ use env::chain::{ChainEnv, ChainStatus, Route};
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use zelda::cheats::CheatItem;
-use zelda::objectives::ObjectiveKind;
+use zelda::objectives::{ObjectiveKind, Role};
 use zelda::{Action, ActionKind, Direction, MapLocation, Nes, Var};
 
 type C = ChainEnv<ZCore, TfzStore>;
@@ -96,9 +96,16 @@ fn bomb_the_wall(c: &mut C, d: Direction, what: &str) {
     assert_eq!(c.context().1.room.bombs, 0, "{what}: nothing outstanding");
 }
 
+/// The bomb walls the objective targets now, by direction (a fixed expectation beside `check`, which compares the
+/// mask with `wall_is_next`, the env's own function).
+fn wall_targets(c: &C) -> Vec<Direction> {
+    let labels = &c.objective().unwrap().labels;
+    labels.iter().filter_map(|(_, role)| if let Role::BombWall { direction, .. } = role { Some(*direction) } else { None }).collect()
+}
+
 /// A wall room the route enters for something else first: no bomb and no BOMB while the objective is the cellar's
 /// stairs (7:0x1a with the red candle still to take) or the N exit (3:0x5b's first pass, crossed for one Darknut's
-/// bombs).
+/// bombs). Fixed: the objective targets no bomb wall there.
 #[test]
 fn no_bomb_while_the_objective_is_elsewhere() {
     let Some(mut nes) = open_core() else { return };
@@ -108,6 +115,7 @@ fn no_bomb_while_the_objective_is_elsewhere() {
         assert!(zelda::cheats::bomb_opens(c0.session().game_map(), room), "{state}: its bomb opens a wall");
         let mut c = c0;
         assert_eq!(c.session().state().full_location(), room);
+        assert!(wall_targets(&c).is_empty(), "{state}: no bomb wall is a target");
         assert!(!wait_and_check(&mut c, 30, state), "{state}: the wall was never the objective");
         assert_eq!(c.cheated()[CheatItem::Bombs], 0);
         nes = c.into_parts().0.into_nes();
@@ -115,12 +123,15 @@ fn no_bomb_while_the_objective_is_elsewhere() {
 }
 
 /// The wall is the objective at once (7:0x1a out of the candle's cellar, E through its bomb wall): BOMB is offered
-/// on demand from the first decision, at the wall only, and laid there it is one cheated bomb.
+/// on demand from the first decision, at the wall only, and laid there it is one cheated bomb. Fixed: the target is
+/// the E bomb wall and BOMB is on demand there.
 #[test]
 fn the_wall_bomb_comes_on_demand_when_the_wall_is_next() {
     let Some(nes) = open_core() else { return };
     let dir = tempfile::tempdir().unwrap();
     let mut c = empty_bag(nes, dir.path(), "d3first_7_1ac_0");
+    assert_eq!(wall_targets(&c), [Direction::E], "the E wall is the target from the cellar");
+    assert!(c.mask_rules().contains(&(ActionKind::Bomb, "on-demand")), "{:?}", c.mask_rules());
     assert!(check(&c, "7:0x1a from the cellar"), "the E wall is the objective on entering");
     wait_and_check(&mut c, 10, "7:0x1a from the cellar");
     bomb_the_wall(&mut c, Direction::E, "7:0x1a from the cellar");

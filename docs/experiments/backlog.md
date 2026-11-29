@@ -646,14 +646,22 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   the clear or carried; no monster drops a key, asm:Drop_ItemTable): that was already the rule, now named and
   tested; a key grant taken back unused is counted (`CheatLedger::returned`) and the d3first walks assert none.
   Arrows: Gohma's and Ganon's rooms are game.yaml `arrow_weapon` (their `requires_rupees` gone); ARROW is offered on
-  demand at a purse at the route's reserve or below while the boss lives (Gohma's step keeps its reserve of 1 for
-  Ganon, so there it is offered at 0 and 1), the rupee written in when it is chosen. The shops keep their top-up (a
-  purchase). 8x4c: `arrows: false` on its step, no `rupee_reserve`, no `requires_rupees`. Round 40's
+  demand at 0 rupees while the boss lives (both steps' `rupee_reserve` 0 after the fable review: Gohma's reserve of
+  1 for Ganon went, Ganon's arrow comes on demand too), the rupee written in when it is chosen. The shops keep their
+  top-up (a purchase). 8x4c: `arrows: false` on its step, no `rupee_reserve`, no `requires_rupees`. Round 40's
   `wall_grant: objective` went with the priming. Backtest: `scripts/on_demand_backtest.py` (to be run on 2.0.2.0's
   training replays). Smoke on econ58 with the 2.0.1.2 team (24 runs from power on, seeds 0-23, `--act model`): 4
   wins; cheated bombs per run 0-8 (mean 3.2), all at route walls or Dodongo/Manhandla; no cheated key or rupee; the
   backtest found 129 decisions with BOMB legal at 0 bombs (1x53 28, 3x4d 31, ox2c 20, 7x1a 8, 7x19 7, 2x0e 10,
   ...), every one at a required wall or a weapon room's living boss, and none with ARROW at 0 rupees.
+  After the fable review (Econ58, Nov 28): `Session::act` writes the unit only where the mask allows the action (a
+  lenient caller's masked BOMB lays nothing) and takes it out again if the action fails; a bomb is the wall's only
+  where the new bomb fell (`bombs::new_bombs`: a weapon bomb laid while the wall's blasts counts against a budget);
+  the loader refuses a step that skips a key room's key while leaving by a locked door (the key wait would never
+  end) and `requires_rupees` on a dungeon room; ARROW on demand at 0 rupees only, both arrow bosses' reserves 0;
+  no BOMB on demand once a Dodongo has swallowed his second bomb (`Dodongo_ObjBombHits` $437: he dies 160 frames
+  later); `CheatLedger::returned` is reported (terminal info and training metrics `returned/<item>`, eval records,
+  the backtest's take-backs from EDITS); a wall room whose budget is spent names `bomb-cap` beside `bomb-targets`.
 
 - **Bombs: a most-used cap beside the floor, for 2.0.2.0** (the owner, Nov 28: "We have a bomb minimum, which is
   fine, but I also want to add a 'use at most x bombs'"). A room step gets a cap on the bombs Link may use there

@@ -1426,6 +1426,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         crate::config::route_mask_rules(
             &mut rules,
             targets.is_some(),
+            items.bomb_cap_spent(&state, reserve, granted),
             arrows.is_some(),
             candle.is_some(),
             doorways,

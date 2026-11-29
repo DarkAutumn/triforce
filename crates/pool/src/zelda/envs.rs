@@ -810,6 +810,7 @@ where
                 bombs_used: t.bombs_used,
                 bomb_stats: t.bomb_stats,
                 cheated: t.cheated,
+                returned: t.returned,
                 boss_stuns: t.boss.stuns,
                 boss_eats: t.boss.eats,
                 clip_stats: t.clip_stats,

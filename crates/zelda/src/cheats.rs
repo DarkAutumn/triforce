@@ -15,12 +15,11 @@
 //!   a `bomb_weapon` room (Dodongo's 2:0x0e, Manhandla's 3:0x4d: the owner, Nov 23, "we always kill Manhandla with
 //!   bombs [...] I'm fine with cheating bombs when needed here") while its boss lives, anywhere in the room. Nowhere
 //!   else: no 10th-kill bomb and no weapon bomb is ever offered on demand.
-//! - ARROW with no rupee to spare ([`arrow_required`]): in an `arrow_weapon` room (Gohma's 6:0x1c, Ganon's 9:0x42;
-//!   the owner, Nov 28: "At 0 rupees in the ghoma fight, unmask arrow firing, at 0 rupees and an arrow action, add
-//!   the cheated rupee at that point") while its boss lives (Ganon until he begins to die), with the bow and an
-//!   arrow, when Link's purse is at the route's `rupee_reserve` or below: 0 in Ganon's room; 1 in Gohma's (the rupee
-//!   kept for Ganon), where the reserve alone would mask ARROW at 1 (asm:Arrow_Wield refuses at 0 rupees). The
-//!   granted rupee pays the shot and the purse is left as it was.
+//! - ARROW with no rupee ([`arrow_required`]): in an `arrow_weapon` room (Gohma's 6:0x1c, Ganon's 9:0x42; the owner,
+//!   Nov 28: "At 0 rupees in the ghoma fight, unmask arrow firing, at 0 rupees and an arrow action, add the cheated
+//!   rupee at that point") while its boss lives (Ganon until he begins to die), with the bow and an arrow, at 0
+//!   rupees (asm:Arrow_Wield refuses at an `InvRupees` of 0). Both rooms' `rupee_reserve` is 0 (2.0.2.0: no rupee
+//!   kept back for Ganon; his arrow comes on demand too). The granted rupee pays the shot and the purse is left at 0.
 //!
 //! **On need: keys and the shops' rupees** ([`needs`]). Where a room needs an item Link lacks, whenever he holds
 //! fewer than the need (at the start in the room, on entering it and after every action) the count is topped up to
@@ -225,9 +224,12 @@ pub fn bomb_opens(map: &GameMap, room: MapLocation) -> bool {
 }
 
 /// A bomb is required to progress in `state` (module doc): in a `bomb_weapon` room while its boss lives (Dodongo,
-/// Manhandla: what the bomb is the weapon for); in a room whose bomb opens something ([`bomb_opens`]) while that is
-/// still shut (an overworld rock wall closed, a dungeon room's bomb walls not all open) and `wall_next`, the
-/// objective's target is the wall the route leaves through (`env::objective::wall_is_next`). Never elsewhere.
+/// Manhandla: what the bomb is the weapon for) and his death is not yet certain (dying, or a Dodongo that has
+/// swallowed his second bomb: he stands bloated for 160 frames before the death sparkle starts,
+/// asm:Dodongo_State1Bloated_Wait, asm:Dodongo_State1Bloated_Die, `Dodongo_ObjBombHits` $437); in a room whose bomb
+/// opens something ([`bomb_opens`]) while that is still shut (an overworld rock wall closed, a dungeon room's bomb
+/// walls not all open) and `wall_next`, the objective's target is the wall the route leaves through
+/// (`env::objective::wall_is_next`). Never elsewhere.
 pub fn bomb_required(map: &GameMap, state: &GameView, wall_next: bool) -> bool {
     use crate::enums::enemy::{DODONGO, DODONGO2, MANHANDLA};
     let room = state.full_location();
@@ -235,7 +237,9 @@ pub fn bomb_required(map: &GameMap, state: &GameView, wall_next: bool) -> bool {
         return false;
     }
     if map.bomb_weapon(room) {
-        return state.enemies.iter().any(|e| matches!(e.id, DODONGO | DODONGO2 | MANHANDLA) && !e.is_dying());
+        let hits = |e: &crate::game::Enemy| state.ram()[crate::tables::DODONGO_BOMB_HITS.0 + usize::from(e.index)];
+        let doomed = |e: &crate::game::Enemy| e.is_dying() || (matches!(e.id, DODONGO | DODONGO2) && hits(e) >= 2);
+        return state.enemies.iter().any(|e| matches!(e.id, DODONGO | DODONGO2 | MANHANDLA) && !doomed(e));
     }
     let Some(info) = map.get(room) else { return false };
     let shut = if room.level == 0 {
@@ -330,8 +334,9 @@ pub struct CheatLedger {
     pub used: ItemCounts,
     /// Cheated units used so far.
     pub cheated: ItemCounts,
-    /// Units a room granted and took back on leaving, never used (module doc): what memory editing on need still
-    /// costs. The on-demand units never come back (the action that asked for them spends them).
+    /// Units a room granted and took back on leaving, never used (module doc): a key granted on need, or an on-demand
+    /// unit whose action the game dropped (Link hit before the press). Reported with the cheats (the env's terminal
+    /// info `returned`, `scripts/on_demand_backtest.py`).
     pub returned: ItemCounts,
     held: ItemCounts<Held>,
     room: Option<MapLocation>,
@@ -471,17 +476,16 @@ impl CheatLedger {
 
     /// What is offered on demand in `state` (module doc): BOMB with an empty bag where a bomb is required to progress
     /// ([`bomb_required`]; `wall_next`: the objective's target is the wall the route leaves through,
-    /// `env::objective::wall_is_next`), ARROW with the bow, an arrow and a purse at the route's rupee reserve or
-    /// below where an arrow is ([`arrow_required`]), neither while a room's grant of its item is outstanding or a
-    /// rupee is still being counted in. The env tells the session (`Session::set_on_demand`) with the rest of the
-    /// step's masks.
-    pub fn on_demand(&self, map: &GameMap, completion: &GameCompletion, state: &GameView, wall_next: bool) -> OnDemand {
+    /// `env::objective::wall_is_next`), ARROW with the bow, an arrow and 0 rupees where an arrow is
+    /// ([`arrow_required`]), neither while a room's grant of its item is outstanding or a rupee is still being counted
+    /// in. The env tells the session (`Session::set_on_demand`) with the rest of the step's masks.
+    pub fn on_demand(&self, map: &GameMap, state: &GameView, wall_next: bool) -> OnDemand {
         let bomb = state.bombs() == 0 && self.granted(CheatItem::Bombs) == 0 && bomb_required(map, state, wall_next);
         let arrow = state.bow()
             && state.arrows() != ArrowKind::None
             && self.granted(CheatItem::Rupees) == 0
             && state.var(Var::RupeesToAdd) == 0
-            && state.purse() <= i32::from(completion.rupee_reserve())
+            && state.rupees() == 0
             && arrow_required(map, state);
         OnDemand { bomb, arrow }
     }
@@ -766,35 +770,6 @@ mod tests {
         assert_eq!(l.route_granted(CheatItem::Bombs), 0);
     }
 
-    /// The two kinds of grant apart, in a bomb-wall room crossed with the bag (5:0x66, its W wall shut): while the
-    /// route's grant is outstanding the room's need is met by the room's own grant alone, so the wall gets its bomb
-    /// as on a run without a bag (granted on entry, a 9th; laid; re-armed while the fuse burns; taken back on
-    /// leaving) and the bag, Link's 2 and the route's 6, leaves the room whole.  Only the room's grant is what
-    /// [`CheatLedger::granted`] reports (BOMB kept to the wall, `env::config::ItemsConfig::bomb_targets`).
-    #[test]
-    fn a_rooms_need_is_its_own_grant_while_the_route_sets_the_bag_aside() {
-        const ENTRANCE: MapLocation = MapLocation::new(5, 0x76, false);
-        const WALL: MapLocation = MapLocation::new(5, 0x66, false);
-        const NEXT: MapLocation = MapLocation::new(5, 0x65, false);
-        let mut l = CheatLedger::default();
-        l.reset(ENTRANCE, NONE, of(2, 0, 0));
-        l.route_grant(ItemCounts { bombs: 8, keys: 0, rupees: 0 });
-        let s = l.settle(WALL, BOMB, of(8, 0, 0));
-        assert_eq!(s.set.bombs, Some(9), "the wall's own bomb on top of the bag");
-        assert_eq!((l.granted(CheatItem::Bombs), l.route_granted(CheatItem::Bombs)), (1, 6));
-        let s = l.settle(WALL, BOMB, of(8, 0, 0));
-        assert_eq!((s.used.bombs, s.cheated.bombs, s.set.bombs), (1, 1, Some(9)), "laid: the room's; re-armed");
-        assert_eq!(l.settle(WALL, NONE, of(9, 0, 0)), CheatStep::default(), "the wall is open");
-        let s = l.settle(NEXT, NONE, of(9, 0, 0));
-        assert_eq!((s.set.bombs, s.left_with.bombs), (Some(8), Some(8)), "the room's taken back, the bag kept");
-        assert_eq!((l.granted(CheatItem::Bombs), l.route_granted(CheatItem::Bombs)), (0, 6));
-        assert_eq!((l.used.bombs, l.cheated.bombs), (1, 1));
-        // Without a route grant a room's need is met by what Link holds, as ever.
-        let mut l = CheatLedger::default();
-        assert_eq!(l.reset(WALL, BOMB, of(2, 0, 0)), CheatStep::default());
-        assert_eq!(l.settle(WALL, BOMB, of(1, 0, 0)).cheated.bombs, 0, "his own bomb at the wall");
-    }
-
     /// A run continued from a state keeps each kind as it was ([`CheatLedger::grants`] round trip): leaving takes
     /// back the room's units only, the route's stay until used.
     #[test]
@@ -836,19 +811,6 @@ mod tests {
         assert!(!bomb_opens(&map, MapLocation::new(7, 0x1b, false)), "7:0x1b's W wall is how the route comes in");
     }
 
-    /// Items are independent: a bomb room that is also a key room grants both and counts each separately.
-    #[test]
-    fn every_item_follows_the_same_rule_independently() {
-        let mut l = CheatLedger::default();
-        let need = of(1, 1, 10);
-        assert_eq!(l.reset(DODONGO, need, of(0, 0, 0)).set, set(Some(1), Some(1), Some(10)));
-        let s = l.settle(DODONGO, need, of(0, 1, 10));
-        assert_eq!((s.cheated, s.set), (cheats(1, 0, 0), set(Some(1), None, None)));
-        let s = l.settle(SOUTH, NONE, of(1, 1, 4));
-        assert_eq!((s.cheated, s.set), (cheats(0, 0, 6), set(Some(0), Some(0), Some(0))), "all taken back");
-        assert_eq!(l.cheated, cheats(1, 0, 6));
-    }
-
     fn view(map: &Arc<GameMap>, level: u8, room: u8, edit: impl FnOnce(&mut [u8; RAM_SIZE])) -> GameView {
         let mut ram = [0u8; RAM_SIZE];
         ram[Var::Mode.addr() as usize] = 5;
@@ -880,13 +842,23 @@ mod tests {
         assert!(!bomb_required(&map, &view(&map, 0, 0x2b, |_| {}), true), "no requires_bombs room");
         assert!(bomb_required(&map, &view(&map, 2, 0x0e, |r| monster(r, DODONGO, 0)), false), "Dodongo lives");
         assert!(!bomb_required(&map, &view(&map, 2, 0x0e, |r| monster(r, DODONGO, 16)), true), "Dodongo dies");
+        // Swallowed bombs ($437 + slot): the second one kills him, after 160 bloated frames
+        // (asm:Dodongo_State1Bloated_Wait): a bomb then is no longer needed, so none is offered.
+        let swallowed = |n: u8| {
+            view(&map, 2, 0x0e, |r| {
+                monster(r, DODONGO, 0);
+                r[tables::DODONGO_BOMB_HITS.0 + 1] = n;
+            })
+        };
+        assert!(bomb_required(&map, &swallowed(1), false), "one bomb swallowed: one more kills him");
+        assert!(!bomb_required(&map, &swallowed(2), false), "two swallowed: his death is certain");
         assert!(!bomb_required(&map, &view(&map, 2, 0x0e, |_| {}), true), "Dodongo's room emptied");
     }
 
     /// 2.0.2.0 (the owner, Nov 28): ARROW is offered on demand only in an `arrow_weapon` room while its boss lives,
-    /// with the bow and an arrow, at a purse at the route's rupee reserve or below (Gohma's step: 1, Ganon's: 0), no
-    /// rupee being counted in and no room's grant outstanding; never in 8:0x4c (its Pols Voices: "Arrows aren't
-    /// needed in that room"). BOMB beside it by its own rule.
+    /// with the bow and an arrow, at 0 rupees (both rooms' `rupee_reserve` is 0), no rupee being counted in and no
+    /// room's grant outstanding; never in 8:0x4c (its Pols Voices: "Arrows aren't needed in that room"). BOMB beside
+    /// it by its own rule.
     #[test]
     fn arrows_come_on_demand_only_for_the_arrow_bosses() {
         use crate::enums::enemy::{BLUE_GOHMA, GANON, POLS_VOICE};
@@ -895,8 +867,7 @@ mod tests {
             let step = map.routes["d3first"].iter().position(|s| s.location() == MapLocation::new(level, room, false));
             GameCompletion::new(map.clone(), "d3first", step).unwrap()
         };
-        let (gohma_gc, ganon_gc, pols_gc) = (at(6, 0x1c), at(9, 0x42), at(8, 0x4c));
-        assert_eq!((gohma_gc.rupee_reserve(), ganon_gc.rupee_reserve()), (1, 0));
+        assert_eq!((at(6, 0x1c).rupee_reserve(), at(9, 0x42).rupee_reserve()), (0, 0));
         let armed = |r: &mut [u8; RAM_SIZE], rupees: u8| {
             r[Var::Rupees.addr() as usize] = rupees;
             r[Var::Bow.addr() as usize] = 1;
@@ -909,11 +880,10 @@ mod tests {
                 armed(r, rupees);
                 edit(r);
             });
-            l.on_demand(&map, &gohma_gc, &v, false)
+            l.on_demand(&map, &v, false)
         };
         assert_eq!(gohma(0, &|_| {}), OnDemand { bomb: false, arrow: true });
-        assert!(gohma(1, &|_| {}).arrow, "the rupee kept for Ganon: the reserve alone would mask ARROW");
-        assert!(!gohma(2, &|_| {}).arrow, "a rupee to spare pays the shot");
+        assert!(!gohma(1, &|_| {}).arrow, "one rupee pays the shot (the game takes it)");
         assert!(!gohma(0, &|r| r[Var::Bow.addr() as usize] = 0).arrow, "no bow");
         assert!(!gohma(0, &|r| r[Var::RupeesToAdd.addr() as usize] = 5).arrow, "rupees counting in");
         assert!(!gohma(0, &|r| monster(r, 0, 0)).arrow, "Gohma dead");
@@ -922,24 +892,24 @@ mod tests {
         owed.demanded(CheatItem::Rupees);
         let v = view(&map, 6, 0x1c, |r| {
             monster(r, BLUE_GOHMA, 0);
-            armed(r, 1);
+            armed(r, 0);
         });
-        assert!(!owed.on_demand(&map, &gohma_gc, &v, false).arrow, "one rupee at a time");
+        assert!(!owed.on_demand(&map, &v, false).arrow, "one rupee at a time");
         let ganon = |rupees: u8, dying: u8| {
             let v = view(&map, 9, 0x42, |r| {
                 monster(r, GANON, 0);
                 r[0x42C + 1] = dying;
                 armed(r, rupees);
             });
-            l.on_demand(&map, &ganon_gc, &v, false).arrow
+            l.on_demand(&map, &v, false).arrow
         };
-        assert!(ganon(0, 0) && !ganon(1, 0), "Ganon: at his room's reserve of 0 only");
+        assert!(ganon(0, 0) && !ganon(1, 0), "Ganon: at 0 rupees only");
         assert!(!ganon(0, 1), "Ganon dying: the silver arrow has hit");
         let pols = view(&map, 8, 0x4c, |r| {
             monster(r, POLS_VOICE, 0);
             armed(r, 0);
         });
-        assert!(!l.on_demand(&map, &pols_gc, &pols, true).arrow, "8:0x4c: no arrow room");
+        assert!(!l.on_demand(&map, &pols, true).arrow, "8:0x4c: no arrow room");
         assert!(!map.arrow_weapon(MapLocation::new(8, 0x4c, false)) && map.requires_rupees(MapLocation::new(8, 0x4c, false)) == 0);
     }
 

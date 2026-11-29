@@ -346,7 +346,7 @@ impl Walk {
             && objective.labels.iter().any(|(_, role)| {
                 matches!(role, zelda::objectives::Role::BombWall { .. } | zelda::objectives::Role::Cave(_))
             });
-        let on_demand = self.ledger.on_demand(&map, &self.gc, &state, wall_next);
+        let on_demand = self.ledger.on_demand(&map, &state, wall_next);
         self.s.set_on_demand(on_demand);
         let arrows = f.arrows && (state.purse() > i32::from(self.gc.rupee_reserve()) || on_demand.arrow);
         let sword = self.gc.step_sword(&state);
@@ -1044,7 +1044,7 @@ fn the_d9_route_is_walked_the_plain_way_from_the_d8_triforce_to_the_end_of_the_g
         .map(|(r, s)| first(uw(r), s).bomb_reserve)
         .collect();
     assert_eq!(reserves, [4, 4, 3, 2, 1, 0, 0, 4, 3, 2, 1, 0]);
-    assert!(t.iter().filter(|k| k.room.level == 9 && k.room != uw(0x42) && k.room != uw(0x32)).all(|k| k.rupee_reserve == 1));
+    assert!(t.iter().filter(|k| k.room.level == 9).all(|k| k.rupee_reserve == 0), "2.0.2.0: no rupee kept for Ganon");
 
     // 0x66 (step 309): with eight pieces the old man ($4B) is there on Link's first frame only; then only the two
     // fires stand, and the N shutter is the way (round 31, phase IX: N into 0x56, not W into 0x65).

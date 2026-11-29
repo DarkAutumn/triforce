@@ -250,7 +250,7 @@ impl Walk {
         let targets = map.requires_bombs(here).then(|| route_bomb_targets(&map, self.s.state(), objective));
         self.s.set_bomb_targets(targets.as_deref());
         let state = self.s.state().clone();
-        let on_demand = self.ledger.on_demand(&map, &self.gc, &state, wall_next(&map, &state, objective));
+        let on_demand = self.ledger.on_demand(&map, &state, wall_next(&map, &state, objective));
         self.s.set_on_demand(on_demand);
     }
 
@@ -631,4 +631,31 @@ fn the_last_pass_of_0x5b_with_8_6_and_4_bombs() {
         assert_eq!((v5b.bombs_in, laid, v5b.bombs_out), (i32::from(bombs), 1, out), "0x5b in with {bombs}");
         assert_eq!(w.s.state().bombs(), at_door, "at Manhandla's door, 0x5b in with {bombs}: {visits:#?}");
     }
+}
+
+/// 2.0.2.0 (`bomb_rules: {bomb_budgets}`): a room's budget counts the weapon bombs of one visit. In 1:0x35 (cap 1, no
+/// bomb wall, `$50` at 0: no 10th kill) a bomb that falls is a weapon bomb, spending the cap; out to 1:0x45 and back
+/// in from S the count starts afresh.
+#[test]
+fn a_bomb_budget_counts_each_visit_afresh() {
+    let calm = [(Var::Bombs, 5), (Var::HelpDropCount, 0), (Var::KillStreak, 0)];
+    let Some(mut w) = Walk::start_with("d3first_1_35s_0", uw(1, 0x35), "S", true, &calm) else { return };
+    let spent = |w: &Walk, state: &GameView| w.gc.bomb_budget(state).map(|(b, n)| (b.cap, n));
+    let a = w.s.state().clone();
+    w.gc.objectives(None, &a);
+    assert_eq!(spent(&w, &a), Some((1, 0)), "in with 5");
+    w.s.apply_ram(&[(Var::Bombs, 4)]);
+    let b = w.s.state().clone();
+    w.gc.objectives(Some(&a), &b);
+    assert_eq!(spent(&w, &b), Some((1, 1)), "a weapon bomb: the cap spent");
+    let mut rng = ChaCha8Rng::seed_from_u64(0);
+    w.s.load(&load_named_state("d3first_1_45w_0"), &LoadOptions::default(), &mut rng).unwrap();
+    let c = w.s.state().clone();
+    w.gc.objectives(Some(&b), &c);
+    assert_eq!(c.full_location(), uw(1, 0x45));
+    w.s.load(&load_named_state("d3first_1_35s_0"), &LoadOptions::default(), &mut rng).unwrap();
+    w.s.apply_ram(&[(Var::Bombs, 4), (Var::HelpDropCount, 0), (Var::KillStreak, 0)]);
+    let d = w.s.state().clone();
+    w.gc.objectives(Some(&c), &d);
+    assert_eq!(spent(&w, &d), Some((1, 0)), "back in from S: a new visit, the cap whole");
 }

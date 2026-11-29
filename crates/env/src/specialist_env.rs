@@ -9,7 +9,8 @@
 //! `health`, `max_health`, `steps`, `total_frames`, `specialist`, `route`; the terminal step adds
 //! [`TerminalInfo`] (`ending`, `outcome`, `start_state`, `start_health`, `hearts`, `linger`, `linger_room`,
 //! `blocks`, `bombs` (`used`: bombs placed), `cheated` (`bombs`, `keys`, `rupees`: cheated items used,
-//! `zelda::cheats`), `boss` (`stuns`, `eats`: Dodongo stunned by a bomb's smoke or swallowing a bomb,
+//! `zelda::cheats`), `returned` (the same items granted and taken back unused, `CheatLedger::returned`), `boss`
+//! (`stuns`, `eats`: Dodongo stunned by a bomb's smoke or swallowing a bomb,
 //! [`BossTransitions`]), `clips` (`done`, `aborted`, `done_<dir>`: grid-point skips, `zelda::clips`), `target` and
 //! `entry` (the route step's exit and entry, `-` off the route), `bootstrap_truncation`, `curriculum`, plus
 //! `episode_steps`, `episode_frames`, `hits` (the episode's steps that lost health, as a room visit's `hits`),
@@ -78,6 +79,8 @@ pub struct TerminalInfo {
     /// What the bombs did, the 10th kills and the bomb pickups ([`BombStats`]).
     pub bomb_stats: BombStats,
     pub cheated: ItemCounts,
+    /// Units granted and taken back unused (`zelda::cheats::CheatLedger::returned`).
+    pub returned: ItemCounts,
     /// Dodongo stuns and swallowed bombs ([`BossTransitions`]).
     pub boss: BossTransitions,
     /// Grid-point skips completed and aborted (`zelda::clips`).
@@ -253,6 +256,7 @@ impl StepInfo {
             o.insert("blocks".into(), json!(t.blocks));
             o.insert("bombs".into(), bombs_json(t.bombs_used, &t.bomb_stats));
             o.insert("cheated".into(), cheated_json(&t.cheated));
+            o.insert("returned".into(), cheated_json(&t.returned));
             o.insert("boss".into(), json!({"stuns": t.boss.stuns, "eats": t.boss.eats}));
             o.insert("clips".into(), clips_json(&t.clip_stats));
             o.insert("target".into(), json!(t.target));
@@ -1024,6 +1028,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         crate::config::route_mask_rules(
             &mut rules,
             targets.is_some(),
+            items.bomb_cap_spent(&state, reserve, granted),
             arrows.is_some(),
             candle.is_some(),
             doorways,
@@ -1351,6 +1356,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 bombs_used: self.cheats.used.bombs,
                 bomb_stats: self.bomb_stats,
                 cheated: self.cheats.cheated,
+                returned: self.cheats.returned,
                 boss: self.boss,
                 clip_stats: self.clip_stats,
                 target: self.episode_target.clone(),

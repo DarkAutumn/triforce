@@ -1726,9 +1726,15 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
                 weapon
             },
             arrow_weapon: flag(entry, "arrow_weapon", &what)?,
-            requires_rupees: get(entry, "requires_rupees")
-                .map(|v| as_u8(v, &format!("{loc} requires_rupees")))
-                .transpose()?,
+            requires_rupees: {
+                let rupees =
+                    get(entry, "requires_rupees").map(|v| as_u8(v, &format!("{loc} requires_rupees"))).transpose()?;
+                // A purchase is an overworld shop's; a dungeon's rupees are the arrows' (on demand at 0, cheats.rs).
+                if rupees.is_some() && loc.level != 0 {
+                    return err(format!("{what}: requires_rupees is an overworld room's (a shop the route buys from)"));
+                }
+                rupees
+            },
             bomb_secret: tile(get(entry, "bomb_secret"), &format!("{what}: bomb_secret"))?,
             treasure_tile: tile(get(entry, "treasure_tile"), &format!("{what}: treasure_tile"))?,
             push_block: match get(entry, "push_block") {
@@ -1934,6 +1940,18 @@ impl GameMap {
             }
             if let Some(clear) = step.clear {
                 check_clear(&at, step, room, clear)?;
+            }
+            // The key need waits while the room's key can still come (cheats.rs `room_key_pending`): a step that leaves
+            // a key room by a locked door while skipping its key would wait for ever at 0 keys.
+            if room.treasure.as_deref() == Some("key")
+                && matches!(step.treasure, TreasureRule::Skip | TreasureRule::Refuse)
+                && room.exits.get(&step.exit).is_some_and(|e| e.locked)
+            {
+                return err(format!(
+                    "{at}: treasure {:?} skips the room's key while leaving by the locked door {} (the key need would \
+                     wait for it for ever)",
+                    step.treasure, step.exit
+                ));
             }
             // A maze room is left by its free edge or by its sequence (`exit: maze`); its other edges only loop back.
             let maze = room.maze;
@@ -2668,6 +2686,23 @@ mod tests {
         let over = GAME_YAML.replacen("  requires_bombs: true", "  requires_rupees: 300\n  requires_bombs: true", 1);
         let e = GameMap::from_yaml(&over, ROUTES_YAML).unwrap_err().0;
         assert!(e.contains("requires_rupees"), "{e}");
+        // 2.0.2.0: a dungeon's rupees are the arrows', on demand (`cheats::arrow_required`): no top-up there.
+        let dungeon = GAME_YAML.replacen("  bomb_weapon: true", "  requires_rupees: 5\n  bomb_weapon: true", 1);
+        assert_ne!(dungeon, GAME_YAML);
+        let e = GameMap::from_yaml(&dungeon, ROUTES_YAML).unwrap_err().0;
+        assert!(e.contains("requires_rupees is an overworld room's"), "{e}");
+    }
+
+    /// 2.0.2.0 (the fable review): the key need waits while the room's own key can still come, so a step that skips
+    /// a key room's key while leaving by a locked door would wait for ever at 0 keys: the loader refuses it (1:0x33,
+    /// its key on a Stalfos, its N door locked).
+    #[test]
+    fn a_step_never_skips_the_key_it_would_wait_for() {
+        let step = "{level: 1, room: '0x33', specialist: stalfos-keese-gel, entry: S, exit: N, clear: false}";
+        assert!(ROUTES_YAML.contains(step));
+        let skipped = ROUTES_YAML.replace(step, &step.replace("clear: false", "treasure: skip, clear: false"));
+        let e = GameMap::from_yaml(GAME_YAML, &skipped).unwrap_err().0;
+        assert!(e.contains("skips the room's key while leaving by the locked door N"), "{e}");
     }
 
     /// d2first: game start, D2 (its triforce), the 0x2c heart cave (a `heart` waypoint after D2, before D1), the
@@ -3758,7 +3793,7 @@ mod tests {
             .filter(|(_, s)| s.bomb_reserve.is_some() || s.rupee_reserve.is_some())
             .map(|(i, s)| (base + i, s.bomb_reserve, s.rupee_reserve))
             .collect();
-        assert_eq!(reserves, [(244, Some(2), None), (268, Some(1), None), (275, None, Some(1))]);
+        assert_eq!(reserves, [(244, Some(2), None), (268, Some(1), None), (275, None, Some(0))]);
         let drops: Vec<usize> = (0..steps.len()).filter(|&i| steps[i].drops_first).collect();
         assert_eq!((drops, at(262)), (vec![262], (loc(6, 0x78), "E", "N")), "the ringleader room only");
         assert_eq!((at(268), steps[268].treasure), ((loc(6, 0x29), "W", "S"), TreasureRule::Take), "0x29's key");
@@ -3983,7 +4018,7 @@ mod tests {
             reserves,
             [
                 (293, Some(5), None),
-                (308, Some(4), Some(1)),
+                (308, Some(4), Some(0)),
                 (311, Some(3), None),
                 (317, Some(2), None),
                 (318, Some(1), None),
