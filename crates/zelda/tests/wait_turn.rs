@@ -37,7 +37,9 @@ fn at(s: &S) -> (i32, i32) {
 fn wait_with_a_direction_turns_link_and_holds_nothing() {
     let Some(mut s) = session("d3first_0_1fw_0") else { return };
     act(&mut s, "MOVE E 16");
-    act(&mut s, "MOVE E 16");
+    while s.state().var(Var::LinkGridOffset) != 0 {
+        s.press(direction_buttons(Direction::E), 1); // on to the grid point (test setup)
+    }
     assert_eq!((s.state().link.direction, s.state().var(Var::LinkGridOffset)), (Direction::E, 0), "on a grid point");
     let start = s.snapshot();
     let start_at = at(&s);
@@ -84,7 +86,8 @@ fn an_off_grid_press_across_the_line_is_offered_only_where_the_grid_point_lets_i
         s.apply_ram(&[]);
         let room = s.snapshot();
         let level = s.state().level();
-        let (ys, xs) = if level == 0 { (0x45..=0xCD, 0x08..=0xE8) } else { (0x65..=0xB5, 0x28..=0xC8) };
+        // Inside the screen edges (a press there scrolls) and the dungeon room's bounds.
+        let (ys, xs) = if level == 0 { (0x45..=0xC5, 0x10..=0xE0) } else { (0x65..=0xB5, 0x28..=0xC8) };
         for y in ys.step_by(8) {
             for x in xs.clone().step_by(8) {
                 s.restore(&room);

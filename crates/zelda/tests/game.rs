@@ -514,7 +514,7 @@ fn real_shield_blocks(s: &mut S) {
     );
     assert_eq!(c.blocks(), 1, "a block can coincide with a heart pickup");
 
-    for duration in [4, 32] {
+    for duration in [4, 16] {
         place_shield_projectile(s, &[10, 11]);
         let start = s.frame();
         let c = act(s, &format!("WAIT {duration}"));

@@ -758,7 +758,7 @@ impl GameView {
             table(&self.ram, tables::OBJ_POS_X, PUSH_BLOCK_SLOT) as i32,
             table(&self.ram, tables::OBJ_POS_Y, PUSH_BLOCK_SLOT) as i32,
         );
-        let (x, y) = (self.link.position.x, self.link.position.y);
+        let (x, y, _) = self.press_spot(direction);
         let aligned = match direction {
             Direction::N | Direction::S => x == bx,
             _ => y + 3 == by,
@@ -788,7 +788,7 @@ impl GameView {
         let statue = [(c, r), (c + 1, r), (c, r + 1), (c + 1, r + 1)];
         let tiles = self.current_tiles();
         let armos = |&(x, y): &Tile| (0xC0..=0xC3).contains(&tiles[(x * crate::room::ROWS + y) as usize]);
-        let (x, y) = (self.link.position.x, self.link.position.y);
+        let (x, y, on_grid) = self.press_spot(direction);
         // The game makes the Armos in the highest free slot ($0B down to $01, asm:Obj_FindEmptyMonsterSlot), and only
         // when there is one and its `ObjUninitialized` ($492) is nonzero (a slot freed by zeroing only its type stays
         // initialized). It then looks from $0B down, the free slot skipped, for a slot at the square's X and Y: an
@@ -813,7 +813,7 @@ impl GameView {
         });
         statue.iter().all(armos)
             && spawns
-            && self.var(Var::LinkGridOffset) == 0
+            && on_grid
             && Room::hotspot_tiles(x, y, direction).iter().any(|t| statue.contains(t))
     }
 
@@ -843,10 +843,20 @@ impl GameView {
         };
         let tiles = self.current_tiles();
         let stone = [(c, r), (c + 1, r), (c, r + 1), (c + 1, r + 1)];
+        let (x, y, on_grid) = self.press_spot(direction);
         stone.iter().all(|&(x, y)| is_gravestone_tile(tiles[(x * crate::room::ROWS + y) as usize]))
-            && self.var(Var::LinkGridOffset) == 0
-            && self.link.position.tile() == (c, r + 2)
-            && self.link.position.x == c * 8
+            && on_grid
+            && Position::new(x, y).tile() == (c, r + 2)
+            && x == c * 8
+    }
+
+    /// Where a press in `direction` is judged: the grid point it carries Link to off the grid
+    /// ([`GameView::press_point`]), else where he stands; and whether that is a grid point.
+    fn press_spot(&self, direction: Direction) -> (i32, i32, bool) {
+        match self.press_point(direction) {
+            Some((x, y)) => (x, y, true),
+            None => (self.link.position.x, self.link.position.y, self.var(Var::LinkGridOffset) == 0),
+        }
     }
 
     /// On the overworld on a grid point, a press in `direction` touches an Armos (`$C0`-`$C3`) or gravestone
@@ -948,6 +958,33 @@ impl GameView {
         self.can_link_move_at(px, py, self.byte(Var::LinkDirection), off_grid, direction)
     }
 
+    /// Off the grid, outside a doorway, with no ladder out and not just out of a cave, the grid point a press in
+    /// `direction` across Link's line carries him to before the game takes it there as a press on the grid
+    /// (asm:Link_ModifyDirOnGridLine, [`GameView::can_link_move`]); None for any other press (on the grid, along his
+    /// line). Where a MOVE's special pushes (a push block, the secret Armos and gravestone) are judged from.
+    pub fn press_point(&self, direction: Direction) -> Option<(i32, i32)> {
+        if self.var(Var::LinkGridOffset) == 0
+            || self.just_exited_cave
+            || self.byte(Var::DoorwayDir) != 0
+            || self.byte(Var::LadderSlot) != 0
+        {
+            return None;
+        }
+        let f = Direction::from_value(self.byte(Var::LinkDirection))?;
+        if direction == f || direction == f.opposite() {
+            return None;
+        }
+        Some(grid_point_toward(self.link.position.x, self.link.position.y, self.carried_way(f)))
+    }
+
+    /// The way a press across his line moves Link off the grid, facing `f` (asm:Link_ModifyDirOnGridLine cases 4-6):
+    /// back while the offset is under 4 and he is still walking away from the grid point he left, else on.
+    fn carried_way(&self, f: Direction) -> Direction {
+        let offset = self.byte(Var::LinkGridOffset) as i8;
+        let away = if f.value() & 0x0A != 0 { offset < 0 } else { offset > 0 };
+        if self.peek(LINK_GO_STRAIGHT) == 0 && offset.unsigned_abs() < 4 && away { f.opposite() } else { f }
+    }
+
     /// [`GameView::can_link_move`] for Link at (`px`, `py`) facing `facing` (game direction bits), off the grid or
     /// on a grid point; everything else (the room, the doorway, the ladder) as the RAM holds it.
     fn can_link_move_at(&self, px: i32, py: i32, facing: u8, off_grid: bool, direction: Direction) -> bool {
@@ -986,13 +1023,7 @@ impl GameView {
             // walks Link back N to a grid point W of which is a wall).
             let Some(f) = Direction::from_value(facing) else { return true };
             let along = direction == f || direction == f.opposite();
-            let moving = if along {
-                direction
-            } else {
-                let offset = self.byte(Var::LinkGridOffset) as i8;
-                let away = if f.value() & 0x0A != 0 { offset < 0 } else { offset > 0 };
-                if self.peek(LINK_GO_STRAIGHT) == 0 && offset.unsigned_abs() < 4 && away { f.opposite() } else { f }
-            };
+            let moving = if along { direction } else { self.carried_way(f) };
             let ladder_out = self.byte(Var::LadderSlot) != 0;
             if underworld_room && doorway_dir == 0 && !ladder_out && at_dungeon_bound(px, py, moving) {
                 return along && self.can_pass_doorway(px, py, direction);
@@ -1594,11 +1625,12 @@ fn leaves_ow_screen(px: i32, py: i32, direction: Direction) -> bool {
 }
 
 /// The grid point Link walking `moving` from (`px`, `py`) reaches next (the one he stands on if he is on it): X a
-/// multiple of 8, Y a multiple of 8 plus 5 (asm:Link_ScreenEdgeBounds' coordinates are grid points).
+/// multiple of 8, Y a multiple of 8 plus 5 (asm:Link_ScreenEdgeBounds' coordinates are grid points). X is Link's 8-bit
+/// coordinate: E from past `$F8` the next one is `$00` (a screen wrap, mechanics.md "After the wrap").
 fn grid_point_toward(px: i32, py: i32, moving: Direction) -> (i32, i32) {
     let snap = |v: i32, base: i32, up: bool| base + (v - base + if up { 7 } else { 0 }).div_euclid(8) * 8;
     match moving {
-        Direction::W | Direction::E => (snap(px, 0, moving == Direction::E), py),
+        Direction::W | Direction::E => (snap(px, 0, moving == Direction::E).rem_euclid(0x100), py),
         _ => (px, snap(py, 5, moving == Direction::S)),
     }
 }

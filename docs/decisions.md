@@ -4266,8 +4266,10 @@ The lead's draft (`~/zelda/2.0.2.0-discussion.md`, sections 0-7) with the owner'
   it's optimal for play here. [...] Probably doesn't help a ton for hearts, might help for time." Rooms: Blue Lagoon 1
   and 2, the Olive Garden, 5x64, Second Factor. It goes in only if it measures better (time at equal games).
 - **In, the off-grid press** (decided earlier), with a check for unintended consequences ("probably would manifest as
-  stuck rooms or similar").
-- **In, WAIT with a direction, the lengths shifted down** (0, 4, 8, 16).
+  stuck rooms or similar"). Built (Act58, action schema 4; backlog "Off the grid", with the census: no decision left
+  without a real MOVE).
+- **In, WAIT with a direction, the lengths shifted down** (0, 4, 8, 16). Built (Act58, action schema 4; backlog
+  "WAIT with a direction").
 - **Knockback: today's mask stays.** The owner's reading ("masking all but move in the direction of where we are
   shoved, and attack") is what 2.0.1.x already does (Noops52). The lead adds idea (a), where the shove lands and the
   frames it has left, as an input under the observation rule below (a player sees the shove).

@@ -151,7 +151,10 @@ fn next_action(s: &S, objective: &Objective, nudge: u32) -> Action {
     let targets: Vec<Target> = objective.targets.iter().copied().collect();
     let room = state.room();
     let wavefront = room.wavefront(&targets, &[], &[], objective.clips);
-    let here = state.link.tile();
+    // Off the grid the game takes a press across Link's line on the grid point it carries him to (2.0.2.0,
+    // `GameView::press_point`): the walk plans from that point's tile.
+    let across = if matches!(state.link.direction, Direction::W | Direction::E) { Direction::N } else { Direction::E };
+    let here = state.press_point(across).map_or(state.link.tile(), |(x, y)| zelda::enums::Position::new(x, y).tile());
     // MOVE 4 (about 6 pixels) when the next grid point that way is that near, else 8 (about 12), so the walk keeps
     // near the tiles.
     let (x, y) = (state.link.position.x, state.link.position.y);

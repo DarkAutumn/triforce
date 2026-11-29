@@ -132,7 +132,7 @@ class DemoRecorder:
         legal under it (ValueError).  ``repeat`` writes the row that many times: a rare decision (a swing among
         hundreds of steps) weighs that much more in the cloning loss.  ``any_duration`` clones the row's kind and
         direction only (:data:`ANY_DURATION`)."""
-        indices = action_indices(action, facing_of(obs))
+        indices = action_indices(action, facing_of(obs) if action.split()[0] == 'WAIT' else None)
         if not legal(obs[MASK_KEY], indices):
             raise ValueError(f"{action} is masked")
         if any_duration:

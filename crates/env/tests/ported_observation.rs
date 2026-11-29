@@ -435,14 +435,17 @@ fn velocity_is_position_delta() {
         }
     }
 
+    // Schema 4: the plain WAIT is reported as the WAIT toward Link's facing (one direction column), and WAIT 16 is
+    // WAIT's fourth length (its duration column is named by MOVE's: `duration_32`).
     let hist = &obs.history;
     assert!(
         hist[h("kind_WAIT")] == 1.0
-            && hist[h("duration_16")] == 1.0
+            && hist[h("duration_32")] == 1.0
             && hist[h("has_last_action")] == 1.0
     );
+    let facing = s.state().link.direction.name();
     for d in ["N", "S", "W", "E", "NW", "NE", "SW", "SE"] {
-        assert_eq!(hist[h(&format!("dir_{d}"))], 0.0);
+        assert_eq!(hist[h(&format!("dir_{d}"))], f32::from(u8::from(d == facing)), "dir_{d}");
     }
     assert!(approx(
         hist[h("frames")],

@@ -126,8 +126,9 @@ facing; FableNoops, Nov 28: MOVE E/W there moved nothing). Held on, that press t
 him to and is tested there like any press on the grid (asm:Walker_CheckTileCollision), so since 2.0.2.0 it is offered
 only where its direction is open from that grid point (`GameView::can_link_move_at` from the point; outside a doorway
 and with no ladder out; Inspect817, Nov 28: MOVE W was offered 3 pixels off the grid where the game walks Link back N
-to a grid point with a wall W of it). WAIT (action schema 4) is offered toward Link's facing always (a plain WAIT:
-nothing pressed) and toward each other cardinal where one frame of it is a turn the game takes
+to a grid point with a wall W of it), and the pushes the mask adds (a push block, the secret Armos and gravestone) are
+judged from that grid point too (`GameView::press_point`). WAIT (action schema 4) is offered toward Link's facing
+always (a plain WAIT: nothing pressed) and toward each other cardinal where one frame of it is a turn the game takes
 (`actions::wait_turns`: `attack::step` accepts the frame, so not dropped by asm:Link_FilterInput, not in a Like-Like's
 hold, and neither leaving the room, entering a doorway nor opening a door; and no overworld Armos or gravestone square
 ahead, `GameView::presses_statue`, which one frame wakes or opens, asm:Spawn_CheckTouchedArmosOrGravestone). The

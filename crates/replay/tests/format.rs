@@ -315,11 +315,17 @@ fn a_recording_reads_back_every_stream() {
     let f = decisions[3].foresight.expect("frame 24 is foreseen");
     assert_eq!((f.outcome, f.trials, f.frames, f.vetoed().collect::<Vec<_>>()), (2, 3, 64, vec![24, 7]));
     assert!(decisions[6].low);
-    // Read for people: a kind with only the heads it has (WAIT and RECORDER have no direction; only MOVE and WAIT
-    // a duration), the legal actions most likely first, a vetoed joint action by name.
+    // Read for people: a kind with only the heads it has (RECORDER has no direction; only MOVE and WAIT a duration,
+    // WAIT's from its own lengths), the legal actions most likely first, a vetoed joint action by name.
     let names = replay::Names::of(&meta);
     let labels = [(0, 3, 2), (1, 0, 1), (2, 1, 0), (8, 0, 0)].map(|(k, d, u)| names.action_text(k, d, u));
-    assert_eq!(labels, ["MOVE E 16", "WAIT 8", "SWORD S", "RECORDER"]);
+    assert_eq!(labels, ["MOVE E 16", "WAIT N 4", "SWORD S", "RECORDER"]);
+    // A replay of action schema 3 (no `wait_durations`, WAIT undirected) reads as it was recorded.
+    let mut old = meta.clone();
+    let actions = old.get_mut("actions").and_then(|a| a.as_object_mut()).expect("META actions");
+    actions.remove("wait_durations");
+    actions["directional"][1] = serde_json::Value::Bool(false);
+    assert_eq!(replay::Names::of(&old).action_text(1, 0, 1), "WAIT 8");
     let choices = names.choices(d);
     assert_eq!(choices.iter().map(|c| c.joint as u16).collect::<std::collections::BTreeSet<_>>(), legal.iter().copied().collect());
     assert!(choices.windows(2).all(|w| w[0].p >= w[1].p) && choices.iter().all(|c| c.danger.is_some()));

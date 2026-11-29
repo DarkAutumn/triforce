@@ -300,12 +300,22 @@ fn every_legal_attack_starts_its_weapon(name: &str) {
                     ActionKind::Boomerang => s.nes_mut().peek(0xBB) != 0 || c.frames > 3,
                     _ => c.frames > 3,
                 };
-                // A hit during the step (Manhandla's room) may knock Link out of his attack: not the mask's fault.
-                if c.health_lost > 0.0 {
+                // A hit during the step (Manhandla's room) may knock Link out of his attack, and a Bubble's touch
+                // takes his sword before it swings (asm:Link_HarmByObjType): not the mask's fault.
+                if c.health_lost > 0.0 || c.bubble_touched() {
                     s.restore(&snap);
                     continue;
                 }
-                assert!(started, "{name} step {step}: {a:?} did nothing ({} frames)", c.frames);
+                assert!(
+                    started,
+                    "{name} step {step}: {a:?} did nothing ({} frames, {:?}, bubble {}), from {:?} offset {} status {:#x}",
+                    c.frames,
+                    c.interrupt,
+                    c.bubble_touched(),
+                    c.previous.link,
+                    c.previous.var(zelda::Var::LinkGridOffset),
+                    c.previous.peek(0xAC)
+                );
                 if kind != ActionKind::Boomerang {
                     assert_eq!(s.nes_mut().peek(0x98), d.value(), "{name} step {step}: {a:?} left Link facing elsewhere");
                     turned += (facing != d.value()) as u32;

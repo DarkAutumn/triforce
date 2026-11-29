@@ -98,6 +98,15 @@ FABLENOOPS_CHANGES = json.loads(
 # vire `4_30e_1` step 32 (a MOVE W 4 cut after 1 frame, now 4).
 INSPECT817_CHANGES = json.loads(
     (Path(__file__).parent / 'fixtures' / 'obs_schema5_inspect817.json').read_text(encoding='utf-8'))
+# Action schema 4 (Act58, Nov 28, 2.0.2.0; docs/architecture.md beside the action mask): WAIT takes a direction
+# (the mask's WAIT direction row, unused before, offers the facing and every cardinal one frame of which turns Link)
+# and the lengths 0, 4, 8, 16; off the grid a MOVE across Link's line is offered only where it is open from the grid
+# point the game carries him to. Compared step by step with r41-int at d185e234 (same seeds, the test's own
+# procedure, every key's digest and the mask at every step), every one of the 592 recorded traces first differs at
+# its reset, in the mask alone and only by WAIT directions gained; the seeded draws then follow the wider mask. Their
+# hashes on this code, recorded once on branch `act58`.
+ACT58_CHANGES = json.loads(
+    (Path(__file__).parent / 'fixtures' / 'obs_schema5_act58.json').read_text(encoding='utf-8'))
 # The traces both sides of the generation's merges changed, with their hashes on the merged code.
 # - Main's weapon rooms (2.0.0.15) and this branch's closing-frame cut-over: boss-manhandla `3_4dw_2`, which runs out
 #   of bombs within its 50 steps (each side's own hash for it is in `WEAPON_ROOM_CHANGES` and `ROUND40_CHANGES`; the
@@ -368,7 +377,7 @@ def test_schema5_columns_are_unchanged(name):
                | ROUND40_CHANGES.get(name, {}) | ROUND40_TARGETS_CHANGES.get(name, {})
                | ROUND40_MERGE_CHANGES.get(name, {}) | ROOMS49_BAND_CHANGES.get(name, {})
                | WIZZ50_HOLD_CHANGES.get(name, {}) | NOOPS52_CHANGES.get(name, {})
-               | FABLENOOPS_CHANGES.get(name, {}) | INSPECT817_CHANGES.get(name, {}))
+               | FABLENOOPS_CHANGES.get(name, {}) | INSPECT817_CHANGES.get(name, {}) | ACT58_CHANGES.get(name, {}))
     kept = {state: digest for state, digest in recorded.items() if state not in ROUTE31_DELETED}
     assert family_hashes(name, recorded) == kept | changed
 
