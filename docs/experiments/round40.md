@@ -6747,3 +6747,123 @@ against 25 and 14), Wizzrobe's 6x3a does not move. **Arm 10 is out** (the D7 leg
 its other scopes were not run. **Arm 11 (`gen1-one/ppo-d67-a9-dighold`)**: arm 10 with Digdogger held at 1.0, the
 one change (job #2869).
 
+### 7d. Aquamentus: Link wanders after the kill in 1x35 (Aqua57, branch `aquamentus`, Nov 28)
+
+anthropic/claude-opus-5-5 (Aqua57). The owner's ask (Nov 28): find why Link runs around 1x35 after Aquamentus dies,
+check rewards and inputs, and if it is learned, try a narrow spot fix as 2.0.1.3 that keeps the other fights. The
+investigation and the arms are the agent's; the spot-fix idea is the owner's.
+
+**The cause: a collapsed teacher, not a bug.** Replayed through the env from the replay's machine states (c1-768's
+distributions reproduce the recorded ones exactly), seed 62's visit is correct in every input:
+- The objective turns TREASURE on the kill.
+- The target block points at the container (0xC0, 0x90): S 3 tiles, then E 1 tile.
+- The container is an entity token (type 154, `is_treasure`).
+- The mask offers MOVE all four ways.
+- The rewards are right: MOVE E from (176, 138) takes it at once (+1.0 `reward-gained-heart-container`, PBRS +0.05 a
+  tile), and leaving E pays the success.
+
+The network turns away on the last tile: P(MOVE toward the target) within 3 tiles of the container is 0.19-0.23
+for c1-768, 2.0.1.2 and the teacher `gen1-boss-aquamentus/s1r` (seeds 62, 382, 713). It is 0.57-0.89 for that
+teacher's own earlier checkpoints (it 540, 585, 675) and for `s1`.
+
+The teacher collapsed at iteration 678 of 733. approx_kl reached 0.217 there, with a rollback. By iterations 681-733:
+- 1x35's success had fallen from 0.86-0.95 to 0.0-0.4.
+- 30-85% of its episodes ended at max-steps.
+- The tail after the kill had grown from about 20 to about 200 steps.
+- Entropy had risen from 0.9 to 1.6.
+- The rollback fired on most iterations, so it never recovered.
+
+7x2a held (0.90-0.99). Its ckpt.pt (it 733) is the teacher stage 2 copied and the PPO rounds held. The judge scored
+only success, and the chains have no room limit, so Link still takes the container eventually.
+
+Kill to the container in 1x35, median (visits of 10 s or more):
+- 2.0.0.15: 0.4 s (0 of 295)
+- the s1r teacher: 11.2 s (161 of 298)
+- 2.0.1.0: 10.0 s (496 of 985)
+- 2.0.1.2: 10.5 s (513 of 986)
+- 7x2a, every model: 0.5 s
+
+**Every teacher scanned** (the 30-iteration window that ends at the shipped iteration against the best after the
+first 30%, success and the post-kill tail by room): a second shipped teacher collapsed the same way.
+- `gen1-ganon/s1r`: 9x42 at iterations 722-733. Success fell from 0.90 to 0.0-0.3, the tail grew from about 1 to
+  200-500 steps, and entropy rose from 0.9 to 2.0, with no KL warning. it000720 is healthy.
+- 9x42 visits on d9 1k: 2.0.1.0 p90 59.7 s, max 366 s, 14 stuck; 2.0.1.2 (Ganon freed in arm 9) p90 26.7 s, 0 stuck.
+- The rest: rooms' trap-room 4x11 dipped and recovered before its shipped iteration, and play is unaffected. The
+  overworld's one KL spike (72.7 at it 306) was rolled back, with success unchanged. Nothing else.
+
+Teachers were chosen by success alone. A per-room success and tail check over the last iterations before shipping
+would have caught both collapses.
+
+**The replacement teacher** (300 runs, d1 and d7, on 2.0.1.2 with only the aquamentus slot changed):
+
+| teacher | 1x35 kill | kill → container, med / max | 1x35 hearts lost | 7x2a deaths of 259 | 7x2a hearts lost | D7 |
+|---|---:|---|---:|---:|---:|---:|
+| s1r final (collapsed) | 5.5 s | 10.3 / 272 s | 0.44 | 8 | 0.50 | 83.7% |
+| s1r it675 | 4.8 s | 0.8 / 1.7 s | 0.33 | 11 | 0.58 | 82.7% |
+| s1r it630 | 4.9 s | 0.7 / 1.4 s | 0.41 | 9 | 0.69 | 83.3% |
+| s1r it585 | 4.8 s | 0.8 / 1.9 s | 0.32 | 14 | 0.93 | 81.7% |
+| s1 final | 6.1 s | 0.8 / 4.5 s | 0.80 | 21 | 1.10 | 77.7% |
+
+it675 was chosen.
+
+**Arm a1 (`gen1-one/ppo-aqua-a9-lr3`)**, the recipe:
+- PPO from 2.0.1.2 on boss-aquamentus@d3first alone (1x35 and 7x2a).
+- Its teacher is it675, held at 1.0. Every other key is rehearsed ×3 from cache2.
+- Critic 0.05, no curriculum, 100 iterations, 12 envs.
+- Own arrivals at 0.67: 602 from 2.0.1.2's D1 harvest, 503 from arm 9's 7x2a.
+
+At lr 1e-4 (`ppo-aqua-a9`, removed) every iteration rolled back. teacher_kl was 0.55 against 0.01-0.02 in arms 8 and
+9, so the first minibatches crossed the rollback line (0.08) and the network never moved. At lr 3e-5, iterations 1-5
+early-stopped and none rolled back. From iteration 1 to 100, teacher_kl fell from 0.71 to 0.011 and rehearse_kl from
+0.12 to 0.010.
+
+On 1000 runs (seeds 0-999, paired with 2.0.1.2's official files):
+
+| scope | rate (2.0.1.2) | difference | kill → container med / max (2.0.1.2) | stalls ≥10 s | win frames (2.0.1.2) |
+|---|---:|---:|---|---:|---|
+| d1 | 99.9% (100%) | -0.1 ± 0.1 | 0.8 / 2.3 s (10.5 / 163 s) | 0 (513) | 8,103 (8,787) |
+| post-d4 | 99.8% (99.5%) | +0.3 ± 0.3 | 0.8 / 2.5 s (11.1 / 260 s) | 0 (527) | 10,049 (10,797) |
+| d7 | 79.9% (81.7%) | -1.8 ± 1.7 | 0.5 s (0.5 s) | | 13,547 (13,560) |
+| post-d5 | 82.8% (76.7%) | +6.1 ± 1.8 | 0.4 s (0.5 s) | | 19,243 (19,320) |
+
+**a1 is out.** On seeds 1000-1299 against arm 9:
+
+| scope | a1 | arm 9 | difference | ends (arm 9) |
+|---|---:|---:|---:|---|
+| post-d8 | 40.0% | 62.7% | **-22.7 ± 4.0** | 9x52 34 (26), 9x10 34 (21), 9x42 30 (12), 9x30 17 (9), 9x16 16 (10) |
+| d9 | 61.0% | 69.0% | -8.0 ± 3.9 | 9x52 33 (27), 9x10 26 (22), 9x42 20 (8) |
+| post-d7 | 71.3% | 76.7% | -5.3 ± 3.4 | 6x3a 47 (27) |
+| d6 | 89.3% | 90.3% | -1.0 ± 2.4 | 6x3a 26 (16) |
+
+The other scopes were within noise: post-d3 -3.0 ± 2.8, d4 -0.3, post-d4 -1.0 ± 0.6, d1 0, post-d1 -0.7, d2 -0.3,
+post-d2 +4.3 ± 3.2, d5 -1.0, post-d5 -2.7 ± 3.2, d7 -1.0 ± 3.2, post-d6 +0.3, d8 -0.7.
+
+The losses come from the rehearsal, not the Aquamentus training. lab.train's default rehearses every key outside
+`--families` toward cache2's teacher labels. That includes the keys arm 9 freed (wizzrobe, ganon and patra) and
+Manhandla, which arm 7 freed, so a1 pulled them back to their teachers, Ganon's collapsed one included. Arm 9
+avoided this by keeping them as free families. a1's whole-game 1k and its tiers were stopped unfinished once D9 ruled
+it out.
+
+**Arm a2 was not run.** The plan was a1 with `--rehearse-keys` set to cache2's 29 other keys (everything but
+boss-aquamentus, wizzrobe, ganon, patra and boss-manhandla), on two seeds. Both trainings were cancelled in the queue
+before they started: the owner closed 2.0.1.x on Nov 28, and 2.0.1.2 stays the final 2.0.1 model, its 1x35 linger
+included. The store keeps `gen1-one/ppo-aqua-a9-lr3` (a1). Its files are in `triforce-aquamentus/target/aqua/`: the
+task overlay, the harvest, the chains and the scripts.
+
+**Lessons for 2.0.2.0:**
+1. **Check a teacher for a late collapse before shipping it.** Two of the fourteen stage-1 teachers (boss-aquamentus,
+   ganon) shipped a final checkpoint taken after a collapse in the last 5-8% of the run. Neither the success-only
+   judge nor the KL warnings caught it: Ganon's collapse came with normal KL.
+   - The check, per room: success and the linger tail over the last 30 iterations before the shipped one, against
+     the best window of the run.
+   - When a room has collapsed, ship the last healthy checkpoint instead.
+   - Judge time in the room too, not only the rate: kill to the room item, kill to the exit.
+2. **The rehearsal holds every key it is not told to leave alone.** The default `--rehearse-keys` (every key outside
+   `--families`) pulls the keys an earlier round freed back to their teachers. A narrow PPO round must list its
+   rehearsed keys, leaving out every key whose teacher it no longer follows, or keep those keys as free families.
+3. **Swapping a teacher needs a gentle step.** A new teacher far from the student (teacher_kl 0.55-0.71) rolled
+   back every iteration at lr 1e-4. lr 3e-5 closed the gap in about ten iterations, with no rollback after the
+   first five.
+4. **A narrow round can fix the room it targets.** a1's 1x35 result stood on its own: the container median went
+   from 10.5 s to 0.8 s, and D1 wins were 680-750 frames faster.
+
