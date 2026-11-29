@@ -698,7 +698,9 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   back); `wall_only` and `treasure_wall_only` give way, `fights_only` holds. First Factor 2/2 (3x5b left `wall_only`,
   so its fight may now use 2 weapon bombs: the owner's "allow no more bombs used than 2"); its fight floor is
   `treasure_below_rooms` 7, judged with the doorway's bomb counted back in (in with 6: wall, 5, fight; in with 7:
-  wall, 6, cross).
+  wall, 6, cross). **Corrected (the owner, Nov 29, built Walk58):** "This was supposed to be SECOND Factor. Not
+  first": the 2/2 budget is 3x59's (Second Factor; its floor replaces the step's reserve of 5 in the room); 3x5b has
+  no budget again, `treasure_wall_only` holds its last pass (no weapon bomb), its floor of 7 stays.
 - **The clump spot, for 2.0.2.0** (the owner, Nov 28): "gently push the agent to the clump spot in rooms where it
   makes sense, like the blue lagoons" (Blue Lagoon 1 and 2, 8x5e and 8x3e; `docs/owner/darknuts.md` for the spot
   where Darknuts bunch). A small shaping term toward the spot, not a rule; which rooms is the lead's call with the
@@ -739,7 +741,8 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   no human would choose to do it. [...] only PERFECT play will kill a wizzrobe several rooms later to get the bombs, so
   we simply shouldn't bomb for the 10th in that room": 9x62 (seed 817 spent 2 bombs there and lost the armed drop at
   the next room's first hit). No per-chance limit. Being built now (RupeeTenth): a route-data switch per step, set
-  on 9x62.
+  on 9x62. **Nov 29 (the owner, built Walk58):** "Disable bombs in the Belfry too": 6x58 (Belphry) in `tenth_off`
+  beside 9x62.
 - **Off the grid, a press across Link's line where the game carries him elsewhere, for 2.0.2.0** (Inspect817 found
   it; the owner, Nov 28: "2.0.2.0 is the right place to tighten that"): MOVE W is offered 3 pixels off the grid though
   the game walks Link back to the grid point (N), where W is blocked (asm:Link_ModifyDirOnGridLine). The mask offers

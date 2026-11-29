@@ -922,39 +922,39 @@ fn bomb_cases_on(mut nes: ZCore, data: &Arc<GameData>, cases: &[BombCase]) -> ZC
     nes
 }
 
-/// 2.0.2.0, First Factor's own budget (`d3first`'s `bomb_rules: {bomb_budgets: [3:0x5b cap 2, floor 2]}`, which
-/// replaced round 37's `wall_only: [3:0x5b]`). On the first pass (S → N, no wall on the step, a crossing: `fights_only`
-/// holds) a `free` darknut holding 7 bombs places none; on the last pass (W → E) in the fight for the room's bombs
-/// with 4 his weapon bomb is offered (over the floor of 2), with 2 not; in both the 10th damage-free kill's bomb is
-/// offered (the owner: always), and not at 8. `d2first`'s rooms (bare state names) keep today's mask.
+/// First Factor, 3:0x5b, no weapon bomb (the owner, Nov 29, correcting Nov 28's budget there: "This was supposed to be
+/// SECOND Factor. Not first"; no `bomb_budgets` entry, so `treasure_wall_only` holds its last pass). On the first pass
+/// (S → N, no wall on the step, a crossing: `fights_only`) a `free` darknut holding 7 bombs places none; on the last
+/// pass (W → E) in the fight for the room's bombs none with 4 (the wall is no target while the objective fights);
+/// in both the 10th damage-free kill's bomb is offered (the owner: always), and not at 8. `d2first`'s rooms (bare
+/// state names) keep today's mask.
 #[test]
-fn first_factor_offers_weapon_bombs_over_its_floor_in_the_fight() {
+fn first_factor_offers_the_wall_and_the_tenth_kill_only() {
     let Some(nes) = open_core() else { return };
     bomb_cases(nes, &[
         ("darknut", "d3first_3_5bs_0", "MOVE N 16", BombUse::Free, 7, 0, false),
         ("darknut", "d3first_3_5bs_0", "MOVE N 16", BombUse::Free, 7, 8, false),
         ("darknut", "d3first_3_5bs_0", "MOVE N 16", BombUse::Free, 1, 9, true),
-        ("darknut", "d3first_3_5bw_0", "MOVE E 16", BombUse::Free, 4, 0, true),
-        ("darknut", "d3first_3_5bw_0", "MOVE E 16", BombUse::Free, 2, 0, false),
-        ("darknut", "d3first_3_5bw_0", "MOVE E 16", BombUse::Free, 2, 8, false),
-        ("darknut", "d3first_3_5bw_0", "MOVE E 16", BombUse::Free, 2, 9, true),
+        ("darknut", "d3first_3_5bw_0", "MOVE E 16", BombUse::Free, 4, 0, false),
+        ("darknut", "d3first_3_5bw_0", "MOVE E 16", BombUse::Free, 4, 8, false),
+        ("darknut", "d3first_3_5bw_0", "MOVE E 16", BombUse::Free, 4, 9, true),
         ("darknut", "3_5bw_0", "MOVE E 16", BombUse::Free, 4, 0, true),
     ]);
 }
 
 /// Round 37, the owner's first rule (`d3first`'s `bomb_rules: {fights_only: true}`): in a dungeon BOMB is a weapon
-/// only where the objective fights the room.  3:0x59 from N (five Red Darknuts, its S shutter: a clear room) offers it
-/// above its reserve (round 40: 5, the owner, Nov 24, replacing Nov 23's 4: "don't go below 5 bombs in the d3 0x59";
-/// the reserve was 0, when this case offered it at 4): at 6, not at 5; 3:0x69 from N (`treasure: skip`: the route
-/// slides past its Darknuts to the raft's stairs, a crossing) does not at 7, nor at `$50` = 8, and does on the 10th
-/// kill (`$50` = 9: always, the owner).
+/// only where the objective fights the room.  3:0x59 from N (Second Factor: five Red Darknuts, its S shutter: a clear
+/// room) offers it above its floor (2.0.2.0, the owner, Nov 29: its `bomb_budgets` floor of 2 replaces the reserve of
+/// 5 in the room, with a cap of 2: [`second_factor_plays_its_budget`]): at 3, not at 2; 3:0x69 from N (`treasure:
+/// skip`: the route slides past its Darknuts to the raft's stairs, a crossing) does not at 7, nor at `$50` = 8, and
+/// does on the 10th kill (`$50` = 9: always, the owner).
 /// `d2first`'s 3:0x69 (no rules, reserve 6) still offers it at 7.
 #[test]
 fn bombs_are_a_weapon_only_where_the_route_must_clear_the_room() {
     let Some(nes) = open_core() else { return };
     bomb_cases(nes, &[
-        ("darknut", "d3first_3_59n_0", "MOVE S 16", BombUse::Free, 6, 0, true),
-        ("darknut", "d3first_3_59n_0", "MOVE S 16", BombUse::Free, 5, 0, false),
+        ("darknut", "d3first_3_59n_0", "MOVE S 16", BombUse::Free, 3, 0, true),
+        ("darknut", "d3first_3_59n_0", "MOVE S 16", BombUse::Free, 2, 0, false),
         ("darknut", "d3first_3_69n_0", "MOVE S 16", BombUse::Free, 7, 0, false),
         ("darknut", "d3first_3_69n_0", "MOVE S 16", BombUse::Free, 7, 8, false),
         ("darknut", "d3first_3_69n_0", "MOVE S 16", BombUse::Free, 7, 9, true),
@@ -1052,10 +1052,12 @@ fn no_weapon_bomb_where_the_route_fights_for_a_rooms_bombs() {
     ]);
 }
 
-/// The owner, Nov 28 (`d3first`'s `bomb_rules: {tenth_off: [9:0x62]}`): the 10th-kill bomb's one exception. In
-/// 9:0x62, the Keese room on the way to Patra 2 (stalfos-keese-gel, `required`, no bomb wall), a kill streak of 9
+/// The owner, Nov 28 (`d3first`'s `bomb_rules: {tenth_off: [9:0x62, 6:0x58]}`): the 10th-kill bomb's one exception.
+/// In 9:0x62, the Keese room on the way to Patra 2 (stalfos-keese-gel, `required`, no bomb wall), a kill streak of 9
 /// offers no BOMB and the mask names why (`tenth-off`, a replay's MASKS); 9:0x26 on the same route (the same family)
-/// and `d2first`'s 9:0x62 (no rule) offer it at 9, and so does d3first's 9:0x62 without the rule.
+/// and `d2first`'s 9:0x62 (no rule) offer it at 9, and so does d3first's 9:0x62 without the rule. Nov 29 ("Disable
+/// bombs in the Belfry too"): 6:0x58, Belphry (the same family, no bomb wall, no budget), the same at 9, and without
+/// the rule it offers the 10th kill's bomb again.
 #[test]
 fn the_tenth_kill_bomb_is_off_in_the_routes_tenth_off_rooms() {
     let Some(nes) = open_core() else { return };
@@ -1063,6 +1065,7 @@ fn the_tenth_kill_bomb_is_off_in_the_routes_tenth_off_rooms() {
         ("stalfos-keese-gel", "d3first_9_62e_0", "MOVE W 16", BombUse::Required, 4, 9, false),
         ("stalfos-keese-gel", "d3first_9_26e_0", "MOVE W 16", BombUse::Required, 4, 9, true),
         ("stalfos-keese-gel", "9_62e_0", "MOVE W 16", BombUse::Required, 4, 9, true),
+        ("stalfos-keese-gel", "d3first_6_58s_0", "MOVE N 16", BombUse::Required, 4, 9, false),
     ]);
     let mut env = make_env(nes, "stalfos-keese-gel", Some("d3first_9_62e_0"), |c| {
         c.ram_randomization = RamRandomization { bombs: Some((4, 4)), help_count: Some((9, 9)), ..Default::default() };
@@ -1074,14 +1077,39 @@ fn the_tenth_kill_bomb_is_off_in_the_routes_tenth_off_rooms() {
     assert!(env.mask_rules().contains(&(ActionKind::Bomb, "tenth-off")), "{:?}", env.mask_rules());
     let nes = release(env);
     let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
-    let rule = "    tenth_off: [{level: 9, room: '0x62'}]\n";
+    let rule = "    tenth_off: [{level: 9, room: '0x62'}, {level: 6, room: '0x58'}]\n";
     let routes = read("routes.yaml");
     assert_eq!(routes.matches(rule).count(), 1, "d3first's rule");
     let mut without = (**data()).clone();
     without.map = Arc::new(zelda::GameMap::from_yaml(&read("game.yaml"), &routes.replace(rule, "")).unwrap());
     bomb_cases_on(nes, &Arc::new(without), &[
         ("stalfos-keese-gel", "d3first_9_62e_0", "MOVE W 16", BombUse::Required, 4, 9, true),
+        ("stalfos-keese-gel", "d3first_6_58s_0", "MOVE N 16", BombUse::Required, 4, 9, true),
     ]);
+}
+
+/// The owner, Nov 29 ("Disable bombs in the Belfry too"): 6:0x58, Belphry, offers BOMB nowhere on `d3first`: not on
+/// the 10th kill (`tenth-off`), not as a weapon (stalfos-keese-gel is `required`, the room has no bomb wall and no
+/// budget) with bombs in the bag, nor on demand with none (no wall, no boss).
+#[test]
+fn belphry_offers_no_bomb() {
+    let Some(nes) = open_core() else { return };
+    let nes = bomb_cases(nes, &[
+        ("stalfos-keese-gel", "d3first_6_58s_0", "MOVE N 16", BombUse::Required, 8, 0, false),
+        ("stalfos-keese-gel", "d3first_6_58s_0", "MOVE N 16", BombUse::Required, 8, 8, false),
+        ("stalfos-keese-gel", "d3first_6_58s_0", "MOVE N 16", BombUse::Required, 0, 0, false),
+    ]);
+    let mut env = make_env(nes, "stalfos-keese-gel", Some("d3first_6_58s_0"), |c| {
+        c.ram_randomization = RamRandomization { bombs: Some((4, 4)), help_count: Some((9, 9)), ..Default::default() };
+        c.items.bombs = BombUse::Required;
+    });
+    env.reset(Some(0), None).unwrap();
+    act(&mut env, "MOVE N 16");
+    assert_eq!(state(&env).help_drop_count(), 9);
+    assert!(!env.session().mask().kind[ActionKind::Bomb.index()], "{:?}", env.mask_rules());
+    assert!(env.mask_rules().contains(&(ActionKind::Bomb, "tenth-off")), "{:?}", env.mask_rules());
+    assert!(!env.mask_rules().contains(&(ActionKind::Bomb, "on-demand")), "{:?}", env.mask_rules());
+    release(env);
 }
 
 /// A darknut env at `start` (8:0x3f from W) with Link holding `bombs`, walked in until the room's monsters are
@@ -3506,17 +3534,28 @@ fn spent(env: &Env) -> u8 {
     env.completion().and_then(|gc| gc.bomb_budget(state(env))).map_or(0, |(_, n)| n)
 }
 
-/// 3:0x5b's last pass in with 6 (`wall_first_rooms`: the E wall first; then the fight, cap 2, floor 2). The wall's
-/// bomb is not counted; a weapon bomb laid mid-room while the wall's still blasts is (the fable review's P2: judged by
-/// where the new bomb fell, `zelda::bombs::new_bombs`); a second spends the cap, and BOMB is then offered nowhere,
-/// the mask naming `bomb-cap` beside `bomb-targets` though Link holds more than the floor.
+/// A budget room with a bomb wall (test setup: `d3first`'s routes.yaml with a cap 2, floor 2 budget put on 3:0x5b,
+/// which has none since the owner's Nov 29 correction; no route budget room has a wall): its last pass in with 6
+/// (`wall_first_rooms`: the E wall first; then the fight). The wall's bomb is not counted; a weapon bomb laid mid-room
+/// while the wall's still blasts is (the fable review's P2: judged by where the new bomb fell,
+/// `zelda::bombs::new_bombs`); a second spends the cap, and BOMB is then offered nowhere, the mask naming `bomb-cap`
+/// beside `bomb-targets` though Link holds more than the floor.
 #[test]
-fn first_factors_cap_counts_the_weapon_bombs_not_the_walls() {
+fn a_budgets_cap_counts_the_weapon_bombs_not_the_walls() {
     let Some(nes) = open_core() else { return };
-    let mut env = make_env(nes, "darknut", Some("d3first_3_5bw_0"), |c| {
-        c.curriculum.enabled = false;
-        c.ram_randomization = RamRandomization { bombs: Some((6, 6)), help_count: Some((0, 0)), ..Default::default() };
-    });
+    let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
+    let entry = "    - {level: 3, room: '0x59', cap: 2, floor: 2}\n";
+    let routes = read("routes.yaml");
+    assert_eq!(routes.matches(entry).count(), 1, "d3first's Second Factor budget");
+    let routes = routes.replace(entry, &format!("{entry}    - {{level: 3, room: '0x5b', cap: 2, floor: 2}}\n"));
+    let mut budgeted = (**data()).clone();
+    budgeted.map = Arc::new(zelda::GameMap::from_yaml(&read("game.yaml"), &routes).unwrap());
+    let budgeted = Arc::new(budgeted);
+    let mut config = (*budgeted.specialists["darknut"]).clone();
+    config.curriculum.enabled = false;
+    config.ram_randomization = RamRandomization { bombs: Some((6, 6)), help_count: Some((0, 0)), ..Default::default() };
+    let opts = EnvOptions { start_state: Some("d3first_3_5bw_0".into()), ..Default::default() };
+    let mut env: Env = SpecialistEnv::new(Arc::new(config), budgeted, nes, TfzStore::new(), opts).unwrap();
     env.reset(Some(0), None).unwrap();
     act(&mut env, "MOVE E 16");
     assert_eq!(objective(&env).kind, ObjectiveKind::Move, "in with 6: the wall first");
@@ -3571,6 +3610,19 @@ fn budget_case(nes: ZCore, family: &str, start: &str, walk: &str, bombs: i64, la
     assert!(env.mask_rules().contains(&(ActionKind::Bomb, why)), "{what}: {:?}", env.mask_rules());
     assert_eq!(env.cheats.cheated.bombs, 0, "{what}");
     release(env)
+}
+
+/// Second Factor, 3:0x59 from N (cap 2, floor 2; the owner, Nov 29: "That 5 darknut fight was where we can spend 0,
+/// 1, or 2 bombs (as long as over the minimum)"): two weapon bombs with 8 or 5, then `bomb-cap`; two with 4 and one
+/// with 3, then at the floor (`reserve`); none at 2.
+#[test]
+fn second_factor_plays_its_budget() {
+    let Some(mut nes) = open_core() else { return };
+    for (bombs, laid, why) in
+        [(8, 2, "bomb-cap"), (5, 2, "bomb-cap"), (4, 2, "reserve"), (3, 1, "reserve"), (2, 0, "reserve")]
+    {
+        nes = budget_case(nes, "darknut", "d3first_3_59n_0", "MOVE S 16", bombs, laid, why);
+    }
 }
 
 /// The Breakfast Room 4:0x32 (cap 2, floor 5) and 7:0x2a's Aquamentus (cap 1, floor 3; the step's `bomb_reserve: 0`

@@ -4290,7 +4290,8 @@ mod tests {
     /// Round 37: a route's `bomb_rules:` (the owner's, Nov 22). `d3first`'s `treasure_below` 8, 3:0x5b's own 7
     /// (2.0.2.0: "6 or fewer bombs on entry, 5 or fewer after dropping the bomb for the doorway"), no `wall_only`
     /// room since 2.0.2.0; round 40: `treasure_wall_only` on `d3first` (the owner, Nov 26); its `tenth_off` 9:0x62
-    /// (the owner, Nov 28); 2.0.2.0's `bomb_budgets` (First Factor 2/2, the Breakfast Room 2/5, the two Aquamentus
+    /// (the owner, Nov 28) and 6:0x58, Belphry (Nov 29); 2.0.2.0's `bomb_budgets` (Second Factor 2/2, the owner's
+    /// Nov 29 correction of Nov 28's First Factor; the Breakfast Room 2/5; the two Aquamentus
     /// rooms 1/3). `d2first` has none; the loader refuses an unknown key, an overworld room, a room none of the
     /// route's steps plays, a room's floor without `below`, a budget without its cap or floor, a flag that is no
     /// bool and a route it doesn't know.
@@ -4302,13 +4303,12 @@ mod tests {
         assert_eq!(d3first.treasure_below, Some(8));
         assert_eq!(d3first.treasure_below_rooms, [(loc(3, 0x5b), 7)].into_iter().collect());
         assert_eq!((d3first.treasure_below_at(loc(7, 0x1b)), d3first.treasure_below_at(loc(3, 0x5b))), (Some(8), Some(7)));
-        assert!(d3first.treasure_wall_only);
-        assert_eq!(d3first.tenth_off, [loc(9, 0x62)].into_iter().collect());
+        assert_eq!(d3first.tenth_off, [loc(9, 0x62), loc(6, 0x58)].into_iter().collect());
         let budget = |cap, floor| BombBudget { cap, floor };
         assert_eq!(
             d3first.bomb_budgets,
             [
-                (loc(3, 0x5b), budget(2, 2)),
+                (loc(3, 0x59), budget(2, 2)),
                 (loc(4, 0x32), budget(2, 5)),
                 (loc(1, 0x35), budget(1, 3)),
                 (loc(7, 0x2a), budget(1, 3))
@@ -4334,7 +4334,7 @@ mod tests {
         ] {
             assert!(load(&ROUTES_YAML.replacen(rules, bad, 1)).unwrap_err().contains(error), "{bad}");
         }
-        let budgets = "    bomb_budgets:\n    - {level: 3, room: '0x5b', cap: 2, floor: 2}\n";
+        let budgets = "    bomb_budgets:\n    - {level: 3, room: '0x59', cap: 2, floor: 2}\n";
         assert!(ROUTES_YAML.contains(budgets));
         for (bad, error) in [
             ("{level: 3, room: '0x5b', cap: 2}", "needs `cap: N` and `floor: M`"),

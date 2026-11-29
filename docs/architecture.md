@@ -235,8 +235,9 @@ within `$10`) and, since round 23, not while one of Link's bombs (slot `$10`/`$1
   without a wall the cap masks BOMB, reason `bomb-cap`, in a wall room it keeps BOMB to the wall, reasons
   `bomb-targets` and `bomb-cap`). The budget's rooms play BOMB as a weapon (`free`, a `never` family's stays
   `never`; a step's own `bombs:` wins, and no budget room's step has one) and its floor as the reserve, the route's
-  blanket `wall_only` and `treasure_wall_only` giving way; `fights_only` holds: First Factor 3:0x5b 2/2, the
-  Breakfast Room 4:0x32 2/5, Aquamentus 1:0x35 1/3 and 7:0x2a 1/3 (`ItemsConfig::for_room`).
+  blanket `wall_only` and `treasure_wall_only` giving way; `fights_only` holds: Second Factor 3:0x59 2/2 (the owner's
+  Nov 29 correction of Nov 28's First Factor, 3:0x5b, which keeps no weapon bomb), the Breakfast Room 4:0x32 2/5,
+  Aquamentus 1:0x35 1/3 and 7:0x2a 1/3 (`ItemsConfig::for_room`).
 
 The 10th damage-free kill lifts the limits but the cheated bomb's (that bomb pays itself back): a cheated bomb is
 not spent on a monster even for a forced drop. The game's own rule comes first (bombs held, a free slot, an enemy or a bomb wall) and BOMB stays legal at an

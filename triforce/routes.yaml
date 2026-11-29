@@ -474,7 +474,8 @@ d3first:
   # (the raft, back E by 0x5a, 0x5b's last pass with its four bombs and its E wall, 0x4c's E wall, Manhandla by
   # bombs).  Bomb reserve 6 as d2first's to 0x59; then 5 (the owner, Nov 24, decisions "Dungeon 3's bombs: the reserve
   # in 3:0x59 is 5": "I should have set the limit of don't go below 5 bombs in the d3 0x59 to get to manhandla with 7";
-  # Nov 23's 4 replaced: at 8 Link may use three, at 4 none) from 0x59's fight step through 0x5a; 0 on 0x5b's last pass
+  # Nov 23's 4 replaced: at 8 Link may use three, at 4 none) from 0x59's fight step through 0x5a (2.0.2.0: inside
+  # 0x59 its `bomb_budgets` floor of 2 and cap of 2 instead, below); 0 on 0x5b's last pass
   # (the block's: with 7 or fewer its four bombs are fought for, the E wall takes one, so out with 7 from 4 in and 7
   # from 8 crossed; the 0x4c wall takes one), 6 at 0x5c, 0 at Manhandla (met with 6: "fine", the owner, Nov 24).
   - {level: 3, room: '0x7c', specialist: zol, entry: S, exit: W, bomb_reserve: 6, clear: true}
@@ -657,7 +658,7 @@ d3first:
 # to progress, not to fight"): BOMB is no weapon there, a fight or not, whatever the family's mode or the step's
 # (capped at `required`); the bomb that opens the wall the step leaves through and the 10th damage-free kill's (its
 # bomb kill arms a forced drop of four: always allowed, the owner) are the only ones.  None on d3first since 2.0.2.0
-# (3:0x5b, the one it named, has its own budget: `bomb_budgets` below).
+# (3:0x5b, the one it named: `treasure_wall_only` holds its last pass to the wall and the 10th kill's bomb).
 # `treasure_below: N`: the floor under which the route fights for a room's bombs (the owner's blanket rule: "he
 # should fight the darknuts if he has 7 or less bombs [...] This is a blanket rule not for this room"): every step
 # whose room's game.yaml treasure is bombs and that takes it (no `treasure:`, or `{if_bombs_below: M}`, whose M gives
@@ -718,8 +719,10 @@ d3first:
 # 10th damage-free kill's are neither counted nor held back by the cap (the wall's is progress, the 10th kill's pays
 # itself back with a forced drop of four); once N are spent BOMB is kept to those two (a replay's mask names it
 # `bomb-cap`).  A list in the route's rules, not a key on the steps: the rooms' steps live in blocks d2first shares.
-# On d3first: First Factor (3:0x5b) cap 2, floor 2 ("keep a 2 bomb minimum in First Factor, but also allow no more
-# bombs used than 2"); the
+# On d3first: Second Factor (3:0x59, the five Red Darknuts and the S shutter) cap 2, floor 2 (the owner, Nov 29,
+# correcting Nov 28's First Factor: "This was supposed to be SECOND Factor. Not first. That 5 darknut fight was where
+# we can spend 0, 1, or 2 bombs (as long as over the minimum). It's a hard fight and we have the chance of bomb drops
+# anyway"; First Factor, 3:0x5b, keeps no weapon bomb); the
 # Breakfast Room (4:0x32) cap 2, floor 5 ("allow up to 2 bombs to be used in the breakfast room, not dropping below 5
 # bombs"); both Aquamentus rooms cap 1, floor 3 (1:0x35: "only use a bomb if we are at...4 or more [...] we do need
 # to save more bombs for the run"; 7:0x2a).
@@ -728,7 +731,9 @@ d3first:
 # wizzrobe several rooms later to get the bombs, so we simply shouldn't bomb for the 10th in that room"): the one
 # exception to the 10th-kill bomb.  In these rooms a kill streak of 9 does not offer BOMB (a replay's mask names it
 # `tenth-off`); the room's other bomb rules stand.  On d3first 9:0x62, the Keese room on the way to Patra 2 (one
-# visit, E -> W): seed 817 spent 2 bombs there and lost the armed drop at the next room's first hit.
+# visit, E -> W): seed 817 spent 2 bombs there and lost the armed drop at the next room's first hit; and 6:0x58,
+# Belphry (stalfos-keese-gel, Keese and statues, no bomb wall, no budget: no BOMB at all there now; the owner, Nov 29:
+# "Disable bombs in the Belfry too").
 bomb_rules:
   d3first:
     fights_only: true
@@ -737,12 +742,12 @@ bomb_rules:
     treasure_wall_only: true
     carrier_targets: true
     bomb_budgets:
-    - {level: 3, room: '0x5b', cap: 2, floor: 2}
+    - {level: 3, room: '0x59', cap: 2, floor: 2}
     - {level: 4, room: '0x32', cap: 2, floor: 5}
     - {level: 1, room: '0x35', cap: 1, floor: 3}
     - {level: 7, room: '0x2a', cap: 1, floor: 3}
     wall_first_rooms: [{level: 3, room: '0x5b'}]
-    tenth_off: [{level: 9, room: '0x62'}]
+    tenth_off: [{level: 9, room: '0x62'}, {level: 6, room: '0x58'}]
     # 7:0x1b both ways (round 37, d7 from 7_79s_0, 1000 runs, seeds 0-999; runs bring 0.21 bombs, so nearly every
     # visit is a fight either way): the blanket floor (as landed) 12.6% to the triforce, 701 of 733 entering 0x1b
     # lost per 1000, hearts 3.59 in, 1.30 out, 4.16 bombs out of it; with a floor of 2 there (`{level: 7, room:

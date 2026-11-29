@@ -4260,6 +4260,12 @@ The lead's draft (`~/zelda/2.0.2.0-discussion.md`, sections 0-7) with the owner'
   bomb; Breakfast Room cap 2, floor 5; 7x2a cap 1, floor 3), except **1x35: cap 1, floor 3** ("only use a bomb if we
   are at 4 or more [...] we do need to save more bombs for the run. Leaving us with 3+ on the way through is a good
   amount"), replacing the lead's floor of 1.
+  **Corrected Nov 29 (the owner):** "This was supposed to be SECOND Factor. Not first. That 5 darknut fight was where
+  we can spend 0, 1, or 2 bombs (as long as over the minimum). It's a hard fight and we have the chance of bomb drops
+  anyway." The cap 2, floor 2 budget is Second Factor's (3x59, the five Red Darknuts and the S shutter); First Factor
+  (3x5b) uses no weapon bomb (`treasure_wall_only`: the wall's and the 10th kill's only) and keeps its fight threshold
+  (6 or fewer on entry, 5 after the doorway bomb). And: "Disable bombs in the Belfry too": 6x58, Belphry, joins
+  9x62 in `tenth_off` (no wall, no budget, a `required` family: no BOMB there at all).
 - **The clump spot: an experiment, not a rule.** "I don't know what 'nudging it' means. Perhaps even start from the
   trainers already done for 2.0.1.* and see what happens if you start adding rewards for fighting in the hot zone.
   You might find it's not worth it. [...] be creative here. Speedrunners fight in the hot zone, but that doesn't mean
