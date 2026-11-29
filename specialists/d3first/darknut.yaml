@@ -118,9 +118,11 @@ curriculum:
 # 3:0x5b's first pass draws its drop cycle 0 or 1 (`carriers: fight`: the one kill at 0, the walk through at 1); no
 # harvested handoff on 3:0x69's way out; the Olive Garden at 8 bombs in one file (it was two pieces). Store snapshot
 # `261125-gen4` (`triforce-lead data install demos`).
+# 2.0.2.0 (Stage59, Nov 29): the eight files recorded again on action schema 4 (schema 3's are refused) and
+# observation schema 11 from the re-walked states, the same builders, cases, visits, seeds and groups (`r46-*`).
 demos:
-  files: [r45-d3-69-in.npz, r45-d3-69-out.npz, r45-darknut-5b-low.npz, r45-darknut-5b-full.npz, r45-darknut-59-b4.npz,
-    r45-darknut-59-b8.npz, r45-darknut-garden-b0.npz, r45-darknut-garden-b8.npz]
+  files: [r46-d3-69-in.npz, r46-d3-69-out.npz, r46-darknut-5b-low.npz, r46-darknut-5b-full.npz, r46-darknut-59-b4.npz,
+    r46-darknut-59-b8.npz, r46-darknut-garden-b0.npz, r46-darknut-garden-b8.npz]
   groups: [69-in, 69-out, 5b-first, 5b-first, 59-b4, 59-b8, garden-b0, garden-b8]
   coeff: 0.05
 one_room: true
