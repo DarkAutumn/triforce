@@ -6831,6 +6831,15 @@ Arm 13 on seeds 0-299 (gen25, the store team 2.0.1.2), paired with 2.0.1.2's off
 Held with its own arrivals, Digdogger (7x1c) improves on all four rows. Freed, Goriya flips with the seed: seed 1
 dies in 7x1b on 15.9% of its visits from the leg against 2.0.1.2's 8.1% (the same 6 hearts brought in), seed 2 is
 level; both are slower (a won leg 120-580 frames). With arms 10 and 11 that is four trainings of a free Goriya, two
-better and two worse at 7x1b. **Arm 13 is out.** **Arm 14 (`gen1-one/ppo-d7-a9-hold-s1`, `-s2`)**: arm 13 with
-Goriya held at 1.0 as well, the one change (every D7 key at the teacher, on its own arrivals).
+better and two worse at 7x1b. **Arm 13 is out.** **Arm 14 (`gen1-one/ppo-d7-a9-hold-s1b`, `-s2`)**: arm 13 with
+Goriya held at 1.0 as well, the one change (every D7 key at the teacher, on its own arrivals; seed 1's first launch
+died of a CUDA out-of-memory error at its start, rerun as `-s1b`). Seeds 0-299, paired with 2.0.1.2's official files:
+
+| D7 from | 2.0.1.2 | arm 14 s1 | − 2.0.1.2 | arm 14 s2 | − 2.0.1.2 | ends s1 / s2 (2.0.1.2) | frames of a win s1 / s2 (2.0.1.2) |
+|---|---:|---:|---:|---:|---:|---|---|
+| D5's triforce | 79.3% | 83.7% | +4.3 ± 3.1 | 84.3% | +5.0 ± 3.1 | 7x1b 22 / 15 (25), 7x1c 8 / 5 (14) | 19,234 / 19,257 (19,321) |
+| entrance | 81.3% | 89.7% | **+8.3 ± 2.9** | 86.3% | +5.0 ± 3.0 | 7x1c 7 / 9 (26), 7x1b 9 / 10 (11) | 13,454 / 13,552 (13,556) |
+
+The two seeds agree: every D7 key held at its teacher on 2.0.1.2's own arrivals gains on both starts, Digdogger most,
+Goriya level or better, and a won D7 is no slower.
 
