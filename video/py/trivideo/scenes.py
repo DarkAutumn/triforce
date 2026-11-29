@@ -517,6 +517,8 @@ def _item(where: str, item) -> Item:
         else:
             _keys(hw, raw, ("detail",))
             highlights = _int(f"{hw}.detail", raw.get("detail", 6), 1)
+            if highlights > 12:
+                raise SceneError(f"{hw}.detail: {highlights} is finer than 12 (3072 x 2880 for the screen)")
     start = item.get("start", FIRST_DRAWN)
     if start != FIRST_DRAWN:
         start = _int(f"{where}.start", start, 0)
@@ -1042,8 +1044,10 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
                           animation_speed=item.animation_speed)
             if item.highlights is not None:
                 # What the run was after, lit over it (the render finds it as it draws each frame).
-                built.add(f"{item_name}-highlights", trivideo.highlights(content, item.highlights), *place(item),
-                          item.z, item.scale)
+                lit = f"{item_name}-highlights"
+                built.add(lit, trivideo.highlights(content, item.highlights), *place(item), item.z, item.scale)
+                if item.dim or item.transparency:
+                    built.set(lit, dim=item.dim, transparency=item.transparency)
             if item.controller is not None:
                 # The pad the replay is played with, from the same replay frame (an as-played replay leaves none out).
                 c = item.controller

@@ -258,11 +258,7 @@ impl Stream {
         let (_, frame, _) = self.ran.context("the frame was not run")?;
         let pixels = self.player.nes().pixels().context("the frame was not rendered")?;
         let marks = match &self.finding {
-            Some(finding)
-                if self.mode == ReplayMode::AsPlayed
-                    && matches!(frame.drawn.screen, Screen::Play(_))
-                    && frame.drawn.offset == (0, 0) =>
-            {
+            Some(finding) if self.mode == ReplayMode::AsPlayed && crate::highlight::lights(&frame.drawn.screen) => {
                 let targets = finding.targeting.at(f);
                 Arc::new(finding.painter.find(finding.rom.prg(), &self.before, pixels, targets))
             }
@@ -349,7 +345,9 @@ impl ReplayRender {
         let marks = self.stream().marks.clone();
         let (rom, bytes) = (Arc::clone(&self.rom), Arc::clone(&self.bytes));
         let render = ReplayRender::with_marks(rom, bytes, mode, skips, start, marks)?;
-        render.stream().finding.clone_from(&self.stream().finding);
+        if mode == ReplayMode::AsPlayed {
+            render.stream().finding.clone_from(&self.stream().finding);
+        }
         Ok(render)
     }
 

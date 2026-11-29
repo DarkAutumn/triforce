@@ -129,6 +129,8 @@ def test_an_as_played_replay_may_light_what_it_was_after():
         scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, highlights: true}}]}}\n" + BASE, "t")
     with pytest.raises(scenes.SceneError, match="unknown key"):
         item("highlights: {colour: gold}")
+    with pytest.raises(scenes.SceneError, match="finer than 12"):
+        item("highlights: {detail: 40}")
 
 
 def test_a_monster_is_an_item_by_name():
