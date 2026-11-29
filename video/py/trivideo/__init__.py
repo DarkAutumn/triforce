@@ -99,15 +99,19 @@ def replay(path: str | Path, mode: str = "as-played", skip_menus: bool = False, 
 
 
 def explode(path: str | Path, scrolls: bool = True, caves: bool = True, curtains: bool = True,
-            start: int = 0) -> tuple["Canvas", list[tuple[int, int, int]]]:
-    """The replay at `path` exploded: a canvas the world's size (WORLD_SIZE) with every room the replay plays in, all
-    at once, each looping its own frames (every visit's, one after another, the menuing left out, the room scrolls
-    kept with `scrolls`, the caves with `caves`, the black of the curtain on a level with `curtains`, see-through
-    without it), set so that the first frame of a room's first visit shows on the frame the replay reaches it: follow
-    Link and the game plays as it was played. Frame 0 is the first frame drawn at or after replay frame `start`. The
-    replay is played once (some 40 seconds for a whole game; `explode_progress()`), kept under the assets folder and
-    in memory while anything holds it. Also returns the rooms: (level, room, frames in its loop)."""
-    inner, rooms = _video.explode(Path(path), scrolls, caves, curtains, start)
+            blank_screens: bool = False, start: int = 0, map: str = "world",
+            hold: tuple[int, int] | None = None) -> tuple["Canvas", list[tuple[int, int, int]]]:
+    """The replay at `path` exploded: a canvas of `map` (`world`: WORLD_SIZE; `overworld`, `dungeons`: those
+    canvases' size, from their top-left) with every room the replay plays in there, all at once, each looping its own
+    frames (every visit's, one after another, the menuing left out, the room scrolls kept with `scrolls`, the caves
+    with `caves`, the black of the curtain on a level with `curtains`, see-through without it, the blank screens of
+    going into or out of a cave or cellar with `blank_screens`), set so that the first frame of a room's first visit
+    shows on the frame the replay reaches it: follow Link and the game plays as it was played. `hold` (frames: under,
+    to): a room whose loop is shorter than `under` holds its last frame until its loop lasts `to`. Frame 0 is the
+    first frame drawn at or after replay frame `start`. The replay is played once (some 40 seconds for a whole game;
+    `explode_progress()`), kept under the assets folder and in memory while anything holds it. Also returns every
+    room: (level, room, frames in its loop)."""
+    inner, rooms = _video.explode(Path(path), scrolls, caves, curtains, blank_screens, start, map, hold)
     return Canvas(inner), rooms
 
 

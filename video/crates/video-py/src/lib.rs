@@ -545,29 +545,38 @@ fn replay(py: Python<'_>, path: PathBuf, mode: &str, skip_menus: bool, skip_scro
 /// A room of an exploded replay: (level, room, frames in its loop).
 type RoomFrames = (u8, u8, usize);
 
-/// The replay at `path` exploded (`video_render::explode`): a canvas the world's size with every room the replay
-/// plays in looping its own frames, the menuing left out, the room scrolls kept with `scrolls`, the caves with
-/// `caves`, the curtain's black with `curtains` (else see-through); its frame 0 is the first frame drawn at or after
-/// replay frame `start`. Returns the canvas and the rooms (level, room, frames).
+/// The replay at `path` exploded (`video_render::explode`): a canvas of `map` (`world`, `overworld`, `dungeons`) with
+/// every room the replay plays in there looping its own frames, the menuing left out, the room scrolls kept with
+/// `scrolls`, the caves with `caves`, the curtain's black with `curtains` (else see-through), the blank screens of
+/// going into or out of a cave or cellar with `blank_screens`; a room whose loop is shorter than `hold[0]` frames
+/// holds its last frame until it lasts `hold[1]`; its frame 0 is the first frame drawn at or after replay frame
+/// `start`. Returns the canvas and the rooms (level, room, frames).
 #[pyfunction]
-#[pyo3(signature = (path, scrolls=true, caves=true, curtains=true, start=0))]
+#[pyo3(signature = (path, scrolls=true, caves=true, curtains=true, blank_screens=false, start=0, map="world", hold=None))]
+#[allow(clippy::too_many_arguments)]
 fn explode(
     py: Python<'_>,
     path: PathBuf,
     scrolls: bool,
     caves: bool,
     curtains: bool,
+    blank_screens: bool,
     start: u32,
+    map: &str,
+    hold: Option<(u32, u32)>,
 ) -> PyResult<(PyCanvas, Vec<RoomFrames>)> {
+    use video_render::explode::{Hold, Keep, Map};
     let rom = Arc::clone(ROM.as_ref().map_err(err)?);
     let bytes = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
-    let keep = video_render::explode::Keep { scrolls, caves, curtains };
+    let keep = Keep { scrolls, caves, curtains, blank_screens };
+    let map = Map::named(map).ok_or_else(|| err(format!("no map {map:?}: world, overworld or dungeons")))?;
+    let hold = hold.map(|(under, to)| Hold { under, to });
     let (canvas, rooms) = py
         .detach(|| -> anyhow::Result<_> {
             let dir = assets_root().join("explode");
             let (exploded, key) = video_render::explode::exploded(rom, bytes, keep, Some(&dir))?;
             anyhow::ensure!(exploded.frames() > 0, "it draws no room");
-            let canvas = exploded.canvas(&key, exploded.kept_from(start))?;
+            let canvas = exploded.canvas(&key, exploded.kept_from(start), map, hold)?;
             Ok((canvas, exploded.rooms()))
         })
         .map_err(|e| err(format!("{}: {e:#}", path.display())))?;

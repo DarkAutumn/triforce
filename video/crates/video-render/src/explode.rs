@@ -48,12 +48,50 @@ pub struct Keep {
     /// The black of the curtain on a level (mode 2's blank screen, mode 3's room opening from the middle); without it
     /// what the curtain hides is see-through.
     pub curtains: bool,
+    /// The blank screens of going into or out of a cave or a cellar ([`blank_screen`]).
+    pub blank_screens: bool,
 }
 
 impl Default for Keep {
     fn default() -> Keep {
-        Keep { scrolls: true, caves: true, curtains: true }
+        Keep { scrolls: true, caves: true, curtains: true, blank_screens: false }
     }
+}
+
+/// The part of the world an exploded replay's canvas covers: its rooms there, placed from its top-left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Map {
+    World,
+    Overworld,
+    Dungeons,
+}
+
+impl Map {
+    pub fn named(name: &str) -> Option<Map> {
+        match name {
+            "world" => Some(Map::World),
+            "overworld" => Some(Map::Overworld),
+            "dungeons" => Some(Map::Dungeons),
+            _ => None,
+        }
+    }
+
+    /// Its top-left in the world, and its size.
+    fn area(self) -> (i32, i32, u32, u32) {
+        match self {
+            Map::World => (0, 0, world::WIDTH, world::HEIGHT),
+            Map::Overworld => (world::OVERWORLD.0 as i32, world::OVERWORLD.1 as i32, 16 * ROOM_W, 8 * ROOM_H),
+            Map::Dungeons => (world::DUNGEONS.0 as i32, world::DUNGEONS.1 as i32, world::WIDTH, 8 * ROOM_H),
+        }
+    }
+}
+
+/// A room whose loop is shorter than `under` frames holds its last frame until the loop lasts `to` frames (a room
+/// crossed in a second looping fast is distracting).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hold {
+    pub under: u32,
+    pub to: u32,
 }
 
 /// A replay exploded: every kept frame's picture, and the rooms they are drawn in.
@@ -95,6 +133,17 @@ fn curtain(mode: u8, left: u8, right: u8) -> Option<(usize, usize)> {
         }
         _ => None,
     }
+}
+
+/// The game modes in which a cave or a cellar is gone into or left: the screen goes blank while the next one is laid
+/// out (asm:ModeBCave_Init, asm:ModeCShortcut_Init, asm:Mode9Cellar_Init, asm:ModeALeaveCellar_Init).
+const BLANKING_MODES: [u8; 4] = [0x09, 0x0A, 0x0B, 0x0C];
+
+/// Whether a play area drawn in game `mode` is one of those blank screens: drawn in one of [`BLANKING_MODES`] and of
+/// one colour all over (on 2.0.1.2's run: going into a cave its submodes 1-6, out of one 1-7, out of a cellar 4-9,
+/// into one from 3; no submode rule fits all four, and play in a room never draws a single colour).
+fn blank_screen(mode: u8, play: &[u8]) -> bool {
+    BLANKING_MODES.contains(&mode) && play.iter().all(|&p| p == play[0])
 }
 
 /// How far the explosion being made has got: replay frames played << 32 | frames.
@@ -148,8 +197,12 @@ impl Exploded {
             }
             let Some(origin) = play_area_origin(ram, &track) else { continue };
             let pixels = player.nes().pixels().context("the frame was not rendered")?;
+            let play = &pixels[PLAY_TOP * SCREEN_W..(PLAY_TOP + PLAY_H) * SCREEN_W];
+            if !keep.blank_screens && blank_screen(mode, play) {
+                continue;
+            }
             let at = pictures.len();
-            pictures.extend_from_slice(&pixels[PLAY_TOP * SCREEN_W..(PLAY_TOP + PLAY_H) * SCREEN_W]);
+            pictures.extend_from_slice(play);
             if let Some((x0, x1)) = curtain(mode, left, right).filter(|_| !keep.curtains) {
                 for row in pictures[at..].as_chunks_mut::<SCREEN_W>().0 {
                     row[..x0].fill(CLEAR);
@@ -268,15 +321,23 @@ impl Exploded {
         self.rooms.iter().map(|r| (r.level, r.room, r.frames.len())).collect()
     }
 
-    /// A canvas the world's size with one live render a room, `key` naming them (the replay and how it was
-    /// exploded); the canvas's frame 0 is kept frame `start`.
-    pub fn canvas(self: &Arc<Exploded>, key: &str, start: u64) -> anyhow::Result<Canvas> {
-        let mut canvas = Canvas::new(world::WIDTH, world::HEIGHT);
-        for (i, room) in self.rooms.iter().enumerate() {
-            let live = RoomLoop { exploded: Arc::clone(self), room: i, start };
+    /// A canvas of `map` with one live render for each of its rooms, `key` naming them (the replay and how it was
+    /// exploded); the canvas's frame 0 is kept frame `start`; rooms with a short loop held as `hold` says.
+    pub fn canvas(self: &Arc<Exploded>, key: &str, start: u64, map: Map, hold: Option<Hold>) -> anyhow::Result<Canvas> {
+        let (mx, my, mw, mh) = map.area();
+        let inside = |(x, y): (i32, i32)| (mx..mx + mw as i32).contains(&x) && (my..my + mh as i32).contains(&y);
+        let mut canvas = Canvas::new(mw, mh);
+        let held = hold.map_or("none".into(), |h| format!("{}-{}", h.under, h.to));
+        for (i, room) in self.rooms.iter().enumerate().filter(|(_, r)| inside(r.origin)) {
+            let n = room.frames.len() as u64;
+            let period = match hold {
+                Some(h) if n < u64::from(h.under) => n.max(u64::from(h.to)),
+                _ => n,
+            };
+            let live = RoomLoop { exploded: Arc::clone(self), room: i, start, period, map: (mx, my, mw, mh) };
             let name = format!("room-{}-{:02x}-{}-{}", room.level, room.room, room.origin.0, room.origin.1);
-            let content = Content::Live { key: format!("{key}/start-{start}/{name}"), live: Arc::new(live) };
-            canvas.add(Item::new(name, content, 0, 0))?;
+            let key = format!("{key}/start-{start}/{map:?}/hold-{held}/{name}");
+            canvas.add(Item::new(name, Content::Live { key, live: Arc::new(live) }, 0, 0))?;
         }
         Ok(canvas)
     }
@@ -289,27 +350,38 @@ struct RoomLoop {
     room: usize,
     /// The kept frame the render's frame 0 is.
     start: u64,
+    /// Frames in its loop: its own, then its last held (`Hold`).
+    period: u64,
+    /// The map it is drawn on: its top-left in the world, and its size.
+    map: (i32, i32, u32, u32),
 }
 
 impl RoomLoop {
     /// The kept frame (and the picture's offset from the room) the room shows at render frame `t`: its loop set so
-    /// that the first frame of its first visit shows when the replay reaches it.
+    /// that the first frame of its first visit shows when the replay reaches it, its last frame held to the end of
+    /// its period.
     fn frame(&self, t: u64) -> (u32, i16, i16) {
         let room = &self.exploded.rooms[self.room];
         let first = i64::from(room.frames[0].0);
-        let n = room.frames.len() as i64;
-        room.frames[(t as i64 + self.start as i64 - first).rem_euclid(n) as usize]
+        let at = (t as i64 + self.start as i64 - first).rem_euclid(self.period as i64) as usize;
+        room.frames[at.min(room.frames.len() - 1)]
+    }
+
+    /// Where the room is on its map.
+    fn origin(&self) -> (i32, i32) {
+        let (x, y) = self.exploded.rooms[self.room].origin;
+        (x - self.map.0, y - self.map.1)
     }
 }
 
 impl Live for RoomLoop {
     fn size(&self) -> (u32, u32) {
-        (world::WIDTH, world::HEIGHT)
+        (self.map.2, self.map.3)
     }
 
     fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
         let (kept, dx, dy) = self.frame(t);
-        let (x, y) = self.exploded.rooms[self.room].origin;
+        let (x, y) = self.origin();
         let indices = self.exploded.picture(kept as usize);
         let mut image = Image::new(SCREEN_W as u32, PLAY_H as u32);
         for (out, &index) in image.rgba.as_chunks_mut::<4>().0.iter_mut().zip(indices.iter()) {
@@ -325,7 +397,7 @@ impl Live for RoomLoop {
 
     fn place(&self, t: u64) -> anyhow::Result<Option<(i32, i32, u32, u32)>> {
         let (_, dx, dy) = self.frame(t);
-        let (x, y) = self.exploded.rooms[self.room].origin;
+        let (x, y) = self.origin();
         Ok(Some((x + i32::from(dx), y + i32::from(dy), SCREEN_W as u32, PLAY_H as u32)))
     }
 
@@ -355,13 +427,14 @@ pub fn exploded(
     dir: Option<&Path>,
 ) -> anyhow::Result<(Arc<Exploded>, String)> {
     let sha1 = sha1_smol::Sha1::from(&bytes).digest().to_string();
-    let Keep { scrolls, caves, curtains } = keep;
-    let name = format!("{sha1}/explode/scrolls-{scrolls}-caves-{caves}-curtains-{curtains}");
+    let Keep { scrolls, caves, curtains, blank_screens } = keep;
+    let kept = format!("scrolls-{scrolls}-caves-{caves}-curtains-{curtains}-blank-screens-{blank_screens}");
+    let name = format!("{sha1}/explode/{kept}");
     // What makes the pictures: this code and the game's program.
     let mut made_by = sha1_smol::Sha1::from(SOURCES.concat());
     made_by.update(rom.prg());
     let code = made_by.digest().to_string();
-    let file = json!({"kind": "explode", "code": code, "scrolls": scrolls, "caves": caves, "curtains": curtains});
+    let file = json!({"kind": "explode", "code": code, "keep": kept});
     let file_key = sha1_smol::Sha1::from(file.to_string().as_bytes()).digest().to_string();
     let base = dir.map(|d| d.join(&sha1).join(file_key));
     let key = (sha1, keep);
@@ -375,7 +448,7 @@ pub fn exploded(
         None => {
             let made = Exploded::new(rom, bytes, keep)?;
             if let Some(base) = &base {
-                made.save(base, &code, &format!("scrolls-{scrolls}-caves-{caves}-curtains-{curtains}"))?;
+                made.save(base, &code, &kept)?;
             }
             Arc::new(made)
         }
@@ -390,12 +463,13 @@ pub fn exploded(
 mod tests {
     use super::*;
 
-    /// Three rooms: A for kept frames 0-9 and 20-24, B for 10-19, C for 25-29 (as if the game went A, B, A, C).
+    /// Three rooms: A for kept frames 0-9 and 20-24, B for 10-19, C (a dungeon room) for 25-29 (as if the game went
+    /// A, B, A, C).
     fn exploded() -> Arc<Exploded> {
         let mut rooms = vec![
             Room { level: 0, room: 0, origin: (0, 0), frames: Vec::new() },
             Room { level: 0, room: 1, origin: (256, 0), frames: Vec::new() },
-            Room { level: 0, room: 2, origin: (512, 0), frames: Vec::new() },
+            Room { level: 1, room: 0x13, origin: (768, world::DUNGEONS.1 as i32 + 176), frames: Vec::new() },
         ];
         for k in 0..30u32 {
             let r = match k {
@@ -413,10 +487,16 @@ mod tests {
         Arc::new(Exploded { pictures, replay_frames: (100..130).collect(), see_through: vec![14], rooms })
     }
 
+    /// Room `room` on the world's map, looping its own frames.
+    fn looping(e: &Arc<Exploded>, room: usize, start: u64) -> RoomLoop {
+        let period = e.rooms[room].frames.len() as u64;
+        RoomLoop { exploded: Arc::clone(e), room, start, period, map: Map::World.area() }
+    }
+
     #[test]
     fn following_link_plays_each_room_from_its_first_visit() {
         let e = exploded();
-        let loop_of = |room, start| RoomLoop { exploded: Arc::clone(&e), room, start };
+        let loop_of = |room, start| looping(&e, room, start);
         let (a, b, c) = (loop_of(0, 0), loop_of(1, 0), loop_of(2, 0));
         // Where the game is, its room shows that very frame on the first visit.
         for t in 0..20 {
@@ -438,7 +518,7 @@ mod tests {
     #[test]
     fn a_room_is_drawn_from_its_frames_and_only_where_it_is() {
         let e = exploded();
-        let b = RoomLoop { exploded: e, room: 1, start: 0 };
+        let b = looping(&e, 1, 0);
         let frame = b.at(13).unwrap().unwrap();
         assert_eq!((frame.x, frame.y), (256, 0));
         let [r, g, bl] = PALETTE[13];
@@ -450,6 +530,40 @@ mod tests {
         let frame = b.at(14).unwrap().unwrap();
         assert_eq!((frame.image.pixel(5, 5), frame.image.pixel(200, 5)[3]), ([0; 4], 255));
         assert!(!b.opaque(14));
+    }
+
+    /// A short room holds its last frame to the length asked for; its first visit still lines up.
+    #[test]
+    fn a_short_room_holds_its_last_frame() {
+        let e = exploded();
+        let canvas = e.canvas("k", 0, Map::World, Some(Hold { under: 8, to: 12 })).unwrap();
+        assert_eq!(canvas.items.len(), 3);
+        // C has 5 frames (kept 25-29): held to 12; A (15) and B (10) are not under 8 and loop as they are.
+        let c = RoomLoop { exploded: Arc::clone(&e), room: 2, start: 0, period: 12, map: Map::World.area() };
+        let shown: Vec<u32> = (25..39).map(|t| c.frame(t).0).collect();
+        assert_eq!(shown, [25, 26, 27, 28, 29, 29, 29, 29, 29, 29, 29, 29, 25, 26]);
+    }
+
+    /// A map's canvas holds its rooms only, placed from its top-left.
+    #[test]
+    fn a_map_holds_its_rooms_from_its_top_left() {
+        let e = exploded();
+        let overworld = e.canvas("k", 0, Map::Overworld, None).unwrap();
+        assert_eq!((overworld.width, overworld.height, overworld.items.len()), (4096, 1408, 2));
+        let dungeons = e.canvas("k", 0, Map::Dungeons, None).unwrap();
+        assert_eq!((dungeons.width, dungeons.height, dungeons.items.len()), (8192, 1408, 1));
+        let c = RoomLoop { exploded: e, room: 2, start: 0, period: 5, map: Map::Dungeons.area() };
+        assert_eq!(c.place(25).unwrap(), Some((768, 176, 256, 176)));
+    }
+
+    #[test]
+    fn only_a_single_colour_in_a_cave_or_cellar_change_is_a_blank_screen() {
+        let blank = [0x0Fu8; PLAY];
+        let mut drawn = blank;
+        drawn[PLAY / 2] = 0x30;
+        assert!(blank_screen(0x0B, &blank) && blank_screen(0x0A, &blank) && blank_screen(0x09, &blank));
+        assert!(!blank_screen(0x0B, &drawn), "a cave being drawn");
+        assert!(!blank_screen(0x05, &blank), "play is never taken for one");
     }
 
     #[test]

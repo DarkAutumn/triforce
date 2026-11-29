@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "py"))
 from trivideo import scenes  # noqa: E402
 
 INTRO = Path(__file__).resolve().parents[1] / "scenes" / "introduction.scene"
-SIZES = {"overworld-alive": (4096, 1408), "dungeons-alive": (8192, 1408)}
+SIZES = {"overworld-alive": (4096, 1408), "dungeons-alive": (8192, 1408), "world-alive": (12288, 1408)}
 
 
 def intro() -> scenes.Spec:
@@ -43,20 +43,24 @@ def one_shot(end: str) -> list[int]:
 
 def test_the_introduction_reads_as_written():
     spec = intro()
-    assert list(spec.canvases) == ["overworld-alive", "dungeons-alive"]
-    overworld, dungeons = spec.canvases.values()
+    assert list(spec.canvases) == ["overworld-alive", "dungeons-alive", "world-alive"]
+    overworld, dungeons, world = spec.canvases.values()
     assert [(i.canvas, i.dim, i.animation_speed) for i in overworld[:2]] == [
         ("overworld", 0.5, 1.0), ("overworld-enemies", 0.5, 0.5)]
     run = overworld[2]
-    assert (run.replay, run.mode, run.menus, run.scrolls, run.caves, run.curtains, run.start, run.z) == (
-        "replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay", "explode", False, False, False, False,
-        "first-drawn", 2)
+    assert (run.replay, run.mode, run.map, run.menus, run.scrolls, run.caves, run.curtains, run.blank_screens,
+            run.hold, run.start, run.z) == (
+        "replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay", "explode", "overworld", False, False,
+        False, False, False, (300, 300), "first-drawn", 2)
     assert [(i.dim, i.animation_speed) for i in dungeons[:2]] == [(0.5, 1.0), (0.5, 0.5)]
-    assert (dungeons[2].replay, dungeons[2].mode, dungeons[2].y) == (run.replay, "explode", -1584)
-    assert (dungeons[2].scrolls, dungeons[2].caves, dungeons[2].curtains) == (False, False, False)
+    assert (dungeons[2].replay, dungeons[2].map, dungeons[2].x, dungeons[2].y) == (run.replay, "dungeons", 0, 0)
+    assert (dungeons[2].scrolls, dungeons[2].caves, dungeons[2].curtains, dungeons[2].hold) == (
+        False, False, False, (300, 300))
+    assert [(i.canvas, i.x) for i in world] == [("overworld-alive", 0), ("dungeons-alive", ("overworld-alive.width",))]
+    assert scenes.resolve(world[1].x, SIZES) == 4096
     assert spec.music == scenes.Music("overworld", 0.1, True)
-    assert [c.size for c in spec.cameras.values()] == [(1920, 1080), (1920, 1080)]
-    assert [s.name for s in spec.shots] == ["overworld-pan", "dungeons-pan"]
+    assert [(c.canvas, c.size) for c in spec.cameras.values()] == [("world-alive", (1920, 1080))]
+    assert [s.name for s in spec.shots] == ["pan"]
     assert [(c.seconds, c.file) for c in spec.cues] == [(0.0, None), (9.0, None)]
     assert spec.cues[0].text == "This is The Legend of Zelda, one of the hardest games for the NES."
 
@@ -74,18 +78,39 @@ def test_a_replay_item_says_how_it_is_drawn():
     assert (item.mode, item.start, item.x) == ("as-played", 17000, 100)
 
 
-def test_an_exploded_replay_never_menus_and_may_leave_caves_and_curtains_out():
+def test_an_exploded_replay_never_menus_and_may_leave_things_out():
     text = f"canvases: {{a: [{{replay: {REPLAY}, mode: explode, scrolls: false}}]}}\n" + BASE
     item = scenes.parse(text, "t").canvases["a"][0]
-    assert (item.mode, item.menus, item.scrolls, item.caves, item.curtains) == ("explode", False, False, True, True)
+    assert (item.mode, item.menus, item.scrolls, item.caves, item.curtains, item.blank_screens, item.map,
+            item.hold) == ("explode", False, False, True, True, False, "world", None)
     with pytest.raises(scenes.SceneError, match="never shows the menuing"):
         scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: explode, menus: false}}]}}\n" + BASE, "t")
-    text = f"canvases: {{a: [{{replay: {REPLAY}, mode: explode, caves: false, curtains: false}}]}}\n" + BASE
+    text = (f"canvases: {{a: [{{replay: {REPLAY}, mode: explode, caves: false, curtains: false, blank-screens: true, "
+            f"map: dungeons, hold-short-rooms: {{under: 3s, to: 90f}}}}]}}\n" + BASE)
     item = scenes.parse(text, "t").canvases["a"][0]
-    assert (item.caves, item.curtains) == (False, False)
-    for key in ("caves", "curtains"):
+    assert (item.caves, item.curtains, item.blank_screens, item.map, item.hold) == (
+        False, False, True, "dungeons", (180, 90))
+    for key, value in (("caves", "false"), ("curtains", "false"), ("blank-screens", "true"), ("map", "overworld"),
+                       ("hold-short-rooms", "{under: 1s, to: 1s}")):
         with pytest.raises(scenes.SceneError, match=f"only an exploded replay .* takes {key}"):
-            scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: overlay, {key}: false}}]}}\n" + BASE, "t")
+            scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: overlay, {key}: {value}}}]}}\n" + BASE, "t")
+    for bad, message in (("map: moon", "is not one of world, overworld, dungeons"),
+                         ("hold-short-rooms: {under: 1s}", "to is required")):
+        with pytest.raises(scenes.SceneError, match=message):
+            scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: explode, {bad}}}]}}\n" + BASE, "t")
+
+
+def test_a_place_may_measure_canvases():
+    text = ("canvases: {a: [{canvas: overworld}, {canvas: dungeons, x: overworld.width + 256, y: overworld.top - 8}]}"
+            "\ncameras: {c: {canvas: a, fit: height, moves: [{pan: {right: a.width - 100, top: 0}, over: 3f}]}}"
+            "\nshots: {s: {show: c, until: c.done}}")
+    spec = scenes.parse(text, "t")
+    item = spec.canvases["a"][1]
+    sizes = {"overworld": (4096, 1408), "dungeons": (8192, 1408), "a": (12544, 1408)}
+    assert (scenes.resolve(item.x, sizes), scenes.resolve(item.y, sizes)) == (4352, -8)
+    path = scenes.camera_path(spec.cameras["c"], sizes)
+    assert len(path) == 3 and path[0][:2] == (0, 0)
+    assert abs(path[-1][0] + 1920 / path[-1][2] - (12544 - 100)) < 1e-6, "the camera's right edge where asked"
 
 
 def test_a_cue_names_its_recording_in_brackets():
@@ -97,19 +122,18 @@ def test_a_cue_names_its_recording_in_brackets():
 
 
 def test_a_pan_ends_exactly_on_the_edge():
-    path = scenes.camera_path(intro().cameras["overworld-cam"], (4096, 1408))
-    assert len(path) == 479
+    path = scenes.camera_path(intro().cameras["world-cam"], SIZES)
+    assert len(path) == round((12288 - 1920 * 1408 / 1080) / 200 * 60) + 1 == 2936
     assert path[0] == (0.0, 0.0, 1080 / 1408)
-    assert abs(path[-1][0] - (4096 - 1920 * 1408 / 1080)) < 1e-6
+    assert abs(path[-1][0] - (12288 - 1920 * 1408 / 1080)) < 1e-6
     assert all(a[0] < b[0] for a, b in zip(path, path[1:]))
 
 
-def test_the_introduction_cuts_when_each_pan_reaches_the_right_edge():
+def test_the_introduction_pans_once_to_the_dungeons_right_end():
     shots = scenes.timeline(intro(), SIZES)
-    assert [len(frames) for frames in shots] == [479, 1708]
-    for frames, width in zip(shots, (4096, 8192)):
-        last = frames[-1][0]
-        assert abs(last.x + 1920 / last.zoom - width) < 1e-6
+    assert [len(frames) for frames in shots] == [2936]
+    last = shots[0][-1][0]
+    assert abs(last.x + 1920 / last.zoom - (4096 + 8192)) < 1e-6
 
 
 def test_durations():
@@ -152,7 +176,7 @@ def test_a_hold_stays_put():
     hold = ONE_CAMERA.replace("      - pan: right\n        speed: 200", "      - hold: 2s")
     text = hold.format(end="until: cam.done")
     spec = scenes.parse(text, "t")
-    path = scenes.camera_path(spec.cameras["cam"], (4096, 1408))
+    path = scenes.camera_path(spec.cameras["cam"], {"overworld": (4096, 1408)})
     assert len(path) == 121 and len(set(path)) == 1
 
 
@@ -181,7 +205,13 @@ BASE = "cameras: {c: {canvas: overworld, fit: height}}\nshots: {s: {show: c, for
      "shots: {s: {show: c, until: d.right = overworld.right}}", "", "not a camera this shot shows"),
     ("cameras: {overworld: {canvas: overworld, fit: height}}\nshots: {s: {show: overworld, for: 1s}}", "",
      "is the name of a canvas"),
-    ("canvases: {a: [{canvas: b}], b: [{canvas: a}]}\n" + BASE, "", "holds itself"),
+    ("canvases: {a: [{canvas: b}], b: [{canvas: a}]}\n" + BASE, "", "holds or measures itself"),
+    ("canvases: {a: [{canvas: overworld, x: b.width}], b: [{canvas: a}]}\n" + BASE, "", "holds or measures itself"),
+    ("canvases: {a: [{canvas: overworld, x: nope.width}]}\n" + BASE, "", "no canvas 'nope'"),
+    ("canvases: {a: [{canvas: overworld, x: overworld.zoom}]}\n" + BASE, "", "a canvas has left"),
+    ("canvases: {a: [{canvas: overworld, x: overworld.width+1}]}\n" + BASE, "", "spaces around"),
+    ("cameras: {c: {canvas: overworld, fit: height, start: {left: 0, right: 5}}}\n" + BASE.split("\n")[1], "",
+     "one of left and right"),
     ("canvases: {a: [{canvas: overworld-enemies, animation-speed: 0}]}\n" + BASE, "", "is not above 0"),
     ("canvases: {a: [{replay: " + REPLAY + ", mode: boxed}]}\n" + BASE, "", "is not one of overlay, as-played"),
     ("canvases: {a: [{replay: replays/nope.tfreplay}]}\n" + BASE, "", "no replay replays/nope.tfreplay"),

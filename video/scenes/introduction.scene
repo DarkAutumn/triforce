@@ -1,4 +1,4 @@
-# The opening: the whole overworld with the best run playing over it, then every dungeon.
+# The opening: the whole overworld with the best run playing over it, then every dungeon, in one pan.
 
 music:
   song: overworld
@@ -15,13 +15,20 @@ canvases:
       dim: 0.5
     # The newest best whole run, exploded: every room it plays in at once, each looping its own frames, lined up
     # so that following Link plays the game. (overlay: one picture over the room the game is in; as-played: the
-    # whole screen, menus and all, in a box at x, y.) scrolls: false leaves the room scrolls out, caves: false the
-    # caves, curtains: false the black of the curtain opening on a level (see-through until the room is drawn).
+    # whole screen, menus and all, in a box at x, y.) map: the part of the world it covers, from its top-left
+    # (world, overworld, dungeons). scrolls: false leaves the room scrolls out, caves: false the caves, curtains:
+    # false the black of the curtain opening on a level (see-through until the room is drawn); blank-screens: true
+    # would keep the blank screens of going into or out of a cave or cellar. hold-short-rooms: a room whose loop is
+    # shorter than `under` holds its last frame until its loop lasts `to`.
     - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
       mode: explode
+      map: overworld
       scrolls: false
       caves: false
       curtains: false
+      hold-short-rooms:
+        under: 5s
+        to: 5s
       z: 2
   dungeons-alive:
     - canvas: dungeons
@@ -30,41 +37,37 @@ canvases:
       z: 1
       animation-speed: 0.5
       dim: 0.5
-    # The same run's dungeon rooms: the exploded world is the overworld above the dungeons, so it goes up by the
-    # dungeons' place in it (9 rooms of 176).
     - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
       mode: explode
+      map: dungeons
       scrolls: false
       caves: false
       curtains: false
-      y: -1584
+      hold-short-rooms:
+        under: 5s
+        to: 5s
       z: 2
+  # The overworld, then the dungeons to its right.
+  world-alive:
+    - canvas: overworld-alive
+    - canvas: dungeons-alive
+      x: overworld-alive.width
 
 cameras:
-  overworld-cam:
-    canvas: overworld-alive
+  world-cam:
+    canvas: world-alive
     size: [1920, 1080]
     fit: height
     start: left
     moves:
-      - pan: right
-        speed: 200
-  dungeons-cam:
-    canvas: dungeons-alive
-    size: [1920, 1080]
-    fit: height
-    start: left
-    moves:
-      - pan: right
+      # The camera's right edge to the dungeons' right end.
+      - pan: {right: overworld-alive.width + dungeons-alive.width}
         speed: 200
 
 shots:
-  overworld-pan:
-    show: overworld-cam
-    until: overworld-cam.right = overworld-alive.right
-  dungeons-pan:
-    show: dungeons-cam
-    until: dungeons-cam.right = dungeons-alive.right
+  pan:
+    show: world-cam
+    until: world-cam.done
 ---
 # Lines that start with # are notes. A line that starts with @ and a time starts a cue; everything under it,
 # up to the next @ line, is its text. @0:00 [audio/intro0.wav] plays that recording (a path under video/);

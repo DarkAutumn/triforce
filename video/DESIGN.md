@@ -199,27 +199,35 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   coordinates: the overworld at 0, 0) or `as-played` (the whole screen, a 256 x 240 box at x, y); `menus: false`
   and `scrolls: false` leave the menuing and the room scrolls out; `start` a replay frame or `first-drawn` (the
   default: the first frame that draws anything). A replay plays on the scene's clock (frame t of the scene is its
-  frame t). A canvas is the size of the canvases on it; a replay draws over them wherever it goes.
-- **Explode** (`mode: explode`, the owner Nov 29): every room the replay plays in, all at once in its place in the
-  world, each looping its own frames (every visit's, one after another: "display the first then the second, mash
-  those together"), each room's loop set so that the first frame of its first visit shows on the scene frame the
-  replay reaches it: following Link from room to room plays the game as it was played (a later visit comes round in
-  its room's loop, not when the game came back). Never the menuing (`menus` is refused); `scrolls` an option (a
-  scroll's frames go to the room it scrolls into); a cave's or the stairs' frames to the room they are drawn over,
-  `caves: false` leaving the caves out (game modes `$0B`, `$0C`); `curtains: false` makes the black of the curtain
-  on a level see-through: the frames drawn while the level loads (mode 2) and while the room opens from the middle
-  (mode 3), each outside the tile columns the curtain has drawn, read from RAM (asm:Mode_UpdateCurtainEffect's
-  `ObjX[$0C]`, `ObjX[$0D]` as the frame before left them: the picture of a frame is drawn with those), never from
-  the colours. `video_render::explode`: the replay played once, rendered (a whole game about 45-60 s on the busy
-  machine; 2.0.1.2's run: 206 rooms, 97,783 frames, 4.2 GB of play areas as colour indices), kept as
-  `video/assets/explode/<replay SHA-1>/<key>.bin` and `.json` and read back in about a second; the key is the
-  options and a hash of the code that explodes (its source) and the ROM's program, so an edit to the code makes it
-  again, and saving one deletes that replay's others of other code or the same options. One in memory a process,
-  shared by a scene's maps and its rebuilds. Each room is a live render the camera skips when it is off screen, and
-  an opaque one (but at its see-through frames): what it covers whole is not drawn (the
-  monsters walking under a room being played); frames render side by side (about 20 ms a 1920 x 1080 frame; the
-  introduction builds in about 45 s). The world is the overworld over the dungeons, so a dungeons canvas takes it at
-  `y: -1584`.
+  frame t). A canvas is the size of the canvases on it; a replay draws over them wherever it goes. **An item's x and
+  y, and a camera's anchors, may measure canvases** (the owner, Nov 29: "I'd like it expressed that way in the yaml
+  too, not a hard value"): a number or a sum of numbers and `<canvas>.<left|top|width|height|right|bottom>` with
+  spaces around ` + ` and ` - ` (`x: overworld-alive.width`), worked out once every canvas's size is known; a
+  canvas placed by its own size is an error.
+- **Explode** (`mode: explode`, the owner Nov 29): every room the replay plays in, all at once in its place, each
+  looping its own frames (every visit's, one after another: "display the first then the second, mash those
+  together"), each room's loop set so that the first frame of its first visit shows on the scene frame the replay
+  reaches it: following Link from room to room plays the game as it was played (a later visit comes round in its
+  room's loop, not when the game came back). `map: world | overworld | dungeons`: the canvas is that part of the
+  world, its rooms placed from its top-left (`dungeons`: the dungeons' top-left at 0, 0, the size of the built-in
+  `dungeons`). Never the menuing (`menus` is refused); `scrolls` an option (a scroll's frames go to the room it
+  scrolls into); a cave's or the stairs' frames to the room they are drawn over, `caves: false` leaving the caves
+  out (game modes `$0B`, `$0C`); the blank screens of going into or out of a cave or cellar (a play area of one
+  colour drawn in modes `$09`-`$0C`) always left out unless `blank-screens: true`; `curtains: false` makes the black
+  of the curtain on a level see-through: the frames drawn while the level loads (mode 2) and while the room opens
+  from the middle (mode 3), each outside the tile columns the curtain has drawn, read from RAM
+  (asm:Mode_UpdateCurtainEffect's `ObjX[$0C]`, `ObjX[$0D]` as the frame before left them: the picture of a frame is
+  drawn with those), never from the colours. `hold-short-rooms: {under: 5s, to: 5s}`: a room whose loop is shorter
+  than `under` holds its last frame until the loop lasts `to` (the owner: "The fast looping for short rooms is
+  distracting"); its first visit still lines up. `video_render::explode`: the replay played once, rendered (a whole
+  game about 45-60 s on the busy machine; 2.0.1.2's run: 206 rooms, 97,783 frames, 4.2 GB of play areas as colour
+  indices), kept as `video/assets/explode/<replay SHA-1>/<key>.bin` and `.json` and read back in about a second; the
+  key is what it keeps and a hash of the code that explodes (its source) and the ROM's program, so an edit to the
+  code makes it again, and saving one deletes that replay's others of other code or the same options. One in memory
+  a process, shared by a scene's maps and its rebuilds (the map and the hold are only how its canvas is cut). Each
+  room is a live render the camera skips when it is off screen, and an opaque one (but at its see-through frames):
+  what it covers whole is not drawn (the monsters walking under a room being played); frames render side by side
+  (about 20 ms a 1920 x 1080 frame).
 - **Music**: `music: {song: overworld, volume: 0.4, loop: true}` under the whole scene: one of the game's songs
   (`overworld`, `dungeon`, `level-9`, `title`, `ending`, `ganon`, `zelda`, `end-of-level`, `item`), captured once
   by the game's own sound driver alone (`zcore::tracks::capture`: the driver from zeroed RAM on its own 6502, no
@@ -229,8 +237,10 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   differently; played on, the driver writes the loop again frame for frame: a test). Looping goes round it; once
   plays it through. `--no-music` leaves it out.
 - **Camera**: a definition: a canvas, **its own size** in screen pixels, how it frames the canvas (`fit: height |
-  width | all` or `zoom`), where it `start`s (`left`, `top-right`, `center`, `[x, y]`, ...) and its `moves` (`pan:
-  <anchor>` by `speed` or `over` a duration, `hold`), on its own clock.
+  width | all` or `zoom`), where it `start`s (`left`, `top-right`, `center`, `[x, y]`, or where its edges go:
+  `{left|right: x, top|bottom: y}`, each a number or a sum measuring canvases) and its `moves` (`pan: <anchor>` by
+  `speed` or `over` a duration, `hold`), on its own clock. `pan: {right: overworld-alive.width +
+  dungeons-alive.width}` takes the camera's right edge there.
 - **Shot**: the screen's arrangement for a span of time: the cameras it `show`s, each at a screen x, y and z (four
   in a grid, overlapping, ...), and when it ends: `for: 8.7s` or `87f` (frames), `until:` a condition
   (`overworld-cam.right = overworld-alive.right`, `cam.done`, `<`, `>=`, sums with ` + ` / ` - `; a list is AND),
@@ -475,3 +485,10 @@ Building and testing (directly, not through the job queue, until the owner says 
   curtain's columns were measured on 2.0.1.2's run against the black tile columns of every curtain frame (a
   throwaway probe): a frame shows the columns its previous frame left in RAM. The explosion's cache dropped its
   version number for a hash of its own code (the owner: "Why are you versioning exploding?").
+- **Nov 29, one pan; blank screens; short rooms held** (the owner's asks): the introduction is one canvas,
+  `world-alive` (the overworld, then the dungeons at `x: overworld-alive.width`), and one camera panning its right
+  edge to `overworld-alive.width + dungeons-alive.width` (49 s at 200 a second); exploded replays take `map:` (the
+  dungeons' at 0, 0), leave out the blank screens of caves and cellars unless `blank-screens: true` (measured on
+  2.0.1.2's run: going into a cave, out of one, into and out of a cellar, each blank in different submodes, so the
+  rule is the mode and a single colour), and `hold-short-rooms` (the owner's "hold-ending { when: duration < 5s;
+  min-time: 5s }", renamed); the introduction holds rooms under 5 s to 5 s.

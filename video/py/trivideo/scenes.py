@@ -62,12 +62,14 @@ class Item:
     """One thing on a canvas of the file: another canvas (`canvas`), or a replay (`replay`, a path relative to the
     checkout) drawn `mode` from replay frame `start` (`first-drawn`: the first frame that draws anything), with or
     without its menuing and room scrolls. A replay plays on the scene's clock: its frame t is the scene's frame t.
-    `explode`: every room it plays in at once, each looping its own frames (`trivideo.explode`), never menuing;
-    `caves: false` leaves the caves out, `curtains: false` the black of the curtain opening on a level (see-through
-    where the room is not drawn yet)."""
+    `explode`: every room of `map` it plays in at once, each looping its own frames (`trivideo.explode`), never
+    menuing; `caves: false` leaves the caves out, `curtains: false` the black of the curtain opening on a level
+    (see-through where the room is not drawn yet), `blank-screens: true` keeps the blank screens of going into or out
+    of a cave or cellar; `hold` (frames: under, to) holds a short room's last frame. `x` and `y` are numbers or
+    expressions (`Length`)."""
     canvas: str | None = None
-    x: int = 0
-    y: int = 0
+    x: "Length" = 0
+    y: "Length" = 0
     z: int = 0
     scale: int = 1
     dim: float = 0.0
@@ -79,6 +81,9 @@ class Item:
     scrolls: bool = True
     caves: bool = True
     curtains: bool = True
+    blank_screens: bool = False
+    map: str = "world"
+    hold: tuple[int, int] | None = None
     start: int | str = FIRST_DRAWN
 
 
@@ -225,13 +230,68 @@ def _number(where: str, value, positive: bool = False, unit: bool = False) -> fl
     return float(value)
 
 
+Length = float | tuple[str, ...]
+"""A number, or a sum (`tokens`) of numbers and `<canvas>.<property>` terms joined by ` + ` or ` - `, worked out once
+the canvases' sizes are known: `x: overworld-alive.width`."""
+
+
+def _length(where: str, value) -> Length:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        tokens = tuple(value.split())
+        if tokens and len(tokens) % 2 == 1 and all(t in ("+", "-") for t in tokens[1::2]) and all(
+                TERM.match(t) for t in tokens[::2]):
+            return tokens
+    raise SceneError(f"{where}: {value!r} is not a number or a sum like overworld-alive.width + 256 (a canvas's "
+                     f"{', '.join(CANVAS_PROPERTIES)}; spaces around + and -)")
+
+
+def _named(value: Length) -> list[tuple[str, str]]:
+    """The canvases (and properties) a length names."""
+    if not isinstance(value, tuple):
+        return []
+    return [(m.group(2), m.group(3)) for m in map(TERM.match, value[::2]) if m.group(2) is not None]
+
+
+def _check_length(where: str, value: Length, canvases) -> None:
+    for name, prop in _named(value):
+        if name not in canvases:
+            raise SceneError(f"{where}: no canvas {name!r}")
+        if prop not in CANVAS_PROPERTIES:
+            raise SceneError(f"{where}: {name}.{prop}: a canvas has {', '.join(CANVAS_PROPERTIES)}")
+
+
+def resolve(value: Length, canvas_sizes: dict[str, tuple[int, int]]) -> float:
+    """A length's value with the canvases' sizes known."""
+    return float(value) if not isinstance(value, tuple) else _sum(list(value), {}, canvas_sizes)
+
+
+@dataclass(frozen=True)
+class Edges:
+    """An anchor by where the camera's edges go: `left`, `top` its top-left, `right`, `bottom` its other side (each a
+    length or None: that axis as it is)."""
+    left: Length | None = None
+    right: Length | None = None
+    top: Length | None = None
+    bottom: Length | None = None
+
+    def lengths(self) -> list[Length]:
+        return [v for v in (self.left, self.right, self.top, self.bottom) if v is not None]
+
+
 def _anchor(where: str, value):
     if isinstance(value, str) and value in ANCHORS:
         return value
-    if isinstance(value, list) and len(value) == 2 and all(
-            isinstance(v, (int, float)) and not isinstance(v, bool) for v in value):
-        return (float(value[0]), float(value[1]))
-    raise SceneError(f"{where}: {value!r} is not an anchor ({', '.join(ANCHORS)} or [x, y])")
+    if isinstance(value, list) and len(value) == 2:
+        return Edges(left=_length(f"{where}[0]", value[0]), top=_length(f"{where}[1]", value[1]))
+    if isinstance(value, dict) and value:
+        _keys(where, value, ("left", "right", "top", "bottom"))
+        if "left" in value and "right" in value or "top" in value and "bottom" in value:
+            raise SceneError(f"{where}: one of left and right, one of top and bottom")
+        return Edges(**{k: _length(f"{where}.{k}", v) for k, v in value.items()})
+    raise SceneError(f"{where}: {value!r} is not an anchor ({', '.join(ANCHORS)}, [x, y], or the camera's edges as "
+                     f"{{left|right: x, top|bottom: y}})")
 
 
 def _split(text: str) -> tuple[str, str | None, int]:
@@ -269,16 +329,17 @@ def _bool(where: str, value) -> bool:
 
 ITEM_KEYS = ("x", "y", "z", "scale", "dim", "transparency")
 CANVAS_ITEM_KEYS = ("canvas", *ITEM_KEYS, "animation-speed")
-REPLAY_ITEM_KEYS = ("replay", "mode", "menus", "scrolls", "caves", "curtains", "start", *ITEM_KEYS)
-EXPLODE_ONLY_KEYS = ("caves", "curtains")
+EXPLODE_ONLY_KEYS = ("caves", "curtains", "blank-screens", "map", "hold-short-rooms")
+REPLAY_ITEM_KEYS = ("replay", "mode", "menus", "scrolls", *EXPLODE_ONLY_KEYS, "start", *ITEM_KEYS)
+MAPS = ("world", "overworld", "dungeons")
 
 
 def _item(where: str, item) -> Item:
     if not isinstance(item, dict) or ("canvas" in item) == ("replay" in item):
         raise SceneError(f"{where}: an item is - canvas: NAME or - replay: PATH")
     placed = dict(
-        x=_int(f"{where}.x", item.get("x", 0)),
-        y=_int(f"{where}.y", item.get("y", 0)),
+        x=_length(f"{where}.x", item.get("x", 0)),
+        y=_length(f"{where}.y", item.get("y", 0)),
         z=_int(f"{where}.z", item.get("z", 0)),
         scale=_int(f"{where}.scale", item.get("scale", 1), 1),
         dim=_number(f"{where}.dim", item.get("dim", 0), unit=True),
@@ -303,10 +364,21 @@ def _item(where: str, item) -> Item:
     if start != FIRST_DRAWN:
         start = _int(f"{where}.start", start, 0)
     menus = mode != "explode" and _bool(f"{where}.menus", item.get("menus", True))
+    world_map = item.get("map", "world")
+    if world_map not in MAPS:
+        raise SceneError(f"{where}.map: {world_map!r} is not one of {', '.join(MAPS)}")
+    hold = None
+    if "hold-short-rooms" in item:
+        hw = f"{where}.hold-short-rooms"
+        _keys(hw, item["hold-short-rooms"], ("under", "to"), ("under", "to"))
+        hold = (duration(item["hold-short-rooms"]["under"], f"{hw}.under"),
+                duration(item["hold-short-rooms"]["to"], f"{hw}.to"))
     return Item(replay=str(item["replay"]), mode=mode, menus=menus,
                 scrolls=_bool(f"{where}.scrolls", item.get("scrolls", True)),
                 caves=_bool(f"{where}.caves", item.get("caves", True)),
-                curtains=_bool(f"{where}.curtains", item.get("curtains", True)), start=start, **placed)
+                curtains=_bool(f"{where}.curtains", item.get("curtains", True)),
+                blank_screens=_bool(f"{where}.blank-screens", item.get("blank-screens", False)),
+                map=world_map, hold=hold, start=start, **placed)
 
 
 def _music(raw) -> Music | None:
@@ -335,6 +407,8 @@ def _definition(data, name: str, path: str, definition: str) -> Spec:
         for i, item in enumerate(items):
             if item.canvas is not None and item.canvas not in known_canvases:
                 raise SceneError(f"canvases.{cname}[{i}].canvas: no canvas {item.canvas!r}")
+            for key in ("x", "y"):
+                _check_length(f"canvases.{cname}[{i}].{key}", getattr(item, key), known_canvases)
     _no_cycles(canvases)
 
     cameras: dict[str, CameraSpec] = {}
@@ -373,6 +447,9 @@ def _definition(data, name: str, path: str, definition: str) -> Spec:
                 "pan", anchor=_anchor(f"{mw}.pan", move["pan"]),
                 speed=_number(f"{mw}.speed", move["speed"], positive=True) if "speed" in move else None,
                 frames=duration(move["over"], f"{mw}.over") if "over" in move else None))
+        for anchor in (start, *(m.anchor for m in moves if m.kind == "pan")):
+            for length in anchor.lengths() if isinstance(anchor, Edges) else []:
+                _check_length(f"{where}: an anchor", length, known_canvases)
         cameras[cam] = CameraSpec(cam, str(raw["canvas"]), size, fit, zoom, start, tuple(moves))
 
     raw_shots = data["shots"]
@@ -409,12 +486,14 @@ def _definition(data, name: str, path: str, definition: str) -> Spec:
 
 
 def _no_cycles(canvases: dict[str, list[Item]]):
+    """No canvas holds itself, nor is placed by its own size (through the canvases it holds or measures)."""
     def visit(name: str, trail: tuple[str, ...]):
         if name in trail:
-            raise SceneError(f"canvases.{trail[0]}: holds itself ({' -> '.join((*trail, name))})")
+            raise SceneError(f"canvases.{trail[0]}: holds or measures itself ({' -> '.join((*trail, name))})")
         for item in canvases.get(name, []):
-            if item.canvas is not None:
-                visit(item.canvas, (*trail, name))
+            for other in ([item.canvas] if item.canvas is not None else []) + [
+                    n for key in ("x", "y") for n, _ in _named(getattr(item, key))]:
+                visit(other, (*trail, name))
 
     for name in canvases:
         visit(name, ())
@@ -496,10 +575,11 @@ def _script(script: str, path: str, first_line: int) -> list[Cue]:
 # --- resolving -----------------------------------------------------------------------------------------------------
 
 
-def camera_path(camera: CameraSpec, canvas_size: tuple[int, int]) -> list[tuple[float, float, float]]:
-    """(x, y, zoom) for each of the camera's own frames: its start, then each move."""
+def camera_path(camera: CameraSpec, canvas_sizes: dict[str, tuple[int, int]]) -> list[tuple[float, float, float]]:
+    """(x, y, zoom) for each of the camera's own frames: its start, then each move (`canvas_sizes`: every canvas's,
+    for anchors that measure them)."""
     view_w, view_h = camera.size
-    canvas_w, canvas_h = canvas_size
+    canvas_w, canvas_h = canvas_sizes[camera.canvas]
     if camera.fit == "height":
         zoom = view_h / canvas_h
     elif camera.fit == "width":
@@ -511,8 +591,11 @@ def camera_path(camera: CameraSpec, canvas_size: tuple[int, int]) -> list[tuple[
     vw, vh = view_w / zoom, view_h / zoom
 
     def place(anchor, x: float, y: float) -> tuple[float, float]:
-        if isinstance(anchor, tuple):
-            return anchor
+        if isinstance(anchor, Edges):
+            at = {k: resolve(v, canvas_sizes) for k, v in vars(anchor).items() if v is not None}
+            x = at["left"] if "left" in at else at["right"] - vw if "right" in at else x
+            y = at["top"] if "top" in at else at["bottom"] - vh if "bottom" in at else y
+            return x, y
         if anchor == "center":
             return (canvas_w - vw) / 2, (canvas_h - vh) / 2
         for part in anchor.split("-"):
@@ -579,8 +662,7 @@ def timeline(spec: Spec, canvas_sizes: dict[str, tuple[int, int]]) -> list[list[
     """For each shot, for each of its frames, where each camera it shows is (in `show` order)."""
     out = []
     for shot in spec.shots:
-        paths = {p.camera: camera_path(spec.cameras[p.camera], canvas_sizes[spec.cameras[p.camera].canvas])
-                 for p in shot.show}
+        paths = {p.camera: camera_path(spec.cameras[p.camera], canvas_sizes) for p in shot.show}
         conditions = [c.split() for c in shot.until]
         first_sign: dict[int, float] = {}
         frames: list[list[Placed]] = []
@@ -656,7 +738,8 @@ class Scene:
         return self.stages[canvas].result()
 
 
-# A replay item's area when nothing else on its canvas gives the canvas a size.
+# A replay item's area when nothing else on its canvas gives the canvas a size (an exploded replay's: its map's, the
+# built-in canvas of that name, or the world).
 REPLAY_SIZES = {"overlay": None, "explode": None, "as-played": (256, 240)}
 
 
@@ -677,7 +760,8 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
         if item.mode == "explode":
             start = 0 if item.start == FIRST_DRAWN else item.start
             return trivideo.explode(REPO / item.replay, scrolls=item.scrolls, caves=item.caves,
-                                    curtains=item.curtains, start=start)[0]
+                                    curtains=item.curtains, blank_screens=item.blank_screens, start=start,
+                                    map=item.map, hold=item.hold)[0]
         skips = dict(skip_menus=not item.menus, skip_scrolls=not item.scrolls)
         opened = trivideo.replay(REPO / item.replay, item.mode, start=0 if item.start == FIRST_DRAWN else item.start,
                                  **skips)
@@ -700,7 +784,7 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
     def make(name: str) -> trivideo.Canvas:
         if name in BUILTIN_CANVASES:
             return trivideo.canvas(name)
-        width, height = size(name)
+        width, height = sizes[name]
         built = trivideo.Canvas.empty(f"{spec.name}/{name}", width, height)
         seen: dict[str, int] = {}
         for item in spec.canvases[name]:
@@ -708,11 +792,23 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
             base = item.canvas if item.canvas is not None else f"replay-{Path(item.replay).stem}"
             seen[base] = seen.get(base, 0) + 1
             item_name = base if seen[base] == 1 else f"{base}-{seen[base]}"
-            built.add(item_name, content, item.x, item.y, item.z, item.scale)
+            built.add(item_name, content, *place(item), item.z, item.scale)
             if item.dim or item.transparency or item.animation_speed != 1:
                 built.set(item_name, dim=item.dim, transparency=item.transparency,
                           animation_speed=item.animation_speed)
         return built
+
+    class Sizes(dict):
+        """Every canvas's size, each worked out when first asked for."""
+
+        def __missing__(self, name: str) -> tuple[int, int]:
+            self[name] = size(name)
+            return self[name]
+
+    sizes = Sizes()
+
+    def place(item: Item) -> tuple[int, int]:
+        return round(resolve(item.x, sizes)), round(resolve(item.y, sizes))
 
     def size(name: str) -> tuple[int, int]:
         """A canvas's size, known before it is made: a canvas is as big as the canvases on it (a replay draws over
@@ -721,10 +817,12 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
             c = canvas(name)
             return c.width, c.height
         items = spec.canvases[name]
-        sized = [(i, size(i.canvas)) for i in items if i.canvas is not None]
+        sized = [(i, sizes[i.canvas]) for i in items if i.canvas is not None]
         if not sized:
-            sized = [(i, REPLAY_SIZES[i.mode] or tuple(trivideo.WORLD_SIZE)) for i in items]
-        return (max(i.x + w * i.scale for i, (w, _) in sized), max(i.y + h * i.scale for i, (_, h) in sized))
+            sized = [(i, REPLAY_SIZES[i.mode] or (sizes[i.map] if i.map != "world" else tuple(trivideo.WORLD_SIZE)))
+                     for i in items]
+        return (max(place(i)[0] + w * i.scale for i, (w, _) in sized),
+                max(place(i)[1] + h * i.scale for i, (_, h) in sized))
 
     used = []
     for shot in spec.shots:
@@ -732,7 +830,13 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
             name = spec.cameras[p.camera].canvas
             if name not in used:
                 used.append(name)
-    sizes = {name: size(name) for name in [*used, *spec.canvases]}
+    for name in [*used, *spec.canvases]:
+        sizes[name]  # noqa: B018  (every size worked out here, before the stages' threads read them)
+    for camera in spec.cameras.values():
+        for anchor in (camera.start, *(m.anchor for m in camera.moves if m.kind == "pan")):
+            for length in anchor.lengths() if isinstance(anchor, Edges) else []:
+                for name, _ in _named(length):
+                    sizes[name]  # noqa: B018
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(used)), thread_name_prefix="stage")
     stages = {name: pool.submit(lambda n=name: canvas(n).stage()) for name in used}
     pool.shutdown(wait=False)
