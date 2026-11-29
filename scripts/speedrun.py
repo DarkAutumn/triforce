@@ -34,6 +34,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from triforce.board import NES_FPS, board_time, clock     # nothing built is needed until a replay is timed
+
 ROOT = Path(__file__).resolve().parents[1]
 BOARD = ROOT / 'target' / 'leaderboard' / 'zelda-any-noupa.json'
 API = 'https://www.speedrun.com/api/v1'
@@ -86,7 +88,7 @@ def fetch(out: Path) -> dict:
         run = entry['run']
         names = [_player(players.get(p.get('id') or p.get('name'), p)) for p in run['players']]
         runs.append({'place': entry['place'], 'player': ' & '.join(names), 'seconds': run['times']['primary_t'],
-                     'time': _clock(run['times']['primary_t']), 'date': run.get('date') or '',
+                     'time': clock(run['times']['primary_t']), 'date': run.get('date') or '',
                      'link': run.get('weblink', '')})
     runs.sort(key=lambda r: (r['place'], r['seconds']))
     data = {'game': game['names']['international'], 'category': category['name'] + (' (No Up+A)' if variables else ''),
@@ -104,17 +106,11 @@ def place(seconds: float, board: dict) -> int:
 TIMES = ROOT / 'target' / 'leaderboard' / 'times.json'
 
 
-def _clock(seconds: float) -> str:
-    from triforce.replay import clock  # pylint: disable=import-outside-toplevel
-    return clock(seconds)
-
-
 def describe(path: Path, cache: dict) -> dict:
     """Any replay: its ending, frames, the board's start and end frames and the time between (the module
-    docstring, ``triforce.replay.board_time``); a run that did not end the game is timed to its last frame."""
+    docstring, ``triforce.board.board_time``); a run that did not end the game is timed to its last frame."""
     import bz2  # pylint: disable=import-outside-toplevel
     import hashlib  # pylint: disable=import-outside-toplevel
-    from triforce.replay import NES_FPS, board_time  # pylint: disable=import-outside-toplevel
     data = path.read_bytes()
     data = bz2.decompress(data) if path.suffix == '.bz2' else data
     sha = hashlib.sha1(data).hexdigest()
@@ -180,7 +176,7 @@ def main(argv=None) -> int:
             kind = 'golden' if row['golden'] else 'run'
             where = f"{row['place']}/{len(board['runs']) + 1}" if row['place'] else ''
             print(f"{row['version']:9} {kind:7} {row['ending']:7} {row['frames']:>7} {row['start_frame'] or '-':>7} "
-                  f"{row['end_frame'] or '-':>7} {row['played_frames']:>7} {_clock(row['seconds']):>10} {where:>9}  "
+                  f"{row['end_frame'] or '-':>7} {row['played_frames']:>7} {clock(row['seconds']):>10} {where:>9}  "
                   f"{Path(row['file']).name}")
         if args.json:
             Path(args.json).write_text(json.dumps(rows, indent=1) + '\n')
@@ -190,7 +186,7 @@ def main(argv=None) -> int:
             print(f"{row['file']}: did not end the game ({row['ending']}), skipped")
             continue
         where = f"place {row['place']} of {len(board['runs']) + 1}" if board else ''
-        print(f"{_clock(row['seconds']):>10}  {where:>18}  frames {row['start_frame']}-{row['end_frame']}  "
+        print(f"{clock(row['seconds']):>10}  {where:>18}  frames {row['start_frame']}-{row['end_frame']}  "
               f"{row['file']}")
     return 0
 

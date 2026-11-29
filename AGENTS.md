@@ -884,7 +884,8 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   'interesting' [...] I want you do 250 runs and record the best and worst [...] save up to 3 runs that end 'stuck',
   with each [...] having a different room [...] capture detailed statistics about these runs [...] a .json that goes
   along with each run of this test that we persist long term [...] from power on, not a save state [...] should also
-  always fit in the 'fast lane' for the queue"). `scripts/full_runs.py runs250 [--models-dir DIR --team NAME]`
+  always fit in the 'fast lane' for the queue"). `scripts/full_runs.py runs250 [--models-dir DIR --team NAME]
+  [--version VERSION]` (name the version tested: without it the record says the playing code's version)
   freezes the team's pointers, plays 250 runs of `d3first` from console power on (`triforce job run --express ...`:
   the express place whatever the history estimates), keeps the best, the worst and up to 3 stuck runs in different
   rooms (copies under `target/`, archived to the backup with `archive_replays.py --kind runs-250`, never

@@ -1017,10 +1017,15 @@ def cmd_golden(args, extra: list[str]) -> int:
     fields = _fields(args, 'golden', q.JOBS_LANE, 'golden', command, root, RUN_NICE, subtask, description,
                      work=None, estimate=args.timeout, express=0, timeout=args.timeout)
 
+    archiver = root / 'scripts' / 'archive_replays.py'
+    # An older checkout's archiver has no --version (it names by META, as before); this one's files the race as the
+    # version raced: --version, else the checkout's VERSION.
+    named = version != 'unknown' and archiver.is_file() and "'--version'" in archiver.read_text(encoding='utf-8')
+
     def archive():
         if out.is_dir() and any(out.glob('*.tfreplay')):
-            subprocess.run([python, str(root / 'scripts' / 'archive_replays.py'), str(out),
-                            *(['--version', args.version] if args.version else [])], cwd=root, check=False)
+            subprocess.run([python, str(archiver), str(out), *(['--version', version] if named else [])], cwd=root,
+                           check=False)
     return run_job(fields, [Step('golden', command, root)], args.timeout,
                    on_timeout=lambda: f"no golden path in {minutes:g} minutes", after=archive)
 

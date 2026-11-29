@@ -3,7 +3,8 @@ replays be in the same folder structure we use for the rest? [...] put the best 
 
     triforce land replays VERSION --team TEAM --agent A [--golden PATH] [--measurement DIR ...] [--runs250 DIR]
                                   [--also DIR ...] [--golden-timeout 20m] [--keep-work] [--plan]
-    triforce land file VERSION --golden PATH --measurement DIR [DIR ...] [--runs250 DIR] [--also DIR ...]
+    triforce land file VERSION [--golden PATH] [--measurement DIR ...] [--runs250 DIR] [--also DIR ...]
+                               [--repo DIR]
     triforce land verify VERSION
     triforce replays [VERSION] [--json]
 
@@ -16,8 +17,8 @@ replays be in the same folder structure we use for the rest? [...] put the best 
     1000/   the official 1000-run measurement: ``<segment>/`` every run's replay, ``chains/<segment>.jsonl`` with its
             ``.meta.json`` (and ``.stats.json``), ``notes/`` the measurement folders' own files (comparisons)
     250/    the 250-run test (``scripts/full_runs.py runs250``): ``runs250.json`` (its record, as in
-            ``docs/runs250/``), ``kept/`` (best, worst, stuck), ``runs.jsonl`` with its meta, ``timing.json``,
-            ``route.json``
+            ``docs/runs250/``), ``kept/`` (its best, worst and stuck runs by its own ranking), ``runs.jsonl`` with
+            its meta, ``timing.json``, ``route.json``
 
 Each part is filed once, read-only, indexed in ``store.db`` (table ``replays``).  The version is the landing's own
 argument, never a replay's META: 2.0.1.0's golden and best run said 2.0.0.16 (recorded in a worktree before the
@@ -25,25 +26,29 @@ VERSION bump), so they were not archived as 2.0.1.0's.
 
 **The best whole run** (the owner, Nov 22: "Best is defined as 'fewest cheated items, completed in the fewest
 frames' in that order"): among the measurement's whole games that won, the fewest cheated items (bombs, keys and
-rupees together), then the fewest frames (a chain record's ``frames``, the board's time), then the lowest seed.  The
-whole games are the chains with no stop from console power on; a measurement without one (2.0.1.1's, before the
-decision of Nov 28 that official measurements play from power on) gives its whole route from the start state.
+rupees together), then the fewest frames (a chain record's ``frames``: the board's time within a frame), then the
+lowest seed.  The whole games are the chains with no stop from console power on; a measurement without one (2.0.1.1's,
+before the decision of Nov 28 that official measurements play from power on) gives its whole route from the start
+state.  A measurement with a whole game from power on that no run won has no best run (never the start state's).
 
 **The measurement** (``measurement_chains``): every segment of the route's table (``eval_batch.route_segments``)
 from its start to the next checkpoint (``golden.checkpoints``: the step out of the next triforce; the last two to
 the end), and the whole game from power on (``route-po``): 1000 runs each (seeds 0-999), ``--act model --clips on``.
 
-``replays`` (run from a shell, not a job: it queues and waits) adopts ``--golden`` and ``--measurement`` when
-given; otherwise it queues the golden race (``triforce job golden --version``) and the 19 chains (``triforce job
-run -- triforce eval-batch``), detached, into ``<checkout>/target/land/<VERSION>/`` (a piece already there, a
-winning golden or a chain's records, is not queued again), and waits for them; then it queues ``land file`` and
-waits; then removes the work folder it made (``--keep-work`` keeps it) and prints the lookup.  A version whose
-``best/`` and ``1000/`` are filed is verified instead (and only a missing ``250/`` filed).  ``file`` (a job of the
-queue: copies and hashes gigabytes) picks the best run, files ``1000/``, ``best/`` and ``250/`` (a part already
-filed is verified, never filed again), writes the golden and the best run into the checkout's ``replays/`` under
-their names (``git add``ed: commit them) and archives them to the backup (``scripts/archive_replays.py --version``).
-``verify`` re-hashes every filed part against its row.  ``triforce replays`` prints where each landed version's
-golden, best run (board time, cheated items), 1000-run folder and 250 folder are.
+``replays`` (run from a shell in the checkout whose code lands: it queues and waits) adopts ``--golden`` and
+``--measurement`` when given; otherwise it queues the golden race (``triforce job golden --version``) and the 19 chains
+(``triforce job run -- triforce eval-batch``), detached, into ``<checkout>/target/land/<VERSION>/``.  Each queued
+job's unit is kept in that folder's ``units.json`` as it starts, so running it again (after its shell died, or after
+a piece failed) waits on the jobs still running and queues only a piece with neither its output nor a live job.  It
+prints the ``triforce job wait`` line before it blocks; then it queues ``land file`` and waits; then removes the work
+folder it made (``--keep-work`` keeps it) and prints the lookup.  ``file`` (a job of the queue: copies and hashes
+gigabytes) verifies what is filed, picks the best run, files ``1000/``, ``best/`` and ``250/`` (each part once: a
+filing stopped after ``1000/`` is finished from the filed ``1000/``), then, whenever ``best/`` is filed, writes its
+golden and best run into ``--repo`` (default this checkout's ``replays/``; ``git add``ed: commit them) and archives
+them to the backup (``scripts/archive_replays.py --version``); both are idempotent, and a failed archive is a failed
+``file``.  ``verify`` re-hashes every filed part against its row and names anything else in the version's folder.
+``triforce replays`` prints where each landed version's golden, best run (board time, cheated items), 1000-run folder
+and 250 folder are.
 """
 
 import argparse
@@ -64,12 +69,15 @@ from . import paths
 ROUTE = 'd3first'
 RUNS = 1000
 WHOLE = 'route-po'          # the measurement's whole game from power on
+GOLDEN = 'golden'           # the golden race's piece of a landing
 TASK = 'Land'
-CHEAT_ITEMS = ('bombs', 'keys', 'rupees')
+UNITS = 'units.json'        # a landing's queued jobs: piece -> detached unit
 RULE = ("the whole games that won: fewest cheated items (bombs, keys and rupees), then fewest frames, then the "
         "lowest seed")
 RUNS250_FILES = ('runs250.json', 'runs.jsonl', 'runs.jsonl.meta.json', 'runs.jsonl.stats.json', 'timing.json',
                  'route.json')
+RUNS250_RULE = ("full_runs.py's: best and worst by furthest step, then fewest bombs and keys, then rupees, then "
+                "frames; stuck runs in different rooms (not the landing's best whole run)")
 DETACHED = re.compile(r'detached as (\S+);')
 
 
@@ -99,7 +107,8 @@ def measurement_chains(route: str = ROUTE, runs: int = RUNS) -> list[tuple[str, 
 
 
 def cheats(record: dict) -> dict:
-    """The cheated items a chain record's rooms used, per item and ``total``."""
+    """The cheated items a chain record's rooms used, per item (``_native.CHEAT_ITEMS``) and ``total``."""
+    from ._native import CHEAT_ITEMS  # pylint: disable=import-outside-toplevel
     items = {item: sum(room.get(f'cheated_{item}') or 0 for room in record.get('rooms') or []) for item in CHEAT_ITEMS}
     return {**items, 'total': sum(items.values())}
 
@@ -158,11 +167,11 @@ class Segment:
 
 
 def read_measurement(folders) -> tuple[dict, dict]:
-    """(segment name -> ``Segment``, note name -> file) of one or more measurement folders: each sub-folder holding
-    replays is a segment; its records are ``chains/<segment>.jsonl`` or ``chains/<tag>-<segment>.jsonl`` (the longest
-    segment name the file's name ends with; a link is followed); a folder's own files are notes.  LandError for a
-    segment without records or with two, records of no segment, a segment in two folders, a name in two folders'
-    notes, or a segment whose replays and records differ in count."""
+    """(segment name -> ``Segment``, note name -> file) of one or more measurement folders (a filed ``1000/`` too):
+    each sub-folder holding replays is a segment; its records are ``chains/<segment>.jsonl`` or
+    ``chains/<tag>-<segment>.jsonl`` (the longest segment name the file's name ends with; a link is followed); a
+    folder's own files are notes.  LandError for a segment without records or with two, records of no segment, a
+    segment in two folders, a name in two folders' notes, or a segment whose replays and records differ in count."""
     segments, notes = {}, {}
     for folder in map(Path, folders):
         if not folder.is_dir():
@@ -202,7 +211,8 @@ def read_measurement(folders) -> tuple[dict, dict]:
 
 def pick_best(segments: dict) -> dict:
     """The best whole run (module doc): segment, seed, frames, cheated items, ``start`` (power-on or start-state),
-    ``wins`` (of the whole games), ``replay``.  LandError when the measurement has no whole game or none won."""
+    ``wins`` (of the whole games), ``replay``.  LandError when the measurement has no whole game or none of those
+    from its start (power on when it has one) won."""
     wholes = {}
     for segment in segments.values():
         start = segment.start()
@@ -222,14 +232,13 @@ def pick_best(segments: dict) -> dict:
 def golden_file(path) -> Path:
     """The golden race's replay: ``path`` itself, or the one ``golden-*-win.tfreplay`` in the folder ``path``."""
     path = Path(path)
-    if path.is_dir():
-        found = sorted(path.glob('golden-*-win.tfreplay'))
-        if len(found) != 1:
-            raise LandError(f"{path}: {len(found)} winning golden replays (golden-*-win.tfreplay); name the file")
-        path = found[0]
-    if not path.is_file():
-        raise LandError(f"no golden replay at {path}")
-    return path
+    if path.is_file():
+        return path
+    found = sorted(path.glob('golden-*-win.tfreplay')) if path.is_dir() else []
+    if len(found) != 1:
+        raise LandError(f"{path}: {len(found)} winning golden replays (golden-*-win.tfreplay): a race that ran out "
+                        f"of time won nothing; name the file, or race again")
+    return found[0]
 
 
 def replay_record(path: Path, version: str, kind: str, **fields) -> tuple[str, dict]:
@@ -239,7 +248,8 @@ def replay_record(path: Path, version: str, kind: str, **fields) -> tuple[str, d
     a golden race's or did not win."""
     # pylint: disable=import-outside-toplevel
     from . import _native
-    from .replay import archive_info, archive_name, board_time, cheated, clock
+    from .board import board_time, clock
+    from .replay import archive_info, archive_name, cheated
     data = path.read_bytes()
     info = archive_info(data, version)
     if kind == 'golden' and (info['kind'] != 'golden' or info['ending'] != 'win'):
@@ -257,28 +267,36 @@ def replay_record(path: Path, version: str, kind: str, **fields) -> tuple[str, d
 
 # ------------------------------------------------------------------------------------------------------- filing
 
-def _git_add(repo: Path, files: list[Path]):
-    inside = subprocess.run(['git', '-C', str(repo), 'rev-parse', '--is-inside-work-tree'], capture_output=True,
-                            text=True, check=False).stdout.strip() == 'true'
-    if inside:
-        subprocess.run(['git', '-C', str(repo), 'add', '--', *map(str, files)], check=True)
+def _git(repo: Path, *args: str) -> str:
+    try:
+        return subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True,
+                              check=True).stdout.strip()
+    except subprocess.CalledProcessError as error:
+        raise LandError(f"git {' '.join(args[:2])} in {repo} failed (exit {error.returncode}): "
+                        f"{error.stderr.strip()}") from None
+
+
+def _in_git(repo: Path) -> bool:
+    return subprocess.run(['git', '-C', str(repo), 'rev-parse', '--is-inside-work-tree'], capture_output=True,
+                          text=True, check=False).stdout.strip() == 'true'
 
 
 def check_in(repo: Path, named: dict, dry: bool = False) -> list[Path]:
-    """Writes each ``name -> source`` into ``repo`` (git's ``replays/``) and ``git add``s them; a file already there
-    with the same bytes is left as it is, one with other bytes refuses (LandError) before anything is written
-    (``dry``: only that check)."""
-    targets = [(repo / name, Path(source)) for name, source in named.items()]
+    """Writes each ``name -> source`` into ``repo`` (git's ``replays/``) and ``git add``s them (in a git work tree);
+    a file already there with the same bytes is left as it is, one with other bytes refuses (LandError) before
+    anything is written (``dry``: only that check).  A failed ``git add`` is a LandError."""
+    targets = [(Path(repo) / name, Path(source)) for name, source in named.items()]
     for target, source in targets:
         if target.exists() and target.read_bytes() != source.read_bytes():
             raise LandError(f"{target} exists with other bytes than {source}")
     if dry:
         return []
-    repo.mkdir(parents=True, exist_ok=True)
+    Path(repo).mkdir(parents=True, exist_ok=True)
     for target, source in targets:
         if not target.exists():
             shutil.copyfile(source, target)
-    _git_add(repo, [target for target, _ in targets])
+    if _in_git(Path(repo)):
+        _git(Path(repo), 'add', '--', *(str(target) for target, _ in targets))
     return [target for target, _ in targets]
 
 
@@ -320,30 +338,47 @@ def runs250_files(folder: Path, version: str) -> tuple[dict, dict]:
         files.update(tree_files(folder / 'kept', 'kept'))
     return files, {'runs': (record.get('seeds') or {}).get('runs'), 'won': record.get('won'),
                    'endings': record.get('endings'), 'record_version': record.get('version'),
-                   'team': record.get('team_name'), 'kept': [(k.get('replay'), k.get('reasons'))
-                                                             for k in record.get('kept') or []]}
+                   'team': record.get('team_name'), 'kept_rule': RUNS250_RULE,
+                   'kept': [(k.get('replay'), k.get('reasons')) for k in record.get('kept') or []]}
+
+
+def also_files(also) -> dict:
+    """``best/<folder>/...`` of each ``--also`` folder; LandError for two folders of one name."""
+    files, names = {}, set()
+    for folder in map(Path, also):
+        if folder.name in names:
+            raise LandError(f"two --also folders named {folder.name}: each is filed as best/{folder.name}/")
+        names.add(folder.name)
+        files.update(tree_files(folder, folder.name))
+    return files
 
 
 def file_version(version: str, golden=None, measurement=(), runs250=None, also=(), repo: Optional[Path] = None,
                  archive: bool = True) -> dict:
     """Files ``version``'s parts (module doc) that are not filed, after verifying those that are; returns
-    {part: 'filed' | 'verified'}.  ``best/`` and ``1000/`` go together (the best run is the measurement's): both
-    need ``golden`` and ``measurement``.  ``repo``: git's ``replays/`` (default this checkout's); ``archive``: the
-    golden and best run to the backup too."""
+    {part: 'filed' | 'verified'}.  ``best/`` needs ``golden`` and the measurement: ``measurement``, else the filed
+    ``1000/`` (a filing stopped between the two).  Whenever ``best/`` is filed, its golden and best run go into
+    ``repo`` (git's ``replays/``, default this checkout's) and, with ``archive``, to the backup: LandError when the
+    archive fails."""
     from . import store  # pylint: disable=import-outside-toplevel
     store.check_version(version)
     filed = {row['part'] for row in store.version_replays(version)}
-    if ('best' in filed) != ('1000' in filed):
-        raise LandError(f"{version}: its {'best' if 'best' in filed else '1000'} replays are filed without the "
-                        f"{'1000' if 'best' in filed else 'best'}: ask the lead (a filed part is never changed)")
-    problems = store.verify_replays(version) if filed else []
+    if 'best' in filed and '1000' not in filed:
+        raise LandError(f"{version}: its best replays are filed without its 1000-run measurement: ask the lead (a "
+                        f"filed part is never changed; `triforce-lead delete replays {version}/best`)")
+    problems = store.verify_replays(version, strays=False) if filed else []
     if problems:
         raise LandError(f"{version}'s filed replays are not as filed: {'; '.join(problems)}")
+    repo = Path(repo) if repo is not None else paths.checkout() / 'replays'
     done = {part: 'verified' for part in filed}
     plan = {}                       # part -> (files, info, source), everything read and checked before any filing
     if 'best' not in filed:
-        if golden is None or not measurement:
-            raise LandError(f"{version}: its golden race and its measurement are needed (--golden, --measurement)")
+        if golden is None:
+            raise LandError(f"{version}: its golden race is needed (--golden)")
+        if '1000' in filed:
+            measurement = [paths.version_replays(version, '1000')]
+        elif not measurement:
+            raise LandError(f"{version}: its 1000-run measurement is needed (--measurement)")
         segments, notes = read_measurement(measurement)
         best = pick_best(segments)
         golden_path = golden_file(golden)
@@ -355,16 +390,14 @@ def file_version(version: str, golden=None, measurement=(), runs250=None, also=(
         if best_record['cheated'] != best['cheated']:
             raise LandError(f"{best['replay']}: its rooms' cheated items {best_record['cheated']} are not its "
                             f"record's {best['cheated']}")
-        repo = Path(repo) if repo is not None else paths.checkout() / 'replays'
-        named = {golden_name: golden_path, best_name: best['replay']}
-        check_in(repo, named, dry=True)
-        files, info = measurement_files(segments, notes)
-        plan['1000'] = (files, {**info, 'best': best['segment']},
-                        ' '.join(str(Path(folder).resolve()) for folder in measurement))
+        check_in(repo, {golden_name: golden_path, best_name: best['replay']}, dry=True)
+        if '1000' not in filed:
+            files, info = measurement_files(segments, notes)
+            plan['1000'] = (files, {**info, 'best': best['segment']},
+                            ' '.join(str(Path(folder).resolve()) for folder in measurement))
         files = {golden_name: golden_path, golden_name[:-len('.tfreplay')] + '.json': _json(golden_record),
-                 best_name: best['replay'], best_name[:-len('.tfreplay')] + '.json': _json(best_record)}
-        for folder in map(Path, also):
-            files.update(tree_files(folder, folder.name))
+                 best_name: best['replay'], best_name[:-len('.tfreplay')] + '.json': _json(best_record),
+                 **also_files(also)}
         plan['best'] = (files, {'golden': golden_record, 'best': best_record, 'also': [Path(f).name for f in also]},
                         f"{golden_path.resolve()} {best['replay'].resolve()}")
     if runs250 is not None and '250' not in filed:
@@ -372,12 +405,25 @@ def file_version(version: str, golden=None, measurement=(), runs250=None, also=(
     for part, (files, info, source) in plan.items():
         store.file_replays(version, part, files, info, source=source)
         done[part] = 'filed'
-    if 'best' in plan:
-        check_in(repo, named)
-        if archive:
-            subprocess.run([sys.executable, str(paths.checkout() / 'scripts' / 'archive_replays.py'), '--version',
-                            version, *map(str, named.values())], check=False)
+    if 'best' in done:
+        publish(version, repo, archive)
     return done
+
+
+def publish(version: str, repo: Path, archive: bool = True) -> list[Path]:
+    """``version``'s filed golden and best run (``best/``) into ``repo`` (``check_in``) and, with ``archive``, the
+    backup (``scripts/archive_replays.py --version``); both idempotent.  LandError when the archive fails."""
+    from . import store  # pylint: disable=import-outside-toplevel
+    row = next(row for row in store.version_replays(version) if row['part'] == 'best')
+    named = {row['info'][kind]['file']: Path(row['path']) / row['info'][kind]['file'] for kind in ('golden', 'best')}
+    staged = check_in(repo, named)
+    if archive:
+        code = subprocess.run([sys.executable, str(paths.checkout() / 'scripts' / 'archive_replays.py'), '--version',
+                               version, *map(str, named.values())], check=False).returncode
+        if code:
+            raise LandError(f"archiving {version}'s golden and best run to the backup failed (exit {code}); "
+                            f"`triforce land file {version}` again archives them")
+    return staged
 
 
 def _json(value: dict) -> bytes:
@@ -405,7 +451,7 @@ def describe(rows: list[dict]) -> dict:
 
 def _cheated(record: dict) -> str:
     cheated = record['cheated']
-    items = ', '.join(f'{item} {cheated[item]}' for item in CHEAT_ITEMS if cheated.get(item))
+    items = ', '.join(f'{item} {count}' for item, count in cheated.items() if item != 'total' and count)
     return f"{cheated['total']} cheated" + (f" ({items})" if items else '')
 
 
@@ -450,9 +496,9 @@ def show(version: Optional[str] = None, as_json: bool = False) -> int:
 
 # ------------------------------------------------------------------------------------------- landing a version
 
-def _program() -> str:
-    exe = Path(sys.executable).with_name('triforce')
-    return str(exe) if exe.is_file() else 'triforce'
+def _triforce() -> list[str]:
+    """This checkout's ``triforce`` (its interpreter's ``triforce.cli``, never another on ``PATH``)."""
+    return [sys.executable, '-m', 'triforce.cli']
 
 
 def _detached(command: list[str]) -> str:
@@ -466,20 +512,35 @@ def _detached(command: list[str]) -> str:
 
 
 def _wait(units: list[str]) -> int:
-    return subprocess.run([_program(), 'job', 'wait', *units], check=False).returncode if units else 0
+    if not units:
+        return 0
+    print(f"land: waiting for {len(units)} job(s); if this shell stops they go on: triforce job wait "
+          f"{' '.join(units)}", file=sys.stderr, flush=True)
+    return subprocess.run([*_triforce(), 'job', 'wait', *units], check=False).returncode
+
+
+def read_units(work: Path) -> dict:
+    """The units a landing queued into ``work`` (``UNITS``): piece -> detached unit."""
+    path = work / UNITS
+    return json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+
+
+def _unit_active(unit: str) -> bool:
+    from .job import unit_active  # pylint: disable=import-outside-toplevel
+    return unit_active(unit)
 
 
 def queue_commands(args, version: str, golden_dir: Path, work: Path) -> list[tuple[str, list[str]]]:
-    """(what, the detached queue command) of each piece of ``version``'s landing not yet in ``work``: the golden race
-    (unless a winning one is in ``golden_dir``), then each chain of the measurement without its records."""
-    # pylint: disable=import-outside-toplevel
-    from .job import fit_description
-    job = [_program(), 'job']
+    """(piece, the detached queue command) of each piece of ``version``'s landing whose output is not in ``work``:
+    the golden race (unless a winning one is in ``golden_dir``), then each chain of the measurement without its
+    records."""
+    from .job import fit_description  # pylint: disable=import-outside-toplevel
+    job = [*_triforce(), 'job']
     pieces = []
     if not any(golden_dir.glob('golden-*-win.tfreplay')):
-        pieces.append(('golden', [*job, 'golden', '--agent', args.agent, '--task', TASK, '--subtask',
-                                  f'{version}-golden', '--timeout', args.golden_timeout, '--out', str(golden_dir),
-                                  '--version', version, '--detach', '--', '--team', args.team]))
+        pieces.append((GOLDEN, [*job, 'golden', '--agent', args.agent, '--task', TASK, '--subtask',
+                                f'{version}-golden', '--timeout', args.golden_timeout, '--out', str(golden_dir),
+                                '--version', version, '--detach', '--', '--team', args.team]))
     for name, chain in measurement_chains():
         output = work / 'chains' / f'{name}.jsonl'
         if output.exists():
@@ -487,9 +548,19 @@ def queue_commands(args, version: str, golden_dir: Path, work: Path) -> list[tup
         spec = f"{name}: {shlex.join([*chain, '--replays', str(work / name), '--output', str(output)])}"
         pieces.append((name, [*job, 'run', '--agent', args.agent, '--task', TASK, '--subtask', f'{version}-1k-{name}',
                               '--desc', fit_description(f"{version}'s official 1000-run measurement: {name}."),
-                              '--detach', '--', _program(), 'eval-batch', f'land-{version}-{name}', '--team',
+                              '--detach', '--', *_triforce(), 'eval-batch', f'land-{version}-{name}', '--team',
                               args.team, '--chain', spec]))
     return pieces
+
+
+def _this_checkout():
+    """LandError unless the shell is in the checkout whose code runs (``paths.checkout``): the golden race runs the
+    shell's checkout, the chains and the filing this one, and the replays are staged in this one's git."""
+    from .job import git_root  # pylint: disable=import-outside-toplevel
+    here = git_root(Path.cwd().resolve())
+    if here is None or here.resolve() != paths.checkout().resolve():
+        raise LandError(f"run `triforce land` from the checkout whose code lands ({paths.checkout()}), not from "
+                        f"{here or Path.cwd()}: its golden race, chains and git's replays/ must be one checkout's")
 
 
 def cmd_land(args) -> int:
@@ -498,48 +569,56 @@ def cmd_land(args) -> int:
     from . import store
     from .job import fit_description
     version = store.check_version(args.version)
+    _this_checkout()
     filed = {row['part'] for row in store.version_replays(version)}
-    if {'best', '1000'} <= filed and (args.runs250 is None or '250' in filed):
-        problems = store.verify_replays(version)
-        print(f"land: {version}'s replays are filed ({', '.join(sorted(filed))}): "
-              f"{'; '.join(problems) if problems else 'verified, every part as filed'}")
-        show(version)
-        return 1 if problems else 0
     work = paths.scratch('land', version)
-    golden, measurement, made = args.golden, list(args.measurement or []), False
-    if not {'best', '1000'} <= filed and (golden is None or not measurement):
+    golden, measurement = args.golden, list(args.measurement or [])
+    wanted = {GOLDEN} if 'best' not in filed and golden is None else set()
+    if '1000' not in filed and not measurement:
+        wanted |= {name for name, _ in measurement_chains()}
+    if wanted:
         if args.team is None:
-            raise LandError("--team: the team whose golden race and measurement are queued (or adopt both with "
+            raise LandError("--team: the team whose golden race and measurement are queued (or adopt them with "
                             "--golden and --measurement)")
-        golden_dir, chains = work / 'golden', work / '1000'
-        pieces = [(what, command) for what, command in queue_commands(args, version, golden_dir, chains)
-                  if (golden is None if what == 'golden' else not measurement)]
+        golden_dir, chains = work / GOLDEN, work / '1000'
+        units = read_units(work)
+        live = {piece: unit for piece, unit in units.items() if piece in wanted and _unit_active(unit)}
+        pieces = [(piece, command) for piece, command in queue_commands(args, version, golden_dir, chains)
+                  if piece in wanted and piece not in live]
         if args.plan:
-            for what, command in pieces:
-                print(f"# {what}\n{shlex.join(command)}")
+            for piece, unit in live.items():
+                print(f"# {piece}: running as {unit}")
+            for piece, command in pieces:
+                print(f"# {piece}\n{shlex.join(command)}")
             return 0
-        made = True
-        code = _wait([_detached(command) for _, command in pieces])
+        work.mkdir(parents=True, exist_ok=True)
+        for piece, command in pieces:
+            if piece != GOLDEN:
+                shutil.rmtree(chains / piece, ignore_errors=True)      # a failed run's replays: played again
+            units[piece] = _detached(command)
+            (work / UNITS).write_text(json.dumps(units, indent=1) + '\n', encoding='utf-8')
+        code = _wait([*live.values(), *(units[piece] for piece, _ in pieces)])
         if code:
             raise LandError(f"a piece of {version}'s landing failed (exit {code}); what is done is in {work} "
-                            f"(run this again: a piece already there is not queued again)")
-        golden = golden if golden is not None else golden_file(golden_dir)
-        measurement = measurement or [chains]
+                            f"(run this again: a piece with its output or a running job is not queued again)")
+        golden = golden if golden is not None or GOLDEN not in wanted else golden_file(golden_dir)
+        measurement = measurement or ([chains] if '1000' not in filed else [])
     elif args.plan:
         print(f"land: nothing to queue for {version} but the filing")
         return 0
-    command = [_program(), 'job', 'run', '--agent', args.agent, '--task', TASK, '--subtask', f'{version}-file',
+    command = [*_triforce(), 'job', 'run', '--agent', args.agent, '--task', TASK, '--subtask', f'{version}-file',
                '--desc', fit_description(f"Files {version}'s golden, best run, 1000-run measurement and 250 test in "
                                          f"the store."),
-               '--timeout', args.file_timeout, '--detach', '--', _program(), 'land', 'file', version,
+               '--timeout', args.file_timeout, '--detach', '--', *_triforce(), 'land', 'file', version,
+               '--repo', str(paths.checkout() / 'replays'),
                *(['--golden', str(golden)] if golden is not None else []),
                *(['--measurement', *map(str, measurement)] if measurement else []),
                *(['--runs250', str(args.runs250)] if args.runs250 else []),
                *(['--also', *map(str, args.also)] if args.also else [])]
     code = _wait([_detached(command)])
     if code:
-        raise LandError(f"filing {version} failed (exit {code})")
-    if made and not args.keep_work:
+        raise LandError(f"filing {version} failed (exit {code})" + (f"; the work is kept in {work}" if wanted else ''))
+    if wanted and not args.keep_work:
         shutil.rmtree(work, ignore_errors=True)
     return show(version)
 
@@ -548,8 +627,12 @@ def cmd_file(args) -> int:
     """``triforce land file`` (a job of the queue)."""
     from .jobs import require_job  # pylint: disable=import-outside-toplevel
     require_job()
-    done = file_version(args.version, args.golden, args.measurement or [], args.runs250, args.also or [])
+    repo = args.repo or paths.checkout() / 'replays'
+    done = file_version(args.version, args.golden, args.measurement or [], args.runs250, args.also or [], repo)
     print(f"land: {args.version}: " + ', '.join(f'{part} {what}' for part, what in done.items()))
+    if 'best' in done and _in_git(repo):
+        print(f"land: the golden and best run are in {repo} ({_git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')}), "
+              f"git added: commit them")
     return show(args.version)
 
 
@@ -581,6 +664,8 @@ def main(argv=None) -> int:
     land.add_argument('--plan', action='store_true', help="print the queue commands; queue nothing")
     file_ = sub.add_parser('file', help="file a version's adopted pieces (a job of the queue)")
     file_.add_argument('version')
+    file_.add_argument('--repo', type=Path, default=None,
+                       help="git's replays/ the golden and best run go into (default this checkout's)")
     for parser_ in (land, file_):
         parser_.add_argument('--golden', type=Path, default=None, help="the golden race's replay (or its folder)")
         parser_.add_argument('--measurement', type=Path, nargs='+', default=None,

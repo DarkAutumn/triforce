@@ -56,13 +56,21 @@ def test_a_kind_goes_to_the_backup_only_with_its_label(tmp_path):
 
 
 def test_a_landing_names_the_version_not_the_meta(tmp_path):
-    """`--version` (triforce land): a replay recorded before its VERSION bump is kept as the landed version's."""
+    """`--version` (triforce land): a replay recorded before its VERSION bump is kept as the landed version's, also
+    one kept before under its META's version (2.0.1.0's golden was under 2.0.0.16)."""
     repo, backup = tmp_path / 'replays', tmp_path / 'backup'
+    assert archive_replays.main([str(GOLDEN), '--repo', str(repo), '--backup', str(backup)]) == 0
+    before = next(iter(_index(backup).values()))
     assert archive_replays.main([str(GOLDEN), '--version', '9.9.9.9', '--repo', str(repo), '--backup',
                                  str(backup)]) == 0
     entry = next(iter(_index(backup).values()))
     assert entry['version'] == '9.9.9.9' and entry['name'].startswith('9.9.9.9_d3first_golden_')
-    assert entry['path'].startswith('9.9.9.9/golden/') and (repo / f"{entry['name']}.tfreplay").exists()
+    assert entry['path'].startswith('9.9.9.9/golden/') and (backup / entry['path']).exists()
+    assert entry['was'] == [before['path']] and not (backup / before['path']).exists()
+    assert (repo / f"{entry['name']}.tfreplay").exists() and len(_index(backup)) == 1
+    assert archive_replays.main([str(GOLDEN), '--version', '9.9.9.9', '--repo', str(repo), '--backup',
+                                 str(backup)]) == 0                    # again: kept, nothing moves
+    assert _index(backup)[entry['sha1']] == entry
     with pytest.raises(SystemExit):
         archive_replays.main([str(GOLDEN), '--version', 'v9', '--repo', str(repo), '--backup', str(backup)])
 

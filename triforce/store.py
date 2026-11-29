@@ -1510,11 +1510,39 @@ def _version_key(version: str) -> tuple:
     return tuple(int(part) for part in version.split('.'))
 
 
+def _filed(con, version: str, part: str) -> bool:
+    row = con.execute('SELECT 1 FROM replays WHERE version = ? AND part = ?', (version, part)).fetchone()
+    return row is not None
+
+
 def _refuse_filed(con, version: str, part: str, target: Path):
-    if con.execute('SELECT 1 FROM replays WHERE version = ? AND part = ?', (version, part)).fetchone() or \
-            target.exists():
+    if _filed(con, version, part):
         raise StoreError(f"{version}'s {part} replays are filed ({target}); a filed part is never changed "
                          f"(`triforce land verify {version}` checks it)")
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _unfiled(con, version: str, part: str, target: Path) -> list[Path]:
+    """What a filing of the part that stopped left (``file_replays``): the staging folders of processes that are gone
+    (``.<part>.filing-<pid>``: a job's ``--timeout`` kills without an exception) and the part's folder without its
+    row (renamed into place by a filing whose transaction then failed)."""
+    found = [stale for stale in target.parent.glob(f'.{part}.filing-*')
+             if not (stale.name.rsplit('-', 1)[1].isdigit() and _alive(int(stale.name.rsplit('-', 1)[1])))]
+    return found + ([target] if target.exists() and not _filed(con, version, part) else [])
+
+
+def _remove_tree(path: Path):
+    make_writable(path)
+    shutil.rmtree(path, ignore_errors=True)
 
 
 def file_replays(version: str, part: str, files: dict, info: dict, source: str, entry: str = PUBLIC) -> dict:
@@ -1522,17 +1550,24 @@ def file_replays(version: str, part: str, files: dict, info: dict, source: str, 
     file it copies (a symbolic link is followed: its target is the content) or to the bytes it holds.  Every file is
     copied into a folder beside the part's and its SHA-1 checked against its source's; the folder is made read-only
     and renamed into place under the store's lock with its index row (``info``: what ``triforce replays`` prints;
-    ``source``: where it came from).  A part already filed is refused (StoreError).  Returns its row
-    (``version_replays``)."""
+    ``source``: where it came from).  A part already filed is refused (StoreError).  What a stopped filing of the
+    part left (``_unfiled``) is removed first, under the lock.  Returns its row (``version_replays``)."""
     check_version(version)
     target = paths.version_replays(version, part)
     con = connect()
     try:
         _refuse_filed(con, version, part, target)
+        stale = _unfiled(con, version, part, target) if target.parent.is_dir() else []
     finally:
         con.close()
+    if stale:
+        with writing('replays-sweep', {'version': version, 'part': part, 'removed': [p.name for p in stale]},
+                     entry) as con:
+            for path in _unfiled(con, version, part, target):
+                _remove_tree(path)
     staging = target.with_name(f'.{part}.filing-{os.getpid()}')
     target.parent.mkdir(parents=True, exist_ok=True)
+    renamed = False
     try:
         staging.mkdir()
         for done, (name, what) in enumerate(sorted(files.items()), 1):
@@ -1559,14 +1594,18 @@ def file_replays(version: str, part: str, files: dict, info: dict, source: str, 
         with writing('replays-file', {'version': version, 'part': part, 'files': count, 'source': source},
                      entry) as con:
             _refuse_filed(con, version, part, target)
+            if target.exists():                 # a folder without its row: a filing whose transaction failed
+                _remove_tree(target)
             con.execute('INSERT INTO replays VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
                         (version, part, time.time(), caller['job'], count, size, sha256, source,
                          json.dumps(info, sort_keys=True)))
             os.rename(staging, target)
+            renamed = True
     except BaseException:
+        if renamed and target.exists():         # its row rolled back: the folder goes with it
+            os.rename(target, staging)
         if staging.exists():
-            make_writable(staging)
-            shutil.rmtree(staging, ignore_errors=True)
+            _remove_tree(staging)
         raise
     return next(row for row in version_replays(version) if row['part'] == part)
 
@@ -1586,11 +1625,12 @@ def version_replays(version: Optional[str] = None) -> list[dict]:
     return sorted(rows, key=lambda row: (_version_key(row['version']), paths.REPLAY_PARTS.index(row['part'])))
 
 
-def verify_replays(version: str) -> list[str]:
+def verify_replays(version: str, strays: bool = True) -> list[str]:
     """What is wrong with ``version``'s filed parts (each folder's content hash, file count and bytes against its
-    row; a row without its folder): [] when every part is as filed."""
-    problems = []
-    for row in version_replays(check_version(version)):
+    row; a row without its folder) and, with ``strays``, anything else in the version's folder (a filing under way,
+    or what a stopped one left: the next filing of that part removes it): [] when every part is as filed."""
+    problems, rows = [], version_replays(check_version(version))
+    for row in rows:
         path = Path(row['path'])
         if not path.is_dir():
             problems.append(f"{row['part']}: no folder at {path}")
@@ -1599,4 +1639,8 @@ def verify_replays(version: str) -> list[str]:
         if found != (row['sha256'], row['files'], row['bytes']):
             problems.append(f"{row['part']}: {path} holds {found[1]} files, {found[2]} bytes, sha256 "
                             f"{found[0][:12]}; filed {row['files']}, {row['bytes']}, {row['sha256'][:12]}")
+    folder = paths.version_replays(version)
+    if strays and folder.is_dir():
+        problems += [f"{path.name}: in {folder} but not filed (a filing under way, or one that stopped)"
+                     for path in sorted(folder.iterdir()) if path.name not in {row['part'] for row in rows}]
     return problems
