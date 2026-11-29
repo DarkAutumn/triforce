@@ -557,8 +557,9 @@ them; every number below has its load). Full report: `~/zelda/perf-training-2.0.
 
 **The gain.** The update alone (`scripts/experiments/p56_learner.py`, 40 minibatches, no KL stop): 20.5 / 15.8 / 13.7
 s before, 4.6 / 29.7 / 8.5 s after (loads 37 / 37 / 33 and 17 / 59 / 30); the torch profiler's CUDA time 13.3 s
-against 4.3 s. A PPO arm, iterations alternating old and new (paired, load 28-38): the update 11-16% shorter, the
-iteration 4-9% shorter. A teacher (no teacher term, no rehearsal) is unchanged.
+against 4.3 s. A PPO arm, iterations alternating old and new (10 pairs, load 28-44): the update 18% shorter, the
+rollout 8%, the iteration 7.6% (medians: about +8% steps a second). A teacher (no teacher term, no rehearsal) is
+unchanged.
 
 **Tried, not kept:** the server's forwards on their own highest-priority CUDA stream (the learner's kernels no longer
 ahead of a replay): answer latency beside an update 0.61 ms against 0.52 ms on the default stream, the teacher's
