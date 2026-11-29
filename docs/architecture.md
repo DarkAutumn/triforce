@@ -3549,8 +3549,11 @@ from console power on: `walk --route d3first [--delay 16610] [--attempts 6]` boo
 alone; the delay is the corpus golden's), then plays each step from the carried machine with no redraw, no fresh room
 and no refill: the explorer (`Explorer(exact_starts=True)`, a reset that loads the machine as saved) finds the step's
 objective-correct exit with the kills routes.yaml `clear:` names and no more (`explore::KillSpec`: `false` no kill,
-`true` every monster dead on the last frame in the room, `N` exactly N), keeping an unhurt path when an attempt finds
-one; a fight it cannot end is ended by `sparkle_fight` (the game's death of each monster, ObjMetastate `$10`, plus
+`true` every monster dead on the last frame in the room, `N` exactly N) and the route's keys (`step_accept`, as
+`build`'s crossings: the room's key taken where the step takes it, no key spent but on the direct door out; 2.0.2.0's
+walk: a way opening 4:0x31's N key door on the W->E crossing had left 9 Dungeon 4 states a key below the ledger),
+keeping an unhurt path when an attempt finds one; a fight it cannot end is ended by `sparkle_fight` (the game's death
+of each monster, ObjMetastate `$10`, plus
 the two counters asm:Damage_KillMonster steps for a sword kill; a Zol or Vire the sword splits is first split the
 game's way, its state set to 1 as by a weak hit, and its uncounted children sparkled); a room still not passed (a boss
 the sparkle cannot end, Gleeok, whose heads are cut, not killed) is played by the explorer once more from the same
