@@ -6999,3 +6999,67 @@ task overlay, the harvest, the chains and the scripts.
 4. **A narrow round can fix the room it targets.** a1's 1x35 result stood on its own: the container median went
    from 10.5 s to 0.8 s, and D1 wins were 680-750 frames faster.
 
+### 7e. The clump spot: does fighting Darknuts from it help? (Clump58, branch `clump58`, Nov 29)
+
+anthropic/claude-opus-5-5 (Clump58). The owner's ask (Nov 28): "start from the trainers already done for 2.0.1.* and
+see what happens if you start adding rewards for fighting in the hot zone. You might find it's not worth it. [...] be
+creative here. Speedrunners fight in the hot zone, but that doesn't mean it's optimal for play here. The agent is
+pretty good at darknut combat now, so it's a real question whether this helps or not. Probably doesn't help a ton for
+hearts, might help for time." Rooms: Blue Lagoon 1 and 2 (8x5e, 8x3e), the Olive Garden (5x05), 5x64, Second Factor
+(3x59). The question is the owner's; the spot's measurement, the term, the recipe and the arms are the agent's, the
+recipe Ppo55's arm 14 (§7c).
+
+**The spot, from the game** (`scripts/experiments/r58_clump_map.py`, job #3161, `target/clump58/clump_map.json`).
+Chase40's hotspot (above, "The hotspot's bounds") is arithmetic on the chase target; whether Darknuts bunch there in a
+given room also depends on its walls, blocks and statues. So each room was asked: Link held at every place his 16 × 16
+box fits on open floor (his corner on the 8-pixel grid, 231-293 places a room), his invincibility timer kept up (no
+touch moves or hurts him; he presses nothing), the room playing on from its route entry state for 240 + 1,200 frames,
+six seeds a place; per frame, the live Darknuts within 32 pixels of him (corner to corner).
+
+| room (entry) | Darknuts | within 32 px, the room's places | in the spot | best place outside it | the room's most (≥ 80%: `*`) |
+|---|---:|---:|---:|---|---|
+| 3x59 (N) | 5 red | 1.63 | **3.42** | (136, 125) 2.78 | 3.80 at (120, 117); `*` = the spot's 8 places |
+| 5x05 (E) | 6 blue | 1.62 | **3.92** | (136, 117) 3.09 | 4.63 at (128, 125); `*` = 5 of its 6 open places |
+| 5x64 (E) | 5 blue | 1.32 | 0.07 (inside the block diamond) | (72, 101) 2.48 | no peak: 23 `*` places along the walls |
+| 8x5e (S) | 5 blue | 1.38 | **3.26** | (136, 117) 2.91 | 3.54; `*` = 6 of the spot's 8 places and (136, 117) |
+| 8x3e (S) | 6 blue | 1.87 | **3.82** | (120, 101) 3.31 | 4.33 at (120, 125); `*` = 6 of the spot's 8 places |
+
+In the four rooms where it can be stood on, the same eight half-squares hold the most: **Link's corner at X 120 or
+128, Y 117 to 141** (`zelda::clump::SPOT_X`, `SPOT_Y`), a square wide and two tall round Chase40's (127.5, 127.5).
+Held there Link has 2.1-2.4 times the room's average of Darknuts within 32 pixels (3.3-3.9 of 5-6), and their mean
+distance from him is 28-30 pixels against 62-67. It is narrow across (the X window: at X 136 or 112 the gather falls
+by a fifth to a third) and taller than Chase40's one half-square (Y 117-141). In 5x64 the spot lies inside the block
+diamond round the stairs; held anywhere, no place gathers them (the most, 2.48, at the room's walls), and the route
+crosses 5x64 (clips on: the block clip N, no fight), so the term below never fires there.
+
+**The term (`reward.clump_spot: {pull, kill}`, `zelda::clump`, off by default).** Two parts, both only while the
+objective is FIGHT and a Darknut lives in the room (`darknut_fight`: spawning or walking, not dying), both times the
+shaping scale (docs/architecture.md has the rules):
+- `pull`: a potential, `−pull ×` the squares (16 pixels) from Link's corner to the spot's nearest point, paid as its
+  difference over each step (`reward-clump-spot` / `penalty-clump-spot`); none on a step that enters the room, loses
+  health (a knockback is not his walk) or ends the fight. A visit nets at most `pull` × the squares he came in from,
+  walking out and back nets nothing, and nothing can be farmed.
+- `kill`: `reward-clump-kill`, `kill` per Darknut's worth of health taken by hits from a step begun in the spot
+  (`darknut_damage`: each credited hit's damage over the Darknut's full health, red 4, blue 8 wooden-sword hits; a
+  bomb's hits on the step that laid it). A Darknut killed from the spot pays `kill` whatever the weapon (eight
+  wooden-sword hits on a blue one in the Garden, two magic-sword hits in 8x5e); a visit pays at most `kill` × its
+  Darknuts.
+
+Why this shape. The fight's own shaping pulls the other way: in a FIGHT room the PBRS wavefront's targets are every
+live monster's tiles (`dungeon_room_objective`), so each step toward the nearest Darknut pays 0.05 a tile, the "chase"
+the owner's rules forbid. `pull` at 0.1 a square (the PBRS's own 0.05 a tile) makes the spot weigh what the nearest
+Darknut weighs, so standing in it while they come costs nothing against walking at one; as a potential it cannot be
+farmed. Only `kill` says "fight from there", and it is paid per Darknut rather than per hit so that the wood sword's
+eight hits a Blue Darknut are not worth four times the magic sword's two, and so that it is bounded by the room
+(0.5 a Darknut: 2.5-3 a visit at most, against the success's 10-20 and a blue touch's two hearts). A per-frame
+payment for standing in the spot was rejected: it pays for keeping Darknuts alive. Neither part touches crossings
+(3x69, 5x37, 8x4e, 5x64); besides the four rooms it fires in the darknut key's two other fights (3x5b's last pass,
+8x3f at four bombs or fewer), which the arms do not train on their own arrivals.
+
+A chain's room record counts the fight from the spot for any model (`clump_hits`, `clump_spot_hits`, `clump_kills`,
+`clump_spot_kills`, `clump_fight_frames`, `clump_spot_frames`; a step counted by where Link stood when it began).
+Tests: `crates/env/tests/critic.rs` (the pull's squares, the corner, the gates, the kill shares, red and blue, a bomb's
+two, the last kill, off), `env::config`'s (the key's rejections, absent from the JSON while off),
+`tests/test_clump_spot.py` (the Garden from E, walked to the spot in the real environment: every unhurt step paid the
+fall of its squares; nothing with the key off).
+

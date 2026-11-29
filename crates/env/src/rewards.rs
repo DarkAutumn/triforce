@@ -1,6 +1,6 @@
 //! Named reward/penalty outcomes, per-step clamping, terminal rewards and the scoring of one step.
 
-use crate::config::SpecialistConfig;
+use crate::config::{ClumpSpotConfig, SpecialistConfig};
 use crate::critic::{Critique, GameplayCritic};
 use crate::end_conditions::{
     DROPS_LEFT, EXIT_CORRECT, EndConditions, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, StepView, classify_ending,
@@ -8,6 +8,8 @@ use crate::end_conditions::{
 use crate::error::EnvError;
 use crate::heart_value::HeartContext;
 use zelda::game::GameView;
+use zelda::change::Change;
+use zelda::clump;
 
 pub const REWARD_MINIMUM: f64 = 0.01;
 pub const REWARD_TINY: f64 = 0.05;
@@ -38,7 +40,7 @@ fn is_heart_value(name: &str) -> bool {
 }
 
 /// Every reward and penalty term name the critic and terminal rewards can produce, rewards first (metrics).
-pub const REWARD_TERMS: [&str; 67] = [
+pub const REWARD_TERMS: [&str; 70] = [
     "reward-gained-sword",
     "reward-gained-arrows",
     "reward-gained-bow",
@@ -106,6 +108,9 @@ pub const REWARD_TERMS: [&str; 67] = [
     PENALTY_TERMINAL_FAILURE,
     "penalty-chase",
     "penalty-exposed-attack",
+    "reward-clump-spot",
+    "reward-clump-kill",
+    "penalty-clump-spot",
 ];
 
 /// A named reward (value >= 0, name `reward*`) or penalty (value <= 0, name `penalty*`).
@@ -391,6 +396,39 @@ pub fn score_step(
 pub fn drops_left(c: &Critique) -> bool {
     c.change.previous.full_location() != c.change.state.full_location()
         && crate::objective::bombs_left_behind(&c.change.previous, c.prev_objective.own_bombs) > 0
+}
+
+/// `reward.clump_spot` (Clump58, round40.md §7e; off by default): on a step that begins in a Darknut fight (`fights`:
+/// its objective is FIGHT; `zelda::clump::darknut_fight`), `reward-clump-kill`: `kill` per Darknut's worth of health
+/// its hits take (`zelda::clump::darknut_damage`) when it begins in the spot; and `reward-clump-spot` /
+/// `penalty-clump-spot`: `pull` × the fall of the squares Link stands outside the spot, when the fight goes on at its
+/// end (`fights_after`, `state`) in the same room and he lost no health.
+pub fn add_clump_spot(
+    config: &ClumpSpotConfig,
+    change: &Change,
+    state: &GameView,
+    (fights, fights_after): (bool, bool),
+    scale: f64,
+    rewards: &mut StepRewards,
+) {
+    let prev = &change.previous;
+    if config.is_off() || change.entered_room() || !(fights && clump::darknut_fight(prev)) {
+        return;
+    }
+    if config.kill > 0.0 && clump::in_spot(prev) {
+        let share = clump::darknut_damage(change);
+        if share > 0.0 {
+            rewards.add(Outcome::reward("reward-clump-kill", config.kill * share * scale));
+        }
+    }
+    if config.pull > 0.0 && fights_after && clump::darknut_fight(state) && change.health_lost == 0.0 {
+        let value = config.pull * (clump::squares_out(prev) - clump::squares_out(state)) * scale;
+        if value > 0.0 {
+            rewards.add(Outcome::reward("reward-clump-spot", value));
+        } else if value < 0.0 {
+            rewards.add(Outcome::penalty("penalty-clump-spot", value));
+        }
+    }
 }
 
 /// `reward.heart_value`'s in-room terms, one `reward-heart-value` / `penalty-heart-value` of their sum:

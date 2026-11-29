@@ -12,6 +12,7 @@ pub mod bombs;
 pub mod chase;
 pub mod cheats;
 pub mod clips;
+pub mod clump;
 pub mod contact;
 pub mod change;
 pub mod darknut_rules;

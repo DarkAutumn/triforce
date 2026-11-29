@@ -29,6 +29,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use zelda::beams::BeamStats;
+use zelda::clump::ClumpStats;
 use zelda::bombs::BombStats;
 use zelda::clips::ClipStats;
 use zelda::decisions::{DecisionNote, DecisionStats};
@@ -387,6 +388,8 @@ pub struct RoomRecord {
     pub bombs: BombStats,
     /// Sword shots and kills by range (`zelda::beams`, round 38; JSON `beam_<field>`).
     pub beams: BeamStats,
+    /// Darknut hits, kills and fight frames from the clump spot (`zelda::clump`, Clump58; JSON `clump_<field>`).
+    pub clump: ClumpStats,
     pub cheated: ItemCounts,
     /// Dodongo stuns and swallowed bombs during the visit ([`BossTransitions`]).
     pub boss_stuns: u32,
@@ -470,6 +473,7 @@ impl RoomRecord {
             bombs_used: 0,
             bombs: BombStats::default(),
             beams: BeamStats::default(),
+            clump: ClumpStats::default(),
             cheated: ItemCounts::default(),
             boss_stuns: 0,
             boss_eats: 0,
@@ -537,6 +541,9 @@ impl RoomRecord {
         }
         for (name, value) in self.beams.fields() {
             o.insert(format!("beam_{name}"), json!(value));
+        }
+        for (name, value) in self.clump.fields() {
+            o.insert(format!("clump_{name}"), json!(value));
         }
         for (name, value) in self.clips.fields() {
             o.insert(format!("clip_{name}"), json!(value));
@@ -1245,6 +1252,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         record.bombs_used += cheats.used.bombs;
         record.bombs.update(&change);
         record.beams.update(&change);
+        record.clump.update(&change);
         record.clips.update(&change);
         record.hits += u32::from(change.health_lost > 0.0);
         record.hits_dealt += change.observed.hits() as u32;

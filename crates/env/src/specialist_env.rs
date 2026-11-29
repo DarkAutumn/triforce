@@ -1307,6 +1307,16 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             let value = self.config.reward.exposed_attack_penalty * scale;
             rewards.add(Outcome::penalty("penalty-exposed-attack", -value));
         }
+        // `reward.clump_spot` (Clump58, round40.md §7e, default off): fighting Darknuts from the clump spot.
+        let fights = |o: &zelda::objectives::Objective| o.kind == zelda::objectives::ObjectiveKind::Fight;
+        crate::rewards::add_clump_spot(
+            &self.config.reward.clump_spot,
+            &change,
+            &state,
+            (fights(&prev.objective), fights(&curr.objective)),
+            scale,
+            &mut rewards,
+        );
 
         self.episode_steps += 1;
         self.episode_frames += (change.frames + change.menu_frames) as u64;
