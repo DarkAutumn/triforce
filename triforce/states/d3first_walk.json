@@ -10558,7 +10558,7 @@
    "how": "explorer",
    "walk": "261125-123502-s229",
    "clear": false,
-   "sha256": "c6a5f34c4ba712f392906695293fafbd3b70d16b9b266e97c702fc030a424469",
+   "sha256": "4b2d443c9dd1fa63ad60615301e71d62040bd312df9ffe3ae35b7ba8a2da4c4f",
    "spawn_cycle": 1,
    "edge_cell": 192,
    "drop_cycle": 8,
@@ -10598,7 +10598,7 @@
    ],
    "pending_flags": 0,
    "bombs": 1,
-   "keys": 1,
+   "keys": 0,
    "rupees": 6
   },
   "d3first_9_41s_0.state": {
@@ -10607,7 +10607,7 @@
    "how": "explorer",
    "walk": "261125-123502-s229",
    "clear": false,
-   "sha256": "8b4023b388f5d026966491726efe8eb7b626b0b955eeeaa97391a03f2b904157",
+   "sha256": "e57904154d4ff7d154a43aed2d416fc87ba0aa98c66e30a5c6ca92ccedbaf271",
    "spawn_cycle": 5,
    "edge_cell": 192,
    "drop_cycle": 8,
@@ -10647,7 +10647,7 @@
    ],
    "pending_flags": 0,
    "bombs": 1,
-   "keys": 1,
+   "keys": 0,
    "rupees": 6
   },
   "d3first_9_31s_0.state": {
@@ -10656,7 +10656,7 @@
    "how": "explorer",
    "walk": "261125-123502-s229",
    "clear": false,
-   "sha256": "4b2b9f2d90f3bf84ac1d9d814036b4b140d7ace50789e60b4cae07f4a766b147",
+   "sha256": "87d6033963f0c47286acbdd041698ed3a7cfc51dfacf5d2478377233c1ff4d2a",
    "spawn_cycle": 5,
    "edge_cell": 192,
    "drop_cycle": 8,
@@ -10696,7 +10696,7 @@
    ],
    "pending_flags": 0,
    "bombs": 1,
-   "keys": 1,
+   "keys": 0,
    "rupees": 6
   },
   "d3first_9_30e_0.state": {
@@ -10705,7 +10705,7 @@
    "how": "explorer",
    "walk": "261125-123502-s229",
    "clear": false,
-   "sha256": "2d16b8d6e5979108ddd6e2f80a90aeb36e18d549a3122b0b94d475f069af3afb",
+   "sha256": "dbbd60cb8ce8c0a720ccf0eace864c41da4ea08a80bced18490f9a365e089db5",
    "spawn_cycle": 5,
    "edge_cell": 192,
    "drop_cycle": 8,
@@ -10745,7 +10745,7 @@
    ],
    "pending_flags": 1,
    "bombs": 0,
-   "keys": 1,
+   "keys": 0,
    "rupees": 6
   },
   "d3first_9_67cave_0.state": {
@@ -10754,7 +10754,7 @@
    "how": "explorer",
    "walk": "261125-123502-s229",
    "clear": true,
-   "sha256": "ab14d7f22b64832b73437f6150a53cb9ef10c7412253872044481b0abc123ecf",
+   "sha256": "54ed14706871f587aa32bc8978c5eccfd2e733d61e535f80e8282d05cc7b25e1",
    "spawn_cycle": 5,
    "edge_cell": 192,
    "drop_cycle": 2,
@@ -10790,7 +10790,7 @@
     "0x56": 4
    },
    "bombs": 4,
-   "keys": 1,
+   "keys": 0,
    "rupees": 6
   },
   "d3first_9_04c_0.state": {
@@ -10799,7 +10799,7 @@
    "how": "explorer",
    "walk": "261125-123502-s229",
    "clear": false,
-   "sha256": "c2928daa7fdbd5cd3c3c769f9511b6523a3efb964a1d24f8d3f7ed220bf325db",
+   "sha256": "40164f89d1888718e6ae9b39cb04b0fbf86287643e61332db0b0ce956c437f31",
    "spawn_cycle": 5,
    "edge_cell": 192,
    "drop_cycle": 2,
@@ -10840,7 +10840,7 @@
    ],
    "pending_flags": 32,
    "bombs": 4,
-   "keys": 1,
+   "keys": 0,
    "rupees": 6
   },
   "d3first_9_03e_0.state": {
@@ -10849,7 +10849,7 @@
    "how": "explorer",
    "walk": "261125-123502-s229",
    "clear": false,
-   "sha256": "918c48dc9fc7cc33f1e861001f702e0e0021c6db6f7ecf5aab037795da095f64",
+   "sha256": "47fb74f360bee4bcbb71d774c9ad5267d55f58390e5ec2b080dc661922c38b2d",
    "spawn_cycle": 0,
    "edge_cell": 192,
    "drop_cycle": 2,
@@ -10890,7 +10890,7 @@
    ],
    "pending_flags": 1,
    "bombs": 3,
-   "keys": 1,
+   "keys": 0,
    "rupees": 6
   },
   "d3first_9_77cave_0.state": {
@@ -10899,7 +10899,7 @@
    "how": "explorer",
    "walk": "261125-123502-s229",
    "clear": false,
-   "sha256": "c07fff55e386131b756b957fff51f0cbbe057005bec3a3fcb1150d68f3083160",
+   "sha256": "b7dd7fa6c60e78c0dd264adae3a2c9002c75956dbce832db9ca647b3c1b7a43c",
    "spawn_cycle": 2,
    "edge_cell": 192,
    "drop_cycle": 2,
@@ -10935,7 +10935,7 @@
     "0x56": 4
    },
    "bombs": 3,
-   "keys": 1,
+   "keys": 0,
    "rupees": 6
   },
   "d3first_9_52c_0.state": {
@@ -10944,7 +10944,7 @@
    "how": "explorer",
    "walk": "261125-123502-s229",
    "clear": false,
-   "sha256": "2c5bfd4b233446d3e639a8ab50f10257ad275dd7aa0df0ffbf991a07fa81a50a",
+   "sha256": "e764343da4502ec9dfe67817593a7b3c5966890f31340b063315782b8bede37d",
    "spawn_cycle": 2,
    "edge_cell": 192,
    "drop_cycle": 2,
@@ -10985,7 +10985,7 @@
    ],
    "pending_flags": 32,
    "bombs": 3,
-   "keys": 1,
+   "keys": 0,
    "rupees": 6
   },
   "d3first_9_42s_0.state": {
@@ -10994,7 +10994,7 @@
    "how": "explorer",
    "walk": "261125-123502-s229",
    "clear": true,
-   "sha256": "344ef5d8866a63e2a1af300fe2f7a44da4a275b13e7a41ea0b77cf2cc87d7835",
+   "sha256": "0bd1dfefdfdbfad9640b247eadb94937f57c66d2729aa154f0d1ca0b85b791bd",
    "spawn_cycle": 1,
    "edge_cell": 192,
    "drop_cycle": 3,
@@ -11036,7 +11036,7 @@
    ],
    "pending_flags": 0,
    "bombs": 3,
-   "keys": 1,
+   "keys": 0,
    "rupees": 6
   },
   "d3first_0_45r_0.state": {
@@ -12481,7 +12481,7 @@
    "how": "r29 ganon rule",
    "walk": "ganon-r29-s290",
    "clear": true,
-   "sha256": "dfb459055121b88885d24313943b255b3d92e2b008ef270031b270d342e44c34",
+   "sha256": "dc7d4300a2fa623133e2138681e603ff09e77d53a89e7d7a046127b3934f207f",
    "spawn_cycle": 1,
    "edge_cell": 192,
    "drop_cycle": 3,

@@ -11,7 +11,7 @@ game.yaml rooms ``_native.game_rooms('d3first')``), not written by hand: a key i
 door costs one the first time the route passes it from either side (asm:Door_TouchKey, asm:RoomFlags_SetDoorOpened),
 but for Dungeon 1's 0x73 N, which the door trick opens for nothing (round 31, asm:Door_SetEnteringDoorwayOpened). The
 key events are checked against round 39's list (``r39_keys.py``, cross-checked with 1000-run records), changed by
-round 40: 3:0x6b's key left, the Moldorm's (2:0x3e) taken, 9:0x56's kept.
+round 40: 3:0x6b's key left, the Moldorm's (2:0x3e) taken, 9:0x56's kept; by 2.0.2.0: 9:0x61's left on both passes.
 
 The bomb ledger is a run with no drop: a room's bombs (game.yaml ``treasure: bombs``, four) are taken the first time a
 step takes its treasure while Link holds fewer than 8 (``bomb_rules: treasure_below: 8``); every bomb wall or rock wall
@@ -47,7 +47,7 @@ R39 = {7: ('3:0x7b', 1), 8: ('3:0x6b', 1), 10: ('3:0x4b', 0), 12: ('3:0x49', 1),
        197: ('6:0x79', -1), 200: ('6:0x58', 1), 204: ('6:0x29', 1), 209: ('6:0x2d', 1), 210: ('6:0x2c', -1),
        221: ('8:0x5e', 1), 222: ('8:0x4e', -1), 246: ('9:0x56', 1), 249: ('9:0x14', -1), 262: ('9:0x16', -1),
        266: ('9:0x63', -1), 268: ('9:0x61', 1)}
-R40 = {8: ('3:0x6b', 0), 100: ('2:0x3e', 1)}
+R40 = {8: ('3:0x6b', 0), 100: ('2:0x3e', 1), 268: ('9:0x61', 0)}
 
 
 def name(level, room, in_cave=False):
@@ -300,7 +300,7 @@ def check_or_patch(patch: bool):
     with open(manifest_path, encoding='utf-8') as f:
         manifest = json.load(f)
     by = ("scripts/experiments/r40_route.py patch (round 40: 3:0x6b's key left, the Moldorm's taken, no kill "
-          "before 3:0x5b)")
+          "before 3:0x5b; 2.0.2.0: 9:0x61's key left)")
     for entry in manifest:
         if entry.get('file') in changed:
             have, want = changed[entry['file']]

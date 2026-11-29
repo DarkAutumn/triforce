@@ -663,7 +663,11 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   end 1"); stretch `patra-61`'s clips line has `treasure: skip` but `patra-61n`'s does not, so the way back takes it.
   The change (d3first only): `treasure: skip` on `patra-61n`'s clips line, and on `patra-61` plain and `patra-61n`
   plain; `R40[268] = ('9:0x61', 0)` in `scripts/experiments/r40_route.py`; `r40_route.py check`/`patch` for the states
-  after step 279 (keys 1 → 0). Not for 2.0.1.x.
+  after step 279 (keys 1 → 0). Not for 2.0.1.x. **Built (Patra61, Nov 28):** steps 268, 269, 279 and 280 all skip
+  it; the 11 states of steps 281-291 (`9_51s`, `9_41s`, `9_31s`, `9_30e`, `9_67cave`, `9_04c`, `9_03e`, `9_77cave`,
+  `9_52c`, `9_42s`, `9_32s`) set to keys 0 and rehashed in `d3first_walk.json`; the ledger ends at 0 keys, never
+  below 0, identical to the list; `entry_states audit` 1318 states, 0 problems. `check` also lists 18 older states
+  one key below the ledger (4_60cave; Dungeon 5 steps 136-144; Dungeon 7 steps 171-177), left for the lead.
 - **The 10th-kill bomb stays; one room is exempt** (Inspect817 found it, the owner decided, Nov 28): "Generally
   speaking the 10th streak is unimpeachable [...] However we need a way to disable the '10th bomb slot' in rooms where
   no human would choose to do it. [...] only PERFECT play will kill a wizzrobe several rooms later to get the bombs, so

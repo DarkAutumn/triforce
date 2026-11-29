@@ -623,24 +623,26 @@ d3first:
   # 9:0x61 (round 44, the owner, Nov 25: "Yes you clip through there. Why would you fight? Do you even need the key in
   # the room? [...] Normally you clip through the block, attack to invuln through patra's bees if in the way, on the
   # way out, sword clip twice through him if needed"): with clips Link clips through the push block to the tunnel
-  # stairs with the Patra alive, its key left on the floor (the room's item lies there from the start, trigger 0; no
-  # key door follows it: scripts/experiments/r40_route.py ledger), and comes back out N past the living Patra; without
-  # clips the Patra is fought for the block and stays dead for the way back (`banked_kills: 15`).
+  # stairs with the Patra alive, and comes back out N past the living Patra; without clips the Patra is fought for the
+  # block and stays dead for the way back (`banked_kills: 15`). Its key (the room's item, on the floor from the start,
+  # trigger 0) is skipped on both ways and both passes: no key door follows it (scripts/experiments/r40_route.py
+  # ledger; the owner, Nov 28: "link goes after the key, but it's not needed. In the next retrain make sure that key
+  # is skipped").
   - stretch: patra-61
     parts: {level: 9, room: '0x61', entry: E}
     rejoins: {level: 9, room: '0x75', in_cave: true, entry: S}
     clips:
     - {level: 9, room: '0x61', specialist: patra, entry: E, exit: cave, treasure: skip, clear: false}
     plain:
-    - {level: 9, room: '0x61', specialist: patra, entry: E, exit: cave, clear: true}
+    - {level: 9, room: '0x61', specialist: patra, entry: E, exit: cave, treasure: skip, clear: true}
   - include: dungeon-9-tunnel
   - stretch: patra-61n
     parts: {level: 9, room: '0x61', entry: cave}
     rejoins: {level: 9, room: '0x51', entry: S}
     clips:
-    - {level: 9, room: '0x61', specialist: patra, entry: cave, exit: N, clear: false}
+    - {level: 9, room: '0x61', specialist: patra, entry: cave, exit: N, treasure: skip, clear: false}
     plain:
-    - {level: 9, room: '0x61', specialist: patra, entry: cave, exit: N, banked_kills: 15, clear: true}
+    - {level: 9, room: '0x61', specialist: patra, entry: cave, exit: N, treasure: skip, banked_kills: 15, clear: true}
   - include: dungeon-9-to-ganon
 # The owner's bomb rules (round 37, Nov 22; docs/routes/d3first.md "Bombs"), by route.  A route not named here plays
 # none (every room by the family's `items: {bombs:}` mode and its step's `bombs:`).  `d2first` is in scope for them
