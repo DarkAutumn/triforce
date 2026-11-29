@@ -88,10 +88,19 @@ impl Layer {
                 clip,
                 threads,
             ),
-            Picture::Live { .. } => match self.picture.live_at(t)? {
-                Some((p, x, y)) => camera.shoot_onto_clipped(&p, self.offset(x, y), &self.looks, out, clip, threads),
-                None => Ok(()),
-            },
+            Picture::Live { live, .. } => {
+                // A picture the camera does not see is not drawn (a live render may be costly to draw).
+                let seen = live.place(t)?.and_then(|(x, y, w, h)| camera.covers((w, h), self.offset(x, y)));
+                if !seen.is_some_and(|r| r.intersect(clip).is_some()) {
+                    return Ok(());
+                }
+                match self.picture.live_at(t)? {
+                    Some((p, x, y)) => {
+                        camera.shoot_onto_clipped(&p, self.offset(x, y), &self.looks, out, clip, threads)
+                    }
+                    None => Ok(()),
+                }
+            }
         }
     }
 
@@ -115,8 +124,8 @@ impl Layer {
                 let p = &pyramids[self.picture.index(t)];
                 camera.covers((p.width(), p.height()), self.place)
             }
-            Picture::Live { .. } => {
-                self.picture.live_at(t)?.and_then(|(p, x, y)| camera.covers((p.width(), p.height()), self.offset(x, y)))
+            Picture::Live { live, .. } => {
+                live.place(t)?.and_then(|(x, y, w, h)| camera.covers((w, h), self.offset(x, y)))
             }
         })
     }
@@ -155,6 +164,9 @@ pub struct Stage {
     pub period: u64,
     /// Whether something in it changes without a period: a live render (a replay), items shown for a time.
     pub live: bool,
+    /// Whether its frames must be shot in order: a live render on it must be asked for its frames one after another
+    /// (a replay played on the emulator). False: frames can be shot side by side.
+    pub in_order: bool,
 }
 
 fn look_of(item: &Item) -> Option<Look> {
@@ -189,7 +201,9 @@ impl Stage {
             _ => p,
         });
         let live = endless || layers.iter().any(|l| l.during.is_some() || matches!(l.picture, Picture::Live { .. }));
-        Ok(Stage { layers, width: canvas.width, height: canvas.height, rooms: canvas.compose_rooms(), period, live })
+        let in_order = layers.iter().any(|l| matches!(&l.picture, Picture::Live { live, .. } if live.in_order()));
+        let (width, height, rooms) = (canvas.width, canvas.height, canvas.compose_rooms());
+        Ok(Stage { layers, width, height, rooms, period, live, in_order })
     }
 
     /// A stage of one picture.
@@ -207,6 +221,7 @@ impl Stage {
             rooms,
             period: 1,
             live: false,
+            in_order: false,
         }
     }
 

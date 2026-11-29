@@ -32,6 +32,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QKeySequence, QPainter, QShortc
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QCheckBox, QHBoxLayout, QLabel, QMainWindow, QPushButton, QSlider, QVBoxLayout, QWidget)
 
+import trivideo  # noqa: E402
 from trivideo import music, scenes, voice  # noqa: E402
 
 FPS = scenes.FPS
@@ -156,10 +157,15 @@ def build(path: Path, scale: float, with_voice: bool, with_music: bool, previous
             raise BuildError(f'{spec.name} needs {need / 1e9:.1f} GB for {len(scene.frames)} frames at {scene.width} '
                              f'x {scene.height} and {free / 1e9:.1f} GB is free ({KEEP_FREE / 2 ** 30:.0f} GB kept '
                              f'back); play it smaller with --scale 0.5')
-        rendering = note('picture')
-        rendering(f'rendering 0 of {len(scene.frames)} frames')
-        frames = scenes.render(scene, progress=lambda done, total: rendering(f'rendering {done} of {total} frames'),
-                               cancelled=cancelled)
+        say = note('picture')
+
+        def rendering(done: int, total: int):
+            played, of = trivideo.explode_progress()
+            exploding = f' (exploding the run: {100 * played // of}%)' if 0 < played < of else ''
+            say(f'rendering {done} of {total} frames{exploding}')
+
+        rendering(0, len(scene.frames))
+        frames = scenes.render(scene, progress=rendering, cancelled=cancelled)
         if len(frames) < len(scene.frames):
             return None
         note('picture')('')

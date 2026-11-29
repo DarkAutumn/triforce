@@ -48,6 +48,16 @@ pub trait Live: Send + Sync + std::fmt::Debug {
     fn size(&self) -> (u32, u32);
     /// The picture at frame `t`, None when it draws nothing.
     fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>>;
+    /// Where frame `t`'s picture is, (x, y, width, height), without drawing it when that is cheaper (a camera skips
+    /// what it does not see).
+    fn place(&self, t: u64) -> anyhow::Result<Option<(i32, i32, u32, u32)>> {
+        Ok(self.at(t)?.map(|f| (f.x, f.y, f.image.width, f.image.height)))
+    }
+    /// Whether its frames must be asked for in order (a replay played on the emulator); false: any frame at any time,
+    /// from any thread, so frames of a stage holding it can be rendered side by side.
+    fn in_order(&self) -> bool {
+        true
+    }
 }
 
 /// One frame of a [`Live`] render.

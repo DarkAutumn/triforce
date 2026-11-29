@@ -200,6 +200,19 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   and `scrolls: false` leave the menuing and the room scrolls out; `start` a replay frame or `first-drawn` (the
   default: the first frame that draws anything). A replay plays on the scene's clock (frame t of the scene is its
   frame t). A canvas is the size of the canvases on it; a replay draws over them wherever it goes.
+- **Explode** (`mode: explode`, the owner Nov 29): every room the replay plays in, all at once in its place in the
+  world, each looping its own frames (every visit's, one after another: "display the first then the second, mash
+  those together"), each room's loop set so that the first frame of its first visit shows on the scene frame the
+  replay reaches it: following Link from room to room plays the game as it was played (a later visit comes round in
+  its room's loop, not when the game came back). Never the menuing (`menus` is refused); `scrolls` an option (a
+  scroll's frames go to the room it scrolls into); a cave's or the stairs' frames to the room they are drawn over.
+  `video_render::explode`: the replay played once, rendered (a whole game about 45-60 s on the busy machine;
+  2.0.1.2's run: 206 rooms, 97,783 frames, 4.2 GB of play areas as colour indices), kept as
+  `video/assets/explode/<replay SHA-1>/<key>.bin` and `.json` and read back in about a second (`EXPLODE_VERSION`
+  bumped when what it keeps changes); one in memory a process, shared by a scene's maps and its rebuilds. Each room
+  is a live render the camera skips when it is off screen; frames render side by side (about 20 ms a 1920 x 1080
+  frame; the introduction builds in about 45 s). The world is the overworld over the dungeons, so a dungeons canvas
+  takes it at `y: -1584`.
 - **Music**: `music: {song: overworld, volume: 0.4, loop: true}` under the whole scene: one of the game's songs
   (`overworld`, `dungeon`, `level-9`, `title`, `ending`, `ganon`, `zelda`, `end-of-level`, `item`), captured once
   by the game's own sound driver alone (`zcore::tracks::capture`: the driver from zeroed RAM on its own 6502, no
@@ -438,3 +451,7 @@ Building and testing (directly, not through the job queue, until the owner says 
   frames render; a replay's index plays the parts between its recorded keyframes and checkpoints side by side and
   reads their RAM in order (the corpus's golden run: 26.6 s to 8.1 s, the same index byte for byte). A replay
   recorded without states (a single run's: only its END) still plays in one pass.
+- **Nov 29, explode** (the owner's ask): "Explode" above; the introduction's run exploded over the dimmed overworld
+  and over the dungeons, without scrolls. A live render can now say where its picture is without drawing it
+  (`Live::place`) and whether its frames must be asked for in order (`Live::in_order`); a stage of live renders that
+  need not be is rendered side by side.

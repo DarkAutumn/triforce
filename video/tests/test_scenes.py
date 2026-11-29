@@ -49,9 +49,10 @@ def test_the_introduction_reads_as_written():
         ("overworld", 0.5, 1.0), ("overworld-enemies", 0.0, 0.5)]
     run = overworld[2]
     assert (run.replay, run.mode, run.menus, run.scrolls, run.start, run.z) == (
-        "replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay", "overlay", False, False,
+        "replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay", "explode", False, False,
         "first-drawn", 2)
-    assert [i.animation_speed for i in dungeons] == [1.0, 0.5]
+    assert [i.animation_speed for i in dungeons[:2]] == [1.0, 0.5]
+    assert (dungeons[2].replay, dungeons[2].mode, dungeons[2].y) == (run.replay, "explode", -1584)
     assert spec.music == scenes.Music("overworld", 0.4, True)
     assert [c.size for c in spec.cameras.values()] == [(1920, 1080), (1920, 1080)]
     assert [s.name for s in spec.shots] == ["overworld-pan", "dungeons-pan"]
@@ -70,6 +71,14 @@ def test_a_replay_item_says_how_it_is_drawn():
     text = f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, start: 17000, x: 100}}]}}\n" + BASE
     item = scenes.parse(text, "t").canvases["a"][0]
     assert (item.mode, item.start, item.x) == ("as-played", 17000, 100)
+
+
+def test_an_exploded_replay_never_menus():
+    text = f"canvases: {{a: [{{replay: {REPLAY}, mode: explode, scrolls: false}}]}}\n" + BASE
+    item = scenes.parse(text, "t").canvases["a"][0]
+    assert (item.mode, item.menus, item.scrolls) == ("explode", False, False)
+    with pytest.raises(scenes.SceneError, match="never shows the menuing"):
+        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: explode, menus: false}}]}}\n" + BASE, "t")
 
 
 def test_a_cue_names_its_recording_in_brackets():

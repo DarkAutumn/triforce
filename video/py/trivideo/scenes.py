@@ -27,7 +27,7 @@ CAMERA_PROPERTIES = ("left", "top", "width", "height", "right", "bottom", "x", "
 CANVAS_PROPERTIES = ("left", "top", "width", "height", "right", "bottom")
 COMPARISONS = ("=", "<", "<=", ">", ">=")
 EPSILON = 1e-6
-REPLAY_MODES = ("overlay", "as-played")
+REPLAY_MODES = ("overlay", "as-played", "explode")
 FIRST_DRAWN = "first-drawn"
 
 DURATION = re.compile(r"^(\d+(?:\.\d+)?)(s|f)$")
@@ -61,7 +61,8 @@ class SceneError(ValueError):
 class Item:
     """One thing on a canvas of the file: another canvas (`canvas`), or a replay (`replay`, a path relative to the
     checkout) drawn `mode` from replay frame `start` (`first-drawn`: the first frame that draws anything), with or
-    without its menuing and room scrolls. A replay plays on the scene's clock: its frame t is the scene's frame t."""
+    without its menuing and room scrolls. A replay plays on the scene's clock: its frame t is the scene's frame t.
+    `explode`: every room it plays in at once, each looping its own frames (`trivideo.explode`), never menuing."""
     canvas: str | None = None
     x: int = 0
     y: int = 0
@@ -288,10 +289,13 @@ def _item(where: str, item) -> Item:
     mode = item.get("mode", "overlay")
     if mode not in REPLAY_MODES:
         raise SceneError(f"{where}.mode: {mode!r} is not one of {', '.join(REPLAY_MODES)}")
+    if mode == "explode" and "menus" in item:
+        raise SceneError(f"{where}.menus: an exploded replay never shows the menuing")
     start = item.get("start", FIRST_DRAWN)
     if start != FIRST_DRAWN:
         start = _int(f"{where}.start", start, 0)
-    return Item(replay=str(item["replay"]), mode=mode, menus=_bool(f"{where}.menus", item.get("menus", True)),
+    menus = mode != "explode" and _bool(f"{where}.menus", item.get("menus", True))
+    return Item(replay=str(item["replay"]), mode=mode, menus=menus,
                 scrolls=_bool(f"{where}.scrolls", item.get("scrolls", True)), start=start, **placed)
 
 
@@ -643,7 +647,7 @@ class Scene:
 
 
 # A replay item's area when nothing else on its canvas gives the canvas a size.
-REPLAY_SIZES = {"overlay": None, "as-played": (256, 240)}
+REPLAY_SIZES = {"overlay": None, "explode": None, "as-played": (256, 240)}
 
 
 def build(spec: Spec, scale: float = 1.0) -> Scene:
@@ -659,7 +663,10 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
     locks: dict[str, threading.Lock] = {}
     guard = threading.Lock()
 
-    def replay(item: Item) -> trivideo.Replay:
+    def replay(item: Item):
+        if item.mode == "explode":
+            start = 0 if item.start == FIRST_DRAWN else item.start
+            return trivideo.explode(REPO / item.replay, scrolls=item.scrolls, start=start)[0]
         skips = dict(skip_menus=not item.menus, skip_scrolls=not item.scrolls)
         opened = trivideo.replay(REPO / item.replay, item.mode, start=0 if item.start == FIRST_DRAWN else item.start,
                                  **skips)
@@ -760,7 +767,9 @@ def render(scene: Scene, first: int = 0, count: int | None = None, progress=None
                      None)
         if ready is None:
             waiting = {scene.stages[n] for _, _, names in pending for n in names}
-            concurrent.futures.wait(waiting, return_when=concurrent.futures.FIRST_COMPLETED)
+            concurrent.futures.wait(waiting, timeout=0.5, return_when=concurrent.futures.FIRST_COMPLETED)
+            if progress is not None:
+                progress(done, end - first)  # again: the caller may say what the stages are waiting for
             continue
         a, b, _ = pending.pop(ready)
         batch = [[(scene.stage(v[0])._inner, *v[1:]) for v in views] for views in scene.frames[a:b]]

@@ -23,6 +23,8 @@ __all__ = [
     "Stage",
     "assets_dir",
     "canvas",
+    "explode",
+    "explode_progress",
     "follow_path",
     "index_progress",
     "render",
@@ -94,6 +96,22 @@ def replay(path: str | Path, mode: str = "as-played", skip_menus: bool = False, 
     (`skip_menus`; an overlay always does) and the room scrolls (`skip_scrolls`). Another way of drawing a replay
     already open: `Replay.reopen`, which seeks at once to where the open one has played."""
     return Replay(_video.replay(Path(path), mode, skip_menus, skip_scrolls, start))
+
+
+def explode(path: str | Path, scrolls: bool = True, start: int = 0) -> tuple["Canvas", list[tuple[int, int, int]]]:
+    """The replay at `path` exploded: a canvas the world's size (WORLD_SIZE) with every room the replay plays in, all
+    at once, each looping its own frames (every visit's, one after another, the menuing left out, the room scrolls
+    kept with `scrolls`), set so that the first frame of a room's first visit shows on the frame the replay reaches
+    it: follow Link and the game plays as it was played. Frame 0 is the first frame drawn at or after replay frame
+    `start`. The replay is played once (some 40 seconds for a whole game; `explode_progress()`) and kept in memory
+    while anything holds it. Also returns the rooms: (level, room, frames in its loop)."""
+    inner, rooms = _video.explode(Path(path), scrolls, start)
+    return Canvas(inner), rooms
+
+
+def explode_progress() -> tuple[int, int]:
+    """How far the replay being exploded has got: (replay frame, frames)."""
+    return _video.explode_progress()
 
 
 class Stage:

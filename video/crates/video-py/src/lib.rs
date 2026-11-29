@@ -542,6 +542,36 @@ fn replay(py: Python<'_>, path: PathBuf, mode: &str, skip_menus: bool, skip_scro
     Ok(PyReplay { render: Arc::new(render) })
 }
 
+/// A room of an exploded replay: (level, room, frames in its loop).
+type RoomFrames = (u8, u8, usize);
+
+/// The replay at `path` exploded (`video_render::explode`): a canvas the world's size with every room the replay
+/// plays in looping its own frames, the menuing left out, the room scrolls kept with `scrolls`; its frame 0 is the
+/// first frame drawn at or after replay frame `start`. Returns the canvas and the rooms (level, room, frames).
+#[pyfunction]
+#[pyo3(signature = (path, scrolls=true, start=0))]
+fn explode(py: Python<'_>, path: PathBuf, scrolls: bool, start: u32) -> PyResult<(PyCanvas, Vec<RoomFrames>)> {
+    let rom = Arc::clone(ROM.as_ref().map_err(err)?);
+    let bytes = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
+    let (canvas, rooms) = py
+        .detach(|| -> anyhow::Result<_> {
+            let dir = assets_root().join("explode");
+            let (exploded, key) = video_render::explode::exploded(rom, bytes, scrolls, Some(&dir))?;
+            anyhow::ensure!(exploded.frames() > 0, "it draws no room");
+            let canvas = exploded.canvas(&key, exploded.kept_from(start))?;
+            Ok((canvas, exploded.rooms()))
+        })
+        .map_err(|e| err(format!("{}: {e:#}", path.display())))?;
+    let name = path.file_stem().map_or_else(|| "explode".into(), |s| s.to_string_lossy().into_owned());
+    Ok((PyCanvas { name: format!("explode-{name}"), canvas }, rooms))
+}
+
+/// How far the replay being exploded has got: (replay frame, frames).
+#[pyfunction]
+fn explode_progress() -> (u32, u32) {
+    video_render::explode::progress()
+}
+
 /// How far the replay index being made has got: (frame, frames); (0, 0) before any.
 static INDEX_PROGRESS: AtomicU64 = AtomicU64::new(0);
 /// One replay index made at a time: a second caller waits and reads the kept one.
@@ -611,7 +641,7 @@ mod _video {
     #[pymodule_export]
     use super::{
         PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, follow_path, index_progress, render,
-        render_frames, replay, replay_enemies, song_capture,
+        render_frames, replay, replay_enemies, song_capture, explode, explode_progress,
     };
 
     #[pymodule_init]

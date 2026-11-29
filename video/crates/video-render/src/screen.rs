@@ -30,7 +30,7 @@ pub fn render(width: u32, height: u32, frames: &[Vec<View>], out: &mut [u8]) -> 
     if frame_bytes == 0 {
         return Ok(());
     }
-    if frames.iter().flatten().any(|v| v.stage.live) {
+    if frames.iter().flatten().any(|v| v.stage.in_order) {
         for (views, bytes) in frames.iter().zip(out.chunks_mut(frame_bytes)) {
             frame(width, height, views, bytes, default_threads())?;
         }
