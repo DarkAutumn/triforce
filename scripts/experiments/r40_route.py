@@ -260,6 +260,29 @@ def states():
         yield game, path, index.step_of(path), os.path.basename(path), (n, len(paths))
 
 
+def progress_mismatches(game, step, way, key_rooms, cache) -> list:
+    """What a state at ``step`` (on ``way``) holds off the route's progress (check only): heart containers, the items,
+    triforce, maps and compasses of `r44_segments.expected`, and each key room's item-taken flag (bit 4 of
+    `$6FF`/`$77F` + room: set exactly when the route took that key at an earlier step)."""
+    import r44_segments  # pylint: disable=import-outside-toplevel,import-error
+    if (step, way) not in cache:
+        cache[step, way] = r44_segments.expected(ROUTE, step, way)
+    want = cache[step, way]
+    off = []
+    containers = (game.read(r44_segments.HEARTS) >> 4) + 1
+    if containers != want['containers']:
+        off.append(f"containers {containers} -> {want['containers']}")
+    for addr, value in want['bytes'].items():
+        if addr != KEYS and game.read(addr) != value:
+            off.append(f"${addr:03X} {game.read(addr)} -> {value}")
+    for (level, room), taken in key_rooms.items():
+        addr = (r44_segments.L16_FLAGS if level <= 6 else r44_segments.L79_FLAGS) + room
+        have, flag = bool(game.read(addr) & 0x10), taken is not None and taken < step
+        if have != flag:
+            off.append(f"{level}:{room:#04x} key taken {int(have)} -> {int(flag)}")
+    return off
+
+
 def check_or_patch(patch: bool):
     from triforce import jobs  # pylint: disable=import-outside-toplevel
     from triforce._native import game_rooms  # pylint: disable=import-outside-toplevel
@@ -276,6 +299,17 @@ def check_or_patch(patch: bool):
     plain_only = {s['index'] for s in plain} - set(after)
     after_plain = ledger_after(plain, key_events(plain, rooms))
     first_pass = next(s['index'] for s in steps if (s['level'], s['room'], s['entry']) == (3, 0x5b, 'S'))
+    # Check only (not patched): the containers (`RouteIndex.hearts`), the items, triforce, maps and compasses the
+    # route's steps before take (`r44_segments.expected`), and each key room's item-taken flag set exactly when the
+    # route took its key before (2.0.2.0: 9:0x61's left on both passes, its flag as play leaves it, clear).
+    key_rooms = {}
+    for s in steps:
+        at = (s['level'], s['room'], s['in_cave'])
+        if s['level'] and not s['in_cave'] and rooms[at]['treasure'] == 'key':
+            key_rooms.setdefault(at[:2], None)
+            if takes_treasure(s) and key_rooms[at[:2]] is None:
+                key_rooms[at[:2]] = s['index']
+    progress = {}
     changed = {}
     for game, path, step, base, (n, total) in states():
         if patch:
@@ -285,6 +319,10 @@ def check_or_patch(patch: bool):
         if step <= first_pass:
             want.update({CYCLE: 0, HELP: 0, STREAK: 0})
         have = {addr: game.read(addr) for addr in want}
+        if not patch and step:
+            off = progress_mismatches(game, step, 'plain' if step in plain_only else 'clips', key_rooms, progress)
+            if off:
+                print(f"{base} step {step}: " + ', '.join(off))
         if have == want:
             continue
         print(f"{base} step {step}: " + ', '.join(f"${a:03X} {have[a]} -> {want[a]}" for a in want if have[a] != want[a]))

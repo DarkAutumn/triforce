@@ -65,9 +65,9 @@ def taken(step, rooms) -> str:
     return room.get('treasure') or ''
 
 
-def expected(route: str, start: int) -> dict:
-    """The route's progress at the door of step ``start`` (the steps before it on the clip way)."""
-    rooms, steps = route_rooms(route), [s for s in route_steps(route) if s.way in (None, 'clips')]
+def expected(route: str, start: int, way: str = 'clips') -> dict:
+    """The route's progress at the door of step ``start`` (the steps before it on the clip way, or on ``way``)."""
+    rooms, steps = route_rooms(route), [s for s in route_steps(route) if s.way in (None, way)]
     index = RouteIndex(route)
     waypoints = {s['index'] for s in r40_route.route() if s.get('waypoint')}
     want = {addr: 0 for addr in ITEM_ADDRS}
@@ -92,11 +92,11 @@ def expected(route: str, start: int) -> dict:
     keys = r40_route.ledger_after(r40_route.route(), r40_route.key_events(r40_route.route(), _native.game_rooms(route)))
     want.update({TRIFORCE: triforce, KEYS: keys[max(i for i in keys if i < start)],
                  MAP: maps & 0xFF, COMPASS: compasses & 0xFF})
-    nxt = next(s for s in steps if s.index > start and s.level)
-    block = L16_FLAGS if nxt.level <= 6 else L79_FLAGS
-    level_rooms = sorted({s.room for s in steps if s.level == nxt.level})
+    nxt = next((s for s in steps if s.index > start and s.level), None)
+    block = L79_FLAGS if nxt is None or nxt.level > 6 else L16_FLAGS
+    level_rooms = sorted({s.room for s in steps if nxt is not None and s.level == nxt.level})
     return {'bytes': want, 'containers': index.hearts(start), 'caves': caves, 'secrets': secrets,
-            'next_level': nxt.level,
+            'next_level': nxt.level if nxt is not None else None,
             'next_flags': {block + r: 0 for r in level_rooms}}
 
 
