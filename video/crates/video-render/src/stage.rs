@@ -582,18 +582,22 @@ fn cut(
                 Picture::Frames { durations, period: animation.period(), pyramids, speed }
             }
             Content::Live { live, .. } => {
+                // Its pictures are `detail` times finer than the canvas: its layer's pixels that much smaller.
+                let place = Place { scale: child_place.scale / f64::from(live.detail().max(1)), ..child_place };
                 // A live render next to another of the same place and looks (one exploded replay's rooms, two
                 // exploded replays one over the other) joins its run: composed together, then resampled once.
-                if let Some(Layer { picture: Picture::Lives { lives, .. }, place, looks: run_looks, during: d, .. }) =
+                if let Some(Layer { picture: Picture::Lives { lives, .. }, place: at, looks: run, during: d, .. }) =
                     layers.last_mut()
-                    && *place == child_place
-                    && *run_looks == looks
+                    && *at == place
+                    && *run == looks
                     && *d == during
                 {
                     lives.push(Arc::clone(live));
                     continue;
                 }
-                Picture::Lives { lives: vec![Arc::clone(live)], last: Mutex::new(Vec::new()) }
+                let picture = Picture::Lives { lives: vec![Arc::clone(live)], last: Mutex::new(Vec::new()) };
+                layers.push(Layer::new(picture, place, looks, during));
+                continue;
             }
             Content::Canvas(child) => {
                 cut(child, child_place, &looks, during, speed, layers)?;

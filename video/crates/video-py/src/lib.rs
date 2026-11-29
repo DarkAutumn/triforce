@@ -591,16 +591,16 @@ fn explode_progress() -> (u32, u32) {
 }
 
 /// The controller of the replay at `path` (`video_render::controller`): a canvas of one live render, the pad `width`
-/// pixels wide, its frame t the buttons held on replay frame `start + t`.
+/// canvas pixels wide drawn `detail` times finer, its frame t the buttons held on replay frame `start + t`.
 #[pyfunction]
-#[pyo3(signature = (path, width, start=0))]
-fn controller(path: PathBuf, width: u32, start: u32) -> PyResult<PyCanvas> {
+#[pyo3(signature = (path, width, start=0, detail=1))]
+fn controller(path: PathBuf, width: u32, start: u32, detail: u32) -> PyResult<PyCanvas> {
     let bytes = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
-    let pad = video_render::controller::Pad::of_replay(&bytes, start, width)
+    let pad = video_render::controller::Pad::of_replay(&bytes, start, width, detail)
         .map_err(|e| err(format!("{}: {e:#}", path.display())))?;
     let (w, h) = pad.size();
     let mut canvas = rcanvas::Canvas::new(w, h);
-    let key = format!("controller/{}/{start}/{width}", path.display());
+    let key = format!("controller/{}/{start}/{width}/{detail}", path.display());
     let content = rcanvas::Content::Live { key, live: Arc::new(pad) };
     canvas.add(rcanvas::Item::new("pad", content, 0, 0)).map_err(anyhow_err)?;
     Ok(PyCanvas { name: format!("controller-{width}"), canvas })

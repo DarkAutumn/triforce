@@ -198,23 +198,25 @@ fn mix(under: Option<([f32; 3], f32)>, over: Rgba, alpha: f32) -> ([f32; 3], f32
 }
 
 /// A replay's controller, frame by frame: frame `t` shows the buttons held on replay frame `start + t` (none past
-/// the replay's end), the pad `width` pixels wide.
+/// the replay's end), the pad `width` canvas pixels wide, drawn `detail` times finer (sharp beside a game scaled up).
 #[derive(Debug)]
 pub struct Pad {
     inputs: Arc<[u8]>,
     start: u32,
     width: u32,
+    detail: u32,
     drawn: Mutex<HashMap<u8, Arc<Image>>>,
 }
 
 impl Pad {
-    pub fn new(inputs: Vec<u8>, start: u32, width: u32) -> Pad {
-        Pad { inputs: inputs.into(), start, width: width.max(1), drawn: Mutex::new(HashMap::new()) }
+    pub fn new(inputs: Vec<u8>, start: u32, width: u32, detail: u32) -> Pad {
+        let (width, detail) = (width.max(1), detail.max(1));
+        Pad { inputs: inputs.into(), start, width, detail, drawn: Mutex::new(HashMap::new()) }
     }
 
     /// The controller of a replay (the file's `bytes`).
-    pub fn of_replay(bytes: &[u8], start: u32, width: u32) -> anyhow::Result<Pad> {
-        Ok(Pad::new(replay::Replay::parse(bytes.to_vec())?.inputs(), start, width))
+    pub fn of_replay(bytes: &[u8], start: u32, width: u32, detail: u32) -> anyhow::Result<Pad> {
+        Ok(Pad::new(replay::Replay::parse(bytes.to_vec())?.inputs(), start, width, detail))
     }
 
     /// The buttons held on frame `t`.
@@ -222,30 +224,39 @@ impl Pad {
         usize::try_from(t + u64::from(self.start)).ok().and_then(|f| self.inputs.get(f)).copied().unwrap_or(0)
     }
 
-    fn height(&self) -> u32 {
-        (self.width as f32 * ASPECT).round().max(1.0) as u32
+    /// The picture's width, in its own pixels.
+    fn pixels(&self) -> u32 {
+        self.width * self.detail
     }
+}
+
+/// A pad's height for its `width`.
+pub fn height(width: u32) -> u32 {
+    (width as f32 * ASPECT).round().max(1.0) as u32
 }
 
 impl Live for Pad {
     fn size(&self) -> (u32, u32) {
-        (self.width, self.height())
+        (self.width, height(self.width))
     }
 
     fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
         let buttons = self.buttons(t);
         let mut drawn = self.drawn.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let image = Arc::clone(drawn.entry(buttons).or_insert_with(|| Arc::new(draw(self.width, buttons))));
+        let image = Arc::clone(drawn.entry(buttons).or_insert_with(|| Arc::new(draw(self.pixels(), buttons))));
         Ok(Some(LiveFrame { image, x: 0, y: 0 }))
     }
 
     fn place(&self, _t: u64) -> anyhow::Result<Option<(i32, i32, u32, u32)>> {
-        let (w, h) = self.size();
-        Ok(Some((0, 0, w, h)))
+        Ok(Some((0, 0, self.pixels(), height(self.pixels()))))
     }
 
     fn in_order(&self) -> bool {
         false
+    }
+
+    fn detail(&self) -> u32 {
+        self.detail
     }
 }
 
@@ -274,10 +285,26 @@ mod tests {
 
     #[test]
     fn the_pad_follows_the_replay_frame_by_frame() {
-        let pad = Pad::new(vec![0, A, B, START], 1, 100);
+        let pad = Pad::new(vec![0, A, B, START], 1, 100, 1);
         assert_eq!([pad.buttons(0), pad.buttons(1), pad.buttons(2), pad.buttons(3)], [A, B, START, 0]);
         let (a, b) = (pad.at(0).unwrap().unwrap(), pad.at(1).unwrap().unwrap());
         assert!(a.image.rgba != b.image.rgba);
         assert!(Arc::ptr_eq(&a.image, &pad.at(0).unwrap().unwrap().image), "a set of buttons is drawn once");
+    }
+
+    /// A pad drawn finer than its canvas lies on the canvas at its size and, shot at its detail, is its picture pixel
+    /// for pixel.
+    #[test]
+    fn a_finer_pad_is_its_picture_at_its_detail() {
+        use crate::camera::Camera;
+        use crate::canvas::{Canvas, Content, Item};
+        let pad = Arc::new(Pad::new(vec![A | LEFT], 0, 50, 6));
+        let mut canvas = Canvas::new(60, 30);
+        canvas.add(Item::new("pad", Content::Live { key: "pad".into(), live: pad }, 4, 2)).unwrap();
+        let stage = crate::stage::Stage::new(&canvas).unwrap();
+        let shot = stage.shoot(&Camera { x: 4.0, y: 2.0, zoom: 6.0, width: 300, height: 132 }, 0).unwrap();
+        assert!(shot == draw(300, A | LEFT));
+        let composed = canvas.compose(0).unwrap().image;
+        assert_eq!(composed.pixel(4 + 44, 2 + 15)[3], 255, "composed at the canvas's size, A where it is");
     }
 }

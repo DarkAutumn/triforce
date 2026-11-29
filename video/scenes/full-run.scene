@@ -1,41 +1,31 @@
-# The whole run in place: the game as played on the left (the height filled), and on the right the splits and,
-# at the bottom, the controller.
+# The whole run in place: the game as played on the left, the height filled, its top-left at 0, 0; to its right
+# (the screen is wider than the game) the splits and, at the bottom, the controller.
 
 canvases:
-  game:
-    # From replay frame 4200 while it is being workshopped (Link playing, not the file select); first-drawn is the
-    # run from power on.
+  screen:
+    # From replay frame 4200 while it is being workshopped (Link playing, not the file select); leave start out for
+    # the run from power on.
     - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
       mode: as-played
       start: 4200
-  # The right side, in screen pixels (its camera at zoom 1).
-  panel:
-    # The run's controller, frame for frame with the game (the same replay and start), its buttons lit while held.
-    - controller: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
-      start: 4200
-      width: 560
-      x: 104
-      y: 790
+      # The pad the run is played with, its buttons lit frame for frame: x, y from the game's top-left in the
+      # game's pixels (the game is 256 x 240), width in them too; drawn 6 times finer, sharp at the camera's 4.5.
+      controller:
+        x: 280
+        y: 176
+        width: 120
 
 cameras:
-  # 240 rows to 1080: 4.5 screen pixels a game pixel, 256 columns 1152 wide.
-  game-cam:
-    canvas: game
-    size: [1152, 1080]
+  # 240 rows to 1080: 4.5 screen pixels a game pixel; the screen shows 426 of them across.
+  cam:
+    canvas: screen
+    size: [1920, 1080]
     fit: height
-    start: top-left
-  panel-cam:
-    canvas: panel
-    size: [768, 1080]
-    zoom: 1
     start: top-left
 
 shots:
   run:
-    show:
-      - game-cam
-      - camera: panel-cam
-        x: 1152
+    show: cam
     for: 60s
 ---
 @0:00

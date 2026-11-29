@@ -83,6 +83,17 @@ def test_a_replay_item_says_how_it_is_drawn():
     assert (item.mode, item.start, item.x) == ("as-played", 17000, 100)
 
 
+def test_an_as_played_replay_may_show_its_controller():
+    text = (f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, controller: {{x: 280, y: a.top + 176}}}}]}}\n"
+            + BASE)
+    pad = scenes.parse(text, "t").canvases["a"][0].controller
+    assert (pad.x, pad.y, pad.width, pad.detail) == (280, ("a.top", "+", "176"), 96, 6)
+    with pytest.raises(scenes.SceneError, match="y is required"):
+        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, controller: {{x: 1}}}}]}}\n" + BASE, "t")
+    with pytest.raises(scenes.SceneError, match="only a replay drawn as-played"):
+        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, controller: {{x: 1, y: 2}}}}]}}\n" + BASE, "t")
+
+
 def test_an_exploded_replay_never_menus_and_may_leave_things_out():
     text = f"canvases: {{a: [{{replay: {REPLAY}, mode: explode, scrolls: false}}]}}\n" + BASE
     item = scenes.parse(text, "t").canvases["a"][0]

@@ -123,10 +123,11 @@ def explode_progress() -> tuple[int, int]:
     return _video.explode_progress()
 
 
-def controller(path: str | Path, width: int, start: int = 0) -> "Canvas":
+def controller(path: str | Path, width: int, start: int = 0, detail: int = 1) -> "Canvas":
     """The controller of the replay at `path`: a canvas of an NES pad `width` pixels wide (CONTROLLER_ASPECT of it
-    high), its frame t lighting the buttons held on replay frame `start + t`."""
-    return Canvas(_video.controller(Path(path), width, start))
+    high), drawn `detail` times finer than that (sharp beside a game scaled up), its frame t lighting the buttons
+    held on replay frame `start + t`."""
+    return Canvas(_video.controller(Path(path), width, start, detail))
 
 
 class Stage:

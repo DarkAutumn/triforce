@@ -44,7 +44,8 @@ impl Animation {
 /// A render drawn when it is asked for, frame by frame (a replay played on the emulator): at frame `t` a picture and
 /// where its top-left sits in the render's own area, or nothing at all that frame.
 pub trait Live: Send + Sync + std::fmt::Debug {
-    /// The area it draws in, in its own pixels (a picture moving over the world: the world's size).
+    /// The area it draws in, in the pixels of the canvas it lies on (a picture moving over the world: the world's
+    /// size).
     fn size(&self) -> (u32, u32);
     /// The picture at frame `t`, None when it draws nothing.
     fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>>;
@@ -61,6 +62,11 @@ pub trait Live: Send + Sync + std::fmt::Debug {
     /// Whether its picture at frame `t` is opaque over its whole area (it hides what is under it).
     fn opaque(&self, _t: u64) -> bool {
         false
+    }
+    /// Its pictures' pixels per canvas pixel: drawn this much finer than the canvas it lies on (a controller or text
+    /// kept sharp beside a game scaled up). `at`'s and `place`'s positions and sizes count its own pixels.
+    fn detail(&self) -> u32 {
+        1
     }
 }
 
@@ -325,10 +331,12 @@ impl Canvas {
                 Content::Animation { animation, .. } => animation.at(animation_frame(t, speed * item.animation_speed)),
                 Content::Live { live, .. } => {
                     if let Some(frame) = live.at(t)? {
+                        let d = live.detail().max(1);
+                        let image = if d == 1 { frame.image.as_ref().clone() } else { reduced(&frame.image, d) };
                         let mut at = item.clone();
-                        at.x += frame.x * item.scale as i32;
-                        at.y += frame.y * item.scale as i32;
-                        draw(&mut out.image, &frame.image, &at);
+                        at.x += frame.x.div_euclid(d as i32) * item.scale as i32;
+                        at.y += frame.y.div_euclid(d as i32) * item.scale as i32;
+                        draw(&mut out.image, &image, &at);
                     }
                     continue;
                 }
@@ -352,6 +360,37 @@ impl Canvas {
 /// The frame an animation shows at canvas frame `t` when it runs at `speed`.
 pub fn animation_frame(t: u64, speed: f64) -> u64 {
     if speed == 1.0 { t } else { (t as f64 * speed).floor() as u64 }
+}
+
+/// `image` reduced `detail` times: each pixel the average of the `detail` x `detail` it covers (by alpha, straight
+/// colours), a partly covered edge block counting its missing pixels as transparent.
+fn reduced(image: &Image, detail: u32) -> Image {
+    let (w, h) = (image.width.div_ceil(detail), image.height.div_ceil(detail));
+    let mut out = Image::new(w, h);
+    let area = (detail * detail) as f32;
+    for y in 0..h {
+        for x in 0..w {
+            let (mut sum, mut alpha) = ([0.0f32; 3], 0.0f32);
+            for sy in y * detail..((y + 1) * detail).min(image.height) {
+                for sx in x * detail..((x + 1) * detail).min(image.width) {
+                    let p = image.pixel(sx, sy);
+                    let a = f32::from(p[3]);
+                    for c in 0..3 {
+                        sum[c] += f32::from(p[c]) * a;
+                    }
+                    alpha += a;
+                }
+            }
+            if alpha > 0.0 {
+                let i = ((y * w + x) * 4) as usize;
+                for c in 0..3 {
+                    out.rgba[i + c] = (sum[c] / alpha).round() as u8;
+                }
+                out.rgba[i + 3] = (alpha / area).round().min(255.0) as u8;
+            }
+        }
+    }
+    out
 }
 
 /// Draw `src` over `dst` as `item` places it.
