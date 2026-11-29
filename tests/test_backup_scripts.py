@@ -55,6 +55,18 @@ def test_a_kind_goes_to_the_backup_only_with_its_label(tmp_path):
     assert (backup / entry['path']).exists() and not repo.exists()
 
 
+def test_a_landing_names_the_version_not_the_meta(tmp_path):
+    """`--version` (triforce land): a replay recorded before its VERSION bump is kept as the landed version's."""
+    repo, backup = tmp_path / 'replays', tmp_path / 'backup'
+    assert archive_replays.main([str(GOLDEN), '--version', '9.9.9.9', '--repo', str(repo), '--backup',
+                                 str(backup)]) == 0
+    entry = next(iter(_index(backup).values()))
+    assert entry['version'] == '9.9.9.9' and entry['name'].startswith('9.9.9.9_d3first_golden_')
+    assert entry['path'].startswith('9.9.9.9/golden/') and (repo / f"{entry['name']}.tfreplay").exists()
+    with pytest.raises(SystemExit):
+        archive_replays.main([str(GOLDEN), '--version', 'v9', '--repo', str(repo), '--backup', str(backup)])
+
+
 def test_the_owners_takes_keep_their_own_names(tmp_path):
     """`--kind owner --keep-names` (scripts/owner_takes.py sync): his file name, not the META's."""
     take = tmp_path / 'review' / '5x47_S_seed886385_261125-101220.tfreplay'
