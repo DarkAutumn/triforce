@@ -309,3 +309,40 @@ def test_entropy_bonus_anneals_to_zero_over_the_last_share_of_iterations(anneal,
     ppo.train(network, _bandit_pool(), iterations=4, callback=lambda result: charted.append(
         result.stats['charts/ent_coeff']))
     assert charted == pytest.approx([coeff * share for share in expected])
+
+
+def test_a_lab_networks_minibatch_runs_once_for_the_ppo_and_the_teacher_terms(monkeypatch):
+    """Perf56 (docs/performance.md "Where a lab training's time goes"): a lab network's minibatch is run once for the
+    PPO terms and the teacher's KL (``minibatch_forward``); the values, the joint log-probs and the gradients are
+    the two forwards' (``TRIFORCE_PPO_SHARED_HEADS=0``, as before) within float rounding."""
+    from triforce import nets
+    from triforce.ppo import SHARED_HEADS_ENV, joint_kl, minibatch_forward
+
+    from .networks import native_spec
+    torch.manual_seed(4)
+    network = nets.create('hitnet', native_spec(), hidden_dim=32, depth=1, hit_dim=32, d_model=16, layers=1)
+    rows = 12
+    obs = {k: (torch.randint(0, v['vocab'], (rows, *v['shape'])) if v['vocab'] else torch.randn(rows, *v['shape']))
+           for k, v in native_spec().items() if k != MASK_KEY}
+    masks = torch.ones(rows, 11 * 13, dtype=torch.bool)
+    actions = torch.stack([torch.zeros(rows, dtype=torch.long)] * 3, dim=-1)
+    teacher = torch.log_softmax(torch.randn(rows, 352), dim=-1)
+
+    def step(shared):
+        monkeypatch.setenv(SHARED_HEADS_ENV, '1' if shared else '0')
+        copy_ = copy.deepcopy(network)
+        out, joint_of = minibatch_forward(copy_, obs, masks, actions)
+        joint = joint_of()
+        legal = torch.where(torch.isfinite(joint.detach()), teacher, -torch.inf)
+        loss = -out.log_prob.mean() + out.value.pow(2).mean() + out.aux['hit'].mean() + joint_kl(
+            legal - torch.logsumexp(legal, dim=-1, keepdim=True), joint)
+        loss.backward()
+        return out, joint, {name: p.grad.clone() for name, p in copy_.named_parameters() if p.grad is not None}
+
+    (shared, joint_a, grads_a), (twice, joint_b, grads_b) = step(True), step(False)
+    for name in ('log_prob', 'entropy', 'value'):
+        assert torch.equal(getattr(shared, name), getattr(twice, name)), name
+    assert torch.equal(shared.aux['hit'], twice.aux['hit']) and torch.equal(joint_a, joint_b)
+    assert grads_a.keys() == grads_b.keys() and grads_a
+    for name, grad in grads_a.items():
+        assert torch.allclose(grad, grads_b[name], rtol=1e-5, atol=1e-7), name

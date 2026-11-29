@@ -162,7 +162,7 @@ def test_the_critic_weight_is_a_flag_and_recorded(capsys):
     assert "--vf-coeff -0.1: the critic's weight is 0 or more" in capsys.readouterr().err
 
 
-def test_imitation_alone_with_the_teachers_acting_and_the_recorder(tmp_path, logs_dir):
+def test_imitation_alone_with_the_teachers_acting_and_the_recorder(tmp_path, logs_dir, monkeypatch):
     _teachers(tmp_path)
     run = train.main(['--name', 'imit', '--run-id', 'r2', '--families', f'ow-start={start_task()}', '--parallel', '2',
                       ANY_ROUTE,
@@ -185,6 +185,14 @@ def test_imitation_alone_with_the_teachers_acting_and_the_recorder(tmp_path, log
     assert events[0]['event'] == 'eval_start' and (events[0]['episodes'], events[0]['unit']) == (64, 'decisions')
     assert [e['done'] for e in events if e['event'] == 'eval_progress'] == [32, 64]
     assert events[-1]['event'] == 'end' and events[-1]['status'] == 'completed'
+    # Perf56: the next rollout plays while a shard is labelled and written; the shards are the ones recorded one
+    # rollout after the other (``TRIFORCE_RECORD_OVERLAP=0``), array for array.
+    monkeypatch.setenv(record.OVERLAP_ENV, '0')
+    _, serial = record.load(record.main(['--families', f'ow-start={start_task()}', '--rollouts', '2',
+                                         '--steps-per-env', '16', '--parallel', '2', '--device', 'cpu',
+                                         '--models-dir', str(tmp_path), '--out', str(tmp_path / 'serial')]))
+    assert serial.keys() == data.keys()
+    assert all(np.array_equal(serial[k], data[k], equal_nan=True) for k in data)
 
 
 def _cache(data: dict, cache, key: str):

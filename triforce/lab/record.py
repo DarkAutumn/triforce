@@ -28,6 +28,8 @@ from ..events import progress_job
 from ..jobs import announce, work
 from .collect import MultiCollector, Teachers, parse_families
 
+OVERLAP_ENV = 'TRIFORCE_RECORD_OVERLAP'     # '0': each shard labelled and written before the next rollout starts
+
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(prog='python -m triforce.lab.record', description=__doc__.split('\n\n')[0])
@@ -73,7 +75,9 @@ def shard_arrays(batch: dict) -> dict:
 def main(argv=None) -> Path:
     args = parse_args(argv)
     from ..nets.serve import learner_process  # pylint: disable=import-outside-toplevel
-    learner_process()           # its labelling uses the GPU beside the actors' server: no CUDA graphs there
+    # Its labelling uses the GPU beside the actors' server: graphs captured at a network's first batch, while nothing
+    # else uses the GPU, replayed from then on (as the lab trainer; Perf56). ``TRIFORCE_SERVE_GRAPHS=0``: eager.
+    learner_process(graphs=True)
     if args.actor == 'student' and not args.student:
         raise SystemExit("--actor student needs --student CKPT")
     out = Path(args.out)
@@ -98,15 +102,21 @@ def main(argv=None) -> Path:
             'try_others': args.try_others, 'state_route': args.state_route,
             'envs': collector.shares, 'steps_per_env': args.steps_per_env, 'seed': args.seed}, indent=2),
             encoding='utf-8')
+        # The next rollout plays while this one is labelled and written (Perf56; the same rollouts, the same weights).
+        overlap = os.environ.get(OVERLAP_ENV) != '0'
         try:
+            collector.start(student)
             for shard in range(args.rollouts):
-                collector.start(student)
                 collector.take()
+                if overlap and shard + 1 < args.rollouts:
+                    collector.start(student)
                 collector.ready(student, args.device)
                 batch = collector.buffer.flatten('cpu')
                 np.savez_compressed(out / f'shard-{shard:04d}.npz', **shard_arrays(batch))
                 print(f"[record] shard {shard}: {batch['masks'].shape[0]} rows", flush=True)
                 progress.update(progress.done + batch['masks'].shape[0])
+                if not overlap and shard + 1 < args.rollouts:
+                    collector.start(student)
         finally:
             collector.close()
     return out

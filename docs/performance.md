@@ -3,7 +3,7 @@
 How fast the Rust port trains and evaluates compared with the old stack, what limited it, what changed, and what
 limits it now.
 Everything here is real `triforce.train` runs on the workstation: i9-10900X (10 cores, 20 hardware threads),
-RTX 4090, idle unless noted.
+RTX 4090, idle unless noted (the Perf56 section of Nov 28 was measured on the busy machine).
 
 ## Review fix-up re-profile (Nov 10)
 
@@ -509,6 +509,61 @@ tool loaded its networks and then waited its turn in the per-tool line.
 
 The difference is within the ±5% noise. Under the job queue (`triforce job`, docs/architecture.md "The job queue")
 a waiting job is only its wrapper: no torch, no models, no GPU memory; the loaded-and-queued state no longer exists.
+
+## Where a lab training's time goes (Perf56, Nov 28)
+
+The generation's training kinds at their real shapes, a few iterations each into the worktree
+(`scripts/experiments/p56_perf.sh`), the threads' time from `/proc` (`scripts/experiments/p56_threads.py`), py-spy
+and the torch profiler, on a machine at load average 20-60 (the 2.0.1.x measurements and 2.0.2.0's suites beside
+them; every number below has its load). Full report: `~/zelda/perf-training-2.0.1.x.md`.
+
+- **A group teacher from scratch** (`--group goriya`, 20 games, 16,384 steps): **the rollout sets the pace** (17-23 s
+  a rollout at load 28-40, the update 6-9 s beside it). The game threads ran a third of the time, waited for a CPU a
+  quarter, and slept 30-40% on the network's answer (the GPU round trip, one Python thread answering all games).
+- **A PPO arm** (`gen1-one/ppo-d7-a9-hold-s2`'s command: nine families, the teacher term, rehearsal x3, the hit head):
+  **the update set the pace.** Alone (`TRIFORCE_PPO_SYNC=1`, load 37-39) the rollout took 21 s and the update 18-21
+  s; overlapped both stretched to about 30 s (the update's Python and the server thread share the GIL; the learner
+  bench: an update 4.6-8.5 s alone, 11-12.5 s beside a busy server thread). Inside the update (py-spy): 36% waiting
+  for the GPU at the per-minibatch KL check, 28% the rehearsal draw (a gather of int64 grids on the host and a pageable
+  copy a field a minibatch), the rest forward, backward and the batch's copy. Two of every minibatch's three network
+  passes were the same rows run twice: `minibatch_forward` ran the network once for the PPO terms and again for the
+  teacher's KL.
+- **The student's correction stage**: the recording (`r36_merge_record.py --student`, 64 of the 99 minutes of round
+  40's correction) waited on the rollout 88% of its time and was served **eagerly** with the 5 ms window
+  (`learner_process()`); the distillation itself is 54 s an epoch of 3.1M rows.
+- **Chains** (`scripts/realtime_perf.py`, `d3first` from the start, team current, load 19-47): about 4 ms of CPU a
+  decision whatever the threads; decisions a second follow the worker threads, each blocked on its decision's GPU
+  round trip: 10 envs on 10 threads 862, 20/20 1,529, 40 on 20 threads 2,091, 40/40 2,689 (3.7 to 11.1 cores).
+
+**Changed** (each with the old way behind a switch, read when the run starts):
+
+- `ppo.minibatch_forward`: a lab network's minibatch runs once for the PPO terms and the teacher's KL (the values and
+  joint log-probs bit for bit the two forwards'; the gradients summed through one graph, equal within float rounding:
+  `tests/test_ppo.py`). `TRIFORCE_PPO_SHARED_HEADS=0`: two forwards.
+- `lab.rehearse.Rehearsal`: the rows kept in the cache's own dtypes (uint8 grids, a quarter of the host memory), a
+  draw gathered into pinned buffers and copied asynchronously, widened to int64 on the GPU (the same rows, order and
+  values: `tests/test_lab_rehearse.py`). `TRIFORCE_REHEARSE_STAGED=0`: as before.
+- The recordings (`r36_merge_record.py`, `lab.record`): served with CUDA graphs (`learner_process(graphs=True)`,
+  captured at a network's first batch, as the lab trainer's), and the next rollout plays while a shard is labelled
+  and written (`TRIFORCE_RECORD_OVERLAP=0`: one after the other). Two keys of the correction recording, old and new
+  in ABBA order: every one of the 27 fields of all 40,960 rows bit for bit the same; darknut 54.8 / 49.1 s against
+  35.5 / 32.8 s, goriya 132.7 (a load spike) / 42.5 s against 37.4 / 31.7 s.
+- `lab.collect.MultiCollector`: `charts/rollout_seconds` now ends when the last family's pool finished; it ended
+  when the learner came to take it, so a learner-bound run's `rollout_SPS` read the update's pace. New
+  `charts/rollout_family_wait`: the share of the envs' rollout time their family had finished and waited for the
+  slowest (8-13% in the PPO arm).
+- Measurement switches: `TRIFORCE_PPO_SYNC=1` (no rollout during the update), `TRIFORCE_PERF_ALTERNATE=1` (iterations
+  alternate the old and new update, both under the same load).
+
+**The gain.** The update alone (`scripts/experiments/p56_learner.py`, 40 minibatches, no KL stop): 20.5 / 15.8 / 13.7
+s before, 4.6 / 29.7 / 8.5 s after (loads 37 / 37 / 33 and 17 / 59 / 30); the torch profiler's CUDA time 13.3 s
+against 4.3 s. A PPO arm, iterations alternating old and new (paired, load 28-38): the update 11-16% shorter, the
+iteration 4-9% shorter. A teacher (no teacher term, no rehearsal) is unchanged.
+
+**Tried, not kept:** the server's forwards on their own highest-priority CUDA stream (the learner's kernels no longer
+ahead of a replay): answer latency beside an update 0.61 ms against 0.52 ms on the default stream, the teacher's
+paired rollouts 5% and 11% shorter, and one PPO run died with an illegal memory access on the server thread (not
+reproduced without it, not root-caused): reverted. TF32 matmuls (changes the floats; inconclusive under the load).
 
 ## What's left
 

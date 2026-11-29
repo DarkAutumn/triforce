@@ -289,6 +289,7 @@ class MultiCollector:
         self.by_family: dict[str, RolloutMetrics] = {}
         self.rollout_seconds = self.recompute_seconds = 0.0
         self._threads: list[threading.Thread] = []
+        self._ended: list = []          # when each family's rollout thread ended (``take``'s barrier share)
         self._errors: list[BaseException] = []
         self._began = 0.0
         self._served: Optional[tuple] = None      # the network server's counters when the rollout started
@@ -316,18 +317,20 @@ class MultiCollector:
         self._began = time.time()
         self._served = self._server_counters()
         extra = {} if self.tried is None else {'tried': self.tried}
+        self._ended = [None] * len(self.collectors)
 
-        def run(collector, index, policy):
+        def run(collector, index, policy, position):
             try:
                 collector.pool.rollout([policy], collector._buffers[index].memory_length,  # pylint: disable=protected-access
                                        collector._views[index], **extra)  # pylint: disable=protected-access
             except BaseException as err:  # pylint: disable=broad-exception-caught
                 self._errors.append(err)
+            self._ended[position] = time.time()
 
         self._threads = []
-        for family, collector in zip(self.families, self.collectors):
+        for position, (family, collector) in enumerate(zip(self.families, self.collectors)):
             policy = student if student is not None else self.teachers.native(family.key)
-            thread = threading.Thread(target=run, args=(collector, collector._next, policy),  # pylint: disable=protected-access
+            thread = threading.Thread(target=run, args=(collector, collector._next, policy, position),  # pylint: disable=protected-access
                                       name=f'rollout-{family.key}', daemon=True)
             thread.start()
             self._threads.append(thread)
@@ -350,7 +353,11 @@ class MultiCollector:
 
     def take(self):
         self.wait()
-        self.rollout_seconds = time.time() - self._began
+        # Until the last family's pool finished (Perf56): until this call, as before, the rollout's time held the
+        # wait for the learner too whenever the update ended after the rollout (the PPO arms: rollout_SPS then read
+        # the update's pace and hid that the learner set it).
+        self.rollout_seconds = (max(self._ended) if self._ended and None not in self._ended else time.time()) \
+            - self._began
         now, began = self._server_counters(), self._served
         self.serve_stats = {}
         if now is not None and began is not None and self.rollout_seconds > 0:
@@ -365,6 +372,12 @@ class MultiCollector:
             audit = serve._DEFAULT.audit  # pylint: disable=protected-access
             if audit is not None:       # ``$TRIFORCE_SERVE_AUDIT``: the run's graphed answers so far against eager
                 self.serve_stats.update({f'charts/serve_audit_{key}': value for key, value in audit.items()})
+        if self.rollout_seconds > 0 and len(self.collectors) > 1 and self._ended and None not in self._ended:
+            # The families' barrier (Perf56): the share of the envs' rollout time their family's pool had finished
+            # and waited for the slowest family's (each pool steps its envs a fixed number of decisions).
+            end = max(self._ended)
+            idle = sum(f.envs * (end - ended) for f, ended in zip(self.families, self._ended))
+            self.serve_stats['charts/rollout_family_wait'] = idle / (self.num_envs * self.rollout_seconds)
         self.episodes = []
         for i, collector in enumerate(self.collectors):
             collector._result = {'seconds': self.rollout_seconds}  # pylint: disable=protected-access
