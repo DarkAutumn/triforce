@@ -6835,12 +6835,35 @@ On 1000 runs (seeds 0-999, paired with 2.0.1.2's official files):
 | post-d7 | 71.3% | 76.7% | -5.3 ± 3.4 | 6x3a 47 (27) |
 | d6 | 89.3% | 90.3% | -1.0 ± 2.4 | 6x3a 26 (16) |
 
-The other scopes were within noise (-3.0 to +4.3). The cause is the rehearsal, not the Aquamentus training:
-lab.train's default rehearses every key outside `--families` toward cache2's teacher labels. That includes the keys
-arm 9 freed (wizzrobe, ganon, whose teacher is the collapsed one, and patra) and Manhandla, which arm 7 freed. Arm 9
-avoided this by keeping them as free families.
+The other scopes were within noise: post-d3 -3.0 ± 2.8, d4 -0.3, post-d4 -1.0 ± 0.6, d1 0, post-d1 -0.7, d2 -0.3,
+post-d2 +4.3 ± 3.2, d5 -1.0, post-d5 -2.7 ± 3.2, d7 -1.0 ± 3.2, post-d6 +0.3, d8 -0.7.
 
-**Arm a2 (`gen1-one/ppo-aqua-a2-s1`, `-s2`)**: a1 with `--rehearse-keys` set to cache2's 29 other keys, leaving out
-boss-aquamentus, wizzrobe, ganon, patra and boss-manhandla, which only the critic at 0.05 holds. Two seeds.
-Files: `triforce-aquamentus/target/aqua/`.
+The losses come from the rehearsal, not the Aquamentus training. lab.train's default rehearses every key outside
+`--families` toward cache2's teacher labels. That includes the keys arm 9 freed (wizzrobe, ganon and patra) and
+Manhandla, which arm 7 freed, so a1 pulled them back to their teachers, Ganon's collapsed one included. Arm 9
+avoided this by keeping them as free families. a1's whole-game 1k and its tiers were stopped unfinished once D9 ruled
+it out.
+
+**Arm a2 was not run.** The plan was a1 with `--rehearse-keys` set to cache2's 29 other keys (everything but
+boss-aquamentus, wizzrobe, ganon, patra and boss-manhandla), on two seeds. Both trainings were cancelled in the queue
+before they started: the owner closed 2.0.1.x on Nov 28, and 2.0.1.2 stays the final 2.0.1 model, its 1x35 linger
+included. The store keeps `gen1-one/ppo-aqua-a9-lr3` (a1). Its files are in `triforce-aquamentus/target/aqua/`: the
+task overlay, the harvest, the chains and the scripts.
+
+**Lessons for 2.0.2.0:**
+1. **Check a teacher for a late collapse before shipping it.** Two of the fourteen stage-1 teachers (boss-aquamentus,
+   ganon) shipped a final checkpoint taken after a collapse in the last 5-8% of the run. Neither the success-only
+   judge nor the KL warnings caught it: Ganon's collapse came with normal KL.
+   - The check, per room: success and the linger tail over the last 30 iterations before the shipped one, against
+     the best window of the run.
+   - When a room has collapsed, ship the last healthy checkpoint instead.
+   - Judge time in the room too, not only the rate: kill to the room item, kill to the exit.
+2. **The rehearsal holds every key it is not told to leave alone.** The default `--rehearse-keys` (every key outside
+   `--families`) pulls the keys an earlier round freed back to their teachers. A narrow PPO round must list its
+   rehearsed keys, leaving out every key whose teacher it no longer follows, or keep those keys as free families.
+3. **Swapping a teacher needs a gentle step.** A new teacher far from the student (teacher_kl 0.55-0.71) rolled
+   back every iteration at lr 1e-4. lr 3e-5 closed the gap in about ten iterations, with no rollback after the
+   first five.
+4. **A narrow round can fix the room it targets.** a1's 1x35 result stood on its own: the container median went
+   from 10.5 s to 0.8 s, and D1 wins were 680-750 frames faster.
 
