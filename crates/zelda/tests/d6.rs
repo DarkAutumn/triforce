@@ -244,8 +244,8 @@ impl Walk {
     }
 
     /// The env's per-step masks (`env::specialist_env::update_disabled_kinds`): the family's items and clips with
-    /// the route's reserves, the bomb targets of a `required` family, ARROW's facings, the doorways kept out of and
-    /// the vetoed wraps.
+    /// the route's reserves, the bomb targets of a `required` family, ARROW's facings, the doorways kept out of, the
+    /// vetoed wraps, and what the cheat ledger offers on demand (2.0.2.0, `zelda::cheats`).
     fn masks(&mut self, objective: &Objective) {
         let f = self.family_of();
         let state = self.s.state().clone();
@@ -260,7 +260,13 @@ impl Walk {
             "required" => required,
             _ => required || state.bombs() > i32::from(reserve),
         };
-        let arrows = f.arrows && state.purse() > i32::from(self.gc.rupee_reserve());
+        let wall_next = !zelda::objectives::route_bomb_targets(&map, &state, objective).is_empty()
+            && objective.labels.iter().any(|(_, role)| {
+                matches!(role, zelda::objectives::Role::BombWall { .. } | zelda::objectives::Role::Cave(_))
+            });
+        let on_demand = self.ledger.on_demand(&map, &state, wall_next);
+        self.s.set_on_demand(on_demand);
+        let arrows = f.arrows && (state.purse() > i32::from(self.gc.rupee_reserve()) || on_demand.arrow);
         let off: Vec<ActionKind> = [
             (bombs, ActionKind::Bomb),
             (true, ActionKind::Boomerang),
@@ -274,7 +280,7 @@ impl Walk {
         .map(|(_, k)| k)
         .collect();
         self.s.set_disabled_kinds(&off);
-        let limited = mode == "required" && required && !state.next_kill_arms_drop();
+        let limited = (mode == "required" || on_demand.bomb) && required && !state.next_kill_arms_drop();
         let targets = limited.then(|| zelda::objectives::route_bomb_targets(&map, &state, objective));
         self.s.set_bomb_targets(targets.as_deref());
         self.s.set_clips(f.clips);
@@ -610,10 +616,9 @@ impl Walk {
                 grid(&self.s, &objective)
             );
             self.ticks.push(self.tick(&objective, types, action));
-            let from = state.full_location();
             prev = Some(state);
-            self.s.act(action).unwrap();
-            self.ledger.after_action(&mut self.s, &self.gc, from);
+            let change = self.s.act(action).unwrap();
+            self.ledger.after_action(&mut self.s, &self.gc, &change);
         }
         assert!(done(&self.s), "the walk ended at {} ({} rooms)", describe(&self.s), visits.len());
         visits
@@ -715,8 +720,8 @@ fn the_d6_route_is_walked_from_the_d7_triforce_to_the_d6_triforce() {
         [0x79, 0x78, 0x48, 0x28, 0x29, 0x39, 0x2c, 0x1c].into_iter().map(|r| (first(r).keys, first(r).bomb_count)).collect();
     assert_eq!(ledger, [(2, 2), (1, 2), (2, 2), (2, 2), (2, 1), (3, 1), (4, 1), (3, 1)]);
     assert_eq!(w.ledger.cheated.bombs + w.ledger.cheated.keys + w.ledger.cheated.rupees, 0);
-    // Reserves: bombs 2 through 0x28, 1 from 0x29; rupees 2, and 1 from Gohma's room.
-    assert_eq!((first(0x28).bomb_reserve, first(0x29).bomb_reserve, first(0x2c).rupee_reserve, first(0x1c).rupee_reserve), (2, 1, 2, 1));
+    // Reserves: bombs 2 through 0x28, 1 from 0x29; rupees 2, and 0 from Gohma's room (2.0.2.0: ARROW on demand at 0).
+    assert_eq!((first(0x28).bomb_reserve, first(0x29).bomb_reserve, first(0x2c).rupee_reserve, first(0x1c).rupee_reserve), (2, 1, 2, 0));
     // 0x29 (step 268, round 31): its key, on the floor inside the water ring from the first frame, is the target
     // from the W hole and taken by the door row over the ring (the ladder), then the S exit.
     let dark = at(t, uw(0x29), 268);

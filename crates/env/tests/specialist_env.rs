@@ -922,21 +922,22 @@ fn bomb_cases_on(mut nes: ZCore, data: &Arc<GameData>, cases: &[BombCase]) -> ZC
     nes
 }
 
-/// Round 37, the owner's second rule ("no bomb usage except to progress, not to fight"): `d3first`'s
-/// `bomb_rules: {wall_only: [3:0x5b]}`.  On the first pass (S → N, no wall on the step) a `free` darknut holding 7
-/// bombs, above the reserve of 6, places none; on the last pass (W → E, reserve 0) none while its Darknuts live
-/// (the wall is no target while the objective fights them); in both the 10th damage-free kill's bomb is offered (the
-/// owner: always), and not at 8.  `d2first`'s rooms (bare state names) keep today's mask (the cases above).
+/// 2.0.2.0, First Factor's own budget (`d3first`'s `bomb_rules: {bomb_budgets: [3:0x5b cap 2, floor 2]}`, which
+/// replaced round 37's `wall_only: [3:0x5b]`). On the first pass (S → N, no wall on the step, a crossing: `fights_only`
+/// holds) a `free` darknut holding 7 bombs places none; on the last pass (W → E) in the fight for the room's bombs
+/// with 4 his weapon bomb is offered (over the floor of 2), with 2 not; in both the 10th damage-free kill's bomb is
+/// offered (the owner: always), and not at 8. `d2first`'s rooms (bare state names) keep today's mask.
 #[test]
-fn the_owners_wall_only_room_offers_the_wall_and_the_tenth_kill() {
+fn first_factor_offers_weapon_bombs_over_its_floor_in_the_fight() {
     let Some(nes) = open_core() else { return };
     bomb_cases(nes, &[
         ("darknut", "d3first_3_5bs_0", "MOVE N 16", BombUse::Free, 7, 0, false),
         ("darknut", "d3first_3_5bs_0", "MOVE N 16", BombUse::Free, 7, 8, false),
         ("darknut", "d3first_3_5bs_0", "MOVE N 16", BombUse::Free, 1, 9, true),
-        ("darknut", "d3first_3_5bw_0", "MOVE E 16", BombUse::Free, 4, 0, false),
-        ("darknut", "d3first_3_5bw_0", "MOVE E 16", BombUse::Free, 4, 8, false),
-        ("darknut", "d3first_3_5bw_0", "MOVE E 16", BombUse::Free, 4, 9, true),
+        ("darknut", "d3first_3_5bw_0", "MOVE E 16", BombUse::Free, 4, 0, true),
+        ("darknut", "d3first_3_5bw_0", "MOVE E 16", BombUse::Free, 2, 0, false),
+        ("darknut", "d3first_3_5bw_0", "MOVE E 16", BombUse::Free, 2, 8, false),
+        ("darknut", "d3first_3_5bw_0", "MOVE E 16", BombUse::Free, 2, 9, true),
         ("darknut", "3_5bw_0", "MOVE E 16", BombUse::Free, 4, 0, true),
     ]);
 }
@@ -973,10 +974,11 @@ fn bombs_are_a_weapon_only_where_the_route_must_clear_the_room() {
 fn the_route_fights_for_a_rooms_bombs_below_its_floor() {
     let Some(mut nes) = open_core() else { return };
     let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
-    let floor = "    treasure_below: 8\n";
+    let floor = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}]\n";
     let routes = read("routes.yaml");
-    assert_eq!(routes.matches(floor).count(), 1, "d3first's floor");
-    let routes = routes.replace(floor, &format!("{floor}    treasure_below_rooms: [{{level: 7, room: '0x1b', below: 2}}]\n"));
+    assert_eq!(routes.matches(floor).count(), 1, "d3first's room floors");
+    let both = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 7, room: '0x1b', below: 2}]\n";
+    let routes = routes.replace(floor, both);
     let mut crossing = (**data()).clone();
     crossing.map = Arc::new(zelda::GameMap::from_yaml(&read("game.yaml"), &routes).unwrap());
     let crossing = Arc::new(crossing);
@@ -991,6 +993,7 @@ fn the_route_fights_for_a_rooms_bombs_below_its_floor() {
         (data(), "darknut", "d3first_3_5bw_0", "MOVE E 16", 4, true),
         (data(), "darknut", "d3first_3_5bw_0", "MOVE E 16", 7, false),
         (data(), "darknut", "d3first_3_5bw_0", "MOVE E 16", 8, false),
+        (data(), "darknut", "d3first_3_5bw_0", "MOVE E 16", 6, false),
         (&crossing, "goriya", "d3first_7_1bw_0", "MOVE E 16", 7, false),
         (&crossing, "goriya", "d3first_7_1bw_0", "MOVE E 16", 1, true),
     ];
@@ -1208,20 +1211,22 @@ fn toward_target(env: &mut Env, obs: &Observation) -> Observation {
 /// Round 40 (`bomb_rules: {wall_first_rooms: [3:0x5b]}`, the owner's ordering, decisions 2026-11-24 "Dungeon 3's
 /// bombs": the wall before the room's bombs whenever they would overflow the bag), the Darknuts alive (the fight is
 /// the RAM's: SETUP, the Darknuts removed while the objective is FIGHT, the room's bombs then shown by the game where
-/// it puts them). Entered with 8 the last pass was a crossing ("wall out", leaving with 7: 2.0.0.6's floor judged on
-/// entering); now the wall, then the fight for the bombs judged again at 7, the bombs, out with 8. Entered with 5:
-/// the same order (5 + 4 overflows), 4 after the wall, out with 8. Entered with 4: the fight, the bombs, the wall, out
-/// with 7. Entered with 0: no bomb in the bag through the fight (the wall's cheated bomb only while the wall is the
-/// objective, `wall_grant: objective`), then the room's four open the wall, out with 3 and nothing cheated.
-/// The wall's `BOMB E` goes through the env's strict mask: the bomb `wall_only` and round 40's `treasure_wall_only`
-/// (the owner, Nov 26: no bombs in a room fought for its bombs but "to open wall-doors") keep.
+/// it puts them). 2.0.2.0, the room's own floor of 7 (the owner, Nov 28: "only fight the room if at 6 or fewer bombs
+/// on entry, 5 or fewer after dropping the bomb for the doorway"): entered with 8 or 7, the wall and out (7, 6), no
+/// fight; with 6 or 5 the wall (5 + 4 overflows), then the fight for the bombs, the bombs, out with 8. Entered with 4:
+/// the fight, the bombs, the wall, out with 7. Entered with 0: no bomb in the bag through the fight (the wall's bomb
+/// comes on demand only while the wall is the objective), then the room's four open the wall, out with 3 and nothing
+/// cheated. With the room's bombs lying in the open (the fight done) they are taken whatever Link brings.
+/// The wall's `BOMB E` goes through the env's strict mask.
 #[test]
 fn the_owners_order_in_3_5b_wall_then_bombs_then_out() {
     let Some(mut nes) = open_core() else { return };
     for (start, entering, alive, order, out) in [
         ("d3first_3_5bw_0", 8, false, "wall bombs out", 8),
         ("d3first_3_5bw_0", 4, false, "bombs wall out", 7),
-        ("d3first_3_5bw_0", 8, true, "wall fight bombs out", 8),
+        ("d3first_3_5bw_0", 8, true, "wall out", 7),
+        ("d3first_3_5bw_0", 7, true, "wall out", 6),
+        ("d3first_3_5bw_0", 6, true, "wall fight bombs out", 8),
         ("d3first_3_5bw_0", 5, true, "wall fight bombs out", 8),
         ("d3first_3_5bw_0", 4, true, "fight bombs wall out", 7),
         ("d3first_3_5bw_0", 0, true, "fight bombs wall out", 3),
@@ -2638,11 +2643,13 @@ fn full_hp_share_splits_resets_between_beams_and_no_beams() {
     }
 }
 
-/// game.yaml `requires_bombs` (Dodongo's room): with no bombs Link gets a cheated one; placing it counts one used and
-/// one cheated, a natural last bomb only one used, and either way the floor re-arms to 1. Outside such rooms the
-/// count is untouched. (Leaving the room with an unused cheated bomb: `zelda::cheats` unit tests.)
+/// game.yaml `requires_bombs` + `bomb_weapon` (Dodongo's room), 2.0.2.0: nothing is written up front; with no bombs
+/// BOMB is offered on demand while Dodongo lives (the mask names it `on-demand`), and placing it writes the one bomb
+/// in and counts it used and cheated; a natural last bomb counts only used; either way the bag stays empty after it
+/// (no floor re-arms) and BOMB is offered on demand again. Outside such rooms the count is untouched and BOMB is never
+/// offered at zero.
 #[test]
-fn requires_bombs_room_cheats_one_bomb_and_counts_it_when_placed() {
+fn the_weapon_room_offers_its_bomb_on_demand_and_counts_it_when_placed() {
     let Some(mut nes) = open_core() else { return };
     let bomb = ActionKind::Bomb.index();
     for (start, cheated) in [(0, 1), (1, 0)] {
@@ -2654,8 +2661,7 @@ fn requires_bombs_room_cheats_one_bomb_and_counts_it_when_placed() {
             };
         });
         env.reset(Some(1), None).unwrap();
-        assert_eq!(state(&env).bombs(), 1, "start {start}");
-        assert_eq!((env.cheats.used.bombs, env.cheats.cheated.bombs), (0, 0), "granting doesn't count");
+        assert_eq!(i64::from(state(&env).bombs()), start, "start {start}: nothing written up front");
         // Off the door tile, where items can't be used.
         for _ in 0..4 {
             if env.session().mask().kind[bomb] {
@@ -2667,14 +2673,16 @@ fn requires_bombs_room_cheats_one_bomb_and_counts_it_when_placed() {
             .into_iter()
             .find(|t| env.session().mask().is_allowed(&Action::parse(t).unwrap()))
             .expect("a bomb direction");
+        assert_eq!(env.mask_rules().contains(&(ActionKind::Bomb, "on-demand")), start == 0, "start {start}");
         let r = act(&mut env, place);
         assert_eq!((env.cheats.used.bombs, env.cheats.cheated.bombs), (1, cheated), "start {start}");
         assert_eq!(r.info.cheated.bombs, cheated);
-        assert_eq!(state(&env).bombs(), 1, "the floor re-arms");
+        assert_eq!(state(&env).bombs(), 0, "nothing re-armed");
+        assert_eq!(env.cheats.returned.bombs, 0);
         assert_eq!(r.obs.link, {
             let mut b = ObservationBuilder::new(true, true);
             b.reset(state(&env), objective(&env), None, env.session().mask()).link
-        }, "the observation sees the re-armed count");
+        }, "the observation sees the empty bag");
         nes = release(env);
     }
 
@@ -3043,18 +3051,18 @@ fn required_families_bomb_only_where_the_route_wall_opens() {
     assert!(!bomb(&env).is_empty(), "Manhandla's room: {}", env.session().mask());
 }
 
-/// Round 26 (the granted bombs a `free` family threw at monsters: 7.7 cheated bombs a Dungeon 7 run): a granted
+/// Round 26 (the granted bombs a `free` family threw at monsters: 7.7 cheated bombs a Dungeon 7 run): a cheated
 /// bomb opens the wall and does nothing else, and the reserve holds inside a bomb-wall room.  goriya (`free`) in
 /// 7:0x69 (S → N through its N bomb wall, reserve 3): with more bombs of his own than the reserve Link bombs in the
 /// room's middle; at the reserve or below it only under the N wall (and anywhere on the 10th kill, which pays
-/// itself back); with none he holds the granted one and BOMB is offered only under the N wall, on the 10th kill
-/// too; laid there it is one cheated bomb, and nothing is offered after it (in its fuse, and with the N wall open
-/// and the re-armed bomb in hand: the room's W bomb wall, which the route never opens, keeps the room's need).
-/// Dodongo's room has no wall: its granted bomb stays the weapon
-/// (`requires_bombs_room_cheats_one_bomb_and_counts_it_when_placed`); Manhandla's route step has reserve 0: his
-/// bombs are the fight's (`required_families_bomb_only_where_the_route_wall_opens`).
+/// itself back). 2.0.2.0: with none nothing is written; BOMB is offered on demand only under the N wall, on the 10th
+/// kill too; laid there it is one cheated bomb, the bag empty again, and nothing is offered after it (in its fuse,
+/// and with the N wall open: no bomb is required any more, nothing is in hand, nothing is returned). Dodongo's room
+/// has no wall: its bomb stays the weapon (`the_weapon_room_offers_its_bomb_on_demand_and_counts_it_when_placed`);
+/// Manhandla's route step has reserve 0: his bombs are the fight's
+/// (`required_families_bomb_only_where_the_route_wall_opens`).
 #[test]
-fn a_granted_bomb_only_opens_the_wall() {
+fn a_cheated_bomb_only_opens_the_wall() {
     let Some(mut nes) = open_core() else { return };
     const MIDDLE: (u8, u8) = (0x78, 0x9D);
     const WALL: (u8, u8) = (0x78, 0x6D);
@@ -3097,37 +3105,37 @@ fn a_granted_bomb_only_opens_the_wall() {
         }
         nes = release(env);
     }
-    // None: the granted bomb.
+    // None: the bomb on demand.
     let mut env = goriya(nes, 0);
-    assert_eq!((state(&env).bombs(), env.cheats.granted(CheatItem::Bombs)), (1, 1));
+    assert_eq!((state(&env).bombs(), env.cheats.granted(CheatItem::Bombs)), (0, 0), "nothing written up front");
     for help in [0, 9] {
         place(&mut env, MIDDLE, help);
-        assert!(bomb(&env).is_empty(), "the granted bomb, the room's middle, help {help}: {}", env.session().mask());
+        assert!(bomb(&env).is_empty(), "on demand, the room's middle, help {help}: {}", env.session().mask());
         place(&mut env, WALL, help);
         let offered = bomb(&env);
         assert!(
             offered.contains(&Direction::N) && !offered.contains(&Direction::S),
-            "the granted bomb, under the N wall, help {help}: {}",
+            "on demand, under the N wall, help {help}: {}",
             env.session().mask()
         );
+        assert!(env.mask_rules().contains(&(ActionKind::Bomb, "on-demand")));
     }
     let r = act(&mut env, "BOMB N");
     assert_eq!((env.cheats.used.bombs, env.cheats.cheated.bombs, r.info.cheated.bombs), (1, 1, 1));
-    assert_eq!((state(&env).bombs(), env.cheats.granted(CheatItem::Bombs)), (1, 1), "re-armed in the fuse");
+    assert_eq!((state(&env).bombs(), env.cheats.granted(CheatItem::Bombs)), (0, 0), "written in and spent");
     for step in 0..40 {
-        assert!(bomb(&env).is_empty(), "step {step}: a second granted bomb offered: {}", env.session().mask());
+        assert!(bomb(&env).is_empty(), "step {step}: a second bomb offered: {}", env.session().mask());
         if !shut(&env) {
             break;
         }
         act(&mut env, "WAIT 8");
     }
     assert!(!shut(&env), "the one bomb opened the N wall");
-    assert_eq!(env.cheats.granted(CheatItem::Bombs), 1, "the W wall is shut: the room still holds its granted bomb");
     for spot in [MIDDLE, WALL] {
         place(&mut env, spot, 9);
-        assert!(bomb(&env).is_empty(), "the wall open, the re-armed bomb in hand: {}", env.session().mask());
+        assert!(bomb(&env).is_empty(), "the wall open, an empty bag: {}", env.session().mask());
     }
-    assert_eq!((env.cheats.used.bombs, env.cheats.cheated.bombs), (1, 1), "one cheated bomb for the wall");
+    assert_eq!((env.cheats.used.bombs, env.cheats.cheated.bombs, env.cheats.returned.bombs), (1, 1, 0));
 }
 
 /// Gleeok's observation: his attached heads are entities (id $42) in slots 2 and 3, killable; his neck base in
@@ -3243,4 +3251,358 @@ fn bombs_and_cycle(nes: ZCore, start: &str, spec: &RamRandomization, n: u64) -> 
         })
         .collect();
     (out, release(env))
+}
+
+/// The kinds `kind` is offered in, by direction, now.
+fn offered(env: &Env, kind: ActionKind) -> Vec<Direction> {
+    env.session().mask().directions(kind)
+}
+
+/// Waits (WAIT 4) until `kind` is offered or `steps` run out; whether it is.
+fn wait_for(env: &mut Env, kind: ActionKind, steps: usize) -> bool {
+    for _ in 0..steps {
+        if !offered(env, kind).is_empty() {
+            return true;
+        }
+        let hc = state(env).hearts_and_containers();
+        env.session_mut().apply_ram(&[(Var::HeartsAndContainers, (hc & 0xF0) | (hc >> 4))]);
+        let r = act(env, "WAIT 4");
+        assert!(!(r.terminated || r.truncated), "the episode ended waiting for {kind:?}: {:?}", r.info.terminal);
+    }
+    !offered(env, kind).is_empty()
+}
+
+/// 2.0.2.0, the owner's bomb budget for 1:0x35 (`bomb_rules: {bomb_budgets}`: cap 1, floor 3; "only use a bomb if we
+/// are at...4 or more"): boss-aquamentus (`bombs: tenth`) may lay one weapon bomb at Aquamentus with 5 of his own,
+/// then BOMB is masked and the mask says `bomb-cap`; with 3 it is never offered (the floor, `reserve`). Neither is
+/// offered on demand: an empty bag stays empty there.
+#[test]
+fn aquamentus_takes_one_bomb_above_a_floor_of_3() {
+    let Some(mut nes) = open_core() else { return };
+    for (bombs, first) in [(5, true), (3, false)] {
+        let mut env = make_env(nes, "boss-aquamentus", Some("d3first_1_35s_0"), |c| {
+            c.curriculum.enabled = false;
+            c.ram_randomization = RamRandomization { bombs: Some((bombs, bombs)), help_count: Some((0, 0)), ..Default::default() };
+        });
+        env.reset(Some(0), None).unwrap();
+        for _ in 0..3 {
+            act(&mut env, "MOVE N 8");
+        }
+        let what = format!("1:0x35 in with {bombs}");
+        assert_eq!(objective(&env).kind, ObjectiveKind::Fight, "{what}");
+        assert_eq!(wait_for(&mut env, ActionKind::Bomb, 20), first, "{what}: {}", env.session().mask());
+        if first {
+            let d = offered(&env, ActionKind::Bomb)[0];
+            act(&mut env, &format!("BOMB {}", d.name()));
+            assert_eq!(i64::from(state(&env).bombs()), bombs - 1, "{what}: laid");
+            assert!(!wait_for(&mut env, ActionKind::Bomb, 30), "{what}: the cap of 1 spent");
+            assert!(env.mask_rules().contains(&(ActionKind::Bomb, "bomb-cap")), "{what}: {:?}", env.mask_rules());
+        } else {
+            assert!(env.mask_rules().contains(&(ActionKind::Bomb, "reserve")), "{what}: {:?}", env.mask_rules());
+        }
+        assert!(!env.mask_rules().contains(&(ActionKind::Bomb, "on-demand")), "{what}");
+        assert_eq!(env.cheats.cheated.bombs, 0, "{what}");
+        nes = release(env);
+    }
+}
+
+/// 2.0.2.0 (the owner, Nov 28: "At 0 rupees in the ghoma fight, unmask arrow firing, at 0 rupees and an arrow action,
+/// add the cheated rupee at that point"): in 6:0x1c with no rupee nothing is written; ARROW N is offered on demand
+/// while Gohma lives (the mask says `on-demand`) and the shot is one cheated rupee, the purse back at 0.
+#[test]
+fn gohmas_arrow_comes_on_demand_at_zero_rupees() {
+    let Some(nes) = open_core() else { return };
+    let mut env = make_env(nes, "boss-gohma", Some("d3first_6_1cs_0"), |c| {
+        c.curriculum.enabled = false;
+    });
+    env.reset(Some(0), None).unwrap();
+    env.session_mut().apply_ram(&[(Var::Rupees, 0)]);
+    act(&mut env, "MOVE N 16");
+    assert!(state(&env).bow() && state(&env).arrows() != zelda::enums::ArrowKind::None, "the bow and arrows");
+    let diag = |env: &Env| {
+        let s = state(env);
+        let ids: Vec<u8> = s.enemies.iter().map(|e| e.id).collect();
+        format!(
+            "rupees {} purse {} at ({:#x},{:#x}) facing {:?} enemies {ids:x?} rules {:?} mask {}",
+            s.rupees(),
+            s.purse(),
+            s.link.position.x,
+            s.link.position.y,
+            s.link.direction,
+            env.mask_rules(),
+            env.session().mask()
+        )
+    };
+    let mut seen = Vec::new();
+    for _ in 0..40 {
+        if !offered(&env, ActionKind::Arrow).is_empty() {
+            break;
+        }
+        seen.push(diag(&env));
+        // Off the doorway band (no B press survives there), then wait under Gohma.
+        let walk = if state(&env).link.position.y > 0xAD { "MOVE N 8" } else { "WAIT 4" };
+        let r = act(&mut env, walk);
+        assert!(!(r.terminated || r.truncated), "ended: {:?}\n{}", r.info.terminal.map(|t| t.ending), seen.join("\n"));
+    }
+    assert!(!offered(&env, ActionKind::Arrow).is_empty(), "ARROW on demand:\n{}", seen.join("\n"));
+    assert_eq!(state(&env).rupees(), 0, "nothing written up front");
+    assert!(env.mask_rules().contains(&(ActionKind::Arrow, "on-demand")), "{:?}", env.mask_rules());
+    assert_eq!(offered(&env, ActionKind::Arrow), [Direction::N], "Gohma's facing");
+    let mut r = env.step(Action::parse("ARROW N").unwrap()).unwrap();
+    for _ in 0..3 {
+        if r.terminated || r.truncated {
+            break;
+        }
+        r = env.step(Action::parse("WAIT 4").unwrap()).unwrap();
+    }
+    assert_eq!((env.cheats.cheated.rupees, env.cheats.returned.rupees), (1, 0), "{:?}", r.info.terminal);
+    assert_eq!(state(&env).rupees(), 0, "the written rupee paid the shot");
+}
+
+/// 2.0.2.0 with reserve 0 at Gohma (the fable review: no rupee kept for Ganon): with 1 rupee ARROW is offered as the
+/// game offers it (no on-demand) and the shot is paid by Link's own rupee, nothing cheated.
+#[test]
+fn gohmas_arrow_at_one_rupee_is_links_own() {
+    let Some(nes) = open_core() else { return };
+    let mut env = make_env(nes, "boss-gohma", Some("d3first_6_1cs_0"), |c| {
+        c.curriculum.enabled = false;
+    });
+    env.reset(Some(0), None).unwrap();
+    env.session_mut().apply_ram(&[(Var::Rupees, 1)]);
+    act(&mut env, "MOVE N 16");
+    for _ in 0..40 {
+        if !offered(&env, ActionKind::Arrow).is_empty() {
+            break;
+        }
+        let walk = if state(&env).link.position.y > 0xAD { "MOVE N 8" } else { "WAIT 4" };
+        let r = act(&mut env, walk);
+        assert!(!(r.terminated || r.truncated), "ended: {:?}", r.info.terminal.map(|t| t.ending));
+    }
+    assert_eq!(offered(&env, ActionKind::Arrow), [Direction::N], "ARROW at 1 rupee: {:?}", env.mask_rules());
+    assert!(!env.mask_rules().contains(&(ActionKind::Arrow, "on-demand")), "{:?}", env.mask_rules());
+    let mut r = env.step(Action::parse("ARROW N").unwrap()).unwrap();
+    for _ in 0..3 {
+        if r.terminated || r.truncated {
+            break;
+        }
+        r = env.step(Action::parse("WAIT 4").unwrap()).unwrap();
+    }
+    assert_eq!(state(&env).rupees(), 0, "his own rupee paid the shot");
+    assert_eq!(env.cheats.cheated.rupees, 0, "{:?}", r.info.terminal);
+}
+
+/// Link on the spot the wall `d` of his room is bombed from (`zelda::objectives::bomb_spot`: 16 pixels in from the
+/// wall's hotspot; SETUP), then a WAIT for the masks.
+fn at_wall_spot(env: &mut Env, d: Direction) {
+    let hotspot = zelda::game::BombWall::hotspot(d);
+    let (dx, dy) = match d {
+        Direction::N => (0, 16),
+        Direction::S => (0, -16),
+        Direction::W => (16, 0),
+        _ => (-16, 0),
+    };
+    let (x, y) = (u8::try_from(hotspot.x + dx).unwrap(), u8::try_from(hotspot.y + dy).unwrap());
+    env.session_mut().apply_ram(&[(Var::LinkX, x), (Var::LinkY, y)]);
+    act(env, "WAIT 4");
+}
+
+/// Refills Link's hearts (SETUP: the walls' rooms fight back while the test waits).
+fn refill(env: &mut Env) {
+    let hc = state(env).hearts_and_containers();
+    env.session_mut().apply_ram(&[(Var::HeartsAndContainers, (hc & 0xF0) | (hc >> 4))]);
+}
+
+/// 7:0x1a out of the candle's cellar, its E wall the objective, Link holding no bomb: BOMB E is offered on demand at
+/// the wall's spot. `lenient`: masked actions are played as given (`strict_actions=False`).
+fn wall_on_demand(nes: ZCore, lenient: bool) -> Env {
+    let opts = EnvOptions { start_state: Some("d3first_7_1ac_0".into()), lenient_actions: lenient, ..Default::default() };
+    let mut env = make_env_with(nes, "goriya", opts, |c| {
+        c.curriculum.enabled = false;
+        c.ram_randomization = RamRandomization { bombs: Some((0, 0)), ..Default::default() };
+    });
+    env.reset(Some(0), None).unwrap();
+    at_wall_spot(&mut env, Direction::E);
+    assert_eq!(state(&env).bombs(), 0);
+    assert!(env.mask_rules().contains(&(ActionKind::Bomb, "on-demand")), "{:?}", env.mask_rules());
+    assert!(offered(&env, ActionKind::Bomb).contains(&Direction::E), "{}", env.session().mask());
+    env
+}
+
+/// The fable review's P2 (`Session::act`): an action offered on demand gets its unit only where the mask allows it.
+/// A lenient env plays a masked BOMB (mid-room, away from the wall BOMB is kept to) as the game would: no bomb in
+/// the bag, none on the floor, nothing cheated or granted.
+#[test]
+fn a_masked_bomb_gets_no_bomb_on_demand() {
+    let Some(nes) = open_core() else { return };
+    let mut env = wall_on_demand(nes, true);
+    env.session_mut().apply_ram(&[(Var::LinkX, 0x78), (Var::LinkY, 0x8D)]);
+    act(&mut env, "WAIT 4");
+    let bomb = Action::parse("BOMB S").unwrap();
+    assert!(env.mask_rules().contains(&(ActionKind::Bomb, "on-demand")), "{:?}", env.mask_rules());
+    assert!(!env.session().mask().is_allowed(&bomb), "BOMB S mid-room is masked: {}", env.session().mask());
+    act(&mut env, "BOMB S");
+    let s = state(&env);
+    assert_eq!((s.bombs(), env.cheats.cheated.bombs, env.cheats.granted(CheatItem::Bombs)), (0, 0, 0));
+    assert!(zelda::bombs::live_bombs(s).next().is_none(), "no bomb on the floor");
+}
+
+/// An on-demand BOMB tried and undone leaves the game and the ledger as they were: the search's trial
+/// (`Session::trial`) and the env's save, simulate, load round trip. Then the real one is one cheated bomb.
+#[test]
+fn an_on_demand_bomb_round_trips_through_a_trial_and_a_save() {
+    let Some(nes) = open_core() else { return };
+    let mut env = wall_on_demand(nes, false);
+    let bomb = Action::parse("BOMB E").unwrap();
+    let unchanged = |env: &Env, what: &str| {
+        let s = state(env);
+        assert_eq!((s.bombs(), env.cheats.cheated.bombs, env.cheats.granted(CheatItem::Bombs)), (0, 0, 0), "{what}");
+        assert!(zelda::bombs::live_bombs(s).next().is_none(), "{what}: no bomb on the floor");
+        assert!(env.mask_rules().contains(&(ActionKind::Bomb, "on-demand")), "{what}: {:?}", env.mask_rules());
+    };
+    env.session_mut().trial(bomb, None).unwrap();
+    unchanged(&env, "after a trial");
+    let snapshot = env.save();
+    env.simulate(bomb).unwrap();
+    env.load(&snapshot);
+    unchanged(&env, "after save, simulate, load");
+    env.step(bomb).unwrap();
+    assert_eq!((env.cheats.cheated.bombs, state(&env).bombs()), (1, 0), "the real one: laid, one cheated bomb");
+}
+
+/// An on-demand BOMB whose press the game drops (SETUP: both bomb slots hold a burning bomb away from every wall
+/// hotspot, written behind the session's back so the mask still offers BOMB; the game takes no bomb while both slots
+/// hold bombs, asm:Bomb_Wield): the bomb stays in the bag, granted and not yet used, BOMB kept to the wall
+/// (`bomb-targets`, no `on-demand`: Link holds one); laid there later it is one cheated bomb, none returned.
+#[test]
+fn a_dropped_on_demand_press_keeps_its_bomb_for_the_wall() {
+    let Some(nes) = open_core() else { return };
+    let mut env = wall_on_demand(nes, false);
+    for slot in [0x10u16, 0x11] {
+        let nes = env.session_mut().nes_mut();
+        zelda::Nes::poke(nes, 0xAC + slot, 0x12); // test setup: a burning fuse
+        zelda::Nes::poke(nes, 0x70 + slot, 0x50);
+        zelda::Nes::poke(nes, 0x84 + slot, 0x75);
+    }
+    act(&mut env, "BOMB E");
+    let what = format!("{:?}", env.mask_rules());
+    assert_eq!((state(&env).bombs(), env.cheats.granted(CheatItem::Bombs), env.cheats.cheated.bombs), (1, 1, 0), "{what}");
+    assert!(env.mask_rules().contains(&(ActionKind::Bomb, "bomb-targets")), "{what}");
+    assert!(!env.mask_rules().contains(&(ActionKind::Bomb, "on-demand")), "{what}");
+    for _ in 0..40 {
+        if zelda::bombs::live_bombs(state(&env)).next().is_none() {
+            break;
+        }
+        refill(&mut env);
+        act(&mut env, "WAIT 4");
+    }
+    at_wall_spot(&mut env, Direction::E);
+    assert!(offered(&env, ActionKind::Bomb).contains(&Direction::E), "kept to the wall: {}", env.session().mask());
+    act(&mut env, "BOMB E");
+    assert_eq!((state(&env).bombs(), env.cheats.cheated.bombs, env.cheats.returned.bombs), (0, 1, 0));
+}
+
+/// The bombs of a budget room's visit so far (`GameCompletion::bomb_budget`).
+fn spent(env: &Env) -> u8 {
+    env.completion().and_then(|gc| gc.bomb_budget(state(env))).map_or(0, |(_, n)| n)
+}
+
+/// 3:0x5b's last pass in with 6 (`wall_first_rooms`: the E wall first; then the fight, cap 2, floor 2). The wall's
+/// bomb is not counted; a weapon bomb laid mid-room while the wall's still blasts is (the fable review's P2: judged by
+/// where the new bomb fell, `zelda::bombs::new_bombs`); a second spends the cap, and BOMB is then offered nowhere,
+/// the mask naming `bomb-cap` beside `bomb-targets` though Link holds more than the floor.
+#[test]
+fn first_factors_cap_counts_the_weapon_bombs_not_the_walls() {
+    let Some(nes) = open_core() else { return };
+    let mut env = make_env(nes, "darknut", Some("d3first_3_5bw_0"), |c| {
+        c.curriculum.enabled = false;
+        c.ram_randomization = RamRandomization { bombs: Some((6, 6)), help_count: Some((0, 0)), ..Default::default() };
+    });
+    env.reset(Some(0), None).unwrap();
+    act(&mut env, "MOVE E 16");
+    assert_eq!(objective(&env).kind, ObjectiveKind::Move, "in with 6: the wall first");
+    at_wall_spot(&mut env, Direction::E);
+    act(&mut env, "BOMB E");
+    assert_eq!((state(&env).bombs(), spent(&env)), (5, 0), "the wall's bomb: not counted");
+    // Until the wall's bomb blasts (the game takes a second bomb from then on).
+    for _ in 0..20 {
+        if (0x13..=0x14).contains(&state(&env).ram()[0xAC + 0x10]) {
+            break;
+        }
+        refill(&mut env);
+        act(&mut env, "WAIT 4");
+    }
+    assert!((0x13..=0x14).contains(&state(&env).ram()[0xAC + 0x10]), "the wall's bomb blasts");
+    env.session_mut().apply_ram(&[(Var::LinkX, 0x78), (Var::LinkY, 0x8D)]);
+    act(&mut env, "WAIT 4");
+    assert_eq!(objective(&env).kind, ObjectiveKind::Fight, "5 + the wall's: the fight for the room's bombs");
+    let d = *offered(&env, ActionKind::Bomb).first().unwrap_or_else(|| panic!("a weapon bomb: {:?}", env.mask_rules()));
+    act(&mut env, &format!("BOMB {}", d.name()));
+    assert_eq!((state(&env).bombs(), spent(&env)), (4, 1), "a weapon bomb during the wall's blast: counted");
+    refill(&mut env);
+    assert!(wait_for(&mut env, ActionKind::Bomb, 30), "the cap's second: {:?}", env.mask_rules());
+    let d = offered(&env, ActionKind::Bomb)[0];
+    act(&mut env, &format!("BOMB {}", d.name()));
+    assert_eq!((state(&env).bombs(), spent(&env)), (3, 2), "the cap of 2 spent");
+    assert!(!wait_for(&mut env, ActionKind::Bomb, 20), "3 over the floor of 2, but the cap is spent");
+    assert!(env.mask_rules().contains(&(ActionKind::Bomb, "bomb-cap")), "{:?}", env.mask_rules());
+    assert_eq!(env.cheats.cheated.bombs, 0);
+}
+
+/// A budget room played to its cap from `start` (`walk` in), in with `bombs`: `laid` weapon bombs offered and laid,
+/// then BOMB offered no more and the mask naming `why`.
+fn budget_case(nes: ZCore, family: &str, start: &str, walk: &str, bombs: i64, laid: u8, why: &str) -> ZCore {
+    let what = format!("{start} in with {bombs}");
+    let mut env = make_env(nes, family, Some(start), |c| {
+        c.curriculum.enabled = false;
+        c.ram_randomization = RamRandomization { bombs: Some((bombs, bombs)), help_count: Some((0, 0)), ..Default::default() };
+    });
+    env.reset(Some(0), None).unwrap();
+    for _ in 0..2 {
+        act(&mut env, walk);
+    }
+    assert_eq!(objective(&env).kind, ObjectiveKind::Fight, "{what}");
+    for n in 1..=laid {
+        assert!(wait_for(&mut env, ActionKind::Bomb, 30), "{what}: bomb {n}: {:?}", env.mask_rules());
+        let d = offered(&env, ActionKind::Bomb)[0];
+        act(&mut env, &format!("BOMB {}", d.name()));
+        assert_eq!(spent(&env), n, "{what}");
+    }
+    assert!(!wait_for(&mut env, ActionKind::Bomb, 30), "{what}: {}", env.session().mask());
+    assert!(env.mask_rules().contains(&(ActionKind::Bomb, why)), "{what}: {:?}", env.mask_rules());
+    assert_eq!(env.cheats.cheated.bombs, 0, "{what}");
+    release(env)
+}
+
+/// The Breakfast Room 4:0x32 (cap 2, floor 5) and 7:0x2a's Aquamentus (cap 1, floor 3; the step's `bomb_reserve: 0`
+/// gives way to the floor): two weapon bombs with 8, one with 5, then `bomb-cap`; none at the floor (`reserve`).
+#[test]
+fn the_breakfast_room_and_7_2as_aquamentus_play_their_budgets() {
+    let Some(mut nes) = open_core() else { return };
+    for (family, start, walk, bombs, laid, why) in [
+        ("like-like", "d3first_4_32w_0", "MOVE E 8", 8, 2, "bomb-cap"),
+        ("like-like", "d3first_4_32w_0", "MOVE E 8", 5, 0, "reserve"),
+        ("boss-aquamentus", "d3first_7_2aw_0", "MOVE E 8", 5, 1, "bomb-cap"),
+        ("boss-aquamentus", "d3first_7_2aw_0", "MOVE E 8", 3, 0, "reserve"),
+    ] {
+        nes = budget_case(nes, family, start, walk, bombs, laid, why);
+    }
+}
+
+/// 2.0.2.0 (the owner, Nov 28, 8:0x4c: "Arrows aren't needed in that room"): pols-voice (`arrows: true`) with a full
+/// purse is never offered ARROW on the route's step there (`arrows: false`; the mask says `arrows-off`), and nothing
+/// tops the purse up.
+#[test]
+fn no_arrow_among_8_4cs_pols_voices() {
+    let Some(nes) = open_core() else { return };
+    let mut env = make_env(nes, "pols-voice", Some("d3first_8_4cc_0"), |c| {
+        c.curriculum.enabled = false;
+    });
+    env.reset(Some(0), None).unwrap();
+    env.session_mut().apply_ram(&[(Var::Rupees, 50)]);
+    for _ in 0..20 {
+        act(&mut env, "WAIT 4");
+        assert!(offered(&env, ActionKind::Arrow).is_empty(), "{}", env.session().mask());
+    }
+    assert!(env.mask_rules().contains(&(ActionKind::Arrow, "arrows-off")), "{:?}", env.mask_rules());
+    assert_eq!((state(&env).rupees(), env.cheats.granted(CheatItem::Rupees)), (50, 0));
 }

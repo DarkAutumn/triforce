@@ -271,6 +271,9 @@ def test_an_interrupted_store_run_stays_open_and_resumes_then_seals(shared, tmp_
     out = train.main([*argv, '--resume', 'gen/r1'])
     assert store.get_run(run)['status'] == store.SEALED
     assert json.loads((out / 'train_summary.json').read_text())['iterations'] == 3
+    # The training's health went into the run before it was sealed (lab.health; too few episodes: unjudged).
+    written = json.loads((out / 'health.json').read_text())
+    assert written['final'] == 3 and written['settings']['schema'] == written['schema']
 
 
 def test_a_store_run_loaded_from_a_store_run_records_its_parent_and_the_files_hash(shared, tmp_path):
@@ -293,7 +296,8 @@ def test_a_resume_crossing_the_hold_keeps_the_schedule_and_records_what_except_c
     resume entry of ``run.json`` records the changed settings (``changed``, ``except``) and the rehearsal seeds."""
     registry.save_checkpoint('ow-start', 'teach-a', random_network(1), root=tmp_path)
     registry.promote('ow-start', 'teach-a', tmp_path)
-    extra = ['--teacher-coeff', '1.0', '--teacher-hold', '1', '--teacher-fade', '2', '--save-every', '1']
+    extra = ['--teacher-coeff', '1.0', '--teacher-hold', '1', '--teacher-fade', '2', '--save-every', '1',
+             '--allow-unhealthy-teacher', 'ow-start']
     with monkeypatch.context() as patch:
         _stop_at(patch, 2)
         stopped = _run(tmp_path, 'h1', *extra, '--teacher-floor', '0.25', seed='9', iterations='4')
@@ -311,6 +315,9 @@ def test_a_resume_crossing_the_hold_keeps_the_schedule_and_records_what_except_c
     changed = {c['path']: (c['was'], c['now']) for c in entry['changed']}
     assert changed['training.teacher.floor'] == (0.25, 0.5) and changed['arguments.teacher_floor'] == (0.25, 0.5)
     assert entry['except'] == ['teacher_floor', 'floor'] and entry['rehearse_seeds'] is None
+    # The teachers' health sits beside the manifest (run.json and each resume), judged again at the resume.
+    assert entry['teacher_health']['teachers']['ow-start']['state'] == 'unjudged'
+    assert 'teacher_health' not in json.loads((resumed / 'run.json').read_text())['manifest']['networks']
 
 
 def test_a_rehearsal_of_rows_recorded_with_a_switch_off_is_refused(tmp_path):

@@ -51,6 +51,21 @@ pub fn live_bombs(state: &GameView) -> impl Iterator<Item = Position> + '_ {
     )
 }
 
+/// The bombs that went down between `prev` and `state`: live in `state` and not the same bomb in `prev` (its slot was
+/// empty, a later stage, or elsewhere). The game takes a second bomb into slot $11 while the first blasts
+/// (asm:Bomb_Wield), so a bomb live in both views is never the new one.
+pub fn new_bombs<'a>(prev: &'a GameView, state: &'a GameView) -> impl Iterator<Item = Position> + 'a {
+    let at = |view: &GameView, slot: u16| (view.peek(0x70 + slot), view.peek(0x84 + slot));
+    [0x10u16, 0x11]
+        .into_iter()
+        .filter(move |&slot| {
+            let (now, was) = (state.peek(0xAC + slot), prev.peek(0xAC + slot));
+            (0x11..=0x14).contains(&now)
+                && (!(0x11..=0x14).contains(&was) || now < was || at(state, slot) != at(prev, slot))
+        })
+        .map(move |slot| Position::new(i32::from(state.peek(0x70 + slot)), i32::from(state.peek(0x84 + slot))))
+}
+
 /// Where a BOMB in `d` lands from `state`: 16 px ahead of Link, facing `d`, on the frame its press comes after the
 /// turn (asm:Link_PlaceWeaponAhead; [`crate::attack::press_link`]).  None where the bomb can't be placed that way.
 pub fn landing(state: &GameView, d: Direction) -> Option<Position> {

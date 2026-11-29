@@ -6,12 +6,13 @@ The record began on the schema 5 code (1.5.0.0) and has since moved only where a
 comparison of the same seeds with the test's own procedure, to move nothing but what it meant to: the route vocabulary
 (round 26), the bomb rules, the rooms that left the route (round 31: their 21 states are gone from the traces), the
 weapon rooms and the heart encoding (2.0.0.15-16), round 40's closing frame, item targets and line, the doorway band
-(Rooms49), the Like-Like hold (Wizz50), shoves and catch poses (Noops52, FableNoops), rupee counts (Inspect817), and
-action schema 4 (Act58, 2.0.2.0: WAIT's direction and lengths, the off-grid MOVE rule; every trace first differs at
-its reset, in the mask's WAIT directions alone, and the seeded draws then follow the wider mask). Each change's
-comparison is in the commit that recorded it. Before 2.0.2.0 they were kept as layers of per-change hashes over the
-first record; the fixture now holds the current hashes alone. Never re-record (`--write`) to make this test pass:
-re-record only after such a comparison, and say what moved.
+(Rooms49), the Like-Like hold (Wizz50), shoves and catch poses (Noops52, FableNoops), rupee counts (Inspect817), bombs
+offered on demand instead of written in on entering a `requires_bombs` room (Econ58, 2.0.2.0: the bomb columns), and
+action schema 4 (Act58, 2.0.2.0: WAIT's direction and lengths, the off-grid MOVE rule and the target walked from the
+press point; every trace first differs in the mask, or the mask and the target, and the seeded draws follow). Each
+change's comparison is in the commit that recorded it. Before 2.0.2.0 they were kept as layers of per-change hashes
+over the first record; the fixture now holds the current hashes alone. Never re-record (`--write`) to make this test
+pass: re-record only after such a comparison, and say what moved.
 
 A family's trace order (a state's seed is its place in the sorted list of the first record, `order`, so states added
 or deleted since shift nothing) and its clips share (`RECORDED_OFF_SHARE`) are the first record's; the traces are

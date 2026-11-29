@@ -125,6 +125,30 @@ def test_penalty_aimless_charges_nothing_while_a_monster_lives():
         assert 'penalty-aimless' not in info['rewards']
 
 
+def test_an_episodes_terminal_info_carries_its_visits_aimless_frames():
+    """Round 41: the terminal info's ``aimless`` (training logs it by start room, ``triforce.metrics``; a teacher's
+    health reads it) is the episode's visits' aimless score summed: here an episode over two rooms (``one_room`` off),
+    the cave with a detour, then out to 0x77 and on north by its correct exit."""
+    require_state(CAVE)
+    fields = load_specialist('ow-start').to_dict()
+    fields['one_room'] = False
+    env = _native.Env(_native.SpecialistConfig.from_json(json.dumps(fields)), start_state=CAVE,
+                      states_dir=str(REPO_STATES_DIR), track_visits=True)
+    obs, _ = env.reset(seed=0)
+    visits, info, ended = [], {}, False
+    for move in [*DETOUR, *[None] * 120]:
+        obs, _, terminated, truncated, info = env.step(f'MOVE {move} 16' if move else _shortest(obs))
+        visits += env.take_visits()
+        if terminated or truncated:
+            ended = True
+            break
+    assert ended and info['outcome'] == 'success'
+    assert len({(v['level'], v['room'], v['in_cave']) for v in visits}) >= 2, visits
+    assert info['aimless']['aimless_frames'] == sum(v['aimless_frames'] for v in visits) > 0
+    assert info['aimless']['calm_frames'] == sum(v['calm_frames'] for v in visits)
+    assert all(v['calm_frames'] > 0 for v in visits), 'both rooms calm: the second visit adds to the first'
+
+
 def test_a_chain_room_record_reads_the_fields():
     """``RunResult.from_dict`` reads a chain's room records (``eval-chain`` failed on every run without them)."""
     room = {'index': 0, 'level': 0, 'room': '0x77', 'in_cave': False, 'specialist': 'ow-start',

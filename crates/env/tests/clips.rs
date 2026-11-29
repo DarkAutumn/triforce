@@ -223,10 +223,12 @@ fn the_route_step_through_4_21_by_the_ladder_clip() {
     let r = act(&mut env, "CLIP N");
     frames += r.info.frames;
     assert_eq!((link_x(&env), link_y(&env), r.info.terminal.is_none()), (0x78, 0x55, true), "over the water");
-    // From the clip's end a bomb would be spent for nothing: not offered.
+    // From the clip's end a bomb would be spent for nothing: not offered. (2.0.2.0: the bag is empty, the wall's bomb
+    // offered on demand, `zelda::cheats`.)
     let bomb_n = Action::parse("BOMB N").unwrap();
     let bombs = env.session().state().bombs();
-    assert!(bombs > 0 && !env.session().mask().is_allowed(&bomb_n), "{bombs} bombs: {}", env.session().mask());
+    assert!(bombs == 0 && !env.session().mask().is_allowed(&bomb_n), "{bombs} bombs: {}", env.session().mask());
+    assert!(env.mask_rules().contains(&(zelda::ActionKind::Bomb, "on-demand")), "{:?}", env.mask_rules());
     // One step down, then the bomb opens the wall.
     frames += act(&mut env, "MOVE S 8").info.frames;
     assert!(env.session().mask().is_allowed(&bomb_n), "{}", env.session().mask());

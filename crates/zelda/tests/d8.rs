@@ -244,7 +244,8 @@ impl Walk {
 
     /// The env's per-step masks (`env::specialist_env::update_disabled_kinds`): the family's items and clips with
     /// the step's own bomb mode and the route's reserves, the bomb targets of `required`, the facings of RECORDER,
-    /// ARROW and CANDLE, the doorways kept out of.
+    /// ARROW and CANDLE, the doorways kept out of, and what the cheat ledger offers on demand (2.0.2.0,
+    /// `zelda::cheats`); a step's `arrows: false` (8:0x4c).
     fn masks(&mut self, objective: &Objective) {
         let f = self.family_of();
         let state = self.s.state().clone();
@@ -259,7 +260,15 @@ impl Walk {
             "required" => required,
             _ => required || state.bombs() > i32::from(reserve),
         };
-        let arrows = f.arrows && state.purse() > i32::from(self.gc.rupee_reserve());
+        let wall_next = !zelda::objectives::route_bomb_targets(&map, &state, objective).is_empty()
+            && objective.labels.iter().any(|(_, role)| {
+                matches!(role, zelda::objectives::Role::BombWall { .. } | zelda::objectives::Role::Cave(_))
+            });
+        let on_demand = self.ledger.on_demand(&map, &state, wall_next);
+        self.s.set_on_demand(on_demand);
+        let arrows = f.arrows
+            && self.gc.step_arrows(&state)
+            && (state.purse() > i32::from(self.gc.rupee_reserve()) || on_demand.arrow);
         let off: Vec<ActionKind> = [
             (bombs, ActionKind::Bomb),
             (true, ActionKind::Boomerang),
@@ -273,7 +282,7 @@ impl Walk {
         .map(|(_, k)| k)
         .collect();
         self.s.set_disabled_kinds(&off);
-        let limited = mode == "required" && required && !state.next_kill_arms_drop();
+        let limited = (mode == "required" || on_demand.bomb) && required && !state.next_kill_arms_drop();
         let targets = limited.then(|| zelda::objectives::route_bomb_targets(&map, &state, objective));
         self.s.set_bomb_targets(targets.as_deref());
         self.s.set_clips(f.clips);
@@ -669,10 +678,9 @@ impl Walk {
                 grid(&self.s, &objective)
             );
             self.ticks.push(self.tick(&objective, types, action));
-            let from = state.full_location();
             prev = Some(state);
-            self.s.act(action).unwrap();
-            self.ledger.after_action(&mut self.s, &self.gc, from);
+            let change = self.s.act(action).unwrap();
+            self.ledger.after_action(&mut self.s, &self.gc, &change);
         }
         assert!(done(&self.s), "the walk ended at {} ({} rooms)", describe(&self.s), visits.len());
         visits
@@ -774,9 +782,10 @@ fn the_d8_route_is_walked_from_the_d6_triforce_to_the_d8_triforce() {
         [0x7e, 0x6e, 0x5e, 0x4e, 0x3e, 0x3f, 0x4c, 0x3c, 0x2c].into_iter().map(|r| (first(r).keys, first(r).bomb_count)).collect();
     assert_eq!(ledger, [(3, 1), (3, 1), (3, 0), (4, 0), (3, 0), (3, 0), (3, 4), (3, 3), (3, 3)]);
     assert_eq!(w.ledger.cheated.bombs + w.ledger.cheated.keys + w.ledger.cheated.rupees, 0);
-    // Reserves: bombs 1 to 0x6e's wall, 2 from 0x5e, 1 from Gleeok's room; rupees 1 (Gohma's step), 8 from 0x4c.
+    // Reserves: bombs 1 to 0x6e's wall, 2 from 0x5e, 1 from Gleeok's room; rupees 0 (Gohma's step) on through
+    // (2.0.2.0: 8:0x4c's 8 went with its arrows; Ganon's arrow comes on demand at 0).
     let reserves: Vec<(u8, u8)> = [0x6e, 0x5e, 0x3f, 0x4c, 0x3c].into_iter().map(|r| (first(r).bomb_reserve, first(r).rupee_reserve)).collect();
-    assert_eq!(reserves, [(1, 1), (2, 1), (2, 1), (2, 8), (1, 8)]);
+    assert_eq!(reserves, [(1, 0), (2, 0), (2, 0), (2, 0), (1, 0)]);
 
     // The rooms were full when Link came in (the walk removes monsters; the fights are the models').
     for (room, monster) in [(0x6e, MANHANDLA), (0x5e, BLUE_DARKNUT), (0x4e, BLUE_DARKNUT), (0x3e, BLUE_DARKNUT), (0x3f, BLUE_DARKNUT), (0x4c, POLS_VOICE), (0x3c, GLEEOK4)] {
@@ -1037,11 +1046,14 @@ fn the_manhandla_room_is_crossed_by_the_bomb_mask_of_required() {
     assert!(bombs(&w).contains(&Direction::N), "{}", w.s.mask());
 }
 
-/// 0x4c (pols-voice, `arrows: true`): with its Pols Voices alive ARROW is offered while Link holds more rupees than
-/// the route's reserve there (8), not at 8, and a shot costs one rupee; in a Darknut room of the same dungeon (0x5e,
-/// darknut: no arrows) it is never offered.
+/// 2.0.2.0 (the owner, Nov 28, 8:0x4c: "place a bomb north, move around the blocks, sword through the 2-3 that are
+/// in your way, leave north. No damage is needed. Arrows aren't needed in that room"): with its Pols Voices alive and
+/// a purse well above the old reserve, ARROW is never offered there (the step's `arrows: false`), nothing is offered
+/// on demand but the N wall's bomb, and no rupee is needed or granted at any purse; in a Darknut room of the same
+/// dungeon (0x5e, darknut: no arrows) ARROW is never offered either.
 #[test]
-fn arrows_are_offered_among_the_pols_voices_above_the_rupee_reserve() {
+fn no_arrows_and_no_rupees_among_the_pols_voices() {
+    use zelda::cheats::{CheatItem, needs};
     let arrows = |w: &Walk| {
         [Direction::N, Direction::S, Direction::W, Direction::E]
             .into_iter()
@@ -1069,77 +1081,14 @@ fn arrows_are_offered_among_the_pols_voices_above_the_rupee_reserve() {
     assert!(w.s.state().rupees() > 8 && arrows(&w).is_empty(), "{}", w.s.mask());
     let Some(mut w) = walk_into(uw(0x4c), POLS_VOICE) else { return };
     armed(&mut w);
-    assert_eq!((w.gc.step(), w.gc.rupee_reserve()), (Some(290), 8));
-    let rupees = w.s.state().rupees();
-    let offered = arrows(&w);
-    assert!(rupees > 8 && !offered.is_empty(), "{} rupees: {}", rupees, w.s.mask());
-    w.s.apply_ram(&[(Var::Rupees, 8)]);
-    look(&mut w, true);
-    assert!(arrows(&w).is_empty(), "at the reserve: {}", w.s.mask());
-    w.s.apply_ram(&[(Var::Rupees, 9)]);
-    look(&mut w, true);
-    let offered = arrows(&w);
-    assert!(!offered.is_empty(), "one above the reserve: {}", w.s.mask());
-    w.s.act(Action::new(ActionKind::Arrow, offered[0], 0).unwrap()).unwrap();
-    for _ in 0..4 {
-        w.s.act(Action::parse("WAIT 4").unwrap()).unwrap();
-    }
-    assert_eq!(w.s.state().rupees(), 8, "a rupee a shot");
-    look(&mut w, true);
-    assert!(arrows(&w).is_empty(), "back at the reserve: {}", w.s.mask());
-}
-
-/// Round 32: 0x4c needs the route's reserve and a shot (game.yaml `requires_rupees: 9`) while a Pols Voice lives
-/// (`zelda::cheats`, as Gohma's room): a purse of 3 (d3first's runs bring 1-10) is topped up to 9, six granted;
-/// ARROW is offered (one above the reserve), the shot is one cheated rupee and the purse is topped up again; with
-/// the Pols Voices gone the room needs none and grants nothing more.  A purse above 9 (d2first's walk) is untouched.
-#[test]
-fn the_pols_voices_arrows_are_topped_up_to_the_reserve_and_a_shot() {
-    use zelda::cheats::{CheatItem, needs};
-    let Some(mut w) = walk_into(uw(0x4c), POLS_VOICE) else { return };
-    // Frames with no input until the Pols Voices are out of their clouds (the mask offers the sword).
-    for _ in 0..200 {
-        look(&mut w, true);
-        let sword = [ActionKind::Sword, ActionKind::Beams].into_iter().any(|kind| {
-            [Direction::N, Direction::S, Direction::W, Direction::E]
-                .into_iter()
-                .any(|d| w.s.mask().is_allowed(&Action::new(kind, d, 0).unwrap()))
-        });
-        if sword {
-            break;
-        }
-        w.s.press(0, 1);
-    }
+    assert!((1..=11u16).any(|slot| w.s.state().peek(OBJ_TYPE + slot) == POLS_VOICE), "the Pols Voices live");
+    assert!(!w.gc.step_arrows(w.s.state()));
     let here = uw(0x4c);
-    let need = |w: &Walk| needs(w.s.game_map(), &w.gc, Some(here), w.s.state())[CheatItem::Rupees];
-    assert_eq!(need(&w), 9, "a Pols Voice lives");
-    let (rupees, cheated) = (w.s.state().rupees(), w.ledger.cheated.rupees);
-    assert!(rupees > 9, "{rupees}");
-    w.ledger.after_action(&mut w.s, &w.gc, here);
-    assert_eq!((w.s.state().rupees(), w.ledger.granted(CheatItem::Rupees)), (rupees, 0), "d2first's purse: untouched");
-    w.s.apply_ram(&[(Var::Rupees, 3)]);
-    w.ledger.after_action(&mut w.s, &w.gc, here);
-    assert_eq!((w.s.state().rupees(), w.ledger.granted(CheatItem::Rupees)), (9, 6), "topped up to 9");
-    look(&mut w, true);
-    let arrow = [Direction::N, Direction::S, Direction::W, Direction::E]
-        .into_iter()
-        .map(|d| Action::new(ActionKind::Arrow, d, 0).unwrap())
-        .find(|a| w.s.mask().is_allowed(a))
-        .expect("ARROW offered one above the reserve");
-    w.s.act(arrow).unwrap();
-    w.ledger.after_action(&mut w.s, &w.gc, here);
-    for _ in 0..4 {
-        w.s.act(Action::parse("WAIT 4").unwrap()).unwrap();
-        w.ledger.after_action(&mut w.s, &w.gc, here);
+    for rupees in [0, 3, 9, 40] {
+        w.s.apply_ram(&[(Var::Rupees, rupees)]);
+        look(&mut w, true);
+        assert!(arrows(&w).is_empty(), "{rupees} rupees: {}", w.s.mask());
+        assert_eq!(needs(w.s.game_map(), &w.gc, Some(here), w.s.state())[CheatItem::Rupees], 0, "{rupees} rupees");
+        assert!(!w.ledger.on_demand(w.s.game_map(), w.s.state(), false).arrow);
     }
-    let alive = (1..=11u16).any(|slot| w.s.state().peek(OBJ_TYPE + slot) == POLS_VOICE);
-    assert_eq!(w.ledger.cheated.rupees - cheated, 1, "the shot's rupee was granted");
-    if alive {
-        assert_eq!((w.s.state().rupees(), w.ledger.granted(CheatItem::Rupees)), (9, 6), "topped up again");
-    }
-    clear_room(&mut w.s);
-    assert_eq!(need(&w), 0, "no Pols Voice: no need");
-    let granted = w.ledger.granted(CheatItem::Rupees);
-    w.ledger.after_action(&mut w.s, &w.gc, here);
-    assert_eq!(w.ledger.granted(CheatItem::Rupees), granted, "nothing more granted; leaving takes it back");
 }

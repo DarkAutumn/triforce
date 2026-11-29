@@ -31,7 +31,8 @@ from . import _native
 TENTH = ('armed', 'missed', 'other')
 CARRIER = ('hit', 'miss', 'left')
 UNCOUNTED = ('lost', 'paused-out', 'closed', 'suspended', 'open-at-end')
-RULE_REASONS = ('never', 'tenth', 'required', 'reserve', 'tenth-off')   # a BOMB block by the bomb rule (not the game's)
+# A BOMB block by the bomb rule (not the game's); 2.0.2.0's `bomb-cap`: a room's bomb budget spent.
+RULE_REASONS = ('never', 'tenth', 'required', 'reserve', 'tenth-off', 'bomb-cap')
 
 
 def replay_facts(replay) -> list:

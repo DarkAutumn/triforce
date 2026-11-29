@@ -826,10 +826,10 @@ fn walk_to<St: StateStore<MachineState>>(c: &mut ChainEnv<ZCore, St>, target: Ma
     panic!("no walk to {target:?} ({} positions reached)", seen.len());
 }
 
-/// F148: leaving a `requires_bombs` room with a granted bomb outstanding: the harvested pre-entry state of the next
-/// room holds the bombs the run really carried (0), not the granted one the live run takes back afterwards.  The
-/// room is Dungeon 3's central Darknut room 3:0x5b on its first visit (S → W; its E bomb wall is still closed).
-/// Round 24: a room whose wall is already open grants none (0x2c out of its heart cave, `cheats::bomb_need`).
+/// F148: the harvested pre-entry state of the next room holds the bombs the run really carried (0) after a
+/// `requires_bombs` room entered with none: Dungeon 3's central Darknut room 3:0x5b on its first visit (S → W; its E
+/// bomb wall still closed). 2.0.2.0: no room writes a bomb in up front any more (a wall's comes on demand), so the
+/// bag stays 0 on entering either room, 0x2c out of its heart cave (its wall open) as 3:0x5b.
 fn harvested_states_hold_no_granted_bomb(nes: ZCore, data: &Arc<GameData>) -> ZCore {
     let dir = tempfile::tempdir().unwrap();
     let mut opened = common::read_state_file(&common::state_path("0_2cc_0")).unwrap();
@@ -852,7 +852,7 @@ fn harvested_states_hold_no_granted_bomb(nes: ZCore, data: &Arc<GameData>) -> ZC
     let harvest = dir.path().join("harvested");
     c.set_harvest(Some(harvest.clone()), false);
     let ChainStatus::Act { .. } = c.reset(Some(0), &mut rng).unwrap() else { panic!("run ended at reset") };
-    assert_eq!(c.session().state().bombs(), 1, "the room's granted bomb");
+    assert_eq!(c.session().state().bombs(), 0, "nothing written up front (2.0.2.0)");
     let west = MapLocation::new(3, 0x5a, false);
     for a in walk_to(&mut c, west) {
         if let ChainStatus::Done(r) = c.step(a).unwrap() {
@@ -912,10 +912,10 @@ fn glob_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     out
 }
 
-/// Round 26: the chain runner keeps a granted bomb to the wall as the specialist env does (`ItemsConfig::
+/// Round 26: the chain runner keeps a cheated bomb to the wall as the specialist env does (`ItemsConfig::
 /// bomb_targets` with the run's cheat ledger).  7:0x69 (goriya, `free`; S → N through its N bomb wall) entered with
-/// no bombs: BOMB is offered only under the N wall, and laid there it is the run's one cheated bomb; entered with 4
-/// bombs of his own Link may bomb in the room's middle.
+/// no bombs: nothing is written up front (2.0.2.0), BOMB is offered on demand only under the N wall, and laid there it
+/// is the run's one cheated bomb; entered with 4 bombs of his own Link may bomb in the room's middle.
 fn a_granted_bomb_only_opens_the_wall_in_a_chain(mut nes: ZCore, data: &Arc<GameData>) -> ZCore {
     use zelda::{ActionKind, Direction, Var};
     let dir = tempfile::tempdir().unwrap();
@@ -928,7 +928,7 @@ fn a_granted_bomb_only_opens_the_wall_in_a_chain(mut nes: ZCore, data: &Arc<Game
         let route = Route::load(&data.map, &data.states_dir, "d2first", None, Some(start.to_str().unwrap())).unwrap();
         let mut c = chain(nes, data, route);
         let ChainStatus::Act { .. } = c.reset(Some(0), &mut rng).unwrap() else { panic!("run ended at reset") };
-        assert_eq!(c.session().state().bombs(), i32::from(own.max(1)), "a granted bomb when he holds none");
+        assert_eq!(c.session().state().bombs(), i32::from(own), "nothing written up front");
         let offered = |c: &mut ChainEnv<ZCore, TfzStore>, x: u8, y: u8| {
             c.session_mut().apply_ram(&[(Var::LinkX, x), (Var::LinkY, y)]);
             let ChainStatus::Act { .. } = c.step(parse("WAIT 8")).unwrap() else { panic!("run ended") };

@@ -397,11 +397,12 @@ def read(source) -> dict:
 
 
 # What may differ between two runs of one recipe (``same_recipe``): the run's own fields, its seeds, ids (a lab run's
-# set name, the run it resumes), outputs and where it logs, and when its module was built.
+# set name, the run it resumes), outputs and where it logs, and when its module was built; and the teacher health
+# gate's override (round 41, ``lab.health``: a gate, not the recipe; the verdicts sit beside the manifest).
 RUN_PATHS = ('schema', 'kind', 'seeds', 'job', 'output', 'code.module.built', 'arguments.seed', 'arguments.run_id',
              'arguments.name', 'arguments.resume', 'arguments.events', 'arguments.logs_dir', 'arguments.models_dir',
              'arguments.output', 'arguments.same_recipe_as', 'arguments.same_team_as', 'arguments.except_',
-             'arguments.first_seed')
+             'arguments.first_seed', 'arguments.allow_unhealthy_teacher')
 
 
 def matches(path: str, key: str) -> bool:

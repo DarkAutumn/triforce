@@ -985,8 +985,8 @@ fn recorded_chain_runs_carry_rooms_outcomes_and_keyframes() {
     assert_eq!(replay.cheats().count(), 0, "no room on the way needs an item");
 }
 
-/// The cheat ledger of a recorded run: every granted bomb placed in Dodongo's room (a `requires_bombs` room entered
-/// with none, where the `free` family bombs anywhere; round 22 keeps 0x2c's bombs to its rock wall) is in the replay,
+/// The cheat ledger of a recorded run: every bomb placed on demand in Dodongo's room (a `bomb_weapon` room entered
+/// with none: 2.0.2.0, BOMB offered at zero while he lives and the one bomb written in when chosen) is in the replay,
 /// at the frame after the action that placed it.
 #[test]
 fn recorded_chain_runs_carry_the_cheated_items_spent() {
@@ -1022,8 +1022,8 @@ fn recorded_chain_runs_carry_the_cheated_items_spent() {
     assert!(cheats.iter().all(|c| replay::CHEAT_ITEMS[c.item as usize] == "bombs"), "{cheats:?}");
     assert_eq!(cheats.iter().map(|c| c.count).sum::<u32>(), placed);
     assert!(cheats.windows(2).all(|w| w[0].frame < w[1].frame) && cheats[0].frame > 0, "{cheats:?}");
-    // The granted bomb Link holds at the end is the end state's context, not a spent one.
-    assert_eq!(replay.end_state().context.granted, [u8::from(run.rooms.last().unwrap().outcome != "death"), 0, 0]);
+    // Nothing is held granted at the end: an on-demand bomb is spent by the action that asked for it.
+    assert_eq!(replay.end_state().context.granted, [0, 0, 0]);
 }
 
 /// Recording a chain run's rewards scores every step with the acting specialist's training rewards and leaves

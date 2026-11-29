@@ -6726,6 +6726,24 @@ lead's jobs #2830 and #2826; Ppo55 from here, `target/p53/speed.py` for the spee
 Patra's 9x52 is level on 1000 runs from both starts; Ganon's 9x42 and 9x30 end fewer than half as many runs, 9x10
 a quarter to a third fewer.
 
+**Arm 9's whole route** (1000 runs, seeds 0-999, `p53-a9-route-1k`, job #2842, paired with 2.0.1.1's official
+`2011-1k-route`, job #2825): **21.6% against 13.2% (+8.4 ± 1.7)**, 216 games against 132 (2.0.1.0: 133, +8.3 ± 1.7).
+Speed: the median won game 135,747 frames against 135,626 (level); the fastest win 36:17.747 (seed 353, 4 cheated
+items) against 36:06.299 (seed 571, 9); the fastest without a cheated item 36:34.470 (seed 345) against 36:36.134
+(seed 919); 30 games inside the north star of 37:00 against 19. Ends: 4x13 156 (153), 3x4d 80 (96), 5x24 48 (59),
+7x1b 51 (48), 6x3a 31 (56), 9x52 47 (28). Through the route, passed / reached (passed = entered the next dungeon;
+D9: won; `target/p53/through.py`):
+
+| | D3 | D4 | D1 | D2 | D5 | D7 | D6 | D8 | D9 | games |
+|---|---|---|---|---|---|---|---|---|---|---:|
+| 2.0.1.1 | 845 / 1000 (84.5%) | 674 / 845 (79.8%) | 671 / 674 | 671 / 671 | 563 / 671 (83.9%) | 423 / 563 (75.1%) | 327 / 423 (77.3%) | 324 / 327 | 132 / 324 (40.7%) | 132 |
+| arm 9 | 868 / 1000 (86.8%) | 701 / 868 (80.8%) | 700 / 701 | 700 / 700 | 587 / 700 (83.9%) | 438 / 587 (74.6%) | 374 / 438 (85.4%) | 374 / 374 | 216 / 374 (57.8%) | 216 |
+
+D9 gives the most (57.8% against 40.7% of the runs that reach it), D6 the next (Wizzrobe's 6x3a ending 31 runs
+against 56); D3 to D7 are level. **Arm 9 clears the bar** (better on D9 by 20 points on 1000 runs from both starts,
+no scope below noise, the whole route 8.4 points above 2.0.1.1 on the same seeds, as fast at the median) **and is
+the 2.0.1.2 candidate**, reported to the lead (Nov 28).
+
 **Arm 10 (`gen1-one/ppo-d67-a9-free`, Dungeons 6 and 7 from arm 9)**: from arm 9, the keys that play D6 and D7
 (`ppo_tasks_levels.py` 6,7), each on every room it plays, with arm 9's own every-room arrivals in D6 and D7
 (`target/p53/harvest-a9`, 300 runs each from the leg and the entrance) at 0.67; Wizzrobe, Goriya and Digdogger free
@@ -6746,4 +6764,238 @@ it (Digdogger's own success 0.88-0.94 over the 100 iterations, no trend). Goriya
 against 25 and 14), Wizzrobe's 6x3a does not move. **Arm 10 is out** (the D7 leg 2.1 standard errors below arm 9);
 its other scopes were not run. **Arm 11 (`gen1-one/ppo-d67-a9-dighold`)**: arm 10 with Digdogger held at 1.0, the
 one change (job #2869).
+
+**Arm 9 lands as 2.0.1.2** (the lead, Nov 28); from here arms are judged against it (arm 9's own files until its
+official chains are in). Arms stay on the frozen gen23 worktree for comparability (r40-int's boomerang-catch mask
+fix is not in it).
+
+**Arm 11** (seeds 1000-1299, paired with arm 9):
+
+| scope | from | arm 9 | arm 10 | arm 11 | arm 11 − arm 9 | ends arm 11 (arm 9) | frames of a win (arm 9) |
+|---|---|---:|---:|---:|---:|---|---|
+| D7 | D5's triforce | 82.7% | 75.7% | 79.7% | -3.0 ± 3.1 | 7x1b 20 (25), 7x1c 10 (6), 7x0d 7 (6) | 19,962 (19,207) |
+| D7 | entrance | 82.0% | 84.3% | 86.0% | +4.0 ± 2.9 | 7x1c 9 (18), 7x1b 12 (14), 7x0d 9 (8) | 14,073 (13,580) |
+| D6 | D7's triforce | 76.7% | 78.3% | 62.3% | **-14.3 ± 3.4** | 6x3a 50 (27), 6x38 15 (11), 6x29 13 (5) | 15,441 (14,948) |
+| D6 | entrance | 90.3% | 91.3% | 82.0% | **-8.3 ± 2.8** | 6x3a 32 (16), 6x38 9 (6) | 9,548 (9,178) |
+
+Held, Digdogger is back (7x1c 10 and 9 endings), but Wizzrobe's 6x3a doubles its endings on both starts, though
+arm 10, with the same Wizzrobe recipe, held D6 level: freeing Wizzrobe and Goriya is unstable from one training to
+the next, and the trainer's own numbers show neither (Wizzrobe's success 0.95-0.98 through the 100 iterations).
+Freed, Goriya is also slow: of the D7 leg's 755 extra frames at the median, 7x1b alone costs about 300 (paired wins).
+**Arm 11 is out.** Back to D9, the route's largest loss (158 of the 374 runs reaching it end there): **arm 12** is a
+second D9 round from arm 9 on arm 9's own D9 arrivals (`target/p53/harvest-a9`, job #2907), arm 9's recipe
+otherwise.
+
+**Arm 12 (`gen1-one/ppo-d9-a9-free`)**: from arm 9, the same eight D9 keys plus Manhandla, each on every room it
+plays, with arm 9's own every-room arrivals in D9 (job #2907: 300 runs from D8's triforce, 61.3% won, and 300 from
+the entrance, 74.3%, seeds 400000+; 833 Ganon arrivals, 4,013 Patra, 7,390 Wizzrobe) and im768's elsewhere at 0.67
+(`tasks/d9all-a9-man.args`); teacher held at 1.0 except Ganon, Patra, Wizzrobe and Manhandla (0); critic 0.05,
+rehearsal 3, 100 iterations (job #2934, sealed). Measured after the owner's performance test, on gen23 like arm 9's
+files, every scope, seeds 1000-1299, paired with arm 9 (jobs #2969-2971):
+
+| scope | from | arm 9 | arm 12 | − arm 9 | ends arm 12 (arm 9) |
+|---|---|---:|---:|---:|---|
+| D9 | D8's triforce | 62.7% | 55.3% | -7.3 ± 3.9 | 9x52 38 (26), 9x10 35 (21), 9x42 12 (12) |
+| D9 | entrance | 69.0% | 66.7% | -2.3 ± 3.9 | 9x52 33 (27), 9x10 16 (22), 9x42 13 (8) |
+| D3 | start / entrance | 84.3% / 83.3% | 86.7% / 87.0% | +2.3 ± 2.7 / +3.7 ± 2.8 | |
+| D4 | D3's triforce / entrance | 85.3% / 90.0% | 83.0% / 88.7% | -2.3 ± 2.8 / -1.3 ± 2.6 | 4x13 45 (42) |
+| D1, D2 | both | 100% | 100% | 0 | |
+| D5 | D2's triforce / entrance | 79.0% / 88.0% | 82.0% / 91.3% | +3.0 ± 3.2 / +3.3 ± 2.4 | |
+| D7 | D5's triforce / entrance | 82.7% / 82.0% | 81.0% / 84.0% | -1.7 ± 3.0 / +2.0 ± 3.1 | 7x2a 15 (6), 7x1b 17 (25) |
+| D6 | D7's triforce / entrance | 76.7% / 90.3% | 76.3% / 85.7% | -0.3 ± 3.4 / -4.7 ± 2.6 | 6x3a 23 (16) |
+| D8 | D6's triforce / entrance | 99.3% / 100% | 99.7% / 99.3% | +0.3 ± 0.6 / -0.7 ± 0.5 | |
+
+A second D9 round on its own arrivals gains nothing: the D9 leg 7.3 points below arm 9 (1.9 standard errors), Patra's
+9x52 and Wizzrobe's 9x10 ending more runs, a won leg 318 frames slower. **Arm 12 is out**; no tiers or 1k for it.
+
+**The D7 leg** (the owner, Nov 28 15:20): 2.0.1.2 loses it to 2.0.1.1 on the official 1000 runs, 76.7% against
+81.1% (-4.4 ± 1.9; 7x1b 81 (70), 7x1c 46 (33)), the entrance level (+0.3 ± 1.7). Arms from here: **two training
+seeds per arm**, the teachers' pull kept on Digdogger, judged against 2.0.1.2's official files. Two shipped teachers
+are collapsed final checkpoints (Aqua57's scan): `gen1-ganon/s1r` (use `checkpoints/it000720`; arm 9 and 12 had
+Ganon free, so no pull) and `gen1-boss-aquamentus/s1r` (left to Aqua57). **Arm 13 (`gen1-one/ppo-d7-a9-noaq-s1`,
+`-s2`; `--seed 1`, `--seed 2`)**: trained from the frozen gen25 worktree (2.0.1.2's measured code), from 2.0.1.2, the
+keys of D7 but Aquamentus (Digdogger, dodongo-crossing, equipment-room, Goriya, Wallmaster) on every room they play
+with 2.0.1.2's own D7 arrivals (`harvest-a9`) at 0.67, Goriya free, the rest held at 1.0; D9's Ganon (teacher
+it000720), Patra and Wizzrobe and Manhandla kept as free families on their arm-9 tasks; critic 0.05, rehearsal 3,
+100 iterations (`tasks/d7all-a9-noaq.args`; jobs #2982, #2983). The first launch, with Aquamentus held to its
+collapsed teacher, was stopped at its start.
+
+Arm 13 on seeds 0-299 (gen25, the store team 2.0.1.2), paired with 2.0.1.2's official `2012-1k-post-d5` and
+`2012-1k-d7` on those seeds:
+
+| D7 from | 2.0.1.2 | arm 13 s1 | − 2.0.1.2 | arm 13 s2 | − 2.0.1.2 | ends s1 / s2 (2.0.1.2) | frames of a win s1 / s2 (2.0.1.2) |
+|---|---:|---:|---:|---:|---:|---|---|
+| D5's triforce | 79.3% | 71.7% | **-7.7 ± 3.4** | 80.7% | +1.3 ± 3.1 | 7x1b 46 / 25 (25), 7x1c 11 / 8 (14) | 19,443 / 19,899 (19,321) |
+| entrance | 81.3% | 86.3% | +5.0 ± 3.0 | 82.3% | +1.0 ± 3.1 | 7x1c 11 / 13 (26), 7x1b 12 / 11 (11) | 13,787 / 13,946 (13,556) |
+
+Held with its own arrivals, Digdogger (7x1c) improves on all four rows. Freed, Goriya flips with the seed: seed 1
+dies in 7x1b on 15.9% of its visits from the leg against 2.0.1.2's 8.1% (the same 6 hearts brought in), seed 2 is
+level; both are slower (a won leg 120-580 frames). With arms 10 and 11 that is four trainings of a free Goriya, two
+better and two worse at 7x1b. **Arm 13 is out.** **Arm 14 (`gen1-one/ppo-d7-a9-hold-s1b`, `-s2`)**: arm 13 with
+Goriya held at 1.0 as well, the one change (every D7 key at the teacher, on its own arrivals; seed 1's first launch
+died of a CUDA out-of-memory error at its start, rerun as `-s1b`). Seeds 0-299, paired with 2.0.1.2's official files:
+
+| D7 from | 2.0.1.2 | arm 14 s1 | − 2.0.1.2 | arm 14 s2 | − 2.0.1.2 | ends s1 / s2 (2.0.1.2) | frames of a win s1 / s2 (2.0.1.2) |
+|---|---:|---:|---:|---:|---:|---|---|
+| D5's triforce | 79.3% | 83.7% | +4.3 ± 3.1 | 84.3% | +5.0 ± 3.1 | 7x1b 22 / 15 (25), 7x1c 8 / 5 (14) | 19,234 / 19,257 (19,321) |
+| entrance | 81.3% | 89.7% | **+8.3 ± 2.9** | 86.3% | +5.0 ± 3.0 | 7x1c 7 / 9 (26), 7x1b 9 / 10 (11) | 13,454 / 13,552 (13,556) |
+
+The two seeds agree: every D7 key held at its teacher on 2.0.1.2's own arrivals gains on both starts, Digdogger most,
+Goriya level or better, and a won D7 is no slower.
+
+Seed 2 on 1000 runs (seeds 0-999, paired with `2012-1k-post-d5` and `2012-1k-d7`): **the D7 leg 84.4% against
+76.7% (+7.7 ± 1.8)**, above 2.0.1.1's 81.1% as well, ends 7x1b 63 (81), 7x1c 27 (46), 7x0d 18 (27), 7x2a 17 (22),
+7x29 7 (13); **from the entrance 86.7% against 81.7% (+5.0 ± 1.6)**, ends 7x1c 39 (73), 7x1b 28 (37), 7x2a 20
+(24), 7x0d 16 (19). Speed: a won leg 19,250 frames against 19,320 at the median, a won D7 from the entrance 13,528
+against 13,560; the fastest leg 4:45.413 against 4:40.655 (every win of this leg uses a cheated item, both models).
+Elsewhere, seed 1 on seeds 0-299: D3 from the start -1.7 ± 3.0, from the entrance -2.0 ± 2.8; D1 -0.3 ± 0.3, D1's
+leg and D2 100%; D5 from D2's triforce +4.0 ± 3.0, from the entrance -0.7 ± 2.8 (seed 2: D1 -0.3 ± 0.3). D6, D8,
+D9, D4, the tiers, seed 1's 1000-run D7 and seed 2's whole game from power on were queued and cancelled when the
+owner closed 2.0.1.x (Nov 28): D6/post-d7/D9 and 6x3a were never measured for arm 14.
+
+**Arm 14: not landed, 2.0.1.x closed.** 2.0.1.2 stays the final 2.0.1 model. Measured, arm 14 was the best D7 arm
+of the round (both seeds above 2.0.1.2 on both starts, seed 2 by 7.7 points on 1000 runs, no slower).
+
+**The recipe lesson for 2.0.2.0's PPO stage** (arms 9-14):
+
+- **Hold the keys of the leg being trained at their teachers** (`--teacher-weight` 1.0) and train them on the
+  network's own every-room arrivals (`harvested_fraction` 0.67). Freeing a key there is a coin flip from one training
+  to the next: four trainings of a free Goriya went two better and two worse at 7x1b, a free Digdogger collapsed
+  (arm 10), a free Wizzrobe doubled 6x3a's deaths once and not the next time (arms 10, 11), and the trainer's own
+  success rates showed none of it. Held, D7 gained on both seeds (arm 14). The exception is a key whose teacher is
+  itself the loss (D9's Ganon, Patra, Wizzrobe in arm 9): there, free beat the teacher.
+- **Keep every key an earlier arm freed and improved past its teacher in `--families` as a free family** (teacher
+  weight 0, on its earlier task: arms 10-14 carried Ganon, Patra, Wizzrobe and Manhandla this way). A key outside
+  `--families` is rehearsed by default toward cache2's teacher labels at ×3 (`rehearse_keys` null = cache2's keys
+  minus `--families`), which pulls a freed key's gain back to the teacher (Aqua57's narrow Aquamentus arm: 6x3a 47
+  ends against 27).
+- **Never rehearse, or hold to, a key whose teacher collapsed.** Two shipped stage-1 teachers are collapsed final
+  checkpoints (`gen1-ganon/s1r` = it733, healthy `checkpoints/it000720`; `gen1-boss-aquamentus/s1r`, healthy
+  `it000675`); cache2's labels for those keys come from the collapsed checkpoints. Put such a key in `--families`
+  (free, or held by the healthy checkpoint) or list `--rehearse-keys` without it. Arms 9-14 rehearsed boss-aquamentus
+  from cache2 like every earlier arm.
+- **Two training seeds per arm**, judged paired against the landed version's official files on the same code
+  (arms 13 and 14 ran on seeds 0-299 against `2012-1k-*` from the frozen gen25 worktree).
+- One change at a time held up: each arm here differed from the last by one key's weight or one start, and that is
+  what told Digdogger's and Goriya's freedom apart.
+
+### 7d. Aquamentus: Link wanders after the kill in 1x35 (Aqua57, branch `aquamentus`, Nov 28)
+
+anthropic/claude-opus-5-5 (Aqua57). The owner's ask (Nov 28): find why Link runs around 1x35 after Aquamentus dies,
+check rewards and inputs, and if it is learned, try a narrow spot fix as 2.0.1.3 that keeps the other fights. The
+investigation and the arms are the agent's; the spot-fix idea is the owner's.
+
+**The cause: a collapsed teacher, not a bug.** Replayed through the env from the replay's machine states (c1-768's
+distributions reproduce the recorded ones exactly), seed 62's visit is correct in every input:
+- The objective turns TREASURE on the kill.
+- The target block points at the container (0xC0, 0x90): S 3 tiles, then E 1 tile.
+- The container is an entity token (type 154, `is_treasure`).
+- The mask offers MOVE all four ways.
+- The rewards are right: MOVE E from (176, 138) takes it at once (+1.0 `reward-gained-heart-container`, PBRS +0.05 a
+  tile), and leaving E pays the success.
+
+The network turns away on the last tile: P(MOVE toward the target) within 3 tiles of the container is 0.19-0.23
+for c1-768, 2.0.1.2 and the teacher `gen1-boss-aquamentus/s1r` (seeds 62, 382, 713). It is 0.57-0.89 for that
+teacher's own earlier checkpoints (it 540, 585, 675) and for `s1`.
+
+The teacher collapsed at iteration 678 of 733. approx_kl reached 0.217 there, with a rollback. By iterations 681-733:
+- 1x35's success had fallen from 0.86-0.95 to 0.0-0.4.
+- 30-85% of its episodes ended at max-steps.
+- The tail after the kill had grown from about 20 to about 200 steps.
+- Entropy had risen from 0.9 to 1.6.
+- The rollback fired on most iterations, so it never recovered.
+
+7x2a held (0.90-0.99). Its ckpt.pt (it 733) is the teacher stage 2 copied and the PPO rounds held. The judge scored
+only success, and the chains have no room limit, so Link still takes the container eventually.
+
+Kill to the container in 1x35, median (visits of 10 s or more):
+- 2.0.0.15: 0.4 s (0 of 295)
+- the s1r teacher: 11.2 s (161 of 298)
+- 2.0.1.0: 10.0 s (496 of 985)
+- 2.0.1.2: 10.5 s (513 of 986)
+- 7x2a, every model: 0.5 s
+
+**Every teacher scanned** (the 30-iteration window that ends at the shipped iteration against the best after the
+first 30%, success and the post-kill tail by room): a second shipped teacher collapsed the same way.
+- `gen1-ganon/s1r`: 9x42 at iterations 722-733. Success fell from 0.90 to 0.0-0.3, the tail grew from about 1 to
+  200-500 steps, and entropy rose from 0.9 to 2.0, with no KL warning. it000720 is healthy.
+- 9x42 visits on d9 1k: 2.0.1.0 p90 59.7 s, max 366 s, 14 stuck; 2.0.1.2 (Ganon freed in arm 9) p90 26.7 s, 0 stuck.
+- The rest: rooms' trap-room 4x11 dipped and recovered before its shipped iteration, and play is unaffected. The
+  overworld's one KL spike (72.7 at it 306) was rolled back, with success unchanged. Nothing else.
+
+Teachers were chosen by success alone. A per-room success and tail check over the last iterations before shipping
+would have caught both collapses.
+
+**The replacement teacher** (300 runs, d1 and d7, on 2.0.1.2 with only the aquamentus slot changed):
+
+| teacher | 1x35 kill | kill → container, med / max | 1x35 hearts lost | 7x2a deaths of 259 | 7x2a hearts lost | D7 |
+|---|---:|---|---:|---:|---:|---:|
+| s1r final (collapsed) | 5.5 s | 10.3 / 272 s | 0.44 | 8 | 0.50 | 83.7% |
+| s1r it675 | 4.8 s | 0.8 / 1.7 s | 0.33 | 11 | 0.58 | 82.7% |
+| s1r it630 | 4.9 s | 0.7 / 1.4 s | 0.41 | 9 | 0.69 | 83.3% |
+| s1r it585 | 4.8 s | 0.8 / 1.9 s | 0.32 | 14 | 0.93 | 81.7% |
+| s1 final | 6.1 s | 0.8 / 4.5 s | 0.80 | 21 | 1.10 | 77.7% |
+
+it675 was chosen.
+
+**Arm a1 (`gen1-one/ppo-aqua-a9-lr3`)**, the recipe:
+- PPO from 2.0.1.2 on boss-aquamentus@d3first alone (1x35 and 7x2a).
+- Its teacher is it675, held at 1.0. Every other key is rehearsed ×3 from cache2.
+- Critic 0.05, no curriculum, 100 iterations, 12 envs.
+- Own arrivals at 0.67: 602 from 2.0.1.2's D1 harvest, 503 from arm 9's 7x2a.
+
+At lr 1e-4 (`ppo-aqua-a9`, removed) every iteration rolled back. teacher_kl was 0.55 against 0.01-0.02 in arms 8 and
+9, so the first minibatches crossed the rollback line (0.08) and the network never moved. At lr 3e-5, iterations 1-5
+early-stopped and none rolled back. From iteration 1 to 100, teacher_kl fell from 0.71 to 0.011 and rehearse_kl from
+0.12 to 0.010.
+
+On 1000 runs (seeds 0-999, paired with 2.0.1.2's official files):
+
+| scope | rate (2.0.1.2) | difference | kill → container med / max (2.0.1.2) | stalls ≥10 s | win frames (2.0.1.2) |
+|---|---:|---:|---|---:|---|
+| d1 | 99.9% (100%) | -0.1 ± 0.1 | 0.8 / 2.3 s (10.5 / 163 s) | 0 (513) | 8,103 (8,787) |
+| post-d4 | 99.8% (99.5%) | +0.3 ± 0.3 | 0.8 / 2.5 s (11.1 / 260 s) | 0 (527) | 10,049 (10,797) |
+| d7 | 79.9% (81.7%) | -1.8 ± 1.7 | 0.5 s (0.5 s) | | 13,547 (13,560) |
+| post-d5 | 82.8% (76.7%) | +6.1 ± 1.8 | 0.4 s (0.5 s) | | 19,243 (19,320) |
+
+**a1 is out.** On seeds 1000-1299 against arm 9:
+
+| scope | a1 | arm 9 | difference | ends (arm 9) |
+|---|---:|---:|---:|---|
+| post-d8 | 40.0% | 62.7% | **-22.7 ± 4.0** | 9x52 34 (26), 9x10 34 (21), 9x42 30 (12), 9x30 17 (9), 9x16 16 (10) |
+| d9 | 61.0% | 69.0% | -8.0 ± 3.9 | 9x52 33 (27), 9x10 26 (22), 9x42 20 (8) |
+| post-d7 | 71.3% | 76.7% | -5.3 ± 3.4 | 6x3a 47 (27) |
+| d6 | 89.3% | 90.3% | -1.0 ± 2.4 | 6x3a 26 (16) |
+
+The other scopes were within noise: post-d3 -3.0 ± 2.8, d4 -0.3, post-d4 -1.0 ± 0.6, d1 0, post-d1 -0.7, d2 -0.3,
+post-d2 +4.3 ± 3.2, d5 -1.0, post-d5 -2.7 ± 3.2, d7 -1.0 ± 3.2, post-d6 +0.3, d8 -0.7.
+
+The losses come from the rehearsal, not the Aquamentus training. lab.train's default rehearses every key outside
+`--families` toward cache2's teacher labels. That includes the keys arm 9 freed (wizzrobe, ganon and patra) and
+Manhandla, which arm 7 freed, so a1 pulled them back to their teachers, Ganon's collapsed one included. Arm 9
+avoided this by keeping them as free families. a1's whole-game 1k and its tiers were stopped unfinished once D9 ruled
+it out.
+
+**Arm a2 was not run.** The plan was a1 with `--rehearse-keys` set to cache2's 29 other keys (everything but
+boss-aquamentus, wizzrobe, ganon, patra and boss-manhandla), on two seeds. Both trainings were cancelled in the queue
+before they started: the owner closed 2.0.1.x on Nov 28, and 2.0.1.2 stays the final 2.0.1 model, its 1x35 linger
+included. The store keeps `gen1-one/ppo-aqua-a9-lr3` (a1). Its files are in `triforce-aquamentus/target/aqua/`: the
+task overlay, the harvest, the chains and the scripts.
+
+**Lessons for 2.0.2.0:**
+1. **Check a teacher for a late collapse before shipping it.** Two of the fourteen stage-1 teachers (boss-aquamentus,
+   ganon) shipped a final checkpoint taken after a collapse in the last 5-8% of the run. Neither the success-only
+   judge nor the KL warnings caught it: Ganon's collapse came with normal KL.
+   - The check, per room: success and the linger tail over the last 30 iterations before the shipped one, against
+     the best window of the run.
+   - When a room has collapsed, ship the last healthy checkpoint instead.
+   - Judge time in the room too, not only the rate: kill to the room item, kill to the exit.
+2. **The rehearsal holds every key it is not told to leave alone.** The default `--rehearse-keys` (every key outside
+   `--families`) pulls the keys an earlier round freed back to their teachers. A narrow PPO round must list its
+   rehearsed keys, leaving out every key whose teacher it no longer follows, or keep those keys as free families.
+3. **Swapping a teacher needs a gentle step.** A new teacher far from the student (teacher_kl 0.55-0.71) rolled
+   back every iteration at lr 1e-4. lr 3e-5 closed the gap in about ten iterations, with no rollback after the
+   first five.
+4. **A narrow round can fix the room it targets.** a1's 1x35 result stood on its own: the container median went
+   from 10.5 s to 0.8 s, and D1 wins were 680-750 frames faster.
 
