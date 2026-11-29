@@ -11,6 +11,7 @@
 pub mod assets;
 pub mod camera;
 pub mod canvas;
+pub mod controller;
 pub mod enemies;
 pub mod explode;
 pub mod replays;

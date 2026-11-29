@@ -590,6 +590,22 @@ fn explode_progress() -> (u32, u32) {
     video_render::explode::progress()
 }
 
+/// The controller of the replay at `path` (`video_render::controller`): a canvas of one live render, the pad `width`
+/// pixels wide, its frame t the buttons held on replay frame `start + t`.
+#[pyfunction]
+#[pyo3(signature = (path, width, start=0))]
+fn controller(path: PathBuf, width: u32, start: u32) -> PyResult<PyCanvas> {
+    let bytes = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
+    let pad = video_render::controller::Pad::of_replay(&bytes, start, width)
+        .map_err(|e| err(format!("{}: {e:#}", path.display())))?;
+    let (w, h) = pad.size();
+    let mut canvas = rcanvas::Canvas::new(w, h);
+    let key = format!("controller/{}/{start}/{width}", path.display());
+    let content = rcanvas::Content::Live { key, live: Arc::new(pad) };
+    canvas.add(rcanvas::Item::new("pad", content, 0, 0)).map_err(anyhow_err)?;
+    Ok(PyCanvas { name: format!("controller-{width}"), canvas })
+}
+
 /// How far the replay index being made has got: (frame, frames); (0, 0) before any.
 static INDEX_PROGRESS: AtomicU64 = AtomicU64::new(0);
 /// One replay index made at a time: a second caller waits and reads the kept one.
@@ -658,8 +674,8 @@ fn follow_path(py: Python<'_>, replay: &PyReplay) -> PyResult<PyFollowPath> {
 mod _video {
     #[pymodule_export]
     use super::{
-        PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, follow_path, index_progress, render,
-        render_frames, replay, replay_enemies, song_capture, explode, explode_progress,
+        PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, controller, follow_path, index_progress,
+        render, render_frames, replay, replay_enemies, song_capture, explode, explode_progress,
     };
 
     #[pymodule_init]
@@ -673,6 +689,7 @@ mod _video {
         use video_render::world;
         m.add("WORLD_SIZE", (world::WIDTH, world::HEIGHT))?;
         m.add("WORLD_OVERWORLD", world::OVERWORLD)?;
-        m.add("WORLD_DUNGEONS", world::DUNGEONS)
+        m.add("WORLD_DUNGEONS", world::DUNGEONS)?;
+        m.add("CONTROLLER_ASPECT", video_render::controller::ASPECT)
     }
 }

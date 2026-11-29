@@ -1,11 +1,17 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["pyside6-essentials>=6.7", "pygame>=2.6", "numpy>=2", "pyyaml>=6"]
+# ///
 """Play a scene of the video (video/scenes/<name>.scene): built whole into memory, picture and narration, then
 played at 60 frames a second.
 
-    .venv/bin/python video/view.py introduction
-    .venv/bin/python video/view.py introduction --scale 0.5 --loop
-    .venv/bin/python video/view.py path/to/draft.scene --no-voice --no-music
-    .venv/bin/python video/view.py introduction --screenshot /tmp/intro.png --at 8.1
+    cd video && uv run view.py introduction
+    uv run view.py introduction --scale 0.5 --loop
+    uv run view.py path/to/draft.scene --no-voice --no-music
+    uv run view.py introduction --screenshot /tmp/intro.png --at 8.1
+
+(`uv run` gives it an environment of its own; the checkout's `.venv/bin/python video/view.py ...` works too.)
 
 The scene is read, its canvases made, its narration spoken or read from its recordings (each cue kept on disk under
 video/assets/voice/<scene>/ and made again only when the cue changes), and every frame rendered before it plays.

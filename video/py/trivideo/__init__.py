@@ -7,11 +7,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from trivideo import _video
-from trivideo._video import ARRIVALS, CANVAS_NAMES, RENDER_NAMES, WORLD_DUNGEONS, WORLD_OVERWORLD, WORLD_SIZE
+from trivideo._video import (
+    ARRIVALS, CANVAS_NAMES, CONTROLLER_ASPECT, RENDER_NAMES, WORLD_DUNGEONS, WORLD_OVERWORLD, WORLD_SIZE)
 
 __all__ = [
     "ARRIVALS",
     "CANVAS_NAMES",
+    "CONTROLLER_ASPECT",
     "RENDER_NAMES",
     "REPLAY_MODES",
     "WORLD_DUNGEONS",
@@ -23,6 +25,7 @@ __all__ = [
     "Stage",
     "assets_dir",
     "canvas",
+    "controller",
     "explode",
     "explode_progress",
     "follow_path",
@@ -118,6 +121,12 @@ def explode(path: str | Path, scrolls: bool = True, caves: bool = True, curtains
 def explode_progress() -> tuple[int, int]:
     """How far the replay being exploded has got: (replay frame, frames)."""
     return _video.explode_progress()
+
+
+def controller(path: str | Path, width: int, start: int = 0) -> "Canvas":
+    """The controller of the replay at `path`: a canvas of an NES pad `width` pixels wide (CONTROLLER_ASPECT of it
+    high), its frame t lighting the buttons held on replay frame `start + t`."""
+    return Canvas(_video.controller(Path(path), width, start))
 
 
 class Stage:

@@ -66,7 +66,9 @@ class Item:
     menuing; `caves: false` leaves the caves out, `curtains: false` the curtains (a level's, from the black of the
     level loading to the room open; the end of a level's and the ending's closing), `blank-screens: true` keeps the
     blank screens of going into or out of a cave or cellar; `hold` (frames: under, to) holds a short room's last
-    frame. `x` and `y` are numbers or expressions (`Length`)."""
+    frame. `controller` (a replay path): the replay's NES pad, `width` pixels wide, its buttons lit frame for frame
+    from `start` as a replay item of the same `start` plays them. `x` and `y` are numbers or expressions
+    (`Length`)."""
     canvas: str | None = None
     x: "Length" = 0
     y: "Length" = 0
@@ -85,6 +87,8 @@ class Item:
     map: str = "world"
     hold: tuple[int, int] | None = None
     start: int | str = FIRST_DRAWN
+    controller: str | None = None
+    width: int = 0
 
 
 @dataclass(frozen=True)
@@ -331,12 +335,15 @@ ITEM_KEYS = ("x", "y", "z", "scale", "dim", "transparency")
 CANVAS_ITEM_KEYS = ("canvas", *ITEM_KEYS, "animation-speed")
 EXPLODE_ONLY_KEYS = ("caves", "curtains", "blank-screens", "map", "hold-short-rooms")
 REPLAY_ITEM_KEYS = ("replay", "mode", "menus", "scrolls", *EXPLODE_ONLY_KEYS, "start", *ITEM_KEYS)
+CONTROLLER_ITEM_KEYS = ("controller", "width", "start", *ITEM_KEYS)
+#: The kinds of item, by their key: one of these a mapping has.
+ITEM_KINDS = ("canvas", "replay", "controller")
 MAPS = ("world", "overworld", "dungeons")
 
 
 def _item(where: str, item) -> Item:
-    if not isinstance(item, dict) or ("canvas" in item) == ("replay" in item):
-        raise SceneError(f"{where}: an item is - canvas: NAME or - replay: PATH")
+    if not isinstance(item, dict) or sum(kind in item for kind in ITEM_KINDS) != 1:
+        raise SceneError(f"{where}: an item is - canvas: NAME, - replay: PATH or - controller: PATH")
     placed = dict(
         x=_length(f"{where}.x", item.get("x", 0)),
         y=_length(f"{where}.y", item.get("y", 0)),
@@ -348,6 +355,15 @@ def _item(where: str, item) -> Item:
         _keys(where, item, CANVAS_ITEM_KEYS)
         speed = _number(f"{where}.animation-speed", item.get("animation-speed", 1), positive=True)
         return Item(canvas=str(item["canvas"]), animation_speed=speed, **placed)
+    if "controller" in item:
+        _keys(where, item, CONTROLLER_ITEM_KEYS, ("width",))
+        if not (REPO / str(item["controller"])).is_file():
+            raise SceneError(f"{where}.controller: no replay {item['controller']} (paths are relative to {REPO})")
+        start = item.get("start", FIRST_DRAWN)
+        if start != FIRST_DRAWN:
+            start = _int(f"{where}.start", start, 0)
+        return Item(controller=str(item["controller"]), width=_int(f"{where}.width", item["width"], 1), start=start,
+                    **placed)
     _keys(where, item, REPLAY_ITEM_KEYS)
     path = REPO / str(item["replay"])
     if not path.is_file():
@@ -767,10 +783,20 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
                                  **skips)
         if item.start != FIRST_DRAWN:
             return opened
+        return opened.reopen(item.mode, start=first_drawn(item.replay, item.mode, opened), **skips)
+
+    def first_drawn(path: str, mode: str, opened=None) -> int:
+        """The replay frame of the first frame that draws anything, `mode` (the same for a replay item and a
+        controller item, which so stay frame for frame together)."""
+        opened = opened or trivideo.replay(REPO / path, mode)
         first = opened.first_drawn(0)
         if first is None:
-            raise SceneError(f"{spec.path}: replay {item.replay} never draws anything as {item.mode}")
-        return opened.reopen(item.mode, start=opened.replay_frame(first), **skips)
+            raise SceneError(f"{spec.path}: replay {path} never draws anything as {mode}")
+        return opened.replay_frame(first)
+
+    def controller(item: Item):
+        start = first_drawn(item.controller, "as-played") if item.start == FIRST_DRAWN else item.start
+        return trivideo.controller(REPO / item.controller, item.width, start)
 
     def canvas(name: str) -> trivideo.Canvas:
         """A canvas made once, whichever thread asks first (the others wait for it)."""
@@ -788,8 +814,12 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
         built = trivideo.Canvas.empty(f"{spec.name}/{name}", width, height)
         seen: dict[str, int] = {}
         for item in spec.canvases[name]:
-            content = canvas(item.canvas) if item.canvas is not None else replay(item)
-            base = item.canvas if item.canvas is not None else f"replay-{Path(item.replay).stem}"
+            if item.canvas is not None:
+                content, base = canvas(item.canvas), item.canvas
+            elif item.controller is not None:
+                content, base = controller(item), f"controller-{Path(item.controller).stem}"
+            else:
+                content, base = replay(item), f"replay-{Path(item.replay).stem}"
             seen[base] = seen.get(base, 0) + 1
             item_name = base if seen[base] == 1 else f"{base}-{seen[base]}"
             built.add(item_name, content, *place(item), item.z, item.scale)
@@ -811,13 +841,14 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
         return round(resolve(item.x, sizes)), round(resolve(item.y, sizes))
 
     def size(name: str) -> tuple[int, int]:
-        """A canvas's size, known before it is made: a canvas is as big as the canvases on it (a replay draws over
-        them, wherever it goes), or as its replays' area when it holds nothing else."""
+        """A canvas's size, known before it is made: a canvas is as big as the canvases and controllers on it (a
+        replay draws over them, wherever it goes), or as its replays' area when it holds nothing else."""
         if name in BUILTIN_CANVASES:
             c = canvas(name)
             return c.width, c.height
         items = spec.canvases[name]
         sized = [(i, sizes[i.canvas]) for i in items if i.canvas is not None]
+        sized += [(i, (i.width, round(i.width * trivideo.CONTROLLER_ASPECT))) for i in items if i.controller]
         if not sized:
             sized = [(i, REPLAY_SIZES[i.mode] or (sizes[i.map] if i.map != "world" else tuple(trivideo.WORLD_SIZE)))
                      for i in items]
