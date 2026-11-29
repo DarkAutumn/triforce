@@ -3,19 +3,21 @@ previous runs and say 'see this was a problem'").
 
     triforce job run --agent A --task T --subtask S --desc '...' --timeout 20m -- \\
         .venv/bin/python scripts/archive_replays.py [PATH ...] [--git-history] [--kind KIND --label LABEL]
-                                                    [--repo replays] [--backup DIR]
+                                                    [--version VERSION] [--repo replays] [--backup DIR]
 
 A job of the machine's queue (``jobs.require_job``: it reads, compresses and writes many replays); its progress is
 the replays done of those found, then the 7z archives written.
 
 Each replay (a file, or every ``*.tfreplay`` under a directory, and with ``--git-history`` every version of every
-replay ever committed) is named by what it is, from its own META:
+replay ever committed) is named by what it is, from its own META (``triforce.replay.archive_info``):
 
     <triforce version>_<route>_<kind>_<networks>_<frames>f[_<ending>][_<label>]
 
 ``kind`` is ``golden`` (a race stitched from segment winners), ``single-run`` (one unbroken run from power on or
 the start) or ``chain-<start state>`` (a segment); ``networks`` is ``single-network`` when one network plays every
-slot, else ``<n>-networks``. Golden and single runs go into the repository's ``replays/`` as plain ``.tfreplay``
+slot, else ``<n>-networks``. ``--version`` names the version instead of the META's (``triforce land``: a replay
+recorded in a worktree before its VERSION bump says the version before; Nov 29). Golden and single runs go into
+the repository's ``replays/`` as plain ``.tfreplay``
 files (checked in, uncompressed so they play as they are: the owner, Nov 23). Every replay goes into ``--backup``
 (default ``/backup/triforce/replays``, laid out in ``/backup/triforce/README.md``) by version and kind:
 
@@ -44,41 +46,10 @@ import tempfile
 from collections import defaultdict
 from pathlib import Path
 
-from triforce import _native, jobs
+from triforce import jobs
+from triforce.replay import SINGLE_FILE_KINDS, archive_info, archive_name
 
 ROOT = Path(__file__).resolve().parents[1]
-SINGLE_FILE_KINDS = ('golden', 'single-run')
-
-
-def describe(data: bytes) -> dict:
-    """What the replay is, from its META (and the frame count)."""
-    replay = _native.Replay(data)
-    meta = replay.meta
-    source = str(meta.get('source', ''))
-    golden = str(meta.get('golden', '')) == 'True'
-    # From power on, or from the route's own start state ('start'), to the end with no stop: one unbroken run.
-    whole = (('power-on' in source or "'name': 'start'" in source)
-             and str(meta.get('stop_at', 'None')) in ('None', ''))
-    if golden:
-        kind = 'golden'
-    elif whole:
-        kind = 'single-run'
-    else:
-        start = None if 'power-on' in source else re.search(r"'name': '([^']+)'", source)
-        kind = f"chain-{start.group(1) if start else 'power-on'}"
-    hashes = {m.get('hash') for m in meta.get('models') or [] if m.get('hash')}
-    networks = 'single-network' if len(hashes) == 1 else f'{len(hashes)}-networks'
-    ending = str(replay.ending or 'none')
-    return {'version': str(meta.get('triforce') or 'unknown'), 'route': str(meta.get('route') or 'unknown'),
-            'kind': kind, 'networks': networks, 'frames': int(replay.frames), 'ending': ending,
-            'code': str(meta.get('code', '')), 'stop_at': str(meta.get('stop_at', ''))}
-
-
-def name_of(info: dict, label: str | None = None) -> str:
-    """The replay's name, without an extension."""
-    tail = '' if info['kind'] in SINGLE_FILE_KINDS and info['ending'] == 'win' else f"_{info['ending']}"
-    return (f"{info['version']}_{info['route']}_{info['kind']}_{info['networks']}_{info['frames']}f{tail}"
-            + (f'_{label}' if label else ''))
 
 
 def group_of(where: str) -> str:
@@ -142,7 +113,11 @@ def main(argv=None) -> int:
                         help="name each replay by its own file name, not its META (the owner's takes)")
     parser.add_argument('--repo', default=str(ROOT / 'replays'), help="where golden and single runs are checked in")
     parser.add_argument('--backup', default='/backup/triforce/replays', help="where every replay is kept")
+    parser.add_argument('--version', default=None,
+                        help="name the replays as this version's, not their META's (a landing names its version)")
     args = parser.parse_args(argv)
+    if args.version is not None and not re.fullmatch(r'\d+(\.\d+){3}', args.version):
+        parser.error(f"--version {args.version!r}: four numbers (2.0.1.2)")
     if args.kind is not None and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', args.kind):
         parser.error(f"--kind {args.kind!r}: letters, digits, '.', '_' and '-' only")
     if args.label is not None and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', args.label):
@@ -175,11 +150,11 @@ def main(argv=None) -> int:
             kept += 1
             continue
         try:
-            info = describe(data)
+            info = archive_info(data, args.version)
         except Exception as error:  # pylint: disable=broad-exception-caught
             print(f"skip {where}: {type(error).__name__}: {error}", file=sys.stderr)
             continue
-        name = Path(where).stem if args.keep_names and not where.startswith('git:') else name_of(info, args.label)
+        name = Path(where).stem if args.keep_names and not where.startswith('git:') else archive_name(info, args.label)
         if name in names:
             name = f'{name}_{sha[:8]}'
         names.add(name)

@@ -640,9 +640,12 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   store and set current (`triforce-lead team`; since Nov 24 main has no `models/` of its own and reads the store's
   current team like every worktree), its data snapshots installed and set current (`triforce-lead data`), the start
   states as committed; a short chain run from the main checkout as the proof
-  that `play-zelda.py` there plays the new stretch; the tag `v<VERSION>`; `git push` of `main` and the tag; the
-  report. Nothing else waits on the next stretch: a stretch is never held back to be landed together with a later
-  one. Work in progress is watched from its worktree in the meantime (`cd ../triforce-<line> &&
+  that `play-zelda.py` there plays the new stretch; **the version's replays landed in the store** (`triforce land
+  replays VERSION --team TEAM --agent A --runs250 OUT`: the golden race, the official 1000-run measurement, the best
+  whole run, the 250 test into `~/triforce-shared/replays/VERSION/`; commit the golden and best run it adds to
+  `replays/`; `triforce replays VERSION` prints where each is); the tag `v<VERSION>`; `git push` of `main` and the
+  tag; the report. Nothing else waits on the next stretch: a stretch is never held back to be landed together with a
+  later one. Work in progress is watched from its worktree in the meantime (`cd ../triforce-<line> &&
   TRIFORCE_TEAM=<team spec> .venv/bin/python play-zelda.py 3x2`).
 - **Log every experiment** in `docs/experiments/roundN.md` (setup, numbers, what was promoted, what wasn't and why)
   and every idea or problem found along the way in `docs/experiments/backlog.md`.
@@ -806,18 +809,28 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   networks, finish a training run, etc. I want a new golden run dropped somewhere and the path to be part of the
   checkin [...] I use these replays to spot check behavior and my knowledge of the game, so they are super
   important for steering"). After a promotion, a landing that changes play, or a finished training run worth
-  watching: `zelda-headless.py OUT 3 --golden --power-on --clips on --act model --parallel 8 --attempts 2000`
-  (with `--models-dir` for a team that is not main's), the replays under `target/golden-<what>/`, the best into
-  `corpus/replays/` when it replaces a corpus file (update the pins in `crates/tools/tests/cli.rs`), and every new
-  path listed in the next check-in (newest first).
+  watching: `triforce job golden --agent A --task T --timeout 20m [--version VERSION] [-- --team TEAM]` (its replays
+  archived under `--version`, default the checkout's VERSION), the best into `corpus/replays/` when it replaces a
+  corpus file (update the pins in `crates/tools/tests/cli.rs`), and every new path listed in the next check-in
+  (newest first). A landed version's golden race is `triforce land replays`' (the store's
+  `replays/VERSION/best/`).
 - **Every replay is kept** (the owner, Nov 22: "I want these golden run replays of particular model versions saved
   somewhere. Possibly checked in. I want to go back to previous runs and say 'see this was a problem' [...] You are
-  welcome to use /backups [...] Keep 2tb free there"). `scripts/archive_replays.py PATH...` names each replay from
-  its META (`<version>_<route>_<kind>_<networks>_<frames>f`), checks golden and single runs into `replays/` as plain
+  welcome to use /backups [...] Keep 2tb free there"). **A landed version's replays live in the shared store**
+  (the owner, Nov 29: "Instead of ~/triforce-runs, shouldn't these replays be in the same folder structure we use for
+  the rest?"): `~/triforce-shared/replays/<version>/` holds `best/` (the golden run and the best whole run from power
+  on, each with a JSON: seed, board time, cheated items, source), `1000/` (the official 1000-run measurement: every
+  segment's chain and the whole game from power on, replays and records) and `250/` (the 250-run test's record and
+  kept replays), filed once and read-only by `triforce land replays VERSION` (it names the version: never read it
+  from a replay's META, which says the version of the code that played; `docs/data-layout.md`); `triforce replays
+  [VERSION]` prints where each is. Never a measurement kept in a folder of its own outside the store.
+  `scripts/archive_replays.py PATH... [--version VERSION]` names each replay from its META
+  (`<version>_<route>_<kind>_<networks>_<frames>f`), checks golden and single runs into `replays/` as plain
   `.tfreplay` files (committed; never compressed under `~/git`: the owner, Nov 23, "hard to watch") and keeps every
   replay in `/backup/triforce/replays/<version>/<kind>/` (one `.tfreplay.bz2` each; segments one 7z per directory;
   `--kind runs-250 --label best` for a backup-only kind; `index.jsonl`: each replay's SHA-1, META summary, path and
-  where it was found). Run it on every golden race's output. **`/backup/triforce` is an organised archive, by
+  where it was found). Run it on every golden race's output (`triforce job golden` and `triforce land` do).
+  **`/backup/triforce` is an organised archive, by
   version** (the owner, Nov 23; layout: `/backup/triforce/README.md`, contents: `INDEX.md`): run dirs once under
   `models/runs/` (`scripts/backup_models.py store`), the team each version played in `models/teams/<version>.json`
   (**at every landing:** `scripts/backup_models.py manifest VERSION <a chain of the landed team>.meta.json`, then
@@ -877,8 +890,9 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   rooms (copies under `target/`, archived to the backup with `archive_replays.py --kind runs-250`, never
   `replays/`) and commits the
   record `docs/runs250/<version>[_<team>].json` (endings by kind, triforce rates, deaths and stucks per room and step,
-  hits and hearts lost per visit, cheated items per run, median frames to each triforce). `full_runs.py analyze
-  OLD.json NEW.json` compares records (binomial standard errors) and prints the Markdown for the check-in.
+  hits and hearts lost per visit, cheated items per run, median frames to each triforce). At the landing its folder
+  goes into the store's `replays/<version>/250/` (`triforce land replays VERSION ... --runs250 OUT`). `full_runs.py
+  analyze OLD.json NEW.json` compares records (binomial standard errors) and prints the Markdown for the check-in.
 - **0x0a before the white sword:** leaving S is a `retreat` (routes.yaml `retreat: S`; neutral by default, ow-lynel
   ships `endings: {retreat: soft-failure}` for the baseline), and a chain run goes on (0x1a sends Link back N).
   Whether a model learns to use it is open.
@@ -1149,8 +1163,9 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   `play-zelda.py`, `create-video.py` and `zelda-map.py` run from the venv, which has PySide6 through the `dev` extra).
 - **Shared things live in the shared store, `~/triforce-shared/`, outside every checkout; nobody writes there by
   hand** (the owner, Nov 23; `docs/data-layout.md`): the ROM, the data sets as named read-only snapshots, every
-  network run (allocated by `triforce train`, sealed read-only when it ends), the teams, and what each job filed.
-  Look with `triforce store paths|data|runs|teams|summaries|outputs|log`. Play a team with `--team NAME` (default the
+  network run (allocated by `triforce train`, sealed read-only when it ends), the teams, what each job filed, and each
+  landed version's replays (`triforce land`). Look with `triforce store paths|data|runs|teams|summaries|outputs|log`
+  and `triforce replays [VERSION]`. Play a team with `--team NAME` (default the
   current one), an experiment with `--team NAME+zol@d3first=RUN`; train with `--load family@route` or
   `--load FAMILY/RUN` (a continuation is a new run with a parent; an interrupted one continues with
   `--resume FAMILY/RUN`); read data by name with `--data KIND=NAME`. A tool files its outputs by job; a sealed run or
@@ -1207,9 +1222,10 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
     segment, else its route steps at the learned rate; Nov 23); any other command (a script, an old version's tool)
     needs `--timeout`, its duration and its estimate. `--timeout` stops the command (SIGTERM, then SIGKILL) and the
     job ends `timeout`.
-  - `triforce job golden --agent A --task T --timeout 10m [--subtask S] [-- racer options]`: a golden race
-    (`zelda-headless.py --golden --power-on --clips on --act model --parallel 16`), at most `--timeout`, which is its
-    estimate; running out of time is a result ("no golden path in 10 minutes", exit 0); its replays are archived.
+  - `triforce job golden --agent A --task T --timeout 10m [--subtask S] [--version V] [-- racer options]`: a golden
+    race (`zelda-headless.py --golden --power-on --clips on --act model --parallel 16`), at most `--timeout`, which is
+    its estimate; running out of time is a result ("no golden path in 10 minutes", exit 0); its replays are archived
+    (as version `--version`'s, default the checkout's VERSION).
   - `triforce job build --agent A --task T` (`maturin develop --release`, then the module's stamp) and `triforce job
     test python|rust|asm|all --agent A --task T [--build]` (`--build`: build, then test, as one entry): the tools
     queue, two at once on the machine, first come first served, never behind a training; nice 10 and

@@ -4,7 +4,7 @@ the exit code is the command's (the wrapper's own lines go to stderr, ``triforce
 (SIGTERM, SIGINT, SIGHUP) stops the job: forwarded to the command's process group, which never outlives the wrapper.
 
     triforce job run --agent A --task T --subtask S --desc "one sentence" [--express] [--timeout 40m] -- COMMAND...
-    triforce job golden --agent A --task T --timeout 10m [--subtask S] [--desc ...] [-- racer options]
+    triforce job golden --agent A --task T --timeout 10m [--subtask S] [--desc ...] [--version V] [-- racer options]
     triforce job build --agent A --task T [--timeout D] [-- maturin options]
     triforce job test SUITE... --agent A --task T [--build] [--timeout D] [-- one suite's options]
                                                   (SUITE: python, asm, check, rust; all = the four)
@@ -604,6 +604,9 @@ def build_parser() -> argparse.ArgumentParser:
                              "express's 10m, it may take that queue)")
     golden.add_argument('--out', default=None, help="the replays' folder (default runs/golden/<yymmdd-hhmmss>)")
     golden.add_argument('--count', type=int, default=1, help="golden paths raced, each from its own seeds")
+    golden.add_argument('--version', default=None,
+                        help="the version the race lands (its replays archived under it; default the checkout's "
+                             "VERSION: a replay's META says the version of the code that played)")
     builder = sub.add_parser('build', help="maturin develop --release in this checkout (tools lane), then its stamp")
     _common(builder, subtask=False, desc=False)
     builder.add_argument('--timeout', type=parse_duration, default=None)
@@ -998,7 +1001,7 @@ def cmd_golden(args, extra: list[str]) -> int:
     models = next((extra[i + 1] for i, token in enumerate(extra[:-1]) if token == '--models-dir'),
                   next((token.split('=', 1)[1] for token in extra if token.startswith('--models-dir=')), None))
     try:
-        version = (root / 'VERSION').read_text(encoding='utf-8').strip()
+        version = args.version or (root / 'VERSION').read_text(encoding='utf-8').strip()
     except OSError:
         version = 'unknown'
     subtask = args.subtask or (Path(models).name if models else version)
@@ -1016,7 +1019,8 @@ def cmd_golden(args, extra: list[str]) -> int:
 
     def archive():
         if out.is_dir() and any(out.glob('*.tfreplay')):
-            subprocess.run([python, str(root / 'scripts' / 'archive_replays.py'), str(out)], cwd=root, check=False)
+            subprocess.run([python, str(root / 'scripts' / 'archive_replays.py'), str(out),
+                            *(['--version', args.version] if args.version else [])], cwd=root, check=False)
     return run_job(fields, [Step('golden', command, root)], args.timeout,
                    on_timeout=lambda: f"no golden path in {minutes:g} minutes", after=archive)
 

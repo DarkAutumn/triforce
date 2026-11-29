@@ -23,6 +23,8 @@ and the store keeps them in `layout.json` for tools that are not Python.
   teams/<name>.json    immutable teams; teams/current names the team of record
   jobs/<job>-<label>/  what a job filed: chains/, evaluate/<family>/<run>/, selection/, batches/, harvested/,
                        replays, golden races, runs250/, statistics
+  replays/<version>/   each landed version's replays, read-only, each part filed once (`triforce land`; below):
+                       best/, 1000/, 250/
   legacy/import-<date>/ what the import of an old models folder found no home for, with LIST.txt
 ```
 
@@ -95,6 +97,43 @@ triforce store query deaths-by-room-over-time --param level=3 --param room=0x5b
 triforce store query bombs-by-family
 triforce store query "SELECT store_team, SUM(rate_successes), SUM(rate_n) FROM evaluations GROUP BY 1"
 ```
+
+## A landed version's replays (`triforce land`, `triforce replays`)
+
+The owner, Nov 29: "Instead of ~/triforce-runs, shouldn't these replays be in the same folder structure we use for
+the rest? [...] put the best runs there and the golden." Every landed version's replays to watch and measure live in
+the store (`paths.version_replays`), indexed in `store.db` (table `replays`: version, part, files, bytes, content
+hash, source, job, and what the lookup prints):
+
+```
+~/triforce-shared/replays/<version>/
+  best/   the golden run and the best whole run: <name>.tfreplay (the name it has in git's replays/,
+          <version>_<route>_<kind>_<networks>_<frames>f) and <name>.json beside it (seed or the golden's segment
+          seeds, board time, cheated items, the version its META says, source); folders worth watching beside them
+          (2.0.1.0's zero-cheat-sub37/)
+  1000/   the official 1000-run measurement: <segment>/ every run's replay, chains/<segment>.jsonl and its
+          .meta.json and .stats.json, notes/ (the comparisons written beside it)
+  250/    the 250-run test: runs250.json (its record, as committed in docs/runs250/), kept/ (best, worst, stuck),
+          runs.jsonl and its meta, timing.json, route.json
+```
+
+- **The version is the landing's argument**, never a replay's META: 2.0.1.0's golden and best run say 2.0.0.16
+  (recorded in a worktree before its VERSION bump); the META-named archive kept its golden under 2.0.0.16.
+- **The best whole run** (the owner, Nov 22: "fewest cheated items, completed in the fewest frames"): among the
+  measurement's whole games that won, fewest cheated bombs, keys and rupees together, then fewest frames (a chain
+  record's `frames` is the board's time), then the lowest seed; from power on when the measurement has a whole game
+  from power on, else its whole route from the start state (2.0.1.1's).
+- **The measurement**: each segment of the route's table from its start state to the next checkpoint (the step out
+  of the next triforce; `post-d8` and `d9` to the end) and the whole game from power on (`route-po`), 1000 runs each,
+  `--act model --clips on`.
+- `triforce land replays VERSION --team TEAM --agent A [--runs250 DIR] [--also DIR...]` queues what is missing (the
+  golden race with `triforce job golden --version`, the 19 chains), waits, then queues `triforce land file` (the
+  copy and hashes as a job): `1000/`, `best/`, `250/` filed (each file's SHA-1 checked against its source), the
+  golden and best run written into the checkout's `replays/` and `git add`ed (commit them), and archived to
+  `/backup/triforce/replays/<version>/` (`archive_replays.py --version`). `--golden PATH --measurement DIR...`
+  adopts pieces played already. Run again on a filed version it files nothing and verifies (`triforce land verify
+  VERSION` re-hashes every part). `triforce replays [VERSION]` prints the paths of the golden, the best run (board
+  time, cheated items), the 1000-run folder and the 250 folder; with no version, every landed version.
 
 ## A checkout
 
