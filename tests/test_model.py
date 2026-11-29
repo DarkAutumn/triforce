@@ -59,22 +59,24 @@ def test_masked_actions_are_never_sampled():
 def test_no_direction_kind_ignores_direction_head():
     rng = np.random.default_rng(3)
     model = _model()
-    obs = synthetic.random_observation(rng)
-    wait = torch.as_tensor(Action.parse('WAIT 8').to_indices()).unsqueeze(0)
+    mask = synthetic.standard_mask()
+    mask.allow(ActionKind.RECORDER)
+    obs = synthetic.random_observation(rng, mask)
+    recorder = torch.as_tensor(Action.parse('RECORDER').to_indices()).unsqueeze(0)
     move = torch.as_tensor(Action.parse('MOVE N 8').to_indices()).unsqueeze(0)
     sword = torch.as_tensor(Action.parse('SWORD E').to_indices()).unsqueeze(0)
     with torch.no_grad():
-        before = {name: model.evaluate(obs, actions=a) for name, a in (('wait', wait), ('move', move))}
+        before = {name: model.evaluate(obs, actions=a) for name, a in (('recorder', recorder), ('move', move))}
         model.direction_head.weight.normal_(0, 5.0)
         model.direction_head.bias.normal_(0, 5.0)
-        after_dir = {name: model.evaluate(obs, actions=a) for name, a in (('wait', wait), ('move', move),
+        after_dir = {name: model.evaluate(obs, actions=a) for name, a in (('recorder', recorder), ('move', move),
                                                                           ('sword', sword))}
         model.duration_head.weight.normal_(0, 5.0)
         model.duration_head.bias.normal_(0, 5.0)
         after_dur = {name: model.evaluate(obs, actions=a) for name, a in (('move', move), ('sword', sword))}
 
-    assert torch.allclose(before['wait'].log_prob, after_dir['wait'].log_prob)
-    assert torch.allclose(before['wait'].entropy, after_dir['wait'].entropy)
+    assert torch.allclose(before['recorder'].log_prob, after_dir['recorder'].log_prob)
+    assert torch.allclose(before['recorder'].entropy, after_dir['recorder'].entropy)
     assert not torch.allclose(before['move'].log_prob, after_dir['move'].log_prob)
     # SWORD has no duration: duration-head changes can't touch it, but they do change MOVE.
     assert torch.allclose(after_dir['sword'].log_prob, after_dur['sword'].log_prob)
@@ -89,13 +91,13 @@ def test_entropy_and_log_prob_count_only_applicable_heads():
     mask = ActionMask()
     for direction in CARDINALS:
         mask.allow(ActionKind.MOVE, direction)
-    mask.allow(ActionKind.WAIT)
+    mask.allow(ActionKind.WAIT, CARDINALS[0])
     mask.allow(ActionKind.SWORD, CARDINALS[0])
     mask.allow(ActionKind.SWORD, CARDINALS[1])
     obs = synthetic.random_observation(rng, mask)
 
     expected = {'MOVE N 8': math.log(3) + math.log(4) + math.log(4),
-                'WAIT 32': math.log(3) + math.log(4),
+                'WAIT N 16': math.log(3) + math.log(4),
                 'SWORD S': math.log(3) + math.log(2)}
     with torch.no_grad():
         for text, value in expected.items():

@@ -30,20 +30,36 @@ DEFAULT_COEFF = 0.2         # the cloning weight when neither the command line n
 
 _DIRECTIONS = list(_native.DIRECTIONS)
 _DURATIONS = [int(d) for d in _native.DURATIONS]
+_WAIT_DURATIONS = [int(d) for d in _native.WAIT_DURATIONS]
 _KINDS = list(_native.ACTION_KINDS)
 
 
-def action_indices(text: str) -> tuple[int, int, int]:
-    """``'MOVE W 4'`` / ``'SWORD N'`` / ``'WAIT 8'`` as (kind, direction, duration) indices; a part the kind
-    doesn't take is 0 (what the policy's masked heads score)."""
+def action_indices(text: str, facing: Optional[str] = None) -> tuple[int, int, int]:
+    """``'MOVE W 4'`` / ``'SWORD N'`` / ``'WAIT E 8'`` as (kind, direction, duration) indices; a part the kind
+    doesn't take is 0 (what the policy's masked heads score). A plain ``'WAIT 8'`` is the WAIT toward Link's
+    ``facing`` (``'N'``, ...; :func:`facing_of`): schema 4 trains WAIT's direction, which the text alone doesn't
+    know (ValueError without one)."""
     kind, *rest = text.split()
+    if kind == 'WAIT' and not any(part in _DIRECTIONS for part in rest):
+        if facing is None:
+            raise ValueError(f"{text!r}: a plain WAIT needs Link's facing")
+        rest = [facing, *rest]
+    lengths = _WAIT_DURATIONS if kind == 'WAIT' else _DURATIONS
     direction = duration = 0
     for part in rest:
         if part in _DIRECTIONS:
             direction = _DIRECTIONS.index(part)
         else:
-            duration = _DURATIONS.index(int(part))
+            duration = lengths.index(int(part))
     return _KINDS.index(kind), direction, duration
+
+
+_FACING_COLUMNS = [list(_native.LINK_FEATURES).index(f'facing_{d}') for d in 'NSWE']
+
+
+def facing_of(obs: dict) -> str:
+    """The way Link faces in an observation (its ``link`` facing one-hot): a plain WAIT's direction."""
+    return 'NSWE'[int(np.argmax(np.asarray(obs['link'])[..., _FACING_COLUMNS]))]
 
 
 def legal(mask, indices: tuple[int, int, int]) -> bool:
@@ -116,7 +132,7 @@ class DemoRecorder:
         legal under it (ValueError).  ``repeat`` writes the row that many times: a rare decision (a swing among
         hundreds of steps) weighs that much more in the cloning loss.  ``any_duration`` clones the row's kind and
         direction only (:data:`ANY_DURATION`)."""
-        indices = action_indices(action)
+        indices = action_indices(action, facing_of(obs))
         if not legal(obs[MASK_KEY], indices):
             raise ValueError(f"{action} is masked")
         if any_duration:

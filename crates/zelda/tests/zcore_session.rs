@@ -159,9 +159,9 @@ fn boulders_are_hazards_and_waiting_hits_nothing() {
     let mut s = Session::new(nes, Arc::new(GameMap::builtin()));
     let opts = LoadOptions { randomize_rng: true, fresh_room: true, controllable: true, ..LoadOptions::default() };
     s.load(&common::load_named_state("0_18e_0"), &opts, &mut ChaCha8Rng::seed_from_u64(0)).unwrap();
-    let wait = Action::parse("WAIT 32").unwrap();
+    let wait = Action::parse("WAIT 16").unwrap();
     let mut boulders = 0;
-    for step in 0..300 {
+    for step in 0..600 {
         // Keep Link alive: hearts = containers.
         let hc = s.nes_mut().peek(0x66F);
         s.nes_mut().poke(0x66F, (hc & 0xF0) | (hc >> 4));

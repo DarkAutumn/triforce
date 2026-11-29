@@ -152,8 +152,8 @@ fn executor_timing(s: &mut S) {
     load(s, "1_44w_0", &[]);
     act(s, "MOVE E 16");
     let mut reasons = BTreeSet::new();
-    for _ in 0..40 {
-        let c = act(s, "WAIT 32");
+    for _ in 0..80 {
+        let c = act(s, "WAIT 16");
         reasons.insert(c.interrupt.map(|i| i.name()));
         if c.state.game_over() {
             break;
@@ -188,7 +188,7 @@ fn look_ahead(s: &mut S) {
                 .act(Action::new(ActionKind::Beams, d, 0).unwrap())
                 .unwrap();
             credited += c.damage_dealt();
-            let follow = act(s, "WAIT 32");
+            let follow = act(s, "WAIT 16");
             assert!(
                 follow.enemies_hit.is_empty() || credited == 0,
                 "beam damage counted twice"

@@ -379,9 +379,9 @@ class Line:
 
 
 def mask_ok(obs):
-    from triforce.demos import action_indices, legal
-    mask = obs['action_mask']
-    return lambda text: legal(mask, action_indices(text))
+    from triforce.demos import action_indices, facing_of, legal
+    mask, facing = obs['action_mask'], facing_of(obs)
+    return lambda text: legal(mask, action_indices(text, facing))
 
 
 def make_env(bombs: int, states_dir=None):

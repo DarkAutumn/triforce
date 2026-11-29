@@ -116,7 +116,7 @@ def test_every_replay_keeps_its_decisions_and_the_optional_streams_rewards_and_k
         assert [state['kind'] for state in states] == ['start'] + ['keyframe'] * len(keyframes) + ['end']
         assert keyframes and all(b['frame'] - a['frame'] >= 60 for a, b in zip(keyframes, keyframes[1:]))
         # Seeking past a keyframe starts from it; the machine is the one stepping there from the start reaches.
-        target = keyframes[-1]['frame'] + 7
+        target = min(keyframes[-1]['frame'] + 7, recording.frames)
         seeked, stepped = _native.ReplayPlayer(recording.data), _native.ReplayPlayer(recording.data)
         seeked.seek(target)
         assert stepped.step(target) == target and seeked.frame == stepped.frame == target

@@ -232,8 +232,8 @@ fn the_route_step_through_4_21_by_the_ladder_clip() {
     assert!(env.session().mask().is_allowed(&bomb_n), "{}", env.session().mask());
     frames += act(&mut env, "BOMB N").info.frames;
     // The wall opens at the end of the blast (about 80 frames after the press).
-    for _ in 0..3 {
-        frames += act(&mut env, "WAIT 32").info.frames;
+    for _ in 0..6 {
+        frames += act(&mut env, "WAIT 16").info.frames;
     }
     let mut r = act(&mut env, "MOVE N 16");
     frames += r.info.frames;
@@ -268,8 +268,9 @@ fn menu_frames_and_clip_counters_reach_the_terminal_info() {
     let (mut frames, mut menu) = (0u64, 0u64);
     let mut bomb_menu = 0;
     let mut last = None;
-    for text in ["MOVE N 4", "MOVE N 32", "MOVE N 32", "CLIP N", "MOVE S 8", "BOMB N", "WAIT 32", "WAIT 32", "WAIT 32"]
+    for text in ["MOVE N 4", "MOVE N 32", "MOVE N 32", "CLIP N", "MOVE S 8", "BOMB N"]
         .into_iter()
+        .chain(std::iter::repeat_n("WAIT 16", 6))
         .chain(std::iter::repeat_n("MOVE N 16", 4))
     {
         let r = act(&mut env, text);

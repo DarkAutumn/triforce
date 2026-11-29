@@ -22,7 +22,8 @@ assert [int(kind) for kind in KINDS] == list(range(len(KINDS))) and set(KINDS) =
     "ActionKind != the native action kinds (names, order and count)"
 DIRECTIONS = tuple(Direction[name] for name in _native.DIRECTIONS)
 CARDINALS = tuple(d for d in DIRECTIONS if d in (Direction.N, Direction.S, Direction.W, Direction.E))
-DURATIONS = tuple(int(d) for d in _native.DURATIONS)
+DURATIONS = tuple(int(d) for d in _native.DURATIONS)                # MOVE's lengths
+WAIT_DURATIONS = tuple(int(d) for d in _native.WAIT_DURATIONS)      # WAIT's (schema 4: 0 is the turning frame alone)
 
 NUM_KINDS = len(KINDS)
 NUM_DIRECTIONS = len(DIRECTIONS)
@@ -30,6 +31,18 @@ NUM_DURATIONS = len(DURATIONS)
 
 DIRECTION_INDEX = {d: i for i, d in enumerate(DIRECTIONS)}
 DURATION_INDEX = {d: i for i, d in enumerate(DURATIONS)}
+WAIT_DURATION_INDEX = {d: i for i, d in enumerate(WAIT_DURATIONS)}
+
+
+def durations(kind: ActionKind) -> tuple:
+    """The lengths kind's duration head indexes: WAIT's or MOVE's."""
+    return WAIT_DURATIONS if kind == ActionKind.WAIT else DURATIONS
+
+
+def duration_index(kind: ActionKind) -> dict:
+    """Length -> duration head index for kind."""
+    return WAIT_DURATION_INDEX if kind == ActionKind.WAIT else DURATION_INDEX
+
 
 # Which heads apply to each kind.
 TIMED_KINDS = frozenset(ActionKind[name] for name in _native.TIMED_KINDS)
@@ -45,37 +58,39 @@ JOINT_SIZE = NUM_KINDS * NUM_DIRECTIONS * NUM_DURATIONS
 
 @dataclass(frozen=True)
 class Action:
-    """A timed option chosen by the agent."""
+    """A timed option chosen by the agent. A WAIT without a direction is a plain WAIT (the way Link faces; the
+    native session plays it as the WAIT toward his facing)."""
     kind: ActionKind
     direction: Direction = Direction.NONE
     duration: int = 0
 
     def __post_init__(self):
-        if self.kind in DIRECTIONAL_KINDS:
+        if self.kind in DIRECTIONAL_KINDS and not (self.kind == ActionKind.WAIT and self.direction == Direction.NONE):
             assert self.direction in DIRECTION_INDEX, f"{self.kind.name} requires a direction"
             assert self.kind in DIAGONAL_KINDS or self.direction in CARDINALS, \
                 f"{self.kind.name} does not support diagonal {self.direction.name}"
         if self.kind in TIMED_KINDS:
-            assert self.duration in DURATION_INDEX, f"{self.kind.name} requires a duration in {DURATIONS}"
+            assert self.duration in duration_index(self.kind), \
+                f"{self.kind.name} requires a duration in {durations(self.kind)}"
 
     @staticmethod
     def from_indices(kind: int, direction: int, duration: int) -> 'Action':
         """Builds an action from head outputs, ignoring heads that don't apply to the kind."""
         kind = ActionKind(int(kind))
         dir_value = DIRECTIONS[int(direction)] if kind in DIRECTIONAL_KINDS else Direction.NONE
-        dur_value = DURATIONS[int(duration)] if kind in TIMED_KINDS else 0
+        dur_value = durations(kind)[int(duration)] if kind in TIMED_KINDS else 0
         return Action(kind, dir_value, dur_value)
 
     def to_indices(self) -> np.ndarray:
-        """(kind, direction, duration) head indices; non-applicable heads are 0."""
+        """(kind, direction, duration) head indices; non-applicable heads are 0 (a plain WAIT's direction too)."""
         return np.array([int(self.kind),
                          DIRECTION_INDEX.get(self.direction, 0) if self.kind in DIRECTIONAL_KINDS else 0,
-                         DURATION_INDEX.get(self.duration, 0) if self.kind in TIMED_KINDS else 0],
+                         duration_index(self.kind).get(self.duration, 0) if self.kind in TIMED_KINDS else 0],
                         dtype=np.int64)
 
     def __str__(self):
         parts = [self.kind.name]
-        if self.kind in DIRECTIONAL_KINDS:
+        if self.kind in DIRECTIONAL_KINDS and self.direction != Direction.NONE:
             parts.append(self.direction.name)
         if self.kind in TIMED_KINDS:
             parts.append(str(self.duration))
@@ -83,12 +98,13 @@ class Action:
 
     @staticmethod
     def parse(text: str) -> 'Action':
-        """Parses 'MOVE N 16', 'sword e', 'wait 8', 'boomerang nw'."""
+        """Parses 'MOVE N 16', 'sword e', 'wait 8', 'wait w 0', 'boomerang nw'."""
         parts = text.upper().split()
         kind = ActionKind[parts[0]]
         rest = parts[1:]
         direction, duration = Direction.NONE, 0
-        if kind in DIRECTIONAL_KINDS:
+        plain_wait = kind == ActionKind.WAIT and (not rest or rest[0] not in Direction.__members__)
+        if kind in DIRECTIONAL_KINDS and not plain_wait:
             direction = Direction[rest.pop(0)]
         if kind in TIMED_KINDS:
             duration = int(rest.pop(0)) if rest else 16
@@ -113,12 +129,14 @@ class ActionMask:
             self.duration[kind, :] = True
 
     def is_allowed(self, action: Action) -> bool:
-        """Whether a concrete action is legal under this mask."""
+        """Whether a concrete action is legal under this mask (a plain WAIT wherever WAIT is)."""
         if not self.kind[action.kind]:
             return False
-        if action.kind in DIRECTIONAL_KINDS and not self.direction[action.kind, DIRECTION_INDEX[action.direction]]:
+        plain_wait = action.kind == ActionKind.WAIT and action.direction == Direction.NONE
+        if action.kind in DIRECTIONAL_KINDS and not plain_wait \
+                and not self.direction[action.kind, DIRECTION_INDEX[action.direction]]:
             return False
-        if action.kind in TIMED_KINDS and not self.duration[action.kind, DURATION_INDEX[action.duration]]:
+        if action.kind in TIMED_KINDS and not self.duration[action.kind, duration_index(action.kind)[action.duration]]:
             return False
         return True
 

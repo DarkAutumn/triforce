@@ -5,8 +5,10 @@ use crate::game::GameView;
 use std::fmt;
 
 /// 2: the CLIP kind (round 21, the grid-point skip macro). 3: RECORDER, FOOD and CANDLE (round 24; kinds 8-10, the
-/// existing indices kept, so a schema 2 checkpoint is widened by `triforce convert-model`, not retrained).
-pub const ACTION_SCHEMA_VERSION: u32 = 3;
+/// existing indices kept, so a schema 2 checkpoint is widened by `triforce convert-model`, not retrained). 4: WAIT
+/// takes a direction (pressed one frame: Link turns to face it) and its lengths are 0, 4, 8 and 16 (2.0.2.0; a
+/// schema 3 network's WAIT heads mean something else, so it is refused, not converted).
+pub const ACTION_SCHEMA_VERSION: u32 = 4;
 
 pub const DIRECTIONS: [Direction; 8] = [
     Direction::N,
@@ -19,7 +21,10 @@ pub const DIRECTIONS: [Direction; 8] = [
     Direction::SE,
 ];
 pub const CARDINALS: [Direction; 4] = [Direction::N, Direction::S, Direction::W, Direction::E];
+/// MOVE's lengths (frames walked).
 pub const DURATIONS: [u8; 4] = [4, 8, 16, 32];
+/// WAIT's lengths (frames of no buttons after its turning frame; 0: the turn alone, "look this way").
+pub const WAIT_DURATIONS: [u8; 4] = [0, 4, 8, 16];
 
 pub const NUM_KINDS: usize = 11;
 pub const NUM_DIRECTIONS: usize = 8;
@@ -31,8 +36,13 @@ pub fn direction_index(d: Direction) -> Option<usize> {
     DIRECTIONS.iter().position(|&x| x == d)
 }
 
-pub fn duration_index(d: u8) -> Option<usize> {
-    DURATIONS.iter().position(|&x| x == d)
+/// The lengths a timed kind's duration head indexes: WAIT's ([`WAIT_DURATIONS`]) or MOVE's ([`DURATIONS`]).
+pub const fn durations(kind: ActionKind) -> [u8; NUM_DURATIONS] {
+    if matches!(kind, ActionKind::Wait) { WAIT_DURATIONS } else { DURATIONS }
+}
+
+pub fn duration_index(kind: ActionKind, d: u8) -> Option<usize> {
+    durations(kind).iter().position(|&x| x == d)
 }
 
 /// MOVE and WAIT have durations.
@@ -40,9 +50,9 @@ pub const fn is_timed(kind: ActionKind) -> bool {
     matches!(kind, ActionKind::Move | ActionKind::Wait)
 }
 
-/// Every kind except WAIT and RECORDER has a direction.
+/// Every kind except RECORDER has a direction (WAIT's since schema 4: the way Link turns to face).
 pub const fn is_directional(kind: ActionKind) -> bool {
-    !matches!(kind, ActionKind::Wait | ActionKind::Recorder)
+    !matches!(kind, ActionKind::Recorder)
 }
 
 /// Only the boomerang flies diagonally.
@@ -70,14 +80,15 @@ pub struct Action {
 }
 
 impl Action {
-    /// Validated constructor (directional kinds need a direction, cardinal unless diagonal-capable; timed kinds a
-    /// duration of 4, 8, 16 or 32).
+    /// Validated constructor (directional kinds need a direction, cardinal unless diagonal-capable, WAIT's may be
+    /// none: a plain WAIT, the way Link faces, [`Action::resolved`]; timed kinds a duration of their kind's
+    /// [`durations`]).
     pub fn new(
         kind: ActionKind,
         direction: Direction,
         duration: u8,
     ) -> Result<Action, ActionError> {
-        if is_directional(kind) {
+        if is_directional(kind) && !(kind == ActionKind::Wait && direction == Direction::None) {
             if direction_index(direction).is_none() {
                 return Err(ActionError(format!("{} requires a direction", kind.name())));
             }
@@ -89,10 +100,11 @@ impl Action {
                 )));
             }
         }
-        if is_timed(kind) && duration_index(duration).is_none() {
+        if is_timed(kind) && duration_index(kind, duration).is_none() {
             return Err(ActionError(format!(
-                "{} requires a duration in {DURATIONS:?}",
-                kind.name()
+                "{} requires a duration in {:?}",
+                kind.name(),
+                durations(kind)
             )));
         }
         Ok(Action {
@@ -100,6 +112,16 @@ impl Action {
             direction,
             duration,
         })
+    }
+
+    /// A plain WAIT (no direction) as the WAIT toward Link's facing in `state` (what it plays); any other action as
+    /// it is. The session plays and reports the resolved action, so a recorded WAIT always carries its direction.
+    pub fn resolved(self, state: &GameView) -> Action {
+        if self.kind == ActionKind::Wait && self.direction == Direction::None {
+            Action { direction: facing(state), ..self }
+        } else {
+            self
+        }
     }
 
     /// From head outputs, ignoring heads that don't apply.  Errors for out-of-range indices and for
@@ -119,7 +141,7 @@ impl Action {
             Direction::None
         };
         let u = if is_timed(kind) {
-            *DURATIONS
+            *durations(kind)
                 .get(duration)
                 .ok_or_else(|| ActionError(format!("no duration {duration}")))?
         } else {
@@ -128,7 +150,8 @@ impl Action {
         Action::new(kind, d, u)
     }
 
-    /// (kind, direction, duration) head indices; non-applicable heads are 0.
+    /// (kind, direction, duration) head indices; non-applicable heads are 0 (a plain WAIT's direction too: resolve
+    /// it first, [`Action::resolved`]).
     pub fn to_indices(&self) -> [usize; 3] {
         [
             self.kind.index(),
@@ -138,17 +161,18 @@ impl Action {
                 0
             },
             if is_timed(self.kind) {
-                duration_index(self.duration).unwrap_or(0)
+                duration_index(self.kind, self.duration).unwrap_or(0)
             } else {
                 0
             },
         ]
     }
 
-    /// Parses 'MOVE N 16', 'sword e', 'wait 8', 'boomerang nw' (timed kinds default to 16).
+    /// Parses 'MOVE N 16', 'sword e', 'wait 8', 'wait w 0', 'boomerang nw' (timed kinds default to 16; a WAIT
+    /// without a direction is a plain WAIT, Link's facing).
     pub fn parse(text: &str) -> Result<Action, ActionError> {
         let upper = text.to_uppercase();
-        let mut parts = upper.split_whitespace();
+        let mut parts = upper.split_whitespace().peekable();
         let kind_name = parts
             .next()
             .ok_or_else(|| ActionError("empty action".into()))?;
@@ -156,7 +180,8 @@ impl Action {
             .ok_or_else(|| ActionError(format!("unknown kind {kind_name}")))?;
         let mut direction = Direction::None;
         let mut duration = 0;
-        if is_directional(kind) {
+        let plain_wait = kind == ActionKind::Wait && parts.peek().is_none_or(|p| Direction::from_name(p).is_none());
+        if is_directional(kind) && !plain_wait {
             let d = parts
                 .next()
                 .ok_or_else(|| ActionError(format!("{} requires a direction", kind.name())))?;
@@ -184,7 +209,7 @@ impl Action {
 impl fmt::Display for Action {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.kind.name())?;
-        if is_directional(self.kind) {
+        if is_directional(self.kind) && self.direction != Direction::None {
             write!(f, " {}", self.direction.name())?;
         }
         if is_timed(self.kind) {
@@ -220,7 +245,7 @@ impl ActionMask {
         let k = kind.index();
         self.kind[k] = true;
         self.direction[k][direction_index(direction).expect("mask direction")] = true;
-        self.duration[k][duration_index(duration).expect("mask duration")] = true;
+        self.duration[k][duration_index(kind, duration).expect("mask duration")] = true;
     }
 
     pub fn disallow_kind(&mut self, kind: ActionKind) {
@@ -241,18 +266,21 @@ impl ActionMask {
         }
     }
 
+    /// Whether the mask allows `action`; a plain WAIT (no direction, Link's facing) wherever WAIT is.
     pub fn is_allowed(&self, action: &Action) -> bool {
         let k = action.kind.index();
         if !self.kind[k] {
             return false;
         }
+        let plain_wait = action.kind == ActionKind::Wait && action.direction == Direction::None;
         if is_directional(action.kind)
+            && !plain_wait
             && !direction_index(action.direction).is_some_and(|i| self.direction[k][i])
         {
             return false;
         }
         if is_timed(action.kind)
-            && !duration_index(action.duration).is_some_and(|i| self.duration[k][i])
+            && !duration_index(action.kind, action.duration).is_some_and(|i| self.duration[k][i])
         {
             return false;
         }
@@ -323,7 +351,8 @@ impl fmt::Display for ActionMask {
 /// ([`GameView::is_secret_armos_direction`]) and into the secret gravestone from below (round 27,
 /// [`GameView::is_secret_push_direction`]); no MOVE at all while a Like-Like holds Link ([`GameView::link_held`]).
 /// While Link's shove (knockback) runs, one MOVE alone besides the attacks: the shove's way, ended by the shove
-/// ([`shove_duration`], `Executor::run_shove`), and no WAIT.
+/// ([`shove_duration`], `Executor::run_shove`), and no WAIT. Otherwise WAIT toward Link's facing always, and toward
+/// another direction where [`wait_turns`].
 /// A family's `items:` switches mask them further (`env::config::ItemsConfig`), and a route narrows ARROW and MOVE
 /// (`crate::Session::set_arrow_facings`, `crate::Session::set_vetoed_doorways`).
 pub fn compute_action_mask(state: &GameView) -> ActionMask {
@@ -350,9 +379,14 @@ pub fn compute_action_mask(state: &GameView) -> ActionMask {
             mask.allow(ActionKind::Move, Some(d));
         }
     }
-    match shove {
-        Some(m) => mask.allow_duration(ActionKind::Move, m.direction, m.duration),
-        None => mask.allow(ActionKind::Wait, None),
+    if let Some(m) = shove {
+        mask.allow_duration(ActionKind::Move, m.direction, m.duration);
+    } else {
+        for d in CARDINALS {
+            if wait_turns(state, d, held) {
+                mask.allow(ActionKind::Wait, Some(d));
+            }
+        }
     }
 
     let has_enemies = state.has_active_enemies();
@@ -433,6 +467,25 @@ pub fn shove_move(state: &GameView) -> Option<Action> {
     Some(Action { kind: ActionKind::Move, direction, duration: shove_duration(pixels) })
 }
 
+/// WAIT `d` is offered (schema 4): toward Link's facing always (a plain WAIT: nothing pressed); toward another way
+/// where its one frame of `d` is a turn the game takes ([`crate::attack::step`]: not dropped by asm:Link_FilterInput,
+/// not while a Like-Like holds him, `held`) and that neither leaves the room, enters a doorway nor opens a door, and
+/// that wakes no Armos and releases no Ghini ([`GameView::presses_statue`]): a WAIT that took Link out of the room
+/// would teach that a WAIT moves him.
+pub fn wait_turns(state: &GameView, d: Direction, held: bool) -> bool {
+    if d == facing(state) {
+        return true;
+    }
+    !held
+        && crate::attack::step(state, &crate::attack::Link::read(&state.ram()[..0x800]), d).is_ok()
+        && !state.presses_statue(d)
+}
+
+/// The way Link faces, as the WAIT that turns him nowhere (a plain WAIT); N where `ObjDir` holds no one direction.
+pub fn facing(state: &GameView) -> Direction {
+    if state.link.direction.is_cardinal() { state.link.direction } else { Direction::N }
+}
+
 /// The game would play the recorder now, and the buttons can from here (the game's rules only: where the route wants
 /// it is [`recorder_wanted`]'s, or the route's).
 pub fn recorder_playable(state: &GameView) -> bool {
@@ -485,7 +538,8 @@ mod tests {
     fn action_indices_round_trip() {
         for text in [
             "MOVE N 16",
-            "WAIT 8",
+            "WAIT W 8",
+            "WAIT S 0",
             "SWORD E",
             "BOOMERANG NW",
             "ARROW S",
@@ -507,8 +561,8 @@ mod tests {
     #[test]
     fn from_indices_ignores_heads_that_do_not_apply() {
         assert_eq!(
-            Action::from_indices(1, 5, 2).unwrap(),
-            Action::parse("WAIT 16").unwrap()
+            Action::from_indices(1, 2, 2).unwrap(),
+            Action::parse("WAIT W 8").unwrap()
         );
         assert_eq!(
             Action::from_indices(2, 3, 3).unwrap(),
@@ -520,8 +574,8 @@ mod tests {
     #[test]
     fn invalid_actions_are_rejected() {
         for text in [
-            "SWORD NW", "MOVE NE 8", "MOVE N 5", "WAIT 3", "BOMB", "CLIP", "CLIP SE", "CLIP W 8", "RECORDER N",
-            "FOOD", "FOOD NE", "CANDLE", "CANDLE SW", "CANDLE E 8",
+            "SWORD NW", "MOVE NE 8", "MOVE N 5", "MOVE N 0", "WAIT 3", "WAIT 32", "WAIT NE 4", "BOMB", "CLIP",
+            "CLIP SE", "CLIP W 8", "RECORDER N", "FOOD", "FOOD NE", "CANDLE", "CANDLE SW", "CANDLE E 8",
         ] {
             assert!(Action::parse(text).is_err(), "{text}");
         }
@@ -531,7 +585,7 @@ mod tests {
     fn mask_flat_round_trip() {
         let mut mask = ActionMask::default();
         mask.allow(ActionKind::Move, Some(Direction::N));
-        mask.allow(ActionKind::Wait, None);
+        mask.allow(ActionKind::Wait, Some(Direction::E));
         mask.allow(ActionKind::Boomerang, Some(Direction::SE));
         mask.allow(ActionKind::Recorder, None);
         let flat = mask.to_flat();
@@ -544,6 +598,9 @@ mod tests {
         assert!(!mask.is_allowed(&Action::parse("CANDLE N").unwrap()));
         mask.disallow_kind(ActionKind::Boomerang);
         assert!(!mask.is_allowed(&Action::parse("BOOMERANG SE").unwrap()));
-        assert_eq!(mask.to_string(), "MOVE[N] WAIT RECORDER");
+        assert!(mask.is_allowed(&Action::parse("WAIT E 0").unwrap()));
+        assert!(mask.is_allowed(&Action::parse("WAIT 16").unwrap()), "a plain WAIT wherever WAIT is");
+        assert!(!mask.is_allowed(&Action::parse("WAIT N 0").unwrap()));
+        assert_eq!(mask.to_string(), "MOVE[N] WAIT[E] RECORDER");
     }
 }

@@ -79,7 +79,7 @@ from typing import Optional
 import numpy as np
 
 from ._native import BOMB_STATS, CHEAT_ITEMS, CLIP_STATS, INTERRUPTS
-from .actions import DURATIONS, KINDS, TIMED_KINDS
+from .actions import KINDS, TIMED_KINDS, durations
 from .clips import label as clips_label
 
 
@@ -162,7 +162,7 @@ class RolloutMetrics:
             kind = KINDS[int(kind_index)]
             self.kinds[kind.name] += 1
             if kind in TIMED_KINDS:
-                self.durations[(kind.name, DURATIONS[int(duration_index)])] += 1
+                self.durations[(kind.name, durations(kind)[int(duration_index)])] += 1
             if isinstance(interrupt, str):
                 name = interrupt
             else:
@@ -347,9 +347,9 @@ class RolloutMetrics:
             for name, count in self.kinds.items():
                 result[f'kind/{name}'] = count / self.steps
         for kind in TIMED_KINDS:
-            total = sum(self.durations[(kind.name, d)] for d in DURATIONS)
+            total = sum(self.durations[(kind.name, d)] for d in durations(kind))
             if total:
-                for duration in DURATIONS:
+                for duration in durations(kind):
                     result[f'duration/{kind.name}/{duration}'] = self.durations[(kind.name, duration)] / total
         result.update(self.extra)
         return result

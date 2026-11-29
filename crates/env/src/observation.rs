@@ -1534,7 +1534,7 @@ impl ObservationBuilder {
                 v[h::DIR + i] = 1.0;
             }
             if is_timed(a.kind)
-                && let Some(i) = duration_index(a.duration)
+                && let Some(i) = duration_index(a.kind, a.duration)
             {
                 v[h::DURATION + i] = 1.0;
             }

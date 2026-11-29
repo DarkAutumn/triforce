@@ -496,6 +496,11 @@ mod _native {
             "DURATIONS",
             pyo3::types::PyTuple::new(py, zelda::actions::DURATIONS)?,
         )?;
+        // WAIT's duration head indexes its own lengths (schema 4); MOVE's are DURATIONS.
+        m.add(
+            "WAIT_DURATIONS",
+            pyo3::types::PyTuple::new(py, zelda::actions::WAIT_DURATIONS)?,
+        )?;
         // The kinds each head applies to (zelda::actions::{is_timed, is_directional, is_diagonal}).
         for (name, applies) in [
             ("TIMED_KINDS", zelda::actions::is_timed as fn(zelda::ActionKind) -> bool),

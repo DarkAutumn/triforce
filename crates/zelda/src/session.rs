@@ -583,9 +583,11 @@ impl<N: Nes> Session<N> {
         self.stash.is_some()
     }
 
-    /// Executes one option and returns what changed.
+    /// Executes one option and returns what changed (a plain WAIT as the WAIT toward Link's facing,
+    /// [`Action::resolved`], which the change reports).
     pub fn act(&mut self, action: Action) -> Result<Change, ZeldaError> {
         let prev = self.state.clone().ok_or(ZeldaError::NotLoaded)?;
+        let action = action.resolved(&prev);
         let (total, steps) = (self.total_frames, self.steps);
         self.executor.dock_clips = self.clips_effective();
         let result = self.executor.execute(
@@ -775,7 +777,7 @@ fn dock_warp_mask(state: &GameView, level: u8, clips_on: bool) -> Option<ActionM
             return None;
         }
         if shot_out {
-            only.allow(ActionKind::Wait, None);
+            only.allow(ActionKind::Wait, Some(crate::actions::facing(state)));
         } else {
             only.allow(ActionKind::Recorder, None);
         }

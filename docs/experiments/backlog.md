@@ -612,6 +612,17 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   the overworld its WAIT acted as a 2-frame pause; the new overworld teacher's long WAITs run into transitions (67
   and 87 frames). Measure again on the finished 2.0.1.0's saved 1000-run replays, per room, before choosing.
 
+  **Built (Act58, Nov 28, branch `act58`; action schema 4):** WAIT takes a cardinal direction and the lengths 0, 4, 8,
+  16 (the owner's "shift down"; MOVE keeps 4, 8, 16, 32: the one duration head indexes each kind's own lengths,
+  `zelda::actions::durations`). WAIT D presses D on its first frame only (Link turns; he moves a pixel or two where
+  the way is open), then nothing for its length, then the closing frame of no buttons every action but a MOVE keeps:
+  WAIT D 0 is 2 frames, WAIT D 4 is 6. Toward Link's facing it presses nothing (WAIT 0 is the closing frame alone);
+  a text `WAIT 8` without a direction is that one (`Action::resolved`, played and reported with Link's facing). The
+  turning frame is watched for interrupts like any other. The mask offers WAIT toward the facing always and another
+  cardinal where one frame of it is a turn the game takes (`actions::wait_turns`: not in a Like-Like's hold, not
+  dropped in a border band, not into a doorway, a door or out of the room, no Armos or gravestone square ahead); in a
+  shove still no WAIT (Noops52's mask unchanged). A 2.0.1.x network (schema 3) is refused, not converted.
+
 - **2.0.2.0's scope, decided Nov 28 evening** (decisions 2026-11-28 "What goes into 2.0.2.0"): every entry below
   marked "for 2.0.2.0" is in, with these changes: keys are granted only when no key of the room's own (a drop or a
   treasure) can still come; 8x4c gets no arrows (ARROW masked, crossed by the owner's line: a bomb north, round the

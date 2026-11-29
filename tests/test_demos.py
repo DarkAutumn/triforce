@@ -34,7 +34,10 @@ def _mask(kind: str, directions=(), durations=()) -> np.ndarray:
 def test_action_text_becomes_the_policy_indices():
     assert demos.action_indices('MOVE W 8') == (KINDS.index('MOVE'), DIRECTIONS.index('W'), 1)
     assert demos.action_indices('SWORD N') == (KINDS.index('SWORD'), DIRECTIONS.index('N'), 0)
-    assert demos.action_indices('WAIT 16') == (KINDS.index('WAIT'), 0, 2)
+    assert demos.action_indices('WAIT W 0') == (KINDS.index('WAIT'), DIRECTIONS.index('W'), 0)
+    assert demos.action_indices('WAIT 16', 'E') == (KINDS.index('WAIT'), DIRECTIONS.index('E'), 3)
+    with pytest.raises(ValueError, match="plain WAIT needs Link's facing"):
+        demos.action_indices('WAIT 16')
 
 
 def test_legal_reads_the_kind_and_its_rows():

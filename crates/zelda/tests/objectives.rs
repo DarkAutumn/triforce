@@ -1386,7 +1386,8 @@ fn d7_wallmaster_room_lures_fights_pushes_and_takes_the_stairs() {
         if !s.state().has_active_enemies() {
             break;
         }
-        act(&mut s, "WAIT 32");
+        act(&mut s, "WAIT 16");
+        act(&mut s, "WAIT 16");
         s.apply_ram(&[(Var::LinkX, 0x60), (Var::LinkY, 0x8D)]);
     }
     let hidden = s.state().clone();
@@ -1427,8 +1428,8 @@ fn d7_wallmaster_room_lures_fights_pushes_and_takes_the_stairs() {
     for slot in 1..11usize {
         zelda::Nes::poke(s.nes_mut(), (tables::OBJ_ID.0 + slot) as u16, 0);
     }
-    for _ in 0..3 {
-        act(&mut s, "WAIT 32");
+    for _ in 0..6 {
+        act(&mut s, "WAIT 16");
     }
     s.apply_ram(&[(Var::LinkX, 0xD0), (Var::LinkY, 0x8D)]);
     assert!(s.state().is_push_block_direction(Direction::W) && !s.state().is_push_block_direction(Direction::E));

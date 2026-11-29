@@ -320,7 +320,8 @@ fn push_block_in_grid_and_room_state() {
     assert!(obs.entity_types[10] == 0x68 && obs.entity_features[10][e("is_tile_object")] == 1.0);
 
     step(&mut s, &mut builder, "MOVE S 32");
-    let (_, obs) = step(&mut s, &mut builder, "WAIT 32");
+    step(&mut s, &mut builder, "WAIT 16");
+    let (_, obs) = step(&mut s, &mut builder, "WAIT 16");
     assert!(
         !obs.grid
             .iter()

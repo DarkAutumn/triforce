@@ -452,7 +452,8 @@ fn block_clip_west_push_block_of_level_1_room_22() {
         end: (0x60, 0x8D),
         way_on: |s, at| {
             push_block_untouched(s, at);
-            act(s, "WAIT 32");
+            act(s, "WAIT 16");
+            act(s, "WAIT 16");
             push_block_untouched(s, at);
             move_to_cellar(s, "MOVE E 8", at);
         },
@@ -482,7 +483,8 @@ fn the_west_blocks_push_spot_is_in_its_clip_zone() {
         for text in moves {
             skips += u32::from(act(&mut s, text).clip.is_some_and(|c| c.completed()));
         }
-        act(&mut s, "WAIT 32");
+        act(&mut s, "WAIT 16");
+        act(&mut s, "WAIT 16");
         let label = format!("{moves:?}");
         assert_eq!(skips, u32::from(clipped), "{label}: {}", describe(&s));
         let pushed = !clipped;
