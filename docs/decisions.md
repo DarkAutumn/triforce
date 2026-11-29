@@ -4301,3 +4301,23 @@ faster, a 12% is still acceptable if faster, but it's an interesting number to c
 - **2.0.2.0 is judged by speed first**: finished runs' times (the north star, 37:00); the rate of finished games is
   the comparison beside it, 2.0.1.2's 22.2% the number to compare against, not a bar it must clear ("a 12% is still
   acceptable if faster").
+
+## 2026-11-28 — A teacher's checkpoint is judged on its health, not success alone (the owner's question; built)
+
+The owner, Nov 28: "Should we also be checking teachers for random walks (aimless walking) before training the full
+models? I.e. not just success rate, but wasted movement may need to be a secondary metric we check when accepting
+which iteration to use for a teacher." Two of 2.0.1.0's fourteen teachers had shipped a final checkpoint taken after a
+late collapse that success hid (round40.md §7d: `gen1-boss-aquamentus/s1r`'s 1x35, `gen1-ganon/s1r`'s 9x42).
+
+- **Built for 2.0.2.0** (TeacherCheck58; docs/lab.md "A teacher's health"): training logs, per start room, success,
+  the linger tail and the aimless frames an episode (`zelda::aimless`, the chains' definition); `python -m
+  triforce.lab.health RUN` judges each saved checkpoint's window (the last 100 episodes of a room, at most 30
+  iterations) against the run's best after its first 30% (success: Wilson bounds at z 2.5 and 0.05; the tail and the
+  aimless frames: 3 × the best quarter's level + 5 s) and names the last healthy checkpoint.
+- **Automatic**: `lab.train` writes the verdict into every run it finishes (`health.json`, before the store seals
+  it); the teacher term, the rehearsal of a cache, `lab.record`, stage 2's recording and imitation and `eval-batch
+  --teacher` refuse a flagged checkpoint unless `--allow-unhealthy-teacher` names it, and record every teacher's
+  health in their manifests.
+- **Aimless frames are one of three measures, not the only one**: they caught Aquamentus (the room is calm after the
+  kill) but not Ganon (never calm while he lives: 0 frames), whose collapse the tail and success caught. On gen1 the
+  judge flags exactly the two collapsed finals, passes their it675 / it720 and the other twelve shipped teachers.

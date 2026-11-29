@@ -21,7 +21,10 @@ cosine decay; one forward a minibatch. From scratch (``--arch``, ``--arch-config
 defaults are round 38's first pass (20 epochs, lr 1e-3, value weight 0.02); from ``--init`` (a checkpoint, a run dir
 or a store run ``NAME/RUN``: a second pass, or a correction round's imitation) its second (5 epochs, lr 3e-4); each
 is an option. A student that reads a block whose observation switch was off in a source it trains on is refused
-(``lab.recipe.network_reads``: it would learn from zeros). Held out: the last env of every rollout (each env's
+(``lab.recipe.network_reads``: it would learn from zeros), and so are rows of a teacher whose checkpoint its health
+check flags (``lab.health.check_cache``: each source's recorded teacher judged for its key, taken after a collapse in
+one of its rooms) unless ``--allow-unhealthy-teacher KEY`` names the key (``distill.json`` ``teacher_health`` and the
+store run's data record it). Held out: the last env of every rollout (each env's
 episodes are its own, so the held-out rows are whole episodes, a tenth with 10 envs; round 38's env 9). Reported per
 key on the held-out rows (``distill.json`` in the run): KL, top-1 agreement of the joint action and of each head where
 it has a choice (kind; direction and duration given the teacher's kind), the value's squared error and, per
@@ -56,6 +59,7 @@ from triforce import manifest, nets, paths, registry, store
 from triforce.jobs import require_job
 from triforce.lab.auxiliary import JUDGED, AuxLoss, aux_loss, joint_index, matched_precision, target_values, \
     tried_labels
+from triforce.lab.health import Unhealthy, check_allowed, check_cache
 from triforce.lab.recipe import create_network, switched_off_recordings
 from triforce.nets import roomheads  # noqa: F401  pylint: disable=unused-import  (registers 'roomheads')
 from triforce.ppo import joint_kl
@@ -83,7 +87,8 @@ def build_cache(data_dirs: list[str], cache: Path):
             info = json.loads(meta.read_text())
             sources.append({'data': Path(data).name, 'key': info['key'], 'source': meta.parent.name,
                             'obs': info.get('obs') or {}, 'teacher': info.get('teacher'),
-                            'student': info.get('student'), 'try_others': info.get('try_others')})
+                            'student': info.get('student'), 'try_others': info.get('try_others'),
+                            'teacher_health': info.get('teacher_health')})
             for path in sorted(meta.parent.glob('shard-*.npz')):
                 shards.append((info['key'], meta.parent.name, Path(data).name, path))
     keys = sorted({s[0] for s in shards})
@@ -296,12 +301,13 @@ def plays_store() -> bool:
         and paths.store_exists())
 
 
-def file_in_store(args, data, init, train_rows: int) -> 'store.Run':
+def file_in_store(args, data, init, train_rows: int, teacher_health: dict) -> 'store.Run':
     """The open store run ``NAME/RUN`` (``store.allocate_run``: an existing one is refused), origin ``distill``, its
     parent the ``--init`` network's run when that is a store run (with the SHA-1 of the file loaded: a numbered
     checkpoint's, not its run's), its data the cache (its ``cache.json`` hash, the rows trained on, ``--sources`` and
-    ``--fraction``), the recordings it holds (as the cache resolved them when built) and the teachers and students of
-    the sources trained on; sealed by ``train`` after the last epoch (``train``: a run stopped before)."""
+    ``--fraction``), the recordings it holds (as the cache resolved them when built), the teachers and students of
+    the sources trained on and each key's teacher's health (``lab.health.check_cache``); sealed by ``train`` after the
+    last epoch (``train``: a run stopped before)."""
     recorded = [r for r in data.meta.get('recorded', []) if not args.sources or r['source'] in args.sources]
     cache = Path(args.cache).resolve()
     provenance = {'kind': 'distill-cache', 'cache': str(cache),
@@ -309,7 +315,10 @@ def file_in_store(args, data, init, train_rows: int) -> 'store.Run':
                   'train_rows': train_rows, 'sources': args.sources, 'fraction': args.fraction,
                   'from': list(data.meta.get('from', [])),
                   'teachers': sorted({str(r['teacher']) for r in recorded if r.get('teacher')}),
-                  'students': sorted({str(r['student']) for r in recorded if r.get('student')})}
+                  'students': sorted({str(r['student']) for r in recorded if r.get('student')}),
+                  'teacher_health': {key: {k: record.get(k) for k in ('teacher', 'run', 'iteration', 'state',
+                                                                       'allowed')}
+                                     for key, record in teacher_health.items()}}
     parent = store.run_of_path(init['file']) if init else None
     run = store.allocate_run(args.name, args.run_id, parent=parent, origin='distill', data=[provenance],
                              parent_sha1=init['sha1'] if parent else None)
@@ -347,6 +356,12 @@ def train(args):
         raise SystemExit("the student reads blocks these sources recorded with their switch off (it would learn from "
                          "zeros: record them with the switch on, or leave the token group out):\n  "
                          + '\n  '.join(refused))
+    try:
+        check_allowed(args.allow_unhealthy_teacher, data.meta['keys'])
+        teacher_health = check_cache(args.cache, None, args.allow_unhealthy_teacher, 'r36_merge_distill train',
+                                     args.sources)
+    except Unhealthy as error:
+        raise SystemExit(str(error)) from None
     network.to(device).train()
     for parameter in network.parameters():
         if parameter.numel() == 0:      # room_embed_dim 0: CUDA's embedding backward fails on an empty table
@@ -361,7 +376,7 @@ def train(args):
     warmup = min(500, total_steps // 20)
     schedule = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda s: min(1.0, (s + 1) / max(1, warmup))
                                                  * 0.5 * (1 + math.cos(math.pi * min(1.0, s / max(1, total_steps)))))
-    stored = file_in_store(args, data, init, int(len(train_rows))) if plays_store() else None
+    stored = file_in_store(args, data, init, int(len(train_rows)), teacher_health) if plays_store() else None
     root = paths.runs_dir() if stored is not None else registry.models_root(None)
     print(f"[distill] {args.name}/{args.run_id}: {nets.arch_of(network.config.to_dict())}, {params:,} parameters, "
           f"{len(train_rows):,} train rows, {len(val_rows):,} held out, {total_steps} steps ({args.epochs} epochs, "
@@ -373,8 +388,9 @@ def train(args):
     def record(status: str, stopped=None):
         (folder / 'distill.json').write_text(json.dumps(
             {'status': status, 'stopped': stopped, 'args': vars(args), 'parameters': params, 'init': init,
-             'cache': data.meta, 'train_rows': int(len(train_rows)), 'held_out_rows': int(len(val_rows)),
-             'history': history, 'held_out': history[-1]['val'] if history else None}, indent=1, default=str))
+             'cache': data.meta, 'teacher_health': teacher_health, 'train_rows': int(len(train_rows)),
+             'held_out_rows': int(len(val_rows)), 'history': history,
+             'held_out': history[-1]['val'] if history else None}, indent=1, default=str))
 
     interrupt_on_sigterm()          # the queue's --timeout and stop: SIGTERM, handled below as an interrupt
     began = time.time()
@@ -480,6 +496,9 @@ def main(argv=None):
                    help="held-out rows from the first N rollouts of a source only (the same set at every --fraction)")
     t.add_argument('--seed', type=int, default=36)
     t.add_argument('--device', default='cuda')
+    t.add_argument('--allow-unhealthy-teacher', nargs='+', action='extend', default=[], metavar='KEY',
+                   help="train on these keys' rows although their recorded teacher's checkpoint is flagged by its "
+                        "health check (triforce.lab.health); recorded in distill.json and the store run")
     args = parser.parse_args(argv)
     require_job()
     if args.command == 'cache':

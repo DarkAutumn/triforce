@@ -13,7 +13,8 @@
 //! [`BossTransitions`]), `clips` (`done`, `aborted`, `done_<dir>`: grid-point skips, `zelda::clips`), `target` and
 //! `entry` (the route step's exit and entry, `-` off the route), `bootstrap_truncation`, `curriculum`, plus
 //! `episode_steps`, `episode_frames`, `hits` (the episode's steps that lost health, as a room visit's `hits`),
-//! `reward_total` and per-term episode totals `episode_rewards`).
+//! `aimless` (the episode's calm stretches, `zelda::aimless`: `aimless_frames` and its companions summed over the
+//! rooms it played), `reward_total` and per-term episode totals `episode_rewards`).
 
 use crate::config::{GameData, SpecialistConfig};
 use crate::critic::{BossTransitions, Critique, GameplayCritic};
@@ -45,7 +46,7 @@ use zelda::executor::Interrupt;
 use zelda::game::GameView;
 use zelda::hearts::{HeartSummary, HeartTracker, HeartView};
 use zelda::decisions::{DecisionNote, DecisionStats};
-use zelda::aimless::{AimlessDecision, AimlessState, AimlessStep, AimlessTracker};
+use zelda::aimless::{AimlessDecision, AimlessState, AimlessStep, AimlessSummary, AimlessTracker};
 use zelda::linger::{LingerState, LingerStep, LingerSummary, LingerTracker, linger_wavefront};
 use zelda::objectives::{GameCompletion, start_clips, start_route};
 use zelda::visits::{
@@ -94,6 +95,9 @@ pub struct TerminalInfo {
     /// The episode's steps that lost health (`zelda::visits::RoomVisit::hits`' definition; round 40: training logs
     /// them by start room, `triforce.metrics`).
     pub hits: u32,
+    /// The episode's calm stretches (`zelda::aimless`), summed over its room visits (round 41: training logs the
+    /// aimless frames by start room, `triforce.metrics`; a teacher's health reads them, `triforce.lab.health`).
+    pub aimless: AimlessSummary,
     pub reward_total: f64,
     /// Episode totals per reward term, in first-seen order.
     pub episode_rewards: IndexMap<&'static str, f64>,
@@ -266,6 +270,15 @@ impl StepInfo {
             o.insert("episode_steps".into(), json!(t.episode_steps));
             o.insert("episode_frames".into(), json!(t.episode_frames));
             o.insert("hits".into(), json!(t.hits));
+            o.insert(
+                "aimless".into(),
+                t.aimless
+                    .fields()
+                    .iter()
+                    .map(|&(k, v)| (k.to_string(), json!(v)))
+                    .collect::<serde_json::Map<_, _>>()
+                    .into(),
+            );
             o.insert("reward_total".into(), json!(t.reward_total));
             o.insert(
                 "episode_rewards".into(),
@@ -340,9 +353,11 @@ pub struct SpecialistEnv<N: Nes, St: StateStore<N::State>> {
     pub rng: ChaCha8Rng,
     pub linger: LingerTracker,
     /// The room visit's calm stretches (`zelda::aimless`), reset on every room change, and the state the next
-    /// decision is taken in. Simulated steps (`step_sim`) leave both alone.
+    /// decision is taken in; the episode's earlier visits' totals ([`TerminalInfo::aimless`]). Simulated steps
+    /// (`step_sim`) leave them alone.
     aimless: AimlessTracker,
     aimless_at: Option<AimlessState>,
+    episode_aimless: AimlessSummary,
     pub hearts: HeartTracker,
     /// Cheated bombs, keys and rupees (`zelda::cheats`).
     pub cheats: CheatLedger,
@@ -518,6 +533,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             linger: LingerTracker::default(),
             aimless: AimlessTracker::default(),
             aimless_at: None,
+            episode_aimless: AimlessSummary::default(),
             hearts: HeartTracker::default(),
             cheats: CheatLedger::default(),
             left_with: ItemCounts::default(),
@@ -1080,6 +1096,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let at = AimlessState::of(state, &attached.objective, pulled(&self.config.reward, &attached.objective, state));
         self.aimless.reset(&at, || linger_wavefront(state, &attached.objective, None));
         self.aimless_at = Some(at);
+        self.episode_aimless = AimlessSummary::default();
         self.blocks = 0;
         self.boss = BossTransitions::default();
         self.bomb_stats = BombStats::default();
@@ -1358,6 +1375,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 episode_steps: 0,
                 episode_frames: 0,
                 hits: 0,
+                aimless: AimlessSummary::default(),
                 reward_total: 0.0,
                 episode_rewards: IndexMap::new(),
             });
@@ -1380,6 +1398,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         }
         // A new room is a new visit of the aimless score (a maze loop goes on, as the visit does).
         if !sim && terminal.is_none() && state.full_location() != change.previous.full_location() {
+            self.episode_aimless += self.aimless.summary();
             let at = self.aimless_at.take().expect("set by this step");
             self.aimless.reset(&at, || linger_wavefront(&state, &curr.objective, None));
             self.aimless_at = Some(at);
@@ -1394,6 +1413,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             t.episode_frames = self.episode_frames;
             t.hits = self.episode_hits;
             t.reward_total = self.reward_total;
+            t.aimless = self.episode_aimless;
+            t.aimless += self.aimless.summary();
             t.episode_rewards = self.episode_rewards.clone();
         }
 

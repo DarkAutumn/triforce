@@ -160,6 +160,19 @@ impl AimlessSummary {
     }
 }
 
+/// Visits' totals summed (an episode's, over the rooms it played).
+impl std::ops::AddAssign for AimlessSummary {
+    fn add_assign(&mut self, other: AimlessSummary) {
+        self.calm_frames += other.calm_frames;
+        self.needed_frames += other.needed_frames;
+        self.aimless_frames += other.aimless_frames;
+        self.stretches += other.stretches;
+        self.calm_steps += other.calm_steps;
+        self.away_steps += other.away_steps;
+        self.reversals += other.reversals;
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Stretch {
     phase: Phase,

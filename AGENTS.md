@@ -67,8 +67,11 @@ there).
   shipped a final checkpoint that had collapsed in its last 5-8% of iterations, and success alone hid it (Link still
   finished the room, slowly): `gen1-boss-aquamentus/s1r` (1x35 at it678: Link wanders ~10 s after the kill in every
   network since) and `gen1-ganon/s1r` (9x42 in its last 12 iterations; healthy: `gen1-ganon/s1r-it720`; 2.0.1.2 freed
-  Ganon from it). Before shipping or holding a teacher at full pull, check each room's success **and linger tail**
-  over the last 30 iterations against the run's best window (`metrics.jsonl`), and take the last healthy checkpoint.
+  Ganon from it). Since TeacherCheck58 the check is automatic (docs/lab.md "A teacher's health"): `lab.train` writes
+  `health.json` into every run it finishes, `python -m triforce.lab.health RUN` prints each checkpoint's verdict (each
+  room's success, linger tail and aimless frames against the run's best) and the last healthy checkpoint, and every
+  teacher consumer refuses a flagged checkpoint unless `--allow-unhealthy-teacher` names it. Ship the last healthy
+  checkpoint (`FAMILY/RUN@itN`), never override to ship a flagged one.
 - **Pitfall found Nov 28: rehearsal undoes freed keys** (Aqua57). `lab.train`'s default rehearses every key outside
   `--families` toward the cache's stored teacher labels at ×3, so a narrow PPO arm pulls keys that an earlier arm
   freed and improved past their teachers back to them (and to a collapsed teacher's labels): the Aquamentus arm a1

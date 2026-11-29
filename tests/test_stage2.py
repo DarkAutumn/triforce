@@ -116,7 +116,7 @@ def _recording(out: Path, key: str, shards: int, envs: int, obs_on: bool, seed: 
 def _args(cache: Path, **over) -> argparse.Namespace:
     values = dict(cache=str(cache), name='stage', run_id='s1', arch='hitnet', arch_config=json.dumps(SMALL),
                   init=None, epochs=None, batch=256, lr=None, value_coeff=0.02, aux=['hit=hit:1.0'], fraction=1.0,
-                  sources=None, val_data=None, val_shards=4, seed=0, device='cpu')
+                  sources=None, val_data=None, val_shards=4, seed=0, device='cpu', allow_unhealthy_teacher=[])
     values.update(over)
     return argparse.Namespace(**values)
 

@@ -21,7 +21,9 @@ it) and ``--teacher-group GROUP=NET`` one teacher for every requested member of 
 one teacher is named, every key needs one (a missing teacher is an error, never today's team's in its place). None
 named: each key's network of the team in use on ``--state-route`` (``registry.policy_checkpoint``: a bare key's
 ``late.<route>`` over its ``promoted``), as round 38 recorded. A teacher (and a ``--student``) that reads a block whose
-observation switch is off in the task it records on is refused (``lab.recipe.network_reads``: it would read zeros).
+observation switch is off in the task it records on is refused (``lab.recipe.network_reads``: it would read zeros), and
+so is a teacher whose checkpoint its health check flags (``lab.health.check_teachers``: taken after a collapse in one
+of the key's rooms) unless ``--allow-unhealthy-teacher KEY`` names it (``meta.json`` records it).
 
 Per key and source the key's teacher acting on ``--parallel`` envs (``lab.collect.MultiCollector``, ``--actor
 teacher``; with ``--student CKPT`` the student acts and the teacher labels its decisions: a correction round), every
@@ -44,7 +46,8 @@ Seeds ``--seed`` + 1000 · the key's index (+ 500 for entries, + 700 for rooms):
 members first, then ``--keys``) when there are any.
 
 ``meta.json``: the key, source, rows, seed, the start state of every episode (``start_states_used``), the teacher
-(``teacher``: what was named, ``teacher_network``: run, checkpoint SHA-1, architecture, hit head, file), the student
+(``teacher``: what was named, ``teacher_network``: run, checkpoint SHA-1, architecture, hit head, file,
+``teacher_health``: its checkpoint's health, ``lab.health``), the student
 likewise, the task (``task``: yaml and effective config with their hashes, ``manifest.task``), the observation
 switches it recorded with (``obs``), the data it drew (``data``: seed and harvested states by content,
 ``manifest.data``), ``try_others``, and the code and ROM (``manifest.code``, ``manifest.rom``). With ``--state-route`` a
@@ -67,6 +70,7 @@ from triforce.jobs import require_job, work
 from triforce.lab import groups
 from triforce.lab.bench import HARVESTED, ROOMS_MANIFEST, ROUTE, load_manifest, team_keys
 from triforce.lab.collect import Family, MultiCollector, Teachers, parse_families, task_yaml
+from triforce.lab.health import Unhealthy, check_allowed, check_teachers
 from triforce.lab.recipe import SWITCH_KEYS, network_reads
 from triforce.lab.record import shard_arrays
 from triforce.lab.train import parse_try_others
@@ -254,6 +258,9 @@ def main(argv=None):
                              "(default: the --group's route)")
     parser.add_argument('--harvest', default=None, metavar='DIR',
                         help="an every-room harvest (DIR/<family>/*.state): the 'rooms' source's states")
+    parser.add_argument('--allow-unhealthy-teacher', nargs='+', action='extend', default=[], metavar='KEY',
+                        help="record these keys with their teachers although their checkpoint's health check flags it "
+                             "(triforce.lab.health); recorded in meta.json")
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args(argv)
     states_dir = Path(_native.paths()['states_dir'])
@@ -279,6 +286,12 @@ def main(argv=None):
     teacher_files = {key: resolve(value, root) for key, value in named.items()} if named else {
         key: registry.policy_checkpoint(key, root, args.state_route) for key in keys}
     student_file = resolve(args.student, root) if args.student else None
+    try:
+        check_allowed(args.allow_unhealthy_teacher, keys)
+        teacher_health = check_teachers({key: str(path) for key, path in teacher_files.items()},
+                                        args.allow_unhealthy_teacher, 'r36_merge_record')
+    except Unhealthy as error:
+        raise SystemExit(str(error)) from None
     plan = []
     for i, key in enumerate(every):
         if key not in keys:
@@ -320,7 +333,8 @@ def main(argv=None):
     for key, source, config, yaml, _, _ in plan:
         obs = config.to_dict()['obs']
         print(f"[plan] {key} {source}: {len(config.start_states)} start states, task {yaml}, teacher "
-              f"{named.get(key, '(team)')} = {teacher_files[key]}, obs "
+              f"{named.get(key, '(team)')} = {teacher_files[key]} ({teacher_health[key]['state']}"
+              f"{', allowed' if teacher_health[key]['allowed'] else ''}), obs "
               f"{','.join(k for k, v in sorted(obs.items()) if v) or 'none'}", flush=True)
     if args.dry_run:
         return 0
@@ -347,6 +361,7 @@ def main(argv=None):
                 meta.update(source=source, states=len(config.start_states),
                             teacher=named.get(key, str(teacher_files[key])),
                             teacher_network=manifest.network(teacher_files[key]),
+                            teacher_health=teacher_health[key],
                             student=args.student, student_network=student_network,
                             try_others=args.try_others, state_route=args.state_route,
                             obs=config.to_dict()['obs'], task=manifest.task(config, yaml),

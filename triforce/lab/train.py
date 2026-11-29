@@ -32,6 +32,12 @@ refuses a run that differs from RUN in more; the run refuses tasks that disagree
 reads a block its tasks leave at zero (or does not read one they fill), a task drawing every route's states, a task's
 ``warm_start``, and demonstrations recorded without a key the network reads (``lab.recipe``); an interrupted run
 (SIGTERM, the queue's stop, a crash) is continued with ``--resume NAME/RUN`` and the same command line.
+
+A teacher's health (docs/lab.md "A teacher's health", ``lab.health``): when a run ends (its checkpoint saved, the run
+not interrupted) its numbered checkpoints and its final one are judged by its ``metrics.jsonl`` and the verdict
+written into the run (``health.json``, before a store run is sealed); a run that uses teachers (the teacher term,
+``--rehearse``'s recorded labels) refuses one whose checkpoint is flagged unless ``--allow-unhealthy-teacher KEY``
+names it, and records every teacher's health in its manifest.
 """
 
 import argparse
@@ -60,7 +66,7 @@ from ..metrics import MetricsLogger, format_summary
 from ..ppo import PPO, IterationResult, PPOConfig, joint_kl, minibatch_forward
 from ..train import (CONFIRM_EPISODES, EXIT_INTERRUPTED, EarlyStop, curriculum_spec, interrupt_on_sigterm,
                      interrupts_held, resolve_warm_start, run_status)
-from . import groups
+from . import groups, health
 from .auxiliary import AuxLoss, aux_loss, held_out
 from .collect import MultiCollector, NeedSampler, Teachers, parse_families, teacher_paths
 from .recipe import (Refused, build as build_recipe, check_clips_off, check_demos, check_network_reads,
@@ -122,6 +128,10 @@ def parse_args(argv=None):
                         help="the weight the fade stops at and keeps (Stage52: a teacher faded to 0 let the student "
                              "drift off the teachers' play; 0: faded out)")
     parser.add_argument('--teacher', nargs='*', default=[], metavar='KEY=CKPT', help="teacher overrides")
+    parser.add_argument('--allow-unhealthy-teacher', nargs='*', default=[], metavar='KEY',
+                        help="use these keys' teachers (the teacher term's, or the rehearsed cache's recorded ones) "
+                             "although their checkpoint's health check flags it (triforce.lab.health); recorded in "
+                             "the manifest")
     parser.add_argument('--parallel', type=int, default=8)
     parser.add_argument('--iterations', type=int, default=100)
     parser.add_argument('--steps-per-update', type=int, default=PPOConfig.target_steps)
@@ -552,8 +562,39 @@ def keep_metrics(out_dir: Path, iteration: int):
         path.unlink()
 
 
-def training_settings(args, cfg: PPOConfig, tried, steps_per_env: int, recurrent: bool, teacher_weights: dict) -> dict:
-    """The manifest's ``training``: what the run trains with besides its tasks, data and networks."""
+def judge_teachers(args, teacher_files: Optional[dict], rehearsed: Optional[list]) -> tuple:
+    """(the teachers' health, the rehearsed keys' recorded teachers' health): each teacher's checkpoint judged by its
+    training's metrics (``lab.health.check_teachers``, ``check_cache``); a checkpoint taken after a collapse is refused
+    unless ``--allow-unhealthy-teacher`` names its key, and the records go into the manifest."""
+    allowed = list(args.allow_unhealthy_teacher)
+    try:
+        health.check_allowed(allowed, [*(teacher_files or {}), *(rehearsed or [])])
+        teachers = (health.check_teachers(teacher_files, allowed, 'lab.train') if teacher_files else None)
+        rehearse = (health.check_cache(args.rehearse, rehearsed, allowed, '--rehearse') if args.rehearse else None)
+    except health.Unhealthy as error:
+        raise Refused(str(error)) from None
+    return teachers, rehearse
+
+
+def write_run_health(out_dir: Path) -> dict:
+    """The finished run's health (``lab.health.judge_run``: its numbered checkpoints and its final one) written into
+    it as ``health.json`` and printed; a run it cannot judge (no metrics) says so and stays without one, its teachers'
+    consumers judging it again (``lab.health.checkpoint_health``: unjudged)."""
+    try:
+        judged = health.judge_run(out_dir)
+    except (OSError, ValueError, KeyError) as error:
+        print(f"[lab] health: not judged ({type(error).__name__}: {error})", flush=True)
+        return {'verdict': 'unjudged', 'last_healthy': None}
+    path = health.write_health(out_dir, judged)
+    print('[lab] health: ' + health.report(judged).replace('\n', '\n[lab] health: '), flush=True)
+    print(f"[lab] health: written to {path}", flush=True)
+    return judged
+
+
+def training_settings(args, cfg: PPOConfig, tried, steps_per_env: int, recurrent: bool, teacher_weights: dict,
+                      rehearse_health: Optional[dict] = None) -> dict:
+    """The manifest's ``training``: what the run trains with besides its tasks, data and networks
+    (``rehearse_health``: the rehearsed keys' teachers' health, ``judge_teachers``)."""
     teacher = None
     if args.teacher_coeff > 0 or args.mode == 'imitate':
         teacher = {'coeff': args.teacher_coeff, 'hold': args.teacher_hold, 'fade': args.teacher_fade,
@@ -571,7 +612,8 @@ def training_settings(args, cfg: PPOConfig, tried, steps_per_env: int, recurrent
     if args.rehearse:
         cache = Path(args.rehearse) / 'cache.json'
         rehearse = {'cache': manifest.label(args.rehearse), 'cache_json_sha256': manifest.file_sha256(cache),
-                    'keys': args.rehearse_keys, 'rows': args.rehearse_rows, 'coeff': args.rehearse_coeff}
+                    'keys': args.rehearse_keys, 'rows': args.rehearse_rows, 'coeff': args.rehearse_coeff,
+                    'teacher_health': rehearse_health}
     return {'mode': args.mode, 'actor': args.actor if args.mode == 'imitate' else 'student',
             'iterations': args.iterations, 'parallel': args.parallel, 'steps_per_env': steps_per_env,
             'ppo': cfg.to_dict(), 'aux': list(args.aux), 'try_others': tried,
@@ -703,9 +745,12 @@ def main(argv=None) -> Path:
         raise SystemExit(f"--teacher-weight {unknown}: not in --families")
     teacher_files = ({key: str(path) for key, path in teacher_paths(keys, models, overrides, args.state_route).items()}
                      if wants_teachers else None)
+    teacher_health, rehearse_health = judge_teachers(args, teacher_files, rehearsed)
     recipe = build_recipe(args, families, network, group=group, envs={f.key: f.envs for f in families},
-                          source=source, teachers=teacher_files, demos=args.demos or (), demo_groups=demo_groups,
-                          training=training_settings(args, cfg, tried, steps_per_env, recurrent, weights),
+                          source=source, teachers=teacher_files, teacher_health=teacher_health, demos=args.demos or (),
+                          demo_groups=demo_groups,
+                          training=training_settings(args, cfg, tried, steps_per_env, recurrent, weights,
+                                                     rehearse_health),
                           seeds={'seed': seed, 'pools': pool_seed}, sources=sources)
     if args.same_recipe_as:
         check_same(recipe, read_reference(args.same_recipe_as), args.except_,
@@ -921,10 +966,13 @@ def main(argv=None) -> Path:
     if status == 'interrupted' or not (out_dir / registry.CHECKPOINT_NAME).is_file():
         print(f"[lab] {identity} stays open: continue it with --resume {identity} (the same command line)",
               flush=True)
-    elif stored is not None:
+        return out_dir
+    judged = write_run_health(out_dir)
+    if stored is not None:
         sealed = store.seal_run(stored)
         store.record_summary('train', stored.identity, run=stored.identity, team=team['name'],
-                             result={'status': status, 'iterations': summary['iterations']})
+                             result={'status': status, 'iterations': summary['iterations'],
+                                     'health': judged['verdict'], 'last_healthy': judged['last_healthy']})
         print(f"[lab] sealed store run {stored.identity} (sha1 {sealed['sha1']})", flush=True)
     return out_dir
 

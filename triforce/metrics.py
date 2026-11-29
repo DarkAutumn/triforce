@@ -61,6 +61,13 @@
 - ``linger/max_steps``, ``linger/max_frames``, ``linger/tail_steps``, ``linger/tail_frames``: means of the
   longest quiet streak and time since last progress; ``linger/worst_steps`` / ``linger/worst_frames`` are
   maxima across measured episodes. Curriculum starts use ``curriculum/linger/*``; absent data stays absent.
+  Round 41, per start room where a boss died (``info['linger']``'s ``boss_kill_frames``): ``.../kill_episodes``,
+  ``.../after_kill_frames`` (the kill to the episode's end: the room's item and the exit, or the step budget) and
+  ``.../kill_to_item_frames`` (to the heart container, over the episodes that took it), each a mean.
+- ``aimless/frames`` and per start room ``aimless/room/<level>:0x<room>[:cave]/frames`` (round 41): the aimless
+  frames a room-entry episode (``info['aimless']['aimless_frames']``, ``zelda::aimless``: the calm stretches' frames
+  beyond the walk the ground gained needed, summed over the episode's rooms; the chains' and the bench's measure),
+  means over the episodes that carry them.  A teacher's health judges them by room (``triforce.lab.health``).
 - ``interrupt/<reason>``: fraction of steps that ended with each interrupt (``INTERRUPTS[code]``).
 - ``kind/<KIND>`` and ``duration/<KIND>/<frames>``: action-kind and per-kind duration histograms (fractions).
 - ``rollout/steps``, ``rollout/frames``.
@@ -146,6 +153,10 @@ class RolloutMetrics:
         self.linger_room_episodes = Counter()
         self.linger_room_sums = Counter()
         self.linger_room_worst = Counter()
+        self.aimless_episodes = 0
+        self.aimless_frames = 0
+        self.aimless_rooms = Counter()                  # (room key, 'episodes' | 'frames') -> n
+        self.kill_rooms = Counter()                     # (room key, 'kills' | 'after' | 'items' | 'to_item') -> n
         self.block_episodes = self.blocks = 0
         self.curriculum_block_episodes = self.curriculum_blocks = 0
         self.hits = 0
@@ -241,6 +252,13 @@ class RolloutMetrics:
                 kind = 'route' if info['route_layout'] else 'other'
                 self.rooms[(*room, f'{kind}_episodes')] += 1
                 self.rooms[(*room, f'{kind}_successes')] += info.get('outcome') == 'success'
+        aimless = info.get('aimless')
+        if aimless is not None:
+            self.aimless_episodes += 1
+            self.aimless_frames += int(aimless.get('aimless_frames', 0))
+            if room is not None:
+                self.aimless_rooms[(room[0], 'episodes')] += 1
+                self.aimless_rooms[(room[0], 'frames')] += int(aimless.get('aimless_frames', 0))
 
     def record_linger(self, linger: dict, curriculum: bool, room=None):
         """Folds one measured episode into its room-entry or curriculum accumulator."""
@@ -262,6 +280,13 @@ class RolloutMetrics:
             for unit in ('steps', 'frames'):
                 key = (room_key, unit)
                 self.linger_room_worst[key] = max(self.linger_room_worst[key], linger[f'max_{unit}'])
+            kill, item = linger.get('boss_kill_frames'), linger.get('heart_container_frames')
+            if kill is not None:
+                self.kill_rooms[(room_key, 'kills')] += 1
+                self.kill_rooms[(room_key, 'after')] += linger['frames'] - kill
+                if item is not None and item >= kill:
+                    self.kill_rooms[(room_key, 'items')] += 1
+                    self.kill_rooms[(room_key, 'to_item')] += item - kill
 
     def summary(self) -> dict[str, float]:
         """Flat metric dict (see module docstring)."""
@@ -341,6 +366,17 @@ class RolloutMetrics:
             result[f'linger/room/{room}/{key}'] = total / self.linger_room_episodes[room]
         for (room, unit), maximum in self.linger_room_worst.items():
             result[f'linger/room/{room}/worst_{unit}'] = float(maximum)
+        if self.aimless_episodes:
+            result['aimless/frames'] = self.aimless_frames / self.aimless_episodes
+        for (room, field), count in self.aimless_rooms.items():
+            if field == 'episodes':
+                result[f'aimless/room/{room}/frames'] = self.aimless_rooms[(room, 'frames')] / count
+        for (room, field), count in self.kill_rooms.items():
+            if field == 'kills' and count:
+                result[f'linger/room/{room}/kill_episodes'] = float(count)
+                result[f'linger/room/{room}/after_kill_frames'] = self.kill_rooms[(room, 'after')] / count
+            elif field == 'items' and count:
+                result[f'linger/room/{room}/kill_to_item_frames'] = self.kill_rooms[(room, 'to_item')] / count
         if self.steps:
             for name, count in self.interrupts.items():
                 result[f'interrupt/{name}'] = count / self.steps

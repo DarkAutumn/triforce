@@ -262,11 +262,13 @@ def student(network) -> dict:
 
 
 def build(args, families, network, *, group=None, envs: dict, source=None, teachers: Optional[dict] = None,
-          demos=(), demo_groups=None, training: dict, seeds: dict, sources: Optional[dict] = None) -> dict:
+          teacher_health: Optional[dict] = None, demos=(), demo_groups=None, training: dict, seeds: dict,
+          sources: Optional[dict] = None) -> dict:
     """The run's manifest (the module docstring).  ``envs``: envs per key; ``source``: the checkpoint ``--load``
-    names; ``teachers``: key -> checkpoint; ``training``: the resolved training settings; ``sources``: where a group
-    run's ``arch``, ``arch_config``, ``aux`` and ``try_others`` came from (``lab.train.apply_network``), recorded as
-    ``networks.student.sources``."""
+    names; ``teachers``: key -> checkpoint; ``teacher_health``: key -> its checkpoint's health and whether
+    ``--allow-unhealthy-teacher`` let a flagged one in (``lab.health.check_teachers``), as ``networks.teacher_health``;
+    ``training``: the resolved training settings; ``sources``: where a group run's ``arch``, ``arch_config``, ``aux``
+    and ``try_others`` came from (``lab.train.apply_network``), recorded as ``networks.student.sources``."""
     # pylint: disable=too-many-arguments
     data = {'tasks': {f.key: manifest.data(f.config, args.states_dir, curriculum_folder(f.config)) for f in families}}
     if demos:
@@ -278,6 +280,8 @@ def build(args, families, network, *, group=None, envs: dict, source=None, teach
         networks['warm_start'] = manifest.network(source)
     if teachers:
         networks['teachers'] = {key: manifest.network(path) for key, path in teachers.items()}
+        if teacher_health is not None:
+            networks['teacher_health'] = teacher_health
     task = {'group': None if group is None else group.record(), 'route': args.state_route,
             'tasks': {f.key: task_entry(f) for f in families}, 'envs': dict(envs)}
     return manifest.build('lab-train', arguments_=vars(args), seeds=seeds, task=task, data=data, networks=networks,

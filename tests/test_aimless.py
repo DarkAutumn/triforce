@@ -125,6 +125,22 @@ def test_penalty_aimless_charges_nothing_while_a_monster_lives():
         assert 'penalty-aimless' not in info['rewards']
 
 
+def test_an_episodes_terminal_info_carries_its_visits_aimless_frames():
+    """Round 41: the terminal info's ``aimless`` (training logs it by start room, ``triforce.metrics``; a teacher's
+    health reads it) is the episode's visits' aimless score summed: here the cave's, left by its correct exit."""
+    env, obs = _env(CAVE, 'ow-start')
+    visits, info, ended = [], {}, False
+    for move in [*DETOUR, *[None] * 60]:
+        obs, _, terminated, truncated, info = env.step(f'MOVE {move} 16' if move else _shortest(obs))
+        visits += env.take_visits()
+        if terminated or truncated:
+            ended = True
+            break
+    assert ended and info['outcome'] == 'success'
+    assert info['aimless']['aimless_frames'] == sum(v['aimless_frames'] for v in visits) > 0
+    assert info['aimless']['calm_frames'] == sum(v['calm_frames'] for v in visits)
+
+
 def test_a_chain_room_record_reads_the_fields():
     """``RunResult.from_dict`` reads a chain's room records (``eval-chain`` failed on every run without them)."""
     room = {'index': 0, 'level': 0, 'room': '0x77', 'in_cave': False, 'specialist': 'ow-start',

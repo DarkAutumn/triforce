@@ -983,6 +983,9 @@ def build_parser() -> argparse.ArgumentParser:
                               "--no-report, one chain a job")
     teacher.add_argument('--plan', action='store_true',
                          help="print the scopes, the team spec and the chain commands; run nothing")
+    teacher.add_argument('--allow-unhealthy-teacher', action='append', default=[], metavar='GROUP',
+                         help="play a --teacher or --with run whose checkpoint its health check flags (taken after a "
+                              "collapse, triforce.lab.health; refused otherwise); recorded in the batch's plan")
     return parser
 
 
@@ -1021,7 +1024,7 @@ def prepare_teacher(args):
     ``args.checkpoints`` (a run named by a numbered checkpoint: its sealed run, made here unless only planned:
     ``--plan`` or the queue's dry call); BatchError for a wrong one."""
     from . import jobs, judge  # pylint: disable=import-outside-toplevel
-    args.judged, args.checkpoints = None, []
+    args.judged, args.checkpoints, args.teacher_health = None, [], {}
     if not args.teacher:
         if args.base or args.plan or args.dungeons or args.scopes or args.with_:
             raise BatchError("--base, --dungeons, --scopes, --with and --plan go with --teacher")
@@ -1044,12 +1047,58 @@ def prepare_teacher(args):
         raise BatchError(str(error)) from None
     if not args.judged:
         raise BatchError(f"--teacher: no family of {', '.join(groups)} plays a step of {route}")
+    args.teacher_health = check_teacher_health(args, {**groups, **(with_groups if args.with_ else {})}, route)
     make = not args.plan and not os.environ.get(jobs.JOB_ESTIMATE_ENV)
     args.teacher, args.checkpoints = resolve_checkpoints(args.teacher, make=make)
     args.with_, more = resolve_checkpoints(args.with_, make=make)
     args.checkpoints += more
     args.team = judge.teacher_spec(args.base or 'current', args.teacher + args.with_)
     args.teacher_route = route
+
+
+def teacher_checkpoint(run: str) -> Path:
+    """The weights ``FAMILY/RUN[@itN|@latest]`` plays: the run's ``ckpt.pt``, or its numbered checkpoint's (``@latest``:
+    the newest written one), read where the store keeps them (no checkpoint run made)."""
+    from . import paths, store  # pylint: disable=import-outside-toplevel
+    text, iteration = store.split_checkpoint(run)
+    try:
+        folder = Path(store.get_run(store.parse_run(text))['path'])
+    except paths.MissingError as error:
+        raise BatchError(f"--teacher {run}: {error}") from None
+    if iteration is None:
+        return folder / store.CHECKPOINT
+    numbered = sorted(p for p in (folder / 'checkpoints').glob('it*') if (p / store.CHECKPOINT).is_file())
+    if iteration == 'latest':
+        if not numbered:
+            raise BatchError(f"--teacher {run}: no numbered checkpoint in {folder / 'checkpoints'}")
+        return numbered[-1] / store.CHECKPOINT
+    return folder / 'checkpoints' / f'it{int(iteration):06d}' / store.CHECKPOINT
+
+
+def check_teacher_health(args, groups: dict, route: str) -> dict:
+    """Every ``--teacher`` and ``--with`` run's health for its group's families (``lab.health.check_teachers``,
+    before any checkpoint run is made): a checkpoint taken after a collapse is refused (BatchError) unless
+    ``--allow-unhealthy-teacher GROUP`` names its group (``judge checkpoints`` does for the checkpoints it measures);
+    the records go into the batch's plan (``teacher_health``)."""
+    from .lab import health  # pylint: disable=import-outside-toplevel
+    runs = dict(item.partition('=')[::2] for item in args.teacher + args.with_)
+    families = {group: [name for family in groups[group] for name in (family, f'{family}@{route}')] for group in runs}
+    try:
+        health.check_allowed(args.allow_unhealthy_teacher, runs)
+        records = health.check_teachers({group: str(teacher_checkpoint(run)) for group, run in runs.items()},
+                                        args.allow_unhealthy_teacher, 'eval-batch --teacher', families)
+    except health.Unhealthy as error:
+        raise BatchError(str(error)) from None
+    return records
+
+
+def teacher_health_text(record: dict) -> str:
+    """A teacher's health in one phrase: ``healthy (it720 of gen1-ganon/s1r)``, ``flagged (allowed): ...``."""
+    where = f"it{record['iteration']} of {record['run']}" if record.get('iteration') is not None else record['run']
+    text = f"{record['state']}{' (allowed)' if record.get('allowed') else ''} ({where}"
+    if record.get('last_healthy') is not None and record['state'] != 'healthy':
+        text += f"; last healthy it{record['last_healthy']}"
+    return text + ')' + (f": {record['flags'][0]}" if record.get('flags') else '')
 
 
 def _pending(args) -> bool:
@@ -1063,6 +1112,8 @@ def print_plan(args, entries: list[Entry], tell: Callable[[str], None] = print):
     from . import judge, store  # pylint: disable=import-outside-toplevel
     tell(f"# {args.name}: {', '.join(args.teacher)} on {args.teacher_route}, {args.runs} runs a chain\n")
     tell('\n'.join(judge.plan_text(args.judged)) + '\n')
+    for group, record in args.teacher_health.items():
+        tell(f"teacher {group}: {teacher_health_text(record)}")
     for record in args.checkpoints:
         tell(checkpoint_text(record))
     tell(f"team: {args.team}")
@@ -1130,6 +1181,8 @@ def main(argv=None) -> int:
         if args.plan:
             print_plan(args, build_entries(args))
             return 0
+        for group, record in args.teacher_health.items():
+            print(f"teacher {group}: {teacher_health_text(record)}", flush=True)
         for record in args.checkpoints:
             print(checkpoint_text(record), flush=True)
         if not _pending(args):      # pending only in the queue's dry call, which ends in announce
@@ -1141,7 +1194,8 @@ def main(argv=None) -> int:
             entries = build_entries(args, team['name'], store.output_dir('batches'))
         return run_batch(args.name, entries, logs_dir=args.logs_dir, cores=args.parallel, jobs=args.jobs,
                          nice=os.nice(0), command=[sys.executable, '-m', 'triforce.eval_batch', *argv],
-                         extra={'models_dir': args.models_dir, **({'team': team['name']} if team else {})})
+                         extra={'models_dir': args.models_dir, **({'team': team['name']} if team else {}),
+                                **({'teacher_health': args.teacher_health} if args.teacher_health else {})})
     except (BatchError, store.StoreError) as error:
         print(f"triforce eval-batch: error: {error}", file=sys.stderr)
         return 2

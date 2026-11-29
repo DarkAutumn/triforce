@@ -13,7 +13,9 @@ With ``--try-others K:P`` (as lab training's: the look-ahead tries K other candi
 the play unchanged) also ``tried_actions`` ``[n, K, 3]`` and ``tried_lost`` ``[n, K]`` (1 lost health, 0 not, -1
 untried): hit labels on the actor's own states, recorded with no update. ``--state-route ROUTE`` keeps every family
 to that route's states (as lab training's); ``--teacher KEY=CKPT`` has another network play a family's rooms (with
-``--actor teacher``: one actor a family, e.g. each family's own combination)."""
+``--actor teacher``: one actor a family, e.g. each family's own combination).  A teacher whose checkpoint its health
+check flags (``lab.health``: taken after a collapse) is refused unless ``--allow-unhealthy-teacher KEY`` names it;
+``dataset.json`` records every teacher's health (``teacher_health``)."""
 
 import argparse
 import json
@@ -26,7 +28,8 @@ import numpy as np
 from .. import registry
 from ..events import progress_job
 from ..jobs import announce, work
-from .collect import MultiCollector, Teachers, parse_families
+from .collect import MultiCollector, Teachers, parse_families, teacher_paths
+from .health import Unhealthy, check_allowed, check_teachers
 
 
 def parse_args(argv=None):
@@ -45,6 +48,9 @@ def parse_args(argv=None):
                         help="every family on this route's states alone (lab.collect.route_only), as lab training's")
     parser.add_argument('--teacher', nargs='*', default=[], metavar='KEY=CKPT',
                         help="a family's teacher (the actor with --actor teacher) other than the one playing it today")
+    parser.add_argument('--allow-unhealthy-teacher', nargs='*', default=[], metavar='KEY',
+                        help="record with these keys' teachers although their checkpoint's health check flags it "
+                             "(triforce.lab.health); recorded in dataset.json")
     parser.add_argument('--out', required=True)
     parser.add_argument('--logs-dir', default=None, help="the log folder's root (default logs/, $TRIFORCE_LOGS_DIR)")
     parser.add_argument('--try-others', default=None, metavar='K:P',
@@ -81,13 +87,19 @@ def main(argv=None) -> Path:
                               states_dir=args.states_dir)
     keys = [f.key for f in families]
     root = registry.models_root(args.models_dir)
+    overrides = dict(t.split('=', 1) for t in args.teacher)
+    try:
+        check_allowed(args.allow_unhealthy_teacher, keys)
+        health = check_teachers({k: str(p) for k, p in teacher_paths(keys, root, overrides, args.state_route).items()},
+                                args.allow_unhealthy_teacher, 'lab.record')
+    except Unhealthy as error:
+        raise SystemExit(str(error)) from None
     total = args.rollouts * args.steps_per_env * args.parallel
     announce('record', work(train_steps=total), 'lab-record')
     with progress_job('lab-record', 'eval', total, unit='decisions', root=args.logs_dir,
                       work=work(train_steps=total)) as progress:
         out.mkdir(parents=True, exist_ok=True)
-        teachers = Teachers(keys, args.device, root, checkpoints=dict(t.split('=', 1) for t in args.teacher),
-                            route=args.state_route)
+        teachers = Teachers(keys, args.device, root, checkpoints=overrides, route=args.state_route)
         student = registry.load_model(args.student)[0] if args.student else teachers.networks[keys[0]]
         from .train import parse_try_others  # pylint: disable=import-outside-toplevel
         collector = MultiCollector(families, out / 'run', args.steps_per_env, 0.99, 0.95, seed=args.seed,
@@ -95,7 +107,7 @@ def main(argv=None) -> Path:
                                    tried=parse_try_others(args.try_others))
         (out / 'dataset.json').write_text(json.dumps({
             'families': keys, 'actor': args.actor, 'student': args.student, 'teachers': teachers.paths,
-            'try_others': args.try_others, 'state_route': args.state_route,
+            'teacher_health': health, 'try_others': args.try_others, 'state_route': args.state_route,
             'envs': collector.shares, 'steps_per_env': args.steps_per_env, 'seed': args.seed}, indent=2),
             encoding='utf-8')
         try:
