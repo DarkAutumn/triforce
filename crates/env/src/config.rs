@@ -464,11 +464,6 @@ pub struct ObsConfig {
     /// today's networks were trained.
     #[serde(default, deserialize_with = "de_bool")]
     pub chase: bool,
-    /// Fill the `entity_shooter` observation block (schema 10, round 40, "The Goriya teacher" and "Every shooter":
-    /// when each shooter fires next, every type `zelda::shooter::throw` covers; `env::observation::shooter_block`).
-    /// Default off: zeros, as today's networks were trained.
-    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
-    pub shooter: bool,
 }
 
 impl Default for ObsConfig {
@@ -479,7 +474,6 @@ impl Default for ObsConfig {
             hidden_positions: HiddenPositions::Ram,
             threat: false,
             chase: false,
-            shooter: false,
         }
     }
 }
@@ -2318,7 +2312,7 @@ mod tests {
             "reward: {exposed_attack_penalty: -0.1}",
             "reward: {exposed_attack_penalty: .nan}",
             "reward: {block_own_decay: 2}",
-            "obs: {shooter: maybe}",
+            "obs: {shooter: true}", // schema 11: entity_shooter is always filled, no switch
             "reward: {bomb_catch_min: -1}",
             "items: {bomb_catch: 256}",
             "reward: {sword_blocked_penalty: -0.25}",
@@ -2351,7 +2345,6 @@ mod tests {
             "reward: {aimless_penalty: 0.001}",
             "reward: {chase_penalty: 0.002, bomb_catch_min: 2}",
             "reward: {exposed_attack_penalty: 0.1, block_reward: 1.5, block_own_decay: true}",
-            "obs: {shooter: true}",
             "items: {bombs: free, bomb_catch: 2}",
         ] {
             assert!(minimal(ok).is_ok(), "{ok} should load: {:?}", minimal(ok).err());

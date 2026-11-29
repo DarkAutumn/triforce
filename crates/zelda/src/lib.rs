@@ -43,7 +43,9 @@ pub mod tiles;
 pub mod threat;
 pub mod vars;
 pub mod visits;
+pub mod watch;
 pub mod whirlwind;
+pub mod wizzrobe;
 
 pub use actions::{Action, ActionMask, MASK_SIZE, compute_action_mask};
 pub use change::{Change, LookAhead, MazeLoop, Observed};

@@ -679,7 +679,7 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   read `InvRupees` ($66D), so while a count runs (0x0f's 100 rupees: 200 frames) the network sees the purse climb one
   at a time. For the next retrain they read the purse (`InvRupees` + `InvRupeesToAdd` − `InvRupeesToSubtract`), with
   an observation schema bump (it changes what the columns mean, so not inside 2.0.1.x: it would refuse every
-  2.0.1.x network).
+  2.0.1.x network). **Built (Obs58, Nov 28, branch `obs58`): observation schema 11, docs/observation-2.0.2.0.md.**
 - **No red ring, two retrains from now (2.0.3.0)** (the owner, Nov 28): "I think we are covering up real problems
   getting the red ring. It's counter to our speedrun goals (no speedrunner gets it), and it allows sloppy play from
   then on. We are adding to the backlog that in TWO retrains from now, we are removing the red ring. This will not be
@@ -705,7 +705,11 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   four, taken only if its target tile is walkable). An input per blue Wizzrobe: frames to its next turn and that
   turn's axis, frames to its stand / teleport try, teleporting or not (and the walkable candidate landings). Measure
   first how many hearts blue Wizzrobes take on the then-current team (Wizz50, Nov 27, 2.0.0.15 vs the first new team
-  in 6x38: touch 1.07 vs 1.48 hits a visit; 9x05 magic 0.85 vs 1.71).
+  in 6x38: touch 1.07 vs 1.48 hits a visit; 9x05 magic 0.85 vs 1.71). **Built for 2.0.2.0 (Obs58, Nov 28, branch
+  `obs58`): `entity_wizzrobe`, schema 11, docs/observation-2.0.2.0.md "Blue Wizzrobe": what a player sees and can
+  learn (its phase, the frames walked and the chance its stand comes, the walkable landings, the landing while it
+  teleports, the next turn once one was seen), never the drawn phase length, the drawn diagonal or the counter before
+  a seen turn. The hearts measure was not taken.**
 
 - **Decisions during a knockback, for the next retrain** (the owner, Nov 27). Noop51's census: decisions are handed
   out mid-shove (a hit interrupts the running action on the shove's first frames); the game ignores directions then
@@ -721,4 +725,6 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   So he's choosing to move from a position that he won't start walking from. I feel like there's a bigger fix to
   this in the next retrain." Ideas: the observation says where the shove lands and how many frames are left
   (`ObjShoveDistance` $D3, 4 px a frame, cut at an unwalkable tile on the grid); or a hit is an interrupt that
-  returns at the landing, with the mid-shove attack as its own decision.
+  returns at the landing, with the mid-shove attack as its own decision. **Built for 2.0.2.0 (Obs58, Nov 28, branch
+  `obs58`): the first idea, `link` `shove_land_dx`, `shove_land_dy`, `shove_frames` (schema 11,
+  docs/observation-2.0.2.0.md); today's mask stays.**

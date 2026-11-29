@@ -171,6 +171,7 @@ fn space_matches_contract() {
         "chase",
         "entity_chase",
         "entity_shooter",
+        "entity_wizzrobe",
     ]
     .into_iter()
     .collect();

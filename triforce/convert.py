@@ -36,7 +36,10 @@ mode: the converted model acts as the source did), the specialist's ``promoted``
 sha1: measure the converted run again for a canonical evaluation of its own). A checkpoint that is not exactly the old
 layout (schemas, shapes, the feature names it implies, the action heads) is refused; its run's ``version`` is
 provenance only and decides nothing (AGENTS.md "Versioning"). Inputs added elsewhere in the same release join
-``ADDED`` (names are matched; a name the current observation doesn't have is ignored).
+``ADDED`` (names are matched; a name the current observation doesn't have is ignored). Schema 11 (2.0.2.0,
+docs/observation-2.0.2.0.md) added 3 columns at ``link``'s end (``shove_land_dx``, ``shove_land_dy``,
+``shove_frames``) and changed what ``link`` ``rupees`` reads (the purse, not ``InvRupees``: the same value but while a
+count runs): a converted model reads the purse there.
 """
 
 import argparse
@@ -65,7 +68,8 @@ SOURCE_OBS_SCHEMA = registry.CONVERTIBLE_OBS_SCHEMA
 ADDED = {
     'entity_features': ('touch_harms', 'weapon_target', 'touch_damage', 'visible', 'phase', 'phase_time', 'in_line',
                         'ringleader'),
-    'link': ('sword_blocked', 'sword_blocked_time', 'arrow_usable', 'rupee_reserve', 'rupees_spare', 'rupees_few'),
+    'link': ('sword_blocked', 'sword_blocked_time', 'arrow_usable', 'rupee_reserve', 'rupees_spare', 'rupees_few',
+             'shove_land_dx', 'shove_land_dy', 'shove_frames'),
     'room_state': ('frame_phase_32', 'frame_phase_64', 'wallmaster_cooldown', 'wallmaster_lure'),
 }
 FIRST_LAYERS = ('mlp_extractor.policy_net.0.weight', 'mlp_extractor.value_net.0.weight')

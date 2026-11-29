@@ -107,7 +107,7 @@ def test_manifest_diff_names_a_task_switch_a_group_member_and_an_architecture_ke
 def test_a_group_run_records_where_its_network_came_from_and_diff_names_an_override(tmp_path, capsys):
     """``groups.yaml``'s ``network:`` block (the generation's ``hitnet`` at 768) trains with ``--group`` alone; a
     command-line ``--arch-config`` key over it is printed in one line and named by ``manifest diff``."""
-    both = _task(tmp_path, 'both', obs={'threat': True, 'chase': True, 'shooter': True})
+    both = _task(tmp_path, 'both', obs={'threat': True, 'chase': True})
     pinned = groups.get('rooms').network
     group = Group('pair', 'd3first', ('ow-start@d3first',), {}, pinned)
     families = [f'ow-start@d3first={both}']
@@ -339,25 +339,25 @@ def test_a_rehearsal_of_rows_recorded_with_a_switch_off_is_refused(tmp_path):
 
 
 def test_lab_train_refuses_a_rehearsal_cache_recorded_with_its_students_switch_off(tmp_path):
-    """The reviewer's case end to end: a shooter-reading hitnet on a shooter task, ``--rehearse`` a cache whose source
+    """The reviewer's case end to end: a threat-reading hitnet on a threat task, ``--rehearse`` a cache whose source
     recorded no switches on: refused before anything is made (it trained, pulled toward zeros)."""
-    task = _task(tmp_path, 'shooter', obs={'shooter': True})
+    task = _task(tmp_path, 'threat', obs={'threat': True})
     cache = tmp_path / 'cache'
     cache.mkdir()
     fields = [f'obs/{k}' for k in native_spec() if k != 'action_mask'] + ['action_mask', 'teacher_joint']
     (cache / 'cache.json').write_text(json.dumps({'keys': ['zol@d3first'], 'fields': fields, 'recorded': [
         {'data': 'd', 'key': 'zol@d3first', 'source': 'resets', 'obs': {}}]}))
     small = {'d_model': 16, 'layers': 1, 'link_out': 16, 'hidden_dim': 32, 'depth': 1, 'hit_dim': 16, 'hit_depth': 1}
-    with pytest.raises(recipe.Refused, match=r'zol@d3first/resets obs\.shooter'):
+    with pytest.raises(recipe.Refused, match=r'zol@d3first/resets obs\.threat'):
         train.main(['--name', 'reh', '--run-id', 'r1', '--families', f'ow-start={task}', '--parallel', '1',
                     '--steps-per-update', '32', '--device', 'cpu', '--models-dir', str(tmp_path / 'models'),
                     '--all-routes', '--iterations', '1', '--arch', 'hitnet', '--arch-config',
-                    json.dumps({**small, 'tokens': ['type', 'features', 'shooter']}), '--rehearse', str(cache)])
+                    json.dumps({**small, 'tokens': ['type', 'features', 'threat']}), '--rehearse', str(cache)])
     assert not (tmp_path / 'models' / 'reh').exists()
 
 
 def test_the_darknut_teacher_refuses_its_task_demos_recorded_before_the_shooter_block():
-    """e093604c (``obs.shooter`` in every generation task, ``shooter`` in every teacher's tokens): ``--group darknut``
+    """e093604c (``shooter`` in every teacher's tokens; schema 11 adds ``wizzrobe``): ``--group darknut``
     as recorded is refused by ``check_demos``, its task's ``demos:`` files holding no ``entity_shooter``; re-running
     that stage-1 teacher needs them recorded again, or ``--no-task-demos`` (round40.md, Stage52), which drops the
     cloning term."""

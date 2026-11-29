@@ -207,8 +207,9 @@ def _effective(config) -> str:
 
 
 def test_every_generation_task_trains_from_scratch_with_the_generations_inputs():
-    """Round 40 (the lead's pins): every teacher's d3first task has `obs.threat`, `obs.chase` and `obs.shooter` on
-    (Stage52: stage 2's one network reads every teacher's inputs), the aimless penalty at 0.002 (`_generation.yaml`,
+    """Round 40 (the lead's pins): every teacher's d3first task has `obs.threat` and `obs.chase` on (Stage52: stage
+    2's one network reads every teacher's inputs; `entity_shooter` and `entity_wizzrobe` have no switch since schema
+    11), the aimless penalty at 0.002 (`_generation.yaml`,
     one place), no chase penalty (an arm, not a default), no warm start, and the route's states only; the
     exposed-attack penalty at 0.1 in the Goriya teacher's task and the walkers' eight (the owner, Nov 26), nowhere
     else; darknut's bombs catch two or more; the Bubble rooms' items as Switch40 measured."""
@@ -220,7 +221,7 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
     for family in GENERATION:
         config = load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml'))
         assert config.name == family
-        assert config.obs.threat and config.obs.chase and config.to_dict()['obs'].get('shooter'), family
+        assert config.obs.threat and config.obs.chase and 'shooter' not in config.to_dict()['obs'], family
         assert config.reward.aimless_penalty == 0.002 and config.reward.chase_penalty == 0, family
         assert config.to_dict()['reward'].get('exposed_attack_penalty', 0) == (0.1 if family in exposed else 0), family
         assert config.warm_start is None, family
@@ -312,17 +313,17 @@ def test_a_chain_refuses_a_network_that_reads_a_block_its_switch_leaves_zero(tmp
     assert Policies(tmp_path, networks={'darknut': plain}, names=['darknut'], route='d2first').names == ['darknut']
 
 
-def test_a_teacher_without_the_shooter_group_plays_a_task_that_fills_it():
-    """Stage52: every generation task fills `entity_shooter`; a teacher that reads threat and chase but not shooter
-    (the walkers', the bosses') is chained there as before: the guard refuses only a block read and left off."""
+def test_a_network_reading_the_always_filled_blocks_plays_on_any_chain(tmp_path):
+    """Schema 11 (docs/observation-2.0.2.0.md): `entity_shooter` and `entity_wizzrobe` have no switch, every task
+    fills them, so a teacher reading them is chained on any route, `d2first`'s bare tasks included; the guard refuses
+    only a switched block read and left off."""
     require_rom()
-    teacher = _reader(['type', 'features', 'rel', 'threat', 'chase'])
-    reads = switched_reads(teacher)
-    assert 'entity_shooter' not in reads
+    teacher = _reader(['type', 'features', 'rel', 'contact', 'shooter', 'wizzrobe'])
+    assert switched_reads(teacher) == {}
+    assert Policies(tmp_path, networks={'zol': teacher}, names=['zol'], route='d2first').names == ['zol']
     for trained in (False, True):
         config = SpecialistConfig.for_chain('zol', 'd3first', trained=trained)
-        assert config.to_dict()['obs'].get('shooter')
-        check_inputs('zol@d3first', reads, config, 'd3first')     # no raise
+        check_inputs('zol@d3first', switched_reads(teacher), config, 'd3first')     # no raise
 
 
 # `env::config::TRAINED_FROM_ROUTE_TASK`: the keys a slot whose network trained on the route's task takes from it.

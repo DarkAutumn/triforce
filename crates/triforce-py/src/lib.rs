@@ -359,9 +359,8 @@ mod _native {
     use crate::emu::PyLiveGame;
     #[pymodule_export]
     use crate::game::{
-        PyChange, PyGame, PyGameState, PySnapshot, chase_blocks, chase_probe, danger_blocks, exposed_probe,
-        hearts_encoding, observe, power_on_delay, power_on_idle_states, power_on_name, lane_probe, shooter_blocks,
-        shooter_probe, threat_blocks,
+        PyChange, PyGame, PyGameState, PySnapshot, PyWatch, chase_blocks, chase_probe, danger_blocks, exposed_probe,
+        hearts_encoding, observe, power_on_delay, power_on_idle_states, power_on_name, lane_probe, threat_blocks,
     };
     #[pymodule_export]
     use crate::policy::{PyPolicy, act_mode, act_probabilities, keyed_noise};
@@ -436,6 +435,10 @@ mod _native {
         m.add(
             "ENTITY_SHOOTER_FEATURES",
             pyo3::types::PyTuple::new(py, &names.entity_shooter)?,
+        )?;
+        m.add(
+            "ENTITY_WIZZROBE_FEATURES",
+            pyo3::types::PyTuple::new(py, &names.entity_wizzrobe)?,
         )?;
         m.add(
             "HISTORY_FEATURES",

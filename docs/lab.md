@@ -313,8 +313,8 @@ Each stops the run before the queue gives it a place (exit 2), with what to chan
 - a task's `warm_start` (the lab never loads one: `--load` names the start, and the generation trains from scratch):
   set it to null, or `--allow-warm-start` to train without it;
 - tasks that set an `obs.` switch differently (one network reads one observation);
-- a network that reads `obs.threat`'s, `obs.chase`'s or `obs.shooter`'s blocks (`hitnet`'s token groups `threat`,
-  `chase`, `shooter`; also inside a `hitshift`) while the tasks leave the switch off (it would read zeros), or tasks that
+- a network that reads `obs.threat`'s or `obs.chase`'s blocks (`hitnet`'s token groups `threat`, `chase`; also inside
+  a `hitshift`; `shooter` and `wizzrobe` have no switch since schema 11) while the tasks leave the switch off (it would read zeros), or tasks that
   turn one on that the network does not read (`lab.recipe.SWITCH_KEYS`; `obs.target` and `obs.objective` fill blocks
   every network reads, so only the agreement covers them; a loaded `hitnet` is widened first, "Continuing with a new
   input" below);
@@ -662,7 +662,7 @@ held-out KL and the hit head's precision on held-out rows, then the rooms tier a
   student.json` (one network for some keys), `run --checkpoint KEY=CKPT ...`, `compare team.json student.json`;
   `run --act MODE` plays another act mode than the manifest's (the planner beside a result:
   `temperature:0.5+relax:16+plan:16:1`, for networks the Rust actor plays). A network that reads the generation's
-  switched blocks (`runner.switched_reads`: `threat`, `chase`, `shooter`) plays each entry with the config its chain
+  switched blocks (`runner.switched_reads`: `threat`, `chase`) plays each entry with the config its chain
   slot has (`runner.chain_config(family, route, trained=True)`: the route task's inputs and rules of play), today's
   networks on the family's own task as the references were played (`bench.network_task`); teachers and their student
   are compared on the same footing. A store team spec plays as `TRIFORCE_TEAM=SPEC ... run --team`.

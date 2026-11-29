@@ -296,12 +296,21 @@ RECORDED_OFF_SHARE = {'darknut': 0.5, 'ow-boulder': 0.5, 'ow-leever': 0.5, 'ow-l
                       'ow-zora': 0.75, 'stalfos-keese-gel': 0.5, 'vire': 0.5}
 
 
-def _old_columns(obs: dict) -> dict:
-    """``obs`` with only the schema 5 keys (schema 7's new keys left out) and columns (by name) of the widened keys."""
+# asm:InvRupees ($66D): schema 11 (2.0.2.0, docs/observation-2.0.2.0.md) made `link` `rupees` read the purse
+# (`InvRupees` + to add − to subtract); the hash takes the column as schema 5 computed it, `InvRupees` / 255 from the
+# env's RAM, so every trace hashes as recorded and only that column's meaning moved (ow-octorok's and vire's traces
+# that count a rupee in differed without it, in the test's first run on schema 11).
+INV_RUPEES = 0x66D
+
+
+def _old_columns(obs: dict, ram) -> dict:
+    """``obs`` with only the schema 5 keys (schema 7's new keys left out) and columns (by name) of the widened keys,
+    `rupees` as schema 5 read it from ``ram``."""
     old = {key: value for key, value in obs.items() if key in convert.OBS_SPEC}
     for key in ('entity_features', 'link', 'room_state'):
         names = convert.FEATURE_NAMES[key]
         old[key] = np.asarray(obs[key])[..., [names.index(n) for n in convert.old_names(key)]]
+    old['link'][convert.old_names('link').index('rupees')] = np.float32(int(ram[INV_RUPEES]) / 255.0)
     return old
 
 
@@ -343,10 +352,10 @@ def family_hashes(name: str, recorded=None) -> dict:
         rng = np.random.default_rng(index)
         sha = hashlib.sha256()
         obs, _ = env.reset(seed=index, options={'start_state': path})
-        _digest(sha, _old_columns(obs))
+        _digest(sha, _old_columns(obs, np.frombuffer(env.state.ram, dtype=np.uint8)))
         for _ in range(STEPS):
             obs, _, terminated, truncated, _ = env.step(_action(obs['action_mask'], rng))
-            _digest(sha, _old_columns(obs))
+            _digest(sha, _old_columns(obs, np.frombuffer(env.state.ram, dtype=np.uint8)))
             if terminated or truncated:
                 break
         out[Path(path).name] = sha.hexdigest()

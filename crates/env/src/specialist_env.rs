@@ -504,8 +504,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             builder: ObservationBuilder::new(config.obs.objective, config.obs.target)
                 .with_hidden_positions(config.obs.hidden_positions)
                 .with_threat(config.obs.threat)
-                .with_chase(config.obs.chase)
-                .with_shooter(config.obs.shooter),
+                .with_chase(config.obs.chase),
             specialist: Arc::from(config.name.as_str()),
             config,
             data,

@@ -183,7 +183,10 @@
   "arrow_usable",
   "rupee_reserve",
   "rupees_spare",
-  "rupees_few"
+  "rupees_few",
+  "shove_land_dx",
+  "shove_land_dy",
+  "shove_frames"
  ],
  "ENTITY_FEATURES": [
   "presence",
@@ -370,7 +373,27 @@
  "ENTITY_SHOOTER_FEATURES": [
   "loaded",
   "throw_time",
-  "will_throw"
+  "will_throw",
+  "may_throw",
+  "heat"
+ ],
+ "ENTITY_WIZZROBE_FEATURES": [
+  "blue",
+  "walking",
+  "walked",
+  "stop_soon",
+  "standing",
+  "try_time",
+  "land_NW",
+  "land_NE",
+  "land_SW",
+  "land_SE",
+  "teleporting",
+  "land_dx",
+  "land_dy",
+  "turn_known",
+  "turn_time",
+  "turn_vertical"
  ],
  "spaces": {
   "action_mask": {
@@ -435,7 +458,7 @@
   },
   "link": {
    "shape": [
-    93
+    96
    ],
    "dtype": "float32",
    "low": -1.0,
@@ -502,10 +525,19 @@
   "entity_shooter": {
    "shape": [
     12,
-    3
+    5
    ],
    "dtype": "float32",
    "low": 0.0,
+   "high": 1.0
+  },
+  "entity_wizzrobe": {
+   "shape": [
+    12,
+    16
+   ],
+   "dtype": "float32",
+   "low": -1.0,
    "high": 1.0
   }
  },

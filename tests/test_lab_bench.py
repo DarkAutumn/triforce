@@ -168,12 +168,12 @@ def test_a_generation_network_plays_the_bench_on_the_routes_task_and_todays_on_i
     routed = chain_config('darknut', 'd3first', trained=True).to_dict()
     want = {k: v for k, v in routed.items() if k not in ('start_states', 'ram_randomization')}
     assert {k: v for k, v in config.to_dict().items() if k in want} == want
-    assert config.obs.threat and config.obs.chase and config.to_dict()['obs'].get('shooter')
+    assert config.obs.threat and config.obs.chase
     assert config.items.bomb_catch == 2 and config.to_dict()['ram_randomization']['hp'] is None
     plain, _ = bench.network_task('darknut@d3first', entry, None, 'd3first', tmp_path, {})
     bare = load_specialist('darknut').to_dict()
     assert plain.to_dict()['obs'] == bare['obs'] and plain.items.bomb_catch == 0
-    with pytest.raises(RunnerError, match=r'obs\.chase and obs\.shooter and obs\.threat are off'):
+    with pytest.raises(RunnerError, match=r'obs\.chase and obs\.threat are off'):
         bench.network_task('darknut', {**entry, 'key': 'darknut'}, None, 'd2first', tmp_path, reads)
 
 

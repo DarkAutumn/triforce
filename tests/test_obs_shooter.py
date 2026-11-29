@@ -1,9 +1,11 @@
-"""Observation schema 10 (round40.md "The Goriya teacher", "Every shooter"): ``entity_shooter`` is
-``_native.shooter_blocks`` of the same RAM with ``obs.shooter`` on, all zero with it off (the default), and the switch
-changes nothing else the env returns; against recorded games the shot rules (``zelda::shooter``) say exactly when a
-blue Goriya throws and give a red one's throws their 2-in-256 chance, and say every shot of the walking shooters
-(Lynels, Moblins, Octoroks), the Zora, Aquamentus, Gohma and the red Wizzrobe on the frame before it and through the
-16 frames before it, with the walking shooters' random gates read from the game's own register."""
+"""Observation schema 11's shooter and blue Wizzrobe inputs (docs/observation-2.0.2.0.md; ``entity_shooter`` since
+schema 10, round40.md "The Goriya teacher", "Every shooter"): always filled, no switch; against recorded games, with a
+``_native.Watch`` fed every frame as the engine's machine feeds its own, the shot rules (``zelda::shooter``) never
+let a Goriya throw where they said it could not, are sure exactly where it does, weigh a blue Goriya's timer by the
+catch's chances (calibrated) and give a red one's throws its gate's chance; they say every shot of the walking
+shooters (Lynels, Moblins, Octoroks), the Zora, Aquamentus, Gohma and the red Wizzrobe on the frame before it and
+through the 16 frames before it, with the walking shooters' random gates read from the game's own register; and a
+blue Wizzrobe's stand, turn and landing come as its row said."""
 
 import functools
 from collections import defaultdict
@@ -13,7 +15,7 @@ import numpy as np
 import pytest
 
 from triforce import _native
-from triforce.observation import ENTITY_SHOOTER_FEATURES, observation_space
+from triforce.observation import ENTITY_SHOOTER_FEATURES, ENTITY_WIZZROBE_FEATURES, observation_space
 from triforce.specialist import load_specialist
 
 from .conftest import REPO_STATES_DIR
@@ -24,21 +26,20 @@ GOLDEN_D2 = ROOT / 'corpus' / 'replays' / 'golden-d2first-34-networks.tfreplay'
 ACTIONS = ['WAIT 8', 'MOVE N 8', 'SWORD N', 'MOVE W 8', 'WAIT 16', 'MOVE E 8', 'SWORD E', 'MOVE S 8']
 OBJ_TYPE, OBJ_DIR, OBJ_STATE, OBJ_SHOVE_DIR, OBJ_GRID_OFFSET = 0x34F, 0x98, 0xAC, 0xC0, 0x394
 CHASE_X, CHASE_Y, GAME_MODE = 0x61, 0x62, 0x12
-# `_native.shooter_probe` columns.
-P_COVERED, P_LOADED, P_TIME, P_WILL, P_NEXT = range(5)
+# `_native.Watch.shooter_probe` columns.
+P_COVERED, P_LOADED, P_TIME, P_WILL, P_MAY, P_HEAT = range(6)
 # The types `zelda::shooter::throw` covers.
 COVERED = (0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x11, 0x3D, 0x33, 0x34, 0x24)
+BLUE_WIZZROBE = 0x23
 
 
-def _play(family: str, state: str, shooter: bool, actions=ACTIONS, steps: int = 60):
+def _play(family: str, state: str, actions=ACTIONS, steps: int = 60):
     config = load_specialist(family)
-    config = config.replace(obs={**vars(config.obs), 'shooter': shooter})
     env = _native.Env(config, start_state=state, seed=3, strict_actions=False, states_dir=REPO_STATES_DIR)
     obs, _ = env.reset(seed=3)
     out = []
     for step in range(steps):
-        ram = np.frombuffer(env.state.ram, dtype=np.uint8)[:0x800].copy()
-        out.append((obs, ram))
+        out.append(obs)
         obs, _, terminated, truncated, _ = env.step(actions[step % len(actions)])
         if terminated or truncated:
             break
@@ -48,22 +49,20 @@ def _play(family: str, state: str, shooter: bool, actions=ACTIONS, steps: int = 
 @pytest.mark.parametrize('family, state, types, actions', [
     ('goriya', '7_1bw_0', (0x05,), ACTIONS),
     ('ow-moblin', '0_52e_0', (0x03, 0x04), ['WAIT 8', 'SWORD W', 'MOVE W 8', 'WAIT 16', 'SWORD N', 'MOVE E 8'])])
-def test_the_block_is_shooter_blocks_with_the_switch_and_zero_without(family, state, types, actions):
-    """7x1b's Blue Goriyas and 0x52's Moblins: the block fills the covered shooters' rows and nothing else."""
-    on, off = _play(family, state, True, actions), _play(family, state, False, actions)
-    assert len(on) == len(off) > 10
+def test_the_blocks_are_filled_without_a_switch_for_the_covered_types_only(family, state, types, actions):
+    """7x1b's Blue Goriyas and 0x52's Moblins, on the bare task (no `obs` switch): `entity_shooter` fills the covered
+    shooters' rows and nothing else, `entity_wizzrobe` only a blue Wizzrobe's, both inside the space."""
+    run = _play(family, state, actions)
+    assert len(run) > 10
     space = observation_space()
     seen = np.zeros(len(ENTITY_SHOOTER_FEATURES))
-    for (a, ram), (b, _) in zip(on, off):
-        for key in a:
-            if key != 'entity_shooter':
-                assert np.array_equal(a[key], b[key]), key
-        assert not b['entity_shooter'].any()
-        assert np.array_equal(a['entity_shooter'], _native.shooter_blocks(ram[None])[0])
-        assert space['entity_shooter'].contains(a['entity_shooter'])
-        covered = np.isin(a['entity_types'], COVERED)
-        assert not a['entity_shooter'][~covered].any(), "only the covered shooters' rows"
-        seen = np.maximum(seen, a['entity_shooter'][np.isin(a['entity_types'], types)].max(axis=0, initial=0))
+    for obs in run:
+        assert space['entity_shooter'].contains(obs['entity_shooter'])
+        assert space['entity_wizzrobe'].contains(obs['entity_wizzrobe'])
+        covered = np.isin(obs['entity_types'], COVERED)
+        assert not obs['entity_shooter'][~covered].any(), "only the covered shooters' rows"
+        assert not obs['entity_wizzrobe'][obs['entity_types'] != BLUE_WIZZROBE].any()
+        seen = np.maximum(seen, obs['entity_shooter'][np.isin(obs['entity_types'], types)].max(axis=0, initial=0))
     names = list(ENTITY_SHOOTER_FEATURES)
     assert seen[names.index('loaded')] == 1 and seen[names.index('throw_time')] > 0, f"{state}'s shooters hold"
 
@@ -76,34 +75,31 @@ def _kept_shove(ram, s) -> bool:
     return shove != 0 and not (shove & 0x80 and across and ram[OBJ_GRID_OFFSET + s] != 0)
 
 
-def test_a_recorded_game_throws_when_the_rule_says():
-    """Every frame of the corpus's golden ``d3first`` run in a Goriya room (Dungeons 1, 2 and 7): a throw is the frame a
-    Goriya's ObjState bit 7 rises. The probe of the frame before (``next``: every condition but a red one's random
-    byte holds on the next frame) must agree with it exactly for a blue Goriya, but where the rule's input moved under
-    it: the chase target moved and the Goriya decides on a grid point that frame (Link's own move comes first in the
-    frame), or a knockback the game keeps (a wall may cut it short); a red one never throws without ``next``, and with
-    it about 2 frames in 256. Every blue throw had ``will_throw`` = 1 on each of the 15 frames before it (its spawn
-    cloud's included), but where the chase target moved between that frame and the throw, a kept knockback ran, or the
-    room had no free slot or 4 shots flying then and a shot ended since (the rule reads them as they stand); and
-    ``will_throw`` = 1 is followed by a blue's throw in most frames (Link's hits, stuns and moves cancel the rest)."""
-    player = _native.ReplayPlayer(GOLDEN.read_bytes())
+@functools.lru_cache(maxsize=None)
+def _goriyas(path: Path) -> dict:
+    """Every frame of a recorded game in a Goriya room, the watch fed every frame: per Goriya and frame before, the
+    probe against the throw (a throw: ObjState bit 7 rising), the excuses where the rule's input moved under it in the
+    frame (the chase target moved and the Goriya decides on a grid point that frame, Link's own move first; a knockback
+    the game keeps, which a wall may cut short), and each blue throw's 15 frames before."""
+    player = _native.ReplayPlayer(path.read_bytes())
+    watch = _native.Watch()
+    out = {'blue_said_never': 0, 'blue_sure': np.zeros(2, int), 'blue_calibration': [0.0, 0],
+           'red_never': 0, 'red_sure': np.zeros(2, int), 'red_heat_after_throw': [], 'red_heat_rises': [0, 0],
+           'excused': 0, 'throws': [], 'history': {}}
     prev = None
-    counts = {'blue': np.zeros((2, 2), int), 'red': np.zeros((2, 2), int)}
-    excused = 0
-    windows, throws = [], set()
-    history = {}                # frame -> (chase target, room for a shot, {blue slot: (will_throw, kept knockback)})
     while player.frame < player.frames:
         player.step(1, False)
         ram = np.asarray(player.ram(), dtype=np.uint8)[:0x800].copy()
+        watch.frame(ram[None])
         types = ram[OBJ_TYPE + 1:OBJ_TYPE + 12]
         if ram[GAME_MODE] != 5 or not np.isin(types, (0x05, 0x06)).any():
             prev = None
             continue
-        probe = _native.shooter_probe(ram[None])[0]
+        probe = watch.shooter_probe(ram[None])[0]
         room = bool(np.any(types == 0)) and ram[0x34C] < 4
-        history[player.frame] = ((int(ram[CHASE_X]), int(ram[CHASE_Y])), room,
-                                 {s: (float(probe[s - 1][P_WILL]), _kept_shove(ram, s))
-                                  for s in range(1, 12) if ram[OBJ_TYPE + s] == 0x05})
+        out['history'][player.frame] = ((int(ram[CHASE_X]), int(ram[CHASE_Y])), room,
+                                        {s: (float(probe[s - 1][P_WILL]), _kept_shove(ram, s))
+                                         for s in range(1, 12) if ram[OBJ_TYPE + s] == 0x05})
         if prev is not None:
             pram, pprobe = prev
             for s in range(1, 12):
@@ -112,28 +108,73 @@ def test_a_recorded_game_throws_when_the_rule_says():
                     continue
                 row = pprobe[s - 1]
                 threw = not pram[OBJ_STATE + s] & 0x80 and bool(ram[OBJ_STATE + s] & 0x80)
-                said = bool(row[P_NEXT])
+                may = float(row[P_MAY])
                 if threw:
-                    throws.add((player.frame, s, int(t)))
-                if t == 0x05 and said != threw:
-                    moved = (pram[CHASE_X], pram[CHASE_Y]) != (ram[CHASE_X], ram[CHASE_Y])
-                    on_grid = ram[OBJ_GRID_OFFSET + s] & 0x0F == 0
+                    out['throws'].append((player.frame, s, int(t)))
+                moved = (pram[CHASE_X], pram[CHASE_Y]) != (ram[CHASE_X], ram[CHASE_Y])
+                on_grid = ram[OBJ_GRID_OFFSET + s] & 0x0F == 0
+                if (threw and may == 0) or (t == 0x05 and may == 1 and not threw):
                     if (moved and on_grid) or _kept_shove(pram, s):
-                        excused += 1
+                        out['excused'] += 1
                         continue
-                counts['blue' if t == 0x05 else 'red'][int(said), int(threw)] += 1
                 if t == 0x05:
-                    windows.append((player.frame, s, row[P_WILL]))
+                    out['blue_said_never'] += int(threw and may == 0)
+                    if may == 1:
+                        out['blue_sure'][int(threw)] += 1
+                    elif may > 0:
+                        out['blue_calibration'][0] += may
+                        out['blue_calibration'][1] += int(threw)
+                else:
+                    out['red_never'] += int(threw and may == 0)
+                    if may == 1:
+                        out['red_sure'][int(threw)] += 1
+                    if threw:
+                        out['red_heat_after_throw'].append(float(probe[s - 1][P_HEAT]))
+                    elif row[P_HEAT] > 0 and probe[s - 1][P_HEAT] > 0:          # able on both frames
+                        out['red_heat_rises'][0] += 1
+                        out['red_heat_rises'][1] += int(probe[s - 1][P_HEAT] >= row[P_HEAT])
         prev = (ram, probe)
-    blue, red = counts['blue'], counts['red']
-    assert blue[1, 1] >= 50 and blue[0, 1] == 0 and blue[1, 0] == 0, blue      # exact, every throw said
-    assert excused <= 5, excused
-    assert red[0, 1] == 0 and red[1, 1] >= 10, red
-    rate, n = red[1, 1] / red[1].sum(), red[1].sum()
-    assert abs(rate - 2 / 256) < 4 * np.sqrt(2 / 256 * (1 - 2 / 256) / n), (rate, n)
-    # The window: each blue throw at frame f said 1 on frames f-15..f-1 (the probe of frame g covers g+1..g+16).
-    checked, window_excused, missed = 0, 0, []
-    for f, s, t in sorted(throws):
+    return out
+
+
+def test_a_recorded_game_throws_when_the_rule_says():
+    """Every frame of the corpus's golden ``d3first`` run in a Goriya room (Dungeons 1, 2 and 7), the watch fed every
+    frame: no Goriya throws on a frame the probe of the frame before said it could not (``may_throw`` 0: its timer
+    out under no timer the catch could have drawn, or another condition failing), but where the rule's input moved
+    under it; a blue one throws on every frame it said it surely would (``may_throw`` 1: every other timer ruled out by
+    the frames it did not throw), and where it was in doubt its throws come as often as the chances said (the catch's
+    $30/$50/$70 at 48, 64 and 144 in 256); a red one throws about 2 frames in 256 of those it surely could."""
+    out = _goriyas(GOLDEN)
+    assert out['blue_said_never'] == 0 and out['red_never'] == 0
+    assert out['excused'] <= 10, out['excused']
+    sure = out['blue_sure']
+    assert sure[1] >= 30 and sure[0] == 0, sure
+    expected, threw = out['blue_calibration']
+    assert threw >= 10 and abs(threw - expected) < 4 * np.sqrt(expected) + 2, (threw, expected)
+    red = out['red_sure']
+    rate, n = red[1] / red.sum(), red.sum()
+    assert red[1] >= 10 and abs(rate - 2 / 256) < 4 * np.sqrt(2 / 256 * (1 - 2 / 256) / n), (rate, n)
+
+
+def test_a_red_goriyas_heat_rises_while_it_holds_and_is_gone_once_it_throws():
+    """The heat (1 − the register's chance of no pass over the frames in a row it could have thrown): over recorded
+    play it never falls from one frame to the next while the red Goriya stays able, and reads 0 on the frame its
+    boomerang is out."""
+    out = _goriyas(GOLDEN)
+    assert out['red_heat_after_throw'] and not any(out['red_heat_after_throw'])
+    checked, rose = out['red_heat_rises']
+    assert checked >= 200 and rose == checked, (rose, checked)
+
+
+def test_every_blue_throw_was_in_will_throw_on_the_frames_before_it():
+    """Each blue throw at frame f had ``will_throw`` above 0 on frames f-15..f-1 (the probe of frame g covers
+    g+1..g+16): the rule never ruled out a throw that came, but where the chase target moved between that frame and
+    the throw, a kept knockback ran, or the room had no free slot or 4 shots flying then and a shot ended since (the
+    rule reads them as they stand)."""
+    out = _goriyas(GOLDEN)
+    history = out['history']
+    checked, excused, missed = 0, 0, []
+    for f, s, t in sorted(out['throws']):
         if t != 0x05:
             continue
         target = history[f][0]
@@ -141,20 +182,16 @@ def test_a_recorded_game_throws_when_the_rule_says():
             if g not in history or s not in history[g][2]:
                 continue                                   # before the room's first play frame
             checked += 1
-            if history[g][2][s][0] == 1.0:
+            if history[g][2][s][0] > 0:
                 continue
             span = [history[k] for k in range(g, f) if k in history]
             if (any(h[0] != target for h in span) or any(h[2].get(s, (0, False))[1] for h in span)
                     or not history[g][1]):
-                window_excused += 1
+                excused += 1
                 continue
             missed.append((f, s, g, history[g][2][s][0]))
-    assert checked >= 50 * 10 and not missed, (checked, window_excused, missed[:10])
-    assert window_excused <= checked // 5, (window_excused, checked)
-    said = [(f, s) for f, s, w in windows if w == 1.0]
-    blue_throws = {(f, s) for f, s, t in throws if t == 0x05}
-    followed = sum(any((f + k, s) in blue_throws for k in range(16)) for f, s in said)
-    assert len(said) > 500 and followed / len(said) > 0.7, (followed, len(said))
+    assert checked >= 50 * 10 and not missed, (checked, excused, missed[:10])
+    assert excused <= checked // 5, (excused, checked)
 
 
 # ---------------------------------------------------------------------------------------------- every other shooter
@@ -225,22 +262,24 @@ def _held(pram, ram) -> bool:
 
 @functools.lru_cache(maxsize=None)
 def _walk(path: Path) -> dict:
-    """Every play frame of a recorded game with a covered shooter other than a Goriya: per type, the probe of the frame
-    before against the shots made (`said`, `made`: a 2x2 count; unexcused disagreements listed), each shot's 16
-    frames before, `will_throw` = 1 followed by its shot, the walking shooters' start gate and wanderers' wish against
-    the random register."""
+    """Every play frame of a recorded game with a covered shooter other than a Goriya, the watch fed every frame: per
+    type, the probe of the frame before against the shots made (`said`, `made`: a 2x2 count; unexcused disagreements
+    listed), each shot's 16 frames before, `will_throw` = 1 followed by its shot, the walking shooters' start gate and
+    wanderers' wish against the random register, and the red walking shooters' heat on the frame a stand starts."""
     player = _native.ReplayPlayer(path.read_bytes())
+    watch = _native.Watch()
     out = {'table': defaultdict(lambda: np.zeros((2, 2), int)), 'wrong': [], 'excused': defaultdict(int),
            'windows': defaultdict(lambda: [0, 0]), 'window_missed': [], 'followed': {},
-           'start': np.zeros((2, 2), int), 'start_rate': [0, 0], 'wish': np.zeros((2, 2), int)}
+           'start': np.zeros((2, 2), int), 'start_rate': [0, 0], 'wish': np.zeros((2, 2), int), 'stand_heat': []}
     history, shots, freed, held, prev = {}, [], set(), set(), None
     while player.frame < player.frames:
         player.step(1, False)
         ram = np.asarray(player.ram(), dtype=np.uint8)[:0x800].copy()
+        watch.frame(ram[None])
         if ram[GAME_MODE] != 5 or not np.isin(ram[OBJ_TYPE + 1:OBJ_TYPE + 12], tuple(FAMILY)).any():
             prev = None
             continue
-        probe = _native.shooter_probe(ram[None])[0]
+        probe = watch.shooter_probe(ram[None])[0]
         history[player.frame] = {s: (float(probe[s - 1][P_WILL]), _room_for(ram, int(ram[OBJ_TYPE + s])),
                                      FAMILY[int(ram[OBJ_TYPE + s])])
                                  for s in range(1, 12) if int(ram[OBJ_TYPE + s]) in FAMILY}
@@ -253,9 +292,11 @@ def _walk(path: Path) -> dict:
                 t = int(pram[OBJ_TYPE + s])
                 if t not in FAMILY or ram[OBJ_TYPE + s] != t:
                     continue
-                said, shot = bool(pprobe[s - 1][P_NEXT]), s in made
+                said, shot = pprobe[s - 1][P_MAY] == 1.0, s in made
                 if shot:
                     shots.append((player.frame, s, FAMILY[t]))
+                if t in RED_WALKING and pram[SHOOT_TIMER + s] == 0 and ram[SHOOT_TIMER + s] == 0x30:
+                    out['stand_heat'].append(float(pprobe[s - 1][P_HEAT]))
                 if said and not shot and (_held(pram, ram) or not _room_for(ram, t)):
                     out['excused']['held, or the room filled first'] += 1        # a shot of a higher slot came first
                     continue
@@ -326,10 +367,10 @@ FOLLOWED = 0.8
 
 @pytest.mark.parametrize('path', [GOLDEN, GOLDEN_D2], ids=['d3first', 'd2first'])
 def test_every_shot_is_said_on_the_frame_before_it(path):
-    """The probe of the frame before (``next``: every condition holds on the next frame) against the shots made, for
-    every covered type but the Goriyas (above): exact, but where the rule's reading of the room moved under it in the
-    frame itself: a lag frame or a freeze held every update, a higher slot's shot filled the room first or ended and
-    freed it, Link's hit or stun landed on a walking shooter."""
+    """The probe of the frame before (``may_throw`` 1: every condition holds on the next frame) against the shots
+    made, for every covered type but the Goriyas (above): exact, but where the rule's reading of the room moved under
+    it in the frame itself: a lag frame or a freeze held every update, a higher slot's shot filled the room first or
+    ended and freed it, Link's hit or stun landed on a walking shooter."""
     out = _walk(path)
     for family, fewest in FEWEST.items():
         table = out['table'][family]
@@ -365,7 +406,8 @@ def test_the_walking_shooters_random_gates_are_the_registers():
     whenever it may; a wanderer's wish is exactly its turn (in line on a turn rate at least ``Random+1,X``, or its turn
     timer out). The red gate's rate over the frames it could start: the register shifts one bit a frame, so after a
     frame that failed the next passes 1 time in 62 (it needs the old byte's top four bits set and its fifth clear, and
-    a new bit set), below a fair byte's 8 in 256."""
+    a new bit set), below a fair byte's 8 in 256. The heat on the frame before a red one's stand starts is the
+    register's chance over the run it waited: never 1 short of the longest wait (434 frames)."""
     out = _walk(GOLDEN)
     start, wish = out['start'], out['wish']
     assert start[0, 1] == 0 and start[1, 0] == 0 and start[1, 1] >= 100, start
@@ -373,3 +415,71 @@ def test_the_walking_shooters_random_gates_are_the_registers():
     eligible, started = out['start_rate']
     rate = started / eligible
     assert 1 / 100 < rate < 8 / 256, (started, eligible)
+    heats = out['stand_heat']
+    assert len(heats) >= 20 and all(0 <= h < 1 for h in heats) and np.mean(heats) > 0, heats[:10]
+
+
+# ---------------------------------------------------------------------------------------------- the blue Wizzrobe
+
+W_TIMER, W_REM, W_COUNTER = 0x28, 0x394, 0x412
+
+
+@functools.lru_cache(maxsize=None)
+def _wizzrobes(path: Path) -> dict:
+    """Every frame of a recorded game with a blue Wizzrobe, the watch fed every frame: its row of the frame before
+    against what it did: a stand begun (ObjTimer reads `$0F`), a turn of its step counter (onto a multiple of `$40`
+    while it walks), a landing (the teleport's distance run out, the timer reloaded)."""
+    player = _native.ReplayPlayer(path.read_bytes())
+    watch = _native.Watch()
+    cols = {name: i for i, name in enumerate(ENTITY_WIZZROBE_FEATURES)}
+    out = {'stands': [], 'turns': [], 'landings': [], 'rows': 0}
+    prev, start = None, {}
+    while player.frame < player.frames:
+        player.step(1, False)
+        image = np.asarray(player.ram(), dtype=np.uint8).copy()
+        ram = image[:0x800]
+        watch.frame(ram[None])
+        if ram[GAME_MODE] != 5 or not (ram[OBJ_TYPE + 1:OBJ_TYPE + 12] == BLUE_WIZZROBE).any():
+            prev = None
+            continue
+        block = watch.wizzrobe_block(image[None])[0]
+        if prev is not None:
+            pram, pblock = prev
+            for s in range(1, 12):
+                if pram[OBJ_TYPE + s] != BLUE_WIZZROBE or ram[OBJ_TYPE + s] != BLUE_WIZZROBE:
+                    start.pop(s, None)
+                    continue
+                row = pblock[s - 1]
+                out['rows'] += 1
+                if pram[W_TIMER + s] == 0x10 and ram[W_TIMER + s] == 0x0F:
+                    out['stands'].append(float(row[cols['stop_soon']]))
+                counter = int(ram[W_COUNTER + s])
+                if counter != pram[W_COUNTER + s] and counter & 0x3F == 0 and ram[W_TIMER + s] >= 0x10 \
+                        and row[cols['turn_known']]:
+                    out['turns'].append((float(row[cols['turn_time']]) * 128, bool(row[cols['turn_vertical']]),
+                                         bool(counter & 0x40)))
+                if pram[W_TIMER + s] == 0 and pram[W_REM + s] != 0 and s not in start:
+                    start[s] = (float(row[cols['land_dx']]), float(row[cols['land_dy']]), int(pram[OBJ_X]),
+                                int(pram[OBJ_Y]))
+                if pram[W_TIMER + s] == 0 and pram[W_REM + s] == 0 and ram[W_TIMER + s] >= 0x70 and s in start:
+                    dx, dy, lx, ly = start.pop(s)
+                    out['landings'].append(((int(ram[OBJ_X + s]) - lx) / 128, (int(ram[OBJ_Y + s]) - ly) / 128, dx, dy))
+        prev = (ram, block)
+    return out
+
+
+def test_a_blue_wizzrobes_row_says_what_it_does():
+    """Recorded play's blue Wizzrobes (Dungeons 6 and 9): every stand begins where ``stop_soon`` gave it a chance on the
+    frame before (it is one of the lengths still possible); every turn of its step counter seen after one was seen
+    comes on the frame ``turn_time`` said (1 or 2 walking frames off) on the axis ``turn_vertical`` said; most
+    landings are where ``land_dx``/``land_dy`` said at the teleport's first frame (a wall met on the way reverses it,
+    asm:Wizzrobe_Blue_MoveAndCheckTile, and the input does not walk that)."""
+    out = _wizzrobes(GOLDEN)
+    if not out['rows']:
+        pytest.skip('no blue Wizzrobe in the golden run')
+    assert out['stands'] and all(p > 0 for p in out['stands']), out['stands'][:10]
+    assert out['turns'], 'no turn seen after one was seen'
+    for frames, vertical, at_turn in out['turns']:
+        assert frames <= 2.0 + 1e-3 and vertical == at_turn, out['turns'][:10]
+    near = [abs(x - dx) <= 1 / 128 and abs(y - dy) <= 1 / 128 for x, y, dx, dy in out['landings']]
+    assert near and sum(near) / len(near) > 0.8, out['landings'][:10]

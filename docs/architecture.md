@@ -110,7 +110,9 @@ unwalkable tile, at a room bound, or shoved up under a person's line below Y `$8
 `actions::shove_duration`: the whole `$20` is a MOVE 16),
 and no WAIT; the executor plays that MOVE until the shove ends (`Executor::run_shove`, below). The owner's rule for
 this model (Nov 27): a WAIT that carried Link 32 pixels would teach that WAIT moves him; the MOVE's outcome is what a
-MOVE's normally is. A route's vetoed doorway takes nothing from it (the shove stops at the room bound).
+MOVE's normally is. A route's vetoed doorway takes nothing from it (the shove stops at the room bound). Since schema 11
+the observation says where the shove lands and its frames left (`link` `shove_land_dx`, `shove_land_dy`,
+`shove_frames`: `GameView::link_shove_landing`, the same walk; `docs/observation-2.0.2.0.md`).
 `GameView::can_link_move` also follows the game where it once offered a MOVE that did nothing (Noops52, Nov 27, from
 Noop51's census of 544 runs): no MOVE N past a person's line (`Y` < `$8E`) while object slot 1 holds the Grumble
 Goriya (`$36`) or a dungeon person (`$4B`-`$52`), in a dungeon as in a cave (asm:Walker_Move,
@@ -760,7 +762,7 @@ oldest schema whose checkpoints still load, "Checkpoint" below), `ROOM_VOCAB`,
 |---|---|---|
 | `room_id` | int64 [1] | index < `ROOM_VOCAB` |
 | `room_state` | float32 [89] | per-room flags from `docs/ram-catalog.md`; schema 5 ends with `maze_step` (`MazeStep` / 4 in a maze room, else 0: which loop of the Lost Hills this is); schema 6 adds 4 at its end (below) |
-| `link` | float32 [93] | schema 3 ends with `bomb_usable` (the mask allows BOMB: the mask is no network input), `bomb_reserve`, `bombs_spare` (bombs above it), `help_count` (`$50`/10), `next_kill_arms`, `drop_armed`, `drop_is_bombs`, `fairy_next` (`$627` = 15); schema 4 adds `clip_usable_N/S/W/E` (the skip is available and the specialist has `clips: true`); schema 5 `recorder_usable`, `food_usable`, `candle_usable` (the mask allows the kind); schema 6 adds 6 at its end (below) |
+| `link` | float32 [96] | schema 3 ends with `bomb_usable` (the mask allows BOMB: the mask is no network input), `bomb_reserve`, `bombs_spare` (bombs above it), `help_count` (`$50`/10), `next_kill_arms`, `drop_armed`, `drop_is_bombs`, `fairy_next` (`$627` = 15); schema 4 adds `clip_usable_N/S/W/E` (the skip is available and the specialist has `clips: true`); schema 5 `recorder_usable`, `food_usable`, `candle_usable` (the mask allows the kind); schema 6 adds 6 at its end (below); schema 11 the shove's landing, 3 at its end (below) |
 | `entity_types` | int64 [12] | 0 = empty slot |
 | `entity_features` | float32 [12, 41] | feature 0 = presence; schema 6 adds 33-40 (below) |
 | `grid` | int64 [22, 32] | tile class per 8px tile, row-major |
@@ -773,7 +775,8 @@ oldest schema whose checkpoints still load, "Checkpoint" below), `ROOM_VOCAB`,
 | `entity_threat` | float32 [12, 15] | schema 8: range-aware contact, the shooter's threat lane, the bomb carrier per entity slot; all zero unless `obs.threat` (below) |
 | `chase` | float32 [7] | schema 9: where the monsters are sent (the chase target, its flip, Link from the mirror's fixed point); all zero unless `obs.chase` (below) |
 | `entity_chase` | float32 [12, 12] | schema 9: per entity slot, what a grid-point walker may do at its next grid point; all zero unless `obs.chase` (below) |
-| `entity_shooter` | float32 [12, 3] | schema 10: per entity slot, when a shooter fires next (the Goriyas for now); all zero unless `obs.shooter` (below) |
+| `entity_shooter` | float32 [12, 5] | schema 10, always filled since schema 11: per entity slot, when a shooter fires next (below) |
+| `entity_wizzrobe` | float32 [12, 16] | schema 11: per entity slot, a blue Wizzrobe's movement as a player could learn it (below) |
 
 When the objective block is on, the env attaches the objective (`crates/env/src/objective.rs`) before calling
 the builder.
@@ -817,7 +820,7 @@ tests or draws the object on every other frame only. `hurts_on_touch` (14), `kil
 | entity 40 | `ringleader` | the living monster in NES slot 1 of a room whose secret trigger is 2 (killing it kills every monster, asm:Secret_Trigger2Ringleader) |
 | link 87, 88 | `sword_blocked`, `sword_blocked_time` | `GameView::is_sword_blocked` (`$4C` ≠ 0 or `$52E` ≠ 0); `$4C` / 16 (a Bubble's touch loads `$10`, one down every 10 frames) |
 | link 89 | `arrow_usable` | the mask's ARROW bit |
-| link 90-92 | `rupee_reserve`, `rupees_spare`, `rupees_few` | the route step's rupee reserve / 16, rupees above it / 16, min(rupees, 16) / 16 (all clamped; the reserve is `GameCompletion::rupee_reserve`, set beside the bomb reserve in both envs' `update_disabled_kinds`: 0 on all of `d2first`, 2 from the arrow shop on along `d7`) |
+| link 90-92 | `rupee_reserve`, `rupees_spare`, `rupees_few` | the route step's rupee reserve / 16, the purse above it / 16, min(purse, 16) / 16 (all clamped; the reserve is `GameCompletion::rupee_reserve`, set beside the bomb reserve in both envs' `update_disabled_kinds`: 0 on all of `d2first`, 2 from the arrow shop on along `d7`). Schema 11: the purse (`GameView::purse`), as `rupees` (link 42) too, not `InvRupees` |
 | room_state 85, 86 | `frame_phase_32`, `frame_phase_64` | (FrameCounter `$15` & `$1F`) / 32, (& `$3F`) / 64: the Blue Wizzrobes' and Ganon's shot beats |
 | room_state 87 | `wallmaster_cooldown` | with a `$27` in the room: min(ObjTimer of slot 1 `$29` / `$60`, 1) (one hand per `$60` frames, the timer shared whatever slot 1 holds); else 0 |
 | room_state 88 | `wallmaster_lure` | a `$27` waits in the wall (state 0) and Link stands where asm:Wallmaster_Update lets one out: X `$20` or `$D0` with Y in `$6D-$B4`, or Y `$5D` or `$BD` with X in `$29-$C7` (the shared timer and Link not halted are the game's other conditions) |
@@ -950,11 +953,9 @@ columns, Nov 26).** One NEW key, `entity_shooter`, after `entity_chase`; no sche
 (`OLDEST_OBS_SCHEMA` stays 6). A `model.TOKEN_KEYS` key: a `ZeldaPolicy` and the Rust actor never read it; `hitnet`
 reads it with the token group `shooter` (its columns join each entity token after every older group's, so a network
 without the group reads the rest where it always did; a trained one is widened to it with zero columns, docs/lab.md
-"Continuing with a new input"). Filled only with **`obs.shooter: true`** (`env::config::ObsConfig::shooter`, default
-false: zeros; on in every generation task, `specialists/d3first/_generation.yaml`, since Stage52: stage 2's one network
-reads every teacher's inputs; the Goriya, Wizzrobe and overworld teachers read it, the others leave it unread).
-`env::observation::shooter_block` computes it from the RAM alone (`zelda::shooter::throw`): no emulator step and no
-random byte. **The types it fills** (each its own function in `zelda::shooter`, the game's rule walked frame by frame):
+"Continuing with a new input"). Schema 10 filled it only with `obs.shooter: true`; schema 11 removed the switch (below).
+`env::observation::shooter_block` computes it from the RAM and the watch (`zelda::shooter::throw`): no emulator step and
+no random byte. **The types it fills** (each its own function in `zelda::shooter`, the game's rule walked frame by frame):
 
 - the Goriyas `$05/$06` (`goriya`: asm:Goriya_Update's "wants to shoot" at each grid point,
   asm:Walker_SetInputDirAndTryThrowBoomerang's throw, ObjTimer `$28` counted down by the NMI before the update reads it,
@@ -978,9 +979,10 @@ random byte. **The types it fills** (each its own function in `zelda::shooter`, 
 Not filled: the blue Wizzrobe `$23` (its shot frame is the frame counter's, but whether it fires there depends on its
 own walk over the room's tiles, a random teleport and Link in its 16-pixel row band or exactly on its column (Link's X
 its X rounded down to 16), asm:Wizzrobe_Blue_TryShooting: round40.md "Every shooter"),
-Manhandla, Gleeok's heads, Ganon and the statues. `_native.shooter_blocks(ram)` gives the block for recorded RAM,
-`_native.shooter_probe(ram)` the raw rule with `next` (the shot's conditions but a red Goriya's roll hold on the next
-frame). `zelda::shooter`'s unit tests, `crates/env/tests/shooter.rs` and `tests/test_obs_shooter.py` check it, the last
+Manhandla, Gleeok's heads, Ganon and the statues (the blue Wizzrobe's movement has its own key, schema 11).
+`_native.Watch` (fed every frame) gives the block for recorded RAM (`shooter_block`) and the raw rule (`shooter_probe`,
+with `may_throw` and `heat`).
+`zelda::shooter`'s unit tests, `crates/env/tests/shooter.rs` and `tests/test_obs_shooter.py` check it, the last
 against the corpus's golden `d3first` and `d2first` replays: every shot of every filled type on the frame the rule
 says and with `will_throw` = 1 on the 16 frames before it (round40.md "Every shooter" has the numbers and what is
 excused), a red Goriya's roll 20 times in 3,252 frames it may (2/256 would be 25), the walking shooters' two random
@@ -990,7 +992,39 @@ gates exactly the register's bytes.
 |---|---|---|
 | `entity_shooter` 0 | `loaded` | it holds its next shot and can act: a Goriya live (ObjMetastate 0), not waiting for its boomerang (ObjState bit 7), not stunned, no clock; a walking shooter live, not stunned, no clock; a Zora from the mound to its fireball (states 1-3 before it), no clock; Aquamentus live, no clock; Gohma live; a red Wizzrobe from taking its place to its shot (ObjState above `$B0`), no clock |
 | `entity_shooter` 1 | `throw_time` | while loaded, 1 − the frames until its timer lets it shoot / 112, at least 0: a Goriya's and Aquamentus's ObjTimer; a walking shooter's `$451` − `$10` in its stand, 33 at rest, `$451` + 33 standing after a shot; the Zora's frames to its fireball; Gohma's `$380`; a red Wizzrobe's ObjState − `$B0`; 0 otherwise |
-| `entity_shooter` 2 | `will_throw` | the chance it shoots within the next 16 frames (`zelda::threat::HORIZON`), the room as it stands: 1 or 0 by the game's rule (a Goriya's flag until its next grid point, then the Goriya rule there against the chase target as it is); a red Goriya's 1 − (254/256)^n over the n frames the rest of the rule lets it |
+| `entity_shooter` 2 | `will_throw` | the chance it shoots within the next 16 frames (`zelda::threat::HORIZON`), the room as it stands: 1 or 0 by the game's rule (a Goriya's flag until its next grid point, then the Goriya rule there against the chase target as it is); a red Goriya's by its gate's hazard (schema 11; schema 10: 1 − (254/256)^n) over the frames the rest of the rule lets it |
+| `entity_shooter` 3 | `may_throw` | schema 11: the chance every condition of the shot but a red Goriya's random byte holds on the next frame |
+| `entity_shooter` 4 | `heat` | schema 11: a red Goriya's or red walking shooter's 1 − `Gate::survival` of the frames in a row it could have acted and did not (1.0 at 905 / 435 frames, the register's longest runs) |
+
+**Schema 11 (2.0.2.0, the owner's rule for inputs, Nov 28: "as much info as possible, but don't cheat";
+`docs/observation-2.0.2.0.md` justifies every column).** `OBS_SCHEMA_VERSION` and `OLDEST_OBS_SCHEMA` 11: existing
+columns change meaning, every 2.0.1.x network is refused. What a player watching the room remembers and RAM does not
+keep is **`zelda::watch::Watch`**: per monster slot, the frames since the visible event that set a hidden timer (a
+Goriya's catch or spawn cloud, Aquamentus's volley, a blue Wizzrobe's walking phase), how long a rolling shooter has
+been able to act without acting, whether a blue Wizzrobe's periodic turn was seen. `executor::Machine::step` feeds it
+after every real frame (look-ahead frames do not), `Session::build_state` copies it into `GameView::watch`, a load or
+`restore` forgets it, `checkpoint`/`resume` keep it. The changes:
+
+- `link` `rupees`, `rupees_spare`, `rupees_few` read the purse (`InvRupees` + to add − to subtract), not `InvRupees`
+  (the table above); 3 columns at `link`'s end: 93-94 `shove_land_dx`, `shove_land_dy` (where Link's running shove
+  leaves him minus where he is, / 32: `GameView::link_shove_landing`, asm:Shove_MovePixels walked as the knockback
+  mask walks it), 95 `shove_frames` (frames until it is over / 10).
+- `entity_shooter` always filled (no `obs.shooter`); a Goriya's ObjTimer, drawn at random by its catch, and
+  Aquamentus's, drawn by its volley until its mouth opens, are no longer read: the columns are their expectation over
+  the timers the event could have drawn, weighed by what the watch saw (a blue Goriya's timer is ruled out once it
+  could have thrown under it and did not); `may_throw` and `heat` at its end. `entity_threat`'s Goriya `lane_wait`
+  and `lane_soon` read the same expectation (`shooter::goriya_timer`).
+- One NEW key, `entity_wizzrobe` (a `model.TOKEN_KEYS` key, the hitnet token group `wizzrobe`, read by every
+  generation network, `triforce/groups.yaml`): `zelda::wizzrobe::blue`, a row for a live blue Wizzrobe only.
+
+| Key, columns | Names | Value |
+|---|---|---|
+| `entity_wizzrobe` 0 | `blue` | a live blue Wizzrobe `$23` |
+| `entity_wizzrobe` 1-3 | `walking`, `walked`, `stop_soon` | ObjTimer `$10`+; frames since its walking phase began / 256; while walking, the chance its stand begins within 16 frames over the phase lengths (`$70-$7F`, `$F0-$FF` alike) still possible |
+| `entity_wizzrobe` 4-5 | `standing`, `try_time` | ObjTimer `$02-$0F`; frames to its teleport try / 14 |
+| `entity_wizzrobe` 6-9 | `land_NW`, `land_NE`, `land_SW`, `land_SE` | that diagonal's target tile (`$20` px on both axes) walkable by asm:Wizzrobe_Blue_ChooseTeleportTarget's own test |
+| `entity_wizzrobe` 10-12 | `teleporting`, `land_dx`, `land_dy` | ObjTimer 0 with distance left; its landing corner minus Link's / 128 |
+| `entity_wizzrobe` 13-15 | `turn_known`, `turn_time`, `turn_vertical` | a turn of its step counter `$412` was seen; then walking frames to the next (every 64 steps) / 128 and its axis (bit 6) |
 
 Checkpoints saved before r56 carry `model_config.grid_encoder: 'conv'`; the conv encoder is the only one left, so
 `ModelConfig.from_dict` drops that key and refuses any other encoder.
@@ -1685,7 +1719,7 @@ every step, so following an enemy that moves away pays again, and knockback rese
   Whether a model loads is decided by these alone, never by the run's `version` (AGENTS.md "Versioning", the
   owner's rule of Nov 23; `registry.schema_problem`): loading raises `SchemaMismatchError` (the path, what differs,
   the version that trained it) on a different action schema, a network architecture (`model_config['arch']`) that
-  `triforce.nets` doesn't build, an observation schema outside `OLDEST_OBS_SCHEMA` (6) to `OBS_SCHEMA_VERSION` (7;
+  `triforce.nets` doesn't build, an observation schema outside `OLDEST_OBS_SCHEMA` (11) to `OBS_SCHEMA_VERSION` (11;
   both `crates/env/src/observation.rs`), or an older one whose `model_config.obs_spec` isn't a subset of the current
   `OBS_SPEC` (same shape and vocabulary per key); a change to what an existing column means raises
   `OLDEST_OBS_SCHEMA`. The run dir's `version` (the code that saved it) is provenance only. The
@@ -2602,8 +2636,8 @@ every step, so following an enemy that moves away pays again, and knockback rese
   (`ChainEnv::config_for_policy`); a key without one (a Rust caller, a family without a network) plays the any-slot
   config. `d2first` has no tasks of its own: its chains play every bare task. **The guard** (`runner.check_inputs`):
   a network that reads a block filled only behind a switch (a `hitnet` token group `threat`: `entity_threat` needs
-  `obs.threat`; `chase`: `chase` and `entity_chase` need `obs.chase`; `shooter`: `entity_shooter` needs
-  `obs.shooter`; `lab.recipe.SWITCH_KEYS` and `network_reads`, the lab's own reading) is refused where its chain
+  `obs.threat`; `chase`: `chase` and `entity_chase` need `obs.chase`; `shooter` and `wizzrobe` need none: always
+  filled since schema 11; `lab.recipe.SWITCH_KEYS` and `network_reads`, the lab's own reading) is refused where its chain
   config has the switch off, naming the policy, the family, the blocks, the switch and the task file, instead of
   reading zeros.
 - Handoff harvesting (better-play §1b): `eval-chain --harvest [DIR]` (`Runner(harvest=)`, `ChainPool(harvest=)`,

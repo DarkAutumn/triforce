@@ -96,6 +96,23 @@ def test_the_shooter_group_feeds_the_entity_tokens_after_the_older_groups():
     assert torch.equal(chase.evaluate(obs, _mask()).value, chase.evaluate(other, _mask()).value)
 
 
+def test_the_wizzrobe_group_feeds_the_entity_tokens_last():
+    """Schema 11's group adds `entity_wizzrobe` to each entity token after `entity_shooter`: a network without it
+    ignores the key, one with it reads it."""
+    spec = native_spec()
+    groups = ['type', 'features', 'rel', 'threat', 'chase', 'shooter']
+    shooter = nets.create('hitnet', spec, tokens=groups, **SMALL)
+    wizzrobe = nets.create('hitnet', spec, tokens=[*groups, 'wizzrobe'], **SMALL)
+    assert wizzrobe.token_proj.in_features == shooter.token_proj.in_features + spec['entity_wizzrobe']['shape'][1]
+    assert wizzrobe.token_keys == shooter.token_keys + ['entity_wizzrobe']
+    obs = _obs()
+    other = {k: v.clone() for k, v in obs.items()}
+    other['entity_wizzrobe'] = torch.rand_like(other['entity_wizzrobe'])
+    shooter.eval(), wizzrobe.eval()
+    assert not torch.allclose(wizzrobe.evaluate(obs, _mask()).value, wizzrobe.evaluate(other, _mask()).value)
+    assert torch.equal(shooter.evaluate(obs, _mask()).value, shooter.evaluate(other, _mask()).value)
+
+
 def test_a_network_widened_with_a_token_group_computes_exactly_what_it_did():
     """``hitnet.widen_tokens`` (docs/lab.md "Continuing with a new input"): a network trained without the ``shooter``
     group (and without ``chase``, Link's token widens too), on a layout without ``entity_shooter``, rebuilt with them:
@@ -226,24 +243,24 @@ def test_a_hitnet_run_trains_its_head_and_plays_without_trials(states_dir, tmp_p
 
 
 def test_a_loaded_run_is_widened_to_the_runs_token_groups(tmp_path, capsys):
-    """``--load`` of a hitnet run without the ``shooter`` group into a run that asks for it, on a task with
-    ``obs.shooter`` on: widened (``recipe.widen_loaded``), said, recorded in the run's ``model_config``; without the
+    """``--load`` of a hitnet run without the ``threat`` group into a run that asks for it, on a task with
+    ``obs.threat`` on: widened (``recipe.widen_loaded``), said, recorded in the run's ``model_config``; without the
     group asked for, the network reads none of the switch's key and the run is refused."""
     task = json.loads(Path(start_task()).read_text(encoding='utf-8'))
-    task['obs'] = {**task['obs'], 'shooter': True}
-    shooter_task = tmp_path / 'ow-start-shooter.yaml'
-    shooter_task.write_text(json.dumps(task), encoding='utf-8')
+    task['obs'] = {**task['obs'], 'threat': True}
+    threat_task = tmp_path / 'ow-start-threat.yaml'
+    threat_task.write_text(json.dumps(task), encoding='utf-8')
     common = ['--parallel', '2', '--all-routes', '--steps-per-update', '64', '--device', 'cpu', '--models-dir',
               str(tmp_path), '--seed', '5', '--iterations', '1', '--arch', 'hitnet']
     first = train.main(['--name', 'hitnet', '--run-id', 'w0', '--families', f'ow-start={start_task()}', *common,
                         '--arch-config', json.dumps({**SMALL, 'tokens': ['type', 'features']})])
     capsys.readouterr()
-    second = train.main(['--name', 'hitnet', '--run-id', 'w1', '--families', f'ow-start={shooter_task}', *common,
+    second = train.main(['--name', 'hitnet', '--run-id', 'w1', '--families', f'ow-start={threat_task}', *common,
                          '--load', str(first), '--arch-config',
-                         json.dumps({**SMALL, 'tokens': ['type', 'features', 'shooter']})])
-    assert 'widened with the token group(s) shooter' in capsys.readouterr().out
+                         json.dumps({**SMALL, 'tokens': ['type', 'features', 'threat']})])
+    assert 'widened with the token group(s) threat' in capsys.readouterr().out
     record = json.loads((second / 'run.json').read_text(encoding='utf-8'))
-    assert record['model_config']['tokens'] == ['type', 'features', 'shooter'] and record['source'] == str(first)
-    with pytest.raises(Refused, match='reads none of entity_shooter'):
-        train.main(['--name', 'hitnet', '--run-id', 'w2', '--families', f'ow-start={shooter_task}', *common,
+    assert record['model_config']['tokens'] == ['type', 'features', 'threat'] and record['source'] == str(first)
+    with pytest.raises(Refused, match='reads none of entity_threat'):
+        train.main(['--name', 'hitnet', '--run-id', 'w2', '--families', f'ow-start={threat_task}', *common,
                     '--load', str(first), '--arch-config', json.dumps({**SMALL, 'tokens': ['type', 'features']})])

@@ -14,6 +14,7 @@ use crate::room_entry::is_pre_entry;
 use crate::tables::{RAM_SIZE, SRAM_OFFSET, TILE_LAYOUT};
 use crate::submenu;
 use crate::vars::Var;
+use crate::watch::Watch;
 use crate::whirlwind::Warp;
 use std::fmt;
 
@@ -226,13 +227,15 @@ impl OptionResult {
 /// A per-frame callback (watching).
 pub type FrameSink<N> = Box<dyn FnMut(&N) + Send>;
 
-/// The emulator plus the session's frame counter, render flag and frame sink.
+/// The emulator plus the session's frame counter, render flag, frame sink and watch.
 pub struct Machine<N: Nes> {
     pub nes: N,
     /// Real frames emulated since the session was created (look-ahead frames excluded).
     pub frame: u64,
     pub render: bool,
     pub sink: Option<FrameSink<N>>,
+    /// What a player watching the room remembers ([`crate::watch`]), after every real frame.
+    pub watch: Watch,
 }
 
 impl<N: Nes> Machine<N> {
@@ -242,6 +245,7 @@ impl<N: Nes> Machine<N> {
             frame: 0,
             render: false,
             sink: None,
+            watch: Watch::default(),
         }
     }
 
@@ -250,6 +254,7 @@ impl<N: Nes> Machine<N> {
         for _ in 0..frames {
             self.nes.run_frame(buttons, self.render);
             self.frame += 1;
+            self.watch.frame(self.nes.ram());
             if let Some(sink) = self.sink.as_mut() {
                 sink(&self.nes);
             }

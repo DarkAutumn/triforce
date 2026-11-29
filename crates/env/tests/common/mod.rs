@@ -233,6 +233,10 @@ pub fn obs_values(o: &Observation) -> Vec<(&'static str, Vec<f64>)> {
             "entity_shooter",
             o.entity_shooter.iter().flat_map(|r| f(r)).collect(),
         ),
+        (
+            "entity_wizzrobe",
+            o.entity_wizzrobe.iter().flat_map(|r| f(r)).collect(),
+        ),
     ]
 }
 

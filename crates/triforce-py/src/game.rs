@@ -769,11 +769,13 @@ pub fn danger_blocks<'py>(
 
 /// Schema 8's `entity_threat` `[N, 12, 15]` (`env::observation::threat_block`) of `N` rows given as `danger_blocks`
 /// takes them, with the block's choices: `horizon` frames, `lane_slack` frames, `invincibility` (no touch counts
-/// before Link's invincibility timer ends). The `bomb_carrier` column reads 0 (it needs the room's monsters and the
-/// route's rules, not the RAM alone). For the hit bench (`scripts/experiments/r40_obs_bench.py`) and parity tests.
+/// before Link's invincibility timer ends), `watch` the frames watched (`Watch`; None: none, a Goriya's timer read as
+/// just caught). The `bomb_carrier` column reads 0 (it needs the room's monsters and the route's rules, not the RAM
+/// alone). For the hit bench (`scripts/experiments/r40_obs_bench.py`) and parity tests.
 #[pyfunction]
 #[pyo3(signature = (ram, grid, entity_features, horizon=zelda::threat::HORIZON, lane_slack=zelda::threat::LANE_SLACK,
-                    invincibility=true))]
+                    invincibility=true, watch=None))]
+#[allow(clippy::too_many_arguments)]
 pub fn threat_blocks<'py>(
     py: Python<'py>,
     ram: &Bound<'py, PyAny>,
@@ -782,6 +784,7 @@ pub fn threat_blocks<'py>(
     horizon: usize,
     lane_slack: f32,
     invincibility: bool,
+    watch: Option<PyRef<'py, PyWatch>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use env::observation::{
         ENTITY_FEATURE_SIZE, ENTITY_THREAT_SIZE, GRID_COLS, GRID_ROWS, NUM_ENTITY_SLOTS, ThreatParams,
@@ -808,12 +811,13 @@ pub fn threat_blocks<'py>(
     let mut out = Vec::with_capacity(n * NUM_ENTITY_SLOTS * ENTITY_THREAT_SIZE);
     let (grid_n, feat_n) = (GRID_ROWS * GRID_COLS, NUM_ENTITY_SLOTS * ENTITY_FEATURE_SIZE);
     let none = [false; NUM_ENTITY_SLOTS];
+    let watch = watch.map(|w| w.inner.lock().clone()).unwrap_or_default();
     for i in 0..n {
         let mut g = [[0u8; GRID_COLS]; GRID_ROWS];
         g.as_flattened_mut().copy_from_slice(&grid[i * grid_n..(i + 1) * grid_n]);
         let mut f = [[0f32; ENTITY_FEATURE_SIZE]; NUM_ENTITY_SLOTS];
         f.as_flattened_mut().copy_from_slice(&feats[i * feat_n..(i + 1) * feat_n]);
-        let t = env::observation::threat_block(&ram[i * RAM..(i + 1) * RAM], &g, &f, &none, params);
+        let t = env::observation::threat_block(&ram[i * RAM..(i + 1) * RAM], &g, &f, &none, &watch, params);
         out.extend_from_slice(t.as_flattened());
     }
     Ok(PyArray::from_vec(py, out).reshape([n, NUM_ENTITY_SLOTS, ENTITY_THREAT_SIZE])?.into_any())
@@ -843,7 +847,7 @@ pub fn lane_probe<'py>(py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bou
         for slot in 1..=12usize {
             let o = &mut out[(i * 12 + slot - 1) * 5..(i * 12 + slot) * 5];
             o[3] = -1.0;
-            if let Some(lane) = zelda::threat::lane(view.ram(), slot, &grid) {
+            if let Some(lane) = zelda::threat::lane(view.ram(), slot, &grid, &zelda::watch::Slot::default()) {
                 o[0] = lane.ready as u8 as f32;
                 o[1] = lane.wait;
                 o[2] = lane.inside as u8 as f32;
@@ -936,43 +940,102 @@ pub fn chase_probe<'py>(py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bo
     Ok(PyArray::from_vec(py, out).reshape([n, 12, PROBE])?.into_any())
 }
 
-/// Schema 10's `entity_shooter` `[N, 12, 3]` (`env::observation::shooter_block`) of `N` RAM rows: what the engine puts
-/// in that key with `obs.shooter` on, for parity tests and the replay check.
-#[pyfunction]
-pub fn shooter_blocks<'py>(py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    use env::observation::{ENTITY_SHOOTER_SIZE, NUM_ENTITY_SLOTS};
-    let (ram, n, width) = ram_rows(py, ram)?;
-    let ram = ram.as_slice()?;
-    let mut out = Vec::with_capacity(n * NUM_ENTITY_SLOTS * ENTITY_SHOOTER_SIZE);
-    for i in 0..n {
-        out.extend_from_slice(env::observation::shooter_block(&ram[i * width..i * width + 0x800]).as_flattened());
-    }
-    Ok(PyArray::from_vec(py, out).reshape([n, NUM_ENTITY_SLOTS, ENTITY_SHOOTER_SIZE])?.into_any())
+/// What a player watching the room remembers (`zelda::watch::Watch`), fed one frame at a time: `frame(ram)` after each
+/// real frame (RAM rows `[N, W >= 2048]`, fed in order), then the blocks the engine builds from it and a RAM row
+/// (`shooter_block`, `shooter_probe`, `wizzrobe_block`). For parity tests and the replay checks
+/// (`tests/test_obs_shooter.py`).
+#[pyclass(module = "triforce._native", name = "Watch", frozen)]
+pub struct PyWatch {
+    inner: Mutex<zelda::watch::Watch>,
 }
 
-/// `zelda::shooter::throw` of every object slot 1-12 of `N` RAM rows, raw: `[N, 12, 5]` float32 per slot `covered`
-/// (1 a shooter the rule covers, else the row is 0), `loaded`, `throw_time`, `will_throw`, `next` (every condition of
-/// the shot but a red Goriya's random byte holds on the next frame). For `tests/test_obs_shooter.py`'s replay check.
-#[pyfunction]
-pub fn shooter_probe<'py>(py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let (ram, n, width) = ram_rows(py, ram)?;
-    let ram = ram.as_slice()?;
-    let mut out = vec![0f32; n * 12 * 5];
-    for i in 0..n {
-        let image = &ram[i * width..i * width + 0x800];
-        for slot in 1..=12usize {
-            if let Some(t) = zelda::shooter::throw(image, slot) {
-                out[(i * 12 + slot - 1) * 5..(i * 12 + slot) * 5].copy_from_slice(&[
-                    1.0,
-                    t.loaded as u8 as f32,
-                    t.throw_time,
-                    t.will_throw,
-                    t.next as u8 as f32,
-                ]);
+#[pymethods]
+impl PyWatch {
+    #[new]
+    fn new() -> Self {
+        PyWatch { inner: Mutex::new(zelda::watch::Watch::default()) }
+    }
+
+    /// Feeds each RAM row as one real frame, in order.
+    fn frame<'py>(&self, py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<()> {
+        let (ram, n, width) = ram_rows(py, ram)?;
+        let ram = ram.as_slice()?;
+        let mut watch = self.inner.lock();
+        for i in 0..n {
+            watch.frame(&ram[i * width..i * width + 0x800]);
+        }
+        Ok(())
+    }
+
+    /// Forgets every frame fed (a load).
+    fn reset(&self) {
+        self.inner.lock().reset();
+    }
+
+    /// Schema 11's `entity_shooter` `[N, 12, 5]` (`env::observation::shooter_block`) of `N` RAM rows with the memory
+    /// as it stands: what the engine puts in that key.
+    fn shooter_block<'py>(&self, py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        use env::observation::{ENTITY_SHOOTER_SIZE, NUM_ENTITY_SLOTS};
+        let (ram, n, width) = ram_rows(py, ram)?;
+        let ram = ram.as_slice()?;
+        let watch = self.inner.lock();
+        let mut out = Vec::with_capacity(n * NUM_ENTITY_SLOTS * ENTITY_SHOOTER_SIZE);
+        for i in 0..n {
+            out.extend_from_slice(
+                env::observation::shooter_block(&ram[i * width..i * width + 0x800], &watch).as_flattened(),
+            );
+        }
+        Ok(PyArray::from_vec(py, out).reshape([n, NUM_ENTITY_SLOTS, ENTITY_SHOOTER_SIZE])?.into_any())
+    }
+
+    /// `zelda::shooter::throw` of every object slot 1-12 of `N` RAM rows with the memory as it stands, raw:
+    /// `[N, 12, 6]` float32 per slot `covered` (1 a shooter the rule covers, else the row is 0), `loaded`,
+    /// `throw_time`, `will_throw`, `may_throw` (the chance every condition of the shot but a red Goriya's random byte
+    /// holds on the next frame), `heat`.
+    fn shooter_probe<'py>(&self, py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        const PROBE: usize = 6;
+        let (ram, n, width) = ram_rows(py, ram)?;
+        let ram = ram.as_slice()?;
+        let watch = self.inner.lock();
+        let mut out = vec![0f32; n * 12 * PROBE];
+        for i in 0..n {
+            let image = &ram[i * width..i * width + 0x800];
+            for slot in 1..=12usize {
+                if let Some(t) = zelda::shooter::throw(image, slot, &watch.slot(slot)) {
+                    out[(i * 12 + slot - 1) * PROBE..(i * 12 + slot) * PROBE].copy_from_slice(&[
+                        1.0,
+                        t.loaded as u8 as f32,
+                        t.throw_time,
+                        t.will_throw,
+                        t.may_throw,
+                        t.heat,
+                    ]);
+                }
             }
         }
+        Ok(PyArray::from_vec(py, out).reshape([n, 12, PROBE])?.into_any())
     }
-    Ok(PyArray::from_vec(py, out).reshape([n, 12, 5])?.into_any())
+
+    /// Schema 11's `entity_wizzrobe` `[N, 12, 16]` (`env::observation::wizzrobe_block`) of `N` RAM image rows
+    /// (`[N, RAM_SIZE]`: CPU RAM and PRG-RAM, the room's tiles, as `ReplayPlayer.ram` gives them) with the memory as
+    /// it stands.
+    fn wizzrobe_block<'py>(&self, py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        use env::observation::{ENTITY_WIZZROBE_SIZE, NUM_ENTITY_SLOTS};
+        use zelda::tables::RAM_SIZE;
+        let (ram, n, width) = ram_rows(py, ram)?;
+        if width < RAM_SIZE {
+            return Err(PyValueError::new_err(format!("want ram [N, >= {RAM_SIZE}]; got width {width}")));
+        }
+        let ram = ram.as_slice()?;
+        let watch = self.inner.lock();
+        let mut out = Vec::with_capacity(n * NUM_ENTITY_SLOTS * ENTITY_WIZZROBE_SIZE);
+        for i in 0..n {
+            out.extend_from_slice(
+                env::observation::wizzrobe_block(&ram[i * width..i * width + RAM_SIZE], &watch).as_flattened(),
+            );
+        }
+        Ok(PyArray::from_vec(py, out).reshape([n, NUM_ENTITY_SLOTS, ENTITY_WIZZROBE_SIZE])?.into_any())
+    }
 }
 
 /// `zelda::exposed` of `N` decisions: RAM rows `[N, RAM_SIZE]` (CPU RAM and PRG-RAM, as `ReplayPlayer.ram` gives

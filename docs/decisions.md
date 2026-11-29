@@ -4255,7 +4255,7 @@ The lead's draft (`~/zelda/2.0.2.0-discussion.md`, sections 0-7) with the owner'
     needed in that room. [...] You could even disable them and train that way." So ARROW is masked there and its
     rupee top-up goes; the owner may provide the solved take.
   - **The observation's rupees read the purse** ("use the purse in almost every case, except when it truly matters
-    (buying items, arrows)"), with the schema bump.
+    (buying items, arrows)"), with the schema bump. *Built (Obs58, branch `obs58`): schema 11.*
 - **In, the bomb caps** as drafted (First Factor floor 2, cap 2, fought at 6 or fewer on entry / 5 after the doorway
   bomb; Breakfast Room cap 2, floor 5; 7x2a cap 1, floor 3), except **1x35: cap 1, floor 3** ("only use a bomb if we
   are at 4 or more [...] we do need to save more bombs for the run. Leaving us with 3+ on the way through is a good
@@ -4270,7 +4270,8 @@ The lead's draft (`~/zelda/2.0.2.0-discussion.md`, sections 0-7) with the owner'
 - **In, WAIT with a direction, the lengths shifted down** (0, 4, 8, 16).
 - **Knockback: today's mask stays.** The owner's reading ("masking all but move in the direction of where we are
   shoved, and attack") is what 2.0.1.x already does (Noops52). The lead adds idea (a), where the shove lands and the
-  frames it has left, as an input under the observation rule below (a player sees the shove).
+  frames it has left, as an input under the observation rule below (a player sees the shove). *Built (Obs58): `link`
+  `shove_land_dx`, `shove_land_dy`, `shove_frames`.*
 - **Inputs: as much as a player could learn, never the game's hidden values.** "Give as much info as possible, but
   don't cheat. A player doesn't know what the internal values are for where it will turn or teleport. It's definitely
   ok to give hints about behavior that a player could learn. [...] the 'could throw now, with an increasing heat of
@@ -4280,6 +4281,10 @@ The lead's draft (`~/zelda/2.0.2.0-discussion.md`, sections 0-7) with the owner'
     member of the obs for goriyas"): blue Goriyas' known pattern, red Goriyas' "may throw now" with a heat that grows
     while they could have thrown and did not.
   - **Blue Wizzrobes: hints a player could learn**, not the turn counter or the teleport target as RAM holds them.
+  - *Built (Obs58, branch `obs58`, observation schema 11; every column justified in `docs/observation-2.0.2.0.md`):
+    `entity_shooter` always filled, the Goriyas' and Aquamentus's drawn timers replaced by what the frames since the
+    catch/volley tell (`zelda::watch`), `may_throw` and a `heat` reaching 1.0 at the register's longest run (905
+    frames for a red Goriya, 435 for a red walking shooter); `entity_wizzrobe`; the audit of the other hidden values.*
 - **Not in 2.0.2.0:** statues as entities (backlog, "not big enough of a threat yet"); 9x16 northbound Patra (set
   aside for the retrain without the red ring); no measure at no-ring damage ("It's impossible to predict how the agent
   will play when it has to relearn those fights"); no more 10th-kill exemptions until he sees one.

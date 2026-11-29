@@ -12,6 +12,7 @@ use crate::game_map::GameMap;
 use crate::room::{Room, Tiles};
 use crate::tables::{self, RAM_SIZE, SRAM_OFFSET};
 use crate::vars::Var;
+use crate::watch::Watch;
 use std::sync::{Arc, OnceLock};
 
 pub const MODE_GAME_OVER: u8 = 8;
@@ -379,6 +380,19 @@ impl BombWall {
     }
 }
 
+/// Where Link's running shove leaves him ([`GameView::link_shove_landing`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShoveLanding {
+    pub direction: Direction,
+    /// Pixels it still carries him.
+    pub travel: i32,
+    /// Frames until it is over (`ObjShoveDir` cleared).
+    pub frames: u32,
+    /// His corner there.
+    pub x: i32,
+    pub y: i32,
+}
+
 /// The decoded state of one frame.
 pub struct GameView {
     ram: Box<[u8; RAM_SIZE]>,
@@ -394,6 +408,9 @@ pub struct GameView {
     pub projectiles: Vec<Projectile>,
     /// Hazards by distance from Link.
     pub hazards: Vec<Hazard>,
+    /// What a player watching the room remembers up to this frame ([`crate::watch`]; the session's machine's, empty
+    /// for a view decoded from RAM alone).
+    pub watch: Watch,
     map: Arc<GameMap>,
     room: OnceLock<Room>,
     bomb_walls: OnceLock<Vec<BombWall>>,
@@ -530,6 +547,7 @@ impl GameView {
             items,
             projectiles,
             hazards,
+            watch: Watch::default(),
             map,
             room: OnceLock::new(),
             bomb_walls: OnceLock::new(),
@@ -1410,6 +1428,15 @@ impl GameView {
     /// validates it (asm:Shove_Update), turning one across Link's facing axis off the grid to the opposite of his
     /// facing.
     pub fn link_shove(&self) -> Option<(Direction, i32)> {
+        self.link_shove_landing().map(|s| (s.direction, s.travel))
+    }
+
+    /// Link's shove walked as [`Self::link_shove`] walks it, with where it leaves him and when (the observation's
+    /// `shove_land_*`, schema 11): a player sees the shove start and its way. Its frames: the first, if it has not run
+    /// yet (`ObjShoveDir` bit 7), validates it; then 4 pixels a frame (asm:Shove_MovePixels); then, unless a wall or
+    /// bound stopped it within a frame's 4 pixels, one frame more that clears it (no pixel left, asm:Shove_Update, or
+    /// the first pixel blocked). Link walks again on the frame after the last.
+    pub fn link_shove_landing(&self) -> Option<ShoveLanding> {
         let dir = self.byte(Var::LinkShoveDir);
         if dir == 0 {
             return None;
@@ -1456,7 +1483,8 @@ impl GameView {
                 offset = 0;
             }
         }
-        Some((direction, travel))
+        let frames = u32::from(dir & 0x80 != 0) + (travel as u32).div_ceil(4) + u32::from(travel % 4 == 0);
+        Some(ShoveLanding { direction, travel, frames, x, y })
     }
 
     /// The game would start `kind`'s weapon now, or on the first frame it reads A and B again (Link_HandleInput and

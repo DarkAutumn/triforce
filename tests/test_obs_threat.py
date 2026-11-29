@@ -1,6 +1,7 @@
 """Observation schema 8 (round40.md "Observation v7's danger block"): ``entity_threat`` is ``_native.threat_blocks`` of
 the same RAM, grid and entity features with ``obs.threat`` on, all zero with it off (the default), and the switch
-changes nothing else the env returns."""
+changes nothing else the env returns. A Goriya's ``lane_wait`` and ``lane_soon`` read its throw timer as the frames
+watched know it (schema 11, ``zelda::watch``: the env's own watch), not from the RAM alone: left out of the match."""
 
 import numpy as np
 
@@ -33,6 +34,7 @@ def test_the_block_is_threat_blocks_with_the_switch_and_zero_without():
     assert len(on) == len(off) > 20
     space = observation_space()
     carrier = ENTITY_THREAT_FEATURES.index('bomb_carrier')
+    watched = [ENTITY_THREAT_FEATURES.index(n) for n in ('lane_wait', 'lane_soon')]
     seen = np.zeros(len(ENTITY_THREAT_FEATURES))
     for (a, ram), (b, _) in zip(on, off):
         for key in a:
@@ -42,6 +44,9 @@ def test_the_block_is_threat_blocks_with_the_switch_and_zero_without():
         want = _native.threat_blocks(ram[None], a['grid'][None].astype(np.uint8), a['entity_features'][None])[0]
         got = a['entity_threat'].copy()
         got[:, carrier] = 0
+        goriyas = np.isin(a['entity_types'], (0x05, 0x06))
+        for c in watched:
+            got[goriyas, c] = want[goriyas, c] = 0
         assert np.array_equal(got, want)
         assert space['entity_threat'].contains(a['entity_threat'])
         assert not a['entity_threat'][a['entity_features'][:, 0] <= 0].any()

@@ -7,6 +7,7 @@ use env::observation::{
     ENTITY_FEATURE_SIZE, ENTITY_THREAT_SIZE, NUM_ENTITY_SLOTS, ThreatParams, feature_names, threat_block,
 };
 use zelda::tiles::{Grid, TileClass};
+use zelda::watch::Watch;
 
 const H: usize = 16;
 const PARAMS: ThreatParams = ThreatParams { horizon: H, lane_slack: 0.0, invincibility: true };
@@ -77,9 +78,23 @@ impl Room {
         self
     }
 
-    /// Observation slot `i`'s columns, by name.
+    /// Observation slot `i`'s columns, by name. The watch saw every Goriya catch its boomerang 113 frames before: any
+    /// timer the catch could draw has run out, as the RAM's timer (0) says (schema 11 reads it as a player knows it).
     fn threat(&self, i: usize) -> impl Fn(&str) -> f32 + use<> {
-        let block = threat_block(&self.ram, &self.grid, &self.feats, &[false; NUM_ENTITY_SLOTS], PARAMS);
+        let mut watch = Watch::default();
+        let mut ram = self.ram.clone();
+        for s in 1..=11 {
+            if matches!(ram[0x34F + s], 0x05 | 0x06) {
+                ram[0xAC + s] |= 0x80;
+            }
+        }
+        watch.frame(&ram);
+        for k in 1..=113u8 {
+            ram.copy_from_slice(&self.ram);
+            ram[0x15] = self.ram[0x15].wrapping_add(k);
+            watch.frame(&ram);
+        }
+        let block = threat_block(&self.ram, &self.grid, &self.feats, &[false; NUM_ENTITY_SLOTS], &watch, PARAMS);
         let row: [f32; ENTITY_THREAT_SIZE] = block[i];
         let names = &feature_names().entity_threat;
         move |n: &str| row[names.iter().position(|x| x == n).unwrap()]

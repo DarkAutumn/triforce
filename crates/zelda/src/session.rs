@@ -12,6 +12,7 @@ use crate::nes::Nes;
 use crate::rng;
 use crate::room_entry::{is_pre_entry, make_room_fresh, pending_room, randomize_spawn};
 use crate::vars::Var;
+use crate::watch::Watch;
 use crate::whirlwind::Warp;
 use rand::Rng;
 use std::sync::Arc;
@@ -50,11 +51,12 @@ pub struct SessionSnapshot<S> {
 }
 
 /// Everything needed to continue a session mid-episode exactly (search): the snapshot plus the real-frame counter
-/// (the ledger's discount and expiry read it), the credit ledger and the current state and mask.
+/// (the ledger's discount and expiry read it), the watch, the credit ledger and the current state and mask.
 #[derive(Clone, Debug)]
 pub struct SessionCheckpoint<S> {
     snapshot: SessionSnapshot<S>,
     frame: u64,
+    watch: Watch,
     ledger: FutureCreditLedger,
     state: Option<Arc<GameView>>,
     mask: ActionMask,
@@ -429,6 +431,7 @@ impl<N: Nes> Session<N> {
         opts: &LoadOptions,
         rng: &mut R,
     ) -> Result<&Arc<GameView>, ZeldaError> {
+        self.machine.watch.reset();
         let nes = &mut self.machine.nes;
         nes.restore(state);
         self.executor.reset();
@@ -518,6 +521,7 @@ impl<N: Nes> Session<N> {
     /// Resumes a snapshot without stepping (steps and total frames come from the snapshot).
     pub fn restore(&mut self, snapshot: &SessionSnapshot<N::State>) -> &Arc<GameView> {
         self.machine.nes.restore(&snapshot.machine);
+        self.machine.watch.reset();
         self.executor.was_in_cave = snapshot.was_in_cave;
         self.executor.just_exited_cave = snapshot.just_exited_cave;
         self.total_frames = snapshot.total_frames;
@@ -530,12 +534,13 @@ impl<N: Nes> Session<N> {
         self.state()
     }
 
-    /// An exact checkpoint of the session mid-episode (unlike `snapshot`, it keeps the frame counter and the
-    /// credit ledger, so `resume` continues bit-identically).
+    /// An exact checkpoint of the session mid-episode (unlike `snapshot`, it keeps the frame counter, the watch and
+    /// the credit ledger, so `resume` continues bit-identically).
     pub fn checkpoint(&self) -> SessionCheckpoint<N::State> {
         SessionCheckpoint {
             snapshot: self.snapshot(),
             frame: self.machine.frame,
+            watch: self.machine.watch.clone(),
             ledger: self.ledger.clone(),
             state: self.state.clone(),
             mask: self.mask,
@@ -552,6 +557,7 @@ impl<N: Nes> Session<N> {
         self.total_frames = s.total_frames;
         self.steps = s.steps;
         self.machine.frame = checkpoint.frame;
+        self.machine.watch.clone_from(&checkpoint.watch);
         self.ledger.clone_from(&checkpoint.ledger);
         self.state.clone_from(&checkpoint.state);
         self.mask = checkpoint.mask;
@@ -664,12 +670,14 @@ impl<N: Nes> Session<N> {
     }
 
     fn build_state(&self) -> GameView {
-        GameView::new(
+        let mut view = GameView::new(
             &self.machine.ram_image(),
             self.machine.frame,
             self.executor.just_exited_cave,
             self.map.clone(),
-        )
+        );
+        view.watch = self.machine.watch.clone();
+        view
     }
 
     fn rebuild(&mut self) {
