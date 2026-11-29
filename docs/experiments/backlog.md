@@ -650,7 +650,10 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   Ganon, so there it is offered at 0 and 1), the rupee written in when it is chosen. The shops keep their top-up (a
   purchase). 8x4c: `arrows: false` on its step, no `rupee_reserve`, no `requires_rupees`. Round 40's
   `wall_grant: objective` went with the priming. Backtest: `scripts/on_demand_backtest.py` (to be run on 2.0.2.0's
-  training replays).
+  training replays). Smoke on econ58 with the 2.0.1.2 team (24 runs from power on, seeds 0-23, `--act model`): 4
+  wins; cheated bombs per run 0-8 (mean 3.2), all at route walls or Dodongo/Manhandla; no cheated key or rupee; the
+  backtest found 129 decisions with BOMB legal at 0 bombs (1x53 28, 3x4d 31, ox2c 20, 7x1a 8, 7x19 7, 2x0e 10,
+  ...), every one at a required wall or a weapon room's living boss, and none with ARROW at 0 rupees.
 
 - **Bombs: a most-used cap beside the floor, for 2.0.2.0** (the owner, Nov 28: "We have a bomb minimum, which is
   fine, but I also want to add a 'use at most x bombs'"). A room step gets a cap on the bombs Link may use there
