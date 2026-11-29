@@ -4235,3 +4235,55 @@ game. For training states, etc, you can use any legitimate, real state, so you c
   run to 130,000 frames (65 files, one every 2000 frames; 15 before), so no start idles more than 1999 frames
   itself, as before (the old worst was 2764, seed 8191 from `idle_30000`). A replay records the delay its run
   waited and verifies from power on (`tf replay verify`: every frame, 131,064 idle ones for seed 32766).
+
+## 2026-11-28 — What goes into 2.0.2.0 (the owner's answers to the discussion draft)
+
+The lead's draft (`~/zelda/2.0.2.0-discussion.md`, sections 0-7) with the owner's inline answers, Nov 28 evening.
+"The performance work takes precedence."
+
+- **In, memory edited only when it matters** (backlog "Bombs: no priming"):
+  - **Bombs**: no priming; BOMB offered at zero bombs only where a bomb is required to progress, the bomb added when
+    it is chosen (as drafted).
+  - **Keys: in this release, and not like bombs.** "If the agent accidently taps a locked door, that's a lost key. [...]
+    with keys it's 'touch the door' which doesn't have an associated action." The grant stays a grant on need, but
+    it waits: "If a key is dropped in the room from an enemy or a treasure, wait. If no key drops in this room and
+    the door is locked and we are at 0 keys, we should grant the key", so memory is edited only when no key of the
+    room's own can still come.
+  - **Arrows' rupees: Gohma and Ganon, not 8x4c.** ARROW offered at 0 rupees while the monster lives, the rupee added
+    when it is chosen. 8x4c's Pols Voices are not killed: "the solved route through this is place a bomb north, move
+    around the blocks, sword through the 2-3 that are in your way, leave north. No damage is needed. Arrows aren't
+    needed in that room. [...] You could even disable them and train that way." So ARROW is masked there and its
+    rupee top-up goes; the owner may provide the solved take.
+  - **The observation's rupees read the purse** ("use the purse in almost every case, except when it truly matters
+    (buying items, arrows)"), with the schema bump.
+- **In, the bomb caps** as drafted (First Factor floor 2, cap 2, fought at 6 or fewer on entry / 5 after the doorway
+  bomb; Breakfast Room cap 2, floor 5; 7x2a cap 1, floor 3), except **1x35: cap 1, floor 3** ("only use a bomb if we
+  are at 4 or more [...] we do need to save more bombs for the run. Leaving us with 3+ on the way through is a good
+  amount"), replacing the lead's floor of 1.
+- **The clump spot: an experiment, not a rule.** "I don't know what 'nudging it' means. Perhaps even start from the
+  trainers already done for 2.0.1.* and see what happens if you start adding rewards for fighting in the hot zone.
+  You might find it's not worth it. [...] be creative here. Speedrunners fight in the hot zone, but that doesn't mean
+  it's optimal for play here. [...] Probably doesn't help a ton for hearts, might help for time." Rooms: Blue Lagoon 1
+  and 2, the Olive Garden, 5x64, Second Factor. It goes in only if it measures better (time at equal games).
+- **In, the off-grid press** (decided earlier), with a check for unintended consequences ("probably would manifest as
+  stuck rooms or similar").
+- **In, WAIT with a direction, the lengths shifted down** (0, 4, 8, 16).
+- **Knockback: today's mask stays.** The owner's reading ("masking all but move in the direction of where we are
+  shoved, and attack") is what 2.0.1.x already does (Noops52). The lead adds idea (a), where the shove lands and the
+  frames it has left, as an input under the observation rule below (a player sees the shove).
+- **Inputs: as much as a player could learn, never the game's hidden values.** "Give as much info as possible, but
+  don't cheat. A player doesn't know what the internal values are for where it will turn or teleport. It's definitely
+  ok to give hints about behavior that a player could learn. [...] the 'could throw now, with an increasing heat of
+  they could throw but didn't' isn't cheating. You need to find the right balance with blue wizzrobes. You don't need
+  my permission here, but you will have to justify what we put into the obs afterwards."
+  - **The Goriyas' throw inputs become full members of the observation** ("it's time to promote that to a real full
+    member of the obs for goriyas"): blue Goriyas' known pattern, red Goriyas' "may throw now" with a heat that grows
+    while they could have thrown and did not.
+  - **Blue Wizzrobes: hints a player could learn**, not the turn counter or the teleport target as RAM holds them.
+- **Not in 2.0.2.0:** statues as entities (backlog, "not big enough of a threat yet"); 9x16 northbound Patra (set
+  aside for the retrain without the red ring); no measure at no-ring damage ("It's impossible to predict how the agent
+  will play when it has to relearn those fights"); no more 10th-kill exemptions until he sees one.
+- **9x61's key skipped**: yes (decided earlier).
+- **Process:** fable reviews grouped by area (similar work in one agent and one review); training speed: "If there's a
+  perf problem, measure it, try to fix it, fable review your thought process/fix/lack of fix before the next training
+  round"; teacher seeds and the PPO stage are the lead's call.

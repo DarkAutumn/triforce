@@ -612,6 +612,13 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   the overworld its WAIT acted as a 2-frame pause; the new overworld teacher's long WAITs run into transitions (67
   and 87 frames). Measure again on the finished 2.0.1.0's saved 1000-run replays, per room, before choosing.
 
+- **2.0.2.0's scope, decided Nov 28 evening** (decisions 2026-11-28 "What goes into 2.0.2.0"): every entry below
+  marked "for 2.0.2.0" is in, with these changes: keys are granted only when no key of the room's own (a drop or a
+  treasure) can still come; 8x4c gets no arrows (ARROW masked, crossed by the owner's line: a bomb north, round the
+  blocks, sword through the Pols Voices in the way) and no rupee top-up; 1x35's floor is 3, not 1; the clump spot is
+  an experiment from the 2.0.1.x networks first; the Goriyas' throw inputs become full observation members and the
+  blue Wizzrobe gets hints a player could learn (justified afterwards); a knockback input (where the shove lands)
+  beside today's mask. Out: statues, 9x16 northbound (the no-ring retrain), the no-ring measure. Training speed first.
 - **Bombs: no priming, for 2.0.2.0** (the owner, Nov 28): "I want to stop editing memory to 'prime' bombs." Today a
   wall that needs a bomb Link doesn't have gets one written into the bag up front (`zelda::cheats`, `wall_grant`),
   and taken back if unused (seed 817's 9x17 and 9x20: a bomb for about a second, never used). Instead: write nothing
@@ -647,10 +654,9 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   of swings to get the Zol -> gel down. But really it helps if sword locked due to bubble." A cap of 2 (the "most
   used" cap above) with a floor of 5. Not for 2.0.1.x.
 - **Aquamentus: one bomb each, for 2.0.2.0** (the owner, Nov 28): "allow 1 bomb to be used on both aquamentus": 1x35
-  and 7x2a, a cap of 1. The floor in 7x2a: **3**. The floor in 1x35 ("Figure out the right amount for the end of d1
-  based on what comes after"): **1**, worked out from the route (d3first steps 77-102): after Dungeon 1 the only bomb
-  the route needs before its next bomb source (2x1e's treasure, step 102) is ox2c's rock wall (steps 85-87, the heart
-  container cave); Dungeon 2's rooms before 2x1e need none. Not for 2.0.1.x.
+  and 7x2a, a cap of 1. The floor in 7x2a: **3**. The floor in 1x35: **3** (the owner, Nov 28 evening: "only use a
+  bomb if we are at 4 or more [...] we do need to save more bombs for the run"; the lead's route reading had given
+  1: after Dungeon 1 only ox2c's rock wall needs a bomb before 2x1e's treasure). Not for 2.0.1.x.
 - **9x61 (Patra 2): skip its key, for 2.0.2.0** (the owner, Nov 28: "link goes after the key, but it's not needed. In
   the next retrain make sure that key is skipped"; seed 817 in 2.0.1.0's eval fetched it, 245 frames, and still held
   it at Zelda). Inspect817 (Nov 28): the key is never spent after it (`r40_route.py ledger`: step 279 "+1, left at the
