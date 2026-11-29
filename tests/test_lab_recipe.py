@@ -363,11 +363,11 @@ def test_lab_train_refuses_a_rehearsal_cache_recorded_with_its_students_switch_o
     assert not (tmp_path / 'models' / 'reh').exists()
 
 
-def test_the_darknut_teacher_refuses_its_task_demos_recorded_before_the_shooter_block():
-    """e093604c (``shooter`` in every teacher's tokens; schema 11 adds ``wizzrobe``): ``--group darknut``
-    as recorded is refused by ``check_demos``, its task's ``demos:`` files holding no ``entity_shooter``; re-running
-    that stage-1 teacher needs them recorded again, or ``--no-task-demos`` (round40.md, Stage52), which drops the
-    cloning term."""
+def test_the_darknut_teacher_accepts_its_task_demos():
+    """2.0.2.0 (Stage59, fcfacc54): darknut@d3first's ``demos:`` files were recorded again on action schema 4 and
+    observation schema 11 (``r46-*``), so ``--group darknut`` as configured passes ``check_demos``: every input the
+    teacher's tokens read (``entity_shooter``, ``entity_wizzrobe`` among them) is in the files. Its schema 3 files
+    (``r45-*``) were refused for lacking them."""
     from triforce.inputs import MissingInput, task_demos
     from .conftest import REPO_STATES_DIR
     group = groups.get('darknut')
@@ -377,7 +377,6 @@ def test_the_darknut_teacher_refuses_its_task_demos_recorded_before_the_shooter_
         files = [str(path) for path in task_demos(families[0].config)[0]]
     except MissingInput as error:
         pytest.skip(f"the demos data is not here: {error}")
-    assert files
+    assert files and all('r46-' in file for file in files)
     network = recipe.create_network(group.network['arch'], group.network['arch_config'])
-    with pytest.raises(recipe.Refused, match='no entity_shooter'):
-        recipe.check_demos(network, families, files)
+    recipe.check_demos(network, families, files)
