@@ -28,7 +28,7 @@ fitted for d2first).  It is what stands in until the stretch has start states; n
 ROOM is one of:
 
     whirlwind    0:0x22 (ow-lynel): RECORDER where the mask offers it (twice), else WAIT.
-    tree         0:0x6d (ow-moblin): MOVE S to the tree's row, CANDLE W where the mask offers it, three WAIT 32 while
+    tree         0:0x6d (ow-moblin): MOVE S to the tree's row, CANDLE W where the mask offers it, six WAIT 16 while
                  the fire burns, then MOVE W onto the stairs.
     darknut-5e   8:0x5e (darknut): the fighter (below), then the key and the N door.
     darknut-3e   8:0x3e (darknut): the fighter, then round the statue by row Y $9D to the E door.
@@ -222,9 +222,9 @@ def tree_rule():
                 state['fired'] = True
                 return 'CANDLE W'
             return 'MOVE W 4' if x > 0xCF else 'MOVE E 4'
-        if state['waits'] < 3:
+        if state['waits'] < 6:                          # three 32-frame waits as six WAIT 16 (action schema 4)
             state['waits'] += 1
-            return 'WAIT 32'
+            return 'WAIT 16'
         return 'MOVE W 8'
     return rule
 
@@ -638,7 +638,7 @@ def harvest(directory, what, state, seed, point, action, steps, health, ending, 
 
 
 def play(args):
-    from triforce.demos import DemoRecorder, action_indices, legal  # pylint: disable=import-outside-toplevel
+    from triforce.demos import DemoRecorder, action_indices, facing_of, legal  # pylint: disable=import-outside-toplevel
     from triforce.paths import STATES_DIR                       # pylint: disable=import-outside-toplevel
     family = ROOMS[args.what][0]
     stem = route_step(ROOMS[args.what][1], args.route)[0].filename(0)[:-len('_0.state')]
@@ -661,10 +661,10 @@ def play(args):
             health, containers, info, n, illegal = env.state.health, env.state.max_health, {}, 0, 0
             points, actions = [], []
             for n in range(1, args.max_steps + 1):
-                mask = obs['action_mask']
+                mask, facing = obs['action_mask'], facing_of(obs)
 
-                def ok(step, mask=mask):
-                    return legal(mask, action_indices(step))
+                def ok(step, mask=mask, facing=facing):     # action schema 4: a plain WAIT faces Link's way
+                    return legal(mask, action_indices(step, facing if step.split()[0] == 'WAIT' else None))
                 step = rule(bytes(env.state.ram), ok)
                 if ok(step):
                     kind = step.split()[0]

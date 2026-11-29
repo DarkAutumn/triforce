@@ -11,7 +11,7 @@ game.yaml rooms ``_native.game_rooms('d3first')``), not written by hand: a key i
 door costs one the first time the route passes it from either side (asm:Door_TouchKey, asm:RoomFlags_SetDoorOpened),
 but for Dungeon 1's 0x73 N, which the door trick opens for nothing (round 31, asm:Door_SetEnteringDoorwayOpened). The
 key events are checked against round 39's list (``r39_keys.py``, cross-checked with 1000-run records), changed by
-round 40: 3:0x6b's key left, the Moldorm's (2:0x3e) taken, 9:0x56's kept.
+round 40: 3:0x6b's key left, the Moldorm's (2:0x3e) taken, 9:0x56's kept; by 2.0.2.0: 9:0x61's left on both passes.
 
 The bomb ledger is a run with no drop: a room's bombs (game.yaml ``treasure: bombs``, four) are taken the first time a
 step takes its treasure while Link holds fewer than 8 (``bomb_rules: treasure_below: 8``); every bomb wall or rock wall
@@ -47,7 +47,7 @@ R39 = {7: ('3:0x7b', 1), 8: ('3:0x6b', 1), 10: ('3:0x4b', 0), 12: ('3:0x49', 1),
        197: ('6:0x79', -1), 200: ('6:0x58', 1), 204: ('6:0x29', 1), 209: ('6:0x2d', 1), 210: ('6:0x2c', -1),
        221: ('8:0x5e', 1), 222: ('8:0x4e', -1), 246: ('9:0x56', 1), 249: ('9:0x14', -1), 262: ('9:0x16', -1),
        266: ('9:0x63', -1), 268: ('9:0x61', 1)}
-R40 = {8: ('3:0x6b', 0), 100: ('2:0x3e', 1)}
+R40 = {8: ('3:0x6b', 0), 100: ('2:0x3e', 1), 268: ('9:0x61', 0)}
 
 
 def name(level, room, in_cave=False):
@@ -105,7 +105,7 @@ def key_events(steps, rooms):
 
 # The fights that throw bombs as a weapon (routes.yaml: a step's own `bomb_reserve` for its fight, or game.yaml's
 # `bomb_weapon`), by (level, room, entry).
-WEAPON_FIGHTS = {(3, 0x59, 'N'): "0x59's five Darknuts (reserve 5)", (3, 0x4d, 'W'): 'Manhandla',
+WEAPON_FIGHTS = {(3, 0x59, 'N'): "0x59's five Darknuts (budget: cap 2, floor 2)", (3, 0x4d, 'W'): 'Manhandla',
                  (2, 0x0e, 'S'): 'Dodongo', (5, 0x05, 'E'): 'the Olive Garden', (5, 0x24, 'E'): 'Digdogger',
                  (7, 0x2a, 'W'): 'Aquamentus'}
 
@@ -260,6 +260,29 @@ def states():
         yield game, path, index.step_of(path), os.path.basename(path), (n, len(paths))
 
 
+def progress_mismatches(game, step, way, key_rooms, cache) -> list:
+    """What a state at ``step`` (on ``way``) holds off the route's progress (check only): heart containers, the items,
+    triforce of `r44_segments.expected` (no maps or compasses: play's), and each key room's item-taken flag (bit 4 of
+    `$6FF`/`$77F` + room: set exactly when the route took that key at an earlier step)."""
+    import r44_segments  # pylint: disable=import-outside-toplevel,import-error
+    if (step, way) not in cache:
+        cache[step, way] = r44_segments.expected(ROUTE, step, way)
+    want = cache[step, way]
+    off = []
+    containers = (game.read(r44_segments.HEARTS) >> 4) + 1
+    if containers != want['containers']:
+        off.append(f"containers {containers} -> {want['containers']}")
+    for addr, value in want['bytes'].items():
+        if addr != KEYS and game.read(addr) != value:
+            off.append(f"${addr:03X} {game.read(addr)} -> {value}")
+    for (level, room), taken in key_rooms.items():
+        addr = (r44_segments.L16_FLAGS if level <= 6 else r44_segments.L79_FLAGS) + room
+        have, flag = bool(game.read(addr) & 0x10), taken is not None and taken < step
+        if have != flag:
+            off.append(f"{level}:{room:#04x} key taken {int(have)} -> {int(flag)}")
+    return off
+
+
 def check_or_patch(patch: bool):
     from triforce import jobs  # pylint: disable=import-outside-toplevel
     from triforce._native import game_rooms  # pylint: disable=import-outside-toplevel
@@ -276,6 +299,17 @@ def check_or_patch(patch: bool):
     plain_only = {s['index'] for s in plain} - set(after)
     after_plain = ledger_after(plain, key_events(plain, rooms))
     first_pass = next(s['index'] for s in steps if (s['level'], s['room'], s['entry']) == (3, 0x5b, 'S'))
+    # Check only (not patched): the containers (`RouteIndex.hearts`), the items and triforce the
+    # route's steps before take (`r44_segments.expected`), and each key room's item-taken flag set exactly when the
+    # route took its key before (2.0.2.0: 9:0x61's left on both passes, its flag as play leaves it, clear).
+    key_rooms = {}
+    for s in steps:
+        at = (s['level'], s['room'], s['in_cave'])
+        if s['level'] and not s['in_cave'] and rooms[at]['treasure'] == 'key':
+            key_rooms.setdefault(at[:2], None)
+            if takes_treasure(s) and key_rooms[at[:2]] is None:
+                key_rooms[at[:2]] = s['index']
+    progress = {}
     changed = {}
     for game, path, step, base, (n, total) in states():
         if patch:
@@ -285,6 +319,10 @@ def check_or_patch(patch: bool):
         if step <= first_pass:
             want.update({CYCLE: 0, HELP: 0, STREAK: 0})
         have = {addr: game.read(addr) for addr in want}
+        if not patch and step:
+            off = progress_mismatches(game, step, 'plain' if step in plain_only else 'clips', key_rooms, progress)
+            if off:
+                print(f"{base} step {step}: " + ', '.join(off))
         if have == want:
             continue
         print(f"{base} step {step}: " + ', '.join(f"${a:03X} {have[a]} -> {want[a]}" for a in want if have[a] != want[a]))
@@ -300,7 +338,7 @@ def check_or_patch(patch: bool):
     with open(manifest_path, encoding='utf-8') as f:
         manifest = json.load(f)
     by = ("scripts/experiments/r40_route.py patch (round 40: 3:0x6b's key left, the Moldorm's taken, no kill "
-          "before 3:0x5b)")
+          "before 3:0x5b; 2.0.2.0: 9:0x61's key left)")
     for entry in manifest:
         if entry.get('file') in changed:
             have, want = changed[entry['file']]

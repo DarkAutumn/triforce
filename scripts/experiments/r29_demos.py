@@ -20,7 +20,7 @@ route walk's staged states; round29.md §6 has those numbers.)
 ROOM is one of:
 
     whirlwind     0:0x6d (ow-moblin): RECORDER where the mask offers it, else WAIT.
-    tree          0:0x47 (ow-zora): to the square over the tree, CANDLE S where offered, three WAIT 32, MOVE S.
+    tree          0:0x47 (ow-zora): to the square over the tree, CANDLE S where offered, six WAIT 16, MOVE S.
     rock-wall     0:0x05 (ow-lynel): the walk's lane to the square under the wall, BOMB N where offered, MOVE N.
     ladder-17     0:0x17 from S (ow-boulder): N up X $88 to Y $9D, W along it over the river (the game lays the
                   ladder), N up the corridor at X $40 (round 29's second round: the family has no other rule).
@@ -65,6 +65,7 @@ REPEAT = {'RECORDER': 40, 'CANDLE': 40, 'BOMB': 40, 'ARROW': 40, 'SWORD': 4, 'BE
 OBJ_X, OBJ_Y, OBJ_DIR, OBJ_STATE, OBJ_TYPE, OBJ_META = 0x70, 0x84, 0x98, 0xAC, 0x34F, 0x405
 FRAME, MODE, LEVEL, ROOM, HEARTS, HEART_PARTIAL, KEYS, BOMBS = 0x15, 0x12, 0x10, 0xEB, 0x66F, 0x670, 0x66E, 0x658
 ROOM_ALL_DEAD, PARALYZED, POWER_TRIFORCE, BLOCK = 0x34D, 0x512, 0x672, 0x0B
+SHOVE_DIR = 0xC0                    # ObjShoveDir: non-zero while Link's shove runs (`GameView::link_shove`)
 BIT = {'RIGHT': 1, 'LEFT': 2, 'DOWN': 4, 'UP': 8}
 LETTER = {'RIGHT': 'E', 'LEFT': 'W', 'DOWN': 'S', 'UP': 'N'}
 
@@ -374,9 +375,9 @@ def push(bot, stand, letter):
     def stage(ram, ok):
         at = (ram[OBJ_X + BLOCK], ram[OBJ_Y + BLOCK])
         if seen.setdefault('at', at) != at:
-            if not seen.get('waited'):
-                seen['waited'] = True
-                return 'WAIT 32'
+            if seen.get('waited', 0) < 2:                 # 32 frames as two WAIT 16 (action schema 4: 0/4/8/16)
+                seen['waited'] = seen.get('waited', 0) + 1
+                return 'WAIT 16'
             return None
         step = back(ram, ok)
         if step is not None:
@@ -495,9 +496,9 @@ def tree_rule():
                 state['fired'] = True
                 return 'CANDLE S'
             return walk(ram, ok)
-        if state['waits'] < 3:
+        if state['waits'] < 6:                          # three 32-frame waits as six WAIT 16 (action schema 4)
             state['waits'] += 1
-            return 'WAIT 32'
+            return 'WAIT 16'
         return down(ram, ok)
     return rule
 
@@ -796,7 +797,7 @@ def harvest(directory, what, state, seed, point, action, steps, health, ending, 
 
 
 def play(args):
-    from triforce.demos import DemoRecorder, action_indices, legal  # pylint: disable=import-outside-toplevel
+    from triforce.demos import DemoRecorder, action_indices, facing_of, legal  # pylint: disable=import-outside-toplevel
     from triforce.paths import STATES_DIR                       # pylint: disable=import-outside-toplevel
     from r28_demos import route_step                            # pylint: disable=import-outside-toplevel
     family, index = ROOMS[args.what]
@@ -826,11 +827,14 @@ def play(args):
             info, n, illegal = {}, 0, 0
             points, actions = [], []
             for n in range(1, args.max_steps + 1):
-                mask = obs['action_mask']
+                mask, facing = obs['action_mask'], facing_of(obs)
 
-                def ok(step, mask=mask):
-                    return legal(mask, action_indices(step))
+                def ok(step, mask=mask, facing=facing):     # action schema 4: a plain WAIT faces Link's way
+                    return legal(mask, action_indices(step, facing if step.split()[0] == 'WAIT' else None))
                 step = rule(ram, ok)
+                if not ok(step) and ram[SHOVE_DIR]:              # shoved: the one MOVE the knockback rule offers
+                    step = next((f'MOVE {d} {t}' for d in 'NSWE' for t in (4, 8, 16, 32) if ok(f'MOVE {d} {t}')),
+                                step)
                 if not ok(step):                                 # a rule plays only what the mask offers
                     illegal += 1
                     step = 'WAIT 4'

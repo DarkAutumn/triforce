@@ -8,7 +8,8 @@
    overworld --load ...` does (`lab.recipe.widen_loaded` with the group file's tokens) and saves the widened checkpoint
    in OUT (`ckpt.pt`, its `act` file in the play rule, `widened.json`), for chains (`eval-chain --checkpoint
    ow-zora@d3first=OUT ...` for each of the group's families).
-2. Records observations: the group's ten d3first tasks (`obs.shooter` on), up to eight seed states each, the source
+2. Records observations: the group's ten d3first tasks (`entity_shooter` is always filled since schema 11), up to
+   eight seed states each, the source
    acting (sampled from its policy) up to 300 decisions an episode.
 3. Compares every head, the value and the hit logits of source and widened on them, on the CPU and the GPU, in whole
    batches and in batches of 20 and 1; exit 0 when the CPU's are equal bit for bit in every batch and every argmax
@@ -39,8 +40,8 @@ def widen(source_dir: Path, out: Path):
     source, checkpoint = registry.load_model(source_dir / 'ckpt.pt')
     group = groups.get('overworld')
     wide, added = widen_loaded(source, 'hitnet', group.network['arch_config'])
-    if added != ['shooter']:
-        raise SystemExit(f"{source_dir}: expected to add the shooter group, added {added}")
+    if 'shooter' not in added:
+        raise SystemExit(f"{source_dir}: expected to add the shooter group (with any later ones), added {added}")
     out.mkdir(parents=True, exist_ok=True)
     saved = {**checkpoint, 'model_config': wide.config.to_dict(), 'state_dict': wide.state_dict(),
              'obs_schema_version': _native.OBS_SCHEMA_VERSION}
@@ -64,8 +65,6 @@ def record(source, group) -> list:
     for member in group.members:
         family = member.split('@')[0]
         config = load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml'))
-        if not config.to_dict()['obs'].get('shooter'):
-            raise SystemExit(f"{family}@d3first: obs.shooter is off")
         states = sorted({Path(p).stem for pattern in config.start_states
                          for p in glob.glob(str(STATES / f'{pattern}.state'))})
         for seed, state in enumerate(states[::max(1, len(states) // 8)][:8]):

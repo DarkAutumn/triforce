@@ -52,6 +52,13 @@ OPPOSITE = {1: 2, 2: 1, 4: 8, 8: 4}
 P_KIND, P_FRAMES, P_X, P_Y, P_DIR, P_LINGERS, P_TOWARD, P_CHANCE, P_TIMER, P_LINK, P_RATE = range(11)
 
 
+def flip_frames(ram) -> int:
+    """`zelda::chase::flip_frames`: the frames to the next flip from ChaseLongTimer ($4A) and LongTimerCycle ($26), the
+    rule's truth (the observation's `flip_time` gives a player's expectation since schema 11, not this)."""
+    timer = int(ram[0x4A])
+    return 1 if timer == 0 else min(int(ram[0x26]), 9) + 1 + 10 * (timer - 1)
+
+
 def uniform_mean(lx: float, ly: float, overworld: bool) -> float:
     """Mean distance from Link's corner to the corners of a room's walking box (16-px grid)."""
     xs = np.arange(0x10 if overworld else 0x20, (0xE0 if overworld else 0xD0) + 1, 16)
@@ -109,7 +116,7 @@ def check(path: Path, stats: dict) -> None:
                     for lag in LAGS:
                         # Only a prediction of this flip: none came in between.
                         if len(history) >= lag and history[-lag][0][IS_CHASING_OTHER] == prev[IS_CHASING_OTHER]:
-                            said = int(_native.chase_blocks(history[-lag][0][None])[0][0][3] * 70 + 0.5)
+                            said = flip_frames(history[-lag][0])
                             f[f'seen_{lag}'] += 1
                             f[f'exact_{lag}'] += int(said == lag)
                 # Arrivals and departures.

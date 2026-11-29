@@ -19,7 +19,9 @@ One ``shard-<worker>-<chunk>.npz`` a chunk of decisions: every observation key a
 ``entity_types`` / ``room_id`` int16), ``mask``, ``ram`` [n, 2048] uint8, ``episode`` (worker * 10^6 + its
 episode), ``taken`` (joint index), ``taken_lost``; the candidates ``tried_row`` (the decision's row in the shard),
 ``tried_joint``, ``tried_lost``, ``tried_taken`` (1: the action played, its real outcome), ``tried_end`` (row into
-``tried_end_ram``, -1 when kept nothing). In the job queue (it plays a network)."""
+``tried_end_ram``, -1 when kept nothing). In the job queue (it plays a network). A teacher whose checkpoint its
+health check flags (``triforce.lab.health``) is refused unless ``--allow-unhealthy-teacher KEY`` names it;
+``dataset.json`` records each teacher's health."""
 
 import argparse
 import json
@@ -147,23 +149,34 @@ def main(argv=None) -> int:
     parser.add_argument('--try', dest='try_others', default='4:0.5', metavar='K:P')
     parser.add_argument('--seed', type=int, default=0)
     parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--allow-unhealthy-teacher', nargs='+', action='extend', default=[], metavar='KEY',
+                        help="play these keys' teachers although their checkpoint's health check flags it "
+                             "(triforce.lab.health); recorded in dataset.json")
     from triforce import jobs, registry  # pylint: disable=import-outside-toplevel
+    from triforce.lab import health  # pylint: disable=import-outside-toplevel
     jobs.require_job()
     args = parser.parse_args(argv)
     k, share = args.try_others.split(':')
     chunks = (args.decisions + CHUNK - 1) // CHUNK
     total_decisions = args.decisions * len(args.keys)
+    checkpoints = {key: str(registry.policy_checkpoint(key, route=args.route)) for key in args.keys}
+    try:
+        health.check_allowed(args.allow_unhealthy_teacher, args.keys)
+        teacher_health = health.check_teachers(checkpoints, args.allow_unhealthy_teacher, 'r40_hit_data')
+    except health.Unhealthy as error:
+        raise SystemExit(str(error)) from None
     t0 = time.time()
     done = 0
     for key in args.keys:
         out = args.out / key.split('@')[0]
         out.mkdir(parents=True, exist_ok=True)
-        checkpoint = str(registry.policy_checkpoint(key, route=args.route))
+        checkpoint = checkpoints[key]
         tasks = [(c % args.parallel, c, args.seed * 100_000 + c, int(k), float(share), str(out))
                  for c in range(chunks) if not any(out.glob(f'shard-*-{c:04d}.npz'))]
         (out / 'dataset.json').write_text(json.dumps({
-            'key': key, 'route': args.route, 'checkpoint': checkpoint, 'temperature': TEMPERATURE,
-            'try': args.try_others, 'seed': args.seed, 'chunk': CHUNK, 'chunks': chunks}, indent=1))
+            'key': key, 'route': args.route, 'checkpoint': checkpoint, 'teacher_health': teacher_health[key],
+            'temperature': TEMPERATURE, 'try': args.try_others, 'seed': args.seed, 'chunk': CHUNK, 'chunks': chunks},
+            indent=1))
         done += (chunks - len(tasks)) * CHUNK
         lost = total = 0
         ctx = mp.get_context('spawn')
