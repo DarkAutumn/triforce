@@ -620,10 +620,12 @@ def picture_key(spec: Spec, scale: float) -> str:
 
 @dataclass
 class Scene:
+    """A scene ready to render. Its stages are made in threads of their own (`build`); each frame's views name the
+    canvas of their stage, and rendering a frame waits only for the stages it shows."""
     spec: Spec
     width: int
     height: int
-    stages: list
+    stages: dict  # canvas name -> concurrent.futures.Future of its trivideo.Stage
     frames: list[list[tuple]] = field(repr=False)
     shots: list[tuple[int, str]]  # each shot's first frame and name
 
@@ -635,12 +637,27 @@ class Scene:
             name = shot
         return name
 
+    def stage(self, canvas: str):
+        """The stage of `canvas`, waiting until it is made (raising what making it raised)."""
+        return self.stages[canvas].result()
+
+
+# A replay item's area when nothing else on its canvas gives the canvas a size.
+REPLAY_SIZES = {"overlay": None, "as-played": (256, 240)}
+
 
 def build(spec: Spec, scale: float = 1.0) -> Scene:
-    """The scene's canvases made and each frame's cameras resolved, ready to render at `scale` of 1920 x 1080."""
+    """The scene's frames resolved at once (which camera sees what, where, at `scale` of 1920 x 1080), and every
+    canvas a shot shows made, with its stage, in a thread of its own (a replay item's canvas plays the replay to its
+    first drawn frame): rendering starts at once and each frame waits only for the stages it shows."""
+    import concurrent.futures  # noqa: PLC0415
+    import threading  # noqa: PLC0415
+
     import trivideo  # noqa: PLC0415  (the pure part above reads files without the module's ROM)
 
     made: dict[str, trivideo.Canvas] = {}
+    locks: dict[str, threading.Lock] = {}
+    guard = threading.Lock()
 
     def replay(item: Item) -> trivideo.Replay:
         skips = dict(skip_menus=not item.menus, skip_scrolls=not item.scrolls)
@@ -654,21 +671,22 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
         return opened.reopen(item.mode, start=opened.replay_frame(first), **skips)
 
     def canvas(name: str) -> trivideo.Canvas:
-        if name in made:
+        """A canvas made once, whichever thread asks first (the others wait for it)."""
+        with guard:
+            lock = locks.setdefault(name, threading.Lock())
+        with lock:
+            if name not in made:
+                made[name] = make(name)
             return made[name]
+
+    def make(name: str) -> trivideo.Canvas:
         if name in BUILTIN_CANVASES:
-            made[name] = trivideo.canvas(name)
-            return made[name]
-        inner = [(item, canvas(item.canvas) if item.canvas is not None else replay(item))
-                 for item in spec.canvases[name]]
-        # A canvas is as big as the canvases on it: a replay draws over them, wherever it goes (an overlay's area is
-        # the whole world), unless there is nothing else.
-        sized = [(item, c) for item, c in inner if item.canvas is not None] or inner
-        width = max(item.x + c_size(c)[0] * item.scale for item, c in sized)
-        height = max(item.y + c_size(c)[1] * item.scale for item, c in sized)
-        made[name] = built = trivideo.Canvas.empty(f"{spec.name}/{name}", width, height)
+            return trivideo.canvas(name)
+        width, height = size(name)
+        built = trivideo.Canvas.empty(f"{spec.name}/{name}", width, height)
         seen: dict[str, int] = {}
-        for item, content in inner:
+        for item in spec.canvases[name]:
+            content = canvas(item.canvas) if item.canvas is not None else replay(item)
             base = item.canvas if item.canvas is not None else f"replay-{Path(item.replay).stem}"
             seen[base] = seen.get(base, 0) + 1
             item_name = base if seen[base] == 1 else f"{base}-{seen[base]}"
@@ -678,8 +696,17 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
                           animation_speed=item.animation_speed)
         return built
 
-    def c_size(content) -> tuple[int, int]:
-        return content.size if isinstance(content, trivideo.Replay) else (content.width, content.height)
+    def size(name: str) -> tuple[int, int]:
+        """A canvas's size, known before it is made: a canvas is as big as the canvases on it (a replay draws over
+        them, wherever it goes), or as its replays' area when it holds nothing else."""
+        if name in BUILTIN_CANVASES:
+            c = canvas(name)
+            return c.width, c.height
+        items = spec.canvases[name]
+        sized = [(i, size(i.canvas)) for i in items if i.canvas is not None]
+        if not sized:
+            sized = [(i, REPLAY_SIZES[i.mode] or tuple(trivideo.WORLD_SIZE)) for i in items]
+        return (max(i.x + w * i.scale for i, (w, _) in sized), max(i.y + h * i.scale for i, (_, h) in sized))
 
     used = []
     for shot in spec.shots:
@@ -687,14 +714,10 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
             name = spec.cameras[p.camera].canvas
             if name not in used:
                 used.append(name)
-    sizes = {}
-    stages = {}
-    for name in used:
-        c = canvas(name)
-        stages[name] = c.stage()
-        sizes[name] = (c.width, c.height)
-    for name in set(spec.canvases) - set(sizes):
-        sizes[name] = (canvas(name).width, canvas(name).height)
+    sizes = {name: size(name) for name in [*used, *spec.canvases]}
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(used)), thread_name_prefix="stage")
+    stages = {name: pool.submit(lambda n=name: canvas(n).stage()) for name in used}
+    pool.shutdown(wait=False)
 
     width, height = round(SCREEN[0] * scale), round(SCREEN[1] * scale)
     frames: list[list[tuple]] = []
@@ -706,11 +729,11 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
             views = []
             for p, state in zip(shot.show, placed):
                 cam = spec.cameras[p.camera]
-                views.append((stages[cam.canvas]._inner, state.x, state.y, state.zoom * scale,
+                views.append((cam.canvas, state.x, state.y, state.zoom * scale,
                               round(cam.size[0] * scale), round(cam.size[1] * scale), f,
                               round(p.x * scale), round(p.y * scale), p.z))
             frames.append(views)
-    return Scene(spec, width, height, list(stages.values()), frames, shots)
+    return Scene(spec, width, height, stages, frames, shots)
 
 
 def memory_needed(scene: Scene) -> int:
@@ -718,15 +741,36 @@ def memory_needed(scene: Scene) -> int:
 
 
 def render(scene: Scene, first: int = 0, count: int | None = None, progress=None, cancelled=None) -> list[bytes]:
-    """Frames `first` .. `first + count` as RGB bytes, rendered in batches; stops early when `cancelled()`."""
+    """Frames `first` .. `first + count` as RGB bytes, rendered in batches: a batch whose stages are made goes first
+    (a shot over a replay still loading waits while the others render), the frames handed back in order. Stops early
+    when `cancelled()`, with the frames rendered from `first` on without a gap."""
+    import concurrent.futures  # noqa: PLC0415
+
     from trivideo import _video  # noqa: PLC0415
 
     end = len(scene.frames) if count is None else min(len(scene.frames), first + count)
-    out: list[bytes] = []
-    for start in range(first, end, RENDER_BATCH):
+    pending = [(a, min(end, a + RENDER_BATCH)) for a in range(first, end, RENDER_BATCH)]
+    pending = [(a, b, {v[0] for views in scene.frames[a:b] for v in views}) for a, b in pending]
+    rendered: dict[int, list[bytes]] = {}
+    done = 0
+    while pending:
         if cancelled is not None and cancelled():
             break
-        out.extend(_video.render_frames(scene.width, scene.height, scene.frames[start:min(end, start + RENDER_BATCH)]))
+        ready = next((i for i, (_, _, names) in enumerate(pending) if all(scene.stages[n].done() for n in names)),
+                     None)
+        if ready is None:
+            waiting = {scene.stages[n] for _, _, names in pending for n in names}
+            concurrent.futures.wait(waiting, return_when=concurrent.futures.FIRST_COMPLETED)
+            continue
+        a, b, _ = pending.pop(ready)
+        batch = [[(scene.stage(v[0])._inner, *v[1:]) for v in views] for views in scene.frames[a:b]]
+        rendered[a] = _video.render_frames(scene.width, scene.height, batch)
+        done += b - a
         if progress is not None:
-            progress(len(out), end - first)
+            progress(done, end - first)
+    out: list[bytes] = []
+    for start in range(first, end, RENDER_BATCH):
+        if start not in rendered:
+            break
+        out.extend(rendered[start])
     return out

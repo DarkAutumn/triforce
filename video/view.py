@@ -149,15 +149,16 @@ def build(path: Path, scale: float, with_voice: bool, with_music: bool, previous
     if reuse:
         scene, frames = previous.scene, previous.frames
     else:
-        note('picture')('making the canvases')
+        note('picture')('reading the scene')
         scene = scenes.build(spec, scale)
         need, free = scenes.memory_needed(scene), mem_available()
         if need > free - KEEP_FREE:
             raise BuildError(f'{spec.name} needs {need / 1e9:.1f} GB for {len(scene.frames)} frames at {scene.width} '
                              f'x {scene.height} and {free / 1e9:.1f} GB is free ({KEEP_FREE / 2 ** 30:.0f} GB kept '
                              f'back); play it smaller with --scale 0.5')
-        frames = scenes.render(scene, progress=lambda done, total: note('picture')(f'rendering {done} of {total} '
-                                                                                    f'frames'),
+        rendering = note('picture')
+        rendering(f'rendering 0 of {len(scene.frames)} frames')
+        frames = scenes.render(scene, progress=lambda done, total: rendering(f'rendering {done} of {total} frames'),
                                cancelled=cancelled)
         if len(frames) < len(scene.frames):
             return None
