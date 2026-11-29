@@ -193,8 +193,18 @@ edited by hand in any editor: YAML on top (canvases, cameras, shots), a line `--
 prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to work", the script never inside code.
 
 - **Canvas**: as in "The model". `overworld`, `dungeons`, `dungeon1`-`dungeon9` and each one's `-enemies` layer are
-  built in (named, never defined); a scene defines only the canvases it composes (`overworld-alive`: the overworld
-  with its monsters over it).
+  built in (named, never defined); a scene defines only the canvases it composes, as a list of items, each at x, y,
+  z, scale, with `dim` and `transparency`: `- canvas: NAME` (with `animation-speed`: 1 the game's, 0.5 half), or
+  `- replay: PATH` (relative to the checkout): `mode: overlay` (only the play area, over the room it is in, in world
+  coordinates: the overworld at 0, 0) or `as-played` (the whole screen, a 256 x 240 box at x, y); `menus: false`
+  and `scrolls: false` leave the menuing and the room scrolls out; `start` a replay frame or `first-drawn` (the
+  default: the first frame that draws anything). A replay plays on the scene's clock (frame t of the scene is its
+  frame t). A canvas is the size of the canvases on it; a replay draws over them wherever it goes.
+- **Music**: `music: {song: overworld, volume: 0.4, loop: true}` under the whole scene: one of the game's songs
+  (`overworld`, `dungeon`, `level-9`, `title`, `ending`, `ganon`, `zelda`, `end-of-level`, `item`) played by the
+  game's own sound driver alone (`zcore::tracks::SongPlayer`: the driver from zeroed RAM on its own 6502, no
+  machine, no replay; it writes, frame for frame, what the machine's music driver writes once the game requests the
+  song: a test), looping, or once through (until it ends or starts over). `--no-music` leaves it out.
 - **Camera**: a definition: a canvas, **its own size** in screen pixels, how it frames the canvas (`fit: height |
   width | all` or `zoom`), where it `start`s (`left`, `top-right`, `center`, `[x, y]`, ...) and its `moves` (`pan:
   <anchor>` by `speed` or `over` a duration, `hold`), on its own clock.
@@ -219,8 +229,9 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   alone keeps the frames and only redoes the voice; a broken edit keeps the last good build playing and says why.
   `--screenshot PATH --at SECONDS` saves one frame.
 - Code: `trivideo.scenes` (`parse`, `camera_path`, `timeline`, `build`, `render`), `trivideo.voice` (`speak`,
-  `mix`), `video_render::screen`, `_video.render_frames`. Tests: `video/tests` (the format, the paths and shots,
-  the voice cache and mix: no ROM, no Kokoro), `video-render`'s `screen::tests`.
+  `mix`), `trivideo.music`, `video_render::screen`, `_video.render_frames`, `_video.song`, `zcore::tracks::song`.
+  Tests: `video/tests` (the format, the paths and shots, the voice cache and mix: no ROM, no Kokoro),
+  `video-render`'s `screen::tests`, `zcore`'s `--test tracks` (the songs).
 
 Where it goes next (not built): runs laid over the map so every room always has one playing (`runs:` items
 scheduled from each replay's index); text placed by room or on the screen with `from` / `for`; named cues that
@@ -412,3 +423,6 @@ Building and testing (directly, not through the job queue, until the owner says 
   `introduction`; `video/view.py`. `Scene` (a canvas ready for cameras) renamed `Stage`, so "scene" is the owner's.
   The room between the overworld and the dungeons in `video-view.py`'s world is ours (`world::DUNGEONS`, a room's
   height below the overworld), not the game's.
+- **Nov 29, music and the run over the map** (the owner's ask): the game's songs from its own driver alone; the
+  introduction under the overworld song at 40%, the overworld map dimmed by half, the newest best whole run
+  (2.0.1.2's single run) as an overlay over it, no menuing, no scrolls; replays and music are lines of the scene.

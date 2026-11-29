@@ -128,9 +128,10 @@ def _samples(path: Path) -> np.ndarray:
         return np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
 
 
-def mix(cues, paths, picture_frames: int) -> tuple[bytes, int, list[str]]:
-    """The scene's narration as 48 kHz 16-bit stereo PCM, the scene's length in frames (the picture's, or longer
-    when the narration runs on) and the warnings."""
+def mix(cues, paths, picture_frames: int, music=None) -> tuple[bytes, int, list[str]]:
+    """The scene's sound as 48 kHz 16-bit stereo PCM: the narration, over `music` (a function of a number of
+    samples giving that many float samples, full scale 1) when there is any; the scene's length in frames (the
+    picture's, or longer when the narration runs on; the music fills whatever it is) and the warnings."""
     snippets = [_samples(p) for p in paths]
     starts = [round(cue.seconds * RATE) for cue in cues]
     end = max((s + len(x) for s, x in zip(starts, snippets)), default=0)
@@ -143,8 +144,10 @@ def mix(cues, paths, picture_frames: int) -> tuple[bytes, int, list[str]]:
             over = (start + len(snippet) - starts[i + 1]) / RATE
             warnings.append(f"cue {cue.stamp} (line {cue.line}) is still speaking when {cues[i + 1].stamp} starts "
                             f"(by {over:.1f} s)")
+    if music is not None:
+        track += music(len(track)) * 32767
     if frames > picture_frames:
         warnings.append(f"the script runs {(frames - picture_frames) / 60:.1f} s past the picture; the last frame "
                         f"holds")
-    mono = np.clip(track, -32768, 32767).astype(np.int16)
+    mono = np.clip(np.rint(track), -32768, 32767).astype(np.int16)
     return np.repeat(mono, 2).tobytes(), frames, warnings

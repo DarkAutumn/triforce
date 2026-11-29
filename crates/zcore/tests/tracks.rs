@@ -113,3 +113,58 @@ fn switching_while_it_plays_keeps_the_sample_clock() {
     let stats = live.stats();
     assert_eq!((stats.mismatched, stats.faults), (0, 0), "{stats:?}");
 }
+
+/// A song played by the driver alone writes, frame by frame, what the machine's music driver writes once the
+/// game has requested it: the title song from power on, for the ten seconds before Start.
+#[test]
+fn a_song_alone_plays_as_the_game_plays_it() {
+    use zcore::tracks::SongPlayer;
+    let Some(rom) = rom() else { return };
+    let mut nes = ZCore::power_on(rom.clone());
+    nes.set_sound(true);
+    let mut split = Tracks::new(&nes, RATE, Mix::ALL, true, false);
+    let mut pairs = Vec::new();
+    let mut alone = SongPlayer::new(rom, 0x80, RATE);
+    let (mut started, mut compared) = (None, 0);
+    let mut out = Vec::new();
+    for f in 0..600 {
+        split.prepare(&nes);
+        nes.run_frame(0, false);
+        split.run(&nes, &mut pairs);
+        if started.is_none() && nes.ram()[zcore::tracks::CUR_SONG] == 0x80 {
+            started = Some(f);
+        }
+        if started.is_none() {
+            continue;
+        }
+        assert!(alone.frame(&mut out), "frame {f}: the driver faulted");
+        let game: Vec<_> = split.driver_writes(Some(Track::Music)).iter().map(|w| (w.register, w.value)).collect();
+        let mine: Vec<_> = alone.writes().iter().map(|w| (w.register, w.value)).collect();
+        assert_eq!(mine, game, "frame {f} ({} into the song)", f - started.unwrap());
+        compared += 1;
+    }
+    assert!(compared > 500, "the title song started at {started:?}");
+    assert!(peak(&out) > 0.05, "the song is heard");
+}
+
+/// Every song plays without a fault and is heard; with `once`, the looping songs stop when they start over
+/// and the others when they end.
+#[test]
+fn every_song_plays_and_once_stops_it() {
+    use zcore::tracks::{SONGS, SongPlayer, song};
+    let Some(rom) = rom() else { return };
+    for (name, request) in SONGS {
+        let mut player = SongPlayer::new(rom.clone(), request, RATE);
+        let mut out = Vec::new();
+        for f in 0..3000 {
+            assert!(player.frame(&mut out), "{name}: fault at frame {f}");
+        }
+        assert!(peak(&out[..out.len().min(48_000 * 3)]) > 0.02, "{name} is silent");
+        let once = song(rom.clone(), request, RATE, 36_000, true);
+        let loops = request & 0xF1 != 0;
+        assert!(once.len() < 36_000 * 790, "{name}: once never stopped");
+        assert!(once.len() > 48_000, "{name}: once lasted {} samples", once.len());
+        let seconds = once.len() as f64 / RATE;
+        println!("{name}: {} once {seconds:.1} s", if loops { "loops," } else { "plays once," });
+    }
+}

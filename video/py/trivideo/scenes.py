@@ -1,8 +1,8 @@
 """Scenes (video/DESIGN.md "Scenes"): a `.scene` file read into a spec, its shots resolved to the cameras on the
 screen frame by frame, and the frames rendered.
 
-A scene file is YAML (canvases, cameras, shots) up to a line `---`, then the script as plain prose: `@M:SS` (or
-`@M:SS.fff`, optionally followed by `[path/to/recording.wav]`) starts a cue, the lines under it are its text."""
+A scene file is YAML (music, canvases, cameras, shots) up to a line `---`, then the script as plain prose: `@M:SS`
+(or `@M:SS.fff`, optionally followed by `[path/to/recording.wav]`) starts a cue, the lines under it are its text."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ SCREEN = (1920, 1080)
 FPS = 60
 UNTIL_LIMIT = 36_000  # frames an `until` may take before it is an error (10 minutes)
 SCENES_DIR = Path(__file__).resolve().parents[2] / "scenes"
+REPO = Path(__file__).resolve().parents[3]  # replay paths are relative to the checkout
 RENDER_BATCH = 120  # frames rendered at a time
 
 ANCHORS = ("left", "right", "center", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right")
@@ -26,6 +27,8 @@ CAMERA_PROPERTIES = ("left", "top", "width", "height", "right", "bottom", "x", "
 CANVAS_PROPERTIES = ("left", "top", "width", "height", "right", "bottom")
 COMPARISONS = ("=", "<", "<=", ">", ">=")
 EPSILON = 1e-6
+REPLAY_MODES = ("overlay", "as-played")
+FIRST_DRAWN = "first-drawn"
 
 DURATION = re.compile(r"^(\d+(?:\.\d+)?)(s|f)$")
 CUE = re.compile(r"^@(\d+):([0-5]\d)(?:\.(\d{1,3}))?(?:\s+\[([^\]]+)\])?$")
@@ -41,13 +44,25 @@ def _builtin_canvases() -> frozenset[str]:
 BUILTIN_CANVASES = _builtin_canvases()
 
 
+def _songs() -> tuple[str, ...]:
+    from trivideo._video import SONGS  # noqa: PLC0415
+
+    return tuple(SONGS)
+
+
+SONGS = _songs()
+
+
 class SceneError(ValueError):
     """A scene file that can't be read: the message names the file and its line, or the key."""
 
 
 @dataclass(frozen=True)
 class Item:
-    canvas: str
+    """One thing on a canvas of the file: another canvas (`canvas`), or a replay (`replay`, a path relative to the
+    checkout) drawn `mode` from replay frame `start` (`first-drawn`: the first frame that draws anything), with or
+    without its menuing and room scrolls. A replay plays on the scene's clock: its frame t is the scene's frame t."""
+    canvas: str | None = None
     x: int = 0
     y: int = 0
     z: int = 0
@@ -55,6 +70,20 @@ class Item:
     dim: float = 0.0
     transparency: float = 0.0
     animation_speed: float = 1.0
+    replay: str | None = None
+    mode: str = "overlay"
+    menus: bool = True
+    scrolls: bool = True
+    start: int | str = FIRST_DRAWN
+
+
+@dataclass(frozen=True)
+class Music:
+    """A song of the game (SONGS) under the whole scene, at `volume`; looping, or once through (until it ends or
+    starts over)."""
+    song: str
+    volume: float = 1.0
+    loop: bool = True
 
 
 @dataclass(frozen=True)
@@ -116,6 +145,7 @@ class Spec:
     shots: list[Shot]
     cues: list[Cue]
     definition: str
+    music: Music | None = None
 
 
 # --- reading -------------------------------------------------------------------------------------------------------
@@ -226,34 +256,70 @@ def parse(text: str, name: str, path: str = "<scene>") -> Spec:
     return spec
 
 
+def _bool(where: str, value) -> bool:
+    if not isinstance(value, bool):
+        raise SceneError(f"{where}: {value!r} is not true or false")
+    return value
+
+
+ITEM_KEYS = ("x", "y", "z", "scale", "dim", "transparency")
+CANVAS_ITEM_KEYS = ("canvas", *ITEM_KEYS, "animation-speed")
+REPLAY_ITEM_KEYS = ("replay", "mode", "menus", "scrolls", "start", *ITEM_KEYS)
+
+
+def _item(where: str, item) -> Item:
+    if not isinstance(item, dict) or ("canvas" in item) == ("replay" in item):
+        raise SceneError(f"{where}: an item is - canvas: NAME or - replay: PATH")
+    placed = dict(
+        x=_int(f"{where}.x", item.get("x", 0)),
+        y=_int(f"{where}.y", item.get("y", 0)),
+        z=_int(f"{where}.z", item.get("z", 0)),
+        scale=_int(f"{where}.scale", item.get("scale", 1), 1),
+        dim=_number(f"{where}.dim", item.get("dim", 0), unit=True),
+        transparency=_number(f"{where}.transparency", item.get("transparency", 0), unit=True))
+    if "canvas" in item:
+        _keys(where, item, CANVAS_ITEM_KEYS)
+        speed = _number(f"{where}.animation-speed", item.get("animation-speed", 1), positive=True)
+        return Item(canvas=str(item["canvas"]), animation_speed=speed, **placed)
+    _keys(where, item, REPLAY_ITEM_KEYS)
+    path = REPO / str(item["replay"])
+    if not path.is_file():
+        raise SceneError(f"{where}.replay: no replay {item['replay']} (paths are relative to {REPO})")
+    mode = item.get("mode", "overlay")
+    if mode not in REPLAY_MODES:
+        raise SceneError(f"{where}.mode: {mode!r} is not one of {', '.join(REPLAY_MODES)}")
+    start = item.get("start", FIRST_DRAWN)
+    if start != FIRST_DRAWN:
+        start = _int(f"{where}.start", start, 0)
+    return Item(replay=str(item["replay"]), mode=mode, menus=_bool(f"{where}.menus", item.get("menus", True)),
+                scrolls=_bool(f"{where}.scrolls", item.get("scrolls", True)), start=start, **placed)
+
+
+def _music(raw) -> Music | None:
+    if raw is None:
+        return None
+    _keys("music", raw, ("song", "volume", "loop"), ("song",))
+    if raw["song"] not in SONGS:
+        raise SceneError(f"music.song: {raw['song']!r} is not one of {', '.join(SONGS)}")
+    return Music(raw["song"], _number("music.volume", raw.get("volume", 1), unit=True),
+                 _bool("music.loop", raw.get("loop", True)))
+
+
 def _definition(data, name: str, path: str, definition: str) -> Spec:
-    _keys("the scene", data, ("canvases", "cameras", "shots"), ("cameras", "shots"))
+    _keys("the scene", data, ("music", "canvases", "cameras", "shots"), ("cameras", "shots"))
+    music = _music(data.get("music"))
     canvases: dict[str, list[Item]] = {}
     for cname, items in (data.get("canvases") or {}).items():
         where = f"canvases.{cname}"
         if cname in BUILTIN_CANVASES:
             raise SceneError(f"{where}: {cname} is a built-in canvas; give yours another name")
         if not isinstance(items, list) or not items:
-            raise SceneError(f"{where}: expected a list of items (- canvas: NAME)")
-        parsed = []
-        for i, item in enumerate(items):
-            iw = f"{where}[{i}]"
-            _keys(iw, item, ("canvas", "x", "y", "z", "scale", "dim", "transparency", "animation-speed"),
-                  ("canvas",))
-            parsed.append(Item(
-                canvas=str(item["canvas"]),
-                x=_int(f"{iw}.x", item.get("x", 0)),
-                y=_int(f"{iw}.y", item.get("y", 0)),
-                z=_int(f"{iw}.z", item.get("z", 0)),
-                scale=_int(f"{iw}.scale", item.get("scale", 1), 1),
-                dim=_number(f"{iw}.dim", item.get("dim", 0), unit=True),
-                transparency=_number(f"{iw}.transparency", item.get("transparency", 0), unit=True),
-                animation_speed=_number(f"{iw}.animation-speed", item.get("animation-speed", 1), positive=True)))
-        canvases[cname] = parsed
+            raise SceneError(f"{where}: expected a list of items (- canvas: NAME or - replay: PATH)")
+        canvases[cname] = [_item(f"{where}[{i}]", item) for i, item in enumerate(items)]
     known_canvases = BUILTIN_CANVASES | set(canvases)
     for cname, items in canvases.items():
         for i, item in enumerate(items):
-            if item.canvas not in known_canvases:
+            if item.canvas is not None and item.canvas not in known_canvases:
                 raise SceneError(f"canvases.{cname}[{i}].canvas: no canvas {item.canvas!r}")
     _no_cycles(canvases)
 
@@ -325,7 +391,7 @@ def _definition(data, name: str, path: str, definition: str) -> Spec:
         for condition in until:
             _check_condition(f"{where}.until", condition, shown, known_canvases)
         shots.append(Shot(str(sname), tuple(placements), frames, until))
-    return Spec(name, path, canvases, cameras, shots, [], definition)
+    return Spec(name, path, canvases, cameras, shots, [], definition, music)
 
 
 def _no_cycles(canvases: dict[str, list[Item]]):
@@ -333,7 +399,8 @@ def _no_cycles(canvases: dict[str, list[Item]]):
         if name in trail:
             raise SceneError(f"canvases.{trail[0]}: holds itself ({' -> '.join((*trail, name))})")
         for item in canvases.get(name, []):
-            visit(item.canvas, (*trail, name))
+            if item.canvas is not None:
+                visit(item.canvas, (*trail, name))
 
     for name in canvases:
         visit(name, ())
@@ -575,25 +642,44 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
 
     made: dict[str, trivideo.Canvas] = {}
 
+    def replay(item: Item) -> trivideo.Replay:
+        skips = dict(skip_menus=not item.menus, skip_scrolls=not item.scrolls)
+        opened = trivideo.replay(REPO / item.replay, item.mode, start=0 if item.start == FIRST_DRAWN else item.start,
+                                 **skips)
+        if item.start != FIRST_DRAWN:
+            return opened
+        first = opened.first_drawn(0)
+        if first is None:
+            raise SceneError(f"{spec.path}: replay {item.replay} never draws anything as {item.mode}")
+        return opened.reopen(item.mode, start=opened.replay_frame(first), **skips)
+
     def canvas(name: str) -> trivideo.Canvas:
         if name in made:
             return made[name]
         if name in BUILTIN_CANVASES:
             made[name] = trivideo.canvas(name)
             return made[name]
-        inner = [(item, canvas(item.canvas)) for item in spec.canvases[name]]
-        width = max(item.x + c.width * item.scale for item, c in inner)
-        height = max(item.y + c.height * item.scale for item, c in inner)
+        inner = [(item, canvas(item.canvas) if item.canvas is not None else replay(item))
+                 for item in spec.canvases[name]]
+        # A canvas is as big as the canvases on it: a replay draws over them, wherever it goes (an overlay's area is
+        # the whole world), unless there is nothing else.
+        sized = [(item, c) for item, c in inner if item.canvas is not None] or inner
+        width = max(item.x + c_size(c)[0] * item.scale for item, c in sized)
+        height = max(item.y + c_size(c)[1] * item.scale for item, c in sized)
         made[name] = built = trivideo.Canvas.empty(f"{spec.name}/{name}", width, height)
         seen: dict[str, int] = {}
-        for item, inner_canvas in inner:
-            seen[item.canvas] = seen.get(item.canvas, 0) + 1
-            item_name = item.canvas if seen[item.canvas] == 1 else f"{item.canvas}-{seen[item.canvas]}"
-            built.add(item_name, inner_canvas, item.x, item.y, item.z, item.scale)
+        for item, content in inner:
+            base = item.canvas if item.canvas is not None else f"replay-{Path(item.replay).stem}"
+            seen[base] = seen.get(base, 0) + 1
+            item_name = base if seen[base] == 1 else f"{base}-{seen[base]}"
+            built.add(item_name, content, item.x, item.y, item.z, item.scale)
             if item.dim or item.transparency or item.animation_speed != 1:
                 built.set(item_name, dim=item.dim, transparency=item.transparency,
                           animation_speed=item.animation_speed)
         return built
+
+    def c_size(content) -> tuple[int, int]:
+        return content.size if isinstance(content, trivideo.Replay) else (content.width, content.height)
 
     used = []
     for shot in spec.shots:

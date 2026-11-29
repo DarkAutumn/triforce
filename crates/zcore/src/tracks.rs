@@ -735,6 +735,146 @@ impl Tracks {
     }
 }
 
+/// The game's songs by name and `asm:SongRequest` value: the six that loop (overworld, dungeon, level 9, the
+/// title, the ending) and those that play once (Ganon's, Zelda's, the end-of-level tune, the item fanfare).
+pub const SONGS: [(&str, u8); 9] = [
+    ("overworld", 0x01),
+    ("dungeon", 0x40),
+    ("level-9", 0x20),
+    ("title", 0x80),
+    ("ending", 0x10),
+    ("ganon", 0x02),
+    ("zelda", 0x06),
+    ("end-of-level", 0x04),
+    ("item", 0x08),
+];
+
+/// `asm:NoteOffsetSongSq1`: 1 on the first frame of a phrase (`asm:Song_PrepPhrase` zeroes it, the frame's first
+/// note counts it up).
+const NOTE_OFFSET_SONG_SQ1: usize = 0x60A;
+/// `asm:SongPhraseIndex`.
+const SONG_PHRASE_INDEX: usize = 0x6C;
+/// `asm:SongScriptPtrLo` (then `Hi`).
+const SONG_SCRIPT_PTR: usize = 0x66;
+/// CPU cycles of the NTSC frames, alternating (29780.5 on average).
+const FRAME_CYCLES: [u32; 2] = [29_780, 29_781];
+
+/// One song played by the game's own sound driver alone: no machine, no replay. The driver starts from zeroed RAM,
+/// as the game's reset leaves it; `asm:Song_Silence` turns the channels on as the game does before its first song;
+/// then the song is requested and the driver runs once a frame, heard through its own [`Synth`].
+#[derive(Debug, Clone)]
+pub struct SongPlayer {
+    rom: Arc<Rom>,
+    driver: Driver,
+    synth: Synth,
+    /// Writes before the first frame's driver run (`asm:Song_Silence`'s).
+    due: Vec<Event>,
+    events: Vec<Event>,
+    frame: u64,
+    /// `asm:NoteOffsetSongSq1` after the last frame: it goes back (`asm:Song_PrepPhrase` zeroes it) only when a
+    /// phrase begins, the same phrase again included (a single-phrase song repeating).
+    sq1_offset: u8,
+    /// The phrases begun so far: (`SongPhraseIndex`, script pointer).
+    phrases: Vec<(u8, u8, u8)>,
+    repeated: bool,
+    stray: Vec<u16>,
+}
+
+impl SongPlayer {
+    /// The song `song` (a `asm:SongRequest` value, [`SONGS`]) at `rate` samples per second.
+    #[must_use]
+    pub fn new(rom: Arc<Rom>, song: u8, rate: f64) -> SongPlayer {
+        let mut driver = Driver::new();
+        let mut stray = Vec::new();
+        let banks = Banks::of(&rom);
+        driver.call(&banks, SONG_SILENCE, 0, &mut stray);
+        let due = driver.writes.drain(..).map(|w| Event { cycle: 0, register: w.register, value: w.value }).collect();
+        driver.ram[SONG_REQUEST] = song;
+        SongPlayer {
+            rom,
+            driver,
+            synth: Synth::new(rate),
+            due,
+            events: Vec::new(),
+            frame: 0,
+            sq1_offset: 0,
+            phrases: Vec::new(),
+            repeated: false,
+            stray,
+        }
+    }
+
+    /// Plays one frame (the driver, then the synth), appending its samples to `out`. False if the driver
+    /// faulted (the frame is silent).
+    pub fn frame(&mut self, out: &mut Vec<f32>) -> bool {
+        let banks = Banks::of(&self.rom);
+        self.driver.writes.clear();
+        let ok = self.driver.call(&banks, AUDIO_DRIVE, 0, &mut self.stray).is_some();
+        self.events.clear();
+        self.events.append(&mut self.due);
+        if ok {
+            self.events.extend(self.driver.writes.iter().map(|w| Event {
+                cycle: w.cycle,
+                register: w.register,
+                value: w.value,
+            }));
+        }
+        let cycles = FRAME_CYCLES[(self.frame % 2) as usize];
+        self.synth.run(Frame { events: &self.events, cycles }, out);
+        self.frame += 1;
+        let ram = &self.driver.ram;
+        let offset = ram[NOTE_OFFSET_SONG_SQ1];
+        let phrase = (ram[SONG_PHRASE_INDEX], ram[SONG_SCRIPT_PTR], ram[SONG_SCRIPT_PTR + 1]);
+        if ram[CUR_SONG] != 0 && (self.phrases.last() != Some(&phrase) || offset < self.sq1_offset) {
+            self.repeated |= self.phrases.contains(&phrase);
+            self.phrases.push(phrase);
+        }
+        self.sq1_offset = offset;
+        ok
+    }
+
+    /// The driver's register writes in the last frame, in cycles from its run's start.
+    #[must_use]
+    pub fn writes(&self) -> &[Write] {
+        &self.driver.writes
+    }
+
+    /// The song has ended: it plays once and is over (`asm:CurSong` 0).
+    #[must_use]
+    pub fn ended(&self) -> bool {
+        self.frame > 0 && self.driver.ram[CUR_SONG] == 0
+    }
+
+    /// The song has begun a phrase it played before: it is starting over.
+    #[must_use]
+    pub const fn repeated(&self) -> bool {
+        self.repeated
+    }
+
+    /// The driver's RAM (its state between frames).
+    #[must_use]
+    pub fn driver_ram(&self) -> &[u8; 0x800] {
+        &self.driver.ram
+    }
+}
+
+/// `frames` frames of the song `song` played alone ([`SongPlayer`]) at `rate`, mono; with `once`, only until the
+/// song ends or starts over.
+#[must_use]
+pub fn song(rom: Arc<Rom>, song: u8, rate: f64, frames: usize, once: bool) -> Vec<f32> {
+    let mut player = SongPlayer::new(rom, song, rate);
+    let mut out = Vec::new();
+    for _ in 0..frames {
+        let before = out.len();
+        player.frame(&mut out);
+        if once && (player.ended() || player.repeated()) {
+            out.truncate(before);
+            break;
+        }
+    }
+    out
+}
+
 /// The 6502 a driver runs on: the driver's RAM (mirrored to `$1FFF`), bank 0 at `$8000`, the fixed bank at
 /// `$C000`; writes to `$4000-$4017` are noted with their cycle.  No interrupts; no decimal mode (the
 /// console's CPU has none); an unofficial opcode is a fault.

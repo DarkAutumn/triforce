@@ -4,7 +4,7 @@ played at 60 frames a second.
 
     .venv/bin/python video/view.py introduction
     .venv/bin/python video/view.py introduction --scale 0.5 --loop
-    .venv/bin/python video/view.py path/to/draft.scene --no-voice
+    .venv/bin/python video/view.py path/to/draft.scene --no-voice --no-music
     .venv/bin/python video/view.py introduction --screenshot /tmp/intro.png --at 8.1
 
 The scene is read, its canvases made, its narration spoken or read from its recordings (each cue kept on disk under
@@ -32,7 +32,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QKeySequence, QPainter, QShortc
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QCheckBox, QHBoxLayout, QLabel, QMainWindow, QPushButton, QSlider, QVBoxLayout, QWidget)
 
-from trivideo import scenes, voice  # noqa: E402
+from trivideo import music, scenes, voice  # noqa: E402
 
 FPS = scenes.FPS
 JUMP = 10 * FPS                 # Left / Right
@@ -72,8 +72,40 @@ def clock(frame: int) -> str:
     return f'{int(seconds // 60)}:{seconds % 60:05.2f}'
 
 
-def build(path: Path, scale: float, with_voice: bool, previous: Built | None, progress, cancelled) -> Built | None:
-    """The scene at `path` built whole: its frames (those of `previous` when the picture is the same), its narration.
+def sound(spec: scenes.Spec, picture_frames: int, with_voice: bool, with_music: bool, progress):
+    """The scene's sound: its narration (each cue's recording or the stand-in voice) over its music. (PCM or None,
+    the scene's length in frames, warnings, why there is no voice, a line a cue.)"""
+    warnings, voice_note, cue_report, paths = [], '', [], []
+    cues = spec.cues if with_voice else []
+    if cues:
+        directory = voice.voice_dir(spec.name)
+        before = {p.name for p in directory.iterdir()} if directory.is_dir() else set()
+        progress(f'Speaking {len(cues)} cues')
+        try:
+            paths, warnings = voice.speak(spec.name, cues,
+                                          progress=lambda done, of: progress(f'Speaking {done} of {of}'))
+            for cue, p in zip(cues, paths):
+                used = bool(cue.file) and (voice.VIDEO_DIR / cue.file).is_file()
+                status = 'file' if used else 'cached' if p.name in before else 'spoken'
+                cue_report.append(f'cue {cue.stamp} (line {cue.line}): {voice.duration_of(p):.2f} s, {status}')
+        except voice.VoiceError as error:
+            voice_note = f'no voice: {str(error).splitlines()[0]}'
+            warnings.append(str(error))
+            cues, paths = [], []
+    playing = spec.music if with_music else None
+    if not cues and playing is None:
+        return None, picture_frames, warnings, voice_note, cue_report
+    if playing is not None:
+        progress(f'Playing the {playing.song} song')
+        cue_report.append(f'music: {playing.song}, volume {playing.volume}, {"looping" if playing.loop else "once"}')
+    pcm, length, mixed = voice.mix(cues, paths, picture_frames,
+                                   (lambda n: music.render(playing, n)) if playing is not None else None)
+    return pcm, length, warnings + mixed, voice_note, cue_report
+
+
+def build(path: Path, scale: float, with_voice: bool, with_music: bool, previous: Built | None, progress,
+          cancelled) -> Built | None:
+    """The scene at `path` built whole: its frames (those of `previous` when the picture is the same), its sound.
     None when cancelled."""
     spec = scenes.parse(path.read_text(encoding='utf-8'), path.stem, str(path))
     key = scenes.picture_key(spec, scale)
@@ -88,24 +120,7 @@ def build(path: Path, scale: float, with_voice: bool, previous: Built | None, pr
             raise BuildError(f'{spec.name} needs {need / 1e9:.1f} GB for {len(scene.frames)} frames at {scene.width} '
                              f'x {scene.height} and {free / 1e9:.1f} GB is free ({KEEP_FREE / 2 ** 30:.0f} GB kept '
                              f'back); play it smaller with --scale 0.5')
-    warnings, voice_note, cue_report, pcm = [], '', [], None
-    length = len(scene.frames)
-    if with_voice and spec.cues:
-        directory = voice.voice_dir(spec.name)
-        before = {p.name for p in directory.iterdir()} if directory.is_dir() else set()
-        progress(f'Speaking {len(spec.cues)} cues')
-        try:
-            paths, warnings = voice.speak(spec.name, spec.cues,
-                                          progress=lambda done, of: progress(f'Speaking {done} of {of}'))
-            pcm, length, mixed = voice.mix(spec.cues, paths, len(scene.frames))
-            warnings += mixed
-            for cue, p in zip(spec.cues, paths):
-                used = bool(cue.file) and (voice.VIDEO_DIR / cue.file).is_file()
-                status = 'file' if used else 'cached' if p.name in before else 'spoken'
-                cue_report.append(f'{cue.stamp} (line {cue.line}): {voice.duration_of(p):.2f} s, {status}')
-        except voice.VoiceError as error:
-            voice_note = f'no voice: {str(error).splitlines()[0]}'
-            warnings.append(str(error))
+    pcm, length, warnings, voice_note, cue_report = sound(spec, len(scene.frames), with_voice, with_music, progress)
     if reuse:
         frames = previous.frames
     else:
@@ -123,7 +138,7 @@ def report(built: Built):
              f'({built.length / FPS:.2f} s)']
     ends = [first for first, _ in scene.shots[1:]] + [len(scene.frames)]
     lines += [f'  shot {name}: frame {first}, {end - first} frames' for (first, name), end in zip(scene.shots, ends)]
-    lines += [f'  cue {line}' for line in built.cue_report]
+    lines += [f'  {line}' for line in built.cue_report]
     lines += [f'  warning: {w}' for w in built.warnings]
     print('\n'.join(lines), file=sys.stderr)
 
@@ -164,9 +179,9 @@ class ScreenView(QWidget):
 
 
 class Player(QMainWindow):
-    def __init__(self, path: Path, scale: float, with_voice: bool, loop: bool):
+    def __init__(self, path: Path, scale: float, with_voice: bool, with_music: bool, loop: bool):
         super().__init__()
-        self.path, self.scale, self.with_voice = path, scale, with_voice
+        self.path, self.scale, self.with_voice, self.with_music = path, scale, with_voice, with_music
         self.built: Built | None = None
         self.frame = 0
         self.playing = False
@@ -273,7 +288,7 @@ class Player(QMainWindow):
                     self.progress_text = text
 
             try:
-                result = build(self.path, self.scale, self.with_voice, previous, progress,
+                result = build(self.path, self.scale, self.with_voice, self.with_music, previous, progress,
                                lambda: generation != self.generation)
             except BaseException as error:  # noqa: BLE001  (handed to the window, which says what failed)
                 result = error
@@ -414,25 +429,13 @@ class Player(QMainWindow):
             self.show_frame()
 
 
-def screenshot(path: Path, scale: float, with_voice: bool, out: Path, at: float) -> int:
-    built_spec = scenes.parse(path.read_text(encoding='utf-8'), path.stem, str(path))
-    scene = scenes.build(built_spec, scale)
+def screenshot(path: Path, scale: float, with_voice: bool, with_music: bool, out: Path, at: float) -> int:
+    spec = scenes.parse(path.read_text(encoding='utf-8'), path.stem, str(path))
+    scene = scenes.build(spec, scale)
     frame = max(0, min(len(scene.frames) - 1, round(at * FPS)))
-    warnings, cue_report, pcm, length = [], [], None, len(scene.frames)
-    if with_voice and built_spec.cues:
-        directory = voice.voice_dir(built_spec.name)
-        before = {p.name for p in directory.iterdir()} if directory.is_dir() else set()
-        try:
-            paths, warnings = voice.speak(built_spec.name, built_spec.cues)
-            pcm, length, mixed = voice.mix(built_spec.cues, paths, len(scene.frames))
-            warnings += mixed
-            for cue, p in zip(built_spec.cues, paths):
-                used = bool(cue.file) and (voice.VIDEO_DIR / cue.file).is_file()
-                status = 'file' if used else 'cached' if p.name in before else 'spoken'
-                cue_report.append(f'{cue.stamp} (line {cue.line}): {voice.duration_of(p):.2f} s, {status}')
-        except voice.VoiceError as error:
-            warnings.append(str(error))
-    report(Built('', built_spec, scene, [], pcm, length, warnings, '', cue_report))
+    pcm, length, warnings, voice_note, cue_report = sound(spec, len(scene.frames), with_voice, with_music,
+                                                          lambda _text: None)
+    report(Built('', spec, scene, [], pcm, length, warnings, voice_note, cue_report))
     picture = scenes.render(scene, frame, 1)[0]
     image = QImage(picture, scene.width, scene.height, scene.width * 3, QImage.Format.Format_RGB888)
     if not image.save(str(out)):
@@ -449,6 +452,7 @@ def main() -> int:
     parser.add_argument('--scale', type=float, default=1.0, help='the frames at this share of 1920 x 1080 (0-1]')
     parser.add_argument('--loop', action='store_true', help='play again from the start at the end')
     parser.add_argument('--no-voice', action='store_true', help='no narration (nothing spoken, nothing deleted)')
+    parser.add_argument('--no-music', action='store_true', help="no music (the scene's music: line left out)")
     parser.add_argument('--screenshot', type=Path, metavar='PATH', help='save one frame as a PNG and exit')
     parser.add_argument('--at', type=float, default=0.0, metavar='SECONDS', help='the frame --screenshot saves')
     args = parser.parse_args()
@@ -463,11 +467,11 @@ def main() -> int:
     app = QApplication(sys.argv[:1])
     if args.screenshot:
         try:
-            return screenshot(path, args.scale, not args.no_voice, args.screenshot, args.at)
+            return screenshot(path, args.scale, not args.no_voice, not args.no_music, args.screenshot, args.at)
         except scenes.SceneError as error:
             print(error, file=sys.stderr)
             return 2
-    player = Player(path, args.scale, not args.no_voice, args.loop)
+    player = Player(path, args.scale, not args.no_voice, not args.no_music, args.loop)
     player.show()
     return app.exec()
 

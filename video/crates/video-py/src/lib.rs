@@ -378,6 +378,30 @@ impl PyStage {
     }
 }
 
+/// The NES's frames a second: a song's driver runs once a frame.
+const NES_FPS: f64 = 60.0988;
+
+/// The game's song `name` (`SONGS`) played by its own sound driver alone, for `seconds` at `rate`: mono float
+/// samples (little-endian f32). With `once`, only until it ends or starts over (it can be shorter).
+#[pyfunction]
+#[pyo3(signature = (name, seconds, rate=48_000.0, once=false))]
+fn song<'py>(py: Python<'py>, name: &str, seconds: f64, rate: f64, once: bool) -> PyResult<Bound<'py, PyBytes>> {
+    let Some(&(_, request)) = zcore::tracks::SONGS.iter().find(|(n, _)| *n == name) else {
+        let names: Vec<&str> = zcore::tracks::SONGS.iter().map(|(n, _)| *n).collect();
+        return Err(err(format!("unknown song {name}; songs: {}", names.join(", "))));
+    };
+    if !(seconds.is_finite() && seconds >= 0.0 && rate > 0.0) {
+        return Err(err(format!("{seconds} seconds at {rate} samples a second")));
+    }
+    let rom = ROM.as_ref().map_err(err)?.clone();
+    let wanted = (seconds * rate).ceil() as usize;
+    let frames = (seconds * NES_FPS).ceil() as usize + 2;
+    let mut samples = py.detach(|| zcore::tracks::song(rom, request, rate, frames, once));
+    samples.truncate(wanted);
+    let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    Ok(PyBytes::new(py, &bytes))
+}
+
 /// One camera on the screen: (stage, camera x, camera y, zoom, camera width, camera height, stage frame, screen x,
 /// screen y, z).
 type PyView = (Py<PyStage>, f64, f64, f64, u32, u32, u64, i32, i32, i32);
@@ -589,7 +613,7 @@ mod _video {
     #[pymodule_export]
     use super::{
         PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, follow_path, index_progress, render,
-        render_frames, replay, replay_enemies,
+        render_frames, replay, replay_enemies, song,
     };
 
     #[pymodule_init]
@@ -598,6 +622,7 @@ mod _video {
         m.add("RENDER_NAMES", video_render::RENDER_NAMES.to_vec())?;
         m.add("CANVAS_NAMES", video_render::assets::CANVAS_NAMES.to_vec())?;
         m.add("ARRIVALS", vec!["up", "down", "left", "right", "level-start", "out-of-cave"])?;
+        m.add("SONGS", zcore::tracks::SONGS.iter().map(|(n, _)| *n).collect::<Vec<_>>())?;
         // The world (`video_render::world`): its size and where the overworld and the dungeons sit in it.
         use video_render::world;
         m.add("WORLD_SIZE", (world::WIDTH, world::HEIGHT))?;

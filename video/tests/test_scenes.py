@@ -44,11 +44,32 @@ def one_shot(end: str) -> list[int]:
 def test_the_introduction_reads_as_written():
     spec = intro()
     assert list(spec.canvases) == ["overworld-alive", "dungeons-alive"]
-    assert [[i.animation_speed for i in items] for items in spec.canvases.values()] == [[1.0, 0.5], [1.0, 0.5]]
+    overworld, dungeons = spec.canvases.values()
+    assert [(i.canvas, i.dim, i.animation_speed) for i in overworld[:2]] == [
+        ("overworld", 0.5, 1.0), ("overworld-enemies", 0.0, 0.5)]
+    run = overworld[2]
+    assert (run.replay, run.mode, run.menus, run.scrolls, run.start, run.z) == (
+        "replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay", "overlay", False, False,
+        "first-drawn", 2)
+    assert [i.animation_speed for i in dungeons] == [1.0, 0.5]
+    assert spec.music == scenes.Music("overworld", 0.4, True)
     assert [c.size for c in spec.cameras.values()] == [(1920, 1080), (1920, 1080)]
     assert [s.name for s in spec.shots] == ["overworld-pan", "dungeons-pan"]
     assert [(c.seconds, c.file) for c in spec.cues] == [(0.0, None), (9.0, None)]
     assert spec.cues[0].text == "This is The Legend of Zelda, one of the hardest games for the NES."
+
+
+REPLAY = "replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay"
+
+
+def test_a_replay_item_says_how_it_is_drawn():
+    text = f"canvases: {{a: [{{replay: {REPLAY}}}]}}\n" + BASE
+    item = scenes.parse(text, "t").canvases["a"][0]
+    assert (item.canvas, item.mode, item.menus, item.scrolls, item.start) == (None, "overlay", True, True,
+                                                                            "first-drawn")
+    text = f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, start: 17000, x: 100}}]}}\n" + BASE
+    item = scenes.parse(text, "t").canvases["a"][0]
+    assert (item.mode, item.start, item.x) == ("as-played", 17000, 100)
 
 
 def test_a_cue_names_its_recording_in_brackets():
@@ -146,6 +167,13 @@ BASE = "cameras: {c: {canvas: overworld, fit: height}}\nshots: {s: {show: c, for
      "is the name of a canvas"),
     ("canvases: {a: [{canvas: b}], b: [{canvas: a}]}\n" + BASE, "", "holds itself"),
     ("canvases: {a: [{canvas: overworld-enemies, animation-speed: 0}]}\n" + BASE, "", "is not above 0"),
+    ("canvases: {a: [{replay: " + REPLAY + ", mode: boxed}]}\n" + BASE, "", "is not one of overlay, as-played"),
+    ("canvases: {a: [{replay: replays/nope.tfreplay}]}\n" + BASE, "", "no replay replays/nope.tfreplay"),
+    ("canvases: {a: [{replay: " + REPLAY + ", animation-speed: 0.5}]}\n" + BASE, "",
+     "unknown key 'animation-speed'"),
+    ("canvases: {a: [{canvas: overworld, replay: " + REPLAY + "}]}\n" + BASE, "", "an item is"),
+    ("music: {song: polka}\n" + BASE, "", "music.song: 'polka' is not one of overworld"),
+    ("music: {song: overworld, volume: 2}\n" + BASE, "", "is not between 0 and 1"),
 ])
 def test_errors_say_where(definition, script, message):
     with pytest.raises(scenes.SceneError, match=message) as error:

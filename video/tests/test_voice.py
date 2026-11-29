@@ -111,3 +111,22 @@ def test_the_mix_places_each_cue_and_says_what_runs_over(assets):
     pcm, frames, warnings = voice.mix(overlapping, paths, 60)
     assert frames == 120 and len(pcm) == 120 * 800 * 4
     assert warnings[-1] == "the script runs 1.0 s past the picture; the last frame holds"
+
+
+def test_music_plays_under_the_whole_scene(assets):
+    fake = FakeVoice()
+    cues = [Cue(0.0, "one", 10)]
+    paths, _ = voice.speak("s", cues, fake, base=assets)
+    asked = []
+
+    def music(samples):
+        asked.append(samples)
+        return np.full(samples, 0.25, dtype=np.float32)
+
+    pcm, frames, _ = voice.mix(cues, paths, 600, music)
+    track = np.frombuffer(pcm, dtype=np.int16)[::2]
+    assert asked == [600 * 800], "the music is asked for the whole scene"
+    assert track[100_000] == round(0.25 * 32767), "music alone after the cue"
+    assert track[1000] != track[100_000], "the cue over the music"
+    pcm, frames, _ = voice.mix([], [], 120, music)
+    assert frames == 120 and np.frombuffer(pcm, dtype=np.int16)[::2].min() == round(0.25 * 32767)
