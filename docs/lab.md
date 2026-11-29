@@ -280,6 +280,115 @@ own (`triforce store checkpoint gen1-walkers/s1@it228`, `<run>-it000228`; the op
 checkpoints walkers=gen1-walkers/s1 --dungeons d3 --runs 300 --plan` gives one express job a checkpoint and scope,
 then the table by iteration when run again (`docs/architecture.md` "A teacher's numbered checkpoints judged").
 
+### A teacher's health
+
+Built Nov 28 (TeacherCheck58), from the owner's question that day: "Should we also be checking teachers for random
+walks (aimless walking) before training the full models? I.e. not just success rate, but wasted movement may need to
+be a secondary metric we check when accepting which iteration to use for a teacher." Two of 2.0.1.0's fourteen
+teachers shipped a final checkpoint taken after a collapse in its last 5-8% of iterations (round40.md §7d):
+`gen1-boss-aquamentus/s1r` (1x35 from it678: Link wanders ~10 s after the kill in every network since) and
+`gen1-ganon/s1r` (9x42 in its last 12 iterations). Success alone hid both: Link still finished the room, slowly.
+
+**What training logs.** Every iteration, per family and start room: success (`room/<room>/<entry>/success_rate`),
+the linger tail (`linger/room/<room>/tail_frames`, frames since the last progress at the episode's end) and, new:
+the measured episodes and the long ones, `linger/room/<room>/episodes` and `.../long_tail_episodes` (a tail above
+`metrics.LONG_TAIL_FRAMES`, 10 s); where a boss died, the time from the kill to the episode's end and to the heart
+container (`.../kill_episodes`, `.../after_kill_frames`, `.../long_after_kill_episodes` above 10 s,
+`.../kill_to_item_frames`: the linger summary's kill and container times, the round40 §7d measure); and the aimless
+frames an episode (`aimless/room/<room>/frames`, `.../episodes`, `.../long_episodes` above 5 s, and `aimless/frames`:
+the terminal info's `aimless`, the episode's room visits' `zelda::aimless` summed, the definition the chains' and the
+bench's `aimless_frames` use).
+
+**The judge.** `python -m triforce.lab.health RUN [--window 30] [--episodes 100] [--at IT ...] [--json] [--write]`
+(RUN a run dir, a store run `FAMILY/RUN` or a `ckpt.pt`; exit 1 when the final checkpoint is flagged). Per family and
+start room, the window ending at each saved checkpoint (the numbered ones and the final) against the room's level,
+**the best so far**:
+
+- the window: the last iterations holding 100 of the room's episodes, at most 30 iterations; a room with fewer than
+  20 there widens to 100 iterations, and one without 20 even then is listed as **not judged** (in `health.json`, the
+  report and every consumer's line), never silently healthy. A fixed 30-iteration window reads Ganon's 12-iteration
+  collapse as 0.87 success against 0.97, and the rooms teacher's trap room 4x11, which collapsed at it682-720 and was
+  perfect again from it722, as 0.70 against 1.00 at it733: one size flags both or neither;
+- the level: over the windows that end at the checkpoint or before and begin after the run's first 30%. Against the
+  run's best over all its iterations a run still learning reads as collapsed until it peaks (digdogger, gleeok and
+  rooms: 16-58% of their late iterations flagged, FableHealth's review); against the best so far only a fall from
+  where the run had been is flagged;
+- **rates**, Wilson-tested at z 2.5: success is flagged when the window's upper bound is more than 0.15 below the
+  best lower bound; the long-episode shares (tail, after the kill, aimless) when the window's lower bound is more than
+  0.15 above the best upper bound. A rate's bounds carry its own noise, so a sparse room and a heavy-tailed measure
+  flag no more often than a busy one (z 2.5: binomial noise alone in a room of 3 episodes an iteration flagged none
+  of five seeds' late iterations);
+- **means**, for runs from before the long-episode counts (gen1's): the linger tail by room and the family's
+  `waste_frames_per_episode` (the rows' aimless waste), flagged above 4 × the median so far + 600 frames (10 s). A
+  windowed mean of a heavy-tailed tail moves with a few timeouts: at 3 × the lower quartile + 5 s, wallmaster 7x0d
+  (success unchanged) was flagged in 84 of 550 windows.
+
+A checkpoint is healthy when no judged room is flagged, unjudged when none could be judged (the run's first 30%: no
+level yet); the **last healthy checkpoint** is the latest healthy one.
+
+**Automatic.** `lab.train` judges every run when it ends (completed or stopped early, its checkpoint saved): its log
+prints the table and `health.json` goes into the run before a store run is sealed (and its store summary records the
+verdict and the last healthy checkpoint); a failure there is printed and the run sealed all the same. A consumer of a
+teacher judges the checkpoint it would use for the keys it serves (a group run's other families do not count): the
+run's `health.json` when written with today's settings (`health.settings`; a sealed one from before a recalibration
+is judged again), else its `metrics.jsonl`; a run without metrics is **unjudged**. Every consumer prints one line a
+teacher (state, iteration, source, the first flag or why unjudged, the rooms not judged, the last healthy checkpoint's
+file) and records the verdicts:
+
+| consumer | judged | refused without `--allow-unhealthy-teacher` | recorded in |
+|---|---|---|---|
+| `lab.train` teacher term (`--teacher-coeff`, `--mode imitate`; a `--teacher-weight KEY=0` key is not judged) | each key's teacher | flagged, unjudged (KEY) | `run.json` `teacher_health` (beside the manifest; each resume's entry) |
+| `lab.train --rehearse CACHE` | each rehearsed key's recorded teacher | flagged, unjudged (KEY) | the same |
+| `lab.record` | each family's teacher | flagged (KEY) | `dataset.json` `teacher_health` |
+| stage 2's recording (`r36_merge_record.py`, `--dry-run` too) | each key's teacher | flagged, unjudged (KEY) | `meta.json` `teacher_health` (and the cache's `recorded`) |
+| stage 2's imitation (`r36_merge_distill.py train`) | each key's recorded run and iteration (`cache.json` `recorded` `teacher_health`; an older cache: the teacher's name as resolved today) | flagged, unjudged (KEY) | `distill.json` and the store run's data `teacher_health` |
+| `r40_hit_data.py` | each key's teacher | flagged (KEY) | `dataset.json` `teacher_health` |
+| `eval-batch --teacher` | the group's run at that checkpoint (`@itN`, `@latest`), before its checkpoint run is made | flagged (GROUP) | the batch's plan `teacher_health` |
+| `eval-batch --with`, `r38_head.py combine` | the same | nothing: reported | the same / the log |
+
+The override is the gate's, not the recipe's: `arguments.allow_unhealthy_teacher` is one of `manifest.RUN_PATHS`, so
+a run started before the gate resumes, and the verdicts (derived; the teacher's SHA-1 in `networks.teachers` pins
+it) sit beside the manifest. A refusal names the last healthy checkpoint's file (`--teacher KEY=CKPT`, `--load`,
+`r36_merge_record --teacher` take it; `eval-batch` takes `FAMILY/RUN@itN`). `triforce judge checkpoints` measures
+every checkpoint (its pieces pass the override) and its report ends with each one's health and the last healthy
+checkpoint.
+
+**The gen1 scan, every iteration** (the share of the iterations after each run's first 30% that are flagged, with
+what flags them):
+
+| teacher | late iterations flagged | last 10% flagged | what (all real dips unless said) |
+|---|---:|---:|---|
+| `gen1-boss-aquamentus/s1r` | 14.2% | 67.6% | the collapse: flagged from it684 (it678 by round40 §7d; it676-683's windows still mostly healthy), 50 of it676-733; it675 healthy; an earlier dip at it420-436 (7x2a success 0.67 against 0.95) |
+| `gen1-ganon/s1r` | 1.4% | 9.5% | the collapse: flagged from it727 (it722-726 still 0.6-0.8 success over their windows), every one to it733; it720 healthy |
+| `gen1-boss-gohma/s1r` | 8.4% | 0% | 6x1c's collapse around it495 (success 0.03), recovered |
+| `gen1-others/s1r4` | 11.1% | 0% | wizzrobe 6x2c at 0% success for it699-804 (9.6%), recovered; 9x05's tail 8 → 639 frames at it688-721 |
+| `gen1-rooms/s1r3-c1` | 6.8% | 47.3% | the joint dip of it682-720 (4x11 success 0.48, 5x04 cave 0.55), recovered by it722 |
+| `gen1-wizzrobe/s1c1368` | 0.2% | 0% | 6x2c success, 3 iterations |
+| digdogger, dodongo, gleeok, manhandla, darknut, goriya, overworld, walkers | 0% | 0% | |
+
+The shipped checkpoints:
+
+| teacher | checkpoint | verdict | what decided it | last healthy |
+|---|---|---|---|---|
+| `gen1-boss-aquamentus/s1r` | it733 (shipped) | **flagged** | aimless 1,215 > 654 frames; 1x35 success 0.22 (upper 0.34) < 0.74 | it675 |
+| `gen1-boss-aquamentus/s1r` | it675 | healthy | 1x35 success 0.85 (upper 0.91) ≥ 0.74 | |
+| `gen1-ganon/s1r` | it733 (shipped) | **flagged** | 9x42 tail 1,098 > 624 frames; success 0.43 (upper 0.55) < 0.80 (aimless 0: never calm while Ganon lives) | it720 |
+| `gen1-ganon/s1r` | it720 | healthy | 9x42 success 0.95 (upper 0.98) ≥ 0.80 | |
+| `gen1-boss-digdogger/s1r3` | it733 | healthy | 7x39 success 0.99 ≥ 0.80 | it733 |
+| `gen1-boss-dodongo/s1r2` | it733 | healthy | 2x0e success 1.00 ≥ 0.81 | it733 |
+| `gen1-boss-gleeok/s1r-c3` | it1500 | healthy | 4x13 success 0.89 (upper 0.95) ≥ 0.76 | it1500 |
+| `gen1-boss-gohma/s1r` | it733 | healthy | 6x1c success 1.00 ≥ 0.82 | it733 |
+| `gen1-boss-manhandla/s1r` | it733 | healthy | 3x4d success 0.67 (upper 0.77) ≥ 0.58 | it733 |
+| `gen1-darknut/s1r` | it1831 | healthy | 5x05 success 0.95 (upper 0.98) ≥ 0.80 | it1831 |
+| `gen1-goriya/s1` | it1831 | healthy | 7x49 success 0.92 (upper 0.97) ≥ 0.80 | it1831 |
+| `gen1-others/s1r4` | it1831 | healthy | wizzrobe 9x17 success 0.80 (upper 0.89) ≥ 0.74 | it1831 |
+| `gen1-overworld/s1r2-c2` | it350 | healthy, 13 rooms not judged (under 20 episodes in 100 iterations) | 0x45 success 1.00 ≥ 0.82 | it400 |
+| `gen1-rooms/s1r3-c1` | it733 | healthy | 5x04 cave success 0.93 (upper 0.98) ≥ 0.79 | it733 |
+| `gen1-walkers/s1r-c2` | it440 | healthy | like-like 4x32 success 0.83 (upper 0.90) ≥ 0.74 | it600 |
+| `gen1-wizzrobe/s1c1368` | it1831 | healthy | 9x10 success 0.93 (upper 0.97) ≥ 0.79 | it1831 |
+
+The long-episode rates have no gen1 data (logged since this change); they follow success's rule.
+
 ### The recipe on record
 
 A lab run writes `triforce train`'s kind of manifest (`triforce.manifest`, kind `lab-train`) into `run.json`'s
@@ -291,7 +400,8 @@ A lab run writes `triforce train`'s kind of manifest (`triforce.manifest`, kind 
 - `data`: per task its seed states by glob, harvested states and curriculum tracks (a folder of links is hashed
   through them), and the demonstration files with their groups;
 - `networks`: `student` (architecture, settings, the observation layout's hash, parameters, the keys it reads),
-  `warm_start` (a `--load`), `teachers` (each checkpoint's SHA-1);
+  `warm_start` (a `--load`), `teachers` (each checkpoint's SHA-1; their health sits beside the manifest, `run.json`
+  `teacher_health`: "A teacher's health");
 - `training`: the PPO settings, the auxiliary targets, `--try-others`, the teacher term, the sampling, rehearsal,
   the stop rule; then `arguments`, `seeds` (`seed`, and `pools`, what the pools were seeded with), `job`, `code`, `rom`.
 

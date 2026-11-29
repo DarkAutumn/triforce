@@ -6,6 +6,7 @@ import torch
 from triforce import _native
 from triforce.actions import Action
 from triforce.model import ModelConfig, ZeldaPolicy
+from triforce.zelda_enums import ActionKind, Direction
 
 
 def native_spec() -> dict:
@@ -28,6 +29,16 @@ def random_network(seed: int = 0, sharpen: float = 1.0) -> ZeldaPolicy:
     return network
 
 
+def _head_indices(text: str) -> tuple:
+    """``text``'s (kind, direction, duration) head indices. A network has no "Link's facing" to point its direction
+    head at: a plain WAIT (``'WAIT 8'``) biases direction N, the index a schema 3 WAIT's triple held (where the mask
+    offers no WAIT N the head draws among the ways it does)."""
+    action = Action.parse(text)
+    if action.kind == ActionKind.WAIT and action.direction == Direction.NONE:
+        action = Action(action.kind, Direction.N, action.duration)
+    return tuple(int(i) for i in action.to_indices())
+
+
 def scripted(action: str, fallback: str = 'WAIT 8') -> ZeldaPolicy:
     """A network that plays ``action`` where the mask allows it, else ``fallback`` (zeroed head weights, head
     biases 100 for ``action`` and 50 for ``fallback``)."""
@@ -37,7 +48,7 @@ def scripted(action: str, fallback: str = 'WAIT 8') -> ZeldaPolicy:
         for head in heads:
             head.weight.zero_()
             head.bias.zero_()
-        for indices, bias in ((Action.parse(fallback).to_indices(), 50.0), (Action.parse(action).to_indices(), 100.0)):
+        for indices, bias in ((_head_indices(fallback), 50.0), (_head_indices(action), 100.0)):
             for head, index in zip(heads, indices):
-                head.bias[int(index)] = bias
+                head.bias[index] = bias
     return network

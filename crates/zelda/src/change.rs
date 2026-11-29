@@ -131,6 +131,10 @@ pub struct Change {
     /// This MOVE finished a skip that an earlier CLIP of the room left cut short (`crate::clips::OpenClip`; set by
     /// the session).
     pub clip_finished_by_move: bool,
+    /// The unit the session wrote in just before this action played because it was offered on demand (BOMB with an
+    /// empty bag, ARROW with no rupee to spare: `crate::cheats::OnDemand`, `Session::set_on_demand`); `previous`
+    /// already holds it. The cheat ledger counts it granted, so its use is a cheated one.
+    pub on_demand: Option<crate::cheats::CheatItem>,
     pub previous: Arc<GameView>,
     pub state: Arc<GameView>,
     /// The mask of `state` (as `GameSession.act` sets it).
@@ -176,6 +180,7 @@ impl Change {
             projectile_blocks: option.projectile_blocks,
             clip: option.clip,
             clip_finished_by_move: false,
+            on_demand: None,
             previous: prev,
             state: curr,
             action_mask,

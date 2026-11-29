@@ -75,7 +75,8 @@ def test_sequence_recompute_keeps_start_states_and_carries_across_rollouts(state
 
 def test_a_recurrent_network_trains_on_sequences_and_plays(states_dir, tmp_path):
     for mode in ('ppo', 'imitate'):
-        extra = ['--teacher-coeff', '0'] if mode == 'ppo' else ['--actor', 'student']
+        extra = ['--teacher-coeff', '0'] if mode == 'ppo' else ['--actor', 'student', '--allow-unhealthy-teacher',
+                                                                'ow-start']
         if mode == 'imitate':
             registry.save_checkpoint('ow-start', 'teach', nets.create('zelda', native_spec()), root=tmp_path)
             registry.promote('ow-start', 'teach', tmp_path)

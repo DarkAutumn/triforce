@@ -120,5 +120,11 @@ class BeamShift(LabNet):
     def joint_log_probs(self, obs, mask=None):
         return super().joint_log_probs(self._with_mask(obs, mask), mask)
 
+    def evaluate_and_joint(self, obs, mask=None, actions=None):
+        return super().evaluate_and_joint(self._with_mask(obs, mask), mask, actions)
+
+    def joint_and_value(self, obs, mask=None):
+        return super().joint_and_value(self._with_mask(obs, mask), mask)
+
     def get_value(self, obs):
         return self.policy.heads(self._batch(obs))[0].value

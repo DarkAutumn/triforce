@@ -151,7 +151,8 @@ fn next_action(s: &S, objective: &Objective, nudge: u32) -> Action {
     let targets: Vec<Target> = objective.targets.iter().copied().collect();
     let room = state.room();
     let wavefront = room.wavefront(&targets, &[], &[], objective.clips);
-    let here = state.link.tile();
+    // Off the grid the walk plans from the grid point a press across Link's line takes him to (2.0.2.0).
+    let here = state.press_tile();
     // MOVE 4 (about 6 pixels) when the next grid point that way is that near, else 8 (about 12), so the walk keeps
     // near the tiles.
     let (x, y) = (state.link.position.x, state.link.position.y);

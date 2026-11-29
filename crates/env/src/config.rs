@@ -552,15 +552,16 @@ pub enum BombUse {
 impl BombUse {
     /// Whether BOMB may be placed in `state` (the game's own rules aside: bombs held, a free slot, something to
     /// bomb), with `reserve` bombs to keep; `tenth`: the 10th damage-free kill's bomb is offered here
-    /// (`zelda::objectives::GameCompletion::tenth_bomb`).
-    pub fn allows(self, map: &zelda::GameMap, state: &zelda::GameView, reserve: u8, tenth: bool) -> bool {
+    /// (`zelda::objectives::GameCompletion::tenth_bomb`); `weapon_left`: a room's bomb budget is not spent
+    /// ([`ItemsConfig::weapon_left`]; a `free` family's weapon bomb only then).
+    pub fn allows(self, map: &zelda::GameMap, state: &zelda::GameView, reserve: u8, tenth: bool, weapon_left: bool) -> bool {
         let required = || map.requires_bombs(state.full_location());
         match self {
             BombUse::Never => false,
             _ if tenth && state.next_kill_arms_drop() => true,
             BombUse::Tenth => false,
             BombUse::Required => required(),
-            BombUse::Free => required() || state.bombs() > i32::from(reserve),
+            BombUse::Free => required() || (weapon_left && state.bombs() > i32::from(reserve)),
         }
     }
 
@@ -591,26 +592,36 @@ impl BombUse {
 /// that keep a kind to some directions: `bomb-targets` (BOMB only toward the wall it opens), `facings` (ARROW,
 /// CANDLE by the route), `doorways` (MOVE kept out of a doorway), `bomb-catch` (BOMB only where it would hurt
 /// `items.bomb_catch` monsters; Darknut40's switched-off proposal); `tenth-off` (the owner, Nov 28: BOMB on a kill
-/// streak of 9 in a route's `bomb_rules: {tenth_off}` room, where the 10th kill's bomb is not offered).
-pub const MASK_REASONS: [&str; 12] = [
+/// streak of 9 in a route's `bomb_rules: {tenth_off}` room, where the 10th kill's bomb is not offered). 2.0.2.0:
+/// `bomb-cap` (a room's bomb budget spent, `bomb_rules: {bomb_budgets}`), `arrows-off` (a step's `arrows: false`),
+/// and `on-demand`, which blocks nothing: BOMB or ARROW offered with none of its item, the unit written in when it
+/// is chosen (`zelda::cheats`).
+pub const MASK_REASONS: [&str; 15] = [
     "never", "tenth", "required", "reserve", "items", "rupee-reserve", "sword-off", "bomb-targets", "facings",
-    "doorways", "bomb-catch", "tenth-off",
+    "doorways", "bomb-catch", "tenth-off", "bomb-cap", "arrows-off", "on-demand",
 ];
 
 /// The route's direction rules in force, added to `rules` ([`ItemsConfig::mask_rules`]): BOMB kept to the bomb
-/// targets, ARROW and CANDLE to the route's facings, MOVE out of the `doorways` (direction bits) it keeps out of.
+/// targets (and `bomb-cap` beside it where the room's bomb budget is what keeps it there,
+/// [`ItemsConfig::bomb_cap_spent`]), ARROW and CANDLE to the route's facings, MOVE out of the `doorways` (direction
+/// bits) it keeps out of; and what is offered on demand (`on-demand`, blocking nothing).
 pub fn route_mask_rules(
     rules: &mut Vec<(ActionKind, &'static str)>,
     bomb_targets: bool,
+    bomb_cap: bool,
     arrow_facings: bool,
     candle_facings: bool,
     doorways: u8,
+    on_demand: zelda::cheats::OnDemand,
 ) {
     for (on, kind, why) in [
         (bomb_targets, ActionKind::Bomb, "bomb-targets"),
+        (bomb_targets && bomb_cap, ActionKind::Bomb, "bomb-cap"),
         (arrow_facings, ActionKind::Arrow, "facings"),
         (candle_facings, ActionKind::Candle, "facings"),
         (doorways != 0, ActionKind::Move, "doorways"),
+        (on_demand.bomb, ActionKind::Bomb, "on-demand"),
+        (on_demand.arrow, ActionKind::Arrow, "on-demand"),
     ] {
         if on {
             rules.push((kind, why));
@@ -651,6 +662,15 @@ pub struct ItemsConfig {
     /// never a family's: not read from or written to its YAML.
     #[serde(skip, default = "yes")]
     pub tenth: bool,
+    /// A room's bomb budget (routes.yaml `bomb_rules: {bomb_budgets}`, 2.0.2.0) is not spent: a `free` family's
+    /// weapon bomb is offered (false once the room's cap of weapon bombs is laid, [`ItemsConfig::in_room`]). Route
+    /// data, never a family's.
+    #[serde(skip, default = "yes")]
+    pub weapon_left: bool,
+    /// What is offered on demand in Link's room (`zelda::cheats::OnDemand`, [`ItemsConfig::in_room`]): ARROW past
+    /// the rupee reserve, BOMB kept to the wall in a room whose bomb opens something. Route data, never a family's.
+    #[serde(skip)]
+    pub on_demand: zelda::cheats::OnDemand,
 }
 
 impl Default for ItemsConfig {
@@ -664,6 +684,8 @@ impl Default for ItemsConfig {
             candle: false,
             bomb_catch: 0,
             tenth: true,
+            weapon_left: true,
+            on_demand: zelda::cheats::OnDemand::NONE,
         }
     }
 }
@@ -677,6 +699,36 @@ impl ItemsConfig {
     pub fn on_step(&self, bombs: Option<&str>, weapon: bool, tenth: bool) -> ItemsConfig {
         let mode = bombs.and_then(BombUse::named).unwrap_or(self.bombs);
         ItemsConfig { bombs: if weapon { mode } else { mode.without_weapon() }, tenth, ..self.clone() }
+    }
+
+    /// These switches in Link's room: `weapon_left`, a room's bomb budget not yet spent (true where there is none);
+    /// `on_demand`, what the cheat ledger offers on demand (`zelda::cheats::CheatLedger::on_demand`).
+    pub fn in_room(self, weapon_left: bool, on_demand: zelda::cheats::OnDemand) -> ItemsConfig {
+        ItemsConfig { weapon_left, on_demand, ..self }
+    }
+
+    /// The family's switches as the route plays them in `state` (Link's room), with the bomb reserve in force there:
+    /// the step's own bomb mode ([`ItemsConfig::on_step`]) and the route's bomb rules (BOMB as a weapon off, the 10th
+    /// kill's bomb); a room's bomb budget (2.0.2.0, `zelda::objectives::GameCompletion::bomb_budget`: its floor the
+    /// reserve, the weapon bombs left, and the mode `free` unless the family's is `never`; a step's own `bombs:`
+    /// wins over the budget's `free`); what the cheat ledger offers on demand (`wall_next`: the objective's target is
+    /// the wall the route leaves through, `crate::objective::wall_is_next`). Off the route (no `completion`): the
+    /// family's, reserve 0.
+    pub fn for_room(
+        &self,
+        map: &zelda::GameMap,
+        completion: Option<&zelda::objectives::GameCompletion>,
+        cheats: &zelda::cheats::CheatLedger,
+        state: &zelda::GameView,
+        wall_next: bool,
+    ) -> (ItemsConfig, u8) {
+        let Some(gc) = completion else { return (self.clone(), 0) };
+        let budget = gc.bomb_budget(state);
+        let reserve = budget.map_or_else(|| gc.bomb_reserve(), |(b, _)| b.floor);
+        let mode = gc.step_bombs(state).or_else(|| budget.filter(|_| self.bombs != BombUse::Never).map(|_| "free"));
+        let items = self.on_step(mode, !gc.weapon_bombs_off(state), gc.tenth_bomb(state));
+        let left = budget.is_none_or(|(b, spent)| spent < b.cap);
+        (items.in_room(left, cheats.on_demand(map, state, wall_next)), reserve)
     }
 
     /// The next kill is the 10th damage-free one (`$50` = 9: a bomb kill arms a forced drop) and its bomb is offered
@@ -707,14 +759,15 @@ impl ItemsConfig {
         bomb_reserve: u8,
         rupee_reserve: u8,
     ) -> Vec<ActionKind> {
-        let arrows = self.arrows && state.purse() > i32::from(rupee_reserve);
-        self.kinds_off(self.bombs.allows(map, state, bomb_reserve, self.tenth), arrows)
+        let arrows = self.arrows && (state.purse() > i32::from(rupee_reserve) || self.on_demand.arrow);
+        self.kinds_off(self.bombs.allows(map, state, bomb_reserve, self.tenth, self.weapon_left), arrows)
     }
 
     /// Why [`ItemsConfig::disabled_kinds`] masks each kind it masks (round 40, a replay's MASKS): BOMB by its mode
     /// (`never`, `tenth`, `required`: not a room that requires bombs, `reserve`: no more than the route's reserve;
-    /// `tenth-off` instead on a kill streak of 9 where the 10th kill's bomb is not offered), ARROW by `rupee-reserve`
-    /// when on, every other kind (and ARROW off) by the family's `items` switch.
+    /// `tenth-off` instead on a kill streak of 9 where the 10th kill's bomb is not offered; `bomb-cap` above the
+    /// reserve where a room's bomb budget is spent), ARROW by `rupee-reserve` when on, every other kind (and ARROW
+    /// off) by the family's `items` switch.
     pub fn mask_rules(
         &self,
         map: &zelda::GameMap,
@@ -733,6 +786,7 @@ impl ItemsConfig {
                         BombUse::Never => "never",
                         BombUse::Tenth => "tenth",
                         BombUse::Required => "required",
+                        BombUse::Free if self.bomb_cap_spent(state, bomb_reserve, 0) => "bomb-cap",
                         BombUse::Free => "reserve",
                     },
                     ActionKind::Arrow if self.arrows => "rupee-reserve",
@@ -743,18 +797,29 @@ impl ItemsConfig {
             .collect()
     }
 
+    /// A room's bomb budget is spent where it alone keeps a weapon bomb from Link (2.0.2.0, `bomb_rules:
+    /// {bomb_budgets}`): a `free` family, no weapon bomb left this visit, and more bombs of his own (`granted` aside)
+    /// than the reserve. Outside a `requires_bombs` room the mask says it for the blocked BOMB
+    /// ([`ItemsConfig::mask_rules`]); inside one BOMB is kept to the bomb targets and the mask says it beside them
+    /// ([`route_mask_rules`]).
+    pub fn bomb_cap_spent(&self, state: &zelda::GameView, reserve: u8, granted: i32) -> bool {
+        self.bombs == BombUse::Free && !self.weapon_left && state.bombs() - granted > i32::from(reserve)
+    }
+
     /// What BOMB is kept to in `state`: only bombs landing in reach of what the objective leaves through
     /// (`zelda::objectives::route_bomb_targets`: the intact route bomb wall, 0x2c's and 0x67's rock walls; none
     /// while it fights first) and not yet reached by a live bomb of Link's (round 23,
     /// `zelda::bombs::BombTarget::awaits_bomb`, applied by the session's mask).  None: no limit.  In a
     /// `requires_bombs` room, in every mode but `never`:
-    /// - while a granted bomb is outstanding (`granted`, the cheat ledger's `CheatLedger::granted`) and the room's
-    ///   bomb is for something it opens (`zelda::cheats::bomb_opens`: not Dodongo's room, where the granted bomb is
-    ///   the weapon): a granted bomb opens the wall and does nothing else (round 26), on the 10th kill too;
+    /// - while a granted bomb is outstanding (`granted`, the cheat ledger's `CheatLedger::granted`) or one is offered
+    ///   on demand ([`ItemsConfig::on_demand`], 2.0.2.0), and the room's bomb is for something it opens
+    ///   (`zelda::cheats::bomb_opens`: not Dodongo's or Manhandla's room, where the bomb is the weapon): a cheated
+    ///   bomb opens the wall and does nothing else (round 26), on the 10th kill too;
     /// - where the mode is `required` (round 22, 4:0x21's bomb waste), and where it is `free` in a room whose bomb is
     ///   for something it opens while Link holds no more bombs of his own than the route's `reserve` (round 26: the
-    ///   reserve means the same inside a bomb-wall room as outside, its wall open or shut); neither when the next
-    ///   kill arms a forced drop where its bomb is offered (any bomb kill pays itself back).
+    ///   reserve means the same inside a bomb-wall room as outside, its wall open or shut) or the room's bomb budget
+    ///   is spent; neither when the next kill arms a forced drop where its bomb is offered (any bomb kill pays itself
+    ///   back).
     pub fn bomb_targets(
         &self,
         map: &zelda::GameMap,
@@ -768,10 +833,10 @@ impl ItemsConfig {
             return None;
         }
         let opens = zelda::cheats::bomb_opens(map, room);
-        let grant = granted > 0 && opens;
+        let grant = (granted > 0 || self.on_demand.bomb) && opens;
         let kept = match self.bombs {
             BombUse::Required => true,
-            BombUse::Free => opens && state.bombs() - granted <= i32::from(reserve),
+            BombUse::Free => opens && (state.bombs() - granted <= i32::from(reserve) || !self.weapon_left),
             BombUse::Tenth | BombUse::Never => false,
         };
         let limited = grant || (kept && !self.tenth_kill(state));
@@ -2403,7 +2468,8 @@ mod tests {
         let (wall, field) = (0x2c, 0x2b);
         assert!(map.requires_bombs(view(wall, 0, 0).full_location()));
         assert!(!map.requires_bombs(view(field, 0, 0).full_location()));
-        let allows = |mode: BombUse, room, bombs, help, reserve| mode.allows(&map, &view(room, bombs, help), reserve, true);
+        let allows =
+            |mode: BombUse, room, bombs, help, reserve| mode.allows(&map, &view(room, bombs, help), reserve, true, true);
         for help in [0, 8, 10] {
             assert!(!allows(BombUse::Tenth, field, 4, help, 0));
             assert!(allows(BombUse::Required, wall, 4, help, 3) && !allows(BombUse::Required, field, 4, help, 0));
@@ -2414,7 +2480,8 @@ mod tests {
             assert!(allows(mode, field, 1, 9, 5), "{mode:?}: the 10th kill's bomb goes below the reserve");
         }
         assert!(!allows(BombUse::Never, wall, 4, 9, 0));
-        let tenth_off = |mode: BombUse, room, bombs, reserve| mode.allows(&map, &view(room, bombs, 9), reserve, false);
+        let tenth_off =
+            |mode: BombUse, room, bombs, reserve| mode.allows(&map, &view(room, bombs, 9), reserve, false, true);
         assert!(!tenth_off(BombUse::Tenth, field, 4, 0) && !tenth_off(BombUse::Required, field, 4, 0));
         assert!(!tenth_off(BombUse::Free, field, 3, 3) && tenth_off(BombUse::Free, field, 4, 3), "the reserve stands");
         assert!(tenth_off(BombUse::Required, wall, 4, 0), "the wall stands");
@@ -2435,6 +2502,78 @@ mod tests {
         assert_eq!(default, ItemsConfig::default());
         let on: ItemsConfig = serde_yaml_ng::from_str("{arrows: true, recorder: true, food: true, candle: true}").unwrap();
         assert_eq!(on.fixed_disabled_kinds(), vec![]);
+    }
+
+    /// 2.0.2.0, a room's bomb budget (`bomb_rules: {bomb_budgets}`): once its cap of weapon bombs is laid
+    /// (`weapon_left` false) a `free` family's weapon BOMB is masked and the mask says `bomb-cap`; the 10th kill's
+    /// bomb is still offered, the wall's too (in a room whose bomb opens something BOMB is then kept to the wall);
+    /// below the floor the reserve's own reason stands.
+    #[test]
+    fn a_spent_bomb_budget_holds_back_the_weapon_bombs_only() {
+        use zelda::{GameView, Var, tables::RAM_SIZE};
+        let map = std::sync::Arc::new(zelda::GameMap::builtin());
+        let view = |level: u8, room: u8, bombs: u8, help: u8| {
+            let mut ram = [0u8; RAM_SIZE];
+            ram[Var::Mode.addr() as usize] = 5;
+            ram[Var::Level.addr() as usize] = level;
+            ram[Var::Location.addr() as usize] = room;
+            ram[Var::Bombs.addr() as usize] = bombs;
+            ram[Var::HelpDropCount.addr() as usize] = help;
+            GameView::new(&ram, 0, false, map.clone())
+        };
+        let free = ItemsConfig { bombs: BombUse::Free, ..Default::default() };
+        let spent = free.clone().in_room(false, zelda::cheats::OnDemand::NONE);
+        let aquamentus = view(1, 0x35, 6, 0);
+        let bomb_off =
+            |items: &ItemsConfig, v: &GameView, reserve| items.disabled_kinds(&map, v, reserve, 0).contains(&ActionKind::Bomb);
+        assert!(!bomb_off(&free, &aquamentus, 3), "6 bombs over the floor of 3, the cap not reached");
+        assert!(bomb_off(&spent, &aquamentus, 3), "the cap reached");
+        assert!(spent.mask_rules(&map, &aquamentus, 3, 0).contains(&(ActionKind::Bomb, "bomb-cap")));
+        assert!(!bomb_off(&spent, &view(1, 0x35, 6, 9), 3), "the 10th kill's bomb is never capped");
+        assert!(free.mask_rules(&map, &view(1, 0x35, 3, 0), 3, 0).contains(&(ActionKind::Bomb, "reserve")), "the floor");
+        // 3:0x5b, whose E wall the last pass bombs: with the cap reached BOMB is kept to the route's wall.
+        let first_factor = view(3, 0x5b, 6, 0);
+        assert!(!bomb_off(&spent, &first_factor, 2), "a requires_bombs room: the wall's bomb stands");
+        assert!(free.bomb_targets(&map, &first_factor, None, 2, 0).is_none(), "under the budget: a weapon anywhere");
+        assert_eq!(spent.bomb_targets(&map, &first_factor, None, 2, 0), Some(Vec::new()), "spent: the wall only");
+        assert!(spent.bomb_targets(&map, &view(3, 0x5b, 6, 9), None, 2, 0).is_none(), "the 10th kill's");
+    }
+
+    /// 2.0.2.0: what the cheat ledger offers on demand lifts the env's own blocks of the same kind: ARROW at or
+    /// below the rupee reserve (Gohma's 1), and keeps an on-demand BOMB to the route's wall in a room whose bomb opens
+    /// something (it opens the wall and does nothing else).
+    #[test]
+    fn on_demand_lifts_the_reserve_and_keeps_the_bomb_to_the_wall() {
+        use zelda::cheats::OnDemand;
+        use zelda::{GameView, Var, tables::RAM_SIZE};
+        let map = std::sync::Arc::new(zelda::GameMap::builtin());
+        let view = |level: u8, room: u8, bombs: u8, rupees: u8| {
+            let mut ram = [0u8; RAM_SIZE];
+            ram[Var::Mode.addr() as usize] = 5;
+            ram[Var::Level.addr() as usize] = level;
+            ram[Var::Location.addr() as usize] = room;
+            ram[Var::Bombs.addr() as usize] = bombs;
+            ram[Var::Rupees.addr() as usize] = rupees;
+            GameView::new(&ram, 0, false, map.clone())
+        };
+        let arrows = ItemsConfig { bombs: BombUse::Tenth, arrows: true, ..Default::default() };
+        let gohma = view(6, 0x1c, 0, 1);
+        let arrow_off = |items: &ItemsConfig| items.disabled_kinds(&map, &gohma, 0, 1).contains(&ActionKind::Arrow);
+        assert!(arrow_off(&arrows), "the reserve of 1 masks ARROW");
+        assert!(!arrow_off(&arrows.clone().in_room(true, OnDemand { bomb: false, arrow: true })), "on demand");
+        let free = ItemsConfig { bombs: BombUse::Free, ..Default::default() };
+        let demand = free.clone().in_room(true, OnDemand { bomb: true, arrow: false });
+        assert_eq!(demand.bomb_targets(&map, &view(3, 0x5b, 0, 0), None, 0, 0), Some(Vec::new()), "the wall only");
+        let rules = |o: OnDemand| {
+            let mut rules = Vec::new();
+            route_mask_rules(&mut rules, false, false, false, false, 0, o);
+            rules
+        };
+        assert_eq!(
+            rules(OnDemand { bomb: true, arrow: true }),
+            [(ActionKind::Bomb, "on-demand"), (ActionKind::Arrow, "on-demand")]
+        );
+        assert!(rules(OnDemand::NONE).is_empty());
     }
 
     /// Round 26: a family with arrows shoots only above the route's rupee reserve (`rupee_reserve`); without arrows

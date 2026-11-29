@@ -133,8 +133,13 @@ def combination(key: str, name: str) -> str:
 
 
 def combine(keys: list[str], heads: list[str], weights: list[float]) -> None:
+    from triforce.lab import health  # pylint: disable=import-outside-toplevel
+    policies = {key: str(registry.policy_checkpoint(key, ROOT / 'models')) for key in keys}
+    # Each policy's health by its training's metrics, reported (round 41, triforce.lab.health; an experiment of round
+    # 38 on today's team: nothing refused).
+    health.check_teachers(policies, (), 'r38_head combine', refuse_flagged=False)
     for key in keys:
-        policy = str(registry.policy_checkpoint(key, ROOT / 'models'))
+        policy = policies[key]
         for head in heads:
             name, checkpoint = head.split('=', 1)
             checkpoint = checkpoint.replace('{family}', family_of(key))

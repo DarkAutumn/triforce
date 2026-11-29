@@ -152,12 +152,16 @@ pub fn obs_data_to_dict<'py>(py: Python<'py>, data: &ObsData) -> PyResult<Bound<
 }
 
 /// An action from Python: `'MOVE N 16'`, `(kind, direction, duration)` head indices, or an object with
-/// `to_indices()` (the Python `Action`).
+/// `to_indices()` (the Python `Action`), read by its text so a plain WAIT (no direction) stays the WAIT toward Link's
+/// facing ([`Action::resolved`]) rather than an index triple.
 pub fn extract_action(obj: &Bound<'_, PyAny>) -> PyResult<Action> {
     if let Ok(s) = obj.cast::<PyString>() {
         return Action::parse(s.to_str()?).map_err(|e| InvalidActionError::new_err(e.0));
     }
     let indices = if let Ok(f) = obj.getattr("to_indices") {
+        if let Ok(action) = Action::parse(obj.str()?.to_str()?) {
+            return Ok(action);
+        }
         f.call0()?
     } else {
         obj.clone()

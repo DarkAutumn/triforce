@@ -61,8 +61,9 @@ from .observation import (ENTITY_FEATURES, HISTORY_FEATURES, LINK_FEATURES, OBJE
 # The layout a ``ZeldaPolicy`` reads (schema 7's token keys are not its).
 OBS_SPEC = policy_spec(_OBS_SPEC)
 
-# What the convertible checkpoints were saved with.
-SOURCE_ACTION_SCHEMA = 3
+# What the convertible checkpoints were saved with: the converter widens observations within this code's action
+# schema (action schema 4, 2.0.2.0, changed WAIT's heads: a schema 3 network is refused, never converted).
+SOURCE_ACTION_SCHEMA = ACTION_SCHEMA_VERSION
 SOURCE_OBS_SCHEMA = registry.CONVERTIBLE_OBS_SCHEMA
 # The observation features added since (per key, by name).
 ADDED = {
@@ -108,9 +109,6 @@ def source_shape(key: str) -> list:
 def check_source(checkpoint: dict) -> None:
     """Raises ConvertError unless ``checkpoint`` is exactly the source layout."""
     problems = []
-    if ACTION_SCHEMA_VERSION != SOURCE_ACTION_SCHEMA:
-        problems.append(f"this code's action schema {ACTION_SCHEMA_VERSION} is not the source's {SOURCE_ACTION_SCHEMA}"
-                        " (this converter widens observations only)")
     if checkpoint.get('action_schema_version') != SOURCE_ACTION_SCHEMA:
         problems.append(f"action_schema_version {checkpoint.get('action_schema_version')} != {SOURCE_ACTION_SCHEMA}")
     if checkpoint.get('obs_schema_version') != SOURCE_OBS_SCHEMA:

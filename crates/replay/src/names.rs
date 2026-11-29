@@ -18,6 +18,8 @@ pub struct Names {
     kinds: Vec<String>,
     directions: Vec<String>,
     durations: Vec<u64>,
+    /// WAIT's own lengths (META `actions.wait_durations`, action schema 4); empty in an older replay.
+    wait_durations: Vec<u64>,
     directional: Vec<bool>,
     timed: Vec<bool>,
 }
@@ -30,7 +32,7 @@ pub struct Choice {
     pub kind: usize,
     pub direction: usize,
     pub duration: usize,
-    /// For people: `MOVE N 16`, `SWORD E`, `WAIT 8`, `RECORDER` ([`Names::action_text`]).
+    /// For people: `MOVE N 16`, `SWORD E`, `WAIT W 8`, `RECORDER` ([`Names::action_text`]).
     pub label: String,
     /// Its probability under the network's distribution.
     pub p: f32,
@@ -46,6 +48,10 @@ fn strings(value: Option<&Value>) -> Vec<String> {
 
 fn bools(value: Option<&Value>) -> Vec<bool> {
     value.and_then(Value::as_array).map_or_else(Vec::new, |a| a.iter().filter_map(Value::as_bool).collect())
+}
+
+fn numbers(value: Option<&Value>) -> Vec<u64> {
+    value.and_then(Value::as_array).map_or_else(Vec::new, |a| a.iter().filter_map(Value::as_u64).collect())
 }
 
 fn name(names: &[String], index: usize) -> String {
@@ -84,10 +90,8 @@ impl Names {
             draws: table("draws"),
             kinds: strings(actions.and_then(|a| a.get("kinds"))),
             directions: strings(actions.and_then(|a| a.get("directions"))),
-            durations: actions
-                .and_then(|a| a.get("durations"))
-                .and_then(Value::as_array)
-                .map_or_else(Vec::new, |d| d.iter().filter_map(Value::as_u64).collect()),
+            durations: numbers(actions.and_then(|a| a.get("durations"))),
+            wait_durations: numbers(actions.and_then(|a| a.get("wait_durations"))),
             directional: bools(actions.and_then(|a| a.get("directional"))),
             timed: bools(actions.and_then(|a| a.get("timed"))),
         }
@@ -103,14 +107,14 @@ impl Names {
         self.timed.get(k).copied().unwrap_or(true)
     }
 
-    /// An action for people, with only the heads its kind has: `MOVE N 16`, `SWORD E`, `WAIT 8`, `RECORDER`.
+    /// An action for people, with only the heads its kind has: `MOVE N 16`, `SWORD E`, `WAIT W 8`, `RECORDER`.
     pub fn action_text(&self, kind: usize, direction: usize, duration: usize) -> String {
         let mut text = self.kind(kind);
         if self.directional(kind) {
             text += &format!(" {}", self.direction(direction));
         }
         if self.timed(kind) {
-            text += &format!(" {}", self.duration(duration).unwrap_or(duration as u64));
+            text += &format!(" {}", self.duration(kind, duration).unwrap_or(duration as u64));
         }
         text
     }
@@ -129,9 +133,10 @@ impl Names {
         name(&self.directions, index)
     }
 
-    /// Duration `index`'s frames.
-    pub fn duration(&self, index: usize) -> Option<u64> {
-        self.durations.get(index).copied()
+    /// Duration `index`'s frames for kind `kind`: WAIT's own lengths where the replay names them, else the table's.
+    pub fn duration(&self, kind: usize, index: usize) -> Option<u64> {
+        let wait = !self.wait_durations.is_empty() && self.kinds.get(kind).is_some_and(|k| k == "WAIT");
+        if wait { &self.wait_durations } else { &self.durations }.get(index).copied()
     }
 
     pub fn draw(&self, index: usize) -> String {
@@ -239,7 +244,7 @@ impl Names {
                 .collect();
             let durations: Vec<u64> = (0..8)
                 .filter(|u| self.timed(k) && m.durations[k] & (1 << u) != 0)
-                .map(|u| self.durations.get(u).copied().unwrap_or(u as u64))
+                .map(|u| self.duration(k, u).unwrap_or(u as u64))
                 .collect();
             kinds.insert(self.kind(k), json!({"directions": directions, "durations": durations}));
         }

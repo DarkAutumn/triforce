@@ -13,7 +13,9 @@ With ``--try-others K:P`` (as lab training's: the look-ahead tries K other candi
 the play unchanged) also ``tried_actions`` ``[n, K, 3]`` and ``tried_lost`` ``[n, K]`` (1 lost health, 0 not, -1
 untried): hit labels on the actor's own states, recorded with no update. ``--state-route ROUTE`` keeps every family
 to that route's states (as lab training's); ``--teacher KEY=CKPT`` has another network play a family's rooms (with
-``--actor teacher``: one actor a family, e.g. each family's own combination)."""
+``--actor teacher``: one actor a family, e.g. each family's own combination).  A teacher whose checkpoint its health
+check flags (``lab.health``: taken after a collapse) is refused unless ``--allow-unhealthy-teacher KEY`` names it;
+``dataset.json`` records every teacher's health (``teacher_health``)."""
 
 import argparse
 import json
@@ -26,7 +28,11 @@ import numpy as np
 from .. import registry
 from ..events import progress_job
 from ..jobs import announce, work
-from .collect import MultiCollector, Teachers, parse_families
+from ..nets.serve import flag
+from .collect import MultiCollector, Teachers, parse_families, teacher_paths
+from .health import Unhealthy, check_allowed, check_teachers
+
+OVERLAP_ENV = 'TRIFORCE_RECORD_OVERLAP'     # '0': each shard labelled and written before the next rollout starts
 
 
 def parse_args(argv=None):
@@ -45,6 +51,9 @@ def parse_args(argv=None):
                         help="every family on this route's states alone (lab.collect.route_only), as lab training's")
     parser.add_argument('--teacher', nargs='*', default=[], metavar='KEY=CKPT',
                         help="a family's teacher (the actor with --actor teacher) other than the one playing it today")
+    parser.add_argument('--allow-unhealthy-teacher', nargs='*', default=[], metavar='KEY',
+                        help="record with these keys' teachers although their checkpoint's health check flags it "
+                             "(triforce.lab.health); recorded in dataset.json")
     parser.add_argument('--out', required=True)
     parser.add_argument('--logs-dir', default=None, help="the log folder's root (default logs/, $TRIFORCE_LOGS_DIR)")
     parser.add_argument('--try-others', default=None, metavar='K:P',
@@ -73,7 +82,9 @@ def shard_arrays(batch: dict) -> dict:
 def main(argv=None) -> Path:
     args = parse_args(argv)
     from ..nets.serve import learner_process  # pylint: disable=import-outside-toplevel
-    learner_process()           # its labelling uses the GPU beside the actors' server: no CUDA graphs there
+    # Its labelling uses the GPU beside the actors' server: graphs captured at a network's first batch, while nothing
+    # else uses the GPU, replayed from then on (as the lab trainer; Perf56). ``TRIFORCE_SERVE_GRAPHS=0``: eager.
+    learner_process(graphs=True)
     if args.actor == 'student' and not args.student:
         raise SystemExit("--actor student needs --student CKPT")
     out = Path(args.out)
@@ -81,13 +92,19 @@ def main(argv=None) -> Path:
                               states_dir=args.states_dir)
     keys = [f.key for f in families]
     root = registry.models_root(args.models_dir)
+    overrides = dict(t.split('=', 1) for t in args.teacher)
+    try:
+        check_allowed(args.allow_unhealthy_teacher, keys)
+        health = check_teachers({k: str(p) for k, p in teacher_paths(keys, root, overrides, args.state_route).items()},
+                                args.allow_unhealthy_teacher, 'lab.record')
+    except Unhealthy as error:
+        raise SystemExit(str(error)) from None
     total = args.rollouts * args.steps_per_env * args.parallel
     announce('record', work(train_steps=total), 'lab-record')
     with progress_job('lab-record', 'eval', total, unit='decisions', root=args.logs_dir,
                       work=work(train_steps=total)) as progress:
         out.mkdir(parents=True, exist_ok=True)
-        teachers = Teachers(keys, args.device, root, checkpoints=dict(t.split('=', 1) for t in args.teacher),
-                            route=args.state_route)
+        teachers = Teachers(keys, args.device, root, checkpoints=overrides, route=args.state_route)
         student = registry.load_model(args.student)[0] if args.student else teachers.networks[keys[0]]
         from .train import parse_try_others  # pylint: disable=import-outside-toplevel
         collector = MultiCollector(families, out / 'run', args.steps_per_env, 0.99, 0.95, seed=args.seed,
@@ -95,21 +112,39 @@ def main(argv=None) -> Path:
                                    tried=parse_try_others(args.try_others))
         (out / 'dataset.json').write_text(json.dumps({
             'families': keys, 'actor': args.actor, 'student': args.student, 'teachers': teachers.paths,
-            'try_others': args.try_others, 'state_route': args.state_route,
+            'teacher_health': health, 'try_others': args.try_others, 'state_route': args.state_route,
             'envs': collector.shares, 'steps_per_env': args.steps_per_env, 'seed': args.seed}, indent=2),
             encoding='utf-8')
         try:
-            for shard in range(args.rollouts):
-                collector.start(student)
-                collector.take()
-                collector.ready(student, args.device)
-                batch = collector.buffer.flatten('cpu')
+            for shard, (batch, _) in enumerate(rollout_shards(collector, student, args.device, args.rollouts)):
                 np.savez_compressed(out / f'shard-{shard:04d}.npz', **shard_arrays(batch))
                 print(f"[record] shard {shard}: {batch['masks'].shape[0]} rows", flush=True)
                 progress.update(progress.done + batch['masks'].shape[0])
         finally:
             collector.close()
     return out
+
+
+def rollout_shards(collector: MultiCollector, network, device, rollouts: int):
+    """Each of ``rollouts`` rollouts of ``collector`` played by ``network``, readied and flattened on the CPU
+    (``BufferSet.flatten``), with its episode events: ``(batch, episodes)`` in order. The next rollout plays while
+    the caller writes this one (Perf56: the collector's two buffers, as a training's rollout runs during its update;
+    the rollout after it, which reuses this buffer, starts only once the caller asks for the next shard). The same
+    rollouts, played by the same weights; ``TRIFORCE_RECORD_OVERLAP=0`` waits for each shard as before."""
+    if rollouts <= 0:
+        return
+    overlap = flag(OVERLAP_ENV, True)
+    collector.start(network)
+    for shard in range(rollouts):
+        collector.take()
+        episodes = list(collector.episodes)
+        more = shard + 1 < rollouts
+        if overlap and more:
+            collector.start(network)
+        collector.ready(network, device)
+        yield collector.buffer.flatten('cpu'), episodes
+        if not overlap and more:
+            collector.start(network)
 
 
 def load(directory) -> tuple[dict, dict]:

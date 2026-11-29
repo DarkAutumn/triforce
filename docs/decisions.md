@@ -4266,8 +4266,10 @@ The lead's draft (`~/zelda/2.0.2.0-discussion.md`, sections 0-7) with the owner'
   it's optimal for play here. [...] Probably doesn't help a ton for hearts, might help for time." Rooms: Blue Lagoon 1
   and 2, the Olive Garden, 5x64, Second Factor. It goes in only if it measures better (time at equal games).
 - **In, the off-grid press** (decided earlier), with a check for unintended consequences ("probably would manifest as
-  stuck rooms or similar").
-- **In, WAIT with a direction, the lengths shifted down** (0, 4, 8, 16).
+  stuck rooms or similar"). Built (Act58, action schema 4; backlog "Off the grid", with the census: no decision left
+  without a real MOVE).
+- **In, WAIT with a direction, the lengths shifted down** (0, 4, 8, 16). Built (Act58, action schema 4; backlog
+  "WAIT with a direction").
 - **Knockback: today's mask stays.** The owner's reading ("masking all but move in the direction of where we are
   shoved, and attack") is what 2.0.1.x already does (Noops52). The lead adds idea (a), where the shove lands and the
   frames it has left, as an input under the observation rule below (a player sees the shove). *Built (Obs58): `link`
@@ -4297,3 +4299,42 @@ The lead's draft (`~/zelda/2.0.2.0-discussion.md`, sections 0-7) with the owner'
 - **Process:** fable reviews grouped by area (similar work in one agent and one review); training speed: "If there's a
   perf problem, measure it, try to fix it, fable review your thought process/fix/lack of fix before the next training
   round"; teacher seeds and the PPO stage are the lead's call.
+
+## 2026-11-28 — 2.0.1.x is closed; 2.0.2.0's yardstick is speed (the owner)
+
+The owner, Nov 28 evening: "We have a great baseline right? 20%+ completed runs? That's crazy and way beyond my
+expectations. [...] time to stamp it and move on. [...] Actually it's not [the yardstick], it's getting runs finishing
+faster, a 12% is still acceptable if faster, but it's an interesting number to compare against. Don't keep polishing
+2.0.1.* unless you still have to land that 20%+ model with fast runs."
+
+- **2.0.1.2 is the generation's final model**: 222 of 1000 whole games from power on (its official 1000-run
+  measurement), golden race 34:39.093. Nothing more lands as 2.0.1.x: the Aquamentus arm (a1 out on Dungeon 9, a2 not
+  run) and Dungeon 7's arm 14 (+7.7 ± 1.8 on the D7 leg, 1000 runs) are written up, not landed.
+- **2.0.2.0 is judged by speed first**: finished runs' times (the north star, 37:00); the rate of finished games is
+  the comparison beside it, 2.0.1.2's 22.2% the number to compare against, not a bar it must clear ("a 12% is still
+  acceptable if faster").
+
+## 2026-11-28 — A teacher's checkpoint is judged on its health, not success alone (the owner's question; built)
+
+The owner, Nov 28: "Should we also be checking teachers for random walks (aimless walking) before training the full
+models? I.e. not just success rate, but wasted movement may need to be a secondary metric we check when accepting
+which iteration to use for a teacher." Two of 2.0.1.0's fourteen teachers had shipped a final checkpoint taken after a
+late collapse that success hid (round40.md §7d: `gen1-boss-aquamentus/s1r`'s 1x35, `gen1-ganon/s1r`'s 9x42).
+
+- **Built for 2.0.2.0** (TeacherCheck58; docs/lab.md "A teacher's health"; fixed after FableHealth's review): training
+  logs, per start room, success and the shares of long episodes (the linger tail, a boss's kill to the episode's end,
+  the aimless frames an episode by `zelda::aimless`, the chains' definition); `python -m triforce.lab.health RUN`
+  judges each saved checkpoint's window (the last 100 episodes of a room, at most 30 iterations, widened to 100 for a
+  sparse room, else listed as not judged) against the room's best so far after the run's first 30% (the rates by
+  Wilson bounds at z 2.5, 0.15 past the level; gen1's means at 4 × their median + 10 s) and names the last healthy
+  checkpoint. Judged at every iteration, the 12 healthy gen1 teachers are flagged only in real dips (0-0.2% of the
+  late iterations for nine of them; others 11%, gohma 8%, rooms 7%: a room's success fell to 0-50% and recovered).
+- **Automatic**: `lab.train` writes the verdict into every run it finishes (`health.json`, before the store seals
+  it); the teacher term, the rehearsal of a cache, `lab.record`, stage 2's recording and imitation, `r40_hit_data` and
+  `eval-batch --teacher` refuse a flagged checkpoint unless `--allow-unhealthy-teacher` names it (the teacher term,
+  the rehearsal and stage 2 an unjudged one too: no training metrics), print a line a teacher and record every
+  teacher's health beside their manifests.
+- **Aimless frames are one of three measures, not the only one**: they caught Aquamentus (the room is calm after the
+  kill) but not Ganon (never calm while he lives: 0 frames), whose collapse the tail and success caught. On gen1 the
+  judge flags exactly the two collapsed finals (Aquamentus from it684, Ganon from it727), passes their it675 / it720
+  and the other twelve shipped teachers.

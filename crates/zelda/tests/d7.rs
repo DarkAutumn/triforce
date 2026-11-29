@@ -239,7 +239,8 @@ impl Walk {
         self.families.entry(name.clone()).or_insert_with(|| family(&name)).clone()
     }
 
-    /// The env's per-step masks: the family's items and clips, the route's recorder facings and wraps; the facings.
+    /// The env's per-step masks: the family's items and clips, the route's recorder facings and wraps; the facings;
+    /// what the cheat ledger offers on demand (2.0.2.0: a wall's bomb with an empty bag, `zelda::cheats`).
     fn masks(&mut self, objective: &Objective) -> u8 {
         let f = self.family_of();
         let state = self.s.state().clone();
@@ -265,6 +266,15 @@ impl Walk {
         .map(|(_, k)| k)
         .collect();
         self.s.set_disabled_kinds(&off);
+        let wall_next = !zelda::objectives::route_bomb_targets(&map, &state, objective).is_empty()
+            && objective.labels.iter().any(|(_, role)| {
+                matches!(role, zelda::objectives::Role::BombWall { .. } | zelda::objectives::Role::Cave(_))
+            });
+        let on_demand = self.ledger.on_demand(&map, &state, wall_next);
+        self.s.set_on_demand(on_demand);
+        let targets = (on_demand.bomb && zelda::cheats::bomb_opens(&map, state.full_location()))
+            .then(|| zelda::objectives::route_bomb_targets(&map, &state, objective));
+        self.s.set_bomb_targets(targets.as_deref());
         self.s.set_clips(f.clips);
         self.gc.set_clips(f.clips);
         let facings = self.gc.recorder_facings(self.s.state());
@@ -300,7 +310,8 @@ fn next_action(s: &S, objective: &Objective, nudge: u32) -> Action {
         .filter(|&d| state.keys() > 0 && !state.full_location().in_cave && state.is_door_locked(d))
         .collect();
     let wavefront = room.wavefront(&targets, &[], &locked, objective.clips);
-    let here = state.link.tile();
+    // Off the grid the walk plans from the grid point a press across Link's line takes him to (2.0.2.0).
+    let here = state.press_tile();
     let (x, y) = (state.link.position.x, state.link.position.y);
     let moving = |d: Direction| {
         let (along, back) = match d {
@@ -536,10 +547,9 @@ impl Walk {
             let action = next_action(&self.s, &objective, still / 3);
             assert!(still < 2000, "stuck at {}\n{}", describe(&self.s), grid(&self.s, &objective));
             self.ticks.push(self.tick(&objective, facings, types, action));
-            let from = state.full_location();
             prev = Some(state);
-            self.s.act(action).unwrap();
-            self.ledger.after_action(&mut self.s, &self.gc, from);
+            let change = self.s.act(action).unwrap();
+            self.ledger.after_action(&mut self.s, &self.gc, &change);
         }
         assert!(done(&self.s), "the walk ended at {} ({} rooms)", describe(&self.s), visits.len());
         visits
@@ -763,6 +773,14 @@ fn the_secret_armos_wakes_to_move_from_its_side() {
         let above = w.s.state().clone();
         assert!(!above.can_link_move(Direction::S) && !above.is_secret_armos_direction(Direction::S));
         assert!(!w.s.mask().is_allowed(&Action::parse("MOVE S 16").unwrap()));
+        // Off the grid, 3 pixels below the side's grid point walking S away from it (asm:Link_ModifyDirOnGridLine
+        // case 6 carries Link back up to it): the push is judged from there (`GameView::press_point`, 2.0.2.0).
+        w.s.apply_ram(&[(Var::LinkX, x), (Var::LinkY, 0x80), (Var::LinkDirection, 4), (Var::LinkGridOffset, 3)]);
+        let below = w.s.state().clone();
+        assert_eq!(below.press_point(facing), Some((i32::from(x), 0x7D)), "{facing:?}");
+        assert!(below.is_secret_armos_direction(facing), "{facing:?}: off the grid");
+        let off_push = Action::new(ActionKind::Move, facing, 16).unwrap();
+        assert!(w.s.mask().is_allowed(&off_push), "{facing:?}: off the grid: {}", w.s.mask());
         place(&mut w, x, 0x7D, facing);
         let side = w.s.state().clone();
         let push = Action::new(ActionKind::Move, facing, 16).unwrap();

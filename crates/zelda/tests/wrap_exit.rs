@@ -323,15 +323,27 @@ fn a_hit_at_any_phase_leaves_link_able_to_go_on() {
 }
 
 /// The MOVE mask says what the game does: every legal direction moves Link (or changes the room) within 8 frames of
-/// holding it, every illegal one does not.
+/// holding it, every illegal one does not. Off the grid a press across his line moves him that way where legal
+/// (2.0.2.0: an illegal one still walks him along his line to the grid point where the game refuses it,
+/// `GameView::press_point`).
 fn assert_move_mask_matches_the_game(s: &mut S, label: &str) {
     let snap = s.snapshot();
     let mask = *s.mask();
     for d in [Direction::N, Direction::S, Direction::W, Direction::E] {
         s.restore(&snap);
         let (start, room) = (s.state().link.position, s.state().full_location());
+        let across = s.state().press_point(d).is_some();
         s.press(zelda::executor::direction_buttons(d), 8);
-        let moved = s.state().link.position != start || s.state().full_location() != room || s.state().mode() != 5;
+        let p = s.state().link.position;
+        // Along `d`, in Link's 8-bit coordinates (a wrap crosses $00).
+        let along = match d {
+            Direction::N => start.y - p.y,
+            Direction::S => p.y - start.y,
+            Direction::W => start.x - p.x,
+            _ => p.x - start.x,
+        };
+        let shifted = if across { (along as u8 as i8) > 0 } else { p != start };
+        let moved = shifted || s.state().full_location() != room || s.state().mode() != 5;
         let legal = mask.is_allowed(&Action::new(ActionKind::Move, d, 8).unwrap());
         assert_eq!(legal, moved, "{label}: MOVE {} legal {legal}, the game moved {moved}: {}", d.name(), describe(s));
     }

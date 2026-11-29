@@ -797,8 +797,12 @@ class Fighter:
                 goal = room['stairs']
                 if here == goal and (x, y) != goal:
                     # the stairs take Link on a frame that starts on their grid point (asm:Warp_CheckUnderLink); a
-                    # step across his axis aligns him onto it first (the room's E bound holds him at X $D0)
-                    return ['MOVE E 4' if y != goal[1] else 'MOVE N 4']
+                    # step across his axis aligns him onto it first (the room's E bound holds him at X $D0), where the
+                    # mask offers it (2.0.2.0: only where the grid point the game carries him to lets it), else a step
+                    # on along his axis, which starts a frame on the point as it passes it
+                    if y != goal[1]:
+                        return ['MOVE E 4', 'MOVE N 4' if y > goal[1] else 'MOVE S 4']
+                    return ['MOVE N 4', 'MOVE W 4' if x > goal[0] else 'MOVE E 4']
         dist = self.field(goal, [])
         best = sorted((dist.get((here[0] + VEC[w][0] * 8, here[1] + VEC[w][1] * 8), 999), w) for w in VEC)
         return [f'MOVE {w} 4' for _, w in best]

@@ -283,15 +283,26 @@ fn a_hit_aborts_the_skip_and_link_can_go_on() {
 }
 
 /// The MOVE mask says what the game does: every legal direction moves Link (or changes the room, or unlocks a key
-/// door, which takes longer than the 8 frames) within 8 frames of holding it, every illegal one does not.
+/// door, which takes longer than the 8 frames) within 8 frames of holding it, every illegal one does not. Off the grid
+/// a press across his line moves him that way where legal (2.0.2.0: an illegal one still walks him along his line to
+/// the grid point where the game refuses it, asm:Link_ModifyDirOnGridLine, `GameView::press_point`).
 fn assert_move_mask_matches_the_game(s: &mut S, label: &str) {
     let snap = s.snapshot();
     let mask = *s.mask();
     for d in [Direction::N, Direction::S, Direction::W, Direction::E] {
         s.restore(&snap);
         let (start, room, keys) = (s.state().link.position, s.state().full_location(), s.state().keys());
+        let across = s.state().press_point(d).is_some();
         s.press(zelda::executor::direction_buttons(d), 8);
-        let moved = s.state().link.position != start
+        let p = s.state().link.position;
+        // Along `d`, in Link's 8-bit coordinates (a wrap crosses $00).
+        let along = match d {
+            Direction::N => start.y - p.y,
+            Direction::S => p.y - start.y,
+            Direction::W => start.x - p.x,
+            _ => p.x - start.x,
+        };
+        let moved = (if across { (along as u8 as i8) > 0 } else { p != start })
             || s.state().full_location() != room
             || s.state().mode() != 5
             || s.state().keys() < keys;
@@ -452,7 +463,8 @@ fn block_clip_west_push_block_of_level_1_room_22() {
         end: (0x60, 0x8D),
         way_on: |s, at| {
             push_block_untouched(s, at);
-            act(s, "WAIT 32");
+            act(s, "WAIT 16");
+            act(s, "WAIT 16");
             push_block_untouched(s, at);
             move_to_cellar(s, "MOVE E 8", at);
         },
@@ -482,7 +494,8 @@ fn the_west_blocks_push_spot_is_in_its_clip_zone() {
         for text in moves {
             skips += u32::from(act(&mut s, text).clip.is_some_and(|c| c.completed()));
         }
-        act(&mut s, "WAIT 32");
+        act(&mut s, "WAIT 16");
+        act(&mut s, "WAIT 16");
         let label = format!("{moves:?}");
         assert_eq!(skips, u32::from(clipped), "{label}: {}", describe(&s));
         let pushed = !clipped;

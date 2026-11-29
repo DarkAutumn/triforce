@@ -30,20 +30,36 @@ DEFAULT_COEFF = 0.2         # the cloning weight when neither the command line n
 
 _DIRECTIONS = list(_native.DIRECTIONS)
 _DURATIONS = [int(d) for d in _native.DURATIONS]
+_WAIT_DURATIONS = [int(d) for d in _native.WAIT_DURATIONS]
 _KINDS = list(_native.ACTION_KINDS)
 
 
-def action_indices(text: str) -> tuple[int, int, int]:
-    """``'MOVE W 4'`` / ``'SWORD N'`` / ``'WAIT 8'`` as (kind, direction, duration) indices; a part the kind
-    doesn't take is 0 (what the policy's masked heads score)."""
+def action_indices(text: str, facing: Optional[str] = None) -> tuple[int, int, int]:
+    """``'MOVE W 4'`` / ``'SWORD N'`` / ``'WAIT E 8'`` as (kind, direction, duration) indices; a part the kind
+    doesn't take is 0 (what the policy's masked heads score). A plain ``'WAIT 8'`` is the WAIT toward Link's
+    ``facing`` (``'N'``, ...; :func:`facing_of`): schema 4 trains WAIT's direction, which the text alone doesn't
+    know (ValueError without one)."""
     kind, *rest = text.split()
+    if kind == 'WAIT' and not any(part in _DIRECTIONS for part in rest):
+        if facing is None:
+            raise ValueError(f"{text!r}: a plain WAIT needs Link's facing")
+        rest = [facing, *rest]
+    lengths = _WAIT_DURATIONS if kind == 'WAIT' else _DURATIONS
     direction = duration = 0
     for part in rest:
         if part in _DIRECTIONS:
             direction = _DIRECTIONS.index(part)
         else:
-            duration = _DURATIONS.index(int(part))
+            duration = lengths.index(int(part))
     return _KINDS.index(kind), direction, duration
+
+
+_FACING_COLUMNS = [list(_native.LINK_FEATURES).index(f'facing_{d}') for d in 'NSWE']
+
+
+def facing_of(obs: dict) -> str:
+    """The way Link faces in an observation (its ``link`` facing one-hot): a plain WAIT's direction."""
+    return 'NSWE'[int(np.argmax(np.asarray(obs['link'])[..., _FACING_COLUMNS]))]
 
 
 def legal(mask, indices: tuple[int, int, int]) -> bool:
@@ -116,7 +132,7 @@ class DemoRecorder:
         legal under it (ValueError).  ``repeat`` writes the row that many times: a rare decision (a swing among
         hundreds of steps) weighs that much more in the cloning loss.  ``any_duration`` clones the row's kind and
         direction only (:data:`ANY_DURATION`)."""
-        indices = action_indices(action)
+        indices = action_indices(action, facing_of(obs) if action.split()[0] == 'WAIT' else None)
         if not legal(obs[MASK_KEY], indices):
             raise ValueError(f"{action} is masked")
         if any_duration:
@@ -140,7 +156,8 @@ class DemoRecorder:
 
 
 def save_demos(path, observations: list[dict], actions: list[tuple[int, int, int]]):
-    """Writes demonstration rows to ``path`` (``.npz``)."""
+    """Writes demonstration rows to ``path`` (``.npz``), with the action schema their indices are in
+    (``action_schema``: :func:`load_demos` refuses another)."""
     if not observations:
         raise ValueError("no demonstration rows to save")
     keys = sorted(observations[0])
@@ -149,17 +166,24 @@ def save_demos(path, observations: list[dict], actions: list[tuple[int, int, int
     arrays = {f'obs/{k}': np.stack([np.asarray(o[k]) for o in observations]) for k in keys if k != MASK_KEY}
     arrays['mask'] = np.stack([np.asarray(o[MASK_KEY]) for o in observations]).astype(bool)
     arrays['actions'] = np.asarray(actions, dtype=np.int64).reshape(-1, 3)
+    arrays['action_schema'] = np.asarray(_native.ACTION_SCHEMA_VERSION, dtype=np.int64)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     with open(path, 'wb') as file:
         np.savez_compressed(file, **arrays)
 
 
 def load_demos(paths) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tensor]:
-    """Reads one or more demonstration files as ``PPO.demo_batch``: (obs, masks, actions) tensors."""
+    """Reads one or more demonstration files as ``PPO.demo_batch``: (obs, masks, actions) tensors.  A file recorded
+    on another action schema (or before files named theirs: schema 3 and older) is refused (ValueError): its index
+    triples mean other actions (schema 4 gave WAIT a direction and the lengths 0-16)."""
     parts = []
     for path in paths:
         with np.load(path) as data:
             parts.append({k: data[k] for k in data.files})
+        schema = int(parts[-1]['action_schema']) if 'action_schema' in parts[-1] else None
+        if schema != _native.ACTION_SCHEMA_VERSION:
+            raise ValueError(f"{path}: demonstrations of action schema {schema or '3 or older'}, this code's is "
+                             f"{_native.ACTION_SCHEMA_VERSION}: record them again")
     keys = sorted(k for k in parts[0] if k.startswith('obs/'))
     for part, path in zip(parts, paths):
         if sorted(k for k in part if k.startswith('obs/')) != keys:

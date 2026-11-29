@@ -196,8 +196,9 @@ def _source_run() -> Path:
         pointer = root / name / registry.PROMOTED_NAME
         if pointer.is_file():
             run = root / name / pointer.read_text(encoding='utf-8').strip()
-            if registry._torch_load(run / registry.CHECKPOINT_NAME).get(   # pylint: disable=protected-access
-                    'obs_schema_version') == convert.SOURCE_OBS_SCHEMA:
+            checkpoint = registry._torch_load(run / registry.CHECKPOINT_NAME)   # pylint: disable=protected-access
+            if (checkpoint.get('obs_schema_version') == convert.SOURCE_OBS_SCHEMA
+                    and checkpoint.get('action_schema_version') == convert.SOURCE_ACTION_SCHEMA):
                 return run
     pytest.skip(f"no promoted observation schema {convert.SOURCE_OBS_SCHEMA} run under {root}")
 

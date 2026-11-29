@@ -38,10 +38,9 @@ def test_a_route_part_with_both_routes_harvest_records_only_its_own(tmp_path):
         pytest.skip(f"needs boss-gleeok's harvested states of both routes ({folder})")
     try:
         registry.load_checkpoint(registry.policy_checkpoint(key))
-    except registry.SchemaMismatchError as error:
-        pytest.skip(f"needs {key}'s teacher of this code's schemas (the store's current team is not: {error})")
     except Exception:  # pylint: disable=broad-exception-caught
-        pytest.skip(f"needs {key}'s teacher (the store's current team, which `triforce job test` gives the suites)")
+        pytest.skip(f"needs {key}'s teacher (the store's current team, which `triforce job test` gives the suites), "
+                    "on this code's schemas (2.0.1.x's networks are action schema 3)")
     from triforce.lab.collect import Teachers, route_only, task_yaml  # pylint: disable=import-outside-toplevel
     from triforce.specialist import load_specialist  # pylint: disable=import-outside-toplevel
     config = route_only(load_specialist(task_yaml(key)), ROUTE, REPO_STATES_DIR, tmp_path / 'tracks')

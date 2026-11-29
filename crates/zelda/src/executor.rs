@@ -671,6 +671,13 @@ impl<S> Executor<S> {
         } else {
             0
         };
+        // A WAIT toward another way than Link faces (schema 4) first presses it for one frame, which turns him (and
+        // may move him a pixel or two; asm:Link_HandleInput), then holds nothing for its duration: WAIT D 0 is that
+        // frame alone. Its frame is not one of the duration's; toward his facing it is a plain WAIT.
+        let mut turn = (!is_move
+            && action.direction != Direction::None
+            && action.direction != crate::actions::facing(state))
+            .then(|| direction_buttons(action.direction));
         let mut before = FrameWatch::new(m.ram());
         let start_near = before.near;
         let mut stalled = 0;
@@ -685,7 +692,7 @@ impl<S> Executor<S> {
         // of the new team's 303,440 non-WAIT decisions were a MOVE in the pose that moved nothing).
         let (mut walked, mut shoved, mut posed) = (0, 0, 0);
         let posing = |m: &Machine<N>| m.read(ADDR_LINK_STATUS) & 0xF0 == CATCH_POSE;
-        while walked < action.duration || (posing(m) && posed < MAX_POSE_FRAMES) {
+        while turn.is_some() || walked < action.duration || (posing(m) && posed < MAX_POSE_FRAMES) {
             if is_move && !first && stops(m, first, self.vetoed_doorways) {
                 if on_stairs(m) {
                     self.step(m, 0, 1);
@@ -694,7 +701,8 @@ impl<S> Executor<S> {
             }
             first = false;
             let pose = posing(m) && posed < MAX_POSE_FRAMES;
-            self.step(m, buttons, 1);
+            let turning = turn.take();
+            self.step(m, turning.unwrap_or(buttons), 1);
             let after = FrameWatch::new(m.ram());
             if let Some(i) = detect_interrupt(&before, &after, start_near) {
                 return Some(i);
@@ -721,7 +729,7 @@ impl<S> Executor<S> {
                         return Some(Interrupt::Wall);
                     }
                 }
-            } else {
+            } else if turning.is_none() {
                 walked += 1;
             }
             before = after;
@@ -1245,7 +1253,7 @@ pub(crate) mod tests {
 
     #[test]
     fn executor_counts_every_collision_without_interrupting_or_replacing_callback() {
-        for duration in [4u32, 32] {
+        for duration in [4u32, 16] {
             let mut m = machine(2, 0);
             let observed = Arc::new(Mutex::new(Vec::new()));
             let sink = observed.clone();
@@ -1265,6 +1273,27 @@ pub(crate) mod tests {
             );
             assert!(m.sink.is_some());
             assert_eq!(m.nes.buttons, vec![0; result.frames as usize]);
+        }
+    }
+
+    /// Schema 4: a WAIT toward another way than Link faces (E in this RAM) presses it on its first frame alone, then
+    /// nothing for its duration, then the closing frame; toward his facing, or a plain WAIT, nothing at all. WAIT 0
+    /// is the turning frame and the closing one (or the closing one alone).
+    #[test]
+    fn a_wait_presses_its_direction_one_frame_then_nothing() {
+        for (action, pressed) in [
+            ("WAIT N 0", vec![buttons::UP, 0]),
+            ("WAIT N 4", vec![buttons::UP, 0, 0, 0, 0, 0]),
+            ("WAIT W 16", [vec![buttons::LEFT], vec![0; 17]].concat()),
+            ("WAIT E 0", vec![0]),
+            ("WAIT 0", vec![0]),
+            ("WAIT E 4", vec![0; 5]),
+        ] {
+            let mut m = machine(0, 0);
+            let result = run(&mut m, action);
+            assert_eq!((result.interrupt, result.frames as usize), (None, pressed.len()), "{action}");
+            assert_eq!(result.control_frames as usize, pressed.len() - 1, "{action}: all but the closing frame");
+            assert_eq!(m.nes.buttons, pressed, "{action}");
         }
     }
 
@@ -1661,7 +1690,7 @@ pub(crate) mod tests {
     /// with no closing frame: the next decision is Link's first free frame, where he landed.
     #[test]
     fn a_move_decided_in_a_shove_ends_with_it() {
-        for action in ["MOVE W 16", "MOVE W 4", "WAIT 32"] {
+        for action in ["MOVE W 16", "MOVE W 4", "WAIT 16", "WAIT N 0"] {
             let mut ram = playable();
             ram[ADDR_LINK_SHOVE_DIR] = 0x82;
             let mut m = scripted(ram, shoved_west);

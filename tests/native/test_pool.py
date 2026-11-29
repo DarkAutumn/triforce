@@ -48,7 +48,7 @@ def test_a_no_damage_truncation_bootstraps_with_the_final_observations_value(sta
     config = native.SpecialistConfig.load('ow-start').replace(
         start_states=['start'], no_damage_steps=3, max_steps=100,
         ram_randomization={'hp': None, 'full_hp': 1.0, 'chain_hp': None, 'bombs': None, 'keys': None})
-    policy = scripted('WAIT 8').to_native()
+    policy = scripted('WAIT N 8').to_native()
     task = native.TrainTask(config, str(tmp_path / 'run'), states_dir=str(states_dir))
     with native.EnvPool(task, num_envs=2, threads=2, seed=1) as pool:
         views = rollout(pool, policy, 7)
@@ -59,7 +59,7 @@ def test_a_no_damage_truncation_bootstraps_with_the_final_observations_value(sta
     twin = native.Env(config, states_dir=str(states_dir), seed=1)
     reset_obs, _ = twin.reset(seed=1)
     for _ in range(3):
-        final_obs, _, _, truncated, info = twin.step('WAIT 8')
+        final_obs, _, _, truncated, info = twin.step('WAIT N 8')
     assert truncated and info['ending'] == 'no-damage' and info['bootstrap_truncation']
     batch = lambda obs: {k: np.asarray(v)[None] for k, v in obs.items()}
     final_value, reset_value = policy.value(batch(final_obs))[0], policy.value(batch(reset_obs))[0]
@@ -282,8 +282,8 @@ def test_a_low_health_mode_switches_on_the_decision_health_crosses_its_threshold
     each decision: the first decision after a hit is already the low mode's. The visit records count the decisions
     and their hits by health."""
     names = ['ow-moblin', 'ow-zora']
-    # Random networks whose ow-zora loses health in these runs (seed 6 since schema 6 widened the inputs).
-    policies = [random_network(1).to_native(), random_network(6).to_native()]
+    # Random networks whose ow-zora loses health in these runs (seed 8 since action schema 4 and 2.0.2.0's target).
+    policies = [random_network(1).to_native(), random_network(8).to_native()]
     task = native.ChainTask(names, 'd2first', seeds=[0, 3, 5], start_from=str(require_state('0_5aw_0')),
                             max_steps=80, states_dir=str(states_dir))
     with native.EnvPool(task, num_envs=3, seed=0) as pool:

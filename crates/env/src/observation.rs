@@ -1635,7 +1635,7 @@ impl ObservationBuilder {
                 v[h::DIR + i] = 1.0;
             }
             if is_timed(a.kind)
-                && let Some(i) = duration_index(a.duration)
+                && let Some(i) = duration_index(a.kind, a.duration)
             {
                 v[h::DURATION + i] = 1.0;
             }
@@ -1706,39 +1706,36 @@ fn descend(
 
 /// The `target` block: the first step of the walk down `wavefront` from Link's tile (one-hot N, S, W, E; a skip's
 /// heading where the search jumps), the walking distance / 32, the pixel offset from Link to the target tile the
-/// descent reaches (/256, /176) and whether that tile is one of a dropped item's.  Without a wavefront, or with
-/// Link's tile unreachable, only the
-/// distance is set (to 1).
+/// descent reaches (/256, /176) and whether that tile is one of a dropped item's.  Off the grid the walk starts at
+/// the tile of the grid point a press across his line takes him to (`GameView::press_tile`, 2.0.2.0: the mask judges
+/// that press there, and from his own tile its lowest step is often the press it refuses), or from his own tile where
+/// it takes no step from there (that tile the target, or nothing lower legal); the distance stays his own tile's.
+/// Without a wavefront, or with that tile unreachable, only the distance is set (to 1).
 fn target_features(state: &GameView, wavefront: Option<&Wavefront>) -> [f32; TARGET_SIZE] {
     let mut v = [0f32; TARGET_SIZE];
     v[4] = 1.0;
-    let start = state.link.tile();
-    let Some((wavefront, distance)) = wavefront.and_then(|w| Some((w, w.get(start)?))) else {
+    let Some(wavefront) = wavefront else {
+        return v;
+    };
+    let (own, press) = (state.link.tile(), state.press_tile());
+    // The distance is Link's own tile's (what the reward's shaping and the aimless count read), the press point's
+    // where his own is off the wavefront.
+    let Some(distance) = wavefront.get(own).or_else(|| wavefront.get(press)) else {
         return v;
     };
     v[4] = (distance as f64 / TARGET_DISTANCE_SCALE).min(1.0) as f32;
-    let (mut tile, mut d) = (start, distance);
-    for _ in 0..TARGET_WALK_CAP {
-        if d == 0 {
-            break;
-        }
-        // Only steps Link can take: from his real position the mask's rule (doorways, room bounds, an idle push
-        // block is no step), further on the room's tile rule; the wavefront also holds tiles he can't step into.
-        // No legal lower step: no direction.
-        let room = state.room();
-        let onto = |t: (i32, i32)| room.path_cost(t.0, t.1);
-        let step = if tile == start {
-            descend(wavefront, tile, d, |i| state.can_link_move(TARGET_DIRECTIONS[i]), onto)
-        } else {
-            descend(wavefront, tile, d, |i| room.can_move(tile.0, tile.1, TARGET_DIRECTIONS[i]), onto)
-        };
-        let Some((i, next, next_d)) = step else {
-            break;
-        };
-        if tile == start {
-            v[i] = 1.0;
-        }
-        (tile, d) = (next, next_d);
+    // From the press point's tile where it takes a first step; where it takes none (it is the target, or nothing
+    // lower is legal from it), from his own tile, along his line to it.
+    let from_press = target_descent(state, wavefront, press);
+    let walked = from_press
+        .filter(|(first, _, _)| first.is_some())
+        .or_else(|| (press != own).then(|| target_descent(state, wavefront, own)).flatten())
+        .or(from_press);
+    let Some((first, tile, d)) = walked else {
+        return v;
+    };
+    if let Some(i) = first {
+        v[i] = 1.0;
     }
     if d != 0 {
         return v;
@@ -1752,6 +1749,40 @@ fn target_features(state: &GameView, wavefront: Option<&Wavefront>) -> [f32; TAR
         .iter()
         .any(|it| it.id >= 0 && it.take_tiles(state.link_bounds()).contains(&tile)));
     v
+}
+
+/// The target walk's steepest descent down `wavefront` from `start`: its first step's direction index (None: no legal
+/// lower step), the tile it ends on and that tile's distance; None with `start` off the wavefront. Only steps Link can
+/// take: from where he stands the mask's rule (doorways, room bounds, an idle push block is no step; off the grid a
+/// press across his line as judged at the grid point it takes him to), further on the room's tile rule; the
+/// wavefront also holds tiles he can't step into.
+fn target_descent(
+    state: &GameView,
+    wavefront: &Wavefront,
+    start: (i32, i32),
+) -> Option<(Option<usize>, (i32, i32), i32)> {
+    let mut d = wavefront.get(start)?;
+    let (mut tile, mut first) = (start, None);
+    let room = state.room();
+    let onto = |t: (i32, i32)| room.path_cost(t.0, t.1);
+    for _ in 0..TARGET_WALK_CAP {
+        if d == 0 {
+            break;
+        }
+        let step = if tile == start {
+            descend(wavefront, tile, d, |i| state.can_link_move(TARGET_DIRECTIONS[i]), onto)
+        } else {
+            descend(wavefront, tile, d, |i| room.can_move(tile.0, tile.1, TARGET_DIRECTIONS[i]), onto)
+        };
+        let Some((i, next, next_d)) = step else {
+            break;
+        };
+        if tile == start {
+            first = Some(i);
+        }
+        (tile, d) = (next, next_d);
+    }
+    Some((first, tile, d))
 }
 
 /// Side of the current room that leads back to the previous room.

@@ -6,7 +6,7 @@ from triforce import _native as native
 def test_constants():
     assert native.FRAME_SHAPE == (240, 256, 3)
     assert native.OBS_SCHEMA_VERSION == 11 and native.OLDEST_OBS_SCHEMA == 11
-    assert native.ACTION_SCHEMA_VERSION == 3
+    assert native.ACTION_SCHEMA_VERSION == 4
     spec = native.OBS_SPEC
     assert list(spec) == ['room_id', 'room_state', 'link', 'entity_types', 'entity_features', 'grid', 'history',
                           'objective', 'target', 'action_mask', 'entity_rel', 'entity_contact', 'entity_threat',
@@ -35,6 +35,7 @@ def test_constants():
     assert native.OUTCOMES == ('success', 'hard-failure', 'soft-failure', 'neutral')
     assert native.CHEAT_ITEMS == ('bombs', 'keys', 'rupees')
     assert native.ACTION_KINDS[0] == 'MOVE' and len(native.DIRECTIONS) == 8 and native.DURATIONS == (4, 8, 16, 32)
+    assert native.WAIT_DURATIONS == (0, 4, 8, 16)
 
 
 def test_exception_classes():

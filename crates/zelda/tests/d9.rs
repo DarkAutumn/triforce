@@ -326,7 +326,8 @@ impl Walk {
 
     /// The env's per-step masks (`env::specialist_env::update_disabled_kinds`): the family's items and clips with
     /// the step's own bomb mode and sword switch and the route's reserves, the bomb targets of `required`, the
-    /// facings of RECORDER, ARROW and CANDLE, the doorways kept out of.
+    /// facings of RECORDER, ARROW and CANDLE, the doorways kept out of, and what the cheat ledger offers on demand
+    /// (2.0.2.0, `zelda::cheats`).
     fn masks(&mut self, objective: &Objective) {
         let f = self.family_of();
         let state = self.s.state().clone();
@@ -341,7 +342,13 @@ impl Walk {
             "required" => required,
             _ => required || state.bombs() > i32::from(reserve),
         };
-        let arrows = f.arrows && state.purse() > i32::from(self.gc.rupee_reserve());
+        let wall_next = !zelda::objectives::route_bomb_targets(&map, &state, objective).is_empty()
+            && objective.labels.iter().any(|(_, role)| {
+                matches!(role, zelda::objectives::Role::BombWall { .. } | zelda::objectives::Role::Cave(_))
+            });
+        let on_demand = self.ledger.on_demand(&map, &state, wall_next);
+        self.s.set_on_demand(on_demand);
+        let arrows = f.arrows && (state.purse() > i32::from(self.gc.rupee_reserve()) || on_demand.arrow);
         let sword = self.gc.step_sword(&state);
         let off: Vec<ActionKind> = [
             (bombs, ActionKind::Bomb),
@@ -358,7 +365,7 @@ impl Walk {
         .map(|(_, k)| k)
         .collect();
         self.s.set_disabled_kinds(&off);
-        let limited = mode == "required" && required && !state.next_kill_arms_drop();
+        let limited = (mode == "required" || on_demand.bomb) && required && !state.next_kill_arms_drop();
         let targets = limited.then(|| zelda::objectives::route_bomb_targets(&map, &state, objective));
         self.s.set_bomb_targets(targets.as_deref());
         self.s.set_clips(f.clips);
@@ -413,7 +420,8 @@ fn next_action(s: &S, objective: &Objective, nudge: u32) -> Action {
     }
     let room = state.room();
     let wavefront = walk_wavefront(state, objective);
-    let here = state.link.tile();
+    // Off the grid the walk plans from the grid point a press across Link's line takes him to (2.0.2.0).
+    let here = state.press_tile();
     let (x, y) = (state.link.position.x, state.link.position.y);
     let moving = |d: Direction| {
         let (along, back) = match d {
@@ -900,10 +908,9 @@ impl Walk {
                 grid(&self.s, &objective)
             );
             self.ticks.push(self.tick(&objective, types, action));
-            let from = state.full_location();
             prev = Some(state);
-            self.s.act(action).unwrap();
-            self.ledger.after_action(&mut self.s, &self.gc, from);
+            let change = self.s.act(action).unwrap();
+            self.ledger.after_action(&mut self.s, &self.gc, &change);
             assert!(!self.s.state().game_over(), "Link died: {}", describe(&self.s));
         }
         assert!(done(&self.s), "the walk ended at {} ({} rooms)", describe(&self.s), visits.len());
@@ -1038,7 +1045,7 @@ fn the_d9_route_is_walked_the_plain_way_from_the_d8_triforce_to_the_end_of_the_g
         .map(|(r, s)| first(uw(r), s).bomb_reserve)
         .collect();
     assert_eq!(reserves, [4, 4, 3, 2, 1, 0, 0, 4, 3, 2, 1, 0]);
-    assert!(t.iter().filter(|k| k.room.level == 9 && k.room != uw(0x42) && k.room != uw(0x32)).all(|k| k.rupee_reserve == 1));
+    assert!(t.iter().filter(|k| k.room.level == 9).all(|k| k.rupee_reserve == 0), "2.0.2.0: no rupee kept for Ganon");
 
     // 0x66 (step 309): with eight pieces the old man ($4B) is there on Link's first frame only; then only the two
     // fires stand, and the N shutter is the way (round 31, phase IX: N into 0x56, not W into 0x65).
@@ -1489,18 +1496,18 @@ fn the_key_doors_of_0x63_off_the_route_are_masked() {
 
 /// ARROW in Ganon's room (the family `ganon`, `arrows: true`, rupee reserve 0): never while he is hidden; while he
 /// is brown (written: his state byte, as the fourth hit sets it) only on his row or column and only toward him, in
-/// all four facings; with no rupee Link is topped up to one while Ganon lives (game.yaml `requires_rupees: 1`,
-/// cheated and counted when shot), and the one arrow kills.
+/// all four facings. 2.0.2.0: with no rupee nothing is written up front; ARROW is offered on demand (game.yaml
+/// `arrow_weapon`, `zelda::cheats`), the rupee written in when it is chosen, cheated and counted, and the one arrow
+/// kills.
 #[test]
 fn the_silver_arrow_is_offered_only_at_the_brown_ganon() {
     let Some(mut w) = walk_to(352) else { return };
     assert!(frames_until(&mut w.s, 400, |s| matches!(ganon(s.state()), Some((_, GanonPhase::Hidden))) && s.state().link.status == 0));
     assert!(w.s.state().silver_arrow() && w.gc.rupee_reserve() == 0);
-    // No rupee: the ledger tops the purse up to 1 while he lives.
+    // No rupee: nothing is written while he lives.
     w.s.apply_ram(&[(Var::Rupees, 0)]);
-    let from = w.s.state().full_location();
-    w.ledger.after_action(&mut w.s, &w.gc, from);
-    assert_eq!(w.s.state().rupees(), 1, "topped up");
+    look(&mut w, true);
+    assert_eq!(w.s.state().rupees(), 0, "no rupee primed");
     let slot = u16::from(ganon(w.s.state()).unwrap().0.index);
     // He is put in the middle of the floor (written), hidden: no ARROW anywhere.
     for (addr, value) in [(OBJ_X + slot, 0x70u8), (OBJ_Y + slot, 0x8D)] {
@@ -1530,12 +1537,13 @@ fn the_silver_arrow_is_offered_only_at_the_brown_ganon() {
     assert!(objective.targets.contains(&Target::Tile((6, 10))) && !objective.targets.contains(&Target::Tile((6, 14))), "{:?}", objective.targets);
     // The one arrow, with the one (granted) rupee: he dies, and the rupee counts as cheated.
     assert_eq!(arrows(&mut w, 0x30, 0x8D), [Direction::E]);
-    w.s.act(Action::new(ActionKind::Arrow, Direction::E, 0).unwrap()).unwrap();
-    let from = w.s.state().full_location();
-    w.ledger.after_action(&mut w.s, &w.gc, from);
+    let change = w.s.act(Action::new(ActionKind::Arrow, Direction::E, 0).unwrap()).unwrap();
+    assert_eq!(change.on_demand, Some(zelda::cheats::CheatItem::Rupees), "the rupee written in for the shot");
+    w.ledger.after_action(&mut w.s, &w.gc, &change);
     assert!(frames_until(&mut w.s, 60, |s| matches!(ganon(s.state()), Some((_, GanonPhase::Dying)))), "{}", describe(&w.s));
-    // (The purse is topped up once more while the arrow flies, he not dying yet: a grant never used is not counted.)
-    assert_eq!(w.ledger.cheated.rupees, 1, "{} rupees", w.s.state().rupees());
+    let change = w.s.act(Action::parse("WAIT 4").unwrap()).unwrap();
+    w.ledger.after_action(&mut w.s, &w.gc, &change);
+    assert_eq!((w.ledger.cheated.rupees, w.ledger.returned.rupees), (1, 0), "{} rupees", w.s.state().rupees());
     assert_eq!(arrows(&mut w, 0x30, 0x8D), vec![], "none while he dies");
 }
 

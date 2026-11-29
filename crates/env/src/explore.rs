@@ -23,7 +23,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
-use zelda::actions::{ActionMask, DURATIONS, is_directional, is_timed};
+use zelda::actions::{ActionMask, durations, is_directional, is_timed};
 use zelda::enums::{ActionKind, Direction};
 use zelda::game::GameView;
 use zelda::objectives::FLAG_ITEM_TAKEN;
@@ -193,7 +193,7 @@ pub fn random_action<R: Rng + ?Sized>(
         Direction::None
     };
     let duration = if is_timed(kind) {
-        let durs: Vec<u8> = DURATIONS
+        let durs: Vec<u8> = durations(kind)
             .iter()
             .enumerate()
             .filter(|(i, _)| mask.duration[kind.index()][*i])

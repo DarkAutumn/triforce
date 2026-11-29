@@ -244,7 +244,7 @@ impl<F: FnMut(&ActionMask, i64) -> zelda::Action + Send> Actor<ZeldaAction> for 
     ) -> Result<(ZeldaAction, Decision), String> {
         let flat: [bool; MASK_SIZE] = obs.bool(ACTION_MASK).try_into().unwrap();
         let action = (self.0.lock())(&ActionMask::from_flat(&flat), job);
-        Ok((action.to_indices().map(|i| i as i64), Decision::default()))
+        Ok((indices_in(action, obs), Decision::default()))
     }
 
     fn value(&self, _: &ObsData, _: i64, _: &mut ()) -> Result<f32, String> {
@@ -478,7 +478,7 @@ impl Actor<ZeldaAction> for Recorder {
         } else {
             random_action(&mask, &mut ChaCha8Rng::seed_from_u64(0), None)
         };
-        Ok((action.to_indices().map(|i| i as i64), Decision::default()))
+        Ok((indices_in(action, obs), Decision::default()))
     }
 
     fn value(&self, _: &ObsData, _: i64, _: &mut ()) -> Result<f32, String> {
@@ -900,7 +900,7 @@ where
     let start = env.reset(obs.row(), &mut events).unwrap().expect("a run");
     loop {
         let flat: [bool; MASK_SIZE] = obs.bool(ACTION_MASK).try_into().unwrap();
-        let action = pick(&ActionMask::from_flat(&flat), &obs).to_indices().map(|i| i as i64);
+        let action = indices_in(pick(&ActionMask::from_flat(&flat), &obs), &obs);
         if env.step(action, obs.row(), &mut events).unwrap().terminated {
             break;
         }
@@ -986,8 +986,8 @@ fn recorded_chain_runs_carry_rooms_outcomes_and_keyframes() {
     assert_eq!(replay.cheats().count(), 0, "no room on the way needs an item");
 }
 
-/// The cheat ledger of a recorded run: every granted bomb placed in Dodongo's room (a `requires_bombs` room entered
-/// with none, where the `free` family bombs anywhere; round 22 keeps 0x2c's bombs to its rock wall) is in the replay,
+/// The cheat ledger of a recorded run: every bomb placed on demand in Dodongo's room (a `bomb_weapon` room entered
+/// with none: 2.0.2.0, BOMB offered at zero while he lives and the one bomb written in when chosen) is in the replay,
 /// at the frame after the action that placed it.
 #[test]
 fn recorded_chain_runs_carry_the_cheated_items_spent() {
@@ -1023,8 +1023,8 @@ fn recorded_chain_runs_carry_the_cheated_items_spent() {
     assert!(cheats.iter().all(|c| replay::CHEAT_ITEMS[c.item as usize] == "bombs"), "{cheats:?}");
     assert_eq!(cheats.iter().map(|c| c.count).sum::<u32>(), placed);
     assert!(cheats.windows(2).all(|w| w[0].frame < w[1].frame) && cheats[0].frame > 0, "{cheats:?}");
-    // The granted bomb Link holds at the end is the end state's context, not a spent one.
-    assert_eq!(replay.end_state().context.granted, [u8::from(run.rooms.last().unwrap().outcome != "death"), 0, 0]);
+    // Nothing is held granted at the end: an on-demand bomb is spent by the action that asked for it.
+    assert_eq!(replay.end_state().context.granted, [0, 0, 0]);
 }
 
 /// Recording a chain run's rewards scores every step with the acting specialist's training rewards and leaves
@@ -1273,6 +1273,7 @@ fn the_replay_tables_are_the_games() {
     assert_eq!(actions::KINDS.to_vec(), ActionKind::ALL.map(|k| k.name()).to_vec());
     assert_eq!(actions::DIRECTIONS.to_vec(), zelda::actions::DIRECTIONS.map(|d| d.name()).to_vec());
     assert_eq!(actions::DURATIONS, zelda::actions::DURATIONS);
+    assert_eq!(actions::WAIT_DURATIONS, zelda::actions::WAIT_DURATIONS);
     assert_eq!(actions::DIRECTIONAL.to_vec(), ActionKind::ALL.map(zelda::actions::is_directional).to_vec());
     assert_eq!(actions::TIMED.to_vec(), ActionKind::ALL.map(zelda::actions::is_timed).to_vec());
     assert_eq!(actions::DISTRIBUTION, MASK_SIZE);
@@ -1280,11 +1281,22 @@ fn the_replay_tables_are_the_games() {
     assert_eq!(replay::OUTCOME_CLASSES.to_vec(), env::rewards::OUTCOMES.to_vec());
 }
 
-fn wait_action() -> [i64; 3] {
-    zelda::Action::parse("WAIT 8")
-        .unwrap()
-        .to_indices()
-        .map(|i| i as i64)
+fn wait_action(obs: &ObsData) -> [i64; 3] {
+    indices_in(zelda::Action::parse("WAIT 8").unwrap(), obs)
+}
+
+/// The head indices of `action` chosen on `obs`: a plain WAIT (text `WAIT 8`, Link's facing) is the WAIT toward the
+/// facing the observation shows (`link`'s `facing_N`..`facing_E`, columns 5-8), as the session resolves it.
+fn indices_in(action: zelda::Action, obs: &ObsData) -> [i64; 3] {
+    use zelda::Direction;
+    let action = if action.kind == ActionKind::Wait && action.direction == Direction::None {
+        let link = obs.f32(LINK);
+        let way = (5..9).position(|i| link[i] > 0.5).unwrap_or(0);
+        zelda::Action { direction: [Direction::N, Direction::S, Direction::W, Direction::E][way], ..action }
+    } else {
+        action
+    };
+    action.to_indices().map(|i| i as i64)
 }
 
 fn eval_jobs() -> Vec<EvalJob> {
@@ -1333,7 +1345,7 @@ fn eval_jobs_are_shared_and_each_result_is_independent_of_the_env() {
     let mut expected = Vec::new();
     while direct.reset(obs.row(), &mut events).unwrap().is_some() {
         while !direct
-            .step(wait_action(), obs.row(), &mut events)
+            .step(wait_action(&obs), obs.row(), &mut events)
             .map(|o| o.terminated || o.truncated)
             .unwrap()
         {}

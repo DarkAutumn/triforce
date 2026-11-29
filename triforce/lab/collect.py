@@ -206,14 +206,20 @@ class Teachers:
 
     @torch.no_grad()
     def label(self, key: str, obs: dict, masks: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """(joint log-probs ``[n, J]``, values ``[n]``) of ``key``'s teacher on the rows, on the CPU."""
+        """(joint log-probs ``[n, J]``, values ``[n]``) of ``key``'s teacher on the rows, on the CPU; a lab network's
+        from one forward a chunk (``LabNet.joint_and_value``, Perf56)."""
         network = self.networks[key]
         joints, values = [], []
         for begin in range(0, masks.shape[0], CHUNK):
             rows = slice(begin, begin + CHUNK)
             part = {k: v[rows].to(self.device) for k, v in obs.items()}
-            joints.append(network.joint_log_probs(part, masks[rows].to(self.device)).cpu())
-            values.append(network.get_value(part).cpu())
+            mask = masks[rows].to(self.device)
+            if hasattr(network, 'joint_and_value'):
+                joint, value = network.joint_and_value(part, mask)
+            else:
+                joint, value = network.joint_log_probs(part, mask), network.get_value(part)
+            joints.append(joint.cpu())
+            values.append(value.cpu())
         return torch.cat(joints), torch.cat(values)
 
 
@@ -289,6 +295,7 @@ class MultiCollector:
         self.by_family: dict[str, RolloutMetrics] = {}
         self.rollout_seconds = self.recompute_seconds = 0.0
         self._threads: list[threading.Thread] = []
+        self._ended: list = []          # when each family's rollout thread ended (``take``'s barrier share)
         self._errors: list[BaseException] = []
         self._began = 0.0
         self._served: Optional[tuple] = None      # the network server's counters when the rollout started
@@ -310,24 +317,29 @@ class MultiCollector:
     def start(self, network):
         """Starts every family's rollout (each pool on its own thread, the GIL released while it steps)."""
         student = network.to_native() if self.actor == 'student' else None
+        # Every family's policy before any pool starts (the review of Perf56): a teacher made a served copy now
+        # (``Teachers.native``: a GPU copy on this thread) would otherwise meet the first family's pool asking, and
+        # the server capturing its CUDA graphs, which no other GPU work may run beside.
+        policies = [student if student is not None else self.teachers.native(f.key) for f in self.families]
         for collector, steps in zip(self.collectors, self.steps_for(network).values()):
             collector.resize(steps)
         self._errors = []
         self._began = time.time()
         self._served = self._server_counters()
         extra = {} if self.tried is None else {'tried': self.tried}
+        self._ended = [None] * len(self.collectors)
 
-        def run(collector, index, policy):
+        def run(collector, index, policy, position):
             try:
                 collector.pool.rollout([policy], collector._buffers[index].memory_length,  # pylint: disable=protected-access
                                        collector._views[index], **extra)  # pylint: disable=protected-access
             except BaseException as err:  # pylint: disable=broad-exception-caught
                 self._errors.append(err)
+            self._ended[position] = time.time()
 
         self._threads = []
-        for family, collector in zip(self.families, self.collectors):
-            policy = student if student is not None else self.teachers.native(family.key)
-            thread = threading.Thread(target=run, args=(collector, collector._next, policy),  # pylint: disable=protected-access
+        for position, (family, collector, policy) in enumerate(zip(self.families, self.collectors, policies)):
+            thread = threading.Thread(target=run, args=(collector, collector._next, policy, position),  # pylint: disable=protected-access
                                       name=f'rollout-{family.key}', daemon=True)
             thread.start()
             self._threads.append(thread)
@@ -350,7 +362,11 @@ class MultiCollector:
 
     def take(self):
         self.wait()
-        self.rollout_seconds = time.time() - self._began
+        # Until the last family's pool finished (Perf56): until this call, as before, the rollout's time held the
+        # wait for the learner too whenever the update ended after the rollout (the PPO arms: rollout_SPS then read
+        # the update's pace and hid that the learner set it).
+        self.rollout_seconds = (max(self._ended) if self._ended and None not in self._ended else time.time()) \
+            - self._began
         now, began = self._server_counters(), self._served
         self.serve_stats = {}
         if now is not None and began is not None and self.rollout_seconds > 0:
@@ -365,6 +381,12 @@ class MultiCollector:
             audit = serve._DEFAULT.audit  # pylint: disable=protected-access
             if audit is not None:       # ``$TRIFORCE_SERVE_AUDIT``: the run's graphed answers so far against eager
                 self.serve_stats.update({f'charts/serve_audit_{key}': value for key, value in audit.items()})
+        if self.rollout_seconds > 0 and len(self.collectors) > 1 and self._ended and None not in self._ended:
+            # The families' barrier (Perf56): the share of the envs' rollout time their family's pool had finished
+            # and waited for the slowest family's (each pool steps its envs a fixed number of decisions).
+            end = max(self._ended)
+            idle = sum(f.envs * (end - ended) for f, ended in zip(self.families, self._ended))
+            self.serve_stats['charts/rollout_family_wait'] = idle / (self.num_envs * self.rollout_seconds)
         self.episodes = []
         for i, collector in enumerate(self.collectors):
             collector._result = {'seconds': self.rollout_seconds}  # pylint: disable=protected-access

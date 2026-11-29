@@ -70,8 +70,8 @@ fn a_press_of_a_held_button_is_released_first() {
     let Some(mut s) = session() else { return };
     act(&mut s, "MOVE E 16");
     act(&mut s, "BOMB E");
-    for _ in 0..5 {
-        act(&mut s, "WAIT 32");
+    for _ in 0..10 {
+        act(&mut s, "WAIT 16");
     }
     s.press(buttons::B, 200);
     let bombs = s.state().bombs();

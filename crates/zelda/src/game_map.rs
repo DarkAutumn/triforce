@@ -248,18 +248,21 @@ pub struct GameRoom {
     pub treasure: Option<String>,
     pub bomb_walls: Vec<String>,
     pub specialist: Option<String>,
-    /// `requires_bombs: true`: the room can't be beaten without a bomb (Dodongo, the 0x2c secret), so a specialist
-    /// acting in it is never left with none (a cheated bomb: `crate::cheats`).
+    /// `requires_bombs: true`: the room can't be beaten without a bomb (Dodongo, the 0x2c secret): BOMB is offered
+    /// there on demand with an empty bag where the bomb is required to progress (`crate::cheats`).
     pub requires_bombs: bool,
     /// `bomb_weapon: true` (with `requires_bombs`): the bomb is the weapon the room is beaten with (Dodongo's 2:0x0e,
-    /// Manhandla's 3:0x4d), not something that opens a way: Link is never left without one there while he is in
-    /// the room, whatever its bomb walls' state (`crate::cheats::bomb_need`), and the granted bomb is not bound to a
-    /// wall (`crate::cheats::bomb_opens`).  Said in the data because it cannot be told from the walls: Manhandla's
-    /// room has a bomb wall, the one Link came in through, and from round 24 to Nov 23 that open wall read as "what
-    /// the room is bombed for is done" and the room granted nothing.
+    /// Manhandla's 3:0x4d), not something that opens a way: BOMB is offered on demand there while the boss lives,
+    /// whatever the room's bomb walls' state (`crate::cheats::bomb_required`), and the bomb is not bound to a wall
+    /// (`crate::cheats::bomb_opens`).  Said in the data because it cannot be told from the walls: Manhandla's room
+    /// has a bomb wall, the one Link came in through, and from round 24 to Nov 23 that open wall read as "what the
+    /// room is bombed for is done" and the room granted nothing.
     pub bomb_weapon: bool,
+    /// `arrow_weapon: true` (2.0.2.0): the room's boss dies only to an arrow (Gohma's 6:0x1c, Ganon's 9:0x42), a
+    /// rupee a shot: ARROW is offered on demand there while it lives (`crate::cheats::arrow_required`).
+    pub arrow_weapon: bool,
     /// `requires_rupees: N`: the route buys here (a shop's arrows or bait), so Link is topped up to N rupees when
-    /// he has fewer (cheated rupees: `crate::cheats`).  No room sets it yet.
+    /// he has fewer (cheated rupees: `crate::cheats`).
     pub requires_rupees: Option<u8>,
     /// `bomb_secret: [col, row]`: the top-left tile of an overworld rock wall hiding the room's cave (2x2 tiles,
     /// asm:RockWall_Update).  A bomb blast there opens the cave; walking into the opening enters it.
@@ -385,7 +388,7 @@ fn opt_string(v: &Value, key: &str, what: &str) -> Result<Option<String>, MapErr
 
 /// game.yaml room keys (several are read elsewhere or by nothing yet: `edge_spawn`, `trigger`, `stairs`, `dark`;
 /// of `entrance` only an Armos or pond secret's `how` and `tile`, [`Secret`]).
-const ROOM_KEYS: [&str; 25] = [
+const ROOM_KEYS: [&str; 26] = [
     "level",
     "location",
     "in_cave",
@@ -400,6 +403,7 @@ const ROOM_KEYS: [&str; 25] = [
     "trigger",
     "requires_bombs",
     "bomb_weapon",
+    "arrow_weapon",
     "requires_rupees",
     "raft_exits",
     "maze",
@@ -416,9 +420,9 @@ const EXIT_KEYS: [&str; 10] =
     ["level", "location", "in_cave", "locked", "shutter", "span", "wrap", "wrap_in", "keep_out", "never_opens"];
 const RAFT_EXIT_KEYS: [&str; 3] = ["level", "location", "dock"];
 const EXIT_NAMES: [&str; 5] = ["N", "S", "E", "W", "cave"];
-const STEP_KEYS: [&str; 19] = [
+const STEP_KEYS: [&str; 20] = [
     "level", "room", "in_cave", "specialist", "entry", "exit", "waypoint", "retreat", "treasure", "bomb_reserve",
-    "rupee_reserve", "bombs", "drops", "banked_kills", "sword", "grant", "carriers", "clear", "note",
+    "rupee_reserve", "bombs", "drops", "banked_kills", "sword", "arrows", "grant", "carriers", "clear", "note",
 ];
 /// `recorder` ([`RECORDER`]): set down by the whirlwind.
 const STEP_ENTRIES: [&str; 7] = ["start", "N", "S", "E", "W", "cave", RECORDER];
@@ -583,6 +587,9 @@ pub struct RouteStep {
     /// `sword: false` (round 29): SWORD and BEAMS are masked on this step (9:0x06, the old man who answers a fourth
     /// sword hit with two fireballs that stay while Link is in the room, d9-walks.md §2). Default true.
     pub sword: bool,
+    /// `arrows: false` (2.0.2.0): ARROW is masked on this step (8:0x4c, the Pols Voices crossed without a kill: the
+    /// owner, Nov 28, "Arrows aren't needed in that room"). Default true.
+    pub arrows: bool,
     /// `carriers: false` (round 40, the fresh generation): the route's `bomb_rules: {carrier_targets: true}` makes no
     /// bomb carrier a target on this step (`crate::objectives::GameCompletion::carrier_targets`). Default true.
     pub carriers: bool,
@@ -812,6 +819,7 @@ fn parse_step(v: &Value) -> Result<RouteStep, MapError> {
         banked_kills: get(v, "banked_kills").map(|n| as_u8(n, &format!("{what}: banked_kills"))).transpose()?,
         grant: step_grant(get(v, "grant"), &what)?,
         sword: bool_key(v, "sword", &what)?,
+        arrows: bool_key(v, "arrows", &what)?,
         carriers: carriers != Carriers::Off,
         carrier_fight: carriers == Carriers::Fight,
         clear: get(v, "clear").map(|c| StepClear::parse(c, &what)).transpose()?,
@@ -1116,21 +1124,27 @@ pub struct BombRules {
     /// are taken as under a floor ([`BombRules::fills_the_bag`]). A step opts out with `carriers: false`.
     /// `crate::objectives::GameCompletion::carrier_targets`.
     pub carrier_targets: bool,
-    /// `wall_grant: objective` (round 40, the fresh generation; the owner, Nov 23: "I want cheat-bombs to not show up
-    /// unless the objective is to go into a wall that needs it"): a room's cheated wall bomb is given only while the
-    /// objective's target is the bomb wall (or rock wall) the route leaves through, and taken back if the objective
-    /// turns away before it is laid (`crate::cheats::CheatLedger::follow_objective`). `room` (the default): today's
-    /// rule, the bomb is given on entering the room. The `bomb_weapon` rooms keep theirs either way.
-    pub wall_grant_follows_objective: bool,
     /// `wall_first_rooms: [{level, room}, ...]` (round 40, the fresh generation; the owner's ordering, decisions
     /// 2026-11-24 "Dungeon 3's bombs": "7 is if we didn't drop to 4, and had a bomb to use on the wall THEN pick up the
     /// treasure bomb drop"): on a step that leaves one of these rooms through one of its own bomb walls (game.yaml
     /// `bomb_walls`), the wall is bombed before the room's bombs are a target whenever taking them first would
     /// overflow the bag (Link's own bombs + 4 > the bag's size), and the treasure floor
-    /// ([`BombRules::treasure_below`]) is judged on his own bombs as they are then, not as he came in: after the wall's
-    /// bomb the room's bombs are fought for and taken. Each room's game.yaml treasure is bombs and the route has a step
-    /// leaving it through a bomb wall. `crate::objectives::GameCompletion::wall_first`.
+    /// ([`BombRules::treasure_below`]) is judged on his own bombs as they are, the doorway's bomb counted back in once
+    /// it is laid (2.0.2.0, the owner, Nov 28: "only fight the room if at 6 or fewer bombs on entry, 5 or fewer after
+    /// dropping the bomb for the doorway"): a pickup or a weapon bomb in the room moves the judgement, the wall's bomb
+    /// does not. Each room's game.yaml treasure is bombs and the route has a step leaving it through a bomb wall.
+    /// `crate::objectives::GameCompletion::wall_first`.
     pub wall_first_rooms: BTreeSet<MapLocation>,
+    /// `bomb_budgets: [{level, room, cap: N, floor: M}, ...]` (2.0.2.0, the owner, Nov 28: "We have a bomb minimum,
+    /// which is fine, but I also want to add a 'use at most x bombs'"): the owner's own bomb budget for a room. In
+    /// it BOMB is a weapon (a `tenth` or `required` family's mode, or the step's, is `free` there) for at most N
+    /// bombs a visit, never while Link holds M or fewer of his own (M replaces the route's `bomb_reserve` in the
+    /// room); the route's blanket `wall_only` and `treasure_wall_only` give way to it, `fights_only` does not (no
+    /// weapon bomb where the objective only crosses). The bomb that opens the wall the step leaves through and the
+    /// 10th damage-free kill's (its bomb kill arms a forced drop of four) are neither counted nor ever held back by
+    /// the cap: the wall's is progress, not a weapon, and the 10th kill's pays itself back.
+    /// `crate::objectives::GameCompletion::bomb_budget`.
+    pub bomb_budgets: BTreeMap<MapLocation, BombBudget>,
     /// `tenth_off: [{level, room}, ...]` (the owner, Nov 28: "the 10th streak is unimpeachable [...] However we need a
     /// way to disable the '10th bomb slot' in rooms where no human would choose to do it"): the one exception to the
     /// 10th-kill bomb. In these rooms a kill streak of 9 (`$50` = 9) does not offer BOMB; the room's other bomb rules
@@ -1167,7 +1181,7 @@ impl BombRules {
                 "treasure_below_rooms",
                 "treasure_wall_only",
                 "carrier_targets",
-                "wall_grant",
+                "bomb_budgets",
                 "wall_first_rooms",
                 "tenth_off",
             ],
@@ -1201,11 +1215,15 @@ impl BombRules {
                 None => err(format!("{what}: treasure_below_rooms {loc} needs `below: N`")),
             })
             .collect::<Result<_, _>>()?;
-        let wall_grant_follows_objective = match opt_string(v, "wall_grant", &what)?.as_deref() {
-            None | Some("room") => false,
-            Some("objective") => true,
-            Some(other) => return err(format!("{what}: wall_grant {other:?} is not one of room, objective")),
-        };
+        let budgets = rooms("bomb_budgets", &["level", "room", "in_cave", "cap", "floor"])?
+            .into_iter()
+            .map(|(loc, room)| {
+                match (below(get(room, "cap"), "bomb_budgets: cap")?, below(get(room, "floor"), "bomb_budgets: floor")?) {
+                    (Some(cap), Some(floor)) => Ok((loc, BombBudget { cap, floor })),
+                    _ => err(format!("{what}: bomb_budgets {loc} needs `cap: N` and `floor: M`")),
+                }
+            })
+            .collect::<Result<_, _>>()?;
         Ok(BombRules {
             fights_only: flag(v, "fights_only", &what)?,
             wall_only,
@@ -1213,11 +1231,19 @@ impl BombRules {
             treasure_below_rooms,
             treasure_wall_only: flag(v, "treasure_wall_only", &what)?,
             carrier_targets: flag(v, "carrier_targets", &what)?,
-            wall_grant_follows_objective,
+            bomb_budgets: budgets,
             wall_first_rooms,
             tenth_off: rooms("tenth_off", &["level", "room", "in_cave"])?.into_iter().map(|(loc, _)| loc).collect(),
         })
     }
+}
+
+/// A room's bomb budget ([`BombRules::bomb_budgets`]): at most `cap` weapon bombs a visit, never with `floor` or fewer
+/// of Link's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BombBudget {
+    pub cap: u8,
+    pub floor: u8,
 }
 
 /// A route's engine macros (round 40, the fresh generation; decisions 2026-11-23 "The fresh generation's design calls"):
@@ -1699,9 +1725,16 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
                 }
                 weapon
             },
-            requires_rupees: get(entry, "requires_rupees")
-                .map(|v| as_u8(v, &format!("{loc} requires_rupees")))
-                .transpose()?,
+            arrow_weapon: flag(entry, "arrow_weapon", &what)?,
+            requires_rupees: {
+                let rupees =
+                    get(entry, "requires_rupees").map(|v| as_u8(v, &format!("{loc} requires_rupees"))).transpose()?;
+                // A purchase is an overworld shop's; a dungeon's rupees are the arrows' (on demand at 0, cheats.rs).
+                if rupees.is_some() && loc.level != 0 {
+                    return err(format!("{what}: requires_rupees is an overworld room's (a shop the route buys from)"));
+                }
+                rupees
+            },
             bomb_secret: tile(get(entry, "bomb_secret"), &format!("{what}: bomb_secret"))?,
             treasure_tile: tile(get(entry, "treasure_tile"), &format!("{what}: treasure_tile"))?,
             push_block: match get(entry, "push_block") {
@@ -1908,6 +1941,18 @@ impl GameMap {
             if let Some(clear) = step.clear {
                 check_clear(&at, step, room, clear)?;
             }
+            // The key need waits while the room's key can still come (cheats.rs `room_key_pending`): a step that leaves
+            // a key room by a locked door while skipping its key would wait for ever at 0 keys.
+            if room.treasure.as_deref() == Some("key")
+                && matches!(step.treasure, TreasureRule::Skip | TreasureRule::Refuse)
+                && room.exits.get(&step.exit).is_some_and(|e| e.locked)
+            {
+                return err(format!(
+                    "{at}: treasure {:?} skips the room's key while leaving by the locked door {} (the key need would \
+                     wait for it for ever)",
+                    step.treasure, step.exit
+                ));
+            }
             // A maze room is left by its free edge or by its sequence (`exit: maze`); its other edges only loop back.
             let maze = room.maze;
             if step.exit == MAZE_EXIT && maze.is_none() {
@@ -2059,6 +2104,11 @@ impl GameMap {
     /// The room is tagged `bomb_weapon`: its bomb is the weapon, never left out (an unknown room isn't).
     pub fn bomb_weapon(&self, location: MapLocation) -> bool {
         self.rooms.get(&location).is_some_and(|r| r.bomb_weapon)
+    }
+
+    /// The room is tagged `arrow_weapon`: its boss dies only to an arrow (an unknown room isn't).
+    pub fn arrow_weapon(&self, location: MapLocation) -> bool {
+        self.rooms.get(&location).is_some_and(|r| r.arrow_weapon)
     }
 
     /// The room's `requires_rupees` (0 for an unknown or untagged room).
@@ -2618,18 +2668,11 @@ mod tests {
         let map = GameMap::builtin();
         let tagged: Vec<(L, u8)> =
             map.rooms().values().filter_map(|r| Some((r.location, r.requires_rupees?))).collect();
-        // Round 29: Ganon's room (1: the silver arrow's rupee, while he lives). Phase X: d3first's candle shop (60),
-        // a room of d3first's own. Round 32: 8:0x4c (9: the reserve of 8 and a shot, while a Pols Voice lives).
-        assert_eq!(
-            tagged,
-            [
-                (L::new(0, 0x34, true), 60),
-                (L::new(0, 0x44, true), 80),
-                (L::new(6, 0x1c, false), 2),
-                (L::new(8, 0x4c, false), 9),
-                (L::new(9, 0x42, false), 1)
-            ]
-        );
+        // The shops the route buys in (round 26). 2.0.2.0: the dungeon rooms' arrows come on demand, by `arrow_weapon`
+        // (Gohma's 6:0x1c, Ganon's 9:0x42), and 8:0x4c's Pols Voices are crossed without one.
+        assert_eq!(tagged, [(L::new(0, 0x34, true), 60), (L::new(0, 0x44, true), 80)]);
+        let arrows: Vec<L> = map.rooms().values().filter(|r| r.arrow_weapon).map(|r| r.location).collect();
+        assert_eq!(arrows, [L::new(6, 0x1c, false), L::new(9, 0x42, false)]);
         assert_eq!(map.requires_rupees(loc(0, 0x2c)), 0);
         assert_eq!(map.requires_rupees(loc(0, 0x44)), 0, "the room outside the shop needs none");
         // Round 36: d3first's candle shop (0x0c's cave) left the route and its game.yaml entry with it.
@@ -2643,6 +2686,23 @@ mod tests {
         let over = GAME_YAML.replacen("  requires_bombs: true", "  requires_rupees: 300\n  requires_bombs: true", 1);
         let e = GameMap::from_yaml(&over, ROUTES_YAML).unwrap_err().0;
         assert!(e.contains("requires_rupees"), "{e}");
+        // 2.0.2.0: a dungeon's rupees are the arrows', on demand (`cheats::arrow_required`): no top-up there.
+        let dungeon = GAME_YAML.replacen("  bomb_weapon: true", "  requires_rupees: 5\n  bomb_weapon: true", 1);
+        assert_ne!(dungeon, GAME_YAML);
+        let e = GameMap::from_yaml(&dungeon, ROUTES_YAML).unwrap_err().0;
+        assert!(e.contains("requires_rupees is an overworld room's"), "{e}");
+    }
+
+    /// 2.0.2.0 (the fable review): the key need waits while the room's own key can still come, so a step that skips
+    /// a key room's key while leaving by a locked door would wait for ever at 0 keys: the loader refuses it (1:0x33,
+    /// its key on a Stalfos, its N door locked).
+    #[test]
+    fn a_step_never_skips_the_key_it_would_wait_for() {
+        let step = "{level: 1, room: '0x33', specialist: stalfos-keese-gel, entry: S, exit: N, clear: false}";
+        assert!(ROUTES_YAML.contains(step));
+        let skipped = ROUTES_YAML.replace(step, &step.replace("clear: false", "treasure: skip, clear: false"));
+        let e = GameMap::from_yaml(GAME_YAML, &skipped).unwrap_err().0;
+        assert!(e.contains("skips the room's key while leaving by the locked door N"), "{e}");
     }
 
     /// d2first: game start, D2 (its triforce), the 0x2c heart cave (a `heart` waypoint after D2, before D1), the
@@ -3733,7 +3793,7 @@ mod tests {
             .filter(|(_, s)| s.bomb_reserve.is_some() || s.rupee_reserve.is_some())
             .map(|(i, s)| (base + i, s.bomb_reserve, s.rupee_reserve))
             .collect();
-        assert_eq!(reserves, [(244, Some(2), None), (268, Some(1), None), (275, None, Some(1))]);
+        assert_eq!(reserves, [(244, Some(2), None), (268, Some(1), None), (275, None, Some(0))]);
         let drops: Vec<usize> = (0..steps.len()).filter(|&i| steps[i].drops_first).collect();
         assert_eq!((drops, at(262)), (vec![262], (loc(6, 0x78), "E", "N")), "the ringleader room only");
         assert_eq!((at(268), steps[268].treasure), ((loc(6, 0x29), "W", "S"), TreasureRule::Take), "0x29's key");
@@ -3831,7 +3891,9 @@ mod tests {
             .filter(|(_, s)| s.bomb_reserve.is_some() || s.rupee_reserve.is_some())
             .map(|(i, s)| (base + i, s.bomb_reserve, s.rupee_reserve))
             .collect();
-        assert_eq!(reserves, [(277, Some(1), None), (285, Some(2), None), (290, None, Some(8)), (291, Some(1), None)]);
+        // 2.0.2.0: 8:0x4c's `rupee_reserve: 8` went with its arrows (`arrows: false`).
+        assert_eq!(reserves, [(277, Some(1), None), (285, Some(2), None), (291, Some(1), None)]);
+        assert!(!own[290 - base].arrows);
         assert_eq!(map.get(loc(0, 0x6d)).unwrap().secret, Some(Secret::Burn((20, 4))));
         assert_eq!(map.get(loc(0, 0x4d)).unwrap().secret, None, "the shop tree: a burned tree no route enters");
         assert!(map.requires_bombs(loc(8, 0x6e)) && map.requires_bombs(loc(8, 0x4c)));
@@ -3956,7 +4018,7 @@ mod tests {
             reserves,
             [
                 (293, Some(5), None),
-                (308, Some(4), Some(1)),
+                (308, Some(4), Some(0)),
                 (311, Some(3), None),
                 (317, Some(2), None),
                 (318, Some(1), None),
@@ -4225,26 +4287,41 @@ mod tests {
         assert_eq!(partial.routes["d3first"].iter().find(|s| s.carrier_fight).and_then(|s| s.clear), Some(StepClear::Kills(2)));
     }
 
-    /// Round 37: a route's `bomb_rules:` (the owner's, Nov 22). `d3first`'s `wall_only` is 3:0x5b and its
-    /// `treasure_below` 8, no room of its own; round 40: `treasure_wall_only` on `d3first` (the owner, Nov 26); its
-    /// `tenth_off` 9:0x62 (the owner, Nov 28);
-    /// `d2first` has none; the loader refuses an unknown key, an overworld room, a room none of the route's steps
-    /// plays, a room's floor without `below`, a flag that is no bool and a route it doesn't know.
+    /// Round 37: a route's `bomb_rules:` (the owner's, Nov 22). `d3first`'s `treasure_below` 8, 3:0x5b's own 7
+    /// (2.0.2.0: "6 or fewer bombs on entry, 5 or fewer after dropping the bomb for the doorway"), no `wall_only`
+    /// room since 2.0.2.0; round 40: `treasure_wall_only` on `d3first` (the owner, Nov 26); its `tenth_off` 9:0x62
+    /// (the owner, Nov 28); 2.0.2.0's `bomb_budgets` (First Factor 2/2, the Breakfast Room 2/5, the two Aquamentus
+    /// rooms 1/3). `d2first` has none; the loader refuses an unknown key, an overworld room, a room none of the
+    /// route's steps plays, a room's floor without `below`, a budget without its cap or floor, a flag that is no
+    /// bool and a route it doesn't know.
     #[test]
     fn a_route_names_its_bomb_rules() {
         let map = GameMap::builtin();
         let d3first = &map.bomb_rules["d3first"];
-        assert_eq!(d3first.wall_only, [loc(3, 0x5b)].into_iter().collect());
-        assert_eq!((d3first.treasure_below, d3first.treasure_below_rooms.len()), (Some(8), 0));
-        assert_eq!(d3first.treasure_below_at(loc(7, 0x1b)), Some(8));
+        assert!(d3first.wall_only.is_empty());
+        assert_eq!(d3first.treasure_below, Some(8));
+        assert_eq!(d3first.treasure_below_rooms, [(loc(3, 0x5b), 7)].into_iter().collect());
+        assert_eq!((d3first.treasure_below_at(loc(7, 0x1b)), d3first.treasure_below_at(loc(3, 0x5b))), (Some(8), Some(7)));
         assert!(d3first.treasure_wall_only);
         assert_eq!(d3first.tenth_off, [loc(9, 0x62)].into_iter().collect());
+        let budget = |cap, floor| BombBudget { cap, floor };
+        assert_eq!(
+            d3first.bomb_budgets,
+            [
+                (loc(3, 0x5b), budget(2, 2)),
+                (loc(4, 0x32), budget(2, 5)),
+                (loc(1, 0x35), budget(1, 3)),
+                (loc(7, 0x2a), budget(1, 3))
+            ]
+            .into_iter()
+            .collect()
+        );
         assert!(!map.bomb_rules.contains_key("d2first"));
-        let rules = "    wall_only: [{level: 3, room: '0x5b'}]\n";
+        let rules = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}]\n";
         assert!(ROUTES_YAML.contains(rules));
         let load = |routes: &str| GameMap::from_yaml(GAME_YAML, routes).map_err(|e| e.0);
-        let room = "    treasure_below_rooms: [{level: 7, room: '0x1b', below: 2}]\n";
-        let crossing = load(&ROUTES_YAML.replacen(rules, &format!("{rules}{room}"), 1)).unwrap();
+        let room = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 7, room: '0x1b', below: 2}]\n";
+        let crossing = load(&ROUTES_YAML.replacen(rules, room, 1)).unwrap();
         assert_eq!(crossing.bomb_rules["d3first"].treasure_below_at(loc(7, 0x1b)), Some(2));
         assert_eq!(crossing.bomb_rules["d3first"].treasure_below_at(loc(8, 0x3f)), Some(8));
         for (bad, error) in [
@@ -4257,6 +4334,17 @@ mod tests {
         ] {
             assert!(load(&ROUTES_YAML.replacen(rules, bad, 1)).unwrap_err().contains(error), "{bad}");
         }
+        let budgets = "    bomb_budgets:\n    - {level: 3, room: '0x5b', cap: 2, floor: 2}\n";
+        assert!(ROUTES_YAML.contains(budgets));
+        for (bad, error) in [
+            ("{level: 3, room: '0x5b', cap: 2}", "needs `cap: N` and `floor: M`"),
+            ("{level: 3, room: '0x5b', floor: 2}", "needs `cap: N` and `floor: M`"),
+            ("{level: 0, room: '0x5b', cap: 2, floor: 2}", "no dungeon room"),
+            ("{level: 3, room: '0x5b', cap: 2, floor: 2, most: 3}", "most"),
+        ] {
+            let swapped = ROUTES_YAML.replacen(budgets, &format!("    bomb_budgets:\n    - {bad}\n"), 1);
+            assert!(load(&swapped).unwrap_err().contains(error), "{bad}");
+        }
         let flag = "    treasure_wall_only: true\n";
         assert_eq!(ROUTES_YAML.matches(flag).count(), 1);
         let bad = load(&ROUTES_YAML.replacen(flag, "    treasure_wall_only: 1\n", 1)).unwrap_err();
@@ -4265,25 +4353,19 @@ mod tests {
         assert!(load(&unknown).unwrap_err().contains("is no route"));
     }
 
-    /// Round 40 (the fresh generation): `d3first` aims crossings at bomb carriers and gives a wall's cheated bomb
-    /// only while the wall is the objective; `room` is the old rule, and a step opts out of the carriers with
-    /// `carriers: false` (its goals then expect none). Wrong values are refused.
+    /// Round 40 (the fresh generation): `d3first` aims crossings at bomb carriers, and a step opts out of the
+    /// carriers with `carriers: false` (its goals then expect none). Wrong values are refused.
     #[test]
     fn the_fresh_generation_switches_are_route_data() {
         let map = GameMap::builtin();
-        let d3first = &map.bomb_rules["d3first"];
-        assert!(d3first.carrier_targets && d3first.wall_grant_follows_objective);
+        assert!(map.bomb_rules["d3first"].carrier_targets);
         let load = |routes: &str| GameMap::from_yaml(GAME_YAML, routes).map_err(|e| e.0);
-        let on = "    carrier_targets: true\n    wall_grant: objective\n";
+        let on = "    carrier_targets: true\n";
         assert!(ROUTES_YAML.contains(on));
-        let room = load(&ROUTES_YAML.replacen(on, "    wall_grant: room\n", 1)).unwrap();
-        assert!(!room.bomb_rules["d3first"].carrier_targets && !room.bomb_rules["d3first"].wall_grant_follows_objective);
-        for (bad, error) in [
-            ("    carrier_targets: yes please\n", "carrier_targets must be true or false"),
-            ("    wall_grant: never\n", "is not one of room, objective"),
-        ] {
-            assert!(load(&ROUTES_YAML.replacen(on, bad, 1)).unwrap_err().contains(error), "{bad}");
-        }
+        assert!(!load(&ROUTES_YAML.replacen(on, "", 1)).unwrap().bomb_rules["d3first"].carrier_targets);
+        let bad = load(&ROUTES_YAML.replacen(on, "    carrier_targets: yes please\n", 1)).unwrap_err();
+        assert!(bad.contains("carrier_targets must be true or false"), "{bad}");
+        assert!(load(&ROUTES_YAML.replacen(on, "    wall_grant: objective\n", 1)).unwrap_err().contains("wall_grant"));
         // 3:0x5b's first pass (S -> N): a carrier step, unless its line says `carriers: false`; with `carriers: fight`
         // (round 43) its carriers come before the exit.
         let first_pass = ROUTES_YAML
@@ -4312,6 +4394,19 @@ mod tests {
             assert!(load(&with(bad)).unwrap_err().contains("carriers must be true, false or fight"), "{bad}");
         }
         assert!(!crate::goals::step_goals(&map, "d2first", 0).carriers, "d2first has no carrier targets");
+    }
+
+    /// 2.0.2.0 (the owner, Nov 28, 8:0x4c: "Arrows aren't needed in that room"): `arrows: false` masks ARROW on its
+    /// step, the one step that says so; any other value is refused.
+    #[test]
+    fn a_step_can_put_the_arrows_away() {
+        let map = GameMap::builtin();
+        let off: Vec<L> = map.routes["d3first"].iter().filter(|s| !s.arrows).map(RouteStep::location).collect();
+        assert_eq!(off, [loc(8, 0x4c)]);
+        let line = "treasure: skip, arrows: false, clear: false}";
+        assert!(ROUTES_YAML.contains(line));
+        let bad = GameMap::from_yaml(GAME_YAML, &ROUTES_YAML.replacen(line, "treasure: skip, arrows: 0, clear: false}", 1));
+        assert!(bad.unwrap_err().0.contains("arrows must be true or false"));
     }
 
     /// Round 40 (the owner's ordering): `d3first` bombs 3:0x5b's wall before its bombs on its last pass (W -> E

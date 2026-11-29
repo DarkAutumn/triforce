@@ -107,7 +107,7 @@ fn targets(
 }
 
 /// The MASKS record of `mask` and the env's `rules`: a rule is kept where it blocks its kind, or keeps a kind with
-/// directions to some of them.
+/// directions to some of them, or offers it on demand (`on-demand`, 2.0.2.0: BOMB or ARROW legal with none of its item).
 fn mask(mask: &ActionMask, rules: &[(ActionKind, &'static str)]) -> Mask {
     let mut out = Mask::default();
     let bits = |row: &[bool]| row.iter().enumerate().fold(0u8, |b, (i, &on)| b | u8::from(on) << i);
@@ -119,7 +119,8 @@ fn mask(mask: &ActionMask, rules: &[(ActionKind, &'static str)]) -> Mask {
     for &(kind, why) in rules {
         let k = kind.index();
         let limits = is_directional(kind) && matches!(why, "bomb-targets" | "facings" | "doorways" | "bomb-catch");
-        if (!mask.kind[k] || limits)
+        let record = if why == "on-demand" { mask.kind[k] } else { !mask.kind[k] || limits };
+        if record
             && let Some(reason) = MASK_REASONS.iter().position(|r| *r == why)
         {
             out.blocked.push((k as u8, reason as u8));
