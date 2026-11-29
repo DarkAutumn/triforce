@@ -29,6 +29,18 @@ canvases:
       hold-short-rooms:
         under: 5s
         to: 5s
+      z: 3
+    # Under it, the newest d2first golden path (1.9.0.0, the fastest of its golden races), the same way: it fills
+    # the rooms the d3first run never goes through.
+    - replay: replays/1.9.0.0_d2first_golden_34-networks_150995f.tfreplay
+      mode: explode
+      map: overworld
+      scrolls: false
+      caves: false
+      curtains: false
+      hold-short-rooms:
+        under: 5s
+        to: 5s
       z: 2
   dungeons-alive:
     - canvas: dungeons
@@ -38,6 +50,16 @@ canvases:
       animation-speed: 0.5
       dim: 0.5
     - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
+      mode: explode
+      map: dungeons
+      scrolls: false
+      caves: false
+      curtains: false
+      hold-short-rooms:
+        under: 5s
+        to: 5s
+      z: 3
+    - replay: replays/1.9.0.0_d2first_golden_34-networks_150995f.tfreplay
       mode: explode
       map: dungeons
       scrolls: false

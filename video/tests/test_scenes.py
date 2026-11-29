@@ -51,7 +51,12 @@ def test_the_introduction_reads_as_written():
     assert (run.replay, run.mode, run.map, run.menus, run.scrolls, run.caves, run.curtains, run.blank_screens,
             run.hold, run.start, run.z) == (
         "replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay", "explode", "overworld", False, False,
-        False, False, False, (300, 300), "first-drawn", 2)
+        False, False, False, (300, 300), "first-drawn", 3)
+    d2 = overworld[3]
+    assert (d2.replay, d2.mode, d2.map, d2.z, d2.caves, d2.curtains, d2.hold) == (
+        "replays/1.9.0.0_d2first_golden_34-networks_150995f.tfreplay", "explode", "overworld", 2, False, False,
+        (300, 300))
+    assert [(i.replay, i.map, i.z) for i in dungeons[2:]] == [(run.replay, "dungeons", 3), (d2.replay, "dungeons", 2)]
     assert [(i.dim, i.animation_speed) for i in dungeons[:2]] == [(0.5, 1.0), (0.5, 0.5)]
     assert (dungeons[2].replay, dungeons[2].map, dungeons[2].x, dungeons[2].y) == (run.replay, "dungeons", 0, 0)
     assert (dungeons[2].scrolls, dungeons[2].caves, dungeons[2].curtains, dungeons[2].hold) == (
