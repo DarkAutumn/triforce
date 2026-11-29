@@ -4287,3 +4287,17 @@ The lead's draft (`~/zelda/2.0.2.0-discussion.md`, sections 0-7) with the owner'
 - **Process:** fable reviews grouped by area (similar work in one agent and one review); training speed: "If there's a
   perf problem, measure it, try to fix it, fable review your thought process/fix/lack of fix before the next training
   round"; teacher seeds and the PPO stage are the lead's call.
+
+## 2026-11-28 — 2.0.1.x is closed; 2.0.2.0's yardstick is speed (the owner)
+
+The owner, Nov 28 evening: "We have a great baseline right? 20%+ completed runs? That's crazy and way beyond my
+expectations. [...] time to stamp it and move on. [...] Actually it's not [the yardstick], it's getting runs finishing
+faster, a 12% is still acceptable if faster, but it's an interesting number to compare against. Don't keep polishing
+2.0.1.* unless you still have to land that 20%+ model with fast runs."
+
+- **2.0.1.2 is the generation's final model**: 222 of 1000 whole games from power on (its official 1000-run
+  measurement), golden race 34:39.093. Nothing more lands as 2.0.1.x: the Aquamentus arm (a1 out on Dungeon 9, a2 not
+  run) and Dungeon 7's arm 14 (+7.7 ± 1.8 on the D7 leg, 1000 runs) are written up, not landed.
+- **2.0.2.0 is judged by speed first**: finished runs' times (the north star, 37:00); the rate of finished games is
+  the comparison beside it, 2.0.1.2's 22.2% the number to compare against, not a bar it must clear ("a 12% is still
+  acceptable if faster").

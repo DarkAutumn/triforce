@@ -69,6 +69,15 @@ there).
   network since) and `gen1-ganon/s1r` (9x42 in its last 12 iterations; healthy: `gen1-ganon/s1r-it720`; 2.0.1.2 freed
   Ganon from it). Before shipping or holding a teacher at full pull, check each room's success **and linger tail**
   over the last 30 iterations against the run's best window (`metrics.jsonl`), and take the last healthy checkpoint.
+- **Pitfall found Nov 28: rehearsal undoes freed keys** (Aqua57). `lab.train`'s default rehearses every key outside
+  `--families` toward the cache's stored teacher labels at ×3, so a narrow PPO arm pulls keys that an earlier arm
+  freed and improved past their teachers back to them (and to a collapsed teacher's labels): the Aquamentus arm a1
+  gave back all of 2.0.1.2's Dungeon 9 gain (D8 triforce to the end 40.0% against 62.7%) and its 6x3a gain. Keep a
+  freed key as a free family on its task, or leave it out of `--rehearse-keys`; never rehearse a key whose teacher
+  collapsed.
+- **2.0.1.x is closed (the owner, Nov 28 evening)**: 2.0.1.2 is the generation's final model (22.2% of whole games
+  from power on); the Aquamentus arm and Dungeon 7's arm 14 were measured, not landed (round40.md §7c, §7d). Work
+  moves to 2.0.2.0 on `r41-int` (decisions 2026-11-28 "What goes into 2.0.2.0").
 - **Talking with the owner:** when he says "talk first" or "not a directive", make no edits and send no instructions
   to agents until he is satisfied; talk big changes through with him before creating agents.
 
