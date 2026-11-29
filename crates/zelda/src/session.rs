@@ -1,6 +1,6 @@
 //! A game session: emulator, option executor and game model.
 
-use crate::actions::{Action, ActionMask, compute_action_mask};
+use crate::actions::{Action, ActionMask, compute_action_mask_on_demand};
 use crate::clips::{self, OpenClip};
 use crate::change::{Change, LookAhead};
 use crate::enums::{ActionKind, Direction};
@@ -117,6 +117,10 @@ pub struct Session<N: Nes> {
     /// ([`crate::darknut_rules::bomb_catch`]); 0: no such limit (round 40, Darknut40's switched-off proposal, a
     /// family's `items.bomb_catch`). The env sets it every step, 0 where a single bomb is right.
     bomb_catch: u8,
+    /// What is offered on demand (2.0.2.0, `crate::cheats::OnDemand`: BOMB with an empty bag, ARROW with no rupee
+    /// to spare): the mask lifts the game's refusal for lack of the item, and [`Session::act`] writes the one unit in
+    /// before such an action plays. The env sets it every step.
+    on_demand: crate::cheats::OnDemand,
     /// RECORDER only facing these ways ([`Direction::value`] bits; 0: not at all), round 26: the route's rule
     /// (`crate::objectives::GameCompletion::recorder_facings`: the whirlwind's count, the pond, a Digdogger fought);
     /// None: the game state's alone ([`crate::actions::recorder_wanted`]).  The env sets it every step.
@@ -168,6 +172,7 @@ impl<N: Nes> Session<N> {
             vetoed_wraps: Vec::new(),
             bomb_targets: None,
             bomb_catch: 0,
+            on_demand: crate::cheats::OnDemand::NONE,
             recorder_facings: None,
             warp: None,
             arrow_facings: None,
@@ -330,6 +335,16 @@ impl<N: Nes> Session<N> {
             return;
         }
         self.bomb_catch = at_least;
+        self.refresh_mask();
+    }
+
+    /// What is offered on demand ([`Session::act`] writes the unit in when it is chosen); the mask is recomputed when
+    /// it changes.
+    pub fn set_on_demand(&mut self, on_demand: crate::cheats::OnDemand) {
+        if self.on_demand == on_demand {
+            return;
+        }
+        self.on_demand = on_demand;
         self.refresh_mask();
     }
 
@@ -583,17 +598,37 @@ impl<N: Nes> Session<N> {
         self.stash.is_some()
     }
 
-    /// Executes one option and returns what changed.
+    /// Executes one option and returns what changed. An action offered on demand ([`Session::set_on_demand`]) and
+    /// allowed by the mask gets its unit written in first (one bomb, one rupee), which the change's `previous` holds
+    /// and `on_demand` names; a masked one (a lenient caller) is played as the game would, with nothing written. When
+    /// the option fails, the unit written for it is taken out again (no unit in RAM the ledger never hears of).
     pub fn act(&mut self, action: Action) -> Result<Change, ZeldaError> {
+        let on_demand = if self.on_demand.offers(action.kind) && self.mask.is_allowed(&action) {
+            crate::cheats::CheatItem::of_kind(action.kind)
+        } else {
+            None
+        };
+        let mut before = 0;
+        if let Some(item) = on_demand {
+            before = self.state.as_ref().ok_or(ZeldaError::NotLoaded)?.var(item.var());
+            self.machine.set_var(item.var(), u8::try_from(before + 1).unwrap_or(u8::MAX));
+            self.rebuild();
+        }
         let prev = self.state.clone().ok_or(ZeldaError::NotLoaded)?;
         let (total, steps) = (self.total_frames, self.steps);
         self.executor.dock_clips = self.clips_effective();
-        let result = self.executor.execute(
-            &mut self.machine,
-            &action,
-            &prev,
-            &mut capture(total, steps),
-        )?;
+        let result = match self.executor.execute(&mut self.machine, &action, &prev, &mut capture(total, steps)) {
+            Ok(result) => result,
+            Err(e) => {
+                if let Some(item) = on_demand
+                    && i32::from(self.machine.nes.peek(item.var().addr())) == before + 1
+                {
+                    self.machine.set_var(item.var(), u8::try_from(before).unwrap_or(0));
+                    self.rebuild();
+                }
+                return Err(e);
+            }
+        };
         self.total_frames += result.frames as u64;
         self.steps += 1;
         let mut curr = Arc::new(self.build_state());
@@ -627,6 +662,7 @@ impl<N: Nes> Session<N> {
             self.look_ahead,
         );
         change.clip_finished_by_move = finished;
+        change.on_demand = on_demand;
         self.state = Some(curr);
         Ok(change)
     }
@@ -679,7 +715,7 @@ impl<N: Nes> Session<N> {
     }
 
     fn compute_mask(&self, state: &GameView) -> ActionMask {
-        let mut mask = compute_action_mask(state);
+        let mut mask = compute_action_mask_on_demand(state, self.on_demand);
         if let Some(facings) = self.recorder_facings {
             mask.disallow_kind(ActionKind::Recorder);
             if facings & state.link.direction.value() != 0 && crate::actions::recorder_playable(state) {

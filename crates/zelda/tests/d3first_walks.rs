@@ -211,10 +211,11 @@ impl Walk {
     }
 
     /// The env's per-step masks: BOMB by the family's mode (a step's own `bombs:` first) and the route's reserve,
-    /// BOOMERANG and the items off, CLIP by the family and the run-time switch, the wraps the objective vetoes, and in
+    /// BOOMERANG and the items off, CLIP by the family and the run-time switch, the wraps the objective vetoes, in
     /// a `requires_bombs` room BOMB kept to the objective's wall while no bomb of Link's reaches it yet (the env's
     /// `ItemConfig::bomb_targets`, round 23's one bomb a wall: the walker bombs nothing but walls, and without it laid
-    /// a second bomb in the first one's fuse).
+    /// a second bomb in the first one's fuse), and what the cheat ledger offers on demand (2.0.2.0: the wall's bomb
+    /// with an empty bag, `zelda::cheats`).
     fn masks(&mut self, objective: &Objective) {
         let f = self.family_of();
         let state = self.s.state().clone();
@@ -248,20 +249,16 @@ impl Walk {
         self.s.set_vetoed_wraps(&wraps);
         let targets = map.requires_bombs(here).then(|| route_bomb_targets(&map, self.s.state(), objective));
         self.s.set_bomb_targets(targets.as_deref());
+        let state = self.s.state().clone();
+        let on_demand = self.ledger.on_demand(&map, &state, wall_next(&map, &state, objective));
+        self.s.set_on_demand(on_demand);
     }
 
     /// The objective of `state` as the env makes it (round 40, Carrier40b, after `r40-gen` met `r40-carrier`): the
-    /// route's bag tests told the cheated bombs in the bag, and the wall's cheated bomb following the objective
-    /// (`wall_grant: objective`, `CheatLedger::follow_objective`; the env's `wall_is_next` without its drops, which
-    /// the walk never takes). Without it the walk's ledger never handed a wall its bomb.
+    /// route's bag tests told the cheated bombs in the bag.
     fn objective(&mut self, prev: Option<&GameView>, state: &GameView) -> Objective {
         self.gc.set_cheated_bombs(self.ledger.outstanding(CheatItem::Bombs));
-        let objective = self.gc.objectives(prev, state);
-        let map = self.s.game_map().clone();
-        let wall_next = !route_bomb_targets(&map, state, &objective).is_empty()
-            && objective.labels.iter().any(|(_, role)| matches!(role, Role::BombWall { .. } | Role::Cave(_)));
-        self.ledger.follow_objective(&mut self.s, &self.gc, wall_next);
-        objective
+        self.gc.objectives(prev, state)
     }
 
     /// Plays the route's objective until `done`, judging every room change; the visits in order.
@@ -323,10 +320,9 @@ impl Walk {
             v.kinds.push(objective.kind);
             v.row_out = state.link.tile().1;
             v.actions.push((action, state.link.position.x, state.link.position.y));
-            let from = state.full_location();
             prev = Some(state);
-            self.s.act(action).unwrap();
-            self.ledger.after_action(&mut self.s, &self.gc, from);
+            let change = self.s.act(action).unwrap();
+            self.ledger.after_action(&mut self.s, &self.gc, &change);
         }
         assert!(done(&self.s), "the walk ended at {} ({} rooms)", describe(&self.s), visits.len());
         let st = self.s.state();
@@ -352,6 +348,13 @@ impl Walk {
             row_out: 0,
         }
     }
+}
+
+/// The objective's target is the wall the route leaves through (the env's `wall_is_next` without its drops, which the
+/// walk never takes): where the wall's bomb is offered on demand.
+fn wall_next(map: &GameMap, state: &GameView, objective: &Objective) -> bool {
+    !route_bomb_targets(map, state, objective).is_empty()
+        && objective.labels.iter().any(|(_, role)| matches!(role, Role::BombWall { .. } | Role::Cave(_)))
 }
 
 /// The objective's next action: a BOMB at a bomb wall's spot, a CLIP where a jump of the path search shortens the
@@ -506,11 +509,11 @@ fn the_opening_wraps_and_dungeon_3_runs_on_the_new_plan() {
     for v in [v7b, v6b] {
         assert!(!v.kinds.contains(&ObjectiveKind::Fight), "{}: {:?}", v.room, v.kinds);
     }
-    // 3:0x5b's first pass (S -> N): a crossing, its bombs left, no bomb laid. Link brings none of his own (the bag
-    // shows the room's wall grant, `zelda::cheats`: a requires_bombs room's bomb is topped up on entering it).
+    // 3:0x5b's first pass (S -> N): a crossing, its bombs left, no bomb laid. Link brings none of his own, and none
+    // is written in (2.0.2.0: no priming, the wall's bomb comes on demand where the wall is the objective).
     let v5b = &visits[first_pass];
     assert_eq!(v5b.step, Some(step(uw(3, 0x5b), "S")));
-    assert!(v5b.bombs_in <= 1 && v5b.bombs_out == v5b.bombs_in, "{v5b:?}");
+    assert_eq!((v5b.bombs_in, v5b.bombs_out), (0, 0), "{v5b:?}");
     assert!(v5b.actions.iter().all(|(a, _, _)| a.kind != ActionKind::Bomb));
     assert!(!v5b.kinds.contains(&ObjectiveKind::Fight), "{:?}", v5b.kinds);
 
@@ -537,6 +540,8 @@ fn the_opening_wraps_and_dungeon_3_runs_on_the_new_plan() {
     assert_eq!(keys.iter().find(|k| k.0 == uw(3, 0x49)).unwrap().1, 2);
     assert_eq!(w.s.state().keys(), 1, "{keys:?}");
     assert_eq!(w.ledger.cheated.keys, 0);
+    // 2.0.2.0: no key is granted and taken back unused, no bomb either (the walls' come on demand).
+    assert_eq!(w.ledger.returned, zelda::cheats::ItemCounts::default());
 }
 
 /// With clips off the opening walks 0x76 across (no CLIP): the wrap is the way only with the switch on.
@@ -594,18 +599,20 @@ fn the_peahat_row_leads_through_0x1f() {
     assert_eq!(visits.last().unwrap().room, ow(0x0f));
 }
 
-/// 3:0x5b's last pass (W -> E), entered with a full bag and with the reserve's 4 (States40, round40.md "The start
-/// states, 0x5b's last pass and the first Darknut's drop"): the walk from `d3first_3_5bw_0` with the bag set, the
-/// fights skipped as everywhere in the walk, to Manhandla's room. States40 recorded 7 out of 0x5b and 6 at
-/// Manhandla's door either way (the room's bombs judged on entering, 8 a crossing). Carrier40b, the owner's ordering
-/// (`bomb_rules: {wall_first_rooms}`, decisions 2026-11-24 "Dungeon 3's bombs"): with 8 the wall first (8 + 4
-/// overflows the bag), then the fight for the four at 7, the four (8): 8 out, 7 at Manhandla's door. With 4 the
-/// order as before, the fight, the four (8), the wall: 7 out, 6 at Manhandla, which the owner calls fine ("Leave that
-/// room with 7 isn't a hard rule. 6 is fine.").
+/// 3:0x5b's last pass (W -> E), entered with a full bag, with 6 and with the reserve's 4 (States40, round40.md "The
+/// start states, 0x5b's last pass and the first Darknut's drop"): the walk from `d3first_3_5bw_0` with the bag set,
+/// the fights skipped as everywhere in the walk, to Manhandla's room. The owner's ordering (`bomb_rules:
+/// {wall_first_rooms}`, decisions 2026-11-24 "Dungeon 3's bombs") under the room's own floor of 7 (2.0.2.0, the
+/// owner, Nov 28: "only fight the room if at 6 or fewer bombs on entry, 5 or fewer after dropping the bomb for the
+/// doorway"): with 8 the wall first (8 + 4 overflows the bag) and out with 7, no fight; with 6 the wall first, then
+/// the fight for the four at 5, the four (8): 8 out, 7 at Manhandla's door. With 4 the order as before, the fight,
+/// the four (8), the wall: 7 out, 6 at Manhandla, which the owner calls fine ("Leave that room with 7 isn't a hard
+/// rule. 6 is fine.").
 #[test]
-fn the_last_pass_of_0x5b_with_8_and_with_4_bombs() {
+fn the_last_pass_of_0x5b_with_8_6_and_4_bombs() {
     for (bombs, kinds_want, out, at_door) in [
-        (8u8, vec![ObjectiveKind::Move, ObjectiveKind::Fight, ObjectiveKind::Treasure, ObjectiveKind::Move], 8, 7),
+        (8u8, vec![ObjectiveKind::Move], 7, 6),
+        (6, vec![ObjectiveKind::Move, ObjectiveKind::Fight, ObjectiveKind::Treasure, ObjectiveKind::Move], 8, 7),
         (4, vec![ObjectiveKind::Fight, ObjectiveKind::Treasure, ObjectiveKind::Move], 7, 6),
     ] {
         let Some(mut w) = Walk::start_with("d3first_3_5bw_0", uw(3, 0x5b), "W", true, &[(Var::Bombs, bombs)]) else {
@@ -624,4 +631,31 @@ fn the_last_pass_of_0x5b_with_8_and_with_4_bombs() {
         assert_eq!((v5b.bombs_in, laid, v5b.bombs_out), (i32::from(bombs), 1, out), "0x5b in with {bombs}");
         assert_eq!(w.s.state().bombs(), at_door, "at Manhandla's door, 0x5b in with {bombs}: {visits:#?}");
     }
+}
+
+/// 2.0.2.0 (`bomb_rules: {bomb_budgets}`): a room's budget counts the weapon bombs of one visit. In 1:0x35 (cap 1, no
+/// bomb wall, `$50` at 0: no 10th kill) a bomb that falls is a weapon bomb, spending the cap; out to 1:0x45 and back
+/// in from S the count starts afresh.
+#[test]
+fn a_bomb_budget_counts_each_visit_afresh() {
+    let calm = [(Var::Bombs, 5), (Var::HelpDropCount, 0), (Var::KillStreak, 0)];
+    let Some(mut w) = Walk::start_with("d3first_1_35s_0", uw(1, 0x35), "S", true, &calm) else { return };
+    let spent = |w: &Walk, state: &GameView| w.gc.bomb_budget(state).map(|(b, n)| (b.cap, n));
+    let a = w.s.state().clone();
+    w.gc.objectives(None, &a);
+    assert_eq!(spent(&w, &a), Some((1, 0)), "in with 5");
+    w.s.apply_ram(&[(Var::Bombs, 4)]);
+    let b = w.s.state().clone();
+    w.gc.objectives(Some(&a), &b);
+    assert_eq!(spent(&w, &b), Some((1, 1)), "a weapon bomb: the cap spent");
+    let mut rng = ChaCha8Rng::seed_from_u64(0);
+    w.s.load(&load_named_state("d3first_1_45w_0"), &LoadOptions::default(), &mut rng).unwrap();
+    let c = w.s.state().clone();
+    w.gc.objectives(Some(&b), &c);
+    assert_eq!(c.full_location(), uw(1, 0x45));
+    w.s.load(&load_named_state("d3first_1_35s_0"), &LoadOptions::default(), &mut rng).unwrap();
+    w.s.apply_ram(&[(Var::Bombs, 4), (Var::HelpDropCount, 0), (Var::KillStreak, 0)]);
+    let d = w.s.state().clone();
+    w.gc.objectives(Some(&c), &d);
+    assert_eq!(spent(&w, &d), Some((1, 0)), "back in from S: a new visit, the cap whole");
 }

@@ -164,6 +164,8 @@ pub struct EvalRecord {
     pub bombs_used: u32,
     pub bomb_stats: BombStats,
     pub cheated: ItemCounts,
+    /// Units granted and taken back unused (`zelda::cheats::CheatLedger::returned`).
+    pub returned: ItemCounts,
     /// Dodongo stuns and swallowed bombs (`env::critic::BossTransitions`).
     pub boss_stuns: u32,
     pub boss_eats: u32,
@@ -191,6 +193,7 @@ impl EvalRecord {
             "max_health": self.max_health, "hearts": hearts_json(&self.hearts), "linger": linger_json(&self.linger),
             "blocks": self.blocks, "bombs": bombs_json(self.bombs_used, &self.bomb_stats),
             "cheated": cheated_json(&self.cheated),
+            "returned": cheated_json(&self.returned),
             "boss": {"stuns": self.boss_stuns, "eats": self.boss_eats},
             "clips": clips_json(&self.clip_stats), "target": self.target, "entry": self.entry,
             "clips_allowed": self.clips_allowed, "clips_fixed": self.clips_fixed,

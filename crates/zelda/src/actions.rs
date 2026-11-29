@@ -327,6 +327,13 @@ impl fmt::Display for ActionMask {
 /// A family's `items:` switches mask them further (`env::config::ItemsConfig`), and a route narrows ARROW and MOVE
 /// (`crate::Session::set_arrow_facings`, `crate::Session::set_vetoed_doorways`).
 pub fn compute_action_mask(state: &GameView) -> ActionMask {
+    compute_action_mask_on_demand(state, crate::cheats::OnDemand::NONE)
+}
+
+/// [`compute_action_mask`] with the game's refusal for lack of the item lifted for what `on_demand` offers (2.0.2.0:
+/// BOMB with an empty bag, ARROW with no rupee; `crate::cheats`): the unit is written in when it is chosen
+/// (`crate::Session::act`). Every other rule of the kind stands.
+pub fn compute_action_mask_on_demand(state: &GameView, on_demand: crate::cheats::OnDemand) -> ActionMask {
     let mut mask = ActionMask::default();
 
     // Held by a Like-Like (asm:IsLinkParalyzed) the game discards every direction (asm:Link_Update): no MOVE moves
@@ -359,7 +366,10 @@ pub fn compute_action_mask(state: &GameView) -> ActionMask {
     let has_items = !state.items.is_empty();
     let has_bomb_walls = !state.bomb_walls().is_empty() || state.ow_bomb_secret_closed();
     let menu_opens = crate::submenu::can_open(state);
-    let available = state.available_actions();
+    let mut available = state.available_actions();
+    for kind in [ActionKind::Bomb, ActionKind::Arrow] {
+        available[kind.index()] |= on_demand.offers(kind);
+    }
     let ready = |kind: ActionKind| usable(state, &available, kind, menu_opens);
 
     for kind in [

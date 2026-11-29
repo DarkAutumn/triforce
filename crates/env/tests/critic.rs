@@ -103,6 +103,7 @@ fn step(prev: &Ram, curr: &Ram, action: &str) -> Change {
         projectile_blocks: Vec::new(),
         clip: None,
         clip_finished_by_move: false,
+        on_demand: None,
         previous,
         state,
         action_mask: ActionMask::default(),

@@ -6,8 +6,9 @@
 //! From round 24 (Nov 14) to Nov 23 Manhandla's room granted nothing: it has a bomb wall (the one Link enters
 //! through), and "a room's need ends when its bomb walls are open" read that open wall as the need being met; 246 of
 //! 638 visits of a 1000-run Dungeon 3 chain died there, with no cheated bomb in any of them.  These tests enter each
-//! room with an EMPTY bag and lay three bombs: each must be there, be offered, be replaced when used and be counted
-//! as cheated.  Skipped without the ROM.
+//! room with an EMPTY bag and lay three bombs: 2.0.2.0, nothing is written up front, BOMB is offered on demand while
+//! the boss lives (the mask names it `on-demand`), and each one laid is written in, spent and counted as cheated, the
+//! bag empty again after it.  Skipped without the ROM.
 
 mod common;
 
@@ -47,8 +48,8 @@ fn an_empty_bag_is_never_empty_here(nes: ZCore, route_name: &str, state: &str, r
     let mut rng = ChaCha8Rng::seed_from_u64(0);
     let ChainStatus::Act { .. } = c.reset(Some(0), &mut rng).unwrap() else { panic!("{what}: the run ended at reset") };
     assert_eq!(c.session().state().full_location(), room, "{what}");
-    assert_eq!(c.session().state().bombs(), 1, "{what}: an empty bag is topped up on entering");
-    assert_eq!(c.cheated()[CheatItem::Bombs], 0, "{what}: a bomb merely granted is not counted");
+    assert_eq!(c.session().state().bombs(), 0, "{what}: nothing written on entering");
+    assert_eq!(c.cheated()[CheatItem::Bombs], 0, "{what}: nothing counted");
 
     let wait = Action::parse("WAIT 4").unwrap();
     let step_in = Action::parse(inward).unwrap();
@@ -60,17 +61,18 @@ fn an_empty_bag_is_never_empty_here(nes: ZCore, route_name: &str, state: &str, r
         if let ChainStatus::Done(result) = c.step(step_in).unwrap() {
             panic!("{what}: the run ended walking in: {result:?}");
         }
-        assert_eq!(c.session().state().bombs(), 1, "{what}: the bag on the way in");
+        assert_eq!(c.session().state().bombs(), 0, "{what}: the bag on the way in");
     }
-    assert!(bomb(&c).is_some(), "{what}: BOMB is offered inside the room, with the granted bomb, away from any wall");
+    assert!(bomb(&c).is_some(), "{what}: BOMB is offered on demand inside the room, away from any wall");
+    assert!(c.mask_rules().contains(&(ActionKind::Bomb, "on-demand")), "{what}: {:?}", c.mask_rules());
     for laid in 1..=3u32 {
-        // BOMB is masked while a bomb of Link's is in the air: wait for it, the bag still holding the granted one.
+        // BOMB is masked while a bomb of Link's is in the air: wait for it, the bag empty.
         let mut action = bomb(&c);
         for _ in 0..80 {
             if action.is_some() {
                 break;
             }
-            assert_eq!(c.session().state().bombs(), 1, "{what}: the bag while bomb {} burns", laid - 1);
+            assert_eq!(c.session().state().bombs(), 0, "{what}: the bag while bomb {} burns", laid - 1);
             if let ChainStatus::Done(result) = c.step(common::or_shove(c.session().state(), wait)).unwrap() {
                 panic!("{what}: the run ended while waiting to lay bomb {laid}: {result:?}");
             }
@@ -81,7 +83,7 @@ fn an_empty_bag_is_never_empty_here(nes: ZCore, route_name: &str, state: &str, r
         if let ChainStatus::Done(result) = c.step(action).unwrap() {
             panic!("{what}: the run ended laying bomb {laid}: {result:?}");
         }
-        assert_eq!(c.session().state().bombs(), 1, "{what}: bomb {laid} used, the bag topped up again");
+        assert_eq!(c.session().state().bombs(), 0, "{what}: bomb {laid} written in and used, the bag empty again");
         assert_eq!(c.cheated()[CheatItem::Bombs], laid, "{what}: bomb {laid} is counted as cheated");
     }
     c.into_parts().0.into_nes()

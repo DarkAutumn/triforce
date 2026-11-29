@@ -58,7 +58,8 @@
 # every later step is matched by a Link who holds it.  `banked_kills: N` (a dungeon room the route comes back to):
 # the kills the earlier visit left banked there (LevelKillCounts; 15 = the game's "all dead"); a start state of the
 # step enters the room with them, as a played run does.  `sword: false`: SWORD and BEAMS are masked on the step
-# (9:0x06's old man).  An exit `cave` behind a tree burned from above (0x47: CANDLE S from the tiles of its column
+# (9:0x06's old man); `arrows: false` (2.0.2.0): ARROW is masked on the step (8:0x4c's Pols Voices, crossed without a
+# kill).  An exit `cave` behind a tree burned from above (0x47: CANDLE S from the tiles of its column
 # over it) and one behind a rock wall over a level's stairs (0:0x05, `bomb_secret`) are targets as 0x6d's and 0x2c's.
 # A game.yaml room with `requires_pieces: 8` (9:0x66) is `missed` to a Link with fewer Triforce pieces; an exit with
 # `never_opens: true` (9:0x41 S, 9:0x31 S) is never planned through.
@@ -81,9 +82,12 @@
 # as outside (round 26; a `free` family's BOMB at the wall the route leaves through stays), but for the 10th
 # damage-free kill, which arms a forced bomb drop (the owner, Nov 11; docs/decisions.md).  A fight the bombs are kept for
 # sets its own step's reserve (0: Manhandla, Digdogger, the Olive Garden, 3:0x5b's last pass, whose own four bombs
-# pay for what follows).  Bombs a room grants (game.yaml `requires_bombs`, `zelda::cheats`) only open its wall.
+# pay for what follows).  A bomb a room needs to progress (game.yaml `requires_bombs`, `zelda::cheats`) is offered
+# on demand with an empty bag, at its wall only (or, in a `bomb_weapon` room, as the boss's weapon).
 # `rupee_reserve: N` (round 26): the same for rupees, kept for the route's arrows: ARROW is masked while Link holds
-# N or fewer (families have arrows off unless their `items:` turns them on).
+# N or fewer (families have arrows off unless their `items:` turns them on).  In a game.yaml `arrow_weapon` room while
+# its boss lives ARROW is offered on demand at 0 rupees and its rupee granted when it is chosen (`zelda::cheats`;
+# 2.0.2.0: Gohma's and Ganon's steps keep no rupee, reserve 0, the owner's "at 0 rupees").
 # `grant: {bombs: N}` (round 32; items `bombs`, `keys`, `rupees`): the first time a run reaches this step Link's count
 # of the item (without a room's grant) is topped up to N; the units added are granted by the route, outstanding until
 # used whichever room that is (cheated and counted there; leaving a room never takes them back) and bound to no wall;
@@ -387,11 +391,12 @@ d2first:
 # shutter (its E key door is `keep_out`), 0x4e crossed to its N key door (its rupees skipped; its W key door
 # `keep_out`), 0x3e fought for the E shutter, the one-way 0x3f: fought for its four bombs at 4 bombs or fewer (the
 # owner's rule for 7:0x1b), else crossed to the stairs, the tunnel 0x2f by its left ladder (the right one leads back),
-# 0x4c: out of the block ring straight to the N bomb wall (requires_bombs; ARROW for pols-voice: one arrow along row
-# $9D keeps the Pols Voices off; phase IX, the owner: its corner key is left, `treasure: skip`), Gleeok with four
-# heads 0x3c (the heart container: 14), the triforce 0x2c.  Bomb reserve 1 to 0x6e's wall, 2 from 0x5e (0x4c's wall
-# and 0:0x05's rock wall on the way to Dungeon 9), 1 after 0x4c's.  Rupee reserve 8 from 8:0x4c: its arrows are paid
-# from what Link holds above 8, and 8 shots stay for Ganon's silver arrow.
+# 0x4c: out of the block ring straight to the N bomb wall (requires_bombs; 2.0.2.0, the owner, Nov 28: "place a bomb
+# north, move around the blocks, sword through the 2-3 that are in your way, leave north. No damage is needed.
+# Arrows aren't needed in that room": `arrows: false`, no rupee reserve, nothing topped up; phase IX, the owner: its
+# corner key is left, `treasure: skip`), Gleeok with four heads 0x3c (the heart container: 14), the triforce 0x2c.
+# Bomb reserve 1 to 0x6e's wall, 2 from 0x5e (0x4c's wall and 0:0x05's rock wall on the way to Dungeon 9), 1 after
+# 0x4c's.
 - include: to-level-8
 - include: dungeon-8
 # Round 29 (docs/routes/d9.md "as built", d9-walks.md, d9-fights-walks.md; scouted as the route d9, merged into
@@ -418,8 +423,8 @@ d2first:
 # `arrow-20n`) 0x55, 0x07, 0x20 from N and 0x03 are left by the block clip with their monsters alive, 0x20's first
 # visit crosses to its wall without the fight, and the return visits find 0x07 and 0x20 full.  Bomb reserve: the
 # walls ahead before the next bombs (5 from 0x6d, one fewer after each; 4 again from 0x06 with 0x16's four, down to 0
-# after 0x04's): on a run with no drops the first five walls are cheated and counted.  Rupee reserve 1 through level 9
-# (Ganon's arrow), 0 in his room.
+# after 0x04's): on a run with no drops the first five walls are cheated and counted.  Rupee reserve 0 through level 9
+# (2.0.2.0: Ganon's arrow comes on demand at 0 rupees, as Gohma's).
 - include: to-level-9
 - include: dungeon-9
 # 0x56's key is left (d3first takes it, round 39: Moldorm's key is not taken on that route).
@@ -623,24 +628,26 @@ d3first:
   # 9:0x61 (round 44, the owner, Nov 25: "Yes you clip through there. Why would you fight? Do you even need the key in
   # the room? [...] Normally you clip through the block, attack to invuln through patra's bees if in the way, on the
   # way out, sword clip twice through him if needed"): with clips Link clips through the push block to the tunnel
-  # stairs with the Patra alive, its key left on the floor (the room's item lies there from the start, trigger 0; no
-  # key door follows it: scripts/experiments/r40_route.py ledger), and comes back out N past the living Patra; without
-  # clips the Patra is fought for the block and stays dead for the way back (`banked_kills: 15`).
+  # stairs with the Patra alive, and comes back out N past the living Patra; without clips the Patra is fought for the
+  # block and stays dead for the way back (`banked_kills: 15`). Its key (the room's item, on the floor from the start,
+  # trigger 0) is skipped on both ways and both passes: no key door follows it (scripts/experiments/r40_route.py
+  # ledger; the owner, Nov 28: "link goes after the key, but it's not needed. In the next retrain make sure that key
+  # is skipped").
   - stretch: patra-61
     parts: {level: 9, room: '0x61', entry: E}
     rejoins: {level: 9, room: '0x75', in_cave: true, entry: S}
     clips:
     - {level: 9, room: '0x61', specialist: patra, entry: E, exit: cave, treasure: skip, clear: false}
     plain:
-    - {level: 9, room: '0x61', specialist: patra, entry: E, exit: cave, clear: true}
+    - {level: 9, room: '0x61', specialist: patra, entry: E, exit: cave, treasure: skip, clear: true}
   - include: dungeon-9-tunnel
   - stretch: patra-61n
     parts: {level: 9, room: '0x61', entry: cave}
     rejoins: {level: 9, room: '0x51', entry: S}
     clips:
-    - {level: 9, room: '0x61', specialist: patra, entry: cave, exit: N, clear: false}
+    - {level: 9, room: '0x61', specialist: patra, entry: cave, exit: N, treasure: skip, clear: false}
     plain:
-    - {level: 9, room: '0x61', specialist: patra, entry: cave, exit: N, banked_kills: 15, clear: true}
+    - {level: 9, room: '0x61', specialist: patra, entry: cave, exit: N, treasure: skip, banked_kills: 15, clear: true}
   - include: dungeon-9-to-ganon
 # The owner's bomb rules (round 37, Nov 22; docs/routes/d3first.md "Bombs"), by route.  A route not named here plays
 # none (every room by the family's `items: {bombs:}` mode and its step's `bombs:`).  `d2first` is in scope for them
@@ -649,29 +656,29 @@ d3first:
 # `wall_only: [{level, room}, ...]`: the rooms where the owner forbids bombs but to progress ("no bomb usage except
 # to progress, not to fight"): BOMB is no weapon there, a fight or not, whatever the family's mode or the step's
 # (capped at `required`); the bomb that opens the wall the step leaves through and the 10th damage-free kill's (its
-# bomb kill arms a forced drop of four: always allowed, the owner) are the only ones.  3:0x5b: crossed S to N with
-# no bomb at all (its first pass leaves by no wall); on its last pass (W to E) its Darknuts are fought by the sword
-# for the room's bombs, then its E wall is bombed (the step's `bomb_reserve: 0`, d2first's, bites no more there:
-# `required` keeps no reserve).
+# bomb kill arms a forced drop of four: always allowed, the owner) are the only ones.  None on d3first since 2.0.2.0
+# (3:0x5b, the one it named, has its own budget: `bomb_budgets` below).
 # `treasure_below: N`: the floor under which the route fights for a room's bombs (the owner's blanket rule: "he
 # should fight the darknuts if he has 7 or less bombs [...] This is a blanket rule not for this room"): every step
 # whose room's game.yaml treasure is bombs and that takes it (no `treasure:`, or `{if_bombs_below: M}`, whose M gives
 # way) fights for it when Link comes in holding fewer than N (then while he holds fewer), and crosses with N or more
 # (a bomb spent in the room turns no crossing into a fight).  `skip`, `refuse` and `clear` stay the step's.  On
-# d3first, 8 (the bag): 3:0x4a, 3:0x5b's last pass, 2:0x1e, 5:0x65 eastbound, 7:0x1b, 8:0x3f, 9:0x16 northbound.
+# d3first, 8 (the bag): 3:0x4a, 2:0x1e, 5:0x65 eastbound, 7:0x1b, 8:0x3f, 9:0x16 northbound.
 # `treasure_below_rooms: [{level, room, below: N}, ...]`: a room's own floor instead (the override for a room where
-# the fight costs too much; 7:0x1b's crossing would be `{level: 7, room: '0x1b', below: 2}`).
+# the fight costs too much; 7:0x1b's crossing would be `{level: 7, room: '0x1b', below: 2}`).  3:0x5b's last pass, 7
+# (2.0.2.0, the owner, Nov 28: "only fight the room if at 6 or fewer bombs on entry, 5 or fewer after dropping the
+# bomb for the doorway"; with `wall_first_rooms` the doorway's bomb is counted back in: 6 after it is 7, a crossing).
 # `treasure_wall_only: true` (round 40; the owner, Nov 26: "we should NOT be using bombs in rooms we fight for bombs,
 # other than 10th streak to get more bombs or to open wall-doors"): every step that takes its room's game.yaml bombs
 # (the floor's steps above: no `treasure:`, or `{if_bombs_below: M}`) plays as a `wall_only` room, a fight for them or
 # a crossing with a full bag alike: BOMB only at the wall the step leaves through and on the 10th damage-free kill
 # (its bomb kill arms a forced drop of four).  One rule over the route rather than a room list or a `bombs:` per
 # step: it follows the steps that take a room's bombs as the route changes, and a step that leaves them (`skip`,
-# `refuse`, `clear`: 3:0x5b's first pass, 9:0x16 southbound) is untouched.  On d3first: 3:0x4a, 5:0x65 eastbound
-# and 9:0x16 northbound (stalfos-keese-gel, gibdo and patra are `required` families: unchanged), 3:0x5b's last pass
-# (already `wall_only`: its E wall), 2:0x1e (goriya, `free`, but under the reserve of 8 set on 0:0x37's step: no
-# weapon bomb before either), 7:0x1b (goriya; its step's `bombs: tenth`, the same, gone) and 8:0x3f (darknut,
-# `free` above its reserve of 2), the one step whose play it changes.
+# `refuse`, `clear`: 3:0x5b's first pass, 9:0x16 southbound) is untouched; a room with its own `bomb_budgets` entry
+# plays its budget instead.  On d3first: 3:0x4a, 5:0x65 eastbound and 9:0x16 northbound (stalfos-keese-gel, gibdo
+# and patra are `required` families: unchanged), 2:0x1e (goriya, `free`, but under the reserve of 8 set on 0:0x37's
+# step: no weapon bomb before either), 7:0x1b (goriya; its step's `bombs: tenth`, the same, gone) and 8:0x3f
+# (darknut, `free` above its reserve of 2), the one step whose play it changes.
 # `fights_only: true`: in a dungeon BOMB is a weapon only while the objective fights the room (the owner: "In
 # dungeons, link should only use bombs in rooms it somehow needs to clear"): a shutter the monsters hold on the step's
 # exit, a treasure or a block that waits on the kills and the step takes, a boss.  Where the route only crosses
@@ -689,18 +696,33 @@ d3first:
 # only, on purpose: on the overworld the carriers (group 2's Blue Octoroks, Blue Moblins, Blue Lynels) would steer
 # Link into fights the route never asks for, and before Dungeon 3 every such kill moves the drop cycle off the 0
 # that 3:0x5b's first Darknut needs (the owner: no kill before 0x5b).
-# `wall_grant: objective` (default `room`): a room's cheated wall bomb is given only while the objective's target is
-# the bomb wall or rock wall the route leaves through (not a fight, a treasure, a drop, another exit), and taken back
-# if the objective turns away before it is laid; the `bomb_weapon` rooms (2:0x0e, 3:0x4d) keep theirs for the fight.
 # Every "is the bag full" test of the rules (the floor, the carriers, the drops wanted) counts Link's own bombs, never
-# a cheated one in the bag.
+# a cheated one in the bag.  (2.0.2.0, the owner, Nov 28: "I want to stop editing memory to 'prime' bombs": no wall
+# gets its bomb written in up front any more; BOMB is offered on demand with an empty bag where a bomb is required to
+# progress, `zelda::cheats`, so round 40's `wall_grant: objective` switch went with the priming.)
 # `wall_first_rooms: [{level, room}, ...]` (the owner's ordering, decisions 2026-11-24 "Dungeon 3's bombs": "Leave
 # that room with 7 isn't a hard rule. 6 is fine. 7 is if we didn't drop to 4, and had a bomb to use on the wall THEN
 # pick up the treasure bomb drop"): on a step leaving the room through its own bomb wall, the wall is bombed before the
 # room's four bombs are a target whenever taking them first would overflow the bag (Link's own bombs + 4 > 8: 5 or
-# more, a full bag too); the floor is judged on his own bombs as they are, so after the wall's bomb the four are fought
-# for and taken.  Otherwise the order as before.  3:0x5b's last pass (W -> E): in with 5 to 8, the wall, the fight,
-# the bombs, out with 8; in with 4, the fight, the bombs, the wall, out with 7.
+# more, a full bag too); the floor is judged on his own bombs as they are, the wall's bomb counted back in once it is
+# laid.  Otherwise the order as before.  3:0x5b's last pass (W -> E) under its floor of 7: in with 5 or 6, the wall,
+# the fight, the bombs, out with 8; in with 4 or fewer, the fight, the bombs, the wall, out with 7; in with 7 or 8,
+# the wall and out (6 or 7).
+# `bomb_budgets: [{level, room, cap: N, floor: M}, ...]` (2.0.2.0; the owner, Nov 28: "We have a bomb minimum, which
+# is fine, but I also want to add a 'use at most x bombs'"): the owner's own bomb budget for a room.  BOMB is a weapon
+# there (a `tenth` or `required` family's mode is `free` in the room, a `never` family's stays `never`; a step's own
+# `bombs:` wins over the budget's `free`, and no budget room's step has one) for at most N bombs a visit (counted
+# afresh on every visit), never while Link holds M or fewer of his own (M replaces the route's `bomb_reserve` in the
+# room, the later steps keep theirs); `wall_only` and `treasure_wall_only` give way to it, `fights_only` does not
+# (no weapon bomb where the objective only crosses).  The bomb that opens the wall the step leaves through and the
+# 10th damage-free kill's are neither counted nor held back by the cap (the wall's is progress, the 10th kill's pays
+# itself back with a forced drop of four); once N are spent BOMB is kept to those two (a replay's mask names it
+# `bomb-cap`).  A list in the route's rules, not a key on the steps: the rooms' steps live in blocks d2first shares.
+# On d3first: First Factor (3:0x5b) cap 2, floor 2 ("keep a 2 bomb minimum in First Factor, but also allow no more
+# bombs used than 2"); the
+# Breakfast Room (4:0x32) cap 2, floor 5 ("allow up to 2 bombs to be used in the breakfast room, not dropping below 5
+# bombs"); both Aquamentus rooms cap 1, floor 3 (1:0x35: "only use a bomb if we are at...4 or more [...] we do need
+# to save more bombs for the run"; 7:0x2a).
 # `tenth_off: [{level, room}, ...]` (the owner, Nov 28: "the 10th streak is unimpeachable [...] However we need a way
 # to disable the '10th bomb slot' in rooms where no human would choose to do it [...] only PERFECT play will kill a
 # wizzrobe several rooms later to get the bombs, so we simply shouldn't bomb for the 10th in that room"): the one
@@ -710,18 +732,22 @@ d3first:
 bomb_rules:
   d3first:
     fights_only: true
-    wall_only: [{level: 3, room: '0x5b'}]
     treasure_below: 8
+    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}]
     treasure_wall_only: true
     carrier_targets: true
-    wall_grant: objective
+    bomb_budgets:
+    - {level: 3, room: '0x5b', cap: 2, floor: 2}
+    - {level: 4, room: '0x32', cap: 2, floor: 5}
+    - {level: 1, room: '0x35', cap: 1, floor: 3}
+    - {level: 7, room: '0x2a', cap: 1, floor: 3}
     wall_first_rooms: [{level: 3, room: '0x5b'}]
     tenth_off: [{level: 9, room: '0x62'}]
     # 7:0x1b both ways (round 37, d7 from 7_79s_0, 1000 runs, seeds 0-999; runs bring 0.21 bombs, so nearly every
     # visit is a fight either way): the blanket floor (as landed) 12.6% to the triforce, 701 of 733 entering 0x1b
-    # lost per 1000, hearts 3.59 in, 1.30 out, 4.16 bombs out of it; with the line below 12.7%, 685, 3.59 / 1.29, 3.99;
-    # walls cheated later a run 7:0x1a 0.754 both, 6:0x28 0.024 / 0.027.  Uncomment to cross it with 2 or more:
-    # treasure_below_rooms: [{level: 7, room: '0x1b', below: 2}]
+    # lost per 1000, hearts 3.59 in, 1.30 out, 4.16 bombs out of it; with a floor of 2 there (`{level: 7, room:
+    # '0x1b', below: 2}` in `treasure_below_rooms`) 12.7%, 685, 3.59 / 1.29, 3.99; walls cheated later a run 7:0x1a
+    # 0.754 both, 6:0x28 0.024 / 0.027.
 # Round 40 (the fresh generation, 2.0.1.0; decisions 2026-11-23 "The fresh generation's design calls";
 # docs/routes/d3first.md "The engine's macros"): what the engine plays instead of the network, by route name.  A macro
 # is a fixed button sequence offered as one choice among the family's actions, masked by Link's position only, never
@@ -965,7 +991,7 @@ blocks:
   - {level: 6, room: '0x1d', specialist: like-like, entry: cave, exit: S, clear: false}
   - {level: 6, room: '0x2d', specialist: vire, entry: N, exit: W, bombs: tenth, clear: true}
   - {level: 6, room: '0x2c', specialist: wizzrobe, entry: E, exit: N, clear: false}
-  - {level: 6, room: '0x1c', specialist: boss-gohma, entry: S, exit: N, rupee_reserve: 1, clear: true}
+  - {level: 6, room: '0x1c', specialist: boss-gohma, entry: S, exit: N, rupee_reserve: 0, clear: true}
   - {level: 6, room: '0x0c', specialist: stalfos-keese-gel, entry: S, exit: triforce, clear: true}
   # From Level 6's entrance by the whirlwind (two plays facing down) to Level 2's entrance, then to Level 8's.
   to-level-8:
@@ -983,7 +1009,7 @@ blocks:
   - {level: 8, room: '0x3e', specialist: darknut, entry: S, exit: E, clear: true}
   - {level: 8, room: '0x3f', specialist: darknut, entry: W, exit: cave, treasure: {if_bombs_below: 5}, clear: true}
   - {level: 8, room: '0x2f', in_cave: true, specialist: equipment-room, entry: S, exit: W, clear: false}
-  - {level: 8, room: '0x4c', specialist: pols-voice, entry: cave, exit: N, treasure: skip, rupee_reserve: 8, clear: false}
+  - {level: 8, room: '0x4c', specialist: pols-voice, entry: cave, exit: N, treasure: skip, arrows: false, clear: false}
   - {level: 8, room: '0x3c', specialist: boss-gleeok, entry: S, exit: N, bomb_reserve: 1, clear: true}
   - {level: 8, room: '0x2c', specialist: stalfos-keese-gel, entry: S, exit: triforce, clear: true}
   # From Level 8's entrance by the whirlwind (one play facing down) to Level 1's entrance, 0x47's heart, Level 9's.
@@ -1004,7 +1030,7 @@ blocks:
   - {level: 0, room: '0x06', specialist: ow-lynel, entry: E, exit: W, clear: false}
   - {level: 0, room: '0x05', specialist: ow-lynel, entry: E, exit: cave, bombs: required, clear: false}
   dungeon-9:
-  - {level: 9, room: '0x76', specialist: stalfos-keese-gel, entry: S, exit: N, bomb_reserve: 4, rupee_reserve: 1, clear: true}
+  - {level: 9, room: '0x76', specialist: stalfos-keese-gel, entry: S, exit: N, bomb_reserve: 4, rupee_reserve: 0, clear: true}
   - {level: 9, room: '0x66', specialist: stalfos-keese-gel, entry: S, exit: N, clear: true}
   # 0x56 is each route's own (round 39): d2first crosses it, d3first fights it for its key.
   dungeon-9-from-55:

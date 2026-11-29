@@ -12557,7 +12557,12 @@
   "health": 0.5,
   "ending": "exit-correct",
   "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json",
+  "keys": {
+   "was": 1,
+   "now": 0,
+   "by": "scripts/experiments/r40_route.py patch (round 40: 3:0x6b's key left, the Moldorm's taken, no kill before 3:0x5b; 2.0.2.0: 9:0x61's key left)"
+  }
  },
  {
   "file": "0_6dn_v2_0.state",
@@ -12603,7 +12608,12 @@
   "health": 0.5,
   "ending": "exit-correct",
   "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json",
+  "keys": {
+   "was": 1,
+   "now": 0,
+   "by": "scripts/experiments/r40_route.py patch (round 40: 3:0x6b's key left, the Moldorm's taken, no kill before 3:0x5b; 2.0.2.0: 9:0x61's key left)"
+  }
  },
  {
   "file": "8_7es_0.state",
@@ -12649,7 +12659,12 @@
   "health": 0.5,
   "ending": "exit-correct",
   "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json",
+  "keys": {
+   "was": 1,
+   "now": 0,
+   "by": "scripts/experiments/r40_route.py patch (round 40: 3:0x6b's key left, the Moldorm's taken, no kill before 3:0x5b; 2.0.2.0: 9:0x61's key left)"
+  }
  },
  {
   "file": "8_6es_0.state",
@@ -12695,7 +12710,12 @@
   "health": 0.5,
   "ending": "exit-correct",
   "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json",
+  "keys": {
+   "was": 1,
+   "now": 0,
+   "by": "scripts/experiments/r40_route.py patch (round 40: 3:0x6b's key left, the Moldorm's taken, no kill before 3:0x5b; 2.0.2.0: 9:0x61's key left)"
+  }
  },
  {
   "file": "8_5es_0.state",
@@ -12741,7 +12761,12 @@
   "health": 1.0,
   "ending": "exit-correct",
   "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json",
+  "keys": {
+   "was": 1,
+   "now": 0,
+   "by": "scripts/experiments/r40_route.py patch (round 40: 3:0x6b's key left, the Moldorm's taken, no kill before 3:0x5b; 2.0.2.0: 9:0x61's key left)"
+  }
  },
  {
   "file": "8_4es_0.state",
@@ -12787,7 +12812,12 @@
   "health": 1.0,
   "ending": "exit-correct",
   "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json",
+  "keys": {
+   "was": 1,
+   "now": 0,
+   "by": "scripts/experiments/r40_route.py patch (round 40: 3:0x6b's key left, the Moldorm's taken, no kill before 3:0x5b; 2.0.2.0: 9:0x61's key left)"
+  }
  },
  {
   "file": "8_3es_0.state",
@@ -12833,7 +12863,12 @@
   "health": 0.5,
   "ending": "exit-correct",
   "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json",
+  "keys": {
+   "was": 1,
+   "now": 0,
+   "by": "scripts/experiments/r40_route.py patch (round 40: 3:0x6b's key left, the Moldorm's taken, no kill before 3:0x5b; 2.0.2.0: 9:0x61's key left)"
+  }
  },
  {
   "file": "8_3fw_0.state",
@@ -12879,7 +12914,12 @@
   "health": 0.5,
   "ending": "exit-correct",
   "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json",
+  "keys": {
+   "was": 1,
+   "now": 0,
+   "by": "scripts/experiments/r40_route.py patch (round 40: 3:0x6b's key left, the Moldorm's taken, no kill before 3:0x5b; 2.0.2.0: 9:0x61's key left)"
+  }
  },
  {
   "file": "8_2fcave_0.state",
@@ -12925,7 +12965,12 @@
   "health": 0.5,
   "ending": "exit-correct",
   "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json",
+  "keys": {
+   "was": 1,
+   "now": 0,
+   "by": "scripts/experiments/r40_route.py patch (round 40: 3:0x6b's key left, the Moldorm's taken, no kill before 3:0x5b; 2.0.2.0: 9:0x61's key left)"
+  }
  },
  {
   "file": "8_4cc_0.state",
@@ -12971,7 +13016,12 @@
   "health": 0.5,
   "ending": "exit-correct",
   "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/r44/seg229 --start-step 268 --source target/r44/seg229/carry/d3first_9_61e_0.state --attempts 4 --iterations 6000 --patience 300 --last-step 290 --script 268=scripts/experiments/r44_clip61.json",
+  "keys": {
+   "was": 1,
+   "now": 0,
+   "by": "scripts/experiments/r40_route.py patch (round 40: 3:0x6b's key left, the Moldorm's taken, no kill before 3:0x5b; 2.0.2.0: 9:0x61's key left)"
+  }
  },
  {
   "file": "8_3cs_0.state",
@@ -13017,7 +13067,12 @@
   "played_by": "scripts/experiments/r29_demos.py ganon (seed 1000)",
   "command": "python scripts/experiments/r29_demos.py ganon --route d3first --chains 0 --runs 20 --hearts own --harvest target/r44/ganon",
   "walk": "ganon-r29-s290",
-  "how": "r29 ganon rule"
+  "how": "r29 ganon rule",
+  "keys": {
+   "was": 1,
+   "now": 0,
+   "by": "scripts/experiments/r40_route.py patch (round 40: 3:0x6b's key left, the Moldorm's taken, no kill before 3:0x5b; 2.0.2.0: 9:0x61's key left)"
+  }
  },
  {
   "file": "8_2cs_0.state",
