@@ -726,6 +726,14 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   `9_52c`, `9_42s`, `9_32s`) set to keys 0 and rehashed in `d3first_walk.json`; the ledger ends at 0 keys, never
   below 0, identical to the list; `entry_states audit` 1318 states, 0 problems. `check` also lists 18 older states
   one key below the ledger (4_60cave; Dungeon 5 steps 136-144; Dungeon 7 steps 171-177), left for the lead.
+  **Re-walked (Walk58, Nov 29):** every `d3first` state but `9_32s` walked again on 2.0.2.0 (`entry_states walk` from
+  power on to 0_37c_v2, then the six segments from the walk's own dungeon exits). `r40_route.py check` (now also
+  containers, items and each key room's taken flag) agrees on keys at all 284: the 29 key-short states fixed (D4's 7:
+  the walk had opened 4x31's N key door crossing W→E, now refused by `step_accept`; Dungeons 2, 5 and 7: the segment
+  starts set the Moldorm's key), 9x61's key and flag left through Dungeon 9. Open: the D4 map (the walk no longer
+  picks up 4x21's map; maps are no objective; steps 47-79 hold $668 4/5, the D2 start sets it); `9_32s` is still
+  round 44's patched file: the walk does not end Ganon (14 attempts) and `r29_demos.py ganon`'s rule is masked under
+  action schema 4 (off the grid at decision 27 only MOVE W 16, SWORD W and BOOMERANG are offered, its WAIT is not).
 - **The 10th-kill bomb stays; one room is exempt** (Inspect817 found it, the owner decided, Nov 28): "Generally
   speaking the 10th streak is unimpeachable [...] However we need a way to disable the '10th bomb slot' in rooms where
   no human would choose to do it. [...] only PERFECT play will kill a wizzrobe several rooms later to get the bombs, so

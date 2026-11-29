@@ -3551,7 +3551,7 @@ and no refill: the explorer (`Explorer(exact_starts=True)`, a reset that loads t
 objective-correct exit with the kills routes.yaml `clear:` names and no more (`explore::KillSpec`: `false` no kill,
 `true` every monster dead on the last frame in the room, `N` exactly N) and the route's keys (`step_accept`, as
 `build`'s crossings: the room's key taken where the step takes it, no key spent but on the direct door out; 2.0.2.0's
-walk: a way opening 4:0x31's N key door on the W->E crossing had left 9 Dungeon 4 states a key below the ledger),
+walk: a way opening 4:0x31's N key door on the W->E crossing had left 7 Dungeon 4 states a key below the ledger),
 keeping an unhurt path when an attempt finds one; a fight it cannot end is ended by `sparkle_fight` (the game's death
 of each monster, ObjMetastate `$10`, plus
 the two counters asm:Damage_KillMonster steps for a sword kill; a Zol or Vire the sword splits is first split the

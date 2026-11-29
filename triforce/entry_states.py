@@ -700,7 +700,7 @@ def walk_crossing(step: RouteStep, target: RouteStep, source: str, route: str, r
     way to the step's objective-correct exit that kills what the step's ``clear:`` says and no more (``KillSpec``);
     the replay of that way from the same machine gives the next door's pre-entry frame, kept only when it holds the
     route's keys (``step_accept``, as ``build``'s crossings: the room's key taken where the step takes it, no key spent
-    but on the direct door out; walk58: 4:0x31's N key door opened on the W->E crossing put 9 Dungeon 4 states a key
+    but on the direct door out; walk58: 4:0x31's N key door opened on the W->E crossing put 7 Dungeon 4 states a key
     below the ledger; a refused way counts as ``refused`` in the failures).  A fight to the end or a
     partial fight the explorer cannot end is ended by ``sparkle_fight`` first (``how: sparkle``) and crossed from
     there; a room still not passed is played by the explorer once more with Link's hearts filled (``filled_source``,

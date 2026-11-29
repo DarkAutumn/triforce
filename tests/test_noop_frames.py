@@ -105,7 +105,7 @@ def shoved(state, seed):
 @pytest.mark.parametrize(('state', 'seed', 'pixels'), [
     ('d3first_6_38s_0', 2, 32),          # a Like-Like's touch, the whole shove
     ('d3first_7_18s_0', 0, 7),           # cut short by the wall
-    ('d3first_1_33s_0', 0, 3),
+    ('d3first_1_33s_0', 0, 8),           # walk58's state: 3 pixels on round 44's
 ])
 def test_a_shove_offers_one_move_its_way_that_lands_where_it_ends(state, seed, pixels):
     """While the shove runs the game reads no direction (asm:Link_HandleInput): the mask offers the attacks and one
