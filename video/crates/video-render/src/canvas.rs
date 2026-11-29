@@ -58,6 +58,10 @@ pub trait Live: Send + Sync + std::fmt::Debug {
     fn in_order(&self) -> bool {
         true
     }
+    /// Whether every picture it draws is opaque over its whole area (it hides what is under it).
+    fn opaque(&self) -> bool {
+        false
+    }
 }
 
 /// One frame of a [`Live`] render.

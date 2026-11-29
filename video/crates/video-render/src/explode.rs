@@ -252,6 +252,11 @@ impl Live for RoomLoop {
     fn in_order(&self) -> bool {
         false
     }
+
+    /// A play area is the game's picture: every pixel drawn.
+    fn opaque(&self) -> bool {
+        true
+    }
 }
 
 /// Explosions alive in this process, by replay SHA-1 and whether scrolls are kept: one scene's two maps, or a scene

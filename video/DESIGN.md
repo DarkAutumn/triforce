@@ -210,9 +210,10 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   2.0.1.2's run: 206 rooms, 97,783 frames, 4.2 GB of play areas as colour indices), kept as
   `video/assets/explode/<replay SHA-1>/<key>.bin` and `.json` and read back in about a second (`EXPLODE_VERSION`
   bumped when what it keeps changes); one in memory a process, shared by a scene's maps and its rebuilds. Each room
-  is a live render the camera skips when it is off screen; frames render side by side (about 20 ms a 1920 x 1080
-  frame; the introduction builds in about 45 s). The world is the overworld over the dungeons, so a dungeons canvas
-  takes it at `y: -1584`.
+  is a live render the camera skips when it is off screen, and an opaque one: what it covers whole is not drawn (the
+  monsters walking under a room being played); frames render side by side (about 20 ms a 1920 x 1080 frame; the
+  introduction builds in about 45 s). The world is the overworld over the dungeons, so a dungeons canvas takes it at
+  `y: -1584`.
 - **Music**: `music: {song: overworld, volume: 0.4, loop: true}` under the whole scene: one of the game's songs
   (`overworld`, `dungeon`, `level-9`, `title`, `ending`, `ganon`, `zelda`, `end-of-level`, `item`), captured once
   by the game's own sound driver alone (`zcore::tracks::capture`: the driver from zeroed RAM on its own 6502, no
@@ -455,3 +456,10 @@ Building and testing (directly, not through the job queue, until the owner says 
   and over the dungeons, without scrolls. A live render can now say where its picture is without drawing it
   (`Live::place`) and whether its frames must be asked for in order (`Live::in_order`); a stage of live renders that
   need not be is rendered side by side.
+- **Nov 29, what is hidden is not drawn** (the owner: "some things will be covered by other renders or canvases and
+  hopefully you can skip animating that too"): a stage's layer knows whether it is opaque (every picture it draws
+  opaque, no transparency on it: a room picture, a live render that says so); a shot draws a layer only where no
+  opaque layer above it covers all of what it covers there (`stage::drawn`; an opaque layer hides the output pixels
+  it covers whole, two pixels in from its edges for the zoomed-out halvings). Shots are the same pixel for pixel
+  with and without it, at any zoom and from the last shot (a test). The introduction's monsters dimmed by half with
+  the map under them.

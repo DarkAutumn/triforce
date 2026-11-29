@@ -19,6 +19,10 @@ pub fn default_threads() -> usize {
     std::thread::available_parallelism().map_or(4, |n| n.get()).min(16)
 }
 
+/// Output pixels [`Camera::inside`] keeps from a picture's edges: a zoomed-out level's edge pixel can average in the
+/// transparent padding of an odd-sized level, and that pixel spans less than two output pixels.
+const INSIDE_MARGIN: f64 = 2.0;
+
 /// sRGB byte to linear light.
 static TO_LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
     std::array::from_fn(|i| {
@@ -68,6 +72,11 @@ impl Pyramid {
 
     pub fn width(&self) -> u32 {
         self.base.width
+    }
+
+    /// Whether every pixel of the picture is opaque.
+    pub fn opaque(&self) -> bool {
+        self.base.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255)
     }
 
     pub fn height(&self) -> u32 {
@@ -229,6 +238,11 @@ pub struct Rect {
 }
 
 impl Rect {
+    /// Whether every pixel of `other` is in this rectangle.
+    pub fn contains(self, other: Rect) -> bool {
+        self.x0 <= other.x0 && self.y0 <= other.y0 && other.x1 <= self.x1 && other.y1 <= self.y1
+    }
+
     pub fn intersect(self, other: Rect) -> Option<Rect> {
         let r = Rect {
             x0: self.x0.max(other.x0),
@@ -286,6 +300,22 @@ impl Camera {
         let span = |c: f64, size: u32, limit: u32| -> (u32, u32) {
             let first = (-c * zoom).floor().max(0.0);
             let end = ((f64::from(size) - c) * zoom).ceil().min(f64::from(limit));
+            if end <= first { (0, 0) } else { (first as u32, end as u32) }
+        };
+        let (x0, x1) = span(cx, size.0, self.width);
+        let (y0, y1) = span(cy, size.1, self.height);
+        (x0 < x1 && y0 < y1).then_some(Rect { x0, y0, x1, y1 })
+    }
+
+    /// The output pixels a picture of `size` placed at `place` covers whole (every one inside the picture, a margin
+    /// of [`INSIDE_MARGIN`] output pixels kept from its edges for the zoomed-out levels' padded edges), if any: an
+    /// opaque picture is opaque there.
+    pub fn inside(&self, size: (u32, u32), place: Place) -> Option<Rect> {
+        let zoom = self.zoom * place.scale;
+        let (cx, cy) = ((self.x - place.x) / place.scale, (self.y - place.y) / place.scale);
+        let span = |c: f64, size: u32, limit: u32| -> (u32, u32) {
+            let first = ((-c * zoom).ceil() + INSIDE_MARGIN).max(0.0);
+            let end = (((f64::from(size) - c) * zoom).floor() - INSIDE_MARGIN).min(f64::from(limit));
             if end <= first { (0, 0) } else { (first as u32, end as u32) }
         };
         let (x0, x1) = span(cx, size.0, self.width);

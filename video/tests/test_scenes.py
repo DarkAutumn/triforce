@@ -46,12 +46,12 @@ def test_the_introduction_reads_as_written():
     assert list(spec.canvases) == ["overworld-alive", "dungeons-alive"]
     overworld, dungeons = spec.canvases.values()
     assert [(i.canvas, i.dim, i.animation_speed) for i in overworld[:2]] == [
-        ("overworld", 0.5, 1.0), ("overworld-enemies", 0.0, 0.5)]
+        ("overworld", 0.5, 1.0), ("overworld-enemies", 0.5, 0.5)]
     run = overworld[2]
     assert (run.replay, run.mode, run.menus, run.scrolls, run.start, run.z) == (
         "replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay", "explode", False, False,
         "first-drawn", 2)
-    assert [i.animation_speed for i in dungeons[:2]] == [1.0, 0.5]
+    assert [(i.dim, i.animation_speed) for i in dungeons[:2]] == [(0.0, 1.0), (0.5, 0.5)]
     assert (dungeons[2].replay, dungeons[2].mode, dungeons[2].y) == (run.replay, "explode", -1584)
     assert spec.music == scenes.Music("overworld", 0.4, True)
     assert [c.size for c in spec.cameras.values()] == [(1920, 1080), (1920, 1080)]

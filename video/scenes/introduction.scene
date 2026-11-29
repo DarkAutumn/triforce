@@ -12,6 +12,7 @@ canvases:
     - canvas: overworld-enemies
       z: 1
       animation-speed: 0.5
+      dim: 0.5
     # The newest best whole run, exploded: every room it plays in at once, each looping its own frames, lined up
     # so that following Link plays the game. (overlay: one picture over the room the game is in; as-played: the
     # whole screen, menus and all, in a box at x, y.) scrolls: false leaves the room scrolls out.
@@ -24,6 +25,7 @@ canvases:
     - canvas: dungeons-enemies
       z: 1
       animation-speed: 0.5
+      dim: 0.5
     # The same run's dungeon rooms: the exploded world is the overworld above the dungeons, so it goes up by the
     # dungeons' place in it (9 rooms of 176).
     - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay

@@ -20,6 +20,9 @@ use std::sync::{Arc, Mutex};
 /// A live render's last two frames: each frame number with its picture's pyramid and offset (None: nothing drawn).
 type LiveCache = Vec<(u64, Option<(Arc<Pyramid>, i32, i32)>)>;
 
+/// Each layer's output pixels of one kind (covered, hidden), in drawing order.
+type Reach = Vec<Option<Rect>>;
+
 enum Picture {
     Still(Pyramid),
     /// An animation run at `speed` (the items it lies in, multiplied): at frame t it shows its frame
@@ -66,9 +69,22 @@ struct Layer {
     looks: Vec<Look>,
     /// The frames it is drawn in (the items it lies in, intersected); None: always.
     during: Option<(u64, u64)>,
+    /// Every picture it draws is opaque over its whole area, and no look makes it see-through: it hides what it
+    /// covers.
+    opaque: bool,
 }
 
 impl Layer {
+    fn new(picture: Picture, place: Place, looks: Vec<Look>, during: Option<(u64, u64)>) -> Layer {
+        let opaque = looks.iter().all(|l| l.transparency == 0.0)
+            && match &picture {
+                Picture::Still(p) => p.opaque(),
+                Picture::Frames { pyramids, .. } => pyramids.iter().all(Pyramid::opaque),
+                Picture::Live { live, .. } => live.opaque(),
+            };
+        Layer { picture, place, looks, during, opaque }
+    }
+
     fn shown(&self, t: u64) -> bool {
         self.during.is_none_or(|(from, until)| (from..until).contains(&t))
     }
@@ -126,6 +142,23 @@ impl Layer {
             }
             Picture::Live { live, .. } => {
                 live.place(t)?.and_then(|(x, y, w, h)| camera.covers((w, h), self.offset(x, y)))
+            }
+        })
+    }
+
+    /// The output pixels the layer hides at `t` (those it covers whole when it is opaque).
+    fn hides(&self, camera: &Camera, t: u64) -> anyhow::Result<Option<Rect>> {
+        if !self.opaque || !self.shown(t) {
+            return Ok(None);
+        }
+        Ok(match &self.picture {
+            Picture::Still(p) => camera.inside((p.width(), p.height()), self.place),
+            Picture::Frames { pyramids, .. } => {
+                let p = &pyramids[self.picture.index(t)];
+                camera.inside((p.width(), p.height()), self.place)
+            }
+            Picture::Live { live, .. } => {
+                live.place(t)?.and_then(|(x, y, w, h)| camera.inside((w, h), self.offset(x, y)))
             }
         })
     }
@@ -210,12 +243,7 @@ impl Stage {
     pub fn of_image(image: Image, rooms: Vec<RoomPlacement>) -> Stage {
         let (width, height) = (image.width, image.height);
         Stage {
-            layers: vec![Layer {
-                picture: Picture::Still(Pyramid::new(image)),
-                place: Place::ORIGIN,
-                looks: Vec::new(),
-                during: None,
-            }],
+            layers: vec![Layer::new(Picture::Still(Pyramid::new(image)), Place::ORIGIN, Vec::new(), None)],
             width,
             height,
             rooms,
@@ -235,10 +263,20 @@ impl Stage {
     pub fn shoot_with(&self, camera: &Camera, t: u64, threads: usize) -> anyhow::Result<Image> {
         let mut out = Image::new(camera.width, camera.height);
         let all = Rect { x0: 0, y0: 0, x1: camera.width, y1: camera.height };
-        for layer in &self.layers {
-            layer.shoot(camera, t, &mut out, all, threads)?;
+        let (covers, hides) = self.reach(camera, t)?;
+        for (layer, drawn) in self.layers.iter().zip(drawn(&covers, &hides, all)) {
+            if drawn {
+                layer.shoot(camera, t, &mut out, all, threads)?;
+            }
         }
         Ok(out)
+    }
+
+    /// Each layer's output pixels at `t`: those it covers, and those it hides.
+    fn reach(&self, camera: &Camera, t: u64) -> anyhow::Result<(Reach, Reach)> {
+        let covers = self.layers.iter().map(|l| l.covers(camera, t)).collect::<Result<_, _>>()?;
+        let hides = self.layers.iter().map(|l| l.hides(camera, t)).collect::<Result<_, _>>()?;
+        Ok((covers, hides))
     }
 
     /// What `camera` sees at frame `t`, from the last shot when the camera has not moved or has moved by whole output
@@ -281,15 +319,15 @@ impl Stage {
                 dirty.extend(now);
             }
         }
-        let covers: Vec<Option<Rect>> = self.layers.iter().map(|l| l.covers(camera, t)).collect::<Result<_, _>>()?;
+        let (covers, hides) = self.reach(camera, t)?;
         let row_bytes = camera.width as usize * 4;
         for rect in dirty {
             for y in rect.y0..rect.y1 {
                 let at = y as usize * row_bytes;
                 shot.image.rgba[at + rect.x0 as usize * 4..at + rect.x1 as usize * 4].fill(0);
             }
-            for (layer, cover) in self.layers.iter().zip(&covers) {
-                if cover.is_some_and(|c| c.intersect(rect).is_some()) {
+            for (layer, drawn) in self.layers.iter().zip(drawn(&covers, &hides, rect)) {
+                if drawn {
                     layer.shoot(camera, t, &mut shot.image, rect, default_threads())?;
                 }
             }
@@ -297,6 +335,23 @@ impl Stage {
         shot.t = t;
         Ok(shot)
     }
+}
+
+/// Which layers (drawing order) to draw inside `clip`: those that cover some of it, less those hidden there by an
+/// opaque layer drawn after them (a room of an exploded replay over the monsters walking under it). Each layer's
+/// output pixels: those it `covers` and those it `hides`.
+fn drawn(covers: &[Option<Rect>], hides: &[Option<Rect>], clip: Rect) -> Vec<bool> {
+    let mut drawn = vec![false; covers.len()];
+    let mut above: Vec<Rect> = Vec::new();
+    for i in (0..covers.len()).rev() {
+        let Some(cover) = covers[i].and_then(|c| c.intersect(clip)) else { continue };
+        if above.iter().any(|a| a.contains(cover)) {
+            continue;
+        }
+        drawn[i] = true;
+        above.extend(hides[i].and_then(|h| h.intersect(clip)));
+    }
+    drawn
 }
 
 /// Move `image` by (-dx, -dy) in place: the picture a camera moved by (dx, dy) output pixels sees of what it saw. The
@@ -374,7 +429,7 @@ fn cut(
         }).collect();
         let image = flat.compose(0)?.image;
         let at = Place { x: place.x + f64::from(cx0) * place.scale, y: place.y + f64::from(cy0) * place.scale, ..place };
-        layers.push(Layer { picture: Picture::Still(Pyramid::new(image)), place: at, looks: outer.to_vec(), during });
+        layers.push(Layer::new(Picture::Still(Pyramid::new(image)), at, outer.to_vec(), during));
         Ok(())
     };
     for item in order {
@@ -407,7 +462,7 @@ fn cut(
             // A render only changes by coming and going.
             Content::Render { render, .. } => Picture::Still(Pyramid::new(render.image.clone())),
         };
-        layers.push(Layer { picture, place: child_place, looks, during });
+        layers.push(Layer::new(picture, child_place, looks, during));
     }
     flush(&mut run, layers)
 }
@@ -470,6 +525,73 @@ mod tests {
                 assert!(shot.image == stage.shoot(&camera, t).unwrap(), "zoom {zoom} frame {t}");
                 last = Some(shot);
             }
+        }
+    }
+
+    /// An opaque picture of an odd size moving a row a frame (a room of an exploded replay), said to be opaque or not.
+    #[derive(Debug)]
+    struct Cover(Arc<Image>, bool);
+
+    impl Live for Cover {
+        fn size(&self) -> (u32, u32) {
+            (200, 120)
+        }
+
+        fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
+            Ok(Some(LiveFrame { image: Arc::clone(&self.0), x: 30, y: 20 + (t % 5) as i32 }))
+        }
+
+        fn place(&self, t: u64) -> anyhow::Result<Option<(i32, i32, u32, u32)>> {
+            Ok(Some((30, 20 + (t % 5) as i32, self.0.width, self.0.height)))
+        }
+
+        fn opaque(&self) -> bool {
+            self.1
+        }
+    }
+
+    /// What an opaque picture hides is not drawn, and the shots are the same as drawing everything, at any zoom
+    /// (zoomed out, from the halvings) and from the last shot.
+    #[test]
+    fn what_an_opaque_picture_hides_is_not_drawn() {
+        let stage = |opaque: bool| {
+            let mut canvas = Canvas::new(200, 120);
+            let background = Arc::new(Render { image: picture(200, 120, 1, false), rooms: Vec::new() });
+            canvas.add(Item::new("background", Content::Render { key: "bg".into(), render: background }, 0, 0)).unwrap();
+            let under = Arc::new(Render { image: picture(9, 7, 2, true), rooms: Vec::new() });
+            let mut item = Item::new("under", Content::Render { key: "under".into(), render: under }, 60, 45);
+            (item.z, item.during) = (1, Some((0, 100)));
+            canvas.add(item).unwrap();
+            let walker = Walker(Arc::new(picture(24, 16, 3, true)));
+            let mut item = Item::new("walker", Content::Live { key: "walker".into(), live: Arc::new(walker) }, 0, 0);
+            item.z = 1;
+            canvas.add(item).unwrap();
+            let cover = Cover(Arc::new(picture(75, 53, 4, false)), opaque);
+            let mut item = Item::new("cover", Content::Live { key: "cover".into(), live: Arc::new(cover) }, 0, 0);
+            (item.z, item.dim) = (2, 0.5);
+            canvas.add(item).unwrap();
+            Stage::new(&canvas).unwrap()
+        };
+        let (hiding, all) = (stage(true), stage(false));
+        let mut hidden = 0;
+        for zoom in [3.0, 1.7, 1.0, 0.6, 0.31, 0.13] {
+            for (i, t) in (0..10u64).enumerate() {
+                let camera = Camera { x: 10.3 + i as f64 * 1.37, y: 5.7 - i as f64 * 0.91, zoom, width: 160, height: 90 };
+                let shot = hiding.shoot(&camera, t).unwrap();
+                assert!(shot == all.shoot(&camera, t).unwrap(), "zoom {zoom} frame {t}");
+                let (covers, hides) = hiding.reach(&camera, t).unwrap();
+                let whole = Rect { x0: 0, y0: 0, x1: camera.width, y1: camera.height };
+                let drawn = drawn(&covers, &hides, whole);
+                hidden += covers.iter().zip(&drawn).filter(|(c, d)| c.is_some() && !**d).count();
+            }
+        }
+        assert!(hidden > 0, "the cover hid nothing");
+        let mut last = None;
+        for t in 0..20u64 {
+            let camera = Camera { x: f64::from(t as u32) / 2.0, y: 4.0, zoom: 2.0, width: 160, height: 90 };
+            let shot = hiding.shoot_after(&camera, t, last).unwrap();
+            assert!(shot.image == all.shoot(&camera, t).unwrap(), "frame {t} from the last shot");
+            last = Some(shot);
         }
     }
 }
