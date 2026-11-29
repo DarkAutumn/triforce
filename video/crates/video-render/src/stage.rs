@@ -265,9 +265,9 @@ impl Stage {
         let mut out = Image::new(camera.width, camera.height);
         let all = Rect { x0: 0, y0: 0, x1: camera.width, y1: camera.height };
         let (covers, hides) = self.reach(camera, t)?;
-        for (layer, drawn) in self.layers.iter().zip(drawn(&covers, &hides, all)) {
-            if drawn {
-                layer.shoot(camera, t, &mut out, all, threads)?;
+        for (layer, pieces) in self.layers.iter().zip(drawn(&covers, &hides, all)) {
+            for piece in pieces {
+                layer.shoot(camera, t, &mut out, piece, threads)?;
             }
         }
         Ok(out)
@@ -327,9 +327,9 @@ impl Stage {
                 let at = y as usize * row_bytes;
                 shot.image.rgba[at + rect.x0 as usize * 4..at + rect.x1 as usize * 4].fill(0);
             }
-            for (layer, drawn) in self.layers.iter().zip(drawn(&covers, &hides, rect)) {
-                if drawn {
-                    layer.shoot(camera, t, &mut shot.image, rect, default_threads())?;
+            for (layer, pieces) in self.layers.iter().zip(drawn(&covers, &hides, rect)) {
+                for piece in pieces {
+                    layer.shoot(camera, t, &mut shot.image, piece, default_threads())?;
                 }
             }
         }
@@ -338,18 +338,34 @@ impl Stage {
     }
 }
 
-/// Which layers (drawing order) to draw inside `clip`: those that cover some of it, less those hidden there by an
-/// opaque layer drawn after them (a room of an exploded replay over the monsters walking under it). Each layer's
-/// output pixels: those it `covers` and those it `hides`.
-fn drawn(covers: &[Option<Rect>], hides: &[Option<Rect>], clip: Rect) -> Vec<bool> {
-    let mut drawn = vec![false; covers.len()];
+/// Most pieces a layer is cut into around what is hidden above it: past this it is drawn in the pieces it has (more
+/// drawing, the same picture).
+const MOST_PIECES: usize = 16;
+
+/// Where to draw each layer (drawing order) inside `clip`: the output pixels it covers there, less those an opaque
+/// layer drawn after it hides (each layer's output pixels: those it `covers` and those it `hides`). An opaque layer
+/// hides only the pixels it covers whole, so a picture the same size and place as the one above it (a room of one
+/// exploded replay under the same room of another) is drawn only in the edge pixels the one above covers in part,
+/// where it shows through; a layer hidden everywhere is not drawn at all. The pixels left out are all drawn over,
+/// opaque, later: the picture is the same as drawing everything.
+fn drawn(covers: &[Option<Rect>], hides: &[Option<Rect>], clip: Rect) -> Vec<Vec<Rect>> {
+    let mut drawn = vec![Vec::new(); covers.len()];
     let mut above: Vec<Rect> = Vec::new();
     for i in (0..covers.len()).rev() {
         let Some(cover) = covers[i].and_then(|c| c.intersect(clip)) else { continue };
-        if above.iter().any(|a| a.contains(cover)) {
+        let mut pieces = vec![cover];
+        for hidden in &above {
+            if pieces.len() > MOST_PIECES {
+                break;
+            }
+            if pieces.iter().any(|p| p.intersect(*hidden).is_some()) {
+                pieces = pieces.into_iter().flat_map(|p| p.minus(*hidden)).collect();
+            }
+        }
+        if pieces.is_empty() {
             continue;
         }
-        drawn[i] = true;
+        drawn[i] = pieces;
         above.extend(hides[i].and_then(|h| h.intersect(clip)));
     }
     drawn
@@ -551,8 +567,10 @@ mod tests {
         }
     }
 
-    /// What an opaque picture hides is not drawn, and the shots are the same as drawing everything, at any zoom
-    /// (zoomed out, from the halvings) and from the last shot.
+    /// What an opaque picture hides is not drawn: a picture hidden under it everywhere not at all, one the same size
+    /// and place under it (a room of one exploded replay under another's) only in the edge pixels it shows through.
+    /// The shots are the same as drawing everything, at any zoom (zoomed out, from the halvings) and from the last
+    /// shot.
     #[test]
     fn what_an_opaque_picture_hides_is_not_drawn() {
         let stage = |opaque: bool| {
@@ -567,15 +585,20 @@ mod tests {
             let mut item = Item::new("walker", Content::Live { key: "walker".into(), live: Arc::new(walker) }, 0, 0);
             item.z = 1;
             canvas.add(item).unwrap();
+            let twin = Cover(Arc::new(picture(75, 53, 5, false)), opaque);
+            let mut item = Item::new("twin", Content::Live { key: "twin".into(), live: Arc::new(twin) }, 0, 0);
+            item.z = 2;
+            canvas.add(item).unwrap();
             let cover = Cover(Arc::new(picture(75, 53, 4, false)), opaque);
             let mut item = Item::new("cover", Content::Live { key: "cover".into(), live: Arc::new(cover) }, 0, 0);
-            (item.z, item.dim) = (2, 0.5);
+            (item.z, item.dim) = (3, 0.5);
             canvas.add(item).unwrap();
             Stage::new(&canvas).unwrap()
         };
         let (hiding, all) = (stage(true), stage(false));
-        let mut hidden = 0;
-        for zoom in [3.0, 1.7, 1.0, 0.6, 0.31, 0.13] {
+        let area = |r: &Rect| u64::from(r.x1 - r.x0) * u64::from(r.y1 - r.y0);
+        let (mut hidden, mut twin_covered, mut twin_drawn) = (0, 0, 0);
+        for zoom in [3.0, 1.7, 1.0, 0.767, 0.6, 0.31, 0.13] {
             for (i, t) in (0..10u64).enumerate() {
                 let camera = Camera { x: 10.3 + i as f64 * 1.37, y: 5.7 - i as f64 * 0.91, zoom, width: 160, height: 90 };
                 let shot = hiding.shoot(&camera, t).unwrap();
@@ -583,10 +606,16 @@ mod tests {
                 let (covers, hides) = hiding.reach(&camera, t).unwrap();
                 let whole = Rect { x0: 0, y0: 0, x1: camera.width, y1: camera.height };
                 let drawn = drawn(&covers, &hides, whole);
-                hidden += covers.iter().zip(&drawn).filter(|(c, d)| c.is_some() && !**d).count();
+                hidden += covers.iter().zip(&drawn).filter(|(c, d)| c.is_some() && d.is_empty()).count();
+                // The twin is the layer under the cover (the last two layers).
+                let twin = covers.len() - 2;
+                twin_covered += covers[twin].map_or(0, |c| area(&c));
+                twin_drawn += drawn[twin].iter().map(area).sum::<u64>();
             }
         }
-        assert!(hidden > 0, "the cover hid nothing");
+        assert!(hidden > 0, "the cover hid nothing whole");
+        assert!(twin_drawn > 0, "the twin shows through the cover's edges somewhere");
+        assert!(twin_drawn * 5 < twin_covered, "the twin drawn {twin_drawn} of {twin_covered} pixels");
         let mut last = None;
         for t in 0..20u64 {
             let camera = Camera { x: f64::from(t as u32) / 2.0, y: 4.0, zoom: 2.0, width: 160, height: 90 };

@@ -252,6 +252,19 @@ impl Rect {
         };
         (r.x0 < r.x1 && r.y0 < r.y1).then_some(r)
     }
+
+    /// The pixels of this rectangle outside `other`, as up to four rectangles that do not overlap (the rows above and
+    /// below it, then the columns beside it).
+    pub fn minus(self, other: Rect) -> Vec<Rect> {
+        let Some(cut) = self.intersect(other) else { return vec![self] };
+        let pieces = [
+            Rect { y1: cut.y0, ..self },
+            Rect { y0: cut.y1, ..self },
+            Rect { y0: cut.y0, y1: cut.y1, x1: cut.x0, ..self },
+            Rect { y0: cut.y0, y1: cut.y1, x0: cut.x1, ..self },
+        ];
+        pieces.into_iter().filter(|r| r.x0 < r.x1 && r.y0 < r.y1).collect()
+    }
 }
 
 impl Camera {
