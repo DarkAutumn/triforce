@@ -13,9 +13,10 @@ use crate::enemies::{cloud_animations, monster_animations};
 use crate::replays::{SCROLL_MODE, Track, link_centre, menuing};
 use crate::{ROOM_H, ROOM_W, room_name, world};
 use anyhow::Context;
-use replay::{Player, Replay};
+use replay::{Player, Replay, StateKind};
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use zcore::Rom;
 use zelda::graphics::monsters::{Monster, starts_visible};
 use zelda::graphics::{grid_of, level_block};
@@ -81,47 +82,90 @@ struct Open {
     waiting: Vec<u8>,
 }
 
-/// Index a replay: one pass on the emulator, nothing drawn.
-pub fn index(rom: Arc<Rom>, bytes: Vec<u8>, mut progress: impl FnMut(u32, u32)) -> anyhow::Result<ReplayIndex> {
-    let replay = Replay::parse(bytes).context("read the replay")?;
+/// The frames playing can begin at without playing what comes before: frame 0 and each KEYFRAME and CHECKPOINT the
+/// replay recorded (a seek there restores the state).
+fn part_starts(replay: &Replay) -> Vec<u32> {
     let frames = replay.frames();
+    let mut starts: Vec<u32> = std::iter::once(0)
+        .chain(
+            replay
+                .states()
+                .filter(|s| matches!(s.kind, StateKind::Keyframe | StateKind::Checkpoint))
+                .map(|s| s.frame),
+        )
+        .filter(|&f| f < frames)
+        .collect();
+    starts.sort_unstable();
+    starts.dedup();
+    starts
+}
+
+/// The CPU RAM after each frame `from..to` of the replay, played from the recorded state at `from`.
+fn play_part(rom: Arc<Rom>, bytes: &[u8], from: u32, to: u32, done: &AtomicU64) -> anyhow::Result<Vec<[u8; 0x800]>> {
+    let replay = Replay::parse(bytes.to_vec()).context("read the replay")?;
     let mut player = Player::open(rom, replay, &|name| {
         Err(std::io::Error::other(format!("the replay starts from state file {name}, which videos do not read")))
     })
     .context("play the replay")?;
-    let mut flags = Vec::with_capacity(frames as usize);
-    let mut link = Vec::with_capacity(frames as usize);
-    let mut track = Track::default();
-    let mut visits: Vec<Visit> = Vec::new();
-    let mut open: Option<Open> = None;
-    let mut entering = false;
-    while player.step(false)? {
-        let f = player.frame() - 1;
-        let ram = player.nes().ram();
+    player.seek(from).with_context(|| format!("seek to frame {from}"))?;
+    let mut rams = Vec::with_capacity((to - from) as usize);
+    while player.frame() < to && player.step(false)? {
+        rams.push(*player.nes().ram());
+        done.fetch_add(1, Ordering::Relaxed);
+    }
+    Ok(rams)
+}
+
+/// What the index reads from each frame's RAM, in order.
+struct Reader {
+    frames: u32,
+    flags: Vec<u8>,
+    link: Vec<Option<(i16, i16)>>,
+    track: Track,
+    visits: Vec<Visit>,
+    open: Option<Open>,
+    entering: bool,
+}
+
+impl Reader {
+    fn new(frames: u32) -> Reader {
+        Reader {
+            frames,
+            flags: Vec::with_capacity(frames as usize),
+            link: Vec::with_capacity(frames as usize),
+            track: Track::default(),
+            visits: Vec::new(),
+            open: None,
+            entering: false,
+        }
+    }
+
+    /// Frame `f`, its RAM as the frame left it.
+    fn frame(&mut self, f: u32, ram: &[u8; 0x800]) {
         let mode = ram[ram::GAME_MODE];
-        flags.push((u8::from(menuing(ram)) * MENUING) | (u8::from(mode == SCROLL_MODE) * SCROLLING));
-        track = track.after(ram);
-        link.push(link_centre(ram, &track).map(|(x, y)| (x as i16, y as i16)));
+        self.flags.push((u8::from(menuing(ram)) * MENUING) | (u8::from(mode == SCROLL_MODE) * SCROLLING));
+        self.track = self.track.after(ram);
+        self.link.push(link_centre(ram, &self.track).map(|(x, y)| (x as i16, y as i16)));
         // `Room_EnterCommon` runs in mode 4's init and leaves the mode updating.
         let entered = mode == 4 && ram[ram::IS_UPDATING_MODE] != 0;
-        if entered && !entering {
-            if let Some(done) = open.take() {
-                visits.push(Visit { end: f, ..done.visit });
+        if entered && !self.entering {
+            if let Some(done) = self.open.take() {
+                self.visits.push(Visit { end: f, ..done.visit });
             }
             let waiting = (1..=0x0Bu8).filter(|&s| is_monster(ram[ram::OBJ_TYPE + usize::from(s)])).collect();
-            open = Some(Open {
+            self.open = Some(Open {
                 visit: Visit {
                     level: ram[ram::CUR_LEVEL],
                     room: ram[ram::ROOM_ID],
                     start: f,
-                    end: frames,
+                    end: self.frames,
                     monsters: Vec::new(),
                 },
                 waiting,
             });
         }
-        entering = entered;
-        if let Some(o) = open.as_mut()
+        self.entering = entered;
+        if let Some(o) = self.open.as_mut()
             && !o.waiting.is_empty()
             && f - o.visit.start < SPAWN_WINDOW
         {
@@ -146,18 +190,81 @@ pub fn index(rom: Arc<Rom>, bytes: Vec<u8>, mut progress: impl FnMut(u32, u32)) 
                 false
             });
         }
-        if f % 4096 == 0 {
-            progress(f, frames);
+    }
+
+    fn finish(mut self) -> ReplayIndex {
+        if let Some(done) = self.open {
+            self.visits.push(done.visit);
+        }
+        for v in &mut self.visits {
+            v.monsters.sort_by_key(|m| m.slot);
+        }
+        ReplayIndex { flags: self.flags, link: self.link, visits: self.visits }
+    }
+}
+
+type PartResults = Mutex<BTreeMap<usize, anyhow::Result<Vec<[u8; 0x800]>>>>;
+
+/// Index a replay. The emulation, the slow part, is cut at the states the replay recorded (its keyframes and
+/// checkpoints: every part played from its own state, side by side on the machine's cores, nothing drawn, keeping
+/// each frame's RAM); the RAM is then read in order, one frame after another, as one pass would read it.
+pub fn index(rom: Arc<Rom>, bytes: Vec<u8>, mut progress: impl FnMut(u32, u32)) -> anyhow::Result<ReplayIndex> {
+    let replay = Replay::parse(bytes.clone()).context("read the replay")?;
+    let frames = replay.frames();
+    let starts = part_starts(&replay);
+    let ends = starts.iter().skip(1).copied().chain(std::iter::once(frames));
+    let parts: Vec<(u32, u32)> = starts.iter().copied().zip(ends).collect();
+    let done = AtomicU64::new(0);
+    let next = Mutex::new(0usize);
+    let results: PartResults = Mutex::new(BTreeMap::new());
+    let state = || {
+        let guard = results.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        (guard.len(), guard.values().any(Result::is_err))
+    };
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(parts.len());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let i = {
+                        let mut next = next.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                        let i = *next;
+                        *next += 1;
+                        i
+                    };
+                    let Some(&(from, to)) = parts.get(i) else { return };
+                    let rams = play_part(Arc::clone(&rom), &bytes, from, to, &done);
+                    let failed = rams.is_err();
+                    results.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(i, rams);
+                    if failed {
+                        // No more parts start: the index fails with this part's error.
+                        *next.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = parts.len();
+                        return;
+                    }
+                }
+            });
+        }
+        loop {
+            let (finished, failed) = state();
+            if finished == parts.len() || failed {
+                break;
+            }
+            progress(done.load(Ordering::Relaxed) as u32, frames);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    });
+    let mut reader = Reader::new(frames);
+    for (i, rams) in results.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) {
+        let rams = rams?;
+        let (from, to) = parts[i];
+        anyhow::ensure!(rams.len() as u32 == to - from, "frames {from}-{to} of the replay played {}", rams.len());
+        for (k, ram) in rams.iter().enumerate() {
+            reader.frame(from + k as u32, ram);
         }
     }
-    if let Some(done) = open {
-        visits.push(done.visit);
-    }
-    for v in &mut visits {
-        v.monsters.sort_by_key(|m| m.slot);
-    }
+    anyhow::ensure!(reader.flags.len() as u32 == frames, "the replay's {frames} frames read {}", reader.flags.len());
     progress(frames, frames);
-    Ok(ReplayIndex { flags, link, visits })
+    Ok(reader.finish())
 }
 
 /// A render's timeline over a replay: which replay frames it keeps, from its start, as frame numbers of its own.

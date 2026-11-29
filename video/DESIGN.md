@@ -201,10 +201,13 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   default: the first frame that draws anything). A replay plays on the scene's clock (frame t of the scene is its
   frame t). A canvas is the size of the canvases on it; a replay draws over them wherever it goes.
 - **Music**: `music: {song: overworld, volume: 0.4, loop: true}` under the whole scene: one of the game's songs
-  (`overworld`, `dungeon`, `level-9`, `title`, `ending`, `ganon`, `zelda`, `end-of-level`, `item`) played by the
-  game's own sound driver alone (`zcore::tracks::SongPlayer`: the driver from zeroed RAM on its own 6502, no
+  (`overworld`, `dungeon`, `level-9`, `title`, `ending`, `ganon`, `zelda`, `end-of-level`, `item`), captured once
+  by the game's own sound driver alone (`zcore::tracks::capture`: the driver from zeroed RAM on its own 6502, no
   machine, no replay; it writes, frame for frame, what the machine's music driver writes once the game requests the
-  song: a test), looping, or once through (until it ends or starts over). `--no-music` leaves it out.
+  song: a test) and kept as `video/assets/music/<song>-<key>.wav` with its loop point: a looping song is captured
+  until its loop has gone round twice and the second time round is the loop (the title's first time round starts
+  differently; played on, the driver writes the loop again frame for frame: a test). Looping goes round it; once
+  plays it through. `--no-music` leaves it out.
 - **Camera**: a definition: a canvas, **its own size** in screen pixels, how it frames the canvas (`fit: height |
   width | all` or `zoom`), where it `start`s (`left`, `top-right`, `center`, `[x, y]`, ...) and its `moves` (`pan:
   <anchor>` by `speed` or `over` a duration, `hold`), on its own clock.
@@ -222,8 +225,9 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   (or its recording's file, size and time) and every other file there is deleted, so a changed cue leaves nothing
   behind. A cue that is still speaking when the next starts, or a script running past the picture (the last frame
   holds), is a warning.
-- **`video/view.py SCENE`** builds the whole scene into memory, then plays it at 60 fps: the canvases, the voice,
-  every frame (the introduction: 2187 frames, 13.6 GB, about 35 s on the busy machine), refusing a scene that would
+- **`video/view.py SCENE`** builds the whole scene into memory, then plays it at 60 fps: the canvases and every
+  frame, and beside them in a thread of their own the voice and the music (the introduction: 2187 frames, 13.6 GB,
+  about 40 s on the busy machine, a new cue's speech inside that), refusing a scene that would
   leave less than 32 GB free (`--scale 0.5`). It pauses at the end; space, Restart (Home, R), -10 s / +10 s (Left,
   Right), a frame either way (comma, period), Loop (L), a slider. Saving the scene file builds it again: a script edit
   alone keeps the frames and only redoes the voice; a broken edit keeps the last good build playing and says why.
@@ -426,3 +430,8 @@ Building and testing (directly, not through the job queue, until the owner says 
 - **Nov 29, music and the run over the map** (the owner's ask): the game's songs from its own driver alone; the
   introduction under the overworld song at 40%, the overworld map dimmed by half, the newest best whole run
   (2.0.1.2's single run) as an overlay over it, no menuing, no scrolls; replays and music are lines of the scene.
+- **Nov 29, songs captured, sound beside the frames, replay indexes in parallel** (the owner's ask): a song is
+  captured once (to its loop, the loop its second time round) and kept; a scene's voice and music are made while its
+  frames render; a replay's index plays the parts between its recorded keyframes and checkpoints side by side and
+  reads their RAM in order (the corpus's golden run: 26.6 s to 8.1 s, the same index byte for byte). A replay
+  recorded without states (a single run's: only its END) still plays in one pass.

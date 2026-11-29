@@ -378,28 +378,26 @@ impl PyStage {
     }
 }
 
-/// The NES's frames a second: a song's driver runs once a frame.
-const NES_FPS: f64 = 60.0988;
+/// The longest a song may take to go round its loop twice (the title's is 160 seconds).
+const SONG_LIMIT_FRAMES: u64 = 60 * 60 * 10;
 
-/// The game's song `name` (`SONGS`) played by its own sound driver alone, for `seconds` at `rate`: mono float
-/// samples (little-endian f32). With `once`, only until it ends or starts over (it can be shorter).
+/// The game's song `name` (`SONGS`) captured by its own sound driver alone at `rate`: (mono little-endian f32
+/// samples, the sample its loop begins at; None for a song that ends). Going round `samples[loop:]` is the song
+/// going on (`zcore::tracks::capture`).
 #[pyfunction]
-#[pyo3(signature = (name, seconds, rate=48_000.0, once=false))]
-fn song<'py>(py: Python<'py>, name: &str, seconds: f64, rate: f64, once: bool) -> PyResult<Bound<'py, PyBytes>> {
+#[pyo3(signature = (name, rate=48_000.0))]
+fn song_capture<'py>(py: Python<'py>, name: &str, rate: f64) -> PyResult<(Bound<'py, PyBytes>, Option<usize>)> {
     let Some(&(_, request)) = zcore::tracks::SONGS.iter().find(|(n, _)| *n == name) else {
         let names: Vec<&str> = zcore::tracks::SONGS.iter().map(|(n, _)| *n).collect();
         return Err(err(format!("unknown song {name}; songs: {}", names.join(", "))));
     };
-    if !(seconds.is_finite() && seconds >= 0.0 && rate > 0.0) {
-        return Err(err(format!("{seconds} seconds at {rate} samples a second")));
+    if !(rate.is_finite() && rate > 0.0) {
+        return Err(err(format!("{rate} samples a second")));
     }
     let rom = ROM.as_ref().map_err(err)?.clone();
-    let wanted = (seconds * rate).ceil() as usize;
-    let frames = (seconds * NES_FPS).ceil() as usize + 2;
-    let mut samples = py.detach(|| zcore::tracks::song(rom, request, rate, frames, once));
-    samples.truncate(wanted);
-    let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
-    Ok(PyBytes::new(py, &bytes))
+    let capture = py.detach(|| zcore::tracks::capture(rom, request, rate, SONG_LIMIT_FRAMES));
+    let bytes: Vec<u8> = capture.samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    Ok((PyBytes::new(py, &bytes), capture.loop_start.map(|(sample, _)| sample)))
 }
 
 /// One camera on the screen: (stage, camera x, camera y, zoom, camera width, camera height, stage frame, screen x,
@@ -613,7 +611,7 @@ mod _video {
     #[pymodule_export]
     use super::{
         PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, follow_path, index_progress, render,
-        render_frames, replay, replay_enemies, song,
+        render_frames, replay, replay_enemies, song_capture,
     };
 
     #[pymodule_init]

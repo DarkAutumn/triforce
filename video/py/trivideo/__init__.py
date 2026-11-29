@@ -220,7 +220,8 @@ def replay_enemies(replay: Replay, clouds: bool = False) -> Canvas:
     monsters of its next visit where they spawned in the replay, nothing while the replay is in the room and nothing
     after its last visit; rooms it never visits stay empty. Timed by `replay`'s own frames (its start, the frames it
     leaves out). `clouds`: each monster's spawn cloud (at its fullest, held) instead of the monster. The first call for
-    a replay makes its index (one pass over it, some 30 seconds; `index_progress()`), kept under assets_dir()."""
+    a replay makes its index (`index_progress()`; one pass over it, some 25 seconds, the parts between the states it
+    recorded side by side when it has any: some 8 seconds for the corpus's golden run), kept under assets_dir()."""
     return Canvas(_video.replay_enemies(replay._inner, clouds))
 
 

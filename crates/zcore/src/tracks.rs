@@ -774,9 +774,10 @@ pub struct SongPlayer {
     /// `asm:NoteOffsetSongSq1` after the last frame: it goes back (`asm:Song_PrepPhrase` zeroes it) only when a
     /// phrase begins, the same phrase again included (a single-phrase song repeating).
     sq1_offset: u8,
-    /// The phrases begun so far: (`SongPhraseIndex`, script pointer).
-    phrases: Vec<(u8, u8, u8)>,
-    repeated: bool,
+    /// The phrase playing: (`SongPhraseIndex`, script pointer).
+    phrase: Option<(u8, u8, u8)>,
+    /// The phrase the last frame began, if it began one.
+    began: Option<(u8, u8, u8)>,
     stray: Vec<u16>,
 }
 
@@ -798,8 +799,8 @@ impl SongPlayer {
             events: Vec::new(),
             frame: 0,
             sq1_offset: 0,
-            phrases: Vec::new(),
-            repeated: false,
+            phrase: None,
+            began: None,
             stray,
         }
     }
@@ -825,10 +826,9 @@ impl SongPlayer {
         let ram = &self.driver.ram;
         let offset = ram[NOTE_OFFSET_SONG_SQ1];
         let phrase = (ram[SONG_PHRASE_INDEX], ram[SONG_SCRIPT_PTR], ram[SONG_SCRIPT_PTR + 1]);
-        if ram[CUR_SONG] != 0 && (self.phrases.last() != Some(&phrase) || offset < self.sq1_offset) {
-            self.repeated |= self.phrases.contains(&phrase);
-            self.phrases.push(phrase);
-        }
+        let begins = ram[CUR_SONG] != 0 && (self.phrase != Some(phrase) || offset < self.sq1_offset);
+        self.began = begins.then_some(phrase);
+        self.phrase = Some(phrase);
         self.sq1_offset = offset;
         ok
     }
@@ -845,10 +845,10 @@ impl SongPlayer {
         self.frame > 0 && self.driver.ram[CUR_SONG] == 0
     }
 
-    /// The song has begun a phrase it played before: it is starting over.
+    /// The phrase the last frame began ((`asm:SongPhraseIndex`, script pointer)), if it began one.
     #[must_use]
-    pub const fn repeated(&self) -> bool {
-        self.repeated
+    pub const fn began(&self) -> Option<(u8, u8, u8)> {
+        self.began
     }
 
     /// The driver's RAM (its state between frames).
@@ -858,21 +858,47 @@ impl SongPlayer {
     }
 }
 
-/// `frames` frames of the song `song` played alone ([`SongPlayer`]) at `rate`, mono; with `once`, only until the
-/// song ends or starts over.
+/// A song captured once through ([`capture`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Capture {
+    /// Mono samples: the song from its request until it ends, or through its loop.
+    pub samples: Vec<f32>,
+    /// For a song that loops: the sample and the frame where its loop begins (the song goes on as
+    /// `samples[loop_start..]` again and again). None for a song that ends.
+    pub loop_start: Option<(usize, u64)>,
+    /// Frames played.
+    pub frames: u64,
+}
+
+/// The song `song` played alone ([`SongPlayer`]) at `rate` until it ends, or for a song that loops until its loop
+/// has gone round twice: the loop is the second time round (the first can differ in its first frames: the song's
+/// start leaves the driver as the loop's end does not, e.g. the title's), so going round it is the song going on.
+/// At most `limit` frames (then it is as far as it got, without a loop).
 #[must_use]
-pub fn song(rom: Arc<Rom>, song: u8, rate: f64, frames: usize, once: bool) -> Vec<f32> {
+pub fn capture(rom: Arc<Rom>, song: u8, rate: f64, limit: u64) -> Capture {
     let mut player = SongPlayer::new(rom, song, rate);
-    let mut out = Vec::new();
-    for _ in 0..frames {
-        let before = out.len();
-        player.frame(&mut out);
-        if once && (player.ended() || player.repeated()) {
-            out.truncate(before);
-            break;
+    let mut samples = Vec::new();
+    let mut seen: Vec<(u8, u8, u8)> = Vec::new();
+    // The phrase it went back to, and where its second time round began.
+    let mut looped: Option<((u8, u8, u8), usize, u64)> = None;
+    for frame in 0..limit {
+        let before = samples.len();
+        player.frame(&mut samples);
+        if let Some(phrase) = player.began() {
+            match looped {
+                Some((again, sample, first)) if again == phrase => {
+                    samples.truncate(before);
+                    return Capture { samples, loop_start: Some((sample, first)), frames: frame };
+                }
+                None if seen.contains(&phrase) => looped = Some((phrase, before, frame)),
+                _ => seen.push(phrase),
+            }
+        }
+        if player.ended() {
+            return Capture { samples, loop_start: None, frames: frame + 1 };
         }
     }
-    out
+    Capture { samples, loop_start: None, frames: limit }
 }
 
 /// The 6502 a driver runs on: the driver's RAM (mirrored to `$1FFF`), bank 0 at `$8000`, the fixed bank at

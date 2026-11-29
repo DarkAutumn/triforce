@@ -147,24 +147,31 @@ fn a_song_alone_plays_as_the_game_plays_it() {
     assert!(peak(&out) > 0.05, "the song is heard");
 }
 
-/// Every song plays without a fault and is heard; with `once`, the looping songs stop when they start over
-/// and the others when they end.
+/// Every song is captured whole: heard, played without a fault; the six that repeat ($F1 bits, `asm:Song_PlayFrame`)
+/// with their loop point, the others ending. Played on, a looping song's driver writes, frame for frame, what it wrote
+/// from its loop point: going round the captured loop is the song going on.
 #[test]
-fn every_song_plays_and_once_stops_it() {
-    use zcore::tracks::{SONGS, SongPlayer, song};
+fn every_song_is_captured_with_its_loop() {
+    use zcore::tracks::{SONGS, SongPlayer, capture};
     let Some(rom) = rom() else { return };
     for (name, request) in SONGS {
-        let mut player = SongPlayer::new(rom.clone(), request, RATE);
-        let mut out = Vec::new();
-        for f in 0..3000 {
-            assert!(player.frame(&mut out), "{name}: fault at frame {f}");
-        }
-        assert!(peak(&out[..out.len().min(48_000 * 3)]) > 0.02, "{name} is silent");
-        let once = song(rom.clone(), request, RATE, 36_000, true);
+        let whole = capture(rom.clone(), request, RATE, 36_000);
+        assert!(peak(&whole.samples) > 0.02, "{name} is silent");
         let loops = request & 0xF1 != 0;
-        assert!(once.len() < 36_000 * 790, "{name}: once never stopped");
-        assert!(once.len() > 48_000, "{name}: once lasted {} samples", once.len());
-        let seconds = once.len() as f64 / RATE;
-        println!("{name}: {} once {seconds:.1} s", if loops { "loops," } else { "plays once," });
+        assert_eq!(whole.loop_start.is_some(), loops, "{name}: {whole:?}");
+        assert!(whole.frames < 36_000 && whole.samples.len() > 48_000, "{name}: {} frames", whole.frames);
+        let Some((_, first)) = whole.loop_start else { continue };
+        let (first, end) = (first as usize, whole.frames as usize);
+        let mut player = SongPlayer::new(rom.clone(), request, RATE);
+        let mut writes = Vec::new();
+        let mut out = Vec::new();
+        for f in 0..end + (end - first) {
+            assert!(player.frame(&mut out), "{name}: fault at frame {f}");
+            writes.push(player.writes().iter().map(|w| (w.register, w.value)).collect::<Vec<_>>());
+        }
+        for k in 0..end - first {
+            assert_eq!(writes[end + k], writes[first + k], "{name}: frame {k} of the loop, played again");
+        }
+        println!("{name}: {:.1} s, loops from {:.1} s", whole.frames as f64 / 60.0988, first as f64 / 60.0988);
     }
 }

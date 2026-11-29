@@ -72,63 +72,103 @@ def clock(frame: int) -> str:
     return f'{int(seconds // 60)}:{seconds % 60:05.2f}'
 
 
-def sound(spec: scenes.Spec, picture_frames: int, with_voice: bool, with_music: bool, progress):
-    """The scene's sound: its narration (each cue's recording or the stand-in voice) over its music. (PCM or None,
-    the scene's length in frames, warnings, why there is no voice, a line a cue.)"""
-    warnings, voice_note, cue_report, paths = [], '', [], []
+@dataclass
+class Sound:
+    """A scene's sound made ready (each cue's snippet, the music captured), before it is mixed for a length."""
+    cues: list
+    paths: list
+    playing: scenes.Music | None
+    warnings: list[str] = field(default_factory=list)
+    voice_note: str = ''
+    cue_report: list[str] = field(default_factory=list)
+
+    def mix(self, picture_frames: int) -> tuple[bytes | None, int, list[str]]:
+        """(PCM or None, the scene's length in frames, the mix's warnings)."""
+        if not self.cues and self.playing is None:
+            return None, picture_frames, []
+        playing = self.playing
+        return voice.mix(self.cues, self.paths, picture_frames,
+                         (lambda n: music.render(playing, n)) if playing is not None else None)
+
+
+def prepare_sound(spec: scenes.Spec, with_voice: bool, with_music: bool, progress) -> Sound:
+    """The scene's narration (each cue's recording or the stand-in voice) and its music, made or read from disk."""
+    made = Sound([], [], spec.music if with_music else None)
     cues = spec.cues if with_voice else []
     if cues:
         directory = voice.voice_dir(spec.name)
         before = {p.name for p in directory.iterdir()} if directory.is_dir() else set()
-        progress(f'Speaking {len(cues)} cues')
+        progress(f'speaking {len(cues)} cues')
         try:
-            paths, warnings = voice.speak(spec.name, cues,
-                                          progress=lambda done, of: progress(f'Speaking {done} of {of}'))
-            for cue, p in zip(cues, paths):
+            made.paths, made.warnings = voice.speak(spec.name, cues,
+                                                    progress=lambda done, of: progress(f'speaking {done} of {of}'))
+            made.cues = cues
+            for cue, p in zip(cues, made.paths):
                 used = bool(cue.file) and (voice.VIDEO_DIR / cue.file).is_file()
                 status = 'file' if used else 'cached' if p.name in before else 'spoken'
-                cue_report.append(f'cue {cue.stamp} (line {cue.line}): {voice.duration_of(p):.2f} s, {status}')
+                made.cue_report.append(f'cue {cue.stamp} (line {cue.line}): {voice.duration_of(p):.2f} s, {status}')
         except voice.VoiceError as error:
-            voice_note = f'no voice: {str(error).splitlines()[0]}'
-            warnings.append(str(error))
-            cues, paths = [], []
-    playing = spec.music if with_music else None
-    if not cues and playing is None:
-        return None, picture_frames, warnings, voice_note, cue_report
-    if playing is not None:
-        progress(f'Playing the {playing.song} song')
-        cue_report.append(f'music: {playing.song}, volume {playing.volume}, {"looping" if playing.loop else "once"}')
-    pcm, length, mixed = voice.mix(cues, paths, picture_frames,
-                                   (lambda n: music.render(playing, n)) if playing is not None else None)
-    return pcm, length, warnings + mixed, voice_note, cue_report
+            made.voice_note = f'no voice: {str(error).splitlines()[0]}'
+            made.warnings.append(str(error))
+    if made.playing is not None:
+        song = made.playing.song
+        progress(f'capturing the {song} song' if not music.capture_path(song).is_file() else '')
+        music.capture(song)
+        made.cue_report.append(f'music: {song}, volume {made.playing.volume}, '
+                               f'{"looping" if made.playing.loop else "once"}')
+    progress('')
+    return made
 
 
 def build(path: Path, scale: float, with_voice: bool, with_music: bool, previous: Built | None, progress,
           cancelled) -> Built | None:
-    """The scene at `path` built whole: its frames (those of `previous` when the picture is the same), its sound.
-    None when cancelled."""
+    """The scene at `path` built whole: its frames (those of `previous` when the picture is the same) and, at the same
+    time in a thread of its own, its sound. None when cancelled."""
     spec = scenes.parse(path.read_text(encoding='utf-8'), path.stem, str(path))
+    notes = {'picture': '', 'sound': ''}
+
+    def note(kind):
+        def say(text: str):
+            notes[kind] = text
+            line = ' · '.join(t for t in notes.values() if t)
+            progress(line[:1].upper() + line[1:])
+        return say
+
+    made: dict = {}
+
+    def make_sound():
+        try:
+            made['sound'] = prepare_sound(spec, with_voice, with_music, note('sound'))
+        except BaseException as error:  # noqa: BLE001  (raised where the build waits for it)
+            made['error'] = error
+
+    sounding = threading.Thread(target=make_sound, daemon=True)
+    sounding.start()
     key = scenes.picture_key(spec, scale)
     reuse = previous is not None and previous.key == key
     if reuse:
-        scene = previous.scene
+        scene, frames = previous.scene, previous.frames
     else:
-        progress('Making the canvases')
+        note('picture')('making the canvases')
         scene = scenes.build(spec, scale)
         need, free = scenes.memory_needed(scene), mem_available()
         if need > free - KEEP_FREE:
             raise BuildError(f'{spec.name} needs {need / 1e9:.1f} GB for {len(scene.frames)} frames at {scene.width} '
                              f'x {scene.height} and {free / 1e9:.1f} GB is free ({KEEP_FREE / 2 ** 30:.0f} GB kept '
                              f'back); play it smaller with --scale 0.5')
-    pcm, length, warnings, voice_note, cue_report = sound(spec, len(scene.frames), with_voice, with_music, progress)
-    if reuse:
-        frames = previous.frames
-    else:
-        frames = scenes.render(scene, progress=lambda done, total: progress(f'Rendering {done} of {total} frames'),
+        frames = scenes.render(scene, progress=lambda done, total: note('picture')(f'rendering {done} of {total} '
+                                                                                    f'frames'),
                                cancelled=cancelled)
         if len(frames) < len(scene.frames):
             return None
-    return Built(key, spec, scene, frames, pcm, max(length, len(frames)), warnings, voice_note, cue_report)
+        note('picture')('')
+    sounding.join()
+    if 'error' in made:
+        raise made['error']
+    made_sound = made['sound']
+    pcm, length, mixed = made_sound.mix(len(scene.frames))
+    return Built(key, spec, scene, frames, pcm, max(length, len(frames)), made_sound.warnings + mixed,
+                 made_sound.voice_note, made_sound.cue_report)
 
 
 def report(built: Built):
@@ -433,9 +473,9 @@ def screenshot(path: Path, scale: float, with_voice: bool, with_music: bool, out
     spec = scenes.parse(path.read_text(encoding='utf-8'), path.stem, str(path))
     scene = scenes.build(spec, scale)
     frame = max(0, min(len(scene.frames) - 1, round(at * FPS)))
-    pcm, length, warnings, voice_note, cue_report = sound(spec, len(scene.frames), with_voice, with_music,
-                                                          lambda _text: None)
-    report(Built('', spec, scene, [], pcm, length, warnings, voice_note, cue_report))
+    made = prepare_sound(spec, with_voice, with_music, lambda _text: None)
+    pcm, length, mixed = made.mix(len(scene.frames))
+    report(Built('', spec, scene, [], pcm, length, made.warnings + mixed, made.voice_note, made.cue_report))
     picture = scenes.render(scene, frame, 1)[0]
     image = QImage(picture, scene.width, scene.height, scene.width * 3, QImage.Format.Format_RGB888)
     if not image.save(str(out)):
