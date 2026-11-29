@@ -6843,3 +6843,39 @@ died of a CUDA out-of-memory error at its start, rerun as `-s1b`). Seeds 0-299, 
 The two seeds agree: every D7 key held at its teacher on 2.0.1.2's own arrivals gains on both starts, Digdogger most,
 Goriya level or better, and a won D7 is no slower.
 
+Seed 2 on 1000 runs (seeds 0-999, paired with `2012-1k-post-d5` and `2012-1k-d7`): **the D7 leg 84.4% against
+76.7% (+7.7 ± 1.8)**, above 2.0.1.1's 81.1% as well, ends 7x1b 63 (81), 7x1c 27 (46), 7x0d 18 (27), 7x2a 17 (22),
+7x29 7 (13); **from the entrance 86.7% against 81.7% (+5.0 ± 1.6)**, ends 7x1c 39 (73), 7x1b 28 (37), 7x2a 20
+(24), 7x0d 16 (19). Speed: a won leg 19,250 frames against 19,320 at the median, a won D7 from the entrance 13,528
+against 13,560; the fastest leg 4:45.413 against 4:40.655 (every win of this leg uses a cheated item, both models).
+Elsewhere, seed 1 on seeds 0-299: D3 from the start -1.7 ± 3.0, from the entrance -2.0 ± 2.8; D1 -0.3 ± 0.3, D1's
+leg and D2 100%; D5 from D2's triforce +4.0 ± 3.0, from the entrance -0.7 ± 2.8 (seed 2: D1 -0.3 ± 0.3). D6, D8,
+D9, D4, the tiers, seed 1's 1000-run D7 and seed 2's whole game from power on were queued and cancelled when the
+owner closed 2.0.1.x (Nov 28): D6/post-d7/D9 and 6x3a were never measured for arm 14.
+
+**Arm 14: not landed, 2.0.1.x closed.** 2.0.1.2 stays the final 2.0.1 model. Measured, arm 14 was the best D7 arm
+of the round (both seeds above 2.0.1.2 on both starts, seed 2 by 7.7 points on 1000 runs, no slower).
+
+**The recipe lesson for 2.0.2.0's PPO stage** (arms 9-14):
+
+- **Hold the keys of the leg being trained at their teachers** (`--teacher-weight` 1.0) and train them on the
+  network's own every-room arrivals (`harvested_fraction` 0.67). Freeing a key there is a coin flip from one training
+  to the next: four trainings of a free Goriya went two better and two worse at 7x1b, a free Digdogger collapsed
+  (arm 10), a free Wizzrobe doubled 6x3a's deaths once and not the next time (arms 10, 11), and the trainer's own
+  success rates showed none of it. Held, D7 gained on both seeds (arm 14). The exception is a key whose teacher is
+  itself the loss (D9's Ganon, Patra, Wizzrobe in arm 9): there, free beat the teacher.
+- **Keep every key an earlier arm freed and improved past its teacher in `--families` as a free family** (teacher
+  weight 0, on its earlier task: arms 10-14 carried Ganon, Patra, Wizzrobe and Manhandla this way). A key outside
+  `--families` is rehearsed by default toward cache2's teacher labels at ×3 (`rehearse_keys` null = cache2's keys
+  minus `--families`), which pulls a freed key's gain back to the teacher (Aqua57's narrow Aquamentus arm: 6x3a 47
+  ends against 27).
+- **Never rehearse, or hold to, a key whose teacher collapsed.** Two shipped stage-1 teachers are collapsed final
+  checkpoints (`gen1-ganon/s1r` = it733, healthy `checkpoints/it000720`; `gen1-boss-aquamentus/s1r`, healthy
+  `it000675`); cache2's labels for those keys come from the collapsed checkpoints. Put such a key in `--families`
+  (free, or held by the healthy checkpoint) or list `--rehearse-keys` without it. Arms 9-14 rehearsed boss-aquamentus
+  from cache2 like every earlier arm.
+- **Two training seeds per arm**, judged paired against the landed version's official files on the same code
+  (arms 13 and 14 ran on seeds 0-299 against `2012-1k-*` from the frozen gen25 worktree).
+- One change at a time held up: each arm here differed from the last by one key's weight or one start, and that is
+  what told Digdogger's and Goriya's freedom apart.
+
