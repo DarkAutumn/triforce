@@ -61,8 +61,8 @@ impl Font {
         Ok(Font { kind: Kind::Outline(Box::new(font)), glyphs: Mutex::new(HashMap::new()) })
     }
 
-    /// The game's own font, from the ROM's program (`prg`): its digits, letters and punctuation, and a colon and a
-    /// plus made from its full stop (it has neither).
+    /// The game's own font, from the ROM's program (`prg`): its digits, letters and punctuation, a colon and a plus
+    /// made from its full stop and dash (it has neither), and a slash.
     pub fn game(prg: &[u8]) -> Font {
         let tiles = zelda::graphics::background_patterns(prg, true);
         let tile = |i: u8| -> [bool; 64] { std::array::from_fn(|p| tiles.0[usize::from(i)][p] != 0) };
@@ -103,6 +103,14 @@ impl Font {
             }
         }
         glyphs.insert('+', plus);
+        // A slash, two pixels wide like the letters' strokes, over their seven rows (row 7 is the gap below).
+        let mut slash = [false; 64];
+        for r in 0..7usize {
+            let c = ((6 - r) * 5 + 3) / 6;
+            slash[r * 8 + c] = true;
+            slash[r * 8 + c + 1] = true;
+        }
+        glyphs.insert('/', slash);
         Font { kind: Kind::Tiles(glyphs), glyphs: Mutex::new(HashMap::new()) }
     }
 
@@ -214,7 +222,7 @@ mod tests {
         let rom = zcore::Rom::from_ines(&bytes).unwrap();
         let font = Font::game(rom.prg());
         assert_eq!(font.width("ZELDA", 24.0), 5.0 * 24.0, "tiles of 8 scaled 3 times");
-        for c in ['A', '7', ':', '+', '.', '-'] {
+        for c in ['A', '7', ':', '+', '.', '-', '/'] {
             let mut image = Image::new(24, 24);
             font.draw(&mut image, &c.to_string(), 24.0, 0.0, 21.0, [255, 255, 255, 255]);
             assert!(ink(&image) > 0, "{c:?} draws");

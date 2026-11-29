@@ -186,6 +186,7 @@ pub const MONSTER_NAMES: &[(&str, u8)] = {
         ("gleeok", GLEEOK2),
         ("gleeok-three", GLEEOK3),
         ("gleeok-four", GLEEOK4),
+        ("gleeok-head", GLEEOK_HEAD),
         ("patra", PATRA),
     ]
 };
@@ -195,27 +196,44 @@ pub fn kind_named(name: &str) -> Option<u8> {
     MONSTER_NAMES.iter().find(|(n, _)| *n == name).map(|(_, k)| *k)
 }
 
-/// The first room the game spawns a monster of `kind` in: `level`'s own rooms first (`zelda::graphics::levels::
-/// level_rooms`, in order; drawn in that level's palette), then levels 1-9's, then the overworld's: (level, room).
+/// Monsters no room spawns, drawn in the room of another that makes them (a Gleeok's flying head: cut from its
+/// neck), standing where that one starts.
+const MADE_BY: [(u8, [u8; 4]); 1] = {
+    use zelda::enums::enemy::*;
+    [(GLEEOK_HEAD, [GLEEOK, GLEEOK2, GLEEOK3, GLEEOK4])]
+};
+
+/// The kinds whose objects in a room stand for a monster of `kind`: its own, else what makes it ([`MADE_BY`]).
+fn stand_ins(kind: u8) -> Vec<u8> {
+    MADE_BY.iter().find(|(k, _)| *k == kind).map_or_else(|| vec![kind], |(_, by)| by.to_vec())
+}
+
+/// The first room the game spawns a monster of `kind` in (or what makes it, [`MADE_BY`]): `level`'s own rooms first
+/// (`zelda::graphics::levels::level_rooms`, in order; drawn in that level's palette), then levels 1-9's, then the
+/// overworld's: (level, room).
 pub fn home(prg: &[u8], kind: u8, level: Option<u8>) -> Option<(u8, u8)> {
+    let kinds = stand_ins(kind);
     let order = level.into_iter().chain((1..=9u8).filter(|l| Some(*l) != level)).chain([0]);
     order
         .flat_map(|l| {
             let rooms = zelda::graphics::levels::level_rooms(prg, l).unwrap_or_default();
             rooms.into_iter().map(move |room| (l, room))
         })
-        .find(|&(l, room)| room_monsters(prg, l, room, &SpawnConfig::default()).iter().any(|m| m.kind == kind))
+        .find(|&(l, room)| {
+            room_monsters(prg, l, room, &SpawnConfig::default()).iter().any(|m| kinds.contains(&m.kind))
+        })
 }
 
 /// Monsters the game makes of several objects of one kind (Manhandla: a centre and four heads): drawn whole.
 const MADE_OF_PARTS: [u8; 1] = [zelda::enums::enemy::MANHANDLA];
 
 /// A monster of `kind` as the game draws it standing in `room` of `level` (that room's sprite patterns and palette),
-/// animating as it does there (a monster of parts, all of them, each on its own clock); None when the room has none
-/// or the game draws none.
+/// animating as it does there (a monster of parts, all of them, each on its own clock; one no room spawns, where
+/// what makes it stands); None when the room has none or the game draws none.
 pub fn monster(prg: &[u8], kind: u8, level: u8, room: u8) -> Option<Animation> {
+    let kinds = stand_ins(kind);
     let all = room_monsters(prg, level, room, &SpawnConfig::default());
-    let ours = all.into_iter().filter(|m| m.kind == kind).map(|m| Monster { visible: true, ..m });
+    let ours = all.into_iter().filter(|m| kinds.contains(&m.kind)).map(|m| Monster { kind, visible: true, ..m });
     let shown: Vec<Monster> = if MADE_OF_PARTS.contains(&kind) { ours.collect() } else { ours.take(1).collect() };
     let parts = monster_animations(prg, level, room, &shown);
     match parts.len() {
@@ -318,6 +336,14 @@ mod tests {
         let first = &whole.frames[0].render.image;
         assert_eq!((first.width, first.height), (48, 48));
         assert_eq!(home(rom.prg(), kind_named("ganon").unwrap(), Some(9)), Some((9, 0x42)));
+        // Gleeok's flying head spawns in no room: it is drawn in Level 4's Gleeok room (4:0x13), a head, not the
+        // 24 x 60 body and necks.
+        let head = kind_named("gleeok-head").unwrap();
+        assert_eq!(home(rom.prg(), head, Some(4)), Some((4, 0x13)));
+        let drawn = monster(rom.prg(), head, 4, 0x13).unwrap();
+        let first = &drawn.frames[0].render.image;
+        assert!(first.width <= 16 && first.height <= 16, "{} x {}", first.width, first.height);
+        assert!(first.rgba.chunks_exact(4).any(|p| p[3] == 255));
     }
 }
 

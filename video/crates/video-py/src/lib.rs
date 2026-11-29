@@ -661,9 +661,9 @@ fn monster_animation(name: &str, level: Option<u8>, room: Option<u8>) -> PyResul
         .ok_or_else(|| err(format!("no {name} in level {level} room {room:#04x}")))
 }
 
-/// One split: name, level (None: Zelda), the world record's time there and the record holder's best segment
-/// (seconds), its boss (a monster's name) or None.
-type SplitSpec = (String, Option<u8>, f64, f64, Option<String>);
+/// One split: name, level (None: Zelda), the world record's time there (seconds), its boss (a monster's name) or
+/// None.
+type SplitSpec = (String, Option<u8>, f64, Option<String>);
 
 /// The splits panel of the replay at `path` (`video_render::splits`): a canvas of one live render `width` x `height`
 /// canvas pixels drawn `detail` times finer, its frame t the panel at replay frame `start + t`. Fonts by `font`'s
@@ -688,10 +688,10 @@ fn splits_panel(
     let moments = moments(py, &path)?;
     let splits = splits
         .into_iter()
-        .map(|(name, level, wr, gold, boss)| {
+        .map(|(name, level, wr, boss)| {
             // The split's level first (Zelda's: Level 9), so its boss is drawn in that level's palette.
             let icon = boss.map(|b| monster_animation(&b, Some(level.unwrap_or(9)), None)).transpose()?;
-            Ok(Split { name, level, wr, gold, icon })
+            Ok(Split { name, level, wr, icon })
         })
         .collect::<PyResult<Vec<_>>>()?;
     let style = Style {

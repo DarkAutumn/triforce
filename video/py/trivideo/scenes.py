@@ -154,12 +154,11 @@ class Controller:
 
 @dataclass(frozen=True)
 class Split:
-    """One split: its name, level (None: Zelda), the world record's time there and the record holder's best for its
-    segment (seconds), its boss (a name of MONSTERS) or None."""
+    """One split: its name, level (None: Zelda), the world record's time there (seconds), its boss (a name of
+    MONSTERS) or None."""
     name: str
     level: int | None
     wr: float
-    gold: float
     boss: str | None = None
 
 
@@ -438,7 +437,7 @@ REPLAY_ITEM_KEYS = ("replay", "mode", "menus", "scrolls", *EXPLODE_ONLY_KEYS, "c
                     "start", *ITEM_KEYS)
 CONTROLLER_KEYS = ("x", "y", "width", "detail")
 SPLITS_KEYS = ("x", "y", "width", "height", "detail", "font", "title", "subtitle", "splits")
-SPLIT_KEYS = ("name", "level", "wr", "vs-gold", "boss")
+SPLIT_KEYS = ("name", "level", "wr", "boss")
 ROOM_NAMES_KEYS = ("x", "y", "width", "height", "detail", "font")
 MAPS = ("world", "overworld", "dungeons")
 
@@ -542,8 +541,7 @@ def _font(where: str, spec) -> str:
 
 
 def _splits(where: str, raw) -> Splits:
-    """A splits panel: each split's `wr` the record's time there, `vs-gold` how much slower than the record holder's
-    best that segment was (a negative: the record's segment was itself his best, by that much)."""
+    """A splits panel: each split's `wr` the record's time there, `boss` the monster drawn beside it."""
     _keys(where, raw, SPLITS_KEYS, ("x", "y", "width", "height", "splits"))
     rows = raw["splits"]
     if not isinstance(rows, list) or not rows:
@@ -560,12 +558,10 @@ def _splits(where: str, raw) -> Splits:
         wr = _time(f"{rw}.wr", row["wr"])
         if wr <= wr_before:
             raise SceneError(f"{rw}.wr: {row['wr']} is not after the split before it")
-        vs_gold = _time(f"{rw}.vs-gold", row.get("vs-gold", 0))
         boss = row.get("boss")
         if boss is not None and boss not in MONSTERS:
             raise SceneError(f"{rw}.boss: {boss!r} is not one of {', '.join(MONSTERS)}")
-        splits.append(Split(str(row["name"]), None if level == "zelda" else level, wr,
-                            wr - wr_before - max(vs_gold, 0.0), boss))
+        splits.append(Split(str(row["name"]), None if level == "zelda" else level, wr, boss))
         wr_before = wr
     return Splits(x=_length(f"{where}.x", raw["x"]), y=_length(f"{where}.y", raw["y"]),
                   width=_int(f"{where}.width", raw["width"], 1), height=_int(f"{where}.height", raw["height"], 1),
@@ -1022,7 +1018,7 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
             if item.splits is not None:
                 s = item.splits
                 regular, bold = font_files(s.font)
-                rows = [(r.name, r.level, r.wr, r.gold, r.boss) for r in s.splits]
+                rows = [(r.name, r.level, r.wr, r.boss) for r in s.splits]
                 panel = trivideo.splits_panel(REPO / item.replay, rows, s.width, s.height, start, s.detail, regular,
                                               bold, s.title, s.subtitle)
                 built.add(f"{item_name}-splits", panel, *attached_place(item, s), item.z, item.scale)

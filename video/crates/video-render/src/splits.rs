@@ -1,8 +1,8 @@
 //! A speedrun's splits beside the run (`video/DESIGN.md` "Scenes"): each split (a level's Triforce piece touched, or
-//! Zelda) with its boss, the run's time at it, the difference to the world record's and to the record holder's best
-//! segment (his gold), the timer running from the frame Link is first controllable. Drawn frame by frame from the
-//! run's moments (`crate::moments`), `detail` times finer than its canvas, laid out by its width (a unit, `u`, is a
-//! 400th of it). Ahead is blue, behind red, a segment better than gold gold: never red against green.
+//! Zelda) with its boss, the run's time at it, the difference to the world record's and the record's time there,
+//! the timer running from the frame Link is first controllable. Drawn frame by frame from the run's moments
+//! (`crate::moments`), `detail` times finer than its canvas, laid out by its width (a unit, `u`, is a 400th of it).
+//! Ahead is blue, behind red: never red against green.
 
 use crate::Image;
 use crate::canvas::{Animation, Live, LiveFrame, animation_frame};
@@ -13,14 +13,13 @@ use std::sync::Arc;
 /// The NES's frames a second.
 pub const FPS: f64 = 60.0988;
 
-/// One split to compare with: its name, its level (`None`: Zelda), the world record's time at it and the record
-/// holder's best time for its segment (seconds), and its icon (a boss's animation).
+/// One split to compare with: its name, its level (`None`: Zelda), the world record's time at it (seconds), and its
+/// icon (a boss's animation).
 #[derive(Clone, Debug)]
 pub struct Split {
     pub name: String,
     pub level: Option<u8>,
     pub wr: f64,
-    pub gold: f64,
     pub icon: Option<Animation>,
 }
 
@@ -55,11 +54,9 @@ const BOTTOM: [f32; 3] = [11.0, 15.0, 28.0];
 const EDGE: Rgba = [52, 64, 104, 255];
 const TITLE: Rgba = [232, 196, 104, 255];
 const MUTED: Rgba = [138, 148, 176, 255];
-const DIM: Rgba = [96, 104, 130, 255];
 const TEXT: Rgba = [236, 238, 246, 255];
 const AHEAD: Rgba = [96, 170, 255, 255];
 const BEHIND: Rgba = [255, 104, 104, 255];
-const GOLD: Rgba = [255, 210, 74, 255];
 const CURRENT: Rgba = [70, 100, 190, 80];
 const STRIPE: Rgba = [96, 170, 255, 255];
 
@@ -100,17 +97,16 @@ impl Panel {
         let (regular, bold) = (&self.style.regular, &self.style.bold);
         bold.draw(&mut image, &self.style.title, 17.0 * u, 16.0 * u, 32.0 * u, TITLE);
         regular.draw(&mut image, &self.style.subtitle, 11.0 * u, 16.0 * u, 50.0 * u, MUTED);
-        let cols = [250.0 * u, 318.0 * u, 386.0 * u];
-        for (label, right) in ["Time", "+/-", "vs gold"].iter().zip(cols) {
+        // Right edges of the columns: the run's time, its difference to the record's, the record's.
+        let cols = [205.0 * u, 300.0 * u, 386.0 * u];
+        for (label, right) in ["Time", "+/- WR", "WR"].iter().zip(cols) {
             right_aligned(regular, &mut image, label, 9.5 * u, right, 72.0 * u, MUTED);
         }
-        let footer = 96.0;
+        let footer = 80.0;
         let (rows_top, rows_bottom) = (80.0, hu - footer);
         let row_h = ((rows_bottom - rows_top) / self.splits.len().max(1) as f32).min(42.0);
         let now = self.time(f);
         let current = self.ours.iter().position(|o| o.is_none_or(|of| of > f));
-        let mut wr_before = 0.0;
-        let mut ours_before = Some(0.0);
         for (i, split) in self.splits.iter().enumerate() {
             let top = (rows_top + row_h * i as f32) * u;
             let mid = top + row_h * u / 2.0;
@@ -126,17 +122,11 @@ impl Panel {
             }
             let name_color = if done.is_some() || current == Some(i) { TEXT } else { MUTED };
             regular.draw(&mut image, &split.name, 13.0 * u, 48.0 * u, base, name_color);
-            let wr_segment = split.wr - wr_before;
             match done {
                 Some(at) => {
                     right_aligned(regular, &mut image, &clock(at), 13.0 * u, cols[0], base, TEXT);
                     let ahead = at - split.wr;
                     right_aligned(regular, &mut image, &delta(ahead), 12.0 * u, cols[1], base, pace(ahead));
-                    if let Some(before) = ours_before {
-                        let vs_gold = (at - before) - split.gold;
-                        let color = if vs_gold <= 0.0 { GOLD } else { BEHIND };
-                        right_aligned(regular, &mut image, &delta(vs_gold), 12.0 * u, cols[2], base, color);
-                    }
                 }
                 None if current == Some(i) && f >= self.timer => {
                     right_aligned(regular, &mut image, &clock(now), 13.0 * u, cols[0], base, TEXT);
@@ -144,11 +134,9 @@ impl Panel {
                         right_aligned(regular, &mut image, &delta(now - split.wr), 12.0 * u, cols[1], base, BEHIND);
                     }
                 }
-                None => right_aligned(regular, &mut image, &clock(split.wr), 13.0 * u, cols[0], base, DIM),
+                None => {}
             }
-            let _ = wr_segment;
-            ours_before = done;
-            wr_before = split.wr;
+            right_aligned(regular, &mut image, &clock(split.wr), 13.0 * u, cols[2], base, MUTED);
         }
         let line = (hu - footer + 4.0) * u;
         fill_rect(&mut image, (12.0 * u, line, w as f32 - 12.0 * u, line + 1.0 * u), EDGE);
@@ -156,11 +144,7 @@ impl Panel {
             Some(i) if now > self.splits[i].wr => BEHIND,
             _ => TEXT,
         };
-        right_aligned(bold, &mut image, &clock(now), 44.0 * u, cols[2], (hu - 38.0) * u, timer_color);
-        let wr_total = self.splits.last().map_or(0.0, |s| s.wr);
-        let sum_of_gold: f64 = self.splits.iter().map(|s| s.gold).sum();
-        let footnote = format!("WR {}   ·   gold sum {}", clock(wr_total), clock(sum_of_gold));
-        right_aligned(regular, &mut image, &footnote, 10.5 * u, cols[2], (hu - 14.0) * u, MUTED);
+        right_aligned(bold, &mut image, &clock(now), 44.0 * u, cols[2], (hu - 22.0) * u, timer_color);
         image
     }
 }
@@ -310,21 +294,30 @@ mod tests {
         assert_eq!(delta(552.3), "+9:12.3");
     }
 
-    /// The panel shows a split taken: its time, ahead in blue (never green), the gold difference in gold.
+    /// The panel shows a split taken ahead of the record in blue (never green), and the run behind the record's time
+    /// at the split it is on in red.
     #[test]
     fn a_split_taken_is_drawn_and_coloured() {
         let Ok(font) = Font::open(std::path::Path::new("/usr/share/fonts/noto/NotoSans-Regular.ttf")) else { return };
         let font = Arc::new(font);
         let style = Style { regular: Arc::clone(&font), bold: font, title: "T".into(), subtitle: "S".into() };
-        let split = |name: &str, level, wr, gold| Split { name: name.into(), level, wr, gold, icon: None };
-        let splits = vec![split("Level 3", Some(3), 130.0, 125.0), split("Zelda", None, 400.0, 250.0)];
+        let split = |name: &str, level, wr| Split { name: name.into(), level, wr, icon: None };
+        let splits = vec![split("Level 3", Some(3), 130.0), split("Zelda", None, 400.0)];
         let moments = Moments { controllable: Some(100), triforces: vec![(3, 100 + 7212)], ..Moments::default() };
         let panel = Panel::new(splits, &moments, 0, (200, 200), 4, style);
-        let image = panel.draw(100 + 7300);
-        let has = |c: Rgba| image.rgba.chunks_exact(4).any(|p| (0..3).all(|i| p[i].abs_diff(c[i]) < 8));
-        assert!(has(AHEAD), "120 s against the record's 130: ahead");
-        assert!(has(GOLD), "a 120 s segment against a gold of 125: gold");
-        assert!(!image.rgba.chunks_exact(4).any(|p| p[1] > 150 && p[0] < 100 && p[2] < 100), "no green");
-        assert_eq!((image.width, image.height), (800, 800));
+        // In the +/- WR column only (u is 2 image pixels here: its text ends at 600): the current row's stripe is
+        // blue too.
+        let has = |image: &Image, c: Rgba| {
+            (0..image.height).any(|y| {
+                (420..600).any(|x| (0..3).all(|i| image.pixel(x, y)[i].abs_diff(c[i]) < 8))
+            })
+        };
+        let early = panel.draw(100 + 7300);
+        assert!(has(&early, AHEAD), "120 s against the record's 130: ahead");
+        assert!(!has(&early, BEHIND));
+        assert!(!early.rgba.chunks_exact(4).any(|p| p[1] > 150 && p[0] < 100 && p[2] < 100), "no green");
+        assert_eq!((early.width, early.height), (800, 800));
+        let late = panel.draw(100 + (410.0 * FPS) as u32);
+        assert!(has(&late, BEHIND), "410 s on the way to Zelda, the record's 400: behind");
     }
 }

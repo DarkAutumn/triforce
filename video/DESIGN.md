@@ -244,26 +244,29 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   4.5 shows 426 across) and drawn `detail` times finer than the canvas (`Live::detail`, default 6: sharp where the
   game is scaled up): `controller: {x, y, width, detail}`, the pad it is played with, the buttons held lit frame for
   frame (`video_render::controller`); `splits: {x, y, width, height, detail, font, title, subtitle, splits}`, a
-  speedrun's splits panel (`video_render::splits`): each split `{name, level (1-9 or zelda), wr, vs-gold, boss}`,
-  the world record's time there and how much slower its segment was than the record holder's best (gold; negative:
-  the record's segment was his best), the boss a monster's name; the run's time at a level is the first frame of its
-  Triforce piece touched (mode `$12`), Zelda's the first frame of mode `$13`, the timer from the first frame Link
-  can be moved (`video_render::moments`, read once per replay and kept under `video/assets/moments/`, keyed by its
-  code and the ROM's program); laid out by its width, a navy plate, the current split lit, ahead blue and behind red
-  (never red against green: the owner is colourblind), a segment under gold in gold, the running timer, the record's
-  total and the sum of golds; `room-names: true` or `{x, y, width, height, detail, font}`, each room with a canonical
+  speedrun's splits panel (`video_render::splits`): each split `{name, level (1-9 or zelda), wr, boss}`, the world
+  record's time there and the monster drawn beside it, in the split's level's colours; the run's time at a level is
+  the first frame of its Triforce piece touched (mode `$12`), Zelda's the first frame of mode `$13`, the timer from
+  the first frame Link can be moved (`video_render::moments`, read once per replay and kept under
+  `video/assets/moments/`, keyed by its code and the ROM's program); laid out by its width, a navy plate, the
+  columns `Time` (the run's, running on the current split), `+/- WR` (ahead blue, behind red: never red against
+  green, the owner is colourblind; the record holder's golds were tried and dropped, the owner: "not as interesting
+  as I thought") and `WR`, the current split lit, the running timer; `room-names: true` or `{x, y, width, height,
+  detail, font}`, each room with a canonical
   name (`triforce/game.yaml`'s names ending in `*`, the owner's) on a plate once Link plays in it (the owner: after
   the room's scroll, not during it; game mode 5, a level's curtain open): in 0.4 s, held 2.5 s, out 0.6 s, the next
   named room replacing it (`video_render::names`). A `font` is `game` (the game's own letters, its tiles `$00`-`$2F`
-  scaled by whole numbers, a colon and a plus made from its full stop; no `%`, `/` or `·`), a family fontconfig knows
-  (`FiraCode Nerd Font`, `Noto Sans`, regular and bold) or a font file
-  (`video_render::text`, `fontdue`).
+  scaled by whole numbers, a colon and a plus made from its full stop and dash, a slash drawn in their stroke; no
+  `%` or `·`; the owner's choice for the full run), a family fontconfig knows (`FiraCode Nerd Font`, `Noto Sans`,
+  regular and bold) or a font file (`video_render::text`, `fontdue`).
 - **A monster** (the owner: "any monster, any place, any scale", built generically): `- monster: NAME` (a name of
   `trivideo.MONSTER_NAMES`: `manhandla`, `blue-darknut`, `gleeok-four`, ...) with the canvas item keys and `level`
   and `room`: drawn as the game draws it standing there, animating, in that room's patterns and palette; `level`
   alone (or neither) takes the first room the game spawns it in, that level's own rooms first
   (`video_render::enemies::{kind_named, home, monster}`). Manhandla is drawn whole (his centre and four heads, five
-  objects of one kind); the others as their first object.
+  objects of one kind); a monster no room spawns where what makes it stands (`gleeok-head`, Gleeok's flying head:
+  the owner, "more understandable than the long-boy", Gleeok's start pose of body and stacked necks); the others as
+  their first object.
 - **Music**: `music: {song: overworld, volume: 0.4, loop: true}` under the whole scene: one of the game's songs
   (`overworld`, `dungeon`, `level-9`, `title`, `ending`, `ganon`, `zelda`, `end-of-level`, `item`), captured once
   by the game's own sound driver alone (`zcore::tracks::capture`: the driver from zeroed RAM on its own 6502, no
@@ -567,3 +570,5 @@ Building and testing (directly, not through the job queue, until the owner says 
   record's 2:04.9) to 108,968 (Level 8), Zelda on its last frame (136,842: 36:47.4); 26 entries into named rooms.
   Fixed with it: a shot's `for` past 10 minutes was refused (the limit is `until`'s alone). Open: the record's own
   timing start (ours: the first frame Link can be moved).
+  The owner's picks the same day: the game's font; the room-name plate after the room's scroll, not during it; the
+  golds dropped, the columns `Time`, `+/- WR`, `WR`; Gleeok as one head (`gleeok-head`).
