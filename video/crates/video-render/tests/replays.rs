@@ -394,3 +394,65 @@ fn the_follow_path_keeps_link_centred_and_glides_through_doorways() {
     assert!(q(&steps, 1.0) <= 5.0, "the camera jumps {} pixels in a frame", q(&steps, 1.0));
     assert!(q(&off, 0.5) == 0.0 && q(&off, 0.9) == 0.0, "Link off the centre while he walks");
 }
+
+/// Room scrolls placed from the room entered (`zelda::screen::Tracker`): every slide's last picture is the room
+/// entered whole (the vertical split's 5 lines aside), a whirlwind's slide starts one room back from the room it
+/// arrives in (the room before it, `WhirlwindPrevRoomId`, not where the flute was played), and a dungeon's door out
+/// of the level (its scroll's init, then mode 2) stays in the dungeon's room.
+#[test]
+fn scrolls_land_in_the_room_entered() {
+    use zelda::enums::Direction;
+    use zelda::screen::{Frame, Screen, Scroll, ScrollPhase, Tracker};
+    let Some(rom) = rom() else { return };
+    let mut p = player(&rom);
+    let mut tracker = Tracker::default();
+    // Each frame read, and the (level, room) it left.
+    let mut frames: Vec<(Frame, (u8, u8))> = Vec::new();
+    while p.step(false).unwrap() {
+        let ram = p.nes().ram();
+        frames.push((tracker.after(ram), (ram[0x10], ram[0xEB])));
+    }
+    use ScrollPhase::{Armed, Moving, Settling, Starting};
+    let sliding =
+        |s: Screen| matches!(s, Screen::Scroll(Scroll { phase: Armed | Starting | Moving { .. } | Settling, .. }));
+    let place = |f: &Frame| f.drawn.place.map(|p| (p.level, p.room));
+    let (mut slides, mut whirlwinds, mut door_exits, mut same_room) = (0, 0, 0, 0);
+    // The room a scroll leaves: the place of the first picture drawn with it.
+    let mut from = None;
+    for i in 2..frames.len() {
+        let ((before, _), (now, left)) = (frames[i - 1], frames[i]);
+        if matches!(now.drawn.screen, Screen::Scroll(_)) && !matches!(before.drawn.screen, Screen::Scroll(_)) {
+            from = place(&now);
+        }
+        if sliding(before.drawn.screen) && !sliding(now.drawn.screen) {
+            slides += 1;
+            // `now` left mode 4, `RoomId` the room entered.
+            assert_eq!(place(&before), Some(left), "frame {i}: the slide's last picture");
+            assert!(matches!(before.drawn.offset, (0, 0) | (0, 5)), "frame {i}: {:?}", before.drawn.offset);
+            same_room += usize::from(from == Some(left));
+        }
+        if let Screen::Scroll(Scroll { whirlwind: true, phase: Armed, dir }) = before.drawn.screen
+            && !sliding(frames[i - 2].0.drawn.screen)
+        {
+            whirlwinds += 1;
+            let back = match dir {
+                Direction::E => (-256, 0),
+                Direction::W => (256, 0),
+                Direction::S => (0, -176),
+                _ => (0, 176),
+            };
+            assert_eq!(before.drawn.offset, back, "frame {i}: a whirlwind's slide starts a room back");
+            assert_ne!(place(&before), from, "frame {i}: a whirlwind arrives away from the flute");
+        }
+        if now.left == Screen::LevelLoad && matches!(before.left, Screen::Scroll(_)) {
+            door_exits += 1;
+            let (dungeon, _) = frames[i - 2].1;
+            assert!(dungeon > 0, "frame {i}: a door out of a level");
+            for f in [&frames[i - 1].0, &frames[i].0] {
+                assert_eq!(f.drawn.place.map(|p| p.level), Some(dungeon), "frame {i}: still the dungeon's room");
+                assert_eq!(f.drawn.offset, (0, 0));
+            }
+        }
+    }
+    eprintln!("{slides} slides, {whirlwinds} whirlwinds, {door_exits} doors out of a level, {same_room} to the same room");
+}

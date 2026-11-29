@@ -1,16 +1,17 @@
 //! An exploded replay (`video/DESIGN.md` "Scenes"): every room the replay plays in, all at once, each in its place in
 //! the world, each looping its own frames (every visit's, one after another) on its own clock.
 //!
-//! The replay is played once, rendered: every frame the overlay draws ([`crate::replays::play_area_origin`]), never
-//! the menuing, and the room scrolls only when asked for, is kept as its play area (256 x 176, NES colour indices)
-//! and given to the room whose place it is drawn at (a cave's or the stairs' frames to the room they are drawn over;
-//! a scroll's frames to the room it scrolls into, each drawn where the scroll had it). A room's loop is its frames in
-//! the replay's order. Its clock is set so that the first frame of its first visit shows on the scene frame the
-//! replay reaches it: following Link from room to room plays the game as it was played (a later visit to a room
-//! comes round in the room's loop, not when the game came back).
+//! The replay is played once, rendered: every frame whose picture shows a place (`zelda::screen`'s [`Tracker`]:
+//! a room, a cave or a cellar, where the frame before left the game), never the menuing, and the rest as [`Keep`]
+//! says, is kept as its play area (256 x 176, NES colour indices) and given to the room whose place it is (a cave's
+//! or the stairs' frames to the room they are drawn over, a death's to where Link died, the ending's to Zelda's room;
+//! a scroll's init to the room left, its slide to the room entered, each drawn where the scroll had it). A room's
+//! loop is its frames in the replay's order. Its clock is set so that the first frame of its first visit shows on
+//! the scene frame the replay reaches it: following Link from room to room plays the game as it was played (a later
+//! visit to a room comes round in the room's loop, not when the game came back).
 
 use crate::canvas::{Canvas, Content, Item, Live, LiveFrame};
-use crate::replays::{Track, play_area_origin};
+use crate::replays::picture_origin;
 use crate::{Image, ROOM_H, ROOM_W, world};
 use anyhow::Context;
 use replay::{Player, Replay};
@@ -21,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use zcore::Rom;
 use zcore::machine::PALETTE;
-use zelda::screen::{Screen, Underground, menuing};
+use zelda::screen::{Blank, Screen, Tracker, Underground};
 
 const SCREEN_W: usize = 256;
 const PLAY_TOP: usize = 64;
@@ -43,13 +44,15 @@ struct Room {
 pub struct Keep {
     /// The room scrolls.
     pub scrolls: bool,
-    /// The caves (game modes `$0B`, `$0C`: asm:ModeBCave_Init, asm:ModeCShortcut_Init); without them a cave visit
-    /// leaves nothing in its room's loop.
+    /// The caves (game modes `$0B`, `$0C`: asm:ModeBCave_Init, asm:ModeCShortcut_Init): every picture of one, on the
+    /// way in and out and a death in one too; without them a cave visit leaves nothing in its room's loop.
     pub caves: bool,
-    /// The curtain on a level (mode 2's blank screen, mode 3's room opening from the middle, the frame after it);
-    /// without it those frames are left out.
+    /// The curtains: a level's (its load and init drawn black, the room opening from the middle, and the frame after,
+    /// its edges still black), the end of a level's (the wait, the curtain closing, Link over black: mode `$12`
+    /// submodes 3-4) and the ending's closing on Zelda's room; without them those frames are left out.
     pub curtains: bool,
-    /// The blank screens of going into or out of a cave or a cellar (one colour all over, passing).
+    /// The blank screens of going into or out of a cave or a cellar (the play area off or black between the two
+    /// places, and a fade's frames that are one colour).
     pub blank_screens: bool,
 }
 
@@ -105,8 +108,15 @@ pub struct Exploded {
     rooms: Vec<Room>,
 }
 
-/// The code that decides what an explosion keeps: a kept explosion made by other code is not read back.
-const SOURCES: [&str; 2] = [include_str!("explode.rs"), include_str!("replays.rs")];
+/// The code that decides what an explosion keeps and where (this file, the overlay's placement, `zelda::screen`, the
+/// world's rooms and the dungeons' grids): a kept explosion made by other code is not read back.
+const SOURCES: [&str; 5] = [
+    include_str!("explode.rs"),
+    include_str!("replays.rs"),
+    zelda::screen::SOURCE,
+    include_str!("world.rs"),
+    include_str!("lib.rs"),
+];
 
 /// How far the explosion being made has got: replay frames played << 32 | frames.
 static PROGRESS: AtomicU64 = AtomicU64::new(0);
@@ -117,13 +127,8 @@ pub fn progress() -> (u32, u32) {
     ((p >> 32) as u32, p as u32)
 }
 
-/// The world cell (column, row) of a picture drawn at `(x, y)`, its top-left rounded to the room it is in.
-fn cell(x: i32, y: i32) -> (i32, i32) {
-    (x.div_euclid(ROOM_W as i32), y.div_euclid(ROOM_H as i32))
-}
-
-/// A kept frame being exploded: its room cell, where its picture is drawn, the room the overlay shows.
-type Placed = ((i32, i32), (i32, i32), (u8, u8));
+/// A kept frame being exploded: the (level, room) of the place its picture shows, where the picture is drawn.
+type Placed = ((u8, u8), (i32, i32));
 
 impl Exploded {
     /// Play the replay once and explode it, keeping what `keep` says.
@@ -134,70 +139,51 @@ impl Exploded {
             Err(std::io::Error::other(format!("the replay starts from state file {name}, which videos do not read")))
         })
         .context("play the replay")?;
-        let mut track = Track::default();
+        let mut tracker = Tracker::default();
         let mut pictures = Vec::with_capacity(frames as usize * PLAY);
         let mut replay_frames = Vec::new();
-        // Each kept frame's room cell, picture place and the room the overlay shows; scroll frames wait for the room
-        // they scroll into.
         let mut placed: Vec<Placed> = Vec::new();
-        let mut scrolling: Vec<usize> = Vec::new();
-        // What the frame before showed: a frame is drawn with the curtain the frame before left.
-        let mut before = Screen::NoRoom;
         while player.step(true)? {
             let f = player.frame() - 1;
             if f % 1024 == 0 {
                 PROGRESS.store(u64::from(f) << 32 | u64::from(frames), Ordering::Relaxed);
             }
-            let ram = player.nes().ram();
-            let screen = Screen::read(ram);
-            let drawn_with = std::mem::replace(&mut before, screen);
-            track = track.after(ram);
-            let scroll = screen == Screen::Scroll;
-            let curtain = matches!(drawn_with, Screen::Curtain { .. });
-            if menuing(ram)
-                || (scroll && !keep.scrolls)
-                || (!keep.caves && screen.shows(Underground::Cave))
-                || (!keep.curtains && curtain)
+            let picture = tracker.after(player.nes().ram()).drawn;
+            let (Some(place), Some(origin)) = (picture.place, picture_origin(&picture)) else { continue };
+            if picture.screen.menuing()
+                || (!keep.scrolls && matches!(picture.screen, Screen::Scroll(_)))
+                || (!keep.caves && place.under.is_some_and(Underground::is_cave))
+                || (!keep.curtains && picture.curtain.is_some())
             {
                 continue;
             }
-            let Some(origin) = play_area_origin(ram, &track) else { continue };
             let pixels = player.nes().pixels().context("the frame was not rendered")?;
             let play = &pixels[PLAY_TOP * SCREEN_W..(PLAY_TOP + PLAY_H) * SCREEN_W];
-            // Passing into or out of a cave or cellar, the screen is blank while the next place is laid out.
-            let blank = matches!(screen, Screen::Passing { .. }) && play.iter().all(|&p| p == play[0]);
+            // A fade is checked by its pixels: black at its darkest step.
+            let blank = match picture.blank {
+                Blank::Yes => true,
+                Blank::Fading => play.iter().all(|&p| p == play[0]),
+                Blank::No => false,
+            };
             if !keep.blank_screens && blank {
                 continue;
             }
             pictures.extend_from_slice(play);
             replay_frames.push(f);
-            let here = cell(origin.0, origin.1);
-            if scroll {
-                scrolling.push(placed.len());
-                placed.push((here, origin, track.shown));
-                continue;
-            }
-            for &i in &scrolling {
-                placed[i].0 = here;
-            }
-            scrolling.clear();
-            placed.push((here, origin, track.shown));
+            placed.push(((place.level, place.room), origin));
         }
         PROGRESS.store(u64::from(frames) << 32 | u64::from(frames), Ordering::Relaxed);
-        let mut by_cell: BTreeMap<(i32, i32), usize> = BTreeMap::new();
+        // Rooms by their place in the world (a cave shares its overworld room's).
+        let mut by_place: BTreeMap<(i32, i32), usize> = BTreeMap::new();
         let mut rooms: Vec<Room> = Vec::new();
-        for (i, (here, origin, shown)) in placed.into_iter().enumerate() {
-            let at = *by_cell.entry(here).or_insert_with(|| {
-                rooms.push(Room {
-                    level: shown.0,
-                    room: shown.1,
-                    origin: (here.0 * ROOM_W as i32, here.1 * ROOM_H as i32),
-                    frames: Vec::new(),
-                });
+        for (i, ((level, room), at)) in placed.into_iter().enumerate() {
+            let origin = world::room_origin(level, room);
+            let r = *by_place.entry(origin).or_insert_with(|| {
+                rooms.push(Room { level, room, origin, frames: Vec::new() });
                 rooms.len() - 1
             });
-            let room = &mut rooms[at];
-            room.frames.push((i as u32, (origin.0 - room.origin.0) as i16, (origin.1 - room.origin.1) as i16));
+            let room = &mut rooms[r];
+            room.frames.push((i as u32, (at.0 - origin.0) as i16, (at.1 - origin.1) as i16));
         }
         pictures.shrink_to_fit();
         Ok(Exploded { pictures, replay_frames, rooms })
@@ -523,5 +509,41 @@ mod tests {
         assert_eq!(back.rooms[2].frames, e.rooms[2].frames);
         std::fs::write(base.with_extension("bin"), [0u8; 10]).unwrap();
         assert!(Exploded::load(&base).is_none(), "a cut file is not read back");
+    }
+
+    /// The golden run exploded without caves, curtains or blank screens, checked against the RAM each kept picture
+    /// is drawn with (what the frame before left, read raw): no cave (played in, walked into, or the first frame out
+    /// of one), no level load or curtain, no end of a level's curtain or black hold (mode `$12` submodes 3-4), no
+    /// play area of one colour; every room is labelled by its own place.
+    #[test]
+    fn the_golden_run_without_caves_curtains_or_blank_screens() {
+        let Some(bytes) = test_rom::bytes() else { return };
+        let rom = Rom::from_ines(&bytes).unwrap();
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../corpus/replays");
+        let path = path.join("golden-d3first-51-networks.tfreplay");
+        let replay = std::fs::read(path).unwrap();
+        let keep = Keep { scrolls: true, caves: false, curtains: false, blank_screens: false };
+        let e = Exploded::new(Arc::clone(&rom), replay.clone(), keep).unwrap();
+        // (level, mode, submode, updating) each frame left.
+        let mut player = Player::open(rom, Replay::parse(replay).unwrap(), &|_| unreachable!()).unwrap();
+        let mut left = Vec::new();
+        while player.step(false).unwrap() {
+            let ram = player.nes().ram();
+            left.push((ram[0x10], ram[0x12], ram[0x13], ram[0x11] != 0));
+        }
+        assert!(e.frames() > 50_000, "{} frames kept", e.frames());
+        for (k, &f) in e.replay_frames.iter().enumerate() {
+            let (level, mode, sub, updating) = left[f as usize - 1];
+            let at = format!("kept frame {k} (replay frame {f}) drawn with mode {mode:#04x} {sub} {updating}");
+            assert!(!matches!(mode, 0x02 | 0x03), "{at}: a level's curtain");
+            assert!(!(mode == 0x12 && updating && sub >= 3), "{at}: the end of a level's curtain");
+            assert!(!(matches!(mode, 0x0B | 0x0C) && (updating || sub >= 7)), "{at}: a cave");
+            assert!(!(mode == 0x0A && level == 0 && sub == 0), "{at}: the cave left");
+            let p = e.picture(k);
+            assert!(p.iter().any(|&c| c != p[0]), "{at}: one colour");
+        }
+        for r in &e.rooms {
+            assert_eq!(world::room_origin(r.level, r.room), r.origin, "room {} {:#04x}", r.level, r.room);
+        }
     }
 }

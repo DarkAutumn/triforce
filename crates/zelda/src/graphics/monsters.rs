@@ -11,6 +11,9 @@ use super::layout::{RoomState, door_type, room_tiles_by_column};
 use super::levels::{LevelBlock, grid_of, level_block, level_info};
 use super::rom;
 
+/// This file's source: a cache of anything read through it is keyed by its hash.
+pub const SOURCE: &str = include_str!("monsters.rs");
+
 /// `Spawn_PosListFacingRight`, `…Left`, `…Down`, `…Up` (bank 5, 9 bytes each): the spawn spots, by the index of
 /// Link's direction bit (0 right, 1 left, 2 down, 3 up); a byte is row (high nibble) and column (low nibble).
 const SPAWN_SPOT_LISTS: [usize; 4] = [0x1464E, 0x14657, 0x14660, 0x14669];

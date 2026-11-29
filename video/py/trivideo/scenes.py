@@ -63,10 +63,10 @@ class Item:
     checkout) drawn `mode` from replay frame `start` (`first-drawn`: the first frame that draws anything), with or
     without its menuing and room scrolls. A replay plays on the scene's clock: its frame t is the scene's frame t.
     `explode`: every room of `map` it plays in at once, each looping its own frames (`trivideo.explode`), never
-    menuing; `caves: false` leaves the caves out, `curtains: false` a level's curtain (its frames, from the black of
-    the level loading to the room open), `blank-screens: true` keeps the blank screens of going into or out
-    of a cave or cellar; `hold` (frames: under, to) holds a short room's last frame. `x` and `y` are numbers or
-    expressions (`Length`)."""
+    menuing; `caves: false` leaves the caves out, `curtains: false` the curtains (a level's, from the black of the
+    level loading to the room open; the end of a level's and the ending's closing), `blank-screens: true` keeps the
+    blank screens of going into or out of a cave or cellar; `hold` (frames: under, to) holds a short room's last
+    frame. `x` and `y` are numbers or expressions (`Length`)."""
     canvas: str | None = None
     x: "Length" = 0
     y: "Length" = 0
@@ -881,7 +881,8 @@ def render(scene: Scene, first: int = 0, count: int | None = None, progress=None
         ready = next((i for i, (_, _, names) in enumerate(pending) if all(scene.stages[n].done() for n in names)),
                      None)
         if ready is None:
-            waiting = {scene.stages[n] for _, _, names in pending for n in names}
+            # Only the stages still being made: one already made would end the wait at once.
+            waiting = {scene.stages[n] for _, _, names in pending for n in names if not scene.stages[n].done()}
             concurrent.futures.wait(waiting, timeout=0.5, return_when=concurrent.futures.FIRST_COMPLETED)
             if progress is not None:
                 progress(done, end - first)  # again: the caller may say what the stages are waiting for

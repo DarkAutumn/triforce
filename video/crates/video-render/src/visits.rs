@@ -10,22 +10,33 @@
 use crate::assets::RENDERER_VERSION;
 use crate::canvas::{Canvas, Content, Item};
 use crate::enemies::{cloud_animations, monster_animations};
-use crate::replays::{Track, link_centre};
+use crate::replays::link_centre;
 use crate::{ROOM_H, ROOM_W, room_name, world};
 use anyhow::Context;
 use replay::{Player, Replay, StateKind};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use zcore::Rom;
 use zelda::graphics::monsters::{Monster, starts_visible};
 use zelda::graphics::{grid_of, level_block};
-use zelda::screen::{Screen, menuing};
+use zelda::screen::{Entering, Screen, Tracker, menuing};
 
-/// The index's version: bump it when what an index holds changes for the same replay, its format or what it reads
-/// from the game (`zelda::screen`, `crate::replays`'s `Track`, `play_area_origin`, `link_centre`; `starts_visible`).
-/// A new one makes every kept index stale.
-pub const INDEX_VERSION: u32 = 4;
+/// The code an index's content comes from: this file, the overlay's placement of Link (`crate::replays`), what
+/// `zelda::screen` reads of the game, the world's rooms and the dungeons' grids (`crate::world`, `crate::lib`), and
+/// which spawned monsters start visible (`zelda::graphics::monsters`).
+const INDEX_SOURCES: [&str; 6] = [
+    include_str!("visits.rs"),
+    include_str!("replays.rs"),
+    zelda::screen::SOURCE,
+    include_str!("world.rs"),
+    include_str!("lib.rs"),
+    zelda::graphics::monsters::SOURCE,
+];
+
+/// The SHA-1 of [`INDEX_SOURCES`]: a kept index made by other code is not read back.
+pub static INDEX_CODE: LazyLock<String> =
+    LazyLock::new(|| sha1_smol::Sha1::from(INDEX_SOURCES.concat()).digest().to_string());
 
 /// A frame's flags: the frame was menuing ([`menuing`]).
 pub const MENUING: u8 = 1;
@@ -37,8 +48,6 @@ const SPAWN_WINDOW: u32 = 900;
 
 mod ram {
     pub const CUR_LEVEL: usize = 0x10;
-    pub const GAME_MODE: usize = 0x12;
-    pub const IS_UPDATING_MODE: usize = 0x11;
     pub const ROOM_ID: usize = 0xEB;
     pub const OBJ_TYPE: usize = 0x34F;
     pub const OBJ_X: usize = 0x70;
@@ -122,7 +131,7 @@ struct Reader {
     frames: u32,
     flags: Vec<u8>,
     link: Vec<Option<(i16, i16)>>,
-    track: Track,
+    track: Tracker,
     visits: Vec<Visit>,
     open: Option<Open>,
     entering: bool,
@@ -134,7 +143,7 @@ impl Reader {
             frames,
             flags: Vec::with_capacity(frames as usize),
             link: Vec::with_capacity(frames as usize),
-            track: Track::default(),
+            track: Tracker::default(),
             visits: Vec::new(),
             open: None,
             entering: false,
@@ -143,13 +152,12 @@ impl Reader {
 
     /// Frame `f`, its RAM as the frame left it.
     fn frame(&mut self, f: u32, ram: &[u8; 0x800]) {
-        let mode = ram[ram::GAME_MODE];
-        let scrolling = Screen::read(ram) == Screen::Scroll;
+        let read = self.track.after(ram);
+        let scrolling = matches!(read.left, Screen::Scroll(_));
         self.flags.push((u8::from(menuing(ram)) * MENUING) | (u8::from(scrolling) * SCROLLING));
-        self.track = self.track.after(ram);
-        self.link.push(link_centre(ram, &self.track).map(|(x, y)| (x as i16, y as i16)));
+        self.link.push(link_centre(&read.drawn).map(|(x, y)| (x as i16, y as i16)));
         // `Room_EnterCommon` runs in mode 4's init and leaves the mode updating.
-        let entered = mode == 4 && ram[ram::IS_UPDATING_MODE] != 0;
+        let entered = matches!(read.left, Screen::Entering(Entering::WalkingIn | Entering::RisingOut));
         if entered && !self.entering {
             if let Some(done) = self.open.take() {
                 self.visits.push(Visit { end: f, ..done.visit });
@@ -476,7 +484,7 @@ impl ReplayIndex {
 /// after its last visit, nothing. A visit's own time shows none (the replay is there). Each room's set is an item
 /// shown during its frames of `timeline` (`Item::during`); `clouds` draws every monster as its spawn cloud.
 /// Cellars and caves have no place of their own among the rooms and are left out. `replay` names the replay (its
-/// file's SHA-1): with the index's and the renderer's versions it keys each animation by its content.
+/// file's SHA-1): with the index's code and the renderer's version it keys each animation by its content.
 pub fn enemies_canvas(
     prg: &[u8],
     replay: &str,
@@ -504,7 +512,8 @@ pub fn enemies_canvas(
         let mut room = Canvas::new(ROOM_W, ROOM_H);
         for m in animations {
             let key = format!(
-                "{replay}/index-{INDEX_VERSION}/renderer-{RENDERER_VERSION}/visit-{n}/slot-{:02x}{}",
+                "{replay}/index-{}/renderer-{RENDERER_VERSION}/visit-{n}/slot-{:02x}{}",
+                &INDEX_CODE[..12],
                 m.monster.slot,
                 if clouds { "/cloud" } else { "" }
             );

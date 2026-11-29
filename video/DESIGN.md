@@ -210,23 +210,31 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   reaches it: following Link from room to room plays the game as it was played (a later visit comes round in its
   room's loop, not when the game came back). `map: world | overworld | dungeons`: the canvas is that part of the
   world, its rooms placed from its top-left (`dungeons`: the dungeons' top-left at 0, 0, the size of the built-in
-  `dungeons`). Never the menuing (`menus` is refused); `scrolls` an option (a scroll's frames go to the room it
-  scrolls into); a cave's or the stairs' frames to the room they are drawn over, `caves: false` leaving the caves
-  out (game modes `$0B`, `$0C`, and the frames of leaving one, mode `$0A`, until its screen goes blank: the first
-  two still show the cave, the owner's "single frame in the cave"); the blank screens of going into or out of a
-  cave or cellar (a play area of one colour, passing into or out of one) always left out unless `blank-screens:
-  true`; `curtains: false` leaves out the curtain on a level: the frames drawn while the level loads (mode 2) and
-  while the room opens from the middle (mode 3), and the one after (the edges still black). (First it made the black
-  see-through, read from the curtain's columns in RAM; over the dimmed map that still played as a curtain, the room
-  wiped in from the middle: the owner, "There's still curtains opening coming out of a dungeon".) Which frames these
-  are is the zelda crate's
-  (`zelda::screen::Screen`: `Curtain`, `Passing`, `Inside`, ...); what is left out is the renderer's.
+  `dungeons`). Each frame goes where its picture is: `zelda::screen::Tracker` says, in game terms, what a frame's
+  picture shows (drawn with what the frame before left: the place, a scroll's slide from the room entered, a
+  curtain's columns, whether the play area is blank), the explosion only maps that to the world and applies the
+  rules. Never the menuing (`menus` is refused); `scrolls` an option (a scroll's init to the room left, its slide to
+  the room entered: a door out of a dungeon stays in the dungeon, a whirlwind or the Lost Woods slide into the room
+  they arrive in); a cave's or the stairs' frames to the room they are drawn over, a death's to where Link died, the
+  ending's to Zelda's room until the credits. `caves: false` leaves out every picture of a cave or the shortcut cave
+  (walking in, played in, a death in one, leaving until the screen goes blank: the owner's "single frame in the
+  cave"); the blank screens of going into or out of a cave or cellar (the play area off or black between the two
+  places, and a cellar's fade-in while it is black: the one rule still read from the pixels, the fade's colours
+  being the level's) always left out unless `blank-screens: true`, the fades themselves kept (the room dimming, the
+  cellar fading in); `curtains: false` leaves out the curtains: a level's (the frames drawn while it loads and its
+  curtain's init, the room opening from the middle, and the one after, the edges still black), the end of a level's
+  (mode `$12` submodes 3-4: the wait, the curtain closing, Link holding the piece over black) and the ending's
+  closing on Zelda's room. (First it made the black see-through, read from the curtain's columns in RAM; over the
+  dimmed map that still played as a curtain, the room wiped in from the middle: the owner, "There's still curtains
+  opening coming out of a dungeon".) Which frames these are is the zelda crate's (`zelda::screen`: every game mode
+  and its steps); what is left out is the renderer's.
   `hold-short-rooms: {under: 5s, to: 5s}`: a room whose loop is shorter than `under` holds its last frame until the
   loop lasts `to` (the owner: "The fast looping for short rooms is distracting"); its first visit still lines up.
   `video_render::explode`: the replay played once, rendered (a whole
   game about 45-60 s on the busy machine; 2.0.1.2's run: 206 rooms, 97,783 frames, 4.2 GB of play areas as colour
   indices), kept as `video/assets/explode/<replay SHA-1>/<key>.bin` and `.json` and read back in about a second; the
-  key is what it keeps and a hash of the code that explodes (its source) and the ROM's program, so an edit to the
+  key is what it keeps and a hash of the code its result comes from (`explode.rs`, `replays.rs`, `zelda::screen`,
+  `world.rs`, `lib.rs`) and the ROM's program, so an edit to the
   code makes it again, and saving one deletes that replay's others of other code or the same options. One in memory
   a process, shared by a scene's maps and its rebuilds (the map and the hold are only how its canvas is cut). Each
   room is a live render the camera skips when it is off screen, and an opaque one: what it covers whole is not drawn
@@ -503,3 +511,26 @@ Building and testing (directly, not through the job queue, until the owner says 
   explosion's rules read it. Fixed with it: going into a cellar (and out of one), the cellar's first frames (the
   room's last) were placed at the room above (the cellar); a cave's frames on the way out; and `curtains: false`
   now leaves the curtain's frames out rather than making its black see-through. Replay indexes go to version 4.
+- **Nov 29, every screen state; the picture in game terms** (a senior review; the owner: "We should fully flesh
+  out that code instead of just implementing tiny slices we need"; "Why are you versioning exploding?"):
+  `zelda::screen::Screen` reads every game mode and its steps from the jump tables (the title, the file menus, a
+  level loading, its curtain blank and opening, walking into a room and its fades, play and what holds it, leaving,
+  a scroll's direction, whirlwind and phase with how far it has slid, the stairs and where they lead, the passages
+  into and out of caves, the shortcut cave and cellars phase by phase, inside one, a death's steps, the end of a
+  level and its closing curtain and black hold, the ending's, the continue and save screens), and
+  `zelda::screen::Tracker` says what each frame's picture shows: drawn with what the frame before left (the
+  place, a scroll's slide from the room entered, a curtain's columns, blank or fading), with the place last played
+  in for what RAM cannot say (where Link died, which cave mode `$0A` leaves). The overlay and the explosion only
+  map that to the world; `replays::Track` is gone. Checked on real frames by a throwaway probe: the three whole runs
+  (2.0.1.2's d3first, 1.9.0.0's d2first golden, the corpus's golden) plus two deaths and the ending played on past
+  their replays' ends with no input (to the continue screen; through the credits to the wait for Start), 804,889
+  frames, no mode outside the states: every `Blank::Yes` picture one colour (11,263), no other picture of a place
+  one colour (705,959); a cellar's fade-in one colour for its first 10 frames of 30 (pixels decide those); every
+  curtain's columns black outside (opening 7,904, end of level closing 8,526 and closed 5,376, ending 366); each
+  picture lining up with the one before where they overlap in the world, but for 1-line jitters of the vertical
+  split (about 380 frames) and palette fades. Fixed with it: a horizontal scroll's last frames (after the name
+  table switches back) were placed at the room left; scroll frames go to the room left (init) or entered (slide),
+  so a dungeon's door out stays in the dungeon and a whirlwind lands where it arrives; `curtains: false` leaves out
+  the end of a level's and the ending's curtains too; deaths are placed where Link died. The explosion's cache and
+  the replay index are keyed by a hash of every source their result comes from (the index's `INDEX_VERSION` is
+  gone); `ReplayRender` answers where a frame is from the frames drawn lately.
