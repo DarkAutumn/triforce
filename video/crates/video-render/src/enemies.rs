@@ -133,3 +133,191 @@ fn animate<'a>(
     };
     Some(MonsterAnimation { monster, x: x0, y: y0, animation })
 }
+
+/// The monsters by name (`zelda::enums::enemy`'s, lower case with hyphens): what [`kind_named`] reads.
+pub const MONSTER_NAMES: &[(&str, u8)] = {
+    use zelda::enums::enemy::*;
+    &[
+        ("blue-lynel", BLUE_LYNEL),
+        ("red-lynel", RED_LYNEL),
+        ("blue-moblin", BLUE_MOBLIN),
+        ("red-moblin", RED_MOBLIN),
+        ("blue-goriya", BLUE_GORIYA),
+        ("red-goriya", RED_GORIYA),
+        ("red-octorok", RED_SLOW_OCTOROK),
+        ("red-fast-octorok", RED_OCTOROK),
+        ("blue-octorok", BLUE_SLOW_OCTOROK),
+        ("blue-fast-octorok", BLUE_OCTOROK),
+        ("red-darknut", RED_DARKNUT),
+        ("blue-darknut", BLUE_DARKNUT),
+        ("blue-tektite", BLUE_TEKTITE),
+        ("red-tektite", RED_TEKTITE),
+        ("blue-leever", BLUE_LEEVER),
+        ("red-leever", RED_LEEVER),
+        ("zora", ZORA),
+        ("vire", VIRE),
+        ("zol", ZOL),
+        ("gel", GREEN_GEL),
+        ("pols-voice", POLS_VOICE),
+        ("like-like", LIKE_LIKE),
+        ("peahat", PEAHAT),
+        ("blue-keese", BLUE_KEESE),
+        ("red-keese", RED_KEESE),
+        ("armos", ARMOS),
+        ("ghini", GHINI),
+        ("blue-wizzrobe", BLUE_WIZZROBE),
+        ("red-wizzrobe", RED_WIZZROBE),
+        ("wallmaster", WALLMASTER),
+        ("rope", ROPE),
+        ("stalfos", STALFOS),
+        ("bubble", BUBBLE),
+        ("gibdo", GIBDO),
+        ("dodongo", DODONGO),
+        ("blue-gohma", BLUE_GOHMA),
+        ("red-gohma", RED_GOHMA),
+        ("digdogger", DIGDOGGER2),
+        ("digdogger-three", DIGDOGGER3),
+        ("red-lanmola", RED_LAMNOLA),
+        ("blue-lanmola", BLUE_LAMNOLA),
+        ("manhandla", MANHANDLA),
+        ("aquamentus", AQUAMENTUS),
+        ("ganon", GANON),
+        ("moldorm", MOLDORM),
+        ("gleeok", GLEEOK2),
+        ("gleeok-three", GLEEOK3),
+        ("gleeok-four", GLEEOK4),
+        ("patra", PATRA),
+    ]
+};
+
+/// A monster type by its name ([`MONSTER_NAMES`]).
+pub fn kind_named(name: &str) -> Option<u8> {
+    MONSTER_NAMES.iter().find(|(n, _)| *n == name).map(|(_, k)| *k)
+}
+
+/// The first room the game spawns a monster of `kind` in: `level`'s own rooms first (`zelda::graphics::levels::
+/// level_rooms`, in order; drawn in that level's palette), then levels 1-9's, then the overworld's: (level, room).
+pub fn home(prg: &[u8], kind: u8, level: Option<u8>) -> Option<(u8, u8)> {
+    let order = level.into_iter().chain((1..=9u8).filter(|l| Some(*l) != level)).chain([0]);
+    order
+        .flat_map(|l| {
+            let rooms = zelda::graphics::levels::level_rooms(prg, l).unwrap_or_default();
+            rooms.into_iter().map(move |room| (l, room))
+        })
+        .find(|&(l, room)| room_monsters(prg, l, room, &SpawnConfig::default()).iter().any(|m| m.kind == kind))
+}
+
+/// Monsters the game makes of several objects of one kind (Manhandla: a centre and four heads): drawn whole.
+const MADE_OF_PARTS: [u8; 1] = [zelda::enums::enemy::MANHANDLA];
+
+/// A monster of `kind` as the game draws it standing in `room` of `level` (that room's sprite patterns and palette),
+/// animating as it does there (a monster of parts, all of them, each on its own clock); None when the room has none
+/// or the game draws none.
+pub fn monster(prg: &[u8], kind: u8, level: u8, room: u8) -> Option<Animation> {
+    let all = room_monsters(prg, level, room, &SpawnConfig::default());
+    let ours = all.into_iter().filter(|m| m.kind == kind).map(|m| Monster { visible: true, ..m });
+    let shown: Vec<Monster> = if MADE_OF_PARTS.contains(&kind) { ours.collect() } else { ours.take(1).collect() };
+    let parts = monster_animations(prg, level, room, &shown);
+    match parts.len() {
+        0 => None,
+        1 => parts.into_iter().next().map(|m| m.animation),
+        _ => Some(together(&parts)),
+    }
+}
+
+/// Animations drawn together where they stand: a frame wherever any of them changes, over their common period.
+fn together(parts: &[MonsterAnimation]) -> Animation {
+    let size = |a: &MonsterAnimation| {
+        a.animation.frames.first().map_or((0, 0), |f| (f.render.image.width as i32, f.render.image.height as i32))
+    };
+    let x0 = parts.iter().map(|a| a.x).min().unwrap_or(0);
+    let y0 = parts.iter().map(|a| a.y).min().unwrap_or(0);
+    let x1 = parts.iter().map(|a| a.x + size(a).0).max().unwrap_or(0);
+    let y1 = parts.iter().map(|a| a.y + size(a).1).max().unwrap_or(0);
+    let gcd = |mut a: u64, mut b: u64| {
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        a
+    };
+    let period = parts.iter().map(|a| a.animation.period().max(1)).fold(1, |p, q| p / gcd(p, q) * q).min(3600);
+    let mut cuts: Vec<u64> = Vec::new();
+    for a in parts {
+        let p = a.animation.period().max(1);
+        let mut at = 0u64;
+        let mut starts: Vec<u64> = Vec::with_capacity(a.animation.frames.len());
+        for f in &a.animation.frames {
+            starts.push(at);
+            at += u64::from(f.duration);
+        }
+        for k in 0..period.div_ceil(p) {
+            cuts.extend(starts.iter().map(|s| k * p + s).filter(|&t| t < period));
+        }
+    }
+    cuts.sort_unstable();
+    cuts.dedup();
+    let frames = cuts
+        .iter()
+        .enumerate()
+        .map(|(i, &t)| {
+            let mut image = Image::new((x1 - x0) as u32, (y1 - y0) as u32);
+            for a in parts {
+                paste(&mut image, &a.animation.at(t).image, a.x - x0, a.y - y0);
+            }
+            let duration = u32::try_from(cuts.get(i + 1).copied().unwrap_or(period) - t).unwrap_or(u32::MAX);
+            AnimationFrame { duration, render: Render { image, rooms: Vec::new() } }
+        })
+        .collect();
+    Animation { frames }
+}
+
+/// Draw `src` over `dst` with its top-left at (`x`, `y`).
+fn paste(dst: &mut Image, src: &Image, x: i32, y: i32) {
+    for sy in 0..src.height {
+        for sx in 0..src.width {
+            let (dx, dy) = (x + sx as i32, y + sy as i32);
+            let p = src.pixel(sx, sy);
+            if p[3] == 0 || dx < 0 || dy < 0 || dx >= dst.width as i32 || dy >= dst.height as i32 {
+                continue;
+            }
+            let i = ((dy as u32 * dst.width + dx as u32) * 4) as usize;
+            crate::canvas::over(&mut dst.rgba[i..i + 4], p);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every boss of the first quest is found by name in its own room and drawn.
+    #[test]
+    fn the_bosses_are_found_and_drawn() {
+        let Some(bytes) = test_rom::bytes() else { return };
+        let rom = zcore::Rom::from_ines(&bytes).unwrap();
+        for name in ["aquamentus", "dodongo", "manhandla", "gleeok", "digdogger", "red-gohma", "gleeok-four", "ganon"] {
+            let kind = kind_named(name).unwrap();
+            let (level, room) = home(rom.prg(), kind, None).unwrap_or_else(|| panic!("{name} spawns nowhere"));
+            assert!(level > 0, "{name} is a dungeon's");
+            let animation = monster(rom.prg(), kind, level, room).unwrap_or_else(|| panic!("{name} draws nothing"));
+            let frame = &animation.frames[0].render.image;
+            assert!(frame.rgba.chunks_exact(4).any(|p| p[3] == 255), "{name}: its first frame has pixels");
+        }
+        assert_eq!(kind_named("triforce"), None);
+    }
+
+    /// A level named first is searched first, in its own rooms: Level 3's Manhandla in 3:0x4d, drawn whole (its
+    /// centre and four heads, 48 x 48), Level 9's Ganon in 9:0x42.
+    #[test]
+    fn a_boss_is_found_in_the_level_named_and_drawn_whole() {
+        let Some(bytes) = test_rom::bytes() else { return };
+        let rom = zcore::Rom::from_ines(&bytes).unwrap();
+        let manhandla = kind_named("manhandla").unwrap();
+        assert_eq!(home(rom.prg(), manhandla, Some(3)), Some((3, 0x4D)));
+        let whole = monster(rom.prg(), manhandla, 3, 0x4D).unwrap();
+        let first = &whole.frames[0].render.image;
+        assert_eq!((first.width, first.height), (48, 48));
+        assert_eq!(home(rom.prg(), kind_named("ganon").unwrap(), Some(9)), Some((9, 0x42)));
+    }
+}
+

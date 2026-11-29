@@ -94,6 +94,51 @@ def test_an_as_played_replay_may_show_its_controller():
         scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, controller: {{x: 1, y: 2}}}}]}}\n" + BASE, "t")
 
 
+def test_an_as_played_replay_may_carry_splits_against_a_record():
+    """Each split's gold is the record's segment less how much slower than gold it was (a negative: the record's own
+    segment was the gold); times read as written, quoted or not."""
+    splits = ("[{name: Level 3, level: 3, wr: '2:04.9', vs-gold: +1.0, boss: manhandla},"
+              " {name: Level 4, level: 4, wr: 4:57.9, vs-gold: -1.1},"
+              " {name: Ganon, level: zelda, wr: '27:40.84', boss: ganon}]")
+    item = f"{{replay: {REPLAY}, mode: as-played, splits: {{x: 264, y: 8, width: 156, height: 160, splits: {splits}}}}}"
+    panel = scenes.parse(f"canvases: {{a: [{item}]}}\n" + BASE, "t").canvases["a"][0].splits
+    assert (panel.x, panel.width, panel.font, panel.detail) == (264, 156, "game", 6)
+    assert [(s.name, s.level, s.boss) for s in panel.splits] == [
+        ("Level 3", 3, "manhandla"), ("Level 4", 4, None), ("Ganon", None, "ganon")]
+    assert [round(s.wr, 2) for s in panel.splits] == [124.9, 297.9, 1660.84]
+    assert [round(s.gold, 2) for s in panel.splits] == [123.9, 173.0, 1362.94]
+    for bad, message in (("{name: L, level: 10, wr: 5}", "not a level 1-9 or zelda"),
+                         ("{name: L, level: 3, wr: soon}", "is not a time"),
+                         ("{name: L, level: 3, wr: 5, boss: tingle}", "is not one of"),
+                         ("{name: L, level: 3, wr: 5}, {name: M, level: 4, wr: 4}", "not after the split before it")):
+        text = (f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, splits: {{x: 0, y: 0, width: 9, height: 9, "
+                f"splits: [{bad}]}}}}]}}\n" + BASE)
+        with pytest.raises(scenes.SceneError, match=message):
+            scenes.parse(text, "t")
+    with pytest.raises(scenes.SceneError, match="only a replay drawn as-played"):
+        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, room-names: true}}]}}\n" + BASE, "t")
+    with pytest.raises(scenes.SceneError, match="no such font"):
+        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, room-names: {{font: Nofont Zz}}}}]}}\n"
+                     + BASE, "t")
+
+
+def test_room_names_are_the_canonical_ones():
+    names = scenes.canonical_room_names()
+    assert names[(4, 0x32)] == "Breakfast Room"
+    assert names[(5, 0x05)] == "Olive Garden"
+    assert all(not n.endswith("*") and n == n.strip() for n in names.values())
+
+
+def test_a_monster_is_an_item_by_name():
+    item = scenes.parse("canvases: {a: [{monster: gleeok, level: 4, x: 8, scale: 3, animation-speed: 0.5}]}\n" + BASE,
+                        "t").canvases["a"][0]
+    assert (item.monster, item.monster_room, item.scale, item.animation_speed) == ("gleeok", (4, None), 3, 0.5)
+    for bad, message in (("{monster: tingle}", "is not one of"), ("{monster: zol, room: 3}", "room needs its level"),
+                         ("{monster: zol, replay: x}", "an item is")):
+        with pytest.raises(scenes.SceneError, match=message):
+            scenes.parse(f"canvases: {{a: [{bad}]}}\n" + BASE, "t")
+
+
 def test_an_exploded_replay_never_menus_and_may_leave_things_out():
     text = f"canvases: {{a: [{{replay: {REPLAY}, mode: explode, scrolls: false}}]}}\n" + BASE
     item = scenes.parse(text, "t").canvases["a"][0]

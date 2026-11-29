@@ -8,12 +8,14 @@ from pathlib import Path
 
 from trivideo import _video
 from trivideo._video import (
-    ARRIVALS, CANVAS_NAMES, CONTROLLER_ASPECT, RENDER_NAMES, WORLD_DUNGEONS, WORLD_OVERWORLD, WORLD_SIZE)
+    ARRIVALS, CANVAS_NAMES, CONTROLLER_ASPECT, MONSTER_NAMES, RENDER_NAMES, WORLD_DUNGEONS, WORLD_OVERWORLD,
+    WORLD_SIZE)
 
 __all__ = [
     "ARRIVALS",
     "CANVAS_NAMES",
     "CONTROLLER_ASPECT",
+    "MONSTER_NAMES",
     "RENDER_NAMES",
     "REPLAY_MODES",
     "WORLD_DUNGEONS",
@@ -30,9 +32,13 @@ __all__ = [
     "explode_progress",
     "follow_path",
     "index_progress",
+    "monster",
     "render",
     "replay",
     "replay_enemies",
+    "replay_moments",
+    "room_names",
+    "splits_panel",
 ]
 
 #: How a replay is drawn: the whole screen as the game draws it, or the play area where its room is in the world.
@@ -128,6 +134,34 @@ def controller(path: str | Path, width: int, start: int = 0, detail: int = 1) ->
     high), drawn `detail` times finer than that (sharp beside a game scaled up), its frame t lighting the buttons
     held on replay frame `start + t`."""
     return Canvas(_video.controller(Path(path), width, start, detail))
+
+
+def splits_panel(path: str | Path, splits: list[tuple], width: int, height: int, start: int = 0, detail: int = 1,
+                 font: str = "game", bold: str | None = None, title: str = "", subtitle: str = "") -> "Canvas":
+    """A speedrun's splits beside the replay at `path`: a canvas of a panel `width` x `height` pixels drawn `detail`
+    times finer, its frame t the panel at replay frame `start + t`. `splits`: (name, level or None for Zelda, the
+    world record's time there and the record holder's best for the segment in seconds, a boss's name or None);
+    fonts a file's path or `game` (the game's own tiles)."""
+    return Canvas(_video.splits_panel(Path(path), splits, width, height, start, detail, font, bold, title, subtitle))
+
+
+def room_names(path: str | Path, names: dict[tuple[int, int], str], width: int, height: int, start: int = 0,
+               detail: int = 1, font: str = "game") -> "Canvas":
+    """The names (by level and room) of the rooms the replay at `path` comes into, each on a plate `width` x `height`
+    pixels drawn `detail` times finer that fades in, holds and fades out; frame t is replay frame `start + t`."""
+    return Canvas(_video.room_names(Path(path), names, width, height, start, detail, font))
+
+
+def monster(name: str, level: int | None = None, room: int | None = None) -> "Canvas":
+    """A monster (one of MONSTER_NAMES) as the game draws it, animating, in the first room the game spawns it in, or
+    in `level`'s `room` (that room's palette)."""
+    return Canvas(_video.monster(name, level, room))
+
+
+def replay_moments(path: str | Path) -> dict:
+    """The replay's moments as replay frames: `controllable` (Link first moved), `triforces` ((level, frame) each
+    piece touched), `zelda` (Zelda touched), `rooms` ((frame, level, room) each room the picture comes to)."""
+    return _video.replay_moments(Path(path))
 
 
 class Stage:

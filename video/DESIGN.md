@@ -239,6 +239,31 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   a process, shared by a scene's maps and its rebuilds (the map and the hold are only how its canvas is cut). Each
   room is a live render the camera skips when it is off screen, and an opaque one: what it covers whole is not drawn
   (the monsters walking under a room being played); frames render side by side (about 20 ms a 1920 x 1080 frame).
+- **What an as-played replay carries** (the owner, Nov 29: flags on the replay item, never a mode of their own), each
+  placed by `x`, `y` from the game's top-left in the game's pixels (the game is 256 x 240; the screen at the camera's
+  4.5 shows 426 across) and drawn `detail` times finer than the canvas (`Live::detail`, default 6: sharp where the
+  game is scaled up): `controller: {x, y, width, detail}`, the pad it is played with, the buttons held lit frame for
+  frame (`video_render::controller`); `splits: {x, y, width, height, detail, font, title, subtitle, splits}`, a
+  speedrun's splits panel (`video_render::splits`): each split `{name, level (1-9 or zelda), wr, vs-gold, boss}`,
+  the world record's time there and how much slower its segment was than the record holder's best (gold; negative:
+  the record's segment was his best), the boss a monster's name; the run's time at a level is the first frame of its
+  Triforce piece touched (mode `$12`), Zelda's the first frame of mode `$13`, the timer from the first frame Link
+  can be moved (`video_render::moments`, read once per replay and kept under `video/assets/moments/`, keyed by its
+  code and the ROM's program); laid out by its width, a navy plate, the current split lit, ahead blue and behind red
+  (never red against green: the owner is colourblind), a segment under gold in gold, the running timer, the record's
+  total and the sum of golds; `room-names: true` or `{x, y, width, height, detail, font}`, each room with a canonical
+  name (`triforce/game.yaml`'s names ending in `*`, the owner's) on a plate once Link plays in it (the owner: after
+  the room's scroll, not during it; game mode 5, a level's curtain open): in 0.4 s, held 2.5 s, out 0.6 s, the next
+  named room replacing it (`video_render::names`). A `font` is `game` (the game's own letters, its tiles `$00`-`$2F`
+  scaled by whole numbers, a colon and a plus made from its full stop; no `%`, `/` or `·`), a family fontconfig knows
+  (`FiraCode Nerd Font`, `Noto Sans`, regular and bold) or a font file
+  (`video_render::text`, `fontdue`).
+- **A monster** (the owner: "any monster, any place, any scale", built generically): `- monster: NAME` (a name of
+  `trivideo.MONSTER_NAMES`: `manhandla`, `blue-darknut`, `gleeok-four`, ...) with the canvas item keys and `level`
+  and `room`: drawn as the game draws it standing there, animating, in that room's patterns and palette; `level`
+  alone (or neither) takes the first room the game spawns it in, that level's own rooms first
+  (`video_render::enemies::{kind_named, home, monster}`). Manhandla is drawn whole (his centre and four heads, five
+  objects of one kind); the others as their first object.
 - **Music**: `music: {song: overworld, volume: 0.4, loop: true}` under the whole scene: one of the game's songs
   (`overworld`, `dungeon`, `level-9`, `title`, `ending`, `ganon`, `zelda`, `end-of-level`, `item`), captured once
   by the game's own sound driver alone (`zcore::tracks::capture`: the driver from zeroed RAM on its own 6502, no
@@ -534,3 +559,11 @@ Building and testing (directly, not through the job queue, until the owner says 
   the end of a level's and the ending's curtains too; deaths are placed where Link died. The explosion's cache and
   the replay index are keyed by a hash of every source their result comes from (the index's `INDEX_VERSION` is
   gone); `ReplayRender` answers where a frame is from the frames drawn lately.
+- **Nov 29, the full run** (the owner: the game as played on the left filling the height, a splits panel "that looks
+  nice" to its right against the world record and its holder's golds, split at touching the Triforce or Zelda, a
+  boss icon a split from the game's graphics, the controller at the bottom right, room names as Link comes in, three
+  fonts to choose from; monsters drawn generically): the scene `full-run`, "What an as-played replay carries" and "A
+  monster" above. 2.0.1.2's run: Link first moved at frame 4181, the pieces at 14,412 (Level 3, 2:50.2 against the
+  record's 2:04.9) to 108,968 (Level 8), Zelda on its last frame (136,842: 36:47.4); 26 entries into named rooms.
+  Fixed with it: a shot's `for` past 10 minutes was refused (the limit is `until`'s alone). Open: the record's own
+  timing start (ours: the first frame Link can be moved).

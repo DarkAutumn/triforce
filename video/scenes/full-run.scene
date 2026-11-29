@@ -1,5 +1,6 @@
 # The whole run in place: the game as played on the left, the height filled, its top-left at 0, 0; to its right
-# (the screen is wider than the game) the splits and, at the bottom, the controller.
+# (the screen is wider than the game) the splits and, at the bottom, the controller; each named room's name over the
+# game as Link comes in.
 
 canvases:
   screen:
@@ -14,6 +15,32 @@ canvases:
         x: 280
         y: 176
         width: 120
+      # The splits against the world record (27:40.84), each at its Triforce piece touched (Zelda for the last), not
+      # the hearts refilled after; the timer starts when Link can first be moved. `wr`: the record's time at the split;
+      # `vs-gold`: how much slower the record's segment was than the record holder's best (negative: it was his best,
+      # by that much). x, y, width, height in the game's pixels like the controller's. font: game (the game's own
+      # letters), a family (FiraCode Nerd Font, Noto Sans) or a font file.
+      splits:
+        x: 264
+        y: 8
+        width: 156
+        height: 160
+        font: FiraCode Nerd Font
+        title: The Legend of Zelda
+        subtitle: Any%  ·  vs the world record
+        splits:
+          - {name: Level 3, level: 3, wr: "2:04.9", vs-gold: +1.0, boss: manhandla}
+          - {name: Level 4, level: 4, wr: "4:57.9", vs-gold: +7.6, boss: gleeok}
+          - {name: Level 1, level: 1, wr: "7:17.7", vs-gold: +4.7, boss: aquamentus}
+          - {name: Level 2, level: 2, wr: "9:35.4", vs-gold: +7.7, boss: dodongo}
+          - {name: Level 5, level: 5, wr: "13:28.9", vs-gold: +8.5, boss: digdogger}
+          - {name: Level 7, level: 7, wr: "17:27.5", vs-gold: +3.0, boss: aquamentus}
+          - {name: Level 6, level: 6, wr: "20:53.0", vs-gold: -1.1, boss: red-gohma}
+          - {name: Level 8, level: 8, wr: "22:45.5", vs-gold: +3.8, boss: gleeok-four}
+          - {name: Ganon, level: zelda, wr: "27:40.84", vs-gold: +0.5, boss: ganon}
+      # Each named room's name (game.yaml's canonical names) on a plate over the bottom of the game as Link comes in.
+      room-names:
+        font: FiraCode Nerd Font
 
 cameras:
   # 240 rows to 1080: 4.5 screen pixels a game pixel; the screen shows 426 of them across.
@@ -26,7 +53,8 @@ cameras:
 shots:
   run:
     show: cam
-    for: 60s
+    # To Zelda touched: replay frame 136,842, 2,207 seconds after frame 4200.
+    for: 2208s
 ---
 @0:00
 The whole run.

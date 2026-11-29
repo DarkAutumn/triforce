@@ -53,6 +53,52 @@ def _songs() -> tuple[str, ...]:
 SONGS = _songs()
 
 
+def _monsters() -> tuple[str, ...]:
+    from trivideo._video import MONSTER_NAMES  # noqa: PLC0415
+
+    return tuple(MONSTER_NAMES)
+
+
+MONSTERS = _monsters()
+
+
+def font_files(spec: str) -> tuple[str, str]:
+    """A font's regular and bold files: `game` (the game's own tiles, `trivideo.splits_panel`), a font file's path
+    (both), or a family fontconfig knows (`FiraCode Nerd Font`, `Noto Sans`)."""
+    import subprocess  # noqa: PLC0415
+
+    if spec == "game" or Path(spec).is_file():
+        return spec, spec
+
+    def match(pattern: str) -> tuple[str, str]:
+        try:
+            out = subprocess.run(["fc-match", "-f", "%{file}\n%{family}", pattern], capture_output=True, text=True,
+                                 check=True).stdout
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise SceneError(f"font {spec!r}: fontconfig can't find it ({error})") from None
+        file, _, family = out.partition("\n")
+        return file, family
+
+    regular, family = match(spec)
+    if spec.lower() not in [f.strip().lower() for f in family.split(",")]:
+        raise SceneError(f"font {spec!r}: no such font (fontconfig offers {family!r}); name game, a family or a file")
+    return regular, match(f"{spec}:bold")[0]
+
+
+_CANONICAL: dict[tuple[int, int], str] | None = None
+
+
+def canonical_room_names() -> dict[tuple[int, int], str]:
+    """The rooms with a canonical name (`triforce/game.yaml`'s `name:` ending in `*`, the owner's), by (level, room),
+    without the `*`."""
+    global _CANONICAL  # noqa: PLW0603
+    if _CANONICAL is None:
+        rooms = yaml.safe_load((REPO / "triforce" / "game.yaml").read_text())["rooms"]
+        _CANONICAL = {(r["level"], int(str(r["location"]), 16)): r["name"].strip().rstrip("*").strip()
+                      for r in rooms if str(r.get("name") or "").strip().endswith("*")}
+    return _CANONICAL
+
+
 class SceneError(ValueError):
     """A scene file that can't be read: the message names the file and its line, or the key."""
 
@@ -66,8 +112,11 @@ class Item:
     menuing; `caves: false` leaves the caves out, `curtains: false` the curtains (a level's, from the black of the
     level loading to the room open; the end of a level's and the ending's closing), `blank-screens: true` keeps the
     blank screens of going into or out of a cave or cellar; `hold` (frames: under, to) holds a short room's last
-    frame. `controller` on an as-played replay: its NES pad beside it (`Controller`), its buttons lit frame for frame.
-    `x` and `y` are numbers or expressions (`Length`)."""
+    frame. `controller` on an as-played replay: its NES pad beside it (`Controller`), its buttons lit frame for frame;
+    `splits` a speedrun's splits panel beside it (`Splits`); `room-names` each named room's name over it as Link comes
+    in (`RoomNames`). A monster (`monster`, a name of MONSTERS) is drawn as the game draws it, animating, in `level`'s
+    `room`, else in the first room the game spawns it in (`level`'s own rooms first, for its palette). `x` and `y` are
+    numbers or expressions (`Length`)."""
     canvas: str | None = None
     x: "Length" = 0
     y: "Length" = 0
@@ -87,6 +136,10 @@ class Item:
     hold: tuple[int, int] | None = None
     start: int | str = FIRST_DRAWN
     controller: "Controller | None" = None
+    splits: "Splits | None" = None
+    room_names: "RoomNames | None" = None
+    monster: str | None = None
+    monster_room: tuple[int | None, int | None] = (None, None)  # a monster's level and room
 
 
 @dataclass(frozen=True)
@@ -97,6 +150,44 @@ class Controller:
     y: "Length"
     width: int = 96
     detail: int = 6
+
+
+@dataclass(frozen=True)
+class Split:
+    """One split: its name, level (None: Zelda), the world record's time there and the record holder's best for its
+    segment (seconds), its boss (a name of MONSTERS) or None."""
+    name: str
+    level: int | None
+    wr: float
+    gold: float
+    boss: str | None = None
+
+
+@dataclass(frozen=True)
+class Splits:
+    """A speedrun's splits panel (`trivideo.splits_panel`) beside a replay: its top-left at `x`, `y` from the replay's
+    (in its pixels), `width` x `height` of them, drawn `detail` times finer, in `font` (`font_files`)."""
+    x: "Length"
+    y: "Length"
+    width: int
+    height: int
+    splits: tuple[Split, ...]
+    detail: int = 6
+    font: str = "game"
+    title: str = "The Legend of Zelda"
+    subtitle: str = ""
+
+
+@dataclass(frozen=True)
+class RoomNames:
+    """The canonical name of each room Link comes into (`canonical_room_names`), on a plate at `x`, `y` from the
+    replay's top-left (in its pixels), `width` x `height` of them, drawn `detail` times finer, in `font`."""
+    x: "Length" = 48
+    y: "Length" = 214
+    width: int = 160
+    height: int = 16
+    detail: int = 6
+    font: str = "game"
 
 
 @dataclass(frozen=True)
@@ -341,15 +432,20 @@ def _bool(where: str, value) -> bool:
 
 ITEM_KEYS = ("x", "y", "z", "scale", "dim", "transparency")
 CANVAS_ITEM_KEYS = ("canvas", *ITEM_KEYS, "animation-speed")
+MONSTER_ITEM_KEYS = ("monster", "level", "room", *ITEM_KEYS, "animation-speed")
 EXPLODE_ONLY_KEYS = ("caves", "curtains", "blank-screens", "map", "hold-short-rooms")
-REPLAY_ITEM_KEYS = ("replay", "mode", "menus", "scrolls", *EXPLODE_ONLY_KEYS, "controller", "start", *ITEM_KEYS)
+REPLAY_ITEM_KEYS = ("replay", "mode", "menus", "scrolls", *EXPLODE_ONLY_KEYS, "controller", "splits", "room-names",
+                    "start", *ITEM_KEYS)
 CONTROLLER_KEYS = ("x", "y", "width", "detail")
+SPLITS_KEYS = ("x", "y", "width", "height", "detail", "font", "title", "subtitle", "splits")
+SPLIT_KEYS = ("name", "level", "wr", "vs-gold", "boss")
+ROOM_NAMES_KEYS = ("x", "y", "width", "height", "detail", "font")
 MAPS = ("world", "overworld", "dungeons")
 
 
 def _item(where: str, item) -> Item:
-    if not isinstance(item, dict) or ("canvas" in item) == ("replay" in item):
-        raise SceneError(f"{where}: an item is - canvas: NAME or - replay: PATH")
+    if not isinstance(item, dict) or sum(k in item for k in ("canvas", "replay", "monster")) != 1:
+        raise SceneError(f"{where}: an item is - canvas: NAME, - replay: PATH or - monster: NAME")
     placed = dict(
         x=_length(f"{where}.x", item.get("x", 0)),
         y=_length(f"{where}.y", item.get("y", 0)),
@@ -361,6 +457,19 @@ def _item(where: str, item) -> Item:
         _keys(where, item, CANVAS_ITEM_KEYS)
         speed = _number(f"{where}.animation-speed", item.get("animation-speed", 1), positive=True)
         return Item(canvas=str(item["canvas"]), animation_speed=speed, **placed)
+    if "monster" in item:
+        _keys(where, item, MONSTER_ITEM_KEYS)
+        name = str(item["monster"])
+        if name not in MONSTERS:
+            raise SceneError(f"{where}.monster: {name!r} is not one of {', '.join(MONSTERS)}")
+        if "room" in item and "level" not in item:
+            raise SceneError(f"{where}.room: a monster's room needs its level")
+        level = _int(f"{where}.level", item["level"], 0) if "level" in item else None
+        if level is not None and level > 9:
+            raise SceneError(f"{where}.level: {level} is not 0 (the overworld) to 9")
+        room = _int(f"{where}.room", item["room"], 0) if "room" in item else None
+        speed = _number(f"{where}.animation-speed", item.get("animation-speed", 1), positive=True)
+        return Item(monster=name, monster_room=(level, room), animation_speed=speed, **placed)
     _keys(where, item, REPLAY_ITEM_KEYS)
     path = REPO / str(item["replay"])
     if not path.is_file():
@@ -383,6 +492,12 @@ def _item(where: str, item) -> Item:
         pad = Controller(x=_length(f"{cw}.x", raw["x"]), y=_length(f"{cw}.y", raw["y"]),
                          width=_int(f"{cw}.width", raw.get("width", 96), 1),
                          detail=_int(f"{cw}.detail", raw.get("detail", 6), 1))
+    for key in ("splits", "room-names"):
+        if key in item and mode != "as-played":
+            raise SceneError(f"{where}.{key}: only a replay drawn as-played (the whole screen, frame for frame) "
+                             "takes it")
+    splits = _splits(f"{where}.splits", item["splits"]) if "splits" in item else None
+    names = _room_names(f"{where}.room-names", item["room-names"]) if "room-names" in item else None
     start = item.get("start", FIRST_DRAWN)
     if start != FIRST_DRAWN:
         start = _int(f"{where}.start", start, 0)
@@ -401,7 +516,76 @@ def _item(where: str, item) -> Item:
                 caves=_bool(f"{where}.caves", item.get("caves", True)),
                 curtains=_bool(f"{where}.curtains", item.get("curtains", True)),
                 blank_screens=_bool(f"{where}.blank-screens", item.get("blank-screens", False)),
-                map=world_map, hold=hold, start=start, controller=pad, **placed)
+                map=world_map, hold=hold, start=start, controller=pad, splits=splits, room_names=names, **placed)
+
+
+def _time(where: str, value) -> float:
+    """Seconds from `27:40.84`, `2:04.9`, `1:02:05`, or a number (YAML reads an unquoted `2:04.9` as 124.9)."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    if isinstance(value, str) and re.fullmatch(r"[+-]?\d+(:\d{1,2})*(\.\d+)?", value.strip()):
+        text = value.strip()
+        sign = -1.0 if text.startswith("-") else 1.0
+        seconds = 0.0
+        for part in text.lstrip("+-").split(":"):
+            seconds = seconds * 60 + float(part)
+        return sign * seconds
+    raise SceneError(f"{where}: {value!r} is not a time (27:40.84, 2:04.9 or seconds)")
+
+
+def _font(where: str, spec) -> str:
+    try:
+        font_files(str(spec))
+    except SceneError as error:
+        raise SceneError(f"{where}: {error}") from None
+    return str(spec)
+
+
+def _splits(where: str, raw) -> Splits:
+    """A splits panel: each split's `wr` the record's time there, `vs-gold` how much slower than the record holder's
+    best that segment was (a negative: the record's segment was itself his best, by that much)."""
+    _keys(where, raw, SPLITS_KEYS, ("x", "y", "width", "height", "splits"))
+    rows = raw["splits"]
+    if not isinstance(rows, list) or not rows:
+        raise SceneError(f"{where}.splits: a list of splits ({', '.join(SPLIT_KEYS)})")
+    splits, wr_before = [], 0.0
+    for i, row in enumerate(rows):
+        rw = f"{where}.splits[{i}]"
+        _keys(rw, row, SPLIT_KEYS, ("name", "level", "wr"))
+        level = row["level"]
+        if level != "zelda":
+            level = _int(f"{rw}.level", level, 1)
+            if level > 9:
+                raise SceneError(f"{rw}.level: {level} is not a level 1-9 or zelda")
+        wr = _time(f"{rw}.wr", row["wr"])
+        if wr <= wr_before:
+            raise SceneError(f"{rw}.wr: {row['wr']} is not after the split before it")
+        vs_gold = _time(f"{rw}.vs-gold", row.get("vs-gold", 0))
+        boss = row.get("boss")
+        if boss is not None and boss not in MONSTERS:
+            raise SceneError(f"{rw}.boss: {boss!r} is not one of {', '.join(MONSTERS)}")
+        splits.append(Split(str(row["name"]), None if level == "zelda" else level, wr,
+                            wr - wr_before - max(vs_gold, 0.0), boss))
+        wr_before = wr
+    return Splits(x=_length(f"{where}.x", raw["x"]), y=_length(f"{where}.y", raw["y"]),
+                  width=_int(f"{where}.width", raw["width"], 1), height=_int(f"{where}.height", raw["height"], 1),
+                  splits=tuple(splits), detail=_int(f"{where}.detail", raw.get("detail", 6), 1),
+                  font=_font(f"{where}.font", raw.get("font", "game")),
+                  title=str(raw.get("title", "The Legend of Zelda")), subtitle=str(raw.get("subtitle", "")))
+
+
+def _room_names(where: str, raw) -> RoomNames | None:
+    if raw is False:
+        return None
+    if raw is True:
+        return RoomNames()
+    _keys(where, raw, ROOM_NAMES_KEYS)
+    d = RoomNames()
+    return RoomNames(x=_length(f"{where}.x", raw.get("x", d.x)), y=_length(f"{where}.y", raw.get("y", d.y)),
+                     width=_int(f"{where}.width", raw.get("width", d.width), 1),
+                     height=_int(f"{where}.height", raw.get("height", d.height), 1),
+                     detail=_int(f"{where}.detail", raw.get("detail", d.detail), 1),
+                     font=_font(f"{where}.font", raw.get("font", d.font)))
 
 
 def _music(raw) -> Music | None:
@@ -710,7 +894,7 @@ def timeline(spec: Spec, canvas_sizes: dict[str, tuple[int, int]]) -> list[list[
                 if all(held):
                     break
             f += 1
-            if f >= UNTIL_LIMIT:
+            if shot.frames is None and f >= UNTIL_LIMIT:
                 raise SceneError(f"{spec.path}: shot {shot.name}: until is not reached within 10 minutes")
         out.append(frames)
     return out
@@ -819,6 +1003,8 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
         for item in spec.canvases[name]:
             if item.canvas is not None:
                 content, base = canvas(item.canvas), item.canvas
+            elif item.monster is not None:
+                content, base = monster(item), f"monster-{item.monster}"
             else:
                 content, start = replay(item)
                 base = f"replay-{Path(item.replay).stem}"
@@ -832,7 +1018,19 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
                 # The pad the replay is played with, from the same replay frame (an as-played replay leaves none out).
                 c = item.controller
                 pad = trivideo.controller(REPO / item.replay, c.width, start, c.detail)
-                built.add(f"{item_name}-controller", pad, *pad_place(item), item.z, item.scale)
+                built.add(f"{item_name}-controller", pad, *attached_place(item, c), item.z, item.scale)
+            if item.splits is not None:
+                s = item.splits
+                regular, bold = font_files(s.font)
+                rows = [(r.name, r.level, r.wr, r.gold, r.boss) for r in s.splits]
+                panel = trivideo.splits_panel(REPO / item.replay, rows, s.width, s.height, start, s.detail, regular,
+                                              bold, s.title, s.subtitle)
+                built.add(f"{item_name}-splits", panel, *attached_place(item, s), item.z, item.scale)
+            if item.room_names is not None:
+                n = item.room_names
+                plate = trivideo.room_names(REPO / item.replay, canonical_room_names(), n.width, n.height, start,
+                                            n.detail, font_files(n.font)[0])
+                built.add(f"{item_name}-room-names", plate, *attached_place(item, n), item.z + 1, item.scale)
         return built
 
     class Sizes(dict):
@@ -847,25 +1045,51 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
     def place(item: Item) -> tuple[int, int]:
         return round(resolve(item.x, sizes)), round(resolve(item.y, sizes))
 
-    def pad_place(item: Item) -> tuple[int, int]:
-        """Where a replay item's controller goes: its x, y from the replay's top-left, in the replay's pixels."""
+    def attached_place(item: Item, attached) -> tuple[int, int]:
+        """Where a replay item's controller, splits or room names go: x, y from the replay's top-left, in its
+        pixels."""
         x, y = place(item)
-        return (x + round(resolve(item.controller.x, sizes)) * item.scale,
-                y + round(resolve(item.controller.y, sizes)) * item.scale)
+        return (x + round(resolve(attached.x, sizes)) * item.scale,
+                y + round(resolve(attached.y, sizes)) * item.scale)
+
+    def attached(item: Item) -> list[tuple[tuple[int, int], tuple[int, int], int]]:
+        """The boxes of a replay item's controller, splits and room names: (place, size, scale)."""
+        boxes = []
+        if item.controller is not None:
+            c = item.controller
+            pad = (c.width, round(c.width * trivideo.CONTROLLER_ASPECT))
+            boxes.append((attached_place(item, c), pad, item.scale))
+        for a in (item.splits, item.room_names):
+            if a is not None:
+                boxes.append((attached_place(item, a), (a.width, a.height), item.scale))
+        return boxes
+
+    monsters: dict[tuple, trivideo.Canvas] = {}
+
+    def monster(item: Item) -> trivideo.Canvas:
+        """A monster's canvas, made once for each monster and room."""
+        key = (item.monster, item.monster_room)
+        with guard:
+            if key not in monsters:
+                level, room = item.monster_room
+                monsters[key] = trivideo.monster(item.monster, level, room)
+            return monsters[key]
 
     def size(name: str) -> tuple[int, int]:
         """A canvas's size, known before it is made: a canvas is as big as the canvases on it (a replay draws over
-        them, wherever it goes), or as its replays' area when it holds nothing else; and its replays' controllers."""
+        them, wherever it goes), or as its replays' area when it holds nothing else; and what its replays carry
+        (controllers, splits, room names)."""
         if name in BUILTIN_CANVASES:
             c = canvas(name)
             return c.width, c.height
         items = spec.canvases[name]
         boxes = [(place(i), sizes[i.canvas], i.scale) for i in items if i.canvas is not None]
+        boxes += [(place(i), (monster(i).width, monster(i).height), i.scale) for i in items if i.monster is not None]
         if not boxes:
             boxes = [(place(i), REPLAY_SIZES[i.mode] or (sizes[i.map] if i.map != "world"
-                                                          else tuple(trivideo.WORLD_SIZE)), i.scale) for i in items]
-        boxes += [(pad_place(i), (i.controller.width, round(i.controller.width * trivideo.CONTROLLER_ASPECT)), i.scale)
-                  for i in items if i.controller is not None]
+                                                          else tuple(trivideo.WORLD_SIZE)), i.scale)
+                     for i in items if i.replay is not None]
+        boxes += [box for i in items if i.replay is not None for box in attached(i)]
         return (max(x + w * s for (x, _), (w, _), s in boxes), max(y + h * s for (_, y), (_, h), s in boxes))
 
     used = []

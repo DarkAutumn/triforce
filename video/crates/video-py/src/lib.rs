@@ -5,6 +5,7 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -606,6 +607,146 @@ fn controller(path: PathBuf, width: u32, start: u32, detail: u32) -> PyResult<Py
     Ok(PyCanvas { name: format!("controller-{width}"), canvas })
 }
 
+/// The fonts opened, by what named them: a TrueType or OpenType file's path, or `game` (the game's own tiles).
+static FONTS: LazyLock<Mutex<HashMap<String, Arc<video_render::text::Font>>>> = LazyLock::new(Default::default);
+
+fn font(spec: &str) -> PyResult<Arc<video_render::text::Font>> {
+    let mut fonts = FONTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(f) = fonts.get(spec) {
+        return Ok(Arc::clone(f));
+    }
+    let f = Arc::new(if spec == "game" {
+        video_render::text::Font::game(assets()?.prg())
+    } else {
+        video_render::text::Font::open(std::path::Path::new(spec)).map_err(anyhow_err)?
+    });
+    fonts.insert(spec.to_owned(), Arc::clone(&f));
+    Ok(f)
+}
+
+/// The moments of the replay at `path` (`video_render::moments`), read once and kept under the assets.
+fn moments(py: Python<'_>, path: &std::path::Path) -> PyResult<video_render::moments::Moments> {
+    let rom = Arc::clone(ROM.as_ref().map_err(err)?);
+    let bytes = std::fs::read(path).map_err(|e| err(format!("{}: {e}", path.display())))?;
+    py.detach(|| video_render::moments::moments(rom, bytes, &assets_root().join("moments")))
+        .map_err(|e| err(format!("{}: {e:#}", path.display())))
+}
+
+/// The moments of the replay at `path` (`video_render::moments`), as replay frames: `controllable` (Link first moved),
+/// `triforces` ((level, frame) each piece touched), `zelda` (Zelda touched), `rooms` ((frame, level, room) each room
+/// the picture comes to). Read once and kept under the assets.
+#[pyfunction]
+fn replay_moments<'py>(py: Python<'py>, path: PathBuf) -> PyResult<Bound<'py, PyDict>> {
+    let m = moments(py, &path)?;
+    let d = PyDict::new(py);
+    d.set_item("controllable", m.controllable)?;
+    d.set_item("triforces", m.triforces)?;
+    d.set_item("zelda", m.zelda)?;
+    d.set_item("rooms", m.rooms)?;
+    Ok(d)
+}
+
+/// A monster by name as the game draws it in its room (`video_render::enemies::monster`): in `room` of `level` (that
+/// room's palette), else the first room the game spawns it in, `level`'s own rooms first.
+fn monster_animation(name: &str, level: Option<u8>, room: Option<u8>) -> PyResult<video_render::canvas::Animation> {
+    use video_render::enemies;
+    let prg = assets()?.prg();
+    let kind = enemies::kind_named(name).ok_or_else(|| err(format!("no monster {name:?}")))?;
+    let (level, room) = match (level, room) {
+        (Some(l), Some(r)) => (l, r),
+        (_, Some(_)) => return Err(err("a monster's room needs its level")),
+        (hint, None) => enemies::home(prg, kind, hint).ok_or_else(|| err(format!("{name} spawns in no room")))?,
+    };
+    enemies::monster(prg, kind, level, room)
+        .ok_or_else(|| err(format!("no {name} in level {level} room {room:#04x}")))
+}
+
+/// One split: name, level (None: Zelda), the world record's time there and the record holder's best segment
+/// (seconds), its boss (a monster's name) or None.
+type SplitSpec = (String, Option<u8>, f64, f64, Option<String>);
+
+/// The splits panel of the replay at `path` (`video_render::splits`): a canvas of one live render `width` x `height`
+/// canvas pixels drawn `detail` times finer, its frame t the panel at replay frame `start + t`. Fonts by `font`'s
+/// rule: a file's path or `game`.
+#[pyfunction]
+#[pyo3(signature = (path, splits, width, height, start=0, detail=1, font="game", bold=None, title="", subtitle=""))]
+#[allow(clippy::too_many_arguments)]
+fn splits_panel(
+    py: Python<'_>,
+    path: PathBuf,
+    splits: Vec<SplitSpec>,
+    width: u32,
+    height: u32,
+    start: u32,
+    detail: u32,
+    font: &str,
+    bold: Option<&str>,
+    title: &str,
+    subtitle: &str,
+) -> PyResult<PyCanvas> {
+    use video_render::splits::{Panel, Split, Style};
+    let moments = moments(py, &path)?;
+    let splits = splits
+        .into_iter()
+        .map(|(name, level, wr, gold, boss)| {
+            // The split's level first (Zelda's: Level 9), so its boss is drawn in that level's palette.
+            let icon = boss.map(|b| monster_animation(&b, Some(level.unwrap_or(9)), None)).transpose()?;
+            Ok(Split { name, level, wr, gold, icon })
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let style = Style {
+        regular: self::font(font)?,
+        bold: self::font(bold.unwrap_or(font))?,
+        title: title.to_owned(),
+        subtitle: subtitle.to_owned(),
+    };
+    let panel = Panel::new(splits, &moments, start, (width, height), detail, style);
+    let mut canvas = rcanvas::Canvas::new(width, height);
+    let key = format!("splits/{}/{start}/{width}x{height}/{detail}/{font}", path.display());
+    canvas.add(rcanvas::Item::new("splits", rcanvas::Content::Live { key, live: Arc::new(panel) }, 0, 0))
+        .map_err(anyhow_err)?;
+    Ok(PyCanvas { name: "splits".into(), canvas })
+}
+
+/// The room names of the replay at `path` (`video_render::names`): `names` by (level, room), a canvas of one live
+/// render `width` x `height` canvas pixels drawn `detail` times finer, its frame t the plate at replay frame
+/// `start + t`.
+#[pyfunction]
+#[pyo3(signature = (path, names, width, height, start=0, detail=1, font="game"))]
+#[allow(clippy::too_many_arguments)]
+fn room_names(
+    py: Python<'_>,
+    path: PathBuf,
+    names: HashMap<(u8, u8), String>,
+    width: u32,
+    height: u32,
+    start: u32,
+    detail: u32,
+    font: &str,
+) -> PyResult<PyCanvas> {
+    let moments = moments(py, &path)?;
+    let plate = video_render::names::RoomNames::new(&names, &moments, self::font(font)?, start, (width, height), detail);
+    let mut canvas = rcanvas::Canvas::new(width, height);
+    let key = format!("room-names/{}/{start}/{width}x{height}/{detail}/{font}", path.display());
+    canvas.add(rcanvas::Item::new("names", rcanvas::Content::Live { key, live: Arc::new(plate) }, 0, 0))
+        .map_err(anyhow_err)?;
+    Ok(PyCanvas { name: "room-names".into(), canvas })
+}
+
+/// A monster by name (`MONSTER_NAMES`) as the game draws it, animating: a canvas of its animation. In `level`'s
+/// `room` (its palette and patterns), else the first room the game spawns it in, `level`'s own rooms first.
+#[pyfunction]
+#[pyo3(signature = (name, level=None, room=None))]
+fn monster(name: &str, level: Option<u8>, room: Option<u8>) -> PyResult<PyCanvas> {
+    let animation = monster_animation(name, level, room)?;
+    let (w, h) = animation.frames.first().map_or((1, 1), |f| (f.render.image.width, f.render.image.height));
+    let mut canvas = rcanvas::Canvas::new(w, h);
+    let key = format!("monster/{name}/{level:?}/{room:?}");
+    let content = rcanvas::Content::Animation { key, animation: Arc::new(animation) };
+    canvas.add(rcanvas::Item::new(name, content, 0, 0)).map_err(anyhow_err)?;
+    Ok(PyCanvas { name: format!("monster-{name}"), canvas })
+}
+
 /// How far the replay index being made has got: (frame, frames); (0, 0) before any.
 static INDEX_PROGRESS: AtomicU64 = AtomicU64::new(0);
 /// One replay index made at a time: a second caller waits and reads the kept one.
@@ -675,7 +816,9 @@ mod _video {
     #[pymodule_export]
     use super::{
         PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, controller, follow_path, index_progress,
-        render, render_frames, replay, replay_enemies, song_capture, explode, explode_progress,
+        monster, render, render_frames, replay, replay_enemies, replay_moments, room_names, song_capture,
+        splits_panel, explode,
+        explode_progress,
     };
 
     #[pymodule_init]
@@ -690,6 +833,7 @@ mod _video {
         m.add("WORLD_SIZE", (world::WIDTH, world::HEIGHT))?;
         m.add("WORLD_OVERWORLD", world::OVERWORLD)?;
         m.add("WORLD_DUNGEONS", world::DUNGEONS)?;
-        m.add("CONTROLLER_ASPECT", video_render::controller::ASPECT)
+        m.add("CONTROLLER_ASPECT", video_render::controller::ASPECT)?;
+        m.add("MONSTER_NAMES", video_render::enemies::MONSTER_NAMES.iter().map(|(n, _)| *n).collect::<Vec<_>>())
     }
 }

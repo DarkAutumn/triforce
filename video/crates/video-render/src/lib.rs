@@ -14,9 +14,13 @@ pub mod canvas;
 pub mod controller;
 pub mod enemies;
 pub mod explode;
+pub mod moments;
+pub mod names;
 pub mod replays;
 pub mod screen;
+pub mod splits;
 pub mod stage;
+pub mod text;
 pub mod visits;
 pub mod world;
 
