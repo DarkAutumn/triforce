@@ -587,7 +587,9 @@ unmapped address): reverted. TF32 matmuls (changes the floats; inconclusive unde
   with a PPO arm and the other jobs beside it.
 - **The crash.** Both runs that died had the stream change, and the kernel logged a GPU MMU fault for each (Xid 31,
   `FAULT_PDE ACCESS_TYPE_VIRT_READ`, the teacher at 21:50:36 and the PPO arm at 21:51:32). None in the runs without
-  it.
+  it, among them a soak of the PPO arm's recipe for 110 iterations on the branch's defaults (51 minutes, 600 steps a
+  second at load 19-55; no Xid since). Its medians: a rollout 17.1 s, ready and update 15.3 s, the families' barrier
+  9% (the PPO arm is rollout-bound now).
 
 ## What's left
 
