@@ -212,7 +212,8 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   world, its rooms placed from its top-left (`dungeons`: the dungeons' top-left at 0, 0, the size of the built-in
   `dungeons`). Never the menuing (`menus` is refused); `scrolls` an option (a scroll's frames go to the room it
   scrolls into); a cave's or the stairs' frames to the room they are drawn over, `caves: false` leaving the caves
-  out (game modes `$0B`, `$0C`); the blank screens of going into or out of a cave or cellar (a play area of one
+  out (game modes `$0B`, `$0C`, and the frames of leaving one, mode `$0A`, until its screen goes blank: the first
+  two still show the cave, the owner's "single frame in the cave"); the blank screens of going into or out of a cave or cellar (a play area of one
   colour drawn in modes `$09`-`$0C`) always left out unless `blank-screens: true`; `curtains: false` makes the black
   of the curtain on a level see-through: the frames drawn while the level loads (mode 2) and while the room opens
   from the middle (mode 3), each outside the tile columns the curtain has drawn, read from RAM

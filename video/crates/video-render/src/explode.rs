@@ -146,6 +146,16 @@ fn blank_screen(mode: u8, play: &[u8]) -> bool {
     BLANKING_MODES.contains(&mode) && play.iter().all(|&p| p == play[0])
 }
 
+/// Leaving a cave or a cellar (asm:ModeALeaveCellar_Init).
+const LEAVE_MODE: u8 = 0x0A;
+
+/// Whether a frame drawn in game `mode` (`blank`: [`blank_screen`]) shows a cave, the frame before having shown one
+/// or not (`was`): every frame of the cave modes, and the frames of leaving one before its screen goes blank (on
+/// 2.0.1.2's run the first two still show the cave; leaving a cellar is the same mode, but never from a cave).
+fn cave_after(was: bool, mode: u8, blank: bool) -> bool {
+    CAVE_MODES.contains(&mode) || (mode == LEAVE_MODE && was && !blank)
+}
+
 /// How far the explosion being made has got: replay frames played << 32 | frames.
 static PROGRESS: AtomicU64 = AtomicU64::new(0);
 
@@ -182,6 +192,8 @@ impl Exploded {
         let mut scrolling: Vec<usize> = Vec::new();
         // The game mode and the curtain's columns the frame before left in RAM: what a frame is drawn with.
         let mut before = (0u8, 0u8, 0u8);
+        // Whether the frame shows a cave: from the first frame drawn in a cave mode to the blank screen of leaving it.
+        let mut in_cave = false;
         while player.step(true)? {
             let f = player.frame() - 1;
             if f % 1024 == 0 {
@@ -192,13 +204,15 @@ impl Exploded {
             let (mode, left, right) = std::mem::replace(&mut before, now);
             track = track.after(ram);
             let scroll = ram[GAME_MODE] == SCROLL_MODE;
-            if menuing(ram) || (scroll && !keep.scrolls) || (!keep.caves && CAVE_MODES.contains(&mode)) {
+            if menuing(ram) || (scroll && !keep.scrolls) {
                 continue;
             }
             let Some(origin) = play_area_origin(ram, &track) else { continue };
             let pixels = player.nes().pixels().context("the frame was not rendered")?;
             let play = &pixels[PLAY_TOP * SCREEN_W..(PLAY_TOP + PLAY_H) * SCREEN_W];
-            if !keep.blank_screens && blank_screen(mode, play) {
+            let blank = blank_screen(mode, play);
+            in_cave = cave_after(in_cave, mode, blank);
+            if (!keep.caves && in_cave) || (!keep.blank_screens && blank) {
                 continue;
             }
             let at = pictures.len();
@@ -554,6 +568,33 @@ mod tests {
         assert_eq!((dungeons.width, dungeons.height, dungeons.items.len()), (8192, 1408, 1));
         let c = RoomLoop { exploded: e, room: 2, start: 0, period: 5, map: Map::Dungeons.area() };
         assert_eq!(c.place(25).unwrap(), Some((768, 176, 256, 176)));
+    }
+
+    /// Going into a cave, playing in it and leaving it, as on 2.0.1.2's run (the mode each frame is drawn with).
+    #[test]
+    fn a_cave_lasts_until_the_blank_screen_of_leaving_it() {
+        let frames = [
+            (0x10, false),
+            (0x0B, false),
+            (0x0B, true),
+            (0x0B, false),
+            (0x0A, false),
+            (0x0A, false),
+            (0x0A, true),
+            (0x0A, true),
+            (0x0A, false),
+            (0x04, false),
+        ];
+        let mut was = false;
+        let shown: Vec<bool> = frames
+            .iter()
+            .map(|&(mode, blank)| {
+                was = cave_after(was, mode, blank);
+                was
+            })
+            .collect();
+        assert_eq!(shown, [false, true, true, true, true, true, false, false, false, false]);
+        assert!(!cave_after(false, 0x0A, false), "leaving a cellar is no cave");
     }
 
     #[test]
