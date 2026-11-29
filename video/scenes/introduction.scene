@@ -22,6 +22,7 @@ canvases:
       z: 2
   dungeons-alive:
     - canvas: dungeons
+      dim: 0.5
     - canvas: dungeons-enemies
       z: 1
       animation-speed: 0.5
