@@ -73,7 +73,7 @@ from triforce.lab.bench import HARVESTED, ROOMS_MANIFEST, ROUTE, load_manifest, 
 from triforce.lab.collect import Family, MultiCollector, Teachers, parse_families, task_yaml
 from triforce.lab.health import Unhealthy, check_allowed, check_teachers
 from triforce.lab.recipe import SWITCH_KEYS, network_reads
-from triforce.lab.record import shard_arrays
+from triforce.lab.record import rollout_shards, shard_arrays
 from triforce.lab.train import parse_try_others
 from triforce.specialist import load_specialist
 from triforce.train import resolve_warm_start
@@ -207,21 +207,18 @@ def record(key: str, config, states_dir, out: Path, rollouts: int, seed: int, te
     collector = MultiCollector([Family(key, config, envs)], out / 'run', STEPS_PER_ENV,
                                0.99, 0.95, seed=seed, states_dir=states_dir, teachers=teachers,
                                actor='teacher' if student is None else 'student', tried=tried)
-    rows = 0
+    rows = episodes = 0
     used: dict = {}
     try:
         network = teachers.networks[key] if student is None else student
-        for shard in range(rollouts):
-            collector.start(network)
-            collector.take()
-            for event in collector.episodes:
+        # The next rollout plays while a shard is written (``lab.record.rollout_shards``, Perf56).
+        for shard, (batch, events) in enumerate(rollout_shards(collector, network, teachers.device, rollouts)):
+            for event in events:
                 name = str(event['info'].get('start_state', '?'))
                 used[name] = used.get(name, 0) + 1
-            collector.ready(network, teachers.device)
-            batch = collector.buffer.flatten('cpu')
             np.savez_compressed(out / f'shard-{shard:04d}.npz', **shard_arrays(batch))
             rows += batch['masks'].shape[0]
-        episodes = len(collector.episodes)
+            episodes = len(events)
     finally:
         collector.close()
     return {'key': key, 'rows': rows, 'seconds': round(time.time() - began, 1), 'last_rollout_episodes': episodes,
@@ -341,7 +338,11 @@ def main(argv=None):
         return 0
     require_job()
     from triforce.nets.serve import learner_process  # pylint: disable=import-outside-toplevel
-    learner_process()           # its labelling uses the GPU beside the actors' server: no CUDA graphs there
+    # Its labelling uses the GPU beside the actors' server: the server captures a network's CUDA graphs at its first
+    # batch, while nothing else in the process uses the GPU (a key's first rollout: no shard is being labelled),
+    # and replays them from then on (as the lab trainer since Nov 25; Perf56: the recording served eagerly with a
+    # 5 ms window until then). ``TRIFORCE_SERVE_GRAPHS=0`` serves eagerly.
+    learner_process(graphs=True)
     out = Path(args.out)
     per_item = rollouts * STEPS_PER_ENV * args.parallel
     total = len(plan) * per_item

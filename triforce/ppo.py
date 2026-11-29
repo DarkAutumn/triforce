@@ -56,6 +56,12 @@ from .plr import PrioritizedReplay
 from .rollout_buffer import RolloutBuffer
 
 DEMO_DEVICE_BYTES = 4 << 30    # demonstration rows above this many bytes stay in host memory (PPO._demo_rows)
+# A measurement (Perf56, docs/performance.md "Where a lab training's time goes"): ``TRIFORCE_PPO_SYNC=1`` starts each
+# rollout only once the update before it ended, so the rollout and the update are each timed alone. That is another
+# training, not only another timing: the next rollout acts with the updated weights (overlapped it acts with the
+# weights from before the update, the default since Nov 9). A run records it (``lab.train`` ``training.switches``).
+SYNC_ENV = 'TRIFORCE_PPO_SYNC'
+SHARED_HEADS_ENV = 'TRIFORCE_PPO_SHARED_HEADS'     # '0': a lab network's minibatch run twice (``minibatch_forward``)
 DEMO_ACCURACY_ROWS = 8192      # charts/demo_bc_accuracy reads at most this many rows an update (PPO._demo_accuracy)
 
 
@@ -467,6 +473,7 @@ class PPO:
         start = time.time()
         cpu_mark = time.process_time()      # the process's CPU (every thread) an iteration: ``charts/cpu_seconds``
         steps_this_run = 0
+        sync = sync_rollouts()
         shaping = shaping_for(1)
         collector.start(network)
         try:
@@ -478,7 +485,7 @@ class PPO:
                 # The next rollout acts with these weights while the buffer is readied and the update below changes
                 # them. Without PLR it starts at once: readying the buffer (the learner's recompute, returns) needs
                 # the same weights, and the envs no longer idle through it. PLR's next weights need the advantages.
-                started = plr is None and iteration < iterations
+                started = plr is None and iteration < iterations and not sync
                 if started:
                     shaping = shaping_for(iteration + 1)
                     collector.start(network)
@@ -492,7 +499,7 @@ class PPO:
                     weights = plr.weights()
                     pool.set_start_weights(weights)
                     plr_stats = {**plr.stats(weights), 'plr/scored_episodes': scored}
-                if not started and iteration < iterations:
+                if not started and not sync and iteration < iterations:
                     shaping = shaping_for(iteration + 1)
                     collector.start(network)
 
@@ -511,6 +518,10 @@ class PPO:
                     self.ppg.add(buffer)
                     if len(self.ppg) >= cfg.ppg_every:
                         stats.update(self.auxiliary_phase(network))
+                if sync and iteration < iterations:
+                    stats['charts/optimize_seconds'] = time.time() - optimize_start
+                    shaping = shaping_for(iteration + 1)
+                    collector.start(network)
                 elapsed = time.time() - start
                 rollout_time = collector.rollout_seconds
                 stats['charts/SPS'] = steps_this_run / elapsed if elapsed > 0 else 0.0
@@ -518,7 +529,7 @@ class PPO:
                 stats['charts/rollout_seconds'] = rollout_time
                 stats['charts/rollout_wait_seconds'] = wait_time
                 stats['charts/recompute_seconds'] = collector.recompute_seconds
-                stats['charts/optimize_seconds'] = time.time() - optimize_start
+                stats.setdefault('charts/optimize_seconds', time.time() - optimize_start)
                 cpu_now = time.process_time()
                 stats['charts/cpu_seconds'] = cpu_now - cpu_mark
                 cpu_mark = cpu_now
@@ -825,15 +836,33 @@ def minibatch_forward(network, obs: dict, masks, actions, sequence=None):
     """(``PolicyOutput`` of the minibatch's rows scoring ``actions``, a function giving their joint log-probs).
     ``sequence`` (a recurrent network; ``RolloutBuffer.recompute_sequence``): (``starts`` of the rows, the stored
     states the minibatch's sequences start from): the rows are unrolled as sequences (``LabNet.unroll``) and both
-    come from the same heads."""
+    come from the same heads.  A lab network's rows without memory also run the network once for both
+    (``LabNet.evaluate_and_joint``; Perf56, docs/performance.md "Where a lab training's time goes": the teacher term
+    ran a second forward and backward of the minibatch; the same values, the gradients summed through one graph
+    instead of two; ``TRIFORCE_PPO_SHARED_HEADS=0``: two forwards, as before)."""
+    # pylint: disable=import-outside-toplevel,cyclic-import
+    from .nets.base import factored_evaluate, factored_joint
     if sequence is None:
+        if hasattr(network, 'evaluate_and_joint') and shared_heads():
+            return network.evaluate_and_joint(obs, masks, actions)
         return (network.evaluate(obs, masks, actions),
                 lambda: network.joint_log_probs(obs, masks))
-    from .nets.base import factored_evaluate, factored_joint  # pylint: disable=import-outside-toplevel,cyclic-import
     heads, _ = network.unroll(obs, sequence[0], sequence[1])
     out = factored_evaluate(heads, masks.bool(), actions)
     out.aux = heads.aux
     return out, lambda: factored_joint(heads, masks.bool())
+
+
+def shared_heads() -> bool:
+    """``TRIFORCE_PPO_SHARED_HEADS`` (default on): a lab network's minibatch runs once (``minibatch_forward``)."""
+    from .nets.serve import flag  # pylint: disable=import-outside-toplevel,cyclic-import
+    return flag(SHARED_HEADS_ENV, True)
+
+
+def sync_rollouts() -> bool:
+    """``TRIFORCE_PPO_SYNC`` (default off): each rollout starts after the update before it (``SYNC_ENV``)."""
+    from .nets.serve import flag  # pylint: disable=import-outside-toplevel,cyclic-import
+    return flag(SYNC_ENV, False)
 
 
 def search_cross_entropy(target: torch.Tensor, joint_log_probs: torch.Tensor) -> torch.Tensor:

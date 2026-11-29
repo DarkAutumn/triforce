@@ -189,6 +189,34 @@ def test_imitation_alone_with_the_teachers_acting_and_the_recorder(tmp_path, log
     assert events[-1]['event'] == 'end' and events[-1]['status'] == 'completed'
 
 
+@pytest.mark.parametrize('actor', ['teacher', 'student'])
+def test_the_recorder_writes_the_shards_of_rollouts_one_after_another(tmp_path, monkeypatch, actor):
+    """Perf56 (``record.rollout_shards``): the next rollout plays while a shard is labelled and written; three
+    rollouts (the third reuses the first's buffer) of two families, the teachers or a student acting, are the shards
+    recorded one rollout after the other (``TRIFORCE_RECORD_OVERLAP=0``), array for array. ``--rollouts 0`` records
+    nothing and starts no rollout."""
+    _teachers(tmp_path)
+    student = registry.save_checkpoint('ow-start', 'student', random_network(5), root=tmp_path)
+
+    def recorded(name):
+        out = record.main(['--families', f'ow-start={start_task()}', f'ow-start@d3first={start_task()}',
+                           '--rollouts', '3', '--steps-per-env', '8', '--parallel', '4', '--device', 'cpu',
+                           '--actor', actor, *(['--student', str(student)] if actor == 'student' else []),
+                           '--models-dir', str(tmp_path), '--out', str(tmp_path / name)])
+        return record.load(out)[1]
+
+    overlapped = recorded('overlapped')
+    monkeypatch.setenv(record.OVERLAP_ENV, '0')
+    serial = recorded('serial')
+    assert overlapped['obs/grid'].shape[0] == 3 * 8 * 4 and set(np.unique(overlapped['family'])) == {0, 1}
+    assert serial.keys() == overlapped.keys()
+    assert all(np.array_equal(serial[k], overlapped[k], equal_nan=True) for k in overlapped)
+    monkeypatch.delenv(record.OVERLAP_ENV)
+    out = record.main(['--families', f'ow-start={start_task()}', '--rollouts', '0', '--parallel', '2',
+                       '--device', 'cpu', '--models-dir', str(tmp_path), '--out', str(tmp_path / 'none')])
+    assert not list(out.glob('shard-*.npz'))
+
+
 def _cache(data: dict, cache, key: str):
     """A distillation cache (``r36_merge_distill.py cache``'s layout) of one key from a ``lab.record`` dataset."""
     cache.mkdir()
@@ -260,3 +288,36 @@ def test_route_only_keeps_the_routes_states_and_tracks(tmp_path):
         tracks = list((tmp_path / 'd3first' / 'ow-lynel').iterdir())
         assert tracks and all(json.loads((t / 'trajectory.json').read_text())['start_state'].startswith('d3first_')
                               for t in tracks)
+
+
+def test_a_rollouts_time_ends_with_its_last_familys_pool(monkeypatch):
+    """Perf56 (the review's gap): ``rollout_seconds`` runs from the rollout's start to the end of its last family's
+    pool, not to the learner's ``take`` (a learner-bound run waits longer before it takes); ``rollout_family_wait``
+    is the share of the envs' rollout time their family had finished and waited for the slowest."""
+    from types import SimpleNamespace
+
+    from triforce.lab import collect
+    monkeypatch.setattr(collect.MultiCollector, '_server_counters', staticmethod(lambda: None))
+    collector = collect.MultiCollector.__new__(collect.MultiCollector)
+    began = collect.time.time() - 20.0              # taken 20 s after it started: 12 s after the rollout ended
+    collector.families = [SimpleNamespace(envs=2), SimpleNamespace(envs=1)]
+    collector.keys, collector.num_envs, collector.sampler = ['a', 'b'], 3, None
+    collector._threads, collector._errors = [], []
+    collector._began, collector._served, collector._ended = began, None, [began + 4.0, began + 8.0]
+    collector.collectors = [SimpleNamespace(take=lambda: None, episodes=[]) for _ in range(2)]
+    collector.take()
+    assert collector.rollout_seconds == pytest.approx(8.0)
+    assert collector.serve_stats['charts/rollout_family_wait'] == pytest.approx(2 * 4.0 / (3 * 8.0))
+
+
+def test_the_update_switches_are_recorded_and_printed(monkeypatch):
+    """``training.switches`` (the review of Perf56): what a run inherits from its shell is in its record and its
+    log's start; '' and '0' are off (``serve.flag``)."""
+    assert train.update_switches() == {'sync': False, 'shared_heads': True, 'rehearse_staged': True}
+    monkeypatch.setenv('TRIFORCE_PPO_SYNC', '1')
+    monkeypatch.setenv('TRIFORCE_PPO_SHARED_HEADS', '0')
+    monkeypatch.setenv('TRIFORCE_REHEARSE_STAGED', '')
+    switches = train.update_switches()
+    assert switches == {'sync': True, 'shared_heads': False, 'rehearse_staged': False}
+    text = train.switches_text(switches)
+    assert 'TRIFORCE_PPO_SYNC=1' in text and 'two forwards' in text and 'plain rehearsal' in text
