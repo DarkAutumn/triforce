@@ -3,19 +3,22 @@ previous runs and say 'see this was a problem'").
 
     triforce job run --agent A --task T --subtask S --desc '...' --timeout 20m -- \\
         .venv/bin/python scripts/archive_replays.py [PATH ...] [--git-history] [--kind KIND --label LABEL]
-                                                    [--repo replays] [--backup DIR]
+                                                    [--version VERSION] [--repo replays] [--backup DIR]
 
 A job of the machine's queue (``jobs.require_job``: it reads, compresses and writes many replays); its progress is
 the replays done of those found, then the 7z archives written.
 
 Each replay (a file, or every ``*.tfreplay`` under a directory, and with ``--git-history`` every version of every
-replay ever committed) is named by what it is, from its own META:
+replay ever committed) is named by what it is, from its own META (``triforce.replay.archive_info``):
 
     <triforce version>_<route>_<kind>_<networks>_<frames>f[_<ending>][_<label>]
 
 ``kind`` is ``golden`` (a race stitched from segment winners), ``single-run`` (one unbroken run from power on or
 the start) or ``chain-<start state>`` (a segment); ``networks`` is ``single-network`` when one network plays every
-slot, else ``<n>-networks``. Golden and single runs go into the repository's ``replays/`` as plain ``.tfreplay``
+slot, else ``<n>-networks``. ``--version`` names the version instead of the META's (``triforce land``: a replay
+recorded in a worktree before its VERSION bump says the version before; Nov 29); a replay already kept under another
+version is re-filed under it (its bzip2 file moved, a segment added to the version's 7z; the index's ``was`` names
+where it was). Golden and single runs go into the repository's ``replays/`` as plain ``.tfreplay``
 files (checked in, uncompressed so they play as they are: the owner, Nov 23). Every replay goes into ``--backup``
 (default ``/backup/triforce/replays``, laid out in ``/backup/triforce/README.md``) by version and kind:
 
@@ -44,41 +47,10 @@ import tempfile
 from collections import defaultdict
 from pathlib import Path
 
-from triforce import _native, jobs
+from triforce import jobs
+from triforce.replay import SINGLE_FILE_KINDS, archive_info, archive_name
 
 ROOT = Path(__file__).resolve().parents[1]
-SINGLE_FILE_KINDS = ('golden', 'single-run')
-
-
-def describe(data: bytes) -> dict:
-    """What the replay is, from its META (and the frame count)."""
-    replay = _native.Replay(data)
-    meta = replay.meta
-    source = str(meta.get('source', ''))
-    golden = str(meta.get('golden', '')) == 'True'
-    # From power on, or from the route's own start state ('start'), to the end with no stop: one unbroken run.
-    whole = (('power-on' in source or "'name': 'start'" in source)
-             and str(meta.get('stop_at', 'None')) in ('None', ''))
-    if golden:
-        kind = 'golden'
-    elif whole:
-        kind = 'single-run'
-    else:
-        start = None if 'power-on' in source else re.search(r"'name': '([^']+)'", source)
-        kind = f"chain-{start.group(1) if start else 'power-on'}"
-    hashes = {m.get('hash') for m in meta.get('models') or [] if m.get('hash')}
-    networks = 'single-network' if len(hashes) == 1 else f'{len(hashes)}-networks'
-    ending = str(replay.ending or 'none')
-    return {'version': str(meta.get('triforce') or 'unknown'), 'route': str(meta.get('route') or 'unknown'),
-            'kind': kind, 'networks': networks, 'frames': int(replay.frames), 'ending': ending,
-            'code': str(meta.get('code', '')), 'stop_at': str(meta.get('stop_at', ''))}
-
-
-def name_of(info: dict, label: str | None = None) -> str:
-    """The replay's name, without an extension."""
-    tail = '' if info['kind'] in SINGLE_FILE_KINDS and info['ending'] == 'win' else f"_{info['ending']}"
-    return (f"{info['version']}_{info['route']}_{info['kind']}_{info['networks']}_{info['frames']}f{tail}"
-            + (f'_{label}' if label else ''))
 
 
 def group_of(where: str) -> str:
@@ -142,7 +114,11 @@ def main(argv=None) -> int:
                         help="name each replay by its own file name, not its META (the owner's takes)")
     parser.add_argument('--repo', default=str(ROOT / 'replays'), help="where golden and single runs are checked in")
     parser.add_argument('--backup', default='/backup/triforce/replays', help="where every replay is kept")
+    parser.add_argument('--version', default=None,
+                        help="name the replays as this version's, not their META's (a landing names its version)")
     args = parser.parse_args(argv)
+    if args.version is not None and not re.fullmatch(r'\d+(\.\d+){3}', args.version):
+        parser.error(f"--version {args.version!r}: four numbers (2.0.1.2)")
     if args.kind is not None and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', args.kind):
         parser.error(f"--kind {args.kind!r}: letters, digits, '.', '_' and '-' only")
     if args.label is not None and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', args.label):
@@ -164,22 +140,26 @@ def main(argv=None) -> int:
         items += [(f.read_bytes(), str(f.resolve())) for f in files]
     if args.git_history:
         items += git_versions()
-    added = kept = 0
+    added = kept = refiled = 0
     segments = defaultdict(list)            # 7z path (relative to the backup) -> [(member, bytes)]
     for done, (data, where) in enumerate(items):
         jobs.progress(done, len(items), 'replays')
         sha = hashlib.sha1(data).hexdigest()
-        if sha in index:
-            if where not in index[sha]['found']:
-                index[sha]['found'].append(where)
-            kept += 1
-            continue
+        previous = index.get(sha)
+        if previous is not None:
+            if where not in previous['found']:
+                previous['found'].append(where)
+            if args.version is None or previous['version'] == args.version:
+                kept += 1
+                continue
         try:
-            info = describe(data)
+            info = archive_info(data, args.version)
         except Exception as error:  # pylint: disable=broad-exception-caught
             print(f"skip {where}: {type(error).__name__}: {error}", file=sys.stderr)
             continue
-        name = Path(where).stem if args.keep_names and not where.startswith('git:') else name_of(info, args.label)
+        name = Path(where).stem if args.keep_names and not where.startswith('git:') else archive_name(info, args.label)
+        if previous is not None:
+            names.discard(previous['name'])
         if name in names:
             name = f'{name}_{sha[:8]}'
         names.add(name)
@@ -196,15 +176,25 @@ def main(argv=None) -> int:
             entry['path'] = f"{info['version']}/chain/{group_of(where)}.7z"
             entry['member'] = f'{name}.tfreplay'
             segments[entry['path']].append((entry['member'], data))
-        index[sha] = {**entry, 'found': [where]}
-        added += 1
-        print(f"kept {entry['path']}{':' + entry['member'] if 'member' in entry else ''}  <- {where}")
+        if previous is None:
+            index[sha] = {**entry, 'found': [where]}
+            added += 1
+        else:
+            # Kept before under another version (its META's): now under the version named.  A file of its own moves
+            # (written above, the old one removed); a 7z member stays in its old 7z too, named in ``was``.
+            old = previous['path'] + (f":{previous['member']}" if 'member' in previous else '')
+            if 'member' not in previous and previous['path'] != entry['path']:
+                (backup / previous['path']).unlink(missing_ok=True)
+            index[sha] = {**entry, 'found': previous['found'], 'was': [*previous.get('was', []), old]}
+            refiled += 1
+        print(f"{'kept' if previous is None else 'refiled'} {entry['path']}"
+              f"{':' + entry['member'] if 'member' in entry else ''}  <- {where}")
     jobs.progress(len(items), len(items), 'replays')
     for done, (archive, members) in enumerate(segments.items(), 1):
         add_to_7z(backup / archive, members)
         jobs.progress(done, len(segments), 'archives')
     index_path.write_text(''.join(json.dumps(e) + '\n' for e in sorted(index.values(), key=lambda e: e['name'])))
-    print(f"{added} new, {kept} already kept; {len(index)} in {index_path}")
+    print(f"{added} new, {refiled} refiled under --version, {kept} already kept; {len(index)} in {index_path}")
     return 0
 
 

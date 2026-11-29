@@ -10,7 +10,8 @@ Every operation here is a row of the store's audit log with entry point ``lead``
 - ``data install KIND NAME --from DIR``, ``data set-current KIND NAME``: named snapshots (copies).
 - ``import-legacy --checkout DIR [--apply] [--manifests DIR]``: a copy of today's checkout into the store (dry run
   without ``--apply``; idempotent: changed sources are reported, never overwritten; never writes the source).
-- ``delete run|team|data|job ...``: what nothing refers to any more.
+- ``delete run|team|data|job ...``: what nothing refers to any more; ``delete replays VERSION/PART``: a landed
+  version's replays part filed wrong (``triforce land`` files it again).
 - ``backup [--to DIR] [--apply]``: copies what is not yet in the archive (``/backup/triforce/store``).
 """
 
@@ -375,8 +376,9 @@ def _evaluation_counts(path: Path) -> Optional[dict]:
 # Delete and back up
 
 def delete(what: str, name: str, kind: Optional[str] = None) -> str:
-    """Deletes a run (in no team), a team (not current), a snapshot (not current) or a job's filed files (its kept
-    summary rows stay: the aggregate is kept for good)."""
+    """Deletes a run (in no team), a team (not current), a snapshot (not current), a job's filed files (its kept
+    summary rows stay: the aggregate is kept for good) or a landed version's replays part (``VERSION/PART``: a part
+    filed wrong, filed again by ``triforce land``)."""
     if what == 'run':
         run = store.parse_run(name)
         row = store.get_run(run)
@@ -421,7 +423,20 @@ def delete(what: str, name: str, kind: Optional[str] = None) -> str:
             shutil.rmtree(folder, ignore_errors=True)
             con.execute('DELETE FROM outputs WHERE job = ?', (name,))
         return f"deleted the files of job {name} (its summary rows stay)"
-    raise store.StoreError(f"delete what? run, team, data or job, not {what!r}")
+    if what == 'replays':
+        version, _, part = name.partition('/')
+        row = next((r for r in store.version_replays(store.check_version(version)) if r['part'] == part), None)
+        if row is None:
+            raise store.MissingError(f"no {part or 'PART'} replays of {version} filed (VERSION/PART: "
+                                     f"{', '.join(paths.REPLAY_PARTS)})")
+        path = Path(row['path'])
+        with store.writing('delete-replays', {'version': version, 'part': part, 'sha256': row['sha256']},
+                           LEAD) as con:
+            store.make_writable(path)
+            shutil.rmtree(path, ignore_errors=True)
+            con.execute('DELETE FROM replays WHERE version = ? AND part = ?', (version, part))
+        return f"deleted {version}'s {part} replays"
+    raise store.StoreError(f"delete what? run, team, data, job or replays, not {what!r}")
 
 
 def stats_backfill(files: list, team: Optional[str] = None, out=print) -> dict:
@@ -456,10 +471,10 @@ def stats_backfill(files: list, team: Optional[str] = None, out=print) -> dict:
 
 def backup(to: Optional[Path] = None, apply: bool = False, out=print) -> list[str]:
     """Copies into the archive (``$TRIFORCE_BACKUP/store``, else ``/backup/triforce/store``) the ROM, every sealed
-    run, team, snapshot, job folder, ``legacy/`` import that is not there yet (its own disk: real copies, made
-    read-only), then a dated copy of the index (``store.db.<yymmdd-HHMMSS>``, every time: SQLite's ``VACUUM INTO``,
-    which must run outside a transaction, so after the write is committed).  The dry run prints each item and the
-    totals per kind."""
+    run, team, snapshot, job folder, landed version's replays part, ``legacy/`` import that is not there yet (its own
+    disk: real copies, made read-only), then a dated copy of the index (``store.db.<yymmdd-HHMMSS>``, every time:
+    SQLite's ``VACUUM INTO``, which must run outside a transaction, so after the write is committed).  The dry run
+    prints each item and the totals per kind."""
     base = Path(to) if to else Path(os.environ.get(BACKUP_ENV) or DEFAULT_BACKUP) / 'store'
     root = store.root()
     items = ['rom'] if (root / 'rom').is_dir() else []
@@ -472,6 +487,7 @@ def backup(to: Optional[Path] = None, apply: bool = False, out=print) -> list[st
     finally:
         con.close()
     items += [f"legacy/{path.name}" for path in sorted((root / 'legacy').glob('import-*'))]
+    items += [f"replays/{row['version']}/{row['part']}" for row in store.version_replays()]
     todo = [item for item in items if not (base / item).exists()]
     out(f"backup into {base}: {len(todo)} of {len(items)} to copy ({'apply' if apply else 'dry run'})")
     if not apply:
@@ -548,9 +564,10 @@ def main(argv=None) -> int:
     imp.add_argument('--apply', action='store_true')
     imp.add_argument('--manifests', type=Path, default=MANIFESTS)
     imp.add_argument('--team', default=CURRENT_TEAM, help="the name of the team the pointers make")
-    remove = sub.add_parser('delete', help="a run in no team, a team or snapshot not current, a job's files")
-    remove.add_argument('what', choices=('run', 'team', 'data', 'job'))
-    remove.add_argument('name', help="FAMILY/RUN, TEAM, NAME (with --kind) or JOB")
+    remove = sub.add_parser('delete', help="a run in no team, a team or snapshot not current, a job's files, a "
+                                           "landed version's replays part")
+    remove.add_argument('what', choices=('run', 'team', 'data', 'job', 'replays'))
+    remove.add_argument('name', help="FAMILY/RUN, TEAM, NAME (with --kind), JOB or VERSION/PART")
     remove.add_argument('--kind', choices=paths.DATA_KINDS)
     back = sub.add_parser('backup', help="copy what the archive lacks (dry run without --apply)")
     fill = sub.add_parser('stats-backfill', help="statistics of chain records that have none, into the tables")

@@ -20,12 +20,17 @@ teams/<name>.json        teams (immutable): per slot (family, family@route, fami
                          checkpoint SHA-1, its act mode and whether it has a hit head
 teams/current            the name of the team of record
 jobs/<job id>-<label>/   what each job filed: evaluations, chain records, statistics, replay packs, harvests
+replays/<version>/       each landed version's replays (read-only, filed once by `triforce land`): best/ (its
+                         golden run and best whole run, a JSON beside each), 1000/ (the official 1000-run
+                         measurement: every chain's replays and records), 250/ (the 250-run test's record and kept
+                         replays)
 legacy/<import>/         what the import of the old models folder found no home for (its report lists it)
 ```
 
 To see it: `triforce store paths` (every location), `triforce store data`, `triforce store runs [FAMILY]`,
 `triforce store teams [NAME]`, `triforce store summaries --run FAMILY/RUN | --team NAME`, `triforce store log`
-(every write: when, which job and agent, what). A tool plays a team with `--team NAME` (default the current one),
+(every write: when, which job and agent, what), `triforce replays [VERSION]` (where a version's golden, best run,
+1000-run measurement and 250 test are). A tool plays a team with `--team NAME` (default the current one),
 `--team NAME+family@route=RUN` for an experiment; reads a data snapshot by name (`--data KIND=NAME`, default the
 kind's current one). An old version's tree that expects a `models/` folder gets one with
 `triforce store view TEAM --into DIR` (links into here, read-only).

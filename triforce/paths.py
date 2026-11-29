@@ -8,7 +8,9 @@ Two kinds of place:
 - **The shared store** (``shared_root()``: ``$TRIFORCE_SHARED``, else ``~/triforce-shared``), outside every checkout,
   written only through ``triforce.store`` (and the lead's ``triforce.lead``): ``rom()``, the named data snapshots
   (``data(kind, name)``), the network runs (``run_dir``), the teams (``team_file``), what each job filed
-  (``job_dir``).  ``layout()`` lists them all; the store writes it as ``layout.json`` for tools that are not Python.
+  (``job_dir``), each landed version's replays (``version_replays``: its golden and best run, its 1000-run
+  measurement, its 250-run test).  ``layout()`` lists them all; the store writes it as ``layout.json`` for tools that
+  are not Python.
   The Rust side resolves the ROM by the same rule (the ``paths`` crate).
 
 The transition (the owner's staged cutover): until the lead's reconciliation, a checkout that still has today's
@@ -235,6 +237,24 @@ def job_dir(job: str, label: str) -> Path:
     return jobs_dir() / f'{job}-{label}'
 
 
+# The parts of a landed version's replays (``<store>/replays/<version>/<part>/``, ``triforce.land``): the golden run
+# and the best whole run, the official 1000-run measurement, the 250-run test.
+REPLAY_PARTS = ('best', '1000', '250')
+
+
+def replays_dir() -> Path:
+    """``<store>/replays``: each landed version's replays, ``<version>/<part>/`` (``REPLAY_PARTS``)."""
+    return shared_root() / 'replays'
+
+
+def version_replays(version: str, part: Optional[str] = None) -> Path:
+    """``<store>/replays/<version>`` (``part``: one of ``REPLAY_PARTS``, its folder)."""
+    if part is not None and part not in REPLAY_PARTS:
+        raise ValueError(f"unknown replays part {part!r}; the parts are {', '.join(REPLAY_PARTS)}")
+    folder = replays_dir() / version
+    return folder if part is None else folder / part
+
+
 def legacy_models_dir() -> Path:
     """``<checkout>/models``: the models folder before the store (``registry.models_root``'s default while it exists)."""
     return ROOT / 'models'
@@ -261,6 +281,7 @@ def layout() -> dict:
                  for kind in DATA_KINDS},
         'runs': str(runs_dir()), 'teams': str(teams_dir()),
         'current_team': current_team() if root.is_dir() else None, 'jobs': str(jobs_dir()),
+        'replays': str(replays_dir()),
         'checkout': str(ROOT), 'scratch': str(scratch()), 'states': str(STATES_DIR), 'logs': str(logs_dir()),
         'legacy': {'models': str(legacy_models_dir()), 'rom': str(ROOT / CHECKOUT_ROM),
                    **{kind: str(path) for kind, path in _LEGACY_DATA.items()}},

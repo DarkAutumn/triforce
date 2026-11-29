@@ -734,6 +734,36 @@ def test_an_older_checkouts_golden_racer_is_not_called_dry(tmp_path, monkeypatch
     assert job.main(['golden', '--agent', 'A', '--task', 'T', '--timeout', '10m']) == 2
 
 
+def test_a_golden_race_is_archived_as_the_version_raced(tmp_path, monkeypatch):
+    """``--version``, else the checkout's VERSION, goes to the archiver (a META says the code's version); an older
+    checkout's archiver without ``--version`` is called as before."""
+    (tmp_path / '.git').mkdir()
+    (tmp_path / 'triforce').mkdir()
+    (tmp_path / 'triforce' / 'jobs.py').write_text(f'{job.JOB_ESTIMATE_ENV}\n')
+    (tmp_path / 'VERSION').write_text('9.9.9.9\n')
+    (tmp_path / 'scripts').mkdir()
+    archiver = tmp_path / 'scripts' / 'archive_replays.py'
+    archiver.write_text("parser.add_argument('--version')\n")
+    out = tmp_path / 'out'
+    out.mkdir()
+    (out / 'golden-00000000-win.tfreplay').write_bytes(b'g')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(job, 'ask_work', lambda *_: {})
+    monkeypatch.setattr(job, '_fields', lambda *args, **kwargs: {})
+    afters, calls = [], []
+    monkeypatch.setattr(job, 'run_job', lambda fields, steps, timeout, on_timeout, after: afters.append(after) or 0)
+    monkeypatch.setattr(job.subprocess, 'run', lambda argv, **kwargs: calls.append(argv))
+    golden = ['golden', '--agent', 'A', '--task', 'T', '--timeout', '10m', '--out', str(out)]
+    for extra, named in (([], ['--version', '9.9.9.9']), (['--version', '9.9.9.8'], ['--version', '9.9.9.8'])):
+        assert job.main([*golden, *extra]) == 0
+        afters.pop()()
+        assert calls.pop()[-2:] == named
+    archiver.write_text('# an older archiver\n')
+    assert job.main(golden) == 0
+    afters.pop()()
+    assert calls.pop()[-1] == str(out)
+
+
 def test_the_database_gains_a_new_column(tmp_path):
     con = q.connect(tmp_path)
     con.execute('ALTER TABLE jobs DROP COLUMN progress')           # a file written before the column existed
