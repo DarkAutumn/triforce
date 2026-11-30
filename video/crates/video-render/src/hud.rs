@@ -22,6 +22,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use zcore::Rom;
 use zcore::machine::PALETTE;
 use zelda::drops::{self, Counters, DropItem, EnemyDrop, Outcome};
+use zelda::graphics::monsters::Monster;
 use zelda::graphics::sprites::{item_slot, item_sprites};
 
 /// What a kept state file comes from: this file, the drop prediction, and how a replay is played (`crate::replays`).
@@ -297,8 +298,8 @@ const CELLS: &[Cell] = &[
 
 /// Item pictures drawn, by (slot, value, greyed out).
 type Icons = Mutex<HashMap<(u8, u8, bool), Arc<Image>>>;
-/// Monster pictures, by (type, level): None where the game draws none.
-type Monsters = Mutex<HashMap<(u8, u8), Option<Arc<Animation>>>>;
+/// Monster pictures, by (type, level, room): None where the game draws none.
+type Monsters = Mutex<HashMap<(u8, u8, u8), Option<Arc<Animation>>>>;
 /// The last picture drawn and what it was drawn for (the state, the frame when monsters animate).
 type Last = Mutex<Option<((HudState, u64), Arc<Image>)>>;
 
@@ -431,12 +432,20 @@ impl Hud {
         self.icon(item_slot(&self.prg, item.id()), 1, false)
     }
 
-    /// A monster of `kind` as the game draws it in `level` (a room of that level that spawns it, else another's).
-    fn monster(&self, kind: u8, level: u8) -> Option<Arc<Animation>> {
+    /// A monster of `kind` as the game draws it in `room` of `level`: standing at a start of its own (`idle_views`: a
+    /// Zora surfaced, a Leever up), in the room's palette; for a monster made of parts or with no start of its own,
+    /// as a room of the level that spawns it draws it (else another level's).
+    fn monster(&self, kind: u8, level: u8, room: u8) -> Option<Arc<Animation>> {
         let mut monsters = self.monsters.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let made = monsters.entry((kind, level)).or_insert_with(|| {
-            let (l, room) = enemies::home(&self.prg, kind, Some(level))?;
-            enemies::monster(&self.prg, kind, l, room).map(Arc::new)
+        let made = monsters.entry((kind, level, room)).or_insert_with(|| {
+            let alone = Monster { slot: 1, kind, x: 0x78, y: 0x8D, dir: 4, visible: true };
+            let own = enemies::monster_animations(&self.prg, level, room, &[alone]).into_iter().next();
+            own.map(|m| m.animation)
+                .or_else(|| {
+                    let (l, home) = enemies::home(&self.prg, kind, Some(level))?;
+                    enemies::monster(&self.prg, kind, l, home)
+                })
+                .map(Arc::new)
         });
         made.clone()
     }
@@ -464,11 +473,14 @@ impl Hud {
             panel((384.0, y, 552.0, y + 80.0));
         }
         panel((564.0, 12.0, 792.0, 276.0));
+        panel((804.0, 12.0, 1140.0, 124.0));
+        panel((804.0, 136.0, 1140.0, 276.0));
         self.text(&mut image, "DROPS", 16.0, 26.0, 40.0, TITLE);
         for (i, label) in ["FAIRY", "10TH BOMB", "CYCLE"].into_iter().enumerate() {
             self.text(&mut image, label, 16.0, 396.0, 38.0 + 92.0 * i as f32, MUTED);
         }
-        self.text(&mut image, "-LIFE-", 16.0, 924.0, 188.0, [216, 40, 0, 255]);
+        self.text(&mut image, "RESOURCES", 16.0, 818.0, 40.0, TITLE);
+        self.text(&mut image, "LIFE", 16.0, 818.0, 164.0, TITLE);
         image
     }
 
@@ -486,9 +498,9 @@ impl Hud {
         }
         for (i, d) in rows.iter().enumerate() {
             let y = 50.0 + 56.0 * i as f32;
-            match self.monster(d.kind, s.level) {
+            match self.monster(d.kind, s.level, s.room) {
                 Some(m) => place(&mut image, &m.at(t).image, (at(22.0), at(y), at(56.0), at(52.0)), scale(3.0)),
-                // A monster the game draws no room start with (a Zora, an Armos): its name.
+                // A monster the game draws no picture of: its name.
                 None => {
                     let name = drops::name(d.kind).unwrap_or("?").to_uppercase();
                     let short = name.rsplit(' ').next().unwrap_or(&name).to_owned();
@@ -541,18 +553,18 @@ impl Hud {
             }
         }
 
-        // Rupees, keys and bombs over the hearts.
-        let counts = [(0x16u8, s.rupees), (0x17, s.keys), (0x01, s.bombs)];
-        for (i, (slot, n)) in counts.into_iter().enumerate() {
-            let x = 816.0 + 108.0 * i as f32;
+        // Resources: keys, bombs (one digit each in these runs), rupees (room for three).
+        let counts = [(0x17u8, s.keys, 816.0), (0x01, s.bombs, 908.0), (0x16, s.rupees, 1000.0)];
+        for (slot, n, x) in counts {
             if let Some(icon) = self.icon(slot, 1, false) {
-                place(&mut image, &icon, (at(x), at(96.0), at(24.0), at(52.0)), scale(3.0));
+                place(&mut image, &icon, (at(x), at(52.0), at(24.0), at(52.0)), scale(3.0));
             }
-            self.text(&mut image, &format!("X{n}"), 24.0, x + 30.0, 134.0, TEXT);
+            self.text(&mut image, &format!("X{n}"), 24.0, x + 28.0, 90.0, TEXT);
         }
+        // Life: the game's two rows of eight, the first eight below.
         for (i, heart) in s.heart_fills().into_iter().enumerate() {
             let (col, row) = (i % 8, i / 8);
-            let (x, y) = (855.0 + 30.0 * col as f32, 236.0 - 30.0 * row as f32);
+            let (x, y) = (855.0 + 30.0 * col as f32, 228.0 - 32.0 * row as f32);
             let tile = &self.hearts[match heart {
                 Heart::Full => 0,
                 Heart::Half => 1,

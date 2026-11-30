@@ -294,13 +294,16 @@ plain prose. The owner, Nov 28: "editable by me [...] crack open notepad and go 
   (the owner's zelda-autosplit drop tracker, ported as `zelda::drops`: each monster on screen that can drop
   something, once per type and outcome, animating, and what its kill drops next: the table's item and its chance, a
   forced fairy on the 16th kill, the forced help drop on the 10th, bombs if a bomb makes that kill; Gels, Keese,
-  Like-Likes, Bubbles and the flying Ghini are never listed; a monster no room start draws, a Zora or an Armos, by
-  its name); **the counters** (the fairy streak `WorldKillCount` /16, the 10th-kill bomb counter `HelpDropCount`
-  /10, the drop table's cycle `WorldKillCycle`), gold when the next kill is the forced one; **the items** the run
-  picks up (any frame it shows has them), each greyed out until Link has it, the sword the one he holds, the bombs
-  greyed at none, the B item (`SelectedItemSlot`) in a yellow box (the owner: yellow, "not gold like we have for
-  in-game highlighting"; it replaces the B and A boxes); **rupees, keys, bombs** over **the hearts** (the game's
-  tiles, two rows of 8, `Text_FormatHeartRows`' fill). Items are `zelda::graphics::sprites::item_sprites`
+  Like-Likes, Bubbles and the flying Ghini are never listed; each monster as it stands at a start of its own in the
+  room's palette, a Zora surfaced, a Leever up: the owner, "make sure you capture the 'popped up' version of zora");
+  **the counters** (the fairy streak `WorldKillCount` /16, the 10th-kill bomb counter `HelpDropCount` /10, the drop
+  table's cycle `WorldKillCycle`), gold when the next kill is the forced one; **the items** the run picks up (any
+  frame it shows has them), each greyed out until Link has it, the sword the one he holds, the bombs greyed at none,
+  the B item (`SelectedItemSlot`) in a yellow box (the owner: yellow, "not gold like we have for in-game
+  highlighting"; it replaces the B and A boxes); **RESOURCES**, a box of keys, bombs and rupees in that order (one
+  digit each for keys and bombs in these runs, room for three for the rupees: the owner, Nov 30), over **LIFE**, a box
+  of the hearts (the game's tiles, two rows of 8, the first 8 below, `Text_FormatHeartRows`' fill: the heart after
+  the full ones half at `HeartPartial` $01-$7F, full from $80). Items are `zelda::graphics::sprites::item_sprites`
   (asm:Item_DrawBySlot: each slot's palette, the grade's for the sword, arrow, candle, potion and ring, the magic
   sword's own image; the rupee and the heart in their second palette, orange and red). What it shows of each replay
   frame is read once from the RAM (`hud::states`: one pass, side by side, 64 bytes a frame, kept under the replay's
