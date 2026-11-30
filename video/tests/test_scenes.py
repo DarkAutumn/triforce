@@ -69,55 +69,116 @@ def test_a_replay_item_says_how_it_is_drawn():
         scenes.parse(text, "t")
 
 
-def test_an_as_played_replay_may_show_its_controller():
-    text = (f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, controller: {{x: 280, y: a.top + 176}}}}]}}\n"
-            + BASE)
-    pad = scenes.parse(text, "t").canvases["a"][0].controller
-    assert (pad.x, pad.y, pad.width, pad.detail) == (280, ("a.top", "+", "176"), 96, 6)
-    with pytest.raises(scenes.SceneError, match="y is required"):
-        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, controller: {{x: 1}}}}]}}\n" + BASE, "t")
-    with pytest.raises(scenes.SceneError, match="only a replay drawn as-played"):
-        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, controller: {{x: 1, y: 2}}}}]}}\n" + BASE, "t")
-    # They follow the frames the replay shows: menuing and scrolls may be left out with them.
-    item = scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, menus: false, scrolls: false, "
-                        f"room-names: true}}]}}\n" + BASE, "t").canvases["a"][0]
-    assert (item.menus, item.scrolls, item.room_names is not None) == (False, False, True)
-    # A canvas's own top is 0: no size is needed; its own width is a cycle; an unknown canvas is named.
-    assert scenes.resolve(pad.y, {}) == 176
-    with pytest.raises(scenes.SceneError, match="measures itself"):
-        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, splits: {{x: a.width, y: 0, width: 9, "
-                     f"height: 9, splits: [{{name: L, level: 1, wr: 5}}]}}}}]}}\n" + BASE, "t")
-    with pytest.raises(scenes.SceneError, match="room-names.x: no canvas 'b'"):
-        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, room-names: {{x: b.width}}}}]}}\n"
-                     + BASE, "t")
+def replay_item(extra: str) -> scenes.Item:
+    return scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, {extra}}}]}}\n" + BASE, "t").canvases["a"][0]
 
 
-def test_an_as_played_replay_may_carry_splits_against_a_record():
-    """Times read as written, quoted or not (YAML reads an unquoted 4:57.9 as base-60)."""
-    splits = ("[{name: Level 3, level: 3, wr: '2:04.9', boss: manhandla},"
-              " {name: Level 4, level: 4, wr: 4:57.9},"
-              " {name: Ganon, level: zelda, wr: '27:40.84', boss: ganon}]")
-    item = f"{{replay: {REPLAY}, mode: as-played, splits: {{x: 264, y: 8, width: 156, height: 160, splits: {splits}}}}}"
-    panel = scenes.parse(f"canvases: {{a: [{item}]}}\n" + BASE, "t").canvases["a"][0].splits
-    assert (panel.x, panel.width, panel.font, panel.detail) == (264, 156, "game", 6)
-    assert [(s.name, s.level, s.boss) for s in panel.splits] == [
-        ("Level 3", 3, "manhandla"), ("Level 4", 4, None), ("Ganon", None, "ganon")]
-    assert [round(s.wr, 2) for s in panel.splits] == [124.9, 297.9, 1660.84]
-    for bad, message in (("{name: L, level: 10, wr: 5}", "not a level 1-9 or zelda"),
-                         ("{name: L, level: 3, wr: soon}", "is not a time"),
-                         ("{name: L, level: 3, wr: 5, boss: tingle}", "is not one of"),
-                         ("{name: L, level: 3, wr: 5}, {name: M, level: 4, wr: 4}", "not after the split before it"),
-                         ("{name: L, level: 3, wr: 5, vs-gold: 1}", "vs-gold")):
-        text = (f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, splits: {{x: 0, y: 0, width: 9, height: 9, "
-                f"splits: [{bad}]}}}}]}}\n" + BASE)
+def test_a_replay_item_may_start_and_stop_at_places_and_play_stretches_faster():
+    item = replay_item("name: boss, start: 3x4d-10, until: 4x31#2, play: [{from: 3x3d, to: 4x71, speed: 3, "
+                       "sound: {effects: false}}], sound: {music: false, low-health-beep: false}")
+    assert (item.name, item.start, item.until) == ("boss", scenes.runs.Position(3, 0x4D, 1, -10),
+                                                   scenes.runs.Position(4, 0x31, 2, 0))
+    (stretch,) = item.play
+    assert (stretch.start, stretch.end, stretch.speed) == (scenes.runs.Position(3, 0x3D), scenes.runs.Position(4, 0x71),
+                                                           3)
+    # The stretch's sound: the replay's own parts, those it names changed (here nothing heard).
+    assert stretch.mix(item.sound) == 0 and item.sound.mix == scenes.runs.EFFECTS
+    assert replay_item("start: 17000").start == 17000
+    assert replay_item("play: [{from: 3x3d, to: 4x71, speed: 2}]").play[0].mix(None) is None
+    for bad, message in (("name: 'a b'", "letters, digits"), ("until: soon", "is not a place in a run"),
+                         ("play: [{from: 3x3d, to: 4x71, speed: 0.5}]", "slower than the game"),
+                         ("play: [{from: 3x3d, to: 4x71}]", "its speed, its sound or both"),
+                         ("play: [{from: 3x3d, to: 4x71, sound: {volume: 1}}]", "unknown key 'volume'"),
+                         ("mode: explode, until: 3x3d", "an exploded replay .* takes no until")):
         with pytest.raises(scenes.SceneError, match=message):
-            scenes.parse(text, "t")
-    with pytest.raises(scenes.SceneError, match="only a replay drawn as-played"):
-        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, room-names: true}}]}}\n" + BASE, "t")
+            replay_item(bad)
+
+
+PANELS = """
+canvases: {world: [{canvas: overworld}, {replay: %s, name: run, x: 0, y: 0}]}
+cameras: {cam: {canvas: world, size: [1152, 1080], follow: run}}
+panels:
+  %s
+shots: {s: {show: cam, until: cam.done}}
+""" % (REPLAY, "%s")
+
+
+def test_panels_show_the_run_a_camera_follows_or_a_replays():
+    """Times read as written, quoted or not (YAML reads an unquoted 4:57.9 as base-60)."""
+    splits = ("[{name: Level 3, level: 3, wr: '2:04.9', boss: manhandla}, {name: Level 4, level: 4, wr: 4:57.9},"
+              " {name: Ganon, level: zelda, wr: '27:40.84', boss: ganon}]")
+    text = PANELS % (f"times: {{content: splits, follow: cam, x: 1188, y: 36, width: 156, height: 160, scale: 4.5, "
+                     f"detail: 6, title: Zelda, splits: {splits}, from: 90s, until: 3x3d}}\n"
+                     f"  pad: {{content: controller, follow: run, x: 1260, y: 792, width: 120}}")
+    times, pad = scenes.parse(text, "t").panels
+    assert (times.name, times.content, times.follow, times.x, times.width, times.scale, times.detail, times.title) == (
+        "times", "splits", "cam", 1188, 156, 4.5, 6, "Zelda")
+    assert (times.start, times.end) == (5400, scenes.runs.Position(3, 0x3D))
+    assert [(s.name, s.level, s.boss) for s in times.splits] == [
+        ("Level 3", 3, "manhandla"), ("Level 4", 4, None), ("Ganon", None, "ganon")]
+    assert [round(s.wr, 2) for s in times.splits] == [124.9, 297.9, 1660.84]
+    assert (pad.content, pad.follow, pad.height, pad.scale, pad.detail) == ("controller", "run", None, 1, 1)
+    one = "p: {content: splits, follow: cam, x: 0, y: 0, width: 9, height: 9, splits: [%s]}"
+    for bad, message in (
+            ("p: {content: controller, follow: nobody, x: 0, y: 0, width: 9}", "neither a camera following a run"),
+            ("p: {content: controller, follow: cam, x: 0, y: 0, width: 9, height: 4}", "as tall as its width"),
+            ("p: {content: room-names, follow: cam, x: 0, y: 0, width: 9}", "needs its height"),
+            ("p: {content: room-names, follow: cam, x: 0, y: 0, width: 9, height: 2, title: T}", "only a splits"),
+            ("p: {content: splits, follow: cam, x: 0, y: 0, width: 9, height: 9}", "needs its splits"),
+            ("p: {content: hud, follow: cam, x: 0, y: 0, width: 9}", "is not one of splits"),
+            ("p: {content: controller, follow: cam, x: 0, y: 0, width: 9, until: later}", "neither a place"),
+            (one % "{name: L, level: 10, wr: 5}", "not a level 1-9 or zelda"),
+            (one % "{name: L, level: 3, wr: soon}", "is not a time"),
+            (one % "{name: L, level: 3, wr: 5, boss: tingle}", "is not one of"),
+            (one % "{name: L, level: 3, wr: 5}, {name: M, level: 4, wr: 4}", "not after the split before it")):
+        with pytest.raises(scenes.SceneError, match=message):
+            scenes.parse(PANELS % bad, "t")
     if shutil.which("fc-match"):
         with pytest.raises(scenes.SceneError, match="no such font"):
-            scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, room-names: {{font: Nofont Zz}}}}]}}\n"
-                         + BASE, "t")
+            scenes.parse(PANELS % "p: {content: room-names, follow: cam, x: 0, y: 0, width: 9, height: 2, "
+                         "font: Nofont Zz}", "t")
+
+
+FOLLOWING = """
+canvases:
+  world:
+    - {replay: %s, name: a}
+    - {replay: %s, name: b, start: 3x4d-10}
+  other: [{replay: %s, name: c}]
+cameras:
+  cam: {canvas: world, size: [1152, 1080], %s}
+shots: {s: {show: cam, until: cam.done}}
+"""
+
+
+def test_a_camera_follows_link_through_runs_and_jumps_between_them():
+    def camera(keys: str) -> scenes.CameraSpec:
+        return scenes.parse(FOLLOWING % (REPLAY, REPLAY, REPLAY, keys), "t").cameras["cam"]
+
+    cam = camera("follow: a, jumps: [{at: 3x5c, to: b, over: 2s, zoom-out: 0.4}]")
+    assert (cam.follow, cam.zoom, cam.size) == ("a", 1, (1152, 1080))
+    assert cam.jumps == (scenes.runs.Jump(scenes.runs.Position(3, 0x5C), "b", 120, 0.4),)
+    assert camera("follow: a, zoom: 1.5").zoom == 1.5
+    for bad, message in (("follow: nobody", "no replay named 'nobody'"),
+                         ("follow: c", "c is on other, not on the camera's canvas world"),
+                         ("follow: a, fit: height", "unknown key 'fit'"),
+                         ("follow: a, jumps: [{at: 3x5c, to: a}]", "has followed a already"),
+                         ("follow: a, jumps: [{at: 3x5c, to: b, zoom-out: 2}]", "zooms in"),
+                         ("follow: a, jumps: [{at: 3x5c, to: b, over: 1f}]", "2 frames or more"),
+                         ("follow: a, jumps: [{at: never, to: b}]", "is not a place in a run")):
+        with pytest.raises(scenes.SceneError, match=message):
+            camera(bad)
+
+
+def test_a_following_cameras_place_is_the_scenes_frame_not_the_shots():
+    text = (f"canvases: {{world: [{{replay: {REPLAY}, name: a}}]}}\n"
+            "cameras: {cam: {canvas: world, size: [1152, 1080], follow: a}}\n"
+            "shots: {one: {show: cam, for: 3f}, two: {show: cam, until: cam.done}}")
+    spec = scenes.parse(text, "t")
+    path = [(float(f), 0.0, 4.5) for f in range(10)]
+    one, two = scenes.timeline(spec, {}, {"cam": path})
+    assert [p[0].x for p in one] == [0, 1, 2]
+    assert [p[0].x for p in two] == [3, 4, 5, 6, 7, 8, 9], "the second shot goes on from frame 3, to the path's end"
 
 
 def test_room_names_are_the_canonical_ones():
@@ -127,20 +188,16 @@ def test_room_names_are_the_canonical_ones():
     assert all(not n.endswith("*") and n == n.strip() for n in names.values())
 
 
-def test_an_as_played_replay_may_light_what_it_was_after():
-    def item(extra: str):
-        text = f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, {extra}}}]}}\n" + BASE
-        return scenes.parse(text, "t").canvases["a"][0]
-
-    assert item("highlights: true").highlights == 6
-    assert item("highlights: {detail: 4}").highlights == 4
-    assert item("highlights: false").highlights is None
-    with pytest.raises(scenes.SceneError, match="only a replay drawn as-played"):
-        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, highlights: true}}]}}\n" + BASE, "t")
+def test_any_played_replay_may_light_what_it_was_after():
+    assert replay_item("mode: as-played, highlights: true").highlights == 6
+    assert replay_item("highlights: {detail: 4}").highlights == 4
+    assert replay_item("highlights: false").highlights is None
+    with pytest.raises(scenes.SceneError, match="an exploded replay .* takes no highlights"):
+        replay_item("mode: explode, highlights: true")
     with pytest.raises(scenes.SceneError, match="unknown key"):
-        item("highlights: {colour: gold}")
+        replay_item("highlights: {colour: gold}")
     with pytest.raises(scenes.SceneError, match="finer than 12"):
-        item("highlights: {detail: 40}")
+        replay_item("highlights: {detail: 40}")
 
 
 def test_a_monster_is_an_item_by_name():

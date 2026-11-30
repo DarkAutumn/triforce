@@ -278,7 +278,7 @@ pub fn index(rom: Arc<Rom>, bytes: Vec<u8>, mut progress: impl FnMut(u32, u32)) 
 }
 
 /// A render's timeline over a replay: which replay frames it keeps, from its start, as frame numbers of its own.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Timeline {
     start: u32,
     /// `kept[i]`: frames kept from `start` up to replay frame `start + i`.
@@ -307,6 +307,22 @@ impl Timeline {
     pub fn every(start: u32, frames: u32) -> Timeline {
         let frames: Vec<u32> = (start..frames.max(start)).collect();
         Timeline { start, kept: (0..=frames.len() as u64).collect(), frames }
+    }
+
+    /// A render that shows replay frames `frames` (increasing: a plan's, frames skipped where it fast-forwards).
+    pub fn of_frames(frames: Vec<u32>) -> Timeline {
+        let start = frames.first().copied().unwrap_or(0);
+        let last = frames.last().copied().unwrap_or(start);
+        let mut kept = Vec::with_capacity((last - start) as usize + 2);
+        kept.push(0);
+        let mut shown = 0usize;
+        for f in start..=last {
+            while shown < frames.len() && frames[shown] <= f {
+                shown += 1;
+            }
+            kept.push(shown as u64);
+        }
+        Timeline { start, kept, frames }
     }
 
     /// The replay frame render frame `t` shows; None past the render's end.
@@ -568,6 +584,10 @@ mod tests {
         assert_eq!((every.replay_frame(0), every.replay_frame(3), every.replay_frame(4)), (Some(5), Some(8), None));
         assert_eq!((every.render_frame(7), every.render_frame(40)), (2, 4));
         assert!(Timeline::every(9, 5).frames().is_empty(), "a start past the end keeps nothing");
+        // A plan's frames (a fast-forward's gaps) place replay frames as the index's timeline of the same frames does.
+        let planned = Timeline::of_frames(vec![2, 3, 6, 8, 9]);
+        assert_eq!((0..=10).map(|f| planned.render_frame(f)).collect::<Vec<_>>(), at);
+        assert_eq!((planned.replay_frame(4), planned.replay_frame(5)), (Some(9), None));
     }
 
     /// An index whose Link stands at `link` frame by frame.

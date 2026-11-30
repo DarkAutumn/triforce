@@ -591,6 +591,12 @@ impl PyReplay {
         py.detach(|| self.render.replay_frame(t)).map_err(anyhow_err)
     }
 
+    /// The replay frame each of its frames shows, from its first (a planned replay's: from its entry): its
+    /// `frame_map` (with frames left out, from the replay's index, made the first time and kept).
+    fn frames(&self, py: Python<'_>) -> PyResult<Vec<u32>> {
+        Ok(frame_map(py, &self.render)?.frames().to_vec())
+    }
+
     /// Where the picture of render frame `t` is in its area: (x, y, width, height); None when it draws nothing then.
     fn position(&self, py: Python<'_>, t: u64) -> PyResult<Option<(i32, i32, u32, u32)>> {
         let frame = py.detach(|| self.render.at(t)).map_err(anyhow_err)?;
@@ -624,10 +630,13 @@ fn replay_mode(mode: &str) -> PyResult<ReplayMode> {
 
 /// The replay at `path` drawn `mode` (`as-played`: the whole screen; `overlay`: the play area where its room is in
 /// the world), from replay frame `start`, leaving out the menuing (`skip_menus`, always in an overlay) and the room
-/// scrolls (`skip_scrolls`); `highlights` (as played only): finding as it draws what the run was after
-/// (`video_render::highlight`), for `highlights`.
+/// scrolls (`skip_scrolls`); `highlights`: finding as it draws what the run was after (`video_render::highlight`),
+/// for `highlights`. With `frames`, on that explicit timeline instead, entering at frame `delay`
+/// (`ReplayRender::planned`: frame `delay + i` shows replay frame `frames[i]`).
 #[pyfunction]
-#[pyo3(signature = (path, mode="as-played", skip_menus=false, skip_scrolls=false, start=0, highlights=false))]
+#[pyo3(signature = (path, mode="as-played", skip_menus=false, skip_scrolls=false, start=0, highlights=false,
+                    frames=None, delay=0))]
+#[allow(clippy::too_many_arguments)]
 fn replay(
     py: Python<'_>,
     path: PathBuf,
@@ -636,6 +645,8 @@ fn replay(
     skip_scrolls: bool,
     start: u32,
     highlights: bool,
+    frames: Option<Vec<u32>>,
+    delay: u64,
 ) -> PyResult<PyReplay> {
     let mode = replay_mode(mode)?;
     let rom = Arc::clone(ROM.as_ref().map_err(err)?);
@@ -644,10 +655,22 @@ fn replay(
     let render = py
         .detach(|| {
             let render = ReplayRender::open(rom, bytes, mode, skips, start)?;
-            if highlights { render.highlighting() } else { Ok(render) }
+            let render = if highlights { render.highlighting()? } else { render };
+            match frames {
+                Some(frames) => render.planned(frames, delay),
+                None => Ok(render),
+            }
         })
         .map_err(|e| err(format!("{}: {e:#}", path.display())))?;
     Ok(PyReplay { render: Arc::new(render) })
+}
+
+/// The rooms the replay at `path` plays in, in order (`Moments::rooms`): (the replay frame it first shows play
+/// there, level, room); a cave or a cellar is not one. Read once and kept.
+#[pyfunction]
+fn room_entries(py: Python<'_>, path: PathBuf) -> PyResult<Vec<(u32, u8, u8)>> {
+    let bytes = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
+    Ok(moments(py, bytes).map_err(|e| err(format!("{}: {e}", path.display())))?.rooms)
 }
 
 /// What `replay` (opened with `highlights`) was after, lit (`video_render::highlight`): a canvas the screen's size
@@ -714,27 +737,48 @@ fn explode_progress() -> (u32, u32) {
 
 /// The replay frame each frame of `render` shows (`ReplayRender::frame_map`; with frames left out, from the replay's
 /// index, made the first time and kept), with the GIL released.
-fn frame_map(py: Python<'_>, render: &ReplayRender) -> PyResult<Arc<video_render::visits::Timeline>> {
+fn frame_map(py: Python<'_>, render: &ReplayRender) -> PyResult<video_render::visits::Timeline> {
     let assets = assets()?;
     py.detach(|| {
         let _one = INDEX_MAKING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         render.frame_map(assets, |f, n| INDEX_PROGRESS.store(u64::from(f) << 32 | u64::from(n), Ordering::Relaxed))
     })
-    .map(Arc::new)
     .map_err(anyhow_err)
 }
 
+/// The replay frames a panel of `render` shows, one a frame: `frames` when given (a camera's, switching runs), else
+/// the render's own (`frame_map`); and what names them in a picture's key.
+fn panel_frames(py: Python<'_>, render: &ReplayRender, frames: Option<Vec<u32>>) -> PyResult<(Arc<[u32]>, String)> {
+    Ok(match frames {
+        Some(frames) => {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::hash::DefaultHasher::new();
+            frames.hash(&mut hasher);
+            let digest = hasher.finish();
+            (frames.into(), format!("{}/frames-{digest:016x}", render.key))
+        }
+        None => (frame_map(py, render)?.frames().into(), render.key.clone()),
+    })
+}
+
 /// The controller of `replay` (`video_render::controller`): a canvas of one live render, the pad `width` canvas pixels
-/// wide drawn `detail` times finer, its frame t the buttons held on the replay frame `replay`'s frame t shows.
+/// wide drawn `detail` times finer, its frame t the buttons held on replay frame `frames[t]` (by default the one
+/// `replay`'s frame t shows).
 #[pyfunction]
-#[pyo3(signature = (replay, width, detail=1))]
-fn controller(py: Python<'_>, replay: &PyReplay, width: u32, detail: u32) -> PyResult<PyCanvas> {
-    let frames = frame_map(py, &replay.render)?;
+#[pyo3(signature = (replay, width, detail=1, frames=None))]
+fn controller(
+    py: Python<'_>,
+    replay: &PyReplay,
+    width: u32,
+    detail: u32,
+    frames: Option<Vec<u32>>,
+) -> PyResult<PyCanvas> {
+    let (frames, shown) = panel_frames(py, &replay.render, frames)?;
     let pad = video_render::controller::Pad::of_replay(replay.render.bytes(), frames, width, detail)
         .map_err(anyhow_err)?;
     let (w, h) = pad.size();
     let mut canvas = rcanvas::Canvas::new(w, h);
-    let key = format!("controller/{}/{width}/{detail}", replay.render.key);
+    let key = format!("controller/{shown}/{width}/{detail}");
     let content = rcanvas::Content::Live { key, live: Arc::new(pad) };
     canvas.add(rcanvas::Item::new("pad", content, 0, 0)).map_err(anyhow_err)?;
     Ok(PyCanvas { name: format!("controller-{width}"), canvas })
@@ -742,21 +786,27 @@ fn controller(py: Python<'_>, replay: &PyReplay, width: u32, detail: u32) -> PyR
 
 /// The game's sound on `replay`'s frames (`video_render::sound`: frames it leaves out leave their sound out too):
 /// 16-bit mono samples at 48 kHz, 800 a frame, as bytes; the parts `music`, `effects` and the low-hearts beep
-/// (`heart_beep`, one of the effects) on or off. Made once (one pass over the replay) and kept under the assets.
+/// (`heart_beep`, one of the effects) on or off, or with `mixes` one byte a frame of its own (bit 0 the music, 1 the
+/// effects, 2 the beep). Made once (one pass over the replay) and kept under the assets.
 #[pyfunction]
-#[pyo3(signature = (replay, music=true, effects=true, heart_beep=true))]
+#[pyo3(signature = (replay, music=true, effects=true, heart_beep=true, mixes=None))]
 fn replay_sound<'py>(
     py: Python<'py>,
     replay: &PyReplay,
     music: bool,
     effects: bool,
     heart_beep: bool,
+    mixes: Option<Vec<u8>>,
 ) -> PyResult<Bound<'py, PyBytes>> {
+    use zcore::tracks::Mix;
     let frames = frame_map(py, &replay.render)?;
-    let mix = zcore::tracks::Mix { music, effects, beep: heart_beep };
+    let mixes: Vec<Mix> = match mixes {
+        Some(bits) => bits.iter().map(|b| Mix { music: b & 1 != 0, effects: b & 2 != 0, beep: b & 4 != 0 }).collect(),
+        None => vec![Mix { music, effects, beep: heart_beep }],
+    };
     let render = Arc::clone(&replay.render);
     let samples = py
-        .detach(|| render.sound(&frames, mix, &assets_root().join("sound")))
+        .detach(|| render.sound(&frames, &mixes, &assets_root().join("sound")))
         .map_err(anyhow_err)?;
     Ok(PyBytes::new(py, &samples.iter().flat_map(|s| s.to_le_bytes()).collect::<Vec<u8>>()))
 }
@@ -821,10 +871,11 @@ fn monster_animation(name: &str, level: Option<u8>, room: Option<u8>) -> PyResul
 type SplitSpec = (String, Option<u8>, f64, Option<String>);
 
 /// The splits panel of `replay` (`video_render::splits`): a canvas of one live render `width` x `height` canvas pixels
-/// drawn `detail` times finer, its frame t the panel at the replay frame `replay`'s frame t shows (the run's time:
-/// frames left out are counted). Fonts by `font`'s rule: a file's path or `game`.
+/// drawn `detail` times finer, its frame t the panel at replay frame `frames[t]` (by default the one `replay`'s frame
+/// t shows; the run's time: frames left out are counted). Fonts by `font`'s rule: a file's path or `game`.
 #[pyfunction]
-#[pyo3(signature = (replay, splits, width, height, detail=1, font="game", bold=None, title="", subtitle=""))]
+#[pyo3(signature = (replay, splits, width, height, detail=1, font="game", bold=None, title="", subtitle="",
+                    frames=None))]
 #[allow(clippy::too_many_arguments)]
 fn splits_panel(
     py: Python<'_>,
@@ -837,13 +888,13 @@ fn splits_panel(
     bold: Option<&str>,
     title: &str,
     subtitle: &str,
+    frames: Option<Vec<u32>>,
 ) -> PyResult<PyCanvas> {
     use video_render::splits::{Panel, Split, Style};
     let moments = moments(py, replay.render.bytes().to_vec())?;
-    let frames = frame_map(py, &replay.render)?;
+    let (frames, shown) = panel_frames(py, &replay.render, frames)?;
     // What the panel shows, all of it, names the picture (a composed canvas is kept by its items' keys).
-    let key = format!("splits/{}/{width}x{height}/{detail}/{font}/{bold:?}/{title:?}/{subtitle:?}/{splits:?}",
-                      replay.render.key);
+    let key = format!("splits/{shown}/{width}x{height}/{detail}/{font}/{bold:?}/{title:?}/{subtitle:?}/{splits:?}");
     let splits = splits
         .into_iter()
         .map(|(name, level, wr, boss)| {
@@ -866,10 +917,11 @@ fn splits_panel(
 }
 
 /// The room names of `replay` (`video_render::names`): `names` by (level, room), a canvas of one live render `width` x
-/// `height` canvas pixels drawn `detail` times finer, its frame t the plate at the replay frame `replay`'s frame t
-/// shows.
+/// `height` canvas pixels drawn `detail` times finer, its frame t the plate at replay frame `frames[t]` (by default
+/// the one `replay`'s frame t shows).
 #[pyfunction]
-#[pyo3(signature = (replay, names, width, height, detail=1, font="game"))]
+#[pyo3(signature = (replay, names, width, height, detail=1, font="game", frames=None))]
+#[allow(clippy::too_many_arguments)]
 fn room_names(
     py: Python<'_>,
     replay: &PyReplay,
@@ -878,14 +930,15 @@ fn room_names(
     height: u32,
     detail: u32,
     font: &str,
+    frames: Option<Vec<u32>>,
 ) -> PyResult<PyCanvas> {
     let moments = moments(py, replay.render.bytes().to_vec())?;
-    let frames = frame_map(py, &replay.render)?;
+    let (frames, shown) = panel_frames(py, &replay.render, frames)?;
     let typeface = self::font(font)?;
     let plate = video_render::names::RoomNames::new(&names, &moments, typeface, frames, (width, height), detail);
     let mut canvas = rcanvas::Canvas::new(width, height);
     let sorted: std::collections::BTreeMap<_, _> = names.iter().collect();
-    let key = format!("room-names/{}/{width}x{height}/{detail}/{font}/{sorted:?}", replay.render.key);
+    let key = format!("room-names/{shown}/{width}x{height}/{detail}/{font}/{sorted:?}");
     canvas.add(rcanvas::Item::new("names", rcanvas::Content::Live { key, live: Arc::new(plate) }, 0, 0))
         .map_err(anyhow_err)?;
     Ok(PyCanvas { name: "room-names".into(), canvas })
@@ -975,7 +1028,7 @@ mod _video {
     use super::{
         PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, controller, follow_path, index_progress,
         game_started, highlights, monster, render, render_frames, render_movie, replay, replay_enemies, replay_sound,
-        room_names, song_capture, splits_panel,
+        room_entries, room_names, song_capture, splits_panel,
         explode,
         explode_progress,
     };

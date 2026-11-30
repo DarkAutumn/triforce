@@ -1,7 +1,7 @@
 //! A replay's game sound for a video (`video/DESIGN.md` "Scenes"): what the game sounded on the frames a render
 //! keeps (its [`Timeline`]: frames left out leave their sound out with them), [`SAMPLES_PER_FRAME`] a frame, the
 //! parts a [`Mix`] keeps (the songs, the effects, the low-hearts beep; `zcore::tracks`, the game's own sound drivers
-//! run beside the machine).
+//! run beside the machine), one mix for the whole or one a frame (a scene turning parts off for a while).
 
 use crate::visits::Timeline;
 use anyhow::{Context, bail};
@@ -19,10 +19,11 @@ const FRAME_CYCLES: f64 = 29_780.5;
 /// What the sound is made by: this code and the game's sound drivers' (a change to either makes it again).
 const SOURCES: [&str; 3] = [include_str!("sound.rs"), zcore::sound::SOURCE, zcore::tracks::SOURCE];
 
-/// The game's sound on the replay frames `frames` shows (the file's `bytes`), `mix`'s parts of it: mono, 16-bit,
+/// The game's sound on the replay frames `frames` shows (the file's `bytes`), `mixes`' parts of it (one for the whole,
+/// else one a frame: frame i's part of the sound is `mixes[i]`'s, switched seamlessly): mono, 16-bit,
 /// [`SAMPLES_PER_FRAME`] a kept frame on average. The game's 60.0988 frames a second are played at the video's 60
 /// (0.16% slower, unheard), so frame t's sound starts at sample `t * SAMPLES_PER_FRAME`, within a sample.
-pub fn read(rom: Arc<Rom>, bytes: Vec<u8>, frames: &Timeline, mix: Mix) -> anyhow::Result<Vec<i16>> {
+pub fn read(rom: Arc<Rom>, bytes: Vec<u8>, frames: &Timeline, mixes: &[Mix]) -> anyhow::Result<Vec<i16>> {
     let frames = frames.frames();
     let Some(&first) = frames.first() else { return Ok(Vec::new()) };
     let replay = Replay::parse(bytes).context("read the replay")?;
@@ -36,12 +37,23 @@ pub fn read(rom: Arc<Rom>, bytes: Vec<u8>, frames: &Timeline, mix: Mix) -> anyho
             bail!("the replay ends at frame {}, before {first}", player.frame());
         }
     }
-    player.set_mix(mix);
+    anyhow::ensure!(
+        mixes.len() == 1 || mixes.len() == frames.len(),
+        "{} mixes for {} frames: one for the whole, or one a frame",
+        mixes.len(),
+        frames.len()
+    );
+    // Both tracks made all the time where the parts switch, so a switch is heard at once and seamlessly.
+    player.set_split(false, mixes.windows(2).any(|w| w[0] != w[1]));
+    player.set_mix(mixes[0]);
     player.set_sound(Some(SAMPLES_PER_FRAME as f64 * zcore::sound::CPU_HZ / FRAME_CYCLES));
     let mut out = Vec::with_capacity(frames.len() * SAMPLES_PER_FRAME);
-    let mut kept = frames.iter().copied().peekable();
-    while let Some(&next) = kept.peek() {
+    let mut kept = frames.iter().copied().enumerate().peekable();
+    while let Some(&(i, next)) = kept.peek() {
         let at = player.frame();
+        if at == next && mixes.len() > 1 && player.mix() != mixes[i] {
+            player.set_mix(mixes[i]);
+        }
         if !player.step(false)? {
             break;
         }
@@ -56,15 +68,17 @@ pub fn read(rom: Arc<Rom>, bytes: Vec<u8>, frames: &Timeline, mix: Mix) -> anyho
 }
 
 /// [`read`], kept under `dir` as `<replay SHA-1>/sound-<key>.pcm` (raw 16-bit little-endian; made the first time,
-/// read back after). `key`: a hash of this code, the ROM's program, the frames and the mix.
-pub fn kept(rom: Arc<Rom>, bytes: Vec<u8>, frames: &Timeline, mix: Mix, dir: &Path) -> anyhow::Result<Vec<i16>> {
+/// read back after). `key`: a hash of this code, the ROM's program, the frames and the mixes.
+pub fn kept(rom: Arc<Rom>, bytes: Vec<u8>, frames: &Timeline, mixes: &[Mix], dir: &Path) -> anyhow::Result<Vec<i16>> {
     let sha1 = sha1_smol::Sha1::from(&bytes).digest().to_string();
     let mut key = sha1_smol::Sha1::from(SOURCES.concat());
     key.update(rom.prg());
     for f in frames.frames() {
         key.update(&f.to_le_bytes());
     }
-    key.update(&[u8::from(mix.music), u8::from(mix.effects), u8::from(mix.beep)]);
+    for mix in mixes {
+        key.update(&[u8::from(mix.music), u8::from(mix.effects), u8::from(mix.beep)]);
+    }
     let path = dir.join(&sha1).join(format!("sound-{}.pcm", key.digest()));
     if let Ok(raw) = std::fs::read(&path) {
         let (samples, rest) = raw.as_chunks::<2>();
@@ -72,7 +86,7 @@ pub fn kept(rom: Arc<Rom>, bytes: Vec<u8>, frames: &Timeline, mix: Mix, dir: &Pa
             return Ok(samples.iter().map(|b| i16::from_le_bytes(*b)).collect());
         }
     }
-    let made = read(rom, bytes, frames, mix)?;
+    let made = read(rom, bytes, frames, mixes)?;
     std::fs::create_dir_all(path.parent().context("a folder")?)?;
     let tmp = path.with_extension(format!("pcm.{}.tmp", std::process::id()));
     std::fs::write(&tmp, made.iter().flat_map(|s| s.to_le_bytes()).collect::<Vec<u8>>())?;
@@ -102,7 +116,7 @@ mod tests {
     #[test]
     fn a_render_hears_the_frames_it_keeps() {
         let Some((rom, bytes)) = run() else { return };
-        let hear = |frames: &Timeline, mix| read(Arc::clone(&rom), bytes.clone(), frames, mix).unwrap();
+        let hear = |frames: &Timeline, mix| read(Arc::clone(&rom), bytes.clone(), frames, &[mix]).unwrap();
         let effects = Mix { music: false, effects: true, beep: false };
         let all = hear(&Timeline::every(4073, 4673), Mix::ALL);
         assert!(all.len().abs_diff(600 * SAMPLES_PER_FRAME) <= 2, "{} samples", all.len());
@@ -115,5 +129,19 @@ mod tests {
         let cut = hear(&Timeline::new(&flags, 4073, MENUING), Mix::ALL);
         assert!(cut.len().abs_diff(500 * SAMPLES_PER_FRAME) <= 2, "{} samples", cut.len());
         assert_eq!(cut[..120 * SAMPLES_PER_FRAME], all[..120 * SAMPLES_PER_FRAME], "the same up to the cut");
+    }
+
+    /// The overworld's song with the music off for 200 of its 600 frames: as loud as the song before and after,
+    /// quiet in between, and 800 samples a frame all the same.
+    #[test]
+    fn a_mix_a_frame_turns_parts_off_for_a_while() {
+        let Some((rom, bytes)) = run() else { return };
+        let effects = Mix { music: false, effects: true, beep: false };
+        let mixes: Vec<Mix> = (0..600).map(|i| if (200..400).contains(&i) { effects } else { Mix::ALL }).collect();
+        let heard = read(rom, bytes, &Timeline::every(4800, 5400), &mixes).unwrap();
+        assert!(heard.len().abs_diff(600 * SAMPLES_PER_FRAME) <= 2, "{} samples", heard.len());
+        let part = |from: usize, to: usize| loudness(&heard[from * SAMPLES_PER_FRAME..to * SAMPLES_PER_FRAME]);
+        let (before, off, after) = (part(20, 200), part(210, 400), part(410, 590));
+        assert!(off < before * 0.5 && off < after * 0.5, "{before} {off} {after}");
     }
 }

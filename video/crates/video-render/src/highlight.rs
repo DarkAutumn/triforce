@@ -1,7 +1,8 @@
 //! What the run was after, lit on the picture (`video/DESIGN.md` "Scenes"; the owner: the objective and its targets
-//! as one, "so it's obvious watching the replay", rainbow-gold, "I don't want a gold box"): each frame of an
-//! as-played replay, the targets its TARGETS record steered Link to are found in the picture and drawn over it,
-//! `detail` times finer than the game.
+//! as one, "so it's obvious watching the replay", rainbow-gold, "I don't want a gold box"): each frame of a replay,
+//! the targets its TARGETS record steered Link to are found in the picture and drawn over it, `detail` times finer
+//! than the game (as played over the screen; an overlay's over its play area where it is in the world, nothing over
+//! the rows above it).
 //!
 //! - A monster, a dropped item, the room's treasure (on the floor, carried by a monster, a cave's ware), the
 //!   whirlwind, Zelda: a ring around the sprites the game drew for that thing, the sprite itself left alone. The
@@ -29,7 +30,7 @@
 
 use crate::Image;
 use crate::canvas::{Live, LiveFrame};
-use crate::replays::ReplayRender;
+use crate::replays::{ReplayMode, ReplayRender};
 use replay::{Event, Names, Replay, Targets};
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
@@ -674,8 +675,9 @@ pub fn paint(marks: &[Mark], t: u64, detail: u32) -> Option<(Image, i32, i32)> {
     Some((image, x0 * detail as i32, y0 * detail as i32))
 }
 
-/// The highlights of an as-played replay, a live render: what its render's frame `t` was after, lit, `detail` times
-/// finer than the game. Frame `t` is the replay render's frame `t`.
+/// The highlights of a replay, a live render: what its render's frame `t` was after, lit, `detail` times finer than
+/// the game, over the area the replay draws in (as played the screen, an overlay the world: there over its play area,
+/// the lights' rows above the play area cut off). Frame `t` is the replay render's frame `t`.
 pub struct Highlights {
     replay: Arc<ReplayRender>,
     detail: u32,
@@ -689,7 +691,7 @@ impl std::fmt::Debug for Highlights {
 }
 
 impl Highlights {
-    /// `replay` must find its marks ([`ReplayRender::highlighting`], as played); `detail` 1 to [`MAX_DETAIL`].
+    /// `replay` must find its marks ([`ReplayRender::highlighting`]); `detail` 1 to [`MAX_DETAIL`].
     pub fn new(replay: Arc<ReplayRender>, detail: u32) -> anyhow::Result<Highlights> {
         anyhow::ensure!(replay.highlights(), "the replay was not opened to find what it was after");
         anyhow::ensure!((1..=MAX_DETAIL).contains(&detail), "detail {detail} is not 1 to {MAX_DETAIL}");
@@ -704,15 +706,42 @@ impl Highlights {
             return Ok(frame.clone());
         }
         let marks = self.replay.marks(t)?;
-        let frame = paint(&marks, t, self.detail).map(|(image, x, y)| LiveFrame { image: Arc::new(image), x, y });
+        let frame = match paint(&marks, t, self.detail) {
+            None => None,
+            Some((image, x, y)) if self.replay.mode() == ReplayMode::AsPlayed => {
+                Some(LiveFrame { image: Arc::new(image), x, y })
+            }
+            Some((image, x, y)) => match Live::place(&*self.replay, t)? {
+                Some((px, py, _, _)) => over_play_area(image, (x, y), (px, py), self.detail),
+                None => None,
+            },
+        };
         *last = Some((t, frame.clone()));
         Ok(frame)
     }
 }
 
+/// Lights painted over the screen (`image` at `at`, `detail` times finer) moved over a play area drawn at `play` (its
+/// top-left, in the area's own pixels), cut to start at the play area's top: None when nothing is left.
+fn over_play_area(image: Image, at: (i32, i32), play: (i32, i32), detail: u32) -> Option<LiveFrame> {
+    let d = detail as i32;
+    let top = PLAY_TOP * d;
+    let cut = (top - at.1).max(0) as u32;
+    if cut >= image.height {
+        return None;
+    }
+    let row = image.width as usize * 4;
+    let rgba = image.rgba[cut as usize * row..].to_vec();
+    let rest = Image { width: image.width, height: image.height - cut, rgba };
+    Some(LiveFrame { image: Arc::new(rest), x: play.0 * d + at.0, y: play.1 * d + at.1 + cut as i32 - top })
+}
+
 impl Live for Highlights {
     fn size(&self) -> (u32, u32) {
-        (SCREEN_W as u32, SCREEN_H as u32)
+        match self.replay.mode() {
+            ReplayMode::AsPlayed => (SCREEN_W as u32, SCREEN_H as u32),
+            ReplayMode::Overlay => Live::size(&*self.replay),
+        }
     }
 
     fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
@@ -889,5 +918,24 @@ mod on_the_run {
         // 3x0f's item cellar, exit N to 3x69: over its one ladder, the left ($30).
         let ladder = marks(11300);
         assert!(ladder.iter().any(|m| m.style == Style::Arrow(3) && (m.x, m.y) == (0x30, 64)), "{ladder:?}");
+    }
+
+    /// Lights painted over the screen, moved over an overlay's play area at (512, 352) in the world (detail 2): the
+    /// rows above the screen's play area are cut off, the rest lands where its play-area pixels are in the world.
+    #[test]
+    fn an_overlays_lights_sit_on_its_play_area() {
+        let mut image = Image::new(4, 10);
+        for (i, px) in image.rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            *px = [(i / 4) as u8, 0, 0, 255];
+        }
+        // Screen rows 61.5 to 66.5 (detail 2: 123 to 133); the play area starts at 64 (128): rows 0-4 are cut.
+        let lit = over_play_area(image.clone(), (40, 123), (512, 352), 2).unwrap();
+        assert_eq!((lit.image.width, lit.image.height), (4, 5));
+        assert_eq!(lit.image.pixel(0, 0)[0], 5, "the first row left is the play area's");
+        assert_eq!((lit.x, lit.y), (1024 + 40, 704), "at the play area's top in the world");
+        // Lights wholly in the play area move whole; wholly above it, none.
+        let inside = over_play_area(image.clone(), (0, 200), (512, 352), 2).unwrap();
+        assert_eq!((inside.image.height, inside.y), (10, 704 + 72));
+        assert!(over_play_area(image, (0, 100), (512, 352), 2).is_none());
     }
 }

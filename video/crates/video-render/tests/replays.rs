@@ -93,6 +93,68 @@ fn skips_leave_out_exactly_the_menu_and_scroll_frames() {
     assert!(menu_frames > 100 && scroll_frames > 1000, "the run menus {menu_frames} frames, scrolls {scroll_frames}");
 }
 
+/// A planned replay (a scene's fast-forward, its end, its later entry) shows replay frame `frames[i]` on frame
+/// `delay + i`, the same picture the replay shows there drawn any other way, and nothing before its entry or past
+/// its last frame; its frame map is its plan, from its entry.
+#[test]
+fn a_planned_replay_shows_its_frames_from_its_entry() {
+    let Some(rom) = rom() else { return };
+    let plain = ReplayRender::open(Arc::clone(&rom), golden(), ReplayMode::Overlay, Skips::default(), 20_000).unwrap();
+    let frames = vec![20_000, 20_003, 20_006, 20_100];
+    let planned = ReplayRender::open(Arc::clone(&rom), golden(), ReplayMode::Overlay, Skips::default(), 0)
+        .unwrap()
+        .planned(frames.clone(), 10)
+        .unwrap();
+    assert!(planned.at(9).unwrap().is_none() && planned.replay_frame(9).unwrap().is_none(), "before its entry");
+    for (i, &f) in frames.iter().enumerate() {
+        let (a, b) = (planned.at(10 + i as u64).unwrap().unwrap(), plain.at(u64::from(f - 20_000)).unwrap().unwrap());
+        assert_eq!((a.x, a.y, &a.image), (b.x, b.y, &b.image), "frame {} shows replay frame {f}", 10 + i);
+    }
+    assert!(planned.at(14).unwrap().is_none(), "past its last frame");
+    let dir = tempfile::tempdir().unwrap();
+    let assets = video_render::assets::Assets::new(dir.path(), rom.prg());
+    assert_eq!(planned.frame_map(&assets, |_, _| {}).unwrap().frames(), frames);
+    assert!(planned.key != plain.key, "a plan is part of what names the picture");
+    let backwards = ReplayRender::open(Arc::clone(&rom), golden(), ReplayMode::Overlay, Skips::default(), 0).unwrap();
+    assert!(backwards.planned(vec![5, 4], 0).is_err(), "a plan goes forward");
+}
+
+/// An overlay's highlights sit on its play area in the world: every lit frame of a stretch of fighting (the d3first
+/// run's 3x4b; the corpus's golden run has no TARGETS) lies within the columns of the room drawn then and starts no
+/// higher than its top (the HUD's rows are not lit), and they are the as-played lights moved there.
+#[test]
+fn an_overlays_highlights_sit_on_its_play_area() {
+    let Some(rom) = rom() else { return };
+    let run = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay"))
+    .unwrap();
+    let detail = 2;
+    let open = |mode| {
+        let render = ReplayRender::open(Arc::clone(&rom), run.clone(), mode, Skips::default(), 7400).unwrap();
+        Arc::new(render.highlighting().unwrap())
+    };
+    let (overlay, played) = (open(ReplayMode::Overlay), open(ReplayMode::AsPlayed));
+    let lit_overlay = video_render::highlight::Highlights::new(Arc::clone(&overlay), detail).unwrap();
+    let lit_played = video_render::highlight::Highlights::new(Arc::clone(&played), detail).unwrap();
+    assert_eq!(lit_overlay.size(), (world::WIDTH, world::HEIGHT));
+    let mut lit = 0;
+    for t in 0..600 {
+        let (Some(on), Some(screen)) = (lit_overlay.at(t).unwrap(), lit_played.at(t).unwrap()) else { continue };
+        let (px, py, w, _) = overlay.place(t).unwrap().expect("a lit frame shows the room");
+        let d = detail as i32;
+        assert!(on.x >= px * d && on.x + on.image.width as i32 <= (px + w as i32) * d, "frame {t}: in the room");
+        assert!(on.y >= py * d, "frame {t}: nothing over the HUD's rows");
+        // The same lights: the screen's, less the rows above the play area, moved to the room.
+        assert_eq!(on.x - screen.x, px * d, "frame {t}");
+        let cut = (on.y - py * d) - (screen.y - 64 * d);
+        assert!(cut >= 0, "frame {t}");
+        let row = screen.image.width as usize * 4;
+        assert_eq!(on.image.rgba[..], screen.image.rgba[cut as usize * row..], "frame {t}");
+        lit += 1;
+    }
+    assert!(lit > 100, "{lit} frames lit");
+}
+
 /// The overlay's picture lands where its rooms are: during play and through every room scroll of the run's first
 /// part, its pixels are mostly those of the rooms' renders at that place in the world (the rest: sprites, opened
 /// doors, found secrets), up to the palette (a dark room, and the rooms around it while the palette fades). A few

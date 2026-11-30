@@ -64,14 +64,17 @@ def prepare_sound(spec: scenes.Spec, with_voice: bool, with_song: bool, with_gam
         music.capture(song)
         made.cue_report.append(f'background song: {song}, volume {made.song.volume}, '
                                f'{"looping" if made.song.loop else "once"}')
-    for items in spec.canvases.values() if with_game else []:
-        for item in (i for i in items if i.sound is not None):
+    plans = scenes.schedule(spec).items if with_game else {}
+    for cname, items in spec.canvases.items() if with_game else []:
+        for i, item in enumerate(items):
+            if item.sound is None:
+                continue
             progress(f'the sound of {Path(item.replay).stem}')
-            made.games.append(scenes.game_sound(spec.path, item))
+            made.games.append(scenes.game_sound(spec.path, item, plans.get((cname, i))))
             s = item.sound
             parts = [name for name, on in (('music', s.music), ('effects', s.effects),
                                            ('low-health beep', s.low_health_beep)) if on]
-            made.cue_report.append(f'game sound of {Path(item.replay).stem}: {", ".join(parts) or "nothing"}, '
-                                   f'volume {s.volume}')
+            made.cue_report.append(f'game sound of {item.name or Path(item.replay).stem}: '
+                                   f'{", ".join(parts) or "nothing"}, volume {s.volume}')
     progress('')
     return made

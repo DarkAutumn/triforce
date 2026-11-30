@@ -1,72 +1,124 @@
-# The whole run in place: the game as played on the left, the height filled, its top-left at 0, 0; to its right
-# (the screen is wider than the game) the splits and, at the bottom, the controller; each named room's name over the
-# game as Link comes in.
+# The run's highlights in the world: the maps, their monsters, and the run played over them where it was in the
+# world, a camera following Link; to skip ahead the camera jumps to the same run further on (zooming out, across and
+# back in on Link there), the run it left playing on until it stops. The splits and the controller on the right
+# show the run the camera follows.
 
 canvases:
-  screen:
-    # From just after Start begins the game (replay frame 4073): the title and the file select, where the run idles
-    # before it picks its file, left out; the menuing (the item submenu opening, open, closing) left out too, the
-    # pad, the splits and the room names keeping to the frames shown (the splits' timer is the run's: it counts the
-    # menuing).
+  world:
+    # The world's maps (the overworld, the dungeons under it), their monsters on a layer over them, the runs over
+    # those; nothing over the runs.
+    - canvas: overworld
+    - canvas: dungeons
+      y: 1584
+    - canvas: overworld-enemies
+      z: 1
+    - canvas: dungeons-enemies
+      y: 1584
+      z: 1
+    # From just after Start begins the game, through Dungeon 3 to the room before Manhandla's (3x4d), where the
+    # next one has already taken over. `name`: what the camera follows and jumps to. `until`: a place in the run
+    # (a room, its nth entry: 3x5c#2, frames or seconds before or after it: 4x71+30, 3x4d-10) where it stops.
     - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
-      mode: as-played
+      name: start
+      mode: overlay
       skip-title-screen: true
-      menus: false
-      # The game's own sound on the frames shown: its sound effects, not its songs nor the low-hearts beep.
+      until: 3x4d
+      highlights: true
       sound:
         music: false
         effects: true
         low-health-beep: false
-      # The pad the run is played with, its buttons lit frame for frame: x, y from the game's top-left in the
-      # game's pixels (the game is 256 x 240), width in them too; drawn 6 times finer, sharp at the camera's 4.5.
-      controller:
-        x: 280
-        y: 176
-        width: 120
-      # The splits against the world record (27:40.84), each at its Triforce piece touched (Zelda for the last), not
-      # the hearts refilled after; the timer starts when Link can first be moved. `wr`: the record's time at the split;
-      # `boss`: the monster drawn beside it, in the split's level's colours. x, y, width, height in the game's pixels
-      # like the controller's. font: game (the game's own letters: no % or ·), a family (FiraCode Nerd Font, Noto
-      # Sans) or a font file.
-      splits:
-        x: 264
-        y: 8
-        width: 156
-        height: 160
-        font: game
-        title: The Legend of Zelda
-        subtitle: vs the world record
-        splits:
-          - {name: Level 3, level: 3, wr: "2:04.9", boss: manhandla}
-          - {name: Level 4, level: 4, wr: "4:57.9", boss: gleeok-head}
-          - {name: Level 1, level: 1, wr: "7:17.7", boss: aquamentus}
-          - {name: Level 2, level: 2, wr: "9:35.4", boss: dodongo}
-          - {name: Level 5, level: 5, wr: "13:28.9", boss: digdogger}
-          - {name: Level 7, level: 7, wr: "17:27.5", boss: aquamentus}
-          - {name: Level 6, level: 6, wr: "20:53.0", boss: red-gohma}
-          - {name: Level 8, level: 8, wr: "22:45.5", boss: gleeok-head}
-          - {name: Ganon, level: zelda, wr: "27:40.84", boss: ganon}
-      # Each named room's name (game.yaml's canonical names) on a plate over the bottom of the game as Link comes in.
-      room-names:
-        font: game
-      # What the run is after, lit rainbow-gold over the game: the monsters it fights, the items and treasure it
-      # goes for, the whirlwind, the stairs, a wall it bombs (before it is bombed), and so on.
+      z: 2
+    # The same run from 10 frames before Manhandla's room (3x4d), into Dungeon 4 (the leg there three times as
+    # fast and silent), until Link comes back to 4x31 from the Breakfast Room.
+    - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
+      name: manhandla
+      mode: overlay
+      start: 3x4d-10
+      until: 4x31
+      play:
+        - from: 3x3d
+          to: 4x71
+          speed: 3
+          sound:
+            effects: false
       highlights: true
+      sound:
+        music: false
+        effects: true
+        low-health-beep: false
+      z: 2
+    # From 10 frames before 4x31 to the end of the game.
+    - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
+      name: dungeon4
+      mode: overlay
+      start: 4x31-10
+      highlights: true
+      sound:
+        music: false
+        effects: true
+        low-health-beep: false
+      z: 2
 
 cameras:
-  # 240 rows to 1080: 4.5 screen pixels a game pixel; the screen shows 426 of them across.
+  # Follows Link through `follow`'s run, then each jump's: Link in its middle, zoom 1 a room's play area (256 x 176)
+  # exactly across its narrower way (1152 wide: 4.5 a game pixel, the rooms above and below showing). A jump starts
+  # the frame the run followed reaches `at` (where the run it goes to was started); over `over`, the camera zooms out
+  # to `zoom-out` of its zoom halfway, across to the other Link and back in.
   cam:
-    canvas: screen
-    size: [1920, 1080]
-    fit: height
-    start: top-left
+    canvas: world
+    size: [1152, 1080]
+    follow: start
+    zoom: 1
+    jumps:
+      - at: 3x5c
+        to: manhandla
+        over: 2s
+        zoom-out: 0.4
+      - at: 4x71+30
+        to: dungeon4
+        over: 2s
+        zoom-out: 0.4
+
+# On the screen over the cameras: x, y in screen pixels; width and height in the game's pixels, each `scale` (the
+# camera's 4.5) screen pixels wide, drawn `detail` times finer; each shows the run the camera follows (it changes
+# halfway through a jump).
+panels:
+  splits:
+    content: splits
+    follow: cam
+    x: 1188
+    y: 36
+    width: 156
+    height: 160
+    scale: 4.5
+    detail: 6
+    font: game
+    title: The Legend of Zelda
+    subtitle: vs the world record
+    splits:
+      - {name: Level 3, level: 3, wr: "2:04.9", boss: manhandla}
+      - {name: Level 4, level: 4, wr: "4:57.9", boss: gleeok-head}
+      - {name: Level 1, level: 1, wr: "7:17.7", boss: aquamentus}
+      - {name: Level 2, level: 2, wr: "9:35.4", boss: dodongo}
+      - {name: Level 5, level: 5, wr: "13:28.9", boss: digdogger}
+      - {name: Level 7, level: 7, wr: "17:27.5", boss: aquamentus}
+      - {name: Level 6, level: 6, wr: "20:53.0", boss: red-gohma}
+      - {name: Level 8, level: 8, wr: "22:45.5", boss: gleeok-head}
+      - {name: Ganon, level: zelda, wr: "27:40.84", boss: ganon}
+  controller:
+    content: controller
+    follow: cam
+    x: 1260
+    y: 792
+    width: 120
+    scale: 4.5
+    detail: 6
 
 shots:
   run:
     show: cam
-    # To Zelda touched, the replay's last frame (136,842): 123,884 frames from the game's start at frame 4073, the
-    # menuing's 8,886 left out (the video counts 60 a second, the NES 60.0988).
-    for: 123884f
+    until: cam.done
 ---
 @0:00
-The whole run.
+The run's highlights.

@@ -30,6 +30,7 @@ use replay::{Player, PlayerMark, Replay};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use zcore::Rom;
+use zcore::tracks::Mix;
 use zcore::machine::PALETTE;
 use zelda::screen::{Frame, Picture, Screen, Tracker, menuing};
 
@@ -130,6 +131,8 @@ struct Stream {
     /// Highlights found as frames are drawn: what with, and the RAM the frame just run started from.
     finding: Option<Arc<Finding>>,
     before: Box<[u8; 0x800]>,
+    /// An explicit timeline and the render frame it enters at ([`ReplayRender::planned`]).
+    plan: Option<(Arc<Timeline>, u64)>,
 }
 
 impl Stream {
@@ -178,8 +181,11 @@ impl Stream {
     }
 
     /// The replay frame of render frame `t`, scanning on as far as needed (the frame that may be `t`'s is run
-    /// rendered); None past the replay's end.
+    /// rendered); None past the replay's end (or its plan's, or before its plan's entry).
     fn replay_frame(&mut self, t: u64) -> anyhow::Result<Option<u32>> {
+        if let Some((timeline, delay)) = &self.plan {
+            return Ok(t.checked_sub(*delay).and_then(|t| timeline.replay_frame(t)));
+        }
         if !self.skips.any() {
             let f = u64::from(self.start) + t;
             return Ok((f < u64::from(self.player.frames())).then_some(f as u32));
@@ -258,7 +264,7 @@ impl Stream {
         let (_, frame, _) = self.ran.context("the frame was not run")?;
         let pixels = self.player.nes().pixels().context("the frame was not rendered")?;
         let marks = match &self.finding {
-            Some(finding) if self.mode == ReplayMode::AsPlayed && crate::highlight::lights(&frame.drawn.screen) => {
+            Some(finding) if crate::highlight::lights(&frame.drawn.screen) => {
                 let targets = finding.targeting.at(f);
                 Arc::new(finding.painter.find(finding.rom.prg(), &self.before, pixels, targets))
             }
@@ -340,25 +346,38 @@ impl ReplayRender {
     }
 
     /// The same replay drawn another way: `mode`, `skips` and `start` as [`ReplayRender::open`] takes them. The
-    /// marks this render's player has kept come along, so the new one seeks as fast at once.
+    /// marks this render's player has kept come along, so the new one seeks as fast at once, and so does its finding
+    /// of highlights.
     pub fn reopen(&self, mode: ReplayMode, skips: Skips, start: u32) -> anyhow::Result<ReplayRender> {
         let marks = self.stream().marks.clone();
         let (rom, bytes) = (Arc::clone(&self.rom), Arc::clone(&self.bytes));
         let render = ReplayRender::with_marks(rom, bytes, mode, skips, start, marks)?;
-        if mode == ReplayMode::AsPlayed {
-            render.stream().finding.clone_from(&self.stream().finding);
-        }
+        render.stream().finding.clone_from(&self.stream().finding);
         Ok(render)
     }
 
-    /// This render, finding as it draws each frame what the run was after (as played only; `crate::highlight`):
-    /// [`ReplayRender::marks`], drawn by a [`crate::highlight::Highlights`].
+    /// This render, finding as it draws each frame what the run was after (`crate::highlight`):
+    /// [`ReplayRender::marks`], drawn by a [`crate::highlight::Highlights`] (over the screen as played, over the play
+    /// area where an overlay puts it).
     pub fn highlighting(self) -> anyhow::Result<ReplayRender> {
-        anyhow::ensure!(self.mode == ReplayMode::AsPlayed, "only a replay drawn as played shows what it was after");
         let replay = Replay::parse(self.bytes.to_vec()).context("read the replay")?;
         let (targeting, painter) = (Targeting::of(&replay)?, Painter::new(self.rom.prg()));
         let finding = Finding { targeting, painter, rom: Arc::clone(&self.rom) };
         self.stream().finding = Some(Arc::new(finding));
+        Ok(self)
+    }
+
+    /// This render on an explicit timeline, entering at render frame `delay`: its frame `delay + i` shows replay
+    /// frame `frames[i]` (increasing; a scene's fast-forward, its cuts, its end), nothing before `delay` or past the
+    /// last. Its skips and start no longer count; [`ReplayRender::frame_map`] is this timeline (from its entry).
+    pub fn planned(mut self, frames: Vec<u32>, delay: u64) -> anyhow::Result<ReplayRender> {
+        anyhow::ensure!(frames.windows(2).all(|w| w[0] < w[1]), "a replay's timeline goes forward");
+        if let Some(&last) = frames.last() {
+            anyhow::ensure!(last < self.frames, "frame {last} is past the replay's {} frames", self.frames);
+        }
+        let digest = sha1_smol::Sha1::from(frames.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>()).digest();
+        self.key = format!("{}/plan-{digest}-from-{delay}", self.key);
+        self.stream().plan = Some((Arc::new(Timeline::of_frames(frames)), delay));
         Ok(self)
     }
 
@@ -416,6 +435,7 @@ impl ReplayRender {
             first: None,
             finding: None,
             before: Box::new([0; 0x800]),
+            plan: None,
         };
         Ok(ReplayRender {
             stream: Mutex::new(stream),
@@ -440,19 +460,23 @@ impl ReplayRender {
         Timeline::new(&index.flags, self.start, leave_out)
     }
 
-    /// The replay frame each of this render's frames shows: from the replay's index (made the first time, kept in
-    /// `assets`) when it leaves frames out, else every frame from its start.
+    /// The replay frame each of this render's frames shows: its plan's ([`ReplayRender::planned`], counted from its
+    /// entry), else from the replay's index (made the first time, kept in `assets`) when it leaves frames out, else
+    /// every frame from its start.
     pub fn frame_map(&self, assets: &Assets, progress: impl FnMut(u32, u32)) -> anyhow::Result<Timeline> {
+        if let Some((timeline, _)) = &self.stream().plan {
+            return Ok(Timeline::clone(timeline));
+        }
         if !self.skips.any() {
             return Ok(Timeline::every(self.start, self.frames));
         }
         Ok(self.timeline(&self.replay_index(assets, progress)?))
     }
 
-    /// The game's sound on this render's frames (`frames`: its [`ReplayRender::frame_map`]), `mix`'s parts of it,
-    /// kept under `dir` (`crate::sound::kept`).
-    pub fn sound(&self, frames: &Timeline, mix: zcore::tracks::Mix, dir: &std::path::Path) -> anyhow::Result<Vec<i16>> {
-        crate::sound::kept(Arc::clone(&self.rom), self.bytes.to_vec(), frames, mix, dir)
+    /// The game's sound on this render's frames (`frames`: its [`ReplayRender::frame_map`]), `mixes`' parts of it (one
+    /// for the whole, or one a frame), kept under `dir` (`crate::sound::kept`).
+    pub fn sound(&self, frames: &Timeline, mixes: &[Mix], dir: &std::path::Path) -> anyhow::Result<Vec<i16>> {
+        crate::sound::kept(Arc::clone(&self.rom), self.bytes.to_vec(), frames, mixes, dir)
     }
 
     /// The replay file's bytes.
@@ -461,9 +485,13 @@ impl ReplayRender {
     }
 
     /// A camera's path that keeps Link in the middle of its view, one place a frame of this render (an overlay's:
-    /// in the world; `crate::visits::follow_path`).
+    /// in the world; `crate::visits::follow_path`), on its plan's timeline when it has one (from its entry).
     pub fn follow_path(&self, index: &ReplayIndex) -> Vec<Option<(f32, f32)>> {
-        crate::visits::follow_path(index, &self.timeline(index))
+        let planned = self.stream().plan.as_ref().map(|(timeline, _)| Arc::clone(timeline));
+        match planned {
+            Some(timeline) => crate::visits::follow_path(index, &timeline),
+            None => crate::visits::follow_path(index, &self.timeline(index)),
+        }
     }
 
     pub fn mode(&self) -> ReplayMode {
