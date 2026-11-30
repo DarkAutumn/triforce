@@ -690,6 +690,26 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   not survive either. The retrain without the ring trains under full damage and should learn the cleaner play
   itself; what 2.0.2.0 can add is the measure: its Dungeon 9 runs recounted at no-ring damage, to see beforehand
   whether the Patras and 9x10 are getting clean enough.
+- **The slot-1 Gibdo or Stalfos is a hidden non-carrier: hide it, for the next retrain (2.0.3.0)** (the owner, Nov
+  30; 2.0.2.0's teachers were already training). Today `is_bomb_carrier` (`crates/zelda/src/bomb_windows.rs`) leaves
+  out the Gibdo or Stalfos in object slot 1, which the game gives no random drop (it carries the room item,
+  asm:Drop_SetUpItem), so the observation's `bomb_carrier` column and the route's carrier targets mark every other
+  one and never that one. The owner: "That's actually hidden knowledge to the player and should be hidden knowledge
+  to the agent." The rule:
+  - **The room has no carried treasure when Link enters** (the monsters carried none, or Link took the treasure on
+    an earlier visit without killing them): every Gibdo or Stalfos of the room is treated the same, the slot-1 one
+    included. A player can't tell which one can't drop bombs, so the network isn't told either.
+  - **A Gibdo or Stalfos is carrying a treasure when Link enters** (a key, say, visible on it): that monster is known
+    not to be a drop carrier for the whole visit, even after the treasure is taken, because a player saw it carry
+    it.
+  - Build: the entering state decides (the watch or the objective remembers "carried on entry" per visit); the
+    `bomb_carrier` column, the carrier targets and Metric B (`bomb_carrier_window`) use the same answer. Tests: a
+    Gibdo room with a carried key (slot 1 excluded the whole visit, after the pickup too), one whose treasure was
+    taken on a previous visit (all Gibdos carriers), one with no treasure.
+  - **The video's highlight follows the same rule** (the owner: "make sure the 'knows vs doesn't know' properly
+    reflects with the golden highlight"): in a room entered with a key carrier, the carrier is not highlighted for
+    bomb drops; in a Gibdo room entered with no carried treasure, every Gibdo is. Today the video highlights all
+    but the slot-1 one, the observation's answer: fix it with the observation, so the two stay one definition.
 
 - **The blue Wizzrobe's movement as an input, for a later retrain** (the owner, Nov 27: "Leave it out [of the
   shooter key] but add to the backlog to investigate later. [...] the blue wizzrobes are less interesting in when
