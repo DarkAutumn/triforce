@@ -617,20 +617,53 @@ fn explode_progress() -> (u32, u32) {
     video_render::explode::progress()
 }
 
-/// The controller of the replay at `path` (`video_render::controller`): a canvas of one live render, the pad `width`
-/// canvas pixels wide drawn `detail` times finer, its frame t the buttons held on replay frame `start + t`.
+/// The replay frame each frame of `render` shows (`ReplayRender::frame_map`; with frames left out, from the replay's
+/// index, made the first time and kept), with the GIL released.
+fn frame_map(py: Python<'_>, render: &ReplayRender) -> PyResult<Arc<video_render::visits::Timeline>> {
+    let assets = assets()?;
+    py.detach(|| {
+        let _one = INDEX_MAKING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        render.frame_map(assets, |f, n| INDEX_PROGRESS.store(u64::from(f) << 32 | u64::from(n), Ordering::Relaxed))
+    })
+    .map(Arc::new)
+    .map_err(anyhow_err)
+}
+
+/// The controller of `replay` (`video_render::controller`): a canvas of one live render, the pad `width` canvas pixels
+/// wide drawn `detail` times finer, its frame t the buttons held on the replay frame `replay`'s frame t shows.
 #[pyfunction]
-#[pyo3(signature = (path, width, start=0, detail=1))]
-fn controller(path: PathBuf, width: u32, start: u32, detail: u32) -> PyResult<PyCanvas> {
-    let bytes = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
-    let pad = video_render::controller::Pad::of_replay(&bytes, start, width, detail)
-        .map_err(|e| err(format!("{}: {e:#}", path.display())))?;
+#[pyo3(signature = (replay, width, detail=1))]
+fn controller(py: Python<'_>, replay: &PyReplay, width: u32, detail: u32) -> PyResult<PyCanvas> {
+    let frames = frame_map(py, &replay.render)?;
+    let pad = video_render::controller::Pad::of_replay(replay.render.bytes(), frames, width, detail)
+        .map_err(anyhow_err)?;
     let (w, h) = pad.size();
     let mut canvas = rcanvas::Canvas::new(w, h);
-    let key = format!("controller/{}/{start}/{width}/{detail}", path.display());
+    let key = format!("controller/{}/{width}/{detail}", replay.render.key);
     let content = rcanvas::Content::Live { key, live: Arc::new(pad) };
     canvas.add(rcanvas::Item::new("pad", content, 0, 0)).map_err(anyhow_err)?;
     Ok(PyCanvas { name: format!("controller-{width}"), canvas })
+}
+
+/// The game's sound on `replay`'s frames (`video_render::sound`: frames it leaves out leave their sound out too):
+/// 16-bit mono samples at 48 kHz, 800 a frame, as bytes; the parts `music`, `effects` and the low-hearts beep
+/// (`heart_beep`, one of the effects) on or off. Made once (one pass over the replay) and kept under the assets.
+#[pyfunction]
+#[pyo3(signature = (replay, music=true, effects=true, heart_beep=true))]
+fn replay_sound<'py>(
+    py: Python<'py>,
+    replay: &PyReplay,
+    music: bool,
+    effects: bool,
+    heart_beep: bool,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let frames = frame_map(py, &replay.render)?;
+    let mix = zcore::tracks::Mix { music, effects, beep: heart_beep };
+    let render = Arc::clone(&replay.render);
+    let samples = py
+        .detach(|| render.sound(&frames, mix, &assets_root().join("sound")))
+        .map_err(anyhow_err)?;
+    Ok(PyBytes::new(py, &samples.iter().flat_map(|s| s.to_le_bytes()).collect::<Vec<u8>>()))
 }
 
 /// The fonts opened, by what named them: a TrueType or OpenType file's path, or `game` (the game's own tiles).
@@ -653,15 +686,14 @@ fn font(spec: &str) -> PyResult<Arc<video_render::text::Font>> {
 /// One replay's moments read at a time: a second caller waits and reads the kept file.
 static MOMENTS_MAKING: Mutex<()> = Mutex::new(());
 
-/// The moments of the replay at `path` (`video_render::moments`), read once and kept under the assets.
-fn moments(py: Python<'_>, path: &std::path::Path) -> PyResult<video_render::moments::Moments> {
+/// The moments of the replay of `bytes` (`video_render::moments`), read once and kept under the assets.
+fn moments(py: Python<'_>, bytes: Vec<u8>) -> PyResult<video_render::moments::Moments> {
     let rom = Arc::clone(ROM.as_ref().map_err(err)?);
-    let bytes = std::fs::read(path).map_err(|e| err(format!("{}: {e}", path.display())))?;
     py.detach(|| {
         let _one = MOMENTS_MAKING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         video_render::moments::moments(rom, bytes, &assets_root().join("moments"))
     })
-    .map_err(|e| err(format!("{}: {e:#}", path.display())))
+    .map_err(anyhow_err)
 }
 
 /// The replay frame the game of the replay at `path` starts on: the first past the title and the file menu, just
@@ -669,7 +701,8 @@ fn moments(py: Python<'_>, path: &std::path::Path) -> PyResult<video_render::mom
 /// and kept.
 #[pyfunction]
 fn game_started(py: Python<'_>, path: PathBuf) -> PyResult<u32> {
-    Ok(moments(py, &path)?.started.unwrap_or(0))
+    let bytes = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
+    Ok(moments(py, bytes).map_err(|e| err(format!("{}: {e}", path.display())))?.started.unwrap_or(0))
 }
 
 /// A monster by name as the game draws it in its room (`video_render::enemies::monster`): in `room` of `level` (that
@@ -692,19 +725,18 @@ fn monster_animation(name: &str, level: Option<u8>, room: Option<u8>) -> PyResul
 /// None.
 type SplitSpec = (String, Option<u8>, f64, Option<String>);
 
-/// The splits panel of the replay at `path` (`video_render::splits`): a canvas of one live render `width` x `height`
-/// canvas pixels drawn `detail` times finer, its frame t the panel at replay frame `start + t`. Fonts by `font`'s
-/// rule: a file's path or `game`.
+/// The splits panel of `replay` (`video_render::splits`): a canvas of one live render `width` x `height` canvas pixels
+/// drawn `detail` times finer, its frame t the panel at the replay frame `replay`'s frame t shows (the run's time:
+/// frames left out are counted). Fonts by `font`'s rule: a file's path or `game`.
 #[pyfunction]
-#[pyo3(signature = (path, splits, width, height, start=0, detail=1, font="game", bold=None, title="", subtitle=""))]
+#[pyo3(signature = (replay, splits, width, height, detail=1, font="game", bold=None, title="", subtitle=""))]
 #[allow(clippy::too_many_arguments)]
 fn splits_panel(
     py: Python<'_>,
-    path: PathBuf,
+    replay: &PyReplay,
     splits: Vec<SplitSpec>,
     width: u32,
     height: u32,
-    start: u32,
     detail: u32,
     font: &str,
     bold: Option<&str>,
@@ -712,10 +744,11 @@ fn splits_panel(
     subtitle: &str,
 ) -> PyResult<PyCanvas> {
     use video_render::splits::{Panel, Split, Style};
-    let moments = moments(py, &path)?;
+    let moments = moments(py, replay.render.bytes().to_vec())?;
+    let frames = frame_map(py, &replay.render)?;
     // What the panel shows, all of it, names the picture (a composed canvas is kept by its items' keys).
-    let key = format!("splits/{}/{start}/{width}x{height}/{detail}/{font}/{bold:?}/{title:?}/{subtitle:?}/{splits:?}",
-                      path.display());
+    let key = format!("splits/{}/{width}x{height}/{detail}/{font}/{bold:?}/{title:?}/{subtitle:?}/{splits:?}",
+                      replay.render.key);
     let splits = splits
         .into_iter()
         .map(|(name, level, wr, boss)| {
@@ -730,35 +763,34 @@ fn splits_panel(
         title: title.to_owned(),
         subtitle: subtitle.to_owned(),
     };
-    let panel = Panel::new(splits, &moments, start, (width, height), detail, style);
+    let panel = Panel::new(splits, &moments, frames, (width, height), detail, style);
     let mut canvas = rcanvas::Canvas::new(width, height);
     canvas.add(rcanvas::Item::new("splits", rcanvas::Content::Live { key, live: Arc::new(panel) }, 0, 0))
         .map_err(anyhow_err)?;
     Ok(PyCanvas { name: "splits".into(), canvas })
 }
 
-/// The room names of the replay at `path` (`video_render::names`): `names` by (level, room), a canvas of one live
-/// render `width` x `height` canvas pixels drawn `detail` times finer, its frame t the plate at replay frame
-/// `start + t`.
+/// The room names of `replay` (`video_render::names`): `names` by (level, room), a canvas of one live render `width` x
+/// `height` canvas pixels drawn `detail` times finer, its frame t the plate at the replay frame `replay`'s frame t
+/// shows.
 #[pyfunction]
-#[pyo3(signature = (path, names, width, height, start=0, detail=1, font="game"))]
-#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (replay, names, width, height, detail=1, font="game"))]
 fn room_names(
     py: Python<'_>,
-    path: PathBuf,
+    replay: &PyReplay,
     names: HashMap<(u8, u8), String>,
     width: u32,
     height: u32,
-    start: u32,
     detail: u32,
     font: &str,
 ) -> PyResult<PyCanvas> {
-    let moments = moments(py, &path)?;
+    let moments = moments(py, replay.render.bytes().to_vec())?;
+    let frames = frame_map(py, &replay.render)?;
     let typeface = self::font(font)?;
-    let plate = video_render::names::RoomNames::new(&names, &moments, typeface, start, (width, height), detail);
+    let plate = video_render::names::RoomNames::new(&names, &moments, typeface, frames, (width, height), detail);
     let mut canvas = rcanvas::Canvas::new(width, height);
     let sorted: std::collections::BTreeMap<_, _> = names.iter().collect();
-    let key = format!("room-names/{}/{start}/{width}x{height}/{detail}/{font}/{sorted:?}", path.display());
+    let key = format!("room-names/{}/{width}x{height}/{detail}/{font}/{sorted:?}", replay.render.key);
     canvas.add(rcanvas::Item::new("names", rcanvas::Content::Live { key, live: Arc::new(plate) }, 0, 0))
         .map_err(anyhow_err)?;
     Ok(PyCanvas { name: "room-names".into(), canvas })
@@ -847,8 +879,8 @@ mod _video {
     #[pymodule_export]
     use super::{
         PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, controller, follow_path, index_progress,
-        game_started, highlights, monster, render, render_frames, replay, replay_enemies, room_names, song_capture,
-        splits_panel,
+        game_started, highlights, monster, render, render_frames, replay, replay_enemies, replay_sound, room_names,
+        song_capture, splits_panel,
         explode,
         explode_progress,
     };

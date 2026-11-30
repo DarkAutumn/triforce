@@ -19,6 +19,7 @@ pub mod moments;
 pub mod names;
 pub mod replays;
 pub mod screen;
+pub mod sound;
 pub mod splits;
 pub mod stage;
 pub mod text;

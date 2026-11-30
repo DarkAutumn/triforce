@@ -1,13 +1,15 @@
 //! A speedrun's splits beside the run (`video/DESIGN.md` "Scenes"): each split (a level's Triforce piece touched, or
-//! Zelda) with its boss, the run's time at it, the difference to the world record's and the record's time there,
-//! the timer running from the frame Link is first controllable. Drawn frame by frame from the run's moments
-//! (`crate::moments`), `detail` times finer than its canvas, laid out by its width (a unit, `u`, is a 400th of it).
-//! Ahead is blue, behind red: never red against green.
+//! Zelda) with its boss, the run's time at it, its segment's difference to the world record's same segment (the
+//! owner: "the +/- WR be for the segment, not the run to that point") and the record's time there, the timer running
+//! from the frame Link is first controllable. Drawn frame by frame from the run's moments (`crate::moments`), `detail`
+//! times finer than its canvas, laid out by its width (a unit, `u`, is a 400th of it). A segment faster than the
+//! record's is gold, slower red: never red against green.
 
 use crate::Image;
 use crate::canvas::{Animation, Live, LiveFrame, animation_frame};
 use crate::moments::Moments;
 use crate::text::Font;
+use crate::visits::Timeline;
 use std::sync::Arc;
 
 /// The NES's frames a second.
@@ -44,7 +46,8 @@ struct Icon {
 /// each icon's animation frame. Two frames alike are one picture.
 type Shown = (u64, Option<usize>, usize, Vec<usize>);
 
-/// The splits panel, a live render: frame `t` is replay frame `start + t`.
+/// The splits panel, a live render: frame `t` is the replay frame its timeline says (the run's time keeps counting
+/// over frames the render leaves out: it is the run's).
 #[derive(Debug)]
 pub struct Panel {
     splits: Vec<Split>,
@@ -53,7 +56,7 @@ pub struct Panel {
     ours: Vec<Option<u32>>,
     /// The replay frame the timer starts on.
     timer: u32,
-    start: u32,
+    frames: Arc<Timeline>,
     width: u32,
     height: u32,
     detail: u32,
@@ -72,7 +75,8 @@ const EDGE: Rgba = [52, 64, 104, 255];
 const TITLE: Rgba = [232, 196, 104, 255];
 const MUTED: Rgba = [138, 148, 176, 255];
 const TEXT: Rgba = [236, 238, 246, 255];
-const AHEAD: Rgba = [96, 170, 255, 255];
+/// A segment faster than the record's (the title's gold), one slower.
+const FASTER: Rgba = [232, 196, 104, 255];
 const BEHIND: Rgba = [255, 104, 104, 255];
 const CURRENT: Rgba = [70, 100, 190, 80];
 const STRIPE: Rgba = [96, 170, 255, 255];
@@ -85,11 +89,11 @@ const FOOTER: f32 = 80.0;
 
 impl Panel {
     /// The panel of `splits` for a run with `moments`, `width` x `height` canvas pixels drawn `detail` times finer;
-    /// frame 0 is replay frame `start`.
+    /// frame t is replay frame `frames.replay_frame(t)`.
     pub fn new(
         splits: Vec<Split>,
         moments: &Moments,
-        start: u32,
+        frames: Arc<Timeline>,
         (width, height): (u32, u32),
         detail: u32,
         style: Style,
@@ -111,7 +115,7 @@ impl Panel {
             icons,
             ours,
             timer,
-            start,
+            frames,
             width,
             height,
             detail,
@@ -148,6 +152,13 @@ impl Panel {
         let row_h = ((hu - FOOTER - ROWS_TOP) / self.splits.len().max(1) as f32).min(42.0);
         let now = self.time(f);
         let current = self.ours.iter().position(|o| o.is_none_or(|of| of > f));
+        // Where each segment began, ours and the record's: the split before it (the timer's start for the first).
+        let began = |i: usize| -> (f64, f64) {
+            match i.checked_sub(1) {
+                Some(p) => (self.ours[p].map_or(0.0, |of| self.time(of)), self.splits[p].wr),
+                None => (0.0, 0.0),
+            }
+        };
         for (i, split) in self.splits.iter().enumerate() {
             let top = (ROWS_TOP + row_h * i as f32) * u;
             let mid = top + row_h * u / 2.0;
@@ -163,16 +174,22 @@ impl Panel {
             }
             let name_color = if done.is_some() || current == Some(i) { TEXT } else { MUTED };
             regular.draw(&mut image, &split.name, 13.0 * u, 48.0 * u, base, name_color);
+            // The +/- column is the segment's: our time from the split before against the record's.
+            let (ours_began, wr_began) = began(i);
+            let wr_segment = split.wr - wr_began;
             match done {
                 Some(at) => {
                     right_aligned(regular, &mut image, &clock(at), 13.0 * u, cols[0], base, TEXT);
-                    let ahead = at - split.wr;
-                    right_aligned(regular, &mut image, &delta(ahead), 12.0 * u, cols[1], base, pace(ahead));
+                    let off = (at - ours_began) - wr_segment;
+                    let color = if off <= 0.0 { FASTER } else { BEHIND };
+                    right_aligned(regular, &mut image, &delta(off), 12.0 * u, cols[1], base, color);
                 }
                 None if current == Some(i) && f >= self.timer => {
                     right_aligned(regular, &mut image, &clock(now), 13.0 * u, cols[0], base, TEXT);
-                    if now > split.wr {
-                        right_aligned(regular, &mut image, &delta(now - split.wr), 12.0 * u, cols[1], base, BEHIND);
+                    // Counting once the record had done this segment, from +0.0.
+                    let over = (now - ours_began) - wr_segment;
+                    if over >= 0.0 {
+                        right_aligned(regular, &mut image, &delta(over), 12.0 * u, cols[1], base, BEHIND);
                     }
                 }
                 None => {}
@@ -261,7 +278,7 @@ impl Live for Panel {
     }
 
     fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
-        let f = u32::try_from(t + u64::from(self.start)).unwrap_or(u32::MAX);
+        let f = self.frames.replay_frame(t).unwrap_or(u32::MAX);
         Ok(Some(LiveFrame { image: self.picture(f), x: 0, y: 0 }))
     }
 
@@ -276,11 +293,6 @@ impl Live for Panel {
     fn detail(&self) -> u32 {
         self.detail
     }
-}
-
-/// Ahead (blue) or behind (red).
-fn pace(seconds: f64) -> Rgba {
-    if seconds <= 0.0 { AHEAD } else { BEHIND }
 }
 
 /// `m:ss.t` (`h:mm:ss.t` past an hour).
@@ -408,28 +420,34 @@ mod tests {
         Split { name: name.into(), level, wr, icon: None }
     }
 
-    /// The panel shows a split taken ahead of the record in blue (never green), and the run behind the record's time
-    /// at the split it is on in red.
+    /// The +/- column is each segment's against the record's same segment: one faster is gold (`-10.0`); the segment
+    /// being run shows nothing until the record's time for it has passed, then counts from +0.0 in red; one taken
+    /// slower is red. Never green.
     #[test]
-    fn a_split_taken_is_drawn_and_coloured() {
+    fn a_segment_is_measured_against_the_records_segment() {
         let Some(style) = game_style() else { return };
+        let at = |seconds: f64| 100 + (seconds * FPS).round() as u32;
         let splits = vec![split("Level 3", Some(3), 130.0), split("Zelda", None, 400.0)];
-        let moments = Moments { controllable: Some(100), triforces: vec![(3, 100 + 7212)], ..Moments::default() };
-        let panel = Panel::new(splits, &moments, 0, (200, 200), 4, style);
-        // In the +/- WR column only (u is 2 image pixels here: its text ends at 600): the current row's stripe is
-        // blue too.
+        let moments = Moments { controllable: Some(100), triforces: vec![(3, at(120.0))], ..Moments::default() };
+        let panel = Panel::new(splits, &moments, Arc::new(Timeline::every(0, 1)), (200, 200), 4, style.clone());
+        // In the +/- WR column only (u is 2 image pixels here: its text ends at 600).
         let has = |image: &Image, c: Rgba| {
             (0..image.height).any(|y| {
                 (420..600).any(|x| (0..3).all(|i| image.pixel(x, y)[i].abs_diff(c[i]) < 8))
             })
         };
-        let early = panel.draw(100 + 7300);
-        assert!(has(&early, AHEAD), "120 s against the record's 130: ahead");
-        assert!(!has(&early, BEHIND));
+        let early = panel.draw(at(121.5));
+        assert!(has(&early, FASTER), "120 s against the record's 130: 10 s faster, gold");
+        assert!(!has(&early, BEHIND), "Zelda's segment has just begun");
         assert!(!early.rgba.chunks_exact(4).any(|p| p[1] > 150 && p[0] < 100 && p[2] < 100), "no green");
         assert_eq!((early.width, early.height), (800, 800));
-        let late = panel.draw(100 + (410.0 * FPS) as u32);
-        assert!(has(&late, BEHIND), "410 s on the way to Zelda, the record's 400: behind");
+        // The record took 270 s from Level 3 to Zelda: ours shows nothing for 270 s of its own, then counts on.
+        assert!(!has(&panel.draw(at(120.0 + 269.0)), BEHIND));
+        assert!(has(&panel.draw(at(120.0 + 271.0)), BEHIND), "past the record's segment, short of its total (400)");
+        let slow = Moments { controllable: Some(100), triforces: vec![(3, at(140.0))], ..Moments::default() };
+        let one = vec![split("Level 3", Some(3), 130.0)];
+        let taken = Panel::new(one, &slow, Arc::new(Timeline::every(0, 1)), (200, 200), 4, style).draw(at(141.0));
+        assert!(has(&taken, BEHIND) && !has(&taken, FASTER), "140 s against 130: 10 s slower, red");
     }
 
     /// Once the last split is taken the timer holds; frames that show the same are one picture; before the timer
@@ -438,7 +456,8 @@ mod tests {
     fn the_timer_stops_at_the_last_split() {
         let Some(style) = game_style() else { return };
         let moments = Moments { controllable: Some(100), zelda: Some(700), ..Moments::default() };
-        let panel = Panel::new(vec![split("Zelda", None, 9.0)], &moments, 0, (200, 200), 2, style);
+        let panel = Panel::new(vec![split("Zelda", None, 9.0)], &moments, Arc::new(Timeline::every(0, 1)), (200, 200),
+                               2, style);
         assert_eq!(panel.time(700), panel.time(5000));
         assert_eq!(panel.draw(701).rgba, panel.draw(5000).rgba);
         let a = panel.picture(300);

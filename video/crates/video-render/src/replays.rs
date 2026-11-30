@@ -440,6 +440,26 @@ impl ReplayRender {
         Timeline::new(&index.flags, self.start, leave_out)
     }
 
+    /// The replay frame each of this render's frames shows: from the replay's index (made the first time, kept in
+    /// `assets`) when it leaves frames out, else every frame from its start.
+    pub fn frame_map(&self, assets: &Assets, progress: impl FnMut(u32, u32)) -> anyhow::Result<Timeline> {
+        if !self.skips.any() {
+            return Ok(Timeline::every(self.start, self.frames));
+        }
+        Ok(self.timeline(&self.replay_index(assets, progress)?))
+    }
+
+    /// The game's sound on this render's frames (`frames`: its [`ReplayRender::frame_map`]), `mix`'s parts of it,
+    /// kept under `dir` (`crate::sound::kept`).
+    pub fn sound(&self, frames: &Timeline, mix: zcore::tracks::Mix, dir: &std::path::Path) -> anyhow::Result<Vec<i16>> {
+        crate::sound::kept(Arc::clone(&self.rom), self.bytes.to_vec(), frames, mix, dir)
+    }
+
+    /// The replay file's bytes.
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
     /// A camera's path that keeps Link in the middle of its view, one place a frame of this render (an overlay's:
     /// in the world; `crate::visits::follow_path`).
     pub fn follow_path(&self, index: &ReplayIndex) -> Vec<Option<(f32, f32)>> {

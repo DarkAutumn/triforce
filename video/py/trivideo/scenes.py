@@ -1,8 +1,9 @@
 """Scenes (video/DESIGN.md "Scenes"): a `.scene` file read into a spec, its shots resolved to the cameras on the
 screen frame by frame, and the frames rendered.
 
-A scene file is YAML (music, canvases, cameras, shots) up to a line `---`, then the script as plain prose: `@M:SS`
-(or `@M:SS.fff`, optionally followed by `[path/to/recording.wav]`) starts a cue, the lines under it are its text."""
+A scene file is YAML (background-song, canvases, cameras, shots) up to a line `---`, then the script as plain prose:
+`@M:SS` (or `@M:SS.fff`, optionally followed by `[path/to/recording.wav]`) starts a cue, the lines under it are its
+text."""
 
 from __future__ import annotations
 
@@ -147,6 +148,7 @@ class Item:
     splits: "Splits | None" = None
     room_names: "RoomNames | None" = None
     highlights: int | None = None  # the detail an as-played replay's highlights are drawn at, None: none
+    sound: "GameSound | None" = None  # the game's own sound on the replay's frames, None: silent
     monster: str | None = None
     monster_room: tuple[int | None, int | None] = (None, None)  # a monster's level and room
 
@@ -159,6 +161,17 @@ class Controller:
     y: "Length"
     width: int = 96
     detail: int = 6
+
+
+@dataclass(frozen=True)
+class GameSound:
+    """What a replay sounded like as it was played, on the frames it shows (frames left out leave their sound out):
+    the songs (`music`), the sound effects (`effects`) and among them the low-hearts beep (`low_health_beep`), each
+    on or off, at `volume`."""
+    music: bool = True
+    effects: bool = True
+    low_health_beep: bool = True
+    volume: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -199,9 +212,9 @@ class RoomNames:
 
 
 @dataclass(frozen=True)
-class Music:
-    """A song of the game (SONGS) under the whole scene, at `volume`; looping, or once through (until it ends or
-    starts over)."""
+class BackgroundSong:
+    """One of the game's songs (SONGS) under the whole scene, apart from any replay, at `volume`; looping, or once
+    through (until it ends or starts over)."""
     song: str
     volume: float = 1.0
     loop: bool = True
@@ -266,7 +279,7 @@ class Spec:
     shots: list[Shot]
     cues: list[Cue]
     definition: str
-    music: Music | None = None
+    background_song: BackgroundSong | None = None
 
 
 # --- reading -------------------------------------------------------------------------------------------------------
@@ -443,7 +456,8 @@ CANVAS_ITEM_KEYS = ("canvas", *ITEM_KEYS, "animation-speed")
 MONSTER_ITEM_KEYS = ("monster", "level", "room", *ITEM_KEYS, "animation-speed")
 EXPLODE_ONLY_KEYS = ("caves", "curtains", "blank-screens", "map", "hold-short-rooms")
 REPLAY_ITEM_KEYS = ("replay", "mode", "menus", "scrolls", *EXPLODE_ONLY_KEYS, "controller", "splits", "room-names",
-                    "highlights", "start", "skip-title-screen", *ITEM_KEYS)
+                    "highlights", "start", "skip-title-screen", "sound", *ITEM_KEYS)
+GAME_SOUND_KEYS = ("music", "effects", "low-health-beep", "volume")
 CONTROLLER_KEYS = ("x", "y", "width", "detail")
 SPLITS_KEYS = ("x", "y", "width", "height", "detail", "font", "title", "subtitle", "splits")
 SPLIT_KEYS = ("name", "level", "wr", "boss")
@@ -504,12 +518,21 @@ def _item(where: str, item) -> Item:
         if key in item and mode != "as-played":
             raise SceneError(f"{where}.{key}: only a replay drawn as-played (the whole screen, frame for frame) "
                              "takes it")
-        # They read the replay frame by frame: a picture that leaves frames out would run behind them.
-        for skip in ("menus", "scrolls"):
-            if key in item and item.get(skip, True) is False:
-                raise SceneError(f"{where}.{key}: shown frame for frame with the replay, so not with {skip}: false")
     splits = _splits(f"{where}.splits", item["splits"]) if "splits" in item else None
     names = _room_names(f"{where}.room-names", item["room-names"]) if "room-names" in item else None
+    sound = None
+    if "sound" in item:
+        sw = f"{where}.sound"
+        if mode == "explode":
+            raise SceneError(f"{sw}: an exploded replay plays many moments at once; it has no one sound")
+        _keys(sw, item["sound"], GAME_SOUND_KEYS)
+        raw = item["sound"]
+        sound = GameSound(music=_bool(f"{sw}.music", raw.get("music", True)),
+                          effects=_bool(f"{sw}.effects", raw.get("effects", True)),
+                          low_health_beep=_bool(f"{sw}.low-health-beep", raw.get("low-health-beep", True)),
+                          volume=_number(f"{sw}.volume", raw.get("volume", 1), unit=True))
+        if sound.low_health_beep and not sound.effects:
+            raise SceneError(f"{sw}.low-health-beep: the beep is one of the effects; it needs effects: true")
     highlights = None
     if "highlights" in item:
         hw = f"{where}.highlights"
@@ -547,7 +570,7 @@ def _item(where: str, item) -> Item:
                 curtains=_bool(f"{where}.curtains", item.get("curtains", True)),
                 blank_screens=_bool(f"{where}.blank-screens", item.get("blank-screens", False)),
                 map=world_map, hold=hold, start=start, controller=pad, splits=splits, room_names=names,
-                highlights=highlights, **placed)
+                highlights=highlights, sound=sound, **placed)
 
 
 def _time(where: str, value) -> float:
@@ -616,19 +639,19 @@ def _room_names(where: str, raw) -> RoomNames | None:
                      font=_font(f"{where}.font", raw.get("font", d.font)))
 
 
-def _music(raw) -> Music | None:
+def _background_song(raw) -> BackgroundSong | None:
     if raw is None:
         return None
-    _keys("music", raw, ("song", "volume", "loop"), ("song",))
+    _keys("background-song", raw, ("song", "volume", "loop"), ("song",))
     if raw["song"] not in SONGS:
-        raise SceneError(f"music.song: {raw['song']!r} is not one of {', '.join(SONGS)}")
-    return Music(raw["song"], _number("music.volume", raw.get("volume", 1), unit=True),
-                 _bool("music.loop", raw.get("loop", True)))
+        raise SceneError(f"background-song.song: {raw['song']!r} is not one of {', '.join(SONGS)}")
+    return BackgroundSong(raw["song"], _number("background-song.volume", raw.get("volume", 1), unit=True),
+                          _bool("background-song.loop", raw.get("loop", True)))
 
 
 def _definition(data, name: str, path: str, definition: str) -> Spec:
-    _keys("the scene", data, ("music", "canvases", "cameras", "shots"), ("cameras", "shots"))
-    music = _music(data.get("music"))
+    _keys("the scene", data, ("background-song", "canvases", "cameras", "shots"), ("cameras", "shots"))
+    background_song = _background_song(data.get("background-song"))
     canvases: dict[str, list[Item]] = {}
     for cname, items in (data.get("canvases") or {}).items():
         where = f"canvases.{cname}"
@@ -719,7 +742,7 @@ def _definition(data, name: str, path: str, definition: str) -> Spec:
         for condition in until:
             _check_condition(f"{where}.until", condition, shown, known_canvases)
         shots.append(Shot(str(sname), tuple(placements), frames, until))
-    return Spec(name, path, canvases, cameras, shots, [], definition, music)
+    return Spec(name, path, canvases, cameras, shots, [], definition, background_song)
 
 
 def _attachments(item: Item) -> list[tuple[str, object]]:
@@ -990,6 +1013,44 @@ class Scene:
 REPLAY_SIZES = {"overlay": None, "explode": None, "as-played": (256, 240)}
 
 
+def open_replay(spec_path: str, item: Item):
+    """A replay item's render (an explosion's canvas), and the replay frame its frame 0 is (an explosion's: 0)."""
+    import trivideo  # noqa: PLC0415  (the pure part above reads files without the module's ROM)
+
+    start = item.start
+    if start == GAME_START:
+        start = trivideo.game_started(REPO / item.replay)
+    if item.mode == "explode":
+        start = 0 if start == FIRST_DRAWN else start
+        return trivideo.explode(REPO / item.replay, scrolls=item.scrolls, caves=item.caves,
+                                curtains=item.curtains, blank_screens=item.blank_screens, start=start,
+                                map=item.map, hold=item.hold)[0], start
+    skips = dict(skip_menus=not item.menus, skip_scrolls=not item.scrolls)
+    opened = trivideo.replay(REPO / item.replay, item.mode, start=0 if start == FIRST_DRAWN else start,
+                             highlights=item.highlights is not None, **skips)
+    if start != FIRST_DRAWN:
+        return opened, start
+    first = opened.first_drawn(0)
+    if first is None:
+        raise SceneError(f"{spec_path}: replay {item.replay} never draws anything as {item.mode}")
+    start = opened.replay_frame(first)
+    return opened.reopen(item.mode, start=start, **skips), start
+
+
+def game_sound(spec_path: str, item: Item):
+    """A replay item's own sound (`item.sound`'s parts of it, at its volume) on the frames it shows, from the scene's
+    frame 0: 48 kHz mono float samples (full scale 1), 800 a frame. Made once (one pass over the replay) and kept."""
+    import numpy as np  # noqa: PLC0415
+
+    import trivideo  # noqa: PLC0415
+
+    sound = item.sound
+    opened, _ = open_replay(spec_path, item)
+    pcm = trivideo.replay_sound(opened, music=sound.music, effects=sound.effects,
+                                heart_beep=sound.low_health_beep)
+    return np.frombuffer(pcm, dtype="<i2").astype(np.float32) * (sound.volume / 32767)
+
+
 def build(spec: Spec, scale: float = 1.0) -> Scene:
     """The scene's frames resolved at once (which camera sees what, where, at `scale` of 1920 x 1080), and every
     canvas a shot shows made, with its stage, in a thread of its own (a replay item's canvas plays the replay to its
@@ -1002,28 +1063,6 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
     made: dict[str, trivideo.Canvas] = {}
     locks: dict[str, threading.Lock] = {}
     guard = threading.Lock()
-
-    def replay(item: Item):
-        """The replay item's render, and the replay frame its frame 0 is (an explosion's: 0)."""
-        start = item.start
-        if start == GAME_START:
-            start = trivideo.game_started(REPO / item.replay)
-        if item.mode == "explode":
-            start = 0 if start == FIRST_DRAWN else start
-            return trivideo.explode(REPO / item.replay, scrolls=item.scrolls, caves=item.caves,
-                                    curtains=item.curtains, blank_screens=item.blank_screens, start=start,
-                                    map=item.map, hold=item.hold)[0], start
-        skips = dict(skip_menus=not item.menus, skip_scrolls=not item.scrolls)
-        opened = trivideo.replay(REPO / item.replay, item.mode, start=0 if start == FIRST_DRAWN else start,
-                                 highlights=item.highlights is not None, **skips)
-        if start != FIRST_DRAWN:
-            return opened, start
-        first = opened.first_drawn(0)
-        if first is None:
-            raise SceneError(f"{spec.path}: replay {item.replay} never draws anything as {item.mode}")
-        start = opened.replay_frame(first)
-        return opened.reopen(item.mode, start=start, **skips), start
-
 
     def canvas(name: str) -> trivideo.Canvas:
         """A canvas made once, whichever thread asks first (the others wait for it)."""
@@ -1046,7 +1085,7 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
             elif item.monster is not None:
                 content, base = monster(item), f"monster-{item.monster}"
             else:
-                content, start = replay(item)
+                content = open_replay(spec.path, item)[0]
                 base = f"replay-{Path(item.replay).stem}"
             seen[base] = seen.get(base, 0) + 1
             item_name = base if seen[base] == 1 else f"{base}-{seen[base]}"
@@ -1061,21 +1100,21 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
                 if item.dim or item.transparency:
                     built.set(lit, dim=item.dim, transparency=item.transparency)
             if item.controller is not None:
-                # The pad the replay is played with, from the same replay frame (an as-played replay leaves none out).
+                # The pad the replay is played with, on the frames the replay shows (its menuing left out with it).
                 c = item.controller
-                pad = trivideo.controller(REPO / item.replay, c.width, start, c.detail)
+                pad = trivideo.controller(content, c.width, c.detail)
                 built.add(f"{item_name}-controller", pad, *attached_place(item, c), item.z, item.scale)
             if item.splits is not None:
                 s = item.splits
                 regular, bold = font_files(s.font)
                 rows = [(r.name, r.level, r.wr, r.boss) for r in s.splits]
-                panel = trivideo.splits_panel(REPO / item.replay, rows, s.width, s.height, start, s.detail, regular,
-                                              bold, s.title, s.subtitle)
+                panel = trivideo.splits_panel(content, rows, s.width, s.height, s.detail, regular, bold, s.title,
+                                              s.subtitle)
                 built.add(f"{item_name}-splits", panel, *attached_place(item, s), item.z, item.scale)
             if item.room_names is not None:
                 n = item.room_names
-                plate = trivideo.room_names(REPO / item.replay, canonical_room_names(), n.width, n.height, start,
-                                            n.detail, font_files(n.font)[0])
+                plate = trivideo.room_names(content, canonical_room_names(), n.width, n.height, n.detail,
+                                            font_files(n.font)[0])
                 built.add(f"{item_name}-room-names", plate, *attached_place(item, n), item.z + 1, item.scale)
         return built
 

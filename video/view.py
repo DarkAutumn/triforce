@@ -8,7 +8,7 @@ played at 60 frames a second.
 
     cd video && uv run view.py introduction
     uv run view.py introduction --scale 0.5 --loop
-    uv run view.py path/to/draft.scene --no-voice --no-music
+    uv run view.py path/to/draft.scene --no-voice --no-background-song --no-game-sound
     uv run view.py introduction --screenshot /tmp/intro.png --at 8.1
     uv run view.py full-run --start 36000 --max-frames 7200     # minutes 10 to 12 of the scene
 
@@ -35,6 +35,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'py'))
 os.environ['PYGAME_HIDE_SUPPORT_PROMPT'] = '1'
 
+import numpy as np  # noqa: E402
 from PySide6.QtCore import QFileSystemWatcher, QRectF, QSignalBlocker, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QImage, QKeySequence, QPainter, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
@@ -85,26 +86,35 @@ def clock(frame: int) -> str:
 
 @dataclass
 class Sound:
-    """A scene's sound made ready (each cue's snippet, the music captured), before it is mixed for a length."""
+    """A scene's sound made ready (each cue's snippet, the background song captured, each replay's own sound), before
+    it is mixed for a length."""
     cues: list
     paths: list
-    playing: scenes.Music | None
+    song: scenes.BackgroundSong | None
+    games: list = field(default_factory=list)  # each replay's own sound from the scene's frame 0 (float samples)
     warnings: list[str] = field(default_factory=list)
     voice_note: str = ''
     cue_report: list[str] = field(default_factory=list)
 
     def mix(self, picture_frames: int) -> tuple[bytes | None, int, list[str]]:
         """(PCM or None, the scene's length in frames, the mix's warnings)."""
-        if not self.cues and self.playing is None:
+        if not self.cues and self.song is None and not self.games:
             return None, picture_frames, []
-        playing = self.playing
-        return voice.mix(self.cues, self.paths, picture_frames,
-                         (lambda n: music.render(playing, n)) if playing is not None else None)
+        song, games = self.song, self.games
+
+        def under(n: int):
+            out = music.render(song, n) if song is not None else np.zeros(n, dtype=np.float32)
+            for game in games:
+                out[:min(n, len(game))] += game[:n]
+            return out
+
+        return voice.mix(self.cues, self.paths, picture_frames, under)
 
 
-def prepare_sound(spec: scenes.Spec, with_voice: bool, with_music: bool, progress) -> Sound:
-    """The scene's narration (each cue's recording or the stand-in voice) and its music, made or read from disk."""
-    made = Sound([], [], spec.music if with_music else None)
+def prepare_sound(spec: scenes.Spec, with_voice: bool, with_song: bool, with_game: bool, progress) -> Sound:
+    """The scene's narration (each cue's recording or the stand-in voice), its background song and its replays' own
+    sound, made or read from disk."""
+    made = Sound([], [], spec.background_song if with_song else None)
     cues = spec.cues if with_voice else []
     if cues:
         directory = voice.voice_dir(spec.name)
@@ -121,18 +131,27 @@ def prepare_sound(spec: scenes.Spec, with_voice: bool, with_music: bool, progres
         except voice.VoiceError as error:
             made.voice_note = f'no voice: {str(error).splitlines()[0]}'
             made.warnings.append(str(error))
-    if made.playing is not None:
-        song = made.playing.song
+    if made.song is not None:
+        song = made.song.song
         progress(f'capturing the {song} song' if not music.capture_path(song).is_file() else '')
         music.capture(song)
-        made.cue_report.append(f'music: {song}, volume {made.playing.volume}, '
-                               f'{"looping" if made.playing.loop else "once"}')
+        made.cue_report.append(f'background song: {song}, volume {made.song.volume}, '
+                               f'{"looping" if made.song.loop else "once"}')
+    for items in spec.canvases.values() if with_game else []:
+        for item in (i for i in items if i.sound is not None):
+            progress(f'the sound of {Path(item.replay).stem}')
+            made.games.append(scenes.game_sound(spec.path, item))
+            s = item.sound
+            parts = [name for name, on in (('music', s.music), ('effects', s.effects),
+                                           ('low-health beep', s.low_health_beep)) if on]
+            made.cue_report.append(f'game sound of {Path(item.replay).stem}: {", ".join(parts) or "nothing"}, '
+                                   f'volume {s.volume}')
     progress('')
     return made
 
 
-def build(path: Path, scale: float, with_voice: bool, with_music: bool, previous: Built | None, progress,
-          cancelled, first: int = 0, end: int | None = None) -> Built | None:
+def build(path: Path, scale: float, with_voice: bool, with_song: bool, with_game: bool, previous: Built | None,
+          progress, cancelled, first: int = 0, end: int | None = None) -> Built | None:
     """The scene at `path` built: its frames from `first` up to `end`, not included (to its end without one;
     those of `previous` when the picture and the range are the same) and, at the same time in a thread of its own, its
     sound. None when cancelled."""
@@ -150,7 +169,7 @@ def build(path: Path, scale: float, with_voice: bool, with_music: bool, previous
 
     def make_sound():
         try:
-            made['sound'] = prepare_sound(spec, with_voice, with_music, note('sound'))
+            made['sound'] = prepare_sound(spec, with_voice, with_song, with_game, note('sound'))
         except BaseException as error:  # noqa: BLE001  (raised where the build waits for it)
             made['error'] = error
 
@@ -256,10 +275,11 @@ class ScreenView(QWidget):
 
 
 class Player(QMainWindow):
-    def __init__(self, path: Path, scale: float, with_voice: bool, with_music: bool, loop: bool, first: int = 0,
-                 end: int | None = None):
+    def __init__(self, path: Path, scale: float, with_voice: bool, with_song: bool, with_game: bool, loop: bool,
+                 first: int = 0, end: int | None = None):
         super().__init__()
-        self.path, self.scale, self.with_voice, self.with_music = path, scale, with_voice, with_music
+        self.path, self.scale, self.with_voice = path, scale, with_voice
+        self.with_song, self.with_game = with_song, with_game
         self.first, self.end = first, end
         self.built: Built | None = None
         self.frame = first
@@ -367,8 +387,8 @@ class Player(QMainWindow):
                     self.progress_text = text
 
             try:
-                result = build(self.path, self.scale, self.with_voice, self.with_music, previous, progress,
-                               lambda: generation != self.generation, self.first, self.end)
+                result = build(self.path, self.scale, self.with_voice, self.with_song, self.with_game, previous,
+                               progress, lambda: generation != self.generation, self.first, self.end)
             except BaseException as error:  # noqa: BLE001  (handed to the window, which says what failed)
                 result = error
             if generation == self.generation:
@@ -509,11 +529,11 @@ class Player(QMainWindow):
             self.show_frame()
 
 
-def screenshot(path: Path, scale: float, with_voice: bool, with_music: bool, out: Path, at: float) -> int:
+def screenshot(path: Path, scale: float, with_voice: bool, with_song: bool, out: Path, at: float) -> int:
     spec = scenes.parse(path.read_text(encoding='utf-8'), path.stem, str(path))
     scene = scenes.build(spec, scale)
     frame = max(0, min(len(scene.frames) - 1, round(at * FPS)))
-    made = prepare_sound(spec, with_voice, with_music, lambda _text: None)
+    made = prepare_sound(spec, with_voice, with_song, False, lambda _text: None)
     pcm, length, mixed = made.mix(len(scene.frames))
     report(Built('', spec, scene, [], pcm, length, made.warnings + mixed, made.voice_note, made.cue_report))
     picture = scenes.render(scene, frame, 1)[0]
@@ -532,7 +552,10 @@ def main() -> int:
     parser.add_argument('--scale', type=float, default=1.0, help='the frames at this share of 1920 x 1080 (0-1]')
     parser.add_argument('--loop', action='store_true', help='play again from the start at the end')
     parser.add_argument('--no-voice', action='store_true', help='no narration (nothing spoken, nothing deleted)')
-    parser.add_argument('--no-music', action='store_true', help="no music (the scene's music: line left out)")
+    parser.add_argument('--no-background-song', action='store_true',
+                        help="no background song (the scene's background-song: line left out)")
+    parser.add_argument('--no-game-sound', action='store_true',
+                        help="no replay's own sound (its sound: lines left out; a screenshot never makes it)")
     parser.add_argument('--screenshot', type=Path, metavar='PATH', help='save one frame as a PNG and exit')
     parser.add_argument('--at', type=float, default=0.0, metavar='SECONDS', help='the frame --screenshot saves')
     parser.add_argument('--start', type=int, default=0, metavar='N',
@@ -556,11 +579,13 @@ def main() -> int:
     app = QApplication(sys.argv[:1])
     if args.screenshot:
         try:
-            return screenshot(path, args.scale, not args.no_voice, not args.no_music, args.screenshot, args.at)
+            return screenshot(path, args.scale, not args.no_voice, not args.no_background_song, args.screenshot,
+                              args.at)
         except scenes.SceneError as error:
             print(error, file=sys.stderr)
             return 2
-    player = Player(path, args.scale, not args.no_voice, not args.no_music, args.loop, args.start, end)
+    player = Player(path, args.scale, not args.no_voice, not args.no_background_song, not args.no_game_sound,
+                    args.loop, args.start, end)
     player.show()
     return app.exec()
 

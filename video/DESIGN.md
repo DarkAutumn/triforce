@@ -265,9 +265,18 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   scaled by whole numbers, a colon and a plus made from its full stop and dash, a slash drawn in their stroke; no
   `%` or `·`; the owner's choice for the full run), a family fontconfig knows (`FiraCode Nerd Font`, `Noto Sans`,
   regular and bold) or a font file (`video_render::text`, `fontdue`).
-  The three follow the replay frame for frame, so an item with `menus: false` or `scrolls: false` (a picture that
-  leaves frames out) refuses them; their `x` and `y` may measure canvases like an item's (a canvas's own `top` and
-  `left` are 0 and measure nothing).
+  The three keep to the frames the replay shows (its timeline: `ReplayRender::frame_map`, from the replay's index when
+  `menus: false` or `scrolls: false` leaves frames out; the splits' timer is the run's, so it counts the frames left
+  out and jumps over them); their `x` and `y` may measure canvases like an item's (a canvas's own `top` and `left`
+  are 0 and measure nothing).
+  `sound: {music: false, effects: true, low-health-beep: false, volume: 1}` (as-played or overlay; each part on unless
+  named off; without the key the replay is silent): the game's own sound as it was played, on the frames the replay
+  shows (the owner, Nov 29: "sound-effects only, no music, no low health sound" for the full run),
+  `video_render::sound`: one pass over the replay with the game's sound drivers run beside the machine
+  (`zcore::tracks::Mix`: the songs, the effects, the beep), each kept frame's samples kept (800 a frame: the game's
+  60.0988 frames a second played at 60, 0.16% slow), a frame left out leaving its sound out; kept under
+  `video/assets/sound/<replay SHA-1>/` by a hash of the code, the ROM, the frames and the mix. `--no-game-sound`
+  leaves it out (a screenshot never makes it).
   `highlights: true` (or `{detail: 6}`, at most 12): what the run was after, lit over the game in rainbow-gold (the
   owner, Nov 29: the objective and its targets as one, "so it's obvious watching the replay"; gold the main colour, a
   wave of colours travelling through it; "I don't want a gold box"), `video_render::highlight`: each frame's TARGETS
@@ -306,14 +315,15 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   their first object. Only monsters a first-quest room's start places and draws are named (a test draws every
   name): not the Zora or an Armos (no object at a room's start), the Lanmolas or the Moldorm (their segments drawn
   only once out), the gel or the red Keese.
-- **Music**: `music: {song: overworld, volume: 0.4, loop: true}` under the whole scene: one of the game's songs
-  (`overworld`, `dungeon`, `level-9`, `title`, `ending`, `ganon`, `zelda`, `end-of-level`, `item`), captured once
-  by the game's own sound driver alone (`zcore::tracks::capture`: the driver from zeroed RAM on its own 6502, no
-  machine, no replay; it writes, frame for frame, what the machine's music driver writes once the game requests the
-  song: a test) and kept as `video/assets/music/<song>-<key>.wav` with its loop point: a looping song is captured
-  until its loop has gone round twice and the second time round is the loop (the title's first time round starts
-  differently; played on, the driver writes the loop again frame for frame: a test). Looping goes round it; once
-  plays it through. `--no-music` leaves it out.
+- **Background song** (`music:` until the owner, Nov 29: "needs to be changed to something more descriptive"):
+  `background-song: {song: overworld, volume: 0.4, loop: true}` under the whole scene, apart from any replay's own
+  sound: one of the game's songs (`overworld`, `dungeon`, `level-9`, `title`, `ending`, `ganon`, `zelda`,
+  `end-of-level`, `item`), captured once by the game's own sound driver alone (`zcore::tracks::capture`: the driver
+  from zeroed RAM on its own 6502, no machine, no replay; it writes, frame for frame, what the machine's music driver
+  writes once the game requests the song: a test) and kept as `video/assets/music/<song>-<key>.wav` with its loop
+  point: a looping song is captured until its loop has gone round twice and the second time round is the loop (the
+  title's first time round starts differently; played on, the driver writes the loop again frame for frame: a test).
+  Looping goes round it; once plays it through. `--no-background-song` leaves it out.
 - **Camera**: a definition: a canvas, **its own size** in screen pixels, how it frames the canvas (`fit: height |
   width | all` or `zoom`), where it `start`s (`left`, `top-right`, `center`, `[x, y]`, or where its edges go:
   `{left|right: x, top|bottom: y}`, each a number or a sum measuring canvases) and its `moves` (`pan: <anchor>` by
@@ -392,9 +402,9 @@ layers:
   played fast.
 - **Sidecars**: every render writes a JSON index beside its frames: render frame -> (replay, replay frame, room, route
   step, events). The spec's anchors and the timeline's callouts read it.
-- **Game audio as stems**: music and effects apart through `zcore::tracks` (as `create-video.py --split-audio`).
-  Effects are cut with their frames (short crossfades at the cuts); music is rendered continuous for the segment so a
-  cut doesn't jump the song.
+- **Game audio as stems**: music and effects as two tracks through `zcore::tracks` (as `create-video.py
+  --split-audio`; a replay's `sound:` mixes them into one today). Effects cut with their frames (short crossfades at
+  the cuts; today a cut is hard); music rendered continuous for the segment so a cut doesn't jump the song.
 - **Frame rate**: the NES runs 60.0988 frames a second, the screen 60. One NES frame per screen frame (0.16% slow)
   and the game audio resampled to the same clock, so picture and sound stay together over long segments.
 
@@ -619,3 +629,7 @@ Building and testing (directly, not through the job queue, until the owner says 
   frames, 81.7% for the frame's own), now a test. `zelda::graphics::sprites::obj_view` (an object's view from RAM,
   out of the sprite test) and `zelda::graphics::layout::door_face` (a door face's tiles) moved into the zelda crate
   for it. About 5-9 ms a frame over the 5 of the replay alone (1152 x 1080, busy machine).
+- **Nov 29, the full run without its menuing, with its effects** (the owner: "Skip menuing in this full-run, also set
+  the sounds to be sound-effects only, no music, No low health sound"; `music:` renamed `background-song:`): a
+  replay's `sound:` and its pad, splits and room names on its timeline, "What an as-played replay carries" above.
+  The full run's menuing is 8,886 frames (2:28): it plays in 123,884 frames from the Start press to Zelda.

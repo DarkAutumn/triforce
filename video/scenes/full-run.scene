@@ -5,10 +5,18 @@
 canvases:
   screen:
     # From just after Start begins the game (replay frame 4073): the title and the file select, where the run idles
-    # before it picks its file, left out.
+    # before it picks its file, left out; the menuing (the item submenu opening, open, closing) left out too, the
+    # pad, the splits and the room names keeping to the frames shown (the splits' timer is the run's: it counts the
+    # menuing).
     - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
       mode: as-played
       skip-title-screen: true
+      menus: false
+      # The game's own sound on the frames shown: its sound effects, not its songs nor the low-hearts beep.
+      sound:
+        music: false
+        effects: true
+        low-health-beep: false
       # The pad the run is played with, its buttons lit frame for frame: x, y from the game's top-left in the
       # game's pixels (the game is 256 x 240), width in them too; drawn 6 times finer, sharp at the camera's 4.5.
       controller:
@@ -56,9 +64,9 @@ cameras:
 shots:
   run:
     show: cam
-    # To Zelda touched, the replay's last frame (136,842): 132,770 frames from the game's start at frame 4073 (the
-    # video counts 60 a second, the NES 60.0988).
-    for: 132770f
+    # To Zelda touched, the replay's last frame (136,842): 123,884 frames from the game's start at frame 4073, the
+    # menuing's 8,886 left out (the video counts 60 a second, the NES 60.0988).
+    for: 123884f
 ---
 @0:00
 The whole run.

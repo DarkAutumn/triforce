@@ -38,6 +38,7 @@ __all__ = [
     "render",
     "replay",
     "replay_enemies",
+    "replay_sound",
     "room_names",
     "splits_panel",
 ]
@@ -143,27 +144,34 @@ def explode_progress() -> tuple[int, int]:
     return _video.explode_progress()
 
 
-def controller(path: str | Path, width: int, start: int = 0, detail: int = 1) -> "Canvas":
-    """The controller of the replay at `path`: a canvas of an NES pad `width` pixels wide (CONTROLLER_ASPECT of it
-    high), drawn `detail` times finer than that (sharp beside a game scaled up), its frame t lighting the buttons
-    held on replay frame `start + t`."""
-    return Canvas(_video.controller(Path(path), width, start, detail))
+def controller(replay: Replay, width: int, detail: int = 1) -> "Canvas":
+    """The controller of `replay`: a canvas of an NES pad `width` pixels wide (CONTROLLER_ASPECT of it high), drawn
+    `detail` times finer than that (sharp beside a game scaled up), its frame t lighting the buttons held on the
+    replay frame `replay`'s frame t shows (frames it leaves out are left out here too)."""
+    return Canvas(_video.controller(replay._inner, width, detail))
 
 
-def splits_panel(path: str | Path, splits: list[tuple], width: int, height: int, start: int = 0, detail: int = 1,
-                 font: str = "game", bold: str | None = None, title: str = "", subtitle: str = "") -> "Canvas":
-    """A speedrun's splits beside the replay at `path`: a canvas of a panel `width` x `height` pixels drawn `detail`
-    times finer, its frame t the panel at replay frame `start + t`. `splits`: (name, level or None for Zelda, the
-    world record's time there in seconds, a boss's name or None); fonts a file's path or `game` (the game's own
-    tiles)."""
-    return Canvas(_video.splits_panel(Path(path), splits, width, height, start, detail, font, bold, title, subtitle))
+def replay_sound(replay: Replay, music: bool = True, effects: bool = True, heart_beep: bool = True) -> bytes:
+    """The game's sound on `replay`'s frames (frames it leaves out leave their sound out): 16-bit little-endian mono
+    samples at 48 kHz, 800 a frame; the songs (`music`), the sound effects (`effects`) and among them the low-hearts
+    beep (`heart_beep`) each on or off. Made once (one pass over the replay) and kept under assets_dir()/sound/."""
+    return _video.replay_sound(replay._inner, music, effects, heart_beep)
 
 
-def room_names(path: str | Path, names: dict[tuple[int, int], str], width: int, height: int, start: int = 0,
-               detail: int = 1, font: str = "game") -> "Canvas":
-    """The names (by level and room) of the rooms the replay at `path` comes into, each on a plate `width` x `height`
-    pixels drawn `detail` times finer that fades in, holds and fades out; frame t is replay frame `start + t`."""
-    return Canvas(_video.room_names(Path(path), names, width, height, start, detail, font))
+def splits_panel(replay: Replay, splits: list[tuple], width: int, height: int, detail: int = 1, font: str = "game",
+                 bold: str | None = None, title: str = "", subtitle: str = "") -> "Canvas":
+    """A speedrun's splits beside `replay`: a canvas of a panel `width` x `height` pixels drawn `detail` times finer,
+    its frame t the panel at the replay frame `replay`'s frame t shows (the run's time: frames left out are counted).
+    `splits`: (name, level or None for Zelda, the world record's time there in seconds, a boss's name or None); fonts
+    a file's path or `game` (the game's own tiles)."""
+    return Canvas(_video.splits_panel(replay._inner, splits, width, height, detail, font, bold, title, subtitle))
+
+
+def room_names(replay: Replay, names: dict[tuple[int, int], str], width: int, height: int, detail: int = 1,
+               font: str = "game") -> "Canvas":
+    """The names (by level and room) of the rooms `replay` comes into, each on a plate `width` x `height` pixels drawn
+    `detail` times finer that fades in, holds and fades out; frame t is the replay frame `replay`'s frame t shows."""
+    return Canvas(_video.room_names(replay._inner, names, width, height, detail, font))
 
 
 def monster(name: str, level: int | None = None, room: int | None = None) -> "Canvas":
