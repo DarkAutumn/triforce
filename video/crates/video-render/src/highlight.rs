@@ -576,9 +576,17 @@ fn opacities(m: &Mark, detail: usize) -> (usize, usize, Vec<[u8; 2]>) {
     (gw, gh, cells)
 }
 
+/// How deep the brick row past a doorway is; how far in from the screen's edge an exit's arrow reaches (its stem to
+/// the door frame's top line, short of the doorway's opening: the owner, Nov 29, "bring it up 5 pixels" from the
+/// opening's black line 16 in); in a cellar, to the top of the ladder. In game pixels.
+const BRICKS: f32 = 8.0;
+const TO_DOORWAY: i32 = 11;
+const TO_LADDER: usize = 16;
+
 /// Whether the point (`x`, `y`), game pixels from the top-left of a `w` x `h` box, is in the arrow that box holds
-/// pointing to side `dir` (direction index 0 E, 1 W, 2 S, 3 N): a head from 45% of the way out to the far edge, as
-/// wide as the box allows up to 14, on a shaft 40% as wide from the near edge.
+/// pointing to side `dir` (direction index 0 E, 1 W, 2 S, 3 N): its head in the outer [`BRICKS`] of the box (from 45%
+/// of the way across them to half a pixel short of the far edge), as wide as the box allows up to 14; its shaft, 40%
+/// as wide, from the near edge (the door frame's line) to the head.
 fn in_arrow(dir: usize, w: f32, h: f32, x: f32, y: f32) -> bool {
     // `u` along the arrow (0 at the near edge, `depth` at the far one), `v` across it from its middle.
     let (u, v, depth, width) = match dir {
@@ -587,28 +595,30 @@ fn in_arrow(dir: usize, w: f32, h: f32, x: f32, y: f32) -> bool {
         2 => (y, x - w / 2.0, h, w),
         _ => (h - y, x - w / 2.0, h, w),
     };
-    let (start, tip) = (0.5, depth - 0.5);
-    let base = depth * 0.45;
+    let tip = depth - 0.5;
+    let base = depth - BRICKS * 0.55;
     let head = (width / 2.0 - 1.0).min(7.0);
     let shaft = head * 0.4;
-    let along = (start..=base).contains(&u) && v.abs() <= shaft;
+    let along = (0.0..=base).contains(&u) && v.abs() <= shaft;
     along || (base..=tip).contains(&u) && v.abs() <= head * (tip - u) / (tip - base)
 }
 
-/// Where an exit's arrow goes (`before`: the RAM the frame started from): on the brick row past the doorway of side
-/// `dir` (the tile row outside the door's face, `door_face`: N at tile column 14, row 1; the same place on the
-/// overworld and a cave's S opening), 32 pixels along the side and 8 across; in a cellar, 16 wide over the top of the
-/// ladder that leads to `next`.
+/// Where an exit's arrow goes (`before`: the RAM the frame started from): at the middle of side `dir`, from the
+/// screen's edge in [`TO_DOORWAY`], its head on the brick row Link walks through past the doorway (the tile row
+/// outside the door's face, `door_face`: N at tile column 14, row 1); the same place on the overworld and a cave's S
+/// opening; 32 pixels along the side. In a cellar 16 wide, from the top down to the top of the ladder that leads to
+/// `next`.
 fn exit_mark(prg: &[u8], before: &[u8; 0x800], dir: usize, next: Option<u8>) -> Option<Mark> {
+    const D: i32 = TO_DOORWAY;
     let (x, y, w, h) = if before[GAME_MODE] == CELLAR_MODE {
         let ladder = zelda::graphics::levels::cellar_ladder_x(prg, before[CUR_LEVEL], before[ROOM_ID], next)?;
-        (i32::from(ladder), PLAY_TOP, 16, 8)
+        (i32::from(ladder), PLAY_TOP, 16, TO_LADDER)
     } else {
         match dir {
-            0 => (248, PLAY_TOP + 72, 8, 32),
-            1 => (0, PLAY_TOP + 72, 8, 32),
-            2 => (112, PLAY_TOP + 168, 32, 8),
-            _ => (112, PLAY_TOP, 32, 8),
+            0 => (SCREEN_W as i32 - D, PLAY_TOP + 72, D as usize, 32),
+            1 => (0, PLAY_TOP + 72, D as usize, 32),
+            2 => (112, SCREEN_H as i32 - D, 32, D as usize),
+            _ => (112, PLAY_TOP, 32, D as usize),
         }
     };
     Some(Mark { style: Style::Arrow(dir), x, y, w, h, mask: vec![true; w * h] })
@@ -742,15 +752,17 @@ mod tests {
 
     #[test]
     fn an_arrow_points_out_of_its_side() {
-        // A 32 x 8 strip pointing N: the tip at the top's middle, the shaft at the bottom's, the corners empty.
-        assert!(in_arrow(3, 32.0, 8.0, 16.0, 1.0) && in_arrow(3, 32.0, 8.0, 16.0, 7.0));
-        assert!(in_arrow(3, 32.0, 8.0, 10.0, 4.0), "the head is wide");
-        assert!(!in_arrow(3, 32.0, 8.0, 10.0, 7.0), "the shaft is narrow");
-        assert!(![(1.0, 1.0), (31.0, 1.0), (1.0, 7.0), (31.0, 7.0)].iter().any(|&(x, y)| in_arrow(3, 32.0, 8.0, x, y)));
-        // The same strip pointing S is the N one upside down; an 8 x 32 one pointing E the N one turned.
-        for (x, y) in [(16.0, 1.0), (16.0, 7.0), (10.0, 4.0), (10.0, 7.0), (3.0, 2.0)] {
-            assert_eq!(in_arrow(2, 32.0, 8.0, x, 8.0 - y), in_arrow(3, 32.0, 8.0, x, y));
-            assert_eq!(in_arrow(0, 8.0, 32.0, 8.0 - y, x), in_arrow(3, 32.0, 8.0, x, y));
+        // A 32 x 16 box pointing N: the tip at the top's middle, the head in the top 8 (the bricks), the shaft down to
+        // the bottom (the doorway's line), the corners empty.
+        let n = |x: f32, y: f32| in_arrow(3, 32.0, 16.0, x, y);
+        assert!(n(16.0, 1.0) && n(16.0, 15.9), "the tip, and the shaft's end on the line");
+        assert!(n(12.0, 3.0), "the head is wide");
+        assert!(!n(16.0, 0.2) && !n(12.0, 9.0), "nothing past the tip; the shaft is narrow");
+        assert!(![(1.0, 1.0), (31.0, 1.0), (1.0, 15.0), (31.0, 15.0)].iter().any(|&(x, y)| n(x, y)));
+        // The same box pointing S is the N one upside down; a 16 x 32 one pointing E the N one turned.
+        for (x, y) in [(16.0, 1.0), (16.0, 15.0), (12.0, 3.0), (12.0, 9.0), (3.0, 2.0)] {
+            assert_eq!(in_arrow(2, 32.0, 16.0, x, 16.0 - y), n(x, y));
+            assert_eq!(in_arrow(0, 16.0, 32.0, 16.0 - y, x), n(x, y));
         }
     }
 
@@ -872,7 +884,8 @@ mod on_the_run {
         assert!(marks(12940).iter().any(|m| m.style == Style::Edge && m.x >= 224));
         // ox77, out of the cave, exit W: the arrow at the W edge's middle.
         let west = marks(4950);
-        assert!(west.iter().any(|m| m.style == Style::Arrow(1) && (m.x, m.y, m.w, m.h) == (0, 136, 8, 32)), "{west:?}");
+        let box_of = |m: &Mark| (m.x, m.y, m.w, m.h);
+        assert!(west.iter().any(|m| m.style == Style::Arrow(1) && box_of(m) == (0, 136, 11, 32)), "{west:?}");
         // 3x0f's item cellar, exit N to 3x69: over its one ladder, the left ($30).
         let ladder = marks(11300);
         assert!(ladder.iter().any(|m| m.style == Style::Arrow(3) && (m.x, m.y) == (0x30, 64)), "{ladder:?}");

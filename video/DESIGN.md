@@ -288,10 +288,12 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   square are not the thing. A cave mouth: a ring round its black; a rock wall still to bomb, its 16 x 16 opening's
   edge. A spot with nothing to light (a dock warp's, a stand's, a thing gone): a ring round a disc on it. An exit
   (the owner, Nov 29: "a gold arrow in that direction", on "the other side of the doorway [...] where the bricks
-  are"): a solid gold arrow with the dark rim, pointing out, on the tile row outside the door's face at the middle of
-  the side (`door_face`: the brick row Link walks through past the doorway; 32 x 8 game pixels, N x 112-144 y
-  64-72); the same place on the overworld; a cave's S one over the gap in its bottom wall; in a cellar 16 wide over
-  the top of the ladder that leads to the record's next room (`zelda::graphics::levels::cellar_ladder_x`: attribute
+  are"): a solid gold arrow with the dark rim, pointing out, at the middle of the side, its head on the tile row
+  outside the door's face (`door_face`: the brick row Link walks through past the doorway) and its stem reaching in to
+  the door frame's top line, short of the doorway's opening ("let the stem reach the line of the doorway", then "bring
+  it up 5 pixels": 11 game pixels in from the edge on every side), 32 x 11 game pixels; the same place on the
+  overworld; a cave's S one over the gap in its bottom wall; in a cellar 16 wide, from the top down to the top of the
+  ladder that leads to the record's next room (`zelda::graphics::levels::cellar_ladder_x`: attribute
   A's room the left ladder at X $30, B's the right at $C0; an item cellar's one ladder the left). The Wallmaster's
   lure is not lit (no thing to light). A dimmed or see-through replay's highlights are too.
 - **A monster** (the owner: "any monster, any place, any scale", built generically): `- monster: NAME` (a name of
