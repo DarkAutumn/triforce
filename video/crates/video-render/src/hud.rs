@@ -491,12 +491,8 @@ impl Hud {
         let scale = |n: f32| ((n * k).round() as u32).max(1);
         let mut image = self.base.clone();
 
-        // The drops: each listed monster on screen and its next drop.
-        let rows: Vec<EnemyDrop> = s.enemies.iter().flatten().copied().collect();
-        if rows.is_empty() {
-            self.text(&mut image, "NONE ON SCREEN", 16.0, 26.0, 80.0, MUTED);
-        }
-        for (i, d) in rows.iter().enumerate() {
+        // The drops: each listed monster on screen and its next drop (none on screen: the box empty).
+        for (i, d) in s.enemies.iter().flatten().enumerate() {
             let y = 50.0 + 56.0 * i as f32;
             match self.monster(d.kind, s.level, s.room) {
                 Some(m) => place(&mut image, &m.at(t).image, (at(22.0), at(y), at(56.0), at(52.0)), scale(3.0)),
