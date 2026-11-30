@@ -17,11 +17,15 @@
 //!   round its square); the sprites over the square are not the thing's.
 //! - A cave mouth: a ring round its black; a rock wall still to bomb, the edge of the 16 x 16 opening it will be.
 //! - A spot with nothing drawn there (a dock warp's, a stand's, a thing's that left): a ring round a disc on it.
+//! - An exit (the owner: "a gold arrow in that direction"): a gold arrow pointing out, on the brick row Link walks
+//!   through past the doorway (the tile row outside a door's face, `door_face`, at the middle of the side; the same
+//!   place on the overworld, a cave's S side its opening); in a cellar over the top of the ladder that leads to the
+//!   run's next room (`zelda::graphics::levels::cellar_ladder_x`).
 //!
-//! Exits and the Wallmaster's lure are not lit (an edge, no thing to light), nor targets the reward prices but the
-//! observation does not steer to (`reward-only`). A target holds from the decision that set it until the next
-//! record or the next room (a ROOM event), and is drawn only on frames that show play, in a room, a cave or a cellar
-//! ([`lights`]: not over the item submenu, a scroll or a curtain).
+//! The Wallmaster's lure is not lit (no thing to light), nor targets the reward prices but the observation does not
+//! steer to (`reward-only`). A target holds from the decision that set it until the next record or the next room (a
+//! ROOM event), and is drawn only on frames that show play, in a room, a cave or a cellar ([`lights`]: not over the
+//! item submenu, a scroll or a curtain).
 
 use crate::Image;
 use crate::canvas::{Live, LiveFrame};
@@ -49,6 +53,10 @@ const ZELDA: u8 = 0x37;
 /// `CurLevel`, `GameMode`.
 const CUR_LEVEL: usize = 0x10;
 const GAME_MODE: usize = 0x12;
+/// `RoomId`: the room (in a cellar, the cellar's).
+const ROOM_ID: usize = 0xEB;
+/// A cellar's game mode.
+const CELLAR_MODE: u8 = 0x09;
 /// `CaveItemIds`: a cave's three wares, left to right, the item id in bits 0-5 ($3F none); `Cave_WareXs` their X, on
 /// row $98 (asm:Cave_DrawWares).
 const CAVE_ITEM_IDS: usize = 0x422;
@@ -74,6 +82,8 @@ pub enum Target {
     BombWall(usize),
     /// A tile's thing (column, row of the play area's 8-pixel grid, its 16 x 16 square's top-left).
     Tile(TileKind, i32, i32),
+    /// The way out on a side (direction index), and the room it leads to when the record names it.
+    Exit(usize, Option<u8>),
 }
 
 /// How a tile's thing is lit.
@@ -107,6 +117,11 @@ pub fn targets(names: &Names, record: &Targets) -> Vec<Target> {
             "whirlwind" => Some(Target::Kind(WHIRLWIND)),
             "zelda" => Some(Target::Kind(ZELDA)),
             "bomb-wall" => fields.get("dir").and_then(Value::as_str).and_then(side).map(Target::BombWall),
+            "exit" => fields
+                .get("dir")
+                .and_then(Value::as_str)
+                .and_then(side)
+                .map(|s| Target::Exit(s, record.next_rooms.first().map(|r| r.room))),
             "stairs" | "push-block" | "secret" | "dock" => tile(TileKind::Bright),
             "cave" => tile(TileKind::Mouth),
             "dock-warp" | "stand" => tile(TileKind::Spot),
@@ -165,12 +180,14 @@ impl Targeting {
     }
 }
 
-/// How a mark is drawn: a ring outside it (the thing itself left alone), a ring on its edge, or the mask filled.
+/// How a mark is drawn: a ring outside it (the thing itself left alone), a ring on its edge, the mask filled, or an
+/// arrow in its box pointing to a side (direction index 0 E, 1 W, 2 S, 3 N).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style {
     Around,
     Edge,
     Fill,
+    Arrow(usize),
 }
 
 /// One lit thing: screen pixels (`mask`, `w` x `h` from `x`, `y`) and how they are drawn.
@@ -318,6 +335,7 @@ impl Painter {
                 }
                 Target::BombWall(dir) if level != 0 => Mark::of(Style::Edge, &self.holes[dir]),
                 Target::BombWall(_) => None,
+                Target::Exit(dir, next) => exit_mark(prg, before, dir, next),
                 Target::Tile(kind, col, row) => {
                     let mut covered = vec![false; SCREEN_W * SCREEN_H];
                     for (x, y) in self.sprite_pixels(level, &table) {
@@ -521,11 +539,19 @@ fn opacities(m: &Mark, detail: usize) -> (usize, usize, Vec<[u8; 2]>) {
     let margin = reach();
     let (gw, gh) = ((m.w + 2 * margin as usize) * detail, (m.h + 2 * margin as usize) * detail);
     let df = detail as f32;
-    // The mask on the grid, once: `detail` cells a mask pixel, offset by the margin.
+    // The mask on the grid, once: `detail` cells a mask pixel, offset by the margin (an arrow: its shape, at the
+    // cell's centre).
     let inside: Vec<bool> = (0..gw * gh)
-        .map(|i| {
-            let (mx, my) = (((i % gw) / detail) as i32 - margin, ((i / gw) / detail) as i32 - margin);
-            mx >= 0 && my >= 0 && (mx as usize) < m.w && (my as usize) < m.h && m.mask[my as usize * m.w + mx as usize]
+        .map(|i| match m.style {
+            Style::Arrow(dir) => {
+                let at = |c: usize| (c as f32 + 0.5) / df - margin as f32;
+                in_arrow(dir, m.w as f32, m.h as f32, at(i % gw), at(i / gw))
+            }
+            _ => {
+                let (mx, my) = (((i % gw) / detail) as i32 - margin, ((i / gw) / detail) as i32 - margin);
+                let on = mx >= 0 && my >= 0 && (mx as usize) < m.w && (my as usize) < m.h;
+                on && m.mask[my as usize * m.w + mx as usize]
+            }
         })
         .collect();
     let byte = |(gold, rim): (f32, f32)| [(gold * 255.0).round() as u8, (rim * 255.0).round() as u8];
@@ -541,8 +567,51 @@ fn opacities(m: &Mark, detail: usize) -> (usize, usize, Vec<[u8; 2]>) {
                 .map(|i| byte(ring(if inside[i] { into[i] } else { out[i] } / df, EDGE_SOLID)))
                 .collect()
         }
+        // Solid gold, its edge softened and the dark rim outside it.
+        Style::Arrow(_) => {
+            let out = distances(gw, gh, |i| inside[i]);
+            (0..gw * gh).map(|i| if inside[i] { [255, 0] } else { byte(ring(out[i] / df, 0.0)) }).collect()
+        }
     };
     (gw, gh, cells)
+}
+
+/// Whether the point (`x`, `y`), game pixels from the top-left of a `w` x `h` box, is in the arrow that box holds
+/// pointing to side `dir` (direction index 0 E, 1 W, 2 S, 3 N): a head from 45% of the way out to the far edge, as
+/// wide as the box allows up to 14, on a shaft 40% as wide from the near edge.
+fn in_arrow(dir: usize, w: f32, h: f32, x: f32, y: f32) -> bool {
+    // `u` along the arrow (0 at the near edge, `depth` at the far one), `v` across it from its middle.
+    let (u, v, depth, width) = match dir {
+        0 => (x, y - h / 2.0, w, h),
+        1 => (w - x, y - h / 2.0, w, h),
+        2 => (y, x - w / 2.0, h, w),
+        _ => (h - y, x - w / 2.0, h, w),
+    };
+    let (start, tip) = (0.5, depth - 0.5);
+    let base = depth * 0.45;
+    let head = (width / 2.0 - 1.0).min(7.0);
+    let shaft = head * 0.4;
+    let along = (start..=base).contains(&u) && v.abs() <= shaft;
+    along || (base..=tip).contains(&u) && v.abs() <= head * (tip - u) / (tip - base)
+}
+
+/// Where an exit's arrow goes (`before`: the RAM the frame started from): on the brick row past the doorway of side
+/// `dir` (the tile row outside the door's face, `door_face`: N at tile column 14, row 1; the same place on the
+/// overworld and a cave's S opening), 32 pixels along the side and 8 across; in a cellar, 16 wide over the top of the
+/// ladder that leads to `next`.
+fn exit_mark(prg: &[u8], before: &[u8; 0x800], dir: usize, next: Option<u8>) -> Option<Mark> {
+    let (x, y, w, h) = if before[GAME_MODE] == CELLAR_MODE {
+        let ladder = zelda::graphics::levels::cellar_ladder_x(prg, before[CUR_LEVEL], before[ROOM_ID], next)?;
+        (i32::from(ladder), PLAY_TOP, 16, 8)
+    } else {
+        match dir {
+            0 => (248, PLAY_TOP + 72, 8, 32),
+            1 => (0, PLAY_TOP + 72, 8, 32),
+            2 => (112, PLAY_TOP + 168, 32, 8),
+            _ => (112, PLAY_TOP, 32, 8),
+        }
+    };
+    Some(Mark { style: Style::Arrow(dir), x, y, w, h, mask: vec![true; w * h] })
 }
 
 /// `marks` drawn at frame `t`, `detail` image pixels a game pixel: the image of the box they reach and its
@@ -672,6 +741,20 @@ mod tests {
     }
 
     #[test]
+    fn an_arrow_points_out_of_its_side() {
+        // A 32 x 8 strip pointing N: the tip at the top's middle, the shaft at the bottom's, the corners empty.
+        assert!(in_arrow(3, 32.0, 8.0, 16.0, 1.0) && in_arrow(3, 32.0, 8.0, 16.0, 7.0));
+        assert!(in_arrow(3, 32.0, 8.0, 10.0, 4.0), "the head is wide");
+        assert!(!in_arrow(3, 32.0, 8.0, 10.0, 7.0), "the shaft is narrow");
+        assert!(![(1.0, 1.0), (31.0, 1.0), (1.0, 7.0), (31.0, 7.0)].iter().any(|&(x, y)| in_arrow(3, 32.0, 8.0, x, y)));
+        // The same strip pointing S is the N one upside down; an 8 x 32 one pointing E the N one turned.
+        for (x, y) in [(16.0, 1.0), (16.0, 7.0), (10.0, 4.0), (10.0, 7.0), (3.0, 2.0)] {
+            assert_eq!(in_arrow(2, 32.0, 8.0, x, 8.0 - y), in_arrow(3, 32.0, 8.0, x, y));
+            assert_eq!(in_arrow(0, 8.0, 32.0, 8.0 - y, x), in_arrow(3, 32.0, 8.0, x, y));
+        }
+    }
+
+    #[test]
     fn an_edge_ring_and_a_fill() {
         let pixels: Vec<(i32, i32)> = (100..110).flat_map(|x| (100..110).map(move |y| (x, y))).collect();
         let (edge, x, y) = paint(&[Mark::of(Style::Edge, &pixels).unwrap()], 0, 2).unwrap();
@@ -787,5 +870,11 @@ mod on_the_run {
         assert!(matches!(&stairs[..], [m] if m.style == Style::Fill && (m.x, m.y) == (208, 144)), "{stairs:?}");
         // 3x5b's east wall, to bomb: the edge of its hole.
         assert!(marks(12940).iter().any(|m| m.style == Style::Edge && m.x >= 224));
+        // ox77, out of the cave, exit W: the arrow at the W edge's middle.
+        let west = marks(4950);
+        assert!(west.iter().any(|m| m.style == Style::Arrow(1) && (m.x, m.y, m.w, m.h) == (0, 136, 8, 32)), "{west:?}");
+        // 3x0f's item cellar, exit N to 3x69: over its one ladder, the left ($30).
+        let ladder = marks(11300);
+        assert!(ladder.iter().any(|m| m.style == Style::Arrow(3) && (m.x, m.y) == (0x30, 64)), "{ladder:?}");
     }
 }

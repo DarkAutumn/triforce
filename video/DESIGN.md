@@ -286,8 +286,14 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   secret's thing (an Armos, a tree), a dock: turned gold, their white where they have it, else all but their darkest
   lines (on the overworld, the thing apart from its ground: the commonest colour round its square); sprites over the
   square are not the thing. A cave mouth: a ring round its black; a rock wall still to bomb, its 16 x 16 opening's
-  edge. A spot with nothing to light (a dock warp's, a stand's, a thing gone): a ring round a disc on it. Exits and
-  the Wallmaster's lure are not lit (no thing to light). A dimmed or see-through replay's highlights are too.
+  edge. A spot with nothing to light (a dock warp's, a stand's, a thing gone): a ring round a disc on it. An exit
+  (the owner, Nov 29: "a gold arrow in that direction", on "the other side of the doorway [...] where the bricks
+  are"): a solid gold arrow with the dark rim, pointing out, on the tile row outside the door's face at the middle of
+  the side (`door_face`: the brick row Link walks through past the doorway; 32 x 8 game pixels, N x 112-144 y
+  64-72); the same place on the overworld; a cave's S one over the gap in its bottom wall; in a cellar 16 wide over
+  the top of the ladder that leads to the record's next room (`zelda::graphics::levels::cellar_ladder_x`: attribute
+  A's room the left ladder at X $30, B's the right at $C0; an item cellar's one ladder the left). The Wallmaster's
+  lure is not lit (no thing to light). A dimmed or see-through replay's highlights are too.
 - **A monster** (the owner: "any monster, any place, any scale", built generically): `- monster: NAME` (a name of
   `trivideo.MONSTER_NAMES`: `manhandla`, `blue-darknut`, `gleeok-four`, ...) with the canvas item keys and `level`
   and `room`: drawn as the game draws it standing there, animating, in that room's patterns and palette; `level`
