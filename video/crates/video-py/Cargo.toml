@@ -1,0 +1,20 @@
+[package]
+name = "video-py"
+description = "trivideo._video: the video's own Python module (never triforce._native)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "_video"
+crate-type = ["cdylib"]
+
+[dependencies]
+anyhow = "1.0.104"
+paths = { path = "../../../crates/paths" }
+pyo3 = { version = "0.30", features = ["abi3-py312"] }
+video-render = { path = "../video-render" }
+zcore = { path = "../../../crates/zcore" }
+zelda = { path = "../../../crates/zelda" }

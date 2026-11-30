@@ -1,0 +1,99 @@
+# The opening: the whole overworld with the best run playing over it, then every dungeon, in one pan.
+
+background-song:
+  song: overworld
+  volume: 0.1
+  loop: true
+
+canvases:
+  overworld-alive:
+    - canvas: overworld
+      dim: 0.5
+    - canvas: overworld-enemies
+      z: 1
+      animation-speed: 0.5
+      dim: 0.5
+    # The newest best whole run, exploded: every room it plays in at once, each looping its own frames, lined up
+    # so that following Link plays the game. (overlay: one picture over the room the game is in; as-played: the
+    # whole screen, menus and all, in a box at x, y.) map: the part of the world it covers, from its top-left
+    # (world, overworld, dungeons). scrolls: false leaves the room scrolls out, caves: false the caves, curtains:
+    # false the curtain on a level (its frames left out: the room is there at once); blank-screens: true
+    # would keep the blank screens of going into or out of a cave or cellar. hold-short-rooms: a room whose loop is
+    # shorter than `under` holds its last frame until its loop lasts `to`.
+    - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
+      mode: explode
+      map: overworld
+      scrolls: false
+      caves: false
+      curtains: false
+      hold-short-rooms:
+        under: 5s
+        to: 5s
+      z: 3
+    # Under it, the newest d2first golden path (1.9.0.0, the fastest of its golden races), the same way: it fills
+    # the rooms the d3first run never goes through.
+    - replay: replays/1.9.0.0_d2first_golden_34-networks_150995f.tfreplay
+      mode: explode
+      map: overworld
+      scrolls: false
+      caves: false
+      curtains: false
+      hold-short-rooms:
+        under: 5s
+        to: 5s
+      z: 2
+  dungeons-alive:
+    - canvas: dungeons
+      dim: 0.5
+    - canvas: dungeons-enemies
+      z: 1
+      animation-speed: 0.5
+      dim: 0.5
+    - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
+      mode: explode
+      map: dungeons
+      scrolls: false
+      caves: false
+      curtains: false
+      hold-short-rooms:
+        under: 5s
+        to: 5s
+      z: 3
+    - replay: replays/1.9.0.0_d2first_golden_34-networks_150995f.tfreplay
+      mode: explode
+      map: dungeons
+      scrolls: false
+      caves: false
+      curtains: false
+      hold-short-rooms:
+        under: 2s
+        to: 2s
+      z: 2
+  # The overworld, then the dungeons to its right.
+  world-alive:
+    - canvas: overworld-alive
+    - canvas: dungeons-alive
+      x: overworld-alive.width
+
+cameras:
+  world-cam:
+    canvas: world-alive
+    size: [1920, 1080]
+    fit: height
+    start: left
+    moves:
+      # The camera's right edge to the dungeons' right end.
+      - pan: {right: overworld-alive.width + dungeons-alive.width}
+        speed: 200
+
+shots:
+  pan:
+    show: world-cam
+    until: world-cam.done
+---
+# Lines that start with # are notes. A line that starts with @ and a time starts a cue; everything under it,
+# up to the next @ line, is its text. @0:00 [audio/intro0.wav] plays that recording (a path under video/);
+# without the brackets the text is spoken by the stand-in voice.
+
+@0:00
+The legend of zelda.
