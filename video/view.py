@@ -10,7 +10,7 @@ played at 60 frames a second.
     uv run view.py introduction --scale 0.5 --loop
     uv run view.py path/to/draft.scene --no-voice --no-music
     uv run view.py introduction --screenshot /tmp/intro.png --at 8.1
-    uv run view.py full-run --start 36000 --max-frame 43199     # minutes 10 to 12 of the scene
+    uv run view.py full-run --start 36000 --max-frame 43200     # minutes 10 to 12 of the scene: 7200 frames
 
 (`uv run` gives it an environment of its own; the checkout's `.venv/bin/python video/view.py ...` works too.)
 
@@ -62,7 +62,7 @@ class Built:
     frames: list
     pcm: bytes | None
     length: int                     # the scene frame play stops at: the picture's (or the narration's) end, or
-    #                                 --max-frame's next
+    #                                 --max-frame
     warnings: list[str] = field(default_factory=list)
     voice_note: str = ''            # why there is no voice
     cue_report: list[str] = field(default_factory=list)
@@ -132,9 +132,9 @@ def prepare_sound(spec: scenes.Spec, with_voice: bool, with_music: bool, progres
 
 def build(path: Path, scale: float, with_voice: bool, with_music: bool, previous: Built | None, progress,
           cancelled, first: int = 0, max_frame: int | None = None) -> Built | None:
-    """The scene at `path` built: its frames `first` to `max_frame` (to its end without one; those of `previous` when
-    the picture and the range are the same) and, at the same time in a thread of its own, its sound. None when
-    cancelled."""
+    """The scene at `path` built: its frames from `first` up to `max_frame`, not included (to its end without one;
+    those of `previous` when the picture and the range are the same) and, at the same time in a thread of its own, its
+    sound. None when cancelled."""
     spec = scenes.parse(path.read_text(encoding='utf-8'), path.stem, str(path))
     notes = {'picture': '', 'sound': ''}
 
@@ -165,7 +165,7 @@ def build(path: Path, scale: float, with_voice: bool, with_music: bool, previous
         total = len(scene.frames)
         if first >= total:
             raise BuildError(f'--start {first} is past the picture ({total} frames, the last {total - 1})')
-        count = (total if max_frame is None else min(total, max_frame + 1)) - first
+        count = (total if max_frame is None else min(total, max_frame)) - first
         need, free = count * scene.width * scene.height * 3, mem_available()
         if need > free - KEEP_FREE:
             raise BuildError(f'{spec.name} needs {need / 1e9:.1f} GB for {count} frames at {scene.width} '
@@ -201,7 +201,7 @@ def build(path: Path, scale: float, with_voice: bool, with_music: bool, previous
     pcm, length, mixed = made_sound.mix(len(scene.frames))
     length = max(length, len(scene.frames))
     if max_frame is not None:
-        length = min(length, max_frame + 1)
+        length = min(length, max_frame)
     return Built(key, spec, scene, frames, pcm, length, made_sound.warnings + mixed, made_sound.voice_note,
                  made_sound.cue_report, first)
 
@@ -536,14 +536,15 @@ def main() -> int:
     parser.add_argument('--at', type=float, default=0.0, metavar='SECONDS', help='the frame --screenshot saves')
     parser.add_argument('--start', type=int, default=0, metavar='N',
                         help='render and play from scene frame N (60 a second); the frames before it are not drawn')
-    parser.add_argument('--max-frame', type=int, metavar='M', help='render and play to scene frame M (included)')
+    parser.add_argument('--max-frame', type=int, metavar='M',
+                        help='render and play up to scene frame M, not included (M - N frames)')
     args = parser.parse_args()
     if not 0 < args.scale <= 1:
         parser.error('--scale is above 0 and at most 1')
     if args.start < 0:
         parser.error('--start is a scene frame, 0 or more')
-    if args.max_frame is not None and args.max_frame < args.start:
-        parser.error(f'--max-frame {args.max_frame} is before --start {args.start}')
+    if args.max_frame is not None and args.max_frame <= args.start:
+        parser.error(f'--max-frame {args.max_frame} is not after --start {args.start}')
     try:
         path = scenes.scene_path(args.scene)
         scenes.parse(path.read_text(encoding='utf-8'), path.stem, str(path))
