@@ -5,6 +5,7 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -12,7 +13,8 @@ use video_render::assets::Assets;
 use video_render::canvas as rcanvas;
 use video_render::canvas::Live;
 use video_render::replays::{ReplayMode, ReplayRender, Skips};
-use video_render::scene::{Scene, Shot};
+use video_render::screen;
+use video_render::stage::{Shot, Stage};
 use zelda::graphics::monsters::{Arrival, SpawnConfig};
 
 /// Placement of one room in a render: (level, room, x, y).
@@ -76,7 +78,7 @@ fn assets_dir() -> PathBuf {
 
 /// A canvas: renders, animations and canvases placed with x, y, scale, z, visibility, dim and transparency. Items
 /// are named by paths through nested canvases (`dungeon5/enemies`). Change them with `set` or `focus`, draw it with
-/// `compose` (frame 0 kept as an artifact under the canvas's name) or make a `scene` for cameras.
+/// `compose` (frame 0 kept as an artifact under the canvas's name) or make a `stage` for cameras.
 #[pyclass(name = "Canvas", module = "trivideo._video")]
 struct PyCanvas {
     name: String,
@@ -114,6 +116,7 @@ fn item_dict<'py>(py: Python<'py>, i: &rcanvas::Item) -> PyResult<Bound<'py, PyD
     d.set_item("dim_color", (i.dim_color[0], i.dim_color[1], i.dim_color[2]))?;
     d.set_item("transparency", i.transparency)?;
     d.set_item("during", i.during)?;
+    d.set_item("animation_speed", i.animation_speed)?;
     Ok(d)
 }
 
@@ -199,9 +202,10 @@ impl PyCanvas {
         canvas.items.iter().map(|i| item_dict(py, i)).collect()
     }
 
-    /// Change the item at `path`; arguments left out stay as they are.
+    /// Change the item at `path`; arguments left out stay as they are. `animation_speed`: how fast the animations in
+    /// it run (1 the game's speed, 0.5 half).
     #[pyo3(signature = (path, *, x=None, y=None, scale=None, z=None, visible=None, dim=None, dim_color=None,
-                        transparency=None))]
+                        transparency=None, animation_speed=None))]
     #[allow(clippy::too_many_arguments)]
     fn set(
         &mut self,
@@ -214,6 +218,7 @@ impl PyCanvas {
         dim: Option<f32>,
         dim_color: Option<[u8; 3]>,
         transparency: Option<f32>,
+        animation_speed: Option<f64>,
     ) -> PyResult<()> {
         let item = self.canvas.item_mut(path).map_err(anyhow_err)?;
         let mut changed = item.clone();
@@ -225,6 +230,7 @@ impl PyCanvas {
         changed.dim = dim.unwrap_or(changed.dim);
         changed.dim_color = dim_color.unwrap_or(changed.dim_color);
         changed.transparency = transparency.unwrap_or(changed.transparency);
+        changed.animation_speed = animation_speed.unwrap_or(changed.animation_speed);
         changed.check().map_err(anyhow_err)?;
         *item = changed;
         Ok(())
@@ -256,10 +262,10 @@ impl PyCanvas {
         Ok(to_py(py, String::new(), &render))
     }
 
-    /// The canvas made ready for cameras (`Scene`), as it is now.
-    fn scene(&self, py: Python<'_>) -> PyResult<PyScene> {
-        let scene = py.detach(|| Scene::new(&self.canvas)).map_err(anyhow_err)?;
-        Ok(PyScene { scene, last: Mutex::new(None) })
+    /// The canvas made ready for cameras (`Stage`), as it is now.
+    fn stage(&self, py: Python<'_>) -> PyResult<PyStage> {
+        let stage = py.detach(|| Stage::new(&self.canvas)).map_err(anyhow_err)?;
+        Ok(PyStage { stage: Arc::new(stage), last: Mutex::new(None) })
     }
 }
 
@@ -300,19 +306,19 @@ fn canvas(py: Python<'_>, name: &str, lit: bool, arrival: &str, spawn_cycle: u8,
 /// A canvas or a render made ready for cameras: `shoot(x, y, zoom, width, height, t)` is what a camera with the
 /// picture point (x, y) at its top-left corner and `zoom` output pixels per picture pixel (any positive number) sees
 /// at frame `t`: area-weighted in linear light, transparent outside the picture.
-#[pyclass(name = "Scene", module = "trivideo._video")]
-struct PyScene {
-    scene: Scene,
+#[pyclass(name = "Stage", module = "trivideo._video", frozen)]
+struct PyStage {
+    stage: Arc<Stage>,
     /// The last shot: the next one at the same camera only shoots again what moved.
     last: Mutex<Option<Shot>>,
 }
 
 #[pymethods]
-impl PyScene {
-    /// A scene of one picture (RGBA bytes, straight alpha) and its rooms.
+impl PyStage {
+    /// A stage of one picture (RGBA bytes, straight alpha) and its rooms.
     #[staticmethod]
     #[pyo3(signature = (width, height, rgba, rooms=Vec::new()))]
-    fn of_image(py: Python<'_>, width: u32, height: u32, rgba: &[u8], rooms: Vec<Room>) -> PyResult<PyScene> {
+    fn of_image(py: Python<'_>, width: u32, height: u32, rgba: &[u8], rooms: Vec<Room>) -> PyResult<PyStage> {
         if rgba.len() != width as usize * height as usize * 4 {
             return Err(err(format!("{} bytes are not {width} x {height} RGBA", rgba.len())));
         }
@@ -321,35 +327,35 @@ impl PyScene {
             .into_iter()
             .map(|(level, room, x, y)| video_render::RoomPlacement { level, room, x, y })
             .collect();
-        Ok(PyScene { scene: py.detach(|| Scene::of_image(image, rooms)), last: Mutex::new(None) })
+        Ok(PyStage { stage: Arc::new(py.detach(|| Stage::of_image(image, rooms))), last: Mutex::new(None) })
     }
 
     #[getter]
     fn width(&self) -> u32 {
-        self.scene.width
+        self.stage.width
     }
 
     #[getter]
     fn height(&self) -> u32 {
-        self.scene.height
+        self.stage.height
     }
 
-    /// The frames after which every animation in the scene has looped together (1 when nothing moves).
+    /// The frames after which every animation on the stage has looped together (1 when nothing moves).
     #[getter]
     fn period(&self) -> u64 {
-        self.scene.period
+        self.stage.period
     }
 
-    /// Whether a live render (a replay) is in the scene: every frame is drawn when asked, so its period says
+    /// Whether a live render (a replay) is on the stage: every frame is drawn when asked, so its period says
     /// nothing of when it repeats.
     #[getter]
     fn live(&self) -> bool {
-        self.scene.live
+        self.stage.live
     }
 
     #[getter]
     fn rooms(&self) -> Vec<Room> {
-        self.scene.rooms.iter().map(|r| (r.level, r.room, r.x, r.y)).collect()
+        self.stage.rooms.iter().map(|r| (r.level, r.room, r.x, r.y)).collect()
     }
 
     #[pyo3(signature = (x, y, zoom, width, height, t=0))]
@@ -366,11 +372,70 @@ impl PyScene {
     ) -> PyResult<Bound<'py, PyBytes>> {
         let camera = video_render::camera::Camera { x, y, zoom, width, height };
         let last = self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let shot = py.detach(move || self.scene.shoot_after(&camera, t, last)).map_err(anyhow_err)?;
+        let shot = py.detach(move || self.stage.shoot_after(&camera, t, last)).map_err(anyhow_err)?;
         let bytes = PyBytes::new(py, &shot.image.rgba);
         *self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(shot);
         Ok(bytes)
     }
+}
+
+/// The longest a song may take to go round its loop twice (the title's is 160 seconds).
+const SONG_LIMIT_FRAMES: u64 = 60 * 60 * 10;
+
+/// The game's song `name` (`SONGS`) captured by its own sound driver alone at `rate`: (mono little-endian f32
+/// samples, the sample its loop begins at; None for a song that ends). Going round `samples[loop:]` is the song
+/// going on (`zcore::tracks::capture`).
+#[pyfunction]
+#[pyo3(signature = (name, rate=48_000.0))]
+fn song_capture<'py>(py: Python<'py>, name: &str, rate: f64) -> PyResult<(Bound<'py, PyBytes>, Option<usize>)> {
+    let Some(&(_, request)) = zcore::tracks::SONGS.iter().find(|(n, _)| *n == name) else {
+        let names: Vec<&str> = zcore::tracks::SONGS.iter().map(|(n, _)| *n).collect();
+        return Err(err(format!("unknown song {name}; songs: {}", names.join(", "))));
+    };
+    if !(rate.is_finite() && rate > 0.0) {
+        return Err(err(format!("{rate} samples a second")));
+    }
+    let rom = ROM.as_ref().map_err(err)?.clone();
+    let capture = py.detach(|| zcore::tracks::capture(rom, request, rate, SONG_LIMIT_FRAMES));
+    let bytes: Vec<u8> = capture.samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    Ok((PyBytes::new(py, &bytes), capture.loop_start.map(|(sample, _)| sample)))
+}
+
+/// One camera on the screen: (stage, camera x, camera y, zoom, camera width, camera height, stage frame, screen x,
+/// screen y, z).
+type PyView = (Py<PyStage>, f64, f64, f64, u32, u32, u64, i32, i32, i32);
+
+/// Frames of the screen (`width` x `height`), each a list of views: RGB bytes a frame, rendered side by side.
+#[pyfunction]
+fn render_frames<'py>(
+    py: Python<'py>,
+    width: u32,
+    height: u32,
+    frames: Vec<Vec<PyView>>,
+) -> PyResult<Vec<Bound<'py, PyBytes>>> {
+    let frames: Vec<Vec<screen::View>> = frames
+        .into_iter()
+        .map(|views| {
+            views
+                .into_iter()
+                .map(|(stage, x, y, zoom, cw, ch, t, sx, sy, z)| screen::View {
+                    stage: Arc::clone(&stage.get().stage),
+                    camera: video_render::camera::Camera { x, y, zoom, width: cw, height: ch },
+                    t,
+                    x: sx,
+                    y: sy,
+                    z,
+                })
+                .collect()
+        })
+        .collect();
+    let frame_bytes = width as usize * height as usize * 3;
+    let mut out = vec![0u8; frames.len() * frame_bytes];
+    py.detach(|| screen::render(width, height, &frames, &mut out)).map_err(anyhow_err)?;
+    if frame_bytes == 0 {
+        return Ok(frames.iter().map(|_| PyBytes::new(py, &[])).collect());
+    }
+    Ok(out.chunks(frame_bytes).map(|chunk| PyBytes::new(py, chunk)).collect())
 }
 
 /// A replay as a live render, for a canvas (`Canvas.add`): played on the emulator frame by frame.
@@ -478,6 +543,207 @@ fn replay(py: Python<'_>, path: PathBuf, mode: &str, skip_menus: bool, skip_scro
     Ok(PyReplay { render: Arc::new(render) })
 }
 
+/// A room of an exploded replay: (level, room, frames in its loop).
+type RoomFrames = (u8, u8, usize);
+
+/// The replay at `path` exploded (`video_render::explode`): a canvas of `map` (`world`, `overworld`, `dungeons`) with
+/// every room the replay plays in there looping its own frames, the menuing left out, the room scrolls kept with
+/// `scrolls`, the caves with `caves`, the curtains (a level's, the end of a level's, the ending's) with `curtains`
+/// (else their frames left out), the blank screens of going into or out of a cave or cellar with `blank_screens`; a
+/// room whose loop is shorter than `hold[0]` frames holds its last frame until it lasts `hold[1]`; its frame 0 is the
+/// first frame drawn at or after replay frame `start`. Returns the canvas and the rooms (level, room, frames).
+#[pyfunction]
+#[pyo3(signature = (path, scrolls=true, caves=true, curtains=true, blank_screens=false, start=0, map="world", hold=None))]
+#[allow(clippy::too_many_arguments)]
+fn explode(
+    py: Python<'_>,
+    path: PathBuf,
+    scrolls: bool,
+    caves: bool,
+    curtains: bool,
+    blank_screens: bool,
+    start: u32,
+    map: &str,
+    hold: Option<(u32, u32)>,
+) -> PyResult<(PyCanvas, Vec<RoomFrames>)> {
+    use video_render::explode::{Hold, Keep, Map};
+    let rom = Arc::clone(ROM.as_ref().map_err(err)?);
+    let bytes = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
+    let keep = Keep { scrolls, caves, curtains, blank_screens };
+    let map = Map::named(map).ok_or_else(|| err(format!("no map {map:?}: world, overworld or dungeons")))?;
+    let hold = hold.map(|(under, to)| Hold { under, to });
+    let (canvas, rooms) = py
+        .detach(|| -> anyhow::Result<_> {
+            let dir = assets_root().join("explode");
+            let (exploded, key) = video_render::explode::exploded(rom, bytes, keep, Some(&dir))?;
+            anyhow::ensure!(exploded.frames() > 0, "it draws no room");
+            let canvas = exploded.canvas(&key, exploded.kept_from(start), map, hold)?;
+            Ok((canvas, exploded.rooms()))
+        })
+        .map_err(|e| err(format!("{}: {e:#}", path.display())))?;
+    let name = path.file_stem().map_or_else(|| "explode".into(), |s| s.to_string_lossy().into_owned());
+    Ok((PyCanvas { name: format!("explode-{name}"), canvas }, rooms))
+}
+
+/// How far the replay being exploded has got: (replay frame, frames).
+#[pyfunction]
+fn explode_progress() -> (u32, u32) {
+    video_render::explode::progress()
+}
+
+/// The controller of the replay at `path` (`video_render::controller`): a canvas of one live render, the pad `width`
+/// canvas pixels wide drawn `detail` times finer, its frame t the buttons held on replay frame `start + t`.
+#[pyfunction]
+#[pyo3(signature = (path, width, start=0, detail=1))]
+fn controller(path: PathBuf, width: u32, start: u32, detail: u32) -> PyResult<PyCanvas> {
+    let bytes = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
+    let pad = video_render::controller::Pad::of_replay(&bytes, start, width, detail)
+        .map_err(|e| err(format!("{}: {e:#}", path.display())))?;
+    let (w, h) = pad.size();
+    let mut canvas = rcanvas::Canvas::new(w, h);
+    let key = format!("controller/{}/{start}/{width}/{detail}", path.display());
+    let content = rcanvas::Content::Live { key, live: Arc::new(pad) };
+    canvas.add(rcanvas::Item::new("pad", content, 0, 0)).map_err(anyhow_err)?;
+    Ok(PyCanvas { name: format!("controller-{width}"), canvas })
+}
+
+/// The fonts opened, by what named them: a TrueType or OpenType file's path, or `game` (the game's own tiles).
+static FONTS: LazyLock<Mutex<HashMap<String, Arc<video_render::text::Font>>>> = LazyLock::new(Default::default);
+
+fn font(spec: &str) -> PyResult<Arc<video_render::text::Font>> {
+    let mut fonts = FONTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(f) = fonts.get(spec) {
+        return Ok(Arc::clone(f));
+    }
+    let f = Arc::new(if spec == "game" {
+        video_render::text::Font::game(assets()?.prg())
+    } else {
+        video_render::text::Font::open(std::path::Path::new(spec)).map_err(anyhow_err)?
+    });
+    fonts.insert(spec.to_owned(), Arc::clone(&f));
+    Ok(f)
+}
+
+/// One replay's moments read at a time: a second caller waits and reads the kept file.
+static MOMENTS_MAKING: Mutex<()> = Mutex::new(());
+
+/// The moments of the replay at `path` (`video_render::moments`), read once and kept under the assets.
+fn moments(py: Python<'_>, path: &std::path::Path) -> PyResult<video_render::moments::Moments> {
+    let rom = Arc::clone(ROM.as_ref().map_err(err)?);
+    let bytes = std::fs::read(path).map_err(|e| err(format!("{}: {e}", path.display())))?;
+    py.detach(|| {
+        let _one = MOMENTS_MAKING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        video_render::moments::moments(rom, bytes, &assets_root().join("moments"))
+    })
+    .map_err(|e| err(format!("{}: {e:#}", path.display())))
+}
+
+/// A monster by name as the game draws it in its room (`video_render::enemies::monster`): in `room` of `level` (that
+/// room's palette), else the first room the game spawns it in, `level`'s own rooms first.
+fn monster_animation(name: &str, level: Option<u8>, room: Option<u8>) -> PyResult<video_render::canvas::Animation> {
+    use video_render::enemies;
+    let prg = assets()?.prg();
+    let kind = enemies::kind_named(name).ok_or_else(|| err(format!("no monster {name:?}")))?;
+    let (level, room) = match (level, room) {
+        (_, Some(r)) if r >= 0x80 => return Err(err(format!("room {r:#04x}: a level's rooms are 0x00-0x7f"))),
+        (Some(l), Some(r)) => (l, r),
+        (_, Some(_)) => return Err(err("a monster's room needs its level")),
+        (hint, None) => enemies::home(prg, kind, hint).ok_or_else(|| err(format!("{name} spawns in no room")))?,
+    };
+    enemies::monster(prg, kind, level, room)
+        .ok_or_else(|| err(format!("no {name} in level {level} room {room:#04x}")))
+}
+
+/// One split: name, level (None: Zelda), the world record's time there (seconds), its boss (a monster's name) or
+/// None.
+type SplitSpec = (String, Option<u8>, f64, Option<String>);
+
+/// The splits panel of the replay at `path` (`video_render::splits`): a canvas of one live render `width` x `height`
+/// canvas pixels drawn `detail` times finer, its frame t the panel at replay frame `start + t`. Fonts by `font`'s
+/// rule: a file's path or `game`.
+#[pyfunction]
+#[pyo3(signature = (path, splits, width, height, start=0, detail=1, font="game", bold=None, title="", subtitle=""))]
+#[allow(clippy::too_many_arguments)]
+fn splits_panel(
+    py: Python<'_>,
+    path: PathBuf,
+    splits: Vec<SplitSpec>,
+    width: u32,
+    height: u32,
+    start: u32,
+    detail: u32,
+    font: &str,
+    bold: Option<&str>,
+    title: &str,
+    subtitle: &str,
+) -> PyResult<PyCanvas> {
+    use video_render::splits::{Panel, Split, Style};
+    let moments = moments(py, &path)?;
+    // What the panel shows, all of it, names the picture (a composed canvas is kept by its items' keys).
+    let key = format!("splits/{}/{start}/{width}x{height}/{detail}/{font}/{bold:?}/{title:?}/{subtitle:?}/{splits:?}",
+                      path.display());
+    let splits = splits
+        .into_iter()
+        .map(|(name, level, wr, boss)| {
+            // The split's level first (Zelda's: Level 9), so its boss is drawn in that level's palette.
+            let icon = boss.map(|b| monster_animation(&b, Some(level.unwrap_or(9)), None)).transpose()?;
+            Ok(Split { name, level, wr, icon })
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let style = Style {
+        regular: self::font(font)?,
+        bold: self::font(bold.unwrap_or(font))?,
+        title: title.to_owned(),
+        subtitle: subtitle.to_owned(),
+    };
+    let panel = Panel::new(splits, &moments, start, (width, height), detail, style);
+    let mut canvas = rcanvas::Canvas::new(width, height);
+    canvas.add(rcanvas::Item::new("splits", rcanvas::Content::Live { key, live: Arc::new(panel) }, 0, 0))
+        .map_err(anyhow_err)?;
+    Ok(PyCanvas { name: "splits".into(), canvas })
+}
+
+/// The room names of the replay at `path` (`video_render::names`): `names` by (level, room), a canvas of one live
+/// render `width` x `height` canvas pixels drawn `detail` times finer, its frame t the plate at replay frame
+/// `start + t`.
+#[pyfunction]
+#[pyo3(signature = (path, names, width, height, start=0, detail=1, font="game"))]
+#[allow(clippy::too_many_arguments)]
+fn room_names(
+    py: Python<'_>,
+    path: PathBuf,
+    names: HashMap<(u8, u8), String>,
+    width: u32,
+    height: u32,
+    start: u32,
+    detail: u32,
+    font: &str,
+) -> PyResult<PyCanvas> {
+    let moments = moments(py, &path)?;
+    let typeface = self::font(font)?;
+    let plate = video_render::names::RoomNames::new(&names, &moments, typeface, start, (width, height), detail);
+    let mut canvas = rcanvas::Canvas::new(width, height);
+    let sorted: std::collections::BTreeMap<_, _> = names.iter().collect();
+    let key = format!("room-names/{}/{start}/{width}x{height}/{detail}/{font}/{sorted:?}", path.display());
+    canvas.add(rcanvas::Item::new("names", rcanvas::Content::Live { key, live: Arc::new(plate) }, 0, 0))
+        .map_err(anyhow_err)?;
+    Ok(PyCanvas { name: "room-names".into(), canvas })
+}
+
+/// A monster by name (`MONSTER_NAMES`) as the game draws it, animating: a canvas of its animation. In `level`'s
+/// `room` (its palette and patterns), else the first room the game spawns it in, `level`'s own rooms first.
+#[pyfunction]
+#[pyo3(signature = (name, level=None, room=None))]
+fn monster(name: &str, level: Option<u8>, room: Option<u8>) -> PyResult<PyCanvas> {
+    let animation = monster_animation(name, level, room)?;
+    let (w, h) = animation.frames.first().map_or((1, 1), |f| (f.render.image.width, f.render.image.height));
+    let mut canvas = rcanvas::Canvas::new(w, h);
+    let key = format!("monster/{name}/{level:?}/{room:?}");
+    let content = rcanvas::Content::Animation { key, animation: Arc::new(animation) };
+    canvas.add(rcanvas::Item::new(name, content, 0, 0)).map_err(anyhow_err)?;
+    Ok(PyCanvas { name: format!("monster-{name}"), canvas })
+}
+
 /// How far the replay index being made has got: (frame, frames); (0, 0) before any.
 static INDEX_PROGRESS: AtomicU64 = AtomicU64::new(0);
 /// One replay index made at a time: a second caller waits and reads the kept one.
@@ -546,8 +812,9 @@ fn follow_path(py: Python<'_>, replay: &PyReplay) -> PyResult<PyFollowPath> {
 mod _video {
     #[pymodule_export]
     use super::{
-        PyCanvas, PyFollowPath, PyReplay, PyScene, assets_dir, canvas, follow_path, index_progress, render, replay,
-        replay_enemies,
+        PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, controller, follow_path, index_progress,
+        monster, render, render_frames, replay, replay_enemies, room_names, song_capture, splits_panel, explode,
+        explode_progress,
     };
 
     #[pymodule_init]
@@ -556,10 +823,13 @@ mod _video {
         m.add("RENDER_NAMES", video_render::RENDER_NAMES.to_vec())?;
         m.add("CANVAS_NAMES", video_render::assets::CANVAS_NAMES.to_vec())?;
         m.add("ARRIVALS", vec!["up", "down", "left", "right", "level-start", "out-of-cave"])?;
+        m.add("SONGS", zcore::tracks::SONGS.iter().map(|(n, _)| *n).collect::<Vec<_>>())?;
         // The world (`video_render::world`): its size and where the overworld and the dungeons sit in it.
         use video_render::world;
         m.add("WORLD_SIZE", (world::WIDTH, world::HEIGHT))?;
         m.add("WORLD_OVERWORLD", world::OVERWORLD)?;
-        m.add("WORLD_DUNGEONS", world::DUNGEONS)
+        m.add("WORLD_DUNGEONS", world::DUNGEONS)?;
+        m.add("CONTROLLER_ASPECT", video_render::controller::ASPECT)?;
+        m.add("MONSTER_NAMES", video_render::enemies::MONSTER_NAMES.iter().map(|(n, _)| *n).collect::<Vec<_>>())
     }
 }

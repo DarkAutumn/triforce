@@ -44,10 +44,30 @@ impl Animation {
 /// A render drawn when it is asked for, frame by frame (a replay played on the emulator): at frame `t` a picture and
 /// where its top-left sits in the render's own area, or nothing at all that frame.
 pub trait Live: Send + Sync + std::fmt::Debug {
-    /// The area it draws in, in its own pixels (a picture moving over the world: the world's size).
+    /// The area it draws in, in the pixels of the canvas it lies on (a picture moving over the world: the world's
+    /// size).
     fn size(&self) -> (u32, u32);
     /// The picture at frame `t`, None when it draws nothing.
     fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>>;
+    /// Where frame `t`'s picture is, (x, y, width, height), without drawing it when that is cheaper (a camera skips
+    /// what it does not see).
+    fn place(&self, t: u64) -> anyhow::Result<Option<(i32, i32, u32, u32)>> {
+        Ok(self.at(t)?.map(|f| (f.x, f.y, f.image.width, f.image.height)))
+    }
+    /// Whether its frames must be asked for in order (a replay played on the emulator); false: any frame at any time,
+    /// from any thread, so frames of a stage holding it can be rendered side by side.
+    fn in_order(&self) -> bool {
+        true
+    }
+    /// Whether its picture at frame `t` is opaque over its whole area (it hides what is under it).
+    fn opaque(&self, _t: u64) -> bool {
+        false
+    }
+    /// Its pictures' pixels per canvas pixel: drawn this much finer than the canvas it lies on (a controller or text
+    /// kept sharp beside a game scaled up). `at`'s and `place`'s positions and sizes count its own pixels.
+    fn detail(&self) -> u32 {
+        1
+    }
 }
 
 /// One frame of a [`Live`] render.
@@ -116,6 +136,10 @@ pub struct Item {
     pub transparency: f32,
     /// Drawn only from frame `.0` up to (not including) frame `.1`; None: always.
     pub during: Option<(u64, u64)>,
+    /// How fast the animations in it run (at any depth), against the canvas's frames: at frame `t` they show their
+    /// picture of frame `floor(t * animation_speed)`. 1 is the game's own speed; 0.5 half. Live renders (replays)
+    /// and `during` keep the canvas's frames.
+    pub animation_speed: f64,
 }
 
 impl Item {
@@ -133,10 +157,12 @@ impl Item {
             dim_color: [0, 0, 0],
             transparency: 0.0,
             during: None,
+            animation_speed: 1.0,
         }
     }
 
-    /// Refuses a scale below 1, a dim or transparency outside [0, 1] and an empty `during`.
+    /// Refuses a scale below 1, a dim or transparency outside [0, 1], an empty `during` and an animation speed that
+    /// is not above 0.
     pub fn check(&self) -> anyhow::Result<()> {
         ensure!(self.scale >= 1, "item {}: scale {} is not a whole number of 1 or more", self.name, self.scale);
         ensure!((0.0..=1.0).contains(&self.dim), "item {}: dim {} is not in [0, 1]", self.name, self.dim);
@@ -149,6 +175,12 @@ impl Item {
         if let Some((from, until)) = self.during {
             ensure!(from < until, "item {}: shown from frame {from} until {until}, which is never", self.name);
         }
+        ensure!(
+            self.animation_speed.is_finite() && self.animation_speed > 0.0,
+            "item {}: animation speed {} is not above 0",
+            self.name,
+            self.animation_speed
+        );
         Ok(())
     }
 
@@ -283,6 +315,11 @@ impl Canvas {
     /// The canvas drawn at frame `t`: its picture and every room of its visible renders where it lands (rooms of
     /// items scaled or placed partly outside the canvas included as they fall).
     pub fn compose(&self, t: u64) -> anyhow::Result<Render> {
+        self.compose_at(t, 1.0)
+    }
+
+    /// [`Canvas::compose`] inside items whose animation speeds multiply to `speed`.
+    fn compose_at(&self, t: u64, speed: f64) -> anyhow::Result<Render> {
         let mut out = Render { image: Image::new(self.width, self.height), rooms: Vec::new() };
         let mut order: Vec<&Item> = self.items.iter().filter(|i| i.shown_at(t)).collect();
         order.sort_by_key(|i| i.z); // stable: equal z in the order added
@@ -291,18 +328,20 @@ impl Canvas {
             let composed;
             let child: &Render = match &item.content {
                 Content::Render { render, .. } => render,
-                Content::Animation { animation, .. } => animation.at(t),
+                Content::Animation { animation, .. } => animation.at(animation_frame(t, speed * item.animation_speed)),
                 Content::Live { live, .. } => {
                     if let Some(frame) = live.at(t)? {
+                        let d = live.detail().max(1);
+                        let image = if d == 1 { frame.image.as_ref().clone() } else { reduced(&frame.image, d) };
                         let mut at = item.clone();
-                        at.x += frame.x * item.scale as i32;
-                        at.y += frame.y * item.scale as i32;
-                        draw(&mut out.image, &frame.image, &at);
+                        at.x += frame.x.div_euclid(d as i32) * item.scale as i32;
+                        at.y += frame.y.div_euclid(d as i32) * item.scale as i32;
+                        draw(&mut out.image, &image, &at);
                     }
                     continue;
                 }
                 Content::Canvas(canvas) => {
-                    composed = canvas.compose(t)?;
+                    composed = canvas.compose_at(t, speed * item.animation_speed)?;
                     &composed
                 }
             };
@@ -316,6 +355,42 @@ impl Canvas {
         }
         Ok(out)
     }
+}
+
+/// The frame an animation shows at canvas frame `t` when it runs at `speed`.
+pub fn animation_frame(t: u64, speed: f64) -> u64 {
+    if speed == 1.0 { t } else { (t as f64 * speed).floor() as u64 }
+}
+
+/// `image` reduced `detail` times: each pixel the average of the `detail` x `detail` it covers (by alpha, straight
+/// colours), a partly covered edge block counting its missing pixels as transparent.
+fn reduced(image: &Image, detail: u32) -> Image {
+    let (w, h) = (image.width.div_ceil(detail), image.height.div_ceil(detail));
+    let mut out = Image::new(w, h);
+    let area = (detail * detail) as f32;
+    for y in 0..h {
+        for x in 0..w {
+            let (mut sum, mut alpha) = ([0.0f32; 3], 0.0f32);
+            for sy in y * detail..((y + 1) * detail).min(image.height) {
+                for sx in x * detail..((x + 1) * detail).min(image.width) {
+                    let p = image.pixel(sx, sy);
+                    let a = f32::from(p[3]);
+                    for c in 0..3 {
+                        sum[c] += f32::from(p[c]) * a;
+                    }
+                    alpha += a;
+                }
+            }
+            if alpha > 0.0 {
+                let i = ((y * w + x) * 4) as usize;
+                for c in 0..3 {
+                    out.rgba[i + c] = (sum[c] / alpha).round() as u8;
+                }
+                out.rgba[i + 3] = (alpha / area).round().min(255.0) as u8;
+            }
+        }
+    }
+    out
 }
 
 /// Draw `src` over `dst` as `item` places it.
@@ -446,5 +521,40 @@ mod tests {
         assert!(canvas.focus(&["b"], 1.5, 0.0).is_err());
         assert!(canvas.focus(&["b"], 0.5, -0.1).is_err());
         assert!(canvas.compose(0).unwrap().image == before);
+    }
+
+    /// A two-picture animation (red 6 frames, blue 6) inside a canvas: at speed 0.5 each picture lasts 12 frames,
+    /// and speeds multiply through nested canvases; a stage of it shoots what compose draws and loops in 24 frames.
+    #[test]
+    fn animation_speed_slows_the_animations_inside() {
+        let frames = [[200, 0, 0, 255], [0, 0, 200, 255]]
+            .map(|c| AnimationFrame { duration: 6, render: Render::clone(&solid(1, 1, c)) })
+            .to_vec();
+        let animation = Content::Animation { key: "a".into(), animation: Arc::new(Animation { frames }) };
+        let mut inner = Canvas::new(1, 1);
+        inner.add(Item::new("anim", animation, 0, 0)).unwrap();
+        let mut slow = Item::new("inner", Content::Canvas(Arc::new(inner.clone())), 0, 0);
+        slow.animation_speed = 0.5;
+        let mut canvas = Canvas::new(1, 1);
+        canvas.add(slow).unwrap();
+        let red = |c: &Canvas, t| c.compose(t).unwrap().image.pixel(0, 0)[0] == 200;
+        for (t, want) in [(0, true), (5, true), (6, true), (11, true), (12, false), (23, false), (24, true)] {
+            assert_eq!(red(&canvas, t), want, "speed 0.5 frame {t}");
+            assert_eq!(red(&inner, t), (t % 12) < 6, "speed 1 frame {t}");
+        }
+        let mut outer = Canvas::new(1, 1);
+        let mut half_again = Item::new("canvas", Content::Canvas(Arc::new(canvas.clone())), 0, 0);
+        half_again.animation_speed = 0.5;
+        outer.add(half_again).unwrap();
+        assert!(red(&outer, 23) && !red(&outer, 24), "0.5 x 0.5: 24 frames a picture");
+        let stage = crate::stage::Stage::new(&canvas).unwrap();
+        assert_eq!((stage.period, stage.live), (24, false));
+        for t in 0..30 {
+            let camera = crate::camera::Camera { x: 0.0, y: 0.0, zoom: 1.0, width: 1, height: 1 };
+            assert!(stage.shoot(&camera, t).unwrap() == canvas.compose(t).unwrap().image, "frame {t}");
+        }
+        let mut zero = Item::new("zero", Content::Canvas(Arc::new(inner)), 0, 0);
+        zero.animation_speed = 0.0;
+        assert!(Canvas::new(1, 1).add(zero).is_err());
     }
 }

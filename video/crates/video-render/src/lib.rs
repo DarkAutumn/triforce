@@ -3,16 +3,24 @@
 //! first quest's levels 1-6 and 7-9 as two 16 x 8 grids side by side), `dungeon1`-`dungeon9` (one level's rooms,
 //! its bounding box transparent outside them), `room-L-RR` (one room of a level's map), the two tile sheets; drawn
 //! from the ROM by `zelda::graphics`. [`enemies`] draws a room's monsters as animations; a canvas ([`canvas`])
-//! places renders, animations and canvases; a camera ([`camera`]) and a scene ([`scene`]) look at them; [`assets`]
-//! keeps them on disk. [`replays`] plays a replay as a live render; [`visits`] indexes what a replay meets (rooms,
-//! monsters, Link's way) for the replay's monsters and a camera that follows him; [`world`] is where every room is.
+//! places renders, animations and canvases; a camera ([`camera`]) and a stage ([`stage`]) look at them; [`screen`]
+//! puts cameras on the video's screen frame by frame; [`assets`] keeps them on disk. [`replays`] plays a replay as a
+//! live render; [`visits`] indexes what a replay meets (rooms, monsters, Link's way) for the replay's monsters and a
+//! camera that follows him; [`world`] is where every room is.
 
 pub mod assets;
 pub mod camera;
 pub mod canvas;
+pub mod controller;
 pub mod enemies;
+pub mod explode;
+pub mod moments;
+pub mod names;
 pub mod replays;
-pub mod scene;
+pub mod screen;
+pub mod splits;
+pub mod stage;
+pub mod text;
 pub mod visits;
 pub mod world;
 

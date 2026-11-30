@@ -1,0 +1,61 @@
+# The whole run in place: the game as played on the left, the height filled, its top-left at 0, 0; to its right
+# (the screen is wider than the game) the splits and, at the bottom, the controller; each named room's name over the
+# game as Link comes in.
+
+canvases:
+  screen:
+    # From replay frame 4200 while it is being workshopped (Link playing, not the file select); leave start out for
+    # the run from power on.
+    - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
+      mode: as-played
+      start: 4200
+      # The pad the run is played with, its buttons lit frame for frame: x, y from the game's top-left in the
+      # game's pixels (the game is 256 x 240), width in them too; drawn 6 times finer, sharp at the camera's 4.5.
+      controller:
+        x: 280
+        y: 176
+        width: 120
+      # The splits against the world record (27:40.84), each at its Triforce piece touched (Zelda for the last), not
+      # the hearts refilled after; the timer starts when Link can first be moved. `wr`: the record's time at the split;
+      # `boss`: the monster drawn beside it, in the split's level's colours. x, y, width, height in the game's pixels
+      # like the controller's. font: game (the game's own letters: no % or ·), a family (FiraCode Nerd Font, Noto
+      # Sans) or a font file.
+      splits:
+        x: 264
+        y: 8
+        width: 156
+        height: 160
+        font: game
+        title: The Legend of Zelda
+        subtitle: vs the world record
+        splits:
+          - {name: Level 3, level: 3, wr: "2:04.9", boss: manhandla}
+          - {name: Level 4, level: 4, wr: "4:57.9", boss: gleeok-head}
+          - {name: Level 1, level: 1, wr: "7:17.7", boss: aquamentus}
+          - {name: Level 2, level: 2, wr: "9:35.4", boss: dodongo}
+          - {name: Level 5, level: 5, wr: "13:28.9", boss: digdogger}
+          - {name: Level 7, level: 7, wr: "17:27.5", boss: aquamentus}
+          - {name: Level 6, level: 6, wr: "20:53.0", boss: red-gohma}
+          - {name: Level 8, level: 8, wr: "22:45.5", boss: gleeok-head}
+          - {name: Ganon, level: zelda, wr: "27:40.84", boss: ganon}
+      # Each named room's name (game.yaml's canonical names) on a plate over the bottom of the game as Link comes in.
+      room-names:
+        font: game
+
+cameras:
+  # 240 rows to 1080: 4.5 screen pixels a game pixel; the screen shows 426 of them across.
+  cam:
+    canvas: screen
+    size: [1920, 1080]
+    fit: height
+    start: top-left
+
+shots:
+  run:
+    show: cam
+    # To Zelda touched, the replay's last frame (136,842): 132,643 frames from frame 4200 (the video counts 60 a
+    # second, the NES 60.0988).
+    for: 132643f
+---
+@0:00
+The whole run.

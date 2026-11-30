@@ -66,16 +66,16 @@ MODES = ('off', 'as-played', 'overlay')
 MODE_LABELS = {'off': 'Off', 'as-played': 'As played', 'overlay': 'Overlay'}
 
 
-class SceneView(QWidget):
-    """A scene as a zoomable, pannable picture: a scale (screen px per picture px) and the screen position of the
+class StageView(QWidget):
+    """A stage as a zoomable, pannable picture: a scale (screen px per picture px) and the screen position of the
     picture's top-left corner. Each paint shoots the view through trivideo's camera at the current frame."""
 
-    def __init__(self, scene: trivideo.Scene, on_hover, on_moved):
+    def __init__(self, stage: trivideo.Stage, on_hover, on_moved):
         super().__init__()
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
         self.setMinimumSize(400, 300)
-        self.scene = scene
+        self.stage = stage
         self.on_hover = on_hover
         self.on_moved = on_moved  # the user moved the camera
         self.frame = 0
@@ -93,19 +93,19 @@ class SceneView(QWidget):
         tiler.end()
         self.checker = QBrush(tile)
 
-    def set_scene(self, scene: trivideo.Scene):
-        self.scene = scene
+    def set_stage(self, stage: trivideo.Stage):
+        self.stage = stage
         self.update()
 
     def fit_scale(self, w: float | None = None, h: float | None = None) -> float:
-        w, h = w or self.scene.width, h or self.scene.height
+        w, h = w or self.stage.width, h or self.stage.height
         return max(1e-3, min((self.width() - 2 * FIT_MARGIN) / w, (self.height() - 2 * FIT_MARGIN) / h))
 
     def fit(self):
         """Home: the whole picture, centred."""
         self.scale = self.fit_scale()
-        self.origin = QPointF((self.width() - self.scene.width * self.scale) / 2,
-                              (self.height() - self.scene.height * self.scale) / 2)
+        self.origin = QPointF((self.width() - self.stage.width * self.scale) / 2,
+                              (self.height() - self.stage.height * self.scale) / 2)
         self.fitted = True
         self.update()
 
@@ -143,7 +143,7 @@ class SceneView(QWidget):
     def picture_point(self, pos: QPointF) -> tuple[int, int] | None:
         x = int((pos.x() - self.origin.x()) // self.scale)
         y = int((pos.y() - self.origin.y()) // self.scale)
-        if 0 <= x < self.scene.width and 0 <= y < self.scene.height:
+        if 0 <= x < self.stage.width and 0 <= y < self.stage.height:
             return x, y
         return None
 
@@ -153,7 +153,7 @@ class SceneView(QWidget):
         ratio = self.devicePixelRatioF()
         width, height = round(self.width() * ratio), round(self.height() * ratio)
         if width > 0 and height > 0:
-            rgba = self.scene.shoot(-self.origin.x() / self.scale, -self.origin.y() / self.scale,
+            rgba = self.stage.shoot(-self.origin.x() / self.scale, -self.origin.y() / self.scale,
                                     self.scale * ratio, width, height, self.frame)
             image = QImage(rgba, width, height, width * 4, QImage.Format.Format_RGBA8888)
             image.setDevicePixelRatio(ratio)
@@ -277,7 +277,7 @@ class Window(QMainWindow):
     """The viewer. `world`: the world canvas with the background, monster and replay controls; else one canvas (with
     an `enemies` item to show or hide) or one render (`canvas` None)."""
 
-    def __init__(self, title: str, canvas: trivideo.Canvas | None, scene: trivideo.Scene, world: bool):
+    def __init__(self, title: str, canvas: trivideo.Canvas | None, stage: trivideo.Stage, world: bool):
         super().__init__()
         self.title, self.canvas, self.world = title, canvas, world
         self.has_enemies = canvas is not None and (world or any(i['name'] == 'enemies' for i in canvas.items()))
@@ -300,7 +300,7 @@ class Window(QMainWindow):
         self.playing = True
         self.anchor = (time.monotonic(), 0)  # (clock, frame) the playing clock counts from
         self.point: tuple[int, int] | None = None
-        self.view = SceneView(scene, self.show_point, self.camera_moved)
+        self.view = StageView(stage, self.show_point, self.camera_moved)
         self.setCentralWidget(self.view)
         self.statusBar()  # created now, so its height is known when the camera is sized
         self.build_actions()
@@ -542,10 +542,10 @@ class Window(QMainWindow):
         self.update_title()
         self.show_point(self.point)
 
-    # --- the canvas and the scene ---
+    # --- the canvas and the stage ---
 
     def rebuild(self):
-        """Items shown as the state says, and the scene made again from the canvas."""
+        """Items shown as the state says, and the stage made again from the canvas."""
         if self.canvas is None:
             return
         if self.world:
@@ -557,7 +557,7 @@ class Window(QMainWindow):
                 self.canvas.set('replay-enemies', visible=self.enemies and self.replay_enemies)
         elif self.has_enemies:
             self.canvas.set('enemies', visible=self.enemies)
-        self.view.set_scene(self.canvas.scene())
+        self.view.set_stage(self.canvas.stage())
         self.update_title()
 
     def has_item(self, name: str) -> bool:
@@ -762,8 +762,8 @@ class Window(QMainWindow):
     # --- time ---
 
     def moving(self) -> bool:
-        scene = self.view.scene
-        return scene.live or scene.period > 1
+        stage = self.view.stage
+        return stage.live or stage.period > 1
 
     def jump(self, frame: int):
         """Show `frame`; past the replay's end, stop at its last frame."""
@@ -835,10 +835,10 @@ class Window(QMainWindow):
         self.update_title()
 
     def update_title(self):
-        scene = self.view.scene
-        moving = f', loops every {scene.period} frames' if scene.period > 1 and not scene.live else ''
+        stage = self.view.stage
+        moving = f', loops every {stage.period} frames' if stage.period > 1 and not stage.live else ''
         width, height = self.camera_size()
-        self.setWindowTitle(f'video-view: {self.title} ({scene.width} x {scene.height}{moving}); '
+        self.setWindowTitle(f'video-view: {self.title} ({stage.width} x {stage.height}{moving}); '
                             f'camera {width} x {height}')
 
     def show_point(self, point: tuple[int, int] | None):
@@ -853,7 +853,7 @@ class Window(QMainWindow):
         if point is not None:
             x, y = point
             text += f'   x {x}  y {y}'
-            for level, room, rx, ry in self.view.scene.rooms:
+            for level, room, rx, ry in self.view.stage.rooms:
                 if rx <= x < rx + 256 and ry <= y < ry + 176:
                     text += f'   L{level} 0x{room:02x}'
                     break
@@ -906,7 +906,7 @@ def main():
     try:
         if world:
             canvas = world_canvas(not args.unlit, *spawn)
-            scene = canvas.scene()
+            stage = canvas.stage()
         elif args.name.startswith('canvas:'):
             name = args.name.removeprefix('canvas:')
             canvas = map_with_enemies(name, not args.unlit, *spawn)
@@ -915,15 +915,15 @@ def main():
                 paths = [f'map/{p}' for p in args.focus]
                 paths += [f'enemies/{e}' for p in args.focus for e in (p, f'{p}-enemies') if e in enemies]
                 canvas.focus(paths, dim=args.dim, transparency=args.transparency)
-            scene = canvas.scene()
+            stage = canvas.stage()
         elif args.focus:
             parser.error('--focus is for a canvas (canvas:NAME)')
         else:
-            scene = trivideo.Scene.of_render(trivideo.render(args.name, lit=not args.unlit))
+            stage = trivideo.Stage.of_render(trivideo.render(args.name, lit=not args.unlit))
     except ValueError as e:
         parser.error(str(e))
     app = QApplication(sys.argv)
-    window = Window(args.name or 'the world', canvas, scene, world)
+    window = Window(args.name or 'the world', canvas, stage, world)
     window.fps = min(FPS_RANGE[1], max(FPS_RANGE[0], args.fps))
     window.enemies = not args.no_enemies
     if world:

@@ -113,3 +113,65 @@ fn switching_while_it_plays_keeps_the_sample_clock() {
     let stats = live.stats();
     assert_eq!((stats.mismatched, stats.faults), (0, 0), "{stats:?}");
 }
+
+/// A song played by the driver alone writes, frame by frame, what the machine's music driver writes once the
+/// game has requested it: the title song from power on, for the ten seconds before Start.
+#[test]
+fn a_song_alone_plays_as_the_game_plays_it() {
+    use zcore::tracks::SongPlayer;
+    let Some(rom) = rom() else { return };
+    let mut nes = ZCore::power_on(rom.clone());
+    nes.set_sound(true);
+    let mut split = Tracks::new(&nes, RATE, Mix::ALL, true, false);
+    let mut pairs = Vec::new();
+    let mut alone = SongPlayer::new(rom, 0x80, RATE);
+    let (mut started, mut compared) = (None, 0);
+    let mut out = Vec::new();
+    for f in 0..600 {
+        split.prepare(&nes);
+        nes.run_frame(0, false);
+        split.run(&nes, &mut pairs);
+        if started.is_none() && nes.ram()[zcore::tracks::CUR_SONG] == 0x80 {
+            started = Some(f);
+        }
+        if started.is_none() {
+            continue;
+        }
+        assert!(alone.frame(&mut out), "frame {f}: the driver faulted");
+        let game: Vec<_> = split.driver_writes(Some(Track::Music)).iter().map(|w| (w.register, w.value)).collect();
+        let mine: Vec<_> = alone.writes().iter().map(|w| (w.register, w.value)).collect();
+        assert_eq!(mine, game, "frame {f} ({} into the song)", f - started.unwrap());
+        compared += 1;
+    }
+    assert!(compared > 500, "the title song started at {started:?}");
+    assert!(peak(&out) > 0.05, "the song is heard");
+}
+
+/// Every song is captured whole: heard, played without a fault; the six that repeat ($F1 bits, `asm:Song_PlayFrame`)
+/// with their loop point, the others ending. Played on, a looping song's driver writes, frame for frame, what it wrote
+/// from its loop point: going round the captured loop is the song going on.
+#[test]
+fn every_song_is_captured_with_its_loop() {
+    use zcore::tracks::{SONGS, SongPlayer, capture};
+    let Some(rom) = rom() else { return };
+    for (name, request) in SONGS {
+        let whole = capture(rom.clone(), request, RATE, 36_000);
+        assert!(peak(&whole.samples) > 0.02, "{name} is silent");
+        let loops = request & 0xF1 != 0;
+        assert_eq!(whole.loop_start.is_some(), loops, "{name}: {whole:?}");
+        assert!(whole.frames < 36_000 && whole.samples.len() > 48_000, "{name}: {} frames", whole.frames);
+        let Some((_, first)) = whole.loop_start else { continue };
+        let (first, end) = (first as usize, whole.frames as usize);
+        let mut player = SongPlayer::new(rom.clone(), request, RATE);
+        let mut writes = Vec::new();
+        let mut out = Vec::new();
+        for f in 0..end + (end - first) {
+            assert!(player.frame(&mut out), "{name}: fault at frame {f}");
+            writes.push(player.writes().iter().map(|w| (w.register, w.value)).collect::<Vec<_>>());
+        }
+        for k in 0..end - first {
+            assert_eq!(writes[end + k], writes[first + k], "{name}: frame {k} of the loop, played again");
+        }
+        println!("{name}: {:.1} s, loops from {:.1} s", whole.frames as f64 / 60.0988, first as f64 / 60.0988);
+    }
+}

@@ -1,23 +1,21 @@
 #!/usr/bin/env python3
 """Room map of the game with per-room statistics by scope: a full run, a segment of the route, the room alone.
 
-    .venv/bin/python zelda-map.py                         # models/ (or $TRIFORCE_MODELS_DIR), screens/ cache
+    .venv/bin/python zelda-map.py                         # models/ (or $TRIFORCE_MODELS_DIR)
     .venv/bin/python zelda-map.py --models-dir /tmp/m     # another models root
-    .venv/bin/python zelda-map.py --rerender              # rebuild every cached room screenshot
     .venv/bin/python zelda-map.py --stats FILE            # this room-stats file, not the newest
     .venv/bin/python zelda-map.py --clips off --level 4 --overlay deaths --screenshot map.png   # a picture, no window
     .venv/bin/python zelda-map.py --route NAME --level 5 --overlay labels                       # a draft route
 
-One tab per level (Overworld, Dungeon 1-9).  Each level's rooms are stitched into one picture: a room with a
-savestate (``triforce/states``) shows its playfield as Link enters it, rendered once and cached as a PNG in
-``screens/``.  An overworld room without a savestate is walked into from the game start (``start.state``): Link is
-put on the edge of the room next to it, with ``RoomId`` set to that room, and walks out, so the game scrolls into the
-room and draws it itself; he enters from the first side (S, N, E, W) with an opening, as the game was at its start
-(no secret opened).  So the overworld is always the full 16x8 grid.  Each PNG records the state it was rendered from
-and is re-rendered when that changes or the state is newer.  A dungeon room of ``game.yaml`` without a savestate is
-pictured through ``triforce.probe`` (Link put into the room from the game start: the room as the game draws it,
-lit, its monsters out); a cellar has no such picture, and a room the probe can't get into stays a dark tile (named
-on stderr).  A dungeon is the bounding box of its known rooms (``game.yaml``, savestates, eval data).
+One tab per level (Overworld, Dungeon 1-9).  Each level is the video's render of it (``video/DESIGN.md``,
+``trivideo``: drawn from the ROM, not the emulator, kept under ``video/assets/``): every room pristine as the game
+draws it (doors closed, no secret opened, dark rooms lit) with its monsters standing where the game places them for
+Link walking in going up (``PICTURE_ARRIVAL``), so the overworld is the full 16x8 grid and a dungeon every room of
+its map.  The view is a shot of the video's camera (each screen pixel the area-weighted average of the NES pixels it
+covers, in linear light): the pixels stay sharp at every zoom in, and nothing shimmers zoomed out.  The pictures need
+the video's module built once in the checkout (``cd video/py && maturin develop --release``); without it, or without
+the ROM, the map is drawn with dark tiles and says why on stderr.  A dungeon is the bounding box of its known rooms
+(``game.yaml``, savestates, eval data).
 
 Mouse wheel zooms around the cursor, dragging (or the arrow keys) pans, Home fits the map again, a click selects a
 room (the sidebar shows what is known about it).  The overlay buttons draw a value on every room with data in the
@@ -108,41 +106,34 @@ import argparse
 import html
 import json
 import math
-import os
 import re
 import signal
 import sys
-import time
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Optional
 
 import yaml
-from PIL import Image
-from PIL.PngImagePlugin import PngInfo
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, Signal
-from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QKeySequence, QPainter, QPainterPath, QPalette,
-                           QPen, QPixmap, QPolygonF, QShortcut, QTextCharFormat, QTextLayout, QTextOption)
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSizeF, Qt, Signal
+from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QKeySequence, QPainter, QPainterPath,
+                           QPalette, QPen, QPixmap, QPolygonF, QShortcut, QTextCharFormat, QTextLayout, QTextOption)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QMainWindow, QPushButton,
                                QRadioButton, QScrollArea, QTabBar, QVBoxLayout, QWidget)
 
 from triforce import draft_routes, registry
-from triforce._native import CHEAT_ITEMS, Game, game_rooms, routes, specialist_for
+from triforce._native import CHEAT_ITEMS, game_rooms, routes, specialist_for
 from triforce._native import route_steps as native_route_steps
 from triforce.paths import STATES_DIR
-from triforce.probe import Probe, ProbeError
 from triforce.room_stats import BOTH, CHAINS_DIR, ROOM_SCOPE, SCOPES as STAT_SCOPES, SWITCHES, load_evals_by_clips
 from triforce.room_stats import newest as newest_stats, parse_room_key, read as read_stats, room_entries, room_key
 
 ROOT = Path(__file__).resolve().parent
-SCREENS_DIR = ROOT / 'screens'
+VIDEO_PY = ROOT / 'video' / 'py'       # the video's Python library, trivideo (video/DESIGN.md)
+PICTURE_ARRIVAL = 'up'                 # the monsters on the map stand as for Link walking in going up
 LEVELS = range(10)                     # 0 = overworld, 1-9 = dungeons
 GRID_COLS, GRID_ROWS = 16, 8           # room id = row * 16 + col, on every level
-HUD_ROWS = 64                          # the frame is 240x256: HUD on top, then the 176-row playfield
 TILE_W, TILE_H = 256, 176
 STATE_NAME = re.compile(r'^(\d)_([0-9a-f]{2})(n|s|e|w|c|cave)(?:_v([2-9]|[1-9]\d+))?_(\d+)$')
-SCREEN_NAME = re.compile(r'^(\d)_([0-9a-f]{2})(cave)?\.png$')
-SIDE_ORDER = ('s', 'n', 'e', 'w', 'c', 'cave')     # which entry's savestate pictures a room
 ITEM_KINDS = ('heart', 'fairy', 'clock', 'rupee', 'blue_rupee', 'bombs')
 EXIT_ORDER = ('n', 's', 'e', 'w', 'cave', 'success', 'death', 'timeout', 'other')
 # Overlay colour scales: the value at which a room turns fully red (bad); zero (or better) is blue, half way purple.
@@ -197,22 +188,7 @@ LABEL_GREY = QColor('#c3c8d4')         # a label's enemies
 CURVE_BULGE = 0.09                     # a curved route link's bulge, as a share of its length
 CURVE_OPACITY = 0.4                    # a curved route link drawn again over the labels: the text stays readable
 STUB_OUT = 8                           # px a wrap exit's stub reaches beyond the room's edge
-PROBE_SOURCE = 'probe'                 # a cached PNG's source when triforce.probe pictured the room
 FIGHT_NOTE = re.compile(r'((?:\((?:cave|cellar)\) )?)(FIGHT\b:?)(.*)', re.S)   # a step's note that starts with FIGHT
-# Walking into an overworld room without a savestate (render_screens).  The edge test and the scroll:
-# zelda-asm/mechanics.md "Screen edges and room transitions"; the mazes: "Lost Woods and Lost Hills".
-WALK_IN_BASE = 'start'                 # the savestate it starts from: the game start, no secret opened
-WALK_IN_SIDES = {                      # side Link enters by -> (room he leaves - room, button, his coordinate there)
-    's': (0x10, 'UP', 0x3D), 'n': (-0x10, 'DOWN', 0xDD), 'e': (1, 'LEFT', 0x00), 'w': (-1, 'RIGHT', 0xF0)}
-WALK_IN_ARRIVAL = {'s': 0xDD, 'n': 0x3D, 'e': 0xF0, 'w': 0x00}       # where the scroll leaves him
-WALK_IN_MIDDLE = {'s': 0x78, 'n': 0x78, 'e': 0x8D, 'w': 0x8D}        # the middle of each side, on Link's grid
-WALK_IN_MAZES = {                      # Lost Woods, Lost Hills: side -> the MazeStep that leads there (the free exit,
-    0x61: {'w': 0, 'e': 3},            # or the 4th correct step); any other exit brings the maze room back
-    0x1B: {'e': 0, 's': 3}}
-WALK_IN_FRAMES = 200                   # the scroll takes 104 frames at most
-MODE, LEVEL, ROOM_ID, MAZE_STEP = 0x12, 0x10, 0xEB, 0x52F  # GameMode, CurLevel, RoomId, MazeStep
-GRID_TILES_W, GRID_TILES_H = 32, 22    # the playfield's 8x8 tiles (render_grid)
-BLOCKED = '#CPK='                      # render_grid: blocked, cave, push block, locked or barred door
 
 
 # --------------------------------------------------------------------------------------------------------- theme
@@ -342,7 +318,7 @@ def fmt_exits(exits: dict) -> str:
     return ' · '.join(f'{name} {count}' for name, count in items) or 'none'
 
 
-# ------------------------------------------------------------------------------------------ savestates & screens
+# ---------------------------------------------------------------------------------------------------- savestates
 
 Key = tuple[int, int, bool]            # (level, room, in_cave), like game_rooms()
 
@@ -370,168 +346,53 @@ def scan_states(states_dir: Path) -> dict[Key, list[str]]:
     return dict(states)
 
 
-def pick_state(names: list[str]) -> str:
-    """The savestate that pictures a room: the lowest chain, preferring entries in SIDE_ORDER and first visits."""
-    def rank(name):
-        _, _, side, chain, visit = parse_state_name(name)
-        return chain, SIDE_ORDER.index(side), visit, name
-    return min(names, key=rank)
+# ------------------------------------------------------------------------------------------------ room pictures
+
+class LevelPicture:
+    """A level as the video draws it (``room_pictures``): its rooms and their monsters as one ``trivideo`` stage, shot
+    by the video's camera: each screen pixel is the area-weighted average of the NES pixels it covers, in linear
+    light, so the NES pixels stay sharp at any zoom in and nothing shimmers or darkens zoomed out
+    (``video/DESIGN.md``)."""
+
+    def __init__(self, stage, rooms: dict[int, tuple[int, int]]):
+        self.stage = stage
+        self.rooms = rooms          # room -> its top-left corner on the stage
+
+    def shoot(self, x: float, y: float, zoom: float, width: int, height: int) -> QImage:
+        """What a camera with the stage point (x, y) at its top-left corner sees, ``zoom`` screen pixels a NES pixel;
+        transparent outside the rooms."""
+        data = self.stage.shoot(x, y, zoom, width, height)
+        return QImage(data, width, height, width * 4, QImage.Format.Format_RGBA8888).copy()
+
+    def room_image(self, room: int, width: int) -> QImage:
+        """One room, ``width`` screen pixels wide."""
+        x, y = self.rooms[room]
+        zoom = width / TILE_W
+        return self.shoot(x, y, zoom, width, round(TILE_H * zoom))
 
 
-def screen_name(key: Key) -> str:
-    level, room, in_cave = key
-    return f"{level}_{room:02x}{'cave' if in_cave else ''}.png"
-
-
-def cached_screens(screens_dir: Path) -> dict[Key, Path]:
-    """Every room screenshot in the cache."""
-    screens = {}
-    for path in Path(screens_dir).glob('*.png'):
-        match = SCREEN_NAME.match(path.name)
-        if match:
-            screens[(int(match[1]), int(match[2], 16), bool(match[3]))] = path
-    return screens
-
-
-def screen_source(path: Path) -> Optional[str]:
-    """The savestate a cached PNG was rendered from (its ``source`` text chunk), None if it has none."""
+def room_pictures(levels=LEVELS) -> dict[int, LevelPicture]:
+    """Level -> its picture: the video's render of the level (``overworld``, ``dungeonN``, dark rooms lit) under its
+    monsters (``<map>-enemies``, as the game places them for ``PICTURE_ARRIVAL``), composed by ``trivideo``.  Raises
+    ImportError when the video's module isn't built, ValueError when it can't draw (no ROM)."""
+    sys.path.insert(0, str(VIDEO_PY))
     try:
-        with Image.open(path) as image:
-            return image.info.get('source')
-    except OSError:
-        return None
-
-
-def walk_in_rooms(states: dict[Key, list[str]]) -> list[Key]:
-    """The overworld rooms without a savestate: pictured by walking in (``walk_in``)."""
-    return [(0, room, False) for room in range(GRID_COLS * GRID_ROWS) if (0, room, False) not in states]
-
-
-def walk_in_source(room: int, side: str) -> Optional[int]:
-    """The room Link leaves to enter ``room`` by ``side``: None off the map, or out of a maze room by a side that
-    can't lead out of it (``WALK_IN_MAZES``)."""
-    source = room + WALK_IN_SIDES[side][0]
-    if not 0 <= source < GRID_COLS * GRID_ROWS or side not in WALK_IN_MAZES.get(source, {side: 0}):
-        return None
-    return source
-
-
-def walk_in(game, base: Path, room: int, side: str, along: int) -> bool:
-    """Loads ``base`` (an overworld state), makes the room Link stands in the one beside ``room`` (``RoomId``; out of
-    a maze room with the ``MazeStep`` that leads there), puts him on its edge (at ``along`` on it) and holds the
-    direction until the game has scrolled into ``room`` and plays there (mode 5).  The game draws the room itself,
-    from its own data.  False if it didn't get there."""
-    _, button, edge = WALK_IN_SIDES[side]
-    source = walk_in_source(room, side)
-    game.load(str(base), randomize_rng=False)
-    x, y = (along, edge) if side in 'sn' else (edge, along)
-    game.apply_ram({'location': source, 'link_x': x, 'link_y': y})
-    if source in WALK_IN_MAZES:
-        game.write(MAZE_STEP, WALK_IN_MAZES[source][side])
-    for _ in range(WALK_IN_FRAMES):
-        game.press(button, 1)
-        if game.read(MODE) == 5 and game.read(LEVEL) == 0 and game.read(ROOM_ID) == room:
-            return True
-    return False
-
-
-def walk_in_spots(walkable: list[list[bool]], side: str) -> list[int]:
-    """Where Link can come in by ``side``: his coordinates along it (8-pixel grid) where the four tiles under his
-    lower half, as the scroll leaves him (``WALK_IN_ARRIVAL``), are walkable."""
-    def free(x, y):
-        row, col = (y - 0x38) // 8, x // 8          # the playfield starts at y $40; his lower half is y + 8 .. 15
-        return all(walkable[r][c] for r in (row, row + 1) for c in (col, col + 1))
-    arrival = WALK_IN_ARRIVAL[side]
-    if side in 'sn':
-        return [x for x in range(0, 0xF1, 8) if free(x, arrival)]
-    return [y for y in range(0x3D, 0xDE, 8) if free(arrival, y)]
-
-
-def walk_in_entry(walkable: list[list[bool]], room: int) -> Optional[tuple[str, int]]:
-    """(side, coordinate along it) where Link enters ``room``: the first side (S, N, E, W) with an opening wide enough
-    for him on its edge, at the opening nearest the middle of the side.  None if no side has one (an island)."""
-    for side in WALK_IN_SIDES:
-        spots = walk_in_spots(walkable, side) if walk_in_source(room, side) is not None else []
-        if spots:
-            return side, min(spots, key=lambda spot: (abs(spot - WALK_IN_MIDDLE[side]), spot))
-    return None
-
-
-def walk_in_playfield(game, base: Path, room: int):
-    """The playfield of overworld ``room`` on the first frame Link plays in it, walked into from ``base``.  A first
-    walk in (by the first side the map allows, at its middle) reads the room's tiles to choose where Link comes in
-    (``walk_in_entry``; that first side if none is open), so he doesn't stand in a rock."""
-    first = next(side for side in WALK_IN_SIDES if walk_in_source(room, side) is not None)
-    if not walk_in(game, base, room, first, WALK_IN_MIDDLE[first]):
-        raise RuntimeError(f"couldn't walk into overworld room 0x{room:02x}")
-    game.apply_ram({'link_y': 0xF8})        # below the playfield: the tile grid shows no Link
-    lines = game.state.render_grid().splitlines()[1:1 + GRID_TILES_H]
-    walkable = [[char not in BLOCKED for char in line[-GRID_TILES_W:]] for line in lines]
-    side, along = walk_in_entry(walkable, room) or (first, WALK_IN_MIDDLE[first])
-    if not walk_in(game, base, room, side, along):
-        raise RuntimeError(f"couldn't walk into overworld room 0x{room:02x} by its {side.upper()} side")
-    return game.screen()[HUD_ROWS:HUD_ROWS + TILE_H]
-
-
-def probe_rooms(rooms: dict, states: dict[Key, list[str]]) -> list[Key]:
-    """The dungeon rooms of ``game.yaml`` without a savestate: pictured through ``triforce.probe`` (a cellar is not
-    a room the probe enters)."""
-    return sorted(key for key in rooms if key[0] > 0 and not key[2] and key not in states)
-
-
-def render_screens(states: dict[Key, list[str]], screens_dir: Path, states_dir: Path = STATES_DIR,
-                   rerender: bool = False, probed: tuple = ()) -> tuple[dict[Key, Path], Counter]:
-    """Renders the playfield (256x176) of each room with a savestate into ``screens_dir``, of every overworld room
-    without one by walking into it from ``start.state`` (``walk_in_playfield``) and of the ``probed`` dungeon rooms
-    (``probe_rooms``) through ``triforce.probe`` (both when ``states_dir`` has ``start.state``).  A PNG is kept
-    unless it is older than its state or was rendered from another one (its ``source`` text chunk); ``rerender``
-    renders every room.  Returns the room -> PNG map and how many were rendered per level.  A savestate is loaded
-    through ``Game.load``, which runs to the first playable frame (game mode 5).  Each PNG is replaced only by its
-    new render, so a failed render keeps the cache; a room the probe can't get into is named on stderr and keeps
-    the picture it had, or none.  ``rerender`` drops the PNGs of rooms with no picture source once every room has
-    rendered."""
-    screens_dir = Path(screens_dir)
-    screens_dir.mkdir(parents=True, exist_ok=True)
-    sources = {key: (pick_state(names), Path(states_dir) / f'{pick_state(names)}.state')
-               for key, names in states.items()}
-    base = Path(states_dir) / f'{WALK_IN_BASE}.state'
-    if base.is_file():
-        sources.update({key: (f'{WALK_IN_BASE} walk-in', base) for key in walk_in_rooms(states)})
-        sources.update({key: (PROBE_SOURCE, base) for key in probed if key not in states})
-    screens, rendered = {}, Counter()
-    game = probe = None
-    for key, (source, state) in sorted(sources.items()):
-        out = screens_dir / screen_name(key)
-        if (rerender or not out.exists() or out.stat().st_mtime < state.stat().st_mtime
-                or screen_source(out) != source):
-            if source == PROBE_SOURCE:
-                try:
-                    probe = probe or Probe(states_dir)
-                    playfield = probe.playfield(key[0], key[1])
-                except ProbeError as error:
-                    print(f'zelda-map: no picture of {key[0]}:0x{key[1]:02x} ({error})', file=sys.stderr)
-                    if out.exists():
-                        screens[key] = out
-                    continue
-            else:
-                game = game or Game(render=True, states_dir=str(states_dir))
-                if key in states:
-                    game.load(str(state), randomize_rng=False)
-                    playfield = game.screen()[HUD_ROWS:HUD_ROWS + TILE_H]
-                else:
-                    playfield = walk_in_playfield(game, state, key[1])
-            info = PngInfo()
-            info.add_text('source', source)
-            tmp = out.with_suffix('.tmp')
-            Image.fromarray(playfield).save(tmp, format='PNG', pnginfo=info)
-            os.replace(tmp, out)
-            rendered[key[0]] += 1
-        screens[key] = out
-    if rerender:
-        for key, path in cached_screens(screens_dir).items():
-            if key not in sources:
-                path.unlink()
-    return screens, rendered
+        import trivideo     # pylint: disable=import-outside-toplevel  # the video's library, only for the pictures
+    except ImportError as error:
+        raise ImportError(f"the video's module isn't built ({error}): cd video/py && maturin develop --release") \
+            from error
+    finally:
+        sys.path.remove(str(VIDEO_PY))
+    pictures = {}
+    for level in levels:
+        name = 'overworld' if level == 0 else f'dungeon{level}'
+        rooms = trivideo.canvas(name, lit=True)
+        monsters = trivideo.canvas(f'{name}-enemies', lit=True, arrival=PICTURE_ARRIVAL)
+        level_map = trivideo.Canvas.empty(f'zelda-map-{name}', rooms.width, rooms.height)
+        picture = level_map.add('rooms', rooms).add('monsters', monsters, z=1).compose()
+        pictures[level] = LevelPicture(trivideo.Stage.of_render(picture),
+                                       {room: (x, y) for _, room, x, y in picture.rooms})
+    return pictures
 
 
 # --------------------------------------------------------------------------------------------------- eval data
@@ -1212,13 +1073,13 @@ class MapView(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMinimumSize(400, 300)
         self.bounds = (0, 0, GRID_COLS, GRID_ROWS)
-        self.tiles: dict[int, QPixmap] = {}
+        self.picture: Optional[LevelPicture] = None     # the level's rooms (None: dark tiles)
+        self._shot: Optional[tuple[tuple, QImage]] = None   # the last shot of the picture and where it was taken
         self.badges: dict[int, tuple[str, QColor]] = {}
         self.selected: Optional[int] = None
         self.scale = 1.0
         self.origin = QPointF(0, 0)
         self.fitted = True
-        self._scaled: dict[int, QPixmap] = {}
         self._press: Optional[QPoint] = None
         self._last = QPointF()
         self._dragging = False
@@ -1237,9 +1098,9 @@ class MapView(QWidget):
         self._laid: dict[int, tuple] = {}               # room -> its label laid out at this zoom (lay_label)
 
     # model
-    def set_level(self, bounds, tiles: dict[int, QPixmap], view: Optional[tuple] = None):
+    def set_level(self, bounds, picture: Optional[LevelPicture], view: Optional[tuple] = None):
         """Shows a level; ``view`` is a saved (scale, origin, fitted), else the map is fitted."""
-        self.bounds, self.tiles, self._scaled, self._laid = bounds, tiles, {}, {}
+        self.bounds, self.picture, self._shot, self._laid = bounds, picture, None, {}
         if view and not view[2]:
             self.scale, self.origin, self.fitted = view
             self.update()
@@ -1298,7 +1159,7 @@ class MapView(QWidget):
         self.scale = self.fit_scale()
         self.origin = QPointF((self.width() - width * self.scale) / 2, (self.height() - height * self.scale) / 2)
         self.fitted = True
-        self._scaled, self._laid = {}, {}
+        self._laid = {}
         self.update()
 
     def tile_rect(self, room: int) -> QRect:
@@ -1332,7 +1193,7 @@ class MapView(QWidget):
         self.origin = pos - anchor * scale
         self.scale = scale
         self.fitted = False
-        self._scaled, self._laid = {}, {}
+        self._laid = {}
         self.update()
 
     def pan(self, dx: float, dy: float):
@@ -1341,14 +1202,17 @@ class MapView(QWidget):
         self.update()
 
     # painting
-    def scaled_tile(self, room: int, size: QSize) -> QPixmap:
-        pixmap = self._scaled.get(room)
-        if pixmap is None or pixmap.size() != size:
-            mode = (Qt.TransformationMode.SmoothTransformation if size.width() < TILE_W
-                    else Qt.TransformationMode.FastTransformation)      # crisp NES pixels when zoomed in
-            pixmap = self.tiles[room].scaled(size, Qt.AspectRatioMode.IgnoreAspectRatio, mode)
-            self._scaled[room] = pixmap
-        return pixmap
+    def shot(self) -> QImage:
+        """The level's picture as the view shows it: one shot of the video's camera over the whole widget (the map
+        point at the widget's top-left corner, ``scale`` screen pixels a NES pixel), kept while the view stands."""
+        col0, row0, _, _ = self.bounds
+        room, (x, y) = next(iter(self.picture.rooms.items()))
+        dx, dy = x - (room % GRID_COLS - col0) * TILE_W, y - (room // GRID_COLS - row0) * TILE_H
+        place = (-self.origin.x() / self.scale + dx, -self.origin.y() / self.scale + dy, self.scale,
+                 self.width(), self.height())
+        if self._shot is None or self._shot[0] != place:
+            self._shot = place, self.picture.shoot(*place)
+        return self._shot[1]
 
     def paintEvent(self, _event):
         painter = QPainter(self)
@@ -1356,15 +1220,16 @@ class MapView(QWidget):
         view = self.rect()
         grid = QPen(with_alpha(C.border, 200), 1)
         for room in self.rooms():
+            if self.picture is not None and room in self.picture.rooms:
+                continue
             rect = self.tile_rect(room)
             if not rect.intersects(view) or rect.width() < 1 or rect.height() < 1:
                 continue
-            if room in self.tiles:
-                painter.drawPixmap(rect.topLeft(), self.scaled_tile(room, rect.size()))
-            else:
-                painter.fillRect(rect, C.card)
-                painter.setPen(grid)
-                painter.drawRect(rect.adjusted(0, 0, -1, -1))
+            painter.fillRect(rect, C.card)
+            painter.setPen(grid)
+            painter.drawRect(rect.adjusted(0, 0, -1, -1))
+        if self.picture is not None:
+            painter.drawImage(0, 0, self.shot())
         for room in self.dimmed:
             rect = self.tile_rect(room)
             if rect.intersects(view):
@@ -1862,10 +1727,11 @@ class MapWindow(QMainWindow):
     """Level tabs, the overlay, scope, clips and route buttons, the marks' legend and Reload on top; the map; the
     selected room's sidebar on the right; the data's sources in the status bar.  ``stats_path`` is a room-stats file
     (``triforce.room_stats``); without one, ``stats_dir`` is searched for the newest at every reload; with neither
-    (or none found) the map shows the room-only scope of the promoted models' evaluations.  ``clips`` is the
-    selector's first state, ``route`` the route drawn first (``route_names``; None: no route)."""
+    (or none found) the map shows the room-only scope of the promoted models' evaluations.  ``pictures`` are the
+    levels' pictures (``room_pictures``; a room without one is a dark tile), ``clips`` is the selector's first state,
+    ``route`` the route drawn first (``route_names``; None: no route)."""
 
-    def __init__(self, models_dir: Path, screens: dict[Key, Path], states: dict[Key, list[str]],
+    def __init__(self, models_dir: Path, pictures: dict[int, LevelPicture], states: dict[Key, list[str]],
                  rooms: Optional[dict] = None, run_id: Optional[str] = None, route: Optional[str] = None,
                  stats_path: Optional[Path] = None, stats_dir: Optional[Path] = None, clips: str = BOTH):
         super().__init__()
@@ -1882,8 +1748,7 @@ class MapWindow(QMainWindow):
         self.shown: dict[int, list[int]] = {}       # route step index -> the map rooms it is drawn in (step_rooms)
         self.problems: list[str] = []               # what is wrong with a draft route (draft_routes.problems)
         self.data_status = ''                       # the status bar's text about the statistics
-        self.pixmaps = {key: QPixmap(str(path)) for key, path in screens.items()}
-        self.pixmaps = {key: pixmap for key, pixmap in self.pixmaps.items() if not pixmap.isNull()}
+        self.pictures = pictures
         self.stats: dict[Key, dict] = {}            # the promoted models' merged evaluations (the details)
         self.sources: list[dict] = []
         self.stats_path, self.stats_dir = stats_path, stats_dir
@@ -1995,12 +1860,11 @@ class MapWindow(QMainWindow):
         column.setContentsMargins(14, 12, 14, 12)
         self.title = QLabel(objectName='title')
         self.picture = QLabel()
-        self.cave_picture = QLabel()
         self.details = QLabel()
         self.details.setWordWrap(True)
         self.details.setTextFormat(Qt.TextFormat.RichText)
         self.details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        for widget in (self.title, self.picture, self.cave_picture, self.details):
+        for widget in (self.title, self.picture, self.details):
             column.addWidget(widget)
         column.addStretch(1)
         scroll.setWidget(content)
@@ -2120,10 +1984,10 @@ class MapWindow(QMainWindow):
         if level != self.level or not keep_view:
             self.views[self.level] = self.view.view_state()
         self.level = level
-        tiles = {key[1]: pixmap for key, pixmap in self.pixmaps.items() if key[0] == level and not key[2]}
+        picture = self.pictures.get(level)
         bounds = level_bounds(level, self.level_rooms(level))
         view = self.view.view_state() if keep_view and bounds == self.view.bounds else self.views.get(level)
-        self.view.set_level(bounds, tiles, view)
+        self.view.set_level(bounds, picture, view)
         self.view.set_marks(door_marks(self.rooms, level), stairs_marks(self.rooms, level, self.cellars),
                             tunnel_links(self.cellars, level))
         self.view.set_route(route_rooms(self.plan, level, self.cellars, self.clips),
@@ -2240,7 +2104,6 @@ class MapWindow(QMainWindow):
     def update_sidebar(self):
         room = self.selected.get(self.level)
         self.picture.clear()
-        self.cave_picture.clear()
         if room is None:        # no room: the route's way through the level, step by step
             self.title.setText(level_name(self.level))
             steps = [step for step in way_plan(self.plan, self.clips) if step['level'] == self.level]
@@ -2250,11 +2113,9 @@ class MapWindow(QMainWindow):
                 if steps else ''))
             return
         self.title.setText(f'{level_name(self.level)} · 0x{room:02x}')
-        cave = self.cave_key(self.level, room)
-        for label, key in ((self.picture, (self.level, room, False)), (self.cave_picture, cave)):
-            pixmap = self.pixmaps.get(key)
-            if pixmap:
-                label.setPixmap(pixmap.scaledToWidth(400, Qt.TransformationMode.SmoothTransformation))
+        picture = self.pictures.get(self.level)
+        if picture is not None and room in picture.rooms:
+            self.picture.setPixmap(QPixmap.fromImage(picture.room_image(room, 400)))
         self.details.setText(self.room_html(self.level, room))
 
     def room_html(self, level: int, room: int) -> str:
@@ -2271,8 +2132,7 @@ class MapWindow(QMainWindow):
         rows = [('Location', level_name(level)), ('Room', f'0x{room:02x} (column {room % GRID_COLS:X}, '
                                                           f'row {room // GRID_COLS})'),
                 *([('Name', name)] if name else []),
-                ('Cave', f'{cave_text} (pictured below the room)' if cave in self.pixmaps
-                 else cave_text if has_cave else 'no')]
+                ('Cave', cave_text if has_cave else 'no')]
         parts = [html_rows(rows)]
         for key in ((level, room, False), cave) if has_cave else ((level, room, False),):
             table = scope_rows(self.scopes, room_key(*key), self.current_scope(), self.clips)
@@ -2281,14 +2141,10 @@ class MapWindow(QMainWindow):
         for key in ((level, room, False), cave) if has_cave else ((level, room, False),):
             where = 'Cave' if key[2] else 'Room'
             names = self.states.get(key, [])
-            pictured = pick_state(names) if names else None
-            states = '<br>'.join(f"{name}{' (pictured)' if name == pictured else ''}" for name in names)
+            states = '<br>'.join(names)
             info = self.rooms.get(key)
             enemies = ', '.join(f'{name} ×{count}' for name, count in ((info or {}).get('enemies') or {}).items())
-            how = ('' if names or key not in self.pixmaps or key[2] else
-                   ' (pictured by walking in from the game start)' if key[0] == 0 else
-                   ' (pictured through the probe: lit, as the game draws it)')
-            details = [('Savestates', states or f'none{how}'),
+            details = [('Savestates', states or 'none'),
                        ('Specialist', specialist_for(key) or 'none'),
                        ('Enemies', enemies or ('none' if info else 'unknown (not in game.yaml)')),
                        ('Treasure', str((info or {}).get('treasure') or 'none'))]
@@ -2314,9 +2170,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--models-dir', type=Path, default=None,
                         help="models root (default $TRIFORCE_TEAM's or $TRIFORCE_MODELS_DIR, <repo>/models while it "
                              "exists, else the store's current team)")
-    parser.add_argument('--screens-dir', type=Path, default=SCREENS_DIR,
-                        help="room screenshot cache (default <repo>/screens)")
-    parser.add_argument('--rerender', action='store_true', help="render every room screenshot again")
     parser.add_argument('--run-id', default=None,
                         help="use each specialist's <run-id> evaluation where it has one, else the promoted run's")
     parser.add_argument('--route', default=None, choices=route_names(),
@@ -2360,24 +2213,16 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     states = scan_states(STATES_DIR)
     rooms = game_rooms()
-    probed = probe_rooms(rooms, states)
-    started = time.perf_counter()
     try:
-        screens, rendered = render_screens(states, args.screens_dir, STATES_DIR, args.rerender, probed)
-    except Exception as error:      # pylint: disable=broad-except  # no ROM etc.: show what the cache has
-        print(f"zelda-map: can't render room screenshots ({error}); using the cache", file=sys.stderr)
-        pictured = {*states, *walk_in_rooms(states), *probed}
-        screens = {key: path for key, path in cached_screens(args.screens_dir).items() if key in pictured}
-        rendered = Counter()
-    if rendered:
-        counts = ', '.join(f'{level_name(level)} {count}' for level, count in sorted(rendered.items()))
-        print(f"zelda-map: rendered {sum(rendered.values())} room screenshots ({counts}) in "
-              f"{time.perf_counter() - started:.1f}s into {args.screens_dir}", file=sys.stderr)
+        pictures = room_pictures()
+    except Exception as error:      # pylint: disable=broad-except  # not built, no ROM: the map without pictures
+        print(f"zelda-map: no room pictures ({error})", file=sys.stderr)
+        pictures = {}
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName('zelda-map')
     apply_theme(app)
     signal.signal(signal.SIGINT, signal.SIG_DFL)
-    window = MapWindow(registry.models_root(args.models_dir), screens, states, rooms, run_id=args.run_id,
+    window = MapWindow(registry.models_root(args.models_dir), pictures, states, rooms, run_id=args.run_id,
                        route=args.route, stats_path=args.stats, stats_dir=None if args.stats else CHAINS_DIR,
                        clips=args.clips)
     window.resize(1600, 960)

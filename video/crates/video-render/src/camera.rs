@@ -14,6 +14,15 @@ use crate::Image;
 use anyhow::ensure;
 use std::sync::{Arc, LazyLock, OnceLock};
 
+/// The threads a picture is drawn on when nothing else is drawing beside it.
+pub fn default_threads() -> usize {
+    std::thread::available_parallelism().map_or(4, |n| n.get()).min(16)
+}
+
+/// Output pixels [`Camera::inside`] keeps from a picture's edges: a zoomed-out level's edge pixel can average in the
+/// transparent padding of an odd-sized level, and that pixel spans less than two output pixels.
+const INSIDE_MARGIN: f64 = 2.0;
+
 /// sRGB byte to linear light.
 static TO_LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
     std::array::from_fn(|i| {
@@ -63,6 +72,11 @@ impl Pyramid {
 
     pub fn width(&self) -> u32 {
         self.base.width
+    }
+
+    /// Whether every pixel of the picture is opaque.
+    pub fn opaque(&self) -> bool {
+        self.base.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255)
     }
 
     pub fn height(&self) -> u32 {
@@ -224,6 +238,11 @@ pub struct Rect {
 }
 
 impl Rect {
+    /// Whether every pixel of `other` is in this rectangle.
+    pub fn contains(self, other: Rect) -> bool {
+        self.x0 <= other.x0 && self.y0 <= other.y0 && other.x1 <= self.x1 && other.y1 <= self.y1
+    }
+
     pub fn intersect(self, other: Rect) -> Option<Rect> {
         let r = Rect {
             x0: self.x0.max(other.x0),
@@ -232,6 +251,19 @@ impl Rect {
             y1: self.y1.min(other.y1),
         };
         (r.x0 < r.x1 && r.y0 < r.y1).then_some(r)
+    }
+
+    /// The pixels of this rectangle outside `other`, as up to four rectangles that do not overlap (the rows above and
+    /// below it, then the columns beside it).
+    pub fn minus(self, other: Rect) -> Vec<Rect> {
+        let Some(cut) = self.intersect(other) else { return vec![self] };
+        let pieces = [
+            Rect { y1: cut.y0, ..self },
+            Rect { y0: cut.y1, ..self },
+            Rect { y0: cut.y0, y1: cut.y1, x1: cut.x0, ..self },
+            Rect { y0: cut.y0, y1: cut.y1, x0: cut.x1, ..self },
+        ];
+        pieces.into_iter().filter(|r| r.x0 < r.x1 && r.y0 < r.y1).collect()
     }
 }
 
@@ -270,7 +302,7 @@ impl Camera {
     fn shoot(&self, pyramid: &Pyramid) -> anyhow::Result<Image> {
         let mut out = Image::new(self.width, self.height);
         let all = Rect { x0: 0, y0: 0, x1: self.width, y1: self.height };
-        self.shoot_onto_clipped(pyramid, Place::ORIGIN, &[], &mut out, all)?;
+        self.shoot_onto_clipped(pyramid, Place::ORIGIN, &[], &mut out, all, default_threads())?;
         Ok(out)
     }
 
@@ -288,10 +320,33 @@ impl Camera {
         (x0 < x1 && y0 < y1).then_some(Rect { x0, y0, x1, y1 })
     }
 
+    /// The output pixels a picture of `size` placed at `place` covers whole (every one inside the picture, a margin
+    /// of [`INSIDE_MARGIN`] output pixels kept from its edges for the zoomed-out levels' padded edges), if any: an
+    /// opaque picture is opaque there.
+    pub fn inside(&self, size: (u32, u32), place: Place) -> Option<Rect> {
+        let zoom = self.zoom * place.scale;
+        let (cx, cy) = ((self.x - place.x) / place.scale, (self.y - place.y) / place.scale);
+        let span = |c: f64, size: u32, limit: u32| -> (u32, u32) {
+            let first = ((-c * zoom).ceil() + INSIDE_MARGIN).max(0.0);
+            let end = (((f64::from(size) - c) * zoom).floor() - INSIDE_MARGIN).min(f64::from(limit));
+            if end <= first { (0, 0) } else { (first as u32, end as u32) }
+        };
+        let (x0, x1) = span(cx, size.0, self.width);
+        let (y0, y1) = span(cy, size.1, self.height);
+        (x0 < x1 && y0 < y1).then_some(Rect { x0, y0, x1, y1 })
+    }
+
     /// Draw what the camera sees of a picture placed at `place`, with `looks` applied innermost first, over `out`
-    /// (the camera's size), touching only the output pixels it covers inside `clip`.
-    pub fn shoot_onto_clipped(&self, pyramid: &Pyramid, place: Place, looks: &[Look], out: &mut Image, clip: Rect)
-    -> anyhow::Result<()> {
+    /// (the camera's size), touching only the output pixels it covers inside `clip`, on up to `threads` threads.
+    pub fn shoot_onto_clipped(
+        &self,
+        pyramid: &Pyramid,
+        place: Place,
+        looks: &[Look],
+        out: &mut Image,
+        clip: Rect,
+        threads: usize,
+    ) -> anyhow::Result<()> {
         self.check()?;
         ensure!((out.width, out.height) == (self.width, self.height), "the output is not the camera's size");
         if looks.iter().any(|l| l.transparency >= 1.0) {
@@ -353,8 +408,7 @@ impl Camera {
         };
         // Threads pay off only on a large region (a whole screen), not on a sprite.
         let pixels = rows * (ox1 - ox0) as usize;
-        let threads =
-            if pixels < 1 << 16 { 1 } else { std::thread::available_parallelism().map_or(4, |n| n.get()).min(16) };
+        let threads = if pixels < 1 << 16 { 1 } else { threads.max(1) };
         if threads == 1 {
             shade_rows(0, region);
             return Ok(());
