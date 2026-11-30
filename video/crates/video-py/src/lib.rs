@@ -664,6 +664,14 @@ fn moments(py: Python<'_>, path: &std::path::Path) -> PyResult<video_render::mom
     .map_err(|e| err(format!("{}: {e:#}", path.display())))
 }
 
+/// The replay frame the game of the replay at `path` starts on: the first past the title and the file menu, just
+/// after Start is pressed on the file to play (a replay from a state already playing: 0). From its moments, read once
+/// and kept.
+#[pyfunction]
+fn game_started(py: Python<'_>, path: PathBuf) -> PyResult<u32> {
+    Ok(moments(py, &path)?.started.unwrap_or(0))
+}
+
 /// A monster by name as the game draws it in its room (`video_render::enemies::monster`): in `room` of `level` (that
 /// room's palette), else the first room the game spawns it in, `level`'s own rooms first.
 fn monster_animation(name: &str, level: Option<u8>, room: Option<u8>) -> PyResult<video_render::canvas::Animation> {
@@ -839,7 +847,8 @@ mod _video {
     #[pymodule_export]
     use super::{
         PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, controller, follow_path, index_progress,
-        highlights, monster, render, render_frames, replay, replay_enemies, room_names, song_capture, splits_panel,
+        game_started, highlights, monster, render, render_frames, replay, replay_enemies, room_names, song_capture,
+        splits_panel,
         explode,
         explode_progress,
     };

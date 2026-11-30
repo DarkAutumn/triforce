@@ -198,7 +198,10 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   `- replay: PATH` (relative to the checkout): `mode: overlay` (only the play area, over the room it is in, in world
   coordinates: the overworld at 0, 0) or `as-played` (the whole screen, a 256 x 240 box at x, y); `menus: false`
   and `scrolls: false` leave the menuing and the room scrolls out; `start` a replay frame or `first-drawn` (the
-  default: the first frame that draws anything). A replay plays on the scene's clock (frame t of the scene is its
+  default: the first frame that draws anything); `skip-title-screen: true` instead of `start` (the owner, Nov 29:
+  "skip the big sit where we wait on the main menu"): from the game's start, the first frame past the title and the
+  file menu, just after Start is pressed on the file to play (`Moments::started`; the full run's: frame 4073, 108
+  frames before Link can move). A replay plays on the scene's clock (frame t of the scene is its
   frame t). A canvas is the size of the canvases on it; a replay draws over them wherever it goes. **An item's x and
   y, and a camera's anchors, may measure canvases** (the owner, Nov 29: "I'd like it expressed that way in the yaml
   too, not a hard value"): a number or a sum of numbers and `<canvas>.<left|top|width|height|right|bottom>` with

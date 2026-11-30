@@ -31,6 +31,7 @@ __all__ = [
     "explode",
     "explode_progress",
     "follow_path",
+    "game_started",
     "index_progress",
     "highlights",
     "monster",
@@ -129,6 +130,12 @@ def explode(path: str | Path, scrolls: bool = True, caves: bool = True, curtains
     anything holds it. Also returns every room: (level, room, frames in its loop)."""
     inner, rooms = _video.explode(Path(path), scrolls, caves, curtains, blank_screens, start, map, hold)
     return Canvas(inner), rooms
+
+
+def game_started(path: str | Path) -> int:
+    """The replay frame the game of the replay at `path` starts on: the first past the title and the file menu, just
+    after Start is pressed on the file to play (a replay from a state already playing: 0). Read once and kept."""
+    return _video.game_started(Path(path))
 
 
 def explode_progress() -> tuple[int, int]:

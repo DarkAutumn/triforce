@@ -29,6 +29,8 @@ COMPARISONS = ("=", "<", "<=", ">", ">=")
 EPSILON = 1e-6
 REPLAY_MODES = ("overlay", "as-played", "explode")
 FIRST_DRAWN = "first-drawn"
+# A replay item started on its game's first frame past the title and the file menu (`skip-title-screen: true`).
+GAME_START = "game-start"
 
 DURATION = re.compile(r"^(\d+(?:\.\d+)?)(s|f)$")
 CUE = re.compile(r"^@(\d+):([0-5]\d)(?:\.(\d{1,3}))?(?:\s+\[([^\]]+)\])?$")
@@ -110,8 +112,10 @@ class SceneError(ValueError):
 @dataclass(frozen=True)
 class Item:
     """One thing on a canvas of the file: another canvas (`canvas`), or a replay (`replay`, a path relative to the
-    checkout) drawn `mode` from replay frame `start` (`first-drawn`: the first frame that draws anything), with or
-    without its menuing and room scrolls. A replay plays on the scene's clock: its frame t is the scene's frame t.
+    checkout) drawn `mode` from replay frame `start` (`first-drawn`: the first frame that draws anything; `game-start`,
+    `skip-title-screen: true`: the first frame past the title and the file menu, just after Start begins the game),
+    with or without its menuing and room scrolls. A replay plays on the scene's clock: its frame t is the scene's frame
+    t.
     `explode`: every room of `map` it plays in at once, each looping its own frames (`trivideo.explode`), never
     menuing; `caves: false` leaves the caves out, `curtains: false` the curtains (a level's, from the black of the
     level loading to the room open; the end of a level's and the ending's closing), `blank-screens: true` keeps the
@@ -439,7 +443,7 @@ CANVAS_ITEM_KEYS = ("canvas", *ITEM_KEYS, "animation-speed")
 MONSTER_ITEM_KEYS = ("monster", "level", "room", *ITEM_KEYS, "animation-speed")
 EXPLODE_ONLY_KEYS = ("caves", "curtains", "blank-screens", "map", "hold-short-rooms")
 REPLAY_ITEM_KEYS = ("replay", "mode", "menus", "scrolls", *EXPLODE_ONLY_KEYS, "controller", "splits", "room-names",
-                    "highlights", "start", *ITEM_KEYS)
+                    "highlights", "start", "skip-title-screen", *ITEM_KEYS)
 CONTROLLER_KEYS = ("x", "y", "width", "detail")
 SPLITS_KEYS = ("x", "y", "width", "height", "detail", "font", "title", "subtitle", "splits")
 SPLIT_KEYS = ("name", "level", "wr", "boss")
@@ -520,7 +524,12 @@ def _item(where: str, item) -> Item:
             if highlights > 12:
                 raise SceneError(f"{hw}.detail: {highlights} is finer than 12 (3072 x 2880 for the screen)")
     start = item.get("start", FIRST_DRAWN)
-    if start != FIRST_DRAWN:
+    if "skip-title-screen" in item:
+        if "start" in item:
+            raise SceneError(f"{where}.skip-title-screen: a replay starts at its start: or after its title, not both")
+        if _bool(f"{where}.skip-title-screen", item["skip-title-screen"]):
+            start = GAME_START
+    elif start != FIRST_DRAWN:
         start = _int(f"{where}.start", start, 0)
     menus = mode != "explode" and _bool(f"{where}.menus", item.get("menus", True))
     world_map = item.get("map", "world")
@@ -996,16 +1005,19 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
 
     def replay(item: Item):
         """The replay item's render, and the replay frame its frame 0 is (an explosion's: 0)."""
+        start = item.start
+        if start == GAME_START:
+            start = trivideo.game_started(REPO / item.replay)
         if item.mode == "explode":
-            start = 0 if item.start == FIRST_DRAWN else item.start
+            start = 0 if start == FIRST_DRAWN else start
             return trivideo.explode(REPO / item.replay, scrolls=item.scrolls, caves=item.caves,
                                     curtains=item.curtains, blank_screens=item.blank_screens, start=start,
                                     map=item.map, hold=item.hold)[0], start
         skips = dict(skip_menus=not item.menus, skip_scrolls=not item.scrolls)
-        opened = trivideo.replay(REPO / item.replay, item.mode, start=0 if item.start == FIRST_DRAWN else item.start,
+        opened = trivideo.replay(REPO / item.replay, item.mode, start=0 if start == FIRST_DRAWN else start,
                                  highlights=item.highlights is not None, **skips)
-        if item.start != FIRST_DRAWN:
-            return opened, item.start
+        if start != FIRST_DRAWN:
+            return opened, start
         first = opened.first_drawn(0)
         if first is None:
             raise SceneError(f"{spec.path}: replay {item.replay} never draws anything as {item.mode}")

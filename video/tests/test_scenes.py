@@ -57,6 +57,11 @@ def test_a_replay_item_says_how_it_is_drawn():
     text = f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, start: 17000, x: 100}}]}}\n" + BASE
     item = scenes.parse(text, "t").canvases["a"][0]
     assert (item.mode, item.start, item.x) == ("as-played", 17000, 100)
+    text = f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, skip-title-screen: true}}]}}\n" + BASE
+    assert scenes.parse(text, "t").canvases["a"][0].start == scenes.GAME_START
+    text = f"canvases: {{a: [{{replay: {REPLAY}, skip-title-screen: true, start: 5}}]}}\n" + BASE
+    with pytest.raises(scenes.SceneError, match="not both"):
+        scenes.parse(text, "t")
 
 
 def test_an_as_played_replay_may_show_its_controller():

@@ -4,11 +4,11 @@
 
 canvases:
   screen:
-    # From replay frame 4200 while it is being workshopped (Link playing, not the file select); leave start out for
-    # the run from power on.
+    # From just after Start begins the game (replay frame 4073): the title and the file select, where the run idles
+    # before it picks its file, left out.
     - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
       mode: as-played
-      start: 4200
+      skip-title-screen: true
       # The pad the run is played with, its buttons lit frame for frame: x, y from the game's top-left in the
       # game's pixels (the game is 256 x 240), width in them too; drawn 6 times finer, sharp at the camera's 4.5.
       controller:
@@ -56,9 +56,9 @@ cameras:
 shots:
   run:
     show: cam
-    # To Zelda touched, the replay's last frame (136,842): 132,643 frames from frame 4200 (the video counts 60 a
-    # second, the NES 60.0988).
-    for: 132643f
+    # To Zelda touched, the replay's last frame (136,842): 132,770 frames from the game's start at frame 4073 (the
+    # video counts 60 a second, the NES 60.0988).
+    for: 132770f
 ---
 @0:00
 The whole run.
