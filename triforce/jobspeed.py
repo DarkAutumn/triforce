@@ -418,7 +418,8 @@ def final_line(con, job: dict) -> Optional[str]:
 
 class Watch:
     """The wrapper's side (``job.run_job``): every ``SAMPLE_SECONDS`` a sample of the job's report, its mark into the
-    row, and a notice in the job's log when it turns SLOW or back.  Runs on its own thread and connection; any
+    row, and a notice in the job's log when it turns SLOW or back.  Runs on its own thread and connection; a locked
+    database is tried again until the next sample is due (``jobqueue.begin``, said in the job's log), and any
     failure of the queue's db is skipped (the job goes on)."""
 
     def __init__(self, job_id: int, say, directory: Optional[Path] = None, interval: Optional[float] = None):
@@ -432,7 +433,7 @@ class Watch:
         """One sample and judgement; returns the mark."""
         con = q.connect(self.directory)
         try:
-            with q.transaction(con):
+            with q.transaction(con, self.interval, lambda text: self.say(f"#{self.job_id} speed sample: {text}")):
                 if sample(con, self.job_id, now) is None:
                     return None
                 job = q.read_jobs(con, 'id = ?', (self.job_id,))[0]

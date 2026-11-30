@@ -4,7 +4,7 @@ the exit code is the command's (the wrapper's own lines go to stderr, ``triforce
 (SIGTERM, SIGINT, SIGHUP) stops the job: forwarded to the command's process group, which never outlives the wrapper.
 
     triforce job run --agent A --task T --subtask S --desc "one sentence" [--express] [--timeout 40m] -- COMMAND...
-    triforce job golden --agent A --task T --timeout 10m [--subtask S] [--desc ...] [-- racer options]
+    triforce job golden --agent A --task T --timeout 10m [--subtask S] [--desc ...] [--version V] [-- racer options]
     triforce job build --agent A --task T [--timeout D] [-- maturin options]
     triforce job test SUITE... --agent A --task T [--build] [--timeout D] [-- one suite's options]
                                                   (SUITE: python, asm, check, rust; all = the four)
@@ -81,8 +81,10 @@ MODELS_DIR_ENV = 'TRIFORCE_MODELS_DIR'      # registry.MODELS_DIR_ENV: a models 
 # (load 3-5): one process 410-433 s; 6 processes 78 s, 8 61 s, 12 71 s.  The tools lane runs two test jobs at
 # once: two suites of 8 leave 4 of the 20 threads to the owner's player and the jobs.
 PYTEST_WORKERS = 8
-# The Rust suite: the release-tests profile is release without link-time optimisation (Cargo.toml)
-CARGO_TEST = ('cargo', 'test', '--profile', 'release-tests', '--workspace', '--features', 'zelda/zcore')
+# The Rust suite: the release-tests profile is release without link-time optimisation (Cargo.toml). The video's
+# crates (video/crates/*) build with the workspace but are their own suite (video/DESIGN.md "Ground rules").
+CARGO_TEST = ('cargo', 'test', '--profile', 'release-tests', '--workspace', '--features', 'zelda/zcore',
+              '--exclude', 'video-render', '--exclude', 'video-py')
 
 
 class JobError(Exception):
@@ -230,11 +232,13 @@ class Stopped(Exception):
 
 class Wrapper:
     """One job: joins the line (``join``), waits for a place (``wait``), runs its steps as children and records
-    how it ended (``finish``)."""
+    how it ended (``finish``).  Its every write waits out a database another connection keeps locked past the busy
+    timeout (``transaction``) for up to ``patience`` seconds (``jobqueue.LOCKED_SECONDS``)."""
 
-    def __init__(self, directory: Optional[Path] = None):
+    def __init__(self, directory: Optional[Path] = None, patience: Optional[float] = None):
         self.directory = q.queue_dir() if directory is None else Path(directory)
         self.con = q.connect(self.directory)
+        self.patience = q.LOCKED_SECONDS if patience is None else patience
         self.id: Optional[int] = None
         self.row: dict = {}
         self.job_fd: Optional[int] = None
@@ -276,6 +280,11 @@ class Wrapper:
     def name(self) -> str:
         return q.label(self.row)
 
+    def transaction(self):
+        """``jobqueue.transaction`` with the wrapper's patience: a locked database is tried again, said in the job's
+        log once a minute (``jobqueue.begin``), so a stalled disk ends neither the wrapper nor its job."""
+        return q.transaction(self.con, self.patience, say)
+
     def join(self, fields: dict) -> int:
         """Records the job as ``queued`` and holds its job lock (its liveness) from the same transaction on."""
         now = time.time()
@@ -285,7 +294,7 @@ class Wrapper:
         columns = [key for key in row if key in q._COLUMNS]     # pylint: disable=protected-access
         values = [json.dumps(row[key]) if key in q._JSON and row[key] is not None else row[key]  # pylint: disable=protected-access
                   for key in columns]
-        with q.transaction(self.con):
+        with self.transaction():
             # One worktree, one agent name; ``setup`` runs in the main checkout for another tree, under any name.
             others = [r['agent'] for r in self.con.execute(
                 "SELECT DISTINCT agent FROM jobs WHERE checkout = ? AND agent != ? AND verb != 'setup'",
@@ -309,7 +318,7 @@ class Wrapper:
         update = ignored = None
         while True:
             self.check_stop()
-            with q.transaction(self.con):
+            with self.transaction():
                 now = time.time()
                 current = q.turn(self.con, self.directory, self.id, now)
                 if current.place is not None:
@@ -328,9 +337,20 @@ class Wrapper:
             time.sleep(q.POLL_SECONDS)
 
     def set_steps(self, steps: list[dict]):
-        self.row['steps'] = steps
-        with q.transaction(self.con):
-            q.update(self.con, self.id, steps=steps)
+        self.record(steps=steps)
+
+    def record(self, **fields):
+        """Sets ``fields`` on the job's row while its commands run (its steps, its command's pid).  A database still
+        locked past the wrapper's patience leaves them unrecorded, said in the job's log: the row's bookkeeping never
+        ends the job."""
+        self.row.update(fields)
+        try:
+            with self.transaction():
+                q.update(self.con, self.id, **fields)
+        except sqlite3.OperationalError as error:
+            if not q.locked(error):
+                raise
+            say(f"{self.name}: its {', '.join(fields)} not recorded ({error}); the job goes on")
 
     def run_commands(self, steps: list[Step], env: dict, ended=None) -> list[int]:
         """Runs ``steps``' commands at the same time (one step: just it), each in its own process group at the job's
@@ -365,9 +385,7 @@ class Wrapper:
                 if self.stopped is not None:        # a stop noted while the command was starting
                     self._signal(self.stopped, None)
             if running:
-                self.row['child'] = running[0][1].pid
-                with q.transaction(self.con):
-                    q.update(self.con, self.id, child=running[0][1].pid)
+                self.record(child=running[0][1].pid)
             pending = dict(running)
             while pending:
                 for index, child in list(pending.items()):
@@ -471,7 +489,7 @@ class Wrapper:
             except (OSError, ValueError):
                 plan = None
             work = q.chain_seconds(work, actual, status, plan if isinstance(plan, dict) else None)
-        with q.transaction(self.con):
+        with self.transaction():
             q.update(self.con, self.id, status=status, finished_ts=now, exit_code=code, result=result)
             moved = self.con.execute("SELECT moved_ts FROM jobs WHERE id = ?", (self.id,)).fetchone()
             self.con.execute("INSERT INTO history (job, kind, work, estimate, actual, status, finished_ts, moved) "
@@ -602,6 +620,9 @@ def build_parser() -> argparse.ArgumentParser:
                              "express's 10m, it may take that queue)")
     golden.add_argument('--out', default=None, help="the replays' folder (default runs/golden/<yymmdd-hhmmss>)")
     golden.add_argument('--count', type=int, default=1, help="golden paths raced, each from its own seeds")
+    golden.add_argument('--version', default=None,
+                        help="the version the race lands (its replays archived under it; default the checkout's "
+                             "VERSION: a replay's META says the version of the code that played)")
     builder = sub.add_parser('build', help="maturin develop --release in this checkout (tools lane), then its stamp")
     _common(builder, subtask=False, desc=False)
     builder.add_argument('--timeout', type=parse_duration, default=None)
@@ -996,7 +1017,7 @@ def cmd_golden(args, extra: list[str]) -> int:
     models = next((extra[i + 1] for i, token in enumerate(extra[:-1]) if token == '--models-dir'),
                   next((token.split('=', 1)[1] for token in extra if token.startswith('--models-dir=')), None))
     try:
-        version = (root / 'VERSION').read_text(encoding='utf-8').strip()
+        version = args.version or (root / 'VERSION').read_text(encoding='utf-8').strip()
     except OSError:
         version = 'unknown'
     subtask = args.subtask or (Path(models).name if models else version)
@@ -1012,9 +1033,15 @@ def cmd_golden(args, extra: list[str]) -> int:
     fields = _fields(args, 'golden', q.JOBS_LANE, 'golden', command, root, RUN_NICE, subtask, description,
                      work=None, estimate=args.timeout, express=0, timeout=args.timeout)
 
+    archiver = root / 'scripts' / 'archive_replays.py'
+    # An older checkout's archiver has no --version (it names by META, as before); this one's files the race as the
+    # version raced: --version, else the checkout's VERSION.
+    named = version != 'unknown' and archiver.is_file() and "'--version'" in archiver.read_text(encoding='utf-8')
+
     def archive():
         if out.is_dir() and any(out.glob('*.tfreplay')):
-            subprocess.run([python, str(root / 'scripts' / 'archive_replays.py'), str(out)], cwd=root, check=False)
+            subprocess.run([python, str(archiver), str(out), *(['--version', version] if named else [])], cwd=root,
+                           check=False)
     return run_job(fields, [Step('golden', command, root)], args.timeout,
                    on_timeout=lambda: f"no golden path in {minutes:g} minutes", after=archive)
 
@@ -1141,7 +1168,6 @@ def cmd_setup(args) -> int:
 def cmd_list(args) -> int:
     con = q.connect()
     try:
-        now = time.time()
         if args.calibration:
             history = q.read_history(con)
             rows = q.calibration(history)
@@ -1152,7 +1178,8 @@ def cmd_list(args) -> int:
             print('rates: ' + ', '.join(f"{unit} {rate:.3g} s (default {q.DEFAULT_RATES[unit]:.3g})"
                                         for unit, rate in rates.items()))
             return 0
-        with q.transaction(con):
+        with q.transaction(con, q.LOCKED_SECONDS, say):
+            now = time.time()       # once the lock is ours: a wait for a locked database leaves no stale time
             q.sweep(con, q.queue_dir(), now)
             since = 0.0 if args.all else now - 3600
             jobs = q.read_jobs(con, "status IN ('queued', 'running') OR finished_ts >= ?", (since,))
@@ -1203,7 +1230,7 @@ def cmd_history(args) -> int:
     con = q.connect()
     try:
         rows = q.past(con, None if args.since is None else time.time() - args.since, args.agent)
-        with q.transaction(con):
+        with q.transaction(con, q.LOCKED_SECONDS, say):
             config = q.load_config(q.queue_dir(), con)
     finally:
         con.close()
@@ -1256,7 +1283,7 @@ def cmd_speed(args) -> int:
     con = q.connect()
     try:
         if args.backfill:
-            with q.transaction(con):
+            with q.transaction(con, q.LOCKED_SECONDS, say):
                 filled = jobspeed.backfill(con, detached_dir())
             print(f"backfilled {filled} trainings")
             return 0
@@ -1338,8 +1365,8 @@ def cmd_queues(args) -> int:
             raise JobError(f"{q.config_path(directory)} is there already: edit it, or move it away first") from error
     con = q.connect(directory)
     try:
-        now = time.time()
-        with q.transaction(con):
+        with q.transaction(con, q.LOCKED_SECONDS, say):
+            now = time.time()
             q.sweep(con, directory, now)
             state = q.survey(con, directory, now)
     finally:
