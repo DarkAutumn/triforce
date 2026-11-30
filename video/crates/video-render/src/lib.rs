@@ -14,6 +14,7 @@ pub mod canvas;
 pub mod controller;
 pub mod enemies;
 pub mod explode;
+pub mod held;
 pub mod highlight;
 pub mod moments;
 pub mod movie;

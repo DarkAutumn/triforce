@@ -31,7 +31,11 @@ CAMERA_PROPERTIES = ("left", "top", "width", "height", "right", "bottom", "x", "
 CANVAS_PROPERTIES = ("left", "top", "width", "height", "right", "bottom")
 COMPARISONS = ("=", "<", "<=", ">", ">=")
 EPSILON = 1e-6
-REPLAY_MODES = ("overlay", "as-played", "explode")
+# How a replay item is drawn: in the world, its play area over the room it is in, a camera following it on the room
+# (`follow-room`, moving to the next room through a scroll's frames) or on Link (`follow-link`); the whole screen
+# (`as-played`); every room at once (`explode`).
+REPLAY_MODES = ("follow-room", "follow-link", "as-played", "explode")
+IN_THE_WORLD = ("follow-room", "follow-link")
 FIRST_DRAWN = "first-drawn"
 # A replay item started on its game's first frame past the title and the file menu (`skip-title-screen: true`).
 GAME_START = "game-start"
@@ -116,12 +120,13 @@ class SceneError(ValueError):
 @dataclass(frozen=True)
 class Item:
     """One thing on a canvas of the file: another canvas (`canvas`), or a replay (`replay`, a path relative to the
-    checkout) drawn `mode` from replay frame `start` (`first-drawn`: the first frame that draws anything; `game-start`,
-    `skip-title-screen: true`: the first frame past the title and the file menu, just after Start begins the game; a
-    place in the run, `runs.Position`: `3x4d-10`), with or without its menuing and room scrolls, to `until` (a place
-    in the run: it stops drawing there), its stretches `play` faster or with other sound. A replay plays on the
-    scene's clock: its frame t is the scene's frame t, or, one a camera jumps to, from the frame of the jump.
-    `name`: what cameras and panels follow it by, and jumps go to.
+    checkout) drawn `mode` (REPLAY_MODES) from replay frame `start` (`first-drawn`: the first frame that draws
+    anything; `game-start`, `skip-title-screen: true`: the first frame past the title and the file menu, just after
+    Start begins the game; a place in the run, `runs.Position`: `3x4d-10`), with or without its menuing and room
+    scrolls, to `until` (a place in the run: it stops drawing there), its stretches `play` faster or with other sound;
+    in the world with `hold_rooms`, each room it leaves held as it left it, under it (`trivideo.held_rooms`). A replay
+    plays on the scene's clock: its frame t is the scene's frame t, or, one a camera jumps to, from the frame of the
+    jump. `name`: what cameras and panels follow it by, and jumps go to.
     `explode`: every room of `map` it plays in at once, each looping its own frames (`trivideo.explode`), never
     menuing; `caves: false` leaves the caves out, `curtains: false` the curtains (a level's, from the black of the
     level loading to the room open; the end of a level's and the ending's closing), `blank-screens: true` keeps the
@@ -139,7 +144,7 @@ class Item:
     animation_speed: float = 1.0
     replay: str | None = None
     name: str | None = None
-    mode: str = "overlay"
+    mode: str = "follow-room"
     menus: bool = True
     scrolls: bool = True
     caves: bool = True
@@ -150,6 +155,7 @@ class Item:
     start: "int | str | runs.Position" = FIRST_DRAWN
     until: "int | runs.Position | None" = None
     play: tuple["Play", ...] = ()
+    hold_rooms: bool = False
     highlights: int | None = None  # the detail a replay's highlights are drawn at, None: none
     sound: "GameSound | None" = None  # the game's own sound on the replay's frames, None: silent
     monster: str | None = None
@@ -483,7 +489,7 @@ MONSTER_ITEM_KEYS = ("monster", "level", "room", *ITEM_KEYS, "animation-speed")
 EXPLODE_ONLY_KEYS = ("caves", "curtains", "blank-screens", "map", "hold-short-rooms")
 PLAYED_ONLY_KEYS = ("name", "until", "play", "highlights", "sound")  # what an exploded replay doesn't take
 REPLAY_ITEM_KEYS = ("replay", "name", "mode", "menus", "scrolls", *EXPLODE_ONLY_KEYS, "highlights", "start",
-                    "skip-title-screen", "until", "play", "sound", *ITEM_KEYS)
+                    "skip-title-screen", "until", "play", "sound", "hold-rooms", *ITEM_KEYS)
 GAME_SOUND_KEYS = ("music", "effects", "low-health-beep", "volume")
 PLAY_KEYS = ("from", "to", "speed", "sound")
 PANEL_KEYS = ("content", "follow", "x", "y", "width", "height", "scale", "z", "detail", "font", "title", "subtitle",
@@ -527,9 +533,11 @@ def _item(where: str, item) -> Item:
     path = REPO / str(item["replay"])
     if not path.is_file():
         raise SceneError(f"{where}.replay: no replay {item['replay']} (paths are relative to {REPO})")
-    mode = item.get("mode", "overlay")
+    mode = item.get("mode", "follow-room")
     if mode not in REPLAY_MODES:
         raise SceneError(f"{where}.mode: {mode!r} is not one of {', '.join(REPLAY_MODES)}")
+    if "hold-rooms" in item and mode not in IN_THE_WORLD:
+        raise SceneError(f"{where}.hold-rooms: only a replay in the world ({' or '.join(IN_THE_WORLD)}) holds rooms")
     if mode == "explode" and "menus" in item:
         raise SceneError(f"{where}.menus: an exploded replay never shows the menuing")
     for key in EXPLODE_ONLY_KEYS:
@@ -584,7 +592,7 @@ def _item(where: str, item) -> Item:
                 curtains=_bool(f"{where}.curtains", item.get("curtains", True)),
                 blank_screens=_bool(f"{where}.blank-screens", item.get("blank-screens", False)),
                 map=world_map, hold=hold, start=start, until=until, play=play, highlights=highlights, sound=sound,
-                **placed)
+                hold_rooms=_bool(f"{where}.hold-rooms", item.get("hold-rooms", False)), **placed)
 
 
 def _position(where: str, value) -> runs.Position | int:
@@ -851,6 +859,9 @@ def _following_camera(where: str, cam: str, raw: dict, canvases: dict[str, list[
         if cname != canvas:
             raise SceneError(f"{where}.{key}: {item_name} is on {cname}, not on the camera's canvas {canvas}")
         item = canvases[cname][i]
+        if item.mode not in IN_THE_WORLD:
+            raise SceneError(f"{where}.{key}: {item_name} is {item.mode}; a camera follows a replay in the world "
+                             f"({' or '.join(IN_THE_WORLD)})")
         if not all(isinstance(v, (int, float)) for v in (item.x, item.y)):
             raise SceneError(f"{where}.{key}: {item_name}'s x and y are numbers when a camera follows it")
         return item_name
@@ -1149,8 +1160,14 @@ class Scene:
 
 # A replay item's area when nothing else on its canvas gives the canvas a size (an exploded replay's: its map's, the
 # built-in canvas of that name, or the world).
-REPLAY_SIZES = {"overlay": None, "explode": None, "as-played": (256, 240)}
+REPLAY_SIZES = {"follow-room": None, "follow-link": None, "explode": None, "as-played": (256, 240)}
 PANEL_Z = 1_000_000  # panels' z on the screen: over every camera
+
+
+def _drawn(mode: str) -> str:
+    """How `trivideo.replay` draws a replay item of `mode`: both ways of following it draw its play area in the
+    world (`overlay`)."""
+    return "overlay" if mode in IN_THE_WORLD else mode
 
 
 @dataclass
@@ -1158,11 +1175,13 @@ class Planned:
     """A replay item on the scene's clock: the replay frame each of its frames shows (`frames`, its skips left out,
     its stretches played faster, to its `until`), its sound's parts on each (`mixes`), the scene frame it enters at
     (`begin`); `drawn` when it is drawn on them (an `until`, a stretch or a later entry; else it is opened as it
-    always is, on the same frames)."""
+    always is, on the same frames); `level`, its sound's level each scene frame while a camera follows it (the camera
+    on it or not: `runs.Following.loudness`), None when no camera does."""
     frames: list[int]
     mixes: list[int]
     begin: int
     drawn: bool
+    level: list[float] | None = None
 
 
 @dataclass
@@ -1238,11 +1257,12 @@ def _schedule(spec: Spec) -> Schedule:
         cname, i = named[name]
         return spec.canvases[cname][i]
 
-    def link(name: str) -> list[tuple[float, float]]:
-        """Link's place in the canvas on each of a run's frames."""
+    def places(name: str) -> list[tuple[float, float]]:
+        """Where a camera following a run centres on each of its frames, in the canvas: the room's middle
+        (`follow-room`), Link (`follow-link`)."""
         item = item_of(name)
-        opened = trivideo.replay(REPO / item.replay, item.mode, frames=plans[named[name]].frames)
-        path = trivideo.follow_path(opened)
+        opened = trivideo.replay(REPO / item.replay, _drawn(item.mode), frames=plans[named[name]].frames)
+        path = trivideo.room_path(opened) if item.mode == "follow-room" else trivideo.follow_path(opened)
         return [(item.x + x * item.scale, item.y + y * item.scale) for x, y in
                 runs.filled([path.at(t) for t in range(len(path))])]
 
@@ -1262,8 +1282,13 @@ def _schedule(spec: Spec) -> Schedule:
         for jump, start in zip(cam.jumps, starts):
             plan = plans[named[jump.to]]
             plan.begin, plan.drawn = start, True
-        run_list = [runs.Run(name, plans[named[name]].begin, plans[named[name]].frames, link(name)) for name in names]
-        follows[cam.name] = runs.following(cam.size, cam.zoom, run_list, list(cam.jumps), starts)
+        run_list = [runs.Run(name, plans[named[name]].begin, plans[named[name]].frames, places(name))
+                    for name in names]
+        follow = follows[cam.name] = runs.following(cam.size, cam.zoom, run_list, list(cam.jumps), starts)
+        # Each run heard while the camera is on it, the loudest a camera makes it where several follow it.
+        for i, name in enumerate(names):
+            plan, level = plans[named[name]], follow.loudness(i)
+            plan.level = level if plan.level is None else [max(a, b) for a, b in zip(plan.level, level)]
 
     panels = {}
     for panel in spec.panels:
@@ -1302,7 +1327,7 @@ def open_replay(spec_path: str, item: Item, plan: Planned | None = None):
     import trivideo  # noqa: PLC0415  (the pure part above reads files without the module's ROM)
 
     if plan is not None and plan.drawn:
-        return trivideo.replay(REPO / item.replay, item.mode, highlights=item.highlights is not None,
+        return trivideo.replay(REPO / item.replay, _drawn(item.mode), highlights=item.highlights is not None,
                                frames=plan.frames, delay=plan.begin), plan.frames[0]
     start = item.start
     if start == GAME_START:
@@ -1315,7 +1340,7 @@ def open_replay(spec_path: str, item: Item, plan: Planned | None = None):
                                 curtains=item.curtains, blank_screens=item.blank_screens, start=start,
                                 map=item.map, hold=item.hold)[0], start
     skips = dict(skip_menus=not item.menus, skip_scrolls=not item.scrolls)
-    opened = trivideo.replay(REPO / item.replay, item.mode, start=0 if start == FIRST_DRAWN else start,
+    opened = trivideo.replay(REPO / item.replay, _drawn(item.mode), start=0 if start == FIRST_DRAWN else start,
                              highlights=item.highlights is not None, **skips)
     if start != FIRST_DRAWN:
         return opened, start
@@ -1323,13 +1348,13 @@ def open_replay(spec_path: str, item: Item, plan: Planned | None = None):
     if first is None:
         raise SceneError(f"{spec_path}: replay {item.replay} never draws anything as {item.mode}")
     start = opened.replay_frame(first)
-    return opened.reopen(item.mode, start=start, **skips), start
+    return opened.reopen(_drawn(item.mode), start=start, **skips), start
 
 
 def game_sound(spec_path: str, item: Item, plan: Planned | None = None):
     """A replay item's own sound (`item.sound`'s parts of it, at its volume, or its plan's stretches') on the frames it
-    shows, from the scene's frame 0 (silent until it enters): 48 kHz mono float samples (full scale 1), 800 a frame.
-    Made once (one pass over the replay) and kept."""
+    shows, from the scene's frame 0 (silent until it enters), at its plan's level while a camera follows it: 48 kHz
+    mono float samples (full scale 1), 800 a frame. Made once (one pass over the replay) and kept."""
     import numpy as np  # noqa: PLC0415
 
     import trivideo  # noqa: PLC0415
@@ -1339,13 +1364,19 @@ def game_sound(spec_path: str, item: Item, plan: Planned | None = None):
         opened, _ = open_replay(spec_path, item)
         pcm = trivideo.replay_sound(opened, music=sound.music, effects=sound.effects,
                                     heart_beep=sound.low_health_beep)
-        return np.frombuffer(pcm, dtype="<i2").astype(np.float32) * (sound.volume / 32767)
-    opened = trivideo.replay(REPO / item.replay, item.mode, frames=plan.frames)
-    varies = any(m != plan.mixes[0] for m in plan.mixes)
-    pcm = trivideo.replay_sound(opened, music=sound.music, effects=sound.effects, heart_beep=sound.low_health_beep,
-                                mixes=bytes(plan.mixes) if varies else None)
-    samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) * (sound.volume / 32767)
-    return np.concatenate([np.zeros(plan.begin * 800, dtype=np.float32), samples])
+        samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) * (sound.volume / 32767)
+    else:
+        opened = trivideo.replay(REPO / item.replay, _drawn(item.mode), frames=plan.frames)
+        varies = any(m != plan.mixes[0] for m in plan.mixes)
+        pcm = trivideo.replay_sound(opened, music=sound.music, effects=sound.effects,
+                                    heart_beep=sound.low_health_beep, mixes=bytes(plan.mixes) if varies else None)
+        samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) * (sound.volume / 32767)
+        samples = np.concatenate([np.zeros(plan.begin * 800, dtype=np.float32), samples])
+    if plan is not None and plan.level is not None:
+        # The level between frames eased sample by sample (no step a frame), held past the camera's end.
+        at = np.arange(len(samples), dtype=np.float64) / 800
+        samples = samples * np.interp(at, np.arange(len(plan.level)), plan.level).astype(np.float32)
+    return samples
 
 
 def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None) -> Scene:
@@ -1399,6 +1430,12 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None) -> Scene:
                 built.add(lit, trivideo.highlights(content, item.highlights), *place(item), item.z, item.scale)
                 if item.dim or item.transparency:
                     built.set(lit, dim=item.dim, transparency=item.transparency)
+            if item.hold_rooms:
+                # The rooms it has left, as it left them: one z under it, over what is under it.
+                held = f"{item_name}-held"
+                built.add(held, trivideo.held_rooms(content), *place(item), item.z - 1, item.scale)
+                if item.dim or item.transparency:
+                    built.set(held, dim=item.dim, transparency=item.transparency)
         return built
 
     def panel_canvas(panel: Panel) -> trivideo.Canvas:

@@ -185,10 +185,30 @@ def smooth(s: float) -> float:
 @dataclass(frozen=True)
 class Following:
     """A camera's following: for each scene frame from 0 to the end of its last run, its view's top-left and zoom,
-    and whose run it shows (the run it is on; in a jump, the one it leaves until halfway)."""
+    and whose run it shows (the run it is on; in a jump, the one it leaves until halfway); its jumps and the scene
+    frames they start at."""
     path: list[tuple[float, float, float]]
     runs: list[Run]
     shown: list[int]  # each frame's index into `runs`
+    jumps: list[Jump]
+    starts: list[int]
+
+    def loudness(self, i: int) -> list[float]:
+        """The sound of its `i`th run, a level (0-1) each scene frame to the camera's end: full while the camera is
+        on the run; through a jump the run left fading out as the camera zooms out (the jump's first half) and the
+        run it goes to fading in as it zooms in (its second half), eased; silent before and after (the owner, Nov 30:
+        "the old sound needs to be left behind")."""
+        levels = []
+        for f in range(len(self.path)):
+            level = 1.0
+            if i > 0:
+                start, half = self.starts[i - 1], self.jumps[i - 1].frames / 2
+                level = smooth((f - start - half) / half)
+            if i + 1 < len(self.runs):
+                start, half = self.starts[i], self.jumps[i].frames / 2
+                level *= 1 - smooth((f - start) / half)
+            levels.append(level)
+        return levels
 
 
 def following(size: tuple[int, int], zoom: float, runs: list[Run], jumps: list[Jump],
@@ -219,7 +239,7 @@ def following(size: tuple[int, int], zoom: float, runs: list[Run], jumps: list[J
             showing = on + 1 if s >= 0.5 else on
         path.append((x - width / 2 / z, y - height / 2 / z, z))
         shown.append(showing)
-    return Following(path, runs, shown)
+    return Following(path, runs, shown, list(jumps), list(starts))
 
 
 def shown_frames(follow: Following, frames: int) -> list[int]:

@@ -52,8 +52,8 @@ REPLAY = "replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay"
 def test_a_replay_item_says_how_it_is_drawn():
     text = f"canvases: {{a: [{{replay: {REPLAY}}}]}}\n" + BASE
     item = scenes.parse(text, "t").canvases["a"][0]
-    assert (item.canvas, item.mode, item.menus, item.scrolls, item.start) == (None, "overlay", True, True,
-                                                                            "first-drawn")
+    assert (item.canvas, item.mode, item.menus, item.scrolls, item.start, item.hold_rooms) == (
+        None, "follow-room", True, True, "first-drawn", False)
     text = f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, start: 17000, x: 100}}]}}\n" + BASE
     item = scenes.parse(text, "t").canvases["a"][0]
     assert (item.mode, item.start, item.x) == ("as-played", 17000, 100)
@@ -67,6 +67,13 @@ def test_a_replay_item_says_how_it_is_drawn():
     text = f"canvases: {{a: [{{replay: {REPLAY}, skip-title-screen: true, start: 5}}]}}\n" + BASE
     with pytest.raises(scenes.SceneError, match="not both"):
         scenes.parse(text, "t")
+    # In the world, the camera on the room or on Link, each room it leaves held or not; `overlay` is no mode now.
+    assert (replay_item("mode: follow-link, hold-rooms: true").mode, replay_item("hold-rooms: true").hold_rooms) == (
+        "follow-link", True)
+    with pytest.raises(scenes.SceneError, match="only a replay in the world .* holds rooms"):
+        replay_item("mode: as-played, hold-rooms: true")
+    with pytest.raises(scenes.SceneError, match="'overlay' is not one of follow-room, follow-link, as-played"):
+        replay_item("mode: overlay")
 
 
 def replay_item(extra: str) -> scenes.Item:
@@ -151,7 +158,7 @@ shots: {s: {show: cam, until: cam.done}}
 """
 
 
-def test_a_camera_follows_link_through_runs_and_jumps_between_them():
+def test_a_camera_follows_a_run_and_jumps_between_runs():
     def camera(keys: str) -> scenes.CameraSpec:
         return scenes.parse(FOLLOWING % (REPLAY, REPLAY, REPLAY, keys), "t").cameras["cam"]
 
@@ -168,6 +175,10 @@ def test_a_camera_follows_link_through_runs_and_jumps_between_them():
                          ("follow: a, jumps: [{at: never, to: b}]", "is not a place in a run")):
         with pytest.raises(scenes.SceneError, match=message):
             camera(bad)
+    text = (f"canvases: {{world: [{{replay: {REPLAY}, name: a, mode: as-played}}]}}\n"
+            "cameras: {cam: {canvas: world, follow: a}}\nshots: {s: {show: cam, until: cam.done}}")
+    with pytest.raises(scenes.SceneError, match="a is as-played; a camera follows a replay in the world"):
+        scenes.parse(text, "t")
 
 
 def test_a_following_cameras_place_is_the_scenes_frame_not_the_shots():
@@ -225,7 +236,7 @@ def test_an_exploded_replay_never_menus_and_may_leave_things_out():
     for key, value in (("caves", "false"), ("curtains", "false"), ("blank-screens", "true"), ("map", "overworld"),
                        ("hold-short-rooms", "{under: 1s, to: 1s}")):
         with pytest.raises(scenes.SceneError, match=f"only an exploded replay .* takes {key}"):
-            scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: overlay, {key}: {value}}}]}}\n" + BASE, "t")
+            scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: follow-room, {key}: {value}}}]}}\n" + BASE, "t")
     for bad, message in (("map: moon", "is not one of world, overworld, dungeons"),
                          ("hold-short-rooms: {under: 1s}", "to is required")):
         with pytest.raises(scenes.SceneError, match=message):
@@ -339,7 +350,7 @@ BASE = "cameras: {c: {canvas: overworld, fit: height}}\nshots: {s: {show: c, for
     ("cameras: {c: {canvas: overworld, fit: height, start: {left: 0, right: 5}}}\n" + BASE.split("\n")[1], "",
      "one of left and right"),
     ("canvases: {a: [{canvas: overworld-enemies, animation-speed: 0}]}\n" + BASE, "", "is not above 0"),
-    ("canvases: {a: [{replay: " + REPLAY + ", mode: boxed}]}\n" + BASE, "", "is not one of overlay, as-played"),
+    ("canvases: {a: [{replay: " + REPLAY + ", mode: boxed}]}\n" + BASE, "", "is not one of follow-room, follow-link"),
     ("canvases: {a: [{replay: replays/nope.tfreplay}]}\n" + BASE, "", "no replay replays/nope.tfreplay"),
     ("canvases: {a: [{replay: " + REPLAY + ", animation-speed: 0.5}]}\n" + BASE, "",
      "unknown key 'animation-speed'"),

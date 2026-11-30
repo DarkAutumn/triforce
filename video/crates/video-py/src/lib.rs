@@ -1022,13 +1022,40 @@ fn follow_path(py: Python<'_>, replay: &PyReplay) -> PyResult<PyFollowPath> {
     Ok(PyFollowPath { path })
 }
 
+/// The path a camera follows the room along through `replay` (an overlay: the middle of its play area in the world,
+/// moving to the next room through a scroll's frames), on its own timeline. Uses the replay's index.
+#[pyfunction]
+fn room_path(py: Python<'_>, replay: &PyReplay) -> PyResult<PyFollowPath> {
+    let render = Arc::clone(&replay.render);
+    let path = py.detach(|| replay_index(&render).map(|index| render.room_path(&index))).map_err(anyhow_err)?;
+    Ok(PyFollowPath { path })
+}
+
+/// The rooms `replay` (an overlay) leaves, each held as it left it (`video_render::held`): a canvas the world's size,
+/// on `replay`'s own timeline (its plan's entry and frames). Uses the replay's index; the pictures are rendered once
+/// and kept under the assets.
+#[pyfunction]
+fn held_rooms(py: Python<'_>, replay: &PyReplay) -> PyResult<PyCanvas> {
+    let shown = frame_map(py, &replay.render)?;
+    let render = Arc::clone(&replay.render);
+    let rom = Arc::clone(ROM.as_ref().map_err(err)?);
+    let canvas = py
+        .detach(|| {
+            let index = replay_index(&render)?;
+            let dir = assets_root().join("replays");
+            video_render::held::canvas(rom, render.bytes(), &index, shown.frames(), render.entry(), &dir)
+        })
+        .map_err(anyhow_err)?;
+    Ok(PyCanvas { name: "held-rooms".to_owned(), canvas })
+}
+
 #[pymodule]
 mod _video {
     #[pymodule_export]
     use super::{
-        PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, controller, follow_path, index_progress,
-        game_started, highlights, monster, render, render_frames, render_movie, replay, replay_enemies, replay_sound,
-        room_entries, room_names, song_capture, splits_panel,
+        PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, controller, follow_path, held_rooms,
+        index_progress, game_started, highlights, monster, render, render_frames, render_movie, replay, replay_enemies,
+        replay_sound, room_entries, room_names, room_path, song_capture, splits_panel,
         explode,
         explode_progress,
     };

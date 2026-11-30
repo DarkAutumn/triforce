@@ -1,12 +1,12 @@
 # The run's highlights in the world: the maps, their monsters, and the run played over them where it was in the
-# world, a camera following Link; to skip ahead the camera jumps to the same run further on (zooming out, across and
-# back in on Link there), the run it left playing on until it stops. The splits and the controller on the right
-# show the run the camera follows.
+# world, a camera following the room it is in; to skip ahead the camera jumps to the same run further on (zooming
+# out, across and back in on the room there), the run it left playing on until it stops, heard only while the camera
+# is on it. The splits and the controller on the right show the run the camera follows.
 
 canvases:
   world:
-    # The world's maps (the overworld, the dungeons under it), their monsters on a layer over them, the runs over
-    # those; nothing over the runs.
+    # The world's maps (the overworld, the dungeons under it), their monsters on a layer over them, the rooms each
+    # run has left as it left them (`hold-rooms`, one z under the run), the runs over those; nothing over the runs.
     - canvas: overworld
     - canvas: dungeons
       y: 1584
@@ -18,9 +18,13 @@ canvases:
     # From just after Start begins the game, through Dungeon 3 to the room before Manhandla's (3x4d), where the
     # next one has already taken over. `name`: what the camera follows and jumps to. `until`: a place in the run
     # (a room, its nth entry: 3x5c#2, frames or seconds before or after it: 4x71+30, 3x4d-10) where it stops.
+    # `mode: follow-room`: drawn over its room in the world, a camera following it keeping the room in its middle
+    # and moving to the next room through the scroll's frames (`follow-link`: on Link). `hold-rooms`: each room it
+    # leaves stays as it left it (a bombed wall open, its monsters dead) until it leaves it again.
     - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
       name: start
-      mode: overlay
+      mode: follow-room
+      hold-rooms: true
       skip-title-screen: true
       until: 3x4d
       highlights: true
@@ -28,12 +32,13 @@ canvases:
         music: false
         effects: true
         low-health-beep: false
-      z: 2
+      z: 3
     # The same run from 10 frames before Manhandla's room (3x4d), into Dungeon 4 (the leg there three times as
     # fast and silent), until Link comes back to 4x31 from the Breakfast Room.
     - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
       name: manhandla
-      mode: overlay
+      mode: follow-room
+      hold-rooms: true
       start: 3x4d-10
       until: 4x31
       play:
@@ -47,24 +52,26 @@ canvases:
         music: false
         effects: true
         low-health-beep: false
-      z: 2
+      z: 3
     # From 10 frames before 4x31 to the end of the game.
     - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
       name: dungeon4
-      mode: overlay
+      mode: follow-room
+      hold-rooms: true
       start: 4x31-10
       highlights: true
       sound:
         music: false
         effects: true
         low-health-beep: false
-      z: 2
+      z: 3
 
 cameras:
-  # Follows Link through `follow`'s run, then each jump's: Link in its middle, zoom 1 a room's play area (256 x 176)
-  # exactly across its narrower way (1152 wide: 4.5 a game pixel, the rooms above and below showing). A jump starts
-  # the frame the run followed reaches `at` (where the run it goes to was started); over `over`, the camera zooms out
-  # to `zoom-out` of its zoom halfway, across to the other Link and back in.
+  # Follows the room of `follow`'s run, then of each jump's: the room in its middle, zoom 1 a room's play area (256 x
+  # 176) exactly across its narrower way (1152 wide: 4.5 a game pixel, the rooms above and below showing). A jump
+  # starts the frame the run followed reaches `at` (where the run it goes to was started); over `over`, the camera
+  # zooms out to `zoom-out` of its zoom halfway, across to the other room and back in, the sound of the run left
+  # fading out as it zooms out and the other's fading in as it zooms in.
   cam:
     canvas: world
     size: [1152, 1080]

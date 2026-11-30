@@ -195,7 +195,10 @@ plain prose. The owner, Nov 28: "editable by me [...] crack open notepad and go 
 - **Canvas**: as in "The model". `overworld`, `dungeons`, `dungeon1`-`dungeon9` and each one's `-enemies` layer are
   built in (named, never defined); a scene defines only the canvases it composes, as a list of items, each at x, y,
   z, scale, with `dim` and `transparency`: `- canvas: NAME` (with `animation-speed`: 1 the game's, 0.5 half), or
-  `- replay: PATH` (relative to the checkout): `mode: overlay` (only the play area, over the room it is in, in world
+  `- replay: PATH` (relative to the checkout): `mode: follow-room` or `follow-link` (only the play area, over the room
+  it is in, in world coordinates, a camera following it on the room or on Link: "Following a run"; until Nov 30 one
+  mode, `overlay`, the owner: "confusing"; `hold-rooms: true` holds each room it leaves, "Following a run") or
+  `as-played` (the whole screen, a 256 x 240 box at x, y); `menus: false`
   and `scrolls: false` leave the menuing and the room scrolls out; `start` a replay frame, `first-drawn` (the
   default: the first frame that draws anything) or a place in the run (below: `start: 3x4d-10`);
   `skip-title-screen: true` instead of `start` (the owner, Nov 29: "skip the big sit where we wait on the main
@@ -348,19 +351,35 @@ plain prose. The owner, Nov 28: "editable by me [...] crack open notepad and go 
   dungeons-alive.width}` takes the camera's right edge there. Or it follows a run ("Following a run").
 - **Following a run** (the owner, Nov 30: the full run as highlights, the camera on Link, skipping ahead by zooming
   out, across and back in on the run further on, "This should NOT stop the other runs"; names and keys the lead's):
-  a camera with `follow: <replay item>` (on its canvas, at numbers x and y) keeps Link in its middle
-  (`visits::follow_path` on the replay's timeline, its gaps held) on the scene's clock, not the shot's; `zoom: 1`
+  a camera with `follow: <replay item>` (on its canvas, at numbers x and y, `follow-room` or `follow-link`) keeps in
+  its middle, on the scene's clock, not the shot's: with `follow-room` the room (the owner, Nov 30: "Overlay mode is
+  following link, but that's a strange way to watch the game [...] follow the ROOM", the screen wrap's long glide
+  across the map gone; `visits::room_path`: the middle of the play area as drawn, which slides through a room scroll
+  from the room left to the room entered, so the camera moves in the scroll's own frames and is centred when it
+  ends; a cut, a cave's picture over its room or a whirlwind, moves it at once), with `follow-link` Link
+  (`visits::follow_path`, the way before); its gaps held. `zoom: 1`
   fits a room's play area (256 x 176) exactly across the camera's narrower way, the other way showing more (a
   1152 x 1080 camera: 4.5 a game pixel, the rooms above and below in view). `jumps:`, each `{at, to, over: 2s,
   zoom-out: 0.5}`: the frame the run followed first shows the place `at`, the camera leaves it for the replay item
   `to`, which enters the scene then (from its own `start`: a run started where the next highlight is); over `over`
-  it eases from one Link to the other (smootherstep), the zoom dipping smoothly to `zoom-out` of itself halfway
-  (`zoom * zoom-out^(sin^2(pi s))`); the run left plays on to its own `until`. `cam.done` is its last run's last
-  frame. A **place in a run**: a room, `3x4d` (the level, `x`, the room; `o` the overworld), its nth entry `3x5c#2`,
+  it eases from one room (or Link) to the other (smootherstep), the zoom dipping smoothly to `zoom-out` of itself
+  halfway (`zoom * zoom-out^(sin^2(pi s))`); the run left plays on to its own `until`. **A run is heard while the
+  camera is on it** (the owner, Nov 30: "the old sound needs to be left behind (fade out as we zoom out, fade in as we
+  zoom in)"): through a jump the run left fades out over its first half and the run gone to fades in over its
+  second, eased, each at its own level (`runs.Following.loudness`; the level eased sample by sample). `cam.done` is
+  its last run's last frame. **Held rooms** (`hold-rooms: true` on a replay in the world; the owner, Nov 30: a room
+  scrolled away from "is now the dungeon+enemy canvas under it, with respawned enemies and no hole in the wall"):
+  each room the run leaves stays as it left it, its last frame of play there (game mode 5, at rest: `visits::AT_REST`;
+  not the walk out through a wall, which draws none of its objects), one z under the run and over the maps and their
+  monsters, until the run leaves it again (A, B, A: A's first stay shows under B's and under A's second, which
+  replaces it once left); the room a run ends in held from its end (`video_render::held`: the frames from the
+  index, their play areas rendered once, side by side, and kept a file each under the replay's assets; a world canvas
+  of the pictures, each shown `during` its frames). A **place in a run**: a room, `3x4d` (the level, `x`, the room;
+  `o` the overworld), its nth entry `3x5c#2`,
   and frames or seconds after or before it, `4x71+30`, `3x4d-10`, `4x31+0.5s` (the rooms Link comes to play in,
   `Moments::rooms`: not a cave or a cellar). `trivideo.runs` works it all out from data (each run's frames: its
-  timeline, its stretches, its end; the jumps' frames; the camera's path; each panel's frames) and
-  `scenes.schedule` from the replays once a scene; a run on an explicit timeline is `ReplayRender::planned`
+  timeline, its stretches, its end; the jumps' frames; the camera's path; each run's loudness; each panel's frames)
+  and `scenes.schedule` from the replays once a scene; a run on an explicit timeline is `ReplayRender::planned`
   (`frames[i]` on frame `delay + i`, nothing before or after), its sound a mix a frame (`video_render::sound`: both
   tracks made all the time where the parts switch, seamless; a stretch's skipped frames' sound left out with them,
   so a fast stretch is best silent).
@@ -700,3 +719,11 @@ Building and testing (directly, not through the job queue, until the owner says 
   composition `full-run-as-played.scene` on panels (frames 2720, 7400 and 25200 against the old movie's: the
   differences its compression's; the panels at scale 4.5 and detail 6 draw as the attachments did). Highlights over an
   overlay. The replay items' `controller`, `splits` and `room-names` keys are gone (panels).
+- **Nov 30, later: the room followed, rooms held, the sound left behind** (the owner, after watching the clip): `mode:
+  overlay` is now `follow-room` (the camera on the room, moving to the next through the scroll's frames; the screen
+  wrap no longer glides across the map) and `follow-link` (the way before); `hold-rooms: true` keeps each room as the
+  run left it, one z under the run (the highlights scene's runs at z 3, their held rooms at 2); a run is heard only
+  while the camera is on it, faded out over a jump's zoom out and in over its zoom in. The index keeps each frame's
+  picture place and an at-rest flag (`visits::AT_REST`, a new index); a held room is its last frame of play (mode
+  5), Link frozen in it at the way out: the walk out through a wall (mode 6) draws none of the room's objects (3x4c's
+  traps were gone from it).

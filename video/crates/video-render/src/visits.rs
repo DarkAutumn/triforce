@@ -1,6 +1,7 @@
 //! What happened in a replay, read once from the game's RAM as the replay plays (`video/DESIGN.md` "Replays"): every
-//! frame's flags (menuing, scrolling) and every room visit with the monsters the game spawned there. A replay's
-//! index is a durable artifact (`assets::Assets::replay_index`): one pass over the replay, then read back.
+//! frame's flags (menuing, scrolling, a room shown at rest), where its picture and Link are in the world, and every
+//! room visit with the monsters the game spawned there. A replay's index is a durable artifact
+//! (`assets::Assets::replay_index`): one pass over the replay, then read back.
 //!
 //! A **visit** starts on the frame `Room_EnterCommon` runs (game mode 4's init: walking or scrolling in, out of a
 //! cave or a cellar, the level's start) and lasts until the next visit starts. Its monsters are the room's objects as
@@ -10,7 +11,7 @@
 use crate::assets::RENDERER_VERSION;
 use crate::canvas::{Canvas, Content, Item};
 use crate::enemies::{cloud_animations, monster_animations};
-use crate::replays::link_centre;
+use crate::replays::{link_centre, picture_origin};
 use crate::{ROOM_H, ROOM_W, room_name, world};
 use anyhow::Context;
 use replay::{Player, Replay, StateKind};
@@ -20,7 +21,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use zcore::Rom;
 use zelda::graphics::monsters::{Monster, starts_visible};
 use zelda::graphics::{grid_of, level_block};
-use zelda::screen::{Entering, Screen, Tracker, menuing};
+use zelda::screen::{Blank, Entering, Hold, Screen, Tracker, menuing};
 
 /// The code an index's content comes from: this file, the overlay's placement of Link (`crate::replays`), what
 /// `zelda::screen` reads of the game, the world's rooms and the dungeons' grids (`crate::world`, `crate::lib`), and
@@ -42,6 +43,10 @@ pub static INDEX_CODE: LazyLock<String> =
 pub const MENUING: u8 = 1;
 /// A frame's flags: the frame was in a room scroll (game mode 7).
 pub const SCROLLING: u8 = 2;
+/// A frame's flags: its picture is a room being played in as it stands (game mode 5: not scrolling, not walking out
+/// through a wall, which draws none of the room's objects, not a cave or a cellar, not blank, no curtain, not the item
+/// submenu): the room as a run leaves it ([`crate::held`]).
+pub const AT_REST: u8 = 4;
 
 /// Frames a visit's monsters are waited for: an edge walk-in or a cloud waits a few, never this many.
 const SPAWN_WINDOW: u32 = 900;
@@ -70,13 +75,16 @@ pub struct Visit {
     pub monsters: Vec<Monster>,
 }
 
-/// A replay's index: its frames' flags, where Link is drawn on each, and its visits.
+/// A replay's index: its frames' flags, where its picture and Link are drawn on each, and its visits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReplayIndex {
     pub flags: Vec<u8>,
     /// Each frame: the centre of Link's sprite in the world as the overlay draws the frame (its picture's place
     /// plus where his sprite is drawn on it), None when the overlay draws nothing.
     pub link: Vec<Option<(i16, i16)>>,
+    /// Each frame: the top-left of its play area in the world as the overlay draws it (the room's, sliding through a
+    /// scroll from the room left to the room entered), None when the overlay draws nothing.
+    pub picture: Vec<Option<(i16, i16)>>,
     pub visits: Vec<Visit>,
 }
 
@@ -94,7 +102,7 @@ struct Open {
 
 /// The frames playing can begin at without playing what comes before: frame 0 and each KEYFRAME and CHECKPOINT the
 /// replay recorded (a seek there restores the state).
-fn part_starts(replay: &Replay) -> Vec<u32> {
+pub(crate) fn part_starts(replay: &Replay) -> Vec<u32> {
     let frames = replay.frames();
     let mut starts: Vec<u32> = std::iter::once(0)
         .chain(
@@ -131,6 +139,7 @@ struct Reader {
     frames: u32,
     flags: Vec<u8>,
     link: Vec<Option<(i16, i16)>>,
+    picture: Vec<Option<(i16, i16)>>,
     track: Tracker,
     visits: Vec<Visit>,
     open: Option<Open>,
@@ -143,6 +152,7 @@ impl Reader {
             frames,
             flags: Vec::with_capacity(frames as usize),
             link: Vec::with_capacity(frames as usize),
+            picture: Vec::with_capacity(frames as usize),
             track: Tracker::default(),
             visits: Vec::new(),
             open: None,
@@ -154,8 +164,18 @@ impl Reader {
     fn frame(&mut self, f: u32, ram: &[u8; 0x800]) {
         let read = self.track.after(ram);
         let scrolling = matches!(read.left, Screen::Scroll(_));
-        self.flags.push((u8::from(menuing(ram)) * MENUING) | (u8::from(scrolling) * SCROLLING));
-        self.link.push(link_centre(&read.drawn).map(|(x, y)| (x as i16, y as i16)));
+        let drawn = &read.drawn;
+        let shown = matches!(drawn.screen, Screen::Play(hold) if hold != Some(Hold::Submenu));
+        let at_rest = shown
+            && drawn.offset == (0, 0)
+            && drawn.blank == Blank::No
+            && drawn.curtain.is_none()
+            && drawn.place.is_some_and(|p| p.under.is_none());
+        self.flags.push(
+            (u8::from(menuing(ram)) * MENUING) | (u8::from(scrolling) * SCROLLING) | (u8::from(at_rest) * AT_REST),
+        );
+        self.link.push(link_centre(drawn).map(|(x, y)| (x as i16, y as i16)));
+        self.picture.push(picture_origin(drawn).map(|(x, y)| (x as i16, y as i16)));
         // `Room_EnterCommon` runs in mode 4's init and leaves the mode updating.
         let entered = matches!(read.left, Screen::Entering(Entering::WalkingIn | Entering::RisingOut));
         if entered && !self.entering {
@@ -209,7 +229,7 @@ impl Reader {
         for v in &mut self.visits {
             v.monsters.sort_by_key(|m| m.slot);
         }
-        ReplayIndex { flags: self.flags, link: self.link, visits: self.visits }
+        ReplayIndex { flags: self.flags, link: self.link, picture: self.picture, visits: self.visits }
     }
 }
 
@@ -436,29 +456,54 @@ pub fn follow_path(index: &ReplayIndex, timeline: &Timeline) -> Vec<Option<(f32,
     out
 }
 
+/// A camera's path that keeps the room the picture shows in the middle of its view, one place a render frame of
+/// `timeline` (None where the overlay draws nothing): the middle of the play area as the overlay draws it, so that
+/// through a room scroll the camera moves from the room left to the room entered in the scroll's own frames (the
+/// owner, Nov 30: "when the scrolling is done, we are centered on the new room"), and a cut (a cave's picture is
+/// over its room; a whirlwind, the screen wrap) moves it at once.
+pub fn room_path(index: &ReplayIndex, timeline: &Timeline) -> Vec<Option<(f32, f32)>> {
+    let middle = |(x, y): (i16, i16)| (f32::from(x) + ROOM_W as f32 / 2.0, f32::from(y) + ROOM_H as f32 / 2.0);
+    timeline.frames().iter().map(|&f| index.picture[f as usize].map(middle)).collect()
+}
+
 /// Smoothstep: 0 up to 0, 1 from 1, easing in and out between.
 fn ease(s: f32) -> f32 {
     let s = s.clamp(0.0, 1.0);
     s * s * (3.0 - 2.0 * s)
 }
 
+/// Places run-length coded: `[x, y, count]`, x = -32768 where there is none.
+fn places_to_json(places: &[Option<(i16, i16)>]) -> Vec<[i32; 3]> {
+    let mut runs: Vec<[i32; 3]> = Vec::new();
+    for p in places {
+        let (x, y) = p.map_or((i32::from(i16::MIN), 0), |(x, y)| (i32::from(x), i32::from(y)));
+        match runs.last_mut() {
+            Some(run) if (run[0], run[1]) == (x, y) => run[2] += 1,
+            _ => runs.push([x, y, 1]),
+        }
+    }
+    runs
+}
+
+fn places_from_json(value: &serde_json::Value) -> anyhow::Result<Vec<Option<(i16, i16)>>> {
+    let mut places = Vec::new();
+    for run in value.as_array().context("places")? {
+        let i = |k: usize| run[k].as_i64().context("a number");
+        let p = (i(0)? != i64::from(i16::MIN)).then_some((i(0)? as i16, i(1)? as i16));
+        places.extend(std::iter::repeat_n(p, i(2)? as usize));
+    }
+    Ok(places)
+}
+
 impl ReplayIndex {
-    /// The index as JSON: the flags run-length coded (`[flags, count]` pairs), Link's places too (`[x, y, count]`,
-    /// x = -32768 where nothing is drawn), each visit with its monsters as `[slot, kind, x, y, dir, visible]`.
+    /// The index as JSON: the flags run-length coded (`[flags, count]` pairs), Link's places and the pictures' too
+    /// (`places_to_json`), each visit with its monsters as `[slot, kind, x, y, dir, visible]`.
     pub fn to_json(&self) -> serde_json::Value {
         let mut runs: Vec<[u32; 2]> = Vec::new();
         for &f in &self.flags {
             match runs.last_mut() {
                 Some(run) if run[0] == u32::from(f) => run[1] += 1,
                 _ => runs.push([u32::from(f), 1]),
-            }
-        }
-        let mut link: Vec<[i32; 3]> = Vec::new();
-        for p in &self.link {
-            let (x, y) = p.map_or((i32::from(i16::MIN), 0), |(x, y)| (i32::from(x), i32::from(y)));
-            match link.last_mut() {
-                Some(run) if (run[0], run[1]) == (x, y) => run[2] += 1,
-                _ => link.push([x, y, 1]),
             }
         }
         let visits: Vec<serde_json::Value> = self
@@ -471,7 +516,8 @@ impl ReplayIndex {
                                    "monsters": monsters})
             })
             .collect();
-        serde_json::json!({"frames": self.flags.len(), "flags": runs, "link": link, "visits": visits})
+        serde_json::json!({"frames": self.flags.len(), "flags": runs, "link": places_to_json(&self.link),
+                           "picture": places_to_json(&self.picture), "visits": visits})
     }
 
     pub fn from_json(value: &serde_json::Value) -> anyhow::Result<ReplayIndex> {
@@ -481,13 +527,10 @@ impl ReplayIndex {
             flags.extend(std::iter::repeat_n(n(&run[0])? as u8, n(&run[1])? as usize));
         }
         anyhow::ensure!(flags.len() as u64 == n(&value["frames"])?, "the flags do not cover the frames");
-        let mut link = Vec::new();
-        for run in value["link"].as_array().context("link")? {
-            let i = |k: usize| run[k].as_i64().context("a number");
-            let p = (i(0)? != i64::from(i16::MIN)).then_some((i(0)? as i16, i(1)? as i16));
-            link.extend(std::iter::repeat_n(p, i(2)? as usize));
-        }
+        let link = places_from_json(&value["link"]).context("link")?;
         anyhow::ensure!(link.len() == flags.len(), "Link's places do not cover the frames");
+        let picture = places_from_json(&value["picture"]).context("picture")?;
+        anyhow::ensure!(picture.len() == flags.len(), "the pictures' places do not cover the frames");
         let mut visits = Vec::new();
         for v in value["visits"].as_array().context("visits")? {
             let mut monsters = Vec::new();
@@ -503,7 +546,7 @@ impl ReplayIndex {
                 monsters,
             });
         }
-        Ok(ReplayIndex { flags, link, visits })
+        Ok(ReplayIndex { flags, link, picture, visits })
     }
 }
 
@@ -592,7 +635,7 @@ mod tests {
 
     /// An index whose Link stands at `link` frame by frame.
     fn index_of(link: Vec<Option<(i16, i16)>>) -> ReplayIndex {
-        ReplayIndex { flags: vec![0; link.len()], link, visits: Vec::new() }
+        ReplayIndex { flags: vec![0; link.len()], picture: vec![None; link.len()], link, visits: Vec::new() }
     }
 
     fn along(index: &ReplayIndex) -> Vec<Option<(f32, f32)>> {
@@ -643,8 +686,9 @@ mod tests {
     #[test]
     fn an_index_reads_back_as_it_was_written() {
         let index = ReplayIndex {
-            flags: vec![0, 0, MENUING, MENUING | SCROLLING, SCROLLING, 0],
+            flags: vec![0, 0, MENUING, MENUING | SCROLLING, SCROLLING, AT_REST],
             link: vec![None, Some((-3, 7)), Some((-3, 7)), Some((4096, 2990)), None, None],
+            picture: vec![None, Some((0, 0)), Some((0, -20)), Some((0, -20)), Some((256, 176)), None],
             visits: vec![
                 Visit { level: 0, room: 0x77, start: 0, end: 4, monsters: Vec::new() },
                 Visit {

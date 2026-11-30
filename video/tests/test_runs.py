@@ -80,6 +80,19 @@ def test_a_following_camera_keeps_link_in_the_middle_and_dips_out_across_a_jump(
     assert runs.first_frame([5, 9, 2, 12], 10) == 3
 
 
+def test_the_sound_follows_the_camera_out_of_one_run_and_into_the_next():
+    """Over a 60-frame jump at 100: a's sound full to 100, gone by 130 (the zoom out); b's from 130, full at 160."""
+    a, b, c = (run(n, begin, list(range(400)), 0) for n, begin in (("a", 0), ("b", 100), ("c", 250)))
+    jumps = [runs.Jump(0, "b", 60, 0.5), runs.Jump(0, "c", 60, 0.5)]
+    follow = runs.following((1152, 1080), 1, [a, b, c], jumps, [100, 250])
+    la, lb, lc = (follow.loudness(i) for i in range(3))
+    assert (la[99], la[100], la[130], la[200]) == (1, 1, 0, 0)
+    assert 0 < la[115] < 1 and la[110] > la[120], "fading out as the camera zooms out"
+    assert (lb[50], lb[130], lb[160], lb[249], lb[280]) == (0, 0, 1, 1, 0), "in, then out at the next jump"
+    assert 0 < lb[145] < 1 and lb[140] < lb[150], "fading in as the camera zooms in"
+    assert (lc[279], lc[310], lc[-1]) == (0, 1, 1), "the last run heard to the end"
+
+
 def test_a_follow_paths_gaps_hold_the_place_next_to_them():
     assert runs.filled([None, (1, 2), None, None, (5, 6), None]) == [(1, 2), (1, 2), (1, 2), (1, 2), (5, 6), (5, 6)]
     assert runs.filled([None, None]) == [(0.0, 0.0), (0.0, 0.0)]

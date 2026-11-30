@@ -487,11 +487,26 @@ impl ReplayRender {
     /// A camera's path that keeps Link in the middle of its view, one place a frame of this render (an overlay's:
     /// in the world; `crate::visits::follow_path`), on its plan's timeline when it has one (from its entry).
     pub fn follow_path(&self, index: &ReplayIndex) -> Vec<Option<(f32, f32)>> {
-        let planned = self.stream().plan.as_ref().map(|(timeline, _)| Arc::clone(timeline));
-        match planned {
-            Some(timeline) => crate::visits::follow_path(index, &timeline),
-            None => crate::visits::follow_path(index, &self.timeline(index)),
+        crate::visits::follow_path(index, &self.own_timeline(index))
+    }
+
+    /// A camera's path that keeps the room its picture shows in the middle of its view, moving to the next room
+    /// through a scroll's frames (`crate::visits::room_path`), on its plan's timeline when it has one.
+    pub fn room_path(&self, index: &ReplayIndex) -> Vec<Option<(f32, f32)>> {
+        crate::visits::room_path(index, &self.own_timeline(index))
+    }
+
+    /// Its timeline over the replay: its plan's (from its entry), else from the index.
+    fn own_timeline(&self, index: &ReplayIndex) -> Timeline {
+        match &self.stream().plan {
+            Some((timeline, _)) => Timeline::clone(timeline),
+            None => self.timeline(index),
         }
+    }
+
+    /// The render frame its plan enters at ([`ReplayRender::planned`]; 0 without one).
+    pub fn entry(&self) -> u64 {
+        self.stream().plan.as_ref().map_or(0, |(_, delay)| *delay)
     }
 
     pub fn mode(&self) -> ReplayMode {

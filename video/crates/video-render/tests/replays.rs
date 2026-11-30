@@ -279,6 +279,11 @@ fn the_index_finds_the_visits_and_where_monsters_spawned() {
     }
     let with_monsters = visits.iter().filter(|v| !v.monsters.is_empty()).count();
     assert!(with_monsters * 2 > visits.len(), "{with_monsters} of {} visits have monsters", visits.len());
+    // Much of a run is played in rooms at rest (the frames a held room is taken from: the golden run's 48%, its title
+    // and caves the rest); never while scrolling.
+    let at_rest = index.flags.iter().filter(|&&f| f & visits::AT_REST != 0).count();
+    assert!(at_rest * 3 > index.flags.len(), "{at_rest} of {} frames at rest", index.flags.len());
+    assert!(index.flags.iter().all(|&f| f & visits::AT_REST == 0 || f & visits::SCROLLING == 0));
 
     let mut p = player(&rom);
     let (mut checked, mut v) = (0usize, 0usize);
@@ -288,7 +293,7 @@ fn the_index_finds_the_visits_and_where_monsters_spawned() {
         let f = p.frame() - 1;
         let ram = p.nes().ram();
         let flags = (u8::from(menuing(ram)) * visits::MENUING) | (u8::from(ram[0x12] == 7) * visits::SCROLLING);
-        assert_eq!(index.flags[f as usize], flags, "frame {f}'s flags");
+        assert_eq!(index.flags[f as usize] & (visits::MENUING | visits::SCROLLING), flags, "frame {f}'s flags");
         let entered = ram[0x12] == 4 && ram[0x11] != 0;
         if entered && !entering {
             entries.push((f, ram[0x10], ram[0xEB]));

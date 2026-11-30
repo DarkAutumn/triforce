@@ -32,6 +32,7 @@ __all__ = [
     "explode_progress",
     "follow_path",
     "game_started",
+    "held_rooms",
     "index_progress",
     "highlights",
     "monster",
@@ -41,6 +42,7 @@ __all__ = [
     "replay_sound",
     "room_entries",
     "room_names",
+    "room_path",
     "splits_panel",
 ]
 
@@ -340,6 +342,22 @@ def follow_path(replay: Replay):
     around it; a cut (a cave, the screen wrap) moves the camera at once. Uses the replay's index (see
     replay_enemies)."""
     return _video.follow_path(replay._inner)
+
+
+def room_path(replay: Replay):
+    """The path a camera follows the room along through `replay` (an overlay: in the world), one place a frame of its
+    own timeline: `.at(t)` -> (x, y), the middle of the play area as the overlay draws it (so through a room scroll
+    the camera moves from the room left to the room entered in the scroll's own frames), None where it draws nothing.
+    Uses the replay's index (see replay_enemies)."""
+    return _video.room_path(replay._inner)
+
+
+def held_rooms(replay: Replay) -> Canvas:
+    """The rooms `replay` (an overlay) leaves, each as it left it (its last frame there with the room at rest: a
+    bombed wall open, the monsters it killed gone), on a canvas the world's size: each shown, where the room is, from
+    the frame the run leaves it until it leaves it again, on `replay`'s own timeline (a planned replay's from its
+    entry; the room it ends in from its end). Its pictures are rendered once and kept under assets_dir()."""
+    return Canvas(_video.held_rooms(replay._inner))
 
 
 def index_progress() -> tuple[int, int]:
