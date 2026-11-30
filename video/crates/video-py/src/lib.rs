@@ -944,6 +944,22 @@ fn room_names(
     Ok(PyCanvas { name: "room-names".into(), canvas })
 }
 
+/// The speed a run plays at (`video_render::names::SpeedBadge`): a canvas of one live render `width` x `height`
+/// canvas pixels drawn `detail` times finer, its frame t a plate saying `speeds[t]` (`3X >>`) while it is not 1.
+#[pyfunction]
+#[pyo3(signature = (speeds, width, height, detail=1, font="game"))]
+fn speed_badge(speeds: Vec<f32>, width: u32, height: u32, detail: u32, font: &str) -> PyResult<PyCanvas> {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::hash::DefaultHasher::new();
+    speeds.iter().map(|s| s.to_bits()).collect::<Vec<u32>>().hash(&mut hasher);
+    let key = format!("speed/{:016x}/{width}x{height}/{detail}/{font}", hasher.finish());
+    let badge = video_render::names::SpeedBadge::new(&speeds, self::font(font)?, (width, height), detail);
+    let mut canvas = rcanvas::Canvas::new(width, height);
+    canvas.add(rcanvas::Item::new("speed", rcanvas::Content::Live { key, live: Arc::new(badge) }, 0, 0))
+        .map_err(anyhow_err)?;
+    Ok(PyCanvas { name: "speed".into(), canvas })
+}
+
 /// The HUD of `replay`'s run (`video_render::hud`): a canvas of one live render `width` x `height` (drawn as it is
 /// shown at scale 1), its frame t the HUD at replay frame `frames[t]` (by default the one `replay`'s frame t shows).
 /// What it shows of each frame is read once from the replay (one pass, the first time) and kept under the assets.
@@ -1083,7 +1099,7 @@ mod _video {
     use super::{
         PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, controller, follow_path, held_rooms, hud,
         index_progress, game_started, highlights, monster, render, render_frames, render_movie, replay, replay_enemies,
-        replay_sound, room_entries, room_names, room_path, song_capture, splits_panel,
+        replay_sound, room_entries, room_names, room_path, song_capture, speed_badge, splits_panel,
         explode,
         explode_progress,
     };

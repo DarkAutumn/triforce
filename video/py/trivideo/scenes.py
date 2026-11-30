@@ -216,10 +216,11 @@ class Panel:
     or a replay item's name) as `content` shows it: `splits` (a speedrun's splits against the record, `splits`, with
     `title` and `subtitle`), `controller` (the NES pad, its buttons lit frame for frame; as tall as its width makes
     it), `room-names` (each named room's name on a plate as Link comes in), `hud` (our HUD: the drops, the counters,
-    the items, rupees, keys, bombs and hearts; `trivideo.hud`). Its top-left at `x`, `y` on the screen
-    (screen pixels), `width` x `height` of its own pixels (each `scale` screen pixels wide: a panel drawn in the
-    game's pixels beside a game zoomed 4.5 takes 4.5), drawn `detail` times finer, in `font`; shown from `start` to
-    `end` (scene frames, or a place in the run it follows: `runs.Position`; None: the scene's start, its end); `z`
+    the items, rupees, keys, bombs and hearts; `trivideo.hud`), `speed` (the speed the run plays at, `3X >>`, on a
+    plate like a room name's while it is not the game's; `trivideo.speed_badge`). Its top-left at `x`, `y` on the
+    screen (screen pixels), `width` x `height` of its own pixels (each `scale` screen pixels wide: a panel drawn in
+    the game's pixels beside a game zoomed 4.5 takes 4.5), drawn `detail` times finer, in `font`; shown from `start`
+    to `end` (scene frames, or a place in the run it follows: `runs.Position`; None: the scene's start, its end); `z`
     orders panels."""
     name: str
     content: str
@@ -495,7 +496,7 @@ GAME_SOUND_KEYS = ("music", "effects", "low-health-beep", "volume")
 PLAY_KEYS = ("from", "to", "speed", "sound")
 PANEL_KEYS = ("content", "follow", "x", "y", "width", "height", "scale", "z", "detail", "font", "title", "subtitle",
               "splits", "from", "until")
-PANEL_CONTENTS = ("splits", "controller", "room-names", "hud")
+PANEL_CONTENTS = ("splits", "controller", "room-names", "hud", "speed")
 SPLIT_KEYS = ("name", "level", "wr", "boss")
 MAPS = ("world", "overworld", "dungeons")
 NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_-]*$")
@@ -1174,12 +1175,14 @@ def _drawn(mode: str) -> str:
 @dataclass
 class Planned:
     """A replay item on the scene's clock: the replay frame each of its frames shows (`frames`, its skips left out,
-    its stretches played faster, to its `until`), its sound's parts on each (`mixes`), the scene frame it enters at
-    (`begin`); `drawn` when it is drawn on them (an `until`, a stretch or a later entry; else it is opened as it
-    always is, on the same frames); `level`, its sound's level each scene frame while a camera follows it (the camera
-    on it or not: `runs.Following.loudness`), None when no camera does."""
+    its stretches played faster, to its `until`), its sound's parts on each (`mixes`), the speed each is played at
+    (`speeds`: a stretch's, else 1), the scene frame it enters at (`begin`); `drawn` when it is drawn on them (an
+    `until`, a stretch or a later entry; else it is opened as it always is, on the same frames); `level`, its sound's
+    level each scene frame while a camera follows it (the camera on it or not: `runs.Following.loudness`), None when
+    no camera does."""
     frames: list[int]
     mixes: list[int]
+    speeds: list[float]
     begin: int
     drawn: bool
     level: list[float] | None = None
@@ -1189,10 +1192,11 @@ class Planned:
 class Schedule:
     """What a scene's runs do on its clock: each planned or followed replay item's plan (by canvas and index), each
     following camera's following, each panel's replay item (canvas, index), the replay frame it shows on each scene
-    frame, and the scene frames it shows from and until (None: the end)."""
+    frame, the scene frames it shows from and until (None: the end), and the speed its run plays at on each scene
+    frame."""
     items: dict[tuple[str, int], Planned]
     follows: dict[str, runs.Following]
-    panels: dict[str, tuple[tuple[str, int], list[int], int, int | None]]
+    panels: dict[str, tuple[tuple[str, int], list[int], int, int | None, list[float]]]
 
 
 _SCHEDULES: dict[str, Schedule] = {}
@@ -1252,7 +1256,8 @@ def _schedule(spec: Spec) -> Schedule:
             frames, mixes = runs.plan(opened.frames(), end, windows, (item.sound or GameSound()).mix)
             if not frames:
                 raise SceneError(f"{spec.path}: {where}: it stops ({item.until}) before it starts")
-            plans[(cname, i)] = Planned(frames, mixes, 0, item.until is not None or bool(item.play))
+            speeds = [next((w.speed for w in windows if w.start <= f < w.end), 1.0) for f in frames]
+            plans[(cname, i)] = Planned(frames, mixes, speeds, 0, item.until is not None or bool(item.play))
 
     def item_of(name: str) -> Item:
         cname, i = named[name]
@@ -1302,11 +1307,14 @@ def _schedule(spec: Spec) -> Schedule:
                                  f"{panel.follow} follows {len(files)} replays")
             ref = named[follow.runs[0].name]
             frames = runs.shown_frames(follow, len(follow.path))
+            speeds = runs.shown_values(follow, len(follow.path),
+                                       {run.name: plans[named[run.name]].speeds for run in follow.runs})
         else:
             ref = named[panel.follow]
             plan = plans[ref]
-            frames = [plan.frames[min(max(f - plan.begin, 0), len(plan.frames) - 1)]
-                      for f in range(plan.begin + len(plan.frames))]
+            at = [min(max(f - plan.begin, 0), len(plan.frames) - 1) for f in range(plan.begin + len(plan.frames))]
+            frames = [plan.frames[i] for i in at]
+            speeds = [plan.speeds[i] for i in at]
         item = spec.canvases[ref[0]][ref[1]]
 
         def when(key: str, moment) -> int | None:
@@ -1318,7 +1326,7 @@ def _schedule(spec: Spec) -> Schedule:
                 raise SceneError(f"{spec.path}: {where}.{key}: the run it follows never comes to {moment}")
             return f
 
-        panels[panel.name] = (ref, frames, when("from", panel.start) or 0, when("until", panel.end))
+        panels[panel.name] = (ref, frames, when("from", panel.start) or 0, when("until", panel.end), speeds)
     return Schedule(plans, follows, panels)
 
 
@@ -1441,7 +1449,7 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None) -> Scene:
 
     def panel_canvas(panel: Panel) -> trivideo.Canvas:
         """A panel's content: a canvas its size in screen pixels, its frame t the scene's frame t."""
-        (cname, i), shown, _, _ = sched.panels[panel.name]
+        (cname, i), shown, _, _, speeds = sched.panels[panel.name]
         run = trivideo.replay(REPO / spec.canvases[cname][i].replay, "as-played")
         if panel.content == "controller":
             return trivideo.controller(run, panel.width, panel.detail, frames=shown)
@@ -1450,6 +1458,8 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None) -> Scene:
             rows = [(r.name, r.level, r.wr, r.boss) for r in panel.splits]
             return trivideo.splits_panel(run, rows, panel.width, panel.height, panel.detail, regular, bold,
                                          panel.title, panel.subtitle, frames=shown)
+        if panel.content == "speed":
+            return trivideo.speed_badge(speeds, panel.width, panel.height, panel.detail, font_files(panel.font)[0])
         if panel.content == "hud":
             return trivideo.hud(run, panel.width, panel.height, frames=shown, font=font_files(panel.font)[0])
         return trivideo.room_names(run, canonical_room_names(), panel.width, panel.height, panel.detail,
@@ -1537,7 +1547,7 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None) -> Scene:
             frames.append(views)
     # The panels over every camera, on the screen where they are, while they are shown.
     for name, panel in panel_stages.items():
-        _, _, start, end = sched.panels[panel.name]
+        _, _, start, end, _ = sched.panels[panel.name]
         pw, ph = panel_size(panel)
         zoom = panel.scale * scale
         view = (name, 0, 0, zoom, round(pw * zoom), round(ph * zoom))

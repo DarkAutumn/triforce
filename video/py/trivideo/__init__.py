@@ -43,6 +43,7 @@ __all__ = [
     "replay_sound",
     "room_entries",
     "room_names",
+    "speed_badge",
     "room_path",
     "splits_panel",
 ]
@@ -194,6 +195,12 @@ def room_names(replay: Replay, names: dict[tuple[int, int], str], width: int, he
     pixels drawn `detail` times finer that fades in, holds and fades out; frame t is replay frame `frames[t]` (by
     default the one `replay`'s frame t shows)."""
     return Canvas(_video.room_names(replay._inner, names, width, height, detail, font, frames))
+
+
+def speed_badge(speeds: list[float], width: int, height: int, detail: int = 1, font: str = "game") -> "Canvas":
+    """The speed a run plays at on a plate like a room name's, `width` x `height` pixels drawn `detail` times finer:
+    frame t says `speeds[t]` (`3X >>`) while it is not 1, fading in and out at each stretch's ends."""
+    return Canvas(_video.speed_badge(speeds, width, height, detail, font))
 
 
 def hud(replay: Replay, width: int, height: int, frames: list[int] | None = None, font: str = "game") -> "Canvas":

@@ -103,6 +103,28 @@ panels:
     y: 0
     width: 1152
     height: 288
+  # Each named room's name (game.yaml's canonical names) on a plate over the bottom of the game as Link comes in.
+  room-names:
+    content: room-names
+    follow: cam
+    x: 216
+    y: 963
+    width: 160
+    height: 16
+    scale: 4.5
+    detail: 6
+    font: game
+  # The speed the run plays at (3X >>) on the same plate, at the game's top right, while it is not the game's.
+  speed:
+    content: speed
+    follow: cam
+    x: 810
+    y: 306
+    width: 72
+    height: 16
+    scale: 4.5
+    detail: 6
+    font: game
   splits:
     content: splits
     follow: cam

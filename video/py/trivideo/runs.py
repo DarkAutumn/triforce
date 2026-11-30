@@ -245,10 +245,16 @@ def following(size: tuple[int, int], zoom: float, runs: list[Run], jumps: list[J
 def shown_frames(follow: Following, frames: int) -> list[int]:
     """The replay frame a panel following the camera shows on each of the scene's first `frames` frames: its shown
     run's (held at the last after the camera's end)."""
+    return shown_values(follow, frames, {run.name: run.frames for run in follow.runs})
+
+
+def shown_values(follow: Following, frames: int, values: dict[str, list]) -> list:
+    """What a panel following the camera shows of `values` (by run name, one a frame of the run) on each of the
+    scene's first `frames` frames: its shown run's (held at the last after the camera's end)."""
     out = []
     for f in range(frames):
         run = follow.runs[follow.shown[min(f, len(follow.shown) - 1)]]
-        out.append(run.frames[run.at(f)])
+        out.append(values[run.name][run.at(f)])
     return out
 
 

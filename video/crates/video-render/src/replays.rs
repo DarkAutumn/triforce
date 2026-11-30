@@ -6,9 +6,11 @@
 //! - **Overlay** ([`ReplayMode::Overlay`]): only the play area (256 x 176, no status bar), drawn in the world
 //!   ([`crate::world`]) where `zelda::screen`'s [`Tracker`] says the frame's picture is ([`picture_origin`]): over
 //!   the overworld or the dungeons the room is replaced by the game being played, and during a room scroll the play
-//!   area slides from one room to the next as the screen does. Never menuing: menu frames are always left out, and
-//!   the pictures of no place (the title, the file select, the level load, the continue screen, the credits) draw
-//!   nothing.
+//!   area slides from one room to the next as the screen does. Never menuing: menu frames are always left out. A
+//!   picture of no place after one with a place (a level load: game modes 2 and 3, the screen black, into and out of
+//!   every dungeon) is drawn where the last picture with a place was, so the room the camera is on goes black as the
+//!   game's screen does, never showing what is under it (the owner, Nov 30: "a frame or more of the 'last screen'
+//!   shown of that room"); before the first (the title, the file select) nothing is drawn.
 //!
 //! Frames can be left out of the render's timeline ([`Skips`]): the menuing (the item submenu open, opening or
 //! closing, or the game paused with Select) and the room scrolls (game mode 7). Frame `t` is then the `t`-th frame
@@ -98,6 +100,8 @@ type Drawn = (Option<LiveFrame>, Option<(i32, i32)>, Arc<Vec<Mark>>);
 type Place = Option<(i32, i32, u32, u32)>;
 /// Render frames whose place is remembered ([`Live::place`] asks for frames around the one drawn).
 const PLACES_KEPT: usize = 8;
+/// What a mark keeps: the player there, the tracker, and where the last picture with a place was.
+type Kept = (PlayerMark, Tracker, Option<(i32, i32)>);
 
 /// What a render finds its highlights with: the replay's targets over time and the pattern tables.
 struct Finding {
@@ -121,7 +125,9 @@ struct Stream {
     /// The replay frame the machine ran last, what the tracker read of it, and whether it was rendered.
     ran: Option<(u32, Frame, bool)>,
     /// Marks by replay frame, each with the tracker there.
-    marks: BTreeMap<u32, (PlayerMark, Tracker)>,
+    marks: BTreeMap<u32, Kept>,
+    /// Where the last picture with a place was, as the player stands now (a picture of no place is drawn there).
+    origin: Option<(i32, i32)>,
     /// The last frame drawn: render frame, picture and Link's centre.
     last: Option<(u64, Drawn)>,
     /// The places of the last frames drawn, by render frame.
@@ -140,7 +146,7 @@ impl Stream {
     fn step(&mut self, render: bool) -> anyhow::Result<bool> {
         let frame = self.player.frame();
         if frame.is_multiple_of(MARK_EVERY) && !self.marks.contains_key(&frame) {
-            self.marks.insert(frame, (self.player.mark(), self.track));
+            self.marks.insert(frame, (self.player.mark(), self.track, self.origin));
         }
         if self.finding.is_some() {
             self.before.copy_from_slice(self.player.nes().ram());
@@ -149,6 +155,7 @@ impl Stream {
             return Ok(false);
         }
         let read = self.track.after(self.player.nes().ram());
+        self.origin = picture_origin(&read.drawn).or(self.origin);
         self.ran = Some((frame, read, render));
         Ok(true)
     }
@@ -159,14 +166,16 @@ impl Stream {
         if frame < here || frame - here > MARK_EVERY {
             let back = self.marks.range(..=frame).next_back().map(|(f, m)| (*f, m.clone()));
             match back {
-                Some((at, (mark, track))) if at > here || frame < here => {
+                Some((at, (mark, track, origin))) if at > here || frame < here => {
                     self.player.restore_mark(&mark);
                     self.track = track;
+                    self.origin = origin;
                     self.ran = None;
                 }
                 None if frame < here => {
                     self.player.seek(0)?;
                     self.track = Tracker::default();
+                    self.origin = None;
                     self.ran = None;
                 }
                 _ => {}
@@ -229,7 +238,7 @@ impl Stream {
                 self.step(false)?;
             }
             let (_, frame, _) = self.ran.context("the frame was not run")?;
-            if picture_origin(&frame.drawn).is_some() {
+            if picture_origin(&frame.drawn).or(self.origin).is_some() {
                 return Ok(Some(t));
             }
             t += 1;
@@ -276,7 +285,7 @@ impl Stream {
                 Some(link_on_screen(&frame.drawn)),
                 marks,
             ),
-            ReplayMode::Overlay => match picture_origin(&frame.drawn) {
+            ReplayMode::Overlay => match picture_origin(&frame.drawn).or(self.origin) {
                 Some((x, y)) => (
                     Some(LiveFrame { image: Arc::new(to_rgba(pixels, PLAY_TOP, SCREEN_H)), x, y }),
                     link_centre(&frame.drawn),
@@ -397,7 +406,7 @@ impl ReplayRender {
         mode: ReplayMode,
         skips: Skips,
         start: u32,
-        marks: BTreeMap<u32, (PlayerMark, Tracker)>,
+        marks: BTreeMap<u32, Kept>,
     ) -> anyhow::Result<ReplayRender> {
         let skips = Skips { menus: skips.menus || mode == ReplayMode::Overlay, ..skips };
         let sha1 = sha1_smol::Sha1::from(&bytes[..]).digest().to_string();
@@ -430,6 +439,7 @@ impl ReplayRender {
             track: Tracker::default(),
             ran: None,
             marks,
+            origin: None,
             last: None,
             places: VecDeque::with_capacity(PLACES_KEPT),
             first: None,

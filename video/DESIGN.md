@@ -753,3 +753,12 @@ Building and testing (directly, not through the job queue, until the owner says 
   1152 x 288; the drops, counters, items, rupees, keys, bombs and hearts; `zelda::drops` (the owner's drop tracker,
   ported without the bomb assist) and `item_sprites` (asm:Item_DrawBySlot) in the zelda crate; a percent sign added
   to the game font. Stills and a 70-second clip in `video/movies/hud/` for his feedback.
+- **Nov 30, evening: room names back, the speed plate, the level loads black** (the owner, watching the render):
+  the highlights scene had lost its room names when it was made from the as-played one (a `room-names` panel again,
+  over the bottom of the game); a `speed` panel, `3X >>` on a room name's plate at the game's top right while the
+  run plays at another speed than the game's (`names::SpeedBadge`, each frame's speed from the plan's stretches; a
+  `>` added to the game font; stretches slower than the game are still refused by the scene, the plate already
+  says `0.5X >>`); a level load (game modes 2 and 3, about half a second into and out of every dungeon) drew nothing
+  in an overlay, so the room the run had left showed under it (after each triforce, Link walking to it again): it
+  is drawn where the last picture was, black as the game's screen. The replay's 19 level loads were its only
+  mid-run frames with no picture place.
