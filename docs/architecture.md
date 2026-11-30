@@ -2005,6 +2005,18 @@ every step, so following an enemy that moves away pays again, and knockback rese
   `result`) and its progress (`log_dir`, `plan`, `progress`, `steps`); `history` a row per finished job (kind, work,
   estimate, the seconds it actually ran). The tests run in a session directory with `$TRIFORCE_JOB_ID=0` (a job
   without a row: the tools start, their reports change nothing; `tests/conftest.py`).
+- A locked database (Nov 30, 01:09-01:11: the weekly `fstrim.timer` discarded 350 GiB of `/home` in 2m17s and
+  stalled the disk; a commit waiting on its sync held the write lock past SQLite's 60 s busy timeout, and five
+  waiting wrappers died of `database is locked`, their jobs `dead`). A wrapper's every write (joining, each check
+  of its turn, its steps and command's pid, the end of the job) tries `BEGIN IMMEDIATE` again while the database
+  stays locked (`jobqueue.begin`, pausing 0.25 s doubling to 8 s between tries), for up to an hour
+  (`LOCKED_SECONDS`), saying so in the job's log at once, then once a minute, and when it is free again; a running
+  job's steps or pid still locked out after that are said and left unrecorded, so a lock never ends a job.
+  A speed sample tries until the next one is due; `triforce job list`, `queues` and `history` wait as a wrapper
+  does; the training GUI and `job wait` skip a read that fails. A commit is not synced by itself
+  (`synchronous=NORMAL`, WAL's own: a power cut may lose the last commits, never the file; the checkpoints sync), so
+  it no longer waits on a stalled disk with the write lock held. Wrappers started by older code keep their old
+  behaviour.
 - Places are kernel `flock`s in `queue_dir()/locks`: each place is a lock file named for its queue and its number
   (`regular-1`, `regular-2`, `express-1`, `spare-1` in the jobs lane, `tools-1`, `tools-2` in the tools lane), and a
   job runs only while its wrapper holds that place's lock; the lock is handed to the command too (`pass_fds`), so a

@@ -36,6 +36,7 @@ pub mod rng;
 pub mod room;
 pub mod room_entry;
 pub mod room_state;
+pub mod screen;
 pub mod session;
 pub mod shooter;
 pub mod submenu;

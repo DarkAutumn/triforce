@@ -1,17 +1,21 @@
 """The triforce video's Python library (video/DESIGN.md). Renders, monster animations and canvases come from its own
 Rust module, trivideo._video; each is a durable artifact under assets_dir() (a PNG and a JSON sidecar, named by the
 key of its inputs), read back instead of drawn again. A Replay is a TFREPLAY played on the emulator as a live render.
-A Scene is a render or a canvas made ready for cameras."""
+A Stage is a render or a canvas made ready for cameras; scenes (video/scenes/*.scene) are in trivideo.scenes."""
 
 from dataclasses import dataclass
 from pathlib import Path
 
 from trivideo import _video
-from trivideo._video import ARRIVALS, CANVAS_NAMES, RENDER_NAMES, WORLD_DUNGEONS, WORLD_OVERWORLD, WORLD_SIZE
+from trivideo._video import (
+    ARRIVALS, CANVAS_NAMES, CONTROLLER_ASPECT, MONSTER_NAMES, RENDER_NAMES, WORLD_DUNGEONS, WORLD_OVERWORLD,
+    WORLD_SIZE)
 
 __all__ = [
     "ARRIVALS",
     "CANVAS_NAMES",
+    "CONTROLLER_ASPECT",
+    "MONSTER_NAMES",
     "RENDER_NAMES",
     "REPLAY_MODES",
     "WORLD_DUNGEONS",
@@ -20,14 +24,20 @@ __all__ = [
     "Canvas",
     "Render",
     "Replay",
-    "Scene",
+    "Stage",
     "assets_dir",
     "canvas",
+    "controller",
+    "explode",
+    "explode_progress",
     "follow_path",
     "index_progress",
+    "monster",
     "render",
     "replay",
     "replay_enemies",
+    "room_names",
+    "splits_panel",
 ]
 
 #: How a replay is drawn: the whole screen as the game draws it, or the play area where its room is in the world.
@@ -96,7 +106,58 @@ def replay(path: str | Path, mode: str = "as-played", skip_menus: bool = False, 
     return Replay(_video.replay(Path(path), mode, skip_menus, skip_scrolls, start))
 
 
-class Scene:
+def explode(path: str | Path, scrolls: bool = True, caves: bool = True, curtains: bool = True,
+            blank_screens: bool = False, start: int = 0, map: str = "world",
+            hold: tuple[int, int] | None = None) -> tuple["Canvas", list[tuple[int, int, int]]]:
+    """The replay at `path` exploded: a canvas of `map` (`world`: WORLD_SIZE; `overworld`, `dungeons`: those
+    canvases' size, from their top-left) with every room the replay plays in there, all at once, each looping its own
+    frames (every visit's, one after another, the menuing left out, the room scrolls kept with `scrolls`, the caves
+    with `caves`, the curtains (a level's, the end of a level's, the ending's) with `curtains`, their frames left out
+    without it, the blank screens of going into or out of a cave or cellar with `blank_screens`), set so that the
+    first frame of a room's first visit shows on the frame the replay reaches it: follow Link and the game plays as it
+    was played. `hold` (frames: under, to): a room whose loop is shorter than `under` holds its last frame until its
+    loop lasts `to`. Frame 0 is the first frame drawn at or after replay frame `start`. The replay is played once
+    (some 40 seconds for a whole game; `explode_progress()`), kept under the assets folder and in memory while
+    anything holds it. Also returns every room: (level, room, frames in its loop)."""
+    inner, rooms = _video.explode(Path(path), scrolls, caves, curtains, blank_screens, start, map, hold)
+    return Canvas(inner), rooms
+
+
+def explode_progress() -> tuple[int, int]:
+    """How far the replay being exploded has got: (replay frame, frames)."""
+    return _video.explode_progress()
+
+
+def controller(path: str | Path, width: int, start: int = 0, detail: int = 1) -> "Canvas":
+    """The controller of the replay at `path`: a canvas of an NES pad `width` pixels wide (CONTROLLER_ASPECT of it
+    high), drawn `detail` times finer than that (sharp beside a game scaled up), its frame t lighting the buttons
+    held on replay frame `start + t`."""
+    return Canvas(_video.controller(Path(path), width, start, detail))
+
+
+def splits_panel(path: str | Path, splits: list[tuple], width: int, height: int, start: int = 0, detail: int = 1,
+                 font: str = "game", bold: str | None = None, title: str = "", subtitle: str = "") -> "Canvas":
+    """A speedrun's splits beside the replay at `path`: a canvas of a panel `width` x `height` pixels drawn `detail`
+    times finer, its frame t the panel at replay frame `start + t`. `splits`: (name, level or None for Zelda, the
+    world record's time there in seconds, a boss's name or None); fonts a file's path or `game` (the game's own
+    tiles)."""
+    return Canvas(_video.splits_panel(Path(path), splits, width, height, start, detail, font, bold, title, subtitle))
+
+
+def room_names(path: str | Path, names: dict[tuple[int, int], str], width: int, height: int, start: int = 0,
+               detail: int = 1, font: str = "game") -> "Canvas":
+    """The names (by level and room) of the rooms the replay at `path` comes into, each on a plate `width` x `height`
+    pixels drawn `detail` times finer that fades in, holds and fades out; frame t is replay frame `start + t`."""
+    return Canvas(_video.room_names(Path(path), names, width, height, start, detail, font))
+
+
+def monster(name: str, level: int | None = None, room: int | None = None) -> "Canvas":
+    """A monster (one of MONSTER_NAMES) as the game draws it, animating, in the first room the game spawns it in, or
+    in `level`'s `room` (that room's palette)."""
+    return Canvas(_video.monster(name, level, room))
+
+
+class Stage:
     """A render or a canvas made ready for cameras. `shoot(x, y, zoom, width, height, t=0)`: RGBA bytes of what a
     camera sees at frame `t` with the picture point (x, y) at its top-left corner and `zoom` output pixels per
     picture pixel (any positive number): each output pixel the area-weighted average of the pixels it covers (linear
@@ -108,8 +169,8 @@ class Scene:
         self._inner = inner
 
     @classmethod
-    def of_render(cls, render: Render) -> "Scene":
-        return cls(_video.Scene.of_image(render.width, render.height, render.rgba, render.rooms))
+    def of_render(cls, render: Render) -> "Stage":
+        return cls(_video.Stage.of_image(render.width, render.height, render.rgba, render.rooms))
 
     @property
     def width(self) -> int:
@@ -138,7 +199,7 @@ class Scene:
 class Canvas:
     """Renders, animations, replays and canvases placed with x, y, scale, z, visibility, dim and transparency (each
     in [0, 1]). Items are named by paths through nested canvases ("dungeons/dungeon5"). `add` and `remove` put items
-    on and off, `focus` dims and/or fades all but some items, `set` changes one, `compose` draws a frame, `scene`
+    on and off, `focus` dims and/or fades all but some items, `set` changes one, `compose` draws a frame, `stage`
     makes it ready for cameras."""
 
     def __init__(self, inner):
@@ -181,7 +242,8 @@ class Canvas:
         return self
 
     def set(self, path: str, **changes) -> "Canvas":
-        """Change an item: any of x, y, scale, z, visible, dim, dim_color, transparency."""
+        """Change an item: any of x, y, scale, z, visible, dim, dim_color, transparency, animation_speed (how fast
+        the animations in it run: 1 the game's speed, 0.5 half)."""
         self._inner.set(path, **changes)
         return self
 
@@ -195,8 +257,8 @@ class Canvas:
         width, height, rgba, rooms, key = self._inner.compose(t)
         return Render(f"canvas:{self.name}", width, height, rgba, rooms, key)
 
-    def scene(self) -> Scene:
-        return Scene(self._inner.scene())
+    def stage(self) -> Stage:
+        return Stage(self._inner.stage())
 
 
 def canvas(name: str, lit: bool = True, arrival: str = "up", spawn_cycle: int = 0, edge_cell: int = 0x40) -> Canvas:
@@ -219,7 +281,8 @@ def replay_enemies(replay: Replay, clouds: bool = False) -> Canvas:
     monsters of its next visit where they spawned in the replay, nothing while the replay is in the room and nothing
     after its last visit; rooms it never visits stay empty. Timed by `replay`'s own frames (its start, the frames it
     leaves out). `clouds`: each monster's spawn cloud (at its fullest, held) instead of the monster. The first call for
-    a replay makes its index (one pass over it, some 30 seconds; `index_progress()`), kept under assets_dir()."""
+    a replay makes its index (`index_progress()`; one pass over it, some 25 seconds, the parts between the states it
+    recorded side by side when it has any: some 8 seconds for the corpus's golden run), kept under assets_dir()."""
     return Canvas(_video.replay_enemies(replay._inner, clouds))
 
 

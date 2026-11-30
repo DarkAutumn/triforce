@@ -2,10 +2,11 @@
 own: two long jobs run in the regular places and the next waits at no cost until one ends; a short one runs beside
 them in the express place; builds and tests have their own two places, first come first served, whatever the jobs
 lane holds; a killed wrapper takes its command with it and frees its place; SIGTERM ends a waiting or a running job
-``interrupted``; ``--timeout`` stops a command; the command runs at the verb's niceness whatever comes after ``--``;
-``test --build`` is one entry with both steps; the tools refuse to run outside the queue without a terminal; and
-every entry point answers the wrapper's dry call with its work, having loaded no model, built no pool and written
-no log folder (Nov 23: 17 chains loading their teams outside the line held the machine for 25-48 minutes).
+``interrupted``; a database locked past the busy timeout ends no wrapper and no job; ``--timeout`` stops a command;
+the command runs at the verb's niceness whatever comes after ``--``; ``test --build`` is one entry with both steps;
+the tools refuse to run outside the queue without a terminal; and every entry point answers the wrapper's dry call
+with its work, having loaded no model, built no pool and written no log folder (Nov 23: 17 chains loading their
+teams outside the line held the machine for 25-48 minutes).
 
 Each test's queue runs the default queues' file without its spare queue (``NO_SPARE``): the queues of Nov 23, two
 regular places, one express, two tools; these tests are those of Nov 23 unchanged, and pass under it.  The spare
@@ -80,19 +81,20 @@ class Queue:
         self.folder = folder
         self.started: list = []
 
-    def start(self, *args: str, cwd: Path = ROOT, **env) -> subprocess.Popen:
+    def start(self, *args: str, cwd: Path = ROOT, prelude: str = '', **env) -> subprocess.Popen:
+        """``triforce job ARGS`` as the test's wrapper (``WRAPPER``), after ``prelude`` (more settings of its own)."""
         out = self.folder / f'out-{len(self.started)}.txt'
         with open(out, 'w', encoding='utf-8') as file:
-            process = subprocess.Popen([PYTHON, '-c', WRAPPER, *args], stdout=file,  # pylint: disable=consider-using-with
+            process = subprocess.Popen([PYTHON, '-c', prelude + WRAPPER, *args], stdout=file,  # pylint: disable=consider-using-with
                                        stderr=subprocess.STDOUT, cwd=cwd, env=environment(self.folder, **env))
         process.out = out
         self.started.append(process)
         return process
 
-    def run(self, name: str, *command: str, timeout: str = '1h', extra=()) -> subprocess.Popen:
+    def run(self, name: str, *command: str, timeout: str = '1h', extra=(), prelude: str = '') -> subprocess.Popen:
         """``triforce job run`` of ``command`` (a script: ``--timeout`` is its estimate)."""
         return self.start('run', '--agent', 'tester', '--task', 'queue', '--subtask', name, '--desc',
-                          f'The {name} job.', '--timeout', timeout, *extra, '--', *command)
+                          f'The {name} job.', '--timeout', timeout, *extra, '--', *command, prelude=prelude)
 
     def rows(self) -> list[dict]:
         con = q.connect(self.folder)
@@ -379,6 +381,40 @@ def test_sigterm_while_waiting_ends_the_job_interrupted(queue):
     waiting.send_signal(signal.SIGTERM)
     assert waiting.wait(timeout=60) == 128 + signal.SIGTERM
     assert queue.status('c') == 'interrupted'
+
+
+# The busy timeout of the wrappers of the locked database's test: a fifth of a second, not the minute of the real one.
+SHORT_BUSY = "from triforce import jobqueue\njobqueue.BUSY_SECONDS = 0.2\n"
+
+
+def test_a_database_locked_past_the_busy_timeout_ends_no_waiting_wrapper_and_no_job(queue):
+    """Nov 30, 01:09-01:11: the weekly fstrim stalled the disk for 2m17s, a commit waiting on it held queue.db's
+    write lock past the 60 s busy timeout, and five waiting wrappers died of "database is locked" (their jobs
+    ``dead``).  Here another connection holds the lock 15 times the wrappers' busy timeout: the waiting wrapper says
+    so and waits on, a running job stopped meanwhile records its end once the lock is free, ``triforce job list``
+    answers then, and the waiting job starts in the freed place."""
+    first, second = queue.run('a', *sleeper(), prelude=SHORT_BUSY), queue.run('b', *sleeper(), prelude=SHORT_BUSY)
+    wait_until(lambda: queue.status('a') == queue.status('b') == 'running', 30, "two running")
+    waiting = queue.run('c', *sleeper(0), prelude=SHORT_BUSY)
+    wait_until(lambda: queue.status('c') == 'queued' and 'waits for a place' in waiting.out.read_text(), 30, "c waits")
+    holder = q.connect(queue.folder)
+    holder.execute('BEGIN IMMEDIATE')
+    try:
+        first.send_signal(signal.SIGTERM)
+        listing = queue.start('list', prelude=SHORT_BUSY)
+        wait_until(lambda: "the queue's database is locked" in waiting.out.read_text(), 30, "c to hear of the lock")
+        time.sleep(3.0)
+        assert waiting.poll() is None and first.poll() is None and listing.poll() is None
+        assert "the queue's database is locked" in first.out.read_text()
+    finally:
+        holder.execute('COMMIT')
+        holder.close()
+    assert first.wait(timeout=60) == 128 + signal.SIGTERM
+    assert queue.status('a') == 'interrupted'
+    assert listing.wait(timeout=60) == 0 and 'Sub-task: c' in listing.out.read_text()
+    assert waiting.wait(timeout=60) == 0, waiting.out.read_text()
+    assert queue.status('c') == 'completed' and 'free again' in waiting.out.read_text()
+    second.kill()
 
 
 def test_progress_from_inside_a_job_and_the_listing(queue):

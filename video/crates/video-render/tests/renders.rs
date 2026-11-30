@@ -1,4 +1,4 @@
-//! The room renders' shapes, the room canvases against the renders, scenes against composed canvases, the rooms'
+//! The room renders' shapes, the room canvases against the renders, stages against composed canvases, the rooms'
 //! monsters, and the durable artifacts.
 
 use std::collections::BTreeSet;
@@ -6,7 +6,7 @@ use std::sync::Arc;
 use video_render::assets::{Assets, ENEMIES};
 use video_render::camera::Camera;
 use video_render::canvas::{Canvas, Content, Item};
-use video_render::scene::Scene;
+use video_render::stage::Stage;
 use video_render::{RENDER_NAMES, ROOM_H, ROOM_W, Render, dungeon, dungeons, overworld, render};
 use zcore::Rom;
 use zelda::graphics::monsters::SpawnConfig;
@@ -132,21 +132,21 @@ fn focus_leaves_one_dungeon_as_it_is() {
 }
 
 #[test]
-fn a_scene_at_a_whole_zoom_is_the_composed_canvas() {
+fn a_stage_at_a_whole_zoom_is_the_composed_canvas() {
     let Some(prg) = prg() else { return };
     let dir = tempfile::tempdir().unwrap();
     let assets = Assets::new(dir.path(), &prg);
     let mut canvas = with_enemies(&assets, "dungeon1");
     let room = assets.canvas("dungeon1-enemies", true, &SpawnConfig::default()).unwrap().items[0].name.clone();
     canvas.focus(&[&format!("map/{room}"), &format!("enemies/{room}")], 0.6, 0.0).unwrap();
-    let scene = Scene::new(&canvas).unwrap();
-    assert!(scene.period > 1, "dungeon 1's monsters do not move");
+    let stage = Stage::new(&canvas).unwrap();
+    assert!(stage.period > 1, "dungeon 1's monsters do not move");
     for t in [0, 1, 5, 17, 100] {
         let composed = canvas.compose(t).unwrap().image;
         let camera = Camera { x: 0.0, y: 0.0, zoom: 1.0, width: canvas.width, height: canvas.height };
-        assert!(scene.shoot(&camera, t).unwrap() == composed, "frame {t}");
+        assert!(stage.shoot(&camera, t).unwrap() == composed, "frame {t}");
         let camera = Camera { x: 256.0, y: 176.0, zoom: 2.0, width: 600, height: 300 };
-        let zoomed = scene.shoot(&camera, t).unwrap();
+        let zoomed = stage.shoot(&camera, t).unwrap();
         for y in 0..300 {
             for x in 0..600 {
                 assert_eq!(zoomed.pixel(x, y), composed.pixel(256 + x / 2, 176 + y / 2), "frame {t} ({x}, {y})");
@@ -162,15 +162,15 @@ fn shots_from_the_last_shot_are_the_full_shots() {
     let assets = Assets::new(dir.path(), &prg);
     let mut canvas = with_enemies(&assets, "dungeons");
     canvas.focus(&["map/dungeon1", "enemies/dungeon1-enemies"], 0.4, 0.2).unwrap();
-    let scene = Scene::new(&canvas).unwrap();
+    let stage = Stage::new(&canvas).unwrap();
     for camera in [
         Camera { x: -10.0, y: 30.0, zoom: 0.37, width: 960, height: 540 },
         Camera { x: 300.3, y: 200.7, zoom: 2.5, width: 640, height: 360 },
     ] {
         let mut last = None;
         for t in [0, 1, 2, 3, 7, 8, 30, 31, 200, 199] {
-            let shot = scene.shoot_after(&camera, t, last).unwrap();
-            assert!(shot.image == scene.shoot(&camera, t).unwrap(), "zoom {} frame {t}", camera.zoom);
+            let shot = stage.shoot_after(&camera, t, last).unwrap();
+            assert!(shot.image == stage.shoot(&camera, t).unwrap(), "zoom {} frame {t}", camera.zoom);
             last = Some(shot);
         }
     }
@@ -183,8 +183,8 @@ fn shots_from_the_last_shot_are_the_full_shots() {
             (gx, gy) = (gx + dx, gy + dy);
             let camera = Camera { x: gx as f64 / zoom, y: gy as f64 / zoom, zoom, width: 640, height: 360 };
             let t = t as u64 * 3;
-            let shot = scene.shoot_after(&camera, t, last).unwrap();
-            assert!(shot.image == scene.shoot(&camera, t).unwrap(), "zoom {zoom} frame {t} moved ({dx}, {dy})");
+            let shot = stage.shoot_after(&camera, t, last).unwrap();
+            assert!(shot.image == stage.shoot(&camera, t).unwrap(), "zoom {zoom} frame {t} moved ({dx}, {dy})");
             last = Some(shot);
         }
     }

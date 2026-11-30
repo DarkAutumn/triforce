@@ -110,15 +110,15 @@ flowchart LR
    the room), laid over the map on a layer above it (since the replays: before, an `enemies` item inside each map);
    `dungeons` the canvas of the nine dungeon canvases (byte for byte the `dungeons` render, as are `dungeonN` and
    `overworld` their renders: tests); `focus(paths, dim, transparency)` at any depth (`dungeon5`, or
-   `map/room-0-67` and `enemies/room-0-67` together). A
-   `scene::Scene` makes a canvas ready for cameras: what never changes is composed once into one picture (so rooms
+   `map/room-0-67` and `enemies/room-0-67` together). A `stage::Stage` (called `Scene` until Nov 28) makes a
+   canvas ready for cameras: what never changes is composed once into one picture (so rooms
    join without seams at any zoom), each animation keeps a pyramid a frame, and a shot resamples those layers
    through the camera at frame t (at a whole-number zoom it equals the composed canvas: a test). Measured: all 11
    canvases built from nothing in 0.28 s (364 room renders and 364 rooms' monsters drawn and kept, 13 MB), from
-   their artifacts in 0.17 s; a scene in 0.2-0.5 s; a 1920 x 1080 shot of the whole overworld at any frame 17.5 ms,
+   their artifacts in 0.17 s; a stage in 0.2-0.5 s; a 1920 x 1080 shot of the whole overworld at any frame 17.5 ms,
    of the dungeons zoomed 2.7x 27 ms. The viewer plays at 60 frames a second at 1920 x 1080 (measured: 60 paints a
    second, 5.5 ms a paint on the overworld, 7 ms on the dungeons): a still camera shoots again only the pixels of
-   the animations whose frame changed (`Scene::shoot_after`, equal to a full shot: a test); the animations' frame
+   the animations whose frame changed (`Stage::shoot_after`, equal to a full shot: a test); the animations' frame
    lengths are the game's (measured in play: walkers and Octoroks 6 frames, Darknut, Stalfos, Like-Like 8, Vire and
    Rope 10, Tektite 16, Keese about 3).
 5. **Replays** (built Nov 27, the owner's ask after phase 4; not yet reviewed): a `TFREPLAY` played on the emulator
@@ -163,7 +163,7 @@ flowchart LR
    render's own timeline, in each room the monsters of its **next visit**: before the first visit the first's, from
    the end of each visit the next's, none while the replay is in the room, none after its last visit; rooms never
    visited stay empty; cellars and caves (no place of their own) are left out. Each visit's set is an item shown
-   for a time (`canvas::Item::during`, which scenes honour: a layer comes and goes, and a still camera shoots again
+   for a time (`canvas::Item::during`, which stages honour: a layer comes and goes, and a still camera shoots again
    only where it did). **Spawn clouds** instead: each monster the game would show as its spawn cloud at its fullest,
    held (`zelda::graphics::sprites::spawn_cloud`, `Anim_DrawCloud`: the bomb's dust, image 1 of 3, sprite palette
    1); proven against OAM (132,378 clouds of the named states, `room_sprites` `spawn_clouds_match_the_game`). It is
@@ -186,38 +186,142 @@ flowchart LR
    a test), and an output pixel inside one source pixel takes it as it is: following Link at 3x, a 1920 x 1080 shot
    with the replay moving costs about 11 ms (40 before) on the busy machine, the viewer about 54 paints a second.
 
-## The outer definition (planned)
+## Scenes (built Nov 28: the format, the screen, the stand-in voice, `video/view.py`)
 
-`video/video.yaml`: what the video is, edited by hand, validated by one schema every layer reads. It declares the
-renders, the canvases that place them, the cameras over the canvases, and the timeline: segments in order, each with
-its scene (cameras on the screen), its time in each render, its audio and its script. A first sketch, to be replaced
-by what we build:
+The video is made of **scenes** (the owner also says segments), one text file each, `video/scenes/<name>.scene`,
+edited by hand in any editor: YAML on top (canvases, cameras, shots), a line `---`, then the **script** as plain
+prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to work", the script never inside code.
 
-```yaml
-renders:
-  overworld: {kind: worldmap, level: 0, replays: [replays/...golden...tfreplay], menus: cut, scrolls: stitched}
-  d1: {kind: worldmap, level: 1, replays: [...]}
-canvases:
-  world: [{render: overworld, x: 0, y: 0, z: 0, scale: 1}, {render: d1, x: 0, y: 1500, z: 1, scale: 1, dim: 0.5}]
-cameras:
-  ow-wide: {canvas: world, rect: [0, 0, 4096, 1408]}
-  d1: {canvas: world, rect: [...]}
-segments:
-  - id: d1-intro
-    from: {event: room-entered, room: '1:0x73'}    # anchors are game events, not frame numbers
-    to:   {event: triforce, level: 1}
-    screen:
-      - {camera: ow-wide, x: 0, y: 0, z: 0, scale: 3}
-      - {camera: d1, x: 1200, y: 100, z: 1, scale: 5}
-    audio: {game: {music: continuous, effects: true}, voice: vo/d1-intro.wav}
-    script: |
-      Dungeon 1 ...
-```
+- **Canvas**: as in "The model". `overworld`, `dungeons`, `dungeon1`-`dungeon9` and each one's `-enemies` layer are
+  built in (named, never defined); a scene defines only the canvases it composes, as a list of items, each at x, y,
+  z, scale, with `dim` and `transparency`: `- canvas: NAME` (with `animation-speed`: 1 the game's, 0.5 half), or
+  `- replay: PATH` (relative to the checkout): `mode: overlay` (only the play area, over the room it is in, in world
+  coordinates: the overworld at 0, 0) or `as-played` (the whole screen, a 256 x 240 box at x, y); `menus: false`
+  and `scrolls: false` leave the menuing and the room scrolls out; `start` a replay frame or `first-drawn` (the
+  default: the first frame that draws anything). A replay plays on the scene's clock (frame t of the scene is its
+  frame t). A canvas is the size of the canvases on it; a replay draws over them wherever it goes. **An item's x and
+  y, and a camera's anchors, may measure canvases** (the owner, Nov 29: "I'd like it expressed that way in the yaml
+  too, not a hard value"): a number or a sum of numbers and `<canvas>.<left|top|width|height|right|bottom>` with
+  spaces around ` + ` and ` - ` (`x: overworld-alive.width`), worked out once every canvas's size is known; a
+  canvas placed by its own size is an error.
+- **Explode** (`mode: explode`, the owner Nov 29): every room the replay plays in, all at once in its place, each
+  looping its own frames (every visit's, one after another: "display the first then the second, mash those
+  together"), each room's loop set so that the first frame of its first visit shows on the scene frame the replay
+  reaches it: following Link from room to room plays the game as it was played (a later visit comes round in its
+  room's loop, not when the game came back). `map: world | overworld | dungeons`: the canvas is that part of the
+  world, its rooms placed from its top-left (`dungeons`: the dungeons' top-left at 0, 0, the size of the built-in
+  `dungeons`). Each frame goes where its picture is: `zelda::screen::Tracker` says, in game terms, what a frame's
+  picture shows (drawn with what the frame before left: the place, a scroll's slide from the room entered, a
+  curtain's columns, whether the play area is blank), the explosion only maps that to the world and applies the
+  rules. Never the menuing (`menus` is refused); `scrolls` an option (a scroll's init to the room left, its slide to
+  the room entered: a door out of a dungeon stays in the dungeon, a whirlwind or the Lost Woods slide into the room
+  they arrive in); a cave's or the stairs' frames to the room they are drawn over, a death's to where Link died, the
+  ending's to Zelda's room until the credits. `caves: false` leaves out every picture of a cave or the shortcut cave
+  (walking in, played in, a death in one, leaving until the screen goes blank: the owner's "single frame in the
+  cave"); the blank screens of going into or out of a cave or cellar (the play area off or black between the two
+  places, and a cellar's fade-in while it is black: the one rule still read from the pixels, the fade's colours
+  being the level's) always left out unless `blank-screens: true`, the fades themselves kept (the room dimming, the
+  cellar fading in); `curtains: false` leaves out the curtains: a level's (the frames drawn while it loads and its
+  curtain's init, the room opening from the middle, and the one after, the edges still black), the end of a level's
+  (mode `$12` submodes 3-4: the wait, the curtain closing, Link holding the piece over black) and the ending's
+  closing on Zelda's room. (First it made the black see-through, read from the curtain's columns in RAM; over the
+  dimmed map that still played as a curtain, the room wiped in from the middle: the owner, "There's still curtains
+  opening coming out of a dungeon".) Which frames these are is the zelda crate's (`zelda::screen`: every game mode
+  and its steps); what is left out is the renderer's.
+  `hold-short-rooms: {under: 5s, to: 5s}`: a room whose loop is shorter than `under` holds its last frame until the
+  loop lasts `to` (the owner: "The fast looping for short rooms is distracting"); its first visit still lines up.
+  `video_render::explode`: the replay played once, rendered (a whole
+  game about 45-60 s on the busy machine; 2.0.1.2's run: 206 rooms, 97,783 frames, 4.2 GB of play areas as colour
+  indices), kept as `video/assets/explode/<replay SHA-1>/<key>.bin` and `.json` and read back in about a second; the
+  key is what it keeps and a hash of the code its result comes from (`explode.rs`, `replays.rs`, `zelda::screen`,
+  `world.rs`, `lib.rs`) and the ROM's program, so an edit to the
+  code makes it again, and saving one deletes that replay's others of other code or the same options. One in memory
+  a process, shared by a scene's maps and its rebuilds (the map and the hold are only how its canvas is cut). Each
+  room is a live render the camera skips when it is off screen, and an opaque one: what it covers whole is not drawn
+  (the monsters walking under a room being played); frames render side by side (about 20 ms a 1920 x 1080 frame).
+- **What an as-played replay carries** (the owner, Nov 29: flags on the replay item, never a mode of their own), each
+  placed by `x`, `y` from the game's top-left in the game's pixels (the game is 256 x 240; the screen at the camera's
+  4.5 shows 426 across) and drawn `detail` times finer than the canvas (`Live::detail`, default 6: sharp where the
+  game is scaled up): `controller: {x, y, width, detail}`, the pad it is played with, the buttons held lit frame for
+  frame (`video_render::controller`); `splits: {x, y, width, height, detail, font, title, subtitle, splits}`, a
+  speedrun's splits panel (`video_render::splits`): each split `{name, level (1-9 or zelda), wr, boss}`, the world
+  record's time there and the monster drawn beside it, in the split's level's colours; the run's time at a level is
+  the first frame of its Triforce piece touched (mode `$12`), Zelda's the first frame of mode `$13`, the timer from
+  the first frame Link can be moved (`video_render::moments`, read once per replay and kept under
+  `video/assets/moments/`, keyed by its code and the ROM's program); laid out by its width, a navy plate, the
+  columns `Time` (the run's, running on the current split), `+/- WR` (ahead blue, behind red: never red against
+  green, the owner is colourblind; the record holder's golds were tried and dropped, the owner: "not as interesting
+  as I thought") and `WR`, the current split lit, the running timer (held once the last split is taken); the plate,
+  title and column heads drawn once, a frame only what changes, and a frame showing what the last showed is that
+  picture again (the time moves a tenth every 6 frames); a boss icon scaled and placed by the box of all its
+  frames, so it does not pulse; `room-names: true` or `{x, y, width, height, detail, font}`, each room with a
+  canonical name (`triforce/game.yaml`'s names ending in `*`, the owner's) on a plate once Link plays in it (the
+  owner: after the room's scroll, not during it; game mode 5, a level's curtain open): in 0.4 s, held 2.5 s, out
+  0.6 s, the next
+  named room replacing it (`video_render::names`). A `font` is `game` (the game's own letters, its tiles `$00`-`$2F`
+  scaled by whole numbers, a colon and a plus made from its full stop and dash, a slash drawn in their stroke; no
+  `%` or `·`; the owner's choice for the full run), a family fontconfig knows (`FiraCode Nerd Font`, `Noto Sans`,
+  regular and bold) or a font file (`video_render::text`, `fontdue`).
+  The three follow the replay frame for frame, so an item with `menus: false` or `scrolls: false` (a picture that
+  leaves frames out) refuses them; their `x` and `y` may measure canvases like an item's (a canvas's own `top` and
+  `left` are 0 and measure nothing).
+- **A monster** (the owner: "any monster, any place, any scale", built generically): `- monster: NAME` (a name of
+  `trivideo.MONSTER_NAMES`: `manhandla`, `blue-darknut`, `gleeok-four`, ...) with the canvas item keys and `level`
+  and `room`: drawn as the game draws it standing there, animating, in that room's patterns and palette; `level`
+  alone (or neither) takes the first room the game spawns it in, that level's own rooms first
+  (`video_render::enemies::{kind_named, home, monster}`). Manhandla is drawn whole (his centre and four heads, five
+  objects of one kind); a monster no room spawns where what makes it stands (`gleeok-head`, Gleeok's flying head:
+  the owner, "more understandable than the long-boy", Gleeok's start pose of body and stacked necks); the others as
+  their first object. Only monsters a first-quest room's start places and draws are named (a test draws every
+  name): not the Zora or an Armos (no object at a room's start), the Lanmolas or the Moldorm (their segments drawn
+  only once out), the gel or the red Keese.
+- **Music**: `music: {song: overworld, volume: 0.4, loop: true}` under the whole scene: one of the game's songs
+  (`overworld`, `dungeon`, `level-9`, `title`, `ending`, `ganon`, `zelda`, `end-of-level`, `item`), captured once
+  by the game's own sound driver alone (`zcore::tracks::capture`: the driver from zeroed RAM on its own 6502, no
+  machine, no replay; it writes, frame for frame, what the machine's music driver writes once the game requests the
+  song: a test) and kept as `video/assets/music/<song>-<key>.wav` with its loop point: a looping song is captured
+  until its loop has gone round twice and the second time round is the loop (the title's first time round starts
+  differently; played on, the driver writes the loop again frame for frame: a test). Looping goes round it; once
+  plays it through. `--no-music` leaves it out.
+- **Camera**: a definition: a canvas, **its own size** in screen pixels, how it frames the canvas (`fit: height |
+  width | all` or `zoom`), where it `start`s (`left`, `top-right`, `center`, `[x, y]`, or where its edges go:
+  `{left|right: x, top|bottom: y}`, each a number or a sum measuring canvases) and its `moves` (`pan: <anchor>` by
+  `speed` or `over` a duration, `hold`), on its own clock. `pan: {right: overworld-alive.width +
+  dungeons-alive.width}` takes the camera's right edge there.
+- **Shot**: the screen's arrangement for a span of time: the cameras it `show`s, each at a screen x, y and z (four
+  in a grid, overlapping, ...), and when it ends: `for: 8.7s` or `87f` (frames), `until:` a condition
+  (`overworld-cam.right = overworld-alive.right`, `cam.done`, `<`, `>=`, sums with ` + ` / ` - `; a list is AND),
+  both: whichever comes first. A scene is its shots in the order written; each shot starts its cameras' clocks at 0.
+- **Screen**: the fixed 1920 x 1080 at 60 frames a second; nothing to define. `video_render::screen::render` draws
+  a frame's views (camera pictures at their places, by z) and renders frames side by side, one thread a frame.
+- **Script**: `@M:SS` (or `@M:SS.fff`) starts a cue at that scene time; the lines under it are its text. `@0:00
+  [audio/intro0.wav]` plays that recording (a path under `video/`); without brackets the text is spoken by the
+  **stand-in voice**, Kokoro-82M `am_michael` for the whole project (`trivideo.voice.VOICE`), until every cue has its
+  recording. Kokoro runs in an environment of its own (`uv run --script trivideo/kokoro_worker.py`: torch and spaCy
+  stay out of training's venv); each cue's snippet is kept under `video/assets/voice/<scene>/` by a key of its text
+  (or its recording's file, size and time) and every other file there is deleted, so a changed cue leaves nothing
+  behind. A cue that is still speaking when the next starts, or a script running past the picture (the last frame
+  holds), is a warning.
+- **`video/view.py SCENE`** builds the whole scene into memory, then plays it at 60 fps. Everything starts at once:
+  each shown canvas is made with its stage in a thread of its own (a replay item's plays to its first drawn frame
+  there), the voice and the music in another, and rendering begins at once, each batch of frames as soon as the
+  stages it shows are made (the dungeons' frames render while the run over the overworld loads). The introduction:
+  2187 frames, 13.6 GB, about 40 s on the busy machine, nearly all of it the run's frames, which play in order (a
+  new cue's speech inside that); it refuses a scene that would
+  leave less than 32 GB free (`--scale 0.5`). It pauses at the end; space, Restart (Home, R), -10 s / +10 s (Left,
+  Right), a frame either way (comma, period), Loop (L), a slider. Saving the scene file builds it again: a script edit
+  alone keeps the frames and only redoes the voice; a broken edit keeps the last good build playing and says why.
+  `--screenshot PATH --at SECONDS` saves one frame.
+- Code: `trivideo.scenes` (`parse`, `camera_path`, `timeline`, `build`, `render`), `trivideo.voice` (`speak`,
+  `mix`), `trivideo.music`, `video_render::screen`, `_video.render_frames`, `_video.song`, `zcore::tracks::song`.
+  Tests: `video/tests` (the format, the paths and shots, the voice cache and mix: no ROM, no Kokoro),
+  `video-render`'s `screen::tests`, `zcore`'s `--test tracks` (the songs).
 
-- **Anchors are game events** (room entered, route step, death, triforce, item), resolved through each render's
-  sidecar (below), so re-rendering with menus cut or scrolls stitched doesn't move every time after it.
-- **The script lives with its segment.** Once narration is recorded, whisper's word timestamps are aligned to the
-  script; a segment's length can follow its narration, and a callout can be anchored to a word.
+Where it goes next (not built): runs laid over the map so every room always has one playing (`runs:` items
+scheduled from each replay's index); text placed by room or on the screen with `from` / `for`; named cues that
+times and `until`s can refer to; easing, zooms, a camera following Link, transitions; each scene exported as a movie
+(the same frames piped to ffmpeg with the mixed audio) plus a JSON of its shot and cue times, which Remotion
+assembles with titles and captions.
 
 ## The preview GUI (Python, built in part)
 
@@ -241,7 +345,8 @@ read through the PPU's existing peeks (`Ppu::ppu_bus_peek`, `chr_peek`, the OAM)
 layers:
 
 - **A room as a still**: the background layer of the room's first playable frame (`$12 == 5`): the room as the game
-  draws it, no Link, no monsters. Replaces `screens/` (zelda-map.py's walk-in screenshots) for the video.
+  draws it, no Link, no monsters. Replaces `screens/` (zelda-map.py's walk-in screenshots; zelda-map.py draws the
+  video's renders since Nov 28).
 - **A room as a living thing**: `zelda-asm/`'s documents name no animated background tiles in a room (no CHR swaps;
   the palette changes named are the flute's pond and the end-of-level flash; to confirm in the game), so "living"
   means the background changes by events: doors and shutters opening, bombed walls, burned bushes, pushed blocks and
@@ -288,11 +393,13 @@ video/
   remotion/       the Remotion app; its agent skills in .claude/skills (built: moved here Nov 27)
   audio/          gitignored: raw/, work/, out/, transcripts/, analysis/ (built)
   assets/         gitignored: renders and composed canvases by key (built: phase 2), later stems, transcripts
-  video.yaml      the outer definition (planned)
+  scenes/         the video's scenes, one .scene file each (built Nov 28)
+  view.py         plays a scene (built Nov 28)
+  tests/          the video Python library's tests (built Nov 28)
   crates/         video-only Rust crates: video-render (renders), video-py (the pyo3 module trivideo._video)
                   (built: phase 1)
   py/             the video Python library trivideo (built: phase 1)
-  video-view.py   the viewer: the world and a replay, or one render or canvas (built: phase 1, the GUI phase 5)
+  video-view.py   the world viewer: the world and a replay, or one render or canvas (built: phase 1, the GUI phase 5)
 ```
 
 Building and testing (directly, not through the job queue, until the owner says otherwise):
@@ -315,11 +422,13 @@ Building and testing (directly, not through the job queue, until the owner says 
   `c.focus('dungeon5', dim=0.7, transparency=0.3)`, `trivideo.canvas('dungeons-enemies')`; `w =
   trivideo.Canvas.empty('world', *trivideo.WORLD_SIZE)`, `w.add('overworld', c, *trivideo.WORLD_OVERWORLD, z=0)`,
   `r = trivideo.replay(path, 'overlay', skip_scrolls=True)`, `w.add('replay', r, z=2)`, `r.position(t)`,
-  `r.replay_frame(t)`, `w.remove('replay')`, `w.set('overworld', visible=False)`, `c.compose(t)`, `s = w.scene()`,
+  `r.replay_frame(t)`, `w.remove('replay')`, `w.set('overworld', visible=False)`, `c.compose(t)`, `s = w.stage()`,
   `s.shoot(x, y, zoom, w, h, t)`, `s.live`; `trivideo.replay_enemies(r, clouds=False)` (a canvas for `w.add(...,
-  z=1)`; `trivideo.index_progress()` while the index is first made); `trivideo.Scene.of_render(render)`;
+  z=1)`; `trivideo.index_progress()` while the index is first made); `trivideo.Stage.of_render(render)`;
   `trivideo.assets_dir()`
   (`$TRIVIDEO_ASSETS` overrides it).
+- The scenes: `.venv/bin/python -m pytest -q video/tests` (seconds, no ROM, no Kokoro); `video/view.py SCENE
+  --screenshot PATH --at SECONDS` to look at a frame without a window.
 - The video suite: `cargo test --profile release-tests -p video-render` (`--test replays` plays the corpus's golden
   run, about 3 minutes). The game ports are tested in zelda's suite
   (`--features zelda/zcore`): `--test room_graphics` (every named state that reaches a room in play: its tile map,
@@ -392,3 +501,82 @@ Building and testing (directly, not through the job queue, until the owner says 
   monsters keyed by the replay, the index's and the renderer's versions; the path holds or bridges a moment drawn
   elsewhere instead of a median; dead code, stale docs and pinned golden-run counts gone; unit tests without the ROM
   (timeline, path, index round trip, timed items, a live layer under a moving camera).
+- **Nov 28, scenes** (the owner: "start actually building the video"; his steers: scene files editable in Notepad,
+  the script as prose, a shot between the scene and the screen, cameras of their own size placed by the shot,
+  `for` / `until`, `[recording]` per cue with a stand-in voice until then): "Scenes" above; the first scene
+  `introduction`; `video/view.py`. `Scene` (a canvas ready for cameras) renamed `Stage`, so "scene" is the owner's.
+  The room between the overworld and the dungeons in `video-view.py`'s world is ours (`world::DUNGEONS`, a room's
+  height below the overworld), not the game's.
+- **Nov 29, music and the run over the map** (the owner's ask): the game's songs from its own driver alone; the
+  introduction under the overworld song at 40%, the overworld map dimmed by half, the newest best whole run
+  (2.0.1.2's single run) as an overlay over it, no menuing, no scrolls; replays and music are lines of the scene.
+- **Nov 29, songs captured, sound beside the frames, replay indexes in parallel** (the owner's ask): a song is
+  captured once (to its loop, the loop its second time round) and kept; a scene's voice and music are made while its
+  frames render; a replay's index plays the parts between its recorded keyframes and checkpoints side by side and
+  reads their RAM in order (the corpus's golden run: 26.6 s to 8.1 s, the same index byte for byte). A replay
+  recorded without states (a single run's: only its END) still plays in one pass.
+- **Nov 29, explode** (the owner's ask): "Explode" above; the introduction's run exploded over the dimmed overworld
+  and over the dungeons, without scrolls. A live render can now say where its picture is without drawing it
+  (`Live::place`) and whether its frames must be asked for in order (`Live::in_order`); a stage of live renders that
+  need not be is rendered side by side.
+- **Nov 29, what is hidden is not drawn** (the owner: "some things will be covered by other renders or canvases and
+  hopefully you can skip animating that too"): a stage's layer knows whether it is opaque (every picture it draws
+  opaque, no transparency on it: a room picture, a live render that says so); a shot draws a layer only where no
+  opaque layer above it covers all of what it covers there (`stage::drawn`; an opaque layer hides the output pixels
+  it covers whole, two pixels in from its edges for the zoomed-out halvings). Shots are the same pixel for pixel
+  with and without it, at any zoom and from the last shot (a test). The introduction's monsters dimmed by half with
+  the map under them.
+- **Nov 29, caves and the curtain** (the owner's ask: "an option to skip caves", "change the black bars from when
+  we leave a dungeon into transparency. You have to detect that mode of the black screen widening"): `caves: false`
+  and `curtains: false` on an exploded replay ("Explode" above), both on in the introduction; its music at 0.1. The
+  curtain's columns were measured on 2.0.1.2's run against the black tile columns of every curtain frame (a
+  throwaway probe): a frame shows the columns its previous frame left in RAM. The explosion's cache dropped its
+  version number for a hash of its own code (the owner: "Why are you versioning exploding?").
+- **Nov 29, one pan; blank screens; short rooms held** (the owner's asks): the introduction is one canvas,
+  `world-alive` (the overworld, then the dungeons at `x: overworld-alive.width`), and one camera panning its right
+  edge to `overworld-alive.width + dungeons-alive.width` (49 s at 200 a second); exploded replays take `map:` (the
+  dungeons' at 0, 0), leave out the blank screens of caves and cellars unless `blank-screens: true` (measured on
+  2.0.1.2's run: going into a cave, out of one, into and out of a cellar, each blank in different submodes, so the
+  rule is the mode and a single colour), and `hold-short-rooms` (the owner's "hold-ending { when: duration < 5s;
+  min-time: 5s }", renamed); the introduction holds rooms under 5 s to 5 s.
+- **Nov 29, the screen's states in the zelda crate** (the owner: "whether we are in the middle of curtains, we are
+  in the middle of screen transitions, etc, should be in the zelda rust crate code"; the rules stay here):
+  `zelda::screen::Screen` reads from RAM what the play area shows (no room, a level's curtain and how far it has
+  opened, a room, a scroll, the stairs, inside a cave or cellar, passing into or out of one before or after the
+  place entered is laid out, from the modes' init jump tables); the overlay's placement, the index's flags and the
+  explosion's rules read it. Fixed with it: going into a cellar (and out of one), the cellar's first frames (the
+  room's last) were placed at the room above (the cellar); a cave's frames on the way out; and `curtains: false`
+  now leaves the curtain's frames out rather than making its black see-through. Replay indexes go to version 4.
+- **Nov 29, every screen state; the picture in game terms** (a senior review; the owner: "We should fully flesh
+  out that code instead of just implementing tiny slices we need"; "Why are you versioning exploding?"):
+  `zelda::screen::Screen` reads every game mode and its steps from the jump tables (the title, the file menus, a
+  level loading, its curtain blank and opening, walking into a room and its fades, play and what holds it, leaving,
+  a scroll's direction, whirlwind and phase with how far it has slid, the stairs and where they lead, the passages
+  into and out of caves, the shortcut cave and cellars phase by phase, inside one, a death's steps, the end of a
+  level and its closing curtain and black hold, the ending's, the continue and save screens), and
+  `zelda::screen::Tracker` says what each frame's picture shows: drawn with what the frame before left (the
+  place, a scroll's slide from the room entered, a curtain's columns, blank or fading), with the place last played
+  in for what RAM cannot say (where Link died, which cave mode `$0A` leaves). The overlay and the explosion only
+  map that to the world; `replays::Track` is gone. Checked on real frames by a throwaway probe: the three whole runs
+  (2.0.1.2's d3first, 1.9.0.0's d2first golden, the corpus's golden) plus two deaths and the ending played on past
+  their replays' ends with no input (to the continue screen; through the credits to the wait for Start), 804,889
+  frames, no mode outside the states: every `Blank::Yes` picture one colour (11,263), no other picture of a place
+  one colour (705,959); a cellar's fade-in one colour for its first 10 frames of 30 (pixels decide those); every
+  curtain's columns black outside (opening 7,904, end of level closing 8,526 and closed 5,376, ending 366); each
+  picture lining up with the one before where they overlap in the world, but for 1-line jitters of the vertical
+  split (about 380 frames) and palette fades. Fixed with it: a horizontal scroll's last frames (after the name
+  table switches back) were placed at the room left; scroll frames go to the room left (init) or entered (slide),
+  so a dungeon's door out stays in the dungeon and a whirlwind lands where it arrives; `curtains: false` leaves out
+  the end of a level's and the ending's curtains too; deaths are placed where Link died. The explosion's cache and
+  the replay index are keyed by a hash of every source their result comes from (the index's `INDEX_VERSION` is
+  gone); `ReplayRender` answers where a frame is from the frames drawn lately.
+- **Nov 29, the full run** (the owner: the game as played on the left filling the height, a splits panel "that looks
+  nice" to its right against the world record and its holder's golds, split at touching the Triforce or Zelda, a
+  boss icon a split from the game's graphics, the controller at the bottom right, room names as Link comes in, three
+  fonts to choose from; monsters drawn generically): the scene `full-run`, "What an as-played replay carries" and "A
+  monster" above. 2.0.1.2's run: Link first moved at frame 4181, the pieces at 14,412 (Level 3, 2:50.2 against the
+  record's 2:04.9) to 108,968 (Level 8), Zelda on its last frame (136,842: 36:47.4); 26 entries into named rooms.
+  Fixed with it: a shot's `for` past 10 minutes was refused (the limit is `until`'s alone). Open: the record's own
+  timing start (ours: the first frame Link can be moved).
+  The owner's picks the same day: the game's font; the room-name plate after the room's scroll, not during it; the
+  golds dropped, the columns `Time`, `+/- WR`, `WR`; Gleeok as one head (`gleeok-head`).

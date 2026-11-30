@@ -10,7 +10,8 @@
 //! <root>/enemies/<room name>/<key>.json the monsters (slot, type, start), each one's place and frames in the strip
 //! <root>/canvases/<name>/<key>.png      a composed canvas (frame 0)
 //! <root>/canvases/<name>/<key>.json     its definition (every item, each render or animation by its key)
-//! <root>/replays/<replay sha1>/<key>.json  a replay's index (`crate::visits`): its frames' flags, its visits
+//! <root>/replays/<replay sha1>/<key>.json  a replay's index (`crate::visits`): its frames' flags, its visits (keyed
+//!                                         by the code that reads it, `visits::INDEX_CODE`)
 //! ```
 //!
 //! A render's key hashes [`RENDERER_VERSION`], the PRG image's SHA-1, its name and `lit` (where it matters); a room's
@@ -19,7 +20,7 @@
 
 use crate::canvas::{Animation, AnimationFrame, Canvas, Content, Item};
 use crate::enemies::room_enemies;
-use crate::visits::{INDEX_VERSION, ReplayIndex, index};
+use crate::visits::{INDEX_CODE, ReplayIndex, index};
 use crate::{
     Image, ROOM_H, ROOM_W, Render, RoomPlacement, dungeon_corner, dungeon_origin, dungeons_grid_x, level_rooms,
     room_name, uses_lit,
@@ -132,7 +133,7 @@ impl Assets {
     pub fn replay_index(&self, rom: Arc<Rom>, bytes: Vec<u8>, progress: impl FnMut(u32, u32)) -> anyhow::Result<ReplayIndex> {
         let replay_sha1 = sha1_hex(&bytes);
         let key = sha1_hex(
-            json!({"kind": "replay-index", "version": INDEX_VERSION, "prg_sha1": self.prg_sha1,
+            json!({"kind": "replay-index", "code": INDEX_CODE.as_str(), "prg_sha1": self.prg_sha1,
                    "replay_sha1": replay_sha1})
             .to_string()
             .as_bytes(),
@@ -145,7 +146,7 @@ impl Assets {
             return ReplayIndex::from_json(&kept["index"]).with_context(|| format!("read {}", path.display()));
         }
         let made = index(rom, bytes, progress)?;
-        let kept = json!({"kind": "replay-index", "key": key, "version": INDEX_VERSION, "prg_sha1": self.prg_sha1,
+        let kept = json!({"kind": "replay-index", "key": key, "code": INDEX_CODE.as_str(), "prg_sha1": self.prg_sha1,
                           "replay_sha1": replay_sha1, "index": made.to_json()});
         std::fs::create_dir_all(path.parent().expect("a folder"))?;
         let tmp = temporary(&path);
@@ -343,7 +344,7 @@ pub fn definition(canvas: &Canvas) -> Value {
             };
             json!({"name": i.name, "content": content, "x": i.x, "y": i.y, "scale": i.scale, "z": i.z,
                    "visible": i.visible, "dim": i.dim, "dim_color": i.dim_color, "transparency": i.transparency,
-                   "during": i.during})
+                   "during": i.during, "animation_speed": i.animation_speed})
         })
         .collect();
     json!({"kind": "canvas", "width": canvas.width, "height": canvas.height, "items": items})
