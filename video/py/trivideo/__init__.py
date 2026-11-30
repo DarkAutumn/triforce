@@ -33,6 +33,7 @@ __all__ = [
     "follow_path",
     "game_started",
     "held_rooms",
+    "hud",
     "index_progress",
     "highlights",
     "monster",
@@ -193,6 +194,14 @@ def room_names(replay: Replay, names: dict[tuple[int, int], str], width: int, he
     pixels drawn `detail` times finer that fades in, holds and fades out; frame t is replay frame `frames[t]` (by
     default the one `replay`'s frame t shows)."""
     return Canvas(_video.room_names(replay._inner, names, width, height, detail, font, frames))
+
+
+def hud(replay: Replay, width: int, height: int, frames: list[int] | None = None, font: str = "game") -> "Canvas":
+    """Our HUD of `replay`'s run, a canvas `width` x `height` pixels (designed at 1152 x 288): the monsters on screen
+    and their next drops, the fairy, 10th-kill and drop-cycle counters, the run's items (greyed until held, the B item
+    boxed), rupees, keys, bombs and hearts; frame t is replay frame `frames[t]` (by default the one `replay`'s frame
+    t shows). The first call for a replay reads it once (some 30 seconds), kept under assets_dir()."""
+    return Canvas(_video.hud(replay._inner, width, height, frames, font))
 
 
 def monster(name: str, level: int | None = None, room: int | None = None) -> "Canvas":

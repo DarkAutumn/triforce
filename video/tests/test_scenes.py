@@ -132,7 +132,7 @@ def test_panels_show_the_run_a_camera_follows_or_a_replays():
             ("p: {content: room-names, follow: cam, x: 0, y: 0, width: 9}", "needs its height"),
             ("p: {content: room-names, follow: cam, x: 0, y: 0, width: 9, height: 2, title: T}", "only a splits"),
             ("p: {content: splits, follow: cam, x: 0, y: 0, width: 9, height: 9}", "needs its splits"),
-            ("p: {content: hud, follow: cam, x: 0, y: 0, width: 9}", "is not one of splits"),
+            ("p: {content: minimap, follow: cam, x: 0, y: 0, width: 9}", "is not one of splits"),
             ("p: {content: controller, follow: cam, x: 0, y: 0, width: 9, until: later}", "neither a place"),
             (one % "{name: L, level: 10, wr: 5}", "not a level 1-9 or zelda"),
             (one % "{name: L, level: 3, wr: soon}", "is not a time"),

@@ -944,6 +944,34 @@ fn room_names(
     Ok(PyCanvas { name: "room-names".into(), canvas })
 }
 
+/// The HUD of `replay`'s run (`video_render::hud`): a canvas of one live render `width` x `height` (drawn as it is
+/// shown at scale 1), its frame t the HUD at replay frame `frames[t]` (by default the one `replay`'s frame t shows).
+/// What it shows of each frame is read once from the replay (one pass, the first time) and kept under the assets.
+#[pyfunction]
+#[pyo3(signature = (replay, width, height, frames=None, font="game"))]
+fn hud(
+    py: Python<'_>,
+    replay: &PyReplay,
+    width: u32,
+    height: u32,
+    frames: Option<Vec<u32>>,
+    font: &str,
+) -> PyResult<PyCanvas> {
+    let (frames, shown) = panel_frames(py, &replay.render, frames)?;
+    let rom = Arc::clone(ROM.as_ref().map_err(err)?);
+    let render = Arc::clone(&replay.render);
+    let states = py
+        .detach(|| video_render::hud::states(rom, render.bytes(), &assets_root().join("replays")))
+        .map_err(anyhow_err)?;
+    let prg: Arc<[u8]> = assets()?.prg().into();
+    let live = video_render::hud::Hud::new(prg, Arc::new(states), frames, (width, height), self::font(font)?);
+    let mut canvas = rcanvas::Canvas::new(width, height);
+    let key = format!("hud/{shown}/{width}x{height}/{font}");
+    canvas.add(rcanvas::Item::new("hud", rcanvas::Content::Live { key, live: Arc::new(live) }, 0, 0))
+        .map_err(anyhow_err)?;
+    Ok(PyCanvas { name: "hud".into(), canvas })
+}
+
 /// A monster by name (`MONSTER_NAMES`) as the game draws it, animating: a canvas of its animation. In `level`'s
 /// `room` (its palette and patterns), else the first room the game spawns it in, `level`'s own rooms first.
 #[pyfunction]
@@ -1053,7 +1081,7 @@ fn held_rooms(py: Python<'_>, replay: &PyReplay) -> PyResult<PyCanvas> {
 mod _video {
     #[pymodule_export]
     use super::{
-        PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, controller, follow_path, held_rooms,
+        PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, controller, follow_path, held_rooms, hud,
         index_progress, game_started, highlights, monster, render, render_frames, render_movie, replay, replay_enemies,
         replay_sound, room_entries, room_names, room_path, song_capture, splits_panel,
         explode,

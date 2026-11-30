@@ -215,7 +215,8 @@ class Panel:
     """A panel on the screen (not in any canvas), over every camera: the run of `follow` (a camera: the run it shows;
     or a replay item's name) as `content` shows it: `splits` (a speedrun's splits against the record, `splits`, with
     `title` and `subtitle`), `controller` (the NES pad, its buttons lit frame for frame; as tall as its width makes
-    it), `room-names` (each named room's name on a plate as Link comes in). Its top-left at `x`, `y` on the screen
+    it), `room-names` (each named room's name on a plate as Link comes in), `hud` (our HUD: the drops, the counters,
+    the items, rupees, keys, bombs and hearts; `trivideo.hud`). Its top-left at `x`, `y` on the screen
     (screen pixels), `width` x `height` of its own pixels (each `scale` screen pixels wide: a panel drawn in the
     game's pixels beside a game zoomed 4.5 takes 4.5), drawn `detail` times finer, in `font`; shown from `start` to
     `end` (scene frames, or a place in the run it follows: `runs.Position`; None: the scene's start, its end); `z`
@@ -494,7 +495,7 @@ GAME_SOUND_KEYS = ("music", "effects", "low-health-beep", "volume")
 PLAY_KEYS = ("from", "to", "speed", "sound")
 PANEL_KEYS = ("content", "follow", "x", "y", "width", "height", "scale", "z", "detail", "font", "title", "subtitle",
               "splits", "from", "until")
-PANEL_CONTENTS = ("splits", "controller", "room-names")
+PANEL_CONTENTS = ("splits", "controller", "room-names", "hud")
 SPLIT_KEYS = ("name", "level", "wr", "boss")
 MAPS = ("world", "overworld", "dungeons")
 NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_-]*$")
@@ -1449,6 +1450,8 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None) -> Scene:
             rows = [(r.name, r.level, r.wr, r.boss) for r in panel.splits]
             return trivideo.splits_panel(run, rows, panel.width, panel.height, panel.detail, regular, bold,
                                          panel.title, panel.subtitle, frames=shown)
+        if panel.content == "hud":
+            return trivideo.hud(run, panel.width, panel.height, frames=shown, font=font_files(panel.font)[0])
         return trivideo.room_names(run, canonical_room_names(), panel.width, panel.height, panel.detail,
                                    font_files(panel.font)[0], frames=shown)
 

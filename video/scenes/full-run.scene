@@ -72,9 +72,11 @@ cameras:
   # starts the frame the run followed reaches `at` (where the run it goes to was started); over `over`, the camera
   # zooms out to `zoom-out` of its zoom halfway, across to the other room and back in, the sound of the run left
   # fading out as it zooms out and the other's fading in as it zooms in.
+  # 1152 x 792: a room exactly 4.5 a game pixel both ways (256 x 176), placed under the HUD (the shot's y: 288, the
+  # game's own 64-row status bar at 4.5).
   cam:
     canvas: world
-    size: [1152, 1080]
+    size: [1152, 792]
     follow: start
     zoom: 1
     jumps:
@@ -91,6 +93,16 @@ cameras:
 # camera's 4.5) screen pixels wide, drawn `detail` times finer; each shows the run the camera follows (it changes
 # halfway through a jump).
 panels:
+  # Our HUD over the game, in screen pixels (the game's status bar's place at 4.5): the monsters on screen and
+  # their next drops, the fairy streak, the 10th-kill bomb counter and the drop cycle, the run's items (greyed
+  # until held, the B item boxed in yellow), rupees, keys, bombs and hearts.
+  hud:
+    content: hud
+    follow: cam
+    x: 0
+    y: 0
+    width: 1152
+    height: 288
   splits:
     content: splits
     follow: cam
@@ -124,7 +136,7 @@ panels:
 
 shots:
   run:
-    show: cam
+    show: {camera: cam, y: 288}
     until: cam.done
 ---
 @0:00

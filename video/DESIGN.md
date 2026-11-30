@@ -286,6 +286,25 @@ plain prose. The owner, Nov 28: "editable by me [...] crack open notepad and go 
   jump back in a run it goes backwards); the run's own, from its timeline (`ReplayRender::frame_map`), when it follows
   a replay; the splits' timer is the run's, so it counts the frames left out and jumps over them, and jumps with the
   camera from run to run. A panel following a camera shows one replay file's runs (two files: an error).
+- **The HUD** (`content: hud`; the owner, Nov 30: "our own nice looking hud up top", "as wide as the gameplay camera
+  is", "the same height as the in game's hud would take up at this scale"; a first draft for his feedback): the
+  game's status bar is gone with the overlay, so the camera is 1152 x 792 (a room exactly 4.5 both ways) at y 288
+  and the HUD panel takes the 1152 x 288 above it (the status bar's 64 rows at 4.5), in screen pixels, every
+  picture the game's own at whole multiples (3, the hearts "smaller not scaled up"). Left to right: **the drops**
+  (the owner's zelda-autosplit drop tracker, ported as `zelda::drops`: each monster on screen that can drop
+  something, once per type and outcome, animating, and what its kill drops next: the table's item and its chance, a
+  forced fairy on the 16th kill, the forced help drop on the 10th, bombs if a bomb makes that kill; Gels, Keese,
+  Like-Likes, Bubbles and the flying Ghini are never listed; a monster no room start draws, a Zora or an Armos, by
+  its name); **the counters** (the fairy streak `WorldKillCount` /16, the 10th-kill bomb counter `HelpDropCount`
+  /10, the drop table's cycle `WorldKillCycle`), gold when the next kill is the forced one; **the items** the run
+  picks up (any frame it shows has them), each greyed out until Link has it, the sword the one he holds, the bombs
+  greyed at none, the B item (`SelectedItemSlot`) in a yellow box (the owner: yellow, "not gold like we have for
+  in-game highlighting"; it replaces the B and A boxes); **rupees, keys, bombs** over **the hearts** (the game's
+  tiles, two rows of 8, `Text_FormatHeartRows`' fill). Items are `zelda::graphics::sprites::item_sprites`
+  (asm:Item_DrawBySlot: each slot's palette, the grade's for the sword, arrow, candle, potion and ring, the magic
+  sword's own image; the rupee and the heart in their second palette, orange and red). What it shows of each replay
+  frame is read once from the RAM (`hud::states`: one pass, side by side, 64 bytes a frame, kept under the replay's
+  assets); the boxes and labels are drawn once, a frame only what changes over them.
 - **What a replay carries**:
   `sound: {music: false, effects: true, low-health-beep: false, volume: 1}` (as-played or overlay; each part on unless
   named off; without the key the replay is silent): the game's own sound as it was played, on the frames the replay
@@ -727,3 +746,7 @@ Building and testing (directly, not through the job queue, until the owner says 
   picture place and an at-rest flag (`visits::AT_REST`, a new index); a held room is its last frame of play (mode
   5), Link frozen in it at the way out: the walk out through a wall (mode 6) draws none of the room's objects (3x4c's
   traps were gone from it).
+- **Nov 30, later still: our HUD, a first draft** ("The HUD" above): the camera 1152 x 792 under a HUD panel of
+  1152 x 288; the drops, counters, items, rupees, keys, bombs and hearts; `zelda::drops` (the owner's drop tracker,
+  ported without the bomb assist) and `item_sprites` (asm:Item_DrawBySlot) in the zelda crate; a percent sign added
+  to the game font. Stills and a 70-second clip in `video/movies/hud/` for his feedback.

@@ -111,6 +111,12 @@ impl Font {
             slash[r * 8 + c + 1] = true;
         }
         glyphs.insert('/', slash);
+        // A percent: the slash with a two-pixel dot at its top-left and its bottom-right.
+        let mut percent = slash;
+        for (r, c) in [(0, 0), (0, 1), (1, 0), (1, 1), (5, 5), (5, 6), (6, 5), (6, 6)] {
+            percent[r * 8 + c] = true;
+        }
+        glyphs.insert('%', percent);
         Font { kind: Kind::Tiles(glyphs), glyphs: Mutex::new(HashMap::new()) }
     }
 

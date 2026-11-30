@@ -87,6 +87,9 @@ mod off {
     /// `Anim_ItemFrameOffsets` (run $78B7) and `Anim_ItemFrameTiles` (run $78DC).
     pub const ITEM_FRAME_OFFSETS: usize = 0x07127;
     pub const ITEM_FRAME_TILES: usize = 0x0714C;
+    /// `Item_SlotToPaletteOffsetsOrValues` and `Item_IdToSlot` (bank 1): 32 and 36 bytes.
+    pub const ITEM_SLOT_PALETTES: usize = 0x06B5C;
+    pub const ITEM_ID_TO_SLOT: usize = 0x06B14;
     /// `Sprite_HalfOffsetsX` (bank 1 RAM code, run $6EF9): 2 bytes.
     pub const SPRITE_HALF_OFFSETS_X: usize = 0x06769;
     /// `Obj_TypeAttributes` (bank 7): `ObjAttr` of each object type $00-$5E.
@@ -397,6 +400,34 @@ pub fn spawn_cloud(prg: &[u8], x: u8, y: u8, image: u8) -> Vec<Sprite> {
     let obj = ObjView::default();
     let mut d = Draw { prg, obj: &obj, out: Vec::new() };
     d.item_frame(1, image, x, y, 1);
+    d.out
+}
+
+/// The item slot of item id `id` (`Item_IdToSlot`, ids $00-$23).
+pub fn item_slot(prg: &[u8], id: u8) -> u8 {
+    prg[off::ITEM_ID_TO_SLOT + usize::from(id.min(0x23))]
+}
+
+/// `Item_DrawBySlot` for item slot `slot` (`InvItems` + slot: $00 sword, $01 bomb, ... $1D boomerang) worth `value`
+/// (its grade: a sword's 1-3, a candle's 1-2) at (x, y), frame 0, with `FrameCounter` at `frame`: the sprites the
+/// game writes for the item as Link owns it. The palette is the slot's (`Item_SlotToPaletteOffsetsOrValues`), the
+/// grade's for the sword, arrow, candle, potion and ring, and for the items that flash (rupee, heart, Triforce
+/// pieces) 1 or 2 by `frame`'s bit 3; the magic sword is drawn as pseudo slot $20.
+pub fn item_sprites(prg: &[u8], slot: u8, value: u8, frame: u8, (x, y): (u8, u8)) -> Vec<Sprite> {
+    let table = prg[off::ITEM_SLOT_PALETTES + usize::from(slot & 0x1F)];
+    let (mut attr, mut image) = (table, slot);
+    if matches!(slot, 0x16 | 0x19 | 0x1A | 0x1B) {
+        attr = 1 + (frame >> 3 & 1);
+    }
+    if matches!(slot, 0x00 | 0x02 | 0x04 | 0x07 | 0x0B) {
+        attr = table.wrapping_add(value);
+        if slot == 0 && attr == 2 {
+            image = 0x20;
+        }
+    }
+    let obj = ObjView::default();
+    let mut d = Draw { prg, obj: &obj, out: Vec::new() };
+    d.item(image, x, y, attr & 3);
     d.out
 }
 
