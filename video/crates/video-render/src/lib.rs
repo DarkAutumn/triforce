@@ -16,6 +16,7 @@ pub mod enemies;
 pub mod explode;
 pub mod held;
 pub mod highlight;
+pub mod horizon;
 pub mod hud;
 pub mod moments;
 pub mod movie;

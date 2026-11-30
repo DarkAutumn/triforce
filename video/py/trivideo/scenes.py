@@ -2,8 +2,8 @@
 screen frame by frame, and the frames rendered.
 
 A scene file is YAML (background-song, canvases, cameras, panels, shots) up to a line `---`, then the script as plain
-prose: `@M:SS` (or `@M:SS.fff`, optionally followed by `[path/to/recording.wav]`) starts a cue, the lines under it are
-its text."""
+prose: `@` and a moment (`moment`: `@0:42`, `@0:42.5`, `@2520f`, a place in the run `@ox77`, `@3x5b#2`, `@ox77#2+100`),
+optionally followed by `[path/to/recording.wav]`, starts a cue, the lines under it are its text."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import hashlib
 import math
 import re
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import yaml
@@ -41,7 +41,8 @@ FIRST_DRAWN = "first-drawn"
 GAME_START = "game-start"
 
 DURATION = re.compile(r"^(\d+(?:\.\d+)?)(s|f)$")
-CUE = re.compile(r"^@(\d+):([0-5]\d)(?:\.(\d{1,3}))?(?:\s+\[([^\]]+)\])?$")
+CUE = re.compile(r"^@(.+?)(?:\s+\[([^\]]+)\])?$")
+CLOCK = re.compile(r"^(\d+):([0-5]\d)(?:\.(\d{1,3}))?$")
 TERM = re.compile(r"^(?:(\d+(?:\.\d+)?)|([A-Za-z0-9_][A-Za-z0-9_-]*)\.([a-z]+))$")
 
 
@@ -290,17 +291,26 @@ class Shot:
 
 @dataclass(frozen=True)
 class Cue:
-    seconds: float
+    """A cue of the script: when it starts, `seconds` from the scene's start (a time's or a scene frame's; None until
+    `timed_cues` resolves a place), or the place in the run it starts at (`place`); its text, its line, its
+    recording."""
+    seconds: float | None
     text: str
     line: int
     file: str | None = None
+    place: runs.Position | None = None
 
     @property
     def stamp(self) -> str:
-        minutes, seconds = divmod(self.seconds, 60)
-        whole = f"@{int(minutes)}:{int(seconds):02d}"
-        fraction = round((seconds - int(seconds)) * 1000)
-        return whole + (f".{fraction:03d}" if fraction else "")
+        """How it is written (`@1:02.500`, `@3x5b#2`), a place's time after it once resolved."""
+        time = None
+        if self.seconds is not None:
+            minutes, seconds = divmod(self.seconds, 60)
+            fraction = round((seconds - int(seconds)) * 1000)
+            time = f"{int(minutes)}:{int(seconds):02d}" + (f".{fraction:03d}" if fraction else "")
+        if self.place is None:
+            return f"@{time}"
+        return f"@{self.place}" + (f" ({time})" if time else "")
 
 
 @dataclass
@@ -677,16 +687,37 @@ def _split_rows(where: str, rows) -> tuple[Split, ...]:
     return tuple(splits)
 
 
-def _moment(where: str, value) -> runs.Position | int:
-    """When a panel shows or goes: a place in its run (`3x3d`, `4x71+30`), else a time from the scene's start (`90s`,
-    `5400f`, a number of seconds): scene frames."""
-    if isinstance(value, str) and runs.POSITION.match(value.strip()):
-        return _position(where, value)
-    try:
-        return duration(value, where)
-    except SceneError:
-        raise SceneError(f"{where}: {value!r} is neither a place in the run (3x3d, 4x71+30) nor a time from the "
-                         f"scene's start (90s, 5400f, seconds)") from None
+def moment(value, where: str) -> runs.Position | float:
+    """When something is in a scene, written one way wherever it is (a cue's `@`, a panel's `from` and `until`,
+    view.py's and render.py's --range): a time from the scene's start, as seconds: `1:30`, `1:30.5` (M:SS.fff), `90s`,
+    `1.5s`, a scene frame `5400f` (the scene's own, 60 a second, not the game's), a bare number of seconds; or a place
+    in the run the scene follows (`scene_frame`), as a `runs.Position`: a room (`ox77`, `3x5b`), its nth entry
+    (`3x5b#2`), frames or seconds after or before it (`ox77#2+100`, `3x4d-10`, `4x31+0.5s`)."""
+    bad = (f"{where}: {value!r} is neither a time from the scene's start (1:30, 1:30.5, 90s, 5400f) nor a place in "
+           f"the run (ox77, 3x5b#2, ox77#2+100, 3x4d-10)")
+    if isinstance(value, bool):
+        raise SceneError(bad)
+    if isinstance(value, (int, float)):
+        if value < 0:
+            raise SceneError(bad)
+        return float(value)
+    text = str(value).strip()
+    if match := CLOCK.match(text):
+        minutes, seconds, fraction = match.groups()
+        return int(minutes) * 60 + int(seconds) + (int(fraction.ljust(3, "0")) / 1000 if fraction else 0.0)
+    if match := DURATION.match(text):
+        number, unit = match.groups()
+        if unit == "f" and "." in number:
+            raise SceneError(f"{where}: {value!r}: frames are a whole number")
+        return int(number) / FPS if unit == "f" else float(number)
+    if re.match(r"^[0-9a-z]x[0-9a-f]", text, re.IGNORECASE):
+        return _position(where, text)  # a place, or what is wrong with it
+    raise SceneError(bad)
+
+
+def _frames(at: runs.Position | float) -> runs.Position | int:
+    """A moment (`moment`) with its time as scene frames."""
+    return at if isinstance(at, runs.Position) else round(at * FPS)
 
 
 def _panel(where: str, name: str, raw) -> Panel:
@@ -712,8 +743,8 @@ def _panel(where: str, name: str, raw) -> Panel:
         font=_font(f"{where}.font", raw.get("font", "game")), title=str(raw.get("title", "")),
         subtitle=str(raw.get("subtitle", "")),
         splits=_split_rows(f"{where}.splits", raw["splits"]) if "splits" in raw else (),
-        start=_moment(f"{where}.from", raw["from"]) if "from" in raw else None,
-        end=_moment(f"{where}.until", raw["until"]) if "until" in raw else None)
+        start=_frames(moment(raw["from"], f"{where}.from")) if "from" in raw else None,
+        end=_frames(moment(raw["until"], f"{where}.until")) if "until" in raw else None)
 
 
 def _background_song(raw) -> BackgroundSong | None:
@@ -944,19 +975,23 @@ def _check_condition(where: str, condition: str, cameras: set[str], canvases: fr
 
 
 def _script(script: str, path: str, first_line: int) -> list[Cue]:
+    """The script's cues: each `@` line a moment (`moment`) and optionally its recording, its text the lines under it;
+    in order (two cues at times are checked here, a place's when `timed_cues` resolves it)."""
     cues: list[Cue] = []
-    current: tuple[float, int, str | None] | None = None
+    current: tuple[float | runs.Position, int, str | None] | None = None
     text: list[str] = []
 
     def close():
         if current is None:
             return
-        seconds, line, file = current
+        at, line, file = current
         if not text:
             raise SceneError(f"{path}:{line}: the cue has no text")
-        if cues and seconds <= cues[-1].seconds:
+        place = at if isinstance(at, runs.Position) else None
+        cue = Cue(None if place else at, " ".join(text), line, file, place)
+        if cues and cue.seconds is not None and cues[-1].seconds is not None and cue.seconds <= cues[-1].seconds:
             raise SceneError(f"{path}:{line}: the cue is not after the one before ({cues[-1].stamp})")
-        cues.append(Cue(seconds, " ".join(text), line, file))
+        cues.append(cue)
 
     for offset, raw in enumerate(script.splitlines()):
         line_no = first_line + 1 + offset
@@ -965,12 +1000,18 @@ def _script(script: str, path: str, first_line: int) -> list[Cue]:
             continue
         if line.startswith("@"):
             match = CUE.match(line)
-            if not match:
-                raise SceneError(f"{path}:{line_no}: {line!r} is not a cue line (@M:SS, @M:SS.fff, then optionally "
-                                 f"[recording])")
+            try:
+                at = moment(match.group(1), "@") if match else None
+            except SceneError as error:
+                at, why = None, str(error)
+            else:
+                why = ""
+            if at is None:
+                raise SceneError(f"{path}:{line_no}: {line!r} is not a cue line (@1:30, @1:30.5, @5400f, a place in "
+                                 f"the run: @ox77, @3x5b#2, @ox77#2+100; then optionally [recording])"
+                                 + (f": {why}" if why else ""))
             close()
-            minutes, seconds, fraction, file = match.groups()
-            at = int(minutes) * 60 + int(seconds) + (int(fraction.ljust(3, "0")) / 1000 if fraction else 0.0)
+            file = match.group(2)
             current, text = (at, line_no, file.strip() if file else None), []
             continue
         if current is None:
@@ -1193,66 +1234,92 @@ class Schedule:
     """What a scene's runs do on its clock: each planned or followed replay item's plan (by canvas and index), each
     following camera's following, each panel's replay item (canvas, index), the replay frame it shows on each scene
     frame, the scene frames it shows from and until (None: the end), and the speed its run plays at on each scene
-    frame."""
+    frame; to a horizon (`horizon`), the replay items that start past it (`beyond`: not drawn, not heard)."""
     items: dict[tuple[str, int], Planned]
     follows: dict[str, runs.Following]
     panels: dict[str, tuple[tuple[str, int], list[int], int, int | None, list[float]]]
+    beyond: set[tuple[str, int]] = field(default_factory=set)
 
 
 _SCHEDULES: dict[str, Schedule] = {}
 _SCHEDULING = threading.Lock()
 
 
-def schedule(spec: Spec) -> Schedule:
-    """The scene's schedule (`Schedule`), worked out once for its definition (it opens the replays it plans and reads
-    their indexes)."""
-    key = hashlib.sha1(f"{spec.path}|{spec.definition}".encode()).hexdigest()
+def schedule(spec: Spec, horizon: int | None = None) -> Schedule:
+    """The scene's schedule (`Schedule`), worked out once for its definition and `horizon` (it opens the replays it
+    plans and reads their indexes); to a horizon, the replay frame its replays are read to (`video_render::horizon`:
+    a range that ends at a place in the run needs nothing past it), places past it never reached: an item starting
+    there is left out, an `until`, a stretch's end or a panel's `until` there is the run's end, a jump there and those
+    after it are not made."""
+    key = hashlib.sha1(f"{spec.path}|{spec.definition}|{horizon}".encode()).hexdigest()
     with _SCHEDULING:
         if key not in _SCHEDULES:
-            _SCHEDULES[key] = _schedule(spec)
+            _SCHEDULES[key] = _schedule(spec, horizon)
         return _SCHEDULES[key]
 
 
-_ENTRIES: dict[str, list[tuple[int, int, int]]] = {}
+_ENTRIES: dict[tuple[str, int | None], list[tuple[int, int, int]]] = {}
 
 
-def _entries(item: Item) -> list[tuple[int, int, int]]:
-    """The rooms a replay item's run comes into (`trivideo.room_entries`), read once."""
+def _entries(item: Item, horizon: int | None = None) -> list[tuple[int, int, int]]:
+    """The rooms a replay item's run comes into (`trivideo.room_entries`) to `horizon`, read once."""
     import trivideo  # noqa: PLC0415
 
-    if item.replay not in _ENTRIES:
-        _ENTRIES[item.replay] = trivideo.room_entries(REPO / item.replay)
-    return _ENTRIES[item.replay]
+    key = (item.replay, horizon)
+    if key not in _ENTRIES:
+        _ENTRIES[key] = trivideo.room_entries(REPO / item.replay, horizon)
+    return _ENTRIES[key]
 
 
-def _run_frame(spec_path: str, where: str, item: Item, at: runs.Position | int) -> int:
+def _run_frame(spec_path: str, where: str, item: Item, at: runs.Position | int, horizon: int | None = None) -> int:
     """The replay frame of a place in a replay item's run."""
     try:
-        return runs.replay_frame(at, _entries(item))
+        return runs.replay_frame(at, _entries(item, horizon))
     except runs.RunError as error:
         raise SceneError(f"{spec_path}: {where}: {error}") from None
 
 
-def _schedule(spec: Spec) -> Schedule:
+def _reach(spec_path: str, where: str, item: Item, at: runs.Position | int, horizon: int | None) -> int | None:
+    """The replay frame of a place in a replay item's run; to a horizon, None for a place the run does not come to
+    before it."""
+    try:
+        return runs.replay_frame(at, _entries(item, horizon))
+    except runs.RunError as error:
+        if horizon is not None:
+            return None
+        raise SceneError(f"{spec_path}: {where}: {error}") from None
+
+
+def _schedule(spec: Spec, horizon: int | None) -> Schedule:
     import trivideo  # noqa: PLC0415
+
+    def reach(where: str, item: Item, at) -> int | None:
+        return _reach(spec.path, where, item, at, horizon)
 
     named = {item.name: (c, i) for c, items in spec.canvases.items() for i, item in enumerate(items) if item.name}
     following = [cam for cam in spec.cameras.values() if cam.follow is not None]
     jumped = {jump.to: cam.name for cam in following for jump in cam.jumps}
     wanted = ({cam.follow for cam in following} | set(jumped) | {p.follow for p in spec.panels if p.follow in named})
     plans: dict[tuple[str, int], Planned] = {}
+    beyond: set[tuple[str, int]] = set()
     for cname, items in spec.canvases.items():
         for i, item in enumerate(items):
             if item.replay is None or item.mode == "explode":
                 continue
+            where = item.name or f"canvases.{cname}[{i}]"
+            if isinstance(item.start, runs.Position) and reach(f"{where}.start", item, item.start) is None:
+                beyond.add((cname, i))
+                continue
             if item.until is None and not item.play and item.name not in wanted:
                 continue
-            where = item.name or f"canvases.{cname}[{i}]"
-            opened, _ = open_replay(spec.path, item)
-            end = None if item.until is None else _run_frame(spec.path, f"{where}.until", item, item.until)
-            windows = [runs.Window(_run_frame(spec.path, f"{where}.play[{k}].from", item, p.start),
-                                   _run_frame(spec.path, f"{where}.play[{k}].to", item, p.end), p.speed,
-                                   p.mix(item.sound)) for k, p in enumerate(item.play)]
+            opened, _ = open_replay(spec.path, item, horizon=horizon)
+            end = None if item.until is None else reach(f"{where}.until", item, item.until)
+            windows = []
+            for k, p in enumerate(item.play):
+                start = reach(f"{where}.play[{k}].from", item, p.start)
+                if start is not None:
+                    stop = reach(f"{where}.play[{k}].to", item, p.end)
+                    windows.append(runs.Window(start, horizon if stop is None else stop, p.speed, p.mix(item.sound)))
             frames, mixes = runs.plan(opened.frames(), end, windows, (item.sound or GameSound()).mix)
             if not frames:
                 raise SceneError(f"{spec.path}: {where}: it stops ({item.until}) before it starts")
@@ -1267,7 +1334,8 @@ def _schedule(spec: Spec) -> Schedule:
         """Where a camera following a run centres on each of its frames, in the canvas: the room's middle
         (`follow-room`), Link (`follow-link`)."""
         item = item_of(name)
-        opened = trivideo.replay(REPO / item.replay, _drawn(item.mode), frames=plans[named[name]].frames)
+        opened = trivideo.replay(REPO / item.replay, _drawn(item.mode), frames=plans[named[name]].frames,
+                                 horizon=horizon)
         path = trivideo.room_path(opened) if item.mode == "follow-room" else trivideo.follow_path(opened)
         return [(item.x + x * item.scale, item.y + y * item.scale) for x, y in
                 runs.filled([path.at(t) for t in range(len(path))])]
@@ -1277,20 +1345,29 @@ def _schedule(spec: Spec) -> Schedule:
         if cam.follow in jumped:
             raise SceneError(f"{spec.path}: cameras.{cam.name}.follow: {cam.follow} is a run camera "
                              f"{jumped[cam.follow]} jumps to; it enters at the jump")
-        names = [cam.follow, *(jump.to for jump in cam.jumps)]
+        if named[cam.follow] not in plans:
+            raise SceneError(f"{spec.path}: cameras.{cam.name}.follow: {cam.follow} starts past the horizon "
+                             f"(replay frame {horizon})")
+        # To a horizon, the jumps it reaches: each one's place before it, to a run that starts before it.
+        jumps = []
+        for jump in cam.jumps:
+            if horizon is not None and (named[jump.to] not in plans
+                                        or reach(f"cameras.{cam.name}", item_of(cam.follow), jump.at) is None):
+                break
+            jumps.append(jump)
+        names = [cam.follow, *(jump.to for jump in jumps)]
         first = runs.Run(cam.follow, 0, plans[named[cam.follow]].frames, [])
-        entries = {name: _entries(item_of(name)) for name in names}
+        entries = {name: _entries(item_of(name), horizon) for name in names}
         try:
-            starts = runs.jump_frames(first, list(cam.jumps), entries,
-                                      {name: plans[named[name]].frames for name in names})
+            starts = runs.jump_frames(first, jumps, entries, {name: plans[named[name]].frames for name in names})
         except runs.RunError as error:
             raise SceneError(f"{spec.path}: cameras.{cam.name}: {error}") from None
-        for jump, start in zip(cam.jumps, starts):
+        for jump, start in zip(jumps, starts):
             plan = plans[named[jump.to]]
             plan.begin, plan.drawn = start, True
         run_list = [runs.Run(name, plans[named[name]].begin, plans[named[name]].frames, places(name))
                     for name in names]
-        follow = follows[cam.name] = runs.following(cam.size, cam.zoom, run_list, list(cam.jumps), starts)
+        follow = follows[cam.name] = runs.following(cam.size, cam.zoom, run_list, jumps, starts)
         # Each run heard while the camera is on it, the loudest a camera makes it where several follow it.
         for i, name in enumerate(names):
             plan, level = plans[named[name]], follow.loudness(i)
@@ -1309,6 +1386,8 @@ def _schedule(spec: Spec) -> Schedule:
             frames = runs.shown_frames(follow, len(follow.path))
             speeds = runs.shown_values(follow, len(follow.path),
                                        {run.name: plans[named[run.name]].speeds for run in follow.runs})
+        elif named[panel.follow] in beyond:
+            continue  # its run starts past the horizon: nothing to show
         else:
             ref = named[panel.follow]
             plan = plans[ref]
@@ -1317,32 +1396,149 @@ def _schedule(spec: Spec) -> Schedule:
             speeds = [plan.speeds[i] for i in at]
         item = spec.canvases[ref[0]][ref[1]]
 
-        def when(key: str, moment) -> int | None:
-            if moment is None or not isinstance(moment, runs.Position):
-                return moment
-            replay = _run_frame(spec.path, f"{where}.{key}", item, moment)
-            f = runs.first_frame(frames, replay)
-            if f is None:
-                raise SceneError(f"{spec.path}: {where}.{key}: the run it follows never comes to {moment}")
+        def when(key: str, at) -> int | None:
+            if at is None or not isinstance(at, runs.Position):
+                return at
+            replay = reach(f"{where}.{key}", item, at)
+            f = None if replay is None else runs.first_frame(frames, replay)
+            if f is None and horizon is None:
+                raise SceneError(f"{spec.path}: {where}.{key}: the run it follows never comes to {at}")
             return f
 
-        panels[panel.name] = (ref, frames, when("from", panel.start) or 0, when("until", panel.end), speeds)
-    return Schedule(plans, follows, panels)
+        start, end = when("from", panel.start), when("until", panel.end)
+        if panel.start is not None and start is None:
+            continue  # it shows from past the horizon
+        panels[panel.name] = (ref, frames, start or 0, end, speeds)
+    return Schedule(plans, follows, panels, beyond)
 
 
-def open_replay(spec_path: str, item: Item, plan: Planned | None = None):
+def _followed(spec: Spec, where: str, at) -> tuple[CameraSpec, dict[str, Item]]:
+    """The camera a place in the run is found by (the scene's one following a run) and the replay items by name."""
+    following = [cam for cam in spec.cameras.values() if cam.follow is not None]
+    if len(following) != 1:
+        raise SceneError(f"{spec.path}: {where}: {at} is a place in the run a camera follows; the scene has "
+                         f"{len(following)} cameras following runs")
+    return following[0], {item.name: item for items in spec.canvases.values() for item in items if item.name}
+
+
+def scene_frame(spec: Spec, at: runs.Position | float, where: str, horizon: int | None = None) -> int | None:
+    """The scene frame of a moment (`moment`): a time's (seconds from the scene's start); a place's, the first frame
+    the scene shows it on: the run the scene's camera follows (it must have one) showing the place's replay frame or
+    a later one (a place inside a stretch played faster: the first frame past it). To a horizon (`schedule`), None
+    for a place past it."""
+    if not isinstance(at, runs.Position):
+        return round(at * FPS)
+    cam, items = _followed(spec, where, at)
+    follow = schedule(spec, horizon).follows[cam.name]
+    files = {items[run.name].replay for run in follow.runs}
+    if len(files) > 1:
+        raise SceneError(f"{spec.path}: {where}: {at}: camera {cam.name} follows {len(files)} replays; a place is in "
+                         f"one replay's run")
+    replay = _reach(spec.path, where, items[follow.runs[0].name], at, horizon)
+    f = None if replay is None else runs.first_frame(runs.shown_frames(follow, len(follow.path)), replay)
+    if f is None and horizon is None:
+        raise SceneError(f"{spec.path}: {where}: the run camera {cam.name} follows is never shown at {at}")
+    return f
+
+
+# Replay frames a range's horizon starts at while it grows to find its end place (a minute), and is read past the
+# place (10 s: a stretch played faster or frames left out there).
+FIRST_HORIZON = 3600
+HORIZON_MARGIN = 600
+
+
+def _horizon(spec: Spec, place: runs.Position) -> int | None:
+    """The horizon a range ending at `place` reads its replay to: the place's replay frame and a margin; found by
+    reading the run's rooms a minute in, then twice as far each time, until it comes to the place (None: the end)."""
+    import trivideo  # noqa: PLC0415
+
+    cam, items = _followed(spec, "--range", place)
+    item = items[cam.follow]
+    frames = trivideo.replay_frames(REPO / item.replay)
+    reach = FIRST_HORIZON
+    while reach < frames:
+        try:
+            at = runs.replay_frame(place, _entries(item, reach))
+        except runs.RunError:
+            reach *= 2
+            continue
+        return at + HORIZON_MARGIN if at + HORIZON_MARGIN < frames else None
+    _run_frame(spec.path, "--range", item, place)  # the place in the whole run, or what is wrong with it
+    return None
+
+
+def _cut_inside(spec: Spec, horizon: int, last: int) -> bool:
+    """Whether a run the scene draws stops at `horizon` before scene frame `last`: read to it, it would stand still
+    where it should play."""
+    sched = schedule(spec, horizon)
+    for cname, items in spec.canvases.items():
+        for i, item in enumerate(items):
+            if item.replay is None or item.mode == "explode" or (cname, i) in sched.beyond:
+                continue
+            if item.until is not None and _reach(spec.path, "until", item, item.until, horizon) is not None:
+                continue  # it stops of itself before the horizon
+            plan = sched.items.get((cname, i))
+            shown = (len(plan.frames) + plan.begin if plan
+                     else len(open_replay(spec.path, item, horizon=horizon)[0].frames()))
+            if shown < last:
+                return True
+    return False
+
+
+def span(spec: Spec, start: str, end: str) -> tuple[int, int, int | None]:
+    """The scene frames from moment `start` up to moment `end`, not included (view.py's and render.py's --range: two
+    rooms, `ox77 3x5b#2`, or any moments), and the horizon the scene's replays are read to for them (`schedule`): a
+    range ending at a place in the run needs its replay only a little past it (`_horizon`; twice as far while a run
+    the scene draws would stop inside the range), one ending at a time all of it (None)."""
+    import trivideo  # noqa: PLC0415
+
+    a, b = moment(start, "--range"), moment(end, "--range")
+    horizon = _horizon(spec, b) if isinstance(b, runs.Position) else None
+    while True:
+        first = scene_frame(spec, a, "--range", horizon)
+        last = scene_frame(spec, b, "--range", horizon)
+        if horizon is None or (last is not None and first is not None and not _cut_inside(spec, horizon, last)):
+            break
+        cam, items = _followed(spec, "--range", b)
+        horizon *= 2
+        if horizon >= trivideo.replay_frames(REPO / items[cam.follow].replay):
+            horizon = None
+    if last <= first:
+        raise SceneError(f"--range {start} {end}: {end} (frame {last}) is not after {start} (frame {first})")
+    return first, last, horizon
+
+
+def timed_cues(spec: Spec, horizon: int | None = None) -> list[Cue]:
+    """The script's cues with their times: a place's resolved (`scene_frame`; to a horizon, a cue at a place past it
+    left out); in order, or an error naming the cue that is not after the one before."""
+    out: list[Cue] = []
+    for cue in spec.cues:
+        if cue.place is not None:
+            f = scene_frame(spec, cue.place, f"line {cue.line}", horizon)
+            if f is None:
+                continue
+            cue = replace(cue, seconds=f / FPS)
+        if out and cue.seconds <= out[-1].seconds:
+            raise SceneError(f"{spec.path}:{cue.line}: the cue {cue.stamp} is not after the one before "
+                             f"({out[-1].stamp})")
+        out.append(cue)
+    return out
+
+
+def open_replay(spec_path: str, item: Item, plan: Planned | None = None, horizon: int | None = None):
     """A replay item's render (an explosion's canvas), and the replay frame its frame 0 is (an explosion's: 0); with a
-    `plan` that draws it, on the plan's frames from its entry."""
+    `plan` that draws it, on the plan's frames from its entry; its passes over the replay (its index, moments, HUD)
+    to `horizon` (`schedule`)."""
     import trivideo  # noqa: PLC0415  (the pure part above reads files without the module's ROM)
 
     if plan is not None and plan.drawn:
         return trivideo.replay(REPO / item.replay, _drawn(item.mode), highlights=item.highlights is not None,
-                               frames=plan.frames, delay=plan.begin), plan.frames[0]
+                               frames=plan.frames, delay=plan.begin, horizon=horizon), plan.frames[0]
     start = item.start
     if start == GAME_START:
         start = trivideo.game_started(REPO / item.replay)
     elif isinstance(start, runs.Position):
-        start = _run_frame(spec_path, "start", item, start)
+        start = _run_frame(spec_path, "start", item, start, horizon)
     if item.mode == "explode":
         start = 0 if start == FIRST_DRAWN else start
         return trivideo.explode(REPO / item.replay, scrolls=item.scrolls, caves=item.caves,
@@ -1350,7 +1546,7 @@ def open_replay(spec_path: str, item: Item, plan: Planned | None = None):
                                 map=item.map, hold=item.hold)[0], start
     skips = dict(skip_menus=not item.menus, skip_scrolls=not item.scrolls)
     opened = trivideo.replay(REPO / item.replay, _drawn(item.mode), start=0 if start == FIRST_DRAWN else start,
-                             highlights=item.highlights is not None, **skips)
+                             highlights=item.highlights is not None, horizon=horizon, **skips)
     if start != FIRST_DRAWN:
         return opened, start
     first = opened.first_drawn(0)
@@ -1360,7 +1556,7 @@ def open_replay(spec_path: str, item: Item, plan: Planned | None = None):
     return opened.reopen(_drawn(item.mode), start=start, **skips), start
 
 
-def game_sound(spec_path: str, item: Item, plan: Planned | None = None):
+def game_sound(spec_path: str, item: Item, plan: Planned | None = None, horizon: int | None = None):
     """A replay item's own sound (`item.sound`'s parts of it, at its volume, or its plan's stretches') on the frames it
     shows, from the scene's frame 0 (silent until it enters), at its plan's level while a camera follows it: 48 kHz
     mono float samples (full scale 1), 800 a frame. Made once (one pass over the replay) and kept."""
@@ -1370,12 +1566,12 @@ def game_sound(spec_path: str, item: Item, plan: Planned | None = None):
 
     sound = item.sound
     if plan is None or not plan.drawn:
-        opened, _ = open_replay(spec_path, item)
+        opened, _ = open_replay(spec_path, item, horizon=horizon)
         pcm = trivideo.replay_sound(opened, music=sound.music, effects=sound.effects,
                                     heart_beep=sound.low_health_beep)
         samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) * (sound.volume / 32767)
     else:
-        opened = trivideo.replay(REPO / item.replay, _drawn(item.mode), frames=plan.frames)
+        opened = trivideo.replay(REPO / item.replay, _drawn(item.mode), frames=plan.frames, horizon=horizon)
         varies = any(m != plan.mixes[0] for m in plan.mixes)
         pcm = trivideo.replay_sound(opened, music=sound.music, effects=sound.effects,
                                     heart_beep=sound.low_health_beep, mixes=bytes(plan.mixes) if varies else None)
@@ -1388,17 +1584,17 @@ def game_sound(spec_path: str, item: Item, plan: Planned | None = None):
     return samples
 
 
-def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None) -> Scene:
+def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None, horizon: int | None = None) -> Scene:
     """The scene's frames resolved at once (which camera sees what, where, at `scale` of 1920 x 1080; its runs'
-    schedule, `schedule`), and every canvas a shot shows and every panel made, with its stage, in a thread of its own
-    (a replay item's canvas plays the replay to its first drawn frame): rendering starts at once and each frame waits
-    only for the stages it shows. `reuse`: stages already made, by canvas name (futures, as `Scene.stages` holds
-    them), taken instead of making them (a lane's: `trivideo.movie`)."""
+    schedule, `schedule`, to `horizon`), and every canvas a shot shows and every panel made, with its stage, in a
+    thread of its own (a replay item's canvas plays the replay to its first drawn frame): rendering starts at once and
+    each frame waits only for the stages it shows. `reuse`: stages already made, by canvas name (futures, as
+    `Scene.stages` holds them), taken instead of making them (a lane's: `trivideo.movie`)."""
     import concurrent.futures  # noqa: PLC0415
 
     import trivideo  # noqa: PLC0415  (the pure part above reads files without the module's ROM)
 
-    sched = schedule(spec)
+    sched = schedule(spec, horizon)
 
     made: dict[str, trivideo.Canvas] = {}
     locks: dict[str, threading.Lock] = {}
@@ -1420,12 +1616,14 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None) -> Scene:
         built = trivideo.Canvas.empty(f"{spec.name}/{name}", width, height)
         seen: dict[str, int] = {}
         for i, item in enumerate(spec.canvases[name]):
+            if (name, i) in sched.beyond:
+                continue  # it starts past the horizon
             if item.canvas is not None:
                 content, base = canvas(item.canvas), item.canvas
             elif item.monster is not None:
                 content, base = monster(item), f"monster-{item.monster}"
             else:
-                content = open_replay(spec.path, item, sched.items.get((name, i)))[0]
+                content = open_replay(spec.path, item, sched.items.get((name, i)), horizon)[0]
                 base = f"replay-{Path(item.replay).stem}"
             seen[base] = seen.get(base, 0) + 1
             item_name = base if seen[base] == 1 else f"{base}-{seen[base]}"
@@ -1450,7 +1648,7 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None) -> Scene:
     def panel_canvas(panel: Panel) -> trivideo.Canvas:
         """A panel's content: a canvas its size in screen pixels, its frame t the scene's frame t."""
         (cname, i), shown, _, _, speeds = sched.panels[panel.name]
-        run = trivideo.replay(REPO / spec.canvases[cname][i].replay, "as-played")
+        run = trivideo.replay(REPO / spec.canvases[cname][i].replay, "as-played", horizon=horizon)
         if panel.content == "controller":
             return trivideo.controller(run, panel.width, panel.detail, frames=shown)
         if panel.content == "splits":
@@ -1522,7 +1720,7 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None) -> Scene:
                 for name, _ in _named(length):
                     sizes[name]  # noqa: B018
     reuse = reuse or {}
-    panel_stages = {f"panel:{p.name}": p for p in spec.panels}
+    panel_stages = {f"panel:{p.name}": p for p in spec.panels if p.name in sched.panels}
     making = [name for name in [*used, *panel_stages] if name not in reuse]
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(making)), thread_name_prefix="stage")
     stages = {name: reuse[name] if name in reuse else pool.submit(lambda n=name: canvas(n).stage()) for name in used}

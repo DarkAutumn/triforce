@@ -235,15 +235,19 @@ impl Reader {
 
 type PartResults = Mutex<BTreeMap<usize, anyhow::Result<Vec<[u8; 0x800]>>>>;
 
-/// Index a replay. The emulation, the slow part, is cut at the states the replay recorded (its keyframes and
-/// checkpoints: every part played from its own state, side by side on the machine's cores, nothing drawn, keeping
-/// each frame's RAM); the RAM is then read in order, one frame after another, as one pass would read it.
-pub fn index(rom: Arc<Rom>, bytes: Vec<u8>, mut progress: impl FnMut(u32, u32)) -> anyhow::Result<ReplayIndex> {
+/// Index a replay's first `upto` frames (all of them: its length; `crate::horizon`). The emulation, the slow part,
+/// is cut at the states the replay recorded (its keyframes and checkpoints: every part played from its own state,
+/// side by side on the machine's cores, nothing drawn, keeping each frame's RAM); the RAM is then read in order, one
+/// frame after another, as one pass would read it.
+pub fn index(
+    rom: Arc<Rom>,
+    bytes: Vec<u8>,
+    upto: u32,
+    mut progress: impl FnMut(u32, u32),
+) -> anyhow::Result<ReplayIndex> {
     let replay = Replay::parse(bytes.clone()).context("read the replay")?;
-    let frames = replay.frames();
-    let starts = part_starts(&replay);
-    let ends = starts.iter().skip(1).copied().chain(std::iter::once(frames));
-    let parts: Vec<(u32, u32)> = starts.iter().copied().zip(ends).collect();
+    let frames = crate::horizon::frames(replay.frames(), Some(upto));
+    let parts = crate::horizon::parts(&replay, frames);
     let done = AtomicU64::new(0);
     let next = Mutex::new(0usize);
     let results: PartResults = Mutex::new(BTreeMap::new());
@@ -496,6 +500,20 @@ fn places_from_json(value: &serde_json::Value) -> anyhow::Result<Vec<Option<(i16
 }
 
 impl ReplayIndex {
+    /// The index of the replay's first `upto` frames, as an index made to that horizon reads them
+    /// (`crate::horizon`): its frames cut there, the visits begun before it, the last one ending there.
+    pub fn truncated(mut self, upto: u32) -> ReplayIndex {
+        let n = (upto as usize).min(self.flags.len());
+        self.flags.truncate(n);
+        self.link.truncate(n);
+        self.picture.truncate(n);
+        self.visits.retain(|v| v.start < upto);
+        for v in &mut self.visits {
+            v.end = v.end.min(upto);
+        }
+        self
+    }
+
     /// The index as JSON: the flags run-length coded (`[flags, count]` pairs), Link's places and the pictures' too
     /// (`places_to_json`), each visit with its monsters as `[slot, kind, x, y, dir, visible]`.
     pub fn to_json(&self) -> serde_json::Value {

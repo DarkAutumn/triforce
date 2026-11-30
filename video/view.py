@@ -11,12 +11,14 @@ played at 60 frames a second.
     uv run view.py path/to/draft.scene --no-voice --no-background-song --no-game-sound
     uv run view.py introduction --screenshot /tmp/intro.png --at 8.1
     uv run view.py full-run --start 36000 --max-frames 7200     # minutes 10 to 12 of the scene
+    uv run view.py full-run --range ox77 3x5b#2                 # the start room to D3's 0x5b, entered a second time
 
 (`uv run` gives it an environment of its own; the checkout's `.venv/bin/python video/view.py ...` works too.)
 
 The scene is read, its canvases made, its narration spoken or read from its recordings (each cue kept on disk under
 video/assets/voice/<scene>/ and made again only when the cue changes), and every frame rendered before it plays (from
---start on, --max-frames of them, when given: a long scene watched in parts; the frame numbers stay the scene's).
+--start on, --max-frames of them, when given: a long scene watched in parts; the frame numbers stay the scene's; or
+--range FROM TO, two moments: rooms of the run the scene follows, scene frames, times; resolved at every build).
 Saving the scene file builds it again (F5 too): a change to the script alone only redoes the voice. It pauses at the
 end.
 
@@ -86,10 +88,11 @@ def clock(frame: int) -> str:
 
 
 def build(path: Path, scale: float, with_voice: bool, with_song: bool, with_game: bool, previous: Built | None,
-          progress, cancelled, first: int = 0, end: int | None = None) -> Built | None:
-    """The scene at `path` built: its frames from `first` up to `end`, not included (to its end without one;
-    those of `previous` when the picture and the range are the same) and, at the same time in a thread of its own, its
-    sound. None when cancelled."""
+          progress, cancelled, first: int = 0, end: int | None = None,
+          span: tuple[str, str] | None = None) -> Built | None:
+    """The scene at `path` built: its frames from `first` up to `end`, not included (to its end without one; the
+    frames `span` names, two moments, when given: `scenes.span`; those of `previous` when the picture and the range
+    are the same) and, at the same time in a thread of its own, its sound. None when cancelled."""
     spec = scenes.parse(path.read_text(encoding='utf-8'), path.stem, str(path))
     notes = {'picture': '', 'sound': ''}
 
@@ -100,23 +103,28 @@ def build(path: Path, scale: float, with_voice: bool, with_song: bool, with_game
             progress(line[:1].upper() + line[1:])
         return say
 
+    horizon = None
+    if span is not None:
+        # The range's frames, and the horizon its replays are read to (to a place in the run: a little past it).
+        note('picture')('finding the range')
+        first, end, horizon = scenes.span(spec, *span)
     made: dict = {}
 
     def make_sound():
         try:
-            made['sound'] = prepare_sound(spec, with_voice, with_song, with_game, note('sound'))
+            made['sound'] = prepare_sound(spec, with_voice, with_song, with_game, note('sound'), horizon)
         except BaseException as error:  # noqa: BLE001  (raised where the build waits for it)
             made['error'] = error
 
     sounding = threading.Thread(target=make_sound, daemon=True)
     sounding.start()
-    key = f'{scenes.picture_key(spec, scale)}/{first}/{end}'
+    key = f'{scenes.picture_key(spec, scale)}/{first}/{end}/{horizon}'
     reuse = previous is not None and previous.key == key
     if reuse:
         scene, frames = previous.scene, previous.frames
     else:
         note('picture')('reading the scene')
-        scene = scenes.build(spec, scale)
+        scene = scenes.build(spec, scale, horizon=horizon)
         total = len(scene.frames)
         if first >= total:
             raise BuildError(f'--start {first} is past the picture ({total} frames, the last {total - 1})')
@@ -201,11 +209,11 @@ class ScreenView(QWidget):
 
 class Player(QMainWindow):
     def __init__(self, path: Path, scale: float, with_voice: bool, with_song: bool, with_game: bool, loop: bool,
-                 first: int = 0, end: int | None = None):
+                 first: int = 0, end: int | None = None, span: tuple[str, str] | None = None):
         super().__init__()
         self.path, self.scale, self.with_voice = path, scale, with_voice
         self.with_song, self.with_game = with_song, with_game
-        self.first, self.end = first, end
+        self.first, self.end, self.span = first, end, span
         self.built: Built | None = None
         self.frame = first
         self.playing = False
@@ -313,7 +321,7 @@ class Player(QMainWindow):
 
             try:
                 result = build(self.path, self.scale, self.with_voice, self.with_song, self.with_game, previous,
-                               progress, lambda: generation != self.generation, self.first, self.end)
+                               progress, lambda: generation != self.generation, self.first, self.end, self.span)
             except BaseException as error:  # noqa: BLE001  (handed to the window, which says what failed)
                 result = error
             if generation == self.generation:
@@ -348,6 +356,7 @@ class Player(QMainWindow):
             self.resume = None
             return
         self.built = result
+        self.first = result.first
         report(result)
         self.slider.setRange(result.first, result.length - 1)
         self.set_controls(True)
@@ -487,6 +496,9 @@ def main() -> int:
                         help='render and play from scene frame N (60 a second); the frames before it are not drawn')
     parser.add_argument('--max-frames', type=int, metavar='M',
                         help='render and play M frames from --start (scene frames N to N + M - 1)')
+    parser.add_argument('--range', nargs=2, metavar=('FROM', 'TO'),
+                        help='render and play from moment FROM up to TO (not included): rooms of the run the scene '
+                             'follows (ox77 3x5b#2, ox77#2+100), scene frames (5400f), times (1:30.5)')
     args = parser.parse_args()
     if not 0 < args.scale <= 1:
         parser.error('--scale is above 0 and at most 1')
@@ -494,6 +506,8 @@ def main() -> int:
         parser.error('--start is a scene frame, 0 or more')
     if args.max_frames is not None and args.max_frames < 1:
         parser.error('--max-frames is how many frames to play, 1 or more')
+    if args.range and (args.start or args.max_frames is not None):
+        parser.error('--range takes the place of --start and --max-frames')
     end = None if args.max_frames is None else args.start + args.max_frames
     try:
         path = scenes.scene_path(args.scene)
@@ -510,7 +524,7 @@ def main() -> int:
             print(error, file=sys.stderr)
             return 2
     player = Player(path, args.scale, not args.no_voice, not args.no_background_song, not args.no_game_sound,
-                    args.loop, args.start, end)
+                    args.loop, args.start, end, args.range)
     player.show()
     return app.exec()
 

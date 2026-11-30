@@ -184,23 +184,25 @@ pub enum Heart {
     Empty,
 }
 
-/// The HUD's state of every frame of the replay (the file's `bytes`), kept under `dir` as
-/// `<replay SHA-1>/hud-<code>.bin` ([`STATE_BYTES`] a frame): made the first time, the parts between the replay's
-/// recorded states played side by side.
-pub fn states(rom: Arc<Rom>, bytes: &[u8], dir: &Path) -> anyhow::Result<Vec<HudState>> {
+/// The HUD's state of every frame of the replay (the file's `bytes`) to `horizon` (None: its end; `crate::horizon`),
+/// kept under `dir` as `<replay SHA-1>/hud-<code>.bin` ([`STATE_BYTES`] a frame; a prefix: `hud-<code>-to<N>.bin`):
+/// made the first time, the parts between the replay's recorded states played side by side; read back after, the
+/// whole one's or a prefix made at least that far, cut.
+pub fn states(rom: Arc<Rom>, bytes: &[u8], dir: &Path, horizon: Option<u32>) -> anyhow::Result<Vec<HudState>> {
     let sha1 = sha1_smol::Sha1::from(bytes).digest().to_string();
-    let path = dir.join(&sha1).join(format!("hud-{}.bin", &HUD_CODE[..16]));
-    if let Ok(raw) = std::fs::read(&path) {
+    let replay = Replay::parse(bytes.to_vec()).context("read the replay")?;
+    let frames = crate::horizon::frames(replay.frames(), horizon);
+    let name = dir.join(&sha1).join(format!("hud-{}", &HUD_CODE[..16]));
+    if let Some((path, _)) = crate::horizon::find(&name, "bin", frames, replay.frames())
+        && let Ok(raw) = std::fs::read(&path)
+    {
         let (chunks, rest) = raw.as_chunks::<STATE_BYTES>();
-        if rest.is_empty() {
-            return Ok(chunks.iter().map(HudState::from_bytes).collect());
+        if rest.is_empty() && chunks.len() >= frames as usize {
+            return Ok(chunks[..frames as usize].iter().map(HudState::from_bytes).collect());
         }
     }
-    let replay = Replay::parse(bytes.to_vec()).context("read the replay")?;
-    let frames = replay.frames();
-    let starts = crate::visits::part_starts(&replay);
-    let ends = starts.iter().skip(1).copied().chain(std::iter::once(frames));
-    let parts: Vec<(u32, u32)> = starts.iter().copied().zip(ends).collect();
+    let path = crate::horizon::kept(&name, "bin", frames, replay.frames());
+    let parts = crate::horizon::parts(&replay, frames);
     let next = AtomicUsize::new(0);
     let made: Mutex<Vec<(u32, anyhow::Result<Vec<HudState>>)>> = Mutex::new(Vec::new());
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(parts.len());

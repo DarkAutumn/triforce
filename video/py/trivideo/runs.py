@@ -41,8 +41,10 @@ def position(value) -> "Position | int":
         return value
     match = POSITION.match(str(value).strip())
     if not match:
-        raise RunError(f"{value!r} is not a place in a run: a room (3x4d, ox3d), its nth entry (3x5c#2), frames or "
-                       f"seconds before or after it (4x71+30, 3x4d-10, 4x31+0.5s), or a replay frame")
+        hint = (" (0x is no level: ox for the overworld, 1x-9x a dungeon's)"
+                if str(value).strip().lower().startswith("0x") else "")
+        raise RunError(f"{value!r} is not a place in a run{hint}: a room (3x4d, ox3d), its nth entry (3x5c#2), frames "
+                       f"or seconds before or after it (4x71+30, 3x4d-10, 4x31+0.5s), or a replay frame")
     level, room, nth, sign, amount, unit = match.groups()
     if nth is not None and int(nth) < 1:
         raise RunError(f"{value!r}: entries count from #1")

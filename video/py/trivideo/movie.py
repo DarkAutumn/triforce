@@ -47,28 +47,32 @@ def placed_frames(frames: list, names: list[str], length: int, first: int, end: 
 
 
 def render(path: Path, out_dir: Path = MOVIES_DIR, *, scale: float = 1.0, start: int = 0,
-           max_frames: int | None = None, with_voice: bool = True, with_song: bool = True,
-           with_game: bool = True, encoder: str = "auto", quality: int = 16, jobs: int | None = None,
-           memory_gb: float = 16.0, note=None, progress=None) -> Movie:
+           max_frames: int | None = None, span: tuple[str, str] | None = None, with_voice: bool = True,
+           with_song: bool = True, with_game: bool = True, encoder: str = "auto", quality: int = 16,
+           jobs: int | None = None, memory_gb: float = 16.0, note=None, progress=None) -> Movie:
     """The scene at `path` written to `out_dir` (`movie_path`): from frame `start`, `max_frames` of them (to its end
-    without), at `scale` of 1920 x 1080; its narration, background song and replays' own sound each left out by its
-    `with_` flag; H.264 by `encoder` (`auto`, `nvenc`, `x264`) at `quality`; `jobs` lanes drawing (a scene showing a
-    replay is built again for each); at most `memory_gb` of frames in flight. `note(text)` says what is being made,
-    `progress(written, total)` counts the frames written."""
+    without), or the frames `span` names (two moments, `scenes.span`: `("ox77", "3x5b#2")`), at `scale` of 1920 x
+    1080; its narration, background song and replays' own sound each left out by its `with_` flag; H.264 by `encoder`
+    (`auto`, `nvenc`, `x264`) at `quality`; `jobs` lanes drawing (a scene showing a replay is built again for each);
+    at most `memory_gb` of frames in flight. `note(text)` says what is being made, `progress(written, total)` counts
+    the frames written."""
     note = note or (lambda _text: None)
     spec = scenes.parse(path.read_text(encoding="utf-8"), path.stem, str(path))
+    # A range's frames, and the horizon its replays are read to (a range ending at a place in the run: a little past
+    # it), before anything is made.
+    first, end, horizon = scenes.span(spec, *span) if span is not None else (start, None, None)
     made: dict = {}
 
     def make_sound():
         try:
-            made["sound"] = prepare_sound(spec, with_voice, with_song, with_game, note)
+            made["sound"] = prepare_sound(spec, with_voice, with_song, with_game, note, horizon)
         except BaseException as error:  # noqa: BLE001  (raised where the render waits for it)
             made["error"] = error
 
     sounding = threading.Thread(target=make_sound, daemon=True)
     sounding.start()
     note("making the scene")
-    scene = scenes.build(spec, scale)
+    scene = scenes.build(spec, scale, horizon=horizon)
     first_lane = {name: scene.stage(name) for name in scene.stages}
     sounding.join()
     if "error" in made:
@@ -78,11 +82,13 @@ def render(path: Path, out_dir: Path = MOVIES_DIR, *, scale: float = 1.0, start:
         raise MovieError(f"{sound.voice_note}; --no-voice renders it without narration")
     pcm, length, mixed = sound.mix(len(scene.frames))
     length = max(length, len(scene.frames))
-    first = start
     if first >= length:
-        raise MovieError(f"--start {first} is past the scene ({length} frames, the last {length - 1})")
-    end = length if max_frames is None else min(length, first + max_frames)
-    whole = first == 0 and end == length
+        said = f"--range starts at frame {first}," if span is not None else f"--start {first} is"
+        raise MovieError(f"{said} past the scene ({length} frames, the last {length - 1})")
+    if end is None:
+        end = length if max_frames is None else first + max_frames
+    end = min(end, length)
+    whole = span is None and first == 0 and end == length
     names = list(scene.stages)
     placed = placed_frames(scene.frames, names, length, first, end)
 
@@ -95,7 +101,7 @@ def render(path: Path, out_dir: Path = MOVIES_DIR, *, scale: float = 1.0, start:
         shared = {n: scene.stages[n] for n in names if n not in ordered}
 
         def lane(_i: int) -> dict:
-            built = scenes.build(spec, scale, reuse=shared)
+            built = scenes.build(spec, scale, reuse=shared, horizon=horizon)
             return {n: built.stage(n) for n in names}
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, count - 1)) as pool:

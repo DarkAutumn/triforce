@@ -128,9 +128,16 @@ impl Assets {
         Ok((key, Arc::new(render)))
     }
 
-    /// A replay's index (`crate::visits`), read from its artifact or made (one pass over the replay on `rom`, which
-    /// `progress` follows as (frame, frames)) and kept.
-    pub fn replay_index(&self, rom: Arc<Rom>, bytes: Vec<u8>, progress: impl FnMut(u32, u32)) -> anyhow::Result<ReplayIndex> {
+    /// A replay's index (`crate::visits`) to `horizon` (None: the whole replay; `crate::horizon`), read from its
+    /// artifact (the whole index's, or a prefix's made at least that far, cut) or made (one pass over the replay on
+    /// `rom`, which `progress` follows as (frame, frames)) and kept.
+    pub fn replay_index(
+        &self,
+        rom: Arc<Rom>,
+        bytes: Vec<u8>,
+        horizon: Option<u32>,
+        progress: impl FnMut(u32, u32),
+    ) -> anyhow::Result<ReplayIndex> {
         let replay_sha1 = sha1_hex(&bytes);
         let key = sha1_hex(
             json!({"kind": "replay-index", "code": INDEX_CODE.as_str(), "prg_sha1": self.prg_sha1,
@@ -138,16 +145,20 @@ impl Assets {
             .to_string()
             .as_bytes(),
         );
-        let path = self.root.join("replays").join(&replay_sha1).join(format!("{key}.json"));
-        if path.is_file() {
+        let frames = replay::Replay::parse(bytes.clone()).context("read the replay")?.frames();
+        let upto = crate::horizon::frames(frames, horizon);
+        let name = self.root.join("replays").join(&replay_sha1).join(&key);
+        if let Some((path, _)) = crate::horizon::find(&name, "json", upto, frames) {
             let kept: Value = serde_json::from_str(&std::fs::read_to_string(&path)?)
                 .with_context(|| format!("read {}", path.display()))?;
             ensure!(kept["key"] == key.as_str(), "{}: key {} is not {key}", path.display(), kept["key"]);
-            return ReplayIndex::from_json(&kept["index"]).with_context(|| format!("read {}", path.display()));
+            let index = ReplayIndex::from_json(&kept["index"]).with_context(|| format!("read {}", path.display()))?;
+            return Ok(index.truncated(upto));
         }
-        let made = index(rom, bytes, progress)?;
+        let made = index(rom, bytes, upto, progress)?;
         let kept = json!({"kind": "replay-index", "key": key, "code": INDEX_CODE.as_str(), "prg_sha1": self.prg_sha1,
-                          "replay_sha1": replay_sha1, "index": made.to_json()});
+                          "replay_sha1": replay_sha1, "frames": upto, "index": made.to_json()});
+        let path = crate::horizon::kept(&name, "json", upto, frames);
         std::fs::create_dir_all(path.parent().expect("a folder"))?;
         let tmp = temporary(&path);
         std::fs::write(&tmp, serde_json::to_string(&kept)? + "\n")?;

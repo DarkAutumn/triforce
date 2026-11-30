@@ -632,10 +632,11 @@ fn replay_mode(mode: &str) -> PyResult<ReplayMode> {
 /// the world), from replay frame `start`, leaving out the menuing (`skip_menus`, always in an overlay) and the room
 /// scrolls (`skip_scrolls`); `highlights`: finding as it draws what the run was after (`video_render::highlight`),
 /// for `highlights`. With `frames`, on that explicit timeline instead, entering at frame `delay`
-/// (`ReplayRender::planned`: frame `delay + i` shows replay frame `frames[i]`).
+/// (`ReplayRender::planned`: frame `delay + i` shows replay frame `frames[i]`). `horizon`: the replay frame its passes
+/// over the replay (its index, moments, HUD) stop at (`video_render::horizon`; None: the whole replay).
 #[pyfunction]
 #[pyo3(signature = (path, mode="as-played", skip_menus=false, skip_scrolls=false, start=0, highlights=false,
-                    frames=None, delay=0))]
+                    frames=None, delay=0, horizon=None))]
 #[allow(clippy::too_many_arguments)]
 fn replay(
     py: Python<'_>,
@@ -647,6 +648,7 @@ fn replay(
     highlights: bool,
     frames: Option<Vec<u32>>,
     delay: u64,
+    horizon: Option<u32>,
 ) -> PyResult<PyReplay> {
     let mode = replay_mode(mode)?;
     let rom = Arc::clone(ROM.as_ref().map_err(err)?);
@@ -654,7 +656,7 @@ fn replay(
     let skips = Skips { menus: skip_menus, scrolls: skip_scrolls };
     let render = py
         .detach(|| {
-            let render = ReplayRender::open(rom, bytes, mode, skips, start)?;
+            let render = ReplayRender::open(rom, bytes, mode, skips, start)?.to_horizon(horizon);
             let render = if highlights { render.highlighting()? } else { render };
             match frames {
                 Some(frames) => render.planned(frames, delay),
@@ -666,11 +668,20 @@ fn replay(
 }
 
 /// The rooms the replay at `path` plays in, in order (`Moments::rooms`): (the replay frame it first shows play
-/// there, level, room); a cave or a cellar is not one. Read once and kept.
+/// there, level, room); a cave or a cellar is not one. To replay frame `horizon` (None: the whole replay;
+/// `video_render::horizon`). Read once and kept.
 #[pyfunction]
-fn room_entries(py: Python<'_>, path: PathBuf) -> PyResult<Vec<(u32, u8, u8)>> {
+#[pyo3(signature = (path, horizon=None))]
+fn room_entries(py: Python<'_>, path: PathBuf, horizon: Option<u32>) -> PyResult<Vec<(u32, u8, u8)>> {
     let bytes = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
-    Ok(moments(py, bytes).map_err(|e| err(format!("{}: {e}", path.display())))?.rooms)
+    Ok(moments(py, bytes, horizon).map_err(|e| err(format!("{}: {e}", path.display())))?.rooms)
+}
+
+/// How many frames the replay at `path` has.
+#[pyfunction]
+fn replay_frames(path: PathBuf) -> PyResult<u32> {
+    let bytes = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
+    video_render::horizon::replay_frames(&bytes).map_err(|e| err(format!("{}: {e:#}", path.display())))
 }
 
 /// What `replay` (opened with `highlights`) was after, lit (`video_render::highlight`): a canvas the screen's size
@@ -831,23 +842,36 @@ fn font(spec: &str) -> PyResult<Arc<video_render::text::Font>> {
 /// One replay's moments read at a time: a second caller waits and reads the kept file.
 static MOMENTS_MAKING: Mutex<()> = Mutex::new(());
 
-/// The moments of the replay of `bytes` (`video_render::moments`), read once and kept under the assets.
-fn moments(py: Python<'_>, bytes: Vec<u8>) -> PyResult<video_render::moments::Moments> {
+/// The moments of the replay of `bytes` (`video_render::moments`) to `horizon` (None: the whole replay), read once and
+/// kept under the assets.
+fn moments(py: Python<'_>, bytes: Vec<u8>, horizon: Option<u32>) -> PyResult<video_render::moments::Moments> {
     let rom = Arc::clone(ROM.as_ref().map_err(err)?);
     py.detach(|| {
         let _one = MOMENTS_MAKING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        video_render::moments::moments(rom, bytes, &assets_root().join("moments"))
+        video_render::moments::moments(rom, bytes, &assets_root().join("moments"), horizon)
     })
     .map_err(anyhow_err)
 }
 
+/// Replay frames a moments' horizon starts at when it grows to find something (a minute of play), doubling.
+const FIRST_HORIZON: u32 = 3600;
+
 /// The replay frame the game of the replay at `path` starts on: the first past the title and the file menu, just
-/// after Start is pressed on the file to play (a replay from a state already playing: 0). From its moments, read once
-/// and kept.
+/// after Start is pressed on the file to play (a replay from a state already playing: 0). From its moments, read only
+/// as far as it takes (a minute of play, doubled until it is found; `video_render::horizon`) and kept.
 #[pyfunction]
 fn game_started(py: Python<'_>, path: PathBuf) -> PyResult<u32> {
     let bytes = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
-    Ok(moments(py, bytes).map_err(|e| err(format!("{}: {e}", path.display())))?.started.unwrap_or(0))
+    let frames =
+        video_render::horizon::replay_frames(&bytes).map_err(|e| err(format!("{}: {e:#}", path.display())))?;
+    let mut horizon = FIRST_HORIZON;
+    loop {
+        let read = moments(py, bytes.clone(), Some(horizon))?;
+        if read.started.is_some() || horizon >= frames {
+            return Ok(read.started.unwrap_or(0));
+        }
+        horizon = horizon.saturating_mul(2);
+    }
 }
 
 /// A monster by name as the game draws it in its room (`video_render::enemies::monster`): in `room` of `level` (that
@@ -891,7 +915,7 @@ fn splits_panel(
     frames: Option<Vec<u32>>,
 ) -> PyResult<PyCanvas> {
     use video_render::splits::{Panel, Split, Style};
-    let moments = moments(py, replay.render.bytes().to_vec())?;
+    let moments = moments(py, replay.render.bytes().to_vec(), replay.render.horizon())?;
     let (frames, shown) = panel_frames(py, &replay.render, frames)?;
     // What the panel shows, all of it, names the picture (a composed canvas is kept by its items' keys).
     let key = format!("splits/{shown}/{width}x{height}/{detail}/{font}/{bold:?}/{title:?}/{subtitle:?}/{splits:?}");
@@ -932,7 +956,7 @@ fn room_names(
     font: &str,
     frames: Option<Vec<u32>>,
 ) -> PyResult<PyCanvas> {
-    let moments = moments(py, replay.render.bytes().to_vec())?;
+    let moments = moments(py, replay.render.bytes().to_vec(), replay.render.horizon())?;
     let (frames, shown) = panel_frames(py, &replay.render, frames)?;
     let typeface = self::font(font)?;
     let plate = video_render::names::RoomNames::new(&names, &moments, typeface, frames, (width, height), detail);
@@ -977,7 +1001,7 @@ fn hud(
     let rom = Arc::clone(ROM.as_ref().map_err(err)?);
     let render = Arc::clone(&replay.render);
     let states = py
-        .detach(|| video_render::hud::states(rom, render.bytes(), &assets_root().join("replays")))
+        .detach(|| video_render::hud::states(rom, render.bytes(), &assets_root().join("replays"), render.horizon()))
         .map_err(anyhow_err)?;
     let prg: Arc<[u8]> = assets()?.prg().into();
     let live = video_render::hud::Hud::new(prg, Arc::new(states), frames, (width, height), self::font(font)?);
@@ -1099,7 +1123,7 @@ mod _video {
     use super::{
         PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, controller, follow_path, held_rooms, hud,
         index_progress, game_started, highlights, monster, render, render_frames, render_movie, replay, replay_enemies,
-        replay_sound, room_entries, room_names, room_path, song_capture, speed_badge, splits_panel,
+        replay_frames, replay_sound, room_entries, room_names, room_path, song_capture, speed_badge, splits_panel,
         explode,
         explode_progress,
     };

@@ -69,7 +69,7 @@ def faked(tmp_path, monkeypatch):
     calls, builds = [], []
     state = {"in_order": False, "voice_note": "", "fail": False}
 
-    def build(spec, scale, reuse=None):
+    def build(spec, scale, reuse=None, horizon=None):
         builds.append(reuse)
         return FakeScene(state["in_order"])
 

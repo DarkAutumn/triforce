@@ -325,7 +325,9 @@ pub struct ReplayRender {
     start: u32,
     rom: Arc<Rom>,
     bytes: Arc<Vec<u8>>,
-    /// What identifies it: the replay file's SHA-1, the mode with its skips, and the start.
+    /// The replay frame its passes over the replay stop at (`crate::horizon`): its index, its moments, its HUD.
+    horizon: Option<u32>,
+    /// What identifies it: the replay file's SHA-1, the mode with its skips, and the start (and its horizon).
     pub key: String,
 }
 
@@ -360,9 +362,24 @@ impl ReplayRender {
     pub fn reopen(&self, mode: ReplayMode, skips: Skips, start: u32) -> anyhow::Result<ReplayRender> {
         let marks = self.stream().marks.clone();
         let (rom, bytes) = (Arc::clone(&self.rom), Arc::clone(&self.bytes));
-        let render = ReplayRender::with_marks(rom, bytes, mode, skips, start, marks)?;
+        let render = ReplayRender::with_marks(rom, bytes, mode, skips, start, marks)?.to_horizon(self.horizon);
         render.stream().finding.clone_from(&self.stream().finding);
         Ok(render)
+    }
+
+    /// This render with its passes over the replay (its index, moments, HUD) made only to replay frame `horizon`
+    /// (`crate::horizon`; None: the whole replay): a scene shown to a place in the run needs nothing past it.
+    pub fn to_horizon(mut self, horizon: Option<u32>) -> ReplayRender {
+        if let Some(h) = horizon {
+            self.key = format!("{}/to-{h}", self.key);
+        }
+        self.horizon = horizon;
+        self
+    }
+
+    /// The replay frame its passes stop at (None: the whole replay).
+    pub fn horizon(&self) -> Option<u32> {
+        self.horizon
     }
 
     /// This render, finding as it draws each frame what the run was after (`crate::highlight`):
@@ -455,13 +472,15 @@ impl ReplayRender {
             start,
             rom,
             bytes,
+            horizon: None,
             key: format!("{sha1}/{mode_name}/{start}"),
         })
     }
 
-    /// The replay's index (`crate::visits`), kept in `assets` (made on first use: one pass over the replay).
+    /// The replay's index (`crate::visits`) to its horizon, kept in `assets` (made on first use: one pass over the
+    /// replay to its horizon).
     pub fn replay_index(&self, assets: &Assets, progress: impl FnMut(u32, u32)) -> anyhow::Result<ReplayIndex> {
-        assets.replay_index(Arc::clone(&self.rom), self.bytes.to_vec(), progress)
+        assets.replay_index(Arc::clone(&self.rom), self.bytes.to_vec(), self.horizon, progress)
     }
 
     /// This render's timeline over the replay (its start, the frames it leaves out), from the replay's index.
@@ -478,7 +497,7 @@ impl ReplayRender {
             return Ok(Timeline::clone(timeline));
         }
         if !self.skips.any() {
-            return Ok(Timeline::every(self.start, self.frames));
+            return Ok(Timeline::every(self.start, crate::horizon::frames(self.frames, self.horizon)));
         }
         Ok(self.timeline(&self.replay_index(assets, progress)?))
     }

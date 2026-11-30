@@ -38,11 +38,13 @@ class Sound:
         return voice.mix(self.cues, self.paths, picture_frames, under)
 
 
-def prepare_sound(spec: scenes.Spec, with_voice: bool, with_song: bool, with_game: bool, progress) -> Sound:
+def prepare_sound(spec: scenes.Spec, with_voice: bool, with_song: bool, with_game: bool, progress,
+                  horizon: int | None = None) -> Sound:
     """The scene's narration (each cue's recording or the stand-in voice), its background song and its replays' own
-    sound, made or read from disk."""
+    sound, made or read from disk; to `horizon` (`scenes.schedule`: the replays read only that far, a cue at a place
+    past it left out)."""
     made = Sound([], [], spec.background_song if with_song else None)
-    cues = spec.cues if with_voice else []
+    cues = scenes.timed_cues(spec, horizon) if with_voice else []
     if cues:
         directory = voice.voice_dir(spec.name)
         before = {p.name for p in directory.iterdir()} if directory.is_dir() else set()
@@ -64,13 +66,13 @@ def prepare_sound(spec: scenes.Spec, with_voice: bool, with_song: bool, with_gam
         music.capture(song)
         made.cue_report.append(f'background song: {song}, volume {made.song.volume}, '
                                f'{"looping" if made.song.loop else "once"}')
-    plans = scenes.schedule(spec).items if with_game else {}
+    sched = scenes.schedule(spec, horizon) if with_game else None
     for cname, items in spec.canvases.items() if with_game else []:
         for i, item in enumerate(items):
-            if item.sound is None:
+            if item.sound is None or (cname, i) in sched.beyond:
                 continue
             progress(f'the sound of {Path(item.replay).stem}')
-            made.games.append(scenes.game_sound(spec.path, item, plans.get((cname, i))))
+            made.games.append(scenes.game_sound(spec.path, item, sched.items.get((cname, i)), horizon))
             s = item.sound
             parts = [name for name, on in (('music', s.music), ('effects', s.effects),
                                            ('low-health beep', s.low_health_beep)) if on]

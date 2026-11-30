@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "py"))
 
-from trivideo import scenes  # noqa: E402
+from trivideo import runs, scenes  # noqa: E402
 
 SCENES = Path(__file__).resolve().parents[1] / "scenes"
 
@@ -133,7 +133,7 @@ def test_panels_show_the_run_a_camera_follows_or_a_replays():
             ("p: {content: room-names, follow: cam, x: 0, y: 0, width: 9, height: 2, title: T}", "only a splits"),
             ("p: {content: splits, follow: cam, x: 0, y: 0, width: 9, height: 9}", "needs its splits"),
             ("p: {content: minimap, follow: cam, x: 0, y: 0, width: 9}", "is not one of splits"),
-            ("p: {content: controller, follow: cam, x: 0, y: 0, width: 9, until: later}", "neither a place"),
+            ("p: {content: controller, follow: cam, x: 0, y: 0, width: 9, until: later}", "nor a place in the run"),
             (one % "{name: L, level: 10, wr: 5}", "not a level 1-9 or zelda"),
             (one % "{name: L, level: 3, wr: soon}", "is not a time"),
             (one % "{name: L, level: 3, wr: 5, boss: tingle}", "is not one of"),
@@ -262,6 +262,28 @@ def test_a_cue_names_its_recording_in_brackets():
     assert spec.cues[0].file == "audio/intro0.wav" and spec.cues[0].text == "Hello."
     with pytest.raises(scenes.SceneError, match="is not a cue line"):
         scenes.parse(with_definition(base, "@0:00 audio/intro0.wav\nHello."), "t")
+
+
+def test_a_moment_is_a_time_a_scene_frame_or_a_place_in_the_run():
+    assert scenes.moment("1:30.5", "w") == 90.5
+    assert scenes.moment("5400f", "w") == 90.0, "a scene frame, 60 a second"
+    assert scenes.moment("1.5s", "w") == scenes.moment(1.5, "w") == 1.5
+    assert scenes.moment("ox77#2+100", "w") == runs.Position(0, 0x77, 2, 100)
+    assert scenes.moment("ox77", "w") == runs.Position(0, 0x77)
+    with pytest.raises(scenes.SceneError, match="ox for the overworld"):
+        scenes.moment("0x77", "w")
+    assert scenes.moment("3x5b#2-0.5s", "w") == runs.Position(3, 0x5B, 2, -30)
+    for bad in ("3x5b#0", "ax77", "1:75", "2.5f", -1):
+        with pytest.raises(scenes.SceneError):
+            scenes.moment(bad, "w")
+
+
+def test_a_cue_starts_at_a_time_a_scene_frame_or_a_place_in_the_run():
+    script = "@0:01.5\nOne.\n@120f [audio/two.wav]\nTwo.\n@3x5b#2+100\nThree."
+    one, two, three = scenes.parse(with_definition(BASE, script), "t").cues
+    assert (one.seconds, two.seconds, two.file) == (1.5, 2.0, "audio/two.wav")
+    assert (three.seconds, three.place) == (None, runs.Position(3, 0x5B, 2, 100)), "a place waits for timed_cues"
+    assert three.stamp == "@3x5b#2+100"
 
 
 def test_a_pan_ends_exactly_on_the_edge():

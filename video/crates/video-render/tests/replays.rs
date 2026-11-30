@@ -272,6 +272,19 @@ fn the_index_finds_the_visits_and_where_monsters_spawned() {
     let index = render.replay_index(&assets, |_, _| {}).unwrap();
     assert_eq!(index.flags.len(), render.replay_frames() as usize);
     assert_eq!(render.replay_index(&assets, |_, _| panic!("indexed again")).unwrap(), index, "read back");
+    // To a horizon (a range that ends at a place): the whole index cut there (1000 frames into a visit, its monsters
+    // all out), kept as a prefix that serves a nearer horizon without indexing again, and no further one.
+    let h = index.visits[index.visits.len() / 2].start + 1000;
+    let near_dir = tempfile::tempdir().unwrap();
+    let near_assets = video_render::assets::Assets::new(near_dir.path(), rom.prg());
+    let open = |h| ReplayRender::open(Arc::clone(&rom), golden(), ReplayMode::Overlay, Skips::default(), 0).unwrap()
+        .to_horizon(Some(h));
+    assert_eq!(open(h).replay_index(&near_assets, |_, _| {}).unwrap(), index.clone().truncated(h));
+    let nearer = open(h - 500).replay_index(&near_assets, |_, _| panic!("indexed again")).unwrap();
+    assert_eq!(nearer, index.clone().truncated(h - 500));
+    let mut further = false;
+    open(h + 500).replay_index(&near_assets, |_, _| further = true).unwrap();
+    assert!(further, "a prefix serves no further horizon");
     let visits = &index.visits;
     assert_eq!((visits[0].level, visits[0].room), (0, 0x77), "the run starts in ox77");
     for pair in visits.windows(2) {

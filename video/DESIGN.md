@@ -411,7 +411,7 @@ plain prose. The owner, Nov 28: "editable by me [...] crack open notepad and go 
   both: whichever comes first. A scene is its shots in the order written; each shot starts its cameras' clocks at 0.
 - **Screen**: the fixed 1920 x 1080 at 60 frames a second; nothing to define. `video_render::screen::render` draws
   a frame's views (camera pictures at their places, by z) and renders frames side by side, one thread a frame.
-- **Script**: `@M:SS` (or `@M:SS.fff`) starts a cue at that scene time; the lines under it are its text. `@0:00
+- **Script**: `@` and a moment starts a cue; the lines under it are its text. `@0:00
   [audio/intro0.wav]` plays that recording (a path under `video/`); without brackets the text is spoken by the
   **stand-in voice**, Kokoro-82M `am_michael` for the whole project (`trivideo.voice.VOICE`), until every cue has its
   recording. Kokoro runs in an environment of its own (`uv run --script trivideo/kokoro_worker.py`: torch and spaCy
@@ -419,6 +419,32 @@ plain prose. The owner, Nov 28: "editable by me [...] crack open notepad and go 
   (or its recording's file, size and time) and every other file there is deleted, so a changed cue leaves nothing
   behind. A cue that is still speaking when the next starts, or a script running past the picture (the last frame
   holds), is a warning.
+- **Moments** (the owner, Nov 30: "a frame count with `@1234f` [...] and a room which IS the games being rendered,
+  like ox77 [...] With an optional #N for the N'th time we entered that room", "respect the +/-100 format [...] a
+  common parsing thing we do that demands a real centralized function"): `scenes.moment` reads every "when" of a
+  scene, a cue's `@`, a panel's `from` and `until`, `--range`: a time from the scene's start (`1:30`, `1:30.5`,
+  `90s`, a bare number of seconds), a scene frame (`5400f`: the scene's own, 60 a second, not the game's), or a place
+  in the run the scene's camera follows (`ox77`, `3x5b#2` its second entry, `ox77#2+100` and `3x4d-10` frames after
+  or before it, `4x31+0.5s`): `runs.Position`, resolved by `scenes.scene_frame` to the first scene frame that shows
+  the place's replay frame or a later one (one camera following a run; a place in a stretch played faster lands on
+  the first frame past it). `0x..` is refused with a hint (ox for the overworld): in the owner's notation it is a
+  slip, and the overworld has a room of every number. A place cue's time is resolved when the sound is made
+  (`scenes.timed_cues`).
+- **Ranges** (the owner, Nov 30: "`--range ox77 3x5b#2` [...] That should hopefully cut rendering time down", "we
+  shouldn't process the rest of the frames of the replay unless we have to"): `view.py` and `render.py` take
+  `--range FROM TO`, two moments, the frames from FROM up to TO (not included), resolved at every build
+  (`scenes.span`). A range ending at a place sets a **horizon**: the replay frame every pass over the replay stops at
+  (`video_render::horizon`): its index, its moments, its HUD states, its held rooms (from the index's visits) and its
+  sound (its plan's frames). The place is found by reading the run's rooms a minute in, then twice as far each time;
+  the horizon is its replay frame and 10 s; while a run the scene draws would stand still inside the range (cut by the
+  horizon before it stops of itself), twice as far. A pass made to a horizon is kept as a prefix
+  (`<name>-to<N>.<ext>`) that serves any nearer one; the whole pass serves all. In a schedule to a horizon a place
+  past it is never reached: an item starting there is left out, an `until` or a stretch's end there is the run's end,
+  a jump there (and after it) is not made, a cue there is left out. A range ending at a time or a frame reads the
+  whole replay. The first range to 3x5b#2 of the full run with nothing kept (`--range ox77 3x5b#2`: frames 109-8611,
+  the horizon replay frame 13,284, 9.7% of the replay): finding the range (moments, index, schedule) 68.0 s → 7.6 s,
+  the first frames (HUD states, held rooms) 38.7 s → 6.3 s, the sound (the drawn runs' game sound, two cues spoken)
+  316.2 s → 34.9 s.
 - **`video/view.py SCENE`** builds the whole scene into memory, then plays it at 60 fps. Everything starts at once:
   each shown canvas is made with its stage in a thread of its own (a replay item's plays to its first drawn frame
   there), the voice and the music in another, and rendering begins at once, each batch of frames as soon as the
@@ -762,3 +788,9 @@ Building and testing (directly, not through the job queue, until the owner says 
   in an overlay, so the room the run had left showed under it (after each triforce, Link walking to it again): it
   is drawn where the last picture was, black as the game's screen. The replay's 19 level loads were its only
   mid-run frames with no picture place.
+- **Nov 30, night: moments, `--range`, horizons** ("Moments" and "Ranges" above): one parser for every "when"
+  (`scenes.moment`: `@1:30.5`, `@5400f`, `@ox77`, `@3x5b#2`, `@ox77#2+100`), cues at places resolved when the sound
+  is made; `view.py` and `render.py --range FROM TO`; a range ending at a place reads its replay only to a horizon a
+  little past it (`video_render::horizon`: the index, the moments, the HUD states and the sound; prefixes kept),
+  the first cold range to 3x5b#2 in about 50 s instead of 7 minutes. `game_started` reads the moments only as far
+  as the game's start.

@@ -42,6 +42,7 @@ __all__ = [
     "replay_enemies",
     "replay_sound",
     "room_entries",
+    "replay_frames",
     "room_names",
     "speed_badge",
     "room_path",
@@ -110,21 +111,29 @@ class Replay:
 
 
 def replay(path: str | Path, mode: str = "as-played", skip_menus: bool = False, skip_scrolls: bool = False,
-           start: int = 0, highlights: bool = False, frames: list[int] | None = None, delay: int = 0) -> Replay:
+           start: int = 0, highlights: bool = False, frames: list[int] | None = None, delay: int = 0,
+           horizon: int | None = None) -> Replay:
     """The replay at `path` drawn `mode` (one of REPLAY_MODES: `as-played`, the whole 256 x 240 screen; `overlay`,
     the play area at its room in the world, WORLD_SIZE), from replay frame `start`, leaving out the menuing
     (`skip_menus`; an overlay always does) and the room scrolls (`skip_scrolls`); `highlights`: finding as it draws
     what the run was after, which `highlights` lights. With `frames` (increasing), planned: its frame `delay + i`
     shows replay frame `frames[i]`, nothing before `delay` or past the last (a scene's fast-forward, its end, a replay
-    the scene comes to later). Another way of drawing a replay already open: `Replay.reopen`, which seeks at once to
-    where the open one has played (and finds highlights if it did)."""
-    return Replay(_video.replay(Path(path), mode, skip_menus, skip_scrolls, start, highlights, frames, delay))
+    the scene comes to later). `horizon`: the replay frame its passes over the replay (its index, moments, HUD) stop
+    at (None: its end), for a scene shown only to a place in the run. Another way of drawing a replay already open:
+    `Replay.reopen`, which seeks at once to where the open one has played (and finds highlights if it did)."""
+    return Replay(_video.replay(Path(path), mode, skip_menus, skip_scrolls, start, highlights, frames, delay,
+                                horizon))
 
 
-def room_entries(path: str | Path) -> list[tuple[int, int, int]]:
+def room_entries(path: str | Path, horizon: int | None = None) -> list[tuple[int, int, int]]:
     """The rooms the replay at `path` plays in, in order: (the replay frame play first shows there, level, room); a
-    cave or a cellar is not one. Read once and kept."""
-    return _video.room_entries(Path(path))
+    cave or a cellar is not one; to replay frame `horizon` (None: its end). Read once and kept."""
+    return _video.room_entries(Path(path), horizon)
+
+
+def replay_frames(path: str | Path) -> int:
+    """How many frames the replay at `path` has."""
+    return _video.replay_frames(Path(path))
 
 
 def highlights(replay: Replay, detail: int = 6) -> "Canvas":
