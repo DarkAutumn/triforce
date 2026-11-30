@@ -369,9 +369,12 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   the GPU where it works (`--encoder auto|nvenc|x264`, `--quality` NVENC's `-cq` / x264's `-crf`, 16), BT.709
   limited range 4:2:0 tagged, a keyframe a second, the sound muxed as AAC 256 kbit/s from a WAV beside it, all in
   one pass into a hidden `.<name>.part.mp4` moved to its name when finished (an interrupted or failed render leaves
-  nothing). A cue whose narration can't be made fails the scene (`--no-voice` renders without it); the movie's path
-  is printed on stdout, progress (`trivideo.progress.Rate`) and reports on stderr; `--jobs` lanes (the CPUs, 16 at
-  most).
+  nothing). A panic in a lane or in writing ends the render with an error (never a wait for work that won't come);
+  Ctrl-C is heard between chunks and while the writer waits (a lane seeking far into a replay), and ffmpeg runs in a
+  process group of its own so it is stopped by the render, not the terminal. A cue whose narration can't be made
+  fails the scene (`--no-voice` renders without it); the movie's path is printed on stdout, progress
+  (`trivideo.progress.Rate`) and reports on stderr; `--jobs` lanes (the CPUs, 16 at most). The game sound's cache
+  is keyed by its code and `zcore`'s sound drivers' (`zcore::sound::SOURCE`, `zcore::tracks::SOURCE`).
 - Code: `trivideo.scenes` (`parse`, `camera_path`, `timeline`, `build`, `render`), `trivideo.voice` (`speak`,
   `mix`), `trivideo.music`, `trivideo.sound`, `trivideo.movie`, `video_render::screen`, `video_render::movie`,
   `_video.render_frames`, `_video.render_movie`, `_video.song`, `zcore::tracks::song`.

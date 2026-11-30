@@ -1215,10 +1215,6 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None) -> Scene:
     return Scene(spec, width, height, stages, frames, shots)
 
 
-def memory_needed(scene: Scene) -> int:
-    return len(scene.frames) * scene.width * scene.height * 3
-
-
 def render(scene: Scene, first: int = 0, count: int | None = None, progress=None, cancelled=None) -> list[bytes]:
     """Frames `first` .. `first + count` as RGB bytes, rendered in batches: a batch whose stages are made goes first
     (a shot over a replay still loading waits while the others render), the frames handed back in order. Stops early

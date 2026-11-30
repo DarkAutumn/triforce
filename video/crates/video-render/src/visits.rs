@@ -561,6 +561,13 @@ mod tests {
         let at: Vec<u64> = (0..=10).map(|f| timeline.render_frame(f)).collect();
         assert_eq!(at, [0, 0, 0, 1, 2, 2, 2, 3, 3, 4, 5]);
         assert_eq!(Timeline::new(&flags, 0, 0).frames().len(), 10, "nothing left out");
+        assert_eq!((timeline.replay_frame(2), timeline.replay_frame(5)), (Some(6), None), "past the end: none");
+        // A render leaving nothing out: frame t is replay frame start + t, up to the replay's end.
+        let every = Timeline::every(5, 9);
+        assert_eq!(every.frames(), [5, 6, 7, 8]);
+        assert_eq!((every.replay_frame(0), every.replay_frame(3), every.replay_frame(4)), (Some(5), Some(8), None));
+        assert_eq!((every.render_frame(7), every.render_frame(40)), (2, 4));
+        assert!(Timeline::every(9, 5).frames().is_empty(), "a start past the end keeps nothing");
     }
 
     /// An index whose Link stands at `link` frame by frame.

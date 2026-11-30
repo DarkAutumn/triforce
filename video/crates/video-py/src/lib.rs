@@ -473,7 +473,7 @@ fn render_movie(
 ) -> PyResult<String> {
     use video_render::movie::{self, CHUNK, Codec, Encoder, Encoding, Placed};
     let codec = match encoder {
-        "auto" if Encoder::nvenc_works() => Codec::Nvenc,
+        "auto" if py.detach(Encoder::nvenc_works) => Codec::Nvenc,
         "auto" | "x264" => Codec::X264,
         "nvenc" => Codec::Nvenc,
         other => return Err(err(format!("encoder {other:?} is not one of auto, nvenc, x264"))),
@@ -499,29 +499,34 @@ fn render_movie(
     let chunk_bytes = CHUNK as u64 * u64::from(width) * u64::from(height) * 3;
     let ahead = (memory / chunk_bytes.max(1)).max(lanes.len() as u64) as usize;
     let (total, frame_bytes) = (frames.len(), width as usize * height as usize * 3);
-    let mut stopped: Option<PyErr> = None;
+    // Ctrl-C or a failing progress callback: kept here, the render stopped with a stand-in error.
+    let stopped: Mutex<Option<PyErr>> = Mutex::new(None);
+    let asked = |written: Option<usize>| -> anyhow::Result<()> {
+        let asked = Python::attach(|py| -> PyResult<()> {
+            py.check_signals()?;
+            if let (Some(p), Some(written)) = (&progress, written) {
+                p.call1(py, (written, total))?;
+            }
+            Ok(())
+        });
+        asked.map_err(|e| {
+            *stopped.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e);
+            anyhow::anyhow!("stopped")
+        })
+    };
     let made = py.detach(|| -> anyhow::Result<()> {
         let mut encoder = Encoder::start(&path, width, height, sound.as_deref(), Encoding { codec, quality })?;
         let mut written = 0usize;
-        movie::render(width, height, &frames, &lanes, ahead, &mut |chunk| {
+        let mut sink = |chunk: &[u8]| {
+            asked(None)?;
             encoder.write(chunk)?;
             written += chunk.len() / frame_bytes.max(1);
-            let asked = Python::attach(|py| -> PyResult<()> {
-                py.check_signals()?;
-                if let Some(p) = &progress {
-                    p.call1(py, (written, total))?;
-                }
-                Ok(())
-            });
-            if let Err(e) = asked {
-                stopped = Some(e);
-                anyhow::bail!("stopped");
-            }
-            Ok(())
-        })?;
+            asked(Some(written))
+        };
+        movie::render(width, height, &frames, &lanes, ahead, &mut sink, &mut || asked(None))?;
         encoder.finish()
     });
-    if let Some(e) = stopped {
+    if let Some(e) = stopped.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) {
         return Err(e);
     }
     made.map_err(anyhow_err)?;

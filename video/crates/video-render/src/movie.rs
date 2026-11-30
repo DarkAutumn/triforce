@@ -48,8 +48,13 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Longest the writer waits for the next chunk before it calls `idle` (which may stop the render: Ctrl-C).
+const IDLE: std::time::Duration = std::time::Duration::from_millis(200);
+
 /// Render `frames` and hand them to `sink` in order, a chunk at a time (RGB8, `width * height * 3` bytes a frame).
-/// One worker thread a lane; at most `ahead` chunks are claimed and not yet written. The most that were, at once.
+/// One worker thread a lane; at most `ahead` chunks are claimed and not yet written. `idle` is called whenever no
+/// chunk has come for a while (a lane seeking far into a replay); an error from it or from `sink`, or one a lane
+/// meets (a panic too), stops the render and is returned. The most chunks held at once.
 pub fn render(
     width: u32,
     height: u32,
@@ -57,6 +62,7 @@ pub fn render(
     lanes: &[Vec<Arc<Stage>>],
     ahead: usize,
     sink: &mut dyn FnMut(&[u8]) -> anyhow::Result<()>,
+    idle: &mut dyn FnMut() -> anyhow::Result<()>,
 ) -> anyhow::Result<usize> {
     if lanes.is_empty() {
         bail!("a movie needs a lane");
@@ -102,7 +108,8 @@ pub fn render(
                     let (first, last) = (c * CHUNK, ((c + 1) * CHUNK).min(frames.len()));
                     buffer.resize((last - first) * frame_bytes, 0);
                     let size = (width, height, threads);
-                    let drawn = draw_chunk(&frames[first..last], first, lane, size, stop, &mut buffer);
+                    let chunk = &frames[first..last];
+                    let drawn = caught("a lane", || draw_chunk(chunk, first, lane, size, stop, &mut buffer));
                     let mut s = lock(shared);
                     match drawn {
                         Err(e) => {
@@ -122,7 +129,7 @@ pub fn render(
         }
         // The writer: each chunk in order, as soon as it is drawn.
         loop {
-            let buffer = {
+            let next = {
                 let mut s = lock(&shared);
                 loop {
                     if s.failed.is_some() || s.next_write >= chunks {
@@ -130,20 +137,29 @@ pub fn render(
                     }
                     let next = s.next_write;
                     if let Some(buffer) = s.done.remove(&next) {
-                        break Some(buffer);
+                        break Some(Some(buffer));
                     }
-                    s = changed.wait(s).unwrap_or_else(PoisonError::into_inner);
+                    let (guard, waited) = changed.wait_timeout(s, IDLE).unwrap_or_else(PoisonError::into_inner);
+                    s = guard;
+                    if waited.timed_out() {
+                        break Some(None);
+                    }
                 }
             };
-            let Some(buffer) = buffer else { break };
-            if let Err(e) = sink(&buffer) {
+            let written = match next {
+                None => break,
+                Some(None) => caught("waiting for the frames", || idle()),
+                Some(Some(buffer)) => caught("writing the movie", || sink(&buffer)).map(|()| {
+                    let mut s = lock(&shared);
+                    s.free.push(buffer);
+                    s.next_write += 1;
+                    changed.notify_all();
+                }),
+            };
+            if let Err(e) = written {
                 lock(&shared).failed.get_or_insert(e);
                 break;
             }
-            let mut s = lock(&shared);
-            s.free.push(buffer);
-            s.next_write += 1;
-            changed.notify_all();
         }
         // Workers waiting to claim leave (the flag set under the lock: none can miss it).
         let _s = lock(&shared);
@@ -155,6 +171,18 @@ pub fn render(
         Some(e) => Err(e),
         None => Ok(s.most_held),
     }
+}
+
+/// `f`'s result, a panic in it an error naming `what` (a panic must not leave the others waiting for its work).
+fn caught(what: &str, f: impl FnOnce() -> anyhow::Result<()>) -> anyhow::Result<()> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|panic| {
+        let message = panic
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "?".to_owned());
+        Err(anyhow!("{what} panicked: {message}"))
+    })
 }
 
 /// Draw `frames` (the first of them movie frame `first`) with `lane`'s stages into `out`, a frame after another
@@ -283,6 +311,8 @@ impl Encoder {
             command.args(["-c:a", "aac", "-b:a", "256k"]);
         }
         command.args(["-movflags", "+faststart", "-f", "mp4"]).arg(&part);
+        // A process group of its own: a terminal's Ctrl-C reaches the render alone, which stops ffmpeg (`Drop`).
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -380,7 +410,7 @@ mod tests {
             calls.push(chunk.len() / (24 * 12 * 3));
             got.extend_from_slice(chunk);
             Ok(())
-        })
+        }, &mut || Ok(()))
         .unwrap();
         assert_eq!(calls, [32, 32, 32, 4]);
         let views: Vec<Vec<View>> = frames
@@ -441,7 +471,7 @@ mod tests {
         render(1, 1, &frames, &lanes, 4, &mut |chunk| {
             got.extend_from_slice(chunk);
             Ok(())
-        })
+        }, &mut || Ok(()))
         .unwrap();
         let reds: Vec<u8> = got.as_chunks::<3>().0.iter().map(|p| p[0]).collect();
         assert_eq!(reds, (0..200u64).map(|t| t as u8).collect::<Vec<_>>());
@@ -455,7 +485,7 @@ mod tests {
         let held = render(24, 12, &frames, &lanes, 3, &mut |_| {
             std::thread::sleep(std::time::Duration::from_millis(5));
             Ok(())
-        })
+        }, &mut || Ok(()))
         .unwrap();
         assert!((1..=3).contains(&held), "{held} chunks held at once");
     }
@@ -468,7 +498,7 @@ mod tests {
         let failed = render(24, 12, &moving(400), &lanes, 4, &mut |_| {
             calls += 1;
             if calls == 2 { bail!("no more") } else { Ok(()) }
-        });
+        }, &mut || Ok(()));
         assert_eq!(failed.unwrap_err().to_string(), "no more");
         assert_eq!(calls, 2);
     }
@@ -478,8 +508,74 @@ mod tests {
         let lanes = vec![vec![varied(4, 4)]];
         let mut frames = moving(3);
         frames[2][0].stage = 1;
-        let err = render(24, 12, &frames, &lanes, 2, &mut |_| Ok(())).unwrap_err();
+        let err = render(24, 12, &frames, &lanes, 2, &mut |_| Ok(()), &mut || Ok(())).unwrap_err();
         assert_eq!(err.to_string(), "frame 2 shows stage 1, the lane has 1");
+    }
+
+    /// A live render that panics at frame 40, or sleeps on frame 0.
+    #[derive(Debug)]
+    struct Trouble {
+        sleep_first: bool,
+    }
+
+    impl Live for Trouble {
+        fn size(&self) -> (u32, u32) {
+            (1, 1)
+        }
+
+        fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
+            if self.sleep_first && t == 0 {
+                std::thread::sleep(std::time::Duration::from_millis(700));
+            }
+            assert!(self.sleep_first || t != 40, "frame 40 breaks");
+            Ok(None)
+        }
+
+        fn in_order(&self) -> bool {
+            false
+        }
+    }
+
+    fn trouble(sleep_first: bool) -> Vec<Vec<Arc<Stage>>> {
+        let mut canvas = Canvas::new(1, 1);
+        let live = Arc::new(Trouble { sleep_first });
+        canvas.add(Item::new("trouble", Content::Live { key: "trouble".into(), live }, 0, 0)).unwrap();
+        vec![vec![Arc::new(Stage::new(&canvas).unwrap())]; 2]
+    }
+
+    fn one_pixel(n: u64) -> Vec<Vec<Placed>> {
+        let camera = Camera { x: 0.0, y: 0.0, zoom: 1.0, width: 1, height: 1 };
+        (0..n).map(|t| vec![Placed { stage: 0, camera, t, x: 0, y: 0, z: 0 }]).collect()
+    }
+
+    /// A panic in a lane or in the sink is an error the render returns, not a wait for work that never comes.
+    #[test]
+    fn a_panic_ends_the_render_with_an_error() {
+        let err = render(1, 1, &one_pixel(200), &trouble(false), 3, &mut |_| Ok(()), &mut || Ok(())).unwrap_err();
+        assert_eq!(err.to_string(), "a lane panicked: frame 40 breaks");
+        let mut calls = 0;
+        let mut sink = |_: &[u8]| {
+            calls += 1;
+            assert!(calls < 2, "the second chunk breaks");
+            Ok(())
+        };
+        let lanes = vec![vec![varied(4, 4)]; 2];
+        let err = render(24, 12, &moving(200), &lanes, 3, &mut sink, &mut || Ok(())).unwrap_err();
+        assert_eq!(err.to_string(), "writing the movie panicked: the second chunk breaks");
+    }
+
+    /// While no chunk comes the writer calls `idle` now and then; its error stops the render (Ctrl-C).
+    #[test]
+    fn idle_is_asked_while_a_lane_is_slow_and_may_stop_it() {
+        let mut idled = 0;
+        render(1, 1, &one_pixel(10), &trouble(true), 2, &mut |_| Ok(()), &mut || {
+            idled += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert!(idled >= 2, "idle asked {idled} times in 0.7 s");
+        let err = render(1, 1, &one_pixel(10), &trouble(true), 2, &mut |_| Ok(()), &mut || bail!("interrupted"));
+        assert_eq!(err.unwrap_err().to_string(), "interrupted");
     }
 
     fn ffmpeg_here() -> bool {

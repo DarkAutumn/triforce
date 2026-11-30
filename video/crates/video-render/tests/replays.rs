@@ -458,37 +458,63 @@ fn scrolls_land_in_the_room_entered() {
 }
 
 /// A movie of a replay drawn by three lanes (each its own replay, asked for frames with gaps, forward only) is the
-/// movie drawn by one, byte for byte.
+/// movie drawn by one, byte for byte: the golden run as it was played; and the full run's way (the 2.0.1.2 single
+/// run, its menuing left out and its highlights lit over it) across its first menu cut.
 #[test]
 fn lanes_draw_a_replay_as_one_does() {
     use video_render::camera::Camera;
+    use video_render::highlight::Highlights;
     use video_render::movie::{self, Placed};
     use video_render::stage::Stage;
     let Some(rom) = rom() else { return };
-    let lane = || {
-        let render = ReplayRender::open(Arc::clone(&rom), golden(), ReplayMode::AsPlayed, Skips::default(), 20_000)
-            .unwrap();
+    let full_run = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay"),
+    )
+    .unwrap();
+    let open = |bytes: &[u8], skips: Skips, start: u32| {
+        ReplayRender::open(Arc::clone(&rom), bytes.to_vec(), ReplayMode::AsPlayed, skips, start).unwrap()
+    };
+    let lane = |bytes: &[u8], skips: Skips, start: u32, lit: bool| {
         let mut canvas = Canvas::new(256, 240);
-        let live: Arc<dyn Live> = Arc::new(render);
+        let opened = open(bytes, skips, start);
+        let render = Arc::new(if lit { opened.highlighting().unwrap() } else { opened });
+        if lit {
+            let highlights: Arc<dyn Live> = Arc::new(Highlights::new(Arc::clone(&render), 2).unwrap());
+            let mut item = Item::new("lit", Content::Live { key: "lit".into(), live: highlights }, 0, 0);
+            item.z = 1;
+            canvas.add(item).unwrap();
+        }
+        let live: Arc<dyn Live> = render;
         canvas.add(Item::new("run", Content::Live { key: "run".into(), live }, 0, 0)).unwrap();
         vec![Arc::new(Stage::new(&canvas).unwrap())]
     };
-    let frames: Vec<Vec<Placed>> = (0..96u64)
-        .map(|t| {
-            let camera = Camera { x: 0.0, y: 0.0, zoom: 1.0, width: 256, height: 240 };
-            vec![Placed { stage: 0, camera, t, x: 0, y: 0, z: 0 }]
-        })
-        .collect();
-    let movie = |lanes: &[Vec<Arc<Stage>>]| {
+    let frames = |n: u64| -> Vec<Vec<Placed>> {
+        (0..n)
+            .map(|t| {
+                let camera = Camera { x: 0.0, y: 0.0, zoom: 1.0, width: 256, height: 240 };
+                vec![Placed { stage: 0, camera, t, x: 0, y: 0, z: 0 }]
+            })
+            .collect()
+    };
+    let movie = |frames: &[Vec<Placed>], lanes: &[Vec<Arc<Stage>>]| {
         let mut bytes = Vec::new();
-        movie::render(256, 240, &frames, lanes, 4, &mut |chunk| {
+        movie::render(256, 240, frames, lanes, 4, &mut |chunk| {
             bytes.extend_from_slice(chunk);
             Ok(())
-        })
+        }, &mut || Ok(()))
         .unwrap();
         bytes
     };
-    let one = movie(&[lane()]);
+    let golden = golden();
+    let played = |_| lane(&golden, Skips::default(), 20_000, false);
+    let one = movie(&frames(96), &[played(0)]);
     assert_eq!(one.len(), 96 * 256 * 240 * 3);
-    assert!(movie(&[lane(), lane(), lane()]) == one, "three lanes draw what one draws");
+    assert!(movie(&frames(96), &[played(1), played(2), played(3)]) == one, "three lanes draw what one draws");
+    // The full run's first menuing is cut at replay frame 44,620: 256 frames from 44,500 cross it.
+    let skips = Skips { menus: true, scrolls: false };
+    assert!(open(&full_run, skips, 44_500).replay_frame(255).unwrap().unwrap() > 44_500 + 255, "frames are left out");
+    let cut = |_| lane(&full_run, skips, 44_500, true);
+    let one = movie(&frames(256), &[cut(0)]);
+    assert!(movie(&frames(256), &[cut(1), cut(2), cut(3)]) == one, "three lanes draw what one draws, lit and cut");
 }

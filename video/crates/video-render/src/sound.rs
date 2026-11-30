@@ -16,7 +16,8 @@ pub const SAMPLES_PER_FRAME: usize = 800;
 /// CPU cycles an NES frame takes on average (29,780 and 29,781 by turns with the picture on).
 const FRAME_CYCLES: f64 = 29_780.5;
 
-const SOURCES: [&str; 1] = [include_str!("sound.rs")];
+/// What the sound is made by: this code and the game's sound drivers' (a change to either makes it again).
+const SOURCES: [&str; 3] = [include_str!("sound.rs"), zcore::sound::SOURCE, zcore::tracks::SOURCE];
 
 /// The game's sound on the replay frames `frames` shows (the file's `bytes`), `mix`'s parts of it: mono, 16-bit,
 /// [`SAMPLES_PER_FRAME`] a kept frame on average. The game's 60.0988 frames a second are played at the video's 60

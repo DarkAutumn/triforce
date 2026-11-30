@@ -278,7 +278,8 @@ impl Live for Panel {
     }
 
     fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
-        let f = self.frames.replay_frame(t).unwrap_or(u32::MAX);
+        // Past the replay's end the panel holds its last frame.
+        let f = self.frames.replay_frame(t).or_else(|| self.frames.frames().last().copied()).unwrap_or(0);
         Ok(Some(LiveFrame { image: self.picture(f), x: 0, y: 0 }))
     }
 

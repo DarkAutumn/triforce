@@ -88,10 +88,10 @@ def render_one(name: str, path: Path, args) -> movie.Movie:
     if lines:
         print('\n'.join(lines), file=sys.stderr)
     size = made.path.stat().st_size
-    shown = f'{size / 1e9:.1f} GB' if size >= 1e9 else f'{size / 1e6:.0f} MB'
+    size_text = f'{size / 1e9:.1f} GB' if size >= 1e9 else f'{size / 1e6:.0f} MB'
     fps = made.frames / made.seconds if made.seconds > 0 else 0.0
     print(f'{name}: {made.frames} frames ({clock(made.frames / scenes.FPS)}) in {clock(made.seconds)}, '
-          f'{fps:.1f} frames/s, {made.codec}, {shown}', file=sys.stderr)
+          f'{fps:.1f} frames/s, {made.codec}, {size_text}', file=sys.stderr)
     print(made.path, flush=True)
     return made
 
