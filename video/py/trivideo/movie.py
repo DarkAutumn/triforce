@@ -46,6 +46,53 @@ def placed_frames(frames: list, names: list[str], length: int, first: int, end: 
     return [[(index[v[0]], *v[1:]) for v in views] for views in held[first:end]]
 
 
+def make_lanes(spec: scenes.Spec, scene: scenes.Scene, scale: float, horizon: int | None, jobs: int, frames: int,
+               note=None) -> list[list]:
+    """The lanes that draw `frames` frames of `scene` side by side, `jobs` at most (`_video.render_movie`,
+    `_video.render_lanes`): each the scene's stages in `scene.stages`' order. A scene with a stage played in order (a
+    replay on the emulator) is built again for each lane, the stages that don't shared; else one set serves them all."""
+    names = list(scene.stages)
+    first_lane = {name: scene.stage(name) for name in names}
+    count = max(1, min(jobs, frames))
+    lanes = [first_lane]
+    if count > 1 and any(first_lane[n].in_order for n in names):
+        if note is not None:
+            note(f"making {count} lanes")
+        shared = {n: scene.stages[n] for n in names if not first_lane[n].in_order}
+
+        def lane(_i: int) -> dict:
+            built = scenes.build(spec, scale, reuse=shared, horizon=horizon)
+            return {n: built.stage(n) for n in names}
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, count - 1)) as pool:
+            lanes += list(pool.map(lane, range(count - 1)))
+    else:
+        lanes = [first_lane] * count
+    return [[lane[n]._inner for n in names] for lane in lanes]
+
+
+class _Cancelled(Exception):
+    pass
+
+
+def render_frames(scene: scenes.Scene, lanes: list[list], first: int, end: int, progress=None,
+                  cancelled=None) -> list[bytes]:
+    """Frames `first` up to `end` of `scene` as RGB bytes, drawn by `lanes` (`make_lanes`) side by side
+    (`_video.render_lanes`); `progress(done, total)` as they come; none when `cancelled()` turns true."""
+    placed = placed_frames(scene.frames, list(scene.stages), len(scene.frames), first, end)
+
+    def said(done: int, total: int):
+        if cancelled is not None and cancelled():
+            raise _Cancelled
+        if progress is not None:
+            progress(done, total)
+
+    try:
+        return _video.render_lanes(scene.width, scene.height, placed, lanes, progress=said)
+    except _Cancelled:
+        return []
+
+
 def render(path: Path, out_dir: Path = MOVIES_DIR, *, scale: float = 1.0, start: int = 0,
            max_frames: int | None = None, span: tuple[str, str] | None = None, with_voice: bool = True,
            with_song: bool = True, with_game: bool = True, encoder: str = "auto", quality: int = 16,
@@ -73,7 +120,6 @@ def render(path: Path, out_dir: Path = MOVIES_DIR, *, scale: float = 1.0, start:
     sounding.start()
     note("making the scene")
     scene = scenes.build(spec, scale, horizon=horizon)
-    first_lane = {name: scene.stage(name) for name in scene.stages}
     sounding.join()
     if "error" in made:
         raise made["error"]
@@ -92,23 +138,7 @@ def render(path: Path, out_dir: Path = MOVIES_DIR, *, scale: float = 1.0, start:
     names = list(scene.stages)
     placed = placed_frames(scene.frames, names, length, first, end)
 
-    count = max(1, min(jobs or min(16, os.cpu_count() or 4), end - first))
-    ordered = [n for n in names if first_lane[n].in_order]
-    lanes = [first_lane]
-    if ordered and count > 1:
-        # A replay plays in order: each lane its own, the stages that don't shared.
-        note(f"making {count} lanes")
-        shared = {n: scene.stages[n] for n in names if n not in ordered}
-
-        def lane(_i: int) -> dict:
-            built = scenes.build(spec, scale, reuse=shared, horizon=horizon)
-            return {n: built.stage(n) for n in names}
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, count - 1)) as pool:
-            lanes += list(pool.map(lane, range(count - 1)))
-    else:
-        lanes = [first_lane] * count
-    inner = [[lane[n]._inner for n in names] for lane in lanes]
+    inner = make_lanes(spec, scene, scale, horizon, jobs or min(16, os.cpu_count() or 4), end - first, note)
 
     out = movie_path(out_dir, spec.name, first, end, whole)
     out_dir.mkdir(parents=True, exist_ok=True)

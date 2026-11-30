@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QCheckBox, QHBoxLayout, QLabel, QMainWindow, QPushButton, QSlider, QVBoxLayout, QWidget)
 
 import trivideo  # noqa: E402
-from trivideo import scenes, voice  # noqa: E402
+from trivideo import movie, scenes, voice  # noqa: E402
 from trivideo.progress import Rate  # noqa: E402
 from trivideo.sound import prepare_sound  # noqa: E402
 
@@ -142,8 +142,10 @@ def build(path: Path, scale: float, with_voice: bool, with_song: bool, with_game
             exploding = f' (exploding the run: {100 * played // of}%)' if 0 < played < of else ''
             say(f'rendering {done} of {total} frames{rate.said(done, total)}{exploding}')
 
+        # Side by side as render.py draws them: a lane a worker, a scene showing a replay built again for each.
+        lanes = movie.make_lanes(spec, scene, scale, horizon, min(16, os.cpu_count() or 4), count, say)
         rendering(0, count)
-        frames = scenes.render(scene, first, count, progress=rendering, cancelled=cancelled)
+        frames = movie.render_frames(scene, lanes, first, first + count, progress=rendering, cancelled=cancelled)
         if len(frames) < count:
             return None
         note('picture')('')

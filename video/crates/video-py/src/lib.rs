@@ -448,6 +448,84 @@ fn render_frames<'py>(
 /// width, camera height, stage frame, screen x, screen y, z).
 type PyPlaced = (usize, f64, f64, f64, u32, u32, u64, i32, i32, i32);
 
+/// The frames of a movie as `video_render::movie` takes them.
+fn placed_frames(frames: Vec<Vec<PyPlaced>>) -> Vec<Vec<video_render::movie::Placed>> {
+    frames
+        .into_iter()
+        .map(|views| {
+            views
+                .into_iter()
+                .map(|(stage, x, y, zoom, cw, ch, t, sx, sy, z)| video_render::movie::Placed {
+                    stage,
+                    camera: video_render::camera::Camera { x, y, zoom, width: cw, height: ch },
+                    t,
+                    x: sx,
+                    y: sy,
+                    z,
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Each lane's stages.
+fn lane_stages(lanes: &[Vec<Py<PyStage>>]) -> Vec<Vec<Arc<Stage>>> {
+    lanes.iter().map(|lane| lane.iter().map(|s| Arc::clone(&s.get().stage)).collect()).collect()
+}
+
+/// `frames` rendered by `lanes` as `render_movie` renders them (`video_render::movie`: a worker a lane, chunks taken
+/// in order), each frame's RGB bytes handed back in order: a scene showing a replay played in order drawn side by
+/// side (`view.py`). At most `memory` bytes of frames in flight; `progress(done, total)` after every chunk (an error
+/// from it stops the render and is raised: a build cancelled, Ctrl-C).
+#[pyfunction]
+#[pyo3(signature = (width, height, frames, lanes, memory=2 << 30, progress=None))]
+fn render_lanes(
+    py: Python<'_>,
+    width: u32,
+    height: u32,
+    frames: Vec<Vec<PyPlaced>>,
+    lanes: Vec<Vec<Py<PyStage>>>,
+    memory: u64,
+    progress: Option<Py<PyAny>>,
+) -> PyResult<Vec<Py<PyBytes>>> {
+    use video_render::movie::{self, CHUNK};
+    let lanes = lane_stages(&lanes);
+    let frames = placed_frames(frames);
+    let chunk_bytes = CHUNK as u64 * u64::from(width) * u64::from(height) * 3;
+    let ahead = (memory / chunk_bytes.max(1)).max(lanes.len() as u64) as usize;
+    let (total, frame_bytes) = (frames.len(), (width as usize * height as usize * 3).max(1));
+    let stopped: Mutex<Option<PyErr>> = Mutex::new(None);
+    let mut out: Vec<Py<PyBytes>> = Vec::with_capacity(total);
+    let made = py.detach(|| {
+        let mut sink = |chunk: &[u8]| -> anyhow::Result<()> {
+            Python::attach(|py| -> PyResult<()> {
+                out.extend(chunk.chunks(frame_bytes).map(|f| PyBytes::new(py, f).unbind()));
+                py.check_signals()?;
+                if let Some(p) = &progress {
+                    p.call1(py, (out.len(), total))?;
+                }
+                Ok(())
+            })
+            .map_err(|e| {
+                *stopped.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e);
+                anyhow::anyhow!("stopped")
+            })
+        };
+        let mut idle = || {
+            Python::attach(|py| py.check_signals()).map_err(|e| {
+                *stopped.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e);
+                anyhow::anyhow!("stopped")
+            })
+        };
+        movie::render(width, height, &frames, &lanes, ahead, &mut sink, &mut idle)
+    });
+    if let Some(e) = stopped.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) {
+        return Err(e);
+    }
+    made.map_err(anyhow_err)?;
+    Ok(out)
+}
+
 /// The frames written to the movie at `path` as they are rendered (`video_render::movie`): `frames` each the cameras
 /// on the screen, naming their stage by its index in a lane; `lanes` the sets of stages the worker threads draw with
 /// (one a thread when a stage plays in order); `sound` a file muxed as the movie's AAC track; `encoder` `auto` (NVENC
@@ -471,31 +549,15 @@ fn render_movie(
     memory: u64,
     progress: Option<Py<PyAny>>,
 ) -> PyResult<String> {
-    use video_render::movie::{self, CHUNK, Codec, Encoder, Encoding, Placed};
+    use video_render::movie::{self, CHUNK, Codec, Encoder, Encoding};
     let codec = match encoder {
         "auto" if py.detach(Encoder::nvenc_works) => Codec::Nvenc,
         "auto" | "x264" => Codec::X264,
         "nvenc" => Codec::Nvenc,
         other => return Err(err(format!("encoder {other:?} is not one of auto, nvenc, x264"))),
     };
-    let lanes: Vec<Vec<Arc<Stage>>> =
-        lanes.iter().map(|lane| lane.iter().map(|s| Arc::clone(&s.get().stage)).collect()).collect();
-    let frames: Vec<Vec<Placed>> = frames
-        .into_iter()
-        .map(|views| {
-            views
-                .into_iter()
-                .map(|(stage, x, y, zoom, cw, ch, t, sx, sy, z)| Placed {
-                    stage,
-                    camera: video_render::camera::Camera { x, y, zoom, width: cw, height: ch },
-                    t,
-                    x: sx,
-                    y: sy,
-                    z,
-                })
-                .collect()
-        })
-        .collect();
+    let lanes = lane_stages(&lanes);
+    let frames = placed_frames(frames);
     let chunk_bytes = CHUNK as u64 * u64::from(width) * u64::from(height) * 3;
     let ahead = (memory / chunk_bytes.max(1)).max(lanes.len() as u64) as usize;
     let (total, frame_bytes) = (frames.len(), width as usize * height as usize * 3);
@@ -1122,7 +1184,8 @@ mod _video {
     #[pymodule_export]
     use super::{
         PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, controller, follow_path, held_rooms, hud,
-        index_progress, game_started, highlights, monster, render, render_frames, render_movie, replay, replay_enemies,
+        index_progress, game_started, highlights, monster, render, render_frames, render_lanes, render_movie, replay,
+        replay_enemies,
         replay_frames, replay_sound, room_entries, room_names, room_path, song_capture, speed_badge, splits_panel,
         explode,
         explode_progress,

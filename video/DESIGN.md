@@ -447,10 +447,11 @@ plain prose. The owner, Nov 28: "editable by me [...] crack open notepad and go 
   316.2 s → 34.9 s.
 - **`video/view.py SCENE`** builds the whole scene into memory, then plays it at 60 fps. Everything starts at once:
   each shown canvas is made with its stage in a thread of its own (a replay item's plays to its first drawn frame
-  there), the voice and the music in another, and rendering begins at once, each batch of frames as soon as the
-  stages it shows are made (the dungeons' frames render while the run over the overworld loads). The introduction:
-  2187 frames, 13.6 GB, about 40 s on the busy machine, nearly all of it the run's frames, which play in order (a
-  new cue's speech inside that); it refuses a scene that would
+  there), the voice and the music in another; then its frames are drawn by lanes as `render.py` draws them
+  (`movie.make_lanes`, `_video.render_lanes`: a worker a lane, a scene showing a replay built again for each, the
+  frames handed back in order; the owner, Nov 30: "Estimated time for view.py is 9 minutes, render.py took 1:20":
+  one set of stages draws a replay's frames one after another, 17 a second at a quarter of the size against 120 with
+  16 lanes, the same bytes). It refuses a scene that would
   leave less than 32 GB free (`--scale 0.5`). It pauses at the end; space, Restart (Home, R), -10 s / +10 s (Left,
   Right), a frame either way (comma, period), Loop (L), a slider. Saving the scene file builds it again: a script edit
   alone keeps the frames and only redoes the voice; a broken edit keeps the last good build playing and says why.
