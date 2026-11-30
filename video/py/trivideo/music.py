@@ -1,6 +1,6 @@
-"""A scene's music (video/DESIGN.md "Scenes"): one of the game's songs, captured once by the game's own sound driver
-alone (`zcore::tracks::capture`, through `trivideo._video.song_capture`) and kept under assets_dir()/music/ as a
-WAV with its loop point; a scene plays it looping, or once through."""
+"""A scene's background song (video/DESIGN.md "Scenes"): one of the game's songs, captured once by the game's own
+sound driver alone (`zcore::tracks::capture`, through `trivideo._video.song_capture`) and kept under
+assets_dir()/music/ as a WAV with its loop point; a scene plays it looping, or once through."""
 
 from __future__ import annotations
 
@@ -52,12 +52,12 @@ def capture(song: str) -> tuple[np.ndarray, int | None]:
     return samples, loop
 
 
-def render(music, samples: int) -> np.ndarray:
-    """`samples` samples (48 kHz, mono, float, full scale 1) of `music` (`scenes.Music`) at its volume: going round
-    its loop for as long as asked, or once through and then silence."""
-    song, loop = capture(music.song)
+def render(background, samples: int) -> np.ndarray:
+    """`samples` samples (48 kHz, mono, float, full scale 1) of `background` (`scenes.BackgroundSong`) at its volume:
+    going round its loop for as long as asked, or once through and then silence."""
+    song, loop = capture(background.song)
     out = np.zeros(samples, dtype=np.float32)
-    if not music.loop or loop is None:
+    if not background.loop or loop is None:
         n = min(samples, len(song))
         out[:n] = song[:n]
     else:
@@ -69,4 +69,4 @@ def render(music, samples: int) -> np.ndarray:
             n = min(len(body), samples - at)
             out[at:at + n] = body[:n]
             at += n
-    return out * music.volume
+    return out * background.volume

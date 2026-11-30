@@ -192,13 +192,10 @@ fn fill_walls(prg: &[u8], map: &mut [u8; 704]) {
 /// `Door_LayOut`: a face on each side whose door type is not a wall (1-3), open or closed by `opened`
 /// (direction bits 1 E, 2 W, 4 S, 8 N).
 fn lay_out_doors(prg: &[u8], block: &LevelBlock, room: u8, opened: u8, map: &mut [u8; 704]) {
-    // Top-left tile of each door, by direction index (0 E, 1 W, 2 S, 3 N): `Door_PlayAreaAddrsLo/Hi`.
-    const PLACE: [(usize, usize); 4] = [(28, 9), (1, 9), (14, 18), (14, 1)];
     let r = usize::from(room);
     for dir in 0..4 {
         let kind = door_type(block.a[r], block.b[r], dir);
         let open = opened & (1 << dir) != 0;
-        // Faces: 1 open doorway, 2 locked door, 3 shutter, 4 bombable wall (plain-wall tiles), 5 bombed hole.
         let face = match (kind, open) {
             (1..=3, _) => continue,
             (0, _) | (5..=7, true) => 1,
@@ -208,15 +205,27 @@ fn lay_out_doors(prg: &[u8], block: &LevelBlock, room: u8, opened: u8, map: &mut
             (4, true) => 5,
             _ => unreachable!("door type {kind}"),
         };
-        let tiles = &prg[rom::DOOR_FACE_TILES[dir] + 12 * (face - 1)..][..12];
-        let (col, row) = PLACE[dir];
-        for (k, &tile) in tiles.iter().enumerate() {
-            let (half, j) = (k / 6, k % 6);
-            // Each half is stored by column: E and W 3 columns of 2 rows, S and N 2 columns of 3 rows.
-            let (c, rr) = if dir < 2 { (j / 2, half * 2 + j % 2) } else { (half * 2 + j / 3, j % 3) };
-            map[(col + c) * COLUMN + row + rr] = tile;
+        for ((col, row), tile) in door_face(prg, dir, face) {
+            map[col * COLUMN + row] = tile;
         }
     }
+}
+
+/// The tiles of a dungeon door's face on side `dir` (direction index 0 E, 1 W, 2 S, 3 N): `face` 1 open doorway, 2
+/// locked door, 3 shutter, 4 bombable wall (plain-wall tiles), 5 bombed hole (`Door_PlayAreaAddrsLo/Hi`,
+/// `DoorFaceTiles`): each tile's (column, row) in the play area's tile map and the tile.
+pub fn door_face(prg: &[u8], dir: usize, face: usize) -> [((usize, usize), u8); 12] {
+    // Top-left tile of each door, by direction index: `Door_PlayAreaAddrsLo/Hi`.
+    const PLACE: [(usize, usize); 4] = [(28, 9), (1, 9), (14, 18), (14, 1)];
+    assert!(dir < 4 && (1..=5).contains(&face), "door side {dir}, face {face}");
+    let tiles = &prg[rom::DOOR_FACE_TILES[dir] + 12 * (face - 1)..][..12];
+    let (col, row) = PLACE[dir];
+    std::array::from_fn(|k| {
+        let (half, j) = (k / 6, k % 6);
+        // Each half is stored by column: E and W 3 columns of 2 rows, S and N 2 columns of 3 rows.
+        let (c, rr) = if dir < 2 { (j / 2, half * 2 + j % 2) } else { (half * 2 + j / 3, j % 3) };
+        ((col + c, row + rr), tiles[k])
+    })
 }
 
 /// `Door_FindTypeByDirBit`: the door type (0 open, 1 wall, 2-3 false wall, 4 bombable, 5-6 key, 7 shutter) of a

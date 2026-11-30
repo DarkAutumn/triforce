@@ -31,11 +31,14 @@ __all__ = [
     "explode",
     "explode_progress",
     "follow_path",
+    "game_started",
     "index_progress",
+    "highlights",
     "monster",
     "render",
     "replay",
     "replay_enemies",
+    "replay_sound",
     "room_names",
     "splits_panel",
 ]
@@ -98,12 +101,19 @@ class Replay:
 
 
 def replay(path: str | Path, mode: str = "as-played", skip_menus: bool = False, skip_scrolls: bool = False,
-           start: int = 0) -> Replay:
+           start: int = 0, highlights: bool = False) -> Replay:
     """The replay at `path` drawn `mode` (one of REPLAY_MODES: `as-played`, the whole 256 x 240 screen; `overlay`,
     the play area at its room in the world, WORLD_SIZE), from replay frame `start`, leaving out the menuing
-    (`skip_menus`; an overlay always does) and the room scrolls (`skip_scrolls`). Another way of drawing a replay
-    already open: `Replay.reopen`, which seeks at once to where the open one has played."""
-    return Replay(_video.replay(Path(path), mode, skip_menus, skip_scrolls, start))
+    (`skip_menus`; an overlay always does) and the room scrolls (`skip_scrolls`); `highlights` (as played only):
+    finding as it draws what the run was after, which `highlights` lights. Another way of drawing a replay already
+    open: `Replay.reopen`, which seeks at once to where the open one has played (and finds highlights if it did)."""
+    return Replay(_video.replay(Path(path), mode, skip_menus, skip_scrolls, start, highlights))
+
+
+def highlights(replay: Replay, detail: int = 6) -> "Canvas":
+    """What `replay` (opened with `highlights=True`) was after, lit in rainbow-gold over it: a canvas the screen's
+    size (256 x 240) drawn `detail` times finer, its frame t over the replay's frame t."""
+    return Canvas(_video.highlights(replay._inner, detail))
 
 
 def explode(path: str | Path, scrolls: bool = True, caves: bool = True, curtains: bool = True,
@@ -123,32 +133,45 @@ def explode(path: str | Path, scrolls: bool = True, caves: bool = True, curtains
     return Canvas(inner), rooms
 
 
+def game_started(path: str | Path) -> int:
+    """The replay frame the game of the replay at `path` starts on: the first past the title and the file menu, just
+    after Start is pressed on the file to play (a replay from a state already playing: 0). Read once and kept."""
+    return _video.game_started(Path(path))
+
+
 def explode_progress() -> tuple[int, int]:
     """How far the replay being exploded has got: (replay frame, frames)."""
     return _video.explode_progress()
 
 
-def controller(path: str | Path, width: int, start: int = 0, detail: int = 1) -> "Canvas":
-    """The controller of the replay at `path`: a canvas of an NES pad `width` pixels wide (CONTROLLER_ASPECT of it
-    high), drawn `detail` times finer than that (sharp beside a game scaled up), its frame t lighting the buttons
-    held on replay frame `start + t`."""
-    return Canvas(_video.controller(Path(path), width, start, detail))
+def controller(replay: Replay, width: int, detail: int = 1) -> "Canvas":
+    """The controller of `replay`: a canvas of an NES pad `width` pixels wide (CONTROLLER_ASPECT of it high), drawn
+    `detail` times finer than that (sharp beside a game scaled up), its frame t lighting the buttons held on the
+    replay frame `replay`'s frame t shows (frames it leaves out are left out here too)."""
+    return Canvas(_video.controller(replay._inner, width, detail))
 
 
-def splits_panel(path: str | Path, splits: list[tuple], width: int, height: int, start: int = 0, detail: int = 1,
-                 font: str = "game", bold: str | None = None, title: str = "", subtitle: str = "") -> "Canvas":
-    """A speedrun's splits beside the replay at `path`: a canvas of a panel `width` x `height` pixels drawn `detail`
-    times finer, its frame t the panel at replay frame `start + t`. `splits`: (name, level or None for Zelda, the
-    world record's time there in seconds, a boss's name or None); fonts a file's path or `game` (the game's own
-    tiles)."""
-    return Canvas(_video.splits_panel(Path(path), splits, width, height, start, detail, font, bold, title, subtitle))
+def replay_sound(replay: Replay, music: bool = True, effects: bool = True, heart_beep: bool = True) -> bytes:
+    """The game's sound on `replay`'s frames (frames it leaves out leave their sound out): 16-bit little-endian mono
+    samples at 48 kHz, 800 a frame; the songs (`music`), the sound effects (`effects`) and among them the low-hearts
+    beep (`heart_beep`) each on or off. Made once (one pass over the replay) and kept under assets_dir()/sound/."""
+    return _video.replay_sound(replay._inner, music, effects, heart_beep)
 
 
-def room_names(path: str | Path, names: dict[tuple[int, int], str], width: int, height: int, start: int = 0,
-               detail: int = 1, font: str = "game") -> "Canvas":
-    """The names (by level and room) of the rooms the replay at `path` comes into, each on a plate `width` x `height`
-    pixels drawn `detail` times finer that fades in, holds and fades out; frame t is replay frame `start + t`."""
-    return Canvas(_video.room_names(Path(path), names, width, height, start, detail, font))
+def splits_panel(replay: Replay, splits: list[tuple], width: int, height: int, detail: int = 1, font: str = "game",
+                 bold: str | None = None, title: str = "", subtitle: str = "") -> "Canvas":
+    """A speedrun's splits beside `replay`: a canvas of a panel `width` x `height` pixels drawn `detail` times finer,
+    its frame t the panel at the replay frame `replay`'s frame t shows (the run's time: frames left out are counted).
+    `splits`: (name, level or None for Zelda, the world record's time there in seconds, a boss's name or None); fonts
+    a file's path or `game` (the game's own tiles)."""
+    return Canvas(_video.splits_panel(replay._inner, splits, width, height, detail, font, bold, title, subtitle))
+
+
+def room_names(replay: Replay, names: dict[tuple[int, int], str], width: int, height: int, detail: int = 1,
+               font: str = "game") -> "Canvas":
+    """The names (by level and room) of the rooms `replay` comes into, each on a plate `width` x `height` pixels drawn
+    `detail` times finer that fades in, holds and fades out; frame t is the replay frame `replay`'s frame t shows."""
+    return Canvas(_video.room_names(replay._inner, names, width, height, detail, font))
 
 
 def monster(name: str, level: int | None = None, room: int | None = None) -> "Canvas":
@@ -163,7 +186,8 @@ class Stage:
     picture pixel (any positive number): each output pixel the area-weighted average of the pixels it covers (linear
     light; exact nearest-neighbour at a whole-number zoom on whole pixels), transparent outside. `period`: the frames
     after which everything in it has looped (1 when nothing moves); `live`: something in it changes without a period
-    (a replay, items shown for a time)."""
+    (a replay, items shown for a time); `in_order`: its frames must be asked for one after another (a replay is on
+    it)."""
 
     def __init__(self, inner):
         self._inner = inner
@@ -187,6 +211,10 @@ class Stage:
     @property
     def live(self) -> bool:
         return self._inner.live
+
+    @property
+    def in_order(self) -> bool:
+        return self._inner.in_order
 
     @property
     def rooms(self) -> list[tuple[int, int, int, int]]:

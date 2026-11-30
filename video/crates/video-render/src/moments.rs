@@ -20,6 +20,9 @@ const CUR_LEVEL: usize = 0x10;
 /// A run's moments, as replay frames.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Moments {
+    /// The first frame past the title and the file menu: the one after Start is pressed on the file to play (a
+    /// replay from a state already playing: its first).
+    pub started: Option<u32>,
     /// The first frame of play: Link controllable (game mode 5).
     pub controllable: Option<u32>,
     /// Each Triforce piece touched (the first frame of game mode `$12`): its level and frame.
@@ -48,6 +51,9 @@ impl Moments {
             let ram = player.nes().ram();
             let frame = tracker.after(ram);
             let left = frame.left;
+            if moments.started.is_none() && !matches!(left, Screen::Title | Screen::FileMenu(_)) {
+                moments.started = Some(f);
+            }
             if moments.controllable.is_none() && matches!(left, Screen::Play(_)) {
                 moments.controllable = Some(f);
             }
@@ -79,12 +85,13 @@ impl Moments {
     }
 
     fn to_json(&self) -> serde_json::Value {
-        json!({"controllable": self.controllable, "triforces": self.triforces, "zelda": self.zelda,
-               "rooms": self.rooms})
+        json!({"started": self.started, "controllable": self.controllable, "triforces": self.triforces,
+               "zelda": self.zelda, "rooms": self.rooms})
     }
 
     fn of_json(v: &serde_json::Value) -> Option<Moments> {
         Some(Moments {
+            started: serde_json::from_value(v["started"].clone()).ok()?,
             controllable: serde_json::from_value(v["controllable"].clone()).ok()?,
             triforces: serde_json::from_value(v["triforces"].clone()).ok()?,
             zelda: serde_json::from_value(v["zelda"].clone()).ok()?,
@@ -131,6 +138,11 @@ mod tests {
         let levels: Vec<u8> = m.triforces.iter().map(|(l, _)| *l).collect();
         assert_eq!(levels, [3, 4, 1, 2, 5, 7, 6, 8]);
         let start = m.controllable.unwrap();
+        // The game started (past the title and the file menu) just after Start was pressed, before Link could move.
+        let started = m.started.unwrap() as usize;
+        assert!(started < start as usize);
+        let inputs = replay::Replay::parse(bytes.clone()).unwrap().inputs().to_vec();
+        assert!(inputs[started.saturating_sub(3)..=started].iter().any(|b| b & 0x08 != 0), "Start pressed");
         assert!(m.triforces.iter().all(|(_, f)| *f > start));
         assert!(m.zelda.unwrap() > m.triforces.last().unwrap().1);
         assert!(m.rooms.len() > 200);

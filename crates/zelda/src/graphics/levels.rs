@@ -57,6 +57,21 @@ pub fn level_info(prg: &[u8], level: u8) -> &[u8] {
     &prg[rom::LEVEL_INFO_OW + usize::from(level) * rom::LEVEL_INFO_LEN..][..rom::LEVEL_INFO_LEN]
 }
 
+/// The X of the ladder in cellar `cellar` of `level` that leads to room `to` (asm:Mode9Cellar_LinkStartXs: $30 the
+/// left, $C0 the right): Link leaves a cellar walking up past Y $40, to the room in `LevelBlockAttrsA` when his X is
+/// below $80, else `LevelBlockAttrsB` (asm:Warp_CheckSubroomExit). An item cellar's halves lead to the same room: its
+/// one ladder, the left. None when neither does (or `to` is unknown and the halves differ).
+pub fn cellar_ladder_x(prg: &[u8], level: u8, cellar: u8, to: Option<u8>) -> Option<u8> {
+    let block = level_block(prg, grid_of(level));
+    let (left, right) = (block.a[usize::from(cellar & 0x7F)], block.b[usize::from(cellar & 0x7F)]);
+    match to {
+        Some(room) if room == left => Some(0x30),
+        Some(room) if room == right => Some(0xC0),
+        None if left == right => Some(0x30),
+        _ => None,
+    }
+}
+
 /// Whether a room is dark until lit (`Room_IsDark_Bank5`: `LevelBlockAttrsE` bit 7; never on the overworld).
 pub fn is_dark(prg: &[u8], level: u8, room: u8) -> bool {
     level != 0 && level_block(prg, grid_of(level)).e[usize::from(room)] & 0x80 != 0

@@ -37,6 +37,9 @@ use std::sync::Arc;
 use crate::sound::{Event, Frame, SAMPLE, Synth, Voices};
 use crate::{Rom, ZCore};
 
+/// This file's source: what a cache of sound made by it is keyed by (`video_render::sound`).
+pub const SOURCE: &str = include_str!("tracks.rs");
+
 /// `asm:Audio_Drive` in bank 0.
 const AUDIO_DRIVE: u16 = 0x9825;
 /// `asm:Song_Silence` in bank 0.

@@ -257,6 +257,49 @@ pub struct ObjView {
     pub gleeok: Option<GleeokView>,
 }
 
+/// `GleeokNeckXs0-3` and `GleeokNeckYs0-3`.
+const GLEEOK_NECK_XS: [usize; 4] = [0x438, 0x452, 0x46C, 0x395];
+const GLEEOK_NECK_YS: [usize; 4] = [0x445, 0x45F, 0x479, 0x3BD];
+
+/// Object slot `slot`'s view as RAM holds it after the frame's update (the bytes each field names).
+pub fn obj_view(ram: &[u8; 0x800], slot: usize) -> ObjView {
+    let kind = ram[0x34F + slot];
+    let six = |a: usize| -> [u8; 6] { std::array::from_fn(|i| ram[a + i]) };
+    let gleeok = (slot == 1 && (0x42..=0x45).contains(&kind)).then(|| GleeokView {
+        body_frame: ram[0x4E7],
+        dead_necks: ram[0x511],
+        head_invincibility: ram[0x4F0 + 5],
+        neck_xs: GLEEOK_NECK_XS.map(six),
+        neck_ys: GLEEOK_NECK_YS.map(six),
+    });
+    ObjView {
+        slot: slot as u8,
+        kind,
+        x: ram[0x70 + slot],
+        y: ram[0x84 + slot],
+        dir: ram[0x98 + slot],
+        state: ram[0xAC + slot],
+        timer: ram[0x28 + slot],
+        anim_counter: ram[0x3D0 + slot],
+        anim_frame: ram[0x3E4 + slot],
+        attr: ram[0x4BF + slot],
+        invincibility: ram[0x4F0 + slot],
+        angle_frac: ram[0x380 + slot],
+        rem_distance: ram[0x394 + slot],
+        step: ram[0x412 + slot],
+        substate: ram[0x42C + slot],
+        dist_traveled: ram[0x437 + slot],
+        sub_image: ram[0x46B + slot],
+        manhandla_frame: ram[0x478 + slot],
+        frame_counter: ram[0x15],
+        inv_clock: ram[0x66C],
+        lanmola_speed: ram[0x4E6],
+        ganon_scene_phase: ram[0x445],
+        link_timer: ram[0x28],
+        gleeok,
+    }
+}
+
 /// `ObjAttr` the game gives an object type (`Obj_TypeAttributes`; types $5F and up set theirs at init: $81).
 pub fn type_attr(prg: &[u8], kind: u8) -> u8 {
     if usize::from(kind) < off::OBJ_TYPE_ATTRS_LEN { prg[off::OBJ_TYPE_ATTRS + usize::from(kind)] } else { 0x81 }
