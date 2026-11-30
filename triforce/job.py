@@ -232,11 +232,13 @@ class Stopped(Exception):
 
 class Wrapper:
     """One job: joins the line (``join``), waits for a place (``wait``), runs its steps as children and records
-    how it ended (``finish``)."""
+    how it ended (``finish``).  Its every write waits out a database another connection keeps locked past the busy
+    timeout (``transaction``) for up to ``patience`` seconds (``jobqueue.LOCKED_SECONDS``)."""
 
-    def __init__(self, directory: Optional[Path] = None):
+    def __init__(self, directory: Optional[Path] = None, patience: Optional[float] = None):
         self.directory = q.queue_dir() if directory is None else Path(directory)
         self.con = q.connect(self.directory)
+        self.patience = q.LOCKED_SECONDS if patience is None else patience
         self.id: Optional[int] = None
         self.row: dict = {}
         self.job_fd: Optional[int] = None
@@ -278,6 +280,11 @@ class Wrapper:
     def name(self) -> str:
         return q.label(self.row)
 
+    def transaction(self):
+        """``jobqueue.transaction`` with the wrapper's patience: a locked database is tried again, said in the job's
+        log once a minute (``jobqueue.begin``), so a stalled disk ends neither the wrapper nor its job."""
+        return q.transaction(self.con, self.patience, say)
+
     def join(self, fields: dict) -> int:
         """Records the job as ``queued`` and holds its job lock (its liveness) from the same transaction on."""
         now = time.time()
@@ -287,7 +294,7 @@ class Wrapper:
         columns = [key for key in row if key in q._COLUMNS]     # pylint: disable=protected-access
         values = [json.dumps(row[key]) if key in q._JSON and row[key] is not None else row[key]  # pylint: disable=protected-access
                   for key in columns]
-        with q.transaction(self.con):
+        with self.transaction():
             # One worktree, one agent name; ``setup`` runs in the main checkout for another tree, under any name.
             others = [r['agent'] for r in self.con.execute(
                 "SELECT DISTINCT agent FROM jobs WHERE checkout = ? AND agent != ? AND verb != 'setup'",
@@ -311,7 +318,7 @@ class Wrapper:
         update = ignored = None
         while True:
             self.check_stop()
-            with q.transaction(self.con):
+            with self.transaction():
                 now = time.time()
                 current = q.turn(self.con, self.directory, self.id, now)
                 if current.place is not None:
@@ -330,9 +337,20 @@ class Wrapper:
             time.sleep(q.POLL_SECONDS)
 
     def set_steps(self, steps: list[dict]):
-        self.row['steps'] = steps
-        with q.transaction(self.con):
-            q.update(self.con, self.id, steps=steps)
+        self.record(steps=steps)
+
+    def record(self, **fields):
+        """Sets ``fields`` on the job's row while its commands run (its steps, its command's pid).  A database still
+        locked past the wrapper's patience leaves them unrecorded, said in the job's log: the row's bookkeeping never
+        ends the job."""
+        self.row.update(fields)
+        try:
+            with self.transaction():
+                q.update(self.con, self.id, **fields)
+        except sqlite3.OperationalError as error:
+            if not q.locked(error):
+                raise
+            say(f"{self.name}: its {', '.join(fields)} not recorded ({error}); the job goes on")
 
     def run_commands(self, steps: list[Step], env: dict, ended=None) -> list[int]:
         """Runs ``steps``' commands at the same time (one step: just it), each in its own process group at the job's
@@ -367,9 +385,7 @@ class Wrapper:
                 if self.stopped is not None:        # a stop noted while the command was starting
                     self._signal(self.stopped, None)
             if running:
-                self.row['child'] = running[0][1].pid
-                with q.transaction(self.con):
-                    q.update(self.con, self.id, child=running[0][1].pid)
+                self.record(child=running[0][1].pid)
             pending = dict(running)
             while pending:
                 for index, child in list(pending.items()):
@@ -473,7 +489,7 @@ class Wrapper:
             except (OSError, ValueError):
                 plan = None
             work = q.chain_seconds(work, actual, status, plan if isinstance(plan, dict) else None)
-        with q.transaction(self.con):
+        with self.transaction():
             q.update(self.con, self.id, status=status, finished_ts=now, exit_code=code, result=result)
             moved = self.con.execute("SELECT moved_ts FROM jobs WHERE id = ?", (self.id,)).fetchone()
             self.con.execute("INSERT INTO history (job, kind, work, estimate, actual, status, finished_ts, moved) "
@@ -1152,7 +1168,6 @@ def cmd_setup(args) -> int:
 def cmd_list(args) -> int:
     con = q.connect()
     try:
-        now = time.time()
         if args.calibration:
             history = q.read_history(con)
             rows = q.calibration(history)
@@ -1163,7 +1178,8 @@ def cmd_list(args) -> int:
             print('rates: ' + ', '.join(f"{unit} {rate:.3g} s (default {q.DEFAULT_RATES[unit]:.3g})"
                                         for unit, rate in rates.items()))
             return 0
-        with q.transaction(con):
+        with q.transaction(con, q.LOCKED_SECONDS, say):
+            now = time.time()       # once the lock is ours: a wait for a locked database leaves no stale time
             q.sweep(con, q.queue_dir(), now)
             since = 0.0 if args.all else now - 3600
             jobs = q.read_jobs(con, "status IN ('queued', 'running') OR finished_ts >= ?", (since,))
@@ -1214,7 +1230,7 @@ def cmd_history(args) -> int:
     con = q.connect()
     try:
         rows = q.past(con, None if args.since is None else time.time() - args.since, args.agent)
-        with q.transaction(con):
+        with q.transaction(con, q.LOCKED_SECONDS, say):
             config = q.load_config(q.queue_dir(), con)
     finally:
         con.close()
@@ -1267,7 +1283,7 @@ def cmd_speed(args) -> int:
     con = q.connect()
     try:
         if args.backfill:
-            with q.transaction(con):
+            with q.transaction(con, q.LOCKED_SECONDS, say):
                 filled = jobspeed.backfill(con, detached_dir())
             print(f"backfilled {filled} trainings")
             return 0
@@ -1349,8 +1365,8 @@ def cmd_queues(args) -> int:
             raise JobError(f"{q.config_path(directory)} is there already: edit it, or move it away first") from error
     con = q.connect(directory)
     try:
-        now = time.time()
-        with q.transaction(con):
+        with q.transaction(con, q.LOCKED_SECONDS, say):
+            now = time.time()
             q.sweep(con, directory, now)
             state = q.survey(con, directory, now)
     finally:

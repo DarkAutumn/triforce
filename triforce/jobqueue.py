@@ -8,7 +8,8 @@ progress in their log folders).
 
 State.  One SQLite database, ``queue_dir()/queue.db`` (``$TRIFORCE_QUEUE_DIR``, else ``$XDG_STATE_HOME/triforce``,
 else ``$HOME/.local/state/triforce``), in WAL mode; every decision is one ``BEGIN IMMEDIATE`` transaction, so two
-wrappers never decide at once.  ``jobs`` holds one row per job (who: ``agent``, ``task``, ``subtask``,
+wrappers never decide at once, and a wrapper waits out a database another connection keeps locked (``begin``: a
+stalled disk ends no wrapper and no job).  ``jobs`` holds one row per job (who: ``agent``, ``task``, ``subtask``,
 ``description``; what: ``verb``, ``kind``, ``command``, ``work``, ``estimate``; where it stands: ``status``,
 ``place``, the times, ``exit_code``, ``result``; its progress: ``log_dir``, ``plan``, ``steps``); ``history`` one
 row per finished job (its kind, work, estimate and the seconds it actually ran), which the rates are refitted from.
@@ -83,7 +84,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 QUEUE_DIR_ENV = 'TRIFORCE_QUEUE_DIR'
 DB_NAME = 'queue.db'
@@ -95,6 +96,16 @@ POLL_SECONDS = 1.0                   # how often a waiting wrapper checks its tu
 UPDATE_SECONDS = 300.0               # how often it says it still waits
 AGING = 0.5                          # the line's score: estimate - AGING * seconds waited (lowest starts first)
 OVERRUN = 2.0                        # a running job past this many times its estimate is flagged
+
+# A locked database (Nov 30: the weekly fstrim stalled the disk for 2m17s, a commit waiting on it held the write lock
+# past the busy timeout, and five waiting wrappers died of "database is locked"): one statement waits ``BUSY_SECONDS``
+# for another connection's write lock (SQLite's busy timeout); a wrapper's transaction then tries again (``begin``),
+# pausing from the first to the last of ``LOCKED_PAUSES`` (doubling), for up to ``LOCKED_SECONDS`` in all, and says
+# so in its log at once, then every ``LOCKED_NOTICE_SECONDS``.
+BUSY_SECONDS = 60.0
+LOCKED_SECONDS = 3600.0
+LOCKED_NOTICE_SECONDS = 60.0
+LOCKED_PAUSES = (0.25, 8.0)
 
 # Work and rates.  A job's ``work`` is how much it asked for in a few coarse units; its estimate (seconds) is the sum
 # of amount x rate, a rate (seconds per unit) refitted from the history (``rates``), else these defaults, measured on
@@ -165,16 +176,20 @@ def queue_dir() -> Path:
     return Path(state) / 'triforce'
 
 
-def connect(directory: Optional[Path] = None) -> sqlite3.Connection:
+def connect(directory: Optional[Path] = None, busy: Optional[float] = None) -> sqlite3.Connection:
     """The queue's database (created on first use; a column this code has and the file lacks is added in place, so
     checkouts of different commits share one queue and a wrapper of older code keeps running on it: it never reads
-    the new columns), autocommit: callers group their decisions in ``transaction``."""
+    the new columns), autocommit: callers group their decisions in ``transaction``.  ``busy``: the seconds a
+    statement waits for another connection's write lock (default ``BUSY_SECONDS``).  A commit is not synced to the
+    disk by itself (``synchronous=NORMAL``, WAL's own: a power cut may lose the last commits, never the file; the
+    checkpoints sync), so it doesn't wait on a stalled disk with the write lock held: on Nov 30 a commit waiting on
+    its sync under the weekly fstrim kept every other wrapper out for over a minute."""
     directory = queue_dir() if directory is None else Path(directory)
     (directory / LOCKS_DIR).mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(directory / DB_NAME, timeout=60, isolation_level=None)
+    con = sqlite3.connect(directory / DB_NAME, timeout=BUSY_SECONDS if busy is None else busy, isolation_level=None)
     con.row_factory = sqlite3.Row
     con.execute('PRAGMA journal_mode=WAL')
-    con.execute('PRAGMA busy_timeout=60000')
+    con.execute('PRAGMA synchronous=NORMAL')
     con.executescript(SCHEMA)
     for table, columns in (('jobs', _COLUMNS), ('history', _HISTORY_COLUMNS)):
         have = {row['name'] for row in con.execute(f'PRAGMA table_info({table})')}
@@ -187,10 +202,44 @@ def connect(directory: Optional[Path] = None) -> sqlite3.Connection:
     return con
 
 
+def locked(error: BaseException) -> bool:
+    """Whether ``error`` is SQLite's busy or locked: another connection held the write lock past the busy timeout."""
+    return (isinstance(error, sqlite3.OperationalError)
+            and (getattr(error, 'sqlite_errorcode', None) or 0) & 0xff in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED))
+
+
+def begin(con: sqlite3.Connection, patience: float = 0.0, say: Optional[Callable[[str], None]] = None):
+    """``BEGIN IMMEDIATE``, tried again while the database stays locked (``locked``), for up to ``patience`` seconds
+    in all (0: once, the busy timeout alone), pausing a little longer each time (``LOCKED_PAUSES``); past
+    ``patience`` the error is raised.  ``say`` (a wrapper's log) hears of it at the first failure, then once every
+    ``LOCKED_NOTICE_SECONDS``, and when the database is free again."""
+    began = time.monotonic()
+    noticed: Optional[float] = None
+    pause = LOCKED_PAUSES[0]
+    while True:
+        try:
+            con.execute('BEGIN IMMEDIATE')
+        except sqlite3.OperationalError as error:
+            waited = time.monotonic() - began
+            if not locked(error) or waited >= patience:
+                raise
+            if say is not None and (noticed is None or time.monotonic() - noticed >= LOCKED_NOTICE_SECONDS):
+                say(f"the queue's database is locked ({error}) for {duration(waited)} now; trying again, for up to "
+                    f"{duration(patience)} in all")
+                noticed = time.monotonic()
+            time.sleep(min(pause, patience - waited))
+            pause = min(2 * pause, LOCKED_PAUSES[1])
+            continue
+        if noticed is not None:
+            say(f"the queue's database is free again after {duration(time.monotonic() - began)}")
+        return
+
+
 @contextmanager
-def transaction(con: sqlite3.Connection):
-    """One decision: ``BEGIN IMMEDIATE`` (no other wrapper decides meanwhile) ... ``COMMIT`` (rolled back on error)."""
-    con.execute('BEGIN IMMEDIATE')
+def transaction(con: sqlite3.Connection, patience: float = 0.0, say: Optional[Callable[[str], None]] = None):
+    """One decision: ``BEGIN IMMEDIATE`` (no other wrapper decides meanwhile; ``begin``: a database locked past the
+    busy timeout is tried again for up to ``patience`` seconds) ... ``COMMIT`` (rolled back on error)."""
+    begin(con, patience, say)
     try:
         yield con
     except BaseException:

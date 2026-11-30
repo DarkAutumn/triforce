@@ -3,14 +3,16 @@ order and the places each lane gives, the queues' file (its parsing and every re
 load gate with a made-up load, the last good configuration kept when the file is refused, jobs of older code in one
 line with this code's, ``triforce job queues``), the rates refitted from the history and the calibration, the
 overrun flag, the texts ``triforce job list`` and the GUI show, the parameters ``triforce job run`` requires or
-refuses, which commands the queue measures, and the tool side's reports.  Real wrappers waiting their turn are in
-``test_job_queue.py``.  No test reads the machine's load average or queue."""
+refuses, which commands the queue measures, the tool side's reports, and a locked database waited out.  Real
+wrappers waiting their turn are in ``test_job_queue.py``.  No test reads the machine's load average or queue."""
 
 import json
 import os
 import signal
+import sqlite3
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -773,6 +775,87 @@ def test_the_database_gains_a_new_column(tmp_path):
         assert 'progress' in {r['name'] for r in con.execute('PRAGMA table_info(jobs)')}
     finally:
         con.close()
+
+
+def hold(folder: Path, seconds: float) -> threading.Thread:
+    """Another connection holding the queue's write lock (``BEGIN IMMEDIATE``) for ``seconds``, on a thread of its
+    own; returns once it holds it."""
+    held = threading.Event()
+
+    def holder():
+        con = q.connect(folder)
+        con.execute('BEGIN IMMEDIATE')
+        held.set()
+        time.sleep(seconds)
+        con.execute('COMMIT')
+        con.close()
+    thread = threading.Thread(target=holder, daemon=True)
+    thread.start()
+    assert held.wait(10)
+    return thread
+
+
+def test_a_transaction_waits_out_a_database_locked_past_the_busy_timeout_for_its_patience(tmp_path):
+    """Nov 30: a commit stalled by the weekly fstrim held queue.db's write lock past the busy timeout (60 s) and five
+    waiting wrappers died of "database is locked".  With a busy timeout of 0.05 s: no patience fails as before;
+    a patience waits out a lock held 20 times the busy timeout, said at the first failure and when it is free;
+    past the patience the error is raised."""
+    q.connect(tmp_path).close()
+    con = q.connect(tmp_path, busy=0.05)
+    try:
+        holder = hold(tmp_path, 1.0)
+        with pytest.raises(sqlite3.OperationalError, match='locked'):
+            with q.transaction(con):
+                pass
+        heard, began = [], time.monotonic()
+        with q.transaction(con, 30.0, heard.append):
+            con.execute("INSERT INTO settings (key, value, ts) VALUES ('mine', 'x', 0)")
+        assert time.monotonic() - began >= 0.5
+        holder.join()
+        assert con.execute("SELECT count(*) FROM settings WHERE key = 'mine'").fetchone()[0] == 1
+        assert len(heard) == 2 and "the queue's database is locked" in heard[0] and 'free again' in heard[1]
+        holder = hold(tmp_path, 2.0)
+        began = time.monotonic()
+        with pytest.raises(sqlite3.OperationalError, match='locked'):
+            with q.transaction(con, 0.5):
+                pass
+        assert 0.5 <= time.monotonic() - began < 1.9
+        holder.join()
+    finally:
+        con.close()
+
+
+def test_a_wrapper_waits_out_a_locked_database_and_its_bookkeeping_never_ends_the_job(tmp_path, monkeypatch,
+                                                                                      capsys):
+    """Every write of a wrapper waits a locked database out (``Wrapper.transaction``); a running job's steps or
+    command pid still locked out past the wrapper's patience are said and left unrecorded, never raised (the job's
+    commands would be killed with it)."""
+    monkeypatch.setenv(jobs.JOB_ID_ENV, '0')
+    monkeypatch.setattr(q, 'BUSY_SECONDS', 0.05)
+    handled = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGALRM)
+    previous = {signum: signal.getsignal(signum) for signum in handled}
+    try:
+        wrapper = job.Wrapper(tmp_path, patience=30.0)
+        holder = hold(tmp_path, 1.0)
+        job_id = wrapper.join({'agent': 'A', 'task': 'T', 'subtask': 's', 'verb': 'run', 'lane': q.JOBS_LANE,
+                               'nice': 15})
+        holder.join()
+        assert "the queue's database is locked" in capsys.readouterr().err
+        wrapper.patience = 0.3
+        holder = hold(tmp_path, 1.5)
+        wrapper.record(child=4242)
+        wrapper.set_steps([{'name': 'python', 'status': 'running'}])
+        holder.join()
+        assert capsys.readouterr().err.count('not recorded') == 2
+        wrapper.patience = 30.0
+        holder = hold(tmp_path, 0.5)
+        wrapper.finish('completed', 0)
+        holder.join()
+        (row,) = q.read_jobs(wrapper.con, 'id = ?', (job_id,))
+        assert (row['status'], row['exit_code'], row['child'], row['steps']) == ('completed', 0, None, None)
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
 
 
 def test_a_stop_is_noted_never_raised_from_the_handler(tmp_path, monkeypatch):
