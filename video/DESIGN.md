@@ -252,9 +252,12 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   the first frame of its Triforce piece touched (mode `$12`), Zelda's the first frame of mode `$13`, the timer from
   the first frame Link can be moved (`video_render::moments`, read once per replay and kept under
   `video/assets/moments/`, keyed by its code and the ROM's program); laid out by its width, a navy plate, the
-  columns `Time` (the run's, running on the current split), `+/- WR` (ahead blue, behind red: never red against
-  green, the owner is colourblind; the record holder's golds were tried and dropped, the owner: "not as interesting
-  as I thought") and `WR`, the current split lit, the running timer (held once the last split is taken); the plate,
+  columns `Time` (the run's, running on the current split), `+/- WR` (the segment's, the owner, Nov 29: "for the
+  segment, not the run to that point": our time from the split before against the record's from its split before;
+  the segment being run shows nothing until the record's time for it has passed, then counts from `+0.0`; faster
+  `-1.2` in gold, slower red: never red against green, the owner is colourblind; the record holder's golds were tried
+  and dropped, the owner: "not as interesting as I thought") and `WR`, the current split lit, the running timer (held
+  once the last split is taken); the plate,
   title and column heads drawn once, a frame only what changes, and a frame showing what the last showed is that
   picture again (the time moves a tenth every 6 frames); a boss icon scaled and placed by the box of all its
   frames, so it does not pulse; `room-names: true` or `{x, y, width, height, detail, font}`, each room with a
