@@ -350,8 +350,8 @@ impl Painter {
     }
 
     /// The sprites of the room's treasure: in a cave (game mode $0B or $0C, where slot $13 is the wares' cursor,
-    /// asm:Cave_DrawWares) the ware whose item id is `item`; else what slot $13 draws (asm:Item_DrawRoomItem, on a
-    /// carrier asm:Item_DrawRoomItemOnMonster).
+    /// asm:Cave_DrawWares) the ware whose item id is `item`; else what slot $13 draws
+    /// (asm:Item_MoveAndDrawRoomItem, on a carrier asm:Item_DrawRoomItemOnMonster).
     fn treasure(&self, before: &[u8; 0x800], table: &[Sprite], others: &[Sprite], item: Option<u8>) -> Vec<Sprite> {
         if matches!(before[GAME_MODE], 0x0B | 0x0C) {
             let ids = &before[CAVE_ITEM_IDS..CAVE_ITEM_IDS + 3];
