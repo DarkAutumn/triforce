@@ -710,6 +710,22 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
     reflects with the golden highlight"): in a room entered with a key carrier, the carrier is not highlighted for
     bomb drops; in a Gibdo room entered with no carried treasure, every Gibdo is. Today the video highlights all
     but the slot-1 one, the observation's answer: fix it with the observation, so the two stay one definition.
+- **Bomb-wall rooms that are also fights: the wall's bomb as a weapon, for 2.0.3.0** (the owner, Nov 30): "Rooms
+  where we need to bomb a wall to go through AND kill enemies we should try to train the bomb drop to kill more
+  enemies instead of clearing the room then dropping the bomb. Best example is 1x53 but there are others too. The
+  right way to fight that room is to push hard north, drop the bomb to open the wall (hopefully kill stalphos with
+  the bomb too) and fight stalphos while waiting for the bomb to go off." Today the network clears the room, then
+  walks to the wall and bombs it. The goal: lay the wall's bomb early, from the wall's spot, catching monsters in its
+  blast, and fight beside it while the fuse runs, so the bomb does double duty and the room takes less time.
+  - **First, the owner's take** (the owner: "I want to create a replay of this for you before we do that one, so
+    remind me"): **remind him to record 1x53 before this work starts**, and file it with `owner_takes.py add`. The
+    take shows the line and the timing; it is compared against, not trained on, unless he says so (the solved-rooms
+    rule).
+  - Find the other rooms: every route step that both leaves through a bomb wall (`requires_bombs`, a wall the
+    objective leaves by) and fights (`clear:`, a shutter, a treasure on the clear), on d3first.
+  - Then the design (open): the wall's bomb rewarded for the kills it makes, the wall offered as a target during the
+    fight, the order of the objective (FIGHT then MOVE today), demos from a scripted line like the owner's.
+    Measured on time a visit and hearts lost, at equal success.
 
 - **The blue Wizzrobe's movement as an input, for a later retrain** (the owner, Nov 27: "Leave it out [of the
   shooter key] but add to the backlog to investigate later. [...] the blue wizzrobes are less interesting in when
