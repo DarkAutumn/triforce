@@ -356,16 +356,34 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   Right), a frame either way (comma, period), Loop (L), a slider. Saving the scene file builds it again: a script edit
   alone keeps the frames and only redoes the voice; a broken edit keeps the last good build playing and says why.
   `--screenshot PATH --at SECONDS` saves one frame.
+- **`video/render.py [SCENE ...]`** (the owner, Nov 30: headless, "write to disk regularly and quickly", never the
+  whole scene in memory) writes each scene (every scene without a name) as `video/movies/<scene>.mp4`, a part
+  (`--start`, `--max-frames`) as `<scene>.<first>-<end>.mp4`, picture and sound as `view.py` plays them.
+  `trivideo.movie` builds the scene and its sound (`trivideo.sound`, shared with `view.py`), then
+  `_video.render_movie` (`video_render::movie`) renders it in chunks of 32 frames: one worker thread a **lane** (a set
+  of stages), chunks taken in increasing order so a lane asks its stages for frames forward only; a scene showing a
+  replay played on the emulator (`Stage::in_order`) is built again for each lane (`scenes.build(reuse=...)`: the
+  stages that don't play in order shared), each replay stepping undrawn through the frames other lanes draw: a
+  test proves three lanes draw what one does, byte for byte. At most `--memory-gb` of chunks are claimed and not
+  yet written; the writer hands them in order to ffmpeg, a child fed raw RGB (`movie::Encoder`): H.264 by NVENC on
+  the GPU where it works (`--encoder auto|nvenc|x264`, `--quality` NVENC's `-cq` / x264's `-crf`, 16), BT.709
+  limited range 4:2:0 tagged, a keyframe a second, the sound muxed as AAC 256 kbit/s from a WAV beside it, all in
+  one pass into a hidden `.<name>.part.mp4` moved to its name when finished (an interrupted or failed render leaves
+  nothing). A cue whose narration can't be made fails the scene (`--no-voice` renders without it); the movie's path
+  is printed on stdout, progress (`trivideo.progress.Rate`) and reports on stderr; `--jobs` lanes (the CPUs, 16 at
+  most).
 - Code: `trivideo.scenes` (`parse`, `camera_path`, `timeline`, `build`, `render`), `trivideo.voice` (`speak`,
-  `mix`), `trivideo.music`, `video_render::screen`, `_video.render_frames`, `_video.song`, `zcore::tracks::song`.
-  Tests: `video/tests` (the format, the paths and shots, the voice cache and mix: no ROM, no Kokoro),
-  `video-render`'s `screen::tests`, `zcore`'s `--test tracks` (the songs).
+  `mix`), `trivideo.music`, `trivideo.sound`, `trivideo.movie`, `video_render::screen`, `video_render::movie`,
+  `_video.render_frames`, `_video.render_movie`, `_video.song`, `zcore::tracks::song`.
+  Tests: `video/tests` (the format, the paths and shots, the voice cache and mix, the movie's frames and file
+  names: no ROM, no Kokoro), `video-render`'s `screen::tests` and `movie::tests` (chunks in order, lanes forward
+  only, memory bounded, an encoded movie with its sound), `--test replays`' `lanes_draw_a_replay_as_one_does`,
+  `zcore`'s `--test tracks` (the songs).
 
 Where it goes next (not built): runs laid over the map so every room always has one playing (`runs:` items
 scheduled from each replay's index); text placed by room or on the screen with `from` / `for`; named cues that
-times and `until`s can refer to; easing, zooms, a camera following Link, transitions; each scene exported as a movie
-(the same frames piped to ffmpeg with the mixed audio) plus a JSON of its shot and cue times, which Remotion
-assembles with titles and captions.
+times and `until`s can refer to; easing, zooms, a camera following Link, transitions; beside each movie a JSON of
+its shot and cue times, which Remotion assembles with titles and captions.
 
 ## The preview GUI (Python, built in part)
 
@@ -439,6 +457,8 @@ video/
   assets/         gitignored: renders and composed canvases by key (built: phase 2), later stems, transcripts
   scenes/         the video's scenes, one .scene file each (built Nov 28)
   view.py         plays a scene (built Nov 28)
+  render.py       writes scenes as movie files, headless (built Nov 30)
+  movies/         gitignored: render.py's movies (built Nov 30)
   tests/          the video Python library's tests (built Nov 28)
   crates/         video-only Rust crates: video-render (renders), video-py (the pyo3 module trivideo._video)
                   (built: phase 1)

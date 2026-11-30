@@ -35,14 +35,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'py'))
 os.environ['PYGAME_HIDE_SUPPORT_PROMPT'] = '1'
 
-import numpy as np  # noqa: E402
 from PySide6.QtCore import QFileSystemWatcher, QRectF, QSignalBlocker, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QImage, QKeySequence, QPainter, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QCheckBox, QHBoxLayout, QLabel, QMainWindow, QPushButton, QSlider, QVBoxLayout, QWidget)
 
 import trivideo  # noqa: E402
-from trivideo import music, scenes, voice  # noqa: E402
+from trivideo import scenes, voice  # noqa: E402
+from trivideo.progress import Rate  # noqa: E402
+from trivideo.sound import prepare_sound  # noqa: E402
 
 FPS = scenes.FPS
 JUMP = 10 * FPS                 # Left / Right
@@ -82,72 +83,6 @@ def mem_available() -> int:
 def clock(frame: int) -> str:
     seconds = frame / FPS
     return f'{int(seconds // 60)}:{seconds % 60:05.2f}'
-
-
-@dataclass
-class Sound:
-    """A scene's sound made ready (each cue's snippet, the background song captured, each replay's own sound), before
-    it is mixed for a length."""
-    cues: list
-    paths: list
-    song: scenes.BackgroundSong | None
-    games: list = field(default_factory=list)  # each replay's own sound from the scene's frame 0 (float samples)
-    warnings: list[str] = field(default_factory=list)
-    voice_note: str = ''
-    cue_report: list[str] = field(default_factory=list)
-
-    def mix(self, picture_frames: int) -> tuple[bytes | None, int, list[str]]:
-        """(PCM or None, the scene's length in frames, the mix's warnings)."""
-        if not self.cues and self.song is None and not self.games:
-            return None, picture_frames, []
-        song, games = self.song, self.games
-
-        def under(n: int):
-            out = music.render(song, n) if song is not None else np.zeros(n, dtype=np.float32)
-            for game in games:
-                out[:min(n, len(game))] += game[:n]
-            return out
-
-        return voice.mix(self.cues, self.paths, picture_frames, under)
-
-
-def prepare_sound(spec: scenes.Spec, with_voice: bool, with_song: bool, with_game: bool, progress) -> Sound:
-    """The scene's narration (each cue's recording or the stand-in voice), its background song and its replays' own
-    sound, made or read from disk."""
-    made = Sound([], [], spec.background_song if with_song else None)
-    cues = spec.cues if with_voice else []
-    if cues:
-        directory = voice.voice_dir(spec.name)
-        before = {p.name for p in directory.iterdir()} if directory.is_dir() else set()
-        progress(f'speaking {len(cues)} cues')
-        try:
-            made.paths, made.warnings = voice.speak(spec.name, cues,
-                                                    progress=lambda done, of: progress(f'speaking {done} of {of}'))
-            made.cues = cues
-            for cue, p in zip(cues, made.paths):
-                used = bool(cue.file) and (voice.VIDEO_DIR / cue.file).is_file()
-                status = 'file' if used else 'cached' if p.name in before else 'spoken'
-                made.cue_report.append(f'cue {cue.stamp} (line {cue.line}): {voice.duration_of(p):.2f} s, {status}')
-        except voice.VoiceError as error:
-            made.voice_note = f'no voice: {str(error).splitlines()[0]}'
-            made.warnings.append(str(error))
-    if made.song is not None:
-        song = made.song.song
-        progress(f'capturing the {song} song' if not music.capture_path(song).is_file() else '')
-        music.capture(song)
-        made.cue_report.append(f'background song: {song}, volume {made.song.volume}, '
-                               f'{"looping" if made.song.loop else "once"}')
-    for items in spec.canvases.values() if with_game else []:
-        for item in (i for i in items if i.sound is not None):
-            progress(f'the sound of {Path(item.replay).stem}')
-            made.games.append(scenes.game_sound(spec.path, item))
-            s = item.sound
-            parts = [name for name, on in (('music', s.music), ('effects', s.effects),
-                                           ('low-health beep', s.low_health_beep)) if on]
-            made.cue_report.append(f'game sound of {Path(item.replay).stem}: {", ".join(parts) or "nothing"}, '
-                                   f'volume {s.volume}')
-    progress('')
-    return made
 
 
 def build(path: Path, scale: float, with_voice: bool, with_song: bool, with_game: bool, previous: Built | None,
@@ -192,22 +127,12 @@ def build(path: Path, scale: float, with_voice: bool, with_song: bool, with_game
                              f'x {scene.height} and {free / 1e9:.1f} GB is free ({KEEP_FREE / 2 ** 30:.0f} GB kept '
                              f'back); play it smaller with --scale 0.5, or a part with --start and --max-frames')
         say = note('picture')
-        # (time, frames done) of the last 30 seconds: the speed now, not since the start.
-        seen: list[tuple[float, int]] = []
+        rate = Rate()
 
         def rendering(done: int, total: int):
-            now = time.monotonic()
-            seen.append((now, done))
-            while len(seen) > 2 and now - seen[1][0] >= 30:
-                seen.pop(0)
-            speed = ''
-            if done > seen[0][1] and now > seen[0][0]:
-                fps = (done - seen[0][1]) / (now - seen[0][0])
-                left = round((total - done) / fps)
-                speed = f', {fps:.1f} frames/s, {left // 3600}:{left // 60 % 60:02}:{left % 60:02} left'
             played, of = trivideo.explode_progress()
             exploding = f' (exploding the run: {100 * played // of}%)' if 0 < played < of else ''
-            say(f'rendering {done} of {total} frames{speed}{exploding}')
+            say(f'rendering {done} of {total} frames{rate.said(done, total)}{exploding}')
 
         rendering(0, count)
         frames = scenes.render(scene, first, count, progress=rendering, cancelled=cancelled)

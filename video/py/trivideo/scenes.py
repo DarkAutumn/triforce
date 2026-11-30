@@ -1051,10 +1051,12 @@ def game_sound(spec_path: str, item: Item):
     return np.frombuffer(pcm, dtype="<i2").astype(np.float32) * (sound.volume / 32767)
 
 
-def build(spec: Spec, scale: float = 1.0) -> Scene:
+def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None) -> Scene:
     """The scene's frames resolved at once (which camera sees what, where, at `scale` of 1920 x 1080), and every
     canvas a shot shows made, with its stage, in a thread of its own (a replay item's canvas plays the replay to its
-    first drawn frame): rendering starts at once and each frame waits only for the stages it shows."""
+    first drawn frame): rendering starts at once and each frame waits only for the stages it shows. `reuse`: stages
+    already made, by canvas name (futures, as `Scene.stages` holds them), taken instead of making them (a lane's:
+    `trivideo.movie`)."""
     import concurrent.futures  # noqa: PLC0415
     import threading  # noqa: PLC0415
 
@@ -1190,8 +1192,10 @@ def build(spec: Spec, scale: float = 1.0) -> Scene:
             for length in anchor.lengths() if isinstance(anchor, Edges) else []:
                 for name, _ in _named(length):
                     sizes[name]  # noqa: B018
-    pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(used)), thread_name_prefix="stage")
-    stages = {name: pool.submit(lambda n=name: canvas(n).stage()) for name in used}
+    reuse = reuse or {}
+    making = [name for name in used if name not in reuse]
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(making)), thread_name_prefix="stage")
+    stages = {name: reuse[name] if name in reuse else pool.submit(lambda n=name: canvas(n).stage()) for name in used}
     pool.shutdown(wait=False)
 
     width, height = round(SCREEN[0] * scale), round(SCREEN[1] * scale)

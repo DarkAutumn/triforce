@@ -16,6 +16,7 @@ pub mod enemies;
 pub mod explode;
 pub mod highlight;
 pub mod moments;
+pub mod movie;
 pub mod names;
 pub mod replays;
 pub mod screen;

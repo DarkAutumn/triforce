@@ -353,6 +353,12 @@ impl PyStage {
         self.stage.live
     }
 
+    /// Whether its frames must be asked for in order (a replay played on the emulator is on it).
+    #[getter]
+    fn in_order(&self) -> bool {
+        self.stage.in_order
+    }
+
     #[getter]
     fn rooms(&self) -> Vec<Room> {
         self.stage.rooms.iter().map(|r| (r.level, r.room, r.x, r.y)).collect()
@@ -436,6 +442,90 @@ fn render_frames<'py>(
         return Ok(frames.iter().map(|_| PyBytes::new(py, &[])).collect());
     }
     Ok(out.chunks(frame_bytes).map(|chunk| PyBytes::new(py, chunk)).collect())
+}
+
+/// One camera on the screen at one frame of a movie: (stage index into a lane, camera x, camera y, zoom, camera
+/// width, camera height, stage frame, screen x, screen y, z).
+type PyPlaced = (usize, f64, f64, f64, u32, u32, u64, i32, i32, i32);
+
+/// The frames written to the movie at `path` as they are rendered (`video_render::movie`): `frames` each the cameras
+/// on the screen, naming their stage by its index in a lane; `lanes` the sets of stages the worker threads draw with
+/// (one a thread when a stage plays in order); `sound` a file muxed as the movie's AAC track; `encoder` `auto` (NVENC
+/// where it works, else x264), `nvenc` or `x264`, at `quality`; at most `memory` bytes of frames in flight;
+/// `progress(written, total)` after every chunk written. Ctrl-C stops it (`KeyboardInterrupt`; the part file is
+/// removed). The codec used: `h264_nvenc` or `libx264`.
+#[pyfunction]
+#[pyo3(signature = (path, width, height, frames, lanes, sound=None, encoder="auto", quality=16,
+                    memory=16 << 30, progress=None))]
+#[allow(clippy::too_many_arguments)]
+fn render_movie(
+    py: Python<'_>,
+    path: PathBuf,
+    width: u32,
+    height: u32,
+    frames: Vec<Vec<PyPlaced>>,
+    lanes: Vec<Vec<Py<PyStage>>>,
+    sound: Option<PathBuf>,
+    encoder: &str,
+    quality: u8,
+    memory: u64,
+    progress: Option<Py<PyAny>>,
+) -> PyResult<String> {
+    use video_render::movie::{self, CHUNK, Codec, Encoder, Encoding, Placed};
+    let codec = match encoder {
+        "auto" if Encoder::nvenc_works() => Codec::Nvenc,
+        "auto" | "x264" => Codec::X264,
+        "nvenc" => Codec::Nvenc,
+        other => return Err(err(format!("encoder {other:?} is not one of auto, nvenc, x264"))),
+    };
+    let lanes: Vec<Vec<Arc<Stage>>> =
+        lanes.iter().map(|lane| lane.iter().map(|s| Arc::clone(&s.get().stage)).collect()).collect();
+    let frames: Vec<Vec<Placed>> = frames
+        .into_iter()
+        .map(|views| {
+            views
+                .into_iter()
+                .map(|(stage, x, y, zoom, cw, ch, t, sx, sy, z)| Placed {
+                    stage,
+                    camera: video_render::camera::Camera { x, y, zoom, width: cw, height: ch },
+                    t,
+                    x: sx,
+                    y: sy,
+                    z,
+                })
+                .collect()
+        })
+        .collect();
+    let chunk_bytes = CHUNK as u64 * u64::from(width) * u64::from(height) * 3;
+    let ahead = (memory / chunk_bytes.max(1)).max(lanes.len() as u64) as usize;
+    let (total, frame_bytes) = (frames.len(), width as usize * height as usize * 3);
+    let mut stopped: Option<PyErr> = None;
+    let made = py.detach(|| -> anyhow::Result<()> {
+        let mut encoder = Encoder::start(&path, width, height, sound.as_deref(), Encoding { codec, quality })?;
+        let mut written = 0usize;
+        movie::render(width, height, &frames, &lanes, ahead, &mut |chunk| {
+            encoder.write(chunk)?;
+            written += chunk.len() / frame_bytes.max(1);
+            let asked = Python::attach(|py| -> PyResult<()> {
+                py.check_signals()?;
+                if let Some(p) = &progress {
+                    p.call1(py, (written, total))?;
+                }
+                Ok(())
+            });
+            if let Err(e) = asked {
+                stopped = Some(e);
+                anyhow::bail!("stopped");
+            }
+            Ok(())
+        })?;
+        encoder.finish()
+    });
+    if let Some(e) = stopped {
+        return Err(e);
+    }
+    made.map_err(anyhow_err)?;
+    Ok(codec.name().to_owned())
 }
 
 /// A replay as a live render, for a canvas (`Canvas.add`): played on the emulator frame by frame.
@@ -879,8 +969,8 @@ mod _video {
     #[pymodule_export]
     use super::{
         PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, controller, follow_path, index_progress,
-        game_started, highlights, monster, render, render_frames, replay, replay_enemies, replay_sound, room_names,
-        song_capture, splits_panel,
+        game_started, highlights, monster, render, render_frames, render_movie, replay, replay_enemies, replay_sound,
+        room_names, song_capture, splits_panel,
         explode,
         explode_progress,
     };

@@ -186,7 +186,8 @@ class Stage:
     picture pixel (any positive number): each output pixel the area-weighted average of the pixels it covers (linear
     light; exact nearest-neighbour at a whole-number zoom on whole pixels), transparent outside. `period`: the frames
     after which everything in it has looped (1 when nothing moves); `live`: something in it changes without a period
-    (a replay, items shown for a time)."""
+    (a replay, items shown for a time); `in_order`: its frames must be asked for one after another (a replay is on
+    it)."""
 
     def __init__(self, inner):
         self._inner = inner
@@ -210,6 +211,10 @@ class Stage:
     @property
     def live(self) -> bool:
         return self._inner.live
+
+    @property
+    def in_order(self) -> bool:
+        return self._inner.in_order
 
     @property
     def rooms(self) -> list[tuple[int, int, int, int]]:

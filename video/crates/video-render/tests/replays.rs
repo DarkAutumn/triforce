@@ -456,3 +456,39 @@ fn scrolls_land_in_the_room_entered() {
     }
     eprintln!("{slides} slides, {whirlwinds} whirlwinds, {door_exits} doors out of a level, {same_room} to the same room");
 }
+
+/// A movie of a replay drawn by three lanes (each its own replay, asked for frames with gaps, forward only) is the
+/// movie drawn by one, byte for byte.
+#[test]
+fn lanes_draw_a_replay_as_one_does() {
+    use video_render::camera::Camera;
+    use video_render::movie::{self, Placed};
+    use video_render::stage::Stage;
+    let Some(rom) = rom() else { return };
+    let lane = || {
+        let render = ReplayRender::open(Arc::clone(&rom), golden(), ReplayMode::AsPlayed, Skips::default(), 20_000)
+            .unwrap();
+        let mut canvas = Canvas::new(256, 240);
+        let live: Arc<dyn Live> = Arc::new(render);
+        canvas.add(Item::new("run", Content::Live { key: "run".into(), live }, 0, 0)).unwrap();
+        vec![Arc::new(Stage::new(&canvas).unwrap())]
+    };
+    let frames: Vec<Vec<Placed>> = (0..96u64)
+        .map(|t| {
+            let camera = Camera { x: 0.0, y: 0.0, zoom: 1.0, width: 256, height: 240 };
+            vec![Placed { stage: 0, camera, t, x: 0, y: 0, z: 0 }]
+        })
+        .collect();
+    let movie = |lanes: &[Vec<Arc<Stage>>]| {
+        let mut bytes = Vec::new();
+        movie::render(256, 240, &frames, lanes, 4, &mut |chunk| {
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        })
+        .unwrap();
+        bytes
+    };
+    let one = movie(&[lane()]);
+    assert_eq!(one.len(), 96 * 256 * 240 * 3);
+    assert!(movie(&[lane(), lane(), lane()]) == one, "three lanes draw what one draws");
+}
