@@ -81,7 +81,7 @@ code and the cave-waypoint fix, the overworld reruns' worktree), through the que
 ```
 triforce-lead team new gen2-teachers --base 2.0.1.2 \
   --slot @overworld=gen2-overworld/<OW> --slot @walkers=gen2-walkers/s1 --slot @darknut=gen2-darknut/s1 \
-  --slot @goriya=gen2-goriya/s1 --slot @wizzrobe=gen2-wizzrobe/<WZ> --slot @others=gen2-others/s1-c1 \
+  --slot @goriya=gen2-goriya/s1 --slot @wizzrobe=gen2-wizzrobe/s2 --slot @others=gen2-others/s1-c1 \
   --slot @rooms=gen2-rooms/s1 --slot @boss-manhandla=gen2-boss-manhandla/s1 --slot @boss-gleeok=gen2-boss-gleeok/s1-c3 \
   --slot @boss-aquamentus=gen2-boss-aquamentus/s1 --slot @boss-dodongo=gen2-boss-dodongo/s1 \
   --slot @boss-digdogger=gen2-boss-digdogger/s1-c1 --slot @boss-gohma=gen2-boss-gohma/s1 --slot @ganon=gen2-ganon/s1 \
@@ -110,7 +110,7 @@ refused goriya's chain while any route slot was schema 3). `T=gen2-teachers` bel
 
 ```
 G="overworld walkers darknut goriya wizzrobe others rooms boss-manhandla boss-gleeok boss-aquamentus boss-dodongo boss-digdogger boss-gohma ganon"
-TG="overworld=gen2-overworld/<OW> walkers=gen2-walkers/s1 darknut=gen2-darknut/s1 goriya=gen2-goriya/s1 wizzrobe=gen2-wizzrobe/<WZ> others=gen2-others/s1-c1 rooms=gen2-rooms/s1 boss-manhandla=gen2-boss-manhandla/s1 boss-gleeok=gen2-boss-gleeok/s1-c3 boss-aquamentus=gen2-boss-aquamentus/s1 boss-dodongo=gen2-boss-dodongo/s1 boss-digdogger=gen2-boss-digdogger/s1-c1 boss-gohma=gen2-boss-gohma/s1 ganon=gen2-ganon/s1"
+TG="overworld=gen2-overworld/<OW> walkers=gen2-walkers/s1 darknut=gen2-darknut/s1 goriya=gen2-goriya/s1 wizzrobe=gen2-wizzrobe/s2 others=gen2-others/s1-c1 rooms=gen2-rooms/s1 boss-manhandla=gen2-boss-manhandla/s1 boss-gleeok=gen2-boss-gleeok/s1-c3 boss-aquamentus=gen2-boss-aquamentus/s1 boss-dodongo=gen2-boss-dodongo/s1 boss-digdogger=gen2-boss-digdogger/s1-c1 boss-gohma=gen2-boss-gohma/s1 ganon=gen2-ganon/s1"
 python scripts/experiments/r36_merge_record.py --out $S/data/teach --group $G --teacher-group $TG \
   --try-others 4:0.25 --sources resets --decisions 20480 --parallel 10 --state-route d3first
 python scripts/experiments/r36_merge_record.py --out $S/data/teach-rooms --group $G --teacher-group $TG \
