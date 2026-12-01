@@ -62,3 +62,139 @@ code, the data and the `wizzrobe` token group (`groups.yaml`).
 | darknut | gen2-darknut/s1 | gen1-darknut/s1r | 997 steps/s (normal 768): OUT OF BOUNDS, 70% below for 20 min (15:24-15:44; SLOW from 14:38) beside the owner's video renders (outside the queue, load 57) | all judged healthy (it1831, final) | gen27 (the r46 demos); its 1750-1831: 0.98 (gen1 0.98), every entry within 0.02 of gen1: 3x59 N 0.94 (0.92), 3x69 N 0.95 (0.94), 5x05 E 0.90 (0.91). Ship decided against s2 by evaluation (the lead) |
 | others | gen2-others/s1-c1 | gen2-others/s1 | 548 steps/s: NO NORMAL | all judged healthy (it733, final) | +733 from s1's it1831, `--shares patra@d3first=2`, seed 4117; evaluation, 100 a state, s1 vs c1: patra 9x27 W 83% vs 98%, 9x52 88% vs 89%, 9x16 S 97/96, 9x16 W 97/99, 9x27 N 100/100, 9x61 98/96 and 98/99; pols-voice 300/300 both; wallmaster 7x0d 93% vs 96%, 1x45 100% both. **Shipped: gen2-others/s1-c1 it733** |
 | darknut | gen2-darknut/s2 | gen1-darknut/s1r (seed 4102) | 942 steps/s (normal 774): OUT OF BOUNDS, 74% below for 22 min (15:22-15:44, the owner's renders) | it1831 (final) healthy | evaluation, 100 a state, s1 vs s2: 1782/1800 (0.990) vs 1774/1800 (0.986); 3x5b W 99/96, 5x64 from cellar 100/97, 3x5b S 97/99, others within 0.02. **Shipped: gen2-darknut/s1 it1831** (the better evaluation; the lead) |
+| overworld | gen2-overworld/s2 | gen1-overworld/s1r2 (seed 4102) | 963 steps/s (normal 777): IN BOUNDS | it1831 (final) healthy; it1368, it1482, it1596 FLAGGED (lynel 0x07 0.00, octorok 0x4c 0.68, ghini 0x21 0.16; healthy from it1710) | its 1750-1831: 1.00 (gen1 1.00); 0x55 N 0.65 (0.71), 0x3f N 0.78 (0.75), every other entry 0.96-1.00. **Two dead tracks** (gen7): ow-start 0:0x2f:cave/S and ow-zora 0:0x47:cave/S, curriculum success 0.00 from it300 to the end at start fraction 0.89, each episode lingering to `max_steps`. They took ~89% of the two families' env time: 211 zora and 223 ow-start episodes in 1750-1831 against gen1's 6,626 and 8,358, and the zora rooms got 5-30 room starts each. The health check skips curriculum starts. No other gen2 run has a track under 0.30 |
+| overworld | gen2-overworld/s1 | | interrupted after 8 min (the lead's stop: the dead tracks) | | not shipped; neither is s2. Both rerun on gen28 (r41-int 1fd20685: the cave-waypoint fix, the health check's track and starvation rows) as **gen2-overworld/s1b** (seed 4101) and **s2b** (4102), gen1-overworld/s1r2's recipe. The fix is the only difference |
+| goriya | gen2-goriya/s2 | gen1-goriya/s1 (seed 4102) | 1,071 steps/s (normal 780): IN BOUNDS | all judged healthy (it1831, final) | its 1750-1831 vs s1's: 0.98 both; 7x1b W 0.89 (s1 0.87), 7x49 0.98 (0.96), 2x1e 0.98 (0.96); 7x1b tail 5.6 steps (1.6). Evaluation, 100 a state, s1 vs s2: 1780/1800 vs 1782/1800, 7x1b 88% vs 89%, a tie within noise. Hearts lost a visit 0.329 vs 0.396 (7x1b 2.20 vs 2.51, 7x49 0.62 vs 1.04) decide it: **Shipped: gen2-goriya/s1 it1831** |
+
+## Stage 2: the plan (Stage60; not launched)
+
+2.0.1.0's stage 2 (round40.md "Stage 2", §1-§6) with the fourteen teachers above; then the PPO stage (round40.md
+§7c's recipe lesson, §7d's lessons). Everything runs from the frozen `triforce-gen27` (b1e11ff8: d3a96425 plus the
+r46 darknut demos and their script fixes, a superset of gen26), through the queue (`cd ~/git/triforce-gen27 &&
+~/git/triforce/.venv/bin/triforce job run --detach --desc ... -- <command>`); files under
+`~/git/triforce-stage59/target/s60/` (`S=` below).
+
+### 0. The store team of the fourteen (the lead runs it)
+
+```
+triforce-lead team new gen2-teachers --base 2.0.1.2 \
+  --slot @overworld=gen2-overworld/<OW> --slot @walkers=gen2-walkers/s1 --slot @darknut=gen2-darknut/s1 \
+  --slot @goriya=gen2-goriya/s1 --slot @wizzrobe=gen2-wizzrobe/<WZ> --slot @others=gen2-others/s1-c1 \
+  --slot @rooms=gen2-rooms/s1 --slot @boss-manhandla=gen2-boss-manhandla/s1 --slot @boss-gleeok=gen2-boss-gleeok/s1-c3 \
+  --slot @boss-aquamentus=gen2-boss-aquamentus/s1 --slot @boss-dodongo=gen2-boss-dodongo/s1 \
+  --slot @boss-digdogger=gen2-boss-digdogger/s1-c1 --slot @boss-gohma=gen2-boss-gohma/s1 --slot @ganon=gen2-ganon/s1 \
+  --note "2.0.2.0 stage 1: the fourteen group teachers (round41.md)"
+```
+
+Every ship is its run's final checkpoint, so each slot names the run itself. The `d2first` slots keep 2.0.1.2's
+networks (as 2.0.1.0 kept 2.0.0.15's); every `d3first` slot is one of the fourteen, all action schema 4 (eval-chain
+refused goriya's chain while any route slot was schema 3). `T=gen2-teachers` below; a student plays as
+`$(python scripts/experiments/r52_one_team.py gen2-one/RUN)` (`current+@GROUP=gen2-one/RUN` ×14; the
+`current` base only fills `d2first`).
+
+### 1. The teachers measured and harvested (Stage52 §2)
+
+- Chains: the 18 scopes of a judgement and the whole route, 300 runs each, seeds 1000-1299, `--team $T`
+  (Stage52's `target/s52/team.sh`, its `SCOPES` and `chains` function: `triforce eval-batch s60-teachers --team $T
+  --parallel 10 --no-report --chain <scope>: --runs 300 --first-seed 1000 --act model --route d3first [--from F]
+  [--stop-at step:N] --output $S/chains/s60-teachers-<scope>.jsonl ...`, two jobs as #2567/#2568, the route alone
+  as #2580).
+- The every-room harvest: the same 18 scopes, 120 runs, seeds 400000-400119, `--harvest $S/harvest-teachers
+  --harvest-every-room` (as #2569).
+- The yardstick: `TRIFORCE_TEAM=$T python -m triforce.lab.bench run --team --parallel 10 --out
+  $S/bench/teachers-cheap.json`, and `--manifest triforce/lab/bench-rooms.json` for the rooms tier.
+
+### 2. The record (as #2574, #2603)
+
+```
+G="overworld walkers darknut goriya wizzrobe others rooms boss-manhandla boss-gleeok boss-aquamentus boss-dodongo boss-digdogger boss-gohma ganon"
+TG="overworld=gen2-overworld/<OW> walkers=gen2-walkers/s1 darknut=gen2-darknut/s1 goriya=gen2-goriya/s1 wizzrobe=gen2-wizzrobe/<WZ> others=gen2-others/s1-c1 rooms=gen2-rooms/s1 boss-manhandla=gen2-boss-manhandla/s1 boss-gleeok=gen2-boss-gleeok/s1-c3 boss-aquamentus=gen2-boss-aquamentus/s1 boss-dodongo=gen2-boss-dodongo/s1 boss-digdogger=gen2-boss-digdogger/s1-c1 boss-gohma=gen2-boss-gohma/s1 ganon=gen2-ganon/s1"
+python scripts/experiments/r36_merge_record.py --out $S/data/teach --group $G --teacher-group $TG \
+  --try-others 4:0.25 --sources resets entries --decisions 20480 --parallel 10 --state-route d3first
+python scripts/experiments/r36_merge_record.py --out $S/data/teach-rooms --group $G --teacher-group $TG \
+  --try-others 4:0.25 --sources rooms --harvest $S/harvest-teachers --decisions 20480 --parallel 10 --state-route d3first
+```
+
+First as `--dry-run` (Stage52 §1 did): every key resolved, none refused.
+
+### 3. The imitation: `gen2-one/im768` (as #2615, #2618)
+
+```
+python scripts/experiments/r36_merge_distill.py cache --data $S/data/teach $S/data/teach-rooms --cache $S/data/cache1
+python scripts/experiments/r36_merge_distill.py train --cache $S/data/cache1 --name gen2-one --run-id im768 --arch hitnet \
+  --arch-config '{"tokens": ["type", "features", "rel", "threat", "chase", "shooter"], "feed": true, "room": true, "hidden_dim": 768}' \
+  --aux hit=hit:0.5
+```
+
+Round 38's first pass (20 epochs, lr 1e-3, value 0.02, batch 4,096). Then both tiers (`bench run --network
+~/triforce-shared/runs/gen2-one/im768/ckpt.pt`, cheap and rooms, as #2621) and the 18 scopes and the route on seeds
+1000-1299 with `--team "$(python scripts/experiments/r52_one_team.py gen2-one/im768)"`, paired by seed with step 1.
+
+### 4. One correction round: `gen2-one/c1-768` (as #2627, #2631, #2635)
+
+```
+# the student's every-room harvest: step 1's harvest command with --team "$(r52_one_team.py gen2-one/im768)",
+#   tag s60-harvest-im768, --harvest $S/harvest-im768
+python scripts/experiments/r36_merge_record.py --out $S/data/dagger1 --group $G --teacher-group $TG \
+  --student gen2-one/im768 --try-others 4:0.25 --sources resets rooms --harvest $S/harvest-im768 \
+  --decisions 20480 --parallel 10 --state-route d3first
+python scripts/experiments/r36_merge_distill.py cache --data $S/data/teach $S/data/teach-rooms $S/data/dagger1 --cache $S/data/cache2
+python scripts/experiments/r36_merge_distill.py train --cache $S/data/cache2 --name gen2-one --run-id c1-768 \
+  --init gen2-one/im768 --aux hit=hit:0.5
+```
+
+(5 epochs, lr 3e-4.) Measured as im768 was: both tiers, the 18 scopes and the route on seeds 1000-1299, paired with
+the teachers and im768; then the lead's official 1000-run chains against 2.0.1.2's.
+
+### What differs from 2.0.1.0's stage 2
+
+- **The teachers**: the fourteen `gen2-*` ships, named by a store team (`gen2-teachers`) rather than a
+  `current+@GROUP=...` spec; the student `gen2-one/*` (2.0.1.0's was `gen1-one/*`).
+- **The code**: gen27 (action schema 4 with WAIT D and the off-grid mask, observation schema 11, cheated items on
+  demand, the bomb budgets), not gen15-gen19. The teachers and the student share the schemas; nothing of 2.0.1.x
+  (its cache2, its harvests, its networks) is reused, all data is recorded again. `docs/lab.md`'s "352 joint
+  actions" is schema 3's count: the dry-run's key list and the first epoch's held-out KL are the check.
+- **No width arm**: 768 was settled (round40 §4); im256 is not trained.
+- **No collapsed teacher**: every ship's final checkpoint passed the health check (per room success, long tail,
+  long aimless over its last iterations), the check 2.0.1.0 lacked (Ganon and Aquamentus shipped collapsed then).
+  The two flagged dips of gleeok c3 (it900, it1300) and the others' are not shipped checkpoints. So cache2's labels
+  are safe to rehearse for every key.
+- **Stage 1 harvested nothing** (`harvested_fraction: 0` everywhere); every arrived state stage 2 plays is from these
+  teachers' or this student's chains.
+- **Darknut's task demonstrations** are schema 4 / observation 11 now (r46); the PPO stage still passes
+  `--no-task-demos` (one change at a time against 2.0.1.x's recipe).
+
+### The PPO stage (after c1-768; not launched)
+
+Each arm from the stage-2 ship (`--load gen2-one/c1-768`), on gen27, **two training seeds** (`--seed 1`, `--seed 2`),
+judged paired on seeds 0-299 against the student's official 1000-run files (round40 §7c: arms 13, 14), one change
+from the arm before. The common recipe (arm 14's, `triforce-ppo53/target/p53/train_arm.sh` and
+`tasks/ppo-d7-a9-hold-s1.cmd`):
+
+```
+python -m triforce.lab.train --name gen2-one --run-id <ARM>-s<N> --team $T --load gen2-one/c1-768 \
+  --state-route d3first --aux hit=hit:0.5 --try-others 4:0.25 --rehearse $S/data/cache2 --rehearse-coeff 3 \
+  --rehearse-keys <cache2's keys minus --families> --iterations 100 --parallel 20 --steps-per-update 16384 \
+  --no-task-demos --checkpoint-every 10 --teacher-coeff 1.0 --teacher-hold 100 --teacher-fade 0 --no-curriculum \
+  --vf-coeff 0.05 --seed <N> --families <ppo_tasks_levels.py's> --teacher <each key's gen2 ship> [--teacher-weight K=0]
+```
+
+The `--families` and `--teacher` lists from `triforce-ppo53/target/p53/ppo_tasks_levels.py ~/git/triforce-gen27
+LEVELS OUT TEACHERS_FILE HARVEST_N HARVEST_OTHER 0.67`: the keys that play a level of LEVELS, each on every room it
+plays, with c1-768's own every-room arrivals at 0.67 of the resets (HARVEST_N: 300 runs from the leg and 300 from the
+entrance, seeds 400000+, as `harvest-a9`; HARVEST_OTHER: step 4's `harvest-im768`), TEACHERS_FILE the `KEY=ckpt.pt`
+of the gen2 ships.
+
+- **Arm P1, Dungeon 3 (3x4d Manhandla)**: LEVELS 3 (boss-manhandla, darknut, equipment-room, stalfos-keese-gel,
+  trap-room, zol `@d3first`); Manhandla free (`--teacher-weight boss-manhandla@d3first=0`: its teacher is itself
+  the loss, 3x4d 68-70% in its evaluation; 2.0.1.x's arm 7 freed it and gained), every other D3 key held at 1.0.
+- **Arm P2, Dungeon 7 (7x1c Digdogger)**: from P1's better seed if P1 clears the bar (else c1-768), LEVELS 7 (arm
+  14's keys: boss-digdogger, dodongo-crossing, equipment-room, goriya, wallmaster; boss-aquamentus too, its teacher
+  healthy now), **every key held at 1.0, Digdogger included** (freed, it collapsed: arm 10); P1's Manhandla carried
+  as a free family on its P1 task.
+- **The lessons carried**: hold the leg's keys at their teachers, on the network's own arrivals; keep every key an
+  earlier arm freed and improved in `--families` as a free family (teacher weight 0, its earlier task), and list
+  `--rehearse-keys` without it (the default rehearses every key outside `--families` toward cache2's teacher labels,
+  which pulled a1's freed keys back); never rehearse or hold to a collapsed teacher (none of the fourteen is; a
+  later one found collapsed leaves `--rehearse-keys`); a teacher far from the student starts at lr 3e-5 (§7d 3).
+
