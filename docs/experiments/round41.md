@@ -69,8 +69,8 @@ code, the data and the `wizzrobe` token group (`groups.yaml`).
 ## Stage 2: the plan (Stage60; not launched)
 
 2.0.1.0's stage 2 (round40.md "Stage 2", §1-§6) with the fourteen teachers above; then the PPO stage (round40.md
-§7c's recipe lesson, §7d's lessons). Everything runs from the frozen `triforce-gen27` (b1e11ff8: d3a96425 plus the
-r46 darknut demos and their script fixes, a superset of gen26), through the queue (`cd ~/git/triforce-gen27 &&
+§7c's recipe lesson, §7d's lessons). Everything runs from the frozen `triforce-gen28` (r41-int 1fd20685: gen27's
+code and the cave-waypoint fix, the overworld reruns' worktree), through the queue (`cd ~/git/triforce-gen28 &&
 ~/git/triforce/.venv/bin/triforce job run --detach --desc ... -- <command>`); files under
 `~/git/triforce-stage59/target/s60/` (`S=` below).
 
@@ -110,20 +110,24 @@ refused goriya's chain while any route slot was schema 3). `T=gen2-teachers` bel
 G="overworld walkers darknut goriya wizzrobe others rooms boss-manhandla boss-gleeok boss-aquamentus boss-dodongo boss-digdogger boss-gohma ganon"
 TG="overworld=gen2-overworld/<OW> walkers=gen2-walkers/s1 darknut=gen2-darknut/s1 goriya=gen2-goriya/s1 wizzrobe=gen2-wizzrobe/<WZ> others=gen2-others/s1-c1 rooms=gen2-rooms/s1 boss-manhandla=gen2-boss-manhandla/s1 boss-gleeok=gen2-boss-gleeok/s1-c3 boss-aquamentus=gen2-boss-aquamentus/s1 boss-dodongo=gen2-boss-dodongo/s1 boss-digdogger=gen2-boss-digdogger/s1-c1 boss-gohma=gen2-boss-gohma/s1 ganon=gen2-ganon/s1"
 python scripts/experiments/r36_merge_record.py --out $S/data/teach --group $G --teacher-group $TG \
-  --try-others 4:0.25 --sources resets entries --decisions 20480 --parallel 10 --state-route d3first
+  --try-others 4:0.25 --sources resets --decisions 20480 --parallel 10 --state-route d3first
 python scripts/experiments/r36_merge_record.py --out $S/data/teach-rooms --group $G --teacher-group $TG \
   --try-others 4:0.25 --sources rooms --harvest $S/harvest-teachers --decisions 20480 --parallel 10 --state-route d3first
 ```
 
-First as `--dry-run` (Stage52 §1 did): every key resolved, none refused.
+First as `--dry-run` (Stage52 §1 did): every key resolved, none refused. The tools now also refuse a teacher whose
+checkpoint the health check flags (`lab.health.check_teachers`; none of the fourteen is flagged: no
+`--allow-unhealthy-teacher`). **No `entries` source:** it draws `harvested/` (snapshot `261124-gen2`), arrivals of
+the walk before the 285 re-walked states, which round 43's rule keeps out of the generation; the teachers' own
+every-room harvest (`rooms`) stands in for it.
 
 ### 3. The imitation: `gen2-one/im768` (as #2615, #2618)
 
 ```
 python scripts/experiments/r36_merge_distill.py cache --data $S/data/teach $S/data/teach-rooms --cache $S/data/cache1
+NET=$(python -c "import json, yaml; n = yaml.safe_load(open('triforce/groups.yaml'))['network']; print(json.dumps(n['arch_config']))")
 python scripts/experiments/r36_merge_distill.py train --cache $S/data/cache1 --name gen2-one --run-id im768 --arch hitnet \
-  --arch-config '{"tokens": ["type", "features", "rel", "threat", "chase", "shooter"], "feed": true, "room": true, "hidden_dim": 768}' \
-  --aux hit=hit:0.5
+  --arch-config "$NET" --aux hit=hit:0.5
 ```
 
 Round 38's first pass (20 epochs, lr 1e-3, value 0.02, batch 4,096). Then both tiers (`bench run --network
@@ -150,23 +154,30 @@ the teachers and im768; then the lead's official 1000-run chains against 2.0.1.2
 
 - **The teachers**: the fourteen `gen2-*` ships, named by a store team (`gen2-teachers`) rather than a
   `current+@GROUP=...` spec; the student `gen2-one/*` (2.0.1.0's was `gen1-one/*`).
-- **The code**: gen27 (action schema 4 with WAIT D and the off-grid mask, observation schema 11, cheated items on
-  demand, the bomb budgets), not gen15-gen19. The teachers and the student share the schemas; nothing of 2.0.1.x
-  (its cache2, its harvests, its networks) is reused, all data is recorded again. `docs/lab.md`'s "352 joint
-  actions" is schema 3's count: the dry-run's key list and the first epoch's held-out KL are the check.
+- **The code**: gen28 (r41-int 1fd20685: d3a96425's action schema 4 with WAIT D and the off-grid mask, observation
+  schema 11, cheated items on demand, the bomb budgets; gen27's r46 darknut demos; the cave-waypoint fix the overworld
+  reruns trained on; the health check's track and starvation rows), not gen15-gen19. Nothing of 2.0.1.x is reused
+  (its cache2, its harvests, its networks); all data is recorded again. The student's inputs come from
+  `groups.yaml`'s `network:` (`tokens: [type, features, rel, threat, chase, shooter, wizzrobe]`, 768, room, feed),
+  not written out: 2.0.1.0's list lacked schema 11's `wizzrobe` group. `docs/lab.md`'s "352 joint actions" is schema
+  3's count; the dry-run's key list and the first epoch's held-out KL are the check.
+- **No harvested `entries`** (above); the yardstick's tiers (`bench.json`, `bench-rooms.json`) are still built from
+  harvests of the old walk. They stay valid for pairing the teachers with the student on the same states, but the
+  chains on the re-walked route decide.
 - **No width arm**: 768 was settled (round40 §4); im256 is not trained.
 - **No collapsed teacher**: every ship's final checkpoint passed the health check (per room success, long tail,
   long aimless over its last iterations), the check 2.0.1.0 lacked (Ganon and Aquamentus shipped collapsed then).
   The two flagged dips of gleeok c3 (it900, it1300) and the others' are not shipped checkpoints. So cache2's labels
   are safe to rehearse for every key.
-- **Stage 1 harvested nothing** (`harvested_fraction: 0` everywhere); every arrived state stage 2 plays is from these
-  teachers' or this student's chains.
+- **Stage 1 harvested nothing** (`harvested_fraction: 0` everywhere, round 43: one save state per door). The PPO
+  stage's own-arrival starts at 0.67 (below) go against that rule; the owner and the lead decide whether they come
+  back for PPO, and the arm runs with `harvested_fraction` 0 if they do not.
 - **Darknut's task demonstrations** are schema 4 / observation 11 now (r46); the PPO stage still passes
   `--no-task-demos` (one change at a time against 2.0.1.x's recipe).
 
 ### The PPO stage (after c1-768; not launched)
 
-Each arm from the stage-2 ship (`--load gen2-one/c1-768`), on gen27, **two training seeds** (`--seed 1`, `--seed 2`),
+Each arm from the stage-2 ship (`--load gen2-one/c1-768`), on gen28, **two training seeds** (`--seed 1`, `--seed 2`),
 judged paired on seeds 0-299 against the student's official 1000-run files (round40 §7c: arms 13, 14), one change
 from the arm before. The common recipe (arm 14's, `triforce-ppo53/target/p53/train_arm.sh` and
 `tasks/ppo-d7-a9-hold-s1.cmd`):
@@ -179,7 +190,7 @@ python -m triforce.lab.train --name gen2-one --run-id <ARM>-s<N> --team $T --loa
   --vf-coeff 0.05 --seed <N> --families <ppo_tasks_levels.py's> --teacher <each key's gen2 ship> [--teacher-weight K=0]
 ```
 
-The `--families` and `--teacher` lists from `triforce-ppo53/target/p53/ppo_tasks_levels.py ~/git/triforce-gen27
+The `--families` and `--teacher` lists from `triforce-ppo53/target/p53/ppo_tasks_levels.py ~/git/triforce-gen28
 LEVELS OUT TEACHERS_FILE HARVEST_N HARVEST_OTHER 0.67`: the keys that play a level of LEVELS, each on every room it
 plays, with c1-768's own every-room arrivals at 0.67 of the resets (HARVEST_N: 300 runs from the leg and 300 from the
 entrance, seeds 400000+, as `harvest-a9`; HARVEST_OTHER: step 4's `harvest-im768`), TEACHERS_FILE the `KEY=ckpt.pt`
