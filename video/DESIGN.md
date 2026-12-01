@@ -490,8 +490,8 @@ its shot and cue times, which Remotion assembles with titles and captions.
 
 ## The network (built Dec 1: the owner's four pieces, "build these things as best you can")
 
-What the network that plays a run was thinking, frame by frame, read back from the run itself: the danger on the
-controller's d-pad, its weights as a wall, its whole computation as a chart, its attention over the game.
+What the network that plays a run was thinking, frame by frame, read back from the run itself: the danger tray under
+the controller, a flight over its weights, its whole computation as a chart, its attention over the game.
 
 - **The capture** (`trivideo.network.capture(REPLAY)`, `video/py/trivideo/network_capture.py`): the run played
   again at **the replay's own commit** (META's `commit`: `git archive` of the crates and `triforce/` into
@@ -508,30 +508,47 @@ controller's d-pad, its weights as a wall, its whole computation as a chart, its
   shape, offset and scale; the layout: the trunk's parts, the action names, the parameter count), then the arrays,
   probabilities as bytes, activations quantized to int8 / uint8 by the array's 99.9th percentile, the rest exact.
   `video/assets/network/<replay sha1>/capture-<code hash>.bin`, 185 MB for 2.0.1.2's run (its replay alone 49 s).
-- **The weights** (`network.weights(REPLAY)`, `network_weights.py`, `TFWGT1`): the checkpoint's 4,960,772 parameters
-  as one wall 1920 wide,
-  a pixel each in the network's order (blue positive, orange negative, black at zero, each tensor by its own 99th
-  percentile), every tensor of 8 rows or more starting a row under a band with its name and size, biases and norms
-  running on; 1920 x 3124. A scene item `- weights: REPLAY` (`network-weights.scene`: the camera fits its width, a
-  weight a pixel, and pans down it in 40 s).
-- **The danger d-pad**: a `controller` panel with `danger: true` heats each d-pad arm red by the hit head's
-  P(Link is hit) for MOVE that way (4 frames), as recorded in the replay's DECISIONS (no capture needed;
-  `network::move_danger`), at its hottest from 0.6, eased over 6 frames from one decision to the next.
+- **The weights** (`network.weights(REPLAY)`, `network_weights.py`, `TFWGT2`; `video_render::weights`): the
+  checkpoint's 4,960,772 parameters on one plane, each tensor a block in its true shape (inputs across, outputs down;
+  a conv's kernels as 3 x 3 tiles; a matrix more than 4 times longer than wide wrapped into near-square chunks;
+  biases and norms as thin strips beside their matrix), the network's parts in three bands as the data flows (WHAT
+  IT SEES and ATTENTION, POLICY, VALUE and DANGER): 3856 x 2400, about a screen's shape. The file keeps each weight's
+  value (NaN between blocks) and each tensor's 99th percentile of |w|. A scene item `- weights: REPLAY` (`size`,
+  `from`, `over`) is a **flight** over it (the owner, Dec 1: the wall "just not visually impressive"): 2 s close
+  enough to read the numbers (a weight 128 pixels, its value written on its tile, blue positive, orange negative),
+  then a zoom out even in the size's logarithm (eased) to the whole plane, held 3 s; a weight's tile edged from 8
+  pixels up, written from 56; zoomed out each pixel the strongest weight under it (a pyramid by the largest |w|,
+  not the mean, which went grey), two levels mixed; the tensors' names while their blocks are wide, the parts'
+  names at the end; at the bottom the count of the numbers on the screen (127 at the start, 4,960,772 at the end).
+  `network-weights.scene` flies it in 40 s.
+- **The danger tray** (a `controller` panel with `danger: true`; the owner, Dec 1: the heat on the d-pad was too
+  subtle and not to be on the d-pad): the pad grows a tray below it titled DANGER INDICATOR:, three gauges, MOVE
+  under the d-pad, the attack (SWORD, or BEAMS when the beams fly) and the B item (whichever it could use; ITEM, dark,
+  while none): each a cross of four tiles round a hub, each tile its way's P(Link is hit) in percent (each on its
+  own: four dangerous ways all read high), grey to red (as red as it gets at 30%), "--" dark where that way is no
+  choice (masked); the recorder, with no direction, in the hub. From the hit head's dangers recorded in the replay's
+  DECISIONS (no capture needed; `network::dangers`: each kind and direction at its shortest legal duration), eased
+  over 6 frames from one decision to the next.
 - **The chart** (a panel `content: network`, 1920 x 1080 designed): SEES (the tile grid with the entities on it,
   their types and attention shares, the vector inputs), TILE FILTERS (the three conv maps), ATTENTION (Link to the 12
   tokens, as thick as his attention; the tokens' activations), TRUNK, THINKS (the policy, value and danger towers,
   their activations, the strongest edges), DECIDES (the action kinds, the direction, the duration, the value, the
-  352 dangers). Each new decision sweeps in left to right over 18 frames (the order the network computes in).
+  352 dangers). Each new decision sweeps into each box in turn, in the order the network computes, a box starting
+  a tenth of 18 frames after the one before it and taking half of them, its bright edge inside the box (the owner:
+  one line across the whole screen was distracting); the title changes at once.
 - **Attention over the game** (a replay item's `attention:` list, in the world only: `- {show: entities|map, from:
   PLACE, until: PLACE}`): `entities` draws a line from Link to each entity he attends to (the last layer's heads
   averaged; at least 8%), as thick as its share, a ring on it, the token matched to its object slot by place
   (`HudState::objects`); `map` lays the decision's saliency over the room as a heat (each decision by its own
-  largest, the weakest eighth left out, bilinear between the 8-pixel cells).
+  largest, the weakest eighth left out, bilinear between the 8-pixel cells). Either is drawn only while the game is
+  in play (mode 5) in the room the decision was made in: from a scroll's first frame nothing (the owner: rings
+  stayed on the room left, into the next).
 - Code: `trivideo.network` (current code: the commit's export and build, `capture`, `weights`; each result kept by
   its script's hash), `trivideo.network_capture` (run with the commit's code), `trivideo.network_weights`,
-  `video_render::network` (`Capture`, `Chart`,
-  `Attention`, `move_danger`, `weights_image`), `controller::Pad::with_danger`. Tests: `network::tests` (a capture
-  read back, scaled, and the decision in force), `controller::tests::danger_heats_its_arm`, `test_scenes`' parsing.
+  `video_render::network` (`Capture`, `Chart`, `Attention`, `dangers`), `video_render::weights` (`Plane`, `Flight`),
+  `controller::Pad::with_danger`. Tests: `network::tests` (a capture read back, scaled, and the decision in force),
+  `weights::tests` (a plane read back, its pyramid by the strongest, the count), `controller::tests::
+  the_tray_shows_each_ways_danger`, `test_scenes`' parsing.
 
 ## The preview GUI (Python, built in part)
 
@@ -846,3 +863,7 @@ Building and testing (directly, not through the job queue, until the owner says 
   Dungeon 3 with the lines, the saliency over 3x7b-3x5b, the chart over 3x4a-3x49, the danger pad) and
   `network-weights.scene`. The chart and the attention open the capture from two threads: its cache's lock is taken
   with the GIL released (taken with it held, the two waited on each other).
+- **Dec 1, later: the owner's notes on the network** ("The network" above): the danger moved off the d-pad into a
+  tray of its own under the pad (move, attack, item; then, his ask, titled DANGER INDICATOR: with each way's
+  percent on a tile: "looks great"); the attention's rings gone from a scroll's first frame; the chart's sweep box by
+  box inside the boxes; the weights a flight from readable numbers to the whole network instead of a wall.

@@ -843,10 +843,11 @@ fn panel_frames(py: Python<'_>, render: &ReplayRender, frames: Option<Vec<u32>>)
 
 /// The controller of `replay` (`video_render::controller`): a canvas of one live render, the pad `width` canvas pixels
 /// wide drawn `detail` times finer, its frame t the buttons held on replay frame `frames[t]` (by default the one
-/// `replay`'s frame t shows); `danger`: each d-pad arm heated by the danger the network saw in moving that way
-/// (`video_render::network::move_danger`).
+/// `replay`'s frame t shows); `danger`: a tray below the pad (`DANGER_ASPECT` of the width tall in all) showing how
+/// likely the network saw Link hit moving, attacking and using his item, each way, labelled in `font`
+/// (`video_render::network::dangers`).
 #[pyfunction]
-#[pyo3(signature = (replay, width, detail=1, frames=None, danger=false))]
+#[pyo3(signature = (replay, width, detail=1, frames=None, danger=false, font="game"))]
 fn controller(
     py: Python<'_>,
     replay: &PyReplay,
@@ -854,16 +855,18 @@ fn controller(
     detail: u32,
     frames: Option<Vec<u32>>,
     danger: bool,
+    font: &str,
 ) -> PyResult<PyCanvas> {
     let (frames, shown) = panel_frames(py, &replay.render, frames)?;
     let mut pad = video_render::controller::Pad::of_replay(replay.render.bytes(), frames, width, detail)
         .map_err(anyhow_err)?;
     if danger {
-        pad = pad.with_danger(video_render::network::move_danger(replay.render.bytes()).map_err(anyhow_err)?);
+        let decisions = py.detach(|| video_render::network::dangers(replay.render.bytes())).map_err(anyhow_err)?;
+        pad = pad.with_danger(decisions, self::font(font)?);
     }
     let (w, h) = pad.size();
     let mut canvas = rcanvas::Canvas::new(w, h);
-    let key = format!("controller/{shown}/{width}/{detail}/{danger}");
+    let key = format!("controller/{shown}/{width}/{detail}/{danger}/{font}");
     let content = rcanvas::Content::Live { key, live: Arc::new(pad) };
     canvas.add(rcanvas::Item::new("pad", content, 0, 0)).map_err(anyhow_err)?;
     Ok(PyCanvas { name: format!("controller-{width}"), canvas })
@@ -955,18 +958,33 @@ fn attention(
     Ok(PyCanvas { name: "attention".into(), canvas })
 }
 
-/// The network's weights as a picture (`network_capture.py weights`: every parameter a pixel, the blocks named): a
-/// canvas its size.
+/// The flight over a network's weights (`video_render::weights`, the plane `network_weights.py` writes at `path`): a
+/// canvas `width` x `height` whose frames from `start` (scene frames) on are the flight, `frames` long: first close
+/// enough to read the weights' values, then zooming out over the whole network, with a count of the numbers on the
+/// screen, in `font`.
 #[pyfunction]
-fn network_weights(py: Python<'_>, path: PathBuf) -> PyResult<PyCanvas> {
-    let weights = py.detach(|| video_render::network::weights(&path)).map_err(anyhow_err)?;
-    let image = video_render::network::weights_image(&weights, &*self::font("game")?);
-    let (w, h) = (image.width, image.height);
-    let mut canvas = rcanvas::Canvas::new(w, h);
-    let render = Arc::new(video_render::Render { image, rooms: Vec::new() });
-    let key = format!("network-weights/{}", path.display());
-    canvas.add(rcanvas::Item::new("weights", rcanvas::Content::Render { key, render }, 0, 0)).map_err(anyhow_err)?;
-    Ok(PyCanvas { name: "network-weights".into(), canvas })
+#[pyo3(signature = (path, width, height, frames, start=0, font="game"))]
+fn network_flight(
+    py: Python<'_>,
+    path: PathBuf,
+    width: u32,
+    height: u32,
+    frames: u64,
+    start: u64,
+    font: &str,
+) -> PyResult<PyCanvas> {
+    let font = self::font(font)?;
+    let flight = py
+        .detach(|| {
+            let plane = Arc::new(video_render::weights::Plane::open(&path)?);
+            anyhow::Ok(video_render::weights::Flight::new(plane, width, height, start, frames, font))
+        })
+        .map_err(anyhow_err)?;
+    let mut canvas = rcanvas::Canvas::new(width.max(1), height.max(1));
+    let key = format!("network-flight/{}/{width}x{height}/{start}+{frames}", path.display());
+    let content = rcanvas::Content::Live { key, live: Arc::new(flight) };
+    canvas.add(rcanvas::Item::new("flight", content, 0, 0)).map_err(anyhow_err)?;
+    Ok(PyCanvas { name: "network-flight".into(), canvas })
 }
 
 /// The game's sound on `replay`'s frames (`video_render::sound`: frames it leaves out leave their sound out too):
@@ -1292,7 +1310,7 @@ mod _video {
     #[pymodule_export]
     use super::{
         PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, attention, canvas, controller, follow_path, held_rooms,
-        hud, index_progress, game_started, highlights, monster, network_chart, network_weights, render, render_frames,
+        hud, index_progress, game_started, highlights, monster, network_chart, network_flight, render, render_frames,
         render_lanes, render_movie, replay, replay_enemies, replay_frames, replay_meta, replay_sound, room_entries,
         room_names, room_path, song_capture, speed_badge, splits_panel, explode, explode_progress,
     };
@@ -1310,6 +1328,7 @@ mod _video {
         m.add("WORLD_OVERWORLD", world::OVERWORLD)?;
         m.add("WORLD_DUNGEONS", world::DUNGEONS)?;
         m.add("CONTROLLER_ASPECT", video_render::controller::ASPECT)?;
+        m.add("CONTROLLER_DANGER_ASPECT", video_render::controller::DANGER_ASPECT)?;
         m.add("MONSTER_NAMES", video_render::enemies::MONSTER_NAMES.iter().map(|(n, _)| *n).collect::<Vec<_>>())
     }
 }

@@ -1,9 +1,13 @@
 //! An NES controller drawn at any size, its buttons lit while held: a replay's inputs, frame by frame
 //! (`video/DESIGN.md` "Scenes"). Drawn from shapes (rounded rectangles, discs) with every pixel's coverage measured
-//! on a 4 x 4 grid, so its edges are smooth at any size; the picture of each set of held buttons is made once.
+//! on a 4 x 4 grid, so its edges are smooth at any size; the picture of each set of held buttons is made once. With
+//! the network's danger it has a tray below ([`Pad::with_danger`]): how likely Link is hit moving, attacking and
+//! using his item, each way.
 
 use crate::Image;
 use crate::canvas::{Live, LiveFrame};
+use crate::network::{Danger, Gauge};
+use crate::text::Font;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -34,12 +38,32 @@ const RED: Rgba = [176, 30, 38, 255];
 const LIT: Rgba = [255, 255, 255, 255];
 const LIT_RED: Rgba = [255, 96, 96, 255];
 const GLOW: Rgba = [255, 230, 120, 255];
-/// The heat of a dangerous direction over its d-pad arm, at its strongest alpha ([`Pad::with_danger`]).
-const HEAT: Rgba = [235, 36, 30, 255];
-const HEAT_ALPHA: f32 = 0.85;
-/// The danger (P(Link is hit)) at which an arm is as hot as it gets.
-const HOTTEST: f32 = 0.6;
-/// Frames an arm's heat takes to go from one decision's danger to the next one's.
+/// The danger tray: its gap below the pad and its height, in the pad's units; the pad with it is this tall.
+const TRAY_GAP: f32 = 0.012;
+const TRAY: f32 = 0.36;
+pub const DANGER_ASPECT: f32 = ASPECT + TRAY_GAP + TRAY;
+/// The tray's title and its baseline down from the tray's top; the gauges' labels' baseline; both texts' size.
+const TITLE: &str = "DANGER INDICATOR:";
+const TITLE_Y: f32 = 0.065;
+const LABEL_Y: f32 = 0.31;
+const LABEL: f32 = 0.034;
+/// The gauges' centres across the tray (move under the d-pad, attack, item) and down from its top. A gauge is a cross
+/// of four tiles round a hub: a tile's size, the hub's, the gap between them, a tile's text's largest size.
+const GAUGE_X: [f32; 3] = [0.185, 0.5, 0.815];
+const GAUGE_Y: f32 = 0.175;
+const TILE: (f32, f32) = (0.11, 0.05);
+const HUB: f32 = 0.045;
+const TILE_GAP: f32 = 0.004;
+const TILE_TEXT: f32 = 0.026;
+/// A tile's colour: masked (no choice that way), safe, and at its most dangerous; its text.
+const MASKED: [u8; 3] = [44, 44, 52];
+const SAFE: [u8; 3] = [70, 72, 86];
+const HOT: [u8; 3] = [235, 45, 32];
+const TILE_TEXT_COLOUR: [u8; 4] = [255, 255, 255, 255];
+const MASKED_TEXT: [u8; 4] = [110, 110, 120, 255];
+/// The danger (P(Link is hit)) at which a tile is as red as it gets.
+const HOTTEST: f32 = 0.3;
+/// Frames the gauges take to go from one decision's danger to the next one's.
 const EASE: f32 = 6.0;
 
 /// A shape in the pad's own units (its width is 1, its height [`ASPECT`]): a rounded rectangle (`radius` 0 a plain
@@ -205,33 +229,34 @@ fn mix(under: Option<([f32; 3], f32)>, over: Rgba, alpha: f32) -> ([f32; 3], f32
 }
 
 /// A replay's controller, frame by frame: frame `t` shows the buttons held on replay frame `frames[t]` (none past its
-/// end), the pad `width` canvas pixels wide, drawn `detail` times finer (sharp beside a game scaled up); with a
-/// danger ([`Pad::with_danger`]) each d-pad arm heats up red by the danger the network saw in moving that way.
+/// end), the pad `width` canvas pixels wide, drawn `detail` times finer (sharp beside a game scaled up); with the
+/// network's danger ([`Pad::with_danger`]) a tray below the pad shows how likely Link is hit moving, attacking and
+/// using his B item, each way.
 #[derive(Debug)]
 pub struct Pad {
     inputs: Arc<[u8]>,
     frames: Arc<[u32]>,
     width: u32,
     detail: u32,
+    /// The pad (and the tray's plate) with each set of buttons held.
     drawn: Mutex<HashMap<u8, Arc<Image>>>,
-    /// Each decision's replay frame and its danger up, down, left, right (`crate::network::move_danger`).
-    danger: Vec<(u32, [f32; 4])>,
-    /// Each arm's coverage of every pixel of the picture, made with the first heat.
-    arms: std::sync::OnceLock<[Vec<f32>; 4]>,
+    danger: Option<Tray>,
 }
+
+/// The danger tray's decisions (their frames increasing) and its labels' font.
+#[derive(Debug)]
+struct Tray {
+    decisions: Vec<Danger>,
+    font: Arc<Font>,
+}
+
+/// Each gauge arrow's direction: up, down, left, right (the actions' N, S, W, E).
+const WAYS: [(f32, f32); 4] = [(0.0, -1.0), (0.0, 1.0), (-1.0, 0.0), (1.0, 0.0)];
 
 impl Pad {
     pub fn new(inputs: Vec<u8>, frames: Arc<[u32]>, width: u32, detail: u32) -> Pad {
         let (width, detail) = (width.max(1), detail.max(1));
-        Pad {
-            inputs: inputs.into(),
-            frames,
-            width,
-            detail,
-            drawn: Mutex::new(HashMap::new()),
-            danger: Vec::new(),
-            arms: std::sync::OnceLock::new(),
-        }
+        Pad { inputs: inputs.into(), frames, width, detail, drawn: Mutex::new(HashMap::new()), danger: None }
     }
 
     /// The controller of a replay (the file's `bytes`) on the replay frames `frames` (one a frame of its own).
@@ -239,10 +264,12 @@ impl Pad {
         Ok(Pad::new(replay::Replay::parse(bytes.to_vec())?.inputs(), frames, width, detail))
     }
 
-    /// This pad with the danger of each decision (its replay frame, increasing, and the danger of moving up, down,
-    /// left, right) heating the d-pad's arms: from each decision the heat goes to its danger over [`EASE`] frames.
-    pub fn with_danger(mut self, danger: Vec<(u32, [f32; 4])>) -> Pad {
-        self.danger = danger;
+    /// This pad with a tray below it ([`DANGER_ASPECT`] of its width tall in all): three gauges (moving under the
+    /// d-pad, attacking, the B item), each an arrow a way from grey (safe) to red (as hot as it gets at
+    /// [`HOTTEST`]), dark where that is no choice, labelled in `font`. From each of `decisions` (frames increasing)
+    /// the gauges go to its danger over [`EASE`] frames.
+    pub fn with_danger(mut self, decisions: Vec<Danger>, font: Arc<Font>) -> Pad {
+        self.danger = Some(Tray { decisions, font });
         self
     }
 
@@ -252,14 +279,27 @@ impl Pad {
         shown.and_then(|&f| self.inputs.get(f as usize)).copied().unwrap_or(0)
     }
 
-    /// The danger each arm shows on frame `t`: the last decision's, eased in from the one before.
-    pub fn heat(&self, t: u64) -> [f32; 4] {
-        let Some(&f) = usize::try_from(t).ok().and_then(|t| self.frames.get(t)) else { return [0.0; 4] };
-        let Some(i) = self.danger.partition_point(|(d, _)| *d <= f).checked_sub(1) else { return [0.0; 4] };
-        let (at, now) = self.danger[i];
-        let before = i.checked_sub(1).map_or([0.0; 4], |j| self.danger[j].1);
-        let s = ((f - at) as f32 / EASE).min(1.0);
-        std::array::from_fn(|a| before[a] + (now[a] - before[a]) * s)
+    /// The gauges on frame `t`: the last decision's, eased in from the one before (None without danger or before
+    /// the first decision). A way that was no choice before or is none now is not eased.
+    pub fn gauges(&self, t: u64) -> Option<[Gauge; 3]> {
+        let tray = self.danger.as_ref()?;
+        let &f = usize::try_from(t).ok().and_then(|t| self.frames.get(t))?;
+        let i = tray.decisions.partition_point(|d| d.frame <= f).checked_sub(1)?;
+        let now = tray.decisions[i];
+        let Some(before) = i.checked_sub(1).map(|j| tray.decisions[j]) else { return Some(now.gauges) };
+        let s = ((f - now.frame) as f32 / EASE).min(1.0);
+        let ease = |a: Option<f32>, b: Option<f32>| match (a, b) {
+            (Some(a), Some(b)) => Some(a + (b - a) * s),
+            (_, b) => b,
+        };
+        Some(std::array::from_fn(|g| {
+            let (a, b) = (before.gauges[g], now.gauges[g]);
+            if a.kind != b.kind {
+                return b;
+            }
+            let ways = std::array::from_fn(|w| ease(a.ways[w], b.ways[w]));
+            Gauge { kind: b.kind, ways, whole: ease(a.whole, b.whole) }
+        }))
     }
 
     /// The picture's width, in its own pixels.
@@ -267,49 +307,136 @@ impl Pad {
         self.width * self.detail
     }
 
-    /// `image` (the pad) with each arm tinted by its heat.
-    fn heated(&self, image: &Image, heat: [f32; 4]) -> Image {
-        let arms = self.arms.get_or_init(|| arm_coverage(image.width, image.height));
-        let mut out = image.clone();
-        for (coverage, h) in arms.iter().zip(heat) {
-            let alpha = (h / HOTTEST).clamp(0.0, 1.0) * HEAT_ALPHA;
-            if alpha <= 0.0 {
-                continue;
-            }
-            for (p, &c) in out.rgba.as_chunks_mut::<4>().0.iter_mut().zip(coverage) {
-                let a = alpha * c;
-                if a > 0.0 {
-                    for k in 0..3 {
-                        p[k] = (f32::from(p[k]) * (1.0 - a) + f32::from(HEAT[k]) * a).round() as u8;
-                    }
-                }
-            }
+    /// The picture's height for its width `w`: the pad's, with the tray's below it with danger.
+    fn tall(&self, w: u32) -> u32 {
+        if self.danger.is_some() { (w as f32 * DANGER_ASPECT).round().max(1.0) as u32 } else { height(w) }
+    }
+
+    /// The pad with `buttons` held, and the tray's empty plate below it with danger: made once a set of buttons.
+    fn base(&self, buttons: u8) -> Arc<Image> {
+        if let Some(image) = self.drawn.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&buttons) {
+            return Arc::clone(image);
         }
-        out
+        // Drawn outside the lock: other threads keep reading the pictures already made.
+        let pad = draw(self.pixels(), buttons);
+        let image = if self.danger.is_some() {
+            let mut image = Image::new(pad.width, self.tall(pad.width));
+            image.rgba[..pad.rgba.len()].copy_from_slice(&pad.rgba);
+            let top = ASPECT + TRAY_GAP;
+            let plate = [
+                (Shape::rect(0.0, top, 1.0, top + TRAY, 0.045), BODY_EDGE),
+                (Shape::rect(0.006, top + 0.006, 0.994, top + TRAY - 0.006, 0.04), BODY),
+                (Shape::rect(0.035, top + 0.02, 0.965, top + TRAY - 0.02, 0.02), FACE),
+            ];
+            for (shape, colour) in plate {
+                let bounds = (shape.x0, shape.y0, shape.x1, shape.y1);
+                let rgb = [colour[0], colour[1], colour[2]];
+                paint(&mut image, bounds, rgb, 1.0, |x, y| f32::from(u8::from(shape.holds(x, y))));
+            }
+            image
+        } else {
+            pad
+        };
+        let mut drawn = self.drawn.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(drawn.entry(buttons).or_insert(Arc::new(image)))
     }
 }
 
-/// Each d-pad arm's coverage of every pixel of a pad `width` x `height` (4 x 4 samples a pixel).
-fn arm_coverage(width: u32, height: u32) -> [Vec<f32>; 4] {
-    const GRID: u32 = 4;
-    let unit = 1.0 / width as f32;
-    std::array::from_fn(|a| {
-        let mut out = vec![0.0f32; (width * height) as usize];
-        for py in 0..height {
-            for px in 0..width {
-                let mut hit = 0;
-                for sy in 0..GRID {
-                    for sx in 0..GRID {
-                        let x = (px as f32 + (sx as f32 + 0.5) / GRID as f32) * unit;
-                        let y = (py as f32 + (sy as f32 + 0.5) / GRID as f32) * unit;
-                        hit += u32::from(ARMS[a].holds(x, y));
-                    }
-                }
-                out[(py * width + px) as usize] = hit as f32 / (GRID * GRID) as f32;
-            }
+/// The tray's title and gauges drawn on `image` (the pad with its plate), in `font`. Each tile shows its way's
+/// P(Link is hit) in percent, each on its own (four dangerous ways all read high), "--" where that is no choice.
+fn draw_gauges(image: &mut Image, gauges: &[Gauge; 3], font: &Font) {
+    let top = ASPECT + TRAY_GAP;
+    let w = image.width as f32;
+    let px = LABEL * w;
+    let title_x = (0.5 - font.width(TITLE, px) / w / 2.0) * w;
+    font.draw(image, TITLE, px, title_x, (top + TITLE_Y) * w, [232, 196, 104, 255]);
+    let cy = top + GAUGE_Y;
+    for (gauge, &cx) in gauges.iter().zip(&GAUGE_X) {
+        let (tw, th) = TILE;
+        let reach_x = HUB / 2.0 + TILE_GAP + tw / 2.0;
+        let reach_y = HUB / 2.0 + TILE_GAP + th / 2.0;
+        for (&(vx, vy), p) in WAYS.iter().zip(gauge.ways) {
+            let centre = (cx + vx * reach_x, cy + vy * reach_y);
+            let text = p.map_or_else(|| "--".to_owned(), |p| format!("{:.0}%", p * 100.0));
+            tile(image, centre, TILE, p, &text, font);
         }
-        out
-    })
+        // The hub: dark, or the danger of a kind with no direction (the recorder).
+        let hub = gauge.whole.map(|p| format!("{:.0}%", p * 100.0)).unwrap_or_default();
+        tile(image, (cx, cy), (HUB, HUB), gauge.whole, &hub, font);
+        let (name, colour) = match gauge.kind {
+            Some(kind) => (kind.name(), [220, 220, 228, 255]),
+            None => ("ITEM", [96, 96, 108, 255]),
+        };
+        let size = LABEL.min(0.28 / name.len() as f32) * w;
+        font.draw(image, name, size, cx * w - font.width(name, size) / 2.0, (top + LABEL_Y) * w, colour);
+    }
+}
+
+/// How red a danger makes a tile, 0 to 1 (None: no choice).
+fn heat(p: Option<f32>) -> Option<f32> {
+    p.map(|p| (p / HOTTEST).clamp(0.0, 1.0).powf(0.6))
+}
+
+/// A tile's colour for a danger: grey to red by its heat, dark where it is no choice.
+fn heat_colour(p: Option<f32>) -> [u8; 3] {
+    let Some(h) = heat(p) else { return MASKED };
+    std::array::from_fn(|k| (f32::from(SAFE[k]) + (f32::from(HOT[k]) - f32::from(SAFE[k])) * h).round() as u8)
+}
+
+/// One tile of a gauge, `size` (width, height) at `centre`, coloured by the danger `p`, `text` written in its middle.
+fn tile(image: &mut Image, centre: (f32, f32), size: (f32, f32), p: Option<f32>, text: &str, font: &Font) {
+    let (hw, hh) = (size.0 / 2.0, size.1 / 2.0);
+    let shape = Shape::rect(centre.0 - hw, centre.1 - hh, centre.0 + hw, centre.1 + hh, 0.008);
+    let bounds = (shape.x0, shape.y0, shape.x1, shape.y1);
+    paint(image, bounds, heat_colour(p), 1.0, |x, y| f32::from(u8::from(shape.holds(x, y))));
+    if text.is_empty() {
+        return;
+    }
+    let w = image.width as f32;
+    let px = TILE_TEXT.min((size.0 - 0.012) / text.len() as f32) * w;
+    let colour = if p.is_some() { TILE_TEXT_COLOUR } else { MASKED_TEXT };
+    let baseline = centre.1 * w + font.ascent(px) / 2.0;
+    font.draw(image, text, px, centre.0 * w - font.width(text, px) / 2.0, baseline, colour);
+}
+
+/// `colour` laid over `image` at up to `alpha`, weighted by `cover(x, y)` (0 to 1) at 4 x 4 samples a pixel within
+/// `bounds` (x0, y0, x1, y1), all in the pad's units (the image's width is 1).
+fn paint(
+    image: &mut Image,
+    bounds: (f32, f32, f32, f32),
+    colour: [u8; 3],
+    alpha: f32,
+    cover: impl Fn(f32, f32) -> f32,
+) {
+    const GRID: u32 = 4;
+    let w = image.width as f32;
+    let pixel = |v: f32| v.max(0.0) as u32;
+    let (x0, y0) = (pixel((bounds.0 * w).floor()), pixel((bounds.1 * w).floor()));
+    let (x1, y1) = (pixel((bounds.2 * w).ceil()).min(image.width), pixel((bounds.3 * w).ceil()).min(image.height));
+    for py in y0..y1 {
+        for px in x0..x1 {
+            let mut c = 0.0;
+            for sy in 0..GRID {
+                for sx in 0..GRID {
+                    let x = (px as f32 + (sx as f32 + 0.5) / GRID as f32) / w;
+                    let y = (py as f32 + (sy as f32 + 0.5) / GRID as f32) / w;
+                    c += cover(x, y);
+                }
+            }
+            let a = alpha * c / (GRID * GRID) as f32;
+            if a <= 0.0 {
+                continue;
+            }
+            let i = ((py * image.width + px) * 4) as usize;
+            let p = &mut image.rgba[i..i + 4];
+            let under = f32::from(p[3]) / 255.0;
+            let out = a + under * (1.0 - a);
+            for k in 0..3 {
+                p[k] = ((f32::from(colour[k]) * a + f32::from(p[k]) * under * (1.0 - a)) / out).round() as u8;
+            }
+            p[3] = (out * 255.0).round() as u8;
+        }
+    }
 }
 
 /// A pad's height for its `width`.
@@ -319,28 +446,26 @@ pub fn height(width: u32) -> u32 {
 
 impl Live for Pad {
     fn size(&self) -> (u32, u32) {
-        (self.width, height(self.width))
+        (self.width, self.tall(self.width))
     }
 
     fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
-        let buttons = self.buttons(t);
-        let kept = self.drawn.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&buttons).cloned();
-        let image = match kept {
-            Some(image) => image,
-            None => {
-                // Drawn outside the lock: other threads keep reading the pictures already made.
-                let image = Arc::new(draw(self.pixels(), buttons));
-                let mut drawn = self.drawn.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                Arc::clone(drawn.entry(buttons).or_insert(image))
-            }
-        };
-        let heat = self.heat(t);
-        let image = if heat.iter().any(|&h| h > 0.0) { Arc::new(self.heated(&image, heat)) } else { image };
-        Ok(Some(LiveFrame { image, x: 0, y: 0 }))
+        let base = self.base(self.buttons(t));
+        let Some(tray) = &self.danger else { return Ok(Some(LiveFrame { image: base, x: 0, y: 0 })) };
+        // Before the first decision: the gauges' names, every way dark.
+        let unknown = |kind| Gauge { kind, ..Gauge::default() };
+        let gauges = self.gauges(t).unwrap_or([
+            unknown(Some(zelda::enums::ActionKind::Move)),
+            unknown(Some(zelda::enums::ActionKind::Sword)),
+            unknown(None),
+        ]);
+        let mut image = (*base).clone();
+        draw_gauges(&mut image, &gauges, &tray.font);
+        Ok(Some(LiveFrame { image: Arc::new(image), x: 0, y: 0 }))
     }
 
     fn place(&self, _t: u64) -> anyhow::Result<Option<(i32, i32, u32, u32)>> {
-        Ok(Some((0, 0, self.pixels(), height(self.pixels()))))
+        Ok(Some((0, 0, self.pixels(), self.tall(self.pixels()))))
     }
 
     fn in_order(&self) -> bool {
@@ -406,17 +531,38 @@ mod tests {
         assert_eq!(composed.pixel(4 + 44, 2 + 15)[3], 255, "composed at the canvas's size, A where it is");
     }
 
-    /// Up's arm heats as the network sees danger going up, eased in over EASE frames; the other arms stay cold.
+    /// The tray under the pad: each tile red by its danger, grey when safe, dark where it is no choice; from a
+    /// decision the gauges ease to its danger over EASE frames.
     #[test]
-    fn danger_heats_its_arm() {
-        let pad = Pad::new(vec![0; 12], Timeline::every(0, 12).frames().into(), 400, 1)
-            .with_danger(vec![(2, [HOTTEST, 0.0, 0.0, 0.0])]);
-        let up = |t: u64| at(&pad.at(t).unwrap().unwrap().image, DX, DY - 0.07);
-        let down = |t: u64| at(&pad.at(t).unwrap().unwrap().image, DX, DY + 0.07);
-        assert_eq!(up(1), DPAD, "no decision yet");
-        let (half, hot) = (up(2 + EASE as u64 / 2), up(2 + EASE as u64));
-        assert!(half[0] > DPAD[0] && half[0] < hot[0], "eased: {half:?} between {DPAD:?} and {hot:?}");
-        assert!(hot[0] > 180 && hot[1] < 80, "hot is red: {hot:?}");
-        assert_eq!(down(2 + EASE as u64), DPAD);
+    fn the_tray_shows_each_ways_danger() {
+        use zelda::enums::ActionKind;
+        let Some(rom) = test_rom::bytes().and_then(|b| zcore::Rom::from_ines(&b).ok()) else { return };
+        let gauge = |kind, ways| Gauge { kind: Some(kind), ways, whole: None };
+        let decision = |frame, up| Danger {
+            frame,
+            gauges: [
+                gauge(ActionKind::Move, [Some(up), Some(0.0), None, Some(0.0)]),
+                gauge(ActionKind::Sword, [Some(0.0); 4]),
+                Gauge::default(),
+            ],
+        };
+        let pad = Pad::new(vec![0; 40], Timeline::every(0, 40).frames().into(), 400, 1)
+            .with_danger(vec![decision(2, HOTTEST), decision(20, 0.0)], Arc::new(Font::game(rom.prg())));
+        assert_eq!(pad.size(), (400, (400.0 * DANGER_ASPECT).round() as u32));
+        // Each move tile's colour, at its left edge (clear of its number).
+        let cy = ASPECT + TRAY_GAP + GAUGE_Y;
+        let reach = (HUB / 2.0 + TILE_GAP + TILE.0 / 2.0, HUB / 2.0 + TILE_GAP + TILE.1 / 2.0);
+        let way = |t: u64, (vx, vy): (f32, f32)| {
+            let (x, y) = (GAUGE_X[0] + vx * reach.0 - TILE.0 / 2.0 + 0.006, cy + vy * reach.1);
+            at(&pad.at(t).unwrap().unwrap().image, x, y)
+        };
+        let colour = |c: [u8; 3]| [c[0], c[1], c[2], 255];
+        assert_eq!(way(1, WAYS[0]), colour(MASKED), "no decision yet");
+        let hot = way(2 + EASE as u64, WAYS[0]);
+        assert!(hot[0] > 230 && hot[1] < 90, "up is red: {hot:?}");
+        assert_eq!(way(2 + EASE as u64, WAYS[1]), colour(SAFE), "down is safe");
+        assert_eq!(way(2 + EASE as u64, WAYS[2]), colour(MASKED), "left is no choice");
+        let half = pad.gauges(20 + EASE as u64 / 2).unwrap()[0].ways[0].unwrap();
+        assert!((half - HOTTEST / 2.0).abs() < 1e-6, "eased half way: {half}");
     }
 }

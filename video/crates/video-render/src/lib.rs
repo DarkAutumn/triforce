@@ -29,6 +29,7 @@ pub mod splits;
 pub mod stage;
 pub mod text;
 pub mod visits;
+pub mod weights;
 pub mod world;
 
 use anyhow::{Context, bail};

@@ -8,13 +8,14 @@ from pathlib import Path
 
 from trivideo import _video
 from trivideo._video import (
-    ARRIVALS, CANVAS_NAMES, CONTROLLER_ASPECT, MONSTER_NAMES, RENDER_NAMES, WORLD_DUNGEONS, WORLD_OVERWORLD,
-    WORLD_SIZE)
+    ARRIVALS, CANVAS_NAMES, CONTROLLER_ASPECT, CONTROLLER_DANGER_ASPECT, MONSTER_NAMES, RENDER_NAMES, WORLD_DUNGEONS,
+    WORLD_OVERWORLD, WORLD_SIZE)
 
 __all__ = [
     "ARRIVALS",
     "CANVAS_NAMES",
     "CONTROLLER_ASPECT",
+    "CONTROLLER_DANGER_ASPECT",
     "MONSTER_NAMES",
     "RENDER_NAMES",
     "REPLAY_MODES",
@@ -30,7 +31,7 @@ __all__ = [
     "controller",
     "attention",
     "network_chart",
-    "network_weights",
+    "network_flight",
     "explode",
     "explode_progress",
     "follow_path",
@@ -175,12 +176,13 @@ def explode_progress() -> tuple[int, int]:
 
 
 def controller(replay: Replay, width: int, detail: int = 1, frames: list[int] | None = None,
-               danger: bool = False) -> "Canvas":
+               danger: bool = False, font: str = "game") -> "Canvas":
     """The controller of `replay`: a canvas of an NES pad `width` pixels wide (CONTROLLER_ASPECT of it high), drawn
     `detail` times finer than that (sharp beside a game scaled up), its frame t lighting the buttons held on replay
     frame `frames[t]` (by default the one `replay`'s frame t shows: frames it leaves out are left out here too);
-    `danger`: each d-pad arm heated red by the danger the network saw in moving that way (its hit head, recorded)."""
-    return Canvas(_video.controller(replay._inner, width, detail, frames, danger))
+    `danger`: a tray below it (CONTROLLER_DANGER_ASPECT of the width tall in all) showing how likely the network saw
+    Link hit moving, attacking and using his item, each way (its hit head, recorded), labelled in `font`."""
+    return Canvas(_video.controller(replay._inner, width, detail, frames, danger, font))
 
 
 def network_chart(replay: Replay, capture: str | Path, width: int, height: int, frames: list[int] | None = None,
@@ -197,9 +199,12 @@ def attention(replay: Replay, capture: str | Path, windows: list[tuple[str, int,
     return Canvas(_video.attention(replay._inner, Path(capture), windows, detail))
 
 
-def network_weights(path: str | Path) -> "Canvas":
-    """The picture of a network's weights (`trivideo.network.weights`), every parameter a pixel, each block named."""
-    return Canvas(_video.network_weights(Path(path)))
+def network_flight(path: str | Path, width: int, height: int, frames: int, start: int = 0,
+                   font: str = "game") -> "Canvas":
+    """The flight over a network's weights (the plane `trivideo.network.weights` writes): a canvas `width` x `height`
+    whose frames from scene frame `start` on are the flight, `frames` long: close enough to read the weights' values,
+    then zooming out over the whole network, a count of the numbers on the screen at the bottom, in `font`."""
+    return Canvas(_video.network_flight(Path(path), width, height, frames, start, font))
 
 
 def replay_sound(replay: Replay, music: bool = True, effects: bool = True, heart_beep: bool = True,

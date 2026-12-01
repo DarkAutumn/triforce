@@ -1,25 +1,23 @@
-# The network's 4,960,772 weights, every one a pixel (blue positive, orange negative, black near zero, each block
-# scaled by its own spread), in the order the network reads them: the room's embedding and the tile grid's filters,
-# Link's attention, then the three towers and the heads. The camera shows the picture's whole width and pans down it
-# from top to bottom.
+# The network's 4,960,772 weights: first close enough to read a few of them (blue positive, orange negative), then
+# zooming out over all of them, each tensor in its true shape, the network's parts top to bottom as the data flows
+# through it (what it sees, its attention, the policy, the value, the danger), the count of the numbers on the screen
+# growing at the bottom.
 
 canvases:
   weights:
     - weights: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
+      size: [1920, 1080]
+      over: 40s
 
 cameras:
   cam:
     canvas: weights
     fit: width
-    start: top
-    moves:
-      - pan: bottom
-        over: 40s
 
 shots:
-  pan:
+  flight:
     show: cam
-    until: cam.done
+    for: 40s
 ---
 @0:00
 Five million numbers.

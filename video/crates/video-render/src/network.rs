@@ -1,19 +1,20 @@
 //! The network that plays a run, seen deciding (`video/DESIGN.md` "The network"): a capture's per-decision arrays
 //! (`video/py/trivideo/network_capture.py`: what it saw, its activations, its attention, the map's saliency, what it
 //! chose) read back, and the renders drawn from them: the chart of the whole network ([`Chart`]), Link's attention
-//! over the game ([`Attention`]: lines to the entities it attends to, or the map's saliency), the danger it sees in
-//! moving each way ([`move_danger`], drawn by `crate::controller::Pad`) and its weights as a picture ([`weights`]).
+//! over the game ([`Attention`]: lines to the entities it attends to, or the map's saliency) and the danger it saw in
+//! each choice ([`dangers`], drawn by `crate::controller::Pad`). Its weights are `crate::weights`.
 
 use crate::Image;
 use crate::canvas::{Live, LiveFrame};
 use crate::hud::HudState;
 use crate::replays::ReplayRender;
 use crate::text::Font;
-use anyhow::{Context, bail, ensure};
+use anyhow::{Context, ensure};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use zelda::enums::ActionKind;
 
 /// A replay's META as JSON text.
 pub fn replay_meta(bytes: &[u8]) -> anyhow::Result<String> {
@@ -21,11 +22,38 @@ pub fn replay_meta(bytes: &[u8]) -> anyhow::Result<String> {
     Ok(Value::Object(replay.meta().context("read the replay's META")?).to_string())
 }
 
-/// The danger the network saw in moving each way at each decision of a replay (the file's `bytes`): the decision's
-/// replay frame and, for up, down, left and right (the action directions N, S, W, E), the hit head's P(Link is hit)
-/// of MOVE that way for the shortest time (4 frames; 0 where it can't move that way). Decisions without a hit head
-/// are left out.
-pub fn move_danger(bytes: &[u8]) -> anyhow::Result<Vec<(u32, [f32; 4])>> {
+/// One gauge of the danger tray (`crate::controller::Pad::with_danger`): the kind of action it shows and P(Link is
+/// hit) doing it N, S, W, E (None: not a choice then, masked), or as a whole for a kind with no direction (the
+/// recorder).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gauge {
+    pub kind: Option<ActionKind>,
+    pub ways: [Option<f32>; 4],
+    pub whole: Option<f32>,
+}
+
+/// The danger the network saw at a decision, by the hit head recorded in the replay: moving, attacking (the sword,
+/// or its beams when they fly) and using the B item (whichever it could use), each at its shortest duration.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Danger {
+    /// The decision's replay frame.
+    pub frame: u32,
+    /// Move, attack, item.
+    pub gauges: [Gauge; 3],
+}
+
+/// The B items' action kinds.
+const ITEMS: [ActionKind; 6] = [
+    ActionKind::Bomb,
+    ActionKind::Boomerang,
+    ActionKind::Arrow,
+    ActionKind::Recorder,
+    ActionKind::Food,
+    ActionKind::Candle,
+];
+
+/// The danger the network saw at each decision of a replay (the file's `bytes`) that has a hit head's output.
+pub fn dangers(bytes: &[u8]) -> anyhow::Result<Vec<Danger>> {
     let replay = replay::Replay::parse(bytes.to_vec()).context("read the replay")?;
     let mut out = Vec::new();
     for decision in replay.decisions().context("read the replay's decisions")? {
@@ -33,10 +61,24 @@ pub fn move_danger(bytes: &[u8]) -> anyhow::Result<Vec<(u32, [f32; 4])>> {
         if decision.danger.is_none() {
             continue;
         }
-        let dangers = decision.dangers();
-        // Joint index (kind * 8 + direction) * 4 + duration: MOVE is kind 0, the shortest duration 0.
-        let of = |direction: u16| dangers.iter().find(|(j, _)| *j == direction * 4).map_or(0.0, |(_, p)| *p);
-        out.push((decision.frame, [of(0), of(1), of(2), of(3)]));
+        // Joint index (kind * 8 + direction) * 4 + duration, in increasing order: a kind and direction's first entry
+        // is its shortest legal duration.
+        let mut table = [[None::<f32>; 8]; 11];
+        for (j, p) in decision.dangers() {
+            let (kind, direction) = (usize::from(j / 32), usize::from(j / 4 % 8));
+            if let Some(cell) = table.get_mut(kind).and_then(|row| row.get_mut(direction)) {
+                cell.get_or_insert(p);
+            }
+        }
+        let open = |kind: ActionKind| table[kind.index()].iter().any(Option::is_some);
+        let gauge = |kind: ActionKind| {
+            let row = table[kind.index()];
+            let whole = (!zelda::actions::is_directional(kind)).then(|| row.iter().flatten().next().copied()).flatten();
+            Gauge { kind: Some(kind), ways: [row[0], row[1], row[2], row[3]], whole }
+        };
+        let attack = if open(ActionKind::Beams) { ActionKind::Beams } else { ActionKind::Sword };
+        let item = ITEMS.into_iter().find(|&k| open(k)).map_or_else(Gauge::default, gauge);
+        out.push(Danger { frame: decision.frame, gauges: [gauge(ActionKind::Move), gauge(attack), item] });
     }
     Ok(out)
 }
@@ -188,55 +230,6 @@ impl Capture {
     pub fn is_empty(&self) -> bool {
         self.frames.is_empty()
     }
-}
-
-/// One tensor on the weights wall: its name, where its first weight is (x, y), how many weights it has, and whether
-/// it starts a row under a band that names it.
-pub struct WeightBlock {
-    pub name: String,
-    pub x: u32,
-    pub y: u32,
-    pub parameters: u64,
-    pub labelled: bool,
-}
-
-/// The weights wall (`network_capture.py weights`): its pixels and its blocks.
-pub struct Weights {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
-    pub blocks: Vec<WeightBlock>,
-    pub parameters: u64,
-}
-
-const WEIGHTS_MAGIC: &[u8] = b"TFWGT1\n";
-
-/// The weights picture at `path`.
-pub fn weights(path: &Path) -> anyhow::Result<Weights> {
-    let raw = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
-    if !raw.starts_with(WEIGHTS_MAGIC) {
-        bail!("{} is not a weights picture", path.display());
-    }
-    let at = WEIGHTS_MAGIC.len();
-    let length = u32::from_le_bytes(raw[at..at + 4].try_into()?) as usize;
-    let header: Value = serde_json::from_slice(&raw[at + 4..at + 4 + length])?;
-    let size = |k: &str| header[k].as_u64().with_context(|| format!("no {k}")).map(|n| n as u32);
-    let (width, height) = (size("width")?, size("height")?);
-    let rgba = raw[at + 4 + length..].to_vec();
-    ensure!(rgba.len() == width as usize * height as usize * 4, "the picture is not {width} x {height}");
-    let blocks = header["blocks"]
-        .as_array()
-        .context("blocks")?
-        .iter()
-        .map(|b| WeightBlock {
-            name: b["name"].as_str().unwrap_or("").to_owned(),
-            x: b["x"].as_u64().unwrap_or(0) as u32,
-            y: b["y"].as_u64().unwrap_or(0) as u32,
-            parameters: b["parameters"].as_u64().unwrap_or(0),
-            labelled: b["label"].as_bool().unwrap_or(false),
-        })
-        .collect();
-    Ok(Weights { width, height, rgba, blocks, parameters: header["parameters"].as_u64().unwrap_or(0) })
 }
 
 // --- Drawing ---------------------------------------------------------------------------------------------------------
@@ -492,6 +485,13 @@ impl Attention {
     fn draw(&self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
         let Some(f) = self.replay.replay_frame(t)? else { return Ok(None) };
         let (Some(show), Some(i)) = (self.shown(f), self.capture.at(f)) else { return Ok(None) };
+        // Only while Link plays in the room the decision was made in: from a scroll's first frame (when the game
+        // leaves play mode at the screen's edge) nothing is drawn, so nothing of the room left is ringed in the next.
+        let state = |f: u32| self.states.get(f as usize).copied().unwrap_or_default();
+        let (now, then) = (state(f), state(self.capture.frames[i]));
+        if now.mode != zelda::executor::MODE_GAMEPLAY || (now.level, now.room) != (then.level, then.room) {
+            return Ok(None);
+        }
         let Some((px, py, _, _)) = Live::place(&*self.replay, t)? else { return Ok(None) };
         let d = self.detail as f32;
         let image = match show {
@@ -535,8 +535,11 @@ impl Live for Attention {
 
 /// The chart's design size: it is drawn at its own size, everything scaled from this.
 const DESIGN: (f32, f32) = (1920.0, 1080.0);
-/// Frames a new decision takes to sweep across the chart, left to right.
+/// Frames a new decision takes to sweep through the chart's boxes (a decision comes every 16 frames or so).
 const FLOW: f32 = 18.0;
+/// A box's sweep starts this much of FLOW after the box before it and takes this much of it.
+const STAGGER: f32 = 0.1;
+const SWEEP: f32 = 0.5;
 const BOX_TOP: [f32; 3] = [24.0, 32.0, 54.0];
 const BOX_BOTTOM: [f32; 3] = [11.0, 15.0, 28.0];
 const BOX_EDGE: [u8; 4] = [52, 64, 104, 255];
@@ -924,7 +927,9 @@ impl Chart {
         image
     }
 
-    /// Frame `t`'s picture: the decision in force, swept in over the one before.
+    /// Frame `t`'s picture: the decision in force, swept into each box over the one before, box by box in the
+    /// order the network computes (each box [`STAGGER`] of the sweep after the one before it, taking [`SWEEP`] of
+    /// it); the title and the frame number change at once.
     pub fn picture(&self, t: u64) -> Arc<Image> {
         let shown = usize::try_from(t).ok().and_then(|t| self.frames.get(t)).or(self.frames.last()).copied();
         let Some(i) = shown.and_then(|f| self.capture.at(f)) else { return Arc::new(self.base.clone()) };
@@ -935,19 +940,34 @@ impl Chart {
             return now;
         }
         let before = self.decision(i - 1);
-        let split = (s * self.width as f32).round() as u32;
-        let mut out = (*before).clone();
+        let mut out = (*now).clone();
+        let k = self.k();
         let row = self.width as usize * 4;
-        for y in 0..self.height as usize {
-            let a = y * row;
-            out.rgba[a..a + split as usize * 4].copy_from_slice(&now.rgba[a..a + split as usize * 4]);
-        }
-        // The sweep's edge, a soft bright band.
-        let band = 24.0 * self.k();
-        for y in 0..self.height as i32 {
-            for dx in -(band as i32)..=0 {
-                let x = split as i32 + dx;
-                blend(&mut out, x, y, [180, 220, 255], 0.35 * (1.0 + dx as f32 / band));
+        let (y0, y1) = ((BOX_Y.0 * k) as usize, ((BOX_Y.1 * k) as usize).min(self.height as usize));
+        for (c, (x0, x1, _)) in COLUMNS.iter().enumerate() {
+            let local = ((s - c as f32 * STAGGER) / SWEEP).clamp(0.0, 1.0);
+            if local >= 1.0 {
+                continue;
+            }
+            // Right of the box's sweep: still the decision before.
+            let (left, right) = ((x0 * k) as usize, ((x1 * k) as usize).min(self.width as usize));
+            let split = left + ((right - left) as f32 * local).round() as usize;
+            for y in y0..y1 {
+                let (a, b) = (y * row + split * 4, y * row + right * 4);
+                out.rgba[a..b].copy_from_slice(&before.rgba[a..b]);
+            }
+            // The sweep's edge, a soft bright band inside the box.
+            if local > 0.0 {
+                let band = 24.0 * k;
+                let inset = (4.0 * k) as i32;
+                for y in (y0 as i32 + inset)..(y1 as i32 - inset) {
+                    for dx in -(band as i32)..=0 {
+                        let x = split as i32 + dx;
+                        if x >= left as i32 + inset && x < right as i32 - inset {
+                            blend(&mut out, x, y, [180, 220, 255], 0.35 * (1.0 + dx as f32 / band));
+                        }
+                    }
+                }
             }
         }
         Arc::new(out)
@@ -973,21 +993,10 @@ impl Live for Chart {
 }
 
 /// `n` with its thousands apart: 4,960,772.
-fn grouped(n: u64) -> String {
+pub(crate) fn grouped(n: u64) -> String {
     let digits = n.to_string();
     let parts: Vec<&str> = digits.as_bytes().rchunks(3).rev().map(|c| std::str::from_utf8(c).unwrap_or("")).collect();
     parts.join(",")
-}
-
-/// The weights wall with each big block's name and size written in the band above it (in `font`).
-pub fn weights_image(weights: &Weights, font: &Font) -> Image {
-    let mut image = Image::new(weights.width, weights.height);
-    image.rgba.copy_from_slice(&weights.rgba);
-    for b in weights.blocks.iter().filter(|b| b.labelled) {
-        let label = format!("{}  {}", b.name.replace(['_', '.'], " ").to_uppercase(), grouped(b.parameters));
-        font.draw(&mut image, &label, 16.0, 8.0, b.y as f32 - 5.0, MUTED);
-    }
-    image
 }
 
 #[cfg(test)]

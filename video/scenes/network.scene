@@ -44,9 +44,9 @@ panels:
   controller:
     content: controller
     follow: cam
-    x: 1572
+    x: 1552
     y: 760
-    width: 72
+    width: 80
     scale: 4.5
     detail: 4
     danger: true

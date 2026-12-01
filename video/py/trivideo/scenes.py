@@ -133,10 +133,11 @@ class Item:
     level loading to the room open; the end of a level's and the ending's closing), `blank-screens: true` keeps the
     blank screens of going into or out of a cave or cellar; `hold` (frames: under, to) holds a short room's last
     frame. A monster (`monster`, a name of MONSTERS) is drawn as the game draws it, animating, in `level`'s `room`,
-    else in the first room the game spawns it in (`level`'s own rooms first, for its palette). `weights`: the weights
-    of the network that plays that replay, every parameter a pixel (`trivideo.network`). A replay in the world may
-    show the network's `attention` over it in stretches of its run (`Attention`). `x` and `y` are numbers or
-    expressions (`Length`)."""
+    else in the first room the game spawns it in (`level`'s own rooms first, for its palette). `weights`: a flight
+    over the weights of the network that plays that replay (`trivideo.network_flight`), `size` (width, height) big,
+    starting at the scene time `from` and taking `over` (a close view held, the zoom out, the whole held). A replay in
+    the world may show the network's `attention` over it in stretches of its run (`Attention`). `x` and `y` are
+    numbers or expressions (`Length`)."""
     canvas: str | None = None
     x: "Length" = 0
     y: "Length" = 0
@@ -165,6 +166,7 @@ class Item:
     monster_room: tuple[int | None, int | None] = (None, None)  # a monster's level and room
     attention: tuple["Attention", ...] = ()
     weights: str | None = None  # the replay whose network's weights it shows
+    flight: tuple[int, int, int, int] = (1920, 1080, 0, 1800)  # a weights flight's width, height, start, frames
 
 
 @dataclass(frozen=True)
@@ -237,7 +239,7 @@ class Panel:
     `height` of its own pixels (each `scale` screen pixels wide: a panel drawn in the game's pixels beside a game
     zoomed 4.5 takes 4.5), drawn `detail` times finer, in `font`; shown from `start` to `end` (scene frames, or a place
     in the run it follows: `runs.Position`; None: the scene's start, its end); `z` orders panels. A controller with
-    `danger` heats each d-pad arm by the danger the network saw in moving that way."""
+    `danger` has a tray below it: how likely the network saw Link hit moving, attacking and using his item, each way."""
     name: str
     content: str
     follow: str
@@ -519,7 +521,7 @@ EXPLODE_ONLY_KEYS = ("caves", "curtains", "blank-screens", "map", "hold-short-ro
 PLAYED_ONLY_KEYS = ("name", "until", "play", "highlights", "sound")  # what an exploded replay doesn't take
 REPLAY_ITEM_KEYS = ("replay", "name", "mode", "menus", "scrolls", *EXPLODE_ONLY_KEYS, "highlights", "start",
                     "skip-title-screen", "until", "play", "sound", "hold-rooms", "attention", *ITEM_KEYS)
-WEIGHTS_ITEM_KEYS = ("weights", *ITEM_KEYS)
+WEIGHTS_ITEM_KEYS = ("weights", "size", "from", "over", *ITEM_KEYS)
 ATTENTION_KEYS = ("show", "from", "until")
 ATTENTION_SHOWS = ("entities", "map")
 GAME_SOUND_KEYS = ("music", "effects", "low-health-beep", "volume")
@@ -547,7 +549,13 @@ def _item(where: str, item) -> Item:
         _keys(where, item, WEIGHTS_ITEM_KEYS)
         if not (REPO / str(item["weights"])).is_file():
             raise SceneError(f"{where}.weights: no replay {item['weights']} (paths are relative to {REPO})")
-        return Item(weights=str(item["weights"]), **placed)
+        size = item.get("size", [1920, 1080])
+        if not isinstance(size, list) or len(size) != 2:
+            raise SceneError(f"{where}.size: [width, height]")
+        start = duration(item["from"], f"{where}.from") if "from" in item else 0
+        flight = (_int(f"{where}.size", size[0], 1), _int(f"{where}.size", size[1], 1), start,
+                  duration(item.get("over", "30s"), f"{where}.over"))
+        return Item(weights=str(item["weights"]), flight=flight, **placed)
     if "canvas" in item:
         _keys(where, item, CANVAS_ITEM_KEYS)
         speed = _number(f"{where}.animation-speed", item.get("animation-speed", 1), positive=True)
@@ -1713,7 +1721,8 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None, horizon: in
         (cname, i), shown, _, _, speeds = sched.panels[panel.name]
         run = trivideo.replay(REPO / spec.canvases[cname][i].replay, "as-played", horizon=horizon)
         if panel.content == "controller":
-            return trivideo.controller(run, panel.width, panel.detail, frames=shown, danger=panel.danger)
+            return trivideo.controller(run, panel.width, panel.detail, frames=shown, danger=panel.danger,
+                                       font=font_files(panel.font)[0])
         if panel.content == "network":
             capture = network.capture(REPO / spec.canvases[cname][i].replay)
             return trivideo.network_chart(run, capture, panel.width, panel.height, frames=shown,
@@ -1733,7 +1742,8 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None, horizon: in
     def panel_size(panel: Panel) -> tuple[int, int]:
         if panel.height is not None:
             return panel.width, panel.height
-        return panel.width, max(1, math.floor(panel.width * trivideo.CONTROLLER_ASPECT + 0.5))
+        aspect = trivideo.CONTROLLER_DANGER_ASPECT if panel.danger else trivideo.CONTROLLER_ASPECT
+        return panel.width, max(1, math.floor(panel.width * aspect + 0.5))
 
     class Sizes(dict):
         """Every canvas's size, each worked out when first asked for."""
@@ -1758,14 +1768,17 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None, horizon: in
                 monsters[key] = trivideo.monster(item.monster, level, room)
             return monsters[key]
 
-    weight_pictures: dict[str, trivideo.Canvas] = {}
+    flights: dict[tuple, trivideo.Canvas] = {}
 
     def weights(item: Item) -> trivideo.Canvas:
-        """The picture of the weights of the network that plays `item.weights`, made once."""
+        """The flight over the weights of the network that plays `item.weights`, made once."""
+        key = (item.weights, item.flight)
         with guard:
-            if item.weights not in weight_pictures:
-                weight_pictures[item.weights] = trivideo.network_weights(network.weights(REPO / item.weights))
-            return weight_pictures[item.weights]
+            if key not in flights:
+                width, height, start, frames = item.flight
+                plane = network.weights(REPO / item.weights)
+                flights[key] = trivideo.network_flight(plane, width, height, frames, start)
+            return flights[key]
 
     def size(name: str) -> tuple[int, int]:
         """A canvas's size, known before it is made: a canvas is as big as the canvases on it (a replay draws over
@@ -1776,7 +1789,7 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None, horizon: in
         items = spec.canvases[name]
         boxes = [(place(i), sizes[i.canvas], i.scale) for i in items if i.canvas is not None]
         boxes += [(place(i), (monster(i).width, monster(i).height), i.scale) for i in items if i.monster is not None]
-        boxes += [(place(i), (weights(i).width, weights(i).height), i.scale) for i in items if i.weights is not None]
+        boxes += [(place(i), i.flight[:2], i.scale) for i in items if i.weights is not None]
         if not boxes:
             boxes = [(place(i), REPLAY_SIZES[i.mode] or (sizes[i.map] if i.map != "world"
                                                           else tuple(trivideo.WORLD_SIZE)), i.scale)

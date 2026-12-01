@@ -226,8 +226,9 @@ def test_the_network_shows_its_attention_its_weights_its_danger_and_itself():
     assert [(a.show, a.start, a.end) for a in item.attention] == [
         ("entities", scenes.runs.Position(0, 0x77), scenes.runs.Position(3, 0x7B)),
         ("map", scenes.runs.Position(3, 0x7B), None)]
-    wall = scenes.parse(f"canvases: {{a: [{{weights: {REPLAY}, x: 8}}]}}\n" + BASE, "t").canvases["a"][0]
-    assert (wall.weights, wall.replay, wall.x) == (REPLAY, None, 8)
+    flight = scenes.parse(f"canvases: {{a: [{{weights: {REPLAY}, x: 8, size: [960, 540], from: 2s, over: 30s}}]}}\n"
+                          + BASE, "t").canvases["a"][0]
+    assert (flight.weights, flight.replay, flight.x, flight.flight) == (REPLAY, None, 8, (960, 540, 120, 1800))
     pad, chart = scenes.parse(PANELS % ("pad: {content: controller, follow: cam, x: 0, y: 0, width: 9, danger: true}"
                                         "\n  chart: {content: network, follow: cam, x: 0, y: 0, width: 1920, "
                                         "height: 1080, from: 3x4a, until: 3x59}"), "t").panels
