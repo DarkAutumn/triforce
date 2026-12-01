@@ -323,6 +323,25 @@ start room, the window ending at each saved checkpoint (the numbered ones and th
   windowed mean of a heavy-tailed tail moves with a few timeouts: at 3 × the lower quartile + 5 s, wallmaster 7x0d
   (success unchanged) was flagged in 84 of 550 windows.
 
+**Curriculum tracks and starved families** (2.0.2.x, CaveFix60). `gen2-overworld/s2` trained 1831 iterations with
+two curriculum tracks, `ow-start` 0:0x2f:cave/S and `ow-zora` 0:0x47:cave/S, at 0 success (a start after the take-any
+cave's heart container was judged as having taken the other ware: `check_cave_waypoint`'s heart baseline), their
+curriculum stuck at the last point and their families at 1/20 of the others' episodes, and the check said healthy: it
+judged room starts only. Absolute flags now judge them too, each over a window of iterations that begins after the
+run's first 30%:
+
+- a **track** (family, start room and entry: `room/<room>/<entry>/curriculum_episodes` and `curriculum_success_rate`)
+  with 20 curriculum starts in its last 100 iterations, flagged under 0.05 success; where the run logs
+  `.../curriculum_point` (the starts' mean point / track length, logged from 2.0.2.x), flagged when no iteration of
+  its last 200 has a mean point below the first's (the point never moved);
+- a **starved family**: its episodes an iteration (room and curriculum starts) over the last 100 iterations under
+  1/4 of the median of the run's families (a run of one family has none).
+
+Calibrated on the gen2 runs (CaveFix60): `gen2-overworld/s2` is flagged at its 12 checkpoints from it684 (both tracks
+at 0.00 of ~270 starts; both families at 0.04-0.05 × the median); no other gen2 run is flagged by them (the nearest:
+boss-gleeok/s1 4:0x13/W at 0.22 success, rooms/s1-c1's equipment-room at 0.30 × the median, others/s1's patra at
+0.31, walkers/s1's like-like at 0.35). No gen2 run logs the point yet: that row is uncalibrated.
+
 A checkpoint is healthy when no judged room is flagged, unjudged when none could be judged (the run's first 30%: no
 level yet); the **last healthy checkpoint** is the latest healthy one.
 

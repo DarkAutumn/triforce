@@ -653,7 +653,8 @@ pub struct GameCompletion {
     closest: RefCell<Vec<(ClosestKey, Option<MapLocation>)>>,
     seeded_location: Option<MapLocation>,
     waypoints: Vec<Waypoint>,
-    /// Max hearts on entering the active `heart` waypoint's cave (to tell the heart container from the other ware).
+    /// Max hearts on entering the active `heart` waypoint's cave while its ware lies there (to tell the heart
+    /// container from the other ware); none for a start in the cave after the ware was taken.
     heart_baseline: Option<i32>,
     /// The shop's item-taken flag on entering the active purchase waypoint's cave (round 26): set during the visit
     /// without the ware held, another ware was bought.
@@ -1621,13 +1622,18 @@ impl GameCompletion {
         let cave = waypoint.location;
         let room = MapLocation::new(cave.level, cave.value, false);
         let here = state.full_location();
-        if heart && here == cave && self.heart_baseline.is_none() {
+        // The heart baseline is taken on the first frame in the cave while the ware still lies there. A start inside
+        // the cave after it was taken (a curriculum point past the pickup: 2.0.2.0's 0:0x2f and 0:0x47 tracks) takes
+        // none and the waypoint is done: the pickup was before the episode, and a baseline taken after it (12 at 0x2f,
+        // once the container lifted 11 to 12) read every exit as the other ware taken.
+        let done = waypoint_done(&self.map, waypoint, state);
+        if heart && here == cave && self.heart_baseline.is_none() && !done {
             self.heart_baseline = Some(state.max_health());
         }
         if purchase && here == cave && self.shop_baseline.is_none() {
             self.shop_baseline = Some(item_taken(cave, state));
         }
-        if waypoint_done(&self.map, waypoint, state) {
+        if done {
             if heart && self.heart_baseline.is_some_and(|b| state.max_health() <= b) {
                 self.missed = Some(format!("took the other ware in {cave}, not the heart container"));
             }

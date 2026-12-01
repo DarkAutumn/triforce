@@ -41,6 +41,17 @@ only a fall from where the run had been is flagged.
 - a mean: above ``RISE`` (4) × its median + ``RISE_FRAMES`` (600 frames, 10 s): a windowed mean of a heavy-tailed
   tail moves with a few timeouts (wallmaster 7x0d at 3 × the lower quartile + 5 s: flagged in 84 of 550 windows).
 
+**Curriculum tracks and starved families** (2.0.2.0: ``gen2-overworld/s2`` trained 1831 iterations with two tracks,
+``0:0x2f:cave/S`` and ``0:0x47:cave/S``, at 0 success, its curriculum stuck at their last point, and their families at
+1/20 of the others' episodes), absolute flags over windows of iterations from the burn-in's end:
+
+- a track (family, start room and entry: ``.../curriculum_episodes``, ``.../curriculum_success_rate``): its success
+  over the last ``CURRICULUM_WINDOW`` (100) iterations, with ``MIN_EPISODES`` curriculum starts, under
+  ``CURRICULUM_SUCCESS`` (0.05); where the run logs ``.../curriculum_point`` (2.0.2.x), its point when no iteration's
+  mean of the last ``POINT_WINDOW`` (200) fell below the first's;
+- a family (``family/<key>/episodes`` plus its curriculum starts) whose mean episodes an iteration over the last
+  ``STARVED_WINDOW`` (100) iterations is under ``STARVED_SHARE`` (1/4) of the median of the run's families.
+
 A checkpoint is healthy when none of its rooms is flagged, unjudged when none could be judged; the last healthy
 checkpoint is the latest healthy one.  A dip that recovered before a checkpoint flags only the checkpoints whose
 windows fall in it."""
@@ -59,7 +70,7 @@ from typing import Iterable, Optional
 import numpy as np
 
 HEALTH_NAME = 'health.json'
-SCHEMA = 2
+SCHEMA = 3
 WINDOW = 30
 EPISODES = 100
 MIN_EPISODES = 20
@@ -76,6 +87,13 @@ RISES = ('long_tail', 'long_after_kill', 'long_aimless')    # rates flagged when
 MEANS = ('tail', 'aimless')         # means of runs without those rates (gen1's), flagged above their run's median
 METRICS = (*FALLS, *RISES, *MEANS)
 FAMILY_WIDE = '*'
+CURRICULUM_WINDOW = 100            # iterations a curriculum track's success is judged over
+CURRICULUM_SUCCESS = 0.05          # ... flagged below this share of its curriculum starts
+POINT_WINDOW = 200                 # iterations a curriculum track's point must move within
+STARVED_WINDOW = 100               # iterations a family's episodes an iteration are averaged over
+STARVED_SHARE = 0.25               # ... flagged below this share of the run's families' median
+CURRICULUM = ('curriculum_success', 'curriculum_point')
+STARVED = 'starved'
 
 _ROOM = re.compile(r'^(?:family/([^/]+)/)?room/([^/]+)/[^/]+/(episodes|success_rate)$')
 # (pattern, metric, the count key's suffix, the base key's suffix): a rate's count over its own episodes.
@@ -87,6 +105,8 @@ _RATES = ((re.compile(r'^(?:family/([^/]+)/)?linger/room/([^/]+)/long_tail_episo
            'long_episodes', 'episodes'))
 _LINGER = re.compile(r'^(?:family/([^/]+)/)?linger/room/([^/]+)/tail_frames$')
 _WASTE = re.compile(r'^family/([^/]+)/waste_frames_per_episode$')
+_CURRICULUM = re.compile(r'^(?:family/([^/]+)/)?room/([^/]+/[^/]+)/curriculum_episodes$')
+_FAMILY_EPISODES = re.compile(r'^family/([^/]+)/(?:curriculum/)?episodes$')
 
 
 class Unhealthy(Exception):
@@ -107,9 +127,23 @@ class Subject:
 
 
 @dataclass
+class Track:
+    """One (family, room/entry)'s curriculum starts by iteration (``.../curriculum_episodes``): the episodes, their
+    successes, and (2.0.2.x's ``.../curriculum_point``) the sum of their points over the episodes that logged one."""
+    family: str
+    room: str
+    episodes: np.ndarray
+    successes: np.ndarray
+    points: np.ndarray
+    pointed: np.ndarray
+
+
+@dataclass
 class Series:
     iterations: np.ndarray
     subjects: list
+    tracks: list = field(default_factory=list)
+    families: dict = field(default_factory=dict)     # a lab run's family -> its episodes (room and curriculum starts)
 
 
 def read_series(path) -> Series:
@@ -129,6 +163,8 @@ def read_series(path) -> Series:
     weights = defaultdict(lambda: np.zeros(count))
     tails = defaultdict(lambda: np.zeros(count)), defaultdict(lambda: np.zeros(count))
     waste = defaultdict(lambda: np.zeros(count)), defaultdict(lambda: np.zeros(count))
+    curricula = defaultdict(lambda: np.zeros((4, count)))   # (episodes, successes, points, pointed)
+    families = defaultdict(lambda: np.zeros(count))
     for index, (_, values) in enumerate(rows):
         room_episodes: dict = defaultdict(float)
         for key, value in values.items():
@@ -159,6 +195,18 @@ def read_series(path) -> Series:
                 held = values[f'family/{match[1]}/episodes']
                 waste[0][match[1]][index] += value * held
                 waste[1][match[1]][index] += held
+            match = _CURRICULUM.match(key)
+            if match and value > 0:
+                track = curricula[(match[1] or '', match[2])]
+                track[0][index] += value
+                track[1][index] += value * values.get(key[:-len('episodes')] + 'success_rate', 0.0)
+                point = values.get(key[:-len('episodes')] + 'point')
+                if point is not None:
+                    track[2][index] += value * point
+                    track[3][index] += value
+            match = _FAMILY_EPISODES.match(key)
+            if match:
+                families[match[1]][index] += value
     # The means judge only a run without the rates (gen1's): the linger tail by room, the rows' aimless waste by family.
     if not any(key[2] == 'long_tail' for key in sums):
         for subject in tails[0]:
@@ -179,7 +227,10 @@ def read_series(path) -> Series:
                 subject.sums[metric] = sums[(family, room, metric)]
                 subject.weights[metric] = weights[(family, room, metric)]
         subjects.append(subject)
-    return Series(np.array([iteration for iteration, _ in rows], dtype=np.int64), subjects)
+    if any(family for family, _ in curricula):
+        curricula = {key: found for key, found in curricula.items() if key[0]}
+    tracks = [Track(family, room, *curricula[(family, room)]) for family, room in sorted(curricula)]
+    return Series(np.array([iteration for iteration, _ in rows], dtype=np.int64), subjects, tracks, dict(families))
 
 
 def _wanted(key: str) -> bool:
@@ -298,6 +349,53 @@ def judge_subject(subject: Subject, found: Windows, level: dict, index: int, ite
     return out
 
 
+def judge_track(track: Track, index: int, first: int, iterations: np.ndarray) -> list[dict]:
+    """A curriculum track's rows at ``index`` (the module docstring), each over a window of iterations that begins
+    at or after ``first`` (the burn-in's end) and holds ``MIN_EPISODES`` of its curriculum starts: its success over the
+    last ``CURRICULUM_WINDOW`` iterations, flagged under ``CURRICULUM_SUCCESS``; where the run logs the point, its
+    point over the last ``POINT_WINDOW`` iterations, flagged when no iteration's mean point fell below the first's."""
+    out = []
+    base = {'family': track.family, 'room': track.room}
+    start = index + 1 - CURRICULUM_WINDOW
+    held = float(track.episodes[start:index + 1].sum()) if start >= first else 0.0
+    if held >= MIN_EPISODES:
+        value = float(track.successes[start:index + 1].sum()) / held
+        out.append({**base, 'metric': 'curriculum_success', 'value': round(value, 4), 'limit': CURRICULUM_SUCCESS,
+                    'flagged': value < CURRICULUM_SUCCESS, 'margin': round(value - CURRICULUM_SUCCESS, 4),
+                    'episodes': round(held, 1), 'window': [int(iterations[start]), int(iterations[index])]})
+    start = index + 1 - POINT_WINDOW
+    pointed = track.pointed[start:index + 1] if start >= first else np.zeros(0)
+    if pointed.sum() >= MIN_EPISODES:
+        played = np.flatnonzero(pointed > 0) + start
+        means = track.points[played] / track.pointed[played]
+        lowest, began = float(means.min()), float(means[0])
+        out.append({**base, 'metric': 'curriculum_point', 'value': round(lowest, 4), 'level': round(began, 4),
+                    'flagged': lowest >= began, 'margin': round(began - lowest, 4),
+                    'episodes': round(float(pointed.sum()), 1),
+                    'window': [int(iterations[start]), int(iterations[index])]})
+    return out
+
+
+def judge_families(families: dict, index: int, first: int, iterations: np.ndarray) -> list[dict]:
+    """Each family's mean episodes an iteration (room and curriculum starts) over the last ``STARVED_WINDOW``
+    iterations, from the burn-in's end, against the median of the run's families played by then: flagged under
+    ``STARVED_SHARE`` of it (a family whose episodes stall to the step budget trains on few). None for a run of one."""
+    start = index + 1 - STARVED_WINDOW
+    if start < first:
+        return []
+    means = {family: float(found[start:index + 1].mean()) for family, found in families.items()
+             if found[:index + 1].any()}
+    median = float(np.median(list(means.values()))) if len(means) > 1 else 0.0
+    if median <= 0:
+        return []
+    window = [int(iterations[start]), int(iterations[index])]
+    return [{'family': family, 'room': FAMILY_WIDE, 'metric': STARVED, 'value': round(value, 1),
+             'level': round(median, 1), 'limit': round(STARVED_SHARE * median, 1),
+             'flagged': value < STARVED_SHARE * median, 'margin': round(value / median - STARVED_SHARE, 4),
+             'episodes': round(float(families[family][start:index + 1].sum()), 1), 'window': window}
+            for family, value in means.items()]
+
+
 def judge(series: Series, checkpoints: Iterable[int], window: int = WINDOW, episodes: int = EPISODES) -> dict:
     """Every checkpoint's verdict (``checkpoints``: iterations; one past the series' last is judged at its last):
     ``checkpoints`` (by iteration: ``healthy``, ``flags``, ``closest``: per metric the judged subject nearest its
@@ -305,6 +403,7 @@ def judge(series: Series, checkpoints: Iterable[int], window: int = WINDOW, epis
     and the settings."""
     iterations = series.iterations
     prepared = [(subject, windows(subject, window, episodes)) for subject in series.subjects]
+    first = math.ceil(BURN_IN * len(iterations))
     result = {}
     for checkpoint in sorted(set(int(c) for c in checkpoints)):
         index = int(np.searchsorted(iterations, checkpoint, side='right')) - 1
@@ -325,6 +424,11 @@ def judge(series: Series, checkpoints: Iterable[int], window: int = WINDOW, epis
                 continue
             judged += 1
             entries += judged_here
+        for track in series.tracks:
+            judged_here = judge_track(track, index, first, iterations)
+            judged += bool(judged_here)
+            entries += judged_here
+        entries += judge_families(series.families, index, first, iterations)
         closest = {}
         for entry in entries:
             if entry['metric'] not in closest or entry['margin'] < closest[entry['metric']]['margin']:
@@ -347,7 +451,9 @@ def settings(window: int = WINDOW, episodes: int = EPISODES) -> dict:
             'max_window': MAX_WINDOW, 'burn_in': BURN_IN, 'z': Z, 'success_margin': SUCCESS_MARGIN,
             'rate_margin': RATE_MARGIN, 'rise': RISE, 'rise_frames': RISE_FRAMES, 'quantile': QUANTILE,
             'long_tail_frames': LONG_TAIL_FRAMES, 'long_after_kill_frames': LONG_AFTER_KILL_FRAMES,
-            'long_aimless_frames': LONG_AIMLESS_FRAMES}
+            'long_aimless_frames': LONG_AIMLESS_FRAMES, 'curriculum_window': CURRICULUM_WINDOW,
+            'curriculum_success': CURRICULUM_SUCCESS, 'point_window': POINT_WINDOW, 'starved_window': STARVED_WINDOW,
+            'starved_share': STARVED_SHARE}
 
 
 # ------------------------------------------------------------------------------------------------------ runs
@@ -629,8 +735,23 @@ def refuse(records: dict, what: str, refuse_unjudged: bool = False):
 
 def flag_text(entry: dict) -> str:
     """One judged metric as text: ``ganon@d3first 9:0x42 success 0.43 (upper 0.55) < 0.75, 102 episodes it723-733``,
-    ``... long_tail 0.42 (lower 0.31) > 0.25 of 96, ...``, ``... tail 1098 > 640 frames, ...``."""
+    ``... long_tail 0.42 (lower 0.31) > 0.25 of 96, ...``, ``... tail 1098 > 640 frames, ...``, ``ow-start@d3first
+    0:0x2f:cave/S curriculum_success 0.00 < 0.05, 273 curriculum episodes it1732-1831``, ``... curriculum_point 0.89
+    never below 0.89, ...``, ``ow-start@d3first starved: 5.6 episodes an iteration < 28.3 (0.25 of the families'
+    median 113.2), it1732-1831``."""
     where = f"{entry['family']} {entry['room']}".strip()
+    if entry['metric'] == STARVED:
+        sign = '<' if entry['flagged'] else '>='
+        return (f"{entry['family']} starved: {entry['value']:.1f} episodes an iteration {sign} {entry['limit']:.1f} "
+                f"({STARVED_SHARE:g} of the families' median {entry['level']:.1f}), "
+                f"it{entry['window'][0]}-{entry['window'][1]}")
+    if entry['metric'] in CURRICULUM:
+        span = f"{entry['episodes']:.0f} curriculum episodes it{entry['window'][0]}-{entry['window'][1]}"
+        if entry['metric'] == 'curriculum_success':
+            sign = '<' if entry['flagged'] else '>='
+            return f"{where} curriculum_success {entry['value']:.2f} {sign} {entry['limit']:.2f}, {span}"
+        moved = 'never below' if entry['flagged'] else 'moved from'
+        return f"{where} curriculum_point {entry['value']:.2f} {moved} {entry['level']:.2f}, {span}"
     span = f"{entry['episodes']:.0f} episodes it{entry['window'][0]}-{entry['window'][1]}"
     if entry['metric'] in FALLS:
         sign = '<' if entry['flagged'] else '>='

@@ -408,3 +408,69 @@ def test_training_logs_the_time_from_a_bosss_kill_and_the_long_tails_by_start_ro
     assert summary['linger/room/1:0x35/long_after_kill_episodes'] == 1.0
     assert summary['linger/room/1:0x35/kill_to_item_frames'] == 30.0
     assert (summary['linger/room/1:0x35/episodes'], summary['linger/room/1:0x35/long_tail_episodes']) == (3.0, 1.0)
+
+
+def _write_curriculum_run(folder, iterations: int, families: dict, checkpoints=()):
+    """A lab run of several families: each iteration ``families[family](iteration)`` gives its room starts
+    (``episodes``, at 0.9 success in ``0:0x10/S``) and its curriculum starts in ``0:0x2f:cave/S`` (``curriculum``:
+    (episodes, success rate, point / length) or None), exact numbers as ``triforce.metrics`` logs them."""
+    folder.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for iteration in range(1, iterations + 1):
+        line = {'iteration': iteration}
+        for family, plan in families.items():
+            numbers = plan(iteration)
+            prefix = f'family/{family}/'
+            line[prefix + 'room/0:0x10/S/episodes'] = float(numbers['episodes'])
+            line[prefix + 'room/0:0x10/S/success_rate'] = 0.9
+            line[prefix + 'episodes'] = float(numbers['episodes'])
+            if numbers.get('curriculum'):
+                episodes, success, point = numbers['curriculum']
+                line[prefix + 'room/0:0x2f:cave/S/curriculum_episodes'] = float(episodes)
+                line[prefix + 'room/0:0x2f:cave/S/curriculum_success_rate'] = success
+                line[prefix + 'room/0:0x2f:cave/S/curriculum_point'] = point
+                line[prefix + 'curriculum/episodes'] = float(episodes)
+        lines.append(json.dumps(line))
+    (folder / 'metrics.jsonl').write_text('\n'.join(lines) + '\n')
+    (folder / 'ckpt.pt').write_bytes(b'final')
+    for iteration in checkpoints:
+        (folder / 'checkpoints' / f'it{iteration:06d}').mkdir(parents=True)
+        (folder / 'checkpoints' / f'it{iteration:06d}' / 'ckpt.pt').write_bytes(b'numbered')
+    return folder
+
+
+def test_a_dead_curriculum_track_and_its_starved_family_are_flagged(tmp_path):
+    """2.0.2.0's gen2-overworld/s2: a track at 0 success with its point stuck at 8 of 9, whose family's episodes stall
+    to a few an iteration, is flagged by its success, its point and the family's episodes once the windows begin after
+    the burn-in; a track that learns (success 0.7, its point moving every 20 iterations) and the busy families are
+    not.  Before the windows fit (it150: the success window would begin at it51, before the first 30%) nothing new
+    is judged."""
+    run = _write_curriculum_run(tmp_path / 'run', 300, {
+        'ow-start@d3first': lambda it: {'episodes': 2, 'curriculum': (3, 0.0, 8 / 9)},
+        'ow-ghini@d3first': lambda it: {'episodes': 100, 'curriculum': (3, 0.7, max(1, 8 - it // 20) / 9)},
+        'ow-leever@d3first': lambda it: {'episodes': 100},
+    }, (150,))
+    judged = health.judge_run(run)
+    flags = {(f['family'], f['room'], f['metric']) for f in judged['checkpoints'][300]['flags']}
+    assert flags == {('ow-start@d3first', '0:0x2f:cave/S', 'curriculum_success'),
+                     ('ow-start@d3first', '0:0x2f:cave/S', 'curriculum_point'),
+                     ('ow-start@d3first', health.FAMILY_WIDE, health.STARVED)}
+    assert judged['verdict'] == 'flagged' and judged['last_healthy'] == 150
+    assert not any(f['metric'] in (*health.CURRICULUM, health.STARVED) for f in judged['checkpoints'][150]['flags'])
+    texts = [health.flag_text(f) for f in judged['checkpoints'][300]['flags']]
+    assert 'ow-start@d3first 0:0x2f:cave/S curriculum_success 0.00 < 0.05, 300 curriculum episodes it201-300' in texts
+    assert 'ow-start@d3first starved: 5.0 episodes an iteration < 25.0 (0.25 of the families\' median 100.0), ' \
+           'it201-300' in texts
+    closest = judged['checkpoints'][300]['closest']
+    assert closest['curriculum_point']['family'] == 'ow-start@d3first'
+
+
+def test_training_logs_the_curriculum_point_by_start_room():
+    """``triforce.metrics``: a room's curriculum starts' mean point / track length (``lab.health``'s moving point)."""
+    rollout = metrics.RolloutMetrics()
+    for point in (8, 6):
+        rollout.add_episode({'outcome': 'failure', 'linger_room': [0, 0x2f, True], 'entry': 'S',
+                             'curriculum': {'track': 't', 'index': point, 'length': 9, 'point': point}})
+    summary = rollout.summary()
+    assert summary['room/0:0x2f:cave/S/curriculum_episodes'] == 2
+    assert abs(summary['room/0:0x2f:cave/S/curriculum_point'] - 7 / 9) < 1e-12

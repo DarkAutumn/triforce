@@ -59,7 +59,8 @@
   ``.../other_episodes`` and ``.../other_success_rate`` split the room starts by the layout the reset rule served
   (``info['route_layout']``: the route's planned spawn cycle or another reachable one), and
   ``.../curriculum_episodes`` and ``.../curriculum_success_rate`` count the curriculum starts in the room (not in
-  ``.../episodes``, which are room starts only).
+  ``.../episodes``, which are room starts only), and 2.0.2.x's ``.../curriculum_point`` is their mean current point /
+  track length (``lab.health`` flags a room whose point never moves).
 - ``linger/max_steps``, ``linger/max_frames``, ``linger/tail_steps``, ``linger/tail_frames``: means of the
   longest quiet streak and time since last progress; ``linger/worst_steps`` / ``linger/worst_frames`` are
   maxima across measured episodes. Curriculum starts use ``curriculum/linger/*``; absent data stays absent.
@@ -213,6 +214,7 @@ class RolloutMetrics:
             if room is not None:
                 self.rooms[(*room, 'curriculum_episodes')] += 1
                 self.rooms[(*room, 'curriculum_successes')] += info.get('outcome') == 'success'
+                self.rooms[(*room, 'curriculum_points')] += curriculum['point'] / curriculum['length']
             return
         self.episodes += 1
         self.outcomes[info.get('outcome', 'unknown')] += 1
@@ -366,6 +368,9 @@ class RolloutMetrics:
                 result[f'room/{room}/{entry}/{kind}_episodes'] = float(count)
                 successes = self.rooms[(room, entry, f'{kind}_successes')]
                 result[f'room/{room}/{entry}/{kind}_success_rate'] = successes / count
+                if kind == 'curriculum':
+                    points = self.rooms[(room, entry, 'curriculum_points')]
+                    result[f'room/{room}/{entry}/curriculum_point'] = points / count
         if self.curriculum_episodes:
             eps = float(self.curriculum_episodes)
             result['curriculum/episodes'] = eps
