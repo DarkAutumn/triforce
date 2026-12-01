@@ -65,6 +65,7 @@ code, the data and the `wizzrobe` token group (`groups.yaml`).
 | overworld | gen2-overworld/s2 | gen1-overworld/s1r2 (seed 4102) | 963 steps/s (normal 777): IN BOUNDS | it1831 (final) healthy; it1368, it1482, it1596 FLAGGED (lynel 0x07 0.00, octorok 0x4c 0.68, ghini 0x21 0.16; healthy from it1710) | its 1750-1831: 1.00 (gen1 1.00); 0x55 N 0.65 (0.71), 0x3f N 0.78 (0.75), every other entry 0.96-1.00. **Two dead tracks** (gen7): ow-start 0:0x2f:cave/S and ow-zora 0:0x47:cave/S, curriculum success 0.00 from it300 to the end at start fraction 0.89, each episode lingering to `max_steps`. They took ~89% of the two families' env time: 211 zora and 223 ow-start episodes in 1750-1831 against gen1's 6,626 and 8,358, and the zora rooms got 5-30 room starts each. The health check skips curriculum starts. No other gen2 run has a track under 0.30 |
 | overworld | gen2-overworld/s1 | | interrupted after 8 min (the lead's stop: the dead tracks) | | not shipped; neither is s2. Both rerun on gen28 (r41-int 1fd20685: the cave-waypoint fix, the health check's track and starvation rows) as **gen2-overworld/s1b** (seed 4101) and **s2b** (4102), gen1-overworld/s1r2's recipe. The fix is the only difference |
 | goriya | gen2-goriya/s2 | gen1-goriya/s1 (seed 4102) | 1,071 steps/s (normal 780): IN BOUNDS | all judged healthy (it1831, final) | its 1750-1831 vs s1's: 0.98 both; 7x1b W 0.89 (s1 0.87), 7x49 0.98 (0.96), 2x1e 0.98 (0.96); 7x1b tail 5.6 steps (1.6). Evaluation, 100 a state, s1 vs s2: 1780/1800 vs 1782/1800, 7x1b 88% vs 89%, a tie within noise. Hearts lost a visit 0.329 vs 0.396 (7x1b 2.20 vs 2.51, 7x49 0.62 vs 1.04) decide it: **Shipped: gen2-goriya/s1 it1831** |
+| wizzrobe | gen2-wizzrobe/s1 | gen1-wizzrobe/s1 | 1,146 steps/s (normal 786): IN BOUNDS | all judged healthy (it1831, final; it114-456 unjudged) | its 1750-1831 against gen1 s1's: 0.96 (0.97). 6x3a W 0.83 (0.85), 9x10 S 0.91 (0.91), 9x17 S 0.89 (0.95), 9x17 N 0.95 (1.00), 6x38 S 0.92 (0.93), 9x30 E 0.93 (0.94). The linger tails grew: 9x17 13.1 steps (0.2), 6x3a 11.2 (1.3), 6x38 7.9 (0.5). gen1 shipped its continuation `s1c1368`. Evaluation waits for s2 |
 
 ## Stage 2: the plan (Stage60; not launched)
 
@@ -169,9 +170,11 @@ the teachers and im768; then the lead's official 1000-run chains against 2.0.1.2
   long aimless over its last iterations), the check 2.0.1.0 lacked (Ganon and Aquamentus shipped collapsed then).
   The two flagged dips of gleeok c3 (it900, it1300) and the others' are not shipped checkpoints. So cache2's labels
   are safe to rehearse for every key.
-- **Stage 1 harvested nothing** (`harvested_fraction: 0` everywhere, round 43: one save state per door). The PPO
-  stage's own-arrival starts at 0.67 (below) go against that rule; the owner and the lead decide whether they come
-  back for PPO, and the arm runs with `harvested_fraction` 0 if they do not.
+- **Stage 1 harvested nothing** (`harvested_fraction: 0` everywhere, round 43: one save state per door). That rule
+  covers the teachers. The student's stages keep its own arrivals: the correction round, and the PPO arms at 0.67
+  (the lead, Dec 1). 2.0.1.0's correction round and 2.0.1.1/2.0.1.2 were built that way, and the arrivals are real
+  states from the network's own play, not edited ones. They are harvested fresh from the student being trained,
+  never taken from the old-walk snapshot `261124-gen2`.
 - **Darknut's task demonstrations** are schema 4 / observation 11 now (r46); the PPO stage still passes
   `--no-task-demos` (one change at a time against 2.0.1.x's recipe).
 
