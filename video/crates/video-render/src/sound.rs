@@ -22,7 +22,8 @@ const SOURCES: [&str; 3] = [include_str!("sound.rs"), zcore::sound::SOURCE, zcor
 /// The game's sound on the replay frames `frames` shows (the file's `bytes`), `mixes`' parts of it (one for the whole,
 /// else one a frame: frame i's part of the sound is `mixes[i]`'s, switched seamlessly): mono, 16-bit,
 /// [`SAMPLES_PER_FRAME`] a kept frame on average. The game's 60.0988 frames a second are played at the video's 60
-/// (0.16% slower, unheard), so frame t's sound starts at sample `t * SAMPLES_PER_FRAME`, within a sample.
+/// (0.16% slower, unheard), so frame t's sound starts at sample `t * SAMPLES_PER_FRAME`, within a sample. A frame shown
+/// several times in a row (slow motion) has its sound stretched over all of them, lower (as a tape played slower).
 pub fn read(rom: Arc<Rom>, bytes: Vec<u8>, frames: &Timeline, mixes: &[Mix]) -> anyhow::Result<Vec<i16>> {
     let frames = frames.frames();
     let Some(&first) = frames.first() else { return Ok(Vec::new()) };
@@ -48,8 +49,9 @@ pub fn read(rom: Arc<Rom>, bytes: Vec<u8>, frames: &Timeline, mixes: &[Mix]) -> 
     player.set_mix(mixes[0]);
     player.set_sound(Some(SAMPLES_PER_FRAME as f64 * zcore::sound::CPU_HZ / FRAME_CYCLES));
     let mut out = Vec::with_capacity(frames.len() * SAMPLES_PER_FRAME);
-    let mut kept = frames.iter().copied().enumerate().peekable();
-    while let Some(&(i, next)) = kept.peek() {
+    let sample = |s: f32| (s.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+    let mut i = 0;
+    while let Some(&next) = frames.get(i) {
         let at = player.frame();
         if at == next && mixes.len() > 1 && player.mix() != mixes[i] {
             player.set_mix(mixes[i]);
@@ -59,12 +61,27 @@ pub fn read(rom: Arc<Rom>, bytes: Vec<u8>, frames: &Timeline, mixes: &[Mix]) -> 
         }
         let audio = player.audio();
         if at == next {
-            out.extend(audio.iter().map(|s| (s.clamp(-1.0, 1.0) * 32767.0).round() as i16));
-            kept.next();
+            let times = frames[i..].iter().take_while(|&&f| f == next).count();
+            if times == 1 {
+                out.extend(audio.iter().map(|&s| sample(s)));
+            } else {
+                out.extend(stretched(audio, times).map(sample));
+            }
+            i += times;
         }
         audio.clear();
     }
     Ok(out)
+}
+
+/// `audio` stretched to `times` its length, each new sample between the two it falls between.
+fn stretched(audio: &[f32], times: usize) -> impl Iterator<Item = f32> + '_ {
+    let last = audio.len().saturating_sub(1);
+    (0..audio.len() * times).map(move |j| {
+        let x = j as f32 / times as f32;
+        let (k, t) = (x as usize, x.fract());
+        audio[k] + (audio[(k + 1).min(last)] - audio[k]) * t
+    })
 }
 
 /// [`read`], kept under `dir` as `<replay SHA-1>/sound-<key>.pcm` (raw 16-bit little-endian; made the first time,
@@ -143,5 +160,23 @@ mod tests {
         let part = |from: usize, to: usize| loudness(&heard[from * SAMPLES_PER_FRAME..to * SAMPLES_PER_FRAME]);
         let (before, off, after) = (part(20, 200), part(210, 400), part(410, 590));
         assert!(off < before * 0.5 && off < after * 0.5, "{before} {off} {after}");
+    }
+
+    /// Slow motion: the song's frames each shown twice give twice the samples, the frames after it heard as before.
+    #[test]
+    fn a_frame_shown_twice_is_heard_twice_as_long() {
+        let Some((rom, bytes)) = run() else { return };
+        let plain = Timeline::every(4800, 5100);
+        let slow: Vec<u32> = (4800..4900).flat_map(|f| [f, f]).chain(4900..5100).collect();
+        let heard = |t: &Timeline| read(Arc::clone(&rom), bytes.clone(), t, &[Mix::ALL]).unwrap();
+        let (plain, slow) = (heard(&plain), heard(&Timeline::of_frames(slow)));
+        assert!(slow.len().abs_diff(400 * SAMPLES_PER_FRAME) <= 2, "{} samples", slow.len());
+        let tail = 200 * SAMPLES_PER_FRAME;
+        assert_eq!(slow[slow.len() - tail..], plain[plain.len() - tail..], "after the slow stretch, the same");
+    }
+
+    #[test]
+    fn stretching_fills_between_the_samples() {
+        assert_eq!(stretched(&[0.0, 1.0, 2.0], 2).collect::<Vec<_>>(), [0.0, 0.5, 1.0, 1.5, 2.0, 2.0]);
     }
 }

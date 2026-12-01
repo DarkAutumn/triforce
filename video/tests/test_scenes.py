@@ -92,8 +92,9 @@ def test_a_replay_item_may_start_and_stop_at_places_and_play_stretches_faster():
     assert stretch.mix(item.sound) == 0 and item.sound.mix == scenes.runs.EFFECTS
     assert replay_item("start: 17000").start == 17000
     assert replay_item("play: [{from: 3x3d, to: 4x71, speed: 2}]").play[0].mix(None) is None
+    assert replay_item("play: [{from: 3x3d, to: 4x71, speed: 0.5}]").play[0].speed == 0.5
     for bad, message in (("name: 'a b'", "letters, digits"), ("until: soon", "is not a place in a run"),
-                         ("play: [{from: 3x3d, to: 4x71, speed: 0.5}]", "slower than the game"),
+                         ("play: [{from: 3x3d, to: 4x71, speed: 0.01}]", "slower than a game frame a second"),
                          ("play: [{from: 3x3d, to: 4x71}]", "its speed, its sound or both"),
                          ("play: [{from: 3x3d, to: 4x71, sound: {volume: 1}}]", "unknown key 'volume'"),
                          ("mode: explode, until: 3x3d", "an exploded replay .* takes no until")):

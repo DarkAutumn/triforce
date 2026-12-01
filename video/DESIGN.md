@@ -206,9 +206,11 @@ plain prose. The owner, Nov 28: "editable by me [...] crack open notepad and go 
   the file to play (`Moments::started`; the full run's: frame 4073, 108 frames before Link can move). A replay plays
   on the scene's clock (frame t of the scene is its frame t; one a camera jumps to, from the jump's frame: "Following
   a run"). `name:` names it for cameras, jumps and panels; `until:` a place in its run where it stops drawing (the
-  owner: "each replay has its own end"); `play:` its stretches played faster or with other sound, `- {from: 3x3d, to:
-  4x71, speed: 3, sound: {effects: false}}` (speed 1 or more: every third frame at 3; `sound` the parts changed, the
-  rest the replay's own; both back to the replay's own at `to`). A canvas is the size of the canvases on it; a
+  owner: "each replay has its own end"); `play:` its stretches played faster, slower or with other sound, `- {from:
+  3x3d, to: 4x71, speed: 3, sound: {effects: false}}` (speed 3: every third frame; 0.5: slow motion, each frame shown
+  twice, its game sound stretched over both, an octave lower (the owner, Dec 1); at least 1/60, a game frame a second;
+  `sound` the parts changed, the rest the replay's own; both back to the replay's own at `to`). view.py's + and -
+  play on top of it (0.5 at 30 frames a second: a quarter of the game's). A canvas is the size of the canvases on it; a
   replay draws over them wherever it goes. **An item's x and
   y, and a camera's anchors, may measure canvases** (the owner, Nov 29: "I'd like it expressed that way in the yaml
   too, not a hard value"): a number or a sum of numbers and `<canvas>.<left|top|width|height|right|bottom>` with
@@ -453,9 +455,12 @@ plain prose. The owner, Nov 28: "editable by me [...] crack open notepad and go 
   one set of stages draws a replay's frames one after another, 17 a second at a quarter of the size against 120 with
   16 lanes, the same bytes). It refuses a scene that would
   leave less than 32 GB free (`--scale 0.5`). It pauses at the end; space, Restart (Home, R), -10 s / +10 s (Left,
-  Right), a frame either way (comma, period), Loop (L), a slider. Saving the scene file builds it again: a script edit
-  alone keeps the frames and only redoes the voice; a broken edit keeps the last good build playing and says why.
-  `--screenshot PATH --at SECONDS` saves one frame.
+  Right), a frame either way (comma, period), Loop (L), Mute (M, `--mute`), a slider; + and - play 10 frames a second
+  faster or slower (as `play-zelda.py`; below 10 by 5, 2, 1: 1 to 240, the label says the rate; a scene's slow
+  stretch slower again by its speed), silent away from 60 (the sound is made for 60 a second; it comes back at 60).
+  Saving the scene file builds it again: a script edit alone keeps the frames
+  and only redoes the voice; a broken edit keeps the last good build playing and says why. `--screenshot PATH --at
+  SECONDS` saves one frame.
 - **`video/render.py [SCENE ...]`** (the owner, Nov 30: headless, "write to disk regularly and quickly", never the
   whole scene in memory) writes each scene (every scene without a name) as `video/movies/<scene>.mp4`, a part
   (`--start`, `--max-frames`) as `<scene>.<first>-<end>.mp4`, picture and sound as `view.py` plays them.

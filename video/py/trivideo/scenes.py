@@ -20,6 +20,7 @@ from trivideo import runs
 
 SCREEN = (1920, 1080)
 FPS = 60
+SLOWEST = 1 / FPS  # a stretch's slowest speed: a game frame a second
 UNTIL_LIMIT = 36_000  # frames an `until` may take before it is an error (10 minutes)
 SCENES_DIR = Path(__file__).resolve().parents[2] / "scenes"
 REPO = Path(__file__).resolve().parents[3]  # replay paths are relative to the checkout
@@ -198,8 +199,9 @@ class GameSound:
 
 @dataclass(frozen=True)
 class Play:
-    """A stretch of a replay (from the place `start` in its run to `end`, not included) played `speed` times as fast
-    (its frames between left out), with the parts of its sound in `sound` (each None: as the replay's own)."""
+    """A stretch of a replay (from the place `start` in its run to `end`, not included) played `speed` times as fast:
+    above 1 its frames between left out, below 1 slow motion, each frame shown 1 / `speed` times (its sound stretched
+    over them, lower); with the parts of its sound in `sound` (each None: as the replay's own)."""
     start: "int | runs.Position"
     end: "int | runs.Position"
     speed: float = 1.0
@@ -679,13 +681,15 @@ def _game_sound(where: str, raw) -> GameSound:
 
 
 def _play(where: str, raw) -> Play:
-    """A stretch played faster (`speed`, 1 or more) or with other sound (`sound`: the parts to change)."""
+    """A stretch played faster or slower (`speed`: 2 twice as fast, 0.5 half as fast, at least SLOWEST: a game frame a
+    second) or with other sound (`sound`: the parts to change)."""
     _keys(where, raw, PLAY_KEYS, ("from", "to"))
     if "speed" not in raw and "sound" not in raw:
         raise SceneError(f"{where}: a stretch changes its speed, its sound or both")
     speed = _number(f"{where}.speed", raw.get("speed", 1), positive=True)
-    if speed < 1:
-        raise SceneError(f"{where}.speed: {speed} is slower than the game; a stretch plays at 1 or faster")
+    if speed < SLOWEST:
+        raise SceneError(f"{where}.speed: {speed} is slower than a game frame a second (1/{FPS}); a stretch plays at "
+                         f"{SLOWEST:.4f} or faster")
     parts: dict[str, bool] = {}
     if "sound" in raw:
         sw = f"{where}.sound"

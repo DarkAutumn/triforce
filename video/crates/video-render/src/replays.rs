@@ -394,10 +394,11 @@ impl ReplayRender {
     }
 
     /// This render on an explicit timeline, entering at render frame `delay`: its frame `delay + i` shows replay
-    /// frame `frames[i]` (increasing; a scene's fast-forward, its cuts, its end), nothing before `delay` or past the
-    /// last. Its skips and start no longer count; [`ReplayRender::frame_map`] is this timeline (from its entry).
+    /// frame `frames[i]` (never going back; a scene's fast-forward, its slow motion repeating frames, its cuts, its
+    /// end), nothing before `delay` or past the last. Its skips and start no longer count; [`ReplayRender::frame_map`]
+    /// is this timeline (from its entry).
     pub fn planned(mut self, frames: Vec<u32>, delay: u64) -> anyhow::Result<ReplayRender> {
-        anyhow::ensure!(frames.windows(2).all(|w| w[0] < w[1]), "a replay's timeline goes forward");
+        anyhow::ensure!(frames.windows(2).all(|w| w[0] <= w[1]), "a replay's timeline never goes back");
         if let Some(&last) = frames.last() {
             anyhow::ensure!(last < self.frames, "frame {last} is past the replay's {} frames", self.frames);
         }

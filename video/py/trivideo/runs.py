@@ -81,8 +81,9 @@ class Window:
 
 def plan(base: list[int], end: int | None, windows: list[Window], mix: int) -> tuple[list[int], list[int]]:
     """A replay item's frames and the sound's parts on each: `base` (the replay frames it shows, its skips left out)
-    up to replay frame `end` (not shown), a window's frames `speed` times as fast (every `speed`th of them), each frame
-    `mix`'s parts or its window's."""
+    up to replay frame `end` (not shown), a window's frames `speed` times as fast (every `speed`th of them; below 1
+    each shown 1 / `speed` times on average: slow motion), each frame `mix`'s parts or its window's. The frames never
+    go back; they repeat only in a slow window."""
     frames: list[int] = []
     mixes: list[int] = []
     i = 0.0
@@ -91,7 +92,8 @@ def plan(base: list[int], end: int | None, windows: list[Window], mix: int) -> t
         if end is not None and f >= end:
             break
         window = next((w for w in windows if w.start <= f < w.end), None)
-        if not frames or f > frames[-1]:
+        slow = window is not None and window.speed < 1
+        if not frames or f > frames[-1] or (slow and f == frames[-1]):
             frames.append(f)
             mixes.append(mix if window is None or window.mix is None else window.mix)
         i += 1 if window is None else window.speed

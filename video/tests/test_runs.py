@@ -43,6 +43,14 @@ def test_a_plan_stops_where_asked_and_plays_its_stretches_faster():
                       62, 65, 67, 70, 72, 75, 77, 80, 82, 85, 87, 90, 92, 95, 97]
 
 
+def test_a_slow_stretch_shows_each_frame_again():
+    frames, mixes = runs.plan(list(range(10)), None, [runs.Window(3, 6, 0.5, mix=0)], 7)
+    assert frames == [0, 1, 2, 3, 3, 4, 4, 5, 5, 6, 7, 8, 9]
+    assert mixes == [7] * 3 + [0] * 6 + [7] * 4
+    frames, _ = runs.plan(list(range(4)), None, [runs.Window(0, 4, 0.25)], 7)
+    assert frames == [f for f in range(4) for _ in range(4)], "a quarter: each frame four times"
+
+
 def run(name: str, begin: int, frames: list[int], x0: float) -> runs.Run:
     """A run whose Link walks right a pixel a frame from (x0, 100)."""
     return runs.Run(name, begin, frames, [(x0 + i, 100.0) for i in range(len(frames))])
