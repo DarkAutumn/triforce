@@ -690,6 +690,13 @@ fn replay_mode(mode: &str) -> PyResult<ReplayMode> {
     }
 }
 
+/// The META of the replay at `path` as JSON text (the code that played it, its networks).
+#[pyfunction]
+fn replay_meta(path: PathBuf) -> PyResult<String> {
+    let bytes = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
+    video_render::network::replay_meta(&bytes).map_err(|e| err(format!("{}: {e:#}", path.display())))
+}
+
 /// The replay at `path` drawn `mode` (`as-played`: the whole screen; `overlay`: the play area where its room is in
 /// the world), from replay frame `start`, leaving out the menuing (`skip_menus`, always in an overlay) and the room
 /// scrolls (`skip_scrolls`); `highlights`: finding as it draws what the run was after (`video_render::highlight`),
@@ -836,25 +843,130 @@ fn panel_frames(py: Python<'_>, render: &ReplayRender, frames: Option<Vec<u32>>)
 
 /// The controller of `replay` (`video_render::controller`): a canvas of one live render, the pad `width` canvas pixels
 /// wide drawn `detail` times finer, its frame t the buttons held on replay frame `frames[t]` (by default the one
-/// `replay`'s frame t shows).
+/// `replay`'s frame t shows); `danger`: each d-pad arm heated by the danger the network saw in moving that way
+/// (`video_render::network::move_danger`).
 #[pyfunction]
-#[pyo3(signature = (replay, width, detail=1, frames=None))]
+#[pyo3(signature = (replay, width, detail=1, frames=None, danger=false))]
 fn controller(
     py: Python<'_>,
     replay: &PyReplay,
     width: u32,
     detail: u32,
     frames: Option<Vec<u32>>,
+    danger: bool,
 ) -> PyResult<PyCanvas> {
     let (frames, shown) = panel_frames(py, &replay.render, frames)?;
-    let pad = video_render::controller::Pad::of_replay(replay.render.bytes(), frames, width, detail)
+    let mut pad = video_render::controller::Pad::of_replay(replay.render.bytes(), frames, width, detail)
         .map_err(anyhow_err)?;
+    if danger {
+        pad = pad.with_danger(video_render::network::move_danger(replay.render.bytes()).map_err(anyhow_err)?);
+    }
     let (w, h) = pad.size();
     let mut canvas = rcanvas::Canvas::new(w, h);
-    let key = format!("controller/{shown}/{width}/{detail}");
+    let key = format!("controller/{shown}/{width}/{detail}/{danger}");
     let content = rcanvas::Content::Live { key, live: Arc::new(pad) };
     canvas.add(rcanvas::Item::new("pad", content, 0, 0)).map_err(anyhow_err)?;
     Ok(PyCanvas { name: format!("controller-{width}"), canvas })
+}
+
+/// The captures opened (`video_render::network::Capture`), by path: one is read once however many renders show it.
+type Captures = HashMap<PathBuf, Arc<video_render::network::Capture>>;
+static CAPTURES: LazyLock<Mutex<Captures>> = LazyLock::new(Default::default);
+
+/// A capture, opened once. The lock is taken with the GIL released: a thread waiting for it while holding the GIL
+/// would keep the one opening the file from getting the GIL back.
+fn capture(py: Python<'_>, path: PathBuf) -> PyResult<Arc<video_render::network::Capture>> {
+    py.detach(|| {
+        let mut kept = CAPTURES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(c) = kept.get(&path) {
+            return Ok(Arc::clone(c));
+        }
+        let opened = Arc::new(video_render::network::Capture::open(&path)?);
+        kept.insert(path, Arc::clone(&opened));
+        Ok(opened)
+    })
+    .map_err(anyhow_err)
+}
+
+/// The HUD's states of `replay`'s run to its horizon (each frame's objects too), read once and kept.
+fn hud_states(py: Python<'_>, replay: &PyReplay) -> PyResult<Arc<Vec<video_render::hud::HudState>>> {
+    let rom = Arc::clone(ROM.as_ref().map_err(err)?);
+    let render = Arc::clone(&replay.render);
+    let states = py
+        .detach(|| video_render::hud::states(rom, render.bytes(), &assets_root().join("replays"), render.horizon()))
+        .map_err(anyhow_err)?;
+    Ok(Arc::new(states))
+}
+
+/// The network deciding (`video_render::network::Chart`), from the capture at `capture` of `replay`'s run: a canvas of
+/// one live render `width` x `height` (designed at 1920 x 1080), its frame t the decision in force at replay frame
+/// `frames[t]` (by default the one `replay`'s frame t shows).
+#[pyfunction]
+#[pyo3(signature = (replay, capture, width, height, frames=None, font="game"))]
+fn network_chart(
+    py: Python<'_>,
+    replay: &PyReplay,
+    capture: PathBuf,
+    width: u32,
+    height: u32,
+    frames: Option<Vec<u32>>,
+    font: &str,
+) -> PyResult<PyCanvas> {
+    let (frames, shown) = panel_frames(py, &replay.render, frames)?;
+    let opened = self::capture(py, capture.clone())?;
+    let states = hud_states(py, replay)?;
+    let chart = video_render::network::Chart::new(opened, states, frames, self::font(font)?, (width, height));
+    let mut canvas = rcanvas::Canvas::new(width, height);
+    let key = format!("network-chart/{shown}/{}/{width}x{height}/{font}", capture.display());
+    canvas.add(rcanvas::Item::new("chart", rcanvas::Content::Live { key, live: Arc::new(chart) }, 0, 0))
+        .map_err(anyhow_err)?;
+    Ok(PyCanvas { name: "network-chart".into(), canvas })
+}
+
+/// Link's attention over `replay` drawn as an overlay (`video_render::network::Attention`), from the capture at
+/// `capture`: in each of `windows` (`("entities" | "map", from, until)`, replay frames, `until` not included) the
+/// entities he attends to or the map's saliency; a canvas the replay's area, drawn `detail` times finer.
+#[pyfunction]
+#[pyo3(signature = (replay, capture, windows, detail=4))]
+fn attention(
+    py: Python<'_>,
+    replay: &PyReplay,
+    capture: PathBuf,
+    windows: Vec<(String, u32, u32)>,
+    detail: u32,
+) -> PyResult<PyCanvas> {
+    use video_render::network::{Attention, Show};
+    let shown: Vec<(Show, u32, u32)> = windows
+        .iter()
+        .map(|(what, from, until)| match what.as_str() {
+            "entities" => Ok((Show::Entities, *from, *until)),
+            "map" => Ok((Show::Map, *from, *until)),
+            other => Err(err(format!("attention shows entities or map, not {other:?}"))),
+        })
+        .collect::<PyResult<_>>()?;
+    let opened = self::capture(py, capture.clone())?;
+    let states = hud_states(py, replay)?;
+    let live = Attention::new(Arc::clone(&replay.render), opened, states, shown, detail);
+    let (w, h) = live.size();
+    let mut canvas = rcanvas::Canvas::new(w, h);
+    let key = format!("attention/{}/{}/{windows:?}/{detail}", replay.render.key, capture.display());
+    canvas.add(rcanvas::Item::new("attention", rcanvas::Content::Live { key, live: Arc::new(live) }, 0, 0))
+        .map_err(anyhow_err)?;
+    Ok(PyCanvas { name: "attention".into(), canvas })
+}
+
+/// The network's weights as a picture (`network_capture.py weights`: every parameter a pixel, the blocks named): a
+/// canvas its size.
+#[pyfunction]
+fn network_weights(py: Python<'_>, path: PathBuf) -> PyResult<PyCanvas> {
+    let weights = py.detach(|| video_render::network::weights(&path)).map_err(anyhow_err)?;
+    let image = video_render::network::weights_image(&weights, &*self::font("game")?);
+    let (w, h) = (image.width, image.height);
+    let mut canvas = rcanvas::Canvas::new(w, h);
+    let render = Arc::new(video_render::Render { image, rooms: Vec::new() });
+    let key = format!("network-weights/{}", path.display());
+    canvas.add(rcanvas::Item::new("weights", rcanvas::Content::Render { key, render }, 0, 0)).map_err(anyhow_err)?;
+    Ok(PyCanvas { name: "network-weights".into(), canvas })
 }
 
 /// The game's sound on `replay`'s frames (`video_render::sound`: frames it leaves out leave their sound out too):
@@ -1060,13 +1172,9 @@ fn hud(
     font: &str,
 ) -> PyResult<PyCanvas> {
     let (frames, shown) = panel_frames(py, &replay.render, frames)?;
-    let rom = Arc::clone(ROM.as_ref().map_err(err)?);
-    let render = Arc::clone(&replay.render);
-    let states = py
-        .detach(|| video_render::hud::states(rom, render.bytes(), &assets_root().join("replays"), render.horizon()))
-        .map_err(anyhow_err)?;
+    let states = hud_states(py, replay)?;
     let prg: Arc<[u8]> = assets()?.prg().into();
-    let live = video_render::hud::Hud::new(prg, Arc::new(states), frames, (width, height), self::font(font)?);
+    let live = video_render::hud::Hud::new(prg, states, frames, (width, height), self::font(font)?);
     let mut canvas = rcanvas::Canvas::new(width, height);
     let key = format!("hud/{shown}/{width}x{height}/{font}");
     canvas.add(rcanvas::Item::new("hud", rcanvas::Content::Live { key, live: Arc::new(live) }, 0, 0))
@@ -1183,12 +1291,10 @@ fn held_rooms(py: Python<'_>, replay: &PyReplay) -> PyResult<PyCanvas> {
 mod _video {
     #[pymodule_export]
     use super::{
-        PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, canvas, controller, follow_path, held_rooms, hud,
-        index_progress, game_started, highlights, monster, render, render_frames, render_lanes, render_movie, replay,
-        replay_enemies,
-        replay_frames, replay_sound, room_entries, room_names, room_path, song_capture, speed_badge, splits_panel,
-        explode,
-        explode_progress,
+        PyCanvas, PyFollowPath, PyReplay, PyStage, assets_dir, attention, canvas, controller, follow_path, held_rooms,
+        hud, index_progress, game_started, highlights, monster, network_chart, network_weights, render, render_frames,
+        render_lanes, render_movie, replay, replay_enemies, replay_frames, replay_meta, replay_sound, room_entries,
+        room_names, room_path, song_capture, speed_badge, splits_panel, explode, explode_progress,
     };
 
     #[pymodule_init]

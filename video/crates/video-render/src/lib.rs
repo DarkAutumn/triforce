@@ -21,6 +21,7 @@ pub mod hud;
 pub mod moments;
 pub mod movie;
 pub mod names;
+pub mod network;
 pub mod replays;
 pub mod screen;
 pub mod sound;

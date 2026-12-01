@@ -221,6 +221,28 @@ def test_a_monster_is_an_item_by_name():
             scenes.parse(f"canvases: {{a: [{bad}]}}\n" + BASE, "t")
 
 
+def test_the_network_shows_its_attention_its_weights_its_danger_and_itself():
+    item = replay_item("attention: [{show: entities, from: ox77, until: 3x7b}, {show: map, from: 3x7b}]")
+    assert [(a.show, a.start, a.end) for a in item.attention] == [
+        ("entities", scenes.runs.Position(0, 0x77), scenes.runs.Position(3, 0x7B)),
+        ("map", scenes.runs.Position(3, 0x7B), None)]
+    wall = scenes.parse(f"canvases: {{a: [{{weights: {REPLAY}, x: 8}}]}}\n" + BASE, "t").canvases["a"][0]
+    assert (wall.weights, wall.replay, wall.x) == (REPLAY, None, 8)
+    pad, chart = scenes.parse(PANELS % ("pad: {content: controller, follow: cam, x: 0, y: 0, width: 9, danger: true}"
+                                        "\n  chart: {content: network, follow: cam, x: 0, y: 0, width: 1920, "
+                                        "height: 1080, from: 3x4a, until: 3x59}"), "t").panels
+    assert (pad.danger, chart.content, chart.danger) == (True, "network", False)
+    for bad, message in (("attention: [{show: thoughts, from: ox77}]", "is not one of entities, map"),
+                         ("attention: [{show: map}]", r"attention\[0\]: from is required"),
+                         ("mode: as-played, attention: [{show: map, from: ox77}]", "only a replay in the world")):
+        with pytest.raises(scenes.SceneError, match=message):
+            replay_item(bad)
+    with pytest.raises(scenes.SceneError, match="only a controller shows the danger"):
+        scenes.parse(PANELS % "p: {content: hud, follow: cam, x: 0, y: 0, width: 9, height: 9, danger: true}", "t")
+    with pytest.raises(scenes.SceneError, match="weights: no replay"):
+        scenes.parse("canvases: {a: [{weights: replays/nope.tfreplay}]}\n" + BASE, "t")
+
+
 def test_an_exploded_replay_never_menus_and_may_leave_things_out():
     text = f"canvases: {{a: [{{replay: {REPLAY}, mode: explode, scrolls: false}}]}}\n" + BASE
     item = scenes.parse(text, "t").canvases["a"][0]

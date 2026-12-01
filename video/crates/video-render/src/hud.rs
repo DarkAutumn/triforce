@@ -33,7 +33,7 @@ static HUD_CODE: LazyLock<String> = LazyLock::new(|| {
 
 /// `GameMode`, `CurLevel`, `RoomId`, `HeartValues`, `HeartPartial`, `InvRupees`, `InvKeys`, `InvBombs`,
 /// `InvMaxBombs`, `SelectedItemSlot`, `InvItems` (32 slots from $657: $00 sword ... $1D boomerang, $1E magic
-/// boomerang, $1F magic shield).
+/// boomerang, $1F magic shield), `ObjType`, `ObjX`, `ObjY`.
 mod ram {
     pub const GAME_MODE: usize = 0x012;
     pub const CUR_LEVEL: usize = 0x010;
@@ -46,16 +46,22 @@ mod ram {
     pub const MAX_BOMBS: usize = 0x67C;
     pub const SELECTED: usize = 0x656;
     pub const ITEMS: usize = 0x657;
+    pub const OBJ_TYPE: usize = 0x34F;
+    pub const OBJ_X: usize = 0x070;
+    pub const OBJ_Y: usize = 0x084;
 }
 
 /// Bytes a [`HudState`] takes in a kept file.
-pub const STATE_BYTES: usize = 64;
+pub const STATE_BYTES: usize = 128;
+/// Object slots a state keeps the places of: Link (0), the monsters ($01-$0B) and the rest to $13.
+pub const OBJECT_SLOTS: usize = 20;
 /// Monsters the drop list shows at most.
 pub const DROP_ROWS: usize = 4;
 
 /// What the HUD shows of one frame: the game mode, level and room, the hearts (`HeartValues`, `HeartPartial`),
 /// rupees, keys, bombs and the bag's size, the B item's slot, the items (`InvItems`), the drop counters, and up to
-/// [`DROP_ROWS`] listed monsters on screen with their next drop.
+/// [`DROP_ROWS`] listed monsters on screen with their next drop; and each object slot's type and place (`ObjType`,
+/// `ObjX`, `ObjY`: what the network's attention is drawn to over the game, `crate::network`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct HudState {
     pub mode: u8,
@@ -71,6 +77,8 @@ pub struct HudState {
     pub items: [u8; 32],
     pub counters: Counters,
     pub enemies: [Option<EnemyDrop>; DROP_ROWS],
+    /// Each object slot's (type, x, y), slot 0 Link.
+    pub objects: [[u8; 3]; OBJECT_SLOTS],
 }
 
 impl HudState {
@@ -95,11 +103,12 @@ impl HudState {
             items: ram[ram::ITEMS..ram::ITEMS + 32].try_into().expect("32 bytes"),
             counters: view.counters,
             enemies,
+            objects: std::array::from_fn(|s| [ram[ram::OBJ_TYPE + s], ram[ram::OBJ_X + s], ram[ram::OBJ_Y + s]]),
         }
     }
 
     /// Its bytes in a kept file: the fields in order, then the monsters (type, outcome, item id, the percent or the
-    /// bomb-kill flag).
+    /// bomb-kill flag), then the object slots (type, x, y) from byte 64.
     pub fn to_bytes(&self) -> [u8; STATE_BYTES] {
         let mut b = [0u8; STATE_BYTES];
         b[..10].copy_from_slice(&[
@@ -126,6 +135,9 @@ impl HudState {
                 Outcome::Table { item, percent } => (4, item.id(), percent as u8),
             };
             b[46 + 4 * i..50 + 4 * i].copy_from_slice(&[d.kind, tag, item, extra]);
+        }
+        for (s, object) in self.objects.iter().enumerate() {
+            b[64 + 3 * s..67 + 3 * s].copy_from_slice(object);
         }
         b
     }
@@ -158,6 +170,7 @@ impl HudState {
             items: b[10..42].try_into().expect("32 bytes"),
             counters: Counters { kill_cycle: b[42], kill_count: b[43], help_count: b[44], help_value: b[45] },
             enemies,
+            objects: std::array::from_fn(|s| b[64 + 3 * s..67 + 3 * s].try_into().expect("3 bytes")),
         }
     }
 

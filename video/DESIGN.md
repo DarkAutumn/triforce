@@ -488,6 +488,51 @@ scheduled from each replay's index); text placed by room or on the screen with `
 times and `until`s can refer to; easing, zooms, a camera following Link, transitions; beside each movie a JSON of
 its shot and cue times, which Remotion assembles with titles and captions.
 
+## The network (built Dec 1: the owner's four pieces, "build these things as best you can")
+
+What the network that plays a run was thinking, frame by frame, read back from the run itself: the danger on the
+controller's d-pad, its weights as a wall, its whole computation as a chart, its attention over the game.
+
+- **The capture** (`trivideo.network.capture(REPLAY)`, `video/py/trivideo/network_capture.py`): the run played
+  again at **the replay's own commit** (META's `commit`: `git archive` of the crates and `triforce/` into
+  `video/assets/network/code-<commit>/`, its `_native` built there once; the current code diverges, 2.0.1.2's run at
+  frame 12,985 under `video`'s route data), every decision forced to the recorded action through an
+  `_native.ExternalQueue` (the policy's logits: the recorded action the only one), so the observations are the run's
+  own. It checks that the inputs replayed are the replay's, frame for frame, and that the checkpoint's distribution
+  matches the recorded one at every decision (within 0.1 nats above the record's floor of -254/16; 2.0.1.2's run:
+  8,723 decisions, at most 0.032), then runs the network once more with hooks: the trunk and its parts, the tile
+  grid's three conv maps, the transformer's tokens and Link's attention row (two layers, four heads), the three
+  towers' activations, the 48 largest weight x activation edges between each tower's layers, the action's three
+  distributions, the hit head's 352 dangers, the value, and the map's **saliency** (gradient x input at the tile
+  embedding, summed over channels, of the action taken). The file (`TFNET1`): a JSON header (each array's dtype,
+  shape, offset and scale; the layout: the trunk's parts, the action names, the parameter count), then the arrays,
+  probabilities as bytes, activations quantized to int8 / uint8 by the array's 99.9th percentile, the rest exact.
+  `video/assets/network/<replay sha1>/capture-<code hash>.bin`, 185 MB for 2.0.1.2's run (its replay alone 49 s).
+- **The weights** (`network.weights(REPLAY)`, `network_weights.py`, `TFWGT1`): the checkpoint's 4,960,772 parameters
+  as one wall 1920 wide,
+  a pixel each in the network's order (blue positive, orange negative, black at zero, each tensor by its own 99th
+  percentile), every tensor of 8 rows or more starting a row under a band with its name and size, biases and norms
+  running on; 1920 x 3124. A scene item `- weights: REPLAY` (`network-weights.scene`: the camera fits its width, a
+  weight a pixel, and pans down it in 40 s).
+- **The danger d-pad**: a `controller` panel with `danger: true` heats each d-pad arm red by the hit head's
+  P(Link is hit) for MOVE that way (4 frames), as recorded in the replay's DECISIONS (no capture needed;
+  `network::move_danger`), at its hottest from 0.6, eased over 6 frames from one decision to the next.
+- **The chart** (a panel `content: network`, 1920 x 1080 designed): SEES (the tile grid with the entities on it,
+  their types and attention shares, the vector inputs), TILE FILTERS (the three conv maps), ATTENTION (Link to the 12
+  tokens, as thick as his attention; the tokens' activations), TRUNK, THINKS (the policy, value and danger towers,
+  their activations, the strongest edges), DECIDES (the action kinds, the direction, the duration, the value, the
+  352 dangers). Each new decision sweeps in left to right over 18 frames (the order the network computes in).
+- **Attention over the game** (a replay item's `attention:` list, in the world only: `- {show: entities|map, from:
+  PLACE, until: PLACE}`): `entities` draws a line from Link to each entity he attends to (the last layer's heads
+  averaged; at least 8%), as thick as its share, a ring on it, the token matched to its object slot by place
+  (`HudState::objects`); `map` lays the decision's saliency over the room as a heat (each decision by its own
+  largest, the weakest eighth left out, bilinear between the 8-pixel cells).
+- Code: `trivideo.network` (current code: the commit's export and build, `capture`, `weights`; each result kept by
+  its script's hash), `trivideo.network_capture` (run with the commit's code), `trivideo.network_weights`,
+  `video_render::network` (`Capture`, `Chart`,
+  `Attention`, `move_danger`, `weights_image`), `controller::Pad::with_danger`. Tests: `network::tests` (a capture
+  read back, scaled, and the decision in force), `controller::tests::danger_heats_its_arm`, `test_scenes`' parsing.
+
 ## The preview GUI (Python, built in part)
 
 What a piece will look like without rendering a video file: a PySide6 tool of its own (not `play-zelda.py`) that plays
@@ -795,3 +840,9 @@ Building and testing (directly, not through the job queue, until the owner says 
   little past it (`video_render::horizon`: the index, the moments, the HUD states and the sound; prefixes kept),
   the first cold range to 3x5b#2 in about 50 s instead of 7 minutes. `game_started` reads the moments only as far
   as the game's start.
+- **Dec 1, the network** ("The network" above; the owner: the danger d-pad, "5 million numbers", the chart as a
+  panel, attention as lines and as the map "over a few rooms"): the run's decisions reproduced at its own commit
+  (8,723, the inputs exact, the distributions within 0.032 nats), captured once; `network.scene` (the run into
+  Dungeon 3 with the lines, the saliency over 3x7b-3x5b, the chart over 3x4a-3x49, the danger pad) and
+  `network-weights.scene`. The chart and the attention open the capture from two threads: its cache's lock is taken
+  with the GIL released (taken with it held, the two waited on each other).

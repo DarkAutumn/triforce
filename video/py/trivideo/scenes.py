@@ -133,8 +133,10 @@ class Item:
     level loading to the room open; the end of a level's and the ending's closing), `blank-screens: true` keeps the
     blank screens of going into or out of a cave or cellar; `hold` (frames: under, to) holds a short room's last
     frame. A monster (`monster`, a name of MONSTERS) is drawn as the game draws it, animating, in `level`'s `room`,
-    else in the first room the game spawns it in (`level`'s own rooms first, for its palette). `x` and `y` are numbers
-    or expressions (`Length`)."""
+    else in the first room the game spawns it in (`level`'s own rooms first, for its palette). `weights`: the weights
+    of the network that plays that replay, every parameter a pixel (`trivideo.network`). A replay in the world may
+    show the network's `attention` over it in stretches of its run (`Attention`). `x` and `y` are numbers or
+    expressions (`Length`)."""
     canvas: str | None = None
     x: "Length" = 0
     y: "Length" = 0
@@ -161,6 +163,18 @@ class Item:
     sound: "GameSound | None" = None  # the game's own sound on the replay's frames, None: silent
     monster: str | None = None
     monster_room: tuple[int | None, int | None] = (None, None)  # a monster's level and room
+    attention: tuple["Attention", ...] = ()
+    weights: str | None = None  # the replay whose network's weights it shows
+
+
+@dataclass(frozen=True)
+class Attention:
+    """Where the network's attention is drawn over a replay in the world (`trivideo.attention`): `show` `entities`
+    (lines from Link to what he attends to) or `map` (how much each part of the room moved the action taken), from
+    the place `start` in its run to `end` (not included; None: its end)."""
+    show: str
+    start: "runs.Position | int"
+    end: "runs.Position | int | None" = None
 
 
 @dataclass(frozen=True)
@@ -218,11 +232,12 @@ class Panel:
     `title` and `subtitle`), `controller` (the NES pad, its buttons lit frame for frame; as tall as its width makes
     it), `room-names` (each named room's name on a plate as Link comes in), `hud` (our HUD: the drops, the counters,
     the items, rupees, keys, bombs and hearts; `trivideo.hud`), `speed` (the speed the run plays at, `3X >>`, on a
-    plate like a room name's while it is not the game's; `trivideo.speed_badge`). Its top-left at `x`, `y` on the
-    screen (screen pixels), `width` x `height` of its own pixels (each `scale` screen pixels wide: a panel drawn in
-    the game's pixels beside a game zoomed 4.5 takes 4.5), drawn `detail` times finer, in `font`; shown from `start`
-    to `end` (scene frames, or a place in the run it follows: `runs.Position`; None: the scene's start, its end); `z`
-    orders panels."""
+    plate like a room name's while it is not the game's; `trivideo.speed_badge`), `network` (the network deciding,
+    the whole of it, `trivideo.network_chart`). Its top-left at `x`, `y` on the screen (screen pixels), `width` x
+    `height` of its own pixels (each `scale` screen pixels wide: a panel drawn in the game's pixels beside a game
+    zoomed 4.5 takes 4.5), drawn `detail` times finer, in `font`; shown from `start` to `end` (scene frames, or a place
+    in the run it follows: `runs.Position`; None: the scene's start, its end); `z` orders panels. A controller with
+    `danger` heats each d-pad arm by the danger the network saw in moving that way."""
     name: str
     content: str
     follow: str
@@ -239,6 +254,8 @@ class Panel:
     splits: tuple[Split, ...] = ()
     start: "int | runs.Position | None" = None
     end: "int | runs.Position | None" = None
+    danger: bool = False
+
 
 @dataclass(frozen=True)
 class BackgroundSong:
@@ -501,20 +518,24 @@ MONSTER_ITEM_KEYS = ("monster", "level", "room", *ITEM_KEYS, "animation-speed")
 EXPLODE_ONLY_KEYS = ("caves", "curtains", "blank-screens", "map", "hold-short-rooms")
 PLAYED_ONLY_KEYS = ("name", "until", "play", "highlights", "sound")  # what an exploded replay doesn't take
 REPLAY_ITEM_KEYS = ("replay", "name", "mode", "menus", "scrolls", *EXPLODE_ONLY_KEYS, "highlights", "start",
-                    "skip-title-screen", "until", "play", "sound", "hold-rooms", *ITEM_KEYS)
+                    "skip-title-screen", "until", "play", "sound", "hold-rooms", "attention", *ITEM_KEYS)
+WEIGHTS_ITEM_KEYS = ("weights", *ITEM_KEYS)
+ATTENTION_KEYS = ("show", "from", "until")
+ATTENTION_SHOWS = ("entities", "map")
 GAME_SOUND_KEYS = ("music", "effects", "low-health-beep", "volume")
 PLAY_KEYS = ("from", "to", "speed", "sound")
 PANEL_KEYS = ("content", "follow", "x", "y", "width", "height", "scale", "z", "detail", "font", "title", "subtitle",
-              "splits", "from", "until")
-PANEL_CONTENTS = ("splits", "controller", "room-names", "hud", "speed")
+              "splits", "from", "until", "danger")
+PANEL_CONTENTS = ("splits", "controller", "room-names", "hud", "speed", "network")
 SPLIT_KEYS = ("name", "level", "wr", "boss")
 MAPS = ("world", "overworld", "dungeons")
 NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_-]*$")
 
 
 def _item(where: str, item) -> Item:
-    if not isinstance(item, dict) or sum(k in item for k in ("canvas", "replay", "monster")) != 1:
-        raise SceneError(f"{where}: an item is - canvas: NAME, - replay: PATH or - monster: NAME")
+    kinds = ("canvas", "replay", "monster", "weights")
+    if not isinstance(item, dict) or sum(k in item for k in kinds) != 1:
+        raise SceneError(f"{where}: an item is - canvas: NAME, - replay: PATH, - monster: NAME or - weights: PATH")
     placed = dict(
         x=_length(f"{where}.x", item.get("x", 0)),
         y=_length(f"{where}.y", item.get("y", 0)),
@@ -522,6 +543,11 @@ def _item(where: str, item) -> Item:
         scale=_int(f"{where}.scale", item.get("scale", 1), 1),
         dim=_number(f"{where}.dim", item.get("dim", 0), unit=True),
         transparency=_number(f"{where}.transparency", item.get("transparency", 0), unit=True))
+    if "weights" in item:
+        _keys(where, item, WEIGHTS_ITEM_KEYS)
+        if not (REPO / str(item["weights"])).is_file():
+            raise SceneError(f"{where}.weights: no replay {item['weights']} (paths are relative to {REPO})")
+        return Item(weights=str(item["weights"]), **placed)
     if "canvas" in item:
         _keys(where, item, CANVAS_ITEM_KEYS)
         speed = _number(f"{where}.animation-speed", item.get("animation-speed", 1), positive=True)
@@ -598,13 +624,32 @@ def _item(where: str, item) -> Item:
         _keys(hw, item["hold-short-rooms"], ("under", "to"), ("under", "to"))
         hold = (duration(item["hold-short-rooms"]["under"], f"{hw}.under"),
                 duration(item["hold-short-rooms"]["to"], f"{hw}.to"))
+    attention = _attention(f"{where}.attention", item["attention"]) if "attention" in item else ()
+    if attention and mode not in IN_THE_WORLD:
+        raise SceneError(f"{where}.attention: only a replay in the world ({' or '.join(IN_THE_WORLD)}) shows it")
     return Item(replay=str(item["replay"]), name=name, mode=mode, menus=menus,
                 scrolls=_bool(f"{where}.scrolls", item.get("scrolls", True)),
                 caves=_bool(f"{where}.caves", item.get("caves", True)),
                 curtains=_bool(f"{where}.curtains", item.get("curtains", True)),
                 blank_screens=_bool(f"{where}.blank-screens", item.get("blank-screens", False)),
                 map=world_map, hold=hold, start=start, until=until, play=play, highlights=highlights, sound=sound,
-                hold_rooms=_bool(f"{where}.hold-rooms", item.get("hold-rooms", False)), **placed)
+                hold_rooms=_bool(f"{where}.hold-rooms", item.get("hold-rooms", False)), attention=attention,
+                **placed)
+
+
+def _attention(where: str, raw) -> tuple[Attention, ...]:
+    """A replay's attention windows: `- show: entities | map, from: PLACE, until: PLACE` (until optional)."""
+    if not isinstance(raw, list) or not raw:
+        raise SceneError(f"{where}: a list of stretches (- show: entities, from: 3x5b, until: 3x4d)")
+    out = []
+    for i, window in enumerate(raw):
+        ww = f"{where}[{i}]"
+        _keys(ww, window, ATTENTION_KEYS, ("show", "from"))
+        if window["show"] not in ATTENTION_SHOWS:
+            raise SceneError(f"{ww}.show: {window['show']!r} is not one of {', '.join(ATTENTION_SHOWS)}")
+        end = _position(f"{ww}.until", window["until"]) if "until" in window else None
+        out.append(Attention(str(window["show"]), _position(f"{ww}.from", window["from"]), end))
+    return tuple(out)
 
 
 def _position(where: str, value) -> runs.Position | int:
@@ -729,6 +774,8 @@ def _panel(where: str, name: str, raw) -> Panel:
         raise SceneError(f"{where}.height: a controller is as tall as its width makes it")
     if content != "controller" and "height" not in raw:
         raise SceneError(f"{where}: a {content} panel needs its height")
+    if "danger" in raw and content != "controller":
+        raise SceneError(f"{where}.danger: only a controller shows the danger")
     for key in ("title", "subtitle", "splits"):
         if key in raw and content != "splits":
             raise SceneError(f"{where}.{key}: only a splits panel takes {key}")
@@ -744,7 +791,8 @@ def _panel(where: str, name: str, raw) -> Panel:
         subtitle=str(raw.get("subtitle", "")),
         splits=_split_rows(f"{where}.splits", raw["splits"]) if "splits" in raw else (),
         start=_frames(moment(raw["from"], f"{where}.from")) if "from" in raw else None,
-        end=_frames(moment(raw["until"], f"{where}.until")) if "until" in raw else None)
+        end=_frames(moment(raw["until"], f"{where}.until")) if "until" in raw else None,
+        danger=_bool(f"{where}.danger", raw.get("danger", False)))
 
 
 def _background_song(raw) -> BackgroundSong | None:
@@ -1593,6 +1641,7 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None, horizon: in
     import concurrent.futures  # noqa: PLC0415
 
     import trivideo  # noqa: PLC0415  (the pure part above reads files without the module's ROM)
+    from trivideo import network  # noqa: PLC0415
 
     sched = schedule(spec, horizon)
 
@@ -1622,6 +1671,8 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None, horizon: in
                 content, base = canvas(item.canvas), item.canvas
             elif item.monster is not None:
                 content, base = monster(item), f"monster-{item.monster}"
+            elif item.weights is not None:
+                content, base = weights(item), "weights"
             else:
                 content = open_replay(spec.path, item, sched.items.get((name, i)), horizon)[0]
                 base = f"replay-{Path(item.replay).stem}"
@@ -1643,6 +1694,18 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None, horizon: in
                 built.add(held, trivideo.held_rooms(content), *place(item), item.z - 1, item.scale)
                 if item.dim or item.transparency:
                     built.set(held, dim=item.dim, transparency=item.transparency)
+            if item.attention:
+                # The network's attention over it, in the stretches of its run named (`until` past the horizon or
+                # none: to the end).
+                windows = []
+                for k, w in enumerate(item.attention):
+                    start = _reach(spec.path, f"attention[{k}].from", item, w.start, horizon)
+                    end = None if w.end is None else _reach(spec.path, f"attention[{k}].until", item, w.end, horizon)
+                    if start is not None:
+                        windows.append((w.show, start, 2 ** 32 - 1 if end is None else end))
+                capture = network.capture(REPO / item.replay)
+                seen_name = f"{item_name}-attention"
+                built.add(seen_name, trivideo.attention(content, capture, windows), *place(item), item.z, item.scale)
         return built
 
     def panel_canvas(panel: Panel) -> trivideo.Canvas:
@@ -1650,7 +1713,11 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None, horizon: in
         (cname, i), shown, _, _, speeds = sched.panels[panel.name]
         run = trivideo.replay(REPO / spec.canvases[cname][i].replay, "as-played", horizon=horizon)
         if panel.content == "controller":
-            return trivideo.controller(run, panel.width, panel.detail, frames=shown)
+            return trivideo.controller(run, panel.width, panel.detail, frames=shown, danger=panel.danger)
+        if panel.content == "network":
+            capture = network.capture(REPO / spec.canvases[cname][i].replay)
+            return trivideo.network_chart(run, capture, panel.width, panel.height, frames=shown,
+                                          font=font_files(panel.font)[0])
         if panel.content == "splits":
             regular, bold = font_files(panel.font)
             rows = [(r.name, r.level, r.wr, r.boss) for r in panel.splits]
@@ -1691,6 +1758,15 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None, horizon: in
                 monsters[key] = trivideo.monster(item.monster, level, room)
             return monsters[key]
 
+    weight_pictures: dict[str, trivideo.Canvas] = {}
+
+    def weights(item: Item) -> trivideo.Canvas:
+        """The picture of the weights of the network that plays `item.weights`, made once."""
+        with guard:
+            if item.weights not in weight_pictures:
+                weight_pictures[item.weights] = trivideo.network_weights(network.weights(REPO / item.weights))
+            return weight_pictures[item.weights]
+
     def size(name: str) -> tuple[int, int]:
         """A canvas's size, known before it is made: a canvas is as big as the canvases on it (a replay draws over
         them, wherever it goes), or as its replays' area when it holds nothing else."""
@@ -1700,6 +1776,7 @@ def build(spec: Spec, scale: float = 1.0, reuse: dict | None = None, horizon: in
         items = spec.canvases[name]
         boxes = [(place(i), sizes[i.canvas], i.scale) for i in items if i.canvas is not None]
         boxes += [(place(i), (monster(i).width, monster(i).height), i.scale) for i in items if i.monster is not None]
+        boxes += [(place(i), (weights(i).width, weights(i).height), i.scale) for i in items if i.weights is not None]
         if not boxes:
             boxes = [(place(i), REPLAY_SIZES[i.mode] or (sizes[i.map] if i.map != "world"
                                                           else tuple(trivideo.WORLD_SIZE)), i.scale)

@@ -1,0 +1,71 @@
+# The network deciding: the run from its start into Dungeon 3, a room at 6 game pixels a pixel, the network's
+# attention over it (lines from Link to the entities it attends to, then the map's saliency over three rooms, then
+# the lines again), the controller's d-pad heating up red in the directions the network sees danger in, and for a
+# stretch the whole network as a chart over the screen.
+
+canvases:
+  world:
+    - canvas: overworld
+    - canvas: dungeons
+      y: 1584
+    - canvas: overworld-enemies
+      z: 1
+    - canvas: dungeons-enemies
+      y: 1584
+      z: 1
+    - replay: replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay
+      name: run
+      mode: follow-room
+      hold-rooms: true
+      skip-title-screen: true
+      until: 3x5c
+      sound:
+        music: false
+        effects: true
+        low-health-beep: false
+      # What the network attends to, drawn over the game: `entities`, a line from Link to each thing it attends to
+      # (as thick as its share); `map`, how much each part of the room moved the action it took.
+      attention:
+        - {show: entities, from: ox77, until: 3x7b}
+        - {show: map, from: 3x7b, until: 3x4b}
+        - {show: entities, from: 3x4b}
+      z: 3
+
+cameras:
+  # A room exactly 6 game pixels a pixel (256 x 176 to 1536 x 1056).
+  cam:
+    canvas: world
+    size: [1536, 1056]
+    follow: run
+    zoom: 1
+
+panels:
+  # The pad, its d-pad's arms heating up red by the danger the network sees in moving that way.
+  controller:
+    content: controller
+    follow: cam
+    x: 1572
+    y: 760
+    width: 72
+    scale: 4.5
+    detail: 4
+    danger: true
+  # The whole network deciding, over the screen for a stretch of the run.
+  chart:
+    content: network
+    follow: cam
+    x: 0
+    y: 0
+    width: 1920
+    height: 1080
+    from: 3x4a
+    until: 3x59
+    z: 1
+
+shots:
+  run:
+    show: {camera: cam, y: 12}
+    until: cam.done
+---
+@ox77
+The network deciding.

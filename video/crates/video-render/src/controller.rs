@@ -34,6 +34,13 @@ const RED: Rgba = [176, 30, 38, 255];
 const LIT: Rgba = [255, 255, 255, 255];
 const LIT_RED: Rgba = [255, 96, 96, 255];
 const GLOW: Rgba = [255, 230, 120, 255];
+/// The heat of a dangerous direction over its d-pad arm, at its strongest alpha ([`Pad::with_danger`]).
+const HEAT: Rgba = [235, 36, 30, 255];
+const HEAT_ALPHA: f32 = 0.85;
+/// The danger (P(Link is hit)) at which an arm is as hot as it gets.
+const HOTTEST: f32 = 0.6;
+/// Frames an arm's heat takes to go from one decision's danger to the next one's.
+const EASE: f32 = 6.0;
 
 /// A shape in the pad's own units (its width is 1, its height [`ASPECT`]): a rounded rectangle (`radius` 0 a plain
 /// one, half the smaller side a pill or a disc).
@@ -198,7 +205,8 @@ fn mix(under: Option<([f32; 3], f32)>, over: Rgba, alpha: f32) -> ([f32; 3], f32
 }
 
 /// A replay's controller, frame by frame: frame `t` shows the buttons held on replay frame `frames[t]` (none past its
-/// end), the pad `width` canvas pixels wide, drawn `detail` times finer (sharp beside a game scaled up).
+/// end), the pad `width` canvas pixels wide, drawn `detail` times finer (sharp beside a game scaled up); with a
+/// danger ([`Pad::with_danger`]) each d-pad arm heats up red by the danger the network saw in moving that way.
 #[derive(Debug)]
 pub struct Pad {
     inputs: Arc<[u8]>,
@@ -206,17 +214,36 @@ pub struct Pad {
     width: u32,
     detail: u32,
     drawn: Mutex<HashMap<u8, Arc<Image>>>,
+    /// Each decision's replay frame and its danger up, down, left, right (`crate::network::move_danger`).
+    danger: Vec<(u32, [f32; 4])>,
+    /// Each arm's coverage of every pixel of the picture, made with the first heat.
+    arms: std::sync::OnceLock<[Vec<f32>; 4]>,
 }
 
 impl Pad {
     pub fn new(inputs: Vec<u8>, frames: Arc<[u32]>, width: u32, detail: u32) -> Pad {
         let (width, detail) = (width.max(1), detail.max(1));
-        Pad { inputs: inputs.into(), frames, width, detail, drawn: Mutex::new(HashMap::new()) }
+        Pad {
+            inputs: inputs.into(),
+            frames,
+            width,
+            detail,
+            drawn: Mutex::new(HashMap::new()),
+            danger: Vec::new(),
+            arms: std::sync::OnceLock::new(),
+        }
     }
 
     /// The controller of a replay (the file's `bytes`) on the replay frames `frames` (one a frame of its own).
     pub fn of_replay(bytes: &[u8], frames: Arc<[u32]>, width: u32, detail: u32) -> anyhow::Result<Pad> {
         Ok(Pad::new(replay::Replay::parse(bytes.to_vec())?.inputs(), frames, width, detail))
+    }
+
+    /// This pad with the danger of each decision (its replay frame, increasing, and the danger of moving up, down,
+    /// left, right) heating the d-pad's arms: from each decision the heat goes to its danger over [`EASE`] frames.
+    pub fn with_danger(mut self, danger: Vec<(u32, [f32; 4])>) -> Pad {
+        self.danger = danger;
+        self
     }
 
     /// The buttons held on frame `t`.
@@ -225,10 +252,64 @@ impl Pad {
         shown.and_then(|&f| self.inputs.get(f as usize)).copied().unwrap_or(0)
     }
 
+    /// The danger each arm shows on frame `t`: the last decision's, eased in from the one before.
+    pub fn heat(&self, t: u64) -> [f32; 4] {
+        let Some(&f) = usize::try_from(t).ok().and_then(|t| self.frames.get(t)) else { return [0.0; 4] };
+        let Some(i) = self.danger.partition_point(|(d, _)| *d <= f).checked_sub(1) else { return [0.0; 4] };
+        let (at, now) = self.danger[i];
+        let before = i.checked_sub(1).map_or([0.0; 4], |j| self.danger[j].1);
+        let s = ((f - at) as f32 / EASE).min(1.0);
+        std::array::from_fn(|a| before[a] + (now[a] - before[a]) * s)
+    }
+
     /// The picture's width, in its own pixels.
     fn pixels(&self) -> u32 {
         self.width * self.detail
     }
+
+    /// `image` (the pad) with each arm tinted by its heat.
+    fn heated(&self, image: &Image, heat: [f32; 4]) -> Image {
+        let arms = self.arms.get_or_init(|| arm_coverage(image.width, image.height));
+        let mut out = image.clone();
+        for (coverage, h) in arms.iter().zip(heat) {
+            let alpha = (h / HOTTEST).clamp(0.0, 1.0) * HEAT_ALPHA;
+            if alpha <= 0.0 {
+                continue;
+            }
+            for (p, &c) in out.rgba.as_chunks_mut::<4>().0.iter_mut().zip(coverage) {
+                let a = alpha * c;
+                if a > 0.0 {
+                    for k in 0..3 {
+                        p[k] = (f32::from(p[k]) * (1.0 - a) + f32::from(HEAT[k]) * a).round() as u8;
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Each d-pad arm's coverage of every pixel of a pad `width` x `height` (4 x 4 samples a pixel).
+fn arm_coverage(width: u32, height: u32) -> [Vec<f32>; 4] {
+    const GRID: u32 = 4;
+    let unit = 1.0 / width as f32;
+    std::array::from_fn(|a| {
+        let mut out = vec![0.0f32; (width * height) as usize];
+        for py in 0..height {
+            for px in 0..width {
+                let mut hit = 0;
+                for sy in 0..GRID {
+                    for sx in 0..GRID {
+                        let x = (px as f32 + (sx as f32 + 0.5) / GRID as f32) * unit;
+                        let y = (py as f32 + (sy as f32 + 0.5) / GRID as f32) * unit;
+                        hit += u32::from(ARMS[a].holds(x, y));
+                    }
+                }
+                out[(py * width + px) as usize] = hit as f32 / (GRID * GRID) as f32;
+            }
+        }
+        out
+    })
 }
 
 /// A pad's height for its `width`.
@@ -253,6 +334,8 @@ impl Live for Pad {
                 Arc::clone(drawn.entry(buttons).or_insert(image))
             }
         };
+        let heat = self.heat(t);
+        let image = if heat.iter().any(|&h| h > 0.0) { Arc::new(self.heated(&image, heat)) } else { image };
         Ok(Some(LiveFrame { image, x: 0, y: 0 }))
     }
 
@@ -321,5 +404,19 @@ mod tests {
         assert!(shot == draw(300, A | LEFT));
         let composed = canvas.compose(0).unwrap().image;
         assert_eq!(composed.pixel(4 + 44, 2 + 15)[3], 255, "composed at the canvas's size, A where it is");
+    }
+
+    /// Up's arm heats as the network sees danger going up, eased in over EASE frames; the other arms stay cold.
+    #[test]
+    fn danger_heats_its_arm() {
+        let pad = Pad::new(vec![0; 12], Timeline::every(0, 12).frames().into(), 400, 1)
+            .with_danger(vec![(2, [HOTTEST, 0.0, 0.0, 0.0])]);
+        let up = |t: u64| at(&pad.at(t).unwrap().unwrap().image, DX, DY - 0.07);
+        let down = |t: u64| at(&pad.at(t).unwrap().unwrap().image, DX, DY + 0.07);
+        assert_eq!(up(1), DPAD, "no decision yet");
+        let (half, hot) = (up(2 + EASE as u64 / 2), up(2 + EASE as u64));
+        assert!(half[0] > DPAD[0] && half[0] < hot[0], "eased: {half:?} between {DPAD:?} and {hot:?}");
+        assert!(hot[0] > 180 && hot[1] < 80, "hot is red: {hot:?}");
+        assert_eq!(down(2 + EASE as u64), DPAD);
     }
 }

@@ -28,6 +28,9 @@ __all__ = [
     "assets_dir",
     "canvas",
     "controller",
+    "attention",
+    "network_chart",
+    "network_weights",
     "explode",
     "explode_progress",
     "follow_path",
@@ -171,11 +174,32 @@ def explode_progress() -> tuple[int, int]:
     return _video.explode_progress()
 
 
-def controller(replay: Replay, width: int, detail: int = 1, frames: list[int] | None = None) -> "Canvas":
+def controller(replay: Replay, width: int, detail: int = 1, frames: list[int] | None = None,
+               danger: bool = False) -> "Canvas":
     """The controller of `replay`: a canvas of an NES pad `width` pixels wide (CONTROLLER_ASPECT of it high), drawn
     `detail` times finer than that (sharp beside a game scaled up), its frame t lighting the buttons held on replay
-    frame `frames[t]` (by default the one `replay`'s frame t shows: frames it leaves out are left out here too)."""
-    return Canvas(_video.controller(replay._inner, width, detail, frames))
+    frame `frames[t]` (by default the one `replay`'s frame t shows: frames it leaves out are left out here too);
+    `danger`: each d-pad arm heated red by the danger the network saw in moving that way (its hit head, recorded)."""
+    return Canvas(_video.controller(replay._inner, width, detail, frames, danger))
+
+
+def network_chart(replay: Replay, capture: str | Path, width: int, height: int, frames: list[int] | None = None,
+                  font: str = "game") -> "Canvas":
+    """The whole network deciding (`trivideo.network.capture`'s file of `replay`'s run): what it sees, its filters,
+    Link's attention, its trunk, its towers and what it decides, a canvas `width` x `height` (designed at 1920 x
+    1080); frame t is the decision in force at replay frame `frames[t]`, a new one sweeping in left to right."""
+    return Canvas(_video.network_chart(replay._inner, Path(capture), width, height, frames, font))
+
+
+def attention(replay: Replay, capture: str | Path, windows: list[tuple[str, int, int]], detail: int = 4) -> "Canvas":
+    """Link's attention over `replay` (in the world), from its capture: in each window (`entities` or `map`, replay
+    frames from, until) lines to the entities he attends to, or the map's saliency; a canvas the replay's area."""
+    return Canvas(_video.attention(replay._inner, Path(capture), windows, detail))
+
+
+def network_weights(path: str | Path) -> "Canvas":
+    """The picture of a network's weights (`trivideo.network.weights`), every parameter a pixel, each block named."""
+    return Canvas(_video.network_weights(Path(path)))
 
 
 def replay_sound(replay: Replay, music: bool = True, effects: bool = True, heart_beep: bool = True,
