@@ -532,8 +532,9 @@ the controller, a flight over its weights, its whole computation as a chart, its
   while none): each a cross of four tiles round a hub, each tile its way's P(Link is hit) in percent (each on its
   own: four dangerous ways all read high), grey to red (as red as it gets at 30%), "--" dark where that way is no
   choice (masked); the recorder, with no direction, in the hub. From the hit head's dangers recorded in the replay's
-  DECISIONS (no capture needed; `network::dangers`: each kind and direction at its shortest legal duration), eased
-  over 6 frames from one decision to the next.
+  DECISIONS (no capture needed; `network::dangers`: each kind and direction at its most dangerous legal duration,
+  pressing that way and holding it; first it was the shortest, and the owner saw 0% moving right beside a Darknut in
+  3x5b, where the network gave 1% to 4 frames of it and 55% to 16), eased over 6 frames from one decision to the next.
 - **The chart** (a panel `content: network`, 1920 x 1080 designed): SEES (the tile grid with the entities on it,
   their types and attention shares, the vector inputs), TILE FILTERS (the three conv maps), ATTENTION (Link to the 12
   tokens, as thick as his attention; the tokens' activations), TRUNK, THINKS (the policy, value and danger towers,

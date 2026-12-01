@@ -33,7 +33,8 @@ pub struct Gauge {
 }
 
 /// The danger the network saw at a decision, by the hit head recorded in the replay: moving, attacking (the sword,
-/// or its beams when they fly) and using the B item (whichever it could use), each at its shortest duration.
+/// or its beams when they fly) and using the B item (whichever it could use), each way at its most dangerous legal
+/// duration (pressing that way and holding it: a 4-frame step beside a Darknut is safe where 16 frames of it are not).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Danger {
     /// The decision's replay frame.
@@ -61,13 +62,13 @@ pub fn dangers(bytes: &[u8]) -> anyhow::Result<Vec<Danger>> {
         if decision.danger.is_none() {
             continue;
         }
-        // Joint index (kind * 8 + direction) * 4 + duration, in increasing order: a kind and direction's first entry
-        // is its shortest legal duration.
+        // Joint index (kind * 8 + direction) * 4 + duration: a kind and direction's danger is its legal durations'
+        // highest.
         let mut table = [[None::<f32>; 8]; 11];
         for (j, p) in decision.dangers() {
             let (kind, direction) = (usize::from(j / 32), usize::from(j / 4 % 8));
             if let Some(cell) = table.get_mut(kind).and_then(|row| row.get_mut(direction)) {
-                cell.get_or_insert(p);
+                *cell = Some(cell.map_or(p, |q| q.max(p)));
             }
         }
         let open = |kind: ActionKind| table[kind.index()].iter().any(Option::is_some);
