@@ -459,7 +459,7 @@ def test_a_dead_curriculum_track_and_its_starved_family_are_flagged(tmp_path):
     assert not any(f['metric'] in (*health.CURRICULUM, health.STARVED) for f in judged['checkpoints'][150]['flags'])
     texts = [health.flag_text(f) for f in judged['checkpoints'][300]['flags']]
     assert 'ow-start@d3first 0:0x2f:cave/S curriculum_success 0.00 < 0.05, 300 curriculum episodes it201-300' in texts
-    assert 'ow-start@d3first starved: 5.0 episodes an iteration < 25.0 (0.25 of the families\' median 100.0), ' \
+    assert 'ow-start@d3first starved: 5.0 episodes an iteration < 15.0 (0.15 of the families\' median 100.0), ' \
            'it201-300' in texts
     closest = judged['checkpoints'][300]['closest']
     assert closest['curriculum_point']['family'] == 'ow-start@d3first'

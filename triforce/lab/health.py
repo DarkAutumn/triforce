@@ -50,7 +50,7 @@ only a fall from where the run had been is flagged.
   ``CURRICULUM_SUCCESS`` (0.05); where the run logs ``.../curriculum_point`` (2.0.2.x), its point when no iteration's
   mean of the last ``POINT_WINDOW`` (200) fell below the first's;
 - a family (``family/<key>/episodes`` plus its curriculum starts) whose mean episodes an iteration over the last
-  ``STARVED_WINDOW`` (100) iterations is under ``STARVED_SHARE`` (1/4) of the median of the run's families.
+  ``STARVED_WINDOW`` (100) iterations is under ``STARVED_SHARE`` (0.15) of the median of the run's families.
 
 A checkpoint is healthy when none of its rooms is flagged, unjudged when none could be judged; the last healthy
 checkpoint is the latest healthy one.  A dip that recovered before a checkpoint flags only the checkpoints whose
@@ -91,7 +91,7 @@ CURRICULUM_WINDOW = 100            # iterations a curriculum track's success is 
 CURRICULUM_SUCCESS = 0.05          # ... flagged below this share of its curriculum starts
 POINT_WINDOW = 200                 # iterations a curriculum track's point must move within
 STARVED_WINDOW = 100               # iterations a family's episodes an iteration are averaged over
-STARVED_SHARE = 0.25               # ... flagged below this share of the run's families' median
+STARVED_SHARE = 0.15               # ... flagged below this share of the run's families' median
 CURRICULUM = ('curriculum_success', 'curriculum_point')
 STARVED = 'starved'
 
@@ -737,7 +737,7 @@ def flag_text(entry: dict) -> str:
     """One judged metric as text: ``ganon@d3first 9:0x42 success 0.43 (upper 0.55) < 0.75, 102 episodes it723-733``,
     ``... long_tail 0.42 (lower 0.31) > 0.25 of 96, ...``, ``... tail 1098 > 640 frames, ...``, ``ow-start@d3first
     0:0x2f:cave/S curriculum_success 0.00 < 0.05, 273 curriculum episodes it1732-1831``, ``... curriculum_point 0.89
-    never below 0.89, ...``, ``ow-start@d3first starved: 5.6 episodes an iteration < 28.3 (0.25 of the families'
+    never below 0.89, ...``, ``ow-start@d3first starved: 5.6 episodes an iteration < 17.0 (0.15 of the families'
     median 113.2), it1732-1831``."""
     where = f"{entry['family']} {entry['room']}".strip()
     if entry['metric'] == STARVED:

@@ -335,12 +335,13 @@ run's first 30%:
   `.../curriculum_point` (the starts' mean point / track length, logged from 2.0.2.x), flagged when no iteration of
   its last 200 has a mean point below the first's (the point never moved);
 - a **starved family**: its episodes an iteration (room and curriculum starts) over the last 100 iterations under
-  1/4 of the median of the run's families (a run of one family has none).
+  0.15 × the median of the run's families (a run of one family has none).
 
 Calibrated on the gen2 runs (CaveFix60): `gen2-overworld/s2` is flagged at its 12 checkpoints from it684 (both tracks
-at 0.00 of ~270 starts; both families at 0.04-0.05 × the median); no other gen2 run is flagged by them (the nearest:
-boss-gleeok/s1 4:0x13/W at 0.22 success, rooms/s1-c1's equipment-room at 0.30 × the median, others/s1's patra at
-0.31, walkers/s1's like-like at 0.35). No gen2 run logs the point yet: that row is uncalibrated.
+at 0.00 of ~270 starts; both families at 0.045-0.05 × the median, a 3× margin under 0.15); no other gen2 run is
+flagged by them (the nearest: boss-gleeok/s1 4:0x13/W at 0.22 success, rooms/s1-c1's equipment-room at 0.30 × the
+median, others/s1's patra at 0.31, walkers/s1's like-like at 0.35, twice the line; 1/4 left them 0.05 above it). No
+gen2 run logs the point yet: that row is uncalibrated.
 
 A checkpoint is healthy when no judged room is flagged, unjudged when none could be judged (the run's first 30%: no
 level yet); the **last healthy checkpoint** is the latest healthy one.
