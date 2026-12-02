@@ -315,8 +315,11 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   route now brings. At two boss doors the draw sits well below them (`docs/preflight/starts.md`): Digdogger's `5_24e`
   draws half the containers or less on 66-67% of resets and full health on 0-1%, mean 3.7 hearts, where chains
   arrive at half or less 27-37%, full 13-16%, mean 5.1-5.5; Aquamentus' `1_35s` draws a heart or less on 15% and
-  full on 13%, where chains arrive at a heart or less 0-1%, full 35-47%. A later team could as well arrive below a
-  table made from better play; the check is the same either way.
+  full on 13%, where chains arrive at a heart or less 0-1%, full 35-47%. Across r41-int's tasks the table's entries
+  for a room sit a heart or 20 points of full health from 2.0.2.0's arrivals at 28 of the doors that draw from it:
+  below them at 20 (1x35, 5x24, 1x45, 4x32, Vire's and Wizzrobe's rooms among them), above them at 8 (7x2a, 7x1c,
+  9x32, 9x56, 7x0d, 6x78, Patra's 9x27 from N and 9x16 from S). The table is keyed by room, so a room entered from two
+  sides gets one set of entries for both.
 - **Noticed:** Preflight62's starts report, raised by the fable review of it (Dec 2).
 - **Cost:** not measured: both generations' Aquamentus and Digdogger teachers trained on these draws. How much of
   the gap to the arrivals was meant (training the hard end more often) was never written down.
