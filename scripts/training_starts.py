@@ -6,13 +6,16 @@ task's effective ``ram_randomization`` and the state's heart containers: ``hp``,
 ``chain_hp`` profile of that code, and, for a finished run, the share of the door's starts that were curriculum
 points, which never draw ``chain_hp``), the bombs a seed start holds (``bombs``/``bombs_share`` over the state's own,
 ``room_bombs``, ``room_bomb_counts``) and the kills ``room_kills`` stages; then, for each set of chain files, the
-hearts, bombs and living monsters Link arrived with at that door. A "look" note marks a training row whose draw
-leaves arrivals out (the arrivals' share at 2 hearts or less 15 points above the draw's, 10%+ of arrivals under the
-draw's lowest hearts, a different number of heart containers) or stages kills at a door the chains always meet full.
-The notes say where to look; they are not rules: a task may deviate from the arrivals for a reason it states.
+hearts, bombs and living monsters Link arrived with at that door, and the hearts a visit lost there. A "look" note
+marks a training row whose draw leaves arrivals out (the arrivals' share at 2 hearts or less 15 points above the
+draw's, 10%+ of arrivals under the draw's lowest hearts, a different number of heart containers), a door that draws
+from the ``chain_hp`` table where the draw lands far from the arrivals either way (its mean a heart or more away, or
+its full-health share 20 points away: the table is a fixed file, made from older chains), or one that stages kills
+where the chains always meet the room full. The notes say where to look; they are not rules: a task may deviate
+from the arrivals for a reason it states.
 
-Read-only. Run it from the checkout whose code trains (its venv: the state loader and the route are that code's),
-through the queue (it loads every start state once):
+Read-only. Run it from the checkout whose code trains (its venv: the state loader, the route and the task loader are
+that code's), through the queue (it loads every start state once):
 
     triforce job run --express --agent A --task T --subtask starts --desc '...' --timeout 20m -- \\
       .venv/bin/python scripts/training_starts.py report --preset 2.0.2.0 \\
@@ -21,21 +24,21 @@ through the queue (it loads every start state once):
 Sources:
 - ``--train LABEL=store:NAME/RUN[,NAME/RUN...]``: finished runs; each run's recorded task (``run.json``'s
   ``manifest.task``), its code's start states and ``chain_hp`` profile (read from git at the recorded commit), and its
-  per-door episode counts (``metrics.jsonl``).
-- ``--train LABEL=tree:PATH``: the task files of a checkout as they would train now (``--family`` keys, default every
-  ``specialists/<route>/*.yaml``), its start states and profile. No episode counts: the curriculum share is unknown,
-  so the hearts are a seed start's draw.
-- ``--arrivals LABEL=FILE[,FILE...]`` (globs allowed): chain jsonl files (``eval-batch --chain`` / ``eval-chain``
-  output); every room visit but each run's first (its start state) is an arrival, keyed to its door by the record's
-  route ``step``.
-- ``--preset VERSION``: a version's teachers (``--train``) and its teachers' step-1 chains (``--arrivals``), PRESETS.
+  per-door episode counts (``metrics.jsonl``; for a ``-itNNNNNN`` checkpoint run, its parent's up to that iteration).
+- ``--train LABEL=tree:.``: the task files of the running checkout as they would train now (``--family`` keys,
+  default every ``specialists/<route>/*.yaml``), its start states and profile. No episode counts: the curriculum share
+  is unknown, so the hearts are a seed start's draw. Another checkout's path is refused (the task loader is the
+  running checkout's): run its own venv there.
+- ``--arrivals LABEL=FILE[,FILE...]`` (globs allowed) or ``LABEL=preset:VERSION``: chain jsonl files
+  (``eval-batch --chain`` / ``eval-chain`` output); every room visit but each run's first (its start state) is an
+  arrival, keyed to its door by the record's route ``step``. A part that matches no file stops the report.
+- ``--preset VERSION``: a version's teachers (``--train``) and its teachers' step-1 chains in the store
+  (``--arrivals``), ``preflight_presets.py``.
 """
 
 import argparse
 import fnmatch
-import glob
 import json
-import os
 import re
 import statistics
 import subprocess
@@ -44,31 +47,12 @@ import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-STORE = Path(os.path.expanduser('~/triforce-shared/runs'))
-ROUTE = 'd3first'
-MIN_CHAIN_SAMPLES = 5                     # crates/env/src/start_states.rs
-SCOPES = 'd1 d2 d3 d4 d5 d6 d7 d8 d9 full post-d1 post-d2 post-d3 post-d4 post-d5 post-d6 post-d7 post-d8 route'.split()
+from preflight_presets import ROUTE, RUNS as STORE, SHIPS, chain_files
 
-# The ships of each version's stage 1 (the runs whose checkpoint the version's stage 2 copied) and the step-1 chains
-# of those teachers (300 runs a scope, seeds 1000-1299; Stage52's for 2.0.1.0, round40.md "Stage 2" §1; Stage60's for
-# 2.0.2.0, round41.md "Stage 2" §1).
-PRESETS = {
-    '2.0.1.0': {
-        'runs': ['gen1-overworld/s1r2-c2', 'gen1-walkers/s1r-c2', 'gen1-darknut/s1r', 'gen1-goriya/s1',
-                 'gen1-wizzrobe/s1c1368', 'gen1-others/s1r4', 'gen1-rooms/s1r3-c1', 'gen1-boss-manhandla/s1r',
-                 'gen1-boss-gleeok/s1r-c3', 'gen1-boss-aquamentus/s1r', 'gen1-boss-dodongo/s1r2',
-                 'gen1-boss-digdogger/s1r3', 'gen1-boss-gohma/s1r', 'gen1-ganon/s1r'],
-        'chains': [f'~/git/triforce-stage52/target/s52/chains/s52-teachers-{s}.jsonl' for s in SCOPES],
-    },
-    '2.0.2.0': {
-        'runs': ['gen2-overworld/s1b', 'gen2-walkers/s1', 'gen2-darknut/s1', 'gen2-goriya/s1', 'gen2-wizzrobe/s2',
-                 'gen2-others/s1-c1', 'gen2-rooms/s1', 'gen2-boss-manhandla/s1', 'gen2-boss-gleeok/s1-c3',
-                 'gen2-boss-aquamentus/s1', 'gen2-boss-dodongo/s1', 'gen2-boss-digdogger/s1-c1', 'gen2-boss-gohma/s1',
-                 'gen2-ganon/s1'],
-        'chains': [f'~/git/triforce-stage59/target/s60/chains/s60-teachers-{s}.jsonl' for s in SCOPES],
-    },
-}
+ROOT = Path(__file__).resolve().parent.parent
+MIN_CHAIN_SAMPLES = 5                     # crates/env/src/start_states.rs
+CHAIN_MEAN_GAP = 1.0                      # hearts: a chain_hp draw this far from the arrivals' mean is a look
+CHAIN_FULL_GAP = 0.20                     # and a full-health share this far from theirs
 
 
 # ------------------------------------------------------------------------------------------------ doors and names
@@ -255,27 +239,41 @@ def store_tasks(spec: str, cache):
         manifest = record['manifest']
         commit = manifest['code']['commit']
         code = codes.setdefault(commit, Code(commit=commit, cache=cache))
-        counts = run_counts(run / 'metrics.jsonl')
+        # A numbered checkpoint made a run (`NAME/RUN-itNNNNNN`) trained in its parent, up to its iteration.
+        checkpoint = record.get('checkpoint') or {}
+        metrics = STORE / checkpoint['parent'] / 'metrics.jsonl' if checkpoint else run / 'metrics.jsonl'
+        counts = run_counts(metrics, checkpoint.get('iteration'))
         for key, task in manifest['task']['tasks'].items():
             yield key, task['effective'], code, counts.get(key, {}), ref
 
 
-def run_counts(path: Path) -> dict:
-    """key -> metrics door -> [episodes, curriculum episodes] over the whole run."""
+def run_counts(path: Path, upto=None) -> dict:
+    """key -> metrics door -> [episodes, curriculum episodes] over the run (to iteration ``upto`` when given)."""
     out = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0]))
     pattern = re.compile(r'^family/(.+?)/room/(.+)/(episodes|curriculum_episodes)$')
     with path.open() as file:
         for line in file:
-            for k, v in json.loads(line).items():
+            row = json.loads(line)
+            if upto is not None and row.get('iteration', 0) > upto:
+                break
+            for k, v in row.items():
                 m = pattern.match(k)
                 if m and v is not None:
                     out[m[1]][m[2]][0 if m[3] == 'episodes' else 1] += v
     return out
 
 
+def running_checkout() -> Path:
+    """The checkout whose ``triforce`` package this process imports (its venv's editable install)."""
+    import triforce   # pylint: disable=import-outside-toplevel
+    return Path(triforce.__file__).resolve().parent.parent
+
+
 def tree_tasks(path: str, families):
     """The checkout's tasks as they would train now (``lab.collect``: the route part's yaml, the route's states)."""
-    sys.path.insert(0, str(Path(path).resolve()))
+    if Path(path).resolve() != running_checkout():
+        raise SystemExit(f"tree:{path}: this process loads tasks with {running_checkout()}'s code; run that "
+                         f"checkout's own venv from inside it (tree:.)")
     from triforce.lab.collect import route_only, task_yaml   # pylint: disable=import-outside-toplevel
     from triforce.specialist import load_specialist          # pylint: disable=import-outside-toplevel
     if not families:
@@ -339,8 +337,9 @@ def arrival_row(visits: list) -> dict:
             'lost': statistics.mean(max(0.0, v['health_in'] - v['health_out']) for v in visits)}
 
 
-def looks(train: dict, arrived: dict, label: str, staged) -> list:
-    """Where the training draw leaves out what the chains of ``label`` bring (see the module docstring)."""
+def looks(train: dict, arrived: dict, label: str, staged, chain_share: float) -> list:
+    """Where the training draw leaves out what the chains of ``label`` bring (see the module docstring);
+    ``chain_share``: the share of this door's resets drawn from the ``chain_hp`` table (0 when it draws none)."""
     if arrived['n'] < 20:
         return []
     out = []
@@ -351,6 +350,11 @@ def looks(train: dict, arrived: dict, label: str, staged) -> list:
     below = sum(h < train['min'] for h in arrived['hearts']) / arrived['n']
     if below >= 0.10:
         out.append(f"{label}: {pct(below)} arrive under the draw's lowest {train['min']:g}♥")
+    if chain_share and (abs(train['mean'] - arrived['mean']) >= CHAIN_MEAN_GAP
+                        or abs(train['full'] - arrived['full']) >= CHAIN_FULL_GAP):
+        out.append(f"{label}: {pct(chain_share)} of resets from the chain_hp table, which draws a mean of "
+                   f"{train['mean']:.1f}♥ and {pct(train['full'])} full; arrivals {arrived['mean']:.1f}♥ and "
+                   f"{pct(arrived['full'])} full")
     if staged and arrived['alive']:
         most = max(arrived['alive'])
         full = sum(a == most for a in arrived['alive']) / len(arrived['alive'])
@@ -367,16 +371,18 @@ def report(args) -> str:
     cache = Path(args.cache)
     train, arrive = [], []
     for preset in args.preset:
-        train.append((preset, f"store:{','.join(PRESETS[preset]['runs'])}"))
-        arrive.append((preset, ','.join(PRESETS[preset]['chains'])))
+        train.append((preset, f"store:{','.join(SHIPS[preset])}"))
+        arrive.append((preset, f'preset:{preset}'))
     train += [tuple(t.split('=', 1)) for t in args.train]
     arrive += [tuple(a.split('=', 1)) for a in args.arrivals]
 
     arrived = {}
     lines = []
     for label, spec in arrive:
-        files = sorted({f for part in spec.split(',') for f in glob.glob(os.path.expanduser(part))})
+        files = chain_files(spec)
         doors, wrong = arrivals(files, steps)
+        if not doors:
+            raise SystemExit(f"arrivals {label}: {len(files)} chain files hold no arrival on the route's steps")
         arrived[label] = doors
         lines.append(f"- arrivals `{label}`: {len(files)} chain files, {sum(map(len, doors.values()))} arrivals at "
                      f"{len(doors)} doors" + (f"; {wrong} visits to a room other than their route step's (a "
@@ -394,14 +400,15 @@ def report(args) -> str:
     shown_args = [a for i, a in enumerate(sys.argv[1:]) if a != '--out' and (i == 0 or sys.argv[i] != '--out')]
     head = ['# Training starts against chain arrivals', '',
             f"`{' '.join(['scripts/training_starts.py'] + shown_args)}`", ''] + lines + ['']
-    out, flagged = [], []
+    out, flagged, compared, uncompared = [], [], 0, []
     head.append("Hearts: the share of starts (training) or arrivals (chains) at 1 heart or less, 2 or less, half the "
                 "containers or less, full, and the mean. Training rows are the reset's draw at that door (seed and "
                 "curriculum starts mixed by the run's own counts; a `tree:` source: a seed start's draw). ♥ lost: "
                 "the hearts a chain visit lost there (mean). Bombs: the share at 0 and the mean (training: a seed "
-                "start's). Kills: `room_kills` staged (range, share of resets); chains: the living monsters on the "
-                "first decision (median, min-max). Starts: the share of the family's episodes that started at the "
-                "door (curriculum share in brackets).")
+                "start's). Kills: `room_kills` staged (range, share of the door's resets: seed starts only, so the "
+                "task's share times the seed share); chains: the living monsters on the first decision (median, "
+                "min-max). Starts: the share of the family's episodes that started at the door (curriculum share in "
+                "brackets).")
     head.append('')
     for key in sorted(families):
         entries = families[key]
@@ -446,17 +453,25 @@ def report(args) -> str:
                     episodes, curr = counts.get(metrics_room(step), (0.0, 0.0))
                     curriculum = curr / episodes if episodes else 0.0
                     starts = f"{pct(episodes / total)} ({pct(curriculum)})"
-                dist = hearts_draw(rr, max_health, code.profile.get(room_key), curriculum)
+                profile = code.profile.get(room_key)
+                dist = hearts_draw(rr, max_health, profile, curriculum)
+                chain_share = ((rr.get('chain_hp') or 0.0) * (1 - curriculum)
+                               if profile and len(profile) >= MIN_CHAIN_SAMPLES and rr.get('hp') else 0.0)
                 bombs = bombs_draw(rr, own_bombs, level, room, entry)
                 t = train_row(dist, bombs, max_health)
                 staged = staged_kills(rr, level, room, entry) if level else None
-                kills = f"{staged[0][0]}-{staged[0][1]} in {pct(staged[1])}" if staged else ''
+                kills = (f"{staged[0][0]}-{staged[0][1]} in {pct(staged[1] * (1 - curriculum))}" if staged else '')
                 notes = []
                 # A version's draw against its own team's arrivals; a source with no chains of its label (a
                 # checkout about to train) against every set.
-                for alabel in [label] if label in arrived else list(arrived):
+                against = [label] if label in arrived else list(arrived)
+                if any(door in arrived[alabel] for alabel in against):
+                    compared += 1
+                else:
+                    uncompared.append(f"{key} `{door}`")
+                for alabel in against:
                     if door in arrived[alabel]:
-                        notes += looks(t, arrival_row(arrived[alabel][door]), alabel, staged)
+                        notes += looks(t, arrival_row(arrived[alabel][door]), alabel, staged, chain_share)
                 if notes:
                     flagged.append(f"- {key} `{door}`, train `{label}`: " + '; '.join(notes))
                 out.append(f"| {door if first else ''} | train `{label}` | {starts} | {t['max']} | {pct(t['le1'])} | "
@@ -474,8 +489,12 @@ def report(args) -> str:
                            f"{a['bmean']:.1f} | "
                            f"{alive} | |")
         out.append('')
-    look = ['## Look here', '', "Every training row whose draw leaves arrivals out (the module docstring's rule). A "
-            "place to ask whether the difference was meant, not a verdict.", ''] + (flagged or ['Nothing.']) + ['']
+    look = ['## Look here', '', f"Every training row whose draw leaves arrivals out (the module docstring's rule), of "
+            f"{compared} rows compared with arrivals at their door. A place to ask whether the difference was meant, "
+            "not a verdict.", ''] + (flagged or ['Nothing among the rows compared.']) + ['']
+    if uncompared:
+        look += [f"No chain arrived at {len(uncompared)} training rows' doors, so nothing was compared there: "
+                 + ', '.join(uncompared) + '.', '']
     return '\n'.join(head + look + out) + '\n'
 
 
@@ -483,9 +502,9 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     sub = parser.add_subparsers(dest='command', required=True)
     rep = sub.add_parser('report', help="the table, every family of the sources")
-    rep.add_argument('--preset', action='append', default=[], choices=sorted(PRESETS))
+    rep.add_argument('--preset', action='append', default=[], choices=sorted(SHIPS))
     rep.add_argument('--train', action='append', default=[], metavar='LABEL=store:RUN,...|tree:PATH')
-    rep.add_argument('--arrivals', action='append', default=[], metavar='LABEL=FILE,...')
+    rep.add_argument('--arrivals', action='append', default=[], metavar='LABEL=FILE,...|LABEL=preset:VERSION')
     rep.add_argument('--family', nargs='*', default=[], metavar='KEY', help="only these policy keys")
     rep.add_argument('--cache', default=str(Path(tempfile.gettempdir()) / 'training-starts'),
                      help="where a commit's start states are written out of git (default: the temp dir)")

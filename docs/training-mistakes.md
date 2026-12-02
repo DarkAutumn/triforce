@@ -8,13 +8,17 @@ it was noticed, what it cost, the fix, and the check that would have caught it. 
 would have caught it, add or sharpen that check in the checklist and link the two. Never rewrite an entry; a later
 finding about it is a dated `Later:` line under it.
 
-**What belongs here.** A real mistake with a real cost: a run, hours, a version's numbers. Not experiment results ("this
-reward lost to that one"), not lessons that may or may not hold, and not code bugs a review or test caught before
-anything trained (those live in the reviews and the tests).
+**What belongs here.** A hindsight mistake in what a training consumed or how it was judged, with a real cost: a run,
+hours of training, a version's numbers. Not experiment results ("this reward lost to that one"), not lessons that may
+or may not hold, not code bugs a review or test caught before anything trained (those live in the reviews and the
+tests), and not operations slips (the queue, the suites, the checkouts: AGENTS.md's pitfalls carry those).
 
 Rooms are `level x room` (`7x1b`), doors `level_room side` as start states name them (`7_1bw`). Sources: `round40.md`
 and `decisions.md` on r40-int; `round41.md` on r41-int; agent transcripts as `history://NAME`; the lead's check-ins
-in the main checkout's `target/owner-review/`.
+in the main checkout's `target/owner-review/`. Chain figures come from the step-1 chains as the store filed them
+(`~/triforce-shared/jobs/`: `2567-*`, `2568-*`, `2602-*` for 2.0.1.0's teachers; `3378-*`, `3379-*`, `3380-*` for
+2.0.2.0's; `3401-*` for Teach61's Gleeok), each with its scope: `d4` is Dungeon 4 from its entrance, `post-d3` from
+Dungeon 3's triforce to Dungeon 4's, and so on (round40.md "Stage 2" §1).
 
 ---
 
@@ -79,24 +83,27 @@ in the main checkout's `target/owner-review/`.
   missed it in review. The same review pinned the code's default width 256 for the generation without saying it was
   smaller than round 38's 768.
 - **Noticed:** the owner ("Did we reduce the network size?"), then the clips audit (decisions.md 2026-11-24).
-- **Cost:** the overworld teacher trained about 24% of its episodes with clips off until iteration 986 (16.2M steps).
+- **Cost:** the overworld teacher trained about 24% of its episodes with clips off until iteration 986 (16.2M steps;
+  decisions.md:3972-3979).
 - **Fix:** `254a34a4` (the five files), `40a7ca8d` (`lab.train` refuses `off_share` above 0 without
   `--allow-clips-off`), the network spec in `groups.yaml`.
 - **Check:** [P3](training-preflight.md#p3-the-settings-the-task-files-carry).
 
-### M5. A hard room starved inside a group (Nov 24-26)
+### M5. Nobody counted the episodes a hard door got inside a group (Nov 24-26)
 
-- **What happened:** a group trains its families on shares of its games, and a hard room inside a family gets what
-  is left. In the walkers group Darknut's eighteen doors shared two games of twenty: 3x59 from N got 787 room starts,
-  the Olive Garden from E 862, 3x5b's last pass 636 in 15.6M steps. The harvested-state draw walked files in name
-  order and never ended its warm-up: all 1,464 harvested 3x59-from-N states were never drawn. `gen1-walkers/s1r`
-  gave 7x1b about one episode an iteration (1,900 in the run), success still rising at the end.
+- **What happened:** a group shares its games among its families, and a hard door inside a family gets what is left;
+  nobody read the per-door episode counts before reading the results. In the walkers group Darknut's eighteen doors
+  shared two games of twenty: 3x59 from N got 787 room starts, the Olive Garden from E 862, 3x5b's last pass 636 in
+  15.6M steps (decisions.md:3996-4004). The harvested-state draw walked its files in name order and never ended its
+  warm-up, so all 1,464 harvested 3x59-from-N states were never drawn (round40.md:4053-4065). `gen1-walkers/s1r`
+  gave 7x1b about one episode an iteration (1,900 in the run), success still rising at its end.
 - **Noticed:** the owner ("darknuts might should just be a solo class"); Harvest42 reconstructing the draw from
   `metrics.jsonl`; the stage-1 chains (7x1b).
 - **Cost:** those Darknut rooms stayed at 0.23, 0.08 and 0.36; the group's teacher got 0.7% on D3 at it684 against
-  the solo run's 28.7%; D7 from its entrance 9.3% against 61.0% (−51.7 ± 3.4), 174 deaths at 7x1b in 300 runs.
-- **Fix:** Darknut and then Goriya made their own teachers; a continuation with `--shares goriya@d3first=3`; the
-  harvested draw stratified by door.
+  the solo run's 28.7%; D7 from its entrance 9.3% against 61.0% (−51.7 ± 3.4, round40.md:5478), 174 deaths at 7x1b
+  in 300 runs.
+- **Fix:** the harvested draw stratified by door; the counts per door logged apart (seed, harvested, curriculum);
+  later the health check's starvation rows. (How the groups were then cut is a design choice, not this fix.)
 - **Check:** [P5](training-preflight.md#p5-every-door-and-family-gets-its-episodes).
 
 ### M6. Every reset drew a spawn layout the route never brings (Nov 25)
@@ -109,22 +116,19 @@ in the main checkout's `target/owner-review/`.
   never seen it before".
 - **Cost:** all training stopped (Nov 25, 08:40) and every teacher restarted from scratch; Carrier43's arms withdrawn.
 - **Fix:** one walked state per door from power on (`entry_states walk`), the reset rule draws only values some play
-  brings (decisions.md 2026-11-25).
+  brings (decisions.md:4024-4054, 2026-11-25).
 - **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals) (any RAM a reset writes, against what
   arrivals hold).
 
-### M7. A teacher started before the data it reads was settled; a checkout edited while its suite ran (Nov 26-28)
+### M7. A teacher started before the data it reads was settled (Nov 26)
 
 - **What happened:** `gen1-overworld/s1r` started while Seeds43's `$524` table rebuild (merged with States44) was
-  still to land; it moved planned values at ten overworld exits under the run. On Nov 27 and 28 the lead edited a
-  test, then AGENTS.md, in r40-int while its suite ran there; a lab test that records two runs and compares their
-  code saw the checkout change in between and failed.
-- **Noticed:** the lead; Rooms49 from the timestamps.
-- **Cost:** the overworld teacher stopped 50 minutes in and restarted as `s1r2` (the small teachers requeued); a
-  suite rerun.
-- **Fix:** trainings and long judgements run from frozen worktrees cut at a reviewed commit (AGENTS.md "Branches and
-  worktrees"); tests pin the code they record per worker (`4f5c1d5e`).
-- **Check:** [P4](training-preflight.md#p4-a-frozen-worktree-at-a-green-commit).
+  still to land; it moved planned values at ten overworld exits under the run (round40.md:5505-5509).
+- **Noticed:** the lead.
+- **Cost:** the overworld teacher stopped 50 minutes in and restarted as `s1r2`; the small teachers requeued.
+- **Fix:** trainings run from frozen worktrees cut at a reviewed commit, the data they read merged first (AGENTS.md
+  "Branches and worktrees").
+- **Check:** [P4](training-preflight.md#p4-the-run-starts-from-a-frozen-worktree-its-data-settled).
 
 ### M8. Doors with no curriculum, and walked doors that were no task's start (Nov 26)
 
@@ -167,20 +171,12 @@ in the main checkout's `target/owner-review/`.
 - **Fix:** AGENTS.md's Nov 27 pitfalls (own NAME per job, read a detached job's log when it starts, make a numbered
   checkpoint a store run first); QueueFix58 (`932f61b1`: wrappers retry through a locked database); every report
   checks `triforce job history --since 12h --agent A`.
-- **Check:** [P9](training-preflight.md#p9-the-job-started-and-is-still-alive).
+- **Check:** [P9](training-preflight.md#p9-the-job-started).
 
-### M11. Suite runs whose failure did not stop anything (Nov 27-29)
+### M11. (Withdrawn Dec 2) Suite runs whose failure did not stop a push (Nov 27-29)
 
-- **What happened:** Nov 27-28: a chained command pushed r40-int and main although the suite had failed (the cause
-  was a stale built module, not the code); r40-int's module stamp went stale after a version bump and failed the
-  suite by the dozens. Nov 28-29: suites "passed" with CUDA cases out of memory or skipped because the GPU was full
-  of other trainings (Obs58: 81 CUDA failures, rerun on CPU with 5 cases skipped that never ran on the merged code).
-  Nov 29: the suite piped through `grep`, whose success hid the failure, and r41-int was pushed with a failing test.
-- **Noticed:** the lead, each time after the push.
-- **Cost:** pushed commits with a failing suite (nothing trained from them); reruns.
-- **Fix:** suites on a merge run with `--build`; commands stop at the first failure; the suite's exit code is read
-  directly, never through a filter.
-- **Check:** [P4](training-preflight.md#p4-a-frozen-worktree-at-a-green-commit).
+An operations slip, not a training input: nothing trained from those commits. AGENTS.md's Nov 28 pitfall ("Suites on a
+merge run with `--build`") and the lead's check-ins carry it.
 
 ### M12. PPO keys trained on one dungeon's starts but played in others (Nov 27-28)
 
@@ -191,7 +187,7 @@ in the main checkout's `target/owner-review/`.
 - **Cost:** Link reached Digdogger with 4.4 hearts instead of 5.2 and died there 42 times against 24; 4a's D5 −4.7
   from both starts; the arms not landed.
 - **Fix:** each key trains on every room it plays (`ppo_tasks_all.py`, `ppo_tasks_levels.py`).
-- **Check:** [P7](training-preflight.md#p7-a-ppo-arm-trains-each-key-where-it-plays-and-holds-what-it-should).
+- **Check:** [P7](training-preflight.md#p7-a-ppo-arm-which-rooms-each-key-trains-on-and-what-it-holds-and-rehearses).
 
 ### M13. Arms and teachers judged by measures that start where training starts (Nov 22-28)
 
@@ -207,16 +203,18 @@ in the main checkout's `target/owner-review/`.
 ### M14. Teachers shipped from a collapsed final checkpoint, then held and rehearsed (Nov 27-28)
 
 - **What happened:** "Teachers were chosen by success alone." `gen1-boss-aquamentus/s1r` collapsed at it678 of 733
-  (1x35 success 0.86-0.95 to 0.0-0.4, approx_kl 0.217, rollbacks every iteration after); `gen1-ganon/s1r` collapsed
+  (round40.md:6900-6926: 1x35 success 0.86-0.95 to 0.0-0.4, approx_kl 0.217, rollbacks every iteration after);
+  `gen1-ganon/s1r` collapsed
   in its last 12 iterations (9x42 0.90 to 0.0-0.3, the tail from about 1 to 200-500 steps, no KL warning). Stage 2
-  copied both final checkpoints; arms 9-14 rehearsed cache2's labels from them, and arm 13's first launch held
-  Aquamentus to its collapsed teacher.
+  copied both final checkpoints; arms 9-14 rehearsed cache2's labels from them; `gen1-one/ppo-d67-a9-free` and
+  `-dighold` held Aquamentus to its collapsed checkpoint at weight 1 (`docs/preflight/inputs.md`), and arm 13's first
+  launch did too until it was stopped (round40.md:6814-6821).
 - **Noticed:** the owner asking why Link wanders in 1x35 after the kill; Aqua57's scan of every gen1 teacher.
 - **Cost:** 1x35's kill-to-container median 0.4 s (2.0.0.15) to 10.0 s (2.0.1.0) and 10.5 s (2.0.1.2): 2.0.1.x
   closed with it. 9x42 on 2.0.1.0: p90 59.7 s, 14 stuck runs. Arm 13's two trainings stopped and relaunched.
 - **Fix:** `triforce.lab.health` (TeacherCheck58): every run judged at its end (`health.json`), every consumer
   refuses a flagged teacher without `--allow-unhealthy-teacher`; ship the last healthy checkpoint.
-- **Check:** [P11](training-preflight.md#p11-a-teacher-ships-healthy-and-level-with-the-last-one-room-by-room).
+- **Check:** [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room).
 
 ### M15. Rehearsal pulled freed keys back to their teachers (Nov 28)
 
@@ -229,41 +227,33 @@ in the main checkout's `target/owner-review/`.
   landed; its whole-game 1k and tiers stopped.
 - **Fix:** keep a freed key a free family on its task, or name `--rehearse-keys` without it (AGENTS.md "rehearsal
   undoes freed keys"; round41.md "The PPO stage").
-- **Check:** [P7](training-preflight.md#p7-a-ppo-arm-trains-each-key-where-it-plays-and-holds-what-it-should).
+- **Check:** [P7](training-preflight.md#p7-a-ppo-arm-which-rooms-each-key-trains-on-and-what-it-holds-and-rehearses).
 
-### M16. Agents edited the main checkout (Nov 28-29)
+### M16. (Withdrawn Dec 2) Agents edited the main checkout (Nov 28-29)
 
-- **What happened:** a subagent's tools start in the lead's directory, the main checkout, so relative paths and the
-  `commit` helper land in main. Four agents edited main on Nov 28, one (SliceDrift) committing there; on Nov 29
-  Patra61's helper wrote two route files into main, then ran `git checkout --` on them.
-- **Noticed:** the lead.
-- **Cost:** a commit on main dropped by hand; the owner's uncommitted files in main put at risk.
-- **Fix:** edit by absolute path under your own worktree, commit with `commit.draft(repo=...)`, never `checkout`,
-  `restore` or `reset` in main (AGENTS.md "edits landing in the main checkout"); briefs give the worktree's path.
-- **Check:** [P4](training-preflight.md#p4-a-frozen-worktree-at-a-green-commit).
+An operations slip, not a training input: its cost was a dropped commit. AGENTS.md's Nov 28 pitfall ("edits landing
+in the main checkout") carries it.
 
-### M17. Explorer jobs that used one core each (Nov 29)
+### M17. (Withdrawn Dec 2) Explorer jobs that used one core each (Nov 29)
 
-- **What happened:** the curricula rebuild ran one state per `python -m triforce.explore` call with `--parallel 8`;
-  the explorer spreads its threads over the states of one call, so each job used one thread.
-- **Noticed:** the owner, the machine's low CPU.
-- **Cost:** 17 of 250 tracks in 33 minutes (about 8 hours at that rate, against 1-1.5 hours regrouped).
-- **Fix:** the 236 left regrouped into 41 calls by (specialist, layout), three jobs of 8 threads (history://Stage59).
-- **Check:** [P9](training-preflight.md#p9-the-job-started-and-is-still-alive).
+An operations slip: it cost hours of a data rebuild, not a training. The explorer spreads its threads over the states
+of one call (history://Stage59); P9 keeps "the job started", not the machine's load.
 
 ### M18. Gleeok trained above the hearts the chains bring, and its evaluation started where it trained (Nov 30-Dec 1)
 
 - **What happened:** `boss-gleeok@d3first` kept `hp: [0.5, max]` with `full_hp: 0.5` (the owner's Nov 12 floor: "what
   we tried at the time"); every other boss trains from 0.15. At 4x13's 4 containers no reset started below 2 hearts.
-  2.0.1.0's chains already brought 18% of arrivals under 2 hearts; 2.0.2.0's walkers lost more hearts upstream (M20)
-  and 43% arrived under 2 (106 of 275 at 1 heart or less from D4's entrance; s1-c3 passed 25 of those 106). The
-  teacher's single-room evaluation drew its own training starts (2-4 hearts) and scored 95 of 100, so it shipped.
+  2.0.1.0's chains already brought 18% of arrivals under 2 hearts (all 19 scopes); 2.0.2.0's walkers lost more hearts
+  upstream (M20) and 43% arrived under 2 (all scopes); from D4's entrance (`d4`), 106 of 275 under 2 hearts (63 at 1
+  heart or less), of which s1-c3 passed 25 (job 3378). The teacher's single-room evaluation drew its own training
+  starts (2-4 hearts) and scored 95 of 100, so it shipped.
 - **Noticed:** Main asking why 95 of 100 in the room disagreed with 99 of 300 chain runs ending there; Stage60's
   arrival comparison (history://Stage60).
-- **Cost:** D4 from D3's triforce 48.3% against 2.0.1.0's teachers' 82.7%, from its entrance 58.7% against 87.7%;
-  stage 2's imitation held; two more Gleeok trainings (`t61a-s1`, `t61a-s2`).
-- **Fix:** `hp: [0.15, max]`, `full_hp: 0.25` (Teach61, `8350f3ef`). The new teacher at 1 heart: 73 of 86 against
-  28 of 87; at 0 hearts 20 of 36 against 0 of 37.
+- **Cost:** D4 from D3's triforce (`post-d3`) 48.3% against 2.0.1.0's teachers' 82.7%, from its entrance (`d4`) 58.7%
+  against 87.7% (jobs 3378 and 2567); stage 2's imitation held; two more Gleeok trainings (`t61a-s1`, `t61a-s2`).
+- **Fix:** `hp: [0.15, max]`, `full_hp: 0.25` (Teach61, `8350f3ef`). The new teacher (`t61a-s1`, job 3401) on
+  `post-d3`: arriving at 1-1.5 hearts it passed 73 of 86 against s1-c3's 28 of 87; at half a heart 20 of 36 against
+  0 of 37.
 - **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals),
   [P8](training-preflight.md#p8-the-judgement-can-see-the-failure).
 
@@ -290,7 +280,8 @@ in the main checkout's `target/owner-review/`.
 ### M20. The walkers shipped on success while one room cost them twice the hearts (Nov 30-Dec 1)
 
 - **What happened:** `gen2-walkers/s1` shipped as level or better everywhere on training success (4x32 W 0.80 against
-  gen1's 0.77). In the chains the Breakfast Room cost 1.03 hearts a visit against gen1's 0.42, and Link reached
+  gen1's 0.77). In the chains the Breakfast Room cost 1.03 hearts a visit against gen1's 0.42 (`post-d3`; 0.99 against
+  0.36 from D4's entrance), and Link reached
   Gleeok with about 2.0 hearts instead of 2.7-3.1. The like-like's share of the group was about 4 episodes an
   iteration.
 - **Noticed:** Stage60's arrival comparison for Gleeok (M18).
@@ -298,17 +289,38 @@ in the main checkout's `target/owner-review/`.
   (`t61b-s1`, `--shares like-like@d3first=2`): 4x32 0.42 hearts a visit, D4 83.3% with it alone, 95.0% with the new
   Gleeok.
 - **Fix:** the continuation; per-room hearts lost a visit in the chains read beside success before a ship.
-- **Check:** [P11](training-preflight.md#p11-a-teacher-ships-healthy-and-level-with-the-last-one-room-by-room).
+- **Check:** [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room).
 
 ### M21. Goriya trained 7x1b with Goriyas already dead (Dec 1-2)
 
 - **What happened:** `goriya@d3first` stages `room_kills` `(7, 0x1b): [1, 5]` at `room_kills_share: 0.5`: half of
-  7x1b's resets started with 1-5 of its six Blue Goriyas banked as killed. Round 26 added it because the explorer
+  7x1b's seed starts (44% of its resets: the 12% that are curriculum starts stage nothing) began with 1-5 of its six
+  Blue Goriyas banked as killed. Round 26 added it because the explorer
   could not build a full-fight track for `7_1bw` ("gives the room easy starts without a full track",
   round26.md); the tracks came later and the staging stayed, in 2.0.1.0 and 2.0.2.0 alike. The route meets 7x1b once,
   all six alive (99-100% of chain arrivals).
 - **Noticed:** Teach61's recipe review from Stage60's chains.
-- **Cost:** 7x1b 1.58 hearts lost a visit against gen1's 0.80; D7 from D5's triforce 56.0% against 78.3% (46 runs end
-  at 7x1b, 51 at 7x1c); both gen2 Goriya seeds (5 h 57 min and 7 h 46 min) trained this way.
+- **Cost:** 7x1b 1.58 hearts lost a visit against gen1's 0.80 on D7 from D5's triforce (`post-d5`; 1.14 against 0.67
+  from D7's entrance), where the segment was 56.0% against 78.3% (46 runs end at 7x1b, 51 at 7x1c; jobs 3379 and
+  2568); both gen2 Goriya seeds (5 h 57 min, round41.md; 7 h 46 min, job #3316) trained this way.
 - **Fix:** 7x1b out of `room_kills` (Teach61, r41-int `141a6f0a`). 7x49 and 7x1a are still staged (Dec 2).
 - **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals).
+
+### M22. The `chain_hp` table both generations drew from was made from older chains than the starts it served (Nov 20-Dec 2)
+
+- **What happened:** `triforce/chain_hp.d3first.json` last changed on 2026-11-20 (`a711de21`), from 37 chains of the
+  route's first order (Dungeon 5 before Dungeon 2, before 2.0.0.5's reorder of Nov 22) on the walk before 261125. Both
+  generations' teachers drew from it unchanged: Aquamentus, Digdogger and Wallmaster on every seed start
+  (`chain_hp: 1.0`), Ganon, Like-Like, Vire, Wizzrobe and Patra on half. Nobody compared it with the arrivals the
+  route now brings. At two boss doors the draw sits well below them (`docs/preflight/starts.md`): Digdogger's `5_24e`
+  draws half the containers or less on 66-67% of resets and full health on 0-1%, mean 3.7 hearts, where chains
+  arrive at half or less 27-37%, full 13-16%, mean 5.1-5.5; Aquamentus' `1_35s` draws a heart or less on 15% and
+  full on 13%, where chains arrive at a heart or less 0-1%, full 35-47%. A later team could as well arrive below a
+  table made from better play; the check is the same either way.
+- **Noticed:** Preflight62's starts report, raised by the fable review of it (Dec 2).
+- **Cost:** not measured: both generations' Aquamentus and Digdogger teachers trained on these draws. How much of
+  the gap to the arrivals was meant (training the hard end more often) was never written down.
+- **Fix:** none yet. The starts report flags a door that draws from the table far from the arrivals either way, and
+  the inputs report prints the table's date against the last walk and route change.
+- **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals),
+  [P2](training-preflight.md#p2-every-input-is-of-this-code-this-walk-and-this-route).
