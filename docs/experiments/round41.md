@@ -67,6 +67,52 @@ code, the data and the `wizzrobe` token group (`groups.yaml`).
 | goriya | gen2-goriya/s2 | gen1-goriya/s1 (seed 4102) | 1,071 steps/s (normal 780): IN BOUNDS | all judged healthy (it1831, final) | its 1750-1831 vs s1's: 0.98 both; 7x1b W 0.89 (s1 0.87), 7x49 0.98 (0.96), 2x1e 0.98 (0.96); 7x1b tail 5.6 steps (1.6). Evaluation, 100 a state, s1 vs s2: 1780/1800 vs 1782/1800, 7x1b 88% vs 89%, a tie within noise. Hearts lost a visit 0.329 vs 0.396 (7x1b 2.20 vs 2.51, 7x49 0.62 vs 1.04) decide it: **Shipped: gen2-goriya/s1 it1831** |
 | wizzrobe | gen2-wizzrobe/s1 | gen1-wizzrobe/s1 | 1,146 steps/s (normal 786): IN BOUNDS | all judged healthy (it1831, final; it114-456 unjudged) | its 1750-1831 against gen1 s1's: 0.96 (0.97). 6x3a W 0.83 (0.85), 9x10 S 0.91 (0.91), 9x17 S 0.89 (0.95), 9x17 N 0.95 (1.00), 6x38 S 0.92 (0.93), 9x30 E 0.93 (0.94). The linger tails grew: 9x17 13.1 steps (0.2), 6x3a 11.2 (1.3), 6x38 7.9 (0.5). gen1 shipped its continuation `s1c1368`. Evaluation waits for s2 |
 | wizzrobe | gen2-wizzrobe/s2 | gen1-wizzrobe/s1 (seed 4102) | 1,169 steps/s (normal 793): IN BOUNDS | all judged healthy (it1831, final) | its 1750-1831 vs s1's: 0.97 (0.96); 6x3a 0.86 (0.83), 9x17 S 0.95 (0.89), 9x17 N 1.00 (0.95), 9x30 0.96 (0.93); tails 6x3a 3.9 (11.2), 9x17 1.3 (13.1), 6x38 0.9 (7.9). Evaluation, 100 a state, s1 vs s2: 1841/1900 vs 1848/1900; 6x3a 79% vs 91%, 6x2c 97% vs 92%, the rest within 0.03; hearts lost a visit 0.90 vs 0.72 (6x3a 3.31/2.34, 6x38 3.31/2.62). The long visits are fights, not lingering: the calm frames (no object can hurt Link: `zelda::aimless`) are 0 in every Wizzrobe room. 6x38 and 6x3a take 1,240-1,320 frames at the median, all of it with Wizzrobes alive, and 9x05's 130 and 6x78's 55 calm frames are the same in both seeds. **Shipped: gen2-wizzrobe/s2 it1831** (equal success, fewer hearts lost, 6x3a +12 points) |
+| overworld | gen2-overworld/s1b | gen1-overworld/s1r2 (seed 4101), gen28 | 916 steps/s (normal 808): IN BOUNDS | all judged healthy (it684-it1831, final); no track flagged, no family starved (the lowest, ow-boulder, 48-57 episodes an iteration against a floor of 16-19) | Both cave tracks passed every stage. In 1750-1831 ow-zora played 5,116 episodes and ow-start 11,580 (old s2: 211 and 223); its 1750-1831 against gen1 s1r2: 1.00 (1.00); 0x55 N 0.72 (0.71), 0x3f N 0.86 (0.75), 0x55 S 0.96 (1.00), every other entry 0.97-1.00 |
+| overworld | gen2-overworld/s2b | gen1-overworld/s1r2 (seed 4102), gen28 | 1,144 steps/s (normal 839): IN BOUNDS | all judged healthy (it1831, final); no track flagged, no family starved | its 1750-1831 vs s1b's: 1.00 both; 0x55 N 0.67 (0.72), 0x3f N 0.80 (0.86). Evaluation, 100 a state on each of the 10 families' states, s1b vs s2b: 10,744/10,800 vs 10,718/10,800; zora 2,646 vs 2,619 (0x55 N v2 55% vs 39%, 0x3f N 92% vs 82%); hearts lost a visit 0.050 vs 0.068; 292 vs 289 frames an episode. **Shipped: gen2-overworld/s1b it1831** |
+
+### The fourteen ships
+
+overworld `gen2-overworld/s1b`, walkers `gen2-walkers/s1`, darknut `gen2-darknut/s1`, goriya `gen2-goriya/s1`,
+wizzrobe `gen2-wizzrobe/s2`, others `gen2-others/s1-c1`, rooms `gen2-rooms/s1`, boss-manhandla
+`gen2-boss-manhandla/s1`, boss-gleeok `gen2-boss-gleeok/s1-c3`, boss-aquamentus `gen2-boss-aquamentus/s1`,
+boss-dodongo `gen2-boss-dodongo/s1`, boss-digdogger `gen2-boss-digdogger/s1-c1`, boss-gohma `gen2-boss-gohma/s1`,
+ganon `gen2-ganon/s1`: each its run's final checkpoint, each judged healthy there.
+
+### Did time a room keep falling after success saturated? (the owner's question)
+
+`target/s59/idle.py`: per shipped run, episode-weighted success and frames an episode (`episode_frames`, curriculum
+starts included) in 50-iteration windows; saturated = the first window within 0.01 of the last window's success.
+
+| run | saturated at it | success there / end | frames an episode there | at 2/3 of the run | at the end | saturation → end | 2/3 → end |
+|---|---:|---|---:|---:|---:|---:|---:|
+| gen2-overworld/s1b | 100 | 0.99 / 1.00 | 301 | 284 (it1200) | 284 | -6% | -0% |
+| · ow-octorok | 50 | 0.99 / 1.00 | 305 | 265 | 262 | -14% | -1% |
+| · ow-boulder | 50 | 1.00 / 1.00 | 369 | 332 | 332 | -10% | -0% |
+| · ow-leever | 250 | 0.99 / 1.00 | 328 | 309 | 305 | -7% | -1% |
+| · ow-peahat | 100 | 1.00 / 1.00 | 236 | 225 | 225 | -5% | +0% |
+| · ow-start, tektite, lynel, ghini, moblin | 50-200 | 0.99-1.00 | 276-336 | | | -2 to -4% | -1 to +0% |
+| · ow-zora | 300 | 0.95 / 0.96 | 336 | 330 | 333 | -1% | +1% |
+| gen2-walkers/s1 | 950 | 0.98 / 0.99 | 561 | 568 (it1200) | 550 | -2% | -3% |
+| gen2-darknut/s1 | 1150 | 0.97 / 0.98 | 613 | 611 (it1200) | 565 | -8% | -7% |
+| gen2-goriya/s1 | 600 | 0.97 / 0.98 | 699 | 680 (it1200) | 674 | -4% | -1% |
+| gen2-wizzrobe/s2 | 1150 | 0.96 / 0.97 | 634 | 637 (it1200) | 627 | -1% | -2% |
+| gen2-others/s1 | 500 | 0.98 / 0.98 | 442 | 443 (it1200) | 453 | +3% | +2% |
+| gen2-rooms/s1 | 150 | 0.94 / 0.95 | 475 | 414 (it950) | 427 | -10% | +3% |
+| gen2-boss-gohma/s1 | 100 | 0.99 / 1.00 | 493 | 417 (it450) | 411 | -17% | -1% |
+| gen2-boss-dodongo/s1 | 350 | 0.98 / 0.99 | 770 | 716 (it450) | 696 | -10% | -3% |
+| gen2-boss-manhandla/s1 | 450 | 0.79 / 0.77 | 674 | 674 (it450) | 633 | -6% | -6% |
+| gen2-boss-digdogger/s1 | 500 | 0.77 / 0.77 | 1315 | 1437 (it450) | 1360 | +3% | -5% |
+| gen2-ganon/s1 | 300 | 0.96 / 0.96 | 969 | 976 (it450) | 976 | +1% | +0% |
+| gen2-boss-aquamentus/s1 | 650 | 0.90 / 0.90 | 661 | 1193 (it450) | 661 | +0% | -45% (before saturation) |
+| gen2-boss-gleeok/s1-c3 | 1100 | 0.93 / 0.91 | 1174 | 1243 (it1000) | 1260 | +7% | +1% |
+
+Time kept falling after success saturated, then flattened. The overworld saturated by it100-300 and lost another
+6% of its frames (octorok 14%, boulder 10%, leever 7%), nearly all of it before two thirds of the run: its last
+third moved less than 1%. Gohma (-17%), dodongo and rooms (-10%) did the same. The runs that kept shortening to
+their end are darknut (-7% over the last third), manhandla (-6%), digdogger (-5%) and walkers (-3%). Others and
+gleeok c3 drifted 2-7% slower; ganon stayed flat. Caveat: `episode_frames` includes curriculum starts, which are
+shorter, so a curriculum that retires a track shifts the mix.
+
 
 ## Stage 2: the plan (Stage60; not launched)
 
@@ -80,7 +126,7 @@ code and the cave-waypoint fix, the overworld reruns' worktree), through the que
 
 ```
 triforce-lead team new gen2-teachers --base 2.0.1.2 \
-  --slot @overworld=gen2-overworld/<OW> --slot @walkers=gen2-walkers/s1 --slot @darknut=gen2-darknut/s1 \
+  --slot @overworld=gen2-overworld/s1b --slot @walkers=gen2-walkers/s1 --slot @darknut=gen2-darknut/s1 \
   --slot @goriya=gen2-goriya/s1 --slot @wizzrobe=gen2-wizzrobe/s2 --slot @others=gen2-others/s1-c1 \
   --slot @rooms=gen2-rooms/s1 --slot @boss-manhandla=gen2-boss-manhandla/s1 --slot @boss-gleeok=gen2-boss-gleeok/s1-c3 \
   --slot @boss-aquamentus=gen2-boss-aquamentus/s1 --slot @boss-dodongo=gen2-boss-dodongo/s1 \
@@ -110,7 +156,7 @@ refused goriya's chain while any route slot was schema 3). `T=gen2-teachers` bel
 
 ```
 G="overworld walkers darknut goriya wizzrobe others rooms boss-manhandla boss-gleeok boss-aquamentus boss-dodongo boss-digdogger boss-gohma ganon"
-TG="overworld=gen2-overworld/<OW> walkers=gen2-walkers/s1 darknut=gen2-darknut/s1 goriya=gen2-goriya/s1 wizzrobe=gen2-wizzrobe/s2 others=gen2-others/s1-c1 rooms=gen2-rooms/s1 boss-manhandla=gen2-boss-manhandla/s1 boss-gleeok=gen2-boss-gleeok/s1-c3 boss-aquamentus=gen2-boss-aquamentus/s1 boss-dodongo=gen2-boss-dodongo/s1 boss-digdogger=gen2-boss-digdogger/s1-c1 boss-gohma=gen2-boss-gohma/s1 ganon=gen2-ganon/s1"
+TG="overworld=gen2-overworld/s1b walkers=gen2-walkers/s1 darknut=gen2-darknut/s1 goriya=gen2-goriya/s1 wizzrobe=gen2-wizzrobe/s2 others=gen2-others/s1-c1 rooms=gen2-rooms/s1 boss-manhandla=gen2-boss-manhandla/s1 boss-gleeok=gen2-boss-gleeok/s1-c3 boss-aquamentus=gen2-boss-aquamentus/s1 boss-dodongo=gen2-boss-dodongo/s1 boss-digdogger=gen2-boss-digdogger/s1-c1 boss-gohma=gen2-boss-gohma/s1 ganon=gen2-ganon/s1"
 python scripts/experiments/r36_merge_record.py --out $S/data/teach --group $G --teacher-group $TG \
   --try-others 4:0.25 --sources resets --decisions 20480 --parallel 10 --state-route d3first
 python scripts/experiments/r36_merge_record.py --out $S/data/teach-rooms --group $G --teacher-group $TG \
