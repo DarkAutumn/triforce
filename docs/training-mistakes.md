@@ -323,7 +323,10 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
 - **Noticed:** Preflight62's starts report, raised by the fable review of it (Dec 2).
 - **Cost:** not measured: both generations' Aquamentus and Digdogger teachers trained on these draws. How much of
   the gap to the arrivals was meant (training the hard end more often) was never written down.
-- **Fix:** none yet. The starts report flags a door that draws from the table far from the arrivals either way, and
-  the inputs report prints the table's date against the last walk and route change.
+- **Fix:** refit (Teach61, Dec 2): `python -m triforce.chain_hp --route d3first` on Stage60's 18 gen2-teachers scopes
+  (`s60-teachers-*`, 300 runs each, gen28); 7x1c's draw is now full 21% (was 42%), 4-8.5 hearts 64% (34%), mean 6.18
+  (7.13), as the arrivals. Trainings started before it keep the old draws. The starts report flags a door that draws
+  from the table far from the arrivals either way, and the inputs report prints the table's date against the last
+  walk and route change.
 - **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals),
   [P2](training-preflight.md#p2-every-input-is-of-this-code-this-walk-and-this-route).
