@@ -24,6 +24,7 @@ starts = _script('training_starts')
 presets = _script('preflight_presets')
 inputs = _script('training_inputs')
 
+
 def close(a: dict, b: dict):
     a, b = ({k: v for k, v in d.items() if v} for d in (a, b))     # a value drawn with probability 0 is not drawn
     assert set(a) == set(b)
