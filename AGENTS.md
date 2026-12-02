@@ -47,6 +47,11 @@ there).
   --chain 'SEG: --runs N --act model --route d3first --from STATE --stop-at step:N'`, through `triforce job run
   --express --detach` (`--desc` ≤ 120 characters: r40-int's tool refuses a longer one loudly, main's `--detach`
   only in the unit's log), then `triforce job wait UNIT`.
+- **Before every training stage, the preflight (Dec 2):** `docs/training-preflight.md` is the checklist consulted
+  before every teacher, stage-2 step, PPO arm and landing measurement: what to check, the command, and the reference
+  tables of 2.0.1.0's and 2.0.2.0's runs to compare with (differing from them is fine when you know why).
+  `docs/training-mistakes.md` is the ledger of the mistakes behind it. A new mistake goes into the ledger, and if a
+  check would have caught it, into the checklist too.
 - **Pitfalls found Nov 27:** give every `eval-batch` job its own NAME (one name over several jobs is refused as a
   duplicate entry); `eval-batch --teacher` adds its own scope entries, so don't combine it with a `--chain` of the same
   scope (use `--team`); read a detached job's log the moment it starts (a refused job only says so there); after

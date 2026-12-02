@@ -1,0 +1,314 @@
+# Training mistakes: the ledger
+
+Mistakes we made in training that, in hindsight, we should have noticed and fixed before the run: what happened, how
+it was noticed, what it cost, the fix, and the check that would have caught it. The checklist built from them is
+[training-preflight.md](training-preflight.md); read it before every training stage.
+
+**Append-only.** A new mistake goes at the bottom with the next number, the day it is found. If a preflight check
+would have caught it, add or sharpen that check in the checklist and link the two. Never rewrite an entry; a later
+finding about it is a dated `Later:` line under it.
+
+**What belongs here.** A real mistake with a real cost: a run, hours, a version's numbers. Not experiment results ("this
+reward lost to that one"), not lessons that may or may not hold, and not code bugs a review or test caught before
+anything trained (those live in the reviews and the tests).
+
+Rooms are `level x room` (`7x1b`), doors `level_room side` as start states name them (`7_1bw`). Sources: `round40.md`
+and `decisions.md` on r40-int; `round41.md` on r41-int; agent transcripts as `history://NAME`; the lead's check-ins
+in the main checkout's `target/owner-review/`.
+
+---
+
+### M1. Networks kept in the team after the route or the rules changed under them (Nov 22-24)
+
+- **What happened:** the team kept networks trained before a route or rule change at steps that change made new.
+  2.0.0.8 played `d3first`'s 0x50 with `r30e-lynel-s84`, a `d2first` run that never trained 0x50 E->S; Pols Voice
+  `r78t4-pols` still took 0x4c's key that round 31 had left; darknut `r38head-fam-w8` predated round 37's bomb rules.
+  On Nov 24 today's team (2.0.0.15) was compared with the new generation on Dungeon 3, where 3x5b's first pass had
+  become a fight it never trained.
+- **Noticed:** the round 38 Lynel arm (0x50), the owner watching golden replays (Darknut, Pols Voice), Check41 (D3).
+- **Cost:** 663 of 763 visits to 0x50 left by a wrong exit, post-d7 24.0% against 99.0% once fixed (round38.md
+  "Lynel"); the generation's first D3 comparison understated the teacher's gain (2.0% for today's team on the new
+  route, round40.md "Found on the way").
+- **Fix:** each network retrained or replaced; comparisons re-run on the new route.
+- **Check:** [P10](training-preflight.md#p10-the-baseline-and-the-team-play-what-you-think) (which run plays each step
+  of what you measure, and whether it trained under today's route and rules).
+
+### M2. Harvested states from another route or an old route order (Nov 22, Nov 24)
+
+- **What happened:** Nov 22: `StartStatePool::scan_harvested` ignored `state_routes`, so `d3first`-only tasks drew
+  `d2first`'s harvested states (round 36's students, round 37's arms; round38-one.md). Nov 24: the harvested
+  snapshot still held states from `d3first`'s first order (Dungeon 5 before Dungeon 2), where every exit is wrong:
+  10,853 of 55,489 (20%) were invalid; all 150 Olive Garden-from-E states, goriya's Dungeon 7 at 11 containers (the
+  route has 9); all 1,792 `3_5bs_h*` states at drop cycle 4 and 0 bombs (chains arrive at cycle 0); Dungeon 3's
+  valid ones at fewer hearts than chains bring (3x59 from N 34% at a heart or less against 9%).
+- **Noticed:** the owner watching the walkers' Darknut curve "collapsing, sometimes hitting 0%"; Harvest42's audit
+  (round40.md "The state is wrong, not hard").
+- **Cost:** `gen1-walkers/s1` stopped at it950 and `gen1-overworld/s1` at it986; stage 1 restarted for every teacher
+  that drew harvested states; round 36-37's students and arms trained partly on the wrong route.
+- **Fix:** the pool draws only its namespaces; snapshot `261124-gen2` (11,515 files out); `start_on_route` checked
+  at every harvested reset; `python -m triforce.harvest_audit audit`; then harvested states retired for the teachers
+  (round 43, `harvested_fraction: 0`).
+- **Check:** [P2](training-preflight.md#p2-every-input-is-of-this-code-this-walk-and-this-route) (every data input
+  of this route, order and walk), [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals) (the hearts and
+  counters a start holds against what chains bring).
+
+### M3. Data built on an old walk or an old schema (Nov 23-29)
+
+- **What happened:** a track, a demonstration or a state is tied to the code and walk it was made on by name only.
+  Nov 23-24: 419 of 479 `d3first` tracks were stale against their seed state (191 at other hearts or items, 191 in
+  keys alone) and 49 named a state that was gone (round40.md "Tracks40"); 273 states held a key too many (round40.md
+  "keys one lower on 273 states"). Nov 24 and 27: darknut's demonstrations held schema 8's observation (no `chase`,
+  then no `entity_shooter`), so stage 2 ran `--no-task-demos`. Nov 29: all 389 `d3first` tracks of `261126-gen6`
+  began in the old walk's states and played schema 3's `WAIT 32`; the rule scripts still emitted it; 29 states were
+  a key short of the route's ledger (7 in Dungeon 4, where the walk opened 4x31's key door early, the old walk too;
+  22 in D2, D5, D7 from segment starts), and Patra61 had hand-patched 11 more (round41.md "The data the new code
+  invalidated", history://Walk58, history://Stage59).
+- **Noticed:** Tracks40's audit, `lab.recipe.check_demos`, Stage59's audit, `r40_route.py check`.
+- **Cost:** caught before training each time but the key-short states: 2.0.1.0's teachers and chains ran on them
+  (not measured). Each rebuild took hours (explorer jobs, the re-walk, the demos).
+- **Fix:** tracks re-explored (`trajectories 261129-gen7`), demos re-recorded (`261129-gen5`), demo files record
+  their `action_schema` and `load_demos` refuses a mismatch (Act58), every `d3first` state re-walked from power on
+  (Walk58, `3e54d426`), `r40_route.py check` extended to items, containers and taken flags (`a5285a65`).
+- **Check:** [P2](training-preflight.md#p2-every-input-is-of-this-code-this-walk-and-this-route).
+
+### M4. Clips off in five task files, and the network width left at the code's default (Nov 24)
+
+- **What happened:** the owner's Nov 18 decision set `off_share: 0` for every clip family "from the next round that
+  trains it". Five `d3first` task files kept round 22's bare `clips: true` (half the episodes with CLIP masked):
+  ow-start, ow-tektite, ow-octorok, ow-peahat (inherited from `specialists/ow-peahat.yaml`) and trap-room. The lead
+  missed it in review. The same review pinned the code's default width 256 for the generation without saying it was
+  smaller than round 38's 768.
+- **Noticed:** the owner ("Did we reduce the network size?"), then the clips audit (decisions.md 2026-11-24).
+- **Cost:** the overworld teacher trained about 24% of its episodes with clips off until iteration 986 (16.2M steps).
+- **Fix:** `254a34a4` (the five files), `40a7ca8d` (`lab.train` refuses `off_share` above 0 without
+  `--allow-clips-off`), the network spec in `groups.yaml`.
+- **Check:** [P3](training-preflight.md#p3-the-settings-the-task-files-carry).
+
+### M5. A hard room starved inside a group (Nov 24-26)
+
+- **What happened:** a group trains its families on shares of its games, and a hard room inside a family gets what
+  is left. In the walkers group Darknut's eighteen doors shared two games of twenty: 3x59 from N got 787 room starts,
+  the Olive Garden from E 862, 3x5b's last pass 636 in 15.6M steps. The harvested-state draw walked files in name
+  order and never ended its warm-up: all 1,464 harvested 3x59-from-N states were never drawn. `gen1-walkers/s1r`
+  gave 7x1b about one episode an iteration (1,900 in the run), success still rising at the end.
+- **Noticed:** the owner ("darknuts might should just be a solo class"); Harvest42 reconstructing the draw from
+  `metrics.jsonl`; the stage-1 chains (7x1b).
+- **Cost:** those Darknut rooms stayed at 0.23, 0.08 and 0.36; the group's teacher got 0.7% on D3 at it684 against
+  the solo run's 28.7%; D7 from its entrance 9.3% against 61.0% (−51.7 ± 3.4), 174 deaths at 7x1b in 300 runs.
+- **Fix:** Darknut and then Goriya made their own teachers; a continuation with `--shares goriya@d3first=3`; the
+  harvested draw stratified by door.
+- **Check:** [P5](training-preflight.md#p5-every-door-and-family-gets-its-episodes).
+
+### M6. Every reset drew a spawn layout the route never brings (Nov 25)
+
+- **What happened:** every start the project served redrew the spawn cycle `$524` uniformly from nine; real play on
+  the route brings one value to almost every door (5x47 from S: 6 in 331 of 331 power-on runs). 78-89% of the resets
+  of 5x47, the Olive Garden, 3x59, 3x5b and 3x69 were in a layout the route does not bring there. The seed states,
+  the tracks, the Darknut fighter's demonstrations and entrance-start chains carried it too.
+- **Noticed:** the owner playing 5x47 in the emulator: "That 4th replay above does NOT fit that pattern and I've
+  never seen it before".
+- **Cost:** all training stopped (Nov 25, 08:40) and every teacher restarted from scratch; Carrier43's arms withdrawn.
+- **Fix:** one walked state per door from power on (`entry_states walk`), the reset rule draws only values some play
+  brings (decisions.md 2026-11-25).
+- **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals) (any RAM a reset writes, against what
+  arrivals hold).
+
+### M7. A teacher started before the data it reads was settled; a checkout edited while its suite ran (Nov 26-28)
+
+- **What happened:** `gen1-overworld/s1r` started while Seeds43's `$524` table rebuild (merged with States44) was
+  still to land; it moved planned values at ten overworld exits under the run. On Nov 27 and 28 the lead edited a
+  test, then AGENTS.md, in r40-int while its suite ran there; a lab test that records two runs and compares their
+  code saw the checkout change in between and failed.
+- **Noticed:** the lead; Rooms49 from the timestamps.
+- **Cost:** the overworld teacher stopped 50 minutes in and restarted as `s1r2` (the small teachers requeued); a
+  suite rerun.
+- **Fix:** trainings and long judgements run from frozen worktrees cut at a reviewed commit (AGENTS.md "Branches and
+  worktrees"); tests pin the code they record per worker (`4f5c1d5e`).
+- **Check:** [P4](training-preflight.md#p4-a-frozen-worktree-at-a-green-commit).
+
+### M8. Doors with no curriculum, and walked doors that were no task's start (Nov 26)
+
+- **What happened:** Tracks40 had used `curriculum.untracked` as an escape hatch: 419 seed states declared
+  untracked, many although the old task had tracks (wizzrobe all 19, patra 7, equipment-room 17, Dodongo's fight,
+  Gohma, Ganon 9x32 and 9x42, ...). The lead accepted "untracked by design" without checking what the old
+  specialists had. Separately, `ow-lynel@d3first` seeded only 0x50 and 0x60, so Death Mountain's walked Lynel doors
+  (0x05 E, 0x06 E, 0x07 S, 0x22 cave and S, 0x32 W) were never a reset's start; `boss-gleeok@d3first` left out
+  8x3c and `ow-tektite@d3first` 0x1e and 0x0d. The loader checks the tracks of the states a task draws, so nothing
+  flagged a door no task draws.
+- **Noticed:** the Dodongo teacher's 0% (round40.md §7 "The doors that trained without a track").
+- **Cost:** `gen1-boss-dodongo/s1r` trained 12M steps at 0%; 24 of 100 of the overworld teacher's runs died on Death
+  Mountain; every listed door trained without a curriculum until it was rebuilt.
+- **Fix:** tracks for every walked door (`261126-dodongo`, `261126-gen5`), the declarations dropped;
+  `tests/test_inputs.py::test_every_walked_door_is_a_seed_of_its_steps_task`.
+- **Check:** [P6](training-preflight.md#p6-every-door-is-trained-and-every-track-can-be-finished).
+
+### M9. Measurements that played something else than what they measured (Nov 24, Nov 27)
+
+- **What happened:** Nov 24: Switch40's Pols Voice arms went into the `late.d3first` slot (steps 192 on), but Dungeon
+  5's Pols Voice rooms (steps 140, 142) play the family's default run, so each arm "equals the base to the frame
+  there"; the chains' metadata was not opened (round40.md "Switch40"). Nov 27: `lab.bench` built every entry from the
+  bare family task, so networks trained with `obs.threat`/`chase`/`shooter` read zeros (round40.md "bench").
+- **Noticed:** the lead reading Switch40's results; Stage52.
+- **Cost:** the 5x27 / 5x25 chains void and the aimless-penalty question left open; every bench result made before
+  `e093604c` not comparable.
+- **Fix:** `runner.check_inputs` refuses a network whose inputs its play config leaves off; `bench.network_task`.
+- **Check:** [P10](training-preflight.md#p10-the-baseline-and-the-team-play-what-you-think).
+
+### M10. A job refused or dead, and nobody read it (Nov 27, Nov 30, Dec 1)
+
+- **What happened:** Nov 27: the fresh-seed check of the chosen checkpoints was submitted with the group name
+  missing; all 14 jobs were refused at start and the logs were read only at 06:30. Requeued, it failed again: all 14
+  shared one `eval-batch` NAME, refused as a duplicate. Then two Wizzrobe checkpoints were named in a team before
+  they were made store runs: the logs said nothing but the team. Nov 30: five Stage59 wrappers waiting in the queue
+  died of "database is locked" during the weekly `fstrim`; Stage59's watcher looked only for ended trainings and
+  never reported them. Dec 1: Goriya's second seed finished without a report.
+- **Noticed:** the lead each time, in the job logs or `triforce job history`.
+- **Cost:** hours of queue time; the fresh-seed check three times.
+- **Fix:** AGENTS.md's Nov 27 pitfalls (own NAME per job, read a detached job's log when it starts, make a numbered
+  checkpoint a store run first); QueueFix58 (`932f61b1`: wrappers retry through a locked database); every report
+  checks `triforce job history --since 12h --agent A`.
+- **Check:** [P9](training-preflight.md#p9-the-job-started-and-is-still-alive).
+
+### M11. Suite runs whose failure did not stop anything (Nov 27-29)
+
+- **What happened:** Nov 27-28: a chained command pushed r40-int and main although the suite had failed (the cause
+  was a stale built module, not the code); r40-int's module stamp went stale after a version bump and failed the
+  suite by the dozens. Nov 28-29: suites "passed" with CUDA cases out of memory or skipped because the GPU was full
+  of other trainings (Obs58: 81 CUDA failures, rerun on CPU with 5 cases skipped that never ran on the merged code).
+  Nov 29: the suite piped through `grep`, whose success hid the failure, and r41-int was pushed with a failing test.
+- **Noticed:** the lead, each time after the push.
+- **Cost:** pushed commits with a failing suite (nothing trained from them); reruns.
+- **Fix:** suites on a merge run with `--build`; commands stop at the first failure; the suite's exit code is read
+  directly, never through a filter.
+- **Check:** [P4](training-preflight.md#p4-a-frozen-worktree-at-a-green-commit).
+
+### M12. PPO keys trained on one dungeon's starts but played in others (Nov 27-28)
+
+- **What happened:** "PPO on Dungeon 3" (arms 4a, 4b) trained six keys on Dungeon 3's starts only; the same keys play
+  D5's and D8's rooms (darknut D3/D5/D8, zol D3-D6 and D9, ...). What PPO taught the darknut key in D3 cost hits in
+  D5.
+- **Noticed:** arm 4b's D5 chains.
+- **Cost:** Link reached Digdogger with 4.4 hearts instead of 5.2 and died there 42 times against 24; 4a's D5 −4.7
+  from both starts; the arms not landed.
+- **Fix:** each key trains on every room it plays (`ppo_tasks_all.py`, `ppo_tasks_levels.py`).
+- **Check:** [P7](training-preflight.md#p7-a-ppo-arm-trains-each-key-where-it-plays-and-holds-what-it-should).
+
+### M13. Arms and teachers judged by measures that start where training starts (Nov 22-28)
+
+- **What happened:** round 37's bench said +1.4 points while the chains lost 4-19 in every dungeon; ppo-d3's training
+  success "hardly moved (darknut 0.93-0.97)" while D3's chains fell; the tiers "start each room at full health from
+  fixed states", so arm 4b's D5 loss was invisible to them (round40.md "4b loses Dungeon 5, and the tiers do not see
+  it"). The same blind spot shipped Gleeok (M18).
+- **Noticed:** the chains, each time.
+- **Cost:** ppo-d3 D3 38.3% (−34.7 ± 3.7) and 30.0% (−45.3 ± 3.5) on the chains; time spent on arms the tiers liked.
+- **Fix:** every candidate is judged on the chains of every scope its keys play.
+- **Check:** [P8](training-preflight.md#p8-the-judgement-can-see-the-failure).
+
+### M14. Teachers shipped from a collapsed final checkpoint, then held and rehearsed (Nov 27-28)
+
+- **What happened:** "Teachers were chosen by success alone." `gen1-boss-aquamentus/s1r` collapsed at it678 of 733
+  (1x35 success 0.86-0.95 to 0.0-0.4, approx_kl 0.217, rollbacks every iteration after); `gen1-ganon/s1r` collapsed
+  in its last 12 iterations (9x42 0.90 to 0.0-0.3, the tail from about 1 to 200-500 steps, no KL warning). Stage 2
+  copied both final checkpoints; arms 9-14 rehearsed cache2's labels from them, and arm 13's first launch held
+  Aquamentus to its collapsed teacher.
+- **Noticed:** the owner asking why Link wanders in 1x35 after the kill; Aqua57's scan of every gen1 teacher.
+- **Cost:** 1x35's kill-to-container median 0.4 s (2.0.0.15) to 10.0 s (2.0.1.0) and 10.5 s (2.0.1.2): 2.0.1.x
+  closed with it. 9x42 on 2.0.1.0: p90 59.7 s, 14 stuck runs. Arm 13's two trainings stopped and relaunched.
+- **Fix:** `triforce.lab.health` (TeacherCheck58): every run judged at its end (`health.json`), every consumer
+  refuses a flagged teacher without `--allow-unhealthy-teacher`; ship the last healthy checkpoint.
+- **Check:** [P11](training-preflight.md#p11-a-teacher-ships-healthy-and-level-with-the-last-one-room-by-room).
+
+### M15. Rehearsal pulled freed keys back to their teachers (Nov 28)
+
+- **What happened:** `lab.train`'s default rehearses every key outside `--families` toward the cache's teacher
+  labels at ×3. Arm a1 (`gen1-one/ppo-aqua-a9-lr3`) trained boss-aquamentus alone with that default, so it pulled
+  wizzrobe, ganon, patra (freed by arm 9) and boss-manhandla (freed by arm 7) back to their teachers, Ganon's
+  collapsed one included.
+- **Noticed:** Aqua57's chains against arm 9 on seeds 1000-1299.
+- **Cost:** a full training and its measurements: post-d8 40.0% against 62.7% (−22.7 ± 4.0), d9 −8.0 ± 3.9; not
+  landed; its whole-game 1k and tiers stopped.
+- **Fix:** keep a freed key a free family on its task, or name `--rehearse-keys` without it (AGENTS.md "rehearsal
+  undoes freed keys"; round41.md "The PPO stage").
+- **Check:** [P7](training-preflight.md#p7-a-ppo-arm-trains-each-key-where-it-plays-and-holds-what-it-should).
+
+### M16. Agents edited the main checkout (Nov 28-29)
+
+- **What happened:** a subagent's tools start in the lead's directory, the main checkout, so relative paths and the
+  `commit` helper land in main. Four agents edited main on Nov 28, one (SliceDrift) committing there; on Nov 29
+  Patra61's helper wrote two route files into main, then ran `git checkout --` on them.
+- **Noticed:** the lead.
+- **Cost:** a commit on main dropped by hand; the owner's uncommitted files in main put at risk.
+- **Fix:** edit by absolute path under your own worktree, commit with `commit.draft(repo=...)`, never `checkout`,
+  `restore` or `reset` in main (AGENTS.md "edits landing in the main checkout"); briefs give the worktree's path.
+- **Check:** [P4](training-preflight.md#p4-a-frozen-worktree-at-a-green-commit).
+
+### M17. Explorer jobs that used one core each (Nov 29)
+
+- **What happened:** the curricula rebuild ran one state per `python -m triforce.explore` call with `--parallel 8`;
+  the explorer spreads its threads over the states of one call, so each job used one thread.
+- **Noticed:** the owner, the machine's low CPU.
+- **Cost:** 17 of 250 tracks in 33 minutes (about 8 hours at that rate, against 1-1.5 hours regrouped).
+- **Fix:** the 236 left regrouped into 41 calls by (specialist, layout), three jobs of 8 threads (history://Stage59).
+- **Check:** [P9](training-preflight.md#p9-the-job-started-and-is-still-alive).
+
+### M18. Gleeok trained above the hearts the chains bring, and its evaluation started where it trained (Nov 30-Dec 1)
+
+- **What happened:** `boss-gleeok@d3first` kept `hp: [0.5, max]` with `full_hp: 0.5` (the owner's Nov 12 floor: "what
+  we tried at the time"); every other boss trains from 0.15. At 4x13's 4 containers no reset started below 2 hearts.
+  2.0.1.0's chains already brought 18% of arrivals under 2 hearts; 2.0.2.0's walkers lost more hearts upstream (M20)
+  and 43% arrived under 2 (106 of 275 at 1 heart or less from D4's entrance; s1-c3 passed 25 of those 106). The
+  teacher's single-room evaluation drew its own training starts (2-4 hearts) and scored 95 of 100, so it shipped.
+- **Noticed:** Main asking why 95 of 100 in the room disagreed with 99 of 300 chain runs ending there; Stage60's
+  arrival comparison (history://Stage60).
+- **Cost:** D4 from D3's triforce 48.3% against 2.0.1.0's teachers' 82.7%, from its entrance 58.7% against 87.7%;
+  stage 2's imitation held; two more Gleeok trainings (`t61a-s1`, `t61a-s2`).
+- **Fix:** `hp: [0.15, max]`, `full_hp: 0.25` (Teach61, `8350f3ef`). The new teacher at 1 heart: 73 of 86 against
+  28 of 87; at 0 hearts 20 of 36 against 0 of 37.
+- **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals),
+  [P8](training-preflight.md#p8-the-judgement-can-see-the-failure).
+
+### M19. Curriculum tracks that could never succeed starved two families, and the health check skipped them (Nov 30-Dec 1)
+
+- **What happened:** in the two heart-container caves (0x2f's take-any, 0x47's) the cave waypoint took its baseline
+  on the episode's first frame, so a curriculum start placed after the heart container was picked up read as "took
+  the other ware": leaving was a wrong exit (−20). ow-start `0:0x2f:cave/S` and ow-zora `0:0x47:cave/S` sat at
+  curriculum success 0.00 from it300 to the end at start fraction 0.89, each episode lingering to `max_steps`. The
+  health check judged room starts only. Stage59 had skipped the replay proof of the new tracks (`261129-gen7`). The
+  same caves' tracks had been "unfinishable" in rounds 29-30, fixed then by pulling the tracks, not the judge.
+- **Noticed:** Stage60, comparing per-family episode counts with gen1 after `gen2-overworld/s2` ended.
+- **Cost:** `gen2-overworld/s2`'s 30M steps (about 12 hours) and `s1`'s first 8 minutes; in it1750-1831 those two
+  families played 211 and 223 episodes against gen1's 6,626 and 8,358; both reran as `s1b`/`s2b` on gen28. The bug
+  was in 2.0.1.0's shipped teacher too: today's health check flags `gen1-overworld/s1r2-c2` (the continuation whose
+  it350 shipped) from it250 to its end, the same two tracks at curriculum success 0.00 and ow-start and ow-zora
+  starved (5.2-5.9 episodes an iteration against a floor of 20.4-20.7); its parent `s1r2` is healthy
+  (`docs/preflight/inputs.md`, Dec 2).
+- **Fix:** CaveFix60 (r41-int `1fd20685`): no baseline when the cave's item is already taken; the health check flags
+  a track under 5% success, a start point that never moves, a family under 0.15 × the run's median episodes.
+- **Check:** [P6](training-preflight.md#p6-every-door-is-trained-and-every-track-can-be-finished),
+  [P5](training-preflight.md#p5-every-door-and-family-gets-its-episodes).
+
+### M20. The walkers shipped on success while one room cost them twice the hearts (Nov 30-Dec 1)
+
+- **What happened:** `gen2-walkers/s1` shipped as level or better everywhere on training success (4x32 W 0.80 against
+  gen1's 0.77). In the chains the Breakfast Room cost 1.03 hearts a visit against gen1's 0.42, and Link reached
+  Gleeok with about 2.0 hearts instead of 2.7-3.1. The like-like's share of the group was about 4 episodes an
+  iteration.
+- **Noticed:** Stage60's arrival comparison for Gleeok (M18).
+- **Cost:** most of D4's loss upstream of Gleeok (D4 from D3's triforce 48.3%); a walkers continuation
+  (`t61b-s1`, `--shares like-like@d3first=2`): 4x32 0.42 hearts a visit, D4 83.3% with it alone, 95.0% with the new
+  Gleeok.
+- **Fix:** the continuation; per-room hearts lost a visit in the chains read beside success before a ship.
+- **Check:** [P11](training-preflight.md#p11-a-teacher-ships-healthy-and-level-with-the-last-one-room-by-room).
+
+### M21. Goriya trained 7x1b with Goriyas already dead (Dec 1-2)
+
+- **What happened:** `goriya@d3first` stages `room_kills` `(7, 0x1b): [1, 5]` at `room_kills_share: 0.5`: half of
+  7x1b's resets started with 1-5 of its six Blue Goriyas banked as killed. Round 26 added it because the explorer
+  could not build a full-fight track for `7_1bw` ("gives the room easy starts without a full track",
+  round26.md); the tracks came later and the staging stayed, in 2.0.1.0 and 2.0.2.0 alike. The route meets 7x1b once,
+  all six alive (99-100% of chain arrivals).
+- **Noticed:** Teach61's recipe review from Stage60's chains.
+- **Cost:** 7x1b 1.58 hearts lost a visit against gen1's 0.80; D7 from D5's triforce 56.0% against 78.3% (46 runs end
+  at 7x1b, 51 at 7x1c); both gen2 Goriya seeds (5 h 57 min and 7 h 46 min) trained this way.
+- **Fix:** 7x1b out of `room_kills` (Teach61, r41-int `141a6f0a`). 7x49 and 7x1a are still staged (Dec 2).
+- **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals).
