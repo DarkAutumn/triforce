@@ -306,10 +306,10 @@ under its name switches them on there):
   correcting Nov 28's First Factor: "This was supposed to be SECOND Factor. Not first. That 5 darknut fight was where
   we can spend 0, 1, or 2 bombs (as long as over the minimum). It's a hard fight and we have the chance of bomb drops
   anyway"; its floor replaces the step's `bomb_reserve: 5` in the room; First Factor 3:0x5b is back under
-  `treasure_wall_only`: the wall's bomb and the 10th kill's only); the Breakfast Room 4:0x32 cap 2, floor 5 ("allow up
-  to 2 bombs to be used in the breakfast room, not dropping below 5 bombs"); Aquamentus 1:0x35 cap 1, floor 3 ("only
-  use a bomb if we are at...4 or more"), 7:0x2a cap 1, floor 3. A list under the route's name, not a step field:
-  the steps are in blocks `d2first` shares.
+  `treasure_wall_only`: the wall's bomb and the 10th kill's only); the Breakfast Room 4:0x32 cap 2, floor 3 ("allow up
+  to 2 bombs to be used in the breakfast room, not dropping below 5 bombs"; the owner lowered the floor to 3, Dec 2);
+  Aquamentus 1:0x35 cap 1, floor 3 ("only use a bomb if we are at...4 or more"), 7:0x2a cap 1, floor 3. A list under
+  the route's name, not a step field: the steps are in blocks `d2first` shares.
 - 2.0.2.0, no priming (the owner, Nov 28: "I want to stop editing memory to 'prime' bombs"): a wall's bomb is never
   written into the bag up front; with an empty bag BOMB is offered on demand while the wall the step leaves through
   is the objective, and the one bomb is written in when it is chosen (`zelda::cheats`, docs/architecture.md "Cheated

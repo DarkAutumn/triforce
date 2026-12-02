@@ -4266,6 +4266,7 @@ The lead's draft (`~/zelda/2.0.2.0-discussion.md`, sections 0-7) with the owner'
   (3x5b) uses no weapon bomb (`treasure_wall_only`: the wall's and the 10th kill's only) and keeps its fight threshold
   (6 or fewer on entry, 5 after the doorway bomb). And: "Disable bombs in the Belfry too": 6x58, Belphry, joins
   9x62 in `tenth_off` (no wall, no budget, a `required` family: no BOMB there at all).
+  **Breakfast Room floor lowered to 3 (the owner, Dec 2):** 4x32 stays cap 2, its floor 3 (was 5).
 - **The clump spot: an experiment, not a rule.** "I don't know what 'nudging it' means. Perhaps even start from the
   trainers already done for 2.0.1.* and see what happens if you start adding rewards for fighting in the hot zone.
   You might find it's not worth it. [...] be creative here. Speedrunners fight in the hot zone, but that doesn't mean

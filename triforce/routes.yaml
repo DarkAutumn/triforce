@@ -723,9 +723,9 @@ d3first:
 # correcting Nov 28's First Factor: "This was supposed to be SECOND Factor. Not first. That 5 darknut fight was where
 # we can spend 0, 1, or 2 bombs (as long as over the minimum). It's a hard fight and we have the chance of bomb drops
 # anyway"; First Factor, 3:0x5b, keeps no weapon bomb); the
-# Breakfast Room (4:0x32) cap 2, floor 5 ("allow up to 2 bombs to be used in the breakfast room, not dropping below 5
-# bombs"); both Aquamentus rooms cap 1, floor 3 (1:0x35: "only use a bomb if we are at...4 or more [...] we do need
-# to save more bombs for the run"; 7:0x2a).
+# Breakfast Room (4:0x32) cap 2, floor 3 (Nov 28: "allow up to 2 bombs to be used in the breakfast room, not dropping
+# below 5 bombs"; the owner lowered the floor to 3, Dec 2); both Aquamentus rooms cap 1, floor 3 (1:0x35: "only use a
+# bomb if we are at...4 or more [...] we do need to save more bombs for the run"; 7:0x2a).
 # `tenth_off: [{level, room}, ...]` (the owner, Nov 28: "the 10th streak is unimpeachable [...] However we need a way
 # to disable the '10th bomb slot' in rooms where no human would choose to do it [...] only PERFECT play will kill a
 # wizzrobe several rooms later to get the bombs, so we simply shouldn't bomb for the 10th in that room"): the one
@@ -743,7 +743,7 @@ bomb_rules:
     carrier_targets: true
     bomb_budgets:
     - {level: 3, room: '0x59', cap: 2, floor: 2}
-    - {level: 4, room: '0x32', cap: 2, floor: 5}
+    - {level: 4, room: '0x32', cap: 2, floor: 3}
     - {level: 1, room: '0x35', cap: 1, floor: 3}
     - {level: 7, room: '0x2a', cap: 1, floor: 3}
     wall_first_rooms: [{level: 3, room: '0x5b'}]

@@ -3625,14 +3625,18 @@ fn second_factor_plays_its_budget() {
     }
 }
 
-/// The Breakfast Room 4:0x32 (cap 2, floor 5) and 7:0x2a's Aquamentus (cap 1, floor 3; the step's `bomb_reserve: 0`
-/// gives way to the floor): two weapon bombs with 8, one with 5, then `bomb-cap`; none at the floor (`reserve`).
+/// The Breakfast Room 4:0x32 (cap 2, floor 3: the owner lowered it from 5, Dec 2) and 7:0x2a's Aquamentus (cap 1,
+/// floor 3; the step's `bomb_reserve: 0` gives way to the floor): the Breakfast Room two weapon bombs with 8, then
+/// `bomb-cap`, two with 5 and one with 4, then at the floor (`reserve`), none at 3; Aquamentus one with 5, then
+/// `bomb-cap`, none at the floor.
 #[test]
 fn the_breakfast_room_and_7_2as_aquamentus_play_their_budgets() {
     let Some(mut nes) = open_core() else { return };
     for (family, start, walk, bombs, laid, why) in [
         ("like-like", "d3first_4_32w_0", "MOVE E 8", 8, 2, "bomb-cap"),
-        ("like-like", "d3first_4_32w_0", "MOVE E 8", 5, 0, "reserve"),
+        ("like-like", "d3first_4_32w_0", "MOVE E 8", 5, 2, "reserve"),
+        ("like-like", "d3first_4_32w_0", "MOVE E 8", 4, 1, "reserve"),
+        ("like-like", "d3first_4_32w_0", "MOVE E 8", 3, 0, "reserve"),
         ("boss-aquamentus", "d3first_7_2aw_0", "MOVE E 8", 5, 1, "bomb-cap"),
         ("boss-aquamentus", "d3first_7_2aw_0", "MOVE E 8", 3, 0, "reserve"),
     ] {
