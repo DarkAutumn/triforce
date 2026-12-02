@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
 """What a training consumed besides its task's draws (docs/training-preflight.md): the code, the network, the clips
 switch, the start states' walk, the curriculum (tracks, declared untracked doors), harvested states, demonstrations,
-the ``chain_hp`` table's age, the teachers it held or copied and their health, and the keys it rehearsed.
+the ``chain_hp`` table's age against the last walk and route change, the teachers it held or copied and their
+health, and the keys it rehearsed (with those an earlier arm had freed); and, for a PPO arm about to train, the rooms
+each key plays on the route against the rooms its task starts in.
 
-Read-only. Run it from a generation's checkout (its venv: ``triforce.lab.health`` judges the teachers, r41-int and
-later), through the queue (it reads every run's ``metrics.jsonl``):
+Read-only. Run it from a generation's checkout with that checkout's venv (``triforce.lab.health`` judges the
+teachers: r41-int and later), through the queue (it reads every run's ``metrics.jsonl``):
 
     triforce job run --express --agent A --task T --subtask inputs --desc '...' --timeout 20m -- \\
-      .venv/bin/python scripts/training_inputs.py --preset 2.0.2.0 [--run NAME/RUN ...] [--tree .] [--out FILE]
+      .venv/bin/python scripts/training_inputs.py [--preset 2.0.2.0] [--run NAME/RUN ...] [--tree .] \\
+      [--plays KEY[=TASK_YAML] ...] [--out FILE]
 
-- ``--run NAME/RUN``: finished store runs, from their ``run.json`` (``manifest``), their code's ``entry_states.json``
-  and ``chain_hp`` table (read from git at the recorded commit), and ``triforce.lab.health`` for each teacher
-  (``teacher_ids``: the run and iteration it held) and for the run itself.
-- ``--tree PATH``: a checkout's ``specialists/<route>/*.yaml`` as they would train now (no teachers: those are the
-  command line's; ``lab.train`` prints them and refuses a flagged one).
-- ``--preset NAME``: PRESETS' runs (a version's stage-1 ships; 2.0.1.x's PPO arms).
+- ``--run NAME/RUN``: finished store runs, from their ``run.json`` (``manifest``), their code's ``entry_states.json``,
+  ``routes.yaml`` and ``chain_hp`` table (read from git at the recorded commit), and ``triforce.lab.health`` for each
+  teacher (``teacher_ids``: the run and iteration it held) and for the run itself.
+- ``--tree .``: the running checkout's ``specialists/<route>/*.yaml`` as they would train now (no teachers: those are
+  the command line's; ``lab.train`` prints them and refuses a flagged one). Another checkout's path is refused.
+- ``--plays KEY[=TASK_YAML]``: the rooms the route plays KEY in, the rooms its task starts in (seed states, and the
+  harvested folder when the task draws one), and the rooms it plays but never starts in. TASK_YAML is the task the
+  arm will pass (a PPO arm's overlay); default the key's own task.
+- ``--preset NAME``: a version's stage-1 ships (``preflight_presets.py``), or ``2.0.1.x-arms``.
 """
 
 import argparse
@@ -22,28 +28,21 @@ import fnmatch
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-STORE = Path(os.path.expanduser('~/triforce-shared/runs'))
-ROUTE = 'd3first'
+from preflight_presets import ROUTE, RUNS as STORE, SHIPS
 
+ROOT = Path(__file__).resolve().parent.parent
 PRESETS = {
-    # The checkpoints each version's stage 2 copied (round40.md "Stage 2", round41.md "The fourteen ships").
-    '2.0.1.0': ['gen1-overworld/s1r2-c2-it000350', 'gen1-walkers/s1r-c2-it000440', 'gen1-darknut/s1r', 'gen1-goriya/s1',
-                'gen1-wizzrobe/s1c1368', 'gen1-others/s1r4', 'gen1-rooms/s1r3-c1', 'gen1-boss-manhandla/s1r',
-                'gen1-boss-gleeok/s1r-c3', 'gen1-boss-aquamentus/s1r', 'gen1-boss-dodongo/s1r2',
-                'gen1-boss-digdogger/s1r3', 'gen1-boss-gohma/s1r', 'gen1-ganon/s1r'],
-    '2.0.2.0': ['gen2-overworld/s1b', 'gen2-walkers/s1', 'gen2-darknut/s1', 'gen2-goriya/s1', 'gen2-wizzrobe/s2',
-                'gen2-others/s1-c1', 'gen2-rooms/s1', 'gen2-boss-manhandla/s1', 'gen2-boss-gleeok/s1-c3',
-                'gen2-boss-aquamentus/s1', 'gen2-boss-dodongo/s1', 'gen2-boss-digdogger/s1-c1', 'gen2-boss-gohma/s1',
-                'gen2-ganon/s1'],
+    **SHIPS,
     # 2.0.1.x's reinforcement arms (round40.md §7c, §7d): the student of the copied teachers, held to them.
     '2.0.1.x-arms': sorted(f'gen1-one/{p.name}' for p in (STORE / 'gen1-one').glob('ppo-*') if (p / 'run.json').is_file()),
 }
+ROOM_OF_STATE = re.compile(r'(?:^|_)(\d)_([0-9a-f]{2})(cave)?')
 
 
 def git(*args, check=True, repo=ROOT) -> str:
@@ -51,10 +50,22 @@ def git(*args, check=True, repo=ROOT) -> str:
     return out.stdout
 
 
-def table_age(commit: str, path: str, repo=ROOT) -> str:
-    """When the data table at ``path`` last changed at ``commit``: 'YYYY-MM-DD hash'."""
-    line = git('log', '-1', '--date=short', '--format=%ad %h', commit, '--', path, check=False, repo=repo).strip()
-    return line or 'absent'
+def changed(commit: str, path: str, repo=ROOT) -> tuple:
+    """(date, short hash) of the last change to ``path`` at ``commit``; ('', '') when absent."""
+    line = git('log', '-1', '--date=short', '--format=%ad %h', commit, '--', path, check=False, repo=repo).split()
+    return tuple(line) if len(line) == 2 else ('', '')
+
+
+def table_age(commit: str, repo=ROOT) -> str:
+    """The ``chain_hp`` table's last change, and whether it is older than the last walk (``entry_states.json``) or
+    route change (``routes.yaml``) of the same code: a table made from older chains than the states it trains on."""
+    table, walk, route = (changed(commit, p, repo) for p in
+                          (f'triforce/chain_hp.{ROUTE}.json', 'triforce/states/entry_states.json',
+                           'triforce/routes.yaml'))
+    if not table[0]:
+        return 'absent'
+    older = [f'{what} ({when[0]})' for what, when in (('the walk', walk), ('the route', route)) if when[0] > table[0]]
+    return f"{table[0]} {table[1]}" + (f"; **older than {' and '.join(older)}**" if older else '')
 
 
 def walks(names: list, records: list) -> str:
@@ -76,6 +87,12 @@ def resolve(patterns, names) -> list:
     return sorted(out)
 
 
+def running_checkout() -> Path:
+    """The checkout whose ``triforce`` package this process imports (its venv's editable install)."""
+    import triforce   # pylint: disable=import-outside-toplevel
+    return Path(triforce.__file__).resolve().parent.parent
+
+
 class Health:
     """``triforce.lab.health`` verdicts, a run judged once (None when this checkout has no health check)."""
 
@@ -89,18 +106,18 @@ class Health:
     def verdict(self, ref: str, iteration=None) -> str:
         """'healthy' / 'FLAGGED' / 'unjudged' for a run's checkpoint (its final one: ``iteration`` None)."""
         if self.module is None:
-            return 'no health check in this checkout'
+            return 'NOT JUDGED: this checkout has no triforce.lab.health (run from r41-int or later)'
         try:
             run_dir, at = self.module.locate(self.module.resolve_run(ref))
         except (SystemExit, ValueError, FileNotFoundError) as error:
-            return f'not judged ({error})'
+            return f'NOT JUDGED ({error})'
         at = iteration if iteration is not None else at
         key = (str(run_dir), at)
         if key not in self.runs:
             try:
                 judged = self.module.judge_run(run_dir, extra=[at] if at is not None else [])
             except (ValueError, FileNotFoundError) as error:
-                self.runs[key] = f'not judged ({error})'
+                self.runs[key] = f'NOT JUDGED ({error})'
             else:
                 state = judged['checkpoints'][at if at is not None else judged['final']]['healthy']
                 self.runs[key] = 'unjudged' if state is None else 'healthy' if state else 'FLAGGED'
@@ -150,19 +167,22 @@ def store_rows(ref: str, health: Health) -> dict:
         'run': ref, 'commit': f"{code.get('branch')} {commit[:8]} ({code.get('version')})",
         'network': f"{network.get('arch') or record.get('arch')} {arch.get('hidden_dim', '?')} "
                    f"{'/'.join(arch.get('tokens') or [])}",
-        'chain_hp': table_age(commit, f'triforce/chain_hp.{ROUTE}.json'),
+        'chain_hp': table_age(commit),
         'demos': ', '.join(demos) or '–', 'tasks': tasks, 'teachers': teachers, 'rehearse': rehearsed,
         'mode': training.get('mode', '?'), 'health': health.verdict(ref, checkpoint.get('iteration')),
     }
 
 
 def cache_keys(cache: str, sha256: str):
-    """The keys of a rehearsal cache named by a relative path: the ``cache.json`` of that path in any worktree whose
-    content is the one the run recorded (None when no worktree keeps it)."""
-    for path in sorted(Path(os.path.expanduser('~/git')).glob(f'triforce-*/{cache}/cache.json')):
-        data = path.read_bytes()
-        if hashlib.sha256(data).hexdigest() == sha256:
-            return json.loads(data)['keys']
+    """The keys of a rehearsal cache: its ``cache.json`` as named (absolute, or relative to this directory), else that
+    relative path in any worktree, whose content is the one the run recorded (None when none keeps it)."""
+    candidates = [Path(cache) / 'cache.json']
+    candidates += sorted(Path(os.path.expanduser('~/git')).glob(f'triforce-*/{cache}/cache.json'))
+    for path in candidates:
+        if path.is_file():
+            data = path.read_bytes()
+            if hashlib.sha256(data).hexdigest() == sha256:
+                return json.loads(data)['keys']
     return None
 
 
@@ -194,20 +214,27 @@ def rehearsal(record: dict, rehearse: dict) -> str:
         keys = None if cached is None else [k for k in cached if k not in (record.get('families') or [])]
     text = f"{rehearse.get('cache')} ×{rehearse.get('coeff')}, {how}"
     if keys is None:
-        return text + ' (cache not found)'
+        return text + ': **the freed-keys check did not run (no cache.json with the recorded hash found)**'
     text += f": {len(keys)} keys"
     pulled = sorted(k for k in keys if k in freed_before(record))
     return text + (f"; **rehearses keys an ancestor freed: {', '.join(pulled)}**" if pulled else '')
 
 
+def require_running(path: str) -> Path:
+    if Path(path).resolve() != running_checkout():
+        raise SystemExit(f"{path}: this process loads tasks with {running_checkout()}'s code; run that checkout's "
+                         f"own venv from inside it")
+    return Path(path)
+
+
 def tree_rows(path: str) -> dict:
-    sys.path.insert(0, str(Path(path).resolve()))
+    tree = require_running(path)
     from triforce import paths   # pylint: disable=import-outside-toplevel
     from triforce.lab.collect import route_only, task_yaml   # pylint: disable=import-outside-toplevel
     from triforce.specialist import load_specialist          # pylint: disable=import-outside-toplevel
-    tree = Path(path)
     names = sorted(p.stem for p in (tree / 'triforce/states').glob('*.state'))
     records = json.loads((tree / 'triforce/states/entry_states.json').read_text())
+    harvested_default = paths.data_dir('harvested')
     tasks = []
     for yaml in sorted((tree / 'specialists' / ROUTE).glob('*.yaml')):
         if yaml.stem.startswith('_'):
@@ -218,38 +245,74 @@ def tree_rows(path: str) -> dict:
         clips = effective.get('clips') or {}
         curriculum = effective.get('curriculum') or {}
         source = curriculum.get('trajectories') or str(paths.data_dir('trajectories') / yaml.stem)
+        harvested = effective.get('harvested_states') or str(harvested_default / yaml.stem)
         tasks.append({
             'key': key, 'clips': f"{'on' if clips.get('enabled') else 'OFF'}, off_share {clips.get('off_share')}",
-            'harvested': str(effective.get('harvested_fraction')),
+            'harvested': f"{effective.get('harvested_fraction')} of {harvested}",
             'curriculum': (f"{source} ({len(curriculum.get('untracked') or [])} untracked)"
                            if curriculum.get('enabled') else 'off'),
             'walks': walks(resolve(config.to_dict().get('start_states') or [], names), records),
         })
     head = git('rev-parse', 'HEAD', check=False, repo=tree).strip()
     return {'run': f'tree:{path}', 'commit': head[:8], 'network': '(groups.yaml network:)',
-            'chain_hp': table_age('HEAD', f'triforce/chain_hp.{ROUTE}.json', repo=tree),
-            'demos': str(paths.data_dir('demos')),
+            'chain_hp': table_age('HEAD', repo=tree), 'demos': str(paths.data_dir('demos')),
             'tasks': tasks, 'teachers': [], 'rehearse': '(the command line)', 'mode': '–', 'health': '–'}
 
 
-def render(rows: list, command: str) -> str:
-    out = ['# Training inputs', '', f'`{command}`', '',
-           '| run | code | network | final ckpt health | chain_hp table | demos | rehearsal |',
-           '|---|---|---|---|---|---|---|']
-    for r in rows:
-        out.append(f"| {r['run']} | {r['commit']} | {r['network']} | {r['health']} | {r['chain_hp']} | {r['demos']} | "
-                   f"{r['rehearse']} |")
-    out += ['', '## Tasks', '', '| run | task | clips | harvested | curriculum | start states by walk |',
-            '|---|---|---|---|---|---|']
-    for r in rows:
-        for t in r['tasks']:
-            out.append(f"| {r['run']} | {t['key']} | {t['clips']} | {t['harvested']} | {t['curriculum']} | "
-                       f"{t['walks']} |")
-    held = [r for r in rows if r['teachers']]
-    if held:
-        out += ['', '## Teachers held (the health check of the checkpoint each run held)', '']
-        for r in held:
-            out.append(f"- {r['run']}: " + '; '.join(r['teachers']))
+def room_of(name: str):
+    """(level, room, in a cave) a state file's name stands for: '7_1bw_0', 'd3first_0_2fcave_0', '1_23s_h5000_57'."""
+    match = ROOM_OF_STATE.search(name[len(ROUTE) + 1:] if name.startswith(f'{ROUTE}_') else name)
+    return None if match is None else (int(match[1]), int(match[2], 16), bool(match[3]))
+
+
+def plays(spec: str) -> list:
+    """The rooms the route plays a key in against the rooms its task starts in (``--plays``)."""
+    from triforce._native import route_steps                 # pylint: disable=import-outside-toplevel
+    from triforce.lab.collect import route_only, task_yaml   # pylint: disable=import-outside-toplevel
+    from triforce.specialist import load_specialist          # pylint: disable=import-outside-toplevel
+    key, _, yaml = spec.partition('=')
+    family = key.split('@')[0]
+    played = {(s['level'], s['room'], s['in_cave']) for s in route_steps(ROUTE) if s['specialist'] == family}
+    checkout = running_checkout()
+    names = sorted(p.stem for p in (checkout / 'triforce/states').glob('*.state'))
+    config = load_specialist(yaml or task_yaml(key))
+    seeds = resolve(route_only(config.replace(curriculum={'enabled': False}), ROUTE).to_dict().get('start_states')
+                    or [], names)
+    effective = config.to_dict()
+    started = {room_of(n) for n in seeds} - {None}
+    harvested = []
+    if (effective.get('harvested_fraction') or 0) > 0 and effective.get('harvested_states'):
+        harvested = [p.stem for p in Path(effective['harvested_states']).glob(f'{ROUTE}_*.state')]
+        started |= {room_of(n) for n in harvested} - {None}
+    name = lambda r: f"{r[0]}x{r[1]:02x}" + (' cave' if r[2] else '')
+    missing = sorted(played - started)
+    return [f"| {key} | {yaml or task_yaml(key)} | {', '.join(map(name, sorted(played)))} | {len(seeds)} seed, "
+            f"{len(harvested)} harvested | {', '.join(map(name, missing)) or 'none'} |"]
+
+
+def render(rows: list, play_rows: list, command: str) -> str:
+    out = ['# Training inputs', '', f'`{command}`', '']
+    if rows:
+        out += ['| run | code | network | final ckpt health | chain_hp table | demos | rehearsal |',
+                '|---|---|---|---|---|---|---|']
+        for r in rows:
+            out.append(f"| {r['run']} | {r['commit']} | {r['network']} | {r['health']} | {r['chain_hp']} | "
+                       f"{r['demos']} | {r['rehearse']} |")
+        out += ['', '## Tasks', '', '| run | task | clips | harvested | curriculum | start states by walk |',
+                '|---|---|---|---|---|---|']
+        for r in rows:
+            for t in r['tasks']:
+                out.append(f"| {r['run']} | {t['key']} | {t['clips']} | {t['harvested']} | {t['curriculum']} | "
+                           f"{t['walks']} |")
+        held = [r for r in rows if r['teachers']]
+        if held:
+            out += ['', '## Teachers held (the health check of the checkpoint each run held)', '']
+            for r in held:
+                out.append(f"- {r['run']}: " + '; '.join(r['teachers']))
+    if play_rows:
+        out += ['', '## Rooms each key plays against the rooms its task starts in', '',
+                '| key | task | rooms the route plays it in | starts | played, never a start |', '|---|---|---|---|---|']
+        out += play_rows
     return '\n'.join(out) + '\n'
 
 
@@ -257,15 +320,18 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--preset', action='append', default=[], choices=sorted(PRESETS))
     parser.add_argument('--run', action='append', default=[], metavar='NAME/RUN')
-    parser.add_argument('--tree', action='append', default=[], metavar='PATH')
+    parser.add_argument('--tree', action='append', default=[], metavar='PATH', help="the running checkout (.)")
+    parser.add_argument('--plays', action='append', default=[], metavar='KEY[=TASK_YAML]')
     parser.add_argument('--out', default=None)
     args = parser.parse_args(argv)
     health = Health()
     rows = [store_rows(ref, health) for preset in args.preset for ref in PRESETS[preset]]
     rows += [store_rows(ref, health) for ref in args.run]
     rows += [tree_rows(path) for path in args.tree]
-    shown = [a for i, a in enumerate(sys.argv[1:]) if a != '--out' and (i == 0 or sys.argv[i] != '--out')]
-    text = render(rows, ' '.join(['scripts/training_inputs.py'] + shown))
+    play_rows = [row for spec in args.plays for row in plays(spec)]
+    given = sys.argv[1:] if argv is None else argv
+    shown = [a for i, a in enumerate(given) if a != '--out' and (i == 0 or given[i - 1] != '--out')]
+    text = render(rows, play_rows, ' '.join(['scripts/training_inputs.py'] + shown))
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(text, encoding='utf-8')

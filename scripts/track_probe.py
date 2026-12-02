@@ -115,6 +115,10 @@ def main(argv=None) -> int:
     parser.add_argument('--parallel', type=int, default=8)
     parser.add_argument('--out', default=None, help="write the markdown here (default: stdout)")
     args = parser.parse_args(argv)
+    import triforce   # pylint: disable=import-outside-toplevel
+    checkout = Path(triforce.__file__).resolve().parent.parent
+    if Path.cwd().resolve() != checkout:
+        raise SystemExit(f"run from {checkout} (this venv's checkout): its tasks and tracks are the ones trained")
     keys = args.family or [f'{p.stem}@{ROUTE}' for p in sorted(Path('specialists', ROUTE).glob('*.yaml'))
                            if not p.stem.startswith('_')]
     jobs = []
