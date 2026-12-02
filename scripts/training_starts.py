@@ -9,8 +9,9 @@ points, which never draw ``chain_hp``), the bombs a seed start holds (``bombs``/
 hearts, bombs and living monsters Link arrived with at that door, and the hearts a visit lost there. A "look" note
 marks a training row whose draw leaves arrivals out (the arrivals' share at 2 hearts or less 15 points above the
 draw's, 10%+ of arrivals under the draw's lowest hearts, a different number of heart containers), a door that draws
-from the ``chain_hp`` table where the draw lands far from the arrivals either way (its mean a heart or more away, or
-its full-health share 20 points away: the table is a fixed file, made from older chains), or one that stages kills
+from the ``chain_hp`` table where the table's entries for the room sit far from the arrivals either way (their mean a
+heart or more away, or their full-health share 20 points away: the table is a fixed file, made from older chains), or
+one that stages kills
 where the chains always meet the room full. The notes say where to look; they are not rules: a task may deviate
 from the arrivals for a reason it states.
 
@@ -337,9 +338,10 @@ def arrival_row(visits: list) -> dict:
             'lost': statistics.mean(max(0.0, v['health_in'] - v['health_out']) for v in visits)}
 
 
-def looks(train: dict, arrived: dict, label: str, staged, chain_share: float) -> list:
-    """Where the training draw leaves out what the chains of ``label`` bring (see the module docstring);
-    ``chain_share``: the share of this door's resets drawn from the ``chain_hp`` table (0 when it draws none)."""
+def looks(train: dict, arrived: dict, label: str, staged, chain) -> list:
+    """Where the training draw leaves out what the chains of ``label`` bring (see the module docstring); ``chain``:
+    (the share of this door's resets drawn from the ``chain_hp`` table, the table's samples at the door clamped to
+    the containers) or None when it draws none."""
     if arrived['n'] < 20:
         return []
     out = []
@@ -350,11 +352,14 @@ def looks(train: dict, arrived: dict, label: str, staged, chain_share: float) ->
     below = sum(h < train['min'] for h in arrived['hearts']) / arrived['n']
     if below >= 0.10:
         out.append(f"{label}: {pct(below)} arrive under the draw's lowest {train['min']:g}♥")
-    if chain_share and (abs(train['mean'] - arrived['mean']) >= CHAIN_MEAN_GAP
-                        or abs(train['full'] - arrived['full']) >= CHAIN_FULL_GAP):
-        out.append(f"{label}: {pct(chain_share)} of resets from the chain_hp table, which draws a mean of "
-                   f"{train['mean']:.1f}♥ and {pct(train['full'])} full; arrivals {arrived['mean']:.1f}♥ and "
-                   f"{pct(arrived['full'])} full")
+    if chain:
+        share_, samples = chain
+        mean = statistics.mean(samples)
+        full = sum(s >= train['max'] for s in samples) / len(samples)
+        if abs(mean - arrived['mean']) >= CHAIN_MEAN_GAP or abs(full - arrived['full']) >= CHAIN_FULL_GAP:
+            out.append(f"{label}: {pct(share_)} of resets from the chain_hp table, whose {len(samples)} entries "
+                       f"here average {mean:.1f}♥ ({pct(full)} full); arrivals {arrived['mean']:.1f}♥ "
+                       f"({pct(arrived['full'])} full)")
     if staged and arrived['alive']:
         most = max(arrived['alive'])
         full = sum(a == most for a in arrived['alive']) / len(arrived['alive'])
@@ -455,8 +460,9 @@ def report(args) -> str:
                     starts = f"{pct(episodes / total)} ({pct(curriculum)})"
                 profile = code.profile.get(room_key)
                 dist = hearts_draw(rr, max_health, profile, curriculum)
-                chain_share = ((rr.get('chain_hp') or 0.0) * (1 - curriculum)
-                               if profile and len(profile) >= MIN_CHAIN_SAMPLES and rr.get('hp') else 0.0)
+                chain = (((rr.get('chain_hp') or 0.0) * (1 - curriculum), [min(s, max_health) for s in profile])
+                         if rr.get('chain_hp') and profile and len(profile) >= MIN_CHAIN_SAMPLES and rr.get('hp')
+                         else None)
                 bombs = bombs_draw(rr, own_bombs, level, room, entry)
                 t = train_row(dist, bombs, max_health)
                 staged = staged_kills(rr, level, room, entry) if level else None
@@ -471,7 +477,7 @@ def report(args) -> str:
                     uncompared.append(f"{key} `{door}`")
                 for alabel in against:
                     if door in arrived[alabel]:
-                        notes += looks(t, arrival_row(arrived[alabel][door]), alabel, staged, chain_share)
+                        notes += looks(t, arrival_row(arrived[alabel][door]), alabel, staged, chain)
                 if notes:
                     flagged.append(f"- {key} `{door}`, train `{label}`: " + '; '.join(notes))
                 out.append(f"| {door if first else ''} | train `{label}` | {starts} | {t['max']} | {pct(t['le1'])} | "
