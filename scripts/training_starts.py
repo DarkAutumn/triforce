@@ -1,0 +1,505 @@
+#!/usr/bin/env python3
+"""What a family's training starts hold, beside what chain runs bring to the same doors (docs/training-preflight.md).
+
+For every start state of a task (a door: room, side, visit) it prints the hearts the reset draws (exactly, from the
+task's effective ``ram_randomization`` and the state's heart containers: ``hp``, ``full_hp``, ``chain_hp`` with the
+``chain_hp`` profile of that code, and, for a finished run, the share of the door's starts that were curriculum
+points, which never draw ``chain_hp``), the bombs a seed start holds (``bombs``/``bombs_share`` over the state's own,
+``room_bombs``, ``room_bomb_counts``) and the kills ``room_kills`` stages; then, for each set of chain files, the
+hearts, bombs and living monsters Link arrived with at that door. A "look" note marks a training row whose draw
+leaves arrivals out (the arrivals' share at 2 hearts or less 15 points above the draw's, 10%+ of arrivals under the
+draw's lowest hearts, a different number of heart containers) or stages kills at a door the chains always meet full.
+The notes say where to look; they are not rules: a task may deviate from the arrivals for a reason it states.
+
+Read-only. Run it from the checkout whose code trains (its venv: the state loader and the route are that code's),
+through the queue (it loads every start state once):
+
+    triforce job run --express --agent A --task T --subtask starts --desc '...' --timeout 20m -- \\
+      .venv/bin/python scripts/training_starts.py report --preset 2.0.2.0 \\
+      --train new=tree:. --family boss-gleeok@d3first --out target/preflight/gleeok.md
+
+Sources:
+- ``--train LABEL=store:NAME/RUN[,NAME/RUN...]``: finished runs; each run's recorded task (``run.json``'s
+  ``manifest.task``), its code's start states and ``chain_hp`` profile (read from git at the recorded commit), and its
+  per-door episode counts (``metrics.jsonl``).
+- ``--train LABEL=tree:PATH``: the task files of a checkout as they would train now (``--family`` keys, default every
+  ``specialists/<route>/*.yaml``), its start states and profile. No episode counts: the curriculum share is unknown,
+  so the hearts are a seed start's draw.
+- ``--arrivals LABEL=FILE[,FILE...]`` (globs allowed): chain jsonl files (``eval-batch --chain`` / ``eval-chain``
+  output); every room visit but each run's first (its start state) is an arrival, keyed to its door by the record's
+  route ``step``.
+- ``--preset VERSION``: a version's teachers (``--train``) and its teachers' step-1 chains (``--arrivals``), PRESETS.
+"""
+
+import argparse
+import fnmatch
+import glob
+import json
+import os
+import re
+import statistics
+import subprocess
+import sys
+import tempfile
+from collections import Counter, defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+STORE = Path(os.path.expanduser('~/triforce-shared/runs'))
+ROUTE = 'd3first'
+MIN_CHAIN_SAMPLES = 5                     # crates/env/src/start_states.rs
+SCOPES = 'd1 d2 d3 d4 d5 d6 d7 d8 d9 full post-d1 post-d2 post-d3 post-d4 post-d5 post-d6 post-d7 post-d8 route'.split()
+
+# The ships of each version's stage 1 (the runs whose checkpoint the version's stage 2 copied) and the step-1 chains
+# of those teachers (300 runs a scope, seeds 1000-1299; Stage52's for 2.0.1.0, round40.md "Stage 2" §1; Stage60's for
+# 2.0.2.0, round41.md "Stage 2" §1).
+PRESETS = {
+    '2.0.1.0': {
+        'runs': ['gen1-overworld/s1r2-c2', 'gen1-walkers/s1r-c2', 'gen1-darknut/s1r', 'gen1-goriya/s1',
+                 'gen1-wizzrobe/s1c1368', 'gen1-others/s1r4', 'gen1-rooms/s1r3-c1', 'gen1-boss-manhandla/s1r',
+                 'gen1-boss-gleeok/s1r-c3', 'gen1-boss-aquamentus/s1r', 'gen1-boss-dodongo/s1r2',
+                 'gen1-boss-digdogger/s1r3', 'gen1-boss-gohma/s1r', 'gen1-ganon/s1r'],
+        'chains': [f'~/git/triforce-stage52/target/s52/chains/s52-teachers-{s}.jsonl' for s in SCOPES],
+    },
+    '2.0.2.0': {
+        'runs': ['gen2-overworld/s1b', 'gen2-walkers/s1', 'gen2-darknut/s1', 'gen2-goriya/s1', 'gen2-wizzrobe/s2',
+                 'gen2-others/s1-c1', 'gen2-rooms/s1', 'gen2-boss-manhandla/s1', 'gen2-boss-gleeok/s1-c3',
+                 'gen2-boss-aquamentus/s1', 'gen2-boss-dodongo/s1', 'gen2-boss-digdogger/s1-c1', 'gen2-boss-gohma/s1',
+                 'gen2-ganon/s1'],
+        'chains': [f'~/git/triforce-stage59/target/s60/chains/s60-teachers-{s}.jsonl' for s in SCOPES],
+    },
+}
+
+
+# ------------------------------------------------------------------------------------------------ doors and names
+
+SIDE_OF_ENTRY = {'cave': 'c', 'recorder': 'r'}
+STATE_NAME = re.compile(r'^(?:[a-z][a-z0-9-]*_)?(\d)_([0-9a-f]{2})(n|s|e|w|c|r|cave)(?:_v(\d+))?_(\d+)$')
+
+
+def door_of_step(step: dict) -> str:
+    """A route step's door as a start state's stem names it (``entry_states.state_stem``): '7_1bw', '0_2fcave',
+    '0_37c_v2'."""
+    side = 'cave' if step['in_cave'] else SIDE_OF_ENTRY.get(step['entry'], step['entry'].lower())
+    return f"{step['level']}_{step['room']:02x}{side}" + (f"_v{step['visit']}" if step['visit'] > 1 else '')
+
+
+def door_of_state(name: str):
+    """'d3first_7_1bw_0' -> ('7_1bw', level, room, side); None for a name that is not a door's."""
+    match = STATE_NAME.match(name)
+    if match is None:
+        return None
+    level, room, side, visit = int(match[1]), int(match[2], 16), match[3], int(match[4] or 1)
+    return f"{level}_{room:02x}{side}" + (f"_v{visit}" if visit > 1 else ''), level, room, side
+
+
+def metrics_room(step: dict) -> str:
+    """The door's key in a run's per-room metrics: '7:0x1b/W', '0:0x2f:cave/S', '0:0x0f/cave'."""
+    return f"{step['level']}:0x{step['room']:02x}" + (':cave' if step['in_cave'] else '') + f"/{step['entry']}"
+
+
+def staged_kills(spec: dict, level: int, room: int, entry: str):
+    """``room_kills``' range for a start into (level, room) from ``entry`` (a key naming the side first), and the
+    share of resets that stage it; None when the door stages nothing."""
+    found = None
+    for key, rng in (spec.get('room_kills') or {}).items():
+        parts = [p.strip() for p in key.strip('()').split(',')]
+        if int(parts[0]) != level or int(parts[1], 16) != room:
+            continue
+        if len(parts) > 2:
+            if parts[2].upper() == entry.upper():
+                found = rng
+                break
+        elif found is None:
+            found = rng
+    if found is None:
+        return None
+    share = spec.get('room_kills_share')
+    return tuple(found), 1.0 if share is None else share
+
+
+def room_value(table: dict, level: int, room: int, entry: str):
+    """A ``room_bombs`` / ``room_bomb_counts`` value for the door (a key naming the side first)."""
+    plain = None
+    for key, value in (table or {}).items():
+        parts = [p.strip() for p in key.strip('()').split(',')]
+        if int(parts[0]) != level or int(parts[1], 16) != room:
+            continue
+        if len(parts) > 2:
+            if parts[2].upper() == entry.upper():
+                return value
+        else:
+            plain = value
+    return plain
+
+
+# ------------------------------------------------------------------------------------------------ the draws
+
+def hearts_draw(spec: dict, max_health: int, chain: list, curriculum: float) -> dict:
+    """Half hearts -> probability of a reset's health (``start_states::ram_randomization_values``): ``chain_hp`` from
+    the door's profile (seed starts only), else ``full_hp`` at full and the rest uniform below, else uniform."""
+    total = 2 * max_health
+    hp = spec.get('hp')
+    if hp is None:
+        return {total: 1.0}
+    bound = lambda b: 1.0 if b == 'max' else float(b)
+    low, high = max(1, round(bound(hp[0]) * total)), max(1, round(bound(hp[1]) * total))
+
+    def plain():
+        full = spec.get('full_hp')
+        if full is not None and high >= total:
+            if low >= total:
+                return {total: 1.0}
+            out = {h: (1 - full) / (total - low) for h in range(low, total)}
+            out[total] = full
+            return out
+        return {h: 1 / (high - low + 1) for h in range(low, high + 1)}
+
+    base = plain()
+    p = spec.get('chain_hp') or 0.0
+    seed = dict(base)
+    if p and chain and len(chain) >= MIN_CHAIN_SAMPLES:
+        seed = {h: (1 - p) * v for h, v in base.items()}
+        for sample in chain:
+            h = min(max(1, round(2 * sample)), total)
+            seed[h] = seed.get(h, 0.0) + p / len(chain)
+    out = defaultdict(float)
+    for h, v in seed.items():
+        out[h] += (1 - curriculum) * v
+    for h, v in base.items():
+        out[h] += curriculum * v
+    return dict(out)
+
+
+def bombs_draw(spec: dict, own: int, level: int, room: int, entry: str) -> dict:
+    """Bombs -> probability at a seed start: ``room_bomb_counts`` (one of the counts), else ``room_bombs`` (its range,
+    a ``room_bombs_share`` of resets) over the ``bombs`` draw (a ``bombs_share`` of resets) over the state's own."""
+    counts = room_value(spec.get('room_bomb_counts'), level, room, entry)
+    if counts:
+        return {c: 1 / len(counts) for c in counts}
+    out = defaultdict(float)
+    rng, share = spec.get('bombs'), spec.get('bombs_share')
+    share = 1.0 if share is None else share
+    if rng:
+        for b in range(rng[0], rng[1] + 1):
+            out[b] += share / (rng[1] - rng[0] + 1)
+        out[own] += 1 - share
+    else:
+        out[own] += 1.0
+    room_rng = room_value(spec.get('room_bombs'), level, room, entry)
+    if room_rng:
+        rs = spec.get('room_bombs_share')
+        rs = 1.0 if rs is None else rs
+        out = defaultdict(float, {b: (1 - rs) * v for b, v in out.items()})
+        for b in range(room_rng[0], room_rng[1] + 1):
+            out[b] += rs / (room_rng[1] - room_rng[0] + 1)
+    return dict(out)
+
+
+# ------------------------------------------------------------------------------------------------ sources
+
+def git(*args) -> str:
+    return subprocess.run(['git', '-C', str(ROOT), *args], check=True, capture_output=True, text=True).stdout
+
+
+class Code:
+    """A commit's (or a checkout's) start states and ``chain_hp`` profile."""
+
+    def __init__(self, commit=None, tree=None, cache=None):
+        self.commit, self.tree, self.cache = commit, tree, cache
+        if tree is not None:
+            self.names = sorted(p.stem for p in (Path(tree) / 'triforce/states').glob('*.state'))
+            path = Path(tree) / f'triforce/chain_hp.{ROUTE}.json'
+            self.profile = json.loads(path.read_text()) if path.is_file() else {}
+        else:
+            listing = git('ls-tree', '--name-only', commit, 'triforce/states/').split()
+            self.names = sorted(Path(p).stem for p in listing if p.endswith('.state'))
+            try:
+                self.profile = json.loads(git('show', f'{commit}:triforce/chain_hp.{ROUTE}.json'))
+            except subprocess.CalledProcessError:
+                self.profile = {}
+        self.loaded = {}
+
+    def resolve(self, patterns) -> list:
+        """The route's states a task's ``start_states`` globs name (``config::resolve_start_states``)."""
+        prefix = f'{ROUTE}_'
+        out = set()
+        for pattern in patterns:
+            name = pattern if pattern.startswith(prefix) else prefix + pattern
+            out.update(n for n in self.names if fnmatch.fnmatchcase(n, name))
+        return sorted(out)
+
+    def state(self, game, name: str):
+        """(heart containers, bombs) of a start state file as saved."""
+        if name not in self.loaded:
+            if self.tree is not None:
+                path = Path(self.tree) / 'triforce/states' / f'{name}.state'
+            else:
+                path = Path(self.cache) / self.commit[:12] / f'{name}.state'
+                if not path.is_file():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    data = subprocess.run(['git', '-C', str(ROOT), 'show', f'{self.commit}:triforce/states/{name}.state'],
+                                          check=True, capture_output=True).stdout
+                    path.write_bytes(data)
+            s = game.load(str(path), randomize_rng=False, fresh_room=False)
+            self.loaded[name] = (s.max_health, s.bombs)
+        return self.loaded[name]
+
+
+def store_tasks(spec: str, cache):
+    """(key, effective task, Code, per-door episode counts or None, source name) of every task of the runs named."""
+    codes = {}
+    for ref in spec.split(','):
+        run = STORE / ref
+        record = json.loads((run / 'run.json').read_text())
+        manifest = record['manifest']
+        commit = manifest['code']['commit']
+        code = codes.setdefault(commit, Code(commit=commit, cache=cache))
+        counts = run_counts(run / 'metrics.jsonl')
+        for key, task in manifest['task']['tasks'].items():
+            yield key, task['effective'], code, counts.get(key, {}), ref
+
+
+def run_counts(path: Path) -> dict:
+    """key -> metrics door -> [episodes, curriculum episodes] over the whole run."""
+    out = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0]))
+    pattern = re.compile(r'^family/(.+?)/room/(.+)/(episodes|curriculum_episodes)$')
+    with path.open() as file:
+        for line in file:
+            for k, v in json.loads(line).items():
+                m = pattern.match(k)
+                if m and v is not None:
+                    out[m[1]][m[2]][0 if m[3] == 'episodes' else 1] += v
+    return out
+
+
+def tree_tasks(path: str, families):
+    """The checkout's tasks as they would train now (``lab.collect``: the route part's yaml, the route's states)."""
+    sys.path.insert(0, str(Path(path).resolve()))
+    from triforce.lab.collect import route_only, task_yaml   # pylint: disable=import-outside-toplevel
+    from triforce.specialist import load_specialist          # pylint: disable=import-outside-toplevel
+    if not families:
+        families = [f'{p.stem}@{ROUTE}' for p in sorted((Path(path) / 'specialists' / ROUTE).glob('*.yaml'))
+                    if not p.stem.startswith('_')]
+    code = Code(tree=path)
+    for key in families:
+        config = load_specialist(task_yaml(key))
+        config = route_only(config.replace(curriculum={'enabled': False}), ROUTE)
+        yield key, config.to_dict(), code, None, f'tree:{path}'
+
+
+def arrivals(files, steps) -> tuple:
+    """door -> list of arrival records; plus the visits whose recorded step does not name their room."""
+    doors, wrong = defaultdict(list), 0
+    for path in files:
+        with open(path) as file:
+            for line in file:
+                if not line.strip():
+                    continue
+                for room in json.loads(line)['rooms'][1:]:
+                    step = steps.get(room.get('step'))
+                    if step is None or (step['level'], step['room'], step['in_cave']) != (
+                            room['level'], int(room['room'], 16), room['in_cave']):
+                        wrong += 1
+                        continue
+                    doors[door_of_step(step)].append(room)
+    return doors, wrong
+
+
+# ------------------------------------------------------------------------------------------------ the report
+
+def share(dist: dict, test) -> float:
+    return sum(v for k, v in dist.items() if test(k))
+
+
+def pct(x) -> str:
+    return '–' if x is None else f'{100 * x:.0f}%'
+
+
+def train_row(dist: dict, bombs: dict, max_health: int) -> dict:
+    """The columns of a draw (half hearts -> p)."""
+    total = 2 * max_health
+    return {'max': max_health, 'le1': share(dist, lambda h: h <= 2), 'le2': share(dist, lambda h: h <= 4),
+            'half': share(dist, lambda h: h <= total / 2), 'full': share(dist, lambda h: h >= total),
+            'mean': sum(h * v for h, v in dist.items()) / 2, 'min': min(h for h, v in dist.items() if v > 0) / 2,
+            'b0': share(bombs, lambda b: b == 0), 'bmean': sum(b * v for b, v in bombs.items())}
+
+
+def arrival_row(visits: list) -> dict:
+    hearts = [v['health_in'] for v in visits]
+    maxes = Counter(v['max_health'] for v in visits)
+    n = len(hearts)
+    alive = [v['goal_alive_in'] for v in visits if v.get('goal_alive_in') is not None]
+    return {'n': n, 'max': maxes.most_common(1)[0][0], 'le1': sum(h <= 1 for h in hearts) / n,
+            'le2': sum(h <= 2 for h in hearts) / n,
+            'half': sum(h <= v['max_health'] / 2 for h, v in zip(hearts, visits)) / n,
+            'full': sum(h >= v['max_health'] for h, v in zip(hearts, visits)) / n, 'mean': statistics.mean(hearts),
+            'hearts': hearts, 'b0': sum(v['bombs_in'] == 0 for v in visits) / n,
+            'bmean': statistics.mean(v['bombs_in'] for v in visits), 'alive': alive,
+            'lost': statistics.mean(max(0.0, v['health_in'] - v['health_out']) for v in visits)}
+
+
+def looks(train: dict, arrived: dict, label: str, staged) -> list:
+    """Where the training draw leaves out what the chains of ``label`` bring (see the module docstring)."""
+    if arrived['n'] < 20:
+        return []
+    out = []
+    if arrived['max'] != train['max']:
+        out.append(f"{label}: arrives with {arrived['max']} containers, the state holds {train['max']}")
+    if arrived['le2'] - train['le2'] >= 0.15:
+        out.append(f"{label}: {pct(arrived['le2'])} arrive at ≤2♥, the draw {pct(train['le2'])}")
+    below = sum(h < train['min'] for h in arrived['hearts']) / arrived['n']
+    if below >= 0.10:
+        out.append(f"{label}: {pct(below)} arrive under the draw's lowest {train['min']:g}♥")
+    if staged and arrived['alive']:
+        most = max(arrived['alive'])
+        full = sum(a == most for a in arrived['alive']) / len(arrived['alive'])
+        if most > 0 and full >= 0.9:
+            out.append(f"{label}: stages kills, but {pct(full)} of arrivals meet all {most} alive")
+    return out
+
+
+def report(args) -> str:
+    from triforce._native import Game, route_steps   # pylint: disable=import-outside-toplevel
+    steps = {s['index']: s for s in route_steps(ROUTE)}
+    by_door = {door_of_step(s): s for s in steps.values()}
+    game = Game(seed=0)
+    cache = Path(args.cache)
+    train, arrive = [], []
+    for preset in args.preset:
+        train.append((preset, f"store:{','.join(PRESETS[preset]['runs'])}"))
+        arrive.append((preset, ','.join(PRESETS[preset]['chains'])))
+    train += [tuple(t.split('=', 1)) for t in args.train]
+    arrive += [tuple(a.split('=', 1)) for a in args.arrivals]
+
+    arrived = {}
+    lines = []
+    for label, spec in arrive:
+        files = sorted({f for part in spec.split(',') for f in glob.glob(os.path.expanduser(part))})
+        doors, wrong = arrivals(files, steps)
+        arrived[label] = doors
+        lines.append(f"- arrivals `{label}`: {len(files)} chain files, {sum(map(len, doors.values()))} arrivals at "
+                     f"{len(doors)} doors" + (f"; {wrong} visits to a room other than their route step's (a "
+                                              f"retreat, a wrong exit) left out" if wrong else ''))
+
+    families = defaultdict(list)       # key -> [(label, effective, code, counts, source)]
+    for label, spec in train:
+        kind, _, rest = spec.partition(':')
+        source = store_tasks(rest, cache) if kind == 'store' else tree_tasks(rest, args.family)
+        for key, effective, code, counts, name in source:
+            if args.family and key not in args.family:
+                continue
+            families[key].append((label, effective, code, counts, name))
+
+    shown_args = [a for i, a in enumerate(sys.argv[1:]) if a != '--out' and (i == 0 or sys.argv[i] != '--out')]
+    head = ['# Training starts against chain arrivals', '',
+            f"`{' '.join(['scripts/training_starts.py'] + shown_args)}`", ''] + lines + ['']
+    out, flagged = [], []
+    head.append("Hearts: the share of starts (training) or arrivals (chains) at 1 heart or less, 2 or less, half the "
+                "containers or less, full, and the mean. Training rows are the reset's draw at that door (seed and "
+                "curriculum starts mixed by the run's own counts; a `tree:` source: a seed start's draw). ♥ lost: "
+                "the hearts a chain visit lost there (mean). Bombs: the share at 0 and the mean (training: a seed "
+                "start's). Kills: `room_kills` staged (range, share of resets); chains: the living monsters on the "
+                "first decision (median, min-max). Starts: the share of the family's episodes that started at the "
+                "door (curriculum share in brackets).")
+    head.append('')
+    for key in sorted(families):
+        entries = families[key]
+        out.append(f'## {key}')
+        out.append('')
+        for label, effective, code, counts, name in entries:
+            rr = effective.get('ram_randomization') or {}
+            shown = {k: rr[k] for k in ('hp', 'full_hp', 'chain_hp', 'bombs', 'bombs_share', 'room_kills',
+                                        'room_kills_share', 'room_bombs', 'room_bomb_counts') if rr.get(k) not in (None, {}, [])}
+            items = (effective.get('items') or {}).get('bombs')
+            out.append(f"- `{label}` {name} ({'commit ' + code.commit[:8] if code.commit else 'checkout'}): "
+                       f"`{json.dumps(shown)}`" + (f", items.bombs `{items}`" if items else '')
+                       + (f", harvested_fraction {effective.get('harvested_fraction')}"
+                          if effective.get('harvested_fraction') else ''))
+        out.append('')
+        out.append('| door | source | starts / n | ♥max | ≤1♥ | ≤2♥ | ≤½ | full | mean♥ | ♥ lost | 0 bombs | bombs | '
+                   'kills | look |')
+        out.append('|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|')
+        doors = {}
+        for label, effective, code, counts, name in entries:
+            for state in code.resolve(effective.get('start_states') or []):
+                parsed = door_of_state(state)
+                if parsed is not None:
+                    doors.setdefault(parsed[0], []).append((label, effective, code, counts, state))
+        for door in sorted(doors, key=lambda d: (by_door[d]['index'] if d in by_door else 999, d)):
+            step = by_door.get(door)
+            first = True
+            rows = []
+            for label, effective, code, counts, state in doors[door]:
+                if any(r[0] == label for r in rows):
+                    continue                 # one row a door a source (its _0/_1/_2 chains draw alike)
+                rows.append((label, effective, code, counts, state))
+            for label, effective, code, counts, state in rows:
+                rr = effective.get('ram_randomization') or {}
+                max_health, own_bombs = code.state(game, state)
+                level, room = int(door.split('_')[0]), int(door.split('_')[1][:2], 16)
+                entry = step['entry'] if step else ''
+                room_key = f"{level}:0x{room:02x}" + (':cave' if step and step['in_cave'] else '')
+                starts, curriculum = '–', 0.0
+                if counts is not None and step is not None:
+                    total = sum(c[0] for c in counts.values()) or 1
+                    episodes, curr = counts.get(metrics_room(step), (0.0, 0.0))
+                    curriculum = curr / episodes if episodes else 0.0
+                    starts = f"{pct(episodes / total)} ({pct(curriculum)})"
+                dist = hearts_draw(rr, max_health, code.profile.get(room_key), curriculum)
+                bombs = bombs_draw(rr, own_bombs, level, room, entry)
+                t = train_row(dist, bombs, max_health)
+                staged = staged_kills(rr, level, room, entry) if level else None
+                kills = f"{staged[0][0]}-{staged[0][1]} in {pct(staged[1])}" if staged else ''
+                notes = []
+                # A version's draw against its own team's arrivals; a source with no chains of its label (a
+                # checkout about to train) against every set.
+                for alabel in [label] if label in arrived else list(arrived):
+                    if door in arrived[alabel]:
+                        notes += looks(t, arrival_row(arrived[alabel][door]), alabel, staged)
+                if notes:
+                    flagged.append(f"- {key} `{door}`, train `{label}`: " + '; '.join(notes))
+                out.append(f"| {door if first else ''} | train `{label}` | {starts} | {t['max']} | {pct(t['le1'])} | "
+                           f"{pct(t['le2'])} | {pct(t['half'])} | {pct(t['full'])} | {t['mean']:.1f} | | {pct(t['b0'])} | "
+                           f"{t['bmean']:.1f} | {kills} | {'; '.join(notes)} |")
+                first = False
+            for alabel, doors_arrived in arrived.items():
+                if door not in doors_arrived:
+                    continue
+                a = arrival_row(doors_arrived[door])
+                alive = (f"alive {statistics.median(a['alive']):g} ({min(a['alive'])}-{max(a['alive'])})"
+                         if a['alive'] else '')
+                out.append(f"| | chains `{alabel}` | {a['n']} | {a['max']} | {pct(a['le1'])} | {pct(a['le2'])} | "
+                           f"{pct(a['half'])} | {pct(a['full'])} | {a['mean']:.1f} | {a['lost']:.2f} | {pct(a['b0'])} | "
+                           f"{a['bmean']:.1f} | "
+                           f"{alive} | |")
+        out.append('')
+    look = ['## Look here', '', "Every training row whose draw leaves arrivals out (the module docstring's rule). A "
+            "place to ask whether the difference was meant, not a verdict.", ''] + (flagged or ['Nothing.']) + ['']
+    return '\n'.join(head + look + out) + '\n'
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    sub = parser.add_subparsers(dest='command', required=True)
+    rep = sub.add_parser('report', help="the table, every family of the sources")
+    rep.add_argument('--preset', action='append', default=[], choices=sorted(PRESETS))
+    rep.add_argument('--train', action='append', default=[], metavar='LABEL=store:RUN,...|tree:PATH')
+    rep.add_argument('--arrivals', action='append', default=[], metavar='LABEL=FILE,...')
+    rep.add_argument('--family', nargs='*', default=[], metavar='KEY', help="only these policy keys")
+    rep.add_argument('--cache', default=str(Path(tempfile.gettempdir()) / 'training-starts'),
+                     help="where a commit's start states are written out of git (default: the temp dir)")
+    rep.add_argument('--out', default=None, help="write the markdown here (default: stdout)")
+    args = parser.parse_args(argv)
+    text = report(args)
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(text, encoding='utf-8')
+        print(f"wrote {args.out}")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
