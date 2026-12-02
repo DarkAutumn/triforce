@@ -21,11 +21,14 @@ success:
 endings:
   drops-left: soft-failure
 reward_profile: default
+# Teach61 (Dec 2): the success pays 20 x hp/max (exit_health_weight 1.0, was the default 0.5): Stage60's chains meet
+# 3:0x4d with gen1's hearts and bombs and lose 0.76 hearts a visit (gen1 0.46), most of the gap at 2-3 hearts.
 reward:
   pbrs: true
   item_targets: true
   drops_first: true
   left_drop_penalty: 3.0
+  exit_health_weight: 1.0
 obs:
   objective: true
   target: true
