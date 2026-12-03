@@ -460,3 +460,178 @@ faster.
 `target/s63/data/cache2`, im768's every-room harvest `target/s63/harvest-im768` (HARVEST_OTHER), the team
 `gen2-teachers-b`. The rooms the copy still loses to its teachers (6x2c, 3x4c, 4x13, 3x5b) and the teachers' own
 (3x4d 41 of the route's ends, 7x1c 23, 6x3a, 9x42, 9x52) are the candidates.
+
+
+## The PPO stage: the run (Ppo64, from Dec 3)
+
+anthropic/claude-fable-5-2 (Ppo64). Everything runs from the frozen `triforce-gen31` (r41-int 173bb44d) through
+main's wrapper; files under `~/git/triforce-ppo64/target/p64/` (`P=` below): `measure_1k.sh` (the official
+measurement's 19 chains of a network; `RUNS=300` for a screen), `harvest.sh`, `ppo_tasks.py`, `train_arm.sh`,
+`card.sh`, `official.py`, `rooms.py`, `byhearts.py`.
+
+### 1. The baseline: c1-768's official measurement
+
+`triforce.land.measurement_chains`, as 2.0.1.2's was made (`~/triforce-shared/replays/2.0.1.2/1000/`): 18 scopes
+from their states to the next checkpoint and the whole game from console power on (`route-po`), 1000 runs each,
+seeds 0-999, `--act model --clips on`, every run's replay; one job a scope (#3492-#3510), in the store's layout under
+`$P/base-1k/` (`chains/<scope>.jsonl`, `<scope>/` replays; 6.2 GB). `python3 official.py base-1k/chains
+~/triforce-shared/replays/2.0.1.2/1000/chains`:
+
+| dungeon | from | 2.0.1.2 | c1-768 | difference | frames of a win c1 / 2.0.1.2 (median) | hearts lost a visit c1 / 2.0.1.2 | the start c1 / 2.0.1.2 | where c1's runs end | where 2.0.1.2's end |
+|---|---|---:|---:|---:|---|---|---|---|---|
+| D3 | start state | 86.8% | 81.3% | -5.5 ± 1.6 | 10,663 / 10,958 | 0.054 / 0.060 | 3/3♥ 0b 0k / the same | 3x4d 159, 3x69 6, 3x5c 6, 3x5b 6 | 3x4d 80, 3x69 22, 3x59 14, 3x4c 7 |
+| D3 | entrance | 87.9% | 81.1% | -6.8 ± 1.6 | 9,383 / 9,672 | 0.075 / 0.076 | 3/3♥ 0b 0k / the same | 3x4d 143, 3x4c 18, 3x5b 10, 3x69 7 | 3x4d 76, 3x69 22, 3x59 10, 3x4c 7 |
+| D4 | D3 triforce | 80.7% | 94.2% | +13.5 ± 1.5 | 13,023 / 13,498 | 0.051 / 0.076 | 4/4♥ 1b 1k / 4/4♥ 3b 1k | 4x13 53, 4x60 3 | 4x13 172, 4x12 8, 4x60 4, 4x32 4 |
+| D4 | entrance | 87.4% | 94.7% | +7.3 ± 1.3 | 11,433 / 12,091 | 0.058 / 0.074 | 4/4♥ 1b 1k / 4/4♥ 3b 1k | 4x13 47 | 4x13 119, 4x12 4 |
+| D1 | D4 triforce | 99.5% | 99.4% | -0.1 ± 0.3 | 10,046 / 10,797 | 0.059 / 0.059 | 5/5♥ 0b 2k / 5/5♥ 1b 2k | 1x35 6 | 1x35 3 |
+| D1 | entrance | 100.0% | 100.0% | 0.0 | 8,083 / 8,787 | 0.045 / 0.064 | 5/5♥ 0b 2k / 5/5♥ 1b 2k | | |
+| D2 | D1 triforce | 99.8% | 100.0% | +0.2 ± 0.1 | 9,857 / 10,452 | 0.061 / 0.108 | 6/6♥ 0b 2k / 6/6♥ 4b 2k | | |
+| D2 | entrance | 99.8% | 99.9% | +0.1 ± 0.2 | 5,801 / 6,126 | 0.081 / 0.124 | 7/7♥ 0b 2k / 7/7♥ 3b 2k | | |
+| D5 | D2 triforce | 81.5% | 92.7% | +11.2 ± 1.5 | 17,504 / 18,183 | 0.105 / 0.138 | 8/8♥ 8b 5k / 8/8♥ 5b 4k | 5x24 26, 5x65 19, 5x37 12, 5x05 6 | 5x24 99, 5x05 16, 5x47 15, 5x25 11 |
+| D5 | entrance | 86.8% | 94.9% | +8.1 ± 1.3 | 12,994 / 13,190 | 0.152 / 0.194 | 8/8♥ 8b 5k / the same | 5x65 16, 5x24 15, 5x37 10, 5x05 6 | 5x24 80, 5x25 12, 5x27 10, 5x65 8 |
+| D7 | D5 triforce | 76.7% | 81.3% | +4.6 ± 1.8 | 19,971 / 19,320 | 0.222 / 0.229 | 9/9♥ 8b 4k / 9/9♥ 8b 3k | 7x1c 56, 7x1b 35, 7x2a 32, 0x55 19 | 7x1b 81, 7x1c 46, 7x0d 27, 7x2a 22 |
+| D7 | entrance | 81.7% | 93.4% | +11.7 ± 1.5 | 14,098 / 13,560 | 0.285 / 0.377 | 9/9♥ 8b 4k / 9/9♥ 2b 4k | 7x1c 27, 7x2a 18, 7x0d 7, 7x29 6 | 7x1c 73, 7x1b 37, 7x2a 24, 7x0d 19 |
+| D6 | D7 triforce | 78.2% | 76.5% | -1.7 ± 1.9 | 14,583 / 14,888 | 0.245 / 0.238 | 10/10♥ 6b 1k / 10/10♥ 2b 0k | 6x3a 81, 6x2c 53, 0x3e 33, 6x38 24 | 6x3a 78, 6x38 42, 0x3f 33, 0x5f 20 |
+| D6 | entrance | 91.2% | 85.6% | -5.6 ± 1.4 | 9,044 / 9,125 | 0.490 / 0.419 | 12/12♥ 6b 1k / 12/12♥ 7b 1k | 6x3a 66, 6x2c 45, 6x29 15, 6x38 12 | 6x3a 49, 6x29 12, 6x38 12, 6x2c 9 |
+| D8 | D6 triforce | 99.5% | 99.3% | -0.2 ± 0.3 | 9,068 / 9,090 | 0.284 / 0.279 | 13/13♥ 7b 2k / 13/13♥ 6b 2k | 8x3e 6 | 8x3e 3 |
+| D8 | entrance | 99.9% | 99.3% | -0.6 ± 0.3 | 6,610 / 6,638 | 0.357 / 0.337 | 13/13♥ 7b 2k / 13/13♥ 6b 2k | 8x3e 4, 8x4c 2 | |
+| D9 | D8 triforce | 61.9% | 60.3% | -1.6 ± 2.2 | 27,499 / 28,129 | 0.288 / 0.278 | 14/14♥ 7b 2k / the same | 9x52 89, 9x42 89, 9x10 60, 9x30 44 | 9x10 102, 9x52 89, 9x42 36, 9x30 31 |
+| D9 | entrance | 69.7% | 75.2% | +5.5 ± 2.0 | 22,553 / 23,397 | 0.347 / 0.356 | 15/15♥ 6b 2k / 15/15♥ 5b 2k | 9x42 83, 9x52 53, 9x10 32, 9x30 24 | 9x52 104, 9x10 61, 9x42 39, 9x30 20 |
+| **whole game** | power on | **22.2%** | **22.4%** | +0.2 ± 1.8 (paired) | 132,439 / 135,365 | 0.141 / 0.145 | power on, both | 3x4d 151, 7x1c 82, 4x13 43, 7x1b 43 | 4x13 163, 5x24 79, 3x4d 70, 9x10 39 |
+
+**Where the starts match and where the walk differs.** Only the whole game is the same start (console power on, the
+name LINK, seeds 0-999), so only it is paired by seed. Every one of the 17 saved states is another file than
+2.0.1.2's (Walk58's re-walk; all 17 hashes differ between gen25 and gen31), so the 18 scopes are compared as two
+rates with their own standard errors. The hearts are the same at every start; the bag and the keys are not (the
+"start" column: Dungeon 4 with 1 bomb for 3, Dungeons 1 and 2 with none for 1-4, the leg to Dungeon 5 with 8 bombs and
+5 keys for 5 and 4, Dungeon 7's entrance with 8 bombs for 2, the leg to Dungeon 6 with 6 bombs and a key for 2 and
+none). The code differs too: gen31 (action schema 4, observation 11, cheated items on demand, the bomb budgets)
+against gen25 (e5a97227).
+
+**The whole game: 224 of 1000 (2.0.1.2: 222), before any PPO.** Speed (`speed.py`): the median win 132,439 frames
+(36:43.7) against 135,365 (37:32.4); **154 wins inside the north star of 37:00 against 41**; the fastest win
+35:18.927 (seed 980, 2 cheated items) against 35:32.305; the fastest with nothing cheated 36:11.225 (seed 559)
+against 36:47.349; zero-cheat wins 3 against 8. Through the route (`through.py`: passed / reached; passed = entered
+the next dungeon, so a row holds the leg after it):
+
+| | D3 | D4 | D1 | D2 | D5 | D7 | D6 | D8 | D9 | games |
+|---|---|---|---|---|---|---|---|---|---|---:|
+| c1-768 | 814 / 1000 (81.4%) | 766 / 814 (94.1%) | 756 / 766 | 754 / 756 | 685 / 754 (90.8%) | 464 / 685 (67.7%) | 370 / 464 (79.7%) | 367 / 370 | 224 / 367 (61.0%) | 224 |
+| 2.0.1.2 | 877 / 1000 (87.7%) | 703 / 877 (80.2%) | 699 / 703 | 698 / 699 | 564 / 698 (80.8%) | 434 / 564 (77.0%) | 367 / 434 (84.6%) | 364 / 367 | 222 / 364 (61.0%) | 222 |
+
+c1-768 is ahead in Dungeons 4 and 5 (Gleeok 43 ends for 163, Digdogger's 5x24 26 for 79) and behind in Dungeon 3
+(Manhandla 151 for 70), Dungeon 7 (67.7% for 77.0%: 7x1c 82 for 33, 7x1b 43 for 30, 7x2a 35 for 17) and Dungeon 6
+(6x2c 35 for 2, 6x3a 39 for 29, the leg's 0x3e 16 for 3); Dungeon 9 is level (9x42 28 for 13, 9x30 22 for 10; 9x10
+18 for 39, 9x52 25 for 37). **Dungeon 7 costs the whole game far more than its scope from the saved state shows**
+(81.3% from Dungeon 5's triforce at 9 full hearts): real runs bring fewer hearts to 7x1c.
+
+**The rooms, a visit** (ends / visits; `rooms.py`, `byhearts.py`; the teachers are `gen2-teachers-b`'s 300 runs on
+seeds 1000-1299, Teach61's `t61-tb-*`; 2.0.1.2's keys there were freed by its PPO arms or copied from gen1's
+teachers):
+
+| room (key) | scope | c1-768 | its teachers | 2.0.1.2 | hearts lost a visit c1 / teachers / 2.0.1.2 | reading |
+|---|---|---:|---:|---:|---|---|
+| 9x42 (ganon) | whole game | 28 / 252 (11.1%) | 9 / 80 (11.2%) | 13 / 235 (5.5%) | 1.02 / 1.02 / 0.57 | **the teacher is the loss**: arriving at 1-1.5 hearts c1 passes 24 of 37, the teachers 10 of 14, 2.0.1.2 (Ganon freed) 21 of 29; from D8's triforce 46 of 76 against 83 of 103 |
+| | D8 triforce | 89 / 692 (12.9%) | 36 / 231 (15.6%) | 36 / 655 (5.5%) | 1.12 / 1.16 / 0.52 | |
+| 9x52 (patra) | D8 triforce | 89 / 782 (11.4%) | 18 / 249 (7.2%) | 89 / 744 (12.0%) | 1.37 / 1.48 / 1.61 | the copy is under its teacher; the teacher above 2.0.1.2's freed Patra: hold |
+| 9x30 (wizzrobe) | D8 triforce | 44 / 851 (5.2%) | 8 / 264 (3.0%) | 31 / 806 (3.8%) | 1.24 / 1.17 / 0.86 | the copy's loss: hold |
+| 9x10 (wizzrobe) | D8 triforce | 60 / 1843 (3.3%) | 18 / 557 (3.2%) | 102 / 1835 (5.6%) | 1.12 / 1.12 / 1.33 | level with the teacher, above 2.0.1.2's freed Wizzrobe: hold |
+| 6x2c (wizzrobe) | D7 triforce | 53 / 818 (6.5%) | 6 / 243 (2.5%) | 15 / 800 (1.9%) | 0.92 / 0.88 / 0.60 | **the copy's loss** (whole game 35 / 405 against the teachers' 6 / 125): hold |
+| 6x3a (wizzrobe) | D7 triforce | 81 / 902 (9.0%) | 31 / 274 (11.3%) | 78 / 880 (8.9%) | 2.63 / 2.66 / 2.16 | the teacher's level and 2.0.1.2's: hold |
+| 7x1c (boss-digdogger) | whole game | 82 / 634 (12.9%) | 20 / 188 (10.6%) | 33 / 544 (6.1%) | 2.59 / 2.69 / 1.38 | the teacher's level; the teacher loses twice the hearts of gen1's copy and takes 600 frames longer (1,807 / 1,787 / 1,196); freed, gen1's collapsed (arm 10): hold first |
+| 7x1b (goriya) | whole game | 43 / 678 (6.3%) | 14 / 202 (6.9%) | 30 / 584 (5.1%) | 1.38 / 1.48 / 1.45 | the teacher's level: hold |
+| 7x2a (boss-aquamentus) | whole game | 35 / 586 (6.0%) | 12 / 182 (6.6%) | 17 / 482 (3.5%) | 0.02 / 0.02 / 0.04 | 30 of the 35 `stuck` (Link leaves back into 7x29 five times, or 2,000 steps), all of them arriving at 1.5 hearts or less (73 of 108 passed; every visit at 2 or more passes): 7x1c's hearts |
+| 3x4d (boss-manhandla) | whole game | 151 / 965 (15.6%) | 50 / 297 (16.8%) | 70 / 947 (7.4%) | 0.37 / 0.41 / 0.19 | **the teacher is the loss**: at 3 full hearts c1 passes 460 of 508, the teachers 133 of 148, 2.0.1.2 (Manhandla freed by arm 7) 364 of 370 |
+| 4x13 (boss-gleeok) | D3 triforce | 53 / 995 (5.3%) | 9 / 294 (3.1%) | 172 / 979 (17.6%) | 0.30 / 0.28 / 0.52 | the copy a little under its teacher: hold |
+| 0x3e (ow-zora) | D7 triforce | 33 / 100 | 8 / 25 | 3 / 13 | | a room off the route beside 0x3f's dock; c1 enters it twice as often as the teachers (49 of their 300 seeds against 25), a third of the entries end `bounce-limit` |
+
+### 2. The plan of arms (sent to the lead Dec 3; no training before the go)
+
+The common recipe is round40 §7c's arm 14 as written under "The PPO stage" above, with `--team gen2-teachers-b`,
+`--rehearse` Stage63's `cache2` ×3, critic 0.05, 100 iterations, teacher weight 1.0 held for the run, two seeds
+(`--seed 1`, `--seed 2`). One difference from that plan, by the lead's rule: **every trained key's harvested starts
+(0.67) are the own every-room arrivals of the network being trained, on every level** (`harvest.sh`: the 18 scopes,
+300 runs each, seeds 400000+), not im768's on the other levels. c1-768's: `$P/harvest-c1` (#3511, #3512; 129,027
+arrivals at 274 doors, all 34 keys). An arm that starts from an earlier arm's seed gets that network's fresh harvest
+and its tasks and card again.
+
+The owner's order, late dungeons first. A run saved in Dungeon 9 is a game; one saved in Dungeon 3 is 0.28 of a game
+(224 of 814), which is why the largest count of ends (3x4d) is not first.
+
+- **Arm 1, Dungeon 9 (and the Wizzrobes' Dungeon 6 with it)**: the eight keys that play Dungeon 9 (equipment-room,
+  ganon, lanmola, like-like, patra, stalfos-keese-gel, wizzrobe, zol), each on every room it plays (the Wizzrobe key
+  plays all of Dungeon 6's losing rooms, 6x2c, 6x3a, 6x38, 6x29, so no separate Dungeon 6 arm is planned before this
+  one is read). **Ganon free** (`--teacher-weight ganon@d3first=0`): its teacher is the loss (the table: 11-13% of
+  visits end at 9x42 for the copy and the teacher alike against 5.5% for 2.0.1.2's freed Ganon, 1.0-1.2 hearts lost
+  against 0.5-0.6; the teacher's seed starts draw 8.5 hearts on average and 25% full where the route brings 4.7 and
+  never full: the card). **The other seven held**: Patra and the Wizzrobes are the copy's losses or level with
+  2.0.1.2's freed keys, and a freed Wizzrobe was a coin flip in 2.0.1.x (arms 10, 11). Target: D9 from D8's triforce
+  and from its entrance; D6 from both starts is expected up and may not drop.
+- **Arm 2, Dungeon 7**: boss-aquamentus, boss-digdogger, dodongo-crossing, equipment-room, goriya, wallmaster, **all
+  held** (arm 14's recipe, which gained on both seeds with gen1's teachers); every key Arm 1 freed and gained with
+  (Ganon) carried as a free family on a fresh task. Target: D7 from D5's triforce, and D7 in the whole game (464 of
+  685). The copy is at its teachers' level here, so the gain has to come from training on the hearts the route
+  brings; if 7x1c does not move, "Digdogger free" is the one-change follow-up (the teacher loses 2.6 hearts a visit).
+- **Arm 3, Dungeon 3**: boss-manhandla, darknut, equipment-room, stalfos-keese-gel, trap-room, zol; **Manhandla
+  free** (its teacher is the loss, the table; 2.0.1.x's arm 7 freed it and gained 11 points), the rest held (3x4c's
+  trap-room is the copy's loss: 18 ends from the entrance against the teachers' 2 of 300); earlier freed keys
+  carried. Target: D3 from the start state and its entrance.
+- **Arm 4**: chosen from what the three leave: Dungeon 6 again if 6x2c stays (the Wizzrobes at twice the share, held),
+  Digdogger free (above), or Dungeon 4 held (4x13: the copy 5.3% of visits against its teacher's 3.1%).
+
+**Judging an arm.** Each seed on seeds 0-299 of all 18 scopes and the whole game from power on (`RUNS=300
+measure_1k.sh`), paired by seed with the baseline's files (the same code and states); hearts lost a visit and frames
+of a win beside the rates. The bar: the target scopes up beyond two standard errors on both seeds (or beyond noise
+on 1000 runs of the target for the better seed where 300 leave it open), no other scope below minus two, no late
+collapse in `lab.health`. The better seed of an arm that clears it gets its harvest and becomes the next arm's
+start; the final network gets the full 1000-run measurement.
+
+**Arm 1's command** (`$P/tasks/a1-d9-s1.cmd`; seed 2 the same with `--seed 2`, `--run-id a1-d9-s2`; `T=$P/tasks/a1-d9`,
+`R=~/triforce-shared/runs`; each `T/<key>.yaml` is `extends: <gen31>/specialists/d3first/<key>.yaml`,
+`harvested_states: T/harvested/<key>`, `harvested_fraction: 0.67`):
+
+```
+.venv/bin/python -m triforce.lab.train --name gen2-one --run-id a1-d9-s1 --team gen2-teachers-b \
+  --load gen2-one/c1-768 --state-route d3first --aux hit=hit:0.5 --try-others 4:0.25 \
+  --rehearse ~/git/triforce-stage63/target/s63/data/cache2 --rehearse-coeff 3 --iterations 100 --parallel 20 \
+  --steps-per-update 16384 --no-task-demos --checkpoint-every 10 --teacher-coeff 1.0 --teacher-hold 100 \
+  --teacher-fade 0 --no-curriculum --vf-coeff 0.05 --seed 1 \
+  --families equipment-room@d3first=T/equipment-room.yaml ganon@d3first=T/ganon.yaml lanmola@d3first=T/lanmola.yaml \
+    like-like@d3first=T/like-like.yaml patra@d3first=T/patra.yaml stalfos-keese-gel@d3first=T/stalfos-keese-gel.yaml \
+    wizzrobe@d3first=T/wizzrobe.yaml zol@d3first=T/zol.yaml \
+  --teacher equipment-room@d3first=R/gen2-rooms/s1/ckpt.pt ganon@d3first=R/gen2-ganon/s1/ckpt.pt \
+    lanmola@d3first=R/gen2-others/s1-c1/ckpt.pt like-like@d3first=R/gen2-walkers/t61b-s1/ckpt.pt \
+    patra@d3first=R/gen2-others/s1-c1/ckpt.pt stalfos-keese-gel@d3first=R/gen2-walkers/t61b-s1/ckpt.pt \
+    wizzrobe@d3first=R/gen2-wizzrobe/s2/ckpt.pt zol@d3first=R/gen2-walkers/t61b-s1/ckpt.pt \
+  --teacher-weight ganon@d3first=0 \
+  --rehearse-keys boss-aquamentus boss-digdogger boss-dodongo boss-gleeok boss-gohma boss-manhandla d2-rope darknut \
+    dodongo-crossing gibdo goriya moldorm ow-boulder ow-ghini ow-leever ow-lynel ow-moblin ow-octorok ow-peahat \
+    ow-start ow-tektite ow-zora pols-voice trap-room vire wallmaster      # each `@d3first`: cache2's 34 minus the 8
+```
+
+Arms 2 and 3 from c1-768 would be `$P/tasks/a2-d7.args` (six families, none free, 28 keys rehearsed) and
+`a3-d3.args` (six families, Manhandla at weight 0, 28 rehearsed); started from an earlier arm they are made again
+from its harvest, with its freed keys added to `--families` at weight 0 and so left out of `--rehearse-keys`.
+
+**The preflight card** (`card.sh`; `$P/preflight/a1-d9-plays.md`, `-starts.md`, and the same for `a2-d7`, `a3-d3`;
+jobs #3514-#3521):
+
+- P7, `training_inputs.py --plays` with each overlay: every key starts in every room the route plays it in
+  ("played, never a start": none, all three arms). Arm 1: equipment-room 16 caves, 18 seed states, 10,240 harvested
+  (4,409 in Dungeon 9); ganon 9x32 and 9x42, 2 seed, 870; lanmola 9x55, 598; like-like 7 rooms, 4,467; patra 4 rooms,
+  3,982; stalfos-keese-gel 20 rooms, 12,966; wizzrobe 15 rooms, 10,752 (3,377 in Dungeon 6); zol 10 rooms, 5,509. No
+  earlier arm, so no freed key to keep out of the rehearsal; all fourteen teachers healthy (Stage63's card); Ganon,
+  free, is a family and so not rehearsed.
+- P1, `training_starts.py report --preset 2.0.2.0 --train new=tree:. --arrivals own=$P/chains/harvest-c1-*.jsonl`:
+  the look rows are the seed starts' (a third of an arm's resets; two thirds are the own arrivals themselves), all
+  inherited from the teachers' tasks and known (P1's list of Dec 2). Arm 1's 16: staged kills where every arrival
+  meets the room full (wizzrobe 6_38s, 6_3aw, 9_05e, 9_10s; like-like 9_14c); `chain_hp` draws 1.1-1.7 hearts from
+  the own arrivals (patra 9_16w, 9_27w below them, 9_27n, 9_16s above; wizzrobe 9_17s below, 9_17n above; like-like
+  4_32w below); Dungeon 4's 4_01s, 4_21s and the 4_60 cave, where the old teachers' arrivals were lower than the
+  draw (not c1's own). Not a look row, but the reason Ganon is freed: 9_42s' seed draw is 8.2 hearts on average, 25%
+  full, 11% at 2 or less; the own arrivals 4.7, never full, 19% at 2 or less. Arm 2's: `chain_hp` for
+  Aquamentus, Digdogger and Wallmaster is the refit table now (no `new` row flagged); goriya 7_49s, 7_1aw, 7_1ac and
+  wallmaster 7_0dw still stage kills. Arm 3's: darknut 5_64e, 5_05e, 5_64c, 8_5es, 8_3es stage kills; Dungeon 4's
+  trap-room doors as above.
+- P8: the judgement is the chains of every scope and the whole game from power on, with hearts lost a visit; the
+  whole game is the one that sees Dungeon 7's loss.
