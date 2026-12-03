@@ -107,7 +107,7 @@ def test_manifest_diff_names_a_task_switch_a_group_member_and_an_architecture_ke
 def test_a_group_run_records_where_its_network_came_from_and_diff_names_an_override(tmp_path, capsys):
     """``groups.yaml``'s ``network:`` block (the generation's ``hitnet`` at 768) trains with ``--group`` alone; a
     command-line ``--arch-config`` key over it is printed in one line and named by ``manifest diff``."""
-    both = _task(tmp_path, 'both', obs={'threat': True, 'chase': True, 'shooter': True})
+    both = _task(tmp_path, 'both', obs={'threat': True, 'chase': True})
     pinned = groups.get('rooms').network
     group = Group('pair', 'd3first', ('ow-start@d3first',), {}, pinned)
     families = [f'ow-start@d3first={both}']
@@ -271,6 +271,9 @@ def test_an_interrupted_store_run_stays_open_and_resumes_then_seals(shared, tmp_
     out = train.main([*argv, '--resume', 'gen/r1'])
     assert store.get_run(run)['status'] == store.SEALED
     assert json.loads((out / 'train_summary.json').read_text())['iterations'] == 3
+    # The training's health went into the run before it was sealed (lab.health; too few episodes: unjudged).
+    written = json.loads((out / 'health.json').read_text())
+    assert written['final'] == 3 and written['settings']['schema'] == written['schema']
 
 
 def test_a_store_run_loaded_from_a_store_run_records_its_parent_and_the_files_hash(shared, tmp_path):
@@ -293,7 +296,8 @@ def test_a_resume_crossing_the_hold_keeps_the_schedule_and_records_what_except_c
     resume entry of ``run.json`` records the changed settings (``changed``, ``except``) and the rehearsal seeds."""
     registry.save_checkpoint('ow-start', 'teach-a', random_network(1), root=tmp_path)
     registry.promote('ow-start', 'teach-a', tmp_path)
-    extra = ['--teacher-coeff', '1.0', '--teacher-hold', '1', '--teacher-fade', '2', '--save-every', '1']
+    extra = ['--teacher-coeff', '1.0', '--teacher-hold', '1', '--teacher-fade', '2', '--save-every', '1',
+             '--allow-unhealthy-teacher', 'ow-start']
     with monkeypatch.context() as patch:
         _stop_at(patch, 2)
         stopped = _run(tmp_path, 'h1', *extra, '--teacher-floor', '0.25', seed='9', iterations='4')
@@ -311,6 +315,9 @@ def test_a_resume_crossing_the_hold_keeps_the_schedule_and_records_what_except_c
     changed = {c['path']: (c['was'], c['now']) for c in entry['changed']}
     assert changed['training.teacher.floor'] == (0.25, 0.5) and changed['arguments.teacher_floor'] == (0.25, 0.5)
     assert entry['except'] == ['teacher_floor', 'floor'] and entry['rehearse_seeds'] is None
+    # The teachers' health sits beside the manifest (run.json and each resume), judged again at the resume.
+    assert entry['teacher_health']['teachers']['ow-start']['state'] == 'unjudged'
+    assert 'teacher_health' not in json.loads((resumed / 'run.json').read_text())['manifest']['networks']
 
 
 def test_a_rehearsal_of_rows_recorded_with_a_switch_off_is_refused(tmp_path):
@@ -339,28 +346,28 @@ def test_a_rehearsal_of_rows_recorded_with_a_switch_off_is_refused(tmp_path):
 
 
 def test_lab_train_refuses_a_rehearsal_cache_recorded_with_its_students_switch_off(tmp_path):
-    """The reviewer's case end to end: a shooter-reading hitnet on a shooter task, ``--rehearse`` a cache whose source
+    """The reviewer's case end to end: a threat-reading hitnet on a threat task, ``--rehearse`` a cache whose source
     recorded no switches on: refused before anything is made (it trained, pulled toward zeros)."""
-    task = _task(tmp_path, 'shooter', obs={'shooter': True})
+    task = _task(tmp_path, 'threat', obs={'threat': True})
     cache = tmp_path / 'cache'
     cache.mkdir()
     fields = [f'obs/{k}' for k in native_spec() if k != 'action_mask'] + ['action_mask', 'teacher_joint']
     (cache / 'cache.json').write_text(json.dumps({'keys': ['zol@d3first'], 'fields': fields, 'recorded': [
         {'data': 'd', 'key': 'zol@d3first', 'source': 'resets', 'obs': {}}]}))
     small = {'d_model': 16, 'layers': 1, 'link_out': 16, 'hidden_dim': 32, 'depth': 1, 'hit_dim': 16, 'hit_depth': 1}
-    with pytest.raises(recipe.Refused, match=r'zol@d3first/resets obs\.shooter'):
+    with pytest.raises(recipe.Refused, match=r'zol@d3first/resets obs\.threat'):
         train.main(['--name', 'reh', '--run-id', 'r1', '--families', f'ow-start={task}', '--parallel', '1',
                     '--steps-per-update', '32', '--device', 'cpu', '--models-dir', str(tmp_path / 'models'),
                     '--all-routes', '--iterations', '1', '--arch', 'hitnet', '--arch-config',
-                    json.dumps({**small, 'tokens': ['type', 'features', 'shooter']}), '--rehearse', str(cache)])
+                    json.dumps({**small, 'tokens': ['type', 'features', 'threat']}), '--rehearse', str(cache)])
     assert not (tmp_path / 'models' / 'reh').exists()
 
 
-def test_the_darknut_teacher_refuses_its_task_demos_recorded_before_the_shooter_block():
-    """e093604c (``obs.shooter`` in every generation task, ``shooter`` in every teacher's tokens): ``--group darknut``
-    as recorded is refused by ``check_demos``, its task's ``demos:`` files holding no ``entity_shooter``; re-running
-    that stage-1 teacher needs them recorded again, or ``--no-task-demos`` (round40.md, Stage52), which drops the
-    cloning term."""
+def test_the_darknut_teacher_accepts_its_task_demos():
+    """2.0.2.0 (Stage59, fcfacc54): darknut@d3first's ``demos:`` files were recorded again on action schema 4 and
+    observation schema 11 (``r46-*``), so ``--group darknut`` as configured passes ``check_demos``: every input the
+    teacher's tokens read (``entity_shooter``, ``entity_wizzrobe`` among them) is in the files. Its schema 3 files
+    (``r45-*``) were refused for lacking them."""
     from triforce.inputs import MissingInput, task_demos
     from .conftest import REPO_STATES_DIR
     group = groups.get('darknut')
@@ -370,7 +377,6 @@ def test_the_darknut_teacher_refuses_its_task_demos_recorded_before_the_shooter_
         files = [str(path) for path in task_demos(families[0].config)[0]]
     except MissingInput as error:
         pytest.skip(f"the demos data is not here: {error}")
-    assert files
+    assert files and all('r46-' in file for file in files)
     network = recipe.create_network(group.network['arch'], group.network['arch_config'])
-    with pytest.raises(recipe.Refused, match='no entity_shooter'):
-        recipe.check_demos(network, families, files)
+    recipe.check_demos(network, families, files)

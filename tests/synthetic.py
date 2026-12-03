@@ -33,12 +33,12 @@ def observation_space() -> spaces.Dict:
 
 
 def standard_mask() -> ActionMask:
-    """MOVE (4 dirs, all durations), WAIT (all durations), SWORD (4 dirs). BOMB etc. illegal."""
+    """MOVE (4 dirs, all durations), WAIT (4 dirs, all durations), SWORD (4 dirs). BOMB etc. illegal."""
     mask = ActionMask()
     for direction in CARDINALS:
         mask.allow(ActionKind.MOVE, direction)
         mask.allow(ActionKind.SWORD, direction)
-    mask.allow(ActionKind.WAIT)
+        mask.allow(ActionKind.WAIT, direction)
     return mask
 
 
@@ -48,7 +48,7 @@ def random_mask(rng: np.random.Generator) -> ActionMask:
     # Each kind legal with probability 0.3: with 11 kinds a row with exactly one legal kind still turns up often.
     kinds = [k for k in ActionKind if rng.random() < 0.3] or [ActionKind.MOVE]
     for kind in kinds:
-        if kind in (ActionKind.WAIT, ActionKind.RECORDER):
+        if kind == ActionKind.RECORDER:
             mask.allow(kind)
             continue
         dirs = DIRECTIONS if kind == ActionKind.BOOMERANG else CARDINALS
@@ -84,7 +84,7 @@ def random_observation(rng: np.random.Generator, mask: ActionMask | None = None,
 
 
 # Room → the one rewarded action in the bandit.
-BANDIT_TARGETS = {0: Action.parse('MOVE N 16'), 1: Action.parse('SWORD E'), 2: Action.parse('WAIT 32')}
+BANDIT_TARGETS = {0: Action.parse('MOVE N 16'), 1: Action.parse('SWORD E'), 2: Action.parse('WAIT W 16')}
 
 
 class BanditEnv:

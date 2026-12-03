@@ -24,11 +24,22 @@ def test_d2first_is_its_golden_list():
     for step, want in zip(steps, golden):
         # Round 40 adds two keys the golden list predates: a step's `carriers:` and what it expects of a visit
         # (crates/zelda/src/goals.rs), round 43 `carriers: fight` (`carrier_fight`), round 44 `clear:` (the plan's
-        # kills, set on the shared blocks' steps by d3first and read by no play). Every field the list has is
-        # unchanged; the new ones change no play on d2first (no `carrier_targets` in its bomb rules: no step of it
-        # expects carriers, none fights for them).
+        # kills, set on the shared blocks' steps by d3first and read by no play), 2.0.2.0 `arrows:` (ARROW masked on
+        # a step). Every field the list has is unchanged but these: 2.0.2.0 took 8:0x4c's arrows and their reserve of 8
+        # away on the shared block's step (the owner, Nov 28: "Arrows aren't needed in that room"), and the rupee kept
+        # for Ganon (`rupee_reserve: 1` on Gohma's 6:0x1c and on 9:0x76) went to 0 (Ganon's arrow comes on demand at 0
+        # rupees, the fable review); the new ones change no other play on d2first (no `carrier_targets` in its bomb
+        # rules: no step of it expects carriers, none fights for them).
+        room = (step['level'], step['room'])
+        if room == (8, 0x4c) and step['entry'] == 'cave':
+            want = {**want, 'rupee_reserve': None}
+            assert step['arrows'] is False, step['index']
+        else:
+            assert step['arrows'] is True, step['index']
+        if room in ((6, 0x1c), (9, 0x76)) and want['rupee_reserve'] == 1:
+            want = {**want, 'rupee_reserve': 0}
         assert {k: step[k] for k in want} == want, step['index']
-        assert set(step) - set(want) == {'carriers', 'carrier_fight', 'goals', 'clear'}, step['index']
+        assert set(step) - set(want) == {'carriers', 'carrier_fight', 'goals', 'clear', 'arrows'}, step['index']
         assert 'carriers' not in step['goals'] and not step['carrier_fight'], step['index']
 
 
@@ -265,7 +276,7 @@ def test_dungeon_9_follows_the_d8_triforce_to_the_end_of_the_game():
         (322, 0x07, 5), (338, 0x10, 5), (340, 0x20, 15), (342, 0x61, 15)]
     assert [(s['index'], s['bomb_reserve']) for s in own if s['bomb_reserve'] is not None] == [
         (293, 5), (308, 4), (311, 3), (317, 2), (318, 1), (319, 0), (327, 4), (328, 3), (336, 2), (346, 1), (349, 0)]
-    assert [(s['index'], s['rupee_reserve']) for s in own if s['rupee_reserve'] is not None] == [(308, 1), (352, 0)]
+    assert [(s['index'], s['rupee_reserve']) for s in own if s['rupee_reserve'] is not None] == [(308, 0), (352, 0)]
     assert [(s['index'], s['bombs']) for s in own if s['bombs']] == [(305, 'never'), (307, 'required'), (310, 'required')]
     assert [(s['index'], s['treasure']) for s in own if s['treasure']] == [
         (310, 'skip'), (313, 'clear'), (314, 'skip'), (315, 'skip'), (316, 'skip'), (317, 'skip'), (324, 'skip'),
@@ -427,14 +438,16 @@ def test_after_d3_the_route_goes_on_by_raft_to_dungeon_4_and_follows_lees_direct
     # Round 24: the leg to Dungeon 5 goes on from the triforce's warp to 0x45, down by raft.
     assert (steps[d4 + 1]['room'], steps[d4 + 1]['entry'], steps[d4 + 1]['exit']) == (0x45, 'cave', 'S')
     rooms = native.game_rooms()
-    assert rooms[(4, 0x32, False)]['name'] == 'Breakfast Room*' and rooms[(4, 0x32, False)]['cave'] == (4, 0x60, True)
+    assert rooms[(4, 0x32, False)]['name'] == 'Breakfast Room' and rooms[(4, 0x32, False)]['cave'] == (4, 0x60, True)
     assert rooms[(4, 0x60, True)]['treasure'] == 'ladder' and rooms[(4, 0x13, False)]['treasure'] == 'heart-container'
     assert rooms[(4, 0x21, False)]['requires_bombs'] and rooms[(4, 0x11, False)]['requires_bombs']
     assert rooms[(4, 0x01, False)]['treasure'] == 'key'
-    # The named rooms: the canonical ones carry a `*` (the owner, Nov 24), the others are working names.
-    assert {room: info['name'] for room, info in rooms.items() if info['name']} == {
-        (4, 0x32, False): 'Breakfast Room*', (5, 0x05, False): 'Olive Garden*', (9, 0x10, False): 'Reverse C*',
-        (3, 0x59, False): 'darknut lock room', (3, 0x5b, False): 'darknut treasure room', (3, 0x69, False): 'raft room'}
+    # The named rooms: shown without game.yaml's `*`, which marks a canonical name (the owner, Nov 24) and comes as
+    # `canonical`; the others are working names. A name is unique (the owner calls a room by it).
+    names = {room: info['name'] for room, info in rooms.items() if info['name']}
+    assert names[(5, 0x05, False)] == 'Olive Garden' and names[(3, 0x59, False)] == 'Second Factor'
+    assert rooms[(5, 0x05, False)]['canonical'] and not rooms[(3, 0x69, False)]['canonical']
+    assert len(set(names.values())) == len(names) and not any(name.endswith('*') for name in names.values())
 
 
 def test_after_d1_the_route_takes_0x67s_rupees_then_either_way_to_dungeon_3():

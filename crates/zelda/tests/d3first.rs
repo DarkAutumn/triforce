@@ -17,7 +17,9 @@ use std::sync::Arc;
 use zelda::cheats::{CheatItem, needs};
 use zelda::enums::SwordKind;
 use zelda::game_map::{RouteStep, dock_level, is_dock_room, whirlwind_level};
-use zelda::objectives::{GameCompletion, ObjectiveKind, StepProgress, route_entry, route_progress};
+use zelda::objectives::{
+    GameCompletion, Objective, ObjectiveKind, StepProgress, exit_is_correct, route_entry, route_progress,
+};
 use zelda::whirlwind::{FACING_DOWN, FACING_UP, plays, step_index};
 use zelda::{Action, ActionKind, Direction, GameMap, LoadOptions, MapLocation, Session, Var};
 
@@ -257,4 +259,66 @@ fn only_d3first_walks_into_the_armos_of_0x3d() {
     let mut d3first = GameCompletion::new(s.game_map().clone(), ROUTE, Some(stairs)).unwrap();
     let objective = d3first.objectives(None, s.state());
     assert_eq!(objective.kind, ObjectiveKind::Cave, "d3first heads for the Armos's stairs");
+}
+
+/// Plays `actions` from `objective` (the objective of the state Link stands in), the objective following each; the
+/// room change, once Link leaves his room, judged by the objective before it.
+fn play(s: &mut Session<Counted>, gc: &mut GameCompletion, objective: &mut Objective, actions: &[&str]) -> Option<bool> {
+    let map = s.game_map().clone();
+    for text in actions {
+        let prev = s.state().clone();
+        s.act(Action::parse(text).unwrap()).unwrap();
+        let state = s.state().clone();
+        if state.full_location() != prev.full_location() {
+            return Some(exit_is_correct(&map, &prev, objective, state.full_location()));
+        }
+        *objective = gc.objectives(Some(&prev), &state);
+    }
+    None
+}
+
+/// 0:0x2f's take-any cave (`waypoint: heart`; 2.0.2.0's ow-start track `d3first_0_2fcave_0`, its actions): from the
+/// cave's entry the heart container on the right (11 -> 12 containers), then out S, is the route; a start inside the
+/// cave after the pickup (a curriculum point past it, whose heart baseline once read 12 and judged every exit wrong)
+/// misses nothing and leaves S on a correct exit too; from the entry the other ware, the red potion on the left, is
+/// still a miss.
+#[test]
+fn the_take_any_cave_is_judged_on_starts_after_its_heart() {
+    let cave = MapLocation::new(0, 0x2f, true);
+    let start = || {
+        let core = open_core()?;
+        let map = map();
+        let mut s = Session::new(Counted(core, 0), map.clone());
+        s.load(&load_named_state("d3first_0_2fcave_0"), &LoadOptions::default(), &mut ChaCha8Rng::seed_from_u64(0))
+            .unwrap();
+        assert_eq!((s.state().full_location(), s.state().max_health()), (cave, 11));
+        let step = steps(&map).iter().position(|st| st.location() == cave).unwrap();
+        let mut gc = GameCompletion::new(map, ROUTE, Some(step)).unwrap();
+        let objective = gc.objectives(None, s.state());
+        Some((s, gc, objective))
+    };
+    let pickup = ["MOVE E 32", "MOVE N 32", "MOVE N 32", "MOVE E 16", "MOVE S 8"];
+    let out = ["MOVE W 32", "MOVE N 16", "MOVE S 32", "MOVE S 32"];
+
+    // The route start: the heart container, out S.
+    let Some((mut s, mut gc, mut objective)) = start() else { return };
+    assert_eq!(play(&mut s, &mut gc, &mut objective, &pickup), None);
+    assert_eq!(s.state().max_health(), 12, "the heart container");
+    let after = s.snapshot();
+    assert_eq!(play(&mut s, &mut gc, &mut objective, &out), Some(true), "{:?}", gc.missed());
+    assert_eq!(gc.missed(), None);
+
+    // A start after the pickup: the cave's item flag set on the episode's first frame, the waypoint done.
+    s.restore(&after);
+    let step = steps(s.game_map()).iter().position(|st| st.location() == cave).unwrap();
+    let mut gc = GameCompletion::new(s.game_map().clone(), ROUTE, Some(step)).unwrap();
+    let mut objective = gc.objectives(None, s.state());
+    assert_eq!(gc.missed(), None);
+    assert_eq!(play(&mut s, &mut gc, &mut objective, &out), Some(true), "{:?}", gc.missed());
+
+    // The potion from the entry: the flag set, no container gained.
+    let Some((mut s, mut gc, mut objective)) = start() else { return };
+    assert_eq!(play(&mut s, &mut gc, &mut objective, &["MOVE N 32", "MOVE N 32", "MOVE W 16", "MOVE S 8"]), None);
+    assert_eq!(s.state().max_health(), 11);
+    assert_eq!(gc.missed(), Some("took the other ware in (0, 0x2f, cave), not the heart container"));
 }

@@ -31,6 +31,9 @@ from .specialist import SpecialistConfig, list_specialists, load_specialist
 from .zelda_enums import MapLocation
 
 DEFAULT_MAX_STEPS = 50_000
+# A fixed power-on delay is any frame count the engine holds (a u32, `zelda::power_on::boot`); no cap below that
+# (the owner, Nov 28). Without one a run waits its seed's frame rule (`_native.power_on_delay`).
+POWER_ON_DELAY_LIMIT = 2**32 - 1
 
 RoomKey = Tuple[int, int, bool]
 
@@ -197,7 +200,7 @@ def _power_on(options: dict) -> dict:
     unknown = sorted(set(options) - {'name', 'delay'})
     if unknown:
         raise RunnerError(f"unknown power-on options {unknown} (name, delay)")
-    limit = _native.MAX_POWER_ON_DELAY
+    limit = POWER_ON_DELAY_LIMIT
     try:
         name = _native.power_on_name(options.get('name') or 'LINK')
     except ValueError as err:
@@ -340,6 +343,15 @@ class RoomRecord:
     beam_shots_hit: Optional[int] = None
     beam_held_frames: Optional[int] = None
     beam_lost_frame: Optional[int] = None
+    # Clump58 (None/absent in older records; crates/zelda/src/clump.rs ClumpStats): Darknut hits landed and those from
+    # steps begun in the clump spot, Darknut deaths and those in steps begun there, the frames of the steps begun
+    # while a Darknut lived and of those begun in the spot.
+    clump_hits: Optional[int] = None
+    clump_spot_hits: Optional[int] = None
+    clump_kills: Optional[int] = None
+    clump_spot_kills: Optional[int] = None
+    clump_fight_frames: Optional[int] = None
+    clump_spot_frames: Optional[int] = None
     # Decisions taken in the visit (crates/zelda/src/decisions.rs, triforce/variety.py): n, low1/low5 (chosen with
     # probability under 1%/5% under the policy), low1_hit/low5_hit/low1_death/low5_death (followed by a hit or death
     # within 4 decisions), surprisal, act_entropy, actions (hex, two digits per decision), health ([decisions,
@@ -499,7 +511,7 @@ def check_inputs(key: str, reads: Dict[str, str], config: SpecialistConfig, rout
     """Raises ``RunnerError`` when the network of policy ``key`` reads a block (``reads``: ``switched_reads``) whose
     ``obs`` switch is off in ``config``, the config it is chained with (``given``: a ``--specialist-config``): it
     would read zeros where it trained on the block."""
-    # A switch at its default may be absent from the config's JSON (`obs.shooter`: env::config's `is_false`).
+    # A switch the config does not carry reads as off.
     off = sorted({switch for switch in reads.values() if not getattr(config.obs, switch, False)})
     if not off:
         return
@@ -860,7 +872,7 @@ STOP_AT_HELP = ("end the route on entering this room (e.g. 1:0x73), or on reachi
 
 def add_power_on_arguments(parser) -> None:
     """``--power-on``, ``--name`` and ``--delay``: a start from console power on (``power_on_options``)."""
-    limit, rule = _native.MAX_POWER_ON_DELAY, _native.POWER_ON_FRAME_RULE
+    rule, rules = _native.POWER_ON_FRAME_RULE, _native.POWER_ON_FRAME_RULES
     parser.add_argument('--power-on', action='store_true',
                         help="start every run from console power on, by controller inputs alone (title screen, "
                              "name entry, game start): no state file and no memory write; the run's randomness is "
@@ -870,9 +882,9 @@ def add_power_on_arguments(parser) -> None:
                              "ZELDA is refused, it starts the second quest)")
     parser.add_argument('--delay', default=None, metavar='N',
                         help=f"with --power-on: idle frames on the file-select screen before the name is entered, "
-                             f"which set the game's random numbers: N in 0..={limit} for every run; default: each "
-                             f"run's seed in frame rules of {rule} frames (seed 0 waits 0 frames, seed 1 {rule}, "
-                             f"seed 2 {2 * rule}, ...)")
+                             f"which set the game's random numbers: N frames for every run; default: each run's "
+                             f"seed in frame rules of {rule} frames (seed 0 waits 0 frames, seed 1 {rule}, seed 2 "
+                             f"{2 * rule}, ..., seed {rules - 1} {(rules - 1) * rule}; seed {rules} waits 0 again)")
 
 
 def power_on_options(args) -> Optional[dict]:
@@ -886,7 +898,7 @@ def power_on_options(args) -> Optional[dict]:
     delay = None
     if args.delay is not None:
         if not args.delay.isdecimal():
-            raise RunnerError(f"--delay {args.delay!r} must be a frame count in 0..={_native.MAX_POWER_ON_DELAY}")
+            raise RunnerError(f"--delay {args.delay!r} must be a frame count in 0..={POWER_ON_DELAY_LIMIT}")
         delay = int(args.delay)
     return _power_on({'name': args.name, 'delay': delay})
 

@@ -32,9 +32,18 @@ refuses a run that differs from RUN in more; the run refuses tasks that disagree
 reads a block its tasks leave at zero (or does not read one they fill), a task drawing every route's states, a task's
 ``warm_start``, and demonstrations recorded without a key the network reads (``lab.recipe``); an interrupted run
 (SIGTERM, the queue's stop, a crash) is continued with ``--resume NAME/RUN`` and the same command line.
+
+A teacher's health (docs/lab.md "A teacher's health", ``lab.health``): when a run ends (its checkpoint saved, the run
+not interrupted) its numbered checkpoints and its final one are judged by its ``metrics.jsonl`` and the verdict
+written into the run (``health.json``, before a store run is sealed; a failure there is printed and the run sealed
+anyway); a run that uses teachers (the teacher term, a key of weight 0 aside; ``--rehearse``'s recorded labels)
+prints a line a teacher and refuses one whose checkpoint is flagged, or has no training metrics to judge, unless
+``--allow-unhealthy-teacher KEY`` names it, and records every teacher's health in ``run.json`` beside its manifest
+(``teacher_health``, and each resume's entry: the gate runs again).
 """
 
 import argparse
+import copy
 import json
 import math
 import os
@@ -55,18 +64,18 @@ from ..jobs import Speed, announce, work
 from ..jobspeed import lookahead_text, network_name
 from ..jobs import progress as job_progress
 from ..nets.base import LabNet
-from ..nets.serve import learner_process, serve_mode
+from ..nets.serve import flag, learner_process, serve_mode
 from ..metrics import MetricsLogger, format_summary
-from ..ppo import PPO, IterationResult, PPOConfig, joint_kl, minibatch_forward
+from ..ppo import PPO, IterationResult, PPOConfig, joint_kl, minibatch_forward, shared_heads, sync_rollouts
 from ..train import (CONFIRM_EPISODES, EXIT_INTERRUPTED, EarlyStop, curriculum_spec, interrupt_on_sigterm,
                      interrupts_held, resolve_warm_start, run_status)
-from . import groups
+from . import groups, health
 from .auxiliary import AuxLoss, aux_loss, held_out
 from .collect import MultiCollector, NeedSampler, Teachers, parse_families, teacher_paths
 from .recipe import (Refused, build as build_recipe, check_clips_off, check_demos, check_network_reads,
                      check_obs_agree, check_rehearsal, check_routes, check_same, check_warm_start, create_network,
                      read_reference, widen_loaded)
-from .rehearse import Rehearsal
+from .rehearse import STAGED_ENV, Rehearsal
 
 REFERENCE = Path(__file__).with_name('reference.json')
 KIND = 'lab-train'          # the plan kind of a lab run's log folder
@@ -122,6 +131,10 @@ def parse_args(argv=None):
                         help="the weight the fade stops at and keeps (Stage52: a teacher faded to 0 let the student "
                              "drift off the teachers' play; 0: faded out)")
     parser.add_argument('--teacher', nargs='*', default=[], metavar='KEY=CKPT', help="teacher overrides")
+    parser.add_argument('--allow-unhealthy-teacher', nargs='*', default=[], metavar='KEY',
+                        help="use these keys' teachers (the teacher term's, or the rehearsed cache's recorded ones) "
+                             "although their checkpoint's health check flags it (triforce.lab.health); recorded in "
+                             "the manifest")
     parser.add_argument('--parallel', type=int, default=8)
     parser.add_argument('--iterations', type=int, default=100)
     parser.add_argument('--steps-per-update', type=int, default=PPOConfig.target_steps)
@@ -404,8 +417,12 @@ class FamilyStop:
         if not proposed:
             return False
         rates = {}
+        # A copy of its own to serve (the review of Perf56): ``network.to_native()`` copies the weights into the
+        # served copy the next rollout, running beside this check, is playing from (``Server.serve_copy``'s rule:
+        # never while its rows are served); the copy dies with this check and its served index is freed.
+        policy = copy.deepcopy(network).to_native()
         for family in self.collector.families:
-            by_state = success_by_state(family.config, network.to_native(), CONFIRM_EPISODES,
+            by_state = success_by_state(family.config, policy, CONFIRM_EPISODES,
                                         seed=(self.args.seed or 0) + iteration, parallel=self.args.parallel,
                                         states_dir=self.args.states_dir, act=registry.DEFAULT_ACT)
             episodes = sum(e for _, e in by_state.values())
@@ -552,6 +569,40 @@ def keep_metrics(out_dir: Path, iteration: int):
         path.unlink()
 
 
+def judge_teachers(args, teacher_files: Optional[dict], rehearsed: Optional[list], weights: dict) -> dict:
+    """The teachers' health for ``run.json``'s ``teacher_health`` (``teachers``: each key's teacher of the teacher
+    term, a key of weight 0 left out; ``rehearse``: the rehearsed keys' recorded teachers), judged by their trainings'
+    metrics (``lab.health.check_teachers``, ``check_cache``) and printed a line each; a checkpoint taken after a
+    collapse, or one whose health cannot be judged (no training metrics), is refused unless
+    ``--allow-unhealthy-teacher`` names its key.  Kept beside the manifest, not in it: a verdict is derived (the
+    teacher's SHA-1 in ``networks.teachers`` pins the teacher), and the gate runs again on ``--resume``."""
+    allowed = list(args.allow_unhealthy_teacher)
+    used = {key: path for key, path in (teacher_files or {}).items() if weights.get(key, 1.0) != 0}
+    try:
+        health.check_allowed(allowed, [*used, *(rehearsed or [])])
+        teachers = (health.check_teachers(used, allowed, 'lab.train', refuse_unjudged=True) if used else None)
+        rehearse = (health.check_cache(args.rehearse, rehearsed, allowed, '--rehearse', refuse_unjudged=True)
+                    if args.rehearse else None)
+    except health.Unhealthy as error:
+        raise Refused(str(error)) from None
+    return {'teachers': teachers, 'rehearse': rehearse, 'allowed': allowed}
+
+
+def write_run_health(out_dir: Path) -> dict:
+    """The finished run's health (``lab.health.judge_run``: its numbered checkpoints and its final one) written into
+    it as ``health.json`` and printed.  Whatever fails here is printed and the run is sealed all the same (it stays
+    without ``health.json``; its teachers' consumers judge it again from its metrics)."""
+    try:
+        judged = health.judge_run(out_dir)
+        path = health.write_health(out_dir, judged)
+        print('[lab] health: ' + health.report(judged).replace('\n', '\n[lab] health: '), flush=True)
+    except Exception as error:  # pylint: disable=broad-except
+        print(f"[lab] health: not judged ({type(error).__name__}: {error})", flush=True)
+        return {'verdict': 'unjudged', 'last_healthy': None}
+    print(f"[lab] health: written to {path}", flush=True)
+    return judged
+
+
 def training_settings(args, cfg: PPOConfig, tried, steps_per_env: int, recurrent: bool, teacher_weights: dict) -> dict:
     """The manifest's ``training``: what the run trains with besides its tasks, data and networks."""
     teacher = None
@@ -582,7 +633,24 @@ def training_settings(args, cfg: PPOConfig, tried, steps_per_env: int, recurrent
             # How the rollouts' network is served (``nets.serve.serve_mode``: CUDA graphs since Nov 25, round40.md
             # "Where a teacher's time goes"): the same actions within float tolerance; a manifest without it is an
             # older run, served eagerly (a resume only notes it: unknown there).
-            'serve': serve_mode()}
+            'serve': serve_mode(),
+            # The update's switches (Perf56, docs/performance.md "Where a lab training's time goes"): a run that
+            # inherits one from its shell differs (``TRIFORCE_PPO_SYNC=1`` is another training: each rollout acts with
+            # the updated weights). A manifest without them is an older run: two forwards a minibatch, the plain draw.
+            'switches': update_switches()}
+
+
+def update_switches() -> dict:
+    """``training.switches``: ``ppo.sync_rollouts``, ``ppo.shared_heads`` and ``lab.rehearse``'s staged draws."""
+    return {'sync': sync_rollouts(), 'shared_heads': shared_heads(), 'rehearse_staged': flag(STAGED_ENV, True)}
+
+
+def switches_text(switches: dict) -> str:
+    """The update's switches for its log's start (``[lab] update: ...``)."""
+    return ', '.join([
+        'each rollout after the update (TRIFORCE_PPO_SYNC=1)' if switches['sync'] else 'the rollout beside the update',
+        'one forward a minibatch' if switches['shared_heads'] else 'two forwards a minibatch (TRIFORCE_PPO_SHARED_HEADS=0)',
+        'staged rehearsal draws' if switches['rehearse_staged'] else 'plain rehearsal draws (TRIFORCE_REHEARSE_STAGED=0)'])
 
 
 def serving_text(network, served: dict) -> str:
@@ -703,6 +771,7 @@ def main(argv=None) -> Path:
         raise SystemExit(f"--teacher-weight {unknown}: not in --families")
     teacher_files = ({key: str(path) for key, path in teacher_paths(keys, models, overrides, args.state_route).items()}
                      if wants_teachers else None)
+    teacher_health = judge_teachers(args, teacher_files, rehearsed, weights)
     recipe = build_recipe(args, families, network, group=group, envs={f.key: f.envs for f in families},
                           source=source, teachers=teacher_files, demos=args.demos or (), demo_groups=demo_groups,
                           training=training_settings(args, cfg, tried, steps_per_env, recurrent, weights),
@@ -741,8 +810,8 @@ def main(argv=None) -> Path:
                'envs': {f.key: f.envs for f in families}, 'arch': nets.arch_of(network.config.to_dict()),
                'parameters': network.parameter_count(), 'model_config': network.config.to_dict(),
                'ppo_config': cfg.to_dict(), 'source': source, 'parent': parent, 'teachers': teacher_files,
-               'teacher_ids': None, 'demos': manifest.demo_entries(args.demos or (), demo_groups),
-               'manifest': recipe}
+               'teacher_ids': None, 'teacher_health': teacher_health,
+               'demos': manifest.demo_entries(args.demos or (), demo_groups), 'manifest': recipe}
     else:
         run = resume.record
         entry = {'iteration': start_iteration, 'steps': start_steps, 'job': recipe['job'],
@@ -752,7 +821,8 @@ def main(argv=None) -> Path:
                  'except': list(args.except_),
                  'changed': [{'path': d['path'], 'was': d['b'], 'now': d['a']}
                              for d in manifest.same_recipe(recipe, resume.record['manifest'])[0]],
-                 'rehearse_seeds': rehearse_seeds if args.rehearse else None}
+                 'rehearse_seeds': rehearse_seeds if args.rehearse else None,
+                 'teacher_health': teacher_health}
         summary_path = out_dir / 'train_summary.json'
         if summary_path.is_file():
             entry['previous'] = json.loads(summary_path.read_text(encoding='utf-8'))
@@ -825,6 +895,7 @@ def main(argv=None) -> Path:
         print(f"[lab] {args.name} run={run_id} dir={out_dir} arch={arch} "
               f"parameters={network.parameter_count():,} envs={collector.shares} mode={args.mode}", flush=True)
         print(f"[lab] serving: {serving_text(network, recipe['training']['serve'])}", flush=True)
+        print(f"[lab] update: {switches_text(recipe['training']['switches'])}", flush=True)
         logger = MetricsLogger(str(out_dir))
         state = {'iteration': start_iteration, 'steps': start_steps, 'metrics': {}, 'stopped_early': False,
                  'rollout_steps': 0.0, 'rollout_seconds': 0.0}
@@ -921,10 +992,13 @@ def main(argv=None) -> Path:
     if status == 'interrupted' or not (out_dir / registry.CHECKPOINT_NAME).is_file():
         print(f"[lab] {identity} stays open: continue it with --resume {identity} (the same command line)",
               flush=True)
-    elif stored is not None:
+        return out_dir
+    judged = write_run_health(out_dir)
+    if stored is not None:
         sealed = store.seal_run(stored)
         store.record_summary('train', stored.identity, run=stored.identity, team=team['name'],
-                             result={'status': status, 'iterations': summary['iterations']})
+                             result={'status': status, 'iterations': summary['iterations'],
+                                     'health': judged['verdict'], 'last_healthy': judged['last_healthy']})
         print(f"[lab] sealed store run {stored.identity} (sha1 {sealed['sha1']})", flush=True)
     return out_dir
 

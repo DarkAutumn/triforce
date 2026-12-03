@@ -9,11 +9,13 @@
 //! `health`, `max_health`, `steps`, `total_frames`, `specialist`, `route`; the terminal step adds
 //! [`TerminalInfo`] (`ending`, `outcome`, `start_state`, `start_health`, `hearts`, `linger`, `linger_room`,
 //! `blocks`, `bombs` (`used`: bombs placed), `cheated` (`bombs`, `keys`, `rupees`: cheated items used,
-//! `zelda::cheats`), `boss` (`stuns`, `eats`: Dodongo stunned by a bomb's smoke or swallowing a bomb,
+//! `zelda::cheats`), `returned` (the same items granted and taken back unused, `CheatLedger::returned`), `boss`
+//! (`stuns`, `eats`: Dodongo stunned by a bomb's smoke or swallowing a bomb,
 //! [`BossTransitions`]), `clips` (`done`, `aborted`, `done_<dir>`: grid-point skips, `zelda::clips`), `target` and
 //! `entry` (the route step's exit and entry, `-` off the route), `bootstrap_truncation`, `curriculum`, plus
 //! `episode_steps`, `episode_frames`, `hits` (the episode's steps that lost health, as a room visit's `hits`),
-//! `reward_total` and per-term episode totals `episode_rewards`).
+//! `aimless` (the episode's calm stretches, `zelda::aimless`: `aimless_frames` and its companions summed over the
+//! rooms it played), `reward_total` and per-term episode totals `episode_rewards`).
 
 use crate::config::{GameData, SpecialistConfig};
 use crate::critic::{BossTransitions, Critique, GameplayCritic};
@@ -45,7 +47,7 @@ use zelda::executor::Interrupt;
 use zelda::game::GameView;
 use zelda::hearts::{HeartSummary, HeartTracker, HeartView};
 use zelda::decisions::{DecisionNote, DecisionStats};
-use zelda::aimless::{AimlessDecision, AimlessState, AimlessStep, AimlessTracker};
+use zelda::aimless::{AimlessDecision, AimlessState, AimlessStep, AimlessSummary, AimlessTracker};
 use zelda::linger::{LingerState, LingerStep, LingerSummary, LingerTracker, linger_wavefront};
 use zelda::objectives::{GameCompletion, start_clips, start_route};
 use zelda::visits::{
@@ -78,6 +80,8 @@ pub struct TerminalInfo {
     /// What the bombs did, the 10th kills and the bomb pickups ([`BombStats`]).
     pub bomb_stats: BombStats,
     pub cheated: ItemCounts,
+    /// Units granted and taken back unused (`zelda::cheats::CheatLedger::returned`).
+    pub returned: ItemCounts,
     /// Dodongo stuns and swallowed bombs ([`BossTransitions`]).
     pub boss: BossTransitions,
     /// Grid-point skips completed and aborted (`zelda::clips`).
@@ -94,6 +98,9 @@ pub struct TerminalInfo {
     /// The episode's steps that lost health (`zelda::visits::RoomVisit::hits`' definition; round 40: training logs
     /// them by start room, `triforce.metrics`).
     pub hits: u32,
+    /// The episode's calm stretches (`zelda::aimless`), summed over its room visits (round 41: training logs the
+    /// aimless frames by start room, `triforce.metrics`; a teacher's health reads them, `triforce.lab.health`).
+    pub aimless: AimlessSummary,
     pub reward_total: f64,
     /// Episode totals per reward term, in first-seen order.
     pub episode_rewards: IndexMap<&'static str, f64>,
@@ -253,6 +260,7 @@ impl StepInfo {
             o.insert("blocks".into(), json!(t.blocks));
             o.insert("bombs".into(), bombs_json(t.bombs_used, &t.bomb_stats));
             o.insert("cheated".into(), cheated_json(&t.cheated));
+            o.insert("returned".into(), cheated_json(&t.returned));
             o.insert("boss".into(), json!({"stuns": t.boss.stuns, "eats": t.boss.eats}));
             o.insert("clips".into(), clips_json(&t.clip_stats));
             o.insert("target".into(), json!(t.target));
@@ -266,6 +274,15 @@ impl StepInfo {
             o.insert("episode_steps".into(), json!(t.episode_steps));
             o.insert("episode_frames".into(), json!(t.episode_frames));
             o.insert("hits".into(), json!(t.hits));
+            o.insert(
+                "aimless".into(),
+                t.aimless
+                    .fields()
+                    .iter()
+                    .map(|&(k, v)| (k.to_string(), json!(v)))
+                    .collect::<serde_json::Map<_, _>>()
+                    .into(),
+            );
             o.insert("reward_total".into(), json!(t.reward_total));
             o.insert(
                 "episode_rewards".into(),
@@ -340,9 +357,11 @@ pub struct SpecialistEnv<N: Nes, St: StateStore<N::State>> {
     pub rng: ChaCha8Rng,
     pub linger: LingerTracker,
     /// The room visit's calm stretches (`zelda::aimless`), reset on every room change, and the state the next
-    /// decision is taken in. Simulated steps (`step_sim`) leave both alone.
+    /// decision is taken in; the episode's earlier visits' totals ([`TerminalInfo::aimless`]). Simulated steps
+    /// (`step_sim`) leave them alone.
     aimless: AimlessTracker,
     aimless_at: Option<AimlessState>,
+    episode_aimless: AimlessSummary,
     pub hearts: HeartTracker,
     /// Cheated bombs, keys and rupees (`zelda::cheats`).
     pub cheats: CheatLedger,
@@ -504,8 +523,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             builder: ObservationBuilder::new(config.obs.objective, config.obs.target)
                 .with_hidden_positions(config.obs.hidden_positions)
                 .with_threat(config.obs.threat)
-                .with_chase(config.obs.chase)
-                .with_shooter(config.obs.shooter),
+                .with_chase(config.obs.chase),
             specialist: Arc::from(config.name.as_str()),
             config,
             data,
@@ -518,6 +536,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             linger: LingerTracker::default(),
             aimless: AimlessTracker::default(),
             aimless_at: None,
+            episode_aimless: AimlessSummary::default(),
             hearts: HeartTracker::default(),
             cheats: CheatLedger::default(),
             left_with: ItemCounts::default(),
@@ -974,34 +993,39 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         })
     }
 
-    /// The session's disabled kinds for Link's state: the config's `items` (bombs by [`crate::config::BombUse`],
-    /// with the route's bomb reserve at the step Link plays, arrows above its rupee reserve), and that bomb reserve for
-    /// the observation; the bomb targets BOMB is kept to (`ItemsConfig::bomb_targets`: a `required` family, any
-    /// family while a granted bomb is outstanding); the facings the
-    /// route plays the recorder with (`GameCompletion::recorder_facings`, round 26); its `clips:` switch and the
-    /// run-time one (the CLIP kind), and the wraps `objective` vetoes.  Recomputed every step: the 10th kill, the
-    /// bomb count and the cheat ledger's grant change within a room.
+    /// The session's disabled kinds for Link's state: the config's `items` as the route plays them in his room
+    /// (`ItemsConfig::for_room`: bombs by [`crate::config::BombUse`] with the bomb reserve, or a room's budget, in
+    /// force there; arrows above the rupee reserve; what is offered on demand, `zelda::cheats`), and that bomb reserve
+    /// for the observation; the bomb targets BOMB is kept to (`ItemsConfig::bomb_targets`: a `required` family, any
+    /// family while a cheated bomb is offered or outstanding); the facings the route plays the recorder with
+    /// (`GameCompletion::recorder_facings`, round 26); its `clips:` switch and the run-time one (the CLIP kind), and
+    /// the wraps `objective` vetoes.  Recomputed every step: the 10th kill, the bomb count and the cheat ledger's
+    /// grant change within a room.
     fn update_disabled_kinds(&mut self, objective: &zelda::objectives::Objective) {
-        let reserve = self.objectives.as_ref().map_or(0, GameCompletion::bomb_reserve);
+        let state = self.session.state().clone();
+        let map = self.session.game_map().clone();
         let rupees = self.objectives.as_ref().map_or(0, GameCompletion::rupee_reserve);
-        // Round 28: a route step may name its own bomb mode (8:0x6e, crossed by the mask of `required`); round 37: the
-        // route's bomb rules may take BOMB as a weapon off (the mode capped at `required`).
-        let step_bombs = self.objectives.as_ref().and_then(|gc| gc.step_bombs(self.session.state()));
-        let weapon = self.objectives.as_ref().is_none_or(|gc| !gc.weapon_bombs_off(self.session.state()));
-        let items = self.config.items.on_step(step_bombs, weapon);
-        let mut rules = items.mask_rules(self.session.game_map(), self.session.state(), reserve, rupees);
+        let wall_next = wall_is_next(objective, &state, &self.config.reward);
+        let (items, reserve) =
+            self.config.items.for_room(&map, self.objectives.as_ref(), &self.cheats, &state, wall_next);
+        let mut rules = items.mask_rules(&map, &state, reserve, rupees);
         let mut kinds: Vec<zelda::ActionKind> = rules.iter().map(|&(kind, _)| kind).collect();
-        // Round 29: a route step may put the sword away (`sword: false`, 9:0x06's old man).
-        if self.objectives.as_ref().is_some_and(|gc| !gc.step_sword(self.session.state())) {
+        // Round 29: a route step may put the sword away (`sword: false`, 9:0x06's old man); 2.0.2.0 the arrows
+        // (`arrows: false`, 8:0x4c).
+        if self.objectives.as_ref().is_some_and(|gc| !gc.step_sword(&state)) {
             kinds.extend([zelda::ActionKind::Sword, zelda::ActionKind::Beams]);
             rules.extend([(zelda::ActionKind::Sword, "sword-off"), (zelda::ActionKind::Beams, "sword-off")]);
         }
+        if self.objectives.as_ref().is_some_and(|gc| !gc.step_arrows(&state)) {
+            kinds.push(zelda::ActionKind::Arrow);
+            rules.push((zelda::ActionKind::Arrow, "arrows-off"));
+        }
         self.session.set_disabled_kinds(&kinds);
+        self.session.set_on_demand(items.on_demand);
         let granted = self.cheats.granted(CheatItem::Bombs);
-        let map = self.session.game_map();
-        let targets = items.bomb_targets(map, self.session.state(), Some(objective), reserve, granted);
+        let targets = items.bomb_targets(&map, &state, Some(objective), reserve, granted);
         // Round 40 (Darknut40's switched-off proposal, `items.bomb_catch`): a weapon bomb only where it catches enough.
-        let catch = items.bomb_catch_in(map, self.session.state(), targets.is_some());
+        let catch = items.bomb_catch_in(&map, &state, targets.is_some());
         self.session.set_bomb_targets(targets.as_deref());
         self.session.set_bomb_catch(catch);
         let facings = self.objectives.as_ref().map(|gc| gc.recorder_facings(self.session.state()));
@@ -1016,7 +1040,15 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.session.set_candle_facings(candle);
         let doorways = zelda::objectives::doorways_kept_out(self.session.game_map(), self.session.state(), objective);
         self.session.set_vetoed_doorways(doorways);
-        crate::config::route_mask_rules(&mut rules, targets.is_some(), arrows.is_some(), candle.is_some(), doorways);
+        crate::config::route_mask_rules(
+            &mut rules,
+            targets.is_some(),
+            items.bomb_cap_spent(&state, reserve, granted),
+            arrows.is_some(),
+            candle.is_some(),
+            doorways,
+            items.on_demand,
+        );
         if catch > 0 {
             rules.push((zelda::ActionKind::Bomb, "bomb-catch"));
         }
@@ -1043,19 +1075,16 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         gc.set_clips(self.config.clips.enabled);
         gc.set_clips_allowed(self.clips_allowed);
         self.pending_clips = None;
-        // The cheated items (a bomb, a key, rupees the room needs) are in the state everything below starts from.
-        let state = self.cheats.begin(&mut self.session, &gc);
+        // The cheated items (a key, a shop's rupees the room needs) are in the state everything below starts from.
+        let state = &self.cheats.begin(&mut self.session, &gc);
         gc.set_cheated_bombs(self.cheats.outstanding(CheatItem::Bombs));
         let attached = attach(
             &mut gc,
             None,
-            &state,
+            state,
             &self.config.reward,
             needs_wavefront(&self.config),
         );
-        // Under `wall_grant: objective` the wall's cheated bomb comes once the objective is made (`zelda::cheats`).
-        let wall_next = wall_is_next(&attached.objective, &state, &self.config.reward);
-        let state = &self.cheats.follow_objective(&mut self.session, &gc, wall_next).unwrap_or(state);
         self.objectives = Some(gc);
         self.update_disabled_kinds(&attached.objective);
         let step = self.route_step.and_then(|i| self.data.map.routes.get(&self.route)?.get(i));
@@ -1078,6 +1107,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let at = AimlessState::of(state, &attached.objective, pulled(&self.config.reward, &attached.objective, state));
         self.aimless.reset(&at, || linger_wavefront(state, &attached.objective, None));
         self.aimless_at = Some(at);
+        self.episode_aimless = AimlessSummary::default();
         self.blocks = 0;
         self.boss = BossTransitions::default();
         self.bomb_stats = BombStats::default();
@@ -1208,7 +1238,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let (cheats, state) = self.cheats.after_action(
             &mut self.session,
             self.objectives.as_ref().expect("episode started"),
-            change.previous.full_location(),
+            &change,
         );
         let state = self.arm_bomb_drop()?.unwrap_or(state);
         self.left_with = cheats.left_with;
@@ -1229,12 +1259,6 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let state = self
             .cheats
             .follow_route(&mut self.session, self.objectives.as_ref().expect("episode started"))
-            .unwrap_or(state);
-        // Under `wall_grant: objective`: the wall's cheated bomb given or taken back by the new objective.
-        let wall_next = wall_is_next(&curr.objective, &state, &self.config.reward);
-        let state = self
-            .cheats
-            .follow_objective(&mut self.session, self.objectives.as_ref().expect("episode started"), wall_next)
             .unwrap_or(state);
         self.update_disabled_kinds(&curr.objective);
         self.linger.update(
@@ -1305,6 +1329,16 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             let value = self.config.reward.exposed_attack_penalty * scale;
             rewards.add(Outcome::penalty("penalty-exposed-attack", -value));
         }
+        // `reward.clump_spot` (Clump58, round40.md §7e, default off): fighting Darknuts from the clump spot.
+        let fights = |o: &zelda::objectives::Objective| o.kind == zelda::objectives::ObjectiveKind::Fight;
+        crate::rewards::add_clump_spot(
+            &self.config.reward.clump_spot,
+            &change,
+            &state,
+            (fights(&prev.objective), fights(&curr.objective)),
+            scale,
+            &mut rewards,
+        );
 
         self.episode_steps += 1;
         self.episode_frames += (change.frames + change.menu_frames) as u64;
@@ -1348,6 +1382,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 bombs_used: self.cheats.used.bombs,
                 bomb_stats: self.bomb_stats,
                 cheated: self.cheats.cheated,
+                returned: self.cheats.returned,
                 boss: self.boss,
                 clip_stats: self.clip_stats,
                 target: self.episode_target.clone(),
@@ -1356,6 +1391,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 episode_steps: 0,
                 episode_frames: 0,
                 hits: 0,
+                aimless: AimlessSummary::default(),
                 reward_total: 0.0,
                 episode_rewards: IndexMap::new(),
             });
@@ -1378,6 +1414,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         }
         // A new room is a new visit of the aimless score (a maze loop goes on, as the visit does).
         if !sim && terminal.is_none() && state.full_location() != change.previous.full_location() {
+            self.episode_aimless += self.aimless.summary();
             let at = self.aimless_at.take().expect("set by this step");
             self.aimless.reset(&at, || linger_wavefront(&state, &curr.objective, None));
             self.aimless_at = Some(at);
@@ -1392,6 +1429,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             t.episode_frames = self.episode_frames;
             t.hits = self.episode_hits;
             t.reward_total = self.reward_total;
+            t.aimless = self.episode_aimless;
+            t.aimless += self.aimless.summary();
             t.episode_rewards = self.episode_rewards.clone();
         }
 

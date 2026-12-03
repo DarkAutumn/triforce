@@ -171,6 +171,7 @@ fn space_matches_contract() {
         "chase",
         "entity_chase",
         "entity_shooter",
+        "entity_wizzrobe",
     ]
     .into_iter()
     .collect();
@@ -320,7 +321,8 @@ fn push_block_in_grid_and_room_state() {
     assert!(obs.entity_types[10] == 0x68 && obs.entity_features[10][e("is_tile_object")] == 1.0);
 
     step(&mut s, &mut builder, "MOVE S 32");
-    let (_, obs) = step(&mut s, &mut builder, "WAIT 32");
+    step(&mut s, &mut builder, "WAIT 16");
+    let (_, obs) = step(&mut s, &mut builder, "WAIT 16");
     assert!(
         !obs.grid
             .iter()
@@ -434,14 +436,17 @@ fn velocity_is_position_delta() {
         }
     }
 
+    // Schema 4: the plain WAIT is reported as the WAIT toward Link's facing (one direction column), and WAIT 16 is
+    // WAIT's fourth length (schema 11 names the duration columns by the head's slot: `duration_3`).
     let hist = &obs.history;
     assert!(
         hist[h("kind_WAIT")] == 1.0
-            && hist[h("duration_16")] == 1.0
+            && hist[h("duration_3")] == 1.0
             && hist[h("has_last_action")] == 1.0
     );
+    let facing = s.state().link.direction.name();
     for d in ["N", "S", "W", "E", "NW", "NE", "SW", "SE"] {
-        assert_eq!(hist[h(&format!("dir_{d}"))], 0.0);
+        assert_eq!(hist[h(&format!("dir_{d}"))], f32::from(u8::from(d == facing)), "dir_{d}");
     }
     assert!(approx(
         hist[h("frames")],

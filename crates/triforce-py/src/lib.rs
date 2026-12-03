@@ -85,6 +85,7 @@ fn step_dict<'py>(
     d.set_item("rupee_reserve", s.rupee_reserve)?;
     d.set_item("banked_kills", s.banked_kills)?;
     d.set_item("sword", s.sword)?;
+    d.set_item("arrows", s.arrows)?;
     d.set_item("carriers", s.carriers)?;
     d.set_item("carrier_fight", s.carrier_fight)?;
     // Round 44: `clear:` as written: True, False, a kill count, or None (a route without it).
@@ -177,8 +178,9 @@ fn families(py: Python<'_>) -> PyResult<Bound<'_, pyo3::types::PyDict>> {
 }
 
 /// game.yaml rooms: `(level, room, in_cave)` -> `{'enemies': {name: count}, 'name': str or None (what people call
-/// the room: "Breakfast Room"), 'treasure': str or None, 'requires_bombs': bool, 'cave': (level, room, in_cave) or
-/// None, 'exits': {key: {'to': (level, room, in_cave), 'locked', 'bomb_wall', 'shutter', 'raft', 'wrap'}},
+/// the room: "Breakfast Room", as shown: game.yaml's `*` mark left off), 'canonical': bool (the name is a canonical
+/// one, the `*`; else a working name), 'treasure': str or None, 'requires_bombs': bool, 'cave': (level, room,
+/// in_cave) or None, 'exits': {key: {'to': (level, room, in_cave), 'locked', 'bomb_wall', 'shutter', 'raft', 'wrap'}},
 /// 'trigger': str or None, 'dark': bool}`.  `cave` is where the room's cave exit leads: the room's own interior on
 /// the overworld, a separate room id for a dungeon cellar (1:0x22 -> 1:0x7f).  `exits` are the room's game.yaml
 /// exits by key ('N', 'S', 'E', 'W', 'cave'; a maze's 'maze') with each door's kind.  `route`: the rooms as that route
@@ -199,7 +201,9 @@ fn game_rooms<'py>(py: Python<'py>, route: Option<&str>) -> PyResult<Bound<'py, 
             enemies.set_item(name, count)?;
         }
         info.set_item("enemies", enemies)?;
-        info.set_item("name", room.name.as_deref())?;
+        let name = room.name.as_deref();
+        info.set_item("name", name.map(|n| n.trim_end_matches('*')))?;
+        info.set_item("canonical", name.is_some_and(|n| n.ends_with('*')))?;
         info.set_item("treasure", room.treasure.as_deref())?;
         info.set_item("requires_bombs", room.requires_bombs)?;
         let cave = room.exits.get("cave").map(|exit| {
@@ -356,9 +360,8 @@ mod _native {
     use crate::emu::PyLiveGame;
     #[pymodule_export]
     use crate::game::{
-        PyChange, PyGame, PyGameState, PySnapshot, chase_blocks, chase_probe, danger_blocks, exposed_probe,
-        hearts_encoding, observe, power_on_delay, power_on_idle_states, power_on_name, lane_probe, shooter_blocks,
-        shooter_probe, threat_blocks,
+        PyChange, PyGame, PyGameState, PySnapshot, PyWatch, chase_blocks, chase_probe, danger_blocks, exposed_probe,
+        hearts_encoding, observe, power_on_delay, power_on_idle_states, power_on_name, lane_probe, threat_blocks,
     };
     #[pymodule_export]
     use crate::policy::{PyPolicy, act_mode, act_probabilities, keyed_noise};
@@ -376,7 +379,6 @@ mod _native {
         let py = m.py();
         m.add("VERSION", include_str!("../../../VERSION").trim())?;
         m.add("REPLAY_VERSION", ::replay::REPLAY_VERSION)?;
-        m.add("MAX_POWER_ON_DELAY", zelda::power_on::MAX_DELAY)?;
         m.add("POWER_ON_FRAME_RULE", zelda::power_on::FRAME_RULE)?;
         m.add("POWER_ON_FRAME_RULES", zelda::power_on::FRAME_RULES)?;
         m.add("MIN_HARVESTED_ENTRY", env::start_states::MIN_HARVESTED_ENTRY)?;
@@ -436,6 +438,10 @@ mod _native {
             pyo3::types::PyTuple::new(py, &names.entity_shooter)?,
         )?;
         m.add(
+            "ENTITY_WIZZROBE_FEATURES",
+            pyo3::types::PyTuple::new(py, &names.entity_wizzrobe)?,
+        )?;
+        m.add(
             "HISTORY_FEATURES",
             pyo3::types::PyTuple::new(py, &names.history)?,
         )?;
@@ -493,6 +499,11 @@ mod _native {
         m.add(
             "DURATIONS",
             pyo3::types::PyTuple::new(py, zelda::actions::DURATIONS)?,
+        )?;
+        // WAIT's duration head indexes its own lengths (schema 4); MOVE's are DURATIONS.
+        m.add(
+            "WAIT_DURATIONS",
+            pyo3::types::PyTuple::new(py, zelda::actions::WAIT_DURATIONS)?,
         )?;
         // The kinds each head applies to (zelda::actions::{is_timed, is_directional, is_diagonal}).
         for (name, applies) in [

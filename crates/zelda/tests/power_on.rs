@@ -7,7 +7,7 @@ mod common;
 use common::{open_core, repo};
 use zcore::ZCore;
 use zelda::executor::buttons::{LEFT, UP};
-use zelda::power_on::{self, IDLE_STATES, IDLE_STEP, MAX_DELAY};
+use zelda::power_on::{self, IDLE_STATES, IDLE_STEP};
 use zelda::{Nes, ZeldaError};
 
 /// zcore that logs every frame's buttons.
@@ -101,14 +101,21 @@ fn the_delay_alone_moves_the_rng() {
     assert_ne!(zora.1.len(), a.1.len());
 }
 
+/// The longest wait a run takes: seed 32766's, 131,064 frames (`run_delay`).
+fn longest_delay() -> u32 {
+    power_on::run_delay(u64::from(power_on::FRAME_RULES) - 1)
+}
+
 #[test]
 fn the_file_select_screen_waits_out_the_longest_delay() {
     let Some(core) = open_core() else { return };
     let mut nes = Logged(core, Vec::new());
     power_on::to_file_select(&mut nes).unwrap();
+    let longest = longest_delay();
+    assert_eq!(longest, 131_064);
     let mut idled = 0;
-    while idled < MAX_DELAY {
-        let frames = IDLE_STEP.min(MAX_DELAY - idled);
+    while idled < longest {
+        let frames = IDLE_STEP.min(longest - idled);
         power_on::idle(&mut nes, frames);
         idled += frames;
         assert_eq!(nes.peek(0x12), 1, "still on the file-select screen after {idled} idle frames");
@@ -116,8 +123,6 @@ fn the_file_select_screen_waits_out_the_longest_delay() {
     power_on::register_and_start(&mut nes, "LINK").unwrap();
     assert_eq!((nes.peek(0x12), nes.peek(0x10), nes.peek(0xEB)), (5, 0, 0x77));
     assert_eq!(registered(&nes), "LINK    ");
-    assert!(matches!(power_on::boot(&mut Logged(open_core().unwrap(), Vec::new()), "LINK", MAX_DELAY + 1),
-                     Err(ZeldaError::Boot(reason)) if reason.contains("32766")));
 }
 
 #[test]
@@ -163,12 +168,17 @@ fn zelda_is_typed_and_starts_the_second_quest() {
     assert_eq!(nes.peek(0x062D), 1, "the second quest");
 }
 
+/// The idle states cover every run's delay: the longest (131,064) idles less than `IDLE_STEP` frames past the last.
 #[test]
 fn idle_states_are_named_by_their_frames() {
-    assert_eq!([0, 1999, 2000, 30000, 32766].map(power_on::nearest_idle), [0, 0, 2000, 30000, 30000]);
-    assert_eq!(power_on::nearest_idle(MAX_DELAY), IDLE_STATES * IDLE_STEP);
+    assert_eq!([0, 1999, 2000, 30000, 32766, 32768, 130_000, 999_999].map(power_on::nearest_idle),
+               [0, 0, 2000, 30000, 32000, 32000, 130_000, 130_000]);
+    let longest = longest_delay();
+    assert_eq!(power_on::nearest_idle(longest), IDLE_STATES * IDLE_STEP);
+    assert!(longest - power_on::nearest_idle(longest) < IDLE_STEP);
     assert_eq!(power_on::idle_state_name(2000), "power_on/idle_02000");
     assert_eq!(power_on::idle_state_name(30000), "power_on/idle_30000");
+    assert_eq!(power_on::idle_state_name(130_000), "power_on/idle_130000");
 }
 
 /// Walks Link from the first gameplay frame into the sword cave (up, left, up onto the entrance) and waits out
@@ -199,14 +209,15 @@ fn into_the_sword_cave<N: Nes>(nes: &mut N) -> u32 {
 /// (asm:Mode10Stairs_Update_Full), so the delays fall in classes of exactly 4 consecutive ones that reach the
 /// cave on the same frame since power on, with the same random numbers and `FrameCounter`; the next class
 /// reaches it 4 frames later, another RNG phase; each class holds one multiple of 4.  Checked at the start of
-/// the cycle, around the corpus golden's delay (16610) and at its end.
+/// the seeds' cycle, around the corpus golden's delay (16610), across the old cap of 32766 (seeds 8191-8193 wait
+/// 32764, 32768 and 32772) and at the cycle's end (seed 32766 waits 131,064).
 #[test]
 fn the_frame_rule_is_four_frames() {
     let Some(mut nes) = open_core() else { return };
     assert_eq!(power_on::FRAME_RULE, 4);
     let to_file_select = power_on::to_file_select(&mut nes).unwrap();
     let mut at = 0;
-    for delays in [0..24, 16_600..16_624, MAX_DELAY - 23..MAX_DELAY + 1] {
+    for delays in [0..24, 16_600..16_624, 32_752..32_776, 131_041..131_065] {
         power_on::idle(&mut nes, delays.start - at);
         at = delays.start;
         let file_select = nes.snapshot();
@@ -252,10 +263,9 @@ fn the_frame_rule_is_four_frames() {
     }
 }
 
-/// FableFrameRule (Nov 28): the 8192 frame rules of `run_delay` are a cap of [`MAX_DELAY`], not a cycle of the game.
-/// Delay 32768 (past the cap, reached through `power_on::idle` directly) starts with delay 1's RNG, one period on,
-/// but `FrameCounter` is 3 off mod 4, so it reaches the cave on an RNG phase none of the delays 0..8 reaches: another
-/// game. (The game has 32767 frame-rule games from power on: `4k` for k in 0..32767; seeds reach 8192 of them.)
+/// FableFrameRule (Nov 28): delay 32768, seed 8192's wait (the first past the old cap of 32766), starts with delay
+/// 1's RNG, one register period on, but `FrameCounter` is 3 off mod 4, so it reaches the cave on an RNG phase none
+/// of the delays 0..8 reaches: another game than seeds 0, 1 and 2 (the first seeds the cap made it).
 #[test]
 fn delay_32768_is_another_game_than_the_first_frame_rules() {
     let Some(mut nes) = open_core() else { return };
@@ -279,13 +289,58 @@ fn delay_32768_is_another_game_than_the_first_frame_rules() {
     }
 }
 
-/// A power-on run's delay without a fixed one: its index (the run seed) in frame rules, 0, 4, 8, ...; from index
-/// 8192 on the delays start again at 0: `MAX_DELAY` (32766) caps the wait, not the game (the delays past it are
-/// other games, `delay_32768_is_another_game_than_the_first_frame_rules`).
+/// FrameCap (Nov 28): the seeds' cycle (`FRAME_RULES`, 32767: one start per phase of the register at the cave) is not
+/// the game's.  On the file-select screen only the register, `FrameCounter` ($15), `LongTimerCycle` ($26, the
+/// 10-frame divider of the long timers) and the menu's sprite rotation (`RollingSpriteIndex`, $341, which every
+/// gameplay frame sets anew) move, so a wait one register period (4 x 32767 frames) longer starts the game with the
+/// same memory but `FrameCounter` 4 lower and `LongTimerCycle` 2 higher (4 x 32767 is -4 mod 256 and -2 mod 10 on
+/// a counter counting down).  The long timers then tick on other frames: the start room's chase timer reloads from
+/// the register on other frames, and Link reaches the cave with the same register but another chase state
+/// (`IsChasingOtherTarget` $60, the target $61-$62): another game.  The waits 4k repeat the whole memory only every
+/// lcm(32767, 64, 5) = 10,485,440 frame rules.
+#[test]
+fn a_wait_one_register_period_longer_is_another_game() {
+    let Some(mut nes) = open_core() else { return };
+    power_on::to_file_select(&mut nes).unwrap();
+    let file_select = nes.snapshot();
+    let (ram, prg_ram) = (*nes.ram(), *nes.prg_ram());
+    let mut moved = std::collections::BTreeSet::new();
+    for _ in 0..3000 {
+        power_on::idle(&mut nes, 1);
+        moved.extend((0..0x800).filter(|&a| nes.ram()[a] != ram[a]));
+        assert!(nes.prg_ram() == &prg_ram, "the file-select screen writes no PRG-RAM");
+    }
+    let expected: std::collections::BTreeSet<usize> = [0x15, 0x26, 0x341].into_iter().chain(RNG).collect();
+    assert_eq!(moved, expected, "the register, FrameCounter, LongTimerCycle and RollingSpriteIndex move");
+
+    let period = 4 * zelda::rng::PERIOD;
+    // (the machine at the first controllable frame, at the cave)
+    let mut arrive = |delay: u32| {
+        nes.restore(&file_select);
+        power_on::idle(&mut nes, delay);
+        power_on::register_and_start(&mut nes, "LINK").unwrap();
+        let start = (*nes.ram(), *nes.prg_ram());
+        into_the_sword_cave(&mut nes);
+        (start, (*nes.ram(), *nes.prg_ram()))
+    };
+    let differ = |a: &[u8; 0x800], b: &[u8; 0x800]| (0..0x800).filter(|&i| a[i] != b[i]).collect::<Vec<_>>();
+    let (near, far) = (arrive(4), arrive(4 + period));
+    assert_eq!(differ(&near.0.0, &far.0.0), [0x15, 0x26], "the game starts with only the two counters apart");
+    assert_eq!(far.0.0[0x15], near.0.0[0x15].wrapping_sub(4));
+    assert_eq!(far.0.0[0x26], (near.0.0[0x26] + 2) % 10);
+    assert!(near.0.1 == far.0.1 && near.1.1 == far.1.1, "the same PRG-RAM");
+    assert_eq!(differ(&near.1.0, &far.1.0), [0x15, 0x26, 0x60, 0x61, 0x62],
+               "the cave with the same register but another chase state");
+}
+
+/// A power-on run's delay without a fixed one: its index (the run seed) in frame rules, 0, 4, 8, ..., one per
+/// phase of the RNG at the first cave up to seed 32766 (131,064 frames); from index 32767 on the delays start
+/// again at 0 (the owner, Nov 28: no cap below the register's period).
 #[test]
 fn a_runs_delay_is_its_index_in_frame_rules() {
-    assert_eq!(power_on::FRAME_RULES, 8192);
-    assert_eq!([0, 1, 2, 249, 1499, 8191].map(power_on::run_delay), [0, 4, 8, 996, 5996, 32764]);
-    assert_eq!([8192, 8193, 8192 * 3 + 5].map(power_on::run_delay), [0, 4, 20]);
-    assert!((0..20_000).all(|index| power_on::run_delay(index) <= MAX_DELAY));
+    assert_eq!(power_on::FRAME_RULES, 32767);
+    assert_eq!([0, 1, 2, 249, 1499, 8191, 8192, 8193, 32766].map(power_on::run_delay),
+               [0, 4, 8, 996, 5996, 32764, 32768, 32772, 131_064]);
+    assert_eq!([32767, 32768, 32767 * 3 + 5].map(power_on::run_delay), [0, 4, 20]);
+    assert!((0..100_000).all(|index| power_on::run_delay(index) <= longest_delay()));
 }

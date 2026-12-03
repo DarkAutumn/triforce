@@ -1024,8 +1024,19 @@ fn the_masks_are_the_games_wherever_a_clip_is_cut() {
             for d in [Direction::N, Direction::S, Direction::W, Direction::E] {
                 s.restore(&here);
                 let start = link_at(&s);
+                let across = s.state().press_point(d).is_some();
                 s.press(direction_buttons(d), 8);
-                let moved = link_at(&s).0 != start.0 || link_at(&s).1 != start.1 || !in_play(&s, room);
+                // Off the grid a press across Link's line must move him that way (u8 coordinates: a wrap crosses $00):
+                // a refused one still walks him along his line to the grid point where the game refuses it (2.0.2.0).
+                let (x, y) = (link_at(&s).0, link_at(&s).1);
+                let along = match d {
+                    Direction::N => start.1.wrapping_sub(y),
+                    Direction::S => y.wrapping_sub(start.1),
+                    Direction::W => start.0.wrapping_sub(x),
+                    _ => x.wrapping_sub(start.0),
+                } as i8;
+                let shifted = if across { along > 0 } else { x != start.0 || y != start.1 };
+                let moved = shifted || !in_play(&s, room);
                 let legal = mask.is_allowed(&Action::new(ActionKind::Move, d, 8).unwrap());
                 if legal != moved {
                     problems.push(format!("{at}: MOVE {} legal {legal}, the game moved {moved}", d.name()));

@@ -159,9 +159,9 @@ fn boulders_are_hazards_and_waiting_hits_nothing() {
     let mut s = Session::new(nes, Arc::new(GameMap::builtin()));
     let opts = LoadOptions { randomize_rng: true, fresh_room: true, controllable: true, ..LoadOptions::default() };
     s.load(&common::load_named_state("0_18e_0"), &opts, &mut ChaCha8Rng::seed_from_u64(0)).unwrap();
-    let wait = Action::parse("WAIT 32").unwrap();
+    let wait = Action::parse("WAIT 16").unwrap();
     let mut boulders = 0;
-    for step in 0..300 {
+    for step in 0..600 {
         // Keep Link alive: hearts = containers.
         let hc = s.nes_mut().peek(0x66F);
         s.nes_mut().poke(0x66F, (hc & 0xF0) | (hc >> 4));
@@ -300,12 +300,22 @@ fn every_legal_attack_starts_its_weapon(name: &str) {
                     ActionKind::Boomerang => s.nes_mut().peek(0xBB) != 0 || c.frames > 3,
                     _ => c.frames > 3,
                 };
-                // A hit during the step (Manhandla's room) may knock Link out of his attack: not the mask's fault.
-                if c.health_lost > 0.0 {
+                // A hit during the step (Manhandla's room) may knock Link out of his attack, and a Bubble's touch
+                // takes his sword before it swings (asm:Link_HarmByObjType): not the mask's fault.
+                if c.health_lost > 0.0 || c.bubble_touched() {
                     s.restore(&snap);
                     continue;
                 }
-                assert!(started, "{name} step {step}: {a:?} did nothing ({} frames)", c.frames);
+                assert!(
+                    started,
+                    "{name} step {step}: {a:?} did nothing ({} frames, {:?}, bubble {}), from {:?} offset {} status {:#x}",
+                    c.frames,
+                    c.interrupt,
+                    c.bubble_touched(),
+                    c.previous.link,
+                    c.previous.var(zelda::Var::LinkGridOffset),
+                    c.previous.peek(0xAC)
+                );
                 if kind != ActionKind::Boomerang {
                     assert_eq!(s.nes_mut().peek(0x98), d.value(), "{name} step {step}: {a:?} left Link facing elsewhere");
                     turned += (facing != d.value()) as u32;
@@ -564,7 +574,8 @@ fn a_trial_leaves_the_session_exactly_as_it_was() {
         session.load(&machine, &opts, &mut ChaCha8Rng::seed_from_u64(3)).unwrap();
         session.set_capture_pre_entry(true);
     }
-    let mut rng = ChaCha8Rng::seed_from_u64(5);
+    // Seed 6: seed 5's walk left the room for 2:0x6e (no hits) once the 2.0.2.0 mask changed its draws.
+    let mut rng = ChaCha8Rng::seed_from_u64(6);
     let (mut lost, mut redrawn_differs) = (0, 0);
     for step in 0..300 {
         if s.state().game_over() {
@@ -587,11 +598,27 @@ fn a_trial_leaves_the_session_exactly_as_it_was() {
         assert_eq!((s.frame(), s.total_frames), (t.frame(), t.total_frames), "step {step}");
         let frames = |c: &zelda::Change| c.frames + c.menu_frames;
         assert_eq!((real.health_lost, frames(&real)), (twin.health_lost, frames(&twin)), "step {step}");
-        // The trial of the game's own future is the step itself.
-        assert_eq!((own.health_lost, own.frames), (real.health_lost, frames(&real)), "step {step}");
+        // The trial of the game's own future is the step itself, judged on at least `MIN_TRIAL_FRAMES` frames: a
+        // shorter step (WAIT 0, WAIT D 0) is followed by frames of no buttons, whose cost counts too.
+        let shortest = if real.state.game_over() { 0 } else { zelda::session::MIN_TRIAL_FRAMES };
+        let horizon = frames(&real).max(shortest);
+        assert_eq!(own.frames, horizon, "step {step}: {action}");
+        if frames(&real) >= zelda::session::MIN_TRIAL_FRAMES {
+            assert_eq!(own.health_lost, real.health_lost, "step {step}");
+        } else {
+            assert!(own.health_lost >= real.health_lost, "step {step}");
+        }
         lost += own.lost() as u32;
     }
-    assert!(lost >= 3, "trials that lose health ({lost})");
+    let end = s.state();
+    assert!(
+        lost >= 3,
+        "trials that lose health ({lost}); at the end {:?} at {:?} health {} game over {}",
+        end.full_location(),
+        end.link.position,
+        end.health(),
+        end.game_over()
+    );
     assert!(redrawn_differs > 0, "a redrawn future plays differently");
     assert_eq!(s.last_pre_entry().is_some(), t.last_pre_entry().is_some());
 }

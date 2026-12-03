@@ -24,6 +24,9 @@ use std::collections::VecDeque;
 
 use crate::ZCore;
 
+/// This file's source: what a cache of sound made by it is keyed by (`video_render::sound`).
+pub const SOURCE: &str = include_str!("sound.rs");
+
 /// CPU cycles per second of an NTSC console (the 21.477272 MHz master clock divided by 12).
 pub const CPU_HZ: f64 = 39_375_000.0 / 22.0;
 

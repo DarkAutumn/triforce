@@ -29,6 +29,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use zelda::beams::BeamStats;
+use zelda::clump::ClumpStats;
 use zelda::bombs::BombStats;
 use zelda::clips::ClipStats;
 use zelda::decisions::{DecisionNote, DecisionStats};
@@ -197,17 +198,11 @@ impl Route {
         Err(format!("{what} replaces the game start: the route can't also start from a state or another way"))
     }
 
-    /// The route started from console power on instead of its start state (see [`RunStart::PowerOn`]; `delay`
-    /// at most `power_on::MAX_DELAY`).  Only for a route loaded without `start_from`.
+    /// The route started from console power on instead of its start state (see [`RunStart::PowerOn`]; any
+    /// delay).  Only for a route loaded without `start_from`.
     pub fn with_power_on(mut self, name: &str, delay: Option<u32>) -> Result<Route, String> {
         self.from_game_start("power on")?;
         power_on::name_cells(name).map_err(|e| e.to_string())?;
-        if delay.is_some_and(|delay| delay > power_on::MAX_DELAY) {
-            return Err(format!(
-                "the power-on delay is at most {} (the game RNG's period is 32767 frames)",
-                power_on::MAX_DELAY
-            ));
-        }
         self.start = RunStart::PowerOn {
             name: name.to_ascii_uppercase(),
             delay,
@@ -393,6 +388,8 @@ pub struct RoomRecord {
     pub bombs: BombStats,
     /// Sword shots and kills by range (`zelda::beams`, round 38; JSON `beam_<field>`).
     pub beams: BeamStats,
+    /// Darknut hits, kills and fight frames from the clump spot (`zelda::clump`, Clump58; JSON `clump_<field>`).
+    pub clump: ClumpStats,
     pub cheated: ItemCounts,
     /// Dodongo stuns and swallowed bombs during the visit ([`BossTransitions`]).
     pub boss_stuns: u32,
@@ -476,6 +473,7 @@ impl RoomRecord {
             bombs_used: 0,
             bombs: BombStats::default(),
             beams: BeamStats::default(),
+            clump: ClumpStats::default(),
             cheated: ItemCounts::default(),
             boss_stuns: 0,
             boss_eats: 0,
@@ -543,6 +541,9 @@ impl RoomRecord {
         }
         for (name, value) in self.beams.fields() {
             o.insert(format!("beam_{name}"), json!(value));
+        }
+        for (name, value) in self.clump.fields() {
+            o.insert(format!("clump_{name}"), json!(value));
         }
         for (name, value) in self.clips.fields() {
             o.insert(format!("clip_{name}"), json!(value));
@@ -855,8 +856,9 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         (natural(CheatItem::Keys), natural(CheatItem::Bombs), self.cheats.route_granted(CheatItem::Bombs))
     }
 
-    /// `objective` targets the bomb wall the route leaves through (`objective::wall_is_next`, for the ledger's
-    /// `wall_grant: objective`), judged with the acting family's reward (the default one before the run's first).
+    /// `objective` targets the bomb wall the route leaves through (`objective::wall_is_next`: where the wall's bomb is
+    /// offered on demand, `zelda::cheats`), judged with the acting family's reward (the default one before the run's
+    /// first).
     fn wall_is_next(&self, objective: &Objective, state: &GameView) -> bool {
         match &self.current {
             Some(acting) => objective::wall_is_next(objective, state, &acting.config.reward),
@@ -1104,10 +1106,6 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             gc.set_clips_allowed(false);
             objective = gc.objectives(None, &state);
         }
-        // Under `wall_grant: objective` the wall's cheated bomb comes once the objective is made (`zelda::cheats`);
-        // `advance` reads the session's state.
-        let wall_next = self.wall_is_next(&objective, &state);
-        self.cheats.follow_objective(&mut self.session, &gc, wall_next);
         self.objective = Some(objective);
         self.objectives = Some(gc);
         Ok(self.advance())
@@ -1171,7 +1169,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         let (cheats, state) = self.cheats.after_action(
             &mut self.session,
             self.objectives.as_ref().expect("run started"),
-            change.previous.full_location(),
+            &change,
         );
         self.left_with = cheats.left_with;
         let taken = self.hearts.taken;
@@ -1206,11 +1204,6 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         // A route step's grant on reaching it (routes.yaml `grant:`): the state carries on with it.
         let gc = self.objectives.as_ref().expect("run started");
         let state = self.cheats.follow_route(&mut self.session, gc).unwrap_or(state);
-        // Under `wall_grant: objective`: the wall's cheated bomb given or taken back by the new objective (judged with
-        // the acting family's reward: its `drops_first` can put a drop before the wall).
-        let wall_next = self.wall_is_next(&objective, &state);
-        let gc = self.objectives.as_ref().expect("run started");
-        let state = self.cheats.follow_objective(&mut self.session, gc, wall_next).unwrap_or(state);
         self.supply.update(&change, &state, &objective);
         self.goals.update(&change, &state, &objective);
         self.linger.update(
@@ -1251,6 +1244,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         record.bombs_used += cheats.used.bombs;
         record.bombs.update(&change);
         record.beams.update(&change);
+        record.clump.update(&change);
         record.clips.update(&change);
         record.hits += u32::from(change.health_lost > 0.0);
         record.hits_dealt += change.observed.hits() as u32;
@@ -1387,33 +1381,37 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         record.aimless = aimless;
     }
 
-    /// The session's disabled kinds for the acting specialist's `items` in Link's state, with the route's bomb
-    /// reserve at the step he plays (or played last), and that reserve for the observation; the bomb targets BOMB is
-    /// kept to (`ItemsConfig::bomb_targets`: a `required` family, any family while a granted bomb is outstanding);
+    /// The session's disabled kinds for the acting specialist's `items` as the route plays them in Link's room
+    /// (`ItemsConfig::for_room`: the bomb reserve, or a room's budget, at the step he plays or played last, what is
+    /// offered on demand, `zelda::cheats`), and that reserve for the observation; the bomb targets BOMB is kept to
+    /// (`ItemsConfig::bomb_targets`: a `required` family, any family while a cheated bomb is offered or outstanding);
     /// its `clips:` switch with the run-time one, and the wraps the objective vetoes; every step (the 10th kill, the
     /// bomb count and the cheat ledger's grant change within a room).
     fn update_disabled_kinds(&mut self) {
-        let reserve = self.objectives.as_ref().map_or(0, GameCompletion::bomb_reserve);
+        let state = self.session.state().clone();
+        let map = self.session.game_map().clone();
         let rupees = self.objectives.as_ref().map_or(0, GameCompletion::rupee_reserve);
+        let wall_next = self.objective.as_ref().is_some_and(|o| self.wall_is_next(o, &state));
         let config = &self.current.as_ref().expect("acting specialist").config;
-        // Round 28: a route step may name its own bomb mode (8:0x6e, crossed by the mask of `required`); round 37: the
-        // route's bomb rules may take BOMB as a weapon off (the mode capped at `required`).
-        let step_bombs = self.objectives.as_ref().and_then(|gc| gc.step_bombs(self.session.state()));
-        let weapon = self.objectives.as_ref().is_none_or(|gc| !gc.weapon_bombs_off(self.session.state()));
-        let items = config.items.on_step(step_bombs, weapon);
-        let mut rules = items.mask_rules(self.session.game_map(), self.session.state(), reserve, rupees);
+        let (items, reserve) = config.items.for_room(&map, self.objectives.as_ref(), &self.cheats, &state, wall_next);
+        let mut rules = items.mask_rules(&map, &state, reserve, rupees);
         let mut kinds: Vec<ActionKind> = rules.iter().map(|&(kind, _)| kind).collect();
-        // Round 29: a route step may put the sword away (`sword: false`, 9:0x06's old man).
-        if self.objectives.as_ref().is_some_and(|gc| !gc.step_sword(self.session.state())) {
+        // Round 29: a route step may put the sword away (`sword: false`, 9:0x06's old man); 2.0.2.0 the arrows
+        // (`arrows: false`, 8:0x4c).
+        if self.objectives.as_ref().is_some_and(|gc| !gc.step_sword(&state)) {
             kinds.extend([ActionKind::Sword, ActionKind::Beams]);
             rules.extend([(ActionKind::Sword, "sword-off"), (ActionKind::Beams, "sword-off")]);
         }
+        if self.objectives.as_ref().is_some_and(|gc| !gc.step_arrows(&state)) {
+            kinds.push(ActionKind::Arrow);
+            rules.push((ActionKind::Arrow, "arrows-off"));
+        }
         self.session.set_disabled_kinds(&kinds);
+        self.session.set_on_demand(items.on_demand);
         let granted = self.cheats.granted(CheatItem::Bombs);
-        let map = self.session.game_map();
-        let targets = items.bomb_targets(map, self.session.state(), self.objective.as_ref(), reserve, granted);
+        let targets = items.bomb_targets(&map, &state, self.objective.as_ref(), reserve, granted);
         // Round 40 (Darknut40's switched-off proposal, `items.bomb_catch`): a weapon bomb only where it catches enough.
-        let catch = items.bomb_catch_in(map, self.session.state(), targets.is_some());
+        let catch = items.bomb_catch_in(&map, &state, targets.is_some());
         self.session.set_bomb_targets(targets.as_deref());
         self.session.set_bomb_catch(catch);
         // The facings the route plays the recorder with (round 26: the whirlwind's count, the pond, a Digdogger fought).
@@ -1433,7 +1431,15 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             zelda::objectives::doorways_kept_out(self.session.game_map(), self.session.state(), objective)
         });
         self.session.set_vetoed_doorways(doorways);
-        crate::config::route_mask_rules(&mut rules, targets.is_some(), arrows.is_some(), candle.is_some(), doorways);
+        crate::config::route_mask_rules(
+            &mut rules,
+            targets.is_some(),
+            items.bomb_cap_spent(&state, reserve, granted),
+            arrows.is_some(),
+            candle.is_some(),
+            doorways,
+            items.on_demand,
+        );
         if catch > 0 {
             rules.push((ActionKind::Bomb, "bomb-catch"));
         }
@@ -1683,8 +1689,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
                 self.builder = ObservationBuilder::new(config.obs.objective, config.obs.target)
                     .with_hidden_positions(config.obs.hidden_positions)
                     .with_threat(config.obs.threat)
-                    .with_chase(config.obs.chase)
-                    .with_shooter(config.obs.shooter);
+                    .with_chase(config.obs.chase);
                 self.track = match self.rewards {
                     true => Some(RewardTrack::new(config.clone(), &state, &objective).map_err(|e| e.0)?),
                     false => None,

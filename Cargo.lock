@@ -18,6 +18,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "allocator-api2"
+version = "0.2.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
+
+[[package]]
 name = "alsa"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -325,6 +331,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
+name = "core_maths"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77745e017f5edba1a9c1d854f6f3a52dac8a12dd5af5d2f54aecf61e43d80d30"
+dependencies = [
+ "libm",
+]
+
+[[package]]
 name = "coreaudio-rs"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -417,7 +432,7 @@ checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
 
 [[package]]
 name = "env"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "indexmap",
  "parking_lot",
@@ -484,9 +499,25 @@ dependencies = [
 
 [[package]]
 name = "foldhash"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
+
+[[package]]
+name = "foldhash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
+
+[[package]]
+name = "fontdue"
+version = "0.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e796cb6894e6418daacea84b28dd4f98d3b32c74d5bb452ba1ecfbf5ad8e84ca"
+dependencies = [
+ "hashbrown 0.15.5",
+ "ttf-parser",
+]
 
 [[package]]
 name = "futures-core"
@@ -541,6 +572,17 @@ dependencies = [
 
 [[package]]
 name = "hashbrown"
+version = "0.15.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1"
+dependencies = [
+ "allocator-api2",
+ "equivalent",
+ "foldhash 0.1.5",
+]
+
+[[package]]
+name = "hashbrown"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
@@ -585,7 +627,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
- "hashbrown",
+ "hashbrown 0.17.1",
  "serde",
  "serde_core",
 ]
@@ -693,6 +735,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "libm"
+version = "0.2.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -766,7 +814,7 @@ dependencies = [
 
 [[package]]
 name = "movie"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "anyhow",
  "blake3",
@@ -973,7 +1021,7 @@ dependencies = [
 
 [[package]]
 name = "paths"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "tempfile",
 ]
@@ -1005,7 +1053,7 @@ dependencies = [
 
 [[package]]
 name = "policy"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -1013,7 +1061,7 @@ dependencies = [
 
 [[package]]
 name = "pool"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "env",
  "parking_lot",
@@ -1233,7 +1281,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "replay"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "blake3",
  "serde_json",
@@ -1338,7 +1386,7 @@ version = "1.0.154"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
 dependencies = [
- "foldhash",
+ "foldhash 0.2.0",
  "indexmap",
  "itoa",
  "memchr",
@@ -1469,14 +1517,14 @@ dependencies = [
 
 [[package]]
 name = "test-rom"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "paths",
 ]
 
 [[package]]
 name = "theater"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "cpal",
  "parking_lot",
@@ -1588,7 +1636,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "triforce-py"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "env",
  "indexmap",
@@ -1611,7 +1659,7 @@ dependencies = [
 
 [[package]]
 name = "triforce-tools"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -1627,6 +1675,15 @@ dependencies = [
  "toml",
  "zcore",
  "zelda",
+]
+
+[[package]]
+name = "ttf-parser"
+version = "0.25.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
+dependencies = [
+ "core_maths",
 ]
 
 [[package]]
@@ -1646,6 +1703,34 @@ name = "utf8parse"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
+
+[[package]]
+name = "video-py"
+version = "2.0.2"
+dependencies = [
+ "anyhow",
+ "paths",
+ "pyo3",
+ "video-render",
+ "zcore",
+ "zelda",
+]
+
+[[package]]
+name = "video-render"
+version = "2.0.2"
+dependencies = [
+ "anyhow",
+ "fontdue",
+ "png",
+ "replay",
+ "serde_json",
+ "sha1_smol",
+ "tempfile",
+ "test-rom",
+ "zcore",
+ "zelda",
+]
 
 [[package]]
 name = "walkdir"
@@ -1916,7 +2001,7 @@ dependencies = [
 
 [[package]]
 name = "zcore"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
@@ -1933,7 +2018,7 @@ dependencies = [
 
 [[package]]
 name = "zelda"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "indexmap",
  "movie",

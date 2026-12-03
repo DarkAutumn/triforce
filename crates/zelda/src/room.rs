@@ -529,9 +529,11 @@ impl Room {
             .any(|(tc, tr)| in_bounds(tc, tr) && values.contains(&self.tile(tc, tr)))
     }
 
-    /// Whether moving in `direction` from (px, py) runs into an overworld cave entrance.
+    /// Whether moving in `direction` from (px, py) runs into an overworld cave entrance: going up into its mouth. From
+    /// the side the mouth's tile (`$F3`, at or above `$89`) is a wall like any other (asm:Walker_TestTileAhead; Act58,
+    /// Nov 29: in 0:0x1f MOVE W was offered at (112, $75), beside the mouth, and moved nothing).
     pub fn is_cave_entry_direction(&self, px: i32, py: i32, direction: Direction) -> bool {
-        self.overworld && self.hotspot_hits(px, py, direction, &OW_CAVE_ENTRY_TILES)
+        self.overworld && direction == Direction::N && self.hotspot_hits(px, py, direction, &OW_CAVE_ENTRY_TILES)
     }
 
     /// Tile-space movement check used by the wavefront (Link's top-left tile at (tc, tr)).

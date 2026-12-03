@@ -76,7 +76,7 @@ def test_a_network_reading_a_block_whose_switch_is_off_is_named(recorder):
 
 
 def test_the_generation_network_has_its_pinned_size():
-    assert create_network('hitnet', GENERATION).parameter_count() == 1_608_836
+    assert create_network('hitnet', GENERATION).parameter_count() == 1_611_652      # schema 11: link 96, chase 8 wide
 
 
 def _recording(out: Path, key: str, shards: int, envs: int, obs_on: bool, seed: int, tried: int = 3):
@@ -114,9 +114,12 @@ def _recording(out: Path, key: str, shards: int, envs: int, obs_on: bool, seed: 
 
 
 def _args(cache: Path, **over) -> argparse.Namespace:
+    # The recordings' teachers are no trained runs (no metrics): unjudged, which stage 2 refuses without the override
+    # (lab.health.check_cache), so every key of the cache is allowed unless a test says otherwise.
+    keys = json.loads((cache / 'cache.json').read_text())['keys'] if (cache / 'cache.json').is_file() else []
     values = dict(cache=str(cache), name='stage', run_id='s1', arch='hitnet', arch_config=json.dumps(SMALL),
                   init=None, epochs=None, batch=256, lr=None, value_coeff=0.02, aux=['hit=hit:1.0'], fraction=1.0,
-                  sources=None, val_data=None, val_shards=4, seed=0, device='cpu')
+                  sources=None, val_data=None, val_shards=4, seed=0, device='cpu', allow_unhealthy_teacher=keys)
     values.update(over)
     return argparse.Namespace(**values)
 

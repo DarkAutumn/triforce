@@ -65,6 +65,8 @@ pub const CHASE: usize = 13;
 pub const ENTITY_CHASE: usize = 14;
 /// Schema 10's per-entity key, after them.
 pub const ENTITY_SHOOTER: usize = 15;
+/// Schema 11's per-entity key, after it.
+pub const ENTITY_WIZZROBE: usize = 16;
 
 /// The observation layout of `env::OBS_SPEC` (schema v2).
 pub fn obs_layout() -> ObsLayout {
@@ -103,6 +105,7 @@ pub fn write_observation(obs: &Observation, row: &mut ObsRow<'_>) {
     row.f32(CHASE).copy_from_slice(&obs.chase);
     row.f32(ENTITY_CHASE).copy_from_slice(obs.entity_chase.as_flattened());
     row.f32(ENTITY_SHOOTER).copy_from_slice(obs.entity_shooter.as_flattened());
+    row.f32(ENTITY_WIZZROBE).copy_from_slice(obs.entity_wizzrobe.as_flattened());
 }
 
 /// Names of the interrupt codes: index 0 is no interrupt, `1 + i` is `Interrupt::ALL[i]`.
@@ -164,6 +167,8 @@ pub struct EvalRecord {
     pub bombs_used: u32,
     pub bomb_stats: BombStats,
     pub cheated: ItemCounts,
+    /// Units granted and taken back unused (`zelda::cheats::CheatLedger::returned`).
+    pub returned: ItemCounts,
     /// Dodongo stuns and swallowed bombs (`env::critic::BossTransitions`).
     pub boss_stuns: u32,
     pub boss_eats: u32,
@@ -191,6 +196,7 @@ impl EvalRecord {
             "max_health": self.max_health, "hearts": hearts_json(&self.hearts), "linger": linger_json(&self.linger),
             "blocks": self.blocks, "bombs": bombs_json(self.bombs_used, &self.bomb_stats),
             "cheated": cheated_json(&self.cheated),
+            "returned": cheated_json(&self.returned),
             "boss": {"stuns": self.boss_stuns, "eats": self.boss_eats},
             "clips": clips_json(&self.clip_stats), "target": self.target, "entry": self.entry,
             "clips_allowed": self.clips_allowed, "clips_fixed": self.clips_fixed,
@@ -263,8 +269,8 @@ mod tests {
     use crate::layout::ObsData;
     use env::observation::{
         CHASE_SIZE, ENTITY_CHASE_SIZE, ENTITY_CONTACT_SIZE, ENTITY_FEATURE_SIZE, ENTITY_REL_SIZE, ENTITY_SHOOTER_SIZE,
-        ENTITY_THREAT_SIZE, GRID_ROWS, HISTORY_SIZE, LINK_SIZE, NUM_ENTITY_SLOTS, OBJECTIVE_SIZE, ROOM_STATE_SIZE,
-        TARGET_SIZE,
+        ENTITY_THREAT_SIZE, ENTITY_WIZZROBE_SIZE, GRID_ROWS, HISTORY_SIZE, LINK_SIZE, NUM_ENTITY_SLOTS, OBJECTIVE_SIZE,
+        ROOM_STATE_SIZE, TARGET_SIZE,
     };
     use zelda::MASK_SIZE;
 
@@ -287,6 +293,7 @@ mod tests {
             (CHASE, "chase"),
             (ENTITY_CHASE, "entity_chase"),
             (ENTITY_SHOOTER, "entity_shooter"),
+            (ENTITY_WIZZROBE, "entity_wizzrobe"),
         ];
         assert_eq!(names.len(), OBS_SPEC.len());
         let layout = obs_layout();
@@ -327,6 +334,7 @@ mod tests {
             chase: [0.0; CHASE_SIZE],
             entity_chase: [[0.0; ENTITY_CHASE_SIZE]; NUM_ENTITY_SLOTS],
             entity_shooter: [[0.0; ENTITY_SHOOTER_SIZE]; NUM_ENTITY_SLOTS],
+            entity_wizzrobe: [[0.0; ENTITY_WIZZROBE_SIZE]; NUM_ENTITY_SLOTS],
         };
         obs.room_state.iter_mut().for_each(|v| *v = next());
         obs.link.iter_mut().for_each(|v| *v = next());
@@ -343,6 +351,7 @@ mod tests {
         obs.chase.iter_mut().for_each(|v| *v = next());
         obs.entity_chase.iter_mut().flatten().for_each(|v| *v = next());
         obs.entity_shooter.iter_mut().flatten().for_each(|v| *v = next());
+        obs.entity_wizzrobe.iter_mut().flatten().for_each(|v| *v = next());
         for (i, t) in obs.entity_types.iter_mut().enumerate() {
             *t = 100 + i as i64;
         }
@@ -376,5 +385,6 @@ mod tests {
         assert_eq!(data.f32(CHASE), obs.chase);
         assert_eq!(data.f32(ENTITY_CHASE), obs.entity_chase.as_flattened());
         assert_eq!(data.f32(ENTITY_SHOOTER), obs.entity_shooter.as_flattened());
+        assert_eq!(data.f32(ENTITY_WIZZROBE), obs.entity_wizzrobe.as_flattened());
     }
 }

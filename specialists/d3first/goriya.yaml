@@ -68,14 +68,13 @@ ram_randomization:
   - 0
   - 8
   bombs_share: 0.5
+  # Teach61 (Dec 2): 7x1b no longer staged. The route meets it once, all six Blue Goriyas (Stage60's chains: 1.58
+  # hearts lost a visit against gen1's 0.80), and half its starts here had 1-5 of them banked as kills.
   room_kills:
     (7, 0x49):
     - 1
     - 5
     (7, 0x1a):
-    - 1
-    - 5
-    (7, 0x1b):
     - 1
     - 5
   room_kills_share: 0.5

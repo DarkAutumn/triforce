@@ -21,11 +21,14 @@ reward:
 obs:
   objective: true
   target: true
+# Teach61 (Dec 2; the owner: the hp floor "was what we tried at the time"): down to 0.15 like the other bosses, a
+# quarter of the resets at full health (was 0.5 and a half). Stage60's chains bring Link to 4:0x13 at 1 heart or
+# less in 106 of 275 arrivals (D4 from its entrance), where s1-c3 (trained from 2 hearts up) passed 25 of 106.
 ram_randomization:
   hp:
-  - 0.5
+  - 0.15
   - max
-  full_hp: 0.5
+  full_hp: 0.25
   bombs:
   - 0
   - 8

@@ -304,7 +304,7 @@ def owner_room(key: str) -> str:
     global _NAMES  # pylint: disable=global-statement
     if _NAMES is None:
         from ._native import game_rooms  # pylint: disable=import-outside-toplevel
-        _NAMES = {room: info['name'].rstrip('*') for room, info in game_rooms().items() if info.get('name')}
+        _NAMES = {room: info['name'] for room, info in game_rooms().items() if info.get('name')}
     level, room, cave = room_stats.parse_room_key(key)
     text = f"{'o' if level == 0 else level}x{room:02x}" + (' cave' if cave else '')
     name = _NAMES.get((level, room, cave))
@@ -621,7 +621,8 @@ def _triforce() -> str:
 
 def piece_command(plan: CheckpointsPlan, piece: Piece, agent: str, task: str, timeout: str = '10m') -> list[str]:
     """The queue's command for one piece: an express job (``--timeout``, detached) of ``eval-batch`` with the teacher
-    at that checkpoint on that scope alone (``--with`` the others), no report (``judge checkpoints`` collects)."""
+    at that checkpoint on that scope alone (``--with`` the others), no report (``judge checkpoints`` collects).  It
+    measures every checkpoint, a flagged one too (``--allow-unhealthy-teacher``: the report shows each one's health)."""
     name = f"{plan.group}-it{piece.iteration:06d}-{piece.judged.scope.name}"
     return [*_job(agent, task, name, f"{plan.parent.identity} it {piece.iteration} on {piece.judged.scope.name}"
                                      f"{_others(plan)}, {plan.runs} runs", timeout),
@@ -629,7 +630,8 @@ def piece_command(plan: CheckpointsPlan, piece: Piece, agent: str, task: str, ti
             '--teacher', f"{plan.group}={plan.parent.identity}@it{piece.iteration}",
             *[arg for item in plan.with_ for arg in ('--with', item)],
             *(['--base', plan.base] if plan.base else []), '--scopes', piece.judged.scope.name,
-            '--runs', str(plan.runs), '--no-report', '--chains-dir', str(plan.chains_dir)]
+            '--runs', str(plan.runs), '--no-report', '--chains-dir', str(plan.chains_dir),
+            '--allow-unhealthy-teacher', plan.group]
 
 
 def control_command(plan: CheckpointsPlan, judged: Judged, agent: str, task: str, timeout: str = '10m') -> list[str]:
@@ -689,8 +691,31 @@ def checkpoints_table(plan: CheckpointsPlan, base: str = BASELINE, base_dir: Opt
     return {'teacher': f"{plan.group}={plan.parent.identity}", 'with': plan.with_, 'route': plan.route,
             'runs': plan.runs, 'tag': plan.tag, 'base': base, 'control': plan.control,
             'control_team': plan.control_team, 'rows': rows, 'control_rooms': control_rooms,
+            'health': checkpoints_health(plan),
             'missing': [f"{p.tag}-{p.judged.scope.file}" for p in plan.pieces if not p.done]
             + [f"{plan.control}-{j.scope.file}" for j in plan.control_missing]}
+
+
+def checkpoints_health(plan: CheckpointsPlan) -> Optional[dict]:
+    """Each judged checkpoint's health by its training's metrics, for the group's families (``lab.health``: the run's
+    ``health.json``, else its ``metrics.jsonl`` judged now): ``checkpoints`` (iteration -> state and first flag) and
+    ``last_healthy``; None for a run without metrics."""
+    from . import store  # pylint: disable=import-outside-toplevel
+    from .lab import health  # pylint: disable=import-outside-toplevel
+    its = sorted({piece.iteration for piece in plan.pieces})
+    judged = health.read_health(plan.parent.path)
+    if judged is None or judged.get('settings') != health.settings() \
+            or any(it not in judged['checkpoints'] for it in its):
+        try:
+            judged = health.judge_run(plan.parent.path, extra=its)
+        except (OSError, ValueError, KeyError):
+            return None
+    families = [name for family in store.groups()[plan.group][1] for name in (family, f'{family}@{plan.route}')]
+    found = health.states(judged, set(families) & set(judged.get('families') or ()))
+    healthy = [it for it, (state, _) in found.items() if state == 'healthy']
+    return {'checkpoints': {it: {'state': found[it][0], 'flag': health.flag_text(found[it][1][0])
+                                 if found[it][1] else None} for it in its},
+            'last_healthy': max(healthy) if healthy else None}
 
 
 def checkpoints_report(result: dict) -> str:
@@ -731,6 +756,14 @@ def checkpoints_report(result: dict) -> str:
         lines += ['', f"Not yet played ({len(result['missing'])}): {', '.join(result['missing'])}."]
     elif not goals:
         lines += ['', "The records carry no tracked goals (`goal_*`, round 40): none are shown."]
+    judged = result.get('health')
+    if judged:
+        lines += ['', "Health by the training's metrics (`triforce.lab.health`; a flagged checkpoint is refused as a "
+                      "teacher without `--allow-unhealthy-teacher`): "
+                  + '; '.join(f"it{it} {entry['state']}" + (f" ({entry['flag']})" if entry['flag'] else '')
+                              for it, entry in judged['checkpoints'].items())
+                  + ". Last healthy checkpoint of the run: "
+                  + ('none' if judged['last_healthy'] is None else f"it{judged['last_healthy']}") + '.']
     return '\n'.join(lines)
 
 

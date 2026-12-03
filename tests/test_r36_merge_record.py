@@ -37,9 +37,10 @@ def test_a_route_part_with_both_routes_harvest_records_only_its_own(tmp_path):
     if not any(_native.state_namespace(n) is None for n in names) or not any(n.startswith('d3first_') for n in names):
         pytest.skip(f"needs boss-gleeok's harvested states of both routes ({folder})")
     try:
-        registry.policy_checkpoint(key)
+        registry.load_checkpoint(registry.policy_checkpoint(key))
     except Exception:  # pylint: disable=broad-exception-caught
-        pytest.skip(f"needs {key}'s teacher (the store's current team, which `triforce job test` gives the suites)")
+        pytest.skip(f"needs {key}'s teacher (the store's current team, which `triforce job test` gives the suites), "
+                    "on this code's schemas (2.0.1.x's networks are action schema 3)")
     from triforce.lab.collect import Teachers, route_only, task_yaml  # pylint: disable=import-outside-toplevel
     from triforce.specialist import load_specialist  # pylint: disable=import-outside-toplevel
     config = route_only(load_specialist(task_yaml(key)), ROUTE, REPO_STATES_DIR, tmp_path / 'tracks')

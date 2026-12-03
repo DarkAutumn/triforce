@@ -103,6 +103,7 @@ fn step(prev: &Ram, curr: &Ram, action: &str) -> Change {
         projectile_blocks: Vec::new(),
         clip: None,
         clip_finished_by_move: false,
+        on_demand: None,
         previous,
         state,
         action_mask: ActionMask::default(),
@@ -598,6 +599,92 @@ fn a_bomb_catch_minimum_pays_two_or_more() {
     let tenth = target.with(Var::HelpDropCount, 9);
     let r = critique(&mut two(), &hits(step(&tenth, &tenth.with(Var::BombOrFlameAnimation2, 19), "BOMB N"), &[(3, 1)]));
     assert_eq!(value(&r, "reward-bomb-hit"), REWARD_MEDIUM);
+}
+
+/// Clump58 (`reward.clump_spot`, round40.md §7e): in a Darknut fight (FIGHT, a Darknut in the room) the pull pays the
+/// fall of the squares Link stands outside the spot (a potential's difference: out and back nets nothing) and the kill
+/// term pays each Darknut hit landed from a step begun in the spot its share of the Darknut's health (blue 8, red 4
+/// wooden-sword hits); nothing outside a Darknut fight, on a hit taken, on the fight's last step or on entering a
+/// room; nothing at all while off.
+#[test]
+fn the_clump_spot_pays_the_way_to_it_and_the_darknuts_killed_from_it() {
+    use env::config::ClumpSpotConfig;
+    use env::rewards::add_clump_spot;
+    let cfg = ClumpSpotConfig { pull: 0.05, kill: 0.5 };
+    let mut fight = Ram::new();
+    fight.enemy(1, enemy::BLUE_DARKNUT, 40, 157).enemy(2, enemy::STALFOS, 200, 157);
+    fight.enemy(3, enemy::RED_DARKNUT, 40, 93);
+    // The spot is X 120-128, Y 117-141: from X 64 to X 80 on its rows is one square nearer (56 to 40 pixels).
+    let run = |cfg: &ClumpSpotConfig, change: &Change, fights: (bool, bool)| {
+        let mut rewards = StepRewards::default();
+        add_clump_spot(cfg, change, &change.state, fights, 1.0, &mut rewards);
+        rewards
+    };
+    let toward = step(&fight.link(64, 125), &fight.link(80, 125), "MOVE E");
+    let r = run(&cfg, &toward, (true, true));
+    assert!(approx(value(&r, "reward-clump-spot"), 0.05), "{:?}", names(&r));
+    let back = step(&fight.link(80, 125), &fight.link(64, 125), "MOVE W");
+    assert!(approx(value(&run(&cfg, &back, (true, true)), "penalty-clump-spot"), -0.05));
+    // Diagonally off its corner: the distance to its nearest point (8 right, 6 below: 10 pixels).
+    let corner = step(&fight.link(136, 147), &fight.link(128, 141), "MOVE N");
+    assert!(approx(value(&run(&cfg, &corner, (true, true)), "reward-clump-spot"), 0.05 * 10.0 / 16.0));
+    // Inside the spot there is no gradient; scaled by `shaping_scale`.
+    let inside = step(&fight.link(120, 117), &fight.link(128, 141), "MOVE E");
+    assert!(run(&cfg, &inside, (true, true)).is_empty());
+    let mut half = StepRewards::default();
+    add_clump_spot(&cfg, &toward, &toward.state, (true, true), 0.5, &mut half);
+    assert!(approx(value(&half, "reward-clump-spot"), value(&r, "reward-clump-spot") / 2.0));
+    // Not a Darknut fight: the objective is not FIGHT, or no Darknut (a Stalfos alone).
+    assert!(run(&cfg, &toward, (false, false)).is_empty());
+    let mut stalfos = Ram::new();
+    stalfos.enemy(2, enemy::STALFOS, 200, 157);
+    assert!(run(&cfg, &step(&stalfos.link(64, 125), &stalfos.link(80, 125), "MOVE E"), (true, true)).is_empty());
+    // The fight's last step (FIGHT no more after it) and a hit taken pay no pull.
+    assert!(run(&cfg, &toward, (true, false)).is_empty());
+    let hurt = step(&fight.link(64, 125), &fight.link(80, 125).with(Var::HeartsAndContainers, 0x21), "MOVE E");
+    assert!(hurt.health_lost > 0.0 && run(&cfg, &hurt, (true, true)).is_empty());
+    // Entering a room.
+    let entered = step(&fight.link(64, 125), &fight.room(EAST).link(80, 125), "MOVE E");
+    assert!(run(&cfg, &entered, (true, true)).is_empty());
+    // Hits from the spot pay their share of the Darknut: a wooden-sword hit on a blue one 1/8, a magic sword's 4/8, on
+    // a red one 1/4; a bomb on both, its two shares. From outside, on the Stalfos, or parried (no damage): nothing.
+    let swing = |x: u8, hit: &[(u8, i32)]| hits(step(&fight.link(x, 125), &fight.link(x, 125), "SWORD N"), hit);
+    let paid = |hit: &[(u8, i32)]| value(&run(&cfg, &swing(128, hit), (true, true)), "reward-clump-kill");
+    assert!(approx(paid(&[(1, 1)]), 0.5 / 8.0));
+    assert!(approx(paid(&[(1, 4)]), 0.5 * 4.0 / 8.0));
+    assert!(approx(paid(&[(3, 1)]), 0.5 / 4.0));
+    assert!(approx(paid(&[(1, 4), (3, 4), (2, 1)]), 0.5 * 1.5));
+    assert!(run(&cfg, &swing(64, &[(1, 1)]), (true, true)).is_empty());
+    assert!(run(&cfg, &swing(128, &[(2, 1)]), (true, true)).is_empty());
+    assert!(run(&cfg, &swing(128, &[(1, 0)]), (true, true)).is_empty());
+    // The last Darknut's death: its hit pays (the step began in the fight), the pull does not.
+    let last = hits(step(&fight.link(128, 125), &stalfos.link(128, 125), "SWORD N"), &[(1, 1)]);
+    assert_eq!(names(&run(&cfg, &last, (true, false))), ["reward-clump-kill"]);
+    // Off: nothing.
+    assert!(run(&ClumpSpotConfig::default(), &toward, (true, true)).is_empty());
+    assert!(run(&ClumpSpotConfig::default(), &swing(128, &[(1, 1)]), (true, true)).is_empty());
+}
+
+/// Clump58's room record (`zelda::clump::ClumpStats`, the chain's `clump_<field>`): Darknut hits and deaths, those
+/// from steps begun in the spot, and the frames of the steps begun while a Darknut lived and in the spot.
+#[test]
+fn clump_stats_count_the_fight_from_the_spot() {
+    use zelda::clump::ClumpStats;
+    let mut fight = Ram::new();
+    fight.enemy(1, enemy::BLUE_DARKNUT, 40, 157).enemy(2, enemy::STALFOS, 200, 157);
+    let mut killed = hits(step(&fight.link(128, 125), &fight.link(128, 125), "SWORD N"), &[(1, 1), (2, 1)]);
+    killed.observed.enemies_killed = vec![1, 2];
+    let mut stats = ClumpStats::default();
+    stats.update(&killed);
+    stats.update(&hits(step(&fight.link(64, 125), &fight.link(64, 125), "SWORD N"), &[(1, 1)]));
+    stats.update(&step(&fight.link(64, 125), &fight.room(EAST).link(64, 125), "MOVE E"));
+    let mut none = Ram::new();
+    none.enemy(2, enemy::STALFOS, 200, 157);
+    stats.update(&step(&none.link(128, 125), &none.link(128, 125), "WAIT 8"));
+    assert_eq!(
+        stats,
+        ClumpStats { hits: 2, spot_hits: 1, kills: 1, spot_kills: 1, fight_frames: 16, spot_frames: 8 }
+    );
 }
 
 // --- health ---

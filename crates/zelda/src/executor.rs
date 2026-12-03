@@ -14,6 +14,7 @@ use crate::room_entry::is_pre_entry;
 use crate::tables::{RAM_SIZE, SRAM_OFFSET, TILE_LAYOUT};
 use crate::submenu;
 use crate::vars::Var;
+use crate::watch::Watch;
 use crate::whirlwind::Warp;
 use std::fmt;
 
@@ -96,7 +97,12 @@ const OBJ_X: usize = 0x70;
 const OBJ_Y: usize = 0x84;
 const OBJ_ID: usize = 0x34F;
 const OBJ_SPAWN_STATE: usize = 0x405;
+/// The inventory bytes (asm:InvItems up to asm:InvRupeesToAdd) an item taken changes.
 const INVENTORY: (usize, usize) = (0x657, 0x67E);
+/// asm:InvRupees and asm:InvRupeesToAdd: a rupee taken goes to the second, which asm:Inv_ChangeRupees counts into the
+/// first one at a time on even frames (30 a second: 0x0f's 100 rupees take 200 frames).
+const ADDR_RUPEES: usize = 0x66D;
+const ADDR_RUPEES_TO_ADD: usize = 0x67D;
 
 /// NES controller bits.
 pub mod buttons {
@@ -221,13 +227,15 @@ impl OptionResult {
 /// A per-frame callback (watching).
 pub type FrameSink<N> = Box<dyn FnMut(&N) + Send>;
 
-/// The emulator plus the session's frame counter, render flag and frame sink.
+/// The emulator plus the session's frame counter, render flag, frame sink and watch.
 pub struct Machine<N: Nes> {
     pub nes: N,
     /// Real frames emulated since the session was created (look-ahead frames excluded).
     pub frame: u64,
     pub render: bool,
     pub sink: Option<FrameSink<N>>,
+    /// What a player watching the room remembers ([`crate::watch`]), after every real frame.
+    pub watch: Watch,
 }
 
 impl<N: Nes> Machine<N> {
@@ -237,6 +245,7 @@ impl<N: Nes> Machine<N> {
             frame: 0,
             render: false,
             sink: None,
+            watch: Watch::default(),
         }
     }
 
@@ -245,6 +254,7 @@ impl<N: Nes> Machine<N> {
         for _ in 0..frames {
             self.nes.run_frame(buttons, self.render);
             self.frame += 1;
+            self.watch.frame_with_tiles(self.nes.ram(), Some(self.nes.prg_ram()));
             if let Some(sink) = self.sink.as_mut() {
                 sink(&self.nes);
             }
@@ -296,7 +306,14 @@ struct FrameWatch {
     health: (u8, u8),
     containers: u8,
     ids: [u8; 11],
+    /// The inventory without asm:InvRupees and asm:InvRupeesToAdd, whose count ticks are no item ([`FrameWatch::rupees`]).
     inventory: [u8; INVENTORY.1 - INVENTORY.0],
+    /// Rupees held plus rupees still to be counted in: a rupee taken raises it, a tick of the count moves one from
+    /// the second to the first and leaves it alone, a debt counted off (asm:InvRupeesToSubtract) lowers it
+    /// (asm:Inv_ChangeRupees). Inspect817 (2.0.1.0's seed 817): after 0x0f's 100 rupees every MOVE ended `item` after
+    /// 2 frames for 200 frames, and in 0x1f MOVE S then MOVE W from 3 pixels off the grid (the game walks Link back
+    /// to the grid point, where W is blocked) looped 11 times.
+    rupees: u16,
     treasure_flag: u8,
     doors: (u8, u8),
     link: (u8, u8),
@@ -314,7 +331,13 @@ impl FrameWatch {
             health: (ram[ADDR_HEARTS] & 0x0F, ram[ADDR_PARTIAL_HEARTS]),
             containers: ram[ADDR_HEARTS] >> 4,
             ids: ram[OBJ_ID + 1..OBJ_ID + 12].try_into().unwrap(),
-            inventory: ram[INVENTORY.0..INVENTORY.1].try_into().unwrap(),
+            inventory: {
+                let mut inventory: [u8; INVENTORY.1 - INVENTORY.0] = ram[INVENTORY.0..INVENTORY.1].try_into().unwrap();
+                inventory[ADDR_RUPEES - INVENTORY.0] = 0;
+                inventory[ADDR_RUPEES_TO_ADD - INVENTORY.0] = 0;
+                inventory
+            },
+            rupees: u16::from(ram[ADDR_RUPEES]) + u16::from(ram[ADDR_RUPEES_TO_ADD]),
             treasure_flag: ram[ADDR_TREASURE_FLAG],
             doors: (ram[ADDR_OPENED_DOORS], ram[ADDR_TRIGGERED_DOOR_CMD]),
             link: (ram[ADDR_LINK_X], ram[ADDR_LINK_Y]),
@@ -359,6 +382,7 @@ fn detect_interrupt(before: &FrameWatch, after: &FrameWatch, start_near: u16) ->
         }
     }
     if after.inventory != before.inventory
+        || after.rupees > before.rupees
         || after.treasure_flag != before.treasure_flag
         || after.health > before.health
         || after.containers > before.containers
@@ -647,6 +671,13 @@ impl<S> Executor<S> {
         } else {
             0
         };
+        // A WAIT toward another way than Link faces (schema 4) first presses it for one frame, which turns him (and
+        // may move him a pixel or two; asm:Link_HandleInput), then holds nothing for its duration: WAIT D 0 is that
+        // frame alone. Its frame is not one of the duration's; toward his facing it is a plain WAIT.
+        let mut turn = (!is_move
+            && action.direction != Direction::None
+            && action.direction != crate::actions::facing(state))
+            .then(|| direction_buttons(action.direction));
         let mut before = FrameWatch::new(m.ram());
         let start_near = before.near;
         let mut stalled = 0;
@@ -661,7 +692,7 @@ impl<S> Executor<S> {
         // of the new team's 303,440 non-WAIT decisions were a MOVE in the pose that moved nothing).
         let (mut walked, mut shoved, mut posed) = (0, 0, 0);
         let posing = |m: &Machine<N>| m.read(ADDR_LINK_STATUS) & 0xF0 == CATCH_POSE;
-        while walked < action.duration || (posing(m) && posed < MAX_POSE_FRAMES) {
+        while turn.is_some() || walked < action.duration || (posing(m) && posed < MAX_POSE_FRAMES) {
             if is_move && !first && stops(m, first, self.vetoed_doorways) {
                 if on_stairs(m) {
                     self.step(m, 0, 1);
@@ -670,7 +701,8 @@ impl<S> Executor<S> {
             }
             first = false;
             let pose = posing(m) && posed < MAX_POSE_FRAMES;
-            self.step(m, buttons, 1);
+            let turning = turn.take();
+            self.step(m, turning.unwrap_or(buttons), 1);
             let after = FrameWatch::new(m.ram());
             if let Some(i) = detect_interrupt(&before, &after, start_near) {
                 return Some(i);
@@ -697,7 +729,7 @@ impl<S> Executor<S> {
                         return Some(Interrupt::Wall);
                     }
                 }
-            } else {
+            } else if turning.is_none() {
                 walked += 1;
             }
             before = after;
@@ -1221,7 +1253,7 @@ pub(crate) mod tests {
 
     #[test]
     fn executor_counts_every_collision_without_interrupting_or_replacing_callback() {
-        for duration in [4u32, 32] {
+        for duration in [4u32, 16] {
             let mut m = machine(2, 0);
             let observed = Arc::new(Mutex::new(Vec::new()));
             let sink = observed.clone();
@@ -1241,6 +1273,27 @@ pub(crate) mod tests {
             );
             assert!(m.sink.is_some());
             assert_eq!(m.nes.buttons, vec![0; result.frames as usize]);
+        }
+    }
+
+    /// Schema 4: a WAIT toward another way than Link faces (E in this RAM) presses it on its first frame alone, then
+    /// nothing for its duration, then the closing frame; toward his facing, or a plain WAIT, nothing at all. WAIT 0
+    /// is the turning frame and the closing one (or the closing one alone).
+    #[test]
+    fn a_wait_presses_its_direction_one_frame_then_nothing() {
+        for (action, pressed) in [
+            ("WAIT N 0", vec![buttons::UP, 0]),
+            ("WAIT N 4", vec![buttons::UP, 0, 0, 0, 0, 0]),
+            ("WAIT W 16", [vec![buttons::LEFT], vec![0; 17]].concat()),
+            ("WAIT E 0", vec![0]),
+            ("WAIT 0", vec![0]),
+            ("WAIT E 4", vec![0; 5]),
+        ] {
+            let mut m = machine(0, 0);
+            let result = run(&mut m, action);
+            assert_eq!((result.interrupt, result.frames as usize), (None, pressed.len()), "{action}");
+            assert_eq!(result.control_frames as usize, pressed.len() - 1, "{action}: all but the closing frame");
+            assert_eq!(m.nes.buttons, pressed, "{action}");
         }
     }
 
@@ -1334,6 +1387,40 @@ pub(crate) mod tests {
             Some(Interrupt::Item),
             "treasure taken"
         );
+    }
+
+    /// A playable frame with `rupees` held and `to_add` still to count in.
+    fn purse(rupees: u8, to_add: u8) -> [u8; 0x800] {
+        let mut ram = playable();
+        (ram[ADDR_RUPEES], ram[ADDR_RUPEES_TO_ADD]) = (rupees, to_add);
+        ram
+    }
+
+    /// Inspect817: a rupee taken is an item, the count's ticks (asm:Inv_ChangeRupees) are not.
+    #[test]
+    fn a_rupee_taken_is_an_item_and_its_count_is_not() {
+        assert_eq!(interrupt(&purse(10, 0), &purse(10, 5)), Some(Interrupt::Item), "five rupees taken");
+        assert_eq!(interrupt(&purse(10, 5), &purse(11, 4)), None, "one counted in");
+        assert_eq!(interrupt(&purse(10, 0), &purse(9, 0)), None, "one of a debt counted off");
+        assert_eq!(interrupt(&purse(10, 5), &purse(11, 5)), Some(Interrupt::Item), "one taken as one is counted in");
+        assert_eq!(interrupt(&purse(0xFF, 5), &purse(0xFF, 0)), None, "the rest of a gain dropped at 255");
+    }
+
+    /// Inspect817: a MOVE through the count of 0x0f's 100 rupees (one each even frame) plays its whole duration.
+    #[test]
+    fn a_move_plays_through_the_rupee_count() {
+        let mut ram = purse(80, 100);
+        ram[0x34A] = 0xFF; // every tile walkable
+        let mut m = scripted(ram, |frame, ram| {
+            ram[ADDR_LINK_X] -= 1;
+            if frame % 2 == 0 {
+                ram[ADDR_RUPEES_TO_ADD] -= 1;
+                ram[ADDR_RUPEES] += 1;
+            }
+        });
+        let result = execute(&mut m, "MOVE W 16").unwrap();
+        assert_eq!((result.interrupt, result.frames), (None, 16));
+        assert_eq!((m.nes.ram[ADDR_RUPEES], m.nes.ram[ADDR_RUPEES_TO_ADD]), (88, 92));
     }
 
     #[test]
@@ -1603,7 +1690,7 @@ pub(crate) mod tests {
     /// with no closing frame: the next decision is Link's first free frame, where he landed.
     #[test]
     fn a_move_decided_in_a_shove_ends_with_it() {
-        for action in ["MOVE W 16", "MOVE W 4", "WAIT 32"] {
+        for action in ["MOVE W 16", "MOVE W 4", "WAIT 16", "WAIT N 0"] {
             let mut ram = playable();
             ram[ADDR_LINK_SHOVE_DIR] = 0x82;
             let mut m = scripted(ram, shoved_west);

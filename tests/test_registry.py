@@ -70,9 +70,9 @@ def test_schema_mismatch_raises(tmp_path, key, words):
 SMALL = dict(hidden_dim=32, entity_d_model=32, entity_ff_dim=32, grid_out_dim=32)
 
 
-def _older_checkpoint(tmp_path, edit=None):
-    """A checkpoint saved as the oldest observation schema this code reads: the current layout without ``target``
-    (``edit`` changes the spec)."""
+def _older_checkpoint(tmp_path, edit=None, schema=None):
+    """A checkpoint saved as observation schema ``schema`` (default the oldest this code reads): the current layout
+    without ``target`` (``edit`` changes the spec)."""
     spec = obs_spec_from_space(observation_space())
     del spec['target']
     if edit:
@@ -80,7 +80,7 @@ def _older_checkpoint(tmp_path, edit=None):
     network = seeded_network(1, ModelConfig(obs_spec=spec, **SMALL))
     path = registry.save_checkpoint('ow-start', 'older', network, root=tmp_path)
     checkpoint = torch.load(path, weights_only=False)
-    checkpoint['obs_schema_version'] = registry.OLDEST_OBS_SCHEMA
+    checkpoint['obs_schema_version'] = registry.OLDEST_OBS_SCHEMA if schema is None else schema
     checkpoint['model_config']['grid_encoder'] = 'conv'     # every checkpoint saved before r56 carries it
     torch.save(checkpoint, path)
     return path
@@ -96,12 +96,19 @@ def test_a_pre_r56_checkpoint_loads_and_another_grid_encoder_does_not(tmp_path):
         registry.load_model(path)
 
 
+def test_a_2_0_1_checkpoint_is_refused(tmp_path):
+    """Schema 11 (2.0.2.0, docs/observation-2.0.2.0.md) changed what columns mean (the rupees read the purse, the
+    Goriyas' throw columns no hidden timer): every 2.0.1.x network (schema 10) is refused by name, never misread."""
+    assert registry.obs_schema_version() == 11 and registry.OLDEST_OBS_SCHEMA == 11
+    path = _older_checkpoint(tmp_path, schema=10)
+    with pytest.raises(registry.SchemaMismatchError, match="observation schema 10, this code reads schemas 11 to 11"):
+        registry.load_model(path)
+
+
 def test_older_schema_subset_checkpoint_reads_only_its_own_keys(tmp_path, states_dir):
-    # Schemas 9 and 10 (round 40, "The chase target", "The Goriya teacher") only added keys (`chase`, `entity_chase`;
-    # `entity_shooter`): the oldest stays 6.
-    assert registry.obs_schema_version() == 10 and registry.OLDEST_OBS_SCHEMA == 6
+    # A checkpoint of the oldest schema read whose layout lacks a key (`target`) reads only its own keys.
     network, checkpoint = registry.load_model(_older_checkpoint(tmp_path))
-    assert checkpoint['obs_schema_version'] == 6 and 'target' not in network.config.obs_spec
+    assert checkpoint['obs_schema_version'] == 11 and 'target' not in network.config.obs_spec
     # Eagerly on current observations: the target block is ignored.
     space = observation_space()
     space.seed(0)
@@ -197,8 +204,11 @@ def test_widened_inputs_start_at_zero_and_train():
     (lambda spec: spec['link'].update(shape=[81]), "'link' is shape"),
     (lambda spec: spec['entity_types'].update(vocab=100), "'entity_types' is shape"),
 ])
-def test_older_schema_with_a_different_layout_is_rejected(tmp_path, edit, match):
-    path = _older_checkpoint(tmp_path, edit)
+def test_older_schema_with_a_different_layout_is_rejected(tmp_path, monkeypatch, edit, match):
+    # Schema 11 reads no older schema; the layout check is for the next schema that only adds keys: one before today's.
+    older = registry.OBS_SCHEMA_VERSION - 1
+    monkeypatch.setattr(registry, 'OLDEST_OBS_SCHEMA', older)
+    path = _older_checkpoint(tmp_path, edit, schema=older)
     with pytest.raises(registry.SchemaMismatchError, match=match):
         registry.load_checkpoint(path)
     with pytest.raises(registry.SchemaMismatchError):

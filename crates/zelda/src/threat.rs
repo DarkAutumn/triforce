@@ -24,8 +24,6 @@ const OBJ_Y: usize = 0x84;
 const OBJ_DIR: usize = 0x98;
 /// asm:ObjState ($AC + slot): a Goriya's bit 7 is set while it waits for its boomerang.
 const OBJ_STATE: usize = 0xAC;
-/// asm:ObjTimer ($28 + slot): a Goriya's frames to its next throw (set to $30, $50 or $70 at the catch).
-const OBJ_TIMER: usize = 0x28;
 /// asm:ObjMetastate ($405 + slot), asm:ObjStunTimer ($3D + slot).
 const OBJ_METASTATE: usize = 0x405;
 const OBJ_STUN: usize = 0x3D;
@@ -38,9 +36,6 @@ const OBJ_ATTR: usize = 0x4BF;
 pub const OBJ_INVINCIBILITY_TIMER: usize = 0x4F0;
 /// The shoot timer's value at which the shot leaves.
 const SHOT_LEAVES: u8 = 0x10;
-/// asm:Shooter_ObjWantsToShoot ($412 + slot): a Goriya sets it at a grid point with its chase target within $51 px
-/// and throws once its ObjTimer is 0 (asm:Walker_SetInputDirAndTryThrowBoomerang).
-const OBJ_WANTS_TO_SHOOT: usize = 0x412;
 /// asm:ObjGridOffset ($394 + slot): signed pixels moved since the last grid point (16 px apart).
 const OBJ_GRID_OFFSET: usize = 0x394;
 /// asm:ObjQSpeedFrac ($3BC + slot).
@@ -128,8 +123,10 @@ pub struct Lane {
 }
 
 /// The lane of the shooter in RAM `slot` against Link (corner `$70`, `$84`), the walls from `grid`; `None` for an
-/// object that is not a [`shooter`].
-pub fn lane(ram: &[u8], slot: usize, grid: &Grid) -> Option<Lane> {
+/// object that is not a [`shooter`]. `watch` holds the slot's memory (`crate::watch`): a Goriya's throw timer, drawn at
+/// random by its catch, is read as a player knows it (`crate::shooter::goriya_timer`, schema 11), not as RAM holds it,
+/// and its "wants to shoot" as its decisions show it ([`crate::watch::Slot::wish`]), not the byte.
+pub fn lane(ram: &[u8], slot: usize, grid: &Grid, watch: &crate::watch::Watch) -> Option<Lane> {
     let obj_type = ram[OBJ_TYPE + slot];
     let s = shooter(obj_type)?;
     let live = ram[OBJ_METASTATE + slot] == 0 && ram[OBJ_STUN + slot] == 0;
@@ -139,15 +136,16 @@ pub fn lane(ram: &[u8], slot: usize, grid: &Grid) -> Option<Lane> {
         // a frame whose random byte is $23 or $77 (2 of 256): its throw is a lottery, 128 frames away on average.
         // Measured on 2.0.0.13's replays (round40.md "The lane against the game"): the timer alone read 0 eight
         // frames before most throws.
-        let timer = ram[OBJ_TIMER + slot] as f32;
+        let memory = watch.slot(slot);
+        let memory = if memory.kind == obj_type { memory } else { crate::watch::Slot::default() };
+        let timer = crate::shooter::goriya_timer(ram, slot, &memory.memory);
         let wait = if obj_type == 0x06 {
             timer.max(RED_GORIYA_WAIT)
-        } else if ram[OBJ_WANTS_TO_SHOOT + slot] != 0 {
-            timer
         } else {
             let speed = (ram[OBJ_QSPEED + slot] as f32 / 64.0).max(0.25);
             let moved = (ram[OBJ_GRID_OFFSET + slot] as i8).unsigned_abs() as f32 % 16.0;
-            timer.max(((16.0 - moved) / speed).ceil())
+            let unset = timer.max(((16.0 - moved) / speed).ceil());
+            memory.wish * timer + (1.0 - memory.wish) * unset
         };
         (live && ram[OBJ_STATE + slot] & 0x80 == 0, wait)
     } else {

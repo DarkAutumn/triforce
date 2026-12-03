@@ -11,14 +11,13 @@ route: d3first
 # The network every teacher trains (the owner, Nov 24: 768 wide everywhere; the lead's pins): `--group NAME` alone
 # trains it. A teacher may override a key with its own `network:` (an `arch_config` key by key); a command-line
 # `--arch`, `--arch-config` (by key), `--aux` or `--try-others` overrides the file, and the run's log says which.
-# Every token group reads schema 10's `entity_shooter` too (Stage52, Nov 27): every generation task fills it
-# (`specialists/d3first/_generation.yaml`), which stage 2's one network needs (it reads every teacher's inputs), and
-# a network that leaves a filled block unread is refused (`lab.recipe.check_network_reads`). The overworld, Goriya
-# and Wizzrobe teachers read it from the start (round40.md "Every shooter"); the others trained before without it,
-# and a `--load` of one adds its input columns at zero (docs/lab.md "Continuing with a new input").
+# Every token group reads `entity_shooter` and `entity_wizzrobe` too (schema 11, 2.0.2.0: always filled, no switch;
+# docs/observation-2.0.2.0.md): stage 2's one network reads every teacher's inputs. A `--load` of a network without a
+# group adds its input columns at zero (docs/lab.md "Continuing with a new input").
 network:
   arch: hitnet
-  arch_config: {tokens: [type, features, rel, threat, chase, shooter], feed: true, room: true, hidden_dim: 768}
+  arch_config: {tokens: [type, features, rel, threat, chase, shooter, wizzrobe], feed: true, room: true,
+    hidden_dim: 768}
   aux: [hit=hit:0.5]
   try_others: "4:0.25"
 teachers:

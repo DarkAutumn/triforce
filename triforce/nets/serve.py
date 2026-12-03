@@ -19,6 +19,7 @@ interpreter mid-op (Python 3.12 ends it as it takes the GIL back, inside torch's
 """
 import atexit
 import copy
+import ctypes
 import hashlib
 import json
 import os
@@ -56,10 +57,23 @@ def serve_half() -> bool:
     return os.environ.get('TRIFORCE_SERVE_HALF', '') not in ('', '0')
 
 
-def _flag(name: str, default: bool) -> bool:
-    """An on/off environment switch: unset is ``default``; '', '0' are off; anything else on."""
+def flag(name: str, default: bool) -> bool:
+    """An on/off environment switch: unset is ``default``; '', '0' are off; anything else on (every ``TRIFORCE_*``
+    on/off switch of serving and training reads it)."""
     value = os.environ.get(name)
     return default if value is None else value not in ('', '0')
+
+
+def name_os_thread(name: str):
+    """Names the calling thread for the OS (``/proc/<pid>/task/<tid>/comm``, top, perf; 15 bytes at most), so a
+    sampler tells the server thread from the process's other Python threads (Perf56: its own time is measured)."""
+    try:
+        ctypes.CDLL(None, use_errno=True).prctl(PR_SET_NAME, ctypes.c_char_p(name.encode()[:15]), 0, 0, 0)
+    except (OSError, AttributeError):       # no prctl (not Linux): the name is only for observers
+        pass
+
+
+PR_SET_NAME = 15        # prctl(2): name the calling thread
 
 
 _LEARNER = {'on': False, 'graphs': False}
@@ -96,8 +110,8 @@ def serve_mode() -> dict:
     return {'forward': 'graphs' if graphs else 'eager', 'device': device.type,
             'gather': float(os.environ.get('TRIFORCE_SERVE_GATHER', default)),
             'half': serve_half() and device.type == 'cuda',
-            'staged': capture_all and _flag('TRIFORCE_SERVE_STAGING', True),
-            'hits': not capture_all or _flag('TRIFORCE_SERVE_HITS', False)}
+            'staged': capture_all and flag('TRIFORCE_SERVE_STAGING', True),
+            'hits': not capture_all or flag('TRIFORCE_SERVE_HITS', False)}
 
 
 def _bucket(rows: int) -> Optional[int]:
@@ -208,8 +222,8 @@ class Server:
         # The lab trainer's server (``capture_all``) answers no hit logits: a training never reads them (a play's
         # records do, `Decided.danger`); ``$TRIFORCE_SERVE_HITS=1`` keeps them. And it stages a batch's observation
         # arrays for one host-to-device copy (``_Graph`` ``staged``; ``$TRIFORCE_SERVE_STAGING=0``: one copy an array).
-        self.hits = not self.capture_all or _flag('TRIFORCE_SERVE_HITS', False)
-        self.staged = self.capture_all and _flag('TRIFORCE_SERVE_STAGING', True)
+        self.hits = not self.capture_all or flag('TRIFORCE_SERVE_HITS', False)
+        self.staged = self.capture_all and flag('TRIFORCE_SERVE_STAGING', True)
         # A measurement (``$TRIFORCE_SERVE_ALTERNATE=1``, round40.md "Where a teacher's time goes"): a learner's
         # rollouts alternate between the graphs (1 ms window) and the eager forward (5 ms), the first with graphs,
         # so both are timed under the same load; ``replaying`` says which the current rollout serves with.
@@ -235,6 +249,7 @@ class Server:
         # Reentrant: a finalizer (``_forget``) may run in this thread while it holds the lock (a collection).
         self._lock = threading.RLock()
         self._thread: Optional[threading.Thread] = None
+        self.native_id: Optional[int] = None    # the answering thread's OS id, once it runs (its /proc schedstat)
         self.error: Optional[BaseException] = None
         _SERVERS.add(self)
         self.batches = 0
@@ -336,6 +351,8 @@ class Server:
     def _loop(self):
         # Any failure here (an answer, an idle collection) closes the queue: an env asking afterwards fails with the
         # reason rather than waiting for a thread that is gone.
+        name_os_thread('net-server')
+        self.native_id = threading.get_native_id()
         try:
             while not self.queue.closed:
                 # Wait for every env that asked in the last second (they step their emulators at different times; a

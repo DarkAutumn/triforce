@@ -312,7 +312,8 @@ fn push_block_opens() {
     let Some(mut s) = session() else { return };
     place_at_push_block(&mut s);
     act(&mut s, "MOVE S 32");
-    act(&mut s, "WAIT 32");
+    act(&mut s, "WAIT 16");
+    act(&mut s, "WAIT 16");
     assert!(s.nes().peek(0x4CF) >= 1, "BlockPushComplete");
     assert!(!s.state().push_block_pending());
 }
@@ -371,7 +372,8 @@ fn push_block_progress() {
         matches!(moving, PushBlockState::Moving | PushBlockState::Done),
         "{moving:?}"
     );
-    act(&mut s, "WAIT 32");
+    act(&mut s, "WAIT 16");
+    act(&mut s, "WAIT 16");
     let rs = decode_room_state(s.state().ram());
     assert!(rs.push_block_state == PushBlockState::Done && rs.block_push_complete >= 1);
 }

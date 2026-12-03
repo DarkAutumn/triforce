@@ -325,7 +325,15 @@ fn explorer_cells_tell_the_loops_apart() {
     let mut machine: MachineState = common::load_named_state("0_1cs_0").unwrap();
     machine.poke(MAZE_STEP, 2);
     let s = env.session_mut();
-    s.restore(&zelda::SessionSnapshot { machine, was_in_cave: false, just_exited_cave: false, total_frames: 0, steps: 0 });
+    let snapshot = zelda::SessionSnapshot {
+        machine,
+        was_in_cave: false,
+        just_exited_cave: false,
+        total_frames: 0,
+        steps: 0,
+        watch: Default::default(),
+    };
+    s.restore(&snapshot);
     assert_eq!(maze_step(s.state()), 0, "MazeStep means nothing outside a maze");
 }
 

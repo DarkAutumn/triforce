@@ -34,11 +34,13 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from triforce.board import NES_FPS, board_time, clock     # nothing built is needed until a replay is timed
+
 ROOT = Path(__file__).resolve().parents[1]
 BOARD = ROOT / 'target' / 'leaderboard' / 'zelda-any-noupa.json'
 API = 'https://www.speedrun.com/api/v1'
 USER_AGENT = 'triforce-leaderboard/1.0'
-NES_FPS = 39375000 / 655171          # 60.0988...: the NTSC NES's frame rate
+CACHED = ('version', 'route', 'golden', 'ending', 'frames', 'start_frame', 'end_frame')    # times.json's per replay
 
 
 def _get(path: str, **params):
@@ -50,14 +52,6 @@ def _get(path: str, **params):
 
 def _norm(text: str) -> str:
     return ''.join(c for c in text.lower() if c.isalnum())
-
-
-def clock(seconds: float) -> str:
-    """``41:36.123`` or ``1:02:03.456``."""
-    hours, rest = divmod(float(seconds), 3600)
-    minutes, secs = divmod(rest, 60)
-    text = f'{int(hours)}:{int(minutes):02d}:{secs:06.3f}' if hours else f'{int(minutes)}:{secs:06.3f}'
-    return text
 
 
 def _player(entry: dict) -> str:
@@ -110,51 +104,19 @@ def place(seconds: float, board: dict) -> int:
 
 
 TIMES = ROOT / 'target' / 'leaderboard' / 'times.json'
-START_SCAN = 60_000          # frames searched for the start (power on to control takes about 5,000-35,000)
-END_SCAN = 4_000             # frames before a win's last frame searched for the touch of Zelda
-
-
-def _span(data: bytes, frames: int, finished: bool) -> tuple:
-    """(start, end) frame counts, the board's rule (the module docstring): start = frames run when the game is first
-    in play in 0:0x77 (None when the replay never is: a segment), end = frames run when Zelda first holds Link
-    (None when the run did not end the game)."""
-    from triforce import _native  # pylint: disable=import-outside-toplevel
-    player = _native.ReplayPlayer(data)
-    start = end = None
-    player.seek(0)
-    while player.frame < min(frames, START_SCAN) and player.step(1):
-        ram = player.ram()
-        if ram[0x12] == 5 and ram[0x10] == 0 and ram[0xEB] == 0x77:
-            start = player.frame
-            break
-    if finished:
-        player.seek(max(0, frames - END_SCAN))
-        while player.step(1):
-            ram = player.ram()
-            if ram[0x10] == 9 and ram[0xEB] == 0x32 and ram[0xAD] == 1 and ram[0xAC] == 0x40:
-                end = player.frame
-                break
-    return start, end
 
 
 def describe(path: Path, cache: dict) -> dict:
     """Any replay: its ending, frames, the board's start and end frames and the time between (the module
-    docstring); a run that did not end the game is timed to its last frame."""
+    docstring, ``triforce.board.board_time``); a run that did not end the game is timed to its last frame."""
     import bz2  # pylint: disable=import-outside-toplevel
     import hashlib  # pylint: disable=import-outside-toplevel
-    from triforce import _native  # pylint: disable=import-outside-toplevel
     data = path.read_bytes()
     data = bz2.decompress(data) if path.suffix == '.bz2' else data
     sha = hashlib.sha1(data).hexdigest()
     if sha not in cache:
-        replay = _native.Replay(data)
-        meta = replay.meta
-        finished = str(replay.ending) == 'win' and 'game ended' in str(meta.get('ending', ''))
-        start, end = _span(data, replay.frames, finished)
-        cache[sha] = {'version': str(meta.get('triforce', '')), 'route': str(meta.get('route', '')),
-                      'golden': str(meta.get('golden', '')) == 'True',
-                      'ending': 'end' if finished else str(replay.ending), 'frames': replay.frames,
-                      'start_frame': start, 'end_frame': end}
+        timed = board_time(data)
+        cache[sha] = {key: timed[key] for key in CACHED}
     row = {'file': str(path), 'sha1': sha, **cache[sha]}
     first = row['start_frame'] or 0
     last = row['end_frame'] if row['end_frame'] is not None else row['frames']
@@ -224,7 +186,8 @@ def main(argv=None) -> int:
             print(f"{row['file']}: did not end the game ({row['ending']}), skipped")
             continue
         where = f"place {row['place']} of {len(board['runs']) + 1}" if board else ''
-        print(f"{clock(row['seconds']):>10}  {where:>18}  frames {row['start_frame']}-{row['end_frame']}  {row['file']}")
+        print(f"{clock(row['seconds']):>10}  {where:>18}  frames {row['start_frame']}-{row['end_frame']}  "
+              f"{row['file']}")
     return 0
 
 

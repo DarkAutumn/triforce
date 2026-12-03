@@ -154,11 +154,12 @@ def appended_seeds(output, append: bool) -> set:
 
 
 def check_power_on_seeds(power_on: Optional[dict], seeds, drawing: bool):
-    """FableFrameRule (Nov 28): from console power on without ``--delay`` a run's game is its seed's frame rule, the
-    seed mod ``_native.POWER_ON_FRAME_RULES`` (8192: ``zelda::power_on::run_delay``, whose wait ``MAX_DELAY`` caps),
-    so where no model draws (``drawing`` False: ``registry.draws``) seeds k and k + 8192 are the same run bit for bit,
-    and a chain holding both counts it twice. Raises ``RunnerError`` for ``seeds`` (this batch's and those of the file
-    it is appended to) that hold such a pair; under a drawing act they are the same start with other draws."""
+    """FableFrameRule and FrameCap (Nov 28): from console power on without ``--delay`` a run's game is its seed's
+    frame rule, the seed mod ``_native.POWER_ON_FRAME_RULES`` (32767, one per phase of the game's random numbers at
+    the first cave: ``zelda::power_on::run_delay``), so where no model draws (``drawing`` False: ``registry.draws``)
+    seeds k and k + 32767 are the same run bit for bit, and a chain holding both counts it twice. Raises
+    ``RunnerError`` for ``seeds`` (this batch's and those of the file it is appended to) that hold such a pair; under
+    a drawing act they are the same start with other draws."""
     # pylint: disable=import-outside-toplevel
     from . import _native
     from .runner import RunnerError
@@ -499,6 +500,9 @@ def main(argv=None):
     if rest and rest[0] == 'store':     # the shared store's listings (triforce.store_cli)
         from .store_cli import main as store_main  # pylint: disable=import-outside-toplevel
         return store_main(rest[1:])
+    if rest and rest[0] in ('land', 'replays'):     # a landed version's replays (triforce.land)
+        from .land import lookup_main, main as land_main  # pylint: disable=import-outside-toplevel
+        return (land_main if rest[0] == 'land' else lookup_main)(rest[1:])
     if team is not None:
         from .registry import use_team  # pylint: disable=import-outside-toplevel
         use_team(team, models_dir)
@@ -522,6 +526,9 @@ def main(argv=None):
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('store', help="where the shared things are and what the shared store holds (triforce store "
                                  "paths|data|runs|teams|summaries|outputs|log|view)")
+    sub.add_parser('land', help="land a version's replays in the store: its golden race, its best whole run, its "
+                                "1000-run measurement and 250-run test (triforce land replays|file|verify)")
+    sub.add_parser('replays', help="where a landed version's replays are (triforce replays [VERSION])")
     sub.add_parser('train', help="python -m triforce.train ...")
     sub.add_parser('run', help="python -m triforce.run ...")
     sub.add_parser('play', help="python -m triforce.play ...")

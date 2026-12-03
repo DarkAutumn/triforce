@@ -185,20 +185,21 @@ GENERATION = ['ow-start', 'ow-tektite', 'ow-leever', 'ow-moblin', 'ow-octorok', 
 # like-like, vire and zol (their states got tracks); Tracks45 (round 45) dropped the rest of them (every walked
 # d3first door got tracks): boss-dodongo, boss-gleeok, boss-gohma, boss-manhandla, d2-rope, darknut, dodongo-crossing,
 # equipment-room, ganon, gibdo, goriya, lanmola, like-like, moldorm, ow-boulder, ow-ghini, ow-lynel, ow-moblin,
-# ow-peahat, ow-start, ow-zora, patra, pols-voice, trap-room, vire, wizzrobe and zol.
+# ow-peahat, ow-start, ow-zora, patra, pols-voice, trap-room, vire, wizzrobe and zol. Obs58 (2.0.2.0, schema 11):
+# `obs.hidden_positions` defaults to `last_seen`, every family's effective config with it.
 BARE_EFFECTIVE = {
-    'boss-aquamentus': '964037cc7c6772f7', 'boss-digdogger': '9fc25620d8af66a8', 'boss-dodongo': '7461eb48c333d15a',
-    'boss-gleeok': '192da91fd33fe237', 'boss-gohma': '4dbb47a3c834ff73', 'boss-manhandla': '8743ae0fc9027b57',
-    'd2-rope': '279e4949c7a2486f', 'darknut': '0954c38e71ae04a5', 'dodongo-crossing': 'c76e737302687a38',
-    'equipment-room': '9104ac87057c87a9', 'ganon': 'a9a0946f210b208f', 'gibdo': '73fa4086f6f1bb6f',
-    'goriya': 'a24a98a6ca911d59', 'lanmola': '8b26e87dc23965cd', 'like-like': '5456bb8f8dcabd4e',
-    'moldorm': '722cf1df9adcfa1f', 'ow-boulder': 'f1e62898c1a86a81', 'ow-ghini': 'a9f2595f23135885',
-    'ow-leever': '4d74f994b3d7d936', 'ow-lynel': 'b494620d0ef3ab8e', 'ow-moblin': '44379ed012f710b9',
-    'ow-octorok': '796292f6ddc66d68', 'ow-peahat': 'cf49a64afa791bfe', 'ow-start': 'e37b0a27c4a124dd',
-    'ow-tektite': '729c50d784b9d954', 'ow-zora': '3a0353c57ebbb36a', 'patra': '64baa281838a7c56',
-    'pols-voice': '6be5d292dfa6538c', 'stalfos-keese-gel': '8039e87cffe1a7ef', 'trap-room': '3baa0e14cfe200be',
-    'vire': 'f6ab857fd54ef5c6', 'wallmaster': 'feca0df6d2aac23f', 'wizzrobe': 'd0c8d9b6f762e71a',
-    'zol': '04d329a56258c10c',
+    'boss-aquamentus': 'fc0871eef588a1a3', 'boss-digdogger': '1080e2a4705028d8', 'boss-dodongo': '71b0f10996d83d79',
+    'boss-gleeok': '6710d97a270ece75', 'boss-gohma': 'bf485a1bd2ae839f', 'boss-manhandla': '400d80c8b3c24f87',
+    'd2-rope': 'a004246227823820', 'darknut': 'e8d472f4dd59112f', 'dodongo-crossing': '33f858cda4f576e9',
+    'equipment-room': 'f2db7b2ddbe74926', 'ganon': '25f24e8fa8d37c52', 'gibdo': '15cf6bdbe30b9da1',
+    'goriya': '8de2b3eece85fa2e', 'lanmola': '867b7308009d2939', 'like-like': 'edf327bd1942b193',
+    'moldorm': '9f00f07bf4a9d694', 'ow-boulder': 'ed01603ceb9ba94f', 'ow-ghini': '62e11332ad22e626',
+    'ow-leever': 'a907ce40b003cd0a', 'ow-lynel': '41d5f1e3b34f5af2', 'ow-moblin': 'cf6528021f285b39',
+    'ow-octorok': 'd02adb10e8a104a1', 'ow-peahat': 'ba4e0edb38f6237d', 'ow-start': '4f224c58f627c10e',
+    'ow-tektite': '87c5949a3ea0562e', 'ow-zora': '69cf61403793873f', 'patra': 'f3c4dd895705c1b0',
+    'pols-voice': 'e62f9ec7270f1fdd', 'stalfos-keese-gel': '482575e1560709eb', 'trap-room': '5760cfc509bddac3',
+    'vire': '48ce01c31e7206ea', 'wallmaster': 'fa9def761c124afa', 'wizzrobe': 'e3607510cbd7337f',
+    'zol': '40326906e850821f',
 }
 
 
@@ -207,8 +208,9 @@ def _effective(config) -> str:
 
 
 def test_every_generation_task_trains_from_scratch_with_the_generations_inputs():
-    """Round 40 (the lead's pins): every teacher's d3first task has `obs.threat`, `obs.chase` and `obs.shooter` on
-    (Stage52: stage 2's one network reads every teacher's inputs), the aimless penalty at 0.002 (`_generation.yaml`,
+    """Round 40 (the lead's pins): every teacher's d3first task has `obs.threat` and `obs.chase` on (Stage52: stage
+    2's one network reads every teacher's inputs; `entity_shooter` and `entity_wizzrobe` have no switch since schema
+    11), the aimless penalty at 0.002 (`_generation.yaml`,
     one place), no chase penalty (an arm, not a default), no warm start, and the route's states only; the
     exposed-attack penalty at 0.1 in the Goriya teacher's task and the walkers' eight (the owner, Nov 26), nowhere
     else; darknut's bombs catch two or more; the Bubble rooms' items as Switch40 measured."""
@@ -220,7 +222,7 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
     for family in GENERATION:
         config = load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml'))
         assert config.name == family
-        assert config.obs.threat and config.obs.chase and config.to_dict()['obs'].get('shooter'), family
+        assert config.obs.threat and config.obs.chase and 'shooter' not in config.to_dict()['obs'], family
         assert config.reward.aimless_penalty == 0.002 and config.reward.chase_penalty == 0, family
         assert config.to_dict()['reward'].get('exposed_attack_penalty', 0) == (0.1 if family in exposed else 0), family
         assert config.warm_start is None, family
@@ -312,17 +314,17 @@ def test_a_chain_refuses_a_network_that_reads_a_block_its_switch_leaves_zero(tmp
     assert Policies(tmp_path, networks={'darknut': plain}, names=['darknut'], route='d2first').names == ['darknut']
 
 
-def test_a_teacher_without_the_shooter_group_plays_a_task_that_fills_it():
-    """Stage52: every generation task fills `entity_shooter`; a teacher that reads threat and chase but not shooter
-    (the walkers', the bosses') is chained there as before: the guard refuses only a block read and left off."""
+def test_a_network_reading_the_always_filled_blocks_plays_on_any_chain(tmp_path):
+    """Schema 11 (docs/observation-2.0.2.0.md): `entity_shooter` and `entity_wizzrobe` have no switch, every task
+    fills them, so a teacher reading them is chained on any route, `d2first`'s bare tasks included; the guard refuses
+    only a switched block read and left off."""
     require_rom()
-    teacher = _reader(['type', 'features', 'rel', 'threat', 'chase'])
-    reads = switched_reads(teacher)
-    assert 'entity_shooter' not in reads
+    teacher = _reader(['type', 'features', 'rel', 'contact', 'shooter', 'wizzrobe'])
+    assert switched_reads(teacher) == {}
+    assert Policies(tmp_path, networks={'zol': teacher}, names=['zol'], route='d2first').names == ['zol']
     for trained in (False, True):
         config = SpecialistConfig.for_chain('zol', 'd3first', trained=trained)
-        assert config.to_dict()['obs'].get('shooter')
-        check_inputs('zol@d3first', reads, config, 'd3first')     # no raise
+        check_inputs('zol@d3first', switched_reads(teacher), config, 'd3first')     # no raise
 
 
 # `env::config::TRAINED_FROM_ROUTE_TASK`: the keys a slot whose network trained on the route's task takes from it.

@@ -106,6 +106,7 @@ pub fn decode_state(bytes: &[u8]) -> Result<zelda::SessionSnapshot<MachineState>
         just_exited_cave: file.flags & 2 != 0,
         total_frames: 0,
         steps: 0,
+        watch: Default::default(),
     })
 }
 
@@ -232,6 +233,10 @@ pub fn obs_values(o: &Observation) -> Vec<(&'static str, Vec<f64>)> {
         (
             "entity_shooter",
             o.entity_shooter.iter().flat_map(|r| f(r)).collect(),
+        ),
+        (
+            "entity_wizzrobe",
+            o.entity_wizzrobe.iter().flat_map(|r| f(r)).collect(),
         ),
     ]
 }

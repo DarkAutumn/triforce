@@ -36,7 +36,10 @@ mode: the converted model acts as the source did), the specialist's ``promoted``
 sha1: measure the converted run again for a canonical evaluation of its own). A checkpoint that is not exactly the old
 layout (schemas, shapes, the feature names it implies, the action heads) is refused; its run's ``version`` is
 provenance only and decides nothing (AGENTS.md "Versioning"). Inputs added elsewhere in the same release join
-``ADDED`` (names are matched; a name the current observation doesn't have is ignored).
+``ADDED`` (names are matched; a name the current observation doesn't have is ignored). Schema 11 (2.0.2.0,
+docs/observation-2.0.2.0.md) added 3 columns at ``link``'s end (``shove_land_dx``, ``shove_land_dy``,
+``shove_frames``) and changed what ``link`` ``rupees`` reads (the purse, not ``InvRupees``: the same value but while a
+count runs): a converted model reads the purse there.
 """
 
 import argparse
@@ -58,14 +61,16 @@ from .observation import (ENTITY_FEATURES, HISTORY_FEATURES, LINK_FEATURES, OBJE
 # The layout a ``ZeldaPolicy`` reads (schema 7's token keys are not its).
 OBS_SPEC = policy_spec(_OBS_SPEC)
 
-# What the convertible checkpoints were saved with.
-SOURCE_ACTION_SCHEMA = 3
+# What the convertible checkpoints were saved with: the converter widens observations within this code's action
+# schema (action schema 4, 2.0.2.0, changed WAIT's heads: a schema 3 network is refused, never converted).
+SOURCE_ACTION_SCHEMA = ACTION_SCHEMA_VERSION
 SOURCE_OBS_SCHEMA = registry.CONVERTIBLE_OBS_SCHEMA
 # The observation features added since (per key, by name).
 ADDED = {
     'entity_features': ('touch_harms', 'weapon_target', 'touch_damage', 'visible', 'phase', 'phase_time', 'in_line',
                         'ringleader'),
-    'link': ('sword_blocked', 'sword_blocked_time', 'arrow_usable', 'rupee_reserve', 'rupees_spare', 'rupees_few'),
+    'link': ('sword_blocked', 'sword_blocked_time', 'arrow_usable', 'rupee_reserve', 'rupees_spare', 'rupees_few',
+             'shove_land_dx', 'shove_land_dy', 'shove_frames'),
     'room_state': ('frame_phase_32', 'frame_phase_64', 'wallmaster_cooldown', 'wallmaster_lure'),
 }
 FIRST_LAYERS = ('mlp_extractor.policy_net.0.weight', 'mlp_extractor.value_net.0.weight')
@@ -104,9 +109,6 @@ def source_shape(key: str) -> list:
 def check_source(checkpoint: dict) -> None:
     """Raises ConvertError unless ``checkpoint`` is exactly the source layout."""
     problems = []
-    if ACTION_SCHEMA_VERSION != SOURCE_ACTION_SCHEMA:
-        problems.append(f"this code's action schema {ACTION_SCHEMA_VERSION} is not the source's {SOURCE_ACTION_SCHEMA}"
-                        " (this converter widens observations only)")
     if checkpoint.get('action_schema_version') != SOURCE_ACTION_SCHEMA:
         problems.append(f"action_schema_version {checkpoint.get('action_schema_version')} != {SOURCE_ACTION_SCHEMA}")
     if checkpoint.get('obs_schema_version') != SOURCE_OBS_SCHEMA:

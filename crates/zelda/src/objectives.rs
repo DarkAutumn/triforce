@@ -188,6 +188,46 @@ pub fn treasure_index(name: Option<&str>) -> u8 {
     name.and_then(|n| TREASURES.iter().position(|t| *t == n)).map_or(0xFF, |i| i as u8)
 }
 
+/// The game's item id of a [`TREASURES`] name (zelda-asm `items.md`, asm:Item_IdToSlot): what a room item's id or a
+/// cave ware's id (`CaveItemIds`) holds for it. The rupee treasures are wares of the rupee ($18); `clear` (the room
+/// cleared) and `potion` beyond the blue one ($1F) have none.
+pub fn treasure_item_id(name: &str) -> Option<u8> {
+    Some(match name {
+        "bombs" => 0x00,
+        "wood-sword" => 0x01,
+        "white-sword" => 0x02,
+        "magic-sword" => 0x03,
+        "food" => 0x04,
+        "recorder" => 0x05,
+        "blue-candle" => 0x06,
+        "red-candle" => 0x07,
+        "wood-arrow" => 0x08,
+        "silver-arrow" => 0x09,
+        "bow" => 0x0A,
+        "magic-key" => 0x0B,
+        "raft" => 0x0C,
+        "ladder" => 0x0D,
+        "triforce-of-power" => 0x0E,
+        "5-rupees" => 0x0F,
+        "wand" => 0x10,
+        "book" => 0x11,
+        "blue-ring" => 0x12,
+        "red-ring" => 0x13,
+        "power-bracelet" => 0x14,
+        "letter" => 0x15,
+        "compass" => 0x16,
+        "map" => 0x17,
+        "30-rupees" | "100-rupees" => 0x18,
+        "key" => 0x19,
+        "heart-container" => 0x1A,
+        "triforce" => 0x1B,
+        "boomerang" => 0x1D,
+        "magic-boomerang" => 0x1E,
+        "potion" => 0x1F,
+        _ => return None,
+    })
+}
+
 impl Role {
     /// Its index in [`ROLES`].
     pub fn index(&self) -> u8 {
@@ -634,10 +674,13 @@ pub struct GameCompletion {
     /// told before every objective by the env that keeps it: [`GameCompletion::set_cheated_bombs`]): every "is the bag
     /// full" test of the route's rules counts his own bombs only ([`GameCompletion::own_bombs`]).
     cheated_bombs: i32,
-    /// Link's own bombs at the last objective in his room, and whether they fell there on a wall-first step (the
-    /// wall's bomb laid: [`GameCompletion::wall_first`] is over for the visit).
+    /// Link's own bombs at the last objective in his room, and whether one of them fell at the wall the step leaves
+    /// through on a wall-first step (the wall's bomb laid: [`GameCompletion::wall_first`] is over for the visit).
     visit_own_bombs: i32,
     wall_bomb_laid: bool,
+    /// Weapon bombs of Link's own laid in his room this visit: neither at the wall the step leaves through nor on the
+    /// 10th damage-free kill (what a room's `bomb_budgets` cap counts, [`GameCompletion::bomb_budget`]).
+    visit_weapon_bombs: u8,
     /// Remembered room treasure per visited room (`RoomMemory.item`).
     rooms: HashMap<MapLocation, Option<String>>,
     /// The last map objective, keyed by its route key and the room's shape then: the intact bomb walls' direction
@@ -650,7 +693,8 @@ pub struct GameCompletion {
     closest: RefCell<Vec<(ClosestKey, Option<MapLocation>)>>,
     seeded_location: Option<MapLocation>,
     waypoints: Vec<Waypoint>,
-    /// Max hearts on entering the active `heart` waypoint's cave (to tell the heart container from the other ware).
+    /// Max hearts on entering the active `heart` waypoint's cave while its ware lies there (to tell the heart
+    /// container from the other ware); none for a start in the cave after the ware was taken.
     heart_baseline: Option<i32>,
     /// The shop's item-taken flag on entering the active purchase waypoint's cave (round 26): set during the visit
     /// without the ware held, another ware was bought.
@@ -734,6 +778,7 @@ impl GameCompletion {
             cheated_bombs: 0,
             visit_own_bombs: 0,
             wall_bomb_laid: false,
+            visit_weapon_bombs: 0,
             rooms: HashMap::new(),
             last_route: None,
             collected_key_rooms: BTreeSet::new(),
@@ -980,12 +1025,18 @@ impl GameCompletion {
     /// spends in the room (3:0x5b's E wall) turns no crossing into a fight beside the opened wall (round 23's
     /// trouble with a live floor, decisions 2026-11-14). On a step through its room's own bomb wall in a
     /// `wall_first_rooms` room ([`GameCompletion::wall_first_step`], round 40) the floor is judged on Link's own bombs
-    /// as they are now, not as they came in: after the wall's bomb the room's bombs are judged again (in with 8: the
-    /// wall, 7, then the fight for them). Bombs are always Link's own ([`GameCompletion::own_bombs`]).
+    /// as they are now, the wall's bomb counted back in once it is laid (2.0.2.0, the owner, Nov 28, 3:0x5b: "only
+    /// fight the room if at 6 or fewer bombs on entry, 5 or fewer after dropping the bomb for the doorway"; its floor
+    /// is 7: in with 6, the wall, 5, the fight; in with 7, the wall, 6, a crossing). Bombs are always Link's own
+    /// ([`GameCompletion::own_bombs`]).
     fn step_treasure(&self, location: MapLocation, state: &GameView) -> Option<TreasureRule> {
         let step = self.current_step(location)?;
         let floor = self.bomb_rules.treasure_below_at(location);
-        let judged = if self.wall_first_step(location) { self.own_bombs(state) } else { self.entry_bombs };
+        let judged = if self.wall_first_step(location) {
+            self.own_bombs(state) + i32::from(self.wall_bomb_laid)
+        } else {
+            self.entry_bombs
+        };
         Some(match (step.treasure, floor) {
             (_, Some(n)) if self.takes_room_bombs(location) => {
                 if judged < i32::from(n) || state.treasure().is_some() {
@@ -1014,6 +1065,41 @@ impl GameCompletion {
             && self
                 .current_step(location)
                 .is_some_and(|step| self.map.get(location).is_some_and(|r| r.bomb_walls.contains(&step.exit)))
+    }
+
+    /// The bomb of Link's that went down since `prev` went down at the wall the current step leaves `state`'s room
+    /// through (a dungeon bomb wall, or the overworld rock wall over the step's cave): the wall intact in `prev` and
+    /// the new bomb ([`crate::bombs::new_bombs`]) in its reach. Judged by the new bomb alone: a weapon bomb laid while
+    /// the wall's bomb blasts (the game takes it from the blast on, asm:Bomb_Wield) is no wall bomb. With no new bomb
+    /// left to see (it went off within the step), the wall opening in the step says it was the wall's.
+    fn laid_at_route_wall(&self, prev: &GameView, state: &GameView) -> bool {
+        use crate::bombs::{BombTarget, new_bombs};
+        let here = state.full_location();
+        let Some(step) = self.current_step(here) else { return false };
+        let (target, opened) = match Direction::from_exit(&step.exit) {
+            Some(d) if prev.bomb_walls().iter().any(|w| w.wall_direction == d) => {
+                (BombTarget::Wall(d), !state.bomb_walls().iter().any(|w| w.wall_direction == d))
+            }
+            None if step.exit == "cave" && prev.ow_bomb_secret_closed() => {
+                let Some(tile) = self.map.get(here).and_then(|r| r.bomb_secret) else { return false };
+                (BombTarget::rock(tile), !state.ow_bomb_secret_closed())
+            }
+            _ => return false,
+        };
+        let mut fresh = new_bombs(prev, state).peekable();
+        if fresh.peek().is_none() {
+            return opened;
+        }
+        fresh.any(|b| target.in_reach(b))
+    }
+
+    /// The bomb budget in force in `state`'s room (2.0.2.0, routes.yaml `bomb_rules: {bomb_budgets}`, the owner's) and
+    /// the weapon bombs of Link's own laid there this visit (neither the wall's nor the 10th kill's), while he plays a
+    /// route step there. None: no budget.
+    pub fn bomb_budget(&self, state: &GameView) -> Option<(crate::game_map::BombBudget, u8)> {
+        let here = state.full_location();
+        self.current_step(here)?;
+        self.bomb_rules.bomb_budgets.get(&here).map(|&budget| (budget, self.visit_weapon_bombs))
     }
 
     /// The owner's ordering (decisions 2026-11-24, "Dungeon 3's bombs"): on a [`GameCompletion::wall_first_step`]
@@ -1160,6 +1246,12 @@ impl GameCompletion {
         self.current_step(state.full_location()).is_none_or(|s| s.sword)
     }
 
+    /// ARROW is played on the route step Link plays in `state`'s room (routes.yaml `arrows: false`, 2.0.2.0: 8:0x4c's
+    /// Pols Voices, crossed without a kill); true off the route and on every other step.
+    pub fn step_arrows(&self, state: &GameView) -> bool {
+        self.current_step(state.full_location()).is_none_or(|s| s.arrows)
+    }
+
     /// Link plays the route's last step, which ends the game (`exit: end`), in its room: the first frame of game
     /// mode `$13` is its success ([`game_ended`]).
     pub fn ends_game(&self, state: &GameView) -> bool {
@@ -1197,18 +1289,27 @@ impl GameCompletion {
 
     /// The route's bomb rules (round 37, routes.yaml `bomb_rules:`) take BOMB as a weapon off in `state`'s room, after
     /// [`GameCompletion::objectives`] for `state`: it is one of the owner's rooms where a bomb only opens the way
-    /// (`wall_only`, 3:0x5b on `d3first`), the current step takes the room's own bombs (`treasure_wall_only`, round
-    /// 40: the owner, Nov 26, "we should NOT be using bombs in rooms we fight for bombs"), or (`fights_only`) a
-    /// dungeon room the objective does not fight (the route only crosses it, or its fight is over: a room that stops
-    /// being a fight stops offering BOMB). There the env caps the family's mode, or the step's, at `required`
-    /// (`env::config::ItemsConfig::on_step`): the bomb that opens the wall the objective leaves through and the 10th
-    /// damage-free kill's (arming a forced drop of four, always allowed: the owner, Nov 22), nothing else; `never`
-    /// stays never.
+    /// (`wall_only`), the current step takes the room's own bombs (`treasure_wall_only`, round 40: the owner, Nov 26,
+    /// "we should NOT be using bombs in rooms we fight for bombs"), or (`fights_only`) a dungeon room the objective
+    /// does not fight (the route only crosses it, or its fight is over: a room that stops being a fight stops offering
+    /// BOMB). A room with its own bomb budget ([`GameCompletion::bomb_budget`], 2.0.2.0) is none of the first two:
+    /// the owner set its bombs himself; `fights_only` still holds there. Where it is off the env caps the family's
+    /// mode, or the step's, at `required` (`env::config::ItemsConfig::on_step`): the bomb that opens the wall the
+    /// objective leaves through and the 10th damage-free kill's (arming a forced drop of four, always allowed: the
+    /// owner, Nov 22; but not in a `tenth_off` room, [`GameCompletion::tenth_bomb`]), nothing else; `never` stays
+    /// never.
     pub fn weapon_bombs_off(&self, state: &GameView) -> bool {
         let here = state.full_location();
-        self.bomb_rules.wall_only.contains(&here)
-            || (self.bomb_rules.treasure_wall_only && self.takes_room_bombs(here))
+        let budget = self.bomb_budget(state).is_some();
+        (!budget && self.bomb_rules.wall_only.contains(&here))
+            || (!budget && self.bomb_rules.treasure_wall_only && self.takes_room_bombs(here))
             || (self.bomb_rules.fights_only && here.level != 0 && self.last_kind != ObjectiveKind::Fight)
+    }
+
+    /// The 10th damage-free kill's bomb is offered in `state`'s room (`env::config::BombUse::allows`): everywhere but
+    /// the route's `bomb_rules: {tenth_off}` rooms (the owner, Nov 28: 9:0x62 on `d3first`).
+    pub fn tenth_bomb(&self, state: &GameView) -> bool {
+        !self.bomb_rules.tenth_off.contains(&state.full_location())
     }
 
     /// The route's carrier targets apply in `state`'s room (round 40, `BombRules::carrier_targets`): the switch is on,
@@ -1221,12 +1322,6 @@ impl GameCompletion {
             && here.level != 0
             && !here.in_cave
             && self.current_step(here).is_some_and(|step| step.carriers)
-    }
-
-    /// A room's cheated wall bomb follows the objective (round 40, `BombRules::wall_grant_follows_objective`: routes.yaml
-    /// `wall_grant: objective`), not the room (`crate::cheats::CheatLedger::follow_objective`).
-    pub fn wall_grant_follows_objective(&self) -> bool {
-        self.bomb_rules.wall_grant_follows_objective
     }
 
     /// The room edge (N/S/E/W) the route step Link plays in `state`'s room leaves through: the step
@@ -1342,13 +1437,22 @@ impl GameCompletion {
         if entered && self.apply_off_pending(state) && self.repick {
             self.pick_step(state);
         }
-        // The owner's ordering (`wall_first`) ends the moment the wall's bomb is laid: Link's own bombs fell in the room
-        // on its wall-first step (under `wall_only` a bomb there is the wall's, or the 10th kill's).
+        // Link's own bombs that fell in the room since the last objective: the wall's (the one the step leaves
+        // through: the owner's ordering, `wall_first`, ends the moment it is laid), the 10th kill's, or a weapon's
+        // (what a room's bomb budget counts). An on-demand bomb is no own bomb: it never moves these.
         let own = self.own_bombs(state);
         if entered || prev.is_none() {
             self.wall_bomb_laid = false;
-        } else if own < self.visit_own_bombs && self.wall_first_step(here) {
-            self.wall_bomb_laid = true;
+            self.visit_weapon_bombs = 0;
+        } else if let Some(prev) = prev
+            && own < self.visit_own_bombs
+        {
+            if self.laid_at_route_wall(prev, state) {
+                self.wall_bomb_laid |= self.wall_first_step(here);
+            } else if !(prev.next_kill_arms_drop() && self.tenth_bomb(prev)) {
+                let fell = u8::try_from(self.visit_own_bombs - own).unwrap_or(u8::MAX);
+                self.visit_weapon_bombs = self.visit_weapon_bombs.saturating_add(fell);
+            }
         }
         self.visit_own_bombs = own;
         self.open_raft_crossings(state);
@@ -1558,13 +1662,18 @@ impl GameCompletion {
         let cave = waypoint.location;
         let room = MapLocation::new(cave.level, cave.value, false);
         let here = state.full_location();
-        if heart && here == cave && self.heart_baseline.is_none() {
+        // The heart baseline is taken on the first frame in the cave while the ware still lies there. A start inside
+        // the cave after it was taken (a curriculum point past the pickup: 2.0.2.0's 0:0x2f and 0:0x47 tracks) takes
+        // none and the waypoint is done: the pickup was before the episode, and a baseline taken after it (12 at 0x2f,
+        // once the container lifted 11 to 12) read every exit as the other ware taken.
+        let done = waypoint_done(&self.map, waypoint, state);
+        if heart && here == cave && self.heart_baseline.is_none() && !done {
             self.heart_baseline = Some(state.max_health());
         }
         if purchase && here == cave && self.shop_baseline.is_none() {
             self.shop_baseline = Some(item_taken(cave, state));
         }
-        if waypoint_done(&self.map, waypoint, state) {
+        if done {
             if heart && self.heart_baseline.is_some_and(|b| state.max_health() <= b) {
                 self.missed = Some(format!("took the other ware in {cave}, not the heart container"));
             }

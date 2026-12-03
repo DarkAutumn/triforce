@@ -16,7 +16,7 @@ A network with memory returns a new state beside its heads; the server keeps it 
 """
 
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Optional
+from typing import Any, Callable, ClassVar, Optional
 
 import torch
 from torch import nn
@@ -217,6 +217,23 @@ class LabNet(nn.Module):
 
     def get_value(self, obs) -> torch.Tensor:
         return self._heads(self._batch(obs)).value
+
+    def evaluate_and_joint(self, obs, mask=None, actions=None) -> tuple[PolicyOutput, Callable[[], torch.Tensor]]:
+        """``evaluate``'s output and a function giving ``joint_log_probs`` of the same rows, from one forward (a
+        learner's minibatch scored and KL'd against its teacher: Perf56, docs/performance.md "Where a lab training's
+        time goes"). A network that overrides ``evaluate`` and ``joint_log_probs`` overrides this too."""
+        obs = self._batch(obs)
+        heads = self._heads(obs)
+        mask = self._mask(obs, mask)
+        out = factored_evaluate(heads, mask, actions)
+        out.aux = heads.aux
+        return out, lambda: factored_joint(heads, mask)
+
+    def joint_and_value(self, obs, mask=None) -> tuple[torch.Tensor, torch.Tensor]:
+        """``joint_log_probs`` and ``get_value`` of the same rows from one forward (a teacher's labels)."""
+        obs = self._batch(obs)
+        heads = self._heads(obs)
+        return factored_joint(heads, self._mask(obs, mask)), heads.value
 
     def get_action(self, obs, mask=None, deterministic=False) -> torch.Tensor:
         return self.evaluate(obs, mask, deterministic=deterministic).actions

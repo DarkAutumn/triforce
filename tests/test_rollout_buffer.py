@@ -199,7 +199,7 @@ def test_episode_metrics_summary():
         return {'episode_steps': steps, 'episode_frames': frames, 'reward_total': reward_total,
                 'episode_rewards': rewards, **extra}
 
-    move16, sword_e, wait4 = [0, 0, 2], [2, 3, 0], [1, 0, 0]
+    move16, sword_e, wait4 = [0, 0, 2], [2, 3, 0], [1, 0, 1]
     code = INTERRUPTS.index
     first = second = RolloutMetrics()          # one rollout's metrics; two names for the two batches
     first.add_steps([move16, sword_e], [16, 10], [0, code('damage')])

@@ -269,7 +269,9 @@ fn a_clip_carried_on_into_the_next_room_counts_as_done() {
     let Some(nes) = open_core() else { return };
     let gels_gone: Vec<(u16, u8)> = (1..12).map(|slot| ((zelda::tables::OBJ_ID.0 + slot) as u16, 0)).collect();
     let mut env = room_env(nes, "stalfos-keese-gel", "4_21s_0", true, &gels_gone);
-    let plan = ["MOVE N 4", "MOVE N 32", "MOVE N 32", "CLIP N", "MOVE S 8", "BOMB N", "WAIT 32", "WAIT 32", "WAIT 32"];
+    let plan = ["MOVE N 4", "MOVE N 32", "MOVE N 32", "CLIP N", "MOVE S 8", "BOMB N"]
+        .into_iter()
+        .chain(std::iter::repeat_n("WAIT 16", 6));
     for text in plan {
         act(&mut env, text);
     }

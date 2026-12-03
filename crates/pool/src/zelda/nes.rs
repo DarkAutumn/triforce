@@ -220,6 +220,7 @@ fn inner_snapshot<S: Clone>(snapshot: &SessionSnapshot<PoolState<S>>) -> Session
         just_exited_cave: snapshot.just_exited_cave,
         total_frames: snapshot.total_frames,
         steps: snapshot.steps,
+        watch: snapshot.watch.clone(),
     }
 }
 
@@ -256,6 +257,7 @@ impl<S: Clone, St: StateStore<S>> StateStore<PoolState<S>> for PoolStore<St> {
             just_exited_cave: snapshot.just_exited_cave,
             total_frames: snapshot.total_frames,
             steps: snapshot.steps,
+            watch: snapshot.watch,
         })
     }
 

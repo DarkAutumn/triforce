@@ -1,6 +1,6 @@
 //! A game session: emulator, option executor and game model.
 
-use crate::actions::{Action, ActionMask, compute_action_mask};
+use crate::actions::{Action, ActionMask, compute_action_mask_on_demand};
 use crate::clips::{self, OpenClip};
 use crate::change::{Change, LookAhead};
 use crate::enums::{ActionKind, Direction};
@@ -12,6 +12,7 @@ use crate::nes::Nes;
 use crate::rng;
 use crate::room_entry::{is_pre_entry, make_room_fresh, pending_room, randomize_spawn};
 use crate::vars::Var;
+use crate::watch::Watch;
 use crate::whirlwind::Warp;
 use rand::Rng;
 use std::sync::Arc;
@@ -39,7 +40,9 @@ pub struct LoadOptions {
     pub entry: Option<crate::room_entry::EntryDraw>,
 }
 
-/// Everything needed to resume a session exactly.
+/// Everything needed to resume a session exactly: the machine, the executor's flags, the counters and the watch (what a
+/// player watching the frames so far remembers, `crate::watch`). A state decoded from bytes (`TFZSTATE` files, replay
+/// keyframes, chain checkpoints) has none: the format holds the machine only, so its watch starts unwatched.
 #[derive(Clone, Debug)]
 pub struct SessionSnapshot<S> {
     pub machine: S,
@@ -47,10 +50,11 @@ pub struct SessionSnapshot<S> {
     pub just_exited_cave: bool,
     pub total_frames: u64,
     pub steps: u64,
+    pub watch: Watch,
 }
 
-/// Everything needed to continue a session mid-episode exactly (search): the snapshot plus the real-frame counter
-/// (the ledger's discount and expiry read it), the credit ledger and the current state and mask.
+/// Everything needed to continue a session mid-episode exactly (search): the snapshot (with the watch) plus the
+/// real-frame counter (the ledger's discount and expiry read it), the credit ledger and the current state and mask.
 #[derive(Clone, Debug)]
 pub struct SessionCheckpoint<S> {
     snapshot: SessionSnapshot<S>,
@@ -60,6 +64,10 @@ pub struct SessionCheckpoint<S> {
     mask: ActionMask,
     open_clip: Option<OpenClip>,
 }
+
+/// The fewest frames a [`Session::trial`] judges an action on (2.0.2.0): a shorter action is followed by frames of
+/// no buttons up to it.
+pub const MIN_TRIAL_FRAMES: u32 = 4;
 
 /// What [`Session::trial`] found.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -117,6 +125,10 @@ pub struct Session<N: Nes> {
     /// ([`crate::darknut_rules::bomb_catch`]); 0: no such limit (round 40, Darknut40's switched-off proposal, a
     /// family's `items.bomb_catch`). The env sets it every step, 0 where a single bomb is right.
     bomb_catch: u8,
+    /// What is offered on demand (2.0.2.0, `crate::cheats::OnDemand`: BOMB with an empty bag, ARROW with no rupee
+    /// to spare): the mask lifts the game's refusal for lack of the item, and [`Session::act`] writes the one unit in
+    /// before such an action plays. The env sets it every step.
+    on_demand: crate::cheats::OnDemand,
     /// RECORDER only facing these ways ([`Direction::value`] bits; 0: not at all), round 26: the route's rule
     /// (`crate::objectives::GameCompletion::recorder_facings`: the whirlwind's count, the pond, a Digdogger fought);
     /// None: the game state's alone ([`crate::actions::recorder_wanted`]).  The env sets it every step.
@@ -168,6 +180,7 @@ impl<N: Nes> Session<N> {
             vetoed_wraps: Vec::new(),
             bomb_targets: None,
             bomb_catch: 0,
+            on_demand: crate::cheats::OnDemand::NONE,
             recorder_facings: None,
             warp: None,
             arrow_facings: None,
@@ -333,6 +346,16 @@ impl<N: Nes> Session<N> {
         self.refresh_mask();
     }
 
+    /// What is offered on demand ([`Session::act`] writes the unit in when it is chosen); the mask is recomputed when
+    /// it changes.
+    pub fn set_on_demand(&mut self, on_demand: crate::cheats::OnDemand) {
+        if self.on_demand == on_demand {
+            return;
+        }
+        self.on_demand = on_demand;
+        self.refresh_mask();
+    }
+
     /// The whirlwind step the engine plays here (round 36's dock warp, round 40's whirlwind macro; None: none); the
     /// mask is recomputed when it changes.
     pub fn set_warp(&mut self, warp: Option<Warp>) {
@@ -429,6 +452,7 @@ impl<N: Nes> Session<N> {
         opts: &LoadOptions,
         rng: &mut R,
     ) -> Result<&Arc<GameView>, ZeldaError> {
+        self.machine.watch.reset();
         let nes = &mut self.machine.nes;
         nes.restore(state);
         self.executor.reset();
@@ -487,6 +511,17 @@ impl<N: Nes> Session<N> {
         Ok(self.state())
     }
 
+    /// Forgets the watch (the machine was replaced underneath the session: a savestate loaded, the console reset).
+    pub fn reset_watch(&mut self) {
+        self.machine.watch.reset();
+    }
+
+    /// Holds the raw controller byte for one real frame through the machine (the frame counter and the watch see it),
+    /// without rebuilding the state: movie playback, which rebuilds once at its end.
+    pub fn run_frame(&mut self, buttons: u8) {
+        self.machine.step(buttons, 1);
+    }
+
     /// Writes variables at the current frame (no emulation) and rebuilds the state and mask.
     pub fn apply_ram(&mut self, values: &[(Var, u8)]) -> &Arc<GameView> {
         for &(var, value) in values {
@@ -512,12 +547,14 @@ impl<N: Nes> Session<N> {
             just_exited_cave: self.executor.just_exited_cave,
             total_frames: self.total_frames,
             steps: self.steps,
+            watch: self.machine.watch.clone(),
         }
     }
 
-    /// Resumes a snapshot without stepping (steps and total frames come from the snapshot).
+    /// Resumes a snapshot without stepping (steps, total frames and the watch come from the snapshot).
     pub fn restore(&mut self, snapshot: &SessionSnapshot<N::State>) -> &Arc<GameView> {
         self.machine.nes.restore(&snapshot.machine);
+        self.machine.watch.clone_from(&snapshot.watch);
         self.executor.was_in_cave = snapshot.was_in_cave;
         self.executor.just_exited_cave = snapshot.just_exited_cave;
         self.total_frames = snapshot.total_frames;
@@ -530,8 +567,8 @@ impl<N: Nes> Session<N> {
         self.state()
     }
 
-    /// An exact checkpoint of the session mid-episode (unlike `snapshot`, it keeps the frame counter and the
-    /// credit ledger, so `resume` continues bit-identically).
+    /// An exact checkpoint of the session mid-episode (unlike `snapshot`, it keeps the frame counter and the credit
+    /// ledger, so `resume` continues bit-identically).
     pub fn checkpoint(&self) -> SessionCheckpoint<N::State> {
         SessionCheckpoint {
             snapshot: self.snapshot(),
@@ -552,6 +589,7 @@ impl<N: Nes> Session<N> {
         self.total_frames = s.total_frames;
         self.steps = s.steps;
         self.machine.frame = checkpoint.frame;
+        self.machine.watch.clone_from(&s.watch);
         self.ledger.clone_from(&checkpoint.ledger);
         self.state.clone_from(&checkpoint.state);
         self.mask = checkpoint.mask;
@@ -583,17 +621,39 @@ impl<N: Nes> Session<N> {
         self.stash.is_some()
     }
 
-    /// Executes one option and returns what changed.
+    /// Executes one option and returns what changed (a plain WAIT as the WAIT toward Link's facing,
+    /// [`Action::resolved`], which the change reports). An action offered on demand ([`Session::set_on_demand`]) and
+    /// allowed by the mask gets its unit written in first (one bomb, one rupee), which the change's `previous` holds
+    /// and `on_demand` names; a masked one (a lenient caller) is played as the game would, with nothing written. When
+    /// the option fails, the unit written for it is taken out again (no unit in RAM the ledger never hears of).
     pub fn act(&mut self, action: Action) -> Result<Change, ZeldaError> {
+        let on_demand = if self.on_demand.offers(action.kind) && self.mask.is_allowed(&action) {
+            crate::cheats::CheatItem::of_kind(action.kind)
+        } else {
+            None
+        };
+        let mut before = 0;
+        if let Some(item) = on_demand {
+            before = self.state.as_ref().ok_or(ZeldaError::NotLoaded)?.var(item.var());
+            self.machine.set_var(item.var(), u8::try_from(before + 1).unwrap_or(u8::MAX));
+            self.rebuild();
+        }
         let prev = self.state.clone().ok_or(ZeldaError::NotLoaded)?;
+        let action = action.resolved(&prev);
         let (total, steps) = (self.total_frames, self.steps);
         self.executor.dock_clips = self.clips_effective();
-        let result = self.executor.execute(
-            &mut self.machine,
-            &action,
-            &prev,
-            &mut capture(total, steps),
-        )?;
+        let result = match self.executor.execute(&mut self.machine, &action, &prev, &mut capture(total, steps)) {
+            Ok(result) => result,
+            Err(e) => {
+                if let Some(item) = on_demand
+                    && i32::from(self.machine.nes.peek(item.var().addr())) == before + 1
+                {
+                    self.machine.set_var(item.var(), u8::try_from(before).unwrap_or(0));
+                    self.rebuild();
+                }
+                return Err(e);
+            }
+        };
         self.total_frames += result.frames as u64;
         self.steps += 1;
         let mut curr = Arc::new(self.build_state());
@@ -627,16 +687,22 @@ impl<N: Nes> Session<N> {
             self.look_ahead,
         );
         change.clip_finished_by_move = finished;
+        change.on_demand = on_demand;
         self.state = Some(curr);
         Ok(change)
     }
 
-    /// Executes `action` as a trial (act modes' foresight, `policy::act::Foresight`) and comes back to exactly where
-    /// the session stood: the machine (RAM, the game's random numbers, CPU and PPU), the frame and step counters, the
-    /// credit ledger, the state, the mask, the open clip and the last pre-entry snapshot. It runs in simulation mode
-    /// (nothing rendered, published or paced; a recording is cut back to the restore point) without the weapon
-    /// look-ahead (only Link's health is wanted). `rng_phase`: first write the game's random numbers at this phase
-    /// ([`crate::rng::write`]), a redrawn future; None: the game's own future.
+    /// Executes `action` as a trial (act modes' foresight, `policy::act::Foresight`, and the lab's tried labels) and
+    /// comes back to exactly where the session stood: the machine (RAM, the game's random numbers, CPU and PPU), the
+    /// frame and step counters, the credit ledger, the state, the mask, the open clip and the last pre-entry snapshot.
+    /// It runs in simulation mode (nothing rendered, published or paced; a recording is cut back to the restore point)
+    /// without the weapon look-ahead (only Link's health is wanted). `rng_phase`: first write the game's random
+    /// numbers at this phase ([`crate::rng::write`]), a redrawn future; None: the game's own future.
+    ///
+    /// An action shorter than [`MIN_TRIAL_FRAMES`] is judged on that many frames: frames of no buttons follow it, and
+    /// what they cost counts as the action's (the lead's decision, 2.0.2.0: WAIT 0 is 1 frame and WAIT D 0 2, and
+    /// a guard or planner judging them on those alone would almost never refuse them; the shortest action before
+    /// schema 4 ran 4-5).
     pub fn trial(&mut self, action: Action, rng_phase: Option<u32>) -> Result<TrialOutcome, ZeldaError> {
         let checkpoint = self.checkpoint();
         let pre_entry = self.executor.last_pre_entry.take();
@@ -649,26 +715,42 @@ impl<N: Nes> Session<N> {
         }
         let start = self.machine.frame;
         let result = self.act(action);
+        // The frames of no buttons up to the horizon, and what they cost: hearts, life, a Bubble's touch.
+        let padded = match &result {
+            Ok(change) if !change.state.game_over() && self.machine.frame - start < u64::from(MIN_TRIAL_FRAMES) => {
+                self.machine.step(0, MIN_TRIAL_FRAMES - (self.machine.frame - start) as u32);
+                let after = self.build_state();
+                let rose = |var: Var| after.peek(var.addr()) > change.state.peek(var.addr());
+                Some((
+                    (change.state.health() - after.health()).max(0.0),
+                    after.game_over(),
+                    rose(Var::SwordBlockedLongTimer) || rose(Var::SwordBlocked),
+                ))
+            }
+            _ => None,
+        };
         let frames = (self.machine.frame - start) as u32;
         self.resume(&checkpoint);
         self.look_ahead = look_ahead;
         self.set_simulating(simulating);
         self.executor.last_pre_entry = pre_entry;
         let change = result?;
+        let (lost, over, touched) = padded.unwrap_or((0.0, false, false));
         Ok(TrialOutcome {
-            health_lost: change.health_lost,
-            game_over: change.state.game_over(),
-            blocked: change.bubble_touched(),
+            health_lost: change.health_lost + lost,
+            game_over: change.state.game_over() || over,
+            blocked: change.bubble_touched() || touched,
             frames,
         })
     }
 
     fn build_state(&self) -> GameView {
-        GameView::new(
+        GameView::watched(
             &self.machine.ram_image(),
             self.machine.frame,
             self.executor.just_exited_cave,
             self.map.clone(),
+            self.machine.watch.clone(),
         )
     }
 
@@ -679,7 +761,7 @@ impl<N: Nes> Session<N> {
     }
 
     fn compute_mask(&self, state: &GameView) -> ActionMask {
-        let mut mask = compute_action_mask(state);
+        let mut mask = compute_action_mask_on_demand(state, self.on_demand);
         if let Some(facings) = self.recorder_facings {
             mask.disallow_kind(ActionKind::Recorder);
             if facings & state.link.direction.value() != 0 && crate::actions::recorder_playable(state) {
@@ -775,7 +857,7 @@ fn dock_warp_mask(state: &GameView, level: u8, clips_on: bool) -> Option<ActionM
             return None;
         }
         if shot_out {
-            only.allow(ActionKind::Wait, None);
+            only.allow(ActionKind::Wait, Some(crate::actions::facing(state)));
         } else {
             only.allow(ActionKind::Recorder, None);
         }
@@ -856,5 +938,6 @@ fn capture<N: Nes>(
         just_exited_cave: e.just_exited_cave,
         total_frames,
         steps,
+        watch: m.watch.clone(),
     }
 }

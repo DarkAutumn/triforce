@@ -62,35 +62,28 @@ pub const MAX_FRAMES: u32 = 64;
 /// The most frames counted at one grid point ([`GridPoint::lingers`]).
 const MAX_LINGER: u32 = 16;
 
-/// The chase target now ([`chase`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Chase {
-    /// `$60`: the monsters chase the stored point, not Link.
-    pub other: bool,
-    /// `$61`, `$62`.
-    pub x: u8,
-    pub y: u8,
-    /// Frames until the flag toggles ([`flip_frames`]).
-    pub flip: u32,
-}
-
-/// The chase target and the frames to its next flip.
-pub fn chase(ram: &[u8]) -> Chase {
-    Chase { other: ram[IS_CHASING_OTHER] != 0, x: ram[CHASE_X], y: ram[CHASE_Y], flip: flip_frames(ram) }
-}
-
 /// Frames until the next flip of `$60`, counting the next frame as 1. The NMI ticks every long timer on a frame that
 /// starts with LongTimerCycle at 0 (asm:Nmi_Isr@UpdateTimers), before the play update reads `ChaseLongTimer` and
 /// flips when it is 0 (asm:Mode5Play_UpdateWorld@UpdateWeapons): timer 0 flips on the next frame; timer T on the
 /// frame of its T-th tick, the first `cycle + 1` frames away, the others 10 apart. Play only: the submenu and a
 /// pause stop the ticks, and Link's leaving the room skips the flip.
 pub fn flip_frames(ram: &[u8]) -> u32 {
-    let timer = ram[CHASE_LONG_TIMER] as u32;
-    if timer == 0 {
-        return 1;
+    crate::belief::flip_frames(ram[CHASE_LONG_TIMER] as u32, ram[LONG_TIMER_CYCLE])
+}
+
+/// The chance a wanderer's turn timer is out `frames` updates from now (the observation's `entity_chase`
+/// `timer_turn`, schema 11), not read from `Wanderer_ObjTurnTimer`: its last turn reloaded it with `Random,X` (0-255
+/// alike) and each update of its own counts it down (asm:Wanderer_MoveAndTurn), so a reload `T` is out from `T`
+/// updates after the turn on; a grid point passed without a turn since (`memory.quiet`) rules out every `T` that was
+/// out there. The share of the reloads still possible that are out by then; 1 while it is known out (spawned in the
+/// room, not turned yet: [`crate::watch::TurnMemory::out`]).
+pub fn timer_turn_chance(memory: &crate::watch::TurnMemory, frames: u32) -> f32 {
+    let low = memory.quiet.map_or(0, |q| q + 1);
+    if memory.out || low > 255 {
+        return 1.0;
     }
-    let cycle = (ram[LONG_TIMER_CYCLE] as u32).min(9);
-    cycle + 1 + 10 * (timer - 1)
+    let high = (memory.since + frames).min(255);
+    if high < low { 0.0 } else { (high - low + 1) as f32 / (256 - low) as f32 }
 }
 
 /// How a monster turns at a grid point.
@@ -291,11 +284,17 @@ impl TurnAt {
     }
 }
 
-/// The next grid-point decision of the object in RAM `slot` against the current chase target and against Link, for
+/// The next grid-point decision of the object in RAM `slot` against the chase target as RAM holds it (`$61/$62`) and
+/// against Link ([`turn_toward`]): the game's own answer, for probes and checks.
+pub fn turn_at(ram: &[u8], slot: usize) -> Option<TurnAt> {
+    turn_toward(ram, slot, (ram[CHASE_X], ram[CHASE_Y]))
+}
+
+/// The next grid-point decision of the object in RAM `slot` against the chase target `target` and against Link, for
 /// a live monster with a [`rule`]: not spawning or dying, not knocked back (asm:Shove_Update moves it instead), not
 /// frozen by the clock or a stun (asm:Wanderer_Update makes no decision then; the walkers that enter
-/// asm:Wanderer_MoveAndTurn directly do not move then).
-pub fn turn_at(ram: &[u8], slot: usize) -> Option<TurnAt> {
+/// asm:Wanderer_MoveAndTurn directly do not move then). `timer_turn` reads the turn timer RAM holds (probes only).
+pub fn turn_toward(ram: &[u8], slot: usize, target: (u8, u8)) -> Option<TurnAt> {
     let rule = rule(ram, slot)?;
     if ram[OBJ_METASTATE + slot] != 0
         || ram[OBJ_SHOVE_DIR + slot] != 0
@@ -310,7 +309,7 @@ pub fn turn_at(ram: &[u8], slot: usize) -> Option<TurnAt> {
         // each grid point (asm:Vire_HopYOffsets sum to 0), so the decision is made on the row at or below it.
         point.y = point.y.wrapping_add(ROW_PHASE.wrapping_sub(point.y) & 0x0F);
     }
-    let (tx, ty) = (ram[CHASE_X], ram[CHASE_Y]);
+    let (tx, ty) = target;
     let (lx, ly) = (ram[OBJ_X], ram[OBJ_Y]);
     let (mx, my) = (point.x, point.y);
     Some(match rule {
@@ -447,5 +446,19 @@ mod tests {
         let t = turn_at(&r, 1).unwrap();
         assert_eq!(t.toward, None);
         assert_eq!(t.timer_turn, Some(8));
+    }
+
+    #[test]
+    fn the_turn_timer_is_an_expectation_over_its_draws() {
+        use crate::watch::TurnMemory;
+        let m = |since, quiet| TurnMemory { since, quiet, out: false };
+        // Just turned: 16 of the 256 reloads are out within 15 updates.
+        assert_eq!(timer_turn_chance(&m(0, None), 15), 16.0 / 256.0);
+        // A grid point 40 updates after it passed without a turn: the reloads 0-40 are ruled out.
+        assert_eq!(timer_turn_chance(&m(40, Some(40)), 16), 16.0 / 215.0);
+        assert_eq!(timer_turn_chance(&m(240, Some(200)), 16), 1.0);
+        assert_eq!(timer_turn_chance(&m(300, Some(300)), 1), 1.0);
+        // Spawned in the room and not turned yet: out.
+        assert_eq!(timer_turn_chance(&TurnMemory { out: true, ..m(3, None) }, 0), 1.0);
     }
 }
