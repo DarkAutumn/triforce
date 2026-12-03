@@ -75,6 +75,13 @@ code, the data and the `wizzrobe` token group (`groups.yaml`).
 | boss-manhandla | gen2-boss-manhandla/t61c-s2 | the same (seed 4162) | 583 steps/s (normal 576): IN BOUNDS | all judged healthy (it1500, final) | D3 from its entrance 79.0%, from the start 73.7%; 3x4d hearts lost 0.38; D8 from D6's triforce 99.3% |
 | walkers | gen2-walkers/t61b-s1 | +733 from gen2-walkers/s1, `--shares like-like@d3first=2`, the Breakfast Room's floor 3 (Teach61, gen29) | 1,066 steps/s: NO NORMAL | all judged healthy (it733, final) | seed 4161. Stage60's 4x32 loss (1.03 hearts a visit, gen1 0.42) was the room's play, not its arrivals: gen2-walkers/s1 from the walked state at 0-1 bombs lost 0.89 at full hearts and 1.24 at 2.5-3.5; t61b-s1 0.28 and 0.59. Training 4x32 W 0.80 -> 0.91, hits 1.13 -> 0.49 (3.9 -> 7.1 episodes an iteration). Chains, all 18 scopes against gen2: D4 from D3's triforce 83.3% (+35.0 ± 3.5; gen1 82.7%), from the entrance 86.0% (+27.3 ± 3.5; gen1 87.7%), D3 +6.3/+4.3, D5 +12.0/+6.3, D9 +3.0/+3.3, nothing below noise (D2 entrance -0.3 ± 0.3). 4x32 from D3's triforce hearts lost 0.42, 298/300; over every 4x32 visit lost 0.56 -> 0.20, deaths 26 -> 2; 4x12 vire deaths 17 -> 3, 5x47 gibdo 12 -> 0. With Gleeok t61a-s1: D4 95.0% / 94.7% (gen1 82.7% / 87.7%). **Shipped: it733** |
 | walkers | gen2-walkers/t61b-s2 | the same (seed 4162) | 818 steps/s: NO NORMAL | all judged healthy (it733, final) | D4 77.3% / 81.0% (paired vs s1 -6.0 ± 3.3 / -5.0 ± 2.9), D9 +2.0/+3.7 vs s1, the rest within ±2; 4x32 hearts lost 0.40, 300/300; with Gleeok t61a-s1 D4 92.3% / 97.7% |
+| goriya | gen2-goriya/t61e-s1 | +733 from gen2-goriya/s1, (7, 0x1b) out of `room_kills` (Teach61, gen30) | 979 steps/s (normal 807): IN BOUNDS | all judged healthy (it733, final) | seed 4161. The route meets 7x1b once with all six Blue Goriyas; half its training starts had 1-5 banked as kills. 7x49 and 7x1a stay staged: they lose no more than gen1 in the chains (0.38 vs 0.50 and 0.21 vs 0.18 hearts a visit). Chains: D7 from D5's triforce 74.3% (gen2 56.0%, gen1 78.3%), from the entrance 91.3% (77.3%, 83.3%); 7x1b hearts lost 0.59 from the leg (gen2 1.58, gen1 0.80) and 0.45 from the entrance (1.14, 0.67), passed 274/290 and 300/300; D1 and D2 100%. With Digdogger t61d-s1: D7 77.3% / 89.3%. **Shipped: it733** |
+| goriya | gen2-goriya/t61e-s2 | the same (seed 4162) | 1,169 steps/s (normal 887): IN BOUNDS | all judged healthy (it733, final) | D7 67.3% / 84.7% (paired vs s1 -7.0 ± 3.3 / -6.7 ± 2.5); 7x1b hearts lost 0.84 from the entrance, 293/300 |
+| boss-digdogger | gen2-boss-digdogger/t61d-s1 | +733 from gen2-boss-digdogger/s1-c1, `chain_hp` 0.5 (was 1.0) and the other half hp [0.15, 0.45] (Teach61, gen30) | 612 steps/s (normal 579): IN BOUNDS | all judged healthy (it733, final) | seed 4161. From the leg 7x1c met 2-3.5 hearts in 38 of 244 arrivals and passed 13 (gen1 34 of 38); this draws 2-3.5 hearts on 42% of its resets (the table 17%). D7 from D5's triforce 64.7% (gen2 56.0%, gen1 78.3%), from the entrance 82.3% (77.3%, 83.3%), D5 90.3% (88.0%); 7x1c from the leg passed 208/240, hearts lost 1.51 (gen2 2.06, gen1 0.81) |
+| boss-digdogger | gen2-boss-digdogger/t61d-s2 | the same (seed 4162) | 637 steps/s (normal 582): IN BOUNDS | all judged healthy (it733, final) | D7 55.7% / 83.3%, D5 92.0%; 7x1c from the leg 189/223, hearts lost 1.78 |
+| boss-digdogger | gen2-boss-digdogger/t61f-s1, s2 | +733 more from t61d-s1, the same task (try 2; seeds 4171, 4172) | 479 / 373 steps/s (normal 578 / 577): IN BOUNDS / OUT OF BOUNDS, 39% below for 106 min (15:09-16:55, load 45) | both healthy (it733, final) | no gain: D7 from the leg 61.0% / 64.3%, from the entrance 78.3% / 79.7% |
+| boss-digdogger | gen2-boss-digdogger/t61g-s1 | +733 from t61d-s1 on `chain_hp.d3first.json` refit from Stage60's 18 gen2 scopes (training-mistakes M22; 7x1c's draw full 42% -> 21%, mean 7.1 -> 6.2) (try 3, gen31) | 585 steps/s (normal 569): IN BOUNDS | all judged healthy (it733, final) | seed 4181. P1's starts check (gen31): 7_1cw draws ≤½ the containers 63%, full 11%, mean 4.5♥ against the arrivals' 27%, 22%, 6.2♥ (the hurt half's doing, meant). D7 from the leg 65.7%, from the entrance 84.0%, D5 91.0%; with Goriya t61e-s1 (what ships): from the leg 82.7% (gen1 78.3%, +4.3 ± 3.4; t61d-s1 with it 77.3%), from the entrance 94.0% (+10.7 ± 2.6); 7x1c from the leg passed 265/279, hearts lost 1.46, frames median 1,915 (gen2 2,168, gen1 1,287). **Shipped: it733** |
+| boss-digdogger | gen2-boss-digdogger/t61g-s2 | the same (seed 4182) | 686 steps/s (normal 573): IN BOUNDS | all judged healthy (it733, final) | D5 92.3%; with Goriya t61e-s1 D7 71.7% / 88.3%, 7x1c from the leg hearts lost 2.43 |
 
 ### The fourteen ships
 
@@ -85,8 +92,46 @@ boss-dodongo `gen2-boss-dodongo/s1`, boss-digdogger `gen2-boss-digdogger/s1-c1`,
 ganon `gen2-ganon/s1`: each its run's final checkpoint, each judged healthy there.
 
 Teach61 (Dec 2; the owner: "train in a way that works"): boss-gleeok is now `gen2-boss-gleeok/t61a-s1`,
-boss-manhandla `gen2-boss-manhandla/t61c-s1` and walkers `gen2-walkers/t61b-s1` (the table's last rows), each its
-final checkpoint, healthy; the store team `gen2-teachers` names them once the lead updates its slots.
+boss-manhandla `gen2-boss-manhandla/t61c-s1`, walkers `gen2-walkers/t61b-s1`, goriya `gen2-goriya/t61e-s1` and
+boss-digdogger `gen2-boss-digdogger/t61g-s1` (the table's last rows), each its final checkpoint, healthy: the store
+team `gen2-teachers-b` (base `gen2-teachers`, those five slots replaced).
+
+```
+triforce-lead team new gen2-teachers-b --base gen2-teachers \
+  --slot @boss-gleeok=gen2-boss-gleeok/t61a-s1 --slot @walkers=gen2-walkers/t61b-s1 \
+  --slot @boss-manhandla=gen2-boss-manhandla/t61c-s1 --slot @goriya=gen2-goriya/t61e-s1 \
+  --slot @boss-digdogger=gen2-boss-digdogger/t61g-s1 \
+  --note "2.0.2.0 stage 1 after Teach61: gen2-teachers with the five replacements (round41.md)"
+```
+
+The five together (`gen2-teachers+@boss-gleeok=...+@walkers=...+@boss-manhandla=...+@goriya=...+@boss-digdogger=...`,
+gen31, 300 runs a scope, seeds 1000-1299, `~/git/triforce-teach61/target/t61/chains/t61-tb-*`), paired with Stage60's
+gen2-teachers and Stage52's gen1 teachers:
+
+| dungeon | from | gen1 | gen2-teachers | five replaced | vs gen2 | vs gen1 | frames of wins (five / gen2 / gen1) |
+|---|---|---:|---:|---:|---:|---:|---|
+| D3 | start | 73.3% | 66.7% | 82.3% | +15.7 ± 3.4 | +9.0 ± 3.4 | 10,642 / 10,759 / 10,989 |
+| D3 | entrance | 77.0% | 65.0% | 83.3% | +18.3 ± 3.5 | +6.3 ± 3.3 | 9,341 / 9,465 / 9,777 |
+| D4 | D3 triforce | 82.7% | 48.3% | 95.0% | +46.7 ± 3.1 | +12.3 ± 2.4 | 13,045 / 13,338 / 13,550 |
+| D4 | entrance | 87.7% | 58.7% | 94.7% | +36.0 ± 3.0 | +7.0 ± 2.4 | 11,445 / 11,858 / 12,009 |
+| D1 | D4 triforce | 99.7% | 98.0% | 99.3% | +1.3 ± 0.9 | -0.3 ± 0.6 | 10,085 / 10,073 / 10,669 |
+| D1 | entrance | 100.0% | 99.3% | 100.0% | +0.7 ± 0.5 | 0.0 | 8,071 / 8,039 / 8,775 |
+| D2 | D1 triforce | 99.7% | 100.0% | 100.0% | 0.0 | +0.3 ± 0.3 | 9,866 / 10,011 / 10,485 |
+| D2 | entrance | 99.7% | 100.0% | 100.0% | 0.0 | +0.3 ± 0.3 | 5,800 / 5,957 / 6,110 |
+| D5 | D2 triforce | 77.0% | 80.7% | 94.7% | +14.0 ± 2.5 | +17.7 ± 2.8 | 17,499 / 17,443 / 18,300 |
+| D5 | entrance | 87.3% | 88.0% | 96.7% | +8.7 ± 2.1 | +9.3 ± 2.1 | 13,049 / 13,059 / 13,251 |
+| D7 | D5 triforce | 78.3% | 56.0% | 83.3% | +27.3 ± 3.4 | +5.0 ± 3.3 | 19,782 / 20,309 / 19,499 |
+| D7 | entrance | 83.3% | 77.3% | 93.0% | +15.7 ± 2.9 | +9.7 ± 2.7 | 14,073 / 14,467 / 13,523 |
+| D6 | D7 triforce | 78.0% | 77.3% | 79.0% | +1.7 ± 3.0 | +1.0 ± 3.4 | 14,592 / 14,598 / 14,836 |
+| D6 | entrance | 92.0% | 83.0% | 87.7% | +4.7 ± 2.9 | -4.3 ± 2.5 | 9,034 / 9,059 / 9,091 |
+| D8 | D6 triforce | 100.0% | 98.7% | 99.7% | +1.0 ± 0.7 | -0.3 ± 0.3 | 9,028 / 8,985 / 9,108 |
+| D8 | entrance | 99.0% | 99.7% | 100.0% | +0.3 ± 0.3 | +1.0 ± 0.6 | 6,562 / 6,579 / 6,699 |
+| D9 | D8 triforce | 47.3% | 62.0% | 65.0% | +3.0 ± 3.7 | +17.7 ± 4.1 | 27,450 / 27,555 / 28,401 |
+| D9 | entrance | 55.3% | 77.3% | 80.7% | +3.3 ± 3.3 | +25.3 ± 3.6 | 22,656 / 22,596 / 23,871 |
+| route | power on | 14.0% | 10.0% | 23.7% | +13.7 ± 2.8 | +9.7 ± 3.0 | 131,874 / 134,407 / 136,692 |
+
+No scope is below gen2-teachers; against gen1 only D6 from its entrance (-4.3 ± 2.5, 6x3a's Wizzrobes, none of the
+five; gen2-teachers there -9.0). Where the whole route's runs end: 3x4d 50, 7x1c 20, 4x13 15 (of 300).
 
 ### Did time a room keep falling after success saturated? (the owner's question)
 
