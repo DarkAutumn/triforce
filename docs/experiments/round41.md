@@ -695,3 +695,54 @@ nothing cheated 36:22.323 (seed 359), 8 zero-cheat wins (3). Through the route: 
 down each (D5's triforce to D7 -2.8 ± 1.7: 7x1c 78 ends for 56, 7x29 and 7x49 25 for 8; D7's triforce to D6 -2.6 ±
 1.8: 6x2c). In the whole game the same rooms are level or better (7x1c 71 for 82, 6x2c 31 for 35), and Arm 2 trains
 the Digdogger and Goriya keys.
+
+Seed 1's whole game on 1000, run afterwards: 223 of 1000 (-0.1 ± 1.9 against c1-768), D9 223 of 371 (60.1%) of the
+runs that reach it, 9x42 39 ends of 262 visits (c1-768 28 of 252; seed 2 17 of 283), 161 wins inside 37:00. So the
+arm's two seeds are 223 and 266 whole games: about 2 points above the baseline between them, seed 2's 266 partly
+its draw. The later arms' whole games (below) say the same of seed 2's Dungeon 9.
+
+### 4. Arm 2: Dungeon 7, every key held (`gen2-one/a2-d7-s1`, `-s2`): out
+
+From a1-d9-s2 on its own every-room harvest (`$P/harvest-a1`, #3573, #3574): boss-aquamentus, boss-digdogger,
+dodongo-crossing, equipment-room, goriya, wallmaster held at 1.0, Ganon carried free (weight 0, a family, not
+rehearsed), 27 keys rehearsed (`$P/tasks/a2-d7b.args`, `a2-d7-s1.cmd`). The card (`$P/preflight/a2-d7b-plays.md`,
+`-starts.md`): every key starts in every room it plays (ganon 2 seed states and 892 harvested, boss-digdogger 3 and
+1,763, goriya 18 and 10,435, ...); the seed starts' look rows are the staged kills of goriya 7_49s, 7_1aw, 7_1ac and
+wallmaster 7_0dw and the 4_60 cave's hearts, as before; 7_1cw's seed draw averages 4.5 hearts where the harvest's
+arrivals average 7.0 (the saved states start Dungeon 7 at 9 full hearts; the whole game brings 6.6). Trained 41
+minutes each (#3580, #3581; 689 and 683 steps/s beside each other and a whole-game chain, in bounds), both healthy at
+every judged checkpoint.
+
+| scope | runs | c1-768 | a1-d9-s2 (its start) | s1 | s1 − start | s2 | s2 − start | frames of a win start / s1 / s2 |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| **D7 from D5's triforce** | 1000 | 81.3% | 78.5% | 81.9% | +3.4 ± 1.7 | 80.9% | +2.4 ± 1.8 | 19,928 / 19,871 / 19,977 |
+| **D7 from its entrance** | 1000 | 93.4% | 93.6% | 95.7% | **+2.1 ± 1.0** | 94.2% | +0.6 ± 1.0 | 14,096 / 14,056 / 14,072 |
+| **the whole game** | 1000 | 22.4% | 26.6% | 24.2% | -2.4 ± 1.9 | 25.0% | -1.6 ± 2.0 | 132,046 / 132,838 / 132,477 |
+
+Against c1-768 the two D7 scopes are +0.6 ± 1.6 and **+2.3 ± 1.0** (seed 1), -0.4 ± 1.7 and +0.8 ± 1.1 (seed 2); the
+whole game +1.8 ± 1.9 and +2.6 ± 1.9. The other scopes on seeds 0-299 against c1-768, seed 1 / seed 2: D3 +4.3 / +5.0
+from the start state and -2.7 / -6.0 ± 3.1 from its entrance (a1-d9-s2 there -4.7, and +0.8 on 1000), D4 +1.7 / 0.0
+and +2.3 / +3.0, D5 +2.7 / 0.0 and -1.0 / -2.0 ± 2.1, D6 -3.7 / +3.3 ± 3.3 and +1.3 / +3.0, D9 **+9.3 ± 3.9** / +3.3
+and +4.0 / +3.0, D1, D2, D8 within 0.7.
+
+The rooms (both D7 scopes on 1000 runs; then the whole game on 1000):
+
+| room (key) | c1-768 | a1-d9-s2 | s1 | s2 | whole game: c1-768 / a1-d9-s2 / s1 / s2 |
+|---|---|---|---|---|---|
+| 7x1c (boss-digdogger) | 83 / 1,937 (1.70) | 103 / 1,935 (1.74) | 76 / 1,911 (1.68) | 60 / 1,930 (1.72) | 82 / 71 / 73 / 76 |
+| 7x1b (goriya) | 40 / 1,978 (1.22) | 47 / 1,983 (1.27) | 75 / 1,986 (1.25) | 63 / 1,994 (1.24) | 43 / 37 / 45 / 33 |
+| 7x2a (boss-aquamentus) | 50 / 1,867 | 50 / 1,829 | 11 / 1,789 | 60 / 1,812 | 35 / 34 / 12 / 30 |
+| 9x42 (ganon, free) | | | | | 28 of 252 / 17 of 283 / 38 of 280 / 30 of 280 |
+
+Through the whole game, passed / reached: D7 485 of 681 (71.2%) and 487 of 674 (72.3%) against a1-d9-s2's 464 of
+669 (69.4%) and c1-768's 67.7%; D9 242 of 390 (62.1%) and 250 of 394 (63.5%) against 69.3% and 61.0%.
+
+**Arm 2 is out.** Held on the network's own arrivals, the Dungeon 7 keys took back the dip a1-d9-s2 had from the
+saved states (7x1c 103 ends → 76 and 60) and seed 1 lost the retreats at 7x2a (50 → 11: Link no longer walks back
+out at a heart and a half), but Goriya's 7x1b ends more runs on both seeds (47 → 75 and 63, the deaths at 3 hearts
+or less on arrival: 38 of 48 passed for 65 of 70), the gain is beyond two standard errors on one scope of one seed,
+Dungeon 7 in the whole game moves 2-3 points, and the whole game is not above its start on either seed (242 and 250
+against 266). Ganon, carried free, went on losing fewer hearts (0.83 → 0.79 and 0.73 a visit) while ending more
+runs in the whole game (38 and 30 of 280 against 17 of 283): the hearts are the steadier measure, and a1-d9-s2's 17
+was a good draw. What the arm says about the recipe: a held key on its own arrivals stays near where it is; the
+teacher is the ceiling, and at 7x1c and 7x1b the teacher is the loss in the whole game.
