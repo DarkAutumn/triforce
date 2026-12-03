@@ -922,6 +922,35 @@ Against c1-768 nothing is down beyond noise but D1 from its entrance, 998 of 100
 behind: **Dungeon 6 from its entrance, -5.8 ± 1.4** (6x3a 66 ends for 49, 6x2c 49 for 9): the Wizzrobes, which no
 arm moved.
 
+**The whole game on fresh seeds 1000-1999** (1000 runs each; `$P/a4-dig-sN-fresh/`, paired with `base-fresh` and
+`a3-d3-s2-fresh`): the number to quote.
+
+| | c1-768 | a3-d3-s2 | a4-dig-s1 | **a4-dig-s2** |
+|---|---|---|---|---|
+| whole games of 1000 | 236 | 263 | 315 | **315 (31.5%)** |
+| − c1-768, paired | | +2.7 ± 1.9 | **+7.9 ± 2.0** | **+7.9 ± 2.0** |
+| − a3-d3-s2, paired | | | **+5.2 ± 2.0** | **+5.2 ± 2.0** |
+| D3 passed | 795 | 879 | 908 | 921 |
+| D7 passed / reached | 478 / 681 (70.2%) | 496 / 745 (66.6%) | 553 / 767 (72.1%) | 607 / 791 (76.7%) |
+| D6 passed / reached | 382 / 478 (79.9%) | 389 / 496 (78.4%) | 450 / 553 (81.4%) | 485 / 607 (79.9%) |
+| D9 passed / reached | 236 / 378 (62.4%) | 263 / 387 (68.0%) | 315 / 446 (70.6%) | 315 / 482 (65.4%) |
+| 7x1c: ends / visits, hearts lost | 82 / 633, 2.62 | 99 / 686, 2.76 | 58 / 692, 2.01 | 57 / 745, 1.92 |
+| 7x1c arriving with 4 bombs: passed, hearts lost | | 393 / 474, 2.97 | 424 / 464, 2.18 | 487 / 531, 2.03 |
+| 3x4d | 168 / 963, 0.42 | 78 / 957, 0.19 | 59 / 968, 0.14 | 44 / 968, 0.14 |
+| 9x42 | 27 / 263, 1.14 | 28 / 291, 0.96 | 14 / 329, 0.76 | 29 / 344, 0.69 |
+| 5x24 | 20 / 721, 0.52 | 23 / 788, 0.51 | 17 / 802, 0.18 | 12 / 822, 0.28 |
+| 7x1b, 7x2a, 6x2c, 6x3a, 9x52, 9x30 (not trained) | 39, 31, 30, 37, 24, 25 | 48, 34, 34, 47, 35, 16 | 63, 22, 27, 49, 25, 16 | 30, 23, 36, 51, 32, 17 |
+| wins inside 37:00 | 157 | 187 | 245 | **248** |
+| median win | 132,448 (36:43.8) | 132,173 (36:39.3) | 131,798 (36:33.0) | 131,565 (36:29.1) |
+| fastest; with nothing cheated; zero-cheat wins | 35:06.847; 36:17.797; 5 | 35:25.417; 36:06.017; 9 | 35:09.127; 35:57.963; 8 | 35:13.387; 36:02.622; 7 |
+
+Both seeds of arm 4 end 315 of 1000 fresh games: arm 4 holds on seeds it was not chosen on, on its room (7x1c 14.4%
+of visits → 8.4% and 7.7%, 0.8 hearts fewer lost) and in the whole game (+5.2 ± 2.0 over its start on both seeds).
+**`gen2-one/a4-dig-s2`: 31.5% of whole games from power on on fresh seeds (c1-768 23.6% there; 2.0.1.2's official
+22.2% is on seeds 0-999, where a4-dig-s2 has 31.7%), a quarter of all games (248 of 1000) inside the north star of
+37:00 (2.0.1.2: 41), the median win 36:29.** The 18 scopes on seeds 0-299 for both arm-4 seeds (`$P/a4-dig-sN-300/`)
+show nothing below two standard errors against c1-768; seed 1's D8 from its entrance read 98.3% there (-1.3 ± 0.8).
+
 **What is left**, by the whole game's ends on seeds 0-999 (317 won of 1000): 3x4d 56, 6x3a 54, 7x1c 53, 4x13 50,
 6x2c 44, 7x1b 40, 9x52 37, 7x2a 27, 9x42 22, 9x30 20.
 
