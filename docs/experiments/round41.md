@@ -73,6 +73,8 @@ code, the data and the `wizzrobe` token group (`groups.yaml`).
 | boss-gleeok | gen2-boss-gleeok/t61a-s2 | the same (seed 4162) | 635 steps/s (normal 601): IN BOUNDS | it1500 (final) healthy; it700, it800 FLAGGED (4x13; recovered) | D4 from D3's triforce 70.3%, from the entrance 72.0%; 4x13 hearts lost 0.38/0.44 |
 | boss-manhandla | gen2-boss-manhandla/t61c-s1 | gen2-boss-manhandla/s1 from scratch, 1500 iterations, reward.exit_health_weight 1.0 (Teach61, gen30) | 675 steps/s (normal 566): IN BOUNDS | all judged healthy (it1500, final) | seed 4161; training's last iterations 3x4d 0.76, 1.0 hits an episode (s1 0.64/1.35, gen1 0.74/1.17). Chains: D3 from its entrance 80.3% (gen2 65.0%, gen1 77.0%), from the start 82.0% (66.7%, 73.3%); 3x4d hearts lost 0.36 (gen2 0.76, gen1 0.46), by whole hearts 0:11/18 1:46/59 2:72/87 3:112/123 (gen2 0:9/18 1:32/59 2:59/87 3:95/123); D8 99.3% / 99.3%, 8x6e 300/300 both. 3x4d leaves the PPO stage's list. **Shipped: it1500** |
 | boss-manhandla | gen2-boss-manhandla/t61c-s2 | the same (seed 4162) | 583 steps/s (normal 576): IN BOUNDS | all judged healthy (it1500, final) | D3 from its entrance 79.0%, from the start 73.7%; 3x4d hearts lost 0.38; D8 from D6's triforce 99.3% |
+| walkers | gen2-walkers/t61b-s1 | +733 from gen2-walkers/s1, `--shares like-like@d3first=2`, the Breakfast Room's floor 3 (Teach61, gen29) | 1,066 steps/s: NO NORMAL | all judged healthy (it733, final) | seed 4161. Stage60's 4x32 loss (1.03 hearts a visit, gen1 0.42) was the room's play, not its arrivals: gen2-walkers/s1 from the walked state at 0-1 bombs lost 0.89 at full hearts and 1.24 at 2.5-3.5; t61b-s1 0.28 and 0.59. Training 4x32 W 0.80 -> 0.91, hits 1.13 -> 0.49 (3.9 -> 7.1 episodes an iteration). Chains, all 18 scopes against gen2: D4 from D3's triforce 83.3% (+35.0 ± 3.5; gen1 82.7%), from the entrance 86.0% (+27.3 ± 3.5; gen1 87.7%), D3 +6.3/+4.3, D5 +12.0/+6.3, D9 +3.0/+3.3, nothing below noise (D2 entrance -0.3 ± 0.3). 4x32 from D3's triforce hearts lost 0.42, 298/300; over every 4x32 visit lost 0.56 -> 0.20, deaths 26 -> 2; 4x12 vire deaths 17 -> 3, 5x47 gibdo 12 -> 0. With Gleeok t61a-s1: D4 95.0% / 94.7% (gen1 82.7% / 87.7%). **Shipped: it733** |
+| walkers | gen2-walkers/t61b-s2 | the same (seed 4162) | 818 steps/s: NO NORMAL | all judged healthy (it733, final) | D4 77.3% / 81.0% (paired vs s1 -6.0 ± 3.3 / -5.0 ± 2.9), D9 +2.0/+3.7 vs s1, the rest within ±2; 4x32 hearts lost 0.40, 300/300; with Gleeok t61a-s1 D4 92.3% / 97.7% |
 
 ### The fourteen ships
 
@@ -82,9 +84,9 @@ wizzrobe `gen2-wizzrobe/s2`, others `gen2-others/s1-c1`, rooms `gen2-rooms/s1`, 
 boss-dodongo `gen2-boss-dodongo/s1`, boss-digdogger `gen2-boss-digdogger/s1-c1`, boss-gohma `gen2-boss-gohma/s1`,
 ganon `gen2-ganon/s1`: each its run's final checkpoint, each judged healthy there.
 
-Teach61 (Dec 2; the owner: "train in a way that works"): boss-gleeok is now `gen2-boss-gleeok/t61a-s1` and
-boss-manhandla `gen2-boss-manhandla/t61c-s1` (the table's last rows), each its final checkpoint, healthy; the store
-team `gen2-teachers` names them once the lead updates its slots.
+Teach61 (Dec 2; the owner: "train in a way that works"): boss-gleeok is now `gen2-boss-gleeok/t61a-s1`,
+boss-manhandla `gen2-boss-manhandla/t61c-s1` and walkers `gen2-walkers/t61b-s1` (the table's last rows), each its
+final checkpoint, healthy; the store team `gen2-teachers` names them once the lead updates its slots.
 
 ### Did time a room keep falling after success saturated? (the owner's question)
 
