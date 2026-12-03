@@ -738,11 +738,89 @@ Through the whole game, passed / reached: D7 485 of 681 (71.2%) and 487 of 674 (
 669 (69.4%) and c1-768's 67.7%; D9 242 of 390 (62.1%) and 250 of 394 (63.5%) against 69.3% and 61.0%.
 
 **Arm 2 is out.** Held on the network's own arrivals, the Dungeon 7 keys took back the dip a1-d9-s2 had from the
-saved states (7x1c 103 ends → 76 and 60) and seed 1 lost the retreats at 7x2a (50 → 11: Link no longer walks back
-out at a heart and a half), but Goriya's 7x1b ends more runs on both seeds (47 → 75 and 63, the deaths at 3 hearts
-or less on arrival: 38 of 48 passed for 65 of 70), the gain is beyond two standard errors on one scope of one seed,
+saved states (7x1c 103 ends → 76 and 60) and seed 1 lost most of the `stuck` ends at 7x2a (50 → 11), but Goriya's
+7x1b ends more runs on both seeds (47 → 75 and 63; seed 1 arriving at 3-3.5 hearts from D5's triforce passes 38 of
+48 where c1-768 passes 65 of 70), the gain is beyond two standard errors on one scope of one seed,
 Dungeon 7 in the whole game moves 2-3 points, and the whole game is not above its start on either seed (242 and 250
 against 266). Ganon, carried free, went on losing fewer hearts (0.83 → 0.79 and 0.73 a visit) while ending more
 runs in the whole game (38 and 30 of 280 against 17 of 283): the hearts are the steadier measure, and a1-d9-s2's 17
 was a good draw. What the arm says about the recipe: a held key on its own arrivals stays near where it is; the
 teacher is the ceiling, and at 7x1c and 7x1b the teacher is the loss in the whole game.
+
+### 5. What arm 1 is worth on fresh seeds, and what the saved states hide
+
+**Fresh seeds** (the lead: a1-d9-s2 was chosen on seeds 0-999, so its 266 is biased up). The whole game from power on
+on seeds 1000-1999, 1000 runs each (`SEED=1000 measure_1k.sh`; `$P/base-fresh/`, `$P/a1-d9-s2-fresh/`): **c1-768 236,
+a1-d9-s2 243: +0.7 ± 2.0 paired.** Arm 1 is worth about a point of whole games, inside the noise of 1000 runs. Its
+target holds: Dungeon 9 passes 243 of the 358 runs that reach it (67.9%) against 236 of 378 (62.4%), Ganon's 9x42
+loses 0.82 hearts a visit against 1.14 (27 ends of 270 and of 263), 9x30 ends 11 runs against 25; the rows before
+it are level or a little down inside noise (D3 795 of 1000 both, D7 68.3% against 70.2%, D6 78.8% against 79.9%).
+Speed: the median win 132,008 frames (36:36.5) against 132,448 (36:43.8), 169 wins inside 37:00 against 157. Over
+its 2000 runs c1-768 ends 460 games (23.0%).
+
+**The saved states against the whole game** (`startgap.py base-1k/chains`: each scope's start state beside what
+c1-768's 1000 whole games bring to the same point; the keys agree everywhere):
+
+| scopes | the saved state | whole-game arrivals | hearts, mean (at the state's) | bombs, mean (none) |
+|---|---|---:|---|---|
+| D4 from D3's triforce, D4 | 4/4♥, 1 bomb | 814 | 4.0, 3.9 | **4.7** (13%) |
+| D1 from D4's triforce, D1 | 5/5♥, no bomb | 766 | 5.0, **4.5** | 0.5 (65%) |
+| D2 from D1's triforce, D2 | 6/6♥ and 7/7♥, no bomb | 756 | 6.0, **6.6** | **2.2, 1.7** (41%, 40%) |
+| D5 from D2's triforce, D5 | 8/8♥, 8 bombs | 755 | 8.0, 7.6 | 6.9 (3%; 62% with 8) |
+| **D7 from D5's triforce, D7** | 9/9♥, **8 bombs** | 696, 684 | 9.0, **7.4** | **1.9 (31% none; never 8)** |
+| **D6 from D7's triforce, D6** | 10/10♥ and 12/12♥, **6 bombs** | 495, 464 | 10.0, **11.1** | **0.6, 0.8 (75%, 72% none)** |
+| D8 from D6's triforce, D8 | 13/13♥, 7 bombs | 370 | 13.0, 12.8 | 5.7 (7%) |
+| D9 from D8's triforce, D9 | 14/14♥ 7 bombs, 15/15♥ 6 bombs | 368, 367 | 14.0, **13.6** | 5.8, 4.8 |
+
+Every "from the previous triforce" state has the whole game's hearts (the triforce refills them); the entrance
+states are full where the game brings 0.2 to 1.6 hearts less (D7 1.6, D9 1.4, D6 0.9, D1 0.5, D2 0.4). The bag is
+the large difference: both Dungeon 7 states carry 8 bombs where the game brings 1.9 and never 8, both Dungeon 6
+states 6 where three runs of four bring none, the Dungeon 4 states 1 where the game brings 4.7, the Dungeon 2 states
+none where it brings about 2. Every scope chain of those dungeons, and every every-room harvest taken from the
+scopes, plays with the state's bag.
+
+Where it costs: **Digdogger's 7x1c.** The route lets Link spend the bombs above a reserve of 2 there. The whole game
+arrives with exactly 4 in 427 of 634 visits; the saved states' scopes arrive with 8 in 895 of 929; the teacher drew
+`bombs: [0, 8]` (6.0 on average). By bombs on arrival, c1-768 in the whole game (passed / visits, hearts lost,
+bombs used, frames): 4 bombs 366 / 427, 2.83, 2.0, 1,788; 5 bombs 42 / 46, 2.95; 6 bombs 54 / 60, 2.04; 7 bombs 32 /
+38, 1.99; 8 bombs 55 / 56, 1.75, 4.1, 1,964. 2.0.1.2 at 4 bombs: 359 / 388, 1.52 hearts, 1,371 frames. This is why
+Dungeon 7 reads 81.3% and 93.4% from its states and 67.7% in the whole game, why 7x2a's `stuck` ends follow (Link
+arrives there at a heart and a half or less), and why arm 2's harvest could not show the room as it is played
+(training-mistakes.md M24). 7x1b by bombs on arrival does not move much (no bomb 425 / 456, some 210 / 222).
+
+### 6. Arm 3: Dungeon 3, Manhandla free (`gen2-one/a3-d3-s1`, `-s2`): one seed of two
+
+From a1-d9-s2 (arm 2 did not clear) on its harvest `$P/harvest-a1`: boss-manhandla free, darknut, equipment-room,
+stalfos-keese-gel, trap-room, zol held, Ganon carried free; 27 keys rehearsed (`$P/tasks/a3-d3-from-a1.args`,
+`a3-d3-s1.cmd`). The card (`$P/preflight/a3-d3-from-a1-plays.md`, `-starts.md`): no key plays a room it never
+starts in (boss-manhandla 3x4d and 8x6e, 2 seed states and 1,176 harvested); the look rows are darknut's staged
+kills at 5_64e, 5_05e, 5_64c, 8_5es, 8_3es and Dungeon 4's doors, as in the plan; Manhandla's draw at 3_4dw is what
+arrives (2.2 hearts on average, 50% full, 40% at 2 or less; the own arrivals 2.4, 54%, 39%): here the teacher is
+the loss by its play, not by its starts. Trained 32 and 33 minutes (#3633, #3635: seed 2's first launch, #3634, died
+in its first second building the team's model view while seed 1 started; relaunched), 843 and 864 steps/s, in
+bounds, both healthy.
+
+| scope | runs | c1-768 | s1 | s1 − base | s2 | s2 − base | frames of a win base / s1 / s2 | hearts lost a visit base / s1 / s2 |
+|---|---:|---:|---:|---:|---:|---:|---|---|
+| **D3 from the start state** | 1000 | 81.3% | 80.6% | -0.7 ± 1.8 | 87.3% | **+6.0 ± 1.6** | 10,663 / 10,771 / 10,686 | 0.054 / 0.051 / 0.047 |
+| **D3 from its entrance** | 1000 | 81.1% | 79.7% | -1.4 ± 1.8 | 87.6% | **+6.5 ± 1.6** | 9,383 / 9,453 / 9,415 | 0.075 / 0.071 / 0.066 |
+| D4 from D3's triforce, D4 | 300 | 92.0%, 92.7% | 94.7%, 95.0% | +2.7 ± 2.0, +2.3 ± 2.0 | 95.3%, 95.7% | +3.3 ± 2.0, +3.0 ± 1.8 | | |
+| D1, D2 (four scopes) | 300 | 99.7-100% | 99.7-100% | 0.0 | 99.7-100% | 0.0 | | |
+| D5 from D2's triforce, D5 | 300 | 92.0%, 94.0% | 97.0%, 91.0% | **+5.0 ± 1.7**, -3.0 ± 2.1 | 93.3%, 94.3% | +1.3 ± 2.1, +0.3 ± 2.0 | | |
+| D7 from D5's triforce, D7 | 300 | 79.7%, 93.3% | 75.7%, 92.0% | -4.0 ± 3.3, -1.3 ± 2.1 | 76.3%, 90.7% | -3.3 ± 3.2, -2.7 ± 2.2 | | |
+| D6 from D7's triforce, D6 | 300 | 76.7%, 84.3% | 77.3%, 88.3% | +0.7 ± 3.3, +4.0 ± 2.8 | 75.0%, 84.3% | -1.7 ± 3.3, 0.0 ± 3.0 | | |
+| D8 from D6's triforce, D8 | 300 | 99.0%, 99.7% | 99.3%, 99.0% | +0.3, -0.7 ± 0.7 | 99.3%, 99.7% | +0.3, 0.0 | 6,636 / 6,600 / 6,394 (D8) | |
+| D9 from D8's triforce, D9 | 300 | 59.3%, 73.7% | 61.0%, 76.3% | +1.7 ± 3.9, +2.7 ± 3.4 | 65.7%, 77.7% | +6.3 ± 3.9, +4.0 ± 3.6 | | |
+
+3x4d over the two D3 scopes (ends / visits, hearts lost a visit): c1-768 302 / 1,926 (0.39), **seed 1 353 / 1,967
+(0.46), seed 2 166 / 1,915 (0.19)**; 2.0.1.2's official files 156 / 1,904 (0.17). Manhandla's other room, 8x6e:
+hearts lost 0.40 → 0.34 and 0.28, no end.
+
+**A freed Manhandla is a coin flip at this length.** Seed 2 found 2.0.1.2's fight (the hearts lost halved, Dungeon 3
+at 87.3% and 87.6%, 2.0.1.2's 86.8% and 87.9%); seed 1 is level with its start or a little worse. The training's own
+numbers told them apart, which they did not for 2.0.1.x's freed keys: Manhandla's hearts lost an episode, in fifths
+of the run, -0.34, -0.32, -0.29, -0.24, -0.16 for seed 2 and -0.38, -0.43, -0.37, -0.28, -0.29 for seed 1 (3x4d's
+success from the harvested starts 0.80 → 0.84 and 0.77 → 0.79). **By the bar (both seeds) the arm does not clear,
+and the recipe is recorded as unreliable at 100 iterations with Manhandla at 3 of 20 games.** The lead's call (Dec
+3): seed 2 is the candidate and arm 4's start if fresh seeds confirm it (D3 beyond two standard errors from both
+starts, the whole game not down); else arm 4 starts from a1-d9-s2.
