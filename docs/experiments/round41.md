@@ -824,3 +824,14 @@ success from the harvested starts 0.80 → 0.84 and 0.77 → 0.79). **By the bar
 and the recipe is recorded as unreliable at 100 iterations with Manhandla at 3 of 20 games.** The lead's call (Dec
 3): seed 2 is the candidate and arm 4's start if fresh seeds confirm it (D3 beyond two standard errors from both
 starts, the whole game not down); else arm 4 starts from a1-d9-s2.
+
+**Seed 2 on fresh seeds 1000-1999** (`$P/a3-d3-s2-fresh/` against `$P/base-fresh/`, 1000 runs each): D3 from the
+start state 86.4% against 81.0% (**+5.4 ± 1.7**), from its entrance 86.5% against 81.5% (**+5.0 ± 1.7**); 3x4d 191
+ends of 1,920 visits against 291 of 1,916, hearts lost 0.22 against 0.37. Confirmed on its target.
+
+**The whole game on seeds 0-999** (the seeds seed 2 was chosen on: biased up for it): seed 1 211 of 1000 (-1.3 ± 1.9
+against c1-768), seed 2 **288 of 1000 (+6.4 ± 2.0;** a1-d9-s2 266), 212 wins inside 37:00 (c1-768 154), the median
+win 131,953 frames (36:35.6), the fastest with nothing cheated 36:14.037. Seed 2 through the route: D3 861 of 1000
+(86.1%; c1-768 81.4%), D4 828 of 861, D5 759 of 826 (91.9%), D7 536 of 759 (70.6%), D6 422 of 536 (78.7%), D9 288
+of 419 (68.7%); 3x4d ends 105 runs (151), and with more runs arriving 7x1c ends 97 (82: 13.6% of visits, as before),
+6x3a 53 (39), 6x2c 40 (35).
