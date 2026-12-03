@@ -4,6 +4,7 @@
 
 use crate::Image;
 use crate::canvas::{Live, LiveFrame};
+use crate::visits::Timeline;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -197,31 +198,32 @@ fn mix(under: Option<([f32; 3], f32)>, over: Rgba, alpha: f32) -> ([f32; 3], f32
     }
 }
 
-/// A replay's controller, frame by frame: frame `t` shows the buttons held on replay frame `start + t` (none past
-/// the replay's end), the pad `width` canvas pixels wide, drawn `detail` times finer (sharp beside a game scaled up).
+/// A replay's controller, frame by frame: frame `t` shows the buttons held on the replay frame `frames` says it shows
+/// (none past its end), the pad `width` canvas pixels wide, drawn `detail` times finer (sharp beside a game scaled
+/// up).
 #[derive(Debug)]
 pub struct Pad {
     inputs: Arc<[u8]>,
-    start: u32,
+    frames: Arc<Timeline>,
     width: u32,
     detail: u32,
     drawn: Mutex<HashMap<u8, Arc<Image>>>,
 }
 
 impl Pad {
-    pub fn new(inputs: Vec<u8>, start: u32, width: u32, detail: u32) -> Pad {
+    pub fn new(inputs: Vec<u8>, frames: Arc<Timeline>, width: u32, detail: u32) -> Pad {
         let (width, detail) = (width.max(1), detail.max(1));
-        Pad { inputs: inputs.into(), start, width, detail, drawn: Mutex::new(HashMap::new()) }
+        Pad { inputs: inputs.into(), frames, width, detail, drawn: Mutex::new(HashMap::new()) }
     }
 
-    /// The controller of a replay (the file's `bytes`).
-    pub fn of_replay(bytes: &[u8], start: u32, width: u32, detail: u32) -> anyhow::Result<Pad> {
-        Ok(Pad::new(replay::Replay::parse(bytes.to_vec())?.inputs(), start, width, detail))
+    /// The controller of a replay (the file's `bytes`) as a render with timeline `frames` shows it.
+    pub fn of_replay(bytes: &[u8], frames: Arc<Timeline>, width: u32, detail: u32) -> anyhow::Result<Pad> {
+        Ok(Pad::new(replay::Replay::parse(bytes.to_vec())?.inputs(), frames, width, detail))
     }
 
     /// The buttons held on frame `t`.
     pub fn buttons(&self, t: u64) -> u8 {
-        usize::try_from(t + u64::from(self.start)).ok().and_then(|f| self.inputs.get(f)).copied().unwrap_or(0)
+        self.frames.replay_frame(t).and_then(|f| self.inputs.get(f as usize)).copied().unwrap_or(0)
     }
 
     /// The picture's width, in its own pixels.
@@ -293,8 +295,12 @@ mod tests {
 
     #[test]
     fn the_pad_follows_the_replay_frame_by_frame() {
-        let pad = Pad::new(vec![0, A, B, START], 1, 100, 1);
+        let pad = Pad::new(vec![0, A, B, START], Arc::new(Timeline::every(1, 4)), 100, 1);
         assert_eq!([pad.buttons(0), pad.buttons(1), pad.buttons(2), pad.buttons(3)], [A, B, START, 0]);
+        // With a frame left out (menuing), the pad skips its buttons with the picture.
+        let menuing = crate::visits::MENUING;
+        let skipping = Pad::new(vec![0, A, B, START], Arc::new(Timeline::new(&[0, 0, menuing, 0], 1, menuing)), 100, 1);
+        assert_eq!([skipping.buttons(0), skipping.buttons(1), skipping.buttons(2)], [A, START, 0]);
         let (a, b) = (pad.at(0).unwrap().unwrap(), pad.at(1).unwrap().unwrap());
         assert!(a.image.rgba != b.image.rgba);
         assert!(Arc::ptr_eq(&a.image, &pad.at(0).unwrap().unwrap().image), "a set of buttons is drawn once");
@@ -306,7 +312,7 @@ mod tests {
     fn a_finer_pad_is_its_picture_at_its_detail() {
         use crate::camera::Camera;
         use crate::canvas::{Canvas, Content, Item};
-        let pad = Arc::new(Pad::new(vec![A | LEFT], 0, 50, 6));
+        let pad = Arc::new(Pad::new(vec![A | LEFT], Arc::new(Timeline::every(0, 1)), 50, 6));
         let mut canvas = Canvas::new(60, 30);
         canvas.add(Item::new("pad", Content::Live { key: "pad".into(), live: pad }, 4, 2)).unwrap();
         let stage = crate::stage::Stage::new(&canvas).unwrap();

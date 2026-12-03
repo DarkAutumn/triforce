@@ -4345,3 +4345,37 @@ late collapse that success hid (round40.md §7d: `gen1-boss-aquamentus/s1r`'s 1x
   kill) but not Ganon (never calm while he lives: 0 frames), whose collapse the tail and success caught. On gen1 the
   judge flags exactly the two collapsed finals (Aquamentus from it684, Ganon from it727), passes their it675 / it720
   and the other twelve shipped teachers.
+
+## 2026-12-03 — 2.0.3.0: the scouting starts; the owner's first answers
+
+The owner, Dec 3: "We need to start working on 2.0.3.0 [...] It should make some code changes, but we should NOT
+train yet." His answers to the lead's questions (`~/zelda/2.0.3.0-questions.md`):
+
+- **The hard rule: 2.0.3.0 takes no place in the job queue until 2.0.2.0 has landed.** "Tools are fine, compiles and
+  tests are fine. The training means don't walk or train until 2 is done. Hear the point and not the rule: the POINT
+  is that we should be spending your thinking time and building up the code, but NOT delaying landing 2. [...] Full
+  walks and training is a huge time investment and doesn't start until I say go." So: builds, suites and worktree
+  setups only; no walk, exploration, recording, chain, evaluation, refit or training for 2.0.3.0. Work for 2.0.2.0
+  may still use the queue. "This is STARTING the work, not COMPLETING the work": the list is not final; he adds or
+  removes after 2.0.2.0 lands and he has watched its replays.
+- **No red ring** (decided Nov 28). The route: the walk south for 0x47's heart container between Dungeons 8 and 9 is
+  skipped ("skip the walk south for the extra heart between d8 and d9, the route lines up"), so Dungeon 9 is entered
+  with 14 containers; Dungeon 9 without the ring stretch. Nothing else changes; no blue ring. The lead's reading of
+  the cut-off sentence, to be confirmed with the route proposal before any walk.
+- **Patra 1 (9x16) northbound** is fought or skipped by the bag: "If less than the minimum number to complete the
+  game, kill; if we have them, skip."
+- **The slot-1 carrier rule** covers Gibdos and Stalfos only ("Like likes don't drop items so there's nothing to
+  cover").
+- **A wider audit of what the network knows that a player might not**: "Yes, list, but don't act until I see it."
+- **Bomb-wall fight rooms**: the agent lists the rooms of this kind for his takes; scripted demonstrations of his
+  line are allowed for these rooms.
+- **Training starts match real play** (all three as the lead recommended): teachers may also start from arrivals
+  harvested from the previous model's whole games (real states from real play), the share a task setting, and
+  segment measurements are also reported from typical whole-game arrivals; staged kills are off by default, kept
+  only where a from-scratch teacher can't learn the room otherwise, with the evidence written down; the hearts and
+  bombs draws are refitted from 2.0.2.0's whole games by default, a task differing only for a stated reason.
+- **The observation's per-frame memory is saved in state files** (a format bump; every state is re-walked for the
+  new route anyway).
+- **Out:** statues as entities; the items skipped in the 2.0.2.0 discussion (beams at range, the red candle in Bubble
+  rooms, memory in the network, boomerang pickups).
+- **His 8x4c take**: yes, later.

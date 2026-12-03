@@ -343,3 +343,69 @@ mod tests {
     }
 }
 
+/// What the highlights (`crate::highlight`) rest on: a frame's picture shows the sprites the game wrote to `$0200`
+/// the frame before, and the objects' sprites predicted from the RAM before the frame (`draw_object` of
+/// `obj_view`) are those.
+#[cfg(test)]
+mod picture_timing {
+    use super::*;
+    use std::sync::Arc;
+    use zelda::graphics::sprites::{draw_object, obj_view};
+
+    /// How many of `sprites`' opaque pixels the picture (palette indices) shows in their colour, of how many.
+    fn agree(pixels: &[u8], sprites: &[Sprite], source: &SpriteSource) -> (usize, usize) {
+        let mut image = Image::new(256, 240);
+        // Origin at room pixel (0, -PLAY_AREA_TOP): screen coordinates, a sprite's top row at y + 1.
+        draw_sprites(&mut image, (0, -PLAY_AREA_TOP), sprites, source);
+        let (mut hit, mut all) = (0, 0);
+        for (i, p) in image.rgba.chunks_exact(4).enumerate() {
+            if p[3] != 0 {
+                all += 1;
+                hit += usize::from(PALETTE[usize::from(pixels[i] & 0x3F)] == p[..3]);
+            }
+        }
+        (hit, all)
+    }
+
+    #[test]
+    fn a_frame_shows_the_sprites_written_the_frame_before() {
+        let Some(bytes) = test_rom::bytes() else { return };
+        let rom = zcore::Rom::from_ines(&bytes).unwrap();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay");
+        let replay = replay::Replay::parse(std::fs::read(path).unwrap()).unwrap();
+        let mut player = replay::Player::open(Arc::clone(&rom), replay, &|n| Err(std::io::Error::other(n.to_string())))
+            .unwrap();
+        // 3x4b's fight: three Zols, then their Gels.
+        while player.frame() < 7360 {
+            player.step(false).unwrap();
+        }
+        let source = sprite_source(rom.prg(), 3, 0x4b);
+        let predict = |ram: &[u8; 0x800]| -> Vec<Sprite> {
+            (1..=0x0B)
+                .filter(|&s| ram[0x34F + s] != 0)
+                .flat_map(|s| draw_object(rom.prg(), 3, &obj_view(ram, s)))
+                .collect()
+        };
+        let table = |ram: &[u8; 0x800]| -> Vec<Sprite> {
+            let records = ram[0x200..0x300].chunks_exact(4);
+            records.map(|c| Sprite { y: c[0], tile: c[1], attr: c[2], x: c[3] }).filter(|s| s.y < 0xEF).collect()
+        };
+        let mut tally = [(0usize, 0usize); 4];
+        for _ in 0..200 {
+            let before = *player.nes().ram();
+            player.step(true).unwrap();
+            let after = *player.nes().ram();
+            let pixels = player.nes().pixels().unwrap();
+            for (k, sprites) in [table(&before), table(&after), predict(&before), predict(&after)].iter().enumerate() {
+                let (hit, all) = agree(pixels, sprites, &source);
+                tally[k] = (tally[k].0 + hit, tally[k].1 + all);
+            }
+        }
+        let share = |(hit, all): (usize, usize)| hit as f64 / all.max(1) as f64;
+        let [table_before, table_after, predicted_before, predicted_after] = tally.map(share);
+        assert!(table_before > 0.98, "the table the frame before wrote: {table_before:.3}");
+        assert!(table_after < table_before - 0.1, "the frame's own table: {table_after:.3}");
+        assert!(predicted_before > predicted_after, "{predicted_before:.3} against {predicted_after:.3}");
+    }
+}

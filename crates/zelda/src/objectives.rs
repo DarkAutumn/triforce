@@ -188,6 +188,46 @@ pub fn treasure_index(name: Option<&str>) -> u8 {
     name.and_then(|n| TREASURES.iter().position(|t| *t == n)).map_or(0xFF, |i| i as u8)
 }
 
+/// The game's item id of a [`TREASURES`] name (zelda-asm `items.md`, asm:Item_IdToSlot): what a room item's id or a
+/// cave ware's id (`CaveItemIds`) holds for it. The rupee treasures are wares of the rupee ($18); `clear` (the room
+/// cleared) and `potion` beyond the blue one ($1F) have none.
+pub fn treasure_item_id(name: &str) -> Option<u8> {
+    Some(match name {
+        "bombs" => 0x00,
+        "wood-sword" => 0x01,
+        "white-sword" => 0x02,
+        "magic-sword" => 0x03,
+        "food" => 0x04,
+        "recorder" => 0x05,
+        "blue-candle" => 0x06,
+        "red-candle" => 0x07,
+        "wood-arrow" => 0x08,
+        "silver-arrow" => 0x09,
+        "bow" => 0x0A,
+        "magic-key" => 0x0B,
+        "raft" => 0x0C,
+        "ladder" => 0x0D,
+        "triforce-of-power" => 0x0E,
+        "5-rupees" => 0x0F,
+        "wand" => 0x10,
+        "book" => 0x11,
+        "blue-ring" => 0x12,
+        "red-ring" => 0x13,
+        "power-bracelet" => 0x14,
+        "letter" => 0x15,
+        "compass" => 0x16,
+        "map" => 0x17,
+        "30-rupees" | "100-rupees" => 0x18,
+        "key" => 0x19,
+        "heart-container" => 0x1A,
+        "triforce" => 0x1B,
+        "boomerang" => 0x1D,
+        "magic-boomerang" => 0x1E,
+        "potion" => 0x1F,
+        _ => return None,
+    })
+}
+
 impl Role {
     /// Its index in [`ROLES`].
     pub fn index(&self) -> u8 {

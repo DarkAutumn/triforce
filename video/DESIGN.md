@@ -198,7 +198,10 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   `- replay: PATH` (relative to the checkout): `mode: overlay` (only the play area, over the room it is in, in world
   coordinates: the overworld at 0, 0) or `as-played` (the whole screen, a 256 x 240 box at x, y); `menus: false`
   and `scrolls: false` leave the menuing and the room scrolls out; `start` a replay frame or `first-drawn` (the
-  default: the first frame that draws anything). A replay plays on the scene's clock (frame t of the scene is its
+  default: the first frame that draws anything); `skip-title-screen: true` instead of `start` (the owner, Nov 29:
+  "skip the big sit where we wait on the main menu"): from the game's start, the first frame past the title and the
+  file menu, just after Start is pressed on the file to play (`Moments::started`; the full run's: frame 4073, 108
+  frames before Link can move). A replay plays on the scene's clock (frame t of the scene is its
   frame t). A canvas is the size of the canvases on it; a replay draws over them wherever it goes. **An item's x and
   y, and a camera's anchors, may measure canvases** (the owner, Nov 29: "I'd like it expressed that way in the yaml
   too, not a hard value"): a number or a sum of numbers and `<canvas>.<left|top|width|height|right|bottom>` with
@@ -249,9 +252,12 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   the first frame of its Triforce piece touched (mode `$12`), Zelda's the first frame of mode `$13`, the timer from
   the first frame Link can be moved (`video_render::moments`, read once per replay and kept under
   `video/assets/moments/`, keyed by its code and the ROM's program); laid out by its width, a navy plate, the
-  columns `Time` (the run's, running on the current split), `+/- WR` (ahead blue, behind red: never red against
-  green, the owner is colourblind; the record holder's golds were tried and dropped, the owner: "not as interesting
-  as I thought") and `WR`, the current split lit, the running timer (held once the last split is taken); the plate,
+  columns `Time` (the run's, running on the current split), `+/- WR` (the segment's, the owner, Nov 29: "for the
+  segment, not the run to that point": our time from the split before against the record's from its split before;
+  the segment being run shows nothing until the record's time for it has passed, then counts from `+0.0`; faster
+  `-1.2` in gold, slower red: never red against green, the owner is colourblind; the record holder's golds were tried
+  and dropped, the owner: "not as interesting as I thought") and `WR`, the current split lit, the running timer (held
+  once the last split is taken); the plate,
   title and column heads drawn once, a frame only what changes, and a frame showing what the last showed is that
   picture again (the time moves a tenth every 6 frames); a boss icon scaled and placed by the box of all its
   frames, so it does not pulse; `room-names: true` or `{x, y, width, height, detail, font}`, each room with a
@@ -262,9 +268,46 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   scaled by whole numbers, a colon and a plus made from its full stop and dash, a slash drawn in their stroke; no
   `%` or `·`; the owner's choice for the full run), a family fontconfig knows (`FiraCode Nerd Font`, `Noto Sans`,
   regular and bold) or a font file (`video_render::text`, `fontdue`).
-  The three follow the replay frame for frame, so an item with `menus: false` or `scrolls: false` (a picture that
-  leaves frames out) refuses them; their `x` and `y` may measure canvases like an item's (a canvas's own `top` and
-  `left` are 0 and measure nothing).
+  The three keep to the frames the replay shows (its timeline: `ReplayRender::frame_map`, from the replay's index when
+  `menus: false` or `scrolls: false` leaves frames out; the splits' timer is the run's, so it counts the frames left
+  out and jumps over them); their `x` and `y` may measure canvases like an item's (a canvas's own `top` and `left`
+  are 0 and measure nothing).
+  `sound: {music: false, effects: true, low-health-beep: false, volume: 1}` (as-played or overlay; each part on unless
+  named off; without the key the replay is silent): the game's own sound as it was played, on the frames the replay
+  shows (the owner, Nov 29: "sound-effects only, no music, no low health sound" for the full run),
+  `video_render::sound`: one pass over the replay with the game's sound drivers run beside the machine
+  (`zcore::tracks::Mix`: the songs, the effects, the beep), each kept frame's samples kept (800 a frame: the game's
+  60.0988 frames a second played at 60, 0.16% slow), a frame left out leaving its sound out; kept under
+  `video/assets/sound/<replay SHA-1>/` by a hash of the code, the ROM, the frames and the mix. `--no-game-sound`
+  leaves it out (a screenshot never makes it).
+  `highlights: true` (or `{detail: 6}`, at most 12): what the run was after, lit over the game in rainbow-gold (the
+  owner, Nov 29: the objective and its targets as one, "so it's obvious watching the replay"; gold the main colour, a
+  wave of colours travelling through it; "I don't want a gold box"), `video_render::highlight`: each frame's TARGETS
+  record (held until the next record or the next ROOM event; reward-only targets left out) found in the picture as
+  the replay render draws it, on frames that show play in a room, a cave or a cellar (`highlight::lights`: not over
+  the item submenu, a scroll or a curtain). A monster, a dropped item, the room's treasure, the whirlwind, Zelda: a
+  gold ring round the sprites the game drew for that thing, a thin dark rim outside it (contrast on sand), the
+  sprite left alone. The picture of frame f shows the `$0200` table frame f - 1 wrote (asm:Nmi_Isr's DMA comes before
+  the frame's update; measured 99.4% against 81.7% for frame f's), so an object's sprites are `draw_object` of its
+  slot's `obj_view` from the RAM before the frame, kept where that table holds them; a thing drawn alone on its row
+  (a dropped item, the room's item on the floor or on its carrier, a cave's ware) the table's sprites there, less
+  every object's own and Link's (the carrier is not the key). In a cave slot $13 is the wares' cursor
+  (asm:Cave_DrawWares): the ware is the one whose `CaveItemIds` id is the treasure's
+  (`zelda::objectives::treasure_item_id`). A bombable wall: a ring on the edge of the hole its bombing opens (where
+  the door's bombed face differs from its wall face, `zelda::graphics::layout::door_face`). Stairs, a push block, a
+  secret's thing (an Armos, a tree), a dock: turned gold, their white where they have it, else all but their darkest
+  lines (on the overworld, the thing apart from its ground: the commonest colour round its square); sprites over the
+  square are not the thing. A cave mouth: a ring round its black; a rock wall still to bomb, its 16 x 16 opening's
+  edge. A spot with nothing to light (a dock warp's, a stand's, a thing gone): a ring round a disc on it. An exit
+  (the owner, Nov 29: "a gold arrow in that direction", on "the other side of the doorway [...] where the bricks
+  are"): a solid gold arrow with the dark rim, pointing out, at the middle of the side, its head on the tile row
+  outside the door's face (`door_face`: the brick row Link walks through past the doorway) and its stem reaching in to
+  the door frame's top line, short of the doorway's opening ("let the stem reach the line of the doorway", then "bring
+  it up 5 pixels": 11 game pixels in from the edge on every side), 32 x 11 game pixels; the same place on the
+  overworld; a cave's S one over the gap in its bottom wall; in a cellar 16 wide, from the top down to the top of the
+  ladder that leads to the record's next room (`zelda::graphics::levels::cellar_ladder_x`: attribute
+  A's room the left ladder at X $30, B's the right at $C0; an item cellar's one ladder the left). The Wallmaster's
+  lure is not lit (no thing to light). A dimmed or see-through replay's highlights are too.
 - **A monster** (the owner: "any monster, any place, any scale", built generically): `- monster: NAME` (a name of
   `trivideo.MONSTER_NAMES`: `manhandla`, `blue-darknut`, `gleeok-four`, ...) with the canvas item keys and `level`
   and `room`: drawn as the game draws it standing there, animating, in that room's patterns and palette; `level`
@@ -275,14 +318,15 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   their first object. Only monsters a first-quest room's start places and draws are named (a test draws every
   name): not the Zora or an Armos (no object at a room's start), the Lanmolas or the Moldorm (their segments drawn
   only once out), the gel or the red Keese.
-- **Music**: `music: {song: overworld, volume: 0.4, loop: true}` under the whole scene: one of the game's songs
-  (`overworld`, `dungeon`, `level-9`, `title`, `ending`, `ganon`, `zelda`, `end-of-level`, `item`), captured once
-  by the game's own sound driver alone (`zcore::tracks::capture`: the driver from zeroed RAM on its own 6502, no
-  machine, no replay; it writes, frame for frame, what the machine's music driver writes once the game requests the
-  song: a test) and kept as `video/assets/music/<song>-<key>.wav` with its loop point: a looping song is captured
-  until its loop has gone round twice and the second time round is the loop (the title's first time round starts
-  differently; played on, the driver writes the loop again frame for frame: a test). Looping goes round it; once
-  plays it through. `--no-music` leaves it out.
+- **Background song** (`music:` until the owner, Nov 29: "needs to be changed to something more descriptive"):
+  `background-song: {song: overworld, volume: 0.4, loop: true}` under the whole scene, apart from any replay's own
+  sound: one of the game's songs (`overworld`, `dungeon`, `level-9`, `title`, `ending`, `ganon`, `zelda`,
+  `end-of-level`, `item`), captured once by the game's own sound driver alone (`zcore::tracks::capture`: the driver
+  from zeroed RAM on its own 6502, no machine, no replay; it writes, frame for frame, what the machine's music driver
+  writes once the game requests the song: a test) and kept as `video/assets/music/<song>-<key>.wav` with its loop
+  point: a looping song is captured until its loop has gone round twice and the second time round is the loop (the
+  title's first time round starts differently; played on, the driver writes the loop again frame for frame: a test).
+  Looping goes round it; once plays it through. `--no-background-song` leaves it out.
 - **Camera**: a definition: a canvas, **its own size** in screen pixels, how it frames the canvas (`fit: height |
   width | all` or `zoom`), where it `start`s (`left`, `top-right`, `center`, `[x, y]`, or where its edges go:
   `{left|right: x, top|bottom: y}`, each a number or a sum measuring canvases) and its `moves` (`pan: <anchor>` by
@@ -312,16 +356,37 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   Right), a frame either way (comma, period), Loop (L), a slider. Saving the scene file builds it again: a script edit
   alone keeps the frames and only redoes the voice; a broken edit keeps the last good build playing and says why.
   `--screenshot PATH --at SECONDS` saves one frame.
+- **`video/render.py [SCENE ...]`** (the owner, Nov 30: headless, "write to disk regularly and quickly", never the
+  whole scene in memory) writes each scene (every scene without a name) as `video/movies/<scene>.mp4`, a part
+  (`--start`, `--max-frames`) as `<scene>.<first>-<end>.mp4`, picture and sound as `view.py` plays them.
+  `trivideo.movie` builds the scene and its sound (`trivideo.sound`, shared with `view.py`), then
+  `_video.render_movie` (`video_render::movie`) renders it in chunks of 32 frames: one worker thread a **lane** (a set
+  of stages), chunks taken in increasing order so a lane asks its stages for frames forward only; a scene showing a
+  replay played on the emulator (`Stage::in_order`) is built again for each lane (`scenes.build(reuse=...)`: the
+  stages that don't play in order shared), each replay stepping undrawn through the frames other lanes draw: a
+  test proves three lanes draw what one does, byte for byte. At most `--memory-gb` of chunks are claimed and not
+  yet written; the writer hands them in order to ffmpeg, a child fed raw RGB (`movie::Encoder`): H.264 by NVENC on
+  the GPU where it works (`--encoder auto|nvenc|x264`, `--quality` NVENC's `-cq` / x264's `-crf`, 16), BT.709
+  limited range 4:2:0 tagged, a keyframe a second, the sound muxed as AAC 256 kbit/s from a WAV beside it, all in
+  one pass into a hidden `.<name>.part.mp4` moved to its name when finished (an interrupted or failed render leaves
+  nothing). A panic in a lane or in writing ends the render with an error (never a wait for work that won't come);
+  Ctrl-C is heard between chunks and while the writer waits (a lane seeking far into a replay), and ffmpeg runs in a
+  process group of its own so it is stopped by the render, not the terminal. A cue whose narration can't be made
+  fails the scene (`--no-voice` renders without it); the movie's path is printed on stdout, progress
+  (`trivideo.progress.Rate`) and reports on stderr; `--jobs` lanes (the CPUs, 16 at most). The game sound's cache
+  is keyed by its code and `zcore`'s sound drivers' (`zcore::sound::SOURCE`, `zcore::tracks::SOURCE`).
 - Code: `trivideo.scenes` (`parse`, `camera_path`, `timeline`, `build`, `render`), `trivideo.voice` (`speak`,
-  `mix`), `trivideo.music`, `video_render::screen`, `_video.render_frames`, `_video.song`, `zcore::tracks::song`.
-  Tests: `video/tests` (the format, the paths and shots, the voice cache and mix: no ROM, no Kokoro),
-  `video-render`'s `screen::tests`, `zcore`'s `--test tracks` (the songs).
+  `mix`), `trivideo.music`, `trivideo.sound`, `trivideo.movie`, `video_render::screen`, `video_render::movie`,
+  `_video.render_frames`, `_video.render_movie`, `_video.song`, `zcore::tracks::song`.
+  Tests: `video/tests` (the format, the paths and shots, the voice cache and mix, the movie's frames and file
+  names: no ROM, no Kokoro), `video-render`'s `screen::tests` and `movie::tests` (chunks in order, lanes forward
+  only, memory bounded, an encoded movie with its sound), `--test replays`' `lanes_draw_a_replay_as_one_does`,
+  `zcore`'s `--test tracks` (the songs).
 
 Where it goes next (not built): runs laid over the map so every room always has one playing (`runs:` items
 scheduled from each replay's index); text placed by room or on the screen with `from` / `for`; named cues that
-times and `until`s can refer to; easing, zooms, a camera following Link, transitions; each scene exported as a movie
-(the same frames piped to ffmpeg with the mixed audio) plus a JSON of its shot and cue times, which Remotion
-assembles with titles and captions.
+times and `until`s can refer to; easing, zooms, a camera following Link, transitions; beside each movie a JSON of
+its shot and cue times, which Remotion assembles with titles and captions.
 
 ## The preview GUI (Python, built in part)
 
@@ -361,9 +426,9 @@ layers:
   played fast.
 - **Sidecars**: every render writes a JSON index beside its frames: render frame -> (replay, replay frame, room, route
   step, events). The spec's anchors and the timeline's callouts read it.
-- **Game audio as stems**: music and effects apart through `zcore::tracks` (as `create-video.py --split-audio`).
-  Effects are cut with their frames (short crossfades at the cuts); music is rendered continuous for the segment so a
-  cut doesn't jump the song.
+- **Game audio as stems**: music and effects as two tracks through `zcore::tracks` (as `create-video.py
+  --split-audio`; a replay's `sound:` mixes them into one today). Effects cut with their frames (short crossfades at
+  the cuts; today a cut is hard); music rendered continuous for the segment so a cut doesn't jump the song.
 - **Frame rate**: the NES runs 60.0988 frames a second, the screen 60. One NES frame per screen frame (0.16% slow)
   and the game audio resampled to the same clock, so picture and sound stay together over long segments.
 
@@ -395,6 +460,8 @@ video/
   assets/         gitignored: renders and composed canvases by key (built: phase 2), later stems, transcripts
   scenes/         the video's scenes, one .scene file each (built Nov 28)
   view.py         plays a scene (built Nov 28)
+  render.py       writes scenes as movie files, headless (built Nov 30)
+  movies/         gitignored: render.py's movies (built Nov 30)
   tests/          the video Python library's tests (built Nov 28)
   crates/         video-only Rust crates: video-render (renders), video-py (the pyo3 module trivideo._video)
                   (built: phase 1)
@@ -580,3 +647,15 @@ Building and testing (directly, not through the job queue, until the owner says 
   timing start (ours: the first frame Link can be moved).
   The owner's picks the same day: the game's font; the room-name plate after the room's scroll, not during it; the
   golds dropped, the columns `Time`, `+/- WR`, `WR`; Gleeok as one head (`gleeok-head`).
+- **Nov 29, what the run was after, lit** (the owner: replays carry the objective and its targets; "highlight these
+  things so it's obvious watching the replay", objective and target conflated, rainbow-gold, "I don't want a gold
+  box", the sprite left alone and lit round, the bombable wall's outline before it is bombed, the stairs' white
+  turned gold, the whirlwind lit): `highlights:` on an as-played replay, "What an as-played replay carries" above.
+  Measured first: a frame shows the sprite table the frame before wrote (99.4% of 3x4b's sprite pixels over 200
+  frames, 81.7% for the frame's own), now a test. `zelda::graphics::sprites::obj_view` (an object's view from RAM,
+  out of the sprite test) and `zelda::graphics::layout::door_face` (a door face's tiles) moved into the zelda crate
+  for it. About 5-9 ms a frame over the 5 of the replay alone (1152 x 1080, busy machine).
+- **Nov 29, the full run without its menuing, with its effects** (the owner: "Skip menuing in this full-run, also set
+  the sounds to be sound-effects only, no music, No low health sound"; `music:` renamed `background-song:`): a
+  replay's `sound:` and its pad, splits and room names on its timeline, "What an as-played replay carries" above.
+  The full run's menuing is 8,886 frames (2:28): it plays in 123,884 frames from the Start press to Zelda.

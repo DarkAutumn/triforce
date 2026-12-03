@@ -800,6 +800,42 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   not survive either. The retrain without the ring trains under full damage and should learn the cleaner play
   itself; what 2.0.2.0 can add is the measure: its Dungeon 9 runs recounted at no-ring damage, to see beforehand
   whether the Patras and 9x10 are getting clean enough.
+- **The slot-1 Gibdo or Stalfos is a hidden non-carrier: hide it, for the next retrain (2.0.3.0)** (the owner, Nov
+  30; 2.0.2.0's teachers were already training). Today `is_bomb_carrier` (`crates/zelda/src/bomb_windows.rs`) leaves
+  out the Gibdo or Stalfos in object slot 1, which the game gives no random drop (it carries the room item,
+  asm:Drop_SetUpItem), so the observation's `bomb_carrier` column and the route's carrier targets mark every other
+  one and never that one. The owner: "That's actually hidden knowledge to the player and should be hidden knowledge
+  to the agent." The rule:
+  - **The room has no carried treasure when Link enters** (the monsters carried none, or Link took the treasure on
+    an earlier visit without killing them): every Gibdo or Stalfos of the room is treated the same, the slot-1 one
+    included. A player can't tell which one can't drop bombs, so the network isn't told either.
+  - **A Gibdo or Stalfos is carrying a treasure when Link enters** (a key, say, visible on it): that monster is known
+    not to be a drop carrier for the whole visit, even after the treasure is taken, because a player saw it carry
+    it.
+  - Build: the entering state decides (the watch or the objective remembers "carried on entry" per visit); the
+    `bomb_carrier` column, the carrier targets and Metric B (`bomb_carrier_window`) use the same answer. Tests: a
+    Gibdo room with a carried key (slot 1 excluded the whole visit, after the pickup too), one whose treasure was
+    taken on a previous visit (all Gibdos carriers), one with no treasure.
+  - **The video's highlight follows the same rule** (the owner: "make sure the 'knows vs doesn't know' properly
+    reflects with the golden highlight"): in a room entered with a key carrier, the carrier is not highlighted for
+    bomb drops; in a Gibdo room entered with no carried treasure, every Gibdo is. Today the video highlights all
+    but the slot-1 one, the observation's answer: fix it with the observation, so the two stay one definition.
+- **Bomb-wall rooms that are also fights: the wall's bomb as a weapon, for 2.0.3.0** (the owner, Nov 30): "Rooms
+  where we need to bomb a wall to go through AND kill enemies we should try to train the bomb drop to kill more
+  enemies instead of clearing the room then dropping the bomb. Best example is 1x53 but there are others too. The
+  right way to fight that room is to push hard north, drop the bomb to open the wall (hopefully kill stalphos with
+  the bomb too) and fight stalphos while waiting for the bomb to go off." Today the network clears the room, then
+  walks to the wall and bombs it. The goal: lay the wall's bomb early, from the wall's spot, catching monsters in its
+  blast, and fight beside it while the fuse runs, so the bomb does double duty and the room takes less time.
+  - **First, the owner's take** (the owner: "I want to create a replay of this for you before we do that one, so
+    remind me"): **remind him to record 1x53 before this work starts**, and file it with `owner_takes.py add`. The
+    take shows the line and the timing; it is compared against, not trained on, unless he says so (the solved-rooms
+    rule).
+  - Find the other rooms: every route step that both leaves through a bomb wall (`requires_bombs`, a wall the
+    objective leaves by) and fights (`clear:`, a shutter, a treasure on the clear), on d3first.
+  - Then the design (open): the wall's bomb rewarded for the kills it makes, the wall offered as a target during the
+    fight, the order of the objective (FIGHT then MOVE today), demos from a scripted line like the owner's.
+    Measured on time a visit and hearts lost, at equal success.
 
 - **The blue Wizzrobe's movement as an input, for a later retrain** (the owner, Nov 27: "Leave it out [of the
   shooter key] but add to the backlog to investigate later. [...] the blue wizzrobes are less interesting in when

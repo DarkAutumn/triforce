@@ -61,8 +61,9 @@ pub fn render(width: u32, height: u32, frames: &[Vec<View>], out: &mut [u8]) -> 
     }
 }
 
-/// One frame: opaque black, each view by z (in the order given when equal) drawn over it, clipped to the screen.
-fn frame(width: u32, height: u32, views: &[View], out: &mut [u8], threads: usize) -> anyhow::Result<()> {
+/// One frame: opaque black, each view by z (in the order given when equal) drawn over it, clipped to the screen;
+/// `threads`: threads a picture is drawn on (1 when frames are drawn side by side).
+pub fn frame(width: u32, height: u32, views: &[View], out: &mut [u8], threads: usize) -> anyhow::Result<()> {
     let mut screen = Image::new(width, height);
     for px in screen.rgba.chunks_exact_mut(4) {
         px[3] = 255;

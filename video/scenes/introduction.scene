@@ -1,6 +1,6 @@
 # The opening: the whole overworld with the best run playing over it, then every dungeon, in one pan.
 
-music:
+background-song:
   song: overworld
   volume: 0.1
   loop: true

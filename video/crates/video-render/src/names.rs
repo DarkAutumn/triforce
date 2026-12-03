@@ -8,6 +8,7 @@ use crate::canvas::{Live, LiveFrame};
 use crate::moments::Moments;
 use crate::splits::{fill_rounded, stroke_rounded};
 use crate::text::Font;
+use crate::visits::Timeline;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -20,12 +21,12 @@ const PLATE: [u8; 4] = [11, 15, 28, 215];
 const EDGE: [u8; 4] = [232, 196, 104, 230];
 const TEXT: [u8; 4] = [244, 236, 214, 255];
 
-/// The room names of a run, a live render: frame `t` is replay frame `start + t`.
+/// The room names of a run, a live render: frame `t` is the replay frame its timeline says.
 pub struct RoomNames {
     /// Each entry into a named room: its replay frame and the name.
     entries: Vec<(u32, String)>,
     font: Arc<Font>,
-    start: u32,
+    frames: Arc<Timeline>,
     width: u32,
     height: u32,
     detail: u32,
@@ -39,12 +40,12 @@ impl std::fmt::Debug for RoomNames {
 
 impl RoomNames {
     /// The names (by level and room) of the rooms the run with `moments` enters, `width` x `height` canvas pixels
-    /// drawn `detail` times finer; frame 0 is replay frame `start`.
+    /// drawn `detail` times finer; frame t is replay frame `frames.replay_frame(t)`.
     pub fn new(
         names: &HashMap<(u8, u8), String>,
         moments: &Moments,
         font: Arc<Font>,
-        start: u32,
+        frames: Arc<Timeline>,
         (width, height): (u32, u32),
         detail: u32,
     ) -> RoomNames {
@@ -53,7 +54,7 @@ impl RoomNames {
             .iter()
             .filter_map(|&(f, level, room)| names.get(&(level, room)).map(|n| (f, n.clone())))
             .collect();
-        RoomNames { entries, font, start, width: width.max(1), height: height.max(1), detail: detail.max(1) }
+        RoomNames { entries, font, frames, width: width.max(1), height: height.max(1), detail: detail.max(1) }
     }
 
     /// The name showing at replay frame `f` and how strongly (0-1).
@@ -96,12 +97,12 @@ impl Live for RoomNames {
     }
 
     fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
-        let f = u32::try_from(t + u64::from(self.start)).unwrap_or(u32::MAX);
+        let f = self.frames.replay_frame(t).unwrap_or(u32::MAX);
         Ok(self.showing(f).map(|(name, s)| LiveFrame { image: Arc::new(self.draw(name, s)), x: 0, y: 0 }))
     }
 
     fn place(&self, t: u64) -> anyhow::Result<Option<(i32, i32, u32, u32)>> {
-        let f = u32::try_from(t + u64::from(self.start)).unwrap_or(u32::MAX);
+        let f = self.frames.replay_frame(t).unwrap_or(u32::MAX);
         Ok(self.showing(f).map(|_| (0, 0, self.width * self.detail, self.height * self.detail)))
     }
 
@@ -122,7 +123,7 @@ mod tests {
         let rom = zcore::Rom::from_ines(&test_rom::bytes()?).ok()?;
         let font = Font::game(rom.prg());
         let named = HashMap::from([((4, 0x32), "Breakfast Room".to_string()), ((5, 0x05), "Olive Garden".to_string())]);
-        Some(RoomNames::new(&named, moments, Arc::new(font), 0, (120, 16), 4))
+        Some(RoomNames::new(&named, moments, Arc::new(font), Arc::new(Timeline::every(0, 1)), (120, 16), 4))
     }
 
     /// A named room's plate fades in, holds and fades out, through rooms without names entered meanwhile; the next

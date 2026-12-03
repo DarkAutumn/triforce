@@ -57,6 +57,16 @@ def test_a_replay_item_says_how_it_is_drawn():
     text = f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, start: 17000, x: 100}}]}}\n" + BASE
     item = scenes.parse(text, "t").canvases["a"][0]
     assert (item.mode, item.start, item.x) == ("as-played", 17000, 100)
+    # Its own sound: the parts heard, each on unless named off.
+    text = (f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, sound: {{music: false, low-health-beep: false, "
+            f"volume: 0.5}}}}]}}\n" + BASE)
+    assert scenes.parse(text, "t").canvases["a"][0].sound == scenes.GameSound(False, True, False, 0.5)
+    assert scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}}}]}}\n" + BASE, "t").canvases["a"][0].sound is None
+    text = f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, skip-title-screen: true}}]}}\n" + BASE
+    assert scenes.parse(text, "t").canvases["a"][0].start == scenes.GAME_START
+    text = f"canvases: {{a: [{{replay: {REPLAY}, skip-title-screen: true, start: 5}}]}}\n" + BASE
+    with pytest.raises(scenes.SceneError, match="not both"):
+        scenes.parse(text, "t")
 
 
 def test_an_as_played_replay_may_show_its_controller():
@@ -68,10 +78,10 @@ def test_an_as_played_replay_may_show_its_controller():
         scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, controller: {{x: 1}}}}]}}\n" + BASE, "t")
     with pytest.raises(scenes.SceneError, match="only a replay drawn as-played"):
         scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, controller: {{x: 1, y: 2}}}}]}}\n" + BASE, "t")
-    # They follow the replay frame for frame: a picture leaving frames out is refused.
-    with pytest.raises(scenes.SceneError, match="not with scrolls: false"):
-        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, scrolls: false, room-names: true}}]}}\n"
-                     + BASE, "t")
+    # They follow the frames the replay shows: menuing and scrolls may be left out with them.
+    item = scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, menus: false, scrolls: false, "
+                        f"room-names: true}}]}}\n" + BASE, "t").canvases["a"][0]
+    assert (item.menus, item.scrolls, item.room_names is not None) == (False, False, True)
     # A canvas's own top is 0: no size is needed; its own width is a cycle; an unknown canvas is named.
     assert scenes.resolve(pad.y, {}) == 176
     with pytest.raises(scenes.SceneError, match="measures itself"):
@@ -115,6 +125,22 @@ def test_room_names_are_the_canonical_ones():
     assert names[(4, 0x32)] == "Breakfast Room"
     assert names[(5, 0x05)] == "Olive Garden"
     assert all(not n.endswith("*") and n == n.strip() for n in names.values())
+
+
+def test_an_as_played_replay_may_light_what_it_was_after():
+    def item(extra: str):
+        text = f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, {extra}}}]}}\n" + BASE
+        return scenes.parse(text, "t").canvases["a"][0]
+
+    assert item("highlights: true").highlights == 6
+    assert item("highlights: {detail: 4}").highlights == 4
+    assert item("highlights: false").highlights is None
+    with pytest.raises(scenes.SceneError, match="only a replay drawn as-played"):
+        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, highlights: true}}]}}\n" + BASE, "t")
+    with pytest.raises(scenes.SceneError, match="unknown key"):
+        item("highlights: {colour: gold}")
+    with pytest.raises(scenes.SceneError, match="finer than 12"):
+        item("highlights: {detail: 40}")
 
 
 def test_a_monster_is_an_item_by_name():
@@ -261,8 +287,14 @@ BASE = "cameras: {c: {canvas: overworld, fit: height}}\nshots: {s: {show: c, for
     ("canvases: {a: [{replay: " + REPLAY + ", animation-speed: 0.5}]}\n" + BASE, "",
      "unknown key 'animation-speed'"),
     ("canvases: {a: [{canvas: overworld, replay: " + REPLAY + "}]}\n" + BASE, "", "an item is"),
-    ("music: {song: polka}\n" + BASE, "", "music.song: 'polka' is not one of overworld"),
-    ("music: {song: overworld, volume: 2}\n" + BASE, "", "is not between 0 and 1"),
+    ("music: {song: overworld}\n" + BASE, "", "background-song"),
+    ("background-song: {song: polka}\n" + BASE, "", "background-song.song: 'polka' is not one of overworld"),
+    ("background-song: {song: overworld, volume: 2}\n" + BASE, "", "is not between 0 and 1"),
+    ("canvases: {a: [{replay: " + REPLAY + ", mode: explode, sound: {effects: true}}]}\n" + BASE, "",
+     "an exploded replay plays many moments"),
+    ("canvases: {a: [{replay: " + REPLAY + ", sound: {effects: false}}]}\n" + BASE, "",
+     "the beep is one of the effects"),
+    ("canvases: {a: [{replay: " + REPLAY + ", sound: {songs: false}}]}\n" + BASE, "", "unknown key 'songs'"),
 ])
 def test_errors_say_where(definition, script, message):
     with pytest.raises(scenes.SceneError, match=message) as error:
