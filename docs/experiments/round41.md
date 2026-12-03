@@ -314,3 +314,149 @@ of the gen2 ships.
   which pulled a1's freed keys back); never rehearse or hold to a collapsed teacher (none of the fourteen is; a
   later one found collapsed leaves `--rehearse-keys`); a teacher far from the student starts at lr 3e-5 (§7d 3).
 
+
+## Stage 2: the run (Stage63, Dec 2-3)
+
+The plan above with the store team `gen2-teachers-b` (Teach61's five replacements), from the frozen `triforce-gen31`
+(r41-int 173bb44d: the refit `chain_hp` table, the Breakfast Room's floor 3, Teach61's task files). Files under
+`~/git/triforce-stage63/target/s63/` (`s2.sh` the launcher, `paired.py` the tables); the teachers' chains are
+Teach61's `~/git/triforce-teach61/target/t61/chains/t61-tb-*`.
+
+### 1. The preflight, and everything recorded again
+
+- **The card** (training-preflight.md, stage 2): `training_inputs.py --run` for each of the fourteen (job #3470,
+  `target/s63/preflight/inputs-*.md`): all `hitnet 768`, tokens `type/features/rel/threat/chase/shooter/wizzrobe`,
+  final checkpoint healthy. Thirteen trained on the `chain_hp` table of 2026-11-20 (older than the walk, M22: known);
+  `gen2-boss-digdogger/t61g-s1` alone on the refit one. The record's dry-runs (#3471 resets, #3475 rooms, #3483 the
+  correction's): 34 keys each, every one resolved, every teacher judged healthy, none refused.
+- **Nothing of Stage60's recordings is reused.** Two reasons. (a) The arrivals moved for keys whose teacher did not
+  change: in the 18 scopes, Stage60's `gen2-teachers` against `gen2-teachers-b`, the share of room entries at half
+  the containers or less went trap-room 26% → 10%, equipment-room 16% → 9%, boss-aquamentus 26% → 19%, wallmaster
+  23% → 16%, pols-voice 25% → 19%, darknut 11% → 7% (and boss-gleeok 59% → 16%, like-like 30% → 8%); only the
+  overworld keys are unchanged. So the every-room harvest and the `rooms` recording were redone for every key. (b)
+  gen31's refit `chain_hp` table and task files change the reset draws of unchanged keys too (28 doors draw from the
+  table), so the `resets` recording was redone for all 34 keys, not the five teachers' twelve: 13 minutes.
+- The harvest (#3472, 36 min): 18 scopes × 120 runs, seeds 400000-400119, 51,717 room entries. `data/teach` (resets,
+  #3473, 13 min) and `data/teach-rooms` (#3476, 24 min): 34 keys × 20,480 rows each, 1,392,640 rows.
+- The tiers, `gen2-teachers-b` against Stage60's `gen2-teachers` (#3474): cheap +0.7 ± 0.2 points of success, rooms
+  +1.0 ± 0.2, hearts lost -0.06 and -0.09; one losing row, gibdo 5_65w -10.0 ± 3.9.
+
+### 2. The imitation: `gen2-one/im768`
+
+`cache1` and the pass as planned (#3477, 9 minutes; 20 epochs, lr 1e-3, value 0.02, the network from `groups.yaml`):
+1,253,376 train rows, 139,264 held out; held-out KL 0.229 after the first epoch → 0.0266 after the twentieth, joint
+top-1 0.936 (gen1's im768: 0.0238). A supervised pass has no steps-a-second normal: 22 s an epoch (57,000 rows/s).
+
+Tiers against the teachers (#3482): cheap +0.0 ± 0.2, rooms -0.4 ± 0.3; losing rows boss-digdogger (cheap) -6.1 ±
+2.8, darknut 5_37s -11.7 ± 5.4, wizzrobe 6_2ce -10.0 ± 4.6. Chains (#3478-#3480; seeds 1000-1299, paired):
+
+| dungeon | from | teachers | im768 | difference | frames im768 / teachers (median of wins) | where im768's runs end (of 300) |
+|---|---|---:|---:|---:|---|---|
+| D3 | start | 82.3% | 82.7% | +0.3 ± 3.1 | 10,744 / 10,642 | 3x4d 39 |
+| D3 | entrance | 83.3% | 77.0% | -6.3 ± 3.3 | 9,359 / 9,341 | 3x4d 52, 3x4c 6 |
+| D4 | D3's triforce | 95.0% | 90.7% | **-4.3 ± 2.0** | 13,009 / 13,045 | 4x13 25 |
+| D4 | entrance | 94.7% | 95.3% | +0.7 ± 1.8 | 11,452 / 11,445 | 4x13 14 |
+| D1 | D4's triforce | 99.3% | 99.3% | +0.0 ± 0.7 | 10,047 / 10,085 | |
+| D1 | entrance | 100.0% | 100.0% | +0.0 ± 0.0 | 8,071 / 8,071 | |
+| D2 | D1's triforce | 100.0% | 100.0% | +0.0 ± 0.0 | 9,844 / 9,866 | |
+| D2 | entrance | 100.0% | 100.0% | +0.0 ± 0.0 | 5,790 / 5,800 | |
+| D5 | D2's triforce | 94.7% | 90.7% | -4.0 ± 2.2 | 17,558 / 17,499 | 5x24 6, 5x05 5, 5x65 4 |
+| D5 | entrance | 96.7% | 91.0% | **-5.7 ± 1.9** | 12,990 / 13,049 | 5x24 10, 5x65 8 |
+| D7 | D5's triforce | 83.3% | 77.3% | -6.0 ± 3.1 | 20,016 / 19,782 | 7x1c 22, 7x1b 17, 7x2a 15 |
+| D7 | entrance | 93.0% | 91.3% | -1.7 ± 2.2 | 13,975 / 14,073 | 7x1c 9, 7x0d 5 |
+| D6 | D7's triforce | 79.0% | 72.3% | **-6.7 ± 3.3** | 14,552 / 14,592 | 6x3a 38, 6x2c 20, 6x38 9, 0x3e 8 |
+| D6 | entrance | 87.7% | 84.7% | -3.0 ± 2.7 | 9,048 / 9,034 | 6x3a 22, 6x2c 18 |
+| D8 | D6's triforce | 99.7% | 99.7% | +0.0 ± 0.5 | 9,045 / 9,028 | |
+| D8 | entrance | 100.0% | 99.7% | -0.3 ± 0.3 | 6,657 / 6,562 | |
+| D9 | D8's triforce | 65.0% | 58.7% | -6.3 ± 3.8 | 27,569 / 27,450 | 9x42 34, 9x52 24, 9x10 22, 9x30 13 |
+| D9 | entrance | 80.7% | 70.3% | **-10.3 ± 3.6** | 22,623 / 22,656 | 9x42 40, 9x52 15, 9x10 10 |
+| whole route | start | 23.7% | 18.7% | -5.0 ± 3.4 | 132,527 / 131,874 | 3x4d 39, 7x1c 25, 6x3a 21, 7x1b 15 |
+
+The copy is as fast as the teachers and behind them on success: four scopes beyond two standard errors (bold) and
+four more at 1.7-1.9, where gen1's im768 had one. Over the 19 files its extra ends against the teachers are in
+6x2c (48 against 21), 9x42 Ganon (84 / 61), 7x1c (56 / 39), 6x3a (81 / 64), 9x10 (39 / 27), 5x65 (17 / 6). The
+whole route: 56 of 300, best 127,393 frames, 36 within 133,419 (the teachers 71, 127,432, 50). Against gen1's im768
+on the same seeds (another walk, so the states differ): D3 +10.3 / +3.3, D4 +9.3 / +9.7, D5 +10.0 / +4.3, D7 -4.3 /
++9.0, D6 -3.3 / -3.3, D9 +22.0 / +14.0, the route +8.7 ± 2.7.
+
+### 3. The correction round: `gen2-one/c1-768`
+
+im768's every-room harvest (#3481, 25 min: 51,452 room entries), then `--student gen2-one/im768 --sources resets
+rooms` (#3484, 33 min: 34 keys × 2 sources, 1,392,640 rows the student played and the fourteen teachers labelled),
+`cache2` of the three data dirs (2,785,280 rows) and 5 epochs at lr 3e-4 from im768 (#3485, 7 minutes; 44 s an
+epoch). Held-out KL (now with the student's own rows) 0.0288 after the first epoch → 0.0236, joint top-1 0.939
+(gen1's c1-768: 0.0267 → 0.0221, 0.943).
+
+Tiers (#3489): against the teachers cheap +0.1 ± 0.2, rooms +0.1 ± 0.3, no losing row on either; against im768
+cheap +0.1 ± 0.1, rooms +0.5 ± 0.2, no losing row. Chains (#3486-#3488), paired:
+
+| dungeon | from | teachers | im768 | c1-768 | c1 − im768 | c1 − teachers | frames c1 / teachers | where c1's runs end (of 300) |
+|---|---|---:|---:|---:|---:|---:|---|---|
+| D3 | start | 82.3% | 82.7% | 80.7% | -2.0 ± 3.3 | -1.7 ± 3.0 | 10,728 / 10,642 | 3x4d 41, 3x4c 6 |
+| D3 | entrance | 83.3% | 77.0% | 81.0% | +4.0 ± 3.3 | -2.3 ± 3.2 | 9,353 / 9,341 | 3x4d 43, 3x4c 6 |
+| D4 | D3's triforce | 95.0% | 90.7% | 93.3% | +2.7 ± 2.1 | -1.7 ± 2.0 | 13,096 / 13,045 | 4x13 17 |
+| D4 | entrance | 94.7% | 95.3% | 91.0% | -4.3 ± 2.1 | -3.7 ± 2.0 | 11,561 / 11,445 | 4x13 25 |
+| D1 | D4's triforce | 99.3% | 99.3% | 99.0% | -0.3 ± 0.7 | -0.3 ± 0.7 | 10,063 / 10,085 | |
+| D1 | entrance | 100.0% | 100.0% | 100.0% | +0.0 ± 0.0 | +0.0 ± 0.0 | 8,083 / 8,071 | |
+| D2 | D1's triforce | 100.0% | 100.0% | 100.0% | +0.0 ± 0.0 | +0.0 ± 0.0 | 9,859 / 9,866 | |
+| D2 | entrance | 100.0% | 100.0% | 100.0% | +0.0 ± 0.0 | +0.0 ± 0.0 | 5,748 / 5,800 | |
+| D5 | D2's triforce | 94.7% | 90.7% | 92.3% | +1.7 ± 2.1 | -2.3 ± 2.0 | 17,520 / 17,499 | 5x24 9, 5x37 5 |
+| D5 | entrance | 96.7% | 91.0% | 94.0% | +3.0 ± 2.2 | -2.7 ± 1.7 | 12,985 / 13,049 | 5x65 5, 5x37 5, 5x24 5 |
+| D7 | D5's triforce | 83.3% | 77.3% | 83.0% | +5.7 ± 3.0 | -0.3 ± 3.1 | 19,750 / 19,782 | 7x1c 18, 7x2a 9, 7x1b 7 |
+| D7 | entrance | 93.0% | 91.3% | 95.0% | +3.7 ± 2.0 | +2.0 ± 1.9 | 14,094 / 14,073 | 7x0d 7 |
+| D6 | D7's triforce | 79.0% | 72.3% | 76.3% | +4.0 ± 3.4 | -2.7 ± 3.2 | 14,452 / 14,592 | 6x2c 22, 0x3e 16, 6x3a 16 |
+| D6 | entrance | 87.7% | 84.7% | 85.3% | +0.7 ± 2.9 | -2.3 ± 2.8 | 9,078 / 9,034 | 6x3a 24, 6x2c 9 |
+| D8 | D6's triforce | 99.7% | 99.7% | 98.3% | -1.3 ± 0.8 | -1.3 ± 0.8 | 9,054 / 9,028 | 8x3e 3 |
+| D8 | entrance | 100.0% | 99.7% | 99.7% | +0.0 ± 0.5 | -0.3 ± 0.3 | 6,590 / 6,562 | |
+| D9 | D8's triforce | 65.0% | 58.7% | 58.3% | -0.3 ± 3.9 | -6.7 ± 3.9 | 27,291 / 27,450 | 9x42 25, 9x52 25, 9x10 20, 9x30 16 |
+| D9 | entrance | 80.7% | 70.3% | 76.3% | +6.0 ± 3.5 | -4.3 ± 3.3 | 22,522 / 22,656 | 9x42 21, 9x52 15, 9x10 11 |
+| whole route | start | 23.7% | 18.7% | 20.7% | +2.0 ± 3.3 | -3.0 ± 3.4 | 131,955 / 131,874 | 3x4d 41, 7x1c 23, 6x3a 14, 9x42 12 |
+
+**The whole route: 62 of 300 end the game (20.7%)**, best 126,312 frames (35:01.7), 48 within 133,419 (the teachers
+71 wins, best 127,432, 50 within). Every scope is now within two standard errors of the teachers, and no tier row
+loses; but the sign is the same nearly everywhere (15 of the 16 files that differ are below the teachers, by 2.1
+points on average), so the copy is a little under its teachers, not level. The round took back im768's worst rooms
+(ends over the 19 files, im768 → c1: 6x3a 81 → 54, 9x42 84 → 58, 7x1b 36 → 17, 7x1c 56 → 44, 7x2a 32 → 20) and
+left 6x2c (48 → 43, the teachers 21). What c1 has over the teachers' ends: 6x2c +22, 3x4c +14 (18 / 4), 4x13 +12
+(51 / 39), 3x5b +10 (10 / 0), 0x3e +10 (the leg to Dungeon 6: 16 `bounce-limit` ends of ow-zora against the
+teachers' 8), 5x37 +8.
+
+**Against 2.0.1.0's c1-768 at the same stage** (Stage52's files, the same seeds, the old walk): D3 +7.7 ± 3.3 /
++5.7 ± 3.3, D4 +13.3 ± 2.6 / +5.7 ± 2.5, D5 +11.3 ± 2.7 / +8.0 ± 2.5, D7 -0.7 ± 3.1 / +13.3 ± 2.6, D6 +2.3 ± 3.4 /
+-3.7 ± 2.6, D8 level, D9 +17.0 ± 4.0 / +23.7 ± 3.8, D1 and D2 level; the whole route 20.7% against 15.3% (+5.3 ±
+3.0), a win's median 131,955 frames against 137,302.
+
+**Against 2.0.1.2's official files** (`~/triforce-shared/replays/2.0.1.2/1000/chains/`: 1000 runs, seeds 0-999,
+the old walk; the same 18 scopes by start and end step; unpaired, c1's 300 runs):
+
+| dungeon | from | 2.0.1.2 | c1-768 | difference | frames c1 / 2.0.1.2 (median of wins) |
+|---|---|---:|---:|---:|---|
+| D3 | start | 86.8% | 80.7% | -6.1 ± 2.5 | 10,728 / 10,958 |
+| D3 | entrance | 87.9% | 81.0% | -6.9 ± 2.5 | 9,353 / 9,672 |
+| D4 | D3's triforce | 80.7% | 93.3% | +12.6 ± 1.9 | 13,096 / 13,498 |
+| D4 | entrance | 87.4% | 91.0% | +3.6 ± 2.0 | 11,561 / 12,091 |
+| D1 | D4's triforce | 99.5% | 99.0% | -0.5 ± 0.6 | 10,063 / 10,797 |
+| D1 | entrance | 100.0% | 100.0% | +0.0 | 8,083 / 8,787 |
+| D2 | D1's triforce | 99.8% | 100.0% | +0.2 ± 0.1 | 9,859 / 10,452 |
+| D2 | entrance | 99.8% | 100.0% | +0.2 ± 0.1 | 5,748 / 6,126 |
+| D5 | D2's triforce | 81.5% | 92.3% | +10.8 ± 2.0 | 17,520 / 18,183 |
+| D5 | entrance | 86.8% | 94.0% | +7.2 ± 1.7 | 12,985 / 13,190 |
+| D7 | D5's triforce | 76.7% | 83.0% | +6.3 ± 2.5 | 19,750 / 19,320 |
+| D7 | entrance | 81.7% | 95.0% | +13.3 ± 1.8 | 14,094 / 13,560 |
+| D6 | D7's triforce | 78.2% | 76.3% | -1.9 ± 2.8 | 14,452 / 14,888 |
+| D6 | entrance | 91.2% | 85.3% | -5.9 ± 2.2 | 9,078 / 9,125 |
+| D8 | D6's triforce | 99.5% | 98.3% | -1.2 ± 0.8 | 9,054 / 9,090 |
+| D8 | entrance | 99.9% | 99.7% | -0.2 ± 0.3 | 6,590 / 6,638 |
+| D9 | D8's triforce | 61.9% | 58.3% | -3.6 ± 3.2 | 27,291 / 28,129 |
+| D9 | entrance | 69.7% | 76.3% | +6.6 ± 2.9 | 22,522 / 23,397 |
+
+The whole route is not the same scope: 2.0.1.2's official file starts at power on (22.2% of 1000), c1's at the
+`start` state (20.7% of 300). Before any PPO, c1-768 is ahead of 2.0.1.2 on D4, D5 and D7 from both starts and D9
+from its entrance, behind on D3 (2.0.1.2 is two PPO arms on Dungeon 3 and 9 past its own c1) and on D6 from its
+entrance (6x3a, 6x2c). Dungeon 7 takes 430-530 frames longer than 2.0.1.x's; every other dungeon is as fast or
+faster.
+
+**Stopped here** (the lead's instruction): no PPO arm, no official 1000-run chains. For the PPO stage: `cache2` is
+`target/s63/data/cache2`, im768's every-room harvest `target/s63/harvest-im768` (HARVEST_OTHER), the team
+`gen2-teachers-b`. The rooms the copy still loses to its teachers (6x2c, 3x4c, 4x13, 3x5b) and the teachers' own
+(3x4d 41 of the route's ends, 7x1c 23, 6x3a, 9x42, 9x52) are the candidates.
