@@ -635,3 +635,63 @@ jobs #3514-#3521):
   trap-room doors as above.
 - P8: the judgement is the chains of every scope and the whole game from power on, with hearts lost a visit; the
   whole game is the one that sees Dungeon 7's loss.
+
+### 3. Arm 1: Dungeon 9, Ganon free (`gen2-one/a1-d9-s1`, `-s2`)
+
+The lead's go (Dec 3): as written. Trained from c1-768 on gen31 (#3522, #3523; 33 minutes each side by side, 848
+and 850 steps/s, in bounds). Both final checkpoints healthy (`lab.health`: it40-it100 healthy, it10-it30 unjudged,
+nothing flagged). The card after the run (`training_inputs.py --run`, `$P/preflight/a1-d9-run.md`): each rehearsed
+26 named keys from cache2 ×3, 0.67 of every family's resets harvested, no key an ancestor freed.
+
+Paired by seed with the baseline's files. All 18 scopes and the whole game on seeds 0-299 (`$P/a1-d9-sN-300/`), then
+the scopes that decide on 1000 (`$P/a1-d9-sN-1k/`; `screen.py`; ** = beyond two standard errors):
+
+| scope | runs | c1-768 | s1 | s1 − base | s2 | s2 − base | frames of a win base / s1 / s2 | hearts lost a visit base / s1 / s2 |
+|---|---:|---:|---:|---:|---:|---:|---|---|
+| **D9 from D8's triforce** | 1000 | 60.3% | 63.6% | +3.3 ± 2.1 | 65.4% | **+5.1 ± 2.2** | 27,499 / 27,403 / 27,431 | 0.288 / 0.279 / 0.279 |
+| **D9 from its entrance** | 1000 | 75.2% | 78.3% | +3.1 ± 1.8 | 79.9% | **+4.7 ± 1.9** | 22,553 / 22,602 / 22,490 | 0.347 / 0.332 / 0.333 |
+| D6 from D7's triforce | 1000 | 76.5% | 78.3% | +1.8 ± 1.8 | 73.9% | -2.6 ± 1.8 | 14,583 / 14,633 / 14,567 | 0.245 / 0.237 / 0.260 |
+| D6 from its entrance | 1000 | 85.6% | 87.9% | +2.3 ± 1.5 | 86.9% | +1.3 ± 1.6 | 9,044 / 9,070 / 9,000 | 0.490 / 0.455 / 0.492 |
+| D7 from D5's triforce | 1000 | 81.3% | 80.2% | -1.1 ± 1.7 | 78.5% | -2.8 ± 1.7 | 19,971 / 20,063 / 19,928 | 0.222 / 0.223 / 0.226 |
+| D7 from its entrance | 1000 | 93.4% | 93.8% | +0.4 ± 1.1 | 93.6% | +0.2 ± 1.1 | 14,098 / 14,104 / 14,096 | 0.285 / 0.281 / 0.296 |
+| D3 from its entrance | 1000 | 81.1% | 82.0% | +0.9 ± 1.7 | 81.9% | +0.8 ± 1.7 | 9,383 / 9,387 / 9,399 | 0.075 / 0.069 / 0.071 |
+| D3 from the start state | 300 | 79.7% | 81.7% | +2.0 ± 3.4 | 81.0% | +1.3 ± 3.4 | 10,614 / 10,619 / 10,663 | 0.055 / 0.051 / 0.057 |
+| D4 from D3's triforce | 300 | 92.0% | 94.0% | +2.0 ± 1.9 | 93.3% | +1.3 ± 1.8 | 13,079 / 13,082 / 13,056 | 0.054 / 0.050 / 0.051 |
+| D4 from its entrance | 300 | 92.7% | 96.0% | +3.3 ± 1.9 | 94.3% | +1.7 ± 2.1 | 11,430 / 11,491 / 11,467 | 0.062 / 0.052 / 0.059 |
+| D1, D2 (four scopes) | 300 | 99.7-100% | 99.7-100% | 0.0 | 100% | 0.0 to +0.3 | within 80 frames | |
+| D5 from D2's triforce | 300 | 92.0% | 92.3% | +0.3 ± 2.2 | 92.7% | +0.7 ± 2.3 | 17,493 / 17,608 / 17,623 | 0.103 / 0.101 / 0.104 |
+| D5 from its entrance | 300 | 94.0% | 94.3% | +0.3 ± 1.9 | 94.7% | +0.7 ± 1.9 | 13,002 / 13,030 / 13,009 | 0.155 / 0.162 / 0.151 |
+| D8 from D6's triforce | 300 | 99.0% | 99.7% | +0.7 ± 0.7 | 99.0% | 0.0 ± 0.8 | 9,081 / 9,080 / 9,169 | 0.272 / 0.285 / 0.303 |
+| D8 from its entrance | 300 | 99.7% | 100.0% | +0.3 ± 0.3 | 99.7% | 0.0 ± 0.5 | 6,636 / 6,675 / 6,618 | 0.365 / 0.398 / 0.410 |
+| **the whole game** | 300 | 23.7% | 18.7% | -5.0 ± 3.4 | 27.7% | +4.0 ± 3.6 | 132,921 / 131,974 / 131,833 | 0.141 / 0.134 / 0.139 |
+| **the whole game** | 1000 | 22.4% | | | **26.6%** | **+4.2 ± 1.9** | 132,439 / - / 132,046 | 0.141 / - / 0.141 |
+
+On 300 runs the first reading of D3 from its entrance was -4.7 ± 3.2 and -4.7 ± 3.0; on 1000 it is +0.9 and +0.8.
+
+The rooms (ends / visits, hearts lost a visit; both D9 scopes on 1000 runs together, then both D6 scopes):
+
+| room (key) | c1-768 | s1 | s2 |
+|---|---|---|---|
+| 9x42 (ganon, **free**) | 172 / 1,527 (1.12) | 160 / 1,579 (0.88) | 120 / 1,573 (0.83) |
+| 9x52 (patra, held) | 142 / 1,671 (1.44) | 103 / 1,685 (1.39) | 115 / 1,688 (1.45) |
+| 9x30 (wizzrobe, held) | 68 / 1,780 (1.26) | 61 / 1,783 (1.23) | 75 / 1,807 (1.11) |
+| 9x10 (wizzrobe, held) | 92 / 3,790 (1.12) | 85 / 3,806 (1.07) | 67 / 3,776 (1.15) |
+| 6x2c (wizzrobe, held) | 98 / 1,719 (0.90) | 86 / 1,748 (0.88) | 123 / 1,731 (1.11) |
+| 6x3a (wizzrobe, held) | 147 / 1,869 (2.65) | 138 / 1,887 (2.55) | 140 / 1,877 (2.71) |
+| 6x38 (wizzrobe, held) | 36 / 1,948 (3.03) | 24 / 1,945 (2.77) | 23 / 1,939 (3.04) |
+
+**Reading.** Freed on the hearts the route brings, Ganon loses a quarter fewer hearts on both seeds (1.12 → 0.88 and
+0.83; 2.0.1.2's 0.5-0.6 is still ahead) and Dungeon 9 gains from both starts on both seeds: pooled over the two
+starts +3.2 ± 1.4 (seed 1) and +4.9 ± 1.5 (seed 2). **The arm clears its bar on Dungeon 9.** The held keys did not
+take back the copy's losses: the Wizzrobes' 6x2c and 9x30 are where they were (6x2c worse on seed 2, 123 ends for
+98), Patra's 9x52 a little better. Holding a key on its own arrivals keeps it; it does not pull it up to its
+teacher in 100 iterations at 2 of 20 games.
+
+**Seed 2 is the better seed** and the next arm's start: the whole game from power on **266 of 1000 (c1-768 224, +4.2
+± 1.9 paired; 2.0.1.2 222)**, 181 wins inside 37:00 (154), the median win 132,046 frames (36:37.1), the fastest with
+nothing cheated 36:22.323 (seed 359), 8 zero-cheat wins (3). Through the route: D9 266 of 384 (69.3%; c1-768
+61.0%), D6 386 of 464 (83.2%; 79.7%), D7 464 of 669 (69.4%; 67.7%), D3 789 of 1000 (78.9%; 81.4%: 3x4d 168 ends for
+151, a key the arm only rehearsed). What to watch from it: its two legs from the saved states are 1.5 standard errors
+down each (D5's triforce to D7 -2.8 ± 1.7: 7x1c 78 ends for 56, 7x29 and 7x49 25 for 8; D7's triforce to D6 -2.6 ±
+1.8: 6x2c). In the whole game the same rooms are level or better (7x1c 71 for 82, 6x2c 31 for 35), and Arm 2 trains
+the Digdogger and Goriya keys.
