@@ -885,3 +885,56 @@ enter it. The two carried keys, now at 7 and 6 of the 20 games instead of 3, wen
 Manhandla's 3x4d ends 66 and 56 runs for 105, Ganon's 9x42 18 and 22 for 35. So the whole game's +2.7 and +2.9 over
 its start is the three freed keys together, not Digdogger alone. Freed keys with a third of the games each were
 reliable here where Manhandla at 3 of 20 was one seed of two (arm 3).
+
+### 8. The best network: `gen2-one/a4-dig-s2`
+
+c1-768 → arm 1 seed 2 (Ganon free) → arm 3 seed 2 (Manhandla free) → arm 4 seed 2 (Digdogger free). Three keys
+freed, each where its teacher was the loss; the rest still the copy of `gen2-teachers-b`. Its official measurement
+(`$P/a4-dig-s2-1k/`: the 19 chains, 1000 runs each, seeds 0-999, replays, the store's layout), paired by seed with
+c1-768's (`vs-c1-768.md`) and beside 2.0.1.2's (`vs-2.0.1.2.md`: two rates, the old walk's states; the whole game
+paired). These are the seeds its three ancestors were chosen on, so the whole game here is biased up; the fresh
+seeds are below.
+
+| dungeon | from | 2.0.1.2 | c1-768 | a4-dig-s2 | − c1-768 (paired) | − 2.0.1.2 | frames of a win a4 / c1 / 2.0.1.2 | hearts lost a visit a4 / c1 | where a4-dig-s2's runs end |
+|---|---|---:|---:|---:|---:|---:|---|---|---|
+| D3 | start state | 86.8% | 81.3% | **91.1%** | **+9.8 ± 1.5** | +4.3 ± 1.4 | 10,582 / 10,663 / 10,958 | 0.043 / 0.054 | 3x4d 53, 3x4c 15, 3x69 8 |
+| D3 | entrance | 87.9% | 81.1% | **91.8%** | **+10.7 ± 1.5** | +3.9 ± 1.3 | 9,357 / 9,383 / 9,672 | 0.059 / 0.075 | 3x4d 50, 3x4c 10, 3x5b 7 |
+| D4 | D3 triforce | 80.7% | 94.2% | 94.3% | +0.1 ± 1.0 | +13.6 ± 1.4 | 13,070 / 13,023 / 13,498 | 0.050 / 0.051 | 4x13 47 |
+| D4 | entrance | 87.4% | 94.7% | 95.9% | +1.2 ± 0.9 | +8.5 ± 1.2 | 11,417 / 11,433 / 12,091 | 0.056 / 0.058 | 4x13 31 |
+| D1 | D4 triforce | 99.5% | 99.4% | 99.4% | 0.0 ± 0.3 | -0.1 ± 0.3 | 10,052 / 10,046 / 10,797 | 0.056 / 0.059 | 1x35 5 |
+| D1 | entrance | 100.0% | 100.0% | 99.8% | -0.2 ± 0.1 | -0.2 ± 0.1 | 8,055 / 8,083 / 8,787 | 0.045 / 0.045 | 1x44 1, 1x35 1 |
+| D2 | D1 triforce | 99.8% | 100.0% | 99.9% | -0.1 ± 0.1 | +0.1 ± 0.2 | 9,849 / 9,857 / 10,452 | 0.062 / 0.061 | 2x0e 1 |
+| D2 | entrance | 99.8% | 99.9% | 100.0% | +0.1 ± 0.1 | +0.2 ± 0.1 | 5,795 / 5,801 / 6,126 | 0.083 / 0.081 | |
+| D5 | D2 triforce | 81.5% | 92.7% | 93.4% | +0.7 ± 1.2 | +11.9 ± 1.5 | 17,386 / 17,504 / 18,183 | 0.097 / 0.105 | 5x24 26, 5x65 15, 5x37 8 |
+| D5 | entrance | 86.8% | 94.9% | 95.8% | +0.9 ± 0.9 | +9.0 ± 1.2 | 12,886 / 12,994 / 13,190 | 0.146 / 0.152 | 5x65 13, 5x24 11 |
+| D7 | D5 triforce | 76.7% | 81.3% | 84.2% | +2.9 ± 1.6 | +7.5 ± 1.8 | 19,951 / 19,971 / 19,320 | 0.212 / 0.222 | 7x1b 44, 7x1c 36, 7x2a 28 |
+| D7 | entrance | 81.7% | 93.4% | 94.1% | +0.7 ± 1.1 | +12.4 ± 1.4 | 14,168 / 14,098 / 13,560 | 0.285 / 0.285 | 7x1b 14, 7x0d 12, 7x1c 11 |
+| D6 | D7 triforce | 78.2% | 76.5% | 77.6% | +1.1 ± 1.9 | -0.6 ± 1.9 | 14,553 / 14,583 / 14,888 | 0.244 / 0.245 | 6x3a 75, 6x2c 56, 0x5f 26, 6x29 25 |
+| D6 | entrance | 91.2% | 85.6% | 85.4% | -0.2 ± 1.5 | **-5.8 ± 1.4** | 9,022 / 9,044 / 9,125 | 0.471 / 0.490 | 6x3a 66, 6x2c 49, 6x29 22 |
+| D8 | D6 triforce | 99.5% | 99.3% | 99.2% | -0.1 ± 0.4 | -0.3 ± 0.4 | 8,890 / 9,068 / 9,090 | 0.260 / 0.284 | 8x3e 7 |
+| D8 | entrance | 99.9% | 99.3% | 99.3% | 0.0 ± 0.4 | -0.6 ± 0.3 | 6,358 / 6,610 / 6,638 | 0.356 / 0.357 | 8x3e 7 |
+| D9 | D8 triforce | 61.9% | 60.3% | **66.6%** | **+6.3 ± 2.1** | +4.7 ± 2.1 | 27,413 / 27,499 / 28,129 | 0.279 / 0.288 | 9x52 79, 9x10 53, 9x42 44, 9x30 43 |
+| D9 | entrance | 69.7% | 75.2% | **80.9%** | **+5.7 ± 1.8** | +11.2 ± 1.9 | 22,563 / 22,553 / 23,397 | 0.340 / 0.347 | 9x52 53, 9x42 34, 9x10 31 |
+| **whole game** | power on | 22.2% | 22.4% | **31.7%** | **+9.3 ± 2.0** | **+9.5 ± 2.0** (paired) | 132,184 / 132,439 / 135,365 | 0.139 / 0.141 | 3x4d 56, 6x3a 54, 7x1c 53, 4x13 50 |
+
+Against c1-768 nothing is down beyond noise but D1 from its entrance, 998 of 1000 for 1000 (one run at 1x44, one at
+1x35; -0.2 ± 0.1 is two runs). Dungeon 8 is 180-250 frames faster (Manhandla's 8x6e). Against 2.0.1.2 one scope is
+behind: **Dungeon 6 from its entrance, -5.8 ± 1.4** (6x3a 66 ends for 49, 6x2c 49 for 9): the Wizzrobes, which no
+arm moved.
+
+**What is left**, by the whole game's ends on seeds 0-999 (317 won of 1000): 3x4d 56, 6x3a 54, 7x1c 53, 4x13 50,
+6x2c 44, 7x1b 40, 9x52 37, 7x2a 27, 9x42 22, 9x30 20.
+
+- **The Wizzrobes' Dungeon 6** (6x3a 54 and 6x2c 44 of 1000 games; D6 passes 79% of the runs that enter it, the
+  lowest dungeon but D9 and D7). 6x2c is the copy's loss (2.5% of visits for the teachers, 8% here) and the draw at
+  `6_2ce` is 8.1 hearts on average and 29% full where the game brings 6.6 and 7%; 6x3a is the teacher's level. Held,
+  the key did not move (arm 1). The arm to try: Wizzrobe free with a third of the games on whole-game arrivals,
+  as arm 4 did for Digdogger; it plays 15 rooms in two dungeons, so Dungeon 9's rooms are the ones to watch.
+- **Gleeok's 4x13** (50): the copy a little under its teacher; free on whole-game arrivals is the same recipe.
+- **Dungeon 7's Goriyas and what follows** (7x1b 40, 7x2a 27): the whole game reaches 7x1b with no bomb in 69% of
+  arrivals, the saved states with 5; a Goriya arm needs the whole game's harvest too.
+- **Patra's 9x52** (37) and Dungeon 9 generally (66% of the runs that reach it).
+- **The saved states' bags** (§5, M24): until the Dungeon 7 and Dungeon 6 states carry what the game brings, their
+  scopes overstate Dungeon 7 and cannot judge an arm there; the whole game from power on is the judge.
+- **The recipe that worked**: free a key whose teacher is the loss at what runs bring, give it a third of the games,
+  harvest its starts from the whole game, rehearse everything else. Holding a key did nothing in two arms.
