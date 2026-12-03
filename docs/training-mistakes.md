@@ -330,3 +330,22 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   walk and route change.
 - **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals),
   [P2](training-preflight.md#p2-every-input-is-of-this-code-this-walk-and-this-route).
+
+### M23. Ganon trained at twice the hearts the route brings to 9x42 (Nov 24-Dec 3)
+
+- **What happened:** `ganon@d3first` draws `hp: [0.15, max]`, `full_hp: 0.5`, `chain_hp: 0.5` at 15 containers. At
+  `9_42s` that is 8.2-8.5 hearts on average, a quarter of the resets at full health and 48-54% at half the containers
+  or less. The route brings 4.7 hearts on average, never full, 85-87% at half or less and 19-21% at 2 hearts or less
+  (`gen2-teachers`' 19 scopes and c1-768's own harvest alike). The teacher shipped on training success (9x42 0.93)
+  and a healthy check; the starts report did not mark the door (the share at 2 hearts or less, which its look rule
+  reads, is within 15 points: 11-14% drawn, 19-21% arriving). Both generations' Ganon teachers drew this way.
+- **Noticed:** Ppo64's baseline of c1-768 beside 2.0.1.2's official files, room by room and by hearts on arrival
+  (round41.md "The PPO stage: the run", Dec 3).
+- **Cost:** 9x42 ends 11-13% of c1-768's visits and 11-16% of its teachers' (`gen2-teachers-b`), 1.0-1.2 hearts lost
+  a visit, against 5.5% and 0.5-0.6 for 2.0.1.2, whose Ganon a PPO arm had freed on its own arrivals; arriving at
+  1-1.5 hearts from Dungeon 8's triforce c1-768 passes 46 of 76, 2.0.1.2 83 of 103. In the whole game from power on
+  28 of the 252 runs that reach Ganon end there (2.0.1.2: 13 of 235).
+- **Fix:** none in the teacher yet. The PPO stage's arm 1 frees Ganon on the network's own arrivals (round41.md).
+  A Ganon teacher trained again should draw what the route brings.
+- **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals): read the mean and the full-health
+  share of a boss door's draw against the arrivals' even when no look row marks it.
