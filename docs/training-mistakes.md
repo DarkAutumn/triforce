@@ -349,3 +349,30 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   A Ganon teacher trained again should draw what the route brings.
 - **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals): read the mean and the full-health
   share of a boss door's draw against the arrivals' even when no look row marks it.
+
+### M24. Digdogger trained, and Dungeon 7 was judged and harvested, with a bag the whole game does not bring (Dec 1-3)
+
+- **What happened:** the route lets Link use the bombs above a reserve of 2 on Digdogger at 7x1c (`routes.yaml`,
+  `items: {bombs: free}` in the task). `boss-digdogger@d3first` draws `bombs: [0, 8]` at `bombs_share: 0.5` (6.0 on
+  average at `7_1cw`), and both saved states that lead there (`0_0bc_0`, `7_79s_0`) hold 8 bombs: 895 of the 929
+  arrivals at 7x1c from Dungeon 5's triforce carry 8. In the whole game from power on 427 of c1-768's 634 arrivals
+  carry exactly 4 (two to use), and only 56 carry 8. So the teacher's training, the two Dungeon 7 scopes every teacher
+  and arm is judged on and the every-room harvests an arm's keys start from (taken from the saved states' scopes)
+  all saw Digdogger fought with six bombs to spend; the game mostly brings two. The same gap runs on from there: the
+  whole game reaches 7x1b, the leg to Dungeon 6 and 6x78 with no bomb in 69-77% of arrivals (0.5-0.8 on average),
+  the saved states and the harvest with 5-6.
+- **Noticed:** Ppo64, after arm 2 (every Dungeon 7 key held on the scope harvest) moved Dungeon 7's scopes and not
+  the whole game: the starts report with the whole game's chain as `--arrivals`, then 7x1c's visits by bombs on
+  arrival (round41.md "The PPO stage: the run").
+- **Cost:** in the whole game c1-768 loses 2.83 hearts a visit at 7x1c with 4 bombs and passes 366 of 427; with 8 it
+  loses 1.75 and passes 55 of 56. 2.0.1.2 with 4 loses 1.52 and passes 359 of 388. 7x1c ends 82 of 1000 whole games
+  (2.0.1.2: 33) and the hearts lost there end another 30 at 7x2a; Dungeon 7 from its saved states read 81.3% and
+  93.4% while the whole game passes 67.7% of the runs that enter it. Arm 2's two trainings and their measurement
+  went to a harvest that could not show it.
+- **Fix:** none yet. A PPO arm's harvest for Dungeon 7 has to come from the whole game (`--power-on` with
+  `--harvest-every-room`); a Digdogger teacher trained again should draw the bag the route brings; whether the two
+  saved states should hold 4 bombs is the lead's.
+- **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals): give the starts report the whole
+  game's chain file as `--arrivals`, not only the scopes from saved states, and read the bombs columns as well as the
+  hearts; [P8](training-preflight.md#p8-the-judgement-can-see-the-failure): a scope that starts from a saved state
+  judges the room with that state's bag.
