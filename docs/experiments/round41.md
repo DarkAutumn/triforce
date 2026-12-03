@@ -835,3 +835,24 @@ win 131,953 frames (36:35.6), the fastest with nothing cheated 36:14.037. Seed 2
 (86.1%; c1-768 81.4%), D4 828 of 861, D5 759 of 826 (91.9%), D7 536 of 759 (70.6%), D6 422 of 536 (78.7%), D9 288
 of 419 (68.7%); 3x4d ends 105 runs (151), and with more runs arriving 7x1c ends 97 (82: 13.6% of visits, as before),
 6x3a 53 (39), 6x2c 40 (35).
+
+**The whole game on fresh seeds 1000-1999** (the number that is not chosen on its own seeds): **a3-d3-s2 263 of 1000
+(26.3%); c1-768 236, a1-d9-s2 243; +2.7 ± 1.9 paired against c1-768.** 187 wins inside 37:00 (c1-768 157), the
+median win 132,173 frames (36:39.3), the fastest 35:25.417, the fastest with nothing cheated 36:06.017 (seed 1276), 9
+zero-cheat wins. Through the route: D3 879 of 1000 (c1-768 795), D4 825, D5 745 of 819, D7 496 of 745 (66.6%; 70.2%),
+D6 389 of 496 (78.4%; 79.9%), D9 263 of 387 (68.0%; 62.4%). 3x4d ends 78 of 957 visits (0.19 hearts lost; c1-768 168
+of 963, 0.42); 7x1c 99 of 686 (2.76; 82 of 633, 2.62). **Confirmed: `gen2-one/a3-d3-s2` is the candidate and arm
+4's start.**
+
+### 7. Arm 4: Digdogger free, alone, on whole-game arrivals (`gen2-one/a4-dig-s1`, `-s2`)
+
+The lead's go (Dec 3) on the proposal from §5: the teacher is the loss at the bag runs bring (7x1c with 4 bombs), and
+a harvest from the saved states cannot show it. From a3-d3-s2. `--families` boss-digdogger (weight 0) with Ganon and
+Manhandla carried free; no held family (held keys did not move in arms 1 and 2); the other 31 keys rehearsed ×3;
+three families, so 7, 7 and 6 of the 20 games. The harvested starts (0.67): a3-d3-s2's own every-room arrivals in 600
+whole games from power on, seeds 400000+ (`$P/harvest-a3po`, #3684: 153 of 600 won; boss-digdogger 1,323 arrivals,
+boss-manhandla 808, ganon 324); a harvested start keeps the hearts and items its run handed over
+(`specialist_env.rs`). `$P/tasks/a4-dig.args`, `a4-dig-s1.cmd`. The card (`$P/preflight/a4-dig-plays.md`,
+`-starts.md`): each key starts in every room it plays; no look row; at `7_1cw` the seed draw is 4.5 hearts and 6.0
+bombs on average, the harvested arrivals (406) 6.8 hearts and 4.7 bombs, 1% without a bomb, 2.26 hearts lost a
+visit; `7_39s` 441 arrivals, 54% without a bomb; `9_42s` 171 arrivals at 4.4 hearts; `3_4dw` 574.
