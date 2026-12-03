@@ -856,3 +856,32 @@ boss-manhandla 808, ganon 324); a harvested start keeps the hearts and items its
 `-starts.md`): each key starts in every room it plays; no look row; at `7_1cw` the seed draw is 4.5 hearts and 6.0
 bombs on average, the harvested arrivals (406) 6.8 hearts and 4.7 bombs, 1% without a bomb, 2.26 hearts lost a
 visit; `7_39s` 441 arrivals, 54% without a bomb; `9_42s` 171 arrivals at 4.4 hearts; `3_4dw` 574.
+
+Trained 27 and 23 minutes (#3687, #3688; 1,030 and 1,243 steps/s, in bounds), both healthy at every judged
+checkpoint (it40-it100): the freed Digdogger did not collapse.
+
+**The whole game from power on, seeds 0-999** (`$P/a4-dig-sN-1k/`, paired with a3-d3-s2's file):
+
+| | a3-d3-s2 (its start) | s1 | s2 |
+|---|---|---|---|
+| whole games | 288 | **315 (+2.7 ± 2.1)** | **317 (+2.9 ± 2.0)** |
+| **7x1c**: ends / visits, hearts lost | 97 / 712 (13.6%), 2.60 | **68 / 714 (9.5%), 2.13** | **53 / 734 (7.2%), 2.18** |
+| 7x1c arriving with 4 bombs: passed, hearts lost, frames | 411 / 488, 2.75, 1,734 | 434 / 486, 2.31, 1,672 | 475 / 520, 2.26, 1,727 |
+| 7x1c with 8 bombs | 61 / 64, 2.05 | 54 / 56, 2.14 | 60 / 61, 1.68 |
+| 5x24 (Digdogger's Dungeon 5 room) | 23 / 795, 0.54 | 11 / 796, 0.15 | 9 / 816, 0.30 |
+| D7 passed / reached | 536 / 759 (70.6%) | 572 / 775 (73.8%) | 610 / 786 (77.6%) |
+| 3x4d (Manhandla, carried free) | 105 / 967, 0.24 | 66 / 967, 0.17 | 56 / 973, 0.17 |
+| D3 passed | 861 | 898 | 916 |
+| 9x42 (Ganon, carried free) | 35 / 323, 0.87 | 18 / 333, 0.72 | 22 / 339, 0.67 |
+| D9 passed / reached | 288 / 419 (68.7%) | 315 / 455 (69.2%) | 317 / 480 (66.0%) |
+| 7x1b, 7x2a, 6x2c, 6x3a (rehearsed only) | 36, 22, 40, 53 | 54, 23, 37, 52 | 40, 27, 44, 54 |
+| wins inside 37:00; median win | 212; 131,953 | 224; 131,908 (36:34.9) | 225; 132,184 (36:39.4) |
+| fastest win; with nothing cheated; zero-cheat wins | 35:22.056; 36:14.037; 4 | 35:15.400; 35:51.025; 8 | 35:15.267; 35:44.369; 15 |
+
+**Arm 4 clears on both seeds.** The room it was aimed at ends 4.1 and 6.4 points fewer of its visits (2.4 and 3.9
+standard errors of the difference), with half a heart less lost a visit, and most of it where the game is played:
+arriving with 4 bombs Link passes 89% and 91% against 84%. Dungeon 7 passes 3 and 7 points more of the runs that
+enter it. The two carried keys, now at 7 and 6 of the 20 games instead of 3, went on gaining on both seeds:
+Manhandla's 3x4d ends 66 and 56 runs for 105, Ganon's 9x42 18 and 22 for 35. So the whole game's +2.7 and +2.9 over
+its start is the three freed keys together, not Digdogger alone. Freed keys with a third of the games each were
+reliable here where Manhandla at 3 of 20 was one seed of two (arm 3).
