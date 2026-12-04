@@ -92,7 +92,8 @@ def test_a_task_drawing_a_named_models_table_is_refused_until_the_refit_and_says
     doors = sorted({arrivals.door_name(*_native.state_name(Path(p).stem))
                     for p in task.resolve_start_states(str(REPO_STATES_DIR))})
     # This checkout's table is Teach61's, of the old format: no table of 2.0.2.0's arrivals.
-    with pytest.raises(MissingInput, match=r"zol draws chain_hp 1 and chain_bombs 1 of its seed resets.*old format.*"
+    with pytest.raises(MissingInput, match=r"zol draws chain_hp 0\.5 and chain_bombs 0\.5 of its seed resets.*"
+                                           r"old format.*"
                                            r"python -m triforce\.chain_hp --model 2\.0\.2\.0.*"
                                            r"chain_hp: 0, chain_bombs: 0"):
         check_arrival_table(task, REPO_STATES_DIR)
