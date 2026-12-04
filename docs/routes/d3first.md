@@ -670,6 +670,9 @@ the end), the plain way with 5 (Patra 1 fought with 3: the fight, the bombs, the
   ow-zora's `0_47e`, `0_47cave`, `0_47c`, `0_38s_v2`; ow-leever's `0_48n`, `0_48w_v2` (all `d3first_<door>_0`;
   until then no training draws them, no seed of its task). The curriculum tracks and demonstrations of the 40
   rebuilt doors are explored again from the walk's states (the old ones replaced in the same folders).
+  `tests/fixtures/ganon_schema11.json` is re-recorded on purpose from the walk's `d3first_9_42s_0`, and its test's
+  `xfail` taken out: its first reset drew from the old chain table's 9:0x42 hearts, and the table refitted from 2.0.2.0
+  (refit77) leaves 9_42s unfitted until this walk (then `chain_hp --model 2.0.2.0` again if the chains reach it).
   `heart_value.d3first.json`
   refitted (it was realigned without a fit, `python -m triforce.heart_value --realign ea0045af --route d3first`: rows
   0-228 are the fitted ones, from 229 each row is the old route's row of its room, fitted with the ring ahead:

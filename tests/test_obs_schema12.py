@@ -136,6 +136,10 @@ def test_the_layout_is_schema_12s():
     assert tuple(_native.OBS_SPEC['room_state']['shape']) == (len(room),) == (91,)
 
 
+@pytest.mark.xfail(strict=True, reason=(
+    "the record's first reset drew from the old chain table's 9:0x42 hearts (467 arrivals); the table refitted from "
+    "2.0.2.0 (refit77) leaves 9_42s unfitted until the Dungeon 9 walk re-makes its states, when the fixture is "
+    "re-recorded on purpose (docs/routes/d3first.md, 'What waits for the walk')"))
 def test_ganons_room_reads_as_schema_11_read_it():
     recorded = json.loads(RECORD.read_text(encoding='utf-8'))
     assert recorded['obs_schema_version'] == 11, 'the record is schema 11 code\'s'
