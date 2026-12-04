@@ -579,9 +579,12 @@ harvested from the previous model's whole games (real states from real play), th
 measurements are also reported from typical whole-game arrivals; staged kills are off by default, kept only where a
 from-scratch teacher can't learn the room otherwise, with the evidence written down; the hearts and bombs draws are
 refitted from 2.0.2.0's whole games by default, a task differing only for a stated reason." The tools and settings
-are built; the numbers wait for 2.0.2.0's whole games (nothing below has been run). Until the table is refitted the
-tasks draw what they drew for 2.0.2.0 less the staged kills and less the old table's hearts (no task draws from the
-old table any more); the commit that brings the refitted table switches every task to it, with no other edit.
+are built; the numbers wait for 2.0.2.0's whole games (nothing below has been run). Until the table is refitted a
+training of any `d3first` task is refused at launch (`triforce.inputs.check_arrival_table`, below; the review of Dec
+3: before, the tasks silently drew nothing from the table); a PPO arm that must train before the refit says so in its
+overlay (`chain_hp: 0`, `chain_bombs: 0`, with their reasons). The commit that brings the refitted table switches
+every task to it, with no other edit. The share of 1.0 is the builder's reading of the owner's words, not yet ruled
+(question 28 of `~/zelda/2.0.3.0-scout.md`).
 
 **The generation's defaults** are in `specialists/d3first/_generation.yaml`, which every `d3first` task extends: the
 hearts and bombs draws (`ram_randomization`'s `chain_hp: 1.0` and `chain_bombs: 1.0`, every seed reset from the
@@ -604,21 +607,36 @@ staged-kill switch. A task file states only what it draws otherwise.
   queue job (`#1234`) where a teacher trained from scratch without the staging failed the room. What was staged
   until Dec 3 (13 entries at 17 doors, and 7:0x1b's taken out the day before) is kept with its values and reasons
   in `specialists/d3first/_staged_kills_off.yaml`, which nothing loads. The families' own files
-  (`specialists/<family>.yaml`, which `d2first` and the 2.0.0.x team read) are unchanged.
+  (`specialists/<family>.yaml`, which `d2first` and the 2.0.0.x team read) are unchanged. The one staged-kill
+  curriculum track on `d3first`, goriya's `d3first_7_49s_0~k4` (four kills banked at 7x49 from S), has no evidence
+  either: goriya's task declares the seed untracked and `lab.collect.route_only` leaves out every track of a seed
+  the task declares untracked (question 27 stays open).
 - **The fitted table** (`triforce/chain_hp.<route>.json`). `python -m triforce.chain_hp --model 2.0.2.0` (a queue
   job) refits it from the named model's whole games from power on (default: the landed version's
   `<store>/replays/2.0.2.0/1000/chains/route-po.jsonl`; a chain from a saved state or cut short is refused, M24):
   keyed by door (`7_1cw`, `9_27n`: a room entered from two sides has an entry a side, M22), each arrival's hearts
   and bombs together, with `provenance` (the model, the chain files by SHA-256, the code, the route's steps and the
-  walk it was fitted under). `chain_hp: p` draws the hearts and `chain_bombs: p` the bombs of one arrival at the
-  start's own door in a share `p` of seed resets (one share draw and one arrival for both); a door with fewer than
-  `MIN_CHAIN_SAMPLES` (5) arrivals keeps the `hp` and `bombs` draws. A task that names the model its arrivals come
-  from (`arrivals_from`, every `d3first` task by the generation's block) draws only from a table keyed by door that
-  says it was fitted from that model (`env::config::GameData::arrivals`, `check_chain_hp`): before the refit
-  (today's table is the old format, hearts by room, Teach61's refit of Dec 2 from the step-1 chains) it draws
-  nothing from the table and its `hp` and `bombs` draws stand alone; a table fitted from another model, or keyed by
-  door without saying, refuses it. A task that names no model reads the old format as before; `chain_bombs` is
-  refused on it.
+  walk it was fitted under). An arrival's door is what its run's own record says (the room, the side Link crossed
+  from the room before, the visit counted along the run; `arrivals.run_arrivals`), never the door today's route has
+  at the record's step number: 2.0.2.0's games numbered the route before route65's change (292 steps; 275 after,
+  every step from 0x48's shifted). `arrivals.RouteMap` files each under today's door where the two routes agree (a
+  constant shift of the numbers is remapped), and from the first place they part leaves every arrival out; today's
+  doors from there on (after route65: from 0x28 from S on, all of Dungeon 9) are `provenance.mapping.unfitted` with
+  that reason, and the counts left out, by reason, are printed and kept. `chain_hp: p` draws the hearts and
+  `chain_bombs: p` the bombs of one arrival at the start's own door in a share `p` of seed resets (one share draw
+  and one arrival for both); a door with fewer than `MIN_CHAIN_SAMPLES` (5) arrivals keeps the `hp` and `bombs`
+  draws. A task that names the model its arrivals come from (`arrivals_from`, every `d3first` task by the
+  generation's block) draws only from a table keyed by door that says it was fitted from that model
+  (`env::config::GameData::arrivals`, `check_chain_hp`; a load draws nothing from another). **At launch**
+  (`triforce train`, `lab.train`) `triforce.inputs.check_arrival_table` refuses such a task while the namespace's
+  table is missing, of the old format (today's: hearts by room, Teach61's refit of Dec 2), of another model, or
+  fitted on another version of the route's steps, naming the refit and the overlay that trains on the old draws
+  instead (`chain_hp: 0`, `chain_bombs: 0`, with reasons); with the refitted table it lists every seed door that
+  falls back, and refuses one that neither the table (`unfitted`) nor the task declares
+  (`ram_randomization.fallback_doors: {DOOR_GLOB: 'why'}`, read by the check only). A task that names no model
+  reads the old format as before; `chain_bombs` is refused on it. `scripts/training_starts.py` warns of every
+  override a share of 1.0 hides (drawn only at fallback doors: Gleeok's `full_hp: 0.25`, Manhandla's `bombs: [2,
+  8]`).
 - **Harvested arrivals** (`python -m triforce.arrivals`, its module doc). `harvest --model 2.0.2.0 --out DIR` (a
   queue job) plays each of the model's whole-game replays once on the emulator and writes the machine before every
   room entry the route makes (`DIR/<family>/d3first_<door>_h<seed>_<n>.state`, at most 300 a door), with

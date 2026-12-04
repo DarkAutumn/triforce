@@ -27,12 +27,14 @@ harvested_fraction: 0
 # The previous model whose whole games the generation's arrivals come from: the harvested arrival states above and the
 # fitted hearts and bombs table (`triforce/chain_hp.d3first.json`) the draws below take. A task draws from the table
 # only once it says it was fitted from this model (`python -m triforce.chain_hp --model 2.0.2.0`, a queue job once
-# 2.0.2.0 has landed, writes it so); before that refit (today's table: the old format, Teach61's refit of Dec 2 from
-# the step-1 chains) `chain_hp` and `chain_bombs` draw nothing, a task's own share included, and the `hp`,
-# `full_hp`, `bombs` and `bombs_share` draws below stand alone (`env::config::GameData::arrivals`; tests/test_starts.py
-# and crates/env/tests/game_data.rs hold both sides of the switch). A table fitted from another
-# model, or a table keyed by door that does not say, refuses every task that draws from it. A PPO arm drawing its
-# own chain's harvest (no manifest) sets `arrivals_from: null` in its overlay.
+# 2.0.2.0 has landed, writes it so; run after route65 is merged: each arrival is placed by its own record on today's
+# route, and the doors after the route change are left unfitted with that reason); before that refit (today's table:
+# the old format, Teach61's refit of Dec 2 from the step-1 chains) a load draws nothing from it, and a training of a
+# task that draws it is refused at launch (`triforce.inputs.check_arrival_table`, the review of Dec 3: the silent
+# fallback to the `hp` and `bombs` draws below was the Nov 23 failure); an arm that must train sooner says
+# `chain_hp: 0` and `chain_bombs: 0`, with their reasons, in its overlay. A table fitted from another model, or a
+# table keyed by door that does not say, refuses every task that draws from it. A PPO arm drawing its own chain's
+# harvest (no manifest) sets `arrivals_from: null` in its overlay.
 arrivals_from: 2.0.2.0
 # The room memory as saved (round 43): the seed states are walked from power on (States44) and hold what real play
 # leaves in a room the route comes back to (3:0x5b's last pass two Darknuts, 1:0x23 from W none); refilling it at the
@@ -53,12 +55,14 @@ fresh_rooms: false
 # low-heart starts for a boss)"). `chain_hp: 1.0` and `chain_bombs: 1.0`: every seed reset holds the hearts and the
 # bombs of one of 2.0.2.0's whole-game arrivals at the start's own door (both from the same arrival), once the table
 # says it was fitted from `arrivals_from`'s model; a door with fewer than 5 arrivals there keeps the four draws
-# below. Those four are what every task drew in 2.0.1.0 and 2.0.2.0 (each file spelled them out; they now live here),
-# and all there is before the refit: hearts from 15% of the containers up (round 5: chains arrive with partial
-# hearts), half the resets at full health (the sword beam stays in practice), and half the resets 0-8 bombs, the rest
-# the start state's own. A task whose resolved draw differs from this block in `hp`, `full_hp`, `chain_hp`,
-# `chain_bombs`, `bombs`, `bombs_share`, `room_bombs`, `room_bombs_share` or `room_bomb_counts` says why in its
-# `ram_randomization.reasons` (`triforce.starts`, tests/test_starts.py).
+# below, declared by the table or the task (`fallback_doors`). The share of 1.0 is the builder's reading, not yet
+# ruled (owner question 28); it hides a task's own `hp`/`full_hp`/`bombs`/`bombs_share` everywhere but such doors
+# (`triforce.starts.hidden_overrides`, a preflight warning). Those four are what every task drew in 2.0.1.0 and
+# 2.0.2.0 (each file spelled them out; they now live here): hearts from 15% of the containers up (round 5: chains
+# arrive with partial hearts), half the resets at full health (the sword beam stays in practice), and half the resets
+# 0-8 bombs, the rest the start state's own. A task whose resolved draw differs from this block in `hp`, `full_hp`,
+# `chain_hp`, `chain_bombs`, `bombs`, `bombs_share`, `room_bombs`, `room_bombs_share` or `room_bomb_counts` says why
+# in its `ram_randomization.reasons` (`triforce.starts`, tests/test_starts.py).
 # Staged kills are off (the owner, Dec 3: "staged kills are off by default, kept only where a from-scratch teacher
 # can't learn the room otherwise, with the evidence written down"): `room_kills: null` takes away the entries a
 # family's own file brings (wizzrobe's), and under `room_kills_need_evidence` the loader refuses an entry a task adds

@@ -171,19 +171,22 @@ from"):
   | wizzrobe | 9x10, 1-4 | `9_10s`, `9_10c` | round 29 |
 
   (Goriya's 7x1b, 1-5 at `7_1bw`, went the day before: M21.) None is kept: no teacher has been trained from scratch
-  without them, so there is no evidence either way yet. Still staged, outside this rule: the curriculum's one
-  staged-kill track on `d3first`, goriya's `d3first_7_49s_0~k...` (a curriculum start on it begins with kills
-  banked).
+  without them, so there is no evidence either way yet. The curriculum's one staged-kill track on `d3first`,
+  goriya's `d3first_7_49s_0~k4` (a curriculum start on it begins with four kills banked), has none either: goriya's
+  task declares 7x49 from S untracked and the lab leaves out the tracks of an untracked seed (owner question 27).
 - **A draw differs from the generation's only for a stated reason.** "The hearts and bombs draws are refitted from
   2.0.2.0's whole games by default, a task differing only for a stated reason." `_generation.yaml` states the
   default draws; a task whose resolved draw differs says why in `ram_randomization.reasons`. Without a reason on
-  record today (an error until one is written or the override goes): boss-aquamentus `chain_hp: 1.0`, wallmaster
-  `chain_hp: 1.0`, boss-manhandla `bombs: [2, 8]`. The default from the fitted table (`chain_hp` and `chain_bombs`
-  in `_generation.yaml`) waits for the refit from 2.0.2.0's whole games; until then the draws are 2.0.2.0's.
+  record today (an error until one is written or the override goes): boss-manhandla `bombs: [2, 8]` (owner
+  question 26). The default from the fitted table (`chain_hp` and `chain_bombs` 1.0 in `_generation.yaml`, owner
+  question 28) waits for the refit from 2.0.2.0's whole games; until then a training of a task that draws it is
+  refused at launch (`inputs.check_arrival_table`, P2). An override a share of 1.0 hides (`hp` or `full_hp` under
+  `chain_hp: 1.0`, `bombs` or `bombs_share` under `chain_bombs: 1.0`: drawn only at doors where the table falls
+  back) is a bold note: Gleeok's `full_hp: 0.25`, Manhandla's `bombs: [2, 8]`.
 - **Harvested starts are a named model's whole-game arrivals.** "Teachers may also start from arrivals harvested
   from the previous model's whole games (real states from real play), the share a task setting." The share
-  (`harvested_fraction`) stays 0 until that harvest exists; a task that draws one names the model
-  (`arrivals_from`), and a harvest of another model, route or walk is an error (P2).
+  (`harvested_fraction`) is 0 unless a task states one; a task that draws one names the model (`arrivals_from`),
+  and a harvest of another model, route or walk is an error (P2).
 
 The report compares draws with arrivals from whichever chains it is given: give it the whole game's
 (`--arrivals whole=whole:2.0.2.0`), where the bag is the one real play brings. A "look" row now also marks a door
@@ -224,9 +227,13 @@ nothing.
   `python -m triforce.arrivals validate DIR` (a job) checks every state against today's route again.
 - The fitted table: `training_inputs.py --tree .` prints, beside its date, what the table says it was fitted from
   and whether the route's steps or the walk have changed since (`triforce.chain_hp.table_problems`; a table of the
-  old format says nothing, in bold). The generation's tasks name the model (`arrivals_from`): a table fitted from
-  another is refused when a task that draws from it is loaded for training, and before the refit (the old format)
-  they draw nothing from the table, which `training_starts.py` notes.
+  old format says nothing, in bold). The generation's tasks name the model (`arrivals_from`): `triforce train` and
+  `lab.train` refuse a task that draws from the table while it is missing, of the old format, of another model or
+  fitted on another version of the route's steps (`inputs.check_arrival_table`, naming the refit and the overlay
+  that trains without it), and list the seed doors that keep the old draws (fewer than 5 arrivals), each declared
+  by the table (`provenance.mapping.unfitted`, after a route change) or the task (`ram_randomization.fallback_doors`),
+  else refused. The refit keys each arrival by its own record and places it on today's route
+  (`triforce.arrivals.RouteMap`): its output's `mapping` says what it left out and why.
 - Demonstrations: `lab.train` refuses a demo file whose `action_schema` differs or is missing, and `check_demos` one
   whose observation does not match the network; read the refusal before working around it.
 - Stage 2: where do the record's sources come from (an `entries` harvest of an older walk?), and are the student's
