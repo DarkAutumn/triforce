@@ -6,7 +6,47 @@ Nov 21: the program, the experiment queue, what to try next, in order; everythin
 `docs/experiments/backlog.old.md`, called `todo.md` before Nov 8: a "backlog" section named in an older document is
 there).
 
-## Where things stand (Nov 28)
+## Where things stand (Dec 3)
+
+- **Now: 2.0.2.0 landed (Dec 3): the second fresh generation's one network, `gen2-one/a4-dig-s2`, the best model and
+  the store's current team** (`docs/model-versions.md` "2.0.2.0"; `docs/experiments/round41.md` "Summary"). The whole
+  game from power on: **315 of 1000 on fresh seeds 1000-1999, 317 on seeds 0-999 (2.0.1.2: 222, +9.5 ± 2.0 paired)**,
+  the median win 36:39.4 (37:32.4), 225 wins inside 37:00 (41). Behind 2.0.1.2 on one scope: Dungeon 6 from its
+  entrance (the Wizzrobes). **Next:** 2.0.2.1 candidates by arm 4's recipe (`docs/experiments/backlog.md` "2.0.2.1
+  candidates": the Wizzrobes free, then Gleeok, the Goriyas' 7x1b, Patra; the Dungeon 7 and 6 saved states' bags), and
+  2.0.3.0 (decisions 2026-12-03).
+- **Branches.** `main` is the r41 line since the landing (action schema 4, observation schema 11, replay version 5):
+  the generation's code and the tools are one checkout again. **2.0.3.0's work is on `r42-int`** (worktree
+  `../triforce-r42-int`): a piece of work is `triforce job setup NAME --from r42-int --agent NAME`, merged back by
+  exact commit hash by the lead only, suites with `--build`. A 2.0.2.x arm branches from `main`. `r40-int` and
+  `r41-int` are finished lines: nothing new goes there.
+- **Frozen worktrees.** Trainings and measurements run from a worktree cut at a reviewed commit and never touched
+  while a job runs from it (`triforce job setup genN --from <commit>`): 2.0.2.0 trained and was measured from
+  `../triforce-gen31` (r41-int `173bb44d`); 2.0.1.2's is `../triforce-gen25` (`e5a97227`), the place to play 2.0.1.2.
+- **What main no longer plays** (the schemas decide, never the version): every network before 2.0.2.0 is refused
+  (action schema 3; observation schemas below 11), so **`--route d2first` does not play** (the team's 38 default
+  slots are 2.0.0.x's: 34 networks on action schema 3, four on schema 1) and no older team loads (`--team 2.0.1.2`:
+  refused at
+  the first network). Every older replay still verifies and plays (`tf replay verify`, `play-zelda.py FILE`,
+  `create-video.py`). An old version is played from its own code: a worktree at its tag (`triforce job setup
+  v2012 --from v2.0.1.2`, or `../triforce-gen25`) with `--team 2.0.1.2` (`TRIFORCE_TEAM=2.0.1.2` for `play-zelda.py`),
+  or `triforce store view 2.0.1.2 --into DIR` and `--models-dir DIR`.
+- **The store team** `2.0.2.0` is 2.0.1.2's team with `gen2-one/a4-dig-s2` in all 68 `d3first` slots; the 38 default
+  slots keep the old `d2first` networks, kept and unplayable. The stage-1 teachers are `gen2-teachers-b`. A student's
+  spec: `scripts/experiments/r52_one_team.py gen2-one/RUN --base 2.0.2.0`. Its replays: `triforce replays 2.0.2.0`.
+- **Pitfalls that still hold** (the Nov 28 block below has each in full): edit only by absolute path under your own
+  worktree and commit with `commit.draft(repo=...)`, never in main; every `eval-batch` job its own NAME, `--desc` ≤
+  120 characters, read a detached job's log the moment it starts; `triforce job build` after merging Rust changes
+  and suites on a merge with `--build`; ship a teacher's last healthy checkpoint (`python -m triforce.lab.health`);
+  rehearsal undoes freed keys (carry a freed key as a free family, out of `--rehearse-keys`); the preflight before
+  every training stage (`docs/training-preflight.md`). **New from 2.0.2.0:** the whole game from power on is the
+  judge, since the Dungeon 7 and 6 saved states carry bags the game never brings (training-mistakes M24); a network
+  picked on seeds 0-999 is confirmed on fresh seeds 1000-1999 before it is quoted; a freed key needs about a third
+  of the games and starts harvested from whole games (round41.md §7); a commit that changes `VERSION`,
+  `pyproject.toml` or `Cargo.*` makes the built module stale, so build again after the commit (every tool refuses
+  until then).
+
+## Where things stood (Nov 28)
 
 - **Now: 2.0.1.0 landed (Nov 27): the fresh generation's one network, `gen1-one/c1-768`**, a 768-wide `hitnet`
   copied from the fourteen stage-1 group teachers (trained from scratch, `triforce/groups.yaml`) and corrected once on
@@ -968,7 +1008,8 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
 
 ## Versioning (the owner, Nov 11; the third number and model compatibility redefined Nov 23)
 
-- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.1.2`; every version since 2.0.1.0 is in
+- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.2.0`, the second fresh generation's one
+  network; every version since 2.0.1.0 is in
   `docs/model-versions.md`; 2.0.0.16: a training reset writes Link's hearts as the game holds them
   (`env::start_states::hearts_encoding`: a whole number of hearts below full was written with an empty partial heart,
   which the HUD draws the same but which survives one hit more: 22% of zol's and 15% of darknut's resets on `d3first`;
