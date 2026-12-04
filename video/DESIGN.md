@@ -639,8 +639,12 @@ video/
 
 Building and testing (directly, not through the job queue, until the owner says otherwise):
 
-- `trivideo`: `cd video/py && VIRTUAL_ENV=$PWD/../../.venv ../../.venv/bin/maturin develop --release` (installs
-  `trivideo` editable into the checkout's venv; `video-view.py` also finds it by path).
+- `trivideo`: `triforce job build --agent A --task T` builds it after the native module (`maturin develop --release`
+  in `video/py`: `trivideo` editable in the checkout's venv; `video-view.py` also finds it by path) and stamps it
+  with the sources it was built from (`triforce/build.py`, `video/py/trivideo/_video.build.json`); importing
+  `trivideo` says on stderr when the module is not the build of the checkout's `crates/` and `video/crates/` (built
+  by hand, or changed since). By hand: `cd video/py && VIRTUAL_ENV=$PWD/../../.venv ../../.venv/bin/maturin develop
+  --release` (no stamp: said at every import until `triforce job build`).
 - The viewer: `.venv/bin/python video/video-view.py` (the world, the golden replay as an overlay; `--replay PATH`,
   `--mode off|as-played|overlay`, `--skip-menus`, `--skip-scrolls`, `--start N`, `--no-overworld`, `--no-dungeons`,
   `--no-overworld-enemies`, `--no-dungeon-enemies`, `--replay-enemies [--clouds]`, `--no-follow`, `--fps N`), or

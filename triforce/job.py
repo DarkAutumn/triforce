@@ -844,7 +844,8 @@ def checkout_flags(root: Path, module: bool = True) -> list[dict]:
     never edit main); then, for a checkout whose tools are this code's (an old version's tree runs its own code in its
     own layout), a worktree behind main (note ``behind-main``), a legacy worktree's data link missing (red
     ``data-missing``), and with ``module`` a built module that is not the build of its sources (red
-    ``module-stale``, ``triforce.build``)."""
+    ``module-stale``, ``triforce.build``; the video's module, which no play or training loads: note
+    ``video-stale``)."""
     flags = []
     try:
         main = main_checkout(root)
@@ -871,9 +872,13 @@ def checkout_flags(root: Path, module: bool = True) -> list[dict]:
                           'text': f"{root.name} lacks {', '.join(missing)}: the main checkout's data it reads "
                                   f"through the links triforce job setup makes"})
     # A tree from before build stamps (no triforce/build.py) cannot have one: its module is not looked at.
-    problem = build.problem(root) if module and (root / 'triforce' / 'build.py').is_file() else None
+    stamped = module and (root / 'triforce' / 'build.py').is_file()
+    problem = build.problem(root) if stamped else None
     if problem:
         flags.append({'level': 'red', 'code': 'module-stale', 'text': f"{root.name}: {problem}"})
+    problem = build.problem(root, build.VIDEO) if stamped and build.builds(root, build.VIDEO) else None
+    if problem:
+        flags.append({'level': 'note', 'code': 'video-stale', 'text': f"{root.name}: {problem}"})
     return flags
 
 
@@ -1046,13 +1051,21 @@ def cmd_golden(args, extra: list[str]) -> int:
                    on_timeout=lambda: f"no golden path in {minutes:g} minutes", after=archive)
 
 
-def build_steps(root: Path, extra: list[str]) -> list[Step]:
+def build_steps(root: Path, extra: list[str], video: Optional[bool] = None) -> list[Step]:
     """``maturin develop --release`` in ``root``, then the module's stamp (``triforce.build``: the sources it was
-    built from, which the tools check before they start)."""
-    maturin = root / '.venv' / 'bin' / 'maturin'
-    return [Step('build', [str(maturin), 'develop', '--release', *extra], root,
-                 {'CARGO_BUILD_JOBS': str(CARGO_JOBS), 'VIRTUAL_ENV': str(root / '.venv')}),
-            Step('stamp', lambda: build.write_stamp(root), root)]
+    built from, which the tools check before they start); then the same for the video's module ``trivideo`` in
+    ``video/py`` (zelda-map's room pictures and ``video/``'s tools) when ``video`` (default: when ``root`` has it; an
+    older tree builds only the first).  ``extra`` goes to the first build only."""
+    maturin = str(root / '.venv' / 'bin' / 'maturin')
+    env = {'CARGO_BUILD_JOBS': str(CARGO_JOBS), 'VIRTUAL_ENV': str(root / '.venv')}
+    steps = [Step('build', [maturin, 'develop', '--release', *extra], root, env),
+             Step('stamp', lambda: build.write_stamp(root), root)]
+    if video is None:
+        video = build.builds(root, build.VIDEO)
+    if video:
+        steps += [Step('build video', [maturin, 'develop', '--release'], root / build.VIDEO.project, env),
+                  Step('stamp video', lambda: build.write_stamp(root, build.VIDEO), root)]
+    return steps
 
 
 def test_steps(root: Path, suites: list[str], extra: list[str]) -> list[Step]:
@@ -1149,13 +1162,17 @@ def cmd_setup(args) -> int:
                 (target / name).symlink_to(main / name)
         return 0
     venv_python = str(target / '.venv' / 'bin' / 'python')
+    # The worktree isn't there yet: whether it builds the video's module is read from the start's tree.
+    video = subprocess.run(['git', '-C', str(main), 'cat-file', '-e',
+                            f'{args.start}:{build.VIDEO.project}/pyproject.toml'],
+                           capture_output=True, check=False).returncode == 0
     steps = [Step('worktree', ['git', '-C', str(main), 'worktree', 'add', str(target), '-b', args.branch, args.start],
                   main),
              Step('links', link, main),
              Step('venv', ['uv', 'venv', '--python', '3.12', str(target / '.venv')], main),
              Step('install', ['uv', 'pip', 'install', '--python', venv_python, '-e', '.[dev]', 'maturin'], target,
                   {'CARGO_BUILD_JOBS': str(CARGO_JOBS)}),
-             *build_steps(target, [])]
+             *build_steps(target, [], video)]
     fields = _fields(args, 'setup', q.TOOLS_LANE, 'setup', ['triforce', 'job', 'setup', args.branch, '--from',
                                                            args.start], main, TOOL_NICE, args.branch,
                      f"Worktree {target.name} from {args.start}: links, venv and build.")

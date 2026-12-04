@@ -3,6 +3,7 @@ Rust module, trivideo._video; each is a durable artifact under assets_dir() (a P
 key of its inputs), read back instead of drawn again. A Replay is a TFREPLAY played on the emulator as a live render.
 A Stage is a render or a canvas made ready for cameras; scenes (video/scenes/*.scene) are in trivideo.scenes."""
 
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -55,6 +56,22 @@ __all__ = [
 
 #: How a replay is drawn: the whole screen as the game draws it, or the play area where its room is in the world.
 REPLAY_MODES = ("as-played", "overlay")
+
+
+def _say_a_stale_module():
+    """Says on stderr when _video is not the build of this checkout's sources (`triforce.build.VIDEO`: built by hand,
+    or its Rust changed since `triforce job build`): a picture drawn by older Rust than the code beside it."""
+    try:
+        from triforce import build  # noqa: PLC0415  (standard library only; absent outside a triforce venv)
+    except ImportError:
+        return
+    problem = build.problem(Path(__file__).resolve().parents[3], build.VIDEO)
+    if problem:
+        print(f"trivideo: the built module is not this checkout's build: {problem}; rebuild with "
+              f"`triforce job build --agent A --task T`", file=sys.stderr, flush=True)
+
+
+_say_a_stale_module()
 
 
 @dataclass(frozen=True)

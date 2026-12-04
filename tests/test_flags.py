@@ -103,6 +103,13 @@ def test_every_job_start_looks_at_main_and_its_worktree(tmp_path, monkeypatch):
     assert job.main(['doctor', str(tree)]) == 1
     monkeypatch.setattr(build, 'problem', lambda root: None)
     assert job.main(['doctor', str(tree)]) == 0
+    (tree / 'video' / 'py').mkdir(parents=True)                  # a tree with the video's module: a stale one is a note
+    (tree / 'video' / 'py' / 'pyproject.toml').write_text('')
+    monkeypatch.setattr(build, 'problem', lambda root, module=build.NATIVE: 'stale' if module is build.VIDEO else None)
+    assert [(f['code'], f['level']) for f in job.checkout_flags(tree)] == [('behind-main', 'note'),
+                                                                           ('video-stale', 'note')]
+    assert job.checkout_flags(tree, module=False) == job.checkout_flags(tree)[:1]
+    assert job.main(['doctor', str(tree)]) == 0
 
 
 def test_a_training_flags_what_its_promoted_run_drew_and_it_does_not(tmp_path, monkeypatch):
