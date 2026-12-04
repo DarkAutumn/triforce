@@ -356,7 +356,7 @@ impl fmt::Display for ActionMask {
 /// [`GameView::is_secret_push_direction`]); no MOVE at all while a Like-Like holds Link ([`GameView::link_held`]).
 /// While Link's shove (knockback) runs, one MOVE alone besides the attacks: the shove's way, ended by the shove
 /// ([`shove_duration`], `Executor::run_shove`), and no WAIT. Otherwise WAIT toward Link's facing always, and toward
-/// another direction where [`wait_turns`].
+/// another direction where [`wait_turns`]. While a Wallmaster is still to come, the clock fence ([`fence_clocks`]).
 /// A family's `items:` switches mask them further (`env::config::ItemsConfig`), and a route narrows ARROW and MOVE
 /// (`crate::Session::set_arrow_facings`, `crate::Session::set_vetoed_doorways`).
 pub fn compute_action_mask(state: &GameView) -> ActionMask {
@@ -454,7 +454,48 @@ pub fn compute_action_mask_on_demand(state: &GameView, on_demand: crate::cheats:
             mask.allow(ActionKind::Move, Some(d));
         }
     }
+    fence_clocks(&mut mask, state);
     mask
+}
+
+/// 2.0.3.0's clock fence (the owner, Dec 4, on 7:0x0d: "Fence it"; [`crate::game::CLOCK_FENCE`]): while a Wallmaster
+/// is still to come, no MOVE whose walk takes Link into the fence of a lying clock (or deeper into one he stands in:
+/// [`crate::game::fence_blocks`], the way [`crate::game::walk_way`] says his next frame goes) and no SWORD or BEAMS
+/// whose swing would take it ([`crate::game::swing_takes`], from where he stands or, when the strike turns him first,
+/// from a step or two that way: a turn's press can move him) are offered; the executor ends a MOVE at the fence
+/// (`crate::executor`). A shove's MOVE stays: the shove carries him whatever is pressed.
+fn fence_clocks(mask: &mut ActionMask, state: &GameView) {
+    let clocks = state.fenced_clocks();
+    if clocks.is_empty() {
+        return;
+    }
+    let ram = &state.ram()[..0x800];
+    let link = (state.link.position.x, state.link.position.y);
+    if shove_move(state).is_none() {
+        for d in CARDINALS {
+            if crate::game::fence_blocks(&clocks, link, crate::game::walk_way(ram, d)) {
+                mask.disallow(ActionKind::Move, d);
+            }
+        }
+    }
+    for kind in [ActionKind::Sword, ActionKind::Beams] {
+        for d in mask.directions(kind) {
+            let (ux, uy) = match d {
+                Direction::N => (0, -1),
+                Direction::S => (0, 1),
+                Direction::W => (-1, 0),
+                _ => (1, 0),
+            };
+            let turns = if facing(state) == d { 0 } else { 2 };
+            let takes = (0..=turns).any(|k| {
+                let from = (link.0 + k * ux, link.1 + k * uy);
+                clocks.iter().any(|&c| crate::game::swing_takes(from, c, d))
+            });
+            if takes {
+                mask.disallow(kind, d);
+            }
+        }
+    }
 }
 
 /// The inventory holds `kind` (`available`, [`GameView::available_actions`]), the game would start it now and, for a B

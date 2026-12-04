@@ -3219,7 +3219,9 @@ fn wallmaster_room(nes: ZCore, clock: bool) -> Env {
 
 /// A clock taken while a Wallmaster lives freezes the hands in their wall, out of reach: the room can't be cleared
 /// any more.  So a lying clock is no target of `item_targets` there, the spots that bring a hand out stop being
-/// targets where Link would touch it, and the way to the others goes round it.
+/// targets inside its fence (2.0.3.0, the owner, Dec 4: "Fence it"; `zelda::game::CLOCK_FENCE`), and the way to the
+/// others goes round it. 2.0.3.0 widened the tiles walked round from those Link touches it from (columns 4-5, rows
+/// 12-14) to the fence's, from which his swing reaches it too.
 #[test]
 fn a_lying_clock_is_walked_round_while_a_wallmaster_lives() {
     let Some(nes) = open_core() else { return };
@@ -3235,14 +3237,15 @@ fn a_lying_clock_is_walked_round_while_a_wallmaster_lives() {
     let wavefront = attached.wavefront.as_ref().unwrap();
     let lying = &state(&env).items;
     assert_eq!((lying.len(), lying[0].id, lying[0].tile()), (1, item::CLOCK, (4, 13)));
-    // The tiles Link touches it from (round 40, `touch_tiles`: some position of each passes asm:Item_TryTake with the
-    // clock at ($20, $A6)): columns 4-5 (column 3 lies beyond the wall X $20), rows 12-14; before, its sprite's
-    // overlap (3-4, 12-13), which let Link walk E along row 12 at X $28, where the game hands him the clock.
-    for tile in [(4, 12), (5, 12), (4, 13), (5, 13), (4, 14), (5, 14)] {
-        assert_eq!(wavefront.get(tile), None, "{tile:?}: Link would touch the clock");
+    // The fence round the clock at ($20, $A6): Link's X $0D-$33, Y $8E-$B9 (`zelda::game::CLOCK_FENCE`), his tiles
+    // columns 4-6 (column 3 lies beyond the wall X $20), rows 10-16; Link's own spot ($30, $9D) is inside it (a swing
+    // W from there takes the clock).
+    for column in 4..=6 {
+        for row in 10..=16 {
+            assert_eq!(wavefront.get((column, row)), None, "({column}, {row}): Link or his swing would take the clock");
+        }
     }
-    assert_eq!((wavefront.get((4, 11)), wavefront.get((6, 12))), (Some(0), Some(3)), "the next spot up the wall");
-    assert_eq!(wavefront.get((5, 11)), Some(1), "round the clock, a row above it");
+    assert_eq!(wavefront.get((4, 9)), Some(0), "the next spot up the wall, outside the fence");
 }
 
 /// Round 40 (the fresh generation's Dungeon 3, decisions 2026-11-23): darknut@d3first's training starts (the

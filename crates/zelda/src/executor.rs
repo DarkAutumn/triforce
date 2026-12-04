@@ -609,11 +609,20 @@ impl<S> Executor<S> {
         // Where a MOVE ends without another frame of its direction (round 27): on a grid point facing a gravestone
         // square (one frame of pressing releases a flying Ghini, asm:Spawn_CheckTouchedArmosOrGravestone; the
         // route's own stone from below excepted), on the stairs the pushed stone uncovered (walking on leaves them
-        // and presses into the moved stone), and at the mouth of a doorway the route keeps out of.
+        // and presses into the moved stone), at the mouth of a doorway the route keeps out of, and (2.0.3.0, the owner,
+        // Dec 4, 7:0x0d: "Fence it") where the next frame's walk would take Link into a lying clock's fence while a
+        // Wallmaster is still to come (`crate::game::fence_blocks`; a shove carries him whatever is pressed).
         let stops = |m: &Machine<N>, first: bool, vetoed: u8| -> bool {
             let ram = m.ram();
             if vetoed & action.direction.value() != 0 && crate::game::at_doorway_mouth(ram, action.direction) {
                 return true;
+            }
+            if ram[ADDR_LINK_SHOVE_DIR] == 0 {
+                let clocks = crate::game::fenced_clocks(ram);
+                let link = (i32::from(ram[ADDR_LINK_X]), i32::from(ram[ADDR_LINK_Y]));
+                if crate::game::fence_blocks(&clocks, link, crate::game::walk_way(ram, action.direction)) {
+                    return true;
+                }
             }
             if ram[ADDR_LEVEL] != 0 || ram[ADDR_MODE] != MODE_GAMEPLAY || ram[ADDR_GRID_OFFSET] != 0 {
                 return false;

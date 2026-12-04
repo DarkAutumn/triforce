@@ -190,7 +190,19 @@ memory is written (decisions 2026-11-14 "Three item kinds and the model conversi
   frame, as BOMB). Offered with the food held, slot `$0F` empty (no boomerang out, no bait down) and (round 26) a
   Grumble waiting for it (`actions::food_wanted`: slot 1 type `$36` in its state 1, its text typed); never used up.
   While placed food lies (slot `$0F`'s state bit 7, `actions::food_lies`) BOOMERANG is not offered: the throw would
-  take the food away (asm:Boomerang_Wield).
+  take the food away (asm:Boomerang_Wield). Nor in a game.yaml `no_boomerang` room (2.0.3.0, the owner, Dec 4: 7:0x0d,
+  "red candle is the right secondary weapon"; `GameMap::no_boomerang`): it would fetch a lying clock.
+- **The clock fence** (2.0.3.0, the owner, Dec 4, on 7:0x0d: "Fence it"; `zelda::game::CLOCK_FENCE`,
+  `actions::fence_clocks`). While a Wallmaster is still to come (`game::wallmaster_to_come`: out or waiting in the
+  wall, not dying), Link keeps out of every place he or his sword could take a lying clock from: Link's corner minus
+  the clock's within X −19..+19, Y −24..+19 (asm:Item_TryTake's box, |X| < 9 and |Y + 3| < 9, from Link's corner or
+  the sword's, which asm:Sword_LinkToWeaponOffsetsX/Y puts at X −11..+11, Y −14..+13 from his over a swing's
+  states). No MOVE whose next frame's walk enters it (or goes deeper into one he stands in; `game::fence_blocks`,
+  `game::walk_way`) and no SWORD or BEAMS whose swing would take it (`game::swing_takes`, a turn's step or two
+  included) is offered; the executor ends a MOVE at its edge; the observation's grid reads its tiles as walls
+  (`tiles::build_grid`, `game::clock_fence_tiles`) and the objective's path search goes round them (round 26's
+  `clock_is_a_trap`, now the fence's tiles). A shove still carries him in ("The bubble shove is fine"). After the last
+  Wallmaster the clock is an ordinary drop.
 - **CANDLE** `<N|S|W|E>`: a fire in slot `$10`/`$11` ahead of Link that moves on 16 px and stands (about 94
   frames). Offered with a candle held, a free fire slot and, blue, no fire yet in this room (`HasUsedCandle` `$513`).
 
@@ -1607,8 +1619,9 @@ not change. This is not the old heart-only objective.
 
 `reward.item_targets` (default false) makes every dropped item (bombs, rupees, clock, heart, fairy; not the room's
 treasure) a PBRS target the same way, hearts and fairies only while Link is below max health (they only heal). A
-lying clock is none while a Wallmaster lives, and the wavefront goes round the tiles on which Link would touch it,
-so no lure spot under it is a target (`objective::clock_is_a_trap`, round 26: under the clock a hand that comes out
+lying clock is none while a Wallmaster is still to come, and the wavefront goes round its fence (2.0.3.0: every tile
+from which Link or his swing would take it, "The clock fence" above; until then the tiles on which he would touch it),
+so no lure spot inside it is a target (`objective::clock_is_a_trap`, round 26: under the clock a hand that comes out
 stays two squares inside its wall, out of the sword's reach, and the room can't be cleared).
 `reward.fixed_pickup_reward` (default false) pays `reward-gained-health` a flat `REWARD_MAXIMUM` for any health
 gained instead of 0.25–0.75 scaled by how hurt Link was. Both are the round 10 §8 heart experiments' controls.

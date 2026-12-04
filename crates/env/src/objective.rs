@@ -3,7 +3,7 @@
 
 use crate::config::{RewardConfig, SpecialistConfig};
 use std::sync::Arc;
-use zelda::enums::{Direction, Tile, enemy, item};
+use zelda::enums::{Direction, Tile, item};
 use zelda::game::GameView;
 use zelda::objectives::{GameCompletion, Objective, ObjectiveKind, Role};
 use zelda::room::{Target, Wavefront};
@@ -16,23 +16,20 @@ pub struct Attached {
     pub wavefront: Option<Arc<Wavefront>>,
 }
 
-/// A clock Link must not take (round 26, 7:0x0d): one lying in a room while a Wallmaster lives.  Under the clock a
-/// Wallmaster that comes out stays where it starts, two squares inside the wall, out of the sword's and the
-/// boomerang's reach, and the room can't be cleared any more.
+/// A clock Link must not take (round 26, 7:0x0d): one lying in a room while a Wallmaster is still to come
+/// (`zelda::game::wallmaster_to_come`: out or waiting in the wall, not dying).  Under the clock a Wallmaster that
+/// comes out stays where it starts, two squares inside the wall, out of the sword's and the boomerang's reach, and the
+/// room can't be cleared any more.
 fn clock_is_a_trap(state: &GameView, id: i16) -> bool {
-    id == item::CLOCK && state.enemies.iter().any(|e| e.id == enemy::WALLMASTER)
+    id == item::CLOCK && zelda::game::wallmaster_to_come(&state.ram()[..0x800])
 }
 
-/// The tiles on which Link could touch such a clock ([`clock_is_a_trap`], [`zelda::game::touch_tiles`]): the path
-/// search goes round them and no target lies on them (a hand dies on the wall line, so its clock lies on a spot that
-/// would bring the next out).
+/// The tiles of the fence round such a clock (2.0.3.0, the owner, Dec 4: "Fence it"; [`clock_is_a_trap`],
+/// `zelda::game::clock_fence_tiles`: every place Link or his swing could take it from, which the mask keeps him out
+/// of): the path search goes round them and no target lies on them (a hand dies on the wall line, so its clock lies
+/// on a spot that would bring the next out). Until 2.0.3.0 the tiles he would touch it from alone.
 fn trap_tiles(state: &GameView) -> Vec<Tile> {
-    state
-        .items
-        .iter()
-        .filter(|it| clock_is_a_trap(state, it.id))
-        .flat_map(|it| it.touch_tiles(state.link_bounds()))
-        .collect()
+    state.clock_fence_tiles()
 }
 
 /// Whether the dropped item `id` is a PBRS target under `reward` with Link at `state`'s health:
@@ -292,6 +289,7 @@ mod tests {
     use zelda::aimless::AimlessState;
     use zelda::GameMap;
     use zelda::tables::RAM_SIZE;
+    use zelda::enums::enemy;
 
     const LEVEL: usize = 0x10;
     const ROOM_ID: usize = 0xEB;
