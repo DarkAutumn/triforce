@@ -8,6 +8,14 @@ Nov 30):
 > right way to fight that room is to push hard north, drop the bomb to open the wall (hopefully kill stalphos with the
 > bomb too) and fight stalphos while waiting for the bomb to go off.
 
+And for this run (Dec 3, on 1x53):
+
+> a reminder this run we want to try to get the agent to bomb the wall while enemies are alive, bonus if they hit
+> enemies.
+
+So the goal of 2.0.3.0's work is the wall's bomb laid while monsters live, 1x53 first; hits and kills by it are the
+bonus (the measures: §7 "The goal"; the arms: §9).
+
 This starts the work; it does not finish it ("This is STARTING the work, not COMPLETING the work", Dec 3). Nothing
 here was trained, walked or measured in the queue (decisions 2026-12-03: 2.0.3.0 takes no place in the queue until
 2.0.2.0 lands). What exists: the scout of today's code (§2), the room finder (§1), the game's rules from the
@@ -275,6 +283,19 @@ At equal success (the room left by the wall, the segment's games finished), per 
 visit and the share of visits hurt, bombs used and cheated, the share of visits where the wall's bomb hits a
 monster, its kills a visit, the frame it goes down and the frame the wall opens, monsters alive on leaving.
 
+**The goal (the owner, Dec 3) and the fields that measure it**, per 1x53 visit of the chain record:
+
+- *The wall bombed while monsters live* (the goal): `wall_bomb_laid >= 1` and `wall_bomb_laid_alive >= 1` (the
+  living monsters when the step that laid the first wall bomb began). Read as the share of visits with both, over
+  the visits that hold the fields; `wall_bomb_laid_frame` says how early. Today's order lays it after the fight, so
+  `laid_alive` is 0 there (the off arm's baseline). The records table prints `laid` as a share and `alive` as the
+  mean over the visits that laid one; the goal's share is the two fields' conjunction, counted from the JSON lines.
+- *The bonus*: `wall_bomb_hits` (monsters those bombs hit) and `wall_bomb_kills` (those they killed), the table's
+  `hit` (share of visits with a hit) and `kills` (a visit). They are the look-ahead's credit on the laying step,
+  so a Stalfos that walks into the blast later is missed; `wall_fights passes` on the arm's replays counts those
+  as they happen (`wall_bomb_caught`, `_hurt`, `_killed`).
+- *The cost, held level*: success out N, frames a visit, hearts lost, `wall_bomb_opened` and `wall_bomb_open_frame`.
+
 - **Chains** (`python -m triforce.wall_fights records RUNS.jsonl`): the table of §1 with the wall bomb's columns
   from the room record's new fields, `wall_bomb_laid`, `_laid_frame`, `_laid_alive`, `_hits`, `_kills`, `_opened`,
   `_open_frame` (`zelda::wall_fights::WallBombStats`, fed by `GameCompletion::wall_event`: a bomb in reach of the
@@ -322,12 +343,14 @@ room). The costs are estimates from round 41's runs and today's queue.
    catch as they happen, beside the records'.
 3. **The door walked with the switch on** (1x53 listed): `entry_states walk` to the doors after 1x53, to see the
    scripted walk plays the new order (minutes).
-4. **Arm A, the order, 1x53 only**: a PPO arm from 2.0.2.0's network on the Dungeon 1 keys with 1x53 listed (round
-   41's recipe: 100 iterations of 16,384 decisions, about 40 minutes at 700 decisions a second), then 1000 chains
-   of the Dungeon 1 segment with it and without (minutes each) and `wall_fights records` on both. Passing: fewer
-   frames a visit in 1x53 at equal success and hearts.
-5. **Arm B**: arm A with `reward.wall_bomb_kill` on stalfos-keese-gel (one more arm, the same cost), if A's bombs
-   catch nothing.
+4. **Arm A, 1x53 first and alone**: 1x53 listed in `wall_fight_rooms` and no other room, a PPO arm from 2.0.2.0's
+   network on the Dungeon 1 keys (round 41's recipe: 100 iterations of 16,384 decisions, about 40 minutes at 700
+   decisions a second), then 1000 chains of the Dungeon 1 segment with it and without (minutes each) and
+   `wall_fights records` on both. Passing (the owner's goal, §7): most of 1x53's visits lay the wall's bomb with
+   monsters alive (`wall_bomb_laid >= 1`, `wall_bomb_laid_alive >= 1`) at equal success and hearts; hits and kills
+   by it (`wall_bomb_hits`, `_kills`) a bonus; fewer frames a visit the hoped-for result.
+5. **Arm B**: arm A with `reward.wall_bomb_kill` on stalfos-keese-gel (one more arm, the same cost), if A's wall
+   bombs go down with monsters alive but catch none (`wall_bomb_hits` 0), or A misses the goal.
 6. **The other three rooms** listed in the arm that won (one arm on Dungeons 3 and 9's keys).
 7. **Demonstrations**, if the line is not learned: the rule written from the take, its files recorded (about 30
    minutes a room), one arm with them cloned.
