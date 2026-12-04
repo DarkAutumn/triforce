@@ -494,8 +494,10 @@ pub fn replay_verify<'py>(py: Python<'py>, data: &[u8], states_dir: Option<PathB
 }
 
 /// The owner's two bomb metrics over a replay (`env::bomb_windows::BombFrames`): every frame played from the
-/// replay's start, its EDITS (cheated bombs are not Link's own), and `facts`, the env's per-decision facts
-/// `[(frame, kill_all, bomb_allowed, tenth_off), ...]` in frame order (the replay's targets stream: the objective
+/// replay's start, watched from the watch its start state carries as the env's load kept it (inside a room; none at a
+/// door: `env::bomb_windows::start_watch`), its EDITS (cheated bombs are not Link's own), and `facts`, the env's
+/// per-decision facts `[(frame, kill_all, bomb_allowed, tenth_off), ...]` in frame order (the replay's targets
+/// stream: the objective
 /// FIGHT, BOMB allowed by the bomb rule, the 10th kill's bomb not offered: the mode `never` or a `tenth_off` room;
 /// `frame` the input frames run before the decision). Returns
 /// the run's windows: `[{'metric': 'tenth'|'carrier', 'open_frame', 'open_room', 'close_frame', 'close_room'
@@ -521,11 +523,13 @@ pub fn replay_bomb_windows<'py>(
     let edits: Vec<::replay::Edit> = replay.edits().collect::<Result<_, _>>().map_err(replay_err)?;
     let windows = py
         .detach(|| {
-            let mut frames = BombFrames::new();
+            // The watch the env started from: the start state's, by `Session::load_watched`'s rule.
+            let saved = env::bomb_windows::start_watch(&rom, &replay, &resolve)?;
+            let mut player = Player::open(rom, replay, &resolve)?;
+            let mut frames = BombFrames::starting(|a| player.nes().ram()[usize::from(a)], saved);
             for (frame, kill_all, bomb_allowed, tenth_off) in facts {
                 frames.facts(frame, StepFacts { kill_all, bomb_allowed, tenth_off });
             }
-            let mut player = Player::open(rom, replay, &resolve)?;
             let mut edit = edits.iter().peekable();
             let mut image = Box::new([0u8; zelda::tables::RAM_SIZE]);
             loop {
