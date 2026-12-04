@@ -3633,6 +3633,19 @@ fn second_factor_plays_its_budget() {
     }
 }
 
+/// Both Blue Lagoons, 8:0x5e and 8:0x3e from S (cap 2, floor 2; 2.0.3.0, the owner, Dec 4: "For both blue lagoons,
+/// allow a max of 2 used bombs each"): two weapon bombs with 8, then `bomb-cap`; one with 3, then at the floor
+/// (`reserve`); none at 2.
+#[test]
+fn both_blue_lagoons_play_their_budgets() {
+    let Some(mut nes) = open_core() else { return };
+    for start in ["d3first_8_5es_0", "d3first_8_3es_0"] {
+        for (bombs, laid, why) in [(8, 2, "bomb-cap"), (3, 1, "reserve"), (2, 0, "reserve")] {
+            nes = budget_case(nes, "darknut", start, "MOVE N 16", bombs, laid, why);
+        }
+    }
+}
+
 /// The Breakfast Room 4:0x32 (cap 2, floor 3: the owner lowered it from 5, Dec 2) and 7:0x2a's Aquamentus (cap 1,
 /// floor 3; the step's `bomb_reserve: 0` gives way to the floor): the Breakfast Room two weapon bombs with 8, then
 /// `bomb-cap`, two with 5 and one with 4, then at the floor (`reserve`), none at 3; Aquamentus one with 5, then

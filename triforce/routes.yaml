@@ -802,7 +802,9 @@ d3first:
 # anyway"; First Factor, 3:0x5b, keeps no weapon bomb); the
 # Breakfast Room (4:0x32) cap 2, floor 3 (Nov 28: "allow up to 2 bombs to be used in the breakfast room, not dropping
 # below 5 bombs"; the owner lowered the floor to 3, Dec 2); both Aquamentus rooms cap 1, floor 3 (1:0x35: "only use a
-# bomb if we are at...4 or more [...] we do need to save more bombs for the run"; 7:0x2a).
+# bomb if we are at...4 or more [...] we do need to save more bombs for the run"; 7:0x2a); both Blue Lagoons, 8:0x5e and
+# 8:0x3e (the Blue Darknut rooms), cap 2, floor 2 (2.0.3.0; the owner, Dec 4: "For both blue lagoons, allow a max of 2
+# used bombs each"; the floor is the route's reserve there, `bomb_reserve: 2` from 8:0x5e).
 # `tenth_off: [{level, room}, ...]` (the owner, Nov 28: "the 10th streak is unimpeachable [...] However we need a way
 # to disable the '10th bomb slot' in rooms where no human would choose to do it [...] only PERFECT play will kill a
 # wizzrobe several rooms later to get the bombs, so we simply shouldn't bomb for the 10th in that room"): the one
@@ -823,6 +825,8 @@ bomb_rules:
     - {level: 4, room: '0x32', cap: 2, floor: 3}
     - {level: 1, room: '0x35', cap: 1, floor: 3}
     - {level: 7, room: '0x2a', cap: 1, floor: 3}
+    - {level: 8, room: '0x5e', cap: 2, floor: 2}
+    - {level: 8, room: '0x3e', cap: 2, floor: 2}
     wall_first_rooms: [{level: 3, room: '0x5b'}]
     tenth_off: [{level: 9, room: '0x62'}, {level: 6, room: '0x58'}]
     # 7:0x1b both ways (round 37, d7 from 7_79s_0, 1000 runs, seeds 0-999; runs bring 0.21 bombs, so nearly every

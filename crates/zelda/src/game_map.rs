@@ -4322,7 +4322,8 @@ mod tests {
     /// room since 2.0.2.0; round 40: `treasure_wall_only` on `d3first` (the owner, Nov 26); its `tenth_off` 9:0x62
     /// (the owner, Nov 28) and 6:0x58, Belphry (Nov 29); 2.0.2.0's `bomb_budgets` (Second Factor 2/2, the owner's
     /// Nov 29 correction of Nov 28's First Factor; the Breakfast Room 2/3, its floor lowered from 5 on Dec 2; the two
-    /// Aquamentus rooms 1/3). `d2first` has none; the loader refuses an unknown key, an overworld room, a room none of
+    /// Aquamentus rooms 1/3; 2.0.3.0: both Blue Lagoons 2/2, the owner, Dec 4). `d2first` has none; the loader refuses
+    /// an unknown key, an overworld room, a room none of
     /// the route's steps plays, a room's floor without `below`, a budget without its cap or floor, a flag that is no
     /// bool and a route it doesn't know.
     #[test]
@@ -4344,7 +4345,9 @@ mod tests {
                 (loc(3, 0x59), budget(2, 2)),
                 (loc(4, 0x32), budget(2, 3)),
                 (loc(1, 0x35), budget(1, 3)),
-                (loc(7, 0x2a), budget(1, 3))
+                (loc(7, 0x2a), budget(1, 3)),
+                (loc(8, 0x5e), budget(2, 2)),
+                (loc(8, 0x3e), budget(2, 2))
             ]
             .into_iter()
             .collect()
