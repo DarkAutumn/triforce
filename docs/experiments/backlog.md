@@ -1018,3 +1018,20 @@ lead, before the next version is measured.
   returns at the landing, with the mid-shove attack as its own decision. **Built for 2.0.2.0 (Obs58, Nov 28, branch
   `obs58`): the first idea, `link` `shove_land_dx`, `shove_land_dy`, `shove_frames` (schema 11,
   docs/observation-2.0.2.0.md); today's mask stays.**
+- **Kills timed to the drop cycle, for 2.0.4.0 or later** (the owner, Dec 4, watching 2.0.2.0's best run: "link
+  doesn't go for kills with anticipation. For example, in 7x1a this is a good room to line up kills onto the global
+  counter to try to get bomb drops. There's 3 red goriyas in the room, and we hit the bat cave below during it. This
+  is a solid 1-2 opportunities to kill OTHER monsters until we are on a 0, 5, or 7 then try to kill a red goriya.
+  Getting a drop in this room would usually completely skip 0x1b which is a big time waster and difficult room."
+  "How would we design training to teach the model to understand 'I'm close to a bomb drop cycle, killing 2 enemies
+  then a bomb dropping one would net bombs'?"; "Put this on the backlog for 2.0.4 or beyond"). Today the network is
+  told only a one-step answer (`bomb_carrier`, the carrier targets: this monster's kill now drops bombs). The lead's
+  view (Dec 4): not impossible, a two- or three-kill plan over countable state (the drop cycle is LEARN-count, the
+  audit's item 7, kept). Three pieces: (1) the input: per monster, kills until its next bomb column (fair: a player
+  counts); (2) frequency: starts with the cycle one or two kills before a bomb column in rooms like 7x1a, since the
+  game's natural rate is too rare to learn from; (3) the payoff, the open problem: a drop in 7x1a is worth skipping
+  7x1b, the next room, which a single-room teacher never sees: bombs priced by their worth to the rest of the route
+  (as `heart_value` prices hearts), or training on whole-game segments. Drops are a roll, so it is a bet, not a
+  certainty. The measurement over 2.0.2.0's 1000 games (how often 7x1a was a kill or two from a bomb column, whether
+  the carrier rule pushed toward the Red Goriyas there, what a drop saved in 7x1b): Cycle74,
+  `~/zelda/brainstorm-7x1a-drops.md`.
