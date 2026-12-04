@@ -1005,6 +1005,15 @@ pub struct RamRandomization {
     /// reports), which knows the generation's defaults.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub reasons: std::collections::BTreeMap<String, String>,
+    /// `fallback_doors: {'9_*': '...'}` (2.0.3.0, after the review of `starts65`): globs of the task's seed doors (a
+    /// start state's name without its chain: `7_1cw`, `9_27n`) that keep the `hp` and `bombs` draws although the task
+    /// draws from the fitted table (`chain_hp`, `chain_bombs`), because the table holds fewer than
+    /// [`MIN_CHAIN_SAMPLES`] arrivals there, each with why. A door the table itself leaves out with its reason (its
+    /// `provenance.mapping.unfitted`: after the route change) needs none. Read by the launch check only
+    /// (`triforce.inputs.check_arrival_table`, which refuses a training with a fallback door neither declares), never
+    /// by the env.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub fallback_doors: std::collections::BTreeMap<String, String>,
 }
 
 /// The hearts and bombs draw settings of [`RamRandomization`]: the ones a generation gives a default and a task may
@@ -1161,6 +1170,11 @@ impl RamRandomization {
             }
             if text.trim().is_empty() {
                 return Err(format!("reasons: {setting}: says nothing"));
+            }
+        }
+        for (door, text) in &self.fallback_doors {
+            if door.trim().is_empty() || text.trim().is_empty() {
+                return Err(format!("fallback_doors: {door:?}: a glob of seed doors and why they keep the old draws"));
             }
         }
         for (room, &(lo, hi)) in &self.room_bombs {
@@ -2558,10 +2572,15 @@ mod tests {
         let off = minimal("ram_randomization: {room_kills_need_evidence: true}\n").unwrap();
         assert!(off.ram_randomization.room_kills.is_empty());
         let plain = minimal("ram_randomization: {hp: [0.15, max]}\n").unwrap().to_json();
-        for key in ["room_kills_need_evidence", "room_kills_evidence", "reasons", "chain_bombs"] {
+        for key in ["room_kills_need_evidence", "room_kills_evidence", "reasons", "chain_bombs", "fallback_doors"] {
             assert!(plain["ram_randomization"].get(key).is_none(), "{key} is written only when set");
         }
         assert!(plain.get("arrivals_from").is_none());
+        // A declared fallback door says why it keeps the old draws.
+        let declared = minimal("ram_randomization: {fallback_doors: {'9_*': 'Dungeon 9: another route there'}}\n");
+        assert_eq!(declared.unwrap().ram_randomization.fallback_doors.len(), 1);
+        let e = minimal("ram_randomization: {fallback_doors: {'9_*': ' '}}\n").unwrap_err().0;
+        assert!(e.contains("fallback_doors"), "{e}");
     }
 
     #[test]

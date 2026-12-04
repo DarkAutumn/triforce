@@ -749,7 +749,9 @@ def main(argv=None) -> Path:
     warm_start = args.load or config.warm_start
     source = resolve_warm_start(warm_start, registry.models_root(args.models_dir)) if warm_start else None
     if args.start_state is None:
-        check_task(config, args.states_dir, curriculum_dir(args, config, probe.folder('trajectories')))
+        fallback = check_task(config, args.states_dir, curriculum_dir(args, config, probe.folder('trajectories')))
+        for door, why in fallback.items():
+            print(f"{specialist}: seed door {door} keeps the hp and bombs draws: {why}", file=sys.stderr, flush=True)
     missing = [path for path in args.demos or () if not Path(path).is_file()]
     if missing:
         raise MissingInput(f"--demos {', '.join(missing)}: no such file")
