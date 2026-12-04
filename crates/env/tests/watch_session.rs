@@ -142,7 +142,8 @@ fn a_restore_takes_the_snapshots_watch_and_a_state_files() {
     let mut newer = snapshot.watch.encode();
     newer[..2].copy_from_slice(&(zelda::watch::SECTION_VERSION + 1).to_le_bytes());
     let newer = zcore::state_file::encode_with(&rom, &snapshot.machine, 0, &[(zelda::watch::SECTION, &newer)]);
-    let refused = common::decode_state(&newer).unwrap_err().to_string();
+    let Err(refused) = common::decode_state(&newer) else { panic!("a watch section of another version loaded") };
+    let refused = refused.to_string();
     assert!(refused.contains("watch's section is version"), "{refused}");
     // The machine a file holds is the same with the watch and without (`same_machine`), whatever its version.
     assert!(zcore::state_file::same_machine(&rom, &bytes, &version_6(&snapshot)).unwrap());
