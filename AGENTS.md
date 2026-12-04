@@ -1211,9 +1211,11 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   '.[dev]'` (pytest, pytest-xdist, pyyaml, PySide6, pygame). Python 3.12; RTX 4090, 10 cores / 20 threads. ROM at
   `roms/zelda.nes`, `$TRIFORCE_ROM` or the shared store's `rom/zelda.nes`; `triforce job setup BRANCH` makes a
   worktree that reads the store. After changing
-  any crate, rebuild the module: `triforce job build --agent A --task T` (`maturin develop --release`, niced). The
-  build stamps the module with the sources it was built from; the queued tools refuse a module without that stamp
-  or older than its sources (round 40, `triforce.build`): rebuild with `triforce job build`.
+  any crate, rebuild the module: `triforce job build --agent A --task T` (`maturin develop --release`, niced; then
+  the video's module `trivideo` in `video/py`, which zelda-map's room pictures and `video/`'s tools need). The
+  build stamps each module with the sources it was built from; the queued tools refuse a module without that stamp
+  or older than its sources (round 40, `triforce.build`): rebuild with `triforce job build`. A stale `trivideo` is
+  said on stderr when it is imported and as the note `video-stale` at job starts.
 - Tests: `triforce job test SUITE... --agent A --task T [--build] [--timeout 60m]`, the suites `python`
   (`pytest -q -n 8 --dist worksteal tests`: eight processes, pytest-xdist; about a minute on a quiet machine, 7
   minutes in one process: `-- -n 0`), `asm` (`pytest -q zelda-asm/tests`), `check` (`asm.py check`), `rust`

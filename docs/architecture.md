@@ -2303,7 +2303,12 @@ every step, so following an enemy that moves away pays again, and knockback rese
     `triforce/_native.build.json` with the fingerprint of the sources it built (the index entries, working-tree
     changes and untracked files of `crates/`, `Cargo.toml`, `Cargo.lock`, `pyproject.toml`) and the module's
     SHA-1; `jobs.announce` refuses a queued tool when the module has no stamp or the sources changed since (a
-    module rebuilt from the same sources, `uv run` after a landing, is fine). About 25 ms a start.
+    module rebuilt from the same sources, `uv run` after a landing, is fine). About 25 ms a start. The same verbs
+    then build the video's module `trivideo._video` in `video/py` (`build.VIDEO`: zelda-map's room pictures and
+    `video/`'s tools; Dec 4, main's venv never had it and the map drew no rooms) and stamp it
+    (`video/py/trivideo/_video.build.json`, its sources `crates/`, `video/crates/`, `Cargo.toml`, `Cargo.lock`,
+    `video/py/pyproject.toml`); no play or training loads it, so a stale one is said, not refused: on stderr when
+    `trivideo` is imported and as the note `video-stale` at every job start.
   - The test suites play the store's current team, never a checkout's `models/` (`job.test_steps` names it in
     `$TRIFORCE_TEAM`, `tests/conftest.py` gives the tests a read-only view of it; a worktree's partial `models/` gave
     the tests a partial team, and until round 40's reconciliation the suites read the main checkout's folder).
@@ -2344,7 +2349,8 @@ every step, so following an enemy that moves away pays again, and knockback rese
   card, its detail pane and the web view. Every job start adds its checkout's (`job.checkout_flags`): the main
   checkout's tracked files differing from HEAD beyond `uv.lock` (red `main-edited`, the files named), and for a
   checkout running this code a worktree behind main (note `behind-main`), a legacy worktree's missing data link (red
-  `data-missing`), a module that is not the build of its sources (red `module-stale`; not for builds and suites).
+  `data-missing`), a module that is not the build of its sources (red `module-stale`, note `video-stale` for the
+  video's module; not for builds and suites).
   `triforce job doctor [PATH]` prints the same checks for any checkout (exit 1 on a red flag).
 - `train --stop-success R [--stop-patience 5]` (`EarlyStop`) proposes a stop once the start-state-balanced
   success rate (`balanced_success_rate`: the mean over the seed start states of each state's exact success over

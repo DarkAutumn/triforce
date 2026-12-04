@@ -602,6 +602,31 @@ def test_a_module_not_built_from_the_sources_is_refused(tmp_path):
     assert 'changed since' in build.problem(root)
 
 
+def test_the_video_module_is_built_after_the_native_one_and_stamped_apart(tmp_path):
+    """Dec 4: main's venv never had trivideo and zelda-map drew no rooms; a build makes and stamps both."""
+    root = tmp_path / 'checkout'
+    (root / 'video' / 'crates' / 'r' / 'src').mkdir(parents=True)
+    (root / 'video' / 'py' / 'trivideo').mkdir(parents=True)
+    (root / 'triforce').mkdir()
+    (root / 'video' / 'crates' / 'r' / 'src' / 'lib.rs').write_text('fn r() {}\n')
+    (root / 'video' / 'py' / 'pyproject.toml').write_text('[project]\n')
+    _git(root, 'init', '-q')
+    _git(root, 'add', '.')
+    _git(root, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'one')
+    steps = job.build_steps(root, ['--profile', 'dev'])
+    assert [step.name for step in steps] == ['build', 'stamp', 'build video', 'stamp video']
+    assert steps[0].command[-2:] == ['--profile', 'dev'] and steps[2].command[-1] == '--release'
+    assert steps[2].cwd == root / 'video' / 'py'
+    assert [step.name for step in job.build_steps(root, [], video=False)] == ['build', 'stamp']    # an older tree
+    assert 'no built module' in build.problem(root, build.VIDEO)
+    (root / 'video' / 'py' / 'trivideo' / '_video.abi3.so').write_bytes(b'one')
+    assert 'was not built by `triforce job build`' in build.problem(root, build.VIDEO)
+    assert steps[3].command() == 0 and build.problem(root, build.VIDEO) is None
+    assert 'no built module' in build.problem(root)                                   # the native one is its own
+    (root / 'video' / 'crates' / 'r' / 'src' / 'lib.rs').write_text('fn r() { 1; }\n')
+    assert 'changed since the module was built' in build.problem(root, build.VIDEO)
+
+
 def test_a_stale_module_stops_a_tool_before_it_waits():
     result = subprocess.run([sys.executable, '-c', 'from triforce import jobs, build; '
                              'build.problem = lambda: "the crates changed"; jobs.announce("train")'],

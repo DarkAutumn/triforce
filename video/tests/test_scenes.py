@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "py"))
 
-from trivideo import scenes  # noqa: E402
+from trivideo import runs, scenes  # noqa: E402
 
 SCENES = Path(__file__).resolve().parents[1] / "scenes"
 
@@ -52,8 +52,8 @@ REPLAY = "replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay"
 def test_a_replay_item_says_how_it_is_drawn():
     text = f"canvases: {{a: [{{replay: {REPLAY}}}]}}\n" + BASE
     item = scenes.parse(text, "t").canvases["a"][0]
-    assert (item.canvas, item.mode, item.menus, item.scrolls, item.start) == (None, "overlay", True, True,
-                                                                            "first-drawn")
+    assert (item.canvas, item.mode, item.menus, item.scrolls, item.start, item.hold_rooms) == (
+        None, "follow-room", True, True, "first-drawn", False)
     text = f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, start: 17000, x: 100}}]}}\n" + BASE
     item = scenes.parse(text, "t").canvases["a"][0]
     assert (item.mode, item.start, item.x) == ("as-played", 17000, 100)
@@ -67,57 +67,130 @@ def test_a_replay_item_says_how_it_is_drawn():
     text = f"canvases: {{a: [{{replay: {REPLAY}, skip-title-screen: true, start: 5}}]}}\n" + BASE
     with pytest.raises(scenes.SceneError, match="not both"):
         scenes.parse(text, "t")
+    # In the world, the camera on the room or on Link, each room it leaves held or not; `overlay` is no mode now.
+    assert (replay_item("mode: follow-link, hold-rooms: true").mode, replay_item("hold-rooms: true").hold_rooms) == (
+        "follow-link", True)
+    with pytest.raises(scenes.SceneError, match="only a replay in the world .* holds rooms"):
+        replay_item("mode: as-played, hold-rooms: true")
+    with pytest.raises(scenes.SceneError, match="'overlay' is not one of follow-room, follow-link, as-played"):
+        replay_item("mode: overlay")
 
 
-def test_an_as_played_replay_may_show_its_controller():
-    text = (f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, controller: {{x: 280, y: a.top + 176}}}}]}}\n"
-            + BASE)
-    pad = scenes.parse(text, "t").canvases["a"][0].controller
-    assert (pad.x, pad.y, pad.width, pad.detail) == (280, ("a.top", "+", "176"), 96, 6)
-    with pytest.raises(scenes.SceneError, match="y is required"):
-        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, controller: {{x: 1}}}}]}}\n" + BASE, "t")
-    with pytest.raises(scenes.SceneError, match="only a replay drawn as-played"):
-        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, controller: {{x: 1, y: 2}}}}]}}\n" + BASE, "t")
-    # They follow the frames the replay shows: menuing and scrolls may be left out with them.
-    item = scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, menus: false, scrolls: false, "
-                        f"room-names: true}}]}}\n" + BASE, "t").canvases["a"][0]
-    assert (item.menus, item.scrolls, item.room_names is not None) == (False, False, True)
-    # A canvas's own top is 0: no size is needed; its own width is a cycle; an unknown canvas is named.
-    assert scenes.resolve(pad.y, {}) == 176
-    with pytest.raises(scenes.SceneError, match="measures itself"):
-        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, splits: {{x: a.width, y: 0, width: 9, "
-                     f"height: 9, splits: [{{name: L, level: 1, wr: 5}}]}}}}]}}\n" + BASE, "t")
-    with pytest.raises(scenes.SceneError, match="room-names.x: no canvas 'b'"):
-        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, room-names: {{x: b.width}}}}]}}\n"
-                     + BASE, "t")
+def replay_item(extra: str) -> scenes.Item:
+    return scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, {extra}}}]}}\n" + BASE, "t").canvases["a"][0]
 
 
-def test_an_as_played_replay_may_carry_splits_against_a_record():
-    """Times read as written, quoted or not (YAML reads an unquoted 4:57.9 as base-60)."""
-    splits = ("[{name: Level 3, level: 3, wr: '2:04.9', boss: manhandla},"
-              " {name: Level 4, level: 4, wr: 4:57.9},"
-              " {name: Ganon, level: zelda, wr: '27:40.84', boss: ganon}]")
-    item = f"{{replay: {REPLAY}, mode: as-played, splits: {{x: 264, y: 8, width: 156, height: 160, splits: {splits}}}}}"
-    panel = scenes.parse(f"canvases: {{a: [{item}]}}\n" + BASE, "t").canvases["a"][0].splits
-    assert (panel.x, panel.width, panel.font, panel.detail) == (264, 156, "game", 6)
-    assert [(s.name, s.level, s.boss) for s in panel.splits] == [
-        ("Level 3", 3, "manhandla"), ("Level 4", 4, None), ("Ganon", None, "ganon")]
-    assert [round(s.wr, 2) for s in panel.splits] == [124.9, 297.9, 1660.84]
-    for bad, message in (("{name: L, level: 10, wr: 5}", "not a level 1-9 or zelda"),
-                         ("{name: L, level: 3, wr: soon}", "is not a time"),
-                         ("{name: L, level: 3, wr: 5, boss: tingle}", "is not one of"),
-                         ("{name: L, level: 3, wr: 5}, {name: M, level: 4, wr: 4}", "not after the split before it"),
-                         ("{name: L, level: 3, wr: 5, vs-gold: 1}", "vs-gold")):
-        text = (f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, splits: {{x: 0, y: 0, width: 9, height: 9, "
-                f"splits: [{bad}]}}}}]}}\n" + BASE)
+def test_a_replay_item_may_start_and_stop_at_places_and_play_stretches_faster():
+    item = replay_item("name: boss, start: 3x4d-10, until: 4x31#2, play: [{from: 3x3d, to: 4x71, speed: 3, "
+                       "sound: {effects: false}}], sound: {music: false, low-health-beep: false}")
+    assert (item.name, item.start, item.until) == ("boss", scenes.runs.Position(3, 0x4D, 1, -10),
+                                                   scenes.runs.Position(4, 0x31, 2, 0))
+    (stretch,) = item.play
+    assert (stretch.start, stretch.end, stretch.speed) == (scenes.runs.Position(3, 0x3D), scenes.runs.Position(4, 0x71),
+                                                           3)
+    # The stretch's sound: the replay's own parts, those it names changed (here nothing heard).
+    assert stretch.mix(item.sound) == 0 and item.sound.mix == scenes.runs.EFFECTS
+    assert replay_item("start: 17000").start == 17000
+    assert replay_item("play: [{from: 3x3d, to: 4x71, speed: 2}]").play[0].mix(None) is None
+    assert replay_item("play: [{from: 3x3d, to: 4x71, speed: 0.5}]").play[0].speed == 0.5
+    for bad, message in (("name: 'a b'", "letters, digits"), ("until: soon", "is not a place in a run"),
+                         ("play: [{from: 3x3d, to: 4x71, speed: 0.01}]", "slower than a game frame a second"),
+                         ("play: [{from: 3x3d, to: 4x71}]", "its speed, its sound or both"),
+                         ("play: [{from: 3x3d, to: 4x71, sound: {volume: 1}}]", "unknown key 'volume'"),
+                         ("mode: explode, until: 3x3d", "an exploded replay .* takes no until")):
         with pytest.raises(scenes.SceneError, match=message):
-            scenes.parse(text, "t")
-    with pytest.raises(scenes.SceneError, match="only a replay drawn as-played"):
-        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, room-names: true}}]}}\n" + BASE, "t")
+            replay_item(bad)
+
+
+PANELS = """
+canvases: {world: [{canvas: overworld}, {replay: %s, name: run, x: 0, y: 0}]}
+cameras: {cam: {canvas: world, size: [1152, 1080], follow: run}}
+panels:
+  %s
+shots: {s: {show: cam, until: cam.done}}
+""" % (REPLAY, "%s")
+
+
+def test_panels_show_the_run_a_camera_follows_or_a_replays():
+    """Times read as written, quoted or not (YAML reads an unquoted 4:57.9 as base-60)."""
+    splits = ("[{name: Level 3, level: 3, wr: '2:04.9', boss: manhandla}, {name: Level 4, level: 4, wr: 4:57.9},"
+              " {name: Ganon, level: zelda, wr: '27:40.84', boss: ganon}]")
+    text = PANELS % (f"times: {{content: splits, follow: cam, x: 1188, y: 36, width: 156, height: 160, scale: 4.5, "
+                     f"detail: 6, title: Zelda, splits: {splits}, from: 90s, until: 3x3d}}\n"
+                     f"  pad: {{content: controller, follow: run, x: 1260, y: 792, width: 120}}")
+    times, pad = scenes.parse(text, "t").panels
+    assert (times.name, times.content, times.follow, times.x, times.width, times.scale, times.detail, times.title) == (
+        "times", "splits", "cam", 1188, 156, 4.5, 6, "Zelda")
+    assert (times.start, times.end) == (5400, scenes.runs.Position(3, 0x3D))
+    assert [(s.name, s.level, s.boss) for s in times.splits] == [
+        ("Level 3", 3, "manhandla"), ("Level 4", 4, None), ("Ganon", None, "ganon")]
+    assert [round(s.wr, 2) for s in times.splits] == [124.9, 297.9, 1660.84]
+    assert (pad.content, pad.follow, pad.height, pad.scale, pad.detail) == ("controller", "run", None, 1, 1)
+    one = "p: {content: splits, follow: cam, x: 0, y: 0, width: 9, height: 9, splits: [%s]}"
+    for bad, message in (
+            ("p: {content: controller, follow: nobody, x: 0, y: 0, width: 9}", "neither a camera following a run"),
+            ("p: {content: controller, follow: cam, x: 0, y: 0, width: 9, height: 4}", "as tall as its width"),
+            ("p: {content: room-names, follow: cam, x: 0, y: 0, width: 9}", "needs its height"),
+            ("p: {content: room-names, follow: cam, x: 0, y: 0, width: 9, height: 2, title: T}", "only a splits"),
+            ("p: {content: splits, follow: cam, x: 0, y: 0, width: 9, height: 9}", "needs its splits"),
+            ("p: {content: minimap, follow: cam, x: 0, y: 0, width: 9}", "is not one of splits"),
+            ("p: {content: controller, follow: cam, x: 0, y: 0, width: 9, until: later}", "nor a place in the run"),
+            (one % "{name: L, level: 10, wr: 5}", "not a level 1-9 or zelda"),
+            (one % "{name: L, level: 3, wr: soon}", "is not a time"),
+            (one % "{name: L, level: 3, wr: 5, boss: tingle}", "is not one of"),
+            (one % "{name: L, level: 3, wr: 5}, {name: M, level: 4, wr: 4}", "not after the split before it")):
+        with pytest.raises(scenes.SceneError, match=message):
+            scenes.parse(PANELS % bad, "t")
     if shutil.which("fc-match"):
         with pytest.raises(scenes.SceneError, match="no such font"):
-            scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, room-names: {{font: Nofont Zz}}}}]}}\n"
-                         + BASE, "t")
+            scenes.parse(PANELS % "p: {content: room-names, follow: cam, x: 0, y: 0, width: 9, height: 2, "
+                         "font: Nofont Zz}", "t")
+
+
+FOLLOWING = """
+canvases:
+  world:
+    - {replay: %s, name: a}
+    - {replay: %s, name: b, start: 3x4d-10}
+  other: [{replay: %s, name: c}]
+cameras:
+  cam: {canvas: world, size: [1152, 1080], %s}
+shots: {s: {show: cam, until: cam.done}}
+"""
+
+
+def test_a_camera_follows_a_run_and_jumps_between_runs():
+    def camera(keys: str) -> scenes.CameraSpec:
+        return scenes.parse(FOLLOWING % (REPLAY, REPLAY, REPLAY, keys), "t").cameras["cam"]
+
+    cam = camera("follow: a, jumps: [{at: 3x5c, to: b, over: 2s, zoom-out: 0.4}]")
+    assert (cam.follow, cam.zoom, cam.size) == ("a", 1, (1152, 1080))
+    assert cam.jumps == (scenes.runs.Jump(scenes.runs.Position(3, 0x5C), "b", 120, 0.4),)
+    assert camera("follow: a, zoom: 1.5").zoom == 1.5
+    for bad, message in (("follow: nobody", "no replay named 'nobody'"),
+                         ("follow: c", "c is on other, not on the camera's canvas world"),
+                         ("follow: a, fit: height", "unknown key 'fit'"),
+                         ("follow: a, jumps: [{at: 3x5c, to: a}]", "has followed a already"),
+                         ("follow: a, jumps: [{at: 3x5c, to: b, zoom-out: 2}]", "zooms in"),
+                         ("follow: a, jumps: [{at: 3x5c, to: b, over: 1f}]", "2 frames or more"),
+                         ("follow: a, jumps: [{at: never, to: b}]", "is not a place in a run")):
+        with pytest.raises(scenes.SceneError, match=message):
+            camera(bad)
+    text = (f"canvases: {{world: [{{replay: {REPLAY}, name: a, mode: as-played}}]}}\n"
+            "cameras: {cam: {canvas: world, follow: a}}\nshots: {s: {show: cam, until: cam.done}}")
+    with pytest.raises(scenes.SceneError, match="a is as-played; a camera follows a replay in the world"):
+        scenes.parse(text, "t")
+
+
+def test_a_following_cameras_place_is_the_scenes_frame_not_the_shots():
+    text = (f"canvases: {{world: [{{replay: {REPLAY}, name: a}}]}}\n"
+            "cameras: {cam: {canvas: world, size: [1152, 1080], follow: a}}\n"
+            "shots: {one: {show: cam, for: 3f}, two: {show: cam, until: cam.done}}")
+    spec = scenes.parse(text, "t")
+    path = [(float(f), 0.0, 4.5) for f in range(10)]
+    one, two = scenes.timeline(spec, {}, {"cam": path})
+    assert [p[0].x for p in one] == [0, 1, 2]
+    assert [p[0].x for p in two] == [3, 4, 5, 6, 7, 8, 9], "the second shot goes on from frame 3, to the path's end"
 
 
 def test_room_names_are_the_canonical_ones():
@@ -127,20 +200,16 @@ def test_room_names_are_the_canonical_ones():
     assert all(not n.endswith("*") and n == n.strip() for n in names.values())
 
 
-def test_an_as_played_replay_may_light_what_it_was_after():
-    def item(extra: str):
-        text = f"canvases: {{a: [{{replay: {REPLAY}, mode: as-played, {extra}}}]}}\n" + BASE
-        return scenes.parse(text, "t").canvases["a"][0]
-
-    assert item("highlights: true").highlights == 6
-    assert item("highlights: {detail: 4}").highlights == 4
-    assert item("highlights: false").highlights is None
-    with pytest.raises(scenes.SceneError, match="only a replay drawn as-played"):
-        scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, highlights: true}}]}}\n" + BASE, "t")
+def test_any_played_replay_may_light_what_it_was_after():
+    assert replay_item("mode: as-played, highlights: true").highlights == 6
+    assert replay_item("highlights: {detail: 4}").highlights == 4
+    assert replay_item("highlights: false").highlights is None
+    with pytest.raises(scenes.SceneError, match="an exploded replay .* takes no highlights"):
+        replay_item("mode: explode, highlights: true")
     with pytest.raises(scenes.SceneError, match="unknown key"):
-        item("highlights: {colour: gold}")
+        replay_item("highlights: {colour: gold}")
     with pytest.raises(scenes.SceneError, match="finer than 12"):
-        item("highlights: {detail: 40}")
+        replay_item("highlights: {detail: 40}")
 
 
 def test_a_monster_is_an_item_by_name():
@@ -151,6 +220,29 @@ def test_a_monster_is_an_item_by_name():
                          ("{monster: zol, replay: x}", "an item is")):
         with pytest.raises(scenes.SceneError, match=message):
             scenes.parse(f"canvases: {{a: [{bad}]}}\n" + BASE, "t")
+
+
+def test_the_network_shows_its_attention_its_weights_its_danger_and_itself():
+    item = replay_item("attention: [{show: entities, from: ox77, until: 3x7b}, {show: map, from: 3x7b}]")
+    assert [(a.show, a.start, a.end) for a in item.attention] == [
+        ("entities", scenes.runs.Position(0, 0x77), scenes.runs.Position(3, 0x7B)),
+        ("map", scenes.runs.Position(3, 0x7B), None)]
+    flight = scenes.parse(f"canvases: {{a: [{{weights: {REPLAY}, x: 8, size: [960, 540], from: 2s, over: 30s}}]}}\n"
+                          + BASE, "t").canvases["a"][0]
+    assert (flight.weights, flight.replay, flight.x, flight.flight) == (REPLAY, None, 8, (960, 540, 120, 1800))
+    pad, chart = scenes.parse(PANELS % ("pad: {content: controller, follow: cam, x: 0, y: 0, width: 9, danger: true}"
+                                        "\n  chart: {content: network, follow: cam, x: 0, y: 0, width: 1920, "
+                                        "height: 1080, from: 3x4a, until: 3x59}"), "t").panels
+    assert (pad.danger, chart.content, chart.danger) == (True, "network", False)
+    for bad, message in (("attention: [{show: thoughts, from: ox77}]", "is not one of entities, map"),
+                         ("attention: [{show: map}]", r"attention\[0\]: from is required"),
+                         ("mode: as-played, attention: [{show: map, from: ox77}]", "only a replay in the world")):
+        with pytest.raises(scenes.SceneError, match=message):
+            replay_item(bad)
+    with pytest.raises(scenes.SceneError, match="only a controller shows the danger"):
+        scenes.parse(PANELS % "p: {content: hud, follow: cam, x: 0, y: 0, width: 9, height: 9, danger: true}", "t")
+    with pytest.raises(scenes.SceneError, match="weights: no replay"):
+        scenes.parse("canvases: {a: [{weights: replays/nope.tfreplay}]}\n" + BASE, "t")
 
 
 def test_an_exploded_replay_never_menus_and_may_leave_things_out():
@@ -168,7 +260,7 @@ def test_an_exploded_replay_never_menus_and_may_leave_things_out():
     for key, value in (("caves", "false"), ("curtains", "false"), ("blank-screens", "true"), ("map", "overworld"),
                        ("hold-short-rooms", "{under: 1s, to: 1s}")):
         with pytest.raises(scenes.SceneError, match=f"only an exploded replay .* takes {key}"):
-            scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: overlay, {key}: {value}}}]}}\n" + BASE, "t")
+            scenes.parse(f"canvases: {{a: [{{replay: {REPLAY}, mode: follow-room, {key}: {value}}}]}}\n" + BASE, "t")
     for bad, message in (("map: moon", "is not one of world, overworld, dungeons"),
                          ("hold-short-rooms: {under: 1s}", "to is required")):
         with pytest.raises(scenes.SceneError, match=message):
@@ -194,6 +286,28 @@ def test_a_cue_names_its_recording_in_brackets():
     assert spec.cues[0].file == "audio/intro0.wav" and spec.cues[0].text == "Hello."
     with pytest.raises(scenes.SceneError, match="is not a cue line"):
         scenes.parse(with_definition(base, "@0:00 audio/intro0.wav\nHello."), "t")
+
+
+def test_a_moment_is_a_time_a_scene_frame_or_a_place_in_the_run():
+    assert scenes.moment("1:30.5", "w") == 90.5
+    assert scenes.moment("5400f", "w") == 90.0, "a scene frame, 60 a second"
+    assert scenes.moment("1.5s", "w") == scenes.moment(1.5, "w") == 1.5
+    assert scenes.moment("ox77#2+100", "w") == runs.Position(0, 0x77, 2, 100)
+    assert scenes.moment("ox77", "w") == runs.Position(0, 0x77)
+    with pytest.raises(scenes.SceneError, match="ox for the overworld"):
+        scenes.moment("0x77", "w")
+    assert scenes.moment("3x5b#2-0.5s", "w") == runs.Position(3, 0x5B, 2, -30)
+    for bad in ("3x5b#0", "ax77", "1:75", "2.5f", -1):
+        with pytest.raises(scenes.SceneError):
+            scenes.moment(bad, "w")
+
+
+def test_a_cue_starts_at_a_time_a_scene_frame_or_a_place_in_the_run():
+    script = "@0:01.5\nOne.\n@120f [audio/two.wav]\nTwo.\n@3x5b#2+100\nThree."
+    one, two, three = scenes.parse(with_definition(BASE, script), "t").cues
+    assert (one.seconds, two.seconds, two.file) == (1.5, 2.0, "audio/two.wav")
+    assert (three.seconds, three.place) == (None, runs.Position(3, 0x5B, 2, 100)), "a place waits for timed_cues"
+    assert three.stamp == "@3x5b#2+100"
 
 
 def test_a_pan_ends_exactly_on_the_edge():
@@ -282,7 +396,7 @@ BASE = "cameras: {c: {canvas: overworld, fit: height}}\nshots: {s: {show: c, for
     ("cameras: {c: {canvas: overworld, fit: height, start: {left: 0, right: 5}}}\n" + BASE.split("\n")[1], "",
      "one of left and right"),
     ("canvases: {a: [{canvas: overworld-enemies, animation-speed: 0}]}\n" + BASE, "", "is not above 0"),
-    ("canvases: {a: [{replay: " + REPLAY + ", mode: boxed}]}\n" + BASE, "", "is not one of overlay, as-played"),
+    ("canvases: {a: [{replay: " + REPLAY + ", mode: boxed}]}\n" + BASE, "", "is not one of follow-room, follow-link"),
     ("canvases: {a: [{replay: replays/nope.tfreplay}]}\n" + BASE, "", "no replay replays/nope.tfreplay"),
     ("canvases: {a: [{replay: " + REPLAY + ", animation-speed: 0.5}]}\n" + BASE, "",
      "unknown key 'animation-speed'"),

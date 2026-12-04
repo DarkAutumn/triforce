@@ -2,5 +2,6 @@
 /audio/
 /assets/
 /movies/
-# Built by maturin develop
+# Built by maturin develop (triforce job build), and its build stamp (triforce/build.py)
 /py/trivideo/*.so
+/py/trivideo/_video.build.json

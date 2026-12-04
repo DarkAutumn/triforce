@@ -13,9 +13,9 @@ draws it (doors closed, no secret opened, dark rooms lit) with its monsters stan
 Link walking in going up (``PICTURE_ARRIVAL``), so the overworld is the full 16x8 grid and a dungeon every room of
 its map.  The view is a shot of the video's camera (each screen pixel the area-weighted average of the NES pixels it
 covers, in linear light): the pixels stay sharp at every zoom in, and nothing shimmers zoomed out.  The pictures need
-the video's module built once in the checkout (``cd video/py && maturin develop --release``); without it, or without
-the ROM, the map is drawn with dark tiles and says why on stderr.  A dungeon is the bounding box of its known rooms
-(``game.yaml``, savestates, eval data).
+the video's module, ``trivideo``, which ``triforce job build`` builds and stamps (a stale one is said on stderr);
+without it, or without the ROM, the map is drawn with dark tiles and says why on stderr.  A dungeon is the bounding
+box of its known rooms (``game.yaml``, savestates, eval data).
 
 Mouse wheel zooms around the cursor, dragging (or the arrow keys) pans, Home fits the map again, a click selects a
 room (the sidebar shows what is known about it).  The overlay buttons draw a value on every room with data in the
@@ -120,7 +120,7 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QImage, 
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QMainWindow, QPushButton,
                                QRadioButton, QScrollArea, QTabBar, QVBoxLayout, QWidget)
 
-from triforce import draft_routes, registry
+from triforce import draft_routes, paths, registry
 from triforce._native import CHEAT_ITEMS, game_rooms, routes, specialist_for
 from triforce._native import route_steps as native_route_steps
 from triforce.paths import STATES_DIR
@@ -379,7 +379,7 @@ def room_pictures(levels=LEVELS) -> dict[int, LevelPicture]:
     try:
         import trivideo     # pylint: disable=import-outside-toplevel  # the video's library, only for the pictures
     except ImportError as error:
-        raise ImportError(f"the video's module isn't built ({error}): cd video/py && maturin develop --release") \
+        raise ImportError(f"the video's module isn't built ({error}): triforce job build --agent A --task T") \
             from error
     finally:
         sys.path.remove(str(VIDEO_PY))
@@ -412,13 +412,24 @@ def eval_status(sources: list[dict]) -> str:
     return text + (f" · {missing} without detailed evals" if missing else '')
 
 
-def stats_status(data: Optional[dict], path: Optional[Path], problem: Optional[str] = None) -> str:
-    """'Room stats r70-1k (r70-1k-room-stats.json, 2026-11-13T10:00:00)', or why there are none."""
+def stats_status(data: Optional[dict], path: Optional[Path], problem: Optional[str] = None,
+                 team: Optional[str] = None) -> str:
+    """'Room stats r70-1k (r70-1k-room-stats.json, 2026-11-13T10:00:00, code 2.0.0.7)', or why there are none;
+    ``team`` (the store's current team) is named when the file was measured by another version's code (Dec 4: the
+    newest file was round 38's, 2.0.0.7, under the 2.0.2.0 team)."""
     if data is None:
         return (f"No room-stats file ({problem or 'triforce room-stats TAG writes one'}): room only, from the "
                 "promoted models' evaluations")
     tags = ' + '.join(data.get('tags') or [data['tag']])
-    return f"Room stats {tags} ({path.name}, {data.get('created', '?')})"
+    version = data.get('version')
+    other = f"; the current team is {team}" if version and team and version != team else ''
+    built = f", code {version}" if version else ''
+    return f"Room stats {tags} ({path.name}, {data.get('created', '?')}{built}{other})"
+
+
+def current_team() -> Optional[str]:
+    """The store's current team (``paths.current_team``), None without a store."""
+    return paths.current_team() if paths.store_exists() else None
 
 
 def scope_kind(scope: str) -> str:
@@ -1905,7 +1916,7 @@ class MapWindow(QMainWindow):
         # route's ways.
         self.data_switches = {BOTH} | {switch for rooms in self.scopes.values() for entry in rooms.values()
                                        for switch in entry.get('by_clips') or ('on',)}
-        self.data_status = (f'{stats_status(self.stats_data, self.stats_file, problem)} · '
+        self.data_status = (f'{stats_status(self.stats_data, self.stats_file, problem, current_team())} · '
                             f'{eval_status(self.sources)}')
         self.show_status()
         self.status.setToolTip('\n'.join(

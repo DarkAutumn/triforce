@@ -8,6 +8,7 @@
     cd video && uv run render.py                          # every scene, into video/movies/
     uv run render.py full-run                             # video/movies/full-run.mp4
     uv run render.py full-run --start 36000 --max-frames 7200       # a part: full-run.36000-43200.mp4
+    uv run render.py full-run --range ox77 3x5b#2         # from the start room to D3's 0x5b, entered a second time
     uv run render.py introduction --scale 0.5 --no-voice --encoder x264 --out /tmp/movies
 
 (`uv run` gives it an environment of its own; the checkout's `.venv/bin/python video/render.py ...` works too.)
@@ -79,6 +80,7 @@ def render_one(name: str, path: Path, args) -> movie.Movie:
     shown = Progress(name)
     try:
         made = movie.render(path, args.out, scale=args.scale, start=args.start, max_frames=args.max_frames,
+                            span=args.range,
                             with_voice=not args.no_voice, with_song=not args.no_background_song,
                             with_game=not args.no_game_sound, encoder=args.encoder, quality=args.quality,
                             jobs=args.jobs, memory_gb=args.memory_gb, note=note, progress=shown)
@@ -106,6 +108,9 @@ def main() -> int:
     parser.add_argument('--scale', type=float, default=1.0, help='the frames at this share of 1920 x 1080 (0-1]')
     parser.add_argument('--start', type=int, default=0, metavar='N', help='from scene frame N (60 a second)')
     parser.add_argument('--max-frames', type=int, metavar='M', help='M frames from --start (frames N to N + M - 1)')
+    parser.add_argument('--range', nargs=2, metavar=('FROM', 'TO'),
+                        help='from moment FROM up to TO (not included): rooms of the run the scene follows '
+                             '(ox77 3x5b#2, ox77#2+100), scene frames (5400f), times (1:30.5)')
     parser.add_argument('--no-voice', action='store_true', help='no narration (nothing spoken, nothing deleted)')
     parser.add_argument('--no-background-song', action='store_true',
                         help="no background song (the scene's background-song: line left out)")
@@ -133,8 +138,10 @@ def main() -> int:
     if not args.memory_gb > 0:
         parser.error('--memory-gb is above 0')
     names = args.scenes or sorted(p.stem for p in scenes.SCENES_DIR.glob('*.scene'))
-    if len(names) > 1 and (args.start or args.max_frames is not None):
-        parser.error('--start and --max-frames take one scene')
+    if len(names) > 1 and (args.start or args.max_frames is not None or args.range):
+        parser.error('--start, --max-frames and --range take one scene')
+    if args.range and (args.start or args.max_frames is not None):
+        parser.error('--range takes the place of --start and --max-frames')
     failed = 0
     try:
         for name in names:
