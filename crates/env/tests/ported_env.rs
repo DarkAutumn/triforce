@@ -91,7 +91,7 @@ fn close_keeps_borrowed_session() {
     let mut env = make_env(nes, "stalfos-keese-gel", "1_73s_0", |_| {});
     env.reset(Some(0), None).unwrap();
     let mut session = env.into_parts().0;
-    let machine = TfzStore::new().load("1_73s_0").unwrap();
+    let machine = TfzStore::new().load("1_73s_0").unwrap().machine;
     session
         .load(
             &machine,

@@ -21,7 +21,9 @@ watched), and the observation reads it with the RAM (`GameView::watched`, `GameV
 a savestate loaded or the console reset under a live game) forgets it; an in-memory snapshot carries it
 (`Session::snapshot`/`restore`, `checkpoint`/`resume`: search trials, `SpecialistEnv::save`/`load`, the explorer's
 cells); a state decoded from bytes (`TFZSTATE` files, replay keyframes, a chain's checkpoint) has none, the format holds
-the machine only (§6).
+the machine only (§6). **Since 2.0.3.0's code (the owner, Dec 3) the state files carry it too**: `TFZSTATE` version 7
+saves the watch beside the machine, a load keeps it for a state inside a room and a savestate loaded under a live
+game brings its own (docs/architecture.md "State files"); 2.0.2.0's states are version 6 and start as described here.
 
 ## 1. Rupees read the purse (`link` `rupees`, `rupees_spare`, `rupees_few`)
 
@@ -302,7 +304,11 @@ but for the register (one with the Goriya's byte at `$23`, a throw, on every fra
   replay keyframe), a `SpecialistEnv::restore` of a decoded state. An in-memory snapshot carries the watch
   (`SessionSnapshot::watch`: `Session::snapshot`/`restore`, the pre-entry captures, the pool's snapshots); bytes do
   not: `TFZSTATE` holds the machine only (adding the watch is a format version, which stales every state), so those
-  starts begin unwatched.
+  starts begin unwatched. (The format version came with 2.0.3.0's code, the owner, Dec 3: "The observation's per-frame
+  memory is saved in state files (a format bump; every state is re-walked for the new route anyway)". `TFZSTATE` 7
+  holds the watch beside the machine and still reads version 6, so no state went stale: these three starts keep
+  their watch once their states are saved by that code, and a door state starts unwatched as before;
+  docs/architecture.md "State files".)
 - **The decisions read.** A slot starts afresh on a new object type and on a spawn cloud beginning (metastate 1 from
   0: asm:Obj_SetTypeAndClear; the same type in the next room's slot, which the room's entry cleared, read as a
   spawn). A monster's own update, and so its decision, runs only from the frame after its cloud ends

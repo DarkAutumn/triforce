@@ -71,7 +71,9 @@ pub fn mask_array<'py>(py: Python<'py>, mask: &ActionMask) -> Bound<'py, PyArray
     PyArray::from_slice(py, &mask.to_flat())
 }
 
-/// A session snapshot (machine state, executor flags, total frames, steps). Picklable.
+/// A session snapshot (machine state, executor flags, total frames, steps, and the watch: what a player watching the
+/// frames so far remembers, `zelda::watch`). Picklable; its bytes and its state file carry the watch
+/// (`zelda::state_file`).
 #[pyclass(module = "triforce._native", name = "Snapshot", frozen)]
 pub struct PySnapshot {
     pub snap: SessionSnapshot<MachineState>,
@@ -88,24 +90,15 @@ impl PySnapshot {
         let mut out = Vec::new();
         out.extend_from_slice(&self.snap.total_frames.to_le_bytes());
         out.extend_from_slice(&self.snap.steps.to_le_bytes());
-        out.extend(state_file::encode(
-            &rom,
-            &self.snap.machine,
-            context::flags(&self.snap),
-        ));
+        out.extend(zelda::state_file::encode(&rom, &self.snap));
         Ok(out)
     }
 }
 
-pub fn snapshot_from_file(file: state_file::StateFile) -> SessionSnapshot<MachineState> {
-    SessionSnapshot {
-        machine: file.machine,
-        was_in_cave: file.flags & 1 != 0,
-        just_exited_cave: file.flags & 2 != 0,
-        total_frames: 0,
-        steps: 0,
-        watch: Default::default(),
-    }
+/// `TFZSTATE` bytes as a snapshot (`zelda::state_file::decode`: the file's watch with the machine).
+fn decode_state(py: Python<'_>, data: &[u8]) -> PyResult<SessionSnapshot<MachineState>> {
+    let rom = context::rom(py)?;
+    zelda::state_file::decode(&rom, data).map_err(|e| StateFormatError::new_err(e.0))
 }
 
 #[pymethods]
@@ -115,37 +108,35 @@ impl PySnapshot {
         if data.len() < 16 {
             return Err(StateFormatError::new_err("snapshot bytes are truncated"));
         }
-        let rom = context::rom(py)?;
-        let file =
-            state_file::decode(&rom, &data[16..]).map_err(|e| StateFormatError::new_err(e.0))?;
-        let mut snap = snapshot_from_file(file);
+        let mut snap = decode_state(py, &data[16..])?;
         snap.total_frames = u64::from_le_bytes(data[0..8].try_into().unwrap());
         snap.steps = u64::from_le_bytes(data[8..16].try_into().unwrap());
         Ok(PySnapshot { snap })
     }
 
     /// A snapshot of a `TFZSTATE` file as it is on disk (no frames or steps counted): `Game.restore` of it is the
-    /// raw machine state, without the load-time randomization or control gain of `Game.load`.
+    /// raw machine state with the watch the file carries (none for a version 6 file, or one the emulator alone
+    /// wrote), without the load-time randomization or control gain of `Game.load`.
     #[staticmethod]
     fn from_state_file(py: Python<'_>, data: &[u8]) -> PyResult<PySnapshot> {
-        let rom = context::rom(py)?;
-        let file = state_file::decode(&rom, data).map_err(|e| StateFormatError::new_err(e.0))?;
-        Ok(PySnapshot {
-            snap: snapshot_from_file(file),
-        })
+        Ok(PySnapshot { snap: decode_state(py, data)? })
     }
 
     fn to_bytes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         Ok(PyBytes::new(py, &self.encode(py)?))
     }
 
-    /// The machine state as a `TFZSTATE` file.
+    /// The snapshot as a `TFZSTATE` file: the machine, the flags and the watch.
     fn state_file<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         let rom = context::rom(py)?;
-        Ok(PyBytes::new(
-            py,
-            &state_file::encode(&rom, &self.snap.machine, context::flags(&self.snap)),
-        ))
+        Ok(PyBytes::new(py, &zelda::state_file::encode(&rom, &self.snap)))
+    }
+
+    /// Whether the snapshot's watch saw a frame (a snapshot of a file without a watch, or of a door a load has
+    /// not played on from, never did).
+    #[getter]
+    fn watched(&self) -> bool {
+        self.snap.watch != zelda::watch::Watch::default()
     }
 
     #[getter]
@@ -643,16 +634,12 @@ pub fn resolve_state(
         return Ok(s.get().snap.clone());
     }
     if let Ok(b) = state.cast::<PyBytes>() {
-        let rom = context::rom(py)?;
-        let file =
-            state_file::decode(&rom, b.as_bytes()).map_err(|e| StateFormatError::new_err(e.0))?;
-        return Ok(snapshot_from_file(file));
+        return decode_state(py, b.as_bytes());
     }
     let name: PathBuf = state.extract().map_err(|_| {
         PyTypeError::new_err("a state is a name, a path, TFZSTATE bytes or a Snapshot")
     })?;
-    let file = store.read(&store.path(&name.to_string_lossy()))?;
-    Ok(snapshot_from_file(file))
+    Ok(store.read(&store.path(&name.to_string_lossy()))?)
 }
 
 /// A RAM variable's value as its byte: 0..=255, or -128..=-1 as the two's-complement spelling of a signed one.
@@ -673,6 +660,28 @@ pub(crate) fn overrides(values: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(Var
             Ok((var(&name)?, ram_byte(&name, v.extract::<i64>()?)?))
         })
         .collect()
+}
+
+/// What a `TFZSTATE` file says of itself, whatever ROM it was saved with (`zcore::state_file::inspect`): `version`
+/// (6: the machine alone; 7: sections beside it), `flags`, `rom_sha1` (hex), `sections` (`{tag: bytes}`), `watch`
+/// (the version of the watch it carries, `zelda::watch`; None: it carries none, so play from it starts unwatched)
+/// and `watch_read` (this build reads that version, `WATCH_VERSION`: a watch of another version is not loaded).
+#[pyfunction]
+pub fn state_info<'py>(py: Python<'py>, data: &[u8]) -> PyResult<Bound<'py, PyDict>> {
+    let (rom, file) = state_file::inspect(data).map_err(|e| StateFormatError::new_err(e.0))?;
+    let watch = zelda::state_file::watch_version(&file);
+    let sections = PyDict::new(py);
+    for section in &file.sections {
+        sections.set_item(String::from_utf8_lossy(&section.tag), section.bytes.len())?;
+    }
+    let info = PyDict::new(py);
+    info.set_item("version", file.version)?;
+    info.set_item("flags", file.flags)?;
+    info.set_item("rom_sha1", rom.iter().map(|b| format!("{b:02x}")).collect::<String>())?;
+    info.set_item("sections", sections)?;
+    info.set_item("watch", watch.map(|(version, _)| version))?;
+    info.set_item("watch_read", watch.is_some_and(|(_, read)| read))?;
+    Ok(info)
 }
 
 /// The saved idle states of a power-on start (`zelda::power_on`), made in one pass from power on: the machine
@@ -1217,7 +1226,8 @@ impl PyGame {
     }
 
     /// Loads a state (name, path, TFZSTATE bytes or Snapshot), applies randomization and overrides, and gains
-    /// control of Link (unless `controllable`: the state already is an action boundary).
+    /// control of Link (unless `controllable`: the state already is an action boundary).  A state saved inside a
+    /// room with its watch keeps it; a pre-entry state starts unwatched (`zelda::Session::load_watched`).
     #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (state, randomize_rng=true, fresh_room=false, controllable=false, ram_overrides=None, seed=None))]
     fn load(
@@ -1245,7 +1255,7 @@ impl PyGame {
         }
         let GameInner { session, rng, .. } = &mut *g;
         let view = session
-            .load(&snap.machine, &opts, rng)
+            .load_watched(&snap.machine, &snap.watch, &opts, rng)
             .map_err(zelda_err)?
             .clone();
         g.loaded = true;
@@ -1385,13 +1395,13 @@ impl PyGame {
         PyGameState::new(g.session.restore(&snapshot.get().snap).clone())
     }
 
-    /// The current machine as a `TFZSTATE` file.
+    /// The current machine as a `TFZSTATE` file, with the session's watch beside it.
     fn save_state<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
         let g = self.inner.lock();
         PyBytes::new(py, &g.store.encode(&g.session.snapshot()))
     }
 
-    /// Writes the current machine as a `TFZSTATE` file (atomically).
+    /// Writes the current machine as a `TFZSTATE` file with the session's watch beside it (atomically).
     fn save_state_file(&self, path: PathBuf) -> PyResult<()> {
         let g = self.inner.lock();
         let bytes = g.store.encode(&g.session.snapshot());

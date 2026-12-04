@@ -733,7 +733,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 }
             },
         };
-        let machine = self.store.load(&name)?;
+        // The file's machine and its watch (`TFZSTATE` 7): what the load keeps of the watch is `Session::load_watched`'s
+        // rule (a door starts unwatched as it always did; a state inside a room, a curriculum track's point, keeps it).
+        let saved = self.store.load(&name)?;
         // Phase X: the route a start plays is its state's namespace's (`d3first_3_7cs_0` plays `d3first`; a curriculum
         // start its track's seed state's), bare names the family's `route:` (None: any route with bare names); the
         // game start, shared by every route, the family's `route:`.
@@ -802,7 +804,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 }
             }),
         };
-        let mut state = self.session.load(&machine, &opts, &mut self.rng)?.clone();
+        let mut state = self.session.load_watched(&saved.machine, &saved.watch, &opts, &mut self.rng)?.clone();
         self.episode_layout = self.session.entry_values().and_then(|e| e.planned);
         let here = (state.level(), state.location());
         self.banked_kills = opts.banked_kills.iter().find(|(at, _)| *at == here && !state.full_location().in_cave).map_or(0, |b| b.1);
@@ -847,6 +849,11 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             values
         };
         if !values.is_empty() {
+            // The saved watch outlives these writes: hearts, the bag, the keys and the kill and drop counters are
+            // nothing a memory stands for (as the armed bomb drop below). A value that is forgets it.
+            if values.iter().any(|&(var, _)| zelda::watch::Watch::remembers(var.addr())) {
+                self.session.reset_watch();
+            }
             state = self.session.apply_ram(&values).clone();
         }
         // A forced bomb drop (training only): the help drop armed as bombs from the start.

@@ -316,7 +316,7 @@ fn chase_step(env: &mut Env) -> Result<StepResult, EnvError> {
 
 /// `GameSession.load(name, randomize_rng=..., fresh_room=..., ram_overrides=...)` on a bare session.
 fn load(s: &mut S, name: &str, opts: LoadOptions) -> Arc<GameView> {
-    let machine = TfzStore::new().load(name).expect("state");
+    let machine = TfzStore::new().load(name).expect("state").machine;
     s.load(&machine, &opts, &mut ChaCha8Rng::seed_from_u64(0))
         .expect("load")
         .clone()

@@ -78,6 +78,18 @@ def walks(names: list, records: list) -> str:
     return ', '.join(f'{k} ×{v}' for k, v in sorted(count.items()))
 
 
+def formats(files) -> str:
+    """The state files' formats and how many each (``_native.state_info``): ``TFZSTATE 6`` holds the machine alone,
+    ``TFZSTATE 7+watch`` the observation's memory beside it (play from the file starts with it), ``TFZSTATE 7`` a
+    version 7 file without one."""
+    from triforce import _native   # pylint: disable=import-outside-toplevel
+    count = Counter()
+    for file in files:
+        info = _native.state_info(Path(file).read_bytes())
+        count[f"TFZSTATE {info['version']}" + ('+watch' if info['watch'] is not None else '')] += 1
+    return ', '.join(f'{k} ×{v}' for k, v in sorted(count.items())) or 'no files'
+
+
 def resolve(patterns, names) -> list:
     prefix = f'{ROUTE}_'
     out = set()
@@ -246,12 +258,15 @@ def tree_rows(path: str) -> dict:
         curriculum = effective.get('curriculum') or {}
         source = curriculum.get('trajectories') or str(paths.data_dir('trajectories') / yaml.stem)
         harvested = effective.get('harvested_states') or str(harvested_default / yaml.stem)
+        seeds = resolve(config.to_dict().get('start_states') or [], names)
+        points = sorted(Path(source).glob('*/[0-9][0-9][0-9][0-9].state')) if curriculum.get('enabled') else []
         tasks.append({
             'key': key, 'clips': f"{'on' if clips.get('enabled') else 'OFF'}, off_share {clips.get('off_share')}",
             'harvested': f"{effective.get('harvested_fraction')} of {harvested}",
-            'curriculum': (f"{source} ({len(curriculum.get('untracked') or [])} untracked)"
-                           if curriculum.get('enabled') else 'off'),
-            'walks': walks(resolve(config.to_dict().get('start_states') or [], names), records),
+            'curriculum': (f"{source} ({len(curriculum.get('untracked') or [])} untracked; track points "
+                           f"{formats(points)})" if curriculum.get('enabled') else 'off'),
+            'walks': (walks(seeds, records) + '; '
+                      + formats(tree / 'triforce/states' / f'{name}.state' for name in seeds)),
         })
     head = git('rev-parse', 'HEAD', check=False, repo=tree).strip()
     return {'run': f'tree:{path}', 'commit': head[:8], 'network': '(groups.yaml network:)',

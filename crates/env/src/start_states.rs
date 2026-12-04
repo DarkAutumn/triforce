@@ -44,8 +44,15 @@ pub const MIN_HARVESTED_ENTRY: usize = 20;
 /// Loads named or path savestates and writes captured ones.  Names are bare state names (`'1_44w_0'`, `'start'`)
 /// or paths; the store owns the file format.  The provided methods are what recording (`crates/replay`) and
 /// the chain's power-on and checkpoint starts need; a store without them fails those runs with a state error.
+///
+/// A state is saved and loaded with the session's watch (`zelda::watch`; `TFZSTATE` version 7, the owner, Dec 3:
+/// "The observation's per-frame memory is saved in state files"): `save` and `encode` write the snapshot's, `load`
+/// and `decode` give back the file's (never watched for a file without one).  What a load then keeps of it is
+/// `zelda::Session::load_watched`'s rule.
 pub trait StateStore<S> {
-    fn load(&self, name: &str) -> Result<S, EnvError>;
+    /// The state file `name` as a snapshot: the machine, the file's flags and its watch, `total_frames` and `steps`
+    /// 0 (what `decode` gives of its bytes).
+    fn load(&self, name: &str) -> Result<SessionSnapshot<S>, EnvError>;
 
     /// Writes a snapshot atomically (parallel workers may race on the same file).
     fn save(&self, path: &Path, snapshot: &SessionSnapshot<S>) -> Result<(), EnvError>;
@@ -60,7 +67,7 @@ pub trait StateStore<S> {
         Err(EnvError::State("this store cannot encode a state".into()))
     }
 
-    /// State-file bytes as a snapshot: the machine and the file's flags, `total_frames` and `steps` 0.
+    /// State-file bytes as a snapshot: the machine, the file's flags and its watch, `total_frames` and `steps` 0.
     fn decode(&self, _bytes: &[u8]) -> Result<SessionSnapshot<S>, EnvError> {
         Err(EnvError::State("this store cannot decode a state".into()))
     }

@@ -945,7 +945,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
     /// The route's start state loaded as a fresh run (a natural RNG state and the spawns drawn from `rng`) and its
     /// route state.
     fn start_from_state(&mut self, rng: &mut ChaCha8Rng) -> Result<GameCompletion, EnvError> {
-        let machine = self.store.load(&self.route.start_state)?;
+        let saved = self.store.load(&self.route.start_state)?;
         // Round 29: a start in a room the route comes back to enters it with the kills its earlier visit left
         // (routes.yaml `banked_kills`, on the way the run's clips switch starts on), as a played run finds it.
         let banked_kills = StateName::parse(&self.route.start_state)
@@ -973,7 +973,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             }),
             ..Default::default()
         };
-        self.session.load(&machine, &opts, rng)?;
+        self.session.load_watched(&saved.machine, &saved.watch, &opts, rng)?;
         self.game_start_route(&self.route.start_state.clone(), rng)
     }
 

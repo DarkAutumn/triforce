@@ -21,7 +21,7 @@ flowchart LR
 
 | Crate / module | Owns |
 |---|---|
-| `crates/zcore` | Zelda-only NES core (MMC1), cut down from TetaNES (`UPSTREAM.md`), hardware timing. `machine.rs`: `Rom::from_ines`, `ZCore` (`power_on`, `reset` (the console's RESET button), `run_frame(buttons, render)`, `pixels`/`rgb`, `ram`/`prg_ram`, `poke`, `snapshot`/`restore` of a `Copy` `MachineState`). `state_file.rs`: `TFZSTATE` `.state` files; gzip (legacy stable-retro) files raise `StateFormatError`. |
+| `crates/zcore` | Zelda-only NES core (MMC1), cut down from TetaNES (`UPSTREAM.md`), hardware timing. `machine.rs`: `Rom::from_ines`, `ZCore` (`power_on`, `reset` (the console's RESET button), `run_frame(buttons, render)`, `pixels`/`rgb`, `ram`/`prg_ram`, `poke`, `snapshot`/`restore` of a `Copy` `MachineState`). `state_file.rs`: `TFZSTATE` `.state` files (version 7: opaque sections beside the machine, version 6 still read; "State files" below; the session's side, the watch's section, is `crates/zelda/src/state_file.rs`); gzip (legacy stable-retro) files raise `StateFormatError`. |
 | `crates/zelda` | Game model and session, ported from the old Python stack: `vars`/`tables` (RAM variables, game data), `enums.rs` (object ids and `ObjectClass`, the one classifier), `game.rs` (`GameView`: Link, enemies, items, projectiles, hazards), `room`/`room_state`/`tiles` (wavefront, doors, tile grid), `actions.rs` (`Action`, `ActionMask`, `compute_action_mask`), `executor.rs` (option executor: timed options, interrupts, uncontrollable skip), `blocks.rs` (shield collisions), `change.rs` + `ledger.rs` (`Change`, look-ahead `FutureCreditLedger`), `cheats.rs`, `room_entry.rs`, `game_map.rs` (`game.yaml`/`routes.yaml`), `objectives.rs` (`GameCompletion`), `hearts.rs`, `linger.rs`, `visits.rs`, `session.rs` (`Session`). The `Nes` trait (`nes.rs`) abstracts the core so tests can run on zcore or a scripted double. `graphics/` (the video's): rooms, tile maps, palettes, monsters' spawn places and sprite draws decoded from the ROM without the emulator, proven against it by `tests/room_graphics.rs`, `room_monsters.rs`, `room_sprites.rs`. |
 | `crates/env` | `config.rs` (`SpecialistConfig`, `GameData`, cross-file validation), `rewards.rs` + `critic.rs`, `end_conditions.rs`, `observation.rs` (`ObservationBuilder`, schema v2), `objective.rs`, `start_states.rs`, `curriculum.rs`, `specialist_env.rs` (`SpecialistEnv`), `chain.rs` (`ChainEnv`, `Route`, `RoomRecord`, `RunResult`), `explore.rs` (`Explorer`, `AcceptSpec`). |
 | `crates/pool` | Generic threaded `Pool<E: PoolEnv>` (`pool.rs`), buffer layout (`layout.rs`), frame pacing/render control (`control.rs`); `zelda/` holds the Train/Eval/ChainRun envs and pool events. |
@@ -1043,9 +1043,11 @@ Goriya's catch or spawn cloud, Aquamentus's volley, a blue Wizzrobe's walking ph
 shooter has been able to act without acting, a grid-point walker's turns and the chance its "wants to shoot" is set,
 whether a blue Wizzrobe's periodic turn is known; and the belief over the chase target (`zelda::belief`).
 `executor::Machine::step` feeds it with CPU RAM and PRG-RAM (the tiles) after every real frame (look-ahead frames do
-not; movie playback does), `Session::build_state` builds `GameView::watched` with it, a load (and a savestate loaded or
-the console reset under `LiveGame`) forgets it, `SessionSnapshot` carries it (`snapshot`/`restore`, `checkpoint`/
-`resume`); a state decoded from bytes has none (`TFZSTATE` holds the machine only). The changes:
+not; movie playback does), `Session::build_state` builds `GameView::watched` with it, the console reset under
+`LiveGame` forgets it, `SessionSnapshot` carries it (`snapshot`/`restore`, `checkpoint`/`resume`), and from `TFZSTATE`
+version 7 (2.0.3.0) so does every state file a session writes ("State files" below: a state decoded from bytes has
+its file's watch, none for a version 6 file or one the emulator alone wrote; a load keeps it inside a room and drops
+it at a door). The changes:
 
 - `link` `rupees`, `rupees_spare`, `rupees_few` read the purse (`InvRupees` + to add − to subtract), not `InvRupees`
   (the table above); 3 columns at `link`'s end: 93-94 `shove_land_dx`, `shove_land_dy` (where Link's running shove
@@ -2900,9 +2902,68 @@ file; the tools write it themselves, nobody runs anything for it.
   `lost_frame`, the visit's frame at the end of the first step that began holding them and ended without (null:
   not lost in the visit). The step entering the next room counts nothing (as for the other beam counters).
 
+## State files (`crates/zcore/src/state_file.rs`, `crates/zelda/src/state_file.rs`)
+
+A state file (`TFZSTATE`: the start states, a curriculum track's points, harvested arrivals, a saved game, the states
+a replay embeds) is the emulated machine (`zcore::MachineState` as `postcard`, zstd with its checksum), the ROM it was
+saved with and the executor's two flags; the layout is in `zcore::state_file`'s header. **Version 7 (2.0.3.0) adds
+sections beside the machine, and with them the watch** (the owner, Dec 3: "The observation's per-frame memory is
+saved in state files (a format bump; every state is re-walked for the new route anyway)").
+
+- **Beside the machine, never in it** (the decision). After the machine the body may hold sections, each a 4-byte
+  tag, a length and that many bytes, under the body's checksum; `zcore` carries them as opaque bytes and knows none
+  of them. The watch is the section `WTCH`: a version of its own (`zelda::watch::SECTION_VERSION`), then
+  `zelda::watch::Watch` as `serde` derives it (`Watch::encode`/`decode`). `MachineState` is the console byte for
+  byte: `machines_equal`, `same_machine` and replay verification compare it, and the emulator alone must reproduce it
+  (`tf replay verify`, `tf replay clip`); `zcore` knows nothing of Zelda. The watch is the game model's memory of the
+  frames a session saw. In the machine it would make two states of the same console differ by who watched them,
+  fail every such comparison and tie the emulator's layout to the observation's. It is the rule sound follows
+  (AGENTS.md: "no sound state goes into `MachineState`"); unlike sound the watch is stored, because nothing can
+  compute it again from the machine.
+- **Version 6 keeps loading, bit for bit.** The machine's bytes did not change: a version 6 file is a version 7 file
+  that can hold no section, read by the same code (`OLDEST_VERSION`; bytes after its machine are refused, as they
+  always were). The shipped states, tracks, harvests, corpus states and every replay's embedded states stay as they
+  are, load unwatched as they always did, and are never converted; this build writes version 7. Decoding refuses a
+  bad checksum, bytes after the body, bytes after the machine that are no whole section, a tag twice or not
+  printable, sections over 64 KiB and a machine that fails `MachineState::validate`.
+- **Who writes the watch.** Every state a session writes goes through `zelda::state_file::encode` (every
+  `StateStore`: `Game.save_state`/`save_state_file`, `Snapshot.state_file`/`to_bytes` (pickles), `LiveGame.state_file`,
+  the explorer's track points, the chain's harvests, a recording's END, KEYFRAME and CHECKPOINT states). A state the
+  emulator alone writes has none (`zcore::state_file::encode`: the power-on idle states, `tf`'s states, a replay's cut
+  states and the END a rewrite plays to), and a watch that never saw a frame is not written.
+- **Who reads it.** `StateStore::load` and `decode`, `Snapshot.from_state_file`/`from_bytes` give the file's watch
+  with the machine (`zelda::state_file::decode`; never watched for a file without the section or with one of another
+  version). **A restore takes it whole** (`Session::restore`: a chain's checkpoint start, `Game.restore`,
+  `SpecialistEnv::restore`, `LiveGame.load_savestate`): play resumed from the file observes, decision for decision and
+  frame for frame, what the session that saved it went on to observe, where a version 6 file of the same machine
+  does not (`crates/env/tests/watch_session.rs`). **A load keeps it inside a room and drops it at a door**
+  (`Session::load_watched`: a training reset, `Game.load`, `LiveGame.load`, the chain's start state):
+
+  | What the reset writes | Where | The saved watch |
+  |---|---|---|
+  | the spawn draw, the fresh room, the banked (staged) kills, the entry rule's draw | pre-entry states only | dropped whole: a door starts unwatched, as it always did. Its slot memories are of the room before, which the entry clears (asm:Room_EnterCommon zeroes `$300-$51F`); its belief is over the chase state the entry draw rewrites |
+  | the random register (`randomize_rng`) | any state | kept: the memories hold what was seen, their chances take the register's phase as unknown |
+  | hearts, bombs, keys, the kill and drop counters (`ram_randomization`, a track point's hearts, the armed bomb drop) | after the load | kept: no memory stands for them |
+  | an override of a byte a memory stands for (`Watch::remembers`: a monster slot's bytes, the chase state, the mode) | any state | forgotten whole |
+
+  So the door states behave exactly as before; the gain is for states saved inside a room: a curriculum track's
+  points (`controllable` starts), a chain resumed from a replay's keyframe or checkpoint, a saved game
+  (`emu-zelda.py`'s state key), a pickled `Snapshot`. Harvested arrivals are pre-entry states: they carry the
+  watch of the room before, which only a restore reads.
+- **Telling.** `_native.state_info(bytes)` (`version`, `sections`, `watch`: the watch's version or None,
+  `watch_read`), `Snapshot.watched`, `tf state info FILE...` ("TFZSTATE 7, flags 0, sections WTCH 612, watch 1"),
+  `python -m triforce.entry_states audit` (`v7+watch` or `v6` on each line), `scripts/training_inputs.py --tree .`
+  (each task's start states and track points by format).
+- **A new memory in the watch** (a field of `Watch` or of a struct in it): its type derives `serde`'s traits; bump
+  `SECTION_VERSION` and the pin of `zelda::watch`'s test `the_sections_layout_is_pinned`, which fails on any change
+  of the bytes (sections of the version before then load unwatched; a decoder for them in `Watch::decode` keeps
+  them); name in `Watch::remembers` any byte it stands for that a reset could write; say in
+  `Session::load_watched` whether a door's load may keep it. Neither `TFZSTATE`'s version nor `REPLAY_VERSION`
+  moves.
+
 ## Replays (`crates/replay`, `crates/pool/src/zelda`, `replay.py`)
 
-A replay (`.tfreplay`, `TFREPLAY`, `REPLAY_VERSION` 5; versions 0-4 still read; 5, action schema 4: META `actions` names WAIT's own lengths, `wait_durations`) is one run or episode, exact enough to play back bit for
+A replay (`.tfreplay`, `TFREPLAY`, `REPLAY_VERSION` 6; versions 0-5 still read; 5, action schema 4: META `actions` names WAIT's own lengths, `wait_durations`; 6, 2.0.3.0: the STATES blobs are `TFZSTATE` version 7, "State files" above) is one run or episode, exact enough to play back bit for
 bit on the emulator alone: no env, reward or model code is needed, so a replay outlives changes to all three.
 Since version 2 (the owner, Nov 23) it also says on its own what the agent was steered to, what it could do and
 what it chose, named by its own META, so it can be shared and filmed without route data, networks or this code.
@@ -2915,7 +2976,7 @@ The file layout is in `crates/replay/src/lib.rs`. It holds:
 | INPUTS | the controller byte of every frame, run-length encoded |
 | EDITS | every memory write that was not the game's: `(frame, address, previous byte, new byte)` (load randomization, hp draws, cheat grants, anything poked) |
 | CHEATS | cheated items spent: `(frame, item, count)` |
-| STATES | `TFZSTATE` blobs: START (embedded source), END (always), KEYFRAME (optional, every N frames), CHECKPOINT (a stitch boundary), LOADED (version 4: a savestate a LOAD put in place, stored where it is first loaded); each with its route step and the cheat grants still held, a room's and (version 1, round 32) a route step's, so a chain can continue from it |
+| STATES | `TFZSTATE` blobs: START (embedded source), END (always), KEYFRAME (optional, every N frames), CHECKPOINT (a stitch boundary), LOADED (version 4: a savestate a LOAD put in place, stored where it is first loaded); each with its route step and the cheat grants still held, a room's and (version 1, round 32) a route step's, so a chain can continue from it. Version 6: a state a live session recorded carries the session's watch beside the machine (a chain continued from it observes as the run that recorded it went on to); the player compares and restores machines only, and a state the emulator alone writes (a cut, a rewrite's END) carries none |
 | EVENTS | CONTROL (the models take over), ROOM (level, room, route step, acting policy), OUTCOME (a room visit's), EPISODE (a training-style episode's ending), SEGMENT (a stitch boundary), VISIT (version 2: a room visit's record as the chain wrote it, at its close), RESET (version 3: the console's RESET button, `ZCore::reset`, pressed before the frame and its edits; `emu-zelda.py --reset`), LOAD (version 4: a savestate loaded, "Loading a savestate" below) |
 | REWARDS (optional) | every reward term of every step, scored by the code training uses (`rewards::score_step`, `env::RewardTrack`; chains are cut into the acting specialist's episodes) |
 | DECISIONS (always, version 2) | every model decision: policy, action, value, how the act mode drew it (META `tables.draws`), the factored distribution (143 log-probabilities: kind[11], direction[kind][8], duration[kind][4]; version 2 keeps the finite ones, a bitmap and one byte each, -byte/16 nats; META `actions` describes the space, so replays recorded with 7 kinds and 91, or 8 kinds and 104, still read), the hit head's P(Link is hit) per legal action where the network has one, and the planner's vetoes when the act mode plans |
@@ -3056,7 +3117,8 @@ A record at frame `k` applies after input frame `k - 1` and before input frame `
   replay ends in the room, and `clip` (source file name, room, visit and the number of visits, the visit's
   frames, `from`/`to` in the source's frames, `playable`, the source's `kind`). A clip verifies and plays the
   source's frames machine for machine (`crates/replay/tests/player.rs`, `crates/tools/tests/cli.rs`); `tf replay
-  info` prints its `clip:`. Like any replay from a state it starts silent.
+  info` prints its `clip:`. Like any replay from a state it starts silent, and unwatched: its START is cut by the
+  emulator alone and carries no watch.
 - **Compatibility.** `REPLAY_VERSION` is its own integer, bumped by every format change (the owner, Nov 23:
   replays never need to be readable by older readers); a reader refuses a newer version by name and reads every
   older one. `corpus/replays/` holds recorded replays that must keep verifying (`AGENTS.md`, Versioning).
@@ -3224,7 +3286,7 @@ has every flag and key).
   take a count or `infinite`: 8, 8, 255 at the start and back to it the frame after one is spent
   (`emu.COUNTS`).
 - **The state key** (L1, F5; any state, play goes on): `Played.save_state` writes `LiveGame.state_file()` (the
-  machine and the session's flags, a `TFZSTATE` that `Game.load` reads) into `--out` as
+  machine, the session's flags and its watch, a `TFZSTATE` that `Game.load` reads) into `--out` as
   `<room>[c]_frame<N>_<yymmdd-HHMMSS>.state`, the room Link stands in by the owner's notation.
 - **The start** (`emu.Spec`, `emu.find_start`): the route's own start state for the room (`--route`, default
   `d3first`): the side the route first enters it by, its first visit, chain 0 (`--entry N|S|E|W|cave`,
@@ -3585,7 +3647,7 @@ No model input changes: no COMPAT bump for any of this (2.0.0.0 is the owner's M
 
 ## Entry states (`entry_states.py`)
 
-Start states are `TFZSTATE` files in `triforce/states/` (`paths.STATES_DIR`, `$TRIFORCE_STATES_DIR`), listed in
+Start states are `TFZSTATE` files (version 6 as shipped; the next walk writes version 7, "State files") in `triforce/states/` (`paths.STATES_DIR`, `$TRIFORCE_STATES_DIR`), listed in
 `triforce/states/entry_states.json`. `python -m triforce.entry_states start` writes `start.state` from the base
 movie `corpus/movies/power_on_to_start.tfmovie` at its first controllable frame; `build [--chains 0,1,2]
 [--start-step N --source STATE] [--attempts N] [--skip-fights L:0xRR:ENTRY,...]` follows the route (round 24:

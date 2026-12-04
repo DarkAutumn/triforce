@@ -26,10 +26,10 @@ use zelda::{Action, ActionKind, SessionSnapshot, Var};
 struct EmptyBag(TfzStore);
 
 impl env::StateStore<MachineState> for EmptyBag {
-    fn load(&self, name: &str) -> Result<MachineState, env::EnvError> {
+    fn load(&self, name: &str) -> Result<SessionSnapshot<MachineState>, env::EnvError> {
         let mut state = self.0.load(name)?;
         if name == STATE {
-            state.poke(Var::Bombs.addr(), 0);
+            state.machine.poke(Var::Bombs.addr(), 0);
         }
         Ok(state)
     }

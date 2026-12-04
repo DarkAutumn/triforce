@@ -1030,14 +1030,20 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   independent of the repo version. Every format change bumps it (the owner, Nov 23: replays never need to be
   readable by older readers; version 2 added TARGETS, MASKS and the always-on DECISIONS, version 3 (Nov 25) the RESET
   event, the console's RESET button `zcore::ZCore::reset` pressed by `emu-zelda.py --reset`, version 4 (Nov 28) the
-  LOAD event and LOADED state, a savestate loaded mid-replay, stored once); a reader refuses a newer replay by name and
+  LOAD event and LOADED state, a savestate loaded mid-replay, stored once, version 6 (2.0.3.0) the embedded states are
+  `TFZSTATE` version 7); a reader refuses a newer replay by name and
   keeps reading every earlier version it can. `corpus/replays/` must keep verifying (`tf replay verify`, a cargo
   test): a deliberate break moves those files to `corpus/replays/retired/`, bumps `REPLAY_VERSION` and records new
   ones. Replacing a corpus file pins new facts: `crates/tools/tests/cli.rs` `the_replay_corpus_still_verifies`
   checks each named file's frames and version, so update it and run `cargo test --release -p triforce-tools
   --features zelda/zcore --test cli` with the swap (Nov 22: a swap without it failed the suite; the core was
   sound). From 1.3.1.0 a `MachineState` layout change adds a decoder for the previous `TFZSTATE` version instead of
-  refusing it (replays embed states). Play (play-zelda with its live cell, zelda-headless, the golden path) is
+  refusing it (replays embed states). **`TFZSTATE` version 7 (2.0.3.0; the owner, Dec 3: "The observation's per-frame
+  memory is saved in state files") changes no byte of the machine**: it adds sections beside it, of which the watch
+  (`zelda::watch`, section `WTCH` with its own `SECTION_VERSION`) is the first; version 6 files load bit for bit and
+  unwatched, a state the emulator alone writes carries no section, and nothing derived ever goes into `MachineState`
+  (the rule sound follows, below; `docs/architecture.md` "State files": what a load keeps of a saved watch, what a
+  new field of the watch must do, `tf state info`). Play (play-zelda with its live cell, zelda-headless, the golden path) is
   stochastic by default (one constant, `registry.PLAY_ACT`, since round 23 `temperature:0.5+relax:16`, the same
   rule as every `act` file); `--act model` or any act mode
   (`argmax`, `floor:0.1`, `temperature:0.75`, `escape:16`, `temperature:0.75+relax:16`, ...: `docs/rust-actor.md`
