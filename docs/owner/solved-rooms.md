@@ -41,6 +41,7 @@ states (the "phases" below; `scripts/solved_phases.py`).
 | 5x37 from S | N out of the doorway, W half a tile, N to the wall, E/N out; a swing on the ladder if the Darknut steps in | Your way with one swing as Link steps onto the ladder: **3000 of 3000**, 121 frames. Without the swing: 25%. |
 | 3x69 from N (the raft room, in) | E along the top until you can't, S to the stairs' row, E to the stairs; sword the Darknut in the way to pass through | No script reaches your "never": the line alone is hit every time; with a swing whenever a Darknut is in reach, 20%; round 40's rule, which predicts each Darknut's walk, 51%. Your word stands; a take of yours would show the timing. |
 | 3x69 out of the cellar | "Leaving is always safe if you head right out" | **3000 of 3000** either way (N to the top row then E then N, or E then N), 77-100 frames. |
+| 8x4c up the stairs (Dec 4) | Bomb N, right round the block, sword into the Pols Voices, walk through them, out N | Your line with your one swing, bombs on B: **0 of 3000** (a Pols Voice from the gap meets you on the bottom row after the swing); with up to 3 more swings whenever one is in reach, 2449 of 3000 (82%), 220-247 frames. From your own state the one swing is clean: it holds on the Pols Voices' hop. Your take: 386 frames, 172 of them the item screen for the swap to bombs, 205 from the bomb to the scroll. |
 
 **Your question on 5x37** ("I'm not sure if holding pure north is possible with every possible rng"): no. Pure
 north at X $78 is never unhurt without the sword (0 of 3000: the Darknut spawned in the middle at X $80 walks
@@ -69,6 +70,9 @@ new team's chain replays beside today's. A table a team, one row a solved room:
   - 3x69 in: within half a tile of the line (S onto the top row, E to X $90, S to Y $8D, E to the stairs), only S
     and E pressed, no hit, onto the stairs.
   - 3x69 out: only N and E pressed, no hit, out N within 110 frames.
+  - 8x4c up the stairs: within a tile of your line (from the stairs N a step, W, S to the enclosure's bottom row, E
+    out of it, N up the right side, W along the top), at most four swings, no hit, out N within 400 frames (your
+    take's item screen is in its 386). 2.0.2.0 already meets it in 192 of its 198 passes in 200 Dungeon 8 chains.
 - Your own takes are scored the same way: every take the file names passes (a test checks it); the 5x47 take in
   the layout you had never seen (one hit) and your pure-north 5x37 take do not.
 

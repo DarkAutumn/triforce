@@ -329,7 +329,9 @@ def in_the_way(swing: tuple, ahead: int, aside: int) -> Optional[str]:
 
 
 def _side_left(x: int, y: int) -> Optional[str]:
-    """The side of the room Link leaves by, from where he stood on his last frame in play."""
+    """The side of the room Link leaves by, from where he stood on his last frame in play: past the floor's edge
+    (an open door, walked through in play), or in a doorway on the floor's edge (a bombed wall or a shutter: the
+    game takes over there, the 8x4c and 1x53 takes leave N from ($78, $5D))."""
     if y <= 0x45:
         return 'N'
     if y >= 0xD0:
@@ -337,6 +339,15 @@ def _side_left(x: int, y: int) -> Optional[str]:
     if x <= 0x10:
         return 'W'
     if x >= 0xE0:
+        return 'E'
+    near_door_x, near_door_y = abs(x - 0x78) <= 8, abs(y - 0x8D) <= 8
+    if near_door_x and y <= 0x5D:
+        return 'N'
+    if near_door_x and y >= 0xBD:
+        return 'S'
+    if near_door_y and x <= 0x20:
+        return 'W'
+    if near_door_y and x >= 0xD0:
         return 'E'
     return None
 

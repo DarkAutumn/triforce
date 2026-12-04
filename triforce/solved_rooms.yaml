@@ -430,3 +430,110 @@ rooms:
     hits: 0
     directions: [N, E]
     frames: 110
+- key: 8x4c-cave
+  level: 8
+  room: '0x4c'
+  name: the Pols Voice room
+  entry: cave
+  exit: N
+  route: d3first
+  step: 226
+  source: the owner, Nov 28 and Dec 4; his take of Dec 4
+  solved: >-
+    up the stairs, a bomb N at the N door, right round the block, the sword into the Pols Voices, through them while
+    they flash, out N.
+  owner:
+  - date: 2026-11-28
+    words: >-
+      the solved route through this is place a bomb north, move around the blocks, sword through the 2-3 that are in
+      your way, leave north. No damage is needed. Arrows aren't needed in that room.
+  - date: 2026-12-04
+    words: >-
+      I had to swap to bombs which is awkward, but the idea is bomb north, go right around the block, sword into the
+      pols voice, walk through them then out the room to the top. Very quick, and it's a solved room, it should
+      basically always play out this way (maybe occasionally you'll have to sword one more time to get through one
+      that jumped awkwardly).
+  description: >-
+    Up the stairs the game puts Link at ($70, $7D) facing S, in an enclosure of block walls in the middle of the
+    room: a wall row above him (Y $6D-$7C) between him and the room's top row (Y $5D), walls below and to the W; its
+    one way out is E along its bottom row (Link's Y $95) onto the corridor up the room's right side (X $B0), which
+    reaches the top row, and the top row runs W to the N door at X $78. The N wall is a bomb wall. The eight Pols
+    Voices spawn as Link first moves, four at ($50, $BD) and four at ($A0, $BD) below the enclosure, and hop N into
+    it; the right four gather at X $A0 on its bottom row, in Link's way out. The way: N a step to Y $75 and a bomb
+    N (laid a tile ahead of him, toward the N door), so the wall opens while he goes round; W to X $60, S to the
+    bottom row (Y $95), E along it; at X $7F a swing E into the four gathered at X $A0 (with full hearts the magic
+    sword's beam flies too); while the one hit flashes he walks on E through them, N up the corridor to the top row,
+    W to X $78 and N out through the hole. No kill, no arrow, the key left. His
+    take (Dec 4): the stairs entry had the boomerang on B, so he opened the item screen first (START on his third
+    frame in play, bombs chosen, START; 172 frames before his first step, the monsters not yet spawned); then the
+    bomb 7 frames after his first step, one swing (one Pols Voice hit, 10 to 6), never touched, out N 205 frames
+    after the bomb: 386 frames from his first frame in play, 212 from his first step. The networks' BOMB action
+    opens the item screen itself when bombs are not on B (zelda::submenu), so the swap costs them frames the same
+    way; their passes are counted from the first frame in play too.
+  conditions:
+    layout:
+      route: 0
+      claimed_for: route
+    items: bombs (at least one; on B or chosen on the item screen first), a sword; no arrow
+    hearts: any; the solved way takes no hit
+    note: no kill asked (the route's step leaves the Pols Voices and the key the room drops)
+  cost:
+    frames: [386, 386]
+    hits: 0
+    note: >-
+      his one take, first frame in play to the first frame of the scroll N, with 172 frames of the item screen in it;
+      212 from his first step; 205 from the bomb laid to the scroll.
+  takes:
+  - path: replays/owner/8x4c/8x4c_cave_seed137589_261204-095732.tfreplay
+    layout: 0
+    what: >-
+      the route's layout, chase state 1; the swap to bombs on the item screen, the bomb at Link ($70, $75) facing
+      N, one swing E at X $7F (one Pols Voice hit), no hit taken, 1 bomb, out N in 386 frames
+  evidence:
+  - what: >-
+      2.0.2.0's networks already go this way: of their 198 passes in 200 chains of Dungeon 8
+      (~/triforce-shared/replays/2.0.2.0/1000/d8), 192 meet every criterion below (3 hit, 4 over 400 frames);
+      frames a pass 354 median, 236 the fastest tenth, 225 the fastest (the item screen in them when bombs were not
+      on B: 159 of the 198 pressed START); 205-231 from the bomb to the scroll, his 205. The room has one way out
+      of the stairs' enclosure, so the line itself separates little; hits and frames do.
+  - what: >-
+      his line scripted from his own state at frame 175 (after the item screen, his random phase): clean, out N
+      in 207 frames with his one swing; from frame 170 of the same take (5 frames earlier): hit once. The one swing
+      holds on the Pols Voices' hop phase, not on the line.
+  phases:
+    layout: 0
+    seeds: [0, 2999]
+    note: >-
+      bombs on B from the load (a `$656` edit: the line, not the swap); the route's one start state for this door
+      (d3first_8_4cc_0); scripts/solved_phases.py 8x4c-cave
+    results:
+    - script: his line, his one swing E at X $7F
+      clean: [0, 3000]
+      chase0: [0, 1498]
+      chase1: [0, 1502]
+      note: >-
+        hit in every phase; in the ones read, a Pols Voice of the four in the gap meets Link on the bottom row at X
+        $94-$98, after the swing
+    - script: his line, his swing and up to 3 more whenever a monster is in the blade's reach
+      clean: [2449, 3000]
+      chase0: [1230, 1498]
+      chase1: [1219, 1502]
+      frames: [220, 247]
+    - script: his line, a swing whenever a monster is in the blade's reach (at most 3), not his at X $7F
+      clean: [775, 3000]
+      chase0: [450, 1498]
+      chase1: [325, 1502]
+      frames: [205, 232]
+  open: >-
+    His "maybe occasionally you'll have to sword one more time": the phases say the one swing alone never holds and
+    a second (or third) is the rule, 82% clean with the script's reach rule (a script's rule, not a player who sees
+    the hop). One take; the claim is his.
+  criteria:
+    exit: N
+    hits: 0
+    line: [[112, 125], [112, 117], [96, 117], [96, 149], [176, 149], [176, 93], [120, 93]]
+    tolerance: 8
+    grace: 2
+    swings:
+      max: 4
+    frames: 400

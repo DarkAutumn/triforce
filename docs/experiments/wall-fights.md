@@ -342,7 +342,7 @@ All from a frozen worktree per arm (the switch is route data, so an arm is a wor
 room). The costs are estimates from round 41's runs and today's queue.
 
 1. **The takes filed** (`scripts/owner_takes.py add NAME...`, express, minutes) and read (`wall_fights passes
-   replays/owner/1x53`, seconds): his frames, where and when the bomb went down, what it caught.
+   replays/owner/1x53`, seconds): his frames, where and when the bomb went down, what it caught. Done Dec 4: §10.
 2. **Today's replays read the same way**: `wall_fights passes` on the candidate's 1000 chain replays, the four
    rooms' windows (one job, one to two hours: Deaths66's like pass over the same replays): the wall bomb's frame and
    catch as they happen, beside the records'.
@@ -373,3 +373,47 @@ room). The costs are estimates from round 41's runs and today's queue.
 8. **The generation.** What passed goes into 2.0.3.0's route data and tasks before its teachers train (the walkers'
    group holds stalfos-keese-gel and like-like, darknut and wizzrobe their own: about 6 hours a teacher, trained
    anyway).
+
+## 10. His take of 1x53 (Dec 4): the reference
+
+`replays/owner/1x53/1x53_S_bombs1_seed57007_261204-095614.tfreplay` (filed Dec 4; `emu-zelda.py 1 53 --bombs 1` on
+the frozen 2.0.2.0 worktree, replay version 5; the route's layout, `$524` = 4, chase state 0; 5/5 hearts, wood
+sword, the one bomb written over the walked state). His words with it: "bomb the wall and the stalfos [...] the
+stalfos room isn't 'solved' but you can see the damage done by a well placed bomb. Sometimes the bomb will be more
+or less effective on the stalfos, sometimes we have to fight in the middle of the room to get to the top, but the
+goal is the same: Hit the wall with a bomb early in the fight and try to catch a few stalfos in the blast."
+
+Read frame by frame (`wall_fights passes`, a queue job, and the RAM; frames counted from his first frame in play):
+
+| | his take | 2.0.2.0 |
+|---|---|---|
+| frames, in to the scroll N | **252** | 655 median, 535 the fastest tenth, 461 the fastest (200 chains of `~/triforce-shared/replays/2.0.2.0/1000/d1`, the same measure); 803 a visit in `2.0.3.0-takes.md` (the chain records' visit) |
+| hearts lost | 0 | 11 hits in those 200 passes; 0.04 hearts a visit (records) |
+| bombs | 1 | 1.03 a visit (records) |
+| the wall's bomb laid | frame **75**, all five alive | frame 560 median (after the fight) |
+| what the bomb caught | **3 Stalfos, all killed** | a Stalfos on 2% of visits |
+| the wall open | frame 155 | |
+| swings | 3 | 13 a pass |
+
+The line: N up X $78 from the door, one swing at Y $8C (frame 51) into the Stalfos on his column (2 to 1); on N
+to Y $7D, the bomb N at frame 75 (laid from (120, 125), it sits at (120, 109): a tile short of §4's, laid from
+(120, 109) onto (120, 93); it opens the wall all the same: the blast at frame 123, the wall open at 155). Then off
+the bomb's column while the fuse runs: back W to X $61, then E to X $71 facing E beside the bomb's square, where
+the three Stalfos converging on him walk into it; a swing at frame 117 kills the hurt one in front of him and its
+beam flies on E to hit the fifth at the far wall (frame 150). The blast kills the three. He walks E and beams the
+fifth (swing at frame 172, dead at 188), then W to X $7F, N to the top row and out at X $78 through the hole: 252.
+All five dead (the key kept), never touched.
+
+**How arm A's measure reads it.** `live` (§7: `wall_bomb_laid` 1, `wall_bomb_laid_alive` 5) holds; `alive` 5;
+`wall_bomb_hits` and `_kills` 3 (`wall_fights passes`: `wall_bomb_caught` 3, `_hurt` 3, `_killed` 3). Arm A's pass
+(success, hearts, frames) compares to it in frames: his 252 against today's 655. `live` is the order running; his
+take says what the bonus looks like when it works: the bomb laid with all five up, the wall's blast catching three.
+
+**How a scripted demonstration (§5 (d)) would follow his line.** From the door's walked state with the switch on:
+N on X $78 with a swing where a Stalfos stands on the line; BOMB N as soon as the mask offers it (he laid it at Y
+$7D, 75 frames in, all five alive); then not the fight in the doorway's column but a step aside (W, off the bomb's
+square) and back facing the bomb, swinging at whatever comes in reach and letting the ones that chase him walk into
+the blast; after it the fighter for the rest, beams with full hearts; out N through the hole once the five are dead
+(the key). The take sets the line and its timing; the case for a bomb held until a try on a snapshot shows a hit
+is his "sometimes the bomb will be more or less effective": he did not wait, he laid it early and fought beside
+it. Nothing of this is built (§6); the take is compared against, not trained on.
