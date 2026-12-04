@@ -1295,12 +1295,13 @@ pub fn wizzrobe_block(image: &[u8], watch: &Watch) -> [[f32; ENTITY_WIZZROBE_SIZ
 /// `entity_threat`'s `bomb_carrier` per observation slot: the monsters whose death may drop bombs now, by the owner's
 /// Metric B, so the metric and the flag are one definition (`zelda::bomb_windows::bomb_carriers`: while
 /// `bomb_carrier_window` is open, each monster `is_bomb_carrier` says is one; the route's carrier targets are the same
-/// list). Schema 12: the Gibdo in object slot 1, which the game gives no drop, is left out only where the room's
-/// treasure was seen on it in this visit (`state`'s watch); otherwise it is lit like the others, as a player could
-/// not tell it apart. Link's own bombs are the objective's (`Objective::own_bombs`: the bag less the cheated bombs in
-/// it, round 40, so a cheated wall bomb never closes the window; the observation's `bombs` still reads the bag), the
-/// bomb rule is the mask's BOMB, and every monster must die when the objective is FIGHT. RAM object slot `e.index`
-/// (1-11) is observation slot `e.index - 1`.
+/// list until the step's goal is met, `zelda::objectives::GameCompletion::step_goal_met`, after which the column
+/// still names them and the objective does not). Schema 12: the Gibdo in object slot 1, which the game gives no drop,
+/// is left out only where the room's treasure was seen on it in this visit (`state`'s watch); otherwise it is lit like
+/// the others, as a player could not tell it apart. Link's own bombs are the objective's (`Objective::own_bombs`: the
+/// bag less the cheated bombs in it, round 40, so a cheated wall bomb never closes the window; the observation's
+/// `bombs` still reads the bag), the bomb rule is the mask's BOMB, and every monster must die when the objective is
+/// FIGHT. RAM object slot `e.index` (1-11) is observation slot `e.index - 1`.
 fn bomb_carriers(state: &GameView, objective: &Objective, mask: &ActionMask) -> [bool; NUM_ENTITY_SLOTS] {
     let mut out = [false; NUM_ENTITY_SLOTS];
     let bomb_rule = mask.kind[ActionKind::Bomb.index()];

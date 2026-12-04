@@ -670,6 +670,9 @@ pub struct GameCompletion {
     /// Link's own bombs on entering his room (or at the episode's start): the route's floor for a room's bombs is
     /// judged by them ([`GameCompletion::step_treasure`]).
     entry_bombs: i32,
+    /// The room's item-taken flag (`FLAG_ITEM_TAKEN`) was already set on entering Link's room (or at the episode's
+    /// start): a flag set since means the treasure was taken in this visit ([`GameCompletion::step_goal_met`]).
+    entry_item_taken: bool,
     /// The cheated bombs in Link's bag (round 40: the cheat ledger's outstanding grants, `crate::cheats::CheatLedger`,
     /// told before every objective by the env that keeps it: [`GameCompletion::set_cheated_bombs`]): every "is the bag
     /// full" test of the route's rules counts his own bombs only ([`GameCompletion::own_bombs`]).
@@ -778,6 +781,7 @@ impl GameCompletion {
             bomb_rules: map.bomb_rules.get(route).cloned().unwrap_or_default(),
             macros: map.macros.get(route).cloned().unwrap_or_default(),
             entry_bombs: 0,
+            entry_item_taken: false,
             cheated_bombs: 0,
             visit_own_bombs: 0,
             wall_bomb_laid: false,
@@ -1370,13 +1374,30 @@ impl GameCompletion {
     /// The route's carrier targets apply in `state`'s room (round 40, `BombRules::carrier_targets`): the switch is on,
     /// Link plays a route step in a dungeon room (not a cellar) and the step does not opt out (`carriers: false`).
     /// [`GameCompletion::objectives`] then aims a crossing at the carriers as well as the exit
-    /// ([`crate::bomb_windows::bomb_carriers`]).
+    /// ([`crate::bomb_windows::bomb_carriers`]) until the step's goal is met ([`GameCompletion::step_goal_met`]).
     pub fn carrier_targets(&self, state: &GameView) -> bool {
         let here = state.full_location();
         self.bomb_rules.carrier_targets
             && here.level != 0
             && !here.in_cave
             && self.current_step(here).is_some_and(|step| step.carriers)
+    }
+
+    /// The step's goal is met in `state`'s room this visit (2.0.3.0, the owner, Dec 4, 5:0x65 eastbound: "Once the
+    /// bombs are grabbed from the gibdo, the ONLY reward shape should be heading to the exit"; Shape69's option 2):
+    /// the room's treasure was taken since Link came in on a step that takes it (its item-taken flag, set on the
+    /// pickup frame by asm:Item_TryTake, was clear on entering and is set now; a `skip` or `refuse` step's treasure
+    /// taken anyway is no goal of the step: 5:0x66's key), or Link's own bombs went up in the room (the treasure, or a
+    /// carrier's drop: what the carriers are named for). From then on no carrier is a target (no aim, no PBRS), on
+    /// every step and route: the way out is the only target. The observation's `bomb_carrier` column still names
+    /// them (its death may still drop bombs: what the column says).
+    pub fn step_goal_met(&self, state: &GameView) -> bool {
+        let here = state.full_location();
+        let takes = self
+            .current_step(here)
+            .is_some_and(|s| !matches!(s.treasure, TreasureRule::Skip | TreasureRule::Refuse));
+        let taken = here.level != 0 && !here.in_cave && room_flags(state.ram(), here.value) & FLAG_ITEM_TAKEN != 0;
+        (takes && taken && !self.entry_item_taken) || self.own_bombs(state) > self.entry_bombs
     }
 
     /// The room edge (N/S/E/W) the route step Link plays in `state`'s room leaves through: the step
@@ -1485,6 +1506,9 @@ impl GameCompletion {
         }
         if entered || prev.is_none() {
             self.entry_bombs = self.own_bombs(state);
+            self.entry_item_taken = here.level != 0
+                && !here.in_cave
+                && room_flags(state.ram(), here.value) & FLAG_ITEM_TAKEN != 0;
         }
         if entered || self.repick {
             self.pick_step(state);
@@ -1563,18 +1587,20 @@ impl GameCompletion {
         }
         // Round 40 (`BombRules::carrier_targets`): a dungeon room the route crosses aims at every monster whose death
         // may drop bombs now as well as at the exit (the wavefront leads to the nearest of them); the observation's
-        // `bomb_carrier` is the same list (schema 12: the slot-1 Gibdo, which never drops, is on it unless the room's
-        // treasure was seen on it in this visit, `state`'s watch: `crate::bomb_windows::is_bomb_carrier`; a replay's
-        // TARGETS record these aims, so the video lights the same monsters: `video-render`'s `highlight`). No weapon
-        // bomb is the rule's in a crossing (`fights_only`), so a Vire is one only to the magic sword. Once the cycle
-        // moves on (the kill was made, with a drop or not) or Link's own bombs fill the bag, none is left and the
-        // room is a plain crossing; the dropped bombs are taken as under a floor (`bag_drops`, below). Round 43
-        // (`carriers: fight` on the step, 3:0x5b's first pass): while a carrier is named the exit is no target (no
-        // aim, no PBRS), so the kill comes before the door. The exit stays a correct room (`next_rooms`): a chain
-        // that leaves with a carrier alive goes on along the route, only a training episode ends there
-        // (`Objective::carriers_first`, the env's `carrier-left` ending).
+        // `bomb_carrier` is the same list until the step's goal is met (schema 12: the slot-1 Gibdo, which never
+        // drops, is on it unless the room's treasure was seen on it in this visit, `state`'s watch:
+        // `crate::bomb_windows::is_bomb_carrier`; a replay's TARGETS record these aims, so the video lights the same
+        // monsters: `video-render`'s `highlight`). No weapon bomb is the rule's in a crossing (`fights_only`), so a
+        // Vire is one only to the magic sword. Once the cycle moves on (the kill was made, with a drop or not) or
+        // Link's own bombs fill the bag, none is left and the room is a plain crossing; the dropped bombs are taken as
+        // under a floor (`bag_drops`, below). 2.0.3.0 (the owner, Dec 4, 5:0x65 eastbound): once the step's goal is
+        // met ([`GameCompletion::step_goal_met`]: the room's treasure taken this visit, or his own bombs up in the
+        // room) no carrier is a target: the exit alone. Round 43 (`carriers: fight` on the step, 3:0x5b's first
+        // pass): while a carrier is named the exit is no target (no aim, no PBRS), so the kill comes before the door.
+        // The exit stays a correct room (`next_rooms`): a chain that leaves with a carrier alive goes on along the
+        // route, only a training episode ends there (`Objective::carriers_first`, the env's `carrier-left` ending).
         let mut carriers: Vec<Aim> = Vec::new();
-        if kind == ObjectiveKind::Move && self.carrier_targets(state) {
+        if kind == ObjectiveKind::Move && self.carrier_targets(state) && !self.step_goal_met(state) {
             for e in crate::bomb_windows::bomb_carriers(state, self.own_bombs(state), false, false) {
                 carriers.extend(aims(e.link_overlap_tiles(), Role::Monster { slot: e.index, kind: e.id }));
             }

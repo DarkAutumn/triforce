@@ -565,3 +565,15 @@ def test_bad_names_raise_config_error():
         native.route_steps('no-such-route')
     with pytest.raises(ValueError):
         native.specialist_for('(1; 0x44)')
+
+
+def test_d3first_crosses_the_wizzrobes_without_carriers():
+    """2.0.3.0 (the owner, Dec 4, 6:0x2c: "mostly it's a quick left then up to get to the next room"): d3first's
+    Wizzrobe crossing (E -> N) says ``carriers: false``, so no Red Wizzrobe is a bomb-carrier target there and its
+    goals expect none; the other carrier opt-outs are 3:0x69's two steps."""
+    steps = native.route_steps('d3first')
+    wizzrobes = [s for s in steps if (s['level'], s['room'], s['in_cave']) == (6, 0x2c, False)]
+    assert [(s['entry'], s['exit'], s['carriers']) for s in wizzrobes] == [('E', 'N', False)]
+    assert 'carriers' not in wizzrobes[0]['goals']
+    assert sorted((s['level'], s['room'], s['entry']) for s in steps if not s['carriers']) == [
+        (3, 0x69, 'N'), (3, 0x69, 'cave'), (6, 0x2c, 'E')]

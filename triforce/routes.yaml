@@ -755,7 +755,11 @@ d3first:
 # `carrier_targets: true`: in a dungeon room the route crosses (its objective no fight, no treasure), every monster
 # the observation's `bomb_carrier` names (its death may drop bombs now: WorldKillCycle at 0, 5 or 7, Link's own bombs
 # below the bag's size, no forced drop due) is a target beside the exit, and its dropped bombs are taken as under the
-# floor; once none is left (the cycle moved on) the room is a plain crossing.  A step opts out with `carriers: false`.
+# floor; once none is left (the cycle moved on) the room is a plain crossing.  A step opts out with `carriers: false`
+# (3:0x69 both ways; 6:0x2c, 2.0.3.0).  2.0.3.0 (the owner, Dec 4, 5:0x65 eastbound: "Once the bombs are grabbed from
+# the gibdo, the ONLY reward shape should be heading to the exit"): once the step's goal is met in the visit (the
+# room's treasure taken on a step that takes it, or Link's own bombs up in the room) no carrier is a target, on every
+# step (zelda::objectives::GameCompletion::step_goal_met).
 # 3:0x5b's first pass: at cycle 0 kill one Darknut, take its bombs (41% drop), leave; at 1 cross.  Dungeon rooms
 # only, on purpose: on the overworld the carriers (group 2's Blue Octoroks, Blue Moblins, Blue Lynels) would steer
 # Link into fights the route never asks for, and before Dungeon 3 every such kill moves the drop cycle off the 0
@@ -1076,7 +1080,10 @@ blocks:
   - {level: 6, room: '0x08', in_cave: true, specialist: equipment-room, entry: S, exit: E, clear: false}
   - {level: 6, room: '0x1d', specialist: like-like, entry: cave, exit: S, clear: false}
   - {level: 6, room: '0x2d', specialist: vire, entry: N, exit: W, bombs: tenth, clear: true}
-  - {level: 6, room: '0x2c', specialist: wizzrobe, entry: E, exit: N, clear: false}
+  # The Wizzrobes' crossing (2.0.3.0, the owner, Dec 4: "mostly it's a quick left then up to get to the next room"):
+  # no bomb carrier is a target here (Deaths67: a Red named in 32% of visits, more swings and turn-backs on a Blue's
+  # line; the Reds' drops 0.08 bombs a visit).  Inert on d2first (no `carrier_targets`).
+  - {level: 6, room: '0x2c', specialist: wizzrobe, entry: E, exit: N, carriers: false, clear: false}
   - {level: 6, room: '0x1c', specialist: boss-gohma, entry: S, exit: N, rupee_reserve: 0, clear: true}
   - {level: 6, room: '0x0c', specialist: stalfos-keese-gel, entry: S, exit: triforce, clear: true}
   # From Level 6's entrance by the whirlwind (two plays facing down) to Level 2's entrance, then to Level 8's.

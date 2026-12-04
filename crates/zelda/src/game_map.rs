@@ -4390,7 +4390,8 @@ mod tests {
     }
 
     /// Round 40 (the fresh generation): `d3first` aims crossings at bomb carriers, and a step opts out of the
-    /// carriers with `carriers: false` (its goals then expect none). Wrong values are refused.
+    /// carriers with `carriers: false` (its goals then expect none): 3:0x69 both ways and, 2.0.3.0 (the owner, Dec 4),
+    /// 6:0x2c's Wizzrobe crossing (E -> N). Wrong values are refused.
     #[test]
     fn the_fresh_generation_switches_are_route_data() {
         let map = GameMap::builtin();
@@ -4430,6 +4431,14 @@ mod tests {
             assert!(load(&with(bad)).unwrap_err().contains("carriers must be true, false or fight"), "{bad}");
         }
         assert!(!crate::goals::step_goals(&map, "d2first", 0).carriers, "d2first has no carrier targets");
+        let off: Vec<(MapLocation, &str)> = map.routes["d3first"]
+            .iter()
+            .filter(|s| !s.carriers)
+            .map(|s| (s.location(), s.entry.as_str()))
+            .collect();
+        assert_eq!(off, [(loc(3, 0x69), "N"), (loc(3, 0x69), "cave"), (loc(6, 0x2c), "E")]);
+        let wizzrobes = map.routes["d3first"].iter().position(|s| s.location() == loc(6, 0x2c)).unwrap();
+        assert!(!crate::goals::step_goals(&map, "d3first", wizzrobes).carriers);
     }
 
     /// 2.0.2.0 (the owner, Nov 28, 8:0x4c: "Arrows aren't needed in that room"): `arrows: false` masks ARROW on its

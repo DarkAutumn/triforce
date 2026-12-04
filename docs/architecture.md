@@ -1472,7 +1472,13 @@ drawn on that monster where the room has one to show, asm:Item_MoveAndDrawRoomIt
   magic sword); the dropped bombs are taken as under a floor (`Objective::bag_drops`: once no fight, the only
   targets while reachable). When the kill is made the cycle moves on (with a drop or without: a Red Darknut's
   table drop is a 41% draw), the window closes and the room is a plain crossing; a Zol split by the sword and its
-  child Gels move nothing, a Gel does. 3:0x69's two steps opt out (its line, no hit). **Dungeon rooms only, on
+  child Gels move nothing, a Gel does. 3:0x69's two steps opt out (its line, no hit), and 6:0x2c's Wizzrobe
+  crossing (2.0.3.0, the owner, Dec 4: "mostly it's a quick left then up"). **The carriers end with the step's
+  goal** (2.0.3.0, the owner, Dec 4, 5:0x65 eastbound: "Once the bombs are grabbed from the gibdo, the ONLY reward
+  shape should be heading to the exit"; `GameCompletion::step_goal_met`): once the room's treasure is taken in this
+  visit on a step that takes it (its item-taken flag clear on entering, set now) or Link's own bombs went up in the
+  room, no carrier is a target (no aim, no PBRS) on any step: the exit alone. The `bomb_carrier` column still names
+  them. **Dungeon rooms only, on
   purpose**: the overworld's carriers are group 2's Blue Octoroks, Blue Moblins and Blue Lynels; as targets they
   would steer Link into fights the route never asks for, and before Dungeon 3 every such kill moves the drop cycle
   off the 0 that 3:0x5b's first Darknut needs (the owner: no kill before 0x5b).
