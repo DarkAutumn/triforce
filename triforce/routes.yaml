@@ -718,8 +718,11 @@ d3first:
 # bombed from, as in a room the route only crosses (BOMB kept to the wall; on demand with an empty bag, one cheated
 # bomb, as the wall's bomb is today after the fight); then the room is played in today's order while the fuse runs
 # (the blast 48 frames on, the wall open 80 frames on).  With an empty bag the order is today's on a step that takes
-# the room's own bombs (3:0x5b's last pass: the fight's four open the wall, nothing cheated).  The four rooms it is
-# for (`python -m triforce.wall_fights rooms`): 1:0x53, 9:0x56, 3:0x5b, 9:0x20.
+# the room's own bombs (3:0x5b's last pass: the fight's four open the wall, nothing cheated).  A listed room's step
+# must offer BOMB at the wall with bombs in the bag (a `required` or `free` family, or the step's `bombs: required`,
+# as all four have): a `tenth` family would stand at the wall with monsters alive, and the loader cannot check it
+# (the mode is the task's).  The four rooms it is for (`python -m triforce.wall_fights rooms`): 1:0x53, 9:0x56,
+# 3:0x5b, 9:0x20.
 # `bomb_budgets: [{level, room, cap: N, floor: M}, ...]` (2.0.2.0; the owner, Nov 28: "We have a bomb minimum, which
 # is fine, but I also want to add a 'use at most x bombs'"): the owner's own bomb budget for a room.  BOMB is a weapon
 # there (a `tenth` or `required` family's mode is `free` in the room, a `never` family's stays `never`; a step's own

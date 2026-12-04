@@ -241,7 +241,9 @@ alone does not teach the line.
 **Recommend (a), the wall first, as route data, tried in 1x53 first; (c)'s kill term as the second arm; (d) only if
 those leave the line unlearned.** It is the owner's sentence as an order of objectives, it reuses the machinery of
 `wall_first_rooms` and of every crossing to a wall (mask, on-demand bomb, observation: nothing new for the network
-to read), and its cost is one question for the owner (the cheated bomb as a weapon).
+to read), and its cost is one question for the owner (the cheated bomb as a weapon). (d) is cleared by his ruling
+(§8, 7): scripted demonstrations of his line may be cloned; they stay third because they need his takes and a
+Stalfos fighter, and an order that teaches the line alone costs neither.
 
 Built on `wall65`, all off:
 
@@ -261,8 +263,8 @@ about 80 frames after its bomb, the record; 3x5b's empty and full bags and 9x20'
 `crates/env/src/config.rs` (the term and the record); `tests/test_wall_fights.py` (the finder, the tasks' JSON, the
 tools). No schema changes: no observation column, action or state byte means something else with the switch off,
 and with it on the objective only takes values it already takes in a crossing. A seeded legal-action play of the
-four rooms and 8x6e (2,106 decisions: masks, observations, rewards, endings) gives the same digest on this branch
-as on its base.
+four rooms and 8x6e (40 seeds, 14,536 decisions, 44 bombs laid: masks, observations, rewards, endings) gives the
+same digest on this branch as on its base (`fd6991c5...`).
 
 Not built: the demonstration rule (it needs the take and the switch on in the route data it runs with), any reward
 weight, any listed room.
@@ -304,8 +306,9 @@ scout file:
    holding for the Zols (a Like-Like takes three)?
 5. **3x5b.** The wall first with 1 to 4 bombs (same bombs out as today), today's order with none. Right?
 6. **9x20.** It fights only on the plain way and the candidate plays the clips way. A take, or leave it out?
-7. **Training on his line.** May scripted demonstrations of the line his takes show be cloned in these four rooms
-   (he allowed scripting them), and are the takes themselves compared against only?
+7. **Training on his line. Answered** (the owner, 2.0.3.0's rulings): scripted demonstrations of his bomb-wall
+   lines are allowed, so (d) may clone a rule written from his takes in these four rooms; the takes themselves stay
+   compared against, not trained on (backlog), unless he says otherwise.
 
 ## 9. Once the queue opens
 
