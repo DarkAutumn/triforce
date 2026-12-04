@@ -640,6 +640,23 @@ the end), the plain way with 5 (Patra 1 fought with 3: the fight, the bombs, the
   yardstick and reference (`triforce/lab/bench*.json`, `reference*.json` name harvested states of the retired doors);
   chain segments cut at step numbers after 231 (6 lower to 0x16, 17 lower after it).
 
+**How 2.0.3.0 is measured against 2.0.2.0** (the owner, Dec 3): "We are expecting a pretty big dropoff in d9
+completions with dropping the heart and red ring, this is expected. You should compare the success rate up to the
+entry of d9, and after entering d9 we will reset our criteria for good and bad play there." So the comparison with
+2.0.2.0 is the whole game from power on (the landing's `route-po`) up to Dungeon 9's entrance, the yardstick's `d9`
+milestone (9:0x76 after every earlier milestone, `eval_batch.D3FIRST_MILESTONES`); the leg from 0x6d is shorter by
+0x48/0x47, nothing before it changed. Dungeon 9 itself (the `d9` segment, the whole game's wins, hearts in Level 9)
+is not judged against 2.0.2.0: 2.0.3.0's own numbers there are the new baseline. The command, on each version's filed
+chains (`~/triforce-shared/replays/<VERSION>/1000/chains/route-po.jsonl`):
+
+    python scripts/yardstick.py report --run chains-only --output OUT.json \
+      --chain "route-po→d9=PATH@3:0x7c,3:0x3d,0:0x74,4:0x71,4:0x03,0:0x45,1:0x73,1:0x36,0:0x37,2:0x7d,2:0x0d,0:0x3c,5:0x76,5:0x14,0:0x0b,7:0x79,7:0x2b,0:0x42,6:0x79,6:0x0c,0:0x22,8:0x7e,8:0x2c,0:0x6d,9:0x76"
+
+(`--run` names no specialist run, so only the chain row is made) then `yardstick.py compare` (arrivals with Wilson
+intervals, hearts at arrival, cheats up to it). 2.0.2.0's
+baseline, read from its filed `route-po` (Dec 3, `yardstick.chain_row`): **480 of 1000 reach 9:0x76 (48.0%, 95%
+44.9-51.1%)**, with 13.7 hearts; 317 of 1000 win (31.7%), 66% of those that entered Dungeon 9.
+
 ## Phase IX
 
 `d3first`'s Dungeons 1, 6, 8 and 9 are d2first's after phase IX (round 31, branch `r31-steps`): the blocks
