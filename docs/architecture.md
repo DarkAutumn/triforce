@@ -880,7 +880,7 @@ walked = seen in the game by `scripts/experiments/r26_obs_probes.py`, Nov 16):
 |---|---|---|---|---|---|
 | Red Wizzrobe `$24`, clock held | 0 | 1 | 1 | s/255 | 0 |
 | Red Wizzrobe `$24` | solid `$80-$BF` 1, fading `$40-$7F`/`$C0-$FE` 0.5, hidden `$00-$3F`/`$FF` 0 (walked) | as `touch_harms` | as `touch_harms` | s/255 | to its shot at `$B0` (a lower bound: a rejected spot repeats `$00`) |
-| Blue Wizzrobe `$23` | teleporting (ObjRemDistance `$394` ≠ 0) 0.5, else 1, also flashing (walked); 0 under the clock | teleporting and no clock 0.5, else 1 | as `weapon_target` | teleporting 1, standing (ObjTimer < `$10`) 0.5, walking 0 | ObjRemDistance, or ObjTimer standing; 0 walking (schema 11: the walk's length is a draw, `entity_wizzrobe` gives its fair version) |
+| Blue Wizzrobe `$23` | teleporting (ObjRemDistance `$394` ≠ 0) 0.5, else 1, also flashing (walked); 0 under the clock | teleporting and no clock 0.5, else 1 | as `weapon_target` | teleporting 1, standing (ObjTimer < `$10`) 0.5, walking 0; 0 under the clock (2.0.3.0) | ObjRemDistance, or ObjTimer standing; 0 walking (schema 11: the walk's length is a draw, `entity_wizzrobe` gives its fair version); 0 under the clock (2.0.3.0: it does nothing, its timer runs on unread) |
 | Gohma `$33/$34` | `legacy_touch` | eye state (`$46B`) = 3 | 1 | eye / 3 | open timer `$444`; closed, schema 11: the expected frames to the next opening over the reloads (`$C0-$FF`, two frames a step) still possible since the last opening began (`object_rules::gohma_next_open`, the watch's), not 2 × `$42C` |
 | Ganon `$3E`, `$445` < 2 (the entry scene) | 0 | 0 | 1 | 0 | 0 |
 | Ganon dying (`$42C` ≠ 0) | 0 (walked) | 0 | count < `$50` 1, else 0 | 1 | `$A0` − count |
@@ -934,8 +934,8 @@ of goriya, Gleeok and darknut, bit for bit.
 | `entity_rel` 2-4 | `gap_x`, `gap_y`, `gap` | max(\|d\| − 8, 0) / 8 per axis (pixels before the 9-pixel touch test passes on it) and the larger, clipped to 0-12 |
 | `entity_rel` 5-7 | `touching`, `in_row`, `in_column` | both \|d\| under 9; \|dy\| under 9; \|dx\| under 9 |
 | `entity_rel` 8, 9 | `dx_coarse`, `dy_coarse` | the offset / 64 |
-| `entity_contact` 0, 1 | `vx`, `vy` | pixels a frame from ObjDir `$98` (1 right, 2 left, 4 down, 8 up) and ObjQSpeedFrac `$3BC` / 64 (0 for the treasure slot) |
-| `entity_contact` 2 | `harms` | asm:Link_CheckMonsterTouch_NoReset's condition: ObjType `$34F` ≠ 0, ObjMetastate `$405` 0, ObjStunTimer `$3D` 0, a shot (`$53` up) only in ObjState `$10-$1F`; the treasure slot and Gleeok's heads their `touch_harms` |
+| `entity_contact` 0, 1 | `vx`, `vy` | pixels a frame from ObjDir `$98` (1 right, 2 left, 4 down, 8 up) and ObjQSpeedFrac `$3BC` / 64 (0 for the treasure slot); 0 under the clock (`InvClock` `$66C`, 2.0.3.0) for a monster the clock stops (`zelda::contact::frozen`: not a shot in flight, Gohma, Manhandla, Gleeok, Patra, Ganon or a blade trap) |
+| `entity_contact` 2 | `harms` | asm:Link_CheckMonsterTouch's condition: no clock held (2.0.3.0), ObjType `$34F` ≠ 0, ObjMetastate `$405` 0, ObjStunTimer `$3D` 0, a shot (`$53` up) only in ObjState `$10-$1F`; the treasure slot and Gleeok's heads their `touch_harms` |
 | `entity_contact` 3-7 | `contact_{stand,N,S,W,E}` | Link standing or walking that way at 1.5 px a frame, the object moving straight on at its velocity: how soon both middles come within 9 px on both axes in frames 0-32, (33 − t) / 33, 0 never; 0 when it does not harm |
 | `entity_contact` 8-12 | `closest_{stand,N,S,W,E}` | the smallest gap (max(\|dx\|, \|dy\|) − 9) over those frames, clipped to 0-64, / 32; 2 when it does not harm |
 | `entity_contact` 13-22 | `wall_contact_*`, `wall_closest_*` | the same with both stopped at walls: Link where his lower half (rows 8-15 of his 16 × 16 box) meets a tile class he cannot cross (all but walkable, the door corridors, stairs) or the play area's edge, searched up to 48 px; a walking monster likewise along its velocity; shots and fliers (Keese, Gleeok, Peahat) never |
@@ -961,7 +961,7 @@ else.
 |---|---|---|
 | `entity_threat` 0-4 | `soon_{stand,N,S,W,E}` | Link standing or walking that way at 1.5 px a frame, the object moving on at its RAM velocity, both stopped at walls (`danger_blocks`' wall rule): the first frame `t` at which both middles are within 9 px on both axes, searched from Link's invincibility timer `$4F0` on (no touch harms him before it runs out) to `H`; `(H + 1 − t) / (H + 1)`, 0 when none or when the object does not harm |
 | `entity_threat` 5-9 | `near_{stand,N,S,W,E}` | the smallest gap before the test passes (max(\|dx\|, \|dy\|) − 9, at least 0) over frames 0-`H`, / 16, at most 1; 1 when it does not harm |
-| `entity_threat` 10 | `lane_ready` | a shooter whose shot flies straight along its facing (`zelda::threat::shooter`: Lynels `$01/$02` sword shot 3 px a frame, Moblins `$03/$04` arrow 2, Goriyas `$05/$06` boomerang 2.5 for `$51` px, Octoroks `$07-$0A` rock 3, stopped by walls) can fire: live, not stunned, its shot not flying (a Goriya: ObjState bit 7 clear; the others: ObjShootTimer `$451` 0 or above `$10`) |
+| `entity_threat` 10 | `lane_ready` | a shooter whose shot flies straight along its facing (`zelda::threat::shooter`: Lynels `$01/$02` sword shot 3 px a frame, Moblins `$03/$04` arrow 2, Goriyas `$05/$06` boomerang 2.5 for `$51` px, Octoroks `$07-$0A` rock 3, stopped by walls) can fire: live, not stunned, no clock held (2.0.3.0), its shot not flying (a Goriya: ObjState bit 7 clear; the others: ObjShootTimer `$451` 0 or above `$10`) |
 | `entity_threat` 11 | `lane_wait` | frames until its next shot can leave, / 32, at most 1: a Goriya's ObjTimer `$28`; a standing shooter's `$451` − `$10`; a walking one 33 (it must stand 32 frames first, asm:Shooter_RunShootTimer); 0 when not ready |
 | `entity_threat` 12 | `lane_in` | ready, and Link's middle is ahead along its facing (ObjDir `$98`), within 9 px across, within the shot's reach (the rock's to the first tile it cannot cross) |
 | `entity_threat` 13 | `lane_soon` | the owner's threat lane: in the lane, the shot's arrival `t` = wait + 1 + (distance − 8) / speed as `(H + 1 − ⌈t⌉) / (H + 1)`, kept only while `t` ≤ `H` and `t` ≤ the frames Link needs to step 9 px out of the lane sideways (the nearer side a wall leaves open; never where both are walled) + `zelda::threat::LANE_SLACK`; 0 otherwise: where he can still leave, a shot is no threat this decision |
@@ -1086,10 +1086,10 @@ it at a door). The changes:
 | Key, columns | Names | Value |
 |---|---|---|
 | `entity_wizzrobe` 0 | `blue` | a live blue Wizzrobe `$23` |
-| `entity_wizzrobe` 1-3 | `walking`, `walked`, `stop_soon` | ObjTimer `$10`+; frames since its walking phase began / 256; while walking, the chance its stand begins within 16 frames over the phase lengths (`$70-$7F`, `$F0-$FF` alike) still possible |
+| `entity_wizzrobe` 1-3 | `walking`, `walked`, `stop_soon` | ObjTimer `$10`+; frames since its walking phase began / 256; while walking, the chance its stand begins within 16 frames over the phase lengths (`$70-$7F`, `$F0-$FF` alike) still possible. Under the clock (2.0.3.0) not walking, `stop_soon` 0, `walked` held (the watch counts no frame) |
 | `entity_wizzrobe` 4-5 | `standing`, `try_time` | ObjTimer `$02-$0F`; frames to its teleport try / 14 |
 | `entity_wizzrobe` 6-9 | `land_NW`, `land_NE`, `land_SW`, `land_SE` | that diagonal's target tile (`$20` px on both axes) walkable by asm:Wizzrobe_Blue_ChooseTeleportTarget's own test |
-| `entity_wizzrobe` 10-12 | `teleporting`, `land_dx`, `land_dy` | ObjTimer 0 with distance left; its landing corner minus Link's / 128 |
+| `entity_wizzrobe` 10-12 | `teleporting`, `land_dx`, `land_dy` | ObjTimer 0 with distance left; its landing corner minus Link's / 128. Under the clock (2.0.3.0) 0, and `standing`, `try_time` 0: frozen where it is for the visit |
 | `entity_wizzrobe` 13-15 | `turn_known`, `turn_time`, `turn_vertical` | a turn of its step counter `$412` was seen; then walking frames to the next (every 64 steps) / 128, in 2-frame steps (schema 12), and its axis (bit 6) |
 
 **Schema 12 (2.0.3.0, the owner's rulings on the hidden-knowledge audit, Dec 3, and on the slot-1 carrier, Nov 30;

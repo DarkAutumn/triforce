@@ -199,8 +199,12 @@ pub fn object_rules(ram: &[u8], slot: usize, clock: bool, legacy: Legacy, memory
             let v = if teleporting && !clock { 0.5 } else { 1.0 };
             // Schema 11: no `phase_time` while it walks (its ObjTimer is the walking phase's random draw, asm:
             // Wizzrobe_Blue_AlignWithNearestSquareAndRandomizeTimer; `entity_wizzrobe` gives what a player knows of
-            // it); the stand (14 frames) and the teleport (`$20`) run from a start that is seen.
-            let (phase, left) = if teleporting {
+            // it); the stand (14 frames) and the teleport (`$20`) run from a start that is seen. 2.0.3.0 (the owner,
+            // Dec 4: "a frozen Wizzrobe's timer held"): under the clock it does none of them (asm:Wizzrobe_Blue_Update)
+            // though its ObjTimer runs on: phase and `phase_time` 0, as a Red one's time under the clock.
+            let (phase, left) = if clock {
+                (0.0, 0)
+            } else if teleporting {
                 (1.0, rem)
             } else if timer < 0x10 {
                 (0.5, timer)
@@ -423,7 +427,11 @@ mod tests {
         r[OBJ_TIMER + 2] = 0;
         r[OBJ_REM_DISTANCE + 2] = 32;
         assert_eq!(rules(&r, 2, false, ALIVE), [0.5, 0.5, 0.5, 1.0, time(32.0)]);
-        assert_eq!(rules(&r, 2, true, ALIVE), [0.0, 1.0, 1.0, 1.0, time(32.0)]);
+        // 2.0.3.0: under the clock it does nothing, mid-teleport too; its timers run on unread (phase and time 0).
+        assert_eq!(rules(&r, 2, true, ALIVE), [0.0, 1.0, 1.0, 0.0, 0.0]);
+        (r[OBJ_TIMER + 2], r[OBJ_REM_DISTANCE + 2]) = (0x0F, 0);
+        assert_eq!(rules(&r, 2, true, ALIVE), [0.0, 1.0, 1.0, 0.0, 0.0]);
+        (r[OBJ_TIMER + 2], r[OBJ_REM_DISTANCE + 2]) = (0, 32);
         // A flash (no legacy touch) does not stop its touch.
         assert_eq!(rules(&r, 2, false, Legacy { touch: false, ..ALIVE })[0], 0.5);
     }

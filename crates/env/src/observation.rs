@@ -929,8 +929,9 @@ fn entry_side_from_position(level: u8, x: i32, y: i32) -> Option<Direction> {
 /// max(|d| - 8, 0) / 8, and the larger of the two (clipped to 0-12); touching (both under 9), in his row (|dy| under
 /// 9), in his column (|dx| under 9); the offset / 64.
 ///
-/// `entity_contact`: the velocity in pixels a frame (ObjDir, ObjQSpeedFrac / 64); whether it harms on touch now
-/// (asm:Link_CheckMonsterTouch_NoReset: live, ObjMetastate 0, ObjStunTimer 0, a shot only in ObjState $10-$1F); then
+/// `entity_contact`: the velocity in pixels a frame (ObjDir, ObjQSpeedFrac / 64; `zelda::contact::velocity`); whether
+/// it harms on touch now (asm:Link_CheckMonsterTouch: no clock, then live, ObjMetastate 0, ObjStunTimer 0, a shot
+/// only in ObjState $10-$1F); then
 /// for Link standing or walking N, S, W, E at 1.5 px a frame with the object moving straight on: how soon they touch
 /// within 32 frames ((33 - t) / 33, 0 never) and how close they come (the gap / 32), once in straight lines and once
 /// with both stopped at walls (Link where his lower half meets a tile he cannot cross; a walking monster likewise;
@@ -939,7 +940,11 @@ fn entry_side_from_position(level: u8, x: i32, y: i32) -> Option<Direction> {
 /// `zelda::object_rules::hides_heading`; not Ganon) has velocity 0 and does not harm (it is not tested against Link
 /// while not drawn), so its `entity_contact` row is 0, 0, 0 and then 0 and 2; `entity_rel` is geometry from where the
 /// observation shows it.
-/// Every other value equals `scripts/experiments/r36_hit_bench.py`'s `rel`, `ramvel`, `contact`, `wall` (harms once).
+/// The clock (2.0.3.0, the owner, Dec 4; `InvClock` `$66C` held, `~/zelda/2.0.3.0-clocks.md` §1A): nothing harms on
+/// touch and a monster the clock stops has velocity 0 (`zelda::contact::frozen`: not a shot in flight, nor Gohma,
+/// Manhandla, Gleeok, Patra, Ganon or a blade trap, which move on), so every row reads standing and harmless: 0 and 2.
+/// Every other value equals `scripts/experiments/r36_hit_bench.py`'s `rel`, `ramvel`, `contact`, `wall` (harms once),
+/// the clock rule too.
 pub fn danger_blocks(
     ram: &[u8],
     grid: &Grid,
@@ -1092,8 +1097,8 @@ impl Default for ThreatParams {
 /// - 5-9 `near_{stand,N,S,W,E}`: the smallest gap before the test passes over frames `0..=H`, / 16, at most 1 (1:
 ///   never within 16 px in the horizon, or it does not harm).
 /// - 10-13 `lane_ready`, `lane_wait`, `lane_in`, `lane_soon` (shooters only, `zelda::threat::lane`): it can fire
-///   (its shot not flying); the frames until its next shot can leave / 32, at most 1 (a Goriya's timer as `watch` lets
-///   a player know it, schema 11); Link's middle in the lane its
+///   (its shot not flying, no clock held); the frames until its next shot can leave / 32, at most 1 (a Goriya's
+///   timer as `watch` lets a player know it, schema 11); Link's middle in the lane its
 ///   shot would fly (within the shot's reach and, for a rock, before a wall); the shot's arrival `t` as `soon`, kept
 ///   only while `t` is at most the horizon and at most the frames Link needs to step out of the lane sideways (where
 ///   a wall lets him) plus `params.lane_slack`: off where he can still leave.
@@ -1101,7 +1106,8 @@ impl Default for ThreatParams {
 ///   tell: `bomb_carriers`).
 ///
 /// An empty slot is all 0; the treasure slot and Gleeok's heads have no RAM slot and no lane. Schema 12: an object
-/// that hides its heading and is not drawn (`danger_blocks`) does not harm: `soon_*` 0, `near_*` 1.
+/// that hides its heading and is not drawn (`danger_blocks`) does not harm: `soon_*` 0, `near_*` 1. Under the clock
+/// (2.0.3.0) nothing harms and no lane is ready: `soon_*` 0, `near_*` 1, `lane_*` 0.
 pub fn threat_block(
     ram: &[u8],
     grid: &Grid,
@@ -1258,7 +1264,9 @@ const WIZZROBE_TURN_PERIOD: f32 = 128.0;
 /// possible); `standing`; `try_time` (while standing, frames to its teleport try / 14); `land_{NW,NE,SW,SE}` (that
 /// diagonal's landing tile is walkable); `teleporting`; `land_dx`, `land_dy` (while teleporting, its landing corner
 /// minus Link's / 128, clipped); `turn_known` (a turn toward Link has been seen); `turn_time` (then, walking frames to
-/// the next / 128, at most 1); `turn_vertical` (then, that turn's axis).
+/// the next / 128, at most 1); `turn_vertical` (then, that turn's axis). Under the clock (2.0.3.0, the owner, Dec 4: "a
+/// frozen Wizzrobe's timer held") it neither walks, stands nor teleports (`walking`, `stop_soon`, `standing`,
+/// `try_time`, `teleporting`, `land_dx/dy` 0) and `walked` holds what the watch had when the clock came.
 pub fn wizzrobe_block(image: &[u8], watch: &Watch) -> [[f32; ENTITY_WIZZROBE_SIZE]; NUM_ENTITY_SLOTS] {
     let mut out = [[0f32; ENTITY_WIZZROBE_SIZE]; NUM_ENTITY_SLOTS];
     let (lx, ly) = (image[OBJ_X] as f32, image[OBJ_Y] as f32);

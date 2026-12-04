@@ -403,9 +403,27 @@ generation does; `triforce convert-model` still widens schema 5 only. Built on `
 | `room_state` `[91]` | `frame_phase_32`, `frame_phase_64` | the frame counter's phase, every room | Ganon's room only; 0 elsewhere |
 | `room_state` | `shot_beat_known`, `shot_beat_time` (new, at its end) | | the Blue Wizzrobes' beat since a shot was seen |
 | `entity_wizzrobe` | `turn_time` | walking frames to the next turn, odd or even by the frame counter's lowest bit | in 2-frame steps (the next whole step's frames) |
+| `entity_contact` | `vx`, `vy`, `harms`, the four forecast groups, under the clock | the RAM velocity and touch rule: frozen monsters "walking at Link" | a monster the clock stops: 0, 0, 0, no contact, far; nothing harms (the clock section below) |
+| `entity_threat` | `soon_*`, `near_*`, `lane_*`, under the clock | as `entity_contact`; a frozen Goriya "ready to throw" | 0, 1, no lane |
+| `entity_wizzrobe`, entity `phase`, `phase_time` (Blue) | under the clock | walking, standing, teleporting by its running timer; `walked` counting | none of them, 0; `walked` held |
+| `grid` | a lying clock's fence in a Wallmaster room | the room's tiles | walls while a Wallmaster is still to come |
 
 Nothing else moves: for an object that is drawn, every column but `bomb_carrier` and `turn_time` reads as in schema
-11. Ganon's room reads as in schema 11 altogether (§5 below).
+11 outside the clock. Ganon's room reads as in schema 11 altogether (§5 below).
+
+**The clock (2.0.3.0, decisions 2026-12-04, the owner: "Does the movement vectors for enemies still show they are
+moving in their direction? That should STOP with the clock, so the agent knows the enemy has paused (this is what a
+human would know too)"; `~/zelda/2.0.3.0-clocks.md` §1 option A).** Values only, inside schema 12's bump (no key or
+column moves). With `InvClock` (`$66C`) held no touch is tested against Link (asm:Link_CheckMonsterTouch's first
+entry), so `zelda::contact::harms_on_touch` is false for every object, and a monster the clock stops
+(`zelda::contact::frozen`: below the shots, not Gohma, Manhandla, Gleeok, Patra and its children, Ganon or a blade
+trap, whose updates have no clock test) has velocity 0 though its direction and q-speed bytes keep their values: its
+`entity_contact` row reads 0, 0, 0, no contact, far, its `entity_threat` row no touch soon, `near_*` 1. No shooter's
+lane is ready (`zelda::threat::lane`; as `entity_shooter` already said). A Blue Wizzrobe neither walks, stands nor
+teleports (`zelda::wizzrobe::blue`), the watch holds its `walked`, and its entity `phase` and `phase_time` are 0
+(`object_rules`), as a Red one's time was. `facing_*` stays (it is what the player sees). The numpy twin
+(`scripts/experiments/r36_hit_bench.py`) applies the same rule (`tests/test_obs_v7.py`, `tests/test_obs_threat.py`).
+The 7:0x0d fence's grid walls: docs/architecture.md "The clock fence".
 
 ### 1. The ringleader mark is gone (item 3)
 
