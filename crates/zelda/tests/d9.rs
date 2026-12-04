@@ -1735,6 +1735,20 @@ fn assert_the_no_ring_walk<'a>(w: &'a Walk, visits: &[Visit], clips: bool) -> Ve
     for (room, entry, bombs) in want {
         assert_eq!(reserve(room, entry), Some(bombs), "the reserve in {room} from {entry}");
     }
+    // The rule the list follows (the review of route65): at every step from 0x6d through Patra 1's room where monsters
+    // are fought the reserve covers every wall from that step on, and from 9:0x06 on it is exactly those walls.
+    let walls_laid: Vec<usize> = t.iter().enumerate().filter(|(_, k)| k.action.kind == ActionKind::Bomb).map(|(i, _)| i).collect();
+    let (patra_step, after) = (step(uw(0x16), "W"), step(uw(0x06), "S"));
+    for &i in &way {
+        let Some(begin) = t.iter().position(|k| k.step == Some(i)) else { continue };
+        let ahead = walls_laid.iter().filter(|&&laid| laid >= begin).count() as u8;
+        let (held, fought) = (t[begin].bomb_reserve, t.iter().any(|k| k.step == Some(i) && k.types.iter().any(|&ty| counting(ty))));
+        if i <= patra_step && fought {
+            assert!(held >= ahead, "step {i} {}: reserve {held} below the {ahead} walls ahead", route[i].location());
+        } else if i >= after {
+            assert_eq!(held, ahead, "step {i} {}: the reserve is the walls ahead", route[i].location());
+        }
+    }
     // The keys: 0x56's taken (3), 0x14 E, 0x16 N, 0x63 W: none left, none cheated; 0x61's left.
     let keys = |room: MapLocation, entry: &str| at(t, room, step(room, entry)).first().map(|k| k.keys);
     assert_eq!(

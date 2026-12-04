@@ -158,6 +158,21 @@ def test_d3first_plays_dungeon_9_without_the_red_ring():
                 if s['index'] >= tail[0]['index'] and s['bomb_reserve'] is not None]
     assert reserves == [(0, 0x6d, 6, 6), (9, 0x76, 4, 5), (9, 0x56, 5, 5), (9, 0x55, 4, 4), (9, 0x06, 4, 4),
                         (9, 0x05, 3, 3), (9, 0x10, 2, 2), (9, 0x30, 1, 1), (9, 0x03, 0, 0)]
+    # The rule the list follows (the review of route65): the reserve in force (the last step's that set one) covers
+    # every wall from the step on wherever a step from 0x6d through Patra 1's room has monsters (game.yaml's,
+    # `Unknown_` objects aside), and from 9:0x06 on it is exactly those walls.
+    held, patra_at, after = None, at[(9, 0x16, 'W')], at[(9, 0x06, 'S')]
+    for s in clip_way:
+        held = s['bomb_reserve'] if s['bomb_reserve'] is not None else held
+        if s['index'] < tail[0]['index']:
+            continue
+        room = rooms[(s['level'], s['room'], s['in_cave'])]
+        monsters = any(not name.startswith('Unknown') for name in room['enemies'])
+        where = f"step {s['index']} {s['level']}:0x{s['room']:02x}"
+        if s['index'] <= patra_at and monsters:
+            assert held >= from_here[s['index']], f"{where}: reserve {held} below the walls ahead"
+        elif s['index'] >= after:
+            assert held == from_here[s['index']], f"{where}: the reserve is the walls ahead"
     events = [e for e in ledger.bomb_events(clip_way, rooms, raw) if e[0] >= tail[0]['index']]
     assert [(room, what, count, cheated) for _, room, what, count, cheated, _ in events] == [
         ('0:0x05', 'cave rock wall', 6, 0), ('9:0x56', 'W wall', 5, 0), ('9:0x06', 'W wall', 4, 0),

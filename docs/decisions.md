@@ -4387,7 +4387,7 @@ the network is told that a player might not know, the open questions). Still not
 and tests only until 2.0.2.0 has landed and he says go.
 
 - **The route is as read** (built on `route65`): between Dungeons 8 and 9 `d3first` crosses 0x38 W → N once (no 0x48,
-  no 0x47's cave: 14 containers into Level 9), and 9x16 is one visit, W → N (0x26, 0x27, 0x17, 0x07 and the ring cellar
+  no 0x47's cave: 14 containers into Level 9), and 9x16 is one visit, W → N (9x26, 9x27, 9x17, 9x07 and the ring cellar
   are off the route). 275 steps (292); every step before 0x38 is the same step; `d2first` keeps the ring and 0x47's
   heart (its steps compare equal, `tests/fixtures/d2first_steps.json`).
 - **Patra 1 (9x16): the minimum is the walls only, 4** (9x06 W, 9x20 N, 9x31 W, 9x04 W). With 3 of his own bombs or
