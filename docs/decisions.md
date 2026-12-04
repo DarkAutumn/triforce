@@ -4465,7 +4465,18 @@ objectives, B: open questions; "The rest looks good, no comments from me"). The 
   in that room, but the agent must be explicitly pushed away from it. IE grabbing the clock ends the room with a
   penalty. I worry this will push the agent away from other clocks in the run, as they are universally one of the
   best drops in any other room. You may want to flag that clock 'hurts to touch' and 'unkillable' from the
-  sword/boomerang so it doesn't try to grab it? This warrants some discussion." Not in the Goriya scout run.
+  sword/boomerang so it doesn't try to grab it? This warrants some discussion." **Decided the same day: "Fence it.
+  But also disable the boomerang in the room (red candle is the right secondary weapon). But keep in mind being hit
+  by a bubble and shoved into one, or swording it from a small distance will still pick it up, so the fence needs to
+  be far enough a sword swing won't reach it. The bubble shove is fine, that's sufficiently rare that we won't bother
+  with it."** While a Wallmaster is still to come, the moves that would bring Link or his sword onto a lying clock in
+  7x0d are not offered and the fenced squares are obstacles in the observation; no penalty (nothing to spread to
+  other clocks); BOOMERANG off in 7x0d; 7x0d joins the planted-clock share. In the Goriya scout run too.
+- **7x1b's bomb floor 5** (the owner, Dec 4: "Lower 7x1b's floor to 5. Don't fight with 6+. We still need bombs
+  desperately, but fighting with 6 or 7 seems wasteful"; Cycle74, `~/zelda/brainstorm-7x1a-drops.md`: at the blanket
+  floor of 8, 60 of 63 runs that left 7x1a with more bombs fought 7x1b anyway): its treasure fight only with 5 or
+  fewer bombs. "We'll deal with the 'not killing for bombs' after 2.0.3.0" (the backlog's "Kills timed to the drop
+  cycle").
 - **The walking reward in fights** (fix 7, the 7x1b finding): a true potential (balanced), everywhere. **First a
   scout run** (the owner: "I like the idea of training goriya with that change and see how it reacts before we do the
   full training run. I think we'd want to just have all of the changes in this goriya scout run"): one Goriya
