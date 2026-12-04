@@ -823,13 +823,17 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let values = if self.pool.as_ref().is_some_and(|p| p.is_harvested(&name)) {
             crate::start_states::harvested_room_values(spec, state.full_location(), state_entry(&name), &mut self.rng)
         } else {
-            let chain =
-                if spec.chain_hp.is_some_and(|p| p != 0.0) && self.curriculum_tag.is_none() {
-                    self.data.chain_profile(ns.as_deref(), state.full_location())
-                } else {
-                    None
-                };
-            let mut values = ram_randomization_values(spec, state.max_health(), &mut self.rng, chain);
+            // A seed start draws from the fitted table at its own door (2.0.3.0: the room's side and route visit, where
+            // the table is keyed by door; a task naming `arrivals_from` only from a table fitted from that model); a
+            // curriculum start never does.
+            let from_table = spec.chain_hp.is_some_and(|p| p != 0.0) || spec.chain_bombs.is_some_and(|p| p != 0.0);
+            let arrivals = if from_table && self.curriculum_tag.is_none() {
+                let from = self.config.arrivals_from.as_deref();
+                self.data.arrivals(ns.as_deref(), seed_name, state.full_location(), from)
+            } else {
+                None
+            };
+            let mut values = ram_randomization_values(spec, state.max_health(), &mut self.rng, arrivals);
             // A curriculum start past its track's first point is a moment inside the room's play (round 43, Tracks45):
             // it keeps its bag, its kill counters and its drop cycle (a 3:0x5b first-pass point after the kill stays at
             // cycle 1), and takes only the hearts draw (`start_states::track_point_values`). A seed start, or a track's

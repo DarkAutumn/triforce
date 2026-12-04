@@ -43,15 +43,10 @@ obs:
   objective: true
   target: true
 ram_randomization:
-  hp:
-  - 0.15
-  - max
-  full_hp: 0.5
   chain_hp: 0.5
-  bombs:
-  - 0
-  - 8
-  bombs_share: 0.5
+  reasons:
+    chain_hp: 'Round 33 (specialists/vire.yaml): half the resets into a profiled room (Dungeon 6''s 0x39, 0x2d) take
+      the route''s hearts from the chain table.'
 items:
   bombs: free
 clips:

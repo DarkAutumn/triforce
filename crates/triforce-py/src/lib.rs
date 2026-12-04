@@ -312,6 +312,15 @@ fn state_namespace(name: &str) -> Option<&str> {
     zelda::game_map::state_namespace(name)
 }
 
+/// The side Link crossed from room `prev` into room `curr` (each `(level, room, in_cave)`), as a route step's `entry`
+/// names it (`zelda::objectives::route_entry`: 'N', 'S', 'E', 'W', 'cave', 'recorder'); None for a jump that is no
+/// room's entry (a Wallmaster's drag). What a run's own record says of an arrival's door (`triforce.arrivals`).
+#[pyfunction]
+fn room_entry(prev: (u8, u8, bool), curr: (u8, u8, bool)) -> Option<&'static str> {
+    let at = |(level, room, in_cave): (u8, u8, bool)| zelda::MapLocation::new(level, room, in_cave);
+    zelda::objectives::route_entry(at(prev), at(curr))
+}
+
 /// The start-state namespace of `route` (routes.yaml `states:`, phase X), None for bare names (`d2first`).
 #[pyfunction]
 fn route_namespace(py: Python<'_>, route: &str) -> PyResult<Option<String>> {
@@ -369,6 +378,16 @@ fn start_on_route(py: Python<'_>, route: &str, name: &str, state: &game::PyGameS
     }))
 }
 
+/// Which of `n` arrival states a chain run of `seed` starts from (`eval-chain --arrivals`,
+/// `env::start_states::arrival_index`: the seed alone decides).
+#[pyfunction]
+fn arrival_index(seed: u64, n: usize) -> PyResult<usize> {
+    if n == 0 {
+        return Err(pyo3::exceptions::PyValueError::new_err("no arrival state to pick from"));
+    }
+    Ok(env::start_states::arrival_index(seed, n))
+}
+
 #[pymodule]
 mod _native {
     use super::*;
@@ -376,9 +395,9 @@ mod _native {
 
     #[pymodule_export]
     use super::{
-        families, game_rooms, own_models_until, paths, route_alternates, route_namespace, route_state, route_steps,
-        route_stretches, routes, specialist_for, start_on_route, state_name, state_namespace, step_policy,
-        wall_fight_steps,
+        arrival_index, families, game_rooms, own_models_until, paths, room_entry, route_alternates, route_namespace,
+        route_state, route_steps, route_stretches, routes, specialist_for, start_on_route, state_name, state_namespace,
+        step_policy, wall_fight_steps,
     };
     #[pymodule_export]
     use crate::config::PySpecialistConfig;
@@ -407,8 +426,8 @@ mod _native {
     use crate::policy::{PyPolicy, act_mode, act_probabilities, keyed_noise};
     #[pymodule_export]
     use crate::replay::{
-        PyReplay, PyReplayPlayer, replay_bomb_windows, replay_cut_states, replay_rewrite, replay_stitch,
-        replay_truncate, replay_verify,
+        PyReplay, PyReplayPlayer, replay_arrivals, replay_bomb_windows, replay_cut_states, replay_rewrite,
+        replay_stitch, replay_truncate, replay_verify,
     };
     #[pymodule_export]
     use crate::theater::{PyReplayFeed, PyReplayScreen};
@@ -424,6 +443,8 @@ mod _native {
         m.add("POWER_ON_FRAME_RULE", zelda::power_on::FRAME_RULE)?;
         m.add("POWER_ON_FRAME_RULES", zelda::power_on::FRAME_RULES)?;
         m.add("MIN_HARVESTED_ENTRY", env::start_states::MIN_HARVESTED_ENTRY)?;
+        m.add("MIN_CHAIN_SAMPLES", env::start_states::MIN_CHAIN_SAMPLES)?;
+        m.add("DRAW_SETTINGS", env::config::DRAW_SETTINGS.to_vec())?;
         m.add("POWER_ON_IDLE_STEP", zelda::power_on::IDLE_STEP)?;
         m.add("OBS_SCHEMA_VERSION", obs::OBS_SCHEMA_VERSION)?;
         m.add("OLDEST_OBS_SCHEMA", obs::OLDEST_OBS_SCHEMA)?;

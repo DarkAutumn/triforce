@@ -56,9 +56,12 @@ def route_only(config: SpecialistConfig, route: str, states_dir=None, tracks_dir
     """``config`` on ``route``'s states alone (``state_routes: [route]``: its start-state globs and its harvested
     starts in the route's namespace, ``<route>_<name>``): the globs no state of the route matches (rooms the route
     never plays) are dropped, and the curriculum keeps the tracks explored from the route's states (a folder of links,
-    ``<tracks_dir>/<route>/<family>``, default ``<checkout>/target/route-tracks``; none: no curriculum).  The tracks
-    come from the yaml's ``curriculum.trajectories``, else the family's folder of ``paths.data_dir('trajectories')``
-    (this checkout's ``trajectories/`` while it has one, else the store's current snapshot)."""
+    ``<tracks_dir>/<route>/<family>``, default ``<checkout>/target/route-tracks``; none: no curriculum), but not those
+    explored from a seed state the task declares to train without a track (``curriculum.untracked``: 2.0.3.0,
+    goriya's staged-kill track of 7x49 from S, ``d3first_7_49s_0~k4``, under the owner's "staged kills are off").  The
+    tracks come from the yaml's ``curriculum.trajectories``, else the family's folder of
+    ``paths.data_dir('trajectories')`` (this checkout's ``trajectories/`` while it has one, else the store's current
+    snapshot)."""
     folder = Path(states_dir or _native.paths()['states_dir'])
     prefix = f'{route}_'
     names = [p.stem[len(prefix):] for p in folder.glob(f'{prefix}*.state')]
@@ -78,13 +81,15 @@ def route_only(config: SpecialistConfig, route: str, states_dir=None, tracks_dir
     if not config.curriculum.enabled:
         return config
     source = Path(config.curriculum.trajectories or paths.data_dir('trajectories') / config.name)
+    declared = untracked(config)
     tracks = sorted(p.parent for p in source.glob('*/trajectory.json')
                     if (start := Path(json.loads(p.read_text(encoding='utf-8')).get('start_state', '')).stem)
-                    .startswith(prefix) and start[len(prefix):] not in left_out)
+                    .startswith(prefix) and start[len(prefix):] not in left_out
+                    and not any(fnmatch.fnmatchcase(start, g) for g in declared))
     if not tracks:
         # No track of the route: a curriculum of none only when the task declares every one of its states untracked.
         seeds = [Path(p).stem for p in config.resolve_start_states(states_dir)]
-        undeclared = [s for s in seeds if not any(fnmatch.fnmatchcase(s, g) for g in untracked(config))]
+        undeclared = [s for s in seeds if not any(fnmatch.fnmatchcase(s, g) for g in declared)]
         if undeclared:
             raise SystemExit(f"{config.name}: the curriculum is on and {source} holds no track of route {route}'s "
                              f"states; explore them, or add to the task's curriculum.untracked: "

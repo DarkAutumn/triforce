@@ -910,7 +910,8 @@ impl ItemsConfig {
 }
 
 /// Reset-time RAM randomization (`RamRandomization`): hp bounds are fractions of max hp (or 'max'); bombs/keys
-/// inclusive ranges; `full_hp`/`chain_hp` shares of resets (see `start_states::ram_randomization_values`);
+/// inclusive ranges; `full_hp`/`chain_hp`/`chain_bombs` shares of resets (see
+/// `start_states::ram_randomization_values`);
 /// `bombs_share` the share of resets that draw `bombs` (the rest keep the start state's own count, what the route
 /// carries there: none in Dungeon 2; round 19); `help_count: [lo, hi]` a damage-free kill streak (`$50`, 0-9, and
 /// `$627` with it, no forced drop armed), so the 10th kill (a bomb kill arms a forced bomb drop) comes up in training;
@@ -922,8 +923,17 @@ pub struct RamRandomization {
     pub hp: Option<(HpBound, HpBound)>,
     #[serde(default)]
     pub full_hp: Option<f64>,
+    /// Share of seed resets whose hearts are those of one arrival of the fitted table at the start's door
+    /// ([`GameData::arrivals`], `triforce/chain_hp[.<ns>].json`; a table of the old format: at its room).
     #[serde(default)]
     pub chain_hp: Option<f64>,
+    /// Share of seed resets whose bombs are those of one arrival of the fitted table at the start's door (2.0.3.0,
+    /// the owner, Dec 3: "the hearts and bombs draws are refitted from 2.0.2.0's whole games by default"). A reset
+    /// that draws both takes both from the same arrival (`start_states::ram_randomization_values`). Needs a table
+    /// that holds bombs (`python -m triforce.chain_hp --model`): one of the old format is refused
+    /// ([`GameData::check_chain_hp`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain_bombs: Option<f64>,
     #[serde(default)]
     pub bombs: Option<(i64, i64)>,
     #[serde(default)]
@@ -946,12 +956,25 @@ pub struct RamRandomization {
     /// itself makes that many fewer monsters (the Olive Garden's 6 Blue Darknuts, beyond the explorer and a new
     /// model). Drawn per reset from a pre-entry start into that dungeon room; evaluation, chains, exploration and
     /// state builds never stage. A key with a side (round 40, [`parse_room_key`]: '(3, 0x5b, W)') stages only the
-    /// starts entering the room from it.
-    #[serde(default)]
+    /// starts entering the room from it. `room_kills: null` in a file that extends another takes every entry of the
+    /// files before it away (2.0.3.0: `specialists/d3first/_generation.yaml` turns the families' staged kills off).
+    #[serde(default, deserialize_with = "de_null_default")]
     pub room_kills: std::collections::BTreeMap<String, (i64, i64)>,
     /// Share of resets that draw `room_kills` (the rest keep the full room); absent = every reset.
     #[serde(default)]
     pub room_kills_share: Option<f64>,
+    /// `room_kills_need_evidence: true` (2.0.3.0; the owner, Dec 3: "staged kills are off by default, kept only where
+    /// a from-scratch teacher can't learn the room otherwise, with the evidence written down"): every `room_kills`
+    /// entry needs a `room_kills_evidence` entry of the same key, or the task is refused. The generation's switch
+    /// (`specialists/d3first/_generation.yaml`); the families' own files, which older routes share, are not held to it.
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "std::ops::Not::not")]
+    pub room_kills_need_evidence: bool,
+    /// `room_kills_evidence: {'(7, 0x49)': 'gen3-goriya/s1 ...'}`: per `room_kills` key, the run or queue job that
+    /// shows a from-scratch teacher fails the room without the staged start, and what it showed. It must cite the
+    /// measurement ([`cites_measurement`]: a store run `NAME/RUN` or a job `#1234`); an entry for a room that stages
+    /// nothing is refused.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub room_kills_evidence: std::collections::BTreeMap<String, String>,
     /// `drop_bombs: P` (round 25, Manhandla's bombs): the share of training resets whose next drop is bombs, by
     /// the game's own help drop (asm:Drop_SetUpItem): `HelpDropCount` ($50) = $0A and `IsHelpDropBomb` ($51) set at
     /// the reset and again after every step while a monster is left, so the death that drops next (Manhandla's last
@@ -986,6 +1009,63 @@ pub struct RamRandomization {
     /// killed on the way in, cycle 4 in all 1,792 states), whose kill counters then come from the `help_count` draw.
     #[serde(default)]
     pub room_kill_cycle: std::collections::BTreeMap<String, Vec<i64>>,
+    /// `reasons: {full_hp: '...'}` (2.0.3.0; the owner, Dec 3: "a task differing only for a stated reason"): per
+    /// hearts or bombs draw setting ([`DRAW_SETTINGS`]) the task draws otherwise than its generation's default
+    /// (`specialists/d3first/_generation.yaml`), why. The loader checks the names and that each says something; that
+    /// every difference has one is `triforce.starts.draw_overrides`' check (the python suite and the preflight
+    /// reports), which knows the generation's defaults.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub reasons: std::collections::BTreeMap<String, String>,
+    /// `fallback_doors: {'9_*': '...'}` (2.0.3.0, after the review of `starts65`): globs of the task's seed doors (a
+    /// start state's name without its chain: `7_1cw`, `9_27n`) that keep the `hp` and `bombs` draws although the task
+    /// draws from the fitted table (`chain_hp`, `chain_bombs`), because the table holds fewer than
+    /// [`MIN_CHAIN_SAMPLES`] arrivals there, each with why. A door the table itself leaves out with its reason (its
+    /// `provenance.mapping.unfitted`: after the route change) needs none. Read by the launch check only
+    /// (`triforce.inputs.check_arrival_table`, which refuses a training with a fallback door neither declares), never
+    /// by the env.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub fallback_doors: std::collections::BTreeMap<String, String>,
+}
+
+/// The hearts and bombs draw settings of [`RamRandomization`]: the ones a generation gives a default and a task may
+/// differ in only with a reason ([`RamRandomization::reasons`]).
+pub const DRAW_SETTINGS: [&str; 9] = [
+    "hp",
+    "full_hp",
+    "chain_hp",
+    "chain_bombs",
+    "bombs",
+    "bombs_share",
+    "room_bombs",
+    "room_bombs_share",
+    "room_bomb_counts",
+];
+
+/// A value that a YAML `null` resets to its default: a file that extends another clears a map of the files before
+/// it with `key: null` ([`merge_yaml`] merges mappings key by key, so `key: {}` would keep every entry).
+fn de_null_default<'de, D: serde::Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
+/// Whether `text` cites a measurement: a store run (`gen3-goriya/s1`, `NAME/RUN-it000250`: two names of letters,
+/// digits, `-`, `_` and `.` around one `/`, the first starting with a letter) or a queue job (`#3378`). What a
+/// `room_kills_evidence` entry must hold: the claim that a teacher fails without the staged start names where it
+/// was seen.
+pub fn cites_measurement(text: &str) -> bool {
+    const FILES: [&str; 7] = [".md", ".yaml", ".json", ".jsonl", ".py", ".rs", ".sh"];
+    let name = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+    text.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '(' | ')' | '`' | '\'' | '"' | ':')).any(|token| {
+        let token = token.trim_end_matches('.');
+        if let Some(job) = token.strip_prefix('#') {
+            return !job.is_empty() && job.bytes().all(|b| b.is_ascii_digit());
+        }
+        token.split_once('/').is_some_and(|(family, run)| {
+            name(family)
+                && name(run)
+                && family.as_bytes()[0].is_ascii_alphabetic()
+                && !FILES.iter().any(|ext| run.ends_with(ext))
+        })
+    })
 }
 
 /// The value of `keys` (a `ram_randomization` map keyed by [`parse_room_key`]) for a start in `at` entered from
@@ -1034,6 +1114,7 @@ impl RamRandomization {
         for (key, value) in [
             ("full_hp", self.full_hp),
             ("chain_hp", self.chain_hp),
+            ("chain_bombs", self.chain_bombs),
             ("bombs_share", self.bombs_share),
             ("room_kills_share", self.room_kills_share),
             ("drop_bombs", self.drop_bombs),
@@ -1072,6 +1153,39 @@ impl RamRandomization {
             }
             if !(0 <= lo && lo <= hi && hi <= 14) {
                 return Err(format!("room_kills: {room}: range must satisfy 0 <= lo <= hi <= 14, got [{lo}, {hi}]"));
+            }
+        }
+        for (room, text) in &self.room_kills_evidence {
+            if !self.room_kills.contains_key(room) {
+                return Err(format!("room_kills_evidence: {room}: no `room_kills` entry of that key stages anything"));
+            }
+            if !cites_measurement(text) {
+                return Err(format!(
+                    "room_kills_evidence: {room}: name the run (NAME/RUN) or the queue job (#1234) that shows a \
+                     from-scratch teacher fails the room without the staged start, got {text:?}"
+                ));
+            }
+        }
+        if self.room_kills_need_evidence
+            && let Some(room) = self.room_kills.keys().find(|room| !self.room_kills_evidence.contains_key(*room))
+        {
+            return Err(format!(
+                "room_kills: {room}: staged kills are off by default (the owner, Dec 3); an entry needs its \
+                 `room_kills_evidence: {{'{room}': 'NAME/RUN ...'}}`: the run or job showing a from-scratch teacher \
+                 cannot learn the room otherwise"
+            ));
+        }
+        for (setting, text) in &self.reasons {
+            if !DRAW_SETTINGS.contains(&setting.as_str()) {
+                return Err(format!("reasons: {setting:?} is no hearts or bombs draw setting ({DRAW_SETTINGS:?})"));
+            }
+            if text.trim().is_empty() {
+                return Err(format!("reasons: {setting}: says nothing"));
+            }
+        }
+        for (door, text) in &self.fallback_doors {
+            if door.trim().is_empty() || text.trim().is_empty() {
+                return Err(format!("fallback_doors: {door:?}: a glob of seed doors and why they keep the old draws"));
             }
         }
         for (room, &(lo, hi)) in &self.room_bombs {
@@ -1242,6 +1356,17 @@ pub struct SpecialistConfig {
     /// Share of resets drawn from the harvested dir (0, the default: harvested starts are opt-in).
     #[serde(default)]
     pub harvested_fraction: f64,
+    /// `arrivals_from: 2.0.2.0` (2.0.3.0; the owner, Dec 3: "teachers may also start from arrivals harvested from the
+    /// previous model's whole games [...] the hearts and bombs draws are refitted from 2.0.2.0's whole games by
+    /// default"): the previous model whose whole games this task's arrivals come from, by the name its harvest and
+    /// its fitted table were made under. While it is set, a `chain_hp` or `chain_bombs` draw reads only a fitted
+    /// table keyed by door that says it was fitted from that model ([`GameData::arrivals`]; before the refit, a table
+    /// of the old format, it draws nothing from the table), and a harvested folder drawn at `harvested_fraction` must
+    /// say it was harvested from it (`triforce.inputs.check_harvested`): a table keyed by door or a harvest of another
+    /// model, or one that says nothing, is refused ([`GameData::check_chain_hp`]). The generation's default is in
+    /// `specialists/d3first/_generation.yaml`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrivals_from: Option<String>,
     /// `demos: {files: [NAME, ...], coeff: C}` (round 40): demonstration files (`triforce.demos`) the task's
     /// trainings clone at weight `C` (`train --demos`'s term), each named relative to the `demos` data kind
     /// (`triforce.paths.data_dir('demos')`: the checkout's `target/demos` while it has one, else the store's current
@@ -1679,6 +1804,70 @@ pub fn fnmatch(pattern: &[u8], name: &[u8]) -> bool {
     }
 }
 
+/// One door's arrivals in a fitted table ([`ArrivalTable`]): the hearts and the bombs each arrival held, index for
+/// index.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DoorArrivals {
+    pub hearts: Vec<f64>,
+    pub bombs: Vec<u8>,
+    /// The door's room (its key read as a start state's name).
+    #[serde(skip, default = "no_room")]
+    pub location: MapLocation,
+}
+
+fn no_room() -> MapLocation {
+    MapLocation::new(0, 0, false)
+}
+
+/// A fitted table keyed by door (2.0.3.0; the owner, Dec 3: "the hearts and bombs draws are refitted from 2.0.2.0's
+/// whole games by default"; `python -m triforce.chain_hp --model NAME` writes it): `{"format": 2, "provenance":
+/// {"model": NAME, ...}, "doors": {"7_1cw": {"hearts": [...], "bombs": [...]}}}`. A door is a start state's name
+/// without its chain (`start_states::StateName::stem`: room, side and route visit), so a room entered from two sides
+/// (Patra's 9:0x27 from W and from N) has an entry a side; the table of the old format had one a room (M22).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ArrivalTable {
+    /// `provenance.model`: the model whose whole games the table was fitted from, by the name a task's
+    /// `arrivals_from` gives it.
+    pub model: Option<String>,
+    pub doors: HashMap<String, DoorArrivals>,
+}
+
+impl ArrivalTable {
+    /// Parses a table of format 2 (`rel` names the file in errors); refuses another format, a door key that is no
+    /// start state's stem, and a door whose hearts and bombs are not one of each an arrival.
+    pub fn parse(value: serde_json::Value, rel: &str) -> Result<ArrivalTable, ConfigError> {
+        #[derive(Deserialize)]
+        struct Raw {
+            format: u32,
+            #[serde(default)]
+            provenance: serde_json::Value,
+            doors: HashMap<String, DoorArrivals>,
+        }
+        let raw: Raw = serde_json::from_value(value).map_err(|e| ConfigError(format!("{rel}: {e}")))?;
+        if raw.format != 2 {
+            return err(format!("{rel}: format {} is not one this code reads (2: arrivals by door)", raw.format));
+        }
+        let mut doors = raw.doors;
+        for (door, arrivals) in &mut doors {
+            let Some(named) = crate::start_states::StateName::parse(&format!("{door}_0")).filter(|n| n.stem() == *door)
+            else {
+                return err(format!("{rel}: doors: {door:?} is no door (a start state's name without its chain: '7_1cw')"));
+            };
+            if arrivals.hearts.len() != arrivals.bombs.len() {
+                return err(format!(
+                    "{rel}: doors: {door}: {} hearts and {} bombs: one of each an arrival",
+                    arrivals.hearts.len(),
+                    arrivals.bombs.len()
+                ));
+            }
+            arrivals.location = named.location;
+        }
+        let model = raw.provenance.get("model").and_then(|m| m.as_str()).map(str::to_owned);
+        Ok(ArrivalTable { model, doors })
+    }
+}
+
 /// `specialists/`, `triforce/game.yaml`, `triforce/routes.yaml`, `triforce/chain_hp.json`,
 /// `triforce/heart_value.json`, states and trajectories, loaded once and cross-checked.
 #[derive(Clone, Debug)]
@@ -1688,8 +1877,13 @@ pub struct GameData {
     /// routes.yaml `families`: specialist -> rooms, in file order.
     pub families: IndexMap<String, Vec<MapLocation>>,
     /// Room key ('1:0x44', '0:0x77:cave') -> hearts chain runs entered it with; phase X: a route namespace's profiles
-    /// (`triforce/chain_hp.<ns>.json`) under `<ns>:<room key>` ([`chain_key`]).
+    /// (`triforce/chain_hp.<ns>.json`) under `<ns>:<room key>` ([`chain_key`]). The tables of the old format; one
+    /// keyed by door is in `arrival_tables`.
     pub chain_hp: HashMap<String, Vec<f64>>,
+    /// Per route state namespace ("" for bare names) its fitted table of the format keyed by door (2.0.3.0,
+    /// [`ArrivalTable`]: the same file, `triforce/chain_hp[.<ns>].json`, once `python -m triforce.chain_hp --model`
+    /// has refitted it).
+    pub arrival_tables: HashMap<String, Arc<ArrivalTable>>,
     /// `triforce/heart_value.json` (None without one): what a heart is worth at each route step of a route with bare
     /// state names (`d2first`).
     pub heart_values: Option<Arc<HeartValues>>,
@@ -1892,13 +2086,20 @@ impl GameData {
         namespaces.sort_unstable();
         namespaces.dedup();
         let mut chain_hp: HashMap<String, Vec<f64>> = HashMap::new();
+        let mut arrival_tables = HashMap::new();
         for ns in std::iter::once(None).chain(namespaces.iter().copied().map(Some)) {
             let rel = namespace_file("chain_hp", ns);
             if !root.join(&rel).exists() {
                 continue;
             }
+            let text = read(&rel)?;
+            let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| ConfigError(format!("{rel}: {e}")))?;
+            if value.get("doors").is_some() {
+                arrival_tables.insert(ns.unwrap_or("").to_owned(), Arc::new(ArrivalTable::parse(value, &rel)?));
+                continue;
+            }
             let profile: HashMap<String, Vec<f64>> =
-                serde_json::from_str(&read(&rel)?).map_err(|e| ConfigError(format!("{rel}: {e}")))?;
+                serde_json::from_value(value).map_err(|e| ConfigError(format!("{rel}: {e}")))?;
             chain_hp.extend(profile.into_iter().map(|(k, v)| match ns {
                 Some(ns) => (format!("{ns}:{k}"), v),
                 None => (k, v),
@@ -1962,6 +2163,7 @@ impl GameData {
             map: Arc::new(map),
             families,
             chain_hp,
+            arrival_tables,
             heart_values,
             namespace_heart_values,
             specialists,
@@ -2077,9 +2279,34 @@ impl GameData {
     }
 
     /// Hearts chain runs entered `location` with on the routes of state namespace `ns` (None: bare names; empty
-    /// when unknown).
+    /// when unknown), in a table of the old format (by room).
     pub fn chain_profile(&self, ns: Option<&str>, location: MapLocation) -> Option<&[f64]> {
         self.chain_hp.get(&chain_key(ns, location)).map(Vec::as_slice)
+    }
+
+    /// What a seed reset from the start state `name` (namespace `ns`, room `location`) may draw from the fitted
+    /// table: the arrivals of the state's door (its room, side and route visit) where the namespace's table is keyed
+    /// by door ([`ArrivalTable`]; None for a door it lacks, or a name that is no door's: the game start), else an old
+    /// table's hearts for the room. A task that names the model its arrivals come from (`from`, its `arrivals_from`)
+    /// draws only from a table fitted from that model: before the refit (no table keyed by door in the namespace)
+    /// it draws nothing from the table, and its `hp` and `bombs` draws stand ([`Self::check_chain_hp`]).
+    pub fn arrivals(
+        &self,
+        ns: Option<&str>,
+        name: &str,
+        location: MapLocation,
+        from: Option<&str>,
+    ) -> Option<crate::start_states::Arrivals<'_>> {
+        use crate::start_states::{Arrivals, StateName};
+        match self.arrival_tables.get(ns.unwrap_or("")) {
+            Some(table) if from.is_none_or(|model| table.model.as_deref() == Some(model)) => {
+                let door = table.doors.get(&StateName::parse(name)?.stem())?;
+                Some(Arrivals { hearts: &door.hearts, bombs: Some(&door.bombs) })
+            }
+            Some(_) => None,
+            None if from.is_some() => None,
+            None => self.chain_profile(ns, location).map(|hearts| Arrivals { hearts, bombs: None }),
+        }
     }
 
     /// The reset rule of starts in namespace `ns` (None: bare names; None when the namespace has no `entry_rule`
@@ -2138,29 +2365,57 @@ impl GameData {
         self.heart_values_in(config, true)
     }
 
-    /// A config that draws chain health (`ram_randomization.chain_hp > 0`) needs a chain profile with at least
-    /// [`MIN_CHAIN_SAMPLES`] arrivals for one of its rooms, in every state namespace it draws states from
-    /// (`triforce/chain_hp.json`, phase X `triforce/chain_hp.<ns>.json`); without one every reset would silently fall
-    /// back to the `hp` draw (`start_states::ram_randomization_values`).
+    /// A config that draws from the fitted table (`ram_randomization.chain_hp` or `chain_bombs` above 0) needs, in
+    /// every state namespace it draws states from (`triforce/chain_hp.json`, phase X `triforce/chain_hp.<ns>.json`), a
+    /// table with at least [`MIN_CHAIN_SAMPLES`] arrivals for one of its rooms: without one every reset would
+    /// silently fall back to the `hp` draw (`start_states::ram_randomization_values`). `chain_bombs` needs the table
+    /// keyed by door, which holds bombs. A config that names the model its arrivals come from (`arrivals_from`)
+    /// draws only from a table keyed by door that says it was fitted from that model (2.0.3.0; M22: both generations
+    /// drew a table fitted from older play, and nothing said so): one of another model, or that does not say, is
+    /// refused; where the namespace has no table keyed by door (before the refit: the old format, or none) nothing
+    /// is drawn from it ([`Self::arrivals`]) and nothing is asked of it.
     pub fn check_chain_hp(&self, config: &SpecialistConfig) -> Result<(), ConfigError> {
         self.chain_hp_in(config, true)
     }
 
     fn chain_hp_in(&self, config: &SpecialistConfig, spaced: bool) -> Result<(), ConfigError> {
-        if !config.ram_randomization.chain_hp.is_some_and(|p| p > 0.0) {
+        let spec = &config.ram_randomization;
+        let bombs = spec.chain_bombs.is_some_and(|p| p > 0.0);
+        if !spec.chain_hp.is_some_and(|p| p > 0.0) && !bombs {
             return Ok(());
         }
         for ns in self.drawn_namespaces(config, spaced) {
-            let profiled = config
-                .rooms
-                .iter()
-                .any(|room| self.chain_profile(ns, *room).is_some_and(|s| s.len() >= MIN_CHAIN_SAMPLES));
+            let file = namespace_file("chain_hp", ns);
+            let table = self.arrival_tables.get(ns.unwrap_or(""));
+            if let Some(named) = &config.arrivals_from {
+                let Some(fitted) = table else { continue };
+                if fitted.model.as_deref() != Some(named.as_str()) {
+                    return err(format!(
+                        "{}: arrivals_from names {named:?} as the model its arrivals come from, and {file} {}: refit it \
+                         with `python -m triforce.chain_hp --model {named} ...`",
+                        config.name,
+                        fitted.model.as_deref().map_or_else(
+                            || "does not say what it was fitted from".to_owned(),
+                            |model| format!("was fitted from {model:?}")
+                        )
+                    ));
+                }
+            }
+            let profiled = match table {
+                Some(table) => table
+                    .doors
+                    .values()
+                    .any(|door| door.hearts.len() >= MIN_CHAIN_SAMPLES && config.rooms.contains(&door.location)),
+                None => config
+                    .rooms
+                    .iter()
+                    .any(|room| self.chain_profile(ns, *room).is_some_and(|s| s.len() >= MIN_CHAIN_SAMPLES)),
+            };
             if !profiled {
                 return err(format!(
-                    "{}: ram_randomization.chain_hp needs {} profiles with at least {MIN_CHAIN_SAMPLES} arrivals for \
+                    "{}: ram_randomization.chain_hp needs {file} profiles with at least {MIN_CHAIN_SAMPLES} arrivals for \
                      one of its rooms {} (build them with `python -m triforce.chain_hp <chain jsonl>`{}){}",
                     config.name,
-                    namespace_file("chain_hp", ns),
                     fmt_rooms(&config.rooms.iter().copied().collect()),
                     ns.map_or(String::new(), |ns| format!(
                         " of a route of namespace {ns} that run through these rooms, `--out {}`: a route's table must \
@@ -2169,6 +2424,13 @@ impl GameData {
                         namespace_file("chain_hp", Some(ns))
                     )),
                     ns.map_or(String::new(), |_| " or train on the other routes' states only (`state_routes:`)".into())
+                ));
+            }
+            if bombs && table.is_none() {
+                return err(format!(
+                    "{}: ram_randomization.chain_bombs needs {file} keyed by door with each arrival's bombs; it is of \
+                     the old format (hearts by room): refit it with `python -m triforce.chain_hp --model NAME ...`",
+                    config.name
                 ));
             }
         }
@@ -2297,6 +2559,112 @@ mod tests {
             let e = minimal(&format!("ram_randomization: {bad}\n")).unwrap_err().0;
             assert!(e.contains(why), "{bad}: {e}");
         }
+    }
+
+    /// 2.0.3.0 (the owner, Dec 3: "staged kills are off by default, kept only where a from-scratch teacher can't learn
+    /// the room otherwise, with the evidence written down"): under `room_kills_need_evidence` a staged room is refused
+    /// without a `room_kills_evidence` entry of its key, and the entry must cite the run or job that showed it; a
+    /// family's own file, not held to the switch, loads as it always did.
+    #[test]
+    fn staged_kills_need_their_evidence_where_the_generation_says_so() {
+        let staged = "room_kills: {'(7, 0x49)': [1, 5], '(7, 0x1a)': [1, 5]}";
+        assert!(minimal(&format!("ram_randomization: {{{staged}}}\n")).is_ok(), "no switch: the families' files");
+        let need = |rest: &str| {
+            minimal(&format!("ram_randomization: {{room_kills_need_evidence: true, {staged}{rest}}}\n"))
+        };
+        let e = need("").unwrap_err().0;
+        assert!(e.contains("room_kills") && e.contains("room_kills_evidence") && e.contains("off by default"), "{e}");
+        let one = ", room_kills_evidence: {'(7, 0x49)': 'gen3-goriya/s1 ended 7x49 at 0.02 after 20M steps'}";
+        let e = need(one).unwrap_err().0;
+        assert!(e.contains("(7, 0x1a)"), "the other room has none: {e}");
+        let both = ", room_kills_evidence: {'(7, 0x49)': 'gen3-goriya/s1 ended 7x49 at 0.02', '(7, 0x1a)': 'job #4012'}";
+        let c = need(both).unwrap();
+        assert_eq!(c.ram_randomization.staged_rooms(None).len(), 2);
+        for (bad, why) in [
+            (", room_kills_evidence: {'(7, 0x49)': 'the room is hard', '(7, 0x1a)': 'job #4012'}", "name the run"),
+            (", room_kills_evidence: {'(7, 0x49)': 'see docs/lab.md', '(7, 0x1a)': 'job #4012'}", "name the run"),
+            (
+                ", room_kills_evidence: {'(7, 0x49)': 'a/b', '(7, 0x1a)': '#1', '(7, 0x1b)': 'a/b'}",
+                "no `room_kills` entry",
+            ),
+        ] {
+            let e = need(bad).unwrap_err().0;
+            assert!(e.contains(why), "{bad}: {e}");
+        }
+        // The switch alone refuses nothing; a config without staged rooms serializes without the new keys.
+        let off = minimal("ram_randomization: {room_kills_need_evidence: true}\n").unwrap();
+        assert!(off.ram_randomization.room_kills.is_empty());
+        let plain = minimal("ram_randomization: {hp: [0.15, max]}\n").unwrap().to_json();
+        for key in ["room_kills_need_evidence", "room_kills_evidence", "reasons", "chain_bombs", "fallback_doors"] {
+            assert!(plain["ram_randomization"].get(key).is_none(), "{key} is written only when set");
+        }
+        assert!(plain.get("arrivals_from").is_none());
+        // A declared fallback door says why it keeps the old draws.
+        let declared = minimal("ram_randomization: {fallback_doors: {'9_*': 'Dungeon 9: another route there'}}\n");
+        assert_eq!(declared.unwrap().ram_randomization.fallback_doors.len(), 1);
+        let e = minimal("ram_randomization: {fallback_doors: {'9_*': ' '}}\n").unwrap_err().0;
+        assert!(e.contains("fallback_doors"), "{e}");
+    }
+
+    #[test]
+    fn a_measurement_is_a_run_or_a_job() {
+        let cited =
+            ["gen3-goriya/s1: 7x49 0.02", "(gen2-walkers/s1-it000250)", "queue job #3378, 300 runs", "`gen1-one/c1-768`."];
+        for text in cited {
+            assert!(cites_measurement(text), "{text}");
+        }
+        let not_cited =
+            ["", "hard room", "round26.md", "docs/experiments/round26.md", "docs/lab.md", "# 12", "7/8 runs", "#"];
+        for text in not_cited {
+            assert!(!cites_measurement(text), "{text}");
+        }
+    }
+
+    /// `room_kills: null` in a file that extends another takes the base's staged rooms away (a mapping would be
+    /// merged key by key and keep them); the file's own entries, set after it, stand.
+    #[test]
+    fn a_null_clears_the_staged_rooms_of_the_files_before_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+        write(
+            "family.yaml",
+            "name: t\nrooms: ['(1, 0x73)']\nsuccess: [exit-correct]\n\
+             ram_randomization: {hp: [0.15, max], room_kills: {'(7, 0x49)': [1, 5]}, room_kills_share: 0.5}\n",
+        );
+        write(
+            "_generation.yaml",
+            "ram_randomization: {room_kills: null, room_kills_share: null, room_kills_need_evidence: true}\n",
+        );
+        write("off.yaml", "extends: [family.yaml, _generation.yaml]\n");
+        write("merged.yaml", "extends: family.yaml\nram_randomization: {room_kills: {}}\n");
+        write(
+            "kept.yaml",
+            "extends: [family.yaml, _generation.yaml]\n\
+             ram_randomization: {room_kills: {'(7, 0x1a)': [1, 2]}, room_kills_evidence: {'(7, 0x1a)': 'job #7'}}\n",
+        );
+        let load = |name: &str| SpecialistConfig::from_file(&dir.path().join(name), Some(&GameMap::builtin())).unwrap();
+        let off = load("off.yaml").ram_randomization;
+        assert!(off.room_kills.is_empty() && off.room_kills_share.is_none() && off.room_kills_need_evidence);
+        assert!(off.hp.is_some(), "the rest of the family's draws stay");
+        assert_eq!(load("merged.yaml").ram_randomization.room_kills.len(), 1, "an empty mapping keeps the base's");
+        let kept = load("kept.yaml").ram_randomization;
+        assert_eq!(kept.staged_rooms(None), [((7, 0x1a), (1, 2))]);
+    }
+
+    /// `ram_randomization.reasons` names hearts and bombs draw settings only, and says something.
+    #[test]
+    fn reasons_name_draw_settings() {
+        let c = minimal("ram_randomization: {full_hp: 0.25, reasons: {full_hp: 'Teach61: M18'}}\n").unwrap();
+        assert_eq!(c.ram_randomization.reasons["full_hp"], "Teach61: M18");
+        for (bad, why) in [
+            ("{reasons: {help_count: 'x'}}", "no hearts or bombs draw setting"),
+            ("{reasons: {hp: ' '}}", "says nothing"),
+        ] {
+            let e = minimal(&format!("ram_randomization: {bad}\n")).unwrap_err().0;
+            assert!(e.contains(why), "{bad}: {e}");
+        }
+        let e = minimal("ram_randomization: {chain_bombs: 2}\n").unwrap_err().0;
+        assert!(e.contains("chain_bombs") && e.contains("probability"), "{e}");
     }
 
     /// `ram_randomization.room_bombs` (round 39): any room, a bombs range, a share in [0, 1].

@@ -52,6 +52,12 @@ Dungeon 3's triforce to Dungeon 4's, and so on (round40.md "Stage 2" §1).
 - **Fix:** the pool draws only its namespaces; snapshot `261124-gen2` (11,515 files out); `start_on_route` checked
   at every harvested reset; `python -m triforce.harvest_audit audit`; then harvested states retired for the teachers
   (round 43, `harvested_fraction: 0`).
+- **Later (Dec 3):** harvested starts come back for 2.0.3.0 as the previous model's whole-game arrivals (the owner:
+  "real states from real play"). A harvest of `python -m triforce.arrivals harvest` carries a manifest
+  (`harvest.json`: the model, the games, the route's steps, the walk and the state format it was last validated
+  against), and a training or a measurement that draws it is refused when the model is not the one the task names
+  or the route, walk or format is no longer this checkout's (`inputs.check_harvested`, `eval-chain --arrivals`);
+  `arrivals validate` checks every state against the route again.
 - **Check:** [P2](training-preflight.md#p2-every-input-is-of-this-code-this-walk-and-this-route) (every data input
   of this route, order and walk), [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals) (the hearts and
   counters a start holds against what chains bring).
@@ -304,6 +310,11 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   from D7's entrance), where the segment was 56.0% against 78.3% (46 runs end at 7x1b, 51 at 7x1c; jobs 3379 and
   2568); both gen2 Goriya seeds (5 h 57 min, round41.md; 7 h 46 min, job #3316) trained this way.
 - **Fix:** 7x1b out of `room_kills` (Teach61, r41-int `141a6f0a`). 7x49 and 7x1a are still staged (Dec 2).
+- **Later (Dec 3):** the owner, for 2.0.3.0: "staged kills are off by default, kept only where a from-scratch
+  teacher can't learn the room otherwise, with the evidence written down." Every `d3first` task's staged kills are
+  off (7x49 and 7x1a with the eleven others: `specialists/d3first/_staged_kills_off.yaml`, training-preflight.md
+  P1); the loader refuses an entry without its `room_kills_evidence`, `tests/test_starts.py` holds every task to it,
+  and `training_starts.py` reports one as an error, no longer a look.
 - **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals).
 
 ### M22. The `chain_hp` table both generations drew from was made from older chains than the starts it served (Nov 20-Dec 2)
@@ -328,5 +339,13 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   (7.13), as the arrivals. Trainings started before it keep the old draws. The starts report flags a door that draws
   from the table far from the arrivals either way, and the inputs report prints the table's date against the last
   walk and route change.
+- **Later (Dec 3):** for 2.0.3.0 (the owner: "the hearts and bombs draws are refitted from 2.0.2.0's whole games by
+  default") the table can say what it is: `python -m triforce.chain_hp --model VERSION` fits it from the named
+  model's whole games only, keyed by door (9x27 from W and from N apart), each arrival's bombs beside its hearts,
+  with the chain files, the route's steps and the walk it was fitted under. A task that names the model
+  (`arrivals_from`, every `d3first` task since Dec 3) draws only from a table fitted from it: nothing from one of
+  the old format, and one fitted from another refuses it; `training_inputs.py` and `training_starts.py` print what
+  the table says and whether the route or the walk changed since. Not yet refitted: today's table is still
+  Teach61's, by room, and no `d3first` task draws from it.
 - **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals),
   [P2](training-preflight.md#p2-every-input-is-of-this-code-this-walk-and-this-route).

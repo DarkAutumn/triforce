@@ -750,7 +750,9 @@ def main(argv=None) -> Path:
     source = resolve_warm_start(warm_start, registry.models_root(args.models_dir)) if warm_start else None
     if args.start_state is None:
         trajectories = curriculum_dir(args, config, probe.folder('trajectories'))
-        check_task(config, args.states_dir, trajectories)
+        fallback = check_task(config, args.states_dir, trajectories)
+        for door, why in fallback.items():
+            print(f"{specialist}: seed door {door} keeps the hp and bombs draws: {why}", file=sys.stderr, flush=True)
         # 2.0.3.0: a start inside a room without the watch is reported, not refused (an owner question).
         if (note := watch_note(config, trajectories)) is not None:
             print(f"note: {note}", file=sys.stderr, flush=True)

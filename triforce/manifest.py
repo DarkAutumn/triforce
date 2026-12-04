@@ -275,6 +275,9 @@ def chain(args, route, policies, act: Optional[str] = None) -> dict:
     elif route.checkpoint is None:
         path = state_path(route.start_state)
         data['start_state'] = {'file': label(path), **tree([path])}
+        if route.arrivals is not None:      # 2.0.3.0: the runs start from a set's arrivals at that state's door
+            from .runner import route_header  # pylint: disable=import-outside-toplevel
+            data['arrivals'] = route_header(route)['arrivals']
     return build('chain', arguments_=vars(args), seeds={'first_seed': args.first_seed, 'runs': args.runs},
                  task={'route': route.name, 'configs': played['configs']}, data=data,
                  networks=played['networks'], models=models(args.models_dir))

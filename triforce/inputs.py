@@ -8,7 +8,13 @@ A task (``specialists/<name>.yaml`` or an experiment's yaml) declares:
   glob that matched nothing was dropped and the family trained on the others).
 - ``harvested_fraction`` > 0: harvested start states the resets draw; **the family's harvested dir must hold some
   of its namespaces** (``check_harvested``; the native pool refuses too, at build and when a file goes missing under
-  a running pool).
+  a running pool), **and be a harvest it may draw** (2.0.3.0, ``triforce.arrivals``: of the model ``arrivals_from``
+  names, of its route, validated against today's route, walk and state format; M2, M3).
+- ``ram_randomization.chain_hp`` / ``chain_bombs`` > 0 with ``arrivals_from`` naming a model (2.0.3.0): the seed
+  resets draw hearts and bombs from the fitted table; **the namespace's table must be fitted from that model on
+  today's route's steps** (``check_arrival_table``: before the refit such a task drew nothing from it without a word),
+  **and every seed door with fewer than ``MIN_CHAIN_SAMPLES`` arrivals there is declared**, by the table
+  (``provenance.mapping.unfitted``: after a route change) or by the task (``ram_randomization.fallback_doors``).
 - ``curriculum.enabled``: a track for **every seed state, except those ``curriculum.untracked`` declares** (globs of
   state names; ``check_curriculum``: a seed state without a track trained without one, seen only in ``run.json``),
   and **no track from a door that waits for its route's next walk** (``check_pending_tracks``: the native curriculum
@@ -28,7 +34,7 @@ import fnmatch
 import json
 import os
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Optional
 
@@ -71,15 +77,94 @@ def _routes(config) -> str:
 
 def check_harvested(config, states_dir=None) -> list[str]:
     """The harvested start states the family draws (``harvested_fraction`` > 0; none drawn: []); raises
-    ``MissingInput`` when it draws them and its harvested dir holds none of its namespaces."""
+    ``MissingInput`` when it draws them and its harvested dir holds none of its namespaces, or (2.0.3.0) when the
+    harvest is not one it may draw (``arrivals.harvest_problems`` of the folder the family's states are in: the
+    harvest of another model than the task's ``arrivals_from``, of another route, or last validated against another
+    route, walk or state format than this checkout's; a task that names a model also needs the harvest to say what it
+    is of, its ``harvest.json``)."""
     if config.harvested_fraction <= 0:
         return []
     found = config.resolve_harvested_states(states_dir)
+    folder = config.harvested_dir(states_dir)
     if not found:
-        folder = config.harvested_dir(states_dir)
         raise MissingInput(f"{config.name} draws {config.harvested_fraction:.0%} of its resets from harvested start "
                            f"states and {folder} holds none ({_routes(config)}){_where('harvested', folder)}")
+    from .arrivals import harvest_problems  # pylint: disable=import-outside-toplevel
+    problems = harvest_problems(Path(folder).parent, config.arrivals_from, config.to_dict().get('state_routes'))
+    if problems:
+        raise MissingInput(f"{config.name} draws {config.harvested_fraction:.0%} of its resets from harvested start "
+                           f"states it may not draw: {'; '.join(problems)}")
     return found
+
+
+def check_arrival_table(config, states_dir=None) -> dict[str, str]:
+    """The fitted table a task draws its seed resets' hearts and bombs from (2.0.3.0: ``ram_randomization.chain_hp``
+    or ``chain_bombs`` above 0 with ``arrivals_from`` naming the model; the review of ``starts65``: before the refit
+    such a task silently drew nothing from it, the Nov 23 failure, "a run drew nothing from an input that was not
+    there"). Returns the seed doors that keep the ``hp`` and ``bombs`` draws, door -> why: the table holds fewer than
+    ``MIN_CHAIN_SAMPLES`` arrivals there and says why (``provenance.mapping.unfitted``: after the route change) or the
+    task declares it (``ram_randomization.fallback_doors``, globs of doors with the reason); {} for a task that draws
+    nothing from a named model's table. Raises ``MissingInput`` when a namespace the task draws seed states from has
+    no table fitted from that model on today's route's steps (none, the old format, another model, another route's
+    steps), naming the refit and the overlay that trains on the old draws instead; or when a seed door falls back
+    and nothing declares it. The native loader (``env::config::GameData::check_chain_hp``) checks the table's model
+    for every load and refuses nothing before the refit: every specialist loads, a training does not start."""
+    from .arrivals import door_name, route_identity   # pylint: disable=import-outside-toplevel
+    from .chain_hp import table_path                   # pylint: disable=import-outside-toplevel
+    spec, named = config.to_dict()['ram_randomization'], config.arrivals_from
+    shares = {key: spec.get(key) or 0.0 for key in ('chain_hp', 'chain_bombs')}
+    if named is None or not any(share > 0 for share in shares.values()):
+        return {}
+    drawn = ' and '.join(f"{key} {share:g}" for key, share in shares.items() if share > 0)
+    declared = spec.get('fallback_doors') or {}
+    by_namespace = defaultdict(list)
+    for seed in sorted(_stem(p) for p in config.resolve_start_states(states_dir)):
+        by_namespace[_native.state_namespace(seed)].append(seed)
+    fallback = {}
+    for ns, seeds in sorted(by_namespace.items(), key=str):
+        path = Path(table_path(ns))
+        table = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else None
+        provenance = (table or {}).get('provenance') or {}
+        if table is None:
+            problem = f"{path} is not there"
+        elif 'doors' not in table:
+            problem = f"{path} is of the old format (hearts by room, fitted from no named model's play)"
+        elif provenance.get('model') != named:
+            problem = f"{path} was fitted from {provenance.get('model')!r}"
+        elif (provenance.get('identity') or {}).get('route_steps_sha256') != route_identity(provenance.get('route')):
+            problem = (f"{path} was fitted on route {provenance.get('route')}'s steps as they were, not today's (a "
+                       f"route change moves its doors)")
+        else:
+            problem = None
+        if problem:
+            raise MissingInput(
+                f"{config.name} draws {drawn} of its seed resets' hearts and bombs from the table fitted from "
+                f"{named}'s arrivals (arrivals_from), and {problem}: refit it, a queue job, with `python -m "
+                f"triforce.chain_hp --model {named}` and commit {path.name}; or train on the hp and bombs draws alone "
+                f"with an overlay of the task: `ram_randomization: {{chain_hp: 0, chain_bombs: 0, reasons: "
+                f"{{chain_hp: WHY, chain_bombs: WHY}}}}`")
+        unfitted = (provenance.get('mapping') or {}).get('unfitted') or {}
+        missing = []
+        for seed in seeds:
+            named_door = _native.state_name(seed)
+            if named_door is None:
+                continue
+            door = door_name(*named_door)
+            if len((table['doors'].get(door) or {}).get('hearts') or []) >= _native.MIN_CHAIN_SAMPLES:
+                continue
+            why = unfitted.get(door) or next((reason for glob, reason in declared.items()
+                                              if fnmatch.fnmatchcase(door, glob)), None)
+            if why is None:
+                missing.append(door)
+            else:
+                fallback[door] = why
+        if missing:
+            missing = sorted(set(missing))
+            raise MissingInput(
+                f"{config.name}: {path} holds fewer than {_native.MIN_CHAIN_SAMPLES} arrivals at {len(missing)} of its "
+                f"seed doors, which then keep the hp and bombs draws, and neither the table nor the task says why: "
+                f"{missing}. Declare them in the task's ram_randomization.fallback_doors (a door glob: the reason)")
+    return fallback
 
 
 def small_harvested_entries(found: list[str]) -> dict[str, int]:
@@ -255,15 +340,18 @@ def check_pending_refit(config, states_dir=None, trajectories: Optional[str] = N
     return late
 
 
-def check_task(config, states_dir=None, trajectories: Optional[str] = None) -> None:
-    """Every input a training of ``config`` declares (``trajectories``: its curriculum's folder, None without one)."""
+def check_task(config, states_dir=None, trajectories: Optional[str] = None) -> dict[str, str]:
+    """Every input a training of ``config`` declares (``trajectories``: its curriculum's folder, None without one).
+    Returns the seed doors that keep the hp and bombs draws, with why (``check_arrival_table``)."""
     check_start_states(config, states_dir)
     check_pending_walk(config, states_dir)
     check_harvested(config, states_dir)
+    fallback = check_arrival_table(config, states_dir)
     if trajectories is not None:
         check_curriculum(config, trajectories, states_dir)
         check_pending_tracks(config, trajectories, states_dir)
     check_pending_refit(config, states_dir, trajectories)
+    return fallback
 
 
 def unwatched_track_points(trajectories) -> dict[str, list[str]]:

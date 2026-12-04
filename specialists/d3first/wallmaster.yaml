@@ -20,21 +20,6 @@ reward:
 obs:
   objective: true
   target: true
-ram_randomization:
-  hp:
-  - 0.15
-  - max
-  full_hp: 0.5
-  bombs:
-  - 0
-  - 8
-  bombs_share: 0.5
-  room_kills:
-    (7, 0x0d):
-    - 1
-    - 4
-  room_kills_share: 0.5
-  chain_hp: 1.0
 items:
   bombs: tenth
   candle: true                            # round 40 (Switch40): 7:0x0d's Wallmasters burn while the Bubbles block the sword (BOOMERANG stays on)

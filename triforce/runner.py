@@ -50,7 +50,8 @@ class Route:
     'granted': [bombs, keys, rupees], 'route_granted': [bombs, keys, rupees]}``: the state another run ended in,
     e.g. ``Replay.states()[-1]``, and the items a room and a route step granted that Link still holds there).  The
     end: ``terminal`` (a room), or ``stop_step`` (a route step, reached by the route's own exit), or neither: the
-    route's last triforce.  ``start_step``: the route step the start is on."""
+    route's last triforce.  ``start_step``: the route step the start is on.  ``arrivals``: with a start state, the
+    arrival states at its door each run starts from instead (the run's by its seed, ``_native.arrival_index``)."""
     name: str
     start_state: str
     terminal: Optional[MapLocation] = None
@@ -60,17 +61,23 @@ class Route:
     start_step: int = 0
     clips: bool = True                          # the run-time clips switch a run starts with (round 22)
     clips_off_from: Optional[object] = None     # turn it off on entering this route step (int) or room (MapLocation)
+    # Whole-game arrivals the runs start from in place of the start state's machine (2.0.3.0, ``Route.load``):
+    # ``{'set', 'model', 'door', 'states': [paths, sorted]}``; None: the start state itself.
+    arrivals: Optional[dict] = None
 
     @staticmethod
     def load(name: str, stop_at: Optional[MapLocation] = None, start_from: Optional[str] = None,
              states_dir=None, *, stop_step: Optional[int] = None, power_on: Optional[dict] = None,
-             checkpoint: Optional[dict] = None, clips: bool = True, clips_off_from=None) -> 'Route':
+             checkpoint: Optional[dict] = None, clips: bool = True, clips_off_from=None,
+             arrivals: Optional[str] = None) -> 'Route':
         """Loads a route from routes.yaml.  ``stop_at`` ends it on entering that room, ``stop_step`` on reaching
         that route step, instead of on its last step's triforce.  One of ``start_from`` (a savestate, e.g. a
         route entry state like ``2_7ds_0``, in ``states_dir``, default ``paths.STATES_DIR``, or a path),
         ``power_on`` and ``checkpoint`` replaces the game start (``Route``).  The start state must exist, the
         stop must be after the start's route step, and a power-on name and delay must be ones the game takes
-        (the native ``Route`` checks the same when the chain task is built)."""
+        (the native ``Route`` checks the same when the chain task is built).  ``arrivals`` (with ``start_from``): a
+        set of whole-game arrivals (a harvest's folder or a harvested snapshot's name, ``triforce.arrivals``); each
+        run then starts from the set's arrival at ``start_from``'s door that its seed picks."""
         # pylint: disable=too-many-arguments, too-many-branches
         try:
             steps = _native.route_steps(name)
@@ -127,7 +134,20 @@ class Route:
         if stop_step is not None and not start < stop_step < len(steps):
             raise RunnerError(f"--stop-at step:{stop_step} is not a step of route '{name}' after the start step "
                               f"{start}; steps: {start + 1}..={len(steps) - 1}")
-        return Route(name, start_from or 'start', stop_at, stop_step, power_on, checkpoint, start, clips, clips_off_from)
+        found = None
+        if arrivals is not None:
+            # 2.0.3.0: each run from one of a named set's whole-game arrivals at the start state's door.
+            from . import arrivals as sets  # pylint: disable=import-outside-toplevel
+            if start_from is None:
+                raise RunnerError("--arrivals needs --from: the saved state of the door the arrivals are at")
+            try:
+                folder = sets.set_folder(arrivals)
+                states, manifest, door = sets.door_states(folder, name, start_from)
+            except sets.ArrivalsError as err:
+                raise RunnerError(str(err)) from err
+            found = {'set': folder.name, 'model': manifest.get('model'), 'door': door, 'states': states}
+        return Route(name, start_from or 'start', stop_at, stop_step, power_on, checkpoint, start, clips,
+                     clips_off_from, found)
 
     def steps_played(self) -> int:
         """How many route steps a run that gets to the end plays (an estimate's chain work, ``jobs.work``)."""
@@ -718,6 +738,7 @@ class ChainPool:
                                  states_dir=states_dir, stall_steps=stall_steps,
                                  harvest=None if harvest is None else str(harvest),
                                  stop_step=route.stop_step, power_on=route.power_on, checkpoint=route.checkpoint,
+                                 arrivals=None if route.arrivals is None else list(route.arrivals['states']),
                                  clips=route.clips, clips_off_from=route.clips_off_from,
                                  hold_finished_frame=hold_finished_frame, clips_live=clips_live,
                                  policies=policies.names, harvest_every_room=harvest_every_room)
@@ -1029,16 +1050,24 @@ class ChainTally:
 
 def route_header(route: Route) -> dict:
     """What a chain plays of ``route`` (``Runner.provenance``, a replay's META ``chain``): its name, start state, power
-    on, checkpoint (its state by SHA-1), end, clips."""
+    on, checkpoint (its state by SHA-1), end, clips; and, only for a chain played from them, its ``arrivals``."""
     checkpoint = route.checkpoint and {'step': route.checkpoint['step'], 'granted': route.checkpoint['granted'],
                                        'route_granted': route.checkpoint['route_granted'],
                                        'randomize_rng': route.checkpoint['randomize_rng'],
                                        'state_sha1': hashlib.sha1(route.checkpoint['state']).hexdigest()}
-    return {'route': route.name, 'start_from': None if route.start_state == 'start' else route.start_state,
-            'power_on': route.power_on, 'checkpoint': checkpoint,
-            'stop_at': location_text(route.terminal), 'stop_step': route.stop_step, 'clips': route.clips,
-            'clips_off_from': (route.clips_off_from if isinstance(route.clips_off_from, (int, type(None)))
-                               else location_text(route.clips_off_from))}
+    header = {'route': route.name, 'start_from': None if route.start_state == 'start' else route.start_state,
+              'power_on': route.power_on, 'checkpoint': checkpoint,
+              'stop_at': location_text(route.terminal), 'stop_step': route.stop_step, 'clips': route.clips,
+              'clips_off_from': (route.clips_off_from if isinstance(route.clips_off_from, (int, type(None)))
+                                 else location_text(route.clips_off_from))}
+    if route.arrivals is not None:
+        # Names only, never a path (a replay's META keeps this too): the set, the model its games are of, the door,
+        # how many arrivals the runs draw from and which (the SHA-256 of their names in the order drawn from).
+        names = [Path(state).name for state in route.arrivals['states']]
+        header['arrivals'] = {'set': route.arrivals['set'], 'model': route.arrivals['model'],
+                              'door': route.arrivals['door'], 'states': len(names),
+                              'sha256': hashlib.sha256('\n'.join(names).encode()).hexdigest()}
+    return header
 
 
 def chain_meta(policies: Policies, act: Optional[str], route: Route, max_steps: Optional[int] = None,

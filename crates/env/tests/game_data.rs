@@ -220,3 +220,97 @@ fn specialists_resolve_by_name_or_yaml_path() {
         .to_string();
     assert!(err.starts_with("No specialist config"), "{err}");
 }
+
+/// The shipped table of the old format (hearts by room) as one keyed by door (format 2): each room's hearts under
+/// its door from S (a cave's under its interior) with no bombs, fitted from `model`, plus `doors`.
+fn door_table(root: &Path, model: &str, doors: serde_json::Value) {
+    let path = root.join("triforce/chain_hp.json");
+    let rooms: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let mut table = serde_json::Map::new();
+    for (room, hearts) in rooms {
+        let mut parts = room.split(':');
+        let (level, value, cave) = (parts.next().unwrap(), &parts.next().unwrap()[2..], parts.next().is_some());
+        let door = format!("{level}_{value}{}", if cave { "cave" } else { "s" });
+        let bombs = vec![0; hearts.as_array().unwrap().len()];
+        table.insert(door, serde_json::json!({"hearts": hearts, "bombs": bombs}));
+    }
+    table.extend(doors.as_object().unwrap().clone());
+    let file = serde_json::json!({"format": 2, "provenance": {"model": model}, "doors": table});
+    std::fs::write(path, serde_json::to_string(&file).unwrap()).unwrap();
+}
+
+/// 2.0.3.0 (the owner, Dec 3: "the hearts and bombs draws are refitted from 2.0.2.0's whole games by default"): a
+/// fitted table keyed by door gives a room entered from two sides an entry a side, each arrival's bombs beside its
+/// hearts; `chain_bombs` needs such a table, and a task that names the model its arrivals come from draws only from a
+/// table fitted from that model: before the refit (the old format) nothing from the table, the `hp` and `bombs`
+/// draws standing; a table of another model refuses it.
+#[test]
+fn a_table_keyed_by_door_serves_each_door_and_says_what_it_was_fitted_from() {
+    use env::start_states::Arrivals;
+    let patra_room = zelda::MapLocation::new(9, 0x27, false);
+    // The shipped table (hearts by room): one profile for both doors, no bombs, no model named.
+    let tmp = copy_data();
+    let old = GameData::load(tmp.path()).unwrap();
+    let patra = old.specialist("patra").unwrap();
+    assert!(old.arrivals(None, "9_27w_0", patra_room, None) == old.arrivals(None, "9_27n_0", patra_room, None));
+    assert!(old.arrivals(None, "9_27w_0", patra_room, None).is_some_and(|a| a.bombs.is_none()));
+    let mut with_bombs = (*patra).clone();
+    with_bombs.ram_randomization.chain_bombs = Some(0.5);
+    let error = old.check_chain_hp(&with_bombs).unwrap_err().to_string();
+    assert!(error.contains("chain_bombs") && error.contains("old format") && error.contains("--model"), "{error}");
+    old.check_chain_hp(&patra).unwrap();
+    // Before the refit a task naming 2.0.2.0 loads and draws nothing from the old table, its bombs share included.
+    let mut named = (*patra).clone();
+    named.arrivals_from = Some("2.0.2.0".into());
+    old.check_chain_hp(&named).unwrap();
+    let mut named_bombs = with_bombs.clone();
+    named_bombs.arrivals_from = Some("2.0.2.0".into());
+    old.check_chain_hp(&named_bombs).unwrap();
+    assert!(old.arrivals(None, "9_27w_0", patra_room, Some("2.0.2.0")).is_none());
+
+    let doors = serde_json::json!({
+        "9_27w": {"hearts": [1.0, 1.5, 2.0, 2.5, 3.0], "bombs": [0, 1, 2, 3, 4]},
+        "9_27n": {"hearts": [9.0, 9.0, 9.0, 9.0, 9.0, 9.0], "bombs": [8, 8, 8, 8, 8, 8]},
+    });
+    door_table(tmp.path(), "2.0.2.0", doors);
+    let data = GameData::load(tmp.path()).unwrap();
+    assert!(data.chain_hp.is_empty() && data.arrival_tables[""].model.as_deref() == Some("2.0.2.0"));
+    let west = data.arrivals(None, "9_27w_0", patra_room, None).unwrap();
+    assert_eq!(west, Arrivals { hearts: &[1.0, 1.5, 2.0, 2.5, 3.0], bombs: Some(&[0, 1, 2, 3, 4]) });
+    assert_eq!(data.arrivals(None, "9_27w_0", patra_room, Some("2.0.2.0")), Some(west), "the refit: drawn at once");
+    assert_eq!(data.arrivals(None, "9_27n_0", patra_room, None).unwrap().hearts.len(), 6);
+    assert!(data.arrivals(None, "9_27e_0", patra_room, None).is_none(), "a door the table lacks keeps the `hp` draw");
+    assert!(data.arrivals(None, "start", patra_room, None).is_none());
+    assert!(data.arrivals(None, "9_27w_v2_0", patra_room, None).is_none());
+    data.check_chain_hp(&with_bombs).unwrap();
+    data.check_chain_hp(&named).unwrap();
+    data.check_chain_hp(&named_bombs).unwrap();
+    named.arrivals_from = Some("2.0.3.1".into());
+    let error = data.check_chain_hp(&named).unwrap_err().to_string();
+    assert!(error.contains("\"2.0.3.1\"") && error.contains("was fitted from \"2.0.2.0\""), "{error}");
+    assert!(data.arrivals(None, "9_27w_0", patra_room, Some("2.0.3.1")).is_none());
+    // A table keyed by door that does not say what it was fitted from is refused by a task that names a model.
+    let path = tmp.path().join("triforce/chain_hp.json");
+    let mut file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    file["provenance"] = serde_json::json!({});
+    std::fs::write(&path, file.to_string()).unwrap();
+    let unsaid = GameData::load(tmp.path()).unwrap();
+    named.arrivals_from = Some("2.0.2.0".into());
+    let error = unsaid.check_chain_hp(&named).unwrap_err().to_string();
+    assert!(error.contains("2.0.2.0") && error.contains("does not say what it was fitted from"), "{error}");
+    unsaid.check_chain_hp(&patra).unwrap();
+
+    // A table that is not one: another format, a key that is no door, hearts without their bombs.
+    for (doors, format, why) in [
+        (serde_json::json!({}), 3, "format 3"),
+        (serde_json::json!({"9:0x27": {"hearts": [1.0], "bombs": [0]}}), 2, "is no door"),
+        (serde_json::json!({"9_27w_0": {"hearts": [1.0], "bombs": [0]}}), 2, "is no door"),
+        (serde_json::json!({"9_27w": {"hearts": [1.0, 2.0], "bombs": [0]}}), 2, "one of each an arrival"),
+    ] {
+        let file = serde_json::json!({"format": format, "provenance": {}, "doors": doors});
+        std::fs::write(tmp.path().join("triforce/chain_hp.json"), file.to_string()).unwrap();
+        let error = load_error(tmp.path());
+        assert!(error.contains("triforce/chain_hp.json") && error.contains(why), "{why}: {error}");
+    }
+}

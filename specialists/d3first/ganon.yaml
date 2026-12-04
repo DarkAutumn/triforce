@@ -4,3 +4,12 @@
 # f"{family}@d3first" (lab.collect.task_yaml).
 extends: [../ganon.yaml, _generation.yaml]
 state_routes: [d3first]
+# The family's file draws half its resets' hearts from the chain table; the generation's default draws every seed
+# reset's from the refitted table (_generation.yaml), so this task keeps the family's half by its stated reason
+# (2.0.3.0; M23: the draw sits at twice the hearts the route brings to 9:0x42, which the refit from whole games is to
+# settle).
+ram_randomization:
+  chain_hp: 0.5
+  reasons:
+    chain_hp: 'Round 29''s third round (specialists/ganon.yaml): half the resets take their hearts from the chain
+      table (the r79b-1k chains: Ganon entered with 3.25 on average).'

@@ -90,3 +90,89 @@ def test_the_state_formats_say_which_files_carry_the_watch(game, tmp_path):
     assert inputs.formats(old) == 'TFZSTATE 6 ×2'
     assert inputs.formats([*old, tmp_path / 'here.state']) == 'TFZSTATE 6 ×2, TFZSTATE 7+watch ×1'
     assert inputs.formats([]) == 'no files'
+
+
+def test_a_landed_versions_whole_games_are_an_arrivals_source(monkeypatch, tmp_path):
+    monkeypatch.setattr(presets, 'STORE', tmp_path)
+    with pytest.raises(SystemExit, match='whole:2.0.9.9'):
+        presets.chain_files('whole:2.0.9.9')
+    chain = tmp_path / 'replays' / '2.0.9.9' / '1000' / 'chains' / 'route-po.jsonl'
+    chain.parent.mkdir(parents=True)
+    chain.write_text('')
+    assert presets.chain_files('whole:2.0.9.9') == [str(chain)]
+
+
+def test_the_table_is_read_by_door_and_its_bombs_join_the_draw():
+    code = starts.Code.__new__(starts.Code)
+    code.profile = {'7:0x1c': [3.0] * 6}
+    assert code.table('7_1cw', '7:0x1c') == ([3.0] * 6, None) and code.table('7_39s', '7:0x39') == (None, None)
+    code.profile = {'format': 2, 'provenance': {}, 'doors': {'9_27w': {'hearts': [2.0] * 5, 'bombs': [4] * 5}}}
+    assert code.table('9_27w', '9:0x27') == ([2.0] * 5, [4] * 5) and code.table('9_27n', '9:0x27') == (None, None)
+    # A task naming the model its arrivals come from reads only a table fitted from it: before the refit, nothing.
+    assert code.table('9_27w', '9:0x27', '2.0.2.0') == (None, None)
+    code.profile['provenance'] = {'model': '2.0.2.0'}
+    assert code.table('9_27w', '9:0x27', '2.0.2.0') == ([2.0] * 5, [4] * 5)
+    assert code.table('9_27w', '9:0x27', '2.0.3.1') == (None, None)
+    code.profile = {'7:0x1c': [3.0] * 6}
+    assert code.table('7_1cw', '7:0x1c', '2.0.2.0') == (None, None)
+    plain = {'bombs': [0, 8], 'bombs_share': 0.5}
+    close(starts.bombs_draw(plain, 2, 9, 0x27, 'W', [4] * 5), starts.bombs_draw(plain, 2, 9, 0x27, 'W'))
+    drawn = starts.bombs_draw({**plain, 'chain_bombs': 0.5}, 2, 9, 0x27, 'W', [4] * 5)
+    close(drawn, {**{b: 0.25 / 9 for b in range(9)}, 2: 0.25 / 9 + 0.25, 4: 0.25 / 9 + 0.5})
+    close(starts.bombs_draw({**plain, 'chain_bombs': 0.5}, 2, 9, 0x27, 'W', [4] * 4),       # too few arrivals
+          starts.bombs_draw(plain, 2, 9, 0x27, 'W'))
+    # A room's own counts stand over the table, as at the reset (`apply_room_values`).
+    counts = {**plain, 'chain_bombs': 1.0, 'room_bomb_counts': {'(9, 0x27, W)': [4, 8]}}
+    close(starts.bombs_draw(counts, 2, 9, 0x27, 'W', [1] * 5), {4: 0.5, 8: 0.5})
+
+
+def test_a_bag_far_from_the_arrivals_is_a_look_where_the_task_may_use_bombs():
+    """M24: Digdogger drew 6 bombs on average where the whole game brings 4 to most arrivals."""
+    train = starts.train_row({18: 1.0}, {8: 0.75, 0: 0.25}, 9)        # 6 bombs on average
+    visits = [{'health_in': 9.0, 'health_out': 9.0, 'max_health': 9, 'bombs_in': 2}] * 30
+    note, = starts.looks(train, starts.arrival_row(visits), 'whole', None, None)
+    assert 'arrives with 2.0 bombs' in note and 'the draw' in note
+    assert starts.looks(train, starts.arrival_row(visits), 'whole', None, None, bag=False) == []
+
+
+def test_the_start_rules_are_errors_for_the_task_files_about_to_train():
+    """A staged kill without evidence and a draw that differs from the generation's without a reason are errors;
+    with the evidence and the reason they are notes."""
+    key = 'goriya@d3first'
+    base = {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 1.0, 'chain_bombs': 1.0,
+                                  'bombs': [0, 8], 'bombs_share': 0.5},
+            'harvested_fraction': 0.0}
+    assert starts.start_rules(key, base) == ([], [])
+    broken = {'ram_randomization': {**base['ram_randomization'], 'full_hp': 0.25, 'room_kills': {'(7, 0x49)': [1, 5]}}}
+    errors, notes = starts.start_rules(key, broken)
+    assert len(errors) == 2
+    assert 'stages 1-5 kills at `(7, 0x49)` without `room_kills_evidence`' in errors[0]
+    assert '`full_hp: 0.25`, the generation `0.5`, and gives no reason' in errors[1]
+    # The review of starts65: under `chain_hp: 1.0` the task's own `full_hp` is drawn only where the fitted table
+    # falls back; a warning (the share is owner question 28), never an error.
+    hidden, = notes
+    assert '`full_hp: 0.25` is hidden by `chain_hp: 1.0`' in hidden and '(none given)' in hidden
+    stated = {'ram_randomization': {**broken['ram_randomization'],
+                                    'room_kills_evidence': {'(7, 0x49)': 'gen3-goriya/s1: 0.02 at 20M steps'},
+                                    'reasons': {'full_hp': 'the beam matters less here', 'hp': 'left behind'}}}
+    errors, notes = starts.start_rules(key, stated)
+    assert errors == [] and len(notes) == 4
+    assert 'evidence: gen3-goriya/s1' in notes[0] and 'reason: the beam matters less here' in notes[1]
+    assert 'gives a reason for `hp`' in notes[2] and '(the beam matters less here)' in notes[3]
+    halved = {'ram_randomization': {**stated['ram_randomization'], 'chain_hp': 0.5,
+                                    'reasons': {**stated['ram_randomization']['reasons'], 'chain_hp': 'more lows'}}}
+    assert not any('is hidden by' in note for note in starts.start_rules(key, halved)[1])
+
+
+def test_the_inputs_report_says_what_the_table_was_fitted_from(tmp_path):
+    (tmp_path / 'triforce').mkdir()
+    assert inputs.table_says(tmp_path, set()) == ''
+    table = tmp_path / 'triforce' / f'chain_hp.{inputs.ROUTE}.json'
+    table.write_text('{"9:0x27": [1.0, 2.0]}')
+    assert 'old format' in inputs.table_says(tmp_path, {None}) and '**' in inputs.table_says(tmp_path, {'2.0.2.0'})
+    cell = inputs.start_rules('boss-manhandla@d3first',
+                              {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 1.0,
+                                                     'chain_bombs': 1.0, 'bombs': [2, 8], 'bombs_share': 0.5,
+                                                     'room_kills_need_evidence': True},
+                               'harvested_fraction': 0.0}, str(tmp_path / 'harvested' / 'boss-manhandla'))
+    assert cell == 'arrivals_from none named; **bombs [2, 8]: no reason**'

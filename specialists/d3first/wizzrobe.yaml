@@ -19,3 +19,13 @@ items: {boomerang: true, candle: false}   # round 40 (Switch40): 6:0x38's Bubble
 # row without damage (the chain records' no_damage_max).
 endings: {no-damage: hard-failure, max-steps: hard-failure}
 no_damage_steps: 200
+# The family's file draws half its resets' hearts from the chain table; the generation's default draws every seed
+# reset's from the refitted table (_generation.yaml), so this task keeps the family's half by its stated reason
+# (2.0.3.0). Its staged kills (6:0x38, 6:0x3a, 9:0x05, 9:0x10) are off with the generation's
+# (`_staged_kills_off.yaml`).
+ram_randomization:
+  chain_hp: 0.5
+  reasons:
+    chain_hp: 'Round 29''s third round, refitted in round 30 (specialists/wizzrobe.yaml): half the resets into a
+      profiled room take their hearts from the chain table (9:0x10 entered with 4.3 on average, 0x05 5.1, 0x30 3.5;
+      Dungeon 6''s 0x38 9.6, 0x3a 4.9).'

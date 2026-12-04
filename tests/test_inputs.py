@@ -15,9 +15,10 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from triforce import build, inputs, job, paths, registry, train
-from triforce.inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, check_task,
-                             declaration, track_starts, untracked, unwatched_track_points, watch_note)
+from triforce import _native, arrivals, build, chain_hp, inputs, job, paths, registry, train
+from triforce.inputs import (MissingInput, check_arrival_table, check_curriculum, check_harvested,
+                             check_start_states, check_task, declaration, track_starts, untracked,
+                             unwatched_track_points, watch_note)
 from triforce.runner import Policies, Route, RunnerError, check_configs, check_inputs, check_team, switched_reads
 from triforce.specialist import SpecialistConfig, load_specialist, task_files
 
@@ -58,8 +59,75 @@ def test_harvested_states_a_task_draws_must_be_there(zol, tmp_path):
     with pytest.raises(MissingInput):
         check_harvested(zol.replace(harvested_states=str(other)), REPO_STATES_DIR)
     own = _harvested(tmp_path / 'own', ['d3first_3_7cs_h1_0'])
-    assert len(check_harvested(zol.replace(harvested_states=str(own)), REPO_STATES_DIR)) == 1
+    # A folder without a manifest (a chain's own --harvest) is drawn only by a task that names no model (a PPO arm's
+    # overlay: `arrivals_from: null`); the generation's tasks name 2.0.2.0 and draw only its harvest (2.0.3.0).
+    with pytest.raises(MissingInput, match="no harvest.json.*names '2.0.2.0'"):
+        check_harvested(zol.replace(harvested_states=str(own)), REPO_STATES_DIR)
+    unnamed = zol.replace(harvested_states=str(own), arrivals_from=None)
+    assert len(check_harvested(unnamed, REPO_STATES_DIR)) == 1
     assert check_harvested(zol.replace(harvested_fraction=0.0, harvested_states=str(tmp_path / 'none'))) == []
+
+
+def _table(path: Path, counts: dict, model='2.0.2.0', steps=None, unfitted=None) -> Path:
+    """A fitted table of format 2 (``python -m triforce.chain_hp --model``) with ``counts`` arrivals at its doors."""
+    provenance = {'model': model, 'route': 'd3first',
+                  'identity': {'route_steps_sha256': steps or arrivals.route_identity('d3first')},
+                  'mapping': {'offset': 0, 'route_change': None, 'left_out': {}, 'unfitted': unfitted or {}}}
+    doors = {door: {'hearts': [2.0] * n, 'bombs': [4] * n} for door, n in counts.items()}
+    path.write_text(json.dumps({'format': 2, 'provenance': provenance, 'doors': doors}))
+    return path
+
+
+def test_a_task_drawing_a_named_models_table_is_refused_until_the_refit_and_says_where_it_falls_back(
+        tmp_path, monkeypatch):
+    """The review of ``starts65`` (P1): before the refit, a task naming 2.0.2.0 (`arrivals_from`) with
+    `chain_hp`/`chain_bombs` above 0 drew nothing from the table without a word (Nov 23: "a run drew nothing from an
+    input that was not there"); the launch refuses it, naming the refit and the overlay that trains on the old draws.
+    (P2) A seed door with fewer than 5 arrivals keeps the old draws only where the table says why (after a route
+    change) or the task declares it (`fallback_doors`); the doors are listed. With no table, nothing more is refused
+    than the table's absence."""
+    require_rom()
+    task = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'zol.yaml'))
+    spec = task.to_dict()['ram_randomization']
+    doors = sorted({arrivals.door_name(*_native.state_name(Path(p).stem))
+                    for p in task.resolve_start_states(str(REPO_STATES_DIR))})
+    # This checkout's table is Teach61's, of the old format: no table of 2.0.2.0's arrivals.
+    with pytest.raises(MissingInput, match=r"zol draws chain_hp 1 and chain_bombs 1 of its seed resets.*old format.*"
+                                           r"python -m triforce\.chain_hp --model 2\.0\.2\.0.*"
+                                           r"chain_hp: 0, chain_bombs: 0"):
+        check_arrival_table(task, REPO_STATES_DIR)
+    with pytest.raises(MissingInput, match='old format'):
+        check_task(task, REPO_STATES_DIR)
+    assert check_arrival_table(task.replace(ram_randomization={**spec, 'chain_hp': 0.0, 'chain_bombs': 0.0}),
+                               REPO_STATES_DIR) == {}
+    assert check_arrival_table(task.replace(arrivals_from=None), REPO_STATES_DIR) == {}
+
+    path = tmp_path / 'chain_hp.d3first.json'
+    monkeypatch.setattr(chain_hp, 'table_path', lambda namespace: str(path))
+    with pytest.raises(MissingInput, match='is not there'):
+        check_arrival_table(task, REPO_STATES_DIR)
+    full = {door: _native.MIN_CHAIN_SAMPLES for door in doors}
+    _table(path, full, model='2.0.1.0')
+    with pytest.raises(MissingInput, match="fitted from '2.0.1.0'"):
+        check_arrival_table(task, REPO_STATES_DIR)
+    _table(path, full, steps='0' * 64)
+    with pytest.raises(MissingInput, match="steps as they were, not today's"):
+        check_arrival_table(task, REPO_STATES_DIR)
+    _table(path, full)
+    assert check_arrival_table(task, REPO_STATES_DIR) == {} == check_task(task, REPO_STATES_DIR)
+
+    few, gone, after = doors[0], doors[1], doors[-1]
+    counts = {**full, few: _native.MIN_CHAIN_SAMPLES - 1}
+    del counts[gone], counts[after]
+    _table(path, counts, unfitted={after: 'after the route change (the test)'})
+    with pytest.raises(MissingInput, match='fallback_doors') as refused:
+        check_arrival_table(task, REPO_STATES_DIR)
+    assert "at 2 of its seed doors" in str(refused.value) and str(sorted([few, gone])) in str(refused.value)
+    declared = task.replace(ram_randomization={**spec, 'fallback_doors': {
+        few: 'four arrivals: few games reach it', f'{gone[:4]}*': 'no game reached it'}})
+    assert check_arrival_table(declared, REPO_STATES_DIR) == {
+        few: 'four arrivals: few games reach it', gone: 'no game reached it',
+        after: 'after the route change (the test)'}
 
 
 def _tracks(directory: Path, starts) -> Path:
@@ -111,16 +179,38 @@ def test_a_declaration_never_covers_a_tracked_state():
     assert declaration(['a_1', 'b_0', 'b_1'], seeds) == ['a_1', 'b_[0-9]']
 
 
+def _draws_a_named_models_table(config) -> bool:
+    spec = config.to_dict()['ram_randomization']
+    return config.arrivals_from is not None and ((spec.get('chain_hp') or 0) > 0 or (spec.get('chain_bombs') or 0) > 0)
+
+
 def test_the_shipped_tasks_declare_every_input_they_draw():
-    """Every task of specialists/ passes its checks on this checkout's data (the declarations of round 40)."""
+    """Every task of specialists/ passes its checks on this checkout's data (the declarations of round 40); until
+    the refit from 2.0.2.0's whole games is committed (`triforce/chain_hp.d3first.json` of format 2, fitted from
+    2.0.2.0), every task drawing that table is refused instead: all of the d3first generation's tasks (its
+    `_generation.yaml` draws `chain_hp` and `chain_bombs` 1.0 and names 2.0.2.0) and the experiments extending them."""
     require_rom()
+    table = json.loads(Path(chain_hp.table_path('d3first')).read_text(encoding='utf-8'))
+    refit = 'doors' in table and (table.get('provenance') or {}).get('model') == '2.0.2.0'
+    refused = []
     for path in task_files():
         config = load_specialist(str(path))
         trajectories = (str(config.curriculum.trajectories or paths.data_dir('trajectories') / config.name)
                         if config.curriculum.enabled else None)
         if trajectories is not None and not Path(trajectories).is_dir():
             pytest.skip(f"{trajectories}: this checkout has no trajectories")
-        check_task(config, REPO_STATES_DIR, trajectories)
+        if refit or not _draws_a_named_models_table(config):
+            check_task(config, REPO_STATES_DIR, trajectories)
+            continue
+        with pytest.raises(MissingInput, match='refit it'):
+            check_task(config, REPO_STATES_DIR, trajectories)
+        check_start_states(config, REPO_STATES_DIR)
+        check_harvested(config, REPO_STATES_DIR)
+        if trajectories is not None:
+            check_curriculum(config, trajectories, REPO_STATES_DIR)
+        refused.append(path.relative_to(ROOT / 'specialists').as_posix())
+    generation = {f'd3first/{p.name}' for p in task_files(ROOT / 'specialists' / 'd3first')}
+    assert refit or (generation <= set(refused) and all(p.startswith(('d3first/', 'experiments/')) for p in refused))
 
 
 # Round 40 (Tracks40): the seed states whose stale tracks left the generation's curricula and that the explorer did

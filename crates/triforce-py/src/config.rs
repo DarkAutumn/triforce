@@ -197,6 +197,13 @@ impl PySpecialistConfig {
             .collect())
     }
 
+    /// `arrivals_from`: the previous model whose whole games the task's arrivals come from (None: not named; the
+    /// key is then left out of `to_dict()`).
+    #[getter]
+    fn arrivals_from(&self) -> Option<&str> {
+        self.inner.arrivals_from.as_deref()
+    }
+
     /// The harvested start-state directory (`harvested_states`, default `<states dir>/harvested/<name>`).
     #[pyo3(signature = (states_dir=None))]
     fn harvested_dir(&self, py: Python<'_>, states_dir: Option<PathBuf>) -> PyResult<String> {
