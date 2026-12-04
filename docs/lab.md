@@ -346,6 +346,21 @@ gen2 run logs the point yet: that row is uncalibrated.
 A checkpoint is healthy when no judged room is flagged, unjudged when none could be judged (the run's first 30%: no
 level yet); the **last healthy checkpoint** is the latest healthy one.
 
+**Probes** (2.0.3.0; the owner, Dec 4: "the Aquamentus teacher's health includes Boss71's 1-heart probe
+(`~/zelda/2.0.3.0-one-heart.md`); low-heart starts only if it hides"). A situation the training metrics never show,
+played on the checkpoint (`health.PROBES`): for `boss-aquamentus@d3first`, 100 episodes from the walked seed state
+`d3first_7_2aw_0`, every reset at 1 heart of its 9 containers (`hp` 1/9) with 0 bombs and no other hearts or bombs
+draw, to the chain's 2000 decisions, in the project's act mode (`triforce.evaluate`; 2.0.2.0's network won 0 of 100
+there, 95 with 6 bombs: Link goes back through the W door or paces in the NW corner). An episode that ends neither
+won nor dead **hides** (`exit-wrong`, `max-steps`, standing still); the checkpoint hides when more than 0.25 of them
+do. `lab.train` plays the probes of a run's families when it ends, on the final and the last healthy checkpoint
+(`health.probe_run`, into `health.json`), and `python -m triforce.lab.health RUN --probe [--parallel 8]` (a queue
+job) does the same for a run; the report and every consumer's teacher line show the result (`HIDES 97 of 100 (won
+0, died 3; ...) > 0.25 at it733`, `fights ...`), or `not run`. A probe is reported and judged, never a flag: a
+checkpoint that hides is not refused (2.0.2.0's network and its Aquamentus teacher both hid there: what the training
+taught, not a late collapse that an earlier checkpoint undoes); it decides the owner's next step, low-heart starts
+for Aquamentus.
+
 **Automatic.** `lab.train` judges every run when it ends (completed or stopped early, its checkpoint saved): its log
 prints the table and `health.json` goes into the run before a store run is sealed (and its store summary records the
 verdict and the last healthy checkpoint); a failure there is printed and the run sealed all the same. A consumer of a
