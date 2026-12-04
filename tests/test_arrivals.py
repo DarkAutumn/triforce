@@ -166,6 +166,21 @@ def test_a_reader_refuses_a_harvest_of_another_model_route_or_identity(harvested
     problem, = arrivals.harvest_problems(stale)
     assert "the route's steps and the walk" in problem and 'arrivals validate' in problem
     assert arrivals.main(['check', str(stale)]) == 1 and arrivals.main(['check', str(folder), '--route', ROUTE]) == 0
+    # The state format is the one this code writes, not the walked start states' header: a harvest of this code's
+    # states checks clean beside older-format start states it reads (v7 code, v6 walk), and one stamped by code
+    # writing another format is refused.
+    states = sorted((folder / FAMILY).glob('*.state'))
+    assert {arrivals.state_format(p.read_bytes()) for p in states} == {_native.STATE_VERSION}
+    assert arrivals.identity(ROUTE)['tfzstate'] == _native.STATE_VERSION
+    walked_at = arrivals.state_format((REPO_STATES_DIR / 'start.state').read_bytes())
+    assert walked_at <= _native.STATE_VERSION and arrivals.harvest_problems(folder, routes=[ROUTE]) == []
+    other_format = tmp_path / 'other-format'
+    shutil.copytree(folder, other_format)
+    manifest = arrivals.read_manifest(other_format)
+    manifest['validated']['tfzstate'] = _native.STATE_VERSION - 1
+    (other_format / arrivals.MANIFEST).write_text(json.dumps(manifest))
+    problem, = arrivals.harvest_problems(other_format)
+    assert 'the state file format' in problem
     # A state the route cannot be in at the door its name spells is moved out; the rest stand under today's identity.
     wrong = stale / FAMILY / f'{ROUTE}_9_42s_h7_3.state'        # Ganon's door with the overworld's two hearts
     shutil.copy(next((stale / FAMILY).glob('*.state')), wrong)

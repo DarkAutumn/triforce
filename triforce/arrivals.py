@@ -114,12 +114,12 @@ def state_format(data: bytes) -> Optional[int]:
 
 
 def identity(route: str, states_dir=None) -> dict:
-    """Today's identity for ``route``: its steps, the walk, and the state format this code reads (the game start
-    state's, which every tool loads)."""
-    start = Path(states_dir or paths.STATES_DIR) / 'start.state'
+    """Today's identity for ``route``: its steps, the walk, and the state format this code writes
+    (``_native.STATE_VERSION``), not the walked start states' header: an older format this code reads decodes to the
+    same machine (a version 6 start state on version 7 code), so a harvest made by this code stands beside them, and
+    one made by code writing another format is refused."""
     return {'route': route, 'route_steps_sha256': route_identity(route),
-            'entry_states_sha256': walk_identity(states_dir),
-            'tfzstate': state_format(start.read_bytes()) if start.is_file() else None}
+            'entry_states_sha256': walk_identity(states_dir), 'tfzstate': _native.STATE_VERSION}
 
 
 IDENTITY_WORDS = {'route_steps_sha256': "the route's steps", 'entry_states_sha256': 'the walk (entry_states.json)',
