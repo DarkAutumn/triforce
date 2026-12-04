@@ -11,7 +11,10 @@ speed work, all 285 `d3first` states re-walked; decisions 2026-11-28 "What goes 
   236 there: +7.9 ± 2.0 paired) and **317 of 1000 on seeds 0-999 (2.0.1.2: 222, +9.5 ± 2.0 paired)**, the seeds its
   ancestors were chosen on. Faster too, the generation's yardstick: the median win 36:39.4 (2.0.1.2 37:32.4), 225
   wins inside 37:00 (41), the fastest win with nothing cheated 35:44.369 (36:47.348). One scope is behind 2.0.1.2:
-  Dungeon 6 from its entrance, −5.8 ± 1.4 (the Wizzrobes). "The best network" (§8) has the tables.
+  Dungeon 6 from its entrance, −5.8 ± 1.4 (the Wizzrobes). "The best network" (§8) has the tables. Golden race
+  35:47.447 (2.0.1.2 34:39.093, slower); the best whole run seed 680, 35:44.202, nothing cheated; **250 test 71 of
+  250 (49)**, stucks 17 (7). Replays in `~/triforce-shared/replays/2.0.2.0/` (`best/`, `1000/`, `250/`); the fresh
+  seeds' in `~/git/triforce-ppo64/target/p64/a4-dig-s2-fresh/`.
 - **Built before it trained (Nov 28-29):** action schema 4 (WAIT with a direction, the off-grid press), observation
   schema 11 (only what a player could learn), cheated items on demand, the bomb budgets, the teacher health check,
   the training speed work, all 285 `d3first` states re-walked; every curriculum track and the Darknut

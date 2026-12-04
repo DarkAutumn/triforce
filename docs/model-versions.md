@@ -715,6 +715,18 @@ the median win 131,565 frames (36:29.1), the fastest 35:13.387, with nothing che
 Through the fresh games: Dungeon 3 passed by 921 of 1000, Dungeon 7 by 607 of the 791 that enter it (76.7%), Dungeon
 6 by 485 of 607 (79.9%), Dungeon 9 by 315 of 482 (65.4%).
 
+**Golden race: 35:47.447** (24 runs, 4 bombs cheated; 2.0.1.2 34:39.093;
+`2.0.2.0_d3first_golden_single-network_129753f.tfreplay`). **The best whole run** (`triforce land`'s rule: nothing
+cheated, then fewest frames) is seed 680 from power on, 35:44.202 on the board (the chain's 128,874 frames read
+35:44.369 above; the board's own count is 128,864); `2.0.2.0_d3first_single-run_single-network_132258f.tfreplay`. Both
+are in `~/triforce-shared/replays/2.0.2.0/best/` and git's `replays/`. **250 test** (`docs/runs250/2.0.2.0.json`,
+`~/triforce-shared/replays/2.0.2.0/250/`): **71 of 250 (28.4%; 2.0.1.2 49, +8.8 ± 3.8)**, every triforce taken by more
+runs (Dungeons 4, 1, 2 and 5 +19 to +26 points, Dungeon 7 +17, Dungeon 6 +7), median 132,214 frames to the end
+(134,752); Gleeok's 4:0x13 lost 9 runs of 221 (46 of 211), the Wizzrobes' 6:0x3a and 6:0x2c 15 and 9 (5 and 1). Stucks
+rose: 17 of 250 (7), 8 of them the bounce limit. The fresh-seed games (the 315) are not filed in the store (its
+replays area has only `1000/`, `best/` and `250/`): they stay in Ppo64's
+`~/git/triforce-ppo64/target/p64/a4-dig-s2-fresh/` (`chains/route-po.jsonl`, its meta and stats, `route-po/`).
+
 **Known weaknesses.** One scope is behind 2.0.1.2: Dungeon 6 from its entrance, −5.8 ± 1.4 (the Wizzrobes' 6:0x3a
 66 ends for 49 and 6:0x2c 49 for 9; no arm moved them). Dungeon 7 is won 600 frames slower than 2.0.1.2 won it
 (14,168 against 13,560 from its entrance; Digdogger's 7:0x1c). Where the 1000 whole games end (seeds 0-999): Manhandla
