@@ -67,6 +67,16 @@ clips:
   off_share: 0
 curriculum:
   enabled: true                           # round 45: every walked door tracked (7x49 by a staged-kill track, Tracks45)
+  # 2.0.3.0 (the owner, Dec 3: "staged kills are off by default, kept only where a from-scratch teacher can't learn
+  # the room otherwise, with the evidence written down"): 7x49 from S's one track, `d3first_7_49s_0~k4`, starts with
+  # four of the room's kills banked. The evidence the rule asks for is a run in which a teacher trained from scratch
+  # without the staging failed the room; none is on record (round40.md "Tracks in the route's layout": the explorer
+  # failed the full room in 6,000 iterations and the sword or stun fighter stalled there, 0 of 24: the track
+  # builders, not a teacher). So the seed trains without a track, and `lab.collect.route_only` leaves the staged
+  # track out. Question 27 (2.0.3.0-scout.md) stays open: the track comes back with its evidence if a fresh Goriya
+  # run fails 7x49.
+  untracked:
+  - d3first_7_49s_[0-9]
 one_room: true
 max_steps: 2000
 warm_start: null

@@ -133,16 +133,23 @@ def test_the_start_rules_are_errors_for_the_task_files_about_to_train():
     assert starts.start_rules(key, base) == ([], [])
     broken = {'ram_randomization': {**base['ram_randomization'], 'full_hp': 0.25, 'room_kills': {'(7, 0x49)': [1, 5]}}}
     errors, notes = starts.start_rules(key, broken)
-    assert len(errors) == 2 and notes == []
+    assert len(errors) == 2
     assert 'stages 1-5 kills at `(7, 0x49)` without `room_kills_evidence`' in errors[0]
     assert '`full_hp: 0.25`, the generation `0.5`, and gives no reason' in errors[1]
+    # The review of starts65: under `chain_hp: 1.0` the task's own `full_hp` is drawn only where the fitted table
+    # falls back; a warning (the share is owner question 28), never an error.
+    hidden, = notes
+    assert '`full_hp: 0.25` is hidden by `chain_hp: 1.0`' in hidden and '(none given)' in hidden
     stated = {'ram_randomization': {**broken['ram_randomization'],
                                     'room_kills_evidence': {'(7, 0x49)': 'gen3-goriya/s1: 0.02 at 20M steps'},
                                     'reasons': {'full_hp': 'the beam matters less here', 'hp': 'left behind'}}}
     errors, notes = starts.start_rules(key, stated)
-    assert errors == [] and len(notes) == 3
+    assert errors == [] and len(notes) == 4
     assert 'evidence: gen3-goriya/s1' in notes[0] and 'reason: the beam matters less here' in notes[1]
-    assert 'gives a reason for `hp`' in notes[2]
+    assert 'gives a reason for `hp`' in notes[2] and '(the beam matters less here)' in notes[3]
+    halved = {'ram_randomization': {**stated['ram_randomization'], 'chain_hp': 0.5,
+                                    'reasons': {**stated['ram_randomization']['reasons'], 'chain_hp': 'more lows'}}}
+    assert not any('is hidden by' in note for note in starts.start_rules(key, halved)[1])
 
 
 def test_the_inputs_report_says_what_the_table_was_fitted_from(tmp_path):

@@ -18,8 +18,9 @@
 # No entry has such evidence today: no from-scratch teacher has been trained without them.
 #
 # Not covered here: the curriculum's staged-kill tracks (`<state>~k<K>`: tracks explored from a room with K kills
-# banked, `python -m triforce.explore --room-kills`). d3first has one, goriya's `d3first_7_49s_0~k...` (Tracks45: "7x49
-# by a staged-kill track"); a curriculum start on it begins with those kills banked whatever this file says.
+# banked, `python -m triforce.explore --room-kills`). d3first had one, goriya's `d3first_7_49s_0~k4` (Tracks45: "7x49
+# by a staged-kill track"); with no evidence on record either, goriya's d3first task declares 7x49 from S untracked
+# (`curriculum.untracked`) and the lab leaves that track out (`lab.collect.route_only`), since the review of Dec 3.
 off_since: 2026-12-03
 share: 0.5                    # `room_kills_share` of every task below: half the seed resets drew the staging
 staged:

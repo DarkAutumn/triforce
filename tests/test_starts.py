@@ -3,6 +3,7 @@ play"): no task stages kills (one that did would need its evidence, and the load
 draws its hearts and bombs as the generation does or says why, no task draws harvested states until the previous
 model's harvest exists, and the families' own files, which older routes share, are as they were."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -41,15 +42,54 @@ def effective(key: str) -> dict:
 def test_the_generation_draws_from_2_0_2_0s_refit_by_default():
     """The owner, Dec 3: "the hearts and bombs draws are refitted from 2.0.2.0's whole games by default": every seed
     reset takes the hearts and bombs of one of 2.0.2.0's arrivals at its door (`chain_hp`, `chain_bombs` 1.0) once the
-    table says it was fitted from 2.0.2.0 (`arrivals_from`), with no further edit; before that refit the table draws
-    nothing (`env::config::GameData::arrivals`, crates/env/tests/game_data.rs) and the four draws that trained 2.0.1.0
-    and 2.0.2.0 stand alone. No harvested start unless a task states its share."""
+    table says it was fitted from 2.0.2.0 (`arrivals_from`), with no further edit; before that refit a training that
+    draws it is refused (`triforce.inputs.check_arrival_table`, tests/test_inputs.py), and a load draws nothing from it
+    (`env::config::GameData::arrivals`, crates/env/tests/game_data.rs). No harvested start unless a task states its
+    share."""
+    # The shares of 1.0 pin the builder's value (Starts67, Dec 3), not a rule: the owner has not ruled on the share
+    # (question 28 of ~/zelda/2.0.3.0-scout.md; the review of starts65 recommends 0.5-0.75). Change them here with
+    # his answer.
     assert starts.generation_defaults(ROUTE) == {
         'draws': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 1.0, 'chain_bombs': 1.0, 'bombs': [0, 8],
                   'bombs_share': 0.5, 'room_bombs': None, 'room_bombs_share': None, 'room_bomb_counts': None},
         'arrivals_from': '2.0.2.0', 'harvested_fraction': 0}
     assert set(starts.DRAW_SETTINGS) == set(starts.generation_defaults(ROUTE)['draws'])
     assert len(TASKS) == 34
+
+
+def test_the_overrides_a_share_of_1_hides_are_listed():
+    """The review of starts65 (P2): at `chain_hp: 1.0` a task's own `hp` or `full_hp`, and at `chain_bombs: 1.0` its
+    `bombs` or `bombs_share`, apply only at doors where the fitted table falls back, whatever their reasons say. The
+    preflight warns of each (`scripts/training_starts.py`); today Gleeok's `full_hp: 0.25` (M18) and Manhandla's
+    `bombs: [2, 8]` (question 26)."""
+    defaults = starts.generation_defaults(ROUTE)
+    hidden = {key: [(h['setting'], h['value'], h['share']) for h in starts.hidden_overrides(effective(key), defaults)]
+              for key in TASKS}
+    assert {key: found for key, found in hidden.items() if found} == {
+        'boss-gleeok@d3first': [('full_hp', 0.25, 'chain_hp')],
+        'boss-manhandla@d3first': [('bombs', [2, 8], 'chain_bombs')]}
+    # Digdogger's `hp: [0.15, 0.45]` draws half its resets (`chain_hp: 0.5`): nothing hidden.
+    assert starts.draw_overrides(effective('boss-digdogger@d3first'), defaults)
+
+
+def test_goriyas_staged_kill_track_is_left_out_of_its_curriculum(tmp_path):
+    """The owner's D2 ("staged kills are off by default, kept only [...] with the evidence written down"), question 27:
+    goriya@d3first's one track of 7x49 from S starts with four kills banked (`d3first_7_49s_0~k4`) and no evidence
+    is on record, so the task declares the seed untracked and the lab links every other track of the route but none
+    of that seed's (`lab.collect.route_only`)."""
+    from triforce.lab.collect import route_only     # pylint: disable=import-outside-toplevel
+    from .conftest import REPO_STATES_DIR             # pylint: disable=import-outside-toplevel
+    goriya = load_specialist(task_yaml(f'goriya@{ROUTE}'))
+    assert goriya.to_dict()['curriculum']['untracked'] == ['d3first_7_49s_[0-9]']
+    source = tmp_path / 'tracks'
+    for track, start in [('d3first_7_49s_0~k4', 'd3first_7_49s_0'), ('d3first_7_79s_0', 'd3first_7_79s_0'),
+                         ('7_49s_0~k4', '7_49s_0')]:
+        (source / track).mkdir(parents=True)
+        (source / track / 'trajectory.json').write_text(json.dumps({'start_state': f'{start}.state'}))
+    curriculum = {**goriya.to_dict()['curriculum'], 'trajectories': str(source)}
+    routed = route_only(goriya.replace(curriculum=curriculum), ROUTE, REPO_STATES_DIR, tmp_path / 'links')
+    assert sorted(p.name for p in Path(routed.curriculum.trajectories).iterdir()) == ['d3first_7_79s_0']
+    assert routed.to_dict()['curriculum']['untracked'] == ['d3first_7_49s_[0-9]']
 
 
 @pytest.mark.parametrize('key', TASKS)

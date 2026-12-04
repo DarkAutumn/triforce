@@ -76,6 +76,25 @@ def idle_reasons(effective: dict, defaults: dict) -> list[str]:
     return sorted(set((effective.get('ram_randomization') or {}).get('reasons') or {}) - differing)
 
 
+# The draws a fitted-table share stands in for (``env::start_states::ram_randomization_values``): a seed reset that
+# takes its hearts from the table draws neither ``hp`` nor ``full_hp``; one that takes its bombs from it neither
+# ``bombs`` nor ``bombs_share`` (``room_bombs`` and ``room_bomb_counts`` still apply over the table's bag).
+TABLE_HIDES = {'hp': 'chain_hp', 'full_hp': 'chain_hp', 'bombs': 'chain_bombs', 'bombs_share': 'chain_bombs'}
+
+
+def hidden_overrides(effective: dict, defaults: dict) -> list[dict]:
+    """The draw overrides (``draw_overrides``) a share of 1.0 hides: ``hp`` or ``full_hp`` under ``chain_hp: 1.0``,
+    ``bombs`` or ``bombs_share`` under ``chain_bombs: 1.0``, ``{'setting', 'value', 'reason', 'share'}`` each
+    (``share``: the hiding setting). Once the table is fitted they apply only at a door with fewer than
+    ``MIN_CHAIN_SAMPLES`` arrivals; a reason written for them then describes a draw that no other reset takes (the
+    review of ``starts65``: Gleeok's ``full_hp: 0.25`` and Manhandla's ``bombs: [2, 8]``). The share is the
+    builder's reading of the owner's D3, not yet ruled (question 28, ``~/zelda/2.0.3.0-scout.md``)."""
+    spec = effective.get('ram_randomization') or {}
+    return [{'setting': o['setting'], 'value': o['value'], 'reason': o['reason'], 'share': TABLE_HIDES[o['setting']]}
+            for o in draw_overrides(effective, defaults)
+            if o['setting'] in TABLE_HIDES and (spec.get(TABLE_HIDES[o['setting']]) or 0) >= 1.0]
+
+
 def staged(effective: dict) -> list[dict]:
     """A task's staged kills: ``{'room', 'range', 'evidence'}`` per ``room_kills`` entry (``evidence`` None: none
     written)."""

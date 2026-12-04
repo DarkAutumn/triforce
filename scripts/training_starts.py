@@ -445,6 +445,12 @@ def start_rules(key: str, effective: dict) -> tuple:
                 errors.append(f"- {what}, and gives no reason (`ram_randomization.reasons.{override['setting']}`)")
         for setting in starts.idle_reasons(effective, defaults):
             notes.append(f"- {key}: gives a reason for `{setting}`, which it draws as the generation does: remove it")
+        # A warning, not an error: the share 1.0 is the builder's reading, awaiting the owner (question 28).
+        for hidden in starts.hidden_overrides(effective, defaults):
+            notes.append(f"- {key}: **`{hidden['setting']}: {json.dumps(hidden['value'])}` is hidden by "
+                         f"`{hidden['share']}: 1.0`**: once the table is fitted it is drawn only at doors with fewer "
+                         f"than {MIN_CHAIN_SAMPLES} arrivals, so its reason ({hidden['reason'] or 'none given'}) no "
+                         f"longer describes the task's starts (owner question 28)")
     if (effective.get('harvested_fraction') or 0) > 0:
         folder = Path(load_specialist(task_yaml(key)).harvested_dir()).parent
         problems = harvest_problems(folder, effective.get('arrivals_from'), effective.get('state_routes'))
