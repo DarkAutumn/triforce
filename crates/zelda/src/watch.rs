@@ -1372,6 +1372,17 @@ mod tests {
         r[OBJ_TYPE + 10] = BLUE_MAGIC_SHOT;
         step(&mut w, &mut r);
         assert_eq!(w.beat(), Some(0));
+        // Saved and read back (the watch's section of a state file) mid-count, it counts on alike.
+        for _ in 0..5 {
+            step(&mut w, &mut r);
+        }
+        let mut saved = Watch::decode(&w.encode()).unwrap();
+        assert_eq!(saved.beat(), Some(5));
+        for _ in 0..40 {
+            step(&mut w, &mut r);
+            saved.frame(&r);
+            assert_eq!(saved.beat(), w.beat());
+        }
         // Leaving play in the room (the scroll out, mode 7) forgets it; the next room starts unknown.
         r[GAME_MODE] = 7;
         step(&mut w, &mut r);

@@ -20,7 +20,8 @@ mod common;
 
 use common::{ZCore, load_named_state, open_core};
 use env::observation::{
-    ENTITY_CHASE_SIZE, ENTITY_CONTACT_SIZE, Observation, ObservationBuilder, feature_names,
+    ENTITY_CHASE_SIZE, ENTITY_CONTACT_SIZE, ENTITY_SHOOTER_SIZE, ENTITY_THREAT_SIZE, Observation, ObservationBuilder,
+    feature_names,
 };
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
@@ -213,6 +214,10 @@ fn watch(name: &str, frames: usize, held: impl Fn(usize) -> u8, types: &[u8], un
             assert_eq!(obs.entity_contact[slot - 1], no_contact(), "{at}: entity_contact");
             assert_eq!(obs.entity_threat[slot - 1][..14], [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0], "{at}");
             assert_eq!(obs.entity_chase[slot - 1], [0.0; ENTITY_CHASE_SIZE], "{at}: entity_chase");
+            // A Leever or the Zora under ground: no shooter row (the Zora's shot comes only from its body).
+            if t != enemy::RED_WIZZROBE {
+                assert_eq!(obs.entity_shooter[slot - 1], [0.0; ENTITY_SHOOTER_SIZE], "{at}: entity_shooter");
+            }
             *was_hidden = true;
         }
         obs = room.frame(held(frame));
@@ -319,6 +324,60 @@ fn the_ringleader_room_tells_no_slot() {
         assert_eq!((a.entity_shooter[i], a.entity_wizzrobe[i]), (b.entity_shooter[j], b.entity_wizzrobe[j]), "{i} {j}");
     }
     assert_ne!(a.entity_features[0], a.entity_features[2], "the two rows differ, so the exchange shows");
+}
+
+/// The slot-1 carrier rule tells no slot either (carrier65; FableObs70's test gap): 5x47 from S, five Gibdos and no
+/// treasure showing, the drop cycle at 0 and 2 bombs. With the Gibdos of slots 1 and 2 exchanged (every byte the
+/// two slots own) the rows are the same rows exchanged in every block the RAM decides, `bomb_carrier` among them (lit
+/// for both: in a room entered with no treasure on a monster every Gibdo is alike), and the route's carrier targets
+/// are the same monsters. (The watch's per-slot turn memory stays with its slot, so the chase blocks are left out.)
+#[test]
+fn two_gibdos_exchanged_read_as_their_rows_exchanged() {
+    let Some((mut room, _)) = Room::load("d3first_5_47s_0") else { return };
+    room.s.apply_ram(&[(Var::Bombs, 2), (Var::WorldKillCycle, 0)]);
+    let map = room.s.game_map().clone();
+    let step = route_step(&map, MapLocation::new(5, 0x47, false), "S");
+    let gibdo = |ram: &[u8], slot: usize| ram[OBJ_TYPE + slot] == enemy::GIBDO && ram[OBJ_METASTATE + slot] == 0;
+    let mut frames = 0;
+    while !(gibdo(room.ram(), 1) && gibdo(room.ram(), 2)) {
+        room.frame(0);
+        frames += 1;
+        assert!(frames < 600, "slots 1 and 2 never both Gibdos in play");
+    }
+    let look = |s: &S| {
+        let state = s.state().clone();
+        let mut gc = GameCompletion::new(map.clone(), ROUTE, Some(step)).unwrap();
+        let objective = gc.objectives(None, &state);
+        let mut builder = ObservationBuilder::new(true, true).with_threat(true);
+        (builder.reset(&state, &objective, None, s.mask()), objective)
+    };
+    let (a, objective) = look(&room.s);
+    assert_eq!(objective.kind, ObjectiveKind::Fight);
+    let carrier = ENTITY_THREAT_SIZE - 1;
+    assert_eq!([a.entity_threat[0][carrier], a.entity_threat[1][carrier]], [1.0, 1.0], "every Gibdo alike");
+    for base in SLOT_ARRAYS {
+        let (one, two) = (room.s.nes().peek(base + 1), room.s.nes().peek(base + 2));
+        room.s.nes_mut().poke(base + 1, two);
+        room.s.nes_mut().poke(base + 2, one);
+    }
+    room.s.apply_ram(&[]);
+    let (b, exchanged) = look(&room.s);
+    assert_eq!((exchanged.kind, &exchanged.targets), (objective.kind, &objective.targets));
+    let swap = |slot: u8| match slot {
+        1 => 2,
+        2 => 1,
+        s => s,
+    };
+    let carriers: BTreeSet<(u8, u8)> = objective.carriers().into_iter().map(|(s, t)| (swap(s), t)).collect();
+    assert_eq!(exchanged.carriers(), carriers, "the carrier targets are the same monsters");
+    assert_eq!((a.room_state, a.link, a.objective, a.target), (b.room_state, b.link, b.objective, b.target));
+    for (i, j) in [(0, 1), (1, 0), (2, 2), (3, 3), (4, 4)] {
+        assert_eq!((a.entity_types[i], a.entity_features[i]), (b.entity_types[j], b.entity_features[j]), "{i} {j}");
+        assert_eq!((a.entity_rel[i], a.entity_contact[i]), (b.entity_rel[j], b.entity_contact[j]), "{i} {j}");
+        assert_eq!(a.entity_threat[i], b.entity_threat[j], "{i} {j}: entity_threat, bomb_carrier among it");
+        assert_eq!((a.entity_shooter[i], a.entity_wizzrobe[i]), (b.entity_shooter[j], b.entity_wizzrobe[j]), "{i} {j}");
+    }
+    assert_ne!(a.entity_features[0], a.entity_features[1], "the two rows differ, so the exchange shows");
 }
 
 #[test]
