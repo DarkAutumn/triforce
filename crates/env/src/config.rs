@@ -537,7 +537,8 @@ pub enum HiddenPositions {
 /// `curriculum:` block: the backward curriculum over `trajectories/<name>` (off unless enabled).  `untracked`
 /// (round 40): globs of the seed states that train without a track (never explored, or no track found); every other
 /// seed state must have one, or `triforce train` refuses (`triforce.inputs.check_curriculum`): a missing track is
-/// an error, a declared one is the recipe.  Read by the checks only, never by the env.
+/// an error, a declared one is the recipe.  A training's curriculum draws only the tracks of the task's seed states
+/// that `untracked` does not declare (2.0.3.0, [`crate::curriculum::Curriculum::of_seeds`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CurriculumConfig {

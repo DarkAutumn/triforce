@@ -391,15 +391,10 @@ fn build(py: Python<'_>, task: &Bound<'_, PyAny>, opts: PoolOptions) -> PyResult
     if let Ok(t) = task.cast::<PyTrainTask>() {
         let t = t.get();
         let data = context::data(py, t.states_dir.as_deref())?;
-        let curriculum = t
-            .curriculum
-            .as_ref()
-            .map(|c| c.open(Some(&t.run_dir.join("curriculum.json"))))
-            .transpose()?;
         let store = TfzStore::new(&data, rom.clone());
         let shaping = ShapingDial::new(t.config.reward.shaping_scale);
         let start_weights = t.start_state.is_none().then(|| {
-            let states = t
+            let states: Vec<String> = t
                 .config
                 .resolve_start_states(&data.states_dir)
                 .iter()
@@ -407,6 +402,20 @@ fn build(py: Python<'_>, task: &Bound<'_, PyAny>, opts: PoolOptions) -> PyResult
                 .collect();
             (StartWeights::default(), states)
         });
+        // 2.0.3.0 (the owner, Dec 4): the curriculum draws only the tracks of the task's seed states, less those it
+        // declares untracked (`Curriculum::of_seeds`); a pool pinned to one start state never draws a track.
+        let curriculum = t
+            .curriculum
+            .as_ref()
+            .map(|c| {
+                c.open(
+                    Some(&t.run_dir.join("curriculum.json")),
+                    start_weights
+                        .as_ref()
+                        .map(|(_, seeds)| (seeds.as_slice(), t.config.curriculum.untracked.as_slice())),
+                )
+            })
+            .transpose()?;
         let make = |init: EnvInit| {
             let opts = EnvOptions {
                 start_state: t.start_state.clone(),

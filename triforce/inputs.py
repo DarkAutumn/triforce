@@ -16,11 +16,13 @@ A task (``specialists/<name>.yaml`` or an experiment's yaml) declares:
   **and every seed door with fewer than ``MIN_CHAIN_SAMPLES`` arrivals there is declared**, by the table
   (``provenance.mapping.unfitted``: after a route change) or by the task (``ram_randomization.fallback_doors``).
 - ``curriculum.enabled``: a track for **every seed state, except those ``curriculum.untracked`` declares** (globs of
-  state names; ``check_curriculum``: a seed state without a track trained without one, seen only in ``run.json``),
-  and **no track from a door that waits for its route's next walk** (``check_pending_tracks``: the native curriculum
-  draws every track of the folder, a retired door's too). Reported, not refused (2.0.3.0, an owner question): track
-  points inside the room whose file carries no watch (``watch_note``: ``TFZSTATE`` 6, every track explored before
-  2.0.3.0), whose starts begin unwatched.
+  state names; ``check_curriculum``: a seed state without a track trained without one, seen only in ``run.json``).
+  A training draws only those tracks (``seed_tracks``; 2.0.3.0, the owner, Dec 4: "tracks that are no seed of the
+  task are filtered out", the native ``Curriculum::of_seeds``): another route's track in the family's folder, a
+  retired door's (its state is no seed any more) and a declared seed's are left out, so a track from a door that
+  waits for its route's next walk is a seed's, refused with it (``check_pending_walk``). Reported, not refused
+  (2.0.3.0, an owner question): track points inside the room whose file carries no watch (``watch_note``:
+  ``TFZSTATE`` 6, every track explored before 2.0.3.0), whose starts begin unwatched.
 - ``demos: {files, coeff[, groups]}``: demonstration files the trainings clone; **every file must be in the demos data
   folder**
   (``task_demos``: ``paths.data_dir('demos')``, the checkout's ``target/demos`` while it has one, else the store's
@@ -209,13 +211,25 @@ def declaration(missing, seeds) -> list[str]:
     return sorted(out)
 
 
+def seed_tracks(config, trajectories, states_dir=None) -> dict[str, str]:
+    """The tracks of ``trajectories`` a training of ``config`` draws (``track_starts``, name -> seed state): those
+    explored from one of its seed states that ``curriculum.untracked`` does not declare, as the native
+    ``Curriculum::of_seeds`` keeps them (2.0.3.0, the owner, Dec 4: "tracks that are no seed of the task are filtered
+    out")."""
+    seeds = {_stem(p) for p in config.resolve_start_states(states_dir)}
+    declared = untracked(config)
+    return {track: start for track, start in track_starts(trajectories).items()
+            if start in seeds and not any(fnmatch.fnmatchcase(start, g) for g in declared)}
+
+
 def check_curriculum(config, trajectories, states_dir=None) -> dict:
-    """The curriculum's tracks (name -> seed state); raises ``MissingInput`` when ``trajectories`` holds no track,
-    or a seed state of the task has no track and ``curriculum.untracked`` does not declare it."""
-    starts = track_starts(trajectories)
+    """The curriculum's tracks a training draws (``seed_tracks``: name -> seed state); raises ``MissingInput`` when
+    ``trajectories`` holds no track of the task's seeds, or a seed state of the task has no track and
+    ``curriculum.untracked`` does not declare it."""
+    starts = seed_tracks(config, trajectories, states_dir)
     if not starts:
         raise MissingInput(f"{config.name}: the curriculum is on and {trajectories} holds no track "
-                           f"(<track>/trajectory.json){_where('trajectories', trajectories)}")
+                           f"(<track>/trajectory.json) of its seed states{_where('trajectories', trajectories)}")
     seeds = sorted(_stem(p) for p in config.resolve_start_states(states_dir))
     declared = untracked(config)
     have = set(starts.values())
@@ -275,34 +289,14 @@ def check_pending_walk(config, states_dir=None) -> dict:
     return pending
 
 
-def check_pending_tracks(config, trajectories, states_dir=None) -> dict:
-    """The curriculum tracks in ``trajectories`` explored from a door that waits for its route's next walk (2.0.3.0,
-    the review of route65), track -> ``<start state> (rebuild|retired)``; raises ``MissingInput`` naming them unless
-    ``$TRIFORCE_ALLOW_PENDING_WALK`` is set.  The native curriculum draws every track of the folder whatever its seed
-    (``Curriculum::next``), so a retired door's track (a step the route no longer has, the old route's Link) or a
-    changed door's (``d3first_0_38w_v2``: explored to the exit its step had) would start the training's resets on the
-    old route.  Tracks from other states (a seed of another route or task) are not judged here."""
-    starts = track_starts(trajectories)
-    pending = pending_states(set(starts.values()), states_dir)
-    tracks = {track: f'{start} ({pending[start]})' for track, start in starts.items() if start in pending}
-    if tracks and not _allow_pending():
-        raise MissingInput(
-            f"{config.name}: {len(tracks)} curriculum tracks in {trajectories} were explored from doors that wait for "
-            f"their route's next walk: {', '.join(f'{t} from {s}' for t, s in sorted(tracks.items()))}; move a "
-            f"retired door's tracks out of the folder and re-explore a rebuilt door's after the walk's install "
-            f"(docs/routes/d3first.md \"What waits for the walk\"), or set ${ALLOW_PENDING_WALK}=1 to train on them "
-            f"as they are")
-    return tracks
-
-
 # The override of `check_pending_refit` (any value but empty or 0), as `ALLOW_PENDING_WALK`: the suites price hearts
 # from the realigned rows; a training that sets it says so in its command.
 ALLOW_PENDING_REFIT = 'TRIFORCE_ALLOW_PENDING_REFIT'
 
 
-def check_pending_refit(config, states_dir=None, trajectories: Optional[str] = None) -> dict:
-    """The start states of ``config`` (its seeds, and its curriculum tracks' seeds in ``trajectories``) whose route step
-    is at or after their heart-value table's ``pending_refit.from_step`` (``triforce/heart_value[.<ns>].json``: a
+def check_pending_refit(config, states_dir=None) -> dict:
+    """The seed states of ``config`` (and so its curriculum tracks' seeds: ``seed_tracks``) whose route step is at or
+    after their heart-value table's ``pending_refit.from_step`` (``triforce/heart_value[.<ns>].json``: a
     table ``python -m triforce.heart_value --realign`` carried onto a changed route; from there each row is the old
     route's), state name -> step; raises ``MissingInput`` naming them when the task prices hearts from the table
     (``reward.heart_value``: ``exit`` or ``potential``), unless ``$TRIFORCE_ALLOW_PENDING_REFIT`` is set.  2.0.3.0 (the
@@ -315,8 +309,6 @@ def check_pending_refit(config, states_dir=None, trajectories: Optional[str] = N
         return {}
     states_dir = Path(states_dir or _native.paths()['states_dir'])
     names = {_stem(p) for p in config.resolve_start_states(str(states_dir))}
-    if trajectories is not None:
-        names |= set(track_starts(trajectories).values())
     tables: dict = {}
     late = {}
     for name in sorted(names):
@@ -349,8 +341,7 @@ def check_task(config, states_dir=None, trajectories: Optional[str] = None) -> d
     fallback = check_arrival_table(config, states_dir)
     if trajectories is not None:
         check_curriculum(config, trajectories, states_dir)
-        check_pending_tracks(config, trajectories, states_dir)
-    check_pending_refit(config, states_dir, trajectories)
+    check_pending_refit(config, states_dir)
     return fallback
 
 

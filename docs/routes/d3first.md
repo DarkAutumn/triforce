@@ -648,9 +648,11 @@ the end), the plain way with 5 (Patra 1 fought with 3: the fight, the bombs, the
   than the route gives its name, or walked to another exit than its step's; a name that is no step), the audit flags
   them PENDING-WALK and RETIRED and nothing else on them, `tests/test_entry_states.py` pins them by name (the walk
   empties the lists there, on purpose), and `triforce.inputs.check_task` refuses a training task that would start
-  from one (`check_pending_walk`) or whose curriculum folder holds a track explored from one
-  (`check_pending_tracks`: the native curriculum draws every track of the folder); `$TRIFORCE_ALLOW_PENDING_WALK=1`
-  overrides both, and the suites set it. Explore, the lab bench, `eval-chain` and segment runs do not call it.
+  from one (`check_pending_walk`); `$TRIFORCE_ALLOW_PENDING_WALK=1` overrides it, and the suites set it. A training
+  draws only the curriculum tracks of its task's seed states (2.0.3.0, the owner, Dec 4: "tracks that are no seed of
+  the task are filtered out"; `inputs.seed_tracks`, the native `Curriculum::of_seeds`), so a retired door's track in
+  the folder is left out and a rebuilt door's is a seed's, refused with it. Explore, the lab bench, `eval-chain` and
+  segment runs do not call it.
 - **The walk**: the last segment of 2.0.2.0's walk again (Walk58: `~/git/triforce-walk58/target/walk58/`, `drive.py`),
   from `d3first_0_6dc_0` at step 229, so that it re-makes `0_37r` and `0_38w_v2` before 0x28
   (`scripts/experiments/r44_segments.py start`, then `entry_states walk --route d3first --start-step 229 --source ...
@@ -665,12 +667,13 @@ the end), the plain way with 5 (Patra 1 fought with 3: the fight, the bombs, the
   `261129-gen7`) into a folder no task reads: patra's `d3first_9_16s_0` and its three `~rule100x` variants,
   `d3first_9_27w_0`, `d3first_9_27n_0`; wizzrobe's `9_07s`, `9_07c`, `9_17s`, `9_17n`; equipment-room's `9_00cave`;
   ow-zora's `0_47e`, `0_47cave`, `0_47c`, `0_38s_v2`; ow-leever's `0_48n`, `0_48w_v2` (all `d3first_<door>_0`;
-  `check_pending_tracks` names any left). The curriculum tracks and demonstrations of the 40 rebuilt doors are
-  explored again from the walk's states (the old ones replaced in the same folders). `heart_value.d3first.json`
+  until then no training draws them, no seed of its task). The curriculum tracks and demonstrations of the 40
+  rebuilt doors are explored again from the walk's states (the old ones replaced in the same folders).
+  `heart_value.d3first.json`
   refitted (it was realigned without a fit, `python -m triforce.heart_value --realign ea0045af --route d3first`: rows
   0-228 are the fitted ones, from 229 each row is the old route's row of its room, fitted with the ring ahead:
   `pending_refit`, which `triforce.inputs.check_pending_refit` enforces: a task with a `reward.heart_value` term
-  whose seeds or tracks sit at step 229 or later is refused until the refit, `$TRIFORCE_ALLOW_PENDING_REFIT=1`
+  whose seeds sit at step 229 or later is refused until the refit, `$TRIFORCE_ALLOW_PENDING_REFIT=1`
   overriding, the suites setting it); `chain_hp.d3first.json` (15 containers and the ring's hearts in Level 9's
   rooms); the lab's yardstick and reference (`triforce/lab/bench*.json`, `reference*.json` name harvested states of
   the retired doors); chain segments cut at step numbers after 231 (6 lower to 0x16, 17 lower after it).

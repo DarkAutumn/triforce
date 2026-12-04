@@ -86,8 +86,14 @@ impl PyCurriculumSpec {
         }
     }
 
-    /// The shared curriculum, with progress in `state_path` or `default_state`.
-    pub fn open(&self, default_state: Option<&Path>) -> PyResult<SharedCurriculum> {
+    /// The shared curriculum, with progress in `state_path` or `default_state`; with `seeds` (the task's seed-state
+    /// labels and its `curriculum.untracked` globs: a training), only the tracks of those seeds
+    /// ([`Curriculum::of_seeds`]).
+    pub fn open(
+        &self,
+        default_state: Option<&Path>,
+        seeds: Option<(&[String], &[String])>,
+    ) -> PyResult<SharedCurriculum> {
         let state_path = self
             .state_path
             .clone()
@@ -95,7 +101,12 @@ impl PyCurriculumSpec {
             .ok_or_else(|| {
                 pyo3::exceptions::PyValueError::new_err("CurriculumSpec needs a state_path")
             })?;
-        Ok(Curriculum::new(self.spec(state_path)).map_err(env_err)?.shared())
+        let spec = self.spec(state_path);
+        let curriculum = match seeds {
+            Some((seeds, untracked)) => Curriculum::of_seeds(spec, seeds, untracked),
+            None => Curriculum::new(spec),
+        };
+        Ok(curriculum.map_err(env_err)?.shared())
     }
 }
 
@@ -143,7 +154,7 @@ impl PyEnv {
         let config = extract_config(py, config)?;
         let rom = context::rom(py)?;
         let data = context::data(py, states_dir.as_deref())?;
-        let curriculum = curriculum.map(|c| c.open(None)).transpose()?;
+        let curriculum = curriculum.map(|c| c.open(None, None)).transpose()?;
         let opts = EnvOptions {
             start_state,
             explicit_starts,

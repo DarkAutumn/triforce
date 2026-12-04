@@ -2290,8 +2290,10 @@ While the sword is cursed (a Bubble) the monsters are no PBRS target (`objective
     `harvested_fraction > 0` finds harvested states of its namespaces (`check_harvested`; the lab's trainings drew
     none silently); with the curriculum on, a track for every seed state except those the task declares in
     `curriculum.untracked` (globs of state names; `check_curriculum`: a seed state without a track trained without
-    one, seen only in `run.json`). `untracked` is read by these checks only (the Rust config keeps it, the env never
-    reads it); the refusal prints the declaration to add.
+    one, seen only in `run.json`). A training draws only the tracks of the task's seed states that `untracked` does
+    not declare (2.0.3.0, the owner, Dec 4: "tracks that are no seed of the task are filtered out"; the train pool's
+    `Curriculum::of_seeds`, `inputs.seed_tracks` for the checks): another route's or a retired door's track in the
+    family's folder is left out. The refusal prints the declaration to add.
   - The native start-state pool (`crates/env/src/start_states.rs`): a pool that draws harvested states and finds
     none is refused when it is built, and a harvested file removed under a running pool is an error (F159 had the
     resets fall back to the seed states).
@@ -2389,7 +2391,8 @@ While the sword is cursed (a Bubble) the monsters are no PBRS target (`objective
   it reaches the room entry; a start is uniform in [point, point + stride). Progress is kept in memory, shared by all
   envs of the pool, and rewritten atomically to `<run dir>/curriculum.json` on every change. It starts fresh with
   each training, except a `--load` continuation on the same trajectories, which resumes the loaded run's progress
-  (tracks that changed length or are new start over). Curriculum episodes are reported as `curriculum/*` and excluded
+  (tracks that changed length or are new start over). A training's curriculum holds only its task's seed states'
+  tracks (`Curriculum::of_seeds`, above). Curriculum episodes are reported as `curriculum/*` and excluded
   from the room-entry metrics.
   Saved curriculum frames are already controllable: resets use `Session::load` with `controllable: true`
   without idle input or a second cave-entry cooldown. RNG/HP randomization still applies. Ordinary entry-state
@@ -3792,8 +3795,8 @@ door whose record numbers another step than the route now gives its name was wal
 (`rebuild`: its Link is the old route's), as is one walked to another exit than its step has now (each door records
 its `exit`; `WALKED_EXITS` for records before that), a name that is no step any more is `retired`. The audit flags
 them PENDING-WALK and RETIRED and nothing else on them, `triforce.inputs.check_task` refuses a task that would start
-from one or whose curriculum folder holds a track explored from one (`$TRIFORCE_ALLOW_PENDING_WALK=1` overrides: the
-suites), and the next walk's `install` (a segment's too) drops
+from one (a training draws no track of a door that is no seed of its task); `$TRIFORCE_ALLOW_PENDING_WALK=1`
+overrides it (the suites), and the next walk's `install` (a segment's too) drops
 the retired doors from the record, the states and the manifest. `docs/routes/d3first.md` "2.0.3.0: without the red
 ring" lists them and the walk.
 What the walk holds that a real run would not: full hearts in each file (a run is hurt); the explorer's way through

@@ -685,34 +685,37 @@ def test_a_task_that_starts_from_doors_waiting_for_the_walk_is_refused(monkeypat
     assert inputs.check_pending_walk(darknut, str(REPO_STATES_DIR)) == {}
 
 
-def test_a_curriculum_folder_with_tracks_from_doors_waiting_for_the_walk_is_refused(tmp_path, monkeypatch):
-    """2.0.3.0 (the review of route65; `inputs.check_pending_tracks`, in `check_task` with a curriculum): the native
-    curriculum draws every track of the family's folder, so a folder holding a track from a retired door
-    (`d3first_9_27w`: the ring stretch's Patra) or from a door whose step changed (`d3first_0_38w_v2`: its exit went
-    S -> N, `entry_states.WALKED_EXITS`) is refused naming them, unless `$TRIFORCE_ALLOW_PENDING_WALK` is set; a folder
-    of the task's own clean seeds' tracks, and another route's track of the same room, pass."""
+def test_a_training_draws_only_the_tracks_of_its_seeds(tmp_path, monkeypatch):
+    """2.0.3.0 (the owner, Dec 4: "tracks that are no seed of the task are filtered out"; `inputs.seed_tracks`, as the
+    native `Curriculum::of_seeds` keeps them): a family's folder holding, beside its seeds' tracks, another route's
+    track of the same room, a retired door's (`d3first_9_27w`: the ring stretch's Patra) and a changed door's that is
+    no seed of the task (`d3first_0_38w_v2`, waiting for the walk) trains on its seeds' tracks alone: nothing to
+    refuse (before, `check_pending_tracks` refused the folder, the native curriculum drawing every track of it). A
+    folder of no seed's track is refused as one of no track."""
     require_rom()
     # `arrivals_from: null`: the generation's draw from 2.0.2.0's table is refused until its refit (check_arrival_table)
     darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml')).replace(arrivals_from=None)
     seeds = sorted(Path(p).stem for p in darknut.resolve_start_states(str(REPO_STATES_DIR)))
-    clean = _tracks(tmp_path / 'clean', [*seeds, '9_27w_0'])
+    folder = _tracks(tmp_path / 'tracks', [*seeds, '9_27w_0', 'd3first_9_27w_0', 'd3first_0_38w_v2_0'])
+    assert len(track_starts(folder)) == len(seeds) + 3
+    assert sorted(inputs.seed_tracks(darknut, folder, REPO_STATES_DIR).values()) == seeds
     monkeypatch.setenv(inputs.ALLOW_PENDING_WALK, '0')
-    check_task(darknut, REPO_STATES_DIR, clean)
-    assert inputs.check_pending_tracks(darknut, clean, REPO_STATES_DIR) == {}
-    stale = _tracks(tmp_path / 'stale', [*seeds, 'd3first_9_27w_0', 'd3first_0_38w_v2_0'])
-    with pytest.raises(MissingInput, match=r"2 curriculum tracks .* were explored from doors that wait for their route's "
-                                           r"next walk: d3first_0_38w_v2_0~t\d+ from d3first_0_38w_v2_0 \(rebuild\), "
-                                           r"d3first_9_27w_0~t\d+ from d3first_9_27w_0 \(retired\); move a retired"):
-        check_task(darknut, REPO_STATES_DIR, stale)
-    monkeypatch.setenv(inputs.ALLOW_PENDING_WALK, '1')
-    check_task(darknut, REPO_STATES_DIR, stale)
+    check_task(darknut, REPO_STATES_DIR, folder)
+    assert check_curriculum(darknut, folder, REPO_STATES_DIR) == inputs.seed_tracks(darknut, folder, REPO_STATES_DIR)
+    foreign = _tracks(tmp_path / 'foreign', ['9_27w_0', 'd3first_9_27w_0'])
+    with pytest.raises(MissingInput, match='holds no track .* of its seed states'):
+        check_curriculum(darknut, foreign, REPO_STATES_DIR)
+    # A seed the task declares untracked (goriya's staged-kill track of 7x49 from S) is left out too.
+    declared = darknut.replace(curriculum={**darknut.to_dict()['curriculum'], 'untracked': [seeds[0]]})
+    assert seeds[0] not in inputs.seed_tracks(declared, folder, REPO_STATES_DIR).values()
 
 
 def test_a_task_that_prices_hearts_from_rows_waiting_for_their_refit_is_refused(tmp_path, monkeypatch):
     """2.0.3.0 (the review of route65; `inputs.check_pending_refit`, in `check_task`): `heart_value.d3first.json` was
     realigned onto the route without the red ring, not refitted (`pending_refit.from_step` 229): a task with a
-    `reward.heart_value` term whose seeds or tracks' seeds sit at or after that step is refused naming them, unless
-    `$TRIFORCE_ALLOW_PENDING_REFIT` is set; one before it, or one that prices no hearts, is not."""
+    `reward.heart_value` term whose seeds (so its drawn tracks' seeds, `inputs.seed_tracks`) sit at or after that step
+    is refused naming them, unless `$TRIFORCE_ALLOW_PENDING_REFIT` is set; one before it, or one that prices no
+    hearts, is not."""
     require_rom()
     patra = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'patra.yaml'))
     darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
@@ -730,5 +733,5 @@ def test_a_task_that_prices_hearts_from_rows_waiting_for_their_refit_is_refused(
     assert inputs.check_pending_refit(zora, REPO_STATES_DIR) == {}
     seeds = sorted(Path(p).stem for p in darknut.resolve_start_states(str(REPO_STATES_DIR)))
     tracks = _tracks(tmp_path / 'tracks', [*seeds, 'd3first_9_16w_0'])
-    with pytest.raises(MissingInput, match=r"1 of its starts are there: d3first_9_16w_0 \(step 245\)"):
-        inputs.check_pending_refit(darknut, REPO_STATES_DIR, tracks)
+    # A late track in the folder that is no seed of the task is not drawn (Dec 4): nothing to price from it.
+    assert 'd3first_9_16w_0' not in inputs.seed_tracks(darknut, tracks, REPO_STATES_DIR).values()
