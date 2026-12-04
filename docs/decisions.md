@@ -4435,3 +4435,55 @@ Built on `route65` for 9x61 on `d3first`'s plain way, recorded after FableRoute7
 - **Not done (the hard rule: no queue job but builds and tests until 2.0.2.0 lands)**: an objective digest over every
   walked `d2first` and `d3first` state, at ea0045af against `route65`, listing the rooms whose objective kind changes.
   It runs when 2.0.3.0 has queue time; any changed room other than 9x61 is a behaviour change to review then.
+
+## 2026-12-04 — 2.0.3.0's change document: what goes in before the teachers train (the owner)
+
+The owner, Dec 4: "I think we are ready to go on 2.0.3 training [...] The major timesave in the game is coming with
+the red ring/heart skip, so further refining .2.0 is likely out." His answers to the lead's list (A: rewards and
+objectives, B: open questions; "The rest looks good, no comments from me"). The room-by-room record is
+`~/zelda/2.0.3.0-feedback.md`; the investigations' write-ups are named there.
+
+- **Look-ahead settled when the weapon ends** (Bombs68): a weapon's look-ahead credits only its own weapon's hits;
+  the 200-frame expiry no longer counts the item sub-screen (no double payment); every predicted hit that does not
+  land is taken back exactly (outside the per-step cap); a bomb whose credited hit is spoiled ends net negative
+  (−0.25 on top of the take-back: a spoiled bomb nets −0.50); a swing on a pending bomb's target is held until the
+  blast resolves. **The wall's bomb** (the owner): "Taking back the hits in the bomb-wall case is fine, but make sure
+  it's not a negative reward there. If we push enemies out of the way when bombing the wall... don't reward for that
+  push, zero out both the sword swing and the bomb hit on the enemy, but link still gets a reward for hitting the
+  wall. It wasn't a wasted bomb. [...] Bomb -> push enemies away -> miss = net negative. Bomb -> push enemies away ->
+  hits wall = same reward for hitting the wall with a bomb with no enemies nearby. Perhaps slightly lower to
+  penalize the push-away, but not negative or 0." The take-back also covers `reward.wall_bomb_kill`.
+- **Carrier targets end with the step's goal** (Fort Gibdo 5x65 eastbound: only the exit once the bombs are
+  taken); **no carrier targets on 6x2c's crossing**.
+- **Bombs need two targets** in the NSU Room 4x31 and the Breakfast Room 4x32: BOMB as a weapon only while 2 or more
+  enemies are alive (`min_enemies: 2`); in 4x31 only Vires count. The 10th-kill bomb is untouched. **No bomb-hit
+  reward for Keese** in 4x31. **Both Blue Lagoons** (8x5e, 8x3e): cap 2, floor 2 (built Dec 4).
+- **Bubbles**: no walking reward toward monsters while the sword is cursed.
+- **Clocks**: under the clock the observation shows frozen monsters as frozen (velocities and touch forecasts zero,
+  Goriyas not ready to throw, a frozen Wizzrobe's timer held); a clock planted in 5-10% of episodes in the rooms the
+  route must clear. **Open, to discuss: 7x0d** (the Wallmaster room): the owner, "We need to practice with clock drops
+  in that room, but the agent must be explicitly pushed away from it. IE grabbing the clock ends the room with a
+  penalty. I worry this will push the agent away from other clocks in the run, as they are universally one of the
+  best drops in any other room. You may want to flag that clock 'hurts to touch' and 'unkillable' from the
+  sword/boomerang so it doesn't try to grab it? This warrants some discussion." Not in the Goriya scout run.
+- **The walking reward in fights** (fix 7, the 7x1b finding): a true potential (balanced), everywhere. **First a
+  scout run** (the owner: "I like the idea of training goriya with that change and see how it reacts before we do the
+  full training run. I think we'd want to just have all of the changes in this goriya scout run"): one Goriya
+  teacher by `gen2-goriya/t61e-s1`'s recipe with every change of this entry, then 1000 replays of 7x1b (the Blue
+  Goriya bomb room) on it and on 2.0.2.0 from the same starts, for him to watch. Top priority; the full stage 1 waits
+  for it.
+- **Digdogger 7x1c, the owner's line**: exploration paths that close in and lay the bomb before the recorder;
+  RECORDER held until Link is near the big Digdogger.
+- **Aquamentus at 1 heart** (7x2a): the owner, "Are we over-tuning this for a rare situation? Perhaps we add a step to
+  training to test whether the first teacher learns this behavior, then we decide to try to teach out of it [...]
+  Or do you think we should teach low-health fighting aquamentus?" Decision deferred to the check: the Aquamentus
+  teacher's health includes Boss71's 1-heart probe (`~/zelda/2.0.3.0-one-heart.md`); low-heart starts only if it hides.
+- **Manhandla**: the bomb pays per hand killed.
+- **B**: the share of resets drawn from real arrivals 0.5 (question 28); tracks that are no seed of the task are
+  filtered out; every track is rebuilt for the new route and state format; the saved memory carries across a family
+  switch inside one room; staged kills off everywhere unless a teacher fails without them (question 27); Manhandla's
+  bomb draw from real arrivals (question 26).
+- **The plan**: build, fable reviews, the Goriya scout run; then the walk (40 doors), the harvest and refit from
+  2.0.2.0's games, every track rebuilt, stage 1 (14 teachers, arrival starts from the first training, each judged on
+  whole games), stage 2, PPO arms by arm 4's recipe (the Wizzrobes first). Judged against 2.0.2.0 up to Dungeon 9's
+  entrance, both completion rates, speed first. 1x53's bomb-wall fight on as arm A (his take is the reference).
