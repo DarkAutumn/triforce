@@ -289,12 +289,13 @@ under its name switches them on there):
   is wanted below the maximum whatever he came in with. Under the floor, dropped bombs below the maximum are targets
   in every family and, once the fight is over, the only targets while Link can reach them (`Objective::bag_drops`;
   none at 8). On `d3first`: 3:0x4a, 2:0x1e, 5:0x65 eastbound (its four lie in the open: a pickup, no fight), 7:0x1b
-  (round 34's floor of 2 gone), 8:0x3f (the shared step's 5 gives way), 9:0x16 northbound. A room's own floor is
+  (its own floor, below), 8:0x3f (the shared step's 5 gives way), 9:0x16 northbound. A room's own floor is
   `treasure_below_rooms: [{level, room, below: N}]`: 3:0x5b's last pass has 7 (2.0.2.0, the owner, Nov 28: "only
-  fight the room if at 6 or fewer bombs on entry, 5 or fewer after dropping the bomb for the doorway"); 7:0x1b's crossing would be
-  `{level: 7, room: '0x1b', below: 2}` (the owner: "you have the ability to skip that fight for bombs if it kills
-  too many runs"); measured both ways in round37.md (`d7` 12.6% with the floor, 12.7% crossing: the runs bring 0.21
-  bombs, so nearly every visit fights either way) and left commented under `bomb_rules` for the lead.
+  fight the room if at 6 or fewer bombs on entry, 5 or fewer after dropping the bomb for the doorway"); 7:0x1b, the
+  Blue Goriyas, has 6 (2.0.3.0, the owner, Dec 4: "Lower 7x1b's floor to 5. Don't fight with 6+.": fought with 5 or
+  fewer, crossed with 6 or more; the blanket 8 before); its full crossing would be `below: 2` (the owner: "you have
+  the ability to skip that fight for bombs if it kills too many runs"; measured both ways in round37.md, `d7` 12.6%
+  with the floor, 12.7% crossing: the runs bring 0.21 bombs, so nearly every visit fights either way).
 - `treasure_wall_only: true` (round 40; the owner, Nov 26: "we should NOT be using bombs in rooms we fight for bombs,
   other than 10th streak to get more bombs or to open wall-doors"). Every step that takes its room's bombs (the
   floor's steps above) plays as a `wall_only` room, a fight for them or a crossing with a full bag alike: BOMB only

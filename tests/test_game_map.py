@@ -204,9 +204,10 @@ def test_d3first_the_bomb_reserve_through_dungeon_3():
 def test_d3first_keeps_the_bag_through_dungeon_7_to_0x1b():
     """The lead, Nov 21 (round 34): d3first holds 8 bombs from Dungeon 7's entrance to 0x1b (the walls of 0x69, 0x19
     and 0x1a are its only bombs); 2 from 0x1b, 0 on Aquamentus.  0x1b's own step names no treasure rule since round
-    37: the route's `bomb_rules` floor (8, the owner's blanket rule; `zelda::game_map::BombRules`) wants its four
-    (round 34's `if_bombs_below: 2` would be the room's override, `treasure_below_rooms`).  d2first keeps 3 and
-    `if_bombs_below: 5` (its golden lists above); both routes' step counts are unchanged."""
+    37: the route's `bomb_rules` floor wants its four (`zelda::game_map::BombRules`): the blanket 8 until 2.0.3.0, then
+    the room's own 6 (`treasure_below_rooms`; the owner, Dec 4: "Lower 7x1b's floor to 5. Don't fight with 6+.").
+    d2first keeps 3 and `if_bombs_below: 5` (its golden lists above); both routes' step counts are unchanged."""
+    assert _route_ledger().room_floors()[(7, 0x1b, False)] == 6
     for route, entrance, wanted in (('d3first', 8, None), ('d2first', 3, 'if_bombs_below: 5')):
         held, along = 0, []
         for step in native.route_steps(route):

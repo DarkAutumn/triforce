@@ -4346,7 +4346,8 @@ mod tests {
     /// Round 37: a route's `bomb_rules:` (the owner's, Nov 22). `d3first`'s `treasure_below` 8, 3:0x5b's own 7
     /// (2.0.2.0: "6 or fewer bombs on entry, 5 or fewer after dropping the bomb for the doorway"), 9:0x16's own 4
     /// (2.0.3.0, no red ring: Patra 1 is fought only below the four walls left after him, the owner, Dec 3: "If less
-    /// than the minimum number to complete the game, kill; if we have them, skip"), no `wall_only`
+    /// than the minimum number to complete the game, kill; if we have them, skip"), 7:0x1b's own 6 (2.0.3.0, the owner,
+    /// Dec 4: "Lower 7x1b's floor to 5. Don't fight with 6+."; was the blanket 8), no `wall_only`
     /// room since 2.0.2.0; round 40: `treasure_wall_only` on `d3first` (the owner, Nov 26); its `tenth_off` 9:0x62
     /// (the owner, Nov 28) and 6:0x58, Belphry (Nov 29); 2.0.2.0's `bomb_budgets` (Second Factor 2/2, the owner's
     /// Nov 29 correction of Nov 28's First Factor; the Breakfast Room 2/3, its floor lowered from 5 on Dec 2; the two
@@ -4361,10 +4362,13 @@ mod tests {
         let d3first = &map.bomb_rules["d3first"];
         assert!(d3first.wall_only.is_empty());
         assert_eq!(d3first.treasure_below, Some(8));
-        assert_eq!(d3first.treasure_below_rooms, [(loc(3, 0x5b), 7), (loc(9, 0x16), 4)].into_iter().collect());
         assert_eq!(
-            [loc(7, 0x1b), loc(3, 0x5b), loc(9, 0x16)].map(|room| d3first.treasure_below_at(room)),
-            [Some(8), Some(7), Some(4)]
+            d3first.treasure_below_rooms,
+            [(loc(3, 0x5b), 7), (loc(9, 0x16), 4), (loc(7, 0x1b), 6)].into_iter().collect()
+        );
+        assert_eq!(
+            [loc(7, 0x1b), loc(3, 0x5b), loc(9, 0x16), loc(8, 0x3f)].map(|room| d3first.treasure_below_at(room)),
+            [Some(6), Some(7), Some(4), Some(8)]
         );
         assert_eq!(d3first.tenth_off, [loc(9, 0x62), loc(6, 0x58)].into_iter().collect());
         let budget = |cap, floor| BombBudget { cap, floor };
@@ -4382,13 +4386,15 @@ mod tests {
             .collect()
         );
         assert!(!map.bomb_rules.contains_key("d2first"));
-        let rules = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 9, room: '0x16', below: 4}]\n";
+        let rules = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 9, room: '0x16', below: 4}, \
+                     {level: 7, room: '0x1b', below: 6}]\n";
         assert!(ROUTES_YAML.contains(rules));
         let load = |routes: &str| GameMap::from_yaml(GAME_YAML, routes).map_err(|e| e.0);
         let room = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 7, room: '0x1b', below: 2}]\n";
         let crossing = load(&ROUTES_YAML.replacen(rules, room, 1)).unwrap();
         assert_eq!(crossing.bomb_rules["d3first"].treasure_below_at(loc(7, 0x1b)), Some(2));
         assert_eq!(crossing.bomb_rules["d3first"].treasure_below_at(loc(8, 0x3f)), Some(8));
+        assert_eq!(crossing.bomb_rules["d3first"].treasure_below_at(loc(9, 0x16)), Some(8), "the blanket floor");
         for (bad, error) in [
             ("    wall_only: [{level: 0, room: '0x5b'}]\n", "no dungeon room"),
             ("    wall_only: [{level: 3, room: '0x5f'}]\n", "no dungeon room"),
