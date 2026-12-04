@@ -19,10 +19,9 @@ GENERATION = starts.generation_file(ROUTE)
 
 # The draws that differ from the generation's default and have no reason on record (Starts65, Dec 3: the reasons were
 # copied from the task files' comments where one was written; none was invented). Each needs a reason from the lead or
-# the owner, or its removal; this list only shrinks.
-AWAITING_A_REASON = {
-    'boss-manhandla@d3first': ['bombs'],            # [2, 8] (round 25: "2-8 bombs drawn")
-}
+# the owner, or its removal; this list only shrinks. Empty since Dec 4: Manhandla's `bombs: [2, 8]` was removed (the
+# owner, question 26: the bag comes from the arrivals).
+AWAITING_A_REASON: dict[str, list[str]] = {}
 
 # What was staged until Dec 3, as `specialists/d3first/_staged_kills_off.yaml` keeps it: task -> room -> kills.
 WAS_STAGED = {
@@ -39,57 +38,74 @@ def effective(key: str) -> dict:
     return load_specialist(task_yaml(key)).to_dict()
 
 
-def test_the_generation_draws_from_2_0_2_0s_refit_by_default():
-    """The owner, Dec 3: "the hearts and bombs draws are refitted from 2.0.2.0's whole games by default": every seed
-    reset takes the hearts and bombs of one of 2.0.2.0's arrivals at its door (`chain_hp`, `chain_bombs` 1.0) once the
-    table says it was fitted from 2.0.2.0 (`arrivals_from`), with no further edit; before that refit a training that
-    draws it is refused (`triforce.inputs.check_arrival_table`, tests/test_inputs.py), and a load draws nothing from it
+def test_the_generation_draws_half_from_2_0_2_0s_refit_by_default():
+    """The owner, Dec 3: "the hearts and bombs draws are refitted from 2.0.2.0's whole games by default"; Dec 4,
+    question 28: "the share of resets drawn from real arrivals 0.5" (it was 1.0, the builder's reading). Half the seed
+    resets take the hearts and bombs of one of 2.0.2.0's arrivals at their door (`chain_hp`, `chain_bombs` 0.5) once
+    the table says it was fitted from 2.0.2.0 (`arrivals_from`), with no further edit, the other half the `hp`,
+    `full_hp`, `bombs` and `bombs_share` draws; before that refit a training that draws it is refused
+    (`triforce.inputs.check_arrival_table`, tests/test_inputs.py), and a load draws nothing from it
     (`env::config::GameData::arrivals`, crates/env/tests/game_data.rs). No harvested start unless a task states its
     share."""
-    # The shares of 1.0 pin the builder's value (Starts67, Dec 3), not a rule: the owner has not ruled on the share
-    # (question 28 of ~/zelda/2.0.3.0-scout.md; the review of starts65 recommends 0.5-0.75). Change them here with
-    # his answer.
     assert starts.generation_defaults(ROUTE) == {
-        'draws': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 1.0, 'chain_bombs': 1.0, 'bombs': [0, 8],
+        'draws': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 0.5, 'chain_bombs': 0.5, 'bombs': [0, 8],
                   'bombs_share': 0.5, 'room_bombs': None, 'room_bombs_share': None, 'room_bomb_counts': None},
         'arrivals_from': '2.0.2.0', 'harvested_fraction': 0}
     assert set(starts.DRAW_SETTINGS) == set(starts.generation_defaults(ROUTE)['draws'])
     assert len(TASKS) == 34
 
 
-def test_the_overrides_a_share_of_1_hides_are_listed():
-    """The review of starts65 (P2): at `chain_hp: 1.0` a task's own `hp` or `full_hp`, and at `chain_bombs: 1.0` its
-    `bombs` or `bombs_share`, apply only at doors where the fitted table falls back, whatever their reasons say. The
-    preflight warns of each (`scripts/training_starts.py`); today Gleeok's `full_hp: 0.25` (M18) and Manhandla's
-    `bombs: [2, 8]` (question 26)."""
+@pytest.mark.parametrize('key', TASKS)
+def test_no_task_draws_its_share_from_the_table_otherwise(key):
+    """Question 28 (the owner, Dec 4): every task draws the generation's share, the six that stated half before with
+    an old reason (Digdogger, Like-Like, Vire, Ganon, Patra, Wizzrobe) too; so no task's own `hp`, `full_hp`,
+    `bombs` or `bombs_share` is hidden by a share of 1.0 (the review of starts65, P2: Gleeok's `full_hp: 0.25` and
+    Manhandla's `bombs: [2, 8]` were, under the builder's 1.0)."""
+    task = effective(key)
     defaults = starts.generation_defaults(ROUTE)
-    hidden = {key: [(h['setting'], h['value'], h['share']) for h in starts.hidden_overrides(effective(key), defaults)]
-              for key in TASKS}
-    assert {key: found for key, found in hidden.items() if found} == {
-        'boss-gleeok@d3first': [('full_hp', 0.25, 'chain_hp')],
-        'boss-manhandla@d3first': [('bombs', [2, 8], 'chain_bombs')]}
-    # Digdogger's `hp: [0.15, 0.45]` draws half its resets (`chain_hp: 0.5`): nothing hidden.
-    assert starts.draw_overrides(effective('boss-digdogger@d3first'), defaults)
+    assert task['ram_randomization'].get('chain_hp') == 0.5 and task['ram_randomization'].get('chain_bombs') == 0.5
+    assert 'chain_hp' not in (task['ram_randomization'].get('reasons') or {})
+    assert starts.hidden_overrides(task, defaults) == []
 
 
 def test_goriyas_staged_kill_track_is_left_out_of_its_curriculum(tmp_path):
-    """The owner's D2 ("staged kills are off by default, kept only [...] with the evidence written down"), question 27:
-    goriya@d3first's one track of 7x49 from S starts with four kills banked (`d3first_7_49s_0~k4`) and no evidence
-    is on record, so the task declares the seed untracked and the lab links every other track of the route but none
-    of that seed's (`lab.collect.route_only`)."""
+    """The owner's D2 ("staged kills are off by default, kept only [...] with the evidence written down"), question 27
+    (Dec 4: "staged kills off everywhere unless a teacher fails without them", that state too): goriya@d3first's one
+    track of 7x49 from S starts with four kills banked (`d3first_7_49s_0~k4`) and no evidence is on record, so the
+    task declares the seed untracked and no training draws it (`inputs.seed_tracks`, as the native
+    `Curriculum::of_seeds`); the lab links every other track of the task's seeds, none of that seed's and none of
+    another route's or a retired door's (`lab.collect.route_only`)."""
+    from triforce import inputs                       # pylint: disable=import-outside-toplevel
     from triforce.lab.collect import route_only     # pylint: disable=import-outside-toplevel
     from .conftest import REPO_STATES_DIR             # pylint: disable=import-outside-toplevel
     goriya = load_specialist(task_yaml(f'goriya@{ROUTE}'))
     assert goriya.to_dict()['curriculum']['untracked'] == ['d3first_7_49s_[0-9]']
     source = tmp_path / 'tracks'
     for track, start in [('d3first_7_49s_0~k4', 'd3first_7_49s_0'), ('d3first_7_79s_0', 'd3first_7_79s_0'),
-                         ('7_49s_0~k4', '7_49s_0')]:
+                         ('7_49s_0~k4', '7_49s_0'), ('d3first_9_27w_0', 'd3first_9_27w_0')]:
         (source / track).mkdir(parents=True)
         (source / track / 'trajectory.json').write_text(json.dumps({'start_state': f'{start}.state'}))
+    assert inputs.seed_tracks(goriya, source, REPO_STATES_DIR) == {'d3first_7_79s_0': 'd3first_7_79s_0'}
     curriculum = {**goriya.to_dict()['curriculum'], 'trajectories': str(source)}
     routed = route_only(goriya.replace(curriculum=curriculum), ROUTE, REPO_STATES_DIR, tmp_path / 'links')
     assert sorted(p.name for p in Path(routed.curriculum.trajectories).iterdir()) == ['d3first_7_79s_0']
     assert routed.to_dict()['curriculum']['untracked'] == ['d3first_7_49s_[0-9]']
+
+
+@pytest.mark.parametrize('key', TASKS)
+def test_no_task_draws_a_staged_kill_track(key):
+    """Question 27 (the owner, Dec 4): staged kills off everywhere, the curriculum's too: of the tracks in the task's
+    folder of this checkout's trajectories (or the store's snapshot), the ones a training draws (`inputs.seed_tracks`)
+    include no staged-kill track (`<state>~k<K>`, `python -m triforce.explore --room-kills`)."""
+    from triforce import inputs, paths                # pylint: disable=import-outside-toplevel
+    from .conftest import REPO_STATES_DIR             # pylint: disable=import-outside-toplevel
+    config = load_specialist(task_yaml(key))
+    if not config.curriculum.enabled:
+        return
+    folder = Path(config.curriculum.trajectories or paths.data_dir('trajectories') / config.name)
+    if not folder.is_dir():
+        pytest.skip(f"{folder}: no trajectories here")
+    assert [track for track in inputs.seed_tracks(config, folder, REPO_STATES_DIR) if '~k' in track] == []
 
 
 @pytest.mark.parametrize('key', TASKS)
@@ -164,11 +180,18 @@ def test_the_overrides_on_record_carry_their_reasons():
     reasoned = {key: sorted(o['setting'] for o in starts.draw_overrides(effective(key), defaults) if o['reason'])
                 for key in TASKS}
     assert {key: settings for key, settings in reasoned.items() if settings} == {
-        'boss-digdogger@d3first': ['chain_hp', 'hp'], 'boss-gleeok@d3first': ['full_hp'],
-        'darknut@d3first': ['room_bomb_counts', 'room_bombs', 'room_bombs_share'], 'ganon@d3first': ['chain_hp'],
-        'like-like@d3first': ['chain_hp'], 'patra@d3first': ['chain_hp'], 'vire@d3first': ['chain_hp'],
-        'wizzrobe@d3first': ['chain_hp']}
+        'boss-digdogger@d3first': ['hp'], 'boss-gleeok@d3first': ['full_hp'],
+        'darknut@d3first': ['room_bomb_counts', 'room_bombs', 'room_bombs_share']}
     assert set(AWAITING_A_REASON) <= set(TASKS)
+
+
+def test_manhandlas_bag_comes_from_the_arrivals():
+    """Question 26 (the owner, Dec 4): "Manhandla's bomb draw from real arrivals": boss-manhandla@d3first no longer
+    draws its own `bombs: [2, 8]` (round 25, no reason on record); its resets take the generation's draws, half of
+    them an arrival's bag from the fitted table. Its forced bomb drop (`drop_bombs`) stays."""
+    task = effective('boss-manhandla@d3first')
+    assert starts.draw_overrides(task, starts.generation_defaults(ROUTE)) == []
+    assert not task['ram_randomization'].get('reasons') and task['ram_randomization']['drop_bombs'] == 0.75
 
 
 def test_draw_overrides_compare_the_resolved_draws_with_the_generations():

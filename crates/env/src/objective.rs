@@ -3,7 +3,7 @@
 
 use crate::config::{RewardConfig, SpecialistConfig};
 use std::sync::Arc;
-use zelda::enums::{Direction, Tile, enemy, item};
+use zelda::enums::{Direction, Tile, item};
 use zelda::game::GameView;
 use zelda::objectives::{GameCompletion, Objective, ObjectiveKind, Role};
 use zelda::room::{Target, Wavefront};
@@ -16,23 +16,20 @@ pub struct Attached {
     pub wavefront: Option<Arc<Wavefront>>,
 }
 
-/// A clock Link must not take (round 26, 7:0x0d): one lying in a room while a Wallmaster lives.  Under the clock a
-/// Wallmaster that comes out stays where it starts, two squares inside the wall, out of the sword's and the
-/// boomerang's reach, and the room can't be cleared any more.
+/// A clock Link must not take (round 26, 7:0x0d): one lying in a room while a Wallmaster is still to come
+/// (`zelda::game::wallmaster_to_come`: out or waiting in the wall, not dying).  Under the clock a Wallmaster that
+/// comes out stays where it starts, two squares inside the wall, out of the sword's and the boomerang's reach, and the
+/// room can't be cleared any more.
 fn clock_is_a_trap(state: &GameView, id: i16) -> bool {
-    id == item::CLOCK && state.enemies.iter().any(|e| e.id == enemy::WALLMASTER)
+    id == item::CLOCK && zelda::game::wallmaster_to_come(&state.ram()[..0x800])
 }
 
-/// The tiles on which Link could touch such a clock ([`clock_is_a_trap`], [`zelda::game::touch_tiles`]): the path
-/// search goes round them and no target lies on them (a hand dies on the wall line, so its clock lies on a spot that
-/// would bring the next out).
+/// The tiles of the fence round such a clock (2.0.3.0, the owner, Dec 4: "Fence it"; [`clock_is_a_trap`],
+/// `zelda::game::clock_fence_tiles`: every place Link or his swing could take it from, which the mask keeps him out
+/// of): the path search goes round them and no target lies on them (a hand dies on the wall line, so its clock lies
+/// on a spot that would bring the next out). Until 2.0.3.0 the tiles he would touch it from alone.
 fn trap_tiles(state: &GameView) -> Vec<Tile> {
-    state
-        .items
-        .iter()
-        .filter(|it| clock_is_a_trap(state, it.id))
-        .flat_map(|it| it.touch_tiles(state.link_bounds()))
-        .collect()
+    state.clock_fence_tiles()
 }
 
 /// Whether the dropped item `id` is a PBRS target under `reward` with Link at `state`'s health:
@@ -156,15 +153,36 @@ pub fn attach(
     attach_objective(gc.objectives(prev, state), state, reward, wavefront)
 }
 
+/// The monsters' tiles among `objective`'s PBRS targets while a Bubble's curse blocks Link's sword (`$4C`/`$52E`,
+/// [`GameView::is_sword_blocked`]; 2.0.3.0, the owner's Bubbles ruling, Dec 4: "no walking reward toward monsters while
+/// the sword is cursed"): no target while he can't strike (Shape69: in 7x49, 8x3f and 9x56 he spent 78-83% of the
+/// cursed time within two tiles of a monster, paid to walk at them). The exit, the treasure and the drops stay; a tile
+/// that is also something else's stays. Empty while the sword works.
+fn cursed_monsters(objective: &Objective, state: &GameView) -> Vec<Target> {
+    if !state.is_sword_blocked() {
+        return Vec::new();
+    }
+    let other = |t: &Target| objective.labels.iter().any(|(u, role)| u == t && !matches!(role, Role::Monster { .. }));
+    objective
+        .labels
+        .iter()
+        .filter(|(t, role)| matches!(role, Role::Monster { .. }) && objective.pbrs_targets.contains(t) && !other(t))
+        .map(|(t, _)| *t)
+        .collect()
+}
+
 /// [`attach`] for a route objective computed elsewhere (a chain's): the dropped items `reward` makes PBRS
 /// targets join its targets (or, with `drops_first` after the fight, replace them) and, with `wavefront`, the
-/// wavefront to them is built.
+/// wavefront to them is built. While the sword is cursed the monsters are none ([`cursed_monsters`]).
 pub fn attach_objective(
     mut objective: Objective,
     state: &GameView,
     reward: &RewardConfig,
     wavefront: bool,
 ) -> Attached {
+    for target in cursed_monsters(&objective, state) {
+        objective.pbrs_targets.remove(&target);
+    }
     let first = drops_first(reward, &objective);
     match drops_first_targets(reward, state, &objective) {
         Some(drops) => objective.pbrs_targets = drops.into_iter().collect(),
@@ -193,14 +211,15 @@ pub fn target_wavefront(
     Some(wavefront_to(state, objective, &wavefront_targets(objective, state, reward)))
 }
 
-/// The targets the wavefront of [`target_wavefront`] leads to (sorted, each once).
+/// The targets the wavefront of [`target_wavefront`] leads to (sorted, each once): [`attach_objective`]'s.
 fn wavefront_targets(objective: &Objective, state: &GameView, reward: &RewardConfig) -> Vec<Target> {
     let mut targets: Vec<Target> = match drops_first_targets(reward, state, objective) {
         Some(drops) => drops,
         None => {
             let first = drops_first(reward, objective);
             let items = item_targets(reward, first, objective.bag_drops, state, objective.own_bombs);
-            objective.pbrs_targets.iter().copied().chain(items).collect()
+            let cursed = cursed_monsters(objective, state);
+            objective.pbrs_targets.iter().filter(|t| !cursed.contains(t)).copied().chain(items).collect()
         }
     };
     targets.sort_unstable();
@@ -270,6 +289,7 @@ mod tests {
     use zelda::aimless::AimlessState;
     use zelda::GameMap;
     use zelda::tables::RAM_SIZE;
+    use zelda::enums::enemy;
 
     const LEVEL: usize = 0x10;
     const ROOM_ID: usize = 0xEB;
@@ -390,6 +410,45 @@ mod tests {
             assert_eq!(pulled(&plain, &objective, &state), wanted, "own {own}");
             let attached = attach_objective(objective, &state, &plain, false);
             assert_eq!(drop.iter().all(|t| attached.objective.pbrs_targets.contains(t)), wanted, "own {own}: the drop's tiles");
+        }
+    }
+
+    /// 2.0.3.0 (the owner's Bubbles ruling, Dec 4): while a Bubble's curse blocks the sword the monsters are no PBRS
+    /// target, for the env's attachment and the chains' `target` wavefront alike; the exit stays, and a monster on a
+    /// tile that is also the exit's stays with it. Once the curse runs out they are targets again.
+    #[test]
+    fn no_walking_reward_toward_monsters_while_the_sword_is_cursed() {
+        let map = Arc::new(GameMap::builtin());
+        let mut ram = [0u8; RAM_SIZE];
+        (ram[LEVEL], ram[ROOM_ID], ram[GAME_MODE]) = (7, 0x49, 5);
+        (ram[OBJ_X], ram[OBJ_Y]) = (0x40, 0x8D);
+        let (monster, shared, exit) = (Target::Tile((10, 8)), Target::Tile((30, 10)), Target::Tile((31, 10)));
+        let slot = |slot: u8| Role::Monster { slot, kind: 0x2B };
+        let objective = Objective {
+            kind: ObjectiveKind::Fight,
+            targets: BTreeSet::new(),
+            next_rooms: BTreeSet::new(),
+            pbrs_targets: [monster, shared, exit].into_iter().collect(),
+            retreats: BTreeSet::new(),
+            clips: false,
+            treasure_refused: false,
+            drops_first: false,
+            bag_drops: false,
+            own_bombs: 0,
+            labels: vec![(monster, slot(2)), (shared, slot(3)), (shared, Role::Exit(Direction::E)), (exit, Role::Exit(Direction::E))],
+        };
+        let plain = RewardConfig::default();
+        let targets = |ram: &[u8; RAM_SIZE]| {
+            let state = GameView::new(ram, 0, false, map.clone());
+            let attached: Vec<Target> = attach_objective(objective.clone(), &state, &plain, false).objective.pbrs_targets.into_iter().collect();
+            assert_eq!(attached, wavefront_targets(&objective, &state, &plain));
+            attached
+        };
+        assert_eq!(targets(&ram), vec![monster, shared, exit]);
+        for var in [zelda::Var::SwordBlockedLongTimer, zelda::Var::SwordBlocked] {
+            let mut cursed = ram;
+            cursed[var.addr() as usize] = 0x10;
+            assert_eq!(targets(&cursed), vec![shared, exit], "{var:?}");
         }
     }
 }

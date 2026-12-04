@@ -22,7 +22,9 @@ obs:
   target: true
 items:
   bombs: tenth
-  candle: true                            # round 40 (Switch40): 7:0x0d's Wallmasters burn while the Bubbles block the sword (BOOMERANG stays on)
+  candle: true                            # round 40 (Switch40): 7:0x0d's Wallmasters burn while the Bubbles block the sword
+  # BOOMERANG stays on in 1:0x45; never in 7:0x0d (2.0.3.0, the owner, Dec 4: "red candle is the right secondary
+  # weapon"): game.yaml's `no_boomerang` there, so every family and the chains alike (a boomerang takes a lying clock).
 curriculum:
   enabled: true
 one_room: true

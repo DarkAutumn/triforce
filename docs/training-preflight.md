@@ -173,16 +173,17 @@ from"):
   (Goriya's 7x1b, 1-5 at `7_1bw`, went the day before: M21.) None is kept: no teacher has been trained from scratch
   without them, so there is no evidence either way yet. The curriculum's one staged-kill track on `d3first`,
   goriya's `d3first_7_49s_0~k4` (a curriculum start on it begins with four kills banked), has none either: goriya's
-  task declares 7x49 from S untracked and the lab leaves out the tracks of an untracked seed (owner question 27).
+  task declares 7x49 from S untracked and no training draws a track of an untracked seed (`Curriculum::of_seeds`);
+  the owner, Dec 4 (question 27): staged kills off everywhere unless a teacher fails without them, that track too.
 - **A draw differs from the generation's only for a stated reason.** "The hearts and bombs draws are refitted from
   2.0.2.0's whole games by default, a task differing only for a stated reason." `_generation.yaml` states the
-  default draws; a task whose resolved draw differs says why in `ram_randomization.reasons`. Without a reason on
-  record today (an error until one is written or the override goes): boss-manhandla `bombs: [2, 8]` (owner
-  question 26). The default from the fitted table (`chain_hp` and `chain_bombs` 1.0 in `_generation.yaml`, owner
-  question 28) waits for the refit from 2.0.2.0's whole games; until then a training of a task that draws it is
-  refused at launch (`inputs.check_arrival_table`, P2). An override a share of 1.0 hides (`hp` or `full_hp` under
-  `chain_hp: 1.0`, `bombs` or `bombs_share` under `chain_bombs: 1.0`: drawn only at doors where the table falls
-  back) is a bold note: Gleeok's `full_hp: 0.25`, Manhandla's `bombs: [2, 8]`.
+  default draws; a task whose resolved draw differs says why in `ram_randomization.reasons`. None is without a
+  reason today: boss-manhandla's `bombs: [2, 8]` was removed (the owner, Dec 4, question 26: its bag from the
+  arrivals). The default from the fitted table (`chain_hp` and `chain_bombs` 0.5 in `_generation.yaml`: the
+  owner, Dec 4, question 28, "the share of resets drawn from real arrivals 0.5") waits for the refit from 2.0.2.0's
+  whole games; until then a training of a task that draws it is refused at launch (`inputs.check_arrival_table`,
+  P2). An override a task's own share of 1.0 hides (`hp` or `full_hp` under `chain_hp: 1.0`, `bombs` or
+  `bombs_share` under `chain_bombs: 1.0`: drawn only at doors where the table falls back) is a bold note; none today.
 - **Harvested starts are a named model's whole-game arrivals.** "Teachers may also start from arrivals harvested
   from the previous model's whole games (real states from real play), the share a task setting." The share
   (`harvested_fraction`) is 0 unless a task states one; a task that draws one names the model (`arrivals_from`),

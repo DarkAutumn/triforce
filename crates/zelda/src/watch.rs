@@ -365,7 +365,8 @@ impl GoriyaMemory {
 /// A blue Wizzrobe's memory.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct WizzrobeMemory {
-    /// Frames since its walking phase began (it landed, or stood and walked on: ObjTimer reloaded).
+    /// Frames since its walking phase began (it landed, or stood and walked on: ObjTimer reloaded); held while the
+    /// clock is (2.0.3.0: it walks no frame then, asm:Wizzrobe_Blue_Update).
     pub walked: u32,
     /// Its step counter is known: it spawned since the room was entered (asm:Room_EnterCommon zeroes it), or a turn of
     /// the counter that changed its facing has been seen; from then on a player who counts its steps knows when the
@@ -857,7 +858,9 @@ impl Memory {
                 if timer > prev.timer {
                     // A walking phase began (asm:Wizzrobe_Blue_AlignWithNearestSquareAndRandomizeTimer).
                     w.walked = 0;
-                } else if tick.timers {
+                } else if tick.timers && ram[INV_CLOCK] == 0 {
+                    // Under the clock its timer runs on but it does not walk (2.0.3.0, the owner, Dec 4: "a frozen
+                    // Wizzrobe's timer held").
                     w.walked += 1;
                 }
                 let counter = ram[WIZZROBE_TURN_COUNTER + slot];

@@ -55,7 +55,7 @@ pub struct SessionSnapshot<S> {
 }
 
 /// Everything needed to continue a session mid-episode exactly (search): the snapshot (with the watch) plus the
-/// real-frame counter (the ledger's discount and expiry read it), the credit ledger and the current state and mask.
+/// real-frame counter, the credit ledger (its played frames are the expiry's clock) and the current state and mask.
 #[derive(Clone, Debug)]
 pub struct SessionCheckpoint<S> {
     snapshot: SessionSnapshot<S>,

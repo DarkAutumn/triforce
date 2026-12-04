@@ -261,6 +261,11 @@ pub struct GameRoom {
     /// `arrow_weapon: true` (2.0.2.0): the room's boss dies only to an arrow (Gohma's 6:0x1c, Ganon's 9:0x42), a
     /// rupee a shot: ARROW is offered on demand there while it lives (`crate::cheats::arrow_required`).
     pub arrow_weapon: bool,
+    /// `no_boomerang: true` (2.0.3.0, the owner, Dec 4, Dungeon 7's Wallmaster room 7:0x0d: "red candle is the right
+    /// secondary weapon"): BOOMERANG is never offered here (`crate::actions::compute_action_mask`). The boomerang takes
+    /// a dropped item it flies over (asm:Drop_ItemTakerObjSlots, slot `$0F`), a fenced clock too
+    /// (`crate::game::CLOCK_FENCE`), whatever family or route plays the room.
+    pub no_boomerang: bool,
     /// `requires_rupees: N`: the route buys here (a shop's arrows or bait), so Link is topped up to N rupees when
     /// he has fewer (cheated rupees: `crate::cheats`).
     pub requires_rupees: Option<u8>,
@@ -388,7 +393,7 @@ fn opt_string(v: &Value, key: &str, what: &str) -> Result<Option<String>, MapErr
 
 /// game.yaml room keys (several are read elsewhere or by nothing yet: `edge_spawn`, `trigger`, `stairs`, `dark`;
 /// of `entrance` only an Armos or pond secret's `how` and `tile`, [`Secret`]).
-const ROOM_KEYS: [&str; 26] = [
+const ROOM_KEYS: [&str; 27] = [
     "level",
     "location",
     "in_cave",
@@ -404,6 +409,7 @@ const ROOM_KEYS: [&str; 26] = [
     "requires_bombs",
     "bomb_weapon",
     "arrow_weapon",
+    "no_boomerang",
     "requires_rupees",
     "raft_exits",
     "maze",
@@ -420,9 +426,10 @@ const EXIT_KEYS: [&str; 10] =
     ["level", "location", "in_cave", "locked", "shutter", "span", "wrap", "wrap_in", "keep_out", "never_opens"];
 const RAFT_EXIT_KEYS: [&str; 3] = ["level", "location", "dock"];
 const EXIT_NAMES: [&str; 5] = ["N", "S", "E", "W", "cave"];
-const STEP_KEYS: [&str; 20] = [
+const STEP_KEYS: [&str; 21] = [
     "level", "room", "in_cave", "specialist", "entry", "exit", "waypoint", "retreat", "treasure", "bomb_reserve",
     "rupee_reserve", "bombs", "drops", "banked_kills", "sword", "arrows", "grant", "carriers", "clear", "note",
+    "recorder",
 ];
 /// `recorder` ([`RECORDER`]): set down by the whirlwind.
 const STEP_ENTRIES: [&str; 7] = ["start", "N", "S", "E", "W", "cave", RECORDER];
@@ -440,6 +447,8 @@ pub const PURCHASES: [(&str, &str); 3] = [("arrows", "wood-arrow"), ("food", "fo
 pub const STEP_BOMBS: [&str; 4] = ["never", "tenth", "required", "free"];
 /// A step's `drops:` ([`RouteStep::drops_first`], round 31): `first` is the one value.
 const STEP_DROPS: [&str; 1] = ["first"];
+/// A step's `recorder:` ([`RouteStep::recorder_near`], 2.0.3.0): `near` is the one value.
+const STEP_RECORDER: [&str; 1] = ["near"];
 const DIRECTIONS: [&str; 4] = ["N", "S", "E", "W"];
 
 impl GameRoom {
@@ -597,6 +606,12 @@ pub struct RouteStep {
     /// lit up"): the carriers are this step's targets and the exit is none while one is named
     /// (`crate::objectives::Objective::carriers_first`); `carriers` is true. Default false.
     pub carrier_fight: bool,
+    /// `recorder: near` (2.0.3.0, the owner, Dec 4, Digdogger 7:0x1c: "don't whistle until link is near the boss"):
+    /// RECORDER is offered on this step only while Link is within a bomb's reach of the big Digdogger
+    /// (`crate::actions::near_big_digdogger`, read by `crate::objectives::GameCompletion::recorder_facings`), so the
+    /// owner's line is the one the mask leaves: close in, bomb, recorder, bomb. Default false (anywhere the route
+    /// wants it: 5:0x24, whose line differs).
+    pub recorder_near: bool,
     /// `clear:` (round 44, the owner: "Add it if you need it. There's nothing sacred about the route file"): what the
     /// route's plan leaves alive in the room ([`StepClear`]). Data for the state builder (`entry_states walk`, which
     /// plays each step's kills) and the audit; nothing that plays reads it. `d3first` has it on every step (the walk
@@ -822,6 +837,7 @@ fn parse_step(v: &Value) -> Result<RouteStep, MapError> {
         arrows: bool_key(v, "arrows", &what)?,
         carriers: carriers != Carriers::Off,
         carrier_fight: carriers == Carriers::Fight,
+        recorder_near: one_of("recorder", &STEP_RECORDER, false)?.is_some(),
         clear: get(v, "clear").map(|c| StepClear::parse(c, &what)).transpose()?,
         entry,
         way: None,
@@ -1165,6 +1181,14 @@ pub struct BombRules {
     /// (seed 817 spent 2 bombs there and lost the drop at the next room's first hit).
     /// `crate::objectives::GameCompletion::tenth_bomb`.
     pub tenth_off: BTreeSet<MapLocation>,
+    /// `min_enemies: [{level, room, count: N}, ...]` (2.0.3.0, the owner, Dec 4, the NSU Room 4:0x31 and the
+    /// Breakfast Room 4:0x32: "Only allow bomb dropping if there are 2+ enemies in the room, not 1 (these bomb changes
+    /// do NOT affect the 10th bomb streak). Perhaps a min-enemies setting."): in these rooms BOMB is a weapon only
+    /// while N or more monsters a bomb is for are alive (`crate::bomb_windows::bomb_worthy_enemies`: no Keese, no
+    /// Gel, no Bubble; in 4:0x31 the Vires alone); below N the mode is capped as where the route takes the weapon off
+    /// (the wall the step leaves through and the 10th damage-free kill's bomb stay offered).
+    /// `crate::objectives::GameCompletion::weapon_bombs_off`.
+    pub min_enemies: BTreeMap<MapLocation, u8>,
 }
 
 impl BombRules {
@@ -1197,6 +1221,7 @@ impl BombRules {
                 "wall_first_rooms",
                 "wall_fight_rooms",
                 "tenth_off",
+                "min_enemies",
             ],
             &what,
         )?;
@@ -1237,6 +1262,14 @@ impl BombRules {
                 }
             })
             .collect::<Result<_, _>>()?;
+        let min_enemies = rooms("min_enemies", &["level", "room", "in_cave", "count"])?
+            .into_iter()
+            .map(|(loc, room)| match below(get(room, "count"), "min_enemies: count")? {
+                Some(n) if n > 0 => Ok((loc, n)),
+                Some(_) => err(format!("{what}: min_enemies {loc} needs `count` of at least 1")),
+                None => err(format!("{what}: min_enemies {loc} needs `count: N`")),
+            })
+            .collect::<Result<_, _>>()?;
         Ok(BombRules {
             fights_only: flag(v, "fights_only", &what)?,
             wall_only,
@@ -1251,6 +1284,7 @@ impl BombRules {
                 .map(|(loc, _)| loc)
                 .collect(),
             tenth_off: rooms("tenth_off", &["level", "room", "in_cave"])?.into_iter().map(|(loc, _)| loc).collect(),
+            min_enemies,
         })
     }
 }
@@ -1743,6 +1777,7 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
                 weapon
             },
             arrow_weapon: flag(entry, "arrow_weapon", &what)?,
+            no_boomerang: flag(entry, "no_boomerang", &what)?,
             requires_rupees: {
                 let rupees =
                     get(entry, "requires_rupees").map(|v| as_u8(v, &format!("{loc} requires_rupees"))).transpose()?;
@@ -2137,6 +2172,11 @@ impl GameMap {
     /// The room is tagged `arrow_weapon`: its boss dies only to an arrow (an unknown room isn't).
     pub fn arrow_weapon(&self, location: MapLocation) -> bool {
         self.rooms.get(&location).is_some_and(|r| r.arrow_weapon)
+    }
+
+    /// The room is tagged `no_boomerang`: BOOMERANG is never offered there (an unknown room isn't).
+    pub fn no_boomerang(&self, location: MapLocation) -> bool {
+        self.rooms.get(&location).is_some_and(|r| r.no_boomerang)
     }
 
     /// The room's `requires_rupees` (0 for an unknown or untagged room).
@@ -4318,24 +4358,29 @@ mod tests {
     /// Round 37: a route's `bomb_rules:` (the owner's, Nov 22). `d3first`'s `treasure_below` 8, 3:0x5b's own 7
     /// (2.0.2.0: "6 or fewer bombs on entry, 5 or fewer after dropping the bomb for the doorway"), 9:0x16's own 4
     /// (2.0.3.0, no red ring: Patra 1 is fought only below the four walls left after him, the owner, Dec 3: "If less
-    /// than the minimum number to complete the game, kill; if we have them, skip"), no `wall_only`
+    /// than the minimum number to complete the game, kill; if we have them, skip"), 7:0x1b's own 6 (2.0.3.0, the owner,
+    /// Dec 4: "Lower 7x1b's floor to 5. Don't fight with 6+."; was the blanket 8), no `wall_only`
     /// room since 2.0.2.0; round 40: `treasure_wall_only` on `d3first` (the owner, Nov 26); its `tenth_off` 9:0x62
     /// (the owner, Nov 28) and 6:0x58, Belphry (Nov 29); 2.0.2.0's `bomb_budgets` (Second Factor 2/2, the owner's
     /// Nov 29 correction of Nov 28's First Factor; the Breakfast Room 2/3, its floor lowered from 5 on Dec 2; the two
-    /// Aquamentus rooms 1/3; 2.0.3.0: both Blue Lagoons 2/2, the owner, Dec 4). `d2first` has none; the loader refuses
-    /// an unknown key, an overworld room, a room none of
-    /// the route's steps plays, a room's floor without `below`, a budget without its cap or floor, a flag that is no
-    /// bool and a route it doesn't know.
+    /// Aquamentus rooms 1/3; 2.0.3.0: both Blue Lagoons 2/2, the owner, Dec 4); 2.0.3.0's `min_enemies` (the NSU Room
+    /// 4:0x31 and the Breakfast Room 4:0x32, 2 each: the owner, Dec 4). `d2first` has none; the loader refuses an
+    /// unknown key, an overworld room, a room none of the route's steps plays, a room's floor without `below`, a
+    /// budget without its cap or floor, a `min_enemies` room without a count of 1 or more, a flag that is no bool and a
+    /// route it doesn't know.
     #[test]
     fn a_route_names_its_bomb_rules() {
         let map = GameMap::builtin();
         let d3first = &map.bomb_rules["d3first"];
         assert!(d3first.wall_only.is_empty());
         assert_eq!(d3first.treasure_below, Some(8));
-        assert_eq!(d3first.treasure_below_rooms, [(loc(3, 0x5b), 7), (loc(9, 0x16), 4)].into_iter().collect());
         assert_eq!(
-            [loc(7, 0x1b), loc(3, 0x5b), loc(9, 0x16)].map(|room| d3first.treasure_below_at(room)),
-            [Some(8), Some(7), Some(4)]
+            d3first.treasure_below_rooms,
+            [(loc(3, 0x5b), 7), (loc(9, 0x16), 4), (loc(7, 0x1b), 6)].into_iter().collect()
+        );
+        assert_eq!(
+            [loc(7, 0x1b), loc(3, 0x5b), loc(9, 0x16), loc(8, 0x3f)].map(|room| d3first.treasure_below_at(room)),
+            [Some(6), Some(7), Some(4), Some(8)]
         );
         assert_eq!(d3first.tenth_off, [loc(9, 0x62), loc(6, 0x58)].into_iter().collect());
         let budget = |cap, floor| BombBudget { cap, floor };
@@ -4353,13 +4398,15 @@ mod tests {
             .collect()
         );
         assert!(!map.bomb_rules.contains_key("d2first"));
-        let rules = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 9, room: '0x16', below: 4}]\n";
+        let rules = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 9, room: '0x16', below: 4}, \
+                     {level: 7, room: '0x1b', below: 6}]\n";
         assert!(ROUTES_YAML.contains(rules));
         let load = |routes: &str| GameMap::from_yaml(GAME_YAML, routes).map_err(|e| e.0);
         let room = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 7, room: '0x1b', below: 2}]\n";
         let crossing = load(&ROUTES_YAML.replacen(rules, room, 1)).unwrap();
         assert_eq!(crossing.bomb_rules["d3first"].treasure_below_at(loc(7, 0x1b)), Some(2));
         assert_eq!(crossing.bomb_rules["d3first"].treasure_below_at(loc(8, 0x3f)), Some(8));
+        assert_eq!(crossing.bomb_rules["d3first"].treasure_below_at(loc(9, 0x16)), Some(8), "the blanket floor");
         for (bad, error) in [
             ("    wall_only: [{level: 0, room: '0x5b'}]\n", "no dungeon room"),
             ("    wall_only: [{level: 3, room: '0x5f'}]\n", "no dungeon room"),
@@ -4381,6 +4428,19 @@ mod tests {
             let swapped = ROUTES_YAML.replacen(budgets, &format!("    bomb_budgets:\n    - {bad}\n"), 1);
             assert!(load(&swapped).unwrap_err().contains(error), "{bad}");
         }
+        assert_eq!(d3first.min_enemies, [(loc(4, 0x31), 2), (loc(4, 0x32), 2)].into_iter().collect());
+        let least = "    min_enemies: [{level: 4, room: '0x31', count: 2}, {level: 4, room: '0x32', count: 2}]\n";
+        assert!(ROUTES_YAML.contains(least));
+        assert!(load(&ROUTES_YAML.replacen(least, "", 1)).unwrap().bomb_rules["d3first"].min_enemies.is_empty());
+        for (bad, error) in [
+            ("[{level: 4, room: '0x31'}]", "needs `count: N`"),
+            ("[{level: 4, room: '0x31', count: 0}]", "at least 1"),
+            ("[{level: 4, room: '0x31', count: 2, kinds: vire}]", "kinds"),
+            ("[{level: 0, room: '0x31', count: 2}]", "no dungeon room"),
+        ] {
+            let swapped = ROUTES_YAML.replacen(least, &format!("    min_enemies: {bad}\n"), 1);
+            assert!(load(&swapped).unwrap_err().contains(error), "{bad}");
+        }
         let flag = "    treasure_wall_only: true\n";
         assert_eq!(ROUTES_YAML.matches(flag).count(), 1);
         let bad = load(&ROUTES_YAML.replacen(flag, "    treasure_wall_only: 1\n", 1)).unwrap_err();
@@ -4390,7 +4450,8 @@ mod tests {
     }
 
     /// Round 40 (the fresh generation): `d3first` aims crossings at bomb carriers, and a step opts out of the
-    /// carriers with `carriers: false` (its goals then expect none). Wrong values are refused.
+    /// carriers with `carriers: false` (its goals then expect none): 3:0x69 both ways and, 2.0.3.0 (the owner, Dec 4),
+    /// 6:0x2c's Wizzrobe crossing (E -> N). Wrong values are refused.
     #[test]
     fn the_fresh_generation_switches_are_route_data() {
         let map = GameMap::builtin();
@@ -4430,6 +4491,14 @@ mod tests {
             assert!(load(&with(bad)).unwrap_err().contains("carriers must be true, false or fight"), "{bad}");
         }
         assert!(!crate::goals::step_goals(&map, "d2first", 0).carriers, "d2first has no carrier targets");
+        let off: Vec<(MapLocation, &str)> = map.routes["d3first"]
+            .iter()
+            .filter(|s| !s.carriers)
+            .map(|s| (s.location(), s.entry.as_str()))
+            .collect();
+        assert_eq!(off, [(loc(3, 0x69), "N"), (loc(3, 0x69), "cave"), (loc(6, 0x2c), "E")]);
+        let wizzrobes = map.routes["d3first"].iter().position(|s| s.location() == loc(6, 0x2c)).unwrap();
+        assert!(!crate::goals::step_goals(&map, "d3first", wizzrobes).carriers);
     }
 
     /// 2.0.2.0 (the owner, Nov 28, 8:0x4c: "Arrows aren't needed in that room"): `arrows: false` masks ARROW on its
@@ -4443,6 +4512,25 @@ mod tests {
         assert!(ROUTES_YAML.contains(line));
         let bad = GameMap::from_yaml(GAME_YAML, &ROUTES_YAML.replacen(line, "treasure: skip, arrows: 0, clear: false}", 1));
         assert!(bad.unwrap_err().0.contains("arrows must be true or false"));
+    }
+
+    /// 2.0.3.0 (the owner, Dec 4, Digdogger 7:0x1c: "don't whistle until link is near the boss"): `recorder: near` on
+    /// 7:0x1c's step (the shared `dungeon-7-east` block: both routes), on no other step (5:0x24's line differs, 7:0x39
+    /// never hears the recorder); any other value is refused.
+    #[test]
+    fn digdoggers_7_1c_step_holds_the_recorder_until_near() {
+        let map = GameMap::builtin();
+        for route in ["d3first", "d2first"] {
+            let near: Vec<L> = map.routes[route].iter().filter(|s| s.recorder_near).map(RouteStep::location).collect();
+            assert_eq!(near, [loc(7, 0x1c)], "{route}");
+        }
+        let line = "entry: W, exit: N, recorder: near, clear: true}";
+        assert_eq!(ROUTES_YAML.matches(line).count(), 1);
+        let load = |routes: &str| GameMap::from_yaml(GAME_YAML, routes).map_err(|e| e.0);
+        let bad = load(&ROUTES_YAML.replacen(line, "entry: W, exit: N, recorder: far, clear: true}", 1)).unwrap_err();
+        assert!(bad.contains("recorder \"far\" is not one of near"), "{bad}");
+        let off = load(&ROUTES_YAML.replacen(line, "entry: W, exit: N, clear: true}", 1)).unwrap();
+        assert!(!off.routes["d3first"].iter().any(|s| s.recorder_near));
     }
 
     /// Round 40 (the owner's ordering): `d3first` bombs 3:0x5b's wall before its bombs on its last pass (W -> E

@@ -289,12 +289,13 @@ under its name switches them on there):
   is wanted below the maximum whatever he came in with. Under the floor, dropped bombs below the maximum are targets
   in every family and, once the fight is over, the only targets while Link can reach them (`Objective::bag_drops`;
   none at 8). On `d3first`: 3:0x4a, 2:0x1e, 5:0x65 eastbound (its four lie in the open: a pickup, no fight), 7:0x1b
-  (round 34's floor of 2 gone), 8:0x3f (the shared step's 5 gives way), 9:0x16 northbound. A room's own floor is
+  (its own floor, below), 8:0x3f (the shared step's 5 gives way), 9:0x16 northbound. A room's own floor is
   `treasure_below_rooms: [{level, room, below: N}]`: 3:0x5b's last pass has 7 (2.0.2.0, the owner, Nov 28: "only
-  fight the room if at 6 or fewer bombs on entry, 5 or fewer after dropping the bomb for the doorway"); 7:0x1b's crossing would be
-  `{level: 7, room: '0x1b', below: 2}` (the owner: "you have the ability to skip that fight for bombs if it kills
-  too many runs"); measured both ways in round37.md (`d7` 12.6% with the floor, 12.7% crossing: the runs bring 0.21
-  bombs, so nearly every visit fights either way) and left commented under `bomb_rules` for the lead.
+  fight the room if at 6 or fewer bombs on entry, 5 or fewer after dropping the bomb for the doorway"); 7:0x1b, the
+  Blue Goriyas, has 6 (2.0.3.0, the owner, Dec 4: "Lower 7x1b's floor to 5. Don't fight with 6+.": fought with 5 or
+  fewer, crossed with 6 or more; the blanket 8 before); its full crossing would be `below: 2` (the owner: "you have
+  the ability to skip that fight for bombs if it kills too many runs"; measured both ways in round37.md, `d7` 12.6%
+  with the floor, 12.7% crossing: the runs bring 0.21 bombs, so nearly every visit fights either way).
 - `treasure_wall_only: true` (round 40; the owner, Nov 26: "we should NOT be using bombs in rooms we fight for bombs,
   other than 10th streak to get more bombs or to open wall-doors"). Every step that takes its room's bombs (the
   floor's steps above) plays as a `wall_only` room, a fight for them or a crossing with a full bag alike: BOMB only
@@ -648,9 +649,11 @@ the end), the plain way with 5 (Patra 1 fought with 3: the fight, the bombs, the
   than the route gives its name, or walked to another exit than its step's; a name that is no step), the audit flags
   them PENDING-WALK and RETIRED and nothing else on them, `tests/test_entry_states.py` pins them by name (the walk
   empties the lists there, on purpose), and `triforce.inputs.check_task` refuses a training task that would start
-  from one (`check_pending_walk`) or whose curriculum folder holds a track explored from one
-  (`check_pending_tracks`: the native curriculum draws every track of the folder); `$TRIFORCE_ALLOW_PENDING_WALK=1`
-  overrides both, and the suites set it. Explore, the lab bench, `eval-chain` and segment runs do not call it.
+  from one (`check_pending_walk`); `$TRIFORCE_ALLOW_PENDING_WALK=1` overrides it, and the suites set it. A training
+  draws only the curriculum tracks of its task's seed states (2.0.3.0, the owner, Dec 4: "tracks that are no seed of
+  the task are filtered out"; `inputs.seed_tracks`, the native `Curriculum::of_seeds`), so a retired door's track in
+  the folder is left out and a rebuilt door's is a seed's, refused with it. Explore, the lab bench, `eval-chain` and
+  segment runs do not call it.
 - **The walk**: the last segment of 2.0.2.0's walk again (Walk58: `~/git/triforce-walk58/target/walk58/`, `drive.py`),
   from `d3first_0_6dc_0` at step 229, so that it re-makes `0_37r` and `0_38w_v2` before 0x28
   (`scripts/experiments/r44_segments.py start`, then `entry_states walk --route d3first --start-step 229 --source ...
@@ -665,12 +668,13 @@ the end), the plain way with 5 (Patra 1 fought with 3: the fight, the bombs, the
   `261129-gen7`) into a folder no task reads: patra's `d3first_9_16s_0` and its three `~rule100x` variants,
   `d3first_9_27w_0`, `d3first_9_27n_0`; wizzrobe's `9_07s`, `9_07c`, `9_17s`, `9_17n`; equipment-room's `9_00cave`;
   ow-zora's `0_47e`, `0_47cave`, `0_47c`, `0_38s_v2`; ow-leever's `0_48n`, `0_48w_v2` (all `d3first_<door>_0`;
-  `check_pending_tracks` names any left). The curriculum tracks and demonstrations of the 40 rebuilt doors are
-  explored again from the walk's states (the old ones replaced in the same folders). `heart_value.d3first.json`
+  until then no training draws them, no seed of its task). The curriculum tracks and demonstrations of the 40
+  rebuilt doors are explored again from the walk's states (the old ones replaced in the same folders).
+  `heart_value.d3first.json`
   refitted (it was realigned without a fit, `python -m triforce.heart_value --realign ea0045af --route d3first`: rows
   0-228 are the fitted ones, from 229 each row is the old route's row of its room, fitted with the ring ahead:
   `pending_refit`, which `triforce.inputs.check_pending_refit` enforces: a task with a `reward.heart_value` term
-  whose seeds or tracks sit at step 229 or later is refused until the refit, `$TRIFORCE_ALLOW_PENDING_REFIT=1`
+  whose seeds sit at step 229 or later is refused until the refit, `$TRIFORCE_ALLOW_PENDING_REFIT=1`
   overriding, the suites setting it); `chain_hp.d3first.json` (15 containers and the ring's hearts in Level 9's
   rooms); the lab's yardstick and reference (`triforce/lab/bench*.json`, `reference*.json` name harvested states of
   the retired doors); chain segments cut at step numbers after 231 (6 lower to 0x16, 17 lower after it).

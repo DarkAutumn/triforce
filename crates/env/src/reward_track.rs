@@ -11,7 +11,7 @@ use crate::end_conditions::EndConditions;
 use crate::error::EnvError;
 use crate::heart_value::HeartContext;
 use crate::objective::{Attached, attach_objective, needs_wavefront};
-use crate::rewards::{Scored, score_step};
+use crate::rewards::{Scored, price_predictions, score_step};
 use std::sync::Arc;
 use zelda::game::GameView;
 use zelda::hearts::{HeartTracker, HeartView};
@@ -107,6 +107,11 @@ impl RewardTrack {
             || linger_wavefront(state, &curr.objective, curr.wavefront.clone()),
         );
         self.steps += 1;
+        // 2.0.3.0: the look-ahead's predictions recorded in the step are priced as training prices them
+        // (`SpecialistEnv::step_as`, `crate::rewards::price_predictions`), on the trackers as they were before it.
+        let before = (!change.credit.predictions.is_empty()).then(|| (self.critic.clone(), self.end_conditions.clone()));
+        let scale = self.config.reward.shaping_scale;
+        let quiet_steps = self.linger.tail_steps();
         let scored = score_step(
             &self.config,
             &mut self.critic,
@@ -117,13 +122,33 @@ impl RewardTrack {
                 prev_objective: &prev.objective,
                 objective: &curr.objective,
                 prev_wavefront: prev.wavefront.as_deref(),
-                quiet_steps: self.linger.tail_steps(),
+                wavefront: curr.wavefront.as_deref(),
+                quiet_steps,
             },
-            self.config.reward.shaping_scale,
+            scale,
             self.steps,
             state,
             heart,
         )?;
+        if let Some((critic, ends)) = before
+            && scored.ending.is_none()
+        {
+            let prices = price_predictions(change, scored.rewards.value(), scale, |without| {
+                let (mut critic, mut ends) = (critic.clone(), ends.clone());
+                let critique = Critique {
+                    change: without,
+                    map,
+                    prev_objective: &prev.objective,
+                    objective: &curr.objective,
+                    prev_wavefront: prev.wavefront.as_deref(),
+                    wavefront: curr.wavefront.as_deref(),
+                    quiet_steps,
+                };
+                let rescored = score_step(&self.config, &mut critic, &mut ends, &critique, scale, self.steps, state, heart)?;
+                Ok(rescored.rewards.value())
+            })?;
+            self.critic.set_prices(prices);
+        }
         self.ended = scored.ending.is_some();
         Ok(scored)
     }

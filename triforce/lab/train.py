@@ -588,12 +588,16 @@ def judge_teachers(args, teacher_files: Optional[dict], rehearsed: Optional[list
     return {'teachers': teachers, 'rehearse': rehearse, 'allowed': allowed}
 
 
-def write_run_health(out_dir: Path) -> dict:
-    """The finished run's health (``lab.health.judge_run``: its numbered checkpoints and its final one) written into
-    it as ``health.json`` and printed.  Whatever fails here is printed and the run is sealed all the same (it stays
-    without ``health.json``; its teachers' consumers judge it again from its metrics)."""
+def write_run_health(out_dir: Path, parallel: int = 8, states_dir=None) -> dict:
+    """The finished run's health (``lab.health.judge_run``: its numbered checkpoints and its final one), with its
+    families' probes played on its final and last healthy checkpoints (``lab.health.probe_run``, 2.0.3.0: Aquamentus
+    at 7x2a with 1 heart and no bomb), written into it as ``health.json`` and printed.  Whatever fails here is
+    printed and the run is sealed all the same (it stays without ``health.json``, or a probe that failed without its
+    result; its teachers' consumers judge it again from its metrics)."""
     try:
         judged = health.judge_run(out_dir)
+        judged = health.probe_run(out_dir, judged, parallel, states_dir,
+                                  log=lambda text: print(f"[lab] {text}", flush=True))
         path = health.write_health(out_dir, judged)
         print('[lab] health: ' + health.report(judged).replace('\n', '\n[lab] health: '), flush=True)
     except Exception as error:  # pylint: disable=broad-except
@@ -1003,7 +1007,7 @@ def main(argv=None) -> Path:
         print(f"[lab] {identity} stays open: continue it with --resume {identity} (the same command line)",
               flush=True)
         return out_dir
-    judged = write_run_health(out_dir)
+    judged = write_run_health(out_dir, args.parallel, args.states_dir)
     if stored is not None:
         sealed = store.seal_run(stored)
         store.record_summary('train', stored.identity, run=stored.identity, team=team['name'],

@@ -88,7 +88,9 @@ pub fn raw_tiles(ram: &[u8; RAM_SIZE]) -> [[u8; GRID_COLS]; GRID_ROWS] {
     out
 }
 
-/// The `[22][32]` tile-class grid of a state.
+/// The `[22][32]` tile-class grid of a state. 2.0.3.0 (the owner, Dec 4, 7:0x0d: "Fence it"): while a Wallmaster is
+/// still to come the tiles of Link's positions inside a lying clock's fence (`crate::game::clock_fence_tiles`: the
+/// cells under his lower half's top-left corner there) read [`TileClass::Wall`], obstacles as the mask keeps him out.
 pub fn build_grid(state: &GameView, room_state: &RoomState) -> Grid {
     let ram = state.ram();
     let overworld = room_state.level == 0;
@@ -158,6 +160,11 @@ pub fn build_grid(state: &GameView, room_state: &RoomState) -> Grid {
     for (col, row) in state.push_block_tiles() {
         if (0..GRID_ROWS as i32).contains(&row) && (0..GRID_COLS as i32).contains(&col) {
             grid[row as usize][col as usize] = TileClass::PushBlock as u8;
+        }
+    }
+    for (col, row) in state.clock_fence_tiles() {
+        if (0..GRID_ROWS as i32).contains(&row) && (0..GRID_COLS as i32).contains(&col) {
+            grid[row as usize][col as usize] = TileClass::Wall as u8;
         }
     }
     grid

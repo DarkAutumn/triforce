@@ -346,6 +346,21 @@ gen2 run logs the point yet: that row is uncalibrated.
 A checkpoint is healthy when no judged room is flagged, unjudged when none could be judged (the run's first 30%: no
 level yet); the **last healthy checkpoint** is the latest healthy one.
 
+**Probes** (2.0.3.0; the owner, Dec 4: "the Aquamentus teacher's health includes Boss71's 1-heart probe
+(`~/zelda/2.0.3.0-one-heart.md`); low-heart starts only if it hides"). A situation the training metrics never show,
+played on the checkpoint (`health.PROBES`): for `boss-aquamentus@d3first`, 100 episodes from the walked seed state
+`d3first_7_2aw_0`, every reset at 1 heart of its 9 containers (`hp` 1/9) with 0 bombs and no other hearts or bombs
+draw, to the chain's 2000 decisions, in the project's act mode (`triforce.evaluate`; 2.0.2.0's network won 0 of 100
+there, 95 with 6 bombs: Link goes back through the W door or paces in the NW corner). An episode that ends neither
+won nor dead **hides** (`exit-wrong`, `max-steps`, standing still); the checkpoint hides when more than 0.25 of them
+do. `lab.train` plays the probes of a run's families when it ends, on the final and the last healthy checkpoint
+(`health.probe_run`, into `health.json`), and `python -m triforce.lab.health RUN --probe [--parallel 8]` (a queue
+job) does the same for a run; the report and every consumer's teacher line show the result (`HIDES 97 of 100 (won
+0, died 3; ...) > 0.25 at it733`, `fights ...`), or `not run`. A probe is reported and judged, never a flag: a
+checkpoint that hides is not refused (2.0.2.0's network and its Aquamentus teacher both hid there: what the training
+taught, not a late collapse that an earlier checkpoint undoes); it decides the owner's next step, low-heart starts
+for Aquamentus.
+
 **Automatic.** `lab.train` judges every run when it ends (completed or stopped early, its checkpoint saved): its log
 prints the table and `health.json` goes into the run before a store run is sealed (and its store summary records the
 verdict and the last healthy checkpoint); a failure there is printed and the run sealed all the same. A consumer of a
@@ -583,12 +598,12 @@ are built; the numbers wait for 2.0.2.0's whole games (nothing below has been ru
 training of any `d3first` task is refused at launch (`triforce.inputs.check_arrival_table`, below; the review of Dec
 3: before, the tasks silently drew nothing from the table); a PPO arm that must train before the refit says so in its
 overlay (`chain_hp: 0`, `chain_bombs: 0`, with their reasons). The commit that brings the refitted table switches
-every task to it, with no other edit. The share of 1.0 is the builder's reading of the owner's words, not yet ruled
-(question 28 of `~/zelda/2.0.3.0-scout.md`).
+every task to it, with no other edit. The share is 0.5 (the owner, Dec 4, question 28 of
+`~/zelda/2.0.3.0-scout.md`: "the share of resets drawn from real arrivals 0.5"; it was 1.0, the builder's reading).
 
 **The generation's defaults** are in `specialists/d3first/_generation.yaml`, which every `d3first` task extends: the
-hearts and bombs draws (`ram_randomization`'s `chain_hp: 1.0` and `chain_bombs: 1.0`, every seed reset from the
-fitted table, and under them `hp`, `full_hp`, `bombs`, `bombs_share`, the draws of 2.0.1.0 and 2.0.2.0),
+hearts and bombs draws (`ram_randomization`'s `chain_hp: 0.5` and `chain_bombs: 0.5`, half the seed resets from the
+fitted table, and for the other half `hp`, `full_hp`, `bombs`, `bombs_share`, the draws of 2.0.1.0 and 2.0.2.0),
 `harvested_fraction` (0: a task states its own share), `arrivals_from: 2.0.2.0` (the previous model) and the
 staged-kill switch. A task file states only what it draws otherwise.
 
@@ -596,11 +611,12 @@ staged-kill switch. A task file states only what it draws otherwise.
   `bombs`, `bombs_share`, `room_bombs`, `room_bombs_share` or `room_bomb_counts` is not the generation's says why
   in `ram_randomization.reasons: {SETTING: 'why'}`. The loader checks the names; `triforce.starts.draw_overrides`
   finds the differences (it reads the generation's block), `tests/test_starts.py` fails on one without a reason,
-  and `scripts/training_starts.py` lists it as an error. One has none on record today and waits for one or for its
-  removal (`AWAITING_A_REASON` in the test): boss-manhandla `bombs: [2, 8]`. (boss-aquamentus and wallmaster drew
-  `chain_hp: 1.0` without a reason; that is the generation's default now, so their files no longer state it.)
-  ganon, patra and wizzrobe state the families' `chain_hp: 0.5` themselves (the generation's block wins over a
-  family's file) and keep their reasons, as boss-digdogger, like-like and vire do.
+  and `scripts/training_starts.py` lists it as an error. None is without one today (`AWAITING_A_REASON` in the test
+  is empty): boss-manhandla's `bombs: [2, 8]` was removed, its bag now from the arrivals (the owner, Dec 4, question
+  26). (boss-aquamentus and wallmaster drew `chain_hp: 1.0` without a reason; the generation's share is 0.5 now,
+  so their files no longer state it.) ganon,
+  patra, wizzrobe, boss-digdogger, like-like and vire stated `chain_hp: 0.5` with reasons from the old table's rounds;
+  that is the generation's share since Dec 4, so they no longer state it (an idle reason is flagged).
 - **Staged kills are off.** `_generation.yaml` clears what a family's own file stages (`room_kills: null`: a YAML
   null takes a map of the extended files away) and sets `room_kills_need_evidence`; the loader then refuses a
   `room_kills` entry without a `room_kills_evidence` entry of the same key, which must cite the run (`NAME/RUN`) or
@@ -609,8 +625,9 @@ staged-kill switch. A task file states only what it draws otherwise.
   in `specialists/d3first/_staged_kills_off.yaml`, which nothing loads. The families' own files
   (`specialists/<family>.yaml`, which `d2first` and the 2.0.0.x team read) are unchanged. The one staged-kill
   curriculum track on `d3first`, goriya's `d3first_7_49s_0~k4` (four kills banked at 7x49 from S), has no evidence
-  either: goriya's task declares the seed untracked and `lab.collect.route_only` leaves out every track of a seed
-  the task declares untracked (question 27 stays open).
+  either: goriya's task declares the seed untracked, and no training draws a track of a seed its task declares
+  untracked (the train pool's `Curriculum::of_seeds`; `lab.collect.route_only` links none). The owner, Dec 4
+  (question 27): staged kills off everywhere unless a teacher fails without them, that track too.
 - **The fitted table** (`triforce/chain_hp.<route>.json`). `python -m triforce.chain_hp --model 2.0.2.0` (a queue
   job) refits it from the named model's whole games from power on (default: the landed version's
   `<store>/replays/2.0.2.0/1000/chains/route-po.jsonl`; a chain from a saved state or cut short is refused, M24):
@@ -635,8 +652,8 @@ staged-kill switch. A task file states only what it draws otherwise.
   falls back, and refuses one that neither the table (`unfitted`) nor the task declares
   (`ram_randomization.fallback_doors: {DOOR_GLOB: 'why'}`, read by the check only). A task that names no model
   reads the old format as before; `chain_bombs` is refused on it. `scripts/training_starts.py` warns of every
-  override a share of 1.0 hides (drawn only at fallback doors: Gleeok's `full_hp: 0.25`, Manhandla's `bombs: [2,
-  8]`).
+  override a task's own share of 1.0 hides (drawn only at fallback doors; none today: under the builder's 1.0 they
+  were Gleeok's `full_hp: 0.25` and Manhandla's `bombs: [2, 8]`).
 - **Harvested arrivals** (`python -m triforce.arrivals`, its module doc). `harvest --model 2.0.2.0 --out DIR` (a
   queue job) plays each of the model's whole-game replays once on the emulator and writes the machine before every
   room entry the route makes (`DIR/<family>/d3first_<door>_h<seed>_<n>.state`, at most 300 a door), with

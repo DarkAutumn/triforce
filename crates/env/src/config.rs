@@ -375,8 +375,9 @@ pub struct RewardConfig {
     /// 2.0.3.0 (docs/experiments/wall-fights.md; the owner, Nov 30: "train the bomb drop to kill more enemies instead
     /// of clearing the room then dropping the bomb"): `reward-wall-bomb-kill` per monster the bomb laid at the wall
     /// the route leaves the room through kills, as the look-ahead credits the step that lays it
-    /// (`crate::rewards::add_wall_bomb_kill`), scaled by `shaping_scale`. 0 = off, the default (absent from the JSON);
-    /// above 0 refused until the look-ahead's take-back lands (`validate`; wall-fights.md §9, arm B).
+    /// (`crate::rewards::add_wall_bomb_kill`), scaled by `shaping_scale`; a predicted kill that doesn't land is taken
+    /// back with the bomb's other credit (`penalty-unlanded-credit`, the look-ahead's settlement, 2.0.3.0). 0 = off,
+    /// the default (absent from the JSON).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wall_bomb_kill: f64,
     /// Multiplies every non-terminal reward and penalty (outcome fine-tuning, in [0, 1]); training's
@@ -537,7 +538,8 @@ pub enum HiddenPositions {
 /// `curriculum:` block: the backward curriculum over `trajectories/<name>` (off unless enabled).  `untracked`
 /// (round 40): globs of the seed states that train without a track (never explored, or no track found); every other
 /// seed state must have one, or `triforce train` refuses (`triforce.inputs.check_curriculum`): a missing track is
-/// an error, a declared one is the recipe.  Read by the checks only, never by the env.
+/// an error, a declared one is the recipe.  A training's curriculum draws only the tracks of the task's seed states
+/// that `untracked` does not declare (2.0.3.0, [`crate::curriculum::Curriculum::of_seeds`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CurriculumConfig {
@@ -982,6 +984,14 @@ pub struct RamRandomization {
     /// evaluation, chains, exploration and state builds keep the natural drop.
     #[serde(default)]
     pub drop_bombs: Option<f64>,
+    /// `planted_clock: {share: P, rooms: ['(6, 0x38)', ...]}` (2.0.3.0, the owner, Dec 4: "SOME of our training needs
+    /// to be explicitly with clocks (only in rooms where enemies drop clocks) [...] SMALL percentage", "ONLY for rooms
+    /// we have to clear enemies and not just pass through"): the share of training resets into a listed room that put
+    /// a dropped clock down at a random decision of the fight while a monster is left ([`PlantedClock`],
+    /// `SpecialistEnv`'s plant). Training envs only (`EnvOptions::forced_drops`, as `drop_bombs`): evaluation,
+    /// chains, exploration and state builds meet the game's own drops. Dungeon rooms only, keyed without a side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planted_clock: Option<PlantedClock>,
     /// `room_bombs: {'(3, 0x5b)': [8, 8]}` (round 39, 3:0x5b with a full bag): a reset into a listed room draws its
     /// bombs from that room's range instead of `bombs`, with probability `room_bombs_share` (absent: every such
     /// reset; the rest keep the `bombs` draw). Every start into the room, a harvested one too (round 43,
@@ -1025,6 +1035,15 @@ pub struct RamRandomization {
     /// by the env.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub fallback_doors: std::collections::BTreeMap<String, String>,
+}
+
+/// [`RamRandomization::planted_clock`]: the share of training resets into one of `rooms` (room keys,
+/// [`parse_room_key`], no side) that plant a clock.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlantedClock {
+    pub share: f64,
+    pub rooms: Vec<String>,
 }
 
 /// The hearts and bombs draw settings of [`RamRandomization`]: the ones a generation gives a default and a task may
@@ -1108,6 +1127,12 @@ impl RamRandomization {
     /// The `room_kill_cycle` set of the room `at` entered from `entry`, if listed.
     pub fn room_kill_cycle_at(&self, at: MapLocation, entry: Option<&str>) -> Option<&[i64]> {
         room_value(&self.room_kill_cycle, at, entry).map(Vec::as_slice)
+    }
+
+    /// The share of training resets into `at` that plant a clock (`planted_clock`), if `at` is listed.
+    pub fn planted_clock_at(&self, at: MapLocation) -> Option<f64> {
+        let p = self.planted_clock.as_ref()?;
+        p.rooms.iter().any(|room| parse_room_key(room).is_ok_and(|(r, _)| r == at)).then_some(p.share)
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -1199,6 +1224,19 @@ impl RamRandomization {
                 parse_room_key(room).map_err(|e| format!("{key}: {}", e.0))?;
                 if values.is_empty() || values.iter().any(|&v| !(0..=max).contains(&v)) {
                     return Err(format!("{key}: {room}: a non-empty list of values in 0-{max}, got {values:?}"));
+                }
+            }
+        }
+        if let Some(p) = &self.planted_clock {
+            if !(0.0..=1.0).contains(&p.share) {
+                return Err(format!("planted_clock: share must be a probability in [0, 1], got {}", p.share));
+            }
+            for room in &p.rooms {
+                let (at, side) = parse_room_key(room).map_err(|e| format!("planted_clock: {}", e.0))?;
+                if at.level == 0 || at.in_cave || side.is_some() {
+                    return Err(format!(
+                        "planted_clock: {room}: a dungeon room the route must clear, without a side (the owner, Dec 4)"
+                    ));
                 }
             }
         }
@@ -1604,17 +1642,6 @@ impl SpecialistConfig {
             if !(value >= 0.0 && value.is_finite()) {
                 return Err(fail(key, format!("must be finite and >= 0, got {value}")));
             }
-        }
-        // wall65's review (FableStarts70 P2): the term pays the kills the look-ahead predicts on the laying step,
-        // outside the look-ahead ledger (`zelda::ledger`), which takes nothing back when a predicted hit doesn't land
-        // (a swing's knockback: 5x24, Bombs68). Arm B waits for that take-back (docs/experiments/wall-fights.md §9).
-        if self.reward.wall_bomb_kill > 0.0 {
-            return Err(fail(
-                "reward.wall_bomb_kill",
-                "is blocked until the look-ahead's take-back lands (the 5x24 fix): it would pay predicted kills a \
-                 swing can spoil, and nothing would take them back (docs/experiments/wall-fights.md §9, arm B)"
-                    .into(),
-            ));
         }
         if !(0.0..=1.0).contains(&self.reward.shaping_scale) {
             return Err(fail("reward.shaping_scale", "must be in [0, 1]".into()));
@@ -2561,6 +2588,29 @@ mod tests {
         }
     }
 
+    /// 2.0.3.0 (the owner, Dec 4): `ram_randomization.planted_clock` lists dungeon rooms without a side, its share a
+    /// probability; a room not listed plants nothing.
+    #[test]
+    fn planted_clock_parses_and_refuses_bad_rooms() {
+        let c = minimal("ram_randomization: {planted_clock: {share: 0.075, rooms: ['(6, 0x38)', '(7, 0x0d)']}}\n")
+            .unwrap();
+        let at = |level, room| MapLocation::new(level, room, false);
+        assert_eq!(c.ram_randomization.planted_clock_at(at(6, 0x38)), Some(0.075));
+        assert_eq!(c.ram_randomization.planted_clock_at(at(7, 0x0d)), Some(0.075));
+        assert_eq!(c.ram_randomization.planted_clock_at(at(6, 0x3a)), None);
+        assert_eq!(minimal("").unwrap().ram_randomization.planted_clock_at(at(6, 0x38)), None);
+        for (bad, why) in [
+            ("{share: 2, rooms: ['(6, 0x38)']}", "probability"),
+            ("{share: 0.1, rooms: ['(0, 0x77)']}", "dungeon room"),
+            ("{share: 0.1, rooms: ['(6, 0x38, W)']}", "without a side"),
+            ("{share: 0.1, rooms: ['6:0x38']}", "Bad room"),
+            ("{share: 0.1, rooms: [], when: 3}", "unknown field"),
+        ] {
+            let e = minimal(&format!("ram_randomization: {{planted_clock: {bad}}}\n")).unwrap_err().0;
+            assert!(e.contains(why), "{bad}: {e}");
+        }
+    }
+
     /// 2.0.3.0 (the owner, Dec 3: "staged kills are off by default, kept only where a from-scratch teacher can't learn
     /// the room otherwise, with the evidence written down"): under `room_kills_need_evidence` a staged room is refused
     /// without a `room_kills_evidence` entry of its key, and the entry must cite the run or job that showed it; a
@@ -2856,11 +2906,10 @@ mod tests {
         let on = minimal("reward: {clump_spot: {pull: 0.1, kill: 0.5}}").unwrap();
         assert_eq!(on.reward.clump_spot, ClumpSpotConfig { pull: 0.1, kill: 0.5 });
         assert_eq!(on.to_json()["reward"]["clump_spot"], serde_json::json!({"pull": 0.1, "kill": 0.5}));
-        // 2.0.3.0: the wall bomb's kill term is off unless named, and absent from the JSON while off. Named, it is
-        // refused until the look-ahead's take-back lands (arm B blocked).
+        // 2.0.3.0: the wall bomb's kill term is off unless named, and absent from the JSON while off. Named, it loads
+        // (the look-ahead's take-back landed: arm B).
         assert!(off.reward.wall_bomb_kill == 0.0 && off.to_json()["reward"].get("wall_bomb_kill").is_none());
-        let e = minimal("reward: {wall_bomb_kill: 0.5}").unwrap_err();
-        assert!(e.0.contains("reward.wall_bomb_kill") && e.0.contains("take-back"), "{e}");
+        assert_eq!(minimal("reward: {wall_bomb_kill: 0.5}").unwrap().reward.wall_bomb_kill, 0.5);
         let mut on = off.clone();
         on.reward.wall_bomb_kill = 0.5;
         assert_eq!(on.to_json()["reward"]["wall_bomb_kill"], serde_json::json!(0.5));

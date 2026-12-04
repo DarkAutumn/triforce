@@ -445,6 +445,8 @@ mod _native {
         m.add("MIN_HARVESTED_ENTRY", env::start_states::MIN_HARVESTED_ENTRY)?;
         m.add("MIN_CHAIN_SAMPLES", env::start_states::MIN_CHAIN_SAMPLES)?;
         m.add("DRAW_SETTINGS", env::config::DRAW_SETTINGS.to_vec())?;
+        m.add("PBRS_GAMMA", env::critic::PBRS_GAMMA)?;
+        m.add("PBRS_FRAMES_PER_DISCOUNT", env::critic::PBRS_FRAMES_PER_DISCOUNT)?;
         m.add("POWER_ON_IDLE_STEP", zelda::power_on::IDLE_STEP)?;
         m.add("OBS_SCHEMA_VERSION", obs::OBS_SCHEMA_VERSION)?;
         m.add("OLDEST_OBS_SCHEMA", obs::OLDEST_OBS_SCHEMA)?;

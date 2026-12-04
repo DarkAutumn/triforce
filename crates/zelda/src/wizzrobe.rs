@@ -46,6 +46,10 @@ const PLAY_AREA_TILES: usize = 0x6530;
 const BLUE_WIZZROBE: u8 = 0x23;
 /// The timer read on the walking phase's last walking frame; the stand's first reads `$0F`.
 const WALKS_FROM: u8 = 0x10;
+/// asm:InvClock ($66C): while it is held a Blue Wizzrobe neither walks, teleports nor shoots
+/// (asm:Wizzrobe_Blue_Update: `LDA InvClock / BNE ...DrawAndCheckCollisions`), but its ObjTimer still counts down
+/// (asm:Nmi_Isr@UpdateTimers).
+const INV_CLOCK: usize = 0x66C;
 /// The teleport's diagonals (asm:Wizzrobe_Blue_TeleportTargetOffsetsX/Y, asm:Wizzrobe_Blue_TeleportDirs): up-left,
 /// up-right, down-left, down-right, with the target tile's test point (asm:Wizzrobe_TileTestOffsetsX/Y at the
 /// direction's index).
@@ -96,9 +100,13 @@ pub fn blue(image: &[u8], slot: usize, memory: &Slot, horizon: u32) -> Option<Bl
     };
     let timer = image[OBJ_TIMER + slot];
     let rem = image[OBJ_REM_DISTANCE + slot];
-    let walking = timer >= WALKS_FROM;
-    let standing = (2..WALKS_FROM).contains(&timer);
-    let teleporting = timer == 0 && rem != 0;
+    // 2.0.3.0 (the owner, Dec 4: "a frozen Wizzrobe's timer held"): under the clock it stands where it is, mid-walk or
+    // mid-teleport, for the rest of the visit; its timer running on says nothing a player sees. Neither walking,
+    // standing nor teleporting, no landing; `walked` is what the watch held when the clock came (it does not count on).
+    let frozen = image[INV_CLOCK] != 0;
+    let walking = !frozen && timer >= WALKS_FROM;
+    let standing = !frozen && (2..WALKS_FROM).contains(&timer);
+    let teleporting = !frozen && timer == 0 && rem != 0;
     let (x, y) = (image[OBJ_X + slot], image[OBJ_Y + slot]);
     let mut out = Blue {
         walking,
@@ -258,5 +266,33 @@ mod tests {
         (r[OBJ_TYPE + 1], r[OBJ_TIMER + 1]) = (BLUE_WIZZROBE, 0xF0);
         frame(&mut w, &mut r);
         assert!(blue(&r, 1, &w.slot(1), 16).unwrap().turn_known);
+    }
+
+    /// 2.0.3.0 (the owner, Dec 4: "a frozen Wizzrobe's timer held"): under the clock its timer runs on, but it reads
+    /// neither walking, standing nor teleporting, and the watch does not count `walked` on.
+    #[test]
+    fn under_the_clock_it_reads_frozen_and_walked_is_held() {
+        let mut r = room();
+        let mut w = Watch::default();
+        for timer in (0xE0..=0xF0u8).rev() {
+            r[OBJ_TIMER + 1] = timer;
+            frame(&mut w, &mut r);
+        }
+        let walked = blue(&r, 1, &w.slot(1), 16).unwrap().walked;
+        assert!(walked > 0);
+        r[INV_CLOCK] = 1;
+        for timer in (0x02..0xE0u8).rev() {
+            r[OBJ_TIMER + 1] = timer;
+            frame(&mut w, &mut r);
+        }
+        let b = blue(&r, 1, &w.slot(1), 16).unwrap();
+        assert_eq!((b.walking, b.standing, b.teleporting, b.stop_soon, b.try_frames), (false, false, false, 0.0, 0));
+        assert_eq!(b.walked, walked, "held under the clock");
+        // Frozen mid-teleport: no landing; the same bytes without the clock teleport.
+        (r[OBJ_TIMER + 1], r[OBJ_REM_DISTANCE + 1], r[OBJ_DIR + 1]) = (0, 0x10, 0x06);
+        let b = blue(&r, 1, &w.slot(1), 16).unwrap();
+        assert!(!b.teleporting && b.landing.is_none());
+        r[INV_CLOCK] = 0;
+        assert!(blue(&r, 1, &w.slot(1), 16).unwrap().teleporting);
     }
 }

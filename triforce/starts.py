@@ -87,8 +87,8 @@ def hidden_overrides(effective: dict, defaults: dict) -> list[dict]:
     ``bombs`` or ``bombs_share`` under ``chain_bombs: 1.0``, ``{'setting', 'value', 'reason', 'share'}`` each
     (``share``: the hiding setting). Once the table is fitted they apply only at a door with fewer than
     ``MIN_CHAIN_SAMPLES`` arrivals; a reason written for them then describes a draw that no other reset takes (the
-    review of ``starts65``: Gleeok's ``full_hp: 0.25`` and Manhandla's ``bombs: [2, 8]``). The share is the
-    builder's reading of the owner's D3, not yet ruled (question 28, ``~/zelda/2.0.3.0-scout.md``)."""
+    review of ``starts65``: Gleeok's ``full_hp: 0.25`` and Manhandla's ``bombs: [2, 8]`` under the builder's 1.0).
+    The generation's share is 0.5 (the owner, Dec 4, question 28), so only a task that sets 1.0 itself hides one."""
     spec = effective.get('ram_randomization') or {}
     return [{'setting': o['setting'], 'value': o['value'], 'reason': o['reason'], 'share': TABLE_HIDES[o['setting']]}
             for o in draw_overrides(effective, defaults)

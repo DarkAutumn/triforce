@@ -20,7 +20,7 @@ from typing import Optional
 import torch
 
 from .. import _native, lineage, paths, registry
-from ..inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, declaration,
+from ..inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, declaration, seed_tracks,
                       small_harvested_entries, untracked)
 from ..paths import SPECIALISTS_DIR
 from ..metrics import RolloutMetrics
@@ -55,13 +55,14 @@ def task_yaml(key: str) -> str:
 def route_only(config: SpecialistConfig, route: str, states_dir=None, tracks_dir=None) -> SpecialistConfig:
     """``config`` on ``route``'s states alone (``state_routes: [route]``: its start-state globs and its harvested
     starts in the route's namespace, ``<route>_<name>``): the globs no state of the route matches (rooms the route
-    never plays) are dropped, and the curriculum keeps the tracks explored from the route's states (a folder of links,
-    ``<tracks_dir>/<route>/<family>``, default ``<checkout>/target/route-tracks``; none: no curriculum), but not those
-    explored from a seed state the task declares to train without a track (``curriculum.untracked``: 2.0.3.0,
-    goriya's staged-kill track of 7x49 from S, ``d3first_7_49s_0~k4``, under the owner's "staged kills are off").  The
-    tracks come from the yaml's ``curriculum.trajectories``, else the family's folder of
-    ``paths.data_dir('trajectories')`` (this checkout's ``trajectories/`` while it has one, else the store's current
-    snapshot)."""
+    never plays) are dropped, and the curriculum keeps the tracks a training draws (``inputs.seed_tracks``: explored
+    from one of the states it keeps, 2.0.3.0, the owner, Dec 4: "tracks that are no seed of the task are filtered
+    out"; a folder of links, ``<tracks_dir>/<route>/<family>``, default ``<checkout>/target/route-tracks``; none: no
+    curriculum), but not those explored from a seed state the task declares to train without a track
+    (``curriculum.untracked``: 2.0.3.0, goriya's staged-kill track of 7x49 from S, ``d3first_7_49s_0~k4``, under the
+    owner's "staged kills are off").  The tracks come from the yaml's ``curriculum.trajectories``, else the family's
+    folder of ``paths.data_dir('trajectories')`` (this checkout's ``trajectories/`` while it has one, else the store's
+    current snapshot)."""
     folder = Path(states_dir or _native.paths()['states_dir'])
     prefix = f'{route}_'
     names = [p.stem[len(prefix):] for p in folder.glob(f'{prefix}*.state')]
@@ -82,10 +83,7 @@ def route_only(config: SpecialistConfig, route: str, states_dir=None, tracks_dir
         return config
     source = Path(config.curriculum.trajectories or paths.data_dir('trajectories') / config.name)
     declared = untracked(config)
-    tracks = sorted(p.parent for p in source.glob('*/trajectory.json')
-                    if (start := Path(json.loads(p.read_text(encoding='utf-8')).get('start_state', '')).stem)
-                    .startswith(prefix) and start[len(prefix):] not in left_out
-                    and not any(fnmatch.fnmatchcase(start, g) for g in declared))
+    tracks = sorted(source / track for track in seed_tracks(config, source, states_dir))
     if not tracks:
         # No track of the route: a curriculum of none only when the task declares every one of its states untracked.
         seeds = [Path(p).stem for p in config.resolve_start_states(states_dir)]

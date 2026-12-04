@@ -190,7 +190,19 @@ memory is written (decisions 2026-11-14 "Three item kinds and the model conversi
   frame, as BOMB). Offered with the food held, slot `$0F` empty (no boomerang out, no bait down) and (round 26) a
   Grumble waiting for it (`actions::food_wanted`: slot 1 type `$36` in its state 1, its text typed); never used up.
   While placed food lies (slot `$0F`'s state bit 7, `actions::food_lies`) BOOMERANG is not offered: the throw would
-  take the food away (asm:Boomerang_Wield).
+  take the food away (asm:Boomerang_Wield). Nor in a game.yaml `no_boomerang` room (2.0.3.0, the owner, Dec 4: 7:0x0d,
+  "red candle is the right secondary weapon"; `GameMap::no_boomerang`): it would fetch a lying clock.
+- **The clock fence** (2.0.3.0, the owner, Dec 4, on 7:0x0d: "Fence it"; `zelda::game::CLOCK_FENCE`,
+  `actions::fence_clocks`). While a Wallmaster is still to come (`game::wallmaster_to_come`: out or waiting in the
+  wall, not dying), Link keeps out of every place he or his sword could take a lying clock from: Link's corner minus
+  the clock's within X −19..+19, Y −24..+19 (asm:Item_TryTake's box, |X| < 9 and |Y + 3| < 9, from Link's corner or
+  the sword's, which asm:Sword_LinkToWeaponOffsetsX/Y puts at X −11..+11, Y −14..+13 from his over a swing's
+  states). No MOVE whose next frame's walk enters it (or goes deeper into one he stands in; `game::fence_blocks`,
+  `game::walk_way`) and no SWORD or BEAMS whose swing would take it (`game::swing_takes`, a turn's step or two
+  included) is offered; the executor ends a MOVE at its edge; the observation's grid reads its tiles as walls
+  (`tiles::build_grid`, `game::clock_fence_tiles`) and the objective's path search goes round them (round 26's
+  `clock_is_a_trap`, now the fence's tiles). A shove still carries him in ("The bubble shove is fine"). After the last
+  Wallmaster the clock is an ordinary drop.
 - **CANDLE** `<N|S|W|E>`: a fire in slot `$10`/`$11` ahead of Link that moves on 16 px and stands (about 94
   frames). Offered with a candle held, a free fire slot and, blue, no fire yet in this room (`HasUsedCandle` `$513`).
 
@@ -238,6 +250,15 @@ within `$10`) and, since round 23, not while one of Link's bombs (slot `$10`/`$1
   blanket `wall_only` and `treasure_wall_only` giving way; `fights_only` holds: Second Factor 3:0x59 2/2 (the owner's
   Nov 29 correction of Nov 28's First Factor, 3:0x5b, which keeps no weapon bomb), the Breakfast Room 4:0x32 2/3
   (the owner lowered its floor from 5, Dec 2), Aquamentus 1:0x35 1/3 and 7:0x2a 1/3 (`ItemsConfig::for_room`).
+
+**Bombs need two targets** (2.0.3.0, routes.yaml `bomb_rules: {min_enemies}`; the owner, Dec 4, on the NSU Room
+4:0x31 and the Breakfast Room 4:0x32: "Only allow bomb dropping if there are 2+ enemies in the room, not 1 (these
+bomb changes do NOT affect the 10th bomb streak)"): in a listed room BOMB is a weapon only while `count` (2 in both)
+or more monsters a bomb is for are alive (`zelda::bomb_windows::bomb_worthy_enemies`: out of their cloud, not dying;
+no Keese, no Gel: one hit of anything kills them; Bubbles are hazards, never counted). 4:0x31 counts its Vires,
+never their Red Keese; 4:0x32 its Like-Likes and Zols. Below the count `GameCompletion::weapon_bombs_off` caps the
+mode at `required` (mask reason `required`): the wall the step leaves through and the 10th damage-free kill's bomb
+stay offered. The Breakfast Room's budget holds beside it.
 
 The 10th damage-free kill lifts the limits but the cheated bomb's (that bomb pays itself back): a cheated bomb is
 not spent on a monster even for a forced drop. The game's own rule comes first (bombs held, a free slot, an enemy or a bomb wall) and BOMB stays legal at an
@@ -302,7 +323,10 @@ route step wants it) and in the objective (targets, outcomes).
   of a room entry makes a whirlwind, `$508`), while plays remain (`whirlwind::plan`, computed from the counter, never
   assumed: out of Dungeon 5 with the counter at 0, two plays facing down); at the pond while the objective heads for
   its stairs and the pond is full (it fills again on every visit); in a dungeon only while the objective fights a big
-  Digdogger that hasn't heard it (5:0x24, 7:0x1c; never 7:0x39, which Link only crosses). FOOD and BOOMERANG as in
+  Digdogger that hasn't heard it (5:0x24, 7:0x1c; never 7:0x39, which Link only crosses); on a step that says
+  `recorder: near` (2.0.3.0, 7:0x1c; the owner, Dec 4: "don't whistle until link is near the boss") only while
+  Link's middle is within 40 px of the big one's on both axes (`actions::near_big_digdogger`,
+  `DIGDOGGER_BOMB_REACH`: the bomb 16 px ahead, its blast 24). FOOD and BOOMERANG as in
   "Item kinds" above. MOVE E or W into a secret Armos (`GameView::is_secret_armos_direction`: a room with a `cave`
   exit, the statue's tiles `$C0`-`$C3` still standing, Link on a grid point pressing into it from its side; from
   above it wakes too but costs a heart, and the statue is a wall to `can_link_move`). ARROW is off in every family
@@ -868,7 +892,7 @@ walked = seen in the game by `scripts/experiments/r26_obs_probes.py`, Nov 16):
 |---|---|---|---|---|---|
 | Red Wizzrobe `$24`, clock held | 0 | 1 | 1 | s/255 | 0 |
 | Red Wizzrobe `$24` | solid `$80-$BF` 1, fading `$40-$7F`/`$C0-$FE` 0.5, hidden `$00-$3F`/`$FF` 0 (walked) | as `touch_harms` | as `touch_harms` | s/255 | to its shot at `$B0` (a lower bound: a rejected spot repeats `$00`) |
-| Blue Wizzrobe `$23` | teleporting (ObjRemDistance `$394` ≠ 0) 0.5, else 1, also flashing (walked); 0 under the clock | teleporting and no clock 0.5, else 1 | as `weapon_target` | teleporting 1, standing (ObjTimer < `$10`) 0.5, walking 0 | ObjRemDistance, or ObjTimer standing; 0 walking (schema 11: the walk's length is a draw, `entity_wizzrobe` gives its fair version) |
+| Blue Wizzrobe `$23` | teleporting (ObjRemDistance `$394` ≠ 0) 0.5, else 1, also flashing (walked); 0 under the clock | teleporting and no clock 0.5, else 1 | as `weapon_target` | teleporting 1, standing (ObjTimer < `$10`) 0.5, walking 0; 0 under the clock (2.0.3.0) | ObjRemDistance, or ObjTimer standing; 0 walking (schema 11: the walk's length is a draw, `entity_wizzrobe` gives its fair version); 0 under the clock (2.0.3.0: it does nothing, its timer runs on unread) |
 | Gohma `$33/$34` | `legacy_touch` | eye state (`$46B`) = 3 | 1 | eye / 3 | open timer `$444`; closed, schema 11: the expected frames to the next opening over the reloads (`$C0-$FF`, two frames a step) still possible since the last opening began (`object_rules::gohma_next_open`, the watch's), not 2 × `$42C` |
 | Ganon `$3E`, `$445` < 2 (the entry scene) | 0 | 0 | 1 | 0 | 0 |
 | Ganon dying (`$42C` ≠ 0) | 0 (walked) | 0 | count < `$50` 1, else 0 | 1 | `$A0` − count |
@@ -922,8 +946,8 @@ of goriya, Gleeok and darknut, bit for bit.
 | `entity_rel` 2-4 | `gap_x`, `gap_y`, `gap` | max(\|d\| − 8, 0) / 8 per axis (pixels before the 9-pixel touch test passes on it) and the larger, clipped to 0-12 |
 | `entity_rel` 5-7 | `touching`, `in_row`, `in_column` | both \|d\| under 9; \|dy\| under 9; \|dx\| under 9 |
 | `entity_rel` 8, 9 | `dx_coarse`, `dy_coarse` | the offset / 64 |
-| `entity_contact` 0, 1 | `vx`, `vy` | pixels a frame from ObjDir `$98` (1 right, 2 left, 4 down, 8 up) and ObjQSpeedFrac `$3BC` / 64 (0 for the treasure slot) |
-| `entity_contact` 2 | `harms` | asm:Link_CheckMonsterTouch_NoReset's condition: ObjType `$34F` ≠ 0, ObjMetastate `$405` 0, ObjStunTimer `$3D` 0, a shot (`$53` up) only in ObjState `$10-$1F`; the treasure slot and Gleeok's heads their `touch_harms` |
+| `entity_contact` 0, 1 | `vx`, `vy` | pixels a frame from ObjDir `$98` (1 right, 2 left, 4 down, 8 up) and ObjQSpeedFrac `$3BC` / 64 (0 for the treasure slot); 0 under the clock (`InvClock` `$66C`, 2.0.3.0) for a monster the clock stops (`zelda::contact::frozen`: not a shot in flight, Gohma, Manhandla, Gleeok, Patra, Ganon or a blade trap) |
+| `entity_contact` 2 | `harms` | asm:Link_CheckMonsterTouch's condition: no clock held (2.0.3.0), ObjType `$34F` ≠ 0, ObjMetastate `$405` 0, ObjStunTimer `$3D` 0, a shot (`$53` up) only in ObjState `$10-$1F`; the treasure slot and Gleeok's heads their `touch_harms` |
 | `entity_contact` 3-7 | `contact_{stand,N,S,W,E}` | Link standing or walking that way at 1.5 px a frame, the object moving straight on at its velocity: how soon both middles come within 9 px on both axes in frames 0-32, (33 − t) / 33, 0 never; 0 when it does not harm |
 | `entity_contact` 8-12 | `closest_{stand,N,S,W,E}` | the smallest gap (max(\|dx\|, \|dy\|) − 9) over those frames, clipped to 0-64, / 32; 2 when it does not harm |
 | `entity_contact` 13-22 | `wall_contact_*`, `wall_closest_*` | the same with both stopped at walls: Link where his lower half (rows 8-15 of his 16 × 16 box) meets a tile class he cannot cross (all but walkable, the door corridors, stairs) or the play area's edge, searched up to 48 px; a walking monster likewise along its velocity; shots and fliers (Keese, Gleeok, Peahat) never |
@@ -949,7 +973,7 @@ else.
 |---|---|---|
 | `entity_threat` 0-4 | `soon_{stand,N,S,W,E}` | Link standing or walking that way at 1.5 px a frame, the object moving on at its RAM velocity, both stopped at walls (`danger_blocks`' wall rule): the first frame `t` at which both middles are within 9 px on both axes, searched from Link's invincibility timer `$4F0` on (no touch harms him before it runs out) to `H`; `(H + 1 − t) / (H + 1)`, 0 when none or when the object does not harm |
 | `entity_threat` 5-9 | `near_{stand,N,S,W,E}` | the smallest gap before the test passes (max(\|dx\|, \|dy\|) − 9, at least 0) over frames 0-`H`, / 16, at most 1; 1 when it does not harm |
-| `entity_threat` 10 | `lane_ready` | a shooter whose shot flies straight along its facing (`zelda::threat::shooter`: Lynels `$01/$02` sword shot 3 px a frame, Moblins `$03/$04` arrow 2, Goriyas `$05/$06` boomerang 2.5 for `$51` px, Octoroks `$07-$0A` rock 3, stopped by walls) can fire: live, not stunned, its shot not flying (a Goriya: ObjState bit 7 clear; the others: ObjShootTimer `$451` 0 or above `$10`) |
+| `entity_threat` 10 | `lane_ready` | a shooter whose shot flies straight along its facing (`zelda::threat::shooter`: Lynels `$01/$02` sword shot 3 px a frame, Moblins `$03/$04` arrow 2, Goriyas `$05/$06` boomerang 2.5 for `$51` px, Octoroks `$07-$0A` rock 3, stopped by walls) can fire: live, not stunned, no clock held (2.0.3.0), its shot not flying (a Goriya: ObjState bit 7 clear; the others: ObjShootTimer `$451` 0 or above `$10`) |
 | `entity_threat` 11 | `lane_wait` | frames until its next shot can leave, / 32, at most 1: a Goriya's ObjTimer `$28`; a standing shooter's `$451` − `$10`; a walking one 33 (it must stand 32 frames first, asm:Shooter_RunShootTimer); 0 when not ready |
 | `entity_threat` 12 | `lane_in` | ready, and Link's middle is ahead along its facing (ObjDir `$98`), within 9 px across, within the shot's reach (the rock's to the first tile it cannot cross) |
 | `entity_threat` 13 | `lane_soon` | the owner's threat lane: in the lane, the shot's arrival `t` = wait + 1 + (distance − 8) / speed as `(H + 1 − ⌈t⌉) / (H + 1)`, kept only while `t` ≤ `H` and `t` ≤ the frames Link needs to step 9 px out of the lane sideways (the nearer side a wall leaves open; never where both are walled) + `zelda::threat::LANE_SLACK`; 0 otherwise: where he can still leave, a shot is no threat this decision |
@@ -1074,10 +1098,10 @@ it at a door). The changes:
 | Key, columns | Names | Value |
 |---|---|---|
 | `entity_wizzrobe` 0 | `blue` | a live blue Wizzrobe `$23` |
-| `entity_wizzrobe` 1-3 | `walking`, `walked`, `stop_soon` | ObjTimer `$10`+; frames since its walking phase began / 256; while walking, the chance its stand begins within 16 frames over the phase lengths (`$70-$7F`, `$F0-$FF` alike) still possible |
+| `entity_wizzrobe` 1-3 | `walking`, `walked`, `stop_soon` | ObjTimer `$10`+; frames since its walking phase began / 256; while walking, the chance its stand begins within 16 frames over the phase lengths (`$70-$7F`, `$F0-$FF` alike) still possible. Under the clock (2.0.3.0) not walking, `stop_soon` 0, `walked` held (the watch counts no frame) |
 | `entity_wizzrobe` 4-5 | `standing`, `try_time` | ObjTimer `$02-$0F`; frames to its teleport try / 14 |
 | `entity_wizzrobe` 6-9 | `land_NW`, `land_NE`, `land_SW`, `land_SE` | that diagonal's target tile (`$20` px on both axes) walkable by asm:Wizzrobe_Blue_ChooseTeleportTarget's own test |
-| `entity_wizzrobe` 10-12 | `teleporting`, `land_dx`, `land_dy` | ObjTimer 0 with distance left; its landing corner minus Link's / 128 |
+| `entity_wizzrobe` 10-12 | `teleporting`, `land_dx`, `land_dy` | ObjTimer 0 with distance left; its landing corner minus Link's / 128. Under the clock (2.0.3.0) 0, and `standing`, `try_time` 0: frozen where it is for the visit |
 | `entity_wizzrobe` 13-15 | `turn_known`, `turn_time`, `turn_vertical` | a turn of its step counter `$412` was seen; then walking frames to the next (every 64 steps) / 128, in 2-frame steps (schema 12), and its axis (bit 6) |
 
 **Schema 12 (2.0.3.0, the owner's rulings on the hidden-knowledge audit, Dec 3, and on the slot-1 carrier, Nov 30;
@@ -1472,7 +1496,13 @@ drawn on that monster where the room has one to show, asm:Item_MoveAndDrawRoomIt
   magic sword); the dropped bombs are taken as under a floor (`Objective::bag_drops`: once no fight, the only
   targets while reachable). When the kill is made the cycle moves on (with a drop or without: a Red Darknut's
   table drop is a 41% draw), the window closes and the room is a plain crossing; a Zol split by the sword and its
-  child Gels move nothing, a Gel does. 3:0x69's two steps opt out (its line, no hit). **Dungeon rooms only, on
+  child Gels move nothing, a Gel does. 3:0x69's two steps opt out (its line, no hit), and 6:0x2c's Wizzrobe
+  crossing (2.0.3.0, the owner, Dec 4: "mostly it's a quick left then up"). **The carriers end with the step's
+  goal** (2.0.3.0, the owner, Dec 4, 5:0x65 eastbound: "Once the bombs are grabbed from the gibdo, the ONLY reward
+  shape should be heading to the exit"; `GameCompletion::step_goal_met`): once the room's treasure is taken in this
+  visit on a step that takes it (its item-taken flag clear on entering, set now) or Link's own bombs went up in the
+  room, no carrier is a target (no aim, no PBRS) on any step: the exit alone. The `bomb_carrier` column still names
+  them. **Dungeon rooms only, on
   purpose**: the overworld's carriers are group 2's Blue Octoroks, Blue Moblins and Blue Lynels; as targets they
   would steer Link into fights the route never asks for, and before Dungeon 3 every such kill moves the drop cycle
   off the 0 that 3:0x5b's first Darknut needs (the owner: no kill before 0x5b).
@@ -1515,8 +1545,8 @@ drawn on that monster where the room has one to show, asm:Item_MoveAndDrawRoomIt
   visit's bombs at the wall its step leaves through for any model (`wall_bomb_laid`, `wall_bomb_laid_frame`,
   `wall_bomb_laid_alive`, `wall_bomb_hits`, `wall_bomb_kills`, `wall_bomb_opened`, `wall_bomb_open_frame`:
   `wall_fights::WallBombStats`, fed by `GameCompletion::wall_event`; hits and kills are the look-ahead's own credit
-  on the step that laid the bomb, `wall_fights::look_ahead_hits`: a beam's or a sword's hit landing on that step is
-  left out, which `bomb_hits` counts); `python -m triforce.wall_fights records RUNS.jsonl...` prints the
+  on the step that laid the bomb, `wall_fights::look_ahead_hits`: its bomb's prediction (`Change::credit`), so a
+  beam's or a sword's hit landing on that step is left out, which `bomb_hits` counts); `python -m triforce.wall_fights records RUNS.jsonl...` prints the
   fight rooms' table from chain records, and `... passes REPLAY...` (a queue job for many) reads any replay frame by
   frame, a take of the owner's as a chain's: each bomb, the wall it reaches, the monsters inside its blast and those
   it hurt and killed, the frame the wall opened (`BombWatch`, RAM alone).
@@ -1589,8 +1619,9 @@ not change. This is not the old heart-only objective.
 
 `reward.item_targets` (default false) makes every dropped item (bombs, rupees, clock, heart, fairy; not the room's
 treasure) a PBRS target the same way, hearts and fairies only while Link is below max health (they only heal). A
-lying clock is none while a Wallmaster lives, and the wavefront goes round the tiles on which Link would touch it,
-so no lure spot under it is a target (`objective::clock_is_a_trap`, round 26: under the clock a hand that comes out
+lying clock is none while a Wallmaster is still to come, and the wavefront goes round its fence (2.0.3.0: every tile
+from which Link or his swing would take it, "The clock fence" above; until then the tiles on which he would touch it),
+so no lure spot inside it is a target (`objective::clock_is_a_trap`, round 26: under the clock a hand that comes out
 stays two squares inside its wall, out of the sword's reach, and the room can't be cleared).
 `reward.fixed_pickup_reward` (default false) pays `reward-gained-health` a flat `REWARD_MAXIMUM` for any health
 gained instead of 0.25–0.75 scaled by how hurt Link was. Both are the round 10 §8 heart experiments' controls.
@@ -1623,7 +1654,7 @@ The owner's Darknut lesson's two proposals (round 40, Darknut40; `zelda::darknut
 `reward.chase_penalty` is `penalty-chase`, the value times the step's frames and the shaping scale, on a step that ends
 with some Darknut set to reverse onto Link at its next grid point (`darknut_rules::chasing`: `zelda::chase::TurnAt`'s
 `reverse_link`, the condition `entity_chase` shows; asm:Wanderer_MoveAndTurn's homing turn); training envs only.
-`reward.bomb_catch_min` withholds `reward-bomb-hit` and the step's `reward-hit` from a bomb whose credited hits are
+`reward.bomb_catch_min` withholds `reward-bomb-hit` and the step's `reward-hit` from a bomb whose own look-ahead's hits are
 fewer; `items.bomb_catch` offers a `free` family's BOMB only facing where `darknut_rules::bomb_catch` counts that many
 monsters (each walked straight on at its q-speed through the blast's frames, out of its flash, not bomb-immune, a
 Darknut not facing against the bomb; MASKS reason `bomb-catch`; `Session::set_bomb_catch`, set by the env and the
@@ -1645,11 +1676,11 @@ the shaping scale; training envs only. A chain's room record counts the fight fr
 The wall bomb's kills (2.0.3.0, docs/experiments/wall-fights.md; off by default, absent from the task JSON while off):
 `reward.wall_bomb_kill` (≥ 0) is `reward-wall-bomb-kill`, the value per monster the bomb laid at the wall the route
 leaves the room through kills, as the look-ahead credits the step that lays it (`GameCompletion::wall_event`,
-`zelda::wall_fights::look_ahead_kills`: the step's credited hits less what it saw land, a share whose damage is the
-monster's health at the step's end or more; a beam's or a sword's hit landing on that step is not the bomb's), times
-the shaping scale, beside what any bomb pays (`penalty-bomb-used`, `reward-bomb-hit`); training envs only. Above 0 it
-is refused at load (`SpecialistConfig::validate`) until the look-ahead's take-back lands: it is paid outside the
-ledger (`zelda::ledger`), which takes back no predicted kill a swing spoils (wall-fights.md §9, arm B; 5x24).
+`zelda::wall_fights::look_ahead_kills`: the kills of that bomb's own prediction, `Prediction::kills`), times
+the shaping scale, beside what any bomb pays (`penalty-bomb-used`, `reward-bomb-hit`); training envs only. It is part
+of what the laying step is paid for the bomb's prediction, so a predicted kill that doesn't land is taken back with the
+rest (`penalty-unlanded-credit`, "The look-ahead's settlement" below; until 2.0.3.0 the term was refused at load for
+want of that take-back, wall-fights.md §9, arm B).
 The Goriya teacher's penalty (round 40, "The Goriya teacher"; the owner, Nov 26: "penalize attacking near projectiles
 if there's no enemies near the agent, and let the getting-hit penalty do the rest if there are nearby enemies"):
 `reward.exposed_attack_penalty` (default 0, off; ≥ 0) is `penalty-exposed-attack`, the value times the shaping scale,
@@ -1734,7 +1765,8 @@ pays S × (V(step, after) − V(step, before)) for every
 change of hearts in a room (a hit or a pickup; not the triforce's refill or a heart container) at the room's route
 step, as `reward-heart-value` / `penalty-heart-value`, beside the flat `penalty-lost-health` /
 `reward-gained-health`; `low_health: F` adds F × (1 − hearts after / max) × the step's `penalty-lost-health` to the
-same term. The heart-value term is added after the step's ±1 clamp (so it can price a heart at more than 1), and
+same term. The heart-value term is added after the step's ±1 clamp (so it can price a heart at more than 1; the
+terms outside the clamp are `rewards::is_unclamped`'s), and
 scaled by `shaping_scale` like the critic's terms. Training and a chain's reward recording build the same
 `HeartContext` (the route step before and after the action, the clips switch) for `score_step`.
 `reward.shaping_scale` (default 1.0, in [0, 1]) multiplies every term the critic produces each step, rewards and
@@ -1857,8 +1889,40 @@ empty. `Session.look_ahead` (`zelda::LookAhead`): `All` in training, `Bombs` in 
 (`EnvOptions.skip_look_ahead`), chains and exploration (bombs only: their hits are counted, the rest credits only
 rewards), `Off` only by request (`Game(look_ahead=False)`).
 
+**The look-ahead's settlement** (2.0.3.0; the owner, Dec 4, "Look-ahead settled when the weapon ends"; Bombs68,
+`~/zelda/2.0.3.0-bomb-lookahead.md` §5, per-frame attribution). `zelda::ledger`:
+
+- *Own hits only.* The executor logs every real frame's monster drops with the weapons whose hitting state touched
+  the monster by the game's own tests (`ledger::HitFrame`, `Machine::hits`: a bomb only in its blast, state `$13`,
+  within `$18` of the monster's middle, asm:Bomb_CheckBombOrFireVsMonster; a fire `$0E`; the shot `$0C` and the arrow
+  `$0B` from the thin weapons' point; the boomerang `$0A`; the sword fully out). The look-ahead credits only its
+  weapon's own drops and boomerang stuns (until 2.0.2.0 anything in the window: the recorder's split, read as a 15-HP
+  boss kill, paid the bomb laid during it); a prediction is consumed only by its own weapon's drops. Gleeok's attached
+  heads, outside the object slots, keep the window's credit and any observed hit.
+- *Settled when the weapon ends*: its slot empties on some frame of a step or is inactive at its end, the room is left
+  (`Change::credit.settled`), or `PREDICTION_EXPIRY_FRAMES` (400, the look-ahead's cap) played frames pass, counted
+  in `Change::frames` (until 2.0.2.0, 200 frames of the session's clock, item sub-screen included: a 5x24 landing after
+  two BOMB ↔ BOOMERANG trips was paid twice).
+- *The take-back.* The env prices each prediction on its firing step (`rewards::price_predictions`): the step's value
+  with it minus without it (`Change::without`), after the clamp, the critic re-run on its state before the step, and
+  entry by entry for a prediction of several; the critic keeps the price (`GameplayCritic::set_prices`) and, when the
+  prediction settles with something unlanded, pays `penalty-unlanded-credit` (everything when nothing landed, else the
+  unlanded entries' prices), every weapon alike. A boomerang stun taken back is no longer the monster's paid stun.
+- *Bombs.* A swing (sword, shot, arrow) landing on a pending bomb's target is held off its step's credit until the
+  blast resolves: paid on the step the bomb lands there, dropped if it never does (the swing's flash timer let the
+  blast pass: asm:Shove_Begin, asm:Collision_CheckMonsterVsWeaponsAndLink). A bomb whose own predicted hit didn't land
+  pays `penalty-bomb-spoiled` (0.25) on top of the take-back (a spoiled 5x24 bomb nets −0.50, a landed one +1.00);
+  not when another weapon killed that target first (the kill is that step's) nor when Link left the room; where the
+  bomb opened the shut wall it lay at (`Prediction::wall`, `bombs::wall_in_reach`) the spoil costs a quarter of the
+  wall's pay (0.1875), so that bomb nets +0.31 against +0.50 with no monster near, never negative.
+- *The step's own pay.* `reward-bomb-hit` counts the placed bomb's own prediction's hits only. A monster a hit left at
+  0 HP alive (Manhandla's base) is credited nothing at its death. Manhandla: a BOMB step pays `reward-manhandla-hand`
+  (0.75) per hand its look-ahead kills, its hands and base no hit terms; the base pays nothing anywhere. In the NSU
+  Room 4x31 a BOMB step's Keese pay no `reward-hit` or `reward-bomb-hit` (the owner, Dec 4: "Don't bomb keese").
+- `penalty-unlanded-credit`, `penalty-bomb-spoiled` and `reward-manhandla-hand` sit outside the step's ±1 clamp.
+
 Bombs (the owner, Nov 11): placing one costs `penalty-bomb-used` (−0.25, also what a bomb that hits nothing costs), each
-hit the look-ahead credits to it pays `reward-bomb-hit` (0.5, plus the usual `reward-hit`), a 10th damage-free kill
+hit its own look-ahead credits to it pays `reward-bomb-hit` (0.5, plus the usual `reward-hit`), a 10th damage-free kill
 made with a bomb (it arms a forced drop of 4 bombs) pays `reward-armed-bomb-drop` (0.75) on the step it happens, and
 a bomb pickup pays `reward-gained-bombs` (0.5) like other item
 pickups (cheat grants don't count), but the room treasure of a route step with `treasure: refuse` (round 24, 5:0x65
@@ -1867,12 +1931,18 @@ rising); the map/compass reward is not paid on a level change; dropped-item life
 count half-frames; the look-ahead credits only what a prediction adds over the ones still pending. Curriculum
 starts take their track's seed state's route step.
 
-PBRS (`critic.rs` `critique_movement`: F = (d(prev tile) − d(curr tile)) / `PBRS_SCALE` on the previous state's
-wavefront) telescopes exactly in the exit, treasure and item phases, whose targets don't move. Every step is
-shaped from Link's tile before it, the first of an episode and the one after a room change or a hit included; the
-step that changes rooms or takes damage itself is not (no cross-room distance, no credit for knockback). In a fight
-room it is an approach reward, not potential-based: the targets are the moving enemies and the wavefront is rebuilt
-every step, so following an enemy that moves away pays again, and knockback resets the baseline for free.
+PBRS (`critic.rs` `critique_movement`, `pbrs_term`; 2.0.3.0, fix 7, the owner, Dec 4: "a true potential (balanced),
+everywhere") is a true potential: Φ(s) = −d(s) / `PBRS_SCALE`, `d` Link's distance on the state's *own* wavefront,
+and F = γ^(frames / 8) · Φ(s') − Φ(s) with the trainer's γ (`PBRS_GAMMA` 0.99, `PBRS_FRAMES_PER_DISCOUNT` 8, the
+frame-aware GAE's, `Change::frames` without the item sub-screen; `tests/test_rollout_buffer.py` pins them together).
+Every step inside a room is shaped, WAIT and steps that take damage included, so the discounted sum over a room
+telescopes: walking back and forth nets zero, a target that moves (a monster shoved off Link, one that walks up)
+charges or pays what it moved, and a knockback costs what the walk back pays (until 2.0.2.0 both ends were read on
+the previous state's wavefront and hurt steps paid nothing: an approach reward that paid again after every shove,
++2.8 a visit in 7x1b's fight). Standing still pays the discount's share, (1 − γ^(f/8)) · d / 20, which the discounted
+sum takes back. A step that enters a room pays none (the potential starts again: a training episode ends there), nor
+one with Link off either wavefront. The terms sit outside the step's ±1 clamp and are not halved on a hurt step.
+While the sword is cursed (a Bubble) the monsters are no PBRS target (`objective::attach_objective`).
 
 ## Learning (`model.py`, `ppo.py`, `train.py`, `registry.py`)
 
@@ -2284,8 +2354,10 @@ every step, so following an enemy that moves away pays again, and knockback rese
     `harvested_fraction > 0` finds harvested states of its namespaces (`check_harvested`; the lab's trainings drew
     none silently); with the curriculum on, a track for every seed state except those the task declares in
     `curriculum.untracked` (globs of state names; `check_curriculum`: a seed state without a track trained without
-    one, seen only in `run.json`). `untracked` is read by these checks only (the Rust config keeps it, the env never
-    reads it); the refusal prints the declaration to add.
+    one, seen only in `run.json`). A training draws only the tracks of the task's seed states that `untracked` does
+    not declare (2.0.3.0, the owner, Dec 4: "tracks that are no seed of the task are filtered out"; the train pool's
+    `Curriculum::of_seeds`, `inputs.seed_tracks` for the checks): another route's or a retired door's track in the
+    family's folder is left out. The refusal prints the declaration to add.
   - The native start-state pool (`crates/env/src/start_states.rs`): a pool that draws harvested states and finds
     none is refused when it is built, and a harvested file removed under a running pool is an error (F159 had the
     resets fall back to the seed states).
@@ -2383,7 +2455,8 @@ every step, so following an enemy that moves away pays again, and knockback rese
   it reaches the room entry; a start is uniform in [point, point + stride). Progress is kept in memory, shared by all
   envs of the pool, and rewritten atomically to `<run dir>/curriculum.json` on every change. It starts fresh with
   each training, except a `--load` continuation on the same trajectories, which resumes the loaded run's progress
-  (tracks that changed length or are new start over). Curriculum episodes are reported as `curriculum/*` and excluded
+  (tracks that changed length or are new start over). A training's curriculum holds only its task's seed states'
+  tracks (`Curriculum::of_seeds`, above). Curriculum episodes are reported as `curriculum/*` and excluded
   from the room-entry metrics.
   Saved curriculum frames are already controllable: resets use `Session::load` with `controllable: true`
   without idle input or a second cave-entry cooldown. RNG/HP randomization still applies. Ordinary entry-state
@@ -2446,13 +2519,29 @@ every step, so following an enemy that moves away pays again, and knockback rese
   (`EnvOptions::forced_drops`, set by the training pool; Python `Env(..., forced_drops=True)`, `Env.drop_bombs`).
   Under `drop_state: real` (round 43) each arming writes a real armed triple (`$627`, `$50` = $0A, `$51`) copied from
   `triforce/drop_state.json` (`start_states::armed_drop_values`) instead of the two bytes alone.
+- A planted clock (2.0.3.0, the owner, Dec 4: "SOME of our training needs to be explicitly with clocks [...] SMALL
+  percentage", "ONLY for rooms we have to clear enemies"): `ram_randomization: {planted_clock: {share: P, rooms:
+  [...]}}` (`config::PlantedClock`; dungeon rooms without a side). A training reset into a listed room draws, with
+  probability P, a wait of 1-40 decisions (`specialist_env::CLOCK_PLANT_WINDOW`) and a placing draw; after that many
+  real decisions (never a simulated one), with Link still in the room and a monster left there, a fresh dropped
+  clock goes down (ObjType `$60`, item `$21`, metastate 0, lifetime `$FF`: asm:Drop_SetUpItem@Commit) in a free
+  object slot on a grid point Link reaches from where he stands, off the wall lines and two squares or more from him
+  (`start_states::clock_spot`, `clock_writes`); tried again each decision while no slot or spot is free, given up
+  once he leaves or the room is clear. Only a training env draws it (`EnvOptions::forced_drops`, as `drop_bombs`;
+  `SpecialistEnv::clock_plant`, `clock_planted`); a room not listed draws nothing. The d3first generation plants in
+  7.5% of the resets into its 22 fight rooms with a clock-dropping monster and 7:0x0d
+  (`specialists/d3first/_generation.yaml`; `~/zelda/2.0.3.0-clocks.md` §5).
 - Staged starts (round 24; darknut): `ram_randomization: {room_kills: {'(5, 0x05)': [1, 5]}, room_kills_share: 0.5}`
   banks k kills in `LevelKillCounts` before a pre-entry start's dungeon room is entered (`LoadOptions::banked_kills`,
   asm:RoomHistory_ModifyObjCountUW), so the game makes k fewer monsters and clearing the rest clears the room. Only a
   training env draws it (`EnvOptions::staged_kills`, set by the training pool; Python `Env(..., staged_kills=True)`,
   `Env.banked_kills`); evaluation, chains, exploration, state builds and play never stage. The explorer stages by
   request: `python -m triforce.explore --room-kills 5:0x05=K` writes the track `<state>~k<K>`; `--clips off` explores
-  with the run-time switch off (`<state>~plain`, 5:0x64's plain way). Off for the `d3first` generation's tasks
+  with the run-time switch off (`<state>~plain`, 5:0x64's plain way); `--line bomb-recorder-bomb` (2.0.3.0, the
+  owner's Digdogger line, `explore::LineSpec`) counts a success only on a path that plays the recorder while a bomb
+  of Link's waits on its fuse by the big Digdogger (`zelda::actions::bomb_waits_by_big_digdogger`) and lays a second
+  bomb after it, dropping a recorder without one at once (failure `line`; docs/routes/d7.md 7:0x1c). Staged starts
+  are off for the `d3first` generation's tasks
   since 2.0.3.0 (the owner, Dec 3): `_generation.yaml` clears the families' entries (`room_kills: null`) and sets
   `room_kills_need_evidence`, under which the loader refuses an entry without a `room_kills_evidence` entry of its
   key citing the run (`NAME/RUN`) or job (`#1234`) that shows a from-scratch teacher failing the room without it;
@@ -3786,8 +3875,8 @@ door whose record numbers another step than the route now gives its name was wal
 (`rebuild`: its Link is the old route's), as is one walked to another exit than its step has now (each door records
 its `exit`; `WALKED_EXITS` for records before that), a name that is no step any more is `retired`. The audit flags
 them PENDING-WALK and RETIRED and nothing else on them, `triforce.inputs.check_task` refuses a task that would start
-from one or whose curriculum folder holds a track explored from one (`$TRIFORCE_ALLOW_PENDING_WALK=1` overrides: the
-suites), and the next walk's `install` (a segment's too) drops
+from one (a training draws no track of a door that is no seed of its task); `$TRIFORCE_ALLOW_PENDING_WALK=1`
+overrides it (the suites), and the next walk's `install` (a segment's too) drops
 the retired doors from the record, the states and the manifest. `docs/routes/d3first.md` "2.0.3.0: without the red
 ring" lists them and the walk.
 What the walk holds that a real run would not: full hearts in each file (a run is hurt); the explorer's way through
