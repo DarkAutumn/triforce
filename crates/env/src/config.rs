@@ -375,8 +375,9 @@ pub struct RewardConfig {
     /// 2.0.3.0 (docs/experiments/wall-fights.md; the owner, Nov 30: "train the bomb drop to kill more enemies instead
     /// of clearing the room then dropping the bomb"): `reward-wall-bomb-kill` per monster the bomb laid at the wall
     /// the route leaves the room through kills, as the look-ahead credits the step that lays it
-    /// (`crate::rewards::add_wall_bomb_kill`), scaled by `shaping_scale`. 0 = off, the default (absent from the JSON);
-    /// above 0 refused until the look-ahead's take-back lands (`validate`; wall-fights.md §9, arm B).
+    /// (`crate::rewards::add_wall_bomb_kill`), scaled by `shaping_scale`; a predicted kill that doesn't land is taken
+    /// back with the bomb's other credit (`penalty-unlanded-credit`, the look-ahead's settlement, 2.0.3.0). 0 = off,
+    /// the default (absent from the JSON).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wall_bomb_kill: f64,
     /// Multiplies every non-terminal reward and penalty (outcome fine-tuning, in [0, 1]); training's
@@ -1642,17 +1643,6 @@ impl SpecialistConfig {
                 return Err(fail(key, format!("must be finite and >= 0, got {value}")));
             }
         }
-        // wall65's review (FableStarts70 P2): the term pays the kills the look-ahead predicts on the laying step,
-        // outside the look-ahead ledger (`zelda::ledger`), which takes nothing back when a predicted hit doesn't land
-        // (a swing's knockback: 5x24, Bombs68). Arm B waits for that take-back (docs/experiments/wall-fights.md §9).
-        if self.reward.wall_bomb_kill > 0.0 {
-            return Err(fail(
-                "reward.wall_bomb_kill",
-                "is blocked until the look-ahead's take-back lands (the 5x24 fix): it would pay predicted kills a \
-                 swing can spoil, and nothing would take them back (docs/experiments/wall-fights.md §9, arm B)"
-                    .into(),
-            ));
-        }
         if !(0.0..=1.0).contains(&self.reward.shaping_scale) {
             return Err(fail("reward.shaping_scale", "must be in [0, 1]".into()));
         }
@@ -2916,11 +2906,10 @@ mod tests {
         let on = minimal("reward: {clump_spot: {pull: 0.1, kill: 0.5}}").unwrap();
         assert_eq!(on.reward.clump_spot, ClumpSpotConfig { pull: 0.1, kill: 0.5 });
         assert_eq!(on.to_json()["reward"]["clump_spot"], serde_json::json!({"pull": 0.1, "kill": 0.5}));
-        // 2.0.3.0: the wall bomb's kill term is off unless named, and absent from the JSON while off. Named, it is
-        // refused until the look-ahead's take-back lands (arm B blocked).
+        // 2.0.3.0: the wall bomb's kill term is off unless named, and absent from the JSON while off. Named, it loads
+        // (the look-ahead's take-back landed: arm B).
         assert!(off.reward.wall_bomb_kill == 0.0 && off.to_json()["reward"].get("wall_bomb_kill").is_none());
-        let e = minimal("reward: {wall_bomb_kill: 0.5}").unwrap_err();
-        assert!(e.0.contains("reward.wall_bomb_kill") && e.0.contains("take-back"), "{e}");
+        assert_eq!(minimal("reward: {wall_bomb_kill: 0.5}").unwrap().reward.wall_bomb_kill, 0.5);
         let mut on = off.clone();
         on.reward.wall_bomb_kill = 0.5;
         assert_eq!(on.to_json()["reward"]["wall_bomb_kill"], serde_json::json!(0.5));

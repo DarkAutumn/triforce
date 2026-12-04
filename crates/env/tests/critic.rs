@@ -26,6 +26,8 @@ use zelda::enums::enemy;
 use zelda::objectives::{Objective, ObjectiveKind};
 use zelda::room::{Target, Wavefront};
 use zelda::tables::{self, RAM_SIZE};
+use zelda::enums::AnimationKind;
+use zelda::ledger::{Prediction, Settlement};
 use zelda::{Action, ActionMask, Change, GameMap, GameView, MapLocation, Observed, Var};
 
 static MAP: LazyLock<Arc<GameMap>> = LazyLock::new(|| Arc::new(GameMap::builtin()));
@@ -113,6 +115,7 @@ fn step(prev: &Ram, curr: &Ram, action: &str) -> Change {
         enemies_hit: Vec::new(),
         enemies_stunned: Vec::new(),
         items_gained: Vec::new(),
+        credit: Default::default(),
     }
 }
 
@@ -123,9 +126,44 @@ fn hits(mut change: Change, hits: &[(u8, i32)]) -> Change {
     change
 }
 
-/// A step credited with `hits` a look-ahead predicted; nothing landed yet.
-fn predicted(mut change: Change, hits: &[(u8, i32)]) -> Change {
-    change.enemies_hit = hits.to_vec();
+/// A step credited with `hits` a look-ahead predicted; nothing landed yet. The step's action's weapon recorded the
+/// prediction (a BOMB's bomb, a BOOMERANG's boomerang, else a sword shot), killing what it takes the last HP of.
+fn predicted(change: Change, hits: &[(u8, i32)]) -> Change {
+    let weapon = match change.action.kind {
+        zelda::enums::ActionKind::Bomb => AnimationKind::Bomb1,
+        zelda::enums::ActionKind::Boomerang => AnimationKind::Boomerang,
+        _ => AnimationKind::Beams,
+    };
+    let state = change.state.clone();
+    let kills: Vec<u8> = hits
+        .iter()
+        .filter(|&&(slot, damage)| state.enemy_by_index(slot).is_some_and(|e| damage >= e.health.max(1)))
+        .map(|&(slot, _)| slot)
+        .collect();
+    prediction(change, weapon, hits, &kills, &[])
+}
+
+/// `change` credited the prediction of `weapon` (id 1 more than the step's last): `hits`, the `kills` among them,
+/// `stuns`.
+fn prediction(mut change: Change, weapon: AnimationKind, hits: &[(u8, i32)], kills: &[u8], stuns: &[u8]) -> Change {
+    for &(slot, damage) in hits {
+        match change.enemies_hit.iter_mut().find(|(s, _)| *s == slot) {
+            Some((_, d)) => *d += damage,
+            None => change.enemies_hit.push((slot, damage)),
+        }
+    }
+    change.enemies_stunned.extend_from_slice(stuns);
+    let id = change.credit.predictions.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+    change.credit.predictions.push(Prediction {
+        id,
+        enemy_hits: hits.to_vec(),
+        enemy_stuns: stuns.to_vec(),
+        weapon: Some(weapon),
+        credited: hits.to_vec(),
+        credited_stuns: stuns.to_vec(),
+        kills: kills.to_vec(),
+        ..Default::default()
+    });
     change
 }
 
@@ -569,7 +607,7 @@ fn placing_a_bomb_costs_and_its_hits_pay() {
     let placed = target.with(Var::BombOrFlameAnimation2, 19);
     let r = critique(
         &mut critic(),
-        &hits(step(&target, &placed, "BOMB N"), &[(3, 1), (4, 1)]),
+        &predicted(step(&target, &placed, "BOMB N"), &[(3, 1), (4, 1)]),
     );
     assert_eq!(
         value(&r, "reward-bomb-hit"),
@@ -577,6 +615,10 @@ fn placing_a_bomb_costs_and_its_hits_pay() {
         "2 x 0.5, clamped"
     );
     assert!(r.contains("penalty-bomb-used"));
+    // 2.0.3.0: only the bomb's own look-ahead pays `reward-bomb-hit`; another blast landing in the BOMB step is a hit
+    // (`reward-hit`), not this bomb's.
+    let r = critique(&mut critic(), &hits(step(&target, &placed, "BOMB N"), &[(3, 1), (4, 1)]));
+    assert_eq!(names(&r), ["reward-hit", "penalty-bomb-used"]);
     // A bomb already ticking from an earlier step is not placed again.
     let ticking = base.with(Var::BombOrFlameAnimation, 18);
     assert!(critique(&mut critic(), &step(&ticking, &ticking, "BOMB N")).is_empty());
@@ -597,20 +639,21 @@ fn a_bomb_catch_minimum_pays_two_or_more() {
         c.bomb_catch_min = 2;
         c
     };
-    let one = critique(&mut two(), &hits(step(&target, &placed, "BOMB N"), &[(3, 1)]));
+    let one = critique(&mut two(), &predicted(step(&target, &placed, "BOMB N"), &[(3, 1)]));
     assert_eq!(names(&one), ["penalty-bomb-used"]);
-    let both = critique(&mut two(), &hits(step(&target, &placed, "BOMB N"), &[(3, 1), (4, 1)]));
+    let both = critique(&mut two(), &predicted(step(&target, &placed, "BOMB N"), &[(3, 1), (4, 1)]));
     assert!(both.contains("reward-bomb-hit") && both.contains("penalty-bomb-used"));
-    let off = critique(&mut critic(), &hits(step(&target, &placed, "BOMB N"), &[(3, 1)]));
+    let off = critique(&mut critic(), &predicted(step(&target, &placed, "BOMB N"), &[(3, 1)]));
     assert_eq!(value(&off, "reward-bomb-hit"), REWARD_MEDIUM);
-    // A boss hit: Manhandla's bombs are one at a time.
+    // A boss hit (Manhandla's bombs pay by hands instead, 2.0.3.0).
     let mut boss = Ram::new().with(Var::Bombs, 3);
-    boss.enemy(3, enemy::MANHANDLA, 120, 121);
-    let r = critique(&mut two(), &hits(step(&boss, &boss.with(Var::BombOrFlameAnimation2, 19), "BOMB N"), &[(3, 1)]));
+    boss.enemy(3, enemy::AQUAMENTUS, 120, 121);
+    boss.0[tables::OBJ_HEALTH.0 + 3] = 0x60;
+    let r = critique(&mut two(), &predicted(step(&boss, &boss.with(Var::BombOrFlameAnimation2, 19), "BOMB N"), &[(3, 1)]));
     assert_eq!(value(&r, "reward-bomb-hit"), REWARD_MEDIUM);
     // The 10th damage-free kill's bomb (`$50` = 9 before it).
     let tenth = target.with(Var::HelpDropCount, 9);
-    let r = critique(&mut two(), &hits(step(&tenth, &tenth.with(Var::BombOrFlameAnimation2, 19), "BOMB N"), &[(3, 1)]));
+    let r = critique(&mut two(), &predicted(step(&tenth, &tenth.with(Var::BombOrFlameAnimation2, 19), "BOMB N"), &[(3, 1)]));
     assert_eq!(value(&r, "reward-bomb-hit"), REWARD_MEDIUM);
 }
 
@@ -754,23 +797,223 @@ fn the_wall_bombs_kills_pay_when_named_and_the_visit_records_them() {
     let names: Vec<&str> = stats.fields().iter().map(|&(name, _)| name).collect();
     assert_eq!(names, ["laid", "laid_frame", "laid_alive", "hits", "kills", "opened", "open_frame"]);
 
-    // A beam lands on the laying step and kills the Like-Like (observed): the bomb's hits are the two Stalfos.
-    let mut beam = predicted(step(&room, &placed, "BOMB N"), &[(3, 2), (4, 2), (5, 9)]);
-    beam.observed.enemies_hit = vec![(5, 9)];
+    // A beam lands on the laying step and kills the Like-Like (observed): the bomb's hits are its own look-ahead's,
+    // the two Stalfos (2.0.3.0: `Change::credit`).
+    let beam = hits(step(&room, &placed, "BOMB N"), &[(5, 9)]);
+    let beam = prediction(beam, AnimationKind::Bomb1, &[(3, 2), (4, 2)], &[3, 4], &[]);
     assert_eq!(look_ahead_hits(&beam).collect::<Vec<_>>(), [(3, 2), (4, 2)]);
     assert!(approx(value(&run(0.5, &beam, true, 1.0), "reward-wall-bomb-kill"), 1.0), "two kills, not three");
-    // A beam takes 1 of a Stalfos' 2 on the laying step: the bomb's share is the 1 left, his health at the step's
-    // end, so the kill is still the bomb's.
-    let mut hurt = placed.clone();
-    hurt.0[tables::OBJ_HEALTH.0 + 3] = 0x10;
-    let mut shared = predicted(step(&room, &hurt, "BOMB N"), &[(3, 2), (4, 2)]);
-    shared.observed.enemies_hit = vec![(3, 1)];
-    assert_eq!(look_ahead_hits(&shared).collect::<Vec<_>>(), [(3, 1), (4, 2)]);
-    for change in [&beam, &shared] {
-        let mut stats = WallBombStats::default();
-        stats.update(change, at(true, false), 0);
-        assert_eq!((stats.hits, stats.kills), (2, 2));
+    let mut stats = WallBombStats::default();
+    stats.update(&beam, at(true, false), 0);
+    assert_eq!((stats.hits, stats.kills), (2, 2));
+}
+
+// --- the look-ahead's settlement (2.0.3.0) ---
+
+/// Scores `change` with `critic` and prices the look-ahead's predictions it records as training does
+/// (`env::rewards::price_predictions` on the critic as it was before the step): the step's rewards and the prices.
+fn fire(critic: &mut GameplayCritic, change: &Change) -> (StepRewards, Vec<(u64, env::critic::Price)>) {
+    fire_with(critic, change, |_, _| {})
+}
+
+/// [`fire`] with `extras` adding the terms the env adds outside the critic (`reward.wall_bomb_kill`).
+fn fire_with(
+    critic: &mut GameplayCritic,
+    change: &Change,
+    extras: impl Fn(&Change, &mut StepRewards),
+) -> (StepRewards, Vec<(u64, env::critic::Price)>) {
+    let before = critic.clone();
+    let mut r = critique(critic, change);
+    extras(change, &mut r);
+    let prices = env::rewards::price_predictions(change, r.value(), 1.0, |without| {
+        let mut again = critique(&mut before.clone(), without);
+        extras(without, &mut again);
+        Ok(again.value())
+    })
+    .unwrap();
+    critic.set_prices(prices.clone());
+    (r, prices)
+}
+
+/// A WAIT on `ram` that settles `settled` (their weapons ended in it).
+fn settle(ram: &Ram, settled: Vec<Settlement>) -> Change {
+    let mut c = step(ram, ram, "WAIT 8");
+    c.credit.settled = settled;
+    c
+}
+
+fn settled(id: u64, weapon: AnimationKind, credited: &[(u8, i32)], unlanded: &[u8]) -> Settlement {
+    Settlement {
+        id,
+        weapon: Some(weapon),
+        credited: credited.to_vec(),
+        unlanded: unlanded.to_vec(),
+        ..Default::default()
     }
+}
+
+/// 2.0.3.0 (the owner, Dec 4; Bombs68's 5x24 seed 574): a bomb whose look-ahead sees the small Digdogger (8 HP) in its
+/// blast is paid +1.00 when laid (boss-hit 1.0 + bomb-hit 0.5 − 0.25, clamped), priced +1.25. A swing then lands 8
+/// frames before the blast: its hit is held for the bomb (`zelda::ledger`: observed, not credited) and pays nothing,
+/// not even the miss. The blast finds him flashing: the bomb settles spoiled, −1.25 taken back and −0.25 on top, so
+/// the bomb nets −0.50 and the swing 0. Landed, the bomb keeps its +1.00; killed first by the sword, its credit is
+/// taken back without the penalty.
+#[test]
+fn a_spoiled_bomb_nets_minus_half_and_its_swing_nothing() {
+    let mut room = Ram::new().with(Var::Bombs, 3);
+    room.enemy(2, enemy::DIGDOGGER_CHILD, 40, 60);
+    room.0[tables::OBJ_HEALTH.0 + 2] = 0x80;
+    let placed = room.with(Var::BombOrFlameAnimation, 18);
+    let bomb = predicted(step(&room, &placed, "BOMB N"), &[(2, 4)]);
+    let id = bomb.credit.predictions[0].id;
+    let mut spoiled = critic();
+    let (laid, prices) = fire(&mut spoiled, &bomb);
+    assert!(approx(laid.value(), REWARD_MAXIMUM), "{:?}", names(&laid));
+    assert!(prices.len() == 1 && approx(prices[0].1.whole, 1.25), "{prices:?}");
+    let mut swing = step(&placed, &placed, "SWORD N");
+    swing.observed.enemies_hit = vec![(2, 1)];
+    let swung = critique(&mut spoiled, &swing);
+    assert!(swung.is_empty(), "{:?}", names(&swung));
+    let end = critique(&mut spoiled, &settle(&placed, vec![settled(id, AnimationKind::Bomb1, &[(2, 4)], &[2])]));
+    assert_eq!(names(&end), ["penalty-unlanded-credit", "penalty-bomb-spoiled"]);
+    assert!(approx(value(&end, "penalty-unlanded-credit"), -1.25));
+    assert!(approx(value(&end, "penalty-bomb-spoiled"), -env::critic::BOMB_SPOILED_PENALTY));
+    assert!(approx(laid.value() + swung.value() + end.value(), -0.5));
+
+    let mut landed = critic();
+    let (laid, _) = fire(&mut landed, &bomb);
+    let end = critique(&mut landed, &settle(&placed, vec![settled(id, AnimationKind::Bomb1, &[(2, 4)], &[])]));
+    assert!(end.is_empty() && approx(laid.value(), 1.0));
+
+    let mut first = critic();
+    fire(&mut first, &bomb);
+    let mut killed = settled(id, AnimationKind::Bomb1, &[(2, 4)], &[2]);
+    killed.killed_first = vec![2];
+    let end = critique(&mut first, &settle(&placed, vec![killed]));
+    assert_eq!(names(&end), ["penalty-unlanded-credit"]);
+    assert!(approx(end.value(), -1.25));
+}
+
+/// 2.0.3.0 (the owner: "It's ok if a sword beam doesn't hit [...] Negate the reward"): a shot's predicted hit that
+/// never lands is taken back exactly, outside the step's clamp (here a step already at −1 from a hit to Link). A
+/// boomerang's predicted stun that never happens is taken back too, and the monster is no longer marked paid: a real
+/// stun of it later pays.
+#[test]
+fn an_unlanded_shot_or_stun_is_taken_back_exactly_outside_the_clamp() {
+    let mut room = Ram::new();
+    room.enemy(3, enemy::STALFOS, 40, 60);
+    let fired = room.with(Var::BeamAnimation, 16);
+    let shot = predicted(step(&room, &fired, "SWORD N"), &[(3, 1)]);
+    let id = shot.credit.predictions[0].id;
+    let mut c = critic();
+    let (paid, prices) = fire(&mut c, &shot);
+    let price = prices[0].1.whole;
+    // The step with the shot's hit minus the step without it (where the swing would have been a miss).
+    assert!(price > 0.0 && price >= paid.value(), "{:?} {price}", names(&paid));
+    let hurt = fired.with(Var::HeartsAndContainers, 0x20);
+    let mut end = step(&fired, &hurt, "WAIT 8");
+    end.credit.settled = vec![settled(id, AnimationKind::Beams, &[(3, 1)], &[3])];
+    let r = critique(&mut c, &end);
+    assert!(approx(value(&r, "penalty-unlanded-credit"), -price));
+    assert!(approx(r.value(), -REWARD_MAXIMUM - price), "the clamp's −1, then the take-back: {}", r.value());
+
+    let thrown = prediction(step(&room, &room, "BOOMERANG N"), AnimationKind::Boomerang, &[], &[], &[3]);
+    let id = thrown.credit.predictions[0].id;
+    let mut c = critic();
+    let (paid, prices) = fire(&mut c, &thrown);
+    assert!(approx(value(&paid, "reward-boomerang-stun"), REWARD_SMALL));
+    let missed =
+        Settlement { credited_stuns: vec![3], unlanded_stuns: vec![3], ..settled(id, AnimationKind::Boomerang, &[], &[]) };
+    let r = critique(&mut c, &settle(&room, vec![missed]));
+    assert!(prices[0].1.whole >= REWARD_SMALL && approx(r.value(), -prices[0].1.whole));
+    let mut stun = step(&room, &room, "BOOMERANG N");
+    stun.enemies_stunned = vec![3];
+    stun.observed.enemies_stunned = vec![3];
+    assert!(approx(value(&critique(&mut c, &stun), "reward-boomerang-stun"), REWARD_SMALL), "the real stun pays");
+}
+
+/// 2.0.3.0, the wall's bomb (the owner: "make sure it's not a negative reward there [...] Bomb -> push enemies away ->
+/// miss = net negative. Bomb -> push enemies away -> hits wall = same reward for hitting the wall [...] Perhaps
+/// slightly lower"): a bomb laid at the wall with a Stalfos in its look-ahead (and `reward.wall_bomb_kill` for it) is
+/// priced with the kill term; spoiled, all of it is taken back. With the wall opened the spoil costs a quarter of the
+/// wall's pay: the bomb nets +0.31 with the wall's +0.75, against +0.50 for a bomb at the wall with no monster near.
+/// Without the wall, the spoiled bomb nets −0.50.
+#[test]
+fn the_walls_bomb_never_ends_negative_and_its_kill_term_is_taken_back() {
+    use env::rewards::add_wall_bomb_kill;
+    let mut room = Ram::new().with(Var::Bombs, 3);
+    room.enemy(3, enemy::STALFOS, 40, 60);
+    let placed = room.with(Var::BombOrFlameAnimation, 18);
+    let bomb = predicted(step(&room, &placed, "BOMB N"), &[(3, 1)]);
+    let id = bomb.credit.predictions[0].id;
+    let wall_kill = |change: &Change, r: &mut StepRewards| add_wall_bomb_kill(0.25, change, true, 1.0, r);
+    let wall_pay = REWARD_LARGE; // `reward-opened-bomb-wall`, on the step the wall opens
+    let clean = -REWARD_SMALL + wall_pay;
+    for opened in [true, false] {
+        let mut c = critic();
+        let (laid, prices) = fire_with(&mut c, &bomb, wall_kill);
+        assert!(laid.contains("reward-wall-bomb-kill") && approx(laid.value(), 0.75), "{:?}", names(&laid));
+        assert!(approx(prices[0].1.whole, 1.0), "the bomb's hit terms and its kill term");
+        let mut s = settled(id, AnimationKind::Bomb1, &[(3, 1)], &[3]);
+        s.opened_wall = opened;
+        let end = critique(&mut c, &settle(&placed, vec![s]));
+        assert!(approx(value(&end, "penalty-unlanded-credit"), -1.0));
+        if opened {
+            let net = laid.value() + end.value() + wall_pay;
+            assert!(net > 0.0 && net < clean && approx(net, clean - env::critic::WALL_BOMB_SPOILED_PENALTY), "{net}");
+        } else {
+            assert!(approx(laid.value() + end.value(), -0.5));
+        }
+    }
+}
+
+/// 2.0.3.0 (the owner, Dec 4, "Manhandla: the bomb pays per hand killed"): a bomb whose look-ahead kills four hands
+/// pays four `reward-manhandla-hand` outside the clamp, one hand one; the base pays nothing, by bomb or by sword (and
+/// a sword on the base is no miss); a sword on a hand is a boss hit as before; the bomb costs −0.25 as always.
+#[test]
+fn manhandlas_bomb_pays_per_hand_and_the_base_nothing() {
+    let mut room = Ram::new().with(Var::Bombs, 3);
+    for (slot, x, y) in [(1, 80, 64), (2, 80, 96), (3, 64, 80), (4, 96, 80), (5, 80, 80)] {
+        room.enemy(slot, enemy::MANHANDLA, x, y);
+        room.0[tables::OBJ_HEALTH.0 + slot] = 0x40;
+    }
+    let placed = room.with(Var::BombOrFlameAnimation, 18);
+    let bomb = |hits: &[(u8, i32)], kills: &[u8]| {
+        let laid = prediction(step(&room, &placed, "BOMB N"), AnimationKind::Bomb1, hits, kills, &[]);
+        critique(&mut critic(), &laid)
+    };
+    let four = bomb(&[(1, 4), (2, 4), (3, 4), (4, 4), (5, 4)], &[1, 2, 3, 4]);
+    assert_eq!(names(&four), ["penalty-bomb-used", "reward-manhandla-hand"]);
+    assert!(approx(four.value(), -REWARD_SMALL + 4.0 * env::critic::MANHANDLA_HAND_REWARD));
+    let one = bomb(&[(1, 4), (5, 4)], &[1]);
+    assert!(approx(one.value(), -REWARD_SMALL + env::critic::MANHANDLA_HAND_REWARD));
+    assert!(four.value() > one.value() + 2.0);
+    let base = bomb(&[(5, 4)], &[]);
+    assert_eq!(names(&base), ["penalty-bomb-used"]);
+    assert!(critique(&mut critic(), &hits(step(&room, &room, "SWORD N"), &[(5, 1)])).is_empty());
+    let hand = critique(&mut critic(), &hits(step(&room, &room, "SWORD N"), &[(1, 1)]));
+    assert!(approx(value(&hand, "reward-boss-hit"), REWARD_LARGE));
+}
+
+/// 2.0.3.0 (the owner, Dec 4: "Don't bomb keese"): in the NSU Room 4x31 a BOMB step's Keese hits pay neither
+/// `reward-hit` nor `reward-bomb-hit`; a Vire in the same blast pays; elsewhere a Keese still pays.
+#[test]
+fn keese_pay_no_bomb_hit_in_the_nsu_room() {
+    let nsu = MapLocation::new(4, 0x31, false);
+    let mut room = Ram::new().with(Var::Bombs, 3).room(nsu);
+    room.enemy(3, enemy::RED_KEESE, 40, 60).enemy(4, enemy::VIRE, 200, 60);
+    room.0[tables::OBJ_HEALTH.0 + 4] = 0x40;
+    let placed = room.with(Var::BombOrFlameAnimation, 18);
+    let keese = critique(&mut critic(), &predicted(step(&room, &placed, "BOMB N"), &[(3, 1)]));
+    assert_eq!(names(&keese), ["penalty-bomb-used"]);
+    let both = critique(&mut critic(), &predicted(step(&room, &placed, "BOMB N"), &[(3, 1), (4, 4)]));
+    assert!(approx(value(&both, "reward-bomb-hit"), REWARD_MEDIUM) && approx(value(&both, "reward-hit"), REWARD_SMALL));
+    // A swing on a Keese in the room pays as before.
+    assert_eq!(names(&critique(&mut critic(), &hits(step(&room, &room, "SWORD N"), &[(3, 1)]))), ["reward-hit"]);
+    let elsewhere = room.room(ROOM);
+    let placed = elsewhere.with(Var::BombOrFlameAnimation, 18);
+    let keese = critique(&mut critic(), &predicted(step(&elsewhere, &placed, "BOMB N"), &[(3, 1)]));
+    assert!(keese.contains("reward-hit") && keese.contains("reward-bomb-hit"));
 }
 
 // --- health ---

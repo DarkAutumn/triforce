@@ -235,6 +235,7 @@ fn block_change(events: Vec<ProjectileBlock>, room: MapLocation, map: &Arc<GameM
         enemies_hit: Vec::new(),
         enemies_stunned: Vec::new(),
         items_gained: Vec::new(),
+        credit: Default::default(),
     }
 }
 

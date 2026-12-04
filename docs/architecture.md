@@ -1545,8 +1545,8 @@ drawn on that monster where the room has one to show, asm:Item_MoveAndDrawRoomIt
   visit's bombs at the wall its step leaves through for any model (`wall_bomb_laid`, `wall_bomb_laid_frame`,
   `wall_bomb_laid_alive`, `wall_bomb_hits`, `wall_bomb_kills`, `wall_bomb_opened`, `wall_bomb_open_frame`:
   `wall_fights::WallBombStats`, fed by `GameCompletion::wall_event`; hits and kills are the look-ahead's own credit
-  on the step that laid the bomb, `wall_fights::look_ahead_hits`: a beam's or a sword's hit landing on that step is
-  left out, which `bomb_hits` counts); `python -m triforce.wall_fights records RUNS.jsonl...` prints the
+  on the step that laid the bomb, `wall_fights::look_ahead_hits`: its bomb's prediction (`Change::credit`), so a
+  beam's or a sword's hit landing on that step is left out, which `bomb_hits` counts); `python -m triforce.wall_fights records RUNS.jsonl...` prints the
   fight rooms' table from chain records, and `... passes REPLAY...` (a queue job for many) reads any replay frame by
   frame, a take of the owner's as a chain's: each bomb, the wall it reaches, the monsters inside its blast and those
   it hurt and killed, the frame the wall opened (`BombWatch`, RAM alone).
@@ -1654,7 +1654,7 @@ The owner's Darknut lesson's two proposals (round 40, Darknut40; `zelda::darknut
 `reward.chase_penalty` is `penalty-chase`, the value times the step's frames and the shaping scale, on a step that ends
 with some Darknut set to reverse onto Link at its next grid point (`darknut_rules::chasing`: `zelda::chase::TurnAt`'s
 `reverse_link`, the condition `entity_chase` shows; asm:Wanderer_MoveAndTurn's homing turn); training envs only.
-`reward.bomb_catch_min` withholds `reward-bomb-hit` and the step's `reward-hit` from a bomb whose credited hits are
+`reward.bomb_catch_min` withholds `reward-bomb-hit` and the step's `reward-hit` from a bomb whose own look-ahead's hits are
 fewer; `items.bomb_catch` offers a `free` family's BOMB only facing where `darknut_rules::bomb_catch` counts that many
 monsters (each walked straight on at its q-speed through the blast's frames, out of its flash, not bomb-immune, a
 Darknut not facing against the bomb; MASKS reason `bomb-catch`; `Session::set_bomb_catch`, set by the env and the
@@ -1676,11 +1676,11 @@ the shaping scale; training envs only. A chain's room record counts the fight fr
 The wall bomb's kills (2.0.3.0, docs/experiments/wall-fights.md; off by default, absent from the task JSON while off):
 `reward.wall_bomb_kill` (≥ 0) is `reward-wall-bomb-kill`, the value per monster the bomb laid at the wall the route
 leaves the room through kills, as the look-ahead credits the step that lays it (`GameCompletion::wall_event`,
-`zelda::wall_fights::look_ahead_kills`: the step's credited hits less what it saw land, a share whose damage is the
-monster's health at the step's end or more; a beam's or a sword's hit landing on that step is not the bomb's), times
-the shaping scale, beside what any bomb pays (`penalty-bomb-used`, `reward-bomb-hit`); training envs only. Above 0 it
-is refused at load (`SpecialistConfig::validate`) until the look-ahead's take-back lands: it is paid outside the
-ledger (`zelda::ledger`), which takes back no predicted kill a swing spoils (wall-fights.md §9, arm B; 5x24).
+`zelda::wall_fights::look_ahead_kills`: the kills of that bomb's own prediction, `Prediction::kills`), times
+the shaping scale, beside what any bomb pays (`penalty-bomb-used`, `reward-bomb-hit`); training envs only. It is part
+of what the laying step is paid for the bomb's prediction, so a predicted kill that doesn't land is taken back with the
+rest (`penalty-unlanded-credit`, "The look-ahead's settlement" below; until 2.0.3.0 the term was refused at load for
+want of that take-back, wall-fights.md §9, arm B).
 The Goriya teacher's penalty (round 40, "The Goriya teacher"; the owner, Nov 26: "penalize attacking near projectiles
 if there's no enemies near the agent, and let the getting-hit penalty do the rest if there are nearby enemies"):
 `reward.exposed_attack_penalty` (default 0, off; ≥ 0) is `penalty-exposed-attack`, the value times the shaping scale,
@@ -1765,7 +1765,8 @@ pays S × (V(step, after) − V(step, before)) for every
 change of hearts in a room (a hit or a pickup; not the triforce's refill or a heart container) at the room's route
 step, as `reward-heart-value` / `penalty-heart-value`, beside the flat `penalty-lost-health` /
 `reward-gained-health`; `low_health: F` adds F × (1 − hearts after / max) × the step's `penalty-lost-health` to the
-same term. The heart-value term is added after the step's ±1 clamp (so it can price a heart at more than 1), and
+same term. The heart-value term is added after the step's ±1 clamp (so it can price a heart at more than 1; the
+terms outside the clamp are `rewards::is_unclamped`'s), and
 scaled by `shaping_scale` like the critic's terms. Training and a chain's reward recording build the same
 `HeartContext` (the route step before and after the action, the clips switch) for `score_step`.
 `reward.shaping_scale` (default 1.0, in [0, 1]) multiplies every term the critic produces each step, rewards and
@@ -1888,8 +1889,40 @@ empty. `Session.look_ahead` (`zelda::LookAhead`): `All` in training, `Bombs` in 
 (`EnvOptions.skip_look_ahead`), chains and exploration (bombs only: their hits are counted, the rest credits only
 rewards), `Off` only by request (`Game(look_ahead=False)`).
 
+**The look-ahead's settlement** (2.0.3.0; the owner, Dec 4, "Look-ahead settled when the weapon ends"; Bombs68,
+`~/zelda/2.0.3.0-bomb-lookahead.md` §5, per-frame attribution). `zelda::ledger`:
+
+- *Own hits only.* The executor logs every real frame's monster drops with the weapons whose hitting state touched
+  the monster by the game's own tests (`ledger::HitFrame`, `Machine::hits`: a bomb only in its blast, state `$13`,
+  within `$18` of the monster's middle, asm:Bomb_CheckBombOrFireVsMonster; a fire `$0E`; the shot `$0C` and the arrow
+  `$0B` from the thin weapons' point; the boomerang `$0A`; the sword fully out). The look-ahead credits only its
+  weapon's own drops and boomerang stuns (until 2.0.2.0 anything in the window: the recorder's split, read as a 15-HP
+  boss kill, paid the bomb laid during it); a prediction is consumed only by its own weapon's drops. Gleeok's attached
+  heads, outside the object slots, keep the window's credit and any observed hit.
+- *Settled when the weapon ends*: its slot empties on some frame of a step or is inactive at its end, the room is left
+  (`Change::credit.settled`), or `PREDICTION_EXPIRY_FRAMES` (400, the look-ahead's cap) played frames pass, counted
+  in `Change::frames` (until 2.0.2.0, 200 frames of the session's clock, item sub-screen included: a 5x24 landing after
+  two BOMB ↔ BOOMERANG trips was paid twice).
+- *The take-back.* The env prices each prediction on its firing step (`rewards::price_predictions`): the step's value
+  with it minus without it (`Change::without`), after the clamp, the critic re-run on its state before the step, and
+  entry by entry for a prediction of several; the critic keeps the price (`GameplayCritic::set_prices`) and, when the
+  prediction settles with something unlanded, pays `penalty-unlanded-credit` (everything when nothing landed, else the
+  unlanded entries' prices), every weapon alike. A boomerang stun taken back is no longer the monster's paid stun.
+- *Bombs.* A swing (sword, shot, arrow) landing on a pending bomb's target is held off its step's credit until the
+  blast resolves: paid on the step the bomb lands there, dropped if it never does (the swing's flash timer let the
+  blast pass: asm:Shove_Begin, asm:Collision_CheckMonsterVsWeaponsAndLink). A bomb whose own predicted hit didn't land
+  pays `penalty-bomb-spoiled` (0.25) on top of the take-back (a spoiled 5x24 bomb nets −0.50, a landed one +1.00);
+  not when another weapon killed that target first (the kill is that step's) nor when Link left the room; where the
+  bomb opened the shut wall it lay at (`Prediction::wall`, `bombs::wall_in_reach`) the spoil costs a quarter of the
+  wall's pay (0.1875), so that bomb nets +0.31 against +0.50 with no monster near, never negative.
+- *The step's own pay.* `reward-bomb-hit` counts the placed bomb's own prediction's hits only. A monster a hit left at
+  0 HP alive (Manhandla's base) is credited nothing at its death. Manhandla: a BOMB step pays `reward-manhandla-hand`
+  (0.75) per hand its look-ahead kills, its hands and base no hit terms; the base pays nothing anywhere. In the NSU
+  Room 4x31 a BOMB step's Keese pay no `reward-hit` or `reward-bomb-hit` (the owner, Dec 4: "Don't bomb keese").
+- `penalty-unlanded-credit`, `penalty-bomb-spoiled` and `reward-manhandla-hand` sit outside the step's ±1 clamp.
+
 Bombs (the owner, Nov 11): placing one costs `penalty-bomb-used` (−0.25, also what a bomb that hits nothing costs), each
-hit the look-ahead credits to it pays `reward-bomb-hit` (0.5, plus the usual `reward-hit`), a 10th damage-free kill
+hit its own look-ahead credits to it pays `reward-bomb-hit` (0.5, plus the usual `reward-hit`), a 10th damage-free kill
 made with a bomb (it arms a forced drop of 4 bombs) pays `reward-armed-bomb-drop` (0.75) on the step it happens, and
 a bomb pickup pays `reward-gained-bombs` (0.5) like other item
 pickups (cheat grants don't count), but the room treasure of a route step with `treasure: refuse` (round 24, 5:0x65

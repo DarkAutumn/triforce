@@ -227,7 +227,7 @@ impl OptionResult {
 /// A per-frame callback (watching).
 pub type FrameSink<N> = Box<dyn FnMut(&N) + Send>;
 
-/// The emulator plus the session's frame counter, render flag, frame sink and watch.
+/// The emulator plus the session's frame counter, render flag, frame sink, watch and per-frame hit log.
 pub struct Machine<N: Nes> {
     pub nes: N,
     /// Real frames emulated since the session was created (look-ahead frames excluded).
@@ -236,6 +236,9 @@ pub struct Machine<N: Nes> {
     pub sink: Option<FrameSink<N>>,
     /// What a player watching the room remembers ([`crate::watch`]), after every real frame.
     pub watch: Watch,
+    /// Every real frame's monster drops and the weapons that made them ([`crate::ledger::HitFrame`]), since the
+    /// option began ([`Executor::execute`] empties it): the look-ahead's settlement reads it (`Change::new`).
+    pub hits: crate::ledger::FrameLog,
 }
 
 impl<N: Nes> Machine<N> {
@@ -246,14 +249,19 @@ impl<N: Nes> Machine<N> {
             render: false,
             sink: None,
             watch: Watch::default(),
+            hits: crate::ledger::FrameLog::default(),
         }
     }
 
     /// Holds `buttons` for `frames` real frames.
     pub fn step(&mut self, buttons: u8, frames: u32) {
+        let mut before = crate::ledger::HitFrame::read(self.nes.ram());
         for _ in 0..frames {
             self.nes.run_frame(buttons, self.render);
             self.frame += 1;
+            let after = crate::ledger::HitFrame::read(self.nes.ram());
+            before.log(&after, self.frame, &mut self.hits);
+            before = after;
             self.watch.frame_with_tiles(self.nes.ram(), Some(self.nes.prg_ram()));
             if let Some(sink) = self.sink.as_mut() {
                 sink(&self.nes);
@@ -485,6 +493,8 @@ impl<S> Executor<S> {
         capture: &mut dyn FnMut(&Machine<N>, &Self) -> S,
     ) -> Result<OptionResult, ZeldaError> {
         self.last_pre_entry = None;
+        // Frames played outside an option (a load's settling, a trial's padding) are no step's.
+        m.hits.clear();
         let start = m.frame;
         let location = (state.level(), state.location(), state.full_location().in_cave);
         self.blocks = Some(Vec::new());

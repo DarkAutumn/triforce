@@ -180,24 +180,16 @@ pub struct WallEvent {
     pub opened: bool,
 }
 
-/// The look-ahead's own credit on the step: each credited hit (`Change::enemies_hit`) less the damage the step saw
-/// land on that slot (`Change::observed`). On the step that lays a bomb it is the bomb's: its blast is `$30` frames
-/// off, so none of it lands in the step, and a sword's or a beam's hit landing in the same step is observed and left
-/// out. Short only where an earlier weapon's pending prediction took a hit observed on the same slot in the step
-/// (the ledger's discount): the bomb's share then comes out that much smaller.
+/// The look-ahead's own credit on the step that lays a bomb: the hits its bombs' predictions credit
+/// (`Change::credit`; 2.0.3.0: only the blast's own drops, `crate::ledger`), so a sword's or a beam's hit landing in
+/// the same step is not the bomb's.
 pub fn look_ahead_hits(change: &Change) -> impl Iterator<Item = (u8, i32)> + '_ {
-    change.enemies_hit.iter().filter_map(|&(slot, credited)| {
-        let seen: i32 = change.observed.enemies_hit.iter().filter(|&&(s, _)| s == slot).map(|&(_, d)| d).sum();
-        (credited > seen).then_some((slot, credited - seen))
-    })
+    change.credit.bombs().flat_map(|p| p.credited.iter().copied())
 }
 
-/// The monsters [`look_ahead_hits`] kill: a share whose damage is the monster's health at the step's end or more
-/// (the look-ahead plays from there, after whatever the step itself landed).
+/// The monsters [`look_ahead_hits`] kill: those the blast killed in the look-ahead (`crate::ledger::Prediction::kills`).
 pub fn look_ahead_kills(change: &Change) -> u32 {
-    let curr = &change.state;
-    let kills = |&(slot, damage): &(u8, i32)| curr.enemy_by_index(slot).is_some_and(|e| damage >= e.health.max(1));
-    look_ahead_hits(change).filter(kills).count() as u32
+    change.credit.bombs().map(|p| p.kills.len() as u32).sum()
 }
 
 /// One room visit's bombs at the wall the route leaves through (module doc; the chain record's

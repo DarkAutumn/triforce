@@ -40,6 +40,26 @@ impl BombTarget {
     pub fn awaits_bomb(&self, state: &GameView) -> bool {
         live_bombs(state).any(|b| self.in_reach(b))
     }
+
+    /// The target is open in `state`'s room: its wall's bomb door, or the rock wall's cave found.
+    pub fn opened(&self, state: &GameView) -> bool {
+        match *self {
+            BombTarget::Wall(d) => state.is_bomb_door_open(d),
+            BombTarget::Rock(_) => !state.ow_bomb_secret_closed(),
+        }
+    }
+}
+
+/// The shut bomb wall or rock wall of `state`'s room that a bomb lying at `bomb` opens (2.0.3.0: a bomb whose wall
+/// then opened is never a spoiled bomb, `crate::ledger::Prediction::wall`).
+pub fn wall_in_reach(state: &GameView, bomb: Position) -> Option<BombTarget> {
+    let walls = state.bomb_walls().iter().map(|w| BombTarget::Wall(w.wall_direction));
+    let rock = state
+        .ow_bomb_secret_closed()
+        .then(|| state.game_map().get(state.full_location()).and_then(|r| r.bomb_secret))
+        .flatten()
+        .map(BombTarget::rock);
+    walls.chain(rock).find(|t| t.in_reach(bomb))
 }
 
 /// Where Link's bombs lie: object slots `$10` and `$11` in a bomb state, `$11` (placed) to `$14` (fading, after the

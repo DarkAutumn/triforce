@@ -1373,6 +1373,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             next: gc.step(),
             clips: gc.clips_allowed(),
         };
+        // 2.0.3.0: the trackers as they were before the step, to price the look-ahead's predictions it records.
+        let before = (!change.credit.predictions.is_empty()).then(|| (self.critic.clone(), self.end_conditions.clone()));
         let Scored { mut rewards, ending, outcome, terminated, truncated } = score_step(
             &self.config,
             &mut self.critic,
@@ -1391,41 +1393,70 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             &state,
             &heart,
         )?;
-        // `penalty-aimless` (round 38, default off): a calm decision's rise of its stretch's waste
-        // (`zelda::aimless::AimlessDecision::waste_frames`), per frame, scaled like the other shaping terms.
-        if self.config.reward.aimless_penalty > 0.0 && aimless.waste_frames > 0.0 {
-            let value = self.config.reward.aimless_penalty * f64::from(aimless.waste_frames) * scale;
-            rewards.add(Outcome::penalty("penalty-aimless", -value));
-        }
-        // `penalty-chase` (round 40, Darknut40's switched-off proposal, default off): the step's frames when it ends
-        // with some Darknut set to reverse onto Link at its next grid point (`zelda::darknut_rules::chasing`).
-        if self.config.reward.chase_penalty > 0.0 && !change.entered_room() && zelda::darknut_rules::chasing(&state) {
-            let value = self.config.reward.chase_penalty * f64::from(change.frames) * scale;
-            rewards.add(Outcome::penalty("penalty-chase", -value));
-        }
-        // `penalty-exposed-attack` (round 40, "The Goriya teacher", default off): a decision that drops the shield
-        // with a shot near and no monster near or aimed at (`zelda::exposed`), read from the state it was made in.
-        if self.config.reward.exposed_attack_penalty > 0.0
-            && zelda::exposed::exposed(&change.previous, change.action.kind, change.action.direction)
-        {
-            let value = self.config.reward.exposed_attack_penalty * scale;
-            rewards.add(Outcome::penalty("penalty-exposed-attack", -value));
-        }
-        // `reward.clump_spot` (Clump58, round40.md §7e, default off): fighting Darknuts from the clump spot.
+        let config = &self.config;
         let fights = |o: &zelda::objectives::Objective| o.kind == zelda::objectives::ObjectiveKind::Fight;
-        crate::rewards::add_clump_spot(
-            &self.config.reward.clump_spot,
-            &change,
-            &state,
-            (fights(&prev.objective), fights(&curr.objective)),
-            scale,
-            &mut rewards,
-        );
-        // `reward.wall_bomb_kill` (2.0.3.0, docs/experiments/wall-fights.md, default off): the kills of the bomb laid
-        // at the wall the route leaves the room through.
-        if self.config.reward.wall_bomb_kill > 0.0 {
-            let laid = gc.wall_event(&change.previous, &change.state).laid;
-            crate::rewards::add_wall_bomb_kill(self.config.reward.wall_bomb_kill, &change, laid, scale, &mut rewards);
+        // The terms of the step outside the critic, for `change` (again for a look-ahead's price, below).
+        let extras = |change: &zelda::Change, rewards: &mut crate::rewards::StepRewards| {
+            // `penalty-aimless` (round 38, default off): a calm decision's rise of its stretch's waste
+            // (`zelda::aimless::AimlessDecision::waste_frames`), per frame, scaled like the other shaping terms.
+            if config.reward.aimless_penalty > 0.0 && aimless.waste_frames > 0.0 {
+                let value = config.reward.aimless_penalty * f64::from(aimless.waste_frames) * scale;
+                rewards.add(Outcome::penalty("penalty-aimless", -value));
+            }
+            // `penalty-chase` (round 40, Darknut40's switched-off proposal, default off): the step's frames when it
+            // ends with some Darknut set to reverse onto Link at its next grid point (`zelda::darknut_rules::chasing`).
+            if config.reward.chase_penalty > 0.0 && !change.entered_room() && zelda::darknut_rules::chasing(&state) {
+                let value = config.reward.chase_penalty * f64::from(change.frames) * scale;
+                rewards.add(Outcome::penalty("penalty-chase", -value));
+            }
+            // `penalty-exposed-attack` (round 40, "The Goriya teacher", default off): a decision that drops the shield
+            // with a shot near and no monster near or aimed at (`zelda::exposed`), read from the state it was made in.
+            if config.reward.exposed_attack_penalty > 0.0
+                && zelda::exposed::exposed(&change.previous, change.action.kind, change.action.direction)
+            {
+                let value = config.reward.exposed_attack_penalty * scale;
+                rewards.add(Outcome::penalty("penalty-exposed-attack", -value));
+            }
+            // `reward.clump_spot` (Clump58, round40.md §7e, default off): fighting Darknuts from the clump spot.
+            crate::rewards::add_clump_spot(
+                &config.reward.clump_spot,
+                change,
+                &state,
+                (fights(&prev.objective), fights(&curr.objective)),
+                scale,
+                rewards,
+            );
+            // `reward.wall_bomb_kill` (2.0.3.0, docs/experiments/wall-fights.md, default off): the kills of the bomb
+            // laid at the wall the route leaves the room through.
+            if config.reward.wall_bomb_kill > 0.0 {
+                let laid = gc.wall_event(&change.previous, &change.state).laid;
+                crate::rewards::add_wall_bomb_kill(config.reward.wall_bomb_kill, change, laid, scale, rewards);
+            }
+        };
+        extras(&change, &mut rewards);
+        // 2.0.3.0 (the owner, Dec 4, "Look-ahead settled when the weapon ends"): what this step was paid for each
+        // prediction it recorded, kept by the critic to take back what doesn't land (`rewards::price_predictions`).
+        // A step that ends the episode settles nothing later.
+        if let Some((critic, ends)) = before
+            && ending.is_none()
+        {
+            let (map, quiet_steps, steps) = (self.session.game_map(), self.linger.tail_steps(), self.session.steps);
+            let prices = crate::rewards::price_predictions(&change, rewards.value(), scale, |without| {
+                let (mut critic, mut ends) = (critic.clone(), ends.clone());
+                let critique = Critique {
+                    change: without,
+                    map,
+                    prev_objective: &prev.objective,
+                    objective: &curr.objective,
+                    prev_wavefront: prev.wavefront.as_deref(),
+                    wavefront: curr.wavefront.as_deref(),
+                    quiet_steps,
+                };
+                let mut scored = score_step(config, &mut critic, &mut ends, &critique, scale, steps, &state, &heart)?;
+                extras(without, &mut scored.rewards);
+                Ok(scored.rewards.value())
+            })?;
+            self.critic.set_prices(prices);
         }
 
         self.episode_steps += 1;
