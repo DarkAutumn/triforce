@@ -935,7 +935,9 @@ impl GameCompletion {
     ///   objective heads for the stairs and the pond is full (its colour cycle `$51A` idle and no stairs tile on the
     ///   entrance tile: the pond fills again on every visit, Walks26, Nov 16);
     /// - a dungeon room with a big Digdogger that hasn't heard it ([`crate::actions::recorder_wanted`]) while the
-    ///   objective fights there (5:0x24, 7:0x1c: their shutters; never 7:0x39, which Link only crosses).
+    ///   objective fights there (5:0x24, 7:0x1c: their shutters; never 7:0x39, which Link only crosses); on a step
+    ///   that says `recorder: near` (2.0.3.0, 7:0x1c; the owner, Dec 4: "don't whistle until link is near the boss")
+    ///   only while Link is within a bomb's reach of it ([`crate::actions::near_big_digdogger`]).
     pub fn recorder_facings(&self, state: &GameView) -> u8 {
         const ANY: u8 = 0x0F;
         let here = state.full_location();
@@ -944,7 +946,9 @@ impl GameCompletion {
         }
         if here.level != 0 {
             let fights = self.last_kind == ObjectiveKind::Fight;
-            return if fights && crate::actions::recorder_wanted(state) { ANY } else { 0 };
+            let near = self.current_step(here).is_none_or(|s| !s.recorder_near)
+                || crate::actions::near_big_digdogger(state);
+            return if fights && near && crate::actions::recorder_wanted(state) { ANY } else { 0 };
         }
         if let Some((level, dock)) = self.whirlwind_level_here(here) {
             // The dock warp's RECORDER is the session's (`crate::Session::set_warp`, played by the engine).

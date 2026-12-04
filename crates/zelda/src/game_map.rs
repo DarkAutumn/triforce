@@ -420,9 +420,10 @@ const EXIT_KEYS: [&str; 10] =
     ["level", "location", "in_cave", "locked", "shutter", "span", "wrap", "wrap_in", "keep_out", "never_opens"];
 const RAFT_EXIT_KEYS: [&str; 3] = ["level", "location", "dock"];
 const EXIT_NAMES: [&str; 5] = ["N", "S", "E", "W", "cave"];
-const STEP_KEYS: [&str; 20] = [
+const STEP_KEYS: [&str; 21] = [
     "level", "room", "in_cave", "specialist", "entry", "exit", "waypoint", "retreat", "treasure", "bomb_reserve",
     "rupee_reserve", "bombs", "drops", "banked_kills", "sword", "arrows", "grant", "carriers", "clear", "note",
+    "recorder",
 ];
 /// `recorder` ([`RECORDER`]): set down by the whirlwind.
 const STEP_ENTRIES: [&str; 7] = ["start", "N", "S", "E", "W", "cave", RECORDER];
@@ -440,6 +441,8 @@ pub const PURCHASES: [(&str, &str); 3] = [("arrows", "wood-arrow"), ("food", "fo
 pub const STEP_BOMBS: [&str; 4] = ["never", "tenth", "required", "free"];
 /// A step's `drops:` ([`RouteStep::drops_first`], round 31): `first` is the one value.
 const STEP_DROPS: [&str; 1] = ["first"];
+/// A step's `recorder:` ([`RouteStep::recorder_near`], 2.0.3.0): `near` is the one value.
+const STEP_RECORDER: [&str; 1] = ["near"];
 const DIRECTIONS: [&str; 4] = ["N", "S", "E", "W"];
 
 impl GameRoom {
@@ -597,6 +600,12 @@ pub struct RouteStep {
     /// lit up"): the carriers are this step's targets and the exit is none while one is named
     /// (`crate::objectives::Objective::carriers_first`); `carriers` is true. Default false.
     pub carrier_fight: bool,
+    /// `recorder: near` (2.0.3.0, the owner, Dec 4, Digdogger 7:0x1c: "don't whistle until link is near the boss"):
+    /// RECORDER is offered on this step only while Link is within a bomb's reach of the big Digdogger
+    /// (`crate::actions::near_big_digdogger`, read by `crate::objectives::GameCompletion::recorder_facings`), so the
+    /// owner's line is the one the mask leaves: close in, bomb, recorder, bomb. Default false (anywhere the route
+    /// wants it: 5:0x24, whose line differs).
+    pub recorder_near: bool,
     /// `clear:` (round 44, the owner: "Add it if you need it. There's nothing sacred about the route file"): what the
     /// route's plan leaves alive in the room ([`StepClear`]). Data for the state builder (`entry_states walk`, which
     /// plays each step's kills) and the audit; nothing that plays reads it. `d3first` has it on every step (the walk
@@ -822,6 +831,7 @@ fn parse_step(v: &Value) -> Result<RouteStep, MapError> {
         arrows: bool_key(v, "arrows", &what)?,
         carriers: carriers != Carriers::Off,
         carrier_fight: carriers == Carriers::Fight,
+        recorder_near: one_of("recorder", &STEP_RECORDER, false)?.is_some(),
         clear: get(v, "clear").map(|c| StepClear::parse(c, &what)).transpose()?,
         entry,
         way: None,
@@ -4484,6 +4494,25 @@ mod tests {
         assert!(ROUTES_YAML.contains(line));
         let bad = GameMap::from_yaml(GAME_YAML, &ROUTES_YAML.replacen(line, "treasure: skip, arrows: 0, clear: false}", 1));
         assert!(bad.unwrap_err().0.contains("arrows must be true or false"));
+    }
+
+    /// 2.0.3.0 (the owner, Dec 4, Digdogger 7:0x1c: "don't whistle until link is near the boss"): `recorder: near` on
+    /// 7:0x1c's step (the shared `dungeon-7-east` block: both routes), on no other step (5:0x24's line differs, 7:0x39
+    /// never hears the recorder); any other value is refused.
+    #[test]
+    fn digdoggers_7_1c_step_holds_the_recorder_until_near() {
+        let map = GameMap::builtin();
+        for route in ["d3first", "d2first"] {
+            let near: Vec<L> = map.routes[route].iter().filter(|s| s.recorder_near).map(RouteStep::location).collect();
+            assert_eq!(near, [loc(7, 0x1c)], "{route}");
+        }
+        let line = "entry: W, exit: N, recorder: near, clear: true}";
+        assert_eq!(ROUTES_YAML.matches(line).count(), 1);
+        let load = |routes: &str| GameMap::from_yaml(GAME_YAML, routes).map_err(|e| e.0);
+        let bad = load(&ROUTES_YAML.replacen(line, "entry: W, exit: N, recorder: far, clear: true}", 1)).unwrap_err();
+        assert!(bad.contains("recorder \"far\" is not one of near"), "{bad}");
+        let off = load(&ROUTES_YAML.replacen(line, "entry: W, exit: N, clear: true}", 1)).unwrap();
+        assert!(!off.routes["d3first"].iter().any(|s| s.recorder_near));
     }
 
     /// Round 40 (the owner's ordering): `d3first` bombs 3:0x5b's wall before its bombs on its last pass (W -> E

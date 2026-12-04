@@ -243,3 +243,57 @@ fn the_breakfast_rooms_bombs_count_like_likes_and_zols_not_gels() {
     gc.objectives(None, &state);
     assert!(gc.weapon_bombs_off(&state), "one monster a bomb is for, three Gels");
 }
+
+/// `state`'s big Digdogger (`$38`/`$39`).
+fn big_digdogger(state: &GameView) -> zelda::game::Enemy {
+    state.enemies.iter().find(|e| e.is_big_digdogger()).cloned().expect("the big Digdogger")
+}
+
+/// Link placed with his top-left at (x, y).
+fn link_at(base: &[u8; RAM_SIZE], x: i32, y: i32) -> Ram {
+    let mut ram = Box::new(*base);
+    set(&mut ram, Var::LinkX, u8::try_from(x).unwrap());
+    set(&mut ram, Var::LinkY, u8::try_from(y).unwrap());
+    ram
+}
+
+/// The owner, Dec 4 (Digdogger 7:0x1c: "don't whistle until link is near the boss"; the step's `recorder: near`):
+/// RECORDER is held at the door (Deaths67: 165-180 px off in all 725 visits) and offered once Link's middle is within
+/// 40 px of the big one's on both axes: at the lab's line (24 px west of it, the middles 32 apart) yes, 48 apart no.
+/// 5:0x24 (no such key) offers it from its door as before; 7:0x39 never (a crossing).
+#[test]
+fn digdoggers_recorder_waits_until_link_is_in_bomb_reach() {
+    let Some(base) = image("d3first_7_1cw_0", 2) else { return };
+    let map = Arc::new(GameMap::builtin());
+    let room = loc(7, 0x1c);
+    let facings = |ram: &[u8; RAM_SIZE]| {
+        let state = view(&map, ram);
+        let mut gc = completion(&map, room, "W");
+        assert_eq!(gc.objectives(None, &state).kind, ObjectiveKind::Fight, "the shutter's fight");
+        assert!(zelda::actions::recorder_wanted(&state), "the big one has not heard it");
+        (gc.recorder_facings(&state), zelda::actions::near_big_digdogger(&state))
+    };
+    let state = view(&map, &base);
+    assert!(state.link.position.x < 0x30, "at the W door: {:?}", state.link.position);
+    assert_eq!(facings(&base), (0, false), "from the door: held");
+    let big = big_digdogger(&state).position;
+    let (y, x) = (big.y + 8, big.x - 24);
+    assert_eq!(facings(&link_at(&base, x, y)), (0x0F, true), "the lab's line, 24 px west");
+    assert_eq!(facings(&link_at(&base, big.x - 40, y)), (0, false), "the middles 48 apart");
+    assert_eq!(facings(&link_at(&base, big.x - 32, big.y - 32)), (0x0F, true), "40 px west and 40 up: the corner");
+    assert_eq!(facings(&link_at(&base, big.x - 33, big.y - 32)), (0, false), "a pixel past the corner");
+    assert_eq!(zelda::actions::DIGDOGGER_BOMB_REACH, 40);
+
+    let Some(d5) = image("d3first_5_24e_0", 2) else { return };
+    let state = view(&map, &d5);
+    let mut gc = completion(&map, loc(5, 0x24), "E");
+    assert_eq!(gc.objectives(None, &state).kind, ObjectiveKind::Fight);
+    assert!(!zelda::actions::near_big_digdogger(&state), "5:0x24 from its door");
+    assert_eq!(gc.recorder_facings(&state), 0x0F, "5:0x24 keeps today's rule");
+
+    let Some(d7) = image("d3first_7_39s_0", 2) else { return };
+    let state = view(&map, &d7);
+    let mut gc = completion(&map, loc(7, 0x39), "S");
+    gc.objectives(None, &state);
+    assert_eq!(gc.recorder_facings(&state), 0, "7:0x39 is crossed: never");
+}

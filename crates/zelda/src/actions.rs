@@ -528,13 +528,36 @@ pub fn recorder_playable(state: &GameView) -> bool {
 /// zelda-asm/enemies.md "Digdogger"); a second play changes nothing. Without a route nowhere else: on the overworld
 /// it summons the whirlwind (asm:Whirlwind_Summon) or drains the pond of Q1 room 0x42 (asm:Flute_SecretRoomIdsOW),
 /// which only a route step wants (round 26: `crate::objectives::GameCompletion::recorder_facings`, which also keeps it
-/// from a big Digdogger Link only crosses, 7:0x39).
+/// from a big Digdogger Link only crosses, 7:0x39, and, 2.0.3.0, holds it on a `recorder: near` step, 7:0x1c, until
+/// Link is within a bomb's reach of the big one: [`near_big_digdogger`]).
 pub fn recorder_wanted(state: &GameView) -> bool {
     use crate::enums::enemy::{DIGDOGGER2, DIGDOGGER3};
     state.level() != 0
         && state.peek(ADDR_MODE) == MODE_PLAY
         && state.peek(ADDR_FLUTE_USED_STATE) == 0
         && state.enemies.iter().any(|e| matches!(e.id, DIGDOGGER2 | DIGDOGGER3))
+}
+
+/// How far Link's middle may be from the big Digdogger's (pixels, on each axis) for a bomb laid toward it to catch
+/// the three small ones it splits into (2.0.3.0, [`near_big_digdogger`]): a bomb lies 16 px ahead of Link's middle
+/// and its blast reaches a monster whose middle is under 24 px (`$18`) off on both axes
+/// (asm:Bomb_CheckBombOrFireVsMonster), and the small ones are made at the big one's own position
+/// (asm:Digdogger_HandleFlute `@MakeChildren`): 16 + 24 = 40. The lab's line (Deaths67: Link 24 px west of it, the
+/// middles 32 apart; all three dead in 34 of 40 runs) is inside; the big one's touch (32 x 32 against Link's 16 x 16:
+/// middles under 24 apart) is closer still, so the ring from 24 to 40 is "close enough to drop a bomb but not close
+/// enough to hit" (the owner).
+pub const DIGDOGGER_BOMB_REACH: i32 = 40;
+
+/// Link is within a bomb's reach of a big Digdogger (`$38`, `$39`) in `state`'s room: his middle (position + 8) within
+/// [`DIGDOGGER_BOMB_REACH`] of its middle (position + 16, a 32 x 32 body) on both axes. The route's `recorder: near`
+/// (7:0x1c, the owner, Dec 4: "don't whistle until link is near the boss") offers RECORDER only then
+/// (`crate::objectives::GameCompletion::recorder_facings`).
+pub fn near_big_digdogger(state: &GameView) -> bool {
+    let (lx, ly) = (state.link.position.x + 8, state.link.position.y + 8);
+    state.enemies.iter().filter(|e| e.is_big_digdogger()).any(|e| {
+        let (dx, dy) = (e.position.x + 16 - lx, e.position.y + 16 - ly);
+        dx.abs() <= DIGDOGGER_BOMB_REACH && dy.abs() <= DIGDOGGER_BOMB_REACH
+    })
 }
 
 /// A Grumble Goriya waits for food (round 26, 7:0x28): slot 1 holds it (type `$36`) in its state 1, its text typed

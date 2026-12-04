@@ -311,7 +311,10 @@ route step wants it) and in the objective (targets, outcomes).
   of a room entry makes a whirlwind, `$508`), while plays remain (`whirlwind::plan`, computed from the counter, never
   assumed: out of Dungeon 5 with the counter at 0, two plays facing down); at the pond while the objective heads for
   its stairs and the pond is full (it fills again on every visit); in a dungeon only while the objective fights a big
-  Digdogger that hasn't heard it (5:0x24, 7:0x1c; never 7:0x39, which Link only crosses). FOOD and BOOMERANG as in
+  Digdogger that hasn't heard it (5:0x24, 7:0x1c; never 7:0x39, which Link only crosses); on a step that says
+  `recorder: near` (2.0.3.0, 7:0x1c; the owner, Dec 4: "don't whistle until link is near the boss") only while
+  Link's middle is within 40 px of the big one's on both axes (`actions::near_big_digdogger`,
+  `DIGDOGGER_BOMB_REACH`: the bomb 16 px ahead, its blast 24). FOOD and BOOMERANG as in
   "Item kinds" above. MOVE E or W into a secret Armos (`GameView::is_secret_armos_direction`: a room with a `cave`
   exit, the statue's tiles `$C0`-`$C3` still standing, Link on a grid point pressing into it from its side; from
   above it wakes too but costs a heart, and the statue is a wall to `can_link_move`). ARROW is off in every family

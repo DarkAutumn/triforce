@@ -40,6 +40,10 @@
 # carrier (the switch's targets) the carriers are the only targets, the exit none; in training leaving then ends the
 # episode `carrier-left` (a failure), a chain goes on along the route (the exit stays correct).  Once the drop cycle
 # moves on (any kill), or the bag is full, the step is a plain crossing.
+# `recorder: near` (2.0.3.0, the owner, Dec 4, Digdogger 7:0x1c: "don't whistle until link is near the boss"): the
+# step's RECORDER (a big Digdogger fought) is offered only while Link's middle is within 40 px of the big one's on both
+# axes, a bomb's reach (the bomb 16 px ahead, its blast 24: zelda::actions::near_big_digdogger).  Absent: anywhere the
+# route wants it (5:0x24, whose line differs).
 # `clear: true|false|N` (round 44, the owner, Nov 25: "Add it if you need it. There's nothing sacred about the route
 # file"): what the plan leaves alive when Link leaves the room.  `true`: every monster this visit makes dies (a room
 # that makes none is `true`: the game saves it as all dead); `false`: none dies; N: a partial fight, N killed and the
@@ -1040,7 +1044,10 @@ blocks:
   - {level: 7, room: '0x1a', specialist: goriya, entry: cave, exit: E, clear: false}
   # From Digdogger's 0x1c to the triforce.
   dungeon-7-east:
-  - {level: 7, room: '0x1c', specialist: boss-digdogger, entry: W, exit: N, clear: true}
+  # Digdogger's line (2.0.3.0, the owner, Dec 4: "don't whistle until link is near the boss"; "close distance until
+  # you are close enough to drop a bomb but not close enough to hit. Bomb -> flute whistle -> bomb"): RECORDER only
+  # within a bomb's reach of the big one (`recorder: near`; docs/routes/d7.md 7:0x1c).
+  - {level: 7, room: '0x1c', specialist: boss-digdogger, entry: W, exit: N, recorder: near, clear: true}
   - {level: 7, room: '0x0c', specialist: dodongo-crossing, entry: S, exit: E, treasure: skip, clear: false}
   - {level: 7, room: '0x0d', specialist: wallmaster, entry: W, exit: cave, clear: true}
   - {level: 7, room: '0x7b', in_cave: true, specialist: equipment-room, entry: S, exit: W, clear: false}
