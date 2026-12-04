@@ -131,11 +131,13 @@ impl PyEnv {
     /// `config`: a `SpecialistConfig` or name. `start_state` pins every reset; `explicit_starts` builds no
     /// start-state pool (every reset names its state); `strict_actions=False` executes masked actions instead of
     /// raising; `staged_kills` / `forced_drops` draw the training-only `ram_randomization.room_kills` /
-    /// `drop_bombs`.
+    /// `drop_bombs`; `exact_starts` loads every reset's state machine exactly (no RNG draw, entry rule, fresh room
+    /// or RAM draws: `EnvOptions::exact_starts`), so a recording's decisions replayed from a state it cut play as
+    /// recorded (the 7x1b scout's rescoring of 2.0.2.0's visits).
     #[new]
     #[pyo3(signature = (config, start_state=None, strict_actions=true, curriculum=None,
                         seed=0, states_dir=None, render=false, explicit_starts=false,
-                        staged_kills=false, forced_drops=false, track_visits=false))]
+                        staged_kills=false, forced_drops=false, track_visits=false, exact_starts=false))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -150,6 +152,7 @@ impl PyEnv {
         staged_kills: bool,
         forced_drops: bool,
         track_visits: bool,
+        exact_starts: bool,
     ) -> PyResult<Self> {
         let config = extract_config(py, config)?;
         let rom = context::rom(py)?;
@@ -167,7 +170,7 @@ impl PyEnv {
             start_weights: None,
             staged_kills,
             forced_drops,
-            exact_starts: false,
+            exact_starts,
         };
         let store = TfzStore::new(&data, rom.clone());
         let mut env = SpecialistEnv::new(config.clone(), data, ZCore::power_on(rom), store, opts)
