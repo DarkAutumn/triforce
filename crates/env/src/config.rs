@@ -983,6 +983,14 @@ pub struct RamRandomization {
     /// evaluation, chains, exploration and state builds keep the natural drop.
     #[serde(default)]
     pub drop_bombs: Option<f64>,
+    /// `planted_clock: {share: P, rooms: ['(6, 0x38)', ...]}` (2.0.3.0, the owner, Dec 4: "SOME of our training needs
+    /// to be explicitly with clocks (only in rooms where enemies drop clocks) [...] SMALL percentage", "ONLY for rooms
+    /// we have to clear enemies and not just pass through"): the share of training resets into a listed room that put
+    /// a dropped clock down at a random decision of the fight while a monster is left ([`PlantedClock`],
+    /// `SpecialistEnv`'s plant). Training envs only (`EnvOptions::forced_drops`, as `drop_bombs`): evaluation,
+    /// chains, exploration and state builds meet the game's own drops. Dungeon rooms only, keyed without a side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planted_clock: Option<PlantedClock>,
     /// `room_bombs: {'(3, 0x5b)': [8, 8]}` (round 39, 3:0x5b with a full bag): a reset into a listed room draws its
     /// bombs from that room's range instead of `bombs`, with probability `room_bombs_share` (absent: every such
     /// reset; the rest keep the `bombs` draw). Every start into the room, a harvested one too (round 43,
@@ -1026,6 +1034,15 @@ pub struct RamRandomization {
     /// by the env.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub fallback_doors: std::collections::BTreeMap<String, String>,
+}
+
+/// [`RamRandomization::planted_clock`]: the share of training resets into one of `rooms` (room keys,
+/// [`parse_room_key`], no side) that plant a clock.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlantedClock {
+    pub share: f64,
+    pub rooms: Vec<String>,
 }
 
 /// The hearts and bombs draw settings of [`RamRandomization`]: the ones a generation gives a default and a task may
@@ -1109,6 +1126,12 @@ impl RamRandomization {
     /// The `room_kill_cycle` set of the room `at` entered from `entry`, if listed.
     pub fn room_kill_cycle_at(&self, at: MapLocation, entry: Option<&str>) -> Option<&[i64]> {
         room_value(&self.room_kill_cycle, at, entry).map(Vec::as_slice)
+    }
+
+    /// The share of training resets into `at` that plant a clock (`planted_clock`), if `at` is listed.
+    pub fn planted_clock_at(&self, at: MapLocation) -> Option<f64> {
+        let p = self.planted_clock.as_ref()?;
+        p.rooms.iter().any(|room| parse_room_key(room).is_ok_and(|(r, _)| r == at)).then_some(p.share)
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -1200,6 +1223,19 @@ impl RamRandomization {
                 parse_room_key(room).map_err(|e| format!("{key}: {}", e.0))?;
                 if values.is_empty() || values.iter().any(|&v| !(0..=max).contains(&v)) {
                     return Err(format!("{key}: {room}: a non-empty list of values in 0-{max}, got {values:?}"));
+                }
+            }
+        }
+        if let Some(p) = &self.planted_clock {
+            if !(0.0..=1.0).contains(&p.share) {
+                return Err(format!("planted_clock: share must be a probability in [0, 1], got {}", p.share));
+            }
+            for room in &p.rooms {
+                let (at, side) = parse_room_key(room).map_err(|e| format!("planted_clock: {}", e.0))?;
+                if at.level == 0 || at.in_cave || side.is_some() {
+                    return Err(format!(
+                        "planted_clock: {room}: a dungeon room the route must clear, without a side (the owner, Dec 4)"
+                    ));
                 }
             }
         }
@@ -2558,6 +2594,29 @@ mod tests {
             ("{drop_bombs: 2}", "probability"),
         ] {
             let e = minimal(&format!("ram_randomization: {bad}\n")).unwrap_err().0;
+            assert!(e.contains(why), "{bad}: {e}");
+        }
+    }
+
+    /// 2.0.3.0 (the owner, Dec 4): `ram_randomization.planted_clock` lists dungeon rooms without a side, its share a
+    /// probability; a room not listed plants nothing.
+    #[test]
+    fn planted_clock_parses_and_refuses_bad_rooms() {
+        let c = minimal("ram_randomization: {planted_clock: {share: 0.075, rooms: ['(6, 0x38)', '(7, 0x0d)']}}\n")
+            .unwrap();
+        let at = |level, room| MapLocation::new(level, room, false);
+        assert_eq!(c.ram_randomization.planted_clock_at(at(6, 0x38)), Some(0.075));
+        assert_eq!(c.ram_randomization.planted_clock_at(at(7, 0x0d)), Some(0.075));
+        assert_eq!(c.ram_randomization.planted_clock_at(at(6, 0x3a)), None);
+        assert_eq!(minimal("").unwrap().ram_randomization.planted_clock_at(at(6, 0x38)), None);
+        for (bad, why) in [
+            ("{share: 2, rooms: ['(6, 0x38)']}", "probability"),
+            ("{share: 0.1, rooms: ['(0, 0x77)']}", "dungeon room"),
+            ("{share: 0.1, rooms: ['(6, 0x38, W)']}", "without a side"),
+            ("{share: 0.1, rooms: ['6:0x38']}", "Bad room"),
+            ("{share: 0.1, rooms: [], when: 3}", "unknown field"),
+        ] {
+            let e = minimal(&format!("ram_randomization: {{planted_clock: {bad}}}\n")).unwrap_err().0;
             assert!(e.contains(why), "{bad}: {e}");
         }
     }

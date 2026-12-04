@@ -74,6 +74,19 @@ fresh_rooms: false
 # staged until Dec 3 is kept, values and reasons, in `_staged_kills_off.yaml`. The owner, Dec 4 (question 27):
 # staged kills off everywhere unless a teacher fails without them, goriya's staged-kill track of 7x49 from S too
 # (untracked: no training draws it, `env::curriculum::Curriculum::of_seeds`).
+# A planted clock (2.0.3.0, the owner, Dec 4: "SOME of our training needs to be explicitly with clocks (only in rooms
+# where enemies drop clocks), and that'll have to be some SMALL percentage of the runs", "ONLY for rooms we have to
+# clear enemies and not just pass through"; decisions 2026-12-04 "a clock planted in 5-10% of episodes"): 7.5% of the
+# training resets into a listed room put a fresh dropped clock down 1-40 decisions into the fight while a monster is
+# left, on a spot Link can walk to, off the wall lines (`env::specialist_env` `plant_clock`; training envs only, never
+# evaluation, chains, exploration or state builds). 7.5%, the middle of his range: with the game's own clocks (about 4%
+# of 6x38's and 6x3a's resets) about one episode in nine there meets one. The rooms: every route room whose step fights
+# with a clock-dropping monster in it (`~/zelda/2.0.3.0-clocks.md` §5, its 22 rooms and 7x0d): wizzrobe 6x38, 6x3a,
+# 9x30, 9x10, 9x05 (route65 left 9x26, 9x27, 9x17, 9x07; these three are still fought on it); d2-rope 2x2e, 2x7e,
+# 2x4e; goriya 2x1e, 1x44, 1x23; vire 6x39, 6x2d, 4x31, 4x12; darknut 8x3f, 3x59, 3x5b; stalfos-keese-gel 1x53;
+# like-like 9x56, 4x32; gibdo 5x66; wallmaster 7x0d (the owner, Dec 4: "Fence it": while a Wallmaster is to come Link
+# cannot get near a lying clock there, `zelda::game::clock_fence`). One list here: a task plants only in the rooms of
+# its own starts.
 ram_randomization:
   drop_state: real
   help_count: [0, 9]
@@ -86,3 +99,8 @@ ram_randomization:
   room_kills: null
   room_kills_share: null
   room_kills_need_evidence: true
+  planted_clock:
+    share: 0.075
+    rooms: ['(6, 0x38)', '(6, 0x3a)', '(9, 0x30)', '(9, 0x10)', '(9, 0x05)', '(2, 0x2e)', '(2, 0x7e)', '(2, 0x4e)',
+            '(2, 0x1e)', '(1, 0x44)', '(1, 0x23)', '(6, 0x39)', '(6, 0x2d)', '(4, 0x31)', '(4, 0x12)', '(8, 0x3f)',
+            '(3, 0x59)', '(3, 0x5b)', '(1, 0x53)', '(9, 0x56)', '(4, 0x32)', '(5, 0x66)', '(7, 0x0d)']

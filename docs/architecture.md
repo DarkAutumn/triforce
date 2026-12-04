@@ -2473,6 +2473,18 @@ While the sword is cursed (a Bubble) the monsters are no PBRS target (`objective
   (`EnvOptions::forced_drops`, set by the training pool; Python `Env(..., forced_drops=True)`, `Env.drop_bombs`).
   Under `drop_state: real` (round 43) each arming writes a real armed triple (`$627`, `$50` = $0A, `$51`) copied from
   `triforce/drop_state.json` (`start_states::armed_drop_values`) instead of the two bytes alone.
+- A planted clock (2.0.3.0, the owner, Dec 4: "SOME of our training needs to be explicitly with clocks [...] SMALL
+  percentage", "ONLY for rooms we have to clear enemies"): `ram_randomization: {planted_clock: {share: P, rooms:
+  [...]}}` (`config::PlantedClock`; dungeon rooms without a side). A training reset into a listed room draws, with
+  probability P, a wait of 1-40 decisions (`specialist_env::CLOCK_PLANT_WINDOW`) and a placing draw; after that many
+  real decisions (never a simulated one), with Link still in the room and a monster left there, a fresh dropped
+  clock goes down (ObjType `$60`, item `$21`, metastate 0, lifetime `$FF`: asm:Drop_SetUpItem@Commit) in a free
+  object slot on a grid point Link reaches from where he stands, off the wall lines and two squares or more from him
+  (`start_states::clock_spot`, `clock_writes`); tried again each decision while no slot or spot is free, given up
+  once he leaves or the room is clear. Only a training env draws it (`EnvOptions::forced_drops`, as `drop_bombs`;
+  `SpecialistEnv::clock_plant`, `clock_planted`); a room not listed draws nothing. The d3first generation plants in
+  7.5% of the resets into its 22 fight rooms with a clock-dropping monster and 7:0x0d
+  (`specialists/d3first/_generation.yaml`; `~/zelda/2.0.3.0-clocks.md` §5).
 - Staged starts (round 24; darknut): `ram_randomization: {room_kills: {'(5, 0x05)': [1, 5]}, room_kills_share: 0.5}`
   banks k kills in `LevelKillCounts` before a pre-entry start's dungeon room is entered (`LoadOptions::banked_kills`,
   asm:RoomHistory_ModifyObjCountUW), so the game makes k fewer monsters and clearing the rest clears the room. Only a

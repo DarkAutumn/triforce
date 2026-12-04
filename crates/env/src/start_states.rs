@@ -860,6 +860,53 @@ pub fn harvest_filename(
     Some(zelda::game_map::namespaced_state(ns, &format!("{stem}_h{seed}_{n}.state")))
 }
 
+/// asm:ObjType of a dropped item (asm:Obj_EndMetastate@DropItem); asm:Item_ObjItemId ($AC, ObjState) of the clock;
+/// asm:Item_ObjItemLifetime ($3A8, ObjPosFrac) of a fresh drop (asm:Drop_SetUpItem@Commit: `$FF`, about 510 frames, not
+/// takeable and flashing while `$F0` or more).
+const DROPPED_ITEM: u8 = 0x60;
+const CLOCK_ITEM: u8 = zelda::enums::item::CLOCK as u8;
+const FRESH_DROP: u8 = 0xFF;
+/// Pixels a planted clock lies at least from Link on one axis (two squares): no drop lands under his feet.
+const CLOCK_CLEARANCE: i32 = 32;
+
+/// Where a planted clock goes (`ram_randomization.planted_clock`, 2.0.3.0, the owner, Dec 4), drawn by `draw`: a free
+/// object slot (`$01-$0B`, ObjType 0; a real drop takes its monster's own) and a grid point (X a multiple of 8, Y `$3D`
+/// + a multiple of 8, where monsters walk and die) whose tile Link reaches from where he stands (the room's path
+/// search), off the wall lines (strictly between X `$20` and `$D0`, Y `$5D` and `$BD`: where a Wallmaster comes out,
+/// asm:Wallmaster_Update@CheckLinkAtWall) and two squares or more from Link on some axis. None when no slot is free or
+/// no spot is left (the caller tries again at its next decision).
+pub fn clock_spot(state: &zelda::GameView, draw: u64) -> Option<(u8, (u8, u8))> {
+    let ram = state.ram();
+    let slot = (1..=0x0Bu8).find(|&s| ram[0x34F + s as usize] == 0)?;
+    let wavefront = state.room().wavefront(&[zelda::room::Target::Tile(state.link.tile())], &[], &[], false);
+    let (lx, ly) = (state.link.position.x, state.link.position.y);
+    let spots: Vec<(u8, u8)> = (0..32)
+        .flat_map(|c| (0..22).map(move |r| (c, r)))
+        .filter(|&tile| wavefront.get(tile).is_some())
+        .map(|(c, r)| (8 * c, 0x3D + 8 * r))
+        .filter(|&(x, y)| 0x20 < x && x < 0xD0 && 0x5D < y && y < 0xBD)
+        .filter(|&(x, y)| (x - lx).abs() >= CLOCK_CLEARANCE || (y - ly).abs() >= CLOCK_CLEARANCE)
+        .map(|(x, y)| (x as u8, y as u8))
+        .collect();
+    let spot = *spots.get((draw % spots.len().max(1) as u64) as usize)?;
+    Some((slot, spot))
+}
+
+/// The RAM writes that put a fresh dropped clock in object slot `slot` at (`x`, `y`), as the game leaves a monster's
+/// drop (asm:Obj_EndMetastate@DropItem, asm:Drop_SetUpItem@Commit): type `$60`, item id `$21`, metastate 0, lifetime
+/// `$FF`.
+pub fn clock_writes(slot: u8, (x, y): (u8, u8)) -> [(u16, u8); 6] {
+    let s = u16::from(slot);
+    [
+        (0x34F + s, DROPPED_ITEM),
+        (0xAC + s, CLOCK_ITEM),
+        (0x70 + s, x),
+        (0x84 + s, y),
+        (0x405 + s, 0),
+        (0x3A8 + s, FRESH_DROP),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

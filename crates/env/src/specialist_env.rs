@@ -378,10 +378,15 @@ pub struct SpecialistEnv<N: Nes, St: StateStore<N::State>> {
     /// Round 43: this env's decks of the reset rule (`zelda::room_entry::Decks`): each door's few-valued factors
     /// dealt evenly across this env's resets.
     entry_decks: std::sync::Arc<std::sync::Mutex<zelda::room_entry::Decks>>,
-    /// Training: `ram_randomization.drop_bombs` forces the room's next drop to be bombs (`EnvOptions::forced_drops`).
+    /// Training: `ram_randomization.drop_bombs` forces the room's next drop to be bombs and
+    /// `ram_randomization.planted_clock` plants a clock (`EnvOptions::forced_drops`).
     forced_drops: bool,
     /// This episode forces it (drawn at reset).
     pub drop_bombs: bool,
+    /// This episode's planted clock still to come (`ram_randomization.planted_clock`, drawn at reset; training only).
+    pub clock_plant: Option<ClockPlant>,
+    /// Where this episode's planted clock went down (its corner); None before, or in an episode without one.
+    pub clock_planted: Option<(u8, u8)>,
     /// Kills every reset banks, whatever the config draws ([`SpecialistEnv::set_banked_kills`]: exploring a staged
     /// start).
     fixed_kills: Option<Vec<((u8, u8), u8)>>,
@@ -451,6 +456,21 @@ impl ShapingDial {
     }
 }
 
+/// A planted clock may wait from 1 to this many decisions of the fight before it goes down (drawn at reset; most
+/// listed rooms take 60-200 decisions to clear, `~/zelda/2.0.3.0-clocks.md` §3, so nearly every draw comes while
+/// monsters are left, as the clocks a kill drops do).
+pub const CLOCK_PLANT_WINDOW: u32 = 40;
+
+/// A planted clock still to come (`ram_randomization.planted_clock`, 2.0.3.0): the room it is for (the episode's start
+/// room), the real decisions still to play before it may go down, and the draw that places it
+/// (`start_states::clock_spot`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClockPlant {
+    pub room: zelda::MapLocation,
+    pub wait: u32,
+    pub draw: u64,
+}
+
 /// How a `SpecialistEnv` is built (the optional `ZeldaEnv.__init__` arguments).
 #[derive(Default)]
 pub struct EnvOptions {
@@ -478,7 +498,8 @@ pub struct EnvOptions {
     /// kills). Off for evaluation, chains, exploration, state builds and play: they meet the room as the game has it.
     pub staged_kills: bool,
     /// A training env: resets draw the family's `ram_randomization.drop_bombs` (round 25, the room's next drop forced
-    /// to bombs). Off for evaluation, chains, exploration, state builds and play: they meet the game's own drops.
+    /// to bombs) and `ram_randomization.planted_clock` (2.0.3.0, a clock put down in the fight). Off for evaluation,
+    /// chains, exploration, state builds and play: they meet the game's own drops.
     pub forced_drops: bool,
     /// Round 44 (the real walk, `entry_states walk`): every reset loads its start state's machine exactly as saved:
     /// no RNG, spawn-cycle or edge-cell redraw, no fresh room, no banked kills (`Session::load` with
@@ -549,6 +570,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             entry_decks: Default::default(),
             forced_drops: opts.forced_drops,
             drop_bombs: false,
+            clock_plant: None,
+            clock_planted: None,
             fixed_kills: None,
             pool,
             curriculum,
@@ -867,6 +890,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         if let Some(armed) = self.arm_bomb_drop()? {
             state = armed;
         }
+        // A planted clock (training only): drawn now, put down at a decision of the fight (`plant_clock`).
+        self.clock_planted = None;
+        self.clock_plant = self.draw_clock_plant(state.full_location());
         let entry_name = entry_name.as_deref().unwrap_or(&name);
         let (entry, visit) = (state_entry(entry_name), state_visit(entry_name));
         // A start the route enters on one way of a stretch only fixes the switch (4:0x21 from S: the clip way); else
@@ -920,6 +946,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.curriculum_tag = None;
         self.episode_layout = None;
         self.drop_bombs = false;
+        (self.clock_plant, self.clock_planted) = (None, None);
         self.session.restore(snapshot);
         self.clips_fixed = None;
         if let Some(on) = self.clips_plan {
@@ -967,6 +994,45 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             return Vec::new();
         }
         spec.staged_rooms(entry).into_iter().map(|(at, (lo, hi))| (at, rand::RngExt::random_range(&mut self.rng, lo..=hi))).collect()
+    }
+
+    /// A reset's planted clock (`ram_randomization.planted_clock`, the owner, Dec 4: a small share of training in the
+    /// rooms the route must clear): in a training env (`EnvOptions::forced_drops`), a start in a listed room plants
+    /// one with the listed share, after a wait drawn in 1-[`CLOCK_PLANT_WINDOW`] decisions. A start elsewhere draws
+    /// nothing (its random stream is unchanged).
+    fn draw_clock_plant(&mut self, room: zelda::MapLocation) -> Option<ClockPlant> {
+        let share = self.config.ram_randomization.planted_clock_at(room).filter(|_| self.forced_drops)?;
+        if rand::RngExt::random::<f64>(&mut self.rng) >= share {
+            return None;
+        }
+        let wait = rand::RngExt::random_range(&mut self.rng, 1..=CLOCK_PLANT_WINDOW);
+        Some(ClockPlant { room, wait, draw: rand::RngExt::random::<u64>(&mut self.rng) })
+    }
+
+    /// After a real decision, the episode's planted clock ([`SpecialistEnv::clock_plant`]): once its wait is played,
+    /// with Link in its room and a monster left there (not dying), a fresh dropped clock in a free slot on a spot he
+    /// can walk to (`start_states::clock_spot`, `start_states::clock_writes`); tried again at the next decision while
+    /// no slot or spot is free; given up once he leaves the room or its last monster dies. The state written, None
+    /// when nothing was.
+    fn plant_clock(&mut self) -> Option<Arc<GameView>> {
+        let plant = self.clock_plant.as_mut()?;
+        plant.wait = plant.wait.saturating_sub(1);
+        let (wait, draw, room) = (plant.wait, plant.draw, plant.room);
+        let state = self.session.state();
+        if state.full_location() != room || !state.enemies.iter().any(|e| !e.is_dying()) {
+            self.clock_plant = None;
+            return None;
+        }
+        if wait > 0 {
+            return None;
+        }
+        let (slot, spot) = crate::start_states::clock_spot(state, draw)?;
+        let nes = self.session.nes_mut();
+        for (address, value) in crate::start_states::clock_writes(slot, spot) {
+            nes.poke(address, value);
+        }
+        (self.clock_plant, self.clock_planted) = (None, Some(spot));
+        Some(self.session.apply_ram(&[]).clone())
     }
 
     /// With the episode's forced bomb drop ([`SpecialistEnv::drop_bombs`]) and a monster left in the room (alive or
@@ -1254,6 +1320,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             &change,
         );
         let state = self.arm_bomb_drop()?.unwrap_or(state);
+        // A simulated step leaves the plant alone: `load` would not undo it.
+        let state = if sim { state } else { self.plant_clock().unwrap_or(state) };
         self.left_with = cheats.left_with;
         let taken = self.hearts.taken;
         self.hearts.follow(&HeartView::of(&state), &change);
