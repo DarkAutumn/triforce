@@ -840,7 +840,8 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
     docs/experiments/wall-fights.md has the rooms (`python -m triforce.wall_fights rooms`: 3x5b's last pass, 1x53,
     9x56, 9x20 on the plain way), today's order and numbers, the game's rules, the designs and the one recommended:
     the wall first, as route data (`bomb_rules: {wall_fight_rooms}`, off: no room is listed), then the fight under
-    the fuse; a term for the wall bomb's kills (`reward.wall_bomb_kill`, 0); the visit's wall bomb in the chain
+    the fuse; a term for the wall bomb's kills (`reward.wall_bomb_kill`, 0; refused at load, so arm B is blocked,
+    until the look-ahead's take-back for 5x24 lands: wall-fights.md §9, 5); the visit's wall bomb in the chain
     record (`wall_bomb_*`) and read from any replay (`wall_fights passes`). Scripted demonstrations of his line are
     allowed (Dec 3). The goal for this run (the owner, Dec 3, 1x53): "a reminder this run we want to try to get the
     agent to bomb the wall while enemies are alive, bonus if they hit enemies": arm A lists 1x53 alone, measured by

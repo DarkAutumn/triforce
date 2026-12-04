@@ -224,7 +224,8 @@ bomb. Three candidates, each default off:
 - *Kills by the wall's bomb* (`reward.wall_bomb_kill`, built, §6): a value per monster the look-ahead credits the
   wall's bomb with killing, on the step that lays it. It pays waiting for a Stalfos to walk into the square rather
   than bombing on arrival. Risk: Link idles at the wall for a better catch; the look-ahead plays the blast with no
-  input, so what his fight draws into the square later is not paid.
+  input, so what his fight draws into the square later is not paid, and a kill it predicts that his swing then
+  spoils stays paid (no take-back yet: refused until there is one, §9, 5).
 - *Monsters inside the square at the blast.* The same idea paid 48 frames later, on a step that did not choose it:
   worse credit, and the blast's own hits are what (a) already pays.
 - *Time saved.* The frames are already in the discount; `reward.frame_penalty` exists (0). No new term.
@@ -258,7 +259,7 @@ Built on `wall65`, all off:
 | switch | default | on |
 |---|---|---|
 | routes.yaml `bomb_rules: d3first: wall_fight_rooms: [{level, room}, ...]` | absent: no room | the wall first on the listed rooms' steps through their own bomb wall (`GameCompletion::wall_before_fight`, objectives.rs:1166) |
-| task `reward: {wall_bomb_kill: V}` | 0, absent from the task's JSON | `reward-wall-bomb-kill`: V a monster the wall's bomb kills (`rewards::add_wall_bomb_kill`, rewards.rs:440) |
+| task `reward: {wall_bomb_kill: V}` | 0, absent from the task's JSON | refused by the loader until the look-ahead's take-back lands (§9, 5); then `reward-wall-bomb-kill`: V a monster the wall's bomb kills (`rewards::add_wall_bomb_kill`) |
 
 and, always on because they change no play: the chain record's `wall_bomb_*` fields and the tools of §7.
 
@@ -351,7 +352,15 @@ room). The costs are estimates from round 41's runs and today's queue.
    monsters alive (`wall_bomb_laid >= 1`, `wall_bomb_laid_alive >= 1`) at equal success and hearts; hits and kills
    by it (`wall_bomb_hits`, `_kills`) a bonus; fewer frames a visit the hoped-for result.
 5. **Arm B**: arm A with `reward.wall_bomb_kill` on stalfos-keese-gel (one more arm, the same cost), if A's wall
-   bombs go down with monsters alive but catch none (`wall_bomb_hits` 0), or A misses the goal.
+   bombs go down with monsters alive but catch none (`wall_bomb_hits` 0), or A misses the goal. **Blocked until the
+   look-ahead's take-back lands** (wall65's review, Dec 3). The term pays the kills the look-ahead predicts on the
+   step that lays the bomb, and nothing takes them back when the fight beside the fuse spoils them: a swing knocks
+   a Stalfos out of the blast, 5x24's problem (Bombs68, `~/zelda/2.0.3.0-bomb-lookahead.md`). The ledger
+   (`zelda::ledger`) only keeps a later landing from being paid twice; it takes no paid credit back. Until the
+   take-back lands and reaches this term (Bombs68's option C takes back the firing step's value with the prediction
+   less without it, which would; a term-by-term take-back has to name it), the loader refuses a task that names it
+   (`SpecialistConfig::validate`), so the arm can't start. When it lands: lift the refusal, and test that a
+   predicted kill a swing spoils is taken back from `reward-wall-bomb-kill` as well as from `reward-bomb-hit`.
 6. **The other three rooms** listed in the arm that won (one arm on Dungeons 3 and 9's keys).
 7. **Demonstrations**, if the line is not learned: the rule written from the take, its files recorded (about 30
    minutes a room), one arm with them cloned.

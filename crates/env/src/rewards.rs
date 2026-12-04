@@ -437,7 +437,9 @@ pub fn add_clump_spot(
 /// `zelda::objectives::GameCompletion::wall_event`), `reward-wall-bomb-kill`: `value` per monster the look-ahead
 /// credits that bomb with killing (`zelda::wall_fights::look_ahead_kills`: the blast played ahead on the step that
 /// lays it, as `reward-bomb-hit`; a hit another weapon lands in the same step is not the bomb's), beside what any
-/// bomb pays (`penalty-bomb-used`, `reward-bomb-hit` a monster hit).
+/// bomb pays (`penalty-bomb-used`, `reward-bomb-hit` a monster hit). Paid outside the look-ahead ledger
+/// (`zelda::ledger`), which takes nothing back when a predicted kill doesn't land, so a task can't name it until
+/// that take-back lands (`SpecialistConfig::validate`; docs/experiments/wall-fights.md §9, arm B).
 pub fn add_wall_bomb_kill(value: f64, change: &Change, laid: bool, scale: f64, rewards: &mut StepRewards) {
     if value <= 0.0 || !laid || !change.placed_bomb() {
         return;

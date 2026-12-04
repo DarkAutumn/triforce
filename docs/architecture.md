@@ -1603,7 +1603,9 @@ The wall bomb's kills (2.0.3.0, docs/experiments/wall-fights.md; off by default,
 leaves the room through kills, as the look-ahead credits the step that lays it (`GameCompletion::wall_event`,
 `zelda::wall_fights::look_ahead_kills`: the step's credited hits less what it saw land, a share whose damage is the
 monster's health at the step's end or more; a beam's or a sword's hit landing on that step is not the bomb's), times
-the shaping scale, beside what any bomb pays (`penalty-bomb-used`, `reward-bomb-hit`); training envs only.
+the shaping scale, beside what any bomb pays (`penalty-bomb-used`, `reward-bomb-hit`); training envs only. Above 0 it
+is refused at load (`SpecialistConfig::validate`) until the look-ahead's take-back lands: it is paid outside the
+ledger (`zelda::ledger`), which takes back no predicted kill a swing spoils (wall-fights.md §9, arm B; 5x24).
 The Goriya teacher's penalty (round 40, "The Goriya teacher"; the owner, Nov 26: "penalize attacking near projectiles
 if there's no enemies near the agent, and let the getting-hit penalty do the rest if there are nearby enemies"):
 `reward.exposed_attack_penalty` (default 0, off; ≥ 0) is `penalty-exposed-attack`, the value times the shaping scale,
