@@ -272,7 +272,9 @@ route step wants it) and in the objective (targets, outcomes).
   maps the jump to `recorder`) is a dock-warp step (`GameCompletion::warp` gives `whirlwind::Warp::Dock`;
   `Session::set_warp`, set every step by chain and specialist envs). Its mask (`zelda::session::dock_warp_mask`)
   leaves MOVE S on the dock below its trigger (SWORD S instead while a monster stands on the land below), CLIP N where
-  the block clip into the water is legal (`zelda::clips::dock_clip_at`), and RECORDER on the water spot
+  the block clip into the water is legal (`zelda::clips::dock_clip_at`) and Link's X is `clips::DOCK_CLIP_WEST_BOUND`
+  (`$1F`) or more (the owner, Dec 3: not a tile and a half or closer to the W edge, where facing W drops the play's B
+  and X `$00` scrolls W; MOVE E alone below it), and RECORDER on the water spot
   (`clips::dock_spot`: 0x55 X `$78`, 0x3f X `$58`; WAIT instead while a shot is in the air); elsewhere the family's own
   mask, and a MOVE W/E on the step stops on the clip's column where the clip is offered there (clips on, the whirlwind
   still to be called, `clips::on_dock_column`), and is not offered on that column (it would stop before its first
@@ -291,8 +293,9 @@ route step wants it) and in the objective (targets, outcomes).
   executor turns him (`attack::next`'s RECORDER with a direction turns as FOOD), plays, and `Executor::run_warp` (on
   land: no turn while his facing makes the play, else E or W) plays the rest and waits for the pickup.
   `unaided_docks: true`: `Warp::Dock { unaided }` swaps `dock_warp_mask` for `unaided_dock_mask`: the same plays added
-  to the family's own mask where Link's position lets them work (MOVE N/W/E taken off the dock below its trigger), no
-  give-way. Tests: `crates/zelda/tests/whirlwind_macro.rs`.
+  to the family's own mask where Link's position lets them work (MOVE N/W/E taken off the dock below its trigger; no
+  CLIP N below `DOCK_CLIP_WEST_BOUND`), no give-way. Tests: `crates/zelda/tests/whirlwind_macro.rs`,
+  `crates/zelda/tests/dock_warp.rs`.
 - **Masks.** RECORDER (`Session::set_recorder_facings`, set every step from `GameCompletion::recorder_facings`):
   on the whirlwind step only facing the way the next play must step the game's counter (`TeleportingLevelIndex`
   `$523`: +1 facing right or up, -1 left or down, then on past the levels whose piece Link lacks; only the first play
