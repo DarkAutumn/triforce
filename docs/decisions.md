@@ -4190,3 +4190,192 @@ how people play it."
   against"), unless it loses more games (outside noise). Which model is **the best** is recorded separately and may
   not be the newest: better on games finished beyond noise wins; at parity, faster wins. `docs/model-versions.md`
   names the best model at its top; the store's current team (what `play-zelda.py` plays) is the best model.
+
+## 2026-11-28 — Official evals from power on on the early frame rules; training may start anywhere real (the owner)
+
+- **Evals and tests that judge a version start the game the way people do**: "the real evals and tests (for the 1000
+  run, for example) should be the early frame rules, because that's how people play the game." The whole route of a
+  version's 1000-run measurement runs from console power on, seeds 0-999 (waits 0, 4, ..., 3996 frames;
+  `eval-chain --power-on`), as the 250 test (seeds 0-249) and the golden race (from seed 0) already do. A segment
+  that starts at a dungeon's entrance still starts from its saved state (no power-on run starts there). Compared
+  versions are measured the same way: 2.0.1.2's measurement plays 2.0.1.0's whole route from power on beside it.
+  Measurements before 2.0.1.2 (2.0.1.0's and 2.0.1.1's 1000-run whole routes) started from the route's start state.
+- **Training and seed selection may use any legitimate, real start**: "Using a wait for the beginning is fine for
+  these training runs and selecting seeds [...] For training states, etc, you can use any legitimate, real state, so
+  you can remove that cap yes." The 8192-seed cap of the frame rule (`MAX_DELAY`, decisions 2026-11-27) is lifted so
+  that every frame-rule game is reachable by its seed (FrameCap's branch).
+
+## 2026-11-28 — No cap on the power-on wait: one start per phase of the random numbers (the owner)
+
+The owner, Nov 28: "Using a wait for the beginning is fine for these training runs and selecting seeds, but the real
+evals and tests (for the 1000 run, for example) should be the early frame rules, because that's how people play the
+game. For training states, etc, you can use any legitimate, real state, so you can remove that cap yes."
+
+- **The cap is gone**: `zelda::power_on::MAX_DELAY` (32766) and `_native.MAX_POWER_ON_DELAY` are removed; a fixed
+  `--delay` is any frame count (the file-select screen waits forever: asm:Mode1Menu_Update_Sub0Choose has no
+  timer), and without one seed k waits 4k frames for every k in 0..32767 (`run_delay`), waits 0 to 131,064 frames
+  (36 minutes). Seeds 8192 and on, which waited seed k − 8192's frames, now play their own games (8191, 8192, 8193
+  wait 32764, 32768, 32772: three other register phases at the first controllable frame and the first cave).
+- **The seeds' cycle is 32767 frame rules** (`power_on::FRAME_RULES`, `_native.POWER_ON_FRAME_RULES`): delay 4k
+  reaches the first cave on register phase F0 + 4k (mod 32767), so seeds 0..32766 reach it on every phase once, and
+  seed 32767 waits 0 again (seed 0's run, machine for machine). That is the register's cycle, not the game's own:
+  on the file-select screen the register, `FrameCounter` (`$15`, period 256) and `LongTimerCycle` (`$26`, period 10)
+  step every frame, and besides them only the menu's sprite rotation (`RollingSpriteIndex`, `$341`, which every
+  gameplay frame sets anew) moves (measured), so a wait 4 × 32767 frames longer starts the game with the same
+  memory but `FrameCounter` 4 lower and `LongTimerCycle` 2 higher; the long timers then tick on other frames and Link
+  reaches the cave with the same register but another chase state (`$60-$62`): another game (`tests/power_on.rs`,
+  `a_wait_one_register_period_longer_is_another_game`). The waits 4k repeat the whole game
+  only after lcm(32767, 64, 5) = 10,485,440 frame rules (41.9 million frames, 8 days of waiting); no run waits that
+  long.
+- **What stays**: evals and tests keep seeds 0..N, the early frame rules (the 250 test 0..996 frames, a 1000-run
+  chain 0..3996). `eval-chain` still refuses a power-on chain without `--delay` whose models don't all draw when it
+  holds two seeds a cycle apart, now 32767 (was 8192); `play-zelda.py`'s live cell still counts its seeds down from
+  2 × `SEEDS` − 1 with `SEEDS` = 31 × 32767 (was 122 × 8192), so it plays other frame rules than the simulations.
+- **What it costs**: the saved idle states (`triforce/states/power_on`, `python -m triforce.entry_states idle`)
+  run to 130,000 frames (65 files, one every 2000 frames; 15 before), so no start idles more than 1999 frames
+  itself, as before (the old worst was 2764, seed 8191 from `idle_30000`). A replay records the delay its run
+  waited and verifies from power on (`tf replay verify`: every frame, 131,064 idle ones for seed 32766).
+
+## 2026-11-28 — What goes into 2.0.2.0 (the owner's answers to the discussion draft)
+
+The lead's draft (`~/zelda/2.0.2.0-discussion.md`, sections 0-7) with the owner's inline answers, Nov 28 evening.
+"The performance work takes precedence."
+
+- **In, memory edited only when it matters** (backlog "Bombs: no priming"):
+  - **Bombs**: no priming; BOMB offered at zero bombs only where a bomb is required to progress, the bomb added when
+    it is chosen (as drafted).
+  - **Keys: in this release, and not like bombs.** "If the agent accidently taps a locked door, that's a lost key. [...]
+    with keys it's 'touch the door' which doesn't have an associated action." The grant stays a grant on need, but
+    it waits: "If a key is dropped in the room from an enemy or a treasure, wait. If no key drops in this room and
+    the door is locked and we are at 0 keys, we should grant the key", so memory is edited only when no key of the
+    room's own can still come.
+  - **Arrows' rupees: Gohma and Ganon, not 8x4c.** ARROW offered at 0 rupees while the monster lives, the rupee added
+    when it is chosen. 8x4c's Pols Voices are not killed: "the solved route through this is place a bomb north, move
+    around the blocks, sword through the 2-3 that are in your way, leave north. No damage is needed. Arrows aren't
+    needed in that room. [...] You could even disable them and train that way." So ARROW is masked there and its
+    rupee top-up goes; the owner may provide the solved take.
+  - **The observation's rupees read the purse** ("use the purse in almost every case, except when it truly matters
+    (buying items, arrows)"), with the schema bump. *Built (Obs58, branch `obs58`): schema 11.*
+- **In, the bomb caps** as drafted (First Factor floor 2, cap 2, fought at 6 or fewer on entry / 5 after the doorway
+  bomb; Breakfast Room cap 2, floor 5; 7x2a cap 1, floor 3), except **1x35: cap 1, floor 3** ("only use a bomb if we
+  are at 4 or more [...] we do need to save more bombs for the run. Leaving us with 3+ on the way through is a good
+  amount"), replacing the lead's floor of 1.
+  **Corrected Nov 29 (the owner):** "This was supposed to be SECOND Factor. Not first. That 5 darknut fight was where
+  we can spend 0, 1, or 2 bombs (as long as over the minimum). It's a hard fight and we have the chance of bomb drops
+  anyway." The cap 2, floor 2 budget is Second Factor's (3x59, the five Red Darknuts and the S shutter); First Factor
+  (3x5b) uses no weapon bomb (`treasure_wall_only`: the wall's and the 10th kill's only) and keeps its fight threshold
+  (6 or fewer on entry, 5 after the doorway bomb). And: "Disable bombs in the Belfry too": 6x58, Belphry, joins
+  9x62 in `tenth_off` (no wall, no budget, a `required` family: no BOMB there at all).
+  **Breakfast Room floor lowered to 3 (the owner, Dec 2):** 4x32 stays cap 2, its floor 3 (was 5).
+- **The clump spot: an experiment, not a rule.** "I don't know what 'nudging it' means. Perhaps even start from the
+  trainers already done for 2.0.1.* and see what happens if you start adding rewards for fighting in the hot zone.
+  You might find it's not worth it. [...] be creative here. Speedrunners fight in the hot zone, but that doesn't mean
+  it's optimal for play here. [...] Probably doesn't help a ton for hearts, might help for time." Rooms: Blue Lagoon 1
+  and 2, the Olive Garden, 5x64, Second Factor. It goes in only if it measures better (time at equal games).
+- **In, the off-grid press** (decided earlier), with a check for unintended consequences ("probably would manifest as
+  stuck rooms or similar"). Built (Act58, action schema 4; backlog "Off the grid", with the census: no decision left
+  without a real MOVE).
+- **In, WAIT with a direction, the lengths shifted down** (0, 4, 8, 16). Built (Act58, action schema 4; backlog
+  "WAIT with a direction").
+- **Knockback: today's mask stays.** The owner's reading ("masking all but move in the direction of where we are
+  shoved, and attack") is what 2.0.1.x already does (Noops52). The lead adds idea (a), where the shove lands and the
+  frames it has left, as an input under the observation rule below (a player sees the shove). *Built (Obs58): `link`
+  `shove_land_dx`, `shove_land_dy`, `shove_frames`.*
+- **Inputs: as much as a player could learn, never the game's hidden values.** "Give as much info as possible, but
+  don't cheat. A player doesn't know what the internal values are for where it will turn or teleport. It's definitely
+  ok to give hints about behavior that a player could learn. [...] the 'could throw now, with an increasing heat of
+  they could throw but didn't' isn't cheating. You need to find the right balance with blue wizzrobes. You don't need
+  my permission here, but you will have to justify what we put into the obs afterwards."
+  - **The Goriyas' throw inputs become full members of the observation** ("it's time to promote that to a real full
+    member of the obs for goriyas"): blue Goriyas' known pattern, red Goriyas' "may throw now" with a heat that grows
+    while they could have thrown and did not.
+  - **Blue Wizzrobes: hints a player could learn**, not the turn counter or the teleport target as RAM holds them.
+  - *Built (Obs58, branch `obs58`, observation schema 11; every column justified in `docs/observation-2.0.2.0.md`):
+    `entity_shooter` always filled, the Goriyas' and Aquamentus's drawn timers replaced by what the frames since the
+    catch/volley tell (`zelda::watch`), `may_throw` and a `heat` reaching 1.0 at the register's longest run (905
+    frames for a red Goriya, 435 for a red walking shooter); `entity_wizzrobe`; the other inputs that read a hidden
+    draw replaced by their fair versions: the chase target is a belief updated only by the turns a player sees
+    (`zelda::belief`; `chase` `other`, `target_dx/dy`, `flip_time`, new `target_belief`, and every reader downstream),
+    "wants to shoot" is what the decisions seen show, `entity_chase` `timer_turn` counts the updates that count it,
+    `phase_time` of a walking blue Wizzrobe (0) and of Gohma's closed eye; hidden positions (Ganon, red Wizzrobes)
+    default to `last_seen` (the lead's call after the fable review, Nov 28); `history` durations named by slot.*
+- **Not in 2.0.2.0:** statues as entities (backlog, "not big enough of a threat yet"); 9x16 northbound Patra (set
+  aside for the retrain without the red ring); no measure at no-ring damage ("It's impossible to predict how the agent
+  will play when it has to relearn those fights"); no more 10th-kill exemptions until he sees one.
+- **9x61's key skipped**: yes (decided earlier).
+- **Process:** fable reviews grouped by area (similar work in one agent and one review); training speed: "If there's a
+  perf problem, measure it, try to fix it, fable review your thought process/fix/lack of fix before the next training
+  round"; teacher seeds and the PPO stage are the lead's call.
+
+## 2026-11-28 — 2.0.1.x is closed; 2.0.2.0's yardstick is speed (the owner)
+
+The owner, Nov 28 evening: "We have a great baseline right? 20%+ completed runs? That's crazy and way beyond my
+expectations. [...] time to stamp it and move on. [...] Actually it's not [the yardstick], it's getting runs finishing
+faster, a 12% is still acceptable if faster, but it's an interesting number to compare against. Don't keep polishing
+2.0.1.* unless you still have to land that 20%+ model with fast runs."
+
+- **2.0.1.2 is the generation's final model**: 222 of 1000 whole games from power on (its official 1000-run
+  measurement), golden race 34:39.093. Nothing more lands as 2.0.1.x: the Aquamentus arm (a1 out on Dungeon 9, a2 not
+  run) and Dungeon 7's arm 14 (+7.7 ± 1.8 on the D7 leg, 1000 runs) are written up, not landed.
+- **2.0.2.0 is judged by speed first**: finished runs' times (the north star, 37:00); the rate of finished games is
+  the comparison beside it, 2.0.1.2's 22.2% the number to compare against, not a bar it must clear ("a 12% is still
+  acceptable if faster").
+
+## 2026-11-28 — A teacher's checkpoint is judged on its health, not success alone (the owner's question; built)
+
+The owner, Nov 28: "Should we also be checking teachers for random walks (aimless walking) before training the full
+models? I.e. not just success rate, but wasted movement may need to be a secondary metric we check when accepting
+which iteration to use for a teacher." Two of 2.0.1.0's fourteen teachers had shipped a final checkpoint taken after a
+late collapse that success hid (round40.md §7d: `gen1-boss-aquamentus/s1r`'s 1x35, `gen1-ganon/s1r`'s 9x42).
+
+- **Built for 2.0.2.0** (TeacherCheck58; docs/lab.md "A teacher's health"; fixed after FableHealth's review): training
+  logs, per start room, success and the shares of long episodes (the linger tail, a boss's kill to the episode's end,
+  the aimless frames an episode by `zelda::aimless`, the chains' definition); `python -m triforce.lab.health RUN`
+  judges each saved checkpoint's window (the last 100 episodes of a room, at most 30 iterations, widened to 100 for a
+  sparse room, else listed as not judged) against the room's best so far after the run's first 30% (the rates by
+  Wilson bounds at z 2.5, 0.15 past the level; gen1's means at 4 × their median + 10 s) and names the last healthy
+  checkpoint. Judged at every iteration, the 12 healthy gen1 teachers are flagged only in real dips (0-0.2% of the
+  late iterations for nine of them; others 11%, gohma 8%, rooms 7%: a room's success fell to 0-50% and recovered).
+- **Automatic**: `lab.train` writes the verdict into every run it finishes (`health.json`, before the store seals
+  it); the teacher term, the rehearsal of a cache, `lab.record`, stage 2's recording and imitation, `r40_hit_data` and
+  `eval-batch --teacher` refuse a flagged checkpoint unless `--allow-unhealthy-teacher` names it (the teacher term,
+  the rehearsal and stage 2 an unjudged one too: no training metrics), print a line a teacher and record every
+  teacher's health beside their manifests.
+- **Aimless frames are one of three measures, not the only one**: they caught Aquamentus (the room is calm after the
+  kill) but not Ganon (never calm while he lives: 0 frames), whose collapse the tail and success caught. On gen1 the
+  judge flags exactly the two collapsed finals (Aquamentus from it684, Ganon from it727), passes their it675 / it720
+  and the other twelve shipped teachers.
+
+## 2026-12-03 — 2.0.3.0: the scouting starts; the owner's first answers
+
+The owner, Dec 3: "We need to start working on 2.0.3.0 [...] It should make some code changes, but we should NOT
+train yet." His answers to the lead's questions (`~/zelda/2.0.3.0-questions.md`):
+
+- **The hard rule: 2.0.3.0 takes no place in the job queue until 2.0.2.0 has landed.** "Tools are fine, compiles and
+  tests are fine. The training means don't walk or train until 2 is done. Hear the point and not the rule: the POINT
+  is that we should be spending your thinking time and building up the code, but NOT delaying landing 2. [...] Full
+  walks and training is a huge time investment and doesn't start until I say go." So: builds, suites and worktree
+  setups only; no walk, exploration, recording, chain, evaluation, refit or training for 2.0.3.0. Work for 2.0.2.0
+  may still use the queue. "This is STARTING the work, not COMPLETING the work": the list is not final; he adds or
+  removes after 2.0.2.0 lands and he has watched its replays.
+- **No red ring** (decided Nov 28). The route: the walk south for 0x47's heart container between Dungeons 8 and 9 is
+  skipped ("skip the walk south for the extra heart between d8 and d9, the route lines up"), so Dungeon 9 is entered
+  with 14 containers; Dungeon 9 without the ring stretch. Nothing else changes; no blue ring. The lead's reading of
+  the cut-off sentence, to be confirmed with the route proposal before any walk.
+- **Patra 1 (9x16) northbound** is fought or skipped by the bag: "If less than the minimum number to complete the
+  game, kill; if we have them, skip."
+- **The slot-1 carrier rule** covers Gibdos and Stalfos only ("Like likes don't drop items so there's nothing to
+  cover").
+- **A wider audit of what the network knows that a player might not**: "Yes, list, but don't act until I see it."
+- **Bomb-wall fight rooms**: the agent lists the rooms of this kind for his takes; scripted demonstrations of his
+  line are allowed for these rooms.
+- **Training starts match real play** (all three as the lead recommended): teachers may also start from arrivals
+  harvested from the previous model's whole games (real states from real play), the share a task setting, and
+  segment measurements are also reported from typical whole-game arrivals; staged kills are off by default, kept
+  only where a from-scratch teacher can't learn the room otherwise, with the evidence written down; the hearts and
+  bombs draws are refitted from 2.0.2.0's whole games by default, a task differing only for a stated reason.
+- **The observation's per-frame memory is saved in state files** (a format bump; every state is re-walked for the
+  new route anyway).
+- **Out:** statues as entities; the items skipped in the 2.0.2.0 discussion (beams at range, the red candle in Bubble
+  rooms, memory in the network, boomerang pickups).
+- **His 8x4c take**: yes, later.

@@ -244,7 +244,10 @@ The owner watched a golden replay (Nov 22). His words:
    less bombs, up from whatever it was. This is a blanket rule not for this room."
 
 And over all three: "we must ALWAYS allow bombs and deeply encourage them if we are on the 10th kill force drop, no
-matter the room or enemies, that remains true."
+matter the room or enemies, that remains true." With one exception (Nov 28, the last item below): "the 10th streak
+is unimpeachable [...] However we need a way to disable the '10th bomb slot' in rooms where no human would choose to
+do it [...] only PERFECT play will kill a wizzrobe several rooms later to get the bombs, so we simply shouldn't bomb
+for the 10th in that room."
 
 They are routes.yaml's top-level `bomb_rules:` under `d3first` (`zelda::game_map::BombRules`; `d2first` names none
 and is unchanged: the owner puts it in scope "when we go back and work on that single-model", and the same entry
@@ -257,11 +260,9 @@ under its name switches them on there):
   the intact wall the step leaves through, and the 10th damage-free kill's bomb. `tenth`, `required` and `never`
   place no weapon bomb already; in a fight the family's mode and the reserve stand as before. The overworld is
   untouched. 3:0x59 (from N: five Red Darknuts, the S shutter) is a fight; 3:0x69 both ways is a crossing.
-- `wall_only: [3:0x5b]` (rule 2). "Rooms where the owner forbids bombs but for the wall": in these BOMB is never a
-  weapon, a fight or not (the cap at `required` whatever the family's mode or the step's). 3:0x5b's first pass (S
-  to N, its bombs `skip`, no wall on the step) places no bomb at all; its last pass (W to E) fights its Darknuts by
-  the sword for the room's four bombs and then bombs its E wall. The step's `bomb_reserve: 0` (the shared block's,
-  for `d2first`) bites no more there. The list: **3:0x5b**; more will come.
+- `wall_only: [...]` (rule 2). "Rooms where the owner forbids bombs but for the wall": in these BOMB is never a
+  weapon, a fight or not (the cap at `required` whatever the family's mode or the step's). It named 3:0x5b until
+  2.0.2.0, whose own budget replaced it (`bomb_budgets`, below); the list is empty on `d3first` now.
 - `treasure_below: 8` (rule 3). Every step that takes a room's game.yaml bombs (no `treasure:`, or a step's own
   `{if_bombs_below: M}`, which gives way) fights for them when Link comes in with 7 or fewer and crosses with 8 (the
   bag); judged on entering (`GameCompletion::step_treasure`), so the wall bomb Link spends in 3:0x5b with a full bag
@@ -270,9 +271,10 @@ under its name switches them on there):
   the room's bombs left on the floor by the shared step's live `{if_bombs_below: 5}`); a treasure lying in the room
   is wanted below the maximum whatever he came in with. Under the floor, dropped bombs below the maximum are targets
   in every family and, once the fight is over, the only targets while Link can reach them (`Objective::bag_drops`;
-  none at 8). On `d3first`: 3:0x4a, 3:0x5b's last pass, 2:0x1e, 5:0x65 eastbound (its four lie in the open: a
-  pickup, no fight), 7:0x1b (round 34's floor of 2 gone), 8:0x3f (the shared step's 5 gives way), 9:0x16
-  northbound. A room's own floor is `treasure_below_rooms: [{level, room, below: N}]`: 7:0x1b's crossing is
+  none at 8). On `d3first`: 3:0x4a, 2:0x1e, 5:0x65 eastbound (its four lie in the open: a pickup, no fight), 7:0x1b
+  (round 34's floor of 2 gone), 8:0x3f (the shared step's 5 gives way), 9:0x16 northbound. A room's own floor is
+  `treasure_below_rooms: [{level, room, below: N}]`: 3:0x5b's last pass has 7 (2.0.2.0, the owner, Nov 28: "only
+  fight the room if at 6 or fewer bombs on entry, 5 or fewer after dropping the bomb for the doorway"); 7:0x1b's crossing would be
   `{level: 7, room: '0x1b', below: 2}` (the owner: "you have the ability to skip that fight for bombs if it kills
   too many runs"); measured both ways in round37.md (`d7` 12.6% with the floor, 12.7% crossing: the runs bring 0.21
   bombs, so nearly every visit fights either way) and left commented under `bomb_rules` for the lead.
@@ -284,21 +286,50 @@ under its name switches them on there):
   them (3:0x5b's first pass, 9:0x16 southbound) are untouched. Play changes at one step: 8:0x3f's Darknuts (`free`,
   above the reserve of 2) lose their weapon bomb. 7:0x1b's Blue Goriyas had it off already by the step's `bombs:
   tenth` (the same, replaced by the rule); 2:0x1e's Red Goriyas by the reserve of 8 there; 3:0x4a, 5:0x65 eastbound
-  and 9:0x16 northbound are `required` families'; 3:0x5b's last pass is `wall_only` already (its E wall).
+  and 9:0x16 northbound are `required` families'; 3:0x5b's last pass plays its own budget (below).
 - `wall_first_rooms: [3:0x5b]` (round 40, the fresh generation; the owner's ordering, decisions 2026-11-24 "Dungeon
   3's bombs": "Leave that room with 7 isn't a hard rule. 6 is fine. 7 is if we didn't drop to 4, and had a bomb to use
   on the wall THEN pick up the treasure bomb drop"). On the last pass (W to E, through the room's own bomb wall) the
   wall is bombed before the room's four are a target whenever taking them first would overflow the bag (5 or more of
-  his own), and the floor above is judged on Link's own bombs at every decision there, so after the wall they are
-  fought for and taken (in with 5 to 8, out with 8); with 4 or fewer the order as before (in with 4, out with 7).
+  his own), and the floor above is judged on Link's own bombs at every decision there, the wall's bomb counted back
+  in once it is laid (2.0.2.0): under 3:0x5b's floor of 7, in with 7 or 8 the wall and out (6, 7), in with 5 or 6
+  the wall, the fight, the four, out with 8; with 4 or fewer the order as before (in with 4, out with 7).
   Every bag test of these rules counts Link's own bombs, never a cheated wall bomb in the bag (docs/architecture.md
   "Link's own bombs").
+- `bomb_budgets: [{level, room, cap, floor}]` (2.0.2.0; the owner, Nov 28: "We have a bomb minimum, which is fine,
+  but I also want to add a 'use at most x bombs'"). The owner's own bomb budget for a room: BOMB is a weapon there
+  (the family's `tenth`/`required` mode, or the step's, is `free` in the room) for at most `cap` bombs a visit,
+  never with `floor` or fewer of Link's own (the floor replaces the route's `bomb_reserve` in the room); `wall_only`
+  and `treasure_wall_only` give way to it, `fights_only` does not. The wall's bomb and the 10th kill's are neither
+  counted nor held back by the cap (the wall's is progress, the 10th kill's pays itself back); once the cap is spent
+  BOMB is kept to those (`bomb-cap` in a replay's mask). Second Factor 3:0x59 cap 2, floor 2 (the owner, Nov 29,
+  correcting Nov 28's First Factor: "This was supposed to be SECOND Factor. Not first. That 5 darknut fight was where
+  we can spend 0, 1, or 2 bombs (as long as over the minimum). It's a hard fight and we have the chance of bomb drops
+  anyway"; its floor replaces the step's `bomb_reserve: 5` in the room; First Factor 3:0x5b is back under
+  `treasure_wall_only`: the wall's bomb and the 10th kill's only); the Breakfast Room 4:0x32 cap 2, floor 3 ("allow up
+  to 2 bombs to be used in the breakfast room, not dropping below 5 bombs"; the owner lowered the floor to 3, Dec 2);
+  Aquamentus 1:0x35 cap 1, floor 3 ("only use a bomb if we are at...4 or more"), 7:0x2a cap 1, floor 3. A list under
+  the route's name, not a step field: the steps are in blocks `d2first` shares.
+- 2.0.2.0, no priming (the owner, Nov 28: "I want to stop editing memory to 'prime' bombs"): a wall's bomb is never
+  written into the bag up front; with an empty bag BOMB is offered on demand while the wall the step leaves through
+  is the objective, and the one bomb is written in when it is chosen (`zelda::cheats`, docs/architecture.md "Cheated
+  items"). Round 40's `wall_grant: objective` went with it.
 - The 10th kill: every mode but `never` offers BOMB when the next kill is the 10th damage-free one (`$50` = 9; its
   bomb kill arms a forced drop of four), in a crossing, in 3:0x5b and on the overworld, below any reserve, as before
   (`never` is boss-gleeok's: only the sword hurts Gleeok; the `never` steps 0:0x07 and the state builders'). A
-  granted (cheated) bomb still opens only its wall, the 10th kill too (round 26). The bomb kill is paid
+  cheated bomb still opens only its wall, the 10th kill too (round 26). The bomb kill is paid
   `reward-armed-bomb-drop` (0.75) and the drop's pickup `reward-gained-bombs` (0.5), in every family; not using
   the bomb costs nothing.
+- `tenth_off: [9:0x62, 6:0x58]` (the owner, Nov 28; 6:0x58, Belphry, Nov 29: "Disable bombs in the Belfry too"):
+  the 10th kill's one exception. In these rooms a streak of 9 offers no
+  BOMB (`zelda::objectives::GameCompletion::tenth_bomb`, `env::config::ItemsConfig::tenth`; a replay's mask names
+  it `tenth-off`, which the bomb metrics read as `never`'s: no 10th-kill window); the room's other rules stand (a
+  wall the step leaves through, a `free` family above the reserve). 9:0x62 is the Keese room on the way to Patra 2
+  (one visit, E → W, stalfos-keese-gel: `required`, no wall, so no BOMB there at all): its Keese make the 10th kill
+  cheap, but the drop it arms is kept only by perfect play to a Wizzrobe rooms later; seed 817 spent 2 bombs there
+  and lost the drop at the next room's first hit. 6:0x58 (Keese and statues, stalfos-keese-gel: `required`, no wall,
+  no budget) likewise offers no BOMB at all now. A room list under the route's name, not a step field: the steps are
+  in blocks `d2first` shares.
 
 The dungeon steps of `d3first` by what the rules make of them (step numbers of 2.0.0.7; the engine's objective as
 the scout read it every 30 frames of the golden replay, round37.md; cellars left out). **Clear**: BOMB by the
@@ -398,7 +429,8 @@ From the first walks (`d3first-walks-a.md`, `-b.md`), still standing:
    RECORDER until Link faces a way that works; out of Level 6 Link turns up first.
 10. **The wood sword in the Olive Garden** (9-10 of 20 by the scripted fighter without bombs, 17-18 with eight) and
     **in Dungeon 7** (0x1c's small Digdoggers kill the fighter 7 of 20 from full hearts).
-11. **Rupees**: the arrow rooms (Gohma, 8:0x4c, Ganon) are topped up while their monsters live, cheated and counted.
+11. **Rupees**: Gohma's and Ganon's arrows come on demand at 0 rupees (2.0.2.0: the rupee written in when ARROW is
+    chosen, cheated and counted); 8:0x4c gets no arrow (`arrows: false`); the shops top up their price.
 12. **0x3d's secret lives in a room d2first crosses**; an engine rule keeps d2first's crossing what it was (no MOVE
     into the Armos in 0x3d). 0x2d's wall (round 38) is in neither route.
 13. **Clips only** at 0x75, 0x0c, 0x51, 0x60, 0x3e and both docks: `CLIPS=off` chains cannot pass them.

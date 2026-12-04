@@ -155,7 +155,7 @@ Trained models aren't checked in either (they're too big), so watching the agent
 ## Commands
 
 ```bash
-cargo test --profile release-tests --workspace --features zelda/zcore   # Rust tests (release without LTO; "Testing")
+cargo test --profile release-tests --workspace --features zelda/zcore --exclude video-render --exclude video-py  # Rust tests ("Testing")
 .venv/bin/python -m pytest -q -n 8 tests                       # Python tests (~1 min in 8 processes; 7 in one)
 .venv/bin/python -m pytest -q -m e2e                           # only the end-to-end tests (untrained nets, seconds)
 .venv/bin/python -m triforce.play --state 1_44w_0               # load a savestate and look at the room
@@ -183,7 +183,7 @@ triforce solved compare NEW_REPLAYS,NEW.jsonl OLD_REPLAYS --label new --label ol
 .venv/bin/python create-video.py wins.mp4 2x3 runs/wins --sound  # film replays on a grid into a video (needs ffmpeg; 1x1 by default; --sound: the middle cell's, else the top left one's; --no-music, --no-sound-effects, --no-heart-beep; --split-audio: music and effects as two audio tracks; --controller; --thoughts)
 .venv/bin/python zelda-headless.py runs/wins 3 --wins-only       # no window: play until 3 runs won, keep them as replays (--deaths-only, --stuck-only, --power-on, --stop-at step:N, --clips off, --route d2first)
 .venv/bin/python zelda-headless.py runs/golden 1 --golden --power-on   # the golden path on d3first: games race triforce to triforce from each winner's state, stitched into one replay (--route d2first for the other)
-.venv/bin/python zelda-map.py                                   # room map + per-room stats by scope: full run, segment, room only; clips both/on/off (--stats FILE, --route d2first, --rerender)
+.venv/bin/python zelda-map.py                                   # room map + per-room stats by scope: full run, segment, room only; clips both/on/off (--stats FILE, --route d2first)
 .venv/bin/python -m triforce.run --seed 1                      # --render (window) or --video out.mp4 (ffmpeg)
 .venv/bin/python -m triforce.entry_states build --chains 0,1,2  # regenerate d2first's start states into target/entry-states/<ts> (start/build/path/install/audit)
 .venv/bin/python -m triforce.entry_states walk --route d3first  # d3first's: one state per door, one real walk from power on (round 44; the record triforce/states/d3first_walk.json)
@@ -280,9 +280,10 @@ is attached, so the commands under "Commands" work as typed at a shell. The queu
 job list` read it. Exempt: `play-zelda.py`, `emu-zelda.py`, `zelda-map.py`, `training-gui.py` and what finishes in seconds. The
 rest (names, descriptions, ending a job, an old tree's commands): AGENTS.md "The job queue".
 
-`zelda-map.py` stitches each level's rooms (Overworld, Dungeon 1–9) into one zoomable map from the savestates'
-first playable frames; an overworld room without a savestate is walked into from the game start, so the overworld
-is always all 128 rooms (cached in `screens/`, gitignored; `--rerender` rebuilds them); a dungeon's item cellars are
+`zelda-map.py` lays each level's rooms (Overworld, Dungeon 1–9) out as one zoomable map, pictured by the video's
+renders (`video/DESIGN.md`, `trivideo`: the rooms drawn from the ROM, dark rooms lit, every room's monsters where the
+game places them; build the module once with `cd video/py && maturin develop --release`, else the tiles are dark),
+so the overworld is always all 128 rooms; a dungeon's item cellars are
 drawn with their entrance room. It overlays per-room statistics (hits taken, hearts ± per visit, death rate, reach)
 in a **scope**: Full run, a Segment (To D2 / To D1 / To D3 / To D4, the route cut at the dungeon exits, or a dungeon
 alone; the rooms off it dimmed) or Room only. The scopes come from the newest `target/r56-chains/*-room-stats.json`
@@ -351,8 +352,8 @@ it). It is not re-recorded for a retrain, only after a deliberate break (then th
 
 ## Testing
 
-Two suites: `cargo test --profile release-tests --workspace --features zelda/zcore` (release without link-time
-optimisation: Cargo.toml) and
+Two suites: `cargo test --profile release-tests --workspace --features zelda/zcore --exclude video-render --exclude
+video-py` (release without link-time optimisation: Cargo.toml; the video's crates are their own suite, `video/DESIGN.md`) and
 `.venv/bin/python -m pytest -q` (an agent runs them as `triforce job test rust|python`). Nothing trains a model from
 scratch; pipeline tests use untrained networks.
 

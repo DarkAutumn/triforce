@@ -6,7 +6,47 @@ Nov 21: the program, the experiment queue, what to try next, in order; everythin
 `docs/experiments/backlog.old.md`, called `todo.md` before Nov 8: a "backlog" section named in an older document is
 there).
 
-## Where things stand (Nov 28)
+## Where things stand (Dec 3)
+
+- **Now: 2.0.2.0 landed (Dec 3): the second fresh generation's one network, `gen2-one/a4-dig-s2`, the best model and
+  the store's current team** (`docs/model-versions.md` "2.0.2.0"; `docs/experiments/round41.md` "Summary"). The whole
+  game from power on: **315 of 1000 on fresh seeds 1000-1999, 317 on seeds 0-999 (2.0.1.2: 222, +9.5 ± 2.0 paired)**,
+  the median win 36:39.4 (37:32.4), 225 wins inside 37:00 (41). Behind 2.0.1.2 on one scope: Dungeon 6 from its
+  entrance (the Wizzrobes). **Next:** 2.0.2.1 candidates by arm 4's recipe (`docs/experiments/backlog.md` "2.0.2.1
+  candidates": the Wizzrobes free, then Gleeok, the Goriyas' 7x1b, Patra; the Dungeon 7 and 6 saved states' bags), and
+  2.0.3.0 (decisions 2026-12-03).
+- **Branches.** `main` is the r41 line since the landing (action schema 4, observation schema 11, replay version 5):
+  the generation's code and the tools are one checkout again. **2.0.3.0's work is on `r42-int`** (worktree
+  `../triforce-r42-int`): a piece of work is `triforce job setup NAME --from r42-int --agent NAME`, merged back by
+  exact commit hash by the lead only, suites with `--build`. A 2.0.2.x arm branches from `main`. `r40-int` and
+  `r41-int` are finished lines: nothing new goes there.
+- **Frozen worktrees.** Trainings and measurements run from a worktree cut at a reviewed commit and never touched
+  while a job runs from it (`triforce job setup genN --from <commit>`): 2.0.2.0 trained and was measured from
+  `../triforce-gen31` (r41-int `173bb44d`); 2.0.1.2's is `../triforce-gen25` (`e5a97227`), the place to play 2.0.1.2.
+- **What main no longer plays** (the schemas decide, never the version): every network before 2.0.2.0 is refused
+  (action schema 3; observation schemas below 11), so **`--route d2first` does not play** (the team's 38 default
+  slots are 2.0.0.x's: 34 networks on action schema 3, four on schema 1) and no older team loads (`--team 2.0.1.2`:
+  refused at
+  the first network). Every older replay still verifies and plays (`tf replay verify`, `play-zelda.py FILE`,
+  `create-video.py`). An old version is played from its own code: a worktree at its tag (`triforce job setup
+  v2012 --from v2.0.1.2`, or `../triforce-gen25`) with `--team 2.0.1.2` (`TRIFORCE_TEAM=2.0.1.2` for `play-zelda.py`),
+  or `triforce store view 2.0.1.2 --into DIR` and `--models-dir DIR`.
+- **The store team** `2.0.2.0` is 2.0.1.2's team with `gen2-one/a4-dig-s2` in all 68 `d3first` slots; the 38 default
+  slots keep the old `d2first` networks, kept and unplayable. The stage-1 teachers are `gen2-teachers-b`. A student's
+  spec: `scripts/experiments/r52_one_team.py gen2-one/RUN --base 2.0.2.0`. Its replays: `triforce replays 2.0.2.0`.
+- **Pitfalls that still hold** (the Nov 28 block below has each in full): edit only by absolute path under your own
+  worktree and commit with `commit.draft(repo=...)`, never in main; every `eval-batch` job its own NAME, `--desc` ≤
+  120 characters, read a detached job's log the moment it starts; `triforce job build` after merging Rust changes
+  and suites on a merge with `--build`; ship a teacher's last healthy checkpoint (`python -m triforce.lab.health`);
+  rehearsal undoes freed keys (carry a freed key as a free family, out of `--rehearse-keys`); the preflight before
+  every training stage (`docs/training-preflight.md`). **New from 2.0.2.0:** the whole game from power on is the
+  judge, since the Dungeon 7 and 6 saved states carry bags the game never brings (training-mistakes M24); a network
+  picked on seeds 0-999 is confirmed on fresh seeds 1000-1999 before it is quoted; a freed key needs about a third
+  of the games and starts harvested from whole games (round41.md §7); a commit that changes `VERSION`,
+  `pyproject.toml` or `Cargo.*` makes the built module stale, so build again after the commit (every tool refuses
+  until then).
+
+## Where things stood (Nov 28)
 
 - **Now: 2.0.1.0 landed (Nov 27): the fresh generation's one network, `gen1-one/c1-768`**, a 768-wide `hitnet`
   copied from the fourteen stage-1 group teachers (trained from scratch, `triforce/groups.yaml`) and corrected once on
@@ -17,12 +57,16 @@ there).
   cheated item 36:49.578.**
   **2.0.1.1 landed Nov 28 for comparison, not best** (`gen1-one/ppo-d3all-man0-reh3`: PPO on Dungeon 3 with the
   critic at 0.05, the teachers held but on Manhandla, the network's own arrivals, rehearsal ×3; round40.md §7b,
-  `docs/model-versions.md` "2.0.1.1"): D3 +11, the whole route 132 of 1000, level; **2.0.1.0 stays the best model and
-  the store's current team** (at parity faster wins, and it was faster only within noise; decisions 2026-11-28).
-  **Next: 2.0.1.2**, Ppo55's arm 9 (`gen1-one/ppo-d9-a8-free3`, PPO on Dungeon 9 from 2.0.1.1: the D9 leg +20.2 ±
-  2.2), if its 1000-run whole route holds; then Dungeons 6 and 7 (late dungeons first: the owner, Nov 28). The
-  owner's check-in file is `target/owner-review/CHECKIN.md` in the main checkout (only what's new since he last read
-  it; older ones beside it).
+  `docs/model-versions.md` "2.0.1.1"): D3 +11, the whole route 132 of 1000, level.
+  **2.0.1.2 landed Nov 28: the best model and the store's current team** (`gen1-one/ppo-d9-a8-free3`, PPO on Dungeon 9
+  from 2.0.1.1, round40.md §7c): Dungeon 9 +20 from the leg; **the whole game from power on 222 of 1000 (2.0.1.0: 139,
+  +8.3 ± 1.7)**, golden race 34:39.093, fastest zero-cheat win 36:47.348; the leg from Dungeon 5 to Dungeon 7 down
+  (−6.5 against 2.0.1.0, 7:0x1b and 7:0x1c). Official measurements run the whole game from power on, on the early
+  frame rules (decisions 2026-11-28).
+  **Next:** Ppo55's arm 12 (a second Dungeon 9 round, trained), then the Dungeon 7 leg (two seeds an arm), then the
+  Aquamentus fights (Link wanders after the kill: a narrow 2.0.1.3 if it is learned behaviour). The owner's check-in
+  file is `target/owner-review/CHECKIN.md` in the main checkout (only what's new since he last read it; older ones
+  beside it).
 - **Branches and worktrees for the generation.** `main` holds the 2.0.0.16 team and the tools; **all generation work
   is on `r40-int`** (worktree `../triforce-r40-int`, the integration branch; `r40-gen` points at its last green
   commit). A piece of work is a branch from r40-int in its own worktree: `triforce job setup NAME --from r40-int
@@ -43,6 +87,14 @@ there).
   --chain 'SEG: --runs N --act model --route d3first --from STATE --stop-at step:N'`, through `triforce job run
   --express --detach` (`--desc` ≤ 120 characters: r40-int's tool refuses a longer one loudly, main's `--detach`
   only in the unit's log), then `triforce job wait UNIT`.
+- **Before every training stage, the preflight (Dec 2):** `docs/training-preflight.md` is the checklist consulted
+  before every teacher, stage-2 step, PPO arm and landing measurement: its card gives the commands per stage (the
+  read-only `scripts/training_starts.py`, `training_inputs.py`, `track_probe.py`, `room_arrivals.py`, run from the
+  worktree that trains), and each item the reference tables of 2.0.1.0's and 2.0.2.0's runs to compare with
+  (differing from them is fine when you know why). `docs/training-mistakes.md` is the ledger behind it: a hindsight
+  mistake in what a training consumed or how it was judged that cost a run, hours of training or a version's numbers
+  (not an experiment result; see its header) goes there the day it is found, and, if a check would have caught it,
+  into the checklist too.
 - **Pitfalls found Nov 27:** give every `eval-batch` job its own NAME (one name over several jobs is refused as a
   duplicate entry); `eval-batch --teacher` adds its own scope entries, so don't combine it with a `--chain` of the same
   scope (use `--team`); read a detached job's log the moment it starts (a refused job only says so there); after
@@ -50,11 +102,34 @@ there).
   (`NAME/RUN-itNNNNNN`) only once a `--teacher` or `--with ...@itN` has made it: naming it in `--team` before that
   fails at once with only the team line in the job's log (make it with a 2-run `eval-batch --teacher
   GROUP=NAME/RUN@itN --scopes dN --runs 2` through the queue).
-- **Pitfall found Nov 28: edits landing in the main checkout.** Reviews and docs name files by their path in
-  `/home/leculver/git/triforce/` (main); two agents edited main's copy by mistake and then restored it with `git
-  checkout --`. Edit only under your own worktree's path (`../triforce-<branch>/...`); if an edit lands in main
-  anyway, stop and tell the lead: never run `git checkout`, `restore` or `reset` in main (its uncommitted files, such
-  as `uv.lock`, are the owner's).
+- **Pitfall found Nov 28: edits landing in the main checkout.** A subagent's tools start in the lead's directory,
+  the main checkout, so a relative path (`crates/zelda/src/executor.rs`) and every path a review or doc names under
+  `/home/leculver/git/triforce/` is main's copy, and the eval `commit` helper commits to the repository of that
+  directory: four agents edited main by mistake on Nov 28, one of them committing on main. Edit only by absolute path
+  under your own worktree (`/home/leculver/git/triforce-<branch>/...`) and commit with
+  `commit.draft(repo="/home/leculver/git/triforce-<branch>")`; if an edit lands in main anyway, undo exactly your
+  lines with the edit tool and tell the lead: never run `git checkout`, `restore` or `reset` in main (its uncommitted
+  files, such as `uv.lock`, are the owner's). Suites on a merge run with `--build` (a module older than its sources
+  refuses every tool, and the suite fails by the dozens with `SystemExit: 2`).
+- **Pitfall found Nov 28: a teacher that collapsed at the end of its run** (Aqua57). Two of the fourteen gen1 teachers
+  shipped a final checkpoint that had collapsed in its last 5-8% of iterations, and success alone hid it (Link still
+  finished the room, slowly): `gen1-boss-aquamentus/s1r` (1x35 at it678: Link wanders ~10 s after the kill in every
+  network since) and `gen1-ganon/s1r` (9x42 in its last 12 iterations; healthy: `gen1-ganon/s1r-it720`; 2.0.1.2 freed
+  Ganon from it). Since TeacherCheck58 the check is automatic (docs/lab.md "A teacher's health"): `lab.train` writes
+  `health.json` into every run it finishes, `python -m triforce.lab.health RUN` prints each checkpoint's verdict (each
+  room's success and long tails, after-kill times and aimless frames against its best so far) and the last healthy
+  checkpoint, and every teacher consumer refuses a flagged checkpoint unless `--allow-unhealthy-teacher` names it.
+  Ship the last healthy checkpoint (its file, `<run>/checkpoints/itNNNNNN/ckpt.pt`; `eval-batch`: `FAMILY/RUN@itN`),
+  never override to ship a flagged one.
+- **Pitfall found Nov 28: rehearsal undoes freed keys** (Aqua57). `lab.train`'s default rehearses every key outside
+  `--families` toward the cache's stored teacher labels at ×3, so a narrow PPO arm pulls keys that an earlier arm
+  freed and improved past their teachers back to them (and to a collapsed teacher's labels): the Aquamentus arm a1
+  gave back all of 2.0.1.2's Dungeon 9 gain (D8 triforce to the end 40.0% against 62.7%) and its 6x3a gain. Keep a
+  freed key as a free family on its task, or leave it out of `--rehearse-keys`; never rehearse a key whose teacher
+  collapsed.
+- **2.0.1.x is closed (the owner, Nov 28 evening)**: 2.0.1.2 is the generation's final model (22.2% of whole games
+  from power on); the Aquamentus arm and Dungeon 7's arm 14 were measured, not landed (round40.md §7c, §7d). Work
+  moves to 2.0.2.0 on `r41-int` (decisions 2026-11-28 "What goes into 2.0.2.0").
 - **Talking with the owner:** when he says "talk first" or "not a directive", make no edits and send no instructions
   to agents until he is satisfied; talk big changes through with him before creating agents.
 
@@ -617,9 +692,12 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   store and set current (`triforce-lead team`; since Nov 24 main has no `models/` of its own and reads the store's
   current team like every worktree), its data snapshots installed and set current (`triforce-lead data`), the start
   states as committed; a short chain run from the main checkout as the proof
-  that `play-zelda.py` there plays the new stretch; the tag `v<VERSION>`; `git push` of `main` and the tag; the
-  report. Nothing else waits on the next stretch: a stretch is never held back to be landed together with a later
-  one. Work in progress is watched from its worktree in the meantime (`cd ../triforce-<line> &&
+  that `play-zelda.py` there plays the new stretch; **the version's replays landed in the store** (`triforce land
+  replays VERSION --team TEAM --agent A --runs250 OUT`: the golden race, the official 1000-run measurement, the best
+  whole run, the 250 test into `~/triforce-shared/replays/VERSION/`; commit the golden and best run it adds to
+  `replays/`; `triforce replays VERSION` prints where each is); the tag `v<VERSION>`; `git push` of `main` and the
+  tag; the report. Nothing else waits on the next stretch: a stretch is never held back to be landed together with a
+  later one. Work in progress is watched from its worktree in the meantime (`cd ../triforce-<line> &&
   TRIFORCE_TEAM=<team spec> .venv/bin/python play-zelda.py 3x2`).
 - **Log every experiment** in `docs/experiments/roundN.md` (setup, numbers, what was promoted, what wasn't and why)
   and every idea or problem found along the way in `docs/experiments/backlog.md`.
@@ -773,23 +851,38 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   Over all three: "we must ALWAYS allow bombs and deeply encourage them if we are on the 10th kill force drop, no
   matter the room or enemies, that remains true." Every mode but `never` (boss-gleeok's) offers BOMB on the 10th
   damage-free kill in every room (a granted bomb still opens only its wall); the bomb kill pays
-  `reward-armed-bomb-drop`, the drop's pickup `reward-gained-bombs`, in every family.
+  `reward-armed-bomb-drop`, the drop's pickup `reward-gained-bombs`, in every family. **The one exception**
+  (the owner, Nov 28: "the 10th streak is unimpeachable [...] However we need a way to disable the '10th bomb slot'
+  in rooms where no human would choose to do it"): `bomb_rules: {tenth_off: [rooms]}`, where a streak of 9 offers
+  no BOMB (the mask's reason `tenth-off`; the room's other rules stand); on `d3first` only 9:0x62, the Keese room on
+  the way to Patra 2 (its drop is kept only by perfect play to a Wizzrobe rooms later: seed 817 spent 2 bombs there
+  and lost it at the next room's first hit). Add a room only on the owner's word.
 - **A new golden run after every big network change** (the owner, Nov 22: "When you make a big change to the
   networks, finish a training run, etc. I want a new golden run dropped somewhere and the path to be part of the
   checkin [...] I use these replays to spot check behavior and my knowledge of the game, so they are super
   important for steering"). After a promotion, a landing that changes play, or a finished training run worth
-  watching: `zelda-headless.py OUT 3 --golden --power-on --clips on --act model --parallel 8 --attempts 2000`
-  (with `--models-dir` for a team that is not main's), the replays under `target/golden-<what>/`, the best into
-  `corpus/replays/` when it replaces a corpus file (update the pins in `crates/tools/tests/cli.rs`), and every new
-  path listed in the next check-in (newest first).
+  watching: `triforce job golden --agent A --task T --timeout 20m [--version VERSION] [-- --team TEAM]` (its replays
+  archived under `--version`, default the checkout's VERSION), the best into `corpus/replays/` when it replaces a
+  corpus file (update the pins in `crates/tools/tests/cli.rs`), and every new path listed in the next check-in
+  (newest first). A landed version's golden race is `triforce land replays`' (the store's
+  `replays/VERSION/best/`).
 - **Every replay is kept** (the owner, Nov 22: "I want these golden run replays of particular model versions saved
   somewhere. Possibly checked in. I want to go back to previous runs and say 'see this was a problem' [...] You are
-  welcome to use /backups [...] Keep 2tb free there"). `scripts/archive_replays.py PATH...` names each replay from
-  its META (`<version>_<route>_<kind>_<networks>_<frames>f`), checks golden and single runs into `replays/` as plain
+  welcome to use /backups [...] Keep 2tb free there"). **A landed version's replays live in the shared store**
+  (the owner, Nov 29: "Instead of ~/triforce-runs, shouldn't these replays be in the same folder structure we use for
+  the rest?"): `~/triforce-shared/replays/<version>/` holds `best/` (the golden run and the best whole run from power
+  on, each with a JSON: seed, board time, cheated items, source), `1000/` (the official 1000-run measurement: every
+  segment's chain and the whole game from power on, replays and records) and `250/` (the 250-run test's record and
+  kept replays), filed once and read-only by `triforce land replays VERSION` (it names the version: never read it
+  from a replay's META, which says the version of the code that played; `docs/data-layout.md`); `triforce replays
+  [VERSION]` prints where each is. Never a measurement kept in a folder of its own outside the store.
+  `scripts/archive_replays.py PATH... [--version VERSION]` names each replay from its META
+  (`<version>_<route>_<kind>_<networks>_<frames>f`), checks golden and single runs into `replays/` as plain
   `.tfreplay` files (committed; never compressed under `~/git`: the owner, Nov 23, "hard to watch") and keeps every
   replay in `/backup/triforce/replays/<version>/<kind>/` (one `.tfreplay.bz2` each; segments one 7z per directory;
   `--kind runs-250 --label best` for a backup-only kind; `index.jsonl`: each replay's SHA-1, META summary, path and
-  where it was found). Run it on every golden race's output. **`/backup/triforce` is an organised archive, by
+  where it was found). Run it on every golden race's output (`triforce job golden` and `triforce land` do).
+  **`/backup/triforce` is an organised archive, by
   version** (the owner, Nov 23; layout: `/backup/triforce/README.md`, contents: `INDEX.md`): run dirs once under
   `models/runs/` (`scripts/backup_models.py store`), the team each version played in `models/teams/<version>.json`
   (**at every landing:** `scripts/backup_models.py manifest VERSION <a chain of the landed team>.meta.json`, then
@@ -843,14 +936,16 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   'interesting' [...] I want you do 250 runs and record the best and worst [...] save up to 3 runs that end 'stuck',
   with each [...] having a different room [...] capture detailed statistics about these runs [...] a .json that goes
   along with each run of this test that we persist long term [...] from power on, not a save state [...] should also
-  always fit in the 'fast lane' for the queue"). `scripts/full_runs.py runs250 [--models-dir DIR --team NAME]`
+  always fit in the 'fast lane' for the queue"). `scripts/full_runs.py runs250 [--models-dir DIR --team NAME]
+  [--version VERSION]` (name the version tested: without it the record says the playing code's version)
   freezes the team's pointers, plays 250 runs of `d3first` from console power on (`triforce job run --express ...`:
   the express place whatever the history estimates), keeps the best, the worst and up to 3 stuck runs in different
   rooms (copies under `target/`, archived to the backup with `archive_replays.py --kind runs-250`, never
   `replays/`) and commits the
   record `docs/runs250/<version>[_<team>].json` (endings by kind, triforce rates, deaths and stucks per room and step,
-  hits and hearts lost per visit, cheated items per run, median frames to each triforce). `full_runs.py analyze
-  OLD.json NEW.json` compares records (binomial standard errors) and prints the Markdown for the check-in.
+  hits and hearts lost per visit, cheated items per run, median frames to each triforce). At the landing its folder
+  goes into the store's `replays/<version>/250/` (`triforce land replays VERSION ... --runs250 OUT`). `full_runs.py
+  analyze OLD.json NEW.json` compares records (binomial standard errors) and prints the Markdown for the check-in.
 - **0x0a before the white sword:** leaving S is a `retreat` (routes.yaml `retreat: S`; neutral by default, ow-lynel
   ships `endings: {retreat: soft-failure}` for the baseline), and a chain run goes on (0x1a sends Link back N).
   Whether a model learns to use it is open.
@@ -897,7 +992,9 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
 
 ## Versioning (the owner, Nov 11; the third number and model compatibility redefined Nov 23)
 
-- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.0.16`: a training reset writes Link's hearts as the game holds them
+- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.2.0`, the second fresh generation's one
+  network; every version since 2.0.1.0 is in
+  `docs/model-versions.md`; 2.0.0.16: a training reset writes Link's hearts as the game holds them
   (`env::start_states::hearts_encoding`: a whole number of hearts below full was written with an empty partial heart,
   which the HUD draws the same but which survives one hit more: 22% of zol's and 15% of darknut's resets on `d3first`;
   found by the owner playing `emu-zelda.py`; chains and replays carry the game's own hearts and are unchanged, single-room
@@ -930,8 +1027,9 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   end of the game; it carries round 26's schema 6 observation of 1.5.1.0, the one input change for Dungeon 7 to Ganon,
   decisions 2026-11-16; earlier runs are stamped 1.9.0.0, not converted; 2.0.0.0 changes no input, so a 1.9 run was
   stamped 2.0.0.0). It is the
-  single source: `triforce.__version__` and `_native.VERSION` read it, `pyproject.toml` repeats it and the Cargo
-  workspace version is its first three numbers (`tests/test_version.py` checks all of them).
+  single source: `triforce.__version__` and `_native.VERSION` read it, `pyproject.toml` and `uv.lock`'s entry for
+  the project repeat it (a bump updates both: uv rewrites a stale lock in any checkout that runs `uv run`) and the
+  Cargo workspace version is its first three numbers (`tests/test_version.py` checks all of them).
   - **A fresh generation breaks the ship of Theseus** (the owner, Nov 23): every network the version plays is trained
     from scratch by today's pipeline (route data, states, curricula, rewards, recipe): no weights carried from an
     earlier generation by continuing, warm-starting, converting or imitating its networks (a student may learn from
@@ -1067,17 +1165,20 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
 - **A run can start from console power on, and its only randomness is then one number** (Nov 11; `zelda::power_on`,
   `eval-chain --power-on [--name NAME] [--delay N]`). The game's random numbers (`$18–$24`) shift once per
   frame in every game mode and depend on nothing else, with a period of 32767 frames. So the run idles `delay`
-  frames on the file-select screen before entering the name: **valid delays are 0..=32766**, every value a
-  different game, and no memory is written (no RNG poke, no spawn-cycle or edge-cell draw). **Without `--delay` a
-  run's delay is its seed in frame rules of 4 frames** (the owner, Nov 27: no random start windows; r40-int's
-  decisions 2026-11-27 and zelda-asm/mechanics.md "The frame rule"): seed k waits 4k frames
-  (`zelda::power_on::run_delay`), so the golden race's first run waits 0, then 4, 8, ...; the 250 test waits
-  0..996; from seed 8192 the delays start again at 0, because `MAX_DELAY` (32766) caps the wait, not because the game
-  repeats (it has 32767 frame-rule games; lifting the cap is the owner's call), and `eval-chain` refuses a power-on
-  chain that would play two seeds 8192 apart with models that don't draw. The frame rule: the sword cave's walk down
-  moves Link only when `FrameCounter AND 3 = 0` (asm:Mode10Stairs_Update_Full). The idle frames are skipped through
-  saved machine states
-  (`triforce/states/power_on/idle_<frames>.state`, one every 2000 frames); the run is the same with or without
+  frames on the file-select screen before entering the name: **any delay**, and no memory is written (no RNG poke,
+  no spawn-cycle or edge-cell draw). **Without `--delay` a run's delay is its seed in frame rules of 4 frames** (the
+  owner, Nov 27: no random start windows; decisions 2026-11-27 and zelda-asm/mechanics.md "The frame rule"): seed k
+  waits 4k frames (`zelda::power_on::run_delay`), so the golden race's first run waits 0, then 4, 8, ...; the 250
+  test waits 0..996 and a 1000-run chain 0..3996 (evals and tests keep the early frame rules, "because that's how
+  people play the game": the owner, Nov 28). **No cap below the register's period** (the owner, Nov 28; decisions
+  2026-11-28 "No cap on the power-on wait"): seeds 0..32766 wait 0 to 131,064 frames (36 minutes), one start per
+  phase of the register at the first cave, and seed 32767 waits 0 again (`power_on::FRAME_RULES`), so `eval-chain`
+  refuses a power-on chain that would play two seeds 32767 apart with models that don't draw. (The game's own
+  frame-rule games run longer: `FrameCounter` and `LongTimerCycle` also step on the file-select screen; no run
+  waits that long.) The frame rule: the sword cave's walk down moves Link only when `FrameCounter AND 3 = 0`
+  (asm:Mode10Stairs_Update_Full). The idle frames are skipped through saved machine states
+  (`triforce/states/power_on/idle_<frames>.state`, one every 2000 frames up to 130000: a run idles at most 1999
+  frames itself); the run is the same with or without
   them. **Regenerate them with `python -m triforce.entry_states idle` whenever the state format or the emulator's
   behaviour changes** (`cargo test -p env --test power_on_idle` fails until then). The name is 1 to 8 of A–Z, 0–9
   and space; a run refuses `ZELDA` (it starts the second quest; `emu-zelda.py --name ZELDA` plays it).
@@ -1116,8 +1217,9 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   `play-zelda.py`, `create-video.py` and `zelda-map.py` run from the venv, which has PySide6 through the `dev` extra).
 - **Shared things live in the shared store, `~/triforce-shared/`, outside every checkout; nobody writes there by
   hand** (the owner, Nov 23; `docs/data-layout.md`): the ROM, the data sets as named read-only snapshots, every
-  network run (allocated by `triforce train`, sealed read-only when it ends), the teams, and what each job filed.
-  Look with `triforce store paths|data|runs|teams|summaries|outputs|log`. Play a team with `--team NAME` (default the
+  network run (allocated by `triforce train`, sealed read-only when it ends), the teams, what each job filed, and each
+  landed version's replays (`triforce land`). Look with `triforce store paths|data|runs|teams|summaries|outputs|log`
+  and `triforce replays [VERSION]`. Play a team with `--team NAME` (default the
   current one), an experiment with `--team NAME+zol@d3first=RUN`; train with `--load family@route` or
   `--load FAMILY/RUN` (a continuation is a new run with a parent; an interrupted one continues with
   `--resume FAMILY/RUN`); read data by name with `--data KIND=NAME`. A tool files its outputs by job; a sealed run or
@@ -1174,9 +1276,10 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
     segment, else its route steps at the learned rate; Nov 23); any other command (a script, an old version's tool)
     needs `--timeout`, its duration and its estimate. `--timeout` stops the command (SIGTERM, then SIGKILL) and the
     job ends `timeout`.
-  - `triforce job golden --agent A --task T --timeout 10m [--subtask S] [-- racer options]`: a golden race
-    (`zelda-headless.py --golden --power-on --clips on --act model --parallel 16`), at most `--timeout`, which is its
-    estimate; running out of time is a result ("no golden path in 10 minutes", exit 0); its replays are archived.
+  - `triforce job golden --agent A --task T --timeout 10m [--subtask S] [--version V] [-- racer options]`: a golden
+    race (`zelda-headless.py --golden --power-on --clips on --act model --parallel 16`), at most `--timeout`, which is
+    its estimate; running out of time is a result ("no golden path in 10 minutes", exit 0); its replays are archived
+    (as version `--version`'s, default the checkout's VERSION).
   - `triforce job build --agent A --task T` (`maturin develop --release`, then the module's stamp) and `triforce job
     test python|rust|asm|all --agent A --task T [--build]` (`--build`: build, then test, as one entry): the tools
     queue, two at once on the machine, first come first served, never behind a training; nice 10 and
