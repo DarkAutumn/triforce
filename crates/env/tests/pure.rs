@@ -258,6 +258,7 @@ fn critique(critic: &mut GameplayCritic, change: &Change, map: &GameMap) -> Step
         prev_objective: &objective,
         objective: &objective,
         prev_wavefront: None,
+        wavefront: None,
         quiet_steps: 0,
     };
     let mut rewards = StepRewards::default();

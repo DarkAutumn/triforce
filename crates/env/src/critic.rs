@@ -2,7 +2,7 @@
 //!
 //! Term names, magnitudes, clamps and the order the critiques run in are those of the old Python critic: combat
 //! decay per room, health halving of positive rewards, the room-stall ramp, Wallmaster shaping, one-time puzzle
-//! rewards and PBRS on the previous state's wavefront.
+//! rewards and PBRS, a true potential on each state's own wavefront (2.0.3.0).
 
 use crate::config::{ConfigError, SpecialistConfig};
 use crate::end_conditions::{DROPS_LEFT, RETREAT};
@@ -22,6 +22,12 @@ use zelda::{Change, GameMap, Var, beams, tables};
 
 pub const BEAM_DISTANCE_THRESHOLD: f32 = 48.0;
 pub const PBRS_SCALE: f64 = 20.0;
+/// The trainer's discount (`triforce.ppo.PPOConfig.gamma`) per [`PBRS_FRAMES_PER_DISCOUNT`] frames of a step
+/// (`triforce.rollout_buffer`'s frame-aware GAE: a step of `f` frames is discounted `gamma ** (f / 8)`). PBRS is
+/// `gamma ** (f / 8) * Φ(s') − Φ(s)` with the same numbers, so its discounted sum telescopes (2.0.3.0, fix 7);
+/// `tests/test_rollout_buffer.py` pins the trainer to these two.
+pub const PBRS_GAMMA: f64 = 0.99;
+pub const PBRS_FRAMES_PER_DISCOUNT: f64 = 8.0;
 /// Steps in a room before the stalling penalty starts.
 pub const ROOM_STEP_GRACE: u32 = 150;
 pub const ROOM_STEP_PENALTY_MIN: f64 = 0.01;
@@ -157,6 +163,8 @@ pub struct Critique<'a> {
     pub objective: &'a Objective,
     /// The PBRS wavefront of `change.previous` (None with PBRS off).
     pub prev_wavefront: Option<&'a Wavefront>,
+    /// The PBRS wavefront of `change.state` (None with PBRS off): the potential after the step is read on it.
+    pub wavefront: Option<&'a Wavefront>,
     /// The shared linger tracker's tail steps after this step.
     pub quiet_steps: u32,
 }
@@ -328,7 +336,8 @@ impl GameplayCritic {
         }
         self.critique_wallmaster(c, rewards);
         if change.health_lost > 0.0 {
-            rewards.scale_rewards(0.5, &["reward-gained-"]);
+            // The potential's terms keep their value (2.0.3.0): halving them would break the telescoping sum.
+            rewards.scale_rewards(0.5, &["reward-gained-", "reward-pbrs-"]);
         }
     }
 
@@ -756,50 +765,75 @@ impl GameplayCritic {
         }
     }
 
-    /// Room stall penalty plus PBRS: F = (d(prev tile) − d(curr tile)) / PBRS_SCALE on the previous state's
-    /// wavefront; MOVE always, other kinds only when Link's tile changed. Not on a step that enters a room (a maze
-    /// loop too: it puts Link back at the far edge, no fall in potential) or takes damage (no cross-room distances,
-    /// no credit for a knockback); the step after one pays from where it left Link.
+    /// Room stall penalty plus PBRS, a true potential (2.0.3.0, fix 7; the owner, Dec 4: "a true potential
+    /// (balanced), everywhere"): Φ(s) = −d(s) / [`PBRS_SCALE`], `d` Link's distance on the state's *own* wavefront
+    /// ([`potential`]), and F = γ^(frames / 8) · Φ(s') − Φ(s) on every step inside a room, whatever the action and
+    /// whether Link was hurt ([`pbrs_term`]). So a target that moves charges or pays Link (a Goriya shoved off him, a
+    /// monster walking up), a knockback costs what walking back pays, and the discounted sum over a room telescopes to
+    /// γ^T Φ(end) − Φ(start): walking back and forth nets exactly zero. Until 2.0.2.0 both ends were read on the
+    /// previous state's wavefront and steps with damage paid nothing, so closing on a monster after each shove paid
+    /// again (7x1b: +2.8 a visit in the fight against +1.3 for every sword hit, `~/zelda/2.0.2.0-deaths-investigation.md`
+    /// §7x1b). A step that enters a room pays none (the potential starts again in the new room, as a training episode
+    /// ends there), nor one where Link stands off either wavefront (no target, or none reachable). The terms sit outside
+    /// the step's ±1 clamp and the lost-health halving ([`crate::rewards::StepRewards::value`]).
     fn critique_movement(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
         let (prev, curr) = (&change.previous, &change.state);
-        if change.health_lost != 0.0 || change.entered_room() {
+        if change.entered_room() {
             self.room_steps = 0;
             return;
         }
-        // A kill counts even when the game's RoomKills ($34F) doesn't (a Vire's Red Keese, Gleeok's heads).
-        if !change.items_gained.is_empty()
-            || curr.room_kills() > prev.room_kills()
-            || !change.observed.enemies_killed.is_empty()
-        {
+        if change.health_lost != 0.0 {
             self.room_steps = 0;
-        }
-        self.room_steps += 1;
-        if self.room_steps > ROOM_STEP_GRACE {
-            let excess = (self.room_steps - ROOM_STEP_GRACE) as f64;
-            let t = (excess / ROOM_STEP_RAMP).min(1.0);
-            let penalty =
-                -(ROOM_STEP_PENALTY_MIN + t * (ROOM_STEP_PENALTY_MAX - ROOM_STEP_PENALTY_MIN));
-            rewards.add(Outcome::penalty("penalty-room-stalling", penalty));
+        } else {
+            // A kill counts even when the game's RoomKills ($34F) doesn't (a Vire's Red Keese, Gleeok's heads).
+            if !change.items_gained.is_empty()
+                || curr.room_kills() > prev.room_kills()
+                || !change.observed.enemies_killed.is_empty()
+            {
+                self.room_steps = 0;
+            }
+            self.room_steps += 1;
+            if self.room_steps > ROOM_STEP_GRACE {
+                let excess = (self.room_steps - ROOM_STEP_GRACE) as f64;
+                let t = (excess / ROOM_STEP_RAMP).min(1.0);
+                let penalty =
+                    -(ROOM_STEP_PENALTY_MIN + t * (ROOM_STEP_PENALTY_MAX - ROOM_STEP_PENALTY_MIN));
+                rewards.add(Outcome::penalty("penalty-room-stalling", penalty));
+            }
         }
         if !self.pbrs {
             return;
         }
-        let tile = curr.link.tile();
-        if change.action.kind != ActionKind::Move && tile == prev.link.tile() {
-            return;
-        }
-        let Some(wf) = c.prev_wavefront else {
+        let Some(shaped) = pbrs_term(prev, c.prev_wavefront, curr, c.wavefront, change.frames) else {
             return;
         };
-        let (Some(old), Some(new)) = (wf.get(prev.link.tile()), wf.get(tile)) else {
-            return;
-        };
-        let shaped = (old - new) as f64 / PBRS_SCALE;
         if shaped > 0.0 {
             rewards.add(Outcome::reward("reward-pbrs-movement", shaped));
         } else if shaped < 0.0 {
             rewards.add(Outcome::penalty("penalty-pbrs-movement", shaped));
         }
     }
+}
+
+/// The potential of `state` on its own PBRS wavefront `wavefront`: −(Link's distance to the targets) /
+/// [`PBRS_SCALE`]; None without a wavefront or where Link's tile is off it (no target, or none reachable).
+pub fn potential(state: &GameView, wavefront: Option<&Wavefront>) -> Option<f64> {
+    let distance = wavefront?.get(state.link.tile())?;
+    Some(-f64::from(distance) / PBRS_SCALE)
+}
+
+/// The PBRS term of a step of `frames` (the frames the trainer discounts: the item sub-screen's left out, as
+/// `Change::frames`) from `prev` to `curr` inside one room, each read on its own wavefront: γ^(frames / 8) · Φ(curr)
+/// − Φ(prev) ([`PBRS_GAMMA`], [`potential`]). None where either potential is undefined.
+pub fn pbrs_term(
+    prev: &GameView,
+    prev_wavefront: Option<&Wavefront>,
+    curr: &GameView,
+    wavefront: Option<&Wavefront>,
+    frames: u32,
+) -> Option<f64> {
+    let (old, new) = (potential(prev, prev_wavefront)?, potential(curr, wavefront)?);
+    let discount = PBRS_GAMMA.powf(f64::from(frames) / PBRS_FRAMES_PER_DISCOUNT);
+    Some(discount * new - old)
 }

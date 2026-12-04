@@ -1867,12 +1867,18 @@ rising); the map/compass reward is not paid on a level change; dropped-item life
 count half-frames; the look-ahead credits only what a prediction adds over the ones still pending. Curriculum
 starts take their track's seed state's route step.
 
-PBRS (`critic.rs` `critique_movement`: F = (d(prev tile) − d(curr tile)) / `PBRS_SCALE` on the previous state's
-wavefront) telescopes exactly in the exit, treasure and item phases, whose targets don't move. Every step is
-shaped from Link's tile before it, the first of an episode and the one after a room change or a hit included; the
-step that changes rooms or takes damage itself is not (no cross-room distance, no credit for knockback). In a fight
-room it is an approach reward, not potential-based: the targets are the moving enemies and the wavefront is rebuilt
-every step, so following an enemy that moves away pays again, and knockback resets the baseline for free.
+PBRS (`critic.rs` `critique_movement`, `pbrs_term`; 2.0.3.0, fix 7, the owner, Dec 4: "a true potential (balanced),
+everywhere") is a true potential: Φ(s) = −d(s) / `PBRS_SCALE`, `d` Link's distance on the state's *own* wavefront,
+and F = γ^(frames / 8) · Φ(s') − Φ(s) with the trainer's γ (`PBRS_GAMMA` 0.99, `PBRS_FRAMES_PER_DISCOUNT` 8, the
+frame-aware GAE's, `Change::frames` without the item sub-screen; `tests/test_rollout_buffer.py` pins them together).
+Every step inside a room is shaped, WAIT and steps that take damage included, so the discounted sum over a room
+telescopes: walking back and forth nets zero, a target that moves (a monster shoved off Link, one that walks up)
+charges or pays what it moved, and a knockback costs what the walk back pays (until 2.0.2.0 both ends were read on
+the previous state's wavefront and hurt steps paid nothing: an approach reward that paid again after every shove,
++2.8 a visit in 7x1b's fight). Standing still pays the discount's share, (1 − γ^(f/8)) · d / 20, which the discounted
+sum takes back. A step that enters a room pays none (the potential starts again: a training episode ends there), nor
+one with Link off either wavefront. The terms sit outside the step's ±1 clamp and are not halved on a hurt step.
+While the sword is cursed (a Bubble) the monsters are no PBRS target (`objective::attach_objective`).
 
 ## Learning (`model.py`, `ppo.py`, `train.py`, `registry.py`)
 

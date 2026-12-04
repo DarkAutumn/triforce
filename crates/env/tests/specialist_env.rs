@@ -393,6 +393,7 @@ fn critique(critic: &mut GameplayCritic, change: &Change, rewards: &mut StepRewa
             prev_objective: &none,
             objective: &none,
             prev_wavefront: None,
+            wavefront: None,
             quiet_steps: 0,
         },
         rewards,

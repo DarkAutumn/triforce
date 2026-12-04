@@ -6,8 +6,8 @@ mod common;
 
 use env::SpecialistConfig;
 use env::critic::{
-    BossTransitions, COMBAT_DECAY_THRESHOLD, Critique, GameplayCritic, ROOM_STEP_GRACE, ROOM_STEP_PENALTY_MAX,
-    ROOM_STEP_PENALTY_MIN, ROOM_STEP_RAMP,
+    BossTransitions, COMBAT_DECAY_THRESHOLD, Critique, GameplayCritic, PBRS_GAMMA, ROOM_STEP_GRACE,
+    ROOM_STEP_PENALTY_MAX, ROOM_STEP_PENALTY_MIN, ROOM_STEP_RAMP,
 };
 use env::end_conditions::{
     BOSS_DEAD_AND_HEART, DEATH, EXIT_CORRECT, EXIT_WRONG, EndConditions, MAX_STEPS, NO_PROGRESS,
@@ -145,11 +145,23 @@ fn objective(next_rooms: &[MapLocation]) -> Objective {
     }
 }
 
-/// The critic's rewards for one step (`objective` for both states, no wavefront, no quiet steps).
+/// The critic's rewards for one step (`objective` for both states, `wavefront` for both states, no quiet steps).
 fn critique_with(
     critic: &mut GameplayCritic,
     change: &Change,
     objective: &Objective,
+    wavefront: Option<&Wavefront>,
+    quiet_steps: u32,
+) -> StepRewards {
+    critique_pbrs(critic, change, objective, wavefront, wavefront, quiet_steps)
+}
+
+/// [`critique_with`] with each state's own wavefront (a target that moves).
+fn critique_pbrs(
+    critic: &mut GameplayCritic,
+    change: &Change,
+    objective: &Objective,
+    prev_wavefront: Option<&Wavefront>,
     wavefront: Option<&Wavefront>,
     quiet_steps: u32,
 ) -> StepRewards {
@@ -158,7 +170,8 @@ fn critique_with(
         map: &MAP,
         prev_objective: objective,
         objective,
-        prev_wavefront: wavefront,
+        prev_wavefront,
+        wavefront,
         quiet_steps,
     };
     let mut rewards = StepRewards::default();
@@ -1172,8 +1185,16 @@ fn quiet_enemy_penalty_needs_a_live_active_enemy_past_the_grace() {
     assert!(!r.contains("penalty-quiet-enemies"));
 }
 
+/// The PBRS term of a step, 0 when there is none.
+fn pbrs(r: &StepRewards) -> f64 {
+    r.get("reward-pbrs-movement").or_else(|| r.get("penalty-pbrs-movement")).map_or(0.0, |o| o.value)
+}
+
+/// 2.0.3.0, fix 7: PBRS is a true potential, γ^(frames / 8) · Φ(s') − Φ(s) with Φ = −distance / 20 on each state's
+/// own wavefront, on every step inside a room (WAIT and steps with damage too); none across a room change, off the
+/// wavefront or without one.
 #[test]
-fn pbrs_rewards_wavefront_progress_from_every_step() {
+fn pbrs_is_a_true_potential_on_every_step_in_a_room() {
     let base = Ram::new(); // tile (15, 10)
     let wf =
         Wavefront::from_distances([((15, 10), 10), ((15, 9), 9), ((15, 8), 8), ((15, 11), 11)]);
@@ -1186,40 +1207,65 @@ fn pbrs_rewards_wavefront_progress_from_every_step() {
                wf: Option<&Wavefront>| {
         critique_with(critic, &step(from, to, action), &obj, wf, 0)
     };
+    let g = PBRS_GAMMA; // the test's steps are 8 frames: one discount unit
     let up = base.link(120, 133);
-    // The first step of an episode pays like any other.
     let r = run(&mut critic, &base, &up, "MOVE N 8", Some(&wf));
-    assert_eq!(value(&r, "reward-pbrs-movement"), 1.0 / 20.0);
-    critic.clear();
-    // A step that takes damage (its knockback) or changes rooms is not shaped; the next step pays from where it
-    // left Link.
+    assert!(approx(value(&r, "reward-pbrs-movement"), (10.0 - g * 9.0) / 20.0));
+    // A step that takes damage is shaped like any other, and not halved with the step's rewards.
     let hurt = up.with(Var::PartialHearts, 0x7F);
-    assert!(!run(&mut critic, &base, &hurt, "MOVE N 8", Some(&wf)).contains("reward-pbrs-movement"));
-    let r = run(&mut critic, &hurt, &hurt.link(120, 125), "MOVE N 8", Some(&wf));
-    assert_eq!(value(&r, "reward-pbrs-movement"), 1.0 / 20.0);
-    assert!(!run(&mut critic, &base, &up.room(EAST), "MOVE N 8", Some(&wf)).contains("reward-pbrs-movement"));
-    let r = run(&mut critic, &base, &up, "MOVE N 8", Some(&wf));
-    assert_eq!(value(&r, "reward-pbrs-movement"), 1.0 / 20.0);
+    let r = run(&mut critic, &base, &hurt, "MOVE N 8", Some(&wf));
+    assert!(approx(value(&r, "reward-pbrs-movement"), (10.0 - g * 9.0) / 20.0));
+    // A room change is not shaped: the potential starts again in the new room.
+    assert_eq!(pbrs(&run(&mut critic, &base, &up.room(EAST), "MOVE N 8", Some(&wf))), 0.0);
     let down = base.link(120, 149);
     let r = run(&mut critic, &up, &down, "MOVE S 16", Some(&wf));
-    assert_eq!(value(&r, "penalty-pbrs-movement"), -2.0 / 20.0);
-    // Standing still on a non-MOVE step is not shaped; moving into an unreachable tile isn't either.
-    assert!(run(&mut critic, &down, &down, "WAIT 8", Some(&wf)).is_empty());
+    assert!(approx(value(&r, "penalty-pbrs-movement"), (9.0 - g * 11.0) / 20.0));
+    // Standing still is shaped too: the discount's share of the potential.
+    let r = run(&mut critic, &down, &down, "WAIT 8", Some(&wf));
+    assert!(approx(pbrs(&r), (11.0 - g * 11.0) / 20.0));
+    // Off the wavefront, or without one, nothing.
     let off = base.link(160, 149);
-    assert!(run(&mut critic, &down, &off, "MOVE E 16", Some(&wf)).is_empty());
-    // Without a wavefront nothing is shaped.
-    assert!(run(&mut critic, &off, &up, "MOVE W 16", None).is_empty());
+    assert_eq!(pbrs(&run(&mut critic, &down, &off, "MOVE E 16", Some(&wf))), 0.0);
+    assert_eq!(pbrs(&run(&mut critic, &off, &up, "MOVE W 16", None)), 0.0);
     // PBRS off: never.
-    assert!(
-        run(
-            &mut GameplayCritic::new(false, 1.0, 0.0),
-            &base,
-            &up,
-            "MOVE N 8",
-            Some(&wf)
-        )
-        .is_empty()
-    );
+    assert!(run(&mut GameplayCritic::new(false, 1.0, 0.0), &base, &up, "MOVE N 8", Some(&wf)).is_empty());
+}
+
+/// 2.0.3.0, fix 7 (7x1b, seed 317: up and down on a stunned Goriya, and closing again after each shove): walking back
+/// and forth over a target nets exactly zero in the discounted sum the trainer optimises, and so does a target
+/// shoved away from under Link that he walks back onto. Until 2.0.2.0 the second paid the walk back every time.
+#[test]
+fn walking_back_and_forth_over_a_target_nets_zero() {
+    let mut critic = GameplayCritic::new(true, 1.0, 0.0);
+    let obj = objective(&[EAST]);
+    // The target on Link's tile (15, 10): distance 0 there, 1 a tile N or S.
+    let on = Wavefront::from_distances([((15, 9), 1), ((15, 10), 0), ((15, 11), 1)]);
+    let (at, north, south) = (Ram::new(), Ram::new().link(120, 133), Ram::new().link(120, 149));
+    let walk = [&at, &north, &at, &south, &at, &north, &at, &south, &at];
+    let mut discounted = 0.0;
+    let mut undiscounted = 0.0;
+    for (t, pair) in walk.windows(2).enumerate() {
+        let r = critique_with(&mut critic, &step(pair[0], pair[1], "MOVE N 8"), &obj, Some(&on), 0);
+        discounted += PBRS_GAMMA.powi(t as i32) * pbrs(&r);
+        undiscounted += pbrs(&r);
+    }
+    assert!(discounted.abs() < 1e-12, "discounted sum {discounted}");
+    // Undiscounted it is the discount's share alone: no more than 1 − γ of one tile a step.
+    assert!(undiscounted >= 0.0 && undiscounted < 8.0 * (1.0 - PBRS_GAMMA) / 20.0);
+
+    // A shove: the target leaves from under Link (now 4 tiles S of him), then he walks the 4 tiles back onto it.
+    let column: Vec<Ram> = (0..5u8).map(|k| Ram::new().link(120, 141 + 8 * k)).collect();
+    let target_at = |row: i32| Wavefront::from_distances((0..5).map(|k| ((15, 10 + k), (k - (row - 10)).abs())));
+    let (before, after) = (target_at(10), target_at(14));
+    let mut discounted = 0.0;
+    let r = critique_pbrs(&mut critic, &step(&column[0], &column[0], "SWORD S"), &obj, Some(&before), Some(&after), 0);
+    assert!(pbrs(&r) < 0.0, "the shove charges what the walk back will pay");
+    discounted += pbrs(&r);
+    for k in 0..4 {
+        let r = critique_with(&mut critic, &step(&column[k], &column[k + 1], "MOVE S 8"), &obj, Some(&after), 0);
+        discounted += PBRS_GAMMA.powi(k as i32 + 1) * pbrs(&r);
+    }
+    assert!(discounted.abs() < 1e-12, "discounted sum {discounted}");
 }
 
 #[test]
@@ -1626,6 +1672,7 @@ fn score(config: &SpecialistConfig, change: &Change, heart: &HeartContext) -> en
         prev_objective: &objective,
         objective: &objective,
         prev_wavefront: None,
+        wavefront: None,
         quiet_steps: 0,
     };
     score_step(config, &mut critic, &mut ends, &c, 1.0, 1, &change.state, heart).unwrap()
@@ -1755,6 +1802,7 @@ fn wait_scored(config: &SpecialistConfig, no_damage: Option<u32>, steps: u64) ->
         prev_objective: &objective,
         objective: &objective,
         prev_wavefront: None,
+        wavefront: None,
         quiet_steps: 0,
     };
     score_step(config, &mut critic, &mut ends, &c, 1.0, steps, &change.state, &HeartContext::default()).unwrap()

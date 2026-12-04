@@ -1315,6 +1315,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 prev_objective: &prev.objective,
                 objective: &curr.objective,
                 prev_wavefront: prev.wavefront.as_deref(),
+                wavefront: curr.wavefront.as_deref(),
                 quiet_steps: self.linger.tail_steps(),
             },
             scale,
