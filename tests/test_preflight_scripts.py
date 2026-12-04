@@ -139,7 +139,7 @@ def test_the_start_rules_are_errors_for_the_task_files_about_to_train():
     """A staged kill without evidence and a draw that differs from the generation's without a reason are errors;
     with the evidence and the reason they are notes."""
     key = 'goriya@d3first'
-    base = {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 1.0, 'chain_bombs': 1.0,
+    base = {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 0.5, 'chain_bombs': 0.5,
                                   'bombs': [0, 8], 'bombs_share': 0.5},
             'harvested_fraction': 0.0}
     assert starts.start_rules(key, base) == ([], [])
@@ -148,20 +148,22 @@ def test_the_start_rules_are_errors_for_the_task_files_about_to_train():
     assert len(errors) == 2
     assert 'stages 1-5 kills at `(7, 0x49)` without `room_kills_evidence`' in errors[0]
     assert '`full_hp: 0.25`, the generation `0.5`, and gives no reason' in errors[1]
-    # The review of starts65: under `chain_hp: 1.0` the task's own `full_hp` is drawn only where the fitted table
-    # falls back; a warning (the share is owner question 28), never an error.
-    hidden, = notes
-    assert '`full_hp: 0.25` is hidden by `chain_hp: 1.0`' in hidden and '(none given)' in hidden
+    # At the generation's share (0.5: the owner, Dec 4, question 28) the task's own `full_hp` draws the other half.
+    assert notes == []
     stated = {'ram_randomization': {**broken['ram_randomization'],
                                     'room_kills_evidence': {'(7, 0x49)': 'gen3-goriya/s1: 0.02 at 20M steps'},
                                     'reasons': {'full_hp': 'the beam matters less here', 'hp': 'left behind'}}}
     errors, notes = starts.start_rules(key, stated)
-    assert errors == [] and len(notes) == 4
+    assert errors == [] and len(notes) == 3
     assert 'evidence: gen3-goriya/s1' in notes[0] and 'reason: the beam matters less here' in notes[1]
-    assert 'gives a reason for `hp`' in notes[2] and '(the beam matters less here)' in notes[3]
-    halved = {'ram_randomization': {**stated['ram_randomization'], 'chain_hp': 0.5,
-                                    'reasons': {**stated['ram_randomization']['reasons'], 'chain_hp': 'more lows'}}}
-    assert not any('is hidden by' in note for note in starts.start_rules(key, halved)[1])
+    assert 'gives a reason for `hp`' in notes[2]
+    # The review of starts65: a task that sets `chain_hp: 1.0` itself draws its own `full_hp` only where the fitted
+    # table falls back; a warning, never an error.
+    whole = {'ram_randomization': {**stated['ram_randomization'], 'chain_hp': 1.0,
+                                   'reasons': {**stated['ram_randomization']['reasons'], 'chain_hp': 'more arrivals'}}}
+    errors, notes = starts.start_rules(key, whole)
+    assert errors == [] and len(notes) == 5
+    assert '`full_hp: 0.25` is hidden by `chain_hp: 1.0`' in notes[-1] and '(the beam matters less here)' in notes[-1]
 
 
 def test_the_inputs_report_says_what_the_table_was_fitted_from(tmp_path):
@@ -171,8 +173,8 @@ def test_the_inputs_report_says_what_the_table_was_fitted_from(tmp_path):
     table.write_text('{"9:0x27": [1.0, 2.0]}')
     assert 'old format' in inputs.table_says(tmp_path, {None}) and '**' in inputs.table_says(tmp_path, {'2.0.2.0'})
     cell = inputs.start_rules('boss-manhandla@d3first',
-                              {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 1.0,
-                                                     'chain_bombs': 1.0, 'bombs': [2, 8], 'bombs_share': 0.5,
+                              {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 0.5,
+                                                     'chain_bombs': 0.5, 'bombs': [2, 8], 'bombs_share': 0.5,
                                                      'room_kills_need_evidence': True},
                                'harvested_fraction': 0.0}, str(tmp_path / 'harvested' / 'boss-manhandla'))
     assert cell == 'arrivals_from none named; **bombs [2, 8]: no reason**'

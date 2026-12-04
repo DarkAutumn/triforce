@@ -583,12 +583,12 @@ are built; the numbers wait for 2.0.2.0's whole games (nothing below has been ru
 training of any `d3first` task is refused at launch (`triforce.inputs.check_arrival_table`, below; the review of Dec
 3: before, the tasks silently drew nothing from the table); a PPO arm that must train before the refit says so in its
 overlay (`chain_hp: 0`, `chain_bombs: 0`, with their reasons). The commit that brings the refitted table switches
-every task to it, with no other edit. The share of 1.0 is the builder's reading of the owner's words, not yet ruled
-(question 28 of `~/zelda/2.0.3.0-scout.md`).
+every task to it, with no other edit. The share is 0.5 (the owner, Dec 4, question 28 of
+`~/zelda/2.0.3.0-scout.md`: "the share of resets drawn from real arrivals 0.5"; it was 1.0, the builder's reading).
 
 **The generation's defaults** are in `specialists/d3first/_generation.yaml`, which every `d3first` task extends: the
-hearts and bombs draws (`ram_randomization`'s `chain_hp: 1.0` and `chain_bombs: 1.0`, every seed reset from the
-fitted table, and under them `hp`, `full_hp`, `bombs`, `bombs_share`, the draws of 2.0.1.0 and 2.0.2.0),
+hearts and bombs draws (`ram_randomization`'s `chain_hp: 0.5` and `chain_bombs: 0.5`, half the seed resets from the
+fitted table, and for the other half `hp`, `full_hp`, `bombs`, `bombs_share`, the draws of 2.0.1.0 and 2.0.2.0),
 `harvested_fraction` (0: a task states its own share), `arrivals_from: 2.0.2.0` (the previous model) and the
 staged-kill switch. A task file states only what it draws otherwise.
 
@@ -598,9 +598,9 @@ staged-kill switch. A task file states only what it draws otherwise.
   finds the differences (it reads the generation's block), `tests/test_starts.py` fails on one without a reason,
   and `scripts/training_starts.py` lists it as an error. One has none on record today and waits for one or for its
   removal (`AWAITING_A_REASON` in the test): boss-manhandla `bombs: [2, 8]`. (boss-aquamentus and wallmaster drew
-  `chain_hp: 1.0` without a reason; that is the generation's default now, so their files no longer state it.)
-  ganon, patra and wizzrobe state the families' `chain_hp: 0.5` themselves (the generation's block wins over a
-  family's file) and keep their reasons, as boss-digdogger, like-like and vire do.
+  `chain_hp: 1.0` without a reason; the generation's share is 0.5 now, so their files no longer state it.) ganon,
+  patra, wizzrobe, boss-digdogger, like-like and vire stated `chain_hp: 0.5` with reasons from the old table's rounds;
+  that is the generation's share since Dec 4, so they no longer state it (an idle reason is flagged).
 - **Staged kills are off.** `_generation.yaml` clears what a family's own file stages (`room_kills: null`: a YAML
   null takes a map of the extended files away) and sets `room_kills_need_evidence`; the loader then refuses a
   `room_kills` entry without a `room_kills_evidence` entry of the same key, which must cite the run (`NAME/RUN`) or
@@ -635,8 +635,8 @@ staged-kill switch. A task file states only what it draws otherwise.
   falls back, and refuses one that neither the table (`unfitted`) nor the task declares
   (`ram_randomization.fallback_doors: {DOOR_GLOB: 'why'}`, read by the check only). A task that names no model
   reads the old format as before; `chain_bombs` is refused on it. `scripts/training_starts.py` warns of every
-  override a share of 1.0 hides (drawn only at fallback doors: Gleeok's `full_hp: 0.25`, Manhandla's `bombs: [2,
-  8]`).
+  override a task's own share of 1.0 hides (drawn only at fallback doors; none today: under the builder's 1.0 they
+  were Gleeok's `full_hp: 0.25` and Manhandla's `bombs: [2, 8]`).
 - **Harvested arrivals** (`python -m triforce.arrivals`, its module doc). `harvest --model 2.0.2.0 --out DIR` (a
   queue job) plays each of the model's whole-game replays once on the emulator and writes the machine before every
   room entry the route makes (`DIR/<family>/d3first_<door>_h<seed>_<n>.state`, at most 300 a door), with

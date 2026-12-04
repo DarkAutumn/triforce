@@ -188,7 +188,7 @@ def test_the_shipped_tasks_declare_every_input_they_draw():
     """Every task of specialists/ passes its checks on this checkout's data (the declarations of round 40); until
     the refit from 2.0.2.0's whole games is committed (`triforce/chain_hp.d3first.json` of format 2, fitted from
     2.0.2.0), every task drawing that table is refused instead: all of the d3first generation's tasks (its
-    `_generation.yaml` draws `chain_hp` and `chain_bombs` 1.0 and names 2.0.2.0) and the experiments extending them."""
+    `_generation.yaml` draws `chain_hp` and `chain_bombs` 0.5 and names 2.0.2.0) and the experiments extending them."""
     require_rom()
     table = json.loads(Path(chain_hp.table_path('d3first')).read_text(encoding='utf-8'))
     refit = 'doors' in table and (table.get('provenance') or {}).get('model') == '2.0.2.0'

@@ -35,11 +35,8 @@ reward:
 obs:
   objective: true
   target: true
-ram_randomization:
-  chain_hp: 0.5
-  reasons:
-    chain_hp: 'Round 29''s third round (specialists/like-like.yaml): half the resets into a profiled room take the
-      hearts chains bring there (9:0x41 and 9:0x51 are entered with under four).'
+# Half the resets take their hearts from the refitted table, the generation's share since the owner's answer to
+# question 28 (Dec 4), so this file no longer states its `chain_hp: 0.5` (the family's, with round 29's reason).
 items:
   bombs: tenth
 clips:

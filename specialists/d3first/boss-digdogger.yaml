@@ -27,19 +27,18 @@ reward:
 obs:
   objective: true
   target: true
-# Teach61 (Dec 2): half the resets from the chain table (was all), the other half hurt, 15-45% of max. Stage60's
-# chains from D5's triforce bring Link to 7:0x1c with 2-3.5 hearts in 38 of 244 arrivals and s1-c1 passed 13 of them
-# (gen1 34 of 38); the table draws 2-3.5 hearts in 17% of 7:0x1c's resets, this file 42% (at 9 hearts' max).
+# Teach61 (Dec 2): half the resets from the chain table (was all; since the owner's answer to question 28, Dec 4,
+# the generation's share, so no longer stated here), the other half hurt, 15-45% of max. Stage60's chains from D5's
+# triforce bring Link to 7:0x1c with 2-3.5 hearts in 38 of 244 arrivals and s1-c1 passed 13 of them (gen1 34 of
+# 38); the table draws 2-3.5 hearts in 17% of 7:0x1c's resets, this file 42% (at 9 hearts' max).
 ram_randomization:
   hp:
   - 0.15
   - 0.45
-  chain_hp: 0.5
   reasons:
     hp: 'Teach61 (Dec 2): the half of the resets not from the chain table start hurt, 15-45% of max: Stage60''s chains
       from D5''s triforce bring Link to 7:0x1c with 2-3.5 hearts in 38 of 244 arrivals and gen2-boss-digdogger/s1-c1
       passed 13 of them (gen1 34 of 38); the table draws 2-3.5 hearts in 17% of 7:0x1c''s resets, this draw 42%.'
-    chain_hp: 'Teach61 (Dec 2): half the resets from the chain table (was all), the other half the hurt draw above.'
 items:
   bombs: free
   recorder: true

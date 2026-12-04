@@ -97,8 +97,8 @@ there).
   into the checklist too.
 - **The start rules for 2.0.3.0 (the owner, Dec 3; built by Starts65, nothing run):** every `d3first` task draws its
   hearts and bombs as `specialists/d3first/_generation.yaml` says or gives the reason in
-  `ram_randomization.reasons`; the generation draws every seed reset's hearts and bombs from the table refitted from
-  `arrivals_from: 2.0.2.0`'s whole games (`chain_hp`, `chain_bombs` 1.0: the builder's share, owner question 28), and
+  `ram_randomization.reasons`; the generation draws half the seed resets' hearts and bombs from the table refitted
+  from `arrivals_from: 2.0.2.0`'s whole games (`chain_hp`, `chain_bombs` 0.5: the owner, Dec 4, question 28), and
   until that table exists **a training of any `d3first` task is refused at launch** (`inputs.check_arrival_table`;
   an arm that must train sooner states `chain_hp: 0`, `chain_bombs: 0` with reasons in its overlay); a seed door the
   refitted table falls back at is declared by the table (after a route change) or the task (`fallback_doors`);
