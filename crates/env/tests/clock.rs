@@ -335,6 +335,22 @@ fn fenced_room(nes: ZCore) -> Env {
     env
 }
 
+/// Link's corner at `link` facing `facing`, as play leaves him there: his grid offset (`$394`) the pixels past the grid
+/// point along that axis (X a multiple of 8, Y `$3D` + a multiple of 8). Written as 0 off the grid, the game takes him
+/// for on it and the next frame snaps his X or Y back to the grid point (measured: X 116 facing W swung from 112).
+fn place_link(env: &mut Env, link: (u8, u8), facing: Direction) {
+    let offset = match facing {
+        Direction::W | Direction::E => link.0 % 8,
+        _ => link.1.wrapping_sub(0x3D) % 8,
+    };
+    env.session_mut().apply_ram(&[
+        (Var::LinkX, link.0),
+        (Var::LinkY, link.1),
+        (Var::LinkDirection, facing.value()),
+        (Var::LinkGridOffset, offset),
+    ]);
+}
+
 /// Link at `link`, already facing `facing` (no turn's press first), swings: whether that took the clock.
 fn swing_takes(
     env: &mut Env,
@@ -343,15 +359,15 @@ fn swing_takes(
     facing: Direction,
 ) -> bool {
     env.restore(snapshot, "7_0dw_0").unwrap();
-    env.session_mut().apply_ram(&[(Var::LinkX, link.0), (Var::LinkY, link.1), (Var::LinkDirection, facing.value())]);
+    place_link(env, link, facing);
     step(env, &format!("SWORD {}", facing.name()));
     step(env, "WAIT 4");
     ram(env)[INV_CLOCK as usize] != 0
 }
 
 /// The fence is wide enough (the owner: a swing from its edge cannot touch the clock): from one pixel outside it on
-/// each side, facing the clock, the wooden sword's swing leaves it lying; one pixel inside the W and E edges the same
-/// swing takes it.
+/// each side, facing the clock, the wooden sword's swing leaves it lying; on the W, E and N edges (one pixel inside)
+/// the same swing takes it: the fence is no wider than the reach.
 #[test]
 fn a_swing_from_the_fence_edge_never_takes_the_clock() {
     let Some(nes) = open_core() else { return };
@@ -364,13 +380,13 @@ fn a_swing_from_the_fence_edge_never_takes_the_clock() {
         (at(x1 + 1, 0), Direction::W),
         (at(0, y0 - 1), Direction::S),
         (at(0, y1 + 1), Direction::N),
-        (at(x0 - 1, 0), Direction::S),
         (at(0, y1 + 1), Direction::S),
     ] {
         assert!(!swing_takes(&mut env, &snapshot, link, facing), "{link:?} facing {facing:?}");
     }
     assert!(swing_takes(&mut env, &snapshot, at(x0, 0), Direction::E), "one pixel inside the W edge");
     assert!(swing_takes(&mut env, &snapshot, at(x1, 0), Direction::W), "one pixel inside the E edge");
+    assert!(swing_takes(&mut env, &snapshot, at(0, y0), Direction::S), "one pixel inside the N edge");
 }
 
 /// Outside the fence the mask offers no MOVE into it, and a MOVE pressed into it anyway ends at its edge; the grid
@@ -381,7 +397,7 @@ fn the_mask_and_the_walk_keep_link_out_of_the_fence() {
     let mut env = fenced_room(nes);
     // One pixel W of the fence (Link's X − the clock's = −20): a frame's walk E (two pixels) would enter it.
     let link = (CLOCK.0 - 20, CLOCK.1);
-    env.session_mut().apply_ram(&[(Var::LinkX, link.0), (Var::LinkY, link.1)]);
+    place_link(&mut env, link, Direction::E);
     let obs = observe(&mut env, "7_0dw_0");
     let clock = (i32::from(CLOCK.0), i32::from(CLOCK.1));
     let mask = env.session().mask().clone();

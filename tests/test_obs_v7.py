@@ -99,8 +99,9 @@ def test_under_the_clock_every_monster_reads_standing_and_harmless(game):
     """2.0.3.0 (the owner, Dec 4; ``~/zelda/2.0.3.0-clocks.md`` §1A): with ``InvClock`` ($66C) held nothing harms on
     touch and a monster the clock stops has velocity 0, whatever its direction and q-speed bytes kept, so every
     ``entity_contact`` row reads standing and harmless (0, 0, 0, no contact, far), the engine's and the bench's numpy
-    alike; the same RAM without the clock reads a Goriya walking at Link (Dungeon 7, 7_79s_0)."""
-    game.load(str(REPO_STATES_DIR / '7_79s_0.state'), randomize_rng=False)
+    alike; the same RAM without the clock reads a Red Goriya walking at Link (Dungeon 1, 1_44w_0, the clocks doc's
+    Goriya room; 7_79s_0's saved room holds no monster)."""
+    game.load(str(REPO_STATES_DIR / '1_44w_0.state'), randomize_rng=False)
     moves = ('MOVE N 8', 'MOVE W 8', 'MOVE E 8', 'MOVE S 8')
     for step in range(80):
         obs = _native.observe(game.state)
