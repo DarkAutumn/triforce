@@ -62,7 +62,7 @@ impl Font {
     }
 
     /// The game's own font, from the ROM's program (`prg`): its digits, letters and punctuation, a colon and a plus
-    /// made from its full stop and dash (it has neither), and a slash.
+    /// made from its full stop and dash (it has neither), and a slash, a percent sign and a "greater than".
     pub fn game(prg: &[u8]) -> Font {
         let tiles = zelda::graphics::background_patterns(prg, true);
         let tile = |i: u8| -> [bool; 64] { std::array::from_fn(|p| tiles.0[usize::from(i)][p] != 0) };
@@ -111,6 +111,20 @@ impl Font {
             slash[r * 8 + c + 1] = true;
         }
         glyphs.insert('/', slash);
+        // A percent: the slash with a two-pixel dot at its top-left and its bottom-right.
+        let mut percent = slash;
+        for (r, c) in [(0, 0), (0, 1), (1, 0), (1, 1), (5, 5), (5, 6), (6, 5), (6, 6)] {
+            percent[r * 8 + c] = true;
+        }
+        glyphs.insert('%', percent);
+        // A "greater than", two pixels wide, its point at the middle of the seven rows.
+        let mut greater = [false; 64];
+        for r in 0..7usize {
+            let c = 1 + r.min(6 - r);
+            greater[r * 8 + c] = true;
+            greater[r * 8 + c + 1] = true;
+        }
+        glyphs.insert('>', greater);
         Font { kind: Kind::Tiles(glyphs), glyphs: Mutex::new(HashMap::new()) }
     }
 

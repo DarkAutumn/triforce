@@ -93,6 +93,68 @@ fn skips_leave_out_exactly_the_menu_and_scroll_frames() {
     assert!(menu_frames > 100 && scroll_frames > 1000, "the run menus {menu_frames} frames, scrolls {scroll_frames}");
 }
 
+/// A planned replay (a scene's fast-forward, its end, its later entry) shows replay frame `frames[i]` on frame
+/// `delay + i`, the same picture the replay shows there drawn any other way, and nothing before its entry or past
+/// its last frame; its frame map is its plan, from its entry.
+#[test]
+fn a_planned_replay_shows_its_frames_from_its_entry() {
+    let Some(rom) = rom() else { return };
+    let plain = ReplayRender::open(Arc::clone(&rom), golden(), ReplayMode::Overlay, Skips::default(), 20_000).unwrap();
+    let frames = vec![20_000, 20_003, 20_006, 20_100];
+    let planned = ReplayRender::open(Arc::clone(&rom), golden(), ReplayMode::Overlay, Skips::default(), 0)
+        .unwrap()
+        .planned(frames.clone(), 10)
+        .unwrap();
+    assert!(planned.at(9).unwrap().is_none() && planned.replay_frame(9).unwrap().is_none(), "before its entry");
+    for (i, &f) in frames.iter().enumerate() {
+        let (a, b) = (planned.at(10 + i as u64).unwrap().unwrap(), plain.at(u64::from(f - 20_000)).unwrap().unwrap());
+        assert_eq!((a.x, a.y, &a.image), (b.x, b.y, &b.image), "frame {} shows replay frame {f}", 10 + i);
+    }
+    assert!(planned.at(14).unwrap().is_none(), "past its last frame");
+    let dir = tempfile::tempdir().unwrap();
+    let assets = video_render::assets::Assets::new(dir.path(), rom.prg());
+    assert_eq!(planned.frame_map(&assets, |_, _| {}).unwrap().frames(), frames);
+    assert!(planned.key != plain.key, "a plan is part of what names the picture");
+    let backwards = ReplayRender::open(Arc::clone(&rom), golden(), ReplayMode::Overlay, Skips::default(), 0).unwrap();
+    assert!(backwards.planned(vec![5, 4], 0).is_err(), "a plan goes forward");
+}
+
+/// An overlay's highlights sit on its play area in the world: every lit frame of a stretch of fighting (the d3first
+/// run's 3x4b; the corpus's golden run has no TARGETS) lies within the columns of the room drawn then and starts no
+/// higher than its top (the HUD's rows are not lit), and they are the as-played lights moved there.
+#[test]
+fn an_overlays_highlights_sit_on_its_play_area() {
+    let Some(rom) = rom() else { return };
+    let run = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../replays/2.0.1.2_d3first_single-run_single-network_136843f.tfreplay"))
+    .unwrap();
+    let detail = 2;
+    let open = |mode| {
+        let render = ReplayRender::open(Arc::clone(&rom), run.clone(), mode, Skips::default(), 7400).unwrap();
+        Arc::new(render.highlighting().unwrap())
+    };
+    let (overlay, played) = (open(ReplayMode::Overlay), open(ReplayMode::AsPlayed));
+    let lit_overlay = video_render::highlight::Highlights::new(Arc::clone(&overlay), detail).unwrap();
+    let lit_played = video_render::highlight::Highlights::new(Arc::clone(&played), detail).unwrap();
+    assert_eq!(lit_overlay.size(), (world::WIDTH, world::HEIGHT));
+    let mut lit = 0;
+    for t in 0..600 {
+        let (Some(on), Some(screen)) = (lit_overlay.at(t).unwrap(), lit_played.at(t).unwrap()) else { continue };
+        let (px, py, w, _) = overlay.place(t).unwrap().expect("a lit frame shows the room");
+        let d = detail as i32;
+        assert!(on.x >= px * d && on.x + on.image.width as i32 <= (px + w as i32) * d, "frame {t}: in the room");
+        assert!(on.y >= py * d, "frame {t}: nothing over the HUD's rows");
+        // The same lights: the screen's, less the rows above the play area, moved to the room.
+        assert_eq!(on.x - screen.x, px * d, "frame {t}");
+        let cut = (on.y - py * d) - (screen.y - 64 * d);
+        assert!(cut >= 0, "frame {t}");
+        let row = screen.image.width as usize * 4;
+        assert_eq!(on.image.rgba[..], screen.image.rgba[cut as usize * row..], "frame {t}");
+        lit += 1;
+    }
+    assert!(lit > 100, "{lit} frames lit");
+}
+
 /// The overlay's picture lands where its rooms are: during play and through every room scroll of the run's first
 /// part, its pixels are mostly those of the rooms' renders at that place in the world (the rest: sprites, opened
 /// doors, found secrets), up to the palette (a dark room, and the rooms around it while the palette fades). A few
@@ -210,6 +272,19 @@ fn the_index_finds_the_visits_and_where_monsters_spawned() {
     let index = render.replay_index(&assets, |_, _| {}).unwrap();
     assert_eq!(index.flags.len(), render.replay_frames() as usize);
     assert_eq!(render.replay_index(&assets, |_, _| panic!("indexed again")).unwrap(), index, "read back");
+    // To a horizon (a range that ends at a place): the whole index cut there (1000 frames into a visit, its monsters
+    // all out), kept as a prefix that serves a nearer horizon without indexing again, and no further one.
+    let h = index.visits[index.visits.len() / 2].start + 1000;
+    let near_dir = tempfile::tempdir().unwrap();
+    let near_assets = video_render::assets::Assets::new(near_dir.path(), rom.prg());
+    let open = |h| ReplayRender::open(Arc::clone(&rom), golden(), ReplayMode::Overlay, Skips::default(), 0).unwrap()
+        .to_horizon(Some(h));
+    assert_eq!(open(h).replay_index(&near_assets, |_, _| {}).unwrap(), index.clone().truncated(h));
+    let nearer = open(h - 500).replay_index(&near_assets, |_, _| panic!("indexed again")).unwrap();
+    assert_eq!(nearer, index.clone().truncated(h - 500));
+    let mut further = false;
+    open(h + 500).replay_index(&near_assets, |_, _| further = true).unwrap();
+    assert!(further, "a prefix serves no further horizon");
     let visits = &index.visits;
     assert_eq!((visits[0].level, visits[0].room), (0, 0x77), "the run starts in ox77");
     for pair in visits.windows(2) {
@@ -217,6 +292,11 @@ fn the_index_finds_the_visits_and_where_monsters_spawned() {
     }
     let with_monsters = visits.iter().filter(|v| !v.monsters.is_empty()).count();
     assert!(with_monsters * 2 > visits.len(), "{with_monsters} of {} visits have monsters", visits.len());
+    // Much of a run is played in rooms at rest (the frames a held room is taken from: the golden run's 48%, its title
+    // and caves the rest); never while scrolling.
+    let at_rest = index.flags.iter().filter(|&&f| f & visits::AT_REST != 0).count();
+    assert!(at_rest * 3 > index.flags.len(), "{at_rest} of {} frames at rest", index.flags.len());
+    assert!(index.flags.iter().all(|&f| f & visits::AT_REST == 0 || f & visits::SCROLLING == 0));
 
     let mut p = player(&rom);
     let (mut checked, mut v) = (0usize, 0usize);
@@ -226,7 +306,7 @@ fn the_index_finds_the_visits_and_where_monsters_spawned() {
         let f = p.frame() - 1;
         let ram = p.nes().ram();
         let flags = (u8::from(menuing(ram)) * visits::MENUING) | (u8::from(ram[0x12] == 7) * visits::SCROLLING);
-        assert_eq!(index.flags[f as usize], flags, "frame {f}'s flags");
+        assert_eq!(index.flags[f as usize] & (visits::MENUING | visits::SCROLLING), flags, "frame {f}'s flags");
         let entered = ram[0x12] == 4 && ram[0x11] != 0;
         if entered && !entering {
             entries.push((f, ram[0x10], ram[0xEB]));

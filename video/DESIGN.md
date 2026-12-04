@@ -189,20 +189,29 @@ flowchart LR
 ## Scenes (built Nov 28: the format, the screen, the stand-in voice, `video/view.py`)
 
 The video is made of **scenes** (the owner also says segments), one text file each, `video/scenes/<name>.scene`,
-edited by hand in any editor: YAML on top (canvases, cameras, shots), a line `---`, then the **script** as plain
-prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to work", the script never inside code.
+edited by hand in any editor: YAML on top (canvases, cameras, panels, shots), a line `---`, then the **script** as
+plain prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to work", the script never inside code.
 
 - **Canvas**: as in "The model". `overworld`, `dungeons`, `dungeon1`-`dungeon9` and each one's `-enemies` layer are
   built in (named, never defined); a scene defines only the canvases it composes, as a list of items, each at x, y,
   z, scale, with `dim` and `transparency`: `- canvas: NAME` (with `animation-speed`: 1 the game's, 0.5 half), or
-  `- replay: PATH` (relative to the checkout): `mode: overlay` (only the play area, over the room it is in, in world
-  coordinates: the overworld at 0, 0) or `as-played` (the whole screen, a 256 x 240 box at x, y); `menus: false`
-  and `scrolls: false` leave the menuing and the room scrolls out; `start` a replay frame or `first-drawn` (the
-  default: the first frame that draws anything); `skip-title-screen: true` instead of `start` (the owner, Nov 29:
-  "skip the big sit where we wait on the main menu"): from the game's start, the first frame past the title and the
-  file menu, just after Start is pressed on the file to play (`Moments::started`; the full run's: frame 4073, 108
-  frames before Link can move). A replay plays on the scene's clock (frame t of the scene is its
-  frame t). A canvas is the size of the canvases on it; a replay draws over them wherever it goes. **An item's x and
+  `- replay: PATH` (relative to the checkout): `mode: follow-room` or `follow-link` (only the play area, over the room
+  it is in, in world coordinates, a camera following it on the room or on Link: "Following a run"; until Nov 30 one
+  mode, `overlay`, the owner: "confusing"; `hold-rooms: true` holds each room it leaves, "Following a run") or
+  `as-played` (the whole screen, a 256 x 240 box at x, y); `menus: false`
+  and `scrolls: false` leave the menuing and the room scrolls out; `start` a replay frame, `first-drawn` (the
+  default: the first frame that draws anything) or a place in the run (below: `start: 3x4d-10`);
+  `skip-title-screen: true` instead of `start` (the owner, Nov 29: "skip the big sit where we wait on the main
+  menu"): from the game's start, the first frame past the title and the file menu, just after Start is pressed on
+  the file to play (`Moments::started`; the full run's: frame 4073, 108 frames before Link can move). A replay plays
+  on the scene's clock (frame t of the scene is its frame t; one a camera jumps to, from the jump's frame: "Following
+  a run"). `name:` names it for cameras, jumps and panels; `until:` a place in its run where it stops drawing (the
+  owner: "each replay has its own end"); `play:` its stretches played faster, slower or with other sound, `- {from:
+  3x3d, to: 4x71, speed: 3, sound: {effects: false}}` (speed 3: every third frame; 0.5: slow motion, each frame shown
+  twice, its game sound stretched over both, an octave lower (the owner, Dec 1); at least 1/60, a game frame a second;
+  `sound` the parts changed, the rest the replay's own; both back to the replay's own at `to`). view.py's + and -
+  play on top of it (0.5 at 30 frames a second: a quarter of the game's). A canvas is the size of the canvases on it; a
+  replay draws over them wherever it goes. **An item's x and
   y, and a camera's anchors, may measure canvases** (the owner, Nov 29: "I'd like it expressed that way in the yaml
   too, not a hard value"): a number or a sum of numbers and `<canvas>.<left|top|width|height|right|bottom>` with
   spaces around ` + ` and ` - ` (`x: overworld-alive.width`), worked out once every canvas's size is known; a
@@ -242,11 +251,18 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   a process, shared by a scene's maps and its rebuilds (the map and the hold are only how its canvas is cut). Each
   room is a live render the camera skips when it is off screen, and an opaque one: what it covers whole is not drawn
   (the monsters walking under a room being played); frames render side by side (about 20 ms a 1920 x 1080 frame).
-- **What an as-played replay carries** (the owner, Nov 29: flags on the replay item, never a mode of their own), each
-  placed by `x`, `y` from the game's top-left in the game's pixels (the game is 256 x 240; the screen at the camera's
-  4.5 shows 426 across) and drawn `detail` times finer than the canvas (`Live::detail`, default 6: sharp where the
-  game is scaled up): `controller: {x, y, width, detail}`, the pad it is played with, the buttons held lit frame for
-  frame (`video_render::controller`); `splits: {x, y, width, height, detail, font, title, subtitle, splits}`, a
+- **Panels** (the owner, Nov 30: "the controller and the splits are a new concept. They aren't a camera [...] Panels
+  sit on top of cameras", connected to the screen as cameras are, "a 'when' or 'stop' or something to get rid of
+  them"): a scene's `panels:`, each by name, on the screen over every camera (a panel's z is over any camera's; `z`
+  orders panels), opaque to the game (it is never drawn over or under one), showing the run of `follow`: a camera
+  following a run (the run it shows: through a jump, the one it leaves until halfway, then the one it goes to) or a
+  replay item's name. `x`, `y` in screen pixels; `width` x `height` in the panel's own pixels, each `scale` screen
+  pixels wide (a panel in the game's pixels beside a game zoomed 4.5 takes 4.5: the game's font is drawn in whole
+  multiples of its 8 pixels, so the scale keeps its letters as they were), drawn `detail` times finer (`Live::detail`);
+  `from` and `until` when it shows (a time from the scene's start, `90s`, or a place in the run it follows; without
+  them the whole scene). Until Nov 30 they were keys of an as-played replay item. `content:` what it shows:
+  `controller` (as tall as its width makes it), the pad it is played with, the buttons held lit frame for
+  frame (`video_render::controller`); `splits` (with `title`, `subtitle`, `splits`), a
   speedrun's splits panel (`video_render::splits`): each split `{name, level (1-9 or zelda), wr, boss}`, the world
   record's time there and the monster drawn beside it, in the split's level's colours; the run's time at a level is
   the first frame of its Triforce piece touched (mode `$12`), Zelda's the first frame of mode `$13`, the timer from
@@ -260,7 +276,7 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   once the last split is taken); the plate,
   title and column heads drawn once, a frame only what changes, and a frame showing what the last showed is that
   picture again (the time moves a tenth every 6 frames); a boss icon scaled and placed by the box of all its
-  frames, so it does not pulse; `room-names: true` or `{x, y, width, height, detail, font}`, each room with a
+  frames, so it does not pulse; `room-names`, each room with a
   canonical name (`triforce/game.yaml`'s names ending in `*`, the owner's) on a plate once Link plays in it (the
   owner: after the room's scroll, not during it; game mode 5, a level's curtain open): in 0.4 s, held 2.5 s, out
   0.6 s, the next
@@ -268,10 +284,33 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   scaled by whole numbers, a colon and a plus made from its full stop and dash, a slash drawn in their stroke; no
   `%` or `·`; the owner's choice for the full run), a family fontconfig knows (`FiraCode Nerd Font`, `Noto Sans`,
   regular and bold) or a font file (`video_render::text`, `fontdue`).
-  The three keep to the frames the replay shows (its timeline: `ReplayRender::frame_map`, from the replay's index when
-  `menus: false` or `scrolls: false` leaves frames out; the splits' timer is the run's, so it counts the frames left
-  out and jumps over them); their `x` and `y` may measure canvases like an item's (a canvas's own `top` and `left`
-  are 0 and measure nothing).
+  A panel shows a list of replay frames, one a scene frame (`Pad`, `Panel`, `RoomNames` take `Arc<[u32]>`: across a
+  jump back in a run it goes backwards); the run's own, from its timeline (`ReplayRender::frame_map`), when it follows
+  a replay; the splits' timer is the run's, so it counts the frames left out and jumps over them, and jumps with the
+  camera from run to run. A panel following a camera shows one replay file's runs (two files: an error).
+- **The HUD** (`content: hud`; the owner, Nov 30: "our own nice looking hud up top", "as wide as the gameplay camera
+  is", "the same height as the in game's hud would take up at this scale"; a first draft for his feedback): the
+  game's status bar is gone with the overlay, so the camera is 1152 x 792 (a room exactly 4.5 both ways) at y 288
+  and the HUD panel takes the 1152 x 288 above it (the status bar's 64 rows at 4.5), in screen pixels, every
+  picture the game's own at whole multiples (3, the hearts "smaller not scaled up"). Left to right: **the drops**
+  (the owner's zelda-autosplit drop tracker, ported as `zelda::drops`: each monster on screen that can drop
+  something, once per type and outcome, animating, and what its kill drops next: the table's item and its chance, a
+  forced fairy on the 16th kill, the forced help drop on the 10th, bombs if a bomb makes that kill; Gels, Keese,
+  Like-Likes, Bubbles and the flying Ghini are never listed; each monster as it stands at a start of its own in the
+  room's palette, a Zora surfaced, a Leever up: the owner, "make sure you capture the 'popped up' version of zora");
+  **the counters** (the fairy streak `WorldKillCount` /16, the 10th-kill bomb counter `HelpDropCount` /10, the drop
+  table's cycle `WorldKillCycle`), gold when the next kill is the forced one; **the items** the run picks up (any
+  frame it shows has them), each greyed out until Link has it, the sword the one he holds, the bombs greyed at none,
+  the B item (`SelectedItemSlot`) in a yellow box (the owner: yellow, "not gold like we have for in-game
+  highlighting"; it replaces the B and A boxes); **RESOURCES**, a box of keys, bombs and rupees in that order (one
+  digit each for keys and bombs in these runs, room for three for the rupees: the owner, Nov 30), over **LIFE**, a box
+  of the hearts (the game's tiles, two rows of 8, the first 8 below, `Text_FormatHeartRows`' fill: the heart after
+  the full ones half at `HeartPartial` $01-$7F, full from $80). Items are `zelda::graphics::sprites::item_sprites`
+  (asm:Item_DrawBySlot: each slot's palette, the grade's for the sword, arrow, candle, potion and ring, the magic
+  sword's own image; the rupee and the heart in their second palette, orange and red). What it shows of each replay
+  frame is read once from the RAM (`hud::states`: one pass, side by side, 64 bytes a frame, kept under the replay's
+  assets); the boxes and labels are drawn once, a frame only what changes over them.
+- **What a replay carries**:
   `sound: {music: false, effects: true, low-health-beep: false, volume: 1}` (as-played or overlay; each part on unless
   named off; without the key the replay is silent): the game's own sound as it was played, on the frames the replay
   shows (the owner, Nov 29: "sound-effects only, no music, no low health sound" for the full run),
@@ -280,7 +319,9 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   60.0988 frames a second played at 60, 0.16% slow), a frame left out leaving its sound out; kept under
   `video/assets/sound/<replay SHA-1>/` by a hash of the code, the ROM, the frames and the mix. `--no-game-sound`
   leaves it out (a screenshot never makes it).
-  `highlights: true` (or `{detail: 6}`, at most 12): what the run was after, lit over the game in rainbow-gold (the
+  `highlights: true` (or `{detail: 6}`, at most 12; as played over the screen, an overlay over its play area where it
+  is in the world, nothing over the rows above it: `Highlights` cuts the lights at the play area's top and moves them
+  to the frame's place): what the run was after, lit over the game in rainbow-gold (the
   owner, Nov 29: the objective and its targets as one, "so it's obvious watching the replay"; gold the main colour, a
   wave of colours travelling through it; "I don't want a gold box"), `video_render::highlight`: each frame's TARGETS
   record (held until the next record or the next ROOM event; reward-only targets left out) found in the picture as
@@ -331,14 +372,48 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   width | all` or `zoom`), where it `start`s (`left`, `top-right`, `center`, `[x, y]`, or where its edges go:
   `{left|right: x, top|bottom: y}`, each a number or a sum measuring canvases) and its `moves` (`pan: <anchor>` by
   `speed` or `over` a duration, `hold`), on its own clock. `pan: {right: overworld-alive.width +
-  dungeons-alive.width}` takes the camera's right edge there.
+  dungeons-alive.width}` takes the camera's right edge there. Or it follows a run ("Following a run").
+- **Following a run** (the owner, Nov 30: the full run as highlights, the camera on Link, skipping ahead by zooming
+  out, across and back in on the run further on, "This should NOT stop the other runs"; names and keys the lead's):
+  a camera with `follow: <replay item>` (on its canvas, at numbers x and y, `follow-room` or `follow-link`) keeps in
+  its middle, on the scene's clock, not the shot's: with `follow-room` the room (the owner, Nov 30: "Overlay mode is
+  following link, but that's a strange way to watch the game [...] follow the ROOM", the screen wrap's long glide
+  across the map gone; `visits::room_path`: the middle of the play area as drawn, which slides through a room scroll
+  from the room left to the room entered, so the camera moves in the scroll's own frames and is centred when it
+  ends; a cut, a cave's picture over its room or a whirlwind, moves it at once), with `follow-link` Link
+  (`visits::follow_path`, the way before); its gaps held. `zoom: 1`
+  fits a room's play area (256 x 176) exactly across the camera's narrower way, the other way showing more (a
+  1152 x 1080 camera: 4.5 a game pixel, the rooms above and below in view). `jumps:`, each `{at, to, over: 2s,
+  zoom-out: 0.5}`: the frame the run followed first shows the place `at`, the camera leaves it for the replay item
+  `to`, which enters the scene then (from its own `start`: a run started where the next highlight is); over `over`
+  it eases from one room (or Link) to the other (smootherstep), the zoom dipping smoothly to `zoom-out` of itself
+  halfway (`zoom * zoom-out^(sin^2(pi s))`); the run left plays on to its own `until`. **A run is heard while the
+  camera is on it** (the owner, Nov 30: "the old sound needs to be left behind (fade out as we zoom out, fade in as we
+  zoom in)"): through a jump the run left fades out over its first half and the run gone to fades in over its
+  second, eased, each at its own level (`runs.Following.loudness`; the level eased sample by sample). `cam.done` is
+  its last run's last frame. **Held rooms** (`hold-rooms: true` on a replay in the world; the owner, Nov 30: a room
+  scrolled away from "is now the dungeon+enemy canvas under it, with respawned enemies and no hole in the wall"):
+  each room the run leaves stays as it left it, its last frame of play there (game mode 5, at rest: `visits::AT_REST`;
+  not the walk out through a wall, which draws none of its objects), one z under the run and over the maps and their
+  monsters, until the run leaves it again (A, B, A: A's first stay shows under B's and under A's second, which
+  replaces it once left); the room a run ends in held from its end (`video_render::held`: the frames from the
+  index, their play areas rendered once, side by side, and kept a file each under the replay's assets; a world canvas
+  of the pictures, each shown `during` its frames). A **place in a run**: a room, `3x4d` (the level, `x`, the room;
+  `o` the overworld), its nth entry `3x5c#2`,
+  and frames or seconds after or before it, `4x71+30`, `3x4d-10`, `4x31+0.5s` (the rooms Link comes to play in,
+  `Moments::rooms`: not a cave or a cellar). `trivideo.runs` works it all out from data (each run's frames: its
+  timeline, its stretches, its end; the jumps' frames; the camera's path; each run's loudness; each panel's frames)
+  and `scenes.schedule` from the replays once a scene; a run on an explicit timeline is `ReplayRender::planned`
+  (`frames[i]` on frame `delay + i`, nothing before or after), its sound a mix a frame (`video_render::sound`: both
+  tracks made all the time where the parts switch, seamless; a stretch's skipped frames' sound left out with them,
+  so a fast stretch is best silent).
 - **Shot**: the screen's arrangement for a span of time: the cameras it `show`s, each at a screen x, y and z (four
   in a grid, overlapping, ...), and when it ends: `for: 8.7s` or `87f` (frames), `until:` a condition
   (`overworld-cam.right = overworld-alive.right`, `cam.done`, `<`, `>=`, sums with ` + ` / ` - `; a list is AND),
   both: whichever comes first. A scene is its shots in the order written; each shot starts its cameras' clocks at 0.
 - **Screen**: the fixed 1920 x 1080 at 60 frames a second; nothing to define. `video_render::screen::render` draws
   a frame's views (camera pictures at their places, by z) and renders frames side by side, one thread a frame.
-- **Script**: `@M:SS` (or `@M:SS.fff`) starts a cue at that scene time; the lines under it are its text. `@0:00
+- **Script**: `@` and a moment starts a cue; the lines under it are its text. `@0:00
   [audio/intro0.wav]` plays that recording (a path under `video/`); without brackets the text is spoken by the
   **stand-in voice**, Kokoro-82M `am_michael` for the whole project (`trivideo.voice.VOICE`), until every cue has its
   recording. Kokoro runs in an environment of its own (`uv run --script trivideo/kokoro_worker.py`: torch and spaCy
@@ -346,16 +421,46 @@ prose. The owner, Nov 28: "editable by me [...] crack open notepad and go to wor
   (or its recording's file, size and time) and every other file there is deleted, so a changed cue leaves nothing
   behind. A cue that is still speaking when the next starts, or a script running past the picture (the last frame
   holds), is a warning.
+- **Moments** (the owner, Nov 30: "a frame count with `@1234f` [...] and a room which IS the games being rendered,
+  like ox77 [...] With an optional #N for the N'th time we entered that room", "respect the +/-100 format [...] a
+  common parsing thing we do that demands a real centralized function"): `scenes.moment` reads every "when" of a
+  scene, a cue's `@`, a panel's `from` and `until`, `--range`: a time from the scene's start (`1:30`, `1:30.5`,
+  `90s`, a bare number of seconds), a scene frame (`5400f`: the scene's own, 60 a second, not the game's), or a place
+  in the run the scene's camera follows (`ox77`, `3x5b#2` its second entry, `ox77#2+100` and `3x4d-10` frames after
+  or before it, `4x31+0.5s`): `runs.Position`, resolved by `scenes.scene_frame` to the first scene frame that shows
+  the place's replay frame or a later one (one camera following a run; a place in a stretch played faster lands on
+  the first frame past it). `0x..` is refused with a hint (ox for the overworld): in the owner's notation it is a
+  slip, and the overworld has a room of every number. A place cue's time is resolved when the sound is made
+  (`scenes.timed_cues`).
+- **Ranges** (the owner, Nov 30: "`--range ox77 3x5b#2` [...] That should hopefully cut rendering time down", "we
+  shouldn't process the rest of the frames of the replay unless we have to"): `view.py` and `render.py` take
+  `--range FROM TO`, two moments, the frames from FROM up to TO (not included), resolved at every build
+  (`scenes.span`). A range ending at a place sets a **horizon**: the replay frame every pass over the replay stops at
+  (`video_render::horizon`): its index, its moments, its HUD states, its held rooms (from the index's visits) and its
+  sound (its plan's frames). The place is found by reading the run's rooms a minute in, then twice as far each time;
+  the horizon is its replay frame and 10 s; while a run the scene draws would stand still inside the range (cut by the
+  horizon before it stops of itself), twice as far. A pass made to a horizon is kept as a prefix
+  (`<name>-to<N>.<ext>`) that serves any nearer one; the whole pass serves all. In a schedule to a horizon a place
+  past it is never reached: an item starting there is left out, an `until` or a stretch's end there is the run's end,
+  a jump there (and after it) is not made, a cue there is left out. A range ending at a time or a frame reads the
+  whole replay. The first range to 3x5b#2 of the full run with nothing kept (`--range ox77 3x5b#2`: frames 109-8611,
+  the horizon replay frame 13,284, 9.7% of the replay): finding the range (moments, index, schedule) 68.0 s → 7.6 s,
+  the first frames (HUD states, held rooms) 38.7 s → 6.3 s, the sound (the drawn runs' game sound, two cues spoken)
+  316.2 s → 34.9 s.
 - **`video/view.py SCENE`** builds the whole scene into memory, then plays it at 60 fps. Everything starts at once:
   each shown canvas is made with its stage in a thread of its own (a replay item's plays to its first drawn frame
-  there), the voice and the music in another, and rendering begins at once, each batch of frames as soon as the
-  stages it shows are made (the dungeons' frames render while the run over the overworld loads). The introduction:
-  2187 frames, 13.6 GB, about 40 s on the busy machine, nearly all of it the run's frames, which play in order (a
-  new cue's speech inside that); it refuses a scene that would
+  there), the voice and the music in another; then its frames are drawn by lanes as `render.py` draws them
+  (`movie.make_lanes`, `_video.render_lanes`: a worker a lane, a scene showing a replay built again for each, the
+  frames handed back in order; the owner, Nov 30: "Estimated time for view.py is 9 minutes, render.py took 1:20":
+  one set of stages draws a replay's frames one after another, 17 a second at a quarter of the size against 120 with
+  16 lanes, the same bytes). It refuses a scene that would
   leave less than 32 GB free (`--scale 0.5`). It pauses at the end; space, Restart (Home, R), -10 s / +10 s (Left,
-  Right), a frame either way (comma, period), Loop (L), a slider. Saving the scene file builds it again: a script edit
-  alone keeps the frames and only redoes the voice; a broken edit keeps the last good build playing and says why.
-  `--screenshot PATH --at SECONDS` saves one frame.
+  Right), a frame either way (comma, period), Loop (L), Mute (M, `--mute`), a slider; + and - play 10 frames a second
+  faster or slower (as `play-zelda.py`; below 10 by 5, 2, 1: 1 to 240, the label says the rate; a scene's slow
+  stretch slower again by its speed), silent away from 60 (the sound is made for 60 a second; it comes back at 60).
+  Saving the scene file builds it again: a script edit alone keeps the frames
+  and only redoes the voice; a broken edit keeps the last good build playing and says why. `--screenshot PATH --at
+  SECONDS` saves one frame.
 - **`video/render.py [SCENE ...]`** (the owner, Nov 30: headless, "write to disk regularly and quickly", never the
   whole scene in memory) writes each scene (every scene without a name) as `video/movies/<scene>.mp4`, a part
   (`--start`, `--max-frames`) as `<scene>.<first>-<end>.mp4`, picture and sound as `view.py` plays them.
@@ -387,6 +492,69 @@ Where it goes next (not built): runs laid over the map so every room always has 
 scheduled from each replay's index); text placed by room or on the screen with `from` / `for`; named cues that
 times and `until`s can refer to; easing, zooms, a camera following Link, transitions; beside each movie a JSON of
 its shot and cue times, which Remotion assembles with titles and captions.
+
+## The network (built Dec 1: the owner's four pieces, "build these things as best you can")
+
+What the network that plays a run was thinking, frame by frame, read back from the run itself: the danger tray under
+the controller, a flight over its weights, its whole computation as a chart, its attention over the game.
+
+- **The capture** (`trivideo.network.capture(REPLAY)`, `video/py/trivideo/network_capture.py`): the run played
+  again at **the replay's own commit** (META's `commit`: `git archive` of the crates and `triforce/` into
+  `video/assets/network/code-<commit>/`, its `_native` built there once; the current code diverges, 2.0.1.2's run at
+  frame 12,985 under `video`'s route data), every decision forced to the recorded action through an
+  `_native.ExternalQueue` (the policy's logits: the recorded action the only one), so the observations are the run's
+  own. It checks that the inputs replayed are the replay's, frame for frame, and that the checkpoint's distribution
+  matches the recorded one at every decision (within 0.1 nats above the record's floor of -254/16; 2.0.1.2's run:
+  8,723 decisions, at most 0.032), then runs the network once more with hooks: the trunk and its parts, the tile
+  grid's three conv maps, the transformer's tokens and Link's attention row (two layers, four heads), the three
+  towers' activations, the 48 largest weight x activation edges between each tower's layers, the action's three
+  distributions, the hit head's 352 dangers, the value, and the map's **saliency** (gradient x input at the tile
+  embedding, summed over channels, of the action taken). The file (`TFNET1`): a JSON header (each array's dtype,
+  shape, offset and scale; the layout: the trunk's parts, the action names, the parameter count), then the arrays,
+  probabilities as bytes, activations quantized to int8 / uint8 by the array's 99.9th percentile, the rest exact.
+  `video/assets/network/<replay sha1>/capture-<code hash>.bin`, 185 MB for 2.0.1.2's run (its replay alone 49 s).
+- **The weights** (`network.weights(REPLAY)`, `network_weights.py`, `TFWGT2`; `video_render::weights`): the
+  checkpoint's 4,960,772 parameters on one plane, each tensor a block in its true shape (inputs across, outputs down;
+  a conv's kernels as 3 x 3 tiles; a matrix more than 4 times longer than wide wrapped into near-square chunks;
+  biases and norms as thin strips beside their matrix), the network's parts in three bands as the data flows (WHAT
+  IT SEES and ATTENTION, POLICY, VALUE and DANGER): 3856 x 2400, about a screen's shape. The file keeps each weight's
+  value (NaN between blocks) and each tensor's 99th percentile of |w|. A scene item `- weights: REPLAY` (`size`,
+  `from`, `over`) is a **flight** over it (the owner, Dec 1: the wall "just not visually impressive"): 2 s close
+  enough to read the numbers (a weight 128 pixels, its value written on its tile, blue positive, orange negative),
+  then a zoom out even in the size's logarithm (eased) to the whole plane, held 3 s; a weight's tile edged from 8
+  pixels up, written from 56; zoomed out each pixel the strongest weight under it (a pyramid by the largest |w|,
+  not the mean, which went grey), two levels mixed; the tensors' names while their blocks are wide, the parts'
+  names at the end; at the bottom the count of the numbers on the screen (127 at the start, 4,960,772 at the end).
+  `network-weights.scene` flies it in 40 s.
+- **The danger tray** (a `controller` panel with `danger: true`; the owner, Dec 1: the heat on the d-pad was too
+  subtle and not to be on the d-pad): the pad grows a tray below it titled DANGER INDICATOR:, three gauges, MOVE
+  under the d-pad, the attack (SWORD, or BEAMS when the beams fly) and the B item (whichever it could use; ITEM, dark,
+  while none): each a cross of four tiles round a hub, each tile its way's P(Link is hit) in percent (each on its
+  own: four dangerous ways all read high), grey to red (as red as it gets at 30%), "--" dark where that way is no
+  choice (masked); the recorder, with no direction, in the hub. From the hit head's dangers recorded in the replay's
+  DECISIONS (no capture needed; `network::dangers`: each kind and direction at its most dangerous legal duration,
+  pressing that way and holding it; first it was the shortest, and the owner saw 0% moving right beside a Darknut in
+  3x5b, where the network gave 1% to 4 frames of it and 55% to 16), eased over 6 frames from one decision to the next.
+- **The chart** (a panel `content: network`, 1920 x 1080 designed): SEES (the tile grid with the entities on it,
+  their types and attention shares, the vector inputs), TILE FILTERS (the three conv maps), ATTENTION (Link to the 12
+  tokens, as thick as his attention; the tokens' activations), TRUNK, THINKS (the policy, value and danger towers,
+  their activations, the strongest edges), DECIDES (the action kinds, the direction, the duration, the value, the
+  352 dangers). Each new decision sweeps into each box in turn, in the order the network computes, a box starting
+  a tenth of 18 frames after the one before it and taking half of them, its bright edge inside the box (the owner:
+  one line across the whole screen was distracting); the title changes at once.
+- **Attention over the game** (a replay item's `attention:` list, in the world only: `- {show: entities|map, from:
+  PLACE, until: PLACE}`): `entities` draws a line from Link to each entity he attends to (the last layer's heads
+  averaged; at least 8%), as thick as its share, a ring on it, the token matched to its object slot by place
+  (`HudState::objects`); `map` lays the decision's saliency over the room as a heat (each decision by its own
+  largest, the weakest eighth left out, bilinear between the 8-pixel cells). Either is drawn only while the game is
+  in play (mode 5) in the room the decision was made in: from a scroll's first frame nothing (the owner: rings
+  stayed on the room left, into the next).
+- Code: `trivideo.network` (current code: the commit's export and build, `capture`, `weights`; each result kept by
+  its script's hash), `trivideo.network_capture` (run with the commit's code), `trivideo.network_weights`,
+  `video_render::network` (`Capture`, `Chart`, `Attention`, `dangers`), `video_render::weights` (`Plane`, `Flight`),
+  `controller::Pad::with_danger`. Tests: `network::tests` (a capture read back, scaled, and the decision in force),
+  `weights::tests` (a plane read back, its pyramid by the strongest, the count), `controller::tests::
+  the_tray_shows_each_ways_danger`, `test_scenes`' parsing.
 
 ## The preview GUI (Python, built in part)
 
@@ -659,3 +827,49 @@ Building and testing (directly, not through the job queue, until the owner says 
   the sounds to be sound-effects only, no music, No low health sound"; `music:` renamed `background-song:`): a
   replay's `sound:` and its pad, splits and room names on its timeline, "What an as-played replay carries" above.
   The full run's menuing is 8,886 frames (2:28): it plays in 123,884 frames from the Start press to Zelda.
+- **Nov 30, the full run as highlights, panels** (the owner: the maps, their monsters and the runs as overlays, a
+  camera on Link that zooms out, across and back in to skip ahead, "This should NOT stop the other runs", a speed
+  and sound change "between two rooms", "the controller and the splits are a new concept [...] panels"; the names
+  the lead's: `follow`, `jumps`, `play`, `until`, `panels`, places in a run as `3x5c#1`, `4x71+30`): "Following a
+  run" and "Panels" above. `full-run.scene` is the highlights (the run to 3x5c, a jump to it again from 3x4d-10, the
+  leg to Dungeon 4 three times as fast and silent, a jump at 4x71+30 to it again from 4x31-10, to the end), the old
+  composition `full-run-as-played.scene` on panels (frames 2720, 7400 and 25200 against the old movie's: the
+  differences its compression's; the panels at scale 4.5 and detail 6 draw as the attachments did). Highlights over an
+  overlay. The replay items' `controller`, `splits` and `room-names` keys are gone (panels).
+- **Nov 30, later: the room followed, rooms held, the sound left behind** (the owner, after watching the clip): `mode:
+  overlay` is now `follow-room` (the camera on the room, moving to the next through the scroll's frames; the screen
+  wrap no longer glides across the map) and `follow-link` (the way before); `hold-rooms: true` keeps each room as the
+  run left it, one z under the run (the highlights scene's runs at z 3, their held rooms at 2); a run is heard only
+  while the camera is on it, faded out over a jump's zoom out and in over its zoom in. The index keeps each frame's
+  picture place and an at-rest flag (`visits::AT_REST`, a new index); a held room is its last frame of play (mode
+  5), Link frozen in it at the way out: the walk out through a wall (mode 6) draws none of the room's objects (3x4c's
+  traps were gone from it).
+- **Nov 30, later still: our HUD, a first draft** ("The HUD" above): the camera 1152 x 792 under a HUD panel of
+  1152 x 288; the drops, counters, items, rupees, keys, bombs and hearts; `zelda::drops` (the owner's drop tracker,
+  ported without the bomb assist) and `item_sprites` (asm:Item_DrawBySlot) in the zelda crate; a percent sign added
+  to the game font. Stills and a 70-second clip in `video/movies/hud/` for his feedback.
+- **Nov 30, evening: room names back, the speed plate, the level loads black** (the owner, watching the render):
+  the highlights scene had lost its room names when it was made from the as-played one (a `room-names` panel again,
+  over the bottom of the game); a `speed` panel, `3X >>` on a room name's plate at the game's top right while the
+  run plays at another speed than the game's (`names::SpeedBadge`, each frame's speed from the plan's stretches; a
+  `>` added to the game font; stretches slower than the game are still refused by the scene, the plate already
+  says `0.5X >>`); a level load (game modes 2 and 3, about half a second into and out of every dungeon) drew nothing
+  in an overlay, so the room the run had left showed under it (after each triforce, Link walking to it again): it
+  is drawn where the last picture was, black as the game's screen. The replay's 19 level loads were its only
+  mid-run frames with no picture place.
+- **Nov 30, night: moments, `--range`, horizons** ("Moments" and "Ranges" above): one parser for every "when"
+  (`scenes.moment`: `@1:30.5`, `@5400f`, `@ox77`, `@3x5b#2`, `@ox77#2+100`), cues at places resolved when the sound
+  is made; `view.py` and `render.py --range FROM TO`; a range ending at a place reads its replay only to a horizon a
+  little past it (`video_render::horizon`: the index, the moments, the HUD states and the sound; prefixes kept),
+  the first cold range to 3x5b#2 in about 50 s instead of 7 minutes. `game_started` reads the moments only as far
+  as the game's start.
+- **Dec 1, the network** ("The network" above; the owner: the danger d-pad, "5 million numbers", the chart as a
+  panel, attention as lines and as the map "over a few rooms"): the run's decisions reproduced at its own commit
+  (8,723, the inputs exact, the distributions within 0.032 nats), captured once; `network.scene` (the run into
+  Dungeon 3 with the lines, the saliency over 3x7b-3x5b, the chart over 3x4a-3x49, the danger pad) and
+  `network-weights.scene`. The chart and the attention open the capture from two threads: its cache's lock is taken
+  with the GIL released (taken with it held, the two waited on each other).
+- **Dec 1, later: the owner's notes on the network** ("The network" above): the danger moved off the d-pad into a
+  tray of its own under the pad (move, attack, item; then, his ask, titled DANGER INDICATOR: with each way's
+  percent on a tile: "looks great"); the attention's rings gone from a scroll's first frame; the chart's sweep box by
+  box inside the boxes; the weights a flight from readable numbers to the whole network instead of a wall.

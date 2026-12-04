@@ -9,19 +9,25 @@ played at 60 frames a second.
     cd video && uv run view.py introduction
     uv run view.py introduction --scale 0.5 --loop
     uv run view.py path/to/draft.scene --no-voice --no-background-song --no-game-sound
+    uv run view.py full-run --mute                              # the picture alone (M turns the sound back on)
     uv run view.py introduction --screenshot /tmp/intro.png --at 8.1
     uv run view.py full-run --start 36000 --max-frames 7200     # minutes 10 to 12 of the scene
+    uv run view.py full-run --range ox77 3x5b#2                 # the start room to D3's 0x5b, entered a second time
 
 (`uv run` gives it an environment of its own; the checkout's `.venv/bin/python video/view.py ...` works too.)
 
 The scene is read, its canvases made, its narration spoken or read from its recordings (each cue kept on disk under
 video/assets/voice/<scene>/ and made again only when the cue changes), and every frame rendered before it plays (from
---start on, --max-frames of them, when given: a long scene watched in parts; the frame numbers stay the scene's).
+--start on, --max-frames of them, when given: a long scene watched in parts; the frame numbers stay the scene's; or
+--range FROM TO, two moments: rooms of the run the scene follows, scene frames, times; resolved at every build).
 Saving the scene file builds it again (F5 too): a change to the script alone only redoes the voice. It pauses at the
 end.
 
 Keys: space plays and pauses (at the end: from the start), Home or R goes back to the start, Left and Right jump 10
-seconds, comma and period step one frame, L loops, F5 builds again.
+seconds, comma and period step one frame, L loops, F5 builds again, M mutes and unmutes, + and - raise and lower the
+frame rate in steps of 10 (60 the scene's own; below 10: 5, 2, 1; up to 240). A scene's slow-motion stretch plays
+slower again by its own speed (0.5 at 30 frames a second: a quarter of the game's). The sound is made for 60 a
+second: at another rate the picture plays silent, and the sound comes back at 60.
 """
 
 import argparse
@@ -41,12 +47,15 @@ from PySide6.QtWidgets import (  # noqa: E402
     QApplication, QCheckBox, QHBoxLayout, QLabel, QMainWindow, QPushButton, QSlider, QVBoxLayout, QWidget)
 
 import trivideo  # noqa: E402
-from trivideo import scenes, voice  # noqa: E402
+from trivideo import movie, scenes, voice  # noqa: E402
 from trivideo.progress import Rate  # noqa: E402
 from trivideo.sound import prepare_sound  # noqa: E402
 
 FPS = scenes.FPS
 JUMP = 10 * FPS                 # Left / Right
+SPEED_STEP = 10                 # + and -: frames a second
+LOW_SPEEDS = (1, 2, 5)          # + and - below SPEED_STEP
+FASTEST = 240
 KEEP_FREE = 32 * 2 ** 30        # memory left to everything else on the machine while a scene is in memory
 TICK_MS = 4                     # the playing clock's timer
 POLL_MS = 50                    # the build thread's progress and result
@@ -86,10 +95,11 @@ def clock(frame: int) -> str:
 
 
 def build(path: Path, scale: float, with_voice: bool, with_song: bool, with_game: bool, previous: Built | None,
-          progress, cancelled, first: int = 0, end: int | None = None) -> Built | None:
-    """The scene at `path` built: its frames from `first` up to `end`, not included (to its end without one;
-    those of `previous` when the picture and the range are the same) and, at the same time in a thread of its own, its
-    sound. None when cancelled."""
+          progress, cancelled, first: int = 0, end: int | None = None,
+          span: tuple[str, str] | None = None) -> Built | None:
+    """The scene at `path` built: its frames from `first` up to `end`, not included (to its end without one; the
+    frames `span` names, two moments, when given: `scenes.span`; those of `previous` when the picture and the range
+    are the same) and, at the same time in a thread of its own, its sound. None when cancelled."""
     spec = scenes.parse(path.read_text(encoding='utf-8'), path.stem, str(path))
     notes = {'picture': '', 'sound': ''}
 
@@ -100,23 +110,28 @@ def build(path: Path, scale: float, with_voice: bool, with_song: bool, with_game
             progress(line[:1].upper() + line[1:])
         return say
 
+    horizon = None
+    if span is not None:
+        # The range's frames, and the horizon its replays are read to (to a place in the run: a little past it).
+        note('picture')('finding the range')
+        first, end, horizon = scenes.span(spec, *span)
     made: dict = {}
 
     def make_sound():
         try:
-            made['sound'] = prepare_sound(spec, with_voice, with_song, with_game, note('sound'))
+            made['sound'] = prepare_sound(spec, with_voice, with_song, with_game, note('sound'), horizon)
         except BaseException as error:  # noqa: BLE001  (raised where the build waits for it)
             made['error'] = error
 
     sounding = threading.Thread(target=make_sound, daemon=True)
     sounding.start()
-    key = f'{scenes.picture_key(spec, scale)}/{first}/{end}'
+    key = f'{scenes.picture_key(spec, scale)}/{first}/{end}/{horizon}'
     reuse = previous is not None and previous.key == key
     if reuse:
         scene, frames = previous.scene, previous.frames
     else:
         note('picture')('reading the scene')
-        scene = scenes.build(spec, scale)
+        scene = scenes.build(spec, scale, horizon=horizon)
         total = len(scene.frames)
         if first >= total:
             raise BuildError(f'--start {first} is past the picture ({total} frames, the last {total - 1})')
@@ -134,8 +149,10 @@ def build(path: Path, scale: float, with_voice: bool, with_song: bool, with_game
             exploding = f' (exploding the run: {100 * played // of}%)' if 0 < played < of else ''
             say(f'rendering {done} of {total} frames{rate.said(done, total)}{exploding}')
 
+        # Side by side as render.py draws them: a lane a worker, a scene showing a replay built again for each.
+        lanes = movie.make_lanes(spec, scene, scale, horizon, min(16, os.cpu_count() or 4), count, say)
         rendering(0, count)
-        frames = scenes.render(scene, first, count, progress=rendering, cancelled=cancelled)
+        frames = movie.render_frames(scene, lanes, first, first + count, progress=rendering, cancelled=cancelled)
         if len(frames) < count:
             return None
         note('picture')('')
@@ -201,15 +218,16 @@ class ScreenView(QWidget):
 
 class Player(QMainWindow):
     def __init__(self, path: Path, scale: float, with_voice: bool, with_song: bool, with_game: bool, loop: bool,
-                 first: int = 0, end: int | None = None):
+                 first: int = 0, end: int | None = None, span: tuple[str, str] | None = None, mute: bool = False):
         super().__init__()
         self.path, self.scale, self.with_voice = path, scale, with_voice
         self.with_song, self.with_game = with_song, with_game
-        self.first, self.end = first, end
+        self.first, self.end, self.span = first, end, span
         self.built: Built | None = None
         self.frame = first
         self.playing = False
         self.anchor = (time.perf_counter(), first)
+        self.fps = FPS                          # frames a second it plays at (+ and -)
         self.generation = 0
         self.progress_text = ''
         self.result = None                      # (generation, Built | None | Exception) from the build thread
@@ -226,13 +244,18 @@ class Player(QMainWindow):
         self.loop = QCheckBox('Loop')
         self.loop.setChecked(loop)
         self.loop.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.mute = QCheckBox('Mute')
+        self.mute.setChecked(mute)
+        self.mute.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.mute.toggled.connect(self.sound_changed)
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.slider.sliderMoved.connect(self.seek)
         self.time_label = QLabel()
         self.time_label.setMinimumWidth(360)
         row = QHBoxLayout()
-        for widget in (self.restart_button, self.back_button, self.play_button, self.forward_button, self.loop):
+        for widget in (self.restart_button, self.back_button, self.play_button, self.forward_button, self.loop,
+                       self.mute):
             row.addWidget(widget)
         row.addWidget(self.slider, 1)
         row.addWidget(self.time_label)
@@ -250,7 +273,10 @@ class Player(QMainWindow):
                            ((Qt.Key.Key_Left,), lambda: self.seek(self.frame - JUMP)),
                            ((Qt.Key.Key_Right,), lambda: self.seek(self.frame + JUMP)),
                            ((Qt.Key.Key_Comma,), lambda: self.step(-1)), ((Qt.Key.Key_Period,), lambda: self.step(1)),
-                           ((Qt.Key.Key_L,), self.loop.toggle), ((Qt.Key.Key_F5,), self.reload)):
+                           ((Qt.Key.Key_L,), self.loop.toggle), ((Qt.Key.Key_F5,), self.reload),
+                           ((Qt.Key.Key_M,), self.mute.toggle),
+                           ((Qt.Key.Key_Plus, Qt.Key.Key_Equal), lambda: self.step_speed(True)),
+                           ((Qt.Key.Key_Minus, Qt.Key.Key_Underscore), lambda: self.step_speed(False))):
             for key in keys:
                 QShortcut(QKeySequence(key), self, slot)
 
@@ -313,7 +339,7 @@ class Player(QMainWindow):
 
             try:
                 result = build(self.path, self.scale, self.with_voice, self.with_song, self.with_game, previous,
-                               progress, lambda: generation != self.generation, self.first, self.end)
+                               progress, lambda: generation != self.generation, self.first, self.end, self.span)
             except BaseException as error:  # noqa: BLE001  (handed to the window, which says what failed)
                 result = error
             if generation == self.generation:
@@ -348,6 +374,7 @@ class Player(QMainWindow):
             self.resume = None
             return
         self.built = result
+        self.first = result.first
         report(result)
         self.slider.setRange(result.first, result.length - 1)
         self.set_controls(True)
@@ -380,11 +407,15 @@ class Player(QMainWindow):
         with QSignalBlocker(self.slider):
             self.slider.setValue(self.frame)
         shot = built.scene.shot_at(min(self.frame, len(built.scene.frames) - 1))
+        speed = f'{self.fps} fps' + ('' if self.fps == FPS else ' (no sound)')
         self.time_label.setText(f'{clock(self.frame)} / {clock(built.length)}   frame {self.frame} / {built.length}'
-                                f'   {shot}')
+                                f'   {speed}   {shot}')
 
     def start_sound(self):
+        """The sound from the current frame on, while playing at the scene's own rate and not muted."""
         self.stop_sound()
+        if self.mute.isChecked() or self.fps != FPS:
+            return
         if self.mixer and self.built is not None and self.built.pcm:
             start = self.frame * voice.SAMPLES_PER_FRAME * 4
             if start < len(self.built.pcm):
@@ -395,6 +426,27 @@ class Player(QMainWindow):
         if self.sound is not None:
             self.sound.stop()
             self.sound = None
+
+    def sound_changed(self):
+        """Mute turned on or off: the sound stops, or starts again where the picture is."""
+        if self.playing:
+            self.start_sound()
+        else:
+            self.stop_sound()
+
+    def step_speed(self, faster: bool):
+        """The frame rate a step faster or slower: by SPEED_STEP above it, through LOW_SPEEDS below it, from 1 to
+        FASTEST frames a second."""
+        rates = [*LOW_SPEEDS, *range(SPEED_STEP, FASTEST + 1, SPEED_STEP)]
+        at = min(range(len(rates)), key=lambda i: abs(rates[i] - self.fps))
+        fps = rates[max(0, min(len(rates) - 1, at + (1 if faster else -1)))]
+        if fps == self.fps:
+            return
+        self.fps = fps
+        if self.playing:
+            self.anchor = (time.perf_counter(), self.frame)
+            self.start_sound()
+        self.show_frame()
 
     def play(self):
         if self.built is None:
@@ -438,7 +490,7 @@ class Player(QMainWindow):
         if not self.playing or self.built is None:
             return
         start, first = self.anchor
-        frame = first + int((time.perf_counter() - start) * FPS)
+        frame = first + int((time.perf_counter() - start) * self.fps)
         if frame >= self.last():
             if self.loop.isChecked():
                 self.frame = self.first
@@ -476,6 +528,7 @@ def main() -> int:
     parser.add_argument('scene', help='a scene name (video/scenes/NAME.scene) or a .scene file')
     parser.add_argument('--scale', type=float, default=1.0, help='the frames at this share of 1920 x 1080 (0-1]')
     parser.add_argument('--loop', action='store_true', help='play again from the start at the end')
+    parser.add_argument('--mute', action='store_true', help='start muted (M or the Mute box turns the sound on)')
     parser.add_argument('--no-voice', action='store_true', help='no narration (nothing spoken, nothing deleted)')
     parser.add_argument('--no-background-song', action='store_true',
                         help="no background song (the scene's background-song: line left out)")
@@ -487,6 +540,9 @@ def main() -> int:
                         help='render and play from scene frame N (60 a second); the frames before it are not drawn')
     parser.add_argument('--max-frames', type=int, metavar='M',
                         help='render and play M frames from --start (scene frames N to N + M - 1)')
+    parser.add_argument('--range', nargs=2, metavar=('FROM', 'TO'),
+                        help='render and play from moment FROM up to TO (not included): rooms of the run the scene '
+                             'follows (ox77 3x5b#2, ox77#2+100), scene frames (5400f), times (1:30.5)')
     args = parser.parse_args()
     if not 0 < args.scale <= 1:
         parser.error('--scale is above 0 and at most 1')
@@ -494,6 +550,8 @@ def main() -> int:
         parser.error('--start is a scene frame, 0 or more')
     if args.max_frames is not None and args.max_frames < 1:
         parser.error('--max-frames is how many frames to play, 1 or more')
+    if args.range and (args.start or args.max_frames is not None):
+        parser.error('--range takes the place of --start and --max-frames')
     end = None if args.max_frames is None else args.start + args.max_frames
     try:
         path = scenes.scene_path(args.scene)
@@ -510,7 +568,7 @@ def main() -> int:
             print(error, file=sys.stderr)
             return 2
     player = Player(path, args.scale, not args.no_voice, not args.no_background_song, not args.no_game_sound,
-                    args.loop, args.start, end)
+                    args.loop, args.start, end, args.range, mute=args.mute)
     player.show()
     return app.exec()
 

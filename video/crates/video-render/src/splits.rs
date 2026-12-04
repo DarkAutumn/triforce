@@ -9,7 +9,6 @@ use crate::Image;
 use crate::canvas::{Animation, Live, LiveFrame, animation_frame};
 use crate::moments::Moments;
 use crate::text::Font;
-use crate::visits::Timeline;
 use std::sync::Arc;
 
 /// The NES's frames a second.
@@ -46,8 +45,8 @@ struct Icon {
 /// each icon's animation frame. Two frames alike are one picture.
 type Shown = (u64, Option<usize>, usize, Vec<usize>);
 
-/// The splits panel, a live render: frame `t` is the replay frame its timeline says (the run's time keeps counting
-/// over frames the render leaves out: it is the run's).
+/// The splits panel, a live render: frame `t` is replay frame `frames[t]` (the run's time keeps counting over frames
+/// left out: it is the run's; past the last, the last).
 #[derive(Debug)]
 pub struct Panel {
     splits: Vec<Split>,
@@ -56,7 +55,7 @@ pub struct Panel {
     ours: Vec<Option<u32>>,
     /// The replay frame the timer starts on.
     timer: u32,
-    frames: Arc<Timeline>,
+    frames: Arc<[u32]>,
     width: u32,
     height: u32,
     detail: u32,
@@ -89,11 +88,11 @@ const FOOTER: f32 = 80.0;
 
 impl Panel {
     /// The panel of `splits` for a run with `moments`, `width` x `height` canvas pixels drawn `detail` times finer;
-    /// frame t is replay frame `frames.replay_frame(t)`.
+    /// frame t is replay frame `frames[t]`.
     pub fn new(
         splits: Vec<Split>,
         moments: &Moments,
-        frames: Arc<Timeline>,
+        frames: Arc<[u32]>,
         (width, height): (u32, u32),
         detail: u32,
         style: Style,
@@ -278,8 +277,9 @@ impl Live for Panel {
     }
 
     fn at(&self, t: u64) -> anyhow::Result<Option<LiveFrame>> {
-        // Past the replay's end the panel holds its last frame.
-        let f = self.frames.replay_frame(t).or_else(|| self.frames.frames().last().copied()).unwrap_or(0);
+        // Past the end the panel holds its last frame.
+        let shown = usize::try_from(t).ok().and_then(|t| self.frames.get(t)).or(self.frames.last());
+        let f = shown.copied().unwrap_or(0);
         Ok(Some(LiveFrame { image: self.picture(f), x: 0, y: 0 }))
     }
 
@@ -430,7 +430,7 @@ mod tests {
         let at = |seconds: f64| 100 + (seconds * FPS).round() as u32;
         let splits = vec![split("Level 3", Some(3), 130.0), split("Zelda", None, 400.0)];
         let moments = Moments { controllable: Some(100), triforces: vec![(3, at(120.0))], ..Moments::default() };
-        let panel = Panel::new(splits, &moments, Arc::new(Timeline::every(0, 1)), (200, 200), 4, style.clone());
+        let panel = Panel::new(splits, &moments, Arc::from([0]), (200, 200), 4, style.clone());
         // In the +/- WR column only (u is 2 image pixels here: its text ends at 600).
         let has = |image: &Image, c: Rgba| {
             (0..image.height).any(|y| {
@@ -447,7 +447,7 @@ mod tests {
         assert!(has(&panel.draw(at(120.0 + 271.0)), BEHIND), "past the record's segment, short of its total (400)");
         let slow = Moments { controllable: Some(100), triforces: vec![(3, at(140.0))], ..Moments::default() };
         let one = vec![split("Level 3", Some(3), 130.0)];
-        let taken = Panel::new(one, &slow, Arc::new(Timeline::every(0, 1)), (200, 200), 4, style).draw(at(141.0));
+        let taken = Panel::new(one, &slow, Arc::from([0]), (200, 200), 4, style).draw(at(141.0));
         assert!(has(&taken, BEHIND) && !has(&taken, FASTER), "140 s against 130: 10 s slower, red");
     }
 
@@ -457,7 +457,7 @@ mod tests {
     fn the_timer_stops_at_the_last_split() {
         let Some(style) = game_style() else { return };
         let moments = Moments { controllable: Some(100), zelda: Some(700), ..Moments::default() };
-        let panel = Panel::new(vec![split("Zelda", None, 9.0)], &moments, Arc::new(Timeline::every(0, 1)), (200, 200),
+        let panel = Panel::new(vec![split("Zelda", None, 9.0)], &moments, Arc::from([0]), (200, 200),
                                2, style);
         assert_eq!(panel.time(700), panel.time(5000));
         assert_eq!(panel.draw(701).rgba, panel.draw(5000).rgba);
