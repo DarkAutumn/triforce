@@ -692,11 +692,12 @@ fn clump_stats_count_the_fight_from_the_spot() {
 /// their health left; a Like-Like of nine takes the bomb's four and lives), scaled by `shaping_scale`; nothing while
 /// off (0, the default), for a bomb laid elsewhere, for another action or without a kill. The visit's record
 /// (`zelda::wall_fights::WallBombStats`, the chain's `wall_bomb_<field>`) holds when the first such bomb went down,
-/// the monsters living then, what the bombs hit and killed, and when the wall opened.
+/// the monsters living then, what the bombs hit and killed, and when the wall opened. A beam's hit landing on the
+/// laying step (observed) is the beam's: neither the term nor the record counts it as the bomb's.
 #[test]
 fn the_wall_bombs_kills_pay_when_named_and_the_visit_records_them() {
     use env::rewards::add_wall_bomb_kill;
-    use zelda::wall_fights::{WallBombStats, WallEvent, credited_kills};
+    use zelda::wall_fights::{WallBombStats, WallEvent, look_ahead_hits, look_ahead_kills};
     let mut room = Ram::new().with(Var::Bombs, 3);
     room.enemy(3, enemy::STALFOS, 120, 93).enemy(4, enemy::STALFOS, 136, 93).enemy(5, enemy::LIKE_LIKE, 104, 93);
     room.0[tables::OBJ_HEALTH.0 + 3] = 0x20;
@@ -704,7 +705,7 @@ fn the_wall_bombs_kills_pay_when_named_and_the_visit_records_them() {
     room.0[tables::OBJ_HEALTH.0 + 5] = 0x90;
     let placed = room.with(Var::BombOrFlameAnimation, 18);
     let laid = predicted(step(&room, &placed, "BOMB N"), &[(3, 2), (4, 2), (5, 4)]);
-    assert_eq!(credited_kills(&laid), 2);
+    assert_eq!(look_ahead_kills(&laid), 2);
     let run = |value: f64, change: &Change, at_wall: bool, scale: f64| {
         let mut rewards = StepRewards::default();
         add_wall_bomb_kill(value, change, at_wall, scale, &mut rewards);
@@ -739,6 +740,24 @@ fn the_wall_bombs_kills_pay_when_named_and_the_visit_records_them() {
     assert_eq!((stats.laid, stats.laid_frame, stats.hits, stats.kills, stats.open_frame), (2, 99, 4, 2, 184));
     let names: Vec<&str> = stats.fields().iter().map(|&(name, _)| name).collect();
     assert_eq!(names, ["laid", "laid_frame", "laid_alive", "hits", "kills", "opened", "open_frame"]);
+
+    // A beam lands on the laying step and kills the Like-Like (observed): the bomb's hits are the two Stalfos.
+    let mut beam = predicted(step(&room, &placed, "BOMB N"), &[(3, 2), (4, 2), (5, 9)]);
+    beam.observed.enemies_hit = vec![(5, 9)];
+    assert_eq!(look_ahead_hits(&beam).collect::<Vec<_>>(), [(3, 2), (4, 2)]);
+    assert!(approx(value(&run(0.5, &beam, true, 1.0), "reward-wall-bomb-kill"), 1.0), "two kills, not three");
+    // A beam takes 1 of a Stalfos' 2 on the laying step: the bomb's share is the 1 left, his health at the step's
+    // end, so the kill is still the bomb's.
+    let mut hurt = placed.clone();
+    hurt.0[tables::OBJ_HEALTH.0 + 3] = 0x10;
+    let mut shared = predicted(step(&room, &hurt, "BOMB N"), &[(3, 2), (4, 2)]);
+    shared.observed.enemies_hit = vec![(3, 1)];
+    assert_eq!(look_ahead_hits(&shared).collect::<Vec<_>>(), [(3, 1), (4, 2)]);
+    for change in [&beam, &shared] {
+        let mut stats = WallBombStats::default();
+        stats.update(change, at(true, false), 0);
+        assert_eq!((stats.hits, stats.kills), (2, 2));
+    }
 }
 
 // --- health ---

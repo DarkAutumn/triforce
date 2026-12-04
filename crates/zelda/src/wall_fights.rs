@@ -180,18 +180,31 @@ pub struct WallEvent {
     pub opened: bool,
 }
 
-/// The monsters the step's credited hits kill (`Change::enemies_hit`: observed and, on the step that lays a bomb,
-/// the look-ahead's): a hit whose damage is the monster's health when the step began or more.
-pub fn credited_kills(change: &Change) -> u32 {
-    let prev = &change.previous;
-    let kills = |&&(slot, damage): &&(u8, i32)| prev.enemy_by_index(slot).is_some_and(|e| damage >= e.health.max(1));
-    change.enemies_hit.iter().filter(kills).count() as u32
+/// The look-ahead's own credit on the step: each credited hit (`Change::enemies_hit`) less the damage the step saw
+/// land on that slot (`Change::observed`). On the step that lays a bomb it is the bomb's: its blast is `$30` frames
+/// off, so none of it lands in the step, and a sword's or a beam's hit landing in the same step is observed and left
+/// out. Short only where an earlier weapon's pending prediction took a hit observed on the same slot in the step
+/// (the ledger's discount): the bomb's share then comes out that much smaller.
+pub fn look_ahead_hits(change: &Change) -> impl Iterator<Item = (u8, i32)> + '_ {
+    change.enemies_hit.iter().filter_map(|&(slot, credited)| {
+        let seen: i32 = change.observed.enemies_hit.iter().filter(|&&(s, _)| s == slot).map(|&(_, d)| d).sum();
+        (credited > seen).then_some((slot, credited - seen))
+    })
+}
+
+/// The monsters [`look_ahead_hits`] kill: a share whose damage is the monster's health at the step's end or more
+/// (the look-ahead plays from there, after whatever the step itself landed).
+pub fn look_ahead_kills(change: &Change) -> u32 {
+    let curr = &change.state;
+    let kills = |&(slot, damage): &(u8, i32)| curr.enemy_by_index(slot).is_some_and(|e| damage >= e.health.max(1));
+    look_ahead_hits(change).filter(kills).count() as u32
 }
 
 /// One room visit's bombs at the wall the route leaves through (module doc; the chain record's
-/// `wall_bomb_<field>`). What a bomb caught is the look-ahead's credit on the step that laid it, as
-/// `crate::bombs::BombStats::hits` is: the blast played ahead with no input, so a monster Link's sword reaches first,
-/// or one his fight draws into the blast later, is not in it.
+/// `wall_bomb_<field>`). What a bomb caught is the look-ahead's own credit on the step that laid it
+/// ([`look_ahead_hits`]; `crate::bombs::BombStats::hits` takes every credited hit of that step): the blast played
+/// ahead with no input, so a monster Link's sword reaches first, or one his fight draws into the blast later, is not
+/// in it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WallBombStats {
     /// Bombs laid in the wall's reach while it was shut.
@@ -220,8 +233,8 @@ impl WallBombStats {
             }
             self.laid += 1;
             if change.placed_bomb() {
-                self.hits += change.hits() as u32;
-                self.kills += credited_kills(change);
+                self.hits += look_ahead_hits(change).count() as u32;
+                self.kills += look_ahead_kills(change);
             }
         }
         if event.opened && self.opened == 0 {

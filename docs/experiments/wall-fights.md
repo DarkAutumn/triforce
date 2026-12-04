@@ -299,8 +299,9 @@ monster, its kills a visit, the frame it goes down and the frame the wall opens,
 - **Chains** (`python -m triforce.wall_fights records RUNS.jsonl`): the table of §1 with the wall bomb's columns
   from the room record's new fields, `wall_bomb_laid`, `_laid_frame`, `_laid_alive`, `_hits`, `_kills`, `_opened`,
   `_open_frame` (`zelda::wall_fights::WallBombStats`, fed by `GameCompletion::wall_event`: a bomb in reach of the
-  wall the visit's step leaves through while it is shut). Hits and kills are the look-ahead's credit on the laying
-  step, as `bomb_hits` is. Records made before this branch show the old columns only.
+  wall the visit's step leaves through while it is shut). Hits and kills are the look-ahead's own credit on the
+  laying step (`look_ahead_hits`: a beam's or a sword's hit landing on that step is left out, which `bomb_hits`
+  counts). Records made before this branch show the old columns only.
 - **Replays** (`python -m triforce.wall_fights passes FILE|DIR...`, a queue job for many): any replay frame by
   frame, from RAM alone, so a take of the owner's and a chain are measured alike: each bomb of a visit, the wall it
   reaches, the monsters inside its blast and those it hurt and killed as it happened, the frame the wall opened,

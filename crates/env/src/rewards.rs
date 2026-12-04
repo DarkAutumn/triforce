@@ -435,13 +435,14 @@ pub fn add_clump_spot(
 /// `reward.wall_bomb_kill` (2.0.3.0, docs/experiments/wall-fights.md; 0, the default, = off): on the step whose BOMB
 /// went down at the wall the route leaves the room through (`laid`:
 /// `zelda::objectives::GameCompletion::wall_event`), `reward-wall-bomb-kill`: `value` per monster the look-ahead
-/// credits that bomb with killing (`zelda::wall_fights::credited_kills`: the blast played ahead on the step that
-/// lays it, as `reward-bomb-hit`), beside what any bomb pays (`penalty-bomb-used`, `reward-bomb-hit` a monster hit).
+/// credits that bomb with killing (`zelda::wall_fights::look_ahead_kills`: the blast played ahead on the step that
+/// lays it, as `reward-bomb-hit`; a hit another weapon lands in the same step is not the bomb's), beside what any
+/// bomb pays (`penalty-bomb-used`, `reward-bomb-hit` a monster hit).
 pub fn add_wall_bomb_kill(value: f64, change: &Change, laid: bool, scale: f64, rewards: &mut StepRewards) {
     if value <= 0.0 || !laid || !change.placed_bomb() {
         return;
     }
-    let kills = zelda::wall_fights::credited_kills(change);
+    let kills = zelda::wall_fights::look_ahead_kills(change);
     if kills > 0 {
         rewards.add(Outcome::reward("reward-wall-bomb-kill", value * f64::from(kills) * scale));
     }

@@ -1470,8 +1470,9 @@ in columns 1, 6 and 8 at 41%; a Stalfos or Gibdo in slot 1 (the room item's carr
   (`_native.wall_fight_steps`, `python -m triforce.wall_fights rooms [--all]`). A chain's room record holds the
   visit's bombs at the wall its step leaves through for any model (`wall_bomb_laid`, `wall_bomb_laid_frame`,
   `wall_bomb_laid_alive`, `wall_bomb_hits`, `wall_bomb_kills`, `wall_bomb_opened`, `wall_bomb_open_frame`:
-  `wall_fights::WallBombStats`, fed by `GameCompletion::wall_event`; hits and kills are the look-ahead's credit on
-  the step that laid the bomb, as `bomb_hits`); `python -m triforce.wall_fights records RUNS.jsonl...` prints the
+  `wall_fights::WallBombStats`, fed by `GameCompletion::wall_event`; hits and kills are the look-ahead's own credit
+  on the step that laid the bomb, `wall_fights::look_ahead_hits`: a beam's or a sword's hit landing on that step is
+  left out, which `bomb_hits` counts); `python -m triforce.wall_fights records RUNS.jsonl...` prints the
   fight rooms' table from chain records, and `... passes REPLAY...` (a queue job for many) reads any replay frame by
   frame, a take of the owner's as a chain's: each bomb, the wall it reaches, the monsters inside its blast and those
   it hurt and killed, the frame the wall opened (`BombWatch`, RAM alone).
@@ -1600,8 +1601,9 @@ the shaping scale; training envs only. A chain's room record counts the fight fr
 The wall bomb's kills (2.0.3.0, docs/experiments/wall-fights.md; off by default, absent from the task JSON while off):
 `reward.wall_bomb_kill` (≥ 0) is `reward-wall-bomb-kill`, the value per monster the bomb laid at the wall the route
 leaves the room through kills, as the look-ahead credits the step that lays it (`GameCompletion::wall_event`,
-`zelda::wall_fights::credited_kills`: a credited hit whose damage is the monster's health or more), times the shaping
-scale, beside what any bomb pays (`penalty-bomb-used`, `reward-bomb-hit`); training envs only.
+`zelda::wall_fights::look_ahead_kills`: the step's credited hits less what it saw land, a share whose damage is the
+monster's health at the step's end or more; a beam's or a sword's hit landing on that step is not the bomb's), times
+the shaping scale, beside what any bomb pays (`penalty-bomb-used`, `reward-bomb-hit`); training envs only.
 The Goriya teacher's penalty (round 40, "The Goriya teacher"; the owner, Nov 26: "penalize attacking near projectiles
 if there's no enemies near the agent, and let the getting-hit penalty do the rest if there are nearby enemies"):
 `reward.exposed_attack_penalty` (default 0, off; ≥ 0) is `penalty-exposed-attack`, the value times the shaping scale,
