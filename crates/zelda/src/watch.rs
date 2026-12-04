@@ -1544,7 +1544,9 @@ mod tests {
         let digest = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
         assert_eq!(
             (SECTION_VERSION, bytes.len(), digest),
-            (1, 3320, 6_802_902_886_038_777_115),
+            // Re-pinned once for 2.0.3.0's three fields (beat, treasure_carrier, last_seen) with SECTION_VERSION kept
+            // at 1: no version 1 state was written before them (FableObs70).
+            (1, 3367, 12_413_334_931_669_668_616),
             "what a Watch serializes to changed: bump SECTION_VERSION and pin the new bytes"
         );
     }
