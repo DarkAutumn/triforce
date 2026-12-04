@@ -176,9 +176,9 @@ from"):
   task declares 7x49 from S untracked and the lab leaves out the tracks of an untracked seed (owner question 27).
 - **A draw differs from the generation's only for a stated reason.** "The hearts and bombs draws are refitted from
   2.0.2.0's whole games by default, a task differing only for a stated reason." `_generation.yaml` states the
-  default draws; a task whose resolved draw differs says why in `ram_randomization.reasons`. Without a reason on
-  record today (an error until one is written or the override goes): boss-manhandla `bombs: [2, 8]` (owner
-  question 26). The default from the fitted table (`chain_hp` and `chain_bombs` 0.5 in `_generation.yaml`: the
+  default draws; a task whose resolved draw differs says why in `ram_randomization.reasons`. None is without a
+  reason today: boss-manhandla's `bombs: [2, 8]` was removed (the owner, Dec 4, question 26: its bag from the
+  arrivals). The default from the fitted table (`chain_hp` and `chain_bombs` 0.5 in `_generation.yaml`: the
   owner, Dec 4, question 28, "the share of resets drawn from real arrivals 0.5") waits for the refit from 2.0.2.0's
   whole games; until then a training of a task that draws it is refused at launch (`inputs.check_arrival_table`,
   P2). An override a task's own share of 1.0 hides (`hp` or `full_hp` under `chain_hp: 1.0`, `bombs` or

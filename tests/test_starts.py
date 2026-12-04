@@ -19,10 +19,9 @@ GENERATION = starts.generation_file(ROUTE)
 
 # The draws that differ from the generation's default and have no reason on record (Starts65, Dec 3: the reasons were
 # copied from the task files' comments where one was written; none was invented). Each needs a reason from the lead or
-# the owner, or its removal; this list only shrinks.
-AWAITING_A_REASON = {
-    'boss-manhandla@d3first': ['bombs'],            # [2, 8] (round 25: "2-8 bombs drawn")
-}
+# the owner, or its removal; this list only shrinks. Empty since Dec 4: Manhandla's `bombs: [2, 8]` was removed (the
+# owner, question 26: the bag comes from the arrivals).
+AWAITING_A_REASON: dict[str, list[str]] = {}
 
 # What was staged until Dec 3, as `specialists/d3first/_staged_kills_off.yaml` keeps it: task -> room -> kills.
 WAS_STAGED = {
@@ -164,6 +163,15 @@ def test_the_overrides_on_record_carry_their_reasons():
         'boss-digdogger@d3first': ['hp'], 'boss-gleeok@d3first': ['full_hp'],
         'darknut@d3first': ['room_bomb_counts', 'room_bombs', 'room_bombs_share']}
     assert set(AWAITING_A_REASON) <= set(TASKS)
+
+
+def test_manhandlas_bag_comes_from_the_arrivals():
+    """Question 26 (the owner, Dec 4): "Manhandla's bomb draw from real arrivals": boss-manhandla@d3first no longer
+    draws its own `bombs: [2, 8]` (round 25, no reason on record); its resets take the generation's draws, half of
+    them an arrival's bag from the fitted table. Its forced bomb drop (`drop_bombs`) stays."""
+    task = effective('boss-manhandla@d3first')
+    assert starts.draw_overrides(task, starts.generation_defaults(ROUTE)) == []
+    assert not task['ram_randomization'].get('reasons') and task['ram_randomization']['drop_bombs'] == 0.75
 
 
 def test_draw_overrides_compare_the_resolved_draws_with_the_generations():

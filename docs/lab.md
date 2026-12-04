@@ -596,9 +596,10 @@ staged-kill switch. A task file states only what it draws otherwise.
   `bombs`, `bombs_share`, `room_bombs`, `room_bombs_share` or `room_bomb_counts` is not the generation's says why
   in `ram_randomization.reasons: {SETTING: 'why'}`. The loader checks the names; `triforce.starts.draw_overrides`
   finds the differences (it reads the generation's block), `tests/test_starts.py` fails on one without a reason,
-  and `scripts/training_starts.py` lists it as an error. One has none on record today and waits for one or for its
-  removal (`AWAITING_A_REASON` in the test): boss-manhandla `bombs: [2, 8]`. (boss-aquamentus and wallmaster drew
-  `chain_hp: 1.0` without a reason; the generation's share is 0.5 now, so their files no longer state it.) ganon,
+  and `scripts/training_starts.py` lists it as an error. None is without one today (`AWAITING_A_REASON` in the test
+  is empty): boss-manhandla's `bombs: [2, 8]` was removed, its bag now from the arrivals (the owner, Dec 4, question
+  26). (boss-aquamentus and wallmaster drew `chain_hp: 1.0` without a reason; the generation's share is 0.5 now,
+  so their files no longer state it.) ganon,
   patra, wizzrobe, boss-digdogger, like-like and vire stated `chain_hp: 0.5` with reasons from the old table's rounds;
   that is the generation's share since Dec 4, so they no longer state it (an idle reason is flagged).
 - **Staged kills are off.** `_generation.yaml` clears what a family's own file stages (`room_kills: null`: a YAML
