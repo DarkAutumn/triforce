@@ -38,7 +38,7 @@ use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use zelda::cheats::{CheatItem, CheatLedger};
+use zelda::cheats::{CheatItem, CheatLedger, Grants, ItemCounts};
 use zelda::clips::skip_available;
 use zelda::enums::Tile;
 use zelda::enums::enemy::{
@@ -47,7 +47,7 @@ use zelda::enums::enemy::{
 };
 use zelda::executor::direction_buttons;
 use zelda::game::gleeok_heads;
-use zelda::game_map::Secret;
+use zelda::game_map::{Secret, TreasureRule};
 use zelda::objectives::{
     GANON_JUMP_SPOTS, GameCompletion, GanonPhase, Objective, ObjectiveKind, doorways_kept_out, exit_is_correct,
     banked_kills_follow_clips, game_ended, ganon, gohma, gohma_stand, start_banked_kills, zelda_tiles,
@@ -1819,4 +1819,79 @@ fn patra_1_is_passed_with_exactly_the_walls_left() {
     assert!(patra.iter().any(|k| k.types.contains(&PATRA2)));
     assert_eq!(w.s.state().bombs(), 3, "0x06's wall bombed with one of the four");
     assert_eq!(w.ledger.cheated.bombs, 0);
+}
+
+/// `d3first` at the walked door `door` (a pre-entry state of Level 9) on its step `step`, the clips switch off when
+/// the step is the plain way's; `bombs` written over the bag, `granted` of them an outstanding route grant (not Link's
+/// own: [`CheatLedger::resume`], as a run continued from a state that held a grant). The doors are the old walk's
+/// (they wait for the next walk, `entry_states.pending_walk`: 15 containers), the rooms and monsters the route's.
+fn at_the_no_ring_door(door: &str, step: usize, bombs: u8, granted: u8) -> Option<Walk> {
+    let core = open_core()?;
+    let map = Arc::new(GameMap::builtin()).route_map(NO_RING);
+    let mut s = Session::new(Counted(core, 0), map.clone());
+    s.load(&load_named_state(door), &LoadOptions::default(), &mut ChaCha8Rng::seed_from_u64(0)).unwrap();
+    s.apply_ram(&[(Var::Bombs, bombs)]);
+    s.set_capture_pre_entry(true);
+    let gc = GameCompletion::new(map.clone(), NO_RING, Some(step)).unwrap();
+    let (ledger, families) = (CheatLedger::default(), BTreeMap::new());
+    let mut w = Walk { s, gc, ledger, families, ticks: Vec::new(), stretch: true, spare: None, entry: None, route: NO_RING };
+    if !map.routes[NO_RING][step].on_way(true) {
+        w.clips_off();
+    }
+    let route = Grants { route: ItemCounts { bombs: granted, keys: 0, rupees: 0 }, ..Grants::default() };
+    w.ledger.resume(&mut w.s, &w.gc, route);
+    Some(w)
+}
+
+/// The objective once the room's monsters are up (frames with nothing pressed), told the ledger's cheated bombs as
+/// the walk tells it; the step it plays. The first objective is the visit's (no previous state: the room's floor is
+/// judged then), the second follows it.
+fn objective_with_monsters_up(w: &mut Walk) -> (Objective, Option<usize>) {
+    let first = w.s.state().clone();
+    w.objective(None, &first);
+    assert!(frames_until(&mut w.s, 600, |s| monsters(s) > 0), "{}", describe(&w.s));
+    let state = w.s.state().clone();
+    let objective = w.objective(Some(&first), &state);
+    (objective, w.gc.step())
+}
+
+/// 2.0.3.0 (the review of route65): a treasure lying in the room that the step does not take is no reason not to
+/// fight (`objectives.rs`, the room objective). 9:0x61 on `d3first`'s plain way (step 252, `treasure: skip`): its key
+/// lies there from the start and the block to the stairs moves only once the Patra is dead, so with the Patra alive
+/// the objective is the fight (before the change: the block, pushed for ever).
+#[test]
+fn a_skipped_key_lying_in_9_61_does_not_keep_the_plain_way_from_fighting_the_patra() {
+    let Some(mut w) = at_the_no_ring_door("d3first_9_61e_0", 252, 5, 0) else { return };
+    let step = &w.s.game_map().routes[NO_RING][252].clone();
+    assert_eq!((step.location(), step.entry.as_str(), step.treasure, step.on_way(false)), (uw(0x61), "E", TreasureRule::Skip, true));
+    let (objective, at) = objective_with_monsters_up(&mut w);
+    assert_eq!(at, Some(252));
+    assert!(w.s.state().treasure().is_some(), "the key lies in the room");
+    let types: Vec<u8> = (1..=11u16).map(|slot| w.s.state().peek(OBJ_TYPE + slot)).collect();
+    assert!(types.iter().any(|&t| t == PATRA || t == PATRA2), "the Patra lives: {types:02x?}");
+    assert_eq!(objective.kind, ObjectiveKind::Fight, "{}", describe(&w.s));
+}
+
+/// Patra 1's floor is judged on Link's own bombs (the review of route65): a bag of 4 that holds a bomb of an
+/// outstanding route grant is 3 of his own, so 9:0x16 is the fight; the same bag all his own is passed.  And the
+/// decision holds for the visit: in with 3, a drop of four mid-fight (7) leaves the fight the objective.
+#[test]
+fn patra_1_is_judged_on_own_bombs_and_the_fight_holds_for_the_visit() {
+    let Some(mut w) = at_the_no_ring_door("d3first_9_16w_0", 245, 4, 1) else { return };
+    let (objective, at) = objective_with_monsters_up(&mut w);
+    assert_eq!((at, w.ledger.outstanding(CheatItem::Bombs), w.s.state().bombs()), (Some(245), 1, 4));
+    assert_eq!(objective.kind, ObjectiveKind::Fight, "3 own bombs and 1 granted: {}", describe(&w.s));
+
+    let Some(mut w) = at_the_no_ring_door("d3first_9_16w_0", 245, 4, 0) else { return };
+    let (objective, _) = objective_with_monsters_up(&mut w);
+    assert_ne!(objective.kind, ObjectiveKind::Fight, "4 own bombs: passed");
+
+    let Some(mut w) = at_the_no_ring_door("d3first_9_16w_0", 245, 3, 0) else { return };
+    let (objective, _) = objective_with_monsters_up(&mut w);
+    assert_eq!(objective.kind, ObjectiveKind::Fight, "in with 3");
+    let before = w.s.state().clone();
+    w.s.apply_ram(&[(Var::Bombs, 7)]);
+    let state = w.s.state().clone();
+    assert!(monsters(&w.s) > 0 && state.full_location() == uw(0x16));
+    assert_eq!(w.objective(Some(&before), &state).kind, ObjectiveKind::Fight, "a drop of four mid-fight: still the fight");
 }

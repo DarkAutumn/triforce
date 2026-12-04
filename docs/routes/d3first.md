@@ -570,7 +570,8 @@ The owner, Nov 28: "I think we are covering up real problems getting the red rin
 (no speedrunner gets it), and it allows sloppy play from then on." Dec 3: "The red ring is a simple snip of the route,
 as we hit Patra 1 both times"; "skip the walk south for the extra heart between d8 and d9, the route lines up". The
 route was approved the same day (decisions 2026-12-03 "the route without the red ring is approved"). It is route data
-only: the engine needed no change.
+and one engine change: the fight check of a room whose treasure lies untaken (9x61 on the plain way, below; it
+applies on every route, decisions 2026-12-03 "A room's fight is considered when its lying treasure is not taken").
 
 **The two snips** (275 steps; 292 before):
 

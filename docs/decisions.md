@@ -4414,3 +4414,24 @@ and tests only until 2.0.2.0 has landed and he says go.
     is as you say": every other line keeps what it has.
   - One observation schema bump covers these (11 → 12, `OLDEST_OBS_SCHEMA` 12): branches `hidden65` (the four
     observation rulings) and `carrier65` (the carrier rule).
+
+## 2026-12-03 — A room's fight is considered when its lying treasure is not taken (route65; its review)
+
+Built on `route65` for 9x61 on `d3first`'s plain way, recorded after FableRoute70's review: the route's other claim
+("the engine needed no change", in `docs/routes/d3first.md` and the scout's file, both corrected) was wrong.
+
+- **The change** (`crates/zelda/src/objectives.rs`, the room objective): before, any treasure lying in the room kept
+  the objective from considering a fight at all. Now a lying treasure the step does not take (`treasure: skip`, or a
+  map or compass) leaves the room's other reasons standing: a combat shutter, a push block that moves only once the
+  room is clear, `treasure: clear`. A treasure the step takes is still the target first. 9x61's key is skipped since
+  2.0.2.0 and lies there from the start, and its block to the stairs moves only once the Patra is dead: the objective
+  sent Link to push the block with the Patra alive, for ever.
+- **It applies on every route and step**, `d2first` included. The review counted the candidate steps (a skipped
+  treasure lying while monsters live): about 29 on `d3first` and 32 on `d2first` (3x6b key and Zols, 5x47, 5x26,
+  5x37, 6x68 compass and Zols, 8x4c key and Pols Voice, 9x61, 9x27 map and Patra on `d2first`, ...). Which of them
+  have a combat shutter or a wanted block, and so change kind, the data alone does not tell.
+- **Pinned**: `crates/zelda/tests/d9.rs` `a_skipped_key_lying_in_9_61_does_not_keep_the_plain_way_from_fighting_the_patra`
+  (step 252, key lying, Patra alive: Fight).
+- **Not done (the hard rule: no queue job but builds and tests until 2.0.2.0 lands)**: an objective digest over every
+  walked `d2first` and `d3first` state, at ea0045af against `route65`, listing the rooms whose objective kind changes.
+  It runs when 2.0.3.0 has queue time; any changed room other than 9x61 is a behaviour change to review then.
