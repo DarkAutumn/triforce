@@ -703,9 +703,12 @@ positions; the Zora's and a drawn Red Wizzrobe's RAM "velocity" is no motion.
 
 ### 8. The watch's new state, the schema 5 record, and what is stale
 
-- **`Watch`** has two new fields, `beat: Option<u8>` (the count of §4; None until a shot is seen) and
-  `treasure_carrier: bool` (§6), plain values like the rest; nothing else of its layout changed (the Blue Leever's
-  rule of §2 reuses `TurnMemory` and `Slot::wish`). A watch saved by other code has to carry them.
+- **`Watch`** has three new fields, `beat: Option<u8>` (the count of §4; None until a shot is seen),
+  `treasure_carrier: bool` (§6) and `last_seen: LastSeen` (the observation builder's memory of where each
+  hidden-position object was last drawn, handed to the session after every observation and taken back by the next
+  reset in the same room, so a state file saved inside a room carries it: the owner's E1), plain values like the
+  rest; nothing else of its layout changed (the Blue Leever's rule of §2 reuses `TurnMemory` and `Slot::wish`). A
+  watch saved by other code has to carry them.
 - **`tests/fixtures/obs_schema5.json`** (`tests/test_obs_legacy.py`: every schema 5 column over every family's
   `d2first` start states and 50 seeded steps) was recorded again after a step-by-step comparison of the same traces on
   schema 11 (`r42-int`) and this code, 13,646 observations of 592 traces: the actions drawn, the game and every key

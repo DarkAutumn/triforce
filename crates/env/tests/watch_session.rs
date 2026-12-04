@@ -54,7 +54,9 @@ fn the_envs_watch_is_a_watch_fed_every_real_frame_since_the_load() {
     let (mut obs, _) = env.reset(Some(3), None).unwrap();
     for step in 0..150 {
         let state = env.session().state().clone();
-        let seen = fed.lock().unwrap().clone();
+        let mut seen = fed.lock().unwrap().clone();
+        // The frames' watch, and the observation's memory the env handed it (`Watch::set_last_seen`), no frame's.
+        seen.set_last_seen(state.watch().last_seen().clone());
         assert_eq!(seen, *state.watch(), "step {step}: the env's watch is not the frames' since the load");
         let ram = state.ram();
         let (chase, entity_chase) = chase_blocks(ram, &seen);
@@ -334,4 +336,82 @@ fn a_curriculum_start_inside_a_room_takes_its_track_points_watch() {
         hearts.insert((state.ram()[Var::HeartsAndContainers.addr() as usize], state.ram()[Var::PartialHearts.addr() as usize]));
     }
     assert!(hearts.len() > 1, "the resets drew their hearts: {hearts:?}");
+}
+
+/// The observation's own memory in a state file (the owner's E1; FableObs70): a reset from a file saved inside a room
+/// with hidden-position objects (0x75: Leevers under ground, the Zora before its mound) shows each where the play
+/// that saved it last saw it, row for row as live play's observation at that moment did, though the env that resets
+/// is a fresh one (no `env.load`, no builder carried over: a curriculum track point written to disk). From a version
+/// 6 file of the same machine those rows show nowhere (0, 0), as every track point explored before 2.0.3.0 does.
+#[test]
+fn a_reset_from_a_state_file_shows_hidden_objects_where_live_play_last_saw_them() {
+    let Some(nes) = open_core() else { return };
+    let names = &env::observation::feature_names().entity;
+    let col = |name: &str| names.iter().position(|n| n == name).unwrap();
+    let (visible, x, y) = (col("visible"), col("x"), col("y"));
+    let mut config = (*DATA.specialists["ow-leever"]).clone();
+    config.ram_randomization = RamRandomization::default();
+    (config.obs.chase, config.obs.threat) = (true, true);
+    let config = Arc::new(config);
+    // Hidden-position objects shown somewhere they were last drawn, not where RAM has them.
+    let remembered = |obs: &Observation| -> Vec<usize> {
+        (0..obs.entity_types.len())
+            .filter(|&i| {
+                let (t, f) = (obs.entity_types[i], &obs.entity_features[i]);
+                zelda::object_rules::HIDDEN_POSITION_TYPES.iter().any(|&h| i64::from(h) == t)
+                    && f[visible] == 0.0
+                    && (f[x], f[y]) != (0.0, 0.0)
+            })
+            .collect()
+    };
+    let opts = EnvOptions { start_state: Some("0_75e_0".into()), lenient_actions: true, ..Default::default() };
+    let mut env: Env = SpecialistEnv::new(config.clone(), DATA.clone(), nes, TfzStore::new(), opts).expect("env");
+    let (mut live, _) = env.reset(Some(3), None).unwrap();
+    let mut step = 0;
+    while remembered(&live).is_empty() {
+        let r = env.step(action(step)).unwrap();
+        live = r.obs;
+        if r.terminated || r.truncated {
+            (live, _) = env.reset(Some(step as u64), None).unwrap();
+        }
+        step += 1;
+        assert!(step < 600, "no Leever or Zora went under after being seen");
+    }
+    let rows = remembered(&live);
+    let point = env.session().snapshot();
+    assert!(point.watch.last_seen().room.is_some(), "the env handed the session its observation's memory");
+
+    // A track of the room: its entry (the shipped door state) and the point inside it, written as files.
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("0_75e_0");
+    std::fs::create_dir_all(&track).unwrap();
+    let store = TfzStore::new();
+    store.save(&track.join("0000.state"), &common::read_state_file(&common::state_path("0_75e_0")).unwrap()).unwrap();
+    std::fs::write(track.join("trajectory.json"), r#"{"start_state": "0_75e_0", "success": true}"#).unwrap();
+    let mut nes = Some(env.into_parts().0.into_nes());
+    let mut first = |point: &[u8]| -> Observation {
+        std::fs::write(track.join("0001.state"), point).unwrap();
+        let spec = CurriculumSpec::new(dir.path().to_path_buf(), dir.path().join("progress.json"), 1.0, 0.8);
+        let opts = EnvOptions {
+            curriculum: Some(Curriculum::new(spec).unwrap().shared()),
+            lenient_actions: true,
+            ..Default::default()
+        };
+        let mut env: Env =
+            SpecialistEnv::new(config.clone(), DATA.clone(), nes.take().unwrap(), TfzStore::new(), opts).expect("env");
+        let (obs, info) = env.reset(Some(0), None).unwrap();
+        assert!(info.start_state.as_deref().is_some_and(|n| n.ends_with("0001.state")), "{:?}", info.start_state);
+        nes = Some(env.into_parts().0.into_nes());
+        obs
+    };
+    let watched = first(&common::encode_state(&point).unwrap());
+    for &i in &rows {
+        assert_eq!(watched.entity_types[i], live.entity_types[i], "row {i}");
+        assert_eq!(watched.entity_features[i], live.entity_features[i], "row {i}: not where live play last saw it");
+    }
+    let unwatched = first(&version_6(&point));
+    for &i in &rows {
+        let f = &unwatched.entity_features[i];
+        assert_eq!((f[visible], f[x], f[y]), (0.0, 0.0, 0.0), "row {i}: a version 6 file has no memory of it");
+    }
 }

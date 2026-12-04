@@ -1721,6 +1721,8 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             self.update_disabled_kinds();
             obs = self.build_obs(&objective);
         }
+        // The observation's memory goes with the watch into whatever state is saved from here (E1).
+        self.session.set_last_seen(self.builder.last_seen());
 
         let current = self.current.as_ref().expect("acting specialist");
         let (name, config) = (current.name.clone(), current.config.clone());

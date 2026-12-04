@@ -1131,6 +1131,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             attached.wavefront.as_deref(),
             self.session.mask(),
         );
+        // The observation's memory goes with the watch into whatever state is saved from here (E1).
+        self.session.set_last_seen(self.builder.last_seen());
         self.attached = Some(attached);
         let mut info = self.info(state);
         info.start_state = Some(name.clone());
@@ -1448,6 +1450,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             curr.wavefront.as_deref(),
             self.session.mask(),
         );
+        self.session.set_last_seen(self.builder.last_seen());
         self.attached = Some(curr);
         let mut info = self.info(&state);
         info.frames = change.frames;

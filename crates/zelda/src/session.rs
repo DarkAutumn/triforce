@@ -562,6 +562,12 @@ impl<N: Nes> Session<N> {
         self.machine.watch.clone_from(watch);
     }
 
+    /// Takes the observation's memory of hidden-position objects after an observation (`watch::LastSeen`): saved with
+    /// the watch from here on; the state already built keeps the one before (no frame or state changes).
+    pub fn set_last_seen(&mut self, last_seen: crate::watch::LastSeen) {
+        self.machine.watch.set_last_seen(last_seen);
+    }
+
     /// Holds the raw controller byte for one real frame through the machine (the frame counter and the watch see it),
     /// without rebuilding the state: movie playback, which rebuilds once at its end.
     pub fn run_frame(&mut self, buttons: u8) {

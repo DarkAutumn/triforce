@@ -2931,10 +2931,13 @@ saved in state files (a format bump; every state is re-walked for the new route 
   `StateStore`: `Game.save_state`/`save_state_file`, `Snapshot.state_file`/`to_bytes` (pickles), `LiveGame.state_file`,
   the explorer's track points, the chain's harvests, a recording's END, KEYFRAME and CHECKPOINT states). A state the
   emulator alone writes has none (`zcore::state_file::encode`: the power-on idle states, `tf`'s states, a replay's cut
-  states and the END a rewrite plays to), and a watch that never saw a frame is not written.
+  states and the END a rewrite plays to), and a watch that never saw a frame is not written. Beside what the frames
+  fed it the watch holds the observation's own memory of hidden-position objects (`watch::LastSeen`: where each
+  was last drawn), which the env hands the session after every observation it builds (`Session::set_last_seen`) and
+  a builder's first observation after a load in the same room takes back (`ObservationBuilder::reset`).
 - **Who reads it.** `StateStore::load` and `decode`, `Snapshot.from_state_file`/`from_bytes` give the file's watch
-  with the machine (`zelda::state_file::decode`; never watched for a file without the section or with one of another
-  version). **A restore takes it whole** (`Session::restore`: a chain's checkpoint start, `Game.restore`,
+  with the machine (`zelda::state_file::decode`; never watched for a file without the section, refused for one of
+  another version). **A restore takes it whole** (`Session::restore`: a chain's checkpoint start, `Game.restore`,
   `SpecialistEnv::restore`, `LiveGame.load_savestate`): play resumed from the file observes, decision for decision and
   frame for frame, what the session that saved it went on to observe, where a version 6 file of the same machine
   does not (`crates/env/tests/watch_session.rs`). **A load keeps it inside a room and drops it at a door**

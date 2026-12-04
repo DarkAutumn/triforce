@@ -128,6 +128,28 @@ pub struct Watch {
     /// The room's treasure was drawn on the Stalfos or Gibdo in slot 1 on a frame of this visit
     /// ([`treasure_on_monster`]; [`Watch::treasure_carrier_seen`] for the answer with the frame at hand).
     treasure_carrier: bool,
+    /// The observation's memory of where each entity row's object was last drawn ([`LastSeen`]).
+    last_seen: LastSeen,
+}
+
+/// The observation's entity rows: object slots 1-11 and the room's treasure (`env::observation::NUM_ENTITY_SLOTS`).
+pub const ENTITY_ROWS: usize = 12;
+
+/// The observation's per-decision memory of the objects whose position is hidden while they are not drawn (a Red
+/// Wizzrobe between appearances, Ganon invisible, a Leever under ground, the Zora before its mound:
+/// `object_rules::HIDDEN_POSITION_TYPES`), shown where they were last drawn (`obs.hidden_positions: last_seen`):
+/// `env::observation::ObservationBuilder`'s, which the env hands the session after every observation
+/// ([`Watch::set_last_seen`]) so that a state saved with the watch carries it (the owner, Dec 3, E1: "the
+/// observation's per-frame memory is saved"), and which a builder's first observation after a load takes back
+/// (`ObservationBuilder::reset`). [`Watch::frame`] never writes it; a load that forgets the watch forgets it.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LastSeen {
+    /// The room of the observation it is of, `(level, in_cave, room)` (None: no observation yet).
+    pub room: Option<(u8, bool, u8)>,
+    /// Each row's entity type in that observation (0: empty).
+    pub types: [i64; ENTITY_ROWS],
+    /// Each row's object where it was last drawn in that room, if ever.
+    pub at: [Option<[f32; 2]>; ENTITY_ROWS],
 }
 
 /// asm:RoomId ($EB) and the item-taken bit of the room's flags (asm:RoomFlags_GetItemTaken reads them by asm:CurLevel,
@@ -513,6 +535,16 @@ impl Watch {
     /// that starts with nothing saved (a version 6 state loaded mid-room) knows none on its first frame.
     pub fn beat(&self) -> Option<u8> {
         self.beat
+    }
+
+    /// The observation's memory of hidden-position objects ([`LastSeen`]) as the env last handed it over.
+    pub fn last_seen(&self) -> &LastSeen {
+        &self.last_seen
+    }
+
+    /// Takes the observation's memory after an observation ([`LastSeen`]): the env's, after every one it builds.
+    pub fn set_last_seen(&mut self, last_seen: LastSeen) {
+        self.last_seen = last_seen;
     }
 
     /// Sets slot `slot`'s wish (tests).
@@ -1450,7 +1482,18 @@ mod tests {
     #[test]
     fn the_sections_layout_is_pinned() {
         let last = Last { counter: 7, pause: 0, submenu: 1, flute: 2, brightening: 0, play: true, cycle: 3, room: true };
-        let mut w = Watch { belief: Belief::start((0x70, 0x8D)), last: Some(last), ..Watch::default() };
+        let mut types = [0; ENTITY_ROWS];
+        let mut at = [None; ENTITY_ROWS];
+        (types[0], types[3], at[0], at[3]) = (0x0F, 0x23, Some([112.0, 141.0]), Some([64.0, 93.0]));
+        let last_seen = LastSeen { room: Some((0, false, 0x75)), types, at };
+        let mut w = Watch {
+            belief: Belief::start((0x70, 0x8D)),
+            last: Some(last),
+            beat: Some(13),
+            treasure_carrier: true,
+            last_seen,
+            ..Watch::default()
+        };
         let memories = [
             Memory::None,
             Memory::Goriya(GoriyaMemory {

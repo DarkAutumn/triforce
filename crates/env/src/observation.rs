@@ -1337,7 +1337,9 @@ pub struct ObservationBuilder {
     prev_room: Option<(u8, bool, u8)>,
     prev_types: [i64; NUM_ENTITY_SLOTS],
     prev_xy: [[f32; 2]; NUM_ENTITY_SLOTS],
-    /// `last_seen`: where each slot's object was at its last visible observation in this room, if ever.
+    /// `last_seen`: where each slot's object was at its last visible observation in this room, if ever. Handed to the
+    /// session after every observation the env builds (`ObservationBuilder::last_seen`, `zelda::watch::LastSeen`) so a
+    /// state saved with the watch carries it, and taken back by `reset` in the same room.
     last_seen: [Option<[f32; 2]>; NUM_ENTITY_SLOTS],
     /// The slot's object was shown hidden (not at its RAM position) in the previous observation.
     was_hidden: [bool; NUM_ENTITY_SLOTS],
@@ -1383,6 +1385,12 @@ impl ObservationBuilder {
 
     /// The first observation of an episode (no previous action; velocities zero).  `wavefront` is the PBRS
     /// wavefront of `state` (the `target` block's source).
+    ///
+    /// What the observations before remembered of hidden-position objects comes back from the watch
+    /// (`zelda::watch::LastSeen`, the owner's E1: a state saved inside a room carries it in its file) when it is of
+    /// this room: each row whose object is of the same type is shown where it was last drawn, as the play that saved
+    /// the state showed it. Velocities stay zero (no frames since) and nothing else is carried: whether a row was
+    /// hidden the observation before matters only to the next velocity, which this observation's own rows decide.
     pub fn reset(
         &mut self,
         state: &GameView,
@@ -1390,11 +1398,23 @@ impl ObservationBuilder {
         wavefront: Option<&Wavefront>,
         mask: &ActionMask,
     ) -> Observation {
-        self.prev_room = None;
-        self.prev_types = [0; NUM_ENTITY_SLOTS];
+        let rs = decode_room_state(state.ram());
+        let saved = state.watch().last_seen();
+        if saved.room == Some((rs.level, rs.in_cave, rs.room)) {
+            (self.prev_room, self.prev_types, self.last_seen) = (saved.room, saved.types, saved.at);
+        } else {
+            (self.prev_room, self.prev_types) = (None, [0; NUM_ENTITY_SLOTS]);
+        }
+        self.was_hidden = [false; NUM_ENTITY_SLOTS];
         let p = state.link.position;
         self.entered_from = entry_side_from_position(state.level(), p.x, p.y);
         self.build_state(state, objective, wavefront, mask, None, 0, None, false)
+    }
+
+    /// What this builder remembers of hidden-position objects after its last observation, for the session's watch
+    /// (`zelda::Session::set_last_seen`): saved with it in a state file.
+    pub fn last_seen(&self) -> zelda::watch::LastSeen {
+        zelda::watch::LastSeen { room: self.prev_room, types: self.prev_types, at: self.last_seen }
     }
 
     /// The observation after a step to `state`: `change.state`, or the state a RAM fix-up after the action rebuilt
