@@ -61,26 +61,32 @@ def harvested(walked):
     return root / 'set', manifest
 
 
-def test_a_replays_arrivals_are_the_states_its_chain_harvested(walked):
+def test_a_replays_arrivals_are_the_states_its_chain_harvested(walked, monkeypatch):
     """``_native.replay_arrivals`` plays a replay on the emulator alone and gives, per room entered, the machine on
-    the last frame before the entry: the bytes the chain itself saved for that entry (``--harvest``), under the same
-    name."""
+    the last frame before the entry and the side Link crossed into it: the bytes the chain itself saved for that entry
+    (``--harvest``), under the name the chain gave it, which ``list_arrivals`` gives from the run's own records (the
+    room, that side, the visit counted along the run: never the step number's door on today's route)."""
     root, results = walked
+    monkeypatch.setattr(arrivals, 'whole_game', lambda meta: None)        # the fixture's games start from a state
     saved = {str(p.relative_to(root / 'chain')): p.read_bytes() for p in (root / 'chain').rglob('*.state')}
     assert {f'{FAMILY}/{ROUTE}_{DOOR}_h{seed}_1.state' for seed in SEEDS} <= set(saved), sorted(saved)
     found = {}
     for path in sorted((root / 'replays').iterdir()):
+        listed = arrivals.list_arrivals(str(path))
+        own = {arrival['index']: arrival for arrival in listed['arrivals']}
         for entry in _native.replay_arrivals(path.read_bytes()):
             assert entry['captured'] < entry['frame'] and entry['record']['index'] == entry['index']
-            if entry['file'] is not None:
-                found[f"{entry['family']}/{entry['file']}"] = entry
+            arrival = own.get(entry['index'])
+            if arrival is not None:
+                assert entry['entry'] == arrival['entry'] and entry['family'] == arrival['family']
+                found[f"{entry['family']}/{ROUTE}_{arrival['door']}_h{listed['seed']}_{entry['index']}.state"] = entry
     assert set(saved) <= set(found), (sorted(saved), sorted(found))
     for name, data in saved.items():
         entry = found[name]
         assert entry['exit'] == 'exit-correct', name
         assert machine(entry['state']) == machine(data), f"{name}: not the machine the chain saved"
     first = found[f'{FAMILY}/{ROUTE}_{DOOR}_h0_1.state']
-    assert (first['index'], first['step'], first['family']) == (1, 83, FAMILY)
+    assert (first['index'], first['step'], first['family'], first['entry']) == (1, 83, FAMILY, 'W')
     assert first['record']['health_in'] == results[0].rooms[1].health_in
 
 

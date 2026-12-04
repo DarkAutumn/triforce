@@ -13,7 +13,7 @@ pre-entry state: the game has not yet made the room's monsters), holding the hea
 whole game really brought to that door. ``harvest`` (a job of the queue) takes them from the model's recorded whole
 games, playing no game again: every replay of ``--replays`` (default: the landed version NAME's official 1000-run
 measurement from power on, ``<store>/replays/NAME/1000/route-po``) is played once on the emulator alone
-(``_native.replay_arrivals``), and the entries by the route's own exit into a room of the route are written as
+(``_native.replay_arrivals``), and the entries by the route's own exit are written as
 ``DIR/<family>/[<ns>_]<door>_h<seed>_<n>.state``, the layout the training pool (``harvested_fraction``,
 ``harvested_states``) and a chain's ``--arrivals`` read. Only whole games from console power on are taken (M24: the
 scopes from saved states brought 8 bombs to Digdogger where the whole game brings 4), and only states today's route
@@ -21,6 +21,15 @@ can be in (Link's pieces and items the route's on that step, the route's heart c
 a door (0: all), by a hash of seed and room index, so the choice does not depend on the order of the files. A
 state is written only when its machine holds the hearts the visit's record says Link came in with: a replay this
 emulator no longer plays as it was recorded writes nothing (``left_out`` REPLAY, DIVERGED), never a wrong state.
+
+**The door** of an arrival is what the run's own record says (``run_arrivals``: the room, the side Link crossed
+into it from the room before, the visit counted along the run), never the door today's route has at the step number
+the record holds: the games were played on the route as it was then (2.0.2.0's had 0x47's heart and Dungeon 9's ring
+stretch; route65 takes them out and every later step number shifts). ``RouteMap`` reads the games' route from their
+arrivals, files each under today's door where the two routes agree, and leaves out every arrival after the first
+place they part (``AFTER_THE_CHANGE``), with the other reasons, counted in the manifest's ``left_out`` and
+``mapping`` (the doors so left without arrivals: ``mapping.unfitted``). ``python -m triforce.chain_hp --model``
+places the fitted table's arrivals the same way.
 
 **The manifest** ``DIR/harvest.json`` says what the states are of: the model's name, the replays (folder, count,
 seeds, the networks and code that played them), the code that harvested, the doors with their counts and mean
@@ -72,11 +81,16 @@ class ArrivalsError(Exception):
 
 # ------------------------------------------------------------------------------------------------ doors, identity
 
+def door_name(level: int, room: int, in_cave: bool, entry: str, visit: int) -> str:
+    """A door as a start state's stem names it (``env::start_states::StateName::stem``): '7_1bw', '0_2fcave',
+    '0_37c_v2'; ``entry`` the side as a route step's ``entry`` names it."""
+    side = 'cave' if in_cave else SIDE_OF_ENTRY.get(entry, entry.lower())
+    return f"{level}_{room:02x}{side}" + (f"_v{visit}" if visit > 1 else '')
+
+
 def door_of_step(step: dict) -> str:
-    """A route step's door as a start state's stem names it (``env::start_states::StateName::stem``): '7_1bw',
-    '0_2fcave', '0_37c_v2'."""
-    side = 'cave' if step['in_cave'] else SIDE_OF_ENTRY.get(step['entry'], step['entry'].lower())
-    return f"{step['level']}_{step['room']:02x}{side}" + (f"_v{step['visit']}" if step['visit'] > 1 else '')
+    """A route step's door (``door_name`` of its room, entry and route visit)."""
+    return door_name(step['level'], step['room'], step['in_cave'], step['entry'], step['visit'])
 
 
 def route_identity(route: str) -> str:
@@ -115,6 +129,126 @@ IDENTITY_WORDS = {'route_steps_sha256': "the route's steps", 'entry_states_sha25
 def stale(found: dict, today: dict) -> list[str]:
     """What of ``found`` (an identity a harvest or a table recorded) is not ``today``'s, in words."""
     return [words for key, words in IDENTITY_WORDS.items() if found.get(key) != today.get(key)]
+
+
+# ------------------------------------------------------------------------------------------------ arrivals by door
+
+# Why a room a run entered is no arrival of a fit or a harvest (``run_arrivals``, ``RouteMap.place``): the counts are
+# printed and kept with what was made, so nothing is dropped without a word.
+NOT_BY_THE_ROUTE = "entered by no route exit (the visit before ended otherwise: a wrong exit, a retreat)"
+NO_SIDE = "a jump into the room, no side crossed (a Wallmaster's drag)"
+NO_STEP = "no route step recorded"
+OFF_ITS_STEP = "another room or side than most runs entered at its recorded step"
+AFTER_THE_CHANGE = "after the route change (the chains' route is not today's from there on)"
+
+
+def _room(record: dict) -> tuple:
+    return record['level'], int(record['room'], 16), bool(record['in_cave'])
+
+
+def run_arrivals(records: list) -> tuple[list[dict], Counter]:
+    """One run's arrivals, keyed by what the run's own record says, never by a step number of today's route
+    (``records``: its room records in order, a chain jsonl's ``rooms`` or a replay's VISIT records):
+    ``{'record', 'step', 'room', 'entry', 'visit', 'door'}`` each. ``room`` is (level, room, in cave), ``entry`` the
+    side Link crossed into it from the run's room before (``_native.room_entry``), ``visit`` the visit counted along
+    the run (its entries into the room from that side by the route's exit so far; a return under the same step, after
+    a retreat, is the same visit) and ``door`` their name (``door_name``); ``step`` is the number the run's own route
+    gave its step there, which ``RouteMap`` places on today's route. An arrival is a room entered by the route's own
+    exit from the room before (that visit ended ``exit-correct``); a run's first room (its start) and the milestone it
+    ends on (family ``-``) are none. Also returns the rooms left out, by reason."""
+    seen: dict = {}
+    out, left_out = [], Counter()
+    for before, record in zip(records, records[1:]):
+        if record.get('specialist') == '-':
+            continue
+        if before.get('outcome') != 'exit-correct':
+            left_out[NOT_BY_THE_ROUTE] += 1
+            continue
+        room = _room(record)
+        entry = _native.room_entry(_room(before), room)
+        if entry is None:
+            left_out[NO_SIDE] += 1
+            continue
+        step = record.get('step')
+        visits, last = seen.get((room, entry), (0, None))
+        if step is None or step != last:
+            visits += 1
+        seen[(room, entry)] = (visits, step)
+        out.append({'record': record, 'step': step, 'room': room, 'entry': entry, 'visit': visits,
+                    'door': door_name(*room, entry, visits)})
+    return out, left_out
+
+
+class RouteMap:
+    """Where the arrivals (``run_arrivals``) of chains played on a route as it was then fall on ``route`` today. The
+    chains' route is read from the arrivals themselves: at each step number it gave, the room and side most of its
+    runs entered there. Today's route must enter the same rooms from the same sides in the same order: the numbers may
+    all be shifted by one constant (a route with steps more or fewer before the chains' first arrival; the first
+    numbered door fixes it, at the nearest step of today's route entering that room from that side), and from the first
+    number at which today's route enters another room or side, or none, the chains played another route (route65:
+    0x47's heart and Dungeon 9's ring stretch left out, so every step from 0x48's on shifts and the hearts after it
+    were lost on a road today's route no longer takes): every arrival from there on is left out
+    (``AFTER_THE_CHANGE``), never filed under the door today's route has at that number, and today's doors from there
+    on are ``unfitted`` with that reason. An arrival before it is filed under today's door at its place (the name
+    today's start states give it)."""
+
+    def __init__(self, route: str, arrivals: list):
+        self.route, self.steps = route, _native.route_steps(route)
+        votes, visits = defaultdict(Counter), defaultdict(Counter)
+        for arrival in arrivals:
+            if arrival['step'] is not None:
+                votes[arrival['step']][(arrival['room'], arrival['entry'])] += 1
+                visits[arrival['step']][arrival['visit']] += 1
+        # The chains' route: its step number -> (room, side) most of its runs entered there.
+        self.recorded = {step: max(sorted(counts), key=counts.__getitem__) for step, counts in votes.items()}
+        base = lambda room, entry: door_name(*room, entry, 1)
+        today = [base((s['level'], s['room'], s['in_cave']), s['entry']) for s in self.steps]
+        self.offset, self.change, agreed = None, None, 0
+        for step in sorted(self.recorded):
+            door = base(*self.recorded[step])
+            if self.offset is None:
+                visit = visits[step].most_common(1)[0][0]
+                near = sorted((abs(t - step), self.steps[t]['visit'] != visit, t)
+                              for t, name in enumerate(today) if name == door)
+                if near:
+                    self.offset = near[0][2] - step
+            at = step + (self.offset or 0)
+            if self.offset is None or not 0 <= at < len(today) or today[at] != door:
+                # Today's doors from the step after the last one the two routes agree on have no arrival of these
+                # chains (``unfitted``).
+                self.change = {'step': step, 'door': door, 'today': door_of_step(self.steps[at])
+                               if self.offset is not None and 0 <= at < len(today) else None, 'from': agreed}
+                break
+            agreed = at + 1
+
+    def place(self, arrival: dict) -> tuple[Optional[str], Optional[str]]:
+        """(today's door, None) for an arrival filed there, else (None, why it is left out)."""
+        step = arrival['step']
+        if step is None:
+            return None, NO_STEP
+        if self.change is not None and step >= self.change['step']:
+            return None, AFTER_THE_CHANGE
+        if (arrival['room'], arrival['entry']) != self.recorded[step]:
+            return None, OFF_ITS_STEP
+        return door_of_step(self.steps[step + self.offset]), None
+
+    def unfitted(self) -> dict:
+        """Today's doors no arrival may be filed under, each with why: those the route reaches only after the change
+        (all of them when the chains' first door is none of today's)."""
+        if self.change is None:
+            return {}
+        start = self.change['from']
+        before = {door_of_step(s) for s in self.steps[:start]}
+        why = (f"{AFTER_THE_CHANGE}: the chains' route parts from today's at today's step {start} (at their step "
+               f"{self.change['step']} they entered {self.change['door']}, where today's route enters "
+               f"{self.change['today'] or 'nothing'})")
+        return {door: why for door in sorted({door_of_step(s) for s in self.steps[start:]} - before)}
+
+    def describe(self, left_out: Counter) -> dict:
+        """What a fit or a harvest records of the placing: the shift, the change (None: the chains' route is today's
+        all through), the arrivals left out by reason and the doors left unfitted."""
+        return {'offset': self.offset, 'route_change': self.change, 'left_out': dict(sorted(left_out.items())),
+                'unfitted': self.unfitted()}
 
 
 # ------------------------------------------------------------------------------------------------ the manifest
@@ -208,9 +342,9 @@ def whole_game(meta: dict) -> Optional[str]:
 
 def list_arrivals(path: str) -> dict:
     """One replay's arrivals without playing it (its ROOM events and VISIT records): ``{'path', 'seed', 'route',
-    'played', 'arrivals': [{index, door, family, hearts, bombs}], 'left_out': Counter}``, or ``{'path',
-    'refused': why}`` for a file that is no whole game. An arrival is a room of the route entered by the route's own
-    exit from the room before (the visit before ended ``exit-correct``, the room is its route step's)."""
+    'played', 'arrivals': [{index, step, room, entry, visit, door, family, hearts, bombs}], 'left_out': Counter}``,
+    or ``{'path', 'refused': why}`` for a file that is no whole game. The arrivals are ``run_arrivals``': keyed by the
+    run's own record (``door`` its own name); ``harvest`` places them on today's route (``RouteMap``)."""
     try:
         replay = _native.Replay(Path(path).read_bytes())
         meta = replay.meta
@@ -221,24 +355,13 @@ def list_arrivals(path: str) -> dict:
         return {'path': path, 'refused': why}
     route = meta.get('route')
     try:
-        steps = _native.route_steps(route)
+        _native.route_steps(route)
     except _native.ConfigError as error:
         return {'path': path, 'refused': str(error)}
-    visits = [event['record'] for event in replay.events() if event['type'] == 'visit']
-    arrivals, left_out = [], Counter()
-    for before, record in zip(visits, visits[1:]):
-        if record.get('specialist') == '-':             # the milestone a run ends on: no room played
-            continue
-        step = record.get('step')
-        if before.get('outcome') != 'exit-correct':
-            left_out['not by the route\'s exit'] += 1
-        elif step is None or step >= len(steps) or (steps[step]['level'], steps[step]['room'], steps[step]['in_cave']) \
-                != (record['level'], int(record['room'], 16), record['in_cave']):
-            left_out['off the route'] += 1
-        else:
-            arrivals.append({'index': record['index'], 'door': door_of_step(steps[step]),
-                             'family': record['specialist'], 'hearts': record['health_in'],
-                             'bombs': bag(record)})
+    found, left_out = run_arrivals([event['record'] for event in replay.events() if event['type'] == 'visit'])
+    arrivals = [{'index': a['record']['index'], 'step': a['step'], 'room': a['room'], 'entry': a['entry'],
+                 'visit': a['visit'], 'door': a['door'], 'family': a['record']['specialist'],
+                 'hearts': a['record']['health_in'], 'bombs': bag(a['record'])} for a in found]
     played = {'version': meta.get('triforce'), 'code': meta.get('code'), 'data': meta.get('data'),
               'models': sorted([str(m.get('name')), f"{m.get('family')}/{m.get('run')}", m.get('checkpoint_sha1')]
                                for m in meta.get('models') or [])}
@@ -302,10 +425,11 @@ class Checker:
 
 
 def harvest_replay(args) -> list[dict]:
-    """One replay's chosen arrivals written under ``out`` (pass 2, one process a replay): a row an arrival, ``{door,
-    family, file, hearts, bombs, problem}`` (``problem`` None: written). A replay the emulator no longer plays as
-    recorded writes nothing: REPLAY (it stops on an edit that finds another byte than the recording saw) or, per
-    state, DIVERGED (the machine holds other hearts than the visit's record says Link came in with)."""
+    """One replay's chosen arrivals written under ``out`` (pass 2, one process a replay), each under the door of
+    today's route ``harvest`` placed it at (``door``): a row an arrival, ``{door, family, file, hearts, bombs,
+    problem}`` (``problem`` None: written). A replay the emulator no longer plays as recorded writes nothing: REPLAY
+    (it stops on an edit that finds another byte than the recording saw) or, per state, DIVERGED (the machine holds
+    other hearts than the visit's record says Link came in with)."""
     path, seed, wanted, out, route = args
     ns = _native.route_namespace(route)
     try:
@@ -320,8 +444,8 @@ def harvest_replay(args) -> list[dict]:
         name = (f'{ns}_' if ns else '') + f"{arrival['door']}_h{seed}_{arrival['index']}.state"
         if entry is None:
             row['problem'] = 'NO-ENTRY-FRAME'       # no frame before the entry on which the room was still to be made
-        elif entry['file'] != name or entry['family'] != arrival['family']:
-            row['problem'] = 'NAME'                 # the entry Link made is not the route step's door
+        elif entry['entry'] != arrival['entry'] or entry['family'] != arrival['family']:
+            row['problem'] = 'NAME'                 # the replay's rooms are not the ones its records say Link entered
         else:
             row['problem'] = checker.problem(name[:-len('.state')], entry['state'], arrival['hearts'])
         if row['problem'] is None:
@@ -388,11 +512,20 @@ def harvest(model: str, replays: list, out, per_door: int = PER_DOOR, processes:
     if len(set(seeds)) != len(seeds):
         raise ArrivalsError("two replays hold the same seed: a state is named by its run's seed")
     route = routes.pop()
-    by_door, left_out = defaultdict(list), Counter()
+    by_door, left_out, placed = defaultdict(list), Counter(), Counter()
+    mapping = RouteMap(route, [arrival for entry in listed for arrival in entry['arrivals']])
     for entry in listed:
         left_out.update(entry['left_out'])
+        kept = []
         for arrival in entry['arrivals']:
-            by_door[arrival['door']].append((entry['seed'], arrival['index']))
+            door, why = mapping.place(arrival)
+            if why:
+                placed[why] += 1
+            else:
+                kept.append({**arrival, 'door': door})
+                by_door[door].append((entry['seed'], arrival['index']))
+        entry['arrivals'] = kept
+    left_out.update(placed)
     keep = {door: chosen(candidates, per_door) for door, candidates in by_door.items()}
     work = []
     for entry in listed:
@@ -423,7 +556,7 @@ def harvest(model: str, replays: list, out, per_door: int = PER_DOOR, processes:
                                                          or f == str(folder))} for folder in replays],
         'games': {'replays': len(files), 'first_seed': min(seeds), 'last_seed': max(seeds),
                   'start': 'console power on, the whole game'},
-        'per_door': per_door, 'left_out': dict(sorted(left_out.items())),
+        'per_door': per_door, 'left_out': dict(sorted(left_out.items())), 'mapping': mapping.describe(placed),
         'states': sum(1 for row in rows if row['problem'] is None),
         'validated': {**today, 'tfzstate': formats.pop() if len(formats) == 1 else today['tfzstate'],
                       'date': time.strftime('%Y-%m-%d'), 'code': code()['commit']},

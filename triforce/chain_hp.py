@@ -13,15 +13,22 @@ by default, a task differing only for a stated reason") the table is keyed by do
 from. The chains are the named model's whole games from console power on (default: the landed version NAME's
 official measurement, ``<store>/replays/NAME/1000/chains/route-po.jsonl``; a chain that starts from a saved state
 or stops early is refused: M24, the scopes from saved states brought 8 bombs to Digdogger where the whole game
-brings 4). An arrival is a room of the route entered by the route's own exit from the room before; it is filed
-under its door (``arrivals.door_of_step``: the room, the side and the route visit, as a start state's name spells
-them: ``7_1cw``, ``9_27n``), with the hearts (``health_in``) and the bombs (``bombs_in`` and a route grant's) that
-run held, index for index. A room entered from two sides has an entry a side (M22: the table by room gave Patra's
+brings 4). An arrival is a room entered by the route's own exit from the room before; its door is what the run's
+own record says (``arrivals.run_arrivals``: the room, the side Link crossed into it from the room before, the visit
+counted along the run, as a start state's name spells them: ``7_1cw``, ``9_27n``), never the door today's route has
+at the step number the record holds, and it is filed under today's door where the chains' route and today's agree
+(``arrivals.RouteMap``: the numbers may shift by a constant; from the first place the two routes part, the chains
+played another road, so every later arrival is left out and today's doors from there on are ``unfitted``), with
+the hearts (``health_in``) and the bombs (``bombs_in`` and a route grant's) that run held, index for index. What
+was left out is printed and kept, by reason, in ``provenance.mapping`` (with the shift, the route change and the
+unfitted doors with why). A room entered from two sides has an entry a side (M22: the table by room gave Patra's
 9:0x27 one profile for both). ``provenance`` records the model, the route, the date, the code, each chain file
 (name, SHA-256, runs, seeds, the version and networks that played it) and the identity the fit was made under (the
 route's steps, the walk). The native loader (``env::config::ArrivalTable``) refuses a task that names another model
-as the source of its arrivals (``arrivals_from``), and ``table_problems`` (the preflight reports) says when the
-route or the walk has changed since.
+as the source of its arrivals (``arrivals_from``); ``triforce.inputs.check_arrival_table`` refuses a training that
+draws from a table that is not there, of the old format, of another model or of another route's steps, or that
+falls back at a seed door neither the table nor the task declares; and ``table_problems`` (the preflight reports)
+says when the route or the walk has changed since.
 
 **Without ``--model``** the table is the old one: hearts by room (``"<level>:0x<room>[:cave]"``), no bombs and no
 provenance, as ``triforce/chain_hp.json`` (round 30's) and ``triforce/chain_hp.d3first.json`` (Teach61's refit of
@@ -40,6 +47,7 @@ import hashlib
 import json
 import os
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
@@ -52,6 +60,12 @@ FORMAT = 2
 
 class TableError(Exception):
     """A table that can't be fitted from what was given (the message says why)."""
+
+
+def table_path(namespace: Optional[str]) -> str:
+    """The fitted table a training on a route of start-state namespace ``namespace`` draws (None: bare names,
+    ``triforce/chain_hp.json``; else ``triforce/chain_hp.<ns>.json``, the native loader's ``namespace_file``)."""
+    return PROFILE_PATH if namespace is None else f'{os.path.splitext(PROFILE_PATH)[0]}.{namespace}.json'
 
 
 def build_profile(paths: Iterable[str]) -> Dict[str, List[float]]:
@@ -79,34 +93,38 @@ def whole_game(provenance: dict) -> Optional[str]:
     return f"it is cut short ({', '.join(cut)})" if cut else None
 
 
-def door_arrivals(paths: Iterable[str], route: str) -> Dict[str, dict]:
-    """Door -> ``{'hearts': [...], 'bombs': [...]}``, one of each an arrival, sorted by hearts then bombs: every room
-    of ``route`` a run of the chain files entered by the route's own exit from the room before (the visit before ended
-    ``exit-correct`` and the room is its route step's)."""
-    from ._native import route_steps            # pylint: disable=import-outside-toplevel
-    from .arrivals import bag, door_of_step     # pylint: disable=import-outside-toplevel
-    steps = route_steps(route)
-    doors: Dict[str, list] = {}
+def door_arrivals(paths: Iterable[str], route: str) -> tuple:
+    """(door -> ``{'hearts': [...], 'bombs': [...]}``, one of each an arrival, sorted by hearts then bombs; how they
+    were placed, ``arrivals.RouteMap.describe``): every arrival of the chain files' runs, keyed by the run's own
+    record (``arrivals.run_arrivals``: the room, the side Link crossed into it, the visit counted along the run; an
+    arrival is a room entered by the route's own exit from the room before) and filed under today's door of
+    ``route`` where the chains' route and today's agree (``arrivals.RouteMap``); every other is left out, counted by
+    reason. Never by the step number alone: the chains may have played the route as it was (2.0.2.0's whole games
+    numbered 292 steps; route65's has 275)."""
+    from .arrivals import RouteMap, bag, run_arrivals    # pylint: disable=import-outside-toplevel
+    found, left_out = [], Counter()
     paths = list(paths)
     for done, path in enumerate(paths, 1):
         with open(path, encoding='utf-8') as file:
             for line in file:
                 if not line.strip():
                     continue
-                rooms = json.loads(line)['rooms']
-                for before, room in zip(rooms, rooms[1:]):
-                    step = room.get('step')
-                    if before.get('outcome') != 'exit-correct' or step is None or step >= len(steps):
-                        continue
-                    at = steps[step]
-                    if (at['level'], at['room'], at['in_cave']) != (room['level'], int(room['room'], 16),
-                                                                    room['in_cave']):
-                        continue
-                    bombs = min(max(bag(room), 0), 255)
-                    doors.setdefault(door_of_step(at), []).append((float(room['health_in']), bombs))
+                arrivals, dropped = run_arrivals(json.loads(line)['rooms'])
+                left_out.update(dropped)
+                found += [{'step': a['step'], 'room': a['room'], 'entry': a['entry'], 'visit': a['visit'],
+                           'pair': (float(a['record']['health_in']), min(max(bag(a['record']), 0), 255))}
+                          for a in arrivals]
         jobs.progress(done, len(paths), 'files')
-    return {door: {'hearts': [h for h, _ in sorted(pairs)], 'bombs': [b for _, b in sorted(pairs)]}
-            for door, pairs in sorted(doors.items())}
+    mapping = RouteMap(route, found)
+    doors: Dict[str, list] = {}
+    for arrival in found:
+        door, why = mapping.place(arrival)
+        if why:
+            left_out[why] += 1
+        else:
+            doors.setdefault(door, []).append(arrival['pair'])
+    return ({door: {'hearts': [h for h, _ in sorted(pairs)], 'bombs': [b for _, b in sorted(pairs)]}
+             for door, pairs in sorted(doors.items())}, mapping.describe(left_out))
 
 
 def chain_record(path: str) -> dict:
@@ -140,14 +158,26 @@ def fit(model: str, route: str, chains: List[str]) -> dict:
     other = sorted({str(r['route']) for r in records} - {route})
     if other:
         raise TableError(f"the chains played {other}, not route {route}")
-    doors = door_arrivals(chains, route)
+    doors, mapping = door_arrivals(chains, route)
     if not doors:
-        raise TableError("the chains hold no arrival on the route's steps")
+        raise TableError(f"no arrival of the chains falls on route {route} as it is today: {placing(mapping)}")
     return {'format': FORMAT,
             'provenance': {'model': model, 'route': route, 'fitted': time.strftime('%Y-%m-%d'), 'code': code(),
                            'chains': records, 'identity': identity(route),
-                           'arrivals': sum(len(door['hearts']) for door in doors.values())},
+                           'arrivals': sum(len(door['hearts']) for door in doors.values()), 'mapping': mapping},
             'doors': doors}
+
+
+def placing(mapping: dict) -> str:
+    """A table's or a fit's placing (``arrivals.RouteMap.describe``) in words: the arrivals left out by reason, the
+    shift and the route change."""
+    left = '; '.join(f"{n} {why}" for why, n in mapping['left_out'].items()) or 'none'
+    change = mapping['route_change']
+    return (f"left out {sum(mapping['left_out'].values())} rooms entered ({left})"
+            + (f"; the step numbers shifted by {mapping['offset']}" if mapping['offset'] else '')
+            + (f"; the route changed at the chains' step {change['step']} ({change['door']}, where today's route "
+               f"enters {change['today'] or 'nothing'}): {len(mapping['unfitted'])} of today's doors unfitted"
+               if change else ''))
 
 
 def table_problems(table: dict, named: Optional[str], route: str) -> List[str]:
@@ -203,8 +233,7 @@ def main(argv=None):
     jobs.require_job()
     if args.out is None:
         from ._native import route_namespace  # pylint: disable=import-outside-toplevel
-        namespace = route_namespace(args.route) if args.route else None
-        args.out = PROFILE_PATH if namespace is None else f'{os.path.splitext(PROFILE_PATH)[0]}.{namespace}.json'
+        args.out = table_path(route_namespace(args.route) if args.route else None)
     if args.model is None:
         profile = build_profile(args.chains)
         # Atomically: every training, eval and chain process parses this file at startup.
@@ -222,7 +251,9 @@ def main(argv=None):
         print(f"{door:12} {len(hearts):5} arrivals  mean {sum(hearts) / len(hearts):.2f} hearts  "
               f"{sum(bombs) / len(bombs):.2f} bombs")
     print(f"{args.out}: {table['provenance']['arrivals']} arrivals of {args.model} at {len(table['doors'])} doors of "
-          f"{args.route}")
+          f"{args.route}; {placing(table['provenance']['mapping'])}")
+    for door, why in table['provenance']['mapping']['unfitted'].items():
+        print(f"{door:12} unfitted: {why}")
     return 0
 
 

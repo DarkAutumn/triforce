@@ -42,8 +42,10 @@ Sources:
 - ``--arrivals LABEL=FILE[,FILE...]`` (globs allowed), ``LABEL=preset:VERSION`` or ``LABEL=whole:VERSION`` (a
   landed version's whole games from power on, ``<store>/replays/VERSION/1000/chains/route-po.jsonl``: what real play
   brings, M24): chain jsonl files
-  (``eval-batch --chain`` / ``eval-chain`` output); every room visit but each run's first (its start state) is an
-  arrival, keyed to its door by the record's route ``step``. A part that matches no file stops the report.
+  (``eval-batch --chain`` / ``eval-chain`` output); every room a run entered by the route's own exit is an arrival,
+  keyed to its door by what the run's own record says and placed on today's route (``triforce.arrivals.RouteMap``:
+  chains of an older route are filed where the two routes agree, never by the step number alone; the rest are left
+  out and counted by reason). A part that matches no file stops the report.
 - ``--preset VERSION``: a version's teachers (``--train``) and its teachers' step-1 chains in the store
   (``--arrivals``), ``preflight_presets.py``.
 """
@@ -61,6 +63,7 @@ from pathlib import Path
 
 from preflight_presets import ROUTE, RUNS as STORE, SHIPS, chain_files
 from triforce.arrivals import door_of_step     # a route step's door as a start state's stem names it: '7_1bw'
+from triforce.arrivals import RouteMap, run_arrivals
 
 ROOT = Path(__file__).resolve().parent.parent
 MIN_CHAIN_SAMPLES = 5                     # crates/env/src/start_states.rs
@@ -311,22 +314,26 @@ def tree_tasks(path: str, families):
         yield key, config.to_dict(), code, None, f'tree:{path}'
 
 
-def arrivals(files, steps) -> tuple:
-    """door -> list of arrival records; plus the visits whose recorded step does not name their room."""
-    doors, wrong = defaultdict(list), 0
+def arrivals(files) -> tuple:
+    """door -> list of arrival records, each run's arrivals keyed by its own record (``run_arrivals``) and placed on
+    today's route (``RouteMap``); plus the rooms left out, by reason."""
+    found, left_out = [], Counter()
     for path in files:
         with open(path) as file:
             for line in file:
-                if not line.strip():
-                    continue
-                for room in json.loads(line)['rooms'][1:]:
-                    step = steps.get(room.get('step'))
-                    if step is None or (step['level'], step['room'], step['in_cave']) != (
-                            room['level'], int(room['room'], 16), room['in_cave']):
-                        wrong += 1
-                        continue
-                    doors[door_of_step(step)].append(room)
-    return doors, wrong
+                if line.strip():
+                    runs, dropped = run_arrivals(json.loads(line)['rooms'])
+                    found += runs
+                    left_out.update(dropped)
+    mapping = RouteMap(ROUTE, found)
+    doors = defaultdict(list)
+    for arrival in found:
+        door, why = mapping.place(arrival)
+        if why:
+            left_out[why] += 1
+        else:
+            doors[door].append(arrival['record'])
+    return doors, left_out
 
 
 # ------------------------------------------------------------------------------------------------ the report
@@ -468,13 +475,15 @@ def build(args) -> tuple:
     lines = []
     for label, spec in arrive:
         files = chain_files(spec)
-        doors, wrong = arrivals(files, steps)
+        doors, left_out = arrivals(files)
         if not doors:
-            raise SystemExit(f"arrivals {label}: {len(files)} chain files hold no arrival on the route's steps")
+            raise SystemExit(f"arrivals {label}: {len(files)} chain files hold no arrival on the route's steps "
+                             f"({dict(left_out)})")
         arrived[label] = doors
         lines.append(f"- arrivals `{label}`: {len(files)} chain files, {sum(map(len, doors.values()))} arrivals at "
-                     f"{len(doors)} doors" + (f"; {wrong} visits to a room other than their route step's (a "
-                                              f"retreat, a wrong exit) left out" if wrong else ''))
+                     f"{len(doors)} doors" + ("; left out: " + ', '.join(f"{n} {why}" for why, n in
+                                                                      sorted(left_out.items()))
+                                              if left_out else ''))
 
     families = defaultdict(list)       # key -> [(label, effective, code, counts, source)]
     for label, spec in train:

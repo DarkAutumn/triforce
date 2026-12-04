@@ -274,6 +274,15 @@ fn state_namespace(name: &str) -> Option<&str> {
     zelda::game_map::state_namespace(name)
 }
 
+/// The side Link crossed from room `prev` into room `curr` (each `(level, room, in_cave)`), as a route step's `entry`
+/// names it (`zelda::objectives::route_entry`: 'N', 'S', 'E', 'W', 'cave', 'recorder'); None for a jump that is no
+/// room's entry (a Wallmaster's drag). What a run's own record says of an arrival's door (`triforce.arrivals`).
+#[pyfunction]
+fn room_entry(prev: (u8, u8, bool), curr: (u8, u8, bool)) -> Option<&'static str> {
+    let at = |(level, room, in_cave): (u8, u8, bool)| zelda::MapLocation::new(level, room, in_cave);
+    zelda::objectives::route_entry(at(prev), at(curr))
+}
+
 /// The start-state namespace of `route` (routes.yaml `states:`, phase X), None for bare names (`d2first`).
 #[pyfunction]
 fn route_namespace(py: Python<'_>, route: &str) -> PyResult<Option<String>> {
@@ -348,8 +357,9 @@ mod _native {
 
     #[pymodule_export]
     use super::{
-        arrival_index, families, game_rooms, own_models_until, paths, route_alternates, route_namespace, route_state,
-        route_steps, route_stretches, routes, specialist_for, start_on_route, state_name, state_namespace, step_policy,
+        arrival_index, families, game_rooms, own_models_until, paths, room_entry, route_alternates, route_namespace,
+        route_state, route_steps, route_stretches, routes, specialist_for, start_on_route, state_name, state_namespace,
+        step_policy,
     };
     #[pymodule_export]
     use crate::config::PySpecialistConfig;
