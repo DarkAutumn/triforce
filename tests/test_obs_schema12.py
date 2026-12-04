@@ -1,0 +1,180 @@
+"""Observation schema 12 (2.0.3.0, docs/observation-2.0.2.0.md "2.0.3.0 (schema 12)"): the owner's rulings on the
+hidden-knowledge audit (Dec 3). The game-side tests are Rust's (``crates/env/tests/hidden.rs``, on the walked states);
+here the layout a network is built from, and **Ganon's room pinned against schema 11**.
+
+The owner, Dec 3: nothing that changes Ganon's fight ("it's a big problem but that fight is going to be so annoying
+without it"). ``tests/fixtures/ganon_schema11.json`` was recorded on the schema 11 code (``r42-int`` at ``ea0045af``)
+with this module's ``--write``: an episode of the ``ganon`` task from the walked ``d3first_9_42s_0`` (Link walks down
+the target's wavefront and swings at it: 147 decisions, Ganon blue for 76 of them, the scene and the fight invisible,
+shown after a hit for 17, brown for 54, an arrow shot at him), every observation hashed step by step over every
+schema 11 column but ``ringleader`` (0 in his room: its secret trigger is the last boss's). The test replays the
+recorded actions on this code and hashes the same columns by name: the frame
+phase, his row, heading and forecasts, the target and everything else read bit for bit as schema 11 read them; the
+columns schema 12 added are 0 there. Never re-record on this code to make the test pass: a difference is a change to
+Ganon's fight.
+"""
+
+import argparse
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import triforce
+from triforce import _native
+
+RECORD = Path(__file__).parent / 'fixtures' / 'ganon_schema11.json'
+STATES_DIR = Path(triforce.__file__).parent / 'states'
+STATE = 'd3first_9_42s_0'
+SEED = 3
+STEPS = 260
+KINDS, DIRECTIONS, DURATIONS = len(_native.ACTION_KINDS), 8, 4
+MOVE, SWORD = _native.ACTION_KINDS.index('MOVE'), _native.ACTION_KINDS.index('SWORD')
+# The vector keys whose columns are named; schema 12 removed one of `entity_features` and added two to `room_state`.
+NAMED = {'entity_features': 'ENTITY_FEATURES', 'room_state': 'ROOM_STATE_FEATURES'}
+REMOVED = {'entity_features': ('ringleader',)}
+ADDED = {'room_state': ('shot_beat_known', 'shot_beat_time')}
+# asm:ObjType, asm:ObjState, asm:ObjTimer of Ganon's slot (1): his phase, for the record's coverage note.
+GANON, OBJ_TYPE, OBJ_STATE, OBJ_TIMER = 0x3E, 0x34F + 1, 0xAC + 1, 0x28 + 1
+
+
+def _env():
+    # The walked pre-entry state itself, every time: no curriculum track (trajectories are not in the repository).
+    config = _native.SpecialistConfig.load('ganon').replace(curriculum={'enabled': False})
+    return _native.Env(config, start_state=STATE, states_dir=str(STATES_DIR), seed=SEED, strict_actions=False)
+
+
+def _legal(mask, kind: int, direction: int, duration: int | None) -> bool:
+    base = KINDS + KINDS * DIRECTIONS
+    return bool(mask[kind] and mask[KINDS + kind * DIRECTIONS + direction]
+                and (duration is None or mask[base + kind * DURATIONS + duration]))
+
+
+def _action(obs: dict, step: int, rng) -> list:
+    """Down the target's wavefront (MOVE 8 frames), a SWORD that way every third step; else a legal action drawn by
+    ``rng`` (the scene, where Link is held, and wherever the wavefront gives no step)."""
+    mask, target = np.asarray(obs['action_mask']), np.asarray(obs['target'])
+    if target[:4].max() > 0:
+        direction = int(target[:4].argmax())
+        if step % 3 == 2 and _legal(mask, SWORD, direction, None):
+            return [SWORD, direction, 0]
+        if _legal(mask, MOVE, direction, 1):
+            return [MOVE, direction, 1]
+    kind = int(rng.choice(np.flatnonzero(mask[:KINDS])))
+    dirs = np.flatnonzero(mask[KINDS + kind * DIRECTIONS:KINDS + (kind + 1) * DIRECTIONS])
+    base = KINDS + KINDS * DIRECTIONS
+    durs = np.flatnonzero(mask[base + kind * DURATIONS:base + (kind + 1) * DURATIONS])
+    return [kind, int(rng.choice(dirs)) if len(dirs) else 0, int(rng.choice(durs)) if len(durs) else 0]
+
+
+def _columns(obs: dict, columns: dict) -> dict:
+    """``obs`` with each named key cut to the recorded columns, by name."""
+    cut = {}
+    for key, value in obs.items():
+        value = np.asarray(value)
+        if key in columns:
+            names = list(getattr(_native, NAMED[key]))
+            value = value[..., [names.index(name) for name in columns[key]]]
+        cut[key] = value
+    return cut
+
+
+def _digest(obs: dict) -> str:
+    sha = hashlib.sha256()
+    for key in sorted(obs):
+        value = np.ascontiguousarray(obs[key])
+        sha.update(key.encode())
+        sha.update(str(value.dtype).encode())
+        sha.update(value.tobytes())
+    return sha.hexdigest()
+
+
+def _phase(ram) -> str:
+    if ram[OBJ_TYPE] != GANON:
+        return 'none'
+    return 'brown' if ram[OBJ_STATE] else 'shown' if ram[OBJ_TIMER] else 'blue'
+
+
+def record() -> dict:
+    """The episode on the code that runs this: the columns hashed, the actions taken, a hash a step."""
+    columns = {key: [name for name in getattr(_native, attr) if name not in REMOVED.get(key, ())]
+               for key, attr in NAMED.items()}
+    env, rng = _env(), np.random.default_rng(SEED)
+    obs, _ = env.reset(seed=SEED)
+    actions, hashes, phases = [], [_digest(_columns(obs, columns))], {}
+    for step in range(STEPS):
+        ram = np.frombuffer(env.state.ram, dtype=np.uint8)
+        phases[_phase(ram)] = phases.get(_phase(ram), 0) + 1
+        action = _action(obs, step, rng)
+        obs, _, terminated, truncated, _ = env.step(action)
+        actions.append(action)
+        hashes.append(_digest(_columns(obs, columns)))
+        if terminated or truncated:
+            break
+    return {'obs_schema_version': _native.OBS_SCHEMA_VERSION, 'state': STATE, 'seed': SEED, 'columns': columns,
+            'actions': actions, 'hashes': hashes, 'ganon_phases': phases}
+
+
+def test_the_layout_is_schema_12s():
+    """`ringleader` is no entity column; `frame_phase_*` stay where they were, the watched beat after them."""
+    assert _native.OBS_SCHEMA_VERSION == 12 and _native.OLDEST_OBS_SCHEMA == 12
+    entity, room = list(_native.ENTITY_FEATURES), list(_native.ROOM_STATE_FEATURES)
+    assert 'ringleader' not in entity and entity[-1] == 'in_line'
+    assert 'trigger_ringleader' in room, 'the room is still known as a ringleader room'
+    assert room[-6:] == ['frame_phase_32', 'frame_phase_64', 'wallmaster_cooldown', 'wallmaster_lure',
+                         'shot_beat_known', 'shot_beat_time']
+    assert tuple(_native.OBS_SPEC['entity_features']['shape']) == (12, len(entity)) == (12, 40)
+    assert tuple(_native.OBS_SPEC['room_state']['shape']) == (len(room),) == (91,)
+
+
+def test_ganons_room_reads_as_schema_11_read_it():
+    recorded = json.loads(RECORD.read_text(encoding='utf-8'))
+    assert recorded['obs_schema_version'] == 11, 'the record is schema 11 code\'s'
+    phases = recorded['ganon_phases']
+    assert phases['blue'] > 50 and phases['shown'] > 10 and phases['brown'] > 10, 'the record covers his phases'
+    columns = recorded['columns']
+    for key, attr in NAMED.items():
+        want = [name for name in getattr(_native, attr) if name not in ADDED.get(key, ())]
+        assert columns[key] == want, f'{key}: schema 12 holds every other schema 11 column, in order'
+    added = [list(_native.ROOM_STATE_FEATURES).index(name) for name in ADDED['room_state']]
+    env = _env()
+    obs, _ = env.reset(seed=recorded['seed'])
+    for step, want in enumerate(recorded['hashes']):
+        assert _digest(_columns(obs, columns)) == want, f'step {step}: Ganon\'s room no longer reads as schema 11 did'
+        assert not np.asarray(obs['room_state'])[added].any(), f'step {step}: no Blue Wizzrobe, no watched beat'
+        if step < len(recorded['actions']):
+            obs, _, _, _, _ = env.step(recorded['actions'][step])
+
+
+def test_a_2_0_2_checkpoint_is_refused(tmp_path):
+    """Schema 12 removed an entity column and changed what others mean (positions, facings and forecasts of objects not
+    drawn, the frame phase): every 2.0.2.x network (schema 11) is refused by name, never misread, and
+    `convert-model` does not widen it (a fresh generation retrains)."""
+    from triforce import convert, registry      # pylint: disable=import-outside-toplevel
+    from .test_registry import _older_checkpoint      # pylint: disable=import-outside-toplevel
+    path = _older_checkpoint(tmp_path, schema=11)
+    with pytest.raises(registry.SchemaMismatchError, match='observation schema 11, this code reads schemas 12 to 12'):
+        registry.load_model(path)
+    checkpoint = registry.load_checkpoint(path, check_schema=False)
+    with pytest.raises(convert.ConvertError, match=f'obs_schema_version 11 != {convert.SOURCE_OBS_SCHEMA}'):
+        convert.check_source(checkpoint)
+
+
+def main(argv=None) -> int:
+    """``--write PATH``: record the episode. On schema 11 code only (the module docstring)."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--write', type=Path, required=True)
+    args = parser.parse_args(argv)
+    if _native.OBS_SCHEMA_VERSION != 11:
+        parser.error(f'this code is schema {_native.OBS_SCHEMA_VERSION}: the record is schema 11 code\'s')
+    recorded = record()
+    args.write.write_text(json.dumps(recorded, indent=1, sort_keys=True) + '\n', encoding='utf-8')
+    print(f"{args.write}: {len(recorded['hashes'])} observations, Ganon's phases {recorded['ganon_phases']}")
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

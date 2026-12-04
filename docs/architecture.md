@@ -849,11 +849,11 @@ tests or draws the object on every other frame only. `hurts_on_touch` (14), `kil
 | entity 36 | `visible` | the game draws it every frame 1, every other frame 0.5, not at all 0 |
 | entity 37, 38 | `phase`, `phase_time` | the type's phase, normalised, and frames to its next event / 512, clamped (table below; 0 elsewhere) |
 | entity 39 | `in_line` | Link's 16×16 box is in the 16-px lane ahead of a shooter (Lynels, Moblins, Goriyas, Octoroks `$01-$0A`, Wizzrobes `$23/$24`) along its cardinal ObjDir, or of a flying straight shot (`$53`, `$57-$59`, `$5B`, `$5C` in ObjState `$10-$1F`) along its direction; 0 when `visible` is 0 |
-| entity 40 | `ringleader` | the living monster in NES slot 1 of a room whose secret trigger is 2 (killing it kills every monster, asm:Secret_Trigger2Ringleader) |
+| (entity 40) | `ringleader`, schema 6-11 | removed in schema 12 (the owner, Dec 3: which monster holds NES slot 1 of a ringleader room is nothing a player sees); `room_state` `trigger_ringleader` still says the room is one |
 | link 87, 88 | `sword_blocked`, `sword_blocked_time` | `GameView::is_sword_blocked` (`$4C` ≠ 0 or `$52E` ≠ 0); `$4C` / 16 (a Bubble's touch loads `$10`, one down every 10 frames) |
 | link 89 | `arrow_usable` | the mask's ARROW bit |
 | link 90-92 | `rupee_reserve`, `rupees_spare`, `rupees_few` | the route step's rupee reserve / 16, the purse above it / 16, min(purse, 16) / 16 (all clamped; the reserve is `GameCompletion::rupee_reserve`, set beside the bomb reserve in both envs' `update_disabled_kinds`: 0 on all of `d2first`, 2 from the arrow shop on along `d7`). Schema 11: the purse (`GameView::purse`), as `rupees` (link 42) too, not `InvRupees` |
-| room_state 85, 86 | `frame_phase_32`, `frame_phase_64` | (FrameCounter `$15` & `$1F`) / 32, (& `$3F`) / 64: the Blue Wizzrobes' and Ganon's shot beats |
+| room_state 85, 86 | `frame_phase_32`, `frame_phase_64` | (FrameCounter `$15` & `$1F`) / 32, (& `$3F`) / 64. Schema 12: only with Ganon `$3E` in a slot (his fight keeps the game's frame phase, the owner, Dec 3); 0 in every other room, where `shot_beat_known` and `shot_beat_time` (89, 90, below) give the Blue Wizzrobes' beat as a player has it |
 | room_state 87 | `wallmaster_cooldown` | with a `$27` in the room: min(ObjTimer of slot 1 `$29` / `$60`, 1) (one hand per `$60` frames, the timer shared whatever slot 1 holds); else 0 |
 | room_state 88 | `wallmaster_lure` | a `$27` waits in the wall (state 0) and Link stands where asm:Wallmaster_Update lets one out: X `$20` or `$D0` with Y in `$6D-$B4`, or Y `$5D` or `$BD` with X in `$29-$C7` (the shared timer and Link not halted are the game's other conditions) |
 
@@ -879,7 +879,7 @@ walked = seen in the game by `scripts/experiments/r26_obs_probes.py`, Nov 16):
 | Manhandla `$3C` in slot 5 (the base) | `legacy_touch` | 0 | 1 | 0 | 0 |
 | Gleeok's neck base (slot 1, `$42-$45`), big Digdogger `$38/$39`, flying Ghini `$22` | `legacy_touch` | 0 | 1 | 0 | 0 |
 | Goriya `$05/$06` | `legacy_touch` | `legacy_target` | 1 | 1 while s bit 7 (waiting for its boomerang) | 0 |
-| Leever `$0F/$10`, Zora `$11` | `legacy_touch` | `legacy_target` | `active` | 0 | 0 |
+| Leever `$0F/$10`, Zora `$11` | `legacy_touch` (out of the ground: s = 3, the Zora 2-4) | `legacy_target`, the Zora 0 under the clock | schema 12: s ≠ 0, the mound too (asm:Burrower_AnimateDrawAndCheckCollisions draws states 1-5; the Zora not under the clock, asm:Zora_Update; a dying one 1); schema 6-11: `active` | 0 | 0 |
 | shots `$53-$5C` | s & `$F0` = `$10` and no clock (a boomerang coming home harms nothing) | 0 | 1 | 0 | 0 |
 | guard fire `$3F` | `legacy_touch` | `active` ∧ ¬dying ∧ ¬spawning | 1 | 0 | 0 |
 | other monsters; Gleeok's synthesized heads (`legacy_target` 1) | `legacy_touch` | `legacy_target` | 1 | 0 | 0 |
@@ -888,11 +888,15 @@ walked = seen in the game by `scripts/experiments/r26_obs_probes.py`, Nov 16):
 
 **Hidden positions** (`obs: {hidden_positions: ram | last_seen | zero}`, default `last_seen` since 2.0.2.0 (`ram`
 before), `env::config::HiddenPositions`): for an entity of `zelda::object_rules::HIDDEN_POSITION_TYPES` (a Red
-Wizzrobe, Ganon) whose `visible` is 0, `ram` shows the RAM position (more than a player sees), `last_seen` where it was
-at its last observation with a nonzero `visible` in this room (0 if never) with `dx`/`dy` relative to Link now, `zero`
-nothing; in both, its velocity is 0 while hidden and on its first visible observation after. Every other type and
-column is the same in every mode. The owner's rule (2.0.2.0: never a hidden value) made `last_seen` the default for
-every family.
+Wizzrobe, Ganon; schema 12: a Leever, the Zora) whose `visible` is 0, `ram` shows the RAM position (more than a player
+sees), `last_seen` where it was at its last observation with a nonzero `visible` in this room (0 if never) with
+`dx`/`dy` relative to Link now, `zero` nothing; in both, its velocity is 0 while hidden and on its first visible
+observation after. Every other type is the same in every mode. The owner's rule (2.0.2.0: never a hidden value) made
+`last_seen` the default for every family. **Schema 12** (`object_rules::hides_heading`, every such type but Ganon): in
+every mode, while its `visible` is 0 its `facing_*` are 0, its `entity_contact` row is that of a slot that does not
+harm (velocity 0, `harms` 0, no contact, far), its `entity_threat` `soon_*` are 0 and `near_*` 1, and it has no
+`entity_chase` row; Ganon keeps his facing, RAM velocity and forecasts while invisible
+(docs/observation-2.0.2.0.md "2.0.3.0 (schema 12)").
 
 **Schema 7 (round 36, `docs/experiments/round36.md` "Observation v7 and the hit network").** Two NEW keys, after
 `action_mask`; no schema 6 key or column changes (`tests/test_obs_legacy.py` still hashes every schema 5 column, the
@@ -1070,6 +1074,19 @@ the console reset under `LiveGame`) forgets it, `SessionSnapshot` carries it (`s
 | `entity_wizzrobe` 6-9 | `land_NW`, `land_NE`, `land_SW`, `land_SE` | that diagonal's target tile (`$20` px on both axes) walkable by asm:Wizzrobe_Blue_ChooseTeleportTarget's own test |
 | `entity_wizzrobe` 10-12 | `teleporting`, `land_dx`, `land_dy` | ObjTimer 0 with distance left; its landing corner minus Link's / 128 |
 | `entity_wizzrobe` 13-15 | `turn_known`, `turn_time`, `turn_vertical` | a turn of its step counter `$412` was seen; then walking frames to the next (every 64 steps) / 128 and its axis (bit 6) |
+
+**Schema 12 (2.0.3.0, the owner's rulings on the hidden-knowledge audit, Dec 3; docs/observation-2.0.2.0.md "2.0.3.0
+(schema 12)").** `OLDEST_OBS_SCHEMA` 12: columns are removed and change meaning, every 2.0.2.x network is refused. The
+entity column `ringleader` is gone (`entity_features` `[12, 40]`); a Leever and the Zora are hidden-position types,
+`visible` from the mound on; an object that hides its heading shows none while it is not drawn (above); `frame_phase_*`
+are filled in Ganon's room only; two columns at `room_state`'s end (`[91]`) give the Blue Wizzrobes' shot beat from the
+watch (`Watch::beat`: the frames since a shot was seen leaving in this visit of the room, modulo 32; forgotten when
+play in the room ends), with a Blue Wizzrobe `$23` in a slot:
+
+| Key, columns | Names | Value |
+|---|---|---|
+| `room_state` 89 | `shot_beat_known` | a Blue Wizzrobe's shot (`$58`) was seen leaving in this visit |
+| `room_state` 90 | `shot_beat_time` | then the frames to the next frame one can shoot on (FrameCounter a multiple of 32, asm:Wizzrobe_Blue_TryShooting) / 32, in 2-frame steps: 1 on the beat and the frame after, 2/32 on the two frames before the next |
 
 Checkpoints saved before r56 carry `model_config.grid_encoder: 'conv'`; the conv encoder is the only one left, so
 `ModelConfig.from_dict` drops that key and refuses any other encoder.

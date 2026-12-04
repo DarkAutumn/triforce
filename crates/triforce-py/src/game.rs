@@ -721,7 +721,7 @@ pub fn observe<'py>(py: Python<'py>, state: &PyGameState, rupee_reserve: u8) -> 
 }
 
 /// Schema 7's `entity_rel` `[N, 12, 10]` and `entity_contact` `[N, 12, 23]` (`env::observation::danger_blocks`) of
-/// `N` rows given as the 2 KB RAM `[N, 2048]`, the tile grid `[N, 22, 32]` and the entity features `[N, 12, 41]` the
+/// `N` rows given as the 2 KB RAM `[N, 2048]`, the tile grid `[N, 22, 32]` and the entity features `[N, 12, 40]` the
 /// observation holds: what the engine puts in those keys, for parity tests and datasets recorded with the RAM.
 #[pyfunction]
 pub fn danger_blocks<'py>(
@@ -744,7 +744,7 @@ pub fn danger_blocks<'py>(
         || feats.shape() != [n, NUM_ENTITY_SLOTS, ENTITY_FEATURE_SIZE]
     {
         return Err(PyValueError::new_err(format!(
-            "want ram [N, 2048], grid [N, 22, 32], entity_features [N, 12, 41]; got {:?}, {:?}, {:?}",
+            "want ram [N, 2048], grid [N, 22, 32], entity_features [N, 12, 40]; got {:?}, {:?}, {:?}",
             ram.shape(),
             grid.shape(),
             feats.shape()
@@ -802,7 +802,7 @@ pub fn threat_blocks<'py>(
         || feats.shape() != [n, NUM_ENTITY_SLOTS, ENTITY_FEATURE_SIZE]
     {
         return Err(PyValueError::new_err(format!(
-            "want ram [N, 2048], grid [N, 22, 32], entity_features [N, 12, 41]; got {:?}, {:?}, {:?}",
+            "want ram [N, 2048], grid [N, 22, 32], entity_features [N, 12, 40]; got {:?}, {:?}, {:?}",
             ram.shape(),
             grid.shape(),
             feats.shape()
@@ -1077,6 +1077,12 @@ impl PyWatch {
             out.extend_from_slice(&[s.kind as f32, s.turn.since as f32, quiet, s.turn.out as u8 as f32, s.wish, gohma]);
         }
         Ok(PyArray::from_vec(py, out).reshape([12, 6])?.into_any())
+    }
+
+    /// The Blue Wizzrobes' shot beat as watched (`zelda::watch::Watch::beat`, schema 12): the frames since a Blue
+    /// Wizzrobe's shot was last seen leaving in this visit of the room, modulo 32; None until one is seen.
+    fn beat(&self) -> Option<u8> {
+        self.inner.lock().beat()
     }
 }
 

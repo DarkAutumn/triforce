@@ -7,9 +7,13 @@ comparison of the same seeds with the test's own procedure, to move nothing but 
 (round 26), the bomb rules, the rooms that left the route (round 31: their 21 states are gone from the traces), the
 weapon rooms and the heart encoding (2.0.0.15-16), round 40's closing frame, item targets and line, the doorway band
 (Rooms49), the Like-Like hold (Wizz50), shoves and catch poses (Noops52, FableNoops), rupee counts (Inspect817), bombs
-offered on demand instead of written in on entering a `requires_bombs` room (Econ58, 2.0.2.0: the bomb columns), and
+offered on demand instead of written in on entering a `requires_bombs` room (Econ58, 2.0.2.0: the bomb columns),
 action schema 4 (Act58, 2.0.2.0: WAIT's direction and lengths, the off-grid MOVE rule and the target walked from the
-press point; every trace first differs in the mask, or the mask and the target, and the seeded draws follow). Each
+press point; every trace first differs in the mask, or the mask and the target, and the seeded draws follow), and
+observation schema 12 (Hidden65, 2.0.3.0: a Leever under ground and the Zora before its mound are shown where they
+were last drawn, without a facing; 108 of the 592 traces moved, in 1,291 values, each a position, velocity or facing
+column of a Leever or Zora that is not drawn or the velocity of one on its first drawn observation after; the actions
+drawn, the game and every other key and column were equal step by step). Each
 change's comparison is in the commit that recorded it. Before 2.0.2.0 they were kept as layers of per-change hashes
 over the first record; the fixture now holds the current hashes alone. Never re-record (`--write`) to make this test
 pass: re-record only after such a comparison, and say what moved.

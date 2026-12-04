@@ -483,9 +483,10 @@ pub struct ObsConfig {
     /// Fill the `target` observation block: the walk to the nearest PBRS wavefront target (exit or item).
     #[serde(default, deserialize_with = "de_bool")]
     pub target: bool,
-    /// What the entity positions show for a hidden object of the types whose position the game keeps while it is
-    /// not drawn (`zelda::object_rules::HIDDEN_POSITION_TYPES`: a Red Wizzrobe between appearances, Ganon while
-    /// invisible; round 26). Default `last_seen` since 2.0.2.0 (the owner's rule: never a hidden value).
+    /// What the entity positions show for an object of a type that is in the room while nothing of it is drawn
+    /// (`zelda::object_rules::HIDDEN_POSITION_TYPES`: a Red Wizzrobe between appearances, Ganon while invisible, round
+    /// 26; schema 12, 2.0.3.0: a Leever under ground, the Zora before its mound). Default `last_seen` since 2.0.2.0 (the
+    /// owner's rule: never a hidden value).
     #[serde(default)]
     pub hidden_positions: HiddenPositions,
     /// Fill the `entity_threat` observation block (schema 8, round 40: range-aware contact, the shooter's threat lane,
@@ -512,8 +513,10 @@ impl Default for ObsConfig {
 }
 
 /// `obs.hidden_positions`: `ram` the position RAM holds (more than a player sees), `last_seen` where it was at its
-/// last visible observation in the room (what a player remembers), `zero` none (that it exists and its phase only).
-/// Velocities are 0 while it is hidden and on its first visible observation after (`last_seen`, `zero`).
+/// last visible observation in the room (what a player remembers; nowhere before its first), `zero` none (that it
+/// exists and its phase only). Velocities are 0 while it is hidden and on its first visible observation after
+/// (`last_seen`, `zero`). Schema 12: in every mode such an object, Ganon aside, shows no facing, no RAM velocity and no
+/// touch forecast while it is not drawn (`env::observation`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HiddenPositions {

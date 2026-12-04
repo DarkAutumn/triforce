@@ -836,6 +836,82 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   - Then the design (open): the wall's bomb rewarded for the kills it makes, the wall offered as a target during the
     fight, the order of the objective (FIGHT then MOVE today), demos from a scripted line like the owner's.
     Measured on time a visit and hearts lost, at equal success.
+- **What the network is told that a player might not know: the audit's rulings, for 2.0.3.0** (the owner, Dec 3; the
+  audit is `/home/leculver/zelda/2.0.3.0-scout.md` part (b), 23 items, read-only on `r42-int`; his rule, Nov 28:
+  "Give as much info as possible, but don't cheat"). The rulings, by the audit's item:
+  - **Item 3, the ringleader mark: removed.** "we are removing the ringleader mark, that's too much hidden
+    knowledge". `entity_features` `ringleader` marked the monster in object slot 1 of a ringleader room (2x5E, 6x78,
+    7x6A; asm:Secret_Trigger2Ringleader); `room_state` `trigger_ringleader` stays (a veteran knows the room).
+  - **Item 5, a Leever under ground, and the Zora: hidden until they surface.** "zora too. He gets position when
+    they surface." They join the Red Wizzrobe's rule (`obs.hidden_positions: last_seen`): where they were last
+    drawn, nowhere before the first time. "Surfaced" is the first frame anything of them is drawn, the mound.
+  - **Item 2, the heading of an object that is not drawn: hidden, Ganon aside.** No facing, no RAM velocity, no
+    touch forecast for a Red Wizzrobe between appearances, a Leever under ground, the Zora before its mound.
+  - **Item 4, the frame counter: replaced by the beat since a shot was seen**, in 2-frame steps, where a Blue
+    Wizzrobe is in the room. **Ganon's room keeps the counter** (next entry).
+  - **Item 6, the slot-1 Gibdo or Stalfos:** the entry above (decided Nov 30; branch `carrier65`).
+  - **Items 7-23: kept as they are.** "The rest is as you say": the drop cycle behind `bomb_carrier` (item 7) is
+    kept, the 10-kill streak, a room's treasure before it appears, bomb walls and the push block, the overworld's
+    secret tile object as an entity, the secret trigger, monsters not yet on screen, the counted and watched values,
+    the mask echoed into `link`, the route's targets, the secret Armos's MOVE, the whirlwind's index.
+
+  **Built (Hidden65, Dec 3, branch `hidden65`): observation schema 12, docs/observation-2.0.2.0.md "2.0.3.0 (schema
+  12)"** (one schema bump with `carrier65`'s; every 2.0.2.x network is refused, 2.0.3.0 retrains). Nothing was
+  trained or walked. For the owner, found on the way and not changed:
+  - **"When they surface": the mound, or fully out?** Built as the mound (a player sees it). Fully out would show a
+    Blue Leever 47 frames later and hide it 112 frames sooner each cycle (a Red one 24 and 24), the Zora 32 frames
+    later and 96 sooner.
+  - **The engine's `enemy-near` interrupt reads RAM positions** (`crates/zelda/src/executor.rs`
+    `FrameWatch::new`): a MOVE or WAIT ends early when a Leever under ground, a hidden Red Wizzrobe's old place or
+    invisible Ganon comes within the interrupt radius, and `history` `interrupt_enemy-near` says so: one bit of a
+    hidden position. Changing it changes how actions play (the walks and the tracks explored on them).
+  - **Before its first appearance a hidden object's `entity_rel` row is geometry from the screen's top-left corner**
+    (its position columns are 0): the Red Wizzrobe's rule since schema 6, now every Leever's for its first
+    half-second to three seconds in a room.
+  - **A FIGHT's targets in a Red Wizzrobe room are RAM positions**: a hidden Wizzrobe's is where it last stood, but
+    for the one frame it has chosen its next place and is not yet drawn (asm:Wizzrobe_Red_State3Appear).
+  - **Two RAM velocities that are not motion** (`entity_contact` `vx`, `vy` and their forecasts, drawn objects):
+    the Zora's ObjDir is its body image (2 front, 3 back, asm:Burrower_Update), read with its state's q-speed as a
+    walk to the left; a Red Wizzrobe never walks but keeps the q-speed `$20` of its init, read as half a pixel a
+    frame along its facing. Wrong values, not hidden ones; one line each in `zelda::contact::velocity`.
+- **Ganon's hidden position and heading reach the network (for a later retrain)** (the owner, Dec 3: "it's a big
+  problem but that fight is going to be so annoying without it"; nothing of it is in 2.0.3.0, and nothing in 2.0.3.0
+  may change his fight). The audit's findings (items 1, 2 and 4; file and line are `r42-int`'s):
+  - **Item 1, his true position through the target.** While he is blue and not drawn the fight objective's targets
+    are the tiles around his RAM position (`crates/zelda/src/objectives.rs:2651`, `ganon_tiles`:
+    `GanonPhase::Scene | GanonPhase::Hidden => body(g.position.x, g.position.y)`, used at `:2150`); the `ganon` task
+    observes the target (`specialists/ganon.yaml` `obs: {objective: true, target: true}`), so the `target` block
+    (`crates/env/src/observation.rs:1714` `target_features`) points at him every decision, and the reward's shaping
+    pays along the same wavefront (`crates/env/src/critic.rs:800`). The game: he walks a pixel a frame unseen and
+    turns toward Link every 64 frames (asm:Ganon_MoveAndShoot,
+    asm:Wizzrobe_Blue_AdvanceCounterAndTurnTowardLinkIfNeeded). The entity row already shows `last_seen`
+    (2.0.2.0). `specialists/ganon.yaml`'s own note: "A rule with his position from RAM wins 20 of 20 [...]; from
+    the screen alone 10-14 of 20."
+  - **Item 2, his heading while invisible.** `facing_*` (`observation.rs:1495-1499`, ObjDir whatever `visible`
+    says), `entity_contact` `vx`, `vy` (`observation.rs:1003`, `crates/zelda/src/contact.rs:64`) and the forecasts
+    built on them (`contact_*`/`closest_*`, `entity_threat` `soon_*`/`near_*`: his true velocity from the last-seen
+    position). He moves by ObjDir while hidden (asm:Ganon_MoveAndShoot); with item 1 fixed the heading and the
+    64-frame turn rule add up to his track. Schema 12 hides this for every other hidden-position type
+    (`zelda::object_rules::hides_heading` leaves Ganon out).
+  - **Item 4, the frame counter in his room.** `room_state` `frame_phase_64` is his fireball's beat
+    (asm:Ganon_MoveAndShoot: a fireball on `FrameCounter AND $3F` = 0), which a player has only after a fireball;
+    and its parity with his `phase_time` (the frames to his jump after a sword hit) gives the side he jumps to (X
+    `$30` on an even frame, `$B0` on an odd one, asm:Ganon_RandomizeLocation, asm:Ganon_StartXs), which nothing on
+    screen shows: his position on the first frame he is invisible again. The objective names both spots because the
+    state does not hold which ("the parity of the hit's frame"); the observation holds it. Schema 12 keeps
+    `frame_phase_32` and `frame_phase_64` in his room only, as schema 11 read them.
+  - **What a player would have instead.** Where he was last drawn (after a hit, both jump spots); a fireball born 4
+    pixels right of him every 64 frames (asm:Fireball_Shoot); his rule (a pixel a frame, a turn toward Link every
+    64 frames on alternating axes), which can be learned and walked forward in the watch (`zelda::watch`) from the
+    last sighting or the newest fireball; the fireballs' beat counted from one seen, in 2-frame steps (the Blue
+    Wizzrobes' `shot_beat_*` of schema 12, with a 64-frame period).
+  - **The cost.** Retrain `ganon` (and the one network on 9x42). The target change needs no schema bump (the
+    `target` block's columns keep their meaning; the replay's TARGETS role stays `monster`); the heading and the frame
+    phase change what columns mean (a schema bump, with whatever else that retrain changes). The owner decides
+    whether the reward's shaping may keep the true position ("look-ahead in training only") when the observation's
+    target does not. Pinned until then: `tests/test_obs_schema12.py` `test_ganons_room_reads_as_schema_11_read_it`
+    (his room hashed against a schema 11 record), `crates/env/tests/hidden.rs`
+    `ganons_room_is_observed_as_schema_11_observed_it`.
 
 - **The blue Wizzrobe's movement as an input, for a later retrain** (the owner, Nov 27: "Leave it out [of the
   shooter key] but add to the backlog to investigate later. [...] the blue wizzrobes are less interesting in when

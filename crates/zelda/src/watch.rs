@@ -2,8 +2,9 @@
 //! docs/observation-2.0.2.0.md): per monster slot, the frames since the visible event that set the monster's hidden
 //! timer (a Goriya's catch or spawn cloud, Aquamentus's volley, a blue Wizzrobe's walking phase, Gohma's eye), how
 //! long a rolling shooter has been able to act without acting, a grid-point walker's turns and the chance its "wants to
-//! shoot" is set, whether a blue Wizzrobe's periodic turn is known; and the belief over the chase target
-//! ([`crate::belief`]), updated by the monsters' decisions a player sees.
+//! shoot" is set, whether a blue Wizzrobe's periodic turn is known; the belief over the chase target
+//! ([`crate::belief`]), updated by the monsters' decisions a player sees; and (schema 12, 2.0.3.0) the beat of the
+//! Blue Wizzrobes' shots since one was seen in this visit of the room ([`Watch::beat`]).
 //!
 //! [`Watch::frame`] runs after every real frame (`executor::Machine::step`), on the RAM the frame left. The
 //! observation reads the memory with the RAM through [`crate::shooter::throw`], [`crate::wizzrobe::blue`],
@@ -75,6 +76,11 @@ const GORIYA_BLUE: u8 = 0x05;
 const GORIYA_RED: u8 = 0x06;
 const BLUE_WIZZROBE: u8 = 0x23;
 const AQUAMENTUS: u8 = 0x3D;
+/// A Blue Wizzrobe's magic shot (asm:Wizzrobe_ShootMagicShot58, the one place the type is made).
+const BLUE_MAGIC_SHOT: u8 = 0x58;
+const BLUE_LEEVER: u8 = 0x0F;
+/// A Blue Wizzrobe shoots only on a frame whose asm:FrameCounter is a multiple of this (asm:Wizzrobe_Blue_TryShooting).
+pub const SHOT_BEAT: u8 = 32;
 /// The walking shooters whose stand waits for `Random,X` `$F8` or more (asm:Shooter_RunShootTimer).
 pub const RED_WALKERS: [u8; 4] = [0x02, 0x04, 0x07, 0x08];
 /// The walking shooters' shoot timer when the shot leaves (asm:Shooter_RunShootTimer).
@@ -88,6 +94,9 @@ pub struct Watch {
     belief: Belief,
     /// The previous frame's end, for what this frame's NMI and updates saw (None before the first frame).
     last: Option<Last>,
+    /// Frames since a Blue Wizzrobe's shot last left in this visit of the room, modulo [`SHOT_BEAT`]; None until one
+    /// is seen ([`Watch::beat`]).
+    beat: Option<u8>,
 }
 
 /// What a frame's end leaves for the next frame's NMI and updates.
@@ -333,6 +342,19 @@ impl Watch {
         self.belief(ram).favoured(Watch::link_target(ram))
     }
 
+    /// The beat of the Blue Wizzrobes' shots as a player has it (schema 12; the observation's `room_state`
+    /// `shot_beat_known`, `shot_beat_time`): the frames since a Blue Wizzrobe's magic shot last left in this visit of
+    /// the room, modulo [`SHOT_BEAT`]; None until one is seen. A Blue Wizzrobe shoots only on a frame whose
+    /// asm:FrameCounter is a multiple of 32 (asm:Wizzrobe_Blue_TryShooting), so every later shot leaves on a frame
+    /// that reads 0 here: the counter's phase, which nothing shows before a shot, is a player's from the first shot he
+    /// sees, by counting. The counter runs on every frame the NMI runs, paused or not, and so does this count. A shot
+    /// is seen when its object (`$58`) appears in a monster slot (a shot refused for want of a slot only sounds, and
+    /// is not counted). Leaving play in the room (any game mode but 5: the scroll out, a cellar, a death) forgets it;
+    /// the watch's first frame knows none, as a state loaded mid-room.
+    pub fn beat(&self) -> Option<u8> {
+        self.beat
+    }
+
     /// Sets slot `slot`'s wish (tests).
     #[cfg(test)]
     pub(crate) fn set_wish(&mut self, slot: usize, wish: f32) {
@@ -381,6 +403,12 @@ impl Watch {
             self.belief.frame(tick.long, tick.updates, link, food);
         }
         let flag0 = food.unwrap_or(link);
+        // The shot beat: forgotten outside play in the room, counted on with the frame counter (a lag frame returned
+        // above), started over by every Blue Wizzrobe's shot made on this frame (below).
+        self.beat = match self.beat {
+            Some(since) if ram[GAME_MODE] == 5 => Some((since + 1) % SHOT_BEAT),
+            _ => None,
+        };
         for slot in 1..=SLOTS {
             let s = &mut self.slots[slot - 1];
             let kind = ram[OBJ_TYPE + slot];
@@ -389,6 +417,9 @@ impl Watch {
             // its turn timer, its wish and a blue Wizzrobe's step counter at 0; one first seen on the watch's first
             // frame, as nothing is known.
             let respawned = s.prev.metastate == 0 && (1..=3).contains(&ram[OBJ_METASTATE + slot]);
+            if kind == BLUE_MAGIC_SHOT && kind != s.kind && !first && ram[GAME_MODE] == 5 {
+                self.beat = Some(0);
+            }
             if kind != s.kind || respawned {
                 *s = Slot {
                     kind,
@@ -433,6 +464,14 @@ fn decide(s: &mut Slot, belief: &mut Belief, ram: &[u8], tiles: Option<&[u8]>, s
     let Some(rule) = chase::rule(ram, slot) else {
         return;
     };
+    // Schema 12: a Blue Leever under ground (ObjState 0: nothing of it is drawn,
+    // asm:Burrower_AnimateDrawAndCheckCollisions) walks and turns on (asm:Leever_UpdateBlue): what it decides there,
+    // and on the frame its mound shows (from a facing not seen), is no decision a player sees. It weighs nothing, and
+    // its turn timer and wish are as a monster's first seen: nothing known.
+    if ram[OBJ_TYPE + slot] == BLUE_LEEVER && (crate::object_rules::unseen(ram, slot) || s.prev.state == 0) {
+        (s.turn, s.wish) = (TurnMemory::default(), 0.5);
+        return;
+    }
     // Its own update runs only from the frame after the cloud ends (asm:Obj_AnimateMetastate runs instead until then).
     if ram[OBJ_METASTATE + slot] != 0 || s.prev.metastate != 0 {
         return;
@@ -1038,5 +1077,94 @@ mod tests {
         r[GOHMA_EYE_OPEN_TIMER + 1] = 0x7F;
         step(&mut w, &mut r);
         assert_eq!(w.slot(1).memory, Memory::Gohma { since: 1 });
+    }
+
+    /// Schema 12: the shot beat is a player's from the first Blue Wizzrobe's shot he sees leave in the room, counted on
+    /// with the frame counter, and forgotten when he leaves.
+    #[test]
+    fn the_shot_beat_runs_from_a_shot_seen_and_is_forgotten_on_leaving_the_room() {
+        let mut r = play();
+        r[OBJ_TYPE + 1] = BLUE_WIZZROBE;
+        // A shot already flying on the watch's first frame was not seen leaving.
+        r[OBJ_TYPE + 5] = BLUE_MAGIC_SHOT;
+        let mut w = Watch::default();
+        for _ in 0..40 {
+            step(&mut w, &mut r);
+            assert_eq!(w.beat(), None);
+        }
+        // A Red Wizzrobe's shot ($59) is not on the beat (it leaves at its ObjState $B0).
+        r[OBJ_TYPE + 6] = 0x59;
+        step(&mut w, &mut r);
+        assert_eq!(w.beat(), None);
+        // A Blue one's leaves: the beat is known, 0 on that frame, and counts every frame the NMI runs.
+        r[OBJ_TYPE + 11] = BLUE_MAGIC_SHOT;
+        step(&mut w, &mut r);
+        assert_eq!(w.beat(), Some(0));
+        for k in 1..=70u8 {
+            step(&mut w, &mut r);
+            assert_eq!(w.beat(), Some(k % SHOT_BEAT));
+        }
+        // A lag frame (the frame counter unmoved) is no frame; a paused one is (asm:FrameCounter counts on).
+        w.frame(&r);
+        assert_eq!(w.beat(), Some(70 % SHOT_BEAT));
+        r[PAUSE_STATE] = 1;
+        step(&mut w, &mut r);
+        assert_eq!(w.beat(), Some(71 % SHOT_BEAT));
+        r[PAUSE_STATE] = 0;
+        // The next shot seen starts the count over (it left on the beat: the count read 0 anyway in a real game).
+        r[OBJ_TYPE + 10] = BLUE_MAGIC_SHOT;
+        step(&mut w, &mut r);
+        assert_eq!(w.beat(), Some(0));
+        // Leaving play in the room (the scroll out, mode 7) forgets it; the next room starts unknown.
+        r[GAME_MODE] = 7;
+        step(&mut w, &mut r);
+        assert_eq!(w.beat(), None);
+        r[GAME_MODE] = 5;
+        step(&mut w, &mut r);
+        assert_eq!(w.beat(), None);
+        w.reset();
+        assert_eq!(w, Watch::default());
+    }
+
+    /// Schema 12: a Blue Leever's turn at a grid point is a decision a player sees only while it is drawn. Out of the
+    /// ground the turn up at Link settles the chase flag (as a Darknut's,
+    /// `the_chase_target_is_learned_from_the_decisions_seen`); under ground the same turn weighs nothing, and its turn
+    /// timer and wish are as one first seen until the frame after its mound shows.
+    #[test]
+    fn a_blue_leever_under_ground_decides_unseen() {
+        let turn = |leever: Option<u8>| {
+            let mut r = play();
+            (r[OBJ_X], r[OBJ_Y]) = (0x30, 0x5D);
+            let mut w = Watch::default();
+            step(&mut w, &mut r);
+            if let Some(state) = leever {
+                (r[OBJ_TYPE + 1], r[OBJ_STATE + 1]) = (BLUE_LEEVER, state);
+                (r[OBJ_X + 1], r[OBJ_Y + 1], r[OBJ_DIR + 1]) = (0x30, 0x9D, 1);
+                (r[OBJ_QSPEED + 1], r[OBJ_GRID_OFFSET + 1]) = (0x20, 0x0F);
+            }
+            step(&mut w, &mut r);
+            step(&mut w, &mut r);
+            if leever.is_some() {
+                (r[OBJ_GRID_OFFSET + 1], r[OBJ_DIR + 1]) = (0x10, 8);
+            }
+            step(&mut w, &mut r);
+            (w, r)
+        };
+        let (w, r) = turn(Some(3));
+        assert!(w.belief(&r).other() < 0.03, "{}", w.belief(&r).other());
+        assert_eq!((w.slot(1).turn, w.slot(1).wish), (TurnMemory::default(), 1.0));
+        // Under ground: the belief is an empty room's, frame for frame.
+        let (empty, e) = turn(None);
+        let (mut w, mut r) = turn(Some(0));
+        assert_eq!(*w.belief(&r), *empty.belief(&e));
+        assert_eq!((w.slot(1).turn, w.slot(1).wish), (TurnMemory::default(), 0.5));
+        // Its mound shows on a grid point with a facing turned since: not a turn seen (the facing before was not).
+        (r[OBJ_STATE + 1], r[OBJ_DIR + 1]) = (1, 2);
+        step(&mut w, &mut r);
+        assert_eq!((w.slot(1).turn, w.slot(1).wish), (TurnMemory::default(), 0.5));
+        // From the next frame it is watched as any wanderer: its updates count.
+        r[OBJ_GRID_OFFSET + 1] = 0x11;
+        step(&mut w, &mut r);
+        assert_eq!(w.slot(1).turn.since, 1);
     }
 }
