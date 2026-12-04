@@ -48,7 +48,7 @@ import shlex
 import sys
 import time
 from collections import Counter, defaultdict
-from multiprocessing import Pool
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Optional
 
@@ -402,7 +402,7 @@ def harvest(model: str, replays: list, out, per_door: int = PER_DOOR, processes:
     out.mkdir(parents=True, exist_ok=True)
     rows = []
     if processes > 1 and len(work) > 1:
-        with Pool(processes) as pool:
+        with get_context('spawn').Pool(processes) as pool:
             for done, replay_rows in enumerate(pool.imap_unordered(harvest_replay, work), 1):
                 rows += replay_rows
                 jobs.progress(done, len(work), 'replays')
@@ -445,7 +445,7 @@ def validate(root, processes: int = 1) -> dict:
     files = sorted(p for p in root.glob('*/*.state') if p.parent.name != INVALID)
     work = [(str(p), route) for p in files]
     if processes > 1 and len(work) > 1:
-        with Pool(processes) as pool:
+        with get_context('spawn').Pool(processes) as pool:
             problems = pool.map(_problem_of, work, chunksize=64)
     else:
         problems = [_problem_of(item) for item in work]

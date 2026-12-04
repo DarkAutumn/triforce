@@ -1334,10 +1334,11 @@ pub struct SpecialistConfig {
     /// `arrivals_from: 2.0.2.0` (2.0.3.0; the owner, Dec 3: "teachers may also start from arrivals harvested from the
     /// previous model's whole games [...] the hearts and bombs draws are refitted from 2.0.2.0's whole games by
     /// default"): the previous model whose whole games this task's arrivals come from, by the name its harvest and
-    /// its fitted table were made under. While it is set, the fitted table a `chain_hp` or `chain_bombs` draw reads
-    /// must say it was fitted from that model ([`GameData::check_chain_hp`]), and a harvested folder drawn at
-    /// `harvested_fraction` that it was harvested from it (`triforce.inputs.check_harvested`): a table or a harvest
-    /// of another model, or one that says nothing, is refused. The generation's default is in
+    /// its fitted table were made under. While it is set, a `chain_hp` or `chain_bombs` draw reads only a fitted
+    /// table keyed by door that says it was fitted from that model ([`GameData::arrivals`]; before the refit, a table
+    /// of the old format, it draws nothing from the table), and a harvested folder drawn at `harvested_fraction` must
+    /// say it was harvested from it (`triforce.inputs.check_harvested`): a table keyed by door or a harvest of another
+    /// model, or one that says nothing, is refused ([`GameData::check_chain_hp`]). The generation's default is in
     /// `specialists/d3first/_generation.yaml`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arrivals_from: Option<String>,
@@ -2249,19 +2250,24 @@ impl GameData {
     /// What a seed reset from the start state `name` (namespace `ns`, room `location`) may draw from the fitted
     /// table: the arrivals of the state's door (its room, side and route visit) where the namespace's table is keyed
     /// by door ([`ArrivalTable`]; None for a door it lacks, or a name that is no door's: the game start), else an old
-    /// table's hearts for the room.
+    /// table's hearts for the room. A task that names the model its arrivals come from (`from`, its `arrivals_from`)
+    /// draws only from a table fitted from that model: before the refit (no table keyed by door in the namespace)
+    /// it draws nothing from the table, and its `hp` and `bombs` draws stand ([`Self::check_chain_hp`]).
     pub fn arrivals(
         &self,
         ns: Option<&str>,
         name: &str,
         location: MapLocation,
+        from: Option<&str>,
     ) -> Option<crate::start_states::Arrivals<'_>> {
         use crate::start_states::{Arrivals, StateName};
         match self.arrival_tables.get(ns.unwrap_or("")) {
-            Some(table) => {
+            Some(table) if from.is_none_or(|model| table.model.as_deref() == Some(model)) => {
                 let door = table.doors.get(&StateName::parse(name)?.stem())?;
                 Some(Arrivals { hearts: &door.hearts, bombs: Some(&door.bombs) })
             }
+            Some(_) => None,
+            None if from.is_some() => None,
             None => self.chain_profile(ns, location).map(|hearts| Arrivals { hearts, bombs: None }),
         }
     }
@@ -2326,9 +2332,11 @@ impl GameData {
     /// every state namespace it draws states from (`triforce/chain_hp.json`, phase X `triforce/chain_hp.<ns>.json`), a
     /// table with at least [`MIN_CHAIN_SAMPLES`] arrivals for one of its rooms: without one every reset would
     /// silently fall back to the `hp` draw (`start_states::ram_randomization_values`). `chain_bombs` needs the table
-    /// keyed by door, which holds bombs; and a config that names the model its arrivals come from (`arrivals_from`)
-    /// needs the table to say it was fitted from that model (2.0.3.0; M22: both generations drew a table fitted from
-    /// older play, and nothing said so).
+    /// keyed by door, which holds bombs. A config that names the model its arrivals come from (`arrivals_from`)
+    /// draws only from a table keyed by door that says it was fitted from that model (2.0.3.0; M22: both generations
+    /// drew a table fitted from older play, and nothing said so): one of another model, or that does not say, is
+    /// refused; where the namespace has no table keyed by door (before the refit: the old format, or none) nothing
+    /// is drawn from it ([`Self::arrivals`]) and nothing is asked of it.
     pub fn check_chain_hp(&self, config: &SpecialistConfig) -> Result<(), ConfigError> {
         self.chain_hp_in(config, true)
     }
@@ -2342,6 +2350,20 @@ impl GameData {
         for ns in self.drawn_namespaces(config, spaced) {
             let file = namespace_file("chain_hp", ns);
             let table = self.arrival_tables.get(ns.unwrap_or(""));
+            if let Some(named) = &config.arrivals_from {
+                let Some(fitted) = table else { continue };
+                if fitted.model.as_deref() != Some(named.as_str()) {
+                    return err(format!(
+                        "{}: arrivals_from names {named:?} as the model its arrivals come from, and {file} {}: refit it \
+                         with `python -m triforce.chain_hp --model {named} ...`",
+                        config.name,
+                        fitted.model.as_deref().map_or_else(
+                            || "does not say what it was fitted from".to_owned(),
+                            |model| format!("was fitted from {model:?}")
+                        )
+                    ));
+                }
+            }
             let profiled = match table {
                 Some(table) => table
                     .doors
@@ -2373,20 +2395,6 @@ impl GameData {
                      the old format (hearts by room): refit it with `python -m triforce.chain_hp --model NAME ...`",
                     config.name
                 ));
-            }
-            if let Some(named) = &config.arrivals_from {
-                let fitted = table.and_then(|table| table.model.as_deref());
-                if fitted != Some(named.as_str()) {
-                    return err(format!(
-                        "{}: arrivals_from names {named:?} as the model its arrivals come from, and {file} {}: refit it \
-                         with `python -m triforce.chain_hp --model {named} ...`",
-                        config.name,
-                        fitted.map_or_else(
-                            || "does not say what it was fitted from".to_owned(),
-                            |model| format!("was fitted from {model:?}")
-                        )
-                    ));
-                }
             }
         }
         Ok(())

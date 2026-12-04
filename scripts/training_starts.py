@@ -216,14 +216,18 @@ class Code:
                 self.profile = {}
         self.loaded = {}
 
-    def table(self, door: str, room_key: str) -> tuple:
+    def table(self, door: str, room_key: str, named: str = None) -> tuple:
         """(hearts, bombs) the fitted table holds for a start at ``door``: the door's own arrivals in a table keyed
         by door (2.0.3.0, ``triforce.chain_hp --model``), else the room's hearts in one of the old format, which holds
-        no bombs (None); (None, None) for a door or room it lacks (``env::config::GameData::arrivals``)."""
+        no bombs (None); (None, None) for a door or room it lacks, and for a task that names the model its arrivals
+        come from (``named``, its ``arrivals_from``) unless the table is keyed by door and fitted from that model
+        (before the refit such a task draws nothing from the table: ``env::config::GameData::arrivals``)."""
         if 'doors' in self.profile:
+            if named is not None and (self.profile.get('provenance') or {}).get('model') != named:
+                return None, None
             entry = self.profile['doors'].get(door)
             return (entry['hearts'], entry['bombs']) if entry else (None, None)
-        return self.profile.get(room_key), None
+        return (None, None) if named is not None else (self.profile.get(room_key), None)
 
     def resolve(self, patterns) -> list:
         """The route's states a task's ``start_states`` globs name (``config::resolve_start_states``)."""
@@ -544,7 +548,7 @@ def build(args) -> tuple:
                     episodes, curr = counts.get(metrics_room(step), (0.0, 0.0))
                     curriculum = curr / episodes if episodes else 0.0
                     starts = f"{pct(episodes / total)} ({pct(curriculum)})"
-                profile, table_bombs = code.table(door, room_key)
+                profile, table_bombs = code.table(door, room_key, effective.get('arrivals_from'))
                 dist = hearts_draw(rr, max_health, profile, curriculum)
                 chain = (((rr.get('chain_hp') or 0.0) * (1 - curriculum), [min(s, max_health) for s in profile])
                          if rr.get('chain_hp') and profile and len(profile) >= MIN_CHAIN_SAMPLES and rr.get('hp')

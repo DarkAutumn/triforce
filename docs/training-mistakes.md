@@ -343,8 +343,9 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   default") the table can say what it is: `python -m triforce.chain_hp --model VERSION` fits it from the named
   model's whole games only, keyed by door (9x27 from W and from N apart), each arrival's bombs beside its hearts,
   with the chain files, the route's steps and the walk it was fitted under. A task that names the model
-  (`arrivals_from`) is refused on a table fitted from another or of the old format; `training_inputs.py` and
-  `training_starts.py` print what the table says and whether the route or the walk changed since. Not yet refitted:
-  today's table is still Teach61's, by room.
+  (`arrivals_from`, every `d3first` task since Dec 3) draws only from a table fitted from it: nothing from one of
+  the old format, and one fitted from another refuses it; `training_inputs.py` and `training_starts.py` print what
+  the table says and whether the route or the walk changed since. Not yet refitted: today's table is still
+  Teach61's, by room, and no `d3first` task draws from it.
 - **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals),
   [P2](training-preflight.md#p2-every-input-is-of-this-code-this-walk-and-this-route).

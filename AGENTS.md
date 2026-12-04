@@ -57,13 +57,16 @@ there).
   into the checklist too.
 - **The start rules for 2.0.3.0 (the owner, Dec 3; built by Starts65, nothing run):** every `d3first` task draws its
   hearts and bombs as `specialists/d3first/_generation.yaml` says or gives the reason in
-  `ram_randomization.reasons`; staged kills (`room_kills`) are off, and the loader refuses one without its
-  `room_kills_evidence` (what was staged: `_staged_kills_off.yaml`); `scripts/training_starts.py` exits 1 on either
-  (`tests/test_starts.py` too). Once 2.0.2.0 has landed, as queue jobs: `python -m triforce.arrivals harvest --model
-  2.0.2.0 --out DIR` (its whole games' arrival states, from the replays), `python -m triforce.chain_hp --model
-  2.0.2.0` (the hearts and bombs table by door), then `arrivals_from: 2.0.2.0` and the shares in `_generation.yaml`;
-  a segment is measured both ways with `eval-chain --from STATE --arrivals SET` (`python -m triforce.arrivals plan`,
-  `compare`). docs/lab.md "What a generation's tasks start from".
+  `ram_randomization.reasons`; the generation draws every seed reset's hearts and bombs from the table refitted from
+  `arrivals_from: 2.0.2.0`'s whole games (`chain_hp`, `chain_bombs` 1.0), and until that table exists from nothing
+  but the `hp`/`bombs` block (no task reads the old table); staged kills (`room_kills`) are off, and the loader
+  refuses one without its `room_kills_evidence` (what was staged: `_staged_kills_off.yaml`);
+  `scripts/training_starts.py` exits 1 on either (`tests/test_starts.py` too). Once 2.0.2.0 has landed, as queue
+  jobs: `python -m triforce.arrivals harvest --model 2.0.2.0 --out DIR` (its whole games' arrival states, from the
+  replays; a task draws them at its own `harvested_fraction`), `python -m triforce.chain_hp --model 2.0.2.0` (the
+  hearts and bombs table by door: committed, it is the generation's draw with no other edit); a segment is measured
+  both ways with `eval-chain --from STATE --arrivals SET` (`python -m triforce.arrivals plan`, `compare`).
+  docs/lab.md "What a generation's tasks start from".
 - **Pitfalls found Nov 27:** give every `eval-batch` job its own NAME (one name over several jobs is refused as a
   duplicate entry); `eval-batch --teacher` adds its own scope entries, so don't combine it with a `--chain` of the same
   scope (use `--team`); read a detached job's log the moment it starts (a refused job only says so there); after

@@ -2320,8 +2320,10 @@ every step, so following an enemy that moves away pays again, and knockback rese
   chain: the room, the side and the route visit), one hearts and one bombs entry an arrival. A seed reset then
   draws at its own door (`GameData::arrivals`), `chain_hp: p` the hearts and `chain_bombs: p` the bombs of one
   arrival (one share draw for both, `start_states::ram_randomization_values`; without `chain_bombs` the random
-  stream is the old one call for call); `chain_bombs` on a table of the old format is refused, and so is a task
-  whose `arrivals_from` names another model than the table's `provenance.model` (`GameData::check_chain_hp`).
+  stream is the old one call for call); `chain_bombs` on a table of the old format is refused. A task whose
+  `arrivals_from` names a model (every `d3first` task, `_generation.yaml`) draws only from a table keyed by door
+  fitted from it: none (the old format) draws nothing, another model's or one that does not say refuses the task
+  (`GameData::arrivals`, `GameData::check_chain_hp`).
 - The hp a reset draws is written in the game's own bytes (`start_states::hearts_encoding`, `_native.hearts_encoding`;
   zelda-asm/mechanics.md "Heart bytes"): n half hearts are (n - 1) / 2 full hearts in `HeartValues`' low nibble
   besides the partial heart, `$FF` for a whole number of hearts and `$7F` for a half, full health every container

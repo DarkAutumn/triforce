@@ -242,8 +242,9 @@ fn door_table(root: &Path, model: &str, doors: serde_json::Value) {
 
 /// 2.0.3.0 (the owner, Dec 3: "the hearts and bombs draws are refitted from 2.0.2.0's whole games by default"): a
 /// fitted table keyed by door gives a room entered from two sides an entry a side, each arrival's bombs beside its
-/// hearts; `chain_bombs` needs such a table, and a task that names the model its arrivals come from needs the table
-/// to say it was fitted from that model.
+/// hearts; `chain_bombs` needs such a table, and a task that names the model its arrivals come from draws only from a
+/// table fitted from that model: before the refit (the old format) nothing from the table, the `hp` and `bombs`
+/// draws standing; a table of another model refuses it.
 #[test]
 fn a_table_keyed_by_door_serves_each_door_and_says_what_it_was_fitted_from() {
     use env::start_states::Arrivals;
@@ -252,17 +253,21 @@ fn a_table_keyed_by_door_serves_each_door_and_says_what_it_was_fitted_from() {
     let tmp = copy_data();
     let old = GameData::load(tmp.path()).unwrap();
     let patra = old.specialist("patra").unwrap();
-    assert!(old.arrivals(None, "9_27w_0", patra_room) == old.arrivals(None, "9_27n_0", patra_room));
-    assert!(old.arrivals(None, "9_27w_0", patra_room).is_some_and(|a| a.bombs.is_none()));
+    assert!(old.arrivals(None, "9_27w_0", patra_room, None) == old.arrivals(None, "9_27n_0", patra_room, None));
+    assert!(old.arrivals(None, "9_27w_0", patra_room, None).is_some_and(|a| a.bombs.is_none()));
     let mut with_bombs = (*patra).clone();
     with_bombs.ram_randomization.chain_bombs = Some(0.5);
     let error = old.check_chain_hp(&with_bombs).unwrap_err().to_string();
     assert!(error.contains("chain_bombs") && error.contains("old format") && error.contains("--model"), "{error}");
+    old.check_chain_hp(&patra).unwrap();
+    // Before the refit a task naming 2.0.2.0 loads and draws nothing from the old table, its bombs share included.
     let mut named = (*patra).clone();
     named.arrivals_from = Some("2.0.2.0".into());
-    let error = old.check_chain_hp(&named).unwrap_err().to_string();
-    assert!(error.contains("2.0.2.0") && error.contains("does not say what it was fitted from"), "{error}");
-    old.check_chain_hp(&patra).unwrap();
+    old.check_chain_hp(&named).unwrap();
+    let mut named_bombs = with_bombs.clone();
+    named_bombs.arrivals_from = Some("2.0.2.0".into());
+    old.check_chain_hp(&named_bombs).unwrap();
+    assert!(old.arrivals(None, "9_27w_0", patra_room, Some("2.0.2.0")).is_none());
 
     let doors = serde_json::json!({
         "9_27w": {"hearts": [1.0, 1.5, 2.0, 2.5, 3.0], "bombs": [0, 1, 2, 3, 4]},
@@ -271,16 +276,30 @@ fn a_table_keyed_by_door_serves_each_door_and_says_what_it_was_fitted_from() {
     door_table(tmp.path(), "2.0.2.0", doors);
     let data = GameData::load(tmp.path()).unwrap();
     assert!(data.chain_hp.is_empty() && data.arrival_tables[""].model.as_deref() == Some("2.0.2.0"));
-    let west = data.arrivals(None, "9_27w_0", patra_room).unwrap();
+    let west = data.arrivals(None, "9_27w_0", patra_room, None).unwrap();
     assert_eq!(west, Arrivals { hearts: &[1.0, 1.5, 2.0, 2.5, 3.0], bombs: Some(&[0, 1, 2, 3, 4]) });
-    assert_eq!(data.arrivals(None, "9_27n_0", patra_room).unwrap().hearts.len(), 6);
-    assert!(data.arrivals(None, "9_27e_0", patra_room).is_none(), "a door the table lacks keeps the `hp` draw");
-    assert!(data.arrivals(None, "start", patra_room).is_none() && data.arrivals(None, "9_27w_v2_0", patra_room).is_none());
+    assert_eq!(data.arrivals(None, "9_27w_0", patra_room, Some("2.0.2.0")), Some(west), "the refit: drawn at once");
+    assert_eq!(data.arrivals(None, "9_27n_0", patra_room, None).unwrap().hearts.len(), 6);
+    assert!(data.arrivals(None, "9_27e_0", patra_room, None).is_none(), "a door the table lacks keeps the `hp` draw");
+    assert!(data.arrivals(None, "start", patra_room, None).is_none());
+    assert!(data.arrivals(None, "9_27w_v2_0", patra_room, None).is_none());
     data.check_chain_hp(&with_bombs).unwrap();
     data.check_chain_hp(&named).unwrap();
+    data.check_chain_hp(&named_bombs).unwrap();
     named.arrivals_from = Some("2.0.3.1".into());
     let error = data.check_chain_hp(&named).unwrap_err().to_string();
     assert!(error.contains("\"2.0.3.1\"") && error.contains("was fitted from \"2.0.2.0\""), "{error}");
+    assert!(data.arrivals(None, "9_27w_0", patra_room, Some("2.0.3.1")).is_none());
+    // A table keyed by door that does not say what it was fitted from is refused by a task that names a model.
+    let path = tmp.path().join("triforce/chain_hp.json");
+    let mut file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    file["provenance"] = serde_json::json!({});
+    std::fs::write(&path, file.to_string()).unwrap();
+    let unsaid = GameData::load(tmp.path()).unwrap();
+    named.arrivals_from = Some("2.0.2.0".into());
+    let error = unsaid.check_chain_hp(&named).unwrap_err().to_string();
+    assert!(error.contains("2.0.2.0") && error.contains("does not say what it was fitted from"), "{error}");
+    unsaid.check_chain_hp(&patra).unwrap();
 
     // A table that is not one: another format, a key that is no door, hearts without their bombs.
     for (doors, format, why) in [

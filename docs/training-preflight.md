@@ -27,7 +27,7 @@ each report's "Look here" and the items it points to.
 | Stage 2 (record, imitation, correction) | `training_inputs.py --run NAME/RUN` for each teacher going in; the record's `--dry-run` | [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P9](#p9-the-job-started), [P11](#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room) |
 | PPO arm | `training_inputs.py --plays KEY=TASK_YAML ...` for every `--families` key; `training_starts.py report ... --arrivals own=HARVEST_CHAINS`; after the run, `training_inputs.py --run NAME/RUN` (its rehearsal line) | [P1](#p1-the-starts-look-like-the-arrivals), [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P5](#p5-every-door-and-family-gets-its-episodes), [P7](#p7-a-ppo-arm-which-rooms-each-key-trains-on-and-what-it-holds-and-rehearses), [P8](#p8-the-judgement-can-see-the-failure), [P9](#p9-the-job-started) |
 | Landing measurement | each chain file's `.meta.json`; `room_arrivals.py` for the rooms that moved; the segments from whole-game arrivals beside those from saved states: `python -m triforce.arrivals plan NAME --team TEAM --arrivals SET`, then `compare --dir FOLDER` | [P8](#p8-the-judgement-can-see-the-failure), [P9](#p9-the-job-started), [P10](#p10-the-baseline-and-the-team-play-what-you-think) |
-| A generation's starts, once the previous version has landed | `python -m triforce.arrivals harvest --model VERSION --out DIR`; `python -m triforce.chain_hp --model VERSION`; then `arrivals_from: VERSION` and the table's shares in `_generation.yaml` | [P1](#p1-the-starts-look-like-the-arrivals), [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route) |
+| A generation's starts, once the previous version has landed | `python -m triforce.arrivals harvest --model VERSION --out DIR`; `python -m triforce.chain_hp --model VERSION` (the table `_generation.yaml`'s `arrivals_from: VERSION` and draws wait for); a task's own `harvested_fraction` for the harvest | [P1](#p1-the-starts-look-like-the-arrivals), [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route) |
 
 ## The scripts
 
@@ -224,8 +224,9 @@ nothing.
   `python -m triforce.arrivals validate DIR` (a job) checks every state against today's route again.
 - The fitted table: `training_inputs.py --tree .` prints, beside its date, what the table says it was fitted from
   and whether the route's steps or the walk have changed since (`triforce.chain_hp.table_problems`; a table of the
-  old format says nothing, in bold). Once `_generation.yaml` names the model (`arrivals_from`), a table fitted from
-  another is refused when a task that draws from it is loaded for training.
+  old format says nothing, in bold). The generation's tasks name the model (`arrivals_from`): a table fitted from
+  another is refused when a task that draws from it is loaded for training, and before the refit (the old format)
+  they draw nothing from the table, which `training_starts.py` notes.
 - Demonstrations: `lab.train` refuses a demo file whose `action_schema` differs or is missing, and `check_demos` one
   whose observation does not match the network; read the refusal before working around it.
 - Stage 2: where do the record's sources come from (an `entries` harvest of an older walk?), and are the student's

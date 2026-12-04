@@ -50,11 +50,12 @@ def walked(states_dir, models_dir, tmp_path_factory):
 
 @pytest.fixture(scope='module')
 def harvested(walked):
-    """(the harvest's folder, its manifest) of the fixture's replays, taken as if they were whole games."""
+    """(the harvest's folder, its manifest) of the fixture's replays, taken as if they were whole games, played on a
+    pool of two processes (the queue's harvest runs on several)."""
     root, _ = walked
     whole, arrivals.whole_game = arrivals.whole_game, lambda meta: None
     try:
-        manifest = arrivals.harvest('test-model', [root / 'replays'], root / 'set', per_door=0)
+        manifest = arrivals.harvest('test-model', [root / 'replays'], root / 'set', per_door=0, processes=2)
     finally:
         arrivals.whole_game = whole
     return root / 'set', manifest
@@ -159,7 +160,7 @@ def test_a_reader_refuses_a_harvest_of_another_model_route_or_identity(harvested
     # A state the route cannot be in at the door its name spells is moved out; the rest stand under today's identity.
     wrong = stale / FAMILY / f'{ROUTE}_9_42s_h7_3.state'        # Ganon's door with the overworld's two hearts
     shutil.copy(next((stale / FAMILY).glob('*.state')), wrong)
-    checked = arrivals.validate(stale)
+    checked = arrivals.validate(stale, processes=2)
     assert not wrong.exists() and (stale / arrivals.INVALID / FAMILY / wrong.name).is_file()
     assert sum(checked['validated']['moved'].values()) == 1 and checked['states'] == manifest['states']
     assert checked['doors'][DOOR]['states'] == 2
@@ -178,15 +179,15 @@ def test_a_training_may_draw_only_a_harvest_of_the_model_it_names(walked, harves
     root, _ = walked
     folder, _ = harvested
     task = load_specialist(task_yaml(f'{FAMILY}@{ROUTE}'))
-    assert task.harvested_fraction == 0 and task.arrivals_from is None and check_harvested(task) == []
+    assert task.harvested_fraction == 0 and task.arrivals_from == '2.0.2.0' and check_harvested(task) == []
     drawn = task.replace(harvested_states=str(folder / FAMILY), harvested_fraction=0.25)
-    assert len(check_harvested(drawn)) >= 2
-    assert len(check_harvested(drawn.replace(arrivals_from='test-model'))) >= 2
     with pytest.raises(MissingInput, match="harvested from 'test-model'"):
-        check_harvested(drawn.replace(arrivals_from='2.0.2.0'))
-    # The chain's own harvest says nothing of itself: drawn as before by a task that names no model, refused by one
-    # that does.
-    own = task.replace(harvested_states=str(root / 'chain' / FAMILY), harvested_fraction=0.25)
+        check_harvested(drawn)                  # the generation names 2.0.2.0
+    assert len(check_harvested(drawn.replace(arrivals_from='test-model'))) >= 2
+    assert len(check_harvested(drawn.replace(arrivals_from=None))) >= 2
+    # The chain's own harvest says nothing of itself: drawn as before by a task that names no model (a PPO arm's
+    # overlay sets `arrivals_from: null`), refused by one that does.
+    own = task.replace(harvested_states=str(root / 'chain' / FAMILY), harvested_fraction=0.25, arrivals_from=None)
     assert check_harvested(own)
     with pytest.raises(MissingInput, match='harvest.json'):
         check_harvested(own.replace(arrivals_from='test-model'))

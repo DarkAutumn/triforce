@@ -20,9 +20,7 @@ GENERATION = starts.generation_file(ROUTE)
 # copied from the task files' comments where one was written; none was invented). Each needs a reason from the lead or
 # the owner, or its removal; this list only shrinks.
 AWAITING_A_REASON = {
-    'boss-aquamentus@d3first': ['chain_hp'],        # 1.0: every seed reset from the table (the round 34 run's term)
     'boss-manhandla@d3first': ['bombs'],            # [2, 8] (round 25: "2-8 bombs drawn")
-    'wallmaster@d3first': ['chain_hp'],             # 1.0 (the round 34 run's term)
 }
 
 # What was staged until Dec 3, as `specialists/d3first/_staged_kills_off.yaml` keeps it: task -> room -> kills.
@@ -40,13 +38,16 @@ def effective(key: str) -> dict:
     return load_specialist(task_yaml(key)).to_dict()
 
 
-def test_the_generation_states_todays_draws_and_names_no_model_yet():
-    """The defaults are what trained 2.0.1.0 and 2.0.2.0: nothing from the fitted table and no harvested start until
-    2.0.2.0's whole games have been harvested and refitted."""
+def test_the_generation_draws_from_2_0_2_0s_refit_by_default():
+    """The owner, Dec 3: "the hearts and bombs draws are refitted from 2.0.2.0's whole games by default": every seed
+    reset takes the hearts and bombs of one of 2.0.2.0's arrivals at its door (`chain_hp`, `chain_bombs` 1.0) once the
+    table says it was fitted from 2.0.2.0 (`arrivals_from`), with no further edit; before that refit the table draws
+    nothing (`env::config::GameData::arrivals`, crates/env/tests/game_data.rs) and the four draws that trained 2.0.1.0
+    and 2.0.2.0 stand alone. No harvested start unless a task states its share."""
     assert starts.generation_defaults(ROUTE) == {
-        'draws': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': None, 'chain_bombs': None, 'bombs': [0, 8],
+        'draws': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 1.0, 'chain_bombs': 1.0, 'bombs': [0, 8],
                   'bombs_share': 0.5, 'room_bombs': None, 'room_bombs_share': None, 'room_bomb_counts': None},
-        'arrivals_from': None, 'harvested_fraction': 0}
+        'arrivals_from': '2.0.2.0', 'harvested_fraction': 0}
     assert set(starts.DRAW_SETTINGS) == set(starts.generation_defaults(ROUTE)['draws'])
     assert len(TASKS) == 34
 
@@ -113,7 +114,7 @@ def test_a_task_draws_as_its_generation_does_or_says_why(key):
         f"{key}: a hearts or bombs draw differs from {GENERATION.name} without ram_randomization.reasons (or one "
         f"awaited now has its reason: take it off AWAITING_A_REASON)")
     assert starts.idle_reasons(task, defaults) == [], f"{key}: a reason for a draw that is the generation's"
-    assert task['harvested_fraction'] == 0 and 'arrivals_from' not in task
+    assert task['harvested_fraction'] == 0 and task['arrivals_from'] == '2.0.2.0'
     assert starts.task_problems(key) == {'unreasoned': AWAITING_A_REASON.get(key, []), 'idle_reasons': [],
                                          'unjustified': [], 'ungoverned': False}
 

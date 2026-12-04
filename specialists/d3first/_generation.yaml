@@ -19,18 +19,21 @@ clips: {enabled: true, off_share: 0}
 # 261124-gen2 snapshot's dungeon states hold a $524 no power-on run brought to their door), and every reset draws its
 # door's values by the reset rule anyway. The pool code stays for the product trainer.
 # 2.0.3.0 (the owner, Dec 3: "teachers may also start from arrivals harvested from the previous model's whole games
-# (real states from real play), the share a task setting"): the share stays 0, what trains today, until that harvest
-# exists (`python -m triforce.arrivals harvest --model 2.0.2.0`, a queue job once 2.0.2.0 has landed). A task then
-# states its own `harvested_fraction`, or this default is raised for all; the folder drawn must be a harvest of the
-# model `arrivals_from` names (`triforce.inputs.check_harvested` refuses another, and one made on another route or
-# walk: M2, M3).
+# (real states from real play), the share a task setting"): the share is a task's own setting, 0 unless it states one
+# (`python -m triforce.arrivals harvest --model 2.0.2.0` makes the harvest, a queue job once 2.0.2.0 has landed); the
+# folder drawn must be a harvest of the model `arrivals_from` names (`triforce.inputs.check_harvested` refuses
+# another, one that does not say, and one made on another route or walk: M2, M3).
 harvested_fraction: 0
 # The previous model whose whole games the generation's arrivals come from: the harvested arrival states above and the
-# fitted hearts and bombs table (`triforce/chain_hp.d3first.json`). null until 2.0.2.0 has landed and its harvest and
-# refit are made (the lead then writes `2.0.2.0` here). While it is null nothing is checked; once it names a model, a
-# table fitted from another (or one that does not say: today's, Teach61's refit of Dec 2 from the step-1 chains) is
-# refused by every task that draws from it.
-arrivals_from: null
+# fitted hearts and bombs table (`triforce/chain_hp.d3first.json`) the draws below take. A task draws from the table
+# only once it says it was fitted from this model (`python -m triforce.chain_hp --model 2.0.2.0`, a queue job once
+# 2.0.2.0 has landed, writes it so); before that refit (today's table: the old format, Teach61's refit of Dec 2 from
+# the step-1 chains) `chain_hp` and `chain_bombs` draw nothing, a task's own share included, and the `hp`,
+# `full_hp`, `bombs` and `bombs_share` draws below stand alone (`env::config::GameData::arrivals`; tests/test_starts.py
+# and crates/env/tests/game_data.rs hold both sides of the switch). A table fitted from another
+# model, or a table keyed by door that does not say, refuses every task that draws from it. A PPO arm drawing its
+# own chain's harvest (no manifest) sets `arrivals_from: null` in its overlay.
+arrivals_from: 2.0.2.0
 # The room memory as saved (round 43): the seed states are walked from power on (States44) and hold what real play
 # leaves in a room the route comes back to (3:0x5b's last pass two Darknuts, 1:0x23 from W none); refilling it at the
 # load would serve a room no play brings there. The reset rule writes the door's spawn cycle, chase state, divider
@@ -45,15 +48,17 @@ fresh_rooms: false
 # (darknut's `room_kill_cycle`, 3:0x5b from S: 0 or 1, its streak 0-9, exactly as before). Where Manhandla's and
 # Dodongo's `drop_bombs` arm their forced bomb drop, the three counters are a real armed triple from the same table.
 # The hearts and bombs a seed reset draws (2.0.3.0; the owner, Dec 3: "the hearts and bombs draws are refitted from
-# 2.0.2.0's whole games by default, a task differing only for a stated reason"). These four are what every task drew
-# in 2.0.1.0 and 2.0.2.0 (each file spelled them out; they now live here): hearts from 15% of the containers up
-# (round 5: chains arrive with partial hearts), half the resets at full health (the sword beam stays in practice),
-# and half the resets 0-8 bombs, the rest the start state's own. The default from the fitted table,
-# `chain_hp: SHARE` and `chain_bombs: SHARE` (the hearts and the bombs of one arrival at the start's own door), is
-# added here once the table has been refitted from 2.0.2.0's whole games (`python -m triforce.chain_hp --model
-# 2.0.2.0`); the share is the lead's to set then. A task whose resolved draw differs from this block in `hp`,
-# `full_hp`, `chain_hp`, `chain_bombs`, `bombs`, `bombs_share`, `room_bombs`, `room_bombs_share` or `room_bomb_counts`
-# says why in its `ram_randomization.reasons` (`triforce.starts`, tests/test_starts.py).
+# 2.0.2.0's whole games by default, a task differing only for a stated reason"; the lead's question had it "the
+# training draw is refitted from 2.0.2.0's whole games, and a task differs only for a stated reason (for example extra
+# low-heart starts for a boss)"). `chain_hp: 1.0` and `chain_bombs: 1.0`: every seed reset holds the hearts and the
+# bombs of one of 2.0.2.0's whole-game arrivals at the start's own door (both from the same arrival), once the table
+# says it was fitted from `arrivals_from`'s model; a door with fewer than 5 arrivals there keeps the four draws
+# below. Those four are what every task drew in 2.0.1.0 and 2.0.2.0 (each file spelled them out; they now live here),
+# and all there is before the refit: hearts from 15% of the containers up (round 5: chains arrive with partial
+# hearts), half the resets at full health (the sword beam stays in practice), and half the resets 0-8 bombs, the rest
+# the start state's own. A task whose resolved draw differs from this block in `hp`, `full_hp`, `chain_hp`,
+# `chain_bombs`, `bombs`, `bombs_share`, `room_bombs`, `room_bombs_share` or `room_bomb_counts` says why in its
+# `ram_randomization.reasons` (`triforce.starts`, tests/test_starts.py).
 # Staged kills are off (the owner, Dec 3: "staged kills are off by default, kept only where a from-scratch teacher
 # can't learn the room otherwise, with the evidence written down"): `room_kills: null` takes away the entries a
 # family's own file brings (wizzrobe's), and under `room_kills_need_evidence` the loader refuses an entry a task adds
@@ -64,8 +69,10 @@ ram_randomization:
   help_count: [0, 9]
   hp: [0.15, max]
   full_hp: 0.5
+  chain_hp: 1.0
   bombs: [0, 8]
   bombs_share: 0.5
+  chain_bombs: 1.0
   room_kills: null
   room_kills_share: null
   room_kills_need_evidence: true

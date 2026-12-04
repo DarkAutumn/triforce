@@ -579,22 +579,25 @@ harvested from the previous model's whole games (real states from real play), th
 measurements are also reported from typical whole-game arrivals; staged kills are off by default, kept only where a
 from-scratch teacher can't learn the room otherwise, with the evidence written down; the hearts and bombs draws are
 refitted from 2.0.2.0's whole games by default, a task differing only for a stated reason." The tools and settings
-are built; the numbers wait for 2.0.2.0's whole games (nothing below has been run, and the tasks draw today what
-they drew for 2.0.2.0, less the staged kills).
+are built; the numbers wait for 2.0.2.0's whole games (nothing below has been run). Until the table is refitted the
+tasks draw what they drew for 2.0.2.0 less the staged kills and less the old table's hearts (no task draws from the
+old table any more); the commit that brings the refitted table switches every task to it, with no other edit.
 
 **The generation's defaults** are in `specialists/d3first/_generation.yaml`, which every `d3first` task extends: the
-hearts and bombs draws (`ram_randomization`'s `hp`, `full_hp`, `bombs`, `bombs_share`; the fitted table's shares
-`chain_hp` and `chain_bombs` are added there once the table is refitted), `harvested_fraction` (0), `arrivals_from`
-(the previous model, `null` until it is named) and the staged-kill switch. A task file states only what it draws
-otherwise.
+hearts and bombs draws (`ram_randomization`'s `chain_hp: 1.0` and `chain_bombs: 1.0`, every seed reset from the
+fitted table, and under them `hp`, `full_hp`, `bombs`, `bombs_share`, the draws of 2.0.1.0 and 2.0.2.0),
+`harvested_fraction` (0: a task states its own share), `arrivals_from: 2.0.2.0` (the previous model) and the
+staged-kill switch. A task file states only what it draws otherwise.
 
 - **A draw that differs needs its reason.** A task whose resolved `hp`, `full_hp`, `chain_hp`, `chain_bombs`,
   `bombs`, `bombs_share`, `room_bombs`, `room_bombs_share` or `room_bomb_counts` is not the generation's says why
   in `ram_randomization.reasons: {SETTING: 'why'}`. The loader checks the names; `triforce.starts.draw_overrides`
   finds the differences (it reads the generation's block), `tests/test_starts.py` fails on one without a reason,
-  and `scripts/training_starts.py` lists it as an error. Three have none on record today and wait for one or for
-  their removal (`AWAITING_A_REASON` in the test): boss-aquamentus and wallmaster `chain_hp: 1.0`, boss-manhandla
-  `bombs: [2, 8]`.
+  and `scripts/training_starts.py` lists it as an error. One has none on record today and waits for one or for its
+  removal (`AWAITING_A_REASON` in the test): boss-manhandla `bombs: [2, 8]`. (boss-aquamentus and wallmaster drew
+  `chain_hp: 1.0` without a reason; that is the generation's default now, so their files no longer state it.)
+  ganon, patra and wizzrobe state the families' `chain_hp: 0.5` themselves (the generation's block wins over a
+  family's file) and keep their reasons, as boss-digdogger, like-like and vire do.
 - **Staged kills are off.** `_generation.yaml` clears what a family's own file stages (`room_kills: null`: a YAML
   null takes a map of the extended files away) and sets `room_kills_need_evidence`; the loader then refuses a
   `room_kills` entry without a `room_kills_evidence` entry of the same key, which must cite the run (`NAME/RUN`) or
@@ -608,10 +611,14 @@ otherwise.
   keyed by door (`7_1cw`, `9_27n`: a room entered from two sides has an entry a side, M22), each arrival's hearts
   and bombs together, with `provenance` (the model, the chain files by SHA-256, the code, the route's steps and the
   walk it was fitted under). `chain_hp: p` draws the hearts and `chain_bombs: p` the bombs of one arrival at the
-  start's own door in a share `p` of seed resets (one share draw and one arrival for both). Once `arrivals_from`
-  names a model, every task that draws from the table is refused unless the table says it was fitted from that
-  model (`env::config::GameData::check_chain_hp`); `chain_bombs` is refused on a table of the old format. Today's
-  table is the old format (hearts by room, Teach61's refit of Dec 2 from the step-1 chains) and is read as before.
+  start's own door in a share `p` of seed resets (one share draw and one arrival for both); a door with fewer than
+  `MIN_CHAIN_SAMPLES` (5) arrivals keeps the `hp` and `bombs` draws. A task that names the model its arrivals come
+  from (`arrivals_from`, every `d3first` task by the generation's block) draws only from a table keyed by door that
+  says it was fitted from that model (`env::config::GameData::arrivals`, `check_chain_hp`): before the refit
+  (today's table is the old format, hearts by room, Teach61's refit of Dec 2 from the step-1 chains) it draws
+  nothing from the table and its `hp` and `bombs` draws stand alone; a table fitted from another model, or keyed by
+  door without saying, refuses it. A task that names no model reads the old format as before; `chain_bombs` is
+  refused on it.
 - **Harvested arrivals** (`python -m triforce.arrivals`, its module doc). `harvest --model 2.0.2.0 --out DIR` (a
   queue job) plays each of the model's whole-game replays once on the emulator and writes the machine before every
   room entry the route makes (`DIR/<family>/d3first_<door>_h<seed>_<n>.state`, at most 300 a door), with

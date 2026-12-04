@@ -158,7 +158,9 @@ def table_problems(table: dict, named: Optional[str], route: str) -> List[str]:
     if 'doors' not in table:
         return ["the old format: hearts by room (a room entered from two sides has one profile), no bombs, and "
                 "nothing says which model's play it was fitted from"
-                + (f"; the tasks name {named!r}" if named else '')]
+                + (f"; the tasks name {named!r}, so they draw nothing from it (their `chain_hp` and `chain_bombs` "
+                   f"wait for `python -m triforce.chain_hp --model {named}`; the `hp` and `bombs` draws stand)"
+                   if named else '')]
     provenance = table.get('provenance') or {}
     problems = []
     if named is not None and provenance.get('model') != named:

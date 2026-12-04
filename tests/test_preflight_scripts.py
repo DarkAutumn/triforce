@@ -96,6 +96,13 @@ def test_the_table_is_read_by_door_and_its_bombs_join_the_draw():
     assert code.table('7_1cw', '7:0x1c') == ([3.0] * 6, None) and code.table('7_39s', '7:0x39') == (None, None)
     code.profile = {'format': 2, 'provenance': {}, 'doors': {'9_27w': {'hearts': [2.0] * 5, 'bombs': [4] * 5}}}
     assert code.table('9_27w', '9:0x27') == ([2.0] * 5, [4] * 5) and code.table('9_27n', '9:0x27') == (None, None)
+    # A task naming the model its arrivals come from reads only a table fitted from it: before the refit, nothing.
+    assert code.table('9_27w', '9:0x27', '2.0.2.0') == (None, None)
+    code.profile['provenance'] = {'model': '2.0.2.0'}
+    assert code.table('9_27w', '9:0x27', '2.0.2.0') == ([2.0] * 5, [4] * 5)
+    assert code.table('9_27w', '9:0x27', '2.0.3.1') == (None, None)
+    code.profile = {'7:0x1c': [3.0] * 6}
+    assert code.table('7_1cw', '7:0x1c', '2.0.2.0') == (None, None)
     plain = {'bombs': [0, 8], 'bombs_share': 0.5}
     close(starts.bombs_draw(plain, 2, 9, 0x27, 'W', [4] * 5), starts.bombs_draw(plain, 2, 9, 0x27, 'W'))
     drawn = starts.bombs_draw({**plain, 'chain_bombs': 0.5}, 2, 9, 0x27, 'W', [4] * 5)
@@ -120,7 +127,8 @@ def test_the_start_rules_are_errors_for_the_task_files_about_to_train():
     """A staged kill without evidence and a draw that differs from the generation's without a reason are errors;
     with the evidence and the reason they are notes."""
     key = 'goriya@d3first'
-    base = {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'bombs': [0, 8], 'bombs_share': 0.5},
+    base = {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 1.0, 'chain_bombs': 1.0,
+                                  'bombs': [0, 8], 'bombs_share': 0.5},
             'harvested_fraction': 0.0}
     assert starts.start_rules(key, base) == ([], [])
     broken = {'ram_randomization': {**base['ram_randomization'], 'full_hp': 0.25, 'room_kills': {'(7, 0x49)': [1, 5]}}}
@@ -144,7 +152,8 @@ def test_the_inputs_report_says_what_the_table_was_fitted_from(tmp_path):
     table.write_text('{"9:0x27": [1.0, 2.0]}')
     assert 'old format' in inputs.table_says(tmp_path, {None}) and '**' in inputs.table_says(tmp_path, {'2.0.2.0'})
     cell = inputs.start_rules('boss-manhandla@d3first',
-                              {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'bombs': [2, 8],
-                                                     'bombs_share': 0.5, 'room_kills_need_evidence': True},
+                              {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 1.0,
+                                                     'chain_bombs': 1.0, 'bombs': [2, 8], 'bombs_share': 0.5,
+                                                     'room_kills_need_evidence': True},
                                'harvested_fraction': 0.0}, str(tmp_path / 'harvested' / 'boss-manhandla'))
     assert cell == 'arrivals_from none named; **bombs [2, 8]: no reason**'

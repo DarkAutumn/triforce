@@ -58,7 +58,12 @@ def test_harvested_states_a_task_draws_must_be_there(zol, tmp_path):
     with pytest.raises(MissingInput):
         check_harvested(zol.replace(harvested_states=str(other)), REPO_STATES_DIR)
     own = _harvested(tmp_path / 'own', ['d3first_3_7cs_h1_0'])
-    assert len(check_harvested(zol.replace(harvested_states=str(own)), REPO_STATES_DIR)) == 1
+    # A folder without a manifest (a chain's own --harvest) is drawn only by a task that names no model (a PPO arm's
+    # overlay: `arrivals_from: null`); the generation's tasks name 2.0.2.0 and draw only its harvest (2.0.3.0).
+    with pytest.raises(MissingInput, match="no harvest.json.*names '2.0.2.0'"):
+        check_harvested(zol.replace(harvested_states=str(own)), REPO_STATES_DIR)
+    unnamed = zol.replace(harvested_states=str(own), arrivals_from=None)
+    assert len(check_harvested(unnamed, REPO_STATES_DIR)) == 1
     assert check_harvested(zol.replace(harvested_fraction=0.0, harvested_states=str(tmp_path / 'none'))) == []
 
 

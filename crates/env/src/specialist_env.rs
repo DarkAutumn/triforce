@@ -822,10 +822,12 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             crate::start_states::harvested_room_values(spec, state.full_location(), state_entry(&name), &mut self.rng)
         } else {
             // A seed start draws from the fitted table at its own door (2.0.3.0: the room's side and route visit, where
-            // the table is keyed by door); a curriculum start never does.
+            // the table is keyed by door; a task naming `arrivals_from` only from a table fitted from that model); a
+            // curriculum start never does.
             let from_table = spec.chain_hp.is_some_and(|p| p != 0.0) || spec.chain_bombs.is_some_and(|p| p != 0.0);
             let arrivals = if from_table && self.curriculum_tag.is_none() {
-                self.data.arrivals(ns.as_deref(), seed_name, state.full_location())
+                let from = self.config.arrivals_from.as_deref();
+                self.data.arrivals(ns.as_deref(), seed_name, state.full_location(), from)
             } else {
                 None
             };

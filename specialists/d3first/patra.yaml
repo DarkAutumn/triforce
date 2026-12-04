@@ -4,9 +4,11 @@
 # f"{family}@d3first" (lab.collect.task_yaml).
 extends: [../patra.yaml, _generation.yaml]
 state_routes: [d3first]
-# The family's file draws half its resets' hearts from the chain table; the generation's default does not yet
-# (_generation.yaml), so the difference states its reason (2.0.3.0).
+# The family's file draws half its resets' hearts from the chain table; the generation's default draws every seed
+# reset's from the refitted table (_generation.yaml), so this task keeps the family's half by its stated reason
+# (2.0.3.0).
 ram_randomization:
+  chain_hp: 0.5
   reasons:
     chain_hp: 'Round 29''s third round, refitted in round 30 (specialists/patra.yaml): half the resets take their
       hearts from the chain table (9:0x52 entered with 3.3 on average, 0x61 4.4, 0x16 8.4).'
