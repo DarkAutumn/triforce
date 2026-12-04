@@ -352,6 +352,17 @@ class RoomRecord:
     clump_spot_kills: Optional[int] = None
     clump_fight_frames: Optional[int] = None
     clump_spot_frames: Optional[int] = None
+    # 2.0.3.0 (None/absent in older records; crates/zelda/src/wall_fights.rs WallBombStats): bombs laid at the wall the
+    # visit's step leaves through while it was shut, the visit's frames when the first went down and the living
+    # monsters then, the monsters those bombs hit and killed (the look-ahead's credit, as bomb_hits), whether the wall
+    # opened in the visit (0/1) and the visit's frames at the end of the step it opened in.
+    wall_bomb_laid: Optional[int] = None
+    wall_bomb_laid_frame: Optional[int] = None
+    wall_bomb_laid_alive: Optional[int] = None
+    wall_bomb_hits: Optional[int] = None
+    wall_bomb_kills: Optional[int] = None
+    wall_bomb_opened: Optional[int] = None
+    wall_bomb_open_frame: Optional[int] = None
     # Decisions taken in the visit (crates/zelda/src/decisions.rs, triforce/variety.py): n, low1/low5 (chosen with
     # probability under 1%/5% under the policy), low1_hit/low5_hit/low1_death/low5_death (followed by a hit or death
     # within 4 decisions), surprisal, act_entropy, actions (hex, two digits per decision), health ([decisions,

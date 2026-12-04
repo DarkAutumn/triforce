@@ -836,6 +836,13 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   - Then the design (open): the wall's bomb rewarded for the kills it makes, the wall offered as a target during the
     fight, the order of the objective (FIGHT then MOVE today), demos from a scripted line like the owner's.
     Measured on time a visit and hearts lost, at equal success.
+  - **Started (Wall65, Dec 3, branch `wall65`; nothing trained or walked: decisions 2026-12-03):**
+    docs/experiments/wall-fights.md has the rooms (`python -m triforce.wall_fights rooms`: 3x5b's last pass, 1x53,
+    9x56, 9x20 on the plain way), today's order and numbers, the game's rules, the designs and the one recommended:
+    the wall first, as route data (`bomb_rules: {wall_fight_rooms}`, off: no room is listed), then the fight under
+    the fuse; a term for the wall bomb's kills (`reward.wall_bomb_kill`, 0); the visit's wall bomb in the chain
+    record (`wall_bomb_*`) and read from any replay (`wall_fights passes`). His takes, his answers to its seven
+    questions and every measurement wait.
 
 - **The blue Wizzrobe's movement as an input, for a later retrain** (the owner, Nov 27: "Leave it out [of the
   shooter key] but add to the backlog to investigate later. [...] the blue wizzrobes are less interesting in when

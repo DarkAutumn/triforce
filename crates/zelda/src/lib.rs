@@ -47,6 +47,7 @@ pub mod threat;
 pub mod vars;
 pub mod visits;
 pub mod watch;
+pub mod wall_fights;
 pub mod whirlwind;
 pub mod wizzrobe;
 

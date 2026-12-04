@@ -687,6 +687,60 @@ fn clump_stats_count_the_fight_from_the_spot() {
     );
 }
 
+/// 2.0.3.0 (docs/experiments/wall-fights.md): `reward.wall_bomb_kill` pays, on the step that lays a bomb at the wall
+/// the route leaves through, each monster the look-ahead credits the bomb with killing (two Stalfos of two hits each:
+/// their health left; a Like-Like of nine takes the bomb's four and lives), scaled by `shaping_scale`; nothing while
+/// off (0, the default), for a bomb laid elsewhere, for another action or without a kill. The visit's record
+/// (`zelda::wall_fights::WallBombStats`, the chain's `wall_bomb_<field>`) holds when the first such bomb went down,
+/// the monsters living then, what the bombs hit and killed, and when the wall opened.
+#[test]
+fn the_wall_bombs_kills_pay_when_named_and_the_visit_records_them() {
+    use env::rewards::add_wall_bomb_kill;
+    use zelda::wall_fights::{WallBombStats, WallEvent, credited_kills};
+    let mut room = Ram::new().with(Var::Bombs, 3);
+    room.enemy(3, enemy::STALFOS, 120, 93).enemy(4, enemy::STALFOS, 136, 93).enemy(5, enemy::LIKE_LIKE, 104, 93);
+    room.0[tables::OBJ_HEALTH.0 + 3] = 0x20;
+    room.0[tables::OBJ_HEALTH.0 + 4] = 0x20;
+    room.0[tables::OBJ_HEALTH.0 + 5] = 0x90;
+    let placed = room.with(Var::BombOrFlameAnimation, 18);
+    let laid = predicted(step(&room, &placed, "BOMB N"), &[(3, 2), (4, 2), (5, 4)]);
+    assert_eq!(credited_kills(&laid), 2);
+    let run = |value: f64, change: &Change, at_wall: bool, scale: f64| {
+        let mut rewards = StepRewards::default();
+        add_wall_bomb_kill(value, change, at_wall, scale, &mut rewards);
+        rewards
+    };
+    let r = run(0.5, &laid, true, 1.0);
+    assert_eq!(names(&r), ["reward-wall-bomb-kill"]);
+    assert!(approx(value(&r, "reward-wall-bomb-kill"), 1.0));
+    assert!(approx(value(&run(0.5, &laid, true, 0.5), "reward-wall-bomb-kill"), 0.5));
+    assert!(run(0.0, &laid, true, 1.0).is_empty(), "off");
+    assert!(run(0.5, &laid, false, 1.0).is_empty(), "a bomb laid elsewhere");
+    let hurt_only = predicted(step(&room, &placed, "BOMB N"), &[(5, 4)]);
+    assert!(run(0.5, &hurt_only, true, 1.0).is_empty(), "no kill");
+    let swing = hits(step(&room, &room, "SWORD N"), &[(3, 2)]);
+    assert!(run(0.5, &swing, true, 1.0).is_empty(), "no bomb placed");
+    assert!(env::rewards::REWARD_TERMS.contains(&"reward-wall-bomb-kill"));
+
+    // The bomb went down 5 frames before its 8-frame step ended: frame 96 + 8 - 5 of the visit.
+    let at = |laid: bool, opened: bool| WallEvent { laid, age: if laid { 5 } else { 0 }, opened };
+    let mut stats = WallBombStats::default();
+    stats.update(&step(&room, &room, "MOVE N 8"), at(false, false), 88);
+    assert_eq!(stats, WallBombStats::default());
+    stats.update(&laid, at(true, false), 96);
+    stats.update(&swing, at(false, false), 104);
+    stats.update(&step(&placed, &placed, "WAIT N 8"), at(false, true), 176);
+    assert_eq!(
+        stats,
+        WallBombStats { laid: 1, laid_frame: 99, laid_alive: 3, hits: 3, kills: 2, opened: 1, open_frame: 184 }
+    );
+    // A second bomb at the wall (the first missed it) counts; the first one's frame and the first opening stand.
+    stats.update(&hurt_only, at(true, true), 300);
+    assert_eq!((stats.laid, stats.laid_frame, stats.hits, stats.kills, stats.open_frame), (2, 99, 4, 2, 184));
+    let names: Vec<&str> = stats.fields().iter().map(|&(name, _)| name).collect();
+    assert_eq!(names, ["laid", "laid_frame", "laid_alive", "hits", "kills", "opened", "open_frame"]);
+}
+
 // --- health ---
 
 #[test]

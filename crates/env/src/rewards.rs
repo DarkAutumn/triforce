@@ -40,7 +40,7 @@ fn is_heart_value(name: &str) -> bool {
 }
 
 /// Every reward and penalty term name the critic and terminal rewards can produce, rewards first (metrics).
-pub const REWARD_TERMS: [&str; 70] = [
+pub const REWARD_TERMS: [&str; 71] = [
     "reward-gained-sword",
     "reward-gained-arrows",
     "reward-gained-bow",
@@ -111,6 +111,7 @@ pub const REWARD_TERMS: [&str; 70] = [
     "reward-clump-spot",
     "reward-clump-kill",
     "penalty-clump-spot",
+    "reward-wall-bomb-kill",
 ];
 
 /// A named reward (value >= 0, name `reward*`) or penalty (value <= 0, name `penalty*`).
@@ -428,6 +429,21 @@ pub fn add_clump_spot(
         } else if value < 0.0 {
             rewards.add(Outcome::penalty("penalty-clump-spot", value));
         }
+    }
+}
+
+/// `reward.wall_bomb_kill` (2.0.3.0, docs/experiments/wall-fights.md; 0, the default, = off): on the step whose BOMB
+/// went down at the wall the route leaves the room through (`laid`:
+/// `zelda::objectives::GameCompletion::wall_event`), `reward-wall-bomb-kill`: `value` per monster the look-ahead
+/// credits that bomb with killing (`zelda::wall_fights::credited_kills`: the blast played ahead on the step that
+/// lays it, as `reward-bomb-hit`), beside what any bomb pays (`penalty-bomb-used`, `reward-bomb-hit` a monster hit).
+pub fn add_wall_bomb_kill(value: f64, change: &Change, laid: bool, scale: f64, rewards: &mut StepRewards) {
+    if value <= 0.0 || !laid || !change.placed_bomb() {
+        return;
+    }
+    let kills = zelda::wall_fights::credited_kills(change);
+    if kills > 0 {
+        rewards.add(Outcome::reward("reward-wall-bomb-kill", value * f64::from(kills) * scale));
     }
 }
 

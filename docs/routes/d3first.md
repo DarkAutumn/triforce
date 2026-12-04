@@ -296,6 +296,14 @@ under its name switches them on there):
   the wall, the fight, the four, out with 8; with 4 or fewer the order as before (in with 4, out with 7).
   Every bag test of these rules counts Link's own bombs, never a cheated wall bomb in the bag (docs/architecture.md
   "Link's own bombs").
+- `wall_fight_rooms: []` (2.0.3.0, off: no room is listed; the owner, Nov 30: "push hard north, drop the bomb to
+  open the wall (hopefully kill stalphos with the bomb too) and fight stalphos while waiting for the bomb to go off";
+  docs/experiments/wall-fights.md). Listed, on a step leaving the room through its own bomb wall the wall comes
+  before the room's fight and its treasure: the objective is the spot the wall is bombed from until a bomb is laid
+  there (on demand with an empty bag), then today's order while the fuse runs. With an empty bag a step that takes
+  the room's own bombs keeps today's order (3:0x5b: nothing cheated). The rooms it is for are the four steps that
+  open a bomb wall and fight on the same visit (`python -m triforce.wall_fights rooms`): 3:0x5b W→E, 1:0x53 S→N,
+  9:0x56 S→W and 9:0x20 out of the stairs N on the plain way.
 - `bomb_budgets: [{level, room, cap, floor}]` (2.0.2.0; the owner, Nov 28: "We have a bomb minimum, which is fine,
   but I also want to add a 'use at most x bombs'"). The owner's own bomb budget for a room: BOMB is a weapon there
   (the family's `tenth`/`required` mode, or the step's, is `free` in the room) for at most `cap` bombs a visit,

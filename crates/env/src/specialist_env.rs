@@ -1339,6 +1339,12 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             scale,
             &mut rewards,
         );
+        // `reward.wall_bomb_kill` (2.0.3.0, docs/experiments/wall-fights.md, default off): the kills of the bomb laid
+        // at the wall the route leaves the room through.
+        if self.config.reward.wall_bomb_kill > 0.0 {
+            let laid = gc.wall_event(&change.previous, &change.state).laid;
+            crate::rewards::add_wall_bomb_kill(self.config.reward.wall_bomb_kill, &change, laid, scale, &mut rewards);
+        }
 
         self.episode_steps += 1;
         self.episode_frames += (change.frames + change.menu_frames) as u64;

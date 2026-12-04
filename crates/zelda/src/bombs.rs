@@ -66,6 +66,22 @@ pub fn new_bombs<'a>(prev: &'a GameView, state: &'a GameView) -> impl Iterator<I
         .map(move |slot| Position::new(i32::from(state.peek(0x70 + slot)), i32::from(state.peek(0x84 + slot))))
 }
 
+/// Frames since the bomb lying at `at` went down, from its state and its timer (asm:Bomb_StateTimes: the fuse `$30`
+/// frames, the blast `$18`, the clouds `$0C`; `ObjTimer`, `$28` + slot, counts each state down). None: no bomb of
+/// Link's lies there past the frame it was placed on.
+pub fn bomb_age(state: &GameView, at: Position) -> Option<u32> {
+    [0x10u16, 0x11].into_iter().find_map(|slot| {
+        let here = Position::new(i32::from(state.peek(0x70 + slot)), i32::from(state.peek(0x84 + slot)));
+        let (before, length): (u32, u32) = match state.peek(0xAC + slot) {
+            0x12 => (0, 0x30),
+            0x13 => (0x30, 0x18),
+            0x14 => (0x48, 0x0C),
+            _ => return None,
+        };
+        (here == at).then(|| before + length.saturating_sub(u32::from(state.peek(0x28 + slot))))
+    })
+}
+
 /// Where a BOMB in `d` lands from `state`: 16 px ahead of Link, facing `d`, on the frame its press comes after the
 /// turn (asm:Link_PlaceWeaponAhead; [`crate::attack::press_link`]).  None where the bomb can't be placed that way.
 pub fn landing(state: &GameView, d: Direction) -> Option<Position> {

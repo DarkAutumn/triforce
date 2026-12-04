@@ -678,6 +678,9 @@ pub struct GameCompletion {
     /// through on a wall-first step (the wall's bomb laid: [`GameCompletion::wall_first`] is over for the visit).
     visit_own_bombs: i32,
     wall_bomb_laid: bool,
+    /// A bomb was laid at the wall the step leaves through on a wall-fight step this visit, Link's own or the
+    /// on-demand one (2.0.3.0: [`GameCompletion::wall_before_fight`] is over for the visit).
+    wall_fight_bomb_laid: bool,
     /// Weapon bombs of Link's own laid in his room this visit: neither at the wall the step leaves through nor on the
     /// 10th damage-free kill (what a room's `bomb_budgets` cap counts, [`GameCompletion::bomb_budget`]).
     visit_weapon_bombs: u8,
@@ -778,6 +781,7 @@ impl GameCompletion {
             cheated_bombs: 0,
             visit_own_bombs: 0,
             wall_bomb_laid: false,
+            wall_fight_bomb_laid: false,
             visit_weapon_bombs: 0,
             rooms: HashMap::new(),
             last_route: None,
@@ -1058,39 +1062,72 @@ impl GameCompletion {
             && self.map.get(location).is_some_and(|r| r.treasure.as_deref() == Some("bombs"))
     }
 
+    /// The current step leaves `location` through one of the room's own bomb walls (game.yaml `bomb_walls`).
+    fn leaves_by_bomb_wall(&self, location: MapLocation) -> bool {
+        self.current_step(location)
+            .is_some_and(|step| self.map.get(location).is_some_and(|r| r.bomb_walls.contains(&step.exit)))
+    }
+
     /// The current step leaves `location`, a room of the route's `bomb_rules: {wall_first_rooms}` (round 40: 3:0x5b on
     /// `d3first`, its last pass W -> E), through one of the room's own bomb walls.
     fn wall_first_step(&self, location: MapLocation) -> bool {
-        self.bomb_rules.wall_first_rooms.contains(&location)
-            && self
-                .current_step(location)
-                .is_some_and(|step| self.map.get(location).is_some_and(|r| r.bomb_walls.contains(&step.exit)))
+        self.bomb_rules.wall_first_rooms.contains(&location) && self.leaves_by_bomb_wall(location)
+    }
+
+    /// The current step leaves `location`, a room of the route's `bomb_rules: {wall_fight_rooms}` (2.0.3.0; none on
+    /// `d3first` today), through one of the room's own bomb walls.
+    fn wall_fight_step(&self, location: MapLocation) -> bool {
+        self.bomb_rules.wall_fight_rooms.contains(&location) && self.leaves_by_bomb_wall(location)
+    }
+
+    /// The wall the current step leaves `state`'s room through, shut in `prev` (a dungeon bomb wall, or the overworld
+    /// rock wall over the step's cave), as what a bomb opens, and whether it is open in `state`. None: the step
+    /// leaves through nothing a bomb opens, or it was open in `prev` already.
+    fn route_wall(&self, prev: &GameView, state: &GameView) -> Option<(crate::bombs::BombTarget, bool)> {
+        use crate::bombs::BombTarget;
+        let here = state.full_location();
+        let step = self.current_step(here)?;
+        match Direction::from_exit(&step.exit) {
+            Some(d) if prev.bomb_walls().iter().any(|w| w.wall_direction == d) => {
+                Some((BombTarget::Wall(d), !state.bomb_walls().iter().any(|w| w.wall_direction == d)))
+            }
+            None if step.exit == "cave" && prev.ow_bomb_secret_closed() => {
+                let tile = self.map.get(here).and_then(|r| r.bomb_secret)?;
+                Some((BombTarget::rock(tile), !state.ow_bomb_secret_closed()))
+            }
+            _ => None,
+        }
     }
 
     /// The bomb of Link's that went down since `prev` went down at the wall the current step leaves `state`'s room
-    /// through (a dungeon bomb wall, or the overworld rock wall over the step's cave): the wall intact in `prev` and
-    /// the new bomb ([`crate::bombs::new_bombs`]) in its reach. Judged by the new bomb alone: a weapon bomb laid while
-    /// the wall's bomb blasts (the game takes it from the blast on, asm:Bomb_Wield) is no wall bomb. With no new bomb
-    /// left to see (it went off within the step), the wall opening in the step says it was the wall's.
+    /// through ([`GameCompletion::route_wall`]): the wall intact in `prev` and the new bomb
+    /// ([`crate::bombs::new_bombs`]) in its reach. Judged by the new bomb alone: a weapon bomb laid while the wall's
+    /// bomb blasts (the game takes it from the blast on, asm:Bomb_Wield) is no wall bomb. With no new bomb left to
+    /// see (it went off within the step), the wall opening in the step says it was the wall's.
     fn laid_at_route_wall(&self, prev: &GameView, state: &GameView) -> bool {
-        use crate::bombs::{BombTarget, new_bombs};
-        let here = state.full_location();
-        let Some(step) = self.current_step(here) else { return false };
-        let (target, opened) = match Direction::from_exit(&step.exit) {
-            Some(d) if prev.bomb_walls().iter().any(|w| w.wall_direction == d) => {
-                (BombTarget::Wall(d), !state.bomb_walls().iter().any(|w| w.wall_direction == d))
-            }
-            None if step.exit == "cave" && prev.ow_bomb_secret_closed() => {
-                let Some(tile) = self.map.get(here).and_then(|r| r.bomb_secret) else { return false };
-                (BombTarget::rock(tile), !state.ow_bomb_secret_closed())
-            }
-            _ => return false,
-        };
-        let mut fresh = new_bombs(prev, state).peekable();
+        let Some((target, opened)) = self.route_wall(prev, state) else { return false };
+        let mut fresh = crate::bombs::new_bombs(prev, state).peekable();
         if fresh.peek().is_none() {
             return opened;
         }
         fresh.any(|b| target.in_reach(b))
+    }
+
+    /// What the step from `prev` to `state` (the state [`GameCompletion::objectives`] last followed) did at the wall
+    /// the current step leaves the room through ([`GameCompletion::route_wall`]): a bomb went down in its reach while
+    /// it was shut (any bomb: Link's own, the on-demand one, the 10th kill's), and it opened. Nothing on a step that
+    /// changes rooms. For the visit's record (`crate::wall_fights::WallBombStats`) and `reward.wall_bomb_kill`; the
+    /// objective's own bookkeeping is [`GameCompletion::laid_at_route_wall`].
+    pub fn wall_event(&self, prev: &GameView, state: &GameView) -> crate::wall_fights::WallEvent {
+        if prev.full_location() != state.full_location() {
+            return crate::wall_fights::WallEvent::default();
+        }
+        let Some((target, opened)) = self.route_wall(prev, state) else {
+            return crate::wall_fights::WallEvent::default();
+        };
+        let bomb = crate::bombs::new_bombs(prev, state).find(|&b| target.in_reach(b));
+        let age = bomb.and_then(|b| crate::bombs::bomb_age(state, b)).unwrap_or(0);
+        crate::wall_fights::WallEvent { laid: bomb.is_some(), age, opened }
     }
 
     /// The bomb budget in force in `state`'s room (2.0.2.0, routes.yaml `bomb_rules: {bomb_budgets}`, the owner's) and
@@ -1113,6 +1150,24 @@ impl GameCompletion {
         self.wall_first_step(here)
             && !self.wall_bomb_laid
             && self.own_bombs(state) + ROOM_BOMBS > state.bomb_max()
+            && self.current_step(here).and_then(|s| Direction::from_exit(&s.exit)).is_some_and(|d| {
+                state.bomb_walls().iter().any(|w| w.wall_direction == d)
+            })
+    }
+
+    /// 2.0.3.0 (`bomb_rules: {wall_fight_rooms}`; the owner, Nov 30: "push hard north, drop the bomb to open the wall
+    /// [...] and fight stalphos while waiting for the bomb to go off"; docs/experiments/wall-fights.md): on a
+    /// [`GameCompletion::wall_fight_step`] whose wall is still intact and has had no bomb this visit, the wall comes
+    /// before the room's fight and its treasure: the room objective is none, so the objective is the way out, the
+    /// spot the wall is bombed from, where BOMB is offered (on demand with an empty bag: `env::objective::wall_is_next`).
+    /// The bomb laid, the room is played in today's order while its fuse runs (asm:Bomb_StateTimes: the blast 48
+    /// frames on, the wall open 80 frames on, asm:Door_Update). With no bomb of his own Link plays today's order
+    /// where the step takes the room's own bombs (3:0x5b: the fight's four open the wall, nothing cheated).
+    fn wall_before_fight(&self, state: &GameView) -> bool {
+        let here = state.full_location();
+        self.wall_fight_step(here)
+            && !self.wall_fight_bomb_laid
+            && (self.own_bombs(state) > 0 || !self.takes_room_bombs(here))
             && self.current_step(here).and_then(|s| Direction::from_exit(&s.exit)).is_some_and(|d| {
                 state.bomb_walls().iter().any(|w| w.wall_direction == d)
             })
@@ -1455,6 +1510,16 @@ impl GameCompletion {
             }
         }
         self.visit_own_bombs = own;
+        // 2.0.3.0 (`wall_fight_rooms`): a bomb laid at the wall the step leaves through, Link's own or the on-demand
+        // one, ends the wall's turn for the visit ([`GameCompletion::wall_before_fight`]).
+        if entered || prev.is_none() {
+            self.wall_fight_bomb_laid = false;
+        } else if let Some(prev) = prev
+            && !self.wall_fight_bomb_laid
+            && self.wall_fight_step(here)
+        {
+            self.wall_fight_bomb_laid = self.laid_at_route_wall(prev, state);
+        }
         self.open_raft_crossings(state);
         self.check_cave_waypoint(prev, state);
         // Every finished waypoint goes, not one per call (a completion without a step keeps them all at first); the
@@ -2124,6 +2189,12 @@ impl GameCompletion {
         let clear = rule == Some(TreasureRule::Clear);
         let mut kind = ObjectiveKind::None;
         let mut tiles = Vec::new();
+        // 2.0.3.0 (`wall_fight_rooms`, none listed today): the wall the step leaves through comes before the room's
+        // fight and its treasure; the objective is then the way out, the spot the wall is bombed from.
+        if self.wall_before_fight(state) {
+            self.rooms.insert(loc, item);
+            return (kind, tiles, Vec::new());
+        }
         if let Some(treasure) = state.treasure() {
             if wanted && !matches!(item.as_deref(), Some("map") | Some("compass")) {
                 kind = ObjectiveKind::Treasure;

@@ -354,12 +354,13 @@ def _side_entered(first_link: dict, inside: bool = False) -> Optional[str]:
 
 
 class _Reader:
-    """Plays one replay and cuts it into passes of the wanted rooms."""
+    """Plays one replay and cuts it into passes of the wanted rooms.  ``watch(pass, frame, ram, state)``, when given,
+    is called on every frame in play of a pass (``triforce.wall_fights`` reads the bombs and the monsters there)."""
 
-    def __init__(self, data: bytes, source: str, wanted: Optional[set]):
+    def __init__(self, data: bytes, source: str, wanted: Optional[set], watch=None):
         from . import _native  # pylint: disable=import-outside-toplevel
         self.native = _native
-        self.data, self.source, self.wanted = data, source, wanted
+        self.data, self.source, self.wanted, self.watch = data, source, wanted, watch
         self.replay = _native.Replay(data)
         self.edits0 = {int(a): int(n) for f, a, _o, n in self.replay.edits() if int(f) == 0}
         human = (self.replay.meta or {}).get('human') or {}
@@ -471,6 +472,8 @@ class _Reader:
             if last_health is not None and state.health < last_health:
                 current.hits += 1
             last_health = state.health
+            if self.watch is not None:
+                self.watch(current, frame, ram, state)
         if current is not None:
             if frame >= self.replay.frames and self.replay.ending == 'death':
                 current.exit = 'death'
@@ -478,10 +481,11 @@ class _Reader:
         return out
 
 
-def read_passes(data: bytes, source: str = '', rooms: Optional[Iterable[SolvedRoom]] = None) -> list:
-    """Every pass through the ``rooms`` (default: any room) in a replay's bytes."""
+def read_passes(data: bytes, source: str = '', rooms: Optional[Iterable[SolvedRoom]] = None, watch=None) -> list:
+    """Every pass through the ``rooms`` (default: any room; anything with ``level`` and ``room``) in a replay's
+    bytes; ``watch``: ``_Reader``'s."""
     wanted = {(r.level, r.room) for r in rooms} if rooms is not None else None
-    return _Reader(data, source, wanted).passes()
+    return _Reader(data, source, wanted, watch).passes()
 
 
 # ----------------------------------------------------------------------------------------------- the criteria
