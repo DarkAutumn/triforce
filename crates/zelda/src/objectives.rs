@@ -1498,13 +1498,16 @@ impl GameCompletion {
         }
         // Round 40 (`BombRules::carrier_targets`): a dungeon room the route crosses aims at every monster whose death
         // may drop bombs now as well as at the exit (the wavefront leads to the nearest of them); the observation's
-        // `bomb_carrier` is the same list. No weapon bomb is the rule's in a crossing (`fights_only`), so a Vire is
-        // one only to the magic sword. Once the cycle moves on (the kill was made, with a drop or not) or Link's own
-        // bombs fill the bag, none is left and the room is a plain crossing; the dropped bombs are taken as under a
-        // floor (`bag_drops`, below). Round 43 (`carriers: fight` on the step, 3:0x5b's first pass): while a carrier
-        // is named the exit is no target (no aim, no PBRS), so the kill comes before the door. The exit stays a
-        // correct room (`next_rooms`): a chain that leaves with a carrier alive goes on along the route, only a
-        // training episode ends there (`Objective::carriers_first`, the env's `carrier-left` ending).
+        // `bomb_carrier` is the same list (schema 12: the slot-1 Gibdo, which never drops, is on it unless the room's
+        // treasure was seen on it in this visit, `state`'s watch: `crate::bomb_windows::is_bomb_carrier`; a replay's
+        // TARGETS record these aims, so the video lights the same monsters: `video-render`'s `highlight`). No weapon
+        // bomb is the rule's in a crossing (`fights_only`), so a Vire is one only to the magic sword. Once the cycle
+        // moves on (the kill was made, with a drop or not) or Link's own bombs fill the bag, none is left and the
+        // room is a plain crossing; the dropped bombs are taken as under a floor (`bag_drops`, below). Round 43
+        // (`carriers: fight` on the step, 3:0x5b's first pass): while a carrier is named the exit is no target (no
+        // aim, no PBRS), so the kill comes before the door. The exit stays a correct room (`next_rooms`): a chain
+        // that leaves with a carrier alive goes on along the route, only a training episode ends there
+        // (`Objective::carriers_first`, the env's `carrier-left` ending).
         let mut carriers: Vec<Aim> = Vec::new();
         if kind == ObjectiveKind::Move && self.carrier_targets(state) {
             for e in crate::bomb_windows::bomb_carriers(state, self.own_bombs(state), false, false) {

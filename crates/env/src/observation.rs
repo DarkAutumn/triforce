@@ -56,14 +56,21 @@ use zelda::{Action, Change};
 /// `wizzrobe_block`); `chase` `flip_time`, `entity_chase` `timer_turn` and entity `phase_time` (a walking blue
 /// Wizzrobe's, Gohma's closed eye) no longer read a timer a random byte drew. Existing columns change meaning: no
 /// older schema is read.
-/// 12 (2.0.3.0, the owner's rulings on the hidden-knowledge audit, Dec 3; docs/observation-2.0.2.0.md "2.0.3.0 (schema
-/// 12)"): the entity column `ringleader` is gone (41 → 40: which monster holds slot 1 is nothing a player sees); a
-/// Leever under ground and the Zora before its mound are hidden-position objects like the Red Wizzrobe, their
-/// `visible` 1 from the mound on; a hidden-position object that is not drawn, Ganon aside, has no `facing_*`, no
-/// `entity_contact` velocity and no touch forecast (`entity_contact`, `entity_threat`, `entity_chase`); `room_state`
-/// `frame_phase_32` and `frame_phase_64` are filled only in Ganon's room, and 2 columns at its end give the Blue
-/// Wizzrobes' shot beat as the watch saw it (`shot_beat_known`, `shot_beat_time`). Existing columns change meaning:
-/// no older schema is read.
+/// 12 (2.0.3.0, the owner's rulings on the hidden-knowledge audit, Dec 3, and on the slot-1 carrier, Nov 30;
+/// docs/observation-2.0.2.0.md "2.0.3.0 (schema 12)"), every change:
+/// - the entity column `ringleader` is gone (41 → 40: which monster holds slot 1 is nothing a player sees);
+/// - a Leever under ground and the Zora before its mound are hidden-position objects like the Red Wizzrobe, their
+///   `visible` 1 from the mound on; a hidden-position object that is not drawn, Ganon aside, has no `facing_*`, no
+///   `entity_contact` velocity and no touch forecast (`entity_contact`, `entity_threat`, `entity_chase`);
+/// - `room_state` `frame_phase_32` and `frame_phase_64` are filled only in Ganon's room, and 2 columns at its end give
+///   the Blue Wizzrobes' shot beat as the watch saw it (`shot_beat_known`, `shot_beat_time`);
+/// - `entity_threat` `bomb_carrier` no longer leaves out the Gibdo in object slot 1 (which the game gives no drop,
+///   asm:Drop_SetUpItem) unless the room's treasure was seen on it in this visit
+///   (`zelda::watch::Watch::treasure_carrier_seen`); in a room entered with no treasure on it every Gibdo is lit alike
+///   (the owner, Nov 30: the slot-1 non-carrier is "hidden knowledge to the player and should be hidden knowledge to
+///   the agent").
+///
+/// Existing columns change meaning: no older schema is read.
 pub const OBS_SCHEMA_VERSION: u32 = 12;
 
 /// The oldest observation schema whose checkpoints still load as they are (AGENTS.md "Versioning": compatibility is
@@ -73,8 +80,8 @@ pub const OBS_SCHEMA_VERSION: u32 = 12;
 /// `OBS_SCHEMA_VERSION` (older models are then widened by `triforce convert-model` or retrained). 11: schema 11
 /// changed what the rupee columns and `entity_shooter`'s `throw_time`/`will_throw` mean (2.0.2.0, a fresh generation:
 /// every 2.0.1.x network is refused). 12: schema 12 removed an entity column and changed what the positions, facings
-/// and forecasts of objects not drawn and the frame phase columns mean (2.0.3.0, a fresh generation: every 2.0.2.x
-/// network is refused).
+/// and forecasts of objects not drawn, the frame phase columns and `entity_threat`'s `bomb_carrier` mean (2.0.3.0, a
+/// fresh generation: every 2.0.2.x network is refused).
 pub const OLDEST_OBS_SCHEMA: u32 = 12;
 
 /// NES object slots 1-$B, then the room item ("treasure").
@@ -1091,7 +1098,8 @@ impl Default for ThreatParams {
 ///   shot would fly (within the shot's reach and, for a rock, before a wall); the shot's arrival `t` as `soon`, kept
 ///   only while `t` is at most the horizon and at most the frames Link needs to step out of the lane sideways (where
 ///   a wall lets him) plus `params.lane_slack`: off where he can still leave.
-/// - 14 `bomb_carrier`: `carriers[i]` (the builder's: this monster's death may drop bombs).
+/// - 14 `bomb_carrier`: `carriers[i]` (the builder's: this monster's death may drop bombs, as far as a player can
+///   tell: `bomb_carriers`).
 ///
 /// An empty slot is all 0; the treasure slot and Gleeok's heads have no RAM slot and no lane. Schema 12: an object
 /// that hides its heading and is not drawn (`danger_blocks`) does not harm: `soon_*` 0, `near_*` 1.
@@ -1288,10 +1296,12 @@ pub fn wizzrobe_block(image: &[u8], watch: &Watch) -> [[f32; ENTITY_WIZZROBE_SIZ
 /// `entity_threat`'s `bomb_carrier` per observation slot: the monsters whose death may drop bombs now, by the owner's
 /// Metric B, so the metric and the flag are one definition (`zelda::bomb_windows::bomb_carriers`: while
 /// `bomb_carrier_window` is open, each monster `is_bomb_carrier` says is one; the route's carrier targets are the same
-/// list). Link's own bombs are the objective's (`Objective::own_bombs`: the bag less the cheated bombs in it, round
-/// 40, so a cheated wall bomb never closes the window; the observation's `bombs` still reads the bag), the bomb rule is
-/// the mask's BOMB, and every monster must die when the objective is FIGHT. RAM object slot `e.index` (1-11) is
-/// observation slot `e.index - 1`.
+/// list). Schema 12: the Gibdo in object slot 1, which the game gives no drop, is left out only where the room's
+/// treasure was seen on it in this visit (`state`'s watch); otherwise it is lit like the others, as a player could
+/// not tell it apart. Link's own bombs are the objective's (`Objective::own_bombs`: the bag less the cheated bombs in
+/// it, round 40, so a cheated wall bomb never closes the window; the observation's `bombs` still reads the bag), the
+/// bomb rule is the mask's BOMB, and every monster must die when the objective is FIGHT. RAM object slot `e.index`
+/// (1-11) is observation slot `e.index - 1`.
 fn bomb_carriers(state: &GameView, objective: &Objective, mask: &ActionMask) -> [bool; NUM_ENTITY_SLOTS] {
     let mut out = [false; NUM_ENTITY_SLOTS];
     let bomb_rule = mask.kind[ActionKind::Bomb.index()];

@@ -1121,7 +1121,9 @@ pub struct BombRules {
     /// `carrier_targets: true` (round 40, the fresh generation; backlog "the exit and the nearest eligible
     /// carrier"): in a dungeon room the route crosses, a monster whose death may drop bombs now (the observation's
     /// `bomb_carrier`, `crate::bomb_windows::bomb_carrier_window`) is a target beside the exit, and its dropped bombs
-    /// are taken as under a floor ([`BombRules::fills_the_bag`]). A step opts out with `carriers: false`.
+    /// are taken as under a floor ([`BombRules::fills_the_bag`]). A step opts out with `carriers: false`. The Gibdo
+    /// in object slot 1 (no drop, asm:Drop_SetUpItem) is such a target unless a player saw the room's treasure on it
+    /// in this visit (schema 12, `crate::bomb_windows::is_bomb_carrier`).
     /// `crate::objectives::GameCompletion::carrier_targets`.
     pub carrier_targets: bool,
     /// `wall_first_rooms: [{level, room}, ...]` (round 40, the fresh generation; the owner's ordering, decisions

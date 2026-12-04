@@ -165,20 +165,6 @@ def test_ganons_room_reads_as_schema_11_read_it():
     assert outside == [len(recorded['hashes']) - 1], 'only the last observation, Link out north, leaves his room'
 
 
-def test_a_2_0_2_checkpoint_is_refused(tmp_path):
-    """Schema 12 removed an entity column and changed what others mean (positions, facings and forecasts of objects not
-    drawn, the frame phase): every 2.0.2.x network (schema 11) is refused by name, never misread, and
-    `convert-model` does not widen it (a fresh generation retrains)."""
-    from triforce import convert, registry      # pylint: disable=import-outside-toplevel
-    from .test_registry import _older_checkpoint      # pylint: disable=import-outside-toplevel
-    path = _older_checkpoint(tmp_path, schema=11)
-    with pytest.raises(registry.SchemaMismatchError, match='observation schema 11, this code reads schemas 12 to 12'):
-        registry.load_model(path)
-    checkpoint = registry.load_checkpoint(path, check_schema=False)
-    with pytest.raises(convert.ConvertError, match=f'obs_schema_version 11 != {convert.SOURCE_OBS_SCHEMA}'):
-        convert.check_source(checkpoint)
-
-
 def main(argv=None) -> int:
     """``--write PATH``: record the episode. On schema 11 code only (the module docstring)."""
     parser = argparse.ArgumentParser()

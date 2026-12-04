@@ -979,6 +979,16 @@ impl PyWatch {
         self.inner.lock().reset();
     }
 
+    /// Schema 12, per RAM row of `N` (`zelda::watch::Watch::treasure_carrier_seen` with the memory as it stands): the
+    /// room's treasure was seen on the Stalfos or Gibdo in object slot 1 in this visit, so that monster is known to
+    /// drop nothing (the bomb carriers leave it out: `zelda::bomb_windows::is_bomb_carrier`). `[N]` bool.
+    fn treasure_carrier_seen<'py>(&self, py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Vec<bool>> {
+        let (ram, n, width) = ram_rows(py, ram)?;
+        let ram = ram.as_slice()?;
+        let watch = self.inner.lock();
+        Ok((0..n).map(|i| watch.treasure_carrier_seen(&ram[i * width..i * width + 0x800])).collect())
+    }
+
     /// Schema 11's `entity_shooter` `[N, 12, 5]` (`env::observation::shooter_block`) of `N` RAM rows with the memory
     /// as it stands: what the engine puts in that key.
     fn shooter_block<'py>(&self, py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {

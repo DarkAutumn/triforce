@@ -43,8 +43,10 @@ count runs): a converted model reads the purse there. Schema 12 (2.0.3.0, docs/o
 (schema 12)") removed schema 6's ``ringleader`` (no longer among the added columns), added 2 columns at
 ``room_state``'s end (``shot_beat_known``, ``shot_beat_time``) and changed what a Leever's, the Zora's and a hidden
 Red Wizzrobe's position and facing columns show while they are not drawn: a converted schema 5 model reads them as
-schema 12 gives them. A schema 6-11 checkpoint is never converted: it is refused by name (``check_source``; the loader's
-``registry.schema_problem``), and a fresh generation retrains.
+schema 12 gives them. It also changed what ``entity_threat``'s ``bomb_carrier`` means, a key no ``ZeldaPolicy`` reads
+(``model.TOKEN_KEYS``): a converted schema 5 model is not touched by that. A schema 6-11 checkpoint is never
+converted: it is refused by name (``check_source``; the loader's ``registry.schema_problem``), and a fresh generation
+retrains.
 """
 
 import argparse
