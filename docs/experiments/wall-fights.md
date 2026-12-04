@@ -288,8 +288,8 @@ monster, its kills a visit, the frame it goes down and the frame the wall opens,
 - *The wall bombed while monsters live* (the goal): `wall_bomb_laid >= 1` and `wall_bomb_laid_alive >= 1` (the
   living monsters when the step that laid the first wall bomb began). Read as the share of visits with both, over
   the visits that hold the fields; `wall_bomb_laid_frame` says how early. Today's order lays it after the fight, so
-  `laid_alive` is 0 there (the off arm's baseline). The records table prints `laid` as a share and `alive` as the
-  mean over the visits that laid one; the goal's share is the two fields' conjunction, counted from the JSON lines.
+  `laid_alive` is 0 there (the off arm's baseline). `wall_fights records` prints it as the first wall bomb column,
+  `live` (`wall_goal` in `record_rows`), beside `alive`, the mean living monsters over the visits that laid one.
 - *The bonus*: `wall_bomb_hits` (monsters those bombs hit) and `wall_bomb_kills` (those they killed), the table's
   `hit` (share of visits with a hit) and `kills` (a visit). They are the look-ahead's credit on the laying step,
   so a Stalfos that walks into the blast later is missed; `wall_fights passes` on the arm's replays counts those

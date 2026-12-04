@@ -160,7 +160,32 @@ def test_the_records_table_counts_a_fight_rooms_visits(tmp_path):
     assert row['hearts_lost'] == (0.0 + 2.0 + 5.0) / 3 and row['hurt'] == 2 / 3
     assert (row['bombs'], row['bomb_hit'], row['empty_bag']) == (1, 1 / 3, 2 / 3)
     assert (row['wall_records'], row['wall_laid'], row['wall_laid_frame'], row['wall_hit']) == (2, 0.5, 70, 0.5)
-    assert (row['wall_kills'], row['wall_open_frame'], row['wall_laid_alive']) == (1.0, 152, 5)
+    assert (row['wall_kills'], row['wall_open_frame'], row['wall_laid_alive'], row['wall_goal']) == (1.0, 152, 5, 0.5)
     assert rows['9x56 S -> W']['visits'] == 0 and rows['9x56 S -> W']['frames'] is None
     text = wall_fights.format_records('two arms', list(rows.values()))
     assert text.splitlines()[0] == 'two arms' and '1x53 S -> N' in text and ' - ' in text
+
+
+def test_the_goal_column_counts_the_wall_bombed_while_monsters_live(tmp_path):
+    """The owner's goal (Dec 3, 1x53: "bomb the wall while enemies are alive, bonus if they hit enemies"): the share
+    of visits holding the wall's fields whose wall bomb went down with a monster alive; one laid after the fight (as
+    today) or none laid does not count, nor does a record made before 2.0.3.0."""
+    step = next(r for r in wall_fights.fight_steps() if (r['level'], r['room']) == (1, 0x53))
+
+    def visit(laid=None, alive=0):
+        room = {'level': 1, 'room': '0x53', 'step': step['index'], 'clips_allowed': True, 'outcome': 'exit-correct',
+                'frames': 800, 'health_in': 5.0, 'health_out': 5.0}
+        if laid is not None:
+            room.update({'wall_bomb_laid': laid, 'wall_bomb_laid_frame': 70 if laid else 0,
+                         'wall_bomb_laid_alive': alive, 'wall_bomb_hits': 0, 'wall_bomb_kills': 0,
+                         'wall_bomb_opened': int(laid > 0), 'wall_bomb_open_frame': 150 if laid else 0})
+        return room
+
+    runs = [{'rooms': [visit(1, alive=5)]}, {'rooms': [visit(2, alive=1)]}, {'rooms': [visit(1, alive=0)]},
+            {'rooms': [visit(0)]}, {'rooms': [visit()]}]
+    path = tmp_path / 'runs.jsonl'
+    path.write_text(''.join(json.dumps(run) + '\n' for run in runs))
+    row = next(r for r in wall_fights.record_rows([path]) if r['room'] == '1x53 S -> N')
+    assert (row['visits'], row['wall_records'], row['wall_laid'], row['wall_goal']) == (5, 4, 3 / 4, 2 / 4)
+    head, line = wall_fights.format_records('goal', [row]).splitlines()[1:3]
+    assert head.split('|')[1].split()[0] == 'live' and line.split('|')[1].split()[0] == '50%'

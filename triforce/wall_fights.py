@@ -142,6 +142,8 @@ def record_rows(paths: Iterable, route: str = DEFAULT_ROUTE) -> list:
             'alive_out': statistics.fmean(v.get('goal_alive_out', 0) for v in left) if left else None,
             'wall_records': len(with_wall),
             'wall_laid': _share(len(laid), len(with_wall)),
+            # The owner's goal (Dec 3): the wall's bomb laid while monsters live.
+            'wall_goal': _share(sum(v['wall_bomb_laid_alive'] >= 1 for v in laid), len(with_wall)),
             'wall_laid_frame': _median([v['wall_bomb_laid_frame'] for v in laid]),
             'wall_laid_alive': statistics.fmean(v['wall_bomb_laid_alive'] for v in laid) if laid else None,
             'wall_hit': _share(sum(v['wall_bomb_hits'] > 0 for v in laid), len(with_wall)),
@@ -157,10 +159,11 @@ def _cell(value, form: str = '{:.2f}') -> str:
 
 def format_records(label: str, rows: list) -> str:
     """The table of ``record_rows``: frames are the median of the visits out; "wall bomb" columns are the visits'
-    bombs at the wall the step leaves through (frame it went down, monsters alive then, share of visits it hit a
-    monster, kills a visit, frame the wall opened), blank for records made before 2.0.3.0."""
+    bombs at the wall the step leaves through (the share of visits that laid one while monsters lived: the owner's
+    goal, Dec 3; frame it went down, monsters alive then, share of visits it hit a monster, kills a visit, frame the
+    wall opened), blank for records made before 2.0.3.0."""
     head = (f"{label}\n{'room':<26} {'visits':>6} {'out':>5} {'frames':>6} {'sec':>5} {'hearts':>6} {'hurt':>5} "
-            f"{'bombs':>5} {'cheat':>5} {'hit':>5} {'0 bag':>5} {'left':>5} | {'laid at':>7} {'alive':>5} "
+            f"{'bombs':>5} {'cheat':>5} {'hit':>5} {'0 bag':>5} {'left':>5} | {'live':>5} {'laid at':>7} {'alive':>5} "
             f"{'hit':>5} {'kills':>5} {'open at':>7}")
     lines = [head]
     for r in rows:
@@ -170,9 +173,9 @@ def format_records(label: str, rows: list) -> str:
             f"{_cell(seconds, '{:.1f}'):>5} {_cell(r['hearts_lost']):>6} {_cell(r['hurt'], '{:.0%}'):>5} "
             f"{_cell(r['bombs']):>5} {_cell(r['cheated_bombs']):>5} {_cell(r['bomb_hit'], '{:.0%}'):>5} "
             f"{_cell(r['empty_bag'], '{:.0%}'):>5} {_cell(r['alive_out']):>5} | "
-            f"{_cell(r['wall_laid_frame'], '{:.0f}'):>7} {_cell(r['wall_laid_alive'], '{:.1f}'):>5} "
-            f"{_cell(r['wall_hit'], '{:.0%}'):>5} {_cell(r['wall_kills']):>5} "
-            f"{_cell(r['wall_open_frame'], '{:.0f}'):>7}")
+            f"{_cell(r['wall_goal'], '{:.0%}'):>5} {_cell(r['wall_laid_frame'], '{:.0f}'):>7} "
+            f"{_cell(r['wall_laid_alive'], '{:.1f}'):>5} {_cell(r['wall_hit'], '{:.0%}'):>5} "
+            f"{_cell(r['wall_kills']):>5} {_cell(r['wall_open_frame'], '{:.0f}'):>7}")
     return '\n'.join(lines)
 
 
