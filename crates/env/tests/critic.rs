@@ -1472,6 +1472,11 @@ fn pbrs_is_a_true_potential_on_every_step_in_a_room() {
     assert_eq!(pbrs(&run(&mut critic, &off, &up, "MOVE W 16", None)), 0.0);
     // PBRS off: never.
     assert!(run(&mut GameplayCritic::new(false, 1.0, 0.0), &base, &up, "MOVE N 8", Some(&wf)).is_empty());
+    // Outside the step's ±1 clamp: a target that comes 40 tiles to Link pays its 2.0 whole, or the sum would not
+    // telescope.
+    let (far, here) = (Wavefront::from_distances([((15, 10), 40)]), Wavefront::from_distances([((15, 10), 0)]));
+    let r = critique_pbrs(&mut critic, &step(&base, &base, "WAIT 8"), &obj, Some(&far), Some(&here), 0);
+    assert!(approx(r.value(), 2.0), "{}", r.value());
 }
 
 /// 2.0.3.0, fix 7 (7x1b, seed 317: up and down on a stunned Goriya, and closing again after each shove): walking back

@@ -2450,19 +2450,21 @@ fn pbrs_switch_changes_only_movement_shaping() {
     assert_eq!(strip, off);
 }
 
+/// 2.0.3.0, fix 7: a WAIT is shaped too, by the discount's share of the potential alone ((1 − γ^(f/8)) · d / 20, the
+/// targets still: 0x73's exits), which the discounted sum takes back; never a sword miss.
 #[test]
-fn wait_gets_no_movement_shaping() {
+fn wait_is_shaped_by_the_discount_alone() {
     let Some(nes) = open_core() else { return };
     let mut env = make_env(nes, "stalfos-keese-gel", Some("1_73s_0"), |_| {});
     env.reset(Some(0), None).unwrap();
-    act(&mut env, "MOVE N 8"); // seeds the PBRS baseline
+    act(&mut env, "MOVE N 8");
     for _ in 0..3 {
+        let tile = state(&env).link.tile();
+        let distance = env.objective().and_then(|a| a.wavefront.as_ref()?.get(tile)).expect("Link on the wavefront");
         let info = act(&mut env, "WAIT 16").info;
-        assert!(
-            !info.rewards.iter().any(|(k, _)| k.contains("pbrs")),
-            "{:?}",
-            info.rewards
-        );
+        let shaped: f64 = info.rewards.iter().filter(|(k, _)| k.contains("pbrs")).map(|(_, v)| v).sum();
+        let discount = env::critic::PBRS_GAMMA.powf(info.frames as f64 / env::critic::PBRS_FRAMES_PER_DISCOUNT);
+        assert!(approx(shaped, (1.0 - discount) * f64::from(distance) / 20.0), "{shaped} at {distance}: {:?}", info.rewards);
         assert!(!has_term(&info, "penalty-attack-miss"));
     }
 }
@@ -2501,13 +2503,14 @@ fn sword_miss_is_penalized() {
     );
 }
 
-/// Taking damage costs 0.25 per half heart and halves the step's other positive rewards (not pickups).
+/// Taking damage costs 0.25 per half heart and halves the step's other positive rewards (not pickups, and since
+/// 2.0.3.0 not PBRS: halving the potential's terms would break its telescoping sum).
 ///
 /// Python monkeypatches the env critic's `critique_triforce` to add `reward-hit` 0.5 every step.  The Rust env's
 /// critic is private, so this runs the same chase on the env's session after its reset (same config, hp and start
-/// state) through a `GameplayCritic` whose rewards are pre-seeded with a 0.5 stand-in reward (`reward-pbrs-movement`,
-/// which this PBRS-off critic never adds itself) and an exempt pickup (`reward-gained-triforce` 1.0, impossible in
-/// 0x44).
+/// state) through a `GameplayCritic` whose rewards are pre-seeded with a 0.5 stand-in reward
+/// (`reward-recorder-split`, which a chase never plays), PBRS's 0.5 (which this PBRS-off critic never adds itself) and
+/// an exempt pickup (`reward-gained-triforce` 1.0, impossible in 0x44).
 #[test]
 fn damage_penalty_and_reward_halving() {
     let Some(nes) = open_core() else { return };
@@ -2524,16 +2527,18 @@ fn damage_penalty_and_reward_halving() {
         let action = chase(&s);
         let change = s.act(action).unwrap();
         let mut rewards = StepRewards::default();
+        rewards.add(Outcome::reward("reward-recorder-split", 0.5));
         rewards.add(Outcome::reward("reward-pbrs-movement", 0.5));
         rewards.add(Outcome::reward("reward-gained-triforce", 1.0));
         critique(&mut critic, &change, &mut rewards);
         let lost = before - s.state().health();
-        let seeded = rewards.get("reward-pbrs-movement").unwrap().value;
+        let seeded = rewards.get("reward-recorder-split").unwrap().value;
         assert_eq!(
             rewards.get("reward-gained-triforce").unwrap().value,
             1.0,
             "pickups are exempt"
         );
+        assert_eq!(rewards.get("reward-pbrs-movement").unwrap().value, 0.5, "PBRS is exempt");
         let terminated = s.state().game_over();
         if lost > 0.0 && !terminated {
             let penalty = rewards

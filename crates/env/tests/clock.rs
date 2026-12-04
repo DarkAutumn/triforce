@@ -97,7 +97,7 @@ fn assert_frozen(obs: &Observation, clocked: &[u8]) -> Vec<usize> {
             assert_eq!([c[3 + k], c[8 + k], c[13 + k], c[18 + k]], [0.0, 2.0, 0.0, 2.0], "slot {i}: forecast {k}");
         }
         let t = &obs.entity_threat[i];
-        assert_eq!((t[..5], t[5..10], t[10..14]), ([0.0; 5], [1.0; 5], [0.0; 4]), "slot {i}: threat");
+        assert_eq!((&t[..5], &t[5..10], &t[10..14]), (&[0.0; 5][..], &[1.0; 5][..], &[0.0; 4][..]), "slot {i}: threat");
         let w = &obs.entity_wizzrobe[i];
         for name in ["walking", "stop_soon", "standing", "try_time", "teleporting", "land_dx", "land_dy"] {
             assert_eq!(w[column(wiz, name)], 0.0, "slot {i}: {name}");
