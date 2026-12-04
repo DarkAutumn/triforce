@@ -64,7 +64,7 @@ const DOWN: u8 = 4;
 const UP: u8 = 8;
 
 /// asm:Link_BorderBounds: outer overworld D, U, R, L; outer dungeon D, U, R, L; inner D, U, R, L.
-const BORDER_BOUNDS: [u8; 12] = [0xD6, 0x45, 0xE9, 0x07, 0xC6, 0x55, 0xD9, 0x17, 0xBE, 0x54, 0xD1, 0x1F];
+pub(crate) const BORDER_BOUNDS: [u8; 12] = [0xD6, 0x45, 0xE9, 0x07, 0xC6, 0x55, 0xD9, 0x17, 0xBE, 0x54, 0xD1, 0x1F];
 /// asm:Link_ScreenEdgeBounds, by reverse direction index (up, down, left, right).
 const SCREEN_EDGES: [u8; 4] = [0x3D, 0xDD, 0x00, 0xF0];
 /// asm:Doorway_RequiredCoords, asm:Doorway_BoundsMinOver and asm:Doorway_BoundsMaxOver, asm:Doorway_BoundsMinUnder and

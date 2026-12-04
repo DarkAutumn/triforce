@@ -172,6 +172,18 @@ W for a step down, the turn one frame before the B on the first free frame) and 
 is `Whirlwind_PrevRoomIds[level] - $10` (`zelda::game_map::dock_landing`; route entry `recorder`). A whirlwind out of
 a dock room into any other room ends a chain run `stuck` (`dock-warp-missed`).
 
+**No dock clip near the screen's W edge** (the owner, Dec 3, 2.0.3.0: "don't allow the clip when link is too close
+to the screen edge [...] 1.5 tiles (or closer) to the west edge"). 0x3f's clip is legal by its tiles from X `$00` to
+`$58`; 14 of 2.0.2.0's 1000 runs ended stuck in 0x3e. In the watch pack's (seed 42,
+`~/zelda/slices/2.0.2.0-candidate/stuck/00000042-ox3e-*`), back in 0x3f from the W at X `$00`, Link clipped there
+with the index already on Level 7 (two plays: N, then one stepping down), and the turn W before the second play, on
+the screen edge's bound, scrolled him into 0x3e (asm:Link_CheckScreenEdge: X `$00` and W held, even with water
+ahead), back and forth until `bounce-limit`. Both dock masks now leave CLIP N off below X `$1F`
+(`zelda::clips::DOCK_CLIP_WEST_BOUND`: asm:Link_BorderBounds' inner left bound, below which facing W drops the play's
+B, so the clip's grid X `$00`-`$18`, a tile and a half or closer); the helped dock offers MOVE E alone there (on to
+`$20`, its westmost clip), the unaided one the family's own actions. 0x55's westmost clip is `$20`: only 0x3f's
+reaches the band. The route's spots (`$78`, `$58`) are unchanged.
+
 **The engine's macros** (round 40, for the fresh generation 2.0.1.0; routes.yaml's top-level `macros:`; decisions
 2026-11-23 "The fresh generation's design calls"). The owner's rule: a macro is a fixed button sequence the network
 chooses as one of its actions, "not that the macro performs dodging for it"; it is masked by Link's position only (as
@@ -187,9 +199,9 @@ version, but in the next team gets no help from swords or dodging").
   (0x0b: two facing down, as he comes out; 0x22: a turn E, two facing up: the search's sequences above) and waits for
   the pickup. Off, the network turns and plays each RECORDER itself, masked by facing (as since round 26).
 - `unaided_docks: true`: the two give-ways of the dock warps go (SWORD S forced while a monster stands below the dock,
-  WAIT forced while a shot flies); the plays (MOVE S off the dock, CLIP N where the clip is legal, RECORDER on the water
-  spot) are offered beside the family's own actions where Link's position lets them work, and MOVE N, W and E stay
-  off the dock below its trigger (each boards the raft back up). The network times the plays.
+  WAIT forced while a shot flies); the plays (MOVE S off the dock, CLIP N where the clip is legal and X is `$1F` or
+  more, RECORDER on the water spot) are offered beside the family's own actions where Link's position lets them work,
+  and MOVE N, W and E stay off the dock below its trigger (each boards the raft back up). The network times the plays.
 
 Measured in round40.md "Engine macros": the macros played blind from the route's states over many seeds (how often a
 fixed sequence lands and how often Link is hit while it plays: what a network choosing the moment must learn to
