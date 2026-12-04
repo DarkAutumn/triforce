@@ -7,3 +7,4 @@ start_states:
 ram_randomization:
   bombs: [0, 0]
   bombs_share: 1.0
+  chain_bombs: 0            # the bag fixed: none of the refitted table's arrival bombs (2.0.3.0's chain_bombs 0.5)

@@ -91,7 +91,10 @@ def test_a_task_drawing_a_named_models_table_is_refused_until_the_refit_and_says
     spec = task.to_dict()['ram_randomization']
     doors = sorted({arrivals.door_name(*_native.state_name(Path(p).stem))
                     for p in task.resolve_start_states(str(REPO_STATES_DIR))})
-    # This checkout's table is Teach61's, of the old format: no table of 2.0.2.0's arrivals.
+    path = tmp_path / 'chain_hp.d3first.json'
+    monkeypatch.setattr(chain_hp, 'table_path', lambda namespace: str(path))
+    # A table of the old format (Teach61's, hearts by room): no table of 2.0.2.0's arrivals.
+    path.write_text(json.dumps({'7:0x1b': [2.0] * _native.MIN_CHAIN_SAMPLES}))
     with pytest.raises(MissingInput, match=r"zol draws chain_hp 0\.5 and chain_bombs 0\.5 of its seed resets.*"
                                            r"old format.*"
                                            r"python -m triforce\.chain_hp --model 2\.0\.2\.0.*"
@@ -102,9 +105,8 @@ def test_a_task_drawing_a_named_models_table_is_refused_until_the_refit_and_says
     assert check_arrival_table(task.replace(ram_randomization={**spec, 'chain_hp': 0.0, 'chain_bombs': 0.0}),
                                REPO_STATES_DIR) == {}
     assert check_arrival_table(task.replace(arrivals_from=None), REPO_STATES_DIR) == {}
+    path.unlink()
 
-    path = tmp_path / 'chain_hp.d3first.json'
-    monkeypatch.setattr(chain_hp, 'table_path', lambda namespace: str(path))
     with pytest.raises(MissingInput, match='is not there'):
         check_arrival_table(task, REPO_STATES_DIR)
     full = {door: _native.MIN_CHAIN_SAMPLES for door in doors}

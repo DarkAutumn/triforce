@@ -70,3 +70,8 @@ notes: 'Vire rooms (Dungeon 4, Nov 11-12): a Vire hops toward Link and splits in
   Dungeon 8).'
 state_routes:
 - d3first
+ram_randomization:
+  fallback_doors:
+    4_20s: 'Entered only on the route''s plain way (clips off): with clips on in every episode the training leaves
+      the state out, and 2.0.2.0''s whole games took the clip way, so the table holds fewer than 5 arrivals here.'
+    4_30e: 'As 4_20s: the plain way only, left out of training with clips on; fewer than 5 arrivals.'

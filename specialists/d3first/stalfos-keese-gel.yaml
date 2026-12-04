@@ -91,3 +91,7 @@ notes: 'Rooms whose enemies are Stalfos, Keese and Gels (was d1-melee): Dungeon 
   zero-shot 34-40 of 40.'
 state_routes:
 - d3first
+ram_randomization:
+  fallback_doors:
+    4_21w: 'Entered only on the route''s plain way (clips off): with clips on in every episode the training leaves
+      the state out, and 2.0.2.0''s whole games took the clip way, so the table holds fewer than 5 arrivals here.'

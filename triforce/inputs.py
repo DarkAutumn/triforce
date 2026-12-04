@@ -120,8 +120,10 @@ def check_arrival_table(config, states_dir=None) -> dict[str, str]:
     drawn = ' and '.join(f"{key} {share:g}" for key, share in shares.items() if share > 0)
     declared = spec.get('fallback_doors') or {}
     by_namespace = defaultdict(list)
+    # A seed that is no door's (the game start, `start`) is no arrival and draws nothing from any table.
     for seed in sorted(_stem(p) for p in config.resolve_start_states(states_dir)):
-        by_namespace[_native.state_namespace(seed)].append(seed)
+        if _native.state_name(seed) is not None:
+            by_namespace[_native.state_namespace(seed)].append(seed)
     fallback = {}
     for ns, seeds in sorted(by_namespace.items(), key=str):
         path = Path(table_path(ns))
@@ -148,10 +150,7 @@ def check_arrival_table(config, states_dir=None) -> dict[str, str]:
         unfitted = (provenance.get('mapping') or {}).get('unfitted') or {}
         missing = []
         for seed in seeds:
-            named_door = _native.state_name(seed)
-            if named_door is None:
-                continue
-            door = door_name(*named_door)
+            door = door_name(*_native.state_name(seed))
             if len((table['doors'].get(door) or {}).get('hearts') or []) >= _native.MIN_CHAIN_SAMPLES:
                 continue
             why = unfitted.get(door) or next((reason for glob, reason in declared.items()
