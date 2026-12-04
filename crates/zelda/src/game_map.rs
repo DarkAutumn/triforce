@@ -1165,6 +1165,14 @@ pub struct BombRules {
     /// (seed 817 spent 2 bombs there and lost the drop at the next room's first hit).
     /// `crate::objectives::GameCompletion::tenth_bomb`.
     pub tenth_off: BTreeSet<MapLocation>,
+    /// `min_enemies: [{level, room, count: N}, ...]` (2.0.3.0, the owner, Dec 4, the NSU Room 4:0x31 and the
+    /// Breakfast Room 4:0x32: "Only allow bomb dropping if there are 2+ enemies in the room, not 1 (these bomb changes
+    /// do NOT affect the 10th bomb streak). Perhaps a min-enemies setting."): in these rooms BOMB is a weapon only
+    /// while N or more monsters a bomb is for are alive (`crate::bomb_windows::bomb_worthy_enemies`: no Keese, no
+    /// Gel, no Bubble; in 4:0x31 the Vires alone); below N the mode is capped as where the route takes the weapon off
+    /// (the wall the step leaves through and the 10th damage-free kill's bomb stay offered).
+    /// `crate::objectives::GameCompletion::weapon_bombs_off`.
+    pub min_enemies: BTreeMap<MapLocation, u8>,
 }
 
 impl BombRules {
@@ -1197,6 +1205,7 @@ impl BombRules {
                 "wall_first_rooms",
                 "wall_fight_rooms",
                 "tenth_off",
+                "min_enemies",
             ],
             &what,
         )?;
@@ -1237,6 +1246,14 @@ impl BombRules {
                 }
             })
             .collect::<Result<_, _>>()?;
+        let min_enemies = rooms("min_enemies", &["level", "room", "in_cave", "count"])?
+            .into_iter()
+            .map(|(loc, room)| match below(get(room, "count"), "min_enemies: count")? {
+                Some(n) if n > 0 => Ok((loc, n)),
+                Some(_) => err(format!("{what}: min_enemies {loc} needs `count` of at least 1")),
+                None => err(format!("{what}: min_enemies {loc} needs `count: N`")),
+            })
+            .collect::<Result<_, _>>()?;
         Ok(BombRules {
             fights_only: flag(v, "fights_only", &what)?,
             wall_only,
@@ -1251,6 +1268,7 @@ impl BombRules {
                 .map(|(loc, _)| loc)
                 .collect(),
             tenth_off: rooms("tenth_off", &["level", "room", "in_cave"])?.into_iter().map(|(loc, _)| loc).collect(),
+            min_enemies,
         })
     }
 }
@@ -4322,10 +4340,11 @@ mod tests {
     /// room since 2.0.2.0; round 40: `treasure_wall_only` on `d3first` (the owner, Nov 26); its `tenth_off` 9:0x62
     /// (the owner, Nov 28) and 6:0x58, Belphry (Nov 29); 2.0.2.0's `bomb_budgets` (Second Factor 2/2, the owner's
     /// Nov 29 correction of Nov 28's First Factor; the Breakfast Room 2/3, its floor lowered from 5 on Dec 2; the two
-    /// Aquamentus rooms 1/3; 2.0.3.0: both Blue Lagoons 2/2, the owner, Dec 4). `d2first` has none; the loader refuses
-    /// an unknown key, an overworld room, a room none of
-    /// the route's steps plays, a room's floor without `below`, a budget without its cap or floor, a flag that is no
-    /// bool and a route it doesn't know.
+    /// Aquamentus rooms 1/3; 2.0.3.0: both Blue Lagoons 2/2, the owner, Dec 4); 2.0.3.0's `min_enemies` (the NSU Room
+    /// 4:0x31 and the Breakfast Room 4:0x32, 2 each: the owner, Dec 4). `d2first` has none; the loader refuses an
+    /// unknown key, an overworld room, a room none of the route's steps plays, a room's floor without `below`, a
+    /// budget without its cap or floor, a `min_enemies` room without a count of 1 or more, a flag that is no bool and a
+    /// route it doesn't know.
     #[test]
     fn a_route_names_its_bomb_rules() {
         let map = GameMap::builtin();
@@ -4379,6 +4398,19 @@ mod tests {
             ("{level: 3, room: '0x5b', cap: 2, floor: 2, most: 3}", "most"),
         ] {
             let swapped = ROUTES_YAML.replacen(budgets, &format!("    bomb_budgets:\n    - {bad}\n"), 1);
+            assert!(load(&swapped).unwrap_err().contains(error), "{bad}");
+        }
+        assert_eq!(d3first.min_enemies, [(loc(4, 0x31), 2), (loc(4, 0x32), 2)].into_iter().collect());
+        let least = "    min_enemies: [{level: 4, room: '0x31', count: 2}, {level: 4, room: '0x32', count: 2}]\n";
+        assert!(ROUTES_YAML.contains(least));
+        assert!(load(&ROUTES_YAML.replacen(least, "", 1)).unwrap().bomb_rules["d3first"].min_enemies.is_empty());
+        for (bad, error) in [
+            ("[{level: 4, room: '0x31'}]", "needs `count: N`"),
+            ("[{level: 4, room: '0x31', count: 0}]", "at least 1"),
+            ("[{level: 4, room: '0x31', count: 2, kinds: vire}]", "kinds"),
+            ("[{level: 0, room: '0x31', count: 2}]", "no dungeon room"),
+        ] {
+            let swapped = ROUTES_YAML.replacen(least, &format!("    min_enemies: {bad}\n"), 1);
             assert!(load(&swapped).unwrap_err().contains(error), "{bad}");
         }
         let flag = "    treasure_wall_only: true\n";

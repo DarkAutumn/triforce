@@ -178,3 +178,68 @@ fn the_wizzrobes_crossing_names_no_carrier() {
     gc.objectives(None, &state);
     assert!(gc.carrier_targets(&state), "without the key the rule applies");
 }
+
+/// The slots of `state`'s monsters of type `kind`.
+fn slots_of(state: &GameView, kind: u8) -> Vec<u8> {
+    state.enemies.iter().filter(|e| e.id == kind).map(|e| e.index).collect()
+}
+
+/// The owner, Dec 4 (the NSU Room 4:0x31: "once the vire are dead they become keese. Don't bomb keese"; "Only allow
+/// bomb dropping if there are 2+ enemies in the room, not 1"): `bomb_rules: {min_enemies: 2}` counts the Vires
+/// alone. In the fight with five Vires BOMB stays a weapon; with two Vires and three Red Keese too; with one Vire and
+/// four Red Keese it is off (five monsters alive, one a bomb is for); the same with the rule taken out of
+/// routes.yaml is on.
+#[test]
+fn the_nsu_rooms_bombs_count_vires_not_keese() {
+    let Some(base) = image("d3first_4_31w_0", 6) else { return };
+    let map = Arc::new(GameMap::builtin());
+    let room = loc(4, 0x31);
+    let vires = slots_of(&view(&map, &base), enemy::VIRE);
+    assert_eq!(vires.len(), 5, "the five Vires");
+    let keese = |n: usize| {
+        let mut ram = base.clone();
+        for &slot in &vires[..n] {
+            ram[zelda::tables::OBJ_ID.0 + usize::from(slot)] = enemy::RED_KEESE;
+        }
+        ram
+    };
+    let off = |map: &Arc<GameMap>, ram: &[u8; RAM_SIZE]| {
+        let state = view(map, ram);
+        let mut gc = completion(map, room, "W");
+        assert_eq!(gc.objectives(None, &state).kind, ObjectiveKind::Fight, "the shutter's fight");
+        gc.weapon_bombs_off(&state)
+    };
+    assert!(!off(&map, &base), "five Vires");
+    assert!(!off(&map, &keese(3)), "two Vires among three Keese");
+    let one = keese(4);
+    assert_eq!(zelda::bomb_windows::bomb_worthy_enemies(&view(&map, &one)), 1);
+    assert!(off(&map, &one), "one Vire among four Keese");
+    let line = "    min_enemies: [{level: 4, room: '0x31', count: 2}, {level: 4, room: '0x32', count: 2}]\n";
+    let without = zelda::game_map::ROUTES_YAML.replacen(line, "", 1);
+    let without = Arc::new(GameMap::from_yaml(zelda::game_map::GAME_YAML, &without).unwrap());
+    assert!(!off(&without, &one), "without the rule a free vire family bombs the last Vire");
+}
+
+/// The Breakfast Room 4:0x32 (`min_enemies: 2`, beside its budget): its two Like-Likes and two Zols count, a Zol's
+/// child Gels do not; one Like-Like left among Gels takes the weapon off.
+#[test]
+fn the_breakfast_rooms_bombs_count_like_likes_and_zols_not_gels() {
+    let Some(base) = image("d3first_4_32w_0", 6) else { return };
+    let map = Arc::new(GameMap::builtin());
+    let room = loc(4, 0x32);
+    let state = view(&map, &base);
+    let worthy: Vec<u8> =
+        state.enemies.iter().filter(|e| zelda::bomb_windows::bomb_worthy(e.id)).map(|e| e.index).collect();
+    assert_eq!(worthy.len(), 4, "two Like-Likes, two Zols: {:?}", state.enemies);
+    let mut gc = completion(&map, room, "W");
+    assert_eq!(gc.objectives(None, &state).kind, ObjectiveKind::Fight);
+    assert!(gc.bomb_budget(&state).is_some() && !gc.weapon_bombs_off(&state));
+    let mut gels = base.clone();
+    for &slot in &worthy[1..] {
+        gels[zelda::tables::OBJ_ID.0 + usize::from(slot)] = enemy::GREEN_GEL;
+    }
+    let state = view(&map, &gels);
+    let mut gc = completion(&map, room, "W");
+    gc.objectives(None, &state);
+    assert!(gc.weapon_bombs_off(&state), "one monster a bomb is for, three Gels");
+}

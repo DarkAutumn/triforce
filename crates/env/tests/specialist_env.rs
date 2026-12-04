@@ -3666,6 +3666,58 @@ fn the_breakfast_room_and_7_2as_aquamentus_play_their_budgets() {
     }
 }
 
+/// An env of `family` from `start` on `data`'s routes, holding `bombs` with `help` damage-free kills, the curriculum
+/// off, walked twice by `walk` off the door.
+fn routed_env(nes: ZCore, data: &Arc<GameData>, family: &str, start: &str, walk: &str, bombs: i64, help: i64) -> Env {
+    let mut config = (*data.specialists[family]).clone();
+    config.curriculum.enabled = false;
+    config.ram_randomization =
+        RamRandomization { bombs: Some((bombs, bombs)), help_count: Some((help, help)), ..Default::default() };
+    let opts = EnvOptions { start_state: Some(start.into()), ..Default::default() };
+    let mut env: Env = SpecialistEnv::new(Arc::new(config), data.clone(), nes, TfzStore::new(), opts).unwrap();
+    env.reset(Some(0), None).unwrap();
+    for _ in 0..2 {
+        act(&mut env, walk);
+    }
+    env
+}
+
+/// 2.0.3.0 (the owner, Dec 4, the NSU Room 4:0x31 and the Breakfast Room 4:0x32: "Only allow bomb dropping if there
+/// are 2+ enemies in the room, not 1 (these bomb changes do NOT affect the 10th bomb streak)"; `bomb_rules:
+/// {min_enemies}`): as shipped (2 each) BOMB is a weapon among the five Vires and among the Breakfast Room's two
+/// Like-Likes and two Zols (5 bombs, above the reserve of 2 and the room's floor of 3). The same rooms with a count
+/// above what lives there (6 and 5: the case of one Vire left among its Keese) offer no weapon bomb once every
+/// monster is out (the mode capped at `required`, as the mask says), and still the 10th damage-free kill's bomb.
+#[test]
+fn bombs_need_two_targets_in_the_nsu_and_breakfast_rooms() {
+    let Some(mut nes) = open_core() else { return };
+    let rooms = [("vire", "d3first_4_31w_0", "MOVE E 16"), ("like-like", "d3first_4_32w_0", "MOVE E 8")];
+    for (family, start, walk) in rooms {
+        let mut env = routed_env(nes, data(), family, start, walk, 5, 0);
+        assert!(wait_for(&mut env, ActionKind::Bomb, 30), "{start}: {:?}", env.mask_rules());
+        assert!(zelda::bomb_windows::bomb_worthy_enemies(state(&env)) >= 2, "{start}");
+        nes = release(env);
+    }
+    let shipped = "    min_enemies: [{level: 4, room: '0x31', count: 2}, {level: 4, room: '0x32', count: 2}]\n";
+    let more = "    min_enemies: [{level: 4, room: '0x31', count: 6}, {level: 4, room: '0x32', count: 5}]\n";
+    let routes = std::fs::read_to_string(common::repo().join("triforce/routes.yaml")).unwrap();
+    assert_eq!(routes.matches(shipped).count(), 1);
+    let game = std::fs::read_to_string(common::repo().join("triforce/game.yaml")).unwrap();
+    let mut strict = (**data()).clone();
+    strict.map = Arc::new(zelda::GameMap::from_yaml(&game, &routes.replace(shipped, more)).unwrap());
+    let strict = Arc::new(strict);
+    for (family, start, walk) in rooms {
+        let mut env = routed_env(nes, &strict, family, start, walk, 5, 0);
+        assert!(!wait_for(&mut env, ActionKind::Bomb, 30), "{start}: too few to bomb: {}", env.session().mask());
+        assert!(state(&env).enemies.iter().all(|e| e.is_active()), "{start}: every monster out");
+        assert!(env.mask_rules().contains(&(ActionKind::Bomb, "required")), "{start}: {:?}", env.mask_rules());
+        nes = release(env);
+        let mut env = routed_env(nes, &strict, family, start, walk, 5, 9);
+        assert!(wait_for(&mut env, ActionKind::Bomb, 30), "{start}: the 10th kill's bomb: {:?}", env.mask_rules());
+        nes = release(env);
+    }
+}
+
 /// 2.0.2.0 (the owner, Nov 28, 8:0x4c: "Arrows aren't needed in that room"): pols-voice (`arrows: true`) with a full
 /// purse is never offered ARROW on the route's step there (`arrows: false`; the mask says `arrows-off`), and nothing
 /// tops the purse up.

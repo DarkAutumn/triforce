@@ -1352,8 +1352,12 @@ impl GameCompletion {
     /// "we should NOT be using bombs in rooms we fight for bombs"), or (`fights_only`) a dungeon room the objective
     /// does not fight (the route only crosses it, or its fight is over: a room that stops being a fight stops offering
     /// BOMB). A room with its own bomb budget ([`GameCompletion::bomb_budget`], 2.0.2.0) is none of the first two:
-    /// the owner set its bombs himself; `fights_only` still holds there. Where it is off the env caps the family's
-    /// mode, or the step's, at `required` (`env::config::ItemsConfig::on_step`): the bomb that opens the wall the
+    /// the owner set its bombs himself; `fights_only` still holds there. 2.0.3.0 (`min_enemies`, the owner, Dec 4:
+    /// "Only allow bomb dropping if there are 2+ enemies in the room, not 1"): in a listed room BOMB is no weapon
+    /// while fewer than its count of monsters a bomb is for live (`crate::bomb_windows::bomb_worthy_enemies`: the
+    /// NSU Room 4:0x31's Vires, not their Keese; the Breakfast Room 4:0x32's Like-Likes and Zols, budget or not).
+    /// Where it is off the env caps the family's mode, or the step's, at `required`
+    /// (`env::config::ItemsConfig::on_step`): the bomb that opens the wall the
     /// objective leaves through and the 10th damage-free kill's (arming a forced drop of four, always allowed: the
     /// owner, Nov 22; but not in a `tenth_off` room, [`GameCompletion::tenth_bomb`]), nothing else; `never` stays
     /// never.
@@ -1363,6 +1367,11 @@ impl GameCompletion {
         (!budget && self.bomb_rules.wall_only.contains(&here))
             || (!budget && self.bomb_rules.treasure_wall_only && self.takes_room_bombs(here))
             || (self.bomb_rules.fights_only && here.level != 0 && self.last_kind != ObjectiveKind::Fight)
+            || self
+                .bomb_rules
+                .min_enemies
+                .get(&here)
+                .is_some_and(|&n| crate::bomb_windows::bomb_worthy_enemies(state) < usize::from(n))
     }
 
     /// The 10th damage-free kill's bomb is offered in `state`'s room (`env::config::BombUse::allows`): everywhere but

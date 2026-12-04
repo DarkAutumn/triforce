@@ -239,6 +239,15 @@ within `$10`) and, since round 23, not while one of Link's bombs (slot `$10`/`$1
   Nov 29 correction of Nov 28's First Factor, 3:0x5b, which keeps no weapon bomb), the Breakfast Room 4:0x32 2/3
   (the owner lowered its floor from 5, Dec 2), Aquamentus 1:0x35 1/3 and 7:0x2a 1/3 (`ItemsConfig::for_room`).
 
+**Bombs need two targets** (2.0.3.0, routes.yaml `bomb_rules: {min_enemies}`; the owner, Dec 4, on the NSU Room
+4:0x31 and the Breakfast Room 4:0x32: "Only allow bomb dropping if there are 2+ enemies in the room, not 1 (these
+bomb changes do NOT affect the 10th bomb streak)"): in a listed room BOMB is a weapon only while `count` (2 in both)
+or more monsters a bomb is for are alive (`zelda::bomb_windows::bomb_worthy_enemies`: out of their cloud, not dying;
+no Keese, no Gel: one hit of anything kills them; Bubbles are hazards, never counted). 4:0x31 counts its Vires,
+never their Red Keese; 4:0x32 its Like-Likes and Zols. Below the count `GameCompletion::weapon_bombs_off` caps the
+mode at `required` (mask reason `required`): the wall the step leaves through and the 10th damage-free kill's bomb
+stay offered. The Breakfast Room's budget holds beside it.
+
 The 10th damage-free kill lifts the limits but the cheated bomb's (that bomb pays itself back): a cheated bomb is
 not spent on a monster even for a forced drop. The game's own rule comes first (bombs held, a free slot, an enemy or a bomb wall) and BOMB stays legal at an
 unopened overworld rock wall. MOVE N at the overworld top edge scrolls; a key works only at the

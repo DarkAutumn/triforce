@@ -817,6 +817,13 @@ d3first:
 # visit, E -> W): seed 817 spent 2 bombs there and lost the armed drop at the next room's first hit; and 6:0x58,
 # Belphry (stalfos-keese-gel, Keese and statues, no bomb wall, no budget: no BOMB at all there now; the owner, Nov 29:
 # "Disable bombs in the Belfry too").
+# `min_enemies: [{level, room, count: N}, ...]` (2.0.3.0; the owner, Dec 4, on the NSU Room 4:0x31 and the Breakfast
+# Room 4:0x32: "Only allow bomb dropping if there are 2+ enemies in the room, not 1 (these bomb changes do NOT affect
+# the 10th bomb streak). Perhaps a min-enemies setting."): in these rooms BOMB is a weapon only while N or more
+# monsters a bomb is for live (zelda::bomb_windows::bomb_worthy_enemies: out of their cloud, not dying; no Keese, no
+# Gel, no Bubble, as one hit kills them or nothing hurts them: in 4:0x31 the Vires alone, never their Red Keese; in
+# 4:0x32 the Like-Likes and Zols); below N only the wall the step leaves through and the 10th kill's bomb, as where
+# the route takes the weapon off.  Beside the Breakfast Room's budget, not instead of it.
 bomb_rules:
   d3first:
     fights_only: true
@@ -833,6 +840,7 @@ bomb_rules:
     - {level: 8, room: '0x3e', cap: 2, floor: 2}
     wall_first_rooms: [{level: 3, room: '0x5b'}]
     tenth_off: [{level: 9, room: '0x62'}, {level: 6, room: '0x58'}]
+    min_enemies: [{level: 4, room: '0x31', count: 2}, {level: 4, room: '0x32', count: 2}]
     # 7:0x1b both ways (round 37, d7 from 7_79s_0, 1000 runs, seeds 0-999; runs bring 0.21 bombs, so nearly every
     # visit is a fight either way): the blanket floor (as landed) 12.6% to the triforce, 701 of 733 entering 0x1b
     # lost per 1000, hearts 3.59 in, 1.30 out, 4.16 bombs out of it; with a floor of 2 there (`{level: 7, room:

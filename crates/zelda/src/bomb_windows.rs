@@ -231,6 +231,26 @@ pub fn bomb_carriers(state: &GameView, own_bombs: i32, bomb_rule: bool, kill_all
     state.enemies.iter().filter(|e| is_bomb_carrier(state, e, own_bombs, bomb_rule)).collect()
 }
 
+/// A monster type a bomb is for, counted by a room's `bomb_rules: {min_enemies}` (2.0.3.0, the owner, Dec 4, the NSU
+/// Room 4:0x31: "once the vire are dead they become keese. Don't bomb keese", and "Only allow bomb dropping if there
+/// are 2+ enemies in the room"): every monster ([`ObjectClass::Monster`]: Bubbles, traps and fires are hazards, never
+/// one) but the Keese (`$1B`-`$1D`, a Vire's Red Keese among them) and the Gels (`$14` a Zol's child, `$15`): one hit
+/// of any weapon kills them (asm:Damage_DealToMonster), so they are no reason for a bomb. In 4:0x31 that leaves the
+/// Vires; in the Breakfast Room 4:0x32 the Like-Likes and the Zols.
+pub fn bomb_worthy(kind: u8) -> bool {
+    ObjectClass::of(kind) == ObjectClass::Monster
+        && !matches!(
+            kind,
+            enemy::BLUE_KEESE | enemy::RED_KEESE | enemy::BLACK_KEESE | enemy::GREEN_GEL | enemy::BLUE_GEL
+        )
+}
+
+/// The [`bomb_worthy`] monsters alive in `state`'s room: out of their spawn cloud and not dying
+/// ([`GameView::active_enemies`]).
+pub fn bomb_worthy_enemies(state: &GameView) -> usize {
+    state.active_enemies().filter(|e| bomb_worthy(e.id)).count()
+}
+
 /// [`bomb_carrier_window`] asking `rules` only when an answer can change it (a Vire without the magic sword, or no
 /// monster of the other side).
 fn carrier_window_with(state: &Arc<GameView>, own_bombs: i32, rules: &mut dyn WindowRules) -> bool {
@@ -1487,5 +1507,30 @@ mod tests {
         let stats = play(&mut w, &[start, start, first, exploding, last, killed], true, false);
         assert_eq!((stats.tenth_armed, stats.tenth_paused_out, stats.tenth_full_armed), (1, 0, 0), "{:?}", w.windows);
         assert_eq!(w.windows[0].killed, Some((enemy::RED_KEESE, 11)));
+    }
+
+    /// 2.0.3.0 (the owner, Dec 4, `bomb_rules: {min_enemies}`): the monsters a bomb is for are counted alive; a
+    /// Vire's Red Keese, any Keese and the Gels are not (one hit kills them), a monster in its spawn cloud or dying
+    /// is not, and a Bubble is a hazard, never a monster.
+    #[test]
+    fn bomb_worthy_monsters_leave_out_keese_gels_and_the_dying() {
+        let mut ram = base(4, 0, 0);
+        monster(&mut ram, 1, enemy::VIRE);
+        monster(&mut ram, 2, enemy::VIRE);
+        assert_eq!(bomb_worthy_enemies(&view(&ram, 0)), 2);
+        for (slot, kind) in [(3, enemy::RED_KEESE), (4, enemy::BLUE_KEESE), (5, enemy::GREEN_GEL), (6, enemy::BUBBLE)] {
+            monster(&mut ram, slot, kind);
+        }
+        let v = view(&ram, 0);
+        assert!(v.enemies.iter().any(|e| e.id == enemy::RED_KEESE), "the Keese is a monster in the view");
+        assert_eq!(bomb_worthy_enemies(&v), 2, "Keese, Gels and Bubbles do not count");
+        monster(&mut ram, 7, enemy::LIKE_LIKE);
+        monster(&mut ram, 8, enemy::ZOL);
+        assert_eq!(bomb_worthy_enemies(&view(&ram, 0)), 4, "the Breakfast Room's Like-Likes and Zols count");
+        ram[tables::OBJ_SPAWN_STATE.0 + 1] = 0x10;
+        ram[tables::OBJ_SPAWN_STATE.0 + 7] = 0x01;
+        assert_eq!(bomb_worthy_enemies(&view(&ram, 0)), 2, "a dying Vire and a Like-Like in its cloud do not count");
+        assert!(bomb_worthy(enemy::VIRE) && !bomb_worthy(enemy::BLACK_KEESE) && !bomb_worthy(enemy::BLUE_GEL));
+        assert!(!bomb_worthy(enemy::BUBBLE) && !bomb_worthy(0));
     }
 }
