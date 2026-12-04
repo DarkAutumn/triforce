@@ -1105,8 +1105,11 @@ order, each over the one before (a base's whole merged task, its own inherited k
 over them all. A loop or a missing base is refused naming the file. The manifest's `task.extends` lists every base
 in merge order with its SHA-256. The fresh generation's tasks use it (round40.md "The generation's tasks"): each
 `specialists/d3first/<family>.yaml` extends `_generation.yaml` (the generation's switches: `obs.threat`,
-`obs.chase`, `reward.aimless_penalty` 0.002, no `warm_start`) last, after the family's own yaml where it has no
-full d3first task of its own. A file named `_*.yaml` is a common block, no task: no family, never listed as one.
+`obs.chase`, `reward.aimless_penalty` 0.002, no `warm_start`; since 2.0.3.0 the default hearts and bombs draws,
+`arrivals_from` and the staged-kill switch) last, after the family's own yaml where it has no
+full d3first task of its own. A file named `_*.yaml` is a common block or a record
+(`_staged_kills_off.yaml`), no task: no family, never listed as one. A YAML `null` for `room_kills` takes the map
+of the files before it away (mappings are otherwise merged key by key).
 
 `SpecialistEnv` runs one specialist on one `Session`: `reset`, `step(action)`, `restore(snapshot)`. Pools wrap it
 (`TrainTask`, `EvalTask`); `triforce._native.Env` exposes a single env with gym-like `reset`/`step` for tests.
@@ -2311,6 +2314,14 @@ every step, so following an enemy that moves away pays again, and knockback rese
   `ram_randomization: {chain_hp: p}` draws its reset hp from its start room's list in a share `p` of room-entry
   resets (not curriculum starts); the rest keep the `hp` / `full_hp` draw. A config with `chain_hp` and no room
   with at least 5 arrivals is refused.
+  With `--model NAME` (2.0.3.0) the table is fitted from the named model's whole games from power on only and has
+  format 2 (`env::config::ArrivalTable`): `{"format": 2, "provenance": {"model", "route", "chains", "identity",
+  ...}, "doors": {"7_1cw": {"hearts": [...], "bombs": [...]}}}`, keyed by door (a start state's name without its
+  chain: the room, the side and the route visit), one hearts and one bombs entry an arrival. A seed reset then
+  draws at its own door (`GameData::arrivals`), `chain_hp: p` the hearts and `chain_bombs: p` the bombs of one
+  arrival (one share draw for both, `start_states::ram_randomization_values`; without `chain_bombs` the random
+  stream is the old one call for call); `chain_bombs` on a table of the old format is refused, and so is a task
+  whose `arrivals_from` names another model than the table's `provenance.model` (`GameData::check_chain_hp`).
 - The hp a reset draws is written in the game's own bytes (`start_states::hearts_encoding`, `_native.hearts_encoding`;
   zelda-asm/mechanics.md "Heart bytes"): n half hearts are (n - 1) / 2 full hearts in `HeartValues`' low nibble
   besides the partial heart, `$FF` for a whole number of hearts and `$7F` for a half, full health every container
@@ -2358,7 +2369,11 @@ every step, so following an enemy that moves away pays again, and knockback rese
   training env draws it (`EnvOptions::staged_kills`, set by the training pool; Python `Env(..., staged_kills=True)`,
   `Env.banked_kills`); evaluation, chains, exploration, state builds and play never stage. The explorer stages by
   request: `python -m triforce.explore --room-kills 5:0x05=K` writes the track `<state>~k<K>`; `--clips off` explores
-  with the run-time switch off (`<state>~plain`, 5:0x64's plain way).
+  with the run-time switch off (`<state>~plain`, 5:0x64's plain way). Off for the `d3first` generation's tasks
+  since 2.0.3.0 (the owner, Dec 3): `_generation.yaml` clears the families' entries (`room_kills: null`) and sets
+  `room_kills_need_evidence`, under which the loader refuses an entry without a `room_kills_evidence` entry of its
+  key citing the run (`NAME/RUN`) or job (`#1234`) that shows a from-scratch teacher failing the room without it;
+  the families' own files stage as before.
 - `evaluate.evaluate_specialist(specialist, checkpoint, episodes_per_state=100, parallel=1, seed=0,
   act=None, on_episode=None, *, threads=None, states_dir=None, events=None, replays=None, streams=(),
   state='embed', keyframe_frames=600)` plays every seed start state N
@@ -2768,6 +2783,17 @@ every step, so following an enemy that moves away pays again, and knockback rese
   specialist handed over (positions too; enemies spawn as the entry draws them). Units granted in the previous room
   are taken out of the saved snapshot, as the game takes them back on leaving; entry-state builds do the same.
   Refresh the harvest after promoting an upstream specialist.
+- Whole-game arrivals (2.0.3.0, `triforce/arrivals.py`; docs/lab.md "What a generation's tasks start from"):
+  `python -m triforce.arrivals harvest --model NAME --out DIR` takes the same pre-entry states from a model's
+  recorded whole games without playing them again (`_native.replay_arrivals`: the replay played once on the
+  emulator alone, the machine kept on the last frame `zelda::room_entry::is_pre_entry` holds before each ROOM
+  event, the bombs and keys of the room's VISIT record written in; bit for bit the state the chain's own
+  `--harvest` saved, `tests/test_arrivals.py`), in the layout above, with `DIR/harvest.json` (the model, the games,
+  the doors, and the route's steps, the walk and the state format the states were last validated against). A
+  training that draws the folder (`harvested_fraction`, the task's `arrivals_from` naming the model) and
+  `eval-chain --from STATE --arrivals SET` (each run from the arrival at STATE's door that its seed picks,
+  `chain::Route::with_arrivals`: the room's memory as saved, no fresh room, no banked kills) refuse a harvest of
+  another model or route or one validated against another route, walk or format (`arrivals.harvest_problems`).
 
 ## Run statistics (`run_stats.py`; round 40)
 

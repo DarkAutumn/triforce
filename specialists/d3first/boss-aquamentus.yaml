@@ -21,15 +21,7 @@ obs:
   objective: true
   target: true
 ram_randomization:
-  hp:
-  - 0.15
-  - max
-  full_hp: 0.5
-  bombs:
-  - 0
-  - 8
-  bombs_share: 0.5
-  chain_hp: 1.0
+  chain_hp: 1.0                           # no reason on record (the run it was rebuilt from drew so, round34.md; M22)
 items:
   bombs: tenth
 curriculum:

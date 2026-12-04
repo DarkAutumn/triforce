@@ -108,6 +108,8 @@ pub struct Route {
     pub clips: bool,
     /// Turn the switch off here during each run (None: never).
     pub clips_off_from: Option<ClipsFlip>,
+    /// The arrival states runs start from in place of `start_state`'s machine ([`Route::with_arrivals`]; empty: none).
+    pub arrivals: Arc<[String]>,
 }
 
 impl Route {
@@ -156,6 +158,7 @@ impl Route {
             final_end,
             clips: true,
             clips_off_from: None,
+            arrivals: Arc::from(Vec::new()),
         };
         if let Some(stop) = stop_at {
             let start = start_step(map, name, start_state, true);
@@ -251,6 +254,43 @@ impl Route {
             *redraw_rng = on;
         }
         self
+    }
+
+    /// The route started, run by run, from one of `states` (2.0.3.0; the owner, Dec 3: "segment measurements are also
+    /// reported from typical whole-game arrivals"): harvested arrival states at the start state's own door (the same
+    /// room, side and route visit, in the route's namespace; paths), the run's by its seed alone
+    /// (`start_states::arrival_index` over the list as given), so two teams measured on the same seeds start from the
+    /// same arrivals. An arrival is loaded as play left it: a natural RNG state and the door's reset rule as any
+    /// start state's, but the room's memory as saved (no fresh room, no banked kills). Only for a route loaded with
+    /// `start_from` (the door's saved state: it fixes the start step).
+    pub fn with_arrivals(mut self, map: &GameMap, states: Vec<String>) -> Result<Route, String> {
+        let door = StateName::parse(&self.start_state).filter(|_| self.start == RunStart::State);
+        let Some(door) = door else {
+            return Err("arrivals replace a start state's machine: name the door's saved state too (start_from)".into());
+        };
+        if states.is_empty() {
+            return Err(format!("no arrival state for {}", door.stem()));
+        }
+        let ns = map.namespace(&self.name);
+        for state in &states {
+            if StateName::parse(state) != Some(door) || zelda::game_map::state_namespace(state) != ns {
+                return Err(format!(
+                    "arrival state {state} is not an arrival at {} of route '{}' (its name says another door or route)",
+                    door.stem(),
+                    self.name
+                ));
+            }
+        }
+        self.arrivals = states.into();
+        Ok(self)
+    }
+
+    /// The state a run of `seed` starts from: its arrival ([`Route::with_arrivals`]), else the start state.
+    fn run_state(&self, seed: Option<u64>) -> &str {
+        match self.arrivals.len() {
+            0 => &self.start_state,
+            n => &self.arrivals[crate::start_states::arrival_index(seed.unwrap_or(0), n)],
+        }
     }
 
     /// The route ended on entering route step `step`'s room by the route's own exit from the room before it
@@ -943,12 +983,16 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
     }
 
     /// The route's start state loaded as a fresh run (a natural RNG state and the spawns drawn from `rng`) and its
-    /// route state.
-    fn start_from_state(&mut self, rng: &mut ChaCha8Rng) -> Result<GameCompletion, EnvError> {
-        let machine = self.store.load(&self.route.start_state)?;
+    /// route state; with arrivals ([`Route::with_arrivals`]) the run's own arrival state, its room's memory as saved.
+    fn start_from_state(&mut self, seed: Option<u64>, rng: &mut ChaCha8Rng) -> Result<GameCompletion, EnvError> {
+        let arrival = !self.route.arrivals.is_empty();
+        let name = self.route.run_state(seed).to_owned();
+        let machine = self.store.load(&name)?;
         // Round 29: a start in a room the route comes back to enters it with the kills its earlier visit left
-        // (routes.yaml `banked_kills`, on the way the run's clips switch starts on), as a played run finds it.
-        let banked_kills = StateName::parse(&self.route.start_state)
+        // (routes.yaml `banked_kills`, on the way the run's clips switch starts on), as a played run finds it. An
+        // arrival holds the kills its own run left there.
+        let banked_kills = StateName::parse(&name)
+            .filter(|_| !arrival)
             .and_then(|named| {
                 let kills = zelda::objectives::start_banked_kills(
                     self.session.game_map(),
@@ -964,7 +1008,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             .collect();
         let opts = LoadOptions {
             randomize_rng: true,
-            fresh_room: true,
+            fresh_room: !arrival,
             banked_kills,
             // Round 43, the reset rule (as a training reset's, drawn from the run's seed alone): the first room gets
             // only values some play can bring to its door; the game carries `$524` on from there.
@@ -974,7 +1018,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             ..Default::default()
         };
         self.session.load(&machine, &opts, rng)?;
-        self.game_start_route(&self.route.start_state.clone(), rng)
+        self.game_start_route(&name, rng)
     }
 
     /// The route state of a run whose session stands at the state named `start_state` would load.
@@ -1075,7 +1119,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         self.booted = None;
         self.decision = None;
         let (started, granted) = match self.route.start.clone() {
-            RunStart::State => (self.start_from_state(rng), None),
+            RunStart::State => (self.start_from_state(seed, rng), None),
             RunStart::PowerOn { name, delay } => (self.start_from_power_on(&name, delay, seed, rng), None),
             RunStart::Checkpoint { state, step, granted, redraw_rng } => {
                 (self.start_from_checkpoint(&state, step, redraw_rng, rng), Some(granted))
@@ -1867,5 +1911,33 @@ mod tests {
             describe(MapLocation::new(0, 0x77, true)),
             "(level 0, room 0x77, cave)"
         );
+    }
+
+    /// `Route::with_arrivals` (2.0.3.0): arrival states at the start state's own door, each run's by its seed alone;
+    /// a state of another door or route, an empty set, or a route without a start state is refused.
+    #[test]
+    fn arrivals_are_the_start_doors_own_and_picked_by_seed() {
+        use crate::start_states::arrival_index;
+        let map = GameMap::builtin();
+        let states = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../triforce/states");
+        let load = |from| Route::load(&map, &states, "d3first", None, from).unwrap();
+        let door: Vec<String> =
+            (0..7).map(|n| format!("/harvest/goriya/d3first_7_79s_h{}_{n}.state", 1000 + n)).collect();
+        let r = load(Some("7_79s_0")).with_arrivals(&map, door.clone()).unwrap();
+        assert_eq!((r.start_state.as_str(), r.arrivals.len()), ("d3first_7_79s_0", 7));
+        let picked: Vec<&str> = (0..200).map(|seed| r.run_state(Some(seed))).collect();
+        assert!(door.iter().all(|state| picked.contains(&state.as_str())), "every arrival is some seed's");
+        assert_eq!(r.run_state(Some(41)), door[arrival_index(41, 7)]);
+        assert_eq!(load(Some("7_79s_0")).run_state(Some(41)), "d3first_7_79s_0", "no arrivals: the start state");
+        for (from, bad, why) in [
+            (Some("7_79s_0"), vec!["/h/d3first_7_69s_h1_2.state".to_owned()], "is not an arrival at 7_79s"),
+            (Some("7_79s_0"), vec!["/h/7_79s_h1_2.state".to_owned()], "is not an arrival at 7_79s"),
+            (Some("7_79s_0"), vec!["/h/d3first_7_79s_v2_h1_2.state".to_owned()], "is not an arrival at 7_79s"),
+            (Some("7_79s_0"), Vec::new(), "no arrival state"),
+            (None, door.clone(), "name the door's saved state"),
+        ] {
+            let e = load(from).with_arrivals(&map, bad).unwrap_err();
+            assert!(e.contains(why), "{e}");
+        }
     }
 }

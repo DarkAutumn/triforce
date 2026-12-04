@@ -54,10 +54,23 @@ def preset_chains(version: str) -> list:
     return found
 
 
+def whole_games(version: str) -> list:
+    """The chain file of a landed version's official whole games from console power on (`triforce land`:
+    `<store>/replays/VERSION/1000/chains/route-po.jsonl`): what real play brings to every door (M24: a scope from a
+    saved state brings that state's bag). Exits when the version has none."""
+    path = STORE / 'replays' / version / '1000' / 'chains' / 'route-po.jsonl'
+    if not path.is_file():
+        raise SystemExit(f"whole:{version}: {path} is missing (the version's 1000 whole games are filed when it lands)")
+    return [str(path)]
+
+
 def chain_files(spec: str) -> list:
-    """`FILE[,FILE...]` with globs, or `preset:VERSION`: the files, sorted; exits when any part matches no file."""
+    """`FILE[,FILE...]` with globs, `preset:VERSION` or `whole:VERSION`: the files, sorted; exits when any part
+    matches no file."""
     if spec.startswith('preset:'):
         return preset_chains(spec[len('preset:'):])
+    if spec.startswith('whole:'):
+        return whole_games(spec[len('whole:'):])
     files, empty = set(), []
     for part in spec.split(','):
         hits = glob.glob(os.path.expanduser(part))

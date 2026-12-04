@@ -33,14 +33,9 @@ obs:
   objective: true
   target: true
 ram_randomization:
-  hp:
-  - 0.15
-  - max
-  full_hp: 0.5
-  bombs:
+  bombs:                                  # no reason on record (round 25: "2-8 bombs drawn", specialists/boss-manhandla.yaml)
   - 2
   - 8
-  bombs_share: 0.5
   drop_bombs: 0.75
 items:
   bombs: free

@@ -174,7 +174,9 @@ fn check_seeds(seeds: impl IntoIterator<Item = u64>) -> PyResult<()> {
 /// end, or on entering `stop_at` (a room) or route step `stop_step`'s room (on the route). `clips` / `clips_off_from`:
 /// the run-time clips switch every run starts with and where it turns off (round 22); `EnvPool.set_clips_allowed`
 /// changes it while the pool plays: for the runs started from then on, and with `clips_live` also for the runs in
-/// progress, from their next decision (the route re-plans).
+/// progress, from their next decision (the route re-plans). `arrivals` (with `start_from`: the door's saved state):
+/// arrival state files at that door, each run starting from the one its seed picks (`arrival_index`;
+/// `Route::with_arrivals`).
 #[pyclass(module = "triforce._native", name = "ChainTask", frozen)]
 pub struct PyChainTask {
     configs: Vec<Arc<SpecialistConfig>>,
@@ -244,7 +246,7 @@ impl PyChainTask {
     #[pyo3(signature = (configs, route, seeds, stop_at=None, start_from=None, max_steps=50000, missing=None,
                         states_dir=None, stall_steps=None, hold_finished_frame=false, harvest=None,
                         stop_step=None, power_on=None, checkpoint=None, clips=true, clips_off_from=None,
-                        clips_live=false, policies=None, harvest_every_room=false))]
+                        clips_live=false, policies=None, harvest_every_room=false, arrivals=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -267,6 +269,7 @@ impl PyChainTask {
         clips_live: bool,
         policies: Option<Vec<String>>,
         harvest_every_room: bool,
+        arrivals: Option<Vec<String>>,
     ) -> PyResult<Self> {
         check_seeds(seeds.iter().copied())?;
         let configs = configs
@@ -295,6 +298,9 @@ impl PyChainTask {
         }
         if let Some(checkpoint) = checkpoint {
             route = with_checkpoint(route, &data.map, checkpoint)?;
+        }
+        if let Some(states) = arrivals {
+            route = route.with_arrivals(&data.map, states).map_err(config_err)?;
         }
         if let Some(step) = stop_step {
             route = route.with_stop_step(&data.map, step).map_err(config_err)?;

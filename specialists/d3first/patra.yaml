@@ -4,3 +4,9 @@
 # f"{family}@d3first" (lab.collect.task_yaml).
 extends: [../patra.yaml, _generation.yaml]
 state_routes: [d3first]
+# The family's file draws half its resets' hearts from the chain table; the generation's default does not yet
+# (_generation.yaml), so the difference states its reason (2.0.3.0).
+ram_randomization:
+  reasons:
+    chain_hp: 'Round 29''s third round, refitted in round 30 (specialists/patra.yaml): half the resets take their
+      hearts from the chain table (9:0x52 entered with 3.3 on average, 0x61 4.4, 0x16 8.4).'

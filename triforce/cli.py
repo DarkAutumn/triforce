@@ -11,17 +11,18 @@ from typing import Optional
 
 
 def load_chain_route(route_name: str, stop_at=None, start_from=None, power_on=None, clips=True,
-                     clips_off_from=None):
-    """The route (``--from``, ``--stop-at`` and the power-on start checked, ``runner.Route.load``); raises
-    ``RunnerError``.  Loads no model: an entry point checks it before it waits its turn.  ``stop_at`` and
-    ``clips_off_from``: a room or ``step:N`` (``runner.parse_stop``); ``power_on``: ``Route.load``'s."""
+                     clips_off_from=None, arrivals=None):
+    """The route (``--from``, ``--stop-at``, ``--arrivals`` and the power-on start checked, ``runner.Route.load``);
+    raises ``RunnerError``.  Loads no model: an entry point checks it before it waits its turn.  ``stop_at`` and
+    ``clips_off_from``: a room or ``step:N`` (``runner.parse_stop``); ``power_on`` and ``arrivals``:
+    ``Route.load``'s."""
     # pylint: disable=too-many-arguments, too-many-positional-arguments, import-outside-toplevel
     from .runner import Route, parse_stop
     stop_room, stop_step = parse_stop(stop_at)
     # --clips-off-from: a room or step:N, as --stop-at (round 22).
     off_room, off_step = parse_stop(clips_off_from)
     return Route.load(route_name, stop_room, start_from, stop_step=stop_step, power_on=power_on, clips=clips,
-                      clips_off_from=off_step if off_step is not None else off_room)
+                      clips_off_from=off_step if off_step is not None else off_room, arrivals=arrivals)
 
 
 def chain_runner(route_name: str, parallel: int = 1, models_dir=None, overrides=None, act=None,
@@ -281,7 +282,7 @@ def _cmd_eval_chain(args):
     # the work announced (the wrapper's dry call ends there) before anything loads (Nov 23: 17 chains loading their
     # networks outside the line held the machine for 25-48 minutes and none started).
     route = load_chain_route(args.route, args.stop_at, args.start_from, power_on_options(args),
-                             clips=args.clips == 'on', clips_off_from=args.clips_off_from)
+                             clips=args.clips == 'on', clips_off_from=args.clips_off_from, arrivals=args.arrivals)
     check_overrides(overrides, configs, route=args.route)
     check_configs(route, configs)
     unknown = sorted(set(args.headless) - set(overrides))
@@ -302,7 +303,7 @@ def _cmd_eval_chain(args):
     except ValueError as error:
         raise RunnerError(str(error)) from error
     what = (f"eval-chain-{args.route}" + (f"-from-{args.start_from}" if args.start_from else '')
-            + ('-power-on' if args.power_on else ''))
+            + ('-arrivals' if args.arrivals else '') + ('-power-on' if args.power_on else ''))
     from .runner import chain_entry  # pylint: disable=import-outside-toplevel
     chain = chain_entry(args.route, args.runs, args.parallel, args.start_from, args.stop_at, bool(args.power_on))
     announce('chain', work(chain_steps=args.runs * route.steps_played(), chains=[chain]), what)
@@ -614,6 +615,13 @@ def add_eval_chain_arguments(chain):
                                                          "e.g. a route entry state like 2_7ds_0 (a bare name on a "
                                                          "route with a start-state namespace is that route's: "
                                                          "--route d3first --from 3_7cs_0 is d3first_3_7cs_0)")
+    chain.add_argument('--arrivals', default=None, metavar='SET',
+                       help="with --from: start each run from one of SET's whole-game arrivals at that state's door "
+                            "instead of from the saved state itself (2.0.3.0): SET is a harvest's folder or a "
+                            "harvested snapshot's name (python -m triforce.arrivals harvest), the run's arrival is "
+                            "picked by its seed alone, and the output's provenance names the set and its model; a "
+                            "set without its harvest.json, stale against today's route, walk or state format, or "
+                            "with fewer than 20 arrivals at the door is refused")
     add_power_on_arguments(chain)
     chain.add_argument('--checkpoint', action='append', default=[], metavar='SPECIALIST[@ROUTE]=PATH',
                        help="play this checkpoint file or run dir for the family: on a route with own_models_until "

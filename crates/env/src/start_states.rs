@@ -570,27 +570,49 @@ pub fn hearts_encoding(half_hearts: i64, max_health: i64) -> [(Var, u8); 2] {
     ]
 }
 
+/// The arrivals of the fitted table a seed reset may draw its hearts and bombs from (`GameData::arrivals`: the
+/// start's door in a table keyed by door, its room in one of the old format).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Arrivals<'a> {
+    /// The hearts of each arrival.
+    pub hearts: &'a [f64],
+    /// The same arrivals' bombs, index for index; None for a table of the old format (hearts alone).
+    pub bombs: Option<&'a [u8]>,
+}
+
 /// RAM variable values for one reset: hp in half hearts within [min, max] of max hp (at least half a heart);
-/// `full_hp` that share at full health, the rest below; `chain_hp` that share from `chain_samples` (when at
-/// least `MIN_CHAIN_SAMPLES`).  Rounding is Python's (half to even).
+/// `full_hp` that share at full health, the rest below; `chain_hp` that share the hearts of one of `arrivals`, and
+/// `chain_bombs` that share its bombs (when the door has at least `MIN_CHAIN_SAMPLES`): one share draw and one
+/// arrival for both, so a reset that takes both holds the hearts and the bombs one real arrival held, and equal
+/// shares always go together. Without `chain_bombs` the draws are those of the table's hearts alone, call for call.
+/// Rounding is Python's (half to even).
 pub fn ram_randomization_values<R: Rng + ?Sized>(
     spec: &crate::config::RamRandomization,
     max_health: i32,
     rng: &mut R,
-    chain_samples: Option<&[f64]>,
+    arrivals: Option<Arrivals<'_>>,
 ) -> Vec<(Var, u8)> {
     let mut values = Vec::new();
+    let table = arrivals.filter(|a| a.hearts.len() >= MIN_CHAIN_SAMPLES);
+    let hearts_share = spec.chain_hp.filter(|p| *p != 0.0 && spec.hp.is_some());
+    let bombs_share = spec.chain_bombs.filter(|p| *p != 0.0 && table.is_some_and(|t| t.bombs.is_some()));
+    // (the share draw, the arrival's index, the table) of a reset that takes something from the table.
+    let arrival = match table {
+        Some(table) if hearts_share.is_some() || bombs_share.is_some() => {
+            let share = rng.random::<f64>();
+            (share < hearts_share.unwrap_or(0.0).max(bombs_share.unwrap_or(0.0)))
+                .then(|| (share, rng.random_range(0..table.hearts.len()), table))
+        }
+        _ => None,
+    };
     if let Some((lo, hi)) = spec.hp {
         let total = 2 * max_health as i64;
         let low = ((lo.value() * total as f64).round_ties_even() as i64).max(1);
         let high = ((hi.value() * total as f64).round_ties_even() as i64).max(1);
-        let chain = chain_samples.filter(|s| s.len() >= MIN_CHAIN_SAMPLES);
-        let half_hearts = if let (Some(p), Some(samples)) =
-            (spec.chain_hp.filter(|p| *p != 0.0), chain)
-            && rng.random::<f64>() < p
+        let half_hearts = if let Some((share, index, table)) = arrival
+            && hearts_share.is_some_and(|p| share < p)
         {
-            let sample = samples[rng.random_range(0..samples.len())];
-            ((2.0 * sample).round_ties_even() as i64).max(1).min(total)
+            ((2.0 * table.hearts[index]).round_ties_even() as i64).max(1).min(total)
         } else if let Some(full_hp) = spec.full_hp
             && high >= total
         {
@@ -604,8 +626,13 @@ pub fn ram_randomization_values<R: Rng + ?Sized>(
         };
         values.extend(hearts_encoding(half_hearts, max_health as i64));
     }
-    // `bombs_share`: the rest of the resets keep the start state's bombs (what the route carries there).
-    if let Some((lo, hi)) = spec.bombs
+    if let Some((share, index, table)) = arrival
+        && let (Some(p), Some(bombs)) = (bombs_share, table.bombs)
+        && share < p
+    {
+        values.push((Var::Bombs, bombs[index]));
+    } else if let Some((lo, hi)) = spec.bombs
+        // `bombs_share`: the rest of the resets keep the start state's bombs (what the route carries there).
         && spec.bombs_share.is_none_or(|p| rng.random::<f64>() < p)
     {
         values.push((Var::Bombs, rng.random_range(lo..=hi) as u8));
@@ -796,6 +823,16 @@ pub fn harvested_room_values<R: Rng + ?Sized>(
         if spec.room_kill_cycle_at(at, entry).is_some() { help_count_values(spec, rng) } else { Vec::new() };
     apply_room_values(spec, at, entry, rng, &mut values);
     values
+}
+
+/// Which of `n` arrival states a chain run of `seed` starts from (`chain::Route::with_arrivals`; `n` above 0): the
+/// seed mixed (SplitMix64's finalizer) and reduced, so neighbouring seeds land on unrelated arrivals and the same
+/// seed always on the same one.
+pub fn arrival_index(seed: u64, n: usize) -> usize {
+    let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((z ^ (z >> 31)) % n as u64) as usize
 }
 
 /// A chain handoff's harvested start-state file name, `[<ns>_]<stem>_h<seed>_<n>.state` (`n`: the run's room index;
@@ -1307,15 +1344,140 @@ mod tests {
             ..spec
         };
         let samples = [0.5; 10];
+        let table = Arrivals { hearts: &samples, bombs: None };
         let draws: Vec<_> = (0..400)
-            .map(|_| ram_randomization_values(&spec, 3, &mut r, Some(&samples)))
+            .map(|_| ram_randomization_values(&spec, 3, &mut r, Some(table)))
             .collect();
         let chain = draws.iter().filter(|v| hearts(v) == 0.5).count();
         assert!((160..240).contains(&chain), "{chain}");
         let sparse: Vec<_> = (0..100)
-            .map(|_| ram_randomization_values(&spec, 3, &mut r, Some(&[0.5])))
+            .map(|_| ram_randomization_values(&spec, 3, &mut r, Some(Arrivals { hearts: &[0.5], bombs: None })))
             .collect();
         assert!(!sparse.iter().any(|v| hearts(v) == 0.5));
+    }
+
+    /// `chain_bombs` (2.0.3.0): a reset that takes the table's bombs takes them from the arrival its hearts come
+    /// from; at equal shares the two always go together, the other resets keep the `hp` and `bombs` draws; a table of
+    /// the old format (no bombs) leaves the `bombs` draw alone.
+    #[test]
+    fn hearts_and_bombs_come_from_one_arrival() {
+        let mut r = rng();
+        // Arrival i holds (i + 1) / 2 hearts and i bombs: a pair never drawn by the plain draws below.
+        let hearts_in: Vec<f64> = (0..6).map(|i| f64::from(i + 1) / 2.0).collect();
+        let bombs_in: Vec<u8> = (0..6).collect();
+        let table = Arrivals { hearts: &hearts_in, bombs: Some(&bombs_in) };
+        let spec = RamRandomization {
+            hp: Some((HpBound::Max, HpBound::Max)),
+            bombs: Some((8, 8)),
+            chain_hp: Some(0.5),
+            chain_bombs: Some(0.5),
+            ..Default::default()
+        };
+        let bombs = |v: &[(Var, u8)]| v.iter().find(|(var, _)| *var == Var::Bombs).map(|b| b.1);
+        let mut from_table = 0;
+        for _ in 0..400 {
+            let values = ram_randomization_values(&spec, 8, &mut r, Some(table));
+            let (h, b) = (hearts(&values), bombs(&values).expect("bombs drawn"));
+            if b == 8 {
+                assert_eq!(h, 8.0, "the plain draws: full health and 8 bombs");
+            } else {
+                assert_eq!(h, f64::from(b + 1) / 2.0, "hearts and bombs of one arrival");
+                from_table += 1;
+            }
+        }
+        assert!((160..240).contains(&from_table), "{from_table}");
+        // Bombs alone from the table: the hearts keep the `hp` draw.
+        let only_bombs = RamRandomization { chain_hp: None, chain_bombs: Some(1.0), ..spec.clone() };
+        for _ in 0..50 {
+            let values = ram_randomization_values(&only_bombs, 8, &mut r, Some(table));
+            assert!(hearts(&values) == 8.0 && bombs(&values).unwrap() < 6);
+        }
+        // A table without bombs: `chain_bombs` draws nothing, the `bombs` draw stands.
+        let old = Arrivals { hearts: &hearts_in, bombs: None };
+        assert!((0..50).all(|_| bombs(&ram_randomization_values(&only_bombs, 8, &mut r, Some(old))) == Some(8)));
+    }
+
+    /// `ram_randomization_values` as 2.0.2.0 trained with it, word for word (before the table could hold bombs): what
+    /// the draw must still be, call for call, for every task that does not draw `chain_bombs`.
+    fn values_before_bombs<R: Rng + ?Sized>(
+        spec: &RamRandomization,
+        max_health: i32,
+        rng: &mut R,
+        chain_samples: Option<&[f64]>,
+    ) -> Vec<(Var, u8)> {
+        let mut values = Vec::new();
+        if let Some((lo, hi)) = spec.hp {
+            let total = 2 * max_health as i64;
+            let low = ((lo.value() * total as f64).round_ties_even() as i64).max(1);
+            let high = ((hi.value() * total as f64).round_ties_even() as i64).max(1);
+            let chain = chain_samples.filter(|s| s.len() >= MIN_CHAIN_SAMPLES);
+            let half_hearts = if let (Some(p), Some(samples)) = (spec.chain_hp.filter(|p| *p != 0.0), chain)
+                && rng.random::<f64>() < p
+            {
+                let sample = samples[rng.random_range(0..samples.len())];
+                ((2.0 * sample).round_ties_even() as i64).max(1).min(total)
+            } else if let Some(full_hp) = spec.full_hp
+                && high >= total
+            {
+                if rng.random::<f64>() < full_hp || low >= total { total } else { rng.random_range(low..=total - 1) }
+            } else {
+                rng.random_range(low..=high)
+            };
+            values.extend(hearts_encoding(half_hearts, max_health as i64));
+        }
+        if let Some((lo, hi)) = spec.bombs
+            && spec.bombs_share.is_none_or(|p| rng.random::<f64>() < p)
+        {
+            values.push((Var::Bombs, rng.random_range(lo..=hi) as u8));
+        }
+        if let Some((lo, hi)) = spec.keys {
+            values.push((Var::Keys, rng.random_range(lo..=hi) as u8));
+        }
+        values.extend(help_count_values(spec, rng));
+        values
+    }
+
+    /// Without `chain_bombs` a reset draws from the generator exactly what it drew before the table could hold bombs
+    /// (2.0.2.0's trainings), whatever else the task draws and whether or not the table holds bombs.
+    #[test]
+    fn without_chain_bombs_the_draw_is_call_for_call_the_old_one() {
+        let base = RamRandomization {
+            hp: Some((HpBound::Fraction(0.15), HpBound::Max)),
+            full_hp: Some(0.5),
+            bombs: Some((0, 8)),
+            bombs_share: Some(0.5),
+            help_count: Some((0, 9)),
+            ..Default::default()
+        };
+        let specs = [
+            base.clone(),
+            RamRandomization { chain_hp: Some(0.5), ..base.clone() },
+            RamRandomization { chain_hp: Some(1.0), keys: Some((0, 2)), ..base.clone() },
+            RamRandomization {
+                chain_hp: Some(0.5),
+                hp: Some((HpBound::Fraction(0.15), HpBound::Fraction(0.45))),
+                ..base.clone()
+            },
+            RamRandomization { chain_hp: Some(0.5), full_hp: None, bombs_share: None, ..base.clone() },
+            RamRandomization { chain_hp: Some(0.5), hp: None, ..base.clone() },
+            RamRandomization { chain_hp: Some(0.0), ..base },
+        ];
+        let many: Vec<f64> = (1..=12).map(|i| f64::from(i) / 2.0).collect();
+        let few = [1.0; MIN_CHAIN_SAMPLES - 1];
+        let table_bombs = [3u8; 12];
+        for spec in &specs {
+            for hearts in [None, Some(&many[..]), Some(&few[..])] {
+                for seed in 0..100 {
+                    let expected =
+                        values_before_bombs(spec, 6, &mut ChaCha8Rng::seed_from_u64(seed), hearts);
+                    for bombs in [None, Some(&table_bombs[..hearts.map_or(0, <[f64]>::len)])] {
+                        let table = hearts.map(|hearts| Arrivals { hearts, bombs });
+                        let drawn = ram_randomization_values(spec, 6, &mut ChaCha8Rng::seed_from_u64(seed), table);
+                        assert_eq!(drawn, expected, "seed {seed}, {spec:?}");
+                    }
+                }
+            }
+        }
     }
 
     /// `bombs_share`: that share of resets draws the bomb count; the rest keep the start state's (no bombs value).

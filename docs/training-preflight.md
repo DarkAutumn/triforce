@@ -22,11 +22,12 @@ each report's "Look here" and the items it points to.
 
 | stage | commands | items |
 |---|---|---|
-| Stage-1 teacher, continuation | `.venv/bin/python scripts/training_starts.py report --preset 2.0.2.0 --train new=tree:. [--family KEY ...]`; `.venv/bin/python scripts/training_inputs.py --tree .`; `.venv/bin/python scripts/track_probe.py [--family KEY ...]`; at launch `--same-recipe-as` the last run of the teacher; at iteration 100-300 `python -m triforce.lab.health RUN` | [P1](#p1-the-starts-look-like-the-arrivals), [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P5](#p5-every-door-and-family-gets-its-episodes), [P6](#p6-every-door-is-trained-and-every-track-can-be-finished), [P9](#p9-the-job-started) |
+| Stage-1 teacher, continuation | `.venv/bin/python scripts/training_starts.py report --preset 2.0.2.0 --train new=tree:. --arrivals whole=whole:2.0.2.0 [--family KEY ...]`; `.venv/bin/python scripts/training_inputs.py --tree .`; `.venv/bin/python scripts/track_probe.py [--family KEY ...]`; at launch `--same-recipe-as` the last run of the teacher; at iteration 100-300 `python -m triforce.lab.health RUN` | [P1](#p1-the-starts-look-like-the-arrivals), [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P5](#p5-every-door-and-family-gets-its-episodes), [P6](#p6-every-door-is-trained-and-every-track-can-be-finished), [P9](#p9-the-job-started) |
 | Shipping a teacher | `python -m triforce.lab.health NAME/RUN`; the team's chains with it; `.venv/bin/python scripts/room_arrivals.py LEVEL ROOM --chains old=preset:2.0.2.0 --chains new=CHAINS` for the rooms that matter | [P11](#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room), [P8](#p8-the-judgement-can-see-the-failure) |
 | Stage 2 (record, imitation, correction) | `training_inputs.py --run NAME/RUN` for each teacher going in; the record's `--dry-run` | [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P9](#p9-the-job-started), [P11](#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room) |
 | PPO arm | `training_inputs.py --plays KEY=TASK_YAML ...` for every `--families` key; `training_starts.py report ... --arrivals own=HARVEST_CHAINS`; after the run, `training_inputs.py --run NAME/RUN` (its rehearsal line) | [P1](#p1-the-starts-look-like-the-arrivals), [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P5](#p5-every-door-and-family-gets-its-episodes), [P7](#p7-a-ppo-arm-which-rooms-each-key-trains-on-and-what-it-holds-and-rehearses), [P8](#p8-the-judgement-can-see-the-failure), [P9](#p9-the-job-started) |
-| Landing measurement | each chain file's `.meta.json`; `room_arrivals.py` for the rooms that moved | [P8](#p8-the-judgement-can-see-the-failure), [P9](#p9-the-job-started), [P10](#p10-the-baseline-and-the-team-play-what-you-think) |
+| Landing measurement | each chain file's `.meta.json`; `room_arrivals.py` for the rooms that moved; the segments from whole-game arrivals beside those from saved states: `python -m triforce.arrivals plan NAME --team TEAM --arrivals SET`, then `compare --dir FOLDER` | [P8](#p8-the-judgement-can-see-the-failure), [P9](#p9-the-job-started), [P10](#p10-the-baseline-and-the-team-play-what-you-think) |
+| A generation's starts, once the previous version has landed | `python -m triforce.arrivals harvest --model VERSION --out DIR`; `python -m triforce.chain_hp --model VERSION`; then `arrivals_from: VERSION` and the table's shares in `_generation.yaml` | [P1](#p1-the-starts-look-like-the-arrivals), [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route) |
 
 ## The scripts
 
@@ -35,13 +36,15 @@ teachers played, as the store filed them under `~/triforce-shared/jobs/`) are in
 chain path that matches no file stops a report instead of comparing against nothing.
 
 - `training_starts.py report`: per start door of a task, the hearts the reset draws (exactly, from the task's
-  `ram_randomization` and the state's containers), the bombs, the kills `room_kills` stages, the share of the
-  family's episodes the door got; beside what chain runs brought to the same door (hearts, bombs, monsters alive,
-  hearts lost a visit). "Look here" lists the rows to ask about.
+  `ram_randomization`, the fitted table and the state's containers), the bombs, the kills `room_kills` stages, the
+  share of the family's episodes the door got; beside what chain runs brought to the same door (hearts, bombs,
+  monsters alive, hearts lost a visit). "Look here" lists the rows to ask about; "Start rules" the errors and notes
+  of the 2.0.3.0 rules for the checkout's own task files (exit 1 on an error).
 - `training_inputs.py`: per run or checkout, the code, the network, clips, the start states' walk, curriculum tracks
-  and declared untracked doors, harvested states, demonstrations, the `chain_hp` table's age against the last walk
-  and route change, the health of the run and of every teacher it held, the keys it rehearsed (and those an
-  ancestor arm had freed); `--plays` lists the rooms a key plays against the rooms its task starts in.
+  and declared untracked doors, harvested states, demonstrations, the fitted `chain_hp` table's age against the last
+  walk and route change (and what it says it was fitted from), the health of the run and of every teacher it held,
+  the keys it rehearsed (and those an ancestor arm had freed), and the start rules by task; `--plays` lists the
+  rooms a key plays against the rooms its task starts in.
 - `track_probe.py`: every stage of every curriculum track played as the curriculum starts it, with the track's own
   actions; lists the stages the task's judge refuses whatever Link does.
 - `room_arrivals.py`: one room's visits in two sets of chains, paired by scope and seed, passes by hearts on arrival.
@@ -66,14 +69,16 @@ meet, and may leave out the one he will.
 cd ~/git/triforce-<the worktree that trains>
 triforce job run --express --agent A --task T --subtask starts --desc "starts vs arrivals" --timeout 30m -- \
   .venv/bin/python scripts/training_starts.py report --preset 2.0.2.0 --train new=tree:. \
-  [--family KEY ...] [--arrivals mine=PATH/*.jsonl] --out target/preflight/starts.md
+  [--family KEY ...] [--arrivals whole=whole:2.0.2.0] [--arrivals mine=PATH/*.jsonl] --out target/preflight/starts.md
 ```
 
 `--preset 2.0.2.0` puts 2.0.2.0's teachers' draws and their step-1 chains beside your task files (`new=tree:.`); add
-`--preset 2.0.1.0` for the generation before. For a PPO arm, whose resets are partly the student's own arrivals, add
-the harvest's chain files (`--arrivals own=.../harvest-*.jsonl`): those are what its harvested starts hold. For
-anything a reset writes that the script does not show (the drop cycle, the spawn layout, a counter), compare it at the
-reset with a chain's arrival at that door before training (M6: `$524`).
+`--preset 2.0.1.0` for the generation before, and `--arrivals whole=whole:2.0.2.0` for the landed version's whole
+games from power on (`<store>/replays/2.0.2.0/1000/chains/route-po.jsonl`: a scope from a saved state brings that
+state's bag, the whole game the bag real play brings, M24). For a PPO arm, whose resets are partly the student's own
+arrivals, add the harvest's chain files (`--arrivals own=.../harvest-*.jsonl`): those are what its harvested starts
+hold. For anything a reset writes that the script does not show (the drop cycle, the spawn layout, a counter),
+compare it at the reset with a chain's arrival at that door before training (M6: `$524`).
 
 **Reference.** [`docs/preflight/starts.md`](preflight/starts.md): every door of every 2.0.1.0 and 2.0.2.0 teacher
 against its own team's step-1 chains (300 runs a scope, 19 scopes, seeds 1000-1299). The rooms behind the ledger:
@@ -137,6 +142,53 @@ each case: is the low end covered, is the room's state the route's, and was each
 Regenerate: `training_starts.py report --preset 2.0.1.0 --preset 2.0.2.0 --out docs/preflight/starts.md` (from a
 2.0.2.0-era worktree, r41-int; about two minutes).
 
+**The start rules (2.0.3.0; the owner, Dec 3, decisions 2026-12-03 "Training starts match real play").** Three of
+the gaps above are no longer questions for the task files of a checkout about to train; `training_starts.py` prints
+them under "Start rules", errors first, and exits 1 while one stands (docs/lab.md "What a generation's tasks start
+from"):
+
+- **Staged kills are off.** "Staged kills are off by default, kept only where a from-scratch teacher can't learn
+  the room otherwise, with the evidence written down." No `d3first` task stages a kill since Dec 3
+  (`_generation.yaml`: `room_kills: null`, `room_kills_need_evidence`); an entry put back needs a
+  `room_kills_evidence` entry citing the run or job in which a teacher from scratch failed the room without it, or
+  the loader refuses the task. Turned off, each at half the seed resets until then
+  (`specialists/d3first/_staged_kills_off.yaml` keeps the values and the reasons they were added for):
+
+  | task | room, kills banked | doors | added |
+  |---|---|---|---|
+  | darknut | 3x5b from W, 1-3 | `3_5bw` | round 39, by pass in round 40 |
+  | darknut | 5x05 (the Olive Garden), 1-5 | `5_05e`, `5_05c` | round 24 |
+  | darknut | 5x64, 1-5 | `5_64e`, `5_64c` | round 24 |
+  | darknut | 8x5e, 1-4 | `8_5es` | round 28 |
+  | darknut | 8x3e, 1-5 | `8_3es` | round 28 |
+  | goriya | 7x49, 1-5 | `7_49s` | round 26 |
+  | goriya | 7x1a, 1-5 | `7_1aw`, `7_1ac` | round 26 |
+  | like-like | 9x14, 1-4 | `9_14c` | round 29 |
+  | wallmaster | 7x0d, 1-4 | `7_0dw` | round 26 |
+  | wizzrobe | 6x38, 1-6 | `6_38s` | round 27 |
+  | wizzrobe | 6x3a, 1-6 | `6_3aw` | round 27 |
+  | wizzrobe | 9x05, 1-4 | `9_05e` | round 29 |
+  | wizzrobe | 9x10, 1-4 | `9_10s`, `9_10c` | round 29 |
+
+  (Goriya's 7x1b, 1-5 at `7_1bw`, went the day before: M21.) None is kept: no teacher has been trained from scratch
+  without them, so there is no evidence either way yet. Still staged, outside this rule: the curriculum's one
+  staged-kill track on `d3first`, goriya's `d3first_7_49s_0~k...` (a curriculum start on it begins with kills
+  banked).
+- **A draw differs from the generation's only for a stated reason.** "The hearts and bombs draws are refitted from
+  2.0.2.0's whole games by default, a task differing only for a stated reason." `_generation.yaml` states the
+  default draws; a task whose resolved draw differs says why in `ram_randomization.reasons`. Without a reason on
+  record today (an error until one is written or the override goes): boss-aquamentus `chain_hp: 1.0`, wallmaster
+  `chain_hp: 1.0`, boss-manhandla `bombs: [2, 8]`. The default from the fitted table (`chain_hp` and `chain_bombs`
+  in `_generation.yaml`) waits for the refit from 2.0.2.0's whole games; until then the draws are 2.0.2.0's.
+- **Harvested starts are a named model's whole-game arrivals.** "Teachers may also start from arrivals harvested
+  from the previous model's whole games (real states from real play), the share a task setting." The share
+  (`harvested_fraction`) stays 0 until that harvest exists; a task that draws one names the model
+  (`arrivals_from`), and a harvest of another model, route or walk is an error (P2).
+
+The report compares draws with arrivals from whichever chains it is given: give it the whole game's
+(`--arrivals whole=whole:2.0.2.0`), where the bag is the one real play brings. A "look" row now also marks a door
+whose drawn bombs sit two or more from the arrivals' on average (where the task may use bombs).
+
 **Behind it:** [M2](training-mistakes.md#m2-harvested-states-from-another-route-or-an-old-route-order-nov-22-nov-24),
 [M6](training-mistakes.md#m6-every-reset-drew-a-spawn-layout-the-route-never-brings-nov-25),
 [M18](training-mistakes.md#m18-gleeok-trained-above-the-hearts-the-chains-bring-and-its-evaluation-started-where-it-trained-nov-30-dec-1),
@@ -146,9 +198,12 @@ Regenerate: `training_starts.py report --preset 2.0.1.0 --preset 2.0.2.0 --out d
 ## P2. Every input is of this code, this walk and this route
 
 **Check.** Was every file the run reads made on today's code, schema, route order and walk: the start states, the
-curriculum tracks, harvested states (and the namespace they come from), demonstrations, the rehearsal cache, the
-`chain_hp` table? A track, a demo or a table is tied to what it was made on by name only; nothing fails when it is
-stale.
+curriculum tracks, harvested states (and the namespace they come from, and the model whose games they are of),
+demonstrations, the rehearsal cache, the fitted `chain_hp` table (and the model it was fitted from)? A track or a
+demo is tied to what it was made on by name only; nothing fails when it is stale. A harvest of
+`triforce.arrivals` and a table of `triforce.chain_hp --model` record what they were made from and under which
+route and walk (2.0.3.0), and are refused when that is not what the tasks name; the older ones of each record
+nothing.
 
 **How.**
 
@@ -162,6 +217,15 @@ stale.
   --summary` (a job): every track's first state against today's reset of its seed state (`stale`, `no-state`).
 - `python -m triforce.harvest_audit audit --snapshot NAME --out FILE.json` whenever a start is harvested
   (`harvested_fraction` above 0, a PPO arm's own arrivals).
+- A harvest of a model's whole games (2.0.3.0, `harvested_fraction` above 0 with `arrivals_from`): `python -m
+  triforce.arrivals check DIR --model NAME --route d3first` reads its `harvest.json` (exit 1 and the reason when the
+  harvest is of another model or route, or was last validated against another route, walk or state format than this
+  checkout's; `lab.train` refuses the same through `inputs.check_harvested`); after a route change or a re-walk,
+  `python -m triforce.arrivals validate DIR` (a job) checks every state against today's route again.
+- The fitted table: `training_inputs.py --tree .` prints, beside its date, what the table says it was fitted from
+  and whether the route's steps or the walk have changed since (`triforce.chain_hp.table_problems`; a table of the
+  old format says nothing, in bold). Once `_generation.yaml` names the model (`arrivals_from`), a table fitted from
+  another is refused when a task that draws from it is loaded for training.
 - Demonstrations: `lab.train` refuses a demo file whose `action_schema` differs or is missing, and `check_demos` one
   whose observation does not match the network; read the refusal before working around it.
 - Stage 2: where do the record's sources come from (an `entries` harvest of an older walk?), and are the student's
@@ -190,6 +254,9 @@ and `_generation.yaml`; a value nobody looked at can sit in a base file for roun
   mean to change>`: it refuses before the first iteration and lists every other difference. Across generations
   `code` and `data` differ by design; name them knowingly, and read P2 for the data.
 - After the first iteration: `triforce manifest diff <previous run> <new run>`, read in full.
+- The start rules (2.0.3.0, P1): a hearts or bombs draw that differs from `_generation.yaml`'s without a reason, and
+  a staged kill without evidence, are errors in `training_starts.py`'s "Start rules" and bold in
+  `training_inputs.py`'s "start rules" column; `tests/test_starts.py` holds every `d3first` task to them.
 
 **Reference.** [`docs/preflight/inputs.md`](preflight/inputs.md): every 2.0.1.0 and 2.0.2.0 teacher trained with clips
 on and `off_share 0`, but `equipment-room@d3first` (off: the owner's Nov 25 exception); the network `hitnet 768`
@@ -317,6 +384,13 @@ doesn't, what would it miss?
   P1's report; or from the step-1 harvest's arrivals), broken down by hearts on arrival (`room_arrivals.py`)?
 - An arm: which scopes do its keys play, and do paired chains (seeds 0-299 or 1000-1299) cover them?
 - Hearts lost a visit and time in the room beside success: the "♥ lost" column of P1's report, the chains' `linger`.
+- A segment from a saved state: play it from whole-game arrivals too, and read the two side by side (2.0.3.0): a
+  saved state judges the room with that state's hearts and bag (M24: Dungeon 7 read 81.3% and 93.4% from its two
+  saved states while the whole game passed 67.7% of the runs that entered it). `python -m triforce.arrivals plan
+  NAME --team TEAM --arrivals SET [--segments d7,post-d5]` prints the queue command (each segment as `<segment>`
+  from `--from STATE` and `<segment>-arrivals` from `--from STATE --arrivals SET`: one arrival of the named model's
+  whole games at that door a run, picked by the run's seed); `python -m triforce.arrivals compare --dir FOLDER`
+  prints both rates, their difference and the hearts and bombs each start held.
 
 **Reference.** The chains' rows of [`docs/preflight/starts.md`](preflight/starts.md) ("♥ lost", hearts on arrival)
 for every door, for both versions' teachers.

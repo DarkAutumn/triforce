@@ -36,20 +36,10 @@ obs:
   objective: true
   target: true
 ram_randomization:
-  hp:
-  - 0.15
-  - max
-  full_hp: 0.5
   chain_hp: 0.5
-  bombs:
-  - 0
-  - 8
-  bombs_share: 0.5
-  room_kills:
-    (9, 0x14):
-    - 1
-    - 4
-  room_kills_share: 0.5
+  reasons:
+    chain_hp: 'Round 29''s third round (specialists/like-like.yaml): half the resets into a profiled room take the
+      hearts chains bring there (9:0x41 and 9:0x51 are entered with under four).'
 items:
   bombs: tenth
 clips:

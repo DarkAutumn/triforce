@@ -8,7 +8,8 @@ A task (``specialists/<name>.yaml`` or an experiment's yaml) declares:
   glob that matched nothing was dropped and the family trained on the others).
 - ``harvested_fraction`` > 0: harvested start states the resets draw; **the family's harvested dir must hold some
   of its namespaces** (``check_harvested``; the native pool refuses too, at build and when a file goes missing under
-  a running pool).
+  a running pool), **and be a harvest it may draw** (2.0.3.0, ``triforce.arrivals``: of the model ``arrivals_from``
+  names, of its route, validated against today's route, walk and state format; M2, M3).
 - ``curriculum.enabled``: a track for **every seed state, except those ``curriculum.untracked`` declares** (globs of
   state names; ``check_curriculum``: a seed state without a track trained without one, seen only in ``run.json``).
 - ``demos: {files, coeff[, groups]}``: demonstration files the trainings clone; **every file must be in the demos data
@@ -66,14 +67,23 @@ def _routes(config) -> str:
 
 def check_harvested(config, states_dir=None) -> list[str]:
     """The harvested start states the family draws (``harvested_fraction`` > 0; none drawn: []); raises
-    ``MissingInput`` when it draws them and its harvested dir holds none of its namespaces."""
+    ``MissingInput`` when it draws them and its harvested dir holds none of its namespaces, or (2.0.3.0) when the
+    harvest is not one it may draw (``arrivals.harvest_problems`` of the folder the family's states are in: the
+    harvest of another model than the task's ``arrivals_from``, of another route, or last validated against another
+    route, walk or state format than this checkout's; a task that names a model also needs the harvest to say what it
+    is of, its ``harvest.json``)."""
     if config.harvested_fraction <= 0:
         return []
     found = config.resolve_harvested_states(states_dir)
+    folder = config.harvested_dir(states_dir)
     if not found:
-        folder = config.harvested_dir(states_dir)
         raise MissingInput(f"{config.name} draws {config.harvested_fraction:.0%} of its resets from harvested start "
                            f"states and {folder} holds none ({_routes(config)}){_where('harvested', folder)}")
+    from .arrivals import harvest_problems  # pylint: disable=import-outside-toplevel
+    problems = harvest_problems(Path(folder).parent, config.arrivals_from, config.to_dict().get('state_routes'))
+    if problems:
+        raise MissingInput(f"{config.name} draws {config.harvested_fraction:.0%} of its resets from harvested start "
+                           f"states it may not draw: {'; '.join(problems)}")
     return found
 
 

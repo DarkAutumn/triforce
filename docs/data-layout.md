@@ -327,6 +327,13 @@ Two facts frame everything below:
   it stands (exit 1 on an invalid state); a training reset refuses a harvested start off the route's progress
   (`zelda::objectives::start_on_route`) and a chain's harvest writes none. Run it on a snapshot before it is set
   current and before a retrain.
+- **What made it (2.0.3.0):** a harvest of `python -m triforce.arrivals harvest --model NAME` (a model's whole-game
+  arrivals, from its replays) has `harvest.json` at its root, beside the family folders: the model, the games, the
+  code, the doors with their counts, and the route's steps, the walk and the state format its states were last
+  validated against. `python -m triforce.arrivals check DIR` reads it, and a training whose task names the model
+  (`arrivals_from`) or a chain started `--arrivals` refuses a folder of another model or route, or one validated
+  against another route, walk or format (`arrivals validate DIR` checks every state again). A chain's own
+  `--harvest` and the snapshots made before write none: what made them is still unrecorded.
 - **Nature:** shared data set. **Backup:** none for main's folder (783M); a removed worktree's harvests are under
   `/backup/triforce/worktree-data/<date>_<branch>/`.
 
