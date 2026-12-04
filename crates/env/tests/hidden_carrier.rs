@@ -340,11 +340,11 @@ fn no_stalfos_is_a_carrier_seen_carrying_or_not() {
     }
 }
 
-/// The memory travels with an in-memory snapshot and is none after a state decoded from bytes
-/// (`Session::snapshot`/`restore`): restored after the pickup, the snapshot still knows the carrier; the same
-/// machine as a state file's bytes is a first look, which sees no treasure on any Gibdo.
+/// The memory travels with a snapshot and with the state file a session writes (`TFZSTATE` 7 carries the watch,
+/// `zelda::state_file`), and a version 6 file of the same machine is a first look: restored after the pickup, the
+/// snapshot and the version 7 file still know the carrier; the version 6 file sees no treasure on any Gibdo.
 #[test]
-fn a_snapshot_keeps_what_was_seen_and_a_state_file_is_a_first_look() {
+fn a_snapshot_and_a_version_7_file_keep_what_was_seen_and_a_version_6_file_is_a_first_look() {
     let Some(mut r) = Run::enter("d3first_5_66s_0", D5_66, &[]) else { return };
     r.monsters_out();
     r.poke(ROOM_FLAGS + 0x66, r.peek(ROOM_FLAGS + 0x66) | ITEM_TAKEN);
@@ -352,15 +352,20 @@ fn a_snapshot_keeps_what_was_seen_and_a_state_file_is_a_first_look() {
     assert!(r.seen() && !treasure_on_monster(r.c.session().state().ram()));
     let snapshot = r.c.session().snapshot();
     assert!(snapshot.watch.treasure_carrier_seen(r.c.session().state().ram()));
-    let store = TfzStore::new();
-    let decoded = store.decode(&store.encode(&snapshot).unwrap()).unwrap();
-
-    let state = r.c.session_mut().restore(&decoded).clone();
-    assert!(!state.watch().treasure_carrier_seen(state.ram()), "bytes carry no watch: a first look");
     let carriers = |state: &zelda::GameView| -> BTreeSet<u8> {
         zelda::bomb_windows::bomb_carriers(state, state.bombs(), false, false).iter().map(|e| e.index).collect()
     };
+    let store = TfzStore::new();
+    let version_7 = store.decode(&store.encode(&snapshot).unwrap()).unwrap();
+    let state = r.c.session_mut().restore(&version_7).clone();
+    assert!(state.watch().treasure_carrier_seen(state.ram()), "a version 7 file carries the watch");
+    assert_eq!(carriers(&state), slots(&[2, 3]), "the file's watch knows the carrier");
+
+    let version_6 = store.decode(&common::version_6(&snapshot)).unwrap();
+    let state = r.c.session_mut().restore(&version_6).clone();
+    assert!(!state.watch().treasure_carrier_seen(state.ram()), "a version 6 file carries no watch: a first look");
     assert_eq!(carriers(&state), slots(&[1, 2, 3]), "nothing hidden is told: every Gibdo alike");
+
     let state = r.c.session_mut().restore(&snapshot).clone();
     assert!(state.watch().treasure_carrier_seen(state.ram()));
     assert_eq!(carriers(&state), slots(&[2, 3]), "the snapshot's watch knows the carrier");

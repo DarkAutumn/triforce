@@ -10,7 +10,7 @@
 
 mod common;
 
-use common::{MachineState, TfzStore, ZCore, open_core};
+use common::{TfzStore, ZCore, open_core, version_6};
 use env::StateStore;
 use env::config::{GameData, RamRandomization};
 use env::curriculum::{Curriculum, CurriculumSpec};
@@ -104,15 +104,6 @@ fn a_save_load_and_a_trial_mid_room_leave_the_next_observation_bit_identical() {
     env.session_mut().trial(action(41), None).unwrap();
     assert_eq!(*env.session().state().watch(), watch);
     assert_eq!(env.step(action(40)).unwrap().obs, first);
-}
-
-/// The file a build before `TFZSTATE` version 7 wrote of `snapshot`: the machine and the flags, version 6 (the
-/// machine's bytes are today's: `zcore::state_file`).
-fn version_6(snapshot: &SessionSnapshot<MachineState>) -> Vec<u8> {
-    let flags = zelda::state_file::flags(snapshot);
-    let mut bytes = zcore::state_file::encode(&common::rom().unwrap(), &snapshot.machine, flags);
-    bytes[8..10].copy_from_slice(&6u16.to_le_bytes());
-    bytes
 }
 
 #[test]

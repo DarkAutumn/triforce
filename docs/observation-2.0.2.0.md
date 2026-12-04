@@ -556,7 +556,8 @@ player who counts from the shot he saw has the beat. The counter's lowest bit he
 **Now.** The watch keeps the count (`zelda::watch::Watch::beat`): the frames since a Blue Wizzrobe's magic shot (`$58`,
 made only by asm:Wizzrobe_ShootMagicShot58) was last seen to appear in a monster slot, modulo 32, on every frame the
 counter moves; none until one is seen; forgotten as soon as play in the room ends (any game mode but 5: the scroll
-out, a cellar, a death), with a load, and unknown on the watch's first frame as for a state loaded mid-room. A shot
+out, a cellar, a death) and with a door state's load; kept by a load inside the room from a state file that carries
+the watch (`TFZSTATE` 7), unknown on the first frame of a watch that starts with nothing saved (a version 6 state). A shot
 refused for want of a slot only sounds (asm:Wizzrobe_ShootMagicShot) and is not counted: the cautious side. Two
 columns at `room_state`'s end, filled where it matters, with a Blue Wizzrobe `$23` in a slot:
 
@@ -641,10 +642,11 @@ is played. It is one `bool` (`Watch::treasure_carrier`), plain data for a state 
 
 - **A training reset into the room and a chain's room change** come through the room's entry (the start states are
   pre-entry states; a chain scrolls in), so the entering frames decide, as the owner's rule says.
-- **A state loaded mid-room without the watch** (bytes: a replay keyframe, a track point, `TFZSTATE` files today): the
-  first look counts as the entry. A treasure on the monster then is seen. One taken earlier in the same visit is not,
-  and the slot-1 monster is then told like the others: nothing hidden is told, and the only cost is that a player who
-  had watched from the door would know more. A state file that carries the watch has no such gap.
+- **A state loaded mid-room without a watch** (a version 6 file, a state the emulator alone wrote: a replay's cut,
+  `tf`'s states): the first look counts as the entry. A treasure on the monster then is seen. One taken earlier in
+  the same visit is not, and the slot-1 monster is then told like the others: nothing hidden is told, and the only
+  cost is that a player who had watched from the door would know more. A state file a session wrote (`TFZSTATE` 7,
+  the watch beside the machine) and a replay's states a live session recorded carry the watch and have no such gap.
 
 `zelda::bomb_windows` keeps the two apart by name: `never_drops(kind, slot)` is the game's truth; `known_no_drop` is
 that and `treasure_carrier_seen`; `is_bomb_carrier` (a group-2 type, a Vire only where it can die outright) leaves

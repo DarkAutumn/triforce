@@ -109,6 +109,15 @@ pub fn encode_state(snapshot: &zelda::SessionSnapshot<MachineState>) -> Result<V
     Ok(zelda::state_file::encode(&rom, snapshot))
 }
 
+/// The file a build before `TFZSTATE` version 7 wrote of `snapshot`: the machine and the flags, version 6 (the
+/// machine's bytes are today's: `zcore::state_file`).
+pub fn version_6(snapshot: &zelda::SessionSnapshot<MachineState>) -> Vec<u8> {
+    let flags = zelda::state_file::flags(snapshot);
+    let mut bytes = zcore::state_file::encode(&rom().unwrap(), &snapshot.machine, flags);
+    bytes[8..10].copy_from_slice(&6u16.to_le_bytes());
+    bytes
+}
+
 /// A decoded `TFZSTATE` file as a session snapshot.
 pub fn read_state_file(path: &Path) -> Result<zelda::SessionSnapshot<MachineState>, env::EnvError> {
     let err = |e: &dyn std::fmt::Display| env::EnvError::State(format!("{}: {e}", path.display()));

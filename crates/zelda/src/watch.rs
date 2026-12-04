@@ -504,8 +504,9 @@ impl Watch {
     /// that reads 0 here: the counter's phase, which nothing shows before a shot, is a player's from the first shot he
     /// sees, by counting. The counter runs on every frame the NMI runs, paused or not, and so does this count. A shot
     /// is seen when its object (`$58`) appears in a monster slot (a shot refused for want of a slot only sounds, and
-    /// is not counted). Leaving play in the room (any game mode but 5: the scroll out, a cellar, a death) forgets it;
-    /// the watch's first frame knows none, as a state loaded mid-room.
+    /// is not counted). Leaving play in the room (any game mode but 5: the scroll out, a cellar, a death) forgets it.
+    /// A state file a session wrote carries it with the watch (`TFZSTATE` 7, kept by a load inside the room); a watch
+    /// that starts with nothing saved (a version 6 state loaded mid-room) knows none on its first frame.
     pub fn beat(&self) -> Option<u8> {
         self.beat
     }
