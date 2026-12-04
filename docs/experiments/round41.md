@@ -4,6 +4,39 @@ The fresh generation 2.0.2.0 trained on r41-int's code (d3a96425: cheated items 
 action schema 4 with WAIT D and the off-grid mask, observation schema 11, the teacher health check, the training
 speed work, all 285 `d3first` states re-walked; decisions 2026-11-28 "What goes into 2.0.2.0").
 
+## Summary
+
+- **The result: `gen2-one/a4-dig-s2` is 2.0.2.0** (landed Dec 3; `docs/model-versions.md` "2.0.2.0"). The whole game
+  from console power on: **315 of 1000 on fresh seeds 1000-1999** (c1-768, the generation's network before any PPO,
+  236 there: +7.9 ± 2.0 paired) and **317 of 1000 on seeds 0-999 (2.0.1.2: 222, +9.5 ± 2.0 paired)**, the seeds its
+  ancestors were chosen on. Faster too, the generation's yardstick: the median win 36:39.4 (2.0.1.2 37:32.4), 225
+  wins inside 37:00 (41), the fastest win with nothing cheated 35:44.369 (36:47.348). One scope is behind 2.0.1.2:
+  Dungeon 6 from its entrance, −5.8 ± 1.4 (the Wizzrobes). "The best network" (§8) has the tables.
+- **Built before it trained (Nov 28-29):** action schema 4 (WAIT with a direction, the off-grid press), observation
+  schema 11 (only what a player could learn), cheated items on demand, the bomb budgets, the teacher health check,
+  the training speed work, all 285 `d3first` states re-walked; every curriculum track and the Darknut
+  demonstrations made again ("The data the new code invalidated").
+- **Stage 1 (Nov 29-Dec 2):** fourteen teachers by gen1's recipes, each shipped checkpoint judged healthy. The
+  overworld was rerun after two dead cave tracks. The first fourteen were worse than gen1's in the whole route (10.0%
+  of 300 against 14.0%), so five were trained again with the room's real conditions (Teach61: Gleeok, the walkers,
+  Manhandla, the Goriyas, Digdogger); the team `gen2-teachers-b` ends 23.7% ("The teachers", "The fourteen ships").
+- **Stage 2 (Dec 2-3):** everything recorded again; `gen2-one/im768` (18.7% of 300) and one correction round,
+  `gen2-one/c1-768` (20.7%; within two standard errors of the teachers on every scope, a little under them nearly
+  everywhere). Its official measurement: 224 of 1000 whole games from power on, level with 2.0.1.2's 222 before any
+  PPO, and already faster (154 wins inside 37:00 against 41).
+- **The PPO stage (Dec 3):** four arms, two seeds each. Arm 1 (Dungeon 9, Ganon free) cleared on its target and is
+  worth about a point of whole games on fresh seeds; arm 2 (Dungeon 7, every key held) is out; arm 3 (Dungeon 3,
+  Manhandla free) worked on one seed of two (+5 on Dungeon 3 on fresh seeds); arm 4 (Digdogger free, alone, on
+  arrivals harvested from whole games) cleared on both seeds: 315 fresh whole games each. The line is c1-768 → a1-d9-s2
+  → a3-d3-s2 → a4-dig-s2.
+- **What it taught:** the saved states of Dungeons 7 and 6 carry bags the game never brings, so their scopes
+  overstate and their harvests mislead (§5, training-mistakes M24): the whole game from power on is the judge. Free
+  a key whose teacher is the loss at what runs bring, give it a third of the games, harvest its starts from whole
+  games, rehearse the rest; holding a key on its teacher did nothing in two arms; a pick made on seeds 0-999 is
+  confirmed on fresh seeds.
+- **Next:** 2.0.2.1 candidates by arm 4's recipe (the Wizzrobes first, then Gleeok, the Goriyas' 7x1b, Patra;
+  `backlog.md` "2.0.2.1 candidates"); 2.0.3.0's code on `r42-int`.
+
 ## Stage 1: the group teachers (Stage59)
 
 ### The data the new code invalidated

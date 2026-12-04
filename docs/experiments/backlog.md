@@ -446,6 +446,37 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   That 1000-run check is officially 2.0.1.0; any change after it bumps the last number (2.0.1.1, ...); the next
   retrain is 2.0.2.0.
 
+### 2.0.2.1 candidates (Dec 3; round41.md "The best network")
+
+What 2.0.2.0 (`gen2-one/a4-dig-s2`) still loses, in the order to try, each as one PPO arm from it by **arm 4's
+recipe** (round41.md §7): the one key free (`--teacher-weight KEY@d3first=0`), a third of the games, the earlier
+freed keys (Ganon, Manhandla, Digdogger) carried as free families and left out of `--rehearse-keys`, every other
+key rehearsed ×3, the starts (0.67) the network's own every-room arrivals harvested from whole games from power on
+(seeds 400000+), critic 0.05, 100 iterations, two seeds; judged by the whole game from power on, 1000 runs on seeds
+0-999 paired with 2.0.2.0's official file, then on fresh seeds 1000-1999 (315 to beat), with the room's ends a
+visit and hearts lost beside it. An arm that clears on both seeds lands as 2.0.2.1. Ends are of 2.0.2.0's 1000
+whole games on seeds 0-999.
+
+1. **The Wizzrobes free** (6:0x3a 54 ends, 6:0x2c 44, 9:0x30 20; Dungeon 6 from its entrance is the one scope behind
+   2.0.1.2, −5.8 ± 1.4). 6:0x2c is the copy's loss (2.5% of visits for the teachers, 8% here; the draw at `6_2ce` is
+   8.1 hearts and 29% full where the game brings 6.6 and 7%), 6:0x3a the teacher's level. Held, the key did not
+   move (arm 1). It plays 15 rooms in two dungeons: watch Dungeon 9's (9:0x10, 9:0x30, 9:0x17), and a freed Wizzrobe
+   was a coin flip in 2.0.1.x (arms 10, 11) at fewer games.
+2. **Gleeok** (4:0x13, 50 ends): the copy a little under its teacher (5.3% of visits against 3.1%).
+3. **The Goriyas' 7:0x1b** (40 ends, and 7:0x2a's 27 that follow from the hearts lost before it): the game reaches
+   7:0x1b with no bomb in 69% of arrivals, the saved states with 5, so only a whole-game harvest shows the room.
+4. **Patra's 9:0x52** (37 ends; Dungeon 9 passes 66% of the runs that reach it).
+
+**The Dungeon 7 and Dungeon 6 saved states' bags** (round41.md §5, training-mistakes M24): both Dungeon 7 states
+carry 8 bombs where the whole game brings 1.9 on average and never 8, both Dungeon 6 states 6 where three runs of
+four bring none (Dungeon 4's carry 1 for 4.7, Dungeon 2's none for about 2). Until they carry what the game brings,
+their scopes overstate (Dungeon 7 84.2% and 94.1% from its states, 77% in the whole game), no arm there can be
+judged or harvested from them, and the official measurement's two rates for each are not the game's. To do: set
+each state's bag to the whole games' typical arrival (2.0.2.0's `route-po` replays have every arrival), or report
+the segments from harvested whole-game arrivals beside the states (2.0.3.0 does the second by decision 2026-12-03,
+"Training starts match real play"). A change of the states is a change of the official measurement: with the
+lead, before the next version is measured.
+
 ## Carried over from the old backlog
 
 - **Link never learns to pick up items with the boomerang** (the owner, Nov 23; an idea, not scheduled, not part of
