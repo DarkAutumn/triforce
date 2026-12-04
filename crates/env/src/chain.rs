@@ -44,6 +44,7 @@ use zelda::power_on;
 use zelda::room::Wavefront;
 use zelda::goals::{GoalRecord, GoalTracker, step_goals};
 use zelda::supply::{DropNote, SupplyStats, SupplyTracker};
+use zelda::wall_fights::WallBombStats;
 use zelda::{Action, ActionKind, Change, LoadOptions, MapLocation, Nes, Session};
 
 /// Default run cap.
@@ -390,6 +391,9 @@ pub struct RoomRecord {
     pub beams: BeamStats,
     /// Darknut hits, kills and fight frames from the clump spot (`zelda::clump`, Clump58; JSON `clump_<field>`).
     pub clump: ClumpStats,
+    /// The bombs at the wall the visit's step leaves through: when the first went down, what they caught, when the
+    /// wall opened (`zelda::wall_fights`, 2.0.3.0; JSON `wall_bomb_<field>`).
+    pub wall_bomb: WallBombStats,
     pub cheated: ItemCounts,
     /// Dodongo stuns and swallowed bombs during the visit ([`BossTransitions`]).
     pub boss_stuns: u32,
@@ -474,6 +478,7 @@ impl RoomRecord {
             bombs: BombStats::default(),
             beams: BeamStats::default(),
             clump: ClumpStats::default(),
+            wall_bomb: WallBombStats::default(),
             cheated: ItemCounts::default(),
             boss_stuns: 0,
             boss_eats: 0,
@@ -544,6 +549,9 @@ impl RoomRecord {
         }
         for (name, value) in self.clump.fields() {
             o.insert(format!("clump_{name}"), json!(value));
+        }
+        for (name, value) in self.wall_bomb.fields() {
+            o.insert(format!("wall_bomb_{name}"), json!(value));
         }
         for (name, value) in self.clips.fields() {
             o.insert(format!("clip_{name}"), json!(value));
@@ -1234,6 +1242,8 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             }
             None => None,
         };
+        let gc = self.objectives.as_ref().expect("run started");
+        let wall = gc.wall_event(&change.previous, &change.state);
         let summary = self.linger.summary();
         let result = self.result.as_mut().unwrap();
         let record = result.rooms.last_mut().expect("room record");
@@ -1245,6 +1255,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         record.bombs.update(&change);
         record.beams.update(&change);
         record.clump.update(&change);
+        record.wall_bomb.update(&change, wall, record.frames);
         record.clips.update(&change);
         record.hits += u32::from(change.health_lost > 0.0);
         record.hits_dealt += change.observed.hits() as u32;

@@ -1137,6 +1137,16 @@ pub struct BombRules {
     /// does not. Each room's game.yaml treasure is bombs and the route has a step leaving it through a bomb wall.
     /// `crate::objectives::GameCompletion::wall_first`.
     pub wall_first_rooms: BTreeSet<MapLocation>,
+    /// `wall_fight_rooms: [{level, room}, ...]` (2.0.3.0, off: `d3first` lists none; the owner, Nov 30: "push hard
+    /// north, drop the bomb to open the wall (hopefully kill stalphos with the bomb too) and fight stalphos while
+    /// waiting for the bomb to go off"; docs/experiments/wall-fights.md): on a step that leaves one of these rooms
+    /// through one of its own bomb walls, the wall comes before the room's fight and its treasure: until the wall's
+    /// bomb is laid the objective is the spot the wall is bombed from, as in a room the route only crosses (BOMB at
+    /// the wall, on demand with an empty bag); then the room is played in today's order, the fuse running under the
+    /// fight. With an empty bag the order is today's on a step that takes the room's own bombs (3:0x5b: its four
+    /// open the wall, nothing cheated). The route has a step leaving each room through one of its bomb walls.
+    /// `crate::objectives::GameCompletion::wall_before_fight`.
+    pub wall_fight_rooms: BTreeSet<MapLocation>,
     /// `bomb_budgets: [{level, room, cap: N, floor: M}, ...]` (2.0.2.0, the owner, Nov 28: "We have a bomb minimum,
     /// which is fine, but I also want to add a 'use at most x bombs'"): the owner's own bomb budget for a room. In
     /// it BOMB is a weapon (a `tenth` or `required` family's mode, or the step's, is `free` there) for at most N
@@ -1185,6 +1195,7 @@ impl BombRules {
                 "carrier_targets",
                 "bomb_budgets",
                 "wall_first_rooms",
+                "wall_fight_rooms",
                 "tenth_off",
             ],
             &what,
@@ -1235,6 +1246,10 @@ impl BombRules {
             carrier_targets: flag(v, "carrier_targets", &what)?,
             bomb_budgets: budgets,
             wall_first_rooms,
+            wall_fight_rooms: rooms("wall_fight_rooms", &["level", "room", "in_cave"])?
+                .into_iter()
+                .map(|(loc, _)| loc)
+                .collect(),
             tenth_off: rooms("tenth_off", &["level", "room", "in_cave"])?.into_iter().map(|(loc, _)| loc).collect(),
         })
     }
@@ -1990,6 +2005,17 @@ impl GameMap {
                     ));
                 }
             }
+            // A room whose wall the route bombs before its fight is left through its own bomb wall.
+            for &loc in &rules.wall_fight_rooms {
+                let room = &rooms[&loc];
+                if !routes[route].iter().any(|s| s.location() == loc && room.bomb_walls.contains(&s.exit)) {
+                    return err(format!(
+                        "routes.yaml: bomb_rules: {route}: wall_fight_rooms {loc} needs a step leaving it through one \
+                         of its bomb walls {:?}",
+                        room.bomb_walls
+                    ));
+                }
+            }
         }
         let stretches: HashMap<String, Vec<Stretch>> =
             routes.iter().map(|(name, steps)| (name.clone(), stretches_of(steps))).collect();
@@ -2400,7 +2426,7 @@ const NOT_ROOM_MONSTERS: [&str; 18] = [
 
 /// The monsters a room makes on a fresh entry: its game.yaml list; none in an overworld cave; four blue Keese in a
 /// dungeon cellar, whatever its list (zelda-asm `mechanics.md`: mode 9 discards the list, asm:Spawn_AssignPositions).
-fn room_monsters(location: MapLocation, room: &GameRoom) -> i64 {
+pub(crate) fn room_monsters(location: MapLocation, room: &GameRoom) -> i64 {
     if location.in_cave {
         return if location.level == 0 { 0 } else { CELLAR_KEESE };
     }
@@ -4435,6 +4461,33 @@ mod tests {
         ] {
             let bad = format!("    wall_first_rooms: [{room}]\n");
             let err = load(&ROUTES_YAML.replacen(line, &bad, 1)).unwrap_err();
+            assert!(err.contains(error), "{room}: {err}");
+        }
+    }
+
+    /// 2.0.3.0 (the owner, Nov 30; docs/experiments/wall-fights.md): `wall_fight_rooms` is off: `d3first` lists no
+    /// room. A listed room is a dungeon room the route leaves through one of its own bomb walls (the four the finder
+    /// names, `crate::wall_fights`, load); a room no step leaves through a bomb wall, or off the route, is refused.
+    #[test]
+    fn the_wall_fight_rooms_are_route_data_and_none_is_listed() {
+        let map = GameMap::builtin();
+        assert!(map.bomb_rules["d3first"].wall_fight_rooms.is_empty());
+        assert!(!ROUTES_YAML.lines().any(|l| l.trim_start().starts_with("wall_fight_rooms:")));
+        let load = |routes: &str| GameMap::from_yaml(GAME_YAML, routes).map_err(|e| e.0);
+        let line = "    wall_first_rooms: [{level: 3, room: '0x5b'}]\n";
+        let with = |rooms: &str| ROUTES_YAML.replacen(line, &format!("{line}    wall_fight_rooms: [{rooms}]\n"), 1);
+        let four = "{level: 1, room: '0x53'}, {level: 9, room: '0x56'}, {level: 3, room: '0x5b'}, {level: 9, room: '0x20'}";
+        assert_eq!(
+            load(&with(four)).unwrap().bomb_rules["d3first"].wall_fight_rooms,
+            [loc(1, 0x53), loc(9, 0x56), loc(3, 0x5b), loc(9, 0x20)].into_iter().collect()
+        );
+        for (room, error) in [
+            ("{level: 3, room: '0x59'}", "needs a step leaving it through one of its bomb walls"),
+            ("{level: 1, room: '0x43'}", "needs a step leaving it through one of its bomb walls"),
+            ("{level: 3, room: '0x0b'}", "no dungeon room of the route's steps"),
+            ("{level: 1, room: '0x53', order: first}", "order"),
+        ] {
+            let err = load(&with(room)).unwrap_err();
             assert!(err.contains(error), "{room}: {err}");
         }
     }

@@ -1491,6 +1491,32 @@ drawn on that monster where the room has one to show, asm:Item_MoveAndDrawRoomIt
   wall, out with 7; in with 0, the fight (no bomb in the bag), the bombs, the wall by one of them, out with 3. Before
   (2.0.0.6's floor judged on entering) a full bag crossed the room, left its four and came out with 7. `d2first`
   names no such room.
+- **The wall before the fight** (2.0.3.0, off: routes.yaml `bomb_rules: {wall_fight_rooms}` lists no room;
+  docs/experiments/wall-fights.md; the owner, Nov 30: "push hard north, drop the bomb to open the wall (hopefully
+  kill stalphos with the bomb too) and fight stalphos while waiting for the bomb to go off"): on a step that leaves a
+  listed room through its own bomb wall, while the wall is intact and no bomb has been laid at it this visit, the
+  room objective is none (`GameCompletion::wall_before_fight`): no fight, no treasure, so the objective is the way
+  out, the spot the wall is bombed from, with the room behind it the next room. The mask and the cheat ledger follow
+  from that as in any room the route crosses to a wall: BOMB is kept to the wall, and with an empty bag it is offered
+  on demand (`env::objective::wall_is_next`). A bomb laid in the wall's reach, Link's own or the on-demand one
+  (`GameCompletion::laid_at_route_wall`), ends it for the visit and the room is played in today's order while the
+  fuse runs (asm:Bomb_StateTimes: the blast 48 frames on; asm:Bomb_TryOpenWall and asm:Door_Update: the wall open 80
+  frames on). With no bomb of his own Link keeps today's order on a step that takes the room's own bombs (3:0x5b:
+  the fight's four open the wall, nothing cheated); 3:0x5b's floor and its `wall_first_rooms` ordering are judged as
+  before. `crates/env/tests/wall_fights.rs` plays the four rooms both ways.
+- **The finder and the visit's wall bomb** (`crates/zelda/src/wall_fights.rs`, `triforce/wall_fights.py`):
+  `wall_fights::wall_steps` lists every step of a route that leaves through a wall a bomb opens with what it is
+  (`fight`: it opens the wall on that visit and the plan fights the room; `open`: an earlier step opened it, from
+  either side, asm:Door_Update; `empty`: no monster on the visit; `crossing`), from route data alone
+  (`_native.wall_fight_steps`, `python -m triforce.wall_fights rooms [--all]`). A chain's room record holds the
+  visit's bombs at the wall its step leaves through for any model (`wall_bomb_laid`, `wall_bomb_laid_frame`,
+  `wall_bomb_laid_alive`, `wall_bomb_hits`, `wall_bomb_kills`, `wall_bomb_opened`, `wall_bomb_open_frame`:
+  `wall_fights::WallBombStats`, fed by `GameCompletion::wall_event`; hits and kills are the look-ahead's own credit
+  on the step that laid the bomb, `wall_fights::look_ahead_hits`: a beam's or a sword's hit landing on that step is
+  left out, which `bomb_hits` counts); `python -m triforce.wall_fights records RUNS.jsonl...` prints the
+  fight rooms' table from chain records, and `... passes REPLAY...` (a queue job for many) reads any replay frame by
+  frame, a take of the owner's as a chain's: each bomb, the wall it reaches, the monsters inside its blast and those
+  it hurt and killed, the frame the wall opened (`BombWatch`, RAM alone).
 
 ### Route goals (`crates/zelda/src/goals.rs`, `run_stats.py`; round 40)
 
@@ -1613,6 +1639,14 @@ the fight; `kill` is `reward-clump-kill`, the value per Darknut's worth of healt
 the shaping scale; training envs only. A chain's room record counts the fight from the spot for any model
 (`clump_hits`, `clump_spot_hits`, `clump_kills`, `clump_spot_kills`, `clump_fight_frames`, `clump_spot_frames`:
 `zelda::clump::ClumpStats`, a step counted by where it began).
+The wall bomb's kills (2.0.3.0, docs/experiments/wall-fights.md; off by default, absent from the task JSON while off):
+`reward.wall_bomb_kill` (≥ 0) is `reward-wall-bomb-kill`, the value per monster the bomb laid at the wall the route
+leaves the room through kills, as the look-ahead credits the step that lays it (`GameCompletion::wall_event`,
+`zelda::wall_fights::look_ahead_kills`: the step's credited hits less what it saw land, a share whose damage is the
+monster's health at the step's end or more; a beam's or a sword's hit landing on that step is not the bomb's), times
+the shaping scale, beside what any bomb pays (`penalty-bomb-used`, `reward-bomb-hit`); training envs only. Above 0 it
+is refused at load (`SpecialistConfig::validate`) until the look-ahead's take-back lands: it is paid outside the
+ledger (`zelda::ledger`), which takes back no predicted kill a swing spoils (wall-fights.md §9, arm B; 5x24).
 The Goriya teacher's penalty (round 40, "The Goriya teacher"; the owner, Nov 26: "penalize attacking near projectiles
 if there's no enemies near the agent, and let the getting-hit penalty do the rest if there are nearby enemies"):
 `reward.exposed_attack_penalty` (default 0, off; ≥ 0) is `penalty-exposed-attack`, the value times the shaping scale,

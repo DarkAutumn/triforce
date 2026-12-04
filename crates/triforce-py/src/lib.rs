@@ -123,6 +123,44 @@ fn route_stretches<'py>(py: Python<'py>, route: &str) -> PyResult<Vec<Bound<'py,
         .collect()
 }
 
+/// The route's steps that leave their room through a wall a bomb opens (`zelda::wall_fights::wall_steps`: a dungeon
+/// bomb wall, an overworld rock wall), in step order, as dicts: `index`, `level`, `room`, `entry`, `exit` (N/S/E/W,
+/// or `cave` for a rock wall), `way` ('clips' or 'plain' for a row of one way, None: both ways'), `kind` (`fight`:
+/// the step opens the wall and the plan fights the room; `open`: the wall is open before the step, `opened_by` the
+/// step that opened it; `empty`: the room makes no monster on the visit; `crossing`: the plan kills none),
+/// `monsters` and `kills` (the room's on this visit, at most, and the plan's), `why` (what the fight is for) and
+/// `listed` (the room is one of the route's `bomb_rules: {wall_fight_rooms}`).
+#[pyfunction]
+#[pyo3(signature = (route=zelda::game_map::DEFAULT_ROUTE))]
+fn wall_fight_steps<'py>(py: Python<'py>, route: &str) -> PyResult<Vec<Bound<'py, pyo3::types::PyDict>>> {
+    use zelda::wall_fights::WallExit;
+    let data = context::data(py, None)?;
+    let map = &known_route(&data, route)?.map;
+    let listed = map.bomb_rules.get(route).map(|rules| &rules.wall_fight_rooms);
+    zelda::wall_fights::wall_steps(map, route)
+        .iter()
+        .map(|row| {
+            let d = pyo3::types::PyDict::new(py);
+            d.set_item("index", row.index)?;
+            d.set_item("level", row.location.level)?;
+            d.set_item("room", row.location.value)?;
+            d.set_item("entry", &row.entry)?;
+            d.set_item("exit", &row.exit)?;
+            d.set_item("way", row.way.map(|w| w.name()))?;
+            d.set_item("kind", row.kind.name())?;
+            d.set_item("opened_by", match row.kind {
+                WallExit::Open { by } => Some(by),
+                _ => None,
+            })?;
+            d.set_item("monsters", row.monsters)?;
+            d.set_item("kills", row.kills)?;
+            d.set_item("why", &row.why)?;
+            d.set_item("listed", listed.is_some_and(|rooms| rooms.contains(&row.location)))?;
+            Ok(d)
+        })
+        .collect()
+}
+
 /// routes.yaml `alternates` as dicts: `replaces` [(level, room, in_cave)] and `with` [step dicts, `index`
 /// counting within the alternate, `visit` as if it stood at the default route's step of its replaced room].
 #[pyfunction]
@@ -340,6 +378,7 @@ mod _native {
     use super::{
         families, game_rooms, own_models_until, paths, route_alternates, route_namespace, route_state, route_steps,
         route_stretches, routes, specialist_for, start_on_route, state_name, state_namespace, step_policy,
+        wall_fight_steps,
     };
     #[pymodule_export]
     use crate::config::PySpecialistConfig;

@@ -861,6 +861,18 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   - Then the design (open): the wall's bomb rewarded for the kills it makes, the wall offered as a target during the
     fight, the order of the objective (FIGHT then MOVE today), demos from a scripted line like the owner's.
     Measured on time a visit and hearts lost, at equal success.
+  - **Started (Wall65, Dec 3, branch `wall65`; nothing trained or walked: decisions 2026-12-03):**
+    docs/experiments/wall-fights.md has the rooms (`python -m triforce.wall_fights rooms`: 3x5b's last pass, 1x53,
+    9x56, 9x20 on the plain way), today's order and numbers, the game's rules, the designs and the one recommended:
+    the wall first, as route data (`bomb_rules: {wall_fight_rooms}`, off: no room is listed), then the fight under
+    the fuse; a term for the wall bomb's kills (`reward.wall_bomb_kill`, 0; refused at load, so arm B is blocked,
+    until the look-ahead's take-back for 5x24 lands: wall-fights.md §9, 5); the visit's wall bomb in the chain
+    record (`wall_bomb_*`) and read from any replay (`wall_fights passes`). Scripted demonstrations of his line are
+    allowed (Dec 3). The goal for this run (the owner, Dec 3, 1x53): "a reminder this run we want to try to get the
+    agent to bomb the wall while enemies are alive, bonus if they hit enemies": arm A lists 1x53 alone and passes on
+    success, hearts and frames a visit; `wall_bomb_laid` with `wall_bomb_laid_alive` >= 1 (the goal, which the switch
+    all but guarantees) is a diagnostic and `wall_bomb_hits` / `_kills` the bonus. His takes, his answers to its six
+    open questions and every measurement wait.
 - **What the network is told that a player might not know: the audit's rulings, for 2.0.3.0** (the owner, Dec 3; the
   audit is `/home/leculver/zelda/2.0.3.0-scout.md` part (b), 23 items, read-only on `r42-int`; his rule, Nov 28:
   "Give as much info as possible, but don't cheat"). The rulings, by the audit's item:

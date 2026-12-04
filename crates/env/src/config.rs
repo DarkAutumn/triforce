@@ -372,6 +372,13 @@ pub struct RewardConfig {
     /// hot zone"): fighting Darknuts from the clump spot (`zelda::clump`). Off by default (absent from the JSON).
     #[serde(default, skip_serializing_if = "ClumpSpotConfig::is_off")]
     pub clump_spot: ClumpSpotConfig,
+    /// 2.0.3.0 (docs/experiments/wall-fights.md; the owner, Nov 30: "train the bomb drop to kill more enemies instead
+    /// of clearing the room then dropping the bomb"): `reward-wall-bomb-kill` per monster the bomb laid at the wall
+    /// the route leaves the room through kills, as the look-ahead credits the step that lays it
+    /// (`crate::rewards::add_wall_bomb_kill`), scaled by `shaping_scale`. 0 = off, the default (absent from the JSON);
+    /// above 0 refused until the look-ahead's take-back lands (`validate`; wall-fights.md §9, arm B).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub wall_bomb_kill: f64,
     /// Multiplies every non-terminal reward and penalty (outcome fine-tuning, in [0, 1]); training's
     /// `--shaping-anneal` lowers it between rollouts.
     #[serde(default = "one")]
@@ -411,6 +418,7 @@ impl Default for RewardConfig {
             exposed_attack_penalty: 0.0,
             bomb_catch_min: 0,
             clump_spot: ClumpSpotConfig::default(),
+            wall_bomb_kill: 0.0,
             shaping_scale: 1.0,
             frame_penalty: 0.0,
             exit_health_weight: 0.5,
@@ -1461,6 +1469,7 @@ impl SpecialistConfig {
             ("reward.exposed_attack_penalty", self.reward.exposed_attack_penalty),
             ("reward.clump_spot.pull", self.reward.clump_spot.pull),
             ("reward.clump_spot.kill", self.reward.clump_spot.kill),
+            ("reward.wall_bomb_kill", self.reward.wall_bomb_kill),
             ("reward.sword_blocked_penalty", self.reward.sword_blocked_penalty),
             ("reward.beam_kill_reward", self.reward.beam_kill_reward),
             ("reward.beam_timed_reward", self.reward.beam_timed_reward),
@@ -1470,6 +1479,17 @@ impl SpecialistConfig {
             if !(value >= 0.0 && value.is_finite()) {
                 return Err(fail(key, format!("must be finite and >= 0, got {value}")));
             }
+        }
+        // wall65's review (FableStarts70 P2): the term pays the kills the look-ahead predicts on the laying step,
+        // outside the look-ahead ledger (`zelda::ledger`), which takes nothing back when a predicted hit doesn't land
+        // (a swing's knockback: 5x24, Bombs68). Arm B waits for that take-back (docs/experiments/wall-fights.md §9).
+        if self.reward.wall_bomb_kill > 0.0 {
+            return Err(fail(
+                "reward.wall_bomb_kill",
+                "is blocked until the look-ahead's take-back lands (the 5x24 fix): it would pay predicted kills a \
+                 swing can spoil, and nothing would take them back (docs/experiments/wall-fights.md §9, arm B)"
+                    .into(),
+            ));
         }
         if !(0.0..=1.0).contains(&self.reward.shaping_scale) {
             return Err(fail("reward.shaping_scale", "must be in [0, 1]".into()));
@@ -2417,6 +2437,8 @@ mod tests {
             "reward: {clump_spot: {pull: -0.05}}",
             "reward: {clump_spot: {kill: .nan}}",
             "reward: {clump_spot: {pull: 0.05, radius: 24}}",
+            "reward: {wall_bomb_kill: -0.5}",
+            "reward: {wall_bomb_kill: .nan}",
             "reward: {block_own_decay: 2}",
             "obs: {shooter: true}", // schema 11: entity_shooter is always filled, no switch
             "reward: {bomb_catch_min: -1}",
@@ -2466,6 +2488,14 @@ mod tests {
         let on = minimal("reward: {clump_spot: {pull: 0.1, kill: 0.5}}").unwrap();
         assert_eq!(on.reward.clump_spot, ClumpSpotConfig { pull: 0.1, kill: 0.5 });
         assert_eq!(on.to_json()["reward"]["clump_spot"], serde_json::json!({"pull": 0.1, "kill": 0.5}));
+        // 2.0.3.0: the wall bomb's kill term is off unless named, and absent from the JSON while off. Named, it is
+        // refused until the look-ahead's take-back lands (arm B blocked).
+        assert!(off.reward.wall_bomb_kill == 0.0 && off.to_json()["reward"].get("wall_bomb_kill").is_none());
+        let e = minimal("reward: {wall_bomb_kill: 0.5}").unwrap_err();
+        assert!(e.0.contains("reward.wall_bomb_kill") && e.0.contains("take-back"), "{e}");
+        let mut on = off.clone();
+        on.reward.wall_bomb_kill = 0.5;
+        assert_eq!(on.to_json()["reward"]["wall_bomb_kill"], serde_json::json!(0.5));
         let bad = |text: &str| SpecialistConfig::from_yaml(text, "t.yaml", None).is_err();
         assert!(bad(
             "name: t\nrooms: ['(1, 0x73)']\nsuccess: [exit-sideways]\n"
