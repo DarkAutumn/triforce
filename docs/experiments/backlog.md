@@ -446,6 +446,37 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   That 1000-run check is officially 2.0.1.0; any change after it bumps the last number (2.0.1.1, ...); the next
   retrain is 2.0.2.0.
 
+### 2.0.2.1 candidates (Dec 3; round41.md "The best network")
+
+What 2.0.2.0 (`gen2-one/a4-dig-s2`) still loses, in the order to try, each as one PPO arm from it by **arm 4's
+recipe** (round41.md §7): the one key free (`--teacher-weight KEY@d3first=0`), a third of the games, the earlier
+freed keys (Ganon, Manhandla, Digdogger) carried as free families and left out of `--rehearse-keys`, every other
+key rehearsed ×3, the starts (0.67) the network's own every-room arrivals harvested from whole games from power on
+(seeds 400000+), critic 0.05, 100 iterations, two seeds; judged by the whole game from power on, 1000 runs on seeds
+0-999 paired with 2.0.2.0's official file, then on fresh seeds 1000-1999 (315 to beat), with the room's ends a
+visit and hearts lost beside it. An arm that clears on both seeds lands as 2.0.2.1. Ends are of 2.0.2.0's 1000
+whole games on seeds 0-999.
+
+1. **The Wizzrobes free** (6:0x3a 54 ends, 6:0x2c 44, 9:0x30 20; Dungeon 6 from its entrance is the one scope behind
+   2.0.1.2, −5.8 ± 1.4). 6:0x2c is the copy's loss (2.5% of visits for the teachers, 8% here; the draw at `6_2ce` is
+   8.1 hearts and 29% full where the game brings 6.6 and 7%), 6:0x3a the teacher's level. Held, the key did not
+   move (arm 1). It plays 15 rooms in two dungeons: watch Dungeon 9's (9:0x10, 9:0x30, 9:0x17), and a freed Wizzrobe
+   was a coin flip in 2.0.1.x (arms 10, 11) at fewer games.
+2. **Gleeok** (4:0x13, 50 ends): the copy a little under its teacher (5.3% of visits against 3.1%).
+3. **The Goriyas' 7:0x1b** (40 ends, and 7:0x2a's 27 that follow from the hearts lost before it): the game reaches
+   7:0x1b with no bomb in 69% of arrivals, the saved states with 5, so only a whole-game harvest shows the room.
+4. **Patra's 9:0x52** (37 ends; Dungeon 9 passes 66% of the runs that reach it).
+
+**The Dungeon 7 and Dungeon 6 saved states' bags** (round41.md §5, training-mistakes M24): both Dungeon 7 states
+carry 8 bombs where the whole game brings 1.9 on average and never 8, both Dungeon 6 states 6 where three runs of
+four bring none (Dungeon 4's carry 1 for 4.7, Dungeon 2's none for about 2). Until they carry what the game brings,
+their scopes overstate (Dungeon 7 84.2% and 94.1% from its states, 77% in the whole game), no arm there can be
+judged or harvested from them, and the official measurement's two rates for each are not the game's. To do: set
+each state's bag to the whole games' typical arrival (2.0.2.0's `route-po` replays have every arrival), or report
+the segments from harvested whole-game arrivals beside the states (2.0.3.0 does the second by decision 2026-12-03,
+"Training starts match real play"). A change of the states is a change of the official measurement: with the
+lead, before the next version is measured.
+
 ## Carried over from the old backlog
 
 - **Link never learns to pick up items with the boomerang** (the owner, Nov 23; an idea, not scheduled, not part of
@@ -612,6 +643,35 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   the overworld its WAIT acted as a 2-frame pause; the new overworld teacher's long WAITs run into transitions (67
   and 87 frames). Measure again on the finished 2.0.1.0's saved 1000-run replays, per room, before choosing.
 
+  **Built (Act58, Nov 28, branch `act58`; action schema 4):** WAIT takes a cardinal direction and the lengths 0, 4, 8,
+  16 (the owner's "shift down"; MOVE keeps 4, 8, 16, 32: the one duration head indexes each kind's own lengths,
+  `zelda::actions::durations`). WAIT D presses D on its first frame only (Link turns; he moves a pixel or two where
+  the way is open), then nothing for its length, then the closing frame of no buttons every action but a MOVE keeps:
+  WAIT D 0 is 2 frames, WAIT D 4 is 6. Toward Link's facing it presses nothing (WAIT 0 is the closing frame alone);
+  a text `WAIT 8` without a direction is that one (`Action::resolved`, played and reported with Link's facing). The
+  turning frame is watched for interrupts like any other. The mask offers WAIT toward the facing always and another
+  cardinal where one frame of it is a turn the game takes (`actions::wait_turns`: not in a Like-Like's hold, not
+  dropped in a border band, not into a doorway, a door or out of the room, no Armos or gravestone square ahead); in a
+  shove still no WAIT (Noops52's mask unchanged). A 2.0.1.x network (schema 3) is refused, not converted.
+
+- **2.0.2.0's scope, decided Nov 28 evening** (decisions 2026-11-28 "What goes into 2.0.2.0"): every entry below
+  marked "for 2.0.2.0" is in, with these changes: keys are granted only when no key of the room's own (a drop or a
+  treasure) can still come; 8x4c gets no arrows (ARROW masked, crossed by the owner's line: a bomb north, round the
+  blocks, sword through the Pols Voices in the way) and no rupee top-up; 1x35's floor is 3, not 1; the clump spot is
+  an experiment from the 2.0.1.x networks first; the Goriyas' throw inputs become full observation members and the
+  blue Wizzrobe gets hints a player could learn (justified afterwards); a knockback input (where the shove lands)
+  beside today's mask. Out: statues, 9x16 northbound (the no-ring retrain), the no-ring measure. Training speed first.
+- [x] **A teacher's checkpoint accepted on its health, not success alone, for 2.0.2.0** (the owner, Nov 28: "Should
+  we also be checking teachers for random walks (aimless walking) before training the full models? I.e. not just
+  success rate, but wasted movement may need to be a secondary metric we check when accepting which iteration to use
+  for a teacher."; round40.md §7d: two gen1 teachers shipped after a late collapse). **Built** (TeacherCheck58,
+  Nov 28; docs/lab.md "A teacher's health"; decisions 2026-11-28 "A teacher's checkpoint is judged on its health"):
+  training logs per start room the shares of long tails, long post-kill times and long aimless walks beside success;
+  `python -m triforce.lab.health RUN` judges every saved checkpoint against each room's best so far and names the
+  last healthy one; `lab.train` writes `health.json` when a run ends, and every teacher consumer (the teacher term,
+  the rehearsal, `lab.record`, stage 2's recording and imitation, `r40_hit_data`, `eval-batch --teacher`) refuses a
+  flagged checkpoint without `--allow-unhealthy-teacher` and records its health. On gen1 it flags exactly the
+  Aquamentus and Ganon finals and passes their it675 / it720 and the other twelve.
 - **Bombs: no priming, for 2.0.2.0** (the owner, Nov 28): "I want to stop editing memory to 'prime' bombs." Today a
   wall that needs a bomb Link doesn't have gets one written into the bag up front (`zelda::cheats`, `wall_grant`),
   and taken back if unused (seed 817's 9x17 and 9x20: a bomb for about a second, never used). Instead: write nothing
@@ -621,7 +681,192 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   legal at zero bombs is at a required wall) that it leaked nowhere. Memory is then edited only when it matters.
   - **Keys**: probably less relevant (in a locked room without the key, the key is simply needed); when building
     this, test whether a key is ever granted and taken back unused, as bombs are, and fix it the same way if so.
-  - **Rupees**: today's behaviour stays; check it when this is built.
+  - **Rupees for arrows: the same, no priming** (the owner, Nov 28: "At 0 rupees in the ghoma fight, unmask arrow
+    firing, at 0 rupees and an arrow action, add the cheated rupee at that point, so we never add 1 then take it away
+    if not used"). Investigated (the lead, Nov 28): the fights do get their rupees today, primed: `zelda::cheats`
+    tops Link's rupees up on entry to the room's `requires_rupees` while the monster its arrows are for lives (Gohma
+    6x1c: 2, the route's reserve of 1 and a shot; Pols Voice 8x4c: 9; Ganon 9x42: 1, the silver arrow) and takes back
+    what is unused on leaving. Instead: write nothing up front; in those rooms, while the monster lives, ARROW is
+    offered at 0 rupees (the game refuses it at 0, asm:Arrow_Wield), and an ARROW at 0 grants the 1 rupee, then plays.
+    The shops (0x44's arrows, 0x34's food; `requires_rupees` 80 and 60) are a purchase, not an arrow: check them when
+    this is built.
+  **Built (Econ58, Nov 28; docs/architecture.md "Cheated items"):** nothing is written up front any more. BOMB is
+  offered with an empty bag (`zelda::cheats::CheatLedger::on_demand`, `Session::set_on_demand`; a replay's MASKS
+  names it `on-demand`) only at the route's wall while it is the objective's target, and in Dodongo's and
+  Manhandla's rooms while the boss lives (Manhandla keeps the rule: the owner's Nov 23 "we always kill Manhandla with
+  bombs"); choosing it writes the one bomb in and plays it, one cheated bomb, nothing ever taken back. Keys: the
+  grant waits while the room's own key can still come (`cheats::room_key_pending`: the room item, lying, appearing on
+  the clear or carried; no monster drops a key, asm:Drop_ItemTable): that was already the rule, now named and
+  tested; a key grant taken back unused is counted (`CheatLedger::returned`) and the d3first walks assert none.
+  Arrows: Gohma's and Ganon's rooms are game.yaml `arrow_weapon` (their `requires_rupees` gone); ARROW is offered on
+  demand at 0 rupees while the boss lives (both steps' `rupee_reserve` 0 after the fable review: Gohma's reserve of
+  1 for Ganon went, Ganon's arrow comes on demand too), the rupee written in when it is chosen. The shops keep their
+  top-up (a purchase). 8x4c: `arrows: false` on its step, no `rupee_reserve`, no `requires_rupees`. Round 40's
+  `wall_grant: objective` went with the priming. Backtest: `scripts/on_demand_backtest.py` (to be run on 2.0.2.0's
+  training replays). Smoke on econ58 with the 2.0.1.2 team (24 runs from power on, seeds 0-23, `--act model`): 4
+  wins; cheated bombs per run 0-8 (mean 3.2), all at route walls or Dodongo/Manhandla; no cheated key or rupee; the
+  backtest found 129 decisions with BOMB legal at 0 bombs (1x53 28, 3x4d 31, ox2c 20, 7x1a 8, 7x19 7, 2x0e 10,
+  ...), every one at a required wall or a weapon room's living boss, and none with ARROW at 0 rupees.
+  After the fable review (Econ58, Nov 28): `Session::act` writes the unit only where the mask allows the action (a
+  lenient caller's masked BOMB lays nothing) and takes it out again if the action fails; a bomb is the wall's only
+  where the new bomb fell (`bombs::new_bombs`: a weapon bomb laid while the wall's blasts counts against a budget);
+  the loader refuses a step that skips a key room's key while leaving by a locked door (the key wait would never
+  end) and `requires_rupees` on a dungeon room; ARROW on demand at 0 rupees only, both arrow bosses' reserves 0;
+  no BOMB on demand once a Dodongo has swallowed his second bomb (`Dodongo_ObjBombHits` $437: he dies 160 frames
+  later); `CheatLedger::returned` is reported (terminal info and training metrics `returned/<item>`, eval records,
+  the backtest's take-backs from EDITS); a wall room whose budget is spent names `bomb-cap` beside `bomb-targets`.
+
+- **Bombs: a most-used cap beside the floor, for 2.0.2.0** (the owner, Nov 28: "We have a bomb minimum, which is
+  fine, but I also want to add a 'use at most x bombs'"). A room step gets a cap on the bombs Link may use there
+  beside today's floor (`treasure_below`, `if_bombs_below`, `bomb_reserve`). **First Factor (3x5b): keep the floor of
+  2 and use no more than 2**, and fight the room only when Link comes in with **6 or fewer bombs, 5 or fewer after
+  the bomb for the doorway** ("only fight the room if at 6 or fewer bombs on entry, 5 or fewer after dropping the bomb
+  for the doorway"; today's floor is 7: `treasure_below: 8`). Not for 2.0.1.x.
+  **Built (Econ58, Nov 28):** a list in the route's `bomb_rules` (`bomb_budgets: [{level, room, cap, floor}]`, not a
+  step key: the rooms' steps live in blocks d2first shares). In a budget room BOMB is a weapon (`free`) for at most
+  `cap` bombs a visit, never with `floor` or fewer of Link's own (the floor replaces the route reserve there); the
+  wall's bomb and the 10th kill's are neither counted nor capped (the wall's is progress, the 10th kill's pays itself
+  back); `wall_only` and `treasure_wall_only` give way, `fights_only` holds. First Factor 2/2 (3x5b left `wall_only`,
+  so its fight may now use 2 weapon bombs: the owner's "allow no more bombs used than 2"); its fight floor is
+  `treasure_below_rooms` 7, judged with the doorway's bomb counted back in (in with 6: wall, 5, fight; in with 7:
+  wall, 6, cross). **Corrected (the owner, Nov 29, built Walk58):** "This was supposed to be SECOND Factor. Not
+  first": the 2/2 budget is 3x59's (Second Factor; its floor replaces the step's reserve of 5 in the room); 3x5b has
+  no budget again, `treasure_wall_only` holds its last pass (no weapon bomb), its floor of 7 stays.
+- **The clump spot, for 2.0.2.0** (the owner, Nov 28): "gently push the agent to the clump spot in rooms where it
+  makes sense, like the blue lagoons" (Blue Lagoon 1 and 2, 8x5e and 8x3e; `docs/owner/darknuts.md` for the spot
+  where Darknuts bunch). A small shaping term toward the spot, not a rule; which rooms is the lead's call with the
+  owner (the Olive Garden, 5x64, Second Factor are candidates). Not for 2.0.1.x.
+- **The Breakfast Room (4x32): up to 2 bombs, never below 5, for 2.0.2.0** (the owner, Nov 28): "allow up to 2 bombs
+  to be used in the breakfast room, not dropping below 5 bombs. You are trying to hit one bomb on both the like like
+  and the zol as you enter, near the top. Then another bomb opportunistically if the other zol lines up. It's a lot
+  of swings to get the Zol -> gel down. But really it helps if sword locked due to bubble." A cap of 2 (the "most
+  used" cap above) with a floor of 5. Not for 2.0.1.x.
+  **Built (Econ58, Nov 28):** `bomb_budgets` 4x32 cap 2, floor 5 (like-like plays BOMB as `free` in the room).
+- **Aquamentus: one bomb each, for 2.0.2.0** (the owner, Nov 28): "allow 1 bomb to be used on both aquamentus": 1x35
+  and 7x2a, a cap of 1. The floor in 7x2a: **3**. The floor in 1x35: **3** (the owner, Nov 28 evening: "only use a
+  bomb if we are at 4 or more [...] we do need to save more bombs for the run"; the lead's route reading had given
+  1: after Dungeon 1 only ox2c's rock wall needs a bomb before 2x1e's treasure). Not for 2.0.1.x.
+  **Built (Econ58, Nov 28):** `bomb_budgets` 1x35 and 7x2a cap 1, floor 3 (boss-aquamentus plays BOMB as `free`
+  there).
+- **9x61 (Patra 2): skip its key, for 2.0.2.0** (the owner, Nov 28: "link goes after the key, but it's not needed. In
+  the next retrain make sure that key is skipped"; seed 817 in 2.0.1.0's eval fetched it, 245 frames, and still held
+  it at Zelda). Inspect817 (Nov 28): the key is never spent after it (`r40_route.py ledger`: step 279 "+1, left at the
+  end 1"); stretch `patra-61`'s clips line has `treasure: skip` but `patra-61n`'s does not, so the way back takes it.
+  The change (d3first only): `treasure: skip` on `patra-61n`'s clips line, and on `patra-61` plain and `patra-61n`
+  plain; `R40[268] = ('9:0x61', 0)` in `scripts/experiments/r40_route.py`; `r40_route.py check`/`patch` for the states
+  after step 279 (keys 1 → 0). Not for 2.0.1.x. **Built (Patra61, Nov 28):** steps 268, 269, 279 and 280 all skip
+  it; the 11 states of steps 281-291 (`9_51s`, `9_41s`, `9_31s`, `9_30e`, `9_67cave`, `9_04c`, `9_03e`, `9_77cave`,
+  `9_52c`, `9_42s`, `9_32s`) set to keys 0 and rehashed in `d3first_walk.json`; the ledger ends at 0 keys, never
+  below 0, identical to the list; `entry_states audit` 1318 states, 0 problems. `check` also lists 18 older states
+  one key below the ledger (4_60cave; Dungeon 5 steps 136-144; Dungeon 7 steps 171-177), left for the lead.
+  **Re-walked (Walk58, Nov 29):** every `d3first` state but `9_32s` walked again on 2.0.2.0 (`entry_states walk` from
+  power on to 0_37c_v2, then the six segments from the walk's own dungeon exits). `r40_route.py check` (now also
+  containers, items and each key room's taken flag) agrees on keys at all 284: the 29 key-short states fixed (D4's 7:
+  the walk had opened 4x31's N key door crossing W→E, now refused by `step_accept`; Dungeons 2, 5 and 7: the segment
+  starts set the Moldorm's key), 9x61's key and flag left through Dungeon 9. Open: the D4 map (the walk no longer
+  picks up 4x21's map; maps are no objective; steps 47-79 hold $668 4/5, the D2 start sets it); `9_32s` is still
+  round 44's patched file: the walk does not end Ganon (14 attempts) and `r29_demos.py ganon`'s rule is masked under
+  action schema 4 (off the grid at decision 27 only MOVE W 16, SWORD W and BOOMERANG are offered, its WAIT is not).
+- **The 10th-kill bomb stays; one room is exempt** (Inspect817 found it, the owner decided, Nov 28): "Generally
+  speaking the 10th streak is unimpeachable [...] However we need a way to disable the '10th bomb slot' in rooms where
+  no human would choose to do it. [...] only PERFECT play will kill a wizzrobe several rooms later to get the bombs, so
+  we simply shouldn't bomb for the 10th in that room": 9x62 (seed 817 spent 2 bombs there and lost the armed drop at
+  the next room's first hit). No per-chance limit. Being built now (RupeeTenth): a route-data switch per step, set
+  on 9x62. **Nov 29 (the owner, built Walk58):** "Disable bombs in the Belfry too": 6x58 (Belphry) in `tenth_off`
+  beside 9x62.
+- **Off the grid, a press across Link's line where the game carries him elsewhere, for 2.0.2.0** (Inspect817 found
+  it; the owner, Nov 28: "2.0.2.0 is the right place to tighten that"): MOVE W is offered 3 pixels off the grid though
+  the game walks Link back to the grid point (N), where W is blocked (asm:Link_ModifyDirOnGridLine). The mask offers
+  such a press only where its direction is walkable from the grid point Link is carried to.
+
+  **Built (Act58, Nov 28, branch `act58`):** `GameView::can_link_move` off the grid, outside a doorway and with no
+  ladder out, tests a press across Link's line as a press on the grid point the game carries him to
+  (`can_link_move_at`: case 6 back to the point he left, else on in his facing). Tested against the game
+  (`crates/zelda/tests/wait_turn.rs`: every interior grid point of 1:0x44 and 0:0x1f, Link 2 frames off it, MOVE W
+  and E offered exactly where holding them moves him that way). **Census** (the owner's check, "stuck rooms or
+  similar"; the r41-int build against this one on the same states, the mask without route narrowing): every
+  `d3first` entry state (285) loses nothing (they are on the grid); on 2.0.1.2's 1000-run replays (25 runs of each of
+  the 18 segment folders, 503,937 decisions) 72% of decisions are off the grid and 25.0% lose at least one MOVE
+  (175,175 directions; from 15.4% of decisions in d6 to 33.9% in post-d8; most in 4:0x32, 4:0x31, 9:0x10,
+  9:0x14). **No decision is left without a real MOVE** (the all-four fallback never newly fires: the press along his
+  line stays offered, and with it the walk to the grid point). 2.0.1.2 chose a now-removed MOVE in 20,564 decisions
+  (4.1%); played, 20,551 of them moved Link nowhere that way. The other 13: 8 a tile changing under the action (in
+  0:0x2c, 0:0x34 and 0:0x05 the tile map changed within its frames) and 5 squares half floor, half water (1:0x33 S
+  from (152, $6D) and N from (168, $A5), 5:0x47 S from (40, $5D)): going up or down the game's collision test takes
+  the higher of the two columns' tiles, water, and with the ladder it lays the ladder and walks Link onto it
+  (asm:Tile_GetAtObjOffset, asm:Link_EndMoveAndAnimate@CheckLadder), where `GameView::lays_ladder` wanted water in
+  both columns and the model held a wall (2.0.1.x's mask refused those MOVEs on the grid already; the off-grid press
+  was the only way and the new mask had closed it). Fixed (Nov 29, the fable review's "phantom walls"): the ladder is
+  laid on the tile the test found. The one consequence found in the scripts: the tests' route walkers and the darknut
+  fighter (r40_darknut_fighter.py) lined Link up with a sideways press (the game walks him to the grid point first),
+  and stood still forever once it was masked (0:0x50, 0:0x51, 3:0x7c, 5:0x05's stairs); they now plan from the press
+  point (`GameView::press_tile`), as the observation's target does, and the pushes (a push block, the secret Armos
+  and gravestone) are judged from it too (`GameView::press_point`).
+
+  **The fable review (Nov 29, "ship after fixes"), fixed:** WAIT D is offered only where its frame turns Link
+  (`attack::step`'s next facing is D, no doorway entered): off the grid a press across his line walks him on and is
+  the grid-point skip's priming press (`MOVE s 8`, `WAIT perp 0`, `MOVE s` clipped walls); not in a doorway at all (a
+  press across walks him along it, a turn back can take him out of it, on the screen edge out of the room); nor where
+  the frame lays the ladder. Trials (guard, planner, the hit head's `--try-others` labels) judge an action on at least
+  4 frames (`session::MIN_TRIAL_FRAMES`, the lead's decision). Demo files name their action schema and a mismatch is
+  refused; replays are version 5; `Action.to_indices` refuses a plain WAIT. Two more places where the model and the
+  game disagreed, found by the wider off-grid scan: a cave mouth is entered only going up (from the side its tile is
+  a wall: 0:0x1f), and water ahead with the ladder is a move on the room bound too (1:0x33 N from (96, $5D)). The
+  target observation walks from the press point's tile (`GameView::press_tile`; from Link's own tile where that takes
+  no step, his distance unchanged): on 90,930 decisions of 2.0.1.2's census replays (5 per directory) the blank
+  one-hot (off the target, reachable) fell from 521 (225 off the grid) to 322 (26 off the grid).
+- **The observation's rupees read the raw count, for 2.0.2.0** (the lead's audit, Nov 28; the owner: `InvRupees`
+  only where the game checks it, the purse everywhere else): `observation.rs` RUPEES, RUPEES_SPARE and RUPEES_FEW
+  read `InvRupees` ($66D), so while a count runs (0x0f's 100 rupees: 200 frames) the network sees the purse climb one
+  at a time. For the next retrain they read the purse (`InvRupees` + `InvRupeesToAdd` − `InvRupeesToSubtract`), with
+  an observation schema bump (it changes what the columns mean, so not inside 2.0.1.x: it would refuse every
+  2.0.1.x network). **Built (Obs58, Nov 28, branch `obs58`): observation schema 11, docs/observation-2.0.2.0.md.**
+- **No red ring, two retrains from now (2.0.3.0)** (the owner, Nov 28): "I think we are covering up real problems
+  getting the red ring. It's counter to our speedrun goals (no speedrunner gets it), and it allows sloppy play from
+  then on. We are adding to the backlog that in TWO retrains from now, we are removing the red ring. This will not be
+  the next retrain, but the one after that." d3first leaves out the ring stretch (9x16 S → 26, 27, 17, 07, the ring
+  cellar and back: 71.8 s in seed 817). Inspect817's estimate for seed 817 without it (the same hits recounted at the
+  game's own damage, no ring = 4× the red ring's): Link dies in 9x10 (Reverse C) on the fifth Wizzrobe hit; the
+  network's Patra habit (inside the eyes, stabbing the centre: half a heart a touch with the ring, 2 without) would
+  not survive either. The retrain without the ring trains under full damage and should learn the cleaner play
+  itself; what 2.0.2.0 can add is the measure: its Dungeon 9 runs recounted at no-ring damage, to see beforehand
+  whether the Patras and 9x10 are getting clean enough.
+- **The slot-1 Gibdo or Stalfos is a hidden non-carrier: hide it, for the next retrain (2.0.3.0)** (the owner, Nov
+  30; 2.0.2.0's teachers were already training). Today `is_bomb_carrier` (`crates/zelda/src/bomb_windows.rs`) leaves
+  out the Gibdo or Stalfos in object slot 1, which the game gives no random drop (it carries the room item,
+  asm:Drop_SetUpItem), so the observation's `bomb_carrier` column and the route's carrier targets mark every other
+  one and never that one. The owner: "That's actually hidden knowledge to the player and should be hidden knowledge
+  to the agent." The rule:
+  - **The room has no carried treasure when Link enters** (the monsters carried none, or Link took the treasure on
+    an earlier visit without killing them): every Gibdo or Stalfos of the room is treated the same, the slot-1 one
+    included. A player can't tell which one can't drop bombs, so the network isn't told either.
+  - **A Gibdo or Stalfos is carrying a treasure when Link enters** (a key, say, visible on it): that monster is known
+    not to be a drop carrier for the whole visit, even after the treasure is taken, because a player saw it carry
+    it.
+  - Build: the entering state decides (the watch or the objective remembers "carried on entry" per visit); the
+    `bomb_carrier` column, the carrier targets and Metric B (`bomb_carrier_window`) use the same answer. Tests: a
+    Gibdo room with a carried key (slot 1 excluded the whole visit, after the pickup too), one whose treasure was
+    taken on a previous visit (all Gibdos carriers), one with no treasure.
+  - **The video's highlight follows the same rule** (the owner: "make sure the 'knows vs doesn't know' properly
+    reflects with the golden highlight"): in a room entered with a key carrier, the carrier is not highlighted for
+    bomb drops; in a Gibdo room entered with no carried treasure, every Gibdo is. Today the video highlights all
+    but the slot-1 one, the observation's answer: fix it with the observation, so the two stay one definition.
+- **Bomb-wall rooms that are also fights: the wall's bomb as a weapon, for 2.0.3.0** (the owner, Nov 30): "Rooms
+  where we need to bomb a wall to go through AND kill enemies we should try to train the bomb drop to kill more
+  enemies instead of clearing the room then dropping the bomb. Best example is 1x53 but there are others too. The
+  right way to fight that room is to push hard north, drop the bomb to open the wall (hopefully kill stalphos with
+  the bomb too) and fight stalphos while waiting for the bomb to go off." Today the network clears the room, then
+  walks to the wall and bombs it. The goal: lay the wall's bomb early, from the wall's spot, catching monsters in its
+  blast, and fight beside it while the fuse runs, so the bomb does double duty and the room takes less time.
+  - **First, the owner's take** (the owner: "I want to create a replay of this for you before we do that one, so
+    remind me"): **remind him to record 1x53 before this work starts**, and file it with `owner_takes.py add`. The
+    take shows the line and the timing; it is compared against, not trained on, unless he says so (the solved-rooms
+    rule).
+  - Find the other rooms: every route step that both leaves through a bomb wall (`requires_bombs`, a wall the
+    objective leaves by) and fights (`clear:`, a shutter, a treasure on the clear), on d3first.
+  - Then the design (open): the wall's bomb rewarded for the kills it makes, the wall offered as a target during the
+    fight, the order of the objective (FIGHT then MOVE today), demos from a scripted line like the owner's.
+    Measured on time a visit and hearts lost, at equal success.
 
 - **The blue Wizzrobe's movement as an input, for a later retrain** (the owner, Nov 27: "Leave it out [of the
   shooter key] but add to the backlog to investigate later. [...] the blue wizzrobes are less interesting in when
@@ -637,7 +882,11 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   four, taken only if its target tile is walkable). An input per blue Wizzrobe: frames to its next turn and that
   turn's axis, frames to its stand / teleport try, teleporting or not (and the walkable candidate landings). Measure
   first how many hearts blue Wizzrobes take on the then-current team (Wizz50, Nov 27, 2.0.0.15 vs the first new team
-  in 6x38: touch 1.07 vs 1.48 hits a visit; 9x05 magic 0.85 vs 1.71).
+  in 6x38: touch 1.07 vs 1.48 hits a visit; 9x05 magic 0.85 vs 1.71). **Built for 2.0.2.0 (Obs58, Nov 28, branch
+  `obs58`): `entity_wizzrobe`, schema 11, docs/observation-2.0.2.0.md "Blue Wizzrobe": what a player sees and can
+  learn (its phase, the frames walked and the chance its stand comes, the walkable landings, the landing while it
+  teleports, the next turn once one was seen), never the drawn phase length, the drawn diagonal or the counter before
+  a seen turn. The hearts measure was not taken.**
 
 - **Decisions during a knockback, for the next retrain** (the owner, Nov 27). Noop51's census: decisions are handed
   out mid-shove (a hit interrupts the running action on the shove's first frames); the game ignores directions then
@@ -653,4 +902,6 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   So he's choosing to move from a position that he won't start walking from. I feel like there's a bigger fix to
   this in the next retrain." Ideas: the observation says where the shove lands and how many frames are left
   (`ObjShoveDistance` $D3, 4 px a frame, cut at an unwalkable tile on the grid); or a hit is an interrupt that
-  returns at the landing, with the mid-shove attack as its own decision.
+  returns at the landing, with the mid-shove attack as its own decision. **Built for 2.0.2.0 (Obs58, Nov 28, branch
+  `obs58`): the first idea, `link` `shove_land_dx`, `shove_land_dy`, `shove_frames` (schema 11,
+  docs/observation-2.0.2.0.md); today's mask stays.**
