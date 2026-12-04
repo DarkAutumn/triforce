@@ -53,7 +53,8 @@ under the same steps of the route as it stands (``step_map``); a step with no co
 step into the same room from the same side (0x38 from W, 9:0x16 from W: its other exit's).  Exact up to the last
 triforce before the first change (those rows a refit reproduces); from there to the next triforce (``pending_refit``:
 ``from_step``) every row is the old route's value of its room, a stand-in that keeps the table loading: refit from
-the new route's chains before a family that prices hearts trains there (``docs/training-preflight.md`` P2).
+the new route's chains before a family that prices hearts trains there (``docs/training-preflight.md`` P2;
+``triforce.inputs.check_pending_refit`` refuses such a training until then, the native loader ignoring the marker).
 """
 
 import argparse

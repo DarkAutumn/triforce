@@ -57,13 +57,16 @@ def test_every_trainable_specialist_has_start_states():
 
 # 2.0.3.0: the doors of `d3first` that wait for its next walk (`entry_states.pending_walk`), pinned by name so that
 # none joins or leaves the list unseen.  The route lost 0x47's heart and the red ring's stretch (the owner, Nov 28 and
-# Dec 3) while no walk could run (no place in the queue before 2.0.2.0 lands): every door through 0x38 from W (steps
-# 0-231) is the door the walk made; from 0x28 on each state holds 15 containers and the old walk's bombs and kills.
-# THE WALK EMPTIES BOTH LISTS: a segment walk from `d3first_0_38w_v2_0` (step 231) rebuilds the first, its install
-# removes the second; then this test fails until the lists here are emptied, on purpose.
-PENDING_REBUILD = """0_28s_v2 0_27e 0_17s 0_07s 0_06e 0_05e 9_76s 9_66s 9_56s 9_55e 9_60cave 9_14c 9_15w 9_16w 9_06s
-    9_05e 9_70cave 9_63c 9_62e 9_61e 9_75cave 9_20c 9_10s 9_4fcave 9_10c 9_20n 9_75cave_v2 9_61c 9_51s 9_41s 9_31s
-    9_30e 9_67cave 9_04c 9_03e 9_77cave 9_52c 9_42s 9_32s""".split()
+# Dec 3) while no walk could run (no place in the queue before 2.0.2.0 lands): every door through 0x37 from the
+# recorder (steps 0-230) is the door the walk made; 0x38 from W (231) is too, but its step's exit went S -> N
+# (`WALKED_EXITS`: its tracks lead to the old exit); from 0x28 on each state holds 15 containers and the old walk's
+# bombs and kills.
+# THE WALK EMPTIES BOTH LISTS: a segment walk from `d3first_0_6dc_0` (step 229, docs/routes/d3first.md "What waits for
+# the walk") re-makes the first, recording each door's exit, its install removes the second; then this test fails
+# until the lists here are emptied, on purpose.
+PENDING_REBUILD = """0_38w_v2 0_28s_v2 0_27e 0_17s 0_07s 0_06e 0_05e 9_76s 9_66s 9_56s 9_55e 9_60cave 9_14c 9_15w
+    9_16w 9_06s 9_05e 9_70cave 9_63c 9_62e 9_61e 9_75cave 9_20c 9_10s 9_4fcave 9_10c 9_20n 9_75cave_v2 9_61c 9_51s
+    9_41s 9_31s 9_30e 9_67cave 9_04c 9_03e 9_77cave 9_52c 9_42s 9_32s""".split()
 PENDING_RETIRED = """0_38s_v2 0_47c 0_47cave 0_47e 0_48n 0_48w_v2 9_00cave 9_07c 9_07s 9_16s 9_17n 9_17s 9_26e 9_26n
     9_27n 9_27w""".split()
 PENDING = {**{f'd3first_{name}_0.state': 'rebuild' for name in PENDING_REBUILD},
@@ -71,17 +74,20 @@ PENDING = {**{f'd3first_{name}_0.state': 'rebuild' for name in PENDING_REBUILD},
 
 
 def test_the_doors_that_wait_for_the_next_walk_are_the_pinned_ones():
-    """`pending_walk`: a door whose walk record numbers another step than the route gives its name now (rebuild), or
-    whose name is no step any more (retired); 39 and 16 on `d3first` since the red ring's stretch and 0x47's heart
-    left it, none on a route of bare names.  The route's steps before the first snip keep their doors."""
+    """`pending_walk`: a door whose walk record numbers another step than the route gives its name now, or whose step's
+    exit is not the one it was walked to (rebuild), or whose name is no step any more (retired); 40 and 16 on
+    `d3first` since the red ring's stretch and 0x47's heart left it, none on a route of bare names.  The route's steps
+    before the first snip keep their doors."""
     assert entry_states.pending_walk('d3first', str(REPO_STATES_DIR)) == PENDING
-    assert (len(PENDING_REBUILD), len(PENDING_RETIRED)) == (39, 16)
+    assert (len(PENDING_REBUILD), len(PENDING_RETIRED)) == (40, 16)
     assert entry_states.pending_walk(DEFAULT_ROUTE, str(REPO_STATES_DIR)) == {}
     index = entry_states.RouteIndex('d3first')
     first = min(index.by_name[f'd3first_{name}'] for name in PENDING_REBUILD)
-    assert (first, index.steps[first].level, index.steps[first].room, index.steps[first].entry) == (232, 0, 0x28, 'S')
+    assert (first, index.steps[first].level, index.steps[first].room, index.steps[first].entry,
+            index.steps[first].exit) == (231, 0, 0x38, 'W', 'N')
     states = str(REPO_STATES_DIR)
-    assert index.pending(os.path.join(states, 'd3first_0_38w_v2_0.state')) is None
+    assert index.pending(os.path.join(states, 'd3first_0_38w_v2_0.state')) == 'rebuild'
+    assert index.pending(os.path.join(states, 'd3first_0_6dc_0.state')) is None
     assert index.step_of(os.path.join(states, 'd3first_9_16w_0.state')) == index.by_name['d3first_9_16w'] == 245
     assert index.step_of(os.path.join(states, 'd3first_9_16s_0.state')) is None
     row = {'name_ok': True, 'named_room_matches': True, 'pre_entry': True, 'full_count': 0, 'full': True,
@@ -749,3 +755,23 @@ def test_a_walks_install_removes_the_doors_the_route_no_longer_has(tmp_path):
         assert sorted(e['file'] for e in json.load(file)) == ['d3first_3_7cs_0.state', 'd3first_9_16w_0.state']
     pending = entry_states.pending_walk('d3first', str(states))
     assert 'd3first_9_16w_0.state' not in pending and 'd3first_9_16s_0.state' not in pending
+
+
+def test_a_door_whose_step_changed_its_exit_waits_for_the_walk(tmp_path):
+    """2.0.3.0 (the review of route65): `d3first_0_38w_v2` kept its step (231) while the step's exit went S -> N, so
+    its tracks lead to the old exit: `pending_walk` compares the exit a walk recorded for the door (`exit`, written by
+    every walk since) with the step's, and a record without one by `WALKED_EXITS`; a walk to the step as it stands
+    clears it."""
+    states = tmp_path / 'states'
+    states.mkdir()
+    step = entry_states.RouteIndex('d3first').by_name['d3first_0_38w_v2']
+    assert step == 231 and entry_states.WALKED_EXITS['d3first'] == {'d3first_0_38w_v2': 'S'}
+
+    def pending(door):
+        record = {'route': 'd3first', 'current': 'a', 'walks': {'a': {'commit': 'c'}},
+                  'doors': {'d3first_0_38w_v2_0.state': {'sha256': 'x', 'walk': 'a', 'route_step': step, **door}}}
+        (states / 'd3first_walk.json').write_text(json.dumps(record))
+        return entry_states.pending_walk('d3first', str(states)).get('d3first_0_38w_v2_0.state')
+    assert pending({}) == 'rebuild'
+    assert pending({'exit': 'S'}) == 'rebuild'
+    assert pending({'exit': 'N'}) is None

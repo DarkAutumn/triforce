@@ -95,6 +95,9 @@ def pytest_configure(config):  # pylint: disable=unused-argument
     # only what Link brings is the old route's): `triforce.inputs.check_pending_walk` would refuse those tasks.  Its
     # own test unsets this (tests/test_inputs.py).
     os.environ.setdefault('TRIFORCE_ALLOW_PENDING_WALK', '1')
+    # The same for d3first's realigned heart-value table (`triforce.inputs.check_pending_refit`: the rows from its
+    # `pending_refit.from_step` on are the old route's); its own test unsets this.
+    os.environ.setdefault('TRIFORCE_ALLOW_PENDING_REFIT', '1')
     # The job this suite itself runs in (``triforce job test``), noted before the session's own queue replaces it:
     # the suite reports its tests done of collected there (``_report_suite``).
     state = os.environ.get('XDG_STATE_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'state')

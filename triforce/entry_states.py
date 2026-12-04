@@ -926,8 +926,9 @@ def walk(route: str, out: str, iterations: int, patience: int, attempts: int = 6
                  'exit': target.exit, 'way': target.way, 'walk': record['current'], **stats}
         _merge_manifest(out, [entry], command)
         manifest.append(entry)
-        record['doors'][name] = {'route_step': target.index, 'from_step': step.index, 'how': stats['how'],
-                                 'walk': record['current'], 'clear': step.clear, 'sha256': _sha256(path), **facts}
+        record['doors'][name] = {'route_step': target.index, 'exit': target.exit, 'from_step': step.index,
+                                 'how': stats['how'], 'walk': record['current'], 'clear': step.clear,
+                                 'sha256': _sha256(path), **facts}
         write_json_atomic(record_path, record, indent=1)
         log(f"{label} -> {name}: {stats['how']}, {stats['steps']} steps, {stats['env_steps']} env steps, "
             f"$524 {facts['spawn_cycle']}, drop cycle {facts['drop_cycle']}, hearts {facts['hearts']}, "
@@ -1343,7 +1344,7 @@ class RouteIndex:
         else None."""
         directory = os.path.dirname(os.path.abspath(path))
         if directory not in self._pending:
-            self._pending[directory] = pending_walk(self.route, directory, self.by_name)
+            self._pending[directory] = pending_walk(self.route, directory, self)
         return self._pending[directory].get(os.path.basename(path))
 
     def step_of(self, path: str) -> Optional[int]:
@@ -1439,23 +1440,36 @@ def walked_state(path: str, records: Optional[dict] = None) -> Optional[bool]:
     return door is not None and door.get('sha256') == _sha256(path)
 
 
-def pending_walk(route: str, states_dir: str = STATES_DIR, by_name: Optional[Dict[str, int]] = None) -> Dict[str, str]:
+# The exit a door's step had when a walk record that holds no ``exit`` (walks before 2.0.3.0's review) made it, for a
+# step that kept its number and changed its exit: ``pending_walk`` compares it as it compares a recorded one.  2.0.3.0
+# (the review of route65): 0x38 from W, step 231 on d3first before and after the red ring's stretch left, went W -> S
+# (into 0x48, the ring) and goes W -> N; its door's state is the same machine, but its curriculum track was explored
+# to the old exit, and the walk from step 229 re-makes it with its exit recorded.
+WALKED_EXITS = {'d3first': {'d3first_0_38w_v2': 'S'}}
+
+
+def pending_walk(route: str, states_dir: str = STATES_DIR, index: Optional['RouteIndex'] = None) -> Dict[str, str]:
     """The doors of a walked route that wait for its next walk, by file name (2.0.3.0; the module doc): ``'rebuild'``
     where the walk record's ``route_step`` is not the step the route now gives the door's name (steps were added or
-    removed before it since the walk: the machine that walk carried there is not the one the route brings),
-    ``'retired'`` where the name is no step of the route any more.  Empty for a route without a walk record, and
-    once a walk of the route as it stands is installed.  ``by_name``: the route's state names (``RouteIndex``)."""
+    removed before it since the walk: the machine that walk carried there is not the one the route brings), or where
+    the exit the walk recorded for the door's step (``exit``; a record without one: ``WALKED_EXITS``) is not the step's
+    exit now (its tracks were explored to the old one), ``'retired'`` where the name is no step of the route any
+    more.  Empty for a route without a walk record, and once a walk of the route as it stands is installed.
+    ``index``: the route's ``RouteIndex``."""
     namespace = route_namespace(route) if route in native_routes() else None
     record = read_walk_record(namespace, states_dir) if namespace else None
     if record is None:
         return {}
-    by_name = RouteIndex(route).by_name if by_name is None else by_name
+    index = RouteIndex(route) if index is None else index
+    legacy = WALKED_EXITS.get(route, {})
     pending = {}
     for name, door in walk_record_v2(record)['doors'].items():
-        step = by_name.get(state_label(name).rsplit('_', 1)[0])
+        label = state_label(name).rsplit('_', 1)[0]
+        step = index.by_name.get(label)
+        walked_exit = door.get('exit', legacy.get(label))
         if step is None:
             pending[name] = 'retired'
-        elif step != door['route_step']:
+        elif step != door['route_step'] or (walked_exit is not None and walked_exit != index.steps[step].exit):
             pending[name] = 'rebuild'
     return pending
 

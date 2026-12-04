@@ -3610,9 +3610,11 @@ commit or start; `build` and `path` refuse the route.
 **A route that changed after its walk** (2.0.3.0: `d3first` lost the red ring's stretch and 0x47's heart while no walk
 could run): `entry_states.pending_walk(route)` names the doors that wait for the next walk, from the record alone: a
 door whose record numbers another step than the route now gives its name was walked on the route before the change
-(`rebuild`: its Link is the old route's), a name that is no step any more is `retired`. The audit flags them
-PENDING-WALK and RETIRED and nothing else on them, `triforce.inputs.check_task` refuses a task that would start from
-one (`$TRIFORCE_ALLOW_PENDING_WALK=1` overrides: the suites), and the next walk's `install` (a segment's too) drops
+(`rebuild`: its Link is the old route's), as is one walked to another exit than its step has now (each door records
+its `exit`; `WALKED_EXITS` for records before that), a name that is no step any more is `retired`. The audit flags
+them PENDING-WALK and RETIRED and nothing else on them, `triforce.inputs.check_task` refuses a task that would start
+from one or whose curriculum folder holds a track explored from one (`$TRIFORCE_ALLOW_PENDING_WALK=1` overrides: the
+suites), and the next walk's `install` (a segment's too) drops
 the retired doors from the record, the states and the manifest. `docs/routes/d3first.md` "2.0.3.0: without the red
 ring" lists them and the walk.
 What the walk holds that a real run would not: full hearts in each file (a run is hurt); the explorer's way through

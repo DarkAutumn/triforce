@@ -160,12 +160,15 @@ stale.
   items, containers, taken flags).
 - A route that changed after its walk (2.0.3.0: `d3first` without the red ring's stretch and 0x47's heart):
   `python -c "from triforce import entry_states as e; print(e.pending_walk('d3first'))"` names the doors that wait
-  for the next walk (`rebuild`: walked on the route before the change; `retired`: no door of the route any more).
-  It must be empty before anything trains or is measured from those doors: `triforce.inputs.check_task` refuses a
-  task that starts from one (`$TRIFORCE_ALLOW_PENDING_WALK=1` is the tests' override, not a training's), and
+  for the next walk (`rebuild`: walked on the route before the change, or to another exit than its step's now;
+  `retired`: no door of the route any more). It must be empty before anything trains or is measured from those
+  doors: `triforce.inputs.check_task` refuses a training task that starts from one or whose curriculum folder holds
+  a track explored from one (`$TRIFORCE_ALLOW_PENDING_WALK=1` is the tests' override, not a training's), and
   `entry_states audit` flags them PENDING-WALK / RETIRED. The same change leaves `triforce/heart_value.d3first.json`
   realigned, not refitted (its `pending_refit: {from_step}`: every row from there is the old route's): refit it from
-  the new route's chains before a family with a `reward.heart_value` term trains on those steps.
+  the new route's chains before a family with a `reward.heart_value` term trains on those steps; until then
+  `check_task` refuses such a task whose seeds or tracks sit there (`check_pending_refit`;
+  `$TRIFORCE_ALLOW_PENDING_REFIT=1` is the tests' override).
 - `python scripts/experiments/r40_tracks.py audit --trajectories DIR --out FILE.json`, then `table FILE.json
   --summary` (a job): every track's first state against today's reset of its seed state (`stale`, `no-state`).
 - `python -m triforce.harvest_audit audit --snapshot NAME --out FILE.json` whenever a start is harvested
