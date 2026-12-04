@@ -51,7 +51,8 @@ def sha1_of(path: Path) -> str:
 
 
 def version_key(version: str) -> list:
-    return [int(x) if x.isdigit() else x for x in re.split(r'[.]', version)]
+    """Numbers in order, a name (`unknown`) after them: never an int compared with a str."""
+    return [(0, int(x), '') if x.isdigit() else (1, 0, x) for x in re.split(r'[.]', version)]
 
 
 def run_path(checkpoint: str) -> str:

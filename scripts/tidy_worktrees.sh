@@ -58,6 +58,8 @@ for name in "$@"; do
         echo "skip $name: backing up its experiment data failed"; continue
     fi
     size=$(du -sh "$dir" 2>/dev/null | cut -f1)
+    # A store view (`triforce store view`) is read-only folders: made writable (symlinks into the store not followed).
+    chmod -R u+w "$dir" 2>/dev/null
     if git worktree remove --force "$dir" 2>/tmp/tidy-err; then echo "removed $name ($size)"
     else echo "FAILED $name: $(head -c 200 /tmp/tidy-err)"; fi
 done
