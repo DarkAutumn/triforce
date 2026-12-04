@@ -85,6 +85,13 @@ commit or power-on (WALK-RECORD) and files no specialist uses (ORPHAN).  It exit
 reset draws on top of a state (the spawn cycle, the chase state, the dividers, the random phase) is the start rule's
 audit, not this one (round 43, ``crates/env/src/start_states.rs``).
 
+A walked route that changed after its walk (2.0.3.0: ``d3first`` without the red ring's stretch and 0x47's heart,
+decided while no walk could run) has doors that wait for the next walk (``pending_walk``): a door whose walk record
+names another step than the route now gives its name was walked on the route before the change, from a machine the
+new route never brings there (its containers, bombs, kills): PENDING-WALK, its only flag, until the walk rebuilds
+it; a door whose name is no step of the route any more is RETIRED, removed by the walk's ``install``.  Both keep the
+audit from being clean, and a task that would start from one is refused (``triforce.inputs.check_pending_walk``).
+
 ``idle`` writes the power-on idle states (``<states>/power_on/idle_<frames>.state``: the machine after 2000,
 4000, ..., 130000 idle frames on the file-select screen), which let a power-on run skip most of its delay.
 Regenerate them whenever the state format or the emulator's behaviour changes.
@@ -1144,32 +1151,44 @@ def read_walk_record(namespace: str, states_dir: str = STATES_DIR) -> Optional[d
 def _install_walk(staged: str, states_dir: str, partial: bool):
     """``install``'s part for a walk (round 44): its record merged into ``<ns>_walk.json`` (a door from this build
     replaces the door of that name; a walk no door names any more is dropped) and, unless ``partial``, the route's
-    other states removed: what remains is one state per door, each from a walk the record names."""
+    other states removed: what remains is one state per door, each from a walk the record names.  A door of an
+    earlier walk whose name is no step of the route any more (2.0.3.0: ``pending_walk``'s ``retired``) leaves the
+    record with its file and manifest entry, on a segment's install too."""
     with open(os.path.join(staged, WALK_RECORD), encoding='utf-8') as file:
         walked = walk_record_v2(json.load(file))
     namespace = route_namespace(walked['route'])
     old = read_walk_record(namespace, states_dir)
     merged = walk_record_v2(old) if old is not None else {'route': walked['route'], 'walks': {}, 'doors': {}}
     merged['doors'].update(walked['doors'])
+    steps = RouteIndex(walked['route']).by_name
+    retired = sorted(name for name in merged['doors'] if state_label(name).rsplit('_', 1)[0] not in steps)
+    for name in retired:
+        del merged['doors'][name]
+        if os.path.exists(os.path.join(states_dir, name)):
+            os.remove(os.path.join(states_dir, name))
     merged['walks'].update(walked['walks'])
     used = {door['walk'] for door in merged['doors'].values()}
     merged['walks'] = {key: value for key, value in merged['walks'].items() if key in used}
     merged.pop('current', None)
     merged['hearts'] = walked.get('hearts', merged.get('hearts'))
     write_json_atomic(walk_record_path(namespace, states_dir), merged, indent=1)
+    manifest_path = os.path.join(states_dir, MANIFEST)
+
+    def keep_manifest(kept) -> None:
+        if os.path.exists(manifest_path):
+            with open(manifest_path, encoding='utf-8') as file:
+                entries = json.load(file)
+            write_json_atomic(manifest_path, [e for e in entries if kept(e['file'])], indent=1)
+
     if partial:
+        keep_manifest(lambda name: name not in retired)
         return
     keep = set(merged['doors'])
     stale = sorted(p for p in glob.glob(os.path.join(states_dir, f'{namespace}_*.state'))
                    if os.path.basename(p) not in keep and state_namespace(state_label(p)) == namespace)
     for path in stale:
         os.remove(path)
-    manifest_path = os.path.join(states_dir, MANIFEST)
-    if os.path.exists(manifest_path):
-        with open(manifest_path, encoding='utf-8') as file:
-            entries = json.load(file)
-        entries = [e for e in entries if state_namespace(state_label(e['file'])) != namespace or e['file'] in keep]
-        write_json_atomic(manifest_path, entries, indent=1)
+    keep_manifest(lambda name: state_namespace(state_label(name)) != namespace or name in keep)
 
 
 # --- audit ---
@@ -1278,6 +1297,7 @@ class RouteIndex:
         self.max_hearts = BASE_HEARTS + len({s.location.as_tuple() for s in self._containers})
         self.boss_rooms = {step.location.as_tuple() for step in self.steps if step.specialist.startswith('boss-')}
         self._manifests: Dict[str, Dict[str, dict]] = {}
+        self._pending: Dict[str, Dict[str, str]] = {}
         self._others: Dict[str, 'RouteIndex'] = {}
 
     def of_state(self, path: str) -> 'RouteIndex':
@@ -1318,12 +1338,25 @@ class RouteIndex:
             self._manifests[directory] = read_manifest(directory)
         return self._manifests[directory].get(os.path.basename(path))
 
+    def pending(self, path: str) -> Optional[str]:
+        """``'rebuild'`` or ``'retired'`` for a door of this route that waits for its next walk (``pending_walk``),
+        else None."""
+        directory = os.path.dirname(os.path.abspath(path))
+        if directory not in self._pending:
+            self._pending[directory] = pending_walk(self.route, directory, self.by_name)
+        return self._pending[directory].get(os.path.basename(path))
+
     def step_of(self, path: str) -> Optional[int]:
         """The route step a state sits on: its manifest ``route_step`` (an off-route entry: the step after its
-        ``from_step``), else the step its name spells, else None.  ``start`` is step 0."""
+        ``from_step``), else the step its name spells, else None.  ``start`` is step 0.  A door that waits for the
+        route's next walk (``pending``) sits on the step its name spells on the route as it stands (its records
+        number the route it was walked on), a retired one on none."""
         label = state_label(path)
         if label == START_STATE:
             return 0
+        pending = self.pending(path)
+        if pending is not None:
+            return self.by_name.get(label.rsplit('_', 1)[0]) if pending == 'rebuild' else None
         entry = self.manifest_entry(path)
         if entry is not None:
             if entry['route_step'] >= 0:
@@ -1368,7 +1401,7 @@ def audit_state(game: Game, path: str, loads: int = 9, full: Optional[dict] = No
             'health': state.health, 'hearts': state.max_health, 'route_step': route_step,
             'expected_hearts': None if route_step is None else index.hearts(route_step),
             'max_route_hearts': index.max_hearts, 'boss_entry_ok': boss_entry_ok,
-            'triforce': state.triforce_pieces}
+            'triforce': state.triforce_pieces, 'pending': index.pending(path)}
 
 
 def audit(paths: List[str], loads: int = 9, states_dir: str = STATES_DIR, route: str = DEFAULT_ROUTE) -> List[dict]:
@@ -1406,10 +1439,34 @@ def walked_state(path: str, records: Optional[dict] = None) -> Optional[bool]:
     return door is not None and door.get('sha256') == _sha256(path)
 
 
+def pending_walk(route: str, states_dir: str = STATES_DIR, by_name: Optional[Dict[str, int]] = None) -> Dict[str, str]:
+    """The doors of a walked route that wait for its next walk, by file name (2.0.3.0; the module doc): ``'rebuild'``
+    where the walk record's ``route_step`` is not the step the route now gives the door's name (steps were added or
+    removed before it since the walk: the machine that walk carried there is not the one the route brings),
+    ``'retired'`` where the name is no step of the route any more.  Empty for a route without a walk record, and
+    once a walk of the route as it stands is installed.  ``by_name``: the route's state names (``RouteIndex``)."""
+    namespace = route_namespace(route) if route in native_routes() else None
+    record = read_walk_record(namespace, states_dir) if namespace else None
+    if record is None:
+        return {}
+    by_name = RouteIndex(route).by_name if by_name is None else by_name
+    pending = {}
+    for name, door in walk_record_v2(record)['doors'].items():
+        step = by_name.get(state_label(name).rsplit('_', 1)[0])
+        if step is None:
+            pending[name] = 'retired'
+        elif step != door['route_step']:
+            pending[name] = 'rebuild'
+    return pending
+
+
 def audit_problems(row: dict) -> List[str]:
     """A row's problems (see the module doc).  Saving after entry only matters in a room that spawns monsters (the
     game-start base state, for one, has no room entry before it; a room game.yaml has no monster count for is not
-    flagged)."""
+    flagged).  A door that waits for the route's next walk has that one flag: what else differs (its hearts, its
+    step) is what the walk rebuilds."""
+    if row.get('pending'):
+        return ['PENDING-WALK' if row['pending'] == 'rebuild' else 'RETIRED']
     hearts, expected = row['hearts'], row.get('expected_hearts')
     bad_hearts = (hearts >= HEARTS_NEVER or hearts > row.get('max_route_hearts', HEARTS_NEVER)
                   or (expected is not None and hearts != expected))

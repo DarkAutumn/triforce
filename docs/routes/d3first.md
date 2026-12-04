@@ -10,7 +10,11 @@ candle: the red one from Dungeon 7). The wood sword until the magic sword (no wh
 (`docs/routes/d3first-walks-a.md`, `d3first-walks-b.md`, scripts `scripts/experiments/r32_*.py`, `r32b_*.py`) were of
 the first order; the corrected middle is walked in `d3first-walks-c.md`. **Round 38 (2.0.0.7, the owner): 0x2d's
 bomb-wall rupee cave left the route** (0x2d crossed W → S; 0x3d's Armos cave stays; round38.md "0x2d dropped").
-Data: `triforce/routes.yaml` `d3first` (290 steps), rooms in `triforce/game.yaml`; its start states are
+**2.0.3.0 (the owner, Nov 28 and Dec 3): no red ring and no heart at 0x47** ("The red ring is a simple snip of the
+route, as we hit Patra 1 both times"; "skip the walk south for the extra heart between d8 and d9, the route lines
+up"): 0x38 crossed W → N once after Dungeon 8, 9:0x16 once, W → N; Level 9 is entered with 14 containers; see
+"2.0.3.0: without the red ring" below, which also lists the states that wait for the walk.
+Data: `triforce/routes.yaml` `d3first` (275 steps), rooms in `triforce/game.yaml`; its start states are
 `d3first_<name>` (`states: d3first`, `docs/architecture.md` "Routes").
 
 ```bash
@@ -42,8 +46,8 @@ sets its own reserves on its own steps before a block, and a block's own reserve
 | `dungeon-6` | 197-212 | 6:0x79 to 0x0c |
 | `to-level-8` | 213-218 | 0:0x22 (two plays facing up: Link turns first) to 0x6d's burned tree |
 | `dungeon-8` | 219-228 | 8:0x7e to 0x2c |
-| `to-level-9` | 229-243 | 0:0x6d (one play facing down) to 0x05: 0x47's tree and heart (15), the ladder at 0x17 |
-| `dungeon-9`, `dungeon-9-from-55` | 244-245, 247-289 | 9:0x76, 0x66; 0x55 to Zelda's room (`exit: end`): the red ring, the silver arrow, Ganon. 0x56 (246) is each route's own (round 39): d3first fights it for its key, d2first crosses it |
+| (own, 2.0.3.0), `to-level-9` | 229-231, 232-237 | 0:0x6d (one play facing down), 0x37, 0x38 W → N are d3first's own (d2first goes S from 0x38 for 0x47's heart); the block is 0x28 to 0x05: the ladder at 0x17, the rock wall |
+| `dungeon-9`, `dungeon-9-from-60`, `dungeon-9-from-06`, `dungeon-9-tunnel`, `dungeon-9-to-ganon` | 238-239, 242-244, 246-250, 253-261, 264-274 | 9:0x76, 0x66; the tunnel to 0x14 and 0x15; the old man's 0x06 to 0x62; the tunnel, 0x20, 0x10 and the silver arrow; 0x51 to Zelda's room (`exit: end`). Each route's own between them: 0x56 (240; round 39: d3first fights it for its key), 0x55 (241; 2.0.3.0: the reserves differ), 0x16 (245; 2.0.3.0: d3first's one visit W → N, d2first's ring stretch), 0x61 (251-252, 262-263; round 44) |
 
 ## The route
 
@@ -133,8 +137,9 @@ Its own steps in full; the blocks by their rooms.
 | 197-212 | | `dungeon-6` | | (d2first's) | Gohma's heart, the piece | 12 → 13 / Ma |
 | 213-218 | | `to-level-8` | | (d2first's) | two plays facing up (index on Level 7: Link turns first): 0x3c; 0x6d's tree | 13 / Ma |
 | 219-228 | | `dungeon-8` | | (d2first's) | Gleeok's heart, the piece | 13 → 14 / Ma |
-| 229-243 | | `to-level-9` | | (d2first's) | one play facing down: 0x37; 0x47's heart (15); 0x05's wall | 14 → 15 / Ma |
-| 244-289 | | `dungeon-9`, 0x56, `dungeon-9-from-55` | | (d2first's; 0x56 own) | 0x56's key (round 39: its 2 Zols and 2 Like-Likes killed, the ladder to the key), the red ring, the silver arrow, Ganon, Zelda (`exit: end`) | 15 / Ma |
+| 229-231 | `0_6dc`, `0_37r`, `0_38w_v2` | 0:0x6d, 0x37, 0x38 | cave → recorder; recorder → E; W → N | ow-moblin, ow-octorok, ow-zora | one play facing down: 0x37; 0x38 crossed once (2.0.3.0: 0x47's heart left); bomb reserve 6 | 14 / Ma |
+| 232-237 | | `to-level-9` | | (d2first's) | 0x28, 0x27, the ladder at 0x17, 0x07, 0x06, 0x05's wall | 14 / Ma |
+| 238-274 | | `dungeon-9`, 0x56, 0x55, `dungeon-9-from-60`, 0x16, `dungeon-9-from-06`, 0x61, `dungeon-9-tunnel`, 0x61, `dungeon-9-to-ganon` | | (d2first's; 0x56, 0x55, 0x16, 0x61 own) | 0x56's key (round 39: its 2 Zols and 2 Like-Likes killed, the ladder to the key), Patra 1 passed or fought by the bag (2.0.3.0), no red ring, the silver arrow, Ganon, Zelda (`exit: end`) | 14 / Ma |
 
 Dungeon entrances (`crates/zelda/tests/d3first.rs`, `tests/test_game_map.py`): Level 3 with 3 containers and no
 piece; Level 4 with 4, the raft, piece 3; Level 1 with 5, the raft and the ladder, pieces 3 and 4; Level 2 with 7,
@@ -199,7 +204,7 @@ avoid), and today's networks with the docks unaided (the baseline the fresh netw
 actions the families choose (`clips: true`), nothing in the steps. The wrap exits of 0x75, 0x0c, 0x51 and 0x60, and
 both dock clips, are the only ways through those rooms on this route (no `stretch:`, clips only, the owner's Nov 18
 rule): a run with the run-time switch off has no way past them. The shared blocks keep their stretches
-(`d4-island`, `ring-07`, `arrow-20`, `arrow-20n`).
+(`d4-island`, `arrow-20`, `arrow-20n`; `ring-07` is d2first's alone since 2.0.3.0).
 
 ## New vocabulary and game data
 
@@ -373,7 +378,10 @@ fight for its key since round 39: like-like's `tenth` mode places no weapon bomb
   (step 158, round 34, the lead): the reserve keeps the bag for the walls (0x69, 0x19, 0x1a); **0x1b wants its bombs
   below 8** (round 37, the owner's floor; round 34's `{if_bombs_below: 2}` is gone, step 170); 2 from 0x1b as d2first's, 0 at Aquamentus. **8 from
   Level 7's exit (0x42, step 178) to Dungeon 6** (round 36): every bomb for 6:0x28's wall; then the blocks' (1 from
-  6:0x29, 1 out of Level 6, 2 into Dungeon 8, 5 out of it, Dungeon 9's).
+  6:0x29, 1 out of Level 6, 2 into Dungeon 8). **From Level 8's exit every wall still ahead** (2.0.3.0; the owner,
+  Dec 3: "We don't have forced drops other than Patra 1, we can count on Patra 1 to drop bombs, otherwise has to
+  reserve"): 6 leaving 0x6d (0x05's rock wall, 9:0x56 W, 0x06 W, 0x20 N, 0x31 W, 0x04 W), 5 in 9:0x56, 4 from 0x55
+  through Patra 1's room, then the blocks' 4 at 0x06, 3 at 0x05, 2 at 0x10, 1 at 0x30, 0 at 0x03.
 - **Rupees.** The route's own: 0x3d's 30, 0x0f's 100 (Dungeon 2 and its drops between; 0x2d's 30 dropped in round
   38, the owner: 10 + 30 + 100 against 140, the shortfall cheated and counted) against the meat (60, 0x34's cave)
   and the arrows (80, 0x44's cave, `rupee_reserve: 2` from there); 4:0x11's 10. The blocks'

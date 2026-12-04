@@ -160,7 +160,11 @@ def test_the_d3first_table_prices_the_steps_its_chains_played():
     north and its cave; 0x51 to the dock warp out of 0x3f and the graveyard's landing) have no visits yet: the damage
     prior alone, over the next steps' curves, until the new order's chains refit them.  Round 38 (2.0.0.7: 0x2d's
     cave dropped, every step after 90 two lower) refit it the same way onto the 290 steps; round 44 (9x61's block clip
-    past the Patra, the owner) onto the 292: the clip way's 9x61 in and out (268, 279) have no visits yet."""
+    past the Patra, the owner) onto the 292: the clip way's 9x61 in and out have no visits yet.  2.0.3.0 (no red ring,
+    no heart at 0x47: 275 steps) could not refit (no place in the queue before 2.0.2.0 lands): the table was realigned
+    (`--realign`, no chain read): rows 0-228, to Dungeon 8's triforce, are the 292-step table's; from 229 each row is
+    the old route's row of the same step, 0x38 and 9:0x16 from W borrowing the rows of their old exits S, all fitted
+    with the ring and 15 containers ahead: `pending_refit` says so until 2.0.3.0's chains refit it."""
     root = Path(__file__).resolve().parent.parent
     table = json.loads((root / 'triforce' / 'heart_value.d3first.json').read_text())
     from triforce import _native
@@ -168,7 +172,14 @@ def test_the_d3first_table_prices_the_steps_its_chains_played():
     assert table['route'] == 'd3first'
     assert [r['room'] for r in table['steps']] == [heart_value.room_key(s) for s in steps]
     clip_way = [k for k, s in enumerate(steps) if s['way'] in (None, 'clips')]
-    unvisited = set(range(88, 121)) | {147, 148, 151, 152, 153} | set(range(180, 191)) | {268, 279}
+    unvisited = set(range(88, 121)) | {147, 148, 151, 152, 153} | set(range(180, 191)) | {251, 262}
+    assert [(k, table['steps'][k]['room'], table['steps'][k]['entry']) for k in (251, 262)] == \
+        [(251, '9:0x61', 'E'), (262, '9:0x61', 'cave')]
+    assert table['realigned'] == {'from': 'ea0045af', 'steps': [292, 275], 'borrowed': {'231': 231, '245': 251}}
+    assert table['pending_refit']['from_step'] == 229 == 1 + max(
+        k for k, s in enumerate(steps) if s['exit'] == 'triforce')
+    assert [(r['room'], r['entry'], r['exit'], r['clips']['max_hearts']) for r in (table['steps'][231], table['steps'][245])] == \
+        [('0:0x38', 'W', 'N', 14), ('9:0x16', 'W', 'N', 15)], "borrowed rows: the old route's hearts, until the refit"
     assert all(table['steps'][k]['clips'] is not None for k in clip_way)
     assert {k for k in clip_way if table['steps'][k]['clips']['visits'] < 20} == unvisited
     for k in unvisited:
@@ -182,3 +193,33 @@ def test_the_d3first_table_prices_the_steps_its_chains_played():
         assert table['steps'][k]['room'] == room
         values = table['steps'][k]['clips']['values']
         assert values == sorted(values) and values[2] < values[4] < values[6]
+
+
+def test_a_table_is_realigned_onto_a_changed_route_without_a_fit():
+    """`--realign` (2.0.3.0): a table fitted for an older form of the route filed under the route as it stands with no
+    chain read: a step both forms have keeps its row, a step that left is dropped, a step with no counterpart borrows
+    the row of the old step into its room from the same side, and everything after the last triforce before the first
+    change is named pending the refit; a new step with nothing to borrow is refused."""
+    def step(room, entry, exit_, way=None):
+        return {'level': 9, 'room': room, 'in_cave': False, 'entry': entry, 'exit': exit_, 'way': way,
+                'visit': 1, 'specialist': 'patra'}
+    old = [step(0x2c, 'S', 'triforce'), step(0x15, 'W', 'E'), step(0x16, 'W', 'S'), step(0x26, 'N', 'E'),
+           step(0x16, 'S', 'N'), step(0x06, 'S', 'W')]
+    new = [step(0x2c, 'S', 'triforce'), step(0x15, 'W', 'E'), step(0x16, 'W', 'N'), step(0x06, 'S', 'W')]
+    table = {'route': 'r', 'prior_visits': 20.0, 'sources': ['a.jsonl'],
+             'steps': [{'step': k, 'room': heart_value.room_key(s), 'entry': s['entry'], 'exit': s['exit'], 'visit': 1,
+                        'way': None, 'specialist': 'patra', 'plain': None,
+                        'clips': {'max_hearts': 1, 'visits': 10 * k, 'values': [0.0, 0.1 * k, 0.1 * k]}}
+                       for k, s in enumerate(old)]}
+    out = heart_value.realign_table(table, old, new, 'abc')
+    assert [(r['step'], r['room'], r['entry'], r['exit'], r['clips']['visits']) for r in out['steps']] == [
+        (0, '9:0x2c', 'S', 'triforce', 0), (1, '9:0x15', 'W', 'E', 10), (2, '9:0x16', 'W', 'N', 20),
+        (3, '9:0x06', 'S', 'W', 50)]
+    assert out['realigned'] == {'from': 'abc', 'steps': [6, 4], 'borrowed': {'2': 2}}
+    assert out['pending_refit']['from_step'] == 1 and out['sources'] == ['a.jsonl']
+    same = heart_value.realign_table(table, old, old, 'abc')
+    assert same['steps'] == table['steps'] and 'pending_refit' not in same and same['realigned']['borrowed'] == {}
+    with pytest.raises(ValueError, match='no row to borrow'):
+        heart_value.realign_table(table, old, new + [step(0x05, 'E', 'cave')], 'abc')
+    with pytest.raises(ValueError, match='rows'):
+        heart_value.realign_table(table, old[:-1], new, 'abc')

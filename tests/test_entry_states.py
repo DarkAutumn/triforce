@@ -55,11 +55,48 @@ def test_every_trainable_specialist_has_start_states():
         pytest.fail(f"missing start states for {', '.join(missing)}: {BUILD}", pytrace=False)
 
 
+# 2.0.3.0: the doors of `d3first` that wait for its next walk (`entry_states.pending_walk`), pinned by name so that
+# none joins or leaves the list unseen.  The route lost 0x47's heart and the red ring's stretch (the owner, Nov 28 and
+# Dec 3) while no walk could run (no place in the queue before 2.0.2.0 lands): every door through 0x38 from W (steps
+# 0-231) is the door the walk made; from 0x28 on each state holds 15 containers and the old walk's bombs and kills.
+# THE WALK EMPTIES BOTH LISTS: a segment walk from `d3first_0_38w_v2_0` (step 231) rebuilds the first, its install
+# removes the second; then this test fails until the lists here are emptied, on purpose.
+PENDING_REBUILD = """0_28s_v2 0_27e 0_17s 0_07s 0_06e 0_05e 9_76s 9_66s 9_56s 9_55e 9_60cave 9_14c 9_15w 9_16w 9_06s
+    9_05e 9_70cave 9_63c 9_62e 9_61e 9_75cave 9_20c 9_10s 9_4fcave 9_10c 9_20n 9_75cave_v2 9_61c 9_51s 9_41s 9_31s
+    9_30e 9_67cave 9_04c 9_03e 9_77cave 9_52c 9_42s 9_32s""".split()
+PENDING_RETIRED = """0_38s_v2 0_47c 0_47cave 0_47e 0_48n 0_48w_v2 9_00cave 9_07c 9_07s 9_16s 9_17n 9_17s 9_26e 9_26n
+    9_27n 9_27w""".split()
+PENDING = {**{f'd3first_{name}_0.state': 'rebuild' for name in PENDING_REBUILD},
+           **{f'd3first_{name}_0.state': 'retired' for name in PENDING_RETIRED}}
+
+
+def test_the_doors_that_wait_for_the_next_walk_are_the_pinned_ones():
+    """`pending_walk`: a door whose walk record numbers another step than the route gives its name now (rebuild), or
+    whose name is no step any more (retired); 39 and 16 on `d3first` since the red ring's stretch and 0x47's heart
+    left it, none on a route of bare names.  The route's steps before the first snip keep their doors."""
+    assert entry_states.pending_walk('d3first', str(REPO_STATES_DIR)) == PENDING
+    assert (len(PENDING_REBUILD), len(PENDING_RETIRED)) == (39, 16)
+    assert entry_states.pending_walk(DEFAULT_ROUTE, str(REPO_STATES_DIR)) == {}
+    index = entry_states.RouteIndex('d3first')
+    first = min(index.by_name[f'd3first_{name}'] for name in PENDING_REBUILD)
+    assert (first, index.steps[first].level, index.steps[first].room, index.steps[first].entry) == (232, 0, 0x28, 'S')
+    states = str(REPO_STATES_DIR)
+    assert index.pending(os.path.join(states, 'd3first_0_38w_v2_0.state')) is None
+    assert index.step_of(os.path.join(states, 'd3first_9_16w_0.state')) == index.by_name['d3first_9_16w'] == 245
+    assert index.step_of(os.path.join(states, 'd3first_9_16s_0.state')) is None
+    row = {'name_ok': True, 'named_room_matches': True, 'pre_entry': True, 'full_count': 0, 'full': True,
+           'hearts': 15, 'expected_hearts': 14, 'route_step': 245}
+    assert audit_problems(row) == ['HEARTS']
+    assert audit_problems({**row, 'pending': 'rebuild'}) == ['PENDING-WALK']
+    assert audit_problems({**row, 'pending': 'retired', 'route_step': None}) == ['RETIRED']
+
+
 def test_configured_start_states_are_clean():
     """Every configured state passes the audit: named room and entry side, pre-entry, the full room, the route's max
     hearts at full health, a route step.  A state is audited against the route its manifest entry names (the shipped
     states are steps of ``d2first`` and of ``d3first``); a ``d3first`` state is its walk's (round 44: listed in
-    ``d3first_walk.json`` with its bytes) and loads with its room memory as saved."""
+    ``d3first_walk.json`` with its bytes) and loads with its room memory as saved.  2.0.3.0: the doors that wait for
+    ``d3first``'s next walk (``PENDING``) are flagged as that and nothing else is flagged."""
     require_rom()
     paths = configured_states()
     if not paths:
@@ -73,7 +110,8 @@ def test_configured_start_states_are_clean():
         walked = entry_states.walked_state(path)
         row = audit_state(game, path, loads=2, full=full, index=index, walked=walked)
         problems[os.path.basename(path)] = audit_problems({**row, 'walked': walked})
-    assert {name: found for name, found in problems.items() if found} == {}
+    assert {name: found for name, found in problems.items() if found} == {
+        name: ['PENDING-WALK' if kind == 'rebuild' else 'RETIRED'] for name, kind in PENDING.items()}
     assert set(indexes) == {DEFAULT_ROUTE, 'd3first'}
 
 

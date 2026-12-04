@@ -38,7 +38,7 @@ use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use zelda::cheats::CheatLedger;
+use zelda::cheats::{CheatItem, CheatLedger};
 use zelda::clips::skip_available;
 use zelda::enums::Tile;
 use zelda::enums::enemy::{
@@ -59,6 +59,8 @@ type S = Session<Counted>;
 type Snapshot = SessionSnapshot<zcore::MachineState>;
 
 const ROUTE: &str = zelda::game_map::DEFAULT_ROUTE;
+/// 2.0.3.0: `d3first`, which plays this stretch without the red ring and without 0x47's heart (the tests at the end).
+const NO_RING: &str = "d3first";
 const OBJ_TYPE: u16 = 0x34F;
 const OBJ_X: u16 = 0x70;
 const OBJ_Y: u16 = 0x84;
@@ -109,7 +111,8 @@ fn describe(s: &S) -> String {
     )
 }
 
-/// A family's `items:` and `clips:` switches (specialists/<name>.yaml), as the env applies them.
+/// A family's `items:` and `clips:` switches as the env applies them: specialists/<name>.yaml, or on a route with
+/// its own tasks (`d3first`: specialists/d3first/<name>.yaml) that file with its `extends:` merged.
 #[derive(Clone, Debug, Default)]
 struct Family {
     clips: bool,
@@ -120,10 +123,43 @@ struct Family {
     candle: bool,
 }
 
-fn family(name: &str) -> Family {
-    let path = common::repo().join("specialists").join(format!("{name}.yaml"));
-    let text = std::fs::read_to_string(&path).unwrap();
-    let v: serde_yaml_ng::Value = serde_yaml_ng::from_str(&text).unwrap();
+/// The task file at `path` with its `extends:` merged (a path or a list of them, in order, the file's keys last:
+/// `env::config::task_value`'s rule, which this crate cannot call; as `d3first_walks.rs`).
+fn task_value(path: &std::path::Path) -> serde_yaml_ng::Value {
+    use serde_yaml_ng::Value;
+    fn merge(base: &mut Value, over: Value) {
+        match (base, over) {
+            (Value::Mapping(base), Value::Mapping(over)) => {
+                for (key, value) in over {
+                    match base.get_mut(&key) {
+                        Some(slot) => merge(slot, value),
+                        None => {
+                            base.insert(key, value);
+                        }
+                    }
+                }
+            }
+            (base, over) => *base = over,
+        }
+    }
+    let mut v: Value = serde_yaml_ng::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let Some(extends) = v.as_mapping_mut().and_then(|m| m.remove("extends")) else { return v };
+    let bases: Vec<String> = match extends {
+        Value::Sequence(items) => items.iter().map(|b| b.as_str().unwrap().to_owned()).collect(),
+        single => vec![single.as_str().unwrap().to_owned()],
+    };
+    let mut merged = Value::Null;
+    for base in bases {
+        merge(&mut merged, task_value(&path.parent().unwrap().join(base)));
+    }
+    merge(&mut merged, v);
+    merged
+}
+
+fn family(route: &str, name: &str) -> Family {
+    let own = common::repo().join("specialists").join(route).join(format!("{name}.yaml"));
+    let path = if own.exists() { own } else { common::repo().join("specialists").join(format!("{name}.yaml")) };
+    let v = task_value(&path);
     let clips = match &v["clips"] {
         serde_yaml_ng::Value::Bool(b) => *b,
         serde_yaml_ng::Value::Mapping(m) => m.get("enabled").and_then(|e| e.as_bool()).unwrap_or(false),
@@ -236,6 +272,9 @@ struct Walk {
     spare: Option<MapLocation>,
     /// The pre-entry frame of Link's room (the scroll into it): what a start state of the step is.
     entry: Option<Snapshot>,
+    /// The route walked: [`ROUTE`], or [`NO_RING`] (its own map, tasks and bag tests; the drop cycle held off the
+    /// bomb columns, so no monster the walk pins in the wall is a carrier target).
+    route: &'static str,
 }
 
 #[derive(Debug)]
@@ -316,12 +355,22 @@ fn offered(s: &S, kind: ActionKind) -> Vec<Direction> {
 
 impl Walk {
     fn family_of(&mut self) -> Family {
+        let route = self.route;
         let name = self
             .gc
             .step()
-            .and_then(|i| self.s.game_map().routes[ROUTE][i].specialist.clone())
+            .and_then(|i| self.s.game_map().routes[route][i].specialist.clone())
             .unwrap_or_else(|| "wizzrobe".to_owned());
-        self.families.entry(name.clone()).or_insert_with(|| family(&name)).clone()
+        self.families.entry(name.clone()).or_insert_with(|| family(route, &name)).clone()
+    }
+
+    /// The objective of `state`. On `d3first` the route's bag tests are told the cheated bombs in the bag first, as
+    /// the env tells them (`d3first_walks.rs`): its floors count Link's own bombs (9:0x16's, 2.0.3.0).
+    fn objective(&mut self, prev: Option<&GameView>, state: &GameView) -> Objective {
+        if self.route == NO_RING {
+            self.gc.set_cheated_bombs(self.ledger.outstanding(CheatItem::Bombs));
+        }
+        self.gc.objectives(prev, state)
     }
 
     /// The env's per-step masks (`env::specialist_env::update_disabled_kinds`): the family's items and clips with
@@ -334,7 +383,12 @@ impl Walk {
         let map = self.s.game_map().clone();
         let reserve = self.gc.bomb_reserve();
         let required = map.requires_bombs(state.full_location());
-        let mode = self.gc.step_bombs(&state).map_or(f.bombs.clone(), str::to_owned);
+        let mut mode = self.gc.step_bombs(&state).map_or(f.bombs.clone(), str::to_owned);
+        // A route's bomb rules cap a `free` mode at `required` where no weapon bomb is allowed (`d3first`'s
+        // `fights_only`: 9:0x55 is crossed on the clip way; `env::config::ItemsConfig::on_step`). No rule on d2first.
+        if mode == "free" && self.gc.weapon_bombs_off(&state) {
+            mode = "required".to_owned();
+        }
         let bombs = match mode.as_str() {
             "never" => false,
             _ if state.next_kill_arms_drop() && self.gc.tenth_bomb(&state) => true,
@@ -539,7 +593,8 @@ impl Walk {
         let first = map.routes[ROUTE].iter().position(|s| s.level == 7 && s.exit == "triforce").unwrap();
         let gc = GameCompletion::new(map.clone(), ROUTE, Some(first)).unwrap();
         let (ledger, families) = (CheatLedger::default(), BTreeMap::new());
-        let mut w = Walk { s, gc, ledger, families, ticks: Vec::new(), stretch: false, spare: None, entry: None };
+        let mut w =
+            Walk { s, gc, ledger, families, ticks: Vec::new(), stretch: false, spare: None, entry: None, route: ROUTE };
         w.ledger.begin(&mut w.s, &w.gc);
         Some(w)
     }
@@ -554,6 +609,28 @@ impl Walk {
         assert_eq!(w.ledger.cheated.bombs + w.ledger.cheated.keys + w.ledger.cheated.rupees, 0);
         w.ticks.clear();
         w.stretch = true;
+        Some(w)
+    }
+
+    /// 2.0.3.0: `d3first` at its walked door out of Level 8 (`d3first_0_6dc_0`, the route's own walk from power on:
+    /// 14 of 14 hearts, the magic sword, 7 bombs, 2 keys, 14 rupees, the whirlwind's index with eight pieces), a
+    /// completion of `d3first` on that step, this stretch's room rule from the first tick. `bombs`: written over
+    /// the bag before the route and the cheat ledger see the state.
+    fn out_of_level_8_without_the_ring(bombs: Option<u8>) -> Option<Walk> {
+        let core = open_core()?;
+        let map = Arc::new(GameMap::builtin()).route_map(NO_RING);
+        let mut s = Session::new(Counted(core, 0), map.clone());
+        s.load(&load_named_state("d3first_0_6dc_0"), &LoadOptions::default(), &mut ChaCha8Rng::seed_from_u64(0)).unwrap();
+        if let Some(bombs) = bombs {
+            s.apply_ram(&[(Var::Bombs, bombs)]);
+        }
+        s.set_capture_pre_entry(true);
+        let first = no_ring_first(&map);
+        let gc = GameCompletion::new(map.clone(), NO_RING, Some(first)).unwrap();
+        let (ledger, families) = (CheatLedger::default(), BTreeMap::new());
+        let mut w =
+            Walk { s, gc, ledger, families, ticks: Vec::new(), stretch: true, spare: None, entry: None, route: NO_RING };
+        w.ledger.begin(&mut w.s, &w.gc);
         Some(w)
     }
 
@@ -776,7 +853,8 @@ impl Walk {
     fn run(&mut self, done: impl Fn(&S) -> bool, limit: usize) -> Vec<Visit> {
         let map = self.s.game_map().clone();
         let mut prev: Option<Arc<GameView>> = None;
-        let mut objective = self.gc.objectives(None, self.s.state());
+        let start = self.s.state().clone();
+        let mut objective = self.objective(None, &start);
         let mut visits = vec![Visit { room: self.s.state().full_location() }];
         let (mut last_tile, mut still) = (None, 0u32);
         for _ in 0..limit {
@@ -786,6 +864,9 @@ impl Walk {
                     // The fight of the tick before, in this room: its monsters die the game's way.
                     let same = prev.as_ref().is_some_and(|p| p.full_location() == self.s.state().full_location());
                     settle_room(&mut self.s, same && objective.kind == ObjectiveKind::Fight);
+                    if self.route == NO_RING && matches!(self.s.state().mode(), 5 | 9) {
+                        self.s.apply_ram(&[(Var::WorldKillCycle, 1)]);
+                    }
                 } else {
                     clear_room(&mut self.s);
                 }
@@ -793,7 +874,7 @@ impl Walk {
             let state = self.s.state().clone();
             let before = objective.clone();
             let entered = prev.as_ref().is_some_and(|p| p.full_location() != state.full_location());
-            objective = self.gc.objectives(prev.as_deref(), &state);
+            objective = self.objective(prev.as_deref(), &state);
             if entered {
                 let p = prev.as_ref().unwrap();
                 // The triforce's warp out of the dungeon is the step's own end, not an exit.
@@ -896,8 +977,11 @@ impl Walk {
             };
             assert!(
                 still < 2000,
-                "stuck at {} on step {:?} playing {action} ({:?} {:?}) mask {}; BOMB N: {:?}, lands {:?}, targets {:?}\n{}",
+                "stuck at {} (all dead {}, block pending {}, labels {:?}, types {types:?}) on step {:?} playing {action} ({:?} {:?}) mask {}; BOMB N: {:?}, lands {:?}, targets {:?}\n{}",
                 describe(&self.s),
+                state.peek(ROOM_ALL_DEAD),
+                state.push_block_pending(),
+                objective.labels,
                 self.gc.step(),
                 objective.kind,
                 objective.targets,

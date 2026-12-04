@@ -137,9 +137,47 @@ def check_curriculum(config, trajectories, states_dir=None) -> dict:
     return starts
 
 
+# The override of `check_pending_walk` (any value but empty or 0): the suites play the pending doors' rooms as they
+# are saved; a training or an evaluation that sets it says so in its command.
+ALLOW_PENDING_WALK = 'TRIFORCE_ALLOW_PENDING_WALK'
+
+
+def check_pending_walk(config, states_dir=None) -> dict:
+    """The seed states of ``config`` that wait for their route's next walk (``entry_states.pending_walk``: the route
+    changed after its walk; 2.0.3.0, ``d3first`` without the red ring's stretch and 0x47's heart), name -> ``rebuild``
+    or ``retired``; raises ``MissingInput`` naming them unless ``$TRIFORCE_ALLOW_PENDING_WALK`` is set: such a state
+    holds what the old route brought to its door (a heart container more, the old walk's bombs and kills), or a door
+    the route no longer has."""
+    from . import entry_states                                   # pylint: disable=import-outside-toplevel
+    states_dir = str(states_dir or _native.paths()['states_dir'])
+    by_namespace: dict = {}
+    pending = {}
+    for path in config.resolve_start_states(states_dir):
+        namespace = entry_states.state_namespace(_stem(path))
+        if namespace is None:
+            continue
+        if namespace not in by_namespace:
+            try:
+                route = entry_states.namespace_route(namespace)
+            except ValueError:
+                route = None
+            by_namespace[namespace] = entry_states.pending_walk(route, str(Path(path).parent)) if route else {}
+        kind = by_namespace[namespace].get(Path(path).name)
+        if kind is not None:
+            pending[_stem(path)] = kind
+    if pending and os.environ.get(ALLOW_PENDING_WALK, '0') in ('', '0'):
+        raise MissingInput(
+            f"{config.name}: {len(pending)} of its start states wait for their route's next walk (the route changed "
+            f"after the walk that made them): {', '.join(f'{name} ({kind})' for name, kind in sorted(pending.items()))}; "
+            f"walk the route first (`python -m triforce.entry_states walk`, then `install`), or set "
+            f"${ALLOW_PENDING_WALK}=1 to start from them as they are")
+    return pending
+
+
 def check_task(config, states_dir=None, trajectories: Optional[str] = None) -> None:
     """Every input a training of ``config`` declares (``trajectories``: its curriculum's folder, None without one)."""
     check_start_states(config, states_dir)
+    check_pending_walk(config, states_dir)
     check_harvested(config, states_dir)
     if trajectories is not None:
         check_curriculum(config, trajectories, states_dir)
