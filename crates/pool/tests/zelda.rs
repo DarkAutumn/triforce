@@ -1117,7 +1117,7 @@ fn a_replays_highlight_and_metric_b_follow_what_the_agent_was_told_of_the_slot_1
         let targeting = Targeting::of(&replay).unwrap();
         let rom = rom().unwrap();
         let mut player = Player::open(rom.clone(), replay.clone(), &read_state).unwrap();
-        let saved = env::bomb_windows::start_watch(&rom, &replay, &read_state).unwrap();
+        let saved = TfzStore.decode(replay.start_state().expect("an embedded START").blob).unwrap().watch;
         let mut metric = BombFrames::starting(|a| player.nes().ram()[usize::from(a)], saved);
         metric.facts(0, StepFacts::default());
         let mut rams = Vec::new();
@@ -1173,14 +1173,15 @@ fn a_replays_highlight_and_metric_b_follow_what_the_agent_was_told_of_the_slot_1
 }
 
 /// A replay that starts inside a room from a state saved with the watch (`TFZSTATE` 7, a curriculum track point's
-/// kind): Metric B's watch starts where the env's did (`env::bomb_windows::start_watch`, `BombFrames::starting`). The
+/// kind): Metric B's watch starts where the env's did (the START's watch through `BombFrames::starting`, as
+/// `_native.replay_bomb_windows` reads it). The
 /// state: 5:0x66 from S on `d3first` (as above), played in a chain until the key on the slot-1 Gibdo was seen, then the
 /// key taken (the room's item-taken flag set: SETUP, the pickup without the walk), saved. A chain from it keeps the
 /// saved watch (`Session::load_watched`): the column lights slots 2 and 3 at every decision; Metric B over its replay
 /// names the same carriers at every frame, where a watch started fresh takes a first look and names all three.
 #[test]
 fn metric_b_over_a_replay_from_inside_a_room_starts_with_the_watch_the_env_kept() {
-    use env::bomb_windows::{BombFrames, StepFacts, start_watch};
+    use env::bomb_windows::{BombFrames, StepFacts};
     use pool::zelda::ENTITY_THREAT;
     use std::collections::BTreeSet;
     use zelda::game::GameView;
@@ -1263,7 +1264,7 @@ fn metric_b_over_a_replay_from_inside_a_room_starts_with_the_watch_the_env_kept(
 
     // Metric B's watch over the replay, from the START's watch (and, for the difference, from none).
     let rom = rom().unwrap();
-    let saved = start_watch(&rom, &replay, &read_state).unwrap();
+    let saved = TfzStore.decode(replay.start_state().expect("an embedded START").blob).unwrap().watch;
     assert_eq!(saved, point.watch, "the embedded START carries the point's watch");
     let mut player = Player::open(rom, replay, &read_state).unwrap();
     let mut metric = BombFrames::starting(|a| player.nes().ram()[usize::from(a)], saved);

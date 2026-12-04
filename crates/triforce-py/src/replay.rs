@@ -16,6 +16,26 @@ use std::path::PathBuf;
 use zcore::state_file;
 use zcore::tracks::Mix;
 
+/// The watch a replay's start state carries (`zelda::state_file`: its embedded START or the state file it names; none
+/// from power on or from a file without one). A file this build cannot read is refused, as `Player::open` refuses its
+/// machine.
+fn start_watch(
+    rom: &zcore::Rom,
+    replay: &Replay,
+    resolve: &dyn Fn(&str) -> std::io::Result<Vec<u8>>,
+) -> Result<zelda::watch::Watch, ::replay::ReplayError> {
+    let bytes = match replay.source()? {
+        ::replay::Source::PowerOn { .. } => return Ok(zelda::watch::Watch::default()),
+        ::replay::Source::File { name, .. } => {
+            resolve(&name).map_err(|e| ::replay::ReplayError::Source(format!("state file {name}: {e}")))?
+        }
+        ::replay::Source::Embedded => replay.start_state().expect("parse checked the START state").blob.to_vec(),
+    };
+    zelda::state_file::decode(rom, &bytes)
+        .map(|snapshot| snapshot.watch)
+        .map_err(|e| ::replay::ReplayError::Source(format!("the start state: {e}")))
+}
+
 fn replay_err(e: ::replay::ReplayError) -> PyErr {
     ReplayError::new_err(e.to_string())
 }
@@ -495,7 +515,7 @@ pub fn replay_verify<'py>(py: Python<'py>, data: &[u8], states_dir: Option<PathB
 
 /// The owner's two bomb metrics over a replay (`env::bomb_windows::BombFrames`): every frame played from the
 /// replay's start, watched from the watch its start state carries as the env's load kept it (inside a room; none at a
-/// door: `env::bomb_windows::start_watch`), its EDITS (cheated bombs are not Link's own), and `facts`, the env's
+/// door: `start_watch`), its EDITS (cheated bombs are not Link's own), and `facts`, the env's
 /// per-decision facts `[(frame, kill_all, bomb_allowed, tenth_off), ...]` in frame order (the replay's targets
 /// stream: the objective
 /// FIGHT, BOMB allowed by the bomb rule, the 10th kill's bomb not offered: the mode `never` or a `tenth_off` room;
@@ -524,7 +544,7 @@ pub fn replay_bomb_windows<'py>(
     let windows = py
         .detach(|| {
             // The watch the env started from: the start state's, by `Session::load_watched`'s rule.
-            let saved = env::bomb_windows::start_watch(&rom, &replay, &resolve)?;
+            let saved = start_watch(&rom, &replay, &resolve)?;
             let mut player = Player::open(rom, replay, &resolve)?;
             let mut frames = BombFrames::starting(|a| player.nes().ram()[usize::from(a)], saved);
             for (frame, kill_all, bomb_allowed, tenth_off) in facts {

@@ -12,14 +12,12 @@
 //! the room's treasure seen on the slot-1 monster in this visit, `zelda::watch::Watch::treasure_carrier_seen`), which
 //! no single frame's RAM holds: the calculation keeps a watch of its own, fed every frame of the replay as the env's
 //! was (`executor::Machine::step`), so each frame is judged with what the observation and the targets said then. It
-//! starts where the env's did ([`BombFrames::starting`], [`start_watch`]): the watch the replay's start state carries
-//! (`TFZSTATE` 7), kept inside a room and dropped at a door by `zelda::Session::load_watched`'s rule; none from power
-//! on or from a state without one.
+//! starts where the env's did ([`BombFrames::starting`]): the watch the replay's start state carries (`TFZSTATE` 7;
+//! `_native.replay_bomb_windows` reads it), kept inside a room and dropped at a door by
+//! `zelda::Session::load_watched`'s rule; none from power on or from a state without one.
 
-use replay::{Replay, ReplayError, Source};
 use std::collections::VecDeque;
 use std::sync::{Arc, LazyLock};
-use zcore::Rom;
 use zelda::bomb_windows::{BombWindows, FrameKind, Window, WindowRules, frame_kind};
 use zelda::game::GameView;
 use zelda::tables::RAM_SIZE;
@@ -74,36 +72,16 @@ pub struct BombFrames {
     frames: u64,
 }
 
-/// The watch a replay's start state carries (`zelda::state_file`: its embedded START or the state file it names; none
-/// from power on or from a file without one). A file this build cannot read is refused, as [`replay::Player::open`]
-/// refuses its machine.
-pub fn start_watch(
-    rom: &Rom,
-    replay: &Replay,
-    resolve: &dyn Fn(&str) -> std::io::Result<Vec<u8>>,
-) -> Result<Watch, ReplayError> {
-    let bytes = match replay.source()? {
-        Source::PowerOn { .. } => return Ok(Watch::default()),
-        Source::File { name, .. } => {
-            resolve(&name).map_err(|e| ReplayError::Source(format!("state file {name}: {e}")))?
-        }
-        Source::Embedded => replay.start_state().expect("parse checked the START state").blob.to_vec(),
-    };
-    zelda::state_file::decode(rom, &bytes)
-        .map(|snapshot| snapshot.watch)
-        .map_err(|e| ReplayError::Source(format!("the start state: {e}")))
-}
-
 impl BombFrames {
     /// Metrics over a replay that starts unwatched (power on, a state without a watch).
     pub fn new() -> BombFrames {
         BombFrames::default()
     }
 
-    /// Metrics over a replay whose start machine `read` reads (CPU RAM), saved with `saved` ([`start_watch`]): the
-    /// watch the env started from, by `zelda::Session::load_watched`'s rule: none at a pre-entry state (a door), the
-    /// saved one inside a room. An edit before the first frame to a byte the watch remembers (a reset's override,
-    /// `zelda::watch::Watch::remembers`) forgets it, as the env's reset does.
+    /// Metrics over a replay whose start machine `read` reads (CPU RAM), saved with `saved` (its start state's watch,
+    /// none for power on or a state without one): the watch the env started from, by `zelda::Session::load_watched`'s
+    /// rule: none at a pre-entry state (a door), the saved one inside a room. An edit before the first frame to a byte
+    /// the watch remembers (a reset's override, `zelda::watch::Watch::remembers`) forgets it, as the env's reset does.
     pub fn starting(read: impl Fn(u16) -> u8, saved: Watch) -> BombFrames {
         let watch = if zelda::room_entry::is_pre_entry(read) { Watch::default() } else { saved };
         BombFrames { watch, ..BombFrames::default() }
