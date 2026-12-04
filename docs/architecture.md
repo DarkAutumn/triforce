@@ -2944,7 +2944,7 @@ saved in state files (a format bump; every state is re-walked for the new route 
   | the spawn draw, the fresh room, the banked (staged) kills, the entry rule's draw | pre-entry states only | dropped whole: a door starts unwatched, as it always did. Its slot memories are of the room before, which the entry clears (asm:Room_EnterCommon zeroes `$300-$51F`); its belief is over the chase state the entry draw rewrites |
   | the random register (`randomize_rng`) | any state | kept: the memories hold what was seen, their chances take the register's phase as unknown |
   | hearts, bombs, keys, the kill and drop counters (`ram_randomization`, a track point's hearts, the armed bomb drop) | after the load | kept: no memory stands for them |
-  | an override of a byte a memory stands for (`Watch::remembers`: a monster slot's bytes, the chase state, the mode) | any state | forgotten whole |
+  | an override of a byte a memory stands for (`Watch::remembers`: a monster slot's bytes, the chase state, the mode, the frame counter, and what the treasure carrier was seen by: CurLevel, RoomId, the room item's ObjDir and ObjState, the room flags) | any state | forgotten whole |
 
   So the door states behave exactly as before; the gain is for states saved inside a room: a curriculum track's
   points (`controllable` starts), a chain resumed from a replay's keyframe or checkpoint, a saved game

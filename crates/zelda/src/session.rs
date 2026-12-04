@@ -474,7 +474,8 @@ impl<N: Nes> Session<N> {
     ///   register (`randomize_rng`): the memories hold what was seen, and their chances already take the register's
     ///   phase as unknown. The spawn draw, the fresh room, the banked kills and the entry draw: written to pre-entry
     ///   states only. An override of a byte a memory stands for ([`Watch::remembers`]: a monster slot's bytes, the
-    ///   chase state) forgets the watch whole; any other (hearts, the bag, the counters) leaves it.
+    ///   chase state, the frame counter, the level, room and room item bytes the treasure carrier was seen by) forgets
+    ///   the watch whole; any other (hearts, the bag, the counters) leaves it.
     ///
     /// The frames this load runs to gain control are watched on top of it, as live play's are. A caller that writes
     /// RAM after the load (`apply_ram`: a training reset's hearts, bombs, keys and drop counters) is held to the same

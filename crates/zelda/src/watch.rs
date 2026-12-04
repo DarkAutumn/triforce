@@ -410,8 +410,10 @@ impl Watch {
     /// Whether a memory stands for the byte at CPU RAM `addr`: a monster slot's bytes the watch compares frame to
     /// frame or tracks the hidden value of (type, state, ObjTimer, metastate, facing, position, shoot timer, input
     /// direction, wish / step counter, grid offset, Gohma's eye, the turn timer), the chase state the belief is over,
-    /// and what the last frame's end told the next ([`Last`]). A reset that writes one behind the watch's back (a
-    /// load's override) leaves a memory of a room that is no longer there, so the watch is forgotten
+    /// what the last frame's end told the next ([`Last`]; the frame counter is also what the shot beat counts on), and
+    /// what the treasure carrier was seen by ([`treasure_on_monster`]: asm:CurLevel, asm:RoomId, the room item's
+    /// ObjDir (asm:RoomItemId) and ObjState, the room flags of every level). A reset that writes one behind the
+    /// watch's back (a load's override) leaves a memory of a room that is no longer there, so the watch is forgotten
     /// (`Session::load_watched`). Link's own bytes (slot 0), his hearts and bag, the kill and drop counters and the
     /// random register are none of them: no memory is about them.
     pub fn remembers(addr: u16) -> bool {
@@ -430,7 +432,7 @@ impl Watch {
             GOHMA_EYE_OPEN_TIMER,
             OBJ_TURN_TIMER,
         ];
-        const GLOBAL: [usize; 12] = [
+        const GLOBAL: [usize; 16] = [
             FRAME_COUNTER,
             PAUSE_STATE,
             SUBMENU_STATE,
@@ -443,9 +445,18 @@ impl Watch {
             chase::CHASE_X,
             chase::CHASE_Y,
             chase::CHASE_LONG_TIMER,
+            CUR_LEVEL,
+            ROOM_ID,
+            OBJ_DIR + ROOM_ITEM_SLOT,
+            OBJ_STATE + ROOM_ITEM_SLOT,
         ];
+        // The room flags of levels 1-6 (`$6FF + room`) and 7-9 (`$77F + room`), rooms `$00-$7F`.
+        const ROOM_FLAGS: std::ops::Range<usize> =
+            crate::room_entry::ROOM_FLAGS_UW as usize..crate::room_entry::ROOM_FLAGS_UW_7_9 as usize + 0x80;
         let addr = usize::from(addr);
-        GLOBAL.contains(&addr) || PER_SLOT.iter().any(|&table| (table + 1..=table + SLOTS).contains(&addr))
+        GLOBAL.contains(&addr)
+            || ROOM_FLAGS.contains(&addr)
+            || PER_SLOT.iter().any(|&table| (table + 1..=table + SLOTS).contains(&addr))
     }
 
     /// The memory of RAM object slot `slot` (1-11; any other slot has none).
@@ -1509,9 +1520,16 @@ mod tests {
             assert!((1..=SLOTS).all(|slot| Watch::remembers((table + slot) as u16)), "${table:03X}");
             assert!(!Watch::remembers(table as u16) && !Watch::remembers((table + SLOTS + 1) as u16), "${table:03X}");
         }
-        // asm:ChaseLongTimer, asm:IsChasingOtherTarget and the stored target; the mode the next frame's tick reads.
-        for addr in [0x4A, 0x60, 0x61, 0x62, Var::Mode.addr()] {
+        // asm:ChaseLongTimer, asm:IsChasingOtherTarget and the stored target; the mode the next frame's tick reads;
+        // the frame counter the shot beat counts on.
+        for addr in [0x4A, 0x60, 0x61, 0x62, Var::Mode.addr(), FRAME_COUNTER as u16] {
             assert!(Watch::remembers(addr), "${addr:02X}");
         }
+        // What the treasure carrier was seen by: asm:CurLevel, asm:RoomId, asm:RoomItemId (the item slot's ObjDir),
+        // the item slot's ObjState and the room flags of levels 1-6 and 7-9, first and last room.
+        for addr in [0x10, 0xEB, 0xAB, 0xBF, 0x6FF, 0x6FF + 0x7F, 0x77F, 0x77F + 0x7F] {
+            assert!(Watch::remembers(addr), "${addr:03X}");
+        }
+        assert!(!Watch::remembers(0x6FE) && !Watch::remembers(0x7FF));
     }
 }
