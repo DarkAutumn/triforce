@@ -29,7 +29,7 @@ fn bomb_then_recorder_over_it_then_bomb_is_the_line() {
     let line = [(Move, false), (Move, false), (Bomb, false), (Wait, true), (Recorder, true), (Move, false), (Bomb, false)];
     let stage = play(&line).expect("on the line");
     assert!(LINE.done(stage));
-    let more = [&line[..], &[(Sword, false), (Bomb, false), (Move, false)]].concat();
+    let more = [line.as_slice(), [(Sword, false), (Bomb, false), (Move, false)].as_slice()].concat();
     assert!(LINE.done(play(&more).unwrap()));
 }
 
