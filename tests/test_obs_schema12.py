@@ -12,8 +12,9 @@ recorded actions on this code and hashes the same columns by name: in his room t
 forecasts, the target and everything else read bit for bit as schema 11 read them; the columns schema 12 added are 0
 there. The episode's last observation is no longer his room (after the kill Link walks out north into 9:0x32): there
 schema 12 reads the frame counter no more (0, as in every room but his), and with schema 11's formula put back from
-RAM's counter it hashes as recorded. Never re-record on this code to make the test pass: a difference is a change to
-Ganon's fight.
+RAM's counter it hashes as recorded, while the walked state is on the route (until the segment walk re-makes it for
+2.0.3.0's route, its Link holds the red ring and plays off the route: 9:0x32 then has no target, and only that is
+checked there). Never re-record on this code to make the test pass: a difference is a change to Ganon's fight.
 """
 
 import argparse
@@ -148,6 +149,13 @@ def test_ganons_room_reads_as_schema_11_read_it():
     phase = [columns['room_state'].index(name) for name in PHASES]
     env = _env()
     obs, _ = env.reset(seed=recorded['seed'])
+    # 2.0.3.0's route (route65, no red ring) is not the one the walked state was made on: until the segment walk
+    # re-makes it (`entry_states.pending_walk`: 'rebuild'), its Link holds the ring and starts off the route
+    # (`start_on_route`), so in 9:0x32 the route's last step (`exit: end`, Zelda as the target) is not his and the
+    # target block is empty. His room reads the same either way (its objective is the room's own fight).
+    state_path = STATES_DIR / f'{STATE}.state'
+    on_route = _native.start_on_route('d3first', STATE, _native.Game(seed=0, states_dir=str(STATES_DIR)).restore(
+        _native.Snapshot.from_state_file(state_path.read_bytes())))
     outside = []
     for step, want in enumerate(recorded['hashes']):
         cut = _columns(obs, columns)
@@ -158,7 +166,12 @@ def test_ganons_room_reads_as_schema_11_read_it():
             assert not cut['room_state'][phase].any(), f'step {step}: the frame phase outside Ganon\'s room'
             counter = int(ram[FRAME_COUNTER])
             cut['room_state'][phase] = [(counter & 0x1F) / 32.0, (counter & 0x3F) / 64.0]
-        assert _digest(cut) == want, f'step {step}: Ganon\'s room no longer reads as schema 11 did'
+            if not on_route:
+                target = np.asarray(obs['target'])
+                assert target[4] == 1.0 and not np.delete(target, 4).any(), \
+                    f'step {step}: off the route, 9:0x32 has no target (`target_features` without a wavefront)'
+        if on_route or step not in outside:
+            assert _digest(cut) == want, f'step {step}: Ganon\'s room no longer reads as schema 11 did'
         assert not np.asarray(obs['room_state'])[added].any(), f'step {step}: no Blue Wizzrobe, no watched beat'
         if step < len(recorded['actions']):
             obs, _, _, _, _ = env.step(recorded['actions'][step])

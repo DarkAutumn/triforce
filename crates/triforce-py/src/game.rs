@@ -132,6 +132,13 @@ impl PySnapshot {
         Ok(PyBytes::new(py, &zelda::state_file::encode(&rom, &self.snap)))
     }
 
+    /// The snapshot's machine and flags alone as a `TFZSTATE` file, the watch left out: what two files of the same
+    /// machine share whatever each says of its watch (a door's arrival saved by a chain and cut from its replay).
+    fn machine_file<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        let rom = context::rom(py)?;
+        Ok(PyBytes::new(py, &state_file::encode(&rom, &self.snap.machine, zelda::state_file::flags(&self.snap))))
+    }
+
     /// Whether the snapshot's watch saw a frame (a snapshot of a file without a watch, or of a door a load has
     /// not played on from, never did).
     #[getter]

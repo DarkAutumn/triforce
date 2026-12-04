@@ -31,7 +31,10 @@ FAMILY = 'ow-leever'
 
 
 def machine(data: bytes) -> bytes:
-    """A state file without its executor flags (byte 30, ``zcore::state_file``): the machine alone."""
+    """A state file's machine alone: re-encoded without its watch (a ``TFZSTATE`` 7 file may carry one beside the
+    machine, ``zelda::state_file``; a door's arrival loads without it) and without its executor flags (byte 30,
+    ``zcore::state_file``)."""
+    data = _native.Snapshot.from_state_file(data).machine_file()
     return data[:30] + data[31:]
 
 

@@ -642,8 +642,9 @@ def test_a_task_that_starts_from_doors_waiting_for_the_walk_is_refused(monkeypat
     names, unless `$TRIFORCE_ALLOW_PENDING_WALK` is set (the suites set it, tests/conftest.py: they play those rooms
     as saved); a task of doors the walk made as the route stands is not."""
     require_rom()
-    patra = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'patra.yaml'))
-    darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
+    # `arrivals_from: null`: the generation's draw from 2.0.2.0's table is refused until its refit (check_arrival_table)
+    patra = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'patra.yaml')).replace(arrivals_from=None)
+    darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml')).replace(arrivals_from=None)
     monkeypatch.setenv(inputs.ALLOW_PENDING_WALK, '1')
     pending = inputs.check_pending_walk(patra, str(REPO_STATES_DIR))
     assert pending == {'d3first_9_16w_0': 'rebuild', 'd3first_9_16s_0': 'retired', 'd3first_9_61e_0': 'rebuild',
@@ -666,7 +667,8 @@ def test_a_curriculum_folder_with_tracks_from_doors_waiting_for_the_walk_is_refu
     S -> N, `entry_states.WALKED_EXITS`) is refused naming them, unless `$TRIFORCE_ALLOW_PENDING_WALK` is set; a folder
     of the task's own clean seeds' tracks, and another route's track of the same room, pass."""
     require_rom()
-    darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
+    # `arrivals_from: null`: the generation's draw from 2.0.2.0's table is refused until its refit (check_arrival_table)
+    darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml')).replace(arrivals_from=None)
     seeds = sorted(Path(p).stem for p in darknut.resolve_start_states(str(REPO_STATES_DIR)))
     clean = _tracks(tmp_path / 'clean', [*seeds, '9_27w_0'])
     monkeypatch.setenv(inputs.ALLOW_PENDING_WALK, '0')
