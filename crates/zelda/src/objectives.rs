@@ -1234,7 +1234,7 @@ impl GameCompletion {
         if gohma(state).is_some() {
             return Some(Direction::N.value());
         }
-        if self.map.get(here).is_some_and(|r| r.enemies.contains_key(GANON_NAME)) {
+        if is_ganons_room(&self.map, here) {
             return Some(ganon(state).map_or(0, |(g, phase)| ganon_arrow_facings(state, g, phase)));
         }
         self.current_step(here).is_some_and(|s| s.exit == END_EXIT).then_some(0)
@@ -2588,6 +2588,13 @@ pub fn gohma_stand(state: &GameView) -> Option<Tile> {
 
 /// Ganon's name in a game.yaml room's `enemies:` (9:0x42).
 const GANON_NAME: &str = "Ganon";
+
+/// `at` is Ganon's room by `map` (game.yaml: the room whose `enemies:` name him): the one lookup for every reader
+/// that treats his room apart (the route's arrow facings, the observation's frame phase).
+pub fn is_ganons_room(map: &GameMap, at: MapLocation) -> bool {
+    map.get(at).is_some_and(|r| r.enemies.contains_key(GANON_NAME))
+}
+
 /// `Ganon_ObjDyingCount` (`$42C` + slot): nonzero from the silver arrow's hit; the Triforce of Power shows on his
 /// ashes at `$A0` (asm:Ganon_UpdateDying).
 const GANON_DYING_COUNT: u16 = 0x42C;

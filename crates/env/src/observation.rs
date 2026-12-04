@@ -156,8 +156,6 @@ const SLOT_ARROW: usize = 0xBE;
 const OBJ_DROPPED_ITEM: u8 = 0x60;
 const CAVE_FLAG_PAY: u8 = 0x02;
 const FRAME_COUNTER: usize = 0x15;
-/// Ganon's room: the only room whose `frame_phase_*` still read `FRAME_COUNTER` (schema 12).
-const GANONS_ROOM: zelda::MapLocation = zelda::MapLocation::new(9, 0x42, false);
 /// SwordBlockedLongTimer: $10 on a Bubble's touch, one down every 10 frames (asm:Bubble_Update, asm:Nmi_Isr).
 const SWORD_BLOCKED_LONG_TIMER: usize = 0x4C;
 /// ObjTimer of NES slot 1: every Wallmaster waits for it (one hand per $60 frames, asm:Wallmaster_Update).
@@ -1945,7 +1943,7 @@ fn room_state(rs: &RoomState, state: &GameView) -> [f32; ROOM_STATE_SIZE] {
     // value, so only Ganon's room (9:0x42) still reads it (his fight keeps what it had, bit for bit: the whole room,
     // before he is made, through the scene and after his ashes); elsewhere the columns are 0.
     let ram = state.ram();
-    if state.full_location() == GANONS_ROOM {
+    if zelda::objectives::is_ganons_room(state.game_map(), state.full_location()) {
         let frame = ram[FRAME_COUNTER];
         v[r::FRAME_PHASE_32] = (f64::from(frame & 0x1F) / 32.0) as f32;
         v[r::FRAME_PHASE_64] = (f64::from(frame & 0x3F) / 64.0) as f32;
