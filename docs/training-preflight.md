@@ -173,7 +173,8 @@ from"):
   (Goriya's 7x1b, 1-5 at `7_1bw`, went the day before: M21.) None is kept: no teacher has been trained from scratch
   without them, so there is no evidence either way yet. The curriculum's one staged-kill track on `d3first`,
   goriya's `d3first_7_49s_0~k4` (a curriculum start on it begins with four kills banked), has none either: goriya's
-  task declares 7x49 from S untracked and the lab leaves out the tracks of an untracked seed (owner question 27).
+  task declares 7x49 from S untracked and no training draws a track of an untracked seed (`Curriculum::of_seeds`);
+  the owner, Dec 4 (question 27): staged kills off everywhere unless a teacher fails without them, that track too.
 - **A draw differs from the generation's only for a stated reason.** "The hearts and bombs draws are refitted from
   2.0.2.0's whole games by default, a task differing only for a stated reason." `_generation.yaml` states the
   default draws; a task whose resolved draw differs says why in `ram_randomization.reasons`. None is without a

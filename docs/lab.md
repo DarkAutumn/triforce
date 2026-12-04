@@ -610,8 +610,9 @@ staged-kill switch. A task file states only what it draws otherwise.
   in `specialists/d3first/_staged_kills_off.yaml`, which nothing loads. The families' own files
   (`specialists/<family>.yaml`, which `d2first` and the 2.0.0.x team read) are unchanged. The one staged-kill
   curriculum track on `d3first`, goriya's `d3first_7_49s_0~k4` (four kills banked at 7x49 from S), has no evidence
-  either: goriya's task declares the seed untracked and `lab.collect.route_only` leaves out every track of a seed
-  the task declares untracked (question 27 stays open).
+  either: goriya's task declares the seed untracked, and no training draws a track of a seed its task declares
+  untracked (the train pool's `Curriculum::of_seeds`; `lab.collect.route_only` links none). The owner, Dec 4
+  (question 27): staged kills off everywhere unless a teacher fails without them, that track too.
 - **The fitted table** (`triforce/chain_hp.<route>.json`). `python -m triforce.chain_hp --model 2.0.2.0` (a queue
   job) refits it from the named model's whole games from power on (default: the landed version's
   `<store>/replays/2.0.2.0/1000/chains/route-po.jsonl`; a chain from a saved state or cut short is refused, M24):

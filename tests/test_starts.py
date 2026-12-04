@@ -69,23 +69,43 @@ def test_no_task_draws_its_share_from_the_table_otherwise(key):
 
 
 def test_goriyas_staged_kill_track_is_left_out_of_its_curriculum(tmp_path):
-    """The owner's D2 ("staged kills are off by default, kept only [...] with the evidence written down"), question 27:
-    goriya@d3first's one track of 7x49 from S starts with four kills banked (`d3first_7_49s_0~k4`) and no evidence
-    is on record, so the task declares the seed untracked and the lab links every other track of the route but none
-    of that seed's (`lab.collect.route_only`)."""
+    """The owner's D2 ("staged kills are off by default, kept only [...] with the evidence written down"), question 27
+    (Dec 4: "staged kills off everywhere unless a teacher fails without them", that state too): goriya@d3first's one
+    track of 7x49 from S starts with four kills banked (`d3first_7_49s_0~k4`) and no evidence is on record, so the
+    task declares the seed untracked and no training draws it (`inputs.seed_tracks`, as the native
+    `Curriculum::of_seeds`); the lab links every other track of the task's seeds, none of that seed's and none of
+    another route's or a retired door's (`lab.collect.route_only`)."""
+    from triforce import inputs                       # pylint: disable=import-outside-toplevel
     from triforce.lab.collect import route_only     # pylint: disable=import-outside-toplevel
     from .conftest import REPO_STATES_DIR             # pylint: disable=import-outside-toplevel
     goriya = load_specialist(task_yaml(f'goriya@{ROUTE}'))
     assert goriya.to_dict()['curriculum']['untracked'] == ['d3first_7_49s_[0-9]']
     source = tmp_path / 'tracks'
     for track, start in [('d3first_7_49s_0~k4', 'd3first_7_49s_0'), ('d3first_7_79s_0', 'd3first_7_79s_0'),
-                         ('7_49s_0~k4', '7_49s_0')]:
+                         ('7_49s_0~k4', '7_49s_0'), ('d3first_9_27w_0', 'd3first_9_27w_0')]:
         (source / track).mkdir(parents=True)
         (source / track / 'trajectory.json').write_text(json.dumps({'start_state': f'{start}.state'}))
+    assert inputs.seed_tracks(goriya, source, REPO_STATES_DIR) == {'d3first_7_79s_0': 'd3first_7_79s_0'}
     curriculum = {**goriya.to_dict()['curriculum'], 'trajectories': str(source)}
     routed = route_only(goriya.replace(curriculum=curriculum), ROUTE, REPO_STATES_DIR, tmp_path / 'links')
     assert sorted(p.name for p in Path(routed.curriculum.trajectories).iterdir()) == ['d3first_7_79s_0']
     assert routed.to_dict()['curriculum']['untracked'] == ['d3first_7_49s_[0-9]']
+
+
+@pytest.mark.parametrize('key', TASKS)
+def test_no_task_draws_a_staged_kill_track(key):
+    """Question 27 (the owner, Dec 4): staged kills off everywhere, the curriculum's too: of the tracks in the task's
+    folder of this checkout's trajectories (or the store's snapshot), the ones a training draws (`inputs.seed_tracks`)
+    include no staged-kill track (`<state>~k<K>`, `python -m triforce.explore --room-kills`)."""
+    from triforce import inputs, paths                # pylint: disable=import-outside-toplevel
+    from .conftest import REPO_STATES_DIR             # pylint: disable=import-outside-toplevel
+    config = load_specialist(task_yaml(key))
+    if not config.curriculum.enabled:
+        return
+    folder = Path(config.curriculum.trajectories or paths.data_dir('trajectories') / config.name)
+    if not folder.is_dir():
+        pytest.skip(f"{folder}: no trajectories here")
+    assert [track for track in inputs.seed_tracks(config, folder, REPO_STATES_DIR) if '~k' in track] == []
 
 
 @pytest.mark.parametrize('key', TASKS)

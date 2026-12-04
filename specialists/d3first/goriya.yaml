@@ -72,9 +72,11 @@ curriculum:
   # four of the room's kills banked. The evidence the rule asks for is a run in which a teacher trained from scratch
   # without the staging failed the room; none is on record (round40.md "Tracks in the route's layout": the explorer
   # failed the full room in 6,000 iterations and the sword or stun fighter stalled there, 0 of 24: the track
-  # builders, not a teacher). So the seed trains without a track, and `lab.collect.route_only` leaves the staged
-  # track out. Question 27 (2.0.3.0-scout.md) stays open: the track comes back with its evidence if a fresh Goriya
-  # run fails 7x49.
+  # builders, not a teacher). So the seed trains without a track: every training leaves the staged track out (the
+  # train pool's curriculum keeps only the seeds' tracks this list does not declare, `env::curriculum::
+  # Curriculum::of_seeds`; the lab's `route_only` links none of it). Question 27, the owner, Dec 4 (decisions
+  # 2026-12-04: "staged kills off everywhere unless a teacher fails without them", the scout's "all off, that state
+  # too"): the track comes back, with its evidence, only if a fresh Goriya run fails 7x49.
   untracked:
   - d3first_7_49s_[0-9]
 one_room: true

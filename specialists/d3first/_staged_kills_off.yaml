@@ -20,7 +20,9 @@
 # Not covered here: the curriculum's staged-kill tracks (`<state>~k<K>`: tracks explored from a room with K kills
 # banked, `python -m triforce.explore --room-kills`). d3first had one, goriya's `d3first_7_49s_0~k4` (Tracks45: "7x49
 # by a staged-kill track"); with no evidence on record either, goriya's d3first task declares 7x49 from S untracked
-# (`curriculum.untracked`) and the lab leaves that track out (`lab.collect.route_only`), since the review of Dec 3.
+# (`curriculum.untracked`), since the review of Dec 3, and no training draws that track (the train pool's curriculum
+# keeps only the tracks of the seeds a task does not declare, `env::curriculum::Curriculum::of_seeds`, Dec 4). The
+# owner, Dec 4 (question 27): staged kills off everywhere unless a teacher fails without them, that track too.
 off_since: 2026-12-03
 share: 0.5                    # `room_kills_share` of every task below: half the seed resets drew the staging
 staged:

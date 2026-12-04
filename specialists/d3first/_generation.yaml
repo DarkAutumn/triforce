@@ -71,7 +71,9 @@ fresh_rooms: false
 # can't learn the room otherwise, with the evidence written down"): `room_kills: null` takes away the entries a
 # family's own file brings (wizzrobe's), and under `room_kills_need_evidence` the loader refuses an entry a task adds
 # without its `room_kills_evidence` (the run or job that shows the teacher failing the room without it). What was
-# staged until Dec 3 is kept, values and reasons, in `_staged_kills_off.yaml`.
+# staged until Dec 3 is kept, values and reasons, in `_staged_kills_off.yaml`. The owner, Dec 4 (question 27):
+# staged kills off everywhere unless a teacher fails without them, goriya's staged-kill track of 7x49 from S too
+# (untracked: no training draws it, `env::curriculum::Curriculum::of_seeds`).
 ram_randomization:
   drop_state: real
   help_count: [0, 9]
