@@ -1075,7 +1075,7 @@ it at a door). The changes:
 | `entity_wizzrobe` 4-5 | `standing`, `try_time` | ObjTimer `$02-$0F`; frames to its teleport try / 14 |
 | `entity_wizzrobe` 6-9 | `land_NW`, `land_NE`, `land_SW`, `land_SE` | that diagonal's target tile (`$20` px on both axes) walkable by asm:Wizzrobe_Blue_ChooseTeleportTarget's own test |
 | `entity_wizzrobe` 10-12 | `teleporting`, `land_dx`, `land_dy` | ObjTimer 0 with distance left; its landing corner minus Link's / 128 |
-| `entity_wizzrobe` 13-15 | `turn_known`, `turn_time`, `turn_vertical` | a turn of its step counter `$412` was seen; then walking frames to the next (every 64 steps) / 128 and its axis (bit 6) |
+| `entity_wizzrobe` 13-15 | `turn_known`, `turn_time`, `turn_vertical` | a turn of its step counter `$412` was seen; then walking frames to the next (every 64 steps) / 128, in 2-frame steps (schema 12), and its axis (bit 6) |
 
 **Schema 12 (2.0.3.0, the owner's rulings on the hidden-knowledge audit, Dec 3, and on the slot-1 carrier, Nov 30;
 docs/observation-2.0.2.0.md "2.0.3.0 (schema 12)").** `OLDEST_OBS_SCHEMA` 12: columns are removed and change meaning,

@@ -63,7 +63,8 @@ use zelda::{Action, Change};
 ///   `visible` 1 from the mound on; a hidden-position object that is not drawn, Ganon aside, has no `facing_*`, no
 ///   `entity_contact` velocity and no touch forecast (`entity_contact`, `entity_threat`, `entity_chase`);
 /// - `room_state` `frame_phase_32` and `frame_phase_64` are filled only in Ganon's room, and 2 columns at its end give
-///   the Blue Wizzrobes' shot beat as the watch saw it (`shot_beat_known`, `shot_beat_time`);
+///   the Blue Wizzrobes' shot beat as the watch saw it (`shot_beat_known`, `shot_beat_time`); `entity_wizzrobe`
+///   `turn_time` counts in 2-frame steps (the frame counter's lowest bit no longer shows);
 /// - `entity_threat` `bomb_carrier` no longer leaves out the Gibdo in object slot 1 (which the game gives no drop,
 ///   asm:Drop_SetUpItem) unless the room's treasure was seen on it in this visit
 ///   (`zelda::watch::Watch::treasure_carrier_seen`); in a room entered with no treasure on it every Gibdo is lit alike

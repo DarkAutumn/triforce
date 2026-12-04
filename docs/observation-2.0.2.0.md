@@ -402,9 +402,10 @@ generation does; `triforce convert-model` still widens schema 5 only. Built on `
 | `chase`, `entity_chase` `timer_turn` | the belief, a Blue Leever's turn memory | weighed by its turns under ground | not weighed by them; its memory starts over at each mound |
 | `room_state` `[91]` | `frame_phase_32`, `frame_phase_64` | the frame counter's phase, every room | Ganon's room only; 0 elsewhere |
 | `room_state` | `shot_beat_known`, `shot_beat_time` (new, at its end) | | the Blue Wizzrobes' beat since a shot was seen |
+| `entity_wizzrobe` | `turn_time` | walking frames to the next turn, odd or even by the frame counter's lowest bit | in 2-frame steps (the next whole step's frames) |
 
-Nothing else moves: for an object that is drawn, every column but `bomb_carrier` reads as in schema 11. Ganon's room
-reads as in schema 11 altogether (§5 below).
+Nothing else moves: for an object that is drawn, every column but `bomb_carrier` and `turn_time` reads as in schema
+11. Ganon's room reads as in schema 11 altogether (§5 below).
 
 ### 1. The ringleader mark is gone (item 3)
 

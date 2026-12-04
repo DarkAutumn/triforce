@@ -39,8 +39,6 @@ const OBJ_METASTATE: usize = 0x405;
 const OBJ_REM_DISTANCE: usize = 0x394;
 /// asm:Wizzrobe_ObjBlueTurnCounter ($412 + slot).
 const TURN_COUNTER: usize = 0x412;
-/// asm:FrameCounter ($15).
-const FRAME_COUNTER: usize = 0x15;
 /// asm:RoomFirstUnwalkableTile ($34A): tiles at or above it block.
 const FIRST_UNWALKABLE: usize = 0x34A;
 /// The play area's tiles (PRG-RAM `$6530`), 22 rows a column (asm:Tile_PlayAreaColumnAddrs).
@@ -77,7 +75,9 @@ pub struct Blue {
     pub landing: Option<(u8, u8)>,
     /// A turn of its step counter has been seen (the watch's `turn_seen`).
     pub turn_known: bool,
-    /// With `turn_known`: walking frames to its next turn toward Link (the counter's next multiple of `$40`).
+    /// With `turn_known`: walking frames to its next turn toward Link (the counter's next multiple of `$40`), in
+    /// 2-frame steps (it steps on every second frame; which of the two is the frame counter's lowest bit, which no
+    /// player sees: schema 12, as the shot beat's columns).
     pub turn_frames: u32,
     /// With `turn_known`: that turn faces Link vertically (bit 6 of the counter there; a teleport first flips it).
     pub turn_vertical: bool,
@@ -127,8 +127,7 @@ pub fn blue(image: &[u8], slot: usize, memory: &Slot, horizon: u32) -> Option<Bl
         let counter = image[TURN_COUNTER + slot];
         let steps = 0x40 - (counter & 0x3F) as u32;
         let next = counter.wrapping_add(steps as u8);
-        let next_even = image[FRAME_COUNTER].wrapping_add(1) & 1 == 0;
-        out.turn_frames = 2 * steps - u32::from(next_even);
+        out.turn_frames = 2 * steps;
         out.turn_vertical = next & 0x40 != 0;
     }
     Some(out)
@@ -160,6 +159,9 @@ mod tests {
     use super::*;
     use crate::tables::RAM_SIZE;
     use crate::watch::Watch;
+
+    /// asm:FrameCounter ($15).
+    const FRAME_COUNTER: usize = 0x15;
 
     /// A blue Wizzrobe in slot 1 at a square (0x50, 0x8D) in an open room (every tile 0, the first unwalkable `$78`).
     fn room() -> Vec<u8> {
@@ -234,10 +236,11 @@ mod tests {
         r[FRAME_COUNTER] = 0;
         let b = blue(&r, 1, &w.slot(1), 16).unwrap();
         assert!(b.turn_known);
-        // 64 steps to $80: bit 6 clear there, horizontal; frame counter 0 now, so the next frame (odd) steps not.
+        // 64 steps to $80: bit 6 clear there, horizontal; 128 frames, whichever frame of two the next step comes on
+        // (the frame counter's lowest bit, no player's: schema 12).
         assert_eq!((b.turn_frames, b.turn_vertical), (128, false));
         r[FRAME_COUNTER] = 1;
-        assert_eq!(blue(&r, 1, &w.slot(1), 16).unwrap().turn_frames, 127);
+        assert_eq!(blue(&r, 1, &w.slot(1), 16).unwrap().turn_frames, 128);
         // A step onto $80 that did not change its facing is not seen.
         let mut r = room();
         let mut w = Watch::default();
