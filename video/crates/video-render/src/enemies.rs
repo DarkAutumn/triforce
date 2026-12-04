@@ -134,6 +134,18 @@ fn animate<'a>(
     Some(MonsterAnimation { monster, x: x0, y: y0, animation })
 }
 
+/// `sprites` (OAM order) drawn in the sprite patterns and palette of `level`'s `room`, cut to the box they cover
+/// (each sprite 8 x 16); None when there are none.
+pub fn sprites_image(prg: &[u8], level: u8, room: u8, sprites: &[Sprite]) -> Option<Image> {
+    let x0 = sprites.iter().map(|s| sprite_origin(s).0).min()?;
+    let y0 = sprites.iter().map(|s| sprite_origin(s).1).min()?;
+    let x1 = sprites.iter().map(|s| sprite_origin(s).0 + 8).max()?;
+    let y1 = sprites.iter().map(|s| sprite_origin(s).1 + 16).max()?;
+    let mut image = Image::new((x1 - x0) as u32, (y1 - y0) as u32);
+    draw_sprites(&mut image, (x0, y0), sprites, &sprite_source(prg, level, room));
+    Some(image)
+}
+
 /// The monsters by name (`zelda::enums::enemy`'s, lower case with hyphens): what [`kind_named`] reads. Only those a
 /// first-quest room's start places and draws (`every_monster_name_is_found_and_drawn`): not the Zora and the Armos
 /// (no room object at the start: the Zora comes up later, an Armos is a tile until touched), the Lanmolas and the

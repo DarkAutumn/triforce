@@ -36,8 +36,9 @@ pub struct Moments {
 }
 
 impl Moments {
-    /// Play the replay (the file's `bytes`) once, without drawing, and read its moments.
-    pub fn read(rom: Arc<Rom>, bytes: Vec<u8>) -> anyhow::Result<Moments> {
+    /// Play the replay (the file's `bytes`) once to replay frame `upto` (its end at most), without drawing, and read
+    /// its moments.
+    pub fn read(rom: Arc<Rom>, bytes: Vec<u8>, upto: u32) -> anyhow::Result<Moments> {
         let replay = Replay::parse(bytes).context("read the replay")?;
         let mut player = Player::open(rom, replay, &|name| {
             Err(std::io::Error::other(format!("the replay starts from state file {name}, which videos do not read")))
@@ -46,7 +47,7 @@ impl Moments {
         let mut tracker = Tracker::default();
         let mut moments = Moments::default();
         let (mut ending_level, mut room) = (false, None::<(u8, u8)>);
-        while player.step(false)? {
+        while player.frame() < upto && player.step(false)? {
             let f = player.frame() - 1;
             let ram = player.nes().ram();
             let frame = tracker.after(ram);
@@ -76,6 +77,17 @@ impl Moments {
         Ok(moments)
     }
 
+    /// The moments of the replay's first `upto` frames, as moments read to that horizon are (`crate::horizon`).
+    pub fn truncated(mut self, upto: u32) -> Moments {
+        let before = |f: Option<u32>| f.filter(|&f| f < upto);
+        self.started = before(self.started);
+        self.controllable = before(self.controllable);
+        self.zelda = before(self.zelda);
+        self.triforces.retain(|&(_, f)| f < upto);
+        self.rooms.retain(|&(f, _, _)| f < upto);
+        self
+    }
+
     /// A level's split (`level` 1-9; `None`: Zelda), when the run took it.
     pub fn split(&self, level: Option<u8>) -> Option<u32> {
         match level {
@@ -100,19 +112,25 @@ impl Moments {
     }
 }
 
-/// The replay's moments, kept under `dir` as `<replay SHA-1>/moments-<code>.json` (made the first time, read back
-/// after; `code`: a hash of the code that reads them and the ROM's program).
-pub fn moments(rom: Arc<Rom>, bytes: Vec<u8>, dir: &Path) -> anyhow::Result<Moments> {
+/// The replay's moments to `horizon` (None: the whole replay; `crate::horizon`), kept under `dir` as
+/// `<replay SHA-1>/moments-<code>.json` (a prefix: `moments-<code>-to<N>.json`; made the first time, read back after,
+/// the whole one's or a prefix made at least that far, cut; `code`: a hash of the code that reads them and the ROM's
+/// program).
+pub fn moments(rom: Arc<Rom>, bytes: Vec<u8>, dir: &Path, horizon: Option<u32>) -> anyhow::Result<Moments> {
     let sha1 = sha1_smol::Sha1::from(&bytes).digest().to_string();
     let mut code = sha1_smol::Sha1::from(SOURCES.concat());
     code.update(rom.prg());
-    let path = dir.join(&sha1).join(format!("moments-{}.json", code.digest()));
-    if let Some(kept) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok())
+    let frames = Replay::parse(bytes.clone()).context("read the replay")?.frames();
+    let upto = crate::horizon::frames(frames, horizon);
+    let name = dir.join(&sha1).join(format!("moments-{}", code.digest()));
+    if let Some((path, _)) = crate::horizon::find(&name, "json", upto, frames)
+        && let Some(kept) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok())
         && let Some(m) = Moments::of_json(&kept)
     {
-        return Ok(m);
+        return Ok(m.truncated(upto));
     }
-    let made = Moments::read(rom, bytes)?;
+    let made = Moments::read(rom, bytes, upto)?;
+    let path = crate::horizon::kept(&name, "json", upto, frames);
     std::fs::create_dir_all(path.parent().context("a folder")?)?;
     let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
     std::fs::write(&tmp, made.to_json().to_string())?;
@@ -125,7 +143,8 @@ mod tests {
     use super::*;
 
     /// The corpus's golden run ends the game: Link controllable early, the eight Triforce pieces in the d3first order,
-    /// Zelda last, rooms entered all along; and they read back as kept.
+    /// Zelda last, rooms entered all along; and they read back as kept. Read to a horizon (after the third piece)
+    /// they are the whole run's cut there, kept as a prefix that serves a nearer horizon.
     #[test]
     fn the_golden_run_has_its_splits() {
         let Some(rom) = test_rom::bytes() else { return };
@@ -134,7 +153,7 @@ mod tests {
             .join("../../../corpus/replays/golden-d3first-51-networks.tfreplay");
         let bytes = std::fs::read(path).unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let m = moments(Arc::clone(&rom), bytes.clone(), dir.path()).unwrap();
+        let m = moments(Arc::clone(&rom), bytes.clone(), dir.path(), None).unwrap();
         let levels: Vec<u8> = m.triforces.iter().map(|(l, _)| *l).collect();
         assert_eq!(levels, [3, 4, 1, 2, 5, 7, 6, 8]);
         let start = m.controllable.unwrap();
@@ -148,6 +167,12 @@ mod tests {
         assert!(m.rooms.len() > 200);
         assert_eq!(m.split(Some(5)), Some(m.triforces[4].1));
         assert_eq!(m.split(None), m.zelda);
-        assert_eq!(moments(rom, bytes, dir.path()).unwrap(), m, "read back");
+        assert_eq!(moments(Arc::clone(&rom), bytes.clone(), dir.path(), None).unwrap(), m, "read back");
+        let near = tempfile::tempdir().unwrap();
+        let h = m.triforces[2].1 + 1;
+        let cut = moments(Arc::clone(&rom), bytes.clone(), near.path(), Some(h)).unwrap();
+        assert_eq!(cut, m.clone().truncated(h));
+        assert_eq!(cut.triforces.len(), 3);
+        assert_eq!(moments(rom, bytes, near.path(), Some(h - 100)).unwrap(), m.truncated(h - 100), "the prefix");
     }
 }
