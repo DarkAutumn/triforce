@@ -8,9 +8,11 @@ with this module's ``--write``: an episode of the ``ganon`` task from the walked
 the target's wavefront and swings at it: 147 decisions, Ganon blue for 76 of them, the scene and the fight invisible,
 shown after a hit for 17, brown for 54, an arrow shot at him), every observation hashed step by step over every
 schema 11 column but ``ringleader`` (0 in his room: its secret trigger is the last boss's). The test replays the
-recorded actions on this code and hashes the same columns by name: the frame
-phase, his row, heading and forecasts, the target and everything else read bit for bit as schema 11 read them; the
-columns schema 12 added are 0 there. Never re-record on this code to make the test pass: a difference is a change to
+recorded actions on this code and hashes the same columns by name: in his room the frame phase, his row, heading and
+forecasts, the target and everything else read bit for bit as schema 11 read them; the columns schema 12 added are 0
+there. The episode's last observation is no longer his room (after the kill Link walks out north into 9:0x32): there
+schema 12 reads the frame counter no more (0, as in every room but his), and with schema 11's formula put back from
+RAM's counter it hashes as recorded. Never re-record on this code to make the test pass: a difference is a change to
 Ganon's fight.
 """
 
@@ -39,6 +41,9 @@ REMOVED = {'entity_features': ('ringleader',)}
 ADDED = {'room_state': ('shot_beat_known', 'shot_beat_time')}
 # asm:ObjType, asm:ObjState, asm:ObjTimer of Ganon's slot (1): his phase, for the record's coverage note.
 GANON, OBJ_TYPE, OBJ_STATE, OBJ_TIMER = 0x3E, 0x34F + 1, 0xAC + 1, 0x28 + 1
+# asm:CurLevel, asm:RoomId, asm:FrameCounter: Ganon's room is 9:0x42, the only room whose frame phase is read.
+LEVEL, ROOM_ID, FRAME_COUNTER, GANONS_ROOM = 0x10, 0xEB, 0x15, (9, 0x42)
+PHASES = ('frame_phase_32', 'frame_phase_64')
 
 
 def _env():
@@ -140,13 +145,24 @@ def test_ganons_room_reads_as_schema_11_read_it():
         want = [name for name in getattr(_native, attr) if name not in ADDED.get(key, ())]
         assert columns[key] == want, f'{key}: schema 12 holds every other schema 11 column, in order'
     added = [list(_native.ROOM_STATE_FEATURES).index(name) for name in ADDED['room_state']]
+    phase = [columns['room_state'].index(name) for name in PHASES]
     env = _env()
     obs, _ = env.reset(seed=recorded['seed'])
+    outside = []
     for step, want in enumerate(recorded['hashes']):
-        assert _digest(_columns(obs, columns)) == want, f'step {step}: Ganon\'s room no longer reads as schema 11 did'
+        cut = _columns(obs, columns)
+        ram = np.frombuffer(env.state.ram, dtype=np.uint8)
+        if (int(ram[LEVEL]), int(ram[ROOM_ID])) != GANONS_ROOM:
+            # Outside his room the counter is not read; schema 11 read it everywhere.
+            outside.append(step)
+            assert not cut['room_state'][phase].any(), f'step {step}: the frame phase outside Ganon\'s room'
+            counter = int(ram[FRAME_COUNTER])
+            cut['room_state'][phase] = [(counter & 0x1F) / 32.0, (counter & 0x3F) / 64.0]
+        assert _digest(cut) == want, f'step {step}: Ganon\'s room no longer reads as schema 11 did'
         assert not np.asarray(obs['room_state'])[added].any(), f'step {step}: no Blue Wizzrobe, no watched beat'
         if step < len(recorded['actions']):
             obs, _, _, _, _ = env.step(recorded['actions'][step])
+    assert outside == [len(recorded['hashes']) - 1], 'only the last observation, Link out north, leaves his room'
 
 
 def test_a_2_0_2_checkpoint_is_refused(tmp_path):

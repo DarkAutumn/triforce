@@ -572,17 +572,19 @@ The owner: *"it's a big problem but that fight is going to be so annoying withou
 2.0.3.0, and nothing in 2.0.3.0 may change his fight. He keeps: the fight objective's target at his RAM position while
 he is invisible (`zelda::objectives::ganon_tiles`), his `facing_*`, RAM velocity and touch forecasts while invisible
 (`object_rules::hides_heading` leaves him out), and the frame counter's phase: `frame_phase_32` and `frame_phase_64`
-are filled by schema 11's formula while a Ganon `$3E` holds an object slot, from the room's entry through the scene to
-his ashes (`frame_phase_64` is his fireball's beat, asm:Ganon_MoveAndShoot, and with his `phase_time` its parity gives
-the side he jumps to after a hit, asm:Ganon_RandomizeLocation, asm:Ganon_StartXs). What a later retrain would give
-instead is in backlog.md, "Ganon's hidden position and heading reach the network".
+are filled by schema 11's formula in his room, 9:0x42, by Link's location (the whole room: before he is made, through
+the scene and the fight, after his ashes) (`frame_phase_64` is his fireball's beat, asm:Ganon_MoveAndShoot, and with
+his `phase_time` its parity gives the side he jumps to after a hit, asm:Ganon_RandomizeLocation, asm:Ganon_StartXs).
+What a later retrain would give instead is in backlog.md, "Ganon's hidden position and heading reach the network".
 
 **His room is pinned against schema 11.** `tests/fixtures/ganon_schema11.json` was recorded on the schema 11 code
 (`r42-int` at `ea0045af`): an episode of the `ganon` task from the walked `d3first_9_42s_0`, 147 decisions down the
 target's wavefront with a swing every third (Ganon blue for 76 of them, the scene and the fight invisible, shown after
 a hit for 17, brown for 54, an arrow shot at him), each observation hashed over every schema 11 column but
 `ringleader`. `tests/test_obs_schema12.py` `test_ganons_room_reads_as_schema_11_read_it` replays the actions on this
-code and hashes the same columns by name: bit for bit, every step; the two new columns are 0. On the same state
+code and hashes the same columns by name: bit for bit, every step in his room; the two new columns are 0. The record's
+last observation is 9:0x32 (after the kill Link walks out north): its frame phase is 0 on this code, as in every room
+but his, and with schema 11's formula put back from RAM's counter it hashes as recorded. On the same state
 frame by frame, `crates/env/tests/hidden.rs` `ganons_room_is_observed_as_schema_11_observed_it`: 900 frames, the frame
 phase columns against schema 11's formula from RAM, his facing against ObjDir and his `entity_contact` velocity against
 `contact::velocity` drawn or not, and on every invisible frame the route's FIGHT objective aiming at the tiles around

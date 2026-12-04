@@ -148,6 +148,8 @@ const SLOT_ARROW: usize = 0xBE;
 const OBJ_DROPPED_ITEM: u8 = 0x60;
 const CAVE_FLAG_PAY: u8 = 0x02;
 const FRAME_COUNTER: usize = 0x15;
+/// Ganon's room: the only room whose `frame_phase_*` still read `FRAME_COUNTER` (schema 12).
+const GANONS_ROOM: zelda::MapLocation = zelda::MapLocation::new(9, 0x42, false);
 /// SwordBlockedLongTimer: $10 on a Bubble's touch, one down every 10 frames (asm:Bubble_Update, asm:Nmi_Isr).
 const SWORD_BLOCKED_LONG_TIMER: usize = 0x4C;
 /// ObjTimer of NES slot 1: every Wallmaster waits for it (one hand per $60 frames, asm:Wallmaster_Update).
@@ -1929,10 +1931,10 @@ fn room_state(rs: &RoomState, state: &GameView) -> [f32; ROOM_STATE_SIZE] {
         v[r::MAZE_STEP] = (state.peek(zelda::game_map::MAZE_STEP) as f64 / maze.sequence.len() as f64) as f32;
     }
     // Schema 6 (round 26): the frame counter's beats. Schema 12 (the owner, Dec 3): the counter is the game's internal
-    // value, so only Ganon's room still reads it (his fight keeps what it had, bit for bit: with Ganon in a slot, from
-    // the room's entry to his ashes); elsewhere the columns are 0.
+    // value, so only Ganon's room (9:0x42) still reads it (his fight keeps what it had, bit for bit: the whole room,
+    // before he is made, through the scene and after his ashes); elsewhere the columns are 0.
     let ram = state.ram();
-    if (1..0xC).any(|s| ram[OBJ_TYPE + s] == enemy::GANON) {
+    if state.full_location() == GANONS_ROOM {
         let frame = ram[FRAME_COUNTER];
         v[r::FRAME_PHASE_32] = (f64::from(frame & 0x1F) / 32.0) as f32;
         v[r::FRAME_PHASE_64] = (f64::from(frame & 0x3F) / 64.0) as f32;
@@ -2484,7 +2486,7 @@ mod tests {
         assert_eq!(link_of(&ram, 40, &none_mask)[3..], [1.0, 1.0, 1.0]);
     }
 
-    /// The `room_state` block's schema 6 columns: the frame counter's beats (schema 12: with Ganon in the room only),
+    /// The `room_state` block's schema 6 columns: the frame counter's beats (schema 12: in Ganon's room 9:0x42 only),
     /// the Wallmasters' wait and lure.
     #[test]
     fn room_state_schema6_columns() {
@@ -2495,12 +2497,19 @@ mod tests {
         let mut ram = room(0x20, 0x8D);
         ram[FRAME_COUNTER] = 0x47;
         ram[WALLMASTER_TIMER] = 0x30;
-        assert_eq!(cols(&ram), [0.0; 4], "no Ganon: the frame counter is not read; no Wallmaster: no wait, no lure");
+        assert_eq!(cols(&ram), [0.0; 4], "not Ganon's room: the counter is not read; no Wallmaster: no wait, no lure");
         put(&mut ram, 1, enemy::BLUE_WIZZROBE, 0, (60, 100));
         assert_eq!(cols(&ram), [0.0; 4], "a Blue Wizzrobe: the counter is still not read");
+        ram[OBJ_TYPE + 1] = 0;
+        (ram[LEVEL], ram[ROOM_ID]) = (9, 0x42);
+        assert_eq!(cols(&ram), [7.0 / 32.0, 7.0 / 64.0, 0.0, 0.0], "Ganon's room before he is made: as schema 11");
         put(&mut ram, 1, enemy::GANON, 0, (0x50, 0x5D));
         assert_eq!(cols(&ram), [7.0 / 32.0, 7.0 / 64.0, 0.0, 0.0], "Ganon's room: as schema 11");
         ram[OBJ_TYPE + 1] = 0;
+        assert_eq!(cols(&ram), [7.0 / 32.0, 7.0 / 64.0, 0.0, 0.0], "after his ashes: still his room");
+        ram[ROOM_ID] = 0x32;
+        assert_eq!(cols(&ram), [0.0; 4], "the room north of his: not read");
+        (ram[LEVEL], ram[ROOM_ID]) = (6, 0x78);
         put(&mut ram, 4, enemy::WALLMASTER, 0, (0, 177));
         assert_eq!(cols(&ram)[2..], [0.5, 1.0]);
         ram[WALLMASTER_TIMER] = 0xC0;
