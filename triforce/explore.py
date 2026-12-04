@@ -3,7 +3,7 @@
     triforce job run --agent A --task T --subtask S --desc '...' --timeout 40m -- \\
         python -m triforce.explore --specialist NAME [--states 0_38s_0,0_48s_0] [--iterations 3000]
         [--explore-steps 25] [--patience 300] [--parallel N] [--seed 0] [--variant] [--room-kills 5:0x05=4]
-        [--out trajectories]
+        [--line bomb-recorder-bomb] [--out trajectories]
 
 A job of the machine's queue (``jobs.require_job``: outside ``triforce job`` and without a terminal it refuses);
 the states explored so far of the total are the job's progress (``triforce job list``, the training GUI).
@@ -46,6 +46,15 @@ seeds).  Every track's ``trajectory.json`` records what its room was entered wit
 the RNG phase, and ``entry``: ``$524`` with ``planned`` and ``reachable``, the chase flag and target, ``$4A``, ``$26``,
 ``$525``; null for a cave or cellar start, which no layout decides).  A curriculum start from a track's
 ``NNNN.state`` (mid-room) keeps that layout: the training reset redraws only the RNG phase there.
+
+``--line bomb-recorder-bomb`` (2.0.3.0; the owner, Dec 4, Digdogger 7:0x1c: "Bomb -> flute whistle -> bomb is the
+sequence that kills all three in a row instantly"; ``env::explore::LineSpec``): a success must play that order: the
+recorder chosen while a bomb of Link's waits on its fuse by the big Digdogger
+(``zelda::actions::bomb_waits_by_big_digdogger``), then a second bomb. A path that plays the recorder without that
+bomb (the door whistle) is dropped at once (failure ``line``), and one that ends without the second bomb is no
+success. The route's ``recorder: near`` already holds the recorder until Link is within a bomb's reach. The track is
+the state's own (``<state>``), so it replaces a door-whistle track; give ``--states`` the 7:0x1c starts only (5:0x24's
+line differs, 7:0x39 never whistles). The plan: docs/routes/d7.md 7:0x1c, "The track rebuild".
 """
 
 import argparse
@@ -109,11 +118,12 @@ def explore_specialist(specialist: str, out: str, states: Optional[List[str]] = 
                        explore_steps: int = 25, patience: int = 300, parallel: int = 1, seed: int = 0,
                        states_dir: Optional[str] = None, variant: bool = False,
                        room_kills: Optional[tuple] = None, clips: Optional[bool] = None,
-                       progress: Optional[Callable[[int, int], None]] = None, layout='route') -> list:
+                       progress: Optional[Callable[[int, int], None]] = None, layout='route',
+                       line: Optional[str] = None) -> list:
     """Explores every seed start state (or ``states``) of ``specialist``, writing successes under
     ``<out>/<specialist>/<state>`` (``<state>~s<seed>`` with ``variant``); returns [(ExploreResult, replayed)] in
     state order.  ``out`` must be the trajectories root (``check_out``).  ``progress(done, total)``: the states
-    explored so far, as they finish."""
+    explored so far, as they finish.  ``line``: the order of play a success must follow (``'bomb-recorder-bomb'``)."""
     # pylint: disable=too-many-arguments, too-many-positional-arguments
     family = family_name(specialist)
     check_out(family, out)
@@ -123,7 +133,7 @@ def explore_specialist(specialist: str, out: str, states: Optional[List[str]] = 
                               patience=patience, parallel=parallel, seed=seed,
                               states_dir=None if states_dir is None else str(states_dir),
                               room_kills=None if room_kills is None else [room_kills], clips=clips,
-                              progress=progress, layout=layout)
+                              progress=progress, layout=layout, line=line)
 
     if not variant:
         return run(str(out))
@@ -160,6 +170,9 @@ def main(argv=None):
     parser.add_argument('--layout', default='route', metavar='route|valid|N',
                         help="the layout a pre-entry start's reset serves (default route: the route's planned spawn "
                              "cycle; N: another reachable one, track <state>~c<N>; valid: the training draw)")
+    parser.add_argument('--line', default=None, choices=('bomb-recorder-bomb',),
+                        help="the order of play a success must follow (Digdogger 7:0x1c: a bomb waiting by the big "
+                             "one as the recorder is played, then a second bomb)")
     # Today's checkouts write into their trajectories/ as before; one without it (the store's snapshots are read-only)
     # writes into scratch, never a new trajectories/ that would then shadow the snapshot for every reader.
     out = TRAJECTORIES_DIR if TRAJECTORIES_DIR.exists() else scratch('trajectories')
@@ -182,7 +195,8 @@ def main(argv=None):
                                  args.iterations, args.explore_steps, args.patience, args.parallel, args.seed,
                                  variant=args.variant, room_kills=room_kills,
                                  clips=None if args.clips is None else args.clips == 'on',
-                                 progress=lambda done, total: jobs.progress(done, total, 'states'), layout=layout)
+                                 progress=lambda done, total: jobs.progress(done, total, 'states'), layout=layout,
+                                 line=args.line)
     for result, replayed in results:
         status = (f"success in {len(result.actions)} steps, health {result.health}"
                   + ("" if replayed else " (REPLAY MISMATCH)")) if result.success else "no success"

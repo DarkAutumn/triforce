@@ -297,3 +297,28 @@ fn digdoggers_recorder_waits_until_link_is_in_bomb_reach() {
     gc.objectives(None, &state);
     assert_eq!(gc.recorder_facings(&state), 0, "7:0x39 is crossed: never");
 }
+
+/// The explorer's line (`env::explore::LineSpec`, the track rebuild of 7:0x1c) asks, as the recorder is chosen, for a
+/// bomb of Link's on its fuse by the big Digdogger (`bomb_waits_by_big_digdogger`): a bomb in slot `$10` on its fuse
+/// (`ObjState` `$12`) with its middle on the big one's is one, 32 px off on both axes too; 33 px off is not, nor the
+/// same bomb once it blasts (`$13`), nor none.
+#[test]
+fn a_bomb_waits_by_the_big_digdogger_only_on_its_fuse_and_in_reach() {
+    let Some(base) = image("d3first_7_1cw_0", 2) else { return };
+    let map = Arc::new(GameMap::builtin());
+    let big = big_digdogger(&view(&map, &base)).position;
+    let with_bomb = |state: u8, x: i32, y: i32| {
+        let mut ram = base.clone();
+        ram[0xAC + 0x10] = state;
+        ram[0x70 + 0x10] = u8::try_from(x).unwrap();
+        ram[0x84 + 0x10] = u8::try_from(y).unwrap();
+        ram[0xAC + 0x11] = 0;
+        zelda::actions::bomb_waits_by_big_digdogger(&view(&map, &ram))
+    };
+    let (x, y) = (big.x + 8, big.y + 8);
+    assert!(with_bomb(0x12, x, y), "on the big one, on its fuse");
+    assert!(with_bomb(0x11, x - 32, y - 32), "32 px off: in reach");
+    assert!(!with_bomb(0x12, x - 33, y), "33 px off");
+    assert!(!with_bomb(0x13, x, y), "blasting already");
+    assert!(!with_bomb(0, x, y), "no bomb");
+}

@@ -560,6 +560,26 @@ pub fn near_big_digdogger(state: &GameView) -> bool {
     })
 }
 
+/// A bomb of Link's is still on its fuse (object slots `$10`/`$11`, `ObjState` `$11`-`$12`, before the blast's `$13`:
+/// asm:Bomb_StateTimes) with its middle within 32 px of a big Digdogger's middle on both axes: the small ones are made
+/// at the big one's position (asm:Digdogger_HandleFlute `@MakeChildren`), their middles 8 px up and left of its
+/// middle, and a blast reaches a middle under 24 px off (`$18`). The fuse runs through the recorder's freeze and the
+/// blast waits for its end (Deaths67's lab), so a recorder played now splits the big one onto this bomb: the
+/// owner's "Bomb -> flute whistle -> bomb", judged by the explorer's line (`env::explore::LineSpec`).
+pub fn bomb_waits_by_big_digdogger(state: &GameView) -> bool {
+    const REACH: i32 = 32;
+    let bomb = |slot: u16| {
+        (0x11..=0x12).contains(&state.peek(ADDR_OBJ_STATE + slot)).then(|| {
+            (i32::from(state.peek(ADDR_OBJ_X + slot)) + 8, i32::from(state.peek(ADDR_OBJ_Y + slot)) + 8)
+        })
+    };
+    let bombs = [bomb(0x10), bomb(0x11)];
+    state.enemies.iter().filter(|e| e.is_big_digdogger()).any(|e| {
+        let (mx, my) = (e.position.x + 16, e.position.y + 16);
+        bombs.iter().flatten().any(|&(bx, by)| (bx - mx).abs() <= REACH && (by - my).abs() <= REACH)
+    })
+}
+
 /// A Grumble Goriya waits for food (round 26, 7:0x28): slot 1 holds it (type `$36`) in its state 1, its text typed
 /// (asm:Grumble_State1WaitForFood takes food lying anywhere in the room). Nowhere else is food wanted: placed, it
 /// only lies there (asm:Food_Wield doesn't consume it) and keeps the boomerang's slot.
@@ -580,6 +600,9 @@ const ADDR_FLUTE_USED_STATE: u16 = 0x51B;
 const ADDR_OBJ_TYPE: u16 = 0x34F;
 const ADDR_OBJ_STATE: u16 = 0xAC;
 const OBJ_GRUMBLE: u8 = 0x36;
+/// `ObjX` and `ObjY` tables (0: Link; `$10`/`$11`: his bombs).
+const ADDR_OBJ_X: u16 = 0x70;
+const ADDR_OBJ_Y: u16 = 0x84;
 
 #[cfg(test)]
 mod tests {

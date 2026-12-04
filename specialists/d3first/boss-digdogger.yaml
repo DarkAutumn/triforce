@@ -42,6 +42,10 @@ ram_randomization:
 items:
   bombs: free
   recorder: true
+# 2.0.3.0 (the owner, Dec 4, 7:0x1c: "Bomb -> flute whistle -> bomb"): RECORDER is held there until Link is within a
+# bomb's reach of the big one (routes.yaml `recorder: near`), and 7x1c's tracks are rebuilt in his order before this
+# teacher trains again (the door-whistle ones dropped; the rule `digdogger-1c` and `explore --line bomb-recorder-bomb`;
+# docs/routes/d7.md 7:0x1c, "The track rebuild").
 curriculum:
   enabled: true                           # round 45: the walked 5x24, 7x1c, 7x39 tracked (Tracks45)
 one_room: true

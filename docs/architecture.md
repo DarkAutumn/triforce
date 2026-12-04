@@ -2479,7 +2479,11 @@ While the sword is cursed (a Bubble) the monsters are no PBRS target (`objective
   training env draws it (`EnvOptions::staged_kills`, set by the training pool; Python `Env(..., staged_kills=True)`,
   `Env.banked_kills`); evaluation, chains, exploration, state builds and play never stage. The explorer stages by
   request: `python -m triforce.explore --room-kills 5:0x05=K` writes the track `<state>~k<K>`; `--clips off` explores
-  with the run-time switch off (`<state>~plain`, 5:0x64's plain way). Off for the `d3first` generation's tasks
+  with the run-time switch off (`<state>~plain`, 5:0x64's plain way); `--line bomb-recorder-bomb` (2.0.3.0, the
+  owner's Digdogger line, `explore::LineSpec`) counts a success only on a path that plays the recorder while a bomb
+  of Link's waits on its fuse by the big Digdogger (`zelda::actions::bomb_waits_by_big_digdogger`) and lays a second
+  bomb after it, dropping a recorder without one at once (failure `line`; docs/routes/d7.md 7:0x1c). Staged starts
+  are off for the `d3first` generation's tasks
   since 2.0.3.0 (the owner, Dec 3): `_generation.yaml` clears the families' entries (`room_kills: null`) and sets
   `room_kills_need_evidence`, under which the loader refuses an entry without a `room_kills_evidence` entry of its
   key citing the run (`NAME/RUN`) or job (`#1234`) that shows a from-scratch teacher failing the room without it;
