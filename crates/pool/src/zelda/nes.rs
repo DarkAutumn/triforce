@@ -232,9 +232,21 @@ fn from<S>(inner: S, origin: Origin) -> PoolState<S> {
     }
 }
 
+/// A snapshot of the store underneath with its machine as a [`PoolState`] from `origin`.
+fn outer_snapshot<S>(snapshot: SessionSnapshot<S>, origin: Origin) -> SessionSnapshot<PoolState<S>> {
+    SessionSnapshot {
+        machine: from(snapshot.machine, origin),
+        was_in_cave: snapshot.was_in_cave,
+        just_exited_cave: snapshot.just_exited_cave,
+        total_frames: snapshot.total_frames,
+        steps: snapshot.steps,
+        watch: snapshot.watch,
+    }
+}
+
 impl<S: Clone, St: StateStore<S>> StateStore<PoolState<S>> for PoolStore<St> {
-    fn load(&self, name: &str) -> Result<PoolState<S>, EnvError> {
-        Ok(from(self.0.load(name)?, Origin::Name(Arc::from(name))))
+    fn load(&self, name: &str) -> Result<SessionSnapshot<PoolState<S>>, EnvError> {
+        Ok(outer_snapshot(self.0.load(name)?, Origin::Name(Arc::from(name))))
     }
 
     fn save(&self, path: &Path, snapshot: &SessionSnapshot<PoolState<S>>) -> Result<(), EnvError> {
@@ -250,15 +262,7 @@ impl<S: Clone, St: StateStore<S>> StateStore<PoolState<S>> for PoolStore<St> {
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<SessionSnapshot<PoolState<S>>, EnvError> {
-        let snapshot = self.0.decode(bytes)?;
-        Ok(SessionSnapshot {
-            machine: from(snapshot.machine, Origin::Bytes(Arc::from(bytes))),
-            was_in_cave: snapshot.was_in_cave,
-            just_exited_cave: snapshot.just_exited_cave,
-            total_frames: snapshot.total_frames,
-            steps: snapshot.steps,
-            watch: snapshot.watch,
-        })
+        Ok(outer_snapshot(self.0.decode(bytes)?, Origin::Bytes(Arc::from(bytes))))
     }
 
     fn power_on(&self) -> Result<PoolState<S>, EnvError> {

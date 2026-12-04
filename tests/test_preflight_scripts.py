@@ -78,3 +78,15 @@ def test_a_state_name_gives_its_room():
     assert inputs.room_of('d3first_7_1bw_0') == (7, 0x1b, False)
     assert inputs.room_of('d3first_0_2fcave_0') == (0, 0x2f, True)
     assert inputs.room_of('d3first_1_23s_h5000_57') == (1, 0x23, False)
+
+
+def test_the_state_formats_say_which_files_carry_the_watch(game, tmp_path):
+    """``training_inputs.formats``: a state saved from a live game is a ``TFZSTATE`` 7 file with the observation's
+    memory beside the machine; the corpus's version 6 states hold the machine alone."""
+    old = sorted((ROOT / 'corpus' / 'states').glob('*.tfzstate'))[:2]
+    game.load('start')
+    game.act('MOVE N 16')
+    game.save_state_file(str(tmp_path / 'here.state'))
+    assert inputs.formats(old) == 'TFZSTATE 6 ×2'
+    assert inputs.formats([*old, tmp_path / 'here.state']) == 'TFZSTATE 6 ×2, TFZSTATE 7+watch ×1'
+    assert inputs.formats([]) == 'no files'

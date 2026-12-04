@@ -39,6 +39,8 @@ pub mod room_state;
 pub mod screen;
 pub mod session;
 pub mod shooter;
+#[cfg(feature = "zcore")]
+pub mod state_file;
 pub mod submenu;
 pub mod supply;
 pub mod tables;

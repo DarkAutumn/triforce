@@ -42,7 +42,8 @@ pub struct LoadOptions {
 
 /// Everything needed to resume a session exactly: the machine, the executor's flags, the counters and the watch (what a
 /// player watching the frames so far remembers, `crate::watch`). A state decoded from bytes (`TFZSTATE` files, replay
-/// keyframes, chain checkpoints) has none: the format holds the machine only, so its watch starts unwatched.
+/// keyframes, chain checkpoints) has the watch its file carries (`crate::state_file`: a file a session wrote from
+/// `TFZSTATE` version 7 on); a file without one (version 6, or written by the emulator alone) starts unwatched.
 #[derive(Clone, Debug)]
 pub struct SessionSnapshot<S> {
     pub machine: S,
@@ -445,14 +446,46 @@ impl<N: Nes> Session<N> {
         self.state()
     }
 
-    /// Loads a machine state, applies randomization and overrides, and gains control of Link.
+    /// Loads a machine state that has no watch of its own (power on, a state the emulator alone wrote):
+    /// [`Session::load_watched`] of it, never watched.
     pub fn load<R: Rng + ?Sized>(
         &mut self,
         state: &N::State,
         opts: &LoadOptions,
         rng: &mut R,
     ) -> Result<&Arc<GameView>, ZeldaError> {
-        self.machine.watch.reset();
+        self.load_watched(state, &Watch::default(), opts, rng)
+    }
+
+    /// Loads a machine state saved with `watch` (its state file's, `crate::state_file`; one never watched for a file
+    /// without), applies randomization and overrides, and gains control of Link.
+    ///
+    /// **What becomes of the saved watch** (the owner, Dec 3: "The observation's per-frame memory is saved in state
+    /// files"):
+    /// - **A pre-entry state** (a door, `room_entry::is_pre_entry`) starts unwatched, whatever its file holds. Its
+    ///   slot memories are of the room before, which the entry clears (asm:Room_EnterCommon zeroes `$300-$51F`;
+    ///   [`Watch::frame`] starts a slot afresh on the new room's object). Its belief is over the chase state, which a
+    ///   reset's entry draw rewrites (`room_entry::EntryDraw`), and the spawn draw, the fresh room and the banked
+    ///   kills make the room another than the one the saved frames led to. (The game itself keeps the chase state
+    ///   across a door, and live play its belief; a load that writes nothing could keep that one memory. It is
+    ///   dropped too, so that every door state starts alike, with a watch in its file or without.) So a door state
+    ///   loads exactly as it did before files held a watch.
+    /// - **A state inside a room** keeps it: nothing this load writes there is what a memory stands for. The random
+    ///   register (`randomize_rng`): the memories hold what was seen, and their chances already take the register's
+    ///   phase as unknown. The spawn draw, the fresh room, the banked kills and the entry draw: written to pre-entry
+    ///   states only. An override of a byte a memory stands for ([`Watch::remembers`]: a monster slot's bytes, the
+    ///   chase state) forgets the watch whole; any other (hearts, the bag, the counters) leaves it.
+    ///
+    /// The frames this load runs to gain control are watched on top of it, as live play's are. A caller that writes
+    /// RAM after the load (`apply_ram`: a training reset's hearts, bombs, keys and drop counters) is held to the same
+    /// rule: `SpecialistEnv::reset` forgets the watch on a value [`Watch::remembers`].
+    pub fn load_watched<R: Rng + ?Sized>(
+        &mut self,
+        state: &N::State,
+        watch: &Watch,
+        opts: &LoadOptions,
+        rng: &mut R,
+    ) -> Result<&Arc<GameView>, ZeldaError> {
         let nes = &mut self.machine.nes;
         nes.restore(state);
         self.executor.reset();
@@ -465,7 +498,8 @@ impl<N: Nes> Session<N> {
             rng::write(nes, phase);
             self.rng_phase = Some(phase);
         }
-        if is_pre_entry(|a| nes.peek(a)) {
+        let pre_entry = is_pre_entry(|a| nes.peek(a));
+        if pre_entry {
             let source = if opts.randomize_rng {
                 if opts.entry.as_ref().is_some_and(|entry| entry.draw(nes, rng)) {
                     crate::room_entry::EntrySource::Rule
@@ -496,6 +530,11 @@ impl<N: Nes> Session<N> {
         for &(var, value) in &opts.overrides {
             nes.poke(var.addr(), value);
         }
+        if pre_entry || opts.overrides.iter().any(|&(var, _)| Watch::remembers(var.addr())) {
+            self.machine.watch.reset();
+        } else {
+            self.machine.watch.clone_from(watch);
+        }
         if opts.controllable {
             self.executor.was_in_cave = nes.peek(Var::Mode.addr()) == MODE_CAVE;
         } else {
@@ -511,9 +550,15 @@ impl<N: Nes> Session<N> {
         Ok(self.state())
     }
 
-    /// Forgets the watch (the machine was replaced underneath the session: a savestate loaded, the console reset).
+    /// Forgets the watch (the machine was replaced underneath the session: the console reset).
     pub fn reset_watch(&mut self) {
         self.machine.watch.reset();
+    }
+
+    /// Takes `watch` as the session's (the machine was replaced underneath it by a savestate, which carried this
+    /// one; one never watched for a savestate without).
+    pub fn set_watch(&mut self, watch: &Watch) {
+        self.machine.watch.clone_from(watch);
     }
 
     /// Holds the raw controller byte for one real frame through the machine (the frame counter and the watch see it),

@@ -171,9 +171,9 @@ impl PyLiveGame {
         };
         let mut g = self.inner.lock();
         let g = &mut *g;
-        let machine = match &name {
+        let saved = match &name {
             Some(name) => g.store.load(name),
-            None => g.store.decode(&bytes).map(|s| s.machine),
+            None => g.store.decode(&bytes),
         }
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
         let nes = g.session.nes_mut();
@@ -185,7 +185,8 @@ impl PyLiveGame {
             meta: serde_json::Value::Null,
         })));
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
-        py.detach(|| g.session.load(&machine, &opts, &mut rng).map(|_| ())).map_err(zelda_err)?;
+        py.detach(|| g.session.load_watched(&saved.machine, &saved.watch, &opts, &mut rng).map(|_| ()))
+            .map_err(zelda_err)?;
         let phase = g.session.rng_phase();
         let start = match &name {
             Some(name) => Some(g.store.bytes(name).map_err(|e| PyValueError::new_err(e.to_string()))?),
@@ -265,19 +266,20 @@ impl PyLiveGame {
 
     /// Loads a savestate (TFZSTATE bytes, as `state_file()` gives them) before the next frame: the machine becomes
     /// it and the run plays on from there, recorded as a LOADED state and a LOAD event (replay version 4), so the
-    /// replay plays the same.
+    /// replay plays the same.  The session's watch becomes the savestate's (`state_file()` saves it beside the
+    /// machine; never watched for a savestate without one).
     fn load_savestate(&self, state: &[u8]) -> PyResult<PyGameState> {
         let mut g = self.inner.lock();
         if !g.loaded {
             return Err(PyRuntimeError::new_err("call load() or power_on() first"));
         }
-        let machine = g.store.decode(state).map_err(|e| PyValueError::new_err(e.to_string()))?.machine;
+        let saved = g.store.decode(state).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let nes = g.session.nes_mut();
-        nes.inner_mut().restore(&machine.inner);
+        nes.inner_mut().restore(&saved.machine.inner);
         if let Some(rec) = nes.recorder_mut() {
             rec.load_state(Context::default(), state);
         }
-        g.session.reset_watch();
+        g.session.set_watch(&saved.watch);
         g.session.apply_ram(&[]);
         g.restart_sound();
         g.view()

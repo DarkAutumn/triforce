@@ -20,7 +20,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use replay::{Event, Player, RecordOptions, Replay, Source, StateKind};
 use std::sync::{Arc, LazyLock};
-use zcore::{MachineState, Rom, ZCore, state_file};
+use zcore::{MachineState, Rom, ZCore};
 use zelda::{ActionKind, ActionMask, MASK_SIZE, Nes, SessionSnapshot};
 
 /// zcore as a `zelda::Nes`; `.1` counts every frame run (look-ahead included; restores don't rewind it).
@@ -107,8 +107,8 @@ fn state_error(e: impl std::fmt::Display) -> EnvError {
 struct TfzStore;
 
 impl StateStore<MachineState> for TfzStore {
-    fn load(&self, name: &str) -> Result<MachineState, EnvError> {
-        Ok(self.decode(&self.bytes(name)?)?.machine)
+    fn load(&self, name: &str) -> Result<SessionSnapshot<MachineState>, EnvError> {
+        self.decode(&self.bytes(name)?)
     }
 
     fn save(&self, _: &Path, _: &SessionSnapshot<MachineState>) -> Result<(), EnvError> {
@@ -121,21 +121,12 @@ impl StateStore<MachineState> for TfzStore {
 
     fn encode(&self, snapshot: &SessionSnapshot<MachineState>) -> Result<Vec<u8>, EnvError> {
         let rom = rom().ok_or_else(|| state_error("ROM not found"))?;
-        let flags = snapshot.was_in_cave as u8 | (snapshot.just_exited_cave as u8) << 1;
-        Ok(state_file::encode(&rom, &snapshot.machine, flags))
+        Ok(zelda::state_file::encode(&rom, snapshot))
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<SessionSnapshot<MachineState>, EnvError> {
         let rom = rom().ok_or_else(|| state_error("ROM not found"))?;
-        let file = state_file::decode(&rom, bytes).map_err(state_error)?;
-        Ok(SessionSnapshot {
-            machine: file.machine,
-            was_in_cave: file.flags & 1 != 0,
-            just_exited_cave: file.flags & 2 != 0,
-            total_frames: 0,
-            steps: 0,
-            watch: Default::default(),
-        })
+        zelda::state_file::decode(&rom, bytes).map_err(state_error)
     }
 
     fn power_on(&self) -> Result<MachineState, EnvError> {
@@ -144,7 +135,7 @@ impl StateStore<MachineState> for TfzStore {
 
     /// The checked-in idle states (`triforce/states/power_on`).
     fn power_on_idle(&self, frames: u32) -> Result<Option<MachineState>, EnvError> {
-        Ok(Some(self.load(&zelda::power_on::idle_state_name(frames))?))
+        Ok(Some(self.load(&zelda::power_on::idle_state_name(frames))?.machine))
     }
 }
 
@@ -152,7 +143,7 @@ impl StateStore<MachineState> for TfzStore {
 struct NoIdleStore;
 
 impl StateStore<MachineState> for NoIdleStore {
-    fn load(&self, name: &str) -> Result<MachineState, EnvError> {
+    fn load(&self, name: &str) -> Result<SessionSnapshot<MachineState>, EnvError> {
         TfzStore.load(name)
     }
 

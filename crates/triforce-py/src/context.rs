@@ -9,8 +9,8 @@ use pyo3::exceptions::PyOSError;
 use pyo3::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use zcore::{MachineState, Rom, state_file};
-use zelda::SessionSnapshot;
+use zcore::{MachineState, Rom};
+use zelda::{SessionSnapshot, state_file};
 
 struct Loaded {
     root: PathBuf,
@@ -99,7 +99,8 @@ pub fn data(py: Python<'_>, states_dir: Option<&Path>) -> PyResult<Arc<GameData>
 }
 
 /// Start states as `TFZSTATE` files: bare names (`'1_44w_0'`, `'start'`) resolve under `dir` (`.state`
-/// appended); absolute or existing paths are used as given.
+/// appended); absolute or existing paths are used as given.  A file is written and read with the session's watch
+/// (`zelda::state_file`).
 #[derive(Clone)]
 pub struct TfzStore {
     pub dir: PathBuf,
@@ -127,7 +128,8 @@ impl TfzStore {
         }
     }
 
-    pub fn read(&self, path: &Path) -> Result<state_file::StateFile, StoreError> {
+    /// The state file at `path` as a snapshot (`zelda::state_file::decode`).
+    pub fn read(&self, path: &Path) -> Result<SessionSnapshot<MachineState>, StoreError> {
         let bytes =
             std::fs::read(path).map_err(|e| StoreError::Io(format!("{}: {e}", path.display())))?;
         state_file::decode(&self.rom, &bytes)
@@ -135,7 +137,7 @@ impl TfzStore {
     }
 
     pub fn encode(&self, snapshot: &SessionSnapshot<MachineState>) -> Vec<u8> {
-        state_file::encode(&self.rom, &snapshot.machine, flags(snapshot))
+        state_file::encode(&self.rom, snapshot)
     }
 
     /// Writes atomically (parallel workers may race on the same file).
@@ -156,11 +158,6 @@ impl TfzStore {
     }
 }
 
-/// Executor flags of a state file (bit 0 `was_in_cave`, bit 1 `just_exited_cave`).
-pub fn flags<S>(snapshot: &SessionSnapshot<S>) -> u8 {
-    snapshot.was_in_cave as u8 | (snapshot.just_exited_cave as u8) << 1
-}
-
 /// Why a state file couldn't be read.
 pub enum StoreError {
     Io(String),
@@ -177,11 +174,8 @@ impl From<StoreError> for PyErr {
 }
 
 impl StateStore<MachineState> for TfzStore {
-    fn load(&self, name: &str) -> Result<MachineState, EnvError> {
-        match self.read(&self.path(name)) {
-            Ok(file) => Ok(file.machine),
-            Err(StoreError::Io(m) | StoreError::Format(m)) => Err(EnvError::State(m)),
-        }
+    fn load(&self, name: &str) -> Result<SessionSnapshot<MachineState>, EnvError> {
+        self.read(&self.path(name)).map_err(|(StoreError::Io(m) | StoreError::Format(m))| EnvError::State(m))
     }
 
     fn save(&self, path: &Path, snapshot: &SessionSnapshot<MachineState>) -> Result<(), EnvError> {
@@ -199,15 +193,7 @@ impl StateStore<MachineState> for TfzStore {
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<SessionSnapshot<MachineState>, EnvError> {
-        let file = state_file::decode(&self.rom, bytes).map_err(|e| EnvError::State(e.0))?;
-        Ok(SessionSnapshot {
-            machine: file.machine,
-            was_in_cave: file.flags & 1 != 0,
-            just_exited_cave: file.flags & 2 != 0,
-            total_frames: 0,
-            steps: 0,
-            watch: Default::default(),
-        })
+        state_file::decode(&self.rom, bytes).map_err(|e| EnvError::State(e.0))
     }
 
     fn power_on(&self) -> Result<MachineState, EnvError> {
@@ -220,7 +206,7 @@ impl StateStore<MachineState> for TfzStore {
             return Ok(None);
         }
         match self.read(&path) {
-            Ok(file) => Ok(Some(file.machine)),
+            Ok(snapshot) => Ok(Some(snapshot.machine)),
             Err(StoreError::Io(m) | StoreError::Format(m)) => Err(EnvError::State(m)),
         }
     }
@@ -252,19 +238,24 @@ mod tests {
         for _ in 0..10 {
             core.run_frame(0, false);
         }
+        // A watch that saw the machine's frame: the file carries it beside the machine.
+        let mut watch = zelda::watch::Watch::default();
+        watch.frame(core.ram());
         let snapshot = SessionSnapshot {
             machine: core.snapshot(),
             was_in_cave: true,
             just_exited_cave: false,
             total_frames: 5,
             steps: 1,
-            watch: Default::default(),
+            watch,
         };
         store.save(&dir.join("x.state"), &snapshot).unwrap();
         let file = store.read(&store.path("x")).ok().expect("readable");
-        assert_eq!(file.flags, 1);
+        assert!(file.was_in_cave && !file.just_exited_cave);
+        assert_eq!((file.total_frames, file.steps), (0, 0));
+        assert_eq!(file.watch, snapshot.watch);
         let mut other = ZCore::power_on(store.rom.clone());
-        other.restore(&store.load("x").unwrap());
+        other.restore(&store.load("x").unwrap().machine);
         assert_eq!(other.ram(), core.ram());
 
         std::fs::write(dir.join("old.state"), [0x1f, 0x8b, 8, 0]).unwrap();

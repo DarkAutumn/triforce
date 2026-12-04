@@ -117,7 +117,9 @@ def test_start_state_is_the_first_controllable_frame(tmp_path):
 
 
 def test_idle_writes_the_shipped_power_on_idle_states(tmp_path, capsys):
-    """The command that regenerates ``triforce/states/power_on`` writes what is checked in."""
+    """The command that regenerates ``triforce/states/power_on`` writes the machines that are checked in.  The format
+    version is no part of that: the shipped files are ``TFZSTATE`` 6 until they are next regenerated, the command
+    writes 7, and a state the emulator alone writes is otherwise the same bytes (no section; ``zcore::state_file``)."""
     require_rom()
     assert entry_states.main(['idle', '--out', str(tmp_path)]) == 0
     names = [f'idle_{frames:05}.state' for frames in range(2000, 130_001, 2000)]
@@ -125,7 +127,15 @@ def test_idle_writes_the_shipped_power_on_idle_states(tmp_path, capsys):
     assert written == sorted(names)
     assert capsys.readouterr().out.splitlines() == [str(tmp_path / name) for name in names]
     shipped = REPO_STATES_DIR / 'power_on'
-    stale = [name for name in written if (tmp_path / name).read_bytes() != (shipped / name).read_bytes()]
+
+    def machine(path):
+        data = path.read_bytes()
+        info = native.state_info(data)
+        assert info['version'] in (6, native.STATE_VERSION) and info['sections'] == {} and info['watch'] is None
+        return data[:8] + data[10:]
+
+    assert native.state_info((tmp_path / names[0]).read_bytes())['version'] == native.STATE_VERSION == 7
+    stale = [name for name in written if machine(tmp_path / name) != machine(shipped / name)]
     assert not stale, f"regenerate them with `python -m triforce.entry_states idle`: {stale}"
 
 
@@ -159,6 +169,9 @@ def test_pre_entry_snapshot_is_written_fresh_and_audits_clean(game, tmp_path):
     assert row['pre_entry'] and row['named_room_matches'] and row['full']
     assert (row['level'], row['room'], row['hearts']) == (0, '0x67', BASE_HEARTS)
     assert row['monsters_max'] == row['full_count'] > 0
+    # The door's file is a TFZSTATE 7 with the walk's watch beside the machine (a door's reset never reads it).
+    assert (row['format'], row['watch']) == (native.STATE_VERSION, native.WATCH_VERSION)
+    assert '  v7+watch  ' in format_audit([row])
 
 
 def test_build_path_writes_the_next_room_and_its_manifest_entry(states_dir, tmp_path):
@@ -204,6 +217,7 @@ def test_audit_problems_flag_each_defect():
     lines = format_audit([_row(), _row(state='1_45w_0', full=False, monsters_min=1)]).splitlines()
     assert lines[0].split()[:2] == ['1_44w_0', 'L1:44'] and not lines[0].endswith('SHORT')
     assert lines[1].endswith('SHORT') and 'monsters 1-3/3' in lines[1] and 'hearts  5.0/5' in lines[1]
+    assert 'triforce 1  v6  ' in format_audit([_row(format=6, watch=None)]) and ' v' not in lines[0]
 
 
 def test_route_hearts_follow_the_heart_containers():

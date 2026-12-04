@@ -32,7 +32,8 @@ const FLOOR: f32 = 1e-9;
 const SLIP: f32 = 0.02;
 
 /// The belief over the chase target ([`crate::belief`]).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(into = "Saved", try_from = "Saved")]
 pub struct Belief {
     /// Flag 0 (chasing Link), timer `t` (index [`FRESH`]: 0, reloaded on the frame before).
     link: [f32; CELLS],
@@ -47,6 +48,35 @@ pub struct Belief {
 impl Default for Belief {
     fn default() -> Self {
         Belief { link: [0.0; CELLS], other: [[0.0; CELLS]; AGES], point: [(0, 0); AGES], head: 0 }
+    }
+}
+
+/// A [`Belief`] as a state file holds it (the watch's section, [`crate::watch::Watch::encode`]): the ring as lists
+/// (`serde` knows arrays up to 32 long), every weight bit for bit. Reading refuses a ring of another length and a
+/// head outside it.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Saved {
+    link: [f32; CELLS],
+    other: Vec<[f32; CELLS]>,
+    point: Vec<(u8, u8)>,
+    head: u8,
+}
+
+impl From<Belief> for Saved {
+    fn from(b: Belief) -> Saved {
+        Saved { link: b.link, other: b.other.to_vec(), point: b.point.to_vec(), head: b.head as u8 }
+    }
+}
+
+impl TryFrom<Saved> for Belief {
+    type Error = String;
+
+    fn try_from(s: Saved) -> Result<Belief, String> {
+        let head = usize::from(s.head);
+        match (<[[f32; CELLS]; AGES]>::try_from(s.other), <[(u8, u8); AGES]>::try_from(s.point)) {
+            (Ok(other), Ok(point)) if head < AGES => Ok(Belief { link: s.link, other, point, head }),
+            _ => Err(format!("a belief's ring is {AGES} rows with its head among them")),
+        }
     }
 }
 
@@ -291,5 +321,26 @@ mod tests {
         // A frame without the world in between: the register shifted on, the next reload is any again.
         b.frame(false, false, link, None);
         assert_eq!(fresh(&b), 0.0);
+    }
+
+    #[test]
+    fn a_saved_belief_reads_back_bit_for_bit_and_a_ring_out_of_shape_is_refused() {
+        let link = (0x40, 0x8D);
+        let mut b = Belief::start(link);
+        for f in 0..300 {
+            b.frame(f % 10 == 0, true, link, None);
+        }
+        assert!(b.head > 0 && b.rows().count() > 1);
+        let bytes = postcard::to_allocvec(&b).unwrap();
+        assert_eq!(postcard::from_bytes::<Belief>(&bytes).unwrap(), b);
+        let mut saved = Saved::from(b.clone());
+        saved.head = AGES as u8;
+        assert!(Belief::try_from(saved).is_err());
+        let mut saved = Saved::from(b.clone());
+        saved.other.pop();
+        assert!(Belief::try_from(saved).is_err());
+        let mut saved = Saved::from(b);
+        saved.point.push((0, 0));
+        assert!(postcard::from_bytes::<Belief>(&postcard::to_allocvec(&saved).unwrap()).is_err());
     }
 }

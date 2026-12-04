@@ -105,7 +105,7 @@ from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional
 
 from . import jobs
-from ._native import DEFAULT_ROUTE, AcceptSpec, Explorer, Game, Snapshot, game_rooms, power_on_idle_states
+from ._native import DEFAULT_ROUTE, AcceptSpec, Explorer, Game, Snapshot, game_rooms, power_on_idle_states, state_info
 from ._native import route_alternates, route_namespace, route_state
 from ._native import route_steps as native_route_steps
 from ._native import routes as native_routes
@@ -1337,8 +1337,14 @@ def audit_state(game: Game, path: str, loads: int = 9, full: Optional[dict] = No
                 index: Optional[RouteIndex] = None, walked: Optional[bool] = None) -> dict:
     """Loads ``path`` ``loads`` times like training does; see module doc.  A walked state (round 44: ``walked`` not
     None, a route with its own start states) loads with its room memory as saved, as that route's tasks do
-    (``fresh_rooms: false``): the room makes what real play left in it, so it is held to no full count (SHORT)."""
+    (``fresh_rooms: false``): the room makes what real play left in it, so it is held to no full count (SHORT).
+    ``format`` is the file's ``TFZSTATE`` version and ``watch`` the version of the watch it carries (None: none;
+    ``_native.state_info``): a door's reset never reads it, a state inside a room starts with it."""
     # pylint: disable=too-many-locals, too-many-arguments, too-many-positional-arguments
+    info = {}
+    if os.path.isfile(path):
+        with open(path, 'rb') as file:
+            info = state_info(file.read())
     game.load(path, randomize_rng=False, controllable=True)
     pre_entry = is_pre_entry(game.read)
     layouts, counts, state = set(), set(), None
@@ -1368,7 +1374,7 @@ def audit_state(game: Game, path: str, loads: int = 9, full: Optional[dict] = No
             'health': state.health, 'hearts': state.max_health, 'route_step': route_step,
             'expected_hearts': None if route_step is None else index.hearts(route_step),
             'max_route_hearts': index.max_hearts, 'boss_entry_ok': boss_entry_ok,
-            'triforce': state.triforce_pieces}
+            'triforce': state.triforce_pieces, 'format': info.get('version'), 'watch': info.get('watch')}
 
 
 def audit(paths: List[str], loads: int = 9, states_dir: str = STATES_DIR, route: str = DEFAULT_ROUTE) -> List[dict]:
@@ -1461,15 +1467,18 @@ def audited_routes(paths: List[str], route: Optional[str]) -> List[str]:
 
 
 def format_audit(rows: List[dict]) -> str:
-    """One line per state; problems are flagged at the end of the line."""
+    """One line per state (its file's format at the end: ``v7+watch`` a ``TFZSTATE`` 7 file with the watch beside the
+    machine, ``v6`` the machine alone); problems are flagged at the end of the line."""
     lines = []
     for r in rows:
         problems = audit_problems(r)
         expected = r.get('expected_hearts')
         hearts = f"hearts {r['hearts']:4.1f}" + ('' if expected is None else f"/{expected}")
+        watch = '+watch' if r.get('watch') is not None else ''
+        version = '' if r.get('format') is None else f"  v{r['format']}{watch}"
         lines.append(f"{r['state']:14} L{r['level']}:{r['room'][2:]}{':cave' if r['in_cave'] else '     '} "
                      f"monsters {r['monsters_min']}-{r['monsters_max']}/{r['full_count']}  layouts {r['layouts']:2}  "
-                     f"{hearts}  triforce {r['triforce']}  {' '.join(problems)}")
+                     f"{hearts}  triforce {r['triforce']}{version}  {' '.join(problems)}")
     return '\n'.join(lines)
 
 

@@ -10,10 +10,27 @@
 //! [`Watch::frame`] runs after every real frame (`executor::Machine::step`), on the RAM the frame left. The
 //! observation reads the memory with the RAM through [`crate::shooter::throw`], [`crate::wizzrobe::blue`],
 //! [`crate::threat::lane`] and `env::observation::chase_blocks`, so a hidden draw is replaced by what the frames
-//! since its event say about it. A watch that starts mid-room (a state saved there and loaded from its bytes, which do
-//! not carry the watch) counts from its first frame as if each event had just been seen, holds the chase target's
-//! flag at its resting odds and takes its first look for the room's entry (a treasure on the monster then is seen,
-//! one taken before is not): in-memory snapshots carry the watch (`Session::snapshot`), state files do not.
+//! since its event say about it. A watch that starts mid-room with nothing saved counts from its first frame as if
+//! each event had just been seen, holds the chase target's flag at its resting odds and takes its first look for the
+//! room's entry (a treasure on the monster then is seen, one taken before is not).
+//!
+//! **Saved with the state** (the owner, Dec 3: "The observation's per-frame memory is saved in state files (a format
+//! bump; every state is re-walked for the new route anyway)"). In-memory snapshots carry the watch
+//! (`Session::snapshot`), and so does every state file a session writes: the watch is the [`SECTION`] section of a
+//! `TFZSTATE` file (`zcore::state_file`, version 7), [`SECTION_VERSION`] and then the `postcard` encoding of
+//! [`Watch`] as `serde` derives it ([`Watch::encode`], [`Watch::decode`]; `crate::state_file` writes and reads it
+//! with the machine). It lies beside the machine, never in it: the machine is the emulated console, which replay
+//! verification compares byte for byte and the emulator alone must reproduce; the watch is this crate's memory of the
+//! frames a session saw, which the emulator knows nothing of. A file without the section (every version 6 file, and a
+//! state the emulator alone wrote: a replay's cut, `tf`'s states) or with a section of another version starts
+//! unwatched, as above. What a load does with a saved watch is `Session::load_watched`'s rule (kept mid-room, dropped
+//! at a door); a restore (`Session::restore`) takes it as it is.
+//!
+//! **Adding a memory** (a field of [`Watch`] or of a struct in it): its type derives `serde`'s two traits; bump
+//! [`SECTION_VERSION`] and the pin in `the_sections_layout_is_pinned`, which fails on any change of the bytes
+//! (sections of the version before then load unwatched; a decoder for them in [`Watch::decode`] keeps them); name in
+//! [`Watch::remembers`] any byte it stands for that a reset could write; and say in `Session::load_watched` whether a
+//! door's load may keep it (today nothing is kept there).
 
 use std::borrow::Cow;
 
@@ -66,6 +83,8 @@ const OBJ_QSPEED: usize = 0x3BC;
 const OBJ_GRID_OFFSET: usize = 0x394;
 /// asm:Gohma_ObjEyeOpenTimer ($444 + slot): loaded when its eye begins to open.
 const GOHMA_EYE_OPEN_TIMER: usize = 0x444;
+/// asm:Wanderer_ObjTurnTimer ($478 + slot): the turn timer [`TurnMemory`] stands for (never read here).
+const OBJ_TURN_TIMER: usize = 0x478;
 const GOHMA_BLUE: u8 = 0x33;
 const GOHMA_RED: u8 = 0x34;
 /// The food slot ($0F: food while its state has bit 7) and asm:RoomObjTemplateType ($35F): the food is the chase
@@ -88,8 +107,14 @@ pub const RED_WALKERS: [u8; 4] = [0x02, 0x04, 0x07, 0x08];
 /// The walking shooters' shoot timer when the shot leaves (asm:Shooter_RunShootTimer).
 const SHOT_LEAVES: u8 = 0x10;
 
+/// The tag of the watch's section of a `TFZSTATE` file (`zcore::state_file`).
+pub const SECTION: [u8; 4] = *b"WTCH";
+/// The version of the section's bytes: a `u16` LE before the `postcard` encoding of [`Watch`]. Any change of what a
+/// [`Watch`] serializes to bumps it (the module doc, "Adding a memory").
+pub const SECTION_VERSION: u16 = 1;
+
 /// The memory of every monster slot, and the belief over the chase target.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Watch {
     slots: [Slot; SLOTS],
     /// The chase target as watched (meaningful once a frame was seen: [`Watch::belief`]).
@@ -135,7 +160,7 @@ pub fn treasure_on_monster(ram: &[u8]) -> bool {
 }
 
 /// What a frame's end leaves for the next frame's NMI and updates.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Last {
     counter: u8,
     pause: u8,
@@ -188,7 +213,7 @@ struct Tick {
 }
 
 /// One slot's memory: the object type it is about, that type's memory, its turns and its wish to shoot.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Slot {
     /// ObjType when last watched (0: none).
     pub kind: u8,
@@ -213,7 +238,7 @@ impl Default for Slot {
 /// `Wanderer_ObjTurnTimer` with `Random,X` (0-255, alike) on every turn it takes at a grid point and counts it down
 /// once an update of its own (asm:Wanderer_MoveAndTurn); a turn is seen as its facing changing on arriving at a grid
 /// point (a blocked monster's turn, asm:Walker_CheckTileCollision, comes on a frame that starts there and is not one).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TurnMemory {
     /// Its updates that counted the timer down since its last turn (or since it was first watched).
     pub since: u32,
@@ -225,7 +250,7 @@ pub struct TurnMemory {
 }
 
 /// The bytes of the previous frame a memory compares.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Prev {
     state: u8,
     timer: u8,
@@ -255,7 +280,7 @@ impl Prev {
 }
 
 /// A type's memory.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Memory {
     #[default]
     None,
@@ -271,7 +296,7 @@ pub enum Memory {
 }
 
 /// The event that set a Goriya's ObjTimer.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum GoriyaEvent {
     /// The catch of its boomerang: `$30`, `$50` or `$70` ([`shooter::CATCH_TIMERS`]), drawn by a random byte.
     #[default]
@@ -283,7 +308,7 @@ pub enum GoriyaEvent {
 /// A Goriya's memory since the event that set its timer: for each timer the event could have drawn
 /// ([`GoriyaMemory::hypotheses`]), the frames in a row on which it could have thrown with that timer (every other
 /// condition of the throw held: [`goriya_able`]) and the chance it would have thrown in none of the earlier runs.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GoriyaMemory {
     pub event: GoriyaEvent,
     /// Frames since the event (1 the frame after it).
@@ -315,7 +340,7 @@ impl GoriyaMemory {
 }
 
 /// A blue Wizzrobe's memory.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct WizzrobeMemory {
     /// Frames since its walking phase began (it landed, or stood and walked on: ObjTimer reloaded).
     pub walked: u32,
@@ -350,6 +375,77 @@ impl Watch {
     /// Forgets everything (a load: the next frame starts every slot afresh).
     pub fn reset(&mut self) {
         *self = Watch::default();
+    }
+
+    /// The watch as its section of a state file ([`SECTION`]): [`SECTION_VERSION`], then every memory bit for bit.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = SECTION_VERSION.to_le_bytes().to_vec();
+        out.extend(postcard::to_allocvec(self).expect("Watch serializes"));
+        out
+    }
+
+    /// The version a [`SECTION`] section says it is, None for one too short to say.
+    pub fn section_version(bytes: &[u8]) -> Option<u16> {
+        bytes.first_chunk().map(|v| u16::from_le_bytes(*v))
+    }
+
+    /// The watch a [`SECTION`] section holds; None for a section of another version (this build cannot read it: the
+    /// state starts unwatched). A section of this version that is not a whole watch is refused: the file's checksum
+    /// passed, so its writer was wrong.
+    pub fn decode(bytes: &[u8]) -> Result<Option<Watch>, String> {
+        let Some(version) = Watch::section_version(bytes) else {
+            return Err("the watch's section is too short for its version".into());
+        };
+        if version != SECTION_VERSION {
+            return Ok(None);
+        }
+        let (watch, rest): (Watch, _) =
+            postcard::take_from_bytes(&bytes[2..]).map_err(|e| format!("bad watch section: {e}"))?;
+        if !rest.is_empty() {
+            return Err("trailing bytes after the watch".into());
+        }
+        Ok(Some(watch))
+    }
+
+    /// Whether a memory stands for the byte at CPU RAM `addr`: a monster slot's bytes the watch compares frame to
+    /// frame or tracks the hidden value of (type, state, ObjTimer, metastate, facing, position, shoot timer, input
+    /// direction, wish / step counter, grid offset, Gohma's eye, the turn timer), the chase state the belief is over,
+    /// and what the last frame's end told the next ([`Last`]). A reset that writes one behind the watch's back (a
+    /// load's override) leaves a memory of a room that is no longer there, so the watch is forgotten
+    /// (`Session::load_watched`). Link's own bytes (slot 0), his hearts and bag, the kill and drop counters and the
+    /// random register are none of them: no memory is about them.
+    pub fn remembers(addr: u16) -> bool {
+        const PER_SLOT: [usize; 13] = [
+            OBJ_TYPE,
+            OBJ_STATE,
+            OBJ_TIMER,
+            OBJ_METASTATE,
+            OBJ_DIR,
+            OBJ_X,
+            OBJ_Y,
+            OBJ_SHOOT_TIMER,
+            OBJ_INPUT_DIR,
+            WIZZROBE_TURN_COUNTER,
+            OBJ_GRID_OFFSET,
+            GOHMA_EYE_OPEN_TIMER,
+            OBJ_TURN_TIMER,
+        ];
+        const GLOBAL: [usize; 12] = [
+            FRAME_COUNTER,
+            PAUSE_STATE,
+            SUBMENU_STATE,
+            FLUTE_TIMER,
+            ROOM_BRIGHTENING,
+            GAME_MODE,
+            IS_UPDATING_MODE,
+            LONG_TIMER_CYCLE,
+            chase::IS_CHASING_OTHER,
+            chase::CHASE_X,
+            chase::CHASE_Y,
+            chase::CHASE_LONG_TIMER,
+        ];
+        let addr = usize::from(addr);
+        GLOBAL.contains(&addr) || PER_SLOT.iter().any(|&table| (table + 1..=table + SLOTS).contains(&addr))
     }
 
     /// The memory of RAM object slot `slot` (1-11; any other slot has none).
@@ -1279,5 +1375,143 @@ mod tests {
         r[OBJ_GRID_OFFSET + 1] = 0x11;
         step(&mut w, &mut r);
         assert_eq!(w.slot(1).turn.since, 1);
+    }
+
+    /// A watch that saw a room for a while: a red Goriya after its catch with runs under way, Aquamentus, a blue
+    /// Wizzrobe, Gohma and a red walker, and the belief run on.
+    fn watched() -> (Watch, Vec<u8>) {
+        let (mut w, mut r) = caught(GORIYA_RED);
+        w.set_wish(1, 1.0);
+        (r[OBJ_TYPE + 2], r[OBJ_TYPE + 3], r[OBJ_TYPE + 4], r[OBJ_TYPE + 5]) =
+            (AQUAMENTUS, BLUE_WIZZROBE, GOHMA_BLUE, RED_WALKERS[0]);
+        for _ in 0..90 {
+            step(&mut w, &mut r);
+        }
+        (w, r)
+    }
+
+    #[test]
+    fn the_section_gives_the_watch_back_bit_for_bit_and_the_frames_go_on_alike() {
+        let (mut w, mut r) = watched();
+        assert!(matches!(w.slot(1).memory, Memory::Goriya(g) if g.run[0] > 0));
+        assert!(matches!(w.slot(2).memory, Memory::Aquamentus { .. }) && matches!(w.slot(4).memory, Memory::Gohma { .. }));
+        let bytes = w.encode();
+        assert_eq!(Watch::section_version(&bytes), Some(SECTION_VERSION));
+        let mut again = Watch::decode(&bytes).unwrap().expect("this build's version");
+        assert_eq!(again, w);
+        assert_eq!(again.encode(), bytes);
+        for frame in 0..120 {
+            if frame == 40 {
+                r[OBJ_STATE + 1] = 0x80;
+            }
+            step(&mut w, &mut r);
+            again.frame(&r);
+            assert_eq!(again, w, "frame {frame}");
+        }
+        // One that never saw a frame comes back as that.
+        assert_eq!(Watch::decode(&Watch::default().encode()).unwrap(), Some(Watch::default()));
+    }
+
+    #[test]
+    fn a_section_of_another_version_is_no_watch_and_a_damaged_one_is_refused() {
+        let bytes = watched().0.encode();
+        for version in [SECTION_VERSION + 1, 0] {
+            let mut other = bytes.clone();
+            other[..2].copy_from_slice(&version.to_le_bytes());
+            assert_eq!(Watch::section_version(&other), Some(version));
+            assert_eq!(Watch::decode(&other).unwrap(), None);
+        }
+        assert_eq!(Watch::section_version(&bytes[..1]), None);
+        assert!(Watch::decode(&bytes[..1]).unwrap_err().contains("too short"));
+        assert!(Watch::decode(&bytes[..bytes.len() - 1]).unwrap_err().contains("bad watch section"));
+        assert!(Watch::decode(&[&bytes[..], &[0]].concat()).unwrap_err().contains("trailing"));
+    }
+
+    /// Pins what a [`Watch`] with every kind of memory serializes to. A field added, removed, moved or retyped
+    /// anywhere in it changes these bytes: bump [`SECTION_VERSION`] (a file of the version before then loads
+    /// unwatched instead of being misread), then pin the new length and digest (the module doc, "Adding a memory").
+    #[test]
+    fn the_sections_layout_is_pinned() {
+        let last = Last { counter: 7, pause: 0, submenu: 1, flute: 2, brightening: 0, play: true, cycle: 3, room: true };
+        let mut w = Watch { belief: Belief::start((0x70, 0x8D)), last: Some(last), ..Watch::default() };
+        let memories = [
+            Memory::None,
+            Memory::Goriya(GoriyaMemory {
+                event: GoriyaEvent::Cloud,
+                since: 300,
+                idle: true,
+                run: [1, 2, 3],
+                survived: [0.5, 0.25, 1.0],
+            }),
+            Memory::Roller { run: 9 },
+            Memory::Aquamentus { since: 70, cloud: true },
+            Memory::Wizzrobe(WizzrobeMemory { walked: 40, turn_seen: true }),
+            Memory::Gohma { since: 200 },
+        ];
+        for (k, memory) in memories.into_iter().enumerate() {
+            w.slots[k] = Slot {
+                kind: k as u8 + 1,
+                memory,
+                turn: TurnMemory { since: 12, quiet: Some(5), out: k % 2 == 0 },
+                wish: 0.75,
+                prev: Prev {
+                    state: 1,
+                    timer: 2,
+                    metastate: 3,
+                    dir: 4,
+                    counter: 5,
+                    eye_open: 6,
+                    offset: 7,
+                    shoot_timer: 8,
+                    input_dir: 9,
+                },
+            };
+        }
+        let bytes = w.encode();
+        assert_eq!(Watch::decode(&bytes).unwrap(), Some(w));
+        // FNV-1a.
+        let digest = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+        assert_eq!(
+            (SECTION_VERSION, bytes.len(), digest),
+            (1, 3320, 6_802_902_886_038_777_115),
+            "what a Watch serializes to changed: bump SECTION_VERSION and pin the new bytes"
+        );
+    }
+
+    #[test]
+    fn the_watch_remembers_the_monster_slots_and_the_chase_state_and_nothing_of_links() {
+        use crate::Var;
+        // What a training reset writes after a load (hearts, the bag, the keys, the kill and drop counters), the
+        // random register and Link's own slot: no memory stands for them.
+        for var in [
+            Var::HeartsAndContainers,
+            Var::PartialHearts,
+            Var::Bombs,
+            Var::Keys,
+            Var::KillStreak,
+            Var::HelpDropCount,
+            Var::HelpDropValue,
+            Var::WorldKillCycle,
+            Var::Rng0,
+            Var::Rng12,
+            Var::Clock,
+            Var::LinkObjTimer,
+            Var::LinkX,
+            Var::LinkY,
+            Var::LinkStatus,
+            Var::LinkDirection,
+            Var::LinkInputDir,
+            Var::LinkGridOffset,
+        ] {
+            assert!(!Watch::remembers(var.addr()), "{}", var.name());
+        }
+        for table in [OBJ_TYPE, OBJ_STATE, OBJ_TIMER, OBJ_METASTATE, OBJ_DIR, OBJ_X, OBJ_Y, OBJ_TURN_TIMER] {
+            assert!((1..=SLOTS).all(|slot| Watch::remembers((table + slot) as u16)), "${table:03X}");
+            assert!(!Watch::remembers(table as u16) && !Watch::remembers((table + SLOTS + 1) as u16), "${table:03X}");
+        }
+        // asm:ChaseLongTimer, asm:IsChasingOtherTarget and the stored target; the mode the next frame's tick reads.
+        for addr in [0x4A, 0x60, 0x61, 0x62, Var::Mode.addr()] {
+            assert!(Watch::remembers(addr), "${addr:02X}");
+        }
     }
 }
