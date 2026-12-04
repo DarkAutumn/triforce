@@ -969,15 +969,17 @@ fn bombs_are_a_weapon_only_where_the_route_must_clear_the_room() {
 /// before).  `d2first`'s 8:0x3f keeps its 5.  A room's override (`treasure_below_rooms`, 7:0x1b `below: 2`, the
 /// crossing the owner allows if the fight kills too many runs) wins over the floor. Round 40 (the owner's ordering,
 /// `wall_first_rooms`): 3:0x5b's last pass at 5 to 8 is the wall first, no fight yet (was: a fight at 7, recorded so
-/// before the ruling: 7 + 4 overflows the bag); at 4 it is a fight, as before.
+/// before the ruling: 7 + 4 overflows the bag); at 4 it is a fight, as before. 2.0.3.0 (no red ring; the owner, Dec 3:
+/// "If less than the minimum number to complete the game, kill; if we have them, skip"): 9:0x16, Patra 1, entered
+/// from W on his one visit, is a fight with 3 bombs or fewer and passed with the four walls' bombs or more.
 #[test]
 fn the_route_fights_for_a_rooms_bombs_below_its_floor() {
     let Some(mut nes) = open_core() else { return };
     let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
-    let floor = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}]\n";
+    let floor = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 9, room: '0x16', below: 4}]\n";
     let routes = read("routes.yaml");
     assert_eq!(routes.matches(floor).count(), 1, "d3first's room floors");
-    let both = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 7, room: '0x1b', below: 2}]\n";
+    let both = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 9, room: '0x16', below: 4}, {level: 7, room: '0x1b', below: 2}]\n";
     let routes = routes.replace(floor, both);
     let mut crossing = (**data()).clone();
     crossing.map = Arc::new(zelda::GameMap::from_yaml(&read("game.yaml"), &routes).unwrap());
@@ -994,6 +996,11 @@ fn the_route_fights_for_a_rooms_bombs_below_its_floor() {
         (data(), "darknut", "d3first_3_5bw_0", "MOVE E 16", 7, false),
         (data(), "darknut", "d3first_3_5bw_0", "MOVE E 16", 8, false),
         (data(), "darknut", "d3first_3_5bw_0", "MOVE E 16", 6, false),
+        (data(), "patra", "d3first_9_16w_0", "MOVE E 16", 0, true),
+        (data(), "patra", "d3first_9_16w_0", "MOVE E 16", 3, true),
+        (data(), "patra", "d3first_9_16w_0", "MOVE E 16", 4, false),
+        (data(), "patra", "d3first_9_16w_0", "MOVE E 16", 7, false),
+        (data(), "patra", "d3first_9_16w_0", "MOVE E 16", 8, false),
         (&crossing, "goriya", "d3first_7_1bw_0", "MOVE E 16", 7, false),
         (&crossing, "goriya", "d3first_7_1bw_0", "MOVE E 16", 1, true),
     ];
@@ -1054,7 +1061,8 @@ fn no_weapon_bomb_where_the_route_fights_for_a_rooms_bombs() {
 
 /// The owner, Nov 28 (`d3first`'s `bomb_rules: {tenth_off: [9:0x62, 6:0x58]}`): the 10th-kill bomb's one exception.
 /// In 9:0x62, the Keese room on the way to Patra 2 (stalfos-keese-gel, `required`, no bomb wall), a kill streak of 9
-/// offers no BOMB and the mask names why (`tenth-off`, a replay's MASKS); 9:0x26 on the same route (the same family)
+/// offers no BOMB and the mask names why (`tenth-off`, a replay's MASKS); 1:0x63 on the same route (the same family;
+/// 9:0x26 until 2.0.3.0 took the red ring's stretch off the route)
 /// and `d2first`'s 9:0x62 (no rule) offer it at 9, and so does d3first's 9:0x62 without the rule. Nov 29 ("Disable
 /// bombs in the Belfry too"): 6:0x58, Belphry (the same family, no bomb wall, no budget), the same at 9, and without
 /// the rule it offers the 10th kill's bomb again.
@@ -1063,7 +1071,7 @@ fn the_tenth_kill_bomb_is_off_in_the_routes_tenth_off_rooms() {
     let Some(nes) = open_core() else { return };
     let nes = bomb_cases(nes, &[
         ("stalfos-keese-gel", "d3first_9_62e_0", "MOVE W 16", BombUse::Required, 4, 9, false),
-        ("stalfos-keese-gel", "d3first_9_26e_0", "MOVE W 16", BombUse::Required, 4, 9, true),
+        ("stalfos-keese-gel", "d3first_1_63s_0", "MOVE N 16", BombUse::Required, 4, 9, true),
         ("stalfos-keese-gel", "9_62e_0", "MOVE W 16", BombUse::Required, 4, 9, true),
         ("stalfos-keese-gel", "d3first_6_58s_0", "MOVE N 16", BombUse::Required, 4, 9, false),
     ]);

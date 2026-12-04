@@ -2127,14 +2127,20 @@ impl GameCompletion {
         let clear = rule == Some(TreasureRule::Clear);
         let mut kind = ObjectiveKind::None;
         let mut tiles = Vec::new();
-        if let Some(treasure) = state.treasure() {
-            if wanted && !matches!(item.as_deref(), Some("map") | Some("compass")) {
-                kind = ObjectiveKind::Treasure;
-                let role = Role::Treasure { item: treasure_index(item.as_deref()) };
-                tiles.extend(aims(treasure.take_tiles(state.link_bounds()), role));
-            }
+        // A treasure lying in the room is the target when the step takes it.  One the step leaves (`treasure: skip`
+        // on a key in the open, a map, a compass) is no reason not to fight: the room's other reasons stand (9:0x61
+        // on d3first's plain way, 2.0.3.0: its key is skipped since 2.0.2.0 and lies there from the start, while the
+        // block to the stairs moves only once the Patra is dead; the objective sent Link to push it with the Patra
+        // alive, for ever).
+        let lying = state.treasure();
+        let hidden = lying.is_none();
+        let taken = lying.filter(|_| wanted && !matches!(item.as_deref(), Some("map") | Some("compass")));
+        if let Some(treasure) = taken {
+            kind = ObjectiveKind::Treasure;
+            let role = Role::Treasure { item: treasure_index(item.as_deref()) };
+            tiles.extend(aims(treasure.take_tiles(state.link_bounds()), role));
         } else if !state.enemies.is_empty()
-            && ((wanted && item.is_some())
+            && ((hidden && wanted && item.is_some())
                 || clear
                 || self.shutter_requires_combat(state)
                 || self.push_requires_combat(state))

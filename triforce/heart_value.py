@@ -43,6 +43,18 @@ visit of an old step that has no counterpart is left out (round 31, phase IX: Du
 the route, its new steps have no visits yet; a step whose rules changed but not its room and sides, 6:0x29 now taking
 its key, keeps the visits of its old play until the new team's chains refit it).  A row whose step and every step
 after it up to the next triforce have their old counterparts in the same order comes out as before.
+
+    python -m triforce.heart_value --realign REV [--route ROUTE] [--out FILE]
+
+A route change that no chain has played yet and no fit may run for (2.0.3.0: the red ring's stretch and 0x47's heart
+left ``d3first`` while the queue was closed to it) is carried by ``--realign``: no chain is read and no job is needed
+(the table and two step lists, a second).  The table's rows, fitted for the route as ``REV`` numbered it, are filed
+under the same steps of the route as it stands (``step_map``); a step with no counterpart borrows the row of the old
+step into the same room from the same side (0x38 from W, 9:0x16 from W: its other exit's).  Exact up to the last
+triforce before the first change (those rows a refit reproduces); from there to the next triforce (``pending_refit``:
+``from_step``) every row is the old route's value of its room, a stand-in that keeps the table loading: refit from
+the new route's chains before a family that prices hearts trains there (``docs/training-preflight.md`` P2;
+``triforce.inputs.check_pending_refit`` refuses such a training until then, the native loader ignoring the marker).
 """
 
 import argparse
@@ -249,17 +261,65 @@ def build_table(steps: List[dict], paths: List[str], route: str, measured_on: Op
             'steps': rows}
 
 
+def realign_table(table: dict, old: List[dict], new: List[dict], revision: str) -> dict:
+    """``table`` (fitted for the route as ``old`` numbered it) on the route as it stands (``new``: its steps with
+    ``visit`` and ``specialist``), without a fit: the module doc's ``--realign``."""
+    if len(table['steps']) != len(old):
+        raise ValueError(f"the table has {len(table['steps'])} rows, the route at {revision} {len(old)} steps")
+    forward = step_map(old, new)
+    same = {b: a for a, b in forward.items()}
+    spare: Dict[tuple, List[int]] = collections.defaultdict(list)
+    for a, step in enumerate(old):
+        if a not in forward:
+            spare[(room_key(step), step['entry'], step['way'])].append(a)
+    rows, borrowed = [], {}
+    for k, step in enumerate(new):
+        a = same.get(k)
+        if a is None:
+            candidates = spare[(room_key(step), step['entry'], step['way'])]
+            if not candidates:
+                raise ValueError(f"step {k} {room_key(step)} from {step['entry']} has no row to borrow: fit the table")
+            a = borrowed[k] = candidates.pop(0)
+        rows.append(dict(table['steps'][a], step=k, room=room_key(step), entry=step['entry'], exit=step['exit'],
+                         visit=step['visit'], way=step['way'], specialist=step['specialist']))
+    changed = min([k for k in range(len(new)) if same.get(k) != k] or [len(new)])
+    triforces = [k for k, step in enumerate(new) if step['exit'] == 'triforce' and k < changed]
+    out = {key: value for key, value in table.items() if key not in ('steps', 'realigned', 'pending_refit')}
+    out['realigned'] = {'from': revision, 'steps': [len(old), len(new)],
+                        'borrowed': {str(k): a for k, a in borrowed.items()}}
+    if changed < len(new):
+        out['pending_refit'] = {'from_step': max(triforces, default=-1) + 1,
+                                'why': f"rows of the route at {revision}, not fitted on the route as it stands"}
+    out['steps'] = rows
+    return out
+
+
 def main(argv=None):
     """Command line."""
     parser = argparse.ArgumentParser(prog='python -m triforce.heart_value', description=__doc__.split('\n\n')[0])
-    parser.add_argument('chains', nargs='+', help="chain run jsonl files (clips on and off; the full route too)")
+    parser.add_argument('chains', nargs='*', help="chain run jsonl files (clips on and off; the full route too)")
     parser.add_argument('--route', default='d2first')
     parser.add_argument('--out', default=None,
                         help="default triforce/heart_value.json; a route with a start-state namespace NS (phase X) "
                              "triforce/heart_value.NS.json, the table its states' trainings read")
     parser.add_argument('--measured-on', metavar='REV',
                         help="the git revision whose routes.yaml numbered the chains' steps (default: the route as it is)")
+    parser.add_argument('--realign', metavar='REV',
+                        help="no fit: the table at --out, fitted for the route as git REV numbered it, filed under "
+                             "the route as it stands (no chains, no job; the module doc)")
     args = parser.parse_args(argv)
+    if bool(args.chains) == bool(args.realign):
+        parser.error("chain files to fit from, or --realign REV (not both)")
+    if args.realign:
+        from . import _native
+        namespace = _native.route_namespace(args.route)
+        path = args.out or (TABLE_PATH if namespace is None else f'{os.path.splitext(TABLE_PATH)[0]}.{namespace}.json')
+        with open(path, encoding='utf-8') as file:
+            table = json.load(file)
+        table = realign_table(table, route_at(args.realign, args.route), _native.route_steps(args.route), args.realign)
+        write_json_atomic(path, table, indent=1)
+        print(f"{path}: {table['realigned']}; pending refit: {table.get('pending_refit')}")
+        return 0
     jobs.require_job()
     from . import _native
     namespace = _native.route_namespace(args.route)

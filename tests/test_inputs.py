@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from triforce import build, job, paths, registry, train
+from triforce import build, inputs, job, paths, registry, train
 from triforce.inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, check_task,
                              declaration, track_starts, untracked, unwatched_track_points, watch_note)
 from triforce.runner import Policies, Route, RunnerError, check_configs, check_inputs, check_team, switched_reads
@@ -175,13 +175,21 @@ def test_every_walked_door_is_a_seed_of_its_steps_task():
     there; a door the task deliberately leaves to the chains is listed in `NOT_DRAWN` with its reason."""
     require_rom()
     from triforce import entry_states   # pylint: disable=import-outside-toplevel
-    steps = {step.index: step for step in entry_states.route_steps('d3first')}
+    index = entry_states.RouteIndex('d3first')
+    steps = {step.index: step for step in index.steps}
     doors = json.loads((REPO_STATES_DIR / 'd3first_walk.json').read_text(encoding='utf-8'))['doors']
     seeds = {}
     missing = []
-    for name, record in doors.items():
+    for name in doors:
         stem = Path(name).stem
-        family = steps[record['route_step']].specialist
+        # 2.0.3.0: a door that waits for the route's next walk is its name's step on the route as it stands; one the
+        # route no longer has (`entry_states.pending_walk`: retired; pinned in test_entry_states.PENDING_RETIRED) is
+        # no task's seed by rule.
+        step = index.step_of(str(REPO_STATES_DIR / name))
+        if step is None:
+            assert index.pending(str(REPO_STATES_DIR / name)) == 'retired', name
+            continue
+        family = steps[step].specialist
         if family not in seeds:
             config = load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml'))
             seeds[family] = {Path(p).stem for p in config.resolve_start_states(str(REPO_STATES_DIR))}
@@ -536,3 +544,74 @@ def test_a_missing_demonstration_file_is_refused(tmp_path):
                              '--models-dir', str(tmp_path)], capture_output=True, text=True, check=False,
                             env={**os.environ, 'TRIFORCE_JOB_ESTIMATE': str(tmp_path / 'work.json')})
     assert result.returncode == 2 and f"--demos {tmp_path}/gone.npz: no such file" in result.stderr, result.stderr
+
+
+def test_a_task_that_starts_from_doors_waiting_for_the_walk_is_refused(monkeypatch):
+    """2.0.3.0 (`inputs.check_pending_walk`, in `check_task`): a task whose seed states include doors that wait for
+    their route's next walk (`entry_states.pending_walk`: `d3first` changed after its walk) is refused with their
+    names, unless `$TRIFORCE_ALLOW_PENDING_WALK` is set (the suites set it, tests/conftest.py: they play those rooms
+    as saved); a task of doors the walk made as the route stands is not."""
+    require_rom()
+    patra = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'patra.yaml'))
+    darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
+    monkeypatch.setenv(inputs.ALLOW_PENDING_WALK, '1')
+    pending = inputs.check_pending_walk(patra, str(REPO_STATES_DIR))
+    assert pending == {'d3first_9_16w_0': 'rebuild', 'd3first_9_16s_0': 'retired', 'd3first_9_61e_0': 'rebuild',
+                       'd3first_9_61c_0': 'rebuild', 'd3first_9_52c_0': 'rebuild'}
+    inputs.check_task(patra, str(REPO_STATES_DIR))
+    for value in ('0', ''):
+        monkeypatch.setenv(inputs.ALLOW_PENDING_WALK, value)
+        with pytest.raises(MissingInput, match=r'5 of its start states wait.*d3first_9_16s_0 \(retired\)'):
+            inputs.check_task(patra, str(REPO_STATES_DIR))
+    monkeypatch.delenv(inputs.ALLOW_PENDING_WALK)
+    with pytest.raises(MissingInput, match='TRIFORCE_ALLOW_PENDING_WALK'):
+        inputs.check_pending_walk(patra, str(REPO_STATES_DIR))
+    assert inputs.check_pending_walk(darknut, str(REPO_STATES_DIR)) == {}
+
+
+def test_a_curriculum_folder_with_tracks_from_doors_waiting_for_the_walk_is_refused(tmp_path, monkeypatch):
+    """2.0.3.0 (the review of route65; `inputs.check_pending_tracks`, in `check_task` with a curriculum): the native
+    curriculum draws every track of the family's folder, so a folder holding a track from a retired door
+    (`d3first_9_27w`: the ring stretch's Patra) or from a door whose step changed (`d3first_0_38w_v2`: its exit went
+    S -> N, `entry_states.WALKED_EXITS`) is refused naming them, unless `$TRIFORCE_ALLOW_PENDING_WALK` is set; a folder
+    of the task's own clean seeds' tracks, and another route's track of the same room, pass."""
+    require_rom()
+    darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
+    seeds = sorted(Path(p).stem for p in darknut.resolve_start_states(str(REPO_STATES_DIR)))
+    clean = _tracks(tmp_path / 'clean', [*seeds, '9_27w_0'])
+    monkeypatch.setenv(inputs.ALLOW_PENDING_WALK, '0')
+    check_task(darknut, REPO_STATES_DIR, clean)
+    assert inputs.check_pending_tracks(darknut, clean, REPO_STATES_DIR) == {}
+    stale = _tracks(tmp_path / 'stale', [*seeds, 'd3first_9_27w_0', 'd3first_0_38w_v2_0'])
+    with pytest.raises(MissingInput, match=r"2 curriculum tracks .* were explored from doors that wait for their route's "
+                                           r"next walk: d3first_0_38w_v2_0~t\d+ from d3first_0_38w_v2_0 \(rebuild\), "
+                                           r"d3first_9_27w_0~t\d+ from d3first_9_27w_0 \(retired\); move a retired"):
+        check_task(darknut, REPO_STATES_DIR, stale)
+    monkeypatch.setenv(inputs.ALLOW_PENDING_WALK, '1')
+    check_task(darknut, REPO_STATES_DIR, stale)
+
+
+def test_a_task_that_prices_hearts_from_rows_waiting_for_their_refit_is_refused(tmp_path, monkeypatch):
+    """2.0.3.0 (the review of route65; `inputs.check_pending_refit`, in `check_task`): `heart_value.d3first.json` was
+    realigned onto the route without the red ring, not refitted (`pending_refit.from_step` 229): a task with a
+    `reward.heart_value` term whose seeds or tracks' seeds sit at or after that step is refused naming them, unless
+    `$TRIFORCE_ALLOW_PENDING_REFIT` is set; one before it, or one that prices no hearts, is not."""
+    require_rom()
+    patra = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'patra.yaml'))
+    darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
+    zora = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'ow-zora.yaml'))
+    monkeypatch.setenv(inputs.ALLOW_PENDING_REFIT, '1')
+    late = inputs.check_pending_refit(patra, REPO_STATES_DIR)
+    assert late and min(late.values()) >= 229 and 'd3first_9_16w_0' in late
+    for value in ('0', ''):
+        monkeypatch.setenv(inputs.ALLOW_PENDING_REFIT, value)
+        with pytest.raises(MissingInput, match=r"waits for its refit .* d3first_9_16w_0 \(step 245\).*"
+                                               r"TRIFORCE_ALLOW_PENDING_REFIT"):
+            inputs.check_pending_refit(patra, REPO_STATES_DIR)
+    assert inputs.check_pending_refit(darknut, REPO_STATES_DIR) == {}
+    assert zora.to_dict()['reward']['heart_value']['potential'] == 0
+    assert inputs.check_pending_refit(zora, REPO_STATES_DIR) == {}
+    seeds = sorted(Path(p).stem for p in darknut.resolve_start_states(str(REPO_STATES_DIR)))
+    tracks = _tracks(tmp_path / 'tracks', [*seeds, 'd3first_9_16w_0'])
+    with pytest.raises(MissingInput, match=r"1 of its starts are there: d3first_9_16w_0 \(step 245\)"):
+        inputs.check_pending_refit(darknut, REPO_STATES_DIR, tracks)

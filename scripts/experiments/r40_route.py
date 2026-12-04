@@ -11,7 +11,9 @@ game.yaml rooms ``_native.game_rooms('d3first')``), not written by hand: a key i
 door costs one the first time the route passes it from either side (asm:Door_TouchKey, asm:RoomFlags_SetDoorOpened),
 but for Dungeon 1's 0x73 N, which the door trick opens for nothing (round 31, asm:Door_SetEnteringDoorwayOpened). The
 key events are checked against round 39's list (``r39_keys.py``, cross-checked with 1000-run records), changed by
-round 40: 3:0x6b's key left, the Moldorm's (2:0x3e) taken, 9:0x56's kept; by 2.0.2.0: 9:0x61's left on both passes.
+round 40: 3:0x6b's key left, the Moldorm's (2:0x3e) taken, 9:0x56's kept; by 2.0.2.0: 9:0x61's left on both passes; by
+2.0.3.0 (no red ring, no heart at 0x47: 17 steps fewer from step 231 on) the same events at Dungeon 9's new step
+numbers, 9:0x16's N key door now on its one visit, W -> N.
 
 The bomb ledger is a run with no drop: a room's bombs (game.yaml ``treasure: bombs``, four) are taken the first time a
 step takes its treasure while Link holds fewer than 8 (``bomb_rules: treasure_below: 8``); every bomb wall or rock wall
@@ -39,15 +41,16 @@ BAG = 8
 FREE_DOORS = {(1, 0x73, 'N')}        # the door trick (round 31): 1:0x73's N key door opens with no key
 OPPOSITE = {'N': 'S', 'S': 'N', 'E': 'W', 'W': 'E'}
 # Round 39's key events (r39_keys.py: step -> room, change), with round 40's changes: the route's ledger must match.
+# 2.0.3.0: Dungeon 9's five are renumbered (246, 249, 262, 266, 268 before the ring stretch and 0x47 left the route).
 R39 = {7: ('3:0x7b', 1), 8: ('3:0x6b', 1), 10: ('3:0x4b', 0), 12: ('3:0x49', 1), 17: ('3:0x59', -1),
        33: ('4:0x51', 1), 35: ('4:0x40', 1), 36: ('4:0x30', -1), 41: ('4:0x31', -1), 48: ('4:0x01', 1),
        65: ('1:0x53', 1), 67: ('1:0x33', 0), 68: ('1:0x23', 0), 74: ('1:0x43', -1), 76: ('1:0x45', 0),
        96: ('2:0x7e', 1), 99: ('2:0x4e', 1), 100: ('2:0x3e', 0), 127: ('5:0x06', -1), 135: ('5:0x66', 1),
        140: ('5:0x27', 0), 142: ('5:0x25', -1), 163: ('7:0x38', -1), 165: ('7:0x18', -1), 170: ('7:0x1b', -1),
        197: ('6:0x79', -1), 200: ('6:0x58', 1), 204: ('6:0x29', 1), 209: ('6:0x2d', 1), 210: ('6:0x2c', -1),
-       221: ('8:0x5e', 1), 222: ('8:0x4e', -1), 246: ('9:0x56', 1), 249: ('9:0x14', -1), 262: ('9:0x16', -1),
-       266: ('9:0x63', -1), 268: ('9:0x61', 1)}
-R40 = {8: ('3:0x6b', 0), 100: ('2:0x3e', 1), 268: ('9:0x61', 0)}
+       221: ('8:0x5e', 1), 222: ('8:0x4e', -1), 240: ('9:0x56', 1), 243: ('9:0x14', -1), 245: ('9:0x16', -1),
+       249: ('9:0x63', -1), 251: ('9:0x61', 1)}
+R40 = {8: ('3:0x6b', 0), 100: ('2:0x3e', 1), 251: ('9:0x61', 0)}
 
 
 def name(level, room, in_cave=False):
@@ -110,13 +113,51 @@ WEAPON_FIGHTS = {(3, 0x59, 'N'): "0x59's five Darknuts (budget: cap 2, floor 2)"
                  (7, 0x2a, 'W'): 'Aquamentus'}
 
 
-def wall_first_rooms():
-    """routes.yaml's ``bomb_rules: {wall_first_rooms}`` of the route, as (level, room, in_cave) (round 40, Carrier40b)."""
+def bomb_rules():
+    """routes.yaml's ``bomb_rules`` of the route."""
     import yaml  # pylint: disable=import-outside-toplevel
     from triforce.paths import ROOT  # pylint: disable=import-outside-toplevel
     with open(os.path.join(ROOT, 'triforce', 'routes.yaml'), encoding='utf-8') as f:
-        rules = (yaml.safe_load(f).get('bomb_rules') or {}).get(ROUTE) or {}
-    return {(r['level'], int(str(r['room']), 16), bool(r.get('in_cave'))) for r in rules.get('wall_first_rooms') or ()}
+        return (yaml.safe_load(f).get('bomb_rules') or {}).get(ROUTE) or {}
+
+
+def _rule_rooms(key):
+    return {(r['level'], int(str(r['room']), 16), bool(r.get('in_cave'))): r for r in bomb_rules().get(key) or ()}
+
+
+def wall_first_rooms():
+    """routes.yaml's ``bomb_rules: {wall_first_rooms}`` of the route, as (level, room, in_cave) (round 40, Carrier40b)."""
+    return set(_rule_rooms('wall_first_rooms'))
+
+
+def room_floors():
+    """``bomb_rules: {treasure_below_rooms}``: (level, room, in_cave) -> the room's own floor (2.0.3.0: 9:0x16's is the
+    walls left after it; the ledger took every room's bombs below the bag before)."""
+    return {at: r['below'] for at, r in _rule_rooms('treasure_below_rooms').items()}
+
+
+def walls_ahead(steps, rooms, raw):
+    """{step index: the bomb walls and rock walls the route still has to open after that step}: the bombs the rest of
+    the route needs with no bomb used as a weapon and no room's bombs counted on ("the minimum number to complete the
+    game", the owner, Dec 3: 9:0x16's floor)."""
+    opened, costs = set(), []
+    for s in steps:
+        at = (s['level'], s['room'], s['in_cave'])
+        door = rooms[at]['exits'].get(s['exit'])
+        wall = bool(door and door['bomb_wall'])
+        base = raw.get(at, {})
+        rock = s['exit'] == 'cave' and s['level'] == 0 and not s['in_cave'] and (
+            (base.get('entrance') or {}).get('how') == 'bomb' or base.get('bomb_secret'))
+        ident = frozenset({(at, s['exit'])} | ({(tuple(door['to']), OPPOSITE[s['exit']])} if wall else set()))
+        cost = int(bool(wall or rock) and ident not in opened)
+        if cost:
+            opened.add(ident)
+        costs.append(cost)
+    ahead, left = {}, 0
+    for s, cost in zip(reversed(steps), reversed(costs)):
+        ahead[s['index']] = left
+        left += cost
+    return ahead
 
 
 def bomb_events(steps, rooms, raw, darknut_drop=False, spend=False, wall_first=None):
@@ -125,7 +166,9 @@ def bomb_events(steps, rooms, raw, darknut_drop=False, spend=False, wall_first=N
     bomb above their reserve (a weapon room, game.yaml `bomb_weapon`, whatever the reserve): the two bounds.
     `wall_first`: the rooms whose own bomb wall the route bombs before their bombs when these would overflow the bag
     (``wall_first_rooms``, the route's when None; round 40, the owner's ordering: 3:0x5b's last pass in with 8, out
-    with 8); elsewhere, and before round 40 (an empty set), the bombs below 8, then the wall."""
+    with 8); elsewhere, and before round 40 (an empty set), the bombs below 8, then the wall.  A room's bombs are
+    taken below its floor as Link enters (``treasure_below_rooms``, else the bag): 9:0x16's with 3 or fewer."""
+    floors = room_floors()
     wall_first = wall_first_rooms() if wall_first is None else wall_first
     count, cheated, taken, opened, out = 0, 0, set(), set(), []
     reserve = 0
@@ -151,7 +194,7 @@ def bomb_events(steps, rooms, raw, darknut_drop=False, spend=False, wall_first=N
 
         def take():
             nonlocal count
-            if room['treasure'] == 'bombs' and takes_treasure(s) and at not in taken and count < BAG:
+            if room['treasure'] == 'bombs' and takes_treasure(s) and at not in taken and entered < floors.get(at, BAG):
                 taken.add(at)
                 count = min(BAG, count + 4)
                 what.append('its 4 bombs')
@@ -170,6 +213,7 @@ def bomb_events(steps, rooms, raw, darknut_drop=False, spend=False, wall_first=N
                     count -= 1
                     what.append(f"{s['exit']} {'wall' if wall else 'rock wall'}")
 
+        entered = count
         if wall and at in wall_first and count + 4 > BAG:
             what.append('wall first')
             open_wall()
@@ -230,8 +274,9 @@ def show_ledger():
         for i, room, what, count, cheated, reserve in bomb_events(steps, rooms, raw, darknut):
             print(f"| {i} | {room} | {what} | {count} | {cheated} | {reserve} |")
     # Round 40 (Carrier40b): the cases side by side, bombs after each step with a bomb event (cheated so far): the
-    # wall-first case is the route's `wall_first_rooms` (3:0x5b's last pass in with 8: the wall, then its four);
-    # "the floor on entering" is 2.0.0.6's rule (in with 8 the last pass crossed, its four left).
+    # wall-first case is the route's `wall_first_rooms`; "the floor on entering" has none (2.0.0.6's order).  Since
+    # 2.0.3.0 a room's own floor is honoured (`treasure_below_rooms`: 3:0x5b's last pass in with 7 or 8 bombs the wall
+    # and leaves its four, so the two cases agree there; 9:0x16's four are left with 4 or more).
     cases = {'no drop': bomb_events(steps, rooms, raw, False),
              "the first Darknut's drop, the wall first": bomb_events(steps, rooms, raw, True),
              "the first Darknut's drop, the floor on entering": bomb_events(steps, rooms, raw, True, wall_first=set())}
@@ -244,6 +289,21 @@ def show_ledger():
         for case in cases:
             last[case] = cells[case].get(i, last[case])
         print(f"| {i} | {named[i]} | " + ' | '.join(last[case] for case in cases) + ' |')
+    # 2.0.3.0: what the rest of the route needs (9:0x16's floor is this number at its step).
+    ahead = walls_ahead(steps, rooms, raw)
+    floors = room_floors()
+    print('\n## The walls still ahead (the bombs the rest of the route needs), from Level 8 on\n')
+    print('| Step | Room | Walls ahead after it | Bombs after, no drop | Note |\n|---:|---|---:|---:|---|')
+    start = next(s['index'] for s in steps if s['level'] == 8)
+    held = {i: count for i, _, _, count, _, _ in cases['no drop']}
+    count = 0
+    for s in steps:
+        count = held.get(s['index'], count)
+        at = (s['level'], s['room'], s['in_cave'])
+        wall = s['index'] in held
+        if s['index'] >= start and (wall or at in floors):
+            note = f"its bombs are fought for below {floors[at]}" if at in floors else ''
+            print(f"| {s['index']} | {name(*at)} | {ahead[s['index']]} | {count} | {note} |")
     return after, mismatch
 
 

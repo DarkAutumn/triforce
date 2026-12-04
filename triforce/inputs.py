@@ -10,9 +10,11 @@ A task (``specialists/<name>.yaml`` or an experiment's yaml) declares:
   of its namespaces** (``check_harvested``; the native pool refuses too, at build and when a file goes missing under
   a running pool).
 - ``curriculum.enabled``: a track for **every seed state, except those ``curriculum.untracked`` declares** (globs of
-  state names; ``check_curriculum``: a seed state without a track trained without one, seen only in ``run.json``).
-  Reported, not refused (2.0.3.0, an owner question): track points inside the room whose file carries no watch
-  (``watch_note``: ``TFZSTATE`` 6, every track explored before 2.0.3.0), whose starts begin unwatched.
+  state names; ``check_curriculum``: a seed state without a track trained without one, seen only in ``run.json``),
+  and **no track from a door that waits for its route's next walk** (``check_pending_tracks``: the native curriculum
+  draws every track of the folder, a retired door's too). Reported, not refused (2.0.3.0, an owner question): track
+  points inside the room whose file carries no watch (``watch_note``: ``TFZSTATE`` 6, every track explored before
+  2.0.3.0), whose starts begin unwatched.
 - ``demos: {files, coeff[, groups]}``: demonstration files the trainings clone; **every file must be in the demos data
   folder**
   (``task_demos``: ``paths.data_dir('demos')``, the checkout's ``target/demos`` while it has one, else the store's
@@ -24,6 +26,7 @@ Locations come from the config and ``triforce.paths`` only."""
 
 import fnmatch
 import json
+import os
 import re
 from collections import Counter
 from pathlib import Path
@@ -139,12 +142,128 @@ def check_curriculum(config, trajectories, states_dir=None) -> dict:
     return starts
 
 
+# The override of `check_pending_walk` (any value but empty or 0): the suites play the pending doors' rooms as they
+# are saved; a training or an evaluation that sets it says so in its command.
+ALLOW_PENDING_WALK = 'TRIFORCE_ALLOW_PENDING_WALK'
+
+
+def _allow_pending() -> bool:
+    return os.environ.get(ALLOW_PENDING_WALK, '0') not in ('', '0')
+
+
+def pending_states(names, states_dir=None) -> dict:
+    """The state names among ``names`` that wait for their route's next walk (``entry_states.pending_walk``), name ->
+    ``rebuild`` or ``retired``; a bare name or a route without a walk record is never pending."""
+    from . import entry_states                                   # pylint: disable=import-outside-toplevel
+    states_dir = str(states_dir or _native.paths()['states_dir'])
+    by_namespace: dict = {}
+    pending = {}
+    for name in names:
+        namespace = entry_states.state_namespace(name)
+        if namespace is None:
+            continue
+        if namespace not in by_namespace:
+            try:
+                route = entry_states.namespace_route(namespace)
+            except ValueError:
+                route = None
+            by_namespace[namespace] = entry_states.pending_walk(route, states_dir) if route else {}
+        kind = by_namespace[namespace].get(f'{name}.state')
+        if kind is not None:
+            pending[name] = kind
+    return pending
+
+
+def check_pending_walk(config, states_dir=None) -> dict:
+    """The seed states of ``config`` that wait for their route's next walk (``entry_states.pending_walk``: the route
+    changed after its walk; 2.0.3.0, ``d3first`` without the red ring's stretch and 0x47's heart), name -> ``rebuild``
+    or ``retired``; raises ``MissingInput`` naming them unless ``$TRIFORCE_ALLOW_PENDING_WALK`` is set: such a state
+    holds what the old route brought to its door (a heart container more, the old walk's bombs and kills), or a door
+    the route no longer has."""
+    pending = pending_states((_stem(p) for p in config.resolve_start_states(states_dir)), states_dir)
+    if pending and not _allow_pending():
+        raise MissingInput(
+            f"{config.name}: {len(pending)} of its start states wait for their route's next walk (the route changed "
+            f"after the walk that made them): {', '.join(f'{name} ({kind})' for name, kind in sorted(pending.items()))}; "
+            f"walk the route first (`python -m triforce.entry_states walk`, then `install`), or set "
+            f"${ALLOW_PENDING_WALK}=1 to start from them as they are")
+    return pending
+
+
+def check_pending_tracks(config, trajectories, states_dir=None) -> dict:
+    """The curriculum tracks in ``trajectories`` explored from a door that waits for its route's next walk (2.0.3.0,
+    the review of route65), track -> ``<start state> (rebuild|retired)``; raises ``MissingInput`` naming them unless
+    ``$TRIFORCE_ALLOW_PENDING_WALK`` is set.  The native curriculum draws every track of the folder whatever its seed
+    (``Curriculum::next``), so a retired door's track (a step the route no longer has, the old route's Link) or a
+    changed door's (``d3first_0_38w_v2``: explored to the exit its step had) would start the training's resets on the
+    old route.  Tracks from other states (a seed of another route or task) are not judged here."""
+    starts = track_starts(trajectories)
+    pending = pending_states(set(starts.values()), states_dir)
+    tracks = {track: f'{start} ({pending[start]})' for track, start in starts.items() if start in pending}
+    if tracks and not _allow_pending():
+        raise MissingInput(
+            f"{config.name}: {len(tracks)} curriculum tracks in {trajectories} were explored from doors that wait for "
+            f"their route's next walk: {', '.join(f'{t} from {s}' for t, s in sorted(tracks.items()))}; move a "
+            f"retired door's tracks out of the folder and re-explore a rebuilt door's after the walk's install "
+            f"(docs/routes/d3first.md \"What waits for the walk\"), or set ${ALLOW_PENDING_WALK}=1 to train on them "
+            f"as they are")
+    return tracks
+
+
+# The override of `check_pending_refit` (any value but empty or 0), as `ALLOW_PENDING_WALK`: the suites price hearts
+# from the realigned rows; a training that sets it says so in its command.
+ALLOW_PENDING_REFIT = 'TRIFORCE_ALLOW_PENDING_REFIT'
+
+
+def check_pending_refit(config, states_dir=None, trajectories: Optional[str] = None) -> dict:
+    """The start states of ``config`` (its seeds, and its curriculum tracks' seeds in ``trajectories``) whose route step
+    is at or after their heart-value table's ``pending_refit.from_step`` (``triforce/heart_value[.<ns>].json``: a
+    table ``python -m triforce.heart_value --realign`` carried onto a changed route; from there each row is the old
+    route's), state name -> step; raises ``MissingInput`` naming them when the task prices hearts from the table
+    (``reward.heart_value``: ``exit`` or ``potential``), unless ``$TRIFORCE_ALLOW_PENDING_REFIT`` is set.  2.0.3.0 (the
+    review of route65): the realigned ``d3first`` table passes the native ``HeartValues::check``, so without this a
+    Level 9 family would price hearts from the ring-era rows once the walk is installed."""
+    from . import entry_states                                   # pylint: disable=import-outside-toplevel
+    from .heart_value import TABLE_PATH                          # pylint: disable=import-outside-toplevel
+    heart_value = config.to_dict()['reward']['heart_value']
+    if not (heart_value.get('exit') or heart_value.get('potential')):
+        return {}
+    states_dir = Path(states_dir or _native.paths()['states_dir'])
+    names = {_stem(p) for p in config.resolve_start_states(str(states_dir))}
+    if trajectories is not None:
+        names |= set(track_starts(trajectories).values())
+    tables: dict = {}
+    late = {}
+    for name in sorted(names):
+        namespace = entry_states.state_namespace(name)
+        if namespace not in tables:
+            path = Path(TABLE_PATH if namespace is None else f'{os.path.splitext(TABLE_PATH)[0]}.{namespace}.json')
+            refit = json.loads(path.read_text(encoding='utf-8')).get('pending_refit') if path.is_file() else None
+            tables[namespace] = (refit, entry_states.RouteIndex(entry_states.namespace_route(namespace))
+                                 if refit else None)
+        refit, index = tables[namespace]
+        step = index.step_of(str(states_dir / f'{name}.state')) if refit else None
+        if step is not None and step >= refit['from_step']:
+            late[name] = step
+    if late and os.environ.get(ALLOW_PENDING_REFIT, '0') in ('', '0'):
+        raise MissingInput(
+            f"{config.name}: reward.heart_value prices hearts from a table that waits for its refit (`pending_refit`: "
+            f"every row from its step on is the old route's), and {len(late)} of its starts are there: "
+            f"{', '.join(f'{name} (step {step})' for name, step in late.items())}; refit the table from the route's "
+            f"chains (`python -m triforce.heart_value <chain jsonl>... --route <route>`), or set "
+            f"${ALLOW_PENDING_REFIT}=1 to price them from the old rows")
+    return late
+
+
 def check_task(config, states_dir=None, trajectories: Optional[str] = None) -> None:
     """Every input a training of ``config`` declares (``trajectories``: its curriculum's folder, None without one)."""
     check_start_states(config, states_dir)
+    check_pending_walk(config, states_dir)
     check_harvested(config, states_dir)
     if trajectories is not None:
         check_curriculum(config, trajectories, states_dir)
+        check_pending_tracks(config, trajectories, states_dir)
+    check_pending_refit(config, states_dir, trajectories)
 
 
 def unwatched_track_points(trajectories) -> dict[str, list[str]]:

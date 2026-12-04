@@ -425,11 +425,47 @@ d2first:
 # walls ahead before the next bombs (5 from 0x6d, one fewer after each; 4 again from 0x06 with 0x16's four, down to 0
 # after 0x04's): on a run with no drops the first five walls are cheated and counted.  Rupee reserve 0 through level 9
 # (2.0.2.0: Ganon's arrow comes on demand at 0 rupees, as Gohma's).
+# The leg's first rooms and the ring stretch are d2first's own since 2.0.3.0 (d3first plays neither: no heart at 0x47,
+# no red ring); the blocks hold what both still play (`to-level-9`: 0x28 to 0x05; `dungeon-9-from-60`: the tunnel to
+# 0x14 and 0x15; `dungeon-9-from-06`: the old man's room to 0x62).  The steps are the ones the blocks held, in order.
+- {level: 0, room: '0x6d', specialist: ow-moblin, entry: cave, exit: recorder, bomb_reserve: 5, clear: false}
+- {level: 0, room: '0x37', specialist: ow-octorok, entry: recorder, exit: E, clear: false}
+- {level: 0, room: '0x38', specialist: ow-zora, entry: W, exit: S, clear: false}
+- {level: 0, room: '0x48', specialist: ow-leever, entry: N, exit: W, clear: false}
+- {level: 0, room: '0x47', specialist: ow-zora, entry: E, exit: cave, clear: true}
+- {level: 0, room: '0x47', in_cave: true, specialist: ow-zora, entry: S, exit: S, waypoint: heart, clear: true}
+- {level: 0, room: '0x47', specialist: ow-zora, entry: cave, exit: E, clear: true}
+- {level: 0, room: '0x48', specialist: ow-leever, entry: W, exit: N, clear: false}
+- {level: 0, room: '0x38', specialist: ow-zora, entry: S, exit: N, clear: false}
 - include: to-level-9
 - include: dungeon-9
 # 0x56's key is left (d3first takes it, round 39: Moldorm's key is not taken on that route).
 - {level: 9, room: '0x56', specialist: like-like, entry: S, exit: W, treasure: skip, bombs: required}
-- include: dungeon-9-from-55
+- {level: 9, room: '0x55', specialist: lanmola, entry: E, exit: cave, bomb_reserve: 3, clear: false}
+- include: dungeon-9-from-60
+- {level: 9, room: '0x16', specialist: patra, entry: W, exit: S, treasure: skip, clear: false}
+- {level: 9, room: '0x26', specialist: stalfos-keese-gel, entry: N, exit: E, treasure: skip, clear: false}
+- {level: 9, room: '0x27', specialist: patra, entry: W, exit: N, treasure: skip, bomb_reserve: 2, clear: false}
+- {level: 9, room: '0x17', specialist: wizzrobe, entry: S, exit: N, bomb_reserve: 1, clear: false}
+- {level: 9, room: '0x07', specialist: wizzrobe, entry: S, exit: cave, bomb_reserve: 0, clear: false}
+- {level: 9, room: '0x00', in_cave: true, specialist: equipment-room, entry: S, exit: N, waypoint: ring, clear: false}
+# The block clips of the ring rooms (round 29's states step; the lead's working answer to the owner's question 3,
+# docs/decisions.md 2026-11-17 answer 11): with clips 0x55, 0x07, 0x20 (from N) and 0x03 are left by `CLIP` to
+# their stairs with the monsters alive, without clips they are emptied and their blocks pushed; the switch decides
+# in the room (one step each, as 5:0x64).  The rooms the route comes back to differ by what the first visit left:
+# 0x07 out of the ring cellar is full on the clip way and holds the kills of its fight on the plain way.
+- stretch: ring-07
+  parts: {level: 9, room: '0x07', entry: cave}
+  rejoins: {level: 9, room: '0x17', entry: N}
+  clips:
+  - {level: 9, room: '0x07', specialist: wizzrobe, entry: cave, exit: S, clear: false}
+  plain:
+  - {level: 9, room: '0x07', specialist: wizzrobe, entry: cave, exit: S, banked_kills: 5, clear: true}
+- {level: 9, room: '0x17', specialist: wizzrobe, entry: N, exit: S, clear: false}
+- {level: 9, room: '0x27', specialist: patra, entry: N, exit: W, treasure: skip, clear: false}
+- {level: 9, room: '0x26', specialist: stalfos-keese-gel, entry: E, exit: N, treasure: skip, clear: false}
+- {level: 9, room: '0x16', specialist: patra, entry: S, exit: N, clear: true}
+- include: dungeon-9-from-06
 - {level: 9, room: '0x61', specialist: patra, entry: E, exit: cave, clear: true}
 - include: dungeon-9-tunnel
 - {level: 9, room: '0x61', specialist: patra, entry: cave, exit: N, banked_kills: 15, clear: true}
@@ -439,8 +475,9 @@ d2first:
 # The wood sword until the magic sword (no white sword); Dungeons 3, 4, 1, 5, 2, 7, the magic sword, 6, 8, 9, their
 # insides the blocks below (d2first's after phase IX) but for Dungeon 3's way in.  Its own start states
 # (`states: d3first`: `d3first_<name>`).  Heart containers: 3, then 4, 5, 6 after Dungeons 3, 4 and 1, 7 at the heart
-# rock 0x2c, 8 after Dungeon 5, 9 the ladder heart 0x5f, 10 the raft heart 0x2f, 11 after Dungeon 2, 12 after
-# Dungeon 7 (the magic sword's twelve), 13 and 14 after Dungeons 6 and 8, 15 at 0x47 before Level 9.  The screen
+# rock 0x2c, 8 after Dungeon 2, 9 after Dungeon 5, 10 after Dungeon 7, 11 the ladder heart 0x5f, 12 the raft heart
+# 0x2f (the magic sword's twelve), 13 and 14 after Dungeons 6 and 8: Level 9 is entered with 14 (2.0.3.0, the owner,
+# Dec 3: no red ring, and "skip the walk south for the extra heart between d8 and d9": 0x47's heart is left).  The screen
 # scrolls (the plain wrap W/E: 0x76, 0x64, 0x47, 0x29-0x2b) are CLIP actions the families choose (`clips: true`); the
 # wrap exits of 0x75, 0x0c, 0x51, 0x60 and 0x3e are its only ways through those rooms (no `stretch:`, clips only: the
 # owner, Nov 18).
@@ -617,6 +654,18 @@ d3first:
   - include: dungeon-6
   - include: to-level-8
   - include: dungeon-8
+  # 2.0.3.0 (the owner, Nov 28 and Dec 3; decisions 2026-12-03): no red ring, and no heart container at 0x47.  "The
+  # red ring is a simple snip of the route, as we hit Patra 1 both times"; "skip the walk south for the extra heart
+  # between d8 and d9, the route lines up".  From Level 8's entrance the whirlwind (one play facing down, eight
+  # pieces: Level 1's screen 0x37) as before, then 0x38 is crossed W -> N in one visit (d2first leaves it S for 0x48
+  # and 0x47's burned tree and comes back): Level 9 is entered with 14 containers.
+  # Bomb reserve: every wall still ahead to the end of the game, since no room's bombs are counted on any more
+  # (0x16's Patra is fought only below them, see its step): 6 from 0x6d (0x05's rock wall, 9:0x56 W, 0x06 W, 0x20 N,
+  # 0x31 W, 0x04 W), 5 once in Level 9 (set on 0x56, the first room there with monsters), 4 from 0x55; the blocks
+  # take over at 0x06 (4, 3 at 0x05, 2 at 0x10, 1 at 0x30, 0 at 0x03).
+  - {level: 0, room: '0x6d', specialist: ow-moblin, entry: cave, exit: recorder, bomb_reserve: 6, clear: false}
+  - {level: 0, room: '0x37', specialist: ow-octorok, entry: recorder, exit: E, clear: false}
+  - {level: 0, room: '0x38', specialist: ow-zora, entry: W, exit: N, clear: false}
   - include: to-level-9
   - include: dungeon-9
   # 0x56 is fought for its key (round 39, the owner: the key Moldorm's crossing left; round 40: kept with the
@@ -624,8 +673,18 @@ d3first:
   # count (asm:Secret_UpdateRoomAllDead), the key at ($80,$90) between two water rows (the ladder), then the W bomb
   # wall.  Without it the route is a key short at 9:0x63's W door (6:0x79's W door and 9:0x63's already leave none:
   # scripts/experiments/r40_route.py ledger).
-  - {level: 9, room: '0x56', specialist: like-like, entry: S, exit: W, bombs: required, clear: true}
-  - include: dungeon-9-from-55
+  - {level: 9, room: '0x56', specialist: like-like, entry: S, exit: W, bombs: required, bomb_reserve: 5, clear: true}
+  - {level: 9, room: '0x55', specialist: lanmola, entry: E, exit: cave, bomb_reserve: 4, clear: false}
+  - include: dungeon-9-from-60
+  # 9:0x16, Patra 1, one visit W -> N (2.0.3.0: d2first's two visits joined, the ring stretch between them gone:
+  # 0x26, 0x27, 0x17, 0x07, the ring cellar 0x00 and back).  Fought or skipped by the bag (the owner, Dec 3: "If
+  # less than the minimum number to complete the game, kill; if we have them, skip"): the minimum is the walls left
+  # after this room, 4 (0x06 W, 0x20 N, 0x31 W, 0x04 W; tests/test_game_map.py counts them from the route), so its
+  # floor is 4 (`bomb_rules: treasure_below_rooms`, below), judged on Link's own bombs as he enters: with 3 or
+  # fewer the Patra is killed for the room's four bombs (out with 4 to 7), with 4 or more he is passed to the N key
+  # door.  `clear: false`: the plan of a run with no drop, which brings 5 (r40_route.py ledger).
+  - {level: 9, room: '0x16', specialist: patra, entry: W, exit: N, clear: false}
+  - include: dungeon-9-from-06
   # 9:0x61 (round 44, the owner, Nov 25: "Yes you clip through there. Why would you fight? Do you even need the key in
   # the room? [...] Normally you clip through the block, attack to invuln through patra's bees if in the way, on the
   # way out, sword clip twice through him if needed"): with clips Link clips through the push block to the tunnel
@@ -664,19 +723,23 @@ d3first:
 # whose room's game.yaml treasure is bombs and that takes it (no `treasure:`, or `{if_bombs_below: M}`, whose M gives
 # way) fights for it when Link comes in holding fewer than N (then while he holds fewer), and crosses with N or more
 # (a bomb spent in the room turns no crossing into a fight).  `skip`, `refuse` and `clear` stay the step's.  On
-# d3first, 8 (the bag): 3:0x4a, 2:0x1e, 5:0x65 eastbound, 7:0x1b, 8:0x3f, 9:0x16 northbound.
+# d3first, 8 (the bag): 3:0x4a, 2:0x1e, 5:0x65 eastbound, 7:0x1b, 8:0x3f; 9:0x16 has its own floor (next).
 # `treasure_below_rooms: [{level, room, below: N}, ...]`: a room's own floor instead (the override for a room where
 # the fight costs too much; 7:0x1b's crossing would be `{level: 7, room: '0x1b', below: 2}`).  3:0x5b's last pass, 7
 # (2.0.2.0, the owner, Nov 28: "only fight the room if at 6 or fewer bombs on entry, 5 or fewer after dropping the
 # bomb for the doorway"; with `wall_first_rooms` the doorway's bomb is counted back in: 6 after it is 7, a crossing).
+# 9:0x16, Patra 1, 4 (2.0.3.0, no red ring; the owner, Dec 3: "If less than the minimum number to complete the game,
+# kill; if we have them, skip"): the minimum is the walls left after his room (0x06 W, 0x20 N, 0x31 W, 0x04 W), so
+# with 3 or fewer he is fought for the room's four bombs and with 4 or more passed, his bombs left ("as long as 4
+# bombs is enough to complete the run": tests/test_game_map.py recounts the walls from the route).
 # `treasure_wall_only: true` (round 40; the owner, Nov 26: "we should NOT be using bombs in rooms we fight for bombs,
 # other than 10th streak to get more bombs or to open wall-doors"): every step that takes its room's game.yaml bombs
 # (the floor's steps above: no `treasure:`, or `{if_bombs_below: M}`) plays as a `wall_only` room, a fight for them or
 # a crossing with a full bag alike: BOMB only at the wall the step leaves through and on the 10th damage-free kill
 # (its bomb kill arms a forced drop of four).  One rule over the route rather than a room list or a `bombs:` per
 # step: it follows the steps that take a room's bombs as the route changes, and a step that leaves them (`skip`,
-# `refuse`, `clear`: 3:0x5b's first pass, 9:0x16 southbound) is untouched; a room with its own `bomb_budgets` entry
-# plays its budget instead.  On d3first: 3:0x4a, 5:0x65 eastbound and 9:0x16 northbound (stalfos-keese-gel, gibdo
+# `refuse`, `clear`: 3:0x5b's first pass) is untouched; a room with its own `bomb_budgets` entry
+# plays its budget instead.  On d3first: 3:0x4a, 5:0x65 eastbound and 9:0x16 (stalfos-keese-gel, gibdo
 # and patra are `required` families: unchanged), 2:0x1e (goriya, `free`, but under the reserve of 8 set on 0:0x37's
 # step: no weapon bomb before either), 7:0x1b (goriya; its step's `bombs: tenth`, the same, gone) and 8:0x3f
 # (darknut, `free` above its reserve of 2), the one step whose play it changes.
@@ -738,7 +801,7 @@ bomb_rules:
   d3first:
     fights_only: true
     treasure_below: 8
-    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}]
+    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 9, room: '0x16', below: 4}]
     treasure_wall_only: true
     carrier_targets: true
     bomb_budgets:
@@ -1017,17 +1080,10 @@ blocks:
   - {level: 8, room: '0x4c', specialist: pols-voice, entry: cave, exit: N, treasure: skip, arrows: false, clear: false}
   - {level: 8, room: '0x3c', specialist: boss-gleeok, entry: S, exit: N, bomb_reserve: 1, clear: true}
   - {level: 8, room: '0x2c', specialist: stalfos-keese-gel, entry: S, exit: triforce, clear: true}
-  # From Level 8's entrance by the whirlwind (one play facing down) to Level 1's entrance, 0x47's heart, Level 9's.
+  # Death Mountain to Level 9's rock wall, from 0x28 (each route reaches it its own way since 2.0.3.0: d2first from
+  # Level 8's entrance by the whirlwind to Level 1's, 0x47's heart and back through 0x38; d3first the same whirlwind
+  # and 0x38 crossed W -> N, 0x47's heart left).
   to-level-9:
-  - {level: 0, room: '0x6d', specialist: ow-moblin, entry: cave, exit: recorder, bomb_reserve: 5, clear: false}
-  - {level: 0, room: '0x37', specialist: ow-octorok, entry: recorder, exit: E, clear: false}
-  - {level: 0, room: '0x38', specialist: ow-zora, entry: W, exit: S, clear: false}
-  - {level: 0, room: '0x48', specialist: ow-leever, entry: N, exit: W, clear: false}
-  - {level: 0, room: '0x47', specialist: ow-zora, entry: E, exit: cave, clear: true}
-  - {level: 0, room: '0x47', in_cave: true, specialist: ow-zora, entry: S, exit: S, waypoint: heart, clear: true}
-  - {level: 0, room: '0x47', specialist: ow-zora, entry: cave, exit: E, clear: true}
-  - {level: 0, room: '0x48', specialist: ow-leever, entry: W, exit: N, clear: false}
-  - {level: 0, room: '0x38', specialist: ow-zora, entry: S, exit: N, clear: false}
   - {level: 0, room: '0x28', specialist: ow-zora, entry: S, exit: W, clear: false}
   - {level: 0, room: '0x27', specialist: ow-zora, entry: E, exit: N, clear: false}
   - {level: 0, room: '0x17', specialist: ow-boulder, entry: S, exit: N, clear: true}
@@ -1037,34 +1093,15 @@ blocks:
   dungeon-9:
   - {level: 9, room: '0x76', specialist: stalfos-keese-gel, entry: S, exit: N, bomb_reserve: 4, rupee_reserve: 0, clear: true}
   - {level: 9, room: '0x66', specialist: stalfos-keese-gel, entry: S, exit: N, clear: true}
-  # 0x56 is each route's own (round 39): d2first crosses it, d3first fights it for its key.
-  dungeon-9-from-55:
-  - {level: 9, room: '0x55', specialist: lanmola, entry: E, exit: cave, bomb_reserve: 3, clear: false}
+  # 0x56 and 0x55 are each route's own (0x56 round 39: d2first crosses it, d3first fights it for its key; 0x55
+  # 2.0.3.0: the same step, the routes' bomb reserves differ from there).  The tunnel to the spiral and 0x15:
+  dungeon-9-from-60:
   - {level: 9, room: '0x60', in_cave: true, specialist: equipment-room, entry: S, exit: W, clear: false}
   - {level: 9, room: '0x14', specialist: like-like, entry: cave, exit: E, treasure: clear, clear: true}
   - {level: 9, room: '0x15', specialist: wizzrobe, entry: W, exit: E, treasure: skip, clear: false}
-  - {level: 9, room: '0x16', specialist: patra, entry: W, exit: S, treasure: skip, clear: false}
-  - {level: 9, room: '0x26', specialist: stalfos-keese-gel, entry: N, exit: E, treasure: skip, clear: false}
-  - {level: 9, room: '0x27', specialist: patra, entry: W, exit: N, treasure: skip, bomb_reserve: 2, clear: false}
-  - {level: 9, room: '0x17', specialist: wizzrobe, entry: S, exit: N, bomb_reserve: 1, clear: false}
-  - {level: 9, room: '0x07', specialist: wizzrobe, entry: S, exit: cave, bomb_reserve: 0, clear: false}
-  - {level: 9, room: '0x00', in_cave: true, specialist: equipment-room, entry: S, exit: N, waypoint: ring, clear: false}
-  # The block clips of the ring rooms (round 29's states step; the lead's working answer to the owner's question 3,
-  # docs/decisions.md 2026-11-17 answer 11): with clips 0x55, 0x07, 0x20 (from N) and 0x03 are left by `CLIP` to
-  # their stairs with the monsters alive, without clips they are emptied and their blocks pushed; the switch decides
-  # in the room (one step each, as 5:0x64).  The rooms the route comes back to differ by what the first visit left:
-  # 0x07 out of the ring cellar is full on the clip way and holds the kills of its fight on the plain way.
-  - stretch: ring-07
-    parts: {level: 9, room: '0x07', entry: cave}
-    rejoins: {level: 9, room: '0x17', entry: N}
-    clips:
-    - {level: 9, room: '0x07', specialist: wizzrobe, entry: cave, exit: S, clear: false}
-    plain:
-    - {level: 9, room: '0x07', specialist: wizzrobe, entry: cave, exit: S, banked_kills: 5, clear: true}
-  - {level: 9, room: '0x17', specialist: wizzrobe, entry: N, exit: S, clear: false}
-  - {level: 9, room: '0x27', specialist: patra, entry: N, exit: W, treasure: skip, clear: false}
-  - {level: 9, room: '0x26', specialist: stalfos-keese-gel, entry: E, exit: N, treasure: skip, clear: false}
-  - {level: 9, room: '0x16', specialist: patra, entry: S, exit: N, clear: true}
+  # 0x16 is each route's own (2.0.3.0): d2first passes its Patra S, takes the red ring (0x26, 0x27, 0x17, 0x07, the
+  # cellar 0x00 and back) and fights him on the way N; d3first comes through once, W -> N.  From his N key door:
+  dungeon-9-from-06:
   - {level: 9, room: '0x06', specialist: stalfos-keese-gel, entry: S, exit: W, sword: false, bomb_reserve: 4, clear: true}
   - {level: 9, room: '0x05', specialist: wizzrobe, entry: E, exit: cave, bomb_reserve: 3, clear: true}
   - {level: 9, room: '0x70', in_cave: true, specialist: equipment-room, entry: S, exit: W, clear: false}

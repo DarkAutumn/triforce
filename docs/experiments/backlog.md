@@ -550,6 +550,10 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   distribution of bombs Link brings into the room from the south (the bypass also needs 8 bombs to be worth it: the
   drop is useless with a full bag). Measure: hearts lost fighting vs a trained bypass, and the bag on entering 9x16
   from S, on the new team's chains.
+  **Decided for 2.0.3.0 (the owner, Dec 3; decisions "the route without the red ring is approved"):** with the ring
+  stretch gone 9x16 is one visit, W → N, and the bag decides: "If less than the minimum number to complete the game,
+  kill; if we have them, skip." The minimum is the four walls left after his room; route data on `route65`
+  (`bomb_rules: treasure_below_rooms` 9x16 below 4). The weighing of hearts against a trained bypass is not part of it.
 - **Statues as "fake" entities, in the next retrain** (the owner, Nov 26: "I don't want statues as enemies YET [...]
   it can be in the next retrain"; not this generation). A dungeon statue is no object: `Statue_Update` makes type
   `$55` fireballs at fixed source points in layouts `$24` (4 sources) and `$23` (2), and beside an attacked person
@@ -800,6 +804,19 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
   not survive either. The retrain without the ring trains under full damage and should learn the cleaner play
   itself; what 2.0.2.0 can add is the measure: its Dungeon 9 runs recounted at no-ring damage, to see beforehand
   whether the Patras and 9x10 are getting clean enough.
+  **The route is built (Dec 3, branch `route65`; not walked):** `d3first` crosses 0x38 W → N once (0x47's heart left: "skip the
+  walk south for the extra heart between d8 and d9, the route lines up"; 14 containers into Level 9) and 9x16 once,
+  W → N; 275 steps (292). Walked in the real game by its objective from the door out of Level 8 to the ending, both
+  ways (`crates/zelda/tests/d9.rs`, the `d3first_without_the_ring` tests). What 2.0.2.0's candidate's whole games
+  say (2,000 games, `a4-dig-s1-1k` and `-s2-1k`): the two snips are 1:47 of a finished game (the ring stretch 68-78 s,
+  0x47 29 s); finished games lose 7.7-8.0 hearts after the ring cellar at the ring's damage, about 31 at the game's
+  own, so 3 and 6 of the 315 and 317 would still finish on the same hits; 44-46% of arrivals at 9x16 from W hold 3
+  bombs or fewer (on today's reserve of 3 there; 4 from 9x55 on the new route). **Waits for the walk** (a queue job,
+  after 2.0.2.0 lands): 39 doors from 0x28 to Zelda's room hold the old route's Link (15 containers, the old walk's
+  bombs and kills) and 16 are no door of the route any more (`entry_states.pending_walk`; pinned in
+  `tests/test_entry_states.py`); a task that would start from one is refused (`inputs.check_pending_walk`). Then the
+  tracks and demonstrations of those doors, `heart_value.d3first.json` (realigned without a fit: `pending_refit`
+  from step 229), `chain_hp.d3first.json`, the lab's yardstick and reference.
 - **The slot-1 Gibdo or Stalfos is a hidden non-carrier: hide it, for the next retrain (2.0.3.0)** (the owner, Nov
   30; 2.0.2.0's teachers were already training). Today `is_bomb_carrier` (`crates/zelda/src/bomb_windows.rs`) leaves
   out the Gibdo or Stalfos in object slot 1, which the game gives no random drop (it carries the room item,

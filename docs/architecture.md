@@ -3666,8 +3666,8 @@ default `target/entry-states/<yymmdd-HHMMSS>`), merging each file's manifest ent
 (atomically) as soon as the file is written, and exit 1 when a crossing failed; `install DIR [--partial]` copies a
 finished build into the states dir and merges its manifest. `audit [--dir DIR | --specialist S | --states GLOB]`
 checks start states against the owner's rules and exits 1 on any flag: NAME, MISNAMED, ENTRY, POST-ENTRY, SHORT, HEARTS,
-HP, OFFROUTE, BOSS-ENTRY, UNWALKED and, for a whole directory, MISSING, WALK-RECORD and ORPHAN (meanings in the module
-docstring). All use `Game`, `Explorer` and `AcceptSpec` from `triforce._native`.
+HP, OFFROUTE, BOSS-ENTRY, UNWALKED, PENDING-WALK, RETIRED and, for a whole directory, MISSING, WALK-RECORD and ORPHAN
+(meanings in the module docstring). All use `Game`, `Explorer` and `AcceptSpec` from `triforce._native`.
 
 **The real walk** (round 44, the owner, Nov 25: "We should only need 1 save state per 'door/entry' to a room", "The
 layout that spawns should be real, not fake", "We should never train on an un-real state"). A route with its own start
@@ -3709,6 +3709,16 @@ sha256; `install` merges it into `triforce/states/<ns>_walk.json` (the start rul
 the route's planned value, round 43) and, unless `--partial`, removes the namespace's states no walk in it made. The
 audit's UNWALKED flags a namespaced state its record does not list with these bytes, WALK-RECORD a walk with no
 commit or start; `build` and `path` refuse the route.
+**A route that changed after its walk** (2.0.3.0: `d3first` lost the red ring's stretch and 0x47's heart while no walk
+could run): `entry_states.pending_walk(route)` names the doors that wait for the next walk, from the record alone: a
+door whose record numbers another step than the route now gives its name was walked on the route before the change
+(`rebuild`: its Link is the old route's), as is one walked to another exit than its step has now (each door records
+its `exit`; `WALKED_EXITS` for records before that), a name that is no step any more is `retired`. The audit flags
+them PENDING-WALK and RETIRED and nothing else on them, `triforce.inputs.check_task` refuses a task that would start
+from one or whose curriculum folder holds a track explored from one (`$TRIFORCE_ALLOW_PENDING_WALK=1` overrides: the
+suites), and the next walk's `install` (a segment's too) drops
+the retired doors from the record, the states and the manifest. `docs/routes/d3first.md` "2.0.3.0: without the red
+ring" lists them and the walk.
 What the walk holds that a real run would not: full hearts in each file (a run is hurt); the explorer's way through
 each room (the spot and frame Link leaves by, hence the random phase, the chase state and the overworld's edge cells
 and `$524`, which depend on where Link crosses each screen edge); bombs used only where a room needs them
