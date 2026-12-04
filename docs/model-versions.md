@@ -7,9 +7,10 @@ tags `v<VERSION>`, `docs/experiments/round*.md`, `docs/decisions.md`, `docs/expe
 branches, the backup's index (`/backup/triforce/INDEX.md`) and the old development checkout `triforce2` (below,
 "History not in this repository").
 
-**The best model: 2.0.1.0** (`gen1-one/c1-768`; the store's current team, what `play-zelda.py` plays). The best is
-not always the newest (decisions 2026-11-28): more games finished beyond noise wins; at parity, faster wins.
-2.0.1.1 finishes as many games and is faster only within noise, and a shade worse in every later dungeon.
+**The best model: 2.0.2.0** (`gen2-one/a4-dig-s2`; the store's current team, what `play-zelda.py` plays): 315 of 1000
+whole games from power on on fresh seeds 1000-1999, 317 on seeds 0-999 against 2.0.1.2's 222 (+9.5 ± 2.0, paired),
+and faster: the median win 36:39.4 against 37:32.4, 225 wins inside 37:00 against 41. The best is not always the
+newest (decisions 2026-11-28): more games finished beyond noise wins; at parity, faster wins.
 
 ## What a version is here
 
@@ -29,7 +30,7 @@ not always the newest (decisions 2026-11-28): more games finished beyond noise w
   replaced, route data, a widened observation).
 - **The current numbers** (decisions 2026-11-26 and 2026-11-27): the first fresh generation's one network,
   `gen1-one/c1-768`, is **2.0.1.0**, stamped at its 1000-run chains; an improvement on it is 2.0.1.1, 2.0.1.2, ...;
-  the next fresh retrain is 2.0.2.0.
+  the second fresh retrain's network, `gen2-one/a4-dig-s2`, is **2.0.2.0** (Dec 3); the next is 2.0.3.0.
 
 **How to read an entry.** Each version (small REV bumps grouped, every number listed) has a short paragraph saying
 what the model was, a list of what it changed against the versions before it, by theme, and **Results**. A "segment"
@@ -603,7 +604,7 @@ points more runs than 2.0.0.16, median 135,763 frames to the end (2.0.0.16: 140,
 ### 2.0.1.1 (Nov 28: `9f38a680`, tag `v2.0.1.1`; round 40 §7b)
 
 `gen1-one/ppo-d3all-man0-reh3`: 2.0.1.0 continued by PPO on Dungeon 3's six families (Ppo53's arm 8). Not the best
-model: landed and tagged for comparison (decisions 2026-11-28); 2.0.1.0 stays current.
+model: landed and tagged for comparison (decisions 2026-11-28); 2.0.1.0 stayed current until 2.0.1.2.
 
 - The recipe (round40.md §7b, eight arms): PPO's critic re-fitting the shared trunk was what had lost Dungeon 3 when
   the teachers' pull faded (`--vf-coeff 0.05` instead of 0.5); the starts are the network's own arrivals in every room
@@ -618,6 +619,129 @@ model: landed and tagged for comparison (decisions 2026-11-28); 2.0.1.0 stays cu
   north star (18). **Golden race: 35:18.860** (26 runs). **250 test** (`docs/runs250/2.0.1.1.json`): 35 of 250
   (14.0%; 2.0.1.0: 34), every triforce before Dungeon 9 taken by 10-17 points more runs, Manhandla 22 of 236 entering
   (62), 9:0x30 10 of 65 (1 of 44); median 137,073 frames to the end (135,763).
+
+### 2.0.1.2 (Nov 28: `e5a97227`, tag `v2.0.1.2`; round 40 §7c)
+
+`gen1-one/ppo-d9-a8-free3`: 2.0.1.1 continued by PPO on Dungeon 9 (Ppo53/Ppo55's arm 9). **The best model** from its
+landing. The version also carries the fable-review fixes of Nov 28 that change play (attacks offered in the six-frame
+pose after a boomerang catch; the shove, Armos, doorway, off-grid and dock mask fixes), measured with it (the frozen
+worktree at `e5a97227`). The rupee-count interrupt fix and RupeeTenth's (ARROW's reserve on the purse, no 10th-kill
+bomb in 9:0x62) came after its measurement and go out with the next version.
+
+- The recipe (round40.md §7c): arm 8's (2.0.1.1's) on Dungeon 9's eight families, starting from 2.0.1.1 on its own
+  Dungeon 9 arrivals; the teachers' pull taken off Ganon, Patra and the Wizzrobes (and Manhandla), held on the rest;
+  critic 0.05, rehearsal ×3, 100 iterations.
+- **Results** (the official 1000-run chains, seeds 0-999: each segment from its saved state, **the whole game from
+  console power on on the early frame rules**, decisions 2026-11-28; `~/triforce-runs/2.0.1.2-1k/`): **Dungeon 9 61.9
+  | 69.7%** from the previous triforce | its entrance (2.0.1.0 41.6 | 53.0%; +20.3 ± 2.2), Ganon's 9:0x42 ending 3.6% of
+  the leg's runs (2.0.1.1 11.0%); Dungeon 3 86.8% (+13.3), Dungeon 6 78.2% (+4.6), Dungeon 5 81.5% (+3.6); **the leg from
+  Dungeon 5 to Dungeon 7 down: 76.7% (2.0.1.0 83.2%, −6.5 ± 1.8; 2.0.1.1 81.1%, −4.4 ± 1.9)** at 7:0x1b and 7:0x1c, the
+  next target. **The whole game from power on: 222 of 1000 (22.2%; 2.0.1.0 on the same seeds and code 139, +8.3 ±
+  1.7)**, 41 wins inside the north star (20), 2 of them with nothing cheated (0); fastest win 35:32.305 (seed 50, 4
+  cheated items), **fastest win with nothing cheated 36:47.348** (seed 880); median win 37:32.4 (37:42.8). **Golden
+  race: 34:39.093.** **250 test** (`docs/runs250/2.0.1.2.json`): 49 of 250 (19.6%; 2.0.1.0 34), every triforce taken
+  by 6-16 points more runs, median 134,752 frames to the end (135,763).
+
+### 2.0.2.0 (Nov 28-Dec 3: round 41's code from `d3a96425`, `VERSION` at `e9a7eb01`; landed Dec 3, tag `v2.0.2.0`; round 41)
+
+The second fresh generation, and again one network: `gen2-one/a4-dig-s2`, a 768-wide `hitnet` in every `d3first`
+slot. Every weight was trained from scratch on this version's code (new actions, new inputs, re-walked states):
+fourteen group teachers, one student copied from them and corrected once, then three PPO arms that each freed one
+boss from a teacher that was the loss. **The best model** from its landing (the owner's yardstick for the
+generation is speed first, decisions 2026-11-28: it is faster and finishes more games).
+
+- **What the network can do** (action schema 4; decisions 2026-11-28 "What goes into 2.0.2.0"): WAIT takes a
+  direction (one frame pressed: Link turns to face it) and its lengths are 0, 4, 8 and 16 frames (were 4-32, no
+  direction); off the grid, a MOVE across Link's line is offered only where the game, which first carries him to a
+  grid point, lets him walk that way from there (the off-grid press). A schema 3 network's WAIT heads mean something
+  else, so no 2.0.1.x network loads.
+- **What the network sees** (observation schema 11, "as much as a player could learn, never the game's hidden
+  values"; every column justified in `docs/observation-2.0.2.0.md`): the rupee columns read the purse; where a
+  running shove lands and how long it lasts; `entity_shooter` always filled, the Goriyas' and Aquamentus's timers as
+  the frames since the catch or volley tell them, with `may_throw` and a `heat`; a new block `entity_wizzrobe` (a
+  blue Wizzrobe's movement as a player could learn it; its own token group in the network); the chase target is a
+  belief updated only by the turns a player sees; hidden positions (Ganon, red Wizzrobes) are where they were last
+  seen. Existing columns changed meaning, so no older schema is read.
+- **Cheated items on demand**: no bomb is primed; BOMB is offered at zero bombs only where a bomb is required and
+  the bomb is added when it is chosen; a key is granted only when the door is locked, Link has none and no key of the
+  room's own can still come; ARROW's rupee is added when it is chosen at Gohma and Ganon, and ARROW is masked in
+  8:0x4c. **Bomb budgets**: Second Factor (3:0x59) cap 2 above a floor of 2, the Breakfast Room (4:0x32) cap 2, floor
+  3, 7:0x2a and 1:0x35 cap 1, floor 3; no 10th-kill bomb in the Belfry (6:0x58); 9:0x61's key skipped.
+- **Training data**: all 285 `d3first` start states re-walked on the new code; every curriculum track of the route
+  built again (trajectories `261129-gen7`), the Darknut demonstrations recorded again (`r46-*`); no harvested state
+  in stage 1.
+- **A teacher's health** (`python -m triforce.lab.health`, decisions 2026-11-28): every shipped checkpoint is judged
+  on each room's success, long tails and aimless frames, not success alone; none of the fourteen shipped collapsed
+  (2.0.1.0 shipped two that had). **The preflight** (`docs/training-preflight.md`) and the ledger of training
+  mistakes (`docs/training-mistakes.md`, M20-M24 found in this generation) come from it.
+- **Stage 1: fourteen teachers and their fixes** (round41.md "Stage 1"): each by its gen1 recipe on the new code and
+  data. The overworld was run again after two cave tracks never passed their first stage and took 89% of two
+  families' time (the cave-waypoint fix; `gen2-overworld/s1b`). The first fourteen (`gen2-teachers`) ended 10.0% of
+  300 whole routes against gen1's teachers' 14.0%; five were then trained "in a way that works" (Teach61, the store
+  team `gen2-teachers-b`): Gleeok on lower hearts (`t61a-s1`: Dungeon 4 from Dungeon 3's triforce 48.3 → 76.3%),
+  the walkers with twice the Like-Likes and the Breakfast Room's floor 3 (`t61b-s1`: 4:0x32 0.89 → 0.28 hearts lost
+  at full hearts), Manhandla from scratch with the exit-health reward (`t61c-s1`: Dungeon 3 from its entrance 65.0 →
+  80.3%), the Goriyas with all six alive in 7:0x1b (`t61e-s1`: Dungeon 7 from the leg 56.0 → 74.3%) and Digdogger on
+  the hearts the route brings, the `chain_hp` table refitted (`t61g-s1`: with the new Goriya, Dungeon 7 from the leg
+  82.7%). The five together, 300 runs on seeds 1000-1299: no scope below `gen2-teachers`, the whole route from the
+  start state 23.7% (gen1's teachers 14.0%).
+- **Stage 2** (round41.md "Stage 2: the run"; everything recorded again): the imitation `gen2-one/im768` (18.7% of
+  300 whole routes), one correction round `gen2-one/c1-768` (20.7%; every scope within two standard errors of the
+  teachers, a little under them nearly everywhere). c1-768's official measurement: **224 of 1000 whole games from
+  power on** (2.0.1.2: 222), 236 on fresh seeds.
+- **The PPO stage** (round41.md "The PPO stage: the run"; each arm 100 iterations from the one before, two seeds,
+  critic 0.05, the other keys rehearsed ×3, two thirds of the starts the network's own arrivals). Arm 1, Dungeon 9
+  with Ganon free, the rest held: seed 2 Dungeon 9 +5.1 ± 2.2 | +4.7 ± 1.9, the whole game on fresh seeds 243
+  (c1-768 236). Arm 2, Dungeon 7 with every key held: out (a held key stays where it is). Arm 3, Dungeon 3 with
+  Manhandla free: one seed of two; seed 2 Dungeon 3 +6.0 ± 1.6 | +6.5 ± 1.6, 263 fresh whole games. **Arm 4,
+  Digdogger free, alone, a third of the games, its starts harvested from whole games from power on** (the saved
+  states bring 8 bombs to 7:0x1c where the game brings 4), Ganon and Manhandla carried free: both seeds 315 fresh
+  whole games (+5.2 ± 2.0 over arm 3's). Seed 2 is the version.
+
+**Results.** The official 1000-run measurement (seeds 0-999, every run recorded: each segment from its saved state,
+the whole game from console power on; `~/triforce-shared/replays/2.0.2.0/1000/`, played by the frozen `gen31`,
+r41-int `173bb44d`). 2.0.1.2's 17 saved states are the old walk's and carry other bags, so the dungeons are two
+rates beside each other; only the whole game is paired by seed. Each dungeon from the previous triforce | from its
+entrance, 2.0.1.2 in brackets: Dungeon 3 91.1 | 91.8% (86.8 | 87.9%), 4 94.3 | 95.9% (80.7 | 87.4%), 1 99.4 | 99.8%
+(99.5 | 100.0%), 2 99.9 | 100.0% (99.8 | 99.8%), 5 93.4 | 95.8% (81.5 | 86.8%), 7 84.2 | 94.1% (76.7 | 81.7%), 6 77.6 |
+85.4% (78.2 | 91.2%), 8 99.2 | 99.3% (99.5 | 99.9%), 9 to the ending 66.6 | 80.9% (61.9 | 69.7%). **The whole game
+from power on: 317 of 1000 (31.7%; 2.0.1.2 222, +9.5 ± 2.0 paired; c1-768 224, +9.3 ± 2.0)**; the median win 132,184
+frames, 36:39.4 (37:32.4); 225 wins inside the north star of 37:00 (41); fastest win 35:15.267 (35:32.305); **fastest
+win with nothing cheated 35:44.369** (seed 680; 36:47.348), 15 wins with nothing cheated (8); 3.64 cheated items a
+run (2.91: runs go further; 4.70 against 4.54 a win). Those are the seeds its
+three ancestors were chosen on, so the number to quote is **the whole game on fresh seeds 1000-1999: 315 of 1000
+(31.5%;** c1-768 236, +7.9 ± 2.0 paired; `~/git/triforce-ppo64/target/p64/a4-dig-s2-fresh/`), 248 wins inside 37:00,
+the median win 131,565 frames (36:29.1), the fastest 35:13.387, with nothing cheated 36:02.622, 7 zero-cheat wins.
+Through the fresh games: Dungeon 3 passed by 921 of 1000, Dungeon 7 by 607 of the 791 that enter it (76.7%), Dungeon
+6 by 485 of 607 (79.9%), Dungeon 9 by 315 of 482 (65.4%).
+
+**Golden race: 35:47.447** (24 runs, 4 bombs cheated; 2.0.1.2 34:39.093;
+`2.0.2.0_d3first_golden_single-network_129753f.tfreplay`). **The best whole run** (`triforce land`'s rule: nothing
+cheated, then fewest frames) is seed 680 from power on, 35:44.202 on the board (the chain's 128,874 frames read
+35:44.369 above; the board's own count is 128,864); `2.0.2.0_d3first_single-run_single-network_132258f.tfreplay`. Both
+are in `~/triforce-shared/replays/2.0.2.0/best/` and git's `replays/`. **250 test** (`docs/runs250/2.0.2.0.json`,
+`~/triforce-shared/replays/2.0.2.0/250/`): **71 of 250 (28.4%; 2.0.1.2 49, +8.8 ± 3.8)**, every triforce taken by more
+runs (Dungeons 4, 1, 2 and 5 +19 to +26 points, Dungeon 7 +17, Dungeon 6 +7), median 132,214 frames to the end
+(134,752); Gleeok's 4:0x13 lost 9 runs of 221 (46 of 211), the Wizzrobes' 6:0x3a and 6:0x2c 15 and 9 (5 and 1). Stucks
+rose: 17 of 250 (7), 8 of them the bounce limit. The fresh-seed games (the 315) are not filed in the store (its
+replays area has only `1000/`, `best/` and `250/`): they stay in Ppo64's
+`~/git/triforce-ppo64/target/p64/a4-dig-s2-fresh/` (`chains/route-po.jsonl`, its meta and stats, `route-po/`).
+
+**Known weaknesses.** One scope is behind 2.0.1.2: Dungeon 6 from its entrance, −5.8 ± 1.4 (the Wizzrobes' 6:0x3a
+66 ends for 49 and 6:0x2c 49 for 9; no arm moved them). Dungeon 7 is won 600 frames slower than 2.0.1.2 won it
+(14,168 against 13,560 from its entrance; Digdogger's 7:0x1c). Where the 1000 whole games end (seeds 0-999): Manhandla
+3:0x4d 56, 6:0x3a 54, 7:0x1c 53, Gleeok 4:0x13 50, 6:0x2c 44, the Goriyas' 7:0x1b 40, Patra 9:0x52 37, 7:0x2a 27,
+Ganon 9:0x42 22, 9:0x30 20. The Dungeon 7 and Dungeon 6 saved states carry bags the game never brings (8 bombs for
+1.9, 6 for 0.6), so their scopes read too high (Dungeon 7 84-94% from its states, 77% of the whole games that enter
+it) and the whole game from power on is the judge (training-mistakes M24). A freed key was a coin flip at 3 of 20
+games (arm 3) and reliable at a third of them (arm 4); a held key did not move in two arms.
+
+**What this code no longer plays.** Every network of an earlier version is refused by its schemas (action schema 3;
+observation schemas below 11): no older team loads, and **`--route d2first` does not play**, its 34 networks being
+2.0.0.x's (the store team `2.0.2.0` keeps them in its default slots; none was retrained or converted). Replays are
+version 5 (META names WAIT's own lengths and its direction head); every older replay still verifies and plays, its
+WAITs read as recorded. An older version is played from its own code: a worktree at its tag with its store team
+(`--team 2.0.1.2`), or `triforce store view TEAM --into DIR` for a `--models-dir`.
 
 ## The current workflow: the fresh generation (2.0.1.0)
 
@@ -646,7 +770,8 @@ teacher's term fading (`lab.train --load ... --teacher ... --teacher-fade`) lost
 **The check and landing.** The finished network gets 1000-run chains on every segment and the full route, every run
 recorded as a replay and kept on local disk to be watched and mined; that check is officially 2.0.1.0, and it lands
 on `main` with its 250 test and golden race like any version. Changes after it are 2.0.1.x; the next fresh retrain is
-2.0.2.0 (WAIT with a direction, statues as entities and the backlog's other "next retrain" entries).
+2.0.2.0 (WAIT with a direction and the backlog's other "next retrain" entries; landed Dec 3, "2.0.2.0" above:
+the same two stages, a health check on every teacher, then PPO arms that free one key at a time).
 
 **Where it stands (Nov 27; `round40.md`).** The generation is done and 2.0.1.0 landed: fourteen stage-1
 teachers (seed 1 each), the student `gen1-one/im768`, one correction round `gen1-one/c1-768`, and its official 1000-run
