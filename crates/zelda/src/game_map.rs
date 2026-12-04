@@ -261,6 +261,11 @@ pub struct GameRoom {
     /// `arrow_weapon: true` (2.0.2.0): the room's boss dies only to an arrow (Gohma's 6:0x1c, Ganon's 9:0x42), a
     /// rupee a shot: ARROW is offered on demand there while it lives (`crate::cheats::arrow_required`).
     pub arrow_weapon: bool,
+    /// `no_boomerang: true` (2.0.3.0, the owner, Dec 4, Dungeon 7's Wallmaster room 7:0x0d: "red candle is the right
+    /// secondary weapon"): BOOMERANG is never offered here (`crate::actions::compute_action_mask`). The boomerang takes
+    /// a dropped item it flies over (asm:Drop_ItemTakerObjSlots, slot `$0F`), a fenced clock too
+    /// (`crate::game::CLOCK_FENCE`), whatever family or route plays the room.
+    pub no_boomerang: bool,
     /// `requires_rupees: N`: the route buys here (a shop's arrows or bait), so Link is topped up to N rupees when
     /// he has fewer (cheated rupees: `crate::cheats`).
     pub requires_rupees: Option<u8>,
@@ -388,7 +393,7 @@ fn opt_string(v: &Value, key: &str, what: &str) -> Result<Option<String>, MapErr
 
 /// game.yaml room keys (several are read elsewhere or by nothing yet: `edge_spawn`, `trigger`, `stairs`, `dark`;
 /// of `entrance` only an Armos or pond secret's `how` and `tile`, [`Secret`]).
-const ROOM_KEYS: [&str; 26] = [
+const ROOM_KEYS: [&str; 27] = [
     "level",
     "location",
     "in_cave",
@@ -404,6 +409,7 @@ const ROOM_KEYS: [&str; 26] = [
     "requires_bombs",
     "bomb_weapon",
     "arrow_weapon",
+    "no_boomerang",
     "requires_rupees",
     "raft_exits",
     "maze",
@@ -1771,6 +1777,7 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
                 weapon
             },
             arrow_weapon: flag(entry, "arrow_weapon", &what)?,
+            no_boomerang: flag(entry, "no_boomerang", &what)?,
             requires_rupees: {
                 let rupees =
                     get(entry, "requires_rupees").map(|v| as_u8(v, &format!("{loc} requires_rupees"))).transpose()?;
@@ -2165,6 +2172,11 @@ impl GameMap {
     /// The room is tagged `arrow_weapon`: its boss dies only to an arrow (an unknown room isn't).
     pub fn arrow_weapon(&self, location: MapLocation) -> bool {
         self.rooms.get(&location).is_some_and(|r| r.arrow_weapon)
+    }
+
+    /// The room is tagged `no_boomerang`: BOOMERANG is never offered there (an unknown room isn't).
+    pub fn no_boomerang(&self, location: MapLocation) -> bool {
+        self.rooms.get(&location).is_some_and(|r| r.no_boomerang)
     }
 
     /// The room's `requires_rupees` (0 for an unknown or untagged room).

@@ -351,7 +351,8 @@ impl fmt::Display for ActionMask {
 /// CANDLE follow the same rules (the item held, the game would use it, the buttons can); RECORDER only where
 /// [`recorder_wanted`] (a route narrows it per step: `crate::Session::set_recorder_facings`), FOOD only where a
 /// Grumble waits for it ([`food_wanted`]), and no BOOMERANG while placed food lies (round 26: the boomerang shares its
-/// slot and would take it away, asm:Boomerang_Wield). MOVE also presses into a secret Armos from its side
+/// slot and would take it away, asm:Boomerang_Wield) or in a `no_boomerang` room (2.0.3.0: 7:0x0d,
+/// `crate::GameMap::no_boomerang`). MOVE also presses into a secret Armos from its side
 /// ([`GameView::is_secret_armos_direction`]) and into the secret gravestone from below (round 27,
 /// [`GameView::is_secret_push_direction`]); no MOVE at all while a Like-Like holds Link ([`GameView::link_held`]).
 /// While Link's shove (knockback) runs, one MOVE alone besides the attacks: the shove's way, ended by the shove
@@ -417,7 +418,9 @@ pub fn compute_action_mask_on_demand(state: &GameView, on_demand: crate::cheats:
         ActionKind::Arrow,
         ActionKind::Bomb,
     ] {
-        if !ready(kind) || (kind == ActionKind::Boomerang && food_lies(state)) {
+        let barred = kind == ActionKind::Boomerang
+            && (food_lies(state) || state.game_map().no_boomerang(state.full_location()));
+        if !ready(kind) || barred {
             continue;
         }
         let pickup = matches!(
