@@ -203,7 +203,7 @@ def test_d3first_keeps_the_bag_through_dungeon_7_to_0x1b():
                          (0x1a, entrance), (0x1b, 2), (0x1c, 2), (0x0c, 2), (0x0d, 2), (0x29, 2), (0x2a, 0),
                          (0x2b, 0)], route
         assert [s['treasure'] for s in native.route_steps(route) if (s['level'], s['room']) == (7, 0x1b)] == [wanted]
-    assert [len(native.route_steps(r)) for r in ('d2first', 'd3first')] == [354, 292]
+    assert [len(native.route_steps(r)) for r in ('d2first', 'd3first')] == [354, 275]
 
 
 def test_d3first_fights_moldorm_and_takes_0x56s_key():
@@ -218,7 +218,7 @@ def test_d3first_fights_moldorm_and_takes_0x56s_key():
             ('moldorm', 'S', 'N', wanted[0]), ('like-like', 'S', 'W', wanted[1])], route
     game = native.game_rooms()
     assert game[(2, 0x3e, False)]['treasure'] == game[(9, 0x56, False)]['treasure'] == 'key'
-    assert [s['index'] for s in native.route_steps('d3first') if (s['level'], s['room']) in rooms] == [100, 246]
+    assert [s['index'] for s in native.route_steps('d3first') if (s['level'], s['room']) in rooms] == [100, 240]
 
 
 def test_rooms_visited_more_than_once_have_later_visit_names():
@@ -232,7 +232,7 @@ def test_rooms_visited_more_than_once_have_later_visit_names():
         '0_50e_v2', '0_51e_v2', '0_52e_v2', '0_53e_v2', '0_54e_v2', '0_55n_v2', '0_59w_v2', '0_5aw_v2', '0_5bw_v2',
         '0_5cw_v2', '0_5dw_v2', '0_64e_v2', '0_6dn_v2', '1_73s_v2', '5_07cave_v2', '9_75cave_v2']
     assert later['d3first'] == [
-        'd3first_0_28s_v2', 'd3first_0_37c_v2', 'd3first_0_38s_v2', 'd3first_0_38w_v2', 'd3first_0_48w_v2',
+        'd3first_0_28s_v2', 'd3first_0_37c_v2', 'd3first_0_38w_v2',
         'd3first_0_4cn_v2', 'd3first_0_4dw_v2', 'd3first_0_55n_v2', 'd3first_1_73s_v2', 'd3first_5_07cave_v2',
         'd3first_9_75cave_v2']
 

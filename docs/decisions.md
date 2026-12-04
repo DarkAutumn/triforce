@@ -4379,3 +4379,38 @@ train yet." His answers to the lead's questions (`~/zelda/2.0.3.0-questions.md`)
 - **Out:** statues as entities; the items skipped in the 2.0.2.0 discussion (beams at range, the red candle in Bubble
   rooms, memory in the network, boomerang pickups).
 - **His 8x4c take**: yes, later.
+
+## 2026-12-03 — 2.0.3.0: the route without the red ring is approved; the audit is ruled (the owner)
+
+The owner's answers, Dec 3, to the scout's file (`~/zelda/2.0.3.0-scout.md`: the route proposal, the audit of what
+the network is told that a player might not know, the open questions). Still nothing is walked or trained: builds
+and tests only until 2.0.2.0 has landed and he says go.
+
+- **The route is as read** (built on `route65`): between Dungeons 8 and 9 `d3first` crosses 0x38 W → N once (no 0x48,
+  no 0x47's cave: 14 containers into Level 9), and 9x16 is one visit, W → N (0x26, 0x27, 0x17, 0x07 and the ring cellar
+  are off the route). 275 steps (292); every step before 0x38 is the same step; `d2first` keeps the ring and 0x47's
+  heart (its steps compare equal, `tests/fixtures/d2first_steps.json`).
+- **Patra 1 (9x16): the minimum is the walls only, 4** (9x06 W, 9x20 N, 9x31 W, 9x04 W). With 3 of his own bombs or
+  fewer as he enters, Link kills the Patra for the room's four; with 4 or more he passes him, and with 4 to 7 the
+  Patra's bombs are left, "as long as 4 bombs is enough to complete the run" (`bomb_rules: treasure_below_rooms`
+  9x16 below 4; `tests/test_game_map.py::test_d3first_plays_dungeon_9_without_the_red_ring` recounts the walls from
+  the route). The decision is made on entering and holds for the visit.
+- **The bomb reserve covers every wall still ahead and goes down by one as each wall is bombed**: 6 leaving 0x6d, 5 in
+  9x56, 4 from 9x55 through 9x16, then the blocks' 4, 3, 2, 1, 0. "We don't have forced drops other than Patra 1, we
+  can count on Patra 1 to drop bombs, otherwise has to reserve": he is the one certain refill and so the fallback
+  when Link arrives short; everywhere else the walls are reserved.
+- **The no-clips way keeps its shape.**
+- **The audit** (23 items; Audit65's list is part (b) of the scout's file):
+  - **The ringleader mark is removed** (`entity_features` `ringleader`: the monster in object slot 1 of a ringleader
+    room): "we are removing the ringleader mark, that's too much hidden knowledge."
+  - **A Blue Leever under ground is hidden, "zora too. He gets position when they surface."**
+  - **A Red Wizzrobe's heading, speed and touch forecasts are hidden while it is not drawn.**
+  - **The frame counter is replaced by the beat since a shot was seen**, but nothing changes in Ganon's room: the
+    true phase stays available there (its parity with his phase time is what tells the side he jumps to).
+  - **Ganon's hidden position and heading: not in 2.0.3.0.** "It's a big problem but that fight is going to be so
+    annoying without it." His fight keeps the target at his true position and his heading; the findings go to the
+    backlog for a later retrain.
+  - **The slot-1 Gibdo or Stalfos**: as decided Nov 30. **The drop cycle behind the carrier marks: keep.** "The rest
+    is as you say": every other line keeps what it has.
+  - One observation schema bump covers these (11 → 12, `OLDEST_OBS_SCHEMA` 12): branches `hidden65` (the four
+    observation rulings) and `carrier65` (the carrier rule).

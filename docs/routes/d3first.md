@@ -564,6 +564,82 @@ its clip, the ring), the explorer crossed. The promoted models (copied into the 
 the explorer as a fallback; the explorer's states were kept, so no shipped state is model-won. The stretch forks'
 plain ways (4:0x30-0x21, 0:0x65-0x54, 0:0x61-0x50) were walked by `entry_states path --route d3first`, as d2first's.
 
+## 2.0.3.0: without the red ring
+
+The owner, Nov 28: "I think we are covering up real problems getting the red ring. It's counter to our speedrun goals
+(no speedrunner gets it), and it allows sloppy play from then on." Dec 3: "The red ring is a simple snip of the route,
+as we hit Patra 1 both times"; "skip the walk south for the extra heart between d8 and d9, the route lines up". The
+route was approved the same day (decisions 2026-12-03 "the route without the red ring is approved"). It is route data
+only: the engine needed no change.
+
+**The two snips** (275 steps; 292 before):
+
+- **0x38 once, W → N** (step 231). Out of Level 8 the whirlwind sets Link down at 0x37 as before; d2first then leaves
+  0x38 S for 0x48, 0x47's burned tree and its heart, and comes back; d3first crosses it as it did on the way out of
+  Level 1 (step 80, the same crossing). Level 9 is entered with 14 containers, and without the heart 0x47's cave
+  gave back.
+- **9:0x16 once, W → N** (step 245). The stretch between d2first's two visits is gone: 0x26 (E wall), 0x27 (N wall,
+  its Patra passed twice), 0x17 (N wall), 0x07 (emptied or clipped for its block), the ring cellar 0x00 and back.
+  33 room visits in Level 9 on the clip way (43), five bomb walls (eight).
+
+**Patra 1 by the bag** (the owner, Dec 3: "If less than the minimum number to complete the game, kill; if we have
+them, skip"). The minimum is the walls left after his room, 4 (0x06 W, 0x20 N, 0x31 W, 0x04 W). It is the room's own
+floor (`bomb_rules: treasure_below_rooms: {9:0x16, below: 4}`, the vocabulary 3:0x5b and 7:0x1b's crossing already
+use): judged on Link's own bombs as he enters, held for the visit. With 3 or fewer the objective is the fight, then
+the room's four bombs, then the N key door; with 4 or more it is the door, and his bombs are left ("as long as 4
+bombs is enough to complete the run"). `tests/test_game_map.py::test_d3first_plays_dungeon_9_without_the_red_ring`
+recounts the walls from the route (`scripts/experiments/r40_route.py` `walls_ahead`), so the number cannot go stale;
+the step is `clear: false`, the plan of a run with no drop, which brings 5.
+
+**The reserve** covers every wall still ahead and goes down by one as each is bombed (the owner, Dec 3: "We don't
+have forced drops other than Patra 1, we can count on Patra 1 to drop bombs, otherwise has to reserve"): 6 from
+0x6d, 5 in 9:0x56, 4 from 0x55 through 0x16, then the blocks' (4, 3, 2, 1, 0). The entrance block's 4 at 9:0x76 is
+d2first's too and holds in two rooms where nothing is fought.
+
+**The ledger** (`python scripts/experiments/r40_route.py ledger`; a run with no drop): 8 bombs out of 8:0x3f, 7
+after 8:0x4c's wall, 6 after 0x05's rock wall, 5 after 9:0x56's; Patra 1 passed with 5; 4, 3, 2, 1 after 0x06, 0x20,
+0x31 and 0x04. No wall cheated. Keys as before: 2 in, 0x56's key 3, 0x14 E 2, 0x16 N 1, 0x63 W 0.
+
+**Walked in the real game** (`crates/zelda/tests/d9.rs`, round 29's walker on d3first's own map, tasks and bomb
+rules, from `d3first_0_6dc_0`, the route's walked door out of Level 8, to the first frame of game mode `$13`; the
+fights staged as that walker stages them): the clip way with the state's 7 bombs (Patra 1 passed with 5, 1 left at
+the end), the plain way with 5 (Patra 1 fought with 3: the fight, the bombs, the door; 3 left), and the floor's edge
+(in with exactly 4: passed). `crates/env/tests/specialist_env.rs`
+`the_route_fights_for_a_rooms_bombs_below_its_floor` holds the env's objective at 0, 3, 4, 7 and 8 bombs.
+
+**What waits for the walk** (a queue job; none ran: 2.0.3.0 has no place in the queue until 2.0.2.0 lands):
+
+- Every door through 0x38 from W (steps 0-231) is the door the last walk made: kept.
+- **39 doors are rebuilt**, 0x28 from S to Zelda's room: each holds the old route's Link (15 containers, the old
+  walk's bombs, keys spent and kills): `0_28s_v2`, `0_27e`, `0_17s`, `0_07s`, `0_06e`, `0_05e`, `9_76s`, `9_66s`,
+  `9_56s`, `9_55e`, `9_60cave`, `9_14c`, `9_15w`, `9_16w`, `9_06s`, `9_05e`, `9_70cave`, `9_63c`, `9_62e`, `9_61e`,
+  `9_75cave`, `9_20c`, `9_10s`, `9_4fcave`, `9_10c`, `9_20n`, `9_75cave_v2`, `9_61c`, `9_51s`, `9_41s`, `9_31s`,
+  `9_30e`, `9_67cave`, `9_04c`, `9_03e`, `9_77cave`, `9_52c`, `9_42s`, `9_32s`.
+- **16 doors are no door of the route any more** and go with the walk's install: `0_38s_v2`, `0_47e`, `0_47cave`,
+  `0_47c`, `0_48n`, `0_48w_v2`, `9_26n`, `9_26e`, `9_27w`, `9_27n`, `9_17s`, `9_17n`, `9_07s`, `9_07c`, `9_00cave`,
+  `9_16s`. Their rooms stay tagged for a Link who strays (routes.yaml `families:`); the generation's tasks name no
+  start state there (`specialists/d3first/`: patra without 9x27, wizzrobe without 9x17 and 9x07, equipment-room
+  without 9x00, stalfos-keese-gel without 9x26).
+- Until then `entry_states.pending_walk('d3first')` names both lists (a door whose walk record numbers another step
+  than the route gives its name; a name that is no step), the audit flags them PENDING-WALK and RETIRED and nothing
+  else on them, `tests/test_entry_states.py` pins them by name (the walk empties the lists there, on purpose), and
+  `triforce.inputs.check_pending_walk` refuses a training or evaluation task that would start from one
+  (`$TRIFORCE_ALLOW_PENDING_WALK=1` overrides; the suites set it).
+- **The walk**: the last segment of 2.0.2.0's walk again (Walk58: `~/git/triforce-walk58/target/walk58/`, `drive.py`),
+  from `d3first_0_6dc_0` at step 229 (`scripts/experiments/r44_segments.py start`, then `entry_states walk --route
+  d3first --start-step 229 --source ... --segment ...`), 9x61's block clip by its script at step 251 (`--script
+  251=clip61.json`; it was 268), Ganon's room staged as then (`stage_ganon.py`; step 273, it was 290), `install
+  --partial`, `entry_states audit`, `r40_route.py check`. The walk leaves `d3first_0_6dc_0` with 7 bombs and so
+  reaches 9:0x16 with 5 or more (two walls on the way): the step's `clear: false` is its plan. Should a walk ever
+  arrive there with 3 or fewer, the objective is the fight and the step's `clear:` no longer says what the walk must
+  kill: walk that step by a script, as 9x61's.
+- **After the walk**: the curriculum tracks and demonstrations of the 39 doors; `heart_value.d3first.json` refitted
+  (it was realigned without a fit, `python -m triforce.heart_value --realign ea0045af --route d3first`: rows 0-228
+  are the fitted ones, from 229 each row is the old route's row of its room, fitted with the ring ahead:
+  `pending_refit`); `chain_hp.d3first.json` (15 containers and the ring's hearts in Level 9's rooms); the lab's
+  yardstick and reference (`triforce/lab/bench*.json`, `reference*.json` name harvested states of the retired doors);
+  chain segments cut at step numbers after 231 (6 lower to 0x16, 17 lower after it).
+
 ## Phase IX
 
 `d3first`'s Dungeons 1, 6, 8 and 9 are d2first's after phase IX (round 31, branch `r31-steps`): the blocks

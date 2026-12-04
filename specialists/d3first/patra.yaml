@@ -4,3 +4,7 @@
 # f"{family}@d3first" (lab.collect.task_yaml).
 extends: [../patra.yaml, _generation.yaml]
 state_routes: [d3first]
+# 2.0.3.0 (no red ring): 9x27, the ring stretch's Patra, left d3first; its room stays tagged for a Link who strays
+# (routes.yaml `families:`), without start states. 9x16 is entered from W only (`9_16w`; the walk's install
+# removes `9_16s`).
+start_states: ['9_16*_[0-9]', '9_61*_[0-9]', '9_52*_[0-9]']

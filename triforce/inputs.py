@@ -22,6 +22,7 @@ Locations come from the config and ``triforce.paths`` only."""
 
 import fnmatch
 import json
+import os
 import re
 from collections import Counter
 from pathlib import Path

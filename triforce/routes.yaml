@@ -723,19 +723,23 @@ d3first:
 # whose room's game.yaml treasure is bombs and that takes it (no `treasure:`, or `{if_bombs_below: M}`, whose M gives
 # way) fights for it when Link comes in holding fewer than N (then while he holds fewer), and crosses with N or more
 # (a bomb spent in the room turns no crossing into a fight).  `skip`, `refuse` and `clear` stay the step's.  On
-# d3first, 8 (the bag): 3:0x4a, 2:0x1e, 5:0x65 eastbound, 7:0x1b, 8:0x3f, 9:0x16 northbound.
+# d3first, 8 (the bag): 3:0x4a, 2:0x1e, 5:0x65 eastbound, 7:0x1b, 8:0x3f; 9:0x16 has its own floor (next).
 # `treasure_below_rooms: [{level, room, below: N}, ...]`: a room's own floor instead (the override for a room where
 # the fight costs too much; 7:0x1b's crossing would be `{level: 7, room: '0x1b', below: 2}`).  3:0x5b's last pass, 7
 # (2.0.2.0, the owner, Nov 28: "only fight the room if at 6 or fewer bombs on entry, 5 or fewer after dropping the
 # bomb for the doorway"; with `wall_first_rooms` the doorway's bomb is counted back in: 6 after it is 7, a crossing).
+# 9:0x16, Patra 1, 4 (2.0.3.0, no red ring; the owner, Dec 3: "If less than the minimum number to complete the game,
+# kill; if we have them, skip"): the minimum is the walls left after his room (0x06 W, 0x20 N, 0x31 W, 0x04 W), so
+# with 3 or fewer he is fought for the room's four bombs and with 4 or more passed, his bombs left ("as long as 4
+# bombs is enough to complete the run": tests/test_game_map.py recounts the walls from the route).
 # `treasure_wall_only: true` (round 40; the owner, Nov 26: "we should NOT be using bombs in rooms we fight for bombs,
 # other than 10th streak to get more bombs or to open wall-doors"): every step that takes its room's game.yaml bombs
 # (the floor's steps above: no `treasure:`, or `{if_bombs_below: M}`) plays as a `wall_only` room, a fight for them or
 # a crossing with a full bag alike: BOMB only at the wall the step leaves through and on the 10th damage-free kill
 # (its bomb kill arms a forced drop of four).  One rule over the route rather than a room list or a `bombs:` per
 # step: it follows the steps that take a room's bombs as the route changes, and a step that leaves them (`skip`,
-# `refuse`, `clear`: 3:0x5b's first pass, 9:0x16 southbound) is untouched; a room with its own `bomb_budgets` entry
-# plays its budget instead.  On d3first: 3:0x4a, 5:0x65 eastbound and 9:0x16 northbound (stalfos-keese-gel, gibdo
+# `refuse`, `clear`: 3:0x5b's first pass) is untouched; a room with its own `bomb_budgets` entry
+# plays its budget instead.  On d3first: 3:0x4a, 5:0x65 eastbound and 9:0x16 (stalfos-keese-gel, gibdo
 # and patra are `required` families: unchanged), 2:0x1e (goriya, `free`, but under the reserve of 8 set on 0:0x37's
 # step: no weapon bomb before either), 7:0x1b (goriya; its step's `bombs: tenth`, the same, gone) and 8:0x3f
 # (darknut, `free` above its reserve of 2), the one step whose play it changes.

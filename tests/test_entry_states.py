@@ -715,3 +715,37 @@ def test_a_segment_walk_merges_into_the_record(tmp_path):
     assert {name: door['walk'] for name, door in merged['doors'].items()} == {
         'd3first_3_7cs_0.state': 'a', 'd3first_0_37c_v2_0.state': 'a', 'd3first_2_7ds_0.state': 'b'}
     assert not any(p.startswith('WALK-RECORD') for p in entry_states.directory_problems(str(states), 'd3first'))
+
+
+def test_a_walks_install_removes_the_doors_the_route_no_longer_has(tmp_path):
+    """2.0.3.0: a door of an earlier walk whose name is no step of the route any more (`d3first_9_16s`: 9:0x16 from S,
+    gone with the red ring's stretch) leaves the record, the states dir and the manifest when a later walk installs,
+    a segment's too; a door the route still has stays as it was until its own walk replaces it."""
+    states, staged = tmp_path / 'states', tmp_path / 'staged'
+    states.mkdir()
+    staged.mkdir()
+    doors = ('d3first_9_16s_0.state', 'd3first_9_16w_0.state', 'd3first_3_7cs_0.state')
+    for name in doors:
+        shutil.copyfile(REPO_STATES_DIR / '0_05e_0.state', states / name)
+    _merge_manifest(str(states), [{'file': name, 'chain': 0, 'route_step': 1} for name in doors])
+    first = {'route': 'd3first', 'walks': {'a': {'commit': 'c', 'boot': {'name': 'LINK', 'delay': 1}}},
+             'doors': {name: {'sha256': 'x', 'walk': 'a', 'route_step': 1} for name in doors}}
+    (states / 'd3first_walk.json').write_text(json.dumps(first))
+    assert entry_states.pending_walk('d3first', str(states))['d3first_9_16s_0.state'] == 'retired'
+    (staged / entry_states.BUILD_RECORD).write_text(json.dumps({'command': None, 'files': [], 'failed': []}))
+    step = entry_states.RouteIndex('d3first').by_name['d3first_9_16w']
+    second = {'route': 'd3first', 'current': 'b', 'walks': {'b': {'commit': 'c', 'segment': {'start_step': 231}}},
+              'doors': {'d3first_9_16w_0.state': {'sha256': 'z', 'walk': 'b', 'route_step': step}}}
+    (staged / entry_states.WALK_RECORD).write_text(json.dumps(second))
+    shutil.copyfile(REPO_STATES_DIR / '0_05e_0.state', staged / 'd3first_9_16w_0.state')
+    _merge_manifest(str(staged), [{'file': 'd3first_9_16w_0.state', 'chain': 0, 'route_step': step}])
+    install(str(staged), str(states), partial=True)
+    merged = entry_states.read_walk_record('d3first', str(states))
+    assert {name: door['walk'] for name, door in merged['doors'].items()} == {
+        'd3first_9_16w_0.state': 'b', 'd3first_3_7cs_0.state': 'a'}
+    assert sorted(f for f in os.listdir(states) if f.endswith('.state')) == [
+        'd3first_3_7cs_0.state', 'd3first_9_16w_0.state']
+    with open(states / MANIFEST, encoding='utf-8') as file:
+        assert sorted(e['file'] for e in json.load(file)) == ['d3first_3_7cs_0.state', 'd3first_9_16w_0.state']
+    pending = entry_states.pending_walk('d3first', str(states))
+    assert 'd3first_9_16w_0.state' not in pending and 'd3first_9_16s_0.state' not in pending

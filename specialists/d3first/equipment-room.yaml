@@ -4,4 +4,8 @@
 # f"{family}@d3first" (lab.collect.task_yaml).
 extends: [../equipment-room.yaml, _generation.yaml]
 state_routes: [d3first]
+# 2.0.3.0 (no red ring): the ring cellar 9x00 left d3first (no start state; d2first keeps it).
+start_states: ['1_7f*_[0-9]', '3_0f*_[0-9]', '4_60*_[0-9]', '5_04*_[0-9]', '5_07*_[0-9]', '7_4a*_[0-9]', '7_7b*_[0-9]',
+               '6_08*_[0-9]', '8_2f*_[0-9]', '9_60*_[0-9]', '9_70*_[0-9]', '9_75*_[0-9]', '9_4f*_[0-9]', '9_67*_[0-9]',
+               '9_77*_[0-9]']
 clips: false                             # the owner, Nov 25: no clipping in the equipment rooms (the one exception)
