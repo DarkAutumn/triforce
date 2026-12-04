@@ -820,6 +820,13 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
     reflects with the golden highlight"): in a room entered with a key carrier, the carrier is not highlighted for
     bomb drops; in a Gibdo room entered with no carried treasure, every Gibdo is. Today the video highlights all
     but the slot-1 one, the observation's answer: fix it with the observation, so the two stay one definition.
+  - **Built (Carrier65, Dec 3, branch `carrier65`; not merged, nothing walked or trained): observation schema 12,
+    docs/observation-2.0.2.0.md §7.** The watch remembers the treasure seen on the slot-1 monster for the visit
+    (`zelda::watch::Watch::treasure_carrier_seen`); `zelda::bomb_windows::is_bomb_carrier` leaves the slot-1 Gibdo
+    out only then, for the column, the carrier targets and Metric B alike; the video needed no change of its own (it
+    rings the targets a replay recorded) and is tested on a recorded run. A Stalfos is drop group 1, never a bomb
+    carrier, so its rooms read as before. `OLDEST_OBS_SCHEMA` 12: every 2.0.2.x network is refused, the generation
+    retrains.
 - **Bomb-wall rooms that are also fights: the wall's bomb as a weapon, for 2.0.3.0** (the owner, Nov 30): "Rooms
   where we need to bomb a wall to go through AND kill enemies we should try to train the bomb drop to kill more
   enemies instead of clearing the room then dropping the bomb. Best example is 1x53 but there are others too. The

@@ -7,6 +7,12 @@
 //! objective's kind (FIGHT: every monster must die) and the bomb rule (the mask's BOMB before the game's own limits:
 //! not a bomb in the air or an empty bag). A fact recorded at frame `n` (input frames run before the decision) holds
 //! for the steps that start at frame `n` and later, until the next.
+//!
+//! **What a player saw.** Which Gibdo the agent was told is no carrier depends on the frames watched (schema 12:
+//! the room's treasure seen on the slot-1 monster in this visit, `zelda::watch::Watch::treasure_carrier_seen`), which
+//! no single frame's RAM holds: the calculation keeps a watch of its own, fed every frame of the replay as the env's
+//! was (`executor::Machine::step`), so each frame is judged with what the observation and the targets said then. A
+//! replay starts unwatched, as the env does after a load.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, LazyLock};
@@ -51,6 +57,8 @@ impl WindowRules for StepFacts {
 #[derive(Default)]
 pub struct BombFrames {
     windows: BombWindows,
+    /// What a player watching the replay's frames remembers (the env's watch, rebuilt from the same frames).
+    watch: zelda::watch::Watch,
     /// Facts by the frame they were recorded at, not yet in force; the facts in force.
     facts: VecDeque<(u64, StepFacts)>,
     current: StepFacts,
@@ -86,6 +94,7 @@ impl BombFrames {
     /// cheated ones first (a granted bomb only opens its wall).
     pub fn push(&mut self, ram: &[u8; RAM_SIZE]) {
         self.frames += 1;
+        self.watch.frame(ram);
         let bag = i32::from(ram[BOMBS as usize]);
         if bag < self.bag {
             self.granted = (self.granted - (self.bag - bag)).max(0);
@@ -103,10 +112,15 @@ impl BombFrames {
                     self.current = facts;
                     self.facts.pop_front();
                 }
-                let state = Arc::new(GameView::new(ram, self.frames, false, MAP.clone()));
+                let state = Arc::new(GameView::watched(ram, self.frames, false, MAP.clone(), self.watch.clone()));
                 self.windows.frame(state, self.granted, &mut self.current);
             }
         }
+    }
+
+    /// (Metric A's window unresolved, Metric B's open) as of the last step counted (`BombWindows::open`).
+    pub fn open(&self) -> (bool, bool) {
+        self.windows.open()
     }
 
     /// Ends the replay: the run's windows, in closing order (those still open last, `open-at-end`).

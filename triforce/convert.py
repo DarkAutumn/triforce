@@ -39,7 +39,10 @@ provenance only and decides nothing (AGENTS.md "Versioning"). Inputs added elsew
 ``ADDED`` (names are matched; a name the current observation doesn't have is ignored). Schema 11 (2.0.2.0,
 docs/observation-2.0.2.0.md) added 3 columns at ``link``'s end (``shove_land_dx``, ``shove_land_dy``,
 ``shove_frames``) and changed what ``link`` ``rupees`` reads (the purse, not ``InvRupees``: the same value but while a
-count runs): a converted model reads the purse there.
+count runs): a converted model reads the purse there. Schema 12 (2.0.3.0, the same document's §7) changed what
+``entity_threat``'s ``bomb_carrier`` means, a key no ``ZeldaPolicy`` reads (``model.TOKEN_KEYS``): a converted schema 5
+model is not touched by it. A schema 6-11 network is not converted: ``registry.schema_problem`` refuses it (this code
+reads schema 12 only) and its generation retrains.
 """
 
 import argparse

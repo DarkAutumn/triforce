@@ -56,16 +56,21 @@ use zelda::{Action, Change};
 /// `wizzrobe_block`); `chase` `flip_time`, `entity_chase` `timer_turn` and entity `phase_time` (a walking blue
 /// Wizzrobe's, Gohma's closed eye) no longer read a timer a random byte drew. Existing columns change meaning: no
 /// older schema is read.
-pub const OBS_SCHEMA_VERSION: u32 = 11;
+/// 12 (2.0.3.0; the owner, Nov 30: the slot-1 non-carrier is "hidden knowledge to the player and should be hidden
+/// knowledge to the agent"): `entity_threat` `bomb_carrier` no longer leaves out the Gibdo in object slot 1 (which the
+/// game gives no drop, asm:Drop_SetUpItem) unless the room's treasure was seen on it in this visit
+/// (`zelda::watch::Watch::treasure_carrier_seen`); in a room entered with no treasure on it every Gibdo is lit alike.
+/// No key, shape or name changes; the column changes meaning: no older schema is read.
+pub const OBS_SCHEMA_VERSION: u32 = 12;
 
 /// The oldest observation schema whose checkpoints still load as they are (AGENTS.md "Versioning": compatibility is
 /// decided by the schema numbers, not the repo version): their `model_config.obs_spec` a subset of `OBS_SPEC` (same
 /// shapes and vocabularies), every column they read meaning what it meant. A change that only adds keys, or columns
 /// at a block's end, leaves it; one that changes what an existing column means raises it to the new
-/// `OBS_SCHEMA_VERSION` (older models are then widened by `triforce convert-model` or retrained). 11: schema 11
-/// changed what the rupee columns and `entity_shooter`'s `throw_time`/`will_throw` mean (2.0.2.0, a fresh generation:
-/// every 2.0.1.x network is refused).
-pub const OLDEST_OBS_SCHEMA: u32 = 11;
+/// `OBS_SCHEMA_VERSION` (older models are then widened by `triforce convert-model` or retrained). 12: schema 12
+/// changed what `entity_threat`'s `bomb_carrier` means (2.0.3.0, a fresh generation: every 2.0.2.x network, schema
+/// 11, is refused; 11 had changed the rupee columns and `entity_shooter`'s `throw_time`/`will_throw`).
+pub const OLDEST_OBS_SCHEMA: u32 = 12;
 
 /// NES object slots 1-$B, then the room item ("treasure").
 pub const NUM_ENTITY_SLOTS: usize = 12;
@@ -1058,7 +1063,8 @@ impl Default for ThreatParams {
 ///   shot would fly (within the shot's reach and, for a rock, before a wall); the shot's arrival `t` as `soon`, kept
 ///   only while `t` is at most the horizon and at most the frames Link needs to step out of the lane sideways (where
 ///   a wall lets him) plus `params.lane_slack`: off where he can still leave.
-/// - 14 `bomb_carrier`: `carriers[i]` (the builder's: this monster's death may drop bombs).
+/// - 14 `bomb_carrier`: `carriers[i]` (the builder's: this monster's death may drop bombs, as far as a player can
+///   tell: `bomb_carriers`).
 ///
 /// An empty slot is all 0; the treasure slot and Gleeok's heads have no RAM slot and no lane.
 pub fn threat_block(
@@ -1250,10 +1256,12 @@ pub fn wizzrobe_block(image: &[u8], watch: &Watch) -> [[f32; ENTITY_WIZZROBE_SIZ
 /// `entity_threat`'s `bomb_carrier` per observation slot: the monsters whose death may drop bombs now, by the owner's
 /// Metric B, so the metric and the flag are one definition (`zelda::bomb_windows::bomb_carriers`: while
 /// `bomb_carrier_window` is open, each monster `is_bomb_carrier` says is one; the route's carrier targets are the same
-/// list). Link's own bombs are the objective's (`Objective::own_bombs`: the bag less the cheated bombs in it, round
-/// 40, so a cheated wall bomb never closes the window; the observation's `bombs` still reads the bag), the bomb rule is
-/// the mask's BOMB, and every monster must die when the objective is FIGHT. RAM object slot `e.index` (1-11) is
-/// observation slot `e.index - 1`.
+/// list). Schema 12: the Gibdo in object slot 1, which the game gives no drop, is left out only where the room's
+/// treasure was seen on it in this visit (`state`'s watch); otherwise it is lit like the others, as a player could
+/// not tell it apart. Link's own bombs are the objective's (`Objective::own_bombs`: the bag less the cheated bombs in
+/// it, round 40, so a cheated wall bomb never closes the window; the observation's `bombs` still reads the bag), the
+/// bomb rule is the mask's BOMB, and every monster must die when the objective is FIGHT. RAM object slot `e.index`
+/// (1-11) is observation slot `e.index - 1`.
 fn bomb_carriers(state: &GameView, objective: &Objective, mask: &ActionMask) -> [bool; NUM_ENTITY_SLOTS] {
     let mut out = [false; NUM_ENTITY_SLOTS];
     let bomb_rule = mask.kind[ActionKind::Bomb.index()];

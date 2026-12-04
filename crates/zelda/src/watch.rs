@@ -2,15 +2,17 @@
 //! docs/observation-2.0.2.0.md): per monster slot, the frames since the visible event that set the monster's hidden
 //! timer (a Goriya's catch or spawn cloud, Aquamentus's volley, a blue Wizzrobe's walking phase, Gohma's eye), how
 //! long a rolling shooter has been able to act without acting, a grid-point walker's turns and the chance its "wants to
-//! shoot" is set, whether a blue Wizzrobe's periodic turn is known; and the belief over the chase target
-//! ([`crate::belief`]), updated by the monsters' decisions a player sees.
+//! shoot" is set, whether a blue Wizzrobe's periodic turn is known; the belief over the chase target
+//! ([`crate::belief`]), updated by the monsters' decisions a player sees; and whether the Stalfos or Gibdo in slot 1
+//! was seen carrying the room's treasure in this visit (schema 12, [`Watch::treasure_carrier_seen`]).
 //!
 //! [`Watch::frame`] runs after every real frame (`executor::Machine::step`), on the RAM the frame left. The
 //! observation reads the memory with the RAM through [`crate::shooter::throw`], [`crate::wizzrobe::blue`],
 //! [`crate::threat::lane`] and `env::observation::chase_blocks`, so a hidden draw is replaced by what the frames
 //! since its event say about it. A watch that starts mid-room (a state saved there and loaded from its bytes, which do
-//! not carry the watch) counts from its first frame as if each event had just been seen, and holds the chase target's
-//! flag at its resting odds: in-memory snapshots carry the watch (`Session::snapshot`), state files do not.
+//! not carry the watch) counts from its first frame as if each event had just been seen, holds the chase target's
+//! flag at its resting odds and takes its first look for the room's entry (a treasure on the monster then is seen,
+//! one taken before is not): in-memory snapshots carry the watch (`Session::snapshot`), state files do not.
 
 use std::borrow::Cow;
 
@@ -88,6 +90,39 @@ pub struct Watch {
     belief: Belief,
     /// The previous frame's end, for what this frame's NMI and updates saw (None before the first frame).
     last: Option<Last>,
+    /// The room's treasure was drawn on the Stalfos or Gibdo in slot 1 on a frame of this visit
+    /// ([`treasure_on_monster`]; [`Watch::treasure_carrier_seen`] for the answer with the frame at hand).
+    treasure_carrier: bool,
+}
+
+/// asm:RoomId ($EB) and the item-taken bit of the room's flags (asm:RoomFlags_GetItemTaken reads them by asm:CurLevel,
+/// `CUR_LEVEL`: the flags of levels 1-6 start at `$6FF`, of levels 7-9 at `$77F`, asm:LevelInfo_WorldFlagsAddr of
+/// their level blocks).
+const ROOM_ID: usize = 0xEB;
+const ITEM_TAKEN: u8 = 0x10;
+/// The room item's object slot (asm:RoomItemId is its ObjDir, `$3F` none; its ObjState negative: hidden or absent).
+const ROOM_ITEM_SLOT: usize = 0x13;
+const NO_ROOM_ITEM: u8 = 0x3F;
+const STALFOS: u8 = 0x2A;
+const GIBDO: u8 = 0x30;
+/// asm:GameMode 5: a room in play, the only mode that draws the room item (asm:Mode5Play_UpdateWorld).
+const MODE_PLAY: u8 = 0x05;
+
+/// The room's treasure is drawn on the Stalfos or Gibdo in object slot 1 on the frame that left `ram` (CPU RAM), so a
+/// player sees that monster carry it: a dungeon room in play whose item is not taken (the room flags' `$10`), is
+/// present (ObjState+$13 not negative: not hidden until the room's secret, asm:Room_SetUpItemAndPushBlock) and is an
+/// item (RoomItemId not `$3F`), with a Stalfos (`$2A`) or Gibdo (`$30`) in slot 1 (asm:Item_MoveAndDrawRoomItem tests
+/// that slot's type and nothing else). A Like-Like (`$17`) carries it too and is left out: it never drops
+/// (asm:Drop_NoDropTypes), so nothing about it is hidden (the owner, Dec 3).
+pub fn treasure_on_monster(ram: &[u8]) -> bool {
+    let level = ram[CUR_LEVEL];
+    let flags = usize::from(if level >= 7 { crate::room_entry::ROOM_FLAGS_UW_7_9 } else { crate::room_entry::ROOM_FLAGS_UW });
+    level != 0
+        && ram[GAME_MODE] == MODE_PLAY
+        && matches!(ram[OBJ_TYPE + 1], STALFOS | GIBDO)
+        && ram[flags + usize::from(ram[ROOM_ID] & 0x7F)] & ITEM_TAKEN == 0
+        && ram[OBJ_STATE + ROOM_ITEM_SLOT] & 0x80 == 0
+        && ram[OBJ_DIR + ROOM_ITEM_SLOT] != NO_ROOM_ITEM
 }
 
 /// What a frame's end leaves for the next frame's NMI and updates.
@@ -313,6 +348,19 @@ impl Watch {
         if (1..=SLOTS).contains(&slot) { self.slots[slot - 1] } else { Slot::default() }
     }
 
+    /// **The slot-1 monster is known to carry the room's treasure** (schema 12; the owner, Nov 30: which Gibdo or
+    /// Stalfos cannot drop is "hidden knowledge to the player and should be hidden knowledge to the agent"): a player
+    /// saw the room's treasure on the Stalfos or Gibdo in object slot 1 in this visit ([`treasure_on_monster`]), on
+    /// the frame that left `ram` or on an earlier frame watched. Seen once, it holds for the rest of the visit, after
+    /// the treasure is taken too; the visit ends with the first frame outside game mode 5 (a scroll, the stairs,
+    /// Link's death: the room is entered anew, and its entering state decides again). The game gives that monster
+    /// no drop in every room, carried treasure or not (asm:Drop_SetUpItem tests the slot and the type); only where a
+    /// player saw the treasure on it does he know which monster that is. A watch never fed (a state loaded mid-room,
+    /// a view decoded from RAM alone) answers by `ram`, a player's first look.
+    pub fn treasure_carrier_seen(&self, ram: &[u8]) -> bool {
+        ram[GAME_MODE] == MODE_PLAY && (self.treasure_carrier || treasure_on_monster(ram))
+    }
+
     /// The belief over the chase target on the frame that left `ram` (one never fed: a player's first look).
     pub fn belief(&self, ram: &[u8]) -> Cow<'_, Belief> {
         if self.last.is_some() {
@@ -349,6 +397,8 @@ impl Watch {
 
     /// [`Watch::frame`] with CPU RAM and PRG-RAM apart (`executor::Machine::step`).
     pub fn frame_with_tiles(&mut self, ram: &[u8], tiles: Option<&[u8]>) {
+        // Before the lag-frame test: a frame the NMI lost left the RAM as it was.
+        self.treasure_carrier = self.treasure_carrier_seen(ram);
         let now = Last::read(ram);
         let tick = match self.last {
             Some(last) if last.counter == now.counter => return,
@@ -867,6 +917,69 @@ mod tests {
         assert_eq!(w.slot(1).wish, 0.0);
         w.reset();
         assert_eq!(w, Watch::default());
+    }
+
+    /// Schema 12: the treasure seen on slot 1's Stalfos or Gibdo is remembered for the visit (after the pickup, over
+    /// a lag frame and a pause), forgotten with the first frame outside game mode 5 and by a reset; a first look
+    /// answers by the frame at hand. The item's own conditions are the game's (asm:Item_MoveAndDrawRoomItem).
+    #[test]
+    fn the_treasure_seen_on_the_slot_1_monster_is_remembered_for_the_visit() {
+        // Level 5, room 0x66: a Gibdo in slot 1, the key (item $19) present and not taken.
+        let mut r = play();
+        (r[CUR_LEVEL], r[ROOM_ID], r[OBJ_TYPE + 1], r[OBJ_DIR + ROOM_ITEM_SLOT]) = (5, 0x66, GIBDO, 0x19);
+        let flags = crate::room_entry::ROOM_FLAGS_UW as usize + 0x66;
+        let mut w = Watch::default();
+        assert!(treasure_on_monster(&r) && w.treasure_carrier_seen(&r), "a first look sees the key on it");
+        let unseen: [(&str, &dyn Fn(&mut [u8])); 8] = [
+            ("a Like-Like never drops: nothing to hide", &|r| r[OBJ_TYPE + 1] = 0x17),
+            ("another type in slot 1", &|r| r[OBJ_TYPE + 1] = 0x0B),
+            ("the Gibdo in slot 2", &|r| (r[OBJ_TYPE + 1], r[OBJ_TYPE + 2]) = (0, GIBDO)),
+            ("hidden until the clear", &|r| r[OBJ_STATE + ROOM_ITEM_SLOT] = 0xFF),
+            ("no item", &|r| r[OBJ_DIR + ROOM_ITEM_SLOT] = NO_ROOM_ITEM),
+            ("taken", &|r| r[flags] = ITEM_TAKEN),
+            ("the overworld", &|r| r[CUR_LEVEL] = 0),
+            ("a scroll", &|r| r[GAME_MODE] = 7),
+        ];
+        for (what, write) in unseen {
+            let mut other = r.clone();
+            write(&mut other);
+            assert!(!treasure_on_monster(&other) && !w.treasure_carrier_seen(&other), "{what}");
+        }
+        // A Stalfos carries it as a Gibdo does; levels 7-9 keep their flags at $77F.
+        let mut late = r.clone();
+        (late[CUR_LEVEL], late[OBJ_TYPE + 1], late[flags]) = (7, STALFOS, ITEM_TAKEN);
+        assert!(treasure_on_monster(&late));
+        late[crate::room_entry::ROOM_FLAGS_UW_7_9 as usize + 0x66] = ITEM_TAKEN;
+        assert!(!treasure_on_monster(&late));
+
+        step(&mut w, &mut r);
+        // Link takes the key: the flag is set and nothing is drawn on the Gibdo any more.
+        r[flags] = ITEM_TAKEN;
+        assert!(!treasure_on_monster(&r) && !Watch::default().treasure_carrier_seen(&r));
+        step(&mut w, &mut r);
+        assert!(w.treasure_carrier_seen(&r), "seen before the pickup");
+        w.frame(&r);
+        r[PAUSE_STATE] = 1;
+        step(&mut w, &mut r);
+        r[PAUSE_STATE] = 0;
+        step(&mut w, &mut r);
+        assert!(w.treasure_carrier_seen(&r), "a lag frame and a pause change nothing");
+        // The Gibdo dies: still known (its slot is what the carriers ask about).
+        r[OBJ_TYPE + 1] = 0;
+        step(&mut w, &mut r);
+        assert!(w.treasure_carrier_seen(&r));
+        let kept = w.clone();
+        // Link leaves and comes back (the key taken, the Gibdos back): the entering state decides again.
+        r[GAME_MODE] = 6;
+        step(&mut w, &mut r);
+        assert!(!w.treasure_carrier_seen(&r));
+        (r[GAME_MODE], r[OBJ_TYPE + 1]) = (5, GIBDO);
+        step(&mut w, &mut r);
+        assert!(!w.treasure_carrier_seen(&r), "taken on an earlier visit: no Gibdo is known");
+        assert!(kept.treasure_carrier_seen(&r), "a copy taken in the visit keeps what was seen");
+        let mut reset = kept;
+        reset.reset();
+        assert!(!reset.treasure_carrier_seen(&r));
     }
 
     #[test]

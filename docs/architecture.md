@@ -946,7 +946,7 @@ else.
 | `entity_threat` 11 | `lane_wait` | frames until its next shot can leave, / 32, at most 1: a Goriya's ObjTimer `$28`; a standing shooter's `$451` − `$10`; a walking one 33 (it must stand 32 frames first, asm:Shooter_RunShootTimer); 0 when not ready |
 | `entity_threat` 12 | `lane_in` | ready, and Link's middle is ahead along its facing (ObjDir `$98`), within 9 px across, within the shot's reach (the rock's to the first tile it cannot cross) |
 | `entity_threat` 13 | `lane_soon` | the owner's threat lane: in the lane, the shot's arrival `t` = wait + 1 + (distance − 8) / speed as `(H + 1 − ⌈t⌉) / (H + 1)`, kept only while `t` ≤ `H` and `t` ≤ the frames Link needs to step 9 px out of the lane sideways (the nearer side a wall leaves open; never where both are walled) + `zelda::threat::LANE_SLACK`; 0 otherwise: where he can still leave, a shot is no threat this decision |
-| `entity_threat` 14 | `bomb_carrier` | this monster's death may drop bombs now: while `zelda::bomb_windows::bomb_carrier_window` (the owner's Metric B) is open, each monster `is_bomb_carrier` names; Link's own bombs the bag, the bomb rule the mask's BOMB, kill-all a FIGHT objective (`observation::bomb_carriers`) |
+| `entity_threat` 14 | `bomb_carrier` | this monster's death may drop bombs now, as far as a player can tell: while `zelda::bomb_windows::bomb_carrier_window` (the owner's Metric B) is open, each monster `is_bomb_carrier` names; Link's own bombs the bag, the bomb rule the mask's BOMB, kill-all a FIGHT objective (`observation::bomb_carriers`). Schema 12: the Gibdo in object slot 1, which never drops, is left out only where the room's treasure was seen on it in this visit (`Watch::treasure_carrier_seen`) |
 
 Aimed shots (Zora, Aquamentus, Gleeok, Gohma fireballs) and the Wizzrobes' magic have no lane: their shots are seen
 by `soon_*` once they exist. The treasure slot and Gleeok's heads have no RAM slot and so no lane.
@@ -1070,6 +1070,19 @@ the console reset under `LiveGame`) forgets it, `SessionSnapshot` carries it (`s
 | `entity_wizzrobe` 6-9 | `land_NW`, `land_NE`, `land_SW`, `land_SE` | that diagonal's target tile (`$20` px on both axes) walkable by asm:Wizzrobe_Blue_ChooseTeleportTarget's own test |
 | `entity_wizzrobe` 10-12 | `teleporting`, `land_dx`, `land_dy` | ObjTimer 0 with distance left; its landing corner minus Link's / 128 |
 | `entity_wizzrobe` 13-15 | `turn_known`, `turn_time`, `turn_vertical` | a turn of its step counter `$412` was seen; then walking frames to the next (every 64 steps) / 128 and its axis (bit 6) |
+
+**Schema 12 (2.0.3.0; the owner, Nov 30: which Gibdo or Stalfos cannot drop is "hidden knowledge to the player and
+should be hidden knowledge to the agent"; `docs/observation-2.0.2.0.md` §7).** `OBS_SCHEMA_VERSION` and
+`OLDEST_OBS_SCHEMA` 12: no key, shape or name changes, `entity_threat`'s `bomb_carrier` changes meaning, every
+2.0.2.x network (schema 11) is refused. The game gives the Stalfos or Gibdo in object slot 1 no drop in every room
+(asm:Drop_SetUpItem; `zelda::bomb_windows::never_drops`, the truth); a player knows which monster that is only where
+he saw the room's treasure on it (asm:Item_MoveAndDrawRoomItem). The watch remembers that for the visit
+(`Watch::treasure_carrier_seen`: the game's draw test held on a frame since Link entered; forgotten with the first
+frame outside game mode 5; a watch never fed answers by the frame at hand, so a state loaded mid-room takes its first
+look for the entry), and `is_bomb_carrier` leaves the slot-1 Gibdo out only then. One definition for the column, the
+route's carrier targets, Metric B (the window, `hit` and `miss`) and, through the TARGETS a replay records, the
+video's gold ring. What a death drops is read from RAM as before. A Stalfos is drop group 1 (no bomb column): never
+a carrier.
 
 Checkpoints saved before r56 carry `model_config.grid_encoder: 'conv'`; the conv encoder is the only one left, so
 `ModelConfig.from_dict` drops that key and refuses any other encoder.
@@ -1370,7 +1383,8 @@ when the hit lands (to 10; harm zeroes it, `$51` and `$627`); `$51` is set by th
 dead dummy, and that death's drop is then a fairy (`$627` = 16), else the forced drop (`$50` ≥ 10: bombs if `$51`,
 else 5 rupees), else `Drop_ItemTable[group × 10 + cycle]` if the slot's random byte is below the group's rate. Drop
 group 2 (blue Octoroks, Moblin `$03`, Lynel `$01`, Vire, Goriya `$06`, Darknut `$0B`, Red Wizzrobe, Gibdo) has bombs
-in columns 1, 6 and 8 at 41%; a Stalfos or Gibdo in slot 1 (the room item's carrier) drops nothing.
+in columns 1, 6 and 8 at 41%; a Stalfos or Gibdo in slot 1 drops nothing, whatever its room (the room's item is
+drawn on that monster where the room has one to show, asm:Item_MoveAndDrawRoomItem).
 
 - **Metric A, the 10th-kill bomb** (`tenth_bomb_window`): `$50` = 9, a bomb of Link's own in the bag (the bag less
   the cheated wall bombs not yet spent: a replay's EDITS raising `$658`), and the bomb mode is not `never` (every
@@ -1388,13 +1402,15 @@ in columns 1, 6 and 8 at 41%; a Stalfos or Gibdo in slot 1 (the room item's carr
   bag), nothing gained and the 5 rupees lost. Judged at the close it would never read full after a bomb (8 → 7). The
   forced drop is followed (`drop`: `pending`, `fell`, `taken`, `wasted` (expired or left), `lost` (harm or the
   fairy before it fell)).
-- **Metric B, the bomb carrier** (`bomb_carrier_window`: the future observation flag, written for it to call; the
-  observation does not use it yet): the cycle reads 0, 5 or 7 and no death sparkle that will move it is under way
-  (else the cycle speaks for a kill already made; with it a kill streak of 16 and a death pending, a forced fairy,
-  is out like 15); no forced drop overrides the table (`$50` < 9 and `$627` ≠ 15); the bag is not full; an
-  **eligible carrier** lives (a group-2 type, not slot 1's Gibdo, a Vire only with the magic sword or with BOMB
-  allowed by the rule and a bomb of his own: else it splits into Keese); and a **choice** exists: the objective Link
-  was given at that moment is not FIGHT (MOVE through 3:0x5b or 0x69 on a crossing counts like 6:0x78), or a monster
+- **Metric B, the bomb carrier** (`bomb_carrier_window`: the observation's `bomb_carrier` column and the route's
+  carrier targets call it too, one definition): the cycle reads 0, 5 or 7 and no death sparkle that will move it is
+  under way (else the cycle speaks for a kill already made; with it a kill streak of 16 and a death pending, a
+  forced fairy, is out like 15); no forced drop overrides the table (`$50` < 9 and `$627` ≠ 15); the bag is not
+  full; an **eligible carrier** lives (a group-2 type, not the slot-1 Gibdo where the room's treasure was seen on
+  it in this visit, schema 12: where none was seen it counts like the others, as the agent is told, and its death
+  is a `hit` that brings no bombs; a Vire only with the magic sword or with BOMB allowed by the rule and a bomb of
+  his own: else it splits into Keese); and a **choice** exists: the objective Link was given at that moment is not
+  FIGHT (MOVE through 3:0x5b or 0x69 on a crossing counts like 6:0x78), or a monster
   whose death moves the cycle and is no carrier lives too. Bubbles, traps, fires and Gleeok's flying heads are no
   monsters on either side. An open window stays open through a pending death. Resolution: the next death that moves
   the cycle (attributed by slot: the slot turned into a dropped item, whose Item_ObjMonsterType `$412` names the
@@ -1402,6 +1418,10 @@ in columns 1, 6 and 8 at 41%; a Stalfos or Gibdo in slot 1 (the room item's carr
   → **miss**; Link leaves the room first (another room, or any transition frame: a maze loop) → **left**, credited
   to the room left; harm changes nothing. A window whose conditions end with no death pending: `closed`. Full bag:
   at the close (the kill does not change the bag; the carrier's drop comes after). `drop` follows a hit's bombs.
+  What a player saw is not in one frame's RAM: `env::bomb_windows::BombFrames` keeps a watch of its own, fed every
+  frame of the replay as the env's was. One rule scores every version's replays, so a replay of schema 11 or older
+  (whose network was told the slot-1 Gibdo is never a carrier) is judged by schema 12's list in a Gibdo room entered
+  with no treasure on a monster: its windows there are not what that network was shown (on `d3first`: 5x47, 5x26).
 - **Dodongo's rooms** are outside both metrics (his own bomb rules): nothing opens or closes there; a window open
   on entering (or when he appears) is `suspended`, and after Link leaves a new one may open.
 - **Frames, not steps.** `zelda::bomb_windows::BombWindows` takes every frame of a replay: play frames (modes 5, 9,
@@ -1806,7 +1826,7 @@ every step, so following an enemy that moves away pays again, and knockback rese
   Whether a model loads is decided by these alone, never by the run's `version` (AGENTS.md "Versioning", the
   owner's rule of Nov 23; `registry.schema_problem`): loading raises `SchemaMismatchError` (the path, what differs,
   the version that trained it) on a different action schema, a network architecture (`model_config['arch']`) that
-  `triforce.nets` doesn't build, an observation schema outside `OLDEST_OBS_SCHEMA` (11) to `OBS_SCHEMA_VERSION` (11;
+  `triforce.nets` doesn't build, an observation schema outside `OLDEST_OBS_SCHEMA` (12) to `OBS_SCHEMA_VERSION` (12;
   both `crates/env/src/observation.rs`), or an older one whose `model_config.obs_spec` isn't a subset of the current
   `OBS_SPEC` (same shape and vocabulary per key); a change to what an existing column means raises
   `OLDEST_OBS_SCHEMA`. The run dir's `version` (the code that saved it) is provenance only. The

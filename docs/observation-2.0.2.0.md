@@ -9,7 +9,7 @@ game code it rests on (`asm:Name` = the routine in `zelda-asm/src`).
 
 One schema bump for all of it: `OBS_SCHEMA_VERSION` 11, `OLDEST_OBS_SCHEMA` 11 (existing columns change meaning, so
 every 2.0.1.x checkpoint, schema 10, is refused by name: `registry.schema_problem`, `tests/test_registry.py`
-`test_a_2_0_1_checkpoint_is_refused`).
+`test_an_earlier_generations_checkpoint_is_refused`). Schema 12 (2.0.3.0) is §7.
 
 **The working rule.** A value is a *hidden random outcome* when a random byte drew it at some moment and nothing on
 the screen shows it until it acts. Such a value is never read. What a player can see (positions, facings, the moment a
@@ -369,3 +369,92 @@ chase keys 14 µs (the belief's favoured target, every row against every row), a
 at that load). Schema 11's first round, without the belief: 0.22 µs against 89.6 µs (0.25%), load ~30-40. The env's
 decisions a second (random legal actions, five families) were within the noise of a machine at load 30-50 (r41-int
 184 and 165 a second, obs58 167 and 159, interleaved; the same tree swung by half per family between repeats).
+
+## 7. For 2.0.3.0 (schema 12): the monster that cannot drop is told only where a player saw it
+
+The owner (Nov 30), on the Gibdo or Stalfos in object slot 1, which 2.0.2.0's `bomb_carrier` left out everywhere:
+*"That's actually hidden knowledge to the player and should be hidden knowledge to the agent."* And of the video
+(the same day): *"make sure the 'knows vs doesn't know' properly reflects with the golden highlight."* Like-Likes are
+not covered (the owner, Dec 3: "Like likes don't drop items so there's nothing to cover": Gibdos and Stalfos only).
+`OBS_SCHEMA_VERSION` 12, `OLDEST_OBS_SCHEMA` 12: no key, shape or name changes, but `entity_threat`'s `bomb_carrier`
+changes meaning, so every 2.0.2.x checkpoint (schema 11) is refused by name (`registry.schema_problem`,
+`tests/test_registry.py` `test_an_earlier_generations_checkpoint_is_refused`); 2.0.3.0 is a fresh generation and
+retrains. `triforce convert-model` still widens schema 5 only (a `ZeldaPolicy` never reads `entity_threat`).
+
+**The game (what is true).** asm:Drop_SetUpItem@Found: a death in object slot 1 (`CPX #$01`) of a Stalfos (`$2A`) or
+a Gibdo (`$30`) frees the slot before the drop table, the fairy at 16 kills and the forced 10th-kill drop are looked
+at. Nothing else is read: not the room's item, its flags or its secret. So that monster drops nothing in every room,
+whether its room has a treasure or not, and a forced drop it would have taken stays armed for the next death. The
+death still moves the kill cycle (asm:Obj_EndMetastate). Separately, asm:Item_MoveAndDrawRoomItem draws the room's
+item on the monster in slot 1 when that slot holds a Stalfos, a Gibdo or a Like-Like (`$17`) and the item is there:
+the room's item-taken flag (`$10`, asm:RoomFlags_GetItemTaken) clear, ObjState+$13 not negative and RoomItemId not
+`$3F`. asm:Room_SetUpItemAndPushBlock leaves ObjState+$13 negative where the room has no item (attribute 3), where
+the item was taken, and where the room's secret trigger is 3 or 7 (the item appears when the room is cleared). On
+`d3first`: 5x66's key and 5x65's bombs ride the slot-1 Gibdo, 1x33's key the slot-1 Stalfos; 5x47's, 5x26's and
+1x53's keys are hidden until the clear; 1x63 has no item.
+
+**What a player knows.** He sees a treasure on a monster or he sees none. Where one rides a monster he knows that
+monster is the room's treasure carrier, which never drops; where none does, the Gibdos look alike and he cannot tell
+which one is in slot 1. The owner's rule (backlog, "The slot-1 Gibdo or Stalfos is a hidden non-carrier"):
+
+- The room has no carried treasure when Link enters (the monsters carried none, or Link took the treasure on an
+  earlier visit without killing them): every Gibdo or Stalfos is treated the same, the slot-1 one included.
+- One is carrying a treasure when Link enters: that monster is known not to be a drop carrier for the whole visit,
+  even after the treasure is taken, because a player saw it carry it.
+
+**How it is built.** `zelda::watch::treasure_on_monster(ram)` is the game's own draw test for a Stalfos or Gibdo in
+slot 1 (game mode 5, a dungeon). The watch keeps one more thing a frame's RAM does not hold:
+`Watch::treasure_carrier_seen(ram)`, true once that test held on a frame of this visit (or holds on the frame at
+hand) and until the first frame outside game mode 5: a scroll, the stairs or Link's death ends the visit, and the
+room entered again decides anew. It lives in the watch and not in the route's visit state because it is exactly what
+the watch is for (what a player watching the frames remembers), the watch already sees every real frame of every
+session (training, chains, play, movie playback), `GameView::watch` hands it to every consumer with the RAM, and an
+in-memory snapshot already carries it (`SessionSnapshot::watch`); the route's visit state exists only where a route
+is played. It is one `bool` (`Watch::treasure_carrier`), plain data for a state file that carries the watch.
+
+- **A training reset into the room and a chain's room change** come through the room's entry (the start states are
+  pre-entry states; a chain scrolls in), so the entering frames decide, as the owner's rule says.
+- **A state loaded mid-room without the watch** (bytes: a replay keyframe, a track point, `TFZSTATE` files today): the
+  first look counts as the entry. A treasure on the monster then is seen. One taken earlier in the same visit is not,
+  and the slot-1 monster is then told like the others: nothing hidden is told, and the only cost is that a player who
+  had watched from the door would know more. A state file that carries the watch has no such gap.
+
+`zelda::bomb_windows` keeps the two apart by name: `never_drops(kind, slot)` is the game's truth; `known_no_drop` is
+that and `treasure_carrier_seen`; `is_bomb_carrier` (a group-2 type, a Vire only where it can die outright) leaves
+out only the known one. A Stalfos is drop group 1 (asm:Drop_Group1Types), whose row of asm:Drop_ItemTable has no
+bomb: no Stalfos is a bomb carrier, in slot 1 or not, seen carrying or not, so the rule changes nothing the agent is
+told about a Stalfos room; the watch still remembers the Stalfos seen carrying, for whatever later speaks of drops in
+general.
+
+**Who reads which answer.**
+
+| Reader | Answer | |
+|---|---|---|
+| `entity_threat` `bomb_carrier` (`env::observation::bomb_carriers`) | told | lit for every Gibdo of a room entered with none carrying; not for the one seen carrying |
+| The route's carrier targets (`GameCompletion::objectives`, `Objective::carriers`, a step's `carriers: fight`) | told | the same list (`zelda::bomb_windows::bomb_carriers`) |
+| The visit's goals record (`zelda::goals`: carrier seen, killed, bombs dropped and taken) | told, then the drops in RAM | it follows the objective's targets; the bombs are counted from the slots |
+| Metric B (`bomb_carrier_window`, `BombWindows`): the window, the other side of a FIGHT's choice, `hit` and `miss` | told | the death of a monster told a carrier is a `hit`; the slot-1 Gibdo's then brings `drop: none` |
+| Metric B over a replay (`env::bomb_windows::BombFrames`, `_native.replay_bomb_windows`) | told | its own watch, fed the replay's frames as the env's was |
+| The video's gold ring (`video_render::highlight`) | told | drawn from the replay's TARGETS, which record the objective's targets at each decision: no RAM is read to choose who is lit |
+| What a death drops, the kill cycle, the forced 10th-kill drop (`cycle_deaths`, `DropFate`, Metric A, the reward's drops, the cheat ledger, `drop_state`) | true | read from RAM as the game leaves it; none of them asks who is a carrier |
+
+**What it costs.** In a Gibdo room entered with no treasure on a monster, one of the Gibdos lit can never pay: with
+n Gibdos and the first kill taken among them alike, the chance it drops bombs is 41% × (n − 1) / n and no longer 41%
+(arithmetic, not measured), and Metric B's bombs per `hit` fall with it (a `hit` whose `killed` is type `$30` in
+slot 1 is that one). On `d3first` those rooms are 5x47 and 5x26, five Gibdos each. In a room of Gibdos alone that
+must be cleared, the column is now dark where 2.0.2.0 lit all but the slot-1 one: every monster looks like a carrier,
+so there is no choice to show.
+
+**Tests.** `zelda::watch` (the draw test's conditions one by one; remembered after the pickup, over a lag frame and a
+pause, forgotten on leaving and by a reset) and `zelda::bomb_windows` (the three ways a room shows no treasure, the
+pickup within the visit, the next visit, the Stalfos, `hit` and `miss`) on constructed RAM.
+`crates/env/tests/hidden_carrier.rs` on `d3first`'s own states, the cycle at 0: 5x66 with the key carried (slots 2
+and 3 told, before and after Link takes the key; the slot-1 Gibdo's death a `miss` that leaves nothing, slot 2's a
+`hit` that leaves bombs), 5x66 with the key taken on an earlier visit and 5x47 (every Gibdo told; the slot-1 one's
+death a `hit` with no bombs), the Stalfos rooms 1x33 from both sides, 1x63 and 1x53 (none told), and a snapshot
+against the same machine's bytes; at each decision the column, the carrier targets and Metric B's window agree. The
+same file plays every frame of the corpus's golden `d3first` run: a treasure is on the slot-1 monster on a visit's
+first frame or on none of its frames (five visits begin with one: 1x33 from S, 5x66 and 5x65 both ways), so "the
+entering state decides" and "a player saw it" are one rule on a whole game.
+`crates/pool/tests/zelda.rs` records the run and reads the replay back: its TARGETS, the rings
+`video_render::highlight` finds in the picture, and Metric B over its frames name the monsters the column lit.
