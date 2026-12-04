@@ -369,8 +369,10 @@ fn a_reset_from_a_state_file_shows_hidden_objects_where_live_play_last_saw_them(
     let mut env: Env = SpecialistEnv::new(config.clone(), DATA.clone(), nes, TfzStore::new(), opts).expect("env");
     let (mut live, _) = env.reset(Some(3), None).unwrap();
     let mut step = 0;
+    // Link stands where he came in (as `hidden.rs` watches the room) while the Leevers surface and dive around him.
+    let stand = Action::parse("WAIT 4").unwrap();
     while remembered(&live).is_empty() {
-        let r = env.step(action(step)).unwrap();
+        let r = env.step(stand).unwrap();
         live = r.obs;
         if r.terminated || r.truncated {
             (live, _) = env.reset(Some(step as u64), None).unwrap();

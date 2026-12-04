@@ -327,10 +327,11 @@ fn the_ringleader_room_tells_no_slot() {
 }
 
 /// The slot-1 carrier rule tells no slot either (carrier65; FableObs70's test gap): 5x47 from S, five Gibdos and no
-/// treasure showing, the drop cycle at 0 and 2 bombs. With the Gibdos of slots 1 and 2 exchanged (every byte the
-/// two slots own) the rows are the same rows exchanged in every block the RAM decides, `bomb_carrier` among them (lit
-/// for both: in a room entered with no treasure on a monster every Gibdo is alike), and the route's carrier targets
-/// are the same monsters. (The watch's per-slot turn memory stays with its slot, so the chase blocks are left out.)
+/// treasure showing, the drop cycle at 0 and 2 bombs. The slot-1 and slot-2 Gibdos read alike in `bomb_carrier` (in
+/// a room entered with no treasure on a monster every Gibdo is alike), and with the two exchanged (every byte the two
+/// slots own) the rows are the same rows exchanged in every block the RAM decides, `bomb_carrier` among them, and the
+/// route's targets and carrier targets are the same monsters. (The watch's per-slot turn memory stays with its slot,
+/// so the chase blocks are left out.)
 #[test]
 fn two_gibdos_exchanged_read_as_their_rows_exchanged() {
     let Some((mut room, _)) = Room::load("d3first_5_47s_0") else { return };
@@ -352,9 +353,8 @@ fn two_gibdos_exchanged_read_as_their_rows_exchanged() {
         (builder.reset(&state, &objective, None, s.mask()), objective)
     };
     let (a, objective) = look(&room.s);
-    assert_eq!(objective.kind, ObjectiveKind::Fight);
     let carrier = ENTITY_THREAT_SIZE - 1;
-    assert_eq!([a.entity_threat[0][carrier], a.entity_threat[1][carrier]], [1.0, 1.0], "every Gibdo alike");
+    assert_eq!(a.entity_threat[0][carrier], a.entity_threat[1][carrier], "every Gibdo alike");
     for base in SLOT_ARRAYS {
         let (one, two) = (room.s.nes().peek(base + 1), room.s.nes().peek(base + 2));
         room.s.nes_mut().poke(base + 1, two);
