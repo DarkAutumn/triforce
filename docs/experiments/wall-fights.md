@@ -291,6 +291,9 @@ monster, its kills a visit, the frame it goes down and the frame the wall opens,
   the visits that hold the fields; `wall_bomb_laid_frame` says how early. Today's order lays it after the fight, so
   `laid_alive` is 0 there (the off arm's baseline). `wall_fights records` prints it as the first wall bomb column,
   `live` (`wall_goal` in `record_rows`), beside `alive`, the mean living monsters over the visits that laid one.
+  With the room listed the order all but guarantees it (the wall is the objective until a bomb is down, and the
+  bomb comes on demand on the empty bag of about 6 visits of 10), so in an arm with the switch on `live` says the
+  order ran, not that the network chose the line: a diagnostic, not the pass (§9, 4).
 - *The bonus*: `wall_bomb_hits` (monsters those bombs hit) and `wall_bomb_kills` (those they killed), the table's
   `hit` (share of visits with a hit) and `kills` (a visit). They are the look-ahead's credit on the laying step,
   so a Stalfos that walks into the blast later is missed; `wall_fights passes` on the arm's replays counts those
@@ -348,11 +351,14 @@ room). The costs are estimates from round 41's runs and today's queue.
 4. **Arm A, 1x53 first and alone**: 1x53 listed in `wall_fight_rooms` and no other room, a PPO arm from 2.0.2.0's
    network on the Dungeon 1 keys (round 41's recipe: 100 iterations of 16,384 decisions, about 40 minutes at 700
    decisions a second), then 1000 chains of the Dungeon 1 segment with it and without (minutes each) and
-   `wall_fights records` on both. Passing (the owner's goal, §7): most of 1x53's visits lay the wall's bomb with
-   monsters alive (`wall_bomb_laid >= 1`, `wall_bomb_laid_alive >= 1`) at equal success and hearts; hits and kills
-   by it (`wall_bomb_hits`, `_kills`) a bonus; fewer frames a visit the hoped-for result.
+   `wall_fights records` on both. Passing leads with what the run is judged on (§7): 1x53's visits succeed (out N,
+   the segment's games finished) no less often and lose no more hearts a visit than without the switch, and their
+   frames a visit are compared (fewer is the gain the order is for; more is its cost, reported as such). `live`
+   (the owner's goal, §7) is a diagnostic beside them: the switch all but guarantees it, so it shows the order
+   ran; hits and kills by the wall's bomb (`wall_bomb_hits`, `_kills`) are the bonus, the part of his goal the
+   network has to find for itself.
 5. **Arm B**: arm A with `reward.wall_bomb_kill` on stalfos-keese-gel (one more arm, the same cost), if A's wall
-   bombs go down with monsters alive but catch none (`wall_bomb_hits` 0), or A misses the goal. **Blocked until the
+   bombs go down with monsters alive but catch none (`wall_bomb_hits` 0), or A fails its pass. **Blocked until the
    look-ahead's take-back lands** (wall65's review, Dec 3). The term pays the kills the look-ahead predicts on the
    step that lays the bomb, and nothing takes them back when the fight beside the fuse spoils them: a swing knocks
    a Stalfos out of the blast, 5x24's problem (Bombs68, `~/zelda/2.0.3.0-bomb-lookahead.md`). The ledger

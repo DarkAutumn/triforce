@@ -844,9 +844,10 @@ thing and have to be taught again. Swept from this backlog Nov 23 (the lead):
     until the look-ahead's take-back for 5x24 lands: wall-fights.md §9, 5); the visit's wall bomb in the chain
     record (`wall_bomb_*`) and read from any replay (`wall_fights passes`). Scripted demonstrations of his line are
     allowed (Dec 3). The goal for this run (the owner, Dec 3, 1x53): "a reminder this run we want to try to get the
-    agent to bomb the wall while enemies are alive, bonus if they hit enemies": arm A lists 1x53 alone, measured by
-    `wall_bomb_laid` with `wall_bomb_laid_alive` >= 1 (the goal) and `wall_bomb_hits` / `_kills` (the bonus). His
-    takes, his answers to its six open questions and every measurement wait.
+    agent to bomb the wall while enemies are alive, bonus if they hit enemies": arm A lists 1x53 alone and passes on
+    success, hearts and frames a visit; `wall_bomb_laid` with `wall_bomb_laid_alive` >= 1 (the goal, which the switch
+    all but guarantees) is a diagnostic and `wall_bomb_hits` / `_kills` the bonus. His takes, his answers to its six
+    open questions and every measurement wait.
 
 - **The blue Wizzrobe's movement as an input, for a later retrain** (the owner, Nov 27: "Leave it out [of the
   shooter key] but add to the backlog to investigate later. [...] the blue wizzrobes are less interesting in when
