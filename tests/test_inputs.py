@@ -17,7 +17,7 @@ import torch
 
 from triforce import build, job, paths, registry, train
 from triforce.inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, check_task,
-                             declaration, track_starts, untracked)
+                             declaration, track_starts, untracked, unwatched_track_points, watch_note)
 from triforce.runner import Policies, Route, RunnerError, check_configs, check_inputs, check_team, switched_reads
 from triforce.specialist import SpecialistConfig, load_specialist, task_files
 
@@ -83,6 +83,27 @@ def test_every_seed_state_has_a_track_or_is_declared_untracked(zol, tmp_path):
     assert f"curriculum.untracked: ['{glob}']" in str(refused.value)
     declared = zol.replace(curriculum={'enabled': True, 'untracked': [glob]})
     assert len(check_curriculum(declared, tracked, REPO_STATES_DIR)) == len(seeds) - 1
+
+
+def test_track_points_inside_the_room_without_a_watch_are_reported_not_refused(zol, game, tmp_path):
+    """2.0.3.0 (FableObs70; the owner's question): a curriculum point past ``0000`` saved without the watch (every
+    track explored before ``TFZSTATE`` 7) starts unwatched; the preflight names them per track and refuses nothing."""
+    old = sorted((ROOT / 'corpus' / 'states').glob('*.tfzstate'))[0].read_bytes()      # TFZSTATE 6
+    game.load('start')
+    game.act('MOVE N 16')
+    watched = game.save_state()                                                       # TFZSTATE 7 with the watch
+    tracks = _tracks(tmp_path / 'tracks', ['a_0', 'b_0'])
+    for track, points in (('a_0~t0', [old, old, watched, old]), ('b_0~t1', [old, watched])):
+        for index, data in enumerate(points):
+            (tracks / track / f'{index:04}.state').write_bytes(data)
+    assert unwatched_track_points(tracks) == {'a_0~t0': ['0001', '0003']}
+    note = watch_note(zol, str(tracks))
+    assert note.startswith(f'{zol.name}: 2 curriculum track points inside the room carry no watch') and \
+        note.endswith('tracks: a_0~t0 (2)'), note
+    assert watch_note(zol, None) is None and watch_note(zol, str(tmp_path / 'none')) is None
+    for index, data in enumerate([old, watched, watched, watched]):
+        (tracks / 'a_0~t0' / f'{index:04}.state').write_bytes(data)
+    assert unwatched_track_points(tracks) == {} and watch_note(zol, str(tracks)) is None
 
 
 def test_a_declaration_never_covers_a_tracked_state():

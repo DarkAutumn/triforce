@@ -665,7 +665,8 @@ pub(crate) fn overrides(values: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(Var
 /// What a `TFZSTATE` file says of itself, whatever ROM it was saved with (`zcore::state_file::inspect`): `version`
 /// (6: the machine alone; 7: sections beside it), `flags`, `rom_sha1` (hex), `sections` (`{tag: bytes}`), `watch`
 /// (the version of the watch it carries, `zelda::watch`; None: it carries none, so play from it starts unwatched)
-/// and `watch_read` (this build reads that version, `WATCH_VERSION`: a watch of another version is not loaded).
+/// and `watch_read` (this build reads that version, `WATCH_VERSION`: a file whose watch is of another version is
+/// refused by every load, `zelda::state_file::snapshot`).
 #[pyfunction]
 pub fn state_info<'py>(py: Python<'py>, data: &[u8]) -> PyResult<Bound<'py, PyDict>> {
     let (rom, file) = state_file::inspect(data).map_err(|e| StateFormatError::new_err(e.0))?;

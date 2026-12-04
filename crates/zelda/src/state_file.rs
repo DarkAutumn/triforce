@@ -7,9 +7,10 @@
 //!
 //! A watch that never saw a frame is not written: the file then says, truthfully, that it carries none. A file
 //! without the section (version 6; one the emulator alone wrote, `zcore::state_file::encode`: a replay's cut states,
-//! the power-on idle states, `tf`'s) and a file whose section is of another version ([`watch::SECTION_VERSION`])
-//! give a snapshot never watched, as every file did before version 7. `total_frames` and `steps` are the session's
-//! own counts and no part of a file: 0 in a decoded snapshot.
+//! the power-on idle states, `tf`'s) gives a snapshot never watched, as every file did before version 7; a file whose
+//! section is of a version this build does not read ([`watch::SECTION_VERSION`]) is refused by name, never loaded
+//! as unwatched (missing is an error). `total_frames` and `steps` are the session's own counts and no part of a
+//! file: 0 in a decoded snapshot.
 
 use crate::SessionSnapshot;
 use crate::watch::{self, Watch};
@@ -35,11 +36,10 @@ pub fn decode(rom: &Rom, bytes: &[u8]) -> Result<SessionSnapshot<MachineState>, 
 }
 
 /// A decoded state file as a snapshot: the machine, the file's flags, the watch its section holds (the module doc:
-/// never watched without one this build reads). A section of this build's version that is no whole watch is
-/// refused.
+/// never watched without one). A section of another version, or of this build's that is no whole watch, is refused.
 pub fn snapshot(file: StateFile) -> Result<SessionSnapshot<MachineState>, StateFormatError> {
     let watch = match file.section(watch::SECTION) {
-        Some(bytes) => Watch::decode(bytes).map_err(StateFormatError)?.unwrap_or_default(),
+        Some(bytes) => Watch::decode(bytes).map_err(StateFormatError)?,
         None => Watch::default(),
     };
     Ok(SessionSnapshot {
@@ -53,7 +53,7 @@ pub fn snapshot(file: StateFile) -> Result<SessionSnapshot<MachineState>, StateF
 }
 
 /// What a state file says of its watch: the version of its section (None: it carries none), and whether this build
-/// reads that version (a section it does not read loads never watched).
+/// reads that version (a file whose section it does not read is refused by [`snapshot`]).
 pub fn watch_version(file: &StateFile) -> Option<(u16, bool)> {
     let version = Watch::section_version(file.section(watch::SECTION)?)?;
     Some((version, version == watch::SECTION_VERSION))

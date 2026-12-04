@@ -633,7 +633,7 @@ fn replay_clip_writes_a_replay_for_each_visit() {
 
 /// `tf state info`: a line a file with its version, its sections and the watch it carries (`zelda::watch`): a
 /// version 6 state of the corpus has none, nor has a version 7 file the emulator wrote; a file with the watch's
-/// section says its version, and one of a version this build does not read says so. No state: exit 2.
+/// section says its version, and one of a version this build does not read says a load refuses it. No state: exit 2.
 #[test]
 fn state_info_says_what_a_state_file_carries() {
     if !have_rom() {
@@ -662,7 +662,7 @@ fn state_info_says_what_a_state_file_carries() {
             "TFZSTATE 7, flags 1, no sections, no watch".to_owned(),
             format!("TFZSTATE 7, flags 2, sections WTCH {size}, watch {SECTION_VERSION}"),
             format!(
-                "TFZSTATE 7, flags 0, sections WTCH {size}, watch {} (not read: this build reads {SECTION_VERSION})",
+                "TFZSTATE 7, flags 0, sections WTCH {size}, watch {} (refused: this build reads {SECTION_VERSION})",
                 SECTION_VERSION + 1
             ),
         ]

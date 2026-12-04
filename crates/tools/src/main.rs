@@ -673,7 +673,7 @@ fn describe_state(file: &::zcore::state_file::StateFile) -> String {
     let read = zelda::watch::SECTION_VERSION;
     let watch = match file.section(zelda::watch::SECTION).and_then(zelda::watch::Watch::section_version) {
         Some(version) if version == read => format!("watch {version}"),
-        Some(version) => format!("watch {version} (not read: this build reads {read})"),
+        Some(version) => format!("watch {version} (refused: this build reads {read})"),
         None => "no watch".to_owned(),
     };
     format!("TFZSTATE {}, flags {}, {sections}, {watch}", file.version, file.flags)

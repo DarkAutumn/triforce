@@ -136,6 +136,12 @@ fn a_restore_takes_the_snapshots_watch_and_a_state_files() {
         env.restore(&decoded, "unwatched").unwrap();
         assert_eq!(*env.session().state().watch(), Watch::default());
     }
+    // A watch section of a version this build does not read: the file is refused by name, never loaded unwatched.
+    let mut newer = snapshot.watch.encode();
+    newer[..2].copy_from_slice(&(zelda::watch::SECTION_VERSION + 1).to_le_bytes());
+    let newer = zcore::state_file::encode_with(&rom, &snapshot.machine, 0, &[(zelda::watch::SECTION, &newer)]);
+    let refused = common::decode_state(&newer).unwrap_err().to_string();
+    assert!(refused.contains("watch's section is version"), "{refused}");
     // The machine a file holds is the same with the watch and without (`same_machine`), whatever its version.
     assert!(zcore::state_file::same_machine(&rom, &bytes, &version_6(&snapshot)).unwrap());
     // A console reset underneath the session forgets it; a savestate loaded underneath brings its own.

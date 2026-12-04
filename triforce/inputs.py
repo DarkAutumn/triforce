@@ -11,6 +11,8 @@ A task (``specialists/<name>.yaml`` or an experiment's yaml) declares:
   a running pool).
 - ``curriculum.enabled``: a track for **every seed state, except those ``curriculum.untracked`` declares** (globs of
   state names; ``check_curriculum``: a seed state without a track trained without one, seen only in ``run.json``).
+  Reported, not refused (2.0.3.0, an owner question): track points inside the room whose file carries no watch
+  (``watch_note``: ``TFZSTATE`` 6, every track explored before 2.0.3.0), whose starts begin unwatched.
 - ``demos: {files, coeff[, groups]}``: demonstration files the trainings clone; **every file must be in the demos data
   folder**
   (``task_demos``: ``paths.data_dir('demos')``, the checkout's ``target/demos`` while it has one, else the store's
@@ -143,6 +145,37 @@ def check_task(config, states_dir=None, trajectories: Optional[str] = None) -> N
     check_harvested(config, states_dir)
     if trajectories is not None:
         check_curriculum(config, trajectories, states_dir)
+
+
+def unwatched_track_points(trajectories) -> dict[str, list[str]]:
+    """The curriculum's track points inside the room (``NNNN.state`` past ``0000``, the room's entry: a reset from
+    one keeps the saved watch, ``zelda::Session::load_watched``) whose file carries no watch, by track (track ->
+    point names; tracks with none left out). Every track explored before ``TFZSTATE`` 7 is such: its starts begin
+    unwatched (a first look), not as the play that saved them had watched. A file whose watch is of a version this
+    build does not read is refused at load and is not counted here."""
+    out = {}
+    for track in sorted(track_starts(trajectories)):
+        points = sorted(Path(trajectories, track).glob('[0-9][0-9][0-9][0-9].state'))
+        bare = [p.stem for p in points if p.stem != '0000' and _native.state_info(p.read_bytes())['watch'] is None]
+        if bare:
+            out[track] = bare
+    return out
+
+
+def watch_note(config, trajectories: Optional[str]) -> Optional[str]:
+    """The preflight's report on the starts inside a room that carry no watch (``unwatched_track_points``), or None.
+    A report, not a refusal: refusing them would refuse every curriculum training until the tracks are explored
+    again (an owner question, 2.0.3.0); door states load without a watch anyway (the load drops it)."""
+    if trajectories is None or not Path(trajectories).is_dir():
+        return None
+    bare = unwatched_track_points(trajectories)
+    if not bare:
+        return None
+    count = sum(len(points) for points in bare.values())
+    tracks = ', '.join(f'{track} ({len(points)})' for track, points in bare.items())
+    return (f"{config.name}: {count} curriculum track points inside the room carry no watch (TFZSTATE 6, or none "
+            f"saved) in {trajectories}: their starts begin unwatched, not as the play that saved them had watched; "
+            f"tracks: {tracks}")
 
 
 def task_demos(config) -> tuple[list[Path], Optional[float], Optional[list[str]]]:

@@ -2925,7 +2925,8 @@ saved in state files (a format bump; every state is re-walked for the new route 
   always were). The shipped states, tracks, harvests, corpus states and every replay's embedded states stay as they
   are, load unwatched as they always did, and are never converted; this build writes version 7. Decoding refuses a
   bad checksum, bytes after the body, bytes after the machine that are no whole section, a tag twice or not
-  printable, sections over 64 KiB and a machine that fails `MachineState::validate`.
+  printable, sections over 64 KiB and a machine that fails `MachineState::validate`; and a watch section of a
+  version this build does not read (`Watch::decode`: by name, never loaded as no watch; missing is an error).
 - **Who writes the watch.** Every state a session writes goes through `zelda::state_file::encode` (every
   `StateStore`: `Game.save_state`/`save_state_file`, `Snapshot.state_file`/`to_bytes` (pickles), `LiveGame.state_file`,
   the explorer's track points, the chain's harvests, a recording's END, KEYFRAME and CHECKPOINT states). A state the
@@ -2956,7 +2957,7 @@ saved in state files (a format bump; every state is re-walked for the new route 
   (each task's start states and track points by format).
 - **A new memory in the watch** (a field of `Watch` or of a struct in it): its type derives `serde`'s traits; bump
   `SECTION_VERSION` and the pin of `zelda::watch`'s test `the_sections_layout_is_pinned`, which fails on any change
-  of the bytes (sections of the version before then load unwatched; a decoder for them in `Watch::decode` keeps
+  of the bytes (sections of the version before are then refused by name; a decoder for them in `Watch::decode` keeps
   them); name in `Watch::remembers` any byte it stands for that a reset could write; say in
   `Session::load_watched` whether a door's load may keep it. Neither `TFZSTATE`'s version nor `REPLAY_VERSION`
   moves.

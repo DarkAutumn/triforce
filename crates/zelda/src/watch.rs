@@ -22,15 +22,16 @@
 //! with the machine). It lies beside the machine, never in it: the machine is the emulated console, which replay
 //! verification compares byte for byte and the emulator alone must reproduce; the watch is this crate's memory of the
 //! frames a session saw, which the emulator knows nothing of. A file without the section (every version 6 file, and a
-//! state the emulator alone wrote: a replay's cut, `tf`'s states) or with a section of another version starts
-//! unwatched, as above. What a load does with a saved watch is `Session::load_watched`'s rule (kept mid-room, dropped
-//! at a door); a restore (`Session::restore`) takes it as it is.
+//! state the emulator alone wrote: a replay's cut, `tf`'s states) starts unwatched, as above; a section of a version
+//! this build does not read is refused by name ([`Watch::decode`]), never loaded as no watch. What a load does with a
+//! saved watch is `Session::load_watched`'s rule (kept mid-room, dropped at a door); a restore (`Session::restore`)
+//! takes it as it is.
 //!
 //! **Adding a memory** (a field of [`Watch`] or of a struct in it): its type derives `serde`'s two traits; bump
 //! [`SECTION_VERSION`] and the pin in `the_sections_layout_is_pinned`, which fails on any change of the bytes
-//! (sections of the version before then load unwatched; a decoder for them in [`Watch::decode`] keeps them); name in
-//! [`Watch::remembers`] any byte it stands for that a reset could write; and say in `Session::load_watched` whether a
-//! door's load may keep it (today nothing is kept there).
+//! (sections of the version before are then refused by name; a decoder for them in [`Watch::decode`] keeps them);
+//! name in [`Watch::remembers`] any byte it stands for that a reset could write; and say in `Session::load_watched`
+//! whether a door's load may keep it (today nothing is kept there).
 
 use std::borrow::Cow;
 
@@ -389,22 +390,25 @@ impl Watch {
         bytes.first_chunk().map(|v| u16::from_le_bytes(*v))
     }
 
-    /// The watch a [`SECTION`] section holds; None for a section of another version (this build cannot read it: the
-    /// state starts unwatched). A section of this version that is not a whole watch is refused: the file's checksum
-    /// passed, so its writer was wrong.
-    pub fn decode(bytes: &[u8]) -> Result<Option<Watch>, String> {
+    /// The watch a [`SECTION`] section holds. A section of a version this build does not read is refused by name, not
+    /// loaded as no watch (AGENTS.md: missing is an error, never "none"): a state whose memory would silently vanish
+    /// is no state to start from. A section of this version that is not a whole watch is refused too: the file's
+    /// checksum passed, so its writer was wrong.
+    pub fn decode(bytes: &[u8]) -> Result<Watch, String> {
         let Some(version) = Watch::section_version(bytes) else {
             return Err("the watch's section is too short for its version".into());
         };
         if version != SECTION_VERSION {
-            return Ok(None);
+            return Err(format!(
+                "the watch's section is version {version}, this build reads version {SECTION_VERSION} only"
+            ));
         }
         let (watch, rest): (Watch, _) =
             postcard::take_from_bytes(&bytes[2..]).map_err(|e| format!("bad watch section: {e}"))?;
         if !rest.is_empty() {
             return Err("trailing bytes after the watch".into());
         }
-        Ok(Some(watch))
+        Ok(watch)
     }
 
     /// Whether a memory stands for the byte at CPU RAM `addr`: a monster slot's bytes the watch compares frame to
@@ -1409,7 +1413,7 @@ mod tests {
         assert!(matches!(w.slot(2).memory, Memory::Aquamentus { .. }) && matches!(w.slot(4).memory, Memory::Gohma { .. }));
         let bytes = w.encode();
         assert_eq!(Watch::section_version(&bytes), Some(SECTION_VERSION));
-        let mut again = Watch::decode(&bytes).unwrap().expect("this build's version");
+        let mut again = Watch::decode(&bytes).unwrap();
         assert_eq!(again, w);
         assert_eq!(again.encode(), bytes);
         for frame in 0..120 {
@@ -1421,17 +1425,18 @@ mod tests {
             assert_eq!(again, w, "frame {frame}");
         }
         // One that never saw a frame comes back as that.
-        assert_eq!(Watch::decode(&Watch::default().encode()).unwrap(), Some(Watch::default()));
+        assert_eq!(Watch::decode(&Watch::default().encode()).unwrap(), Watch::default());
     }
 
     #[test]
-    fn a_section_of_another_version_is_no_watch_and_a_damaged_one_is_refused() {
+    fn a_section_of_another_version_or_a_damaged_one_is_refused() {
         let bytes = watched().0.encode();
         for version in [SECTION_VERSION + 1, 0] {
             let mut other = bytes.clone();
             other[..2].copy_from_slice(&version.to_le_bytes());
             assert_eq!(Watch::section_version(&other), Some(version));
-            assert_eq!(Watch::decode(&other).unwrap(), None);
+            let refused = Watch::decode(&other).unwrap_err();
+            assert!(refused.contains(&format!("version {version}, this build reads version {SECTION_VERSION}")));
         }
         assert_eq!(Watch::section_version(&bytes[..1]), None);
         assert!(Watch::decode(&bytes[..1]).unwrap_err().contains("too short"));
@@ -1440,8 +1445,8 @@ mod tests {
     }
 
     /// Pins what a [`Watch`] with every kind of memory serializes to. A field added, removed, moved or retyped
-    /// anywhere in it changes these bytes: bump [`SECTION_VERSION`] (a file of the version before then loads
-    /// unwatched instead of being misread), then pin the new length and digest (the module doc, "Adding a memory").
+    /// anywhere in it changes these bytes: bump [`SECTION_VERSION`] (a file of the version before is then refused by
+    /// name instead of being misread), then pin the new length and digest (the module doc, "Adding a memory").
     #[test]
     fn the_sections_layout_is_pinned() {
         let last = Last { counter: 7, pause: 0, submenu: 1, flute: 2, brightening: 0, play: true, cycle: 3, room: true };
@@ -1480,7 +1485,7 @@ mod tests {
             };
         }
         let bytes = w.encode();
-        assert_eq!(Watch::decode(&bytes).unwrap(), Some(w));
+        assert_eq!(Watch::decode(&bytes).unwrap(), w);
         // FNV-1a.
         let digest = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
         assert_eq!(
