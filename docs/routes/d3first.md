@@ -314,8 +314,10 @@ under its name switches them on there):
   the wall, the fight, the four, out with 8; with 4 or fewer the order as before (in with 4, out with 7).
   Every bag test of these rules counts Link's own bombs, never a cheated wall bomb in the bag (docs/architecture.md
   "Link's own bombs").
-- `wall_fight_rooms: []` (2.0.3.0, off: no room is listed; the owner, Nov 30: "push hard north, drop the bomb to
-  open the wall (hopefully kill stalphos with the bomb too) and fight stalphos while waiting for the bomb to go off";
+- `wall_fight_rooms: [{level: 1, room: '0x53'}]` (2.0.3.0; 1:0x53 alone, on in stage 1: decisions 2026-12-05
+  "Stage 1's open choices", the owner: "definitely on now, don't let teachers learn bad habits then try to train it
+  out of them"; the owner, Nov 30: "push hard north, drop the bomb to open the wall (hopefully kill stalphos with the
+  bomb too) and fight stalphos while waiting for the bomb to go off";
   docs/experiments/wall-fights.md). Listed, on a step leaving the room through its own bomb wall the wall comes
   before the room's fight and its treasure: the objective is the spot the wall is bombed from until a bomb is laid
   there (on demand with an empty bag), then today's order while the fuse runs. With an empty bag a step that takes

@@ -1082,8 +1082,8 @@ impl GameCompletion {
         self.bomb_rules.wall_first_rooms.contains(&location) && self.leaves_by_bomb_wall(location)
     }
 
-    /// The current step leaves `location`, a room of the route's `bomb_rules: {wall_fight_rooms}` (2.0.3.0; none on
-    /// `d3first` today), through one of the room's own bomb walls.
+    /// The current step leaves `location`, a room of the route's `bomb_rules: {wall_fight_rooms}` (2.0.3.0; 1:0x53
+    /// alone on `d3first`), through one of the room's own bomb walls.
     fn wall_fight_step(&self, location: MapLocation) -> bool {
         self.bomb_rules.wall_fight_rooms.contains(&location) && self.leaves_by_bomb_wall(location)
     }
@@ -2231,7 +2231,7 @@ impl GameCompletion {
         let clear = rule == Some(TreasureRule::Clear);
         let mut kind = ObjectiveKind::None;
         let mut tiles = Vec::new();
-        // 2.0.3.0 (`wall_fight_rooms`, none listed today): the wall the step leaves through comes before the room's
+        // 2.0.3.0 (`wall_fight_rooms`, 1:0x53 on `d3first`): the wall the step leaves through comes before the room's
         // fight and its treasure; the objective is then the way out, the spot the wall is bombed from.
         if self.wall_before_fight(state) {
             self.rooms.insert(loc, item);

@@ -254,11 +254,13 @@ to read), and its cost is one question for the owner (the cheated bomb as a weap
 (§8, 7): scripted demonstrations of his line may be cloned; they stay third because they need his takes and a
 Stalfos fighter, and an order that teaches the line alone costs neither.
 
-Built on `wall65`, all off:
+Built on `wall65`, all off. Since Dec 5 (decisions 2026-12-05 "Stage 1's open choices", the owner: "definitely on
+now, don't let teachers learn bad habits then try to train it out of them") routes.yaml lists 1x53 on `d3first`,
+and no other room: the first switch is on there.
 
 | switch | default | on |
 |---|---|---|
-| routes.yaml `bomb_rules: d3first: wall_fight_rooms: [{level, room}, ...]` | absent: no room | the wall first on the listed rooms' steps through their own bomb wall (`GameCompletion::wall_before_fight`, objectives.rs:1166) |
+| routes.yaml `bomb_rules: d3first: wall_fight_rooms: [{level, room}, ...]` | absent: no room (shipped since Dec 5: `[{level: 1, room: '0x53'}]`) | the wall first on the listed rooms' steps through their own bomb wall (`GameCompletion::wall_before_fight`, objectives.rs:1166) |
 | task `reward: {wall_bomb_kill: V}` | 0, absent from the task's JSON | `reward-wall-bomb-kill`: V a monster the wall's bomb kills (`rewards::add_wall_bomb_kill`), taken back with the bomb's other credit when the kill doesn't land (2.0.3.0) |
 
 and, always on because they change no play: the chain record's `wall_bomb_*` fields and the tools of §7.
@@ -267,7 +269,7 @@ Tests: `crates/env/tests/wall_fights.rs` plays the four walked states in chains 
 door, no BOMB at the wall, no on-demand bomb, the record empty, the wall after the fight; on: the wall's spot from
 the door, BOMB there, cheated only from 1x53's empty bag, FIGHT the moment it is down, no second bomb, the wall open
 about 80 frames after its bomb, the record; 3x5b's empty and full bags and 9x20's clips way the same listed or not);
-`crates/zelda/src/game_map.rs` (the key loads, none is listed, a room without such a step is refused);
+`crates/zelda/src/game_map.rs` (the key loads, 1x53 alone is listed, without the line none is, a room without such a step is refused);
 `crates/zelda/src/wall_fights.rs` (the four rooms, the near misses); `crates/env/tests/critic.rs` and
 `crates/env/src/config.rs` (the term and the record); `tests/test_wall_fights.py` (the finder, the tasks' JSON, the
 tools). No schema changes: no observation column, action or state byte means something else with the switch off,
@@ -276,7 +278,7 @@ four rooms and 8x6e (40 seeds, 14,536 decisions, 44 bombs laid: masks, observati
 same digest on this branch as on its base (`fd6991c5...`).
 
 Not built: the demonstration rule (it needs the take and the switch on in the route data it runs with), any reward
-weight, any listed room.
+weight. Listed: 1x53 alone (Dec 5).
 
 ## 7. What is measured
 
