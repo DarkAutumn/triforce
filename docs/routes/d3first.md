@@ -651,7 +651,8 @@ driver `~/git/triforce-stage78/target/s78/walk/drive.py`, Walk58's last segment 
   take with four waits reaches the stairs unhit, `target/s78/walk/clip61.json`), and `9_32s` (274) from the walk's own
   `9_42s` by `r29_demos.py ganon` (20 of 20 won from 14 hearts, 4.75 lost on average), staged with a walk record as
   Walk58's `stage_ganon.py` did. Link enters Level 9 with 14 containers and 6 bombs, passes Patra 1 at 9:0x16 with 5
-  (`clear: false`, the plan), and reaches Ganon with 8.
+  (`clear: false`, the plan), holds 8 from 9:0x70's cellar to 9:0x20 (four taken in 9:0x05), and reaches Ganon with
+  5.
 - **16 doors are no door of the route any more** and left with the install (`install --partial`: the states dir,
   the walk record, the manifest): `0_38s_v2`, `0_47e`, `0_47cave`, `0_47c`, `0_48n`, `0_48w_v2`, `9_26n`, `9_26e`,
   `9_27w`, `9_27n`, `9_17s`, `9_17n`, `9_07s`, `9_07c`, `9_00cave`, `9_16s`. Their rooms stay tagged for a Link who
@@ -664,14 +665,25 @@ driver `~/git/triforce-stage78/target/s78/walk/drive.py`, Walk58's last segment 
   walk): docs/retrospectives/2.0.3.md "The data for stage 1".
 - `tests/fixtures/ganon_schema11.json` re-recorded on schema 11 code from the walk's `9_42s` (tests/test_obs_schema12.py).
 - **The hearts and bombs table** (`chain_hp.d3first.json`) refitted from 2.0.2.0's whole games on this walk; its
-  doors from 0x28 on stay unfitted (2.0.2.0 played the ring's stretch there) and draw the generation's fallback,
-  Ganon's door its own (`specialists/d3first/ganon.yaml`, M23).
+  doors from 0x28 on stay unfitted (2.0.2.0's chains part from the route at step 232) and draw the generation's
+  fallback, Ganon's door its own (`specialists/d3first/ganon.yaml`, M23).
+- **The reset rule's table** (`entry_rule.d3first.json`): rebuilt on this walk on Dec 5 (`r43_seeds.py reach` and
+  `rule`; FableData82's P1, M25). Until then 13 re-walked doors (`0_27e`, `0_17s`, `0_07s`, `0_06e`, `0_05e`, `9_06s`,
+  `9_05e`, `9_63c`, `9_62e`, `9_61e`, `9_20c`, `9_10s`, `9_10c`) planned the old walk's `$524`, and the tracks of
+  `261204-gen8` there were explored in those layouts; their tracks were built again (`261205-gen9`). The five
+  overworld doors keep the old walk's values among their others. `python -m triforce.start_audit` flags a walked door
+  whose recorded `$524` is not its planned value (`PLANNED`).
 - **The heart-value table** (`heart_value.d3first.json`): rows 0-228 as fitted; from 229 no curves
   (`--unfit-from 229`, its `unfitted`): no heart priced in Level 9 and on the leg to it until the route's own chains
   refit it. The realigned rows had been fitted from 2.0.0.0's chains with 15 containers and the ring's quarter
   damage from 9:0x06 on.
-- **Not yet**: the lab's yardstick and reference (`triforce/lab/bench*.json`, `reference*.json` name harvested
-  states of the retired doors); chain segments cut at step numbers after 231 (6 lower to 0x16, 17 lower after it).
+- **Chain segments**: the route's segments are cut at rooms (`eval_batch.D3FIRST_SEGMENTS`, `D3FIRST_TARGETS`), and
+  no live script stops a `d3first` chain at a step after 228 (the old ones, `r28_d8_baseline.sh` and `r56_chains.sh`'s
+  comment, are `d2first`'s or history).
+- **Not yet: the lab's yardstick** (`triforce/lab/bench*.json`, `reference*.json`): 2.0.0.3's, its entries harvested
+  on the route with the ring (40 and 84 of them at retired doors), its references played by networks no code since
+  schema 11 loads. A rebuild needs a harvest by a network that plays today's code, so stage 2's student at the
+  earliest; stage 1 is judged on whole routes and does not use it.
 
 **How 2.0.3.0 is measured against 2.0.2.0** (the owner, Dec 3): "We are expecting a pretty big dropoff in d9
 completions with dropping the heart and red ring, this is expected. You should compare the success rate up to the

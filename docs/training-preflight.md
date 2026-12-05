@@ -229,6 +229,11 @@ nothing.
   table older than the walk or the route is a question: what made it, and does it still describe today's play?
 - `python scripts/experiments/r40_route.py check` (a job): every `d3first` state against the route's ledger (keys,
   items, containers, taken flags).
+- After any walk (a segment's too): the tables made from the walk are rebuilt on it before anything is explored or
+  trained, the reset rule (`scripts/experiments/r43_seeds.py reach` then `rule`, `triforce/entry_rule.<ns>.json`) and
+  the hearts and bombs table (`python -m triforce.chain_hp --model VERSION`), and `python -m triforce.start_audit`
+  (a job) is clean: its `PLANNED` row is a walked door whose `$524` the rule does not plan, so the resets and every
+  track explored there in the route's layout serve another walk's layout (M25).
 - A route that changed after its walk (2.0.3.0: `d3first` without the red ring's stretch and 0x47's heart):
   `python -c "from triforce import entry_states as e; print(e.pending_walk('d3first'))"` names the doors that wait
   for the next walk (`rebuild`: walked on the route before the change, or to another exit than its step's now;
@@ -272,7 +277,8 @@ routes (M22).
 
 **Behind it:** [M2](training-mistakes.md#m2-harvested-states-from-another-route-or-an-old-route-order-nov-22-nov-24),
 [M3](training-mistakes.md#m3-data-built-on-an-old-walk-or-an-old-schema-nov-23-29),
-[M22](training-mistakes.md#m22-the-chain_hp-table-both-generations-drew-from-was-made-from-older-chains-than-the-starts-it-served-nov-20-dec-2).
+[M22](training-mistakes.md#m22-the-chain_hp-table-both-generations-drew-from-was-made-from-older-chains-than-the-starts-it-served-nov-20-dec-2),
+[M25](training-mistakes.md#m25-the-reset-rules-table-was-not-rebuilt-after-a-segment-walk-dec-4-5).
 
 ## P3. The settings the task files carry
 

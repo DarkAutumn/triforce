@@ -365,7 +365,8 @@ room). The costs are estimates from round 41's runs and today's queue.
    record's resumption); the audit clean. Between the two, the kills since the last hit differ at some doors (`$50`
    and `$627`: `1_33s` 2 against 0; `1_22c`, `1_23w`, `1_33n`, `1_43n`, `1_44w` 0 against 1): Link was hit in other
    rooms than on the old walk. The curriculum tracks of 261204-gen8 on these doors (goriya's `1_23w` and `1_44w`,
-   trap-room's `1_22c`) were explored from the old doors' counts. The walk record's resumption
+   trap-room's `1_22c`) were explored from the old doors' counts; Stage78 explored them again from the new doors
+   (`261205-gen9`). The walk record's resumption
    (`walks."261129-104750".resumed[0]` in `triforce/states/d3first_walk.json`) says `dirty: true` at `40f2b881`: the
    two uncommitted files then were docs alone (Fix81Wall), so the code that walked is the commit's.
 4. **Arm A, 1x53 first and alone**: 1x53 listed in `wall_fight_rooms` and no other room, a PPO arm from 2.0.2.0's

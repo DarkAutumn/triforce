@@ -5,6 +5,8 @@
 # 2.0.3.0 (Stage78, Dec 4): the generation's tracks and demonstrations, built on r42-int a07fc69c (the frozen gen34)
 # for the walk without the red ring, state format 7 and observation schema 12, while the store's current snapshots
 # stay 2.0.2.0's (261129-gen7, 261129-gen5) for everything still trained or measured on main. Drop this file when
-# the lead makes them current (`triforce-lead data set-current`).
-trajectories: 261204-gen8
+# the lead makes them current (`triforce-lead data set-current`). Dec 5: trajectories 261205-gen9, gen8 with the tracks
+# of 16 doors built again (the reset rule rebuilt on the walk, M25; Fix81's Dungeon 1 re-walk); then 261205-gen10, gen9
+# and three tracks of Patra 1's fight branch (9x16 from W at 3 bombs or fewer).
+trajectories: 261205-gen10
 demos: 261204-gen6

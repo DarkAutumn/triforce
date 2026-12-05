@@ -12143,7 +12143,8 @@
      }
     ],
     "start_step": 79,
-    "sha256": "a4d2df6c77ece8c048cf582fdf0523f68fcb3b1fb5aec4a0ac2930438fa33317"
+    "sha256": "a4d2df6c77ece8c048cf582fdf0523f68fcb3b1fb5aec4a0ac2930438fa33317",
+    "source_rewalked": "Fix81 (d1c20606) walked Dungeon 1 again from 1_43s with 1x53's wall first, so d3first_0_37c_v2_0.state is no longer the machine this segment started from (that one carried 13 rupees and other timers; every byte the segment start checks is the same): this segment's doors (steps 80-104) were not walked again, by Fix81's comparison of the two exits"
    },
    "commit": "13798f94e8c8f3ce0e8a857dcc84cacef81f2bf0",
    "dirty": false,

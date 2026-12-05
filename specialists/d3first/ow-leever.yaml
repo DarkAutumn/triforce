@@ -50,7 +50,3 @@ notes: 'Leever rooms (Nov 9): Leevers burrow and surface next to Link, unlike an
   or from E by 0x0c''s wrap exit (the clip way, `0_0be`: switch on): down the stairs into 5:0x76 (`enter-room:5:0x76`).'
 state_routes:
 - d3first
-ram_randomization:
-  fallback_doors:
-    0_48*: 'Retired by route65 (the walk retires the states): 2.0.2.0''s chains entered 0_48n at their step 232, where
-      today''s route enters 0_28s_v2, so the refit files no arrival under either door.'

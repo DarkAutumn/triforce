@@ -24,6 +24,10 @@ be a value real play can hold there.  For each seed state of each task of the ro
 - ``DROP-CYCLE``: `WorldKillCycle` `$52A` above 9 (asm:Drop_SetUpItem's ten columns).
 - ``HELP-DROP``: `HelpDropCount` `$50` above `$0A` (capped there, asm:Obj_EndMetastate).
 - ``HEARTS``: more full hearts than containers.
+- ``PLANNED``: a state the route's walk made by real play (`<route>_walk.json`, `how` in ``WALKED_HOW``) whose `$524`,
+  as the walk recorded it, is not its row's `planned` value (the door's first visit by route step) or is in neither
+  `planned` nor `others` (a later visit): the rule serves a layout the walk did not bring, and the tracks explored in
+  the route's layout hold it too (Stage78, Dec 5: the table not rebuilt after Dungeon 9's walk, M25).
 
 Written, so not checked: the bytes the rule draws, the phase, the pending room's kills.  Valid as they stand: the
 frame counter `$15` (with the phase drawn over the whole cycle, every counter value meets every phase in real play),
@@ -45,7 +49,11 @@ LINK_X, LINK_Y, LINK_DIR = 0x70, 0x84, 0x98
 ROOM_HISTORY, DROP_CYCLE, HELP_DROP = 0x621, 0x52A, 0x50
 HEARTS = 0x66F
 CAVE_MODES = (0x09, 0x0B, 0x0C, 0x10)
-INVALID = ('NOT-PRE-ENTRY', 'NO-DOOR', 'RULE', 'HISTORY', 'DROP-CYCLE', 'HELP-DROP', 'HEARTS')
+INVALID = ('NOT-PRE-ENTRY', 'NO-DOOR', 'RULE', 'HISTORY', 'DROP-CYCLE', 'HELP-DROP', 'HEARTS', 'PLANNED')
+# The walk record's `how` of a door real play under the plan reached (States44, round 44): `r43_seeds.py rule` plans a
+# door by its first such visit.  Any other `how` (9x32's r29 Ganon load, 9x61's clip script into a cellar) drew or
+# scripted its state.
+WALKED_HOW = ('explorer', 'sparkle')
 
 
 def enters_inside(x: int, y: int, facing: int) -> bool:
@@ -117,6 +125,22 @@ def task_files(route: str, families=None) -> list[Path]:
     return [p for p in files if families is None or p.stem in families]
 
 
+def check_walked(rows: list[dict], walked: dict) -> None:
+    """Adds ``PLANNED`` to the rows (``audit_state``'s) of walked states whose recorded `$524` is not what the rule
+    plans for their door: ``walked`` is the walk record's ``doors`` (state file name -> its record)."""
+    visits: dict = {}
+    for row in rows:
+        info = walked.get(row['state'])
+        if 'planned' in row and info and info.get('how') in WALKED_HOW and info.get('spawn_cycle') is not None:
+            visits.setdefault(tuple(row['door']), []).append((info['route_step'], int(info['spawn_cycle']), row))
+    for door in visits.values():
+        door.sort(key=lambda visit: visit[0])
+        for k, (_step, value, row) in enumerate(door):
+            if (value != row['planned']) if k == 0 else (value not in (row['planned'], *row['others'])):
+                row['problems'].append('PLANNED')
+                row['walked_spawn_cycle'] = value
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog='python -m triforce.start_audit', description=__doc__.split('\n')[0])
     p.add_argument('--route', default='d3first')
@@ -137,6 +161,9 @@ def main(argv=None) -> int:
             row = audit_state(game, path, rule)
             row['family'] = task.stem
             rows.append(row)
+    walk = Path(args.states_dir) / f'{args.route}_walk.json'
+    if walk.exists():
+        check_walked(rows, json.loads(walk.read_text()).get('doors', {}))
     if args.out:
         Path(args.out).write_text(''.join(json.dumps(r) + '\n' for r in rows))
     bad = [r for r in rows if r['problems']]

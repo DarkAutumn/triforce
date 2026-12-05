@@ -77,8 +77,3 @@ notes: 'Overworld route rooms whose main threat is the single Zora and its fireb
   heart`: 15 containers; the left one is a potion and leaves no container: `missed`), out, E.'
 state_routes:
 - d3first
-ram_randomization:
-  fallback_doors:
-    0_38s_v2: 'Retired by route65 (the walk retires the state): no route exit of today''s enters it.'
-    0_47*: 'Retired by route65 (the walk retires the states): the heart detour south of 0x47 is skipped, so no route
-      exit of today''s enters 0x47.'
