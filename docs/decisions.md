@@ -4521,7 +4521,9 @@ for stage 1; next, the walk, every track rebuilt, and the teachers.
   depending on the number of hearts (sword beams don't affect him), it's just how many hits link can take before dying.
   Feel free to tune this however makes sense."
 - **1x53's bomb-wall fight on in stage 1** (`wall_fight_rooms`; the owner: "definitely on now, don't let teachers
-  learn bad habits then try to train it out of them"); its track rebuilt under the wall-first objective.
+  learn bad habits then try to train it out of them"). Its track was not rebuilt: stalfos-keese-gel@d3first trains
+  with its curriculum off, so 1x53 has no track; instead the 14 doors from `1_43s` to Dungeon 1's exit were walked
+  again with the wall first and installed (Fix81, `docs/experiments/wall-fights.md` §9, 3).
 - **The Vire's and the Zol's splits priced as one kill** (the owner: "Fix it now. But a vire -> 2x keese should pay
   less than killing a vire in one bomb [...] When link has bombs and when we should use them, bombing vire shouldn't pay
   less than killing vire->2xkeese. This is because using the bomb is safer (kills outright, no keese to hunt down) and
@@ -4531,3 +4533,10 @@ for stage 1; next, the walk, every track rebuilt, and the teachers.
   short, make sure the price is right, and make sure Zol/Gel get the same treatment"): the split pays nothing on
   whatever step sees it; a Vire (with its Keese) and a Zol (with its Gels) is worth one price however it dies, the bomb
   kill net of the bomb's cost the same or slightly more than the sword's way.
+- **"No bomb-hit reward for Keese in 4x31" under the split pricing** (the Dec 4 line above, kept by the lead on Dec 5
+  after the split pricing first replaced it): in the NSU Room a Keese a bomb hurts pays nothing at all, neither
+  `reward-bomb-hit` nor the split child's share (`reward-split-child`), whether the bomb's look-ahead predicted it
+  (the BOMB step) or not (the step its blast lands); a swing on a Keese there still pays the child's share, and a
+  bombed Keese elsewhere its share. The Vire in the same blast pays as any bomb kill (`env::critic::NO_KEESE_BOMB_PAY`).
+  The split pricing's far shot pays no `reward-beam-timed` on a split or a split's child (FableFix81), so the bomb's
+  outright kill of a Vire or a Zol still pays at least the shot's or the sword's way, every term summed.

@@ -407,6 +407,9 @@ pub struct SpecialistEnv<N: Nes, St: StateStore<N::State>> {
     mask_rules: Vec<(zelda::ActionKind, &'static str)>,
     episode_state: String,
     curriculum_tag: Option<CurriculumTag>,
+    /// A curriculum start past its track's first point: that point's bag bombs and room item-taken flag, the room's
+    /// entry facts for the objective ([`GameCompletion::set_start_entry`]).
+    curriculum_entry: Option<(i32, bool)>,
     start_health: f64,
     done: bool,
     verified: HashSet<String>,
@@ -582,6 +585,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             mask_rules: Vec::new(),
             episode_state: String::new(),
             curriculum_tag: None,
+            curriculum_entry: None,
             start_health: 0.0,
             done: true,
             verified: HashSet::new(),
@@ -735,6 +739,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.curriculum_tag = None;
         // A curriculum start (`NNNN.state`) takes its track's seed state's route entry, so it gets the seed's step.
         let mut entry_name = None;
+        let mut first_point = None;
         if name.is_none()
             && let Some(c) = &self.curriculum
         {
@@ -742,9 +747,27 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             if let Some((path, tag)) = c.next(&mut self.rng) {
                 name = Some(path.to_string_lossy().into_owned());
                 entry_name = c.start_state(&tag.0).map(str::to_owned);
+                if tag.1 > 0 {
+                    first_point = c.first_point(&tag.0).map(|p| p.to_string_lossy().into_owned());
+                }
                 self.curriculum_tag = Some(tag);
             }
         }
+        // A curriculum start past its track's first point is inside the room's play: the room's entry facts (the bag,
+        // the treasure's flag) are the track's first point's, as live play would have them (FableRules82 P2: read from
+        // the start itself, a point past the pickup named the carriers again).
+        self.curriculum_entry = match first_point {
+            Some(first) => {
+                let snapshot = self.store.load(&first)?;
+                let view = self.session.restore(&snapshot);
+                let here = view.full_location();
+                let taken = here.level != 0
+                    && !here.in_cave
+                    && zelda::room_state::room_flags(view.ram(), here.value) & zelda::objectives::FLAG_ITEM_TAKEN != 0;
+                Some((view.bombs(), taken))
+            }
+            None => None,
+        };
         let name = match name {
             Some(n) => n,
             None => match &mut self.pool {
@@ -916,6 +939,15 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             &state,
             self.clips_allowed,
         );
+        // A planted clock only where the route's visit must clear the room (the owner, Dec 4: "ONLY for rooms we have
+        // to clear enemies and not just pass through"; FableRules82 P3: a listed room's crossing visit, `clear: false`,
+        // drew it too).
+        let crossing = step.and_then(|i| self.data.map.routes.get(&route)?.get(i)).is_some_and(|s| {
+            matches!(s.clear, Some(zelda::game_map::StepClear::None))
+        });
+        if crossing {
+            self.clock_plant = None;
+        }
         // Round 42: a harvested start is a state the route can be in (`zelda::objectives::start_on_route`: Link's
         // pieces and items are the route's at a step of the room). A handoff harvested on another order of the route
         // is refused, as a removed file is: it trains a room with no correct exit, or with what the route never brings.
@@ -946,6 +978,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.curriculum_tag = None;
         self.episode_layout = None;
         self.drop_bombs = false;
+        self.curriculum_entry = None;
         (self.clock_plant, self.clock_planted) = (None, None);
         self.session.restore(snapshot);
         self.clips_fixed = None;
@@ -1155,6 +1188,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         // The cheated items (a key, a shop's rupees the room needs) are in the state everything below starts from.
         let state = &self.cheats.begin(&mut self.session, &gc);
         gc.set_cheated_bombs(self.cheats.outstanding(CheatItem::Bombs));
+        if let Some((bombs, taken)) = self.curriculum_entry {
+            gc.set_start_entry(bombs, taken);
+        }
         let attached = attach(
             &mut gc,
             None,

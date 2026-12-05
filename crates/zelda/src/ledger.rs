@@ -231,7 +231,12 @@ impl HitFrame {
             if damage == 0 && !killed && !stunned {
                 continue;
             }
-            log.hits.push(FrameHit { frame, slot: slot as u8, damage, killed, stunned, weapons, split });
+            // A bomb's blast (state `$13`) rather than a fire in the same slots ($20 and up).
+            let blast = [BOMB_1, BOMB_2].into_iter().any(|w| {
+                let i = usize::from(w - SWORD);
+                weapons & weapon_bit(w) != 0 && (self.weapons[i].state == 0x13 || after.weapons[i].state == 0x13)
+            });
+            log.hits.push(FrameHit { frame, slot: slot as u8, damage, killed, stunned, weapons, blast, split });
         }
     }
 }
@@ -248,6 +253,9 @@ pub struct FrameHit {
     pub stunned: bool,
     /// The weapon slots that touched it ([`weapon_bit`]); 0: no weapon (a slot emptied).
     pub weapons: u8,
+    /// A bomb's blast touched it (FableReward82 P3: a blast hit the look-ahead did not predict is still a bomb's, in
+    /// the NSU Room's Keese and Manhandla's hands, `env::critic`).
+    pub blast: bool,
     /// A Vire or a Zol split on this frame into its Red Keese or Gels (2.0.3.0, the owner, Dec 5: "the split pays
     /// nothing"): no kill, and no hit `crate::change` credits; `damage` is the HP it had left. What was still to land on
     /// it is dropped ([`FutureCreditLedger::discount`]).
@@ -651,7 +659,8 @@ mod tests {
         for (frame, &(slot, damage, killed, weapon)) in hits.iter().enumerate() {
             let weapons = if weapon == 0 { 0 } else { weapon_bit(weapon) };
             let frame = frame as u64;
-            log.hits.push(FrameHit { frame, slot, damage, killed, stunned: false, weapons, split: false });
+            let blast = matches!(weapon, BOMB_1 | BOMB_2);
+            log.hits.push(FrameHit { frame, slot, damage, killed, stunned: false, weapons, blast, split: false });
             add_hit(&mut observed, slot, damage);
         }
         ledger.discount(8, &log, &mut observed, &mut Vec::new(), &mut Vec::new());
@@ -841,7 +850,8 @@ mod tests {
         ledger.add_prediction(bomb(&[(2, 4)]));
         assert_eq!(logged(&mut ledger, &[(2, 1, false, SWORD)]), vec![], "held for the blast");
         let mut log = FrameLog::default();
-        let split = FrameHit { frame: 9, slot: 2, damage: 3, killed: false, stunned: false, weapons: 0, split: true };
+        let split =
+            FrameHit { frame: 9, slot: 2, damage: 3, killed: false, stunned: false, weapons: 0, blast: false, split: true };
         log.hits.push(split);
         let mut hits = Vec::new();
         ledger.discount(8, &log, &mut hits, &mut Vec::new(), &mut Vec::new());
@@ -910,6 +920,7 @@ mod tests {
             damage,
             killed: true,
             stunned: false,
+            blast: true,
             weapons: weapon_bit(BOMB_1),
             split: false,
         };
@@ -966,6 +977,7 @@ mod tests {
                 killed: true,
                 stunned: false,
                 weapons: weapon_bit(BOMB_1),
+                blast: true,
                 split: false
             }]
         );

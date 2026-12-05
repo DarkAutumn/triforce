@@ -260,6 +260,27 @@ fn a_planted_clock_is_drawn_in_training_resets_of_listed_rooms_only() {
     assert_eq!(draws(true, elsewhere, 100), 0, "no plant in a room not listed");
 }
 
+/// FableRules82 P3 (the owner, Dec 4: "ONLY for rooms we have to clear enemies and not just pass through"): a listed
+/// room entered on a crossing visit (route step `clear: false`: the NSU Room 4:0x31 from E) plants no clock, at any
+/// share; the same room entered on the visit that clears it (from W) does.
+#[test]
+fn a_crossing_visit_of_a_listed_room_plants_no_clock() {
+    let Some(nes) = open_core() else { return };
+    let mut nes = Some(nes);
+    let mut plants = |start: &str| -> usize {
+        let clock = PlantedClock { share: 1.0, ..generation_clock() };
+        let mut env = make_env(nes.take().unwrap(), "vire", start, true, |c| c.ram_randomization.planted_clock = Some(clock));
+        let count = (0..20).filter(|&seed| {
+            env.reset(Some(seed), None).unwrap();
+            env.clock_plant.is_some()
+        }).count();
+        nes = Some(release(env));
+        count
+    };
+    assert_eq!(plants("d3first_4_31e_0"), 0, "4:0x31 from E: a crossing");
+    assert_eq!(plants("d3first_4_31w_0"), 20, "4:0x31 from W: its fight");
+}
+
 /// With a share of 1: the clock goes down within its wait, a fresh dropped clock off the wall lines on a tile Link
 /// reaches, and standing on it he takes it once it stops flashing.
 #[test]
@@ -387,6 +408,26 @@ fn a_swing_from_the_fence_edge_never_takes_the_clock() {
     assert!(swing_takes(&mut env, &snapshot, at(x0, 0), Direction::E), "one pixel inside the W edge");
     assert!(swing_takes(&mut env, &snapshot, at(x1, 0), Direction::W), "one pixel inside the E edge");
     assert!(swing_takes(&mut env, &snapshot, at(0, y0), Direction::S), "one pixel inside the N edge");
+}
+
+/// FableRules82 P2: a perpendicular swing off a grid point first walks Link along his line to the grid point, then
+/// swings from there. Link stopped at dy = +20 walking N (grid offset −4, as play leaves him): SWORD W or E would walk
+/// him to dy = +16 and the swing's corner would take the clock. The mask offers neither (it guessed 0-2 pixels along
+/// the strike until then).
+#[test]
+fn a_turning_swing_that_walks_link_to_the_grid_is_fenced() {
+    let Some(nes) = open_core() else { return };
+    let mut env = fenced_room(nes);
+    place_link(&mut env, (CLOCK.0, CLOCK.1 + 20), Direction::N);
+    env.session_mut().apply_ram(&[(Var::LinkGridOffset, 0xFC)]);
+    observe(&mut env, "7_0dw_0");
+    let mask = env.session().mask().clone();
+    // Full hearts: the swing is offered as BEAMS.
+    for kind in [ActionKind::Sword, ActionKind::Beams] {
+        let ways = mask.directions(kind);
+        assert!(!ways.contains(&Direction::W) && !ways.contains(&Direction::E), "{kind:?} {ways:?}");
+    }
+    assert!(mask.directions(ActionKind::Beams).contains(&Direction::N), "the swing that walks him nowhere stays");
 }
 
 /// Outside the fence the mask offers no MOVE into it, and a MOVE pressed into it anyway ends at its edge; the grid

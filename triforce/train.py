@@ -129,7 +129,7 @@ from .metrics import MetricsLogger, format_summary
 from .model import ModelConfig, ZeldaPolicy, obs_spec_from_space
 from .observation import observation_space
 from .inputs import MissingInput, check_task, task_demos, watch_note
-from .ppo import PPO, IterationResult, PPOConfig
+from .ppo import PPO, IterationResult, PPOConfig, check_discount
 from .run_stats import TRAIN_NAME as TRAIN_STATS
 from .run_stats import write_train as write_train_stats
 from .specialist import SpecialistConfig, list_specialists, load_specialist
@@ -750,7 +750,8 @@ def main(argv=None) -> Path:
     source = resolve_warm_start(warm_start, registry.models_root(args.models_dir)) if warm_start else None
     if args.start_state is None:
         trajectories = curriculum_dir(args, config, probe.folder('trajectories'))
-        fallback = check_task(config, args.states_dir, trajectories)
+        fallback = check_task(config, args.states_dir, trajectories,
+                              log=lambda line: print(line, file=sys.stderr, flush=True))
         for door, why in fallback.items():
             print(f"{specialist}: seed door {door} keeps the hp and bombs draws: {why}", file=sys.stderr, flush=True)
         # 2.0.3.0: a start inside a room without the watch is reported, not refused (an owner question).
@@ -975,6 +976,7 @@ def _train(args, specialist: str, run_id: str, where: Where, out_dir: Path, even
                            ppg=args.ppg, ppg_every=args.ppg_every, ppg_aux_epochs=args.ppg_aux_epochs,
                            ppg_clone_coeff=args.ppg_clone_coeff)
     ppo = PPO(ppo_config, device=args.device, optimizer_state=optimizer_state)
+    check_discount(ppo_config.gamma)
 
     # Built before the 'start' event so bad start states or trajectories fail the run up front.
     pool_seed = args.seed if args.seed is not None else int.from_bytes(os.urandom(8), 'little') >> 1

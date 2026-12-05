@@ -98,11 +98,15 @@ def test_goriyas_staged_kill_track_is_left_out_of_its_curriculum(tmp_path):
     for track, start in [('d3first_7_49s_0~k4', 'd3first_7_49s_0'), ('d3first_7_79s_0', 'd3first_7_79s_0'),
                          ('7_49s_0~k4', '7_49s_0'), ('d3first_9_27w_0', 'd3first_9_27w_0')]:
         (source / track).mkdir(parents=True)
-        (source / track / 'trajectory.json').write_text(json.dumps({'start_state': f'{start}.state'}))
+        (source / track / 'trajectory.json').write_text(json.dumps({'start_state': f'{start}.state', 'success': True}))
+        (source / track / '0000.state').write_bytes(b'')
     assert inputs.seed_tracks(goriya, source, REPO_STATES_DIR) == {'d3first_7_79s_0': 'd3first_7_79s_0'}
     curriculum = {**goriya.to_dict()['curriculum'], 'trajectories': str(source)}
     routed = route_only(goriya.replace(curriculum=curriculum), ROUTE, REPO_STATES_DIR, tmp_path / 'links')
-    assert sorted(p.name for p in Path(routed.curriculum.trajectories).iterdir()) == ['d3first_7_79s_0']
+    # The link folder holds every track of the route (FableRules82 P2: shared by the family's runs in a checkout);
+    # the native curriculum keeps the task's own.
+    assert sorted(p.name for p in Path(routed.curriculum.trajectories).iterdir()) == [
+        'd3first_7_49s_0~k4', 'd3first_7_79s_0', 'd3first_9_27w_0']
     assert routed.to_dict()['curriculum']['untracked'] == ['d3first_7_49s_[0-9]']
 
 

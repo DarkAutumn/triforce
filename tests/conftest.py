@@ -91,6 +91,9 @@ def pytest_configure(config):  # pylint: disable=unused-argument
     they don't refuse to start (``jobs.ENFORCE``); job 0 has no row, so their reports change nothing.  Tests of the
     queue and of the refusal set their own."""
     os.environ.setdefault('OMP_NUM_THREADS', '1')
+    # The checked-in d3first heart table is unfitted from step 229 (the owner's stage-1 ruling, Dec 5): the suites
+    # check the tasks as stage 1 trains them (`inputs.check_unfitted_hearts`; its own test sets the switch itself).
+    os.environ['TRIFORCE_ALLOW_UNFITTED_HEARTS'] = '1'
     # The job this suite itself runs in (``triforce job test``), noted before the session's own queue replaces it:
     # the suite reports its tests done of collected there (``_report_suite``).
     state = os.environ.get('XDG_STATE_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'state')

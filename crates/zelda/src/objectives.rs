@@ -673,6 +673,9 @@ pub struct GameCompletion {
     /// The room's item-taken flag (`FLAG_ITEM_TAKEN`) was already set on entering Link's room (or at the episode's
     /// start): a flag set since means the treasure was taken in this visit ([`GameCompletion::step_goal_met`]).
     entry_item_taken: bool,
+    /// The room's entry facts for an episode that starts inside the room's play (a curriculum track's point past its
+    /// first: [`GameCompletion::set_start_entry`]), used once in place of the first state's.
+    start_entry: Option<(i32, bool)>,
     /// The cheated bombs in Link's bag (round 40: the cheat ledger's outstanding grants, `crate::cheats::CheatLedger`,
     /// told before every objective by the env that keeps it: [`GameCompletion::set_cheated_bombs`]): every "is the bag
     /// full" test of the route's rules counts his own bombs only ([`GameCompletion::own_bombs`]).
@@ -782,6 +785,7 @@ impl GameCompletion {
             macros: map.macros.get(route).cloned().unwrap_or_default(),
             entry_bombs: 0,
             entry_item_taken: false,
+            start_entry: None,
             cheated_bombs: 0,
             visit_own_bombs: 0,
             wall_bomb_laid: false,
@@ -1187,6 +1191,13 @@ impl GameCompletion {
         self.cheated_bombs = bombs;
     }
 
+    /// The episode starts inside the room's play (a curriculum track's point past its first): the bag's bombs and the
+    /// room's item-taken flag as Link came in (the track's first point), for the first objective's entry facts in
+    /// place of the start's own (FableRules82 P2: a start past a pickup named the carriers again).
+    pub fn set_start_entry(&mut self, bag_bombs: i32, item_taken: bool) {
+        self.start_entry = Some((bag_bombs, item_taken));
+    }
+
     /// Link's own bombs in `state`: the bag less the cheated bombs ([`GameCompletion::set_cheated_bombs`]).
     pub fn own_bombs(&self, state: &GameView) -> i32 {
         (state.bombs() - self.cheated_bombs).max(0)
@@ -1518,10 +1529,18 @@ impl GameCompletion {
             self.entry = route_entry(prev.full_location(), here).map(str::to_owned);
         }
         if entered || prev.is_none() {
-            self.entry_bombs = self.own_bombs(state);
-            self.entry_item_taken = here.level != 0
-                && !here.in_cave
-                && room_flags(state.ram(), here.value) & FLAG_ITEM_TAKEN != 0;
+            match self.start_entry.take().filter(|_| prev.is_none()) {
+                Some((bombs, taken)) => {
+                    self.entry_bombs = (bombs - self.cheated_bombs).max(0);
+                    self.entry_item_taken = taken;
+                }
+                None => {
+                    self.entry_bombs = self.own_bombs(state);
+                    self.entry_item_taken = here.level != 0
+                        && !here.in_cave
+                        && room_flags(state.ram(), here.value) & FLAG_ITEM_TAKEN != 0;
+                }
+            }
         }
         if entered || self.repick {
             self.pick_step(state);

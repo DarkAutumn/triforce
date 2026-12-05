@@ -138,7 +138,8 @@ def _tracks(directory: Path, starts) -> Path:
     for index, start in enumerate(starts):
         track = directory / f'{start}~t{index}'
         track.mkdir(parents=True)
-        (track / 'trajectory.json').write_text(json.dumps({'start_state': f'{start}.state'}))
+        (track / 'trajectory.json').write_text(json.dumps({'start_state': f'{start}.state', 'success': True}))
+        (track / '0000.state').write_bytes(b'')
     return directory
 
 
@@ -756,3 +757,45 @@ def test_a_task_that_prices_hearts_from_rows_waiting_for_their_refit_is_refused(
     tracks = _tracks(tmp_path / 'tracks', [*seeds, 'd3first_9_16w_0'])
     # A late track in the folder that is no seed of the task is not drawn (Dec 4): nothing to price from it.
     assert 'd3first_9_16w_0' not in inputs.seed_tracks(darknut, tracks, REPO_STATES_DIR).values()
+
+
+def test_a_task_on_unfitted_heart_rows_is_refused_or_stated(monkeypatch):
+    """FableData82 P2 (`inputs.check_unfitted_hearts`, in `check_task` and `lab.train`): the checked-in d3first table
+    leaves its rows from 229 on without curves (`unfitted`, the owner's stage-1 ruling of Dec 5). A task that prices
+    hearts with seeds there is refused naming them and the table's why, unless `$TRIFORCE_ALLOW_UNFITTED_HEARTS` is
+    set; then the seeds are stated in one line. One before the step is neither."""
+    require_rom()
+    patra = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'patra.yaml'))
+    darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
+    table = json.loads((ROOT / 'triforce' / 'heart_value.d3first.json').read_text(encoding='utf-8'))
+    assert table['unfitted']['from_step'] == 229
+    for value in ('0', ''):
+        monkeypatch.setenv(inputs.ALLOW_UNFITTED_HEARTS, value)
+        with pytest.raises(MissingInput, match=r"unfitted .*d3first_9_16w_0 \(step 245\).*TRIFORCE_ALLOW_UNFITTED"):
+            inputs.check_unfitted_hearts(patra, REPO_STATES_DIR)
+        assert inputs.check_unfitted_hearts(darknut, REPO_STATES_DIR) == {}
+    monkeypatch.setenv(inputs.ALLOW_UNFITTED_HEARTS, '1')
+    lines = []
+    late = inputs.check_unfitted_hearts(patra, REPO_STATES_DIR, log=lines.append)
+    assert 'd3first_9_16w_0' in late and len(lines) == 1 and table['unfitted']['why'] in lines[0]
+
+
+def test_a_task_with_no_fitted_door_in_its_rooms_is_refused(tmp_path, monkeypatch):
+    """FableData82 P3: the env refuses a task drawing from the arrivals table when no door of its rooms holds enough
+    arrivals (`GameData::check_chain_hp`, "one of its rooms"); `check_arrival_table` refuses it before the job waits,
+    though every seed door's fallback is declared (here the table's own `unfitted`)."""
+    darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
+    from triforce import chain_hp                                # pylint: disable=import-outside-toplevel
+    table = json.loads(Path(chain_hp.table_path('d3first')).read_text(encoding='utf-8'))
+    rooms = {(3, 0x5b), (3, 0x59), (3, 0x69), (3, 0x5c), (5, 0x64), (5, 0x06), (5, 0x05), (5, 0x37), (8, 0x5e),
+             (8, 0x4e), (8, 0x3e), (8, 0x3f)}
+    unfitted = table['provenance']['mapping'].setdefault('unfitted', {})
+    for name, door in table['doors'].items():
+        if (int(name.split('_')[0]), int(name.split('_')[1][:2], 16)) in rooms:
+            door['hearts'] = []
+            unfitted[name] = 'none here'
+    path = tmp_path / 'chain_hp.d3first.json'
+    path.write_text(json.dumps(table), encoding='utf-8')
+    monkeypatch.setattr(chain_hp, 'table_path', lambda ns: str(path))
+    with pytest.raises(MissingInput, match="in any of the task's rooms"):
+        inputs.check_arrival_table(darknut, REPO_STATES_DIR)

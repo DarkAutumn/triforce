@@ -112,6 +112,13 @@ impl LineSpec {
         (name == "bomb-recorder-bomb").then_some(LineSpec::BombRecorderBomb)
     }
 
+    /// The line's name ([`LineSpec::named`]'s), as `trajectory.json` records it.
+    pub fn name(self) -> &'static str {
+        match self {
+            LineSpec::BombRecorderBomb => "bomb-recorder-bomb",
+        }
+    }
+
     /// The path's stage after playing `kind` at stage `stage` (0: nothing yet, 1: the recorder over a waiting bomb,
     /// 2: a bomb after it), where `bomb_waits` says a bomb of Link's waits by the big one as `kind` is chosen; None:
     /// the path left the line.
@@ -641,6 +648,8 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
                         "seconds": (result.seconds * 10.0).round() / 10.0, "seed": self.seed},
             "layout": layout_json(self.layout, self.start.0, self.start.1),
             "start": self.start.2,
+            // The line the search held to (FableData82 P3: a track's file did not say a line was asked).
+            "line": self.line.map(LineSpec::name),
         });
         let mut out = Vec::new();
         let formatter = serde_json::ser::PrettyFormatter::with_indent(b" ");

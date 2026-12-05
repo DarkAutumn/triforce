@@ -295,12 +295,21 @@ def realign_table(table: dict, old: List[dict], new: List[dict], revision: str) 
                          visit=step['visit'], way=step['way'], specialist=step['specialist']))
     changed = min([k for k in range(len(new)) if same.get(k) != k] or [len(new)])
     triforces = [k for k, step in enumerate(new) if step['exit'] == 'triforce' and k < changed]
-    out = {key: value for key, value in table.items() if key not in ('steps', 'realigned', 'pending_refit')}
+    # One marker (FableData82 P3): an `unfitted` table realigned waits for its refit from its first row without curves
+    # at the latest, under `pending_refit` alone (a later `--unfit-from` drops `pending_refit` in turn).
+    out = {key: value for key, value in table.items() if key not in ('steps', 'realigned', 'pending_refit', 'unfitted')}
     out['realigned'] = {'from': revision, 'steps': [len(old), len(new)],
                         'borrowed': {str(k): a for k, a in borrowed.items()}}
+    starts, whys = [], []
     if changed < len(new):
-        out['pending_refit'] = {'from_step': max(triforces, default=-1) + 1,
-                                'why': f"rows of the route at {revision}, not fitted on the route as it stands"}
+        starts.append(max(triforces, default=-1) + 1)
+        whys.append(f"rows of the route at {revision}, not fitted on the route as it stands")
+    bare = [k for k, row in enumerate(rows) if row.get('clips') is None and row.get('plain') is None]
+    if 'unfitted' in table and bare:
+        starts.append(bare[0])
+        whys.append(f"unfitted: {table['unfitted']['why']}")
+    if starts:
+        out['pending_refit'] = {'from_step': min(starts), 'why': '; '.join(whys)}
     out['steps'] = rows
     return out
 

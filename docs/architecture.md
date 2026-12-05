@@ -1961,9 +1961,12 @@ telescopes: walking back and forth nets zero, a target that moves (a monster sho
 charges or pays what it moved, and a knockback costs what the walk back pays (until 2.0.2.0 both ends were read on
 the previous state's wavefront and hurt steps paid nothing: an approach reward that paid again after every shove,
 +2.8 a visit in 7x1b's fight). Standing still pays the discount's share, (1 − γ^(f/8)) · d / 20, which the discounted
-sum takes back. A step that enters a room pays none (the potential starts again: a training episode ends there), nor
-one with Link off either wavefront. The terms sit outside the step's ±1 clamp and are not halved on a hurt step.
-While the sword is cursed (a Bubble) the monsters are no PBRS target (`objective::attach_objective`).
+sum takes back. A step that enters a room pays none (the potential starts again: a training episode ends there). A step
+with Link off the wavefront (no target: the sword cursed by a Bubble, `objective::attach_objective`, every target gone;
+or none reachable) pays nothing, and the next step whose potential is defined pays γ^(f/8) · Φ(now) − γ^(−gap/8) ·
+Φ(last defined), `gap` the frames since that potential (`GameplayCritic::last_potential`, reset on room entry), so the
+sum still telescopes: a retreat made under the curse is charged when the targets return (FableReward82, until then
+the curse's free walk). The terms sit outside the step's ±1 clamp and are not halved on a hurt step.
 
 ## Learning (`model.py`, `ppo.py`, `train.py`, `registry.py`)
 

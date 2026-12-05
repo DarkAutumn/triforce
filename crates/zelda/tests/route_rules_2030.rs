@@ -131,6 +131,25 @@ fn fort_gibdos_e_pass_aims_at_the_exit_alone_once_the_bombs_are_taken() {
     assert!(crossing.labels.iter().any(|(_, r)| *r == Role::Exit(Direction::E)));
 }
 
+/// FableRules82 P2: a curriculum start past the pickup (a track point after the bombs were taken) starts with the
+/// room's entry facts of the track's first point (`GameCompletion::set_start_entry`): the goal is met, exit E alone,
+/// as live play has it at that moment; read from the start itself it was a crossing with the carriers named.
+#[test]
+fn a_start_past_the_pickup_keeps_the_rooms_entry_facts() {
+    let Some(mut base) = image("d3first_5_65w_0", 6) else { return };
+    let map = Arc::new(GameMap::builtin());
+    let room = loc(5, 0x65);
+    carrier_window(&mut base, 2);
+    let mut later = base.clone();
+    take_treasure(&mut later, 0x65);
+    set(&mut later, Var::Bombs, 6);
+    let later = view(&map, &later);
+    let mut gc = completion(&map, room, "W");
+    gc.set_start_entry(2, false);
+    exits_only(&gc.objectives(None, &later), Direction::E, "a start past the pickup");
+    assert!(gc.step_goal_met(&later));
+}
+
 /// The W pass (E -> W, `treasure: refuse`): a crossing whose carriers are named while the window is open; Link's own
 /// bombs going up in the room (a carrier's drop taken) meets the step's goal and the carriers go.
 #[test]
@@ -277,11 +296,14 @@ fn digdoggers_recorder_waits_until_link_is_in_bomb_reach() {
     assert!(state.link.position.x < 0x30, "at the W door: {:?}", state.link.position);
     assert_eq!(facings(&base), (0, false), "from the door: held");
     let big = big_digdogger(&state).position;
+    // Measured from the small ones' middle, the big one's position + 8 (FableRules82 P3).
     let (y, x) = (big.y + 8, big.x - 24);
     assert_eq!(facings(&link_at(&base, x, y)), (0x0F, true), "the lab's line, 24 px west");
-    assert_eq!(facings(&link_at(&base, big.x - 40, y)), (0, false), "the middles 48 apart");
-    assert_eq!(facings(&link_at(&base, big.x - 32, big.y - 32)), (0x0F, true), "40 px west and 40 up: the corner");
-    assert_eq!(facings(&link_at(&base, big.x - 33, big.y - 32)), (0, false), "a pixel past the corner");
+    assert_eq!(facings(&link_at(&base, big.x - 40, y)), (0x0F, true), "40 px west of the small ones' middle");
+    assert_eq!(facings(&link_at(&base, big.x - 41, y)), (0, false), "41 px west: out");
+    assert_eq!(facings(&link_at(&base, big.x - 40, big.y - 40)), (0x0F, true), "40 px west and 40 up: the corner");
+    assert_eq!(facings(&link_at(&base, big.x - 41, big.y - 40)), (0, false), "a pixel past the corner");
+    assert_eq!(facings(&link_at(&base, big.x + 41, y)), (0, false), "41 px east: out (48 from the big one's middle)");
     assert_eq!(zelda::actions::DIGDOGGER_BOMB_REACH, 40);
 
     let Some(d5) = image("d3first_5_24e_0", 2) else { return };
@@ -315,10 +337,12 @@ fn a_bomb_waits_by_the_big_digdogger_only_on_its_fuse_and_in_reach() {
         ram[0xAC + 0x11] = 0;
         zelda::actions::bomb_waits_by_big_digdogger(&view(&map, &ram))
     };
-    let (x, y) = (big.x + 8, big.y + 8);
-    assert!(with_bomb(0x12, x, y), "on the big one, on its fuse");
-    assert!(with_bomb(0x11, x - 32, y - 32), "32 px off: in reach");
-    assert!(!with_bomb(0x12, x - 33, y), "33 px off");
+    // The bomb's middle under 24 px of the small ones' middle (the big one's position + 8; FableData82 P3).
+    let (x, y) = (big.x, big.y);
+    assert!(with_bomb(0x12, x, y), "on the small ones' middle, on its fuse");
+    assert!(with_bomb(0x11, x - 23, y - 23), "23 px off: in reach");
+    assert!(!with_bomb(0x12, x - 24, y), "24 px off");
+    assert!(!with_bomb(0x12, x + 24, y), "24 px off E (16 from the big one's middle: in reach by the old measure)");
     assert!(!with_bomb(0x13, x, y), "blasting already");
     assert!(!with_bomb(0, x, y), "no bomb");
 }

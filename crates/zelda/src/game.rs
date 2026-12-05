@@ -1791,6 +1791,11 @@ fn takes(at: (i32, i32), item: (i32, i32)) -> bool {
     (at.0 - item.0).abs() < 9 && (at.1 + 3 - item.1).abs() < 9
 }
 
+/// Link with his corner at `link` takes a dropped item at `item` himself (asm:Item_TryTake).
+pub fn link_takes(link: (i32, i32), item: (i32, i32)) -> bool {
+    takes(link, item)
+}
+
 /// Link's corner at `link` takes the item at `item` himself, or a swing facing `facing` does in some state.
 pub fn swing_takes(link: (i32, i32), item: (i32, i32), facing: Direction) -> bool {
     takes(link, item)

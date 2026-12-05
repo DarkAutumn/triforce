@@ -165,6 +165,17 @@ def check_arrival_table(config, states_dir=None) -> dict[str, str]:
                 f"{config.name}: {path} holds fewer than {_native.MIN_CHAIN_SAMPLES} arrivals at {len(missing)} of its "
                 f"seed doors, which then keep the hp and bombs draws, and neither the table nor the task says why: "
                 f"{missing}. Declare them in the task's ram_randomization.fallback_doors (a door glob: the reason)")
+        # The native loader refuses a table with no fitted door in any of the task's rooms at the first env
+        # (`GameData::check_chain_hp`, "one of its rooms"): refused here before the job waits (FableData82 P3).
+        rooms = {tuple(int(part, 0) for part in room.strip('()').split(',')[:2]) for room in config.to_dict()['rooms']}
+        if not any(len(door.get('hearts') or []) >= _native.MIN_CHAIN_SAMPLES
+                   and (m := re.match(r'(\d+)_([0-9a-f]{2})', name)) and (int(m[1]), int(m[2], 16)) in rooms
+                   for name, door in table['doors'].items()):
+            raise MissingInput(
+                f"{config.name}: {path} holds no door with {_native.MIN_CHAIN_SAMPLES} arrivals or more in any of the "
+                f"task's rooms, which the env refuses at its first reset (every seed door unfitted: "
+                f"{sorted(fallback)}); train on the hp and bombs draws alone with an overlay of the task: "
+                f"`ram_randomization: {{chain_hp: 0, chain_bombs: 0, reasons: {{chain_hp: WHY, chain_bombs: WHY}}}}`")
     return fallback
 
 
@@ -192,10 +203,14 @@ def untracked(config) -> list[str]:
 
 def track_starts(trajectories) -> dict[str, str]:
     """Track name -> the seed state it was explored from (``<trajectories>/<track>/trajectory.json``
-    ``start_state``), as the native curriculum loads them."""
+    ``start_state``), as the native curriculum loads them (``load_tracks``): only a track whose ``success`` is true
+    and that holds at least one point (``[0-9]*.state``)."""
     starts = {}
     for meta in sorted(Path(trajectories).glob('*/trajectory.json')):
-        start = json.loads(meta.read_text(encoding='utf-8')).get('start_state')
+        data = json.loads(meta.read_text(encoding='utf-8'))
+        if data.get('success') is not True or not any(meta.parent.glob('[0-9]*.state')):
+            continue
+        start = data.get('start_state')
         starts[meta.parent.name] = _stem(str(start)) if start else meta.parent.name
     return starts
 
@@ -288,39 +303,52 @@ def check_pending_walk(config, states_dir=None) -> dict:
     return pending
 
 
-# The override of `check_pending_refit` (any value but empty or 0), as `ALLOW_PENDING_WALK`: the suites price hearts
-# from the realigned rows; a training that sets it says so in its command.
+# The override of `check_pending_refit` (any value but empty or 0), as `ALLOW_PENDING_WALK`: a training that sets it
+# says so in its command.
 ALLOW_PENDING_REFIT = 'TRIFORCE_ALLOW_PENDING_REFIT'
+# The override of `check_unfitted_hearts` (any value but empty or 0): the owner's ruling for stage 1 of 2.0.3.0
+# (decisions, Dec 5: "Heart values from Dungeon 8's exit on: off for stage 1", refitted before the PPO stage); a
+# training that sets it says so in its command.
+ALLOW_UNFITTED_HEARTS = 'TRIFORCE_ALLOW_UNFITTED_HEARTS'
 
 
-def check_pending_refit(config, states_dir=None) -> dict:
+def late_heart_rows(config, marker: str, states_dir=None) -> tuple[Optional[str], dict]:
     """The seed states of ``config`` (and so its curriculum tracks' seeds: ``seed_tracks``) whose route step is at or
-    after their heart-value table's ``pending_refit.from_step`` (``triforce/heart_value[.<ns>].json``: a
-    table ``python -m triforce.heart_value --realign`` carried onto a changed route; from there each row is the old
-    route's), state name -> step; raises ``MissingInput`` naming them when the task prices hearts from the table
-    (``reward.heart_value``: ``exit`` or ``potential``), unless ``$TRIFORCE_ALLOW_PENDING_REFIT`` is set.  2.0.3.0 (the
-    review of route65): the realigned ``d3first`` table passes the native ``HeartValues::check``, so without this a
-    Level 9 family would price hearts from the ring-era rows once the walk is installed."""
+    after their heart-value table's ``marker`` (``pending_refit`` or ``unfitted``: ``{from_step, why}``,
+    ``triforce/heart_value[.<ns>].json``), as (the marker's ``why``, state name -> step); none when the task prices no
+    hearts from the table (``reward.heart_value``: ``exit`` or ``potential``)."""
     from . import entry_states                                   # pylint: disable=import-outside-toplevel
     from .heart_value import TABLE_PATH                          # pylint: disable=import-outside-toplevel
     heart_value = config.to_dict()['reward']['heart_value']
     if not (heart_value.get('exit') or heart_value.get('potential')):
-        return {}
+        return None, {}
     states_dir = Path(states_dir or _native.paths()['states_dir'])
     names = {_stem(p) for p in config.resolve_start_states(str(states_dir))}
     tables: dict = {}
-    late = {}
+    late, why = {}, None
     for name in sorted(names):
         namespace = entry_states.state_namespace(name)
         if namespace not in tables:
             path = Path(TABLE_PATH if namespace is None else f'{os.path.splitext(TABLE_PATH)[0]}.{namespace}.json')
-            refit = json.loads(path.read_text(encoding='utf-8')).get('pending_refit') if path.is_file() else None
-            tables[namespace] = (refit, entry_states.RouteIndex(entry_states.namespace_route(namespace))
-                                 if refit else None)
-        refit, index = tables[namespace]
-        step = index.step_of(str(states_dir / f'{name}.state')) if refit else None
-        if step is not None and step >= refit['from_step']:
+            mark = json.loads(path.read_text(encoding='utf-8')).get(marker) if path.is_file() else None
+            tables[namespace] = (mark, entry_states.RouteIndex(entry_states.namespace_route(namespace))
+                                 if mark else None)
+        mark, index = tables[namespace]
+        step = index.step_of(str(states_dir / f'{name}.state')) if mark else None
+        if step is not None and step >= mark['from_step']:
             late[name] = step
+            why = mark.get('why')
+    return why, late
+
+
+def check_pending_refit(config, states_dir=None) -> dict:
+    """The seed states of ``config`` at or after their heart-value table's ``pending_refit.from_step``
+    (``late_heart_rows``: a table ``python -m triforce.heart_value --realign`` carried onto a changed route; from
+    there each row is the old route's), state name -> step; raises ``MissingInput`` naming them unless
+    ``$TRIFORCE_ALLOW_PENDING_REFIT`` is set.  2.0.3.0 (the review of route65): the realigned ``d3first`` table passes
+    the native ``HeartValues::check``, so without this a Level 9 family would price hearts from the ring-era rows once
+    the walk is installed."""
+    _, late = late_heart_rows(config, 'pending_refit', states_dir)
     if late and os.environ.get(ALLOW_PENDING_REFIT, '0') in ('', '0'):
         raise MissingInput(
             f"{config.name}: reward.heart_value prices hearts from a table that waits for its refit (`pending_refit`: "
@@ -331,9 +359,32 @@ def check_pending_refit(config, states_dir=None) -> dict:
     return late
 
 
-def check_task(config, states_dir=None, trajectories: Optional[str] = None) -> dict[str, str]:
+def check_unfitted_hearts(config, states_dir=None, log=None) -> dict:
+    """The seed states of ``config`` at or after their heart-value table's ``unfitted.from_step``
+    (``late_heart_rows``: rows left without curves, ``python -m triforce.heart_value --unfit-from``), state name ->
+    step. There a task that prices hearts gets no in-room term and an exit part of hearts over containers: several
+    times less per heart lost than in its fitted rooms (FableData82 P2). Raises ``MissingInput`` naming them and the
+    table's why, unless ``$TRIFORCE_ALLOW_UNFITTED_HEARTS`` is set; then ``log`` (a print) states them."""
+    why, late = late_heart_rows(config, 'unfitted', states_dir)
+    if not late:
+        return late
+    starts = ', '.join(f'{name} (step {step})' for name, step in late.items())
+    if os.environ.get(ALLOW_UNFITTED_HEARTS, '0') in ('', '0'):
+        raise MissingInput(
+            f"{config.name}: reward.heart_value prices hearts from a table whose rows from step "
+            f"{min(late.values())} on are unfitted (`unfitted`: {why}), and {len(late)} of its starts are there: "
+            f"{starts}; refit the table (`python -m triforce.heart_value <chain jsonl>... --route <route>`), or set "
+            f"${ALLOW_UNFITTED_HEARTS}=1 to train them with hearts unpriced in the room")
+    if log is not None:
+        log(f"{config.name}: {len(late)} seed states price hearts from unfitted rows (no in-room term; "
+            f"${ALLOW_UNFITTED_HEARTS} set; the table: {why}): {starts}")
+    return late
+
+
+def check_task(config, states_dir=None, trajectories: Optional[str] = None, log=None) -> dict[str, str]:
     """Every input a training of ``config`` declares (``trajectories``: its curriculum's folder, None without one).
-    Returns the seed doors that keep the hp and bombs draws, with why (``check_arrival_table``)."""
+    Returns the seed doors that keep the hp and bombs draws, with why (``check_arrival_table``); ``log`` states the
+    seed states that train on unfitted heart rows (``check_unfitted_hearts``)."""
     check_start_states(config, states_dir)
     check_pending_walk(config, states_dir)
     check_harvested(config, states_dir)
@@ -341,6 +392,7 @@ def check_task(config, states_dir=None, trajectories: Optional[str] = None) -> d
     if trajectories is not None:
         check_curriculum(config, trajectories, states_dir)
     check_pending_refit(config, states_dir)
+    check_unfitted_hearts(config, states_dir, log)
     return fallback
 
 

@@ -216,6 +216,11 @@ def test_a_table_is_realigned_onto_a_changed_route_without_a_fit():
     assert out['pending_refit']['from_step'] == 1 and out['sources'] == ['a.jsonl']
     same = heart_value.realign_table(table, old, old, 'abc')
     assert same['steps'] == table['steps'] and 'pending_refit' not in same and same['realigned']['borrowed'] == {}
+    # An unfitted table realigned keeps one marker (FableData82 P3): `pending_refit` from its first bare row.
+    bare = heart_value.unfit_table(table, 3, 'no chain yet')
+    again = heart_value.realign_table(bare, old, old, 'abc')
+    assert 'unfitted' not in again and again['pending_refit']['from_step'] == 3
+    assert 'no chain yet' in again['pending_refit']['why']
     with pytest.raises(ValueError, match='no row to borrow'):
         heart_value.realign_table(table, old, new + [step(0x05, 'E', 'cave')], 'abc')
     with pytest.raises(ValueError, match='rows'):
