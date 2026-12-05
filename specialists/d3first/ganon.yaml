@@ -13,7 +13,14 @@ state_routes: [d3first]
 ram_randomization:
   hp: [0.07, 0.6]
   full_hp: 0
+  chain_hp: 0
+  chain_bombs: 0
   reasons:
+    chain_hp: 'Stage78: every seed door (9x42 from S, 9x32 from S) lies after the route change, which chain_hp.d3first.json
+      leaves unfitted (2.0.2.0''s games played the red ring''s stretch from there), and the native loader refuses a share
+      drawn from a table with no arrival in any of the task''s rooms: every reset takes the fallback draws until the
+      route''s own chains refit the table.'
+    chain_bombs: 'Stage78: as chain_hp (no arrival at any of its doors).'
     hp: 'Stage78 (M23): 2.0.2.0 brought Link to 9:0x42 with 4.7 hearts of 15 on average, 85-87% at half the containers
       or less, 19-21% at 2 hearts or less (gen2-teachers'' 19 scopes and c1-768''s harvest), with the red ring; without
       it (2.0.3.0) every hit in Level 9 costs four times as much. 1 to 8.4 hearts of 14, mean 4.7, until the route''s

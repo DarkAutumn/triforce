@@ -13,6 +13,8 @@ from triforce import _native, starts
 from triforce.lab.collect import task_yaml
 from triforce.specialist import ConfigError, load_specialist
 
+from .conftest import REPO_STATES_DIR
+
 ROUTE = 'd3first'
 TASKS = starts.route_tasks(ROUTE)
 GENERATION = starts.generation_file(ROUTE)
@@ -22,6 +24,11 @@ GENERATION = starts.generation_file(ROUTE)
 # the owner, or its removal; this list only shrinks. Empty since Dec 4: Manhandla's `bombs: [2, 8]` was removed (the
 # owner, question 26: the bag comes from the arrivals).
 AWAITING_A_REASON: dict[str, list[str]] = {}
+
+# Stage78 (Dec 4): the tasks whose every seed door lies after the red ring's route change, where the table refitted
+# from 2.0.2.0 has no arrival (`chain_hp.d3first.json` `provenance.mapping.unfitted`); the native loader refuses a share
+# drawn with no arrival in any of a task's rooms, so they state none, with the reason, until the route's own chains.
+NO_ARRIVALS = ('ganon@d3first', 'lanmola@d3first', 'ow-boulder@d3first', 'patra@d3first')
 
 # What was staged until Dec 3, as `specialists/d3first/_staged_kills_off.yaml` keeps it: task -> room -> kills.
 WAS_STAGED = {
@@ -63,8 +70,16 @@ def test_no_task_draws_its_share_from_the_table_otherwise(key):
     Manhandla's `bombs: [2, 8]` were, under the builder's 1.0)."""
     task = effective(key)
     defaults = starts.generation_defaults(ROUTE)
-    assert task['ram_randomization'].get('chain_hp') == 0.5 and task['ram_randomization'].get('chain_bombs') == 0.5
-    assert 'chain_hp' not in (task['ram_randomization'].get('reasons') or {})
+    draws, reasons = task['ram_randomization'], task['ram_randomization'].get('reasons') or {}
+    if key in NO_ARRIVALS:
+        assert draws.get('chain_hp') == 0 and draws.get('chain_bombs') == 0 and {'chain_hp', 'chain_bombs'} <= set(reasons)
+        table = json.loads((Path(__file__).resolve().parents[1] / 'triforce' / 'chain_hp.d3first.json').read_text())
+        doors = {Path(p).stem[len('d3first_'):-len('_0')]
+                 for p in load_specialist(task_yaml(key)).resolve_start_states(str(REPO_STATES_DIR))}
+        assert doors and doors <= set(table['provenance']['mapping']['unfitted']), doors
+    else:
+        assert draws.get('chain_hp') == 0.5 and draws.get('chain_bombs') == 0.5
+        assert 'chain_hp' not in reasons
     assert starts.hidden_overrides(task, defaults) == []
 
 
@@ -77,7 +92,6 @@ def test_goriyas_staged_kill_track_is_left_out_of_its_curriculum(tmp_path):
     another route's or a retired door's (`lab.collect.route_only`)."""
     from triforce import inputs                       # pylint: disable=import-outside-toplevel
     from triforce.lab.collect import route_only     # pylint: disable=import-outside-toplevel
-    from .conftest import REPO_STATES_DIR             # pylint: disable=import-outside-toplevel
     goriya = load_specialist(task_yaml(f'goriya@{ROUTE}'))
     assert goriya.to_dict()['curriculum']['untracked'] == ['d3first_7_49s_[0-9]']
     source = tmp_path / 'tracks'
@@ -182,7 +196,8 @@ def test_the_overrides_on_record_carry_their_reasons():
     assert {key: settings for key, settings in reasoned.items() if settings} == {
         'boss-digdogger@d3first': ['hp'], 'boss-gleeok@d3first': ['full_hp'],
         'darknut@d3first': ['room_bomb_counts', 'room_bombs', 'room_bombs_share'],
-        'ganon@d3first': ['full_hp', 'hp']}
+        'ganon@d3first': ['chain_bombs', 'chain_hp', 'full_hp', 'hp'],
+        **{key: ['chain_bombs', 'chain_hp'] for key in NO_ARRIVALS if key != 'ganon@d3first'}}
     assert set(AWAITING_A_REASON) <= set(TASKS)
 
 

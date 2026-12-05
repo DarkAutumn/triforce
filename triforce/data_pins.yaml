@@ -1,0 +1,10 @@
+# This branch's data pins: `kind: snapshot` (triforce/paths.py `pins`, the Rust twin `paths::pins`). A reader of a
+# kind takes this checkout's own folder while it exists, else the store snapshot pinned here, else the store's
+# current one (docs/data-layout.md "What resolves where"). No file, no pins.
+#
+# 2.0.3.0 (Stage78, Dec 4): the generation's tracks and demonstrations, built on r42-int a07fc69c (the frozen gen34)
+# for the walk without the red ring, state format 7 and observation schema 12, while the store's current snapshots
+# stay 2.0.2.0's (261129-gen7, 261129-gen5) for everything still trained or measured on main. Drop this file when
+# the lead makes them current (`triforce-lead data set-current`).
+trajectories: 261204-gen8
+demos: 261204-gen6
