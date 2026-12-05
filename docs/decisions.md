@@ -4509,3 +4509,25 @@ play. The boomerang use I saw was good, just rare. We don't walk into them, we a
 boomerangs appropriately. This all was a complete and total success. Ship this, entirely. Time to move on [...] this
 actually gives me a ton of confidence we found the right formula here." Every change of the document stands as built
 for stage 1; next, the walk, every track rebuilt, and the teachers.
+
+## 2026-12-05 — Stage 1's open choices (the owner; check-in of Dec 5)
+
+- **Heart values from Dungeon 8's exit on: off for stage 1** (Stage78's `--unfit-from 229`), refitted from 2.0.3.0's
+  own no-ring games before the PPO stage. The owner: "Don't be afraid to use more training (or restart if you have to)
+  if the model hasn't learned enough when updating the table. I know this is important because after the red ring, the
+  agent fights like hearts don't matter."
+- **Dungeon 9's unfitted doors: the generation's wide draw** until 2.0.3.0's own arrivals exist.
+- **Ganon's own draw** (`hp [0.07, 0.6]`, no full-health starts; M23). The owner: "Gannon's fight doesn't change
+  depending on the number of hearts (sword beams don't affect him), it's just how many hits link can take before dying.
+  Feel free to tune this however makes sense."
+- **1x53's bomb-wall fight on in stage 1** (`wall_fight_rooms`; the owner: "definitely on now, don't let teachers
+  learn bad habits then try to train it out of them"); its track rebuilt under the wall-first objective.
+- **The Vire's and the Zol's splits priced as one kill** (the owner: "Fix it now. But a vire -> 2x keese should pay
+  less than killing a vire in one bomb [...] When link has bombs and when we should use them, bombing vire shouldn't pay
+  less than killing vire->2xkeese. This is because using the bomb is safer (kills outright, no keese to hunt down) and
+  possibly pays drops whereas keese do not. Bombs also cost a resource though. [...] make a bomb kill of a vire roughly
+  the same or slightly more value than swording it down, and the extra swings shouldn't count for extra reward. Same
+  with zol/gel really, but that really only matters in the breakfast room ...which is still important. Long story
+  short, make sure the price is right, and make sure Zol/Gel get the same treatment"): the split pays nothing on
+  whatever step sees it; a Vire (with its Keese) and a Zol (with its Gels) is worth one price however it dies, the bomb
+  kill net of the bomb's cost the same or slightly more than the sword's way.
