@@ -35,7 +35,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from triforce import _native  # noqa: E402  pylint: disable=wrong-import-position
+from triforce import _native, start_audit  # noqa: E402  pylint: disable=wrong-import-position
 
 OUT = ROOT / 'target' / 'r43-seeds'
 MODE, UPDATING, ROOM, LEVEL = 0x12, 0x11, 0xEB, 0x10
@@ -43,8 +43,6 @@ FRAME_COUNTER, LONG_TIMER_CYCLE, CHASE_TIMER = 0x15, 0x26, 0x4A
 CHASE_FLAG, CHASE_X, CHASE_Y = 0x60, 0x61, 0x62
 RANDOM = 0x18
 SPAWN_CYCLE, EDGE_CELL = 0x524, 0x525
-# The walk record's `how` of a door real play from power on reached (States44, round 44).
-WALKED = ('explorer', 'sparkle')
 OBJ_TYPE, OBJ_X, OBJ_Y, OBJ_DIR = 0x34F, 0x70, 0x84, 0x98
 ROOM_OBJ_COUNT, LEVEL_KILLS = 0x34E, 0x560
 HEARTS, PARTIAL = 0x66F, 0x670
@@ -816,7 +814,6 @@ def cmd_rule(args):
     walk = ROOT / 'triforce' / 'states' / f'{args.route}_walk.json'
     joined, drawn = [], []
     if walk.exists():
-        from triforce import start_audit  # pylint: disable=import-outside-toplevel
         game = _native.Game()
         walked = json.loads(walk.read_text()).get('doors', {})
         for name, info in sorted(walked.items(), key=lambda kv: kv[1]['route_step']):
@@ -824,7 +821,7 @@ def cmd_rule(args):
             key = start_audit.door_of(game.ram())
             if key is None or info.get('spawn_cycle') is None:
                 continue
-            if info.get('how') not in WALKED:
+            if info.get('how') not in start_audit.WALKED_HOW:
                 drawn.append((name, info.get('how')))
                 continue
             if key not in doors:
