@@ -98,3 +98,32 @@ def test_the_start_audit_reads_a_seed_state_against_the_rule():
     assert row['door'] == list(DOOR_5X47) and row['planned'] == 6 and not row['problems']
     cave = start_audit.audit_state(game, str(REPO_STATES_DIR / 'd3first_0_77cave_0.state'), {})
     assert cave['cave'] and not cave['problems']
+
+
+def test_every_walked_door_is_planned_at_the_value_the_walk_brought():
+    """Stage78 (Dec 5, M25): the table was not rebuilt after Dungeon 9's walk, so 13 re-walked doors served the old
+    walk's layouts (and their tracks were explored in them). Every seed state the walk made by real play is its door's
+    `planned` value at the door's first visit, in its set at a later one (`start_audit`'s ``PLANNED``)."""
+    require_rom()
+    rule = start_audit.load_rule('d3first')
+    game = _native.Game(states_dir=str(REPO_STATES_DIR))
+    walked = json.loads((REPO_STATES_DIR / 'd3first_walk.json').read_text())['doors']
+    rows = [start_audit.audit_state(game, str(REPO_STATES_DIR / name), rule) for name in sorted(walked)]
+    start_audit.check_walked(rows, walked)
+    assert [r['state'] for r in rows if 'PLANNED' in r['problems']] == []
+    assert sum('planned' in r and walked[r['state']]['how'] in start_audit.WALKED_HOW for r in rows) > 200
+
+
+def test_the_audit_flags_a_walked_door_the_rule_plans_elsewhere():
+    """``check_walked``: the first visit by route step must be `planned`, a later one only in the door's set; a state
+    the walk did not play (a rule's draw) is not held to it."""
+    def row(state, planned, others):
+        return {'state': state, 'door': [9, 0x10, 8, False], 'planned': planned, 'others': others, 'problems': []}
+    rows = [row('a', 1, [3]), row('b', 1, [3]), row('c', 1, [3]), row('d', 1, [3])]
+    walked = {'a': {'how': 'explorer', 'route_step': 256, 'spawn_cycle': 7},
+              'b': {'how': 'explorer', 'route_step': 258, 'spawn_cycle': 3},
+              'c': {'how': 'explorer', 'route_step': 260, 'spawn_cycle': 5},
+              'd': {'how': 'r29 ganon rule', 'route_step': 274, 'spawn_cycle': 6}}
+    start_audit.check_walked(rows, walked)
+    assert [r['problems'] for r in rows] == [['PLANNED'], [], ['PLANNED'], []]
+    assert rows[0]['walked_spawn_cycle'] == 7
