@@ -3187,6 +3187,9 @@ mod tests {
         assert_eq!(config.namespaces(), [None]);
         let mut empty = (*data).clone();
         empty.chain_hp.clear();
+        // The profiles by room alone: since refit77, `triforce/chain_hp.d3first.json` is a table keyed by door
+        // (`arrival_tables`), which covers goriya's d3first rooms and would answer for the namespace below.
+        empty.arrival_tables.clear();
         let e = empty.check_chain_hp(&config).unwrap_err().0;
         assert!(e.contains("goriya") && e.contains("chain_hp"), "{e}");
         let room = room_key(config.rooms[0]);
