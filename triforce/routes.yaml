@@ -784,13 +784,15 @@ d3first:
 # `wall_fight_rooms: [{level, room}, ...]` (2.0.3.0; the owner, Nov 30: "Rooms where we need to bomb a wall to go
 # through AND kill enemies we should try to train the bomb drop to kill more enemies instead of clearing the room then
 # dropping the bomb [...] push hard north, drop the bomb to open the wall (hopefully kill stalphos with the bomb too)
-# and fight stalphos while waiting for the bomb to go off"; docs/experiments/wall-fights.md).  OFF: no route lists a
-# room, and nothing changes until one does.  Listed, on a step leaving the room through its own bomb wall the wall
-# comes before the room's fight and its treasure: until a bomb is laid at the wall the objective is the spot it is
-# bombed from, as in a room the route only crosses (BOMB kept to the wall; on demand with an empty bag, one cheated
-# bomb, as the wall's bomb is today after the fight); then the room is played in today's order while the fuse runs
-# (the blast 48 frames on, the wall open 80 frames on).  With an empty bag the order is today's on a step that takes
-# the room's own bombs (3:0x5b's last pass: the fight's four open the wall, nothing cheated).  A listed room's step
+# and fight stalphos while waiting for the bomb to go off"; docs/experiments/wall-fights.md).  On d3first 1:0x53 is
+# listed (decisions 2026-12-05 "Stage 1's open choices", the owner: "definitely on now, don't let teachers learn bad
+# habits then try to train it out of them"); the other three are not.  Listed, on a step leaving the room through its
+# own bomb wall the wall comes before the room's fight and its treasure: until a bomb is laid at the wall the objective
+# is the spot it is bombed from, as in a room the route only crosses (BOMB kept to the wall; on demand with an empty
+# bag, one cheated bomb, as the wall's bomb is today after the fight); then the room is played in today's order while
+# the fuse runs (the blast 48 frames on, the wall open 80 frames on).  With an empty bag the order is today's on a
+# step that takes the room's own bombs (3:0x5b's last pass: the fight's four open the wall, nothing cheated).  A
+# listed room's step
 # must offer BOMB at the wall with bombs in the bag (a `required` or `free` family, or the step's `bombs: required`,
 # as all four have): a `tenth` family would stand at the wall with monsters alive, and the loader cannot check it
 # (the mode is the task's).  The four rooms it is for (`python -m triforce.wall_fights rooms`): 1:0x53, 9:0x56,
@@ -844,6 +846,7 @@ bomb_rules:
     - {level: 8, room: '0x5e', cap: 2, floor: 2}
     - {level: 8, room: '0x3e', cap: 2, floor: 2}
     wall_first_rooms: [{level: 3, room: '0x5b'}]
+    wall_fight_rooms: [{level: 1, room: '0x53'}]
     tenth_off: [{level: 9, room: '0x62'}, {level: 6, room: '0x58'}]
     min_enemies: [{level: 4, room: '0x31', count: 2}, {level: 4, room: '0x32', count: 2}]
     # 7:0x1b both ways (round 37, d7 from 7_79s_0, 1000 runs, seeds 0-999; runs bring 0.21 bombs, so nearly every

@@ -1524,7 +1524,8 @@ drawn on that monster where the room has one to show, asm:Item_MoveAndDrawRoomIt
   wall, out with 7; in with 0, the fight (no bomb in the bag), the bombs, the wall by one of them, out with 3. Before
   (2.0.0.6's floor judged on entering) a full bag crossed the room, left its four and came out with 7. `d2first`
   names no such room.
-- **The wall before the fight** (2.0.3.0, off: routes.yaml `bomb_rules: {wall_fight_rooms}` lists no room;
+- **The wall before the fight** (2.0.3.0; routes.yaml `bomb_rules: {wall_fight_rooms}` lists 1:0x53 alone on
+  `d3first`, decisions 2026-12-05 "Stage 1's open choices";
   docs/experiments/wall-fights.md; the owner, Nov 30: "push hard north, drop the bomb to open the wall (hopefully
   kill stalphos with the bomb too) and fight stalphos while waiting for the bomb to go off"): on a step that leaves a
   listed room through its own bomb wall, while the wall is intact and no bomb has been laid at it this visit, the

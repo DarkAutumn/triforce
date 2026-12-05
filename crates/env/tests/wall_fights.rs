@@ -4,10 +4,11 @@
 //! 1:0x53 from S (N wall, five Stalfos, an empty bag), 9:0x56 from S (W wall), 3:0x5b's last pass from W (E wall,
 //! four bombs) and 9:0x20 out of the stairs (N wall; the plain way fights, the clips way crosses).
 //!
-//! - **Off** (the route data as shipped: `bomb_rules: {wall_fight_rooms}` lists nothing): the room is a FIGHT from
-//!   the door, the wall is no target, BOMB is not offered at the wall's spot and nothing comes on demand; the visit's
-//!   wall-bomb record stays empty.
-//! - **On** (the same routes.yaml with the four rooms listed): the wall comes first. The objective is the spot the
+//! - **Off** (none listed: the route data with `bomb_rules: {wall_fight_rooms}` taken out): the room is a FIGHT
+//!   from the door, the wall is no target, BOMB is not offered at the wall's spot and nothing comes on demand; the
+//!   visit's wall-bomb record stays empty.
+//! - **On** (the same routes.yaml with the four rooms listed; as shipped `d3first` lists 1:0x53 alone, decisions
+//!   2026-12-05 "Stage 1's open choices"): the wall comes first. The objective is the spot the
 //!   wall is bombed from, BOMB is offered there (on demand with an empty bag: one cheated bomb), and the bomb laid,
 //!   the room is the FIGHT it was while the fuse runs; the wall opens 80 frames after its bomb (asm:Bomb_StateTimes,
 //!   asm:Bomb_TryOpenWall, asm:Door_Update) and the record says when it went down, among how many monsters, and
@@ -37,6 +38,7 @@ type C = ChainEnv<ZCore, TfzStore>;
 const BOMBS: u16 = 0x658;
 const OBJ_TYPE: u16 = 0x34F;
 const FLAG_ITEM_TAKEN: u8 = 0x10;
+const SHIPPED: &str = "    wall_fight_rooms: [{level: 1, room: '0x53'}]\n";
 const LISTED: &str =
     "{level: 1, room: '0x53'}, {level: 9, room: '0x56'}, {level: 3, room: '0x5b'}, {level: 9, room: '0x20'}";
 
@@ -64,21 +66,22 @@ const FIGHTS: [Case; 5] = [
     case("d3first_9_20c_0", None, false, Direction::N, 9, 0x10),
 ];
 
-/// The game data: as shipped, or with the four rooms listed in `d3first`'s `wall_fight_rooms`.
+/// The game data: none listed in `d3first`'s `wall_fight_rooms`, or the four. As shipped 1:0x53 alone is.
 fn data(listed: bool) -> Arc<GameData> {
     let data = common::game_data();
-    assert!(data.map.bomb_rules["d3first"].wall_fight_rooms.is_empty(), "shipped off");
-    if !listed {
-        return data;
-    }
+    assert_eq!(
+        data.map.bomb_rules["d3first"].wall_fight_rooms,
+        [MapLocation::new(1, 0x53, false)].into_iter().collect(),
+        "shipped: 1:0x53 alone"
+    );
     let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
-    let line = "    wall_first_rooms: [{level: 3, room: '0x5b'}]\n";
     let routes = read("routes.yaml");
-    assert_eq!(routes.matches(line).count(), 1, "d3first's bomb rules");
-    let routes = routes.replacen(line, &format!("{line}    wall_fight_rooms: [{LISTED}]\n"), 1);
+    assert_eq!(routes.matches(SHIPPED).count(), 1, "d3first's bomb rules");
+    let rooms = if listed { format!("    wall_fight_rooms: [{LISTED}]\n") } else { String::new() };
+    let routes = routes.replacen(SHIPPED, &rooms, 1);
     let mut with = (*data).clone();
     with.map = Arc::new(GameMap::from_yaml(&read("game.yaml"), &routes).unwrap());
-    assert_eq!(with.map.bomb_rules["d3first"].wall_fight_rooms.len(), 4);
+    assert_eq!(with.map.bomb_rules["d3first"].wall_fight_rooms.len(), if listed { 4 } else { 0 });
     Arc::new(with)
 }
 
@@ -175,7 +178,7 @@ fn clear_the_room(c: &mut C, what: &str) {
     wait(c, what);
 }
 
-/// Off, the shipped route data: the four rooms are fights from the door, the wall no target; at the wall's spot no
+/// Off, none listed: the four rooms are fights from the door, the wall no target; at the wall's spot no
 /// BOMB is offered, with a bag or without, and nothing comes on demand; the record holds no wall bomb. The fight
 /// over, the wall is the target and its bomb is offered (today's order).
 #[test]

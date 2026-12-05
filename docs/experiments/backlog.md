@@ -895,7 +895,8 @@ lead, before the next version is measured.
   - **Started (Wall65, Dec 3, branch `wall65`; nothing trained or walked: decisions 2026-12-03):**
     docs/experiments/wall-fights.md has the rooms (`python -m triforce.wall_fights rooms`: 3x5b's last pass, 1x53,
     9x56, 9x20 on the plain way), today's order and numbers, the game's rules, the designs and the one recommended:
-    the wall first, as route data (`bomb_rules: {wall_fight_rooms}`, off: no room is listed), then the fight under
+    the wall first, as route data (`bomb_rules: {wall_fight_rooms}`; off then, 1:0x53 listed since Dec 5), then the
+    fight under
     the fuse; a term for the wall bomb's kills (`reward.wall_bomb_kill`, 0; refused at load, so arm B is blocked,
     until the look-ahead's take-back for 5x24 lands: wall-fights.md §9, 5); the visit's wall bomb in the chain
     record (`wall_bomb_*`) and read from any replay (`wall_fights passes`). Scripted demonstrations of his line are

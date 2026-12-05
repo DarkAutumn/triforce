@@ -1153,8 +1153,9 @@ pub struct BombRules {
     /// does not. Each room's game.yaml treasure is bombs and the route has a step leaving it through a bomb wall.
     /// `crate::objectives::GameCompletion::wall_first`.
     pub wall_first_rooms: BTreeSet<MapLocation>,
-    /// `wall_fight_rooms: [{level, room}, ...]` (2.0.3.0, off: `d3first` lists none; the owner, Nov 30: "push hard
-    /// north, drop the bomb to open the wall (hopefully kill stalphos with the bomb too) and fight stalphos while
+    /// `wall_fight_rooms: [{level, room}, ...]` (2.0.3.0; `d3first` lists 1:0x53 alone, decisions 2026-12-05; the
+    /// owner, Nov 30: "push hard north, drop the bomb to open the wall (hopefully kill stalphos with the bomb too)
+    /// and fight stalphos while
     /// waiting for the bomb to go off"; docs/experiments/wall-fights.md): on a step that leaves one of these rooms
     /// through one of its own bomb walls, the wall comes before the room's fight and its treasure: until the wall's
     /// bomb is laid the objective is the spot the wall is bombed from, as in a room the route only crosses (BOMB at
@@ -4556,17 +4557,21 @@ mod tests {
         }
     }
 
-    /// 2.0.3.0 (the owner, Nov 30; docs/experiments/wall-fights.md): `wall_fight_rooms` is off: `d3first` lists no
-    /// room. A listed room is a dungeon room the route leaves through one of its own bomb walls (the four the finder
-    /// names, `crate::wall_fights`, load); a room no step leaves through a bomb wall, or off the route, is refused.
+    /// 2.0.3.0 (the owner, Nov 30; docs/experiments/wall-fights.md): `wall_fight_rooms` is route data. `d3first` lists
+    /// 1:0x53 and no other room (decisions 2026-12-05 "Stage 1's open choices": "definitely on now"); without the
+    /// line none is. A listed room is a dungeon room the route leaves through one of its own bomb walls (the four the
+    /// finder names, `crate::wall_fights`, load); a room no step leaves through a bomb wall, or off the route, is
+    /// refused.
     #[test]
-    fn the_wall_fight_rooms_are_route_data_and_none_is_listed() {
+    fn the_wall_fight_rooms_are_route_data_and_1x53_alone_is_listed() {
         let map = GameMap::builtin();
-        assert!(map.bomb_rules["d3first"].wall_fight_rooms.is_empty());
-        assert!(!ROUTES_YAML.lines().any(|l| l.trim_start().starts_with("wall_fight_rooms:")));
+        assert_eq!(map.bomb_rules["d3first"].wall_fight_rooms, [loc(1, 0x53)].into_iter().collect());
+        let shipped = "    wall_fight_rooms: [{level: 1, room: '0x53'}]\n";
+        assert_eq!(ROUTES_YAML.lines().filter(|l| l.trim_start().starts_with("wall_fight_rooms:")).count(), 1);
+        assert_eq!(ROUTES_YAML.matches(shipped).count(), 1);
         let load = |routes: &str| GameMap::from_yaml(GAME_YAML, routes).map_err(|e| e.0);
-        let line = "    wall_first_rooms: [{level: 3, room: '0x5b'}]\n";
-        let with = |rooms: &str| ROUTES_YAML.replacen(line, &format!("{line}    wall_fight_rooms: [{rooms}]\n"), 1);
+        assert!(load(&ROUTES_YAML.replacen(shipped, "", 1)).unwrap().bomb_rules["d3first"].wall_fight_rooms.is_empty());
+        let with = |rooms: &str| ROUTES_YAML.replacen(shipped, &format!("    wall_fight_rooms: [{rooms}]\n"), 1);
         let four = "{level: 1, room: '0x53'}, {level: 9, room: '0x56'}, {level: 3, room: '0x5b'}, {level: 9, room: '0x20'}";
         assert_eq!(
             load(&with(four)).unwrap().bomb_rules["d3first"].wall_fight_rooms,
