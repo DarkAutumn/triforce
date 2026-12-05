@@ -199,7 +199,10 @@ full: no arrival of the model checks them, so the report has nothing to compare 
 boss or a room that ends games, find the last arrivals known at that door (an older route's chains, the previous
 version's files) and read their mean and full-health share against the draw; a door where they sit far apart (M23:
 Ganon's 9x42, 4.7 hearts of 15 arriving, never full, against a draw of 8-9 and a quarter at full) states its own
-draw with its reason. 2.0.3.0 (Stage78): every door from 0x28 to Zelda's room falls back; Ganon's states one.
+draw with its reason. 2.0.3.0 (Stage78): every door from 0x28 to Zelda's room falls back; Ganon's states one. A task
+whose every seed door falls back states no share (`chain_hp: 0`, `chain_bombs: 0`, with their reasons: ganon, lanmola,
+ow-boulder, patra in 2.0.3.0): the native loader refuses a share with no arrival in any of the task's rooms, which
+`inputs.check_task` does not see (the track probe did; `lab.train` would have refused at its first env).
 
 **Behind it:** [M2](training-mistakes.md#m2-harvested-states-from-another-route-or-an-old-route-order-nov-22-nov-24),
 [M6](training-mistakes.md#m6-every-reset-drew-a-spawn-layout-the-route-never-brings-nov-25),
