@@ -3,8 +3,8 @@ hidden-knowledge audit (Dec 3). The game-side tests are Rust's (``crates/env/tes
 here the layout a network is built from, and **Ganon's room pinned against schema 11**.
 
 The owner, Dec 3: nothing that changes Ganon's fight ("it's a big problem but that fight is going to be so annoying
-without it"). ``tests/fixtures/ganon_schema11.json`` was recorded on the schema 11 code (``ea0045af``, the worktree
-``triforce-s78-schema11``) with this module's ``--write``, re-recorded by Stage78 (Dec 4) from 2.0.3.0's walked
+without it"). ``tests/fixtures/ganon_schema11.json`` was recorded on the schema 11 code (a worktree at ``ea0045af``)
+with this module's ``--write``, re-recorded by Stage78 (Dec 4) from 2.0.3.0's walked
 ``d3first_9_42s_0`` (no red ring, 14 containers; its machine alone, as a version 6 file, for that code): an episode
 of the ``ganon`` task with no reset draw (Link as the walk saved him; the first record drew from the old chain
 table's 9:0x42 hearts) in which Link walks down the target's wavefront and swings at it (seed 22: 140 decisions,
