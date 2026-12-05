@@ -3,18 +3,21 @@ hidden-knowledge audit (Dec 3). The game-side tests are Rust's (``crates/env/tes
 here the layout a network is built from, and **Ganon's room pinned against schema 11**.
 
 The owner, Dec 3: nothing that changes Ganon's fight ("it's a big problem but that fight is going to be so annoying
-without it"). ``tests/fixtures/ganon_schema11.json`` was recorded on the schema 11 code (``r42-int`` at ``ea0045af``)
-with this module's ``--write``: an episode of the ``ganon`` task from the walked ``d3first_9_42s_0`` (Link walks down
-the target's wavefront and swings at it: 147 decisions, Ganon blue for 76 of them, the scene and the fight invisible,
-shown after a hit for 17, brown for 54, an arrow shot at him), every observation hashed step by step over every
-schema 11 column but ``ringleader`` (0 in his room: its secret trigger is the last boss's). The test replays the
-recorded actions on this code and hashes the same columns by name: in his room the frame phase, his row, heading and
-forecasts, the target and everything else read bit for bit as schema 11 read them; the columns schema 12 added are 0
-there. The episode's last observation is no longer his room (after the kill Link walks out north into 9:0x32): there
-schema 12 reads the frame counter no more (0, as in every room but his), and with schema 11's formula put back from
-RAM's counter it hashes as recorded, while the walked state is on the route (until the segment walk re-makes it for
-2.0.3.0's route, its Link holds the red ring and plays off the route: 9:0x32 then has no target, and only that is
-checked there). Never re-record on this code to make the test pass: a difference is a change to Ganon's fight.
+without it"). ``tests/fixtures/ganon_schema11.json`` was recorded on the schema 11 code (``ea0045af``, the worktree
+``triforce-s78-schema11``) with this module's ``--write``, re-recorded by Stage78 (Dec 4) from 2.0.3.0's walked
+``d3first_9_42s_0`` (no red ring, 14 containers; its machine alone, as a version 6 file, for that code): an episode
+of the ``ganon`` task with no reset draw (Link as the walk saved him; the first record drew from the old chain
+table's 9:0x42 hearts) in which Link walks down the target's wavefront and swings at it (seed 22: 140 decisions,
+Ganon blue for 59 of them, the scene and the fight invisible, shown after a hit for 16, brown for 65, an arrow shot
+at him; without the ring his touch kills the script on seeds 0, 1, 3, 4), every observation hashed step by step over
+every schema 11 column but ``ringleader`` (0 in his room: its secret trigger is the last boss's). The test replays
+the recorded actions on this code and hashes the same columns by name: in his room the frame phase, his row, heading
+and forecasts, the target and everything else read bit for bit as schema 11 read them; the columns schema 12 added
+are 0 there. The episode's last observation is no longer his room (after the kill Link walks out north into
+9:0x32): there schema 12 reads the frame counter no more (0, as in every room but his), and with schema 11's formula
+put back from RAM's counter and schema 11's target (none: that code's route is the red ring's, where this Link is
+off the route) it hashes as recorded. Never re-record on this code to make the test pass: a difference is a change
+to Ganon's fight.
 """
 
 import argparse
@@ -32,7 +35,7 @@ from triforce import _native
 RECORD = Path(__file__).parent / 'fixtures' / 'ganon_schema11.json'
 STATES_DIR = Path(triforce.__file__).parent / 'states'
 STATE = 'd3first_9_42s_0'
-SEED = 3
+SEED = 22
 STEPS = 260
 KINDS, DIRECTIONS, DURATIONS = len(_native.ACTION_KINDS), 8, 4
 MOVE, SWORD = _native.ACTION_KINDS.index('MOVE'), _native.ACTION_KINDS.index('SWORD')
@@ -48,8 +51,10 @@ PHASES = ('frame_phase_32', 'frame_phase_64')
 
 
 def _env():
-    # The walked pre-entry state itself, every time: no curriculum track (trajectories are not in the repository).
-    config = _native.SpecialistConfig.load('ganon').replace(curriculum={'enabled': False})
+    # The walked pre-entry state itself, every time: no curriculum track (trajectories are not in the repository) and
+    # no reset draw (no hearts or bombs table, no drop state: Link as the walk saved him), so the record hangs on no
+    # table either code reads.
+    config = _native.SpecialistConfig.load('ganon').replace(curriculum={'enabled': False}, ram_randomization={})
     return _native.Env(config, start_state=STATE, states_dir=str(STATES_DIR), seed=SEED, strict_actions=False)
 
 
@@ -136,10 +141,6 @@ def test_the_layout_is_schema_12s():
     assert tuple(_native.OBS_SPEC['room_state']['shape']) == (len(room),) == (91,)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "the record's first reset drew from the old chain table's 9:0x42 hearts (467 arrivals); the table refitted from "
-    "2.0.2.0 (refit77) leaves 9_42s unfitted until the Dungeon 9 walk re-makes its states, when the fixture is "
-    "re-recorded on purpose (docs/routes/d3first.md, 'What waits for the walk')"))
 def test_ganons_room_reads_as_schema_11_read_it():
     recorded = json.loads(RECORD.read_text(encoding='utf-8'))
     assert recorded['obs_schema_version'] == 11, 'the record is schema 11 code\'s'
@@ -153,13 +154,6 @@ def test_ganons_room_reads_as_schema_11_read_it():
     phase = [columns['room_state'].index(name) for name in PHASES]
     env = _env()
     obs, _ = env.reset(seed=recorded['seed'])
-    # 2.0.3.0's route (route65, no red ring) is not the one the walked state was made on: until the segment walk
-    # re-makes it (`entry_states.pending_walk`: 'rebuild'), its Link holds the ring and starts off the route
-    # (`start_on_route`), so in 9:0x32 the route's last step (`exit: end`, Zelda as the target) is not his and the
-    # target block is empty. His room reads the same either way (its objective is the room's own fight).
-    state_path = STATES_DIR / f'{STATE}.state'
-    on_route = _native.start_on_route('d3first', STATE, _native.Game(seed=0, states_dir=str(STATES_DIR)).restore(
-        _native.Snapshot.from_state_file(state_path.read_bytes())))
     outside = []
     for step, want in enumerate(recorded['hashes']):
         cut = _columns(obs, columns)
@@ -170,12 +164,13 @@ def test_ganons_room_reads_as_schema_11_read_it():
             assert not cut['room_state'][phase].any(), f'step {step}: the frame phase outside Ganon\'s room'
             counter = int(ram[FRAME_COUNTER])
             cut['room_state'][phase] = [(counter & 0x1F) / 32.0, (counter & 0x3F) / 64.0]
-            if not on_route:
-                target = np.asarray(obs['target'])
-                assert target[4] == 1.0 and not np.delete(target, 4).any(), \
-                    f'step {step}: off the route, 9:0x32 has no target (`target_features` without a wavefront)'
-        if on_route or step not in outside:
-            assert _digest(cut) == want, f'step {step}: Ganon\'s room no longer reads as schema 11 did'
+            # Schema 11's code holds the red ring's route, where this walk's Link (14 containers, no ring) is off the
+            # route: 9:0x32 had no target there (`target_features` without a wavefront). On 2.0.3.0's route it is
+            # the route's last step, Zelda the target.
+            target = np.asarray(cut['target'])
+            assert target[:4].any(), f'step {step}: 9:0x32 is the route\'s, a wavefront to Zelda'
+            cut['target'] = np.eye(len(target), dtype=target.dtype)[4]
+        assert _digest(cut) == want, f'step {step}: Ganon\'s room no longer reads as schema 11 did'
         assert not np.asarray(obs['room_state'])[added].any(), f'step {step}: no Blue Wizzrobe, no watched beat'
         if step < len(recorded['actions']):
             obs, _, _, _, _ = env.step(recorded['actions'][step])
