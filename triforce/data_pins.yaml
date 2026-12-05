@@ -7,6 +7,7 @@
 # stay 2.0.2.0's (261129-gen7, 261129-gen5) for everything still trained or measured on main. Drop this file when
 # the lead makes them current (`triforce-lead data set-current`). Dec 5: trajectories 261205-gen9, gen8 with the tracks
 # of 16 doors built again (the reset rule rebuilt on the walk, M25; Fix81's Dungeon 1 re-walk); then 261205-gen10, gen9
-# and three tracks of Patra 1's fight branch (9x16 from W at 3 bombs or fewer).
-trajectories: 261205-gen10
+# and three tracks of Patra 1's fight branch (9x16 from W at 3 bombs or fewer); then 261205-gen11, gen10 with 7x1c's
+# bomb-recorder-bomb track explored again under Fix82's stricter line (its bomb under 24 px of the small ones' middle).
+trajectories: 261205-gen11
 demos: 261204-gen6
