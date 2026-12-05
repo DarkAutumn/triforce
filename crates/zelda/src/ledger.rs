@@ -10,10 +10,13 @@
 //!   weapon's hitting state overlapped the monster by the game's own test (asm:Collision_CheckMonsterVsWeaponsAndLink
 //!   and the per-weapon tests it calls; [`HitFrame`]). The executor logs every real frame's drops
 //!   (`crate::executor::Machine::step`), the look-ahead its own.
-//! - **Settled when the weapon ends**, or the room is left, or [`PREDICTION_EXPIRY_FRAMES`] played frames on (the item
-//!   sub-screen's left out: `Change::frames`; until 2.0.2.0 200 frames of the session's clock, sub-screen included, so
-//!   a landing after two sub-screen trips was paid twice). A [`Settlement`] names what never landed; the critic takes
-//!   back what the firing step was paid for it (`env::critic`).
+//! - **Settled when the weapon ends**, or the room is left, or Link dies, or [`PREDICTION_EXPIRY_FRAMES`] played frames
+//!   on (the item sub-screen's left out: `Change::frames`; until 2.0.2.0 200 frames of the session's clock, sub-screen
+//!   included, so a landing after two sub-screen trips was paid twice). A [`Settlement`] names what never landed; the
+//!   critic takes back what the firing step was paid for it (`env::critic`).
+//! - **A death into the dead dummy is a kill** ([`HitFrame::log`]): a monster whose slot turns into type `$5D` on a
+//!   frame died on it, by the weapons that touched it (Audit79, Dec 5: until then read as a slot emptied by no weapon,
+//!   so only the last Manhandla hand was ever credited).
 //! - **Bombs** ([`is_bomb`]): another weapon's hit on a pending bomb's target is held ([`Prediction::held`]) until the
 //!   blast resolves: paid on the step the bomb lands on that target, dropped if the bomb's hit there never lands (the
 //!   swing spoiled it: its flash timer, `ObjInvincibilityTimer`, lets no weapon test the monster, asm:Shove_Begin). A
@@ -24,6 +27,7 @@
 //!   next bomb laid).
 
 use crate::bombs::BombTarget;
+use crate::drops::DEAD_DUMMY;
 use crate::enums::AnimationKind;
 use crate::game::GameView;
 use crate::tables;
@@ -187,11 +191,19 @@ impl HitFrame {
         }
         for slot in 1..OBJECT_SLOTS {
             let (b, a) = (&self.monsters[slot], &after.monsters[slot]);
-            if b.kind == 0 || b.metastate != 0 {
+            // A dead dummy died already: its death was logged on the frame its slot turned into one.
+            if b.kind == 0 || b.metastate != 0 || b.kind == DEAD_DUMMY {
                 continue;
             }
             let hp = |m: &Monster| i32::from(m.hp >> 4);
-            let (damage, killed, stunned, by_weapon) = if a.kind != b.kind {
+            let (damage, killed, stunned, by_weapon) = if a.kind == DEAD_DUMMY {
+                // Died into the dead dummy (`$5D`: no kill counted, no drop) on this frame, by the weapons that touched
+                // it: a Manhandla hand not the last (asm:Manhandla_CheckCollisions@MakeDeadDummy) and the base with the
+                // last one, a Patra eye (asm:Patra_UpdateChild), an Armos (asm:Armos_DrawAndCheckCollisions), a guard
+                // fire (asm:GuardFire_Update), the tail a Moldorm or Lanmola loses for the segment hit, moved onto it
+                // while the hit one revives (asm:Moldorm_Update, asm:Lanmola_Update).
+                (hp(b).max(1), true, false, true)
+            } else if a.kind != b.kind {
                 // Emptied or replaced, not killed by a weapon (a kill starts the death sparkle first): the split, a
                 // dive, a despawn. Credited as `crate::change` credits it, to no weapon.
                 (hp(b).max(1), true, false, false)
@@ -311,8 +323,8 @@ impl Prediction {
     }
 }
 
-/// A prediction settled: its weapon ended, the room was left or it expired. What the critic takes back and charges
-/// (`env::critic`, `penalty-unlanded-credit`, `penalty-bomb-spoiled`).
+/// A prediction settled: its weapon ended, the room was left, Link died or it expired. What the critic takes back and
+/// charges (`env::critic`, `penalty-unlanded-credit`, `penalty-bomb-spoiled`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Settlement {
     pub id: u64,
@@ -325,8 +337,9 @@ pub struct Settlement {
     pub unlanded_stuns: Vec<u8>,
     /// A bomb's targets another weapon killed first.
     pub killed_first: Vec<u8>,
-    /// Settled because Link left the room (or a maze loop scrolled it in again).
-    pub room_left: bool,
+    /// Settled because Link left the room (or a maze loop scrolled it in again) or died before its weapon ended:
+    /// what it didn't land never will ([`FutureCreditLedger::cut_short`]).
+    pub cut_short: bool,
     /// A bomb laid in reach of a shut wall that stands open now ([`Prediction::wall`]).
     pub opened_wall: bool,
 }
@@ -348,9 +361,9 @@ impl Settlement {
 
     /// A bomb whose own predicted hit didn't land on a target that lived through its blast (a swing's flash timer,
     /// a shove out of the blast, a target that went elsewhere): the owner's "bombs missing when they should hit should
-    /// be a penalty overall". Not when another weapon killed that target first, nor when Link left the room.
+    /// be a penalty overall". Not when another weapon killed that target first, nor when it was cut short.
     pub fn spoiled(&self) -> bool {
-        self.is_bomb() && !self.room_left && self.unlanded.iter().any(|s| !self.killed_first.contains(s))
+        self.is_bomb() && !self.cut_short && self.unlanded.iter().any(|s| !self.killed_first.contains(s))
     }
 }
 
@@ -552,14 +565,16 @@ impl FutureCreditLedger {
         settled
     }
 
-    /// Link left `room` (or a maze loop scrolled it in again): every prediction is settled there.
-    pub fn leave(&mut self, room: &GameView) -> Vec<Settlement> {
+    /// Link left `state`'s room (or a maze loop scrolled it in again), or died in it (`state` the step's last, the
+    /// episode ends: until Audit79, Dec 5, a credit pending at Link's death stood): every prediction is settled there,
+    /// cut short.
+    pub fn cut_short(&mut self, state: &GameView) -> Vec<Settlement> {
         self.zeroed.clear();
-        self.predictions.drain(..).map(|p| settlement(p, room, true)).collect()
+        self.predictions.drain(..).map(|p| settlement(p, state, true)).collect()
     }
 }
 
-fn settlement(p: Prediction, state: &GameView, room_left: bool) -> Settlement {
+fn settlement(p: Prediction, state: &GameView, cut_short: bool) -> Settlement {
     let unlanded = p.credited.iter().map(|&(s, _)| s).filter(|s| !p.landed.contains(s)).collect();
     Settlement {
         id: p.id,
@@ -567,7 +582,7 @@ fn settlement(p: Prediction, state: &GameView, room_left: bool) -> Settlement {
         unlanded,
         unlanded_stuns: p.enemy_stuns,
         killed_first: p.killed_first,
-        room_left,
+        cut_short,
         opened_wall: p.wall.is_some_and(|w| w.opened(state)),
         credited: p.credited,
         credited_stuns: p.credited_stuns,
@@ -814,9 +829,70 @@ mod tests {
             false,
             std::sync::Arc::new(crate::game_map::GameMap::builtin()),
         );
-        let s = ledger.leave(&state).remove(0);
-        assert!(s.room_left && s.landed_nothing() && !s.spoiled());
+        let s = ledger.cut_short(&state).remove(0);
+        assert!(s.cut_short && s.landed_nothing() && !s.spoiled());
         assert!(ledger.predictions().is_empty());
+    }
+
+    /// Audit79's 3x4d (route-po seed 5, visit 2, frame 10057): a blast kills hands 1, 2 and 4 in one frame; 2 and 4
+    /// turn into the dead dummy (asm:Manhandla_CheckCollisions@MakeDeadDummy), 1 keeps `$3C` (the last living hand),
+    /// the base at 0 HP turns into the dead dummy with it. Every death is the blast's (until then 2, 4 and the base
+    /// were "emptied by no weapon"); a dead dummy's sparkle on the next frames is no second death, nor is a Moldorm
+    /// tail's (asm:Moldorm_Update: `$5D` at metastate 0, then `$10`).
+    #[test]
+    fn a_death_into_the_dead_dummy_is_the_weapons_kill() {
+        use crate::enums::enemy::MANHANDLA;
+        let mut ram = [0u8; 0x800];
+        for slot in 1..=5 {
+            ram[tables::OBJ_ID.0 + slot] = MANHANDLA;
+            ram[tables::OBJ_HEALTH.0 + slot] = if slot == 5 { 0 } else { 0x40 };
+            (ram[tables::OBJ_POS_X.0 + slot], ram[tables::OBJ_POS_Y.0 + slot]) = (100, 100);
+        }
+        ram[tables::OBJ_ID.0 + 3] = 0; // hand 3 died earlier
+        let bomb = usize::from(BOMB_1);
+        (ram[OBJ_STATE + bomb], ram[tables::OBJ_POS_X.0 + bomb], ram[tables::OBJ_POS_Y.0 + bomb]) = (0x13, 100, 100);
+        let mut blast = ram;
+        for slot in [1, 2, 4] {
+            blast[tables::OBJ_HEALTH.0 + slot] = 0;
+            blast[tables::OBJ_SPAWN_STATE.0 + slot] = 0x10;
+        }
+        for slot in [2, 4, 5] {
+            blast[tables::OBJ_ID.0 + slot] = DEAD_DUMMY;
+        }
+        blast[tables::OBJ_SPAWN_STATE.0 + 5] = 0x10;
+        let mut log = FrameLog::default();
+        HitFrame::read(&ram).log(&HitFrame::read(&blast), 9, &mut log);
+        let kill = |slot: u8, damage: i32| FrameHit {
+            frame: 9,
+            slot,
+            damage,
+            killed: true,
+            stunned: false,
+            weapons: weapon_bit(BOMB_1),
+        };
+        assert_eq!(log.hits, vec![kill(1, 4), kill(2, 4), kill(4, 4), kill(5, 1)]);
+        let mut sparkle = blast;
+        for slot in [1, 2, 4, 5] {
+            sparkle[tables::OBJ_SPAWN_STATE.0 + slot] = 0x11;
+        }
+        let mut log = FrameLog::default();
+        HitFrame::read(&blast).log(&HitFrame::read(&sparkle), 10, &mut log);
+        assert_eq!(log.hits, vec![]);
+
+        // A Moldorm's tail (slot 1) takes the death of the segment hit, at its place: one kill, the blast's.
+        let mut worm = [0u8; 0x800];
+        worm[tables::OBJ_ID.0 + 1] = 0x41;
+        worm[tables::OBJ_HEALTH.0 + 1] = 0x20;
+        (worm[OBJ_STATE + bomb], worm[tables::OBJ_POS_X.0 + bomb], worm[tables::OBJ_POS_Y.0 + bomb]) = (0x13, 100, 100);
+        let mut tail = worm;
+        tail[tables::OBJ_ID.0 + 1] = DEAD_DUMMY;
+        (tail[tables::OBJ_POS_X.0 + 1], tail[tables::OBJ_POS_Y.0 + 1]) = (100, 100);
+        let mut sparkle = tail;
+        sparkle[tables::OBJ_SPAWN_STATE.0 + 1] = 0x10;
+        let mut log = FrameLog::default();
+        HitFrame::read(&worm).log(&HitFrame::read(&tail), 9, &mut log);
+        HitFrame::read(&tail).log(&HitFrame::read(&sparkle), 10, &mut log);
+        assert_eq!(log.hits, vec![kill(1, 2)]);
     }
 
     /// The asm's tests: a blast `$18` from the bomb's middle only in state `$13`; a thin shot from Link's facing.

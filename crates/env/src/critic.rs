@@ -77,15 +77,17 @@ fn is_keese(id: u8) -> bool {
 pub struct Price {
     /// The step's value with the prediction minus without it, after the step's clamp, over its shaping scale.
     pub whole: f64,
-    /// The same for each entry alone, for a prediction of more than one.
-    pub entries: Vec<(CreditEntry, f64)>,
+    /// A prediction of more than one entry: its entries, and the same price for each proper, non-empty set of them
+    /// taken out together, at index (the set's bits, bit `i` for entry `i`) − 1.
+    pub entries: Vec<CreditEntry>,
+    pub subsets: Vec<f64>,
 }
 
 impl Price {
     /// What to take back when the prediction settles: nothing when everything landed, the whole price when nothing
-    /// did, else the unlanded entries' own prices, at most the whole (exact with one entry unlanded; with two or more
-    /// of three or more, their sum stands for their joint price). Never a gain: a prediction that cost its step is
-    /// not paid back.
+    /// did, else the joint price of the entries that didn't (Audit79, Dec 5: until then the sum of their single
+    /// prices, 0 for each where the landed rest kept the step at its clamp). Never a gain: a prediction that cost its
+    /// step is not paid back.
     pub fn take_back(&self, s: &Settlement) -> f64 {
         if !s.any_unlanded() {
             return 0.0;
@@ -97,7 +99,8 @@ impl Price {
                 CreditEntry::Hit(slot) => s.unlanded.contains(&slot),
                 CreditEntry::Stun(slot) => s.unlanded_stuns.contains(&slot),
             };
-            self.entries.iter().filter(|(e, _)| unlanded(e)).map(|(_, v)| v).sum::<f64>().min(self.whole)
+            let bits = self.entries.iter().enumerate().filter(|(_, e)| unlanded(e)).fold(0, |b, (i, _)| b | 1 << i);
+            usize::checked_sub(bits, 1).and_then(|i| self.subsets.get(i)).copied().unwrap_or(self.whole)
         };
         value.max(0.0)
     }

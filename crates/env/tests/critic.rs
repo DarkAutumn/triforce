@@ -894,6 +894,33 @@ fn a_spoiled_bomb_nets_minus_half_and_its_swing_nothing() {
     assert!(approx(end.value(), -1.25));
 }
 
+/// Audit79's check 1 (route-po seed 779, visit 8, 7x1c, BOMB at 77964: two of three unlanded, nothing taken back): a
+/// bomb credited three Stalfos, two of which never land. Each alone was worth nothing to the clamped step (the other
+/// two kept it at +1), but together they were: the take-back is their joint price, the step with all three minus the
+/// step with the one that landed (until then the sum of the single prices, 0).
+#[test]
+fn two_unlanded_entries_are_taken_back_at_their_joint_price() {
+    let mut room = Ram::new().with(Var::Bombs, 3);
+    for (slot, x) in [(2, 40), (3, 56), (4, 72)] {
+        room.enemy(slot, enemy::STALFOS, x, 60);
+    }
+    let placed = room.with(Var::BombOrFlameAnimation, 18);
+    let three = [(2, 1), (3, 1), (4, 1)];
+    let bomb = predicted(step(&room, &placed, "BOMB N"), &three);
+    let id = bomb.credit.predictions[0].id;
+    let mut c = critic();
+    let (laid, prices) = fire(&mut c, &bomb);
+    let price = &prices[0].1;
+    // Entries in credit order; a set's bits less 1: {3} at 1, {4} at 3, {3, 4} at 5.
+    assert_eq!(price.subsets.len(), 6);
+    assert!(approx(price.subsets[1], 0.0) && approx(price.subsets[3], 0.0), "{price:?}");
+    let one = critique(&mut critic(), &predicted(step(&room, &placed, "BOMB N"), &[(2, 1)]));
+    let joint = laid.value() - one.value();
+    assert!(joint > 0.0 && approx(price.subsets[5], joint), "{joint} {price:?}");
+    let end = critique(&mut c, &settle(&placed, vec![settled(id, AnimationKind::Bomb1, &three, &[3, 4])]));
+    assert!(approx(value(&end, "penalty-unlanded-credit"), -joint), "{:?}", names(&end));
+}
+
 /// 2.0.3.0 (the owner: "It's ok if a sword beam doesn't hit [...] Negate the reward"): a shot's predicted hit that
 /// never lands is taken back exactly, outside the step's clamp (here a step already at −1 from a hit to Link). A
 /// boomerang's predicted stun that never happens is taken back too, and the monster is no longer marked paid: a real

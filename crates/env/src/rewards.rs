@@ -419,10 +419,11 @@ pub fn score_step(
 /// taken back exactly"): what the step was paid for each look-ahead prediction it recorded (`Change::credit`), the
 /// step's value with the prediction minus its value without it (`Change::without`), both after the step's clamp, over
 /// `scale` (the shaping scale; the step that settles it applies its own). A prediction of more than one entry (hits on
-/// several monsters, stuns) is also priced entry by entry, for one that lands in part ([`Price::take_back`]). `value`
-/// is the step's value as scored; `rescore` scores the step again from the trackers as they were before it (the
-/// critic, the end conditions), with every term its caller adds, for a change with less credit. The critic keeps the
-/// prices until the predictions settle ([`GameplayCritic::set_prices`]).
+/// several monsters, stuns) is also priced for every proper set of its entries taken out together, for one that lands
+/// in part ([`Price::take_back`]: 2ⁿ − 2 more scorings for n entries; a bomb's blast credited at most 6 in 2.0.2.0's
+/// play, 1-3 nearly always). `value` is the step's value as scored; `rescore` scores the step again from the trackers
+/// as they were before it (the critic, the end conditions), with every term its caller adds, for a change with less
+/// credit. The critic keeps the prices until the predictions settle ([`GameplayCritic::set_prices`]).
 pub fn price_predictions(
     change: &Change,
     value: f64,
@@ -441,12 +442,14 @@ pub fn price_predictions(
             .map(|&(slot, _)| CreditEntry::Hit(slot))
             .chain(p.credited_stuns.iter().map(|&slot| CreditEntry::Stun(slot)))
             .collect();
-        let mut price = Price { whole, entries: Vec::new() };
+        let mut price = Price { whole, ..Price::default() };
         if entries.len() > 1 {
-            for entry in entries {
-                let alone = (value - rescore(&change.without(p.id, Some(entry)))?) / scale;
-                price.entries.push((entry, alone));
+            for bits in 1..(1usize << entries.len()) - 1 {
+                let set: Vec<CreditEntry> =
+                    entries.iter().enumerate().filter(|&(i, _)| bits >> i & 1 != 0).map(|(_, &e)| e).collect();
+                price.subsets.push((value - rescore(&change.without(p.id, Some(&set)))?) / scale);
             }
+            price.entries = entries;
         }
         prices.push((p.id, price));
     }

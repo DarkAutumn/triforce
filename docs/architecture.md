@@ -1897,17 +1897,28 @@ rewards), `Off` only by request (`Game(look_ahead=False)`).
   within `$18` of the monster's middle, asm:Bomb_CheckBombOrFireVsMonster; a fire `$0E`; the shot `$0C` and the arrow
   `$0B` from the thin weapons' point; the boomerang `$0A`; the sword fully out). The look-ahead credits only its
   weapon's own drops and boomerang stuns (until 2.0.2.0 anything in the window: the recorder's split, read as a 15-HP
-  boss kill, paid the bomb laid during it); a prediction is consumed only by its own weapon's drops. Gleeok's attached
-  heads, outside the object slots, keep the window's credit and any observed hit.
+  boss kill, paid the bomb laid during it); a prediction is consumed only by its own weapon's drops. A slot turning
+  into the dead dummy (`$5D`) dies on that frame, by the weapons touching it: Manhandla's hands but the last
+  (asm:Manhandla_CheckCollisions@MakeDeadDummy), Patra's eyes, an Armos, Moldorm's and Lanmola's tails (Audit79, Dec 5:
+  until then a slot "emptied by no weapon", so a bomb was credited only Manhandla's last hand). Gleeok's attached
+  heads, outside the object slots, keep the window's credit and any observed hit. The big Digdogger is no monster a
+  step hits (`observe_damage`): the recorder's split clears its type without the death code, and until Audit79 it
+  read as a 15-HP boss kill that paid `reward-boss-hit` to whatever step saw it.
 - *Settled when the weapon ends*: its slot empties on some frame of a step or is inactive at its end, the room is left
-  (`Change::credit.settled`), or `PREDICTION_EXPIRY_FRAMES` (400, the look-ahead's cap) played frames pass, counted
-  in `Change::frames` (until 2.0.2.0, 200 frames of the session's clock, item sub-screen included: a 5x24 landing after
-  two BOMB ↔ BOOMERANG trips was paid twice).
+  or Link dies (`Change::credit.settled`; `Settlement::cut_short`: the step's frames before the exit still land their
+  hits, and a death step settles all that is pending: until Audit79 a blast inside the step leaving the room was taken
+  back, and a credit pending at Link's death stood), or `PREDICTION_EXPIRY_FRAMES` (400, the look-ahead's cap) played
+  frames pass, counted in `Change::frames` (until 2.0.2.0, 200 frames of the session's clock, item sub-screen
+  included: a 5x24 landing after two BOMB ↔ BOOMERANG trips was paid twice).
 - *The take-back.* The env prices each prediction on its firing step (`rewards::price_predictions`): the step's value
   with it minus without it (`Change::without`), after the clamp, the critic re-run on its state before the step, and
-  entry by entry for a prediction of several; the critic keeps the price (`GameplayCritic::set_prices`) and, when the
-  prediction settles with something unlanded, pays `penalty-unlanded-credit` (everything when nothing landed, else the
-  unlanded entries' prices), every weapon alike. A boomerang stun taken back is no longer the monster's paid stun.
+  for every proper set of its entries taken out together for a prediction of several (2ⁿ − 2 more scorings); the
+  critic keeps the price (`GameplayCritic::set_prices`) and, when the prediction settles with something unlanded, pays
+  `penalty-unlanded-credit` (everything when nothing landed, else the unlanded entries' joint price: until Audit79 the
+  sum of their single prices, 0 for each where the rest kept the step at its clamp), every weapon alike. A boomerang
+  stun taken back is no longer the monster's paid stun. A bomb that landed in part keeps the marginal price of what
+  landed: where the landed hits alone reach the step's +1 clamp nothing is taken back, and it pays the spoil if a swing
+  spoiled the rest (a 7x1c bomb on three small Digdoggers that lands on two nets +0.75).
 - *Bombs.* A swing (sword, shot, arrow) landing on a pending bomb's target is held off its step's credit until the
   blast resolves: paid on the step the bomb lands there, dropped if it never does (the swing's flash timer let the
   blast pass: asm:Shove_Begin, asm:Collision_CheckMonsterVsWeaponsAndLink). A bomb whose own predicted hit didn't land
