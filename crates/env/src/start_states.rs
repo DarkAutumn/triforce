@@ -11,7 +11,8 @@
 //!   harvested room entries alike, then a state of it by the entry's own selector, so a room's share does not depend
 //!   on how many files were harvested for it.
 //! - [`ram_randomization_values`]: reset-time hp/bombs/keys; [`apply_room_values`]: a listed room's own bombs and
-//!   drop cycle, by the side the start enters from; [`apply_drop_state`]: the forced-drop counters real play holds at
+//!   drop cycle, by the side the start enters from; [`apply_low_hearts`]: a listed room's low-heart starts (seed
+//!   starts only); [`apply_drop_state`]: the forced-drop counters real play holds at
 //!   a door and the drop cycle (`drop_state: real`, round 43).
 //!
 //! States are opaque here: a [`StateStore`] turns names into emulator states and writes captures.  Python's
@@ -690,6 +691,30 @@ pub fn apply_room_values<R: Rng + ?Sized>(
     if let Some(cycles) = spec.room_kill_cycle_at(at, entry) {
         set(Var::WorldKillCycle, cycles[rng.random_range(0..cycles.len())]);
     }
+}
+
+/// A listed room's low-heart start (`room_low_hearts`, 2.0.3.0: Boss71's probe conditions, 7x2a at 1 heart or less
+/// with no bomb): with probability the entry's `share`, the hearts from its range (half-heart steps, each as likely)
+/// and its bombs, in place of every hearts and bombs value among `values`. Seed starts only (and a track's first
+/// point): `SpecialistEnv` calls it after [`apply_room_values`], never for a harvested start. A room not listed draws
+/// nothing (the random stream stays the family's).
+pub fn apply_low_hearts<R: Rng + ?Sized>(
+    spec: &crate::config::RamRandomization,
+    at: MapLocation,
+    entry: Option<&str>,
+    max_health: i32,
+    rng: &mut R,
+    values: &mut Vec<(Var, u8)>,
+) {
+    let Some(low) = spec.room_low_hearts_at(at, entry) else { return };
+    if rng.random::<f64>() >= low.share {
+        return;
+    }
+    let (lo, hi) = ((2.0 * low.hearts.0) as i64, (2.0 * low.hearts.1) as i64);
+    let hearts = hearts_encoding(rng.random_range(lo..=hi), max_health as i64);
+    values.retain(|(v, _)| !matches!(v, Var::HeartsAndContainers | Var::PartialHearts | Var::Bombs));
+    values.extend(hearts);
+    values.push((Var::Bombs, low.bombs as u8));
 }
 
 /// The share of `drop_state: real` draws that take the kill count from real play's distribution at the start's kind
@@ -1575,6 +1600,54 @@ mod tests {
         apply_room_values(&spec, MapLocation::new(3, 0x5c, false), Some("W"), &mut a, &mut values);
         assert_eq!(values, before);
         ram_randomization_values(&spec, 3, &mut b, None);
+        assert_eq!(a.random::<u64>(), b.random::<u64>(), "no draw for a room not listed");
+    }
+
+    /// `room_low_hearts` (2.0.3.0): its share of a listed room's resets hold its hearts (half-heart steps) and its
+    /// bombs, over the hearts and bombs drawn before; the rest keep them; a room not listed draws nothing more.
+    #[test]
+    fn room_low_hearts_replace_the_hearts_and_bombs_in_their_room() {
+        let room = MapLocation::new(7, 0x2a, false);
+        let spec = RamRandomization {
+            hp: Some((HpBound::Fraction(0.15), HpBound::Max)),
+            bombs: Some((0, 8)),
+            room_bombs: [("(7, 0x2a)".to_owned(), (6, 6))].into(),
+            room_low_hearts: [(
+                "(7, 0x2a)".to_owned(),
+                crate::config::LowHearts { share: 0.2, hearts: (0.5, 1.0), bombs: 0 },
+            )]
+            .into(),
+            ..Default::default()
+        };
+        let one = |values: &[(Var, u8)], var: Var| {
+            let found: Vec<u8> = values.iter().filter(|(v, _)| *v == var).map(|p| p.1).collect();
+            assert_eq!(found.len(), 1, "{values:?}");
+            found[0]
+        };
+        let mut r = rng();
+        let (mut low, mut halves) = (0, [0; 2]);
+        for _ in 0..1000 {
+            let mut values = ram_randomization_values(&spec, 9, &mut r, None);
+            apply_room_values(&spec, room, Some("W"), &mut r, &mut values);
+            apply_low_hearts(&spec, room, Some("W"), 9, &mut r, &mut values);
+            let (hearts, partial, bombs) =
+                (one(&values, Var::HeartsAndContainers), one(&values, Var::PartialHearts), one(&values, Var::Bombs));
+            assert_eq!(hearts >> 4, 8, "nine containers");
+            if bombs == 6 {
+                continue;
+            }
+            assert_eq!((bombs, hearts & 0x0F), (0, 0), "{values:?}");
+            low += 1;
+            halves[usize::from(partial == 0xFF)] += 1;
+        }
+        assert!((150..250).contains(&low), "{low}");
+        assert!(halves.iter().all(|&n| n > 50), "half and whole hearts: {halves:?}");
+        let (mut a, mut b) = (rng(), rng());
+        let mut values = ram_randomization_values(&spec, 9, &mut a, None);
+        let before = values.clone();
+        apply_low_hearts(&spec, MapLocation::new(1, 0x35, false), Some("S"), 9, &mut a, &mut values);
+        assert_eq!(values, before);
+        ram_randomization_values(&spec, 9, &mut b, None);
         assert_eq!(a.random::<u64>(), b.random::<u64>(), "no draw for a room not listed");
     }
 

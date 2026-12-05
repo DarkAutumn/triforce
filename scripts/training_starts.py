@@ -112,7 +112,7 @@ def staged_kills(spec: dict, level: int, room: int, entry: str):
 
 
 def room_value(table: dict, level: int, room: int, entry: str):
-    """A ``room_bombs`` / ``room_bomb_counts`` value for the door (a key naming the side first)."""
+    """A ``room_bombs`` / ``room_bomb_counts`` / ``room_low_hearts`` value for the door (a key naming the side first)."""
     plain = None
     for key, value in (table or {}).items():
         parts = [p.strip() for p in key.strip('()').split(',')]
@@ -193,6 +193,20 @@ def bombs_draw(spec: dict, own: int, level: int, room: int, entry: str, table: l
         for b in range(room_rng[0], room_rng[1] + 1):
             out[b] += rs / (room_rng[1] - room_rng[0] + 1)
     return dict(out)
+
+
+def low_hearts_draw(dist: dict, bombs: dict, low: dict, seed: float) -> tuple:
+    """(half hearts -> probability, bombs -> probability) with a room's ``room_low_hearts`` entry over ``dist`` and
+    ``bombs`` (``start_states::apply_low_hearts``): its ``share`` of the seed resets (``seed``: the seed starts' share
+    of the door's resets) at its hearts (half-heart steps, each as likely) and its bombs, together."""
+    p = low['share'] * seed
+    lo, hi = round(2 * low['hearts'][0]), round(2 * low['hearts'][1])
+    hearts = defaultdict(float, {h: (1 - p) * v for h, v in dist.items()})
+    for h in range(lo, hi + 1):
+        hearts[h] += p / (hi - lo + 1)
+    bag = defaultdict(float, {b: (1 - p) * v for b, v in bombs.items()})
+    bag[low['bombs']] += p
+    return dict(hearts), dict(bag)
 
 
 # ------------------------------------------------------------------------------------------------ sources
@@ -570,6 +584,9 @@ def build(args) -> tuple:
                          if rr.get('chain_hp') and profile and len(profile) >= MIN_CHAIN_SAMPLES and rr.get('hp')
                          else None)
                 bombs = bombs_draw(rr, own_bombs, level, room, entry, table_bombs)
+                low = room_value(rr.get('room_low_hearts'), level, room, entry)
+                if low:
+                    dist, bombs = low_hearts_draw(dist, bombs, low, 1 - curriculum)
                 t = train_row(dist, bombs, max_health)
                 staged = staged_kills(rr, level, room, entry) if level else None
                 kills = (f"{staged[0][0]}-{staged[0][1]} in {pct(staged[1] * (1 - curriculum))}" if staged else '')

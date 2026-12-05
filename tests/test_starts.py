@@ -56,7 +56,8 @@ def test_the_generation_draws_half_from_2_0_2_0s_refit_by_default():
     share."""
     assert starts.generation_defaults(ROUTE) == {
         'draws': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 0.5, 'chain_bombs': 0.5, 'bombs': [0, 8],
-                  'bombs_share': 0.5, 'room_bombs': None, 'room_bombs_share': None, 'room_bomb_counts': None},
+                  'bombs_share': 0.5, 'room_bombs': None, 'room_bombs_share': None, 'room_bomb_counts': None,
+                  'room_low_hearts': None},
         'arrivals_from': '2.0.2.0', 'harvested_fraction': 0}
     assert set(starts.DRAW_SETTINGS) == set(starts.generation_defaults(ROUTE)['draws'])
     assert len(TASKS) == 34
@@ -198,6 +199,7 @@ def test_the_overrides_on_record_carry_their_reasons():
     reasoned = {key: sorted(o['setting'] for o in starts.draw_overrides(effective(key), defaults) if o['reason'])
                 for key in TASKS}
     assert {key: settings for key, settings in reasoned.items() if settings} == {
+        'boss-aquamentus@d3first': ['room_low_hearts'],
         'boss-digdogger@d3first': ['hp'], 'boss-gleeok@d3first': ['full_hp'],
         'darknut@d3first': ['room_bomb_counts', 'room_bombs', 'room_bombs_share'],
         'ganon@d3first': ['chain_bombs', 'chain_hp', 'full_hp', 'hp'],

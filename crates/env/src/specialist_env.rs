@@ -31,7 +31,7 @@ use crate::observation::{Observation, ObservationBuilder};
 use crate::rewards::{Outcome, SUCCESS, Scored, score_step};
 use std::sync::atomic::{AtomicU64, Ordering};
 use crate::start_states::{
-    StartStatePool, StartWeights, StateStore, apply_room_values, ram_randomization_values,
+    StartStatePool, StartWeights, StateStore, apply_low_hearts, apply_room_values, ram_randomization_values,
     state_entry, state_label, state_visit, verify_start_room,
 };
 use indexmap::IndexMap;
@@ -885,12 +885,14 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             // cycle 1), and takes only the hearts draw (`start_states::track_point_values`). A seed start, or a track's
             // first point (the room's entry), draws the room's own values (round 40: by the side the start enters
             // from, its route entry: a track's is its seed state's), then the forced-drop counters and the drop cycle
-            // where the room states no cycle (round 43, `drop_state: real`), as real play brings them to a door.
+            // where the room states no cycle (round 43, `drop_state: real`), as real play brings them to a door; and a
+            // listed room's low-heart start over all of the hearts and bombs (2.0.3.0, `room_low_hearts`).
             if self.curriculum_tag.as_ref().is_some_and(|tag| tag.1 > 0) {
                 crate::start_states::track_point_values(&mut values);
             } else {
                 let (at, entry) = (state.full_location(), state_entry(seed_name));
                 apply_room_values(spec, at, entry, &mut self.rng, &mut values);
+                apply_low_hearts(spec, at, entry, state.max_health(), &mut self.rng, &mut values);
                 if spec.drop_state.is_some() {
                     let table = self.drop_table()?;
                     crate::start_states::apply_drop_state(spec, &table, at, entry, &mut self.rng, &mut values);

@@ -2525,6 +2525,13 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   as likely, in place of the `bombs` and `room_bombs` draws; `room_kill_cycle: {'(3, 0x5b, S)': [0, 1]}` holds the
   game's drop cycle (`$52A`, asm:Drop_SetUpItem) at one of the listed values (darknut@d3first's fresh-generation
   starts: 0x5b's first pass at 0, one Darknut's death drops bombs, or 1, it drops none).
+- A room's low-heart starts (2.0.3.0; boss-aquamentus@d3first at 7x2a, after its teacher hid at Boss71's probe):
+  `ram_randomization: {room_low_hearts: {'(7, 0x2a)': {share: 0.2, hearts: [0.5, 1.0], bombs: 0}}}` puts a `share`
+  of the seed resets into a listed room (by side, if the key names one) at `hearts` hearts (half-heart steps, each
+  as likely) with exactly `bombs` bombs, together, over every other hearts and bombs draw
+  (`start_states::apply_low_hearts`, after `apply_room_values`). Seed starts and a track's first point only:
+  harvested starts keep the hearts their run handed over. A reset into any other room draws nothing more. The
+  probes (`lab.health`) clear it.
 - The drop state as real play brings it (round 43, the fresh generation's `_generation.yaml`; the owner, Nov 25):
   `ram_randomization: {drop_state: real}` replaces the `help_count` streak at a seed reset with a triple (`$627`,
   `$50`, `$51`) real play held at a door of the same kind (dungeon, overworld), from `triforce/drop_state.json`

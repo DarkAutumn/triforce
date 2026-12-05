@@ -1019,6 +1019,15 @@ pub struct RamRandomization {
     /// killed on the way in, cycle 4 in all 1,792 states), whose kill counters then come from the `help_count` draw.
     #[serde(default)]
     pub room_kill_cycle: std::collections::BTreeMap<String, Vec<i64>>,
+    /// `room_low_hearts: {'(7, 0x2a)': {share: 0.2, hearts: [0.5, 1.0], bombs: 0}}` (2.0.3.0, Stage78; the owner's
+    /// rule of Dec 4, "low-heart starts only if it hides", and Boss71's probe, `~/zelda/2.0.3.0-one-heart.md`): a
+    /// `share` of the seed resets into the listed room (from its side, if the key names one) hold `hearts` hearts (a
+    /// range in half-heart steps, each step as likely) and exactly `bombs` bombs together, over every other hearts and
+    /// bombs draw (the fitted table's, `room_bombs`, `room_bomb_counts`). A seed start or a track's first point (the
+    /// room's entry), never a harvested start (it keeps the hearts its run handed over) or a track point past the
+    /// first; a reset into a room not listed draws nothing more, so the family's random stream is unchanged there.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub room_low_hearts: std::collections::BTreeMap<String, LowHearts>,
     /// `reasons: {full_hp: '...'}` (2.0.3.0; the owner, Dec 3: "a task differing only for a stated reason"): per
     /// hearts or bombs draw setting ([`DRAW_SETTINGS`]) the task draws otherwise than its generation's default
     /// (`specialists/d3first/_generation.yaml`), why. The loader checks the names and that each says something; that
@@ -1046,9 +1055,19 @@ pub struct PlantedClock {
     pub rooms: Vec<String>,
 }
 
+/// [`RamRandomization::room_low_hearts`]: the `share` of the room's seed resets at `hearts` hearts (an inclusive
+/// range, multiples of 0.5) with `bombs` bombs.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LowHearts {
+    pub share: f64,
+    pub hearts: (f64, f64),
+    pub bombs: i64,
+}
+
 /// The hearts and bombs draw settings of [`RamRandomization`]: the ones a generation gives a default and a task may
 /// differ in only with a reason ([`RamRandomization::reasons`]).
-pub const DRAW_SETTINGS: [&str; 9] = [
+pub const DRAW_SETTINGS: [&str; 10] = [
     "hp",
     "full_hp",
     "chain_hp",
@@ -1058,6 +1077,7 @@ pub const DRAW_SETTINGS: [&str; 9] = [
     "room_bombs",
     "room_bombs_share",
     "room_bomb_counts",
+    "room_low_hearts",
 ];
 
 /// A value that a YAML `null` resets to its default: a file that extends another clears a map of the files before
@@ -1127,6 +1147,11 @@ impl RamRandomization {
     /// The `room_kill_cycle` set of the room `at` entered from `entry`, if listed.
     pub fn room_kill_cycle_at(&self, at: MapLocation, entry: Option<&str>) -> Option<&[i64]> {
         room_value(&self.room_kill_cycle, at, entry).map(Vec::as_slice)
+    }
+
+    /// The `room_low_hearts` entry of the room `at` entered from `entry`, if listed.
+    pub fn room_low_hearts_at(&self, at: MapLocation, entry: Option<&str>) -> Option<&LowHearts> {
+        room_value(&self.room_low_hearts, at, entry)
     }
 
     /// The share of training resets into `at` that plant a clock (`planted_clock`), if `at` is listed.
@@ -1225,6 +1250,22 @@ impl RamRandomization {
                 if values.is_empty() || values.iter().any(|&v| !(0..=max).contains(&v)) {
                     return Err(format!("{key}: {room}: a non-empty list of values in 0-{max}, got {values:?}"));
                 }
+            }
+        }
+        for (room, low) in &self.room_low_hearts {
+            parse_room_key(room).map_err(|e| format!("room_low_hearts: {}", e.0))?;
+            let (lo, hi) = low.hearts;
+            let half = |h: f64| (2.0 * h).fract() == 0.0;
+            if !(0.0..=1.0).contains(&low.share) {
+                return Err(format!("room_low_hearts: {room}: share must be a probability in [0, 1], got {}", low.share));
+            }
+            if !(0.5 <= lo && lo <= hi && half(lo) && half(hi)) {
+                return Err(format!(
+                    "room_low_hearts: {room}: hearts must satisfy 0.5 <= lo <= hi in half hearts, got [{lo}, {hi}]"
+                ));
+            }
+            if !(0..=255).contains(&low.bombs) {
+                return Err(format!("room_low_hearts: {room}: bombs must be in 0-255, got {}", low.bombs));
             }
         }
         if let Some(p) = &self.planted_clock {
@@ -2730,6 +2771,29 @@ mod tests {
             ("{room_bombs_share: 2}", "probability"),
         ] {
             let e = minimal(&format!("ram_randomization: {bad}\n")).unwrap_err().0;
+            assert!(e.contains(why), "{bad}: {e}");
+        }
+    }
+
+    /// `ram_randomization.room_low_hearts` (2.0.3.0): a room key, a share in [0, 1], hearts in half hearts from 0.5 up,
+    /// bombs 0-255; a key naming a side holds for that entry only.
+    #[test]
+    fn room_low_hearts_parse_and_reject_bad_entries() {
+        let c = minimal("ram_randomization: {room_low_hearts: {'(7, 0x2a, W)': {share: 0.2, hearts: [0.5, 1.0], bombs: 0}}}\n")
+            .unwrap();
+        let at = MapLocation::new(7, 0x2a, false);
+        let low = LowHearts { share: 0.2, hearts: (0.5, 1.0), bombs: 0 };
+        assert_eq!(c.ram_randomization.room_low_hearts_at(at, Some("W")), Some(&low));
+        assert_eq!(c.ram_randomization.room_low_hearts_at(at, Some("N")), None);
+        for (bad, why) in [
+            ("{'(7, 0x2a)': {share: 1.5, hearts: [0.5, 1.0], bombs: 0}}", "probability"),
+            ("{'(7, 0x2a)': {share: 0.2, hearts: [0, 1.0], bombs: 0}}", "half hearts"),
+            ("{'(7, 0x2a)': {share: 0.2, hearts: [0.5, 0.75], bombs: 0}}", "half hearts"),
+            ("{'(7, 0x2a)': {share: 0.2, hearts: [1.0, 0.5], bombs: 0}}", "half hearts"),
+            ("{'(7, 0x2a)': {share: 0.2, hearts: [0.5, 1.0], bombs: 300}}", "0-255"),
+            ("{'7:0x2a': {share: 0.2, hearts: [0.5, 1.0], bombs: 0}}", "Bad room"),
+        ] {
+            let e = minimal(&format!("ram_randomization: {{room_low_hearts: {bad}}}\n")).unwrap_err().0;
             assert!(e.contains(why), "{bad}: {e}");
         }
     }

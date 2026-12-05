@@ -20,11 +20,33 @@ reward:
 obs:
   objective: true
   target: true
+# 2.0.3.0 (Stage78, Dec 5; the owner's rule of Dec 4, "low-heart starts only if it hides", and of Dec 5, "don't let
+# teachers learn bad habits then try to train it out of them"): gen3-boss-aquamentus/s1, trained from scratch on the
+# generation's draws, hid at Boss71's probe (7x2a at 1 heart, no bomb: 95 of 100 to max-steps, 0 won; lab.health)
+# and stalled at 7x2a from the walked state in 10 of 100 (its quick read). Its retrain, as Boss71's arm
+# (`~/zelda/2.0.3.0-one-heart.md`): low-heart starts at 7x2a, and the stall a failure as Gleeok's is.
+ram_randomization:
+  room_low_hearts:
+    '(7, 0x2a)': {share: 0.2, hearts: [0.5, 1.0], bombs: 0}
+  reasons:
+    room_low_hearts: 'Stage78 (Dec 5): the owner''s rule (Dec 4) "low-heart starts only if it hides";
+      gen3-boss-aquamentus/s1 hid at Boss71''s probe (7x2a at 1 heart, no bomb: 95 of 100 stalled to max-steps, 0
+      won; ~/zelda/2.0.3.0-one-heart.md). The generation''s draws put Link there in about 4% of the seed resets into
+      7x2a: the `hp` draw''s floor is 1.5 of its 9 hearts, and 56 of the fitted table''s 695 arrivals at 7_2aw (2.0.2.0''s
+      whole games) hold 1 heart or less and no bomb, drawn by half the resets. A fifth of the seed resets into 7x2a now
+      hold 0.5-1 heart and no bomb; 1x35 is unchanged.'
 items:
   bombs: tenth
 curriculum:
   enabled: true
 max_steps: 400
+# The stall a failure (Boss71's arm; Gleeok's task): a max-steps truncation paid 0 while a death or a wrong exit paid
+# -20, so hiding to the cap at 1 heart was the cheap ending. Both endings now fail, and 150 decisions without hurting
+# the boss end the episode (Boss71's ~150; Gleeok's window is 120).
+endings:
+  no-damage: hard-failure
+  max-steps: hard-failure
+no_damage_steps: 150
 warm_start: null
 notes: Kill Aquamentus, collect the heart container, then leave east into the triforce room (0x36). The objective permits
   no correct exit before the heart is collected.

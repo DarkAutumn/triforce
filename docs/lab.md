@@ -608,7 +608,8 @@ fitted table, and for the other half `hp`, `full_hp`, `bombs`, `bombs_share`, th
 staged-kill switch. A task file states only what it draws otherwise.
 
 - **A draw that differs needs its reason.** A task whose resolved `hp`, `full_hp`, `chain_hp`, `chain_bombs`,
-  `bombs`, `bombs_share`, `room_bombs`, `room_bombs_share` or `room_bomb_counts` is not the generation's says why
+  `bombs`, `bombs_share`, `room_bombs`, `room_bombs_share`, `room_bomb_counts` or `room_low_hearts` is not the
+  generation's says why
   in `ram_randomization.reasons: {SETTING: 'why'}`. The loader checks the names; `triforce.starts.draw_overrides`
   finds the differences (it reads the generation's block), `tests/test_starts.py` fails on one without a reason,
   and `scripts/training_starts.py` lists it as an error. None is without one today (`AWAITING_A_REASON` in the test

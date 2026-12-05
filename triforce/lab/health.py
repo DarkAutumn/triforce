@@ -794,14 +794,14 @@ def probes_for(families: Iterable[str]) -> list[Probe]:
 def probe_config(probe: Probe):
     """The ``SpecialistConfig`` a probe plays: ``probe.key``'s task (``lab.collect.task_yaml``) on ``probe.state``
     alone, its hearts and bombs fixed (``hp`` and ``bombs`` single values at every reset; no ``full_hp``, no fitted
-    table, no ``room_bombs``), ``max_steps`` the probe's and no ``no_damage_steps``."""
+    table, no ``room_bombs``, no ``room_low_hearts``), ``max_steps`` the probe's and no ``no_damage_steps``."""
     from ..specialist import load_specialist    # pylint: disable=import-outside-toplevel
     from .collect import task_yaml              # pylint: disable=import-outside-toplevel
     config = load_specialist(task_yaml(probe.key))
     share = probe.hearts / probe.containers
     spec = {**config.to_dict()['ram_randomization'], 'hp': [share, share], 'full_hp': None, 'chain_hp': None,
             'chain_bombs': None, 'bombs': [probe.bombs, probe.bombs], 'bombs_share': 1.0, 'room_bombs': {},
-            'room_bombs_share': None, 'room_bomb_counts': {}, 'reasons': {}}
+            'room_bombs_share': None, 'room_bomb_counts': {}, 'room_low_hearts': {}, 'reasons': {}}
     return config.replace(start_states=[probe.state], ram_randomization=spec, max_steps=probe.max_steps,
                           no_damage_steps=None)
 

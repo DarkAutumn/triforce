@@ -498,7 +498,8 @@ def test_aquamentus_s_teacher_is_probed_at_7x2a_with_1_heart_and_no_bomb():
     spec = config.to_dict()['ram_randomization']
     assert config.name == GROUP and list(config.start_states) == ['d3first_7_2aw_0']
     assert spec['hp'] == [1 / 9, 1 / 9] and spec['bombs'] == [0, 0] and spec['bombs_share'] == 1.0
-    assert not any(spec.get(key) for key in ('full_hp', 'chain_hp', 'chain_bombs', 'room_bombs', 'room_bomb_counts'))
+    assert not any(spec.get(key) for key in ('full_hp', 'chain_hp', 'chain_bombs', 'room_bombs', 'room_bomb_counts',
+                                             'room_low_hearts'))
     assert config.max_steps == 2000 and config.to_dict().get('no_damage_steps') is None
     states = config.resolve_start_states(str(REPO_STATES_DIR))
     assert [p.rsplit('/', 1)[-1] for p in states] == ['d3first_7_2aw_0.state']
