@@ -243,6 +243,7 @@ impl Change {
             observe_damage(
                 &prev,
                 &curr,
+                &log.splits(),
                 &mut seen.enemies_hit,
                 &mut seen.enemies_stunned,
                 &mut seen.enemies_killed,
@@ -504,7 +505,7 @@ impl Change {
         }
         // Gleeok's attached heads share slot 5's HP byte outside the object slots: the window's hits on them.
         let (mut window, mut window_kills) = (Vec::new(), Vec::new());
-        observe_damage(start, &curr, &mut window, &mut Vec::new(), &mut window_kills);
+        observe_damage(start, &curr, &log.splits(), &mut window, &mut Vec::new(), &mut window_kills);
         for (slot, dmg) in window {
             if kind(slot).is_some_and(|(id, _)| id == enemy::GLEEOK_NECK_HEAD) {
                 add_hit(&mut hits, slot, dmg);
@@ -590,9 +591,16 @@ fn disabled_slots(weapon: AnimationKind) -> Vec<Var> {
 /// (asm:Digdogger_HandleFlute@MakeChildren; a child may take another big one's slot). Until Audit79 (Dec 5) the split
 /// read as a 15-HP boss kill, and `reward-boss-hit` paid whatever step saw it; the split pays `reward-recorder-split`
 /// on its RECORDER step only (`env::critic`).
+///
+/// A Vire or a Zol that split in the step (`splits`, the frame log's [`crate::ledger::FrameLog::splits`]: the slot and
+/// the HP it had left) is no kill (2.0.3.0, the owner, Dec 5: "the split pays nothing on whatever step sees it"): the
+/// split destroys it and makes its Red Keese or Gels without the death code (asm:Vire_Update@SplitUp,
+/// asm:Zol_State2Split). Only the HP a weapon took in the step before it split is a hit (a Zol splits on the frame
+/// after the hit, asm:Zol_CheckCollisions). Until then its leftover HP was read as a kill on that step.
 fn observe_damage(
     prev: &GameView,
     curr: &GameView,
+    splits: &[(u8, i32)],
     hits: &mut Vec<(u8, i32)>,
     stuns: &mut Vec<u8>,
     kills: &mut Vec<u8>,
@@ -600,6 +608,14 @@ fn observe_damage(
     let mut gleeok_hit: Option<(u8, i32)> = None;
     for enemy in &prev.enemies {
         if enemy.is_dying() || enemy.is_big_digdogger() {
+            continue;
+        }
+        if matches!(enemy.id, enemy::VIRE | enemy::ZOL)
+            && let Some(&(_, left)) = splits.iter().find(|&&(slot, _)| slot == enemy.index)
+        {
+            if enemy.health > left {
+                add_hit(hits, enemy.index, enemy.health - left);
+            }
             continue;
         }
         let gleeok_head = enemy.id == enemy::GLEEOK_NECK_HEAD;
@@ -1315,6 +1331,50 @@ mod tests {
         let c = observe(&big, &split, 152);
         assert_eq!(c.observed, Observed::default());
         assert!(c.enemies_hit.is_empty());
+    }
+
+    /// 2.0.3.0 (the owner, Dec 5; Fix80's finding): a Vire's split into its Red Keese, a Zol's into its Gels, is no
+    /// hit and no kill on the step that sees it (until then its leftover HP was paid as a kill there, a MOVE or a WAIT
+    /// as often as not); the hit that started it is a hit, of what it took, when the same step holds both.
+    #[test]
+    fn a_split_is_no_hit_and_no_kill() {
+        for (parent, child, hp) in [(enemy::VIRE, enemy::RED_KEESE, 0x40), (enemy::ZOL, enemy::GREEN_GEL, 0x20)] {
+            let mut whole = playable();
+            whole[tables::OBJ_ID.0 + SLOT] = parent;
+            whole[tables::OBJ_HEALTH.0 + SLOT] = hp;
+            (whole[tables::OBJ_POS_X.0 + SLOT], whole[tables::OBJ_POS_Y.0 + SLOT]) = (40, 100);
+            let mut hit = whole;
+            hit[tables::OBJ_HEALTH.0 + SLOT] = hp - 0x10;
+            hit[tables::OBJ_STATUS.0 + SLOT] = 1;
+            let mut split = hit;
+            (split[tables::OBJ_ID.0 + SLOT], split[tables::OBJ_HEALTH.0 + SLOT]) = (0, 0);
+            for slot in [10, 11] {
+                split[tables::OBJ_ID.0 + slot] = child;
+                (split[tables::OBJ_POS_X.0 + slot], split[tables::OBJ_POS_Y.0 + slot]) = (40, 100);
+            }
+            // The step's frames, logged as the executor logs them.
+            let step = |frames: &[&[u8; 0x800]]| {
+                let (prev, curr) = (frames[0], frames[frames.len() - 1]);
+                let mut m = scripted(*curr, |_, _| {});
+                for pair in frames.windows(2) {
+                    HitFrame::read(pair[0]).log(&HitFrame::read(pair[1]), 0, &mut m.hits);
+                }
+                change(&mut m, view(prev, 100), view(curr, 104), &mut FutureCreditLedger::default(), false)
+            };
+            // Flown off in an earlier step, split in this one: nothing.
+            let c = step(&[&hit, &split]);
+            assert!(c.enemies_hit.is_empty() && c.observed.enemies_hit.is_empty(), "{parent:#x}: {:?}", c.enemies_hit);
+            assert!(c.observed.enemies_killed.is_empty());
+            // Hit and split in one step: the hit's 1 HP, no kill.
+            let c = step(&[&whole, &hit, &split]);
+            assert_eq!(c.enemies_hit, vec![(SLOT as u8, 1)], "{parent:#x}");
+            assert!(c.observed.enemies_killed.is_empty());
+            // Its children die as kills.
+            let mut gone = split;
+            gone[tables::OBJ_ID.0 + 10] = 0;
+            let c = step(&[&split, &gone]);
+            assert_eq!((c.enemies_hit, c.observed.enemies_killed), (vec![(10, 1)], vec![10]));
+        }
     }
 
     /// 2.0.3.0 (B), Bombs68's 5x24 seed 574 and 7x1c seed 328: BOMB ↔ BOOMERANG switches put 124-frame sub-screen trips

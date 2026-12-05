@@ -354,6 +354,13 @@ pub mod enemy {
     pub fn is_boss(id: u8) -> bool {
         BOSS_KINDS.contains(&id)
     }
+
+    /// A Vire's Red Keese or a Zol's child Gel: made only by their split (asm:Vire_Update@SplitUp,
+    /// asm:Zol_CreateChildGel; a room places Blue Keese and the Gel `$15`, asm:Gel_Init). The game counts neither's
+    /// death as a kill (asm:Obj_EndMetastate); the critic pays it a share of its parent's one price (2.0.3.0).
+    pub fn is_split_child(id: u8) -> bool {
+        matches!(id, RED_KEESE | GREEN_GEL)
+    }
 }
 
 /// Dropped item ids (`ZeldaItemKind`; the room treasure has id -1).

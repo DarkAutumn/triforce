@@ -1928,8 +1928,17 @@ rewards), `Off` only by request (`Game(look_ahead=False)`).
   wall's pay (0.1875), so that bomb nets +0.31 against +0.50 with no monster near, never negative.
 - *The step's own pay.* `reward-bomb-hit` counts the placed bomb's own prediction's hits only. A monster a hit left at
   0 HP alive (Manhandla's base) is credited nothing at its death. Manhandla: a BOMB step pays `reward-manhandla-hand`
-  (0.75) per hand its look-ahead kills, its hands and base no hit terms; the base pays nothing anywhere. In the NSU
-  Room 4x31 a BOMB step's Keese pay no `reward-hit` or `reward-bomb-hit` (the owner, Dec 4: "Don't bomb keese").
+  (0.75) per hand its look-ahead kills, its hands and base no hit terms; the base pays nothing anywhere.
+- *A Vire with its Red Keese, a Zol with its Gels: one price however it dies* (the owner, Dec 5;
+  `env::critic::SPLIT_CHILD_REWARD`). The split is no hit and no kill on the step that sees it (`FrameHit::split`,
+  `change::observe_damage`; until then its leftover HP paid `reward-hit` there, a MOVE or WAIT as often as not), and
+  what was still to land on the split one is dropped: a bomb laid at it is spoiled, the swing held for it unpaid. The
+  hit that splits it pays `reward-hit` (0.25, one combat event; a sword shot's too, no `reward-beam-hit`); each child
+  (`enemy::is_split_child`: types `$1C`, `$14`, made only by a split) killed by any weapon pays `reward-split-child`
+  (0.10, decayed with the room's combat rewards, no event of its own), never `reward-bomb-hit` or a hit term. The
+  sword's way pays 0.45; one bomb's outright kill nets 0.50 (`$40` kills either outright: −0.25 + 0.25 + 0.50); a bomb
+  that kills only children nets 0.10 each − 0.25. This replaced the NSU Room's "no bomb pay for Keese" (every Keese
+  there is a Vire's; Dec 4).
 - `penalty-unlanded-credit`, `penalty-bomb-spoiled` and `reward-manhandla-hand` sit outside the step's ±1 clamp.
 
 Bombs (the owner, Nov 11): placing one costs `penalty-bomb-used` (−0.25, also what a bomb that hits nothing costs), each

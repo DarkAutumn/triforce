@@ -7,7 +7,7 @@ mod common;
 use env::SpecialistConfig;
 use env::critic::{
     BossTransitions, COMBAT_DECAY_THRESHOLD, Critique, GameplayCritic, PBRS_GAMMA, ROOM_STEP_GRACE,
-    ROOM_STEP_PENALTY_MAX, ROOM_STEP_PENALTY_MIN, ROOM_STEP_RAMP,
+    ROOM_STEP_PENALTY_MAX, ROOM_STEP_PENALTY_MIN, ROOM_STEP_RAMP, SPLIT_CHILD_REWARD,
 };
 use env::end_conditions::{
     BOSS_DEAD_AND_HEART, DEATH, EXIT_CORRECT, EXIT_WRONG, EndConditions, MAX_STEPS, NO_PROGRESS,
@@ -1022,25 +1022,78 @@ fn manhandlas_bomb_pays_per_hand_and_the_base_nothing() {
     assert!(approx(value(&hand, "reward-boss-hit"), REWARD_LARGE));
 }
 
-/// 2.0.3.0 (the owner, Dec 4: "Don't bomb keese"): in the NSU Room 4x31 a BOMB step's Keese hits pay neither
-/// `reward-hit` nor `reward-bomb-hit`; a Vire in the same blast pays; elsewhere a Keese still pays.
+/// 2.0.3.0 (the owner, Dec 5: "make a bomb kill of a vire roughly the same or slightly more value than swording it
+/// down, and the extra swings shouldn't count for extra reward. Same with zol/gel"): a Vire with its two Red Keese (the
+/// NSU Room 4x31) and a Zol with its two Gels (the Breakfast Room 4x32) is one price however it dies. The sword's way
+/// (the hit that splits it, the split, each child) pays 0.25 + 0 + 0.10 + 0.10 = 0.45; one bomb's outright kill nets
+/// 0.50, `REWARD_TINY` more. A beam's split pays as the sword's. A bomb that kills only children pays their shares and
+/// no hit; a child's share decays with the room's combat rewards but counts no event.
 #[test]
-fn keese_pay_no_bomb_hit_in_the_nsu_room() {
-    let nsu = MapLocation::new(4, 0x31, false);
-    let mut room = Ram::new().with(Var::Bombs, 3).room(nsu);
-    room.enemy(3, enemy::RED_KEESE, 40, 60).enemy(4, enemy::VIRE, 200, 60);
-    room.0[tables::OBJ_HEALTH.0 + 4] = 0x40;
-    let placed = room.with(Var::BombOrFlameAnimation, 18);
-    let keese = critique(&mut critic(), &predicted(step(&room, &placed, "BOMB N"), &[(3, 1)]));
-    assert_eq!(names(&keese), ["penalty-bomb-used"]);
-    let both = critique(&mut critic(), &predicted(step(&room, &placed, "BOMB N"), &[(3, 1), (4, 4)]));
-    assert!(approx(value(&both, "reward-bomb-hit"), REWARD_MEDIUM) && approx(value(&both, "reward-hit"), REWARD_SMALL));
-    // A swing on a Keese in the room pays as before.
-    assert_eq!(names(&critique(&mut critic(), &hits(step(&room, &room, "SWORD N"), &[(3, 1)]))), ["reward-hit"]);
-    let elsewhere = room.room(ROOM);
-    let placed = elsewhere.with(Var::BombOrFlameAnimation, 18);
-    let keese = critique(&mut critic(), &predicted(step(&elsewhere, &placed, "BOMB N"), &[(3, 1)]));
-    assert!(keese.contains("reward-hit") && keese.contains("reward-bomb-hit"));
+fn a_split_family_is_one_price_however_it_dies() {
+    for (location, parent, hp, child) in [
+        (MapLocation::new(4, 0x31, false), enemy::VIRE, 0x40, enemy::RED_KEESE),
+        (MapLocation::new(4, 0x32, false), enemy::ZOL, 0x20, enemy::GREEN_GEL),
+    ] {
+        let mut whole = Ram::new().with(Var::Bombs, 3).room(location);
+        whole.enemy(4, parent, 200, 60);
+        whole.0[tables::OBJ_HEALTH.0 + 4] = hp;
+        let mut hit = whole.clone();
+        hit.0[tables::OBJ_HEALTH.0 + 4] = hp - 0x10;
+        let mut split = hit.clone();
+        split.0[tables::OBJ_ID.0 + 4] = 0;
+        split.enemy(3, child, 200, 60).enemy(5, child, 200, 60);
+        for slot in [3, 5] {
+            split.0[tables::OBJ_HEALTH.0 + slot] = 0;
+        }
+        let mut one = split.clone();
+        one.0[tables::OBJ_ID.0 + 3] = 0;
+        let mut none = one.clone();
+        none.0[tables::OBJ_ID.0 + 5] = 0;
+
+        let mut family = critic();
+        let sword = [
+            hits(step(&whole, &hit, "SWORD N"), &[(4, 1)]),
+            step(&hit, &split, "MOVE N 8"),
+            hits(step(&split, &one, "SWORD N"), &[(3, 1)]),
+            hits(step(&one, &none, "SWORD N"), &[(5, 1)]),
+        ]
+        .map(|c| critique(&mut family, &c));
+        assert_eq!(names(&sword[0]), ["reward-hit"]);
+        assert!(sword[1].is_empty(), "the split pays nothing: {:?}", names(&sword[1]));
+        assert_eq!(names(&sword[2]), ["reward-split-child"]);
+        assert!(approx(sword[3].value(), SPLIT_CHILD_REWARD));
+        let swords: f64 = sword.iter().map(StepRewards::value).sum();
+        assert!(approx(swords, REWARD_SMALL + 2.0 * SPLIT_CHILD_REWARD) && approx(swords, 0.45), "{swords}");
+
+        let placed = whole.with(Var::BombOrFlameAnimation, 18);
+        let bomb = critique(&mut critic(), &predicted(step(&whole, &placed, "BOMB N"), &[(4, hp as i32 >> 4)]));
+        assert_eq!(names(&bomb), ["reward-hit", "penalty-bomb-used", "reward-bomb-hit"]);
+        assert!(approx(bomb.value() - swords, REWARD_TINY), "bomb {} sword {swords}", bomb.value());
+
+        // A beam's split is the sword's: no `reward-beam-hit` for it.
+        let shot = hit.with(Var::BeamAnimation, 16);
+        let beam = critique(&mut critic(), &hits(step(&whole, &shot, "BEAMS N"), &[(4, 1)]));
+        assert_eq!(names(&beam), ["reward-hit"]);
+        // A bomb that kills only children: their shares, no hit, against its cost.
+        let placed = split.with(Var::BombOrFlameAnimation, 18);
+        let children = critique(&mut critic(), &predicted(step(&split, &placed, "BOMB N"), &[(3, 1), (5, 1)]));
+        assert_eq!(names(&children), ["reward-split-child", "penalty-bomb-used"]);
+        assert!(approx(children.value(), 2.0 * SPLIT_CHILD_REWARD - REWARD_SMALL));
+    }
+
+    // Past the room's 8 combat events a child's share decays as a hit does, and counts no event of its own.
+    let mut room = Ram::new();
+    room.enemy(3, enemy::RED_KEESE, 40, 60).enemy(4, enemy::STALFOS, 200, 60);
+    let mut room_critic = critic();
+    let stalfos = hits(step(&room, &room, "SWORD N"), &[(4, 1)]);
+    for _ in 0..9 {
+        critique(&mut room_critic, &stalfos);
+    }
+    let keese = critique(&mut room_critic, &hits(step(&room, &room, "SWORD N"), &[(3, 1)]));
+    assert!(approx(keese.value(), SPLIT_CHILD_REWARD * 0.5));
+    assert!(approx(critique(&mut room_critic, &stalfos).value(), REWARD_SMALL * 0.5));
+    let both = critique(&mut room_critic, &hits(step(&room, &room, "SWORD N"), &[(3, 1), (4, 1)]));
+    assert_eq!(names(&both), ["reward-split-child", "reward-hit"]);
 }
 
 // --- health ---
