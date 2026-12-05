@@ -60,7 +60,7 @@ pub fn is_unclamped(name: &str) -> bool {
 }
 
 /// Every reward and penalty term name the critic and terminal rewards can produce, rewards first (metrics).
-pub const REWARD_TERMS: [&str; 74] = [
+pub const REWARD_TERMS: [&str; 75] = [
     "reward-gained-sword",
     "reward-gained-arrows",
     "reward-gained-bow",
@@ -93,6 +93,7 @@ pub const REWARD_TERMS: [&str; 74] = [
     "reward-beam-kill",
     "reward-beam-timed",
     "reward-hit",
+    "reward-split-child",
     "reward-boomerang-stun",
     "reward-bomb-hit",
     REWARD_MANHANDLA_HAND,
@@ -358,6 +359,9 @@ pub fn score_step(
     heart: &HeartContext,
 ) -> Result<Scored, EnvError> {
     let mut rewards = StepRewards::default();
+    if let Some(id) = critic.unpriced(c.change) {
+        return Err(EnvError::State(format!("look-ahead prediction {id} settled without a price (price_predictions)")));
+    }
     critic.critique(c, &mut rewards);
     add_heart_value(config, c, heart, &mut rewards);
     if scale != 1.0 {
@@ -420,10 +424,13 @@ pub fn score_step(
 /// step's value with the prediction minus its value without it (`Change::without`), both after the step's clamp, over
 /// `scale` (the shaping scale; the step that settles it applies its own). A prediction of more than one entry (hits on
 /// several monsters, stuns) is also priced for every proper set of its entries taken out together, for one that lands
-/// in part ([`Price::take_back`]: 2ⁿ − 2 more scorings for n entries; a bomb's blast credited at most 6 in 2.0.2.0's
-/// play, 1-3 nearly always). `value` is the step's value as scored; `rescore` scores the step again from the trackers
-/// as they were before it (the critic, the end conditions), with every term its caller adds, for a change with less
-/// credit. The critic keeps the prices until the predictions settle ([`GameplayCritic::set_prices`]).
+/// in part ([`Price::take_back`]: 2ⁿ − 2 more scorings for n entries up to [`PRICED_SUBSET_ENTRIES`], the n singles
+/// alone above it (FableReward82 P3: a blast or boomerang credited on 8 monsters was 255 scorings); a bomb's blast
+/// credited at most 6 in 2.0.2.0's play, 1-3 nearly always). `value` is the step's value as scored; `rescore` scores
+/// the step again from the trackers as they were before it (the critic, the end conditions), with every term its
+/// caller adds, for a change with less credit. With shaping off (`scale` ≤ 0) every prediction is priced 0. The
+/// critic keeps the prices until the predictions settle ([`GameplayCritic::set_prices`]); a settled prediction it
+/// holds no price for is an error ([`GameplayCritic::unpriced`]).
 pub fn price_predictions(
     change: &Change,
     value: f64,
@@ -431,10 +438,11 @@ pub fn price_predictions(
     mut rescore: impl FnMut(&Change) -> Result<f64, EnvError>,
 ) -> Result<Vec<(u64, Price)>, EnvError> {
     let mut prices = Vec::new();
-    if scale <= 0.0 {
-        return Ok(prices);
-    }
     for p in &change.credit.predictions {
+        if scale <= 0.0 {
+            prices.push((p.id, Price::default()));
+            continue;
+        }
         let whole = (value - rescore(&change.without(p.id, None))?) / scale;
         let entries: Vec<CreditEntry> = p
             .credited
@@ -444,10 +452,15 @@ pub fn price_predictions(
             .collect();
         let mut price = Price { whole, ..Price::default() };
         if entries.len() > 1 {
-            for bits in 1..(1usize << entries.len()) - 1 {
+            let sets: Vec<usize> = if entries.len() <= PRICED_SUBSET_ENTRIES {
+                (1..(1usize << entries.len()) - 1).collect()
+            } else {
+                (0..entries.len()).map(|i| 1 << i).collect()
+            };
+            for bits in sets {
                 let set: Vec<CreditEntry> =
                     entries.iter().enumerate().filter(|&(i, _)| bits >> i & 1 != 0).map(|(_, &e)| e).collect();
-                price.subsets.push((value - rescore(&change.without(p.id, Some(&set)))?) / scale);
+                price.subsets.push((bits, (value - rescore(&change.without(p.id, Some(&set)))?) / scale));
             }
             price.entries = entries;
         }
@@ -455,6 +468,9 @@ pub fn price_predictions(
     }
     Ok(prices)
 }
+
+/// The most entries a prediction is priced for every set of ([`price_predictions`]).
+pub const PRICED_SUBSET_ENTRIES: usize = 6;
 
 /// The step leaves its room with wanted bomb drops lying behind ([`crate::objective::bombs_left_behind`] of the state
 /// before the exit, with the bag as that state's objective counted it).

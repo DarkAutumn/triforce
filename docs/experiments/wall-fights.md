@@ -254,11 +254,13 @@ to read), and its cost is one question for the owner (the cheated bomb as a weap
 (§8, 7): scripted demonstrations of his line may be cloned; they stay third because they need his takes and a
 Stalfos fighter, and an order that teaches the line alone costs neither.
 
-Built on `wall65`, all off:
+Built on `wall65`, all off. Since Dec 5 (decisions 2026-12-05 "Stage 1's open choices", the owner: "definitely on
+now, don't let teachers learn bad habits then try to train it out of them") routes.yaml lists 1x53 on `d3first`,
+and no other room: the first switch is on there.
 
 | switch | default | on |
 |---|---|---|
-| routes.yaml `bomb_rules: d3first: wall_fight_rooms: [{level, room}, ...]` | absent: no room | the wall first on the listed rooms' steps through their own bomb wall (`GameCompletion::wall_before_fight`, objectives.rs:1166) |
+| routes.yaml `bomb_rules: d3first: wall_fight_rooms: [{level, room}, ...]` | absent: no room (shipped since Dec 5: `[{level: 1, room: '0x53'}]`) | the wall first on the listed rooms' steps through their own bomb wall (`GameCompletion::wall_before_fight`, objectives.rs:1166) |
 | task `reward: {wall_bomb_kill: V}` | 0, absent from the task's JSON | `reward-wall-bomb-kill`: V a monster the wall's bomb kills (`rewards::add_wall_bomb_kill`), taken back with the bomb's other credit when the kill doesn't land (2.0.3.0) |
 
 and, always on because they change no play: the chain record's `wall_bomb_*` fields and the tools of §7.
@@ -267,7 +269,7 @@ Tests: `crates/env/tests/wall_fights.rs` plays the four walked states in chains 
 door, no BOMB at the wall, no on-demand bomb, the record empty, the wall after the fight; on: the wall's spot from
 the door, BOMB there, cheated only from 1x53's empty bag, FIGHT the moment it is down, no second bomb, the wall open
 about 80 frames after its bomb, the record; 3x5b's empty and full bags and 9x20's clips way the same listed or not);
-`crates/zelda/src/game_map.rs` (the key loads, none is listed, a room without such a step is refused);
+`crates/zelda/src/game_map.rs` (the key loads, 1x53 alone is listed, without the line none is, a room without such a step is refused);
 `crates/zelda/src/wall_fights.rs` (the four rooms, the near misses); `crates/env/tests/critic.rs` and
 `crates/env/src/config.rs` (the term and the record); `tests/test_wall_fights.py` (the finder, the tasks' JSON, the
 tools). No schema changes: no observation column, action or state byte means something else with the switch off,
@@ -276,7 +278,7 @@ four rooms and 8x6e (40 seeds, 14,536 decisions, 44 bombs laid: masks, observati
 same digest on this branch as on its base (`fd6991c5...`).
 
 Not built: the demonstration rule (it needs the take and the switch on in the route data it runs with), any reward
-weight, any listed room.
+weight. Listed: 1x53 alone (Dec 5).
 
 ## 7. What is measured
 
@@ -347,7 +349,25 @@ room). The costs are estimates from round 41's runs and today's queue.
    rooms' windows (one job, one to two hours: Deaths66's like pass over the same replays): the wall bomb's frame and
    catch as they happen, beside the records'.
 3. **The door walked with the switch on** (1x53 listed): `entry_states walk` to the doors after 1x53, to see the
-   scripted walk plays the new order (minutes).
+   scripted walk plays the new order (minutes). **Done Dec 5** (Fix81Wall, 1x53 listed in routes.yaml, commit
+   `40f2b881`): `entry_states walk --route d3first --start-step 65 --source <walk58's carry>/d3first_1_53s_0.state
+   --last-step 79` (Walk58's settings: 4 attempts, 6000 iterations, patience 300), 14 doors from `1_43s` to Dungeon
+   1's exit `0_37c_v2`, 17 minutes. The explorer's way through 1x53 (114 decisions, replayed): BOMB N at decision 23
+   with all five Stalfos alive and an empty bag (the on-demand bomb, cheated), then the fight, out N. At `1_43s`
+   against the installed door: bombs 0, keys 3, `$52A` 3, `$50` 2, `$51` 0, `$627` 2, 0x53's kills 15, `$524` 4
+   the same; Link's carried hearts `[67, 253]` against `[66, 252]` (4 hearts against 3; the state file is filled
+   either way), rupees 9 against 13, and the timers (the frame counter, the long timer, the chase state) differ.
+   Dungeon 1's exit `0_37c_v2` against the installed one: bombs 0, keys 2, hearts `[85, 255]`, `$52A` 0, `$50` 1,
+   `$51` 0, `$627` 1, `$524` 8 the same; rupees 9 against 13 and the timers differ. The segments after it (from step
+   79 on, each started by `r44_segments.py start`, which sets `$524`, `$525`, `$52A`, `$50`, `$627` and the room
+   history and reports the bombs and rupees) were not walked again: what they set is the same, and four rupees play
+   no part (the shops and arrows top the purse up). Installed with `install --partial` (the 14 doors, the walk
+   record's resumption); the audit clean. Between the two, the kills since the last hit differ at some doors (`$50`
+   and `$627`: `1_33s` 2 against 0; `1_22c`, `1_23w`, `1_33n`, `1_43n`, `1_44w` 0 against 1): Link was hit in other
+   rooms than on the old walk. The curriculum tracks of 261204-gen8 on these doors (goriya's `1_23w` and `1_44w`,
+   trap-room's `1_22c`) were explored from the old doors' counts. The walk record's resumption
+   (`walks."261129-104750".resumed[0]` in `triforce/states/d3first_walk.json`) says `dirty: true` at `40f2b881`: the
+   two uncommitted files then were docs alone (Fix81Wall), so the code that walked is the commit's.
 4. **Arm A, 1x53 first and alone**: 1x53 listed in `wall_fight_rooms` and no other room, a PPO arm from 2.0.2.0's
    network on the Dungeon 1 keys (round 41's recipe: 100 iterations of 16,384 decisions, about 40 minutes at 700
    decisions a second), then 1000 chains of the Dungeon 1 segment with it and without (minutes each) and

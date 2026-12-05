@@ -132,8 +132,10 @@ impl PyEnv {
     /// start-state pool (every reset names its state); `strict_actions=False` executes masked actions instead of
     /// raising; `staged_kills` / `forced_drops` draw the training-only `ram_randomization.room_kills` /
     /// `drop_bombs`; `exact_starts` loads every reset's state machine exactly (no RNG draw, entry rule, fresh room
-    /// or RAM draws: `EnvOptions::exact_starts`), so a recording's decisions replayed from a state it cut play as
-    /// recorded (the 7x1b scout's rescoring of 2.0.2.0's visits).
+    /// or banked kills: `EnvOptions::exact_starts`), so a recording's decisions replayed from a state it cut play as
+    /// recorded (the 7x1b scout's rescoring of 2.0.2.0's visits). The config's `ram_randomization` still applies
+    /// (hearts, bombs, room values, the drop state; `forced_drops`' bomb drop and planted clock): a caller wanting the
+    /// file's RAM as saved clears it, as the scout's rescoring did (FableRules82 P3).
     #[new]
     #[pyo3(signature = (config, start_state=None, strict_actions=true, curriculum=None,
                         seed=0, states_dir=None, render=false, explicit_starts=false,

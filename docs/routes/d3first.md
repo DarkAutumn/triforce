@@ -314,8 +314,10 @@ under its name switches them on there):
   the wall, the fight, the four, out with 8; with 4 or fewer the order as before (in with 4, out with 7).
   Every bag test of these rules counts Link's own bombs, never a cheated wall bomb in the bag (docs/architecture.md
   "Link's own bombs").
-- `wall_fight_rooms: []` (2.0.3.0, off: no room is listed; the owner, Nov 30: "push hard north, drop the bomb to
-  open the wall (hopefully kill stalphos with the bomb too) and fight stalphos while waiting for the bomb to go off";
+- `wall_fight_rooms: [{level: 1, room: '0x53'}]` (2.0.3.0; 1:0x53 alone, on in stage 1: decisions 2026-12-05
+  "Stage 1's open choices", the owner: "definitely on now, don't let teachers learn bad habits then try to train it
+  out of them"; the owner, Nov 30: "push hard north, drop the bomb to open the wall (hopefully kill stalphos with the
+  bomb too) and fight stalphos while waiting for the bomb to go off";
   docs/experiments/wall-fights.md). Listed, on a step leaving the room through its own bomb wall the wall comes
   before the room's fight and its treasure: the objective is the spot the wall is bombed from until a bomb is laid
   there (on demand with an empty bag), then today's order while the fuse runs. With an empty bag a step that takes
@@ -508,6 +510,12 @@ Also skipped in round 36: 2:0x1e (104), Dodongo 2:0x0e (105), 5:0x66 from W (137
 Gohma 6:0x1c (213). The explorer needed 8 attempts at 5:0x65 from E (chains 0, 2) and 2:0x3e (chain 1).
 
 ## The states as built
+
+**2.0.3.0, Dec 5** (1x53's wall before its fight, `wall_fight_rooms`): the 14 doors after 1x53, `1_43s` (step 66)
+to Dungeon 1's exit `0_37c_v2` (79), walked again with 1x53 listed, resuming Walk58's walk from its carried
+`1_53s` (`entry_states walk --start-step 65 --last-step 79`), installed `--partial`. Link leaves 1x53 with the same
+bombs, keys, kills and drop counters, one heart more and four rupees fewer; Dungeon 1's exit differs from the old
+one in rupees and timers alone, so the segments after it stand. docs/experiments/wall-fights.md §9, 3.
 
 **Round 44** (the real walk): `walk --route d3first` from commit `d1cdfdd8` (the record names it, the power-on `LINK`
 with 16610 idle frames, the corpus golden's), one state per door of both ways (the d4-island plain way walked as a

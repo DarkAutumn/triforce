@@ -249,6 +249,11 @@ impl Curriculum {
         self.starts.get(track).map(String::as_str)
     }
 
+    /// The savestate of `track`'s first point (the room's entry).
+    pub fn first_point(&self, track: &str) -> Option<&Path> {
+        self.tracks.get(track)?.first().map(PathBuf::as_path)
+    }
+
     fn write(&self) -> Result<(), EnvError> {
         let path = &self.spec.state_path;
         if let Some(dir) = path.parent() {

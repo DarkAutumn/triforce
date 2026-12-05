@@ -17,6 +17,8 @@ fn play(kinds: &[(ActionKind, bool)]) -> Option<u8> {
 #[test]
 fn the_line_is_named_bomb_recorder_bomb() {
     assert_eq!(LineSpec::named("bomb-recorder-bomb"), Some(LINE));
+    // trajectory.json records it by this name (FableData82 P3).
+    assert_eq!(LineSpec::named(LINE.name()), Some(LINE));
     assert_eq!(LineSpec::named("recorder-bomb"), None);
     assert_eq!(LINE_FAILURE, "line");
 }

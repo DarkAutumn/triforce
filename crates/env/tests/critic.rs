@@ -7,7 +7,7 @@ mod common;
 use env::SpecialistConfig;
 use env::critic::{
     BossTransitions, COMBAT_DECAY_THRESHOLD, Critique, GameplayCritic, PBRS_GAMMA, ROOM_STEP_GRACE,
-    ROOM_STEP_PENALTY_MAX, ROOM_STEP_PENALTY_MIN, ROOM_STEP_RAMP,
+    ROOM_STEP_PENALTY_MAX, ROOM_STEP_PENALTY_MIN, ROOM_STEP_RAMP, SPLIT_CHILD_REWARD,
 };
 use env::end_conditions::{
     BOSS_DEAD_AND_HEART, DEATH, EXIT_CORRECT, EXIT_WRONG, EndConditions, MAX_STEPS, NO_PROGRESS,
@@ -911,14 +911,53 @@ fn two_unlanded_entries_are_taken_back_at_their_joint_price() {
     let mut c = critic();
     let (laid, prices) = fire(&mut c, &bomb);
     let price = &prices[0].1;
-    // Entries in credit order; a set's bits less 1: {3} at 1, {4} at 3, {3, 4} at 5.
+    // Entries in credit order; a set by its bits: {3} 0b010, {4} 0b100, {3, 4} 0b110.
     assert_eq!(price.subsets.len(), 6);
-    assert!(approx(price.subsets[1], 0.0) && approx(price.subsets[3], 0.0), "{price:?}");
+    let sub = |bits: usize| price.subsets.iter().find(|s| s.0 == bits).unwrap().1;
+    assert!(approx(sub(0b010), 0.0) && approx(sub(0b100), 0.0), "{price:?}");
     let one = critique(&mut critic(), &predicted(step(&room, &placed, "BOMB N"), &[(2, 1)]));
     let joint = laid.value() - one.value();
-    assert!(joint > 0.0 && approx(price.subsets[5], joint), "{joint} {price:?}");
+    assert!(joint > 0.0 && approx(sub(0b110), joint), "{joint} {price:?}");
     let end = critique(&mut c, &settle(&placed, vec![settled(id, AnimationKind::Bomb1, &three, &[3, 4])]));
     assert!(approx(value(&end, "penalty-unlanded-credit"), -joint), "{:?}", names(&end));
+}
+
+/// FableReward82 P3: a prediction of more than [`env::rewards::PRICED_SUBSET_ENTRIES`] entries is priced whole and
+/// per single entry (n + 1 scorings, not 2ⁿ − 1); a part that lands takes back the sum of the singles of what didn't,
+/// at most the whole.
+#[test]
+fn a_prediction_of_many_entries_is_priced_by_its_singles() {
+    let mut room = Ram::new().with(Var::Bombs, 3);
+    let slots: Vec<u8> = (1..=7).collect();
+    for &slot in &slots {
+        room.enemy(usize::from(slot), enemy::STALFOS, 24 + 16 * slot, 60);
+    }
+    let placed = room.with(Var::BombOrFlameAnimation, 18);
+    let all: Vec<(u8, i32)> = slots.iter().map(|&s| (s, 1)).collect();
+    let bomb = predicted(step(&room, &placed, "BOMB N"), &all);
+    let id = bomb.credit.predictions[0].id;
+    let mut c = critic();
+    let (_, prices) = fire(&mut c, &bomb);
+    let price = &prices[0].1;
+    assert_eq!(price.subsets.iter().map(|s| s.0).collect::<Vec<_>>(), (0..7).map(|i| 1usize << i).collect::<Vec<_>>());
+    let singles: f64 = price.subsets[..2].iter().map(|s| s.1).sum();
+    let end = critique(&mut c, &settle(&placed, vec![settled(id, AnimationKind::Bomb1, &all, &[1, 2])]));
+    let expected = singles.min(price.whole).max(0.0);
+    assert!(approx(-end.get("penalty-unlanded-credit").map_or(0.0, |o| o.value), expected), "{price:?}");
+}
+
+/// FableReward82 P3: with shaping off every prediction is still priced (0), so a settlement always finds its price;
+/// one that finds none is an error, not a silent 0.
+#[test]
+fn every_prediction_is_priced_and_an_unpriced_one_is_an_error() {
+    let mut room = Ram::new().with(Var::Bombs, 3);
+    room.enemy(2, enemy::STALFOS, 40, 60);
+    let placed = room.with(Var::BombOrFlameAnimation, 18);
+    let bomb = predicted(step(&room, &placed, "BOMB N"), &[(2, 1)]);
+    let prices = env::rewards::price_predictions(&bomb, 0.5, 0.0, |_| unreachable!()).unwrap();
+    assert_eq!(prices, vec![(bomb.credit.predictions[0].id, env::critic::Price::default())]);
+    let ends = settle(&placed, vec![settled(99, AnimationKind::Bomb1, &[(2, 1)], &[2])]);
+    assert_eq!(critic().unpriced(&ends), Some(99));
 }
 
 /// 2.0.3.0 (the owner: "It's ok if a sword beam doesn't hit [...] Negate the reward"): a shot's predicted hit that
@@ -1022,10 +1061,91 @@ fn manhandlas_bomb_pays_per_hand_and_the_base_nothing() {
     assert!(approx(value(&hand, "reward-boss-hit"), REWARD_LARGE));
 }
 
-/// 2.0.3.0 (the owner, Dec 4: "Don't bomb keese"): in the NSU Room 4x31 a BOMB step's Keese hits pay neither
-/// `reward-hit` nor `reward-bomb-hit`; a Vire in the same blast pays; elsewhere a Keese still pays.
+/// 2.0.3.0 (the owner, Dec 5: "make a bomb kill of a vire roughly the same or slightly more value than swording it
+/// down, and the extra swings shouldn't count for extra reward. Same with zol/gel"): a Vire with its two Red Keese (the
+/// NSU Room 4x31) and a Zol with its two Gels (the Breakfast Room 4x32) is one price however it dies. The sword's way
+/// (the hit that splits it, the split, each child) pays 0.25 + 0 + 0.10 + 0.10 = 0.45; one bomb's outright kill nets
+/// 0.50, `REWARD_TINY` more. A beam's split pays as the sword's. A bomb that kills only children pays their shares and
+/// no hit; a child's share decays with the room's combat rewards but counts no event.
 #[test]
-fn keese_pay_no_bomb_hit_in_the_nsu_room() {
+fn a_split_family_is_one_price_however_it_dies() {
+    for (location, parent, hp, child) in [
+        (MapLocation::new(4, 0x31, false), enemy::VIRE, 0x40, enemy::RED_KEESE),
+        (MapLocation::new(4, 0x32, false), enemy::ZOL, 0x20, enemy::GREEN_GEL),
+    ] {
+        let mut whole = Ram::new().with(Var::Bombs, 3).room(location);
+        whole.enemy(4, parent, 200, 60);
+        whole.0[tables::OBJ_HEALTH.0 + 4] = hp;
+        let mut hit = whole.clone();
+        hit.0[tables::OBJ_HEALTH.0 + 4] = hp - 0x10;
+        let mut split = hit.clone();
+        split.0[tables::OBJ_ID.0 + 4] = 0;
+        split.enemy(3, child, 200, 60).enemy(5, child, 200, 60);
+        for slot in [3, 5] {
+            split.0[tables::OBJ_HEALTH.0 + slot] = 0;
+        }
+        let mut one = split.clone();
+        one.0[tables::OBJ_ID.0 + 3] = 0;
+        let mut none = one.clone();
+        none.0[tables::OBJ_ID.0 + 5] = 0;
+
+        let mut family = critic();
+        let sword = [
+            hits(step(&whole, &hit, "SWORD N"), &[(4, 1)]),
+            step(&hit, &split, "MOVE N 8"),
+            hits(step(&split, &one, "SWORD N"), &[(3, 1)]),
+            hits(step(&one, &none, "SWORD N"), &[(5, 1)]),
+        ]
+        .map(|c| critique(&mut family, &c));
+        assert_eq!(names(&sword[0]), ["reward-hit"]);
+        assert!(sword[1].is_empty(), "the split pays nothing: {:?}", names(&sword[1]));
+        assert_eq!(names(&sword[2]), ["reward-split-child"]);
+        assert!(approx(sword[3].value(), SPLIT_CHILD_REWARD));
+        let swords: f64 = sword.iter().map(StepRewards::value).sum();
+        assert!(approx(swords, REWARD_SMALL + 2.0 * SPLIT_CHILD_REWARD) && approx(swords, 0.45), "{swords}");
+
+        let placed = whole.with(Var::BombOrFlameAnimation, 18);
+        let bomb = critique(&mut critic(), &predicted(step(&whole, &placed, "BOMB N"), &[(4, hp as i32 >> 4)]));
+        assert_eq!(names(&bomb), ["reward-hit", "penalty-bomb-used", "reward-bomb-hit"]);
+        assert!(approx(bomb.value() - swords, REWARD_TINY), "bomb {} sword {swords}", bomb.value());
+
+        // A beam's split is the sword's: no `reward-beam-hit` for it.
+        let shot = hit.with(Var::BeamAnimation, 16);
+        let beam = critique(&mut critic(), &hits(step(&whole, &shot, "BEAMS N"), &[(4, 1)]));
+        assert_eq!(names(&beam), ["reward-hit"]);
+        // A bomb that kills only children: their shares, no hit, against its cost; in the NSU Room nothing ("Don't
+        // bomb keese", [`keese_pay_nothing_for_a_bomb_in_the_nsu_room`]).
+        let placed = split.with(Var::BombOrFlameAnimation, 18);
+        let children = critique(&mut critic(), &predicted(step(&split, &placed, "BOMB N"), &[(3, 1), (5, 1)]));
+        if parent == enemy::VIRE {
+            assert_eq!(names(&children), ["penalty-bomb-used"]);
+        } else {
+            assert_eq!(names(&children), ["reward-split-child", "penalty-bomb-used"]);
+            assert!(approx(children.value(), 2.0 * SPLIT_CHILD_REWARD - REWARD_SMALL));
+        }
+    }
+
+    // Past the room's 8 combat events a child's share decays as a hit does, and counts no event of its own.
+    let mut room = Ram::new();
+    room.enemy(3, enemy::RED_KEESE, 40, 60).enemy(4, enemy::STALFOS, 200, 60);
+    let mut room_critic = critic();
+    let stalfos = hits(step(&room, &room, "SWORD N"), &[(4, 1)]);
+    for _ in 0..9 {
+        critique(&mut room_critic, &stalfos);
+    }
+    let keese = critique(&mut room_critic, &hits(step(&room, &room, "SWORD N"), &[(3, 1)]));
+    assert!(approx(keese.value(), SPLIT_CHILD_REWARD * 0.5));
+    assert!(approx(critique(&mut room_critic, &stalfos).value(), REWARD_SMALL * 0.5));
+    let both = critique(&mut room_critic, &hits(step(&room, &room, "SWORD N"), &[(3, 1), (4, 1)]));
+    assert_eq!(names(&both), ["reward-split-child", "reward-hit"]);
+}
+
+/// 2.0.3.0 (the owner, Dec 4: "Don't bomb keese"; restored after the Dec 5 split pricing removed it): in the NSU Room
+/// 4x31 a Keese a bomb hurts pays nothing, neither `reward-bomb-hit` nor its split share, on the BOMB step the
+/// look-ahead predicted it, or on a later step where an unpredicted blast lands (FableReward82 P3). A Vire in the
+/// same blast pays; a swing on a Keese there pays its share; a bombed Keese elsewhere pays its share.
+#[test]
+fn keese_pay_nothing_for_a_bomb_in_the_nsu_room() {
     let nsu = MapLocation::new(4, 0x31, false);
     let mut room = Ram::new().with(Var::Bombs, 3).room(nsu);
     room.enemy(3, enemy::RED_KEESE, 40, 60).enemy(4, enemy::VIRE, 200, 60);
@@ -1034,13 +1154,99 @@ fn keese_pay_no_bomb_hit_in_the_nsu_room() {
     let keese = critique(&mut critic(), &predicted(step(&room, &placed, "BOMB N"), &[(3, 1)]));
     assert_eq!(names(&keese), ["penalty-bomb-used"]);
     let both = critique(&mut critic(), &predicted(step(&room, &placed, "BOMB N"), &[(3, 1), (4, 4)]));
-    assert!(approx(value(&both, "reward-bomb-hit"), REWARD_MEDIUM) && approx(value(&both, "reward-hit"), REWARD_SMALL));
-    // A swing on a Keese in the room pays as before.
-    assert_eq!(names(&critique(&mut critic(), &hits(step(&room, &room, "SWORD N"), &[(3, 1)]))), ["reward-hit"]);
+    assert_eq!(names(&both), ["reward-hit", "penalty-bomb-used", "reward-bomb-hit"]);
+    // An unpredicted blast landing on a MOVE step.
+    let mut landed = hits(step(&room, &room, "MOVE N 8"), &[(3, 1)]);
+    landed.observed.blasted = vec![3];
+    assert!(critique(&mut critic(), &landed).is_empty());
+    // A swing on a Keese there pays its share.
+    let swung = critique(&mut critic(), &hits(step(&room, &room, "SWORD N"), &[(3, 1)]));
+    assert_eq!(names(&swung), ["reward-split-child"]);
+    // A bombed Keese elsewhere pays its share.
     let elsewhere = room.room(ROOM);
     let placed = elsewhere.with(Var::BombOrFlameAnimation, 18);
     let keese = critique(&mut critic(), &predicted(step(&elsewhere, &placed, "BOMB N"), &[(3, 1)]));
-    assert!(keese.contains("reward-hit") && keese.contains("reward-bomb-hit"));
+    assert_eq!(names(&keese), ["reward-split-child", "penalty-bomb-used"]);
+}
+
+/// FableFix81 P2 (the owner, Dec 5: "bombing vire shouldn't pay less than killing vire->2xkeese"): a far, lined-up
+/// sword shot that splits a Vire or a Zol pays no `reward-beam-timed`, nor one lined up on a child, so the shot's way
+/// with every term summed (the split hit, the two children by sword) stays at or below one bomb's outright kill.
+#[test]
+fn a_far_shots_split_pays_no_more_than_the_bomb() {
+    for (parent, hp, child) in [(enemy::VIRE, 0x40, enemy::RED_KEESE), (enemy::ZOL, 0x20, enemy::GREEN_GEL)] {
+        let mut far = Ram::new().with(Var::Bombs, 3);
+        far.enemy(3, parent, 120, 96);
+        far.0[tables::OBJ_HEALTH.0 + 3] = hp;
+        assert_eq!(zelda::beams::lined_up(&far.view()), [zelda::Direction::N]);
+        let shot = far.with(Var::BeamAnimation, 16);
+        let split = critique(&mut critic(), &hits(step(&far, &shot, "BEAMS N"), &[(3, 1)]));
+        assert_eq!(names(&split), ["reward-hit"], "{parent:#x}");
+        let mut children = Ram::new();
+        children.enemy(3, child, 120, 96).enemy(4, child, 120, 96);
+        let at_child = critique(&mut critic(), &step(&children, &children.with(Var::BeamAnimation, 16), "BEAMS N"));
+        assert!(!at_child.contains("reward-beam-timed"), "no timed shot at a child");
+        let mut family = critic();
+        let swords: f64 = split.value()
+            + [3u8, 4]
+                .iter()
+                .map(|&s| critique(&mut family, &hits(step(&children, &children, "SWORD N"), &[(s, 1)])).value())
+                .sum::<f64>();
+        let placed = far.with(Var::BombOrFlameAnimation, 18);
+        let bomb = critique(&mut critic(), &predicted(step(&far, &placed, "BOMB N"), &[(3, hp as i32 >> 4)]));
+        assert!(swords <= bomb.value() + 1e-9, "{parent:#x}: shot's way {swords} bomb {}", bomb.value());
+    }
+    // A Stalfos lined up still pays the timed shot.
+    let mut stalfos = Ram::new();
+    stalfos.enemy(3, enemy::STALFOS, 120, 96);
+    let r = critique(&mut critic(), &step(&stalfos, &stalfos.with(Var::BeamAnimation, 16), "BEAMS N"));
+    assert!(r.contains("reward-beam-timed"));
+}
+
+/// FableFix81's test gaps through the critic: a bomb credited on a Vire, a swing that splits it before the blast,
+/// the bomb ending: the swing's hit is held (no `reward-hit`), and the bomb is taken back and spoiled. And the split
+/// test is `damage < health`, not `damage == 1`: a white sword's 2 of a Vire's 4 HP splits it (a hit, no kill).
+#[test]
+fn a_bombed_vire_split_by_a_swing_spoils_the_bomb_and_a_partial_hit_splits() {
+    let nsu = MapLocation::new(4, 0x31, false);
+    let mut room = Ram::new().with(Var::Bombs, 3).room(nsu);
+    room.enemy(4, enemy::VIRE, 200, 60);
+    room.0[tables::OBJ_HEALTH.0 + 4] = 0x40;
+    let placed = room.with(Var::BombOrFlameAnimation, 18);
+    let bomb = predicted(step(&room, &placed, "BOMB N"), &[(4, 4)]);
+    let id = bomb.credit.predictions[0].id;
+    let mut c = critic();
+    let (laid, prices) = fire(&mut c, &bomb);
+    let mut swing = step(&placed, &placed, "SWORD N");
+    swing.observed.enemies_hit = vec![(4, 1)];
+    let swung = critique(&mut c, &swing);
+    assert!(!swung.contains("reward-hit"), "{:?}", names(&swung));
+    let end = critique(&mut c, &settle(&placed, vec![settled(id, AnimationKind::Bomb1, &[(4, 4)], &[4])]));
+    assert_eq!(names(&end), ["penalty-unlanded-credit", "penalty-bomb-spoiled"]);
+    assert!(approx(value(&end, "penalty-unlanded-credit"), -prices[0].1.whole));
+    assert!(laid.value() + swung.value() + end.value() < 0.0);
+
+    let mut hit = room.clone();
+    hit.0[tables::OBJ_HEALTH.0 + 4] = 0x20;
+    let r = critique(&mut critic(), &hits(step(&room, &hit, "SWORD N"), &[(4, 2)]));
+    assert_eq!(names(&r), ["reward-hit"]);
+}
+
+/// FableReward82 P3: a Manhandla hand an unpredicted blast kills is paid as a bombed hand (`reward-manhandla-hand`),
+/// on the step it dies, not `reward-boss-hit` per HP up to the clamp's 1.00.
+#[test]
+fn a_hand_an_unpredicted_blast_kills_pays_as_a_hand() {
+    let mut room = Ram::new().with(Var::Bombs, 3);
+    for (slot, x, y) in [(1, 80, 64), (5, 80, 80)] {
+        room.enemy(slot, enemy::MANHANDLA, x, y);
+        room.0[tables::OBJ_HEALTH.0 + slot] = 0x40;
+    }
+    let mut blast = hits(step(&room, &room, "MOVE N 8"), &[(1, 4)]);
+    blast.observed.blasted = vec![1];
+    blast.observed.enemies_killed = vec![1];
+    let r = critique(&mut critic(), &blast);
+    assert_eq!(names(&r), ["reward-manhandla-hand"]);
+    assert!(approx(r.value(), env::critic::MANHANDLA_HAND_REWARD));
 }
 
 // --- health ---
@@ -1541,6 +1747,56 @@ fn walking_back_and_forth_over_a_target_nets_zero() {
         discounted += PBRS_GAMMA.powi(k as i32 + 1) * pbrs(&r);
     }
     assert!(discounted.abs() < 1e-12, "discounted sum {discounted}");
+}
+
+/// FableReward82 P1 (the Bubble's curse, 7x49, 8x3f, 9x56): while the sword is cursed a fight has no target, so the
+/// potential is undefined. Those steps pay nothing, and the first defined step after them settles the gap from the
+/// last defined potential, so a retreat made under the curse is charged when the targets come back, and the
+/// discounted sum over the room still telescopes to γ^T Φ(end) − Φ(start). A room change forgets the gap.
+#[test]
+fn a_cursed_stretch_settles_on_the_next_defined_step_and_telescopes() {
+    let mut critic = GameplayCritic::new(true, 1.0, 0.0);
+    let obj = objective(&[EAST]);
+    // The target 0 tiles from (15, 10); tile (15, 10 + k) is k from it.
+    let column: Vec<Ram> = (0..12u8).map(|k| Ram::new().link(120, 141 + 8 * k)).collect();
+    let target = Wavefront::from_distances((0..12).map(|k| ((15, 10 + k), k)));
+    let phi = |k: usize| -(k as f64) / 20.0;
+    // (from, to, prev wavefront?, wavefront?): approach to 1 tile, the touch curses (no target), ten tiles of
+    // retreat, the curse ends at 11, then the walk back to the target.
+    let mut path: Vec<(usize, usize, bool, bool)> = vec![(2, 1, true, true), (1, 1, true, false)];
+    path.extend((1..11).map(|k| (k, k + 1, false, false)));
+    path.push((11, 11, false, true));
+    path.extend((1..12).rev().map(|k| (k, k - 1, true, true)));
+    let mut discounted = 0.0;
+    for (t, &(from, to, before, after)) in path.iter().enumerate() {
+        let r = critique_pbrs(
+            &mut critic,
+            &step(&column[from], &column[to], "MOVE S 8"),
+            &obj,
+            before.then_some(&target),
+            after.then_some(&target),
+            0,
+        );
+        if !after {
+            assert_eq!(pbrs(&r), 0.0, "a cursed step pays nothing");
+        }
+        if (from, to, before, after) == (11, 11, false, true) {
+            // The retreat's ten tiles are charged when the targets return, the last defined potential carried
+            // across the 11 unshaped steps.
+            let expected = PBRS_GAMMA * phi(11) - phi(1) / PBRS_GAMMA.powi(11);
+            assert!(approx(pbrs(&r), expected), "{} != {expected}", pbrs(&r));
+        }
+        discounted += PBRS_GAMMA.powi(t as i32) * pbrs(&r);
+    }
+    let telescoped = PBRS_GAMMA.powi(path.len() as i32) * phi(0) - phi(2);
+    assert!((discounted - telescoped).abs() < 1e-12, "{discounted} != {telescoped}");
+
+    // A room entered in the gap forgets it: the new room's first defined step pays nothing.
+    let mut critic = GameplayCritic::new(true, 1.0, 0.0);
+    critique_pbrs(&mut critic, &step(&column[1], &column[1], "WAIT 8"), &obj, Some(&target), None, 0);
+    critique_pbrs(&mut critic, &step(&column[1], &column[2].room(EAST), "MOVE S 8"), &obj, None, None, 0);
+    let r = critique_pbrs(&mut critic, &step(&column[2], &column[3], "MOVE S 8"), &obj, None, Some(&target), 0);
+    assert_eq!(pbrs(&r), 0.0);
 }
 
 #[test]

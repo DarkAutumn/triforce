@@ -21,10 +21,10 @@ import torch
 
 from .. import _native, lineage, paths, registry
 from ..inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, declaration, seed_tracks,
-                      small_harvested_entries, untracked)
+                      small_harvested_entries, track_starts, untracked)
 from ..paths import SPECIALISTS_DIR
 from ..metrics import RolloutMetrics
-from ..ppo import Collector
+from ..ppo import Collector, check_discount
 from ..specialist import SpecialistConfig, load_specialist
 
 CHUNK = 4096
@@ -83,7 +83,13 @@ def route_only(config: SpecialistConfig, route: str, states_dir=None, tracks_dir
         return config
     source = Path(config.curriculum.trajectories or paths.data_dir('trajectories') / config.name)
     declared = untracked(config)
-    tracks = sorted(source / track for track in seed_tracks(config, source, states_dir))
+    if not seed_tracks(config, source, states_dir):
+        tracks = []
+    else:
+        # Every track of the route, whatever this task's seeds (FableRules82 P2: the folder is shared by every run of
+        # the family in this checkout, and a link only this task's seeds kept was pruned by a run with other seeds,
+        # under the other's live curriculum); the native `Curriculum::of_seeds` keeps the task's own.
+        tracks = sorted(source / track for track, start in track_starts(source).items() if start.startswith(prefix))
     if not tracks:
         # No track of the route: a curriculum of none only when the task declares every one of its states untracked.
         seeds = [Path(p).stem for p in config.resolve_start_states(states_dir)]
@@ -279,6 +285,7 @@ class MultiCollector:
         self.actor = actor
         self.pools = []
         self.collectors = []
+        check_discount(gamma)
         for i, family in enumerate(families):
             task_dir = Path(run_dir) / 'tasks' / family.key
             task_dir.mkdir(parents=True, exist_ok=True)

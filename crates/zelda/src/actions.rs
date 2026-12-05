@@ -481,20 +481,33 @@ fn fence_clocks(mask: &mut ActionMask, state: &GameView) {
             }
         }
     }
-    for kind in [ActionKind::Sword, ActionKind::Beams] {
+    // A press across Link's line off a grid point first walks him along it to the grid point (asm:Link_ModifyDirOnGridLine)
+    // and strikes from there (FableRules82 P2: 0-2 pixels along the strike was a guess): the input model's position at
+    // the press ([`crate::attack::press_link`]). No attack whose turn walks Link onto a clock (his own take box on any
+    // pixel of that walk), nor a swing that takes one from where it starts.
+    let kinds = [
+        ActionKind::Sword,
+        ActionKind::Beams,
+        ActionKind::Bomb,
+        ActionKind::Boomerang,
+        ActionKind::Arrow,
+        ActionKind::Food,
+        ActionKind::Candle,
+    ];
+    for kind in kinds {
         for d in mask.directions(kind) {
-            let (ux, uy) = match d {
-                Direction::N => (0, -1),
-                Direction::S => (0, 1),
-                Direction::W => (-1, 0),
-                _ => (1, 0),
+            let Some(at) = crate::attack::press_link(state, kind, d) else {
+                continue;
             };
-            let turns = if facing(state) == d { 0 } else { 2 };
-            let takes = (0..=turns).any(|k| {
-                let from = (link.0 + k * ux, link.1 + k * uy);
-                clocks.iter().any(|&c| crate::game::swing_takes(from, c, d))
+            let at = (i32::from(at.x), i32::from(at.y));
+            let (sx, sy) = ((at.0 - link.0).signum(), (at.1 - link.1).signum());
+            let walk = (link.0 - at.0).abs().max((link.1 - at.1).abs());
+            let walked_onto = (0..=walk).any(|k| {
+                let p = (link.0 + k * sx, link.1 + k * sy);
+                clocks.iter().any(|&c| crate::game::link_takes(p, c))
             });
-            if takes {
+            let swings = matches!(kind, ActionKind::Sword | ActionKind::Beams);
+            if walked_onto || (swings && clocks.iter().any(|&c| crate::game::swing_takes(at, c, d))) {
                 mask.disallow(kind, d);
             }
         }
@@ -582,36 +595,43 @@ pub fn recorder_wanted(state: &GameView) -> bool {
         && state.enemies.iter().any(|e| matches!(e.id, DIGDOGGER2 | DIGDOGGER3))
 }
 
-/// How far Link's middle may be from the big Digdogger's (pixels, on each axis) for a bomb laid toward it to catch
-/// the three small ones it splits into (2.0.3.0, [`near_big_digdogger`]): a bomb lies 16 px ahead of Link's middle
+/// How far Link's middle may be from the small Digdoggers' middle (pixels, on each axis) for a bomb laid toward them to
+/// catch the three the big one splits into (2.0.3.0, [`near_big_digdogger`]): a bomb lies 16 px ahead of Link's middle
 /// and its blast reaches a monster whose middle is under 24 px (`$18`) off on both axes
-/// (asm:Bomb_CheckBombOrFireVsMonster), and the small ones are made at the big one's own position
-/// (asm:Digdogger_HandleFlute `@MakeChildren`): 16 + 24 = 40. The lab's line (Deaths67: Link 24 px west of it, the
-/// middles 32 apart; all three dead in 34 of 40 runs) is inside; the big one's touch (32 x 32 against Link's 16 x 16:
-/// middles under 24 apart) is closer still, so the ring from 24 to 40 is "close enough to drop a bomb but not close
-/// enough to hit" (the owner).
+/// (asm:Bomb_CheckBombOrFireVsMonster): 16 + 24 = 40. The small ones are made at the big one's own position
+/// (asm:Digdogger_HandleFlute@LoopMakeChild), 16 x 16, so their middle is the big one's position + 8, not its middle
+/// (+ 16): FableRules82 P3, until then RECORDER was offered up to 8 px too far on the W and N sides. The lab's line
+/// (Deaths67: Link 24 px west of the big one; all three dead in 34 of 40 runs) is inside; the big one's touch (32 x 32
+/// against Link's 16 x 16: middles under 24 apart) is closer still, so the ring out to 40 is "close enough to drop a
+/// bomb but not close enough to hit" (the owner).
 pub const DIGDOGGER_BOMB_REACH: i32 = 40;
 
+/// The middle of the small Digdoggers a big one (`e`) would split into: its position + 8 ([`DIGDOGGER_BOMB_REACH`]).
+fn children_middle(e: &crate::game::Enemy) -> (i32, i32) {
+    (e.position.x + 8, e.position.y + 8)
+}
+
 /// Link is within a bomb's reach of a big Digdogger (`$38`, `$39`) in `state`'s room: his middle (position + 8) within
-/// [`DIGDOGGER_BOMB_REACH`] of its middle (position + 16, a 32 x 32 body) on both axes. The route's `recorder: near`
-/// (7:0x1c, the owner, Dec 4: "don't whistle until link is near the boss") offers RECORDER only then
+/// [`DIGDOGGER_BOMB_REACH`] of the middle of the small ones it would split into on both axes. The route's
+/// `recorder: near` (7:0x1c, the owner, Dec 4: "don't whistle until link is near the boss") offers RECORDER only then
 /// (`crate::objectives::GameCompletion::recorder_facings`).
 pub fn near_big_digdogger(state: &GameView) -> bool {
     let (lx, ly) = (state.link.position.x + 8, state.link.position.y + 8);
     state.enemies.iter().filter(|e| e.is_big_digdogger()).any(|e| {
-        let (dx, dy) = (e.position.x + 16 - lx, e.position.y + 16 - ly);
-        dx.abs() <= DIGDOGGER_BOMB_REACH && dy.abs() <= DIGDOGGER_BOMB_REACH
+        let (mx, my) = children_middle(e);
+        (mx - lx).abs() <= DIGDOGGER_BOMB_REACH && (my - ly).abs() <= DIGDOGGER_BOMB_REACH
     })
 }
 
 /// A bomb of Link's is still on its fuse (object slots `$10`/`$11`, `ObjState` `$11`-`$12`, before the blast's `$13`:
-/// asm:Bomb_StateTimes) with its middle within 32 px of a big Digdogger's middle on both axes: the small ones are made
-/// at the big one's position (asm:Digdogger_HandleFlute `@MakeChildren`), their middles 8 px up and left of its
-/// middle, and a blast reaches a middle under 24 px off (`$18`). The fuse runs through the recorder's freeze and the
-/// blast waits for its end (Deaths67's lab), so a recorder played now splits the big one onto this bomb: the
-/// owner's "Bomb -> flute whistle -> bomb", judged by the explorer's line (`env::explore::LineSpec`).
+/// asm:Bomb_StateTimes) with its middle under 24 px (`$18`, the blast's reach) of the middle of the small ones a big
+/// Digdogger would split into on both axes (its position + 8: asm:Digdogger_HandleFlute@MakeChildren; FableData82 P3,
+/// until then 32 px from the big one's middle, which let a bomb 40 px from the small ones count). The fuse runs through
+/// the recorder's freeze and the blast waits for its end (Deaths67's lab), so a recorder played now splits the big one
+/// onto this bomb: the owner's "Bomb -> flute whistle -> bomb", judged by the explorer's line
+/// (`env::explore::LineSpec`).
 pub fn bomb_waits_by_big_digdogger(state: &GameView) -> bool {
-    const REACH: i32 = 32;
+    const BLAST: i32 = 0x18;
     let bomb = |slot: u16| {
         (0x11..=0x12).contains(&state.peek(ADDR_OBJ_STATE + slot)).then(|| {
             (i32::from(state.peek(ADDR_OBJ_X + slot)) + 8, i32::from(state.peek(ADDR_OBJ_Y + slot)) + 8)
@@ -619,8 +639,8 @@ pub fn bomb_waits_by_big_digdogger(state: &GameView) -> bool {
     };
     let bombs = [bomb(0x10), bomb(0x11)];
     state.enemies.iter().filter(|e| e.is_big_digdogger()).any(|e| {
-        let (mx, my) = (e.position.x + 16, e.position.y + 16);
-        bombs.iter().flatten().any(|&(bx, by)| (bx - mx).abs() <= REACH && (by - my).abs() <= REACH)
+        let (mx, my) = children_middle(e);
+        bombs.iter().flatten().any(|&(bx, by)| (bx - mx).abs() < BLAST && (by - my).abs() < BLAST)
     })
 }
 

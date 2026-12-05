@@ -58,7 +58,7 @@ import torch
 from .. import lineage, manifest, nets, paths, registry, store
 from ..best_of_n import success_by_state
 from ..demos import load_demos, recipe as demo_recipe, row_weights
-from ..inputs import MissingInput, check_arrival_table, task_demos
+from ..inputs import MissingInput, check_arrival_table, check_unfitted_hearts, task_demos
 from ..events import EventLog, logged_job, write_json_atomic
 from ..jobs import Speed, announce, work
 from ..jobspeed import lookahead_text, network_name
@@ -711,9 +711,11 @@ def main(argv=None) -> Path:
                               curriculum=not args.no_curriculum, states_dir=args.states_dir)
     # The fitted table the seed resets draw hearts and bombs from (2.0.3.0): refused before the job waits when it is
     # not the one the tasks name, and the doors that keep the old draws listed (`triforce.inputs.check_arrival_table`).
+    # Seeds on unfitted heart rows: refused, or stated when the run allows them (`inputs.check_unfitted_hearts`).
     for family in families:
         try:
             fallback = check_arrival_table(family.config, args.states_dir)
+            check_unfitted_hearts(family.config, args.states_dir, log=lambda line: print(f"[lab] {line}", flush=True))
         except MissingInput as error:
             raise SystemExit(f"{family.key}: {error}") from None
         if fallback:

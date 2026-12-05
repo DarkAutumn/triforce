@@ -196,22 +196,24 @@ impl HitFrame {
                 continue;
             }
             let hp = |m: &Monster| i32::from(m.hp >> 4);
-            let (damage, killed, stunned, by_weapon) = if a.kind == DEAD_DUMMY {
+            let splits = matches!(b.kind, crate::enums::enemy::VIRE | crate::enums::enemy::ZOL);
+            let (damage, killed, stunned, by_weapon, split) = if a.kind == DEAD_DUMMY {
                 // Died into the dead dummy (`$5D`: no kill counted, no drop) on this frame, by the weapons that touched
                 // it: a Manhandla hand not the last (asm:Manhandla_CheckCollisions@MakeDeadDummy) and the base with the
                 // last one, a Patra eye (asm:Patra_UpdateChild), an Armos (asm:Armos_DrawAndCheckCollisions), a guard
                 // fire (asm:GuardFire_Update), the tail a Moldorm or Lanmola loses for the segment hit, moved onto it
                 // while the hit one revives (asm:Moldorm_Update, asm:Lanmola_Update).
-                (hp(b).max(1), true, false, true)
+                (hp(b).max(1), true, false, true, false)
             } else if a.kind != b.kind {
                 // Emptied or replaced, not killed by a weapon (a kill starts the death sparkle first): the split, a
-                // dive, a despawn. Credited as `crate::change` credits it, to no weapon.
-                (hp(b).max(1), true, false, false)
+                // dive, a despawn. Credited as `crate::change` credits it, to no weapon. A Vire or a Zol that goes so
+                // split (asm:Vire_Update@SplitUp, asm:Zol_State2Split): its slot freed, its children made; no death.
+                (hp(b).max(1), !splits, false, false, splits)
             } else {
                 let lost = hp(b) - hp(a);
                 let killed = a.metastate >= 0x10;
                 let damage = if lost > 0 { lost } else if killed { hp(b).max(1) } else { 0 };
-                (damage, killed, a.stun > b.stun, true)
+                (damage, killed, a.stun > b.stun, true, false)
             };
             if damage == 0 && !killed && !stunned {
                 continue;
@@ -229,7 +231,12 @@ impl HitFrame {
             if damage == 0 && !killed && !stunned {
                 continue;
             }
-            log.hits.push(FrameHit { frame, slot: slot as u8, damage, killed, stunned, weapons });
+            // A bomb's blast (state `$13`) rather than a fire in the same slots ($20 and up).
+            let blast = [BOMB_1, BOMB_2].into_iter().any(|w| {
+                let i = usize::from(w - SWORD);
+                weapons & weapon_bit(w) != 0 && (self.weapons[i].state == 0x13 || after.weapons[i].state == 0x13)
+            });
+            log.hits.push(FrameHit { frame, slot: slot as u8, damage, killed, stunned, weapons, blast, split });
         }
     }
 }
@@ -246,6 +253,13 @@ pub struct FrameHit {
     pub stunned: bool,
     /// The weapon slots that touched it ([`weapon_bit`]); 0: no weapon (a slot emptied).
     pub weapons: u8,
+    /// A bomb's blast touched it (FableReward82 P3: a blast hit the look-ahead did not predict is still a bomb's, in
+    /// the NSU Room's Keese and Manhandla's hands, `env::critic`).
+    pub blast: bool,
+    /// A Vire or a Zol split on this frame into its Red Keese or Gels (2.0.3.0, the owner, Dec 5: "the split pays
+    /// nothing"): no kill, and no hit `crate::change` credits; `damage` is the HP it had left. What was still to land on
+    /// it is dropped ([`FutureCreditLedger::discount`]).
+    pub split: bool,
 }
 
 /// The drops of the frames of one step, in frame order, and the weapon slots that emptied in them.
@@ -259,6 +273,11 @@ impl FrameLog {
     pub fn clear(&mut self) {
         self.hits.clear();
         self.ended = 0;
+    }
+
+    /// The Vires and Zols that split in these frames ([`FrameHit::split`]): (slot, the HP it had left).
+    pub fn splits(&self) -> Vec<(u8, i32)> {
+        self.hits.iter().filter(|h| h.split).map(|h| (h.slot, h.damage)).collect()
     }
 }
 
@@ -465,8 +484,11 @@ impl FutureCreditLedger {
     ///
     /// A drop by a prediction's own weapon lands it (a kill lands it whole) and pays the swings held on that target;
     /// another swing's drop on a pending bomb's target is held off the step's credit; another weapon's kill of it is
-    /// the step's, and the bomb's credit for it is left to be taken back. An observed hit the log doesn't account for
-    /// (Gleeok's heads share one HP byte outside the object slots) lands any prediction on its slot.
+    /// the step's, and the bomb's credit for it is left to be taken back. A Vire or a Zol that split ([`FrameHit::split`])
+    /// is no target any more: what was still to land on it never will (the split one flies off untested,
+    /// asm:Vire_CheckCollisions, and its slot may hold a child next), and the swings held for a bomb there are dropped:
+    /// the swing spoiled the bomb. An observed hit the log doesn't account for (Gleeok's heads share one HP byte outside
+    /// the object slots) lands any prediction on its slot.
     pub fn discount(
         &mut self,
         frames: u32,
@@ -479,6 +501,13 @@ impl FutureCreditLedger {
         let observed = enemies_hit.clone();
         let mut logged: Vec<(u8, i32)> = Vec::new();
         for h in log.hits.iter().filter(|h| h.damage > 0 || h.killed) {
+            if h.split {
+                for p in &mut self.predictions {
+                    p.drop_pending(h.slot);
+                    p.take_held(h.slot);
+                }
+                continue;
+            }
             add_hit(&mut logged, h.slot, h.damage);
             let mut left = h.damage;
             for p in self.predictions.iter_mut().filter(|p| p.owns(h.weapons)) {
@@ -629,7 +658,9 @@ mod tests {
         let mut observed = Vec::new();
         for (frame, &(slot, damage, killed, weapon)) in hits.iter().enumerate() {
             let weapons = if weapon == 0 { 0 } else { weapon_bit(weapon) };
-            log.hits.push(FrameHit { frame: frame as u64, slot, damage, killed, stunned: false, weapons });
+            let frame = frame as u64;
+            let blast = matches!(weapon, BOMB_1 | BOMB_2);
+            log.hits.push(FrameHit { frame, slot, damage, killed, stunned: false, weapons, blast, split: false });
             add_hit(&mut observed, slot, damage);
         }
         ledger.discount(8, &log, &mut observed, &mut Vec::new(), &mut Vec::new());
@@ -810,6 +841,27 @@ mod tests {
         assert!(!s.spoiled());
     }
 
+    /// 2.0.3.0 (the owner, Dec 5; Fix81's 4x31 replays: SWORD on a bombed Vire, its split before the blast): the swing
+    /// that splits a pending bomb's Vire spoiled the bomb. The split is no kill: the swing held for the blast is
+    /// dropped, the bomb's credit there can't land any more (not even on a Keese that takes the slot), and it is spoiled.
+    #[test]
+    fn a_swing_that_splits_the_bombs_vire_spoils_the_bomb() {
+        let mut ledger = FutureCreditLedger::default();
+        ledger.add_prediction(bomb(&[(2, 4)]));
+        assert_eq!(logged(&mut ledger, &[(2, 1, false, SWORD)]), vec![], "held for the blast");
+        let mut log = FrameLog::default();
+        let split =
+            FrameHit { frame: 9, slot: 2, damage: 3, killed: false, stunned: false, weapons: 0, blast: false, split: true };
+        log.hits.push(split);
+        let mut hits = Vec::new();
+        ledger.discount(8, &log, &mut hits, &mut Vec::new(), &mut Vec::new());
+        assert_eq!(hits, vec![], "the split pays nothing, the held swing is dropped");
+        assert_eq!(logged(&mut ledger, &[(2, 1, true, BOMB_1)]), vec![(2, 1)], "a Keese in the slot is no landing");
+        let s = settle_all(&mut ledger).remove(0);
+        assert_eq!((s.unlanded.clone(), s.killed_first.clone()), (vec![2], vec![]));
+        assert!(s.spoiled());
+    }
+
     /// A drop no weapon made (the recorder's split clears the big Digdogger) lands nothing and is not held.
     #[test]
     fn a_drop_by_no_weapon_lands_nothing() {
@@ -868,7 +920,9 @@ mod tests {
             damage,
             killed: true,
             stunned: false,
+            blast: true,
             weapons: weapon_bit(BOMB_1),
+            split: false,
         };
         assert_eq!(log.hits, vec![kill(1, 4), kill(2, 4), kill(4, 4), kill(5, 1)]);
         let mut sparkle = blast;
@@ -916,7 +970,16 @@ mod tests {
         before.log(&HitFrame::read(&hurt), 7, &mut log);
         assert_eq!(
             log.hits,
-            vec![FrameHit { frame: 7, slot: slot as u8, damage: 4, killed: true, stunned: false, weapons: weapon_bit(BOMB_1) }]
+            vec![FrameHit {
+                frame: 7,
+                slot: slot as u8,
+                damage: 4,
+                killed: true,
+                stunned: false,
+                weapons: weapon_bit(BOMB_1),
+                blast: true,
+                split: false
+            }]
         );
         // A fuse (state $12) or a bomb 0x18 off touches nothing.
         for (state, x) in [(0x12, 123), (0x13, 124)] {

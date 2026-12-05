@@ -323,5 +323,65 @@
     1718
    ]
   ]
+ },
+ {
+  "name": "vire-beam-split",
+  "replay": "2.0.2.0/1000/d4/00000016-win.tfreplay",
+  "family": "vire",
+  "route": "d3first",
+  "route_step": 37,
+  "room": "4x31",
+  "steps": [
+   [
+    "BEAMS E",
+    2299,
+    2316
+   ],
+   [
+    "MOVE N 8",
+    2316,
+    2324
+   ],
+   [
+    "MOVE N 8",
+    2324,
+    2332
+   ],
+   [
+    "MOVE N 8",
+    2332,
+    2340
+   ],
+   [
+    "MOVE E 8",
+    2340,
+    2343
+   ]
+  ]
+ },
+ {
+  "name": "zol-sword-split",
+  "replay": "2.0.2.0/1000/d4/00000016-win.tfreplay",
+  "family": "like-like",
+  "route": "d3first",
+  "route_step": 38,
+  "room": "4x32",
+  "steps": [
+   [
+    "SWORD E",
+    3201,
+    3221
+   ],
+   [
+    "MOVE S 4",
+    3221,
+    3225
+   ],
+   [
+    "MOVE S 32",
+    3225,
+    3244
+   ]
+  ]
  }
 ]
