@@ -23,18 +23,18 @@ CASES = {case['name']: case for case in json.loads((FIXTURES / 'cases.json').rea
 
 
 def play(name):
-    """Steps the case's decisions from its BOMB on; every step must end on the replay's next decision frame. Returns
-    the reward terms summed over them."""
+    """Steps the case's decisions from its BOMB on; every step must end on the replay's next decision frame, and only
+    the last may end the episode (the room-exit case leaves the room). Returns the reward terms summed over them."""
     case = CASES[name]
     env = native.Env(str(REPO / 'specialists' / 'd3first' / f"{case['family']}.yaml"), strict_actions=False)
     env.set_route(case['route'], case['route_step'])
     env.restore(native.Snapshot.from_state_file((FIXTURES / f'{name}.tfzstate').read_bytes()), 'visit')
     totals = Counter()
-    for label, frame, following in case['steps']:
+    for k, (label, frame, following) in enumerate(case['steps']):
         _, _, terminated, truncated, info = env.step(label)
         assert frame + info['frames'] + info['menu_frames'] == following, f"{name}: {label} at {frame}"
         totals.update(info['rewards'])
-        assert not (terminated or truncated)
+        assert k == len(case['steps']) - 1 or not (terminated or truncated), f"{name}: ended at {frame}"
     return totals
 
 
