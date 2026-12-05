@@ -193,11 +193,20 @@ The report compares draws with arrivals from whichever chains it is given: give 
 (`--arrivals whole=whole:2.0.2.0`), where the bag is the one real play brings. A "look" row now also marks a door
 whose drawn bombs sit two or more from the arrivals' on average (where the task may use bombs).
 
+**Doors the table falls back at** (fewer than 5 arrivals, or after a route change: `provenance.mapping.unfitted`, the
+task's `fallback_doors`) draw the generation's four draws on every seed reset, 15% of the containers up and half at
+full: no arrival of the model checks them, so the report has nothing to compare there. For each such door of a
+boss or a room that ends games, find the last arrivals known at that door (an older route's chains, the previous
+version's files) and read their mean and full-health share against the draw; a door where they sit far apart (M23:
+Ganon's 9x42, 4.7 hearts of 15 arriving, never full, against a draw of 8-9 and a quarter at full) states its own
+draw with its reason. 2.0.3.0 (Stage78): every door from 0x28 to Zelda's room falls back; Ganon's states one.
+
 **Behind it:** [M2](training-mistakes.md#m2-harvested-states-from-another-route-or-an-old-route-order-nov-22-nov-24),
 [M6](training-mistakes.md#m6-every-reset-drew-a-spawn-layout-the-route-never-brings-nov-25),
 [M18](training-mistakes.md#m18-gleeok-trained-above-the-hearts-the-chains-bring-and-its-evaluation-started-where-it-trained-nov-30-dec-1),
 [M21](training-mistakes.md#m21-goriya-trained-7x1b-with-goriyas-already-dead-dec-1-2),
-[M22](training-mistakes.md#m22-the-chain_hp-table-both-generations-drew-from-was-made-from-older-chains-than-the-starts-it-served-nov-20-dec-2).
+[M22](training-mistakes.md#m22-the-chain_hp-table-both-generations-drew-from-was-made-from-older-chains-than-the-starts-it-served-nov-20-dec-2),
+[M23](training-mistakes.md#m23-ganon-trained-at-twice-the-hearts-the-route-brings-to-9x42-nov-24-dec-3).
 
 ## P2. Every input is of this code, this walk and this route
 
@@ -227,7 +236,10 @@ nothing.
   realigned, not refitted (its `pending_refit: {from_step}`: every row from there is the old route's): refit it from
   the new route's chains before a family with a `reward.heart_value` term trains on those steps; until then
   `check_task` refuses such a task whose seeds or tracks sit there (`check_pending_refit`;
-  `$TRIFORCE_ALLOW_PENDING_REFIT=1` is the tests' override).
+  `$TRIFORCE_ALLOW_PENDING_REFIT=1` is the tests' override). Rows no chain of the new route can fit yet may instead
+  be taken out (`python -m triforce.heart_value --unfit-from STEP --why ...`: no curves there, the table's
+  `unfitted`, no heart priced): 2.0.3.0's stage 1 trains so from 229 (Stage78). Read `unfitted` as a choice made
+  for a reason, and refit once the route's own chains exist.
 - `python scripts/experiments/r40_tracks.py audit --trajectories DIR --out FILE.json`, then `table FILE.json
   --summary` (a job): every track's first state against today's reset of its seed state (`stale`, `no-state`).
 - `python -m triforce.harvest_audit audit --snapshot NAME --out FILE.json` whenever a start is harvested

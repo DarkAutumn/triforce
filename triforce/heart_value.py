@@ -55,6 +55,17 @@ triforce before the first change (those rows a refit reproduces); from there to 
 ``from_step``) every row is the old route's value of its room, a stand-in that keeps the table loading: refit from
 the new route's chains before a family that prices hearts trains there (``docs/training-preflight.md`` P2;
 ``triforce.inputs.check_pending_refit`` refuses such a training until then, the native loader ignoring the marker).
+
+    python -m triforce.heart_value --unfit-from STEP --why TEXT [--route ROUTE] [--out FILE]
+
+Rows no chain of the route as it stands can fit yet are taken out instead (``--unfit-from``; no chain, no job): every
+row from ``STEP`` on keeps its step, room and sides and loses its curves (``clips`` and ``plain`` null, as a plain-way
+step on a table fitted on clips alone), and the table says so (``unfitted: {from_step, why}``; ``pending_refit`` is
+dropped).  A step without a curve prices no heart (``env::heart_value``: no in-room term, the exit's health part
+Link's hearts over his containers, as a family without ``reward.heart_value``), so a training there is not refused.
+2.0.3.0 (Stage78): ``d3first`` from 229, Dungeon 9 without the red ring, which no chain had played; the realigned rows
+were fitted from 2.0.0.0's team's chains, with 15 containers and, from 9:0x06 on, the ring's quarter damage (from
+9:0x4f's cave on V was 0.89 or more at 6 hearts of 15).  The next fit from the route's own chains fills them.
 """
 
 import argparse
@@ -294,6 +305,16 @@ def realign_table(table: dict, old: List[dict], new: List[dict], revision: str) 
     return out
 
 
+def unfit_table(table: dict, from_step: int, why: str) -> dict:
+    """``table`` with every row from ``from_step`` on left without curves: the module doc's ``--unfit-from``."""
+    if not 0 <= from_step < len(table['steps']):
+        raise ValueError(f"step {from_step}: the table has {len(table['steps'])} rows")
+    out = {key: value for key, value in table.items() if key not in ('steps', 'pending_refit', 'unfitted')}
+    out['unfitted'] = {'from_step': from_step, 'why': why}
+    out['steps'] = [row if row['step'] < from_step else dict(row, clips=None, plain=None) for row in table['steps']]
+    return out
+
+
 def main(argv=None):
     """Command line."""
     parser = argparse.ArgumentParser(prog='python -m triforce.heart_value', description=__doc__.split('\n\n')[0])
@@ -307,18 +328,29 @@ def main(argv=None):
     parser.add_argument('--realign', metavar='REV',
                         help="no fit: the table at --out, fitted for the route as git REV numbered it, filed under "
                              "the route as it stands (no chains, no job; the module doc)")
+    parser.add_argument('--unfit-from', metavar='STEP', type=int,
+                        help="no fit: the table at --out without curves from STEP on (no chains, no job; --why "
+                             "says why; the module doc)")
+    parser.add_argument('--why', default=None, help="--unfit-from: why the rows have no fit (kept in the table)")
     args = parser.parse_args(argv)
-    if bool(args.chains) == bool(args.realign):
-        parser.error("chain files to fit from, or --realign REV (not both)")
-    if args.realign:
+    if sum(map(bool, (args.chains, args.realign, args.unfit_from is not None))) != 1:
+        parser.error("chain files to fit from, --realign REV or --unfit-from STEP (one of them)")
+    if args.unfit_from is not None and not args.why:
+        parser.error("--unfit-from needs --why")
+    if args.realign or args.unfit_from is not None:
         from . import _native
         namespace = _native.route_namespace(args.route)
         path = args.out or (TABLE_PATH if namespace is None else f'{os.path.splitext(TABLE_PATH)[0]}.{namespace}.json')
         with open(path, encoding='utf-8') as file:
             table = json.load(file)
-        table = realign_table(table, route_at(args.realign, args.route), _native.route_steps(args.route), args.realign)
+        if args.realign:
+            table = realign_table(table, route_at(args.realign, args.route), _native.route_steps(args.route),
+                                  args.realign)
+            print(f"{path}: {table['realigned']}; pending refit: {table.get('pending_refit')}")
+        else:
+            table = unfit_table(table, args.unfit_from, args.why)
+            print(f"{path}: no curves from step {args.unfit_from} on ({len(table['steps']) - args.unfit_from} rows)")
         write_json_atomic(path, table, indent=1)
-        print(f"{path}: {table['realigned']}; pending refit: {table.get('pending_refit')}")
         return 0
     jobs.require_job()
     from . import _native

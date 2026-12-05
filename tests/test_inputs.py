@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from argparse import Namespace
@@ -664,28 +665,36 @@ def test_a_missing_demonstration_file_is_refused(tmp_path):
     assert result.returncode == 2 and f"--demos {tmp_path}/gone.npz: no such file" in result.stderr, result.stderr
 
 
-def test_a_task_that_starts_from_doors_waiting_for_the_walk_is_refused(monkeypatch):
+def test_a_task_that_starts_from_doors_waiting_for_the_walk_is_refused(tmp_path, monkeypatch):
     """2.0.3.0 (`inputs.check_pending_walk`, in `check_task`): a task whose seed states include doors that wait for
-    their route's next walk (`entry_states.pending_walk`: `d3first` changed after its walk) is refused with their
-    names, unless `$TRIFORCE_ALLOW_PENDING_WALK` is set (the suites set it, tests/conftest.py: they play those rooms
-    as saved); a task of doors the walk made as the route stands is not."""
+    their route's next walk (`entry_states.pending_walk`: a route changed after its walk) is refused with their names,
+    unless `$TRIFORCE_ALLOW_PENDING_WALK` is set; a task of doors the walk made as the route stands is not. Since
+    Stage78's walk of Dungeon 9 no `d3first` door waits: a copy of the states plays one, 9:0x16 from W recorded at
+    another step (walked on the route before a change) and from S (a door the route lost)."""
     require_rom()
-    # `arrivals_from: null`: the generation's draw from 2.0.2.0's table is refused until its refit (check_arrival_table)
+    # `arrivals_from: null`: nothing here is about the generation's hearts and bombs table (check_arrival_table)
     patra = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'patra.yaml')).replace(arrivals_from=None)
     darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml')).replace(arrivals_from=None)
+    monkeypatch.setenv(inputs.ALLOW_PENDING_WALK, '0')
+    assert inputs.check_pending_walk(patra, str(REPO_STATES_DIR)) == {}
+    states = tmp_path / 'states'
+    shutil.copytree(REPO_STATES_DIR, states, symlinks=True)
+    record = json.loads((states / 'd3first_walk.json').read_text(encoding='utf-8'))
+    record['doors']['d3first_9_16s_0.state'] = dict(record['doors']['d3first_9_16w_0.state'])
+    record['doors']['d3first_9_16w_0.state']['route_step'] += 6
+    (states / 'd3first_walk.json').write_text(json.dumps(record), encoding='utf-8')
+    shutil.copyfile(states / 'd3first_9_16w_0.state', states / 'd3first_9_16s_0.state')
     monkeypatch.setenv(inputs.ALLOW_PENDING_WALK, '1')
-    pending = inputs.check_pending_walk(patra, str(REPO_STATES_DIR))
-    assert pending == {'d3first_9_16w_0': 'rebuild', 'd3first_9_16s_0': 'retired', 'd3first_9_61e_0': 'rebuild',
-                       'd3first_9_61c_0': 'rebuild', 'd3first_9_52c_0': 'rebuild'}
-    inputs.check_task(patra, str(REPO_STATES_DIR))
+    assert inputs.check_pending_walk(patra, str(states)) == {'d3first_9_16w_0': 'rebuild',
+                                                             'd3first_9_16s_0': 'retired'}
     for value in ('0', ''):
         monkeypatch.setenv(inputs.ALLOW_PENDING_WALK, value)
-        with pytest.raises(MissingInput, match=r'5 of its start states wait.*d3first_9_16s_0 \(retired\)'):
-            inputs.check_task(patra, str(REPO_STATES_DIR))
+        with pytest.raises(MissingInput, match=r'2 of its start states wait.*d3first_9_16s_0 \(retired\)'):
+            inputs.check_task(patra, str(states))
     monkeypatch.delenv(inputs.ALLOW_PENDING_WALK)
     with pytest.raises(MissingInput, match='TRIFORCE_ALLOW_PENDING_WALK'):
-        inputs.check_pending_walk(patra, str(REPO_STATES_DIR))
-    assert inputs.check_pending_walk(darknut, str(REPO_STATES_DIR)) == {}
+        inputs.check_pending_walk(patra, str(states))
+    assert inputs.check_pending_walk(darknut, str(states)) == {}
 
 
 def test_a_training_draws_only_the_tracks_of_its_seeds(tmp_path, monkeypatch):
@@ -714,15 +723,23 @@ def test_a_training_draws_only_the_tracks_of_its_seeds(tmp_path, monkeypatch):
 
 
 def test_a_task_that_prices_hearts_from_rows_waiting_for_their_refit_is_refused(tmp_path, monkeypatch):
-    """2.0.3.0 (the review of route65; `inputs.check_pending_refit`, in `check_task`): `heart_value.d3first.json` was
-    realigned onto the route without the red ring, not refitted (`pending_refit.from_step` 229): a task with a
-    `reward.heart_value` term whose seeds (so its drawn tracks' seeds, `inputs.seed_tracks`) sit at or after that step
-    is refused naming them, unless `$TRIFORCE_ALLOW_PENDING_REFIT` is set; one before it, or one that prices no
-    hearts, is not."""
+    """2.0.3.0 (the review of route65; `inputs.check_pending_refit`, in `check_task`): a heart-value table realigned
+    onto a changed route, not refitted (`pending_refit.from_step`, as `heart_value.d3first.json` was at 229 until
+    Stage78 took those rows' curves out): a task with a `reward.heart_value` term whose seeds (so its drawn tracks'
+    seeds, `inputs.seed_tracks`) sit at or after that step is refused naming them, unless
+    `$TRIFORCE_ALLOW_PENDING_REFIT` is set; one before it, or one that prices no hearts, is not.  The checked-in table
+    (`unfitted` from 229, no curves there) refuses nothing."""
     require_rom()
     patra = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'patra.yaml'))
     darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
     zora = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'ow-zora.yaml'))
+    for value in ('0', ''):
+        monkeypatch.setenv(inputs.ALLOW_PENDING_REFIT, value)
+        assert inputs.check_pending_refit(patra, REPO_STATES_DIR) == {}
+    table = json.loads((ROOT / 'triforce' / 'heart_value.d3first.json').read_text(encoding='utf-8'))
+    table['pending_refit'] = {'from_step': 229, 'why': 'realigned, not refitted'}
+    (tmp_path / 'heart_value.d3first.json').write_text(json.dumps(table), encoding='utf-8')
+    monkeypatch.setattr('triforce.heart_value.TABLE_PATH', str(tmp_path / 'heart_value.json'))
     monkeypatch.setenv(inputs.ALLOW_PENDING_REFIT, '1')
     late = inputs.check_pending_refit(patra, REPO_STATES_DIR)
     assert late and min(late.values()) >= 229 and 'd3first_9_16w_0' in late

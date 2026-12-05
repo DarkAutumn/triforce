@@ -366,6 +366,10 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   28 of the 252 runs that reach Ganon end there (2.0.1.2: 13 of 235).
 - **Fix:** none in the teacher yet. The PPO stage's arm 1 frees Ganon on the network's own arrivals (round41.md).
   A Ganon teacher trained again should draw what the route brings.
+- **Later (Dec 4, Stage78):** for 2.0.3.0 the refitted table leaves every door after the route change unfitted
+  (2.0.2.0's games played the red ring's stretch there), so Ganon's doors fell back to the generation's draws, this
+  mistake again at 14 containers. `ganon@d3first` states its own: `hp: [0.07, 0.6]`, `full_hp: 0` (1-8.4 hearts,
+  mean 4.7), with its reasons; P1 now asks for the last known arrivals at every fallback door.
 - **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals): read the mean and the full-health
   share of a boss door's draw against the arrivals' even when no look row marks it.
 

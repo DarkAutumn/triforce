@@ -162,24 +162,21 @@ def test_the_d3first_table_prices_the_steps_its_chains_played():
     cave dropped, every step after 90 two lower) refit it the same way onto the 290 steps; round 44 (9x61's block clip
     past the Patra, the owner) onto the 292: the clip way's 9x61 in and out have no visits yet.  2.0.3.0 (no red ring,
     no heart at 0x47: 275 steps) could not refit (no place in the queue before 2.0.2.0 lands): the table was realigned
-    (`--realign`, no chain read): rows 0-228, to Dungeon 8's triforce, are the 292-step table's; from 229 each row is
-    the old route's row of the same step, 0x38 and 9:0x16 from W borrowing the rows of their old exits S, all fitted
-    with the ring and 15 containers ahead: `pending_refit` says so until 2.0.3.0's chains refit it."""
+    (`--realign`, no chain read): rows 0-228, to Dungeon 8's triforce, are the 292-step table's; from 229 the old
+    route's rows (fitted with the ring and 15 containers ahead) were then taken out (`--unfit-from 229`, Stage78):
+    `unfitted` says so, and no heart is priced there until 2.0.3.0's chains refit them."""
     root = Path(__file__).resolve().parent.parent
     table = json.loads((root / 'triforce' / 'heart_value.d3first.json').read_text())
     from triforce import _native
     steps = _native.route_steps('d3first')
     assert table['route'] == 'd3first'
     assert [r['room'] for r in table['steps']] == [heart_value.room_key(s) for s in steps]
-    clip_way = [k for k, s in enumerate(steps) if s['way'] in (None, 'clips')]
-    unvisited = set(range(88, 121)) | {147, 148, 151, 152, 153} | set(range(180, 191)) | {251, 262}
-    assert [(k, table['steps'][k]['room'], table['steps'][k]['entry']) for k in (251, 262)] == \
-        [(251, '9:0x61', 'E'), (262, '9:0x61', 'cave')]
+    last = 1 + max(k for k, s in enumerate(steps) if s['exit'] == 'triforce')
+    clip_way = [k for k, s in enumerate(steps) if s['way'] in (None, 'clips') and k < last]
+    unvisited = set(range(88, 121)) | {147, 148, 151, 152, 153} | set(range(180, 191))
     assert table['realigned'] == {'from': 'ea0045af', 'steps': [292, 275], 'borrowed': {'231': 231, '245': 251}}
-    assert table['pending_refit']['from_step'] == 229 == 1 + max(
-        k for k, s in enumerate(steps) if s['exit'] == 'triforce')
-    assert [(r['room'], r['entry'], r['exit'], r['clips']['max_hearts']) for r in (table['steps'][231], table['steps'][245])] == \
-        [('0:0x38', 'W', 'N', 14), ('9:0x16', 'W', 'N', 15)], "borrowed rows: the old route's hearts, until the refit"
+    assert 'pending_refit' not in table and table['unfitted']['from_step'] == 229 == last
+    assert all(row['clips'] is None and row['plain'] is None for row in table['steps'][last:])
     assert all(table['steps'][k]['clips'] is not None for k in clip_way)
     assert {k for k in clip_way if table['steps'][k]['clips']['visits'] < 20} == unvisited
     for k in unvisited:
@@ -223,3 +220,19 @@ def test_a_table_is_realigned_onto_a_changed_route_without_a_fit():
         heart_value.realign_table(table, old, new + [step(0x05, 'E', 'cave')], 'abc')
     with pytest.raises(ValueError, match='rows'):
         heart_value.realign_table(table, old[:-1], new, 'abc')
+
+
+def test_rows_no_chain_can_fit_yet_are_left_without_curves():
+    """`--unfit-from` (2.0.3.0, Stage78): every row from the step on keeps its step, room and sides and loses both
+    curves; the table says why, and a realigned table's `pending_refit` goes (nothing waits: nothing is priced)."""
+    table = {'route': 'r', 'prior_visits': 20.0, 'sources': ['a.jsonl'], 'pending_refit': {'from_step': 1, 'why': 'x'},
+             'steps': [{'step': k, 'room': f'9:0x{k:02x}', 'entry': 'S', 'exit': 'N', 'visit': 1, 'way': None,
+                        'specialist': 'patra', 'plain': None,
+                        'clips': {'max_hearts': 1, 'visits': 10, 'values': [0.0, 0.5, 1.0]}} for k in range(3)]}
+    out = heart_value.unfit_table(table, 1, 'no chain yet')
+    assert out['unfitted'] == {'from_step': 1, 'why': 'no chain yet'} and 'pending_refit' not in out
+    assert out['steps'][0] == table['steps'][0]
+    assert [(r['step'], r['room'], r['clips'], r['plain']) for r in out['steps'][1:]] == \
+        [(1, '9:0x01', None, None), (2, '9:0x02', None, None)]
+    with pytest.raises(ValueError, match='rows'):
+        heart_value.unfit_table(table, 3, 'x')
