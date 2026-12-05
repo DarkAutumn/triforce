@@ -4498,3 +4498,14 @@ objectives, B: open questions; "The rest looks good, no comments from me"). The 
   2.0.2.0's games, every track rebuilt, stage 1 (14 teachers, arrival starts from the first training, each judged on
   whole games), stage 2, PPO arms by arm 4's recipe (the Wizzrobes first). Judged against 2.0.2.0 up to Dungeon 9's
   entrance, both completion rates, speed first. 1x53's bomb-wall fight on as arm A (his take is the reference).
+
+## 2026-12-05 — The Goriya scout ships fix 7 everywhere (the owner)
+
+The scout run (`gen3-goriya-scout/s1`, from `gen33` at e46a3912; `~/zelda/slices/7x1b-scout/README.md`): against
+2.0.2.0 from the same 774 arrivals at 7x1b, passed 96.0% (94.8%), hearts lost 0.43 (0.65; paired −0.17), median pass
+22.2 s (25.6), slowest 33.9 s (60.7), boomerang 0.29 a visit (4.98), the sword landing 25.4 of 26.3 swings; the walking
+reward +0.48 a visit (2.0.2.0 under the old formula +3.81). The owner: "It's not a loss, this is actually fantastic
+play. The boomerang use I saw was good, just rare. We don't walk into them, we are blocking and waiting on enemy
+boomerangs appropriately. This all was a complete and total success. Ship this, entirely. Time to move on [...] this
+actually gives me a ton of confidence we found the right formula here." Every change of the document stands as built
+for stage 1; next, the walk, every track rebuilt, and the teachers.
