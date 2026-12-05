@@ -2973,15 +2973,15 @@
   "exit": "N",
   "way": null,
   "walk": "261129-104750",
-  "env_steps": 191929,
+  "env_steps": 117286,
   "attempts": 4,
-  "seconds": 431.413846932,
+  "seconds": 427.240014933,
   "how": "explorer",
-  "steps": 136,
-  "health": 3.0,
+  "steps": 114,
+  "health": 4.0,
   "ending": "exit-correct",
-  "attempt": 3,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/walk58/walk --attempts 4 --iterations 6000 --patience 300 --last-step 79"
+  "attempt": 2,
+  "command": "python -m triforce.entry_states walk --route d3first --out target/fix81-wall/walk2 --attempts 4 --iterations 6000 --patience 300 --start-step 65 --source target/fix81-wall/walk2/carry/d3first_1_53s_0.state --last-step 79"
  },
  {
   "file": "0_58n_0.state",
@@ -3018,15 +3018,15 @@
   "exit": "N",
   "way": null,
   "walk": "261129-104750",
-  "env_steps": 28582,
+  "env_steps": 27505,
   "attempts": 4,
-  "seconds": 63.287795941,
+  "seconds": 63.085739344,
   "how": "explorer",
-  "steps": 40,
-  "health": 2.5,
+  "steps": 76,
+  "health": 4.0,
   "ending": "exit-correct",
-  "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/walk58/walk --attempts 4 --iterations 6000 --patience 300 --last-step 79"
+  "attempt": 3,
+  "command": "python -m triforce.entry_states walk --route d3first --out target/fix81-wall/walk2 --attempts 4 --iterations 6000 --patience 300 --start-step 65 --source target/fix81-wall/walk2/carry/d3first_1_53s_0.state --last-step 79"
  },
  {
   "file": "0_68n_0.state",
@@ -3063,15 +3063,15 @@
   "exit": "W",
   "way": null,
   "walk": "261129-104750",
-  "env_steps": 27366,
+  "env_steps": 38123,
   "attempts": 4,
-  "seconds": 55.034166415,
+  "seconds": 89.352096677,
   "how": "explorer",
-  "steps": 46,
-  "health": 1.5,
+  "steps": 75,
+  "health": 3.0,
   "ending": "exit-correct",
-  "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/walk58/walk --attempts 4 --iterations 6000 --patience 300 --last-step 79"
+  "attempt": 3,
+  "command": "python -m triforce.entry_states walk --route d3first --out target/fix81-wall/walk2 --attempts 4 --iterations 6000 --patience 300 --start-step 65 --source target/fix81-wall/walk2/carry/d3first_1_53s_0.state --last-step 79"
  },
  {
   "file": "0_67e_0.state",
@@ -3108,15 +3108,15 @@
   "exit": "cave",
   "way": null,
   "walk": "261129-104750",
-  "env_steps": 129134,
+  "env_steps": 169412,
   "attempts": 4,
-  "seconds": 245.338346857,
+  "seconds": 831.957333895,
   "how": "explorer",
-  "steps": 263,
-  "health": 1.0,
+  "steps": 275,
+  "health": 1.5,
   "ending": "exit-correct",
   "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/walk58/walk --attempts 4 --iterations 6000 --patience 300 --last-step 79"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/fix81-wall/walk2 --attempts 4 --iterations 6000 --patience 300 --start-step 65 --source target/fix81-wall/walk2/carry/d3first_1_53s_0.state --last-step 79"
  },
  {
   "file": "0_67cave_0.state",
@@ -3153,15 +3153,15 @@
   "exit": "N",
   "way": null,
   "walk": "261129-104750",
-  "env_steps": 2985,
+  "env_steps": 4053,
   "attempts": 1,
-  "seconds": 5.733207331,
+  "seconds": 7.490049205,
   "how": "explorer",
-  "steps": 18,
-  "health": 1.0,
+  "steps": 29,
+  "health": 1.5,
   "ending": "exit-correct",
   "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/walk58/walk --attempts 4 --iterations 6000 --patience 300 --last-step 79"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/fix81-wall/walk2 --attempts 4 --iterations 6000 --patience 300 --start-step 65 --source target/fix81-wall/walk2/carry/d3first_1_53s_0.state --last-step 79"
  },
  {
   "file": "0_67c_0.state",
@@ -3198,15 +3198,15 @@
   "exit": "E",
   "way": null,
   "walk": "261129-104750",
-  "env_steps": 33860,
+  "env_steps": 30950,
   "attempts": 4,
-  "seconds": 87.213798597,
+  "seconds": 66.103294813,
   "how": "explorer",
-  "steps": 51,
+  "steps": 77,
   "health": 1.0,
   "ending": "exit-correct",
-  "attempt": 2,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/walk58/walk --attempts 4 --iterations 6000 --patience 300 --last-step 79"
+  "attempt": 0,
+  "command": "python -m triforce.entry_states walk --route d3first --out target/fix81-wall/walk2 --attempts 4 --iterations 6000 --patience 300 --start-step 65 --source target/fix81-wall/walk2/carry/d3first_1_53s_0.state --last-step 79"
  },
  {
   "file": "0_77n_0.state",
@@ -3245,13 +3245,13 @@
   "walk": "261129-104750",
   "env_steps": 6872,
   "attempts": 1,
-  "seconds": 12.983332939,
+  "seconds": 18.530969456,
   "how": "explorer",
   "steps": 45,
   "health": 1.0,
   "ending": "exit-correct",
   "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/walk58/walk --attempts 4 --iterations 6000 --patience 300 --last-step 79"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/fix81-wall/walk2 --attempts 4 --iterations 6000 --patience 300 --start-step 65 --source target/fix81-wall/walk2/carry/d3first_1_53s_0.state --last-step 79"
  },
  {
   "file": "0_76e_0.state",
@@ -3290,13 +3290,13 @@
   "walk": "261129-104750",
   "env_steps": 10380,
   "attempts": 1,
-  "seconds": 19.368414993000002,
+  "seconds": 33.336836939,
   "how": "explorer",
   "steps": 10,
   "health": 1.0,
   "ending": "exit-correct",
   "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/walk58/walk --attempts 4 --iterations 6000 --patience 300 --last-step 79"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/fix81-wall/walk2 --attempts 4 --iterations 6000 --patience 300 --start-step 65 --source target/fix81-wall/walk2/carry/d3first_1_53s_0.state --last-step 79"
  },
  {
   "file": "0_75e_0.state",
@@ -3333,15 +3333,15 @@
   "exit": "E",
   "way": null,
   "walk": "261129-104750",
-  "env_steps": 22358,
+  "env_steps": 28196,
   "attempts": 4,
-  "seconds": 48.09684029,
+  "seconds": 122.99757331400001,
   "how": "explorer",
-  "steps": 68,
+  "steps": 65,
   "health": 1.0,
   "ending": "exit-correct",
   "attempt": 1,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/walk58/walk --attempts 4 --iterations 6000 --patience 300 --last-step 79"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/fix81-wall/walk2 --attempts 4 --iterations 6000 --patience 300 --start-step 65 --source target/fix81-wall/walk2/carry/d3first_1_53s_0.state --last-step 79"
  },
  {
   "file": "0_74e_0.state",
@@ -3378,15 +3378,15 @@
   "exit": "E",
   "way": null,
   "walk": "261129-104750",
-  "env_steps": 8709,
-  "attempts": 1,
-  "seconds": 20.225966252,
+  "env_steps": 30008,
+  "attempts": 4,
+  "seconds": 290.459980098,
   "how": "explorer",
-  "steps": 55,
+  "steps": 41,
   "health": 1.0,
   "ending": "exit-correct",
-  "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/walk58/walk --attempts 4 --iterations 6000 --patience 300 --last-step 79"
+  "attempt": 1,
+  "command": "python -m triforce.entry_states walk --route d3first --out target/fix81-wall/walk2 --attempts 4 --iterations 6000 --patience 300 --start-step 65 --source target/fix81-wall/walk2/carry/d3first_1_53s_0.state --last-step 79"
  },
  {
   "file": "d3first_1_45w_0.state",
@@ -3402,15 +3402,15 @@
   "exit": "N",
   "way": null,
   "walk": "261129-104750",
-  "env_steps": 111290,
-  "attempts": 4,
-  "seconds": 528.215984426,
+  "env_steps": 20353,
+  "attempts": 1,
+  "seconds": 69.968210022,
   "how": "explorer",
-  "steps": 169,
+  "steps": 186,
   "health": 1.5,
   "ending": "exit-correct",
-  "attempt": 1,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/walk58/walk --attempts 4 --iterations 6000 --patience 300 --last-step 79"
+  "attempt": 0,
+  "command": "python -m triforce.entry_states walk --route d3first --out target/fix81-wall/walk2 --attempts 4 --iterations 6000 --patience 300 --start-step 65 --source target/fix81-wall/walk2/carry/d3first_1_53s_0.state --last-step 79"
  },
  {
   "file": "0_66e_0.state",
@@ -3450,15 +3450,15 @@
   "exit": "E",
   "way": null,
   "walk": "261129-104750",
-  "env_steps": 7878,
+  "env_steps": 8122,
   "attempts": 1,
-  "seconds": 23.251380053,
+  "seconds": 52.905912249,
   "how": "explorer",
-  "steps": 60,
+  "steps": 85,
   "health": 1.5,
   "ending": "exit-correct",
   "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/walk58/walk --attempts 4 --iterations 6000 --patience 300 --last-step 79"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/fix81-wall/walk2 --attempts 4 --iterations 6000 --patience 300 --start-step 65 --source target/fix81-wall/walk2/carry/d3first_1_53s_0.state --last-step 79"
  },
  {
   "file": "0_65e_0.state",
@@ -3498,15 +3498,15 @@
   "exit": "triforce",
   "way": null,
   "walk": "261129-104750",
-  "env_steps": 38641,
+  "env_steps": 8709,
   "attempts": 1,
-  "seconds": 78.671197578,
+  "seconds": 22.548670641,
   "how": "explorer",
-  "steps": 93,
+  "steps": 83,
   "health": 1.5,
   "ending": "exit-correct",
   "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/walk58/walk --attempts 4 --iterations 6000 --patience 300 --last-step 79"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/fix81-wall/walk2 --attempts 4 --iterations 6000 --patience 300 --start-step 65 --source target/fix81-wall/walk2/carry/d3first_1_53s_0.state --last-step 79"
  },
  {
   "file": "0_64e_0.state",
@@ -3548,13 +3548,13 @@
   "walk": "261129-104750",
   "env_steps": 6578,
   "attempts": 1,
-  "seconds": 19.017957686,
+  "seconds": 20.882231349,
   "how": "explorer",
   "steps": 7,
   "health": 6.0,
   "ending": "triforce-collected",
   "attempt": 0,
-  "command": "python -m triforce.entry_states walk --route d3first --out target/walk58/walk --attempts 4 --iterations 6000 --patience 300 --last-step 79"
+  "command": "python -m triforce.entry_states walk --route d3first --out target/fix81-wall/walk2 --attempts 4 --iterations 6000 --patience 300 --start-step 65 --source target/fix81-wall/walk2/carry/d3first_1_53s_0.state --last-step 79"
  },
  {
   "file": "0_63e_0.state",
