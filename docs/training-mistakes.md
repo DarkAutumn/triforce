@@ -399,3 +399,22 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   game's chain file as `--arrivals`, not only the scopes from saved states, and read the bombs columns as well as the
   hearts; [P8](training-preflight.md#p8-the-judgement-can-see-the-failure): a scope that starts from a saved state
   judges the room with that state's bag.
+
+### M25. The reset rule's table was not rebuilt after a segment walk (Dec 4-5)
+
+- **What happened:** Stage78's walk of Dungeon 9 without the red ring (Dec 4) re-made 40 doors and their tracks, and
+  refitted the hearts and bombs table on it, but left `triforce/entry_rule.d3first.json` as Walk58's: every seed reset
+  writes `$524` from it, the door's `planned` value on half the resets. At 13 re-walked doors (`0_27e`, `0_17s`,
+  `0_07s`, `0_06e`, `0_05e`, `9_06s`, `9_05e`, `9_63c`, `9_62e`, `9_61e`, `9_20c`, `9_10s`, `9_10c`) it planned the old
+  walk's value; at the five overworld ones the walk's own layout was never served at all (M6 again). The table's
+  steps after 231 were the 292-step route's, and it still listed the retired 9x07. The explorer and the rules built
+  `261204-gen8`'s tracks of those doors in the route's layout, so the tracks held the stale layouts too, and the track
+  audit, which reads the same table, saw nothing. No check compared a walked door's own `$524` with its row.
+- **Noticed:** FableData82's review of the stage-1 data (Dec 5), comparing the walk record with the table by door.
+- **Cost:** caught before stage 1 trained: the table rebuilt, 24 tracks built again (explorer and rules), a new
+  trajectories snapshot (`261205-gen9`), a re-pin and the freeze moved.
+- **Fix:** `r43_seeds.py reach` and `rule` after the walk; `start_audit` flags `PLANNED` (a walked door whose recorded
+  `$524` is not its row's planned value at the first visit, or outside its set at a later one);
+  `tests/test_entry_rule.py::test_every_walked_door_is_planned_at_the_value_the_walk_brought`.
+- **Check:** [P2](training-preflight.md#p2-every-input-is-of-this-code-this-walk-and-this-route): after any walk, the
+  tables made from the walk (the reset rule, the hearts and bombs table) are rebuilt on it, and `start_audit` is clean.

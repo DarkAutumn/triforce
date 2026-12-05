@@ -185,12 +185,12 @@ reads the pins of the checkout `triforce/paths.py` lives in, Rust those of the c
 from. `triforce job doctor` says `store snapshot NAME (pinned by .../triforce/data_pins.yaml: ...)`, a training's
 source line `pinned by triforce/data_pins.yaml`, and its manifest's data record carries `'pinned': true` beside the
 snapshot's name; the test suites' session store links the pinned snapshots beside the current ones. No file, no
-pins: the default. `main` pins `trajectories: 261124-gen2` (the store's current, `261125-all4`, is the fresh
-generation's, without the old `d3first` tracks of the walked doors that main's three-chain states and tasks
-draw); the generation's branch `r40-int` has no pins: it deletes the file in one commit after it merges main, and
-keeps it deleted on every later merge (git keeps a deletion against an unchanged file; when main changes the file,
-the merge stops on a modify/delete conflict, resolved with `git rm triforce/data_pins.yaml`). When a branch catches
-up with the current snapshot it deletes its pin.
+pins: the default. On Nov 25 `main` pinned `trajectories: 261124-gen2` (the store's current then, `261125-all4`, was
+the fresh generation's, without the old `d3first` tracks of the walked doors that main's three-chain states and
+tasks drew), and the generation's branch `r40-int` deleted the file; `main` has had no pins since. 2.0.3.0's branch
+`r42-int` pins its own tracks and demonstrations (Stage78, Dec 4: `261204-gen8`, `261204-gen6`, then the rebuild of
+Dec 5) while the store's current snapshots stay 2.0.2.0's for main. When a branch catches up with the current
+snapshot it deletes its pin.
 
 Every tool that plays or trains says at its start, in one line, which it took and why, and its manifest carries the
 same line (`models.why`; a training's `sources`): `models: store team 2.0.0.13 (--team; sha256 ...)`,

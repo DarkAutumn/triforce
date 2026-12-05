@@ -10,7 +10,8 @@ ram_randomization:
   chain_bombs: 0
   reasons:
     chain_hp: 'Stage78: every seed door (0x17 from S) lies after the route change, which chain_hp.d3first.json
-      leaves unfitted (2.0.2.0''s games played the red ring''s stretch from there), and the native loader refuses a share
+      leaves unfitted (2.0.2.0''s chains part from today''s route at step 232: they went S from 0x38 to 0x48 for 0x47''s
+      heart container, and came through 0x28 with 15 containers), and the native loader refuses a share
       drawn from a table with no arrival in any of the task''s rooms: every reset takes the fallback draws until the
       route''s own chains refit the table.'
     chain_bombs: 'Stage78: as chain_hp (no arrival at any of its doors).'
