@@ -1035,3 +1035,17 @@ lead, before the next version is measured.
   certainty. The measurement over 2.0.2.0's 1000 games (how often 7x1a was a kill or two from a bomb column, whether
   the carrier rule pushed toward the Red Goriyas there, what a drop saved in 7x1b): Cycle74,
   `~/zelda/brainstorm-7x1a-drops.md`.
+- **The 10th-kill bomb primed on a monster that can't drop, after 2.0.3.0** (the owner, Dec 5: "Investigate how often
+  the 10th bomb comes up, and we bomb-kill something that doesn't drop (like-like, gel, keese), priming the bomb, but
+  then needing to kill something that drops bombs to get it [...] record in the backlog (not for this run) to do
+  something about this...maybe, it depends how often it comes up"). Prime82, over 2.0.2.0's 1000 games
+  (`~/zelda/brainstorm-primed-bomb.md`): 298 times in 263 games; the bombs collected 111 (37%, a median 11 s later,
+  often rooms on: leaving a room never clears the armed drop), lost 187 (a monster's hit 127, 61 of them in Gleeok's
+  4x13; a Bubble's touch 57, which does no damage but clears it through `asm:Link_BeHarmed@ResetHelp`, 46 in the
+  Breakfast Room 4x32; death 2; a fairy 1); more non-dropping kills after priming in 207 (1,944 kills, mostly the
+  Red Keese of Vires split by the sword). Net +0.35 bombs a case, by room: it pays in 3x5a, 5x66 and the cellars 3x0f,
+  5x07; it loses on Level 4's stretch from 4x51/4x21 to Gleeok (−34 bombs per 1000 games; 4x21's is the wall bomb,
+  collected 1 time in 50) and in 9x14's Like-Likes (−11). Options: `tenth_off` for the Level 4 rooms and 9x14 (about
+  +45 bombs per 1000 games); dropping monsters as targets while a drop is armed; a Bubble's touch counted as a loss
+  while one is armed. Re-measure on 2.0.3.0 first: the Vire split's pricing, the 2-enemy bomb rule in 4x31/4x32 and
+  the settlement change how often it arises.
