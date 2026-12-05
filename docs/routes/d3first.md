@@ -511,6 +511,12 @@ Gohma 6:0x1c (213). The explorer needed 8 attempts at 5:0x65 from E (chains 0, 2
 
 ## The states as built
 
+**2.0.3.0, Dec 5** (1x53's wall before its fight, `wall_fight_rooms`): the 14 doors after 1x53, `1_43s` (step 66)
+to Dungeon 1's exit `0_37c_v2` (79), walked again with 1x53 listed, resuming Walk58's walk from its carried
+`1_53s` (`entry_states walk --start-step 65 --last-step 79`), installed `--partial`. Link leaves 1x53 with the same
+bombs, keys, kills and drop counters, one heart more and four rupees fewer; Dungeon 1's exit differs from the old
+one in rupees and timers alone, so the segments after it stand. docs/experiments/wall-fights.md §9, 3.
+
 **Round 44** (the real walk): `walk --route d3first` from commit `d1cdfdd8` (the record names it, the power-on `LINK`
 with 16610 idle frames, the corpus golden's), one state per door of both ways (the d4-island plain way walked as a
 branch from 4x31's E door); `install` replaced the 855 three-chain states. Each door's bytes against real power-on

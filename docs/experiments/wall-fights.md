@@ -349,7 +349,23 @@ room). The costs are estimates from round 41's runs and today's queue.
    rooms' windows (one job, one to two hours: Deaths66's like pass over the same replays): the wall bomb's frame and
    catch as they happen, beside the records'.
 3. **The door walked with the switch on** (1x53 listed): `entry_states walk` to the doors after 1x53, to see the
-   scripted walk plays the new order (minutes).
+   scripted walk plays the new order (minutes). **Done Dec 5** (Fix81Wall, 1x53 listed in routes.yaml, commit
+   `40f2b881`): `entry_states walk --route d3first --start-step 65 --source <walk58's carry>/d3first_1_53s_0.state
+   --last-step 79` (Walk58's settings: 4 attempts, 6000 iterations, patience 300), 14 doors from `1_43s` to Dungeon
+   1's exit `0_37c_v2`, 17 minutes. The explorer's way through 1x53 (114 decisions, replayed): BOMB N at decision 23
+   with all five Stalfos alive and an empty bag (the on-demand bomb, cheated), then the fight, out N. At `1_43s`
+   against the installed door: bombs 0, keys 3, `$52A` 3, `$50` 2, `$51` 0, `$627` 2, 0x53's kills 15, `$524` 4
+   the same; Link's carried hearts `[67, 253]` against `[66, 252]` (4 hearts against 3; the state file is filled
+   either way), rupees 9 against 13, and the timers (the frame counter, the long timer, the chase state) differ.
+   Dungeon 1's exit `0_37c_v2` against the installed one: bombs 0, keys 2, hearts `[85, 255]`, `$52A` 0, `$50` 1,
+   `$51` 0, `$627` 1, `$524` 8 the same; rupees 9 against 13 and the timers differ. The segments after it (from step
+   79 on, each started by `r44_segments.py start`, which sets `$524`, `$525`, `$52A`, `$50`, `$627` and the room
+   history and reports the bombs and rupees) were not walked again: what they set is the same, and four rupees play
+   no part (the shops and arrows top the purse up). Installed with `install --partial` (the 14 doors, the walk
+   record's resumption); the audit clean. Between the two, the kills since the last hit differ at some doors (`$50`
+   and `$627`: `1_33s` 2 against 0; `1_22c`, `1_23w`, `1_33n`, `1_43n`, `1_44w` 0 against 1): Link was hit in other
+   rooms than on the old walk. The curriculum tracks of 261204-gen8 on these doors (goriya's `1_23w` and `1_44w`,
+   trap-room's `1_22c`) were explored from the old doors' counts.
 4. **Arm A, 1x53 first and alone**: 1x53 listed in `wall_fight_rooms` and no other room, a PPO arm from 2.0.2.0's
    network on the Dungeon 1 keys (round 41's recipe: 100 iterations of 16,384 decisions, about 40 minutes at 700
    decisions a second), then 1000 chains of the Dungeon 1 segment with it and without (minutes each) and
