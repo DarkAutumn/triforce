@@ -629,58 +629,41 @@ the end), the plain way with 5 (Patra 1 fought with 3: the fight, the bombs, the
 (in with exactly 4: passed). `crates/env/tests/specialist_env.rs`
 `the_route_fights_for_a_rooms_bombs_below_its_floor` holds the env's objective at 0, 3, 4, 7 and 8 bombs.
 
-**What waits for the walk** (a queue job; none ran: 2.0.3.0 has no place in the queue until 2.0.2.0 lands):
+**The walk without the red ring** (Stage78, Dec 4, from the frozen `triforce-gen34` at r42-int `a07fc69c`; its
+driver `~/git/triforce-stage78/target/s78/walk/drive.py`, Walk58's last segment again):
 
-- Every door through 0x37 from the recorder (steps 0-230) is the door the last walk made: kept.
-- **40 doors are rebuilt**. 0x38 from W (`0_38w_v2`, step 231) is the same machine, but its step's exit went W → S
-  (into 0x48, the ring) to W → N while its number stayed: its curriculum track was explored to the S exit, so the
-  walk re-makes it with its exit recorded (`entry_states.WALKED_EXITS`; every walk now records each door's `exit`,
-  and `pending_walk` compares it with the step's). Then 0x28 from S to Zelda's room: each holds the old route's Link
-  (15 containers, the old walk's bombs, keys spent and kills): `0_28s_v2`, `0_27e`, `0_17s`, `0_07s`, `0_06e`,
-  `0_05e`, `9_76s`, `9_66s`, `9_56s`, `9_55e`, `9_60cave`, `9_14c`, `9_15w`, `9_16w`, `9_06s`, `9_05e`, `9_70cave`,
-  `9_63c`, `9_62e`, `9_61e`, `9_75cave`, `9_20c`, `9_10s`, `9_4fcave`, `9_10c`, `9_20n`, `9_75cave_v2`, `9_61c`,
-  `9_51s`, `9_41s`, `9_31s`, `9_30e`, `9_67cave`, `9_04c`, `9_03e`, `9_77cave`, `9_52c`, `9_42s`, `9_32s`.
-- **16 doors are no door of the route any more** and go with the walk's install: `0_38s_v2`, `0_47e`, `0_47cave`,
-  `0_47c`, `0_48n`, `0_48w_v2`, `9_26n`, `9_26e`, `9_27w`, `9_27n`, `9_17s`, `9_17n`, `9_07s`, `9_07c`, `9_00cave`,
-  `9_16s`. Their rooms stay tagged for a Link who strays (routes.yaml `families:`); the generation's tasks name no
-  start state there (`specialists/d3first/`: patra without 9x27, wizzrobe without 9x17 and 9x07, equipment-room
-  without 9x00, stalfos-keese-gel without 9x26).
-- Until then `entry_states.pending_walk('d3first')` names both lists (a door whose walk record numbers another step
-  than the route gives its name, or walked to another exit than its step's; a name that is no step), the audit flags
-  them PENDING-WALK and RETIRED and nothing else on them, `tests/test_entry_states.py` pins them by name (the walk
-  empties the lists there, on purpose), and `triforce.inputs.check_task` refuses a training task that would start
-  from one (`check_pending_walk`); `$TRIFORCE_ALLOW_PENDING_WALK=1` overrides it, and the suites set it. A training
-  draws only the curriculum tracks of its task's seed states (2.0.3.0, the owner, Dec 4: "tracks that are no seed of
-  the task are filtered out"; `inputs.seed_tracks`, the native `Curriculum::of_seeds`), so a retired door's track in
-  the folder is left out and a rebuilt door's is a seed's, refused with it. Explore, the lab bench, `eval-chain` and
-  segment runs do not call it.
-- **The walk**: the last segment of 2.0.2.0's walk again (Walk58: `~/git/triforce-walk58/target/walk58/`, `drive.py`),
-  from `d3first_0_6dc_0` at step 229, so that it re-makes `0_37r` and `0_38w_v2` before 0x28
-  (`scripts/experiments/r44_segments.py start`, then `entry_states walk --route d3first --start-step 229 --source ...
-  --segment ...`), 9x61's block clip by its script at step 251 (`--script 251=clip61.json`; it was 268), Ganon's room
-  staged as then (`stage_ganon.py`; step 273, it was 290), `install --partial`, `entry_states audit`,
-  `r40_route.py check`. The walk leaves `d3first_0_6dc_0` with 7 bombs and so
-  reaches 9:0x16 with 5 or more (two walls on the way): the step's `clear: false` is its plan. Should a walk ever
-  arrive there with 3 or fewer, the objective is the fight and the step's `clear:` no longer says what the walk must
-  kill: walk that step by a script, as 9x61's.
-- **After the walk** (each a queue job or a file move after the install; none was done): the 16 retired doors'
-  curriculum tracks move out of the shared trajectory folders (the store's `trajectories` snapshot, today
-  `261129-gen7`) into a folder no task reads: patra's `d3first_9_16s_0` and its three `~rule100x` variants,
-  `d3first_9_27w_0`, `d3first_9_27n_0`; wizzrobe's `9_07s`, `9_07c`, `9_17s`, `9_17n`; equipment-room's `9_00cave`;
-  ow-zora's `0_47e`, `0_47cave`, `0_47c`, `0_38s_v2`; ow-leever's `0_48n`, `0_48w_v2` (all `d3first_<door>_0`;
-  until then no training draws them, no seed of its task). The curriculum tracks and demonstrations of the 40
-  rebuilt doors are explored again from the walk's states (the old ones replaced in the same folders).
-  `tests/fixtures/ganon_schema11.json` is re-recorded on purpose from the walk's `d3first_9_42s_0`, and its test's
-  `xfail` taken out: its first reset drew from the old chain table's 9:0x42 hearts, and the table refitted from 2.0.2.0
-  (refit77) leaves 9_42s unfitted until this walk (then `chain_hp --model 2.0.2.0` again if the chains reach it).
-  `heart_value.d3first.json`
-  refitted (it was realigned without a fit, `python -m triforce.heart_value --realign ea0045af --route d3first`: rows
-  0-228 are the fitted ones, from 229 each row is the old route's row of its room, fitted with the ring ahead:
-  `pending_refit`, which `triforce.inputs.check_pending_refit` enforces: a task with a `reward.heart_value` term
-  whose seeds sit at step 229 or later is refused until the refit, `$TRIFORCE_ALLOW_PENDING_REFIT=1`
-  overriding, the suites setting it); `chain_hp.d3first.json` (15 containers and the ring's hearts in Level 9's
-  rooms); the lab's yardstick and reference (`triforce/lab/bench*.json`, `reference*.json` name harvested states of
-  the retired doors); chain segments cut at step numbers after 231 (6 lower to 0x16, 17 lower after it).
+- Every door through 0x37 from the recorder (steps 0-228) is the door Walk58 made: kept.
+- **41 doors walked again** from `d3first_0_6dc_0` at step 229 (`r44_segments.py start 229`, then `entry_states walk
+  --route d3first --start-step 229 --source ... --segment ...`, 49 minutes): `0_37r` (230, the same machine),
+  `0_38w_v2` (231, now walked to N, its exit recorded), then 0x28 from S to Zelda's room: `0_28s_v2`, `0_27e`,
+  `0_17s`, `0_07s`, `0_06e`, `0_05e`, `9_76s`, `9_66s`, `9_56s`, `9_55e`, `9_60cave`, `9_14c`, `9_15w`, `9_16w`,
+  `9_06s`, `9_05e`, `9_70cave`, `9_63c`, `9_62e`, `9_61e`, `9_75cave`, `9_20c`, `9_10s`, `9_4fcave`, `9_10c`, `9_20n`,
+  `9_75cave_v2`, `9_61c`, `9_51s`, `9_41s`, `9_31s`, `9_30e`, `9_67cave`, `9_04c`, `9_03e`, `9_77cave`, `9_52c`,
+  `9_42s` by the explorer, 9x61's block clip by its script at step 251 (`r44_clip61.py` on the walked `9_61e`: the
+  take with four waits reaches the stairs unhit, `target/s78/walk/clip61.json`), and `9_32s` (274) from the walk's own
+  `9_42s` by `r29_demos.py ganon` (20 of 20 won from 14 hearts, 4.75 lost on average), staged with a walk record as
+  Walk58's `stage_ganon.py` did. Link enters Level 9 with 14 containers and 6 bombs, passes Patra 1 at 9:0x16 with 5
+  (`clear: false`, the plan), and reaches Ganon with 8.
+- **16 doors are no door of the route any more** and left with the install (`install --partial`: the states dir,
+  the walk record, the manifest): `0_38s_v2`, `0_47e`, `0_47cave`, `0_47c`, `0_48n`, `0_48w_v2`, `9_26n`, `9_26e`,
+  `9_27w`, `9_27n`, `9_17s`, `9_17n`, `9_07s`, `9_07c`, `9_00cave`, `9_16s`. Their rooms stay tagged for a Link who
+  strays (routes.yaml `families:`). `entry_states.pending_walk('d3first')` is empty; `check_pending_walk` stays for
+  the next route change.
+- **Their curriculum tracks** are in no new snapshot: they stay in `261129-gen7`, which no task reads once it is not
+  current (patra's `d3first_9_16s_0` and its three `~rule100x`, `9_27w`, `9_27n`; wizzrobe's `9_07s`, `9_07c`,
+  `9_17s`, `9_17n`; equipment-room's `9_00cave`; ow-zora's `0_47e`, `0_47cave`, `0_47c`, `0_38s_v2`; ow-leever's
+  `0_48n`, `0_48w_v2`). Every other `d3first` track was built again for 2.0.3.0 (state format 7, schema 12, this
+  walk): docs/retrospectives/2.0.3.md "The data for stage 1".
+- `tests/fixtures/ganon_schema11.json` re-recorded on schema 11 code from the walk's `9_42s` (tests/test_obs_schema12.py).
+- **The hearts and bombs table** (`chain_hp.d3first.json`) refitted from 2.0.2.0's whole games on this walk; its
+  doors from 0x28 on stay unfitted (2.0.2.0 played the ring's stretch there) and draw the generation's fallback,
+  Ganon's door its own (`specialists/d3first/ganon.yaml`, M23).
+- **The heart-value table** (`heart_value.d3first.json`): rows 0-228 as fitted; from 229 no curves
+  (`--unfit-from 229`, its `unfitted`): no heart priced in Level 9 and on the leg to it until the route's own chains
+  refit it. The realigned rows had been fitted from 2.0.0.0's chains with 15 containers and the ring's quarter
+  damage from 9:0x06 on.
+- **Not yet**: the lab's yardstick and reference (`triforce/lab/bench*.json`, `reference*.json` name harvested
+  states of the retired doors); chain segments cut at step numbers after 231 (6 lower to 0x16, 17 lower after it).
 
 **How 2.0.3.0 is measured against 2.0.2.0** (the owner, Dec 3): "We are expecting a pretty big dropoff in d9
 completions with dropping the heart and red ring, this is expected. You should compare the success rate up to the
