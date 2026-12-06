@@ -27,6 +27,16 @@ items:
   # weapon"): game.yaml's `no_boomerang` there, so every family and the chains alike (a boomerang takes a lying clock).
 curriculum:
   enabled: true
+  # 2.0.3.0 (Stage84, Dec 6): no curriculum in 7x0d; 1x45 keeps its tracks. gen3-others/s1 (from scratch on gen40)
+  # killed no Wallmaster in 7x0d by it360: its start sat at the explorer track's point 123 of 211 (0.58) from it150
+  # on, with 0.00-0.03 success there, and the track probe refuses its stages at points 13, 35 and 57 (grabbed, with
+  # the track's own actions). Wallmaster alone, 300 iterations, seed 4101, 40 episodes from the seed state
+  # (gen3-wallprobe, fresh seeds), Wallmasters killed a visit: as is 0.0 (hides mid-room, 38 of 40 to no-damage);
+  # without the curriculum 4.4, all five dead in 32 of 40; 2.0.2.0's staged kills restored 0.1 (25 grabbed); no
+  # planted clock 0.3; stalling a failure 0.0, and with no curriculum as well 0.3 (14 out the W door). The curriculum
+  # is the arm that changes the kills; staged kills stay off (no evidence they are needed).
+  untracked:
+  - d3first_7_0dw_[0-9]
 one_room: true
 max_steps: 2000
 warm_start: null

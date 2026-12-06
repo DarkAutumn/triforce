@@ -156,6 +156,10 @@ def test_every_seed_state_has_a_track_or_is_declared_untracked(zol, tmp_path):
     assert f"curriculum.untracked: ['{glob}']" in str(refused.value)
     declared = zol.replace(curriculum={'enabled': True, 'untracked': [glob]})
     assert len(check_curriculum(declared, tracked, REPO_STATES_DIR)) == len(seeds) - 1
+    # Every seed declared (Stage84, Dec 6: the r40-switch arms play 7x0d alone, whose track wallmaster@d3first left
+    # out): no track drawn, as the lab trains it with the curriculum off.
+    every = zol.replace(curriculum={'enabled': True, 'untracked': [s[:-1] + '[0-9]' for s in seeds]})
+    assert check_curriculum(every, tmp_path / 'nothing', REPO_STATES_DIR) == {}
 
 
 def test_track_points_inside_the_room_without_a_watch_are_reported_not_refused(zol, game, tmp_path):

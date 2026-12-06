@@ -238,16 +238,16 @@ def seed_tracks(config, trajectories, states_dir=None) -> dict[str, str]:
 
 def check_curriculum(config, trajectories, states_dir=None) -> dict:
     """The curriculum's tracks a training draws (``seed_tracks``: name -> seed state); raises ``MissingInput`` when
-    ``trajectories`` holds no track of the task's seeds, or a seed state of the task has no track and
-    ``curriculum.untracked`` does not declare it."""
+    a seed state of the task has no track and ``curriculum.untracked`` does not declare it. A task that declares
+    every seed untracked draws none (empty), as the lab trains it with the curriculum off (``lab.collect``)."""
     starts = seed_tracks(config, trajectories, states_dir)
-    if not starts:
-        raise MissingInput(f"{config.name}: the curriculum is on and {trajectories} holds no track "
-                           f"(<track>/trajectory.json) of its seed states{_where('trajectories', trajectories)}")
     seeds = sorted(_stem(p) for p in config.resolve_start_states(states_dir))
     declared = untracked(config)
     have = set(starts.values())
     missing = [s for s in seeds if s not in have and not any(fnmatch.fnmatchcase(s, g) for g in declared)]
+    if not starts and (missing or not seeds):
+        raise MissingInput(f"{config.name}: the curriculum is on and {trajectories} holds no track "
+                           f"(<track>/trajectory.json) of its seed states{_where('trajectories', trajectories)}")
     if missing:
         raise MissingInput(f"{config.name}: {len(missing)} of {len(seeds)} seed states have no curriculum track in "
                            f"{trajectories} and the task does not declare them: {missing}. Explore them, or add to "
