@@ -425,6 +425,9 @@ doesn't, what would it miss?
   P1's report; or from the step-1 harvest's arrivals), broken down by hearts on arrival (`room_arrivals.py`)?
 - An arm: which scopes do its keys play, and do paired chains (seeds 0-299 or 1000-1299) cover them?
 - Hearts lost a visit and time in the room beside success: the "♥ lost" column of P1's report, the chains' `linger`.
+- A second read is fresh only past the first one's episodes (M27): `triforce.evaluate` and the probe seed episode `i`
+  with `seed + i`, so `--seed 1` replays `--seed 0`'s episodes shifted by one. Start a read meant to add episodes,
+  or to confirm a checkpoint picked out of several, at a seed past every episode used before (e.g. `--seed 10000`).
 - A segment from a saved state: play it from whole-game arrivals too, and read the two side by side (2.0.3.0): a
   saved state judges the room with that state's hearts and bag (M24: Dungeon 7 read 81.3% and 93.4% from its two
   saved states while the whole game passed 67.7% of the runs that entered it). `python -m triforce.arrivals plan
@@ -437,7 +440,8 @@ doesn't, what would it miss?
 for every door, for both versions' teachers.
 
 **Behind it:** [M13](training-mistakes.md#m13-arms-and-teachers-judged-by-measures-that-start-where-training-starts-nov-22-28),
-[M18](training-mistakes.md#m18-gleeok-trained-above-the-hearts-the-chains-bring-and-its-evaluation-started-where-it-trained-nov-30-dec-1).
+[M18](training-mistakes.md#m18-gleeok-trained-above-the-hearts-the-chains-bring-and-its-evaluation-started-where-it-trained-nov-30-dec-1),
+[M27](training-mistakes.md#m27-more-episodes-read-the-same-episodes-again-evaluation-seeds-run-on-from-the-seed-given-dec-5).
 
 ## P9. The job started
 
@@ -488,7 +492,8 @@ teacher that trades one room for another may be the better one; the one to catch
   the same way from its own frozen worktree (2.0.2.0's: gen32). Per start: won, died and the other endings, hearts on
   arrival, hearts lost on a win, time. A start far below its training window or below the previous teacher is read
   by hearts on arrival and looked at before shipping; an earlier healthy checkpoint read the same way is the
-  alternative to a final one that collapsed.
+  alternative to a final one that collapsed. A checkpoint picked out of several on the same episodes is confirmed on
+  fresh ones (`--seed 10000`, the probe's `seed=` too; M27) before it ships.
 - The team's chains with the new teacher beside the previous generation's: P1's report with `--arrivals
   new=CHAINS...` (hearts on arrival and hearts lost a visit by door), and `scripts/room_arrivals.py LEVEL ROOM
   --chains old=preset:2.0.2.0 --chains new=CHAINS... [--scope S]` for one room paired by seed. Training success is
@@ -500,4 +505,5 @@ Ganon and overworld ships are flagged by today's check; 2.0.2.0's fourteen are h
 
 **Behind it:** [M14](training-mistakes.md#m14-teachers-shipped-from-a-collapsed-final-checkpoint-then-held-and-rehearsed-nov-27-28),
 [M20](training-mistakes.md#m20-the-walkers-shipped-on-success-while-one-room-cost-them-twice-the-hearts-nov-30-dec-1),
-[M26](training-mistakes.md#m26-a-teachers-last-checkpoint-passed-the-training-window-judge-while-one-start-had-collapsed-dec-5).
+[M26](training-mistakes.md#m26-a-teachers-last-checkpoint-passed-the-training-window-judge-while-one-start-had-collapsed-dec-5),
+[M27](training-mistakes.md#m27-more-episodes-read-the-same-episodes-again-evaluation-seeds-run-on-from-the-seed-given-dec-5).

@@ -437,3 +437,22 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   shipping, and an earlier healthy checkpoint read the same way is the alternative.
 - **Check:** [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room):
   the shipped checkpoint's evaluation read across its rooms' starts, not only the training window.
+
+### M27. "More episodes" read the same episodes again: evaluation seeds run on from the seed given (Dec 5)
+
+- **What happened:** `triforce.evaluate` seeds episode `i` with `seed + i` (its pool's jobs, every start state's
+  episodes in one run of numbers), and the 1-heart probe (`lab.health.run_probe`) does the same. Stage78 read
+  "200 more a room at seed 1" after a 100-a-room quick read at seed 0, for Gleeok (it3733, it2964, and 2.0.2.0's
+  t61a-s1) and Ganon (it733: "300 episodes" from seed 0's 100 and seed 1's 200), and checked Aquamentus a2@it630 "on
+  fresh seeds" at seed 1. Seed 1 replays seed 0's episodes shifted by one, so the second read was mostly the first
+  one again: a2's came back identical, to the episode, which is how it was noticed. The comparisons between teachers
+  stood (both sides played the same starts), but the sample sizes and the "fresh" confirmation did not.
+- **Noticed:** Stage78, when a2@it630's seed-1 probe and read matched seed 0's exactly (Dec 5).
+- **Cost:** none shipped on it: the Ganon read and a2's confirmation done again at seed 10000 (a2: probe 67/31/2 of
+  100, 178 of 200 as before; Ganon it733 at 9x42 253 of 300 against 2.0.2.0's 289); Gleeok's to be read on fresh
+  seeds with its continuation.
+- **Fix:** a fresh read starts past the last episode any earlier read used: `--seed` at least the earlier seed plus
+  its episode count (episodes a state × start states), e.g. 10000; the probe's `seed=` likewise.
+- **Check:** [P8](training-preflight.md#p8-the-judgement-can-see-the-failure),
+  [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room): a second
+  read, or a confirmation of a checkpoint picked out of several, starts on episodes no earlier read played.
