@@ -418,3 +418,22 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   `tests/test_entry_rule.py::test_every_walked_door_is_planned_at_the_value_the_walk_brought`.
 - **Check:** [P2](training-preflight.md#p2-every-input-is-of-this-code-this-walk-and-this-route): after any walk, the
   tables made from the walk (the reset rule, the hearts and bombs table) are rebuilt on it, and `start_audit` is clean.
+
+### M26. A teacher's last checkpoint passed the training-window judge while one start had collapsed (Dec 5)
+
+- **What happened:** `gen3-boss-aquamentus/a1` (2.0.3.0's Aquamentus retrain, 733 iterations) was judged healthy at
+  its final it733 by `lab.health`, whose window read 1x35 at 0.98 over 120 training episodes (it730-733). Evaluated
+  from the seed state, it733 won 37 of 100 at 1x35: at full hearts (5 of 5; 49 of the 100 starts) Link walked straight
+  back out S on his first two or three decisions, 45 times out of 49. At 3-4.5 hearts he played as before. Sampling
+  as training does (`--act sample`) gave the same (44 won), so the policy itself had changed, not the act mode. it450,
+  it630 and it720 won 49, 49 and 98 there, full hearts included. A collapse in the last few iterations, at a start too
+  rare in the window for the judge to see.
+- **Noticed:** Stage78's quick read of the finished run beside 2.0.2.0's teacher on the same starts (Dec 5).
+- **Cost:** none shipped: a1@it720 read again (100 a state, the 1-heart probe on it) and kept as the candidate; the
+  final checkpoint dropped.
+- **Fix:** before a teacher ships, the checkpoint shipped is evaluated from every seed state of its rooms (100
+  episodes a state, the hearts and bombs the task draws, full hearts included) beside the previous teacher on the
+  same starts; a start that reads far below its training window, or below the previous teacher, is looked at before
+  shipping, and an earlier healthy checkpoint read the same way is the alternative.
+- **Check:** [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room):
+  the shipped checkpoint's evaluation read across its rooms' starts, not only the training window.

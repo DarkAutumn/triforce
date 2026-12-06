@@ -23,7 +23,7 @@ each report's "Look here" and the items it points to.
 | stage | commands | items |
 |---|---|---|
 | Stage-1 teacher, continuation | `.venv/bin/python scripts/training_starts.py report --preset 2.0.2.0 --train new=tree:. --arrivals whole=whole:2.0.2.0 [--family KEY ...]`; `.venv/bin/python scripts/training_inputs.py --tree .`; `.venv/bin/python scripts/track_probe.py [--family KEY ...]`; at launch `--same-recipe-as` the last run of the teacher; at iteration 100-300 `python -m triforce.lab.health RUN` | [P1](#p1-the-starts-look-like-the-arrivals), [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P5](#p5-every-door-and-family-gets-its-episodes), [P6](#p6-every-door-is-trained-and-every-track-can-be-finished), [P9](#p9-the-job-started) |
-| Shipping a teacher | `python -m triforce.lab.health NAME/RUN`; the team's chains with it; `.venv/bin/python scripts/room_arrivals.py LEVEL ROOM --chains old=preset:2.0.2.0 --chains new=CHAINS` for the rooms that matter | [P11](#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room), [P8](#p8-the-judgement-can-see-the-failure) |
+| Shipping a teacher | `python -m triforce.lab.health NAME/RUN`; `python -m triforce.evaluate --specialist specialists/<route>/KEY.yaml --checkpoint NAME/RUN --episodes-per-state 100` for each member, beside the previous teacher's the same way on the same starts; the team's chains with it; `.venv/bin/python scripts/room_arrivals.py LEVEL ROOM --chains old=preset:2.0.2.0 --chains new=CHAINS` for the rooms that matter | [P11](#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room), [P8](#p8-the-judgement-can-see-the-failure) |
 | Stage 2 (record, imitation, correction) | `training_inputs.py --run NAME/RUN` for each teacher going in; the record's `--dry-run` | [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P9](#p9-the-job-started), [P11](#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room) |
 | PPO arm | `training_inputs.py --plays KEY=TASK_YAML ...` for every `--families` key; `training_starts.py report ... --arrivals own=HARVEST_CHAINS`; after the run, `training_inputs.py --run NAME/RUN` (its rehearsal line) | [P1](#p1-the-starts-look-like-the-arrivals), [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P5](#p5-every-door-and-family-gets-its-episodes), [P7](#p7-a-ppo-arm-which-rooms-each-key-trains-on-and-what-it-holds-and-rehearses), [P8](#p8-the-judgement-can-see-the-failure), [P9](#p9-the-job-started) |
 | Landing measurement | each chain file's `.meta.json`; `room_arrivals.py` for the rooms that moved; the segments from whole-game arrivals beside those from saved states: `python -m triforce.arrivals plan NAME --team TEAM --arrivals SET`, then `compare --dir FOLDER` | [P8](#p8-the-judgement-can-see-the-failure), [P9](#p9-the-job-started), [P10](#p10-the-baseline-and-the-team-play-what-you-think) |
@@ -472,14 +472,23 @@ and did each train under today's route and rules for the steps you measure?
 ## P11. Before a teacher ships: where it differs from the last one, room by room
 
 **Check.** Is the checkpoint shipped healthy in every room (no collapse in its last iterations, no starved family,
-no dead track)? Room by room, where does it differ from the previous generation's teacher in the team's chains, on
-hearts lost a visit and time as well as success, and is each difference one you know about? A teacher that trades
-one room for another may be the better one; the one to catch is the room nobody looked at.
+no dead track), and does it play every seed state of its rooms, not only the training window? The training window
+judges the episodes training happened to draw; a start rare there (full hearts at 1x35, M26) can collapse in the last
+iterations unseen. Room by room, where does it differ from the previous generation's teacher on the same starts and in
+the team's chains, on hearts lost a visit and time as well as success, and is each difference one you know about? A
+teacher that trades one room for another may be the better one; the one to catch is the room nobody looked at.
 
 **How.**
 
 - `python -m triforce.lab.health NAME/RUN` (r41-int and later): healthy at the shipped checkpoint, or which is the
   last healthy one.
+- The shipped checkpoint's evaluation read across its rooms' starts, beside the previous teacher's: `python -m
+  triforce.evaluate --specialist specialists/<route>/<KEY>.yaml --checkpoint NAME/RUN --episodes-per-state 100` for
+  every member of its group (the task's own hearts and bombs draws, full hearts included), and the previous teacher
+  the same way from its own frozen worktree (2.0.2.0's: gen32). Per start: won, died and the other endings, hearts on
+  arrival, hearts lost on a win, time. A start far below its training window or below the previous teacher is read
+  by hearts on arrival and looked at before shipping; an earlier healthy checkpoint read the same way is the
+  alternative to a final one that collapsed.
 - The team's chains with the new teacher beside the previous generation's: P1's report with `--arrivals
   new=CHAINS...` (hearts on arrival and hearts lost a visit by door), and `scripts/room_arrivals.py LEVEL ROOM
   --chains old=preset:2.0.2.0 --chains new=CHAINS... [--scope S]` for one room paired by seed. Training success is
@@ -490,4 +499,5 @@ one room for another may be the better one; the one to catch is the room nobody 
 Ganon and overworld ships are flagged by today's check; 2.0.2.0's fourteen are healthy.
 
 **Behind it:** [M14](training-mistakes.md#m14-teachers-shipped-from-a-collapsed-final-checkpoint-then-held-and-rehearsed-nov-27-28),
-[M20](training-mistakes.md#m20-the-walkers-shipped-on-success-while-one-room-cost-them-twice-the-hearts-nov-30-dec-1).
+[M20](training-mistakes.md#m20-the-walkers-shipped-on-success-while-one-room-cost-them-twice-the-hearts-nov-30-dec-1),
+[M26](training-mistakes.md#m26-a-teachers-last-checkpoint-passed-the-training-window-judge-while-one-start-had-collapsed-dec-5).
