@@ -1,6 +1,6 @@
 #!/bin/bash
 # 2.0.3.0 (D9x86, Dec 7): the Dungeon 9 continuations, from the frozen worktree WT (cut by the lead after d9x86's
-# heart table and ow85's `harvested_from`, with the gen3-teachers harvest snapshot pinned), one at a time:
+# heart table and ow85's `harvested_from`; each task names its harvest by `harvested_snapshot`), one at a time:
 #   launch.sh WT patra [--probe]       gen3-patra/c1     patra@d3first alone from gen3-others/s1b, 600 iterations
 #   launch.sh WT wizzrobe [--probe]    gen3-wizzrobe/c1  from gen3-wizzrobe/s2, Dungeon 6 kept, 900 iterations
 #   launch.sh WT ganon [--probe]       gen3-ganon/c2     from gen3-ganon/s1-c1, 500 iterations (if time remains)
@@ -13,9 +13,13 @@
 set -e
 wt=$1; arm=$2; probe=$3
 cd /home/leculver/git/triforce-$wt
+# The group file's network, its --arch-config in the key order the stage-1 runs recorded (a string compared as such).
 NET=(--arch hitnet --aux hit=hit:0.5 --try-others 4:0.25 --state-route d3first
-     --arch-config '{"tokens": ["type", "features", "rel", "threat", "chase", "shooter", "wizzrobe"], "feed": true, "room": true, "hidden_dim": 768}')
-EXCEPT=code,data,task,models,networks.student,networks.warm_start,arguments.load,arguments.iterations,training.iterations,arguments.checkpoint_every,arguments.families,arguments.group,arguments.seed
+     --arch-config '{"feed": true, "hidden_dim": 768, "room": true, "tokens": ["type", "features", "rel", "threat", "chase", "shooter", "wizzrobe"]}')
+# What patra's probe on gen44 listed (the lead, Dec 7): the code and data, the tasks (the group's other families gone,
+# the three harvested lines), the load and the iterations, the tasks named one by one instead of the group, the
+# network's source (command line, not the group file).
+EXCEPT=code,data,task,arguments.load,arguments.iterations,training.iterations,arguments.checkpoint_every,arguments.families,arguments.group,networks.student.sources,networks.warm_start
 case $arm in
   patra)    name=gen3-patra; run=c1; key=patra@d3first; load=gen3-others/s1b; seed=10001
             size=(--parallel 10 --steps-per-update 8192 --iterations 600 --checkpoint-every 60)
