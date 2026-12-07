@@ -180,10 +180,11 @@ For each call the machine's RAM and registers at the entry were kept, then every
 its RTS: each call it made to an untranslated routine (address, argument registers and flags, RAM at that
 moment, what the callee changed and handed back), each hardware register access, and the RAM after. The C
 function then ran on a copy of the entry RAM. Each call it makes to an untranslated routine must be the
-original's next call, with the same arguments and all of RAM equal to the original's at that moment; the
-callee's recorded effect is then put in place. Each `hw_read` / `hw_write` must be the original's next
-access. After the return, all of RAM (but the stack), every result the prototype declares and X (unless
-handed back or clobbered) must be equal.
+original's next call, with the same arguments (an argument the callee only hands back, an in-out it does not
+always write, counts only where the caller reads it after the call) and all of RAM equal to the original's at
+that moment; the callee's recorded effect is then put in place. Each `hw_read` / `hw_write` must be the
+original's next access. After the return, all of RAM (but the stack), every result the prototype declares
+and X (unless handed back or clobbered) must be equal.
 
 A swept or forced call can break a condition the game always keeps (a game mode above $13, a transfer
 buffer without its end); such a call is outside the routine's domain and not counted. Each domain is a

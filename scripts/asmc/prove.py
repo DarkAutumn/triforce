@@ -31,6 +31,7 @@ fails, since the game itself left the domain.
 
 import argparse
 import collections
+import importlib.util
 import json
 import os
 import random
@@ -174,7 +175,19 @@ def flag_expr(reg, src):
             "Z": f"(({src}[3] >> 1) & 1)", "N": f"(({src}[3] >> 7) & 1)", "V": f"(({src}[3] >> 6) & 1)"}[reg]
 
 
-def write_generated(out, labels, translated, externals, targets, domains=()):
+def passthrough_sites():
+    """protos.py's pass-through call sites ({name: (only bits, {(bank, return address) or None: live bits})}),
+    from the same analysis that writes zelda.h."""
+    spec = importlib.util.spec_from_file_location("asmc_protos", HERE / "protos.py")
+    protos = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(protos)
+    _, prog, names, _ = protos.analyse()
+    return prog.passthrough_sites(names)
+
+
+def write_generated(out, labels, translated, externals, targets, domains=(), sites=None):
+    """The generated C. `sites` (passthrough_sites) says where an input that is only handed back unchanged is
+    compared; without it every call compares it."""
     stubs = ['#include "harness.h"\n']
     for name, (rtype, ps, note) in externals.items():
         _, bank, addr, _, _ = labels.get(name)
@@ -187,8 +200,14 @@ def write_generated(out, labels, translated, externals, targets, domains=()):
                 ins[REGS.index(r)] = f"(int){'*' if ptr else ''}p{i}"
         ret = returns(rtype, note)
         x_out = any(r == "X" and ptr for r, ptr, _ in ps) or (ret and ret[0] == "X") or CLOBBERS_X.search(note or "")
+        only, table = (sites or {}).get(name, (0, {}))
+        rows = [f"{{0x{site[1]:04X}, {site[0]}, {live}}}" if site else f"{{0, 254, {live}}}"
+                for site, live in sorted(table.items(), key=lambda kv: kv[0] or (-1, 0)) if live]
+        if rows:
+            stubs.append(f"static const Site sites_{name}[] = {{{', '.join(rows)}}};")
+        where = f"sites_{name}, {len(rows)}" if rows else "0, 0"
         body = [f"    const int in[R_COUNT] = {{{', '.join(ins)}}};", "    u8 r[4];",
-                f'    ext_call("{name}", 0x{addr:04X}, {bank}, in, {int(bool(x_out))}, r);']
+                f'    ext_call("{name}", 0x{addr:04X}, {bank}, in, {int(bool(x_out))}, {only}, {where}, r);']
         for i, (r, ptr, _) in enumerate(ps):
             if ptr:
                 body.append(f"    *p{i} = {flag_expr(r, 'r')};")
@@ -415,7 +434,7 @@ def main(argv=None):
             sys.exit(f"--only {' '.join(args.only)}: no translated routine")
     args.out.mkdir(parents=True, exist_ok=True)
     accepted, domains = load_accepted()
-    write_generated(args.out, labels, translated, externals, targets, domains)
+    write_generated(args.out, labels, translated, externals, targets, domains, passthrough_sites())
     build(args.out, args.cc)
     prg = prg_image()
 

@@ -71,6 +71,29 @@ def test_an_in_out_parameter_starts_at_the_entry_value(tmp_path):
     assert "u8 out0 = in[1];" in targets and "u8 out1 = in[2];" in targets
 
 
+def test_a_handed_back_input_is_compared_only_where_the_caller_reads_it(tmp_path):
+    """Dec 7 (AsmC7): Sprite_DrawBetweenRooms calls Link_DrawBetweenRooms(x_in) with the X a clobbering callee
+    left; Mode5Play_UpdateWorld calls Collision_CheckMonsterVsWeaponsAndLink with a left-over Y. Neither caller
+    reads the register after the call, so the value does not matter there and is not compared; only the calls
+    whose caller reads it after count (the liveness: a register handed back is live before a call only when it is
+    live after it)."""
+    require_rom()
+    prove = load("prove")
+    sites = prove.passthrough_sites()
+    only, table = sites["Link_DrawBetweenRooms"]
+    assert only == 1 << prove.REGS.index("X") and table and not any(table.values())
+    only, table = sites["Collision_CheckMonsterVsWeaponsAndLink"]
+    y = 1 << prove.REGS.index("Y")
+    assert only == y and len(table) > 10 and [site for site, live in table.items() if live] == [(4, 0xAB8B)]
+    labels = prove.Labels()
+    translated, _, externals = prove.read_c()
+    prove.write_generated(tmp_path, labels, translated, externals, [], sites=sites)
+    stubs = (tmp_path / "stubs.c").read_text()
+    assert f"sites_Collision_CheckMonsterVsWeaponsAndLink[] = {{{{0xAB8B, 4, {y}}}}};" in stubs
+    assert f", {y}, sites_Collision_CheckMonsterVsWeaponsAndLink, 1, r);" in stubs
+    assert f'ext_call("Link_DrawBetweenRooms", 0x' in stubs and ", 2, 0, 0, r);" in stubs
+
+
 def test_mutants_swap_comparisons_and_step_numbers():
     prove = load("prove")
     ids = [mid for mid, _ in prove.mutants(prove.CDIR / "bank4/goriya.c")]
