@@ -8,10 +8,10 @@
 //!   kept at random (reservoir sampling) until the target has `max_cases`; a call that runs a translated
 //!   instruction or branch direction no kept case ran is kept as well, and a target goes on being recorded past
 //!   `max_cases` while an instruction of its routine (`code`) has not run.
-//! - **swept**: for up to `sweep` played calls per target, from different start states, each running a translated
-//!   instruction or branch direction the calls swept before did not, every RAM byte the translated code read
-//!   (with the zero-page pointers of its `(zp,X)` and `(zp),Y` accesses) is set to each of its other 255 values
-//!   in the machine state at the call's entry, and the routine is run again.
+//! - **swept**: for up to `sweep` played or forced calls per target, from different start states, each running a
+//!   translated instruction or branch direction the calls swept before did not, every RAM byte the translated code
+//!   read (with the zero-page pointers of its `(zp,X)` and `(zp),Y` accesses) is set to each of its other 255
+//!   values in the machine state at the call's entry, and the routine is run again.
 //! - **forced**: `forced` calls per target are started on start states at `anchor` (a routine the NMI handler
 //!   calls every frame) with `ZCore::redirect`: PC at the target, its bank selected, A, X, Y taken from the
 //!   played calls (or random, X and Y below $14), and X also written to the target's `x_also_at` addresses
@@ -382,7 +382,7 @@ impl Recorder<'_> {
     fn open(&self, nes: &ZCore, t: usize, tier: u8, limit: u64, base: Rc<Mem>) -> Case {
         let r = regs(nes);
         let entry = Rc::new(memory(nes));
-        let snapshot = (tier == 0 && self.needs_sweep(t)).then(|| Box::new(nes.snapshot()));
+        let snapshot = (tier != 1 && self.needs_sweep(t)).then(|| Box::new(nes.snapshot()));
         Case {
             target: t,
             tier,
@@ -695,26 +695,35 @@ impl Recorder<'_> {
         while nes.bus().ppu.frame_count == ppu_frame && guard < 400_000 {
             let Some(done) = self.step(nes, buttons, true) else { break };
             for case in done {
-                let t = case.target;
-                let path: HashSet<(u8, u16, u8)> = case
-                    .covered
-                    .iter()
-                    .map(|&(b, pc)| (b, pc, 2))
-                    .chain(case.branches.iter().map(|&(b, pc, taken)| (b, pc, u8::from(taken))))
-                    .collect();
-                // A call is swept when its path ran something the calls swept so far did not.
-                if case.snapshot.is_some() && self.needs_sweep(t) && !path.is_subset(&self.swept_cover[t]) {
-                    self.sweep(nes, &case)?;
-                    self.swept[t] += 1;
-                    self.swept_states[t].insert(self.state);
-                    self.swept_cover[t].extend(path);
-                }
+                self.sweep_if_new(nes, &case)?;
                 self.finish_played(case);
             }
             guard += 1;
         }
         self.active.clear();
         nes.restore(&start);
+        Ok(())
+    }
+
+    /// Sweeps a played or forced call when the target still takes sweeps on this start state and the call's path
+    /// ran an instruction or branch direction the calls swept so far did not.
+    fn sweep_if_new(&mut self, nes: &mut ZCore, case: &Case) -> Result<()> {
+        let t = case.target;
+        if case.snapshot.is_none() || !self.needs_sweep(t) {
+            return Ok(());
+        }
+        let path: HashSet<(u8, u16, u8)> = case
+            .covered
+            .iter()
+            .map(|&(b, pc)| (b, pc, 2))
+            .chain(case.branches.iter().map(|&(b, pc, taken)| (b, pc, u8::from(taken))))
+            .collect();
+        if !path.is_subset(&self.swept_cover[t]) {
+            self.sweep(nes, case)?;
+            self.swept[t] += 1;
+            self.swept_states[t].insert(self.state);
+            self.swept_cover[t].extend(path);
+        }
         Ok(())
     }
 
@@ -752,6 +761,7 @@ impl Recorder<'_> {
             if let Some(done) = self.run_alone(nes, case) {
                 self.write(&done)?;
                 self.forced[t] += 1;
+                self.sweep_if_new(nes, &done)?;
             }
         }
         Ok(())
@@ -807,6 +817,15 @@ impl Player {
 }
 
 pub fn record(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<i32> {
+    for (t, (played, swept, forced)) in record_counts(rom_bytes, spec_path, out)?.into_iter().enumerate() {
+        println!("target {t}: {played} played ({swept} swept origins, {forced} forced)");
+    }
+    Ok(0)
+}
+
+/// Records the spec's calls into `out` (and `OUT.cover.json`); per target: played calls written, swept origins
+/// (played or forced calls swept), forced calls written.
+fn record_counts(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<Vec<(usize, usize, usize)>> {
     let spec: Spec = serde_json::from_str(
         &std::fs::read_to_string(spec_path).with_context(|| format!("reading {}", spec_path.display()))?,
     )?;
@@ -885,10 +904,7 @@ pub fn record(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<i32> {
     let cover_path = out.with_extension("cover.json");
     std::fs::write(&cover_path, serde_json::to_string(&cover)?)
         .with_context(|| format!("writing {}", cover_path.display()))?;
-    for t in 0..n {
-        println!("target {t}: {} played ({} swept origins, {} forced)", rec.counts[t], rec.swept[t], rec.forced[t]);
-    }
-    Ok(0)
+    Ok((0..n).map(|t| (rec.counts[t], rec.swept[t], rec.forced[t])).collect())
 }
 
 #[cfg(test)]
@@ -1012,6 +1028,30 @@ mod tests {
         let first = run("a.bin");
         assert!(first.0.len() > 1000, "the spec records cases");
         assert!(first == run("b.bin"), "two recordings of one spec differ");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// With no play (frames 0), the forced calls are swept: Math_Negate (RAM code $7021) gets its forced calls,
+    /// one per start state, and the first of them is a swept origin.
+    #[test]
+    fn forced_calls_are_swept() {
+        let Some(rom) = test_rom::bytes() else { return };
+        let states: Vec<_> = ["0_05e_0.state", "0_06e_0.state"]
+            .iter()
+            .map(|s| test_rom::repo().join("triforce/states").join(s))
+            .collect();
+        let dir = std::env::temp_dir().join(format!("asmc-forced-sweep-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let spec = serde_json::json!({
+            "states": states, "frames": 0, "step_every": 1, "seed": 3, "anchor": 0xEB30,
+            "translated": [[255, 0x7021, 0x7026]], "absorbed": [],
+            "targets": [{"bank": 1, "addr": 0x7021, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 1,
+                         "forced": 2}],
+        });
+        let spec_path = dir.join("spec.json");
+        std::fs::write(&spec_path, spec.to_string()).unwrap();
+        let counts = record_counts(&rom, &spec_path, &dir.join("cases.bin")).unwrap();
+        assert_eq!(counts, vec![(0, 1, 2)], "(played, swept origins, forced)");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
