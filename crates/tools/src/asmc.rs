@@ -26,8 +26,9 @@
 //!   drops the case); RAM written by absorbed code is logged as one diff per stretch, with the bank it leaves
 //!   selected, which the C harness applies;
 //! - external (everything else): from the first instruction outside until the PC is back in translated code
-//!   with the stack pointer at or above its value on the way out, plus 2 when a `JSR` led out (so a callee that
-//!   jumps into translated code, and its own calls back into translated or absorbed code, stay inside it). The
+//!   with the stack pointer 2 above its value at that first instruction: where the code that led out (by `JSR`,
+//!   or by a branch, a `JMP` or a table jump at its own level) gets control back from a return. A callee that
+//!   jumps into translated code, and its own calls back into translated or absorbed code, stay inside it. The
 //!   C calls an external routine at that point; the harness checks the C's RAM and argument registers against
 //!   the entry, then puts the routine's effect in place.
 //!
@@ -165,8 +166,6 @@ struct Case {
     last: Mem,
     /// Inside an external stretch: the stack pointer at which it ends, and its instruction count.
     ext: Option<(u16, u32)>,
-    /// The opcode of the case's last translated or absorbed instruction.
-    prev_op: u8,
     /// It touched a hardware register in a way the log cannot show: it is not written.
     dropped: bool,
     /// Memory when the current absorbed stretch began.
@@ -400,7 +399,6 @@ impl Recorder<'_> {
             events: Vec::new(),
             ext: None,
             absorbed: None,
-            prev_op: 0,
             dropped: false,
             covered: HashSet::new(),
             branches: HashSet::new(),
@@ -543,7 +541,9 @@ impl Recorder<'_> {
                     case.events.extend_from_slice(&r);
                     diff(&mut case.events, &case.last, &mem);
                     case.last = mem;
-                    case.ext = Some((u16::from(r[4]) + if case.prev_op == 0x20 { 2 } else { 0 }, 1));
+                    // Entered by JSR, the SP is already 2 below the caller's; entered at the caller's own level
+                    // (JMP, branch, a table jump's JMP ($0002)), its return goes 2 above it: either way + 2.
+                    case.ext = Some((u16::from(r[4]) + 2, 1));
                     continue;
                 }
                 Class::Absorbed if case.absorbed.is_none() => case.absorbed = Some(memory(nes)),
@@ -560,7 +560,6 @@ impl Recorder<'_> {
                     }
                 }
             }
-            case.prev_op = op;
             if let Some(a) = access
                 && (0x2000..0x4020).contains(&a.addr)
             {
@@ -1052,6 +1051,111 @@ mod tests {
         std::fs::write(&spec_path, spec.to_string()).unwrap();
         let counts = record_counts(&rom, &spec_path, &dir.join("cases.bin")).unwrap();
         assert_eq!(counts, vec![(0, 1, 2)], "(played, swept origins, forced)");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The kinds of each case's events, with the PC of each EXT_ENTER (a reader of the output format).
+    fn case_events(out: &[u8]) -> Vec<Vec<(u8, u16)>> {
+        let (mut p, mut cases) = (0, Vec::new());
+        let skip_diff = |p: &mut usize| {
+            let n = u32::from_le_bytes(out[*p..*p + 4].try_into().unwrap()) as usize;
+            *p += 4 + 3 * n;
+        };
+        while p < out.len() {
+            let tag = out[p];
+            p += 1;
+            if tag == 0xFB {
+                p += 4 + MEM;
+                continue;
+            }
+            assert_eq!(tag, 0xCA);
+            p += 13 + 6;
+            skip_diff(&mut p);
+            let mut events = Vec::new();
+            loop {
+                let kind = out[p];
+                p += 1;
+                match kind {
+                    1 => {
+                        events.push((1, u16::from_le_bytes([out[p], out[p + 1]])));
+                        p += 8;
+                        skip_diff(&mut p);
+                    }
+                    2 => {
+                        events.push((2, 0));
+                        p += 10;
+                        skip_diff(&mut p);
+                    }
+                    3 | 4 => p += 3,
+                    5 => {
+                        events.push((5, 0));
+                        p += 1;
+                        skip_diff(&mut p);
+                    }
+                    7 => {
+                        let n = usize::from(u16::from_le_bytes([out[p], out[p + 1]]));
+                        p += 2 + 3 * n;
+                        let n = usize::from(u16::from_le_bytes([out[p], out[p + 1]]));
+                        p += 2 + 4 * n;
+                    }
+                    6 => {
+                        events.push((6, 0));
+                        p += 6;
+                        skip_diff(&mut p);
+                        break;
+                    }
+                    _ => panic!("event {kind}"),
+                }
+            }
+            cases.push(events);
+        }
+        cases
+    }
+
+    /// Dec 7 (AsmC7): Obj_Update's table jump (Util_TableJump: PLA PLA, JMP ($0002)) went to an external handler
+    /// that tail-jumped into translated code; the stretch ended there (its SP was the handler's own), so the
+    /// recording went on in "translated" code after the C had returned. The same shape in RAM code: translated T
+    /// sets $02/$03 and JSRs the absorbed table jump, which drops its return address and jumps to external E; E
+    /// jumps to translated U, which calls external F and returns (from T's caller). One external stretch, E's,
+    /// covers E, U and F, and ends with the case.
+    #[test]
+    fn an_external_reached_by_a_table_jump_keeps_the_translated_code_it_jumps_to() {
+        let Some(rom_bytes) = test_rom::bytes() else { return };
+        let rom = Rom::from_ines(&rom_bytes).unwrap();
+        let mut nes = ZCore::power_on(rom.clone());
+        for _ in 0..120 {
+            nes.run_frame(0, false);
+        }
+        #[rustfmt::skip]
+        let code: [(u16, &[u8]); 5] = [
+            (0x0700, &[0xA9, 0x20, 0x85, 0x02, 0xA9, 0x07, 0x85, 0x03, 0x20, 0x10, 0x07]), // T: $02/$03 = E; JSR UTJ
+            (0x0710, &[0x68, 0x68, 0x6C, 0x02, 0x00]),                                    // UTJ: PLA PLA JMP ($0002)
+            (0x0720, &[0x4C, 0x30, 0x07]),                                                // E: JMP U
+            (0x0730, &[0x20, 0x40, 0x07, 0x60]),                                          // U: JSR F; RTS
+            (0x0740, &[0x60]),                                                            // F: RTS
+        ];
+        for (at, bytes) in code {
+            for (i, &b) in bytes.iter().enumerate() {
+                nes.poke(at + i as u16, b);
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("asmc-table-tail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = dir.join("ram-code.state");
+        std::fs::write(&state, zcore::state_file::encode(&rom, &nes.snapshot(), 0)).unwrap();
+        let spec = serde_json::json!({
+            "states": [state], "frames": 0, "step_every": 1, "seed": 1, "anchor": 0xEB30,
+            "translated": [[255, 0x0700, 0x070A], [255, 0x0730, 0x0733]], "absorbed": [[255, 0x0710, 0x0714]],
+            "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 0,
+                         "forced": 1}],
+        });
+        let spec_path = dir.join("spec.json");
+        std::fs::write(&spec_path, spec.to_string()).unwrap();
+        let out = dir.join("cases.bin");
+        assert_eq!(record_counts(&rom_bytes, &spec_path, &out).unwrap(), vec![(0, 0, 1)]);
+        let cases = case_events(&std::fs::read(&out).unwrap());
+        // The table jump's diff, E's stretch (entered at $0720, left at the end), the end.
+        assert_eq!(cases, vec![vec![(5, 0), (1, 0x0720), (2, 0), (6, 0)]]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
