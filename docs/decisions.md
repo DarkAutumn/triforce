@@ -4540,3 +4540,21 @@ for stage 1; next, the walk, every track rebuilt, and the teachers.
   bombed Keese elsewhere its share. The Vire in the same blast pays as any bomb kill (`env::critic::NO_KEESE_BOMB_PAY`).
   The split pricing's far shot pays no `reward-beam-timed` on a split or a split's child (FableFix81), so the bomb's
   outright kill of a Vire or a Zol still pays at least the shot's or the sword's way, every term summed.
+
+## 2026-12-07 — Dungeon 9 without the red ring: the bar for 2.0.3.0 (the owner)
+
+The owner, Dec 7: "You are allowed to workshop d9 if needed. Dropping the red ring makes d9 incredibly difficult (even
+for me, a speedrunner) [...] be flexible, all up in this [...] if you have ideas to make d9 go better, you can try them
+out. Perhaps don't spend an entire week here, an extra day or two experimenting is fine [...] a lot of this run is just
+getting to d9 on a fast pace with a decent bomb count and high hearts [...] if we are back at the same success rate
+for ENTERING d9, and we do clear the dungeon (it's not a 95%+ failure rate from entry to do d9 to win), then this is
+probably good enough for 2.0.3. [...] Keep high standards for entering d9. Expect to clear the dungeon at LEAST 1 in 20
+times, hopefully far more than that. Experiment if you think you have something of value. Land the whole thing without
+wasting cycles if you run out of ideas...dropping the red ring and winning a few times is the minimum bar for 2.0.3.
+Losing all runs and never completing is the red line. (NOT maintaining 15-22% game clearance rate). But again, don't
+accept mediocrity when we can do better this round, if you have ideas or see the problem."
+
+- **The bar:** whole games from power on reach Dungeon 9's entrance at least as often as 2.0.2.0's (480 of 1000),
+  with hearts and bombs as good; Dungeon 9 from its entrance cleared at least 1 time in 20 (5%), hoping for far more;
+  a 2.0.3.0 that never finishes a game is the red line. The 15-22% whole-game rate of 2.x is not the bar.
+- **Time for Dungeon 9 experiments:** a day or two, where there is an idea with a reason behind it.
