@@ -9,22 +9,27 @@
 //!   instruction or branch direction no kept case ran is kept as well, and a target goes on being recorded past
 //!   `max_cases` while an instruction of its routine (`code`) has not run.
 //! - **swept**: for up to `sweep` played calls per target, from different start states, each running a translated
-//!   instruction or branch direction the calls swept before did not, every RAM byte the translated code read is
-//!   set to each of its other 255 values in the machine state at the call's entry, and the routine is run again.
+//!   instruction or branch direction the calls swept before did not, every RAM byte the translated code read
+//!   (with the zero-page pointers of its `(zp,X)` and `(zp),Y` accesses) is set to each of its other 255 values
+//!   in the machine state at the call's entry, and the routine is run again.
 //! - **forced**: `forced` calls per target are started on start states at `anchor` (a routine the NMI handler
 //!   calls every frame) with `ZCore::redirect`: PC at the target, its bank selected, A, X, Y taken from the
-//!   played calls (or random, X and Y below $14). This reaches routines play does not.
+//!   played calls (or random, X and Y below $14), and X also written to the target's `x_also_at` addresses
+//!   (the "current object" byte of a routine that runs on it). This reaches routines play does not.
 //!
 //! A case starts at the target's entry (in its bank) and ends at the RTS/RTI that takes the stack pointer above
 //! its entry value (a routine that drops a return address ends with its caller's return). In between, the
 //! code is split by where the PC is (a lookup table by bank and address):
 //! - translated (the routines the C implements) and absorbed (helpers the C idioms replace, `Util_TableJump`,
-//!   `Mmc1_SwitchBank`): hardware register accesses ($2000-$401F) are logged in order; RAM written by absorbed
-//!   code is logged as one diff per stretch, with the bank it leaves selected, which the C harness applies;
+//!   `Mmc1_SwitchBank`): hardware register accesses ($2000-$401F) are logged in order (reads only from `LDA`,
+//!   `LDX`, `LDY`, whose register shows the value read; any other read or a read-modify-write of a register
+//!   drops the case); RAM written by absorbed code is logged as one diff per stretch, with the bank it leaves
+//!   selected, which the C harness applies;
 //! - external (everything else): from the first instruction outside until the PC is back in translated code
-//!   with the stack pointer at or above its value on the way out (a callee's own calls back into translated
-//!   or absorbed code stay inside it). The C calls an external routine at that point; the harness checks the
-//!   C's RAM and argument registers against the entry, then puts the routine's effect in place.
+//!   with the stack pointer at or above its value on the way out, plus 2 when a `JSR` led out (so a callee that
+//!   jumps into translated code, and its own calls back into translated or absorbed code, stay inside it). The
+//!   C calls an external routine at that point; the harness checks the C's RAM and argument registers against
+//!   the entry, then puts the routine's effect in place.
 //!
 //! Output, little-endian. A base `0xFB, id u32, RAM $0000-$07FF, battery RAM $6000-$7FFF` comes before the
 //! cases that use it (one per stepped frame, or per swept call). A case:
@@ -39,8 +44,9 @@
 //! - 6 END `a x y p, lowest sp u8, bank u8, diff`
 //!
 //! A diff is `count u32` then `addr u16, value u8` per changed byte since the last diff of the case (absorbed:
-//! since the stretch began). A case the NMI interrupts, that runs over its instruction limit, or that reaches an
-//! illegal `KIL` opcode is dropped. Beside OUT, `OUT.cover.json` lists per target the translated instructions
+//! since the stretch began; the bytes it changed then count as logged, so a later diff lists a byte translated
+//! code changes back). A case the NMI interrupts, that runs over its instruction limit, or that jams the CPU (an
+//! illegal `KIL` opcode) is dropped. Beside OUT, `OUT.cover.json` lists per target the translated instructions
 //! (`[bank, address]`) and branch directions (`[bank, address, taken]`) its written cases ran.
 
 use anyhow::{Context, Result, ensure};
@@ -85,9 +91,12 @@ struct Target {
     /// Kept calls to sweep, and forced calls to make.
     sweep: usize,
     forced: usize,
+    /// RAM addresses a forced call writes X to as well.
+    #[serde(default)]
+    x_also_at: Vec<u16>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Class {
     External = 0,
     Translated = 1,
@@ -154,8 +163,12 @@ struct Case {
     limit: u64,
     events: Vec<u8>,
     last: Mem,
-    /// Inside an external stretch: its stack pointer on the way out and its instruction count.
-    ext: Option<(u8, u32)>,
+    /// Inside an external stretch: the stack pointer at which it ends, and its instruction count.
+    ext: Option<(u16, u32)>,
+    /// The opcode of the case's last translated or absorbed instruction.
+    prev_op: u8,
+    /// It touched a hardware register in a way the log cannot show: it is not written.
+    dropped: bool,
     /// Memory when the current absorbed stretch began.
     absorbed: Option<Mem>,
     covered: HashSet<(u8, u16)>,
@@ -207,83 +220,111 @@ fn bank(nes: &ZCore) -> u8 {
     m.mmc1.prg & 0x07
 }
 
-/// The illegal opcodes that jam the CPU.
-fn is_kil(op: u8) -> bool {
-    op & 0x0F == 0x02 && !matches!(op, 0x82 | 0xA2 | 0xC2 | 0xE2)
-}
-
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Access {
+    /// `LDA`, `LDX`, `LDY`: the value read ends up in the register.
+    Load,
+    /// A read by any other instruction (ALU, compare, `BIT`): the value read is not kept.
     Read,
     Write,
     Modify,
 }
 
-/// The data address the instruction at `pc` reads or writes (official opcodes; stack and jumps excluded), with
-/// the register holding a stored value (0 A, 1 X, 2 Y; 3 none).
-fn data_access(nes: &ZCore, pc: u16) -> Option<(u16, Access, u8)> {
-    let bus = nes.bus();
-    let c = &bus.cpu;
-    let op = bus.peek(pc);
-    let lo = bus.peek(pc.wrapping_add(1));
-    let abs = u16::from_le_bytes([lo, bus.peek(pc.wrapping_add(2))]);
-    let zp = |a: u8| u16::from(a);
-    let ind = |a: u8| u16::from_le_bytes([bus.peek(zp(a)), bus.peek(zp(a.wrapping_add(1)))]);
+/// One instruction's data access: the address, the kind, the register loaded or stored (0 A, 1 X, 2 Y; 3
+/// none), and for `(zp,X)` and `(zp),Y` the zero-page address of the pointer.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct DataAccess {
+    addr: u16,
+    kind: Access,
+    reg: u8,
+    pointer: Option<u8>,
+}
+
+/// The data address instruction `op lo hi` reads or writes with X and Y as given; `zp_byte` reads the pointer
+/// bytes of the indirect modes. Official opcodes only: immediates, implied, stack and jumps have none, and the
+/// unofficial opcodes (`SHX`, `SHY` and the multi-byte NOPs among them) are not decoded.
+fn decode_access(op: u8, lo: u8, hi: u8, x: u8, y: u8, zp_byte: impl Fn(u8) -> u8) -> Option<DataAccess> {
+    let abs = u16::from_le_bytes([lo, hi]);
+    let zp = u16::from;
+    let ind = |a: u8| u16::from_le_bytes([zp_byte(a), zp_byte(a.wrapping_add(1))]);
     let (aaa, bbb, cc) = (op >> 5, (op >> 2) & 7, op & 3);
-    let x = u16::from(c.x);
-    let y = u16::from(c.y);
-    let (addr, access, reg) = match cc {
+    let mut pointer = None;
+    let (addr, kind, reg) = match cc {
         1 => {
             let addr = match bbb {
-                0 => ind(lo.wrapping_add(c.x)),
+                0 => {
+                    pointer = Some(lo.wrapping_add(x));
+                    ind(lo.wrapping_add(x))
+                }
                 1 => zp(lo),
                 2 => return None,
                 3 => abs,
-                4 => ind(lo).wrapping_add(y),
-                5 => zp(lo.wrapping_add(c.x)),
-                6 => abs.wrapping_add(y),
-                _ => abs.wrapping_add(x),
+                4 => {
+                    pointer = Some(lo);
+                    ind(lo).wrapping_add(u16::from(y))
+                }
+                5 => zp(lo.wrapping_add(x)),
+                6 => abs.wrapping_add(u16::from(y)),
+                _ => abs.wrapping_add(u16::from(x)),
             };
-            (addr, if aaa == 4 { Access::Write } else { Access::Read }, 0)
+            let kind = match aaa {
+                4 => Access::Write,
+                5 => Access::Load,
+                _ => Access::Read,
+            };
+            (addr, kind, 0)
         }
         2 => {
             let indexed_y = aaa == 4 || aaa == 5;
-            let addr = match bbb {
-                1 => zp(lo),
-                3 => abs,
-                5 => zp(lo.wrapping_add(if indexed_y { c.y } else { c.x })),
-                7 => abs.wrapping_add(if indexed_y { y } else { x }),
-                _ => return None,
-            };
             if aaa == 4 && bbb == 7 {
                 return None;
             }
-            let access = match aaa {
+            let addr = match bbb {
+                1 => zp(lo),
+                3 => abs,
+                5 => zp(lo.wrapping_add(if indexed_y { y } else { x })),
+                7 => abs.wrapping_add(u16::from(if indexed_y { y } else { x })),
+                _ => return None,
+            };
+            let kind = match aaa {
                 4 => Access::Write,
-                5 => Access::Read,
+                5 => Access::Load,
                 _ => Access::Modify,
             };
-            (addr, access, 1)
+            (addr, kind, 1)
         }
         0 => {
             let addr = match bbb {
                 1 => zp(lo),
                 3 => abs,
-                5 => zp(lo.wrapping_add(c.x)),
-                7 => abs.wrapping_add(x),
+                5 => zp(lo.wrapping_add(x)),
+                7 => abs.wrapping_add(u16::from(x)),
                 _ => return None,
             };
             match (aaa, bbb) {
-                (1, 1 | 3) => (addr, Access::Read, 3),
+                (1, 1 | 3) | (6 | 7, 1 | 3) => (addr, Access::Read, 3),
                 (4, 1 | 3 | 5) => (addr, Access::Write, 2),
-                (5, _) => (addr, Access::Read, 2),
-                (6 | 7, 1 | 3) => (addr, Access::Read, 3),
+                (5, _) => (addr, Access::Load, 2),
                 _ => return None,
             }
         }
         _ => return None,
     };
-    Some((addr, access, reg))
+    Some(DataAccess { addr, kind, reg, pointer })
+}
+
+/// The data access of the instruction at `pc` in the machine as it is.
+fn data_access(nes: &ZCore, pc: u16) -> Option<DataAccess> {
+    let bus = nes.bus();
+    let peek = |a: u16| bus.peek(a);
+    decode_access(peek(pc), peek(pc.wrapping_add(1)), peek(pc.wrapping_add(2)), bus.cpu.x, bus.cpu.y, |a| {
+        peek(u16::from(a))
+    })
+}
+
+/// Whether a RAM byte read by translated code is swept: RAM and battery RAM, not the stack page.
+fn sweepable(addr: u16) -> bool {
+    index(addr).is_some() && !(0x0100..0x0200).contains(&addr)
 }
 
 /// A finished case, ready to write but for its base's id.
@@ -359,6 +400,8 @@ impl Recorder<'_> {
             events: Vec::new(),
             ext: None,
             absorbed: None,
+            prev_op: 0,
+            dropped: false,
             covered: HashSet::new(),
             branches: HashSet::new(),
             reads: HashSet::new(),
@@ -446,17 +489,15 @@ impl Recorder<'_> {
     }
 
     /// One instruction: open cases at a target entry (when `open_new`), log it, run it, close cases that
-    /// returned. Returns the cases that finished. A `KIL` opcode or the NMI drops every open case.
-    fn step(&mut self, nes: &mut ZCore, buttons: u8, open_new: bool) -> Vec<Case> {
+    /// returned. Returns the cases that finished, or None when the instruction jammed the CPU (every open case
+    /// is dropped). The NMI drops every open case too.
+    fn step(&mut self, nes: &mut ZCore, buttons: u8, open_new: bool) -> Option<Vec<Case>> {
         let pc = nes.bus().cpu.pc;
         let b = bank(nes);
         let r = regs(nes);
         let op = nes.bus().peek(pc);
-        if (pc == self.nmi || is_kil(op)) && !self.active.is_empty() {
+        if pc == self.nmi {
             self.active.clear();
-        }
-        if is_kil(op) {
-            return Vec::new();
         }
         if open_new && let Some(ts) = self.targets_at.get(&pc) {
             for t in ts.clone() {
@@ -473,8 +514,8 @@ impl Recorder<'_> {
         let access = data_access(nes, pc);
         let mut pending_reads = Vec::new();
         for (k, case) in self.active.iter_mut().enumerate() {
-            if let Some((sp, n)) = case.ext {
-                if class == Class::Translated && r[4] >= sp {
+            if let Some((stop, n)) = case.ext {
+                if class == Class::Translated && u16::from(r[4]) >= stop {
                     let mem = memory(nes);
                     case.events.push(2);
                     case.events.extend_from_slice(&r);
@@ -484,14 +525,14 @@ impl Recorder<'_> {
                     case.last = mem;
                     case.ext = None;
                 } else {
-                    case.ext = Some((sp, n + 1));
+                    case.ext = Some((stop, n + 1));
                     continue;
                 }
             }
             if class != Class::Absorbed
                 && let Some(start) = case.absorbed.take()
             {
-                close_absorbed(&mut case.events, b, &start, &memory(nes));
+                close_absorbed(&mut case.events, b, &start, &memory(nes), &mut case.last);
             }
             match class {
                 Class::External => {
@@ -502,38 +543,42 @@ impl Recorder<'_> {
                     case.events.extend_from_slice(&r);
                     diff(&mut case.events, &case.last, &mem);
                     case.last = mem;
-                    case.ext = Some((r[4], 1));
+                    case.ext = Some((u16::from(r[4]) + if case.prev_op == 0x20 { 2 } else { 0 }, 1));
                     continue;
                 }
                 Class::Absorbed if case.absorbed.is_none() => case.absorbed = Some(memory(nes)),
                 Class::Absorbed => {}
                 Class::Translated => {
                     case.covered.insert((b, pc));
-                    if let Some((addr, Access::Read | Access::Modify, _)) = access
-                        && index(addr).is_some()
-                        && !(0x0100..0x0200).contains(&addr)
-                    {
-                        case.reads.insert(addr);
+                    if let Some(a) = access {
+                        if a.kind != Access::Write && sweepable(a.addr) {
+                            case.reads.insert(a.addr);
+                        }
+                        if let Some(p) = a.pointer {
+                            case.reads.extend([u16::from(p), u16::from(p.wrapping_add(1))]);
+                        }
                     }
                 }
             }
-            if let Some((addr, kind, reg)) = access
-                && (0x2000..0x4020).contains(&addr)
+            case.prev_op = op;
+            if let Some(a) = access
+                && (0x2000..0x4020).contains(&a.addr)
             {
-                if kind == Access::Write {
-                    case.events.push(3);
-                    case.events.extend_from_slice(&addr.to_le_bytes());
-                    case.events.push(r[usize::from(reg)]);
-                } else if reg == 3 {
-                    case.events.push(4);
-                    case.events.extend_from_slice(&addr.to_le_bytes());
-                    case.events.push(nes.bus().peek(addr));
-                } else {
-                    pending_reads.push((k, addr, reg));
+                match a.kind {
+                    Access::Write => {
+                        case.events.push(3);
+                        case.events.extend_from_slice(&a.addr.to_le_bytes());
+                        case.events.push(r[usize::from(a.reg)]);
+                    }
+                    Access::Load => pending_reads.push((k, a.addr, a.reg)),
+                    Access::Read | Access::Modify => case.dropped = true,
                 }
             }
         }
-        nes.step_instruction(buttons);
+        if nes.step_instruction(buttons).is_err() {
+            self.active.clear();
+            return None;
+        }
         let after = regs(nes);
         let after_pc = nes.bus().cpu.pc;
         let after_bank = bank(nes);
@@ -553,7 +598,7 @@ impl Recorder<'_> {
             }
             case.min_sp = case.min_sp.min(after[4]);
             case.instructions += 1;
-            if case.instructions > case.limit {
+            if case.dropped || case.instructions > case.limit {
                 self.active.remove(k);
                 continue;
             }
@@ -561,7 +606,7 @@ impl Recorder<'_> {
                 let mut case = self.active.remove(k);
                 let mem = memory(nes);
                 if let Some(start) = case.absorbed.take() {
-                    close_absorbed(&mut case.events, after_bank, &start, &mem);
+                    close_absorbed(&mut case.events, after_bank, &start, &mem, &mut case.last);
                 }
                 if let Some((_, n)) = case.ext.take() {
                     case.events.push(2);
@@ -597,7 +642,7 @@ impl Recorder<'_> {
             }
             k += 1;
         }
-        done
+        Some(done)
     }
 
     /// Runs one case alone, already open at its entry, to its return; None when it was dropped.
@@ -605,7 +650,8 @@ impl Recorder<'_> {
         let outer = std::mem::replace(&mut self.active, vec![case]);
         let mut result = None;
         while !self.active.is_empty() {
-            if let Some(done) = self.step(nes, 0, false).pop() {
+            let Some(mut done) = self.step(nes, 0, false) else { break };
+            if let Some(done) = done.pop() {
                 result = Some(done);
                 break;
             }
@@ -647,11 +693,8 @@ impl Recorder<'_> {
         let ppu_frame = nes.bus().ppu.frame_count;
         let mut guard = 0u32;
         while nes.bus().ppu.frame_count == ppu_frame && guard < 400_000 {
-            let pc = nes.bus().cpu.pc;
-            if is_kil(nes.bus().peek(pc)) {
-                break;
-            }
-            for case in self.step(nes, buttons, true) {
+            let Some(done) = self.step(nes, buttons, true) else { break };
+            for case in done {
                 let t = case.target;
                 let path: HashSet<(u8, u16, u8)> = case
                     .covered
@@ -684,10 +727,9 @@ impl Recorder<'_> {
         }
         let mut guard = 0u32;
         while nes.bus().cpu.pc != self.spec.anchor {
-            if guard > 200_000 || is_kil(nes.bus().peek(nes.bus().cpu.pc)) {
+            if guard > 200_000 || nes.step_instruction(0).is_err() {
                 return Ok(());
             }
-            nes.step_instruction(0);
             guard += 1;
         }
         let at_anchor = nes.snapshot();
@@ -702,6 +744,9 @@ impl Recorder<'_> {
             };
             let prg = if (0x8000..0xC000).contains(&target.addr) { target.bank } else { bank(nes) };
             nes.redirect(target.addr, prg, regs[0], regs[1], regs[2]);
+            for &a in &target.x_also_at {
+                nes.poke(a, regs[1]);
+            }
             let mut case = self.open(nes, t, 2, MAX_RERUN, base.clone());
             case.frame = 0;
             if let Some(done) = self.run_alone(nes, case) {
@@ -713,11 +758,19 @@ impl Recorder<'_> {
     }
 }
 
-/// The RAM an absorbed stretch wrote (nothing when it wrote none and left the bank as it was).
-fn close_absorbed(out: &mut Vec<u8>, bank: u8, start: &[u8; MEM], now: &[u8; MEM]) {
+/// Logs an absorbed stretch: the RAM it changed (against its start) and the bank it leaves. Its changes are
+/// folded into `last`, the memory the case's next diff is taken against, so that diff lists a byte the
+/// translated code then changes back. Only the stretch's bytes are folded: translated writes before it stay
+/// in the next diff.
+fn close_absorbed(out: &mut Vec<u8>, bank: u8, start: &[u8; MEM], now: &[u8; MEM], last: &mut [u8; MEM]) {
     out.push(5);
     out.push(bank);
     diff(out, start, now);
+    for i in 0..MEM {
+        if start[i] != now[i] {
+            last[i] = now[i];
+        }
+    }
 }
 
 /// Random play: a held direction, a diagonal or none for 8-40 frames, A and B pressed now and then, Start
@@ -836,4 +889,129 @@ pub fn record(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<i32> {
         println!("target {t}: {} played ({} swept origins, {} forced)", rec.counts[t], rec.swept[t], rec.forced[t]);
     }
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_access_names_each_modes_address() {
+        // X = 2, Y = 3; the pointer at $10-$11 holds $2000.
+        let ptr = |a: u8| match a {
+            0x11 => 0x20,
+            _ => 0,
+        };
+        let at = |op, lo, hi| decode_access(op, lo, hi, 2, 3, ptr).map(|d| (d.addr, d.kind, d.reg, d.pointer));
+        use Access::*;
+        type Want = Option<(u16, Access, u8, Option<u8>)>;
+        let table: &[(u8, u8, u8, Want)] = &[
+            (0xA9, 0x44, 0, None),                                 // LDA #
+            (0xA5, 0x44, 0, Some((0x0044, Load, 0, None))),        // LDA zp
+            (0xB1, 0x10, 0, Some((0x2003, Load, 0, Some(0x10)))),  // LDA (zp),Y
+            (0xA1, 0x0E, 0, Some((0x2000, Load, 0, Some(0x10)))),  // LDA (zp,X)
+            (0x91, 0x10, 0, Some((0x2003, Write, 0, Some(0x10)))), // STA (zp),Y
+            (0x31, 0x10, 0, Some((0x2003, Read, 0, Some(0x10)))),  // AND (zp),Y
+            (0x8D, 0x06, 0x20, Some((0x2006, Write, 0, None))),    // STA abs
+            (0x95, 0xFF, 0, Some((0x0001, Write, 0, None))),       // STA zp,X wraps in page 0
+            (0x96, 0xF0, 0, Some((0x00F3, Write, 1, None))),       // STX zp,Y
+            (0xB6, 0xFF, 0, Some((0x0002, Load, 1, None))),        // LDX zp,Y wraps
+            (0xBE, 0x00, 0x03, Some((0x0303, Load, 1, None))),     // LDX abs,Y
+            (0xFE, 0x00, 0x03, Some((0x0302, Modify, 1, None))),   // INC abs,X
+            (0x2C, 0x02, 0x20, Some((0x2002, Read, 3, None))),     // BIT abs
+            (0xCC, 0x00, 0x03, Some((0x0300, Read, 3, None))),     // CPY abs
+            (0x8C, 0x00, 0x03, Some((0x0300, Write, 2, None))),    // STY abs
+            (0xBC, 0x00, 0x03, Some((0x0302, Load, 2, None))),     // LDY abs,X
+            (0x9E, 0x00, 0x03, None),                              // SHX (unofficial)
+            (0x9C, 0x00, 0x03, None),                              // SHY (unofficial)
+            (0x4C, 0x00, 0x03, None),                              // JMP abs
+            (0x6C, 0x00, 0x03, None),                              // JMP (ind)
+            (0x20, 0x00, 0x03, None),                              // JSR
+            (0x48, 0, 0, None),                                    // PHA
+        ];
+        for &(op, lo, hi, want) in table {
+            assert_eq!(at(op, lo, hi), want, "opcode {op:02X}");
+        }
+    }
+
+    #[test]
+    fn classes_split_banked_fixed_and_any_bank_ranges() {
+        let c = Classes::new(
+            &[(4, 0x8100, 0x8102), (255, 0x9000, 0x9000), (255, 0xE000, 0xE001), (255, 0x0600, 0x0601)],
+            &[(255, 0xE002, 0xE002)],
+        );
+        assert_eq!(c.of(4, 0x8100), Class::Translated);
+        assert_eq!(c.of(4, 0x8102), Class::Translated);
+        assert_eq!(c.of(4, 0x8103), Class::External);
+        assert_eq!(c.of(5, 0x8100), Class::External, "another bank's bytes at the same address");
+        assert!((0..8).all(|b| c.of(b, 0x9000) == Class::Translated), "bank 255: every bank");
+        assert!((0..8).all(|b| c.of(b, 0xE001) == Class::Translated), "the fixed bank ignores the selection");
+        assert_eq!(c.of(0, 0xE002), Class::Absorbed);
+        assert_eq!(c.of(3, 0x0601), Class::Translated, "code in RAM");
+        assert_eq!(c.of(3, 0x0602), Class::External);
+    }
+
+    fn entries(diff: &[u8]) -> Vec<(u16, u8)> {
+        let n = u32::from_le_bytes(diff[..4].try_into().unwrap()) as usize;
+        assert_eq!(diff.len(), 4 + 3 * n);
+        diff[4..].chunks(3).map(|e| (u16::from_le_bytes([e[0], e[1]]), e[2])).collect()
+    }
+
+    /// The event stream around an absorbed stretch: translated code writes $20, the stretch (a table jump, say)
+    /// writes $00 and $10, then translated code puts $00 back. The stretch's event lists its own bytes, and the
+    /// next diff lists $00 put back and $20 written before the stretch, not $10 the harness already applied.
+    #[test]
+    fn a_byte_put_back_after_an_absorbed_stretch_is_in_the_next_diff() {
+        let mut last: Mem = Box::new([0; MEM]);
+        let mut start = last.clone();
+        start[0x20] = 3;
+        let mut now = start.clone();
+        now[0x00] = 7;
+        now[0x10] = 1;
+        let mut events = Vec::new();
+        close_absorbed(&mut events, 4, &start, &now, &mut last);
+        assert_eq!(events[..2], [5, 4]);
+        assert_eq!(entries(&events[2..]), [(0x00, 7), (0x10, 1)]);
+        let mut mem = now.clone();
+        mem[0x00] = 0;
+        let mut next = Vec::new();
+        diff(&mut next, &last, &mem);
+        assert_eq!(entries(&next), [(0x00, 0), (0x20, 3)]);
+    }
+
+    /// The same spec recorded twice gives the same bytes (cases and coverage).
+    #[test]
+    fn recording_is_deterministic() {
+        let Some(rom) = test_rom::bytes() else { return };
+        let mut states: Vec<_> = std::fs::read_dir(test_rom::repo().join("triforce/states"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "state"))
+            .collect();
+        states.sort();
+        states.truncate(2);
+        let dir = std::env::temp_dir().join(format!("asmc-determinism-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Walker_Move (fixed bank) and Goriya_Update (bank 4), with sweeps and forced calls.
+        let spec = serde_json::json!({
+            "states": states, "frames": 40, "step_every": 4, "seed": 7, "anchor": 0xEB30,
+            "translated": [[255, 0xEFD0, 0xF08C], [4, 0x8119, 0x81A0]], "absorbed": [],
+            "targets": [
+                {"bank": 7, "addr": 0xEFD0, "max_cases": 20, "max_per_state": 5, "code": [], "sweep": 1, "forced": 3},
+                {"bank": 4, "addr": 0x8119, "max_cases": 20, "max_per_state": 5, "code": [], "sweep": 1, "forced": 3,
+                 "x_also_at": [0x340]},
+            ],
+        });
+        let spec_path = dir.join("spec.json");
+        std::fs::write(&spec_path, spec.to_string()).unwrap();
+        let run = |name: &str| {
+            let out = dir.join(name);
+            record(&rom, &spec_path, &out).unwrap();
+            (std::fs::read(&out).unwrap(), std::fs::read(out.with_extension("cover.json")).unwrap())
+        };
+        let first = run("a.bin");
+        assert!(first.0.len() > 1000, "the spec records cases");
+        assert!(first == run("b.bin"), "two recordings of one spec differ");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
