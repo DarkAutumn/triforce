@@ -164,7 +164,10 @@ def test_the_d3first_table_prices_the_steps_its_chains_played():
     no heart at 0x47: 275 steps) could not refit (no place in the queue before 2.0.2.0 lands): the table was realigned
     (`--realign`, no chain read): rows 0-228, to Dungeon 8's triforce, are the 292-step table's; from 229 the old
     route's rows (fitted with the ring and 15 containers ahead) were then taken out (`--unfit-from 229`, Stage78):
-    `unfitted` says so, and no heart is priced there until 2.0.3.0's chains refit them."""
+    `unfitted` said so, and no heart was priced there.  D9x86 (Dec 7) refit those rows alone (`--from-step 229`) from
+    `gen3-teachers`' chains (the whole route, Dungeon 9 from its entrance and from Dungeon 8's triforce, 300 runs each):
+    every clip-way step to Zelda has a curve from over 150 visits, and Ganon's 9:0x42 and Patra 3's 9:0x52 kill by
+    hearts."""
     root = Path(__file__).resolve().parent.parent
     table = json.loads((root / 'triforce' / 'heart_value.d3first.json').read_text())
     from triforce import _native
@@ -175,10 +178,16 @@ def test_the_d3first_table_prices_the_steps_its_chains_played():
     clip_way = [k for k, s in enumerate(steps) if s['way'] in (None, 'clips') and k < last]
     unvisited = set(range(88, 121)) | {147, 148, 151, 152, 153} | set(range(180, 191))
     assert table['realigned'] == {'from': 'ea0045af', 'steps': [292, 275], 'borrowed': {'231': 231, '245': 251}}
-    assert 'pending_refit' not in table and table['unfitted']['from_step'] == 229 == last
-    assert all(row['clips'] is None and row['plain'] is None for row in table['steps'][last:])
+    assert 'pending_refit' not in table and 'unfitted' not in table and last == 229
+    assert table['refits'] == [{'from_step': 229, 'sources': ['s1-route.jsonl', 's1-d9.jsonl', 's1-post-d8.jsonl']}]
     assert all(table['steps'][k]['clips'] is not None for k in clip_way)
     assert {k for k in clip_way if table['steps'][k]['clips']['visits'] < 20} == unvisited
+    late = [k for k, s in enumerate(steps) if s['way'] in (None, 'clips') and k >= last]
+    assert all(table['steps'][k]['clips']['visits'] > 150 and table['steps'][k]['clips']['max_hearts'] == 14
+               for k in late)
+    for k, room in ((272, '9:0x52'), (273, '9:0x42')):
+        values = table['steps'][k]['clips']['values']
+        assert table['steps'][k]['room'] == room and values == sorted(values) and values[2] < values[4] < values[8]
     for k in unvisited:
         clips = table['steps'][k]['clips']
         assert clips['visits'] == 0 and clips['values'][0] == 0.0 and clips['values'] == sorted(clips['values'])
@@ -241,3 +250,26 @@ def test_rows_no_chain_can_fit_yet_are_left_without_curves():
         [(1, '9:0x01', None, None), (2, '9:0x02', None, None)]
     with pytest.raises(ValueError, match='rows'):
         heart_value.unfit_table(table, 3, 'x')
+
+
+def test_the_rows_after_a_triforce_are_refit_alone(tmp_path):
+    """`--from-step` (2.0.3.0, D9x86): the rows from a step that follows a triforce take the chains' fit and the rows
+    before keep the table's (fitted from other chains); the fit is listed under `refits` and the `unfitted` marker it
+    covers goes. A step that does not follow a triforce, or a table whose rows are not the route's, is refused."""
+    steps = [_step(0, 0x10, 'N'), _step(1, 0x11, 'triforce'), _step(2, 0x12, 'N'), _step(3, 0x13, 'triforce')]
+    safe, danger = tmp_path / 'safe.jsonl', tmp_path / 'danger.jsonl'
+    safe.write_text(''.join(json.dumps({'rooms': [_visit(k, 2.0, 2.0) for k in range(4)]}) + '\n' for _ in range(50)))
+    danger.write_text(''.join(json.dumps({'rooms': [
+        _visit(k, 4.0, 4.0 if k != 2 else 4.0 - 0.5 * (i % 8)) for k in range(4)]}) + '\n' for i in range(400)))
+    old = heart_value.unfit_table(heart_value.build_table(steps, [str(safe)], 'toy'), 2, 'no chain yet')
+    fitted = heart_value.build_table(steps, [str(danger)], 'toy')
+    out = heart_value.refit_table(old, fitted, 2)
+    assert out['steps'][:2] == old['steps'][:2] and out['steps'][2:] == fitted['steps'][2:]
+    assert out['steps'][0]['clips'] != fitted['steps'][0]['clips']
+    assert 'unfitted' not in out and out['sources'] == ['safe.jsonl']
+    assert out['refits'] == [{'from_step': 2, 'sources': ['danger.jsonl']}]
+    assert heart_value.refit_table(out, fitted, 2)['refits'] == out['refits']
+    with pytest.raises(ValueError, match='does not follow a triforce'):
+        heart_value.refit_table(old, fitted, 1)
+    with pytest.raises(ValueError, match='realign'):
+        heart_value.refit_table(dict(old, steps=old['steps'][:3]), fitted, 2)

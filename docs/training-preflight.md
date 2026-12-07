@@ -246,8 +246,10 @@ nothing.
   `check_task` refuses such a task whose seeds or tracks sit there (`check_pending_refit`;
   `$TRIFORCE_ALLOW_PENDING_REFIT=1` is the tests' override). Rows no chain of the new route can fit yet may instead
   be taken out (`python -m triforce.heart_value --unfit-from STEP --why ...`: no curves there, the table's
-  `unfitted`, no heart priced): 2.0.3.0's stage 1 trains so from 229 (Stage78). Read `unfitted` as a choice made
-  for a reason, and refit once the route's own chains exist.
+  `unfitted`, no heart priced): 2.0.3.0's stage 1 trained so from 229 (Stage78). Read `unfitted` as a choice made
+  for a reason, and refit once the route's own chains exist: `--from-step STEP` (STEP after a triforce) fits those
+  rows alone from the new chains and keeps the rows before (D9x86, Dec 7: `d3first` from 229, from `gen3-teachers`'
+  route, Dungeon 9 and post-Dungeon 8 chains).
 - `python scripts/experiments/r40_tracks.py audit --trajectories DIR --out FILE.json`, then `table FILE.json
   --summary` (a job): every track's first state against today's reset of its seed state (`stale`, `no-state`).
 - `python -m triforce.harvest_audit audit --snapshot NAME --out FILE.json` whenever a start is harvested
