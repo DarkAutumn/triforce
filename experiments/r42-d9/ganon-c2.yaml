@@ -1,0 +1,7 @@
+# 2.0.3.0 (D9x86, Dec 7; the lead's pick, only if time remains): ganon@d3first continued from gen3-ganon/s1-c1
+# (`gen3-ganon/c2`). Half the resets from the stage-1 team's own arrivals at 9x42 (gen3-teachers' whole games from
+# power on: 3.7 hearts on arrival, 75% at 5 or fewer); the other half the task's own draw (1 to 8.4 hearts of 14).
+# No in-room heart term (the lead): the task's reward is unchanged.
+extends: ../../specialists/d3first/ganon.yaml
+harvested_fraction: 0.5
+harvested_from: gen3-teachers
