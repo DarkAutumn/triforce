@@ -22,6 +22,10 @@
 #include "ppu.h"
 #include "doors.h"
 
+/* An argument the callee only hands back unchanged and this caller never reads afterwards: any value is right
+ * (the proof compares such an argument only where the caller reads it). */
+#define Unused 0
+
 /* Zero page $00-$0F: scratch bytes and parameters, named only by their address in the source ([0F]).
  * A file names the ones it uses: #define MovingDir Tmp[0x0F]. */
 #define Tmp (&MEM[0x0000])
