@@ -48,3 +48,8 @@ Math_DivideBy10	A	value
 Math_DivideBy10	*Y	quotient
 Text_FormatHeartRows	Y	first_tile
 Text_FormatHeartRows	*Y	row_counter
+Link_CheckMonsterTouch	X	obj_index
+Link_CheckMonsterTouch_NoReset	X	obj_index
+Link_HarmByObjType	X	attacker_index
+Link_BeHarmed	X	attacker_index
+Link_CheckMonsterTouch_NoReset	Y	caller_y

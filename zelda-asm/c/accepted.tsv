@@ -112,3 +112,5 @@ Person_InitUnderworld_Return	instruction	Person_InitUnderworld_Return+79	not cod
 Person_InitUnderworld_Return	instruction	Person_InitUnderworld_Return+80	not code: the 82 filler bytes ($FF) after the RTS, up to the next label (grumble-goriya.asm DATA: filler)
 Person_InitUnderworld_Return	instruction	Person_InitUnderworld_Return+81	not code: the 82 filler bytes ($FF) after the RTS, up to the next label (grumble-goriya.asm DATA: filler)
 Person_InitUnderworld_Return	instruction	Person_InitUnderworld_Return+82	not code: the 82 filler bytes ($FF) after the RTS, up to the next label (grumble-goriya.asm DATA: filler)
+Link_CheckMonsterTouch	domain	Damage_ObjTypeDamageToLink[0] == 0x60	Obj_GetMiddle ends on the first byte of Damage_ObjTypeDamageToLink, the RTS opcode $60 of the code copied to RAM (Bank_CopyCommonCodeToRam); no code writes it, a sweep that changes it runs other code
+Link_BeHarmed	branch	Link_BeHarmed@BorrowHeart+23	always taken: BNE right after LDA #$FF / STA HeartPartial (Link_BeHarmed@BorrowHeart)
