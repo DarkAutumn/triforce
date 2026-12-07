@@ -169,6 +169,10 @@ impl MachineState {
     }
 }
 
+/// [`ZCore::step_instruction`] ran an illegal `KIL` opcode, which jams the 6502.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CpuJammed;
+
 /// One Zelda console.
 pub struct ZCore {
     rom: Arc<Rom>,
@@ -353,28 +357,47 @@ impl ZCore {
     /// Run one CPU instruction (and any interrupt it lets in) with the NES controller byte held, keeping the
     /// PPU, APU and board in step: a debugger's single step, for tools that stop the game mid-frame (at a
     /// routine's entry or return). Stepping with the same `buttons` until the PPU starts the next frame runs
-    /// the instructions [`ZCore::run_frame`] would run; the cycle count advances, the frame count does not (a
-    /// frame is counted only by `run_frame`), and neither does [`ZCore::pixels`]. With [`ZCore::set_sound`] on,
-    /// the APU writes made while stepping are added to the last frame's [`ZCore::sound`] events (a `restore`
-    /// forgets them). Panics, as `run_frame` does, when the instruction jams the CPU (an illegal `KIL` opcode).
-    pub fn step_instruction(&mut self, buttons: u8) {
+    /// the instructions [`ZCore::run_frame`] would run and leaves the same machine and cycle count; only the
+    /// frame count does not advance (it is counted by `run_frame`). On the step that starts a frame the clocks
+    /// are rebased as `run_frame` rebases them, so any number of frames can be stepped.
+    ///
+    /// - Without a trace hook ([`ZCore::set_trace`]), a step on the game's idle `JMP` to itself runs as many
+    ///   iterations as nothing else can happen in, as `run_frame` does: one step, many identical instructions.
+    /// - The PPU draws pixels or not as the last `run_frame` said; [`ZCore::pixels`] keeps the last frame's
+    ///   picture (with whatever rows a stepped frame overwrote when rendering was on).
+    /// - Do not step with [`ZCore::set_sound`] on: the sound log is kept per `run_frame`, so stepped APU writes
+    ///   pile up in it with meaningless cycle offsets and the next `run_frame` drops them.
+    ///
+    /// `Err(CpuJammed)` when the instruction was an illegal `KIL` opcode: the CPU stays jammed (each further
+    /// step does nothing) until a [`ZCore::restore`].
+    pub fn step_instruction(&mut self, buttons: u8) -> Result<(), CpuJammed> {
         self.bus.input.joypad_mut(Player::One).buttons = buttons;
         let start = self.bus.cpu.cycle;
+        let frame = self.bus.ppu.frame_number();
         self.bus.clock_instr();
-        assert!(!self.bus.cpu.corrupted, "zcore: the CPU jammed");
+        if self.bus.ppu.frame_number() != frame {
+            self.bus.clock_sync();
+        }
         self.cycles += u64::from(self.bus.cpu.cycle.wrapping_sub(start));
+        if self.bus.cpu.corrupted { Err(CpuJammed) } else { Ok(()) }
     }
 
     /// Start a routine from the current state as if it had just been called, for tools that run one routine
-    /// on a recorded state: the next instruction is at `pc`, with A, X and Y set and PRG bank `prg_bank`
-    /// selected at $8000-$BFFF (the MMC1 PRG register, as five writes to $E000 would leave it). The stack,
-    /// the flags, the PPU and APU and the frame and cycle counts are left as they are, so the routine's
-    /// return pops whatever return address the stack holds. Call it between instructions (after
-    /// [`ZCore::step_instruction`] or [`ZCore::run_frame`]).
+    /// on a recorded state: the next instruction is at `pc`, with A, X and Y set and PRG bank `prg_bank` (0-7)
+    /// selected at $8000-$BFFF, as five writes to $E000 leave the MMC1 (its serial shift register is emptied).
+    /// The stack, the flags, the PPU and APU and the frame and cycle counts are left as they are, so the
+    /// routine's return pops whatever return address the stack holds.
+    ///
+    /// Call it between instructions at a point where no interrupt is pending, e.g. at the entry of a routine
+    /// the NMI handler calls (it runs with the NMI held off). Right after `run_frame` the frame's NMI is
+    /// pending: the redirected routine would run one instruction and be interrupted.
     pub fn redirect(&mut self, pc: u16, prg_bank: u8, a: u8, x: u8, y: u8) {
+        debug_assert!(prg_bank < 8, "Zelda's PRG banks are 0-7, not {prg_bank}");
         let state = &mut self.bus.state;
         let Mapper::Sxrom(board) = &mut state.mapper else { unreachable!("Zelda is MMC1") };
         board.mmc1.prg = prg_bank & 0x0F;
+        board.mmc1.shift_count = 0;
+        board.mmc1.write_buffer = 0;
         state.mapper.update_banks(&mut state.memory);
         state.cpu.pc = pc;
         state.cpu.acc = a;
