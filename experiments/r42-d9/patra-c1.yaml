@@ -9,3 +9,4 @@
 extends: ../../specialists/d3first/patra.yaml
 harvested_fraction: 0.5
 harvested_from: gen3-teachers
+harvested_snapshot: 261207-gen3t
