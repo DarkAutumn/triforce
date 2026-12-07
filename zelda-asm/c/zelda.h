@@ -20,6 +20,7 @@
 #include "modes.h"
 #include "input.h"
 #include "ppu.h"
+#include "doors.h"
 
 /* Zero page $00-$0F: scratch bytes and parameters, named only by their address in the source ([0F]).
  * A file names the ones it uses: #define MovingDir Tmp[0x0F]. */
