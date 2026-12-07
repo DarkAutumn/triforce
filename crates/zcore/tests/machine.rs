@@ -500,3 +500,66 @@ fn shipped_start_states_decode_and_run() {
         }
     }
 }
+
+/// `step_instruction` runs the instructions a frame runs, one at a time. From a play state, with a trace hook
+/// set both ways (a hook turns off the fast-forward of the idle `JMP` loop, so both run every iteration), stepping
+/// with a frame's buttons as many instructions as `run_frame` traced visits the same addresses and leaves the same
+/// RAM, battery RAM and CPU registers, also across the NMI that starts the frame's game code. Without a hook,
+/// stepping until the PPU starts the next frame gives the RAM of `run_frame` too.
+#[test]
+fn step_instruction_runs_the_frames_instructions() {
+    let Some(rom) = rom() else { return };
+    let mut nes = ZCore::power_on(rom);
+    for &x in &inputs() {
+        nes.run_frame(x, false);
+    }
+    let regs = |nes: &ZCore| {
+        let cpu = &nes.bus().cpu;
+        (cpu.pc, cpu.acc, cpu.x, cpu.y, cpu.sp, cpu.status.bits())
+    };
+    let trace = |nes: &mut ZCore| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        nes.set_trace(Some(Box::new(move |r: &zcore::TraceRow| tx.send(r.pc).unwrap())));
+        rx
+    };
+    for buttons in [0x01, 0x80, 0x41] {
+        let start = nes.snapshot();
+        let frame = nes.frame();
+        let rx = trace(&mut nes);
+        nes.run_frame(buttons, false);
+        nes.set_trace(None);
+        let traced: Vec<u16> = rx.try_iter().collect();
+        let framed = (*nes.ram(), *nes.prg_ram());
+        let framed_regs = regs(&nes);
+        assert!(traced.len() > 1000, "a frame runs the NMI handler");
+
+        nes.restore(&start);
+        let rx = trace(&mut nes);
+        for _ in 0..traced.len() {
+            nes.step_instruction(buttons);
+        }
+        nes.set_trace(None);
+        let stepped: Vec<u16> = rx.try_iter().collect();
+        let first = stepped.iter().zip(&traced).position(|(a, b)| a != b);
+        assert!(
+            first.is_none() && stepped.len() == traced.len(),
+            "stepped {} traced {} first difference {first:?}: {:04X?} vs {:04X?}",
+            stepped.len(),
+            traced.len(),
+            first.map(|i| &stepped[i.saturating_sub(3)..(i + 3).min(stepped.len())]),
+            first.map(|i| &traced[i.saturating_sub(3)..(i + 3).min(traced.len())])
+        );
+        assert_eq!((*nes.ram(), *nes.prg_ram()), framed);
+        assert_eq!(regs(&nes), framed_regs);
+        assert_eq!(nes.frame(), frame, "only run_frame counts frames");
+
+        nes.restore(&start);
+        let ppu_frame = nes.bus().ppu.frame_count;
+        while nes.bus().ppu.frame_count == ppu_frame {
+            nes.step_instruction(buttons);
+        }
+        assert_eq!((*nes.ram(), *nes.prg_ram()), framed);
+        nes.restore(&start);
+        nes.run_frame(buttons, false);
+    }
+}

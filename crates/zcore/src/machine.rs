@@ -349,6 +349,18 @@ impl ZCore {
         self.bus.trace = hook;
     }
 
+    /// Run one CPU instruction (and any interrupt it lets in) with the NES controller byte held, keeping the
+    /// PPU, APU and board in step: a debugger's single step, for tools that stop the game mid-frame (at a
+    /// routine's entry or return). Stepping with the same `buttons` until the PPU starts the next frame runs
+    /// the instructions [`ZCore::run_frame`] would run; the cycle count advances, the frame count does not (a
+    /// frame is counted only by `run_frame`), and no sound is logged.
+    pub fn step_instruction(&mut self, buttons: u8) {
+        self.bus.input.joypad_mut(Player::One).buttons = buttons;
+        let start = self.bus.cpu.cycle;
+        self.bus.clock_instr();
+        self.cycles += u64::from(self.bus.cpu.cycle.wrapping_sub(start));
+    }
+
     /// The emulator underneath, for tools that read internal state.
     #[doc(hidden)]
     pub const fn bus(&self) -> &Bus {
