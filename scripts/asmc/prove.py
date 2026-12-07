@@ -46,6 +46,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -452,13 +453,15 @@ def mutants(path, text=None):
 
 
 KILLERS_TRIED = 32      # the cases that killed the latest mutants, tried first on each mutant
-MUTANT_SECONDS = 300    # a mutant's run past this loops forever: killed
+MUTANT_TIMES = 4       # a mutant's run past this many times the clean run's (at least 10 s) loops forever: killed
 
 
-def mutation_scores(out, cc, cases, files, jobs=4):
+def mutation_scores(out, cc, cases, files, jobs=4, clean_seconds=60.0):
     """{file: (killed, total, [surviving ids])}. A mutant is killed by its first failing case: the cases that
     killed the latest mutants are tried first (`--cases`), and only a mutant they all pass runs every case (to
-    its first failure). `jobs` mutants at a time, each in its own copy of the C and of the objects."""
+    its first failure); one that runs past MUTANT_TIMES the clean run (`clean_seconds`) loops forever, killed.
+    `jobs` mutants at a time, each in its own copy of the C and of the objects."""
+    limit = max(10.0, MUTANT_TIMES * clean_seconds)
     with tempfile.TemporaryDirectory() as tmp:
         slots = queue.Queue()
         for i in range(max(1, jobs)):
@@ -484,9 +487,9 @@ def mutation_scores(out, cc, cases, files, jobs=4):
                 with lock:
                     first = killers[-KILLERS_TRIED:]
                 if first and run_harness(mout, cases, True, only_cases=first,
-                                         timeout=MUTANT_SECONDS).returncode != 0:
+                                         timeout=limit).returncode != 0:
                     return True
-                run = run_harness(mout, cases, first_fail=True, timeout=MUTANT_SECONDS)
+                run = run_harness(mout, cases, first_fail=True, timeout=limit)
                 if run.returncode == 0:
                     return False
                 m = re.search(r"^case (\d+) \S+ \d+ \d+ \d+ FAIL ", run.stdout, re.M)
@@ -594,7 +597,9 @@ def main(argv=None):
     spec_states = json.loads((args.out / "spec.json").read_text())["states"]
     is_poked = lambda state: isinstance(spec_states[int(state)], dict)
     proven = args.out / "proven.cover.txt"
+    clean = time.monotonic()
     run = run_harness(args.out, cases, cover=proven)
+    clean = time.monotonic() - clean
     if run.returncode != 0:
         sys.exit(f"harness failed: {run.stderr}")
     new_stats = lambda: {"played": 0, "swept": 0, "forced": 0, "poked": 0, "agree": 0, "mismatch": 0, "outside": 0,
@@ -667,7 +672,7 @@ def main(argv=None):
         rows.append(f"\nmutation score: not computed: {mismatches} calls mismatch")
     elif args.mutate:
         files = sorted({translated[n][3] for n in targets})
-        scores = mutation_scores(args.out, args.cc, cases, files, args.jobs)
+        scores = mutation_scores(args.out, args.cc, cases, files, args.jobs, clean)
         rows.append(f"\n{'mutation score':40} {'killed':>6} {'accepted':>8} {'of':>6}  score (killed or accepted)")
         for f, (killed, total, survivors) in scores.items():
             routine = Path(f).name
