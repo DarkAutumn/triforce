@@ -4555,6 +4555,10 @@ Losing all runs and never completing is the red line. (NOT maintaining 15-22% ga
 accept mediocrity when we can do better this round, if you have ideas or see the problem."
 
 - **The bar:** whole games from power on reach Dungeon 9's entrance at least as often as 2.0.2.0's (480 of 1000),
-  with hearts and bombs as good; Dungeon 9 from its entrance cleared at least 1 time in 20 (5%), hoping for far more;
-  a 2.0.3.0 that never finishes a game is the red line. The 15-22% whole-game rate of 2.x is not the bar.
+  with hearts and bombs as good. Dungeon 9 from its entrance: 1 in 20 or better is acceptable, hoping for far more.
+  The 15-22% whole-game rate of 2.x is not the bar.
+- **Corrected the same day** (the owner): "If nothing moves D9 meaningfully AFTER TRYING and EVEN IF that is no
+  clears, land the model and we will work on it. The minimum bar isn't 1 in 20, it's '(1 in 20)+ would be acceptable,
+  landing the model with no wins is acceptable if there's no reasonable forward progress from simple fixes alone',
+  and we'll pick it up there." So no Dungeon 9 result blocks the landing once the simple fixes have been tried.
 - **Time for Dungeon 9 experiments:** a day or two, where there is an idea with a reason behind it.
