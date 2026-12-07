@@ -49,7 +49,10 @@ zelda.h: regenerate it in your worktree to compile and prove; the lead regenerat
      states cut where it runs, kept in the store ($TRIFORCE_SHARED/asmc-states/<name>, ~/triforce-shared by
      default) and given to the proof with `--extra-states DIR ...` (played first; their calls are swept too):
      `scripts/asmc/moments.py` cuts them from the team's replays a few frames before a RAM condition becomes
-     true (`--when 'CurLevel == 3 and RoomId == 0x4D and ObjType[5] == 0x5D'`, Manhandla's last hand);
+     true (`--when 'CurLevel == 3 and RoomId == 0x4D and ObjType[5] == 0x5D'`, Manhandla's last hand). Replays:
+     ~/git/triforce/replays (D2-first and D3-first runs), ~/git/triforce/corpus/replays (golden runs to the
+     ending), the store's replays/ and /backup/triforce/replays/2.0.2.0/ (whole-game wins: late dungeons, Ganon,
+     the ending), ~/git/triforce-d9x86/target/d9x86/m/ (Dungeon 9 chains: baseline-*, patra-*);
      `scripts/asmc/places.py` puts Link in any overworld cave (`--caves all`) or dungeon room (`--room 3x4d
      --target X,Y`) with RAM set up (`--setup 'InvRupees=200 InvLetter=1'`) and walks him up to the wares, the
      person or the target. Look in the store for a set before cutting a new one; name new sets after the event.
