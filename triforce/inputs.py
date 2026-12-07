@@ -81,9 +81,9 @@ def check_harvested(config, states_dir=None) -> list[str]:
     """The harvested start states the family draws (``harvested_fraction`` > 0; none drawn: []); raises
     ``MissingInput`` when it draws them and its harvested dir holds none of its namespaces, or (2.0.3.0) when the
     harvest is not one it may draw (``arrivals.harvest_problems`` of the folder the family's states are in: the
-    harvest of another model than the task's ``arrivals_from``, of another route, or last validated against another
-    route, walk or state format than this checkout's; a task that names a model also needs the harvest to say what it
-    is of, its ``harvest.json``)."""
+    harvest of another model than the task's ``harvested_from``, else its ``arrivals_from``, of another route, or last
+    validated against another route, walk or state format than this checkout's; a task that names a model also needs
+    the harvest to say what it is of, its ``harvest.json``)."""
     if config.harvested_fraction <= 0:
         return []
     found = config.resolve_harvested_states(states_dir)
@@ -92,7 +92,8 @@ def check_harvested(config, states_dir=None) -> list[str]:
         raise MissingInput(f"{config.name} draws {config.harvested_fraction:.0%} of its resets from harvested start "
                            f"states and {folder} holds none ({_routes(config)}){_where('harvested', folder)}")
     from .arrivals import harvest_problems  # pylint: disable=import-outside-toplevel
-    problems = harvest_problems(Path(folder).parent, config.arrivals_from, config.to_dict().get('state_routes'))
+    problems = harvest_problems(Path(folder).parent, config.harvested_from or config.arrivals_from,
+                                config.to_dict().get('state_routes'))
     if problems:
         raise MissingInput(f"{config.name} draws {config.harvested_fraction:.0%} of its resets from harvested start "
                            f"states it may not draw: {'; '.join(problems)}")

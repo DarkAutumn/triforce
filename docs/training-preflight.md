@@ -204,12 +204,21 @@ whose every seed door falls back states no share (`chain_hp: 0`, `chain_bombs: 0
 ow-boulder, patra in 2.0.3.0): the native loader refuses a share with no arrival in any of the task's rooms, which
 `inputs.check_task` does not see (the track probe did; `lab.train` would have refused at its first env).
 
+**Where Link stands at the door** (M28): the walk saves one state a door, Link on one row (an E or W door) or column
+(N or S). A previous room played by another teacher may leave him elsewhere along that edge, and a teacher that only
+ever started on the walk's row may not know the room from another. Read the doors from a harvest of the team's whole
+games: `scripts/experiments/r42_door_positions.py HARVEST_DIR` (the walk's state's x, y beside the arrivals' median and
+spread, and the share 8 px or more off along the edge). A door where many arrivals stand off the walk's row is read
+from those arrivals before the teacher ships. 2.0.3.0: gen3-overworld/s1 played 0x4c from E 100 of 100 on the walk's
+row $85 and walked back out E from row $75, the row the team's moblin teacher leaves 0x4d on, in half the whole routes.
+
 **Behind it:** [M2](training-mistakes.md#m2-harvested-states-from-another-route-or-an-old-route-order-nov-22-nov-24),
 [M6](training-mistakes.md#m6-every-reset-drew-a-spawn-layout-the-route-never-brings-nov-25),
 [M18](training-mistakes.md#m18-gleeok-trained-above-the-hearts-the-chains-bring-and-its-evaluation-started-where-it-trained-nov-30-dec-1),
 [M21](training-mistakes.md#m21-goriya-trained-7x1b-with-goriyas-already-dead-dec-1-2),
 [M22](training-mistakes.md#m22-the-chain_hp-table-both-generations-drew-from-was-made-from-older-chains-than-the-starts-it-served-nov-20-dec-2),
-[M23](training-mistakes.md#m23-ganon-trained-at-twice-the-hearts-the-route-brings-to-9x42-nov-24-dec-3).
+[M23](training-mistakes.md#m23-ganon-trained-at-twice-the-hearts-the-route-brings-to-9x42-nov-24-dec-3),
+[M28](training-mistakes.md#m28-a-teacher-read-only-from-the-walks-states-missed-the-row-its-door-is-entered-on-dec-7).
 
 ## P2. Every input is of this code, this walk and this route
 
