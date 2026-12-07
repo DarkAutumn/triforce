@@ -50,6 +50,13 @@ shown, the one that ended last first: a job that ends joins that list at its top
 ever changes places.  A finished one leaves the list by itself 60 minutes after it ended, so the list never piles
 up; 'Clear finished' hides them at once, leaving the live ones, and jobs that start later still appear.
 
+A training run's Rooms tab (and its web card's Rooms) splits its family's success per start room and door, from
+its progress events' ``room/...`` metrics: over the last 50 iterations, episode-weighted, with each start's split
+(seed or harvested state, route or other layout), hits an episode and its share of the episodes; below, each room's
+success over training, smoothed the same way.  The Success chart draws the family's success smoothed beside the raw
+one: a family trains all its rooms at once, and an iteration's few finished episodes say mostly which rooms they
+came from (``SUCCESS_NOTE``).
+
 Reads ``training.json`` (the plan, rewritten atomically) and tails ``round.jsonl`` plus every ``<specialist>.jsonl``
 twice a second; see ``triforce/events.py`` for the format.  Self-contained (PEP 723 inline dependencies) but for
 ``triforce.jobqueue``, ``triforce.jobspeed`` and ``triforce.jobload`` (standard library only), imported from the
@@ -76,7 +83,7 @@ from urllib.parse import urlsplit
 
 from PySide6.QtCore import QObject, QPointF, QProcess, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetrics, QLinearGradient, QPainter, QPainterPath,
-                           QPalette, QPen)
+                           QPalette, QPen, QPolygonF)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel,
                                QMainWindow, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSplitter,
                                QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
@@ -445,7 +452,9 @@ def with_alpha(color: QColor, alpha: int) -> QColor:
 # ----------------------------------------------------------------------------------------------------------- model
 
 class JsonlTail:
-    """Incrementally reads complete lines appended to a JSONL file."""
+    """Incrementally reads complete lines appended to a JSONL file.  A progress event's metrics repeat the same keys
+    every iteration (a lab family's ~130); they share one string each (``sys.intern``), which keeps a lab run's four
+    2,500-iteration families in 55 MB instead of 218 MB."""
 
     def __init__(self, path: Path):
         self.path = path
@@ -480,6 +489,9 @@ class JsonlTail:
             except ValueError:
                 continue
             if isinstance(record, dict):
+                metrics = record.get('metrics')
+                if isinstance(metrics, dict):
+                    record['metrics'] = {sys.intern(key): value for key, value in metrics.items()}
                 events.append(record)
         return reset, events
 
@@ -513,6 +525,9 @@ class Run:
         self.progress: list[dict] = []
         self.errors: list[dict] = []
         self._series: dict[tuple[str, int, bool], tuple[int, int, list]] = {}
+        self._rooms: dict[str, list[tuple]] = {}
+        self._rooms_read = 0
+        self.web_drawn: tuple | None = None     # the web view's charts and rooms, and what they were drawn for
 
     @property
     def name(self) -> str:
@@ -813,6 +828,18 @@ class Run:
         """Mean of the metric over the last ``iterations`` progress events that have it, or None."""
         values = self.series(key)[-iterations:]
         return sum(value for _, value in values) / len(values) if values else None
+
+    def rooms(self) -> dict[str, list[tuple]]:
+        """The family's training per start room and door: '7:0x0d/W' -> [(iteration, episodes, successes, hits, then
+        each start's episodes and successes)] for each iteration that finished episodes there (``room_counts``), in
+        order.  Read once and extended with new progress events only; the caller must not change it."""
+        for event in self.progress[self._rooms_read:]:
+            iteration = event.get('iteration')
+            if isinstance(iteration, int):
+                for room, counts in room_counts(event.get('metrics') or {}).items():
+                    self._rooms.setdefault(room, []).append((iteration, *counts))
+        self._rooms_read = len(self.progress)
+        return self._rooms
 
 
 def process_started(pid: int, proc: Path = Path('/proc')) -> float | None:
@@ -1978,6 +2005,236 @@ def chain_lines(chain: dict | None) -> list[tuple[str, QColor]]:
     return lines
 
 
+# ------------------------------------------------------------------------------------------------------------ rooms
+# A family trains in all its start rooms at once (wallmaster: 7x0d and 1x45), and its success each iteration is the
+# share of the episodes that finished then that succeeded: with a few an iteration, mostly which rooms' episodes
+# happened to finish (others s1b's wallmaster over its last 200 iterations: 2.3 episodes an iteration, 1x45's 0.8 at
+# 98%, 7x0d's 0.9 at 3%; the family's rate 21% ± 28%).  The Rooms tab (and the web card's Rooms) splits it per start
+# room and door from the progress events' ``room/...`` metrics (``triforce.metrics``), counting episodes.
+
+ROOM_WINDOW = 50        # iterations the Rooms table counts and the smoothed success charts span
+# The starts a room's metrics split its episodes by: the start state (a seed, or one of the pool's harvested states)
+# and the enemy layout the reset rule served (the route's planned spawn cycle, or another reachable one).
+ROOM_STARTS = (('seed', 'seed'), ('harvested', 'harvested'), ('route', 'route layout'), ('other', 'other layout'))
+GAME_YAML = Path(__file__).resolve().parent / 'triforce' / 'game.yaml'
+SUCCESS_NOTE = (
+    "Success: the share of an iteration's finished episodes that ended in success (Link left by the route's door, "
+    "or met the room's own goal).\nA family trains in all its rooms at once, so each iteration's value mixes them: "
+    "with a few episodes an iteration it mostly says which rooms' episodes happened to finish.\n"
+    f"Smoothed: successes over episodes in the last {ROOM_WINDOW} iterations.  The Rooms tab splits it per room.")
+ROOM_NOTE = (
+    "Success: successes over episodes in the window, each episode once (an iteration that finished 5 episodes "
+    "weighs 5 times one that finished 1).  Seed / harvested: the start state; route / other layout: the enemy layout "
+    "the reset served.  Hits: steps that lost health, an episode.  The family's row counts every episode, curriculum "
+    f"starts too.  Charts: each room's success, smoothed the same way over {ROOM_WINDOW} iterations.")
+
+
+# Which metric keys are rooms': an event has up to 500 keys, the same every iteration, so each key is looked at once
+# (a 2,500-iteration family with 21 rooms read in 0.1 s, not 0.5).
+_ROOM_SEEN: set[str] = set()                # the metric keys looked at
+_ROOM_EPISODES: dict[str, str] = {}         # a room and door's ``.../episodes`` key -> the room and door
+_ROOM_KEYS: dict[str, tuple] = {}           # a room and door -> its rate's and hits' keys, each start's two
+
+
+def finite(value) -> float:
+    """A metric's number, 0 for a missing or non-finite one."""
+    return value if isinstance(value, (int, float)) and math.isfinite(value) else 0.0
+
+
+def room_counts(metrics: dict) -> dict[str, tuple[int, ...]]:
+    """One progress event's episodes per start room and door, as counts: '7:0x0d/W' -> (episodes, successes, hits,
+    then each start's (``ROOM_STARTS``) episodes and successes), from ``room/<level>:0x<room>[:cave]/<door>/episodes``,
+    ``.../success_rate``, ``.../hits`` (an episode) and each start's ``.../<start>_episodes`` and
+    ``.../<start>_success_rate``; a room is there only when episodes finished in it.  Rates times episodes, rounded:
+    the counts add up over iterations exactly.  Flat tuples of numbers: a family's 50,000 rooms' iterations are no
+    work for the garbage collector."""
+    new = metrics.keys() - _ROOM_SEEN
+    if new:
+        for key in new:
+            if key.startswith('room/') and key.endswith('/episodes'):
+                room = key[len('room/'):-len('/episodes')]
+                _ROOM_KEYS[room] = (f'room/{room}/success_rate', f'room/{room}/hits', tuple(
+                    (f'room/{room}/{start}_episodes', f'room/{room}/{start}_success_rate') for start, _ in ROOM_STARTS))
+                _ROOM_EPISODES[key] = room
+        _ROOM_SEEN.update(new)
+    counts = {}
+    for key in metrics.keys() & _ROOM_EPISODES.keys():
+        episodes = round(finite(metrics[key]))
+        if episodes <= 0:
+            continue
+        room = _ROOM_EPISODES[key]
+        rate, hits, start_keys = _ROOM_KEYS[room]
+        row = [episodes, round(finite(metrics.get(rate)) * episodes), round(finite(metrics.get(hits)) * episodes)]
+        for count_key, rate_key in start_keys:
+            count = round(finite(metrics.get(count_key)))
+            row += (count, round(finite(metrics.get(rate_key)) * count))
+        counts[room] = tuple(row)
+    return counts
+
+
+def yaml_value(text: str) -> str:
+    """A one-line YAML scalar without its comment and quotes."""
+    return text.split(' #', 1)[0].strip().strip('\'"')
+
+
+def read_room_names(path: Path = GAME_YAML) -> dict[tuple[int, int, bool], str]:
+    """game.yaml's room names: (level, room, in a cave) -> 'Second Factor' (its canonical mark ``*`` left off, as
+    ``triforce._native.game_rooms`` gives them); {} without the file.  The standard library alone reads it (the GUI
+    runs in ``uv run``'s environment, PySide6 and nothing else): each ``- level:`` entry's own ``location``,
+    ``in_cave`` and ``name`` lines, two spaces in (an exit's are deeper)."""
+    try:
+        lines = path.read_text(encoding='utf-8').splitlines()
+    except OSError:
+        return {}
+    entries: list[dict] = []
+    for line in lines:
+        if line.startswith('- level:'):
+            entries.append({'level': line[len('- level:'):]})
+        elif entries and line.startswith('  ') and line[2:3].isalpha():
+            key, colon, value = line[2:].partition(':')
+            if colon:
+                entries[-1].setdefault(key, value)
+    names = {}
+    for entry in entries:
+        name = yaml_value(entry.get('name', '')).rstrip('*').strip()
+        try:
+            key = (int(yaml_value(entry['level'])), int(yaml_value(entry.get('location', '')), 16),
+                   yaml_value(entry.get('in_cave', '')) == 'true')
+        except ValueError:
+            continue
+        if name:
+            names[key] = name
+    return names
+
+
+_ROOM_NAMES: dict | None = None
+
+
+def room_names() -> dict[tuple[int, int, bool], str]:
+    """``read_room_names`` of this checkout's game.yaml, read once."""
+    global _ROOM_NAMES  # pylint: disable=global-statement
+    if _ROOM_NAMES is None:
+        _ROOM_NAMES = read_room_names()
+    return _ROOM_NAMES
+
+
+def parse_room(room: str) -> tuple[int, int, bool, str] | None:
+    """'7:0x0d/W' -> (7, 0x0d, False, 'W'); '0:0x1f:cave/S' -> (0, 0x1f, True, 'S'); None for another text."""
+    place, _, door = room.partition('/')
+    parts = place.split(':')
+    try:
+        return int(parts[0]), int(parts[1], 16), parts[2:3] == ['cave'], door
+    except (IndexError, ValueError):
+        return None
+
+
+def room_order(room: str) -> tuple:
+    """Rooms by level, room and door (the unparsable ones last, by name)."""
+    parsed = parse_room(room)
+    return (0, *parsed) if parsed else (1, 0, 0, False, room)
+
+
+def room_label(room: str, names: dict | None = None) -> str:
+    """'7:0x0d/W' -> '7x0d W' in the owner's notation (``ox1f`` on the overworld, ``emu.room_text``), with
+    game.yaml's name where it has one: '3x59 E · Second Factor'."""
+    parsed = parse_room(room)
+    if parsed is None:
+        return room
+    level, number, cave, door = parsed
+    text = f"{'o' if level == 0 else level}x{number:02x}" + (' cave' if cave else '') + (f" {door}" if door else '')
+    name = (room_names() if names is None else names).get((level, number, cave))
+    return f"{text} · {name}" if name else text
+
+
+def room_rows(rooms: dict[str, list[tuple]], last: int, window: int = ROOM_WINDOW) -> list[dict]:
+    """Each room and door's training (``Run.rooms``) over the ``window`` iterations up to ``last``, episode-weighted:
+    {'room', 'episodes', 'rate' (successes / episodes: an iteration that finished 5 counts 5 times one that finished
+    1), 'hits' (an episode), 'share' (of the rooms' episodes), 'starts' ({start: (episodes, rate)}), 'last' (its last
+    iteration with episodes)}.  A room without episodes in the window keeps its row: rate, hits and share None."""
+    rows = []
+    for room in sorted(rooms, key=room_order):
+        totals = [0] * (3 + 2 * len(ROOM_STARTS))
+        for entry in rooms[room]:
+            if last - window < entry[0] <= last:
+                totals = [total + value for total, value in zip(totals, entry[1:])]
+        episodes, successes, hits, *starts = totals
+        rows.append({'room': room, 'episodes': episodes, 'rate': successes / episodes if episodes else None,
+                     'hits': hits / episodes if episodes else None,
+                     'starts': {start: (starts[2 * i], starts[2 * i + 1] / starts[2 * i])
+                                for i, (start, _) in enumerate(ROOM_STARTS) if starts[2 * i]},
+                     'last': rooms[room][-1][0] if rooms[room] else None})
+    total = sum(row['episodes'] for row in rows)
+    for row in rows:
+        row['share'] = row['episodes'] / total if row['episodes'] else None
+    return rows
+
+
+def rolling_rate(counts: list[tuple], window: int = ROOM_WINDOW) -> list[tuple[int, float]]:
+    """Success smoothed episode-weighted: at each iteration of ``counts`` ([(iteration, episodes, successes)] in
+    order) that has episodes in its window, the successes over the episodes of the ``window`` iterations up to it."""
+    points, first, episodes, successes = [], 0, 0, 0
+    for iteration, count, won in counts:
+        episodes, successes = episodes + count, successes + won
+        while counts[first][0] <= iteration - window:
+            episodes, successes = episodes - counts[first][1], successes - counts[first][2]
+            first += 1
+        if episodes > 0:
+            points.append((iteration, successes / episodes))
+    return points
+
+
+def family_counts(run: 'Run', skip: int = 0) -> list[tuple[int, int, int]]:
+    """The family's (iteration, episodes, successes) at each iteration that finished episodes (its progress events'
+    ``episodes`` and ``success_rate``: every episode, curriculum starts too)."""
+    rates = dict(run.series('success_rate', skip))
+    return [(iteration, round(count), round(rates[iteration] * count))
+            for iteration, count in run.series('episodes', skip) if count > 0 and iteration in rates]
+
+
+def room_sections(run: 'Run', window: int = ROOM_WINDOW) -> list:
+    """The Rooms tab's table (a BarList 'table' section: its header, then a row a room and door, then the family's)
+    over the last ``window`` iterations, and what its numbers are; [] for a run without room metrics."""
+    rooms = run.rooms()
+    if not rooms:
+        return []
+    last = run.iteration
+    rows = room_rows(rooms, last, window)
+    starts = [(start, label) for start, label in ROOM_STARTS if any(start in row['starts'] for row in rows)]
+    table = [['room · door', 'success', 'episodes', *[label for _, label in starts], 'hits/ep']]
+    for row in rows:
+        rate, episodes = row['rate'], row['episodes']
+        cells = [(room_label(row['room']), C.text if episodes else C.muted),
+                 (fmt_pct(rate), rate_color(rate) if episodes else C.faint),
+                 (f"{episodes} · {fmt_pct(row['share'])}" if episodes else f"0 · last it {row['last']}",
+                  C.text if episodes else C.faint)]
+        for start, _ in starts:
+            count, value = row['starts'].get(start, (0, None))
+            cells.append((f"{fmt_pct(value)} · {count}", rate_color(value)) if count else ('–', C.faint))
+        cells.append((f"{row['hits']:.1f}", C.muted) if episodes else ('–', C.faint))
+        table.append(cells)
+    family = [(count, won) for iteration, count, won in family_counts(run) if last - window < iteration <= last]
+    episodes = sum(count for count, _ in family)
+    rate = sum(won for _, won in family) / episodes if episodes else None
+    table.append([('family (every episode)', C.muted), (fmt_pct(rate), rate_color(rate) if episodes else C.faint),
+                  (str(episodes), C.muted), *[('', C.faint)] * len(starts), ('', C.faint)])
+    first = max(run.first_iteration + 1, last - window + 1)
+    return [('table', f"Rooms · last {window} iterations (it {first}–{last}) · episode-weighted", table),
+            ('text', 'What the numbers are', [(ROOM_NOTE, C.faint)])]
+
+
+def room_chart_data(run: 'Run', skip: int) -> list[tuple[str, list[dict]]]:
+    """Each room and door's success over training, smoothed episode-weighted over ``ROOM_WINDOW`` iterations
+    (``rolling_rate``), leaving out the run's first ``skip`` iterations: (title, series), in the table's order; the
+    line in its last value's colour."""
+    rooms, cutoff = run.rooms(), run.first_iteration + skip
+    charts = []
+    for room in sorted(rooms, key=room_order):
+        points = rolling_rate([entry[:3] for entry in rooms[room] if entry[0] > cutoff])
+        charts.append((room_label(room), [{'label': f'success ({ROOM_WINDOW} it)', 'points': points, 'width': 2.0,
+                                           'color': rate_color(points[-1][1]) if points else C.muted}]))
+    return charts
+
+
 # The training charts of a run (the Charts tab, the web view): key -> (title, value format, y scale, empty text).
 CHARTS = {
     'success': ('Success', fmt_pct, 'success', 'no data yet'),
@@ -2071,6 +2328,8 @@ def run_chart_data(run: Run, skip: int) -> dict[str, tuple[list[dict], list[tupl
             {'label': 'success', 'color': C.accent, 'points': run.series('success_rate', skip), 'width': 1.4,
              'alpha': 150},
             *[series for series in clip_series if series['points']],
+            # The same success, episode-weighted over the last ROOM_WINDOW iterations (``SUCCESS_NOTE``).
+            {'label': 'smoothed', 'color': C.text, 'points': rolling_rate(family_counts(run, skip)), 'width': 2.2},
             {'label': 'balanced', 'color': C.ok, 'points': run.series('balanced_success_rate', skip), 'width': 2.4},
         ], hlines),
         'reward': ([{'label': 'total', 'color': C.accent, 'points': run.series('reward/total', skip), 'area': True}],
@@ -3246,13 +3505,48 @@ class ChainCard(Clickable):
             y += 18
 
 
+# A chart line is stroked LINE_PIECE segments at a time, and the area under it filled without antialiasing.  Qt
+# strokes a polyline as one outline and fills it scanline by scanline, antialiased: a family whose success swings 0 to
+# 1 every iteration (wallmaster: 2 episodes an iteration) made one whose 2,000 segments cross every scanline, 250 ms a
+# chart and 1-3 s a run's eight (the owner, Dec 7: "a big UI hang" on picking it); in pieces of 8, 10-30 ms.  The area
+# is a faint gradient under the antialiased line: its own edge needs none (100-250 ms -> 5).
+LINE_PIECE = 8
+
+
+def decimate(points: list, x0: float, xspan: float, columns: int) -> tuple[list, list]:
+    """A series as a chart ``columns`` pixels wide can show it: (line, top).  ``line`` keeps each pixel column's
+    first, lowest, highest and last point, in order: the line through them covers the pixels the line through all of
+    them does.  ``top``: each column's highest point, the outline of the area under the line."""
+    line, top = [], []
+    scale = columns / xspan
+    start, count = 0, len(points)
+    while start < count:
+        column = int((points[start][0] - x0) * scale)
+        end = start + 1
+        while end < count and int((points[end][0] - x0) * scale) == column:
+            end += 1
+        low = high = start
+        for index in range(start + 1, end):
+            value = points[index][1]
+            if value < points[low][1]:
+                low = index
+            elif value > points[high][1]:
+                high = index
+        line.extend(points[index] for index in sorted({start, low, high, end - 1}))
+        top.append(points[high])
+        start = end
+    return line, top
+
+
 class LineChart(QWidget):
-    """Small line chart: x = iteration."""
+    """Small line chart: x = iteration.  Its title in capitals unless ``upper`` is off (a room's: '7x0d W' is the
+    owner's notation)."""
 
     def __init__(self, title: str, fmt=lambda v: f'{v:.2f}', *, scale='auto', legend_below=False,
-                 empty='no data yet'):
+                 empty='no data yet', upper: bool = True):
         super().__init__()
         self.title = title
+        self.upper = upper
         self.scale = scale
         self.fmt = fmt
         self.legend_below = legend_below
@@ -3294,7 +3588,7 @@ class LineChart(QWidget):
         p.drawRoundedRect(rect, 8, 8)
         p.setFont(font(9, QFont.Weight.Bold))
         p.setPen(C.muted)
-        title = self.title.upper()
+        title = self.title.upper() if self.upper else self.title
         p.drawText(QPointF(rect.left() + 12, rect.top() + 20), title)
         if self.legend_below:
             # Dedicated rows keep the metric definitions visible even in narrow windows or historical logs.
@@ -3326,9 +3620,9 @@ class LineChart(QWidget):
             p.setPen(C.faint)
             p.drawText(plot, Qt.AlignmentFlag.AlignCenter, self.empty)
             return
-        xs = [pt[0] for s in self.series for pt in s['points']]
+        x0 = min(s['points'][0][0] for s in self.series)        # points run in iteration order
+        x1 = max(s['points'][-1][0] for s in self.series)
         y0, y1 = self.y_bounds()
-        x0, x1 = min(xs), max(xs)
         xspan, yspan = (x1 - x0) or 1, (y1 - y0) or 1
 
         def at(px, py):
@@ -3353,28 +3647,31 @@ class LineChart(QWidget):
             p.setPen(QPen(color, 1, Qt.PenStyle.DashLine))
             p.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y))
             p.drawText(QRectF(plot.left() + 4, y - 15, 160, 14), Qt.AlignmentFlag.AlignLeft, label)
+        columns = max(1, int(plot.width()))
         for series in self.series:
             points = series['points']
-            path = QPainterPath(at(*points[0]))
-            for point in points[1:]:
-                path.lineTo(at(*point))
-            if series.get('area'):
-                area = QPainterPath(path)
-                area.lineTo(at(points[-1][0], y0))
-                area.lineTo(at(points[0][0], y0))
+            line, top = decimate(points, x0, xspan, columns)
+            if series.get('area') and len(points) > 1:
                 gradient = QLinearGradient(0, plot.top(), 0, plot.bottom())
                 gradient.setColorAt(0, with_alpha(series['color'], 70))
                 gradient.setColorAt(1, with_alpha(series['color'], 0))
-                p.fillPath(area, gradient)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(gradient)
+                p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+                p.drawPolygon(QPolygonF([at(*point) for point in top] + [at(top[-1][0], y0), at(top[0][0], y0)]))
+                p.setRenderHint(QPainter.RenderHint.Antialiasing)
             pen = QPen(with_alpha(series['color'], series.get('alpha', 255)), series.get('width', 2.0))
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            pen.setCapStyle(Qt.PenCapStyle.FlatCap)        # the pieces meet without overlapping
             p.setPen(pen)
             p.setBrush(Qt.BrushStyle.NoBrush)
             if len(points) == 1:
                 p.setBrush(series['color'])
                 p.drawEllipse(at(*points[0]), 3, 3)
             else:
-                p.drawPath(path)
+                corners = [at(*point) for point in line]
+                for start in range(0, len(corners) - 1, LINE_PIECE):
+                    p.drawPolyline(QPolygonF(corners[start:start + LINE_PIECE + 1]))
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(series['color'])
                 p.drawEllipse(at(*points[-1]), 3, 3)
@@ -3382,8 +3679,10 @@ class LineChart(QWidget):
 
 class BarList(QWidget):
     """Painted sections: ('bars', title, [(label, value 0..1 or None, text, color)]), ('grid', title,
-    [(label, value)]), ('text', title, [(text, color)])."""
+    [(label, value)]), ('table', title, [[column names], [(text, color)] a row...]), ('text', title,
+    [(text, color)])."""
     ROW = 24
+    TABLE_ROW = 21
 
     def __init__(self):
         super().__init__()
@@ -3416,6 +3715,17 @@ class BarList(QWidget):
                 for i, cell in enumerate(rows):
                     items.append(('cell', y + (i // per_row) * (cell_h + 4), cell_h, (i % per_row, cell_w, cell)))
                 y += math.ceil(len(rows) / per_row) * (cell_h + 4) if rows else 0
+            elif kind == 'table':
+                # each column as wide as its widest text; the first (the row's name) gives way when they don't fit
+                header, *body = rows
+                heading = QFontMetrics(font(8, QFont.Weight.DemiBold))
+                widths = [max([heading.horizontalAdvance(name.upper())]
+                              + [fm.horizontalAdvance(row[i][0]) for row in body]) + 16.0
+                          for i, name in enumerate(header)]
+                widths[0] = max(60.0, min(widths[0], width - 28 - sum(widths[1:])))
+                for i, row in enumerate([header, *body]):
+                    items.append(('row', y, self.TABLE_ROW, (row, widths, i == 0)))
+                    y += self.TABLE_ROW
             else:
                 for text, color in rows:
                     height = fm.boundingRect(0, 0, int(width - 28), 10000, int(Qt.TextFlag.TextWordWrap), text).height()
@@ -3470,6 +3780,21 @@ class BarList(QWidget):
                 p.setFont(font(8, QFont.Weight.DemiBold))
                 p.setPen(C.text)
                 p.drawText(cell, Qt.AlignmentFlag.AlignCenter, label)
+            elif kind == 'row':
+                cells, widths, header = payload
+                x = 14.0
+                p.setFont(font(8, QFont.Weight.DemiBold) if header else font(9))
+                for i, (cell, cell_w) in enumerate(zip(cells, widths)):
+                    text, color = (cell.upper(), C.muted) if header else cell
+                    box = QRectF(x, y, cell_w - 16, height) if i == 0 else QRectF(x, y, cell_w, height)
+                    p.setPen(color)
+                    p.drawText(box, (Qt.AlignmentFlag.AlignLeft if i == 0 else Qt.AlignmentFlag.AlignRight)
+                               | Qt.AlignmentFlag.AlignVCenter,
+                               p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(box.width())))
+                    x += cell_w
+                if header:
+                    p.setPen(QPen(C.border, 1))
+                    p.drawLine(QPointF(14, y + height - 1), QPointF(x, y + height - 1))
             else:
                 text, color = payload
                 p.setFont(font(9))
@@ -3497,7 +3822,9 @@ def scrolling(widget: QWidget) -> QScrollArea:
 
 
 class DetailPane(QWidget):
-    """Selected run (or the whole round): charts, evaluation, console log, events."""
+    """Selected run (or the whole round): charts, evaluation, rooms, console log, events.  The window redraws the
+    selected run on every progress event of its plan; the Rooms and Events tabs, costly and unseen most of the time,
+    are filled only while shown (``_when_shown``)."""
 
     def __init__(self):
         super().__init__()
@@ -3512,6 +3839,7 @@ class DetailPane(QWidget):
 
         self.charts = {key: LineChart(title, fmt, scale=scale, empty=empty)
                        for key, (title, fmt, scale, empty) in CHARTS.items()}
+        self.charts['success'].setToolTip(SUCCESS_NOTE)
         self.charts['bombs'].setToolTip(
             'Means per completed episode in each PPO iteration.\n'
             'Placed: bombs Link placed. Hits: enemy hits credited to bombs (the look-ahead credits a bomb\'s hits '
@@ -3546,6 +3874,21 @@ class DetailPane(QWidget):
         self.evaluation = BarList()
         self.tabs.addTab(scrolling(self.evaluation), 'Eval')
 
+        # A family's training per start room and door (``room_sections``), each room's success over training below.
+        self.rooms = BarList()
+        self.room_charts: list[LineChart] = []
+        rooms_page = QWidget()
+        rooms_layout = QVBoxLayout(rooms_page)
+        rooms_layout.setContentsMargins(0, 0, 0, 10)
+        rooms_layout.addWidget(self.rooms)
+        self.room_grid = QGridLayout()
+        self.room_grid.setContentsMargins(10, 0, 10, 0)
+        self.room_grid.setSpacing(10)
+        rooms_layout.addLayout(self.room_grid)
+        rooms_layout.addStretch(1)
+        self.rooms_tab = scrolling(rooms_page)
+        self.tabs.addTab(self.rooms_tab, 'Rooms')
+
         mono = font(9, mono=True)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
@@ -3562,6 +3905,22 @@ class DetailPane(QWidget):
         self._key = None
         self.skip_startup = True        # Window's 'skip startup' checkbox
         self._log_signature = None
+        self._pending: dict[int, object] = {}       # tab index -> what fills it once it is shown
+        self.tabs.currentChanged.connect(self._fill_pending)
+
+    def _when_shown(self, page: QWidget, fill):
+        """Fills ``page``'s tab now while it is shown, else once it is picked."""
+        index = self.tabs.indexOf(page)
+        if self.tabs.currentIndex() == index:
+            self._pending.pop(index, None)
+            fill()
+        else:
+            self._pending[index] = fill
+
+    def _fill_pending(self, index: int):
+        fill = self._pending.pop(index, None)
+        if fill is not None:
+            fill()
 
     def refresh(self, model: Training, selection, force: bool = False, job: dict | None = None,
                 place: int | None = None):
@@ -3597,6 +3956,8 @@ class DetailPane(QWidget):
         self.events.clear()
         self.log.clear()
         self._log_signature = None
+        self._pending.clear()
+        self._show_rooms(None, empty='')
 
     def _show_job(self, job: dict, view: dict):
         """A queue job without a log folder: its card (``job_view``: its counters as bars, its steps, who, what and
@@ -3628,7 +3989,28 @@ class DetailPane(QWidget):
         for key, (series, hlines) in run_chart_data(run, skip).items():
             self.charts[key].set_data(series, hlines, overlay)
         self.evaluation.set_sections(run_eval_sections(run), 'not evaluated yet')
-        self._set_events([(run.name, event) for event in run.events])
+        self._when_shown(self.rooms_tab, lambda: self._show_rooms(run, skip, overlay))
+        self._when_shown(self.events, lambda: self._set_events([(run.name, event) for event in run.events]))
+
+    def _show_rooms(self, run: Run | None, skip: int = 0, overlay: str = '',
+                    empty: str = 'pick a family: its training per start room and door'):
+        """The Rooms tab: a family's table (``room_sections``) over each room's success chart (``room_chart_data``,
+        ``skip`` and ``overlay`` as the Charts tab's); ``empty`` without a run (a plan picked, nothing)."""
+        sections, charts = (room_sections(run), room_chart_data(run, skip)) if run is not None else ([], [])
+        self.rooms.set_sections(sections, "no per-room numbers in this run's progress events" if run is not None
+                                else empty)
+        while len(self.room_charts) > len(charts):
+            chart = self.room_charts.pop()
+            self.room_grid.removeWidget(chart)
+            chart.deleteLater()
+        while len(self.room_charts) < len(charts):
+            chart = LineChart('', fmt_pct, scale='success', upper=False)
+            chart.setToolTip(ROOM_NOTE)
+            self.room_grid.addWidget(chart, len(self.room_charts) // 2, len(self.room_charts) % 2)
+            self.room_charts.append(chart)
+        for chart, (title, series) in zip(self.room_charts, charts):
+            chart.title = title
+            chart.set_data(series, [], overlay)
 
     # -- round
 
@@ -3690,12 +4072,16 @@ class DetailPane(QWidget):
         if errors:
             sections.append(('text', 'Errors', errors))
         self.evaluation.set_sections(sections, 'no chain results yet')
-        merged = [('round', event) for event in model.round_events]
-        for run in model.runs:
-            merged += [(run.name, event) for event in run.events
-                       if event.get('event') not in ('progress', 'eval_progress')]
-        merged.sort(key=lambda item: item[1].get('ts', 0))
-        self._set_events(merged)
+
+        def events():
+            merged = [('round', event) for event in model.round_events]
+            for run in model.runs:
+                merged += [(run.name, event) for event in run.events
+                           if event.get('event') not in ('progress', 'eval_progress')]
+            merged.sort(key=lambda item: item[1].get('ts', 0))
+            self._set_events(merged)
+        self._when_shown(self.events, events)
+        self._show_rooms(None)
 
     # -- text tabs
 
@@ -4405,6 +4791,7 @@ WEB_SCAN = 2.0              # seconds between log folder scans (the window's sca
 WEB_LOG_LINES = 15          # console log lines per card
 WEB_LOG_BYTES = 16 * 1024   # read from the end of a console log for them
 WEB_POINTS = 400            # chart points per series sent to the page (evenly thinned, the last one kept)
+WEB_ROOM_POINTS = 120       # a room's smoothed success chart's
 
 
 def json_safe(value):
@@ -4420,13 +4807,16 @@ def json_safe(value):
 
 def web_sections(sections: list) -> list:
     """BarList sections for the page: ['bars', title, [[label, value, text, color]]], ['grid', title, [[label,
-    value, color]]], ['text', title, [[text, color]]] (colors as #rrggbb)."""
+    value, color]]], ['table', title, [[column names], [[text, color]] a row...]], ['text', title, [[text, color]]]
+    (colors as #rrggbb)."""
     result = []
     for kind, title, rows in sections:
         if kind == 'bars':
             rows = [[label, value, text, color.name()] for label, value, text, color in rows]
         elif kind == 'grid':
             rows = [[label, value, rate_color(value).name()] for label, value in rows]
+        elif kind == 'table':
+            rows = [list(rows[0])] + [[[text, color.name()] for text, color in row] for row in rows[1:]]
         else:
             rows = [[text, color.name()] for text, color in rows]
         result.append([kind, title, rows])
@@ -4441,23 +4831,40 @@ def thin(points: list, limit: int = WEB_POINTS) -> list:
     return [points[round(i * step)] for i in range(limit)]
 
 
+def web_chart(key: str, title: str, fmt, scale: str, empty: str, overlay: str, series: list[dict], hlines,
+              note: str = '', points: int = WEB_POINTS, upper: bool = True) -> dict:
+    """One chart for the page, as ``LineChart`` draws it: y range, grid lines with their labels, the horizontal lines
+    inside the range, each series with at most ``points`` points (``thin``), its tooltip (``note``) and whether its
+    title is drawn in capitals."""
+    plotted = [s for s in series if s['points']]
+    y0, y1 = chart_bounds(scale, plotted, hlines)
+    return {
+        'key': key, 'title': title, 'upper': upper, 'empty': empty, 'overlay': overlay, 'y': [y0, y1], 'note': note,
+        'ticks': [[value, fmt(value)] for value in chart_ticks(scale, y0, y1)],
+        'hlines': [[value, color.name(), label] for value, color, label in hlines if y0 <= value <= y1],
+        'series': [{'label': s['label'], 'color': s['color'].name(), 'last': fmt(s['points'][-1][1]),
+                    'points': thin(s['points'], points), 'area': bool(s.get('area')), 'width': s.get('width', 2.0),
+                    'alpha': s.get('alpha', 255) / 255} for s in plotted]}
+
+
 def web_charts(run: Run, status: str) -> list[dict]:
-    """A run's training charts for the page, as the Charts tab draws them (startup skipped): y range, grid lines with
-    their labels, the horizontal lines inside the range and each series with points."""
+    """A run's training charts for the page, as the Charts tab draws them (startup skipped)."""
     skip, overlay = startup_skip(run, status, True)
-    charts = []
-    for key, (series, hlines) in run_chart_data(run, skip).items():
-        title, fmt, scale, empty = CHARTS[key]
-        plotted = [s for s in series if s['points']]
-        y0, y1 = chart_bounds(scale, plotted, hlines)
-        charts.append({
-            'key': key, 'title': title, 'empty': empty, 'overlay': overlay, 'y': [y0, y1],
-            'ticks': [[value, fmt(value)] for value in chart_ticks(scale, y0, y1)],
-            'hlines': [[value, color.name(), label] for value, color, label in hlines if y0 <= value <= y1],
-            'series': [{'label': s['label'], 'color': s['color'].name(), 'last': fmt(s['points'][-1][1]),
-                        'points': thin(s['points']), 'area': bool(s.get('area')), 'width': s.get('width', 2.0),
-                        'alpha': s.get('alpha', 255) / 255} for s in plotted]})
-    return charts
+    return [web_chart(key, *CHARTS[key], overlay, series, hlines, SUCCESS_NOTE if key == 'success' else '')
+            for key, (series, hlines) in run_chart_data(run, skip).items()]
+
+
+def web_rooms(run: Run, status: str) -> dict | None:
+    """A family's Rooms for the page, as the Rooms tab draws them: its table (``room_sections``) and each room's
+    success chart (``room_chart_data``, startup skipped; smoothed, so ``WEB_ROOM_POINTS`` points draw it: a family
+    can have ten rooms); None for a run without room metrics."""
+    if run.kind or not run.rooms():
+        return None
+    skip, overlay = startup_skip(run, status, True)
+    return {'sections': web_sections(room_sections(run)),
+            'charts': [web_chart(f'room{index}', title, fmt_pct, 'success', 'no episodes yet', overlay, series, [],
+                                 ROOM_NOTE, WEB_ROOM_POINTS, upper=False)
+                       for index, (title, series) in enumerate(room_chart_data(run, skip))]}
 
 
 def log_tail(path: Path | None, lines: int = WEB_LOG_LINES) -> list[str]:
@@ -4587,6 +4994,7 @@ def run_card(model: Training, run: Run, status: str, now: float) -> dict:
     metrics = (run.progress[-1].get('metrics') or {}) if run.progress else {}
     log = run.log_path
     outcomes = row_outcomes(run)
+    charts, rooms = web_drawings(run, status)
     return {
         **plan_fields(model), 'kind': run.kind or 'train', 'name': run.name,
         'family': run.entry.get('specialist') or (run.start or {}).get('specialist') or '',
@@ -4599,10 +5007,20 @@ def run_card(model: Training, run: Run, status: str, now: float) -> dict:
         'elapsed': fmt_duration(elapsed) if elapsed is not None else '', 'eta': fmt_duration(eta) if eta is not None
         else '', 'badge': web_badge(row_badge(run, status)), 'clips': fmt_clips(metrics),
         'act': str(run.entry.get('act') or (run.eval or {}).get('act') or ''), 'lines': [],
-        'charts': [] if run.kind else web_charts(run, status),
+        'charts': charts, 'rooms': rooms,
         'summary': web_sections(entry_summary(run, status)) if run.kind else [],
         'eval': web_sections(run_eval_sections(run)), 'log': log_tail(log), 'log_name': log.name,
     }
+
+
+def web_drawings(run: Run, status: str) -> tuple[list[dict], dict | None]:
+    """A run's charts and rooms for the page (``web_charts``, ``web_rooms``), drawn again only when its events or its
+    status change: the page asks every second, a family has a progress event every few seconds, and drawing a
+    2,500-iteration family's took 40 ms (a lab run's eight, the GUI's window waiting on them)."""
+    key = (len(run.events), status)
+    if run.web_drawn is None or run.web_drawn[0] != key:
+        run.web_drawn = (key, [] if run.kind else web_charts(run, status), web_rooms(run, status))
+    return run.web_drawn[1], run.web_drawn[2]
 
 
 def chain_card(model: Training, chain: dict, now: float) -> dict:
@@ -5016,6 +5434,12 @@ svg .co{font:700 12px system-ui,sans-serif;fill:var(--muted)}
   font-size:10.5px;font-weight:600}
 .tl{font-size:12.5px;margin:2px 0;overflow-wrap:anywhere}
 .empty{color:var(--faint);font-size:13px;padding:6px 0}
+.tw{overflow-x:auto}
+.rt{border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rt th{color:var(--muted);font-weight:700;font-size:11px;text-transform:uppercase;text-align:right;
+  padding:2px 0 3px 16px;border-bottom:1px solid var(--border)}
+.rt td{text-align:right;padding:2px 0 2px 16px;font-weight:600}
+.rt th:first-child,.rt td:first-child{text-align:left;padding-left:0}
 pre.log{margin:6px 0 0;background:#11141a;border-radius:8px;padding:8px 10px;color:#c9cfdb;
   font:12px/1.45 ui-monospace,"DejaVu Sans Mono",Menlo,Consolas,monospace;max-height:330px;overflow:auto;
   white-space:pre}
@@ -5068,6 +5492,11 @@ function sectionsHtml(sections, empty) {
       body = '<div class="cells">' + rows.map(([label, value, color]) =>
         `<span class="cell" title="${esc(label)} ${Math.round(pct(value))}%" ` +
         `style="background:${rgba(color, (60 + 150 * (value || 0)) / 255)}">${esc(label)}</span>`).join('') + '</div>';
+    } else if (kind === 'table') {
+      const [head, ...cells] = rows;
+      body = '<div class="tw"><table class="rt"><tr>' + head.map(name => `<th>${esc(name)}</th>`).join('') +
+        '</tr>' + cells.map(row => '<tr>' + row.map(([text, color]) =>
+          `<td style="color:${color}">${esc(text)}</td>`).join('') + '</tr>').join('') + '</table></div>';
     } else {
       body = rows.map(([text, color]) => `<div class="tl" style="color:${color}">${esc(text)}</div>`).join('');
     }
@@ -5078,8 +5507,9 @@ function sectionsHtml(sections, empty) {
 // One chart as the window's LineChart paints it: title, last values, grid, iteration range, reference lines, series.
 function chartSvg(chart) {
   const W = 420, H = 190, P = {l: 46, t: 32, w: W - 60, h: H - 52};
-  const title = chart.title.toUpperCase();
+  const title = chart.upper === false ? chart.title : chart.title.toUpperCase();
   let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(chart.title)}">` +
+    (chart.note ? `<title>${esc(chart.note)}</title>` : '') +
     `<rect x=".5" y=".5" width="${W - 1}" height="${H - 1}" rx="8" fill="var(--bg)" stroke="var(--border)"/>` +
     `<text x="12" y="20" class="ct">${esc(title)}</text>`;
   let x = W - 10;
@@ -5146,6 +5576,8 @@ function skeleton() {
     '<details class="d-charts" open><summary>Charts</summary><div class="charts main"></div>' +
     `<details class="d-more"${WIDE ? ' open' : ''}><summary>More charts</summary><div class="charts more"></div>` +
     '</details></details>' +
+    '<details class="d-rooms" open><summary>Rooms</summary><div class="sections rooms"></div>' +
+    '<div class="charts rooms"></div></details>' +
     '<details class="d-summary" open><summary>Summary</summary><div class="sections summary"></div></details>' +
     '<details class="d-eval" open><summary>Eval</summary><div class="sections eval"></div></details>' +
     `<details class="d-log"${WIDE ? ' open' : ''}><summary>Log</summary><pre class="log"></pre></details>`;
@@ -5209,6 +5641,13 @@ function update(el, card) {
       `<div class="empty">${esc(card.charts[0].overlay || card.charts[0].empty)}</div>`);
     $('.d-more', el).hidden = !plotted;
     if (plotted) setHTML($('.charts.more', el), card.charts.slice(MAIN_CHARTS).map(chartSvg).join(''));
+  }
+  // a family's training per start room and door (``web_rooms``): its table, each room's success chart
+  const rooms = card.rooms;
+  $('.d-rooms', el).hidden = !rooms;
+  if (rooms) {
+    setHTML($('.sections.rooms', el), sectionsHtml(rooms.sections, ''));
+    setHTML($('.charts.rooms', el), rooms.charts.map(chartSvg).join(''));
   }
   $('.d-summary', el).hidden = !card.summary.length;
   setHTML($('.summary', el), sectionsHtml(card.summary, ''));

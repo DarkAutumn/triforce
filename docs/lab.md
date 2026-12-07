@@ -544,7 +544,12 @@ folders below are named for the job instead (`<yymmdd>_<NNN>_<agent>-<task>-<sub
   `teacher_coeff` (the weight the iteration trained with), `losses/teacher_kl`, `losses/aux_*` and PPO's losses),
   then `train_end` and `end`. The GUI shows the run as one group with a row a family: the iteration of N, the
   family's success and hearts, "rows 31% · hits 0.70/ep · teacher 0.80 · aux hit 0.120"; the group's time left
-  is the families' (they train together).
+  is the families' (they train together). A family trains all its start rooms at once, so its success an
+  iteration says mostly which rooms' few episodes finished then (others s1b's wallmaster: 1x45 at 98%, 7x0d at 3%,
+  the family 21% ± 28%): its Success chart adds the success smoothed (successes over episodes, last 50
+  iterations), and its Rooms tab (the web card's Rooms) a row a start room and door from the `room/...` metrics:
+  success over the last 50 iterations episode-weighted, episodes and share, the seed / harvested and route / other
+  layout splits, hits an episode, then each room's smoothed success over training.
 - `triforce.lab.bench run` / `speed` and `triforce.lab.record`: `logs/<yymmdd>_<NNN>_lab-bench` (`-speed`,
   `-record`; `--logs-dir`), kind `eval`, one row (`events.progress_job`): the bench's episodes played of its total
   with the success so far after each key, the recorder's decisions recorded of its total.
