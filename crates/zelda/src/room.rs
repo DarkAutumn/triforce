@@ -489,9 +489,13 @@ impl Room {
     }
 
     /// Whether Link may step N or S through the tile pair at (col, row), (col + 1, row): the one vertical rule of both
-    /// the mask ([`Room::can_link_move_from`]) and the wavefront ([`Room::can_move`]). The game reads the larger of the
-    /// two tile values, so an overworld override tile beside a wall lets him through (M28, 2.0.3.0: 0:0x4c's E edge,
-    /// $DD/$DF on row 9; the wavefront's own rule, both tiles walkable, kept Link's tile off it there).
+    /// the mask ([`Room::can_link_move_from`]) and the wavefront ([`Room::can_move`]; it keeps its own E-column bound
+    /// and the `$1F` gap test). The game reads the larger of the two tile values, so an overworld override tile beside
+    /// a wall lets him through (M28, 2.0.3.0: 0:0x4c's E edge, $DD/$DF on row 9; the wavefront's own rule, both tiles
+    /// walkable, kept Link's tile off it there). A doorway corridor passes on either tile, so the wall columns beside
+    /// an N or S doorway step N/S on the wavefront too (no distance changes: they were already reached sideways). The
+    /// rule also narrows the old wavefront one way: `$8D`/`$91` beside a higher-valued ladder-crossing water tile is
+    /// blocked (the larger value is water, not an override); no room's ROM layout has that pair (scanned Dec 7).
     fn is_vertical_walkable(&self, col: i32, row: i32) -> bool {
         if !(0..ROWS).contains(&row) {
             return true;
@@ -1026,5 +1030,52 @@ mod tests {
         assert!(!ow.can_link_move_from(20 * 8, py, Direction::S) && !ow.can_move(20, 7, Direction::S));
         let south = ow.wavefront(&[Target::Tile((10, 14))], &[], &[], false);
         assert_eq!(south.get((10, 7)), Some(7));
+    }
+
+    /// The larger tile value decides whichever side the override is on: $DF left of $DD passes as $DD left of $DF does.
+    #[test]
+    fn the_vertical_rule_reads_the_pair_either_way_round() {
+        let mut tiles = [0x24u8; CELLS];
+        (tiles[index(10, 9)], tiles[index(11, 9)]) = (0xDF, 0xDD);
+        let ow = Room::new(MapLocation::new(0, 0x4c, false), &tiles, false);
+        assert!(ow.can_link_move_from(10 * 8, 9 * 8 + 45, Direction::S));
+        assert!(ow.can_move(10, 7, Direction::S) && ow.can_move(10, 9, Direction::N));
+        assert_eq!(ow.wavefront(&[Target::Tile((10, 14))], &[], &[], false).get((10, 7)), Some(7));
+    }
+
+    /// The one place the shared rule is narrower than the wavefront's old one (both tiles passable on their own): in a
+    /// ladder room with the ladder, the override $8D beside a ladder-crossing water tile $8E reads as the larger value,
+    /// water, so neither the mask nor the wavefront steps S through the pair; the crossing beside plain ground does. No
+    /// room's ROM layout has the pair (scanned Dec 7); this pins that the mask and the wavefront agree on it.
+    #[test]
+    fn an_override_beside_ladder_water_reads_as_the_water() {
+        let mut tiles = [0x24u8; CELLS];
+        (tiles[index(11, 9)], tiles[index(11, 10)]) = (0x8E, 0x8E);
+        tiles[index(10, 9)] = 0x8D;
+        let ow = Room::new(MapLocation::new(0, 0x17, false), &tiles, true);
+        assert_eq!(ow.ladder_axes[index(11, 9)], LADDER_V);
+        let py = 9 * 8 + 45;
+        assert!(!ow.can_link_move_from(10 * 8, py, Direction::S) && !ow.can_move(10, 7, Direction::S));
+        assert!(ow.can_link_move_from(11 * 8, py, Direction::S) && ow.can_move(11, 7, Direction::S));
+    }
+
+    /// A doorway corridor passes the vertical rule on either tile, so the wall column beside an open S doorway steps S
+    /// on the wavefront; it was reached sideways before, and its distance stays the door column's plus one.
+    #[test]
+    fn the_wall_beside_a_doorway_steps_down_without_moving_a_distance() {
+        let mut tiles = [FLOOR; CELLS];
+        for c in 0..COLS {
+            for r in 18..ROWS {
+                if c != 15 && c != 16 {
+                    tiles[index(c, r)] = 0xF6;
+                }
+            }
+        }
+        let uw = Room::new(MapLocation::new(4, 0x30, false), &tiles, false);
+        assert!(uw.corridor[index(15, 18)] && !uw.corridor[index(14, 18)]);
+        assert!(uw.can_move(14, 16, Direction::S) && uw.can_link_move_from(14 * 8, 18 * 8 + 45, Direction::S));
+        let south = uw.wavefront(&[Target::Tile((15, 20))], &[], &[], false);
+        assert_eq!(south.get((15, 16)), Some(4));
+        assert_eq!(south.get((14, 16)), Some(5));
     }
 }

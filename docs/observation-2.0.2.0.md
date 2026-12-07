@@ -431,8 +431,15 @@ column's meaning is unchanged; its values are corrected where two rules disagree
 (`Room::can_link_move_from`) and the game read the larger tile value with the overworld override: at 0:0x4c's E edge
 ($DD beside the override $DF, row 9) Link entering on row $75 could step S, yet his tile was off the wavefront, so
 `target` was blank (no direction, distance 1) and the PBRS potential missing there. Both now call
-`Room::is_vertical_walkable`. The horizontal steps already shared `Room::passable`. Wherever such a tile pair lies on
-the overworld, the wavefront, `target` and the shaping change with it.
+`Room::is_vertical_walkable`. The horizontal steps already shared `Room::passable`. Two more differences from the old
+wavefront rule: a doorway corridor now passes on either tile of the pair (it needed both), so the wall columns beside
+an N or S doorway (14 and 17, rows 0-2 and 18-21) take N/S steps, at the distances they already had sideways; and
+`$8D`/`$91` beside a higher-valued ladder-crossing water tile is now blocked (the mask's existing reading). A scan of
+every room's ROM layout (overworld with and without its secret, dungeons with doors shut and open, ladder on and off;
+Dec 7) found no such narrowing pair anywhere; the widenings are 409 pairs in 77 overworld rooms (an override with the
+larger value beside a wall or water: $DD/$DF 191, $D0/$D2 142, $AA/$AC and $AB/$AD 25 each, $9A/$9C 13, $8F/$91 6,
+and 7 beside water) and the dungeon doorway columns. Wherever such a pair lies, the wavefront, `target` and the
+shaping change with it.
 
 ### 1. The ringleader mark is gone (item 3)
 
