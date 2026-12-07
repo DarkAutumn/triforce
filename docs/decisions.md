@@ -4562,3 +4562,14 @@ accept mediocrity when we can do better this round, if you have ideas or see the
   landing the model with no wins is acceptable if there's no reasonable forward progress from simple fixes alone',
   and we'll pick it up there." So no Dungeon 9 result blocks the landing once the simple fixes have been tried.
 - **Time for Dungeon 9 experiments:** a day or two, where there is an idea with a reason behind it.
+
+## 2026-12-07 — Wallmaster gets a teacher of its own (the owner)
+
+Stage 1's `others` teacher (`gen3-others/s1b`, 7x0d without its exploration path) still hid in 7x0d after 1,062 of
+its episodes there, more than the Wallmaster-only arm B needed to learn to fight (963), while its other rooms were at
+0.89-1.00: in the group, 7x0d is about 14% of each update, in B most of it. A Wallmaster-only teacher
+(`gen3-wallmaster/s1`, B's setup, 1,500 iterations) fills both of the family's slots (`wallmaster@d3first` and
+`wallmaster@d3first:late`, after `@others` in the team spec). The owner: "Good plan. A standalone wallmaster teacher
+seems the correct thing to do. Wallmasters are sufficiently different from other enemies I'm surprised we haven't
+split it before." For the next generation: Wallmaster as its own group in `triforce/groups.yaml`, as the Wizzrobes
+were split out (round 40).
