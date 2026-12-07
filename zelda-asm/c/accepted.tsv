@@ -119,3 +119,6 @@ push-block.c	mutant	bank4/push-block.c: `#define PushBlockState_Done 2`: 2 -> 3	
 Rope_Update	branch	Rope_Update@CheckVertical+22	an always-taken branch: BCC right after BCS on the same carry (Rope_Update@CheckVertical); its fall-through is dead code
 rope.c	mutant	bank4/rope.c: `if (Math_Abs(dx, (s8)dx < 0) < InLineDistance) {`: 0 -> 1	equivalent: it differs only for dx = 0, and Math_Abs gives 0 for 0 either way (Math_Negate(0) = 0)
 rope.c	mutant	bank4/rope.c: `} else if (Math_Abs(dy, (s8)dy < 0) < InLineDistance) {`: 0 -> 1	equivalent: it differs only for dy = 0, and Math_Abs gives 0 for 0 either way (Math_Negate(0) = 0)
+tektite-boulder.c	mutant	bank4/tektite-boulder.c: `if (Math_Abs(dy, (s8)dy < 0) >= LandingDistance) {`: 0 -> 1	equivalent: it differs only for dy = 0, and Math_Abs gives 0 for 0 either way (Math_Negate(0) = 0)
+tektite-boulder.c	mutant	bank4/tektite-boulder.c: `if (kind >= Kind_Boulder)`: >= -> >	equivalent: it differs only for kind = Kind_Boulder, which it sets to Kind_Boulder anyway
+tektite-boulder.c	mutant	bank4/tektite-boulder.c: `if (Math_Abs(dy, (s8)dy < 0) >= LandingDistance) {`: < -> <=	equivalent: it differs only for dy = 0, and Math_Abs gives 0 for 0 either way (Math_Negate(0) = 0)
