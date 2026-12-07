@@ -975,29 +975,111 @@ def run_of_path(path) -> Optional[Run]:
 # Teams
 
 SLOT_LATE = ':late'
+# 2.0.3.0 (the owner, Dec 7): a room slot, ``family@route[ROOM]``, one room of a family on its route played by a run of
+# its own over the family's other slots there, whichever order a spec names them in (the chain picks the room's key
+# before the step's, ``zelda::game_map::room_policy``; ``registry.room_policy``).
+ROOM_OPEN, ROOM_CLOSE = '[', ']'    # zelda::game_map::POLICY_ROOM_OPEN, POLICY_ROOM_CLOSE
 
 
-def slot_key(family: str, route: Optional[str] = None, late: bool = False) -> str:
+def room_tag(level: int, room: int) -> str:
+    """The owner's name of a room (``emu.room_text``, ``zelda::game_map::room_tag``): ``7x0d``, ``ox1f``."""
+    return f"{'o' if level == 0 else level}x{room:02x}"
+
+
+def parse_room(text: str) -> str:
+    """A room in the owner's notation (``7x0d``, ``ox1f``, ``0x1f``) or as ``LEVEL:0xROOM`` (``7:0x0d``, ``7:0d``) ->
+    its tag (``room_tag``).  ValueError for anything else, a cave (``0:0x77:cave``) included: a room slot names a
+    room."""
+    value = text.strip().lower()
+    level, sep, room = value.partition(':')
+    if not sep:
+        level, sep, room = value.partition('x')
+    elif room.startswith('0x'):
+        room = room[2:]
+    level = '0' if level == 'o' else level
+    if (not sep or len(level) != 1 or not level.isdigit() or len(room) != 2
+            or any(c not in '0123456789abcdef' for c in room) or int(room, 16) >= 0x80):
+        raise ValueError(f"room {text!r}: a room in the owner's notation (7x0d, ox1f) or LEVEL:0xROOM (7:0x0d); "
+                         "a cave has no room slot")
+    return room_tag(int(level), int(room, 16))
+
+
+def split_room(key: str) -> tuple[str, Optional[str]]:
+    """A slot or policy key without its room, and the room a room slot's key names (``wallmaster@d3first[7x0d]`` ->
+    (``wallmaster@d3first``, ``7x0d``)); any other key as it is, None."""
+    if key.endswith(ROOM_CLOSE) and ROOM_OPEN in key:
+        base, _, room = key[:-len(ROOM_CLOSE)].partition(ROOM_OPEN)
+        return base, room
+    return key, None
+
+
+def slot_key(family: str, route: Optional[str] = None, late: bool = False, room: Optional[str] = None) -> str:
     """A team slot: ``family`` (today's ``promoted``), ``family@route`` (``promoted.<route>``), ``family@route:late``
-    (``late.<route>``)."""
+    (``late.<route>``), ``family@route[ROOM]`` (``room.<route>.<ROOM>``, a room slot: ``ROOM`` in the owner's
+    notation, ``parse_room``)."""
     if late and route is None:
         raise StoreError(f"{family}: a late slot names its route (family@route:late)")
-    return family + (f'@{route}' if route else '') + (SLOT_LATE if late else '')
+    if room is not None and (route is None or late):
+        raise StoreError(f"{family}: a room slot names its route and no late part (family@route[ROOM])")
+    return family + (f'@{route}' if route else '') + (SLOT_LATE if late else '') + (
+        '' if room is None else f'{ROOM_OPEN}{_room_tag(room, family)}{ROOM_CLOSE}')
+
+
+def _room_tag(room: str, key: str) -> str:
+    try:
+        return parse_room(room)
+    except ValueError as error:
+        raise StoreError(f"bad slot {key!r}: {error}") from None
 
 
 def split_slot(key: str) -> tuple[str, Optional[str], bool]:
-    """(family, route, late) of a slot key."""
-    late = key.endswith(SLOT_LATE)
-    base = key[:-len(SLOT_LATE)] if late else key
+    """(family, route, late) of a slot key; a room slot's room is ``slot_room``'s."""
+    base, room = split_room(key)
+    late = base.endswith(SLOT_LATE)
+    base = base[:-len(SLOT_LATE)] if late else base
     family, sep, route = base.partition('@')
-    if not family or (sep and not route) or (late and not route):
-        raise StoreError(f"bad slot {key!r}: family, family@route or family@route:late")
+    if not family or (sep and not route) or (late and not route) or (room is not None and (late or not route)) \
+            or ROOM_OPEN in base or ROOM_CLOSE in base:
+        raise StoreError(f"bad slot {key!r}: family, family@route, family@route:late or family@route[ROOM]")
+    if room is not None:
+        _room_tag(room, key)
     return family, (route or None), late
 
 
+def slot_room(key: str) -> Optional[str]:
+    """The room a room slot names, in the owner's notation (``wallmaster@d3first[7:0x0d]`` -> ``7x0d``); None for any
+    other slot."""
+    split_slot(key)
+    room = split_room(key)[1]
+    return None if room is None else _room_tag(room, key)
+
+
+def canonical_slot(key: str) -> str:
+    """A slot key as the store writes it (a room slot's room in the owner's notation: ``7:0x0d`` -> ``7x0d``)."""
+    return slot_key(*split_slot(key), room=slot_room(key))
+
+
+def check_room_slot(key: str):
+    """StoreError for a room slot naming a room its family does not play on its route (2.0.3.0: missing is an
+    error); nothing for any other slot."""
+    room = slot_room(key)
+    if room is None:
+        return
+    from . import registry  # pylint: disable=import-outside-toplevel
+    family, route, _ = split_slot(key)
+    try:
+        registry.check_room(family, route, room)
+    except ValueError as error:
+        raise StoreError(f"slot {key}: {error}") from None
+
+
 def pointer_name(key: str) -> str:
-    """The legacy pointer file a slot is: ``promoted``, ``promoted.<route>``, ``late.<route>``."""
+    """The legacy pointer file a slot is: ``promoted``, ``promoted.<route>``, ``late.<route>``,
+    ``room.<route>.<room>``."""
     _, route, late = split_slot(key)
+    room = slot_room(key)
+    if room is not None:
+        return f'room.{route}.{room}'
     return ('late' if late else 'promoted') + (f'.{route}' if route else '')
 
 
@@ -1050,11 +1132,14 @@ def _team_sha256(slots: dict) -> str:
 
 def create_team(name: str, slots: dict, source: str, note: Optional[str] = None, entry: str = LEAD) -> dict:
     """Writes ``teams/<name>.json`` (read-only, never changed): per slot key (``slot_key``) the sealed run's
-    identity, checkpoint SHA-1, act mode and hit head (``slot_of``).  The lead's."""
+    identity, checkpoint SHA-1, act mode and hit head (``slot_of``); a room slot of a room its family does not play
+    on its route is refused (``check_room_slot``).  The lead's."""
     if not name or '/' in name or name == paths.CURRENT or '+' in name:
         raise StoreError(f"bad team name {name!r}")
     for key, slot in slots.items():
-        split_slot(key)
+        if key != canonical_slot(key):
+            raise StoreError(f"team {name}: slot {key} is written {canonical_slot(key)}")
+        check_room_slot(key)
         row = get_run(parse_run(slot['run']))
         if row['status'] != SEALED or row['sha1'] != slot['sha1']:
             raise StoreError(f"team {name}: slot {key} names {slot['run']} ({row['status']}, sha1 {row['sha1']}), "
@@ -1115,14 +1200,33 @@ def check_spec_name(name: str, what: str = 'run'):
                          f"NAME+SLOT=FAMILY/RUN): no spec could name it; choose a name without it")
 
 
+def check_room_slot(key: str):
+    """StoreError for a room slot naming a room its family does not play on its route (2.0.3.0: missing is an
+    error); nothing for any other slot."""
+    room = slot_room(key)
+    if room is None:
+        return
+    from . import registry  # pylint: disable=import-outside-toplevel
+    family, route, _ = split_slot(key)
+    try:
+        registry.check_room(family, route, room)
+    except ValueError as error:
+        raise StoreError(f"slot {key}: {error}") from None
+
+
 def apply_override(slots: dict, key: str, value: str) -> list[str]:
-    """Sets ``slots[key]`` to sealed run ``value`` (``RUN`` alone: of the slot's family), or for ``@GROUP`` every
-    slot of ``group_slots(GROUP)`` to ``FAMILY/RUN``; returns the slot keys set."""
+    """Sets ``slots[key]`` to sealed run ``value`` (``RUN`` alone: of the slot's family; a room slot's key as the
+    store writes it, ``canonical_slot``, its room one the family plays on its route), or for ``@GROUP`` every slot of
+    ``group_slots(GROUP)`` to ``FAMILY/RUN``; returns the slot keys set.  A group or family slot never sets a room
+    slot, which plays its room over them (``registry.room_policy``): the order overrides are applied in matters
+    between groups and family slots alone."""
     if key.startswith(GROUP_SLOT):
         if '/' not in value:
             raise StoreError(f"{key}={value}: a group's run is FAMILY/RUN (a group has no family of its own)")
         keys, slot = group_slots(key[len(GROUP_SLOT):]), slot_of(parse_run(value))
     else:
+        key = canonical_slot(key)
+        check_room_slot(key)
         keys, slot = [key], slot_of(parse_run(value, split_slot(key)[0]))
     for each in keys:
         slots[each] = dict(slot)
@@ -1131,20 +1235,22 @@ def apply_override(slots: dict, key: str, value: str) -> list[str]:
 
 def parse_team_spec(spec: str) -> tuple[str, list[tuple[str, str]]]:
     """``NAME[+SLOT=RUN]...`` (``2.0.0.13+zol@d3first=r40-x-s401+darknut=darknut/r41-y``; ``+@GROUP=FAMILY/RUN``: the
-    run in every slot of a group's families, ``group_slots``) -> (NAME, [(slot or @GROUP, run)]); NAME ``current`` is
-    the team of record."""
+    run in every slot of a group's families, ``group_slots``; ``+family@route[ROOM]=RUN``: a room slot, its key as the
+    store writes it, ``canonical_slot``) -> (NAME, [(slot or @GROUP, run)]); NAME ``current`` is the team of record.
+    A room slot naming a room its family does not play on its route is refused (``check_room_slot``)."""
     base, *rest = spec.split(SPEC_SEPARATOR)
     overrides = []
     for part in rest:
         key, sep, value = part.partition('=')
         if not sep or not key or not value:
             raise StoreError(f"--team {spec}: each override is +SLOT=RUN (SLOT: family, family@route, "
-                             f"family@route:late or @GROUP; RUN: RUN or FAMILY/RUN; a name holding "
+                             f"family@route:late, family@route[ROOM] or @GROUP; RUN: RUN or FAMILY/RUN; a name holding "
                              f"{SPEC_SEPARATOR!r} cannot be written in a spec), not {part!r}")
         if key.startswith(GROUP_SLOT):
             group_slots(key[len(GROUP_SLOT):])
         else:
-            split_slot(key)
+            key = canonical_slot(key)
+            check_room_slot(key)
         overrides.append((key, value))
     return base or paths.CURRENT, overrides
 
@@ -1155,7 +1261,9 @@ def effective_team(spec: str) -> dict:
     set (a group's expanded), ``groups`` each group's run.  An override's run is a sealed store run (``RUN`` alone: of
     the slot's family).  This dict is what a run, a chain and an evaluation record as the team they played.  Each
     ``@GROUP`` says on stderr which slots it filled: they come from this checkout's ``triforce/groups.yaml``, so one
-    spec fills other slots in a checkout whose groups differ."""
+    spec fills other slots in a checkout whose groups differ.  A room slot (``family@route[ROOM]``) is a key no group
+    or family slot sets, and it plays its room over them: room over family over group whatever the order written (the
+    order still decides between a group and a family slot, as it always has)."""
     base_name, overrides = parse_team_spec(spec)
     base = read_team(base_name)
     slots = {key: dict(slot) for key, slot in base['slots'].items()}
@@ -1187,7 +1295,8 @@ def team_record(team: dict) -> dict:
 
 def write_view(team: dict, into: Path, evaluations: bool = True, readonly: bool = True) -> Path:
     """Writes the old-style models folder of ``team`` into ``into`` (which must not exist or be empty):
-    ``<family>/<pointer>`` files (``promoted``, ``promoted.<route>``, ``late.<route>``) naming each slot's run, and
+    ``<family>/<pointer>`` files (``promoted``, ``promoted.<route>``, ``late.<route>``, ``room.<route>.<room>``,
+    ``pointer_name``) naming each slot's run, and
     ``<family>/<run>/`` per run: links to every file of the sealed run, an ``act`` file (``<mode> <sha1>``, the
     slot's), and (``evaluations``) links to the evaluations filed for the run (the latest of each name).  The folder
     is made read-only (``readonly``): a tool that would write into a run through it fails.  What ``--team`` plays,

@@ -389,7 +389,8 @@ pub struct RoomRecord {
     pub in_cave: bool,
     pub specialist: String,
     /// The policy that played the visit when it is not the family's own (round 32: `family@route`, the route's own
-    /// run before its `own_models_until` step; `ChainEnv::route_parts`). JSON `policy`, absent for None.
+    /// run before its `own_models_until` step; 2.0.3.0: `family@route[7x0d]`, the room's slot;
+    /// `ChainEnv::route_parts`). JSON `policy`, absent for None.
     pub policy: Option<String>,
     pub steps: u64,
     pub frames: u64,
@@ -697,9 +698,11 @@ pub struct ChainEnv<N: Nes, St: StateStore<N::State>> {
     /// follows the network in it, `runner.chain_config`), replacing [`GameData::chain_specialist`]'s. A key without
     /// one plays its family's (`F`), else the data's.
     pub configs: HashMap<String, Arc<SpecialistConfig>>,
-    /// The route-part policy keys the caller has a policy for (`family@route`, round 32;
-    /// `zelda::GameMap::step_policy`): a room on a step before the route's `own_models_until` is played by its
-    /// family's key there when it is one of these, else (and on every other step) by the family's own key.
+    /// The route-part and room-slot policy keys the caller has a policy for (`family@route`, round 32;
+    /// `zelda::GameMap::step_policy`; `family@route[7x0d]`, 2.0.3.0, `zelda::game_map::room_policy`): a room whose
+    /// room slot is one of these is played by it on every step; else a room on a step before the route's
+    /// `own_models_until` is played by its family's key there when it is one of these, else (and on every other
+    /// step) by the family's own key.
     pub route_parts: HashSet<String>,
     pub route: Route,
     /// Run cap (`DEFAULT_MAX_STEPS`).
@@ -847,10 +850,17 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         self.current.as_ref().map(|c| &*c.name)
     }
 
-    /// The policy key that plays `family`'s room on route step `step` (the room's step, or off the route the run's
-    /// last: a wrong exit stays in its part; None: the family's own): the step's key (`zelda::GameMap::step_policy`)
-    /// when the caller has a policy for it ([`ChainEnv::route_parts`]).
-    fn policy_key(&self, map: &zelda::GameMap, step: Option<usize>, family: &str) -> String {
+    /// The policy key that plays `family`'s room `location` on route step `step` (the room's step, or off the route
+    /// the run's last: a wrong exit stays in its part; None: the family's own): the room's slot
+    /// (`zelda::game_map::room_policy`) when the caller has a policy for it, whatever the step (a room slot is over
+    /// the family's keys, whichever order a team spec names them in); else the step's key
+    /// (`zelda::GameMap::step_policy`) when the caller has a policy for it ([`ChainEnv::route_parts`]).
+    fn policy_key(&self, map: &zelda::GameMap, step: Option<usize>, family: &str, location: MapLocation) -> String {
+        if let Some(room) = zelda::game_map::room_policy(family, &self.route.name, location)
+            && self.route_parts.contains(&room)
+        {
+            return room;
+        }
         match step.map(|k| map.step_policy(&self.route.name, k, family)) {
             Some(key) if self.route_parts.contains(&key) => key,
             _ => family.to_owned(),
@@ -1704,7 +1714,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             };
             let index = result.rooms.len();
             let part_step = on_step.or_else(|| result.rooms.iter().rev().find_map(|r| r.step));
-            let key = self.policy_key(&map, part_step, &name);
+            let key = self.policy_key(&map, part_step, &name, location);
             let result = self.result.as_mut().unwrap();
             let mut record =
                 RoomRecord::new(index, location, &name, &state, keys, "in-progress", self.clips_allowed);

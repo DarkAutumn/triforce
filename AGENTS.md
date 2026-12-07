@@ -81,7 +81,10 @@ there).
 - **The shared store** (`~/triforce-shared/`; `docs/data-layout.md`, `docs/store-paths.md`, `docs/lab.md`): runs as
   `<name>/<run>` with numbered checkpoints addressable as `<name>/<run>-itNNNNNN`; a team spec is `current` (2.0.0.15's
   store team) plus slots: `current+@GROUP=gen1-GROUP/RUN` fills every member family of a group (`groups.yaml`; after
-  the Wizzrobe split `@others` no longer covers `wizzrobe`: add `+@wizzrobe=...`). Teachers train with `python -m
+  the Wizzrobe split `@others` no longer covers `wizzrobe`: add `+@wizzrobe=...`); a later `+family@route=RUN` or
+  `+@GROUP=` wins over an earlier one; `'+wallmaster@d3first[7x0d]=RUN'` (quoted: `[`) is a **room slot**, that one
+  room by its own run over the family's and group's slots whatever the order written, a room the family doesn't play
+  there refused (Dec 7; `docs/data-layout.md` "A team", `docs/lab.md` "A room slot"). Teachers train with `python -m
   triforce.lab.train --name gen1-GROUP --run-id RUN --group GROUP [--load NAME/RUN or path]` (a `--load` of a network
   without a newer token group widens it with zero weights). Chains of a team: `triforce eval-batch NAME --team SPEC
   --chain 'SEG: --runs N --act model --route d3first --from STATE --stop-at step:N'`, through `triforce job run

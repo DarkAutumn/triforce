@@ -783,6 +783,17 @@ The teacher of a row is the network that plays its family's rooms today (`regist
 family's `promoted`, or `promoted.d3first` for `family@d3first`; `--teacher KEY=CKPT` overrides), on the GPU, run
 once per rollout over its family's rows in batches of 4096 (`lab.collect.Teachers`).
 
+**A room slot** (2.0.3.0, the owner, Dec 7; `docs/data-layout.md` "A team": `wallmaster@d3first[7x0d]`, that room
+played by a run of its own) is a key of its own in the lab: `--families wallmaster@d3first
+'wallmaster@d3first[7x0d]'` trains or records the room's key on its room alone and the family's key on its other
+rooms (`lab.collect.room_task`: the task's `rooms` and start states cut to them; a glob over both rooms becomes its
+states' names; the curriculum off where every kept seed is declared untracked; a task drawing harvested states is
+refused, its harvest is not split by room), so every row of 7x0d is labelled, and with `--actor teacher` played, by
+the room's teacher and every row of 1x45 by the family's. The room's teacher is the team's `room.<route>.<room>` run
+(`registry.policy_checkpoint`), or `--teacher 'wallmaster@d3first[7x0d]=CKPT'`. A key whose teacher is the team's and
+whose family has a room slot in that team is refused without the room's key (`lab.collect.check_room_slots`: its
+room's rows would be the family teacher's).
+
 - **With PPO** (`--mode ppo`): `loss += c · KL(teacher ‖ student)` over the 352 joint actions (the exact factored
   KL: kind, direction and duration together), plus `--teacher-value-coeff` · ½(V − V_teacher)² (off by default:
   teachers' values are on their own reward scales). The weight `c` is `--teacher-coeff` for `--teacher-hold`
@@ -813,7 +824,8 @@ The generation (2.0.1.0) trains group and boss teachers with `lab.train --group 
 learns from them; only the student is versioned and tested. Stage 2 is four commands, in order, each a job of the
 queue (`triforce job run ... --`); round 38 made its one network this way (`docs/experiments/round38-one.md`), and
 its numbers are the defaults and the scale below. A teacher is named per family or per group by run: a store run
-`NAME/RUN`, a run dir, a `ckpt.pt` or a team slot `family@route[:late]` (`train.resolve_warm_start`).
+`NAME/RUN`, a run dir, a `ckpt.pt` or a team slot `family@route[:late]` or `family@route[ROOM]`
+(`train.resolve_warm_start`).
 
 1. **Record the teachers' play** (`scripts/experiments/r36_merge_record.py`):
 
@@ -834,7 +846,11 @@ its numbers are the defaults and the scale below. A teacher is named per family 
    envs in round 40's proof; `4:0.25` is what the lab's trainings use). Refused: a key without a named teacher
    once any is named (never today's team in its place), and a teacher (or `--student`) that reads a block whose
    switch is off in the task (`lab.recipe.network_reads`: it would read zeros). Without any `--teacher` it records
-   the team in use's networks (`late.<route>` over `promoted` for a bare key), as round 38 did.
+   the team in use's networks (`late.<route>` over `promoted` for a bare key), as round 38 did, and the team's room
+   slots on `--state-route` as keys of their own (each its room alone, its family's keys the other rooms: "A room
+   slot" above). A room slot's key is recorded by its own `--keys 'family@route[ROOM]'` and named by its own
+   `--teacher 'family@route[ROOM]=NET'` (a family's `--teacher` names every key of it but a room slot's); each
+   `entries` state of that room goes to the room's key.
    `--sources rooms --harvest DIR` adds an every-room harvest (`eval-chain --harvest DIR --harvest-every-room`):
    the room entries a chain makes from a room of the same family, which the handoff harvest never saves.
 2. **Cache** (`scripts/experiments/r36_merge_distill.py cache --data DATA [DATA2...] --cache CACHE`): every shard

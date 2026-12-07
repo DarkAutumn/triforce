@@ -20,12 +20,13 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import torch
 
-from . import __version__, _native, replay
+from . import __version__, _native, replay, store
 from .paths import SPECIALISTS_DIR, STATES_DIR
 from .provenance import (checkpoint_description, checkpoint_label, code_version, data_hash, has_hit_head,
                          location_text, models_header, network_description, replay_models)
-from .registry import (CHECKPOINT_NAME, DEFAULT_ACT, act_mode, checkpoint_sha1, load_checkpoint, load_model,
-                       own_models_until, parse_act, policy_checkpoint, route_part_key, route_policy, split_policy)
+from .registry import (CHECKPOINT_NAME, DEFAULT_ACT, act_mode, canonical_policy, check_room, checkpoint_sha1,
+                       load_checkpoint, load_model, own_models_until, parse_act, policy_checkpoint, room_keys,
+                       room_policy, route_part_key, route_policy, split_policy)
 from .replay import ReplayDir
 from .specialist import SpecialistConfig, list_specialists, load_specialist
 from .zelda_enums import MapLocation
@@ -499,8 +500,9 @@ def check_overrides(overrides: Dict[str, str], configs: Optional[Dict[str, Speci
                     networks: Optional[Dict[str, object]] = None, names: Optional[Iterable[str]] = None,
                     route: Optional[str] = None) -> set:
     """``Policies``' checks of its ``checkpoints`` overrides, loading no model (an entry point makes them before it
-    waits its turn): known specialists, a route's part only on its route, a checkpoint file at each path; raises
-    ``RunnerError``.  Returns the known specialists (``names``, else every one, with the given networks' and configs')."""
+    waits its turn): known specialists, a route's part only on its route, a room slot (``family@route[ROOM]``) only
+    on its route and of a room its family plays there, a checkpoint file at each path; raises ``RunnerError``.
+    Returns the known specialists (``names``, else every one, with the given networks' and configs')."""
     known = (set(names if names is not None else list_specialists())
              | {split_policy(key)[0] for key in networks or {}} | set(configs or {}))
     unknown = sorted(key for key in overrides if split_policy(key)[0] not in known)
@@ -508,8 +510,16 @@ def check_overrides(overrides: Dict[str, str], configs: Optional[Dict[str, Speci
         raise RunnerError(f"--checkpoint for unknown specialist(s) {unknown}; known: {sorted(known)}")
     parts = own_models_until(route) is not None
     for key in [*overrides, *(networks or {})]:
-        part = split_policy(key)[1]
-        if part is not None and (part != route or not parts):
+        family, part = split_policy(key)
+        room = store.split_room(key)[1]
+        if room is not None:
+            if part != route:
+                raise RunnerError(f"{key}: a room slot plays only on the route it names (this chain plays {route})")
+            try:
+                check_room(family, route, room)
+            except ValueError as error:
+                raise RunnerError(f"{key}: {error}") from None
+        elif part is not None and (part != route or not parts):
             raise RunnerError(f"{key}: a route's part is played only on a route with own_models_until, "
                               f"the route it names (this chain plays {route})")
     for name, path in overrides.items():
@@ -557,6 +567,14 @@ def check_inputs(key: str, reads: Dict[str, str], config: SpecialistConfig, rout
                       f"{family} has the switch on, or give it a config that does (--specialist-config)")
 
 
+def _policy_key(key: str) -> str:
+    """``registry.canonical_policy``, a bad room a ``RunnerError``."""
+    try:
+        return canonical_policy(key)
+    except ValueError as error:
+        raise RunnerError(f"{key}: {error}") from None
+
+
 class Policies:
     """The specialists' Rust networks for a chain pool, in policy-index order, plus why the others are missing.
 
@@ -564,10 +582,14 @@ class Policies:
     ``own_models_until`` also ``family@route`` for a family with a run promoted for the route, which plays the
     family's rooms before that step (the engine picks a step's key, ``zelda::GameMap::step_policy``); the family's
     key plays its default run there, or its ``late.<route>`` where it has one (round 38).  On a route without the key a
-    family's ``promoted.<route>`` plays every step under the family's key (phase X).
+    family's ``promoted.<route>`` plays every step under the family's key (phase X).  A room slot
+    ``family@route[ROOM]`` (2.0.3.0, ``registry.room_policy``: the family's ``room.<route>.<room>``) plays that room
+    on every step of the route, over the family's other keys (the engine looks for the room's key first,
+    ``zelda::game_map::room_policy``).
 
-    ``checkpoints`` (key -> checkpoint file or run dir) overrides the registry's run: a family's key both parts, a
-    ``family@route`` key the route's part only; ``networks`` (key -> a ``ZeldaPolicy``) supplies a model directly
+    ``checkpoints`` (key -> checkpoint file or run dir) overrides the registry's run: a family's key both parts and
+    its rooms (but a room slot overridden itself), a ``family@route`` key the route's part only, a room slot's key
+    its room only; ``networks`` (key -> a ``ZeldaPolicy``) supplies a model directly
     (a family's for both parts); ``specialist_configs`` (family -> config) replaces a specialist's config at runtime,
     else each slot plays with ``chain_config``, by the network in it: its family's own task with the route task's
     observation switches, and the route task's rules of play too where the network reads the generation's blocks.  A
@@ -581,9 +603,9 @@ class Policies:
                  networks: Optional[Dict[str, object]] = None, names: Optional[Iterable[str]] = None,
                  route: Optional[str] = None, headless: Iterable[str] = ()):
         # pylint: disable=too-many-arguments, too-many-positional-arguments, too-many-locals
-        overrides = dict(checkpoints or {})
+        overrides = {_policy_key(key): path for key, path in (checkpoints or {}).items()}
         configs = dict(specialist_configs or {})
-        given = dict(networks or {})
+        given = {_policy_key(key): network for key, network in (networks or {}).items()}
         known = check_overrides(overrides, configs, given, names, route)
         parts = own_models_until(route) is not None
         self.names: List[str] = []
@@ -606,6 +628,14 @@ class Policies:
                 if part in overrides or part in given or (
                         name not in overrides and name not in given and route_part_key(name, models_dir, route)):
                     keys.append(part)
+            if route is not None:
+                # 2.0.3.0: a room slot plays its room over the family's other keys; a family's override or network
+                # plays every room of the family but the room slots overridden or given themselves.
+                rooms = {key for key in [*overrides, *given] if store.split_room(key)[1] is not None
+                         and split_policy(key)[0] == name}
+                if name not in overrides and name not in given:
+                    rooms.update(room_keys(name, models_dir, route))
+                keys += sorted(rooms)
             for key in keys:
                 network = given.get(key)
                 act = DEFAULT_ACT
@@ -653,7 +683,7 @@ class Policies:
             family, part = split_policy(key)
             replaced = [key] if part is not None else [family] + (
                 [route_policy(family, route)] if own_models_until(route) is not None
-                and route_part_key(family, models_dir, route) else [])
+                and route_part_key(family, models_dir, route) else []) + room_keys(family, models_dir, route)
             with_head = []
             for team_key in replaced:
                 try:
@@ -676,13 +706,19 @@ class Policies:
 
 def check_team(route: Route, policies: Policies):
     """Round 40 (missing is an error): raises ``RunnerError`` when a run of ``route`` would reach a policy key without
-    a network (``Policies.missing``: until then only the runs that got there ended ``error``)."""
+    a network (``Policies.missing``: until then only the runs that got there ended ``error``).  A step's key is its
+    room's slot where the policies have one (2.0.3.0, ``registry.room_policy``), else its part's, else its family's."""
     until = own_models_until(route.name)
     needed = {}
     for step in route.steps_in_play():
         family = step['specialist']
+        room = None if step['in_cave'] else room_policy(family, route.name, store.room_tag(step['level'],
+                                                                                           step['room']))
         part = route_policy(family, route.name) if until is not None else None
-        key = part if part is not None and step['index'] < until and part in policies.names else family
+        if room in policies.names or room in policies.missing:
+            key = room
+        else:
+            key = part if part is not None and step['index'] < until and part in policies.names else family
         if key in policies.missing:
             needed.setdefault(key, f"step {step['index']}: {policies.missing[key]}")
     if needed:

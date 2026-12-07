@@ -51,13 +51,26 @@ and the store keeps them in `layout.json` for tools that are not Python.
    job that made it, indexed by the run (`triforce store outputs --run FAMILY/RUN`); the act mode is the run's sealed
    default and each team slot's. A tool given a team reads a run's filed evaluations as files of the run (the view).
 4. **A team** names per slot a sealed run, its checkpoint SHA-1, its act mode and whether it has a hit head. Slots:
-   `family` (what `promoted` was), `family@route` (`promoted.<route>`), `family@route:late` (`late.<route>`). A tool
+   `family` (what `promoted` was), `family@route` (`promoted.<route>`), `family@route:late` (`late.<route>`),
+   `family@route[ROOM]` (`room.<route>.<ROOM>`; 2.0.3.0, the owner, Dec 7: a **room slot**, that one room of the family
+   on the route, every step it is played, by a run of its own; `ROOM` in the owner's notation, `7x0d`, `ox1f`, or
+   `7:0x0d`, written `7x0d`). A tool
    plays `--team NAME` (default the current one) or an experiment's override, `--team NAME+zol@d3first=r40-x-s401`
    (`+SLOT=RUN`, repeatable, a later one winning; `RUN` alone is of the slot's family; round 40: `+@GROUP=FAMILY/RUN`
    puts one run in every slot of a teacher's families, `family@route` and `family@route:late` each, `store.groups`;
    a family, run or team name holding `+` cannot be written in a spec and is refused when allocated), and records the
    effective team (name, overrides, content hash, every slot) with its result: a chain's provenance `team`, a run's
    `run.json` and index row. `triforce-lead team new NAME --base TEAM --slot @GROUP=FAMILY/RUN` makes it lasting.
+   **Which slot plays a room:** its room slot, else (before the route's `own_models_until`) its `family@route`, else
+   its `family@route:late` / `family`: room over family over group. No group or family override ever sets a room slot,
+   so a room slot wins **whatever the order written** (`+wallmaster@d3first[7x0d]=gen3-wallmaster/s1+@others=...` and
+   `+@others=...+wallmaster@d3first[7x0d]=gen3-wallmaster/s1` are the same team); between a group and a family slot
+   the later override still wins, as before (Stage85: `+wallmaster@d3first=RUN` before `+@others=` is overwritten).
+   A room slot of a room its family does not play on its route is refused (spec, `team new`, `--checkpoint`). The
+   chain records the room's key as the room's `policy` and names it in the provenance, the manifest's `networks` and
+   each replay's META (every decision's policy index); `triforce store teams SPEC` shows it with its step. Older code
+   reads a team with a room slot as one without it (the room pointer is no file it knows): its family slot plays the
+   room. In a shell, quote a spec holding `[`: `--team '2.0.3.0+wallmaster@d3first[7x0d]=gen3-wallmaster/s1'`.
 5. **Data** is read by name: `train --data harvested=NAME` (default the kind's current snapshot), recorded with the
    run. `eval-chain --harvest` without a folder writes into the job's folder, never into a snapshot; a harvest becomes
    training data only when the lead installs it.

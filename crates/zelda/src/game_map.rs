@@ -724,10 +724,44 @@ pub fn route_policy(family: &str, route: &str) -> String {
     format!("{family}{POLICY_ROUTE_SEP}{route}")
 }
 
-/// A policy key's family and, for a route part's key, its route (`darknut@d3first` -> (`darknut`, Some(`d3first`))).
+/// A policy key's family and, for a route part's or a room slot's key, its route (`darknut@d3first` -> (`darknut`,
+/// Some(`d3first`)); `wallmaster@d3first[7x0d]` -> (`wallmaster`, Some(`d3first`)), [`split_room`]).
 pub fn split_policy(key: &str) -> (&str, Option<&str>) {
-    match key.split_once(POLICY_ROUTE_SEP) {
+    let base = split_room(key).0;
+    match base.split_once(POLICY_ROUTE_SEP) {
         Some((family, route)) => (family, Some(route)),
+        None => (base, None),
+    }
+}
+
+/// What opens a room slot's room in a policy key ([`room_policy`]); [`POLICY_ROOM_CLOSE`] closes it.
+pub const POLICY_ROOM_OPEN: char = '[';
+pub const POLICY_ROOM_CLOSE: char = ']';
+
+/// The owner's name of a room (`triforce.emu.room_text`): `7x0d` for Dungeon 7's 0x0d, `ox1f` for the overworld's
+/// 0x1f; None for a cave (no room slot names one).
+pub fn room_tag(location: MapLocation) -> Option<String> {
+    if location.in_cave {
+        return None;
+    }
+    Some(match location.level {
+        0 => format!("ox{:02x}", location.value),
+        level => format!("{level}x{:02x}", location.value),
+    })
+}
+
+/// The policy key of a room slot (2.0.3.0, the owner, Dec 7): `family`'s run for `location` alone on `route`
+/// (`wallmaster@d3first[7x0d]`), which plays that room on every step of the route over the family's other keys
+/// ([`route_policy`], the family's own). None for a cave ([`room_tag`]).
+pub fn room_policy(family: &str, route: &str, location: MapLocation) -> Option<String> {
+    room_tag(location).map(|room| format!("{}{POLICY_ROOM_OPEN}{room}{POLICY_ROOM_CLOSE}", route_policy(family, route)))
+}
+
+/// A policy key without its room and the room a room slot's key names (`wallmaster@d3first[7x0d]` ->
+/// (`wallmaster@d3first`, Some(`7x0d`))); any other key as it is, None.
+pub fn split_room(key: &str) -> (&str, Option<&str>) {
+    match key.strip_suffix(POLICY_ROOM_CLOSE).and_then(|k| k.split_once(POLICY_ROOM_OPEN)) {
+        Some((base, room)) => (base, Some(room)),
         None => (key, None),
     }
 }

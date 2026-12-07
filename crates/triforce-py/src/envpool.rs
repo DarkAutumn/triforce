@@ -150,9 +150,11 @@ fn check_seeds(seeds: impl IntoIterator<Item = u64>) -> PyResult<()> {
 
 /// Chain runs of `route`, one per seed. `configs` are the specialists that have policies (names or configs; a
 /// config replaces the canonical YAML), in policy-index order: each row's `policy` is the acting policy's index
-/// here. `policies` (round 32; default the configs' names) names each policy by its key: the family, or
+/// here. `policies` (round 32; default the configs' names) names each policy by its key: the family,
 /// `family@route` for the run of the route's own part (`zelda::GameMap::step_policy`; only on a route with
-/// `own_models_until`), whose config is the family's. A specialist in `missing` (name -> reason, e.g. no promoted
+/// `own_models_until`), or `family@route[7x0d]` for a room slot (2.0.3.0, `zelda::game_map::room_policy`: that room
+/// on every step, over the family's other keys), whose config is the family's. A specialist in `missing` (name ->
+/// reason, e.g. no promoted
 /// model) ends a run that needs it as
 /// `error`; any other unlisted specialist does too. `stall_steps` (the watch player's stall budget, off by
 /// default): room events carry `stalled` once a room has gone that many actions without damage dealt or taken,
@@ -325,11 +327,15 @@ impl PyChainTask {
         }
         for (key, config) in names.iter().zip(&configs) {
             let (family, part) = zelda::game_map::split_policy(key);
+            let room = zelda::game_map::split_room(key).1;
             let own = data.map.own_models_until.contains_key(&route.name);
-            if family != config.name || part.is_some_and(|r| r != route.name || !own) {
+            // A room slot (`family@route[7x0d]`, 2.0.3.0) plays on any route it names; a route part only on a route
+            // with own_models_until.
+            let bad_part = part.is_some_and(|r| r != route.name || !(own || room.is_some()));
+            if family != config.name || bad_part || (room.is_some() && part.is_none()) {
                 return Err(config_err(format!(
-                    "policy {key:?} plays {}: a policy is its family or, on a route with own_models_until, \
-                     family@route ({:?})",
+                    "policy {key:?} plays {}: a policy is its family, on a route with own_models_until \
+                     family@route ({:?}), or a room slot family@route[ROOM] of this route",
                     config.name,
                     zelda::game_map::route_policy(&config.name, &route.name)
                 )));

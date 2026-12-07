@@ -10,17 +10,22 @@ Recording is a job of the machine's queue (``jobs.require_job``: ``triforce job 
 .venv/bin/python scripts/experiments/r36_merge_record.py ...``; ``--dry-run`` runs anywhere: the plan, every teacher
 resolved and checked); the decisions recorded of the total are its progress (``events.progress_job``).
 
-**The keys (the student's tasks).** ``--keys KEY[=YAML]...`` (a family, or ``family@route``; ``=YAML`` the task file,
-else ``lab.collect.task_yaml``: ``specialists/<route>/<family>.yaml`` where there is one, the route's own task and so
-its observation switches) and ``--group NAME...`` (every member of a teacher of ``triforce/groups.yaml``,
-``lab.groups``; its route is the default ``--state-route``). Neither: every key of today's team (round 38).
+**The keys (the student's tasks).** ``--keys KEY[=YAML]...`` (a family, ``family@route``, or a room slot's
+``family@route[ROOM]``; ``=YAML`` the task file, else ``lab.collect.task_yaml``: ``specialists/<route>/<family>.yaml``
+where there is one, the route's own task and so its observation switches) and ``--group NAME...`` (every member of a
+teacher of ``triforce/groups.yaml``, ``lab.groups``; its route is the default ``--state-route``). Neither: every key of
+today's team (round 38), its room slots on ``--state-route`` too.  A room slot's key records its room alone and its
+family's keys the family's other rooms (2.0.3.0, ``lab.collect.room_task``: each room's rows are its own teacher's).
 
 **The teachers.** ``--teacher KEY=NET`` names a key's teacher (KEY a policy key, or a family: every requested key of
-it) and ``--teacher-group GROUP=NET`` one teacher for every requested member of a group. NET is a store run
-``FAMILY/RUN``, a run dir, a ``ckpt.pt``, or a team slot ``family@route[:late]`` (``train.resolve_warm_start``). Once
-one teacher is named, every key needs one (a missing teacher is an error, never today's team's in its place). None
-named: each key's network of the team in use on ``--state-route`` (``registry.policy_checkpoint``: a bare key's
-``late.<route>`` over its ``promoted``), as round 38 recorded. A teacher (and a ``--student``) that reads a block whose
+it but a room slot's, whose teacher its own key names) and ``--teacher-group GROUP=NET`` one teacher for every
+requested member of a group. NET is a store run
+``FAMILY/RUN``, a run dir, a ``ckpt.pt``, or a team slot ``family@route[:late]`` or ``family@route[ROOM]``
+(``train.resolve_warm_start``). Once one teacher is named, every key needs one (a missing teacher is an error, never
+today's team's in its place). None named: each key's network of the team in use on ``--state-route``
+(``registry.policy_checkpoint``: a bare key's ``late.<route>`` over its ``promoted``, a room slot's key its room's
+run), as round 38 recorded; a key whose family has a room slot in that team is refused without the room's key
+(``lab.collect.check_room_slots``). A teacher (and a ``--student``) that reads a block whose
 observation switch is off in the task it records on is refused (``lab.recipe.network_reads``: it would read zeros), and
 so is a teacher whose checkpoint its health check flags (``lab.health.check_teachers``: taken after a collapse in one
 of the key's rooms), or that has no training metrics to judge, unless ``--allow-unhealthy-teacher KEY`` names it
@@ -36,7 +41,8 @@ K other candidates on a share P of the decisions (the hit labels of ``--aux hit=
   hp and item randomisation, on ``--state-route``'s states alone (``lab.collect.parse_families``);
 - ``entries``: the family's harvested pre-entry states as the chains bring them (the route's own, ``<route>_*``),
   less every state the bench plays, no randomisation, on the key's task; each state goes to the key that plays its
-  route step (``_native.step_policy``: ``family@d3first`` before the magic sword), or with named teachers, when that
+  route step (``_native.step_policy``: ``family@d3first`` before the magic sword; a state of a room whose room slot's
+  key is recorded goes to that key), or with named teachers, when that
   key is not recorded, to the recorded key of its family (a group teacher plays its family's whole route);
 - ``rooms`` (``--harvest DIR``): the same from an every-room harvest (``eval-chain --harvest DIR
   --harvest-every-room``, ``DIR/<family>/``), less both bench tiers' states. With ``--student`` and the student's own
@@ -64,13 +70,14 @@ from pathlib import Path
 
 import numpy as np
 
-from triforce import _native, manifest, paths, registry
+from triforce import _native, manifest, paths, registry, store
 from triforce.events import progress_job
 from triforce.inputs import MissingInput
 from triforce.jobs import require_job, work
 from triforce.lab import groups
 from triforce.lab.bench import HARVESTED, ROOMS_MANIFEST, ROUTE, load_manifest, team_keys
-from triforce.lab.collect import Family, MultiCollector, Teachers, parse_families, task_yaml
+from triforce.lab.collect import (Family, MultiCollector, Teachers, check_room_slots, parse_families, room_task,
+                                  task_yaml)
 from triforce.lab.health import Unhealthy, check_allowed, check_teachers
 from triforce.lab.recipe import SWITCH_KEYS, network_reads
 from triforce.lab.record import rollout_shards, shard_arrays
@@ -121,6 +128,8 @@ def entry_states(keys: list[str], harvested: Path, route_only_entries: bool = Fa
                 found = steps.get((level, room, cave, entry, visit))
                 if found:
                     key = _native.step_policy(ROUTE, found[0], family)
+                if not cave and registry.room_policy(family, ROUTE, store.room_tag(level, room)) in result:
+                    key = registry.room_policy(family, ROUTE, store.room_tag(level, room))   # the room's own key
             if key not in result:
                 key = family
             if key not in result and whole_route:
@@ -139,6 +148,10 @@ def requested_keys(items: list[str], group_names: list[str]) -> tuple[list[str],
         keys += [k for k in group.members if k not in keys]
     for item in items:
         key, _, path = item.partition('=')
+        try:
+            key = registry.canonical_policy(key)
+        except ValueError as error:
+            raise SystemExit(f"--keys {item}: {error}") from None
         if key not in keys:
             keys.append(key)
         if path:
@@ -161,8 +174,13 @@ def named_teachers(keys: list[str], teacher: list[str], teacher_group: list[str]
         name, sep, value = item.partition('=')
         if not sep or not name or not value:
             raise SystemExit(f"--teacher {item!r}: KEY=NET (a policy key or a family; a store run FAMILY/RUN, a run "
-                             "dir, a checkpoint or a slot family@route[:late])")
-        hit = [k for k in keys if k == name or registry.split_policy(k)[0] == name]
+                             "dir, a checkpoint or a slot family@route[:late] or family@route[ROOM])")
+        try:
+            name = registry.canonical_policy(name)
+        except ValueError as error:
+            raise SystemExit(f"--teacher {item}: {error}") from None
+        # A family names every requested key of it but its room slots' (a room slot's teacher is named by its key).
+        hit = [k for k in keys if k == name or (registry.split_policy(k)[0] == name and store.split_room(k)[1] is None)]
         if not hit:
             raise SystemExit(f"--teacher {item}: {name} is none of the recorded keys {keys}")
         for key in hit:
@@ -271,6 +289,9 @@ def main(argv=None):
         raise SystemExit(f"--state-route {args.state_route}: the groups play {routes}")
     explicit = bool(keys)
     every = team_keys() if not explicit else keys
+    if not explicit and args.state_route:      # 2.0.3.0: the team's room slots, each room's rows its own teacher's
+        every += sorted({k for key in every for k in registry.room_keys(registry.split_policy(key)[0], root,
+                                                                         args.state_route)})
     keys = keys or every
     named = named_teachers(keys, args.teacher, args.teacher_group)
     if 'rooms' in args.sources and not args.harvest:
@@ -281,6 +302,8 @@ def main(argv=None):
         if 'entries' in args.sources else {}
     rooms = entry_states(keys, Path(args.harvest), True, bool(named)) if args.harvest else {}
     rollouts = max(1, round(args.decisions / (STEPS_PER_ENV * args.parallel)))
+    if not named:
+        check_room_slots(keys, root, (), args.state_route)
     teacher_files = {key: resolve(value, root) for key, value in named.items()} if named else {
         key: registry.policy_checkpoint(key, root, args.state_route) for key in keys}
     student_file = resolve(args.student, root) if args.student else None
@@ -305,11 +328,12 @@ def main(argv=None):
         if 'resets' in args.sources:
             base = parse_families([f'{key}={yaml}'], args.parallel, state_route=args.state_route,
                                   curriculum=False)[0].config
-            plan.append((key, 'resets', base, yaml, None, args.seed + 1000 * i))
+            plan.append((key, 'resets', room_task(base, key, keys), yaml, None, args.seed + 1000 * i))
         for source, found, folder, offset in (('entries', entries, harvested, 500),
                                               ('rooms', rooms, Path(args.harvest or '.'), 700)):
             if source in args.sources and found.get(key):
                 config = task.replace(start_states=found[key], ram_randomization={}, harvested_fraction=0.0)
+                config = room_task(config, key, keys, folder / family)
                 plan.append((key, source, config, yaml, str(folder / family), args.seed + 1000 * i + offset))
     loaded: dict = {}
 
