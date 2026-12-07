@@ -30,6 +30,18 @@
 static inline u16 W16(u16 lo) { return (u16)(MEM[lo] | (MEM[(u16)(lo + 1)] << 8)); }
 static inline void SetW16(u16 lo, u16 value) { MEM[lo] = (u8)value; MEM[(u16)(lo + 1)] = (u8)(value >> 8); }
 
+/* asm:Util_TableJump, the jump through the table of 2-byte addresses that follows its JSR, as a switch:
+ * `switch (TableJump(index, Some_JumpTable))`. It leaves [00:01] = the address it pops (the JSR's last byte, the
+ * table's address - 1) and [02:03] = the entry it jumps to, and those writes happen here, in order with the
+ * caller's own; returns index. */
+static inline u8 TableJump(u8 index, const u8 *table)
+{
+    u16 at = (u16)(table - MEM);
+    SetW16(0x00, (u16)(at - 1));
+    SetW16(0x02, W16((u16)(at + 2 * index)));
+    return index;
+}
+
 /* Hardware registers (the enum HwReg at the end of ram.h). Each call is one bus access, in program order. */
 u8   hw_read(u16 reg);
 void hw_write(u16 reg, u8 value);
