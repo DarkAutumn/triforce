@@ -4573,3 +4573,30 @@ its episodes there, more than the Wallmaster-only arm B needed to learn to fight
 seems the correct thing to do. Wallmasters are sufficiently different from other enemies I'm surprised we haven't
 split it before." For the next generation: Wallmaster as its own group in `triforce/groups.yaml`, as the Wizzrobes
 were split out (round 40).
+
+## 2026-12-07 — 7x0d's lessons made standing: the plan (the owner)
+
+The standalone Wallmaster teacher kills in 7x0d (19 of 40 clears at it900) but finishes 1 (the block push W and the
+stairs), and plays 1x45 like 7x0d's fight (0 of 40 crossed; `others` crosses 39 of 40). The owner: "Cleared-room path.
+In fact we should probably do this every time for this room. Do the recommended for both. This leads me to think we
+need to anticipate this problem in future runs and have a plan to fix them. [...] Do we need pre-staged fights to learn
+from at first? What would the right long term fix be here [...] so we don't re-fight this battle every new model." On
+the lead's plan: "YEs, that scope is fine, but keep a close eye on unintended consequences of this change."
+
+- **Now (2.0.3.0):** 7x0d's only curriculum track starts at the clear (real states) and runs to the block push and the
+  stairs, from now on every generation; a room-level team slot (`Slot87`) so 1x45 comes from `others` and 7x0d from
+  the standalone teacher.
+- **Built while stage 2 and PPO run, for the next generation's teachers, each off unless a task turns it on, each
+  measured before it becomes a default:** a stuck curriculum detected by the health check (a track point that hasn't
+  moved for N iterations at near-zero success) with the fall-back to the door's seeds, and the track probe's mid-track
+  refusals a preflight failure to answer; phase starts from the walk (the state at each room's clear, for rooms with
+  something to do after it: a block, stairs, a key, a shutter) as extra seeds; a preflight check of each room's share
+  of an update's steps, flagging a room for its own group; pre-staged fights as a scaffold that fades to none by
+  mid-training, per room, only where the room's own measurement shows it helps (never constant: M21); Wallmaster its
+  own group in `groups.yaml`.
+- **An experiment first, rewards:** a steady small cost for time in a fight room with monsters alive and no progress,
+  in place of the free run-out (hiding was the cheap ending for Aquamentus and 7x0d; making it a hard failure made
+  7x0d worse).
+- **Unintended consequences** (the owner's warning): every piece gets an arm against its absence on the rooms it
+  touches and the families beside them, judged on the full P11 read (every start, hearts, time), before it is a
+  default.
