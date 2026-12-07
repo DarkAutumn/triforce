@@ -34,7 +34,8 @@ bool Shooter_ShootIfWanted(u8 shot_type /*A*/, u8 shooter_index /*X*/, u8 *shot_
  */
 bool Shooter_ShootLimited(u8 *new_index /*Y*/)
 {
-    if (!Obj_FindEmptyMonsterSlot(new_index))
+    u8 type_seen;                            /* the type in the last slot looked at; not used here */
+    if (!Obj_FindEmptyMonsterSlot(&type_seen, new_index))
         return false;                        /* no free slot among the monster slots */
     bool counted_shot = NewObjectType >= FlyingRock;
     if (counted_shot) {

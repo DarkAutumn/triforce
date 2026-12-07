@@ -28,9 +28,10 @@
  * walker_index = object slot (Link_Id = Link); ObjInputDir[] = wanted direction bits; ObjDir[] = facing.
  * Leaves MovingDir and DoorwayResult behind.
  * Quirk kept: on the frame Ladder_CheckAndDraw puts the ladder away it hands back the ladder's slot,
- * and the final move runs on that freed slot instead of Link's (Link does not move that frame).
+ * and the final move runs on that freed slot instead of Link's (Link does not move that frame). The slot
+ * is returned (X) and the caller goes on with it.
  */
-void Walker_Move(u8 walker_index /*X*/)
+u8 Walker_Move(u8 walker_index /*X*/)  /* returns X */
 {
     bool is_link = walker_index == Link_Id;
     u8 dir;
@@ -38,7 +39,7 @@ void Walker_Move(u8 walker_index /*X*/)
     /* A knocked-back object is moved by Shove_Update instead; nothing below runs. */
     if (ObjShoveDir[walker_index] != Dir_None) {
         Shove_Update(walker_index);
-        return;
+        return walker_index;
     }
 
     /* Choose the moving direction.
@@ -54,7 +55,7 @@ void Walker_Move(u8 walker_index /*X*/)
     } else {
         bool frozen = InvClock != 0 || ObjStunTimer[walker_index] != 0;
         if (!is_link && frozen)
-            return;               /* a branch to an RTS of flute.asm; inlined here: asm:Flute_Wield_Return */
+            return walker_index;  /* a branch to an RTS of flute.asm; inlined here: asm:Flute_Wield_Return */
         if (ObjInputDir[walker_index] == Dir_None) {
             dir = Dir_None;
         } else {
@@ -108,6 +109,7 @@ void Walker_Move(u8 walker_index /*X*/)
         walker_index = Ladder_CheckAndDraw();
 
     Obj_MoveByQSpeed(walker_index);     /* falls in: the asm runs straight on into it */
+    return walker_index;
 }
 
 /* One sub-step, asm:Obj_MoveByQSpeed@ApplyQSpeedToPosition: one axis, one pixel at most.

@@ -10,4 +10,11 @@
 #define Dir_Up     0x08
 #define Dir_Mask   0x0F    /* the four direction bits of a byte */
 
+/* Direction indexes (Dir_GetOpposite's Y, the index of the Dir_ tables): one per direction bit. */
+#define DirIndex_Up     0
+#define DirIndex_Down   1
+#define DirIndex_Left   2
+#define DirIndex_Right  3
+#define DirIndex_None   0xFF  /* no direction bit set */
+
 #endif

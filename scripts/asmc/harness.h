@@ -7,23 +7,29 @@
 
 typedef uint32_t u32;
 
-/* What a translated routine handed back, to compare with the game's registers after its RTS. */
+/* Registers and flags, as indexes of the arrays below. */
+enum { R_A, R_X, R_Y, F_C, F_Z, F_N, F_V, R_COUNT };
+
+/* What a translated routine handed back, to compare with the game's registers after its RTS: has[r] set for
+ * each register or flag its prototype declares as an output (a flag as its raw value). */
 typedef struct {
-    int has_a;
-    u8 a;
-    int has_flag;          /* flag 'C' (carry) or 'Z' (zero), inverted for "returns !Z" */
-    char flag;
-    int flag_inverted;
-    int flag_value;
-    int has_y;
-    u8 y;
+    int has[R_COUNT];
+    u8 value[R_COUNT];
+    int x_clobbered;
 } Outcome;
 
-/* A call of a routine the C does not translate: checks it against the game's next call and puts the
- * game's effect in place. a, x, y = the argument registers (-1: not an argument); out = A X Y P SP after. */
-void ext_call(const char *name, u16 pc, int bank, int a, int x, int y, u8 out[5]);
+/* A call of a routine the C does not translate: checks it against the game's next call and puts the game's
+ * effect in place. in[r] = the argument register or flag (-1: not an argument); x_out = the prototype hands
+ * X back (otherwise X must come back unchanged); out = A X Y P after. */
+void ext_call(const char *name, u16 pc, int bank, const int in[R_COUNT], int x_out, u8 out[4]);
 
 const char *target_name(int target);
-void run_target(int target, u8 a, u8 x, u8 y, Outcome *o);
+/* Runs a target with the entry registers (in = A X Y P). Without an X output, X must come back unchanged
+ * unless the prototype says "clobbers X" (x_clobbered). */
+void run_target(int target, const u8 in[4], Outcome *o);
+/* Whether a case's entry (MEM and the registers in = A X Y P) is inside the routine's declared domain (its
+ * preconditions; accepted.tsv rows of kind `domain`). A swept or forced case outside it is skipped; a played
+ * one fails (the domain is wrong). */
+int in_domain(int target, const u8 in[4]);
 
 #endif
