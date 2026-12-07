@@ -63,3 +63,4 @@ Damage_DealToMonster	X	monster_index
 Damage_KillMonster	X	monster_index
 Shove_ResetAndClearInvincibility	A	zero
 Shove_ResetAndClearInvincibility	X	obj_index
+Grumble_Update_Full	X	obj_index
