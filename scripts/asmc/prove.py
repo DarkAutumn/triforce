@@ -102,14 +102,38 @@ class Labels:
             sys.exit(f"{name}: no such label in {ADDRESSES.relative_to(ROOT)}")
         return self.globals[name]
 
-    def range_of(self, name):
-        """(bank or 255, first, last) of a routine: up to the next global label in its bank and window
-        (bank 1's RAM code $6C90-$7FFF, a switchable bank $8000-$BFFF, the fixed bank $C000-$FFFF)."""
+    def label_range(self, name):
+        """(first, last) of a label's bytes: up to the next global label in its bank and window (bank 1's RAM
+        code $6C90-$7FFF, a switchable bank $8000-$BFFF, the fixed bank $C000-$FFFF)."""
         _, bank, addr, _, _ = self.get(name)
         top = 0x7FFF if addr < 0x8000 else 0xBFFF if addr < 0xC000 else 0xFFFF
         later = sorted(r[2] for r in self.rows if r[1] == bank and not r[4] and addr < r[2] <= top)
-        last = (later[0] - 1) if later else top
-        return [bank if 0x8000 <= addr < 0xC000 else 255, addr, last]
+        return addr, (later[0] - 1) if later else top
+
+    def code_of(self, name):
+        """[(address, length)] of a routine's instructions: what control flow reaches from its entry, or from a
+        hidden entry inside its label range (protos.py's graphs), within that range. Never the filler, data or
+        other code after it (a bank's last routine is followed by the reset stub and the vectors)."""
+        _, bank, addr, _, _ = self.get(name)
+        first, last = self.label_range(name)
+        space = bank if 0x8000 <= addr < 0xC000 else "F" if addr >= 0xC000 else "R"
+        prog, _ = analysis()
+        found = set()
+        for r in prog.routines.values():
+            if r.space == space and first <= r.entry <= last:
+                found.update(k[1] for k, n in r.nodes.items()
+                             if len(k) == 2 and k[0] == space and n.kind != "opaque" and first <= k[1] <= last)
+        return [(pc, oplen(prog.rom.byte(space, pc))) for pc in sorted(found)]
+
+    def range_of(self, name):
+        """(bank or 255, first, last) of a routine: its entry to the end of its last instruction (`code_of`; the
+        label's bytes when no instruction decodes)."""
+        _, bank, addr, _, _ = self.get(name)
+        first, last = self.label_range(name)
+        code = self.code_of(name)
+        if code:
+            last = max(pc + n - 1 for pc, n in code)
+        return [bank if 0x8000 <= addr < 0xC000 else 255, first, last]
 
     def where(self, addr, bank):
         """`Label+offset` of an address, cheap labels as `Parent@Name`."""
@@ -150,15 +174,15 @@ def returns(rtype, note):
 
 
 def read_c():
-    """Translated definitions {name: (rtype, params, note, file)}, inlined labels, externals {name: (rtype, params,
-    note)}."""
-    translated, inlined = {}, set()
+    """Translated definitions {name: (rtype, params, note, file)}, inlined labels {name: file}, externals {name:
+    (rtype, params, note)}."""
+    translated, inlined = {}, {}
     for path in sorted(CDIR.rglob("*.c")):
         for line in path.read_text().split("\n"):
             d = DEF.match(line)
             if d:
                 translated[d[2]] = (d[1], params(d[3]), d[4] or "", path)
-            inlined.update(m[1] for m in INLINED.finditer(line))
+            inlined.update((m[1], path) for m in INLINED.finditer(line))
     externals = {}
     for line in (CDIR / "zelda.h").read_text().split("\n"):
         p = PROTO.match(line)
@@ -176,13 +200,23 @@ def flag_expr(reg, src):
             "Z": f"(({src}[3] >> 1) & 1)", "N": f"(({src}[3] >> 7) & 1)", "V": f"(({src}[3] >> 6) & 1)"}[reg]
 
 
+_ANALYSIS = []
+
+
+def analysis():
+    """(program, names) of protos.py's analysis of the ROM, the one zelda.h comes from; run once."""
+    if not _ANALYSIS:
+        spec = importlib.util.spec_from_file_location("asmc_protos", HERE / "protos.py")
+        protos = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(protos)
+        _, prog, names, _ = protos.analyse()
+        _ANALYSIS.append((prog, names))
+    return _ANALYSIS[0]
+
+
 def passthrough_sites():
-    """protos.py's pass-through call sites ({name: (only bits, {(bank, return address) or None: live bits})}),
-    from the same analysis that writes zelda.h."""
-    spec = importlib.util.spec_from_file_location("asmc_protos", HERE / "protos.py")
-    protos = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(protos)
-    _, prog, names, _ = protos.analyse()
+    """protos.py's pass-through call sites ({name: (only bits, {(bank, return address) or None: live bits})})."""
+    prog, names = analysis()
     return prog.passthrough_sites(names)
 
 
@@ -296,15 +330,24 @@ def oplen(op):
 
 
 def instructions(labels, name, prg):
-    """[(address, opcode)] of the instructions of a routine (its label up to the next global label)."""
-    _, first, last = labels.range_of(name)
+    """[(address, opcode)] of the instructions of a routine (`Labels.code_of`; when none decode, its label's
+    bytes taken as instructions)."""
+    first, last = labels.label_range(name)
     offset = labels.get(name)[3]
-    out, pc = [], first
-    while pc <= last:
-        op = prg[offset + pc - first]
-        out.append((pc, op))
-        pc += oplen(op)
-    return out
+    code = [pc for pc, _ in labels.code_of(name)]
+    if not code:
+        pc = first
+        while pc <= last:
+            code.append(pc)
+            pc += oplen(prg[offset + pc - first])
+    return [(pc, prg[offset + pc - first]) for pc in code]
+
+
+def inlined_in_scope(targets, translated, inlined):
+    """The shared-return labels a run judges besides its targets: those written inline in its targets' files
+    (a run restricted to a file judges that file's labels only)."""
+    files = {translated[n][3] for n in targets}
+    return sorted(n for n, path in inlined.items() if path in files)
 
 
 def load_accepted():
@@ -517,7 +560,7 @@ def main(argv=None):
     rows = [f"{'routine':40} {'played':>6} {'swept':>6} {'forced':>6} {'agree':>7} {'mismatch':>8} {'outside':>7} "
             f"{'states':>6} {'paths':>6} {'instructions':>12} {'branches both ways':>18}"]
     gaps = []
-    for n in targets + sorted(inlined):
+    for n in targets + inlined_in_scope(targets, translated, inlined):
         code = instructions(labels, n, prg)
         bank = labels.get(n)[1]
         ran = [pc for pc, _ in code if seen(pc, bank)]
@@ -541,7 +584,11 @@ def main(argv=None):
         rows.append(f"\n{name}: {len(where)} x {msg}\n    {', '.join(where[:8])}")
 
     surviving = []
-    if args.mutate:
+    mismatches = sum(s.get("mismatch", 0) for n, s in stats.items() if n != "mutation")
+    if args.mutate and mismatches:
+        # A mutant is killed when some case fails; with cases already failing every mutant would count as killed.
+        rows.append(f"\nmutation score: not computed: {mismatches} calls mismatch")
+    elif args.mutate:
         files = sorted({translated[n][3] for n in targets})
         scores = mutation_scores(args.out, args.cc, cases, files)
         rows.append(f"\n{'mutation score':40} {'killed':>6} {'accepted':>8} {'of':>6}  score (killed or accepted)")

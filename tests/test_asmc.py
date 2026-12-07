@@ -120,6 +120,31 @@ def build_harness(prove, out):
     prove.build(out, os.environ.get("CC", "cc"))
 
 
+def test_a_routines_instructions_are_what_control_flow_reaches():
+    """Dec 7: Obj_DecreaseOrbitAngle, bank 4's last label, counted 2,908 instructions (its label's bytes run over
+    the reset stub, the padding and the vectors); the $FF filler after Dodongo_Draw_Return's RTS and after
+    World_UpdateHeartsAndRupees' JMP was decoded as code. Only what control flow reaches counts, and a routine's
+    range ends at its last instruction."""
+    require_rom()
+    prove = load("prove")
+    labels, prg = prove.Labels(), prove.prg_image()
+    counts = {n: len(prove.instructions(labels, n, prg)) for n in
+              ("Obj_DecreaseOrbitAngle", "Dodongo_Draw_Return", "World_UpdateHeartsAndRupees", "Walker_Move")}
+    assert counts == {"Obj_DecreaseOrbitAngle": 10, "Dodongo_Draw_Return": 1, "World_UpdateHeartsAndRupees": 4,
+                      "Walker_Move": 85}
+    assert labels.range_of("Obj_DecreaseOrbitAngle") == [4, 0xB459, 0xB46E]
+    assert labels.range_of("Dodongo_Draw_Return")[1:] == [0x9B00, 0x9B00]
+
+
+def test_a_run_judges_the_inlined_labels_of_its_own_files():
+    """A run restricted to walker-move.c judges Flute_Wield_Return (written inline there), not other files' shared
+    returns (Shooter_ReturnDidNotShoot), which no call of it runs."""
+    prove = load("prove")
+    translated, inlined, _ = prove.read_c()
+    assert prove.inlined_in_scope(["Walker_Move"], translated, inlined) == ["Flute_Wield_Return"]
+    assert "Shooter_ReturnDidNotShoot" in prove.inlined_in_scope(["Shooter_Shoot"], translated, inlined)
+
+
 def test_the_c_builds_into_the_harness(tmp_path):
     require_rom()
     prove = load("prove")

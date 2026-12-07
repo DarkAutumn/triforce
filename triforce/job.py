@@ -86,6 +86,7 @@ PYTEST_WORKERS = 8
 CARGO_TEST = ('cargo', 'test', '--profile', 'release-tests', '--workspace', '--features', 'zelda/zcore',
               '--exclude', 'video-render', '--exclude', 'video-py')
 TF_BUILD = ('cargo', 'build', '--release', '-p', 'triforce-tools', '--features', 'zelda/zcore')
+BUILD_REQUIREMENT = 'maturin>=1.9,<2'     # pyproject.toml's [build-system] requires (a test keeps them equal)
 
 
 class JobError(Exception):
@@ -1177,7 +1178,10 @@ def cmd_setup(args) -> int:
                   main),
              Step('links', link, main),
              Step('venv', ['uv', 'venv', '--python', '3.12', str(target / '.venv')], main),
-             Step('install', ['uv', 'pip', 'install', '--python', venv_python, '-e', '.[dev]', 'maturin'], target,
+             # The build requirement on its own first: when the editable install's build fails, the venv still has
+             # maturin, so `triforce job build` can be run there (AsmC4a's worktree, Dec 7).
+             Step('build requirement', ['uv', 'pip', 'install', '--python', venv_python, BUILD_REQUIREMENT], target),
+             Step('install', ['uv', 'pip', 'install', '--python', venv_python, '-e', '.[dev]'], target,
                   {'CARGO_BUILD_JOBS': str(CARGO_JOBS)}),
              *build_steps(target, [], has(f'{build.VIDEO.project}/pyproject.toml'), has('crates/tools/Cargo.toml'))]
     fields = _fields(args, 'setup', q.TOOLS_LANE, 'setup', ['triforce', 'job', 'setup', args.branch, '--from',
