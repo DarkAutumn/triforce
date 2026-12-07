@@ -116,3 +116,6 @@ Octorok_Update	branch	Octorok_Update@Shoot+23	an always-taken branch: BNE right 
 PolsVoice_Update	branch	PolsVoice_Update+2	a branch to the very next instruction (CPX #$01 / BNE :+ with the label right after): both ways continue at the same place, so the way it goes has no effect
 Sprite_DrawObjNotMirroredOverLink	branch	Sprite_DrawObjNotMirroredOverLink+2	an always-taken branch: BEQ right after LDY #$00; its fall-through is the other entry, Sprite_DrawObjMirroredOverLink
 push-block.c	mutant	bank4/push-block.c: `#define PushBlockState_Done 2`: 2 -> 3	equivalent: PushBlock_State2Done does nothing, so the case for state 2 doing nothing whether or not it calls it; state 3 is outside the domain (PushBlock_Update_JumpTable has 3 entries)
+Rope_Update	branch	Rope_Update@CheckVertical+22	an always-taken branch: BCC right after BCS on the same carry (Rope_Update@CheckVertical); its fall-through is dead code
+rope.c	mutant	bank4/rope.c: `if (Math_Abs(dx, (s8)dx < 0) < InLineDistance) {`: 0 -> 1	equivalent: it differs only for dx = 0, and Math_Abs gives 0 for 0 either way (Math_Negate(0) = 0)
+rope.c	mutant	bank4/rope.c: `} else if (Math_Abs(dy, (s8)dy < 0) < InLineDistance) {`: 0 -> 1	equivalent: it differs only for dy = 0, and Math_Abs gives 0 for 0 either way (Math_Negate(0) = 0)
