@@ -19,7 +19,9 @@
    and branches taken both ways; every mismatch grouped by message; the gaps (no cases, an instruction no case
    ran, a branch taken one way only) not in zelda-asm/c/accepted.tsv. --mutate (on recorded cases, with
    --reuse) also mutates each C file (comparisons <, <=, >, >=, ==, != swapped; numbers +-1) and reports the
-   share of mutants some case kills: a file's acceptance number. Writes OUT/report.txt and OUT/summary.json.
+   share of mutants some case kills: a file's acceptance number (not computed while calls mismatch). A mutant
+   stops at its first failing case, the cases that killed the latest mutants tried first; --jobs mutants run
+   at a time. Writes OUT/report.txt and OUT/summary.json.
 Exit status 1 on any mismatch or unaccepted gap (or surviving mutant with --mutate).
 
 zelda-asm/c/accepted.tsv: `routine<TAB>kind<TAB>item<TAB>reason`, kind `no-cases`, `instruction` or `branch`
@@ -32,15 +34,18 @@ fails, since the game itself left the domain.
 
 import argparse
 import collections
+import concurrent.futures
 import importlib.util
 import json
 import os
+import queue
 import random
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -82,6 +87,18 @@ def ram_address(name):
     if not m:
         sys.exit(f"{name}: not a RAM byte in zelda-asm/c/ram.h")
     return int(m[1], 16)
+
+
+def poke_writes(text):
+    """[[address, value]] of `Name=value ...` (one-byte variables of zelda-asm/c/ram.h, `MEM[0x...]` for others)."""
+    writes = []
+    for item in text.split():
+        name, _, value = item.partition("=")
+        if not value:
+            sys.exit(f"--poke {item!r}: want Name=value")
+        m = re.fullmatch(r"MEM\[(0x[0-9A-Fa-f]+)\]", name)
+        writes.append([int(m[1], 16) if m else ram_address(name), int(value, 0) & 0xFF])
+    return writes
 
 
 class Labels:
@@ -296,25 +313,30 @@ def write_generated(out, labels, translated, externals, targets, domains=(), sit
     (out / "prg.bin").write_bytes(prg_image())
 
 
-def compile_obj(cc, src, obj, cdir):
+def compile_obj(cc, src, obj, cdir, quiet=False):
     subprocess.run([cc, "-std=c11", "-O1", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-unused-function",
-                    "-I", str(cdir), "-I", str(HERE), "-c", str(src), "-o", str(obj)], check=True)
+                    "-I", str(cdir), "-I", str(HERE), "-c", str(src), "-o", str(obj)], check=True,
+                   capture_output=quiet)
 
 
-def build(out, cc, cdir=None, only=None):
+def object_of(out, src, cdir):
+    """OUT/obj/<name>.o of a source (a C file of `cdir` named by its path there)."""
+    name = src.relative_to(cdir).as_posix().replace("/", "_") if src.is_relative_to(cdir) else src.name
+    return (out / "obj" / name).with_suffix(".o")
+
+
+def build(out, cc, cdir=None, only=None, quiet=False):
     """Compiles every object (or only `only`, a C file of `cdir`) and links OUT/harness."""
     cdir = cdir or CDIR
-    obj = out / "obj"
-    obj.mkdir(exist_ok=True)
+    (out / "obj").mkdir(exist_ok=True)
     sources = [HERE / "harness.c", out / "stubs.c", out / "targets.c", out / "domains.c"] + sorted(cdir.rglob("*.c"))
     objs = []
     for src in sources:
-        o = obj / (src.relative_to(cdir).as_posix().replace("/", "_") if src.is_relative_to(cdir) else src.name)
-        o = o.with_suffix(".o")
+        o = object_of(out, src, cdir)
         if only is None or src == only:
-            compile_obj(cc, src, o, cdir)
+            compile_obj(cc, src, o, cdir, quiet)
         objs.append(str(o))
-    subprocess.run([cc, "-o", str(out / "harness"), *objs], check=True)
+    subprocess.run([cc, "-o", str(out / "harness"), *objs], check=True, capture_output=quiet)
 
 
 def oplen(op):
@@ -350,6 +372,16 @@ def inlined_in_scope(targets, translated, inlined):
     return sorted(n for n, path in inlined.items() if path in files)
 
 
+def absorbed_and_own(labels, translated, targets):
+    """(absorbed helpers, helpers the C does itself) for a run. Util_TableJump is the C's own (translated: its
+    scratch writes, [00:01] and [02:03], are the C's to make, in order with its own) when a file in scope
+    dispatches with `TableJump(...)` (zelda.h); otherwise it is absorbed, its writes applied at the next event."""
+    uses = any("TableJump(" in blank_comments(translated[t][3].read_text()) for t in targets)
+    own = [n for n in ABSORBED if uses]
+    absorbed = [n for n in labels.globals if (n in ABSORBED and n not in own) or n.startswith(ABSORBED_PREFIX)]
+    return absorbed, own
+
+
 def load_accepted():
     """(accepted gaps and mutants {(routine, kind, item)}, domains [(routine, C expression)])."""
     accepted, domains = set(), []
@@ -364,10 +396,16 @@ def load_accepted():
     return accepted, domains
 
 
-def run_harness(out, cases, first_fail=False, cover=None):
+def run_harness(out, cases, first_fail=False, cover=None, only_cases=None, timeout=None):
+    """The harness on `cases` (`only_cases`: only those case numbers). Past `timeout` seconds (a mutant that
+    loops forever) the run counts as failed: returncode 1."""
     cmd = [str(out / "harness"), str(cases), str(out / "prg.bin")] + (["--first-fail"] if first_fail else []) \
-        + (["--cover", str(cover)] if cover else [])
-    return subprocess.run(cmd, capture_output=True, text=True)
+        + (["--cover", str(cover)] if cover else []) \
+        + (["--cases", ",".join(map(str, only_cases))] if only_cases else [])
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(cmd, 1, "", f"timed out after {timeout} s")
 
 
 # ---- mutation ----------------------------------------------------------------------------------------------
@@ -413,34 +451,62 @@ def mutants(path, text=None):
     return out
 
 
-def mutation_scores(out, cc, cases, files):
-    """{file: (killed, total, [surviving ids])}."""
-    scores = {}
+KILLERS_TRIED = 32      # the cases that killed the latest mutants, tried first on each mutant
+MUTANT_SECONDS = 300    # a mutant's run past this loops forever: killed
+
+
+def mutation_scores(out, cc, cases, files, jobs=4):
+    """{file: (killed, total, [surviving ids])}. A mutant is killed by its first failing case: the cases that
+    killed the latest mutants are tried first (`--cases`), and only a mutant they all pass runs every case (to
+    its first failure). `jobs` mutants at a time, each in its own copy of the C and of the objects."""
     with tempfile.TemporaryDirectory() as tmp:
-        cdir = Path(tmp) / "c"
-        shutil.copytree(CDIR, cdir)
-        mout = Path(tmp) / "out"
-        mout.mkdir()
-        for name in ("stubs.c", "targets.c", "domains.c", "prg.bin"):
-            shutil.copy(out / name, mout / name)
-        build(mout, cc, cdir)
-        for path in files:
-            rel = path.relative_to(CDIR)
-            killed, survivors, ms = 0, [], mutants(path)
-            for mid, text in ms:
-                (cdir / rel).write_text(text)
+        slots = queue.Queue()
+        for i in range(max(1, jobs)):
+            cdir, mout = Path(tmp) / f"c{i}", Path(tmp) / f"out{i}"
+            shutil.copytree(CDIR, cdir)
+            mout.mkdir()
+            for name in ("stubs.c", "targets.c", "domains.c", "prg.bin"):
+                shutil.copy(out / name, mout / name)
+            build(mout, cc, cdir)
+            originals = {path: object_of(mout, cdir / path.relative_to(CDIR), cdir).read_bytes() for path in files}
+            slots.put((cdir, mout, originals))
+        killers, lock = [], threading.Lock()
+
+        def killed(path, text):
+            cdir, mout, originals = slots.get()
+            src = cdir / path.relative_to(CDIR)
+            try:
+                src.write_text(text)
                 try:
-                    build(mout, cc, cdir, only=cdir / rel)
+                    build(mout, cc, cdir, only=src, quiet=True)
                 except subprocess.CalledProcessError:
-                    killed += 1           # does not compile: not a behaviour mutant, counts as killed
-                    continue
-                if run_harness(mout, cases, first_fail=True).returncode != 0:
-                    killed += 1
-                else:
-                    survivors.append(mid)
-            (cdir / rel).write_text(path.read_text())
-            build(mout, cc, cdir, only=cdir / rel)
-            scores[str(rel)] = (killed, len(ms), survivors)
+                    return True               # does not compile: not a behaviour mutant, counts as killed
+                with lock:
+                    first = killers[-KILLERS_TRIED:]
+                if first and run_harness(mout, cases, True, only_cases=first,
+                                         timeout=MUTANT_SECONDS).returncode != 0:
+                    return True
+                run = run_harness(mout, cases, first_fail=True, timeout=MUTANT_SECONDS)
+                if run.returncode == 0:
+                    return False
+                m = re.search(r"^case (\d+) \S+ \d+ \d+ \d+ FAIL ", run.stdout, re.M)
+                if m:
+                    with lock:
+                        if int(m[1]) not in killers:
+                            killers.append(int(m[1]))
+                return True
+            finally:
+                src.write_text(path.read_text())
+                object_of(mout, src, cdir).write_bytes(originals[path])
+                slots.put((cdir, mout, originals))
+
+        scores = {}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+            for path in files:
+                ms = mutants(path)
+                results = list(pool.map(lambda m, path=path: killed(path, m[1]), ms))
+                survivors = [mid for (mid, _), k in zip(ms, results) if not k]
+                scores[str(path.relative_to(CDIR))] = (len(ms) - len(survivors), len(ms), survivors)
     return scores
 
 
@@ -459,12 +525,17 @@ def main(argv=None):
     ap.add_argument("--states", type=int, default=0, help="use only this many start states (0: all)")
     ap.add_argument("--extra-states", type=Path, nargs="*", default=[],
                     help="folders of start states cut from real games before rare events (moments.py), played first")
+    ap.add_argument("--poke", action="append", default=[],
+                    help="RAM writes `Name=value ...` (ram.h names) applied to --poke-states start states, for bytes "
+                         "play never gives together; repeatable; their cases are marked poked")
+    ap.add_argument("--poke-states", type=int, default=10, help="start states each --poke is applied to (10)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", type=Path, default=ROOT / "target/asmc")
     ap.add_argument("--tf", type=Path, default=ROOT / "target/release/tf")
     ap.add_argument("--cc", default=os.environ.get("CC", "cc"))
     ap.add_argument("--reuse", action="store_true", help="reuse OUT/cases.bin instead of recording")
     ap.add_argument("--mutate", action="store_true", help="also score each C file in scope by mutation")
+    ap.add_argument("--jobs", type=int, default=4, help="mutants run at a time (default 4)")
     args = ap.parse_args(argv)
 
     labels = Labels()
@@ -490,9 +561,12 @@ def main(argv=None):
         random.Random(args.seed).shuffle(states)
         if args.states:
             states = states[:args.states]
-        # Moments cut from real games (moments.py) come first: each is a few frames before a rare event.
-        states = [str(p) for d in args.extra_states for p in sorted(d.glob("*.state"))] + states
-        absorbed = [n for n in labels.globals if n in ABSORBED or n.startswith(ABSORBED_PREFIX)]
+        # Moments cut from real games (moments.py) come first: each is a few frames before a rare event. Then the
+        # poked states: the first --poke-states start states with each --poke's RAM writes (bytes play never
+        # gives together); their cases are marked poked in the report.
+        poked = [{"state": s, "poke": poke_writes(text)} for text in args.poke for s in states[:args.poke_states]]
+        states = [str(p) for d in args.extra_states for p in sorted(d.glob("*.state"))] + poked + states
+        absorbed, own = absorbed_and_own(labels, translated, targets)
 
         def code(n):
             """The instructions the recorder plays for until each has run: accepted dead code left out."""
@@ -510,18 +584,20 @@ def main(argv=None):
             "targets": [{"bank": labels.get(n)[1], "addr": labels.get(n)[2], "max_cases": args.cases,
                          "max_per_state": args.per_state, "code": code(n), "sweep": args.sweep,
                          "forced": args.forced, "x_also_at": x_also_at(n)} for n in targets],
-            "translated": [labels.range_of(n) for n in sorted(translated) + sorted(inlined)],
+            "translated": [labels.range_of(n) for n in sorted(translated) + sorted(inlined) + own],
             "absorbed": [labels.range_of(n) for n in absorbed],
             "anchor": labels.get(ANCHOR)[2],
         }
         (args.out / "spec.json").write_text(json.dumps(spec, indent=1))
         subprocess.run([str(args.tf), "asmc-record", str(args.out / "spec.json"), "--out", str(cases)], check=True)
 
+    spec_states = json.loads((args.out / "spec.json").read_text())["states"]
+    is_poked = lambda state: isinstance(spec_states[int(state)], dict)
     proven = args.out / "proven.cover.txt"
     run = run_harness(args.out, cases, cover=proven)
     if run.returncode != 0:
         sys.exit(f"harness failed: {run.stderr}")
-    new_stats = lambda: {"played": 0, "swept": 0, "forced": 0, "agree": 0, "mismatch": 0, "outside": 0,
+    new_stats = lambda: {"played": 0, "swept": 0, "forced": 0, "poked": 0, "agree": 0, "mismatch": 0, "outside": 0,
                          "states": set(), "paths": set()}
     stats = {n: new_stats() for n in targets}
     fails = collections.defaultdict(list)
@@ -537,14 +613,15 @@ def main(argv=None):
             s["outside"] += 1
             continue
         s[tiers[int(tier)]] += 1
+        s["poked"] += is_poked(state)
         s["states"].add(state)
         s["paths"].add(path)
         if status == "ok":
             s["agree"] += 1
         else:
             s["mismatch"] += 1
-            fails[(name, named(parts[8]))].append(f"case {n} ({tiers[int(tier)]}, state {state})")
-
+            fails[(name, named(parts[8]))].append(
+                f"case {n} ({tiers[int(tier)]}, state {state}{', poked' if is_poked(state) else ''})")
     # Coverage of the agreeing cases only (the harness writes it): target, kind (0 run, 1 not taken, 2 taken),
     # bank, address.
     covered, branches = set(), set()
@@ -557,8 +634,8 @@ def main(argv=None):
                 branches.add((b, pc, kind == 2))
     seen = lambda pc, bank, rest=(): any((b, pc, *rest) in (branches if rest else covered)
                                          for b in ([bank] if 0x8000 <= pc < 0xC000 else range(8)))
-    rows = [f"{'routine':40} {'played':>6} {'swept':>6} {'forced':>6} {'agree':>7} {'mismatch':>8} {'outside':>7} "
-            f"{'states':>6} {'paths':>6} {'instructions':>12} {'branches both ways':>18}"]
+    rows = [f"{'routine':40} {'played':>6} {'swept':>6} {'forced':>6} {'poked':>6} {'agree':>7} {'mismatch':>8} "
+            f"{'outside':>7} {'states':>6} {'paths':>6} {'instructions':>12} {'branches both ways':>18}"]
     gaps = []
     for n in targets + inlined_in_scope(targets, translated, inlined):
         code = instructions(labels, n, prg)
@@ -569,9 +646,9 @@ def main(argv=None):
         s = stats.setdefault(n, new_stats())
         s.update(instructions=len(code), instructions_run=len(ran), branches=len(brs), branches_both_ways=len(both))
         total = s["played"] + s["swept"] + s["forced"]
-        rows.append(f"{n:40} {s['played']:6} {s['swept']:6} {s['forced']:6} {s['agree']:7} {s['mismatch']:8} "
-                    f"{s['outside']:7} {len(s['states']):6} {len(s['paths']):6} {len(ran):>5} of {len(code):<4} "
-                    f"{len(both):>9} of {len(brs):<4}")
+        rows.append(f"{n:40} {s['played']:6} {s['swept']:6} {s['forced']:6} {s['poked']:6} {s['agree']:7} "
+                    f"{s['mismatch']:8} {s['outside']:7} {len(s['states']):6} {len(s['paths']):6} {len(ran):>5} of "
+                    f"{len(code):<4} {len(both):>9} of {len(brs):<4}")
         if n in targets and not total:
             gaps.append((n, "no-cases", n))
         gaps += [(n, "instruction", labels.where(pc, bank)) for pc, _ in code if pc not in ran]
@@ -590,7 +667,7 @@ def main(argv=None):
         rows.append(f"\nmutation score: not computed: {mismatches} calls mismatch")
     elif args.mutate:
         files = sorted({translated[n][3] for n in targets})
-        scores = mutation_scores(args.out, args.cc, cases, files)
+        scores = mutation_scores(args.out, args.cc, cases, files, args.jobs)
         rows.append(f"\n{'mutation score':40} {'killed':>6} {'accepted':>8} {'of':>6}  score (killed or accepted)")
         for f, (killed, total, survivors) in scores.items():
             routine = Path(f).name

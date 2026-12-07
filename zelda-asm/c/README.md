@@ -108,13 +108,16 @@ CLC / ADC $00 / STA $00 / BCC :+ / INC $01    ->   SetW16(Int16At0, W16(Int16At0
 SEC / TYA / ADC $00 / STA $00 / LDA #$00 / ADC $01 / STA $01    ->   SetW16(TransferPtr, record + offset + 1);
 ```
 
-**Table jumps.** `JSR Util_TableJump` followed by `.ADDR` entries is a `switch` on A, cases named after the
-table's labels and the constants of the index ([`Mode_Update`](../src/bank7/update-mode-dispatch.asm#L62),
-`bank7/update-mode-dispatch.c`). Util_TableJump pops its caller's return address to find the table, so the
-entry's RTS returns from the caller too: every case is the last thing the function does.
+**Table jumps.** `JSR Util_TableJump` followed by `.ADDR` entries is a `switch` on A through `TableJump`,
+cases named after the table's labels and the constants of the index
+([`Mode_Update`](../src/bank7/update-mode-dispatch.asm#L62), `bank7/update-mode-dispatch.c`).
+Util_TableJump pops its caller's return address to find the table, so the entry's RTS returns from the
+caller too: every case is the last thing the function does. `TableJump(index, Table)` (zelda.h) makes its
+scratch writes where the asm makes them, [00:01] = the popped address and [02:03] = the target, so a caller
+that goes on to use [00]-[03] after a switch sees them in the right order.
 
 ```
-LDA GameMode / JSR Util_TableJump / .ADDR Mode0Demo_Update ...   ->   switch (GameMode) { case Mode_Demo: Mode0Demo_Update(); break; ... }
+LDA GameMode / JSR Util_TableJump / .ADDR Mode0Demo_Update ...   ->   switch (TableJump(GameMode, Mode_Update_JumpTable)) { case Mode_Demo: Mode0Demo_Update(); break; ... }
 ```
 
 **Flags.** A routine that answers in the carry returns `bool`; one that answers in Z or N says so

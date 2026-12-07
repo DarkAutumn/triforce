@@ -230,12 +230,26 @@ static void cover_set(int target, int kind, int bank, u16 pc)
 
 int main(int argc, char **argv)
 {
-    if (argc < 3) { fprintf(stderr, "usage: harness CASES PRG [--first-fail] [--cover FILE]\n"); return 2; }
+    if (argc < 3) {
+        fprintf(stderr, "usage: harness CASES PRG [--first-fail] [--cover FILE] [--cases N,N,...]\n");
+        return 2;
+    }
     int first_fail = 0;
     const char *cover_file = NULL;
+    /* --cases: run only these cases (the others are read and passed over), in file order. */
+    static char only[1 << 20];
+    int only_set = 0;
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "--first-fail")) first_fail = 1;
         else if (!strcmp(argv[i], "--cover") && i + 1 < argc) cover_file = argv[++i];
+        else if (!strcmp(argv[i], "--cases") && i + 1 < argc) {
+            only_set = 1;
+            for (char *s = argv[++i], *e; *s; s = *e == ',' ? e + 1 : e) {
+                long c = strtol(s, &e, 10);
+                if (e == s) break;
+                if (c >= 0 && c < (long)sizeof only) only[c] = 1;
+            }
+        }
     }
     long size, prg_size;
     const u8 *p = read_file(argv[1], &size), *end = p + size;
@@ -302,6 +316,10 @@ int main(int argc, char **argv)
         const char *volatile name = target_name(target);
         volatile int failed = 0;
         const u8 regs_in[4] = {in.a, in.x, in.y, in.p};
+        if (only_set && (n >= (int)sizeof only || !only[n])) {
+            n++;
+            continue;
+        }
         if (tier != 0 && !in_domain(target, regs_in)) {
             printf("case %d %s %d %d %u skip 0 outside the domain\n", n, name, tier, state, frame);
             n++;

@@ -53,6 +53,11 @@ zelda.h: regenerate it in your worktree to compile and prove; the lead regenerat
      `scripts/asmc/places.py` puts Link in any overworld cave (`--caves all`) or dungeon room (`--room 3x4d
      --target X,Y`) with RAM set up (`--setup 'InvRupees=200 InvLetter=1'`) and walks him up to the wares, the
      person or the target. Look in the store for a set before cutting a new one; name new sets after the event.
+   - Bytes play never gives together (SelectedItemSlot $0F with InvLetter set): `--poke 'SelectedItemSlot=15
+     InvLetter=1'` (repeatable) writes them into the first `--poke-states` start states (10) before recording.
+     Their cases are counted in the report's `poked` column and marked `poked` in mismatches: equivalence, not
+     play; never cite them as what the game does.
+   - `--mutate` runs `--jobs` mutants at a time (4), each to its first failing case.
 5. `python3 zelda-asm/tools/asm.py gen` and `python3 zelda-asm/tools/asm.py check --final`: ok.
 6. Commit the file (with names.tsv, accepted.tsv and header changes; not zelda.h) with its numbers in the message:
    calls per tier, agreements, instructions run, branches both ways, mutation score. One commit per file.

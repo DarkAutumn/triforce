@@ -145,6 +145,12 @@ def test_a_run_judges_the_inlined_labels_of_its_own_files():
     assert "Shooter_ReturnDidNotShoot" in prove.inlined_in_scope(["Shooter_Shoot"], translated, inlined)
 
 
+def test_a_poke_names_its_bytes():
+    prove = load("prove")
+    assert prove.poke_writes("SelectedItemSlot=15 InvLetter=1 MEM[0x0700]=0xA9") == [
+        [0x0656, 15], [0x0666, 1], [0x0700, 0xA9]]
+
+
 def test_the_c_builds_into_the_harness(tmp_path):
     require_rom()
     prove = load("prove")
