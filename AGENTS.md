@@ -1194,7 +1194,8 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   `roms/zelda.nes`, `$TRIFORCE_ROM` or the shared store's `rom/zelda.nes`; `triforce job setup BRANCH` makes a
   worktree that reads the store. After changing
   any crate, rebuild the module: `triforce job build --agent A --task T` (`maturin develop --release`, niced; then
-  the video's module `trivideo` in `video/py`, which zelda-map's room pictures and `video/`'s tools need). The
+  the video's module `trivideo` in `video/py`, which zelda-map's room pictures and `video/`'s tools need; then
+  `tf`, `cargo build --release -p triforce-tools --features zelda/zcore`, which the C proof of `zelda-asm/c` runs). The
   build stamps each module with the sources it was built from; the queued tools refuse a module without that stamp
   or older than its sources (round 40, `triforce.build`): rebuild with `triforce job build`. A stale `trivideo` is
   said on stderr when it is imported and as the note `video-stale` at job starts.

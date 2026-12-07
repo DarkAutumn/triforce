@@ -65,7 +65,7 @@ u8   Audio_Drive(u8 x_in /*X*/);  /* returns X */
 void Audio_DriveTune0_SilenceSong(void);
 /* asm:Audio_DriveTune0  bank 0 $98CC. Starts a requested tune on square channel 0 or plays the next script
  * byte of the current one. */
-u8   Audio_DriveTune0(void);  /* returns X */
+u8   Audio_DriveTune0(u8 x_in /*X*/);  /* returns X */
 
 #define Audio_Tune0Scripts (&MEM[0x985B])  /* asm:Audio_Tune0Scripts  bank 0 $985B; TABLE: tune channel 0 scripts. Bytes 0-6 = script offset (from Audio_Tune0Scripts) of tune bit 0-6; the */
 
@@ -74,14 +74,14 @@ u8   Audio_DriveTune0(void);  /* returns X */
 void Sample_Silence(void);
 /* asm:Sfx_StartArrow  bank 0 $993A. Starts the arrow effect (5 frames). The effect entry points below share
  * code by falling through. */
-u8   Sfx_StartArrow(u8 y_in /*Y*/);  /* returns X */
+u8   Sfx_StartArrow(u8 x_in /*X*/, u8 y_in /*Y*/);  /* returns X */
 /* asm:Sfx_ContinueArrow  bank 0 $994B. Plays the next note of the arrow effect. */
-u8   Sfx_ContinueArrow(void);  /* returns X */
+u8   Sfx_ContinueArrow(u8 x_in /*X*/);  /* returns X */
 /* asm:Sfx_StartStairs  bank 0 $9952. Starts the stairs effect ($38 frames). IN: Y = original EffectRequest. */
-u8   Sfx_StartStairs(u8 y_in /*Y*/);  /* returns X */
+u8   Sfx_StartStairs(u8 x_in /*X*/, u8 y_in /*Y*/);  /* returns X */
 /* asm:Sfx_ContinueStairs  bank 0 $995D. Plays the next frame of the stairs effect; EffectScratch counts
  * $0C..1 within one step. */
-u8   Sfx_ContinueStairs(void);  /* returns X */
+u8   Sfx_ContinueStairs(u8 x_in /*X*/);  /* returns X */
 /* asm:Sfx_PlayNote  bank 0 $996E. Sets the noise channel from a sound effect note. IN: A = volume (high
  * nibble), period (low nibble). */
 u8   Sfx_PlayNote(u8 volume /*A*/);  /* returns X */
@@ -92,18 +92,18 @@ void Sfx_SetVolumeAndLength(u8 a_in /*A*/);
  * flag is set (counter reached 0). */
 void Sfx_SilenceIfEnded(bool zero_in /*Z*/);
 /* asm:Sfx_StartSword  bank 0 $9992. Starts the sword effect ($0A frames). IN: Y = original EffectRequest. */
-u8   Sfx_StartSword(u8 y_in /*Y*/);  /* returns X */
+u8   Sfx_StartSword(u8 x_in /*X*/, u8 y_in /*Y*/);  /* returns X */
 /* asm:Sfx_ContinueSword  bank 0 $9999. Plays the next note of the sword effect. */
-u8   Sfx_ContinueSword(void);  /* returns X */
+u8   Sfx_ContinueSword(u8 x_in /*X*/);  /* returns X */
 /* asm:Sfx_Drive  bank 0 $99A0. Starts a requested noise effect or continues the one playing, for one frame. */
-u8   Sfx_Drive(void);  /* returns X */
+u8   Sfx_Drive(u8 x_in /*X*/);  /* returns X */
 
 #define Sfx_BombNotes (&MEM[0x9A3D])  /* asm:Sfx_BombNotes  bank 0 $9A3D; TABLE: bomb effect notes; index = EffectCounter - 1 (read from the end); volume/period nibbles. */
 
 /* ---- bank0/tune1-and-samples ---- */
 /* asm:Audio_DriveTune1  bank 0 $9AD5. Starts a requested tune on square channel 1 or advances the current
  * one by one frame. */
-u8   Audio_DriveTune1(void);  /* returns X */
+u8   Audio_DriveTune1(u8 x_in /*X*/);  /* returns X */
 /* asm:Sample_Drive  bank 0 $9B85. Starts a requested DMC sample, times the one playing, and restarts looping
  * or background samples. */
 u8   Sample_Drive(u8 x_in /*X*/);  /* returns X */
@@ -142,9 +142,9 @@ u8   Audio_VibratePitch(u8 counter /*A*/, u8 period_low_byte /*X*/);  /* returns
 
 /* ---- bank0/drive-song ---- */
 /* asm:Song_Drive_KeepPlaying  bank 0 $9C68. Jump to Song_PlayFrame (within branch range of Song_Drive). */
-u8   Song_Drive_KeepPlaying(void);  /* returns X */
+u8   Song_Drive_KeepPlaying(u8 x_in /*X*/);  /* returns X */
 /* asm:Song_Drive  bank 0 $9C6B. Starts the song in SongRequest, or plays one frame of the current song. */
-u8   Song_Drive(void);  /* returns X */
+u8   Song_Drive(u8 x_in /*X*/);  /* returns X */
 /* asm:Song_SetPrevPhraseIndex  bank 0 $9C9D. Stores Y as the phrase index before the first phrase of a
  * multi-phrase song (or its loop point). */
 u8   Song_SetPrevPhraseIndex(u8 a_in /*A*/, u8 y_in /*Y*/);  /* returns X */
@@ -153,9 +153,9 @@ u8   Song_SetPrevPhraseIndex(u8 a_in /*A*/, u8 y_in /*Y*/);  /* returns X */
 u8   Song_PlayNextPhrase(u8 a_in /*A*/);  /* returns X */
 /* asm:Song_PrepPhrase  bank 0 $9CE5. Loads the phrase header for Song_PhraseHeaderOffsets entry Y (1-based)
  * and resets all track positions and counters. */
-u8   Song_PrepPhrase(u8 y_in /*Y*/);  /* returns X */
+u8   Song_PrepPhrase(u8 x_in /*X*/, u8 y_in /*Y*/);  /* returns X */
 /* asm:Song_PlayFrame  bank 0 $9D2C. Plays one frame of the current phrase, starting with the square 1 track. */
-u8   Song_PlayFrame(void);  /* returns X */
+u8   Song_PlayFrame(u8 x_in /*X*/);  /* returns X */
 /* asm:Song_Silence  bank 0 $9D46. Stops the song: clears CurSong and disables, then re-enables, the four
  * tone and noise channels. */
 void Song_Silence(void);
@@ -169,7 +169,7 @@ u8   Song_PrepSq1Note(u8 a_in /*A*/);  /* returns X */
 u8   Song_PlaySq1Note(u8 a_in /*A*/);  /* returns X */
 /* asm:Song_ApplySq1Effects  bank 0 $9D83. Per-frame volume envelope and vibrato for square 1; then the
  * square 0, triangle and noise tracks. */
-u8   Song_ApplySq1Effects(void);  /* returns X */
+u8   Song_ApplySq1Effects(u8 x_in /*X*/);  /* returns X */
 
 /* ---- bank0/song-note-tables ---- */
 /* asm:Song_GetNoiseNoteLength  bank 0 $9EE0. Gets the length in frames of a noise track byte, then falls
@@ -448,7 +448,7 @@ void Whirlwind_StepLevelIndex_Return(void);
 void Whirlwind_Draw(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Whirlwind_InitDropOffAndBeginUpdate  bank 1 $A121. On starting play in a room: sets up the drop-off if
  * a whirlwind carries Link; then Mode_BeginUpdate. */
-u8   Whirlwind_InitDropOffAndBeginUpdate(void);  /* returns X */
+u8   Whirlwind_InitDropOffAndBeginUpdate(u8 x_in /*X*/);  /* returns X */
 
 #define Whirlwind_PrevRoomIds (&MEM[0xA010])  /* asm:Whirlwind_PrevRoomIds  bank 1 $A010; TABLE: room the screen scrolls in from when the whirlwind delivers Link; index = level - 1 */
 #define Whirlwind_DropOffYs (&MEM[0xA119])  /* asm:Whirlwind_DropOffYs  bank 1 $A119; TABLE: Y coordinate of Link and the whirlwind in the destination room; index = level - 1 */
@@ -892,7 +892,7 @@ void Person_DrawAndCheckCollisions_Common(u8 obj_index /*X*/);  /* clobbers X */
 u8   Person_Draw(u8 obj_index /*X*/);  /* returns X */
 /* asm:Collision_CheckMonsterVsWeaponsAndLink  bank 1 (RAM) $79D0. Tests the monster in slot X against Link's
  * six weapon slots, then against Link himself. */
-void Collision_CheckMonsterVsWeaponsAndLink(u8 x_in /*X*/, u8 *x_out /*X*/, u8 *y_out /*Y*/);
+void Collision_CheckMonsterVsWeaponsAndLink(u8 *x_io /*X in-out*/, u8 *y_io /*Y in-out*/);
 /* asm:Obj_GetMiddle  bank 1 (RAM) $7A2D. Computes the middle point of object X for the collision tests. */
 void Obj_GetMiddle(u8 obj_index /*X*/);
 
@@ -904,7 +904,7 @@ void Obj_GetMiddle(u8 obj_index /*X*/);
 u8   Link_CheckMonsterTouch(u8 x_in /*X*/);  /* returns Y */
 /* asm:Link_CheckMonsterTouch_NoReset  bank 1 (RAM) $7AC5. Second entry: the caller has set [02],[03] (object
  * middle), [00] = 0 and cleared the results itself. */
-u8   Link_CheckMonsterTouch_NoReset(u8 x_in /*X*/);  /* returns Y */
+u8   Link_CheckMonsterTouch_NoReset(u8 x_in /*X*/, u8 y_in /*Y*/);  /* returns Y */
 /* asm:Link_CheckMonsterTouch_Return  bank 1 (RAM) $7B39. Shared exit of Link_CheckMonsterTouch. */
 void Link_CheckMonsterTouch_Return(void);
 /* asm:Link_HarmByObjType  bank 1 (RAM) $7B3A. Starts Link's knockback and harms him by the touching object's
@@ -1546,7 +1546,7 @@ u8   Sprite_DrawObjMirroredOverLink(u8 frame_image /*A*/, u8 obj_index /*X*/);  
 /* ---- bank4/monster-shots-fireballs ---- */
 /* asm:Fireball_Shoot  bank 4 $82AF. Creates a fireball object of the given type 4 pixels right of the
  * shooter. */
-void Fireball_Shoot(u8 object_type /*A*/, u8 shooter_index /*X*/, u8 *shooter_index_out /*X*/, u8 *new_index /*Y*/);
+void Fireball_Shoot(u8 object_type /*A*/, u8 *shooter_index /*X in-out*/, u8 *new_index /*Y*/);
 /* asm:MonsterShot_Update  bank 4 $82D7. Updates a straight-flying monster shot: types $53, $54, $57, $58,
  * $59 and $5A. */
 void MonsterShot_Update(u8 obj_index /*X*/);  /* clobbers X */
@@ -2045,7 +2045,7 @@ void Aquamentus_Move(u8 obj_index /*X*/);
 u8   Aquamentus_Shoot(u8 obj_index /*X*/);  /* returns X */
 /* asm:Fireball_ShootType55  bank 4 $982F. Creates a fireball of type $55 at the shooter's position (X+4, Y)
  * if a monster slot is free. */
-void Fireball_ShootType55(u8 shooter_index /*X*/, u8 *x_out /*X*/, u8 *fireball_index /*Y*/);
+void Fireball_ShootType55(u8 *shooter_index /*X in-out*/, u8 *fireball_index /*Y*/);
 /* asm:Aquamentus_Draw  bank 4 $984C. Draws Aquamentus as six sprites (3 columns of 8 pixels, 2 rows of 16),
  * animated every $10 frames. */
 void Aquamentus_Draw(u8 obj_index /*X*/);
@@ -2654,7 +2654,7 @@ void Obj_DestroyMonster_Bank4(u8 obj_index /*X*/);
 /* ---- bank4/shoot-helpers-candle ---- */
 /* asm:Shooter_ShootIfWanted  bank 4 $B179. Makes a shot of type A for the monster in slot X, if that monster
  * currently wants to shoot. */
-bool Shooter_ShootIfWanted(u8 shot_type /*A*/, u8 shooter_index /*X*/, u8 *shot_index /*Y*/);
+bool Shooter_ShootIfWanted(u8 shot_type /*A*/, u8 shooter_index /*X*/, u8 *shot_index /*Y in-out*/);
 /* asm:Shooter_ShootLimited  bank 4 $B180. Makes an object of type [00] in a free monster slot, enforcing the
  * limit of 4 counted shots. */
 bool Shooter_ShootLimited(u8 *new_index /*Y*/);
@@ -3017,7 +3017,7 @@ void Mode4Enter_Init_GoToSub0(void);
 u8   Room_EnterCommon(void);  /* returns X */
 /* asm:Link_DrawBetweenRooms  bank 5 $8929. Draws Link for a frame between rooms; behind the background while
  * he is leaving underground. */
-u8   Link_DrawBetweenRooms(void);  /* returns X */
+u8   Link_DrawBetweenRooms(u8 x_in /*X*/);  /* returns X */
 /* asm:Room_SetUpTileObjOW  bank 5 $8941. Puts the overworld room's tile object in object slot $0B and
  * activates it. */
 void Room_SetUpTileObjOW(void);
@@ -3353,7 +3353,7 @@ void RoomHistory_SaveKillCountUW(void);
 /* ---- bank5/boss-sound-door-face ---- */
 /* asm:Sample_SetBossRoarUW  bank 5 $9328. Starts a dungeon room's looping boss roar, or silences it when the
  * boss is dead or it has none. */
-u8   Sample_SetBossRoarUW(void);  /* returns X */
+u8   Sample_SetBossRoarUW(u8 x_in /*X*/);  /* returns X */
 /* asm:Door_WriteFaceTileHorizontally  bank 5 $9400. Copies one tile of a door face to the dynamic transfer
  * buffer, reading the face row by row. */
 bool Door_WriteFaceTileHorizontally(u8 x_in /*X*/, u8 *x_out /*X*/);  /* returns Z */
@@ -4405,16 +4405,16 @@ void Link_EndMoveAndDraw_ReturnToBank1(void);  /* clobbers X */
 void Link_EndMoveAndAnimate_ReturnToBank1(void);  /* clobbers X */
 /* asm:Link_EndMoveAndDraw_ReturnToBank4  bank 7 $F229. Link_EndMoveAndDraw for callers in bank 4: returns
  * with bank 4 switched in. */
-u8   Link_EndMoveAndDraw_ReturnToBank4(void);  /* returns X */
+u8   Link_EndMoveAndDraw_ReturnToBank4(u8 x_in /*X*/);  /* returns X */
 /* asm:Link_EndMoveAndDraw  bank 7 $F231. Link_EndMoveAndAnimate with the animation frozen: Link is drawn in
  * his current walk frame. */
-u8   Link_EndMoveAndDraw(void);  /* returns X */
+u8   Link_EndMoveAndDraw(u8 x_in /*X*/);  /* returns X */
 /* asm:Link_EndMoveAndAnimateBetweenRooms  bank 7 $F238. Link_EndMoveAndAnimate for the frames between rooms:
  * OW only; in a dungeon Link is not drawn. */
-u8   Link_EndMoveAndAnimateBetweenRooms(void);  /* returns X */
+u8   Link_EndMoveAndAnimateBetweenRooms(u8 x_in /*X*/);  /* returns X */
 /* asm:Link_EndMoveAndAnimate  bank 7 $F23C. Link's end-of-frame step: resets a finished grid step, lays the
  * ladder, checks warps, draws him. */
-u8   Link_EndMoveAndAnimate(void);  /* returns X */
+u8   Link_EndMoveAndAnimate(u8 x_in /*X*/);  /* returns X */
 /* asm:Link_EndMoveAndAnimate_Return  bank 7 $F36A. Shared RTS of Link_EndMoveAndAnimate; also used by the
  * sword shot code (SwordShot_UpdateOrMagicShot). */
 void Link_EndMoveAndAnimate_Return(void);

@@ -43,12 +43,15 @@ void Goriya_Update(u8 goriya_index /*X*/)
   ([`Goriya_Update`](../src/bank4/goriya.asm#L45)); the second is the summary of the routine's header in
   `src/`. Comments inside follow the asm's comments.
 - Parameters are named for what they mean; the comment after each names the register or flag that carries it
-  (`/*X*/`, `/*C*/`). A pointer parameter (`u8 *shot_index /*Y*/`) is a register the routine hands back.
+  (`/*X*/`, `/*C*/`). A pointer parameter (`u8 *shot_index /*Y*/`) is a register the routine hands back; an
+  in-out one (`u8 *shot_index /*Y in-out*/`) holds the register's value at the call and keeps it on the paths
+  that do not write it.
 - The return value is A (`u8`) or the carry (`bool`), unless the prototype in `zelda.h` ends with `returns X`
   (or Y, Z, `!Z`, N). X comes back unchanged unless the routine hands it back or its prototype says
   `clobbers X` (the caller does not use it after).
 - The prototypes are computed from the code: an input is a register or flag the routine reads before it
-  writes it, an output one it writes and some caller reads after the call. The names come from `names.tsv`.
+  writes it, an output one it writes and some caller reads after the call; an output some path leaves as it
+  was is an input too (in-out, or an input beside the return value). The names come from `names.tsv`.
 - Quirks are kept, not fixed: a comment says where the code does something odd on purpose or by accident.
 
 ## Names
@@ -177,10 +180,11 @@ For each call the machine's RAM and registers at the entry were kept, then every
 its RTS: each call it made to an untranslated routine (address, argument registers and flags, RAM at that
 moment, what the callee changed and handed back), each hardware register access, and the RAM after. The C
 function then ran on a copy of the entry RAM. Each call it makes to an untranslated routine must be the
-original's next call, with the same arguments and all of RAM equal to the original's at that moment; the
-callee's recorded effect is then put in place. Each `hw_read` / `hw_write` must be the original's next
-access. After the return, all of RAM (but the stack), every result the prototype declares and X (unless
-handed back or clobbered) must be equal.
+original's next call, with the same arguments (an argument the callee only hands back, an in-out it does not
+always write, counts only where the caller reads it after the call) and all of RAM equal to the original's at
+that moment; the callee's recorded effect is then put in place. Each `hw_read` / `hw_write` must be the
+original's next access. After the return, all of RAM (but the stack), every result the prototype declares
+and X (unless handed back or clobbered) must be equal.
 
 A swept or forced call can break a condition the game always keeps (a game mode above $13, a transfer
 buffer without its end); such a call is outside the routine's domain and not counted. Each domain is a

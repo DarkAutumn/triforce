@@ -29,6 +29,7 @@ Math_AddToInt16At0	A	amount
 Transfer_WriteRecord	A	ppu_addr_hi
 Transfer_WriteRecord	Y	offset
 Obj_FindEmptyMonsterSlot	*A	type_seen
+Obj_FindEmptyMonsterSlot	always_written	A: LDY #$0C / DEY never reaches 0 on the first pass, so LDA ObjType,Y runs on every path
 Link_CheckSlidingTileObjBlocking	x_preserved_by_value	called for Link only; its loop over the slots ends with X = 0 = Link_Id
 Warp_CheckSubroomExit	x_preserved_by_value	called for Link only; its paths that write X leave X = 0 = Link_Id (Link_CheckScreenEdge_ReturnX0)
 Walker_CheckTileCollision	x_preserved_by_value	for Link its paths end with X = 0 = Link_Id; for a monster X comes back as it went in
