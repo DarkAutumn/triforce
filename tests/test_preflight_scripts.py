@@ -188,6 +188,24 @@ def test_the_inputs_report_says_what_the_table_was_fitted_from(tmp_path):
     assert cell.startswith('arrivals_from 2.0.2.0; harvested_from gen3-teachers')
 
 
+def test_a_task_naming_a_snapshot_the_store_lacks_is_an_error_in_both_reports(tmp_path, monkeypatch):
+    """`harvested_snapshot` (2.0.3.0): the store must hold the snapshot a task names, whatever its share; both
+    preflight reports say so with the training's own message (``inputs.named_snapshot_missing``)."""
+    (tmp_path / 'store' / 'data' / 'harvested' / 'snap').mkdir(parents=True)
+    monkeypatch.setenv('TRIFORCE_SHARED', str(tmp_path / 'store'))
+    key = 'goriya@d3first'
+    base = {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 0.5, 'chain_bombs': 0.5,
+                                  'bombs': [0, 8], 'bombs_share': 0.5},
+            'harvested_fraction': 0.0}
+    assert starts.start_rules(key, {**base, 'harvested_snapshot': 'snap'}) == ([], [])
+    errors, _ = starts.start_rules(key, {**base, 'harvested_snapshot': 'nowhere'})
+    assert len(errors) == 1 and f"{key} names harvested_snapshot 'nowhere': no harvested snapshot" in errors[0]
+    folder = str(tmp_path / 'harvested' / 'goriya')
+    assert 'harvested_snapshot snap' in inputs.start_rules(key, {**base, 'harvested_snapshot': 'snap'}, folder)
+    assert (f"**{key} names harvested_snapshot 'nowhere'"
+            in inputs.start_rules(key, {**base, 'harvested_snapshot': 'nowhere'}, folder))
+
+
 def test_a_tasks_harvest_is_of_the_model_harvested_from_names_else_arrivals_froms():
     from triforce.arrivals import harvest_model  # pylint: disable=import-outside-toplevel
     assert harvest_model({'arrivals_from': '2.0.2.0'}) == '2.0.2.0'

@@ -664,8 +664,13 @@ staged-kill switch. A task file states only what it draws otherwise.
   queue job) plays each of the model's whole-game replays once on the emulator and writes the machine before every
   room entry the route makes (`DIR/<family>/d3first_<door>_h<seed>_<n>.state`, at most 300 a door), with
   `DIR/harvest.json`: the model, the games, the code, the doors, and the route, walk and state format the states
-  were last validated against. A task draws them with `harvested_fraction: SHARE` (and `harvested_states`, or the
-  store's harvested snapshot once the lead installs the folder as one). `inputs.check_harvested` refuses a folder
+  were last validated against. A task draws them with `harvested_fraction: SHARE` (and `harvested_states`, a path;
+  or `harvested_snapshot: NAME`, a store snapshot no other task need read, 2.0.3.0; else the checkout's folder, its
+  pin or the store's current snapshot). A named snapshot the store lacks is an error at the training's checks and in
+  `scripts/training_starts.py` and `training_inputs.py`; the run records it as its harvested source (`run.json`
+  `data`, the manifest's `sources`, the store summary), and `--data harvested=X` naming another is refused. The
+  bench (`triforce.lab.bench`) and `triforce.harvest_audit` do not follow the field: they read the checkout's
+  snapshot (the audit `--snapshot NAME` when passed). `inputs.check_harvested` refuses a folder
   harvested from another model than `arrivals_from`, on another route, or validated against another route, walk or
   state format (`python -m triforce.arrivals check DIR`; `validate DIR`, a queue job, checks every state against
   today's route again and moves the ones it cannot be in to `DIR/invalid/`). A reset from a harvested state keeps

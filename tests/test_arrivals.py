@@ -12,6 +12,7 @@ bring the bag real play brings, M24), and the tests that harvest them say so by 
 import json
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -222,6 +223,44 @@ def test_a_training_may_draw_only_a_harvest_of_the_model_it_names(walked, harves
     assert check_harvested(own)
     with pytest.raises(MissingInput, match='harvest.json'):
         check_harvested(own.replace(arrivals_from='test-model'))
+
+
+def test_a_task_may_name_the_store_snapshot_its_harvest_comes_from(harvested, tmp_path, monkeypatch):
+    """`harvested_snapshot` (Stage85, Dec 7): the task's harvested states come from that store snapshot's family
+    folder (the native `harvested_dir`: the pool, the manifest, the checks), over the store's current one; the
+    training records it as its harvested source and refuses `--data harvested=` another; one the store does not hold
+    is refused at the checks; it does not go with a `harvested_states` path, and `current`, `.` and `..` are no
+    snapshot's names."""
+    from triforce import manifest, train  # pylint: disable=import-outside-toplevel
+    folder, _ = harvested
+    store = tmp_path / 'store'
+    (store / 'data' / 'harvested' / 'other').mkdir(parents=True)
+    (store / 'data' / 'harvested' / 'current').write_text('other\n', encoding='utf-8')
+    (store / 'data' / 'harvested' / 'test-snap').symlink_to(folder)
+    monkeypatch.setenv('TRIFORCE_SHARED', str(store))
+    task = load_specialist(task_yaml(f'{FAMILY}@{ROUTE}')).replace(harvested_fraction=0.25, harvested_from='test-model')
+    named = task.replace(harvested_snapshot='test-snap')
+    assert Path(named.harvested_dir()) == store / 'data' / 'harvested' / 'test-snap' / FAMILY
+    assert named.to_dict()['harvested_snapshot'] == 'test-snap' and len(check_harvested(named)) >= 2
+    drawn = manifest.data(named)['harvested']
+    assert drawn['dir'] == manifest.label(store / 'data' / 'harvested' / 'test-snap' / FAMILY) and drawn['count'] >= 2
+    args = SimpleNamespace(data=[])
+    sources = train.data_sources(args, named)
+    assert sources['harvested'][1]['snapshot'] == 'test-snap'
+    assert "test-snap (named by the task's harvested_snapshot" in train.source_lines(args, sources, named)['harvested']
+    assert train.with_data(named, train.Where(Path(), Path(), data=sources)) is named
+    assert train.data_sources(SimpleNamespace(data=['harvested=test-snap']), named)['harvested'] == sources['harvested']
+    with pytest.raises(SystemExit, match="names harvested_snapshot 'test-snap'"):
+        train.data_sources(SimpleNamespace(data=['harvested=other']), named)
+    with pytest.raises(SystemExit, match="harvested_snapshot 'nowhere'"):
+        train.data_sources(args, task.replace(harvested_snapshot='nowhere'))
+    with pytest.raises(MissingInput, match="harvested_snapshot 'nowhere'"):
+        check_harvested(task.replace(harvested_snapshot='nowhere', harvested_fraction=0.0))
+    with pytest.raises(_native.ConfigError, match='not with harvested_states'):
+        named.replace(harvested_states=str(folder / FAMILY))
+    for name in ('current', '.', '..'):
+        with pytest.raises(_native.ConfigError, match='harvested_snapshot'):
+            task.replace(harvested_snapshot=name)
 
 
 def test_a_chain_from_arrivals_starts_each_run_from_the_arrival_its_seed_picks(walked, harvested, states_dir,

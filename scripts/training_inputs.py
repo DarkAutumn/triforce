@@ -244,16 +244,20 @@ def require_running(path: str) -> Path:
 
 def start_rules(key: str, effective: dict, harvested: str) -> str:
     """The 2.0.3.0 start rules for a task file of the running checkout (``triforce.starts``,
-    ``triforce.arrivals``), in a cell: the model its arrivals come from, the hearts and bombs draws that differ from
-    the generation's (bold: no reason given), staged kills (bold: no evidence), and why it may not draw its
-    harvested folder."""
+    ``triforce.arrivals``), in a cell: the model its arrivals come from, the store snapshot it names (bold: the store
+    does not hold it), the hearts and bombs draws that differ from the generation's (bold: no reason given), staged
+    kills (bold: no evidence), and why it may not draw its harvested folder (``harvested``, the one it draws)."""
     from triforce import starts                          # pylint: disable=import-outside-toplevel
     from triforce.arrivals import harvest_model, harvest_problems  # pylint: disable=import-outside-toplevel
+    from triforce.inputs import named_snapshot_missing   # pylint: disable=import-outside-toplevel
     found = starts.task_problems(key, effective)
     defaults = starts.generation_defaults(ROUTE)
     cell = [f"arrivals_from {effective.get('arrivals_from') or 'none named'}"]
     if effective.get('harvested_from'):
         cell.append(f"harvested_from {effective['harvested_from']}")
+    missing = named_snapshot_missing(key, effective.get('harvested_snapshot'))
+    if effective.get('harvested_snapshot'):
+        cell.append(f"**{missing}**" if missing else f"harvested_snapshot {effective['harvested_snapshot']}")
     for override in starts.draw_overrides(effective, defaults):
         text = f"{override['setting']} {json.dumps(override['value'])}"
         cell.append(text if override['reason'] else f"**{text}: no reason**")
@@ -263,7 +267,7 @@ def start_rules(key: str, effective: dict, harvested: str) -> str:
         cell.append(text if entry['evidence'] else f"**{text}: no evidence**")
     if found['ungoverned']:
         cell.append("**not under the generation's staged-kill switch (does not extend _generation.yaml)**")
-    if (effective.get('harvested_fraction') or 0) > 0:
+    if (effective.get('harvested_fraction') or 0) > 0 and missing is None:
         cell += [f"**{problem}**" for problem in
                  harvest_problems(Path(harvested).parent, harvest_model(effective),
                                   effective.get('state_routes'))]
@@ -290,18 +294,18 @@ def tree_rows(path: str) -> dict:
     from triforce.specialist import load_specialist          # pylint: disable=import-outside-toplevel
     names = sorted(p.stem for p in (tree / 'triforce/states').glob('*.state'))
     records = json.loads((tree / 'triforce/states/entry_states.json').read_text())
-    harvested_default = paths.data_dir('harvested')
     tasks, named = [], set()
     for yaml in sorted((tree / 'specialists' / ROUTE).glob('*.yaml')):
         if yaml.stem.startswith('_'):
             continue
         key = f'{yaml.stem}@{ROUTE}'
-        config = route_only(load_specialist(task_yaml(key)).replace(curriculum={'enabled': False}), ROUTE)
-        effective = load_specialist(task_yaml(key)).to_dict()
+        task = load_specialist(task_yaml(key))
+        config = route_only(task.replace(curriculum={'enabled': False}), ROUTE)
+        effective = task.to_dict()
         clips = effective.get('clips') or {}
         curriculum = effective.get('curriculum') or {}
         source = curriculum.get('trajectories') or str(paths.data_dir('trajectories') / yaml.stem)
-        harvested = effective.get('harvested_states') or str(harvested_default / yaml.stem)
+        harvested = task.harvested_dir()     # the task's harvested_states, its harvested_snapshot's, else the rule's
         spec = effective.get('ram_randomization') or {}
         if spec.get('chain_hp') or spec.get('chain_bombs'):
             named.add(effective.get('arrivals_from'))
@@ -344,8 +348,8 @@ def plays(spec: str) -> list:
     effective = config.to_dict()
     started = {room_of(n) for n in seeds} - {None}
     harvested = []
-    if (effective.get('harvested_fraction') or 0) > 0 and effective.get('harvested_states'):
-        harvested = [p.stem for p in Path(effective['harvested_states']).glob(f'{ROUTE}_*.state')]
+    if (effective.get('harvested_fraction') or 0) > 0:      # the folder the pool draws (harvested_dir's rule)
+        harvested = [p.stem for p in Path(config.harvested_dir()).glob(f'{ROUTE}_*.state')]
         started |= {room_of(n) for n in harvested} - {None}
     name = lambda r: f"{r[0]}x{r[1]:02x}" + (' cave' if r[2] else '')
     missing = sorted(played - started)

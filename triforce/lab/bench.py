@@ -128,7 +128,8 @@ def _order(name: str) -> str:
 def choose_states(family: str, count: int, states_dir: Path, route: str = ROUTE) -> tuple[list[str], str]:
     """(state names relative to ``states_dir``, source) of ``family``: harvested entries spread evenly over its
     room entries (the route's own, ``<route>_*``, where it has them), else its seed start states.  The harvested
-    folder is ``paths.data_dir``'s (``<states_dir>/harvested`` while it exists, else the store's snapshot)."""
+    folder is ``paths.data_dir``'s (``<states_dir>/harvested`` while it exists, else the store's snapshot), not a
+    task's ``harvested_snapshot``: the yardstick's entries stay the checkout's whichever snapshot a family trains on."""
     directory = paths.data_dir(HARVESTED, states_dir / HARVESTED) / family
     files = sorted(p.stem for p in directory.glob('*.state')) if directory.is_dir() else []
     source = HARVESTED

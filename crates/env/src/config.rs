@@ -1454,6 +1454,13 @@ pub struct SpecialistConfig {
     /// `harvested_dir`'s.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harvested_from: Option<String>,
+    /// `harvested_snapshot: 261207-gen3t` (2.0.3.0, Stage85, Dec 7): the store's harvested snapshot the task's
+    /// harvested states come from (`<store>/data/harvested/<name>/<family>`, [`paths::snapshot_dir`]), over the
+    /// checkout's own folder, its pin and the store's current one, so a task can draw a snapshot no other task reads
+    /// (the legacy tasks keep theirs). Not with `harvested_states`. A name not in the store is refused at the
+    /// training's checks (`triforce.inputs.check_harvested`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harvested_snapshot: Option<String>,
     /// `demos: {files: [NAME, ...], coeff: C}` (round 40): demonstration files (`triforce.demos`) the task's
     /// trainings clone at weight `C` (`train --demos`'s term), each named relative to the `demos` data kind
     /// (`triforce.paths.data_dir('demos')`: the checkout's `target/demos` while it has one, else the store's current
@@ -1731,6 +1738,17 @@ impl SpecialistConfig {
                 return Err(fail(key, format!("must be in [0, 1], got {value}")));
             }
         }
+        if self.harvested_states.is_some() && self.harvested_snapshot.is_some() {
+            return Err(fail("harvested_snapshot", "names a store snapshot; not with harvested_states (a path)".into()));
+        }
+        if let Some(name) = self.harvested_snapshot.as_deref()
+            && !paths::is_snapshot_name(name)
+        {
+            return Err(fail(
+                "harvested_snapshot",
+                format!("{name:?} is not a snapshot's name (one folder name, not current, . or ..)"),
+            ));
+        }
         if let (Some(route), Some(map)) = (&self.route, map)
             && !map.routes.contains_key(route)
         {
@@ -1769,13 +1787,14 @@ impl SpecialistConfig {
         self.state_namespaces.iter().map(Option::as_deref).collect()
     }
 
-    /// Directory of harvested start states: the task's `harvested_states`, else `<name>` under [`paths::data_dir`]'s
-    /// harvested folder: `<states dir>/harvested` while it exists (a caller's own states dir keeps its harvest), else
-    /// the store's current harvested snapshot.
+    /// Directory of harvested start states: the task's `harvested_states`, else its `harvested_snapshot`'s folder for
+    /// the family, else `<name>` under [`paths::data_dir`]'s harvested folder: `<states dir>/harvested` while it exists
+    /// (a caller's own states dir keeps its harvest), else the snapshot the checkout pins, else the store's current one.
     pub fn harvested_dir(&self, states_dir: &Path) -> PathBuf {
-        match &self.harvested_states {
-            Some(dir) => PathBuf::from(dir),
-            None => paths::data_dir("harvested", &states_dir.join("harvested")).join(&self.name),
+        match (&self.harvested_states, &self.harvested_snapshot) {
+            (Some(dir), _) => PathBuf::from(dir),
+            (None, Some(name)) => paths::snapshot_dir("harvested", name).join(&self.name),
+            (None, None) => paths::data_dir("harvested", &states_dir.join("harvested")).join(&self.name),
         }
     }
 
@@ -2616,6 +2635,22 @@ mod tests {
     fn minimal(extra: &str) -> Result<SpecialistConfig, ConfigError> {
         let text = format!("name: t\nrooms: ['(1, 0x73)']\nsuccess: [exit-correct]\n{extra}");
         SpecialistConfig::from_yaml(&text, "t.yaml", Some(&GameMap::builtin()))
+    }
+
+    /// `harvested_snapshot` (2.0.3.0): a snapshot's name reads `<store>/data/harvested/<name>/<family>`; a path is
+    /// `harvested_states`, not with it; `current` (the pointer file), `.`, `..`, a path or an empty name is refused.
+    #[test]
+    fn harvested_snapshot_names_a_store_snapshot() {
+        let states = Path::new("/nowhere/states");
+        let named = minimal("harvested_snapshot: 261207-gen3t\n").unwrap();
+        assert_eq!(named.harvested_dir(states), paths::snapshot_dir("harvested", "261207-gen3t").join("t"));
+        assert_eq!(minimal("harvested_states: /h/t\n").unwrap().harvested_dir(states), PathBuf::from("/h/t"));
+        for bad in ["current", "'.'", "'..'", "a/b", "''", "'a b'"] {
+            let error = minimal(&format!("harvested_snapshot: {bad}\n")).err();
+            assert!(error.is_some_and(|e| e.to_string().contains("harvested_snapshot")), "{bad} should be refused");
+        }
+        let both = minimal("harvested_snapshot: s\nharvested_states: /h/t\n").err().map(|e| e.to_string());
+        assert!(both.is_some_and(|e| e.contains("not with harvested_states")));
     }
 
     /// `ram_randomization.room_kills` (round 24): dungeon rooms only, a range 0-14, a share in [0, 1].

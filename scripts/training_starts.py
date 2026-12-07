@@ -432,14 +432,18 @@ def table_notes_of(code: Code, effective: dict) -> list:
 
 def start_rules(key: str, effective: dict) -> tuple:
     """(errors, notes) of the 2.0.3.0 start rules for the task ``key`` of the running checkout as it loads now
-    (``effective``: its resolved config): its staged kills, the draws that differ from its generation's, and the
-    harvested folder it draws. A key without a generation block (no ``specialists/<route>/_generation.yaml``) is
-    held to the staged-kill and harvest rules only."""
+    (``effective``: its resolved config): its staged kills, the draws that differ from its generation's, the store
+    snapshot it names (an error when the store lacks it) and the harvested folder it draws. A key without a
+    generation block (no ``specialists/<route>/_generation.yaml``) is held to the staged-kill and harvest rules only."""
     from triforce import starts                                  # pylint: disable=import-outside-toplevel
     from triforce.arrivals import harvest_model, harvest_problems, read_manifest   # pylint: disable=import-outside-toplevel
+    from triforce.inputs import named_snapshot_missing           # pylint: disable=import-outside-toplevel
     from triforce.lab.collect import task_yaml                   # pylint: disable=import-outside-toplevel
     from triforce.specialist import load_specialist              # pylint: disable=import-outside-toplevel
     errors, notes = [], []
+    missing = named_snapshot_missing(key, effective.get('harvested_snapshot'))
+    if missing is not None:
+        errors.append(f"- {missing}")
     for entry in starts.staged(effective):
         what = f"{key}: stages {entry['range'][0]}-{entry['range'][1]} kills at `{entry['room']}`"
         if entry['evidence']:
@@ -466,7 +470,7 @@ def start_rules(key: str, effective: dict) -> tuple:
                          f"`{hidden['share']}: 1.0`**: once the table is fitted it is drawn only at doors with fewer "
                          f"than {MIN_CHAIN_SAMPLES} arrivals, so its reason ({hidden['reason'] or 'none given'}) no "
                          f"longer describes the task's starts")
-    if (effective.get('harvested_fraction') or 0) > 0:
+    if (effective.get('harvested_fraction') or 0) > 0 and missing is None:
         folder = Path(load_specialist(task_yaml(key)).harvested_dir()).parent
         problems = harvest_problems(folder, harvest_model(effective), effective.get('state_routes'))
         errors += [f"- {key}: harvested_fraction {effective['harvested_fraction']}: {problem}" for problem in problems]
