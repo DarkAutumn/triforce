@@ -144,3 +144,9 @@ def test_runs_are_kept_once_and_a_team_rebuilds(tmp_path):
     assert backup_models.main(['--backup', str(backup), 'team', '9.9.9.9', str(tmp_path / 'again')]) == 1
     assert backup_models.main(['--backup', str(backup), 'index']) == 0
     assert '| 9.9.9.9 | d3first | 3 | no | ganon=ganon/r9 |' in (backup / 'INDEX.md').read_text()
+
+
+def test_versions_sort_by_number_and_a_name_after_them():
+    """Dec 4: the index's sort failed on the replays filed under `unknown` (an int compared with a str)."""
+    assert sorted(['unknown', '2.0.0.10', '2.0.0.9', '1.3.1.0'], key=backup_models.version_key) == \
+        ['1.3.1.0', '2.0.0.9', '2.0.0.10', 'unknown']

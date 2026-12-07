@@ -37,6 +37,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from triforce import jobs
+from triforce import store as shared_store
 from triforce.paths import BACKUP_DIR as BACKUP
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,7 +52,8 @@ def sha1_of(path: Path) -> str:
 
 
 def version_key(version: str) -> list:
-    return [int(x) if x.isdigit() else x for x in re.split(r'[.]', version)]
+    """Numbers in order, a name (`unknown`) after them: never an int compared with a str."""
+    return [(0, int(x), '') if x.isdigit() else (1, 0, x) for x in re.split(r'[.]', version)]
 
 
 def run_path(checkpoint: str) -> str:
@@ -238,7 +240,7 @@ def team(args) -> int:
         return 1
     out = Path(args.out_dir)
     for key, stored in present:
-        family = key.split('@')[0]
+        family = shared_store.split_slot(key)[0]
         run = networks[key]['run']
         if run.split('/')[0] != family:
             print(f"{key}: run {run} is not under its family; copy it by hand", file=sys.stderr)
@@ -249,7 +251,7 @@ def team(args) -> int:
         elif not (out / run).exists():
             shutil.copytree(kept.root / 'runs' / stored, out / run,      # the numbered snapshots do not play
                             ignore=shutil.ignore_patterns('checkpoints'))
-        pointer = 'promoted' if '@' not in key else f"promoted.{key.split('@')[1]}"
+        pointer = shared_store.pointer_name(key)    # promoted, promoted.<route>, a room slot's room.<route>.<room>
         (out / family / pointer).write_text(run.split('/', 1)[1] + '\n')
     acts = sorted({str(n.get('act')) for n in networks.values()})
     print(f"{out}: {args.version}'s {len(present)} networks on {route} (act {', '.join(acts)})")
