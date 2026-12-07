@@ -583,6 +583,10 @@ there).
   level data (`data/`) and one document per dungeon (`levels/level-1.md` .. `level-9.md`, Q1; levels 5-9 from the
   ROM only). `zelda-asm/tools/asm.py check` proves no edit changed the code and resolves every `asm:Name` citation
   in the repo; tests in `zelda-asm/tests`. See "Game mechanics that matter for training" for how to use it.
+  Pseudo-C (owner approved Dec 7; phase 0 tooling done, fan-out per `zelda-asm/c/PLAN.md`): `zelda-asm/c/`
+  renders routines as C, each proven against the original by `scripts/asmc/prove.py` (played, swept and forced
+  calls recorded by `tf asmc-record` with `ZCore::step_instruction` / `ZCore::redirect`; mutation score with
+  `--mutate`); `scripts/asmc/protos.py` generates `c/zelda.h`; the agent brief is `scripts/asmc/BRIEF.md`.
 - **Replays (merged Nov 11):** versioning (`VERSION` 1.3.1.0, model stamps), starts from console power on,
   `TFREPLAY` replays (`--replays DIR`; they replaced `--plays` and the `movie` event), `zelda-headless.py` and
   the golden path (`--golden`), and `play-zelda.py` playing replays from queues (`crates/theater`). With the

@@ -1,0 +1,541 @@
+"""The proof of zelda-asm/c: runs every translated routine's C against the real routine on recorded calls.
+
+    triforce job run --agent A --task T --subtask S --desc '...' --timeout 40m -- \
+        .venv/bin/python scripts/asmc/prove.py [--only FILE_OR_LABEL ...] [--cases 500] [--mutate] [--out target/asmc]
+
+1. Reads the C: every function definition in zelda-asm/c/**/*.c named after a global label is a translated
+   routine (a target of the proof); `inlined here: asm:Name` marks a label the C writes inline (a shared RTS).
+   Every other prototype of zelda-asm/c/zelda.h is an external routine. Addresses: zelda-asm/index/addresses.tsv.
+2. Records (`tf asmc-record`, crates/tools/src/asmc.rs) three tiers of calls per target (--only: of those
+   targets): played (from the start states in triforce/states, shuffled, with random input; up to --cases, at
+   most --per-state from one state, and on while an instruction not accepted as dead code has not run), swept
+   (--sweep kept calls, each RAM byte the C's code reads set to every other value) and forced (--forced calls
+   started at Mode_Update's entry on start states with `ZCore::redirect`; a routine whose domain has
+   `in_x == CurObjIndex` gets CurObjIndex set to its X).
+3. Builds the harness (harness.c) with the C files and generated stubs (one per external routine: ext_call with
+   its address, argument registers and flags, and whether it hands X back) and target adapters, and runs it.
+4. Reports per target: cases by tier, agreements, mismatches, start states, distinct paths, instructions run
+   and branches taken both ways; every mismatch grouped by message; the gaps (no cases, an instruction no case
+   ran, a branch taken one way only) not in zelda-asm/c/accepted.tsv. --mutate (on recorded cases, with
+   --reuse) also mutates each C file (comparisons <, <=, >, >=, ==, != swapped; numbers +-1) and reports the
+   share of mutants some case kills: a file's acceptance number. Writes OUT/report.txt and OUT/summary.json.
+Exit status 1 on any mismatch or unaccepted gap (or surviving mutant with --mutate).
+
+zelda-asm/c/accepted.tsv: `routine<TAB>kind<TAB>item<TAB>reason`, kind `no-cases`, `instruction` or `branch`
+(item `Label@Cheap+offset` as the report prints it), or file name and kind `mutant` (item as the report prints
+it: the file, the line's text and the change, so it outlives edits to other lines), or kind `domain`: item a C
+condition on the entry (RAM names, constants, `in_a` `in_x` `in_y`), the
+routine's precondition. A swept or forced case outside its domain is skipped (counted as outside); a played one
+fails, since the game itself left the domain.
+"""
+
+import argparse
+import collections
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+CDIR = ROOT / "zelda-asm/c"
+ADDRESSES = ROOT / "zelda-asm/index/addresses.tsv"
+ACCEPTED = CDIR / "accepted.tsv"
+
+TYPE = r"(void|u8|bool)"
+DEF = re.compile(rf"^{TYPE}\s+([A-Z]\w*)\(([^)]*)\)\s*(/\*.*\*/)?\s*$")
+PROTO = re.compile(rf"^{TYPE}\s+([A-Z]\w*)\(([^)]*)\);(.*)$")
+INLINED = re.compile(r"inlined here: asm:([A-Za-z_]\w*)")
+RETURNS = re.compile(r"returns (!?)([AXYCZNV])\b")
+CLOBBERS_X = re.compile(r"\bclobbers X\b")
+REGS = "AXYCZNV"
+ABSORBED = ("Util_TableJump",)
+ABSORBED_PREFIX = "Mmc1_SwitchBank"
+ANCHOR = "Mode_Update"
+
+
+def rom_path():
+    env = os.environ.get("TRIFORCE_ROM")
+    if env:
+        return Path(env)
+    shared = Path(os.environ.get("TRIFORCE_SHARED") or Path.home() / "triforce-shared")
+    for p in (shared / "rom/zelda.nes", ROOT / "roms/zelda.nes"):
+        if p.is_file():
+            return p
+    sys.exit("ROM not found (set TRIFORCE_ROM)")
+
+
+def prg_image():
+    return rom_path().read_bytes()[16:16 + 0x20000]
+
+
+def ram_address(name):
+    """The address of a RAM variable of zelda-asm/c/ram.h (`#define Name MEM[0x....]`)."""
+    m = re.search(rf"^#define {name}\s+MEM\[0x([0-9A-Fa-f]+)\]", (CDIR / "ram.h").read_text(), re.M)
+    if not m:
+        sys.exit(f"{name}: not a RAM byte in zelda-asm/c/ram.h")
+    return int(m[1], 16)
+
+
+class Labels:
+    def __init__(self):
+        self.rows = []
+        for line in ADDRESSES.read_text().split("\n")[1:]:
+            if line:
+                name, bank, addr, offset, parent = line.split("\t")
+                self.rows.append((name, int(bank), int(addr[1:], 16), int(offset), parent))
+        self.globals = {}
+        for r in self.rows:
+            if not r[4]:
+                self.globals.setdefault(r[0], r)
+        self.cheap = {(r[4], r[0][1:]) for r in self.rows if r[4]}
+
+    def get(self, name):
+        if name not in self.globals:
+            sys.exit(f"{name}: no such label in {ADDRESSES.relative_to(ROOT)}")
+        return self.globals[name]
+
+    def range_of(self, name):
+        """(bank or 255, first, last) of a routine: up to the next global label in its bank and window
+        (bank 1's RAM code $6C90-$7FFF, a switchable bank $8000-$BFFF, the fixed bank $C000-$FFFF)."""
+        _, bank, addr, _, _ = self.get(name)
+        top = 0x7FFF if addr < 0x8000 else 0xBFFF if addr < 0xC000 else 0xFFFF
+        later = sorted(r[2] for r in self.rows if r[1] == bank and not r[4] and addr < r[2] <= top)
+        last = (later[0] - 1) if later else top
+        return [bank if 0x8000 <= addr < 0xC000 else 255, addr, last]
+
+    def where(self, addr, bank):
+        """`Label+offset` of an address, cheap labels as `Parent@Name`."""
+        best = None
+        for name, b, a, _, parent in self.rows:
+            if a <= addr and (b == bank or not 0x8000 <= addr < 0xC000) and (not best or a > best[1]):
+                best = (f"{parent}{name}" if parent else name, a)
+        return f"{best[0]}+{addr - best[1]}" if addr > best[1] else best[0]
+
+    def name_at(self, addr, bank):
+        names = [r[0] for r in self.rows if r[2] == addr and not r[4]
+                 and (r[1] == bank or not 0x8000 <= addr < 0xC000)]
+        return names[0] if names else f"${addr:04X}"
+
+
+def params(text):
+    """[(register or flag, is_output)] of a parameter list; each parameter names its register in a comment
+    after it: `u8 goriya_index /*X*/`, `bool carry_in /*C*/`, `u8 *shot_index /*Y*/` (a pointer is handed back)."""
+    out = []
+    for p in (q.strip() for q in text.split(",")):
+        if p in ("", "void"):
+            continue
+        m = re.fullmatch(r"(u8|bool)\s*(\*?)\s*\w+\s*/\*\s*([AXYCZNV])\s*\*/", p)
+        if not m or (m[1] == "u8") != (m[3] in "AXY"):
+            sys.exit(f"parameter `{p}`: write the register or flag after it (u8 goriya_index /*X*/, bool c /*C*/)")
+        out.append((m[3], bool(m[2])))
+    return out
+
+
+def returns(rtype, note):
+    """(register or flag, inverted) the return value carries; None for void."""
+    m = RETURNS.search(note or "")
+    if m:
+        return m[2], bool(m[1])
+    return {"u8": ("A", False), "bool": ("C", False)}.get(rtype)
+
+
+def read_c():
+    """Translated definitions {name: (rtype, params, note, file)}, inlined labels, externals {name: (rtype, params,
+    note)}."""
+    translated, inlined = {}, set()
+    for path in sorted(CDIR.rglob("*.c")):
+        for line in path.read_text().split("\n"):
+            d = DEF.match(line)
+            if d:
+                translated[d[2]] = (d[1], params(d[3]), d[4] or "", path)
+            inlined.update(m[1] for m in INLINED.finditer(line))
+    externals = {}
+    for line in (CDIR / "zelda.h").read_text().split("\n"):
+        p = PROTO.match(line)
+        if p and p[2] not in ("hw_read", "hw_write"):
+            if p[2] in translated:
+                rtype, ps, _, path = translated[p[2]]
+                translated[p[2]] = (rtype, ps, p[4], path)    # the prototype's note ("returns X") counts
+            else:
+                externals[p[2]] = (p[1], params(p[3]), p[4])
+    return translated, inlined, externals
+
+
+def flag_expr(reg, src):
+    return {"A": f"{src}[0]", "X": f"{src}[1]", "Y": f"{src}[2]", "C": f"({src}[3] & 1)",
+            "Z": f"(({src}[3] >> 1) & 1)", "N": f"(({src}[3] >> 7) & 1)", "V": f"(({src}[3] >> 6) & 1)"}[reg]
+
+
+def write_generated(out, labels, translated, externals, targets, domains=()):
+    stubs = ['#include "harness.h"\n']
+    for name, (rtype, ps, note) in externals.items():
+        _, bank, addr, _, _ = labels.get(name)
+        args = []
+        ins = ["-1"] * 7
+        for i, (r, ptr) in enumerate(ps):
+            typ = "u8" if r in "AXY" else "bool"
+            args.append(f"{typ} {'*' if ptr else ''}p{i}")
+            if not ptr:
+                ins[REGS.index(r)] = f"(int)p{i}"
+        ret = returns(rtype, note)
+        x_out = any(r == "X" and ptr for r, ptr in ps) or (ret and ret[0] == "X") or CLOBBERS_X.search(note or "")
+        body = [f"    const int in[R_COUNT] = {{{', '.join(ins)}}};", "    u8 r[4];",
+                f'    ext_call("{name}", 0x{addr:04X}, {bank}, in, {int(bool(x_out))}, r);']
+        for i, (r, ptr) in enumerate(ps):
+            if ptr:
+                body.append(f"    *p{i} = {flag_expr(r, 'r')};")
+        if ret:
+            body.append(f"    return {'!' if ret[1] else ''}{flag_expr(ret[0], 'r')};")
+        stubs.append(f"{rtype} {name}({', '.join(args) or 'void'})\n{{\n" + "\n".join(body) + "\n}\n")
+    (out / "stubs.c").write_text("\n".join(stubs))
+
+    tg = ['#include "harness.h"\n']
+    for i, name in enumerate(targets):
+        rtype, ps, note, _ = translated[name]
+        lines, args = [], []
+        for j, (r, ptr) in enumerate(ps):
+            if ptr:
+                lines.append(f"    {'u8' if r in 'AXY' else 'bool'} out{j} = 0;")
+                args.append(f"&out{j}")
+            else:
+                args.append(flag_expr(r, "in"))
+        call = f"{name}({', '.join(args)})"
+        ret = returns(rtype, note)
+        if ret:
+            lines.append(f"    {rtype} res = {call};")
+            value = f"!res" if ret[1] else "res"
+            lines.append(f"    o->has[{REGS.index(ret[0])}] = 1; o->value[{REGS.index(ret[0])}] = (u8)({value});")
+        else:
+            lines.append(f"    {call};")
+        if CLOBBERS_X.search(note or ""):
+            lines.append("    o->x_clobbered = 1;")
+        for j, (r, ptr) in enumerate(ps):
+            if ptr:
+                guard = "if (res) " if rtype == "bool" and ret and ret[0] == "C" else ""
+                lines.append(f"    {guard}{{ o->has[{REGS.index(r)}] = 1; o->value[{REGS.index(r)}] = (u8)out{j}; }}")
+        tg.append(f"static void t{i}(const u8 in[4], Outcome *o)\n{{\n    (void)in; (void)o;\n" + "\n".join(lines) + "\n}\n")
+    tg.append("static void (*const run[])(const u8 *, Outcome *) = {" + ", ".join(f"t{i}" for i in range(len(targets)))
+              + "};")
+    tg.append("static const char *const names[] = {" + ", ".join(f'"{n}"' for n in targets) + "};")
+    tg.append("const char *target_name(int t) { return names[t]; }")
+    tg.append("void run_target(int t, const u8 in[4], Outcome *o) { run[t](in, o); }\n")
+    (out / "targets.c").write_text("\n".join(tg))
+    dom = ['#include "harness.h"', '#include "preconditions.h"\n', "#define in_a in[0]", "#define in_x in[1]",
+           "#define in_y in[2]", "int in_domain(int t, const u8 in[4])", "{", "    (void)in;", "    switch (t) {"]
+    for i, name in enumerate(targets):
+        conds = [expr for routine, expr in domains if routine == name]
+        if conds:
+            dom.append(f"    case {i}: return {' && '.join(f'({c})' for c in conds)};")
+    dom += ["    default: return 1;", "    }", "}", ""]
+    (out / "domains.c").write_text("\n".join(dom))
+    (out / "prg.bin").write_bytes(prg_image())
+
+
+def compile_obj(cc, src, obj, cdir):
+    subprocess.run([cc, "-std=c11", "-O1", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-unused-function",
+                    "-I", str(cdir), "-I", str(HERE), "-c", str(src), "-o", str(obj)], check=True)
+
+
+def build(out, cc, cdir=None, only=None):
+    """Compiles every object (or only `only`, a C file of `cdir`) and links OUT/harness."""
+    cdir = cdir or CDIR
+    obj = out / "obj"
+    obj.mkdir(exist_ok=True)
+    sources = [HERE / "harness.c", out / "stubs.c", out / "targets.c", out / "domains.c"] + sorted(cdir.rglob("*.c"))
+    objs = []
+    for src in sources:
+        o = obj / (src.relative_to(cdir).as_posix().replace("/", "_") if src.is_relative_to(cdir) else src.name)
+        o = o.with_suffix(".o")
+        if only is None or src == only:
+            compile_obj(cc, src, o, cdir)
+        objs.append(str(o))
+    subprocess.run([cc, "-o", str(out / "harness"), *objs], check=True)
+
+
+def oplen(op):
+    """Length of a 6502 instruction (official opcodes; anything else counts 1)."""
+    lo, row = op & 0x1F, op >> 5
+    if op in (0x00, 0x40, 0x60) or lo in (0x08, 0x18, 0x0A, 0x1A):
+        return 1
+    if op == 0x20 or lo in (0x0C, 0x0D, 0x0E, 0x19, 0x1C, 0x1D, 0x1E):
+        return 3
+    if lo in (0x01, 0x05, 0x06, 0x09, 0x10, 0x11, 0x15, 0x16) or (lo in (0x00, 0x02, 0x04, 0x14) and row >= 4):
+        return 2
+    return 2 if op == 0x24 else 1
+
+
+def instructions(labels, name, prg):
+    """[(address, opcode)] of the instructions of a routine (its label up to the next global label)."""
+    _, first, last = labels.range_of(name)
+    offset = labels.get(name)[3]
+    out, pc = [], first
+    while pc <= last:
+        op = prg[offset + pc - first]
+        out.append((pc, op))
+        pc += oplen(op)
+    return out
+
+
+def load_accepted():
+    """(accepted gaps and mutants {(routine, kind, item)}, domains [(routine, C expression)])."""
+    accepted, domains = set(), []
+    if ACCEPTED.is_file():
+        for line in ACCEPTED.read_text().split("\n")[1:]:
+            if line.strip():
+                routine, kind, item, _reason = line.split("\t", 3)
+                if kind == "domain":
+                    domains.append((routine, item))
+                else:
+                    accepted.add((routine, kind, item))
+    return accepted, domains
+
+
+def run_harness(out, cases, first_fail=False, cover=None):
+    cmd = [str(out / "harness"), str(cases), str(out / "prg.bin")] + (["--first-fail"] if first_fail else []) \
+        + (["--cover", str(cover)] if cover else [])
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+# ---- mutation ----------------------------------------------------------------------------------------------
+
+OPS = {"<": "<=", "<=": "<", ">": ">=", ">=": ">", "==": "!=", "!=": "=="}
+RE_OP = re.compile(r"(?<![<>=!\-])(<=|>=|==|!=|<|>)(?![<>=])")
+RE_NUM = re.compile(r"(?<![\w.])(0x[0-9A-Fa-f]+|\d+)(?![\w.])")
+
+
+def blank_comments(text):
+    """The text with comments replaced by spaces (positions kept)."""
+    return re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m[0]), text, flags=re.S)
+
+
+def mutants(path, text=None):
+    """(id, mutated text) of a C file (its text, or `text` in its place): each comparison swapped, each number in
+    code or a #define +-1. The id names the line by its text, not its number, so edits elsewhere in the file
+    leave accepted ids valid: `file: `line`: old -> new`, with ` #k` on the k-th (k >= 2) same change of the
+    same line text."""
+    text = path.read_text() if text is None else text
+    code = blank_comments(text)
+    found = []
+    line_start = 0
+    for line in code.split("\n"):
+        stripped = line.strip()
+        if not stripped.startswith("#include"):
+            is_define = stripped.startswith("#define")
+            if not is_define:
+                for m in RE_OP.finditer(line):
+                    found.append((line_start + m.start(), stripped, m[1], OPS[m[1]]))
+            for m in RE_NUM.finditer(line):
+                value = int(m[1], 16) if m[1].lower().startswith("0x") else int(m[1])
+                for new in (value - 1, value + 1):
+                    if new >= 0:
+                        new_text = f"0x{new:02X}" if m[1].lower().startswith("0x") else str(new)
+                        found.append((line_start + m.start(), stripped, m[1], new_text))
+        line_start += len(line) + 1
+    out, seen = [], {}
+    for pos, line, old, new in found:
+        mid = f"{path.relative_to(CDIR)}: `{' '.join(line.split())}`: {old} -> {new}"
+        seen[mid] = seen.get(mid, 0) + 1
+        out.append((mid if seen[mid] == 1 else f"{mid} #{seen[mid]}", text[:pos] + new + text[pos + len(old):]))
+    return out
+
+
+def mutation_scores(out, cc, cases, files):
+    """{file: (killed, total, [surviving ids])}."""
+    scores = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        cdir = Path(tmp) / "c"
+        shutil.copytree(CDIR, cdir)
+        mout = Path(tmp) / "out"
+        mout.mkdir()
+        for name in ("stubs.c", "targets.c", "domains.c", "prg.bin"):
+            shutil.copy(out / name, mout / name)
+        build(mout, cc, cdir)
+        for path in files:
+            rel = path.relative_to(CDIR)
+            killed, survivors, ms = 0, [], mutants(path)
+            for mid, text in ms:
+                (cdir / rel).write_text(text)
+                try:
+                    build(mout, cc, cdir, only=cdir / rel)
+                except subprocess.CalledProcessError:
+                    killed += 1           # does not compile: not a behaviour mutant, counts as killed
+                    continue
+                if run_harness(mout, cases, first_fail=True).returncode != 0:
+                    killed += 1
+                else:
+                    survivors.append(mid)
+            (cdir / rel).write_text(path.read_text())
+            build(mout, cc, cdir, only=cdir / rel)
+            scores[str(rel)] = (killed, len(ms), survivors)
+    return scores
+
+
+# ---- main --------------------------------------------------------------------------------------------------
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--only", nargs="*", default=[], help="targets: labels, or C files (path or name) whose routines")
+    ap.add_argument("--cases", type=int, default=500, help="played calls recorded per target at most")
+    ap.add_argument("--per-state", type=int, default=3, help="played calls per target from one start state at most")
+    ap.add_argument("--sweep", type=int, default=40,
+                    help="played calls per target to sweep at most, each taking a path the ones before did not")
+    ap.add_argument("--forced", type=int, default=100, help="forced calls per target")
+    ap.add_argument("--frames", type=int, default=240, help="frames played from each start state")
+    ap.add_argument("--step-every", type=int, default=3, help="single-step one frame in this many")
+    ap.add_argument("--states", type=int, default=0, help="use only this many start states (0: all)")
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--out", type=Path, default=ROOT / "target/asmc")
+    ap.add_argument("--tf", type=Path, default=ROOT / "target/release/tf")
+    ap.add_argument("--cc", default=os.environ.get("CC", "cc"))
+    ap.add_argument("--reuse", action="store_true", help="reuse OUT/cases.bin instead of recording")
+    ap.add_argument("--mutate", action="store_true", help="also score each C file in scope by mutation")
+    args = ap.parse_args(argv)
+
+    labels = Labels()
+    translated, inlined, externals = read_c()
+    targets = sorted(translated, key=lambda n: (labels.get(n)[1], labels.get(n)[2]))
+    if args.only:
+        keep = set()
+        for item in args.only:
+            keep.update(n for n in targets if n == item or translated[n][3].name == Path(item).name
+                        or str(translated[n][3]).endswith(item))
+        targets = [n for n in targets if n in keep]
+        if not targets:
+            sys.exit(f"--only {' '.join(args.only)}: no translated routine")
+    args.out.mkdir(parents=True, exist_ok=True)
+    accepted, domains = load_accepted()
+    write_generated(args.out, labels, translated, externals, targets, domains)
+    build(args.out, args.cc)
+    prg = prg_image()
+
+    cases = args.out / "cases.bin"
+    if not args.reuse:
+        states = sorted(str(p) for p in (ROOT / "triforce/states").glob("*.state"))
+        random.Random(args.seed).shuffle(states)
+        if args.states:
+            states = states[:args.states]
+        absorbed = [n for n in labels.globals if n in ABSORBED or n.startswith(ABSORBED_PREFIX)]
+
+        def code(n):
+            """The instructions the recorder plays for until each has run: accepted dead code left out."""
+            bank = labels.get(n)[1]
+            return [pc for pc, _ in instructions(labels, n, prg)
+                    if (n, "instruction", labels.where(pc, bank)) not in accepted]
+
+        def x_also_at(n):
+            """A routine whose domain has X = CurObjIndex gets CurObjIndex = X on forced calls."""
+            on_object = any(r == n and "in_x == CurObjIndex" in expr for r, expr in domains)
+            return [ram_address("CurObjIndex")] if on_object else []
+
+        spec = {
+            "states": states, "frames": args.frames, "step_every": args.step_every, "seed": args.seed,
+            "targets": [{"bank": labels.get(n)[1], "addr": labels.get(n)[2], "max_cases": args.cases,
+                         "max_per_state": args.per_state, "code": code(n), "sweep": args.sweep,
+                         "forced": args.forced, "x_also_at": x_also_at(n)} for n in targets],
+            "translated": [labels.range_of(n) for n in sorted(translated) + sorted(inlined)],
+            "absorbed": [labels.range_of(n) for n in absorbed],
+            "anchor": labels.get(ANCHOR)[2],
+        }
+        (args.out / "spec.json").write_text(json.dumps(spec, indent=1))
+        subprocess.run([str(args.tf), "asmc-record", str(args.out / "spec.json"), "--out", str(cases)], check=True)
+
+    proven = args.out / "proven.cover.txt"
+    run = run_harness(args.out, cases, cover=proven)
+    if run.returncode != 0:
+        sys.exit(f"harness failed: {run.stderr}")
+    new_stats = lambda: {"played": 0, "swept": 0, "forced": 0, "agree": 0, "mismatch": 0, "outside": 0,
+                         "states": set(), "paths": set()}
+    stats = {n: new_stats() for n in targets}
+    fails = collections.defaultdict(list)
+    named = lambda s: re.sub(r"\$([0-9A-F]{4})/(\d)", lambda m: labels.name_at(int(m[1], 16), int(m[2])), s)
+    tiers = ("played", "swept", "forced")
+    for line in run.stdout.split("\n"):
+        parts = line.split(" ", 8)
+        if len(parts) < 8:
+            continue
+        _, n, name, tier, state, frame, status, path = parts[:8]
+        s = stats[name]
+        if status == "skip":
+            s["outside"] += 1
+            continue
+        s[tiers[int(tier)]] += 1
+        s["states"].add(state)
+        s["paths"].add(path)
+        if status == "ok":
+            s["agree"] += 1
+        else:
+            s["mismatch"] += 1
+            fails[(name, named(parts[8]))].append(f"case {n} ({tiers[int(tier)]}, state {state})")
+
+    # Coverage of the agreeing cases only (the harness writes it): target, kind (0 run, 1 not taken, 2 taken),
+    # bank, address.
+    covered, branches = set(), set()
+    for line in proven.read_text().split("\n"):
+        if line:
+            _t, kind, b, pc = map(int, line.split())
+            if kind == 0:
+                covered.add((b, pc))
+            else:
+                branches.add((b, pc, kind == 2))
+    seen = lambda pc, bank, rest=(): any((b, pc, *rest) in (branches if rest else covered)
+                                         for b in ([bank] if 0x8000 <= pc < 0xC000 else range(8)))
+    rows = [f"{'routine':40} {'played':>6} {'swept':>6} {'forced':>6} {'agree':>7} {'mismatch':>8} {'outside':>7} "
+            f"{'states':>6} {'paths':>6} {'instructions':>12} {'branches both ways':>18}"]
+    gaps = []
+    for n in targets + sorted(inlined):
+        code = instructions(labels, n, prg)
+        bank = labels.get(n)[1]
+        ran = [pc for pc, _ in code if seen(pc, bank)]
+        brs = [pc for pc, op in code if op & 0x1F == 0x10]
+        both = [pc for pc in brs if seen(pc, bank, (True,)) and seen(pc, bank, (False,))]
+        s = stats.setdefault(n, new_stats())
+        s.update(instructions=len(code), instructions_run=len(ran), branches=len(brs), branches_both_ways=len(both))
+        total = s["played"] + s["swept"] + s["forced"]
+        rows.append(f"{n:40} {s['played']:6} {s['swept']:6} {s['forced']:6} {s['agree']:7} {s['mismatch']:8} "
+                    f"{s['outside']:7} {len(s['states']):6} {len(s['paths']):6} {len(ran):>5} of {len(code):<4} "
+                    f"{len(both):>9} of {len(brs):<4}")
+        if n in targets and not total:
+            gaps.append((n, "no-cases", n))
+        gaps += [(n, "instruction", labels.where(pc, bank)) for pc, _ in code if pc not in ran]
+        gaps += [(n, "branch", labels.where(pc, bank)) for pc in brs if pc not in both and pc in ran]
+    open_gaps = [g for g in gaps if g not in accepted]
+    if gaps:
+        rows.append("\nGaps (instructions no case ran, branches taken one way only, routines without cases):")
+        rows += [f"  {g[0]}  {g[1]}  {g[2]}{'' if g in open_gaps else '  (accepted)'}" for g in gaps]
+    for (name, msg), where in sorted(fails.items()):
+        rows.append(f"\n{name}: {len(where)} x {msg}\n    {', '.join(where[:8])}")
+
+    surviving = []
+    if args.mutate:
+        files = sorted({translated[n][3] for n in targets})
+        scores = mutation_scores(args.out, args.cc, cases, files)
+        rows.append(f"\n{'mutation score':40} {'killed':>6} {'accepted':>8} {'of':>6}  score (killed or accepted)")
+        for f, (killed, total, survivors) in scores.items():
+            routine = Path(f).name
+            open_ones = [mid for mid in survivors if (routine, "mutant", mid) not in accepted]
+            settled = total - len(open_ones)
+            score = f"{100 * settled / total:.0f}%" if total else "n/a (nothing to mutate)"
+            rows.append(f"{f:40} {killed:6} {len(survivors) - len(open_ones):8} {total:6}  {score}")
+            rows += [f"    survives: {mid}{'  (open)' if mid in open_ones else '  (accepted)'}" for mid in survivors]
+            surviving += open_ones
+            stats.setdefault("mutation", {})[f] = {"killed": killed, "total": total, "survivors": survivors,
+                                                   "open": open_ones}
+
+    report = "\n".join(rows)
+    print(report)
+    (args.out / "report.txt").write_text(report + "\n")
+    (args.out / "summary.json").write_text(json.dumps(
+        {n: {k: (len(v) if isinstance(v, set) else v) for k, v in s.items()} if n != "mutation" else s
+         for n, s in stats.items()}, indent=1))
+    bad = any(s.get("mismatch") for n, s in stats.items() if n != "mutation")
+    return 1 if bad or open_gaps or surviving else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
