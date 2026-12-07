@@ -18,7 +18,10 @@ J=/home/leculver/git/triforce/.venv/bin/triforce
 mkdir -p $O
 cd $WT
 TEAM=gen3-teachers
-[ "${PATRA:-c1}" = c1 ] && [ "$arm" != baseline ] && TEAM="$TEAM+patra@d3first=gen3-patra/c1"
+# Both of a family's d3first slots: from the route's `own_models_until` (the sword) on, so every Level 9 room, the
+# `:late` slot plays (docs/data-layout.md "Which slot plays a room"); `+@GROUP=` fills both, a family override only
+# the one it names (patra c1's first chains, Dec 7, named `patra@d3first` alone and played s1b throughout).
+[ "${PATRA:-c1}" = c1 ] && [ "$arm" != baseline ] && TEAM="$TEAM+patra@d3first=gen3-patra/c1+patra@d3first:late=gen3-patra/c1"
 [ "$arm" = wizzrobe ] || [ "$arm" = ganon ] && [ "${WIZZROBE:-c1}" = c1 ] && TEAM="$TEAM+@wizzrobe=gen3-wizzrobe/c1"
 [ "$arm" = ganon ] && TEAM="$TEAM+@ganon=gen3-ganon/c2"
 a="--runs 300 --first-seed 1300 --act model --route d3first --parallel 10"
