@@ -7,8 +7,9 @@
    routine (a target of the proof); `inlined here: asm:Name` marks a label the C writes inline (a shared RTS).
    Every other prototype of zelda-asm/c/zelda.h is an external routine. Addresses: zelda-asm/index/addresses.tsv.
 2. Records (`tf asmc-record`, crates/tools/src/asmc.rs) three tiers of calls per target (--only: of those
-   targets): played (from the start states in triforce/states, shuffled, with random input; up to --cases, at
-   most --per-state from one state, and on while an instruction not accepted as dead code has not run), swept
+   targets): played (from the --extra-states folders, then the start states in triforce/states, shuffled, with
+   random input; up to --cases, at most --per-state from one state, and on while an instruction not accepted as
+   dead code has not run), swept
    (--sweep kept calls, each RAM byte the C's code reads set to every other value) and forced (--forced calls
    started at Mode_Update's entry on start states with `ZCore::redirect`; a routine whose domain has
    `in_x == CurObjIndex` gets CurObjIndex set to its X).
@@ -413,6 +414,8 @@ def main(argv=None):
     ap.add_argument("--frames", type=int, default=240, help="frames played from each start state")
     ap.add_argument("--step-every", type=int, default=3, help="single-step one frame in this many")
     ap.add_argument("--states", type=int, default=0, help="use only this many start states (0: all)")
+    ap.add_argument("--extra-states", type=Path, nargs="*", default=[],
+                    help="folders of start states cut from real games before rare events (moments.py), played first")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", type=Path, default=ROOT / "target/asmc")
     ap.add_argument("--tf", type=Path, default=ROOT / "target/release/tf")
@@ -444,6 +447,8 @@ def main(argv=None):
         random.Random(args.seed).shuffle(states)
         if args.states:
             states = states[:args.states]
+        # Moments cut from real games (moments.py) come first: each is a few frames before a rare event.
+        states = [str(p) for d in args.extra_states for p in sorted(d.glob("*.state"))] + states
         absorbed = [n for n in labels.globals if n in ABSORBED or n.startswith(ABSORBED_PREFIX)]
 
         def code(n):

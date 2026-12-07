@@ -169,10 +169,11 @@ calls:
 
 - **played:** the game was played from hundreds of saved positions (overworld, all nine dungeons, caves;
   random walking and diagonals, sword, items, now and then Start and Select) one instruction at a time, and
-  the real calls of the routine were kept;
-- **swept:** for a few of those calls, each RAM byte the routine reads (with the pointers it reads through)
-  was set to each of its 256 values at the entry and the original routine run again from there: every
-  comparison meets its edge;
+  the real calls of the routine were kept; for code that runs rarely, also from positions cut from real games
+  a few frames before it runs (a boss's last hit) or made by putting Link in a cave or room by its wares;
+- **swept:** for a few of those calls (and of the forced ones), each RAM byte the routine reads (with the
+  pointers it reads through) was set to each of its 256 values at the entry and the original routine run
+  again from there: every comparison meets its edge;
 - **forced:** the routine was started from saved positions with chosen registers, as if called, reaching
   code that play rarely runs (a routine run on the object being updated also gets `CurObjIndex` = X).
 

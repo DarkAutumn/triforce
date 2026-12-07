@@ -162,3 +162,31 @@ def test_a_small_proof_agrees_and_catches_a_change(tmp_path, monkeypatch):
     monkeypatch.setattr(prove, "CDIR", cdir)
     prove.build(out, os.environ.get("CC", "cc"), cdir)
     assert prove.run_harness(out, out / "cases.bin", first_fail=True).returncode == 1
+
+
+def test_a_moment_condition_reads_ram_by_its_names():
+    moments = load("moments")
+    ram = bytearray(0x2800)
+    ram[0x10], ram[0xEB], ram[0x034F + 5] = 3, 0x4D, 0x5D
+    ram[0x800 + 0x6A7E - 0x6000] = 0x80                             # battery RAM $6000- follows RAM at $800
+    scope = moments.Scope(moments.ram_names(), ram)
+    assert eval("CurLevel == 3 and RoomId == 0x4D and ObjType[5] == 0x5D", {}, scope)
+    assert eval("MEM[0x6A7E] == 0x80", {}, scope)
+    assert moments.frames_before("1-3,6") == [1, 2, 3, 6]
+    with pytest.raises(NameError):
+        eval("NoSuchVariable", {}, scope)
+
+
+def test_places_walks_link_up_to_a_caves_ware():
+    """Link is put in cave $6C (the game start's room 0x77 given that cave) and walks up to its left ware: the states
+    kept are near it, the last the closest."""
+    require_rom()
+    places = load("places")
+    from triforce._native import Game
+    game = Game(render=False, states_dir=str(places.STATES))
+    assert places.enter_cave(game, 0x6C)
+    target = places.CAVE_TARGETS["ware0"]
+    states = places.walk(game, target, 24, 2, 4)
+    assert len(states) == 4
+    distance = [abs(x - target[0]) + abs(y - target[1]) for _, x, y in states]
+    assert max(distance) <= 24 and distance[-1] == min(distance)
