@@ -8,6 +8,7 @@ use crate::{
     common::ResetKind,
     cpu::TraceHook,
     input::Player,
+    mapper::Mapper,
     memory::PrgRom,
 };
 use std::sync::Arc;
@@ -353,12 +354,32 @@ impl ZCore {
     /// PPU, APU and board in step: a debugger's single step, for tools that stop the game mid-frame (at a
     /// routine's entry or return). Stepping with the same `buttons` until the PPU starts the next frame runs
     /// the instructions [`ZCore::run_frame`] would run; the cycle count advances, the frame count does not (a
-    /// frame is counted only by `run_frame`), and no sound is logged.
+    /// frame is counted only by `run_frame`), and neither does [`ZCore::pixels`]. With [`ZCore::set_sound`] on,
+    /// the APU writes made while stepping are added to the last frame's [`ZCore::sound`] events (a `restore`
+    /// forgets them). Panics, as `run_frame` does, when the instruction jams the CPU (an illegal `KIL` opcode).
     pub fn step_instruction(&mut self, buttons: u8) {
         self.bus.input.joypad_mut(Player::One).buttons = buttons;
         let start = self.bus.cpu.cycle;
         self.bus.clock_instr();
+        assert!(!self.bus.cpu.corrupted, "zcore: the CPU jammed");
         self.cycles += u64::from(self.bus.cpu.cycle.wrapping_sub(start));
+    }
+
+    /// Start a routine from the current state as if it had just been called, for tools that run one routine
+    /// on a recorded state: the next instruction is at `pc`, with A, X and Y set and PRG bank `prg_bank`
+    /// selected at $8000-$BFFF (the MMC1 PRG register, as five writes to $E000 would leave it). The stack,
+    /// the flags, the PPU and APU and the frame and cycle counts are left as they are, so the routine's
+    /// return pops whatever return address the stack holds. Call it between instructions (after
+    /// [`ZCore::step_instruction`] or [`ZCore::run_frame`]).
+    pub fn redirect(&mut self, pc: u16, prg_bank: u8, a: u8, x: u8, y: u8) {
+        let state = &mut self.bus.state;
+        let Mapper::Sxrom(board) = &mut state.mapper else { unreachable!("Zelda is MMC1") };
+        board.mmc1.prg = prg_bank & 0x0F;
+        state.mapper.update_banks(&mut state.memory);
+        state.cpu.pc = pc;
+        state.cpu.acc = a;
+        state.cpu.x = x;
+        state.cpu.y = y;
     }
 
     /// The emulator underneath, for tools that read internal state.

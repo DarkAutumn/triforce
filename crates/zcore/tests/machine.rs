@@ -553,13 +553,53 @@ fn step_instruction_runs_the_frames_instructions() {
         assert_eq!(regs(&nes), framed_regs);
         assert_eq!(nes.frame(), frame, "only run_frame counts frames");
 
+        // Without a hook, until the PPU starts the next frame; then one more frame both ways leaves the whole
+        // emulated state (CPU, PPU, APU, board, memory, input) identical.
+        let after_next = |nes: &mut ZCore| {
+            nes.run_frame(0, false);
+            format!("{:?}", nes.bus().state)
+        };
+        let framed_next = after_next(&mut nes);
         nes.restore(&start);
         let ppu_frame = nes.bus().ppu.frame_count;
         while nes.bus().ppu.frame_count == ppu_frame {
             nes.step_instruction(buttons);
         }
         assert_eq!((*nes.ram(), *nes.prg_ram()), framed);
+        assert!(after_next(&mut nes) == framed_next, "the whole state differs after the next frame");
         nes.restore(&start);
         nes.run_frame(buttons, false);
     }
+}
+
+/// `redirect` starts a routine as if called. In a play frame, at the entry of asm:Mode_Update (bank 7 $EB30,
+/// called by the NMI handler, so no interrupt is pending), PC, A, X and Y are set and the PRG bank is selected
+/// (bank 4's bytes are read at $8000); running asm:Mmc1_SwitchBank (bank 7 $FFAC, five writes of A's low bits
+/// to $E000) with A = 5 selects bank 5 through the board, and its RTS returns where Mode_Update would have.
+#[test]
+fn redirect_starts_a_routine_with_registers_and_bank() {
+    let Some(rom) = rom() else { return };
+    let mut nes = ZCore::power_on(rom.clone());
+    for &x in &inputs() {
+        nes.run_frame(x, false);
+    }
+    let mut guard = 0;
+    while nes.bus().cpu.pc != 0xEB30 {
+        nes.step_instruction(0);
+        guard += 1;
+        assert!(guard < 100_000, "Mode_Update is called once a frame");
+    }
+    let sp = nes.bus().cpu.sp;
+    nes.redirect(0xFFAC, 4, 0x05, 0x12, 0x34);
+    let cpu = &nes.bus().cpu;
+    assert_eq!((cpu.pc, cpu.acc, cpu.x, cpu.y, cpu.sp), (0xFFAC, 0x05, 0x12, 0x34, sp));
+    let bank4 = &rom.prg()[4 * 0x4000..5 * 0x4000];
+    assert!((0x8000..0xC000u16).step_by(0x101).all(|a| nes.bus().peek(a) == bank4[usize::from(a - 0x8000)]));
+    let ret = u16::from_le_bytes([nes.ram()[0x101 + usize::from(sp)], nes.ram()[0x102 + usize::from(sp)]]);
+    while nes.bus().cpu.sp <= sp {
+        nes.step_instruction(0);
+    }
+    assert_eq!((nes.bus().cpu.sp, nes.bus().cpu.pc), (sp.wrapping_add(2), ret.wrapping_add(1)));
+    let bank5 = &rom.prg()[5 * 0x4000..6 * 0x4000];
+    assert!((0x8000..0xC000u16).step_by(0x101).all(|a| nes.bus().peek(a) == bank5[usize::from(a - 0x8000)]));
 }
