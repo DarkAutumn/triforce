@@ -331,6 +331,218 @@ def test_jsonl_tail_reads_complete_lines_and_resets_on_truncation_or_replacement
     assert poll() == (True, [20, 21])                           # replaced (new inode)
 
 
+def test_jsonl_tail_shares_the_metric_keys_of_every_event(tmp_path):
+    """A progress event's metrics repeat the same keys every iteration: the tail keeps one string a key, not one an
+    event (a lab run's four families: 218 MB -> 55 MB)."""
+    path = tmp_path / 'wallmaster@d3first.jsonl'
+    write_events(path, [{'event': 'progress', 'iteration': i, 'metrics': {'room/7:0x0d/W/success_rate': 0.5}}
+                        for i in (1, 2)])
+    _, (first, second) = gui.JsonlTail(path).poll()
+    assert next(iter(first['metrics'])) is next(iter(second['metrics']))
+
+
+def room_progress(iteration, rooms):
+    """A lab family's progress event as ``triforce.metrics`` writes it: ``rooms`` '7:0x0d/W' -> (episodes, success
+    rate, hits an episode, {start: (episodes, success rate)}); the family's episodes and success over all of them."""
+    metrics = {'linger/room/7:0x0d/episodes': 1.0}                   # not a room/... metric
+    for room, (episodes, rate, hits, starts) in rooms.items():
+        metrics.update({f'room/{room}/episodes': float(episodes), f'room/{room}/success_rate': rate,
+                        f'room/{room}/hits': hits})
+        for start, (count, start_rate) in starts.items():
+            metrics.update({f'room/{room}/{start}_episodes': float(count),
+                            f'room/{room}/{start}_success_rate': start_rate})
+    episodes = sum(count for count, *_ in rooms.values())
+    metrics['episodes'] = float(episodes)
+    if episodes:
+        metrics['success_rate'] = sum(count * rate for count, rate, *_ in rooms.values()) / episodes
+    return {'event': 'progress', 'iteration': iteration, 'metrics': metrics}
+
+
+def room_entry(iteration, episodes, successes, hits, **starts):
+    """A ``Run.rooms`` entry: ``starts`` start -> (episodes, successes), in ``ROOM_STARTS``' order, none 0."""
+    return (iteration, episodes, successes, hits,
+            *[count for start, _ in gui.ROOM_STARTS for count in starts.get(start, (0, 0))])
+
+
+def test_a_familys_rooms_are_read_once_and_follow_new_progress(tmp_path, monkeypatch):
+    """``Run.rooms``: each room and door's iterations as counts (rates times episodes), read from the progress
+    events once and extended with the new ones only; forgotten with the stream."""
+    run = gui.Run(tmp_path, 0, {'specialist': 'wallmaster@d3first'})
+    read = []
+    room_counts = gui.room_counts
+    monkeypatch.setattr(gui, 'room_counts', lambda metrics: read.append(metrics) or room_counts(metrics))
+    run.apply(room_progress(1, {'7:0x0d/W': (2, 0.5, 6.5, {'seed': (2, 0.5), 'route': (1, 1.0), 'other': (1, 0.0)})}))
+    run.apply(room_progress(2, {'1:0x45/W': (1, 1.0, 0.0, {'seed': (1, 1.0)}), '7:0x0d/W': (1, 0.0, 3.0, {})}))
+    rooms = run.rooms()
+    assert rooms == {'7:0x0d/W': [room_entry(1, 2, 1, 13, seed=(2, 1), route=(1, 1), other=(1, 0)),
+                                  room_entry(2, 1, 0, 3)],
+                     '1:0x45/W': [room_entry(2, 1, 1, 0, seed=(1, 1))]}
+    assert run.rooms() is rooms and len(read) == 2
+    run.apply(room_progress(3, {}))                                 # nothing finished: no room
+    run.apply(room_progress(4, {'1:0x45/W': (3, 2 / 3, 1 / 3, {})}))
+    assert run.rooms()['1:0x45/W'][-1] == room_entry(4, 3, 2, 1) and len(read) == 4  # only the new events read
+    run.clear()
+    assert run.rooms() == {}
+
+
+def test_room_rows_weigh_every_episode_and_keep_a_room_without_episodes_in_the_window():
+    """The Rooms table over the 50 iterations up to the last: successes over episodes (an iteration that finished 3
+    counts 3 times one that finished 1), hits an episode, each start's split, each room's share; a room with nothing
+    in the window keeps its row without a rate; a window with nothing in it at all, every row so."""
+    rooms = {'7:0x0d/W': [room_entry(50, 5, 5, 0),                                 # just before the window
+                          room_entry(55, 1, 1, 2, seed=(1, 1)), room_entry(60, 3, 0, 10, seed=(3, 0), route=(2, 0))],
+             '1:0x45/W': [room_entry(70, 1, 1, 0, seed=(1, 1)), room_entry(100, 1, 1, 0, seed=(1, 1), other=(1, 1))],
+             '9:0x55/E': [room_entry(10, 4, 4, 0)]}
+    rows = {row['room']: row for row in gui.room_rows(rooms, 100)}
+    assert list(rows) == ['1:0x45/W', '7:0x0d/W', '9:0x55/E']                     # by level, room, door
+    assert rows['7:0x0d/W'] == {'room': '7:0x0d/W', 'episodes': 4, 'rate': 0.25, 'hits': 3.0, 'share': 4 / 6,
+                                'starts': {'seed': (4, 0.25), 'route': (2, 0.0)}, 'last': 60}
+    assert rows['1:0x45/W'] == {'room': '1:0x45/W', 'episodes': 2, 'rate': 1.0, 'hits': 0.0, 'share': 2 / 6,
+                                'starts': {'seed': (2, 1.0), 'other': (1, 1.0)}, 'last': 100}
+    assert rows['9:0x55/E'] == {'room': '9:0x55/E', 'episodes': 0, 'rate': None, 'hits': None, 'share': None,
+                                'starts': {}, 'last': 10}
+    empty = gui.room_rows(rooms, 500)
+    assert [(row['episodes'], row['rate'], row['share'], row['last']) for row in empty] == [
+        (0, None, None, 100), (0, None, None, 60), (0, None, None, 10)]
+    assert gui.room_rows({}, 100) == []
+
+
+def test_success_smooths_episode_weighted_over_its_window():
+    """``rolling_rate``: at each iteration with episodes in its window, the window's successes over its episodes."""
+    counts = [(1, 1, 1), (2, 3, 0), (5, 2, 2), (9, 0, 0)]
+    assert gui.rolling_rate(counts, window=3) == [(1, 1.0), (2, 0.25), (5, 1.0)]       # 9: nothing in (6, 9]
+    assert gui.rolling_rate(counts, window=10) == [(1, 1.0), (2, 0.25), (5, 0.5), (9, 0.5)]
+    assert gui.rolling_rate([]) == []
+
+
+def wallmaster_events(iterations=60):
+    """Wallmaster's two rooms (the owner, Dec 7): 7x0d an episode every iteration, all failing with 6 hits; 1x45
+    one every other iteration, all succeeding."""
+    events = [{'event': 'start', 'ts': 1000.0, 'target_steps': 1000, 'target_iterations': 100, 'start_iteration': 0,
+               'start_steps': 0, 'steps_per_update': 10}]
+    for iteration in range(1, iterations + 1):
+        rooms = {'7:0x0d/W': (1, 0.0, 6.0, {'seed': (1, 0.0), 'route': (1, 0.0)})}
+        if iteration % 2 == 0:
+            rooms['1:0x45/W'] = (1, 1.0, 0.0, {'seed': (1, 1.0), 'other': (1, 1.0)})
+        events.append({**room_progress(iteration, rooms), 'ts': 1000.0 + iteration, 'steps': 10 * iteration,
+                       'sps': 10.0})
+    return events
+
+
+def test_the_rooms_table_and_charts_split_a_familys_success(tmp_path, monkeypatch):
+    """The family's success mixes its rooms; the Rooms table splits it over the last 50 iterations (episode-weighted,
+    each start's split, hits an episode, the family's own row), each room's chart smooths it, and the Success chart
+    has the family's smoothed beside the raw one."""
+    monkeypatch.setattr(gui, '_ROOM_NAMES', {(7, 0x0d, False): 'Wallmaster Room'})
+    run = gui.Run(tmp_path, 0, {'specialist': 'wallmaster@d3first'})
+    for event in wallmaster_events():
+        run.apply(event)
+    (kind, title, table), (_, _, note) = gui.room_sections(run)
+    assert kind == 'table' and title == 'Rooms · last 50 iterations (it 11–60) · episode-weighted'
+    assert table[0] == ['room · door', 'success', 'episodes', 'seed', 'route layout', 'other layout', 'hits/ep']
+    assert [[text for text, _ in row] for row in table[1:]] == [
+        ['1x45 W', '100%', '25 · 33%', '100% · 25', '–', '100% · 25', '0.0'],
+        ['7x0d W · Wallmaster Room', '0%', '50 · 67%', '0% · 50', '0% · 50', '–', '6.0'],
+        ['family (every episode)', '33%', '75', '', '', '', '']]
+    assert table[2][1][1] == gui.C.bad and table[1][1][1] == gui.C.ok                # red bad, blue good
+    assert note == [(gui.ROOM_NOTE, gui.C.faint)]
+    charts = gui.room_chart_data(run, 0)
+    assert [title for title, _ in charts] == ['1x45 W', '7x0d W · Wallmaster Room']
+    assert [series[0]['points'][-1] for _, series in charts] == [(60, 1.0), (60, 0.0)]
+    assert [series[0]['color'] for _, series in charts] == [gui.C.ok, gui.C.bad]
+    success = {s['label']: s['points'] for s in gui.run_chart_data(run, 0)['success'][0]}
+    assert success['success'][-2:] == [(59, 0.0), (60, 0.5)]                        # raw: which rooms finished
+    assert success['smoothed'][-1] == (60, 25 / 75) and success['smoothed'][0] == (1, 0.0)
+    assert gui.room_sections(gui.Run(tmp_path, 1, {'specialist': 'zol'})) == []      # no room metrics
+
+
+def test_rooms_are_named_in_the_owners_notation_with_game_yaml_names(tmp_path):
+    """'7:0x0d/W' -> '7x0d W', 'ox1f' on the overworld, with game.yaml's name (its ``*`` left off) where it has one,
+    read with the standard library: a room's own ``name``, not an exit's."""
+    yaml = tmp_path / 'game.yaml'
+    yaml.write_text("rooms:\n"
+                    "- level: 0\n  location: '0x1f'\n  exits:\n    S:\n      level: 0\n      location: '0x2f'\n"
+                    "      name: an exit's\n"
+                    "- level: 3\n  location: '0x59'  # Manhandla's north\n"
+                    "  name: Second Factor*  # the owner (Nov 28): five Red Darknuts\n"
+                    "- level: 0\n  location: '0x0a'\n  in_cave: true\n  name: \"White Sword\"\n")
+    names = gui.read_room_names(yaml)
+    assert names == {(3, 0x59, False): 'Second Factor', (0, 0x0a, True): 'White Sword'}
+    assert gui.room_label('3:0x59/E', names) == '3x59 E · Second Factor'
+    assert gui.room_label('0:0x1f/S', names) == 'ox1f S'
+    assert gui.room_label('0:0x0a:cave/S', names) == 'ox0a cave S · White Sword'
+    assert gui.room_label('nonsense', names) == 'nonsense'
+    assert gui.read_room_names(tmp_path / 'missing.yaml') == {}
+    assert gui.read_room_names()[(3, 0x59, False)] == 'Second Factor'                # this checkout's
+
+
+def test_charts_draw_at_most_four_points_a_pixel_column():
+    """A 2,000-iteration success swinging 0 to 1 every iteration in a 100-pixel chart: each pixel column's first,
+    lowest, highest and last point, in order, and its highest for the area; fewer points than pixels: all of them."""
+    points = [(i, float(i % 2)) for i in range(1, 2001)]
+    line, top = gui.decimate(points, 1, 1999, 100)
+    assert len(top) == 101 and len(line) <= 4 * 101
+    assert line[0] == points[0] and line[-1] == points[-1] and line == sorted(line)
+    assert {y for _, y in line} == {0.0, 1.0} and {y for _, y in top[:-1]} == {1.0}
+    assert top[-1] == points[-1]                                    # the last column has iteration 2000 alone
+    few = [(1, 0.2), (2, 0.5), (3, 0.1)]
+    assert gui.decimate(few, 1, 2, 300) == (few, few)
+
+
+def test_the_rooms_and_events_tabs_fill_only_while_shown(qapp, tmp_path, monkeypatch):
+    """The window redraws the selected family on every progress event of its plan: the Rooms and Events tabs are
+    filled when shown, not before; the Success chart says what success is."""
+    import time
+    monkeypatch.setattr(gui, '_ROOM_NAMES', {})
+    folder = web_plan(tmp_path, '261207_001_lab', created=time.time(), kind=gui.LAB_KIND,
+                      runs=[({'specialist': 'wallmaster@d3first', 'status': 'running'}, wallmaster_events())])
+    model = gui.Training(folder)
+    model.poll()
+    pane = gui.DetailPane()
+    pane.resize(700, 900)
+    pane.refresh(model, 0)
+    assert pane.charts['success'].toolTip() == gui.SUCCESS_NOTE
+    assert pane.rooms.sections == [] and pane.room_charts == [] and pane.events.toPlainText() == ''
+    pane.tabs.setCurrentWidget(pane.rooms_tab)
+    assert pane.rooms.sections[0][1].startswith('Rooms · last 50 iterations (it 11–60)')
+    assert [chart.title for chart in pane.room_charts] == ['1x45 W', '7x0d W']
+    pane.grab()
+    write_events(folder / 'wallmaster@d3first.jsonl', wallmaster_events(61))
+    model.poll()
+    pane.refresh(model, 0)                                          # shown: follows the new event
+    assert pane.rooms.sections[0][1].startswith('Rooms · last 50 iterations (it 12–61)')
+    assert pane.events.toPlainText() == ''
+    pane.tabs.setCurrentWidget(pane.events)
+    assert 'it 61/' in pane.events.toPlainText()
+    pane.refresh(model, 'round')
+    pane.tabs.setCurrentWidget(pane.rooms_tab)
+    assert pane.rooms.sections == [] and pane.room_charts == []
+
+
+def test_the_web_card_of_a_family_shows_its_rooms(tmp_path, monkeypatch):
+    """The web card has the Rooms tab's table and charts, and the success chart's note as its tooltip; a run without
+    room metrics has none."""
+    import time
+    monkeypatch.setattr(gui, '_ROOM_NAMES', {})
+    now = time.time()
+    web_plan(tmp_path, '261207_001_lab', created=now, kind=gui.LAB_KIND,
+             runs=[({'specialist': 'wallmaster@d3first', 'status': 'running'}, wallmaster_events()),
+                   ({'specialist': 'zol', 'status': 'running'}, training_events(now - 30, 3))])
+    cards = {card['name']: card for card in gui.WebState(tmp_path, machine=lambda: '', scan_every=0).refresh()['cards']}
+    rooms = cards['wallmaster@d3first']['rooms']
+    (kind, _, table), _ = rooms['sections']
+    assert kind == 'table' and table[0][0] == 'room · door' and table[1][:2] == [['1x45 W', '#e7e9ee'],
+                                                                                 ['100%', gui.C.ok.name()]]
+    assert [chart['title'] for chart in rooms['charts']] == ['1x45 W', '7x0d W']
+    assert rooms['charts'][0]['note'] == gui.ROOM_NOTE and rooms['charts'][0]['series'][0]['points'][-1] == [60, 1.0]
+    success, = [chart for chart in cards['wallmaster@d3first']['charts'] if chart['key'] == 'success']
+    assert success['note'] == gui.SUCCESS_NOTE and 'smoothed' in [s['label'] for s in success['series']]
+    assert success['upper'] and not rooms['charts'][0]['upper']                     # '7x0d W', the owner's notation
+    assert cards['zol']['rooms'] is None
+    page = gui.web_page().decode()
+    assert "kind === 'table'" in page and 'class="d-rooms"' in page and '<title>${esc(chart.note)}</title>' in page
+
+
 def test_plan_alive_is_unknown_for_finished_and_other_host_plans():
     import time
     now = time.time()
