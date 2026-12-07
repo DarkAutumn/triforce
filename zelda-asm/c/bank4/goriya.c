@@ -1,116 +1,144 @@
 /* bank4/goriya.c: src/bank4/goriya.asm as pseudo-C.
  *
- * The Goriya (types $05 blue, $06 red), whose update is also the movement step of the Lynel and the Armos:
+ * The Goriya (BlueGoriya, RedGoriya), whose update is also the movement step of the Lynel and the Armos:
  * walk the grid, and on each grid point face the chase target along the longer axis when it is near. Then
  * the shared tail of all walking monsters: copy the facing to the input direction; a Goriya may throw its
- * boomerang there and waits (state $80) until it comes back.
+ * boomerang there and waits until it comes back.
  */
 #include "../zelda.h"
+
+/* Goriya states and timing. */
+#define GoriyaState_WaitingForBoomerang 0x80  /* set by the throw; the boomerang's catch clears it */
+#define GoriyaSightRange          0x51        /* the target must be nearer than this on the longer axis */
+#define GoriyaThrowDelayMask      0x3F        /* after a throw, ObjTimer = Random AND this: 0-$3F frames */
+#define RedGoriyaThrowRoll1       0x23        /* a red Goriya throws only on frames its Random byte is one */
+#define RedGoriyaThrowRoll2       0x77        /*   of these two (2 chances in 256) */
+#define ImpossibleLinkState       0xFF        /* tested by the asm, but no code gives Link this state */
+
+/* The monster boomerang at the throw. */
+#define BoomerangQSpeed           0xA0        /* 2.5 pixels a frame */
+#define BoomerangRange            0x51        /* flies out up to $51 pixels */
+#define BoomerangFirstFrameTime   3           /* frames of its first animation frame */
+
+/* On a grid point a walker's offset is 0, $10 or $F0: its low four bits are 0. */
+#define GridOffsetFineMask        0x0F
+
+/* Scratch bytes Goriya_Update leaves behind (the asm works in them; callees may read them). */
+#define DistanceY      Tmp[0x00]
+#define DistanceX      Tmp[0x01]
+#define DirTowardY     Tmp[0x02]
+#define DirTowardX     Tmp[0x03]
+#define Subtrahend     Tmp[0x0E]      /* the smaller coordinate of the last subtraction */
+#define ThrowType      Tmp[0x00]      /* the throw reuses [00]: the type of object to throw */
 
 /* ------------------------------------------------------------------------------------------------
  * Goriya_Update  bank 4 $8119                                                     asm:Goriya_Update
  * Moves a Goriya (also Lynel, Armos) and on a grid point turns it toward a near chase target.
  *
- * x = object slot. Uses [00]-[03] and [0E] (left as the asm leaves them: callees read [00]).
- * On a grid point with q-speed <> 0: the longer of |dy| and |dx| to the chase target (dy on a tie);
- * under $51 pixels the monster faces the target along that axis and "wants to shoot".
+ * goriya_index = object slot. On a grid point, while it moves: the longer of the vertical and horizontal
+ * distances to the chase target (vertical on a tie); nearer than GoriyaSightRange, the monster faces the
+ * target along that axis and "wants to shoot".
  */
-void Goriya_Update(u8 x)
+void Goriya_Update(u8 goriya_index /*X*/)
 {
-    /* Waiting for its boomerang (state bit 7): nothing happens, no move, no turn. The exemption reads the
-     * type of the NEXT slot (asm: ObjType+1, X): an Armos ($1E) there skips the test. */
-    if (ObjType[x + 1] != 0x1E && (ObjState[x] & 0x80))
+    /* Waiting for its boomerang: nothing happens, no move, no turn. The exemption reads the type of the
+     * NEXT slot (asm: ObjType+1, X): an Armos there skips the test. */
+    bool next_is_armos = ObjType[goriya_index + 1] == Armos;
+    bool waiting = ObjState[goriya_index] & GoriyaState_WaitingForBoomerang;
+    if (!next_is_armos && waiting)
         return;
 
-    Walker_Move(x);
-    if (ObjShoveDir[x] != 0)
+    Walker_Move(goriya_index);
+    if (ObjShoveDir[goriya_index] != Dir_None)
         return;              /* being knocked back */
 
-    /* Moving and on a grid point (offset 0, $10 or $F0): set the offset back to 0, then look for the target. */
-    if (ObjQSpeedFrac[x] != 0 && (ObjGridOffset[x] & 0x0F) == 0) {
-        ObjGridOffset[x] = 0;
+    bool moving = ObjQSpeedFrac[goriya_index] != 0;
+    bool on_grid_point = (ObjGridOffset[goriya_index] & GridOffsetFineMask) == 0;
+    if (moving && on_grid_point) {
+        ObjGridOffset[goriya_index] = 0;
 
-        /* Never true in play: no code gives Link the state $FF. */
-        if (ObjState[0] == 0xFF) {
-            Walker_SetInputDirAndTryThrowBoomerang(x);
+        if (ObjState[Link_Id] == ImpossibleLinkState) {
+            Walker_SetInputDirAndTryThrowBoomerang(goriya_index);
             return;
         }
 
-        /* [00] = |dy| to the chase target, [02] = its direction: down (4) at the same Y or below, else up. */
-        if (ChaseTargetY >= ObjY[x]) {
-            Tmp[0x02] = 0x04;
-            Tmp[0x0E] = ObjY[x];             /* the smaller coordinate, kept in [0E] by the subtraction */
-            Tmp[0x00] = ChaseTargetY - ObjY[x];
-        } else {
-            Tmp[0x02] = 0x08;
-            Tmp[0x0E] = ChaseTargetY;
-            Tmp[0x00] = ObjY[x] - ChaseTargetY;
-        }
-        /* [01] = |dx|, [03] = right (1) at the same X or to the right, else left (2). */
-        if (ChaseTargetX >= ObjX[x]) {
-            Tmp[0x03] = 0x01;
-            Tmp[0x0E] = ObjX[x];
-            Tmp[0x01] = ChaseTargetX - ObjX[x];
-        } else {
-            Tmp[0x03] = 0x02;
-            Tmp[0x0E] = ChaseTargetX;
-            Tmp[0x01] = ObjX[x] - ChaseTargetX;
-        }
+        /* Distance and direction to the chase target on each axis: down / right when it is at the same
+         * coordinate or beyond, else up / left. */
+        u8 goriya_y = ObjY[goriya_index], goriya_x = ObjX[goriya_index];
+        bool target_below = ChaseTargetY >= goriya_y;
+        bool target_right = ChaseTargetX >= goriya_x;
+        u8 dy = target_below ? ChaseTargetY - goriya_y : goriya_y - ChaseTargetY;
+        u8 dx = target_right ? ChaseTargetX - goriya_x : goriya_x - ChaseTargetX;
+        u8 dir_y = target_below ? Dir_Down : Dir_Up;
+        u8 dir_x = target_right ? Dir_Right : Dir_Left;
 
-        /* Pick the longer axis: 0 vertical ([00], [02]) on a tie, 1 horizontal ([01], [03]). */
-        u8 axis = (Tmp[0x00] >= Tmp[0x01]) ? 0 : 1;
-        Shooter_ObjWantsToShoot[x] = 0;
-        if (Tmp[0x00 + axis] < 0x51) {
-            Shooter_ObjWantsToShoot[x] = 1;
-            ObjDir[x] = Tmp[0x02 + axis];
+        /* Left behind as the asm leaves them. */
+        DistanceY = dy;
+        DistanceX = dx;
+        DirTowardY = dir_y;
+        DirTowardX = dir_x;
+        Subtrahend = target_right ? goriya_x : ChaseTargetX;
+
+        /* The longer axis decides; vertical on a tie. */
+        bool use_vertical = dy >= dx;
+        u8 distance = use_vertical ? dy : dx;
+        u8 dir_toward_target = use_vertical ? dir_y : dir_x;
+
+        Shooter_ObjWantsToShoot[goriya_index] = false;
+        if (distance < GoriyaSightRange) {
+            Shooter_ObjWantsToShoot[goriya_index] = true;
+            ObjDir[goriya_index] = dir_toward_target;
         }
     }
 
-    Walker_SetInputDirAndTryThrowBoomerang(x);     /* falls in */
+    Walker_SetInputDirAndTryThrowBoomerang(goriya_index);     /* falls in */
 }
 
 /* ------------------------------------------------------------------------------------------------
  * Walker_SetInputDirAndTryThrowBoomerang  bank 4 $8190     asm:Walker_SetInputDirAndTryThrowBoomerang
  * Sets a walking monster's input direction to its facing; a Goriya may then throw its boomerang.
  *
- * x = object slot. Every wanderer ends here (Wanderer_MoveAndTurn jumps in); any type other than $05
- * and $06 returns after setting the input direction. A throw needs: blue ($05), or red ($06) with
- * Random[x] = $23 or $77; ObjTimer[x] = 0; no clock, not stunned; "wants to shoot"; a free monster
- * slot; fewer than 4 counted monster shots (Shooter_ShootIfWanted). The catch (boomerang code) later
- * sets the thrower's state back to 0 and its timer to $30, $50 or $70.
+ * walker_index = object slot. Every wanderer ends here (Wanderer_MoveAndTurn jumps in); any type but the
+ * two Goriyas returns after setting the input direction. A throw needs: a blue Goriya, or a red one on a
+ * lucky roll; ObjTimer = 0; no clock, not stunned; "wants to shoot"; a free monster slot; fewer than 4
+ * counted monster shots (Shooter_ShootIfWanted). The catch (boomerang code) later sets the thrower's state
+ * back to 0 and its timer to $30, $50 or $70.
  */
-void Walker_SetInputDirAndTryThrowBoomerang(u8 x)
+void Walker_SetInputDirAndTryThrowBoomerang(u8 walker_index /*X*/)
 {
-    ObjInputDir[x] = ObjDir[x];
+    ObjInputDir[walker_index] = ObjDir[walker_index];
 
-    if (ObjType[x] == 0x05) {
-        /* Blue Goriya: no random roll. */
-    } else if (ObjType[x] == 0x06) {
-        /* Red Goriya: only on the frames Random[x] is $23 or $77 (2 in 256). */
-        if (Random[x] != 0x23 && Random[x] != 0x77)
+    u8 type = ObjType[walker_index];
+    if (type == BlueGoriya) {
+        /* no random roll */
+    } else if (type == RedGoriya) {
+        u8 roll = Random[walker_index];
+        if (roll != RedGoriyaThrowRoll1 && roll != RedGoriyaThrowRoll2)
             return;
     } else {
         return;
     }
+    u8 goriya_index = walker_index;
 
-    if (ObjTimer[x] != 0)
+    if (ObjTimer[goriya_index] != 0)
         return;
-    Tmp[0x00] = 0x5C;                        /* the type to throw: the monster boomerang */
-    if ((InvClock | ObjStunTimer[x]) != 0)
-        return;
-
-    u8 y;                                    /* the boomerang's slot */
-    if (!Shooter_ShootIfWanted(0x5C, x, &y))
+    ThrowType = MonsterBoomerang;            /* stored before the next test, as the asm does */
+    bool frozen = InvClock != 0 || ObjStunTimer[goriya_index] != 0;
+    if (frozen)
         return;
 
-    ObjState[x] = 0x80;                      /* waiting for the boomerang */
-    Shooter_ObjWantsToShoot[x] = 0;
-    ObjRefId[y] = x;                         /* thrower and boomerang know each other's slot */
-    ObjRefId[x] = y;
-    ObjState[y] = 0x10;                      /* flying out */
-    ObjQSpeedFrac[y] = 0xA0;                 /* 2.5 pixels a frame */
-    ObjMovingLimit[y] = 0x51;                /* up to $51 pixels */
-    ObjMetastate[y] = 0;                     /* no spawn cloud: it moves at once */
-    ObjAnimCounter[y] = 3;                   /* first animation frame: 3 frames */
-    ObjTimer[x] = Random[x] & 0x3F;          /* 0-$3F frames */
+    u8 boomerang_index;
+    if (!Shooter_ShootIfWanted(MonsterBoomerang, goriya_index, &boomerang_index))
+        return;
+
+    ObjState[goriya_index] = GoriyaState_WaitingForBoomerang;
+    Shooter_ObjWantsToShoot[goriya_index] = false;
+    ObjRefId[boomerang_index] = goriya_index;          /* thrower and boomerang know each other's slot */
+    ObjRefId[goriya_index] = boomerang_index;
+    ObjState[boomerang_index] = ShotState_Flying;
+    ObjQSpeedFrac[boomerang_index] = BoomerangQSpeed;
+    ObjMovingLimit[boomerang_index] = BoomerangRange;
+    ObjMetastate[boomerang_index] = Metastate_Normal;   /* no spawn cloud: it moves at once */
+    ObjAnimCounter[boomerang_index] = BoomerangFirstFrameTime;
+    ObjTimer[goriya_index] = Random[goriya_index] & GoriyaThrowDelayMask;
 }

@@ -7,60 +7,62 @@
  */
 #include "../zelda.h"
 
+#define NewObjectType     Tmp[0x00]   /* the type to make, passed down the chain in [00] */
+#define MaxMonsterShots   4           /* counted shots (types from FlyingRock up) in flight at once */
+
 /* ------------------------------------------------------------------------------------------------
  * Shooter_ShootIfWanted  bank 4 $B179                                     asm:Shooter_ShootIfWanted
  * Makes a shot of type A for the monster in slot X, if that monster currently wants to shoot.
  *
- * a = the shot's object type; x = the shooter's slot (must equal CurObjIndex).
- * Returns true (carry set) and *y = the shot's slot when it was made. [00] = the shot type.
- * The "wants to shoot" flag is not cleared here.
+ * shooter_index must equal CurObjIndex. Returns true (carry set) and *shot_index = the shot's slot when
+ * it was made. The "wants to shoot" flag is not cleared here.
  */
-bool Shooter_ShootIfWanted(u8 a, u8 x, u8 *y)
+bool Shooter_ShootIfWanted(u8 shot_type /*A*/, u8 shooter_index /*X*/, u8 *shot_index /*Y*/)
 {
-    Tmp[0x00] = a;
-    if (Shooter_ObjWantsToShoot[x] == 0)
+    NewObjectType = shot_type;
+    if (!Shooter_ObjWantsToShoot[shooter_index])
         return false;
-    return Shooter_ShootLimited(y);          /* falls in */
+    return Shooter_ShootLimited(shot_index);          /* falls in */
 }
 
 /* ------------------------------------------------------------------------------------------------
  * Shooter_ShootLimited  bank 4 $B180                                       asm:Shooter_ShootLimited
  * Makes an object of type [00] in a free monster slot, enforcing the limit of 4 counted shots.
  *
- * [00] = the type; CurObjIndex = the shooter's slot. Returns true and *y = the new slot when made.
- * Types below $53 (a child Gel) are neither limited nor counted; projectiles ($53 up) count in
- * MonsterShotCount.
+ * NewObjectType = the type; CurObjIndex = the shooter's slot. Returns true and *new_index = the new slot
+ * when made. Types below FlyingRock (a child Gel) are neither limited nor counted.
  */
-bool Shooter_ShootLimited(u8 *y)
+bool Shooter_ShootLimited(u8 *new_index /*Y*/)
 {
-    if (!Obj_FindEmptyMonsterSlot(y))
-        return false;                        /* no free slot in $01-$0B */
-    if (Tmp[0x00] >= 0x53) {
-        if (MonsterShotCount >= 4)
-            return false;                    /* 4 counted shots already in flight */
+    if (!Obj_FindEmptyMonsterSlot(new_index))
+        return false;                        /* no free slot among the monster slots */
+    bool counted_shot = NewObjectType >= FlyingRock;
+    if (counted_shot) {
+        if (MonsterShotCount >= MaxMonsterShots)
+            return false;
         MonsterShotCount++;
     }
-    return Shooter_Shoot(y);                 /* falls in */
+    return Shooter_Shoot(new_index);         /* falls in */
 }
 
 /* ------------------------------------------------------------------------------------------------
  * Shooter_Shoot  bank 4 $B195                                                     asm:Shooter_Shoot
  * Makes an object of type [00] in slot EmptyMonsterSlot at the shooter's position and direction.
  *
- * Tests and counts nothing; the caller has set EmptyMonsterSlot. Always returns true, *y = the slot.
- * The new object starts in state $10 with timer 0, so it moves at once.
+ * Tests and counts nothing; the caller has set EmptyMonsterSlot. Always returns true, *new_index = the
+ * slot. The new object starts flying with its timer at 0, so it moves at once.
  */
-bool Shooter_Shoot(u8 *y)
+bool Shooter_Shoot(u8 *new_index /*Y*/)
 {
-    u8 shooter = CurObjIndex;
-    u8 shot = EmptyMonsterSlot;
+    u8 shooter_index = CurObjIndex;
+    u8 shot_index = EmptyMonsterSlot;
 
-    Obj_SetTypeAndClear(Tmp[0x00], shot);
-    ObjState[shot] = 0x10;
-    ObjTimer[shot] = 0;
-    ObjDir[shot] = ObjDir[shooter];
-    ObjX[shot] = ObjX[shooter];
-    ObjY[shot] = ObjY[shooter];
-    *y = shot;
+    Obj_SetTypeAndClear(NewObjectType, shot_index);
+    ObjState[shot_index] = ShotState_Flying;
+    ObjTimer[shot_index] = 0;
+    ObjDir[shot_index] = ObjDir[shooter_index];
+    ObjX[shot_index] = ObjX[shooter_index];
+    ObjY[shot_index] = ObjY[shooter_index];
+    *new_index = shot_index;
     return true;
 }

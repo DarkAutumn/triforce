@@ -100,14 +100,16 @@ class Labels:
 
 
 def params(text):
+    """[(register, is_output)] of a parameter list; each parameter names its register in a comment after it:
+    `u8 goriya_index /*X*/`, `u8 *shot_index /*Y*/` (a pointer is a register handed back)."""
     out = []
     for p in (q.strip() for q in text.split(",")):
         if p in ("", "void"):
             continue
-        m = re.fullmatch(r"u8\s*(\*?)\s*([axy])", p)
+        m = re.fullmatch(r"u8\s*(\*?)\s*\w+\s*/\*\s*([AXY])\s*\*/", p)
         if not m:
-            sys.exit(f"parameter `{p}`: name parameters after their register (u8 a / u8 x / u8 *y)")
-        out.append((m[2], bool(m[1])))
+            sys.exit(f"parameter `{p}`: write the register that carries it after it (u8 goriya_index /*X*/)")
+        out.append((m[2].lower(), bool(m[1])))
     return out
 
 

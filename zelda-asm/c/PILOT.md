@@ -11,7 +11,12 @@ for the whole tree. Conventions and the method of the proof: [README.md](README.
 2. `bank4/goriya.c` beside [src/bank4/goriya.asm](../src/bank4/goriya.asm): one monster whole, the Goriya,
    whose update is also the step of the Lynel and the Armos. It calls `Walker_Move` from the first file.
 3. `zelda.h` when a call is not defined in the file: each routine there has its label, address and summary.
-   `ram.h` when a name is not obvious.
+   The constants (`BlueGoriya`, `Dir_Up`, `Mode_Cave`, `Link_Id` ...) are in `objects.h`, `directions.h`,
+   `modes.h` and `input.h`; a value one file alone uses is at the top of that file. `ram.h` for RAM names.
+
+Second version (Dec 7), after the owner's reading: parameters and locals are named for what they hold
+(`goriya_index`, `dir_toward_target`), no value with a meaning is written as bare hex, scratch bytes have
+names, and intermediate values are named where the asm computes them. The proof below is of this version.
 
 ## What each file covers
 
@@ -24,6 +29,7 @@ for the whole tree. Conventions and the method of the proof: [README.md](README.
 | `bank4/shoot-helpers-candle.c` | review only: carry results as bool, a chain of fall-throughs | [`Shooter_ShootIfWanted`](../src/bank4/shoot-helpers-candle.asm#L56), [`Shooter_ShootLimited`](../src/bank4/shoot-helpers-candle.asm#L70), [`Shooter_Shoot`](../src/bank4/shoot-helpers-candle.asm#L94) |
 | `ram.h` | every RAM symbol of the five `.inc` files (473 names) and the hardware registers | |
 | `zelda.h` | the 28 routines and 1 table the files call or read without defining them | |
+| `objects.h`, `directions.h`, `modes.h`, `input.h` | the constants the files share: object slots, types and states; directions; game modes; buttons and the controller port | |
 
 The BIT-skip trick (`.BYTE $2C`) has no instance in the tree, so no file shows it; README.md says how it
 would be written.
@@ -62,11 +68,12 @@ Every instruction ran, but not every comparison at its edge: that is the limit o
 
 ## What the translation could not express well
 
-- **Scratch bytes.** The asm leaves values in `[00]`-`[0F]` that a callee or caller reads, so the C writes them
-  too (`Tmp[0x0E]` in `Goriya_Update` is the smaller coordinate of a subtraction, kept only because the asm
-  happens to leave it there). Correct, but noise for a reader.
+- **Scratch bytes.** The asm leaves values in `[00]`-`[0F]` that a callee or caller reads, so the C stores
+  them too, under names and grouped ("left behind as the asm leaves them" in `Goriya_Update`; `Subtrahend`
+  there is the smaller coordinate of a subtraction, kept only because the asm happens to leave it). Correct,
+  but still noise for a reader.
 - **Registers that leak.** `Ladder_CheckAndDraw` hands back a slot in X and `Walker_Move` then moves that slot:
-  `x = Ladder_CheckAndDraw();` states the quirk, but a reader of C does not expect a callee to change "which
+  `walker_index = Ladder_CheckAndDraw();` states the quirk, but a reader of C does not expect a callee to change "which
   object this is".
 - **Shared tails.** The asm jumps into one tail from several places; C either repeats the call
   (`Goriya_Update` calls `Walker_SetInputDirAndTryThrowBoomerang` in two places) or needs a `goto`.

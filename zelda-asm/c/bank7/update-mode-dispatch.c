@@ -9,7 +9,7 @@
  * Switches to bank 2 and jumps to the update routine of the current game mode.
  *
  * Called by Nmi_Isr once per frame while IsUpdatingMode is nonzero.
- * asm: LDA #$02 / JSR Mmc1_SwitchBank (bank 2 holds the updates of modes 0, 1, $D, $E, $F and $13; the
+ * asm: LDA #$02 / JSR Mmc1_SwitchBank (bank 2 holds the updates of the menu, save and ending modes; the
  * fixed-bank ones switch banks as they need): here the calls are plain calls, so it disappears.
  * asm: LDA GameMode / JSR Util_TableJump / .ADDR ... (Mode_Update_JumpTable): the switch. Util_TableJump
  * pops the return address of its JSR to find the table and jumps to the entry, so the entry's RTS
@@ -19,26 +19,26 @@
 void Mode_Update(void)
 {
     switch (GameMode) {
-    case 0x00: Mode0Demo_Update();              break;  /* demo */
-    case 0x01: Mode1Menu_Update();              break;  /* file menu */
-    case 0x02: Mode2Load_Update();              break;  /* load level */
-    case 0x03: Mode3Unfurl_Update();            break;  /* unfurl */
-    case 0x04: Mode4Enter_UpdateEnterOrLeave(); break;  /* enter room */
-    case 0x05: Mode5Play_Update();              break;  /* play */
-    case 0x06: Mode4Enter_UpdateEnterOrLeave(); break;  /* leave room (same routine as $04) */
-    case 0x07: Mode7Scroll_Update();            break;  /* scroll */
-    case 0x08: Mode8Continue_Update();          break;  /* continue menu */
-    case 0x09:                                          /* cellar */
-    case 0x0A:                                          /* leave cellar */
-    case 0x0B:                                          /* cave */
-    case 0x0C: Mode5Play_Update();              break;  /* shortcut stairs: all four use the play update */
-    case 0x0D: ModeDSave_Update();              break;  /* save */
-    case 0x0E: ModeERegister_Update();          break;  /* register */
-    case 0x0F: ModeFEliminate_Update();         break;  /* eliminate */
-    case 0x10: Mode10Stairs_Update();           break;  /* stairs */
-    case 0x11: Mode11Death_Update();            break;  /* death */
-    case 0x12: Mode12EndLevel_Update();         break;  /* end level */
-    case 0x13: Mode13WinGame_Update();          break;  /* win game */
-    /* No default: GameMode is never above $13; the asm would jump through the bytes after the table. */
+    case Mode_Demo:           Mode0Demo_Update();              break;
+    case Mode_FileMenu:       Mode1Menu_Update();              break;
+    case Mode_LoadLevel:      Mode2Load_Update();              break;
+    case Mode_Unfurl:         Mode3Unfurl_Update();            break;
+    case Mode_EnterRoom:      Mode4Enter_UpdateEnterOrLeave(); break;
+    case Mode_Play:           Mode5Play_Update();              break;
+    case Mode_LeaveRoom:      Mode4Enter_UpdateEnterOrLeave(); break;  /* same routine as entering */
+    case Mode_Scroll:         Mode7Scroll_Update();            break;
+    case Mode_ContinueMenu:   Mode8Continue_Update();          break;
+    case Mode_Cellar:
+    case Mode_LeaveCellar:
+    case Mode_Cave:
+    case Mode_ShortcutStairs: Mode5Play_Update();              break;  /* all four use the play update */
+    case Mode_Save:           ModeDSave_Update();              break;
+    case Mode_Register:       ModeERegister_Update();          break;
+    case Mode_Eliminate:      ModeFEliminate_Update();         break;
+    case Mode_Stairs:         Mode10Stairs_Update();           break;
+    case Mode_Death:          Mode11Death_Update();            break;
+    case Mode_EndLevel:       Mode12EndLevel_Update();         break;
+    case Mode_WinGame:        Mode13WinGame_Update();          break;
+    /* No default: GameMode is never above Mode_WinGame; the asm would jump through the bytes after the table. */
     }
 }

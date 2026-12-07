@@ -11,8 +11,13 @@ Start with [PILOT.md](PILOT.md): what to read first, what is covered, the proof'
 
 ```
 c/README.md  PILOT.md          this file; the pilot's report
+c/zelda.h                      every routine and table the C files use but do not define, with label and address;
+                               includes the headers below
 c/ram.h                        every RAM symbol of src/*.inc, by name (one line each), and the hardware registers
-c/zelda.h                      every routine and table the C files use but do not define, with label and address
+c/objects.h                    object slots (Link_Id), object types (BlueGoriya, Armos ...), shared object states
+c/directions.h                 direction bits (Dir_Right, Dir_Left, Dir_Down, Dir_Up)
+c/modes.h                      game modes (Mode_Play, Mode_Cave ...) and Level_Overworld
+c/input.h                      button bits and the controller port
 c/bankN/<topic>.c              one file per src/bankN/<topic>.asm, same name, routines in the same order
 ```
 
@@ -23,20 +28,32 @@ examples of the idioms below), not the whole file.
 
 ```c
 /* ------------------------------------------------------------------------------------------------
- * Walker_Move  bank 7 $EFD0                                                         asm:Walker_Move
- * Moves Link or a walking monster for one frame: picks the direction, applies every blocker, moves.
+ * Goriya_Update  bank 4 $8119                                                     asm:Goriya_Update
+ * Moves a Goriya (also Lynel, Armos) and on a grid point turns it toward a near chase target.
  */
-void Walker_Move(u8 x)
+void Goriya_Update(u8 goriya_index /*X*/)
 ```
 
 - The first line names the asm label, its bank and address and cites it as `asm:Name`
-  ([`Walker_Move`](../src/bank7/walker-move.asm#L64)); the second is the summary of the routine's header in
+  ([`Goriya_Update`](../src/bank4/goriya.asm#L45)); the second is the summary of the routine's header in
   `src/`. Comments inside follow the asm's comments.
-- Parameters are named after the register that carries them: `x` (usually the object slot), `a`, `y`. A
-  pointer parameter (`u8 *y`) is a register the routine hands back. The return value is A (`u8`) or the
-  carry (`bool`); `zelda.h` says so where it is another register or flag.
-- Values are written as the asm writes them (hex), names come from `src/` unchanged, and quirks are kept,
-  not fixed: a comment says where the code does something odd on purpose or by accident.
+- Parameters are named for what they mean; the comment after each names the register that carries it
+  (`/*X*/`). A pointer parameter (`u8 *shot_index /*Y*/`) is a register the routine hands back. The return
+  value is A (`u8`) or the carry (`bool`); `zelda.h` says so where it is another register or flag.
+- Quirks are kept, not fixed: a comment says where the code does something odd on purpose or by accident.
+
+## Names
+
+- **From `src/`, unchanged:** routines (`Goriya_Update`), RAM (`ObjState`, `ChaseTargetY`). Search either
+  name in the asm.
+- **Constants, CamelCase:** a value with a meaning is never written bare. A family shares a prefix and an
+  underscore (`Dir_Up`, `Mode_Cave`, `Button_A`, `LinkState_UsingItem`, `Link_Id`); an object type is its
+  monster's name (`BlueGoriya`, `Armos`, `MonsterBoomerang`). A value several files use goes in the topic
+  header (`objects.h` ...); a value only one file uses is `#define`d at the top of that file
+  (`GoriyaSightRange`). Left bare: 0 as "cleared" or "none of it", and hex inside comments.
+- **Scratch bytes, CamelCase:** an alias at the top of the file that uses it (`#define MovingDir Tmp[0x0F]`).
+- **Parameters and locals, snake_case:** what the value is (`goriya_index`, `dir_toward_target`, `dy`).
+  Intermediate values get names where the asm computes them (`bool target_below = ...`).
 
 ## Conventions
 
@@ -45,51 +62,54 @@ Each with a small before (asm) and after (C).
 **RAM.** `ram.h` names every byte of `src/*.inc`. A one-byte variable is its byte, an array is its first
 byte, indexed by the object slot. The object fields stay parallel arrays (`ObjX[slot]`, `ObjDir[slot]`) and
 not a struct: that is the game's layout, the arrays have different lengths (20, 19 or 13 slots), the
-per-type aliases of `ObjVars.inc` rename one array for one object type, and the code reads neighbours.
+per-type aliases of `ObjVars.inc` rename one array for one object type, and the code reads neighbours. An
+index that runs off the end of a zero-page array wraps at $FF in the game and does not here.
 
 ```
-LDA ObjType+1, X          ->   ObjType[x + 1]
-INC Shooter_ObjWantsToShoot, X   ->   Shooter_ObjWantsToShoot[x] = 1;   (from 0)
+LDA ObjType+1, X          ->   ObjType[goriya_index + 1] == Armos
+LDA ObjState / CMP #$FF   ->   ObjState[Link_Id] == ImpossibleLinkState
 ```
 
-**Zero page scratch.** `[00]`-`[0F]` have no names in `src/`; they are `Tmp[0x00]`..`Tmp[0x0F]`. A file
-names the one it passes around (`#define MovingDir Tmp[0x0F]`). Scratch bytes the asm leaves behind are
-written too (callees and callers read them), with a comment.
+**Zero page scratch.** `[00]`-`[0F]` have no names in `src/`; they are `Tmp[0x00]`..`Tmp[0x0F]`, and a file
+aliases the ones it uses. Where the C computes in locals, the values the asm leaves in scratch (a callee or
+caller may read them) are stored together under one comment, "left behind as the asm leaves them".
 
 ```
-STA $0F                   ->   MovingDir = dir & 0x0F;
+STA $0F                   ->   MovingDir = dir & Dir_Mask;
 ```
 
-**Indexing through zero page.** `$0000,Y` and `($00),Y` become indexing and pointers:
+**Indexing through zero page.** `$0000,Y` and `($00),Y` become named values, indexing or pointers:
 
 ```
-LDA $0000, Y              ->   Tmp[0x00 + axis]
-LDA ($00), Y              ->   u8 *flags = ...; flags[RoomId]      (RoomFlags_Get; not in the pilot files)
+LDA $0000, Y              ->   u8 distance = use_vertical ? dy : dx;       (Goriya_Update)
+LDA ($00), Y              ->   u8 *flags = ...; flags[RoomId]               (RoomFlags_Get; not in the pilot files)
 ```
 
-**16-bit arithmetic.** An ADC/SBC pair on a low and a high byte is one 16-bit operation (not in the pilot
-files; [`Math_AddToInt16At0`](../src/bank1/map-marker-curtain.asm#L189) is an example):
+**16-bit arithmetic.** An ADC/SBC pair on a low and a high byte is one 16-bit operation on a named pair (not
+in the pilot files; [`Math_AddToInt16At0`](../src/bank1/map-marker-curtain.asm#L189) is an example):
 
 ```
-CLC / ADC $00 / STA $00 / BCC :+ / INC $01    ->   *(u16 *)&Tmp[0x00] += a;
+CLC / ADC $00 / STA $00 / BCC :+ / INC $01    ->   Sum = Sum + amount;   (Sum: the u16 at [00:01], low byte first)
 ```
 
 **Table jumps.** `JSR Util_TableJump` followed by `.ADDR` entries is a `switch` on A, cases named after the
-table's labels ([`Mode_Update`](../src/bank7/update-mode-dispatch.asm#L62), `bank7/update-mode-dispatch.c`).
-Util_TableJump pops its caller's return address to find the table, so the entry's RTS returns from the
-caller too: every case is the last thing the function does.
+table's labels and the constants of the index ([`Mode_Update`](../src/bank7/update-mode-dispatch.asm#L62),
+`bank7/update-mode-dispatch.c`). Util_TableJump pops its caller's return address to find the table, so the
+entry's RTS returns from the caller too: every case is the last thing the function does.
 
 ```
-LDA GameMode / JSR Util_TableJump / .ADDR Mode0Demo_Update ...   ->   switch (GameMode) { case 0x00: Mode0Demo_Update(); break; ... }
+LDA GameMode / JSR Util_TableJump / .ADDR Mode0Demo_Update ...   ->   switch (GameMode) { case Mode_Demo: Mode0Demo_Update(); break; ... }
 ```
 
 **Flags as results.** A routine that answers in the carry returns `bool`; one that answers in Z says
 `returns !Z` in `zelda.h`. A register result beside it is an out-parameter
-([`Shooter_ShootIfWanted`](../src/bank4/shoot-helpers-candle.asm#L56), `bank4/shoot-helpers-candle.c`):
+([`Shooter_ShootIfWanted`](../src/bank4/shoot-helpers-candle.asm#L56), `bank4/shoot-helpers-candle.c`). A
+carry added into a coordinate is named first.
 
 ```
-JSR Shooter_ShootIfWanted / BCC @Exit     ->   if (!Shooter_ShootIfWanted(0x5C, x, &y)) return;
-JSR Obj_AddQSpeedToPosFrac / LDA ObjX, X / ADC #$00 / STA ObjX, X    ->   ObjX[x] += Obj_AddQSpeedToPosFrac(x);
+JSR Shooter_ShootIfWanted / BCC @Exit     ->   if (!Shooter_ShootIfWanted(MonsterBoomerang, goriya_index, &boomerang_index)) return;
+JSR Obj_AddQSpeedToPosFrac / LDA ObjX, X / ADC #$00 / STA ObjX, X    ->   bool carry = Obj_AddQSpeedToPosFrac(obj_index);
+                                                                         ObjX[obj_index] += carry;
 ```
 
 **Falling into the next routine.** When a routine runs on into the next label, the C calls it as its last
@@ -98,7 +118,7 @@ statement with a `/* falls in */` comment. A branch into the middle of another r
 call would mislead. A branch to a shared `RTS` elsewhere is a `return`, marked `inlined here: asm:Name`.
 
 ```
-JSR Input_ReadOneController / INX / (falls into Input_ReadOneController)   ->   Input_ReadOneController(first, 1);
+JSR Input_ReadOneController / INX / (falls into Input_ReadOneController)   ->   Input_ReadOneController(first, Controller_2);
 ```
 
 **Stack tricks.** Code that drops a return address (`PLA / PLA` before an `RTS`) returns from its caller
@@ -113,8 +133,8 @@ one call per bus access, in program order, with a comment on timing where it mat
 ([`Input_ReadControllers`](../src/bank7/ppu-tablejump-input.asm#L200), `bank7/ppu-tablejump-input.c`).
 
 ```
-LDA #$01 / STA Ctrl1      ->   hw_write(Ctrl1, 1);    /* strobe: both controllers latch their buttons */
-LDA Ctrl1, X              ->   u8 port = hw_read(Ctrl1 + x);
+LDA #$01 / STA Ctrl1      ->   hw_write(Ctrl1, Strobe_On);    /* both controllers latch their buttons */
+LDA Ctrl1, X              ->   u8 port = hw_read(Ctrl1 + controller);
 ```
 
 **Bank switches.** `LDA #$05 / JSR Mmc1_SwitchBank` before a call into another bank disappears: calls are
