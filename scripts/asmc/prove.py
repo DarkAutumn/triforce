@@ -8,9 +8,10 @@
    Every other prototype of zelda-asm/c/zelda.h is an external routine. Addresses: zelda-asm/index/addresses.tsv.
 2. Records (`tf asmc-record`, crates/tools/src/asmc.rs) three tiers of calls per target (--only: of those
    targets): played (from the start states in triforce/states, shuffled, with random input; up to --cases, at
-   most --per-state from one state), swept (--sweep kept calls, each RAM byte the C's code reads set to every
-   other value) and forced (--forced calls started at Mode_Update's entry on start states with
-   `ZCore::redirect`).
+   most --per-state from one state, and on while an instruction not accepted as dead code has not run), swept
+   (--sweep kept calls, each RAM byte the C's code reads set to every other value) and forced (--forced calls
+   started at Mode_Update's entry on start states with `ZCore::redirect`; a routine whose domain has
+   `in_x == CurObjIndex` gets CurObjIndex set to its X).
 3. Builds the harness (harness.c) with the C files and generated stubs (one per external routine: ext_call with
    its address, argument registers and flags, and whether it hands X back) and target adapters, and runs it.
 4. Reports per target: cases by tier, agreements, mismatches, start states, distinct paths, instructions run
@@ -22,7 +23,8 @@ Exit status 1 on any mismatch or unaccepted gap (or surviving mutant with --muta
 
 zelda-asm/c/accepted.tsv: `routine<TAB>kind<TAB>item<TAB>reason`, kind `no-cases`, `instruction` or `branch`
 (item `Label@Cheap+offset` as the report prints it), or file name and kind `mutant` (item as the report prints
-it), or kind `domain`: item a C condition on the entry (RAM names, constants, `in_a` `in_x` `in_y`), the
+it: the file, the line's text and the change, so it outlives edits to other lines), or kind `domain`: item a C
+condition on the entry (RAM names, constants, `in_a` `in_x` `in_y`), the
 routine's precondition. A swept or forced case outside its domain is skipped (counted as outside); a played one
 fails, since the game itself left the domain.
 """
@@ -70,6 +72,14 @@ def rom_path():
 
 def prg_image():
     return rom_path().read_bytes()[16:16 + 0x20000]
+
+
+def ram_address(name):
+    """The address of a RAM variable of zelda-asm/c/ram.h (`#define Name MEM[0x....]`)."""
+    m = re.search(rf"^#define {name}\s+MEM\[0x([0-9A-Fa-f]+)\]", (CDIR / "ram.h").read_text(), re.M)
+    if not m:
+        sys.exit(f"{name}: not a RAM byte in zelda-asm/c/ram.h")
+    return int(m[1], 16)
 
 
 class Labels:
@@ -304,9 +314,12 @@ def blank_comments(text):
     return re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m[0]), text, flags=re.S)
 
 
-def mutants(path):
-    """(id, mutated text) of a C file: each comparison swapped, each number in code or a #define +-1."""
-    text = path.read_text()
+def mutants(path, text=None):
+    """(id, mutated text) of a C file (its text, or `text` in its place): each comparison swapped, each number in
+    code or a #define +-1. The id names the line by its text, not its number, so edits elsewhere in the file
+    leave accepted ids valid: `file: `line`: old -> new`, with ` #k` on the k-th (k >= 2) same change of the
+    same line text."""
+    text = path.read_text() if text is None else text
     code = blank_comments(text)
     found = []
     line_start = 0
@@ -316,17 +329,19 @@ def mutants(path):
             is_define = stripped.startswith("#define")
             if not is_define:
                 for m in RE_OP.finditer(line):
-                    found.append((line_start + m.start(), m[1], OPS[m[1]]))
+                    found.append((line_start + m.start(), stripped, m[1], OPS[m[1]]))
             for m in RE_NUM.finditer(line):
                 value = int(m[1], 16) if m[1].lower().startswith("0x") else int(m[1])
                 for new in (value - 1, value + 1):
                     if new >= 0:
-                        found.append((line_start + m.start(), m[1], f"0x{new:02X}" if m[1].lower().startswith("0x") else str(new)))
+                        new_text = f"0x{new:02X}" if m[1].lower().startswith("0x") else str(new)
+                        found.append((line_start + m.start(), stripped, m[1], new_text))
         line_start += len(line) + 1
-    out = []
-    for pos, old, new in found:
-        line_no = text.count("\n", 0, pos) + 1
-        out.append((f"{path.relative_to(CDIR)}:{line_no}: {old} -> {new}", text[:pos] + new + text[pos + len(old):]))
+    out, seen = [], {}
+    for pos, line, old, new in found:
+        mid = f"{path.relative_to(CDIR)}: `{' '.join(line.split())}`: {old} -> {new}"
+        seen[mid] = seen.get(mid, 0) + 1
+        out.append((mid if seen[mid] == 1 else f"{mid} #{seen[mid]}", text[:pos] + new + text[pos + len(old):]))
     return out
 
 
@@ -406,11 +421,23 @@ def main(argv=None):
         if args.states:
             states = states[:args.states]
         absorbed = [n for n in labels.globals if n in ABSORBED or n.startswith(ABSORBED_PREFIX)]
+
+        def code(n):
+            """The instructions the recorder plays for until each has run: accepted dead code left out."""
+            bank = labels.get(n)[1]
+            return [pc for pc, _ in instructions(labels, n, prg)
+                    if (n, "instruction", labels.where(pc, bank)) not in accepted]
+
+        def x_also_at(n):
+            """A routine whose domain has X = CurObjIndex gets CurObjIndex = X on forced calls."""
+            on_object = any(r == n and "in_x == CurObjIndex" in expr for r, expr in domains)
+            return [ram_address("CurObjIndex")] if on_object else []
+
         spec = {
             "states": states, "frames": args.frames, "step_every": args.step_every, "seed": args.seed,
             "targets": [{"bank": labels.get(n)[1], "addr": labels.get(n)[2], "max_cases": args.cases,
-                         "max_per_state": args.per_state, "code": [pc for pc, _ in instructions(labels, n, prg)],
-                         "sweep": args.sweep, "forced": args.forced} for n in targets],
+                         "max_per_state": args.per_state, "code": code(n), "sweep": args.sweep,
+                         "forced": args.forced, "x_also_at": x_also_at(n)} for n in targets],
             "translated": [labels.range_of(n) for n in sorted(translated) + sorted(inlined)],
             "absorbed": [labels.range_of(n) for n in absorbed],
             "anchor": labels.get(ANCHOR)[2],

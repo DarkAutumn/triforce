@@ -43,40 +43,40 @@ would be written.
 
 ## The proof
 
-Every routine above was run as C against the original code on 284,948 calls, and **every one agrees**: same
+Every routine above was run as C against the original code on 286,235 calls, and **every one agrees**: same
 RAM at each call to an untranslated routine and after the return, same argument and result registers and
 flags, X unchanged unless handed back, same hardware accesses in the same order.
 
 - 8,826 **played** calls, from 96-239 start positions per routine (overworld, all nine dungeons, caves),
   with random walking and diagonals, sword, items, now and then Start and Select;
-- 274,662 **swept** calls: for up to 40 played calls per routine, each taking a path the earlier ones had
-  not, every RAM byte the routine reads set to each of its 256 values;
-- 1,460 **forced** calls, started on start positions with registers taken from the played calls.
+- 275,512 **swept** calls: for up to 40 played calls per routine, each taking a path the earlier ones had
+  not, every RAM byte the routine reads (and the pointers it reads through) set to each of its 256 values;
+- 1,897 **forced** calls, started on start positions with registers taken from the played calls (and, for a
+  routine run on the object being updated, `CurObjIndex` set to its X).
 
-5,977 swept or forced calls broke a precondition the game keeps (`accepted.tsv`, kind `domain`: a game mode
-above $13, a shooter that is not the object being updated, a transfer buffer without its end ...) and are not
-counted.
+5,710 swept or forced calls broke a precondition the game keeps (`accepted.tsv`, kind `domain`: a game mode
+above $13, a shooter that is not a monster slot, a transfer buffer without its end ...) and are not counted.
 
 | Routine | Played | Swept | Forced | Agree | Instructions run | Branches both ways |
 |---|---:|---:|---:|---:|---:|---:|
 | Walker_Move | 500 | 69,105 | 100 | 69,705 | 85 of 85 | 26 of 27 |
 | Obj_MoveByQSpeed | 500 | 31,110 | 100 | 31,710 | 40 of 40 | 5 of 5 |
-| Goriya_Update | 286 | 74,205 | 0 | 74,491 | 57 of 57 | 10 of 10 |
-| Walker_SetInputDirAndTryThrowBoomerang | 500 | 9,945 | 1 | 10,446 | 45 of 45 | 7 of 7 |
+| Goriya_Update | 286 | 74,205 | 90 | 74,581 | 57 of 57 | 10 of 10 |
+| Walker_SetInputDirAndTryThrowBoomerang | 500 | 9,945 | 87 | 10,532 | 45 of 45 | 7 of 7 |
 | Obj_AddQSpeedToPosFrac | 500 | 6,120 | 100 | 6,720 | 20 of 20 | 2 of 2 |
 | Obj_SubQSpeedFromPosFrac | 500 | 6,120 | 100 | 6,720 | 20 of 20 | 2 of 2 |
 | Dir_GetOpposite | 500 | 1,275 | 100 | 1,875 | 7 of 7 | 2 of 2 |
 | Math_Abs, Math_Negate | 500 each | 0 | 100 each | 600 each | 1 of 1, 4 of 4 | 1 of 1 |
 | Math_Add1ToInt16At0, Math_AddToInt16At0 | 500 each | 765 each | 100 each | 1,365 each | 1 of 1, 6 of 6 | 1 of 1 |
-| Transfer_SendCurBuf | 500 | 22,751 | 100 | 23,351 | 15 of 15 | none |
+| Transfer_SendCurBuf | 500 | 23,261 | 100 | 23,861 | 15 of 15 | none |
 | Transfer_WriteRecord | 500 | 20,708 | 73 | 21,281 | 48 of 48 | 6 of 6 |
-| Transfer_WriteBuf | 500 | 21,785 | 100 | 22,385 | 5 of 5 | 1 of 1 |
+| Transfer_WriteBuf | 500 | 22,125 | 100 | 22,725 | 5 of 5 | 1 of 1 |
 | Mode_Update (modes 4, 5, 6, 7, 9, $B played) | 500 | 19 | 100 | 619 | 4 of 4 | none |
 | Input_ReadControllers | 500 | 2,040 | 100 | 2,640 | 9 of 9 | none |
 | Input_ReadOneController | 500 | 1,275 | 77 | 1,852 | 30 of 30 | 3 of 3 |
-| Shooter_ShootIfWanted | 202 | 2,816 | 4 | 3,022 | 3 of 3 | 1 of 1 |
-| Shooter_ShootLimited | 169 | 2,827 | 1 | 2,997 | 9 of 9 | 3 of 3 |
-| Shooter_Shoot | 169 | 1,031 | 4 | 1,204 | 17 of 17 | none |
+| Shooter_ShootIfWanted | 202 | 2,816 | 90 | 3,108 | 3 of 3 | 1 of 1 |
+| Shooter_ShootLimited | 169 | 2,827 | 90 | 3,086 | 9 of 9 | 3 of 3 |
+| Shooter_Shoot | 169 | 1,031 | 90 | 1,290 | 17 of 17 | none |
 
 The one branch taken one way only, in `Walker_Move`, cannot go the other way (`accepted.tsv`: DoorwayDir is
 still 0 there). Among the calls is the frame on which `Ladder_CheckAndDraw` puts the ladder away and hands

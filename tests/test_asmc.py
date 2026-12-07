@@ -49,6 +49,10 @@ def test_mutants_swap_comparisons_and_step_numbers():
     assert any("< -> <=" in mid for mid in ids) and any(">= -> >" in mid for mid in ids)
     assert any("0x51 -> 0x52" in mid for mid in ids)
     assert not any("ASL" in mid for mid in ids)        # comments are not mutated
+    # Named by the line's text, not its number: unique, and the same after lines are added above.
+    assert len(set(ids)) == len(ids) and all(mid.startswith("bank4/goriya.c: `") for mid in ids)
+    path = prove.CDIR / "bank4/goriya.c"
+    assert [mid for mid, _ in prove.mutants(path, "/* a line added */\n\n" + path.read_text())] == ids
 
 
 def test_generated_prototypes_are_current():
