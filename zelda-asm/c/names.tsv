@@ -1,0 +1,35 @@
+routine	slot	name
+Walker_Move	X	walker_index
+Obj_MoveByQSpeed	X	obj_index
+Goriya_Update	X	goriya_index
+Walker_SetInputDirAndTryThrowBoomerang	X	walker_index
+Input_ReadOneController	A	compare_with
+Input_ReadOneController	X	controller
+Shooter_ShootIfWanted	A	shot_type
+Shooter_ShootIfWanted	X	shooter_index
+Shooter_ShootIfWanted	*Y	shot_index
+Shooter_ShootLimited	*Y	new_index
+Shooter_Shoot	*Y	new_index
+Shove_Update	X	obj_index
+Dir_GetOpposite	A	dir
+Dir_GetOpposite	*Y	dir_index
+Room_BoundDir	X	obj_index
+Walker_CheckTileCollision	X	walker_index
+Obj_AddQSpeedToPosFrac	X	obj_index
+Obj_SubQSpeedFromPosFrac	X	obj_index
+Obj_FindEmptyMonsterSlot	*Y	free_slot
+Obj_FindEmptyMonsterSlot	ret	!Z
+Obj_SetTypeAndClear	A	obj_type
+Obj_SetTypeAndClear	X	obj_index
+Shooter_Shoot	x_preserved_by_value	LDX CurObjIndex at the end; callers' X is CurObjIndex (the shooter)
+Math_Abs	A	value
+Math_Abs	N	negative
+Math_Negate	A	value
+Math_AddToInt16At0	A	amount
+Transfer_WriteRecord	A	ppu_addr_hi
+Transfer_WriteRecord	Y	offset
+Obj_FindEmptyMonsterSlot	*A	type_seen
+Link_CheckSlidingTileObjBlocking	x_preserved_by_value	called for Link only; its loop over the slots ends with X = 0 = Link_Id
+Warp_CheckSubroomExit	x_preserved_by_value	called for Link only; its paths that write X leave X = 0 = Link_Id (Link_CheckScreenEdge_ReturnX0)
+Walker_CheckTileCollision	x_preserved_by_value	for Link its paths end with X = 0 = Link_Id; for a monster X comes back as it went in
+Goriya_Update	x_preserved_by_value	X comes back from Walker_Move, which changes it only for Link (slot 0), never a Goriya, Lynel or Armos

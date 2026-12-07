@@ -1,13 +1,15 @@
 """The annotated disassembly must stay equivalent to the code it was imported as.
 
 `tools/asm.py check` compares every statement with a frozen canonical form; these tests prove the
-check passes on the tree and fails when a label is redirected, half-renamed or an operand changes.
+check passes on the tree and fails when a label is redirected, half-renamed or an operand changes, and
+that gen, check and rename keep the pseudo-C in c/ and index/addresses.tsv in step with the source.
 
 They need only the standard library and pytest, and live inside this tree (not under the repository's
 `tests/`, whose conftest loads the emulator module), so `pytest zelda-asm/tests` runs anywhere.
 """
 
 import importlib.util
+import re
 import shutil
 import subprocess
 import sys
@@ -98,3 +100,56 @@ def test_where_translates_an_upstream_line():
     code, out = run(ROOT, "where", "Z_%02d:3025" % 7)      # upstream bank 7 file, line 3025
     assert code == 0, out
     assert label.name in out, out
+
+
+def first_c_citation(tool, root):
+    """(path, line, match) of the first `Name  bank B $ADDR` citation in c/."""
+    for path in tool.c_files(str(root)):
+        for no, line in enumerate(Path(path).read_text().split("\n"), 1):
+            m = tool.RE_CCITE.search(line)
+            if m:
+                return Path(path), no, m
+    raise AssertionError("no citation in c/")
+
+
+def test_gen_writes_ram_h(tree):
+    ram_h = tree / "c" / "ram.h"
+    ram_h.write_text("stale\n")
+    code, out = run(tree, "gen")
+    assert code == 0, out
+    text = ram_h.read_text()
+    assert "extern u8 MEM[0x10000];" in text, text[:2000]
+    assert re.search(r"^#define GameMode +MEM\[0x0012\] ", text, re.M), text[:4000]
+    assert "RAM[" not in text
+
+
+def test_wrong_cited_address_in_c_is_caught(tree):
+    tool = load_tool(tree)
+    path, no, m = first_c_citation(tool, tree)
+    wrong = "%04X" % ((int(m.group(3), 16) + 1) & 0xFFFF)
+    edit_line(path, no, m.group(0), m.group(0)[:-4] + wrong)
+    code, out = run(tree, "check")
+    assert code == 1
+    assert "%s:%d: `%s" % (path.relative_to(tree), no, m.group(1)) in out, out
+    assert "%s is bank %s $%s" % (m.group(1), m.group(2), m.group(3)) in out, out
+
+
+def test_rename_rewrites_c_and_addresses(tree):
+    tool = load_tool(tree)
+    path, _, m = first_c_citation(tool, tree)
+    old = m.group(1)
+    new = old + "Renamed"
+    rows_before = (tree / "index" / "addresses.tsv").read_text()
+    cheap_rows = rows_before.count("\t%s\n" % old)
+    assert ("\n%s\t" % old) in rows_before
+    (tree.parent / "map.tsv").write_text("%s\t%s\n" % (old, new))
+    code, out = run(tree, "rename", str(tree.parent / "map.tsv"))
+    assert code == 0, out
+    text = path.read_text()
+    assert re.search(r"\b%s\b" % new, text) and not re.search(r"\b%s\b" % old, text), text[:2000]
+    assert "asm:%s" % new in text or "%s  bank" % new in text
+    rows = (tree / "index" / "addresses.tsv").read_text()
+    assert ("\n%s\t%s\t$%s\t" % (new, m.group(2), m.group(3))) in rows
+    assert ("\n%s\t" % old) not in rows and rows.count("\t%s\n" % new) == cheap_rows
+    code, out = run(tree, "check")
+    assert code == 0, out

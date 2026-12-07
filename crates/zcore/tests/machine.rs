@@ -502,3 +502,182 @@ fn shipped_start_states_decode_and_run() {
         }
     }
 }
+
+/// The play state the stepping tests start from: `power_on_to_start`'s inputs, then a few frames of walking.
+fn play_state(rom: Arc<Rom>) -> ZCore {
+    let mut nes = ZCore::power_on(rom);
+    for &x in &inputs() {
+        nes.run_frame(x, false);
+    }
+    for _ in 0..20 {
+        nes.run_frame(0x80, false);
+    }
+    nes
+}
+
+fn regs(nes: &ZCore) -> (u16, u8, u8, u8, u8, u8) {
+    let cpu = &nes.bus().cpu;
+    (cpu.pc, cpu.acc, cpu.x, cpu.y, cpu.sp, cpu.status.bits())
+}
+
+fn state(nes: &ZCore) -> String {
+    format!("{:?}", nes.bus().state)
+}
+
+/// Steps until the PPU starts the next frame.
+fn step_frame(nes: &mut ZCore, buttons: u8) {
+    let frame = nes.bus().ppu.frame_count;
+    while nes.bus().ppu.frame_count == frame {
+        nes.step_instruction(buttons).expect("the game does not jam");
+    }
+}
+
+/// `step_instruction` runs the instructions a frame runs, one at a time. With a trace hook set both ways (a hook
+/// turns off the fast-forward of the idle `JMP` loop, so both run every iteration), stepping with a frame's
+/// buttons as many instructions as `run_frame` traced visits the same addresses and leaves the same RAM, battery
+/// RAM and CPU registers, also across the NMI that starts the frame's game code.
+#[test]
+fn step_instruction_runs_the_frames_instructions() {
+    let Some(rom) = rom() else { return };
+    let mut nes = play_state(rom);
+    let trace = |nes: &mut ZCore| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        nes.set_trace(Some(Box::new(move |r: &zcore::TraceRow| tx.send(r.pc).unwrap())));
+        rx
+    };
+    for buttons in [0x01, 0x80, 0x41] {
+        let start = nes.snapshot();
+        let frame = nes.frame();
+        let rx = trace(&mut nes);
+        nes.run_frame(buttons, false);
+        nes.set_trace(None);
+        let traced: Vec<u16> = rx.try_iter().collect();
+        let framed = (*nes.ram(), *nes.prg_ram(), regs(&nes));
+        assert!(traced.len() > 1000, "a frame runs the NMI handler");
+
+        nes.restore(&start);
+        let rx = trace(&mut nes);
+        for _ in 0..traced.len() {
+            nes.step_instruction(buttons).unwrap();
+        }
+        nes.set_trace(None);
+        let stepped: Vec<u16> = rx.try_iter().collect();
+        let first = stepped.iter().zip(&traced).position(|(a, b)| a != b);
+        assert!(
+            first.is_none() && stepped.len() == traced.len(),
+            "stepped {} traced {} first difference {first:?}: {:04X?} vs {:04X?}",
+            stepped.len(),
+            traced.len(),
+            first.map(|i| &stepped[i.saturating_sub(3)..(i + 3).min(stepped.len())]),
+            first.map(|i| &traced[i.saturating_sub(3)..(i + 3).min(traced.len())])
+        );
+        assert_eq!((*nes.ram(), *nes.prg_ram(), regs(&nes)), framed);
+        assert_eq!(nes.frame(), frame, "only run_frame counts frames");
+        nes.restore(&start);
+        nes.run_frame(buttons, false);
+    }
+}
+
+/// Without a hook, stepping until the PPU starts the next frame leaves exactly the machine `run_frame` leaves:
+/// the whole emulated state (CPU with its clocks, PPU, APU, board, memory, input) and the cycle count.
+#[test]
+fn stepping_to_the_frame_boundary_leaves_run_frames_machine() {
+    let Some(rom) = rom() else { return };
+    let mut nes = play_state(rom);
+    for buttons in [0x01, 0x80, 0x41, 0x00] {
+        let start = nes.snapshot();
+        nes.run_frame(buttons, false);
+        let framed = (state(&nes), nes.cycles());
+        nes.restore(&start);
+        step_frame(&mut nes, buttons);
+        assert!(state(&nes) == framed.0, "the stepped machine differs from run_frame's");
+        assert_eq!(nes.cycles(), framed.1);
+    }
+}
+
+/// Frames can be stepped without end: after 12,100 stepped frames (past the 12,000 at which the u32 master
+/// clocks would wrap if nothing rebased them; the step that starts a frame does, and so does the NMI's entry
+/// while the game has NMIs on) the machine equals one that ran the same frames.
+#[test]
+fn stepping_many_frames_matches_run_frame() {
+    let Some(rom) = rom() else { return };
+    let mut stepped = play_state(rom.clone());
+    let mut framed = play_state(rom);
+    let ppu_frame = stepped.bus().ppu.frame_count;
+    for k in 0..12_100u32 {
+        let buttons = [0x00, 0x80, 0x20, 0x40, 0x10][(k / 50 % 5) as usize] | u8::from(k % 37 == 0);
+        step_frame(&mut stepped, buttons);
+        framed.run_frame(buttons, false);
+    }
+    assert_eq!(stepped.bus().ppu.frame_count, ppu_frame + 12_100);
+    assert!(state(&stepped) == state(&framed), "12,100 stepped frames differ from run_frame's");
+    assert_eq!(stepped.cycles(), framed.cycles());
+}
+
+/// A snapshot taken mid-frame and restored replays identically: step k instructions, snapshot, step m, then
+/// restore and step the same m again: the same machine.
+#[test]
+fn mid_frame_snapshot_restore_and_step_replays() {
+    let Some(rom) = rom() else { return };
+    let mut nes = play_state(rom);
+    for (k, m) in [(1, 5000), (3000, 40), (7000, 9000)] {
+        for _ in 0..k {
+            nes.step_instruction(0x80).unwrap();
+        }
+        let mid = nes.snapshot();
+        for _ in 0..m {
+            nes.step_instruction(0x80).unwrap();
+        }
+        let first = (state(&nes), nes.cycles());
+        nes.restore(&mid);
+        for _ in 0..m {
+            nes.step_instruction(0x80).unwrap();
+        }
+        assert!(state(&nes) == first.0, "a restored mid-frame snapshot steps differently");
+        assert_eq!(nes.cycles(), first.1);
+    }
+}
+
+/// A `KIL` opcode jams the CPU: `step_instruction` says so, and a restore clears it.
+#[test]
+fn step_instruction_reports_a_jam() {
+    let Some(rom) = rom() else { return };
+    let mut nes = play_state(rom);
+    let kil = (0xC000..=0xFFFFu16).find(|&a| nes.bus().peek(a) == 0x02).expect("a $02 byte in bank 7");
+    let before = nes.snapshot();
+    nes.redirect(kil, 0, 0, 0, 0);
+    assert_eq!(nes.step_instruction(0), Err(zcore::CpuJammed));
+    nes.restore(&before);
+    assert_eq!(nes.step_instruction(0), Ok(()));
+}
+
+/// `redirect` starts a routine as if called. In a play frame, at the entry of asm:Mode_Update (bank 7 $EB30,
+/// called by the NMI handler, so no interrupt is pending), it sets PC, A, X and Y and selects the PRG bank (bank
+/// 4's bytes are read at $8000, though the target is in the fixed bank) and leaves the rest alone: flags, stack
+/// pointer, RAM, frame and cycle counts. Running asm:Mmc1_SwitchBank (bank 7 $FFAC, five writes of A's low bits
+/// to $E000) with A = 5 then selects bank 5 through the board, and its RTS returns where Mode_Update would have.
+#[test]
+fn redirect_starts_a_routine_with_registers_and_bank() {
+    let Some(rom) = rom() else { return };
+    let mut nes = play_state(rom.clone());
+    let mut guard = 0;
+    while nes.bus().cpu.pc != 0xEB30 {
+        nes.step_instruction(0).unwrap();
+        guard += 1;
+        assert!(guard < 100_000, "Mode_Update is called once a frame");
+    }
+    let (_, _, _, _, sp, flags) = regs(&nes);
+    let (ram, prg_ram, frame, cycles) = (*nes.ram(), *nes.prg_ram(), nes.frame(), nes.cycles());
+    nes.redirect(0xFFAC, 4, 0x05, 0x12, 0x34);
+    assert_eq!(regs(&nes), (0xFFAC, 0x05, 0x12, 0x34, sp, flags));
+    assert_eq!((*nes.ram(), *nes.prg_ram(), nes.frame(), nes.cycles()), (ram, prg_ram, frame, cycles));
+    let bank4 = &rom.prg()[4 * 0x4000..5 * 0x4000];
+    assert!((0x8000..0xC000u16).step_by(0x101).all(|a| nes.bus().peek(a) == bank4[usize::from(a - 0x8000)]));
+    let ret = u16::from_le_bytes([nes.ram()[0x101 + usize::from(sp)], nes.ram()[0x102 + usize::from(sp)]]);
+    while nes.bus().cpu.sp <= sp {
+        nes.step_instruction(0).unwrap();
+    }
+    assert_eq!((nes.bus().cpu.sp, nes.bus().cpu.pc), (sp.wrapping_add(2), ret.wrapping_add(1)));
+    let bank5 = &rom.prg()[5 * 0x4000..6 * 0x4000];
+    assert!((0x8000..0xC000u16).step_by(0x101).all(|a| nes.bus().peek(a) == bank5[usize::from(a - 0x8000)]));
+}

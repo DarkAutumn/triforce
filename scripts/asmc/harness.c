@@ -1,0 +1,343 @@
+/* The proof harness of zelda-asm/c: runs the pseudo-C on recorded calls of the real routines.
+ *
+ *   harness CASES PRG [--first-fail]   (CASES from `tf asmc-record`, PRG the 128 KiB program image; built and
+ *                                       run by scripts/asmc/prove.py)
+ *
+ * MEM is the machine as the code sees it: RAM, cartridge RAM, and the ROM banked as the game had it (the
+ * recorded bank at the entry, after each untranslated call and each absorbed bank switch). For each case:
+ * MEM's RAM = the game's RAM at the routine's entry; the C function of the target runs with the entry
+ * registers and flags. Each call the C makes to a routine it does not translate (a stub, stubs.c) must be
+ * the game's next call: same address, same argument registers and flags, the C's RAM equal to the game's at
+ * that moment; the routine's recorded effect (RAM diff, result registers) is then put in place, and X must
+ * have come back unchanged unless the prototype hands X back. hw_read and hw_write must be the game's next
+ * hardware accesses (a read returns the recorded value). At the end the RAM must equal the game's RAM after
+ * the RTS, every output the prototype declares must equal the game's register or flag, and X must be the
+ * entry X unless declared. RAM written by absorbed helpers (Util_TableJump's [00]-[03]) is applied to both
+ * sides; the stack bytes below the entry stack pointer are not compared.
+ *
+ * One line per case: `case N TARGET TIER STATE FRAME ok PATH` or `... FAIL PATH message`, PATH a hash of the
+ * external calls and hardware accesses made. With --first-fail, stops at the first failing case.
+ */
+#include <setjmp.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "harness.h"
+
+u8 MEM[0x10000];
+static u8 emu[0x10000];
+static u8 *prg;
+
+typedef struct { u8 a, x, y, p, sp; } Regs;
+enum { EV_ENTER = 1, EV_LEAVE, EV_HWW, EV_HWR, EV_ABSORB, EV_END, EV_COVER };
+typedef struct {
+    u8 kind, bank, val, min_sp;
+    u16 pc, addr;
+    Regs r;
+    u32 ninstr, ndiff;
+    const u8 *diff;
+} Event;
+
+static Event *ev;
+static int nev, cur, cap;
+static u8 stack_lo;           /* compare $0100-$01xx only below this */
+static jmp_buf fail_jump;
+static char fail_msg[512];
+static unsigned long long path;
+static const char *const reg_names[R_COUNT] = {"A", "X", "Y", "C", "Z", "N", "V"};
+
+static void fail(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(fail_msg, sizeof fail_msg, fmt, ap);
+    va_end(ap);
+    longjmp(fail_jump, 1);
+}
+
+static void mix(unsigned v) { path = (path ^ v) * 1099511628211ULL; }
+
+/* After the game's own changes (case start, an untranslated call, an absorbed stretch): the ROM bank it left
+ * at $8000-$BFFF, and RAM's mirrors at $0800-$1FFF as the console shows them (the C reads but never writes
+ * them; code that walks past $07FF, as a transfer through a bad pointer does, reads the mirror). */
+static void map_bank(int bank)
+{
+    memcpy(MEM + 0x8000, prg + (bank & 7) * 0x4000, 0x4000);
+    memcpy(emu + 0x8000, prg + (bank & 7) * 0x4000, 0x4000);
+    for (int m = 0x0800; m < 0x2000; m += 0x0800)
+        memcpy(MEM + m, MEM, 0x0800);
+}
+
+static void apply(u8 *mem, const Event *e)
+{
+    for (u32 i = 0; i < e->ndiff; i++) {
+        const u8 *d = e->diff + 3 * i;
+        mem[d[0] | d[1] << 8] = d[2];
+    }
+}
+
+static void compare(const char *when)
+{
+    for (int a = 0; a < 0x8000; a++) {
+        if (a >= 0x0800 && a < 0x6000) { a = 0x5FFF; continue; }
+        if (a >= 0x0100 + stack_lo && a < 0x0200) continue;
+        if (MEM[a] != emu[a])
+            fail("%s: RAM $%04X is $%02X in C, $%02X in the game", when, a, MEM[a], emu[a]);
+    }
+}
+
+static int reg_of(const Regs *r, int i)
+{
+    switch (i) {
+    case R_A: return r->a;
+    case R_X: return r->x;
+    case R_Y: return r->y;
+    case F_C: return r->p & 1;
+    case F_Z: return (r->p >> 1) & 1;
+    case F_N: return (r->p >> 7) & 1;
+    default: return (r->p >> 6) & 1;
+    }
+}
+
+static const char *describe(const Event *e)
+{
+    static char s[96];
+    switch (e->kind) {
+    case EV_ENTER: snprintf(s, sizeof s, "calls $%04X/%d", e->pc, e->bank); break;
+    case EV_HWW: snprintf(s, sizeof s, "writes $%02X to $%04X", e->val, e->addr); break;
+    case EV_HWR: snprintf(s, sizeof s, "reads $%04X", e->addr); break;
+    case EV_END: snprintf(s, sizeof s, "returns"); break;
+    default: snprintf(s, sizeof s, "event %d", e->kind);
+    }
+    return s;
+}
+
+/* Absorbed stretches, and externals of one instruction that write nothing (a branch to a shared RTS), need
+ * nothing of the C. */
+static void skip_quiet(void)
+{
+    for (;;) {
+        Event *e = &ev[cur];
+        if (e->kind == EV_ABSORB) {
+            apply(emu, e);
+            apply(MEM, e);
+            map_bank(e->bank);
+            cur++;
+        } else if (e->kind == EV_ENTER && ev[cur + 1].kind == EV_LEAVE && ev[cur + 1].ninstr == 1
+                   && ev[cur + 1].ndiff == 0) {
+            apply(emu, e);
+            cur += 2;
+        } else {
+            return;
+        }
+    }
+}
+
+void ext_call(const char *name, u16 pc, int bank, const int in[R_COUNT], int x_out, u8 out[4])
+{
+    skip_quiet();
+    Event *e = &ev[cur];
+    if (e->kind != EV_ENTER || e->pc != pc || (pc >= 0x8000 && pc < 0xC000 && e->bank != bank))
+        fail("C calls %s ($%04X/%d), the game %s", name, pc, bank, describe(e));
+    apply(emu, e);
+    char when[128];
+    snprintf(when, sizeof when, "at the call of %s", name);
+    compare(when);
+    for (int r = 0; r < R_COUNT; r++)
+        if (in[r] >= 0 && in[r] != reg_of(&e->r, r))
+            fail("%s: %s = $%02X in C, $%02X in the game", name, reg_names[r], in[r], reg_of(&e->r, r));
+    Event *l = &ev[cur + 1];
+    if (!x_out && l->r.x != e->r.x)
+        fail("%s changes X ($%02X -> $%02X) but its prototype keeps X", name, e->r.x, l->r.x);
+    apply(emu, l);
+    apply(MEM, l);
+    map_bank(l->bank);
+    out[0] = l->r.a; out[1] = l->r.x; out[2] = l->r.y; out[3] = l->r.p;
+    mix(pc);
+    cur += 2;
+}
+
+void hw_write(u16 reg, u8 value)
+{
+    skip_quiet();
+    Event *e = &ev[cur];
+    if (e->kind != EV_HWW || e->addr != reg || e->val != value)
+        fail("C writes $%02X to $%04X, the game %s", value, reg, describe(e));
+    mix(0x10000u | reg << 8 | value);
+    cur++;
+}
+
+u8 hw_read(u16 reg)
+{
+    skip_quiet();
+    Event *e = &ev[cur];
+    if (e->kind != EV_HWR || e->addr != reg)
+        fail("C reads $%04X, the game %s", reg, describe(e));
+    mix(0x20000u | reg);
+    cur++;
+    return e->val;
+}
+
+/* ---- the case file ---- */
+
+static u8 rd8(const u8 **p) { return *(*p)++; }
+static u16 rd16(const u8 **p) { u16 v = (*p)[0] | (*p)[1] << 8; *p += 2; return v; }
+static u32 rd32(const u8 **p) { u32 v = (*p)[0] | (*p)[1] << 8 | (*p)[2] << 16 | (u32)(*p)[3] << 24; *p += 4; return v; }
+static void rdregs(const u8 **p, Regs *r, int sp) { r->a = rd8(p); r->x = rd8(p); r->y = rd8(p); r->p = rd8(p); if (sp) r->sp = rd8(p); }
+static void rddiff(const u8 **p, Event *e) { e->ndiff = rd32(p); e->diff = *p; *p += 3 * e->ndiff; }
+
+static u8 *read_file(const char *name, long *size)
+{
+    FILE *f = fopen(name, "rb");
+    if (!f) { perror(name); exit(2); }
+    fseek(f, 0, SEEK_END);
+    *size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    u8 *data = malloc(*size + 1);
+    if (fread(data, 1, *size, f) != (size_t)*size) { perror(name); exit(2); }
+    fclose(f);
+    return data;
+}
+
+/* Coverage of the agreeing cases, per target: bit (kind * 8 + bank) * 0x10000 + pc, kind 0 instruction run,
+ * 1 branch not taken, 2 branch taken. */
+static u8 **cover_bits;
+static int cover_targets;
+
+static void cover_set(int target, int kind, int bank, u16 pc)
+{
+    if (target >= cover_targets) {
+        cover_bits = realloc(cover_bits, (target + 1) * sizeof *cover_bits);
+        for (int t = cover_targets; t <= target; t++) cover_bits[t] = NULL;
+        cover_targets = target + 1;
+    }
+    if (!cover_bits[target]) cover_bits[target] = calloc(3 * 8 * 0x10000 / 8, 1);
+    u32 bit = (u32)(kind * 8 + (bank & 7)) * 0x10000 + pc;
+    cover_bits[target][bit >> 3] |= 1 << (bit & 7);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 3) { fprintf(stderr, "usage: harness CASES PRG [--first-fail] [--cover FILE]\n"); return 2; }
+    int first_fail = 0;
+    const char *cover_file = NULL;
+    for (int i = 3; i < argc; i++) {
+        if (!strcmp(argv[i], "--first-fail")) first_fail = 1;
+        else if (!strcmp(argv[i], "--cover") && i + 1 < argc) cover_file = argv[++i];
+    }
+    long size, prg_size;
+    const u8 *p = read_file(argv[1], &size), *end = p + size;
+    prg = read_file(argv[2], &prg_size);
+    if (prg_size != 0x20000) { fprintf(stderr, "PRG must be 128 KiB\n"); return 2; }
+    const u8 **bases = NULL;
+    u32 nbases = 0;
+    for (int n = 0; p < end;) {
+        u8 tag = rd8(&p);
+        if (tag == 0xFB) {
+            u32 id = rd32(&p);
+            if (id >= nbases) { nbases = id + 1; bases = realloc(bases, nbases * sizeof *bases); }
+            bases[id] = p;
+            p += 0x2800;
+            continue;
+        }
+        if (tag != 0xCA) { fprintf(stderr, "bad record at case %d\n", n); return 2; }
+        volatile int tier = rd8(&p);
+        int target = rd16(&p);
+        volatile int state = rd16(&p);
+        volatile u32 frame = rd32(&p);
+        u32 base = rd32(&p);
+        int bank = rd8(&p);
+        Regs in;
+        rdregs(&p, &in, 1);
+        memset(MEM, 0, sizeof MEM);
+        memcpy(MEM, bases[base], 0x800);
+        memcpy(MEM + 0x6000, bases[base] + 0x800, 0x2000);
+        Event entry;
+        rddiff(&p, &entry);
+        apply(MEM, &entry);
+        memcpy(MEM + 0xC000, prg + 7 * 0x4000, 0x4000);
+        memcpy(emu, MEM, sizeof MEM);
+        map_bank(bank);
+        nev = 0;
+        const u8 *volatile cover = NULL;
+        for (;;) {
+            if (nev == cap) { cap = cap ? 2 * cap : 256; ev = realloc(ev, cap * sizeof *ev); }
+            Event *e = &ev[nev++];
+            memset(e, 0, sizeof *e);
+            e->kind = rd8(&p);
+            switch (e->kind) {
+            case EV_ENTER: e->pc = rd16(&p); e->bank = rd8(&p); rdregs(&p, &e->r, 1); rddiff(&p, e); break;
+            case EV_LEAVE: rdregs(&p, &e->r, 1); e->bank = rd8(&p); e->ninstr = rd32(&p); rddiff(&p, e); break;
+            case EV_HWW: case EV_HWR: e->addr = rd16(&p); e->val = rd8(&p); break;
+            case EV_ABSORB: e->bank = rd8(&p); rddiff(&p, e); break;
+            case EV_END: rdregs(&p, &e->r, 0); e->min_sp = rd8(&p); e->bank = rd8(&p); rddiff(&p, e); break;
+            case EV_COVER: {
+                cover = p;
+                u16 npc = rd16(&p);
+                p += 3 * npc;
+                u16 nbr = rd16(&p);
+                p += 4 * nbr;
+                nev--;
+                continue;
+            }
+            default: fprintf(stderr, "bad event %d in case %d\n", e->kind, n); return 2;
+            }
+            if (e->kind == EV_END) break;
+        }
+        stack_lo = ev[nev - 1].min_sp + 1;
+        cur = 0;
+        path = 1469598103934665603ULL;
+        const char *volatile name = target_name(target);
+        volatile int failed = 0;
+        const u8 regs_in[4] = {in.a, in.x, in.y, in.p};
+        if (tier != 0 && !in_domain(target, regs_in)) {
+            printf("case %d %s %d %d %u skip 0 outside the domain\n", n, name, tier, state, frame);
+            n++;
+            continue;
+        }
+        if (setjmp(fail_jump) == 0) {
+            Outcome o;
+            memset(&o, 0, sizeof o);
+            if (!in_domain(target, regs_in))
+                fail("a played call outside the declared domain");
+            run_target(target, regs_in, &o);
+            skip_quiet();
+            Event *e = &ev[cur];
+            if (e->kind != EV_END)
+                fail("C returns, the game %s", describe(e));
+            apply(emu, e);
+            compare("after the return");
+            for (int r = 0; r < R_COUNT; r++)
+                if (o.has[r] && o.value[r] != reg_of(&e->r, r))
+                    fail("result %s = $%02X in C, $%02X in the game", reg_names[r], o.value[r], reg_of(&e->r, r));
+            if (!o.has[R_X] && !o.x_clobbered && e->r.x != in.x)
+                fail("X comes back $%02X (entry $%02X) but the prototype keeps X", e->r.x, in.x);
+            printf("case %d %s %d %d %u ok %016llx\n", n, name, tier, state, frame, path);
+            if (cover) {
+                const u8 *c = cover;
+                u16 npc = rd16(&c);
+                for (int i = 0; i < npc; i++, c += 3) cover_set(target, 0, c[0], (u16)(c[1] | c[2] << 8));
+                u16 nbr = rd16(&c);
+                for (int i = 0; i < nbr; i++, c += 4) cover_set(target, 1 + c[3], c[0], (u16)(c[1] | c[2] << 8));
+            }
+        } else {
+            failed = 1;
+            printf("case %d %s %d %d %u FAIL %016llx %s\n", n, name, tier, state, frame, path, fail_msg);
+        }
+        n++;
+        if (failed && first_fail)
+            return 1;
+    }
+    if (cover_file) {
+        FILE *f = fopen(cover_file, "w");
+        if (!f) { perror(cover_file); return 2; }
+        for (int t = 0; t < cover_targets; t++)
+            if (cover_bits[t])
+                for (u32 bit = 0; bit < 3 * 8 * 0x10000; bit++)
+                    if (cover_bits[t][bit >> 3] & (1 << (bit & 7)))
+                        fprintf(f, "%d %u %u %u\n", t, bit / 0x80000, (bit / 0x10000) % 8, bit % 0x10000);
+        fclose(f);
+    }
+    return 0;
+}

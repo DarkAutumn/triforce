@@ -1,0 +1,35 @@
+/* The harness's side of the generated files (stubs.c, targets.c; scripts/asmc/prove.py writes them). */
+#ifndef ASMC_HARNESS_H
+#define ASMC_HARNESS_H
+
+#include "zelda.h"
+#include <stdint.h>
+
+typedef uint32_t u32;
+
+/* Registers and flags, as indexes of the arrays below. */
+enum { R_A, R_X, R_Y, F_C, F_Z, F_N, F_V, R_COUNT };
+
+/* What a translated routine handed back, to compare with the game's registers after its RTS: has[r] set for
+ * each register or flag its prototype declares as an output (a flag as its raw value). */
+typedef struct {
+    int has[R_COUNT];
+    u8 value[R_COUNT];
+    int x_clobbered;
+} Outcome;
+
+/* A call of a routine the C does not translate: checks it against the game's next call and puts the game's
+ * effect in place. in[r] = the argument register or flag (-1: not an argument); x_out = the prototype hands
+ * X back (otherwise X must come back unchanged); out = A X Y P after. */
+void ext_call(const char *name, u16 pc, int bank, const int in[R_COUNT], int x_out, u8 out[4]);
+
+const char *target_name(int target);
+/* Runs a target with the entry registers (in = A X Y P). Without an X output, X must come back unchanged
+ * unless the prototype says "clobbers X" (x_clobbered). */
+void run_target(int target, const u8 in[4], Outcome *o);
+/* Whether a case's entry (MEM and the registers in = A X Y P) is inside the routine's declared domain (its
+ * preconditions; accepted.tsv rows of kind `domain`). A swept or forced case outside it is skipped; a played
+ * one fails (the domain is wrong). */
+int in_domain(int target, const u8 in[4]);
+
+#endif

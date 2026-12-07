@@ -1,9 +1,11 @@
 //! `tf`: movie, replay, state-file, zcore self-diff, trace, corpus and benchmark tooling for zcore.
 //!
 //! The heavy subcommands (`ladder-golden`, `ladder-diff`, `corpus check`, `replay verify` and `replay clip` of a
-//! folder or of more than one file, `bench` of movies or recordings) run as jobs of the machine's queue (`require_job`):
+//! folder or of more than one file, `bench` of movies or recordings, `asmc-record`) run as jobs of the machine's queue
+//! (`require_job`):
 //! `triforce job run --agent A --task T --subtask S --desc '...' --timeout 40m -- target/release/tf ladder-diff`.
 
+mod asmc;
 mod clip;
 mod corpus;
 use movie as formats;
@@ -108,6 +110,13 @@ enum Cmd {
     State {
         #[command(subcommand)]
         cmd: StateCmd,
+    },
+    /// Record real calls of chosen routines (RAM before, the external calls they make, hardware accesses, RAM
+    /// after) for the pseudo-C proof (`scripts/asmc/prove.py` writes SPEC and reads OUT). A job.
+    AsmcRecord {
+        spec: PathBuf,
+        #[arg(short, long)]
+        out: PathBuf,
     },
 }
 
@@ -279,6 +288,7 @@ fn heavy(cmd: &Cmd) -> bool {
         }
         Cmd::Replay { cmd: ReplayCmd::Sound { .. } } => true,
         Cmd::Bench { movies, agent, recordings, .. } => !movies.is_empty() || *agent || recordings.is_some(),
+        Cmd::AsmcRecord { .. } => true,
         _ => false,
     }
 }
@@ -323,6 +333,7 @@ fn run(cli: Cli) -> Result<i32> {
         },
         Cmd::Replay { cmd } => replay_cmd(cmd, &rom),
         Cmd::State { cmd: StateCmd::Info { files } } => state_info(&files),
+        Cmd::AsmcRecord { spec, out } => asmc::record(&rom.bytes, &spec, &out),
         Cmd::Bench { frames, mut movies, agent, recordings, windows, window_frames, cache, render } => {
             if agent {
                 movies.extend(corpus::Manifest::load()?.movie.into_iter()
