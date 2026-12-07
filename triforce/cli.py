@@ -420,7 +420,7 @@ def _cmd_promote(args):
         print("triforce promote: error: this checkout plays a store team, which is never changed in place; the team "
               "of record changes when a new team is made (ask the lead)", file=sys.stderr)
         return 2
-    print(promote(args.specialist, args.run_id, args.models_dir, args.act, args.route, args.late))
+    print(promote(args.specialist, args.run_id, args.models_dir, args.act, args.route, args.late, args.room))
     return 0
 
 
@@ -451,7 +451,8 @@ def late_part_text(route: str) -> str:
 
 def _cmd_list(args):
     # pylint: disable=import-outside-toplevel
-    from .registry import late_promotions, list_runs, promoted_run, route_promotions
+    from ._native import routes
+    from .registry import late_promotions, list_runs, promoted_run, room_promotions, route_promotions
     from .specialist import list_specialists
     for name in list_specialists():
         try:
@@ -459,11 +460,13 @@ def _cmd_list(args):
         except FileNotFoundError:
             current = None
         runs = list_runs(name, args.models_dir)
-        routes = ''.join(f" {route}={run} ({route_part_text(route)})"
-                         for route, run in route_promotions(name, args.models_dir).items())
-        routes += ''.join(f" late.{route}={run} ({late_part_text(route)})"
-                          for route, run in late_promotions(name, args.models_dir).items())
-        print(f"{name:20} promoted={current or '-':24} runs={len(runs)}{routes}")
+        routes_text = ''.join(f" {route}={run} ({route_part_text(route)})"
+                              for route, run in route_promotions(name, args.models_dir).items())
+        routes_text += ''.join(f" late.{route}={run} ({late_part_text(route)})"
+                               for route, run in late_promotions(name, args.models_dir).items())
+        routes_text += ''.join(f" {route}[{room}]={run} (room slot)" for route in routes()
+                               for room, run in room_promotions(name, args.models_dir, route).items())
+        print(f"{name:20} promoted={current or '-':24} runs={len(runs)}{routes_text}")
     return 0
 
 
@@ -566,6 +569,9 @@ def main(argv=None):
                          help="with --route on a route with own_models_until (d3first): the run of the family's key "
                               "on the route's steps from that one on (models/<family>/late.<route>, over promoted "
                               "there; the route's own run and every other route are unchanged)")
+    promote.add_argument('--room', default=None,
+                         help="with --route: the run of this room alone (7x0d or 7:0x0d) on every step of the route "
+                              "(models/<family>/room.<route>.<room>, over the family's other runs there)")
 
     add_eval_chain_arguments(sub.add_parser('eval-chain', help="run the route N times; the milestone metric"))
 
@@ -593,7 +599,8 @@ def add_eval_chain_arguments(chain):
     from .runner import STOP_AT_HELP, add_power_on_arguments
     chain.add_argument('--team', default=None,
                        help="the store's team to play: NAME, current, or NAME+SLOT=RUN... (an experiment's overrides; "
-                            "SLOT: family, family@route or family@route:late); default: --models-dir, else "
+                            "SLOT: family, family@route, family@route:late or family@route[ROOM], a room slot over the "
+                            "family's others, ROOM 7x0d); default: --models-dir, else "
                             "<repo>/models while it exists, else the store's current team")
     chain.add_argument('--route', default=MAIN_ROUTE,
                        help=f"routes.yaml route (default {MAIN_ROUTE}, registry.MAIN_ROUTE); its promoted runs play "

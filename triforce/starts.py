@@ -26,6 +26,7 @@ import yaml
 
 from . import _native
 from .paths import SPECIALISTS_DIR
+from .store import split_room
 
 DRAW_SETTINGS = tuple(_native.DRAW_SETTINGS)
 GENERATION = '_generation.yaml'
@@ -124,7 +125,7 @@ def task_problems(key: str, effective: Optional[dict] = None) -> dict:
         from .lab.collect import task_yaml          # pylint: disable=import-outside-toplevel
         from .specialist import load_specialist     # pylint: disable=import-outside-toplevel
         effective = load_specialist(task_yaml(key)).to_dict()
-    defaults = generation_defaults(key.split('@')[1])
+    defaults = generation_defaults(split_room(key)[0].split('@')[1])     # a room slot's key: its route's
     return {'unreasoned': unreasoned(effective, defaults), 'idle_reasons': idle_reasons(effective, defaults),
             'unjustified': unjustified(effective),
             'ungoverned': not (effective.get('ram_randomization') or {}).get('room_kills_need_evidence')}

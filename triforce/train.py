@@ -456,9 +456,10 @@ def cli(argv=None) -> int:
 
 def resolve_warm_start(value: str, root) -> Path:
     """A warm_start entry (``--load``, the yaml's ``warm_start``): a checkpoint file, a run dir holding one, a team
-    slot (``family@route``: its ``promoted.<route>``, ``family@route:late``: its ``late.<route>``), a store run
-    (``FAMILY/RUN``), or a family name (its promoted checkpoint).  Anything else raises ``MissingInput`` naming what
-    was looked for (round 40: a mistyped run dir was read as a family name)."""
+    slot (``family@route``: its ``promoted.<route>``, ``family@route:late``: its ``late.<route>``,
+    ``family@route[ROOM]``: its ``room.<route>.<room>``), a store run (``FAMILY/RUN``), or a family name (its promoted
+    checkpoint).  Anything else raises ``MissingInput`` naming what was looked for (round 40: a mistyped run dir was
+    read as a family name)."""
     path = Path(value)
     if path.is_file():
         return path
@@ -468,7 +469,9 @@ def resolve_warm_start(value: str, root) -> Path:
         raise MissingInput(f"warm start {value}: a directory without {registry.CHECKPOINT_NAME}")
     if '@' in value:
         family, route, late = store.split_slot(value)
-        pointer = (registry.late_pointer(family, root, route) if late else
+        room = store.slot_room(value)
+        pointer = (registry.room_pointer(family, root, route, room) if room is not None else
+                   registry.late_pointer(family, root, route) if late else
                    registry.promoted_pointer(family, root, route))
         if not pointer.is_file():
             raise MissingInput(f"warm start {value}: no {pointer.name} for {family} in {registry.models_root(root)}")

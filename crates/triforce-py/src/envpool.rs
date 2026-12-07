@@ -150,9 +150,11 @@ fn check_seeds(seeds: impl IntoIterator<Item = u64>) -> PyResult<()> {
 
 /// Chain runs of `route`, one per seed. `configs` are the specialists that have policies (names or configs; a
 /// config replaces the canonical YAML), in policy-index order: each row's `policy` is the acting policy's index
-/// here. `policies` (round 32; default the configs' names) names each policy by its key: the family, or
+/// here. `policies` (round 32; default the configs' names) names each policy by its key: the family,
 /// `family@route` for the run of the route's own part (`zelda::GameMap::step_policy`; only on a route with
-/// `own_models_until`), whose config is the family's. A specialist in `missing` (name -> reason, e.g. no promoted
+/// `own_models_until`), or `family@route[7x0d]` for a room slot (2.0.3.0, `zelda::game_map::room_policy`: that room
+/// on every step, over the family's other keys), whose config is the family's. A specialist in `missing` (name ->
+/// reason, e.g. no promoted
 /// model) ends a run that needs it as
 /// `error`; any other unlisted specialist does too. `stall_steps` (the watch player's stall budget, off by
 /// default): room events carry `stalled` once a room has gone that many actions without damage dealt or taken,
@@ -325,14 +327,37 @@ impl PyChainTask {
         }
         for (key, config) in names.iter().zip(&configs) {
             let (family, part) = zelda::game_map::split_policy(key);
+            let room = zelda::game_map::split_room(key).1;
             let own = data.map.own_models_until.contains_key(&route.name);
-            if family != config.name || part.is_some_and(|r| r != route.name || !own) {
+            // A room slot (`family@route[7x0d]`, 2.0.3.0) plays on any route it names; a route part only on a route
+            // with own_models_until.
+            let bad_part = part.is_some_and(|r| r != route.name || !(own || room.is_some()));
+            if family != config.name || bad_part || (room.is_some() && part.is_none()) {
                 return Err(config_err(format!(
-                    "policy {key:?} plays {}: a policy is its family or, on a route with own_models_until, \
-                     family@route ({:?})",
+                    "policy {key:?} plays {}: a policy is its family, on a route with own_models_until \
+                     family@route ({:?}), or a room slot family@route[ROOM] of this route",
                     config.name,
                     zelda::game_map::route_policy(&config.name, &route.name)
                 )));
+            }
+            // The room: one this family plays on the route, in the engine's notation (a key that never matches a
+            // room would leave the room to the family's other keys unseen).
+            if let Some(room) = room {
+                let played = data.map.routes.get(&route.name).is_some_and(|steps| {
+                    steps.iter().any(|s| {
+                        zelda::game_map::room_tag(s.location()).as_deref() == Some(room)
+                            && !s.in_cave
+                            && s.specialist.as_deref().or_else(|| data.route_specialist_for(&route.name, s.location()))
+                                == Some(family)
+                    })
+                });
+                if !played {
+                    return Err(config_err(format!(
+                        "policy {key:?}: {family} plays no room {room} on route {} (a room slot's room is written \
+                         as zelda::game_map::room_tag writes it, 7x0d)",
+                        route.name
+                    )));
+                }
             }
         }
         Ok(PyChainTask {
@@ -490,8 +515,15 @@ fn build(py: Python<'_>, task: &Bound<'_, PyAny>, opts: PoolOptions) -> PyResult
         let route = t.route.clone();
         let seeds = Jobs::new(t.seeds.iter().copied());
         let policies: Vec<Arc<str>> = t.names.iter().map(|n| Arc::from(n.as_str())).collect();
-        let route_parts: std::collections::HashSet<String> =
-            t.names.iter().filter(|n| zelda::game_map::split_policy(n).1.is_some()).cloned().collect();
+        // The routed keys with a network, and the room slots without one (`missing`): a room whose slot has no
+        // network ends the run with the reason instead of falling back to the family's other keys.
+        let route_parts: std::collections::HashSet<String> = t
+            .names
+            .iter()
+            .filter(|n| zelda::game_map::split_policy(n).1.is_some())
+            .chain(t.missing.keys().filter(|n| zelda::game_map::split_room(n).1.is_some()))
+            .cloned()
+            .collect();
         // Each policy key's own config (round 40: a slot's config follows the network in it).
         let configs: HashMap<String, Arc<SpecialistConfig>> =
             t.names.iter().cloned().zip(t.configs.iter().cloned()).collect();

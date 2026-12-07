@@ -389,7 +389,8 @@ pub struct RoomRecord {
     pub in_cave: bool,
     pub specialist: String,
     /// The policy that played the visit when it is not the family's own (round 32: `family@route`, the route's own
-    /// run before its `own_models_until` step; `ChainEnv::route_parts`). JSON `policy`, absent for None.
+    /// run before its `own_models_until` step; 2.0.3.0: `family@route[7x0d]`, the room's slot;
+    /// `ChainEnv::route_parts`). JSON `policy`, absent for None.
     pub policy: Option<String>,
     pub steps: u64,
     pub frames: u64,
@@ -697,9 +698,11 @@ pub struct ChainEnv<N: Nes, St: StateStore<N::State>> {
     /// follows the network in it, `runner.chain_config`), replacing [`GameData::chain_specialist`]'s. A key without
     /// one plays its family's (`F`), else the data's.
     pub configs: HashMap<String, Arc<SpecialistConfig>>,
-    /// The route-part policy keys the caller has a policy for (`family@route`, round 32;
-    /// `zelda::GameMap::step_policy`): a room on a step before the route's `own_models_until` is played by its
-    /// family's key there when it is one of these, else (and on every other step) by the family's own key.
+    /// The route-part and room-slot policy keys the caller has a policy for (`family@route`, round 32;
+    /// `zelda::GameMap::step_policy`; `family@route[7x0d]`, 2.0.3.0, `zelda::game_map::room_policy`): a room whose
+    /// room slot is one of these is played by it on every step; else a room on a step before the route's
+    /// `own_models_until` is played by its family's key there when it is one of these, else (and on every other
+    /// step) by the family's own key.
     pub route_parts: HashSet<String>,
     pub route: Route,
     /// Run cap (`DEFAULT_MAX_STEPS`).
@@ -847,14 +850,13 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         self.current.as_ref().map(|c| &*c.name)
     }
 
-    /// The policy key that plays `family`'s room on route step `step` (the room's step, or off the route the run's
-    /// last: a wrong exit stays in its part; None: the family's own): the step's key (`zelda::GameMap::step_policy`)
-    /// when the caller has a policy for it ([`ChainEnv::route_parts`]).
-    fn policy_key(&self, map: &zelda::GameMap, step: Option<usize>, family: &str) -> String {
-        match step.map(|k| map.step_policy(&self.route.name, k, family)) {
-            Some(key) if self.route_parts.contains(&key) => key,
-            _ => family.to_owned(),
-        }
+    /// The policy key that plays `family`'s room `location` on route step `step` (the room's step, or off the route
+    /// the run's last: a wrong exit stays in its part; None: the family's own): the room's slot
+    /// (`zelda::game_map::room_policy`) when the caller has a policy for it, whatever the step (a room slot is over
+    /// the family's keys, whichever order a team spec names them in); else the step's key
+    /// (`zelda::GameMap::step_policy`) when the caller has a policy for it ([`ChainEnv::route_parts`]).
+    fn policy_key(&self, map: &zelda::GameMap, step: Option<usize>, family: &str, location: MapLocation) -> String {
+        pick_policy(&self.route_parts, map, &self.route.name, step, family, location)
     }
 
     /// The objective the last decision was built with (None before the first reset).
@@ -1704,7 +1706,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             };
             let index = result.rooms.len();
             let part_step = on_step.or_else(|| result.rooms.iter().rev().find_map(|r| r.step));
-            let key = self.policy_key(&map, part_step, &name);
+            let key = self.policy_key(&map, part_step, &name, location);
             let result = self.result.as_mut().unwrap();
             let mut record =
                 RoomRecord::new(index, location, &name, &state, keys, "in-progress", self.clips_allowed);
@@ -1894,9 +1896,50 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
     }
 }
 
+/// [`ChainEnv::policy_key`]'s choice: the room's slot (`zelda::game_map::room_policy`) when `route_parts` holds it,
+/// whatever the step; else the step's key (`zelda::GameMap::step_policy`) when `route_parts` holds it; else `family`.
+fn pick_policy(
+    route_parts: &HashSet<String>,
+    map: &zelda::GameMap,
+    route: &str,
+    step: Option<usize>,
+    family: &str,
+    location: MapLocation,
+) -> String {
+    if let Some(room) = zelda::game_map::room_policy(family, route, location)
+        && route_parts.contains(&room)
+    {
+        return room;
+    }
+    match step.map(|k| map.step_policy(route, k, family)) {
+        Some(key) if route_parts.contains(&key) => key,
+        _ => family.to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 2.0.3.0: a room slot plays its room over the route part on its step and off the route (a wrong exit into it),
+    /// and leaves the family's other rooms to the part; without the part, to the family.
+    #[test]
+    fn a_room_slot_plays_its_room_over_the_part() {
+        let map = GameMap::builtin();
+        let (d7, d1) = (MapLocation::new(7, 0x0d, false), MapLocation::new(1, 0x45, false));
+        let parts: HashSet<String> =
+            ["wallmaster@d3first", "wallmaster@d3first[7x0d]"].iter().map(|s| s.to_string()).collect();
+        let pick = |parts: &HashSet<String>, step, at| pick_policy(parts, &map, "d3first", step, "wallmaster", at);
+        assert_eq!(pick(&parts, Some(173), d7), "wallmaster@d3first[7x0d]");
+        assert_eq!(pick(&parts, None, d7), "wallmaster@d3first[7x0d]", "off the route too");
+        assert_eq!(pick(&parts, Some(76), d1), "wallmaster@d3first");
+        let room_only: HashSet<String> = ["wallmaster@d3first[7x0d]".to_string()].into();
+        assert_eq!(pick(&room_only, Some(173), d7), "wallmaster@d3first[7x0d]");
+        assert_eq!(pick(&room_only, Some(76), d1), "wallmaster");
+        let part_only: HashSet<String> = ["wallmaster@d3first".to_string()].into();
+        assert_eq!(pick(&part_only, Some(173), d7), "wallmaster@d3first", "no room slot: the part, as before");
+        assert_eq!(pick(&parts, Some(173), MapLocation::new(7, 0x0d, true)), "wallmaster@d3first", "a cave: none");
+    }
 
     #[test]
     fn routes_load() {
