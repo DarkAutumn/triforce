@@ -1050,3 +1050,14 @@ lead, before the next version is measured.
   +45 bombs per 1000 games); dropping monsters as targets while a drop is armed; a Bubble's touch counted as a loss
   while one is armed. Re-measure on 2.0.3.0 first: the Vire split's pricing, the 2-enemy bomb rule in 4x31/4x32 and
   the settlement change how often it arises.
+- **Three blank targets on re-visits only, after 2.0.3.0** (Stage85's scan, Dec 7,
+  `scripts/experiments/r42_blank_targets.py` over every walk state and the `harvested/261207-gen3t` arrivals; M28).
+  With the one vertical rule (target85) the arrivals that are blank (no direction, the objective set) where the
+  walk's state of the same door is not are three doors: 7x1c W, 7x49 S and 8x3e S, in re-visits from seeds 1008,
+  1009, 1068 and 1081 (the team walking Dungeon 7 again after the 7x0d grab). Not the M28 cause: a dungeon door
+  fixes where Link stands on entry, so the arrival stands where the walk's state does, and the difference is on the
+  target side (the objective set while no target tile is reachable at the first decision: the re-visit's monsters not
+  yet active, or every monster tile cut off; FableTarget85b's reading, not checked). To do: load one blank arrival of
+  each door and print `objective`, the room's enemies and the wavefront's grid at the first decision; then decide
+  whether the objective should be empty there or the target should name the exit. No teacher trained on the walk met
+  them, so the re-visit plays them blind until then.
