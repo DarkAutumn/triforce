@@ -15,9 +15,10 @@
  * Makes a shot of type A for the monster in slot X, if that monster currently wants to shoot.
  *
  * shooter_index must equal CurObjIndex. Returns true (carry set) and *shot_index = the shot's slot when
- * it was made. The "wants to shoot" flag is not cleared here.
+ * it was made. When the monster does not want to shoot, *shot_index keeps the caller's Y. The "wants to
+ * shoot" flag is not cleared here.
  */
-bool Shooter_ShootIfWanted(u8 shot_type /*A*/, u8 shooter_index /*X*/, u8 *shot_index /*Y*/)
+bool Shooter_ShootIfWanted(u8 shot_type /*A*/, u8 shooter_index /*X*/, u8 *shot_index /*Y in-out*/)
 {
     NewObjectType = shot_type;
     if (!Shooter_ObjWantsToShoot[shooter_index])

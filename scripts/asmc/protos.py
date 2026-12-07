@@ -30,14 +30,18 @@ X preserved = X written on no path. A routine reached only through tables or vec
 The prototype: a C output -> `bool` (carry); else Z or N as the only flag output -> `bool ... /* returns Z */`;
 else an A output -> `u8`; else a lone X or Y output -> `u8 ... /* returns X */`. Other outputs are pointer
 parameters (`u8 *slot /*Y*/`, `bool *zero_out /*Z*/`) after the inputs (A, X, Y, then flags as
-`bool carry_in /*C*/`). Z and N are left out when at every return they describe a register handed back (LDA x /
+`bool carry_in /*C*/`). An output not written on every path to the return (must-write) is handed back
+unchanged on some path, so its entry value is an input too: the return value then also takes it as an input
+parameter, any other such output is one in-out pointer (`u8 *y /*Y in-out*/`, holding the entry value when the
+routine starts). Z and N are left out when at every return they describe a register handed back (LDA x /
 RTS: a caller's BEQ tests the u8). A routine that may write X but hands it to no caller ends with
 `/* clobbers X */`. Names: c/names.tsv (routine, slot, name; slot A X Y C Z N V for an input, *A *X *Y *C *Z
-*N *V for an output, `ret` for the return value: `!Z` inverts it, another value names it;
-`x_preserved_by_value` (name: why) = X is written but put back, as LDX CurObjIndex does, so the routine counts
-as preserving it); else the header's IN:/OUT: line (`X = object slot` -> obj_index, `X = weapon object slot`
--> weapon_index, a short lower-case noun -> that noun); else a_in/x_in/y_in/carry_in, a_out/x_out/y_out/
-carry_out/zero_out ...
+*N *V for an output, &A &X &Y &C &Z &N &V for an in-out (else its *R or R name), `ret` for the return value:
+`!Z` inverts it, another value names it; `x_preserved_by_value` (name: why) = X is written but put back, as LDX
+CurObjIndex does, so the routine counts as preserving it; `always_written` (`REG: why`) = REG is written on
+every path though the analysis sees a path without the write, so it is no in-out); else the header's IN:/OUT:
+line (`X = object slot` -> obj_index, `X = weapon object slot` -> weapon_index, a short lower-case noun -> that
+noun); else a_in/x_in/y_in/carry_in, a_out/x_out/y_out/carry_out/zero_out, y_io/carry_io ...
 """
 
 import argparse
@@ -143,6 +147,7 @@ HEAD = """\
 #include "modes.h"
 #include "input.h"
 #include "ppu.h"
+#include "doors.h"
 
 /* Zero page $00-$0F: scratch bytes and parameters, named only by their address in the source ([0F]).
  * A file names the ones it uses: #define MovingDir Tmp[0x0F]. */
@@ -985,7 +990,12 @@ def read_names():
         routine, slot, value = parts
         if slot == "x_preserved_by_value":
             x_by_value.add(routine)
-        elif slot in ("ret",) or slot.lstrip("*") in SLOTS and len(slot.lstrip("*")) == 1:
+        elif slot == "always_written":
+            m = re.match(r"([AXYCZNV]):\s*\S", value)
+            if not m:
+                sys.exit(f"{NAMES}:{no}: always_written wants `REG: why` (A: the loop loads it at least once)")
+            names[(routine, slot)] = names.get((routine, slot), 0) | BIT[m[1]]
+        elif slot in ("ret",) or slot.lstrip("*&") in SLOTS and len(slot.lstrip("*&")) == 1:
             names[(routine, slot)] = value
         else:
             sys.exit(f"{NAMES}:{no}: unknown slot `{slot}`")
@@ -1096,32 +1106,55 @@ class Proto:
             else:
                 ret_name = override
         self.ret, self.invert, self.ret_name = ret, invert, ret_name
+        # An output not written on every path to the return is handed back unchanged on some path: its entry
+        # value is an input too. The return value takes it as an input parameter; any other such output is one
+        # in-out pointer parameter (`u8 *y /*Y in-out*/`), holding the entry value when the routine starts.
+        # names.tsv `always_written` says the analysis missed a write on every path (a loop that runs once).
+        passthru = outputs & ~r.must & ~names.get((name, "always_written"), 0)
+        if ret and passthru & BIT[ret]:
+            inputs |= BIT[ret]
+        inout = passthru & ~(BIT[ret] if ret else 0)
+        self.inputs = inputs
         used = set()
 
-        def pick(slot, out):
-            n = names.get((name, slot)) or default_name(slot, out, header)
+        def pick(slot, kind):
+            reg = slot.lstrip("*&")
+            tried = [f"&{reg}", f"*{reg}", reg] if kind == "inout" else [slot]
+            n = next((names[(name, s)] for s in tried if (name, s) in names), None)
+            if n is None:
+                header_out = default_name(reg, True, header)
+                n = (default_name(reg, kind == "out", header) if kind != "inout" else
+                     header_out if not header_out.endswith("_out") else default_name(reg, False, header))
+                if kind == "inout" and n.endswith(("_in", "_out")):
+                    n = n.rsplit("_", 1)[0] + "_io"
             if n in used:
-                n = f"{n}_out" if out and f"{n}_out" not in used else f"{n}_{slot.lstrip('*').lower()}"
+                n = f"{n}_out" if kind == "out" and f"{n}_out" not in used else f"{n}_{reg.lower()}"
             used.add(n)
             return n
 
         for (routine, slot), _ in names.items():
-            if routine == name and slot != "ret":
-                reg, out = slot.lstrip("*"), slot.startswith("*")
-                if not (outputs if out else inputs) & BIT[reg] or (out and reg == ret):
-                    print(f"warning: names.tsv: {name} {slot} is not a{'n output' if out else 'n input'} "
-                          f"parameter", file=sys.stderr)
+            if routine == name and slot not in ("ret", "always_written"):
+                reg = slot.lstrip("*&")
+                ok = (inout & BIT[reg] if slot.startswith("&") else
+                      outputs & BIT[reg] and reg != ret if slot.startswith("*") else
+                      (inputs | inout) & BIT[reg])
+                if not ok:
+                    what = {"&": "n in-out", "*": "n output"}.get(slot[0], "n input")
+                    print(f"warning: names.tsv: {name} {slot} is not a{what} parameter", file=sys.stderr)
         self.params = []
-        for r in SLOTS:
-            if inputs & BIT[r]:
-                self.params.append(("u8" if r in "AXY" else "bool", pick(r, False), r, False))
-        for r in SLOTS:
-            if outputs & BIT[r] and r != ret:
-                self.params.append(("u8" if r in "AXY" else "bool", pick("*" + r, True), r, True))
+        for s in SLOTS:
+            if inputs & BIT[s] and not inout & BIT[s]:
+                self.params.append(("u8" if s in "AXY" else "bool", pick(s, "in"), s, "in"))
+        for s in SLOTS:
+            if outputs & BIT[s] and s != ret:
+                kind = "inout" if inout & BIT[s] else "out"
+                self.params.append(("u8" if s in "AXY" else "bool", pick(("&" if kind == "inout" else "*") + s, kind),
+                                    s, kind))
 
     def text(self):
         rtype = "void" if not self.ret else "bool" if self.ret in "CZNV" else "u8"
-        ps = ", ".join(f"{t} {'*' if out else ''}{n} /*{r}*/" for t, n, r, out in self.params) or "void"
+        ps = ", ".join(f"{t} {'' if kind == 'in' else '*'}{n} /*{r}{' in-out' if kind == 'inout' else ''}*/"
+                       for t, n, r, kind in self.params) or "void"
         line = f"{rtype:<4} {self.name}({ps});"
         default = {"u8": "A", "bool": "C"}.get(rtype)
         notes = []
@@ -1144,10 +1177,12 @@ def parse_proto(line):
     for p in (q.strip() for q in m[3].split(",")):
         if p in ("", "void"):
             continue
-        q = re.fullmatch(r"(u8|bool)\s*(\*?)\s*[a-z_]\w*\s*/\*\s*([AXYCZNV])\s*\*/", p)
+        q = re.fullmatch(r"(u8|bool)\s*(\*?)\s*[a-z_]\w*\s*/\*\s*([AXYCZNV])( in-out)?\s*\*/", p)
         if not q:
             return None
         (outs if q[2] else ins).add(q[3])
+        if q[4]:
+            ins.add(q[3])
     r = re.search(r"returns (!?)([AXYCZNV])\b", m[4])
     if r:
         outs.add(r[2])

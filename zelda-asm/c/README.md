@@ -43,12 +43,15 @@ void Goriya_Update(u8 goriya_index /*X*/)
   ([`Goriya_Update`](../src/bank4/goriya.asm#L45)); the second is the summary of the routine's header in
   `src/`. Comments inside follow the asm's comments.
 - Parameters are named for what they mean; the comment after each names the register or flag that carries it
-  (`/*X*/`, `/*C*/`). A pointer parameter (`u8 *shot_index /*Y*/`) is a register the routine hands back.
+  (`/*X*/`, `/*C*/`). A pointer parameter (`u8 *shot_index /*Y*/`) is a register the routine hands back; an
+  in-out one (`u8 *shot_index /*Y in-out*/`) holds the register's value at the call and keeps it on the paths
+  that do not write it.
 - The return value is A (`u8`) or the carry (`bool`), unless the prototype in `zelda.h` ends with `returns X`
   (or Y, Z, `!Z`, N). X comes back unchanged unless the routine hands it back or its prototype says
   `clobbers X` (the caller does not use it after).
 - The prototypes are computed from the code: an input is a register or flag the routine reads before it
-  writes it, an output one it writes and some caller reads after the call. The names come from `names.tsv`.
+  writes it, an output one it writes and some caller reads after the call; an output some path leaves as it
+  was is an input too (in-out, or an input beside the return value). The names come from `names.tsv`.
 - Quirks are kept, not fixed: a comment says where the code does something odd on purpose or by accident.
 
 ## Names

@@ -39,8 +39,36 @@ def test_the_prover_reads_the_c():
             "Transfer_WriteBuf", "Math_AddToInt16At0"} <= set(translated)
     assert "Shooter_ReturnDidNotShoot" in inlined
     assert "Walker_CheckTileCollision" in externals
-    assert prove.params("u8 goriya_index /*X*/, bool carry_in /*C*/, u8 *slot /*Y*/") == [
-        ("X", False), ("C", False), ("Y", True)]
+    assert prove.params("u8 goriya_index /*X*/, bool carry_in /*C*/, u8 *slot /*Y*/, u8 *y /*Y in-out*/") == [
+        ("X", False, False), ("C", False, False), ("Y", True, False), ("Y", True, True)]
+
+
+def test_a_register_handed_back_unchanged_on_some_path_is_also_an_input():
+    """Collision_CheckMonsterVsWeaponsAndLink's invincibility exit leaves the caller's X and Y; the early exits of
+    Link_CheckMonsterTouch_NoReset return the entry Y. The prototypes take those entry values."""
+    protos = load("protos")
+    lines = {p[0]: (line, p) for line in (protos.OUT_H.read_text().split("\n")) if (p := protos.parse_proto(line))}
+    line, (_, ins, outs) = lines["Collision_CheckMonsterVsWeaponsAndLink"]
+    assert "/*X in-out*/" in line and "/*Y in-out*/" in line and {"X", "Y"} <= ins & outs
+    line, (_, ins, outs) = lines["Link_CheckMonsterTouch_NoReset"]
+    assert "returns Y" in line and "/*Y*/" in line and "Y" in ins and "Y" in outs
+    # A write the analysis misses on a path (a loop that runs at least once) is named in names.tsv: no in-out.
+    line, _ = lines["Obj_FindEmptyMonsterSlot"]
+    assert "in-out" not in line
+
+
+def test_an_in_out_parameter_starts_at_the_entry_value(tmp_path):
+    require_rom()
+    prove = load("prove")
+    labels = prove.Labels()
+    translated, _, externals = prove.read_c()
+    ps = prove.params("u8 *x /*X in-out*/, u8 *y /*Y in-out*/")
+    externals["Collision_CheckMonsterVsWeaponsAndLink"] = ("void", ps, "")
+    translated["Collision_CheckMonsterVsWeaponsAndLink"] = ("void", ps, "", prove.CDIR / "none.c")
+    prove.write_generated(tmp_path, labels, translated, externals, ["Collision_CheckMonsterVsWeaponsAndLink"])
+    stubs, targets = (tmp_path / "stubs.c").read_text(), (tmp_path / "targets.c").read_text()
+    assert "{-1, (int)*p0, (int)*p1, -1, -1, -1, -1}" in stubs     # the C's X and Y are checked at the call
+    assert "u8 out0 = in[1];" in targets and "u8 out1 = in[2];" in targets
 
 
 def test_mutants_swap_comparisons_and_step_numbers():
@@ -76,10 +104,25 @@ def test_the_c_builds_into_the_harness(tmp_path):
     assert (tmp_path / "harness").is_file()
 
 
+def tf_newer_source():
+    """A source of target/release/tf changed since tf was built (cargo's dep-info, tf.d, lists them), or None."""
+    dep_info = TF.with_suffix(".d")
+    if not dep_info.is_file():
+        return None
+    built = TF.stat().st_mtime
+    sources = dep_info.read_text().split(":", 1)[1].replace("\\ ", "\0").split()
+    for source in (Path(s.replace("\0", " ")) for s in sources):
+        if not source.is_file() or source.stat().st_mtime > built:
+            return source
+    return None
+
+
 def test_a_small_proof_agrees_and_catches_a_change(tmp_path, monkeypatch):
     require_rom()
     if not TF.is_file():
-        pytest.skip("target/release/tf is not built (cargo build --release -p triforce-tools)")
+        pytest.skip("target/release/tf is not built: run triforce job build")
+    newer = tf_newer_source()
+    assert newer is None, f"tf is older than its sources ({newer}): run triforce job build"
     prove = load("prove")
     out = tmp_path / "out"
     assert prove.main(["--only", "walker-move.c", "--cases", "20", "--states", "60", "--sweep", "1",
