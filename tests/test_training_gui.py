@@ -203,6 +203,23 @@ def test_hearts_chart_draws_total_only_from_where_it_first_differs_from_real(tmp
     assert health_series(differs, skip=3)['total (+wasted)'] == [(4, 0.25), (5, 0.75)]
 
 
+def test_steps_per_second_chart_draws_both_trainers_progress_events(tmp_path):
+    """The Steps / second chart draws the progress event's own 'sps', which both trainers write: ``triforce train``
+    also copies 'charts/SPS' into its metrics, a lab run (``triforce.lab.train``, a family a row) does not, and the
+    chart said 'no data yet' for every lab run (the owner, Dec 7)."""
+    def sps_points(metrics):
+        run = gui.Run(tmp_path, 0, {'specialist': 'gibdo@d3first'})
+        for iteration, sps in enumerate([491.4, 612.1, 1043.2], 1):
+            run.apply({'event': 'progress', 'iteration': iteration, 'steps': iteration * 14742, 'sps': sps,
+                       'metrics': metrics(sps)})
+        series, _ = gui.run_chart_data(run, 0)['sps']
+        return [s['points'] for s in series]
+
+    expected = [[(1, 491.4), (2, 612.1), (3, 1043.2)]]
+    assert sps_points(lambda sps: {'success_rate': 0.5, 'teacher_coeff': 0.0}) == expected       # lab
+    assert sps_points(lambda sps: {'success_rate': 0.5, 'charts/SPS': sps}) == expected          # triforce train
+
+
 def iso(ts):
     from datetime import datetime, timezone
     return datetime.fromtimestamp(ts, timezone.utc).isoformat()
