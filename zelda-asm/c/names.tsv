@@ -33,3 +33,11 @@ Link_CheckSlidingTileObjBlocking	x_preserved_by_value	called for Link only; its 
 Warp_CheckSubroomExit	x_preserved_by_value	called for Link only; its paths that write X leave X = 0 = Link_Id (Link_CheckScreenEdge_ReturnX0)
 Walker_CheckTileCollision	x_preserved_by_value	for Link its paths end with X = 0 = Link_Id; for a monster X comes back as it went in
 Goriya_Update	x_preserved_by_value	X comes back from Walker_Move, which changes it only for Link (slot 0), never a Goriya, Lynel or Armos
+Collision_CheckThinWeaponVsMonster	A	damage_points
+Collision_CheckThinWeaponVsMonster	X	monster_index
+Collision_CheckThinWeaponVsMonster_Thresholds	X	monster_index
+Collision_TestPoints	A	threshold
+Collision_TestPoints	*Y	weapon_index
+Collision_TestPoints	ret	!Z
+Collision_TestPointsWithThresholds	*Y	weapon_index
+Collision_TestPointsWithThresholds	ret	!Z
