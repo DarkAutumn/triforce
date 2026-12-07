@@ -10,6 +10,7 @@ import importlib.util
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -200,12 +201,14 @@ def test_a_moment_condition_reads_ram_by_its_names():
     ram = bytearray(0x2800)
     ram[0x10], ram[0xEB], ram[0x034F + 5] = 3, 0x4D, 0x5D
     ram[0x800 + 0x6A7E - 0x6000] = 0x80                             # battery RAM $6000- follows RAM at $800
-    scope = moments.Scope(moments.ram_names(), ram)
-    assert eval("CurLevel == 3 and RoomId == 0x4D and ObjType[5] == 0x5D", {}, scope)
-    assert eval("MEM[0x6A7E] == 0x80", {}, scope)
+    names = moments.ram_names()
+    holds = lambda text: moments.holds(compile(text, "test", "eval"), names, ram)
+    assert holds("CurLevel == 3 and RoomId == 0x4D and ObjType[5] == 0x5D")
+    assert holds("MEM[0x6A7E] == 0x80")
+    assert holds("sum(ObjType[s] == 0x5D for s in range(1, 12)) == 1")       # names inside a generator
     assert moments.frames_before("1-3,6") == [1, 2, 3, 6]
     with pytest.raises(NameError):
-        eval("NoSuchVariable", {}, scope)
+        holds("NoSuchVariable")
 
 
 def test_places_walks_link_up_to_a_caves_ware():
@@ -221,3 +224,47 @@ def test_places_walks_link_up_to_a_caves_ware():
     assert len(states) == 4
     distance = [abs(x - target[0]) + abs(y - target[1]) for _, x, y in states]
     assert max(distance) <= 24 and distance[-1] == min(distance)
+
+
+def test_an_absorbed_write_gives_way_to_the_cs_later_write(tmp_path):
+    """Dec 7 (AsmC5, AsmC4a): an absorbed stretch (an interrupt, a table jump) writes [00]-[03], then translated
+    code writes some of them again; the harness applies the stretch when the C reaches its next event, after the
+    C's writes. A byte the next diff lists was written after the stretch: the C's value stands. A hand-made case of
+    Mode_Update: the stretch writes $11 to [00]-[03], TableJump then writes [00]-[03] (listed in the call's diff),
+    and the absorbed $11 lands only on bytes not listed ($04)."""
+    require_rom()
+    prove = load("prove")
+    labels = prove.Labels()
+    translated, _, externals = prove.read_c()
+    prove.write_generated(tmp_path, labels, translated, externals, ["Mode_Update"])
+    prove.build(tmp_path, os.environ.get("CC", "cc"))
+    prg = prove.prg_image()
+    table, play = labels.get("Mode_Update_JumpTable")[2], labels.get("Mode5Play_Update")[2]
+    entry = prg[7 * 0x4000 + table + 2 * 5 - 0xC000:][:2]               # Mode_Play's entry, as TableJump reads it
+    jump = {0x00: (table - 1) & 0xFF, 0x01: (table - 1) >> 8, 0x02: entry[0], 0x03: entry[1]}
+    base = bytearray(0x2800)
+    base[0x12] = 5                                                      # GameMode = Mode_Play
+    regs = bytes([0x00, 0x03, 0x00, 0x04, 0xF0])                        # A X Y P SP
+
+    def diff(items):
+        out = struct.pack("<I", len(items))
+        for addr, value in items:
+            out += struct.pack("<HB", addr, value)
+        return out
+
+    def case(listed):
+        rec = bytes([0xCA, 0]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + diff([])
+        rec += bytes([5, 7]) + diff([(a, 0x11) for a in range(5)])     # ABSORB: $11 to $00-$04
+        rec += bytes([1]) + struct.pack("<HB", play, 7) + regs + diff(listed)
+        rec += bytes([2]) + regs + bytes([7]) + struct.pack("<I", 100) + diff([])
+        rec += bytes([7]) + struct.pack("<HH", 0, 0)
+        rec += bytes([6]) + regs[:4] + bytes([0xF0, 7]) + diff([])
+        return rec
+
+    cases = tmp_path / "cases.bin"
+    good = sorted(jump.items())                                         # the call's diff lists TableJump's bytes
+    cases.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(base) + case(good) + case([]))
+    lines = prove.run_harness(tmp_path, cases).stdout.split("\n")
+    # Listed: the C's TableJump values stand ($11 overwrote them before: "RAM $0000 is $11 in C"); $04 is the
+    # stretch's on both sides. Not listed (the game's [00]-[03] stayed $11): the stretch's values go to both.
+    assert " ok " in lines[0] and " ok " in lines[1], lines[:2]

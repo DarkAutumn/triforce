@@ -113,6 +113,33 @@ static const char *describe(const Event *e)
     return s;
 }
 
+/* Whether event `e`'s diff lists address `a`. */
+static int lists(const Event *e, u16 a)
+{
+    for (u32 i = 0; i < e->ndiff; i++)
+        if ((e->diff[3 * i] | e->diff[3 * i + 1] << 8) == a)
+            return 1;
+    return 0;
+}
+
+/* An absorbed stretch (an interrupt, a table jump, a bank switch) is applied when the C reaches the next event,
+ * after the C's code that ran after it in the game. A byte translated code wrote after the stretch is listed in
+ * the next diff (the recorder counts the stretch's writes as logged), and the C's own value for it stands: the
+ * stretch's value goes to the game's side only. Every other byte it wrote goes to both. */
+static void absorb(const Event *e)
+{
+    const Event *next = e;
+    while (next->kind != EV_ENTER && next->kind != EV_END)
+        next++;
+    for (u32 i = 0; i < e->ndiff; i++) {
+        const u8 *d = e->diff + 3 * i;
+        u16 a = (u16)(d[0] | d[1] << 8);
+        emu[a] = d[2];
+        if (!lists(next, a))
+            MEM[a] = d[2];
+    }
+}
+
 /* Absorbed stretches, and externals of one instruction that write nothing (a branch to a shared RTS), need
  * nothing of the C. */
 static void skip_quiet(void)
@@ -120,8 +147,7 @@ static void skip_quiet(void)
     for (;;) {
         Event *e = &ev[cur];
         if (e->kind == EV_ABSORB) {
-            apply(emu, e);
-            apply(MEM, e);
+            absorb(e);
             map_bank(e->bank);
             cur++;
         } else if (e->kind == EV_ENTER && ev[cur + 1].kind == EV_LEAVE && ev[cur + 1].ninstr == 1

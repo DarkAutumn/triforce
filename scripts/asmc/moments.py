@@ -54,18 +54,29 @@ class Bytes:
         return int(self.ram[index(self.base + i)])
 
 
-class Scope(dict):
-    """The names a condition sees: ram.h's variables, read from `ram` when the condition uses them."""
+BUILTINS = {"range": range, "sum": sum, "any": any, "all": all, "len": len, "min": min, "max": max}
 
-    def __init__(self, names, ram):
-        super().__init__(MEM=Bytes(ram))
-        self.names, self.ram = names, ram
 
-    def __missing__(self, name):
-        if name not in self.names:
+def used_names(code):
+    """The names a compiled condition reads, in it and in its generator expressions."""
+    names = set(code.co_names)
+    for const in code.co_consts:
+        if hasattr(const, "co_names"):
+            names |= used_names(const)
+    return names
+
+
+def scope(code, names, ram):
+    """The globals a condition sees: the ram.h variables it uses, read from `ram` (a one-byte variable is its
+    value, an array its bytes from its first address), `MEM`, and a few builtins."""
+    out = {"__builtins__": BUILTINS, "MEM": Bytes(ram)}
+    for name in used_names(code):
+        if name in names:
+            addr, is_array = names[name]
+            out[name] = Bytes(ram, addr) if is_array else int(ram[index(addr)])
+        elif name not in BUILTINS and name != "MEM":
             raise NameError(f"{name}: not a variable of zelda-asm/c/ram.h")
-        addr, is_array = self.names[name]
-        return Bytes(self.ram, addr) if is_array else int(self.ram[index(addr)])
+    return out
 
 
 def frames_before(text):
@@ -86,12 +97,16 @@ def replay_files(paths):
     return files
 
 
-def find_moments(player, scope_of, code, want):
+def holds(code, names, ram):
+    """Whether the compiled condition holds on `ram` (RAM, then PRG-RAM, as ReplayPlayer.ram() and Game.ram())."""
+    return bool(eval(code, scope(code, names, ram)))
+
+
+def find_moments(player, names, code, want):
     """Frames (inputs run so far) at which the condition became true, at most `want`."""
     moments, was = [], None
     while len(moments) < want and player.step(1):
-        now = bool(eval(code, {"__builtins__": {"range": range, "sum": sum, "any": any, "all": all}},
-                        scope_of(player.ram())))
+        now = holds(code, names, player.ram())
         if now and was is False:
             moments.append(player.frame)
         was = now
@@ -120,7 +135,7 @@ def main(argv=None):
             break
         data = path.read_bytes()
         player = _native.ReplayPlayer(data, args.states_dir)
-        moments = find_moments(player, lambda ram: Scope(names, ram), code, min(args.per_replay, args.limit - taken))
+        moments = find_moments(player, names, code, min(args.per_replay, args.limit - taken))
         cuts = sorted({m - b for m in moments for b in before if m - b >= 0})
         states = _native.replay_cut_states(data, cuts, args.states_dir) if cuts else {}
         for m in moments:

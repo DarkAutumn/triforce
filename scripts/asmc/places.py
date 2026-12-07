@@ -12,6 +12,8 @@ written to get there.
   byte (bits 7-2, `$40` and up, asm:Warp_HandleOW). From the game start (start.state, Link in overworld 0x77
   under its cave mouth) 0x77's byte is set to the cave's, and Link walks up into it.
 - **Dungeon rooms** (`--room 3x4d`): `Probe.enter_room` (doorways, shutters and bomb walls as probe.py says).
+- **Overworld rooms** (`--ow-room 24`): the room id is set to a neighbour and Link walks off the start screen
+  into it. `--place X,Y` puts him somewhere in the room before he walks to the `--target`s (next to an Armos).
 
 Each `--setup` (RAM names of zelda-asm/c/ram.h, `Name=value` separated by spaces; default: as the game start
 has it, and 200 rupees with the letter selected) is written before Link walks. In the place Link walks to each
@@ -32,7 +34,7 @@ sys.path.insert(0, str(ROOT))
 RAM_H = ROOT / "zelda-asm/c/ram.h"
 STATES = ROOT / "triforce/states"
 
-GAME_MODE, LINK_X, LINK_Y = 0x12, 0x70, 0x84
+GAME_MODE, ROOM_ID, LINK_X, LINK_Y = 0x12, 0xEB, 0x70, 0x84
 ATTRS_B = 0x68FE                         # LevelBlockAttrsB; on the overworld bits 7-2 are the room's cave
 START_ROOM, CAVE_MOUTH = 0x77, (0x40, 0x5D)
 MODE_PLAY, MODE_CAVE = 5, 0x0B
@@ -75,17 +77,39 @@ def enter_cave(game, cave):
     return False
 
 
-def walk(game, target, near, every, most):
+def enter_ow_room(game, room):
+    """Link playing in overworld room `room`: from the game start, the room id is set to the room's west
+    neighbour (or its east one) and Link walks off that side of the start screen, so the game scrolls into `room`
+    and draws it from its own data (he may stand in its edge's terrain: `--place` moves him). False when neither
+    side got him there."""
+    for west in (True, False):
+        if (room & 0x0F == 0) if west else (room & 0x0F == 0x0F):
+            continue
+        game.load(str(STATES / "start.state"), randomize_rng=False)
+        game.write(ROOM_ID, room - 1 if west else room + 1)
+        game.apply_ram({"link_x": 0xE8 if west else 0x10, "link_y": 0x8D})
+        scrolled = False
+        for _ in range(ENTER_FRAMES):
+            game.press("RIGHT" if west else "LEFT", 1)
+            scrolled = scrolled or game.read(GAME_MODE) != MODE_PLAY
+            if scrolled and game.read(GAME_MODE) == MODE_PLAY:
+                break
+        if game.read(ROOM_ID) == room and game.read(GAME_MODE) == MODE_PLAY:
+            return True
+    return False
+
+
+def walk(game, target, near, every, most, until=None):
     """Walks Link to `target` (x, y): up into the room's open floor (to 16 pixels below the target's row), across,
-    then to it, until he is on it or stands still (the person's text holds him at first: `STUCK_FRAMES`; once near,
-    20 frames: he can go no closer). Returns the last `most` of the states taken from `near` pixels away, once
-    every `every` frames that moved him: [(state bytes, x, y)]."""
+    then to it, until he is on it, stands still (the person's text holds him at first: `STUCK_FRAMES`; once near,
+    20 frames: he can go no closer) or `until(game)` holds (the event has happened). Returns the last `most` of
+    the states taken from `near` pixels away, once every `every` frames that moved him: [(state bytes, x, y)]."""
     tx, ty = target
     still, last, n, kept = 0, None, 0, []
     for _ in range(WALK_FRAMES):
         x, y = game.read(LINK_X), game.read(LINK_Y)
         is_near = abs(x - tx) + abs(y - ty) <= near
-        if (x, y) == (tx, ty) or still > (20 if is_near else STUCK_FRAMES):
+        if (x, y) == (tx, ty) or still > (20 if is_near else STUCK_FRAMES) or (until and until(game)):
             break
         if is_near and (x, y) != last:
             if n % every == 0:
@@ -107,20 +131,33 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--caves", help="`all`, or cave values (LevelBlockAttrsB & $FC, $40 and up) separated by commas")
     ap.add_argument("--room", action="append", default=[], help="a dungeon room LxRR (3x4d); repeatable")
-    ap.add_argument("--target", action="append", default=[], help="X,Y to walk to in a --room; repeatable")
+    ap.add_argument("--ow-room", action="append", default=[], help="an overworld room RR (24); repeatable")
+    ap.add_argument("--target", action="append", default=[], help="X,Y to walk to in a room; repeatable")
+    ap.add_argument("--place", help="X,Y to put Link at in the room before he walks (default: where he came in)")
     ap.add_argument("--setup", action="append", help="RAM writes before the walk (Name=value ...); repeatable")
     ap.add_argument("--near", type=int, default=24, help="pixels from the target where states start (24)")
     ap.add_argument("--every", type=int, default=2, help="a state every this many moving frames near it (2)")
     ap.add_argument("--most", type=int, default=6, help="states per target at most (6)")
+    ap.add_argument("--until", help="a RAM condition (as moments.py's --when) that ends the walk: the event happened")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
     from triforce._native import Game                        # pylint: disable=import-outside-toplevel
     from triforce.probe import Probe                         # pylint: disable=import-outside-toplevel
+    sys.path.insert(0, str(HERE))
+    import moments                                           # pylint: disable=import-outside-toplevel
+
+    until = None
+    if args.until:
+        code, names = compile(args.until, "--until", "eval"), moments.ram_names()
+        until = lambda game: moments.holds(code, names, game.ram())
 
     addresses = ram_addresses()
     setups = args.setup if args.setup is not None else DEFAULT_SETUPS
     args.out.mkdir(parents=True, exist_ok=True)
-    rows = ["state\tplace\tsetup\ttarget\tlink_x\tlink_y"]
+    index = args.out / "index.tsv"
+    rows = index.read_text().rstrip("\n").split("\n") if index.is_file() else [
+        "state\tplace\tsetup\ttarget\tlink_x\tlink_y"]
+    added = len(rows)
     places = []
     if args.caves:
         game = Game(render=False, states_dir=str(STATES))
@@ -132,6 +169,8 @@ def main(argv=None):
     for room in args.room:
         level, _, rid = room.partition("x")
         places.append((f"room{level}x{rid}", ("room", int(level), int(rid, 16)), targets))
+    places += [(f"ow{int(r, 16):02x}", ("ow", int(r, 16)), targets) for r in args.ow_room]
+    start = tuple(int(v, 0) for v in args.place.split(",")) if args.place else None
 
     for place, where, place_targets in places:
         for setup in setups:
@@ -142,21 +181,29 @@ def main(argv=None):
                     if not enter_cave(game, where[1]):
                         print(f"{place}: Link did not get in", file=sys.stderr)
                         break
+                elif where[0] == "ow":
+                    game = Game(render=False, states_dir=str(STATES))
+                    if not enter_ow_room(game, where[1]):
+                        print(f"{place}: Link did not get in", file=sys.stderr)
+                        break
                 else:
                     probe = Probe(STATES)
                     probe.enter_room(where[1], where[2])
                     game = probe.game
+                if start:
+                    game.apply_ram({"link_x": start[0], "link_y": start[1]})
                 for addr, value in writes:
                     game.write(addr, value)
-                states = walk(game, target, args.near, args.every, args.most)
+                states = walk(game, target, args.near, args.every, args.most, until)
                 for count, (state, x, y) in enumerate(states):
-                    name = f"{place}_{setup_label(setup)}_{tname}_{count}.state"
+                    at = f"_at{start[0]:02x}{start[1]:02x}" if start else ""
+                    name = f"{place}{at}_{setup_label(setup)}_{tname}_{count}.state"
                     (args.out / name).write_bytes(state)
                     rows.append(f"{name}\t{place}\t{setup}\t{tname}\t{x}\t{y}")
                 print(f"{place} [{setup_label(setup)}] {tname}: {len(states)} state(s)", flush=True)
-    (args.out / "index.tsv").write_text("\n".join(rows) + "\n")
-    print(f"{len(rows) - 1} state(s) in {args.out}")
-    return 0 if len(rows) > 1 else 1
+    index.write_text("\n".join(rows) + "\n")
+    print(f"{len(rows) - added} state(s) added to {args.out}")
+    return 0 if len(rows) > added else 1
 
 
 if __name__ == "__main__":
