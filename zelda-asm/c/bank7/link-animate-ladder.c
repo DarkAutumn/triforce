@@ -41,7 +41,7 @@
  */
 void Link_EndMoveAndAnimate_ReturnToBank4(void)
 {
-    Link_EndMoveAndAnimate(Link_Id);    /* X: whatever, the result is not used */
+    Link_EndMoveAndAnimate(Unused);
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -50,7 +50,7 @@ void Link_EndMoveAndAnimate_ReturnToBank4(void)
  */
 void Link_EndMoveAndDraw_ReturnToBank1(void)
 {
-    Link_EndMoveAndDraw(Link_Id);       /* X: whatever, the result is not used */
+    Link_EndMoveAndDraw(Unused);
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -61,7 +61,7 @@ void Link_EndMoveAndDraw_ReturnToBank1(void)
  */
 void Link_EndMoveAndAnimate_ReturnToBank1(void)
 {
-    Link_EndMoveAndAnimate(Link_Id);    /* X: whatever, the result is not used */
+    Link_EndMoveAndAnimate(Unused);
 }
 
 /* ------------------------------------------------------------------------------------------------
