@@ -456,3 +456,24 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
 - **Check:** [P8](training-preflight.md#p8-the-judgement-can-see-the-failure),
   [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room): a second
   read, or a confirmation of a checkpoint picked out of several, starts on episodes no earlier read played.
+
+### M28. A teacher read only from the walk's states missed the row its door is entered on (Dec 7)
+
+- **What happened:** `gen3-overworld/s1` passed its P11 read everywhere, 0x4c from E 100 of 100 from the walk's
+  `d3first_0_4ce_0`, where Link enters on row Y $85. In gen3-teachers' whole routes (300 runs, seeds 1000-1299) the
+  team's own ow-moblin leaves 0x4d W on row $75, and there the octorok teacher's first decision is MOVE E with
+  certainty (log-prob ≈ 0), back out the door it came in: 147 of 300 runs ended at 0x4c on the bounce limit, the whole
+  route's entry to Dungeon 9 at 21.3% against 2.0.2.0's teachers' 39.3% (paired −18.0 ± 3.7). On the seeds that got
+  past it the route was level (64 of 153 against 64). 2.0.2.0's teachers left 0x4d on the walk's row. From the
+  harvested arrivals the teacher left 41 of 50 times by the wrong exit (the walk's state: 50 of 50 right): on row $75
+  Link stands on a tile the room's grid calls a wall (the E edge's trees), off the wavefront, so `obs.target` was
+  blank (no direction, distance 1.0) where the walk's row gives W; the teacher had never started without a target.
+- **Noticed:** Stage85, the stage-1 team's whole-route chain (Dec 7).
+- **Cost:** the stage-1 team's first route measurement; a fix of the target for a tile off the wavefront, the route
+  measured again, and an overworld continuation on the team's own arrivals (`harvested_from`) if still needed.
+- **Fix:** a teacher's read covers the chain arrivals at its doors, not only the walk's states: where Link stands as
+  he enters (the row or column along the door's edge), beside the hearts and bombs P1 already compares; a door where
+  the arrivals stand elsewhere than the walk's state is read from arrivals (`eval-chain --from` with `--arrivals`, or an
+  evaluation from harvested states) before the teacher ships.
+- **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals) (by position),
+  [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room).

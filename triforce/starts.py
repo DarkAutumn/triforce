@@ -4,7 +4,8 @@ Dec 3: "Training starts match real play").
 A generation's tasks (``specialists/<route>/<family>.yaml``) extend ``specialists/<route>/_generation.yaml``, which
 states the default hearts and bombs draws (``ram_randomization``'s ``DRAW_SETTINGS``), the model whose whole games
 the arrivals come from (``arrivals_from``), the share of resets that start from that model's harvested arrival
-states (``harvested_fraction``) and that staged kills are off (``room_kills: null``,
+states (``harvested_fraction``; a task naming ``harvested_from`` draws that model's harvest instead, its table still
+``arrivals_from``'s) and that staged kills are off (``room_kills: null``,
 ``room_kills_need_evidence``). Two rules follow, checked here for the python suite
 (``tests/test_starts.py``) and the preflight reports (``scripts/training_starts.py``, ``training_inputs.py``):
 

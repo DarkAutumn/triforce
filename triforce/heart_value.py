@@ -65,7 +65,20 @@ dropped).  A step without a curve prices no heart (``env::heart_value``: no in-r
 Link's hearts over his containers, as a family without ``reward.heart_value``), so a training there is not refused.
 2.0.3.0 (Stage78): ``d3first`` from 229, Dungeon 9 without the red ring, which no chain had played; the realigned rows
 were fitted from 2.0.0.0's team's chains, with 15 containers and, from 9:0x06 on, the ring's quarter damage (from
-9:0x4f's cave on V was 0.89 or more at 6 hearts of 15).  The next fit from the route's own chains fills them.
+9:0x4f's cave on V was 0.89 or more at 6 hearts of 15).  2.0.3.0 (D9x86) filled them with ``--from-step 229``.
+
+    python -m triforce.heart_value CHAIN.jsonl... --from-step STEP [--route ROUTE] [--out FILE]
+
+A fit of the rows from ``STEP`` on alone (``--from-step``, a job like any fit): the table at ``--out`` keeps its rows
+before ``STEP`` and takes the chains' fit from ``STEP`` on.  ``STEP`` must follow a triforce (or be 0): V at a step
+depends only on the steps up to the next triforce, so the rows from there are fitted from the chains' visits of
+those steps alone, and the rows before are untouched (fitted from older chains, perhaps of an older route).  The table
+lists the fit under ``refits`` (``{from_step, sources}``, each source its file with the code, game data, start state
+and seeds its ``.meta.json`` gives; a later fit from the same step or before replaces it), drops the ``borrowed``
+marks of the realigned rows it fits and its ``unfitted`` or ``pending_refit`` marker when the fit covers it, and
+refuses chains that leave a step on both ways without a curve (none of them played it).  2.0.3.0 (D9x86):
+``d3first`` from 229, Dungeon 9 without the red ring, from ``gen3-teachers``' chains (the whole route, Dungeon 9 from
+its entrance and from Dungeon 8's triforce, 300 runs each, clips on).
 """
 
 import argparse
@@ -324,6 +337,57 @@ def unfit_table(table: dict, from_step: int, why: str) -> dict:
     return out
 
 
+def chain_sources(paths: Iterable[str]) -> List[dict]:
+    """What each chain file is of, from its ``.meta.json`` (eval-chain's sidecar): the file's name, the code and game
+    data that played it, the state it started from (None: the game start) and its seeds (first, runs)."""
+    out = []
+    for path in paths:
+        meta = f'{path}.meta.json'
+        if not os.path.isfile(meta):
+            raise ValueError(f"{path}: no {os.path.basename(meta)} (what the chain is of); refit from eval-chain's output")
+        with open(meta, encoding='utf-8') as file:
+            record = json.load(file)
+        provenance = record['provenance']
+        out.append({'file': os.path.basename(path), 'code': provenance['code'], 'data': provenance['data'],
+                    'start_from': provenance['start_from'],
+                    'seeds': [[b['first_seed'], b['runs']] for b in record.get('batches', [])]})
+    return out
+
+
+def refit_table(table: dict, fitted: dict, from_step: int, sources: List[dict]) -> dict:
+    """``table`` with its rows from ``from_step`` on taken from ``fitted`` (``build_table`` of the route as it stands,
+    from the chains ``sources`` describes: ``chain_sources``): the module doc's ``--from-step``.  Refused when a row it
+    would take for a step on both ways has no curve (a stretch none of the chains played); a step of one way alone may
+    have none (the plain way's, after chains with clips on)."""
+    steps = fitted['steps']
+    if not 0 <= from_step < len(steps):
+        raise ValueError(f"step {from_step}: the route has {len(steps)} steps")
+    if from_step and steps[from_step - 1]['exit'] != 'triforce':
+        raise ValueError(f"step {from_step} ({steps[from_step]['room']}) does not follow a triforce: the rows before it "
+                         f"would price its hearts from the old fit")
+    same = ('step', 'room', 'entry', 'exit', 'visit', 'way')
+    if len(table['steps']) != len(steps) or any(tuple(a[f] for f in same) != tuple(b[f] for f in same)
+                                                for a, b in zip(table['steps'], steps)):
+        raise ValueError("the table's rows are not the route's steps: realign it first (--realign REV)")
+    bare = [row['step'] for row in steps[from_step:]
+            if row['way'] is None and row['clips'] is None and row['plain'] is None]
+    if bare:
+        raise ValueError(f"the chains give no curve to steps {bare[0]}-{bare[-1]} ({len(bare)} rows on both ways): "
+                         f"no chain played them; refit from chains that do, or leave them --unfit-from")
+    out = {key: value for key, value in table.items() if key not in ('steps', 'refits', 'unfitted', 'pending_refit')}
+    for marker in ('unfitted', 'pending_refit'):
+        if marker in table and table[marker]['from_step'] < from_step:
+            out[marker] = table[marker]
+    if 'realigned' in table:
+        # A borrowed row the fit replaces is a fitted row now.
+        out['realigned'] = dict(table['realigned'], borrowed={
+            k: a for k, a in table['realigned']['borrowed'].items() if int(k) < from_step})
+    out['refits'] = [r for r in table.get('refits', []) if r['from_step'] < from_step] + [
+        {'from_step': from_step, 'sources': sources}]
+    out['steps'] = table['steps'][:from_step] + steps[from_step:]
+    return out
+
+
 def main(argv=None):
     """Command line."""
     parser = argparse.ArgumentParser(prog='python -m triforce.heart_value', description=__doc__.split('\n\n')[0])
@@ -341,11 +405,16 @@ def main(argv=None):
                         help="no fit: the table at --out without curves from STEP on (no chains, no job; --why "
                              "says why; the module doc)")
     parser.add_argument('--why', default=None, help="--unfit-from: why the rows have no fit (kept in the table)")
+    parser.add_argument('--from-step', metavar='STEP', type=int,
+                        help="with chains: fit the rows from STEP on (STEP follows a triforce) and keep the table's "
+                             "rows before it (the table at --out; the module doc)")
     args = parser.parse_args(argv)
     if sum(map(bool, (args.chains, args.realign, args.unfit_from is not None))) != 1:
         parser.error("chain files to fit from, --realign REV or --unfit-from STEP (one of them)")
     if args.unfit_from is not None and not args.why:
         parser.error("--unfit-from needs --why")
+    if args.from_step is not None and not args.chains:
+        parser.error("--from-step needs chain files")
     if args.realign or args.unfit_from is not None:
         from . import _native
         namespace = _native.route_namespace(args.route)
@@ -369,8 +438,11 @@ def main(argv=None):
     steps = _native.route_steps(args.route)
     measured_on = None if args.measured_on is None else route_at(args.measured_on, args.route)
     table = build_table(steps, args.chains, args.route, measured_on)
+    if args.from_step is not None:
+        with open(args.out, encoding='utf-8') as file:
+            table = refit_table(json.load(file), table, args.from_step, chain_sources(args.chains))
     write_json_atomic(args.out, table, indent=1)
-    for row in table['steps']:
+    for row in table['steps'][args.from_step or 0:]:
         curves = []
         for way in WAYS:
             entry = row[way]

@@ -178,3 +178,19 @@ def test_the_inputs_report_says_what_the_table_was_fitted_from(tmp_path):
                                                      'room_kills_need_evidence': True},
                                'harvested_fraction': 0.0}, str(tmp_path / 'harvested' / 'boss-manhandla'))
     assert cell == 'arrivals_from none named; **bombs [2, 8]: no reason**'
+    # A task drawing another model's harvest than its table's names it beside `arrivals_from`.
+    cell = inputs.start_rules('boss-manhandla@d3first',
+                              {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 0.5,
+                                                     'chain_bombs': 0.5, 'bombs': [0, 8], 'bombs_share': 0.5,
+                                                     'room_kills_need_evidence': True},
+                               'harvested_fraction': 0.0, 'arrivals_from': '2.0.2.0',
+                               'harvested_from': 'gen3-teachers'}, str(tmp_path / 'harvested' / 'boss-manhandla'))
+    assert cell.startswith('arrivals_from 2.0.2.0; harvested_from gen3-teachers')
+
+
+def test_a_tasks_harvest_is_of_the_model_harvested_from_names_else_arrivals_froms():
+    from triforce.arrivals import harvest_model  # pylint: disable=import-outside-toplevel
+    assert harvest_model({'arrivals_from': '2.0.2.0'}) == '2.0.2.0'
+    assert harvest_model({'arrivals_from': '2.0.2.0', 'harvested_from': 'gen3-teachers'}) == 'gen3-teachers'
+    assert harvest_model({'harvested_from': 'gen3-teachers'}) == 'gen3-teachers'
+    assert harvest_model({}) is None

@@ -436,7 +436,7 @@ def start_rules(key: str, effective: dict) -> tuple:
     harvested folder it draws. A key without a generation block (no ``specialists/<route>/_generation.yaml``) is
     held to the staged-kill and harvest rules only."""
     from triforce import starts                                  # pylint: disable=import-outside-toplevel
-    from triforce.arrivals import harvest_problems, read_manifest   # pylint: disable=import-outside-toplevel
+    from triforce.arrivals import harvest_model, harvest_problems, read_manifest   # pylint: disable=import-outside-toplevel
     from triforce.lab.collect import task_yaml                   # pylint: disable=import-outside-toplevel
     from triforce.specialist import load_specialist              # pylint: disable=import-outside-toplevel
     errors, notes = [], []
@@ -468,7 +468,7 @@ def start_rules(key: str, effective: dict) -> tuple:
                          f"longer describes the task's starts")
     if (effective.get('harvested_fraction') or 0) > 0:
         folder = Path(load_specialist(task_yaml(key)).harvested_dir()).parent
-        problems = harvest_problems(folder, effective.get('arrivals_from'), effective.get('state_routes'))
+        problems = harvest_problems(folder, harvest_model(effective), effective.get('state_routes'))
         errors += [f"- {key}: harvested_fraction {effective['harvested_fraction']}: {problem}" for problem in problems]
         manifest = read_manifest(folder)
         if not problems:
@@ -545,7 +545,9 @@ def build(args) -> tuple:
                        + (f", harvested_fraction {effective.get('harvested_fraction')}"
                           if effective.get('harvested_fraction') else '')
                        + (f", arrivals_from `{effective.get('arrivals_from')}`"
-                          if effective.get('arrivals_from') else ''))
+                          if effective.get('arrivals_from') else '')
+                       + (f", harvested_from `{effective.get('harvested_from')}`"
+                          if effective.get('harvested_from') else ''))
             if name.startswith('tree:'):
                 ruled.append((key, effective, code))
         out.append('')

@@ -734,7 +734,7 @@ def test_a_task_that_prices_hearts_from_rows_waiting_for_their_refit_is_refused(
     Stage78 took those rows' curves out): a task with a `reward.heart_value` term whose seeds (so its drawn tracks'
     seeds, `inputs.seed_tracks`) sit at or after that step is refused naming them, unless
     `$TRIFORCE_ALLOW_PENDING_REFIT` is set; one before it, or one that prices no hearts, is not.  The checked-in table
-    (`unfitted` from 229, no curves there) refuses nothing."""
+    (refitted from 229 by D9x86) refuses nothing."""
     require_rom()
     patra = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'patra.yaml'))
     darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
@@ -763,16 +763,23 @@ def test_a_task_that_prices_hearts_from_rows_waiting_for_their_refit_is_refused(
     assert 'd3first_9_16w_0' not in inputs.seed_tracks(darknut, tracks, REPO_STATES_DIR).values()
 
 
-def test_a_task_on_unfitted_heart_rows_is_refused_or_stated(monkeypatch):
-    """FableData82 P2 (`inputs.check_unfitted_hearts`, in `check_task` and `lab.train`): the checked-in d3first table
-    leaves its rows from 229 on without curves (`unfitted`, the owner's stage-1 ruling of Dec 5). A task that prices
-    hearts with seeds there is refused naming them and the table's why, unless `$TRIFORCE_ALLOW_UNFITTED_HEARTS` is
-    set; then the seeds are stated in one line. One before the step is neither."""
+def test_a_task_on_unfitted_heart_rows_is_refused_or_stated(tmp_path, monkeypatch):
+    """FableData82 P2 (`inputs.check_unfitted_hearts`, in `check_task` and `lab.train`): a table that leaves its rows
+    from a step on without curves (`unfitted`; the checked-in d3first table did from 229, the owner's stage-1 ruling of
+    Dec 5, until D9x86's refit). A task that prices hearts with seeds there is refused naming them and the table's
+    why, unless `$TRIFORCE_ALLOW_UNFITTED_HEARTS` is set; then the seeds are stated in one line. One before the step
+    is neither, and the checked-in table, fitted throughout, refuses nothing."""
     require_rom()
     patra = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'patra.yaml'))
     darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
     table = json.loads((ROOT / 'triforce' / 'heart_value.d3first.json').read_text(encoding='utf-8'))
-    assert table['unfitted']['from_step'] == 229
+    assert 'unfitted' not in table
+    monkeypatch.setenv(inputs.ALLOW_UNFITTED_HEARTS, '0')
+    assert inputs.check_unfitted_hearts(patra, REPO_STATES_DIR) == {}
+    from triforce import heart_value                             # pylint: disable=import-outside-toplevel
+    table = heart_value.unfit_table(table, 229, 'no chain of the route yet')
+    (tmp_path / 'heart_value.d3first.json').write_text(json.dumps(table), encoding='utf-8')
+    monkeypatch.setattr('triforce.heart_value.TABLE_PATH', str(tmp_path / 'heart_value.json'))
     for value in ('0', ''):
         monkeypatch.setenv(inputs.ALLOW_UNFITTED_HEARTS, value)
         with pytest.raises(MissingInput, match=r"unfitted .*d3first_9_16w_0 \(step 245\).*TRIFORCE_ALLOW_UNFITTED"):

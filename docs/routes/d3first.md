@@ -673,10 +673,13 @@ driver `~/git/triforce-stage78/target/s78/walk/drive.py`, Walk58's last segment 
   `261204-gen8` there were explored in those layouts; their tracks were built again (`261205-gen9`). The five
   overworld doors keep the old walk's values among their others. `python -m triforce.start_audit` flags a walked door
   whose recorded `$524` is not its planned value (`PLANNED`).
-- **The heart-value table** (`heart_value.d3first.json`): rows 0-228 as fitted; from 229 no curves
-  (`--unfit-from 229`, its `unfitted`): no heart priced in Level 9 and on the leg to it until the route's own chains
-  refit it. The realigned rows had been fitted from 2.0.0.0's chains with 15 containers and the ring's quarter
-  damage from 9:0x06 on.
+- **The heart-value table** (`heart_value.d3first.json`): rows 0-228 as fitted; from 229 no curves at first
+  (`--unfit-from 229`, its `unfitted`): no heart priced in Level 9 and on the leg to it. The realigned rows had been
+  fitted from 2.0.0.0's chains with 15 containers and the ring's quarter damage from 9:0x06 on. **Refit Dec 7**
+  (D9x86, `--from-step 229`, rows 0-228 untouched) from `gen3-teachers`' chains on this walk (the whole route, Dungeon
+  9 from its entrance and from Dungeon 8's triforce, 300 runs each, seeds 1000-1299, clips on): V at 14 hearts 0.23
+  out of Level 8 (the ring's rows: 0.35), 0.28 at 9:0x76 (0.47), 0.48 at 9:0x06 (0.99); Patra 3's 9:0x52 0.52 at 4
+  hearts (0.98), Ganon's 9:0x42 0.80 (1.00). Each bin within noise of the chains' own win rate from it.
 - **Chain segments**: the route's segments are cut at rooms (`eval_batch.D3FIRST_SEGMENTS`, `D3FIRST_TARGETS`), and
   no live script stops a `d3first` chain at a step after 228 (the old ones, `r28_d8_baseline.sh` and `r56_chains.sh`'s
   comment, are `d2first`'s or history).
