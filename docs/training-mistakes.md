@@ -477,3 +477,24 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   evaluation from harvested states) before the teacher ships.
 - **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals) (by position),
   [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room).
+
+### M29. A family override measured the team it was meant to replace: `fam@route` does not reach rooms past the sword (Dec 7)
+
+- **What happened:** `gen3-patra/c1` (patra@d3first continued alone, D9x86) was measured in Dungeon 9's chains with
+  the team `gen3-teachers+patra@d3first=gen3-patra/c1`. Every Level 9 room is past `d3first`'s `own_models_until`
+  (the sword), where a room is played by `family@route:late` (docs/data-layout.md "Which slot plays a room"), and that
+  slot was still `gen3-others/s1b`. The 600 runs (seeds 1300-1599, from 9_76s_0 and 0_6dc_0) were s1b's: identical to
+  the paired baseline run for run (85/300 and 59/300, every room's visits, deaths and hits). A `+@GROUP=` override
+  fills both slots (the wizzrobe and ganon arms were right); a family override fills only the slot it names.
+- **Noticed:** D9x86, the arm's chains beside the baseline: no seed differed. Nothing else flagged it: the stats
+  file's flags held only `seeds-nonstandard`. `network-no-decisions` did not fire: past `own_models_until` it expects
+  each step's bare family (`patra`; the room records carry no slot, only the family), so the overridden
+  `patra@d3first` was expected on no step of the chain's span and never looked at.
+- **Cost:** one 300+300-run chain batch (about 30 minutes of a queue place) and nearly a wrong read of the arm (no
+  gain from the continuation), set aside as `void-patra-*` and run again with both slots.
+- **Fix:** an override of a family on `d3first` past the sword names `fam@route:late` as well
+  (`+patra@d3first=RUN+patra@d3first:late=RUN`), or the family's group (`+@GROUP=RUN` fills both);
+  `experiments/r42-d9/measure.sh` does. Read a chain's provenance models for the overridden slot *and* the slot that
+  plays its rooms before reading the result.
+- **Check:** eval-chain refuses an override that plays no step in the chain's scope while its sibling slot does (the
+  lead's, Dec 7, to be built).
