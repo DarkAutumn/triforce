@@ -258,8 +258,13 @@ def check_room_slots(keys, root=None, given=(), route: Optional[str] = None):
 def teacher_paths(keys, root=None, checkpoints: Optional[dict] = None, route: Optional[str] = None) -> dict:
     """Each key's teacher checkpoint (``Teachers``): the given one, else ``registry.policy_checkpoint(key, root,
     route)`` (a room slot's key: the team's run of that room; a key whose family has a room slot in the team must
-    come with the room's key, ``check_room_slots``)."""
+    come with the room's key, ``check_room_slots``).  A given key that is none of ``keys`` would never teach: refused
+    (Scope88: missing is an error)."""
     given = {registry.canonical_policy(key): path for key, path in (checkpoints or {}).items()}
+    unknown = sorted(set(given) - set(keys))
+    if unknown:
+        raise SystemExit(f"teacher(s) for {', '.join(unknown)}: no such key among {', '.join(keys)}; a teacher names "
+                         "one of the keys recorded or trained")
     check_room_slots(keys, root, given, route)
     return {key: given.get(key) or registry.policy_checkpoint(key, root, route) for key in keys}
 

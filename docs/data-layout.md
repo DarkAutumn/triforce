@@ -85,13 +85,17 @@ and the store keeps them in `layout.json` for tools that are not Python.
    `+patra@d3first=gen3-patra/c1` alone, and every patra room past d3first's `own_models_until`, step 192, was played by
    the base team's `patra@d3first:late`: the arm was the baseline). Before anything plays, `eval-chain`, `eval-batch`
    and `triforce select` (`runner.check_scope`, `eval_batch.check_chain_scopes`) refuse an override (`+SLOT=RUN`,
-   `+@GROUP=RUN`, `--checkpoint`) that plays no step from `--from` to `--stop-at` while its family plays there by a
+   `+@GROUP=RUN`, `--checkpoint`) that plays no step from `--from` to `--stop-at` while its family plays there by any
    slot no override sets (the early part vs `:late`, a room slot vs its family's part), naming both slots and the fix
    (name `family@route:late` too, or `+@GROUP=`); and one whose family plays no step there at all, unless
-   `--allow-unplayed` says it is meant (a whole team given for a segment; a batch checks that against all its chains,
-   so an override played by one segment's chain is fine in the others). After the fact `run_stats` expects on each
-   step the slot that plays it (room slot, else `family@route` / `family@route:late`, else the bare family) and raises
-   `network-no-decisions` for a slot the spec names that made no decision while its family was played by others.
+   `--allow-unplayed` says it is meant (a whole team given for a segment). A batch decides per override across its
+   chains: one that plays in a chain naming it passes (`+zol@d3first=RUN` over d3first's segments is the arm in the
+   early ones, zol's baseline in the late ones by design), and its chains skip the check. `lab.bench run` refuses a
+   `--keys`/`--checkpoint` key no manifest entry plays, and `lab.record`/`lab.train` a `--teacher` key that is none of
+   theirs. After the fact `run_stats` expects on each step the slot that plays it (room slot, else `family@route` /
+   `family@route:late`, else the bare family; a family's `--checkpoint` plays its part and room slots) and raises
+   `network-no-decisions` for a slot the spec names that made no decision while slots no override sets played its
+   family.
 5. **Data** is read by name: `train --data harvested=NAME` (default the kind's current snapshot), recorded with the
    run. `eval-chain --harvest` without a folder writes into the job's folder, never into a snapshot; a harvest becomes
    training data only when the lead installs it.

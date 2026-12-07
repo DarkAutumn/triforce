@@ -425,9 +425,9 @@ def chain_entry(name: Optional[str], args: list[str], options: Options, *, outpu
     prefix = [sys.executable, '-m', 'triforce.cli'] + (
         ['--models-dir', options.models_dir] if options.models_dir else [])
     # The batch checks every override against all its chains (``check_chain_scopes``): one that plays nothing in this
-    # chain's segment but does in another's is meant.
-    unplayed = [] if parsed.allow_unplayed else ['--allow-unplayed']
-    command = [*prefix, 'eval-chain', *args, *unplayed, '--output', str(tmp)]
+    # chain's segment but does in another's is the arm there, this chain's family the baseline by design.
+    checked = [] if parsed.batch_checked else ['--batch-checked']
+    command = [*prefix, 'eval-chain', *args, *checked, '--output', str(tmp)]
 
     def prepare():
         for stale in (tmp, meta_path(tmp)):         # eval-chain refuses an existing --output
@@ -466,16 +466,19 @@ def chain_entry(name: Optional[str], args: list[str], options: Options, *, outpu
                  fields=fields, prepare=prepare, complete=complete, resume=resume, chain=parsed)
 
 
-def check_chain_scopes(entries: list[Entry], models_dir=None):
+def check_chain_scopes(entries: list[Entry], models_dir=None, allow_unplayed: bool = False):
     """Raises ``BatchError`` before any chain of ``entries`` plays (Scope88, ``runner.scope_problems``) for an override
-    (a chain's ``--checkpoint``, its team's spec: its ``--team``, else the store team in use) that plays no step of a
-    chain while its family plays there by a slot no override sets, and for one that plays no step of any chain naming
-    it (unless one of them allows it, ``--allow-unplayed``): a segment without its family is the other segments'."""
+    (a chain's ``--checkpoint``, its team's spec: its ``--team``, else the store team in use) that plays no step of any
+    chain naming it: always where its family plays there by a slot no override sets (+patra@d3first=RUN over d3first's
+    segments: patra plays past own_models_until alone), else unless it is meant (``allow_unplayed``, the batch's
+    ``--allow-unplayed``, or a chain naming it with its own).  An override played by one segment's chain is the arm
+    there and the other segments' chains measure the baseline of its family by design (+zol@d3first=RUN over d3first's
+    segments); the chains skip the check (``--batch-checked``)."""
     # pylint: disable=import-outside-toplevel
     from . import paths, registry, store
     from .cli import load_chain_route
     from .runner import RunnerError, parse_overrides, power_on_options, scope_problems
-    errors, naming, allowed, unplayed = [], Counter(), set(), {}
+    naming, allowed, unplayed = Counter(), set(), {}
     for entry in entries:
         args = entry.chain
         if args is None:
@@ -491,17 +494,20 @@ def check_chain_scopes(entries: list[Entry], models_dir=None):
         except (RunnerError, store.StoreError, paths.MissingError) as error:
             raise BatchError(f"chain {entry.name}: {error}") from None
         naming.update(written)
-        if args.allow_unplayed:
+        if args.allow_unplayed or allow_unplayed:
             allowed.update(written)
         for problem in problems:
-            if problem.sibling:
-                errors.append(f"chain {entry.name}: {problem.text}")
-            else:
-                unplayed.setdefault(problem.override, []).append(problem.text)
-    for override, texts in unplayed.items():
-        if len(texts) == naming[override] and override not in allowed:
-            errors.append(texts[0] + ('' if len(texts) == 1 else f" (nor in the batch's {len(texts) - 1} other chains "
-                                                                   "naming it)"))
+            unplayed.setdefault(problem.override, []).append((entry.name, problem))
+    errors = []
+    for override, found in unplayed.items():
+        if len(found) < naming[override]:
+            continue                    # it plays in another chain of the batch
+        sibling = next(((name, p) for name, p in found if p.sibling), None)
+        if sibling is None and override in allowed:
+            continue
+        name, problem = sibling or found[0]
+        others = '' if len(found) == 1 else f" (nor in the batch's {len(found) - 1} other chains naming it)"
+        errors.append(f"chain {name}: {problem.text}{others}")
     if errors:
         raise BatchError('; '.join(errors))
 
@@ -1010,6 +1016,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--team', default=None,
                         help="the store's team every entry plays (NAME, current, NAME+SLOT=RUN...); chain outputs "
                              "default to the job's folder of the store and every chain is filed by the job")
+    parser.add_argument('--allow-unplayed', action='store_true',
+                        help="an override (the team's +SLOT=RUN or +@GROUP=RUN, a chain's --checkpoint) whose family "
+                             "plays no step of any chain naming it is meant (eval-chain --allow-unplayed, for every "
+                             "chain: a teacher batch's --with); one whose family plays there by another slot is "
+                             "refused all the same")
     teacher = parser.add_argument_group('--teacher (triforce.judge)')
     teacher.add_argument('--teacher', action='append', default=[], metavar='GROUP=FAMILY/RUN[@itN|@latest]',
                          help="judge a teacher: --base with the run in every slot of the group's families, chained "
@@ -1226,7 +1237,7 @@ def main(argv=None) -> int:
             registry.use_team(args.team, args.models_dir)
         entries = build_entries(args)
         if not _pending(args):
-            check_chain_scopes(entries, args.models_dir)
+            check_chain_scopes(entries, args.models_dir, args.allow_unplayed)
         announce('batch', batch_work(entries), args.name)
         team = registry.team_in_use(args.models_dir)
         if team is not None:      # the job's turn has come: its folder in the store holds the outputs

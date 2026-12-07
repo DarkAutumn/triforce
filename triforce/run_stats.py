@@ -679,19 +679,31 @@ def slot_flags(prov: dict, span: list, own_until: Optional[int], runs: list) -> 
     where ``patra@d3first:late`` plays) and no slot the spec sets (``team_overrides``) played them."""
     # pylint: disable=too-many-locals
     from .registry import step_slot  # pylint: disable=import-outside-toplevel
+    if not span:
+        return []
     route = prov['route']
     slots = set(prov['team_slots'])
+    loaded = set(prov.get('team') or {})        # the policy keys the chain loaded (its models)
     expected = {s['index']: step_slot(s, route, own_until, slots) for s in span}
+    checkpoints = {item.split(' = ', 1)[0] for item in prov.get('overrides') or ()}
 
     def played_slot(v: dict) -> str:
         family = v['specialist']
         key = v.get('policy') or family
         part = f"{family}@{route}"
+        if key == family and expected[v['step']] not in (family, part + ':late') and \
+                expected[v['step']] not in loaded:
+            return expected[v['step']]          # a family's --checkpoint plays its part and room slots (Policies)
         if key == part or (key == family and own_until is None):
             return part if part in slots else family
         if key == family and v['step'] >= own_until:
             return part + ':late' if part + ':late' in slots else family
         return key
+
+    def overridden(slot: str) -> bool:
+        """Played by a slot the spec sets or a --checkpoint (its own key or its family's)."""
+        return slot in set(prov.get('team_overrides') or ()) or slot.split('@', 1)[0] in checkpoints or \
+            slot in checkpoints
     decisions, visits, family_visits, players = Counter(), Counter(), Counter(), defaultdict(set)
     for run in runs:
         for v in run.get('rooms') or ():
@@ -713,7 +725,7 @@ def slot_flags(prov: dict, span: list, own_until: Optional[int], runs: list) -> 
     for slot, run in sorted((prov.get('team_named') or {}).items()):
         family = slot.split('@', 1)[0]
         if slot in flagged or decisions[slot] or family_visits[family] < CANARY_MIN or \
-                players[family] & set(prov.get('team_overrides') or ()):
+                all(overridden(player) for player in players[family]):
             continue
         playing = ', '.join(sorted(players[family]))
         flags.append(flag('network-no-decisions', f"the team names {slot} ({run}) for this chain and it made no "

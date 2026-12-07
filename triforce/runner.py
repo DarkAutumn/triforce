@@ -861,7 +861,8 @@ def scope_problems(route: Route, checkpoints: Optional[Dict[str, str]] = None, t
             return ScopeProblem(override, f"{override}: {family} plays no step of this chain ({scope}): an override "
                                           f"of a family the chain never plays measures nothing; drop it, or give "
                                           f"{UNPLAYED_FLAG} if it is meant (a whole team given for a segment)", False)
-        return None if set(players[family]) & overridden else ScopeProblem(override, '', True)
+        # Every step of the family played by an override: the arm is measured whole, this one is only redundant.
+        return None if set(players[family]) <= overridden else ScopeProblem(override, '', True)
     problems = []
     for key, run in explicit.items():
         if ('team', key) in played:
@@ -869,7 +870,8 @@ def scope_problems(route: Route, checkpoints: Optional[Dict[str, str]] = None, t
         family = store.split_slot(key)[0]
         problem = unplayed(f"--team +{key}={run}", family)
         if problem is not None and problem.sibling:
-            fixes = [f"+{slot}=RUN" for kind, slot in sorted(players[family]) if kind == 'team']
+            fixes = [f"+{slot}=RUN" for kind, slot in sorted(players[family])
+                     if kind == 'team' and ('team', slot) not in overridden]
             hint = ''.join(f", or put one run in every slot of the family with its group (+@{group}=FAMILY/RUN)"
                            for group, (on, members) in sorted(store.groups().items())
                            if on == name and family in members)
@@ -891,7 +893,7 @@ def scope_problems(route: Route, checkpoints: Optional[Dict[str, str]] = None, t
         problem = unplayed(f"--checkpoint {key}={path}", family)
         if problem is not None and problem.sibling:
             fixes = sorted({f"--checkpoint {slot if store.split_room(slot)[1] is not None else family}=PATH"
-                            for kind, slot in players[family] if kind == 'team'})
+                            for kind, slot in players[family] if kind == 'team' and ('team', slot) not in overridden})
             problem.text = (f"{problem.override}: {key} plays no step of this chain ({scope}): {played_by(family)} "
                             f"{family}'s steps instead, so the chain would measure the team without the override: "
                             f"give {' and '.join(fixes)} (the family's key plays every part and room of it)")

@@ -580,6 +580,12 @@ def main(argv=None) -> int:
         for key in args.keys or [e['key'] for e in manifest['entries']]:
             networks[key] = args.network
     networks.update(item.split('=', 1) for item in args.checkpoint)
+    # Scope88 (missing is an error): a key no manifest entry plays would report the team's network as the arm's.
+    known = {entry['key'] for entry in manifest['entries']}
+    unknown = sorted({*(args.keys or ()), *(item.split('=', 1)[0] for item in args.checkpoint)} - known)
+    if unknown:
+        raise SystemExit(f"--keys/--checkpoint {', '.join(unknown)}: no entry of the manifest plays "
+                         f"{'it' if len(unknown) == 1 else 'them'} (its keys: {', '.join(sorted(known))})")
     episodes = sum(len(e['states']) * manifest['episodes'] for e in manifest['entries'] if e['key'] in networks)
     announce('eval', work(eval_episodes=episodes), 'lab-bench')
     with progress_job('lab-bench', 'eval', episodes, root=args.logs_dir,

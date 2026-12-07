@@ -316,6 +316,25 @@ def test_select_replaces_the_start_rooms_slot(shared, tmp_path):
     assert select_checkpoint.build_plan(args)[0].policy == PART
 
 
+def test_select_refuses_a_team_override_its_segment_never_plays(shared, tmp_path, monkeypatch, capsys):
+    """Scope88: a selection whose team spec overrides a family its segment never plays exits 2 before it announces
+    its work; one whose spec plays there goes on."""
+    from triforce import select_checkpoint  # pylint: disable=import-outside-toplevel
+    _team(shared)
+    _sealed('patra', 'x')
+
+    def announce(*_):
+        raise SystemExit('announced')
+    monkeypatch.setattr(select_checkpoint, 'announce', announce)
+    argv = ['wallmaster', 'd', '--from', str(require_state('d3first_7_0dw_0')), '--route', 'd3first', '--chains-dir',
+            str(tmp_path / 'chains'), '--stop-at', 'step:174']
+    assert select_checkpoint.main([*argv, '--team', 't1+wallmaster@d3first[7x0d]=b+patra@d3first=patra/x']) == 2
+    assert 'patra plays no step of this chain' in capsys.readouterr().err
+    monkeypatch.setattr(store, '_TEAMS', {})
+    with pytest.raises(SystemExit, match='announced'):
+        select_checkpoint.main([*argv, '--team', 't1+wallmaster@d3first[7x0d]=b'])
+
+
 def test_the_bench_plays_a_room_slots_entries_by_its_run(shared):
     """``lab.bench --team``: an entry in a room the team plays by a room slot is that slot's; an entry over that room
     and another is refused; the team's keys end with its room slots, and a manifest entry a key keeps its rooms."""

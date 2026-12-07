@@ -288,7 +288,8 @@ def _cmd_eval_chain(args):
                              clips=args.clips == 'on', clips_off_from=args.clips_off_from, arrivals=args.arrivals)
     check_overrides(overrides, configs, route=args.route)
     check_configs(route, configs)
-    check_scope(route, overrides, team, args.models_dir, args.allow_unplayed)
+    if not args.batch_checked:      # a batch's chain: the batch checked its overrides against all its chains
+        check_scope(route, overrides, team, args.models_dir, args.allow_unplayed)
     unknown = sorted(set(args.headless) - set(overrides))
     if unknown:
         raise RunnerError(f"--headless {unknown}: no --checkpoint override of those keys")
@@ -652,6 +653,7 @@ def add_eval_chain_arguments(chain):
                             "of this chain is meant (a whole team given for a segment); without it such a chain is "
                             "refused.  An override whose family plays here by another slot (+patra@d3first=RUN past "
                             "d3first's own_models_until, where patra@d3first:late plays) is refused all the same")
+    chain.add_argument('--batch-checked', action='store_true', help=argparse.SUPPRESS)  # eval_batch.chain_entry's
     chain.add_argument('--specialist-config', action='append', default=[], metavar='YAML',
                        help="override specialist config, selected by config.name (repeatable YAML paths)")
     chain.add_argument('--output', default=None,

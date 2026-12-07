@@ -603,8 +603,11 @@ def main(argv=None) -> int:
     code = 0
     if not args.report_only:
         entries = selection.entries()
+        # Every chain plays the plan's segment with the team in use, a candidate's under --checkpoint KEY (Scope88).
+        candidate = next((c for c in pool if c.path is not None), pool[0])
         try:
-            check_chain_scopes(entries, args.models_dir)
+            check_chain_scopes([chain_entry('scope', candidate_args(plan, candidate, 'screen'), plan.options)],
+                               args.models_dir)
         except BatchError as error:
             print(f"triforce select-checkpoint: error: {error}", file=sys.stderr)
             return 2
