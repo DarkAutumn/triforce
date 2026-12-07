@@ -177,9 +177,22 @@ def test_the_d3first_table_prices_the_steps_its_chains_played():
     last = 1 + max(k for k, s in enumerate(steps) if s['exit'] == 'triforce')
     clip_way = [k for k, s in enumerate(steps) if s['way'] in (None, 'clips') and k < last]
     unvisited = set(range(88, 121)) | {147, 148, 151, 152, 153} | set(range(180, 191))
-    assert table['realigned'] == {'from': 'ea0045af', 'steps': [292, 275], 'borrowed': {'231': 231, '245': 251}}
+    # The refit took the realigned rows it fits off the borrowed list (231 and 245 were borrowed, now fitted).
+    assert table['realigned'] == {'from': 'ea0045af', 'steps': [292, 275], 'borrowed': {}}
     assert 'pending_refit' not in table and 'unfitted' not in table and last == 229
-    assert table['refits'] == [{'from_step': 229, 'sources': ['s1-route.jsonl', 's1-d9.jsonl', 's1-post-d8.jsonl']}]
+    assert [r['from_step'] for r in table['refits']] == [229]
+    assert [(s['file'], s['code'], s['start_from'], s['seeds']) for s in table['refits'][0]['sources']] == [
+        ('s1-route.jsonl', 'v2.0.2.0-142-ge837cb83', None, [[1000, 300]]),
+        ('s1-d9.jsonl', 'v2.0.2.0-142-ge837cb83', 'd3first_9_76s_0', [[1000, 300]]),
+        ('s1-post-d8.jsonl', 'v2.0.2.0-142-ge837cb83', 'd3first_0_6dc_0', [[1000, 300]])]
+    # Rows 0-228 are the realigned table's as it was before Stage78 took the rows from 229 out (882cc52f~1).
+    try:
+        before = json.loads(subprocess.run(['git', 'show', '882cc52f~1:triforce/heart_value.d3first.json'], check=True,
+                                           capture_output=True, text=True, cwd=root).stdout)['steps']
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        before = None
+    if before is not None:
+        assert table['steps'][:last] == before[:last]
     assert all(table['steps'][k]['clips'] is not None for k in clip_way)
     assert {k for k in clip_way if table['steps'][k]['clips']['visits'] < 20} == unvisited
     late = [k for k, s in enumerate(steps) if s['way'] in (None, 'clips') and k >= last]
@@ -252,24 +265,88 @@ def test_rows_no_chain_can_fit_yet_are_left_without_curves():
         heart_value.unfit_table(table, 3, 'x')
 
 
+# Two triforce stretches: 0-1 and 2-4, with a plain-way step (3) that chains with clips on never visit.
+REFIT_STEPS = [_step(0, 0x10, 'N'), _step(1, 0x11, 'triforce'), _step(2, 0x12, 'N'), _step(3, 0x13, 'N', 'plain'),
+               _step(4, 0x14, 'triforce')]
+
+
+def _chain(path, kill_first, through=False, start_from=None, runs=400):
+    """A chain file with its `.meta.json`: `runs` runs through steps 0-1 unhurt, then (`through`) through 2 and 4,
+    step 2 dealing 0.5 to 4 hearts by the run (dies below that; the triforce has refilled him to 4) and 4 nothing;
+    with `kill_first`, as many more runs killed in step 0, entered at 0.5 to 4 hearts (none reaching step 2)."""
+    lines = []
+    for i in range(runs):
+        damage = 0.5 * (1 + i % 8)
+        rooms = [_visit(0, 4.0, 4.0), _visit(1, 4.0, 4.0)]
+        if through:
+            out = max(4.0 - damage, 0.0)
+            rooms.append(_visit(2, 4.0, out))
+            if out > 0:
+                rooms.append(_visit(4, out, out))
+        lines.append(json.dumps({'rooms': rooms}))
+        if kill_first:
+            lines.append(json.dumps({'rooms': [_visit(0, damage, 0.0)]}))
+    path.write_text('\n'.join(lines) + '\n')
+    Path(f'{path}.meta.json').write_text(json.dumps({
+        'provenance': {'code': 'v-test', 'data': 'd-test', 'start_from': start_from},
+        'batches': [{'first_seed': 1000, 'runs': runs}]}))
+    return str(path)
+
+
+def test_the_rows_after_a_triforce_depend_on_their_own_visits_alone(tmp_path):
+    """What `--from-step` rests on: two chain sets that differ only before a triforce give the same rows after it."""
+    a = _chain(tmp_path / 'a.jsonl', False, through=True)
+    b = _chain(tmp_path / 'b.jsonl', True, through=True)
+    one, two = (heart_value.build_table(REFIT_STEPS, [p], 'toy')['steps'] for p in (a, b))
+    assert one[:2] != two[:2] and one[2:] == two[2:]
+    assert one[2]['clips']['values'][2] < one[2]['clips']['values'][8]       # step 2 kills by hearts
+
+
 def test_the_rows_after_a_triforce_are_refit_alone(tmp_path):
     """`--from-step` (2.0.3.0, D9x86): the rows from a step that follows a triforce take the chains' fit and the rows
-    before keep the table's (fitted from other chains); the fit is listed under `refits` and the `unfitted` marker it
-    covers goes. A step that does not follow a triforce, or a table whose rows are not the route's, is refused."""
-    steps = [_step(0, 0x10, 'N'), _step(1, 0x11, 'triforce'), _step(2, 0x12, 'N'), _step(3, 0x13, 'triforce')]
-    safe, danger = tmp_path / 'safe.jsonl', tmp_path / 'danger.jsonl'
-    safe.write_text(''.join(json.dumps({'rooms': [_visit(k, 2.0, 2.0) for k in range(4)]}) + '\n' for _ in range(50)))
-    danger.write_text(''.join(json.dumps({'rooms': [
-        _visit(k, 4.0, 4.0 if k != 2 else 4.0 - 0.5 * (i % 8)) for k in range(4)]}) + '\n' for i in range(400)))
-    old = heart_value.unfit_table(heart_value.build_table(steps, [str(safe)], 'toy'), 2, 'no chain yet')
-    fitted = heart_value.build_table(steps, [str(danger)], 'toy')
-    out = heart_value.refit_table(old, fitted, 2)
+    before keep the table's; the fit is listed under `refits` with what each chain is of (its `.meta.json`), a marker
+    it covers goes (one from an earlier step stays), and so do the `borrowed` marks of the realigned rows it fits.
+    Refused: a step that does not follow a triforce, one past the route, a table whose rows are not the route's, and
+    chains that leave a step on both ways without a curve (a plain-way step may have none)."""
+    old_chain = _chain(tmp_path / 'old.jsonl', True, through=True)
+    new_chain = _chain(tmp_path / 'new.jsonl', False, through=True, start_from='toy_2s_0')
+    sources = heart_value.chain_sources([new_chain])
+    assert sources == [{'file': 'new.jsonl', 'code': 'v-test', 'data': 'd-test', 'start_from': 'toy_2s_0',
+                        'seeds': [[1000, 400]]}]
+    old = dict(heart_value.unfit_table(heart_value.build_table(REFIT_STEPS, [old_chain], 'toy'), 2, 'no chain yet'),
+               realigned={'from': 'abc', 'steps': [5, 5], 'borrowed': {'1': 1, '2': 3}},
+               refits=[{'from_step': 0, 'sources': ['older']}, {'from_step': 2, 'sources': ['old']}])
+    fitted = heart_value.build_table(REFIT_STEPS, [new_chain], 'toy')
+    out = heart_value.refit_table(old, fitted, 2, sources)
     assert out['steps'][:2] == old['steps'][:2] and out['steps'][2:] == fitted['steps'][2:]
     assert out['steps'][0]['clips'] != fitted['steps'][0]['clips']
-    assert 'unfitted' not in out and out['sources'] == ['safe.jsonl']
-    assert out['refits'] == [{'from_step': 2, 'sources': ['danger.jsonl']}]
-    assert heart_value.refit_table(out, fitted, 2)['refits'] == out['refits']
+    assert out['steps'][3]['plain'] is None and out['steps'][3]['clips'] is None    # the plain way's step: no curve
+    assert 'unfitted' not in out and out['sources'] == ['old.jsonl']
+    assert out['realigned'] == {'from': 'abc', 'steps': [5, 5], 'borrowed': {'1': 1}}
+    assert out['refits'] == [{'from_step': 0, 'sources': ['older']}, {'from_step': 2, 'sources': sources}]
+    assert heart_value.refit_table(old, fitted, 0, sources)['refits'] == [{'from_step': 0, 'sources': sources}]
+    # Step 0 needs no triforce before it: the whole table is the fit's.
+    assert heart_value.refit_table(old, fitted, 0, sources)['steps'] == fitted['steps']
+    marked = dict(old, unfitted={'from_step': 1, 'why': 'x'}, pending_refit={'from_step': 2, 'why': 'y'})
+    kept = heart_value.refit_table(marked, fitted, 2, sources)
+    assert kept['unfitted'] == {'from_step': 1, 'why': 'x'} and 'pending_refit' not in kept
     with pytest.raises(ValueError, match='does not follow a triforce'):
-        heart_value.refit_table(old, fitted, 1)
+        heart_value.refit_table(old, fitted, 1, sources)
+    with pytest.raises(ValueError, match='the route has 5 steps'):
+        heart_value.refit_table(old, fitted, 5, sources)
     with pytest.raises(ValueError, match='realign'):
-        heart_value.refit_table(dict(old, steps=old['steps'][:3]), fitted, 2)
+        heart_value.refit_table(dict(old, steps=old['steps'][:3]), fitted, 2, sources)
+    # Chains that stop before the triforce give steps 2 and 4 no curve: refused, the table not emptied there.
+    short = heart_value.build_table(REFIT_STEPS, [_chain(tmp_path / 'short.jsonl', False)], 'toy')
+    with pytest.raises(ValueError, match='no curve to steps 2-4'):
+        heart_value.refit_table(old, short, 2, sources)
+    (tmp_path / 'bare.jsonl').write_text('')
+    with pytest.raises(ValueError, match='meta.json'):
+        heart_value.chain_sources([str(tmp_path / 'bare.jsonl')])
+
+
+def test_from_step_needs_chain_files():
+    for argv in (['--from-step', '2'], ['--realign', 'abc', '--from-step', '2'], ['--unfit-from', '3', '--why', 'x',
+                                                                                 '--from-step', '2']):
+        with pytest.raises(SystemExit):
+            heart_value.main(argv)
