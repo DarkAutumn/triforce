@@ -248,10 +248,12 @@ def start_rules(key: str, effective: dict, harvested: str) -> str:
     the generation's (bold: no reason given), staged kills (bold: no evidence), and why it may not draw its
     harvested folder."""
     from triforce import starts                          # pylint: disable=import-outside-toplevel
-    from triforce.arrivals import harvest_problems        # pylint: disable=import-outside-toplevel
+    from triforce.arrivals import harvest_model, harvest_problems  # pylint: disable=import-outside-toplevel
     found = starts.task_problems(key, effective)
     defaults = starts.generation_defaults(ROUTE)
     cell = [f"arrivals_from {effective.get('arrivals_from') or 'none named'}"]
+    if effective.get('harvested_from'):
+        cell.append(f"harvested_from {effective['harvested_from']}")
     for override in starts.draw_overrides(effective, defaults):
         text = f"{override['setting']} {json.dumps(override['value'])}"
         cell.append(text if override['reason'] else f"**{text}: no reason**")
@@ -263,7 +265,7 @@ def start_rules(key: str, effective: dict, harvested: str) -> str:
         cell.append("**not under the generation's staged-kill switch (does not extend _generation.yaml)**")
     if (effective.get('harvested_fraction') or 0) > 0:
         cell += [f"**{problem}**" for problem in
-                 harvest_problems(Path(harvested).parent, effective.get('arrivals_from'),
+                 harvest_problems(Path(harvested).parent, harvest_model(effective),
                                   effective.get('state_routes'))]
     return '; '.join(cell)
 

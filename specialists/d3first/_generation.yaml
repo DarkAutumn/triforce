@@ -21,8 +21,9 @@ clips: {enabled: true, off_share: 0}
 # 2.0.3.0 (the owner, Dec 3: "teachers may also start from arrivals harvested from the previous model's whole games
 # (real states from real play), the share a task setting"): the share is a task's own setting, 0 unless it states one
 # (`python -m triforce.arrivals harvest --model 2.0.2.0` makes the harvest, a queue job once 2.0.2.0 has landed); the
-# folder drawn must be a harvest of the model `arrivals_from` names (`triforce.inputs.check_harvested` refuses
-# another, one that does not say, and one made on another route or walk: M2, M3).
+# folder drawn must be a harvest of the model `arrivals_from` names, or of `harvested_from`'s where a task names one
+# (another model's arrivals than its table's) (`triforce.inputs.check_harvested` refuses another, one that does not
+# say, and one made on another route or walk: M2, M3).
 harvested_fraction: 0
 # The previous model whose whole games the generation's arrivals come from: the harvested arrival states above and the
 # fitted hearts and bombs table (`triforce/chain_hp.d3first.json`) the draws below take. A task draws from the table

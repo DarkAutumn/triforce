@@ -1449,8 +1449,9 @@ pub struct SpecialistConfig {
     /// `harvested_from: gen3-teachers` (2.0.3.0, Stage85, Dec 7): the model whose whole games the harvested folder
     /// drawn at `harvested_fraction` comes from, where it is not `arrivals_from`'s (None: `arrivals_from`'s): a task may
     /// draw the stage-1 team's own arrivals (gen3-teachers; its 0x4c door is entered on a row 2.0.2.0's games never
-    /// brought) while its hearts and bombs table stays 2.0.2.0's. Read by `triforce.inputs.check_harvested`
-    /// only; the draw itself is `harvested_dir`'s.
+    /// brought) while its hearts and bombs table stays 2.0.2.0's. Read on the Python side only
+    /// (`triforce.arrivals.harvest_model`: `inputs.check_harvested` and the preflight reports); the draw itself is
+    /// `harvested_dir`'s.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harvested_from: Option<String>,
     /// `demos: {files: [NAME, ...], coeff: C}` (round 40): demonstration files (`triforce.demos`) the task's
