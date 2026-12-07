@@ -40,3 +40,6 @@ SwordShot_Make	branch	SwordShot_Make@SetUp+7	always taken: the BNE follows LDA #
 sword-and-rod.c	mutant	bank7/sword-and-rod.c: `#define StateOffsets Tmp[0x00]`: 0x00 -> 0x01	equivalent: the scratch byte is written, read back, and both [00] and [01] are overwritten (DrawX, DrawY) before any untranslated call (Sword_UpdateSwordOrRod@Add4)
 sword-and-rod.c	mutant	bank7/sword-and-rod.c: `#define WeaponKindMask 0xF0`: 0xF0 -> 0xF1	equivalent: keeping bit 0 cannot move a value across $30: (state & $F1) >= $30 exactly when (state & $F0) >= $30 (Rod_UpdateRodOrArrow)
 sword-and-rod.c	mutant	bank7/sword-and-rod.c: `#define RodStates 0x30`: 0x30 -> 0x2F	equivalent: state & $F0 is a multiple of $10, so >= $2F and >= $30 agree (Rod_UpdateRodOrArrow)
+SwordShot_UpdateOrMagicShot	branch	SwordShot_UpdateOrMagicShot+13	both ways go to the next instruction: the BNE after LDA ObjGridOffset,X targets the label just after it (SwordShot_UpdateOrMagicShot)
+SwordShot_DrawOrMagicShot	branch	SwordShot_DrawOrMagicShot@Flash+38	always taken: the BNE follows a BEQ on the same CMP #$57 (SwordShot_DrawOrMagicShot@Flash)
+sword-shot-magic-shot.c	mutant	bank7/sword-shot-magic-shot.c: `if (x >= ObjX[shot_index])`: >= -> >	equivalent: x equals ObjX only for a corner offset of 0, and the offsets are $FE down to $E9 (SwordShot_StartSpread, SwordShot_UpdateSpread)
