@@ -28,9 +28,10 @@ zelda.h: regenerate it in your worktree to compile and prove; the lead regenerat
 2. Write zelda-asm/c/bank<N>/<topic>.c: every global code label of the file, in source order, each with the
    header comment (label, bank, address, asm: citation, summary). Names and constants per README.
 3. Prototypes: `python3 scripts/asmc/protos.py` regenerates zelda.h; give your routines' parameters and results
-   their names in names.tsv (slot A X Y C Z N V for inputs, *A *X *Y *C *Z *N for outputs, ret for the return
-   value) and regenerate. A prototype the analysis gets wrong (opaque routine, X kept by value): names.tsv,
-   with the reason in its third column.
+   their names in names.tsv (slot A X Y C Z N V for inputs, *A *X *Y *C *Z *N for outputs, &A &X &Y ... for
+   in-out parameters, ret for the return value) and regenerate. A prototype the analysis gets wrong (opaque
+   routine, X kept by value, a register it thinks some path leaves unwritten: `always_written`, `REG: why`):
+   names.tsv, with the reason in its third column.
 4. Prove: `triforce job run --agent <name> --task asmc --subtask <file> --desc '...' --timeout 40m --
    .venv/bin/python scripts/asmc/prove.py --only <topic>.c --mutate` (build tf first if needed:
    `triforce job build`, or `cargo build --release -p triforce-tools` in a job).

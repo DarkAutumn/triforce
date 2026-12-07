@@ -508,6 +508,20 @@ def test_the_video_module_is_built_after_the_native_one_and_stamped_apart(tmp_pa
     assert 'changed since the module was built' in build.problem(root, build.VIDEO)
 
 
+def test_a_build_also_builds_tf_when_the_tree_has_it(tmp_path):
+    """Dec 7: main's tf was older than its sources and the C proof's test failed; a build makes tf too (release,
+    with the Zelda core), after the modules, in a tree that has crates/tools."""
+    root = tmp_path / 'checkout'
+    (root / 'crates' / 'tools').mkdir(parents=True)
+    assert [step.name for step in job.build_steps(root, [], video=False)] == ['build', 'stamp']    # no tools crate
+    (root / 'crates' / 'tools' / 'Cargo.toml').write_text('[package]\n')
+    steps = job.build_steps(root, ['--profile', 'dev'], video=False)
+    assert [step.name for step in steps] == ['build', 'stamp', 'build tf']
+    assert steps[2].command == ['cargo', 'build', '--release', '-p', 'triforce-tools', '--features', 'zelda/zcore']
+    assert steps[2].cwd == root and '--profile' not in steps[2].command                     # extra: the first only
+    assert [step.name for step in job.build_steps(root, [], video=False, tf=False)] == ['build', 'stamp']
+
+
 def test_a_stale_module_stops_a_tool_before_it_waits():
     result = subprocess.run([sys.executable, '-c', 'from triforce import jobs, build; '
                              'build.problem = lambda: "the crates changed"; jobs.announce("train")'],

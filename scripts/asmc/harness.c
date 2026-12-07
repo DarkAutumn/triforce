@@ -134,7 +134,8 @@ static void skip_quiet(void)
     }
 }
 
-void ext_call(const char *name, u16 pc, int bank, const int in[R_COUNT], int x_out, u8 out[4])
+void ext_call(const char *name, u16 pc, int bank, const int in[R_COUNT], int x_out, int only, const Site *sites,
+              int nsites, u8 out[4])
 {
     skip_quiet();
     Event *e = &ev[cur];
@@ -144,8 +145,18 @@ void ext_call(const char *name, u16 pc, int bank, const int in[R_COUNT], int x_o
     char when[128];
     snprintf(when, sizeof when, "at the call of %s", name);
     compare(when);
+    /* A pass-through-only input counts where the caller reads the register after the call (Site). */
+    int skip = 0;
+    if (only) {
+        u16 ret = emu[0x100 + (u8)(e->r.sp + 1)] | emu[0x100 + (u8)(e->r.sp + 2)] << 8;
+        int live = 0;
+        for (int i = 0; i < nsites; i++)
+            if (sites[i].bank == 254 || (sites[i].ret == ret && (sites[i].bank == 255 || sites[i].bank == e->bank)))
+                live |= sites[i].live;
+        skip = only & ~live;
+    }
     for (int r = 0; r < R_COUNT; r++)
-        if (in[r] >= 0 && in[r] != reg_of(&e->r, r))
+        if (in[r] >= 0 && !(skip >> r & 1) && in[r] != reg_of(&e->r, r))
             fail("%s: %s = $%02X in C, $%02X in the game", name, reg_names[r], in[r], reg_of(&e->r, r));
     Event *l = &ev[cur + 1];
     if (!x_out && l->r.x != e->r.x)
