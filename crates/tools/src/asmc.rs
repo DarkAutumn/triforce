@@ -17,6 +17,9 @@
 //!   played calls (or random, X and Y below $14), and X also written to the target's `x_also_at` addresses
 //!   (the "current object" byte of a routine that runs on it). This reaches routines play does not.
 //!
+//! A start state is a TFZSTATE file, or `{"state": path, "poke": [[addr, value], ...]}`: the file with RAM bytes
+//! written on loading, for combinations play never gives (the C proof marks their cases poked).
+//!
 //! A case starts at the target's entry (in its bank) and ends at the RTS/RTI that takes the stack pointer above
 //! its entry value (a routine that drops a return address ends with its caller's return). In between, the
 //! code is split by where the PC is (a lookup table by bank and address):
@@ -65,9 +68,36 @@ const MEM: usize = 0x2800;
 const MAX_PLAYED: u64 = 2_000_000;
 const MAX_RERUN: u64 = 300_000;
 
+/// A start state: a TFZSTATE file, or one with RAM writes applied on loading (`{"state": path, "poke": [[addr,
+/// value], ...]}`): bytes play never gives together, for equivalence rather than realism.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StartState {
+    File(PathBuf),
+    Poked { state: PathBuf, poke: Vec<(u16, u8)> },
+}
+
+impl StartState {
+    fn path(&self) -> &Path {
+        match self {
+            StartState::File(path) | StartState::Poked { state: path, .. } => path,
+        }
+    }
+
+    /// Loads the machine: the file's, then the pokes.
+    fn load(&self, nes: &mut ZCore, machine: &MachineState) {
+        nes.restore(machine);
+        if let StartState::Poked { poke, .. } = self {
+            for &(addr, value) in poke {
+                nes.poke(addr, value);
+            }
+        }
+    }
+}
+
 #[derive(Deserialize)]
 pub struct Spec {
-    states: Vec<PathBuf>,
+    states: Vec<StartState>,
     /// Frames played from each state.
     frames: usize,
     /// Single-step one frame in this many.
@@ -862,22 +892,23 @@ fn record_counts(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<Vec<(
         frame: 0,
         frame_base: None,
     };
-    for (s, path) in spec.states.iter().enumerate() {
+    for (s, start) in spec.states.iter().enumerate() {
         let playing = (0..n).any(|t| rec.wanted(t));
         let forcing = (0..n).any(|t| rec.forced[t] < spec.targets[t].forced);
         if !playing && !forcing {
             break;
         }
+        let path = start.path();
         let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
         let file = zcore::state_file::decode(&rom, &bytes).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
         rec.state = s as u16;
         if forcing {
-            nes.restore(&file.machine);
+            start.load(&mut nes, &file.machine);
             nes.run_frame(0, false);
             rec.forced_calls(&mut nes)?;
         }
         if playing {
-            nes.restore(&file.machine);
+            start.load(&mut nes, &file.machine);
             let mut player = Player { rng: ChaCha8Rng::seed_from_u64(spec.seed ^ s as u64), dir: 0, left: 0 };
             for f in 0..spec.frames {
                 rec.frame = f as u32;
@@ -1126,15 +1157,7 @@ mod tests {
         for _ in 0..120 {
             nes.run_frame(0, false);
         }
-        #[rustfmt::skip]
-        let code: [(u16, &[u8]); 5] = [
-            (0x0700, &[0xA9, 0x20, 0x85, 0x02, 0xA9, 0x07, 0x85, 0x03, 0x20, 0x10, 0x07]), // T: $02/$03 = E; JSR UTJ
-            (0x0710, &[0x68, 0x68, 0x6C, 0x02, 0x00]),                                    // UTJ: PLA PLA JMP ($0002)
-            (0x0720, &[0x4C, 0x30, 0x07]),                                                // E: JMP U
-            (0x0730, &[0x20, 0x40, 0x07, 0x60]),                                          // U: JSR F; RTS
-            (0x0740, &[0x60]),                                                            // F: RTS
-        ];
-        for (at, bytes) in code {
+        for (at, bytes) in TABLE_TAIL_PROGRAM {
             for (i, &b) in bytes.iter().enumerate() {
                 nes.poke(at + i as u16, b);
             }
@@ -1158,4 +1181,41 @@ mod tests {
         assert_eq!(cases, vec![vec![(5, 0), (1, 0x0720), (2, 0), (6, 0)]]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    /// A poked start state gets its RAM writes before recording: the same program as above, given as pokes on a
+    /// shipped start state (whose $0700-$0740 hold no such code), records the same events.
+    #[test]
+    fn a_poked_start_state_has_its_writes() {
+        let Some(rom_bytes) = test_rom::bytes() else { return };
+        let dir = std::env::temp_dir().join(format!("asmc-poked-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let poke: Vec<(u16, u8)> = TABLE_TAIL_PROGRAM
+            .iter()
+            .flat_map(|(at, bytes)| bytes.iter().enumerate().map(move |(i, &b)| (at + i as u16, b)))
+            .collect();
+        let state = test_rom::repo().join("triforce/states/0_05e_0.state");
+        let spec = serde_json::json!({
+            "states": [{"state": state, "poke": poke}], "frames": 0, "step_every": 1, "seed": 1, "anchor": 0xEB30,
+            "translated": [[255, 0x0700, 0x070A], [255, 0x0730, 0x0733]], "absorbed": [[255, 0x0710, 0x0714]],
+            "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 0,
+                         "forced": 1}],
+        });
+        let spec_path = dir.join("spec.json");
+        std::fs::write(&spec_path, spec.to_string()).unwrap();
+        let out = dir.join("cases.bin");
+        assert_eq!(record_counts(&rom_bytes, &spec_path, &out).unwrap(), vec![(0, 0, 1)]);
+        assert_eq!(case_events(&std::fs::read(&out).unwrap()), vec![vec![(5, 0), (1, 0x0720), (2, 0), (6, 0)]]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// RAM code: translated T ($0700) points $02/$03 at E and JSRs the absorbed table jump ($0710: PLA PLA, JMP
+    /// ($0002)); external E ($0720) JMPs to translated U ($0730), which JSRs external F ($0740) and returns.
+    #[rustfmt::skip]
+    const TABLE_TAIL_PROGRAM: [(u16, &[u8]); 5] = [
+        (0x0700, &[0xA9, 0x20, 0x85, 0x02, 0xA9, 0x07, 0x85, 0x03, 0x20, 0x10, 0x07]),
+        (0x0710, &[0x68, 0x68, 0x6C, 0x02, 0x00]),
+        (0x0720, &[0x4C, 0x30, 0x07]),
+        (0x0730, &[0x20, 0x40, 0x07, 0x60]),
+        (0x0740, &[0x60]),
+    ];
 }
