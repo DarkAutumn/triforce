@@ -47,9 +47,7 @@ Patra_UpdateChild_State1Orbit	domain	in_x >= 0x02 && in_x <= 0x09 && in_x == Cur
 Patra_DrawChild	domain	in_x >= 0x02 && in_x <= 0x09 && in_x == CurObjIndex	the children are slots 2-9 (Patra_Init)
 PolsVoice_Update	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	called by the object loop for the object being updated, a monster slot
 PolsVoice_DrawAndCheckCollisions	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	the tail of PolsVoice_Update, for the object being updated
-PondFairy_Update	domain	in_x == FirstMonster_Id && in_x == CurObjIndex	the pond fairy is the room's only object, slot 1 (PondFairy_Init), updated by the object loop
-PondFairy_UpdateStates1To3	domain	CurObjIndex == FirstMonster_Id && in_a == ObjState[FirstMonster_Id] && in_a != 0	reached only from PondFairy_Update with A = the fairy's state (slot 1), nonzero
-PondFairy_MoveHearts	domain	CurObjIndex == FirstMonster_Id	called by PondFairy_UpdateStates1To3 while the fairy (slot 1) is the object being updated
+PondFairy_Update	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	called by the object loop for the object being updated, a monster slot (the fairy is made in slot 1; the code reads slot 1 itself)
 PushBlock_Update	domain	in_x == LastMonster_Id && in_x == CurObjIndex && (ObjState[in_x] & 0x03) <= 0x02	the push block is made in slot $0B (PushBlock_FindAndCreate) and updated by the object loop; PushBlock_Update_JumpTable has 3 entries and its state is only 0-2 (PushBlock_State0Idle, PushBlock_State1Moving)
 PushBlock_State0Idle	domain	in_x == LastMonster_Id && in_x == CurObjIndex	state 0 of the push block, slot $0B (PushBlock_FindAndCreate)
 PushBlock_State1Moving	domain	in_x == LastMonster_Id && in_x == CurObjIndex	state 1 of the push block, slot $0B (PushBlock_FindAndCreate)
