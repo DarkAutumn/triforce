@@ -1803,10 +1803,7 @@ fn descend(
 /// the tile of the grid point a press across his line takes him to (`GameView::press_tile`, 2.0.2.0: the mask judges
 /// that press there, and from his own tile its lowest step is often the press it refuses), or from his own tile where
 /// it takes no step from there (that tile the target, or nothing lower legal); the distance stays his own tile's.
-/// Where his own tile and the press point's are both off the wavefront (he stands overlapping a wall, as a screen
-/// edge can put him: M28, 0:0x4c entered from E on row $75 over the edge's trees), the first step is the one toward
-/// the nearest wavefront tile in a straight line ([`off_wavefront_step`]) and the distance that tile's plus the steps
-/// to it. Without a wavefront, or with no wavefront tile so reached, only the distance is set (to 1).
+/// Without a wavefront, or with that tile unreachable, only the distance is set (to 1).
 fn target_features(state: &GameView, wavefront: Option<&Wavefront>) -> [f32; TARGET_SIZE] {
     let mut v = [0f32; TARGET_SIZE];
     v[4] = 1.0;
@@ -1817,10 +1814,6 @@ fn target_features(state: &GameView, wavefront: Option<&Wavefront>) -> [f32; TAR
     // The distance is Link's own tile's (what the reward's shaping and the aimless count read), the press point's
     // where his own is off the wavefront.
     let Some(distance) = wavefront.get(own).or_else(|| wavefront.get(press)) else {
-        if let Some((i, distance)) = off_wavefront_step(state, wavefront, own) {
-            v[i] = 1.0;
-            v[4] = (distance as f64 / TARGET_DISTANCE_SCALE).min(1.0) as f32;
-        }
         return v;
     };
     v[4] = (distance as f64 / TARGET_DISTANCE_SCALE).min(1.0) as f32;
@@ -1849,29 +1842,6 @@ fn target_features(state: &GameView, wavefront: Option<&Wavefront>) -> [f32; TAR
         .iter()
         .any(|it| it.id >= 0 && it.take_tiles(state.link_bounds()).contains(&tile)));
     v
-}
-
-/// How many tiles [`off_wavefront_step`] looks along each direction from Link's own tile.
-const OFF_WAVEFRONT_REACH: i32 = 4;
-
-/// For Link standing off the wavefront (his own tile and the press point's): the first step the mask offers that
-/// reaches a wavefront tile in a straight line within [`OFF_WAVEFRONT_REACH`] tiles, the one with the least distance
-/// there plus the tiles walked (its direction index, that sum); None where no offered step reaches one.
-fn off_wavefront_step(state: &GameView, wavefront: &Wavefront, own: (i32, i32)) -> Option<(usize, i32)> {
-    let mut best: Option<(usize, i32)> = None;
-    for (i, (dx, dy)) in TARGET_STEPS.into_iter().enumerate() {
-        if !state.can_link_move(TARGET_DIRECTIONS[i]) {
-            continue;
-        }
-        let reached = (1..=OFF_WAVEFRONT_REACH)
-            .find_map(|k| wavefront.get((own.0 + k * dx, own.1 + k * dy)).map(|d| d + k));
-        if let Some(total) = reached
-            && best.is_none_or(|(_, b)| total < b)
-        {
-            best = Some((i, total));
-        }
-    }
-    best
 }
 
 /// The target walk's steepest descent down `wavefront` from `start`: its first step's direction index (None: no legal

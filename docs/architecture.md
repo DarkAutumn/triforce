@@ -844,7 +844,8 @@ exists, so every specialist shares one layout). It reads the PBRS wavefront, whi
 `target_N/S/W/E` is a one-hot of the neighbour of Link's tile (off the grid the tile of the grid point a press across
 his line takes him to, `GameView::press_tile`, 2.0.2.0; his own tile where that one takes no step) whose distance
 plus the step's cost (1, plus the
-room's `path_costs` on that tile) is lowest and no more than his own, over legal steps only (ties N, S, W, E; all 0
+room's `path_costs` on that tile) is lowest and no more than his own, over legal steps only (the wavefront's steps use
+the mask's own tile rules: one vertical rule, `Room::is_vertical_walkable`, M28) (ties N, S, W, E; all 0
 on a target tile, when unreachable or when no legal step goes lower), `target_distance` is Link's wavefront distance / 32 clamped
 to 1 (1 when unreachable or without a wavefront), `target_dx`/`target_dy` are the pixel offset from Link to the
 target tile the steepest descent reaches (/256, /176; 0 if none) and `target_is_item` says whether that tile

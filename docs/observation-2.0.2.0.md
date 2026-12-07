@@ -425,6 +425,15 @@ teleports (`zelda::wizzrobe::blue`), the watch holds its `walked`, and its entit
 (`scripts/experiments/r36_hit_bench.py`) applies the same rule (`tests/test_obs_v7.py`, `tests/test_obs_threat.py`).
 The 7:0x0d fence's grid walls: docs/architecture.md "The clock fence".
 
+**The wavefront's vertical rule (2.0.3.0, Stage85, Dec 7; training-mistakes M28).** Values only, inside schema 12 (the
+column's meaning is unchanged; its values are corrected where two rules disagreed). The wavefront's N and S steps
+(`zelda::room::Room::can_move`) needed both tiles of the pair walkable on their own, where the mask
+(`Room::can_link_move_from`) and the game read the larger tile value with the overworld override: at 0:0x4c's E edge
+($DD beside the override $DF, row 9) Link entering on row $75 could step S, yet his tile was off the wavefront, so
+`target` was blank (no direction, distance 1) and the PBRS potential missing there. Both now call
+`Room::is_vertical_walkable`. The horizontal steps already shared `Room::passable`. Wherever such a tile pair lies on
+the overworld, the wavefront, `target` and the shaping change with it.
+
 ### 1. The ringleader mark is gone (item 3)
 
 The owner: *"we are removing the ringleader mark, that's too much hidden knowledge."*
