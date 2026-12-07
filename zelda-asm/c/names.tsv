@@ -42,3 +42,9 @@ Collision_TestPoints	*Y	weapon_index
 Collision_TestPoints	ret	!Z
 Collision_TestPointsWithThresholds	*Y	weapon_index
 Collision_TestPointsWithThresholds	ret	!Z
+Text_FormatDecimalByte	A	value
+Text_FormatDecimalByte	*Y	hundreds
+Math_DivideBy10	A	value
+Math_DivideBy10	*Y	quotient
+Text_FormatHeartRows	Y	first_tile
+Text_FormatHeartRows	*Y	row_counter
