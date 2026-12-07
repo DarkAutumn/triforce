@@ -9,14 +9,16 @@ weapon rooms and the heart encoding (2.0.0.15-16), round 40's closing frame, ite
 (Rooms49), the Like-Like hold (Wizz50), shoves and catch poses (Noops52, FableNoops), rupee counts (Inspect817), bombs
 offered on demand instead of written in on entering a `requires_bombs` room (Econ58, 2.0.2.0: the bomb columns),
 action schema 4 (Act58, 2.0.2.0: WAIT's direction and lengths, the off-grid MOVE rule and the target walked from the
-press point; every trace first differs in the mask, or the mask and the target, and the seeded draws follow), and
+press point; every trace first differs in the mask, or the mask and the target, and the seeded draws follow),
 observation schema 12 (Hidden65, 2.0.3.0: a Leever under ground and the Zora before its mound are shown where they
 were last drawn, without a facing; 108 of the 592 traces moved, in 1,291 values, each a position, velocity or facing
 column of a Leever or Zora that is not drawn or the velocity of one on its first drawn observation after; the actions
-drawn, the game and every other key and column were equal step by step). Each
-change's comparison is in the commit that recorded it. Before 2.0.2.0 they were kept as layers of per-change hashes
-over the first record; the fixture now holds the current hashes alone. Never re-record (`--write`) to make this test
-pass: re-record only after such a comparison, and say what moved.
+drawn, the game and every other key and column were equal step by step), and the wavefront's one vertical rule (M28,
+2.0.3.0, target85: 3 traces moved, in 13 `target` values of 7 observations: ow-moblin `0_4dw_2` blank to S, ow-octorok
+`0_78w_1` E to N on three steps, ow-peahat `0_1fn_2` a distance of 23 to 21 on three; the actions, the RAM and every
+other key were equal step by step). Each change's comparison is in the commit that recorded it. Before 2.0.2.0 they
+were kept as layers of per-change hashes over the first record; the fixture now holds the current hashes alone.
+Never re-record (`--write`) to make this test pass: re-record only after such a comparison, and say what moved.
 
 A family's trace order (a state's seed is its place in the sorted list of the first record, `order`, so states added
 or deleted since shift nothing) and its clips share (`RECORDED_OFF_SHARE`) are the first record's; the traces are
