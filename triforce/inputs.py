@@ -9,7 +9,9 @@ A task (``specialists/<name>.yaml`` or an experiment's yaml) declares:
 - ``harvested_fraction`` > 0: harvested start states the resets draw; **the family's harvested dir must hold some
   of its namespaces** (``check_harvested``; the native pool refuses too, at build and when a file goes missing under
   a running pool), **and be a harvest it may draw** (2.0.3.0, ``triforce.arrivals``: of the model ``harvested_from``
-  names, else ``arrivals_from``, of its route, validated against today's route, walk and state format; M2, M3).
+  names, else ``arrivals_from``, of its route, validated against today's route, walk and state format; M2, M3). A
+  task naming a store snapshot (``harvested_snapshot``) needs the store to hold it, whatever its share
+  (``named_snapshot_missing``, which the preflight reports use too).
 - ``ram_randomization.chain_hp`` / ``chain_bombs`` > 0 with ``arrivals_from`` naming a model (2.0.3.0): the seed
   resets draw hearts and bombs from the fitted table; **the namespace's table must be fitted from that model on
   today's route's steps** (``check_arrival_table``: before the refit such a task drew nothing from it without a word),
@@ -77,6 +79,19 @@ def _routes(config) -> str:
     return f"the states of routes {routes}" if routes else "every route's states"
 
 
+def named_snapshot_missing(task: str, snapshot: Optional[str]) -> Optional[str]:
+    """Why the harvested snapshot task ``task`` names (its ``harvested_snapshot``) cannot be read: the store does not
+    hold it (None: it names none, or the store holds it). One message for the training's checks and the preflight
+    reports."""
+    if snapshot is None:
+        return None
+    try:
+        paths.data('harvested', snapshot)
+    except paths.MissingError as error:
+        return f"{task} names harvested_snapshot {snapshot!r}: {error}"
+    return None
+
+
 def check_harvested(config, states_dir=None) -> list[str]:
     """The harvested start states the family draws (``harvested_fraction`` > 0; none drawn: []); raises
     ``MissingInput`` when it draws them and its harvested dir holds none of its namespaces, or (2.0.3.0) when the
@@ -84,13 +99,9 @@ def check_harvested(config, states_dir=None) -> list[str]:
     harvest of another model than the task's ``harvested_from``, else its ``arrivals_from``, of another route, or last
     validated against another route, walk or state format than this checkout's; a task that names a model also needs
     the harvest to say what it is of, its ``harvest.json``). A task naming a store snapshot (``harvested_snapshot``)
-    that the store does not hold is refused whatever its share."""
-    if config.harvested_snapshot is not None:
-        try:
-            paths.data('harvested', config.harvested_snapshot)
-        except paths.MissingError as error:
-            raise MissingInput(f"{config.name} names harvested_snapshot {config.harvested_snapshot!r}: {error}") \
-                from error
+    that the store does not hold is refused whatever its share (``named_snapshot_missing``)."""
+    if (missing := named_snapshot_missing(config.name, config.harvested_snapshot)) is not None:
+        raise MissingInput(missing)
     if config.harvested_fraction <= 0:
         return []
     found = config.resolve_harvested_states(states_dir)

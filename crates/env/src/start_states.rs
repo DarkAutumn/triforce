@@ -293,6 +293,8 @@ fn entry_key(name: &str) -> EntryKey {
 #[derive(Clone, Debug)]
 pub struct StartStatePool {
     harvested_dir: PathBuf,
+    /// The store snapshot the task names (`harvested_snapshot`), for the refusal when it is not installed.
+    harvested_snapshot: Option<String>,
     /// The family's start-state namespaces ([`SpecialistConfig::namespaces`]): only harvested files of these are drawn.
     namespaces: Vec<Option<String>>,
     harvested_fraction: f64,
@@ -318,6 +320,7 @@ impl StartStatePool {
         let seeds = path_strings(config.resolve_start_states(states_dir));
         let mut pool = StartStatePool {
             harvested_dir: config.harvested_dir(states_dir),
+            harvested_snapshot: config.harvested_snapshot.clone(),
             namespaces: config.namespaces().into_iter().map(|ns| ns.map(str::to_owned)).collect(),
             harvested_fraction: config.harvested_fraction,
             seed: if seeds.is_empty() {
@@ -365,9 +368,13 @@ impl StartStatePool {
             .collect();
         if paths.is_empty() {
             let namespaces: Vec<&str> = self.namespaces.iter().map(|n| n.as_deref().unwrap_or("bare names")).collect();
-            // Neither the caller's harvested folder nor a store snapshot (`paths::data_dir`): say both.
-            let missing = match self.harvested_dir.parent() {
-                Some(folder) if !folder.exists() => format!("; {}", ::paths::data_missing("harvested", folder)),
+            // A snapshot the task names: that it is not installed. Else neither the caller's harvested folder nor a
+            // store snapshot (`paths::data_dir`): say both.
+            let missing = match (self.harvested_dir.parent(), &self.harvested_snapshot) {
+                (Some(folder), Some(name)) if !folder.exists() => {
+                    format!("; the task's harvested_snapshot {name:?} is not in the store at {}", folder.display())
+                }
+                (Some(folder), None) if !folder.exists() => format!("; {}", ::paths::data_missing("harvested", folder)),
                 _ => String::new(),
             };
             return Err(EnvError::StartState(format!(

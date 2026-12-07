@@ -330,7 +330,8 @@ Two facts frame everything below:
 - **What:** chain handoff states (a family's room entered as the route hands it over, with the hearts and items the
   run brought), the start states a family draws at `harvested_fraction`.
 - **Read by:** the Rust start-state pool of every training env (`crates/env/src/start_states.rs:275-331`,
-  `config.rs:1124-1140`: `<states dir>/harvested/<family>` unless the yaml names `harvested_states`), so by
+  `config.rs:1124-1140`: `<states dir>/harvested/<family>` unless the yaml names `harvested_states`, a path, or
+  `harvested_snapshot`, a store snapshot's name: `<store>/data/harvested/<name>/<family>`, 2.0.3.0), so by
   `triforce train` (`train.py:609`) **and by the lab's trainings** (`triforce/lab/collect.py:207`, its own
   `TrainTask`); `train.py:574-588` records the source in `run.json` `harvested`; `GameData::drawn_namespaces`
   (`config.rs:1477-1479`).

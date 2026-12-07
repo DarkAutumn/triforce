@@ -107,10 +107,10 @@ def pytest_configure(config):  # pylint: disable=unused-argument
     # The shared store (``triforce.paths.shared_root``): a session root, never written in the machine's
     # (``~/triforce-shared``); a test that wants a store makes one under its tmp_path.  The ROM is found first, by
     # the rule the tools use, and pinned (``$TRIFORCE_ROM``) so the tests read the same one.  The machine store's
-    # current data snapshots, and the ones this checkout pins (``triforce/data_pins.yaml``), are linked into the
-    # session root (read-only, current there too): a checkout made after the store has no harvested/trajectories
-    # folders of its own and reads them by the same rule (``paths.data_dir``), so the suites play the same states
-    # with the old links or without them.
+    # current data snapshots, the ones this checkout pins (``triforce/data_pins.yaml``) and the harvested snapshots its
+    # task files name (``harvested_snapshot``) are linked into the session root (read-only, current there too): a
+    # checkout made after the store has no harvested/trajectories folders of its own and reads them by the same rule
+    # (``paths.data_dir``), so the suites play the same states with the old links or without them.
     from triforce import paths  # pylint: disable=import-outside-toplevel
     if not os.environ.get('TRIFORCE_ROM'):
         found = [path for path in paths.rom_candidates() if path.is_file()]
@@ -147,14 +147,17 @@ def pytest_configure(config):  # pylint: disable=unused-argument
 
 
 def _task_snapshots() -> set:
-    """The harvested snapshots the checkout's task files name (`harvested_snapshot: NAME` lines), for the session
-    store: a task drawing one the store holds is checked as the training would be."""
+    """The harvested snapshots the checkout's task files (``specialists/``, ``experiments/``) name
+    (``harvested_snapshot: NAME`` lines, the name quoted or not), for the session store: a task drawing one the store
+    holds is checked as the training would be."""
+    from triforce import paths  # pylint: disable=import-outside-toplevel
     found = set()
-    for path in (ROOT / 'specialists').rglob('*.yaml'):
+    for path in [*(ROOT / 'specialists').rglob('*.yaml'), *(ROOT / 'experiments').rglob('*.yaml')]:
         for line in path.read_text(encoding='utf-8').splitlines():
             key, sep, value = line.split('#', 1)[0].partition(':')
-            if sep and key.strip() == 'harvested_snapshot' and value.strip():
-                found.add(value.strip())
+            name = value.strip().strip('"\'')
+            if sep and key.strip() == 'harvested_snapshot' and paths.is_snapshot_name(name):
+                found.add(name)
     return found
 
 

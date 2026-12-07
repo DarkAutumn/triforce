@@ -1741,8 +1741,13 @@ impl SpecialistConfig {
         if self.harvested_states.is_some() && self.harvested_snapshot.is_some() {
             return Err(fail("harvested_snapshot", "names a store snapshot; not with harvested_states (a path)".into()));
         }
-        if self.harvested_snapshot.as_deref().is_some_and(|name| name.is_empty() || name.contains(['/', ' '])) {
-            return Err(fail("harvested_snapshot", "must be a snapshot's name".into()));
+        if let Some(name) = self.harvested_snapshot.as_deref()
+            && !paths::is_snapshot_name(name)
+        {
+            return Err(fail(
+                "harvested_snapshot",
+                format!("{name:?} is not a snapshot's name (one folder name, not current, . or ..)"),
+            ));
         }
         if let (Some(route), Some(map)) = (&self.route, map)
             && !map.routes.contains_key(route)
@@ -2630,6 +2635,22 @@ mod tests {
     fn minimal(extra: &str) -> Result<SpecialistConfig, ConfigError> {
         let text = format!("name: t\nrooms: ['(1, 0x73)']\nsuccess: [exit-correct]\n{extra}");
         SpecialistConfig::from_yaml(&text, "t.yaml", Some(&GameMap::builtin()))
+    }
+
+    /// `harvested_snapshot` (2.0.3.0): a snapshot's name reads `<store>/data/harvested/<name>/<family>`; a path is
+    /// `harvested_states`, not with it; `current` (the pointer file), `.`, `..`, a path or an empty name is refused.
+    #[test]
+    fn harvested_snapshot_names_a_store_snapshot() {
+        let states = Path::new("/nowhere/states");
+        let named = minimal("harvested_snapshot: 261207-gen3t\n").unwrap();
+        assert_eq!(named.harvested_dir(states), paths::snapshot_dir("harvested", "261207-gen3t").join("t"));
+        assert_eq!(minimal("harvested_states: /h/t\n").unwrap().harvested_dir(states), PathBuf::from("/h/t"));
+        for bad in ["current", "'.'", "'..'", "a/b", "''", "'a b'"] {
+            let error = minimal(&format!("harvested_snapshot: {bad}\n")).err();
+            assert!(error.is_some_and(|e| e.to_string().contains("harvested_snapshot")), "{bad} should be refused");
+        }
+        let both = minimal("harvested_snapshot: s\nharvested_states: /h/t\n").err().map(|e| e.to_string());
+        assert!(both.is_some_and(|e| e.contains("not with harvested_states")));
     }
 
     /// `ram_randomization.room_kills` (round 24): dungeon rooms only, a range 0-14, a share in [0, 1].
