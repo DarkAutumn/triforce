@@ -634,7 +634,19 @@ class Policies:
                 rooms = {key for key in [*overrides, *given] if store.split_room(key)[1] is not None
                          and split_policy(key)[0] == name}
                 if name not in overrides and name not in given:
-                    rooms.update(room_keys(name, models_dir, route))
+                    team = room_keys(name, models_dir, route)
+                    for key in team:        # the team's own room slots, against this checkout's route
+                        try:
+                            check_room(name, route, store.split_room(key)[1])
+                        except ValueError as error:
+                            raise RunnerError(f"the team's room slot {key}: {error}") from None
+                    part = route_policy(name, route)
+                    hidden = sorted(set(team) - rooms)
+                    if hidden and (part in overrides or part in given):
+                        raise RunnerError(f"{part} is overridden, but the team plays {', '.join(hidden)} by a room "
+                                          f"slot of its own, so the override would never play there: override "
+                                          f"{'that key' if len(hidden) == 1 else 'those keys'} too, or the family")
+                    rooms.update(team)
                 keys += sorted(rooms)
             for key in keys:
                 network = given.get(key)

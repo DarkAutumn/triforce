@@ -628,21 +628,33 @@ def chain_flags(stats: dict, steps: Optional[list], own_until: Optional[int], ru
                                                      f"played ({low}-{high}) and not one visit: check the team and "
                                                      "the route's specialists"))
     team = prov.get('team') or {}
-    decisions = Counter()
+    decisions, room_visits = Counter(), Counter()
     for run in runs:
         for v in run.get('rooms') or ():
             if v.get('outcome') != 'milestone':
                 decisions[v.get('policy') or v.get('specialist')] += (v.get('decisions') or {}).get('n', 0)
+                if not v.get('in_cave') and v.get('level') is not None and v.get('room') is not None:
+                    room_visits[_room_slot(v['specialist'], route, v['level'], int(str(v['room']), 16))] += 1
     expected = set()
     for s in span:
         own = f"{s['specialist']}@{route}"
-        expected.add(own if own_until is not None and s['index'] < own_until and own in team else s['specialist'])
+        # 2.0.3.0: a room slot of the team plays its room on every step (the engine's room_policy).
+        room = None if s['in_cave'] else _room_slot(s['specialist'], route, s['level'], s['room'])
+        expected.add(room if room in team else
+                     own if own_until is not None and s['index'] < own_until and own in team else s['specialist'])
     for key in sorted(expected & set(team)):
-        if decisions[key] == 0 and played.get(key.split('@')[0], {}).get('visits', 0) >= CANARY_MIN:
+        visits = room_visits[key] if '[' in key else played.get(key.split('@')[0], {}).get('visits', 0)
+        if decisions[key] == 0 and visits >= CANARY_MIN:
             flags.append(flag('network-no-decisions', f"the team lists {key} for steps this chain played and it made "
                                                       "no decision: another network played its rooms; check the "
                                                       "team and the --checkpoint overrides"))
     return flags
+
+
+def _room_slot(family: str, route: str, level: int, room: int) -> str:
+    """A room slot's policy key (``registry.room_policy``, ``zelda::game_map::room_policy``)."""
+    from .store import room_tag  # pylint: disable=import-outside-toplevel
+    return f"{family}@{route}[{room_tag(int(level), int(room))}]"
 
 
 def describe(stats: dict) -> str:

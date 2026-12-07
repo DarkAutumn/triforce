@@ -66,11 +66,21 @@ and the store keeps them in `layout.json` for tools that are not Python.
    so a room slot wins **whatever the order written** (`+wallmaster@d3first[7x0d]=gen3-wallmaster/s1+@others=...` and
    `+@others=...+wallmaster@d3first[7x0d]=gen3-wallmaster/s1` are the same team); between a group and a family slot
    the later override still wins, as before (Stage85: `+wallmaster@d3first=RUN` before `+@others=` is overwritten).
-   A room slot of a room its family does not play on its route is refused (spec, `team new`, `--checkpoint`). The
+   A room slot of a room its family does not play on its route is refused (spec, `team new`, `--checkpoint`, the
+   engine). **A base team's room slot is named again or dropped:** a spec or `team new --slot` that sets the family's
+   slot on that route (its own or a group's) while not naming the room slot is refused, so a new teacher never leaves
+   the room on the old run unseen; `+wallmaster@d3first[7x0d]=-` drops it (the family's slots play the room again).
+   An `eval-chain --checkpoint wallmaster@d3first=X` while the team has that room slot is refused too (X would never
+   play the room): override the room's key as well, or the family (`wallmaster=X` plays all its rooms); `triforce
+   select` from a room-slot room replaces the room's key, and `lab.bench --team` plays an entry in that room by it. The
    chain records the room's key as the room's `policy` and names it in the provenance, the manifest's `networks` and
-   each replay's META (every decision's policy index); `triforce store teams SPEC` shows it with its step. Older code
-   reads a team with a room slot as one without it (the room pointer is no file it knows): its family slot plays the
-   room. In a shell, quote a spec holding `[`: `--team '2.0.3.0+wallmaster@d3first[7x0d]=gen3-wallmaster/s1'`.
+   each replay's META (every decision's policy index); `triforce store teams SPEC` shows it with its step; `run_stats`
+   expects it on its step. **On disk** a room slot's key is written `@wallmaster@d3first[7x0d]` (`read_team` and
+   `create_team` translate): code from before room slots (r42-int and every frozen worktree before it; checked in
+   gen42) splits a slot on its first `@`, finds no family and refuses the team ("bad slot") rather than playing the
+   room with the family's slot;
+   given a spec with a room slot on the command line, old code still ignores it. In a shell, quote a spec holding `[`:
+   `--team '2.0.3.0+wallmaster@d3first[7x0d]=gen3-wallmaster/s1'`.
 5. **Data** is read by name: `train --data harvested=NAME` (default the kind's current snapshot), recorded with the
    run. `eval-chain --harvest` without a folder writes into the job's folder, never into a snapshot; a harvest becomes
    training data only when the lead installs it.

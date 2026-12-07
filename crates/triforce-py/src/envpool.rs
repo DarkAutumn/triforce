@@ -340,6 +340,25 @@ impl PyChainTask {
                     zelda::game_map::route_policy(&config.name, &route.name)
                 )));
             }
+            // The room: one this family plays on the route, in the engine's notation (a key that never matches a
+            // room would leave the room to the family's other keys unseen).
+            if let Some(room) = room {
+                let played = data.map.routes.get(&route.name).is_some_and(|steps| {
+                    steps.iter().any(|s| {
+                        zelda::game_map::room_tag(s.location()).as_deref() == Some(room)
+                            && !s.in_cave
+                            && s.specialist.as_deref().or_else(|| data.route_specialist_for(&route.name, s.location()))
+                                == Some(family)
+                    })
+                });
+                if !played {
+                    return Err(config_err(format!(
+                        "policy {key:?}: {family} plays no room {room} on route {} (a room slot's room is written \
+                         as zelda::game_map::room_tag writes it, 7x0d)",
+                        route.name
+                    )));
+                }
+            }
         }
         Ok(PyChainTask {
             configs,
@@ -496,8 +515,15 @@ fn build(py: Python<'_>, task: &Bound<'_, PyAny>, opts: PoolOptions) -> PyResult
         let route = t.route.clone();
         let seeds = Jobs::new(t.seeds.iter().copied());
         let policies: Vec<Arc<str>> = t.names.iter().map(|n| Arc::from(n.as_str())).collect();
-        let route_parts: std::collections::HashSet<String> =
-            t.names.iter().filter(|n| zelda::game_map::split_policy(n).1.is_some()).cloned().collect();
+        // The routed keys with a network, and the room slots without one (`missing`): a room whose slot has no
+        // network ends the run with the reason instead of falling back to the family's other keys.
+        let route_parts: std::collections::HashSet<String> = t
+            .names
+            .iter()
+            .filter(|n| zelda::game_map::split_policy(n).1.is_some())
+            .chain(t.missing.keys().filter(|n| zelda::game_map::split_room(n).1.is_some()))
+            .cloned()
+            .collect();
         // Each policy key's own config (round 40: a slot's config follows the network in it).
         let configs: HashMap<String, Arc<SpecialistConfig>> =
             t.names.iter().cloned().zip(t.configs.iter().cloned()).collect();

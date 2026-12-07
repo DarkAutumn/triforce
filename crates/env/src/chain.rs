@@ -856,15 +856,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
     /// the family's keys, whichever order a team spec names them in); else the step's key
     /// (`zelda::GameMap::step_policy`) when the caller has a policy for it ([`ChainEnv::route_parts`]).
     fn policy_key(&self, map: &zelda::GameMap, step: Option<usize>, family: &str, location: MapLocation) -> String {
-        if let Some(room) = zelda::game_map::room_policy(family, &self.route.name, location)
-            && self.route_parts.contains(&room)
-        {
-            return room;
-        }
-        match step.map(|k| map.step_policy(&self.route.name, k, family)) {
-            Some(key) if self.route_parts.contains(&key) => key,
-            _ => family.to_owned(),
-        }
+        pick_policy(&self.route_parts, map, &self.route.name, step, family, location)
     }
 
     /// The objective the last decision was built with (None before the first reset).
@@ -1904,9 +1896,50 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
     }
 }
 
+/// [`ChainEnv::policy_key`]'s choice: the room's slot (`zelda::game_map::room_policy`) when `route_parts` holds it,
+/// whatever the step; else the step's key (`zelda::GameMap::step_policy`) when `route_parts` holds it; else `family`.
+fn pick_policy(
+    route_parts: &HashSet<String>,
+    map: &zelda::GameMap,
+    route: &str,
+    step: Option<usize>,
+    family: &str,
+    location: MapLocation,
+) -> String {
+    if let Some(room) = zelda::game_map::room_policy(family, route, location)
+        && route_parts.contains(&room)
+    {
+        return room;
+    }
+    match step.map(|k| map.step_policy(route, k, family)) {
+        Some(key) if route_parts.contains(&key) => key,
+        _ => family.to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 2.0.3.0: a room slot plays its room over the route part on its step and off the route (a wrong exit into it),
+    /// and leaves the family's other rooms to the part; without the part, to the family.
+    #[test]
+    fn a_room_slot_plays_its_room_over_the_part() {
+        let map = GameMap::builtin();
+        let (d7, d1) = (MapLocation::new(7, 0x0d, false), MapLocation::new(1, 0x45, false));
+        let parts: HashSet<String> =
+            ["wallmaster@d3first", "wallmaster@d3first[7x0d]"].iter().map(|s| s.to_string()).collect();
+        let pick = |parts: &HashSet<String>, step, at| pick_policy(parts, &map, "d3first", step, "wallmaster", at);
+        assert_eq!(pick(&parts, Some(173), d7), "wallmaster@d3first[7x0d]");
+        assert_eq!(pick(&parts, None, d7), "wallmaster@d3first[7x0d]", "off the route too");
+        assert_eq!(pick(&parts, Some(76), d1), "wallmaster@d3first");
+        let room_only: HashSet<String> = ["wallmaster@d3first[7x0d]".to_string()].into();
+        assert_eq!(pick(&room_only, Some(173), d7), "wallmaster@d3first[7x0d]");
+        assert_eq!(pick(&room_only, Some(76), d1), "wallmaster");
+        let part_only: HashSet<String> = ["wallmaster@d3first".to_string()].into();
+        assert_eq!(pick(&part_only, Some(173), d7), "wallmaster@d3first", "no room slot: the part, as before");
+        assert_eq!(pick(&parts, Some(173), MapLocation::new(7, 0x0d, true)), "wallmaster@d3first", "a cave: none");
+    }
 
     #[test]
     fn routes_load() {

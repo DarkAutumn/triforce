@@ -148,9 +148,13 @@ def room_task(config: SpecialistConfig, key: str, keys, states_dir=None) -> Spec
     if own is None and not claimed:
         return config
 
-    def keep(tag: str) -> bool:
+    def keep(level: int, value: int, cave: bool) -> bool:
+        """A cave has no room slot: never a room key's, never claimed from its family's key."""
+        if cave:
+            return own is None
+        tag = store.room_tag(level, value)
         return tag == own if own is not None else tag not in claimed
-    rooms = [r for r in config.rooms if not r[2] and keep(store.room_tag(r[0], r[1]))]
+    rooms = [r for r in config.rooms if keep(*r)]
     if room is not None and not rooms:
         raise SystemExit(f"{key}: {config.name}'s task plays no room {room} (its rooms: "
                          f"{', '.join(store.room_tag(r[0], r[1]) for r in config.rooms)})")
@@ -162,22 +166,23 @@ def room_task(config: SpecialistConfig, key: str, keys, states_dir=None) -> Spec
                          f"and its family's are trained or recorded on seed states only")
     folder = Path(states_dir or _native.paths()['states_dir'])
 
-    def tag(path) -> str:
+    def kept_state(path) -> bool:
         parsed = _native.state_name(Path(path).stem)
         if parsed is None:
             raise SystemExit(f"{key}: start state {Path(path).stem} names no room, so it can't go to a room's key")
-        return store.room_tag(parsed[0], parsed[1])
+        return keep(parsed[0], parsed[1], bool(parsed[2]))
     kept = []
     for glob in config.start_states:
         found = config.replace(start_states=[glob]).resolve_start_states(folder)
-        if found and all(keep(tag(p)) for p in found):
+        if found and all(kept_state(p) for p in found):
             kept.append(glob)
         else:
-            kept += sorted(Path(p).stem for p in found if keep(tag(p)))
+            kept += sorted(Path(p).stem for p in found if kept_state(p))
     if not kept:
         raise SystemExit(f"{key}: no start state of {config.name}'s task is in its rooms "
                          f"({', '.join(store.room_tag(r[0], r[1]) for r in rooms)})")
-    config = config.replace(rooms=[f'({r[0]}, {r[1]:#04x})' for r in rooms], start_states=kept)
+    config = config.replace(rooms=[f"({r[0]}, {r[1]:#04x}{', cave' if r[2] else ''})" for r in rooms],
+                            start_states=kept)
     seeds = [Path(p).stem for p in config.resolve_start_states(folder)]
     if config.curriculum.enabled and all(any(fnmatch.fnmatchcase(s, g) for g in untracked(config)) for s in seeds):
         config = config.replace(curriculum={'enabled': False})
@@ -185,15 +190,17 @@ def room_task(config: SpecialistConfig, key: str, keys, states_dir=None) -> Spec
 
 
 def parse_families(items, parallel: int, shares: Optional[dict] = None, state_route: Optional[str] = None,
-                   curriculum: bool = True, states_dir=None, tracks_dir=None) -> list[Family]:
+                   curriculum: bool = True, states_dir=None, tracks_dir=None, others=()) -> list[Family]:
     """``key[=yaml]`` items (a key's task: the given yaml, else ``task_yaml``) with ``parallel`` envs split by
     ``shares`` (key -> weight; default equal), every family at least one; with ``state_route``, each task on that
     route's states alone (``route_only``, its links under ``tracks_dir``); a room slot's key and its family's on their
-    rooms (``room_task``).  Every input a task declares is checked (``triforce.inputs``: its start-state globs and
-    harvested states under ``states_dir``, with ``curriculum`` its tracks); a missing one stops the run."""
+    rooms (``room_task``: the items' keys and ``others``, keys trained or recorded beside them).  Every input a task
+    declares is checked (``triforce.inputs``: its start-state globs and harvested states under ``states_dir``, with
+    ``curriculum`` its tracks); a missing one stops the run."""
     families = []
     try:
         named = [registry.canonical_policy(item.partition('=')[0]) for item in items]
+        beside = named + [registry.canonical_policy(key) for key in others]
     except ValueError as error:
         raise SystemExit(str(error)) from None
     for key, item in zip(named, items):
@@ -203,7 +210,7 @@ def parse_families(items, parallel: int, shares: Optional[dict] = None, state_ro
             check_start_states(config, states_dir)
             if state_route:
                 config = route_only(config, state_route, states_dir, tracks_dir)
-            config = room_task(config, key, named, states_dir)
+            config = room_task(config, key, beside, states_dir)
             small = small_harvested_entries(check_harvested(config, states_dir))
             if small:
                 print(f"[lab] {key}: harvested room entries under {_native.MIN_HARVESTED_ENTRY} states are not drawn: "
@@ -233,13 +240,15 @@ def parse_families(items, parallel: int, shares: Optional[dict] = None, state_ro
 
 def check_room_slots(keys, root=None, given=(), route: Optional[str] = None):
     """2.0.3.0: SystemExit when a key's teacher is the team in use's (not in ``given``) and the team plays one of its
-    family's rooms on the key's route by a room slot (``registry.room_keys``) that ``keys`` lack: that room's rows
-    would be labelled, and played, by the family's teacher instead of the room's."""
+    family's rooms on the key's route (a bare key without ``route``: on any route, its states not being held to one)
+    by a room slot (``registry.room_keys``) that ``keys`` lack: that room's rows would be labelled, and played, by the
+    family's teacher instead of the room's."""
     for key in keys:
         family, part = registry.split_policy(key)
-        if key in given or store.split_room(key)[1] is not None or (part or route) is None:
+        if key in given or store.split_room(key)[1] is not None:
             continue
-        lacking = [k for k in registry.room_keys(family, root, part or route) if k not in keys]
+        routes = [part or route] if (part or route) is not None else _native.routes()
+        lacking = [k for r in routes for k in registry.room_keys(family, root, r) if k not in keys]
         if lacking:
             raise SystemExit(f"{key}: the team in use plays {', '.join(lacking)} by a room slot of its own; add "
                              f"{'that key' if len(lacking) == 1 else 'those keys'} (each room's rows are its own "

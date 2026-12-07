@@ -792,7 +792,10 @@ refused, its harvest is not split by room), so every row of 7x0d is labelled, an
 the room's teacher and every row of 1x45 by the family's. The room's teacher is the team's `room.<route>.<room>` run
 (`registry.policy_checkpoint`), or `--teacher 'wallmaster@d3first[7x0d]=CKPT'`. A key whose teacher is the team's and
 whose family has a room slot in that team is refused without the room's key (`lab.collect.check_room_slots`: its
-room's rows would be the family teacher's).
+room's rows would be the family teacher's; a bare key without `--state-route`, for a room slot on any route). A cave
+has no room slot: the family's key keeps its caves. The yardstick (`lab.bench`) keys a manifest entry a room slot
+(`team_keys` ends with them; the family's entries leave the room out) and `run --team` plays an entry in a room-slot
+room by that slot's run, refusing an entry over that room and another.
 
 - **With PPO** (`--mode ppo`): `loss += c · KL(teacher ‖ student)` over the 352 joint actions (the exact factored
   KL: kind, direction and duration together), plus `--teacher-value-coeff` · ½(V − V_teacher)² (off by default:

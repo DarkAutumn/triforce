@@ -288,10 +288,9 @@ def main(argv=None):
     if any(args.state_route != r for r in routes):
         raise SystemExit(f"--state-route {args.state_route}: the groups play {routes}")
     explicit = bool(keys)
-    every = team_keys() if not explicit else keys
-    if not explicit and args.state_route:      # 2.0.3.0: the team's room slots, each room's rows its own teacher's
-        every += sorted({k for key in every for k in registry.room_keys(registry.split_policy(key)[0], root,
-                                                                         args.state_route)})
+    # The team's room slots (2.0.3.0, last in team_keys) on --state-route alone: each room's rows its own teacher's.
+    every = [k for k in team_keys() if store.split_room(k)[1] is None
+             or registry.split_policy(k)[1] == args.state_route] if not explicit else keys
     keys = keys or every
     named = named_teachers(keys, args.teacher, args.teacher_group)
     if 'rooms' in args.sources and not args.harvest:
@@ -327,8 +326,8 @@ def main(argv=None):
         task = load_specialist(yaml)
         if 'resets' in args.sources:
             base = parse_families([f'{key}={yaml}'], args.parallel, state_route=args.state_route,
-                                  curriculum=False)[0].config
-            plan.append((key, 'resets', room_task(base, key, keys), yaml, None, args.seed + 1000 * i))
+                                  curriculum=False, others=keys)[0].config
+            plan.append((key, 'resets', base, yaml, None, args.seed + 1000 * i))
         for source, found, folder, offset in (('entries', entries, harvested, 500),
                                               ('rooms', rooms, Path(args.harvest or '.'), 700)):
             if source in args.sources and found.get(key):

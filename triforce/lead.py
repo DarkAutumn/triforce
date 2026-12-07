@@ -547,8 +547,10 @@ def main(argv=None) -> int:
     source.add_argument('--base', help="an existing team, changed by --slot")
     new.add_argument('--slot', action='append', default=[], metavar='SLOT=RUN',
                      help="family, family@route, family@route:late or family@route[ROOM] (a room slot: ROOM 7x0d or "
-                          "7:0x0d, that room alone over the family's other slots) = RUN or FAMILY/RUN (a sealed run); "
-                          "@GROUP = FAMILY/RUN: that run in every slot of the group's families (store.group_slots)")
+                          "7:0x0d, that room alone over the family's other slots; =- drops a base team's) = RUN or "
+                          "FAMILY/RUN (a sealed run); @GROUP = FAMILY/RUN: that run in every slot of the group's "
+                          "families (store.group_slots). A base's room slot whose family's slot on its route a --slot "
+                          "sets must be named again or dropped")
     new.add_argument('--note')
     current = team.add_parser('set-current', help="the team of record (replaces triforce promote)")
     current.add_argument('name')
@@ -594,10 +596,8 @@ def main(argv=None) -> int:
             else:
                 slots = dict(store.read_team(args.base)['slots'])
                 source_text = f"team {args.base}"
-            for item in args.slot:
-                key, _, value = item.partition('=')
-                keys = store.apply_override(slots, key, value)
-                source_text += f" +{key}={slots[keys[0]]['run']}"
+            for key, _, run in store.apply_overrides(slots, [item.partition('=')[::2] for item in args.slot]):
+                source_text += f" +{key}={store.DROP if run is None else run}"
             if problems:
                 raise store.StoreError('; '.join(problems))
             print(json.dumps(store.create_team(args.name, slots, source_text, args.note), indent=2))

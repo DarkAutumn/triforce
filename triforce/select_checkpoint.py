@@ -565,7 +565,15 @@ def build_plan(args) -> tuple[Plan, list[Candidate]]:
                       args.redo, team and team['name'])
     # The part the candidates play (round 32): a start before the route's own_models_until selects its own run.
     route = args.route or registry.MAIN_ROUTE
-    key = step_policy(route, _start_step(route_steps(route), start), args.family)
+    steps = route_steps(route)
+    first = steps[_start_step(steps, start)]
+    key = step_policy(route, first['index'], args.family)
+    # 2.0.3.0: a start room the team plays by a room slot of the family: the candidates replace that slot, and the
+    # promoted baseline is its run (the part's or the family's run never plays the room).
+    if not first['in_cave']:
+        room = registry.room_policy(args.family, route, store.room_tag(first['level'], first['room']))
+        if room in registry.room_keys(args.family, args.models_dir, route):
+            key = room
     plan = Plan(args.family, run_dir, start, args.clips == 'on', args.route, args.stop_at, chain_args, target,
                 args.runs, args.first_seed, args.confirm, confirm_first, args.confirm_top, Path(chains_dir).resolve(),
                 options, key=key, headless=args.headless)

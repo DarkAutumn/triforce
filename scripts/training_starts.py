@@ -447,7 +447,7 @@ def start_rules(key: str, effective: dict) -> tuple:
         else:
             errors.append(f"- {what} without `room_kills_evidence` (staged kills are off by default; an entry names "
                           f"the run or job in which a from-scratch teacher failed the room without it)")
-    route = key.partition('@')[2]
+    route = key.partition('[')[0].partition('@')[2]        # a room slot's key (family@route[ROOM]): its route
     if route and starts.generation_file(route).is_file():
         defaults = starts.generation_defaults(route)
         for override in starts.draw_overrides(effective, defaults):
