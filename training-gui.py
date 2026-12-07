@@ -512,7 +512,7 @@ class Run:
         self.chain_start = self.chain_progress = self.chain = None
         self.progress: list[dict] = []
         self.errors: list[dict] = []
-        self._series: dict[tuple[str, int], tuple[int, int, list]] = {}
+        self._series: dict[tuple[str, int, bool], tuple[int, int, list]] = {}
 
     @property
     def name(self) -> str:
@@ -784,23 +784,24 @@ class Run:
                 return values[-1][1]
         return self.entry.get('train_balanced_last')
 
-    def series(self, key: str, skip: int = 0) -> list[tuple[float, float]]:
-        """(iteration, metric) points from progress events, leaving out the run's first ``skip`` iterations.
-        Cached per (key, skip) and extended with new progress events only (rows repaint 30 times a second); the
-        returned list is never changed afterwards."""
+    def series(self, key: str, skip: int = 0, field: bool = False) -> list[tuple[float, float]]:
+        """(iteration, metric) points from progress events, leaving out the run's first ``skip`` iterations;
+        ``field``: the event's own field ``key`` (``sps``) rather than a metric.  Cached per (key, skip, field) and
+        extended with new progress events only (rows repaint 30 times a second); the returned list is never changed
+        afterwards."""
         cutoff = self.first_iteration + skip
-        cached = self._series.get((key, skip))
+        cached = self._series.get((key, skip, field))
         if cached is not None and cached[0] == cutoff and cached[1] == len(self.progress):
             return cached[2]
         points, done = (cached[2], cached[1]) if cached is not None and cached[0] == cutoff else ([], 0)
         new = []
         for event in self.progress[done:]:
             iteration = event.get('iteration', len(points) + len(new) + 1)
-            value = (event.get('metrics') or {}).get(key)
+            value = event.get(key) if field else (event.get('metrics') or {}).get(key)
             if iteration > cutoff and isinstance(value, (int, float)) and math.isfinite(value):
                 new.append((iteration, float(value)))
         points = points + new if new else points
-        self._series[(key, skip)] = (cutoff, len(self.progress), points)
+        self._series[(key, skip, field)] = (cutoff, len(self.progress), points)
         return points
 
     def last(self, key: str):
@@ -2084,7 +2085,10 @@ def run_chart_data(run: Run, skip: int) -> dict[str, tuple[list[dict], list[tupl
         'length': ([{'label': 'steps', 'color': C.warn, 'points': run.series('episode_steps', skip), 'area': True}],
                    []),
         'kl': ([{'label': 'kl', 'color': C.eval, 'points': run.series('losses/approx_kl', skip)}], []),
-        'sps': ([{'label': 'sps', 'color': C.muted, 'points': run.series('charts/SPS', skip), 'area': True}], []),
+        # The run's mean steps a second: the progress event's own 'sps', which every trainer writes; a lab run
+        # (``triforce.lab.train``) keeps 'charts/SPS' out of its families' metrics.
+        'sps': ([{'label': 'sps', 'color': C.muted, 'points': run.series('sps', skip, field=True), 'area': True}],
+                []),
         'bombs': ([
             {'label': 'placed', 'color': C.accent, 'points': run.series('bombs/placed', skip), 'width': 1.4},
             {'label': 'hits', 'color': C.ok, 'points': run.series('bombs/hits', skip), 'area': True},
