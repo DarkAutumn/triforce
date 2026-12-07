@@ -53,3 +53,13 @@ Link_CheckMonsterTouch_NoReset	X	obj_index
 Link_HarmByObjType	X	attacker_index
 Link_BeHarmed	X	attacker_index
 Link_CheckMonsterTouch_NoReset	Y	caller_y
+Boomerang_CheckMonsterCollision	X	monster_index
+Boomerang_CheckMonsterCollision	Y	weapon_index
+Collision_CheckWeaponPointVsMonster	A	point_y
+Collision_CheckWeaponPointVsMonster	X	monster_index
+Damage_HandleWeaponHit	X	monster_index
+Damage_HandleWeaponHit	Y	weapon_index
+Damage_DealToMonster	X	monster_index
+Damage_KillMonster	X	monster_index
+Shove_ResetAndClearInvincibility	A	zero
+Shove_ResetAndClearInvincibility	X	obj_index
