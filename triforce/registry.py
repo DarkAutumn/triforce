@@ -675,6 +675,20 @@ def room_keys(family: str, root=None, route: Optional[str] = None) -> list[str]:
     return [room_policy(family, route, room) for room in room_promotions(family, root, route)]
 
 
+def step_slot(step: dict, route: str, until: Optional[int], slots) -> str:
+    """The team slot (``store.slot_key``) that plays route step ``step`` (one of ``_native.route_steps(route)``) for a
+    team holding ``slots``, as ``policy_run`` resolves the step's key: its room slot, else its part (``family@route``
+    before ``until``, the route's ``own_models_until``, ``family@route:late`` from it on; on a route without one
+    ``family@route`` on every step), else the bare family."""
+    family = step['specialist']
+    if not step['in_cave']:
+        room = room_policy(family, route, store.room_tag(step['level'], step['room']))
+        if room in slots:
+            return room
+    part = route_policy(family, route) + (store.SLOT_LATE if until is not None and step['index'] >= until else '')
+    return part if part in slots else family
+
+
 def own_models_until(route: Optional[str]) -> Optional[int]:
     """The index of the step up to which ``route``'s own runs play (routes.yaml ``own_models_until``); None: a route
     whose own runs (``promoted.<route>``) play every step, no route, or a name routes.yaml lacks (a chain file's route

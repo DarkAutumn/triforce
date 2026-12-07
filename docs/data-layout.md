@@ -81,6 +81,17 @@ and the store keeps them in `layout.json` for tools that are not Python.
    room with the family's slot;
    given a spec with a room slot on the command line, old code still ignores it. In a shell, quote a spec holding `[`:
    `--team '2.0.3.0+wallmaster@d3first[7x0d]=gen3-wallmaster/s1'`.
+   **An override plays a step of the chain or is refused** (Scope88, Dec 7: D9x86's chain from `9_76s_0` named
+   `+patra@d3first=gen3-patra/c1` alone, and every patra room past d3first's `own_models_until`, step 192, was played by
+   the base team's `patra@d3first:late`: the arm was the baseline). Before anything plays, `eval-chain`, `eval-batch`
+   and `triforce select` (`runner.check_scope`, `eval_batch.check_chain_scopes`) refuse an override (`+SLOT=RUN`,
+   `+@GROUP=RUN`, `--checkpoint`) that plays no step from `--from` to `--stop-at` while its family plays there by a
+   slot no override sets (the early part vs `:late`, a room slot vs its family's part), naming both slots and the fix
+   (name `family@route:late` too, or `+@GROUP=`); and one whose family plays no step there at all, unless
+   `--allow-unplayed` says it is meant (a whole team given for a segment; a batch checks that against all its chains,
+   so an override played by one segment's chain is fine in the others). After the fact `run_stats` expects on each
+   step the slot that plays it (room slot, else `family@route` / `family@route:late`, else the bare family) and raises
+   `network-no-decisions` for a slot the spec names that made no decision while its family was played by others.
 5. **Data** is read by name: `train --data harvested=NAME` (default the kind's current snapshot), recorded with the
    run. `eval-chain --harvest` without a folder writes into the job's folder, never into a snapshot; a harvest becomes
    training data only when the lead installs it.

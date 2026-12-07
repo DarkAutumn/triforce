@@ -39,14 +39,16 @@ def chain_runner(route_name: str, parallel: int = 1, models_dir=None, overrides=
 
 def prepare_chain(route_name: str, parallel: int = 1, models_dir=None, overrides=None, act=None,
                   stop_at=None, start_from=None, specialist_configs=None, threads=None, harvest=None,
-                  power_on=None, clips=True, clips_off_from=None, harvest_every_room=False):
+                  power_on=None, clips=True, clips_off_from=None, harvest_every_room=False, allow_unplayed=False):
     """The route (``load_chain_route``) and its ``Runner`` (``chain_runner``) with a network for every policy its
-    runs reach (``runner.check_team``), for a caller already in its turn (a round's chain); raises ``RunnerError``
-    before anything plays."""
+    runs reach (``runner.check_team``) and every override playing a step (``runner.check_scope``; ``allow_unplayed``:
+    its), for a caller already in its turn (a round's chain); raises ``RunnerError`` before anything plays."""
     # pylint: disable=too-many-arguments, too-many-positional-arguments, import-outside-toplevel
-    from .runner import check_configs, check_team
+    from .registry import team_in_use
+    from .runner import check_configs, check_scope, check_team
     route = load_chain_route(route_name, stop_at, start_from, power_on, clips, clips_off_from)
     check_configs(route, specialist_configs or {})
+    check_scope(route, overrides, team_in_use(models_dir), models_dir, allow_unplayed)
     runner = chain_runner(route_name, parallel, models_dir, overrides, act, specialist_configs, threads, harvest,
                           harvest_every_room)
     check_team(route, runner.policies)
@@ -56,20 +58,20 @@ def prepare_chain(route_name: str, parallel: int = 1, models_dir=None, overrides
 def eval_chain(route_name: str, runs: int, parallel: int = 1, models_dir=None, overrides=None,
                act=None, stop_at=None, first_seed: int = 0, start_from=None,
                specialist_configs=None, threads=None, on_result=None, harvest=None, output=None,
-               power_on=None, replays=None, streams=(), state='embed', keyframe_frames=None):
+               power_on=None, replays=None, streams=(), state='embed', keyframe_frames=None, allow_unplayed=False):
     """Runs the route once per seed in one chain pool of ``parallel`` envs (``threads`` worker threads), with
     optional checkpoint overrides and loaded specialist configs;
     ``act``: None = each model's act mode, else this act mode for all;
     ``on_result(result)`` as each run finishes; ``harvest``: save every handoff's pre-entry state under this
     directory (``runner.ChainPool``); ``output``: a new JSON-lines file each run is written to as it finishes
-    (``ChainOutput``, refused if it exists); ``stop_at`` and ``power_on``: ``prepare_chain``'s; ``replays``: a
-    folder every run is recorded into (``replay.ReplayDir``; ``streams``, ``state`` and ``keyframe_frames`` as
-    ``replay.record_options``).  Returns (results sorted by seed, summary); the summary's ``provenance`` names
-    what played (``Runner.provenance`` plus ``first_seed`` and ``runs``)."""
+    (``ChainOutput``, refused if it exists); ``stop_at``, ``power_on`` and ``allow_unplayed``: ``prepare_chain``'s;
+    ``replays``: a folder every run is recorded into (``replay.ReplayDir``; ``streams``, ``state`` and
+    ``keyframe_frames`` as ``replay.record_options``).  Returns (results sorted by seed, summary); the summary's
+    ``provenance`` names what played (``Runner.provenance`` plus ``first_seed`` and ``runs``)."""
     # pylint: disable=too-many-arguments, too-many-positional-arguments, too-many-locals, import-outside-toplevel
     from . import replay
     route, runner = prepare_chain(route_name, parallel, models_dir, overrides, act, stop_at, start_from,
-                                  specialist_configs, threads, harvest, power_on)
+                                  specialist_configs, threads, harvest, power_on, allow_unplayed=allow_unplayed)
     provenance = {**runner.provenance(route), 'first_seed': first_seed, 'runs': runs}
     record = None
     if replays is not None:
@@ -267,7 +269,8 @@ def _cmd_eval_chain(args):
     from .jobs import announce, work
     from . import manifest, store
     from .registry import act_override, draws, team_in_use, use_team
-    from .runner import RunnerError, check_configs, check_overrides, check_team, parse_overrides, power_on_options
+    from .runner import (RunnerError, check_configs, check_overrides, check_scope, check_team, parse_overrides,
+                         power_on_options)
     from .specialist import load_specialist
     nice = os.nice(0)
     use_team(args.team, args.models_dir)
@@ -285,6 +288,7 @@ def _cmd_eval_chain(args):
                              clips=args.clips == 'on', clips_off_from=args.clips_off_from, arrivals=args.arrivals)
     check_overrides(overrides, configs, route=args.route)
     check_configs(route, configs)
+    check_scope(route, overrides, team, args.models_dir, args.allow_unplayed)
     unknown = sorted(set(args.headless) - set(overrides))
     if unknown:
         raise RunnerError(f"--headless {unknown}: no --checkpoint override of those keys")
@@ -643,6 +647,11 @@ def add_eval_chain_arguments(chain):
     chain.add_argument('--headless', action='append', default=[], metavar='KEY',
                        help="declare that --checkpoint KEY=PATH has no hit head and replaces a network that has one "
                             "(without it such a chain is refused; round 40)")
+    chain.add_argument('--allow-unplayed', action='store_true',
+                       help="an override (--team +SLOT=RUN or +@GROUP=RUN, --checkpoint) whose family plays no step "
+                            "of this chain is meant (a whole team given for a segment); without it such a chain is "
+                            "refused.  An override whose family plays here by another slot (+patra@d3first=RUN past "
+                            "d3first's own_models_until, where patra@d3first:late plays) is refused all the same")
     chain.add_argument('--specialist-config', action='append', default=[], metavar='YAML',
                        help="override specialist config, selected by config.name (repeatable YAML paths)")
     chain.add_argument('--output', default=None,

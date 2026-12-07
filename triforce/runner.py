@@ -747,6 +747,170 @@ def check_configs(route: Route, configs: Dict[str, SpecialistConfig]):
                           f"plays those families")
 
 
+# Scope88 (Dec 7: a chain from 9_76s_0 measured +patra@d3first=gen3-patra/c1 and played the base team's
+# patra@d3first:late on every patra room: the arm was the baseline).  Missing is an error: an override that plays no
+# step of a chain is refused before anything plays.
+UNPLAYED_FLAG = '--allow-unplayed'
+
+
+@dataclass
+class ScopeProblem:
+    """An override (``override``: as written, ``--team +SLOT=RUN``, ``--team +@GROUP=RUN`` or ``--checkpoint
+    KEY=PATH``) that plays no step of a chain: ``sibling`` when its family plays there by a slot no override sets
+    (always refused), else its family plays no step there at all (refused unless meant, ``UNPLAYED_FLAG``)."""
+    override: str
+    text: str
+    sibling: bool
+
+
+def _folder_slots(route: str, families: Iterable[str], models_dir) -> set:
+    """The route slots a models folder holds for ``families`` on ``route`` (``promoted.<route>``, ``late.<route>``,
+    ``room.<route>.<room>``: ``store.pointer_name``); a family's bare slot plays wherever none of them does."""
+    from .registry import late_pointer, promoted_pointer  # pylint: disable=import-outside-toplevel
+    slots = set()
+    for family in families:
+        if promoted_pointer(family, models_dir, route).is_file():
+            slots.add(route_policy(family, route))
+        if late_pointer(family, models_dir, route).is_file():
+            slots.add(route_policy(family, route) + store.SLOT_LATE)
+        slots.update(room_keys(family, models_dir, route))
+    return slots
+
+
+def _slot_reach(slot: str, route: str, until: Optional[int]) -> str:
+    """Where a team slot plays on ``route`` (the words of a ``ScopeProblem``)."""
+    family, part, late = store.split_slot(slot)
+    room = store.slot_room(slot)
+    if part is not None and part != route:
+        return f"it plays on route {part} only"
+    if room is not None:
+        return f"it plays room {room} alone"
+    if late:
+        return f"it plays {family}'s steps from step {until} on (own_models_until) only"
+    if part is not None and until is not None:
+        return f"it plays {family}'s steps before step {until} (own_models_until) only"
+    return f"it plays {family}'s steps only where no slot of {family}@{route} does"
+
+
+def scope_problems(route: Route, checkpoints: Optional[Dict[str, str]] = None, team: Optional[dict] = None,
+                   models_dir=None) -> Tuple[List[str], List[ScopeProblem]]:
+    """The overrides of a chain of ``route`` as written (``ScopeProblem.override``) and those that play none of its
+    steps (``Route.steps_in_play``): ``checkpoints`` (``--checkpoint`` key -> path) and the overrides of ``team``'s
+    spec (an effective store team, ``store.effective_team``: its slots, ``overrides`` and its name, the spec), else of
+    the models folder ``models_dir`` (its pointers, ``_folder_slots``).  Each step is played by its room's
+    ``--checkpoint``, else (but under a family's ``--checkpoint``) its room slot, else its part's ``--checkpoint``
+    (before ``own_models_until``), else its family's, else its team slot (``registry.step_slot``), as ``Policies``
+    loads them.  Loads no model."""
+    # pylint: disable=too-many-locals, too-many-branches
+    from .registry import step_slot  # pylint: disable=import-outside-toplevel
+    checkpoints = {_policy_key(key): path for key, path in (checkpoints or {}).items()}
+    explicit, groups = {}, {}
+    if team is not None:
+        for key, value in store.parse_team_spec(team['name'])[1]:
+            if key.startswith(store.GROUP_SLOT):
+                groups[key[len(store.GROUP_SLOT):]] = value
+            elif value != store.DROP:
+                explicit[key] = team['overrides'][key]
+    written = ([f"--team +{key}={run}" for key, run in explicit.items()]
+               + [f"--team +@{group}={run}" for group, run in groups.items()]
+               + [f"--checkpoint {key}={path}" for key, path in checkpoints.items()])
+    if not written:
+        return [], []
+    name, until = route.name, own_models_until(route.name)
+    steps = [step for step in route.steps_in_play() if step['specialist'] not in ('-', None)]
+    families = {step['specialist'] for step in steps}
+    slots = set(team['slots']) if team is not None else _folder_slots(name, families, models_dir)
+    players: Dict[str, Dict[tuple, List[int]]] = {}
+    for step in steps:
+        family = step['specialist']
+        room = None if step['in_cave'] else room_policy(family, name, store.room_tag(step['level'], step['room']))
+        part = route_policy(family, name)
+        if room in checkpoints:
+            player = ('checkpoint', room)
+        elif room in slots and family not in checkpoints:
+            player = ('team', room)
+        elif until is not None and step['index'] < until and part in checkpoints:
+            player = ('checkpoint', part)
+        elif family in checkpoints:
+            player = ('checkpoint', family)
+        else:
+            player = ('team', step_slot(step, name, until, slots))
+        players.setdefault(family, {}).setdefault(player, []).append(step['index'])
+    played = {player for found in players.values() for player in found}
+    overridden = {('checkpoint', key) for key in checkpoints} | {
+        ('team', key) for key, run in (team or {}).get('overrides', {}).items() if run != store.DROP}
+    scope = (f"route {name} steps {steps[0]['index']}..{steps[-1]['index']}" if steps
+             else f"route {name}, no step")
+
+    def who(player: tuple) -> str:
+        kind, key = player
+        if kind == 'checkpoint':
+            return f"--checkpoint {key}"
+        if team is None:
+            return f"{key} (the models folder's)"
+        source = 'override' if player in overridden else 'base team'
+        return f"{key} (the {source}'s {(team['slots'].get(key) or {}).get('run', 'promoted run')})"
+
+    def played_by(family: str) -> str:
+        found = players[family]
+        return ', '.join(f"{who(player)} on step{'s' if len(at) > 1 else ''} {', '.join(map(str, at))}"
+                         for player, at in sorted(found.items())) + (' plays' if len(found) == 1 else ' play')
+
+    def unplayed(override: str, family: str) -> Optional[ScopeProblem]:
+        if family not in players:
+            return ScopeProblem(override, f"{override}: {family} plays no step of this chain ({scope}): an override "
+                                          f"of a family the chain never plays measures nothing; drop it, or give "
+                                          f"{UNPLAYED_FLAG} if it is meant (a whole team given for a segment)", False)
+        return None if set(players[family]) & overridden else ScopeProblem(override, '', True)
+    problems = []
+    for key, run in explicit.items():
+        if ('team', key) in played:
+            continue
+        family = store.split_slot(key)[0]
+        problem = unplayed(f"--team +{key}={run}", family)
+        if problem is not None and problem.sibling:
+            fixes = [f"+{slot}=RUN" for kind, slot in sorted(players[family]) if kind == 'team']
+            hint = ''.join(f", or put one run in every slot of the family with its group (+@{group}=FAMILY/RUN)"
+                           for group, (on, members) in sorted(store.groups().items())
+                           if on == name and family in members)
+            problem.text = (f"{problem.override}: slot {key} plays no step of this chain ({scope}; "
+                            f"{_slot_reach(key, name, until)}): {played_by(family)} {family}'s steps instead, so the "
+                            f"chain would measure the team without the override: name "
+                            f"{'that slot' if len(fixes) == 1 else 'those slots'} too ({' '.join(fixes)}){hint}")
+        if problem is not None:
+            problems.append(problem)
+    for group, run in groups.items():
+        if not any(('team', slot) in played for slot in store.group_slots(group)):
+            problems.append(ScopeProblem(f"--team +@{group}={run}", f"--team +@{group}={run}: no slot of group "
+                                         f"{group} plays a step of this chain ({scope}): drop it, or give "
+                                         f"{UNPLAYED_FLAG} if it is meant (a whole team given for a segment)", False))
+    for key, path in checkpoints.items():
+        if ('checkpoint', key) in played:
+            continue
+        family = split_policy(key)[0]
+        problem = unplayed(f"--checkpoint {key}={path}", family)
+        if problem is not None and problem.sibling:
+            fixes = sorted({f"--checkpoint {slot if store.split_room(slot)[1] is not None else family}=PATH"
+                            for kind, slot in players[family] if kind == 'team'})
+            problem.text = (f"{problem.override}: {key} plays no step of this chain ({scope}): {played_by(family)} "
+                            f"{family}'s steps instead, so the chain would measure the team without the override: "
+                            f"give {' and '.join(fixes)} (the family's key plays every part and room of it)")
+        if problem is not None:
+            problems.append(problem)
+    return written, problems
+
+
+def check_scope(route: Route, checkpoints: Optional[Dict[str, str]] = None, team: Optional[dict] = None,
+                models_dir=None, allow_unplayed: bool = False):
+    """Raises ``RunnerError`` for an override that plays no step of a chain of ``route`` (``scope_problems``): one whose
+    family plays here by a slot no override sets (``patra@d3first`` on a chain past d3first's ``own_models_until``,
+    where ``patra@d3first:late`` plays: the arm would be the baseline), and, unless ``allow_unplayed``, one whose family
+    plays no step here at all.  Loads no model: an entry point checks it before it waits its turn."""
+    problems = [p for p in scope_problems(route, checkpoints, team, models_dir)[1] if p.sibling or not allow_unplayed]
+    if problems:
+        raise RunnerError('; '.join(p.text for p in problems))
+
+
 class ChainPool:
     """An ``EnvPool`` of chain runs of one route (one run per seed, shared by ``num_envs`` envs) and the policies
     acting in it.  ``run()`` plays every seed; watchers call ``play()`` and follow ``poll_events()`` themselves.

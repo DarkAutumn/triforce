@@ -56,7 +56,8 @@ from typing import Callable, Optional
 
 from . import paths, store
 from .eval_batch import (BatchError, Entry, Options, arrival, arrival_hearts, bare_state, batch_work,
-                         chain_entry, parse_target, read_runs, route_segments, run_batch, segment_starts)
+                         chain_entry, check_chain_scopes, parse_target, read_runs, route_segments, run_batch,
+                         segment_starts)
 from .jobs import announce
 from .paths import scratch
 
@@ -602,6 +603,11 @@ def main(argv=None) -> int:
     code = 0
     if not args.report_only:
         entries = selection.entries()
+        try:
+            check_chain_scopes(entries, args.models_dir)
+        except BatchError as error:
+            print(f"triforce select-checkpoint: error: {error}", file=sys.stderr)
+            return 2
         announce('batch', batch_work(entries), plan.options.batch)
         plan.chains_dir.mkdir(parents=True, exist_ok=True)
         code = run_batch(plan.options.batch, entries, logs_dir=args.logs_dir, cores=args.parallel,

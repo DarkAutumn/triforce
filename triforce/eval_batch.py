@@ -78,6 +78,7 @@ import subprocess
 import sys
 import time
 import traceback
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
@@ -325,6 +326,7 @@ class Entry:
     complete: Optional[Callable[[list], dict]] = None
     resume: Optional[Callable[[], Optional[tuple]]] = None
     builder: Optional[Callable[[], list]] = None    # computes ``commands`` at launch (the report)
+    chain: Optional[argparse.Namespace] = None      # a chain entry's eval-chain arguments (``check_chain_scopes``)
 
     def plan_entry(self, stream: str, log: Path, log_dir: Path) -> dict:
         """The entry's ``training.json`` run (status pending)."""
@@ -422,7 +424,10 @@ def chain_entry(name: Optional[str], args: list[str], options: Options, *, outpu
         args += ['--parallel', str(parallel)]
     prefix = [sys.executable, '-m', 'triforce.cli'] + (
         ['--models-dir', options.models_dir] if options.models_dir else [])
-    command = [*prefix, 'eval-chain', *args, '--output', str(tmp)]
+    # The batch checks every override against all its chains (``check_chain_scopes``): one that plays nothing in this
+    # chain's segment but does in another's is meant.
+    unplayed = [] if parsed.allow_unplayed else ['--allow-unplayed']
+    command = [*prefix, 'eval-chain', *args, *unplayed, '--output', str(tmp)]
 
     def prepare():
         for stale in (tmp, meta_path(tmp)):         # eval-chain refuses an existing --output
@@ -458,7 +463,47 @@ def chain_entry(name: Optional[str], args: list[str], options: Options, *, outpu
     fields = {'route': parsed.route, 'runs': parsed.runs, 'act': parsed.act, 'start_from': parsed.start_from,
               'stop_at': parsed.stop_at, 'power_on': bool(parsed.power_on), 'target': target}
     return Entry(name, 'chain', [command], parallel=parallel, total=parsed.runs, output=output, log=log,
-                 fields=fields, prepare=prepare, complete=complete, resume=resume)
+                 fields=fields, prepare=prepare, complete=complete, resume=resume, chain=parsed)
+
+
+def check_chain_scopes(entries: list[Entry], models_dir=None):
+    """Raises ``BatchError`` before any chain of ``entries`` plays (Scope88, ``runner.scope_problems``) for an override
+    (a chain's ``--checkpoint``, its team's spec: its ``--team``, else the store team in use) that plays no step of a
+    chain while its family plays there by a slot no override sets, and for one that plays no step of any chain naming
+    it (unless one of them allows it, ``--allow-unplayed``): a segment without its family is the other segments'."""
+    # pylint: disable=import-outside-toplevel
+    from . import paths, registry, store
+    from .cli import load_chain_route
+    from .runner import RunnerError, parse_overrides, power_on_options, scope_problems
+    errors, naming, allowed, unplayed = [], Counter(), set(), {}
+    for entry in entries:
+        args = entry.chain
+        if args is None:
+            continue
+        try:
+            team = store.team_of(args.team) if args.team else registry.team_in_use(models_dir)
+            checkpoints = parse_overrides(args.checkpoint)
+            if not checkpoints and not (team or {}).get('overrides'):
+                continue                # no override: nothing to check, no route to load
+            route = load_chain_route(args.route, args.stop_at, args.start_from, power_on_options(args),
+                                     clips=args.clips == 'on', clips_off_from=args.clips_off_from)
+            written, problems = scope_problems(route, checkpoints, team, models_dir)
+        except (RunnerError, store.StoreError, paths.MissingError) as error:
+            raise BatchError(f"chain {entry.name}: {error}") from None
+        naming.update(written)
+        if args.allow_unplayed:
+            allowed.update(written)
+        for problem in problems:
+            if problem.sibling:
+                errors.append(f"chain {entry.name}: {problem.text}")
+            else:
+                unplayed.setdefault(problem.override, []).append(problem.text)
+    for override, texts in unplayed.items():
+        if len(texts) == naming[override] and override not in allowed:
+            errors.append(texts[0] + ('' if len(texts) == 1 else f" (nor in the batch's {len(texts) - 1} other chains "
+                                                                   "naming it)"))
+    if errors:
+        raise BatchError('; '.join(errors))
 
 
 # What makes an evaluation result the same measurement as the one an entry would make (seeded episodes play the
@@ -1180,6 +1225,8 @@ def main(argv=None) -> int:
         if not _pending(args):      # pending only in the queue's dry call, which ends in announce
             registry.use_team(args.team, args.models_dir)
         entries = build_entries(args)
+        if not _pending(args):
+            check_chain_scopes(entries, args.models_dir)
         announce('batch', batch_work(entries), args.name)
         team = registry.team_in_use(args.models_dir)
         if team is not None:      # the job's turn has come: its folder in the store holds the outputs
