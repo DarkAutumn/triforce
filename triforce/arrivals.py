@@ -259,9 +259,16 @@ def read_manifest(root) -> Optional[dict]:
     return json.loads(path.read_text(encoding='utf-8')) if path.is_file() else None
 
 
+def harvest_model(task: dict) -> Optional[str]:
+    """The model a task's harvested folder must be a harvest of (``task``: its ``to_dict()``): ``harvested_from``
+    where it names one (a harvest of another model than its fitted table's), else ``arrivals_from``."""
+    named = task.get('harvested_from')
+    return named if named is not None else task.get('arrivals_from')
+
+
 def harvest_problems(root, model: Optional[str] = None, routes: Optional[list] = None) -> list[str]:
     """Why a reader must not use the harvest in ``root``, as lines (none: use it). ``model``: the model the reader
-    names as the source of its arrivals (a task's ``arrivals_from``; None: not named); ``routes``: the routes whose
+    names as the source of its arrivals (a task's ``harvest_model``; None: not named); ``routes``: the routes whose
     states the reader draws (None: any). A folder without a manifest is refused only for a reader that names a
     model: a chain's own ``--harvest`` writes none (a PPO arm's own arrivals), and what made it is then unknown."""
     manifest = read_manifest(root)

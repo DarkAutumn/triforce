@@ -8,8 +8,8 @@ A task (``specialists/<name>.yaml`` or an experiment's yaml) declares:
   glob that matched nothing was dropped and the family trained on the others).
 - ``harvested_fraction`` > 0: harvested start states the resets draw; **the family's harvested dir must hold some
   of its namespaces** (``check_harvested``; the native pool refuses too, at build and when a file goes missing under
-  a running pool), **and be a harvest it may draw** (2.0.3.0, ``triforce.arrivals``: of the model ``arrivals_from``
-  names, of its route, validated against today's route, walk and state format; M2, M3).
+  a running pool), **and be a harvest it may draw** (2.0.3.0, ``triforce.arrivals``: of the model ``harvested_from``
+  names, else ``arrivals_from``, of its route, validated against today's route, walk and state format; M2, M3).
 - ``ram_randomization.chain_hp`` / ``chain_bombs`` > 0 with ``arrivals_from`` naming a model (2.0.3.0): the seed
   resets draw hearts and bombs from the fitted table; **the namespace's table must be fitted from that model on
   today's route's steps** (``check_arrival_table``: before the refit such a task drew nothing from it without a word),
@@ -81,9 +81,9 @@ def check_harvested(config, states_dir=None) -> list[str]:
     """The harvested start states the family draws (``harvested_fraction`` > 0; none drawn: []); raises
     ``MissingInput`` when it draws them and its harvested dir holds none of its namespaces, or (2.0.3.0) when the
     harvest is not one it may draw (``arrivals.harvest_problems`` of the folder the family's states are in: the
-    harvest of another model than the task's ``arrivals_from``, of another route, or last validated against another
-    route, walk or state format than this checkout's; a task that names a model also needs the harvest to say what it
-    is of, its ``harvest.json``)."""
+    harvest of another model than the task's ``harvested_from``, else its ``arrivals_from``, of another route, or last
+    validated against another route, walk or state format than this checkout's; a task that names a model also needs
+    the harvest to say what it is of, its ``harvest.json``)."""
     if config.harvested_fraction <= 0:
         return []
     found = config.resolve_harvested_states(states_dir)
@@ -91,8 +91,9 @@ def check_harvested(config, states_dir=None) -> list[str]:
     if not found:
         raise MissingInput(f"{config.name} draws {config.harvested_fraction:.0%} of its resets from harvested start "
                            f"states and {folder} holds none ({_routes(config)}){_where('harvested', folder)}")
-    from .arrivals import harvest_problems  # pylint: disable=import-outside-toplevel
-    problems = harvest_problems(Path(folder).parent, config.arrivals_from, config.to_dict().get('state_routes'))
+    from .arrivals import harvest_model, harvest_problems  # pylint: disable=import-outside-toplevel
+    problems = harvest_problems(Path(folder).parent, harvest_model(config.to_dict()),
+                                config.to_dict().get('state_routes'))
     if problems:
         raise MissingInput(f"{config.name} draws {config.harvested_fraction:.0%} of its resets from harvested start "
                            f"states it may not draw: {'; '.join(problems)}")
