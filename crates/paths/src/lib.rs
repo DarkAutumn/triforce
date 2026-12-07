@@ -147,6 +147,13 @@ fn current_snapshot_in(kind: &str, shared: &Path) -> Option<PathBuf> {
     snapshot_in(kind, name.trim(), shared)
 }
 
+/// The folder of `kind`'s snapshot `name` in the store, whether installed or not (a reader that names a snapshot is
+/// refused by its own check when the folder is missing: `triforce.inputs.check_harvested`); the twin of
+/// `paths.data(kind, name)`'s path.
+pub fn snapshot_dir(kind: &str, name: &str) -> PathBuf {
+    shared_root().join("data").join(kind).join(name)
+}
+
 fn snapshot_in(kind: &str, name: &str, shared: &Path) -> Option<PathBuf> {
     let folder = shared.join("data").join(kind).join(name);
     (!name.is_empty() && folder.is_dir()).then_some(folder)

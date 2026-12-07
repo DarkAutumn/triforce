@@ -131,10 +131,11 @@ def pytest_configure(config):  # pylint: disable=unused-argument
         os.environ['TRIFORCE_MODELS_DIR'] = str(_session['team'] / 'models')
     _session['shared'] = tempfile.mkdtemp(prefix='triforce-shared-')
     pinned = paths.pins()       # this checkout's pins (triforce/data_pins.yaml): linked beside the current ones
+    named = _task_snapshots()   # and the harvested snapshots task files name (`harvested_snapshot`)
     for kind in paths.DATA_KINDS:
         name = paths.current_name(kind)
         linked = Path(_session['shared']) / 'data' / kind
-        for snapshot in {name, pinned.get(kind)} - {None}:
+        for snapshot in ({name, pinned.get(kind)} | (named if kind == 'harvested' else set())) - {None}:
             if (paths.data_root(kind) / snapshot).is_dir():
                 linked.mkdir(parents=True, exist_ok=True)
                 (linked / snapshot).symlink_to(paths.data_root(kind) / snapshot)
@@ -143,6 +144,18 @@ def pytest_configure(config):  # pylint: disable=unused-argument
     os.environ['TRIFORCE_SHARED'] = _session['shared']
     if not _controller(config):
         _pin_code()
+
+
+def _task_snapshots() -> set:
+    """The harvested snapshots the checkout's task files name (`harvested_snapshot: NAME` lines), for the session
+    store: a task drawing one the store holds is checked as the training would be."""
+    found = set()
+    for path in (ROOT / 'specialists').rglob('*.yaml'):
+        for line in path.read_text(encoding='utf-8').splitlines():
+            key, sep, value = line.split('#', 1)[0].partition(':')
+            if sep and key.strip() == 'harvested_snapshot' and value.strip():
+                found.add(value.strip())
+    return found
 
 
 def _pin_code():

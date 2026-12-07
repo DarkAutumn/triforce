@@ -945,9 +945,9 @@ def curriculum_tracks(trajectories: Optional[str]) -> Optional[Dict[str, str]]:
 
 def with_data(config, where: Where):
     """``config`` reading the store's harvested snapshot (``harvested_states: <snapshot>/<family>``) when the
-    training reads one and the yaml names no folder of its own; else as it is."""
+    training reads one and the yaml names no folder or snapshot of its own (``harvested_snapshot``); else as it is."""
     snapshot = where.snapshot('harvested')
-    if snapshot is None or config.harvested_states:
+    if snapshot is None or config.harvested_states or config.harvested_snapshot:
         return config
     return config.replace(harvested_states=str(snapshot / config.name))
 

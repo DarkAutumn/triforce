@@ -83,7 +83,14 @@ def check_harvested(config, states_dir=None) -> list[str]:
     harvest is not one it may draw (``arrivals.harvest_problems`` of the folder the family's states are in: the
     harvest of another model than the task's ``harvested_from``, else its ``arrivals_from``, of another route, or last
     validated against another route, walk or state format than this checkout's; a task that names a model also needs
-    the harvest to say what it is of, its ``harvest.json``)."""
+    the harvest to say what it is of, its ``harvest.json``). A task naming a store snapshot (``harvested_snapshot``)
+    that the store does not hold is refused whatever its share."""
+    if config.harvested_snapshot is not None:
+        try:
+            paths.data('harvested', config.harvested_snapshot)
+        except paths.MissingError as error:
+            raise MissingInput(f"{config.name} names harvested_snapshot {config.harvested_snapshot!r}: {error}") \
+                from error
     if config.harvested_fraction <= 0:
         return []
     found = config.resolve_harvested_states(states_dir)
