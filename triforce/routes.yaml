@@ -867,11 +867,16 @@ bomb_rules:
 # out of Dungeon 5 82.3% -> 89.3% of 1000 runs, +7.0 +- 1.5, and faster; the networks' own play walked out of 0x0b in
 # 120 of 1073 visits).  The docks stay helped on today's team (unaided: 0 of 1000 on both dock legs; "I want the docks
 # to stay for current version", the owner).  The fresh generation (this line of work, round 40): the docks unaided
-# too, the networks time the plays themselves.
+# too, the networks time the plays themselves.  `ganon_opening: true` (GanonScout, Dec 8; the owner: "ensure that the
+# ganon fight does the walk-stab right off to get one hit out of the way"; backlog "Ganon 9x42: the opening
+# walk-stab"): on the first decision of Ganon's fight, Link on the S door's column, the mask is SWORD W alone and the
+# executor walks up the X $78 column to row $6D and left to X $70 before the swing (zelda::objectives::ganon_opening,
+# zelda::executor::Executor::ganon_opening): forced, unlike the whirlwinds, for the owner's "every time".
 macros:
   d3first:
     whirlwinds: [{level: 0, room: '0x0b'}, {level: 0, room: '0x22'}]
     unaided_docks: true
+    ganon_opening: true
 # clips-gauntlet (round 21, docs/experiments/round21-gauntlet.md): an experiment route, not a way through the game.  Two
 # steps per (room, entry): a specialist naming it (`route: clips-gauntlet`) draws one of the two exits at every
 # reset.  Entered from W the target is E or S, entered from E it is W or S.

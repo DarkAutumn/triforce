@@ -109,6 +109,18 @@ def test_group_expands_to_its_members_on_its_route():
     assert train.expand_group(args) is None and args.families == ['zol']
 
 
+def test_a_group_member_takes_an_arms_task_file():
+    # GanonScout (Dec 8): an experiment arm trains a group with one member's file swapped for its own.
+    arm = 'specialists/experiments/ganon-scout/mask.yaml'
+    args = train.parse_args(['--name', 'x', '--group', 'ganon', '--task', f'ganon@d3first={arm}'])
+    train.expand_group(args)
+    assert args.families == [f'ganon@d3first={arm}'] and args.state_route == 'd3first'
+    with pytest.raises(SystemExit, match='a member of --group ganon'):
+        train.expand_group(train.parse_args(['--name', 'x', '--group', 'ganon', '--task', f'zol@d3first={arm}']))
+    with pytest.raises(SystemExit, match='without --group'):
+        train.expand_group(train.parse_args(['--name', 'x', '--families', 'zol', '--task', f'zol={arm}']))
+
+
 GENERATION = {'arch': 'hitnet', 'arch_config': {'tokens': ['type', 'features', 'rel', 'threat', 'chase', 'shooter',
                                                            'wizzrobe'],
                                                 'feed': True, 'room': True, 'hidden_dim': 768},

@@ -138,6 +138,10 @@ pub struct Session<N: Nes> {
     /// warp`; None: none): round 36's dock warp ([`dock_warp_mask`], [`unaided_dock_mask`]) or round 40's whirlwind
     /// macro ([`crate::whirlwind::macro_facing`]). The env sets it every step.
     warp: Option<Warp>,
+    /// The route plays the opening walk-stab in Ganon's room (GanonScout, Dec 8; routes.yaml `macros: {ganon_opening:
+    /// true}`, the env sets it): where `crate::objectives::ganon_opening` holds, the mask is SWORD W alone and the
+    /// executor walks the line before the swing (`crate::executor::Executor::ganon_opening`).
+    ganon_opening: bool,
     /// ARROW only facing these ways ([`Direction::value`] bits), round 27: the route's rule
     /// (`crate::objectives::GameCompletion::arrow_facings`: N in Gohma's room, whose eye an arrow reaches only from
     /// below); None: every way the game allows.  The env sets it every step.
@@ -184,6 +188,7 @@ impl<N: Nes> Session<N> {
             on_demand: crate::cheats::OnDemand::NONE,
             recorder_facings: None,
             warp: None,
+            ganon_opening: false,
             arrow_facings: None,
             candle_facings: None,
             vetoed_doorways: 0,
@@ -366,6 +371,21 @@ impl<N: Nes> Session<N> {
         self.warp = warp;
         self.executor.warp = warp;
         self.refresh_mask();
+    }
+
+    /// The route plays the opening walk-stab in Ganon's room (the `ganon_opening` field's); the mask is recomputed
+    /// when it changes.
+    pub fn set_ganon_opening(&mut self, on: bool) {
+        if self.ganon_opening != on {
+            self.ganon_opening = on;
+            self.refresh_mask();
+        }
+    }
+
+    /// Invisible Ganon is no enemy near for the executor's `enemy-near` (`obs.ganon_masked`, GanonScout, Dec 8;
+    /// `crate::executor::Executor::ganon_unseen`).
+    pub fn set_ganon_masked(&mut self, on: bool) {
+        self.executor.ganon_unseen = on;
     }
 
     /// The facings RECORDER is kept to (None: the game state's rule, the `recorder_facings` field's); the mask is
@@ -699,6 +719,7 @@ impl<N: Nes> Session<N> {
         let action = action.resolved(&prev);
         let (total, steps) = (self.total_frames, self.steps);
         self.executor.dock_clips = self.clips_effective();
+        self.executor.ganon_opening = self.ganon_opening && crate::objectives::ganon_opening(&prev);
         let result = match self.executor.execute(&mut self.machine, &action, &prev, &mut capture(total, steps)) {
             Ok(result) => result,
             Err(e) => {
@@ -882,6 +903,11 @@ impl<N: Nes> Session<N> {
             }
             Some(Warp::Dock { level, unaided: true }) => unaided_dock_mask(&mut mask, state, level, self.clips_effective()),
             Some(Warp::Whirlwind { .. }) | None => {}
+        }
+        // The opening walk-stab (GanonScout, Dec 8): SWORD W alone, which the executor plays as the whole line.
+        if self.ganon_opening && !shoved && crate::objectives::ganon_opening(state) {
+            mask = ActionMask::default();
+            mask.allow(ActionKind::Sword, Some(Direction::W));
         }
         mask
     }

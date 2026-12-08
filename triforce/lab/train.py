@@ -93,6 +93,8 @@ def parse_args(argv=None):
                         help="the run's tasks (or --group)")
     parser.add_argument('--group', default=None, metavar='NAME',
                         help="a teacher of triforce/groups.yaml: its members are --families, its route --state-route")
+    parser.add_argument('--task', nargs='*', default=[], metavar='KEY=YAML',
+                        help="with --group: a member's task file instead of its own (an experiment arm extending it)")
     parser.add_argument('--all-routes', action='store_true',
                         help="let a task without state_routes draw every route's states (refused otherwise without "
                              "--state-route)")
@@ -444,10 +446,13 @@ RESUME_SEED_STRIDE = 1_000_003
 
 def expand_group(args) -> Optional[groups.Group]:
     """``--group NAME``: its members become ``--families`` and its route ``--state-route`` (refused beside
-    ``--families`` or another ``--state-route``); without it ``--families`` names the tasks."""
+    ``--families`` or another ``--state-route``); ``--task KEY=YAML`` gives a member another task file (an experiment
+    arm: a file that extends the member's own, GanonScout, Dec 8). Without it ``--families`` names the tasks."""
     if args.group is None:
         if not args.families:
             raise SystemExit("name the run's tasks: --families KEY[=YAML]... or --group NAME (triforce/groups.yaml)")
+        if args.task:
+            raise SystemExit("--task KEY=YAML is a group member's file: without --group name it in --families")
         return None
     if args.families:
         raise SystemExit(f"--group {args.group} and --families: one or the other (a group's members are its tasks)")
@@ -455,7 +460,16 @@ def expand_group(args) -> Optional[groups.Group]:
     if args.state_route not in (None, group.route):
         raise SystemExit(f"--group {group.name} plays route {group.route}'s states, not --state-route "
                          f"{args.state_route}")
-    args.families, args.state_route = list(group.members), group.route
+    members = list(group.members)
+    tasks = {}
+    for item in args.task:
+        key, _, path = item.partition('=')
+        key = registry.canonical_policy(key)
+        if key not in members or not path:
+            raise SystemExit(f"--task {item}: KEY=YAML for a member of --group {group.name} ({', '.join(members)})")
+        tasks[key] = path
+    args.families = [f'{m}={tasks[m]}' if m in tasks else m for m in members]
+    args.state_route = group.route
     return group
 
 

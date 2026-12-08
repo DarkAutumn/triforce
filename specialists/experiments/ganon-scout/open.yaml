@@ -1,0 +1,3 @@
+# GanonScout's OPEN arm: the shared task with Ganon's RAM position and heading shown as 2.0.3.0 shows them.
+extends: _ganon.yaml
+obs: {ganon_masked: false}

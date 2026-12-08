@@ -25,6 +25,7 @@ use crate::specialist_env::{decisions_json, linger_json};
 use crate::start_states::{StateName, StateStore, harvest_filename, state_entry, state_visit};
 use rand_chacha::ChaCha8Rng;
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1478,6 +1479,10 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         // unaided docks of the route's `macros:` (`zelda::Session::set_warp`).
         let warp = self.objectives.as_ref().and_then(|gc| gc.warp(self.session.state()));
         self.session.set_warp(warp);
+        // GanonScout (Dec 8): the opening walk-stab of the route's `macros:`, and the acting specialist's
+        // `obs.ganon_masked` for the executor's `enemy-near`.
+        self.session.set_ganon_opening(self.objectives.as_ref().is_some_and(|gc| gc.ganon_opening()));
+        self.session.set_ganon_masked(self.current.as_ref().is_some_and(|c| c.config.obs.ganon_masked));
         // Round 27: ARROW's facings by the route (N under a Gohma) and the doorways MOVE keeps out of.
         let arrows = self.objectives.as_ref().and_then(|gc| gc.arrow_facings(self.session.state()));
         self.session.set_arrow_facings(arrows);
@@ -1746,7 +1751,8 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
                 self.builder = ObservationBuilder::new(config.obs.objective, config.obs.target)
                     .with_hidden_positions(config.obs.hidden_positions)
                     .with_threat(config.obs.threat)
-                    .with_chase(config.obs.chase);
+                    .with_chase(config.obs.chase)
+                    .with_ganon_masked(config.obs.ganon_masked);
                 self.track = match self.rewards {
                     true => Some(RewardTrack::new(config.clone(), &state, &objective).map_err(|e| e.0)?),
                     false => None,
@@ -1761,13 +1767,9 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             self.aimless.reset(&at, || linger_wavefront(&state, &objective, None));
             self.aimless_at = Some(at);
             if fresh {
-                let wavefront = self.target_wavefront(&objective);
-                obs = self.builder.reset(
-                    &state,
-                    &objective,
-                    wavefront.as_ref(),
-                    self.session.mask(),
-                );
+                let seen = self.seen_objective(&objective);
+                let wavefront = self.target_wavefront(&seen);
+                obs = self.builder.reset(&state, &seen, wavefront.as_ref(), self.session.mask());
             } else {
                 obs = self.build_obs(&objective);
             }
@@ -1867,22 +1869,25 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
     }
 
     fn build_obs(&mut self, objective: &Objective) -> Observation {
-        let wavefront = self.target_wavefront(objective);
+        let seen = self.seen_objective(objective);
+        let wavefront = self.target_wavefront(&seen);
         match &self.change {
-            Some(change) => self.builder.build(
-                change,
-                self.session.state(),
-                objective,
-                wavefront.as_ref(),
-                self.session.mask(),
-            ),
+            Some(change) => {
+                self.builder.build(change, self.session.state(), &seen, wavefront.as_ref(), self.session.mask())
+            }
             // Same specialist, no step yet: only reachable at reset, where the switch branch runs instead.
             None => {
                 let state = self.session.state().clone();
-                self.builder
-                    .reset(&state, objective, wavefront.as_ref(), self.session.mask())
+                self.builder.reset(&state, &seen, wavefront.as_ref(), self.session.mask())
             }
         }
+    }
+
+    /// The objective the acting specialist's observation is given (`objective::observed_objective`: Ganon's targets
+    /// where the watch has him while he is hidden, under its `obs.ganon_masked`).
+    fn seen_objective<'a>(&self, objective: &'a Objective) -> Cow<'a, Objective> {
+        let masked = self.current.as_ref().is_some_and(|c| c.config.obs.ganon_masked);
+        objective::observed_objective(objective, self.session.state(), masked)
     }
 
     /// The wavefront the acting specialist's `target` observation reads (as its env attaches it, dropped items

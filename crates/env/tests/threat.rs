@@ -102,7 +102,7 @@ impl Room {
             }
             watch.frame(&ram);
         }
-        let block = threat_block(&self.ram, &self.grid, &self.feats, &[false; NUM_ENTITY_SLOTS], &watch, PARAMS);
+        let block = threat_block(&self.ram, &self.grid, &self.feats, &[false; NUM_ENTITY_SLOTS], &watch, PARAMS, false);
         let row: [f32; ENTITY_THREAT_SIZE] = block[i];
         let names = &feature_names().entity_threat;
         move |n: &str| row[names.iter().position(|x| x == n).unwrap()]

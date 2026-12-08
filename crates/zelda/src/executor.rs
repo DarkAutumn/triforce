@@ -92,6 +92,9 @@ const MAX_DOCK_PLAYS: u32 = 3;
 /// Frames the dock warp waits after its last play for the whirlwind to pick Link up (it reaches X `$7E` about 70
 /// frames after the freeze with its spawn cloud; a cap, never reached in play).
 const MAX_DOCK_WAIT_FRAMES: u32 = 200;
+/// Frames in a row the opening walk-stab's walk may leave Link where he was before it gives up on that leg
+/// ([`Executor::walk_ganon_opening`]; Link's walk moves him on every frame or two).
+const MAX_OPENING_STILL_FRAMES: u32 = 8;
 const ADDR_LADDER_SLOT: usize = 0x64;
 const OBJ_X: usize = 0x70;
 const OBJ_Y: usize = 0x84;
@@ -336,7 +339,8 @@ struct FrameWatch {
 }
 
 impl FrameWatch {
-    fn new(ram: &[u8; 0x800]) -> FrameWatch {
+    /// `ganon_unseen`: invisible Ganon is no enemy near (`obs.ganon_masked`, [`Executor::ganon_unseen`]).
+    fn new(ram: &[u8; 0x800], ganon_unseen: bool) -> FrameWatch {
         let mut w = FrameWatch {
             mode: ram[ADDR_MODE],
             location: ram[ADDR_LOCATION],
@@ -365,6 +369,9 @@ impl FrameWatch {
             }
             let slot = i + 1;
             if id <= 0x48 && ram[OBJ_SPAWN_STATE + slot] != 0 {
+                continue;
+            }
+            if ganon_unseen && crate::object_rules::ganon_unseen(ram, slot) {
                 continue;
             }
             let dx = ram[OBJ_X + slot] as i32 - lx;
@@ -430,6 +437,14 @@ pub struct Executor<S> {
     /// The session offers CLIP (`crate::Session::clips_effective`, set before every action): a dock-warp step's MOVE
     /// W or E stops on the clip's column only then ([`Executor::run_timed`]).
     pub dock_clips: bool,
+    /// Invisible Ganon is no enemy near: no MOVE or WAIT ends `enemy-near` for him (GanonScout, Dec 8: the MASK arm's
+    /// `obs.ganon_masked`, kept by `crate::Session::set_ganon_masked`; `crate::object_rules::ganon_unseen`). The
+    /// interrupt shows in the observation's `history`: one bit of where he is.
+    pub ganon_unseen: bool,
+    /// This action is the opening walk-stab (GanonScout, Dec 8; routes.yaml `macros: {ganon_opening: true}`, set by
+    /// `crate::Session::act` for the one decision `crate::objectives::ganon_opening` names, cleared by the action): a
+    /// SWORD walks the line first ([`Executor::walk_ganon_opening`]), then swings.
+    pub ganon_opening: bool,
     /// The latched buttons (A, B, Select, Start) the game read as held when this action began
     /// ([`latched_held`]): the action's first frame that presses one of them is preceded by one frame of no buttons.
     release: u8,
@@ -459,6 +474,8 @@ impl<S> Default for Executor<S> {
             vetoed_doorways: 0,
             warp: None,
             dock_clips: false,
+            ganon_unseen: false,
+            ganon_opening: false,
             release: 0,
         }
     }
@@ -510,6 +527,7 @@ impl<S> Executor<S> {
             let in_shove = timed && m.read(ADDR_LINK_SHOVE_DIR) != 0;
             let mut clip = None;
             let mut menu_frames = 0;
+            let opening = std::mem::take(&mut self.ganon_opening) && action.kind == ActionKind::Sword;
             let interrupt = if action.kind == ActionKind::Clip {
                 // The overworld's one N clip, the dock warp's (round 36), is offered only on a dock-warp step.
                 let target = skip_target(state, action.direction).or_else(|| {
@@ -523,9 +541,15 @@ impl<S> Executor<S> {
             } else if timed {
                 self.run_timed(m, action, state)
             } else {
-                let (interrupt, frames) = self.run_attack(m, action, state);
-                menu_frames = frames;
-                interrupt
+                let walked = if opening { self.walk_ganon_opening(m) } else { None };
+                match walked {
+                    Some(interrupt) => Some(interrupt),
+                    None => {
+                        let (interrupt, frames) = self.run_attack(m, action, state);
+                        menu_frames = frames;
+                        interrupt
+                    }
+                }
             };
             let control_frames = (m.frame - start) as u32;
             if interrupt != Some(Interrupt::GameOver) && !is_game_over_mode(m.read(ADDR_MODE)) {
@@ -702,7 +726,7 @@ impl<S> Executor<S> {
             && action.direction != Direction::None
             && action.direction != crate::actions::facing(state))
             .then(|| direction_buttons(action.direction));
-        let mut before = FrameWatch::new(m.ram());
+        let mut before = FrameWatch::new(m.ram(), self.ganon_unseen);
         let start_near = before.near;
         let mut stalled = 0;
         // A MOVE's frames of Link's shove (knockback) are not its own: the game reads no direction then
@@ -727,7 +751,7 @@ impl<S> Executor<S> {
             let pose = posing(m) && posed < MAX_POSE_FRAMES;
             let turning = turn.take();
             self.step(m, turning.unwrap_or(buttons), 1);
-            let after = FrameWatch::new(m.ram());
+            let after = FrameWatch::new(m.ram(), self.ganon_unseen);
             if let Some(i) = detect_interrupt(&before, &after, start_near) {
                 return Some(i);
             }
@@ -774,10 +798,10 @@ impl<S> Executor<S> {
     /// (asm:PushBlock_State0Idle) and a gravestone (asm:Rock_Update) read them, and a shove ends on the grid point
     /// before an unwalkable square: holding the MOVE's direction would push or lay what nobody chose (Review46).
     fn run_shove<N: Nes>(&mut self, m: &mut Machine<N>) -> Option<Interrupt> {
-        let mut before = FrameWatch::new(m.ram());
+        let mut before = FrameWatch::new(m.ram(), self.ganon_unseen);
         for _ in 0..MAX_SHOVE_FRAMES {
             self.step(m, 0, 1);
-            let after = FrameWatch::new(m.ram());
+            let after = FrameWatch::new(m.ram(), self.ganon_unseen);
             match detect_interrupt(&before, &after, 0) {
                 Some(i @ (Interrupt::GameOver | Interrupt::Transition | Interrupt::Damage)) => return Some(i),
                 _ if SCROLLING_MODES.contains(&after.mode) => return Some(Interrupt::Transition),
@@ -813,7 +837,7 @@ impl<S> Executor<S> {
             return (None, outcome);
         };
         let mut controller = Controller::new(target);
-        let mut before = FrameWatch::new(m.ram());
+        let mut before = FrameWatch::new(m.ram(), self.ganon_unseen);
         let (mut still, mut posed) = (0, 0);
         let mut abort = Some(ClipAbort::FrameCap);
         let mut interrupt = None;
@@ -826,7 +850,7 @@ impl<S> Executor<S> {
             if m.read(ADDR_LINK_STATUS) != 0 && posed < MAX_POSE_FRAMES {
                 posed += 1;
                 self.step(m, 0, 1);
-                let after = FrameWatch::new(m.ram());
+                let after = FrameWatch::new(m.ram(), self.ganon_unseen);
                 if let Some(i) = ended(&before, &after) {
                     interrupt = Some(i);
                     abort = Some(ClipAbort::Interrupted(i));
@@ -854,7 +878,7 @@ impl<S> Executor<S> {
                 Input::Release => 0,
             };
             self.step(m, buttons, 1);
-            let after = FrameWatch::new(m.ram());
+            let after = FrameWatch::new(m.ram(), self.ganon_unseen);
             if let Some(i) = ended(&before, &after) {
                 interrupt = Some(i);
                 // A block or ladder clip past its press, holding the heading, that runs on into the next room (4:$21's
@@ -887,6 +911,32 @@ impl<S> Executor<S> {
         let outcome =
             ClipOutcome { direction, kind: Some(target.kind), abort, presses: controller.presses, target: Some(target) };
         (interrupt, outcome)
+    }
+
+    /// The walk of the opening walk-stab ([`Executor::ganon_opening`]; C115): UP until Link's Y is
+    /// `crate::objectives::GANON_OPENING_ROW` or above, then LEFT until his X is
+    /// `crate::objectives::GANON_OPENING_STAB_X` or less, each frame watched as any walk is. A hit, a room change or
+    /// game over ends it (returned; no swing follows); so does a leg that stops moving him (a wall: the swing comes
+    /// from where he stands).
+    fn walk_ganon_opening<N: Nes>(&mut self, m: &mut Machine<N>) -> Option<Interrupt> {
+        use crate::objectives::{GANON_OPENING_ROW, GANON_OPENING_STAB_X};
+        let mut before = FrameWatch::new(m.ram(), self.ganon_unseen);
+        let start_near = before.near;
+        for (pad, addr, to) in [(buttons::UP, ADDR_LINK_Y, GANON_OPENING_ROW), (buttons::LEFT, ADDR_LINK_X, GANON_OPENING_STAB_X)] {
+            let mut still = 0;
+            while m.read(addr) > to && still < MAX_OPENING_STILL_FRAMES {
+                self.step(m, pad, 1);
+                let after = FrameWatch::new(m.ram(), self.ganon_unseen);
+                if let Some(i @ (Interrupt::GameOver | Interrupt::Transition | Interrupt::Damage)) =
+                    detect_interrupt(&before, &after, start_near)
+                {
+                    return Some(i);
+                }
+                still = if after.link == before.link { still + 1 } else { 0 };
+                before = after;
+            }
+        }
+        None
     }
 
     /// An attack played with the controller alone ([`crate::attack`]; no RAM is written): the item sub-screen
@@ -924,7 +974,7 @@ impl<S> Executor<S> {
         // -> 0, the `$31` six frames), and the game reads A and B only once his state is 0 again (asm:Link_HandleInput):
         // those frames are waited out with nothing pressed, so the press that follows is a new one. So is the `$31`
         // tail a decision comes in after a catch (the mask offers the attacks there, `GameView::weapon_ready`).
-        let mut before = FrameWatch::new(m.ram());
+        let mut before = FrameWatch::new(m.ram(), self.ganon_unseen);
         let start_near = before.near;
         let (mut turns, mut posed) = (0, 0);
         let press = loop {
@@ -943,7 +993,7 @@ impl<S> Executor<S> {
                 }
             };
             self.step(m, input, 1);
-            let after = FrameWatch::new(m.ram());
+            let after = FrameWatch::new(m.ram(), self.ganon_unseen);
             match detect_interrupt(&before, &after, start_near) {
                 Some(i @ (Interrupt::GameOver | Interrupt::Transition | Interrupt::Damage)) => {
                     return (Some(i), menu_frames);
@@ -1042,7 +1092,7 @@ impl<S> Executor<S> {
             }
             frozen += self.play_recorder(m, buttons::B);
         }
-        let mut before = FrameWatch::new(m.ram());
+        let mut before = FrameWatch::new(m.ram(), self.ganon_unseen);
         let start_near = before.near;
         for _ in 0..MAX_DOCK_WAIT_FRAMES {
             let whirlwind = (1..=0x0B).any(|slot| m.read(OBJ_ID + slot) == OBJ_WHIRLWIND);
@@ -1050,7 +1100,7 @@ impl<S> Executor<S> {
                 break;
             }
             self.step(m, 0, 1);
-            let after = FrameWatch::new(m.ram());
+            let after = FrameWatch::new(m.ram(), self.ganon_unseen);
             match detect_interrupt(&before, &after, start_near) {
                 Some(i @ (Interrupt::GameOver | Interrupt::Transition | Interrupt::Damage)) => return (Some(i), frozen),
                 _ if SCROLLING_MODES.contains(&after.mode) => return (Some(Interrupt::Transition), frozen),
@@ -1354,8 +1404,8 @@ pub(crate) mod tests {
     }
 
     fn interrupt(before: &[u8; 0x800], after: &[u8; 0x800]) -> Option<Interrupt> {
-        let b = FrameWatch::new(before);
-        detect_interrupt(&b, &FrameWatch::new(after), b.near)
+        let b = FrameWatch::new(before, false);
+        detect_interrupt(&b, &FrameWatch::new(after, false), b.near)
     }
 
     /// Places object `slot` with `id` at (x, y).
@@ -1490,15 +1540,15 @@ pub(crate) mod tests {
         assert_eq!(interrupt(&before, &approach(120, 140, 1)), None);
         let near = approach(120, 140, 0);
         // Already near at the option start: no interrupt when it stays near.
-        let start = FrameWatch::new(&near);
+        let start = FrameWatch::new(&near, false);
         assert_eq!(
-            detect_interrupt(&start, &FrameWatch::new(&near), start.near),
+            detect_interrupt(&start, &FrameWatch::new(&near, false), start.near),
             None
         );
         // Near at the start, away, then back: still the same enemy, not a new approach.
-        let away = FrameWatch::new(&before);
+        let away = FrameWatch::new(&before, false);
         assert_eq!(
-            detect_interrupt(&away, &FrameWatch::new(&near), start.near),
+            detect_interrupt(&away, &FrameWatch::new(&near, false), start.near),
             None
         );
 
@@ -1511,6 +1561,28 @@ pub(crate) mod tests {
             close[OBJ_SPAWN_STATE + 5],
         ) = (125, 140, 3);
         assert_eq!(interrupt(&shot, &close), Some(Interrupt::EnemyNear));
+    }
+
+    /// `Executor::ganon_unseen` (GanonScout, Dec 8: the MASK arm's `obs.ganon_masked`): invisible Ganon coming close
+    /// ends a walk `enemy-near` only without it; shown by a hit, he does with it too.
+    #[test]
+    fn invisible_ganon_is_near_only_where_his_place_is_shown() {
+        const GANON_SCENE_PHASE: usize = 0x445;
+        const OBJ_TIMER: usize = 0x28;
+        let mut far = playable();
+        object(&mut far, 1, crate::enums::enemy::GANON, 200, 200);
+        far[GANON_SCENE_PHASE] = 2;
+        let mut close = far;
+        (close[OBJ_X + 1], close[OBJ_Y + 1]) = (120, 140);
+        let near = |unseen: bool, after: &[u8; 0x800]| {
+            let b = FrameWatch::new(&far, unseen);
+            detect_interrupt(&b, &FrameWatch::new(after, unseen), b.near)
+        };
+        assert_eq!(near(false, &close), Some(Interrupt::EnemyNear));
+        assert_eq!(near(true, &close), None);
+        let mut shown = close;
+        shown[OBJ_TIMER + 1] = 0x30;
+        assert_eq!(near(true, &shown), Some(Interrupt::EnemyNear));
     }
 
     /// `Nes` double whose frames run a script over RAM.

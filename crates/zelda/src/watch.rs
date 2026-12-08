@@ -107,12 +107,28 @@ pub const SHOT_BEAT: u8 = 32;
 pub const RED_WALKERS: [u8; 4] = [0x02, 0x04, 0x07, 0x08];
 /// The walking shooters' shoot timer when the shot leaves (asm:Shooter_RunShootTimer).
 const SHOT_LEAVES: u8 = 0x10;
+/// Ganon (asm:Ganon_Update) and his fireball (asm:Fireball_Shoot, `BossFireball`).
+const GANON: u8 = 0x3E;
+const BOSS_FIREBALL: u8 = 0x56;
+/// asm:Ganon_ScenePhase ($445): 0 and 1 the entry scene, 2 the fight.
+const GANON_SCENE_PHASE: usize = 0x445;
+/// asm:Ganon_ObjDyingCount ($42C + slot): nonzero once the silver arrow hit.
+const GANON_DYING_COUNT: usize = 0x42C;
+/// Where he jumps to when a hit's show or his brown phase ends: X by the frame counter's parity
+/// (asm:Ganon_StartXs: `$30` on an even frame, `$B0` on an odd one), Y `$A0` (asm:Ganon_RandomizeLocation).
+pub const GANON_START_XS: [u8; 2] = [0x30, 0xB0];
+pub const GANON_START_Y: u8 = 0xA0;
+/// The fireball is born this far right of him, on his own row (asm:Fireball_Shoot).
+const FIREBALL_OFFSET_X: u8 = 4;
 
 /// The tag of the watch's section of a `TFZSTATE` file (`zcore::state_file`).
 pub const SECTION: [u8; 4] = *b"WTCH";
 /// The version of the section's bytes: a `u16` LE before the `postcard` encoding of [`Watch`]. Any change of what a
-/// [`Watch`] serializes to bumps it (the module doc, "Adding a memory").
-pub const SECTION_VERSION: u16 = 1;
+/// [`Watch`] serializes to bumps it (the module doc, "Adding a memory"). 2: [`Memory::Ganon`] (GanonScout, Dec 8),
+/// appended to [`Memory`]'s variants, so a version 1 section is the same bytes as version 2 and is read as one.
+pub const SECTION_VERSION: u16 = 2;
+/// The versions [`Watch::decode`] reads: this one and those whose bytes are a subset of its encoding.
+const SECTION_VERSIONS_READ: [u16; 2] = [1, SECTION_VERSION];
 
 /// The memory of every monster slot, and the belief over the chase target.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -316,6 +332,159 @@ pub enum Memory {
     /// Gohma: updates since its eye last began to open (the counter to the next opening reloaded with `$C0 OR
     /// Random,X`, asm:Gohma_Update@DecNextOpenEyeCounter).
     Gohma { since: u32 },
+    /// Ganon: where a player who watched the fight can know he is ([`GanonMemory`]). Appended last: a version 1
+    /// section's bytes read the same ([`SECTION_VERSION`]).
+    Ganon(GanonMemory),
+}
+
+/// Ganon as a player who watched his fight knows him (GanonScout, Dec 8; docs/experiments/backlog.md "Ganon's hidden
+/// position and heading reach the network"): where he is, his heading and his turn counter, kept by his own rule
+/// from what is seen. While he is drawn (the entry scene, the 64 frames a sword hit shows him, brown, dying) his
+/// place is the place drawn. When a show or the brown phase ends he jumps to Y `$A0`, X by the frame counter's parity
+/// ([`GANON_START_XS`], asm:Ganon_RandomizeLocation). While he is hidden he moves as asm:Ganon_MoveAndShoot moves him:
+/// one step of his turn counter, a turn toward Link on its 64th step (the vertical axis while its bit 6 is set,
+/// asm:Wizzrobe_Blue_TurnTowardLink, aligned to a square when the heading changed), a pixel along his heading
+/// (asm:Wizzrobe_Blue_Move), reversed off a wall (asm:Wizzrobe_Blue_MoveAndCheckTile: blocks and water are passed);
+/// and a fireball he makes (type `$56`, on a frame whose counter is a multiple of 64) shows where he is: 4 pixels
+/// left of it (asm:Fireball_Shoot). His RAM position, heading and counter are read only while he is drawn, and once
+/// when the watch first sees him (his spawn, drawn in the scene; or a watch that starts mid-room with nothing saved,
+/// which counts from its first frame as if he had just been seen, as every memory of this module does).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GanonMemory {
+    pub x: u8,
+    pub y: u8,
+    /// His heading (asm:ObjDir: 1 right, 2 left, 4 down, 8 up; 0 before his first turn: he stands).
+    pub dir: u8,
+    /// His turn counter (asm:Wizzrobe_ObjBlueTurnCounter): a step on every frame he moves hidden.
+    pub counter: u8,
+    /// Frames he has moved hidden since his place was last known for certain (drawn, a jump spot, a fireball).
+    pub since: u32,
+    /// The fireballs that showed him elsewhere than the rule had him (the rule's misses).
+    pub corrections: u32,
+    /// His fight had begun on the frame watched before (asm:Ganon_ScenePhase 2): the scene's last frame sets it at its
+    /// end, and his first move comes on the frame after.
+    pub fighting: bool,
+    /// Frames he has moved hidden since his fight began (a watch that first sees him mid-fight starts it at his turn
+    /// counter: its first look).
+    pub walked: u32,
+}
+
+impl GanonMemory {
+    /// The first look at the Ganon in object slot `slot`: his place, heading and counter as RAM holds them.
+    fn seen(ram: &[u8], slot: usize) -> GanonMemory {
+        GanonMemory {
+            x: ram[OBJ_X + slot],
+            y: ram[OBJ_Y + slot],
+            dir: ram[OBJ_DIR + slot],
+            counter: ram[WIZZROBE_TURN_COUNTER + slot],
+            since: 0,
+            corrections: 0,
+            fighting: ram[GANON_SCENE_PHASE] >= 2,
+            walked: if ram[GANON_SCENE_PHASE] >= 2 { u32::from(ram[WIZZROBE_TURN_COUNTER + slot]) } else { 0 },
+        }
+    }
+
+    /// One step of his hidden walk (asm:Ganon_MoveAndShoot's call of asm:Wizzrobe_Blue_TurnSometimesAndMoveAndCheckTile
+    /// with ObjRemDistance 1): `link` is Link's place that frame (his update runs before the monsters'), `tiles`
+    /// PRG-RAM (the room's tiles; without them no wall is tested).
+    fn walk(&mut self, ram: &[u8], tiles: Option<&[u8]>, link: (u8, u8)) {
+        self.counter = self.counter.wrapping_add(1);
+        if self.counter & 0x3F == 0 {
+            let dir = if self.counter & 0x40 != 0 {
+                if self.y >= link.1 { 8 } else { 4 }
+            } else if self.x >= link.0 {
+                2
+            } else {
+                1
+            };
+            if dir != self.dir {
+                // asm:Wizzrobe_Blue_AlignWithNearestSquare.
+                self.dir = dir;
+                self.x = self.x.wrapping_add(8) & 0xF0;
+                self.y = (self.y.wrapping_add(8) & 0xF0).wrapping_sub(3);
+            }
+        }
+        self.step();
+        if self.dir != 0 && wizzrobe_wall(ram, tiles, self.x, self.y, self.dir) {
+            // Both axes reversed, and the step taken back.
+            if self.dir & 0x0C != 0 {
+                self.dir ^= 0x0C;
+            }
+            if self.dir & 0x03 != 0 {
+                self.dir ^= 0x03;
+            }
+            self.step();
+        }
+        self.since += 1;
+        self.walked += 1;
+    }
+
+    /// asm:Wizzrobe_Blue_Move for a cardinal heading.
+    fn step(&mut self) {
+        match self.dir {
+            1 => self.x = self.x.wrapping_add(1),
+            2 => self.x = self.x.wrapping_sub(1),
+            4 => self.y = self.y.wrapping_add(1),
+            8 => self.y = self.y.wrapping_sub(1),
+            _ => {}
+        }
+    }
+}
+
+/// The tile a Wizzrobe (or Ganon) at (`x`, `y`) heading `dir` tests is a wall it reverses off
+/// (asm:Wizzrobe_GetCollidableTileForDir: the point moved by asm:Wizzrobe_TileTestOffsetsX/Y, then
+/// asm:Tile_GetUnderObj, one tile at that point's X and Y + `$0B`; asm:Wizzrobe_Blue_MoveAndCheckTile: at or above
+/// RoomFirstUnwalkableTile and neither a block, `$B0-$B3`, nor water, `$F4` up, which he passes). False without the
+/// tiles.
+fn wizzrobe_wall(ram: &[u8], tiles: Option<&[u8]>, x: u8, y: u8, dir: u8) -> bool {
+    let Some(tiles) = tiles else { return false };
+    let (ox, oy): (u8, u8) = match dir {
+        1 => (0x0F, 0x04),
+        2 => (0x00, 0x04),
+        4 => (0x04, 0x08),
+        8 => (0x04, 0xF8),
+        _ => return false,
+    };
+    let (tx, ty) = (x.wrapping_add(ox), y.wrapping_add(oy).wrapping_add(0x0B));
+    let row = (ty.wrapping_sub(0x40) >> 3) as usize;
+    let column = (tx >> 3) as usize;
+    let tile = tiles.get(PLAY_AREA_TILES + column * 22 + row).copied().unwrap_or(0);
+    tile >= ram[FIRST_UNWALKABLE] && tile & 0xFC != 0xB0 && tile < 0xF4
+}
+
+/// One watched frame of the Ganon in object slot `slot` ([`GanonMemory`]): `prev` the slot's bytes the frame before,
+/// `fireball` the place of a fireball made on this frame.
+fn ganon_frame(g: &mut GanonMemory, ram: &[u8], tiles: Option<&[u8]>, slot: usize, prev: &Prev, tick: Tick, fireball: Option<(u8, u8)>) {
+    if !tick.updates {
+        return;
+    }
+    let fight = ram[GANON_SCENE_PHASE] >= 2;
+    let began = fight && !g.fighting;
+    g.fighting = fight;
+    let (state, timer) = (ram[OBJ_STATE + slot], ram[OBJ_TIMER + slot]);
+    if !fight || began || ram[GANON_DYING_COUNT + slot] != 0 || state != 0 || timer >= 2 {
+        // Drawn (the scene, dying, brown, shown after a hit): where he is is seen. The scene is his spawn, and his
+        // fight starts from it with the heading and counter his init left (none, 0) on the frame after the one that
+        // ended the scene.
+        (g.x, g.y, g.since) = (ram[OBJ_X + slot], ram[OBJ_Y + slot], 0);
+        if !fight || began {
+            (g.dir, g.counter, g.walked) = (ram[OBJ_DIR + slot], ram[WIZZROBE_TURN_COUNTER + slot], 0);
+        }
+        return;
+    }
+    if timer == 1 || prev.state != 0 {
+        // A hit's show ended (his timer's last frame) or the brown phase did: he jumped, and does not move this frame.
+        (g.x, g.y, g.since) = (GANON_START_XS[usize::from(ram[FRAME_COUNTER] & 1)], GANON_START_Y, 0);
+        return;
+    }
+    g.walk(ram, tiles, (ram[OBJ_X], ram[OBJ_Y]));
+    if let Some((fx, fy)) = fireball {
+        let at = (fx.wrapping_sub(FIREBALL_OFFSET_X), fy);
+        if at != (g.x, g.y) {
+            g.corrections += 1;
+        }
+        (g.x, g.y, g.since) = (at.0, at.1, 0);
+    }
 }
 
 /// The event that set a Goriya's ObjTimer.
@@ -421,9 +590,9 @@ impl Watch {
         let Some(version) = Watch::section_version(bytes) else {
             return Err("the watch's section is too short for its version".into());
         };
-        if version != SECTION_VERSION {
+        if !SECTION_VERSIONS_READ.contains(&version) {
             return Err(format!(
-                "the watch's section is version {version}, this build reads version {SECTION_VERSION} only"
+                "the watch's section is version {version}, this build reads versions {SECTION_VERSIONS_READ:?} only"
             ));
         }
         let (watch, rest): (Watch, _) =
@@ -543,6 +712,14 @@ impl Watch {
         &self.last_seen
     }
 
+    /// Ganon as a player who watched his fight knows him ([`GanonMemory`]), None in a room without him.
+    pub fn ganon(&self) -> Option<&GanonMemory> {
+        self.slots.iter().find_map(|s| match &s.memory {
+            Memory::Ganon(g) if s.kind == GANON => Some(g),
+            _ => None,
+        })
+    }
+
     /// Takes the observation's memory after an observation ([`LastSeen`]): the env's, after every one it builds.
     pub fn set_last_seen(&mut self, last_seen: LastSeen) {
         self.last_seen = last_seen;
@@ -604,6 +781,10 @@ impl Watch {
             Some(since) if ram[GAME_MODE] == 5 => Some((since + 1) % SHOT_BEAT),
             _ => None,
         };
+        // A fireball made on this frame (a new object of type `$56`): where Ganon is, 4 pixels left of it.
+        let fireball = (1..=SLOTS)
+            .find(|&slot| ram[OBJ_TYPE + slot] == BOSS_FIREBALL && self.slots[slot - 1].kind != BOSS_FIREBALL)
+            .map(|slot| (ram[OBJ_X + slot], ram[OBJ_Y + slot]));
         for slot in 1..=SLOTS {
             let s = &mut self.slots[slot - 1];
             let kind = ram[OBJ_TYPE + slot];
@@ -629,7 +810,12 @@ impl Watch {
                 decide(s, &mut self.belief, ram, tiles, slot, flag0);
                 shot(s, ram, slot, tick);
             }
-            s.memory.frame(kind, ram, slot, &s.prev, tick, &mut s.wish);
+            match &mut s.memory {
+                Memory::Ganon(g) => ganon_frame(g, ram, tiles, slot, &s.prev, tick, fireball),
+                // A Ganon watched before his memory existed (a version 1 section): a first look now.
+                Memory::None if kind == GANON => s.memory = Memory::Ganon(GanonMemory::seen(ram, slot)),
+                memory => memory.frame(kind, ram, slot, &s.prev, tick, &mut s.wish),
+            }
             s.prev = Prev::read(ram, slot);
         }
     }
@@ -819,6 +1005,7 @@ impl Memory {
             // A Gohma spawned since the room was entered has its counter at 0 (asm:Room_EnterCommon zeroes `$042C`):
             // its eye opens on its first update, so read it as past every reload.
             GOHMA_BLUE | GOHMA_RED => Memory::Gohma { since: if spawned { 2 * 0x100 } else { 0 } },
+            GANON => Memory::Ganon(GanonMemory::seen(ram, slot)),
             _ => Memory::None,
         }
     }
@@ -879,6 +1066,8 @@ impl Memory {
                     *since += 1;
                 }
             }
+            // Watched with the frame's fireballs and tiles (`ganon_frame`).
+            Memory::Ganon(_) => {}
         }
     }
 }
@@ -1482,7 +1671,7 @@ mod tests {
             other[..2].copy_from_slice(&version.to_le_bytes());
             assert_eq!(Watch::section_version(&other), Some(version));
             let refused = Watch::decode(&other).unwrap_err();
-            assert!(refused.contains(&format!("version {version}, this build reads version {SECTION_VERSION}")));
+            assert!(refused.contains(&format!("version {version}, this build reads versions {SECTION_VERSIONS_READ:?}")));
         }
         assert_eq!(Watch::section_version(&bytes[..1]), None);
         assert!(Watch::decode(&bytes[..1]).unwrap_err().contains("too short"));
@@ -1521,6 +1710,16 @@ mod tests {
             Memory::Aquamentus { since: 70, cloud: true },
             Memory::Wizzrobe(WizzrobeMemory { walked: 40, turn_seen: true }),
             Memory::Gohma { since: 200 },
+            Memory::Ganon(GanonMemory {
+                x: 0x50,
+                y: 0x5D,
+                dir: 4,
+                counter: 0x41,
+                since: 17,
+                corrections: 1,
+                fighting: true,
+                walked: 300,
+            }),
         ];
         for (k, memory) in memories.into_iter().enumerate() {
             w.slots[k] = Slot {
@@ -1548,10 +1747,17 @@ mod tests {
         assert_eq!(
             (SECTION_VERSION, bytes.len(), digest),
             // Re-pinned once for 2.0.3.0's three fields (beat, treasure_carrier, last_seen) with SECTION_VERSION kept
-            // at 1: no version 1 state was written before them (FableObs70).
-            (1, 3367, 12_413_334_931_669_668_616),
+            // at 1: no version 1 state was written before them (FableObs70). Version 2: `Memory::Ganon` (GanonScout).
+            (2, 3377, 12_881_921_402_903_750_245),
             "what a Watch serializes to changed: bump SECTION_VERSION and pin the new bytes"
         );
+        // A version 1 section (no Ganon memory) is version 1's bytes as pinned before, read as the same watch.
+        w.slots[6] = Slot::default();
+        let mut v1 = w.encode();
+        v1[..2].copy_from_slice(&1u16.to_le_bytes());
+        let digest = v1.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+        assert_eq!((v1.len(), digest), (3367, 12_413_334_931_669_668_616), "version 1's bytes");
+        assert_eq!(Watch::decode(&v1).unwrap(), w);
     }
 
     #[test]

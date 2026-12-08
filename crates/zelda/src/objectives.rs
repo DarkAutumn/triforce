@@ -988,6 +988,12 @@ impl GameCompletion {
         whirlwind_level(next).map(|level| (level, false))
     }
 
+    /// The route plays the opening walk-stab in Ganon's room (GanonScout, Dec 8; routes.yaml `macros: {ganon_opening:
+    /// true}`; `crate::Session::set_ganon_opening`, which plays it where [`ganon_opening`] says).
+    pub fn ganon_opening(&self) -> bool {
+        self.macros.ganon_opening
+    }
+
     /// The whirlwind step the engine plays in Link's room, if its step is one the engine plays, after
     /// [`GameCompletion::objectives`] for `state` (`crate::Session::set_warp`): a dock warp (round 36,
     /// docs/routes/d3first.md "The wrong warps"; unaided by the route's `macros: {unaided_docks: true}`, round 40), or a
@@ -2737,9 +2743,19 @@ const GANON_DYING_COUNT: u16 = 0x42C;
 const GANON_SCENE_PHASE: u16 = 0x445;
 /// `ObjTimer` (`$28` + slot): frames Ganon stays shown after a sword hit.
 const OBJ_TIMER: u16 = 0x28;
+/// asm:FrameCounter.
+const FRAME_COUNTER: u16 = 0x15;
 /// Where Ganon stands after the 64 frames a sword hit shows him (asm:Ganon_StartXs: X `$B0` when the hit landed on
 /// an even frame, `$30` on an odd one, Y `$A0`; walked, docs/routes/d9-fights-walks.md §4.3: 60 of 60).
 pub const GANON_JUMP_SPOTS: [(i32, i32); 2] = [(0x30, 0xA0), (0xB0, 0xA0)];
+/// The corner camp under each of [`GANON_JUMP_SPOTS`] (GanonScout, Dec 8; backlog "Ganon 9x42: the opening
+/// walk-stab, then only the sword and the silver arrow", zelda-asm/docs/enemies.md "Ganon", C112): Link facing up
+/// against the bottom wall inside the lower part of his sprite and out of his touch (Link's middle 13 pixels or more
+/// below his), X `$30`, `$38`, `$40` under the left spot and `$B0`, `$B8` under the right (`$C0` is behind the
+/// bottom-right statue), Y `$B5` or `$BD`. A swing pressed about 5 frames before he reappears there hits him on the
+/// first frame he can be hit again, Link unhurt.
+const GANON_CAMP_XS: [&[i32]; 2] = [&[0x30, 0x38, 0x40], &[0xB0, 0xB8]];
+const GANON_CAMP_YS: [i32; 2] = [0xB5, 0xBD];
 /// Zelda's object type (asm:Zelda_Update).
 const ZELDA: u8 = 0x37;
 
@@ -2782,23 +2798,119 @@ pub fn ganon(state: &GameView) -> Option<(&crate::game::Enemy, GanonPhase)> {
 ///   16-pixel monster at his position + 8 from. The sword's box and his touch treat him so
 ///   (asm:Ganon_CheckCollisions tests his middle, + 16); his own `ObjX` as a target would pull Link into the touch
 ///   box, 4 hearts.
-/// - Shown: the same for both spots he jumps to ([`GANON_JUMP_SPOTS`]); which one is the parity of the hit's frame,
-///   which the state after it does not hold.
+/// - Shown: the corner camp under the spot he jumps to (GanonScout, Dec 8: [`GANON_CAMP_XS`], [`ganon_next_spot`];
+///   until then both spots' body tiles). Which spot is the parity of the frame counter on his timer's last frame,
+///   which a player has: the frame counter (the observation's `frame_phase_*` in his room) and his timer (shown 64
+///   frames from the hit, the entity row's `phase_time`).
 /// - Brown: where one silver arrow kills him from ([`ganon_stand`]).
 /// - Dying: the tiles Link takes the Triforce of Power from (round 40, [`crate::game::take_tiles`]) where it will
 ///   show: at his position once his ashes are drawn, 8 right and 8 down of it before (asm:Ganon_UpdateDying moves
 ///   him onto the ashes at count $50 and shows the room item there at $A0).
 pub fn ganon_tiles(state: &GameView, g: &crate::game::Enemy, phase: GanonPhase) -> Vec<Tile> {
-    let body = |x: i32, y: i32| crate::game::overlap_tiles(Position::new(x + 8, y + 8), (2, 2));
     match phase {
-        GanonPhase::Shown => GANON_JUMP_SPOTS.iter().flat_map(|&(x, y)| body(x, y)).collect(),
+        GanonPhase::Shown => ganon_camp_tiles(ganon_next_spot(state, g)),
         GanonPhase::Brown => ganon_stand(state, g),
-        GanonPhase::Scene | GanonPhase::Hidden => body(g.position.x, g.position.y),
+        GanonPhase::Scene | GanonPhase::Hidden => ganon_body_tiles(g.position.x, g.position.y),
         GanonPhase::Dying => {
             let shift = if state.peek(GANON_DYING_COUNT + u16::from(g.index)) < 0x50 { 8 } else { 0 };
             let ashes = Position::new(g.position.x + shift, g.position.y + shift);
             crate::game::take_tiles(ashes, crate::game::Take::Box, state.link_bounds())
         }
+    }
+}
+
+/// The tiles a stab reaches Ganon at (`x`, `y`) from ([`ganon_tiles`], Hidden).
+fn ganon_body_tiles(x: i32, y: i32) -> Vec<Tile> {
+    crate::game::overlap_tiles(Position::new(x + 8, y + 8), (2, 2))
+}
+
+/// The opening walk-stab's line (GanonScout, Dec 8; backlog "Ganon 9x42: the opening walk-stab", C115): from Link's
+/// place at control by the S door, up the X `$78` column to row `$6D`, left to X `$70`, one stab: it lands 71 frames
+/// after control, just after Ganon's first step off his spawn (`$50`, `$5D`) toward Link. That spawn is the route's
+/// (827 of 827 arrivals: the spawn cycle the level's path brings, zelda-asm/docs/enemies.md "Ganon"); a training reset
+/// draws the others too (the reset rule's `others` for 9x42), where the network plays from control.
+pub const GANON_OPENING_SPAWN: (u8, u8) = (0x50, 0x5D);
+pub const GANON_OPENING_COLUMN: u8 = 0x78;
+pub const GANON_OPENING_ROW: u8 = 0x6D;
+pub const GANON_OPENING_STAB_X: u8 = 0x70;
+/// The opening plays on a decision this many of his hidden frames into the fight at most (the first decision comes
+/// on control, a frame or two in).
+const GANON_OPENING_WINDOW: u32 = 16;
+/// asm:ObjHP: Ganon's sword-phase hit counter, `$F0` until the first hit.
+const OBJ_HP: u16 = 0x485;
+const GANON_FULL_HP: u8 = 0xF0;
+
+/// The opening walk-stab plays on this decision ([`GANON_OPENING_COLUMN`]): Ganon's fight has just begun (the watch
+/// counts his hidden frames, [`crate::watch::GanonMemory`]: under [`GANON_OPENING_WINDOW`]) on the route's spawn
+/// ([`GANON_OPENING_SPAWN`]: where the scene drew him, and he stands still for his first 63 frames), no hit has landed
+/// (his HP still `$F0`, blue, hidden) and Link stands below the row on the line's column, where control leaves him.
+/// What it reads a player has: where the scene showed him, the fight's frames, that he has not been hit, Link's place.
+pub fn ganon_opening(state: &GameView) -> bool {
+    let Some((g, GanonPhase::Hidden)) = ganon(state) else {
+        return false;
+    };
+    let fresh = state
+        .watch()
+        .ganon()
+        .is_some_and(|m| m.fighting && m.walked < GANON_OPENING_WINDOW && (m.x, m.y) == GANON_OPENING_SPAWN);
+    let (x, y) = (state.link.position.x, state.link.position.y);
+    fresh
+        && state.peek(OBJ_HP + u16::from(g.index)) == GANON_FULL_HP
+        && x == i32::from(GANON_OPENING_COLUMN)
+        && y > i32::from(GANON_OPENING_ROW)
+}
+
+/// Which of [`GANON_JUMP_SPOTS`] the Ganon shown after a sword hit jumps to: the frame counter's parity on his timer's
+/// last frame (asm:Ganon_RandomizeLocation), `timer - 1` frames from now (both count once a frame; a pause stops his
+/// timer alone, and nothing pauses in his room while he is shown: the item screen opens only for the brown phase's
+/// arrow).
+pub fn ganon_next_spot(state: &GameView, g: &crate::game::Enemy) -> usize {
+    let timer = state.peek(OBJ_TIMER + u16::from(g.index));
+    usize::from(state.peek(FRAME_COUNTER).wrapping_add(timer.saturating_sub(1)) & 1)
+}
+
+/// Link's tiles of the corner camp under jump spot `spot` ([`GANON_CAMP_XS`], [`GANON_CAMP_YS`]).
+pub fn ganon_camp_tiles(spot: usize) -> Vec<Tile> {
+    GANON_CAMP_XS[spot]
+        .iter()
+        .flat_map(|&x| GANON_CAMP_YS.iter().map(move |&y| Position::new(x, y).tile()))
+        .collect()
+}
+
+/// The fight objective as a player can know it while Ganon is hidden (GanonScout, Dec 8: the MASK arm's
+/// `obs.ganon_masked`, `env::objective::observed`): his targets, [`ganon_tiles`]'s for his RAM position, moved to where
+/// the watch's memory of him has him ([`crate::watch::GanonMemory`]: his last place drawn, walked on by his rule and
+/// corrected by his fireballs). Nothing changes while he is drawn or not in the room. Without a memory of him (none
+/// once the watch has seen his slot) the targets are both spots a hit's show ends at.
+pub fn mask_hidden_ganon(objective: &mut Objective, state: &GameView) {
+    let Some((g, GanonPhase::Hidden)) = ganon(state) else {
+        return;
+    };
+    let role = Role::Monster { slot: g.index, kind: crate::enums::enemy::GANON };
+    let old: BTreeSet<Target> = objective.labels.iter().filter(|(_, r)| *r == role).map(|(t, _)| *t).collect();
+    if old.is_empty() {
+        return;
+    }
+    let in_targets = old.iter().any(|t| objective.targets.contains(t));
+    let shaping = old.iter().any(|t| objective.pbrs_targets.contains(t));
+    objective.labels.retain(|(_, r)| *r != role);
+    let kept: BTreeSet<Target> = objective.labels.iter().map(|(t, _)| *t).collect();
+    for t in old.iter().filter(|t| !kept.contains(t)) {
+        objective.targets.remove(t);
+        objective.pbrs_targets.remove(t);
+    }
+    let tiles = match state.watch().ganon() {
+        Some(m) => ganon_body_tiles(i32::from(m.x), i32::from(m.y)),
+        None => GANON_JUMP_SPOTS.iter().flat_map(|&(x, y)| ganon_body_tiles(x, y)).collect(),
+    };
+    for (t, r) in aims(tiles, role) {
+        if in_targets {
+            objective.targets.insert(t);
+        }
+        if shaping {
+            objective.pbrs_targets.insert(t);
+        }
+        objective.labels.push((t, r));
     }
 }
 

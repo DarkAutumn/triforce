@@ -776,7 +776,7 @@ pub fn danger_blocks<'py>(
         g.as_flattened_mut().copy_from_slice(&grid[i * grid_n..(i + 1) * grid_n]);
         let mut f = [[0f32; ENTITY_FEATURE_SIZE]; NUM_ENTITY_SLOTS];
         f.as_flattened_mut().copy_from_slice(&feats[i * feat_n..(i + 1) * feat_n]);
-        let (r, c) = env::observation::danger_blocks(&ram[i * ram_n..(i + 1) * ram_n], &g, &f);
+        let (r, c) = env::observation::danger_blocks(&ram[i * ram_n..(i + 1) * ram_n], &g, &f, false);
         rel.extend_from_slice(r.as_flattened());
         con.extend_from_slice(c.as_flattened());
     }
@@ -836,7 +836,7 @@ pub fn threat_blocks<'py>(
         g.as_flattened_mut().copy_from_slice(&grid[i * grid_n..(i + 1) * grid_n]);
         let mut f = [[0f32; ENTITY_FEATURE_SIZE]; NUM_ENTITY_SLOTS];
         f.as_flattened_mut().copy_from_slice(&feats[i * feat_n..(i + 1) * feat_n]);
-        let t = env::observation::threat_block(&ram[i * RAM..(i + 1) * RAM], &g, &f, &none, &watch, params);
+        let t = env::observation::threat_block(&ram[i * RAM..(i + 1) * RAM], &g, &f, &none, &watch, params, false);
         out.extend_from_slice(t.as_flattened());
     }
     Ok(PyArray::from_vec(py, out).reshape([n, NUM_ENTITY_SLOTS, ENTITY_THREAT_SIZE])?.into_any())
@@ -994,6 +994,13 @@ impl PyWatch {
     /// Forgets every frame fed (a load).
     fn reset(&self) {
         self.inner.lock().reset();
+    }
+
+    /// Ganon as a player who watched his fight knows him (`zelda::watch::GanonMemory`), with the memory as it stands:
+    /// `(x, y, dir, counter, since, corrections)`, None in a room without him. For
+    /// `scripts/experiments/ganon_scout/predictor.py`.
+    fn ganon(&self) -> Option<(u8, u8, u8, u8, u32, u32)> {
+        self.inner.lock().ganon().map(|g| (g.x, g.y, g.dir, g.counter, g.since, g.corrections))
     }
 
     /// Schema 12, per RAM row of `N` (`zelda::watch::Watch::treasure_carrier_seen` with the memory as it stands): the

@@ -1348,13 +1348,17 @@ pub struct Macros {
     /// dock, WAIT forced while a shot flies) and their plays are offered beside the family's own actions
     /// (`crate::whirlwind::Warp::Dock`'s `unaided`).
     pub unaided_docks: bool,
+    /// `ganon_opening: true` (GanonScout, Dec 8; backlog "Ganon 9x42: the opening walk-stab"): on the first decision
+    /// of Ganon's fight, Link on the S door's column (`crate::objectives::ganon_opening`), the mask is SWORD W alone and
+    /// the executor walks the opening line before the swing (`crate::executor::Executor::ganon_opening`).
+    pub ganon_opening: bool,
 }
 
 impl Macros {
     /// The `macros:` entry `v` of the route `route`, whose `whirlwinds` must be its steps' whirlwind rooms.
     fn parse(route: &str, v: &Value, steps: &[RouteStep]) -> Result<Macros, MapError> {
         let what = format!("routes.yaml: macros: {route}");
-        check_keys(v, &["whirlwinds", "unaided_docks"], &what)?;
+        check_keys(v, &["whirlwinds", "unaided_docks", "ganon_opening"], &what)?;
         let mut whirlwinds = BTreeSet::new();
         if let Some(list) = get(v, "whirlwinds") {
             let Some(list) = list.as_sequence() else {
@@ -1370,7 +1374,11 @@ impl Macros {
                 whirlwinds.insert(loc);
             }
         }
-        Ok(Macros { whirlwinds, unaided_docks: flag(v, "unaided_docks", &what)? })
+        Ok(Macros {
+            whirlwinds,
+            unaided_docks: flag(v, "unaided_docks", &what)?,
+            ganon_opening: flag(v, "ganon_opening", &what)?,
+        })
     }
 }
 

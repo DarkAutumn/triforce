@@ -141,6 +141,13 @@ def test_the_layout_is_schema_12s():
     assert tuple(_native.OBS_SPEC['room_state']['shape']) == (len(room),) == (91,)
 
 
+# GanonScout (Dec 8, a scouting branch, never landed as it is): the scout changes Ganon's fight on purpose, in both of
+# its arms: BOOMERANG never offered in 9x42 (game.yaml `no_boomerang`: the mask), the opening walk-stab the engine
+# plays (routes.yaml `macros: {ganon_opening: true}`: the first decision's mask is SWORD W alone) and the corner camp
+# as the target while a hit shows him (zelda::objectives::ganon_tiles). Ganon's room cannot read as schema 11 read it;
+# a landing of the scout records his room again on its own code (the module docstring's rule is about the observation
+# code, which the scout leaves as it was where `obs.ganon_masked` is off).
+@pytest.mark.xfail(strict=True, reason="GanonScout changes Ganon's fight on purpose: mask, opening, camp target")
 def test_ganons_room_reads_as_schema_11_read_it():
     recorded = json.loads(RECORD.read_text(encoding='utf-8'))
     assert recorded['obs_schema_version'] == 11, 'the record is schema 11 code\'s'

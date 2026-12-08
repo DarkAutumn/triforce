@@ -6398,6 +6398,7 @@ rooms:
   treasure: triforce-of-power
   trigger: boss-dead  # attr F & 7 = 3: the shutters open once the Triforce of Power is taken, not when Ganon dies (asm:Secret_Trigger3PowerTriforce; walked Nov 13)
   dark: true
+  no_boomerang: true  # GanonScout (the owner, Dec 8: "disable boomerang for that room [...] The only things link should use in that room is the sword and the silver arrow"): his collision tests only the sword and the silver arrow (asm:Ganon_CheckCollisions), he drops nothing and the Triforce of Power is taken by Link alone
 - level: 9
   location: '0x43'
   exits:

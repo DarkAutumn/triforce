@@ -106,6 +106,17 @@ pub fn unseen(ram: &[u8], slot: usize) -> bool {
     }
 }
 
+/// The object in NES slot `slot` is Ganon and the game does not draw him on the frame that left `ram`: his fight, blue
+/// (ObjState 0), his timer 0 (no sword hit showing him) and not dying (asm:Ganon_ScenePhase2_Fight,
+/// asm:Ganon_MoveAndShoot). The executor's `enemy-near` leaves him out so under `obs.ganon_masked` (GanonScout, Dec 8).
+pub fn ganon_unseen(ram: &[u8], slot: usize) -> bool {
+    ram[OBJ_TYPE + slot] == enemy::GANON
+        && ram[GANON_SCENE_PHASE] >= 2
+        && ram[OBJ_STATE + slot] == 0
+        && ram[OBJ_TIMER + slot] == 0
+        && ram[GANON_DYING_COUNT + slot] == 0
+}
+
 /// The schema 5 rules of an object (env::observation, frozen): `hurts_on_touch`, and `killable` ∧ `active` ∧
 /// ¬dying ∧ ¬spawning (`target`), `active` ∧ ¬dying (`active`), ¬dying ∧ ¬spawning (`settled`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
