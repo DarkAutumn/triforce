@@ -18,6 +18,8 @@
 #define Arrow_Id           0x12    /* the arrow or the rod (they share the slot) */
 #define RoomItem_Id        0x13    /* the room's item; also the item Link holds up */
 
+#define ObjHalfSize        8       /* an object is 16 pixels square: its middle is 8 pixels in */
+
 /* ---- Object types (ObjType) ---- */
 #define BlueLynel          0x01
 #define RedLynel           0x02
@@ -131,6 +133,7 @@
 #define LinkState_Halted     0x40    /* (ObjState & LinkState_HaltMask): Link is halted and does not move */
 #define LinkState_UseMask    0x30    /* $10 or $20: the sword or an item in use; $30 ($31): the last step */
 #define LinkState_UseLastStep 0x30
+#define LinkState_Impossible 0xFF    /* tested by the monsters' AI, but no code gives Link this state */
 /* A monster shot (and the monster boomerang) on its way. */
 #define ShotState_Flying     0x10
 /* Link's shot in slot SwordShot_Id. */
@@ -155,6 +158,8 @@
 #define ObjAttr_SelfChecked  0x01    /* the object checks its own collisions and draws itself */
 #define ObjAttr_DrawsItself  0x04    /* the object draws itself; the play loop still checks its collisions */
 #define ObjAttr_ReverseWhenBlocked 0x10  /* turn around when blocked: no type has it */
+#define ObjAttr_Untouchable  0x20    /* Link's weapons cannot touch it */
+#define ObjAttr_HalfWidthHit 0x40    /* half width for collisions */
 #define ObjAttr_KeepsDirOnHit 0x80   /* the object does not turn around after hitting Link */
 /* Link's bomb and fire (slots $10, $11). */
 #define BombState_Blast      0x13    /* the explosion, $18 frames */
@@ -171,10 +176,28 @@
 #define FlyerState_SlowDown  0x04
 #define FlyerState_Delay     0x05
 
+/* ---- Damage types (a weapon's bit in ObjInvincibilityMask) ---- */
+#define DamageType_Sword     0x01    /* also the rod and the sword shot */
+#define DamageType_Boomerang 0x02
+#define DamageType_Arrow     0x04
+#define DamageType_Bomb      0x08
+#define DamageType_MagicShot 0x10
+#define DamageType_Fire      0x20
+
+/* ---- Walkers' grid (ObjGridOffset) ---- */
+/* On a grid point a walker's offset is 0, $10 or $F0: its low four bits are 0. */
+#define GridOffsetFineMask   0x0F
+
 /* ---- Invincibility masks (ObjInvincibilityMask: the damage types that cannot hurt the monster) ---- */
 #define SwordOnlyMask      0xFE    /* only damage type 1 (sword, sword shot, rod swing) hurts */
 
 /* ---- Metastates (ObjMetastate) ---- */
 #define Metastate_FirstDeathSparkle 0x10
+
+/* ---- Sound samples the monsters request (SampleRequest bits) ---- */
+#define Sample_BossCry       0x02    /* a boss hit or dying */
+#define Sample_Roar          0x10    /* Aquamentus, Gleeok, Ganon */
+#define Sample_DodongoRoar   0x20    /* Dodongo, Gohma */
+#define Sample_BigRoar       0x40    /* Digdogger, Manhandla, Patra */
 
 #endif
