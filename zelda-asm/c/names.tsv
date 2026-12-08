@@ -36,3 +36,4 @@ Walker_CheckTileCollision	x_preserved_by_value	for Link its paths end with X = 0
 Goriya_Update	x_preserved_by_value	X comes back from Walker_Move, which changes it only for Link (slot 0), never a Goriya, Lynel or Armos
 Link_MaskInputInBorder	A	mask
 Link_MaskInputInBorder	Y	bound_index
+Door_TriggerOpen	A	door_dir
