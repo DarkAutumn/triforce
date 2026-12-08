@@ -50,6 +50,15 @@ shown, the one that ended last first: a job that ends joins that list at its top
 ever changes places.  A finished one leaves the list by itself 60 minutes after it ended, so the list never piles
 up; 'Clear finished' hides them at once, leaving the live ones, and jobs that start later still appear.
 
+The window has two top-level tabs: Jobs (all of the above) and Run plan (``docs/run-plan.md`` §6: the retrain's plan
+of ``triforce.runplan``, read-only, read from ``plan.db`` beside ``queue.db`` on the scan only while it is shown):
+the plan line (every item by state as one segmented bar), "Before [phase]" (the items ahead of it, its earliest time,
+its long pole's head and last leg), the NOW strip (running with each job's bars, ready, blocked and why, results
+in), and the phase board (``triforce.runplan_board.board_layout``: a column a phase, done ones folded, the long pole
+starred and drawn thick, a selected card's prerequisites and dependents, the chain to a blocked item dashed), the
+selected card's details at its right.  No green anywhere; every state has its own icon.  The web view has the same
+two tabs (``#runplan``; ``/api/runplan``, asked for only while that tab is shown).
+
 A training run's Rooms tab (and its web card's Rooms) splits its family's success per start room and door, from
 its progress events' ``room/...`` metrics: over the last 50 iterations, episode-weighted, with each start's split
 (seed or harvested state, route or other layout), hits an episode and its share of the episodes; below, each room's
@@ -5391,6 +5400,10 @@ class RunPlanTab(QWidget):
         if key and self.version:
             self.targets[self.version] = key
             self.show_document(self.document)
+            column = next((column for column in self.board.layout_['columns'] if column['key'] == key), None)
+            if column is not None:          # the target's column in view
+                x, y, w, h = column['head']
+                self.board_scroll.ensureVisible(int(x + w / 2), int(y + h / 2), int(w / 2 + 40), 20)
 
     def select(self, item_id):
         """Selects a card (from the board, the NOW strip, the target line or the detail pane) and shows it; None
