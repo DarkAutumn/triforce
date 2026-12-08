@@ -25,4 +25,8 @@
 
 #define Level_Overworld      0x00    /* CurLevel: 0 = overworld (and its caves), 1-9 = dungeon level */
 
+/* RoomId: $00-$7F, the high nibble the map row, the low nibble the column (16 rooms a row). */
+#define RoomId_RowShift      4
+#define RoomId_ColumnMask    0x0F
+
 #endif
