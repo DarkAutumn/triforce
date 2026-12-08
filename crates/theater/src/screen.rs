@@ -11,11 +11,16 @@
 //! moving it to another cell picks that game's music up mid-note.  [`Screen::set_mix`] switches its music,
 //! sound effects and low-hearts beep (`zcore::tracks`, both tracks kept ready so a switch is heard at once).
 //! [`Screen::set_controller`] draws the held buttons into every frame ([`crate::overlay`]).
+//!
+//! One cell at most is timed ([`Screen::set_timing`], `play-zelda.py --perf-log`): it keeps a [`FrameTiming`]
+//! for each frame it publishes (the step, the render, the sound queued for the device), which
+//! [`Screen::timings`] takes.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 use pool::EnvControl;
@@ -31,6 +36,23 @@ use crate::speaker::Ring;
 pub const FRAME_BYTES: usize = WIDTH * HEIGHT * 3;
 /// Unrendered frames between two checks for a newer `play` while skipping to the start.
 const SKIP_CHECK: u32 = 512;
+/// The most [`FrameTiming`]s a timed cell keeps until [`Screen::timings`] takes them (the oldest go first).
+pub const TIMINGS_KEPT: usize = 1024;
+/// [`Shared::timed`] when no cell is timed.
+const UNTIMED: usize = usize::MAX;
+
+/// What one published frame of the timed cell took ([`Screen::set_timing`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FrameTiming {
+    /// The frame's number: [`Screen::frame_counter`] once it was published.
+    pub frame: u64,
+    /// Running it on the emulator, its sound handed to the device included.
+    pub step: Duration,
+    /// Its picture into the frame buffer (the controller drawn included) and the publishing.
+    pub render: Duration,
+    /// The sound waiting for the device right after the frame's was added; None while the cell is not heard.
+    pub sound: Option<Duration>,
+}
 
 /// Resolves the name of a replay's start state file to its bytes.
 pub type Resolver = Arc<dyn Fn(&str) -> std::io::Result<Vec<u8>> + Send + Sync>;
@@ -92,6 +114,8 @@ struct Cell {
     state: Mutex<CellState>,
     /// Frames played (rendered and published) so far.
     played: AtomicU64,
+    /// The timings of its frames since [`Screen::timings`] last took them, while it is the timed cell.
+    timings: Mutex<VecDeque<FrameTiming>>,
 }
 
 impl Cell {
@@ -104,7 +128,8 @@ impl Cell {
     }
 }
 
-/// What the cells share: who is heard, which parts of the sound, and whether the controller is drawn.
+/// What the cells share: who is heard, which parts of the sound, whether the controller is drawn, and who is
+/// timed.
 struct Shared {
     /// The cell that is heard and where its sound goes.
     sound: Mutex<Option<(usize, Arc<Ring>)>>,
@@ -113,6 +138,8 @@ struct Shared {
     /// The parts of the sound heard ([`Screen::set_mix`]).
     mix: Mutex<Mix>,
     controller: AtomicBool,
+    /// The cell that keeps its [`FrameTiming`]s ([`UNTIMED`]: none).
+    timed: AtomicUsize,
 }
 
 pub struct Screen {
@@ -142,6 +169,7 @@ impl Screen {
                         error: None,
                     }),
                     played: AtomicU64::new(0),
+                    timings: Mutex::new(VecDeque::new()),
                 })
             })
             .collect();
@@ -150,6 +178,7 @@ impl Screen {
             sound_version: AtomicU64::new(0),
             mix: Mutex::new(Mix::ALL),
             controller: AtomicBool::new(false),
+            timed: AtomicUsize::new(UNTIMED),
         });
         let threads = cells
             .iter()
@@ -261,6 +290,24 @@ impl Screen {
         self.shared.controller.store(on, Ordering::Relaxed);
     }
 
+    /// Makes `cell` the one that keeps a [`FrameTiming`] for each frame it publishes from its next frame on (at
+    /// most [`TIMINGS_KEPT`] until [`Screen::timings`] takes them); None: no cell does.  What another cell kept
+    /// is dropped.  Panics on a cell the screen doesn't have.
+    pub fn set_timing(&self, cell: Option<usize>) {
+        assert!(cell.is_none_or(|cell| cell < self.cells.len()), "a cell of this screen");
+        self.shared.timed.store(cell.unwrap_or(UNTIMED), Ordering::Release);
+        for (index, other) in self.cells.iter().enumerate() {
+            if Some(index) != cell {
+                other.timings.lock().clear();
+            }
+        }
+    }
+
+    /// The timings `cell` kept since the last call, oldest first.
+    pub fn timings(&self, cell: usize) -> Vec<FrameTiming> {
+        self.cells[cell].timings.lock().drain(..).collect()
+    }
+
     /// Stops and joins the cell threads (idempotent).
     pub fn close(&self) {
         self.stop.store(true, Ordering::Release);
@@ -364,24 +411,50 @@ fn play(
                 player.set_mix(mix);
             }
         }
+        let timed = shared.timed.load(Ordering::Acquire) == cell.control.index();
+        let started = timed.then(Instant::now);
         if !player.step(true)? {
             player.finish()?;
             return Ok(true);
         }
+        // The sound waiting for the device right after this frame's was added (the timed cell's, while heard).
+        let mut sound = None;
         if let Some(ring) = &heard {
             ring.push(player.audio());
             player.audio().clear();
             player.tune(ring.feed_rate());
+            if timed {
+                sound = Some(Duration::from_secs_f64(ring.len() as f64 / f64::from(ring.rate())));
+            }
         }
+        let stepped = timed.then(Instant::now);
         let (nes, buttons, buttons2) = (player.nes(), player.buttons(), player.buttons2());
         let controller = shared.controller.load(Ordering::Relaxed);
-        cell.control.publish(|out| {
+        let published = cell.control.publish(|out| {
             let rendered = nes.rgb((&mut *out).try_into().expect("a frame buffer"));
             if rendered && controller {
                 draw_controllers(out, buttons, buttons2);
             }
             rendered
         });
+        if let (Some(started), Some(stepped)) = (started, stepped)
+            && published
+        {
+            let timing = FrameTiming {
+                frame: cell.control.frame_counter(),
+                step: stepped - started,
+                render: stepped.elapsed(),
+                sound,
+            };
+            let mut timings = cell.timings.lock();
+            // Still the timed cell, read under the lock `set_timing` clears with: it may have moved meanwhile.
+            if shared.timed.load(Ordering::Acquire) == cell.control.index() {
+                if timings.len() == TIMINGS_KEPT {
+                    timings.pop_front();
+                }
+                timings.push_back(timing);
+            }
+        }
         cell.played.fetch_add(1, Ordering::Relaxed);
         let frame = player.frame();
         cell.set(job.show, |state| state.frame = frame);

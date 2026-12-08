@@ -219,7 +219,7 @@ Damage_ObjTypeDamageToLink:
     ; Zelda $37 0
     .BYTE $02, $01, $01, $02, $02, $00, $00, $00
     ; Digdogger $38 2, $39 2; Lanmola $3A 2, $3B 2; Manhandla $3C 1; Aquamentus $3D 1; Ganon $3E 4;
-    ; Guard fire $3F 1/2
+    ; Prison fire $3F 1/2
     .BYTE $02, $02, $02, $02, $01, $01, $04, $80
     ; Standing fire $40 1/2; Moldorm $41 1/2; Gleeok $42-$45 1; Gleeok head $46 1; Patra $47 2
     .BYTE $80, $80, $01, $01, $01, $01, $01, $02

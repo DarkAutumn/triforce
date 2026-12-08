@@ -159,7 +159,7 @@
 .IMPORT Gleeok_UpdateFlyingHead
 .IMPORT Gohma_Update
 .IMPORT Goriya_Update
-.IMPORT GuardFire_Update
+.IMPORT FirePrison_Update
 .IMPORT Drop_UpdateItem
 .IMPORT Keese_Update
 .IMPORT Lanmola_Update

@@ -811,7 +811,7 @@ L11EAF_Exit	Wizzrobe_Blue_Move_Return	global	bank4
 L11F7E_Exit	Wizzrobe_Blue_TryShooting_Return	global	bank4
 L127FA_Exit	Gleeok_MoveHead_Return	global	bank4
 L129B7_Exit	Zelda_Update_Return	global	bank4
-L129EA_Exit	GuardFire_Update_Return	global	bank4
+L129EA_Exit	FirePrison_Update_Return	global	bank4
 L12A6F_Exit	Lanmola_UpdateHead_Return	global	bank4
 L132F8_Exit	Flyer_BoundByRoom_Return	global	bank4
 L13307_Exit	Moldorm_DeferBounce_Return	global	bank4
@@ -964,7 +964,7 @@ UpdateGleeok	Gleeok_Update	global	bank4
 UpdateGleeokHead	Gleeok_UpdateFlyingHead	global	bank4
 UpdateGohma	Gohma_Update	global	bank4
 UpdateGoriya	Goriya_Update	global	bank4
-UpdateGuardFire	GuardFire_Update	global	bank4
+UpdateGuardFire	FirePrison_Update	global	bank4
 UpdateItem	Drop_UpdateItem	global	bank4
 UpdateKeese	Keese_Update	global	bank4
 UpdateLamnola	Lanmola_Update	global	bank4

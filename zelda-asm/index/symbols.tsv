@@ -1621,18 +1621,18 @@ Gleeok_DrawBody	code	4	src/bank4/gleeok-head-body.asm	391	Gleeok_DrawBody	Animat
 Gleeok_WriteBodySprites	code	4	src/bank4/gleeok-head-body.asm	412	L_Gleeok_WriteSprites	Writes the six body sprites of the current animation frame (second entry of Gleeok_DrawBody).
 Gleeok_WriteBodySprites@LoopDrawRow	cheap	4	src/bank4/gleeok-head-body.asm	421	@LoopDrawRow	
 Gleeok_WriteBodySprites@LoopDrawColumn	cheap	4	src/bank4/gleeok-head-body.asm	426	@LoopDrawColumn	
-Zelda_RoomObjXs	data	4	src/bank4/zelda-lanmola-inits.asm	31	GuardFireXs	TABLE: start X of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = guard
-Zelda_RoomObjYs	data	4	src/bank4/zelda-lanmola-inits.asm	36	GuardFireYs	TABLE: start Y of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = guard
-Zelda_Init	code	4	src/bank4/zelda-lanmola-inits.asm	45	InitZelda	Places Zelda in object slot 1 and four guard fires in slots 2-5.
+Zelda_RoomObjXs	data	4	src/bank4/zelda-lanmola-inits.asm	31	GuardFireXs	TABLE: start X of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = prison
+Zelda_RoomObjYs	data	4	src/bank4/zelda-lanmola-inits.asm	36	GuardFireYs	TABLE: start Y of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = prison
+Zelda_Init	code	4	src/bank4/zelda-lanmola-inits.asm	45	InitZelda	Places Zelda in object slot 1 and the fire prison's four fires in slots 2-5.
 Lanmola_Init	code	4	src/bank4/zelda-lanmola-inits.asm	75	InitLamnola	Makes the ten Lanmola segments (two worms of five) in object slots $01-$0A.
 Patra_Init	code	4	src/bank4/patra-ganon-inits.asm	42	InitPatra	Sets up Patra and turns object slots $02-$09 into its eight children.
 Ganon_Init	code	4	src/bank4/patra-ganon-inits.asm	96	InitGanon	Sets up Ganon and starts the opening scene of his room by halting Link.
 Zelda_Update	code	4	src/bank4/zelda-guard-fire.asm	42	UpdateZelda	Draws Zelda and, once Link stands in front of her, halts him and starts the fanfare.
 Zelda_Update_Return	code	4	src/bank4/zelda-guard-fire.asm	81	L129B7_Exit	Shared return of Zelda_Update and Zelda_State1WaitForEnding.
 Zelda_State1WaitForEnding	code	4	src/bank4/zelda-guard-fire.asm	93	UpdateZelda_State1	Zelda state 1: draws Link once, then switches the game to mode $13.  The code reads Zelda's timer after
-GuardFire_Update	code	4	src/bank4/zelda-guard-fire.asm	123	UpdateGuardFire	Animates a guard fire and checks it against Link and his weapons; a killed fire becomes type $5D.
+FirePrison_Update	code	4	src/bank4/zelda-guard-fire.asm	123	UpdateGuardFire	Animates a prison fire and checks it against Link and his weapons; a killed fire becomes type $5D.
 DeadDummy_SetObjType	code	4	src/bank4/zelda-guard-fire.asm	133	SetDeadDummyObjType	Changes the object in slot X to type $5D (dead dummy); its dying metastate carries on.
-GuardFire_Update_Return	code	4	src/bank4/zelda-guard-fire.asm	138	L129EA_Exit	Shared return of GuardFire_Update (also used by Lanmola_Update).
+FirePrison_Update_Return	code	4	src/bank4/zelda-guard-fire.asm	138	L129EA_Exit	Shared return of FirePrison_Update (also used by Lanmola_Update).
 Lanmola_Update	code	4	src/bank4/lanmola.asm	43	UpdateLamnola	Updates one Lanmola segment: moves it, draws it, takes weapon hits and shortens the worm on a kill.
 Lanmola_Update@DrawAndCheckCollisions	cheap	4	src/bank4/lanmola.asm	62	@DrawAndCheckCollisions	
 Lanmola_Update@Draw	cheap	4	src/bank4/lanmola.asm	85	@Draw	

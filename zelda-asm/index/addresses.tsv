@@ -1630,9 +1630,9 @@ Ganon_Init	4	$A96F	76143
 Zelda_Update	4	$A987	76167	
 Zelda_Update_Return	4	$A9B7	76215	
 Zelda_State1WaitForEnding	4	$A9B8	76216	
-GuardFire_Update	4	$A9D8	76248	
+FirePrison_Update	4	$A9D8	76248	
 DeadDummy_SetObjType	4	$A9E5	76261	
-GuardFire_Update_Return	4	$A9EA	76266	
+FirePrison_Update_Return	4	$A9EA	76266	
 Lanmola_Update	4	$A9EB	76267	
 @DrawAndCheckCollisions	4	$AA02	76290	Lanmola_Update
 @Draw	4	$AA1D	76317	Lanmola_Update

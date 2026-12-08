@@ -175,7 +175,7 @@ def test_the_measurement_is_every_segment_to_its_next_checkpoint_and_the_whole_g
     cuts = golden.checkpoints(land.ROUTE)
     stops = {name: int(chain[chain.index('--stop-at') + 1].split(':')[1]) for name, chain in chains.items()
              if '--stop-at' in chain}
-    assert stops['full'] == cuts[0] and set(stops.values()) == set(cuts)
+    assert stops['game-start'] == cuts[0] and set(stops.values()) == set(cuts)
     assert len(chains) - len(stops) == 3                                 # the last two legs and the whole game
     assert chains[land.WHOLE][-1] == '--power-on'
     assert all(chain[:2] == ['--runs', '1000'] for chain in chains.values())

@@ -54,7 +54,7 @@ OBJ_NAMES = {
     0x2D: "Bubble", 0x2E: "Whirlwind", 0x2F: "Pond fairy", 0x30: "Gibdo", 0x31: "Dodongo", 0x32: "Dodongo",
     0x33: "Gohma", 0x34: "Gohma", 0x35: "Rupee stash", 0x36: "Grumble", 0x37: "Zelda", 0x38: "Digdogger",
     0x39: "Digdogger", 0x3A: "Lanmola", 0x3B: "Lanmola", 0x3C: "Manhandla", 0x3D: "Aquamentus",
-    0x3E: "Ganon", 0x3F: "Guard fire", 0x40: "Standing fire", 0x41: "Moldorm", 0x42: "Gleeok",
+    0x3E: "Ganon", 0x3F: "Prison fire", 0x40: "Standing fire", 0x41: "Moldorm", 0x42: "Gleeok",
     0x43: "Gleeok", 0x44: "Gleeok", 0x45: "Gleeok", 0x46: "Gleeok head", 0x47: "Patra", 0x48: "Patra",
     0x49: "Trap", 0x4A: "Trap", 0x4B: "dungeon person", 0x4C: "dungeon person", 0x4D: "dungeon person",
     0x4E: "dungeon person", 0x4F: "dungeon person", 0x50: "dungeon person", 0x51: "life-or-money person",

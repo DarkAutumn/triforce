@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Room map of the game with per-room statistics by scope: a full run, a segment of the route, the room alone.
+"""Room map of the game with per-room statistics by scope: from the game start, a segment of the route, the room alone.
 
     .venv/bin/python zelda-map.py                         # models/ (or $TRIFORCE_MODELS_DIR)
     .venv/bin/python zelda-map.py --models-dir /tmp/m     # another models root
@@ -22,8 +22,8 @@ room (the sidebar shows what is known about it).  The overlay buttons draw a val
 selected scope: its hex location, hits taken per visit (actions that lost health; chain files from before round 22
 count none), hearts gained or lost per visit, the death rate, or the reach (the share of the scope's runs that
 entered the room).  Colours are colorblind-safe: blue is good, red is bad, purple in between; the scale is in the
-legend beside Reload, and the death rate's differs by scope (``DEATHS_BAD``: 2% of full runs dying in one room is as
-bad as 5% of a segment's runs or 20% of isolated episodes).
+legend beside Reload, and the death rate's differs by scope (``DEATHS_BAD``: 2% of the runs from the game start dying
+in one room is as bad as 5% of a segment's runs or 20% of isolated episodes).
 
 Door marks (every level): each side of a dungeon room with an exit (``game_rooms()`` ``exits``) has a mark at the
 middle of that edge, inside the room, by kind: an open door a hollow light frame, a key door a yellow box with K, a
@@ -46,8 +46,8 @@ every step number, then the notes.
 The scopes come from a room-stats file (``triforce room-stats TAG``, ``triforce.room_stats``; the newest
 ``*-room-stats.json`` in ``target/r56-chains`` unless ``--stats FILE``):
 
-- **Full run**: chain runs from the game start to the D5 triforce; the death rate is the share of all runs that died
-  in the room, the chance of dying there on a full run.
+- **Game start**: chain runs from the game start to the end of the game; the death rate is the share of all runs that
+  died in the room, the chance of dying there on a run from the game start.
 - **Segment** (the second row picks it): the route cut at the dungeon exits, To D2 (start -> out of Dungeon 2), To
   D1, To D3, To D4, To D5, each from chain runs started at its first room; or a dungeon alone (D2 .. D5 alone, from
   its entrance).  The death rate is per run started on the segment.  Rooms the segment's runs never entered are
@@ -123,6 +123,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, 
 from triforce import draft_routes, paths, registry
 from triforce._native import CHEAT_ITEMS, game_rooms, routes, specialist_for
 from triforce._native import route_steps as native_route_steps
+from triforce.eval_batch import GAME_START
 from triforce.paths import STATES_DIR
 from triforce.room_stats import BOTH, CHAINS_DIR, ROOM_SCOPE, SCOPES as STAT_SCOPES, SWITCHES, load_evals_by_clips
 from triforce.room_stats import newest as newest_stats, parse_room_key, read as read_stats, room_entries, room_key
@@ -139,14 +140,14 @@ EXIT_ORDER = ('n', 's', 'e', 'w', 'cave', 'success', 'death', 'timeout', 'other'
 # Overlay colour scales: the value at which a room turns fully red (bad); zero (or better) is blue, half way purple.
 HITS_BAD = 1.0             # hits taken per visit
 HEARTS_BAD = 1.0           # hearts lost per visit (health change -1.0)
-# Death %: the share of runs dying in the room, by scope kind.  One room is a small part of a full run: 2% of all
-# full runs dying in one room is bad; a segment is a quarter of the route; an isolated episode is the room alone.
-DEATHS_BAD = {'full': 0.02, 'segment': 0.05, 'room': 0.20}
+# Death %: the share of runs dying in the room, by scope kind.  One room is a small part of a run from the game start:
+# 2% of them dying in one room is bad; a segment is a quarter of the route; an isolated episode is the room alone.
+DEATHS_BAD = {GAME_START: 0.02, 'segment': 0.05, 'room': 0.20}
 REACH_BAD = 0.0            # Reach %: 100% of the runs is blue, falling linearly to red at this share
 DIM_ALPHA = 175            # a room off the selected segment is drawn under this much of the background
 OVERLAYS = (('none', 'None'), ('location', 'Location'), ('hits', 'Hits'), ('hearts', 'Hearts ±'),
             ('deaths', 'Death %'), ('reach', 'Reach %'), ('labels', 'Labels'))
-SCOPE_KINDS = (('full', 'Full run'), ('segment', 'Segment'), (ROOM_SCOPE, 'Room only'))
+SCOPE_KINDS = ((GAME_START, 'Game start'), ('segment', 'Segment'), (ROOM_SCOPE, 'Room only'))
 CLIPS_CHOICES = ((BOTH, 'Both'), ('on', 'On'), ('off', 'Off'))     # the clips selector: room_stats by_clips
 WAY_MARKS = {'clips': 'c', 'plain': 'p'}   # route step numbers on a stretch's way when both ways are drawn
 # The segment row: the route cut at the dungeon exits, then each dungeon alone (room_stats.SCOPES).
@@ -433,12 +434,12 @@ def current_team() -> Optional[str]:
 
 
 def scope_kind(scope: str) -> str:
-    """A scope's kind for the colour scales: 'full', 'segment' (a segment, or a dungeon alone) or 'room'."""
-    return scope if scope in ('full', ROOM_SCOPE) else 'segment'
+    """A scope's kind for the colour scales: 'game-start', 'segment' (a segment, or a dungeon alone) or 'room'."""
+    return scope if scope in (GAME_START, ROOM_SCOPE) else 'segment'
 
 
 def scope_label(scope: str) -> str:
-    return {'full': 'Full run', ROOM_SCOPE: 'Room only'}.get(scope) or SEGMENT_LABELS.get(scope, scope)
+    return {GAME_START: 'Game start', ROOM_SCOPE: 'Room only'}.get(scope) or SEGMENT_LABELS.get(scope, scope)
 
 
 def clips_entry(entry: Optional[dict], clips: str) -> Optional[dict]:
@@ -506,7 +507,7 @@ def scale_parts(overlay: str, kind: str) -> tuple[str, list[tuple[str, QColor]]]
                                     (f'≤ {-HEARTS_BAD:+.1f}', C.bad)]
     if overlay == 'deaths':
         bad = DEATHS_BAD[kind]
-        title = {'full': 'Death % of full runs', 'segment': 'Death % of the runs on the segment',
+        title = {GAME_START: 'Death % of runs from the game start', 'segment': 'Death % of the runs on the segment',
                  ROOM_SCOPE: 'Death % of isolated episodes'}[kind]
         return title, [('0', C.ok), (fmt_rate(bad / 2), C.warn), (f'≥ {fmt_rate(bad)}', C.bad)]
     if overlay == 'reach':
@@ -1688,14 +1689,14 @@ def stats_rows(stats: dict) -> list[tuple[str, str]]:
 
 def scope_rows(scopes: dict[str, dict], key: str, current: str,
                clips: str = BOTH) -> list[tuple[str, dict, str, bool]]:
-    """(label, entry, scope, is it the selection) for each scope with an entry for room ``key`` ('1:0x44'): Full
-    run, the segments in route order and the dungeons alone, Room only.  Under each, a row per switch state the room
+    """(label, entry, scope, is it the selection) for each scope with an entry for room ``key`` ('1:0x44'): Game
+    start, the segments in route order and the dungeons alone, Room only.  Under each, a row per switch state the room
     has visits in ('· clips on', '· clips off'; ``by_clips``, none in a file from before the switch), then, where the
     clips selection's entry (``clips_entry``) is spread over several route steps, a row per step ('· #44', with a
     switch state '· off #44'; '· off route': visits the route doesn't explain).  The selection is the selected
     scope's row of the selected switch state (the scope's own row for ``both``)."""
     rows = []
-    for scope in ('full', *SEGMENTS, ROOM_SCOPE):
+    for scope in (GAME_START, *SEGMENTS, ROOM_SCOPE):
         entry = (scopes.get(scope) or {}).get(key)
         if not entry:
             continue
@@ -1767,7 +1768,7 @@ class MapWindow(QMainWindow):
         self.stats_file: Optional[Path] = None
         self.scopes: dict[str, dict[str, dict]] = {}      # scope -> room key ('1:0x44') -> room_stats entry
         self.scope_keys: set[Key] = set()
-        self.scope = 'full'                         # SCOPE_KINDS: full, segment or room
+        self.scope = GAME_START                     # SCOPE_KINDS: game-start, segment or room
         self.segment = SEGMENTS[0]
         self.clips = clips                          # CLIPS_CHOICES: both, on or off
         self.wanted_clips = clips                   # what was asked for (the option, a click): kept while it can't
@@ -1902,7 +1903,7 @@ class MapWindow(QMainWindow):
         else:       # room only: the promoted models' evaluations under the room-stats names
             self.scopes = {ROOM_SCOPE: room_entries(merged)}
         self.scope_keys = {parse_room_key(key) for rooms in self.scopes.values() for key in rooms}
-        available = {'full': 'full' in self.scopes, 'segment': any(s in self.scopes for s in SEGMENTS),
+        available = {GAME_START: GAME_START in self.scopes, 'segment': any(s in self.scopes for s in SEGMENTS),
                      ROOM_SCOPE: ROOM_SCOPE in self.scopes}
         for index, (kind, _) in enumerate(SCOPE_KINDS):
             self.scope_group.button(index).setEnabled(available[kind])
@@ -1972,7 +1973,7 @@ class MapWindow(QMainWindow):
         return self.cellar_of.get((level, room), (level, room, True))
 
     def current_scope(self) -> str:
-        """The scope the overlays draw: 'full', the selected segment, or 'room'."""
+        """The scope the overlays draw: 'game-start', the selected segment, or 'room'."""
         return self.segment if self.scope == 'segment' else self.scope
 
     def room_entry(self, level: int, room: int, scope: Optional[str] = None) -> Optional[dict]:
@@ -2193,7 +2194,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="the clips selector: the visits and the route's way with the clips switch on (the "
                              "default since Nov 19: the route as it is played, the clip way through every stretch), "
                              "off (the plain ways, untrained since Nov 18) or both")
-    parser.add_argument('--scope', default=None, choices=['full', *SEGMENTS, ROOM_SCOPE],
+    parser.add_argument('--scope', default=None, choices=[GAME_START, *SEGMENTS, ROOM_SCOPE],
                         help="the scope shown first (a segment's name picks Segment)")
     parser.add_argument('--level', type=int, default=0, choices=LEVELS, help="the tab shown first (0: overworld)")
     parser.add_argument('--overlay', default='none', choices=[key for key, _ in OVERLAYS],
@@ -2208,7 +2209,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def set_view(window: MapWindow, scope: Optional[str] = None, level: int = 0, overlay: str = 'none',
              select: Optional[int] = None):
-    """Shows ``level``'s tab, the ``overlay``, the ``scope`` ('full', 'room' or a segment's name; None keeps the
+    """Shows ``level``'s tab, the ``overlay``, the ``scope`` ('game-start', 'room' or a segment's name; None keeps the
     window's) and selects room ``select`` on that level."""
     window.tabs.setCurrentIndex(level)
     window.set_overlay(overlay)

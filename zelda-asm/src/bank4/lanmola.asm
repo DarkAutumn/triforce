@@ -38,13 +38,13 @@
 ; OUT:  on a kill the lowest live slot of that Lanmola becomes a dead dummy ($5D) at the hit
 ;       segment's position and the hit segment is revived with HP $20.
 ; NOTE: With the clock (InvClock) segments do not move but are still drawn and can still be hit.
-; NOTE: GuardFire_Update_Return is an RTS in the chunk before this one.
+; NOTE: FirePrison_Update_Return is an RTS in the chunk before this one.
 ; ----------------------------------------------------------------------------
 Lanmola_Update:
     ; A segment with direction 0 has not been set in motion yet (see Lanmola_UpdateHead): it is
     ; neither drawn nor checked for collisions.
     LDA ObjDir, X
-    BEQ GuardFire_Update_Return
+    BEQ FirePrison_Update_Return
 
     ; With the clock, skip movement.
     LDA InvClock
@@ -96,7 +96,7 @@ Lanmola_Update:
 
     ; Metastate 0 = still alive: done.
     LDA ObjMetastate, X
-    BEQ GuardFire_Update_Return
+    BEQ FirePrison_Update_Return
 
     ; The segment was killed this frame. Instead of letting it die, revive it and remove the
     ; segment at the tail end of its Lanmola.
@@ -137,9 +137,9 @@ Lanmola_Update:
     ; If the tail found is a head (slot $05 or $0A), the head itself was the last segment: leave
     ; it dying, so that it dies as an ordinary monster.
     CPY #$04
-    BEQ GuardFire_Update_Return
+    BEQ FirePrison_Update_Return
     CPY #$09
-    BEQ GuardFire_Update_Return
+    BEQ FirePrison_Update_Return
 
     ; Turn the tail slot into a dead dummy ($5D), which plays the death sparkle, and bring the
     ; hit segment back to life.

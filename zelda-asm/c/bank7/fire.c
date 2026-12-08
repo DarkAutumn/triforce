@@ -82,7 +82,7 @@ void Fire_Update(u8 fire_index /*X*/)
     FireIndex = fire_index;
     Obj_GetWideMiddle(Link_Id, LinkMiddle);
     Obj_GetWideMiddle(FireIndex, FireMiddle);
-    if (Collision_TestPoints(FireContactRange, &unused_y))
+    if (!Collision_TestPoints(FireContactRange, &unused_y))
         return;     /* not touching */
 
     /* Knock Link back ($20 pixels, $18 invincibility) and take half a heart, less with a ring. */
