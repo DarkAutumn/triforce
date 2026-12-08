@@ -1,4 +1,4 @@
-/* bank5/mode12-lay-out-room.c: src/bank5/mode12-lay-out-room.asm as pseudo-C.
+/* bank5/mode12-lay-out-room.c: asm/bank5/mode12-lay-out-room.asm as pseudo-C.
  *
  * Mode $12 (end of level, after a Triforce piece is taken): the init and the five update steps (wait,
  * flash, refill the hearts, close the curtain, back to the overworld). RoomLayout_LayOutRoom, which builds

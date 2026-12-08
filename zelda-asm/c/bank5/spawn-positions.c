@@ -1,4 +1,4 @@
-/* bank5/spawn-positions.c: src/bank5/spawn-positions.asm as pseudo-C.
+/* bank5/spawn-positions.c: asm/bank5/spawn-positions.asm as pseudo-C.
  *
  * Where the objects made on room entry start: the nine in-room spawn spots of the monsters, the four cellar
  * Keese, the cave person; and the test that keeps a spawn off blocked tiles and away from Link (monsters

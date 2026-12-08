@@ -1,4 +1,4 @@
-/* bank5/create-room-objects.c: src/bank5/create-room-objects.asm as pseudo-C.
+/* bank5/create-room-objects.c: asm/bank5/create-room-objects.asm as pseudo-C.
  *
  * Room setup of the room item (object slot $13), the dungeon push block and the overworld heart container of
  * room $5F. The rest of the file is bank 5's tail: its copy of the reset handler and the vectors (data), and

@@ -1,4 +1,4 @@
-/* bank5/edge-spawn-cell.c: src/bank5/edge-spawn-cell.asm as pseudo-C.
+/* bank5/edge-spawn-cell.c: asm/bank5/edge-spawn-cell.asm as pseudo-C.
  *
  * Picks the next cell on the screen's outer ring where a monster may walk in from the edge (overworld rooms
  * whose monsters come from the edges). Obj_Init, the caller, places the monster at the cell and refuses it

@@ -1,4 +1,4 @@
-/* bank5/mode8-continue-mode10-stairs.c: src/bank5/mode8-continue-mode10-stairs.asm as pseudo-C.
+/* bank5/mode8-continue-mode10-stairs.c: asm/bank5/mode8-continue-mode10-stairs.asm as pseudo-C.
  *
  * The update of mode 8, the CONTINUE / SAVE / RETRY menu shown after death, and of mode $10, Link sinking
  * into a cave or dungeon entrance (or taking stairs) before the next mode. Whatever the menu choice, Link

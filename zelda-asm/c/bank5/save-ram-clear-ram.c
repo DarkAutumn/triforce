@@ -1,4 +1,4 @@
-/* bank5/save-ram-clear-ram.c: src/bank5/save-ram-clear-ram.asm as pseudo-C.
+/* bank5/save-ram-clear-ram.c: asm/bank5/save-ram-clear-ram.asm as pseudo-C.
  *
  * Power-on memory setup: zeroing the working part of save RAM when it carries no valid markers, and
  * clearing the console RAM with the few starting values that are not 0 (the random number seed, the first

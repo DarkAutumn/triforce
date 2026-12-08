@@ -1,4 +1,4 @@
-/* bank5/mode-inits-obj-lists.c: src/bank5/mode-inits-obj-lists.asm as pseudo-C.
+/* bank5/mode-inits-obj-lists.c: asm/bank5/mode-inits-obj-lists.asm as pseudo-C.
  *
  * The init routines of modes 8 (the continue menu), $D (save) and $10 (stairs). The rest of the file is
  * data: the monster spawn position lists, Link's walk-in distances through a dungeon door and the room
