@@ -98,3 +98,4 @@ Room_RunEntryTasks	instruction	Room_RunEntryTasks@CheckWhirlwind+10	not code: th
 Room_RunEntryTasks	instruction	Room_RunEntryTasks@CheckWhirlwind+11	not code: the 6 filler bytes $FF after its JMP Whirlwind_InitDropOffAndBeginUpdate, without a label (init-mode5-play.asm)
 Room_RunEntryTasks	instruction	Room_RunEntryTasks@CheckWhirlwind+12	not code: the 6 filler bytes $FF after its JMP Whirlwind_InitDropOffAndBeginUpdate, without a label (init-mode5-play.asm)
 Room_RunEntryTasks	instruction	Room_RunEntryTasks@CheckWhirlwind+13	not code: the 6 filler bytes $FF after its JMP Whirlwind_InitDropOffAndBeginUpdate, without a label (init-mode5-play.asm)
+Util_ClearRam0300UpTo	domain	in_a >= 3 \&\& in_a <= 7	A is the last page to clear, in RAM above the zero page and stack: $07 (Reset_ClearRam) or $05 (Room_EnterCommon)
