@@ -134,7 +134,7 @@ static void PatchSprites(u8 right_record)
  * Link is captured no collision is checked: he is put where the hand is and drawn in it. */
 static void CheckCaptureAndDraw(u8 wallmaster_index)
 {
-    u8 unused_x, unused_y;
+    u8 unused_y;
     if (ObjCaptureTimer[wallmaster_index] == 0) {
         Collision_CheckMonsterVsWeaponsAndLink(&wallmaster_index, &unused_y);
         if (ObjCaptureTimer[wallmaster_index] != 0) {
@@ -144,7 +144,7 @@ static void CheckCaptureAndDraw(u8 wallmaster_index)
         }
         u8 first_sprite = RollingSpriteIndex;           /* the draw cycles it */
         Wallmaster_PrepareToDraw(wallmaster_index);
-        Anim_DrawObjectNotMirrored(ObjAnimFrame[wallmaster_index], wallmaster_index, &unused_x, &unused_y);
+        Anim_DrawObjectNotMirrored(ObjAnimFrame[wallmaster_index], wallmaster_index);
         LeftRecord = Sprite_RollingOffsets[first_sprite];
         PatchSprites(Sprite_RollingOffsets[first_sprite + 1]);
         return;
