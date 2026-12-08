@@ -1238,13 +1238,16 @@ Nov 28: "I want to stop editing memory to 'prime' bombs"; decisions 2026-11-28 "
   other masks); the mask lifts the game's own refusal for lack of the item (`actions::compute_action_mask_on_demand`;
   every other rule of the kind stands), a replay's MASKS names it `on-demand`, and `Session::act` writes the one unit
   in just before the chosen action plays, if the mask allows that action (`Change::on_demand`; `previous` already
-  holds it; a lenient caller's masked BOMB is played as the game would, with nothing written, and a unit written for
-  an action that fails is taken out again). The ledger counts that unit a room's grant (`CheatLedger::after_action`),
-  so the action's own fall makes it one cheated use; nothing is written up front, so nothing is taken back unused
-  but a unit whose press the game dropped (2.0.1.x primed a wall's bomb on entering and took it back on leaving:
-  seed 817's 9x17 and 9x20 held one for about a second, never used). One unit at a time: none while a room's grant
-  of the item is outstanding. What is taken back is reported (`CheatLedger::returned`: the env's terminal info
-  `returned`, training metrics `returned/<item>`, eval records, the backtest).
+  holds it; a lenient caller's masked BOMB is played as the game would, with nothing written). A bomb comes selected
+  on B as well (`SelectedItemSlot` $656 = 1, part of the same cheat: the empty bag took bombs off B,
+  asm:StatusBar_CheckMissingItem, and every cheated bomb cost a 124-frame trip to the item screen before; the owner,
+  Dec 8); the arrows' rupee selects nothing (an empty purse never takes arrows off B). What is written for an action
+  that fails is taken out again, the selection with the unit. The ledger counts that unit a room's grant
+  (`CheatLedger::after_action`), so the action's own fall makes it one cheated use; nothing is written up front, so
+  nothing is taken back unused but a unit whose press the game dropped (2.0.1.x primed a wall's bomb on entering and
+  took it back on leaving: seed 817's 9x17 and 9x20 held one for about a second, never used). One unit at a time:
+  none while a room's grant of the item is outstanding. What is taken back is reported (`CheatLedger::returned`: the
+  env's terminal info `returned`, training metrics `returned/<item>`, eval records, the backtest).
   - BOMB with an empty bag (`cheats::bomb_required`): in a room whose bomb opens something (`cheats::bomb_opens`:
     `requires_bombs` with a dungeon bomb wall or an overworld rock wall: 0x2c, 0x67, 0:0x05, 1:0x53, 3:0x5b, 3:0x4c,
     4:0x21, 4:0x11, 5:0x66, 5:0x65, 6:0x28, 7:0x69, 7:0x19, 7:0x1a, 7:0x0c, 7:0x29, 8:0x6e, 8:0x4c, 9:0x56 and Dungeon

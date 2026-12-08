@@ -527,7 +527,9 @@ fn fence_clocks(mask: &mut ActionMask, state: &GameView) {
 }
 
 /// The inventory holds `kind` (`available`, [`GameView::available_actions`]), the game would start it now and, for a B
-/// item not selected, the sub-screen opens (`menu_opens`, [`crate::submenu::can_open`]).
+/// item not selected, the sub-screen opens (`menu_opens`, [`crate::submenu::can_open`]). An on-demand BOMB is held to
+/// that too, deliberately conservative: `Session::act` writes bombs onto B with the bomb, so it never opens the
+/// sub-screen, but where the sub-screen can't open (a flute tune, a brightening room, the pause) it isn't offered.
 fn usable(state: &GameView, available: &[bool; NUM_KINDS], kind: ActionKind, menu_opens: bool) -> bool {
     available[kind.index()]
         && state.weapon_ready(kind)
