@@ -395,11 +395,12 @@ pub struct RewardConfig {
     #[serde(default)]
     pub heart_value: HeartValueConfig,
     /// 2.0.4.0 (W6, "Keep the 16th-kill fairy"; C53, C57, C58): while the next kill is the 16th of the damage-free
-    /// streak (`$627` at 15, the observation's `fairy_next`), a kill that throws the fairy away (a monster that
-    /// never drops: a Keese, a Gel, a Like-Like, an Armos, a slot-1 Stalfos or Gibdo; or two kills in one step) is no
-    /// target of a FIGHT while another monster could make the 16th (`zelda::objectives`), and pays no hit reward
-    /// (`env::critic`); taking the fairy the 16th kill drops pays `reward-gained-fairy` once, as a heart heal pays.
-    /// Off by default (absent from the JSON).
+    /// streak (`$627` at 15, the observation's `fairy_next`), a monster that never drops (a Keese, a Gel, a
+    /// Like-Like, an Armos) is no target of a FIGHT while another could make the 16th (`zelda::objectives`); a kill
+    /// that throws the fairy away (such a monster then, two kills in one step, or any kill while the 16th's drop is
+    /// pending) pays no hit term (`env::critic`: `reward-hit`, the beam hit terms, `reward-bomb-hit`), and a shot
+    /// lined up on such a monster is neither paid nor charged; taking a fairy pays `reward-gained-fairy` once, as a
+    /// heart heal pays. Off by default (absent from the JSON).
     #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
     pub keep_fairy: bool,
     /// 2.0.4.0 (W3, the cellar stall: `~/zelda/research/cellar-stall.md` §7): in an underworld cellar whose objective

@@ -2391,15 +2391,18 @@ fn lost_beams_follow_holds_beams() {
 }
 
 /// 2.0.4.0 (T2; C93, `~/zelda/verify/tests/P93-wallmasters.py`): the Wallmaster shaping charges only the exact
-/// pixels a hand comes out at (X $20/$D0 or Y $5D/$BD, outside the corner squares) while a hand waits in the wall and
-/// the shared 96-frame timer has run out; half a square off, a corner, the timer running or no hand waiting cost none.
+/// pixels a hand comes out at (X $20/$D0 or Y $5D/$BD, outside the corner squares) while a hand waits in the wall or
+/// one came out in the step, whatever the shared timer reads (the game resets it on the frame a hand leaves); half a
+/// square off, a corner, or every hand already out before and after cost none.
 #[test]
 fn wallmaster_shaping_by_the_exact_flush() {
     let mut base = Ram::new();
     base.enemy(5, enemy::WALLMASTER, 200, 100);
     let center = base.link(0x60, 0x8D);
     let obj = objective(&[EAST]);
-    let onto = |to: &Ram| names(&critique_with(&mut critic(), &step(&center, to, "MOVE W 16"), &obj, None, 0));
+    let onto_from =
+        |from: &Ram, to: &Ram| names(&critique_with(&mut critic(), &step(from, to, "MOVE W 16"), &obj, None, 0));
+    let onto = |to: &Ram| onto_from(&center, to);
     for (x, y) in [(0x20, 0x8D), (0xD0, 0x6D), (0x60, 0x5D), (0x30, 0xBD), (0xC0, 0x5D)] {
         assert_eq!(onto(&base.link(x, y)), ["penalty-moved-onto-wallmaster"], "flush ({x:#x}, {y:#x})");
     }
@@ -2408,10 +2411,14 @@ fn wallmaster_shaping_by_the_exact_flush() {
     }
     let mut timer = base.link(0x20, 0x8D);
     timer.0[0x29] = 0x30;
-    assert!(onto(&timer).is_empty(), "the shared timer runs: no hand can come");
+    assert_eq!(onto(&timer), ["penalty-moved-onto-wallmaster"], "a hand waits: the timer only delays it");
     let mut out = base.link(0x20, 0x8D);
     out.0[tables::OBJ_STATUS.0 + 5] = 1;
-    assert!(onto(&out).is_empty(), "no hand waits in the wall");
+    out.0[0x29] = 0x60;
+    assert_eq!(onto(&out), ["penalty-moved-onto-wallmaster"], "the hand came out in the step");
+    let mut before = center.clone();
+    before.0[tables::OBJ_STATUS.0 + 5] = 1;
+    assert!(onto_from(&before, &out).is_empty(), "the only hand was out already");
 }
 
 /// 2.0.4.0 (W6): with `keep_fairy`, at a damage-free streak of 15 a kill that throws the fairy away (a type that never
@@ -2482,4 +2489,64 @@ fn cellar_keese_pay_nothing_once_the_exit_is_the_objective() {
     assert!(!zelda::aimless::AimlessState::of_cellar(&state, &goal, false, true).quiet, "a Stalfos still threatens");
     let item = Objective { kind: ObjectiveKind::Treasure, ..goal.clone() };
     assert!(!zelda::aimless::AimlessState::of_cellar(&keese_only, &item, false, true).quiet, "item still to take");
+}
+
+/// 2.0.4.0 (W6, the review): `keep_fairy` reaches the bomb's and the beam's terms and the kill window. A bomb whose
+/// look-ahead kills two at streak 15 pays no `reward-bomb-hit` (its cost stands); one kill of a Stalfos pays. While the
+/// 16th kill (a Stalfos) is in its sparkle at streak 16, any kill is withheld; with a never-dropping 16th dying, or
+/// none dying, kills pay. A Keese room alone at 15 pays its kill (nothing better to make the 16th). A Keese lined up
+/// at 15 beside a Stalfos is neither charged `penalty-beam-unfired` nor paid `reward-beam-timed`; in a cellar whose
+/// exit is the objective likewise with `cellar_keese`.
+#[test]
+fn keep_fairy_reaches_bombs_beams_and_the_sparkle() {
+    let keep = || {
+        let mut c = critic();
+        c.keep_fairy = true;
+        c
+    };
+    // Bombs.
+    let mut room = Ram::new().with(Var::Bombs, 3).with(Var::KillStreak, 15);
+    room.enemy(3, enemy::STALFOS, 120, 121).enemy(4, enemy::STALFOS, 130, 121);
+    let placed = room.with(Var::BombOrFlameAnimation2, 19);
+    let r = critique(&mut keep(), &predicted(step(&room, &placed, "BOMB N"), &[(3, 1), (4, 1)]));
+    assert_eq!(names(&r), ["penalty-bomb-used"], "a double kill at 15");
+    let r = critique(&mut keep(), &predicted(step(&room, &placed, "BOMB N"), &[(3, 1)]));
+    assert!(r.contains("reward-bomb-hit"), "one Stalfos can drop the fairy");
+    let r = critique(&mut critic(), &predicted(step(&room, &placed, "BOMB N"), &[(3, 1), (4, 1)]));
+    assert!(r.contains("reward-bomb-hit"), "switch off");
+    // The sparkle: slot 4's metastate $10 (dying) at streak 16.
+    let paid = |from: &Ram| {
+        let r = critique(&mut keep(), &hits(step(from, from, "SWORD N"), &[(3, 1)]));
+        names(&r).contains(&"reward-hit")
+    };
+    let mut sparkle = Ram::new().with(Var::KillStreak, 16);
+    sparkle.enemy(3, enemy::STALFOS, 100, 100).enemy(4, enemy::STALFOS, 140, 100);
+    sparkle.0[0x405 + 4] = 0x10;
+    assert!(sparkle.view().enemy_by_index(4).is_some_and(|e| e.is_dying()));
+    assert!(!paid(&sparkle), "a 17th kill before the 16th's drop is decided");
+    let mut keese_dying = sparkle.clone();
+    keese_dying.0[tables::OBJ_ID.0 + 4] = enemy::BLUE_KEESE;
+    assert!(paid(&keese_dying), "the 16th never drops: no fairy to keep");
+    let mut settled = sparkle.clone();
+    settled.0[0x405 + 4] = 0;
+    assert!(paid(&settled), "no drop pending");
+    // A Keese room alone at 15.
+    let mut keese = Ram::new().with(Var::KillStreak, 15);
+    keese.enemy(3, enemy::BLUE_KEESE, 100, 100).enemy(4, enemy::BLUE_KEESE, 140, 100);
+    assert!(paid(&keese), "nothing better to make the 16th");
+    // Beams lined up on a spared Keese.
+    let mut north = Ram::new().with(Var::KillStreak, 15);
+    north.enemy(3, enemy::BLUE_KEESE, 120, 96).enemy(4, enemy::STALFOS, 40, 180);
+    assert_eq!(zelda::beams::lined_up(&north.view()), [zelda::Direction::N]);
+    let walk = step(&north, &north.link(124, 141), "MOVE E 4");
+    assert!(!critique(&mut keep(), &walk).contains("penalty-beam-unfired"), "spared at 15");
+    assert!(critique(&mut critic(), &walk).contains("penalty-beam-unfired"), "switch off");
+    let shot = step(&north, &north.with(Var::BeamAnimation, 16), "BEAMS N");
+    assert!(!critique(&mut keep(), &shot).contains("reward-beam-timed"));
+    let cellar = north.with(Var::KillStreak, 0).with(Var::Mode, 9);
+    let mut c = critic();
+    c.cellar_keese = true;
+    let walk = step(&cellar, &cellar.link(124, 141), "MOVE E 4");
+    assert!(!critique(&mut c, &walk).contains("penalty-beam-unfired"), "a cellar Keese once the exit is the goal");
+    assert!(critique(&mut critic(), &walk).contains("penalty-beam-unfired"), "switch off");
 }

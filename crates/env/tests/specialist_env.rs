@@ -3799,3 +3799,41 @@ fn cellar_keese_leave_waiting_under_them_charged() {
     assert_eq!(charged[0], 0.0, "Keese in the room: never calm");
     assert!(charged[1] < -0.5, "waiting under the Keese charged: {charged:?}");
 }
+
+/// 2.0.4.0 (T2; C93, `~/zelda/verify/tests/P93-wallmasters.py`), on the emulator: in 1:0x45 (eight Wallmasters) Link
+/// standing flush with the W wall at (`$20`, `$75`) brings hands out, and the critic charges those steps; half a square
+/// in at (`$28`, `$75`) no hand comes and nothing is charged.
+#[test]
+fn wallmaster_shaping_charges_the_flush_spot_on_the_emulator() {
+    let Some(nes) = open_core() else { return };
+    let mut s = session(nes);
+    let mut stand = |x: u8| {
+        load(&mut s, "d3first_1_45w_0", LoadOptions::default());
+        for _ in 0..8 {
+            s.act(Action::parse("WAIT 8").unwrap()).unwrap();
+        }
+        s.apply_ram(&[(Var::LinkX, x), (Var::LinkY, 0x75)]);
+        let (mut charged, mut emerged) = (0, 0);
+        for _ in 0..40 {
+            let change = s.act(Action::parse("WAIT 8").unwrap()).unwrap();
+            if change.state.mode() != 5 || change.state.full_location() != change.previous.full_location() {
+                break;
+            }
+            let state_of = |v: &GameView, i: u16| v.peek(zelda::tables::OBJ_STATUS.0 as u16 + i);
+            emerged += (1..0xCu16)
+                .filter(|&i| {
+                    change.state.peek(zelda::tables::OBJ_ID.0 as u16 + i) == enemy::WALLMASTER
+                        && state_of(&change.previous, i) == 0
+                        && state_of(&change.state, i) != 0
+                })
+                .count();
+            let mut rewards = StepRewards::default();
+            critique(&mut GameplayCritic::new(false, 1.0, 0.0), &change, &mut rewards);
+            charged += usize::from(rewards.iter().any(|o| o.name == "penalty-fighting-wallmaster"));
+        }
+        (charged, emerged)
+    };
+    let (charged, emerged) = stand(0x20);
+    assert!(emerged > 0 && charged > 0, "flush: {emerged} hands out, {charged} steps charged");
+    assert_eq!(stand(0x28), (0, 0), "half a square in");
+}
