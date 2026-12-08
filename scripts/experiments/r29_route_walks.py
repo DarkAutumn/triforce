@@ -11,7 +11,7 @@ Staging (nothing here is how the game is played: it writes the room id, the leve
 - **Dungeon 9**: `triforce.probe` from `start.state` with `D9_INVENTORY`, the doors and walls the route opened
   before (`d9_ledger`: WorldFlags of levels 7-9), its keys, bombs and the ring; `d9_state` saves the pre-entry state.
 
-Addresses are the disassembly's (zelda-asm/src/Variables.inc)."""
+Addresses are the disassembly's (zelda-asm/asm/Variables.inc)."""
 
 from pathlib import Path
 
@@ -22,7 +22,7 @@ from r27_walks import TMP, StagingWalk, hearts_bytes, is_pre_entry, scroll_into
 INV_RING, INV_ARROW, INV_TRIFORCE = 0x662, 0x659, 0x671
 LADDER_SLOT = 0x5F                                            # the ladder's object type (slot varies)
 
-# Object types (asm: ObjType values; zelda-asm/enemies.md)
+# Object types (asm: ObjType values; zelda-asm/docs/enemies.md)
 LANMOLA_RED, LANMOLA_BLUE, PATRA1, PATRA2, PATRA_CHILD1, PATRA_CHILD2 = 0x3A, 0x3B, 0x47, 0x48, 0x25, 0x26
 OCTOROK_RED, OCTOROK_BLUE, ZORA, LEEVER_BLUE, LEEVER_RED, BOULDER = 0x07, 0x09, 0x11, 0x0F, 0x10, 0x20
 NAMES29 = {0x3A: 'Red Lanmola', 0x3B: 'Blue Lanmola', 0x47: 'Patra', 0x48: 'Patra', 0x25: 'Patra child',

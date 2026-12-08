@@ -1,4 +1,4 @@
-//! The grid-point skip in the real game (round 21; `zelda::clips`, `zelda-asm/mechanics.md`).
+//! The grid-point skip in the real game (round 21; `zelda::clips`, `zelda-asm/docs/mechanics.md`).
 #![cfg(feature = "zcore")]
 
 mod common;
@@ -363,7 +363,7 @@ fn move_to_cellar(s: &mut S, text: &str, label: &str) {
     assert_eq!(s.state().full_location(), MapLocation::new(1, 0x7F, true), "{label}: the stairs: {}", describe(s));
 }
 
-/// One square of level 1 room $22 (`zelda-asm/mechanics.md` "Block clip", "Reverse block clip"): Link at rest on
+/// One square of level 1 room $22 (`zelda-asm/docs/mechanics.md` "Block clip", "Reverse block clip"): Link at rest on
 /// the square's column (`base`), the heading, the zone (G' to T), the end point 8 pixels into the square and the
 /// way on from there to the stairs.
 struct Square {
@@ -816,7 +816,7 @@ fn the_block_clip_in_dungeon_4() {
     }
 }
 
-/// Room 4:$50 (the route enters E and leaves N; diagonal rows of blocks, `zelda-asm/levels/level-4.md`): the plain
+/// Room 4:$50 (the route enters E and leaves N; diagonal rows of blocks, `zelda-asm/docs/level-4.md`): the plain
 /// way goes round the bottom of the right diagonal (W, S, W, S, W, N, E, N, W, N: 14 MOVEs, 424 frames to 4:$40
 /// from the room's first frame, the last MOVE's 191 frames of walking out and the scroll included); one CLIP N into
 /// the diagonal's square above ($B0, $8D), where Link's MOVE W stops, cuts through it (W, CLIP N, W, N, W, N: 8
@@ -1023,7 +1023,7 @@ fn ladder_clip_from_every_start(s: &mut S, base: &Snap, heading: Direction, zone
     starts
 }
 
-/// The ladder clip north from the island of level 4 room $21 (`zelda-asm/mechanics.md` "Ladder clip": two squares of
+/// The ladder clip north from the island of level 4 room $21 (`zelda-asm/docs/mechanics.md` "Ladder clip": two squares of
 /// water, lay point Y $85, T $7D, G' $8D): from every start of the zone (Y $8D..$7D, every column of the island, X
 /// $50..$A0) CLIP N ends at (X, $55), 8 pixels into the top wall with the second ladder put away. There the MOVE mask
 /// is the game's: S (back toward the water), W and E (along Y $55), not N (the wall).

@@ -803,7 +803,7 @@ Branch `r34-d7`, on the route data of 9295f8d0 and the team of §5 (wallmaster `
 
 ### 6. The cause, room by room
 
-What the route asks of each goriya room before 0x1b, what the game demands (`zelda-asm/levels/level-7.md`), and how
+What the route asks of each goriya room before 0x1b, what the game demands (`zelda-asm/docs/level-7.md`), and how
 the team (`r34d7-final-d7-team`, seeds 4000-4999) and the planner (`r34d7-final-d7-plan`, 300) play it. First
 visits: hearts lost a visit, decisions on which Link is hit, boomerangs parried (`blocks`), kills.
 

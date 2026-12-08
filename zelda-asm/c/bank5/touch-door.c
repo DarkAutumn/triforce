@@ -1,4 +1,4 @@
-/* bank5/touch-door.c: src/bank5/touch-door.asm as pseudo-C.
+/* bank5/touch-door.c: asm/bank5/touch-door.asm as pseudo-C.
  *
  * What happens when Link pushes into a dungeon doorway: one handler per door type that lets him pass
  * (returns) or blocks him (DoorwayResult = $FF). A block has an effect only while DoorwayDir = 0

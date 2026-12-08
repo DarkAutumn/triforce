@@ -1,4 +1,4 @@
-"""Link's hearts as the game holds them (zelda-asm/mechanics.md "Hearts, rings and death"), played on the emulator.
+"""Link's hearts as the game holds them (zelda-asm/docs/mechanics.md "Hearts, rings and death"), played on the emulator.
 
 `HeartValues` ($66F): high nibble = heart containers - 1, low nibble = the full hearts BESIDES the partial heart;
 `HeartPartial` ($670) fills that partial heart ($80-$FF drawn full, $01-$7F half, 0 empty).  A hit takes its

@@ -1,4 +1,4 @@
-//! The wrap exit in the real game (round 22; `zelda::clips::SkipKind::WrapExit`, `zelda-asm/mechanics.md` "After the
+//! The wrap exit in the real game (round 22; `zelda::clips::SkipKind::WrapExit`, `zelda-asm/docs/mechanics.md` "After the
 //! wrap, edge by edge"): `CLIP E` in room 0x75 wraps onto its solid W edge and Left there leaves into 0x74.
 //!
 //! No state starts in 0x75: every test walks in from `0_38w_0` (Link on its W bound, row Y `$8D`) with `RoomId` set to

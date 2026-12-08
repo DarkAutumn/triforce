@@ -1,4 +1,4 @@
-/* bank1/mazes-lost-woods-hills.c: src/bank1/mazes-lost-woods-hills.asm as pseudo-C (code bank 1, run from
+/* bank1/mazes-lost-woods-hills.c: asm/bank1/mazes-lost-woods-hills.asm as pseudo-C (code bank 1, run from
  * RAM).
  *
  * The Lost Woods (overworld room $61) and Lost Hills (room $1B) direction puzzles, applied on every

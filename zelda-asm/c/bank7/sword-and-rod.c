@@ -1,4 +1,4 @@
-/* bank7/sword-and-rod.c: src/bank7/sword-and-rod.asm as pseudo-C.
+/* bank7/sword-and-rod.c: asm/bank7/sword-and-rod.asm as pseudo-C.
  *
  * The swing of the sword (slot $0D, states 1-5) and of the rod (slot $12, states $31-$35): a timer per
  * state, the weapon placed beside Link and drawn, and on state 3 the sword shot or the magic shot in slot

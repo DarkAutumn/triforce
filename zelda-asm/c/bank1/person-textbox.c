@@ -1,4 +1,4 @@
-/* bank1/person-textbox.c: src/bank1/person-textbox.asm as pseudo-C (code bank 1).
+/* bank1/person-textbox.c: asm/bank1/person-textbox.asm as pseudo-C (code bank 1).
  *
  * The state handler that types a person's text, one character every 6 frames, into three textbox lines.
  * A character byte holds the tile in its low 6 bits and, in its top 2, what follows: $80 line 2, $40 line

@@ -17,7 +17,7 @@ Subcommands (each writes JSON under --out, default target/r43-seeds/):
   rule SCAN...          the reset rule's table, `triforce/entry_rule.<ns>.json` (`zelda::room_entry::EntryRule`)
   overworld SCAN...     the route's overworld doors, real against the uniform draw
 
-The RAM read (zelda-asm/index/ram.md): `$12` GameMode, `$11` IsUpdatingMode, `$EB` RoomId, `$15` FrameCounter,
+The RAM read (zelda-asm/docs/ram.md): `$12` GameMode, `$11` IsUpdatingMode, `$EB` RoomId, `$15` FrameCounter,
 `$26` LongTimerCycle, `$4A` ChaseLongTimer, `$60-$62` IsChasingOtherTarget / ChaseTargetX / Y, `$18-$24` Random,
 `$524` SpawnCycle, `$525` CurEdgeSpawnCell, `$34F+slot` ObjType, `$70+slot` ObjX, `$84+slot` ObjY, `$98+slot` ObjDir,
 `$34E` RoomObjCount, `$560+room` LevelKillCounts.

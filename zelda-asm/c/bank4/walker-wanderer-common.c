@@ -1,4 +1,4 @@
-/* bank4/walker-wanderer-common.c: src/bank4/walker-wanderer-common.asm as pseudo-C.
+/* bank4/walker-wanderer-common.c: asm/bank4/walker-wanderer-common.asm as pseudo-C.
  *
  * Boss cries, the inits of monster shots and of walking monsters, the standing fire, and the wanderer: the
  * walking AI most monsters share. A wanderer walks one grid square at a time in ObjDir and decides only on

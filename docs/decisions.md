@@ -1206,7 +1206,7 @@ A whole-repo review (`target/review-ledger.md`, 192 findings) is being worked th
 - **Route:** the 25 steps follow the D3 triforce in `d2first` (steps 98–122); the route ends on the D4 triforce;
   `bomb_reserve: 2` from 4:0x71 (the walls of 0x21 and 0x11; the owner named no number). The states moved from
   `triforce/states/d4/` into `triforce/states/` (manifest route `d2first`). `extends:` stays for later scouting.
-- **What the scouting got wrong** (zelda-asm `levels/level-4.md`): the route does need the ladder (0x30's water row
+- **What the scouting got wrong** (zelda-asm `docs/level-4.md`): the route does need the ladder (0x30's water row
   before its N door, step 116), and the env had no idea water can be crossed. Gleeok's heads were invisible (slots
   2–6 are type 0; the heads live in per-neck arrays) and his body and flying heads paid boss-hit rewards though
   they can't die. A Vire split into Red Keese: their kills don't count in `RoomKills` ($34F), so the stall penalty
@@ -1236,7 +1236,7 @@ A whole-repo review (`target/review-ledger.md`, 192 findings) is being worked th
 
 ## 2026-11-12 — The grid-point skip in the agent: the wrap and the block clip, every design behind config (version 1.3.3.0)
 
-- **Asked for:** the agent should use the frame-exact grid-point skip (`zelda-asm/mechanics.md`, "Screen wrap
+- **Asked for:** the agent should use the frame-exact grid-point skip (`zelda-asm/docs/mechanics.md`, "Screen wrap
   (overworld)" and "Grid-point skip"): the overworld screen wrap and the dungeon block clip. The agent's MOVE can't do
   it (4-32 frames; the trick is one perpendicular frame at one pixel in one sub-pixel cadence), so the executor plays
   it as a macro, and several ways of offering it to the policy are built side by side, picked per specialist. Which
@@ -1345,7 +1345,7 @@ A whole-repo review (`target/review-ledger.md`, 192 findings) is being worked th
   spot itself offers it in 0x5a, 0x5b, 0x64 (W→E) and 0x19, 0x18, 0x57, 0x64 (E→W); 0x59, 0x1b and 0x56 have wrap
   rows elsewhere on the entry edge (a row change first); 0x5c has none. A step that enters N or S and leaves W or E
   (0x67, 0x58, 0x4d, 0x2d, 0x1c, 0x27, 0x65) gains only when Link is near the opposite edge.
-- **The ladder clip** (`zelda-asm/mechanics.md` "Ladder clip"; `docs/architecture.md` "Grid-point skip"): a third
+- **The ladder clip** (`zelda-asm/docs/mechanics.md` "Ladder clip"; `docs/architecture.md` "Grid-point skip"): a third
   skip kind for dungeons, offered while Link holds the ladder where water two (up) or two to three (left, right,
   down) squares wide stops the plain ladder, with land beyond; the macro relays a second ladder where needed and puts
   the last one away. The MOVE mask models a laid ladder. Every offer in Dungeon 4 completes in the game (0x21, 0x20,
@@ -1371,7 +1371,7 @@ A whole-repo review (`target/review-ledger.md`, 192 findings) is being worked th
   game's rule, fix it, measure what the too-tight mask cost; and two reward oddities of the round 21 gauntlet
   (`round21-gauntlet.md` Observations 1-2).
 - **The game** (traced in zcore on the N door of 1:0x33, S of 1:0x53, W of 1:0x44, E of 1:0x72 and 4:0x11's open S
-  bomb wall; `zelda-asm/mechanics.md` "Doorway movement"): Link turns sideways only on a room position (X $20..$D0,
+  bomb wall; `zelda-asm/docs/mechanics.md` "Doorway movement"): Link turns sideways only on a room position (X $20..$D0,
   Y $5D..$BD); while `DoorwayDir` ($53) is set his input is forced onto the axis he faces. `DoorwayDir` alone is not
   the rule: it is set on a room position (the E door's floor spot X $D0 reached facing E, whose door is touched
   from $CF; a room's entry spot on the first frame) and clear in a doorway (4:0x11: one frame of S from the entry
@@ -1599,7 +1599,7 @@ A whole-repo review (`target/review-ledger.md`, 192 findings) is being worked th
 - **Evidence:** `crates/zelda/tests/rng.rs` (the function equals the game's register on every frame from power on,
   steps 0, 87, 88, 32854 and 32855 at frames 10, 119, 120, 32886, 32887; a randomized load's register on the cycle
   on every frame from the restore through 120 frames of play), `room_entry` tests (the 41 cells derived from
-  zelda-asm/data), `chain_explore.rs`, `specialist_env.rs`, `pool/tests/zelda.rs` (recorded runs from a start state
+  zelda-asm/docs), `chain_explore.rs`, `specialist_env.rs`, `pool/tests/zelda.rs` (recorded runs from a start state
   and a redrawn checkpoint verify and carry the phase). The round 21 models under it (seed 0, 100 episodes per
   state, act modes; old → new): goriya 95.2% → 95.8%, −0.15 → −0.19 hearts; ow-moblin 99.0% → 98.8%, −0.07 →
   −0.07; boss-gleeok 99.7% → 99.7%, +0.29 → +0.11: every difference within two standard errors.
@@ -1648,7 +1648,7 @@ A whole-repo review (`target/review-ledger.md`, 192 findings) is being worked th
   search never takes a `wrap` exit.
 - **Why:** the owner's Dungeon 3 approach with clips (0x77 → 0x76 → 0x75, wrap, → 0x74). Round 22's route scout
   found that the wrap is an E wrap followed by Left. The round-21 CLIP refused it because the landing is solid.
-- **Rule per row, played** (`zelda-asm/mechanics.md` "After the wrap, edge by edge"):
+- **Rule per row, played** (`zelda-asm/docs/mechanics.md` "After the wrap, edge by edge"):
   - Y `$65`-`$AD`: Link arrives in 0x74 and walks on, because 0x74's column 29 is open.
   - Y `$55`, `$5D`, `$B5`, `$BD`: a softlock. 0x74's column 29 and 0x75's column 2 are solid, so Link goes back
     and forth between the two rooms. These rows are never offered.
@@ -4131,7 +4131,7 @@ want you to start runs deterministically from that frames. From power on 0 frame
 rule that changes the RNG), then 2*N and so on. That makes things much more repeatable and more 'natural' in terms of
 how people play it."
 
-- **The frame rule is 4 frames** (`zelda::power_on::FRAME_RULE`; zelda-asm/mechanics.md "Random numbers"). At the
+- **The frame rule is 4 frames** (`zelda::power_on::FRAME_RULE`; zelda-asm/docs/mechanics.md "Random numbers"). At the
   first controllable frame every delay is another machine (the random bytes `$18-$24` and `FrameCounter` `$15`
   move every frame). But the start room `$77` has no monster, and the first thing every route does (`d2first`'s and
   `d3first`'s step 0: the sword cave) is a walk down a cave entrance that moves Link 1 pixel only on frames with

@@ -1,4 +1,4 @@
-/* bank4/gleeok-head-body.c: src/bank4/gleeok-head-body.asm as pseudo-C.
+/* bank4/gleeok-head-body.c: asm/bank4/gleeok-head-body.asm as pseudo-C.
  *
  * Gleeok (types $42-$45): drawing one neck (loaded in slots 1-5 by Gleeok_Update), the collisions of its
  * head (slot 5) and base (slot 1), a head cut off (it becomes a flying head, type $46), the death of the

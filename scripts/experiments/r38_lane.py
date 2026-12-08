@@ -14,7 +14,7 @@ its boomerang, `ObjState` bit 7 clear; an Octorok, Moblin or Lynel whose shoot t
 frames, i.e. its shot not just released; neither stunned nor spawning), along its facing (`ObjDir`): whether Link's
 middle is in the lane (ahead, within the 9-pixel touch test across it, within the boomerang's `$51`-pixel range),
 the frames a shot fired as soon as it can (the Goriya's `ObjTimer`, the shooter's timer down to `$10`) takes to reach
-him at the type's shot speed (boomerang 2.5, rock 3, arrow 2, sword shot 3 px/frame: zelda-asm/enemies.md), and the
+him at the type's shot speed (boomerang 2.5, rock 3, arrow 2, sword shot 3 px/frame: zelda-asm/docs/enemies.md), and the
 same for Link standing or walking N, S, W, E for 8 frames (12 px): ``danger = in lane × max(0, 1 − frames / 32)``.
 Eleven inputs: can fire, the delay / 64, in the lane now, the distance along / 64, across / 16, danger now, danger
 after each of the five motions. Off (zero) for every other object and while the shooter's shot flies.

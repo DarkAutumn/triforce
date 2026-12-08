@@ -84,7 +84,7 @@ The takes were made with `--hearts 2` before 2.0.0.16's fix: Link holds 2 hearts
 
 It is in their code, and it is one rule for all three.
 
-- **How a Darknut turns** (`asm:Wanderer_MoveAndTurn`, zelda-asm/enemies.md "Darknut"): at each 16-pixel grid
+- **How a Darknut turns** (`asm:Wanderer_MoveAndTurn`, zelda-asm/docs/enemies.md "Darknut"): at each 16-pixel grid
   point, with a chance of 129 in 256, it turns TOWARD its chase target if the target is within 8 pixels of it on
   one axis; otherwise it turns to a perpendicular direction when its own random turn timer has run out.
   - **Don't chase**: directly behind it on its row, Link is within 8 pixels on that axis at every grid point it
@@ -173,7 +173,7 @@ of a threat except in confined spaces."
 ## Which monsters these rules cover (Chase40, from `zelda-asm/`)
 
 The owner asked: "what enemies have unique movements that wouldn't be affected by these strategies". Every moving
-monster's update routine was read (zelda-asm/mechanics.md "Who chases what" has the routine for each row). Three
+monster's update routine was read (zelda-asm/docs/mechanics.md "Who chases what" has the routine for each row). Three
 questions: **don't chase** (followed on its own line from behind, it can turn straight back at Link); **shadow at
 90 degrees is safe** (off its line by more than its alignment window it cannot reverse onto Link, and the only turn
 toward him is the 90-degree one); **gathers at the hotspot** (it steers by the chase target, Link or his mirror, so

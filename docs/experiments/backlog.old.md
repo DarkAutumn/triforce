@@ -1055,7 +1055,7 @@ buttons", 2026-11-12/13 the doorway mask, 2026-11-13 "Round 21 merged") is one c
     round 21".
 - [x] **Clips and screen wraps** (Nov 12). The speedrun route uses the grid-point skip: one frame of perpendicular
   input 5 pixels short of a grid point skips that point's tests. All of it is reproduced with controller input and
-  written up in `zelda-asm/mechanics.md` "Grid-point skip: block clip, ladder clip and their run-up" (rule, run-up,
+  written up in `zelda-asm/docs/mechanics.md` "Grid-point skip: block clip, ladder clip and their run-up" (rule, run-up,
   recovery, decision table, frame tables, failures):
   - [x] **East/west screen wrap** (room 0x77 both edges); the right wrap in 0x60 leaves Link in its left wall and
     Left then enters 0x5f (room id − 1, no column check) standing on water. Without the ladder that is a softlock.
@@ -1164,7 +1164,7 @@ Left open by round 21 (round21.md §10):
   the cleanup with `e1fea65`, two seeds, 3M steps (about 45 minutes a pair). The `r71` goriya's argmax figure for
   2:0x1e was not taken (overall 94.7% −0.12 by argmax, 14 loops; it plays sample): take it first.
 - [ ] **Clips for levels 5-9.** Only levels 1 and 4 were scanned for skips; level 5's Blue Darknut rooms (`$05`,
-  `$64`: blocks round their stairs; `zelda-asm/levels/level-5.md`) are the first to check when the route gets there.
+  `$64`: blocks round their stairs; `zelda-asm/docs/level-5.md`) are the first to check when the route gets there.
 - [x] **The final PPO update can change a model after its last logged iteration** (round21-trap-room.md §4:
   `kind-nocur` s1 fell from 100% to 75% training success in its last two iterations; `long-north` s1 logged 100% for
   10 iterations, its checkpoint scores 75-82%). There is no best-checkpoint selection. **Done (round 25, `r25-ckpt`):**
@@ -1265,15 +1265,15 @@ round 19. No emulator, environment or reward code changed (VERSION not bumped).
 
 - [x] **Import, tool, baseline.** `zelda-asm/tools/asm.py` reduces every statement to a canonical form
   (identifiers resolved to values and statement positions) and compares it with the frozen import
-  (`zelda-asm/index/upstream/`); `check` proves a split, a rename or a comment edit changed no code. A throwaway
+  (`zelda-asm/tools/index/upstream/`); `check` proves a split, a rename or a comment edit changed no code. A throwaway
   assembler on the same parser (`target/zasm/miniasm.py`, not committed) reproduces the PRG0 image byte for byte
   from the tree at every stage, including the final one.
 - [x] **Split and annotate.** 8 bank files became 182 chunk files with headers (topic, see also, key facts,
   contents); every label has a summary; 1,686 labels and 75 cheap labels renamed to `<Subject>_<Rest>`, 127 RAM
-  symbols renamed and all annotated (`zelda-asm/index/renames.tsv` maps the original names). 50 packages, each
+  symbols renamed and all annotated (`zelda-asm/tools/index/renames.tsv` maps the original names). 50 packages, each
   annotated by one agent and reviewed against the code by a second.
 - [x] **Documents.** `zelda-asm/README.md`, `enemies.md` (52 sections), `items.md` (22), `mechanics.md` (21); every
-  bullet links the label that proves it; `data/` holds the decoded level blocks, level info, monster lists, room
+  bullet links the label that proves it; `zelda-asm/docs/` holds the decoded level blocks, level info, monster lists, room
   layouts and person texts (`tools/romdata.py`).
 - [x] **Citations.** Every citation of the external disassembly in this repo is now `asm:Name`
   (`zelda-asm/tools/asm.py where Name`; `asm.py check` resolves them all). Two error strings and two test lines in
@@ -1284,7 +1284,7 @@ round 19. No emulator, environment or reward code changed (VERSION not bumped).
   sword touch while stunned by a blast, and only the sword death forces a bomb drop; a Zora's damage is lost on
   every dive; a locked door lets Link through without a key while another door command runs; file B's checksums
   overlap the RAM copy of a routine.
-- **Claims in this repo that the annotated source contradicted** (fixed Nov 12, each checked in `zelda-asm/src`):
+- **Claims in this repo that the annotated source contradicted** (fixed Nov 12, each checked in `zelda-asm/asm`):
   - [x] `triforce/game.yaml` (room 0x17's boulder note) and `triforce/entry_states.py`: the spawner is object type
     `$1F` and the Boulder `$20` (decimal 31/32, the `Unknown_31`/`Unknown_32` names); `$31`/`$32` are Dodongo.
   - [x] `docs/ram-catalog.md`: `$526` is set by dungeon entrances only (`asm:LevelEntranceRoomId`); `$35F` is the
@@ -1294,19 +1294,19 @@ round 19. No emulator, environment or reward code changed (VERSION not bumped).
     open questions 1, 2, 4, 8 and bit 5 of question 7 answered in place. Left as the catalog's own design: the
     padded door stamping cells (the game's door faces are now beside them; `tiles.rs` `door_cells` uses narrower
     ones still) and the suggested `÷$30` normalisation.
-- [x] **`(unverified)` marks settled** (Nov 12): of the 47, every one in `zelda-asm/src` and the documents is now
+- [x] **`(unverified)` marks settled** (Nov 12): of the 47, every one in `zelda-asm/asm` and the documents is now
   fact from the code or a `(trace)`, e.g. nothing ever puts Link in state `$FF`; shot types `$54`/`$5A` are never
   created; Patra's first flip comes after 63/74 frames, not `$FF`; overworld flag bits 3 and 6 are never used; `$25`
   reads 0, so the Zora spawn has 12 candidates. Four narrow residues stay `(unverified)` (wall-side screen edge,
   cellar tile pictures `$F3`/`$FA`, a sideways hit during a raft ride, bank 7 footer bytes `$FFF2-$FFF8`). Traces
   behind `(trace)` marks were run with this repo's emulator and are not in the tree.
-- [x] **Dungeon documents** (Nov 12): `zelda-asm/levels/level-1.md` .. `level-9.md` (Q1) and an index
-  `levels/README.md`: what to bring, the items and what each changes (the level 4 ladder needed at once in room
+- [x] **Dungeon documents** (Nov 12): `zelda-asm/docs/level-1.md` .. `level-9.md` (Q1) and an index
+  `zelda-asm/docs/levels.md`: what to bring, the items and what each changes (the level 4 ladder needed at once in room
   0x30; the level 9 silver arrow for Ganon), monsters, boss, route room by room, detours, hazards. Facts table, door
   map, room table and floor plans are generated by `zelda-asm/tools/romdata.py`. Levels 1-4 were walked in the game;
   levels 5-9 are from the ROM only and say so at the top: check and update them when a level is worked on.
 - Not done, by design: no ROM is built (ca65 is not installed; the tree is kept assemblable). Other tools that cite
-  the original disassembly's names translate through `zelda-asm/index/renames.tsv` and `asm.py where`.
+  the original disassembly's names translate through `zelda-asm/tools/index/renames.tsv` and `asm.py where`.
 
 ## Done (Nov 11): after the r61 retrain (round 17)
 

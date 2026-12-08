@@ -55,7 +55,7 @@ from .entry_states import RouteIndex
 
 INVALID = ('NAME', 'PROGRESS', 'CONTAINERS', 'ITEMS', 'CLIPS-OFF', 'REFUSED')
 GROUPS = Path(__file__).resolve().parent / 'groups.yaml'
-# RAM (zelda-asm/index/ram.md)
+# RAM (zelda-asm/docs/ram.md)
 INV_BOMBS, INV_ARROW, INV_CANDLE, INV_FOOD, INV_POTION, INV_LETTER, INV_KEYS = (
     0x658, 0x659, 0x65B, 0x65D, 0x65E, 0x666, 0x66E)
 HEART_VALUES, HEART_PARTIAL, INV_MAX_BOMBS = 0x66F, 0x670, 0x67C

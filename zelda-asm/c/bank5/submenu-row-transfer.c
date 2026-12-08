@@ -1,4 +1,4 @@
-/* bank5/submenu-row-transfer.c: src/bank5/submenu-row-transfer.asm as pseudo-C.
+/* bank5/submenu-row-transfer.c: asm/bank5/submenu-row-transfer.asm as pseudo-C.
  *
  * Draws the item submenu into name table 2 while it scrolls in, one tile row per frame. SubmenuScrollProgress
  * counts $2B down to 0: bits 7-1 the submenu row ($15 up to 0), bit 0 set for the row's blank pass. Each row

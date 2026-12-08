@@ -1,4 +1,4 @@
-/* bank7/flute-secret-pond.c: src/bank7/flute-secret-pond.asm as pseudo-C.
+/* bank7/flute-secret-pond.c: asm/bank7/flute-secret-pond.asm as pseudo-C.
  *
  * The flute secret object ($5E): once the freeze ends it steps SecretColorCycle every 8 frames, recolouring
  * the water (colour 3 of background palette 3) for steps 1-10, making the water walkable at step 10, and

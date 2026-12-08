@@ -1,4 +1,4 @@
-/* bank4/wizzrobe.c: src/bank4/wizzrobe.asm as pseudo-C.
+/* bank4/wizzrobe.c: asm/bank4/wizzrobe.asm as pseudo-C.
  *
  * The Blue Wizzrobe (type $23): walks, teleports through blocks and to random diagonal spots, shoots
  * magic shot $58. The Red Wizzrobe (type $24): appears near Link, shoots magic shot $59, vanishes, on a

@@ -576,11 +576,10 @@ def test_every_suite_of_test_all_runs_whatever_the_one_before_did(queue, tmp_pat
     missing (127)."""
     repo = tmp_path / 'repo'
     (repo / 'tests').mkdir(parents=True)
-    (repo / 'zelda-asm' / 'tests').mkdir(parents=True)
-    (repo / 'zelda-asm' / 'tools').mkdir()
+    (repo / 'zelda-asm' / 'tools').mkdir(parents=True)
     (repo / '.git').mkdir()
     (repo / 'tests' / 'test_bad.py').write_text("def test_bad():\n    assert False\n")
-    (repo / 'zelda-asm' / 'tests' / 'test_ok.py').write_text("def test_ok():\n    pass\n")
+    (repo / 'zelda-asm' / 'tools' / 'test_ok.py').write_text("def test_ok():\n    pass\n")
     (repo / 'zelda-asm' / 'tools' / 'asm.py').write_text("print('check: ok')\n")
     process = queue.start('test', 'all', '--agent', 'tester', '--task', 'suites', cwd=repo, PATH='/nonexistent')
     assert process.wait(timeout=120) == 1
@@ -598,11 +597,11 @@ def test_steps_marked_together_run_at_the_same_time(queue, tmp_path):
     """The suites of a test job run side by side (the Python suite is one process on one core for minutes): two
     2-second suites end in about two seconds, not four."""
     repo = tmp_path / 'repo'
-    for folder in ('tests', 'zelda-asm/tests', 'zelda-asm/tools'):
+    for folder in ('tests', 'zelda-asm/tools'):
         (repo / folder).mkdir(parents=True)
     (repo / '.git').mkdir()
     slow = "import time\n\ndef test_slow():\n    time.sleep(2)\n"
-    (repo / 'zelda-asm' / 'tests' / 'test_slow.py').write_text(slow)
+    (repo / 'zelda-asm' / 'tools' / 'test_slow.py').write_text(slow)
     (repo / 'zelda-asm' / 'tools' / 'asm.py').write_text("import time\ntime.sleep(2)\nprint('check: ok')\n")
     started = time.monotonic()
     process = queue.start('test', 'check', 'asm', '--agent', 'tester', '--task', 'suites', cwd=repo)
@@ -618,10 +617,9 @@ def test_a_suite_that_ends_is_shown_done_while_the_others_still_run(queue, tmp_p
     """Each of a test job's suites is marked as it ends, not all of them when the last one does (the owner, Nov 23:
     "test python: running" under a bar at 995 of 995)."""
     repo = tmp_path / 'repo'
-    for folder in ('zelda-asm/tests', 'zelda-asm/tools'):
-        (repo / folder).mkdir(parents=True)
+    (repo / 'zelda-asm' / 'tools').mkdir(parents=True)
     (repo / '.git').mkdir()
-    (repo / 'zelda-asm' / 'tests' / 'test_quick.py').write_text("def test_quick():\n    pass\n")
+    (repo / 'zelda-asm' / 'tools' / 'test_quick.py').write_text("def test_quick():\n    pass\n")
     (repo / 'zelda-asm' / 'tools' / 'asm.py').write_text("import time\ntime.sleep(6)\nprint('check: ok')\n")
     process = queue.start('test', 'asm', 'check', '--agent', 'tester', '--task', 'suites', cwd=repo)
     seen = None

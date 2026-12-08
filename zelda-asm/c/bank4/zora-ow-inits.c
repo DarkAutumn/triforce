@@ -1,4 +1,4 @@
-/* bank4/zora-ow-inits.c: src/bank4/zora-ow-inits.asm as pseudo-C.
+/* bank4/zora-ow-inits.c: asm/bank4/zora-ow-inits.asm as pseudo-C.
  *
  * The Zora: made on a random water square of an overworld room that has one, it surfaces, shoots one
  * fireball, dives and is made again elsewhere. Then the init routines of the Tektite, the Boulder and its

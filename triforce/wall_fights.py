@@ -21,8 +21,8 @@ its bombs (when and where each went down, the wall it reaches, the monsters insi
 the frame the wall opened, from RAM alone, so a take and a chain are measured alike.  Many replays: a queue job
 (``triforce job run ... -- .venv/bin/python -m triforce.wall_fights passes ...``).
 
-The game's rules ``passes`` reads by (zelda-asm ``src/bank7/bomb.asm``, ``src/bank1/sword-bomb-arrow-collision.asm``,
-``src/bank5/update-doors.asm``): a bomb is an object in slot ``$10`` or ``$11`` whose ``ObjState`` runs ``$12`` (fuse,
+The game's rules ``passes`` reads by (zelda-asm ``asm/bank7/bomb.asm``, ``asm/bank1/sword-bomb-arrow-collision.asm``,
+``asm/bank5/update-doors.asm``): a bomb is an object in slot ``$10`` or ``$11`` whose ``ObjState`` runs ``$12`` (fuse,
 ``$30`` frames), ``$13`` (blast, ``$18`` frames), ``$14`` (clouds) (asm:Bomb_StateTimes); only the blast hurts, a
 monster whose position is under ``$18`` pixels from the bomb's on both axes (asm:Bomb_CheckBombOrFireVsMonster: the
 two middles, each 8 pixels in); a dungeon wall opens for a bomb under ``$18`` pixels from its hotspot on both axes

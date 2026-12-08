@@ -625,10 +625,12 @@ there).
   checkpoint as `<specialist>/<run>/ckpt.pt`. A fresh clone has no `models/` or `trajectories/` (gitignored):
   curricula come back with `python -m triforce.explore`, models only from training.
 - **The annotated disassembly (merged Nov 12): `zelda-asm/`.** The Zelda 1 disassembly (PRG0) split into 182
-  topic files, every label renamed and summarised, with `enemies.md`, `items.md`, `mechanics.md`, decoded room and
-  level data (`data/`) and one document per dungeon (`levels/level-1.md` .. `level-9.md`, Q1; levels 5-9 from the
-  ROM only). `zelda-asm/tools/asm.py check` proves no edit changed the code and resolves every `asm:Name` citation
-  in the repo; tests in `zelda-asm/tests`. See "Game mechanics that matter for training" for how to use it.
+  topic files (`asm/`), every label renamed and summarised, with documents in `docs/`: `enemies.md`, `items.md`,
+  `mechanics.md`, the decoded room and level data (`rom-data.md` and its listings) and one document per dungeon
+  (`level-1.md` .. `level-9.md`, Q1, indexed by `levels.md`; levels 5-9 from the ROM only).
+  `zelda-asm/tools/asm.py check` proves no edit changed the code and resolves every `asm:Name` citation in the repo;
+  its tests and machine indexes are in `zelda-asm/tools`. See "Game mechanics that matter for training" for how to
+  use it.
   Pseudo-C (owner approved Dec 7; phase 0 tooling done, fan-out per `zelda-asm/c/PLAN.md`): `zelda-asm/c/`
   renders routines as C, each proven against the original by `scripts/asmc/prove.py` (played, swept and forced
   calls recorded by `tf asmc-record` with `ZCore::step_instruction` / `ZCore::redirect`; mutation score with
@@ -1197,11 +1199,12 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
 ## Game mechanics that matter for training
 
 - **The annotated Zelda 1 disassembly is in the repo: `zelda-asm/`.** Start at `zelda-asm/README.md`. Look up a
-  monster (`zelda-asm/enemies.md`), an item (`items.md`), a mechanic (`mechanics.md`: movement, collision, screen
-  edges and the screen wrap, doors, secrets, spawning, combat, saved state), a dungeon (`levels/level-N.md`: what to
-  bring, the items and what they change, e.g. the level 4 ladder needed at once in room 0x30, monsters, boss, route),
-  a RAM byte (`index/ram.md`) or a room's data (`data/`) there before investigating from scratch. Levels 5-9 were
-  written from the ROM only: check them in the game and update them when that level is worked on. Cite it as
+  monster (`zelda-asm/docs/enemies.md`), an item (`docs/items.md`), a mechanic (`docs/mechanics.md`: movement,
+  collision, screen edges and the screen wrap, doors, secrets, spawning, combat, saved state), a dungeon
+  (`docs/level-N.md`: what to bring, the items and what they change, e.g. the level 4 ladder needed at once in room
+  0x30, monsters, boss, route), a RAM byte (`docs/ram.md`) or a room's data (`docs/rom-data.md` and its listings)
+  there before investigating from scratch. Levels 5-9 were written from the ROM only: check them in the game and
+  update them when that level is worked on. Cite it as
   `asm:Name` (a label or RAM symbol;
   `python zelda-asm/tools/asm.py where Name` finds it, and translates an old upstream name or `file:line`;
   `asm.py check` verifies every `asm:` citation in the repo). Edit it only by its README's rules (never the code;
@@ -1224,7 +1227,7 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   frame in every game mode and depend on nothing else, with a period of 32767 frames. So the run idles `delay`
   frames on the file-select screen before entering the name: **any delay**, and no memory is written (no RNG poke,
   no spawn-cycle or edge-cell draw). **Without `--delay` a run's delay is its seed in frame rules of 4 frames** (the
-  owner, Nov 27: no random start windows; decisions 2026-11-27 and zelda-asm/mechanics.md "The frame rule"): seed k
+  owner, Nov 27: no random start windows; decisions 2026-11-27 and zelda-asm/docs/mechanics.md "The frame rule"): seed k
   waits 4k frames (`zelda::power_on::run_delay`), so the golden race's first run waits 0, then 4, 8, ...; the 250
   test waits 0..996 and a 1000-run chain 0..3996 (evals and tests keep the early frame rules, "because that's how
   people play the game": the owner, Nov 28). **No cap below the register's period** (the owner, Nov 28; decisions
@@ -1254,7 +1257,7 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   said on stderr when it is imported and as the note `video-stale` at job starts.
 - Tests: `triforce job test SUITE... --agent A --task T [--build] [--timeout 60m]`, the suites `python`
   (`pytest -q -n 8 --dist worksteal tests`: eight processes, pytest-xdist; about a minute on a quiet machine, 7
-  minutes in one process: `-- -n 0`), `asm` (`pytest -q zelda-asm/tests`), `check` (`asm.py check`), `rust`
+  minutes in one process: `-- -n 0`), `asm` (`pytest -q zelda-asm/tools`), `check` (`asm.py check`), `rust`
   (`cargo test --profile release-tests --workspace --features zelda/zcore`: release without link-time
   optimisation, Cargo.toml; its test programs run 6 at a time, the longest first,
   by `triforce.cargo_tests`: every program runs whatever another did, a failing one's output is shown whole and

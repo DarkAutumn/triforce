@@ -8,7 +8,7 @@ pre-entry frame (its monsters not made yet) and every trial loads it with the ga
 (`load`).  A room the route reaches by a tunnel (0x52, 0x20) is entered by a door and Link is written to the tunnel's
 arrival spot on his first frame where a script says so.
 
-Addresses are the disassembly's (zelda-asm/src/Variables.inc)."""
+Addresses are the disassembly's (zelda-asm/asm/Variables.inc)."""
 
 import collections
 import statistics
@@ -31,7 +31,7 @@ ROOM_ALL_DEAD = 0x34D                                         # IsRoomAllDead
 SWORD_STATE = OBJ_STATE + 0x0D                                # ObjState of the sword's slot
 ARROW_STATE = OBJ_STATE + 0x12                                # ObjState of the arrow's slot ($10 in flight)
 
-# Object types (asm: ObjType values; zelda-asm/enemies.md)
+# Object types (asm: ObjType values; zelda-asm/docs/enemies.md)
 LANMOLA_RED, PATRA_CHILD_A, PATRA_CHILD_B, PATRA_A, PATRA_B, GANON, ZELDA, GUARD_FIRE = (0x3A, 0x25, 0x26, 0x47, 0x48,
                                                                                          0x3E, 0x37, 0x3F)
 WIZZROBE_BLUE, WIZZROBE_RED, LIKE_LIKE, BUBBLE, ZOL, GEL, TRAP = 0x23, 0x24, 0x17, 0x2B, 0x13, 0x14, 0x49

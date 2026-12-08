@@ -1,4 +1,4 @@
-/* bank4/moldorm-init.c: src/bank4/moldorm-init.asm as pseudo-C.
+/* bank4/moldorm-init.c: asm/bank4/moldorm-init.asm as pseudo-C.
  *
  * The Moldorm's init: the one Moldorm object of the room becomes ten segments in slots 1-$0A, two worms of
  * five with their heads in slots MoldormHeadA_Id and MoldormHeadB_Id, all at the same start point.

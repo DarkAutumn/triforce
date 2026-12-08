@@ -15,7 +15,7 @@ grave; the boomerang and bow from Dungeon 1, the raft (3), ladder (4), blue cand
 recorder (5), arrows and meat after Level 2, the red candle (7), the magic sword (the grave, 12 containers).  Keys,
 bombs and rupees are the caller's where a walk depends on them (the ledgers of §7 say what a run brings).
 
-Addresses are the disassembly's (zelda-asm/src/Variables.inc)."""
+Addresses are the disassembly's (zelda-asm/asm/Variables.inc)."""
 
 from r26_walks import (BOMBS, KEYS, OBJ_DIR, PLAY, RUPEES, TELEPORT_INDEX, TRIFORCE, Walk, stage_dungeon)
 from r27_walks import StagingWalk, hearts_bytes

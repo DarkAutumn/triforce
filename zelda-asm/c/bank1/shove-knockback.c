@@ -1,4 +1,4 @@
-/* bank1/shove-knockback.c: src/bank1/shove-knockback.asm as pseudo-C (code bank 1, run from
+/* bank1/shove-knockback.c: asm/bank1/shove-knockback.asm as pseudo-C (code bank 1, run from
  * RAM).
  *
  * Shove_Begin starts a knockback: Link hit by a monster, shot or fire is pushed away from it; a monster hit

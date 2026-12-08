@@ -1,4 +1,4 @@
-/* bank1/armos-ghini-spawn.c: src/bank1/armos-ghini-spawn.asm as pseudo-C (code bank 1).
+/* bank1/armos-ghini-spawn.c: asm/bank1/armos-ghini-spawn.asm as pseudo-C (code bank 1).
  *
  * Overworld: Link walking into an armos statue square wakes an Armos; walking into a gravestone square
  * releases a flying Ghini. No RNG and no count: a gravestone can be touched again once its Ghini has moved.

@@ -1,4 +1,4 @@
-/* bank4/dock-raft.c: src/bank4/dock-raft.asm as pseudo-C.
+/* bank4/dock-raft.c: asm/bank4/dock-raft.asm as pseudo-C.
  *
  * The dock (tile object type $61) of overworld rooms $3F and $55: with the raft, Link standing exactly on
  * the dock rides up to the top screen edge and into the room above; standing exactly at the top edge

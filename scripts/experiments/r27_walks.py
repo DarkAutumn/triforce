@@ -11,7 +11,7 @@ Staging (nothing here is how the game is played: it writes the room id, the leve
 - **Dungeon 6**: `triforce.probe` from `start.state` with `D6_INVENTORY`, the doors the route opened before
   (`d6_ledger`: WorldFlags of levels 1-6), its keys and bombs; `d6_state` saves the pre-entry state.
 
-Addresses are the disassembly's (zelda-asm/src/Variables.inc)."""
+Addresses are the disassembly's (zelda-asm/asm/Variables.inc)."""
 
 import collections
 import tempfile
@@ -29,7 +29,7 @@ UW_FLAGS_1TO6 = 0x6FF                                         # asm:WorldFlags, 
 OW_FLAGS = 0x67F
 TMP = Path(tempfile.mkdtemp(prefix='r27-walks-'))
 
-# Object types (asm: ObjType values; zelda-asm/enemies.md)
+# Object types (asm: ObjType values; zelda-asm/docs/enemies.md)
 MOBLIN_BLUE, MOBLIN_RED, LYNEL_BLUE, LYNEL_RED, PEAHAT = 0x03, 0x04, 0x01, 0x02, 0x1A
 GHINI, FLYING_GHINI, ARMOS = 0x21, 0x22, 0x1E
 WIZZROBE_BLUE, WIZZROBE_RED, LIKE_LIKE, BUBBLE, VIRE, KEESE_RED, KEESE_BLUE = 0x23, 0x24, 0x17, 0x2B, 0x12, 0x1C, 0x1B

@@ -1147,7 +1147,7 @@ fn d4_raft_exit_targets_the_dock() {
 }
 
 /// Dungeon 4's 0x30 (from S, step 110, the ladder given): row 2 is water from wall to wall before the N door
-/// (zelda-asm `levels/level-4.md` "What it changes"; round 21's route no longer goes that way, chains still can).
+/// (zelda-asm `docs/level-4.md` "What it changes"; round 21's route no longer goes that way, chains still can).
 /// With the ladder the wavefront to the N door reaches Link and walking N crosses; without it (InvLadder 0) the
 /// wavefront doesn't reach him and Link stops at the water, as the game makes him.
 #[test]
@@ -1351,7 +1351,7 @@ fn d5_the_recorder_tells_the_tunnel_cellar_visits_and_the_way_back_apart() {
     }
 }
 
-/// The big Digdogger is 32x32 (4x4 tiles, zelda-asm/enemies.md "# Digdogger"): the fight's targets surround the
+/// The big Digdogger is 32x32 (4x4 tiles, zelda-asm/docs/enemies.md "# Digdogger"): the fight's targets surround the
 /// whole body, not a 16x16 corner.
 #[test]
 fn d5_the_big_digdogger_covers_four_by_four_tiles() {

@@ -1,4 +1,4 @@
-/* bank5/mode3-mode6-init.c: src/bank5/mode3-mode6-init.asm as pseudo-C.
+/* bank5/mode3-mode6-init.c: asm/bank5/mode3-mode6-init.asm as pseudo-C.
  *
  * Mode 3 (unfurl) init submodes 2-8: the first room's attributes, the status bar, the "LEVEL-n" text, the
  * first room's layout and Link's start position. The room bounds for objects (overworld and dungeon). Mode 6

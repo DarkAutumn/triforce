@@ -1,4 +1,4 @@
-/* bank5/door-flags-dark-room.c: src/bank5/door-flags-dark-room.asm as pseudo-C.
+/* bank5/door-flags-dark-room.c: asm/bank5/door-flags-dark-room.asm as pseudo-C.
  *
  * Dungeon door helpers: the mask of a room's sides that can be walked through (for the submenu map),
  * copying a room's saved door flags into CurOpenedDoors, and the dark room test.

@@ -10,7 +10,7 @@ video (not linked here). The runner's explanation, summarized in "The runner's e
 from that video. Everything below is for the NES ROM (PRG0). It was reproduced there frame by frame with
 block clips only (no damage boosts), with controller input only from the cave exit to Dungeon 4. The RAM
 values are from that run (trace). The general rules of the screen wrap and of the grid-point skip are in
-[mechanics.md](../mechanics.md#screen-wrap-overworld), `# Screen wrap (overworld)` and
+[mechanics.md](../docs/mechanics.md#screen-wrap-overworld), `# Screen wrap (overworld)` and
 `# Grid-point skip: block clip, ladder clip and their run-up`.
 
 Video of this NES run: <https://youtu.be/YT0e0OXPoH8> (47 seconds; the buttons held are drawn top right).
@@ -47,7 +47,7 @@ The rooms, from the room attributes (exit position X = attribute A high nibble, 
 
 1. In `$46`, burn the tree with the candle: Link walks to (`$70`, `$AD`), one frame of Right turns him (X
    `$72`), B lights the fire, and the tree becomes stairs when the fire is about to go out
-   (`Tree_Update` [[asm](../src/bank4/rock-wall-tree-secrets.asm#L249) | [c](bank4/rock-wall-tree-secrets.c#L153)]).
+   (`Tree_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L249) | [c](bank4/rock-wall-tree-secrets.c#L153)]).
    Walk onto the stairs: the cave.
 2. Leave the cave by its bottom edge as soon as the text lets Link move. He comes back at `$46`'s exit
    position (`$80`, `$AD`) with `UndergroundExitType` = 1.
@@ -118,7 +118,7 @@ The cave's init (modes `$B` and `$C`, submode 7) lays out the cave room and plac
 flag stays 1 for the whole stay, because the only clear reachable on foot (section 3) is in mode 5 and the
 cave is mode `$B` (trace: 1 from the cave's first frame to the exit).
 
-`ModeBCave_Init_Sub7_EnterCave` [[asm](../src/bank1/modeb-cave-save-sprites.asm#L104) | [c](bank1/modeb-cave-save-sprites.c#L59)]
+`ModeBCave_Init_Sub7_EnterCave` [[asm](../asm/bank1/modeb-cave-save-sprites.asm#L104) | [c](bank1/modeb-cave-save-sprites.c#L59)]
 ```c
 void ModeBCave_Init_Sub7_EnterCave(void)  /* clobbers X */
 {
@@ -150,7 +150,7 @@ directly, without the offset-0 gate of the overworld: when it fires it adds 1 to
 held from the cave's first play frame; Link cannot move while the text is written, walks down as soon as it
 is done, and mode `$A` starts 198 frames after the cave's first play frame with the flag 1).
 
-`Warp_CheckCaveEdgeExit` [[asm](../src/bank5/cave-cellar-exits.asm#L209) | [c](bank5/cave-cellar-exits.c#L145)]
+`Warp_CheckCaveEdgeExit` [[asm](../asm/bank5/cave-cellar-exits.asm#L209) | [c](bank5/cave-cellar-exits.c#L145)]
 ```c
 void Warp_CheckCaveEdgeExit(void)
 {
@@ -160,7 +160,7 @@ void Warp_CheckCaveEdgeExit(void)
 }
 ```
 
-`ModeALeaveCellar_GoFromCave` [[asm](../src/bank5/cave-cellar-exits.asm#L178) | [c](bank5/cave-cellar-exits.c#L106)]
+`ModeALeaveCellar_GoFromCave` [[asm](../asm/bank5/cave-cellar-exits.asm#L178) | [c](bank5/cave-cellar-exits.c#L106)]
 ```c
 void ModeALeaveCellar_GoFromCave(void)
 {
@@ -178,7 +178,7 @@ in the overworld, Link is put at the room's exit position:
 If he went down by the opening (`UndergroundEntranceTile` = `$24`), he starts `$10` lower and rises. By
 stairs (any other tile) he appears there at once.
 
-`Mode4Enter_Init` [[asm](../src/bank5/enter-room.asm#L65) | [c](bank5/enter-room.c#L67)]
+`Mode4Enter_Init` [[asm](../asm/bank5/enter-room.asm#L65) | [c](bank5/enter-room.c#L67)]
 ```c
 void Mode4Enter_Init(void)
 {
@@ -191,7 +191,7 @@ void Mode4Enter_Init(void)
 }
 ```
 
-`Room_EnterCommon` [[asm](../src/bank5/enter-room.asm#L143) | [c](bank5/enter-room.c#L148)]
+`Room_EnterCommon` [[asm](../asm/bank5/enter-room.asm#L143) | [c](bank5/enter-room.c#L148)]
 ```c
 void Room_EnterCommon(void)
 {
@@ -243,7 +243,7 @@ get the exit position (section 8).
 The burned tree is stairs (`Secret_RevealAndFlagStairsObj`, tile `$70`; the tile under Link was `$71`), so
 mode 4 ends on its first update.
 
-`Mode4Enter_StepOutside` [[asm](../src/bank7/update-mode-dispatch.asm#L247) | [c](bank7/update-mode-dispatch.c#L221)]
+`Mode4Enter_StepOutside` [[asm](../asm/bank7/update-mode-dispatch.asm#L247) | [c](bank7/update-mode-dispatch.c#L221)]
 ```c
 void Mode4Enter_StepOutside(void)
 {
@@ -270,15 +270,15 @@ nonzero multiple of 8 is a finished step: it becomes 0. Only then, and only in m
 order: the reset comes before `Warp_CheckUnderLink`, in the same frame (section 9).
 
 Two other routines store 0 in the flag; neither runs in this trick:
-- the continue menu's init, `Mode8Continue_Init` [[asm](../src/bank5/mode-inits-obj-lists.asm#L49)], so a death
+- the continue menu's init, `Mode8Continue_Init` [[asm](../asm/bank5/mode-inits-obj-lists.asm#L49)], so a death
   clears it (trace: standing still at `$46`'s exit, the Zora's third shot killed Link; the flag stayed 1 through
   the death and became 0 on mode 8's first init frame);
 - the recorder's whirlwind when it picks Link up, `Whirlwind_Update_Full`
-  [[asm](../src/bank1/whirlwind.asm#L99) | [c](bank1/whirlwind.c#L65)].
+  [[asm](../asm/bank1/whirlwind.asm#L99) | [c](bank1/whirlwind.c#L65)].
 
 Between the cave exit and Dungeon 4 Link neither dies nor plays the recorder.
 
-`Link_EndMoveAndAnimate` [[asm](../src/bank7/link-animate-ladder.asm#L150) | [c](bank7/link-animate-ladder.c#L163)]
+`Link_EndMoveAndAnimate` [[asm](../asm/bank7/link-animate-ladder.asm#L150) | [c](bank7/link-animate-ladder.c#L163)]
 ```c
 u8 Link_EndMoveAndAnimate(u8 caller_x /*X*/)  /* returns X */
 {
@@ -321,7 +321,7 @@ down) or subtracted from (left, up) `ObjPosFrac` four times a frame. Each carry 
 exactly at the limit, and section 3 then resets it. The fraction alternates `$00`/`$80`, so Link moves 1, 2,
 1, 2 pixels: 2 when the fraction is `$80` or more going right or down, below `$80` going left or up.
 
-`Obj_AddQSpeedToPosFrac` [[asm](../src/bank1/qspeed-direction-math.asm#L52) | [c](bank1/qspeed-direction-math.c#L19)]
+`Obj_AddQSpeedToPosFrac` [[asm](../asm/bank1/qspeed-direction-math.asm#L52) | [c](bank1/qspeed-direction-math.c#L19)]
 ```c
 bool Obj_AddQSpeedToPosFrac(u8 obj_index /*X*/)
 {
@@ -337,7 +337,7 @@ bool Obj_AddQSpeedToPosFrac(u8 obj_index /*X*/)
 }
 ```
 
-`Obj_SubQSpeedFromPosFrac` [[asm](../src/bank1/qspeed-direction-math.asm#L94) | [c](bank1/qspeed-direction-math.c#L39)]
+`Obj_SubQSpeedFromPosFrac` [[asm](../asm/bank1/qspeed-direction-math.asm#L94) | [c](bank1/qspeed-direction-math.c#L39)]
 ```c
 bool Obj_SubQSpeedFromPosFrac(u8 obj_index /*X*/)
 {
@@ -353,7 +353,7 @@ bool Obj_SubQSpeedFromPosFrac(u8 obj_index /*X*/)
 }
 ```
 
-`Obj_MoveByQSpeed` [[asm](../src/bank7/walker-move.asm#L244) | [c](bank7/walker-move.c#L142)]
+`Obj_MoveByQSpeed` [[asm](../asm/bank7/walker-move.asm#L244) | [c](bank7/walker-move.c#L142)]
 ```c
 void Obj_MoveByQSpeed(u8 obj_index /*X*/)
 {
@@ -378,7 +378,7 @@ Between grid points the held direction is reduced to one bit and compared with `
   he left, reverses him and **rewrites** the offset for the new heading: negative n becomes 8 + n, positive n
   becomes n - 8.
 
-`Link_ModifyDirOnGridLine` [[asm](../src/bank5/link-handle-input.asm#L338) | [c](bank5/link-handle-input.c#L210)]
+`Link_ModifyDirOnGridLine` [[asm](../asm/bank5/link-handle-input.asm#L338) | [c](bank5/link-handle-input.c#L210)]
 ```c
 void Link_ModifyDirOnGridLine(void)
 {
@@ -458,7 +458,7 @@ The tile tested at each is land. With one tap per cell the cadence crosses every
 +1 with no frame on it: `$98`, `$B0`, `$C8`, `$E0` and `$F0` are never tested. At X `$00` the frame that
 starts at offset 0 holds Left (frame 147).
 
-`Walker_CheckTileCollision` [[asm](../src/bank7/walker-collision-screen-edge.asm#L89) | [c](bank7/walker-collision-screen-edge.c#L33)]
+`Walker_CheckTileCollision` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L89) | [c](bank7/walker-collision-screen-edge.c#L33)]
 ```c
 void Walker_CheckTileCollision(u8 walker_index /*X*/)
 {
@@ -492,7 +492,7 @@ to X `$F1` off +1). No frame starts on `$F0`, and the overworld has no other bou
 offset from reaching +8 on the way. At X `$00` the offset is 0. The tile tested ahead (X `$10`) is water,
 so Right holds him there. Left then meets the left bound: X = `$00`.
 
-`Link_CheckScreenEdge` [[asm](../src/bank7/walker-collision-screen-edge.asm#L243) | [c](bank7/walker-collision-screen-edge.c#L185)]
+`Link_CheckScreenEdge` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L243) | [c](bank7/walker-collision-screen-edge.c#L185)]
 ```c
 void Link_CheckScreenEdge(void)
 {
@@ -511,7 +511,7 @@ void Link_CheckScreenEdge(void)
 }
 ```
 
-`Mode5Play_GoToNextMode` [[asm](../src/bank7/walker-collision-screen-edge.asm#L281) | [c](bank7/walker-collision-screen-edge.c#L209)]
+`Mode5Play_GoToNextMode` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L281) | [c](bank7/walker-collision-screen-edge.c#L209)]
 makes mode 5 into mode 6 (leave the room). Nothing in it, or in the scroll, touches `UndergroundExitType`.
 
 The runner's other way into the wrap, "1 frame right, sword clip", does not work at this edge on the NES ROM.
@@ -521,7 +521,7 @@ a tap at +1: it reverses him into -8, the offset is reset and the flag cleared. 
 `$F0` at offset 0 and into `$47` by an ordinary room change (trace: from (`$E8`, `$8D`) with fraction `$00`,
 Right 1, Up+A: X `$E8`, offset 0, `ObjState` 0, `UndergroundExitType` 0).
 
-`Link_MaskInputInBorder` [[asm](../src/bank5/border-input-mask.asm#L119) | [c](bank5/border-input-mask.c#L70)]
+`Link_MaskInputInBorder` [[asm](../asm/bank5/border-input-mask.asm#L119) | [c](bank5/border-input-mask.c#L70)]
 clears the new buttons in the band. Its outer overworld bounds are `$D6` (down), `$45` (up), `$E9` (right)
 and `$07` (left).
 
@@ -530,7 +530,7 @@ and `$07` (left).
 Leaving by the screen edge, mode 6's init draws Link, banks the room's kills, and in the overworld sets the
 walk-out distance to 0. It does not look at `UndergroundExitType`.
 
-`Mode6Leave_Init` [[asm](../src/bank5/mode3-mode6-init.asm#L214) | [c](bank5/mode3-mode6-init.c#L184)]
+`Mode6Leave_Init` [[asm](../asm/bank5/mode3-mode6-init.asm#L214) | [c](bank5/mode3-mode6-init.c#L184)]
 ```c
 void Mode6Leave_Init(void)
 {
@@ -562,7 +562,7 @@ Modes 6 and 4 share one update. With the flag set it does not walk Link but runs
 requested: this is the music restart (trace: `SongRequest` = `$01`, the overworld song, on the frame mode 6
 ends and again on the first play frame in `$45`).
 
-`Mode4Enter_UpdateEnterOrLeave` [[asm](../src/bank7/update-mode-dispatch.asm#L197) | [c](bank7/update-mode-dispatch.c#L177)]
+`Mode4Enter_UpdateEnterOrLeave` [[asm](../asm/bank7/update-mode-dispatch.asm#L197) | [c](bank7/update-mode-dispatch.c#L177)]
 ```c
 void Mode4Enter_UpdateEnterOrLeave(void)
 {
@@ -582,7 +582,7 @@ void Mode4Enter_UpdateEnterOrLeave(void)
 }
 ```
 
-`Mode_GoToNext_PlayLevelSong` [[asm](../src/bank7/update-mode-dispatch.asm#L225) | [c](bank7/update-mode-dispatch.c#L198)]
+`Mode_GoToNext_PlayLevelSong` [[asm](../asm/bank7/update-mode-dispatch.asm#L225) | [c](bank7/update-mode-dispatch.c#L198)]
 ```c
 void Mode_GoToNext_PlayLevelSong(void)
 {
@@ -610,7 +610,7 @@ overworld, `$24` (the black opening), `$88` or the stairs `$70`-`$73` start the 
 cave index (attribute B bits 7-2) picks the destination: below `$10` it is a level number, 4 for room
 `$45`.
 
-`Warp_CheckUnderLink` [[asm](../src/bank5/warps-stairs-caves.asm#L55) | [c](bank5/warps-stairs-caves.c#L42)]
+`Warp_CheckUnderLink` [[asm](../asm/bank5/warps-stairs-caves.asm#L55) | [c](bank5/warps-stairs-caves.c#L42)]
 ```c
 void Warp_CheckUnderLink(u8 link_index /*X*/)
 {
@@ -636,7 +636,7 @@ void Warp_CheckUnderLink(u8 link_index /*X*/)
 }
 ```
 
-`Warp_HandleOW` [[asm](../src/bank5/warps-stairs-caves.asm#L178) | [c](bank5/warps-stairs-caves.c#L127)]
+`Warp_HandleOW` [[asm](../asm/bank5/warps-stairs-caves.asm#L178) | [c](bank5/warps-stairs-caves.c#L127)]
 ```c
 void Warp_HandleOW(u8 tile /*A*/)
 {
@@ -659,7 +659,7 @@ void Warp_HandleOW(u8 tile /*A*/)
 }
 ```
 
-`Warp_StartStairsMode` [[asm](../src/bank5/warps-stairs-caves.asm#L131) | [c](bank5/warps-stairs-caves.c#L85)]
+`Warp_StartStairsMode` [[asm](../asm/bank5/warps-stairs-caves.asm#L131) | [c](bank5/warps-stairs-caves.c#L85)]
 ```c
 void Warp_StartStairsMode(u8 next_mode /*A*/)
 {
@@ -696,7 +696,7 @@ a frame the offset of a knockback is never +8 or -8, and section 3 never clears 
 (trace: standing still at `$46`'s exit, two Zora hits shoved Link 32 pixels up and 32 down, with offsets -4,
 0, -4, 0 ... and 4, 0, 4, 0 ..., `UndergroundExitType` 1 after each).
 
-`Shove_MovePixels` [[asm](../src/bank7/shove.asm#L129) | [c](bank7/shove.c#L90)]
+`Shove_MovePixels` [[asm](../asm/bank7/shove.asm#L129) | [c](bank7/shove.c#L90)]
 ```c
 void Shove_MovePixels(u8 obj_index /*X*/)
 {

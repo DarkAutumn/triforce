@@ -1,4 +1,4 @@
-/* bank7/ppu-tablejump-input.c: src/bank7/ppu-tablejump-input.asm as pseudo-C.
+/* bank7/ppu-tablejump-input.c: asm/bank7/ppu-tablejump-input.asm as pseudo-C.
  *
  * PPU helpers (scroll and control reset, clearing a name table, rendering off), hiding the sprites,
  * clearing RAM from $0300, and the controller read (hardware access as hw_read / hw_write).

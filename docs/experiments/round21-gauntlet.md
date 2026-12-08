@@ -8,7 +8,7 @@
 
 The owner wants the agent to perform the speedrunners' grid-point skip; branch `clips` (milestone 1, commit
 `671fa8a`, version 1.3.3.0) offers the overworld screen wrap to the policy in four ways, per specialist
-(`clips: {action: none|kind|long|edge, shaping: jump|walk}`; `docs/decisions.md`, `zelda-asm/mechanics.md`
+(`clips: {action: none|kind|long|edge, shaping: jump|walk}`; `docs/decisions.md`, `zelda-asm/docs/mechanics.md`
 "Screen wrap (overworld)"). This round trains all seven arms from scratch on the same three-room gauntlet and
 reports what happened. No design is chosen here.
 

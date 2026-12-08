@@ -1,4 +1,4 @@
-/* bank1/shot-aim-boomerang-speed.c: src/bank1/shot-aim-boomerang-speed.asm as pseudo-C (code bank 1, run from
+/* bank1/shot-aim-boomerang-speed.c: asm/bank1/shot-aim-boomerang-speed.asm as pseudo-C (code bank 1, run from
  * RAM).
  *
  * Moving a shot one axis at a time inside the room bounds; the direction and distance from one object to

@@ -1,4 +1,4 @@
-/* bank1/status-bar-rupees.c: src/bank1/status-bar-rupees.asm as pseudo-C (code bank 1, run from RAM).
+/* bank1/status-bar-rupees.c: asm/bank1/status-bar-rupees.asm as pseudo-C (code bank 1, run from RAM).
  *
  * The switch from a mode's init to its update, the rupee counter that moves InvRupees one at a time
  * (30 rupees a second, stopping at 0 and 255), and the status bar text (hearts, rupee, key and bomb

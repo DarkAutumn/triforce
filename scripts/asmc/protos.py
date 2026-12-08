@@ -3,9 +3,9 @@
     python3 scripts/asmc/protos.py            writes zelda.h and regs.tsv, prints the summary and the pilot report
     python3 scripts/asmc/protos.py --check    writes nothing; exit 1 (first differing line) if zelda.h is not current
 
-Inputs: the ROM ($TRIFORCE_ROM, else ~/triforce-shared/rom/zelda.nes), zelda-asm/index/addresses.tsv (label
-addresses and PRG offsets), zelda-asm/index/symbols.tsv (kinds, files, summaries), the routine headers of
-zelda-asm/src (IN:/OUT: lines, for default parameter names) and zelda-asm/c/names.tsv (hand-kept names).
+Inputs: the ROM ($TRIFORCE_ROM, else ~/triforce-shared/rom/zelda.nes), zelda-asm/tools/index/addresses.tsv (label
+addresses and PRG offsets), zelda-asm/tools/index/symbols.tsv (kinds, files, summaries), the routine headers of
+zelda-asm/asm (IN:/OUT: lines, for default parameter names) and zelda-asm/c/names.tsv (hand-kept names).
 Outputs: zelda-asm/c/zelda.h, scripts/asmc/regs.tsv (name, inputs, outputs, x_preserved, opaque) and a
 summary on stdout (opaque routines; the pilot routines' computed prototype beside their hand one).
 Run it after a rename, a new label or a names.tsv change.
@@ -345,8 +345,8 @@ class Rom:
 
 class Labels:
     def __init__(self):
-        self.addresses = read_tsv(ZA / "index/addresses.tsv")
-        self.symbols = {r["name"]: r for r in read_tsv(ZA / "index/symbols.tsv")}
+        self.addresses = read_tsv(ZA / "tools/index/addresses.tsv")
+        self.symbols = {r["name"]: r for r in read_tsv(ZA / "tools/index/symbols.tsv")}
         self.globals = {}      # name -> (space, addr, bank)
         self.at = {}           # (space, addr) -> global name
         self.cheap_at = {}     # (space, addr) -> Parent@Name
@@ -1319,8 +1319,8 @@ def comment(head, text, width=112):
 def topic_files():
     files = []
     for bank in range(8):
-        text = (ZA / f"src/bank{bank}.asm").read_text()
-        files += [f"src/{m}" for m in re.findall(r'^\.INCLUDE\s+"(bank\d/[^"]+\.asm)"', text, re.M)]
+        text = (ZA / f"asm/bank{bank}.asm").read_text()
+        files += [f"asm/{m}" for m in re.findall(r'^\.INCLUDE\s+"(bank\d/[^"]+\.asm)"', text, re.M)]
     return files
 
 

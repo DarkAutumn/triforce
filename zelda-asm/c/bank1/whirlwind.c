@@ -1,4 +1,4 @@
-/* bank1/whirlwind.c: src/bank1/whirlwind.asm as pseudo-C (code bank 1).
+/* bank1/whirlwind.c: asm/bank1/whirlwind.asm as pseudo-C (code bank 1).
  *
  * The flute's whirlwind on the overworld: summoned toward the next level whose Triforce piece Link has,
  * it crosses the screen left to right at 2 pixels a frame; touching Link it carries him off (the room

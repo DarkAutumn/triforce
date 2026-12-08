@@ -1,4 +1,4 @@
-/* bank4/digdogger.c: src/bank4/digdogger.asm as pseudo-C.
+/* bank4/digdogger.c: asm/bank4/digdogger.asm as pseudo-C.
  *
  * The Digdogger, big (types $38, $39) and small (type $18): after the flute it shrinks for $40 frames and
  * splits into small ones; its 16-bit speed swings up and down; it moves in 8 directions and turns at

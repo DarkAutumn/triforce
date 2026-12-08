@@ -1,4 +1,4 @@
-/* bank7/flute.c: src/bank7/flute.asm as pseudo-C.
+/* bank7/flute.c: asm/bank7/flute.asm as pseudo-C.
  *
  * The flute: the tune and a freeze of play for $98 frames wherever Link is; then, in a dungeon, the flag
  * Digdogger reads; in the OW (mode 5) a flute secret in the rooms of Flute_SecretRoomIdsOW of the current

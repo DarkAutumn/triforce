@@ -1,4 +1,4 @@
-/* bank4/gleeok.c: src/bank4/gleeok.asm as pseudo-C.
+/* bank4/gleeok.c: asm/bank4/gleeok.asm as pseudo-C.
  *
  * Gleeok (types $42-$45, 1 to 4 necks; Gleeok itself is slot 1). Every frame each living neck is copied
  * from its arrays into object slots 1-6 (slot 1 the base, slot 5 the head), bent, its head moved and

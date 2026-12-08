@@ -1,4 +1,4 @@
-/* bank7/shove.c: src/bank7/shove.asm as pseudo-C.
+/* bank7/shove.c: asm/bank7/shove.asm as pseudo-C.
  *
  * Knockback ("shove"): an object hit by Link or a monster is pushed 4 pixels a frame in ObjShoveDir until
  * ObjShoveDistance runs out or something blocks it. Shove_Begin (bank 1) starts it with bit 7 set: the
