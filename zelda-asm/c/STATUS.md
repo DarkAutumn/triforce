@@ -44,7 +44,7 @@ saving, the ending and the credits (banks 0, 2 and 3) are assembly only.
   accepted of 39 since the proof compares writes to RAM's mirror (`$0800`-`$1FFF`) at the RAM they land on.
 - **Callees that changed after a caller was proven.** When one file's routine changes what it returns (for example
   a test that reported "no touch" now reporting "touching"), a caller in another file that was proven earlier must
-  be proven again; `scripts/asmc/protodiff.py --per-file` lists them. Every caller it listed has been proven again
+  be proven again. Every such caller has been proven again
   with 0 mismatches (`rock-wall-tree-secrets`, `link-collision-harm`, `sword-bomb-arrow-collision`,
   `weapon-damage-death`, `mode7-scroll-init`, `mode7-scroll-update`, `lay-out-doors`,
   `object-stubs-destroy-monster`, `object-update-table`). A sweep proving every file again on the final tree is
