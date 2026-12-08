@@ -328,6 +328,30 @@ def write_generated(out, labels, translated, externals, targets, domains=(), sit
     dom += ["    default: return 1;", "    }", "}", ""]
     (out / "domains.c").write_text("\n".join(dom))
     (out / "prg.bin").write_bytes(prg_image())
+    write_wraps(out, labels, translated)
+
+
+def write_wraps(out, labels, translated):
+    """OUT/wraps.c and OUT/wraps.txt: each translated routine of a switchable bank runs with its bank in MEM
+    (bank_enter, harness.h), as the asm's switch before the call has it: Walker_Move (fixed bank) does `LDA #$05 /
+    JSR Mmc1_SwitchBank / JSR Doorway_CheckLink`, and Doorway_CheckLink reads its bank-5 tables. The linker's
+    --wrap sends every call from another file (the only kind that crosses banks) through the wrapper."""
+    protos = {p[2]: p for p in (PROTO.match(line) for line in (CDIR / "zelda.h").read_text().split("\n")) if p}
+    wraps, names = ['#include "harness.h"\n'], []
+    for name in sorted(translated):
+        _, bank, addr, _, _ = labels.get(name)
+        if not 0x8000 <= addr < 0xC000 or name not in protos:
+            continue
+        rtype, ps = protos[name][1], protos[name][3]
+        args = [re.search(r"(\w+)\s*(/\*.*\*/)?\s*$", p)[1] for p in ps.split(",") if p.strip() not in ("", "void")]
+        call = f"__real_{name}({', '.join(args)})"
+        body = (f"    {rtype} r = {call};\n    bank_leave(saved);\n    return r;" if rtype != "void" else
+                f"    {call};\n    bank_leave(saved);")
+        wraps.append(f"{rtype} __real_{name}({ps});\n{rtype} __wrap_{name}({ps})\n{{\n"
+                     f"    int saved = bank_enter({bank});\n{body}\n}}\n")
+        names.append(name)
+    (out / "wraps.c").write_text("\n".join(wraps))
+    (out / "wraps.txt").write_text("".join(f"{n}\n" for n in names))
 
 
 def compile_obj(cc, src, obj, cdir, quiet=False):
@@ -343,17 +367,20 @@ def object_of(out, src, cdir):
 
 
 def build(out, cc, cdir=None, only=None, quiet=False):
-    """Compiles every object (or only `only`, a C file of `cdir`) and links OUT/harness."""
+    """Compiles every object (or only `only`, a C file of `cdir`) and links OUT/harness, the switchable-bank
+    routines wrapped (write_wraps)."""
     cdir = cdir or CDIR
     (out / "obj").mkdir(exist_ok=True)
-    sources = [HERE / "harness.c", out / "stubs.c", out / "targets.c", out / "domains.c"] + sorted(cdir.rglob("*.c"))
+    sources = [HERE / "harness.c", out / "stubs.c", out / "targets.c", out / "domains.c", out / "wraps.c"]
+    sources += sorted(cdir.rglob("*.c"))
     objs = []
     for src in sources:
         o = object_of(out, src, cdir)
         if only is None or src == only:
             compile_obj(cc, src, o, cdir, quiet)
         objs.append(str(o))
-    subprocess.run([cc, "-o", str(out / "harness"), *objs], check=True, capture_output=quiet)
+    wrap = [f"-Wl,--wrap={n}" for n in (out / "wraps.txt").read_text().split()]
+    subprocess.run([cc, "-o", str(out / "harness"), *objs, *wrap], check=True, capture_output=quiet)
 
 
 def oplen(op):
@@ -498,7 +525,7 @@ def mutation_scores(out, cc, cases, files, jobs=4, clean_seconds=60.0):
             cdir, mout = Path(tmp) / f"c{i}", Path(tmp) / f"out{i}"
             shutil.copytree(CDIR, cdir)
             mout.mkdir()
-            for name in ("stubs.c", "targets.c", "domains.c", "prg.bin"):
+            for name in ("stubs.c", "targets.c", "domains.c", "wraps.c", "wraps.txt", "prg.bin"):
                 shutil.copy(out / name, mout / name)
             build(mout, cc, cdir)
             originals = {path: object_of(mout, cdir / path.relative_to(CDIR), cdir).read_bytes() for path in files}

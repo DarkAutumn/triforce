@@ -460,3 +460,36 @@ def test_a_bank_switch_copy_is_absorbed_in_every_bank_that_holds_it(tmp_path):
                    check=True, capture_output=True)
     [events] = events_of((tmp_path / "cases.bin").read_bytes())
     assert 5 in [k for k, _ in events] and not [pc for k, pc in events if k == 1], events
+
+
+def test_a_switchable_bank_routine_reads_its_own_banks_rom(tmp_path):
+    """Dec 8 (AsmC5): Walker_Move (fixed bank) does `LDA #$05 / JSR Mmc1_SwitchBank / JSR Doorway_CheckLink`; the C
+    leaves the switch out, so Doorway_CheckLink, translated too, read its bank-5 tables with Walker_Move's entry
+    bank in MEM (no doorway found, about 3,000 mismatches). A translated routine of a switchable bank runs with its
+    bank in MEM, the caller's back after it. Hand-made: a C RoomFlags_MarkVisited (fixed bank) calls Moldorm_Init
+    (bank 4), which copies ROM $8000 to [00]; the case starts with bank 5 mapped and the game's [00] is bank 4's
+    byte ($BD; bank 5's is $20). Then the caller reads $8000 again into [01]: bank 5's, its own mapping back."""
+    require_rom()
+    prove = load("prove")
+    labels, prg = prove.Labels(), prove.prg_image()
+    assert (prg[4 * 0x4000], prg[5 * 0x4000]) == (0xBD, 0x20)
+    cdir = tmp_path / "c"
+    shutil.copytree(prove.CDIR, cdir, ignore=shutil.ignore_patterns("*.c", "bank*"))
+    (cdir / "fixed.c").write_text('#include "zelda.h"\n\nvoid RoomFlags_MarkVisited(void)\n{\n    Moldorm_Init();\n'
+                                  "    MEM[0x01] = MEM[0x8000];\n}\n")
+    (cdir / "bank4.c").write_text('#include "zelda.h"\n\nvoid Moldorm_Init(void)\n{\n    MEM[0x00] = MEM[0x8000];\n}\n')
+    prove.CDIR = cdir
+    translated, _, externals = prove.read_c()
+    out = tmp_path / "out"
+    out.mkdir()
+    prove.write_generated(out, labels, translated, externals, ["RoomFlags_MarkVisited"])
+    assert (out / "wraps.txt").read_text().split() == ["Moldorm_Init"]
+    prove.build(out, os.environ.get("CC", "cc"), cdir)
+    regs = bytes([0, 0, 0, 0x04])
+    rec = bytes([0xCA, 0]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([5]) + regs + bytes([0xF0]) + diff_record([])
+    rec += bytes([7]) + struct.pack("<HH", 0, 0)
+    rec += bytes([6]) + regs + bytes([0xF0, 5]) + diff_record([(0x00, 0xBD), (0x01, 0x20)])
+    path = out / "cases.bin"
+    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + rec)
+    lines = prove.run_harness(out, path).stdout.split("\n")
+    assert " ok " in lines[0], lines[0]
