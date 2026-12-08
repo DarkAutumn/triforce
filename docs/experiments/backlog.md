@@ -1118,9 +1118,10 @@ paired on fresh seeds and 9x16's hits a visit.
   pixels, insight-uses T6, C93/C95), and a check of the room's spread of fire directions against where the hands come
   from, per visit.
 - **Investigating (Dec 8), from the owner's notes on the review package:** the cellar stalls in 3x0f and 9x75
-  (`~/zelda/research/cellar-stall.md`); the item-screen trip after a cheated bomb in 3x4d
-  (`cheated-bomb-menu.md`); the ladder stucks in 1x33 and 4x31, and whether 4x31 needs a teacher with the ladder and
-  one without (`ladder-stuck.md`).
+  (`~/zelda/research/cellar-stall.md`); the item-screen trip after a cheated bomb in 3x4d (`cheated-bomb-menu.md`:
+  fixed on branch `bomb-select-on-demand`); the ladder stucks (`ladder-stuck.md`: 1x33 a target bug and 1x23 a mask
+  case, both fixed on branch `ladder-dead-end`; 4x31 is the clock freezing the last Keese beyond the water; 6x39 a
+  separate regression; docs/retrospectives/2.0.4.md "Waits on a scout").
 - **9x56: the wall's bomb first, then the fight, for the next retrain** (the owner, Dec 8: "Just like 1x53 we need to
   focus on getting the bomb down first then fighting. It's ok if the bomb doesn't hit enemies (they aren't perfectly
   aligned like the stalfos room) but getting the bomb down early means the door is open when we are done killing and
