@@ -1,4 +1,4 @@
-/* bank5/submenu-items.c: src/bank5/submenu-items.asm as pseudo-C.
+/* bank5/submenu-items.c: asm/bank5/submenu-items.asm as pseudo-C.
  *
  * The item submenu: the sprites of the inventory items, the selected item and the flashing cursor; the B
  * button selection moved left and right; the search for an occupied selectable slot (also run by the status

@@ -1,4 +1,4 @@
-/* bank4/patra-ganon-inits.c: src/bank4/patra-ganon-inits.asm as pseudo-C.
+/* bank4/patra-ganon-inits.c: asm/bank4/patra-ganon-inits.asm as pseudo-C.
  *
  * Two init routines: Patra, which turns slots 2-9 into its eight children; and Ganon, whose init halts
  * Link for the opening scene of the fight.

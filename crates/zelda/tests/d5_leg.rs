@@ -1,6 +1,6 @@
 //! Round 24: the overworld leg from the Dungeon 4 triforce to Dungeon 5 in the real game (`triforce/routes.yaml`
 //! `d2first` steps 130-181 since round 31, its stretches `coast-heart`, `lake-3e` and `mountain`; `docs/routes/d5-leg.md`,
-//! `zelda-asm/mechanics.md` "Overworld: room `$5F`").
+//! `zelda-asm/docs/mechanics.md` "Overworld: room `$5F`").
 //!
 //! - The whole clip way played by the route's objective (`GameCompletion`): from `4_03s_0` a walker takes, at every
 //!   decision, the move or the skip (`CLIP`) down the objective's path search (the PBRS wavefront, clips on), from

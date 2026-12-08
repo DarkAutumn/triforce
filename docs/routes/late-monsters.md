@@ -4,17 +4,17 @@ The monsters of the rest of the game (Dungeon 7, the magic sword, Dungeons 6, 8,
 what the game does with each, what the observation shows of it today, which actions and masks it needs and what the
 reward and objective misjudge. It was mined from the disassembly, the level documents and the project's code before
 any of it is built; `docs/routes/rest-of-game.md` is the synthesis over it and its five sibling documents. Sources:
-`zelda-asm/enemies.md` (every section of a monster on the draft route after Dungeon 5), `zelda-asm/mechanics.md`
-("Monster spawning...", "Combat...", "Hearts, rings and death"), `zelda-asm/items.md` (weapon slots, sword and beam,
-bombs, arrows, boomerang, candle, recorder, food, ring, shield), `zelda-asm/levels/level-6.md` to `level-9.md`
-("Monsters and boss", "Route", "Hazards"), `zelda-asm/data/levelblock-ow.md`, `docs/routes/first-quest.md` (the
+`zelda-asm/docs/enemies.md` (every section of a monster on the draft route after Dungeon 5), `zelda-asm/docs/mechanics.md`
+("Monster spawning...", "Combat...", "Hearts, rings and death"), `zelda-asm/docs/items.md` (weapon slots, sword and beam,
+bombs, arrows, boomerang, candle, recorder, food, ring, shield), `zelda-asm/docs/level-6.md` to `level-9.md`
+("Monsters and boss", "Route", "Hazards"), `zelda-asm/docs/levelblock-ow.md`, `docs/routes/first-quest.md` (the
 draft), `docs/routes/d5.md`, `docs/architecture.md`, `docs/rust-actor.md`, the project's code
 (`crates/env/src/observation.rs`, `critic.rs`, `config.rs`, `end_conditions.rs`; `crates/zelda/src/actions.rs`,
 `game.rs`, `enums.rs`, `change.rs`, `objectives.rs`, `room_state.rs`, `attack.rs`; `triforce/model.py`,
 `triforce/convert.py`) and `specialists/*.yaml`.
 
 Marks: **(trace)** observed in the running game per the level document named; **(code)** read from the disassembly
-(through the bullet's `asm:` label); **(data)** ROM tables (`zelda-asm/data/`); **(draft)** `docs/routes/first-quest.md`;
+(through the bullet's `asm:` label); **(data)** ROM tables (`zelda-asm/docs/`); **(draft)** `docs/routes/first-quest.md`;
 **(inferred)** reasoning, not checked; **(repo)** read from this project's code. Times are frames (60 per second). HP and
 weapon damage in game units: `$10` = one wooden sword hit; damage to Link in hearts, before rings unless said.
 
@@ -152,7 +152,7 @@ masks), **Reward/objective** (what is misjudged), **Where** (rooms on the draft 
   frames, hurt sound, help counters zeroed (asm:Link_HarmByObjType, asm:Link_BeHarmed@ResetHelp), and
   `SwordBlockedLongTimer` = `$10` → **A button dead 151-160 frames**, reloaded by each new touch (asm:Bubble_Update,
   asm:Nmi_Isr@UpdateTimers). B items still work. `$2C`/`$2D` (cure/curse) are Q2 only: **no permanent sword loss
-  on this route** (data: `data/levelblock-uw-*.md`). Never counts for all-dead (asm:Secret_UpdateRoomAllDead).
+  on this route** (data: `zelda-asm/docs/levelblock-uw-*.md`). Never counts for all-dead (asm:Secret_UpdateRoomAllDead).
 - **Eyes.** Type `$2B` (hazard class, not killable; `hurts_on_touch` 1 though it costs no heart). **Missing: Link's
   own sword-off timer (G4).** A model cannot tell why SWORD vanished from its options nor for how long.
 - **Hands.** The mask already removes SWORD/BEAMS while blocked (repo). What's left: bombs (scarce), boomerang

@@ -1,4 +1,4 @@
-/* bank1/cave-hint-money-game.c: src/bank1/cave-hint-money-game.asm as pseudo-C (code bank 1).
+/* bank1/cave-hint-money-game.c: asm/bank1/cave-hint-money-game.asm as pseudo-C (code bank 1).
  *
  * Cave person state 5, after Link has touched a ware: a paid hint's answer, the money game's payout, or
  * the secret rupee gift; and the shared helpers that post rupees (never at once: InvRupeesToAdd and

@@ -1,4 +1,4 @@
-/* bank4/manhandla.c: src/bank4/manhandla.asm as pseudo-C.
+/* bank4/manhandla.c: asm/bank4/manhandla.asm as pseudo-C.
  *
  * Manhandla: five objects of type Manhandla, the four hands in slots 1-4 (up, down, left, right of the base)
  * and the base in slot 5. The base, updated first each frame, speeds up and steers all five; each segment

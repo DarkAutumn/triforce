@@ -1,4 +1,4 @@
-/* bank4/shoot-helpers-candle.c: REVIEW ONLY, the shooter routines of src/bank4/shoot-helpers-candle.asm.
+/* bank4/shoot-helpers-candle.c: REVIEW ONLY, the shooter routines of asm/bank4/shoot-helpers-candle.asm.
  * They show a carry-flag result as bool, a register result as an out-parameter, and a chain of
  * fall-throughs (each routine runs on into the next) as calls.
  *

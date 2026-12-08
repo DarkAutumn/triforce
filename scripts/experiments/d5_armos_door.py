@@ -1,5 +1,5 @@
 """Dungeon 5's two ways in from overworld room 0x0b, timed by buttons: the open cave mouth at X $70 and the stairs
-under the Armos at ($B0, $80) (zelda-asm/levels/level-5.md "At a glance"; asm:Armos_SecretRoomIds).
+under the Armos at ($B0, $80) (zelda-asm/docs/level-5.md "At a glance"; asm:Armos_SecretRoomIds).
 
     .venv/bin/python scripts/experiments/d5_armos_door.py [SEEDS]
 

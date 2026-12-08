@@ -6,7 +6,7 @@ loss, the frame of the action it landed on and the monster slot nearest Link the
 
 - ``load``: the arrays, the observation dict, the held-out episodes (every ``holdout``-th, as round 35), the
   future-0 candidates (the labels) and which of them is the decision's own draw;
-- ``RAM_GROUPS``: the RAM bytes by what they mean in the game (``zelda-asm/index/ram.md``), for ablation;
+- ``RAM_GROUPS``: the RAM bytes by what they mean in the game (``zelda-asm/docs/ram.md``), for ablation;
 - ``ram_columns`` / ``ram_inputs``: the bytes kept (stack, sprite buffer and sound left out; constant ones dropped)
   and their encoding for a network (value / 255, signed value / 128, the 8 bits);
 - ``auc``, ``matched``, ``bootstrap_pr``: the metrics of round 35 (``r35_guard_train.report``), with an error by

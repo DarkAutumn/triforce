@@ -1,4 +1,4 @@
-/* bank4/ganon.c: src/bank4/ganon.asm as pseudo-C.
+/* bank4/ganon.c: asm/bank4/ganon.asm as pseudo-C.
  *
  * Ganon (type $3E). The entry scene: Link, halted, holds up a Triforce piece in the dark, then the room
  * fades to light and he holds it there for $C0 frames. The fight: blue (ObjState 0) Ganon is invisible

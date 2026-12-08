@@ -1,4 +1,4 @@
-/* bank4/drop-items.c: src/bank4/drop-items.asm as pseudo-C.
+/* bank4/drop-items.c: asm/bank4/drop-items.asm as pseudo-C.
  *
  * What a dead monster leaves behind. Its type puts it in one of four drop groups; the item is the group's
  * entry for the kill cycle (0-9), dropped on a random roll under the group's rate. A fairy comes instead

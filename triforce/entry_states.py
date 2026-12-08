@@ -582,7 +582,7 @@ WALK_CHAIN = 0                       # a walked route has one state per door, na
 WALK_RECORD = 'walk.json'            # the walk's record in its staging dir; installed as <states dir>/<ns>_walk.json
 WALK_BOOT = ('LINK', 16610)          # the power-on: the corpus's golden-d3first-51-networks (its name and delay)
 WALK_SEED = 44
-# What each door's record holds (zelda-asm/index/ram.md): the bytes that descend from the play before the door.
+# What each door's record holds (zelda-asm/docs/ram.md): the bytes that descend from the play before the door.
 SPAWN_CYCLE, EDGE_CELL, DROP_CYCLE = 0x524, 0x525, 0x52A
 HELP_DROP_COUNT, HELP_DROP_BOMB, WORLD_KILL_COUNT = 0x50, 0x51, 0x627
 ROOM_HISTORY, LONG_TIMER_CYCLE, FRAME_COUNTER = 0x621, 0x26, 0x15

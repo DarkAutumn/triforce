@@ -1,4 +1,4 @@
-/* bank4/tektite-boulder.c: src/bank4/tektite-boulder.asm as pseudo-C.
+/* bank4/tektite-boulder.c: asm/bank4/tektite-boulder.asm as pseudo-C.
  *
  * The boulder spawner (type $1F), which drops up to 3 Boulders, and the jumper code shared by the
  * Tektites and the Boulders: wait on the ground (state 0), then hop along a parabola (state 1), 1 pixel a

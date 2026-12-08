@@ -1,4 +1,4 @@
-/* bank7/update-mode-dispatch.c: src/bank7/update-mode-dispatch.asm as pseudo-C.
+/* bank7/update-mode-dispatch.c: asm/bank7/update-mode-dispatch.asm as pseudo-C.
  *
  * The update side of the game modes: the dispatch on GameMode, the trampolines to the bank-5 updates, the
  * end of a mode (the next frame runs the init of the mode then in GameMode), the curtain of mode 3, and

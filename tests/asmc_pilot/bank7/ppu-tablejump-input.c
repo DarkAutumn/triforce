@@ -1,4 +1,4 @@
-/* bank7/ppu-tablejump-input.c: REVIEW ONLY, two routines of src/bank7/ppu-tablejump-input.asm.
+/* bank7/ppu-tablejump-input.c: REVIEW ONLY, two routines of asm/bank7/ppu-tablejump-input.asm.
  * They show hardware access (the controller port) as hw_read / hw_write, and a fall-through into the next
  * routine as a call.
  */

@@ -1,4 +1,4 @@
-/* bank5/next-room-calc.c: src/bank5/next-room-calc.asm as pseudo-C.
+/* bank5/next-room-calc.c: asm/bank5/next-room-calc.asm as pseudo-C.
  *
  * NextRoomId from the direction Link leaves a room by: RoomId + Room_NextRoomIdOffsets (up -$10, down
  * +$10, left -1, right +1, 8 bits, no column test: left from column 0 is the last room of the row above).

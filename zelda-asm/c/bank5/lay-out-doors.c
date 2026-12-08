@@ -1,4 +1,4 @@
-/* bank5/lay-out-doors.c: src/bank5/lay-out-doors.asm as pseudo-C.
+/* bank5/lay-out-doors.c: asm/bank5/lay-out-doors.asm as pseudo-C.
  *
  * Drawing the four doors of a dungeon room into the play area tile map (PlayAreaTiles, $6530, 22 bytes a
  * column) by door type and open state. The face drawn: an open doorway for type 0; nothing for a wall or

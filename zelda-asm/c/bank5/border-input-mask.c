@@ -1,4 +1,4 @@
-/* bank5/border-input-mask.c: src/bank5/border-input-mask.asm as pseudo-C.
+/* bank5/border-input-mask.c: asm/bank5/border-input-mask.asm as pseudo-C.
  *
  * Bands near the screen edges where Link's newly pressed buttons are discarded and, in a dungeon, his
  * sideways input is removed. Only the coordinate on his facing axis is looked at. Link_BorderBounds holds

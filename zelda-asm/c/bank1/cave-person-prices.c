@@ -1,4 +1,4 @@
-/* bank1/cave-person-prices.c: src/bank1/cave-person-prices.asm as pseudo-C (code bank 1).
+/* bank1/cave-person-prices.c: asm/bank1/cave-person-prices.asm as pseudo-C (code bank 1).
  *
  * The cave person in object slot 1: drawing it and its three wares, its state machine, and the price row
  * under the wares (prices 0-255 right-aligned in three cells, 0 left blank, an optional minus sign).

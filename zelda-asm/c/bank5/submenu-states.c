@@ -1,4 +1,4 @@
-/* bank5/submenu-states.c: src/bank5/submenu-states.asm as pseudo-C.
+/* bank5/submenu-states.c: asm/bank5/submenu-states.asm as pseudo-C.
  *
  * The item submenu's state machine (SubmenuState), run by Mode5Play_Update every frame while it is nonzero
  * instead of the world: set-up states of one frame each, the scroll down over the play area (3 pixels a

@@ -1,4 +1,4 @@
-/* bank5/wield-items.c: src/bank5/wield-items.asm as pseudo-C.
+/* bank5/wield-items.c: asm/bank5/wield-items.asm as pseudo-C.
  *
  * Starting a weapon when A or B is pressed: the sword swing, and the B item dispatch with the boomerang,
  * arrow, food, potion and rod (bomb, candle and flute start elsewhere). Link_HandleInput calls these only

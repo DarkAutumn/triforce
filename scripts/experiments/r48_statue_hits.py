@@ -6,7 +6,7 @@ statue's fireball, the hearts it costs and the deaths it causes, per room and pe
 
 Each chain replay is played on the emulator frame by frame (``ReplayPlayer``; the machine alone).  A room shoots
 when its layout id (``LevelBlockAttrsD[RoomId] AND $3F``) is ``$23`` or ``$24``, or once the room's person was
-attacked (``IsPersonFireballsEnabled``): zelda-asm/enemies.md "Statue fireballs".  In such a room, per frame:
+attacked (``IsPersonFireballsEnabled``): zelda-asm/docs/enemies.md "Statue fireballs".  In such a room, per frame:
 
 - a **shot**: a source's timer (``Statue_FireballTimers``) reloaded from 0 with one of ``$50 $80 $F0 $60`` while Link
   stands outside the source's safe square (``$18`` px on both axes); inside it the reload is **held back** (no

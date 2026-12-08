@@ -1,4 +1,4 @@
-/* bank5/warps-stairs-caves.c: src/bank5/warps-stairs-caves.asm as pseudo-C.
+/* bank5/warps-stairs-caves.c: asm/bank5/warps-stairs-caves.asm as pseudo-C.
  *
  * The transitions Link starts by standing on a tile in play mode: dungeon stairs to a cellar, overworld
  * stairs and openings to a cave, a shortcut cave or a dungeon level. Every one goes through the stairs

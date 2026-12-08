@@ -1,4 +1,4 @@
-/* bank4/pols-voice.c: src/bank4/pols-voice.asm as pseudo-C.
+/* bank4/pols-voice.c: asm/bank4/pols-voice.asm as pseudo-C.
  *
  * The Pols Voice: walks and jumps on even frames only, with its own two-point tile test, never on the
  * grid and never knocked back. Only the sword class hurts it in the normal weapon tests, but any arrow

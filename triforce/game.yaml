@@ -2516,7 +2516,7 @@ rooms:
     W:
       level: 0
       location: '0x74'
-      # Columns 0-1 are trees on every row: only CLIP E's wrap exit leaves W (round 22; zelda-asm/mechanics.md "After
+      # Columns 0-1 are trees on every row: only CLIP E's wrap exit leaves W (round 22; zelda-asm/docs/mechanics.md "After
       # the wrap, edge by edge"): the E wrap lands Link at X $00 inside them and Left changes the room. He arrives in
       # 0x74 at X $F0 inside its trees and walks on only where its column 29 is open: Link's tile rows 5-14 (Y
       # $65-$AD). Rows Y $55, $5D, $B5, $BD are a softlock (0x74's column 29 and 0x75's column 2 solid there).
@@ -3964,7 +3964,7 @@ rooms:
   enemies:  # the cellar's keese (emulator; not the attr C/D list)
     BlueKeese: 4
   treasure: ladder
-# --- Dungeon 5 (level 5) (scripts/level_rooms.py from the ROM; zelda-asm/levels/level-5.md) ---
+# --- Dungeon 5 (level 5) (scripts/level_rooms.py from the ROM; zelda-asm/docs/level-5.md) ---
 - level: 5
   location: '0x05'  # 6 Blue Darknuts; a pushed block (the room clear) reveals the stairs to the recorder cellar 0x04
   name: Olive Garden*  # the owner (Nov 14): the recorder looks like a breadstick; one of the hardest rooms of the game; before Arcus's name it was the Room of Requirement (the owner, Nov 28). `*`: canonical
@@ -4362,7 +4362,7 @@ rooms:
   enemies:  # the cellar's keese (asm: not the attr C/D list)
     BlueKeese: 4
   treasure: recorder
-# --- Dungeon 6 (level 6) (scripts/level_rooms.py from the ROM; zelda-asm/levels/level-6.md) ---
+# --- Dungeon 6 (level 6) (scripts/level_rooms.py from the ROM; zelda-asm/docs/level-6.md) ---
 - level: 6
   location: '0x09'
   exits:
@@ -4801,7 +4801,7 @@ rooms:
   enemies:  # the cellar's keese (asm: not the attr C/D list)
     BlueKeese: 4
   treasure: wand
-# --- Dungeon 7 (level 7) (scripts/level_rooms.py from the ROM; zelda-asm/levels/level-7.md) ---
+# --- Dungeon 7 (level 7) (scripts/level_rooms.py from the ROM; zelda-asm/docs/level-7.md) ---
 - level: 7
   location: '0x08'
   exits:
@@ -5346,7 +5346,7 @@ rooms:
   enemies:  # the cellar's keese (asm: not the attr C/D list)
     BlueKeese: 4
   treasure: red-candle
-# --- Dungeon 8 (level 8) (scripts/level_rooms.py from the ROM; zelda-asm/levels/level-8.md) ---
+# --- Dungeon 8 (level 8) (scripts/level_rooms.py from the ROM; zelda-asm/docs/level-8.md) ---
 - level: 8
   location: '0x0e'
   exits:
@@ -5786,7 +5786,7 @@ rooms:
   enemies:  # the cellar's keese (asm: not the attr C/D list)
     BlueKeese: 4
   treasure: book
-# --- Dungeon 9 (level 9) (scripts/level_rooms.py from the ROM; zelda-asm/levels/level-9.md) ---
+# --- Dungeon 9 (level 9) (scripts/level_rooms.py from the ROM; zelda-asm/docs/level-9.md) ---
 - level: 9
   location: '0x01'
   exits:

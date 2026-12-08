@@ -1,4 +1,4 @@
-/* bank4/leever.c: src/bank4/leever.asm as pseudo-C.
+/* bank4/leever.c: asm/bank4/leever.asm as pseudo-C.
  *
  * The Blue Leever (type $0F) and the Red Leever (type $10), and the six-state burrower cycle the Blue
  * Leever shares with the Zora (type $11): 0 under ground (not drawn), 1 and 5 a mound, 2 and 4 half out,

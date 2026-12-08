@@ -1,5 +1,5 @@
 """A scripted Link for 7:0x0d (five Wallmasters, three Bubbles, the push block): lure at the W wall, step off it,
-hit the hand as it walks past, then push the block W and take the stairs (zelda-asm/levels/level-7.md "Monsters and
+hit the hand as it walks past, then push the block W and take the stairs (zelda-asm/docs/level-7.md "Monsters and
 boss", d7.md §2).  Round 26's walks (docs/routes/d7-walks.md): a played clear with the white sword, its hearts and
 frames, and what a capture does.
 
