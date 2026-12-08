@@ -7,7 +7,7 @@ apart step by step in the same way, see [RAFT-SKIP.md](RAFT-SKIP.md), the worked
 **How entries are verified.**
 - *From the code.* Each finding was read from the pseudo-C in this folder and the annotated assembly in
   [`../src/`](../asm/), following callees across banks. Every routine named links to its assembly and, where
-  this folder has its C, to the C: `` `Name` [[asm] | [c]] ``. Every quoted C block sits
+  this folder has its C, to the C: `` `Name` [[asm] · [c]] ``. Every quoted C block sits
   directly under the link of the routine it comes from and is copied from that routine as written; a
   `/* ... */` line marks lines left out. Where a routine has no C yet, the quote is its assembly.
   `tools/asm.py check` verifies that every link resolves and that every quoted C block matches the C (see
@@ -114,7 +114,7 @@ C92, C135, C205-C212) are left out.
    gives Link state $FF, so the branch never runs. It looks like a leftover "Link is gone, stop tracking him"
    switch. The same impossible test sits in the shared wanderer AI used by Octoroks, Moblins, Stalfos, Zols,
    Vires, Like-Likes and others (C67).
-2. An unreferenced routine, `Unused_Wanderer_SetTurnRateByType` [[asm](../asm/bank4/walker-wanderer-common.asm#L199) | [c](bank4/walker-wanderer-common.c#L161)], gives blue Goriyas a wander turn rate of $70 and
+2. An unreferenced routine, `Unused_Wanderer_SetTurnRateByType` [[asm](../asm/bank4/walker-wanderer-common.asm#L199) · [c](bank4/walker-wanderer-common.c#L161)], gives blue Goriyas a wander turn rate of $70 and
    everything else $A0, and refuses to move a monster with state bit 7 set, which is exactly the Goriya's
    "waiting for my boomerang" flag. It reads like a fossil of an older Goriya that wandered like a Moblin
    (C66). That reading is an inference; that the code is dead is not.
@@ -335,17 +335,17 @@ still becomes his facing every frame, and the sword (and rod) are re-placed from
 takes his facing on frame 12, so you can swing up and fire the beam to the right. Darknut parry and knockback use
 the facing of the moment.
 
-**Why, in the code.** `Link_HandleInput` [[asm](../asm/bank5/link-handle-input.asm#L68) | [c](bank5/link-handle-input.c#L54)]: the buttons are inside
+**Why, in the code.** `Link_HandleInput` [[asm](../asm/bank5/link-handle-input.asm#L68) · [c](bank5/link-handle-input.c#L54)]: the buttons are inside
 `if (ObjState[Link_Id] == 0)`, the direction rules are not. [bank7/sword-and-rod.c](bank7/sword-and-rod.c):
 
-`Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) | [c](bank7/sword-and-rod.c#L70)]
+`Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) · [c](bank7/sword-and-rod.c#L70)]
 ```c
     /* The weapon takes Link's direction every frame (he may have turned), and its place beside him from
      * the tables: entry (step - 1) * 4 + the direction index. */
     StateOffsets = (u8)((step - 1) * OffsetsPerStep);
     ObjDir[weapon_index] = ObjDir[Link_Id];
 ```
-Labels: `Link_ModifyDirAtGridPoint` [[asm](../asm/bank5/link-handle-input.asm#L117) | [c](bank5/link-handle-input.c#L87)]. Observed in play, per [items.md](../docs/items.md)
+Labels: `Link_ModifyDirAtGridPoint` [[asm](../asm/bank5/link-handle-input.asm#L117) · [c](bank5/link-handle-input.c#L87)]. Observed in play, per [items.md](../docs/items.md)
 ("turning from down to up in mid-swing turned the sword with him").
 
 **How a player would see it.** Swing, then roll the d-pad: the blade snaps round Link, hitting on several sides in
@@ -364,7 +364,7 @@ but only by the bomb's own update. The recorder's 152-frame freeze (and a dark r
 every update while the bomb's timer keeps counting down in the NMI. Freeze during "on", and when play resumes the
 blast is over: nothing ever turns the grayscale off until you pause, open the menu or leave the room.
 
-**Why, in the code.** `Bomb_UpdateFlashEffect` [[asm](../asm/bank1/bomb-candle-wield.asm#L328) | [c](bank1/bomb-candle-wield.c#L236)]:
+**Why, in the code.** `Bomb_UpdateFlashEffect` [[asm](../asm/bank1/bomb-candle-wield.asm#L328) · [c](bank1/bomb-candle-wield.c#L236)]:
 ```c
     if (ObjState[bomb_index] != BombState_Blast)
         return;
@@ -374,10 +374,10 @@ blast is over: nothing ever turns the grayscale off until you pause, open the me
     else if (time == FlashOff1 || time == FlashOff2)
         CurPpuMask &= ~PpuMask_Grayscale;
 ```
-`Mode5Play_Update` [[asm](../asm/bank7/mode5-play-update.asm#L59) | [c](bank7/mode5-play-update.c#L34)]: `if (FluteTimer != 0) return;` and
+`Mode5Play_Update` [[asm](../asm/bank7/mode5-play-update.asm#L59) · [c](bank7/mode5-play-update.c#L34)]: `if (FluteTimer != 0) return;` and
 `if (IsRoomBrightening) { Candle_UpdateRoomLight(); return; }`; [bank7/run-game-nmi.c](bank7/run-game-nmi.c) ticks ObjTimer regardless.
-Clears: `Ppu_ClearGrayscaleInMask` [[asm](../asm/bank5/next-room-calc.asm#L121) | [c](bank5/next-room-calc.c#L80)] on pause, submenu, room change, stairs, death. Labels:
-`Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) | [c](bank7/run-game-nmi.c#L99)].
+Clears: `Ppu_ClearGrayscaleInMask` [[asm](../asm/bank5/next-room-calc.asm#L121) · [c](bank5/next-room-calc.c#L80)] on pause, submenu, room change, stairs, death. Labels:
+`Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) · [c](bank7/run-game-nmi.c#L99)].
 
 **How a player would see it.** Drop a bomb, switch to the recorder in the submenu (timers freeze there), close it,
 and play the recorder within one of the two 4-frame "flash on" windows of the blast. The world stays grey after the tune. In a
@@ -397,14 +397,14 @@ or "up" by default). The block test accepts a facing opposite to *either* bit. S
 straight down from slightly left of Link is blocked by facing up, and also by facing left; a fireball coming
 exactly level from the left (default "up" bit) is blocked by facing down.
 
-**Why, in the code.** `Fireball_Update` [[asm](../asm/bank4/monster-shots-fireballs.asm#L286) | [c](bank4/monster-shots-fireballs.c#L190)]:
+**Why, in the code.** `Fireball_Update` [[asm](../asm/bank4/monster-shots-fireballs.asm#L286) · [c](bank4/monster-shots-fireballs.c#L190)]:
 ```c
         Dir_GetDirsAndDistancesToTarget(Link_Id, fireball_index);
         Fireball_ObjDirToTargetX[fireball_index] = DirToLinkX;
         Fireball_ObjDirToTargetY[fireball_index] = DirToLinkY;
         ObjDir[fireball_index] = DirToLinkY | DirToLinkX;    /* always one bit of each axis */
 ```
-with the test of C18. Labels: `Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) | [c](bank1/link-collision-harm.c#L63)].
+with the test of C18. Labels: `Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) · [c](bank1/link-collision-harm.c#L63)].
 
 **How a player would see it.** With the magic shield in a statue room, face sideways under a falling fireball and
 hear the parry.
@@ -423,8 +423,8 @@ against *either* bit. So a fireball coming straight at you sideways from slightl
 facing down, and one from slightly above by facing up. The magic shield covers two of four facings against any
 blockable fireball. (Boss fireballs, type $56, are never blockable.)
 
-**Why, in the code:** `Fireball_Update` [[asm](../asm/bank4/monster-shots-fireballs.asm#L286) | [c](bank4/monster-shots-fireballs.c#L190)]: `ObjDir[f] = DirToLinkY | DirToLinkX;
-/* always one bit of each axis */`; `Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) | [c](bank1/link-collision-harm.c#L63)]:
+**Why, in the code:** `Fireball_Update` [[asm](../asm/bank4/monster-shots-fireballs.asm#L286) · [c](bank4/monster-shots-fireballs.c#L190)]: `ObjDir[f] = DirToLinkY | DirToLinkX;
+/* always one bit of each axis */`; `Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) · [c](bank1/link-collision-harm.c#L63)]:
 ```c
     u8 both_dirs = ObjDir[Link_Id] | ObjDir[obj_index];
     bool facing_opposite = (both_dirs & Dir_Vertical) == Dir_Vertical
@@ -445,7 +445,7 @@ at a level just below yours: it should "tink".
 rings turn hits into small fractions: with the red ring a half-heart hit costs 1/8 heart ($20), so Link can take
 three such hits and still show full hearts and still fire beams. With the blue ring, one half-heart hit.
 
-**Why, in the code.** `SwordShot_Make` [[asm](../asm/bank7/sword-and-rod.asm#L327) | [c](bank7/sword-and-rod.c#L184)]:
+**Why, in the code.** `SwordShot_Make` [[asm](../asm/bank7/sword-and-rod.asm#L327) · [c](bank7/sword-and-rod.c#L184)]:
 ```c
     if (!IsSwordShotForced) {
         FullHearts = HeartValues & FullHeartsMask;
@@ -455,7 +455,7 @@ three such hits and still show full hearts and still fire beams. With the blue r
             return;
     }
 ```
-`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) | [c](bank1/link-collision-harm.c#L134)] (damage shifted right once per ring grade).
+`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) · [c](bank1/link-collision-harm.c#L134)] (damage shifted right once per ring grade).
 Trace in [items.md](../docs/items.md): $22/$80 fires; $22/$7F does not.
 
 **How a player would see it.** Red ring, take a hit from an Octorok rock: the meter does not move and beams still
@@ -475,10 +475,10 @@ heart with the red ring. The heart display draws the last heart full whenever it
 exactly the same thing. So with the red ring you can take **three** half-heart hits (Octorok rock, Moblin arrow, Keese...) and
 your hearts still look full and the beam still fires; with the blue ring, one.
 
-**Why, in the code.** `Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) | [c](bank1/link-collision-harm.c#L134)] (the halving), and [bank7/sword-and-rod.c](bank7/sword-and-rod.c),
-`SwordShot_Make` [[asm](../asm/bank7/sword-and-rod.asm#L327) | [c](bank7/sword-and-rod.c#L184)] (the beam test).
+**Why, in the code.** `Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) · [c](bank1/link-collision-harm.c#L134)] (the halving), and [bank7/sword-and-rod.c](bank7/sword-and-rod.c),
+`SwordShot_Make` [[asm](../asm/bank7/sword-and-rod.asm#L327) · [c](bank7/sword-and-rod.c#L184)] (the beam test).
 
-`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) | [c](bank1/link-collision-harm.c#L134)]
+`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) · [c](bank1/link-collision-harm.c#L134)]
 ```c
     for (u8 ring = InvRing; ring != Ring_None; ring--) {
         u16 damage = (u16)(DamageHearts << 8 | DamageFraction) >> 1;
@@ -487,12 +487,12 @@ your hearts still look full and the beam still fires; with the blue ring, one.
     }
 ```
 
-`SwordShot_Make` [[asm](../asm/bank7/sword-and-rod.asm#L327) | [c](bank7/sword-and-rod.c#L184)]
+`SwordShot_Make` [[asm](../asm/bank7/sword-and-rod.asm#L327) · [c](bank7/sword-and-rod.c#L184)]
 ```c
         if (HeartPartial < HalfHeart)
             return;
 ```
-`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) | [c](bank1/link-collision-harm.c#L134)], `SwordShot_Make` [[asm](../asm/bank7/sword-and-rod.asm#L327) | [c](bank7/sword-and-rod.c#L184)], `Text_FormatHeartRows` [[asm](../asm/bank1/format-decimal-hearts.asm#L81) | [c](bank1/format-decimal-hearts.c#L76)] (drawn full at `$80`-`$FF`).
+`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) · [c](bank1/link-collision-harm.c#L134)], `SwordShot_Make` [[asm](../asm/bank7/sword-and-rod.asm#L327) · [c](bank7/sword-and-rod.c#L184)], `Text_FormatHeartRows` [[asm](../asm/bank1/format-decimal-hearts.asm#L81) · [c](bank1/format-decimal-hearts.c#L76)] (drawn full at `$80`-`$FF`).
 
 **How a player would see it.** Red ring, full hearts: let an Octorok hit you three times. Hearts unchanged, beams still fly.
 The fourth hit shows a half heart and the beam stops.
@@ -508,8 +508,8 @@ where a beam would stop ($06), so for about 14 pixels on the left a beam that ha
 dungeon, Link at the leftmost column (X $20) facing left gets the sound and no beam, while at the rightmost column
 the beam appears and bursts on the wall. Up and down are never dropped.
 
-**Why, in the code.** `SwordShot_Make` [[asm](../asm/bank7/sword-and-rod.asm#L327) | [c](bank7/sword-and-rod.c#L184)] (`Sample_Play` [[asm](../asm/bank1/modeb-cave-save-sprites.asm#L69) | [c](bank1/modeb-cave-save-sprites.c#L37)] first) then
-`SwordShot_SetUpWithState` [[asm](../asm/bank7/sword-and-rod.asm#L272) | [c](bank7/sword-and-rod.c#L149)]:
+**Why, in the code.** `SwordShot_Make` [[asm](../asm/bank7/sword-and-rod.asm#L327) · [c](bank7/sword-and-rod.c#L184)] (`Sample_Play` [[asm](../asm/bank1/modeb-cave-save-sprites.asm#L69) · [c](bank1/modeb-cave-save-sprites.c#L37)] first) then
+`SwordShot_SetUpWithState` [[asm](../asm/bank7/sword-and-rod.asm#L272) · [c](bank7/sword-and-rod.c#L149)]:
 ```c
     ObjState[shot_index] = state;
     Link_PlaceWeaponAhead(ShotDistance, shot_index);     /* and Link's direction */
@@ -537,7 +537,7 @@ Do the same on the right wall: a beam pops into its sparkle.
 whatever way the arrow, beam or magic shot is actually flying. If Link turns to the other axis while his arrow is
 in flight, its hit point shifts by 2 pixels on each axis.
 
-**Why, in the code.** `Collision_CheckThinWeaponVsMonster_Thresholds` [[asm](../asm/bank1/object-overlap-test.asm#L47) | [c](bank1/object-overlap-test.c#L49)]:
+**Why, in the code.** `Collision_CheckThinWeaponVsMonster_Thresholds` [[asm](../asm/bank1/object-overlap-test.asm#L47) · [c](bank1/object-overlap-test.c#L49)]:
 ```c
     if (ObjDir[Link_Id] & Dir_Vertical) {
         Point2X = ObjX[weapon_index] + ThinWeaponHitAcross;
@@ -562,7 +562,7 @@ while it flies can make the difference between hit and miss.
 weapon, but it decides "along" from the way **Link** faces now, not the way the weapon flies. Fire an arrow up, turn left, and
 the flying arrow's hit point shifts 2 pixels on each axis.
 
-**Why, in the code.** `Collision_CheckThinWeaponVsMonster_Thresholds` [[asm](../asm/bank1/object-overlap-test.asm#L47) | [c](bank1/object-overlap-test.c#L49)].
+**Why, in the code.** `Collision_CheckThinWeaponVsMonster_Thresholds` [[asm](../asm/bank1/object-overlap-test.asm#L47) · [c](bank1/object-overlap-test.c#L49)].
 *(code excerpt same as the main write-up's, omitted)*
 
 **How a player would see it.** Only frame-by-frame: an arrow grazing a monster's edge hits or misses depending on where Link is
@@ -577,9 +577,9 @@ facing when it arrives.
 frames. But Link himself is free on frame 13, so a *B* item is accepted from frame 14, while the sword is still in
 its last states; and Link stands still for frames 0-12 of every swing (he moves on frame 13).
 
-**Why, in the code.** `Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) | [c](bank7/sword-and-rod.c#L70)]: each step change copies the step
+**Why, in the code.** `Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) · [c](bank7/sword-and-rod.c#L70)]: each step change copies the step
 length into Link's own animation counter (`ObjAnimCounter[Link_Id] = frames;`), which drives his state
-$11 -> $31 -> 0; `Sword_Wield` [[asm](../asm/bank5/wield-items.asm#L59) | [c](bank5/wield-items.c#L54)], refuses while `ObjState[Sword_Id] != 0`. Labels: `Link_AdvanceItemUseState` [[asm](../asm/bank7/object-animation.asm#L223) | [c](bank7/object-animation.c#L172)]. Traced table in [items.md](../docs/items.md).
+$11 -> $31 -> 0; `Sword_Wield` [[asm](../asm/bank5/wield-items.asm#L59) · [c](bank5/wield-items.c#L54)], refuses while `ObjState[Sword_Id] != 0`. Labels: `Link_AdvanceItemUseState` [[asm](../asm/bank7/object-animation.asm#L223) · [c](bank7/object-animation.c#L172)]. Traced table in [items.md](../docs/items.md).
 
 **How a player would see it.** Frame-step a swing: a 16-frame cycle, a 13-frame freeze.
 
@@ -595,14 +595,14 @@ moves one rupee per 2 frames, and when it reaches 0 any remaining debt is simply
 big purchase is still counting down to zero are free. Likewise the door-repair man's 20-rupee charge is never
 tested against your purse: it takes what you have.
 
-**Why, in the code.** `Arrow_Wield` [[asm](../asm/bank5/wield-items.asm#L187) | [c](bank5/wield-items.c#L129)]:
+**Why, in the code.** `Arrow_Wield` [[asm](../asm/bank5/wield-items.asm#L187) · [c](bank5/wield-items.c#L129)]:
 ```c
     if (InvRupees == 0)
         return;
     Sfx_Play(Sfx_BoomerangArrow);
     InvRupeesToSubtract++;
 ```
-`Inv_ChangeRupees` [[asm](../asm/bank1/status-bar-rupees.asm#L95) | [c](bank1/status-bar-rupees.c#L52)]:
+`Inv_ChangeRupees` [[asm](../asm/bank1/status-bar-rupees.asm#L95) · [c](bank1/status-bar-rupees.c#L52)]:
 ```c
     if (InvRupees == 0)
         InvRupeesToSubtract = 0;
@@ -626,7 +626,7 @@ the shop while the counter is still falling (about 2 seconds, 5 arrows): the cou
 shared clock, so the stun lasts anywhere from 151 to 160 frames depending on where that clock is. A stunned
 monster cannot hurt Link by touch, and the boomerang gives no invincibility, so a sword hit can follow at once.
 
-**Why, in the code.** `Collision_CheckWeaponPointVsMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L82) | [c](bank1/weapon-damage-death.c#L57)]:
+**Why, in the code.** `Collision_CheckWeaponPointVsMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L82) · [c](bank1/weapon-damage-death.c#L57)]:
 ```c
         ObjState[weapon_index] = BoomerangState_ReturningFast;
         if (ObjInvincibilityMask[monster_index] & DamageType)
@@ -634,8 +634,8 @@ monster cannot hurt Link by touch, and the boomerang gives no invincibility, so 
         DamagePoints = 0;
         ObjStunTimer[monster_index] = BoomerangStunTime;
 ```
-`Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) | [c](bank7/run-game-nmi.c#L99)] (long timers on `LongTimerCycle` wrap);
-`Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) | [c](bank1/link-collision-harm.c#L37)] (`| ObjStunTimer[obj_index]`).
+`Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) · [c](bank7/run-game-nmi.c#L99)] (long timers on `LongTimerCycle` wrap);
+`Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) · [c](bank1/link-collision-harm.c#L37)] (`| ObjStunTimer[obj_index]`).
 
 **How a player would see it.** Walk through a stunned Moblin. Damage 0 also kills anything with 0 HP left (Keese,
 Gels): "the boomerang kills Keese" is the same rule.
@@ -651,7 +651,7 @@ Gels): "the boomerang kills Keese" is the same rule.
 distance counts toward its range, so the wooden one covers its full range on each axis (about 1.4 times as far; the magic one never reaches its limit anyway, C22). When it
 slows down, it moves along one axis only: horizontally.
 
-**Why, in the code.** `Boomerang_UpdateOrArrow` [[asm](../asm/bank7/boomerang-arrow-food.asm#L192) | [c](bank7/boomerang-arrow-food.c#L90)]:
+**Why, in the code.** `Boomerang_UpdateOrArrow` [[asm](../asm/bank7/boomerang-arrow-food.asm#L192) · [c](bank7/boomerang-arrow-food.c#L90)]:
 ```c
     MoveFlags = 0;
     if (ObjDir[obj_index] & Dir_Horizontal) {
@@ -662,7 +662,7 @@ slows down, it moves along one axis only: horizontally.
     if (ObjDir[obj_index] & Dir_Vertical)
         Obj_MoveShot(ObjDir[obj_index] & Dir_Vertical, obj_index);
 ```
-`Boomerang_UpdateSlowAndReturn` [[asm](../asm/bank7/boomerang-return-draw.asm#L52) | [c](bank7/boomerang-return-draw.c#L47)] ("Obj_MoveByQSpeed moves along one axis only,
+`Boomerang_UpdateSlowAndReturn` [[asm](../asm/bank7/boomerang-return-draw.asm#L52) · [c](bank7/boomerang-return-draw.c#L47)] ("Obj_MoveByQSpeed moves along one axis only,
 so a diagonal boomerang drifts horizontally here").
 
 **How a player would see it.** Diagonal throws reach monsters a straight throw cannot, and bend at the end.
@@ -677,9 +677,9 @@ so a diagonal boomerang drifts horizontally here").
 **What happens.** Every boomerang is drawn with palette row 4 + "Link owns the magic boomerang", including the
 ones Goriyas throw.
 
-**Why, in the code.** `Boomerang_DrawSpinFrame` [[asm](../asm/bank7/boomerang-return-draw.asm#L232) | [c](bank7/boomerang-return-draw.c#L148)]:
+**Why, in the code.** `Boomerang_DrawSpinFrame` [[asm](../asm/bank7/boomerang-return-draw.asm#L232) · [c](bank7/boomerang-return-draw.c#L148)]:
 
-`Boomerang_DrawSpinFrame` [[asm](../asm/bank7/boomerang-return-draw.asm#L232) | [c](bank7/boomerang-return-draw.c#L148)]
+`Boomerang_DrawSpinFrame` [[asm](../asm/bank7/boomerang-return-draw.asm#L232) · [c](bank7/boomerang-return-draw.c#L148)]
 ```c
     WeaponFrame = Boomerang_FrameCycle[step];
     LeftAttr = Boomerang_SpriteAttrCycle[step];
@@ -701,7 +701,7 @@ ones Goriyas throw.
 fire*, so placing a bomb deletes a burning candle fire even when the other slot is free. A second bomb is allowed
 only once the first one is exploding: it is accepted from frame 49 after the first was laid.
 
-**Why, in the code.** `Bomb_Wield` [[asm](../asm/bank1/bomb-candle-wield.asm#L63) | [c](bank1/bomb-candle-wield.c#L48)]:
+**Why, in the code.** `Bomb_Wield` [[asm](../asm/bank1/bomb-candle-wield.asm#L63) · [c](bank1/bomb-candle-wield.c#L48)]:
 ```c
     u8 slot = FirstBomb_Id;
     if ((ObjState[slot] & WeaponStateMask) == BombState_Major) {
@@ -714,7 +714,7 @@ only once the first one is exploding: it is accepted from frame 49 after the fir
     if (ObjState[other] != 0 && ObjState[other] < BombState_Blast)    /*  and up: exploding, or a fire */
         return;
 ```
-Fires never replace anything (`Candle_Wield` [[asm](../asm/bank1/bomb-candle-wield.asm#L220) | [c](bank1/bomb-candle-wield.c#L165)]). Observed in play, per [items.md](../docs/items.md) (second bomb from frame 49).
+Fires never replace anything (`Candle_Wield` [[asm](../asm/bank1/bomb-candle-wield.asm#L220) · [c](bank1/bomb-candle-wield.c#L165)]). Observed in play, per [items.md](../docs/items.md) (second bomb from frame 49).
 
 **How a player would see it.** Light a fire at a tree, then drop a bomb: the fire vanishes and the tree will not
 burn. Bomb-spam rhythm: a new bomb every 49 frames (a new B press exactly on frame 49; pressing every 48 frames lays one every second press).
@@ -732,9 +732,9 @@ fuses and blasts, fire lifetimes, monster timers, stun timers, the sword-block c
 mid-blast resumes already over (no damage); a stun runs out unseen; and a fire burning a tree can miss its secret,
 because a tree reacts only on a standing fire's timer-1 frame, and the standing fire (63 frames) runs out inside the 152-frame freeze: a tune on any frame while the fire stands loses the burn (a fire still moving is unaffected).
 
-**Why, in the code.** `Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) | [c](bank7/run-game-nmi.c#L99)]:
+**Why, in the code.** `Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) · [c](bank7/run-game-nmi.c#L99)]:
 
-`Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) | [c](bank7/run-game-nmi.c#L99)]
+`Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) · [c](bank7/run-game-nmi.c#L99)]
 ```c
     if ((SubmenuState | PauseState) == 0) {
         u8 last = AddrOf(FluteTimer);
@@ -746,8 +746,8 @@ because a tree reacts only on a standing fire's timer-1 frame, and the standing 
         }
     }
 ```
-`Mode5Play_Update` [[asm](../asm/bank7/mode5-play-update.asm#L59) | [c](bank7/mode5-play-update.c#L34)] (`FluteTimer != 0` skips everything); [bank7/fire.c](bank7/fire.c),
-`Fire_Update` [[asm](../asm/bank7/fire.asm#L44) | [c](bank7/fire.c#L41)] frees the fire on timer 0 before the tree (slot $0B) is updated (`Tree_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L249) | [c](bank4/rock-wall-tree-secrets.c#L153)] in [bank4/rock-wall-tree-secrets.c](bank4/rock-wall-tree-secrets.c)
+`Mode5Play_Update` [[asm](../asm/bank7/mode5-play-update.asm#L59) · [c](bank7/mode5-play-update.c#L34)] (`FluteTimer != 0` skips everything); [bank7/fire.c](bank7/fire.c),
+`Fire_Update` [[asm](../asm/bank7/fire.asm#L44) · [c](bank7/fire.c#L41)] frees the fire on timer 0 before the tree (slot $0B) is updated (`Tree_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L249) · [c](bank4/rock-wall-tree-secrets.c#L153)] in [bank4/rock-wall-tree-secrets.c](bank4/rock-wall-tree-secrets.c)
 [bank4/rock-wall-tree-secrets.c](bank4/rock-wall-tree-secrets.c), `ObjTimer < 2`).
 
 **How a player would see it.** Burn a tree, play the recorder while the fire stands on it: no stairs. Relight with the red candle (or leave and come back with the blue) and the tree burns.
@@ -764,9 +764,9 @@ because a tree reacts only on a standing fire's timer-1 frame, and the standing 
 creation) is a Moblin, Goriya, Octorok, Vire or blue/red Keese. Then every target-following monster in the room,
 Darknuts included, goes for it. If the first type is anything else, nothing in the room cares, even Moblins.
 
-**Why, in the code.** `Boomerang_UpdateOrFood` [[asm](../asm/bank7/boomerang-arrow-food.asm#L70) | [c](bank7/boomerang-arrow-food.c#L52)]:
+**Why, in the code.** `Boomerang_UpdateOrFood` [[asm](../asm/bank7/boomerang-arrow-food.asm#L70) · [c](bank7/boomerang-arrow-food.c#L52)]:
 
-`Boomerang_UpdateOrFood` [[asm](../asm/bank7/boomerang-arrow-food.asm#L70) | [c](bank7/boomerang-arrow-food.c#L52)]
+`Boomerang_UpdateOrFood` [[asm](../asm/bank7/boomerang-arrow-food.asm#L70) · [c](bank7/boomerang-arrow-food.c#L52)]
 ```c
     u8 type = RoomObjTemplateType;
     if ((type >= FirstFoodEater && type <= LastFoodEater) || type == Vire || type == BlueKeese || type == RedKeese) {
@@ -775,7 +775,7 @@ Darknuts included, goes for it. If the first type is anything else, nothing in t
     }
 ```
 It works because the weapon slots update after the play update has copied Link's
-position into the chase target, in the same frame (`Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) | [c](bank7/mode5-play-update.c#L84)]).
+position into the chase target, in the same frame (`Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) · [c](bank7/mode5-play-update.c#L84)]).
 
 **How a player would see it.** Mixed rooms behave inconsistently: the same Moblin ignores bait in one room and
 follows it in another.
@@ -791,9 +791,9 @@ follows it in another.
 positions, in any state, using Link's pickup box. That includes the sword's invisible wind-up, which sits above
 Link's head (C34): swinging while facing down collects an item just *behind* you.
 
-**Why, in the code.** `Drop_UpdateItem` [[asm](../asm/bank4/drop-items.asm#L297) | [c](bank4/drop-items.c#L151)]:
+**Why, in the code.** `Drop_UpdateItem` [[asm](../asm/bank4/drop-items.asm#L297) · [c](bank4/drop-items.c#L151)]:
 
-`Drop_UpdateItem` [[asm](../asm/bank4/drop-items.asm#L297) | [c](bank4/drop-items.c#L151)]
+`Drop_UpdateItem` [[asm](../asm/bank4/drop-items.asm#L297) · [c](bank4/drop-items.c#L151)]
 ```c
         u8 taker = Drop_ItemTakerObjSlots[TakerNumber - 1];
         ObjX[Link_Id] = ObjX[taker];
@@ -806,7 +806,7 @@ Link's head (C34): swinging while facing down collects an item just *behind* you
             Item_TryTake(CurObjIndex);
         }
 ```
-`Item_TryTake` [[asm](../asm/bank1/take-item.asm#L206) | [c](bank1/take-item.c#L126)] (|dx| < 9, |dy + 3| < 9).
+`Item_TryTake` [[asm](../asm/bank1/take-item.asm#L206) · [c](bank1/take-item.c#L126)] (|dx| < 9, |dy + 3| < 9).
 
 **How a player would see it.** An arrow sweeps up every rupee along its line; a down-swing collects a heart above.
 Room items (keys, maps, heart containers) are tested against Link only.
@@ -824,9 +824,9 @@ only checks that the slot is busy, not what is in it. So the arrow's spark colle
 and the sword collects items in **every** step of its swing, including the invisible wind-up over Link's head. The sword beam,
 bombs and fire never do; food never does. The 10 rupees of a rupee-stash room are not drops: only Link's body takes them.
 
-**Why, in the code.** `Drop_UpdateItem` [[asm](../asm/bank4/drop-items.asm#L297) | [c](bank4/drop-items.c#L151)].
+**Why, in the code.** `Drop_UpdateItem` [[asm](../asm/bank4/drop-items.asm#L297) · [c](bank4/drop-items.c#L151)].
 *(code excerpt same as the main write-up's, omitted)*
-[`Drop_UpdateItem@LoopItemTaker`](../asm/bank4/drop-items.asm#L331), `Drop_ItemTakerObjSlots` [[asm](../asm/bank4/drop-items.asm#L280)], `RupeeStash_Update_Full` [[asm](../asm/bank1/trap-rupee-stash.asm#L338) | [c](bank1/trap-rupee-stash.c#L175)].
+[`Drop_UpdateItem@LoopItemTaker`](../asm/bank4/drop-items.asm#L331), `Drop_ItemTakerObjSlots` [[asm](../asm/bank4/drop-items.asm#L280)], `RupeeStash_Update_Full` [[asm](../asm/bank1/trap-rupee-stash.asm#L338) · [c](bank1/trap-rupee-stash.c#L175)].
 
 **How a player would see it.** Face down and swing the sword with a heart just above Link's head: it is collected.
 **Interest:** ★★ (the over-the-head grab is the new bit).
@@ -839,7 +839,7 @@ bombs and fire never do; food never does. The 10 rupees of a rupee-stash room ar
 boomerang, and Link. The beam slot is not in the list. Nothing can be taken while Link is frozen (e.g. holding
 an item up), though the item keeps aging (about 510 frames of life, untakeable while flashing for the first ~32).
 
-**Why, in the code.** `Drop_UpdateItem` [[asm](../asm/bank4/drop-items.asm#L297) | [c](bank4/drop-items.c#L151)]: the loop over
+**Why, in the code.** `Drop_UpdateItem` [[asm](../asm/bank4/drop-items.asm#L297) · [c](bank4/drop-items.c#L151)]: the loop over
 `Drop_ItemTakerObjSlots` [[asm](../asm/bank4/drop-items.asm#L280)] ($12, $0D, $0F, Link), `bool can_take = taker == Link_Id || (taker_state != 0 &&
 !(taker_state & InactiveWeaponBit));`.
 **Interest:** ★ the beam exception.
@@ -852,9 +852,9 @@ an item up), though the item keeps aging (about 510 frames of life, untakeable w
 it will not be laid. While it is laid, the screen-edge room change is not tested at all, and its own direction
 rule runs after the room-bound test: the basis of the ladder clip (4x21, ox5f) in the docs.
 
-**Why, in the code.** [bank7/link-animate-ladder.c](bank7/link-animate-ladder.c), `CheckLadderRoom` (inside `Link_EndMoveAndAnimate` [[asm](../asm/bank7/link-animate-ladder.asm#L150) | [c](bank7/link-animate-ladder.c#L163)]):
+**Why, in the code.** [bank7/link-animate-ladder.c](bank7/link-animate-ladder.c), `CheckLadderRoom` (inside `Link_EndMoveAndAnimate` [[asm](../asm/bank7/link-animate-ladder.asm#L150) · [c](bank7/link-animate-ladder.c#L163)]):
 
-`Link_EndMoveAndAnimate` [[asm](../asm/bank7/link-animate-ladder.asm#L150) | [c](bank7/link-animate-ladder.c#L163)]
+`Link_EndMoveAndAnimate` [[asm](../asm/bank7/link-animate-ladder.asm#L150) · [c](bank7/link-animate-ladder.c#L163)]
 ```c
         if (offset == 0 && GameMode == Mode_Play)
             CheckLadderRoom();
@@ -862,7 +862,7 @@ rule runs after the room-bound test: the basis of the ladder clip (4x21, ox5f) i
 
 Its `CheckLadderRoom` step, in the assembly:
 
-`Link_EndMoveAndAnimate` [[asm](../asm/bank7/link-animate-ladder.asm#L150)]
+`Link_EndMoveAndAnimate` [[asm](../asm/bank7/link-animate-ladder.asm#L150) · [c](bank7/link-animate-ladder.c#L163)]
 ```asm
     JSR Obj_FindEmptyMonsterSlot
     BEQ @CheckWarps
@@ -872,8 +872,8 @@ Its `CheckLadderRoom` step, in the assembly:
     CMP ObjDir
     BNE @CheckWarps
 ```
-`Walker_AcceptMovingDir` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L200) | [c](bank7/walker-collision-screen-edge.c#L155)]: `if (LadderSlot != 0) return;`. Labels:
-`Ladder_CheckAndDraw` [[asm](../asm/bank5/ladder.asm#L44) | [c](bank5/ladder.c#L42)].
+`Walker_AcceptMovingDir` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L200) · [c](bank7/walker-collision-screen-edge.c#L155)]: `if (LadderSlot != 0) return;`. Labels:
+`Ladder_CheckAndDraw` [[asm](../asm/bank5/ladder.asm#L44) · [c](bank5/ladder.c#L42)].
 
 **Interest:** ★★.
 **Probably known?** Ladder clip known to runners; the slot requirement new.
@@ -887,7 +887,7 @@ Its `CheckLadderRoom` step, in the assembly:
 moving direction *after* the code that zeroed it, so on a laid ladder or in a dungeon doorway he keeps walking
 mid-swing. (Also why the sword helps the grid-point skip.)
 
-**Why, in the code.** `Walker_Move` [[asm](../asm/bank7/walker-move.asm#L64) | [c](bank7/walker-move.c#L34)]:
+**Why, in the code.** `Walker_Move` [[asm](../asm/bank7/walker-move.asm#L64) · [c](bank7/walker-move.c#L34)]:
 ```c
     if (is_link && (link_step == LinkState_UsingItem || link_step == LinkState_UsingItem2))
         MovingDir = Dir_None;
@@ -900,8 +900,8 @@ mid-swing. (Also why the sword helps the grid-point skip.)
     if (is_link)
         walker_index = Ladder_CheckAndDraw();
 ```
-Labels: `Ladder_CheckAndDraw` [[asm](../asm/bank5/ladder.asm#L44) | [c](bank5/ladder.c#L42)], `Doorway_CheckLink` [[asm](../asm/bank5/doorway.asm#L137) | [c](bank5/doorway.c#L86)]. Also a quirk: on the frame the
-ladder is put away, `Ladder_CheckAndDraw` [[asm](../asm/bank5/ladder.asm#L44) | [c](bank5/ladder.c#L42)] returns the ladder's slot and the final move is applied to that freed
+Labels: `Ladder_CheckAndDraw` [[asm](../asm/bank5/ladder.asm#L44) · [c](bank5/ladder.c#L42)], `Doorway_CheckLink` [[asm](../asm/bank5/doorway.asm#L137) · [c](bank5/doorway.c#L86)]. Also a quirk: on the frame the
+ladder is put away, `Ladder_CheckAndDraw` [[asm](../asm/bank5/ladder.asm#L44) · [c](bank5/ladder.c#L42)] returns the ladder's slot and the final move is applied to that freed
 slot, so Link stands still for one frame.
 
 **Interest:** ★★.
@@ -917,9 +917,9 @@ use or boomerang catch (13 frames) drops it. Which shots a shield blocks: rocks,
 fireballs from statues, Zoras and Aquamentus, sword beams and magic with the magic shield; the fireballs of Gohma,
 Manhandla, Gleeok and Ganon never.
 
-**Why, in the code.** `Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) | [c](bank1/link-collision-harm.c#L63)]:
+**Why, in the code.** `Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) · [c](bank1/link-collision-harm.c#L63)]:
 
-`Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) | [c](bank1/link-collision-harm.c#L63)]
+`Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) · [c](bank1/link-collision-harm.c#L63)]
 ```c
     if (type == BossFireball || type == MonsterShot5A || (ObjState[Link_Id] & LinkState_StepMask) != 0)
         return Link_HarmByObjType(obj_index);
@@ -928,7 +928,7 @@ Manhandla, Gleeok and Ganon never.
     bool facing_opposite = (both_dirs & Dir_Vertical) == Dir_Vertical
                         || (both_dirs & Dir_Horizontal) == Dir_Horizontal;
 ```
-`Link_EndMoveAndAnimate` [[asm](../asm/bank7/link-animate-ladder.asm#L150) | [c](bank7/link-animate-ladder.c#L163)] (tile patch only).
+`Link_EndMoveAndAnimate` [[asm](../asm/bank7/link-animate-ladder.asm#L150) · [c](bank7/link-animate-ladder.c#L163)] (tile patch only).
 
 **Interest:** ★★.  **Probably known?** Mostly known; the "drawn vs. real" split is a good visual.  **Confidence:** High for the rule and the walking frames; what is drawn in the item-use pose was not settled.
 **Possible in real play?** in play.
@@ -940,10 +940,10 @@ blocks. Ganon, Gleeok, Gohma and Manhandla fire `$56`, which no shield ever bloc
 rocks, arrows and boomerangs; nothing is blocked while you swing or use an item; a diagonal fireball is blocked by facing
 either of the two directions it comes from.
 
-**Why, in the code.** `Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) | [c](bank1/link-collision-harm.c#L63)]; the shooters in [bank4/aquamentus.c](bank4/aquamentus.c)
+**Why, in the code.** `Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) · [c](bank1/link-collision-harm.c#L63)]; the shooters in [bank4/aquamentus.c](bank4/aquamentus.c)
 (`Fireball_Shoot(Fireball, ...)`) vs [bank4/ganon.c](bank4/ganon.c), [bank4/gleeok.c](bank4/gleeok.c), [bank4/gohma.c](bank4/gohma.c), [bank4/manhandla.c](bank4/manhandla.c) (`Fireball_Shoot(BossFireball, ...)`).
 *(code excerpt same as the main write-up's, omitted)*
-[`Link_CheckMonsterTouch_NoReset@FacingOpposite`](../asm/bank1/link-collision-harm.asm#L138), `Aquamentus_*` / `Fireball_Shoot` [[asm](../asm/bank4/monster-shots-fireballs.asm#L58) | [c](bank4/monster-shots-fireballs.c#L37)].
+[`Link_CheckMonsterTouch_NoReset@FacingOpposite`](../asm/bank1/link-collision-harm.asm#L138), `Aquamentus_*` / `Fireball_Shoot` [[asm](../asm/bank4/monster-shots-fireballs.asm#L58) · [c](bank4/monster-shots-fireballs.c#L37)].
 
 **How a player would see it.** Magic shield, stand still facing Aquamentus: its fireballs clink off. Do the same to Gleeok: hit.
 **Interest:** ★★ lookalike difference among bosses.
@@ -958,14 +958,14 @@ only if the attacker is within 3 pixels of his height, else up or down. Monsters
 points, not away from Link, and a shove across a monster's line between grid points is simply cancelled (it still
 flashes).
 
-**Why, in the code.** `Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) | [c](bank1/shove-knockback.c#L44)]:
+**Why, in the code.** `Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) · [c](bank1/shove-knockback.c#L44)]:
 ```c
     if (other_index == Link_Id && ObjGridOffset[Link_Id] != 0)
         horizontal = (ObjDir[Link_Id] & Dir_Horizontal) != 0;
     else
         horizontal = DistanceY < SidewaysDistance;
 ```
-`Shove_Update` [[asm](../asm/bank7/shove.asm#L55) | [c](bank7/shove.c#L28)] (`if (obj_index != Link_Id) { Shove_Reset(obj_index); return; }`).
+`Shove_Update` [[asm](../asm/bank7/shove.asm#L55) · [c](bank7/shove.c#L28)] (`if (obj_index != Link_Id) { Shove_Reset(obj_index); return; }`).
 
 **Interest:** ★★ (the physics of damage boosts).
 **Probably known?** Runners know it by feel.
@@ -979,9 +979,9 @@ flashes).
 32 frames of flashing. Only on a grid point (or when hit along its walking line) does it fly back. Link gets the mirror rule:
 between his 8-pixel grid points he is always pushed along the axis he faces, even when the monster hit him from the side.
 
-**Why, in the code.** `Shove_Update` [[asm](../asm/bank7/shove.asm#L55) | [c](bank7/shove.c#L28)] (first call), and `Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) | [c](bank1/shove-knockback.c#L44)] (Link's axis).
+**Why, in the code.** `Shove_Update` [[asm](../asm/bank7/shove.asm#L55) · [c](bank7/shove.c#L28)] (first call), and `Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) · [c](bank1/shove-knockback.c#L44)] (Link's axis).
 
-`Shove_Update` [[asm](../asm/bank7/shove.asm#L55) | [c](bank7/shove.c#L28)]
+`Shove_Update` [[asm](../asm/bank7/shove.asm#L55) · [c](bank7/shove.c#L28)]
 ```c
     bool facing_horizontally = ObjDir[obj_index] <= Dir_Left;
     bool across = facing_horizontally ? (shove & Dir_Vertical) != 0 : (shove & Dir_Horizontal) != 0;
@@ -998,14 +998,14 @@ between his 8-pixel grid points he is always pushed along the axis he faces, eve
 **How a player would see it.** Stab a Moblin walking left-to-right across your path from below: it flashes and keeps its spot.
 **Interest:** ★★ explains "why didn't it fly back?".
 **Probably known?** Known in feel to experienced players; the rule is probably niche.
-**Confidence:** high. (The only path to Link's own "cancel" case is the raft: `Dock_Update` [[asm](../asm/bank4/dock-raft.asm#L39) | [c](bank4/dock-raft.c#L32)] ends a ride down off-grid, but monsters and shots can't touch a halted Link, so only his own candle fire could push him opposite his facing there. ★, not attempted.)
+**Confidence:** high. (The only path to Link's own "cancel" case is the raft: `Dock_Update` [[asm](../asm/bank4/dock-raft.asm#L39) · [c](bank4/dock-raft.c#L32)] ends a ride down off-grid, but monsters and shots can't touch a halted Link, so only his own candle fire could push him opposite his facing there. ★, not attempted.)
 
 ### C20. ★★ Changing rooms wipes your invincibility (and the clock, and everything you threw)
 
 **What happens.** The moment Link starts a room change his invincibility timer, knockback and item state are
 cleared; the clock turns off; every weapon slot (beam, boomerang, bombs, fires, arrow) and the ladder are emptied.
 
-**Why, in the code.** `Mode5Play_GoToNextMode` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L281) | [c](bank7/walker-collision-screen-edge.c#L209)]:
+**Why, in the code.** `Mode5Play_GoToNextMode` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L281) · [c](bank7/walker-collision-screen-edge.c#L209)]:
 ```c
     GameMode++;
     /* ... */
@@ -1014,7 +1014,7 @@ cleared; the clock turns off; every weapon slot (beam, boomerang, bombs, fires, 
     ObjShoveDistance[Link_Id] = 0;
     ObjInvincibilityTimer[Link_Id] = 0;
 ```
-`Link_ResetStateAndClock` [[asm](../asm/bank7/init-mode-dispatch.asm#L354) | [c](bank7/init-mode-dispatch.c#L266)] (`InvClock = 0`). Labels: `Obj_ResetWeaponSlotsAndLadder` [[asm](../asm/bank5/mode3-mode6-init.asm#L263) | [c](bank5/mode3-mode6-init.c#L214)].
+`Link_ResetStateAndClock` [[asm](../asm/bank7/init-mode-dispatch.asm#L354) · [c](bank7/init-mode-dispatch.c#L266)] (`InvClock = 0`). Labels: `Obj_ResetWeaponSlotsAndLadder` [[asm](../asm/bank5/mode3-mode6-init.asm#L263) · [c](bank5/mode3-mode6-init.c#L214)].
 
 **How a player would see it.** Get hit at an edge, scroll, and you are not flashing on arrival.
 
@@ -1026,8 +1026,8 @@ cleared; the clock turns off; every weapon slot (beam, boomerang, bombs, fires, 
 **What happens.** A stopped beam spreads into four sparks for 22 frames; the slot stays busy, so a swing made then
 has no beam. The sparks themselves do no damage.
 
-**Why, in the code.** `SwordShot_UpdateSpread` [[asm](../asm/bank7/sword-shot-magic-shot.asm#L255) | [c](bank7/sword-shot-magic-shot.c#L178)] (offsets $FE down to $E9)
-and `SwordShot_Make` [[asm](../asm/bank7/sword-and-rod.asm#L327) | [c](bank7/sword-and-rod.c#L184)]: `if (ObjState[SwordShot_Id] != 0) return;`. Bonus oddity: the spread
+**Why, in the code.** `SwordShot_UpdateSpread` [[asm](../asm/bank7/sword-shot-magic-shot.asm#L255) · [c](bank7/sword-shot-magic-shot.c#L178)] (offsets $FE down to $E9)
+and `SwordShot_Make` [[asm](../asm/bank7/sword-and-rod.asm#L327) · [c](bank7/sword-and-rod.c#L184)]: `if (ObjState[SwordShot_Id] != 0) return;`. Bonus oddity: the spread
 loop negates "the next corner's" offset by using the loop index as an address, and after the last corner it
 negates the sprite X scratch byte instead (harmless).
 
@@ -1045,9 +1045,9 @@ negates the sprite X scratch byte instead (harmless).
 offset whose absolute value tops out at $80. It never turns back on its own; it flies until a wall bound or a
 monster.
 
-**Why, in the code.** `Boomerang_UpdateOrArrow` [[asm](../asm/bank7/boomerang-arrow-food.asm#L192) | [c](bank7/boomerang-arrow-food.c#L90)]:
+**Why, in the code.** `Boomerang_UpdateOrArrow` [[asm](../asm/bank7/boomerang-arrow-food.asm#L192) · [c](bank7/boomerang-arrow-food.c#L90)]:
 
-`Boomerang_UpdateOrArrow` [[asm](../asm/bank7/boomerang-arrow-food.asm#L192) | [c](bank7/boomerang-arrow-food.c#L90)]
+`Boomerang_UpdateOrArrow` [[asm](../asm/bank7/boomerang-arrow-food.asm#L192) · [c](bank7/boomerang-arrow-food.c#L90)]
 ```c
     u8 flown = ObjGridOffset[obj_index];
     if (flown & SignBit)
@@ -1055,7 +1055,7 @@ monster.
     if (flown < ObjMovingLimit[obj_index])
         return Boomerang_AnimateAndCheckCollision(obj_index);
 ```
-`Boomerang_UpdateOrArrow` [[asm](../asm/bank7/boomerang-arrow-food.asm#L192) | [c](bank7/boomerang-arrow-food.c#L90)], table `Boomerang_RangeLimits` [[asm](../asm/bank5/wield-items.asm#L85)] (`Boomerang_Wield` [[asm](../asm/bank5/wield-items.asm#L124) | [c](bank5/wield-items.c#L96)]).
+`Boomerang_UpdateOrArrow` [[asm](../asm/bank7/boomerang-arrow-food.asm#L192) · [c](bank7/boomerang-arrow-food.c#L90)], table `Boomerang_RangeLimits` [[asm](../asm/bank5/wield-items.asm#L85)] (`Boomerang_Wield` [[asm](../asm/bank5/wield-items.asm#L124) · [c](bank5/wield-items.c#L96)]).
 
 **How a player would see it.** It always crosses the whole screen.
 
@@ -1070,7 +1070,7 @@ monster.
 during the blast. Only the first wall hotspot within $18 pixels counts. (Monster damage is only during the 24
 blast frames; bombs never hurt Link.)
 
-**Why, in the code.** `Bomb_TryOpenWall` [[asm](../asm/bank7/bomb.asm#L136) | [c](bank7/bomb.c#L93)]:
+**Why, in the code.** `Bomb_TryOpenWall` [[asm](../asm/bank7/bomb.asm#L136) · [c](bank7/bomb.c#L93)]:
 ```c
     if (step == BombStep_Fade && CurLevel != Level_Overworld && GameMode != Mode_Cellar) {
         for (int wall = Walls - 1; wall >= 0; wall--) {
@@ -1096,7 +1096,7 @@ nor uses up the blue candle's fire. (d) When the fire burns Link, the hurt routi
 whirlwind?" with the fire's slot ($10/$11) in an array that only has 13 entries, reading unrelated RAM
 ($35F/$360); it never matches, so it is harmless.
 
-**Why, in the code.** `Candle_Wield` [[asm](../asm/bank1/bomb-candle-wield.asm#L220) | [c](bank1/bomb-candle-wield.c#L165)]:
+**Why, in the code.** `Candle_Wield` [[asm](../asm/bank1/bomb-candle-wield.asm#L220) · [c](bank1/bomb-candle-wield.c#L165)]:
 ```c
     if (InvCandle == Candle_Blue && HasUsedCandle)
         return slot;
@@ -1104,8 +1104,8 @@ whirlwind?" with the fire's slot ($10/$11) in an array that only has 13 entries,
     HasUsedCandle = true;
 ```
 (`HasUsedCandle` is in the $0300-$051F block cleared on every room entry.) [bank7/fire.c](bank7/fire.c) header quirk note;
-`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) | [c](bank1/link-collision-harm.c#L134)]: `if (ObjType[attacker_index] != Whirlwind)`.
-Labels: `Fire_Update` [[asm](../asm/bank7/fire.asm#L44) | [c](bank7/fire.c#L41)].
+`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) · [c](bank1/link-collision-harm.c#L134)]: `if (ObjType[attacker_index] != Whirlwind)`.
+Labels: `Fire_Update` [[asm](../asm/bank7/fire.asm#L44) · [c](bank7/fire.c#L41)].
 
 **Interest:** ★.
 **Probably known?** (a)(b) known; (c) niche; (d) new but invisible.
@@ -1118,9 +1118,9 @@ Labels: `Fire_Update` [[asm](../asm/bank7/fire.asm#L44) | [c](bank7/fire.c#L41)]
 summons the whirlwind. The stairs always appear at X $60, Y $90, in every such room. The secret is a real object
 and needs a free slot among $01-$09; in a crowded room the recorder does nothing but play.
 
-**Why, in the code.** `Flute_Wield` [[asm](../asm/bank7/flute.asm#L49) | [c](bank7/flute.c#L26)]:
+**Why, in the code.** `Flute_Wield` [[asm](../asm/bank7/flute.asm#L49) · [c](bank7/flute.c#L26)]:
 
-`Flute_Wield` [[asm](../asm/bank7/flute.asm#L49) | [c](bank7/flute.c#L26)]
+`Flute_Wield` [[asm](../asm/bank7/flute.asm#L49) · [c](bank7/flute.c#L26)]
 ```c
     bool secret = i >= 0 && (i == 0 ? quest == Quest_First : quest != Quest_First);
     if (!secret) {
@@ -1137,7 +1137,7 @@ and needs a free slot among $01-$09; in a crowded room the recorder does nothing
         }
     }
 ```
-`FluteSecret_RevealPondStairs` [[asm](../asm/bank7/flute-secret-pond.asm#L157) | [c](bank7/flute-secret-pond.c#L120)].
+`FluteSecret_RevealPondStairs` [[asm](../asm/bank7/flute-secret-pond.asm#L157) · [c](bank7/flute-secret-pond.c#L120)].
 
 **Interest:** ★.
 **Probably known?** Quest split known; fixed spot and slot need niche.
@@ -1149,7 +1149,7 @@ and needs a free slot among $01-$09; in a crowded room the recorder does nothing
 **What happens.** In a dungeon the recorder freezes the room for 152 frames and sets one byte (0 -> 1) that only
 Digdogger reads. Everything else (Gohma etc.) ignores it.
 
-**Why, in the code.** `Flute_Wield` [[asm](../asm/bank7/flute.asm#L49) | [c](bank7/flute.c#L26)]: `if (CurLevel != Level_Overworld) { if (FluteUsedState
+**Why, in the code.** `Flute_Wield` [[asm](../asm/bank7/flute.asm#L49) · [c](bank7/flute.c#L26)]: `if (CurLevel != Level_Overworld) { if (FluteUsedState
 == 0) FluteUsedState++; return; }`.
 
 **Interest:** ★.  **Probably known?** Known.  **Confidence:** High.
@@ -1161,14 +1161,14 @@ Digdogger reads. Everything else (Gohma etc.) ignores it.
 soon as it is gone (765 frames). Only the hungry (Grumble) Goriya consumes it: Q1 7x28, and Q2 2x25 and 7x2F. Throwing the boomerang deletes food
 lying on the ground.
 
-**Why, in the code.** `Food_Wield` [[asm](../asm/bank5/wield-items.asm#L247) | [c](bank5/wield-items.c#L173)]:
+**Why, in the code.** `Food_Wield` [[asm](../asm/bank5/wield-items.asm#L247) · [c](bank5/wield-items.c#L173)]:
 ```c
     if (ObjState[Boomerang_Id] != 0)
         return;             /* a branch to Potion_Wield_Return */
     ObjTimer[Boomerang_Id] = FoodFrames;
     Link_UseItem_SetWeaponState(FoodState_First, Boomerang_Id);
 ```
-and `Boomerang_Wield` [[asm](../asm/bank5/wield-items.asm#L124) | [c](bank5/wield-items.c#L96)] (`state & FoodStateBit` does not refuse).
+and `Boomerang_Wield` [[asm](../asm/bank5/wield-items.asm#L124) · [c](bank5/wield-items.c#L96)] (`state & FoodStateBit` does not refuse).
 
 **Interest:** ★.  **Probably known?** Known.  **Confidence:** High.
 **Possible in real play?** in play: 7x28 is the Q1 hungry Goriya; Q2 has two (2x25, 7x2F).
@@ -1180,7 +1180,7 @@ item cellars. Items taken in ordinary dungeon rooms (keys, maps, compasses, hear
 bomb bought in a shop starts the lift timer and the item jingle, but bombs are item 0 and "0" means "nothing to
 lift", so Link does not hold them up and is not halted.
 
-**Why, in the code.** `Item_Take` [[asm](../asm/bank1/take-item.asm#L259) | [c](bank1/take-item.c#L152)]:
+**Why, in the code.** `Item_Take` [[asm](../asm/bank1/take-item.asm#L259) · [c](bank1/take-item.c#L152)]:
 ```c
     if (GameMode != Mode_Play) {
         ItemLiftTimer = ItemLiftTime;
@@ -1188,8 +1188,8 @@ lift", so Link does not hold them up and is not halted.
         ItemTypeToLift = item_id;
     }
 ```
-`Link_CheckLiftItem` [[asm](../asm/bank7/status-bar-lift-item.asm#L162) | [c](bank7/status-bar-lift-item.c#L178)]: `if (ItemTypeToLift == 0) return;`. Also: while
-halted at exactly state $40 Link cannot be touched by monsters or shots (`Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) | [c](bank1/link-collision-harm.c#L63)]).
+`Link_CheckLiftItem` [[asm](../asm/bank7/status-bar-lift-item.asm#L162) · [c](bank7/status-bar-lift-item.c#L178)]: `if (ItemTypeToLift == 0) return;`. Also: while
+halted at exactly state $40 Link cannot be touched by monsters or shots (`Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) · [c](bank1/link-collision-harm.c#L63)]).
 
 **Interest:** ★.
 **Probably known?** Known by sight; the bomb case niche.
@@ -1202,8 +1202,8 @@ halted at exactly state $40 Link cannot be touched by monsters or shots (`Link_C
 heart, unless the hearts are already one short of full, in which case it tops you up to completely full. A fairy is
 three hearts the same way (the pond fairy is a full refill).
 
-**Why, in the code.** `Item_Take_CheckClass1` [[asm](../asm/bank1/take-item.asm#L337) | [c](bank1/take-item.c#L211)]
-(`InvItems[slot] + OneContainerAndHeart`, capped at 16 containers) and `Item_TakeHeartsNoSound` [[asm](../asm/bank1/take-item.asm#L475) | [c](bank1/take-item.c#L300)]:
+**Why, in the code.** `Item_Take_CheckClass1` [[asm](../asm/bank1/take-item.asm#L337) · [c](bank1/take-item.c#L211)]
+(`InvItems[slot] + OneContainerAndHeart`, capped at 16 containers) and `Item_TakeHeartsNoSound` [[asm](../asm/bank1/take-item.asm#L475) · [c](bank1/take-item.c#L300)]:
 ```c
         if (Inv_CompareHeartsToContainers()) {
             if (HeartPartial != FullPartialHeart)
@@ -1222,8 +1222,8 @@ three hearts the same way (the pond fairy is a full refill).
 the game turns it into a partial of $FF, not $100: every such borrow costs an extra 1/256 of a heart. Invisible,
 but it means a red-ring Link takes very slightly more than a quarter per hit.
 
-**Why, in the code.** `Potion_Wield` [[asm](../asm/bank5/wield-items.asm#L269) | [c](bank5/wield-items.c#L187)] (no health test);
-`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) | [c](bank1/link-collision-harm.c#L134)]:
+**Why, in the code.** `Potion_Wield` [[asm](../asm/bank5/wield-items.asm#L269) · [c](bank5/wield-items.c#L187)] (no health test);
+`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) · [c](bank1/link-collision-harm.c#L134)]:
 ```c
         DamageFraction -= HeartPartial;
         if ((HeartValues & Hearts_FullMask) == 0)
@@ -1241,7 +1241,7 @@ but it means a red-ring Link takes very slightly more than a quarter per hit.
 `$100`. Each borrowed heart therefore loses 1/256. It never changes how many hits kill you, but with the red ring Link can be
 left with a half heart on screen that is not enough to survive a red-ring half-heart hit.
 
-**Why, in the code.** `Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) | [c](bank1/link-collision-harm.c#L134)].
+**Why, in the code.** `Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) · [c](bank1/link-collision-harm.c#L134)].
 *(code excerpt same as the main write-up's, omitted)*
 [`Link_BeHarmed@BorrowHeart`](../asm/bank1/link-collision-harm.asm#L238).
 
@@ -1254,14 +1254,14 @@ the last half heart holds `$10`, not `$20`.)
 ### C31. ★ Small proofs for known facts
 
 One-liners that prove known facts:
-- Bombs never hurt Link: nothing in [bank7/bomb.c](bank7/bomb.c) tests Link (`Bomb_Update` [[asm](../asm/bank7/bomb.asm#L89) | [c](bank7/bomb.c#L63)]). ★
-- The shield and rings do not change knockback or i-frame length (`Link_HarmByObjType` [[asm](../asm/bank1/link-collision-harm.asm#L164) | [c](bank1/link-collision-harm.c#L113)]). ★
-- Shots and beams are not stopped by walls, only by room bounds and monsters (`SwordShot_UpdateOrMagicShot` [[asm](../asm/bank7/sword-shot-magic-shot.asm#L56) | [c](bank7/sword-shot-magic-shot.c#L47)],
-  `Obj_MoveShot` [[asm](../asm/bank1/shot-aim-boomerang-speed.asm#L49) | [c](bank1/shot-aim-boomerang-speed.c#L40)]). ★
-- Heart refill: +6/256 per frame, 43 frames per empty heart (`World_FillHearts` [[asm](../asm/bank5/cave-cellar-enter.asm#L343)], bank 5). ★
-- Arrow damage: wooden 2, "anything else" 4: the code tests `InvArrow != 1`, not "silver" (`Arrow_CheckArrowOrRodVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L249) | [c](bank1/sword-bomb-arrow-collision.c#L170)]). ★
-- The potion and the recorder are the only items that do not put Link into his item-use pose (`Potion_Wield` [[asm](../asm/bank5/wield-items.asm#L269) | [c](bank5/wield-items.c#L187)],
-  `Flute_Wield` [[asm](../asm/bank7/flute.asm#L49) | [c](bank7/flute.c#L26)]). ★
+- Bombs never hurt Link: nothing in [bank7/bomb.c](bank7/bomb.c) tests Link (`Bomb_Update` [[asm](../asm/bank7/bomb.asm#L89) · [c](bank7/bomb.c#L63)]). ★
+- The shield and rings do not change knockback or i-frame length (`Link_HarmByObjType` [[asm](../asm/bank1/link-collision-harm.asm#L164) · [c](bank1/link-collision-harm.c#L113)]). ★
+- Shots and beams are not stopped by walls, only by room bounds and monsters (`SwordShot_UpdateOrMagicShot` [[asm](../asm/bank7/sword-shot-magic-shot.asm#L56) · [c](bank7/sword-shot-magic-shot.c#L47)],
+  `Obj_MoveShot` [[asm](../asm/bank1/shot-aim-boomerang-speed.asm#L49) · [c](bank1/shot-aim-boomerang-speed.c#L40)]). ★
+- Heart refill: +6/256 per frame, 43 frames per empty heart (`World_FillHearts` [[asm](../asm/bank5/cave-cellar-enter.asm#L343) · [c](bank5/cave-cellar-enter.c#L354)], bank 5). ★
+- Arrow damage: wooden 2, "anything else" 4: the code tests `InvArrow != 1`, not "silver" (`Arrow_CheckArrowOrRodVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L249) · [c](bank1/sword-bomb-arrow-collision.c#L170)]). ★
+- The potion and the recorder are the only items that do not put Link into his item-use pose (`Potion_Wield` [[asm](../asm/bank5/wield-items.asm#L269) · [c](bank5/wield-items.c#L187)],
+  `Flute_Wield` [[asm](../asm/bank7/flute.asm#L49) · [c](bank7/flute.c#L26)]). ★
 
 **Possible in real play?** in play: each one-liner happens in ordinary play.
 
@@ -1271,16 +1271,16 @@ One-liners that prove known facts:
 (b) Drinking a potion at full health still spends the dose. (c) Bait (food) is never used up and its count is
 never tested. (d) An arrow costs one rupee, the boomerang nothing; with 0 rupees the bow is dead.
 
-**Why, in the code.** `Link_HandleInput` [[asm](../asm/bank5/link-handle-input.asm#L68) | [c](bank5/link-handle-input.c#L54)]:
+**Why, in the code.** `Link_HandleInput` [[asm](../asm/bank5/link-handle-input.asm#L68) · [c](bank5/link-handle-input.c#L54)]:
 ```c
         if (!sword_blocked && (ButtonsPressed[Controller_1] & Button_A))
             Sword_Wield();
         if (ButtonsPressed[Controller_1] & Button_B)
             Link_WieldItem();
 ```
-`Potion_Wield` [[asm](../asm/bank5/wield-items.asm#L269) | [c](bank5/wield-items.c#L187)] and `Food_Wield` [[asm](../asm/bank5/wield-items.asm#L247) | [c](bank5/wield-items.c#L173)]:
+`Potion_Wield` [[asm](../asm/bank5/wield-items.asm#L269) · [c](bank5/wield-items.c#L187)] and `Food_Wield` [[asm](../asm/bank5/wield-items.asm#L247) · [c](bank5/wield-items.c#L173)]:
 
-`Link_HandleInput` [[asm](../asm/bank5/link-handle-input.asm#L68) | [c](bank5/link-handle-input.c#L54)]
+`Link_HandleInput` [[asm](../asm/bank5/link-handle-input.asm#L68) · [c](bank5/link-handle-input.c#L54)]
 ```c
         if (!sword_blocked && (ButtonsPressed[Controller_1] & Button_A))
             Sword_Wield();
@@ -1288,14 +1288,14 @@ never tested. (d) An arrow costs one rupee, the boomerang nothing; with 0 rupees
             Link_WieldItem();
 ```
 
-`Potion_Wield` [[asm](../asm/bank5/wield-items.asm#L269) | [c](bank5/wield-items.c#L187)]
+`Potion_Wield` [[asm](../asm/bank5/wield-items.asm#L269) · [c](bank5/wield-items.c#L187)]
 ```c
     if (InvPotion == 0)
         return;
     InvPotion--;
 ```
 
-`Food_Wield` [[asm](../asm/bank5/wield-items.asm#L247) | [c](bank5/wield-items.c#L173)]
+`Food_Wield` [[asm](../asm/bank5/wield-items.asm#L247) · [c](bank5/wield-items.c#L173)]
 ```c
     if (ObjState[Boomerang_Id] != 0)
         return;             /* a branch to Potion_Wield_Return */
@@ -1310,8 +1310,8 @@ never tested. (d) An arrow costs one rupee, the boomerang nothing; with 0 rupees
 
 **What happens.** On the frame the ladder is put away, Link does not move.
 
-**Why, in the code.** `Ladder_CheckAndDraw` [[asm](../asm/bank5/ladder.asm#L44) | [c](bank5/ladder.c#L42)] returns the ladder's slot instead of Link's on that frame, and
-Walker_Move's final move is applied to the freed slot. `Ladder_CheckAndDraw` [[asm](../asm/bank5/ladder.asm#L44) | [c](bank5/ladder.c#L42)]:
+**Why, in the code.** `Ladder_CheckAndDraw` [[asm](../asm/bank5/ladder.asm#L44) · [c](bank5/ladder.c#L42)] returns the ladder's slot instead of Link's on that frame, and
+Walker_Move's final move is applied to the freed slot. `Ladder_CheckAndDraw` [[asm](../asm/bank5/ladder.asm#L44) · [c](bank5/ladder.c#L42)]:
 ```c
     if (put_away) {
         LadderSlot = 0;
@@ -1339,15 +1339,15 @@ cannot hit in it.
 State 1 (frames 0-3, never drawn) puts it above Link: up (-1,-9), down (+1,-14), left (0,-11), right (-8,-11).
 The sword's collision test only accepts state 2; the rod's accepts every rod state.
 
-`Sword_CheckMonsterCollision` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L192) | [c](bank1/sword-bomb-arrow-collision.c#L132)] / `Arrow_CheckArrowOrRodVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L249) | [c](bank1/sword-bomb-arrow-collision.c#L170)]:
+`Sword_CheckMonsterCollision` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L192) · [c](bank1/sword-bomb-arrow-collision.c#L132)] / `Arrow_CheckArrowOrRodVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L249) · [c](bank1/sword-bomb-arrow-collision.c#L170)]:
 
-`Sword_CheckMonsterCollision` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L192) | [c](bank1/sword-bomb-arrow-collision.c#L132)]
+`Sword_CheckMonsterCollision` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L192) · [c](bank1/sword-bomb-arrow-collision.c#L132)]
 ```c
     if (ObjState[weapon_index] != SwordState_Extended)
         return;
 ```
 
-`Arrow_CheckArrowOrRodVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L249) | [c](bank1/sword-bomb-arrow-collision.c#L170)]
+`Arrow_CheckArrowOrRodVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L249) · [c](bank1/sword-bomb-arrow-collision.c#L170)]
 ```c
     if (state >= ArrowState_FirstRod) {
         DamageType = DamageType_Sword;
@@ -1356,7 +1356,7 @@ The sword's collision test only accepts state 2; the rod's accepts every rod sta
     }
 ```
 asm table ([asm/bank7/sword-and-rod.asm](../asm/bank7/sword-and-rod.asm)): `Sword_LinkToWeaponOffsetsY: .BYTE $F7, $F2, $F5, $F5 ; State 1: -9, -14, -11, -11`.
-Labels: `Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) | [c](bank7/sword-and-rod.c#L70)].
+Labels: `Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) · [c](bank7/sword-and-rod.c#L70)].
 
 Worked out: facing down, the hit point is (X+7, Y-6) with a box of ±12 across, ±16 along: a monster whose top
 is anywhere from about 30 pixels above Link down to his head is hit. Facing right, the point is (X+0, Y-5): above
@@ -1381,9 +1381,9 @@ step, 15 frames, including the invisible wind-up above Link's head. Facing down,
 Link (behind him); facing right, they hit monsters above and 8 px behind; facing left the box is centred over Link. The monster is then knocked the way Link faces:
 through Link (harmlessly, it is flashing).
 
-**Why, in the code.** `Sword_CheckMonsterCollision` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L192) | [c](bank1/sword-bomb-arrow-collision.c#L132)] (state 2 only) vs
-`Arrow_CheckArrowOrRodVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L249) | [c](bank1/sword-bomb-arrow-collision.c#L170)] (any rod state); positions from `Sword_LinkToWeaponOffsetsX/Y` in [bank7/sword-and-rod.c](bank7/sword-and-rod.c)
-(`Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) | [c](bank7/sword-and-rod.c#L70)]). Step 1 offsets (up, down, left, right): X -1, +1, 0, -8; Y -9, **-14**, -11, -11.
+**Why, in the code.** `Sword_CheckMonsterCollision` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L192) · [c](bank1/sword-bomb-arrow-collision.c#L132)] (state 2 only) vs
+`Arrow_CheckArrowOrRodVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L249) · [c](bank1/sword-bomb-arrow-collision.c#L170)] (any rod state); positions from `Sword_LinkToWeaponOffsetsX/Y` in [bank7/sword-and-rod.c](bank7/sword-and-rod.c)
+(`Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) · [c](bank7/sword-and-rod.c#L70)]). Step 1 offsets (up, down, left, right): X -1, +1, 0, -8; Y -9, **-14**, -11, -11.
 *(code excerpt same as the main write-up's, omitted)*
 `Sword_LinkToWeaponOffsetsY` [[asm](../asm/bank7/sword-and-rod.asm#L74)].
 
@@ -1401,7 +1401,7 @@ where it is not drawn at all (it keeps the frame-13 position).
 
 **Why, in the code.** Same test as above (state >= $30). For step 5 the update returns before repositioning:
 
-`Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) | [c](bank7/sword-and-rod.c#L70)]:
+`Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) · [c](bank7/sword-and-rod.c#L70)]:
 ```c
     DrawFlipped = 0;
     step = ObjState[weapon_index] & WeaponStepMask;
@@ -1426,7 +1426,7 @@ rod = 4 + 2 = 6 wooden-sword hits per swing.
 **Why, in the code.** The buttons are tested once, against Link's state 0, before either wield; and the monster's
 invincibility timer is checked once, before all six weapon slots (see 4).
 
-`Link_HandleInput` [[asm](../asm/bank5/link-handle-input.asm#L68) | [c](bank5/link-handle-input.c#L54)]:
+`Link_HandleInput` [[asm](../asm/bank5/link-handle-input.asm#L68) · [c](bank5/link-handle-input.c#L54)]:
 ```c
     if (ObjState[Link_Id] == 0) {
         Link_FilterInput();
@@ -1437,7 +1437,7 @@ invincibility timer is checked once, before all six weapon slots (see 4).
             Link_WieldItem();
     }
 ```
-`Sword_Wield` [[asm](../asm/bank5/wield-items.asm#L59) | [c](bank5/wield-items.c#L54)], `Rod_Wield` [[asm](../asm/bank5/wield-items.asm#L294) | [c](bank5/wield-items.c#L210)]. The docs record in play ("they run in step and both can
+`Sword_Wield` [[asm](../asm/bank5/wield-items.asm#L59) · [c](bank5/wield-items.c#L54)], `Rod_Wield` [[asm](../asm/bank5/wield-items.asm#L294) · [c](bank5/wield-items.c#L210)]. The docs record in play ("they run in step and both can
 hit on frames 4-11").
 
 A second route (also observed in play, per [items.md](../docs/items.md)): A, then B on frame 14 (allowed: Link's state is 0 again on frame 13),
@@ -1459,7 +1459,7 @@ the monster's middle X (sets it to $F0, the right edge of the screen) while that
 still running. Every weapon tested after the shot on that frame (bombs/fires, sword, rod/arrow) then misses.
 Without the book, those weapons would have added their damage (C41). This only happens when a fire is actually made: with both fire/bomb slots already busy no fire is made, and nothing is lost.
 
-**Why, in the code.** `SwordShot_HandleBlocked` [[asm](../asm/bank7/sword-shot-magic-shot.asm#L172) | [c](bank7/sword-shot-magic-shot.c#L109)]:
+**Why, in the code.** `SwordShot_HandleBlocked` [[asm](../asm/bank7/sword-shot-magic-shot.asm#L172) · [c](bank7/sword-shot-magic-shot.c#L109)]:
 ```c
     u8 link_state = ObjState[Link_Id];
     u8 has_used_candle = HasUsedCandle;
@@ -1468,8 +1468,8 @@ Without the book, those weapons would have added their damage (C41). This only h
     HasUsedCandle = has_used_candle;
     ObjState[Link_Id] = link_state;
 ```
-`Link_PlaceWeaponAhead` [[asm](../asm/bank1/bomb-candle-wield.asm#L154) | [c](bank1/bomb-candle-wield.c#L109)] (`OffsetBack = OffsetBackward;` is Tmp[2], the same
-byte as `MiddleX` in the collision code). Labels: `SwordShot_CheckMonsterCollision` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L64) | [c](bank1/sword-bomb-arrow-collision.c#L61)].
+`Link_PlaceWeaponAhead` [[asm](../asm/bank1/bomb-candle-wield.asm#L154) · [c](bank1/bomb-candle-wield.c#L109)] (`OffsetBack = OffsetBackward;` is Tmp[2], the same
+byte as `MiddleX` in the collision code). Labels: `SwordShot_CheckMonsterCollision` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L64) · [c](bank1/sword-bomb-arrow-collision.c#L61)].
 
 **How a player would see it.** The docs record in play: a bomb blast and a magic shot on the same monster on the
 same frame did $40 + $20 without the book and only $20 with it.
@@ -1488,10 +1488,10 @@ still out. Both are tested against a monster that frame, and the "already flashi
 **book**, the double hit cannot happen: the shot turns into a fire, and the code that places that fire overwrites the monster's
 middle X with `$F0`, so the rod (and sword, bombs) tested after it that frame miss.
 
-**Why, in the code.** `Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) | [c](bank7/sword-and-rod.c#L70)] (shot on step 3, rod still positioned);
-`SwordShot_HandleBlocked` [[asm](../asm/bank7/sword-shot-magic-shot.asm#L172) | [c](bank7/sword-shot-magic-shot.c#L109)] (book quirk); weapon order in `Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) | [c](bank1/monster-collisions.c#L59)].
+**Why, in the code.** `Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) · [c](bank7/sword-and-rod.c#L70)] (shot on step 3, rod still positioned);
+`SwordShot_HandleBlocked` [[asm](../asm/bank7/sword-shot-magic-shot.asm#L172) · [c](bank7/sword-shot-magic-shot.c#L109)] (book quirk); weapon order in `Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) · [c](bank1/monster-collisions.c#L59)].
 
-`Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) | [c](bank7/sword-and-rod.c#L70)]
+`Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) · [c](bank7/sword-and-rod.c#L70)]
 ```c
     /* Step 3 lasts one frame (frame 12): one shot per swing. */
     if ((ObjState[weapon_index] & WeaponStepMask) != WeaponStep_Shoot)
@@ -1501,17 +1501,17 @@ middle X with `$F0`, so the rod (and sword, bombs) tested after it that frame mi
     SwordShot_SetUpWithState(MagicShotState_Flying, SwordShot_Id);     /* falls in */
 ```
 
-`SwordShot_HandleBlocked` [[asm](../asm/bank7/sword-shot-magic-shot.asm#L172) | [c](bank7/sword-shot-magic-shot.c#L109)]
+`SwordShot_HandleBlocked` [[asm](../asm/bank7/sword-shot-magic-shot.asm#L172) · [c](bank7/sword-shot-magic-shot.c#L109)]
 ```c
     u8 fire_index = Candle_Wield();
 ```
 
-`Link_PlaceWeaponAhead` [[asm](../asm/bank1/bomb-candle-wield.asm#L154) | [c](bank1/bomb-candle-wield.c#L109)]
+`Link_PlaceWeaponAhead` [[asm](../asm/bank1/bomb-candle-wield.asm#L154) · [c](bank1/bomb-candle-wield.c#L109)]
 ```c
     OffsetAhead = distance;
     OffsetBack = OffsetBackward;
 ```
-`SwordShot_SetUpWithState` [[asm](../asm/bank7/sword-and-rod.asm#L272) | [c](bank7/sword-and-rod.c#L149)].
+`SwordShot_SetUpWithState` [[asm](../asm/bank7/sword-and-rod.asm#L272) · [c](bank7/sword-and-rod.c#L149)].
 
 **How a player would see it.** Needs the monster to arrive in front of Link exactly at frame 12 (or its flashing to end then):
 a monster walking into the square in front of Link; in play about 1 point-blank rod press in 1000 takes double (1 in 992). With the book (and a free fire slot), that frame gives only the rod's hit.
@@ -1525,7 +1525,7 @@ a monster walking into the square in front of Link; in play about 1 point-blank 
 routine hands back slot $11 anyway, and if a *moving* candle fire sits there, the book code turns it into the
 book's standing fire at the magic shot's spot: your candle fire jumps across the room.
 
-**Why, in the code.** `SwordShot_HandleBlocked` [[asm](../asm/bank7/sword-shot-magic-shot.asm#L172) | [c](bank7/sword-shot-magic-shot.c#L109)]:
+**Why, in the code.** `SwordShot_HandleBlocked` [[asm](../asm/bank7/sword-shot-magic-shot.asm#L172) · [c](bank7/sword-shot-magic-shot.c#L109)]:
 ```c
     /* A moving fire in that slot becomes a standing fire ($22) at the shot, facing as it did. */
     if (ObjState[fire_index] == FireState_Moving) {
@@ -1536,7 +1536,7 @@ book's standing fire at the magic shot's spot: your candle fire jumps across the
         ObjTimer[fire_index] = BookFireFrames;
     }
 ```
-`Candle_Wield` [[asm](../asm/bank1/bomb-candle-wield.asm#L220) | [c](bank1/bomb-candle-wield.c#L165)]: `if (ObjState[slot] != 0) return slot;` (the last slot
+`Candle_Wield` [[asm](../asm/bank1/bomb-candle-wield.asm#L220) · [c](bank1/bomb-candle-wield.c#L165)]: `if (ObjState[slot] != 0) return slot;` (the last slot
 tested, fire made or not).
 
 **How a player would see it.** Red candle + book: throw a fire (or lay a bomb), switch to the rod in the submenu (timers are frozen
@@ -1556,8 +1556,8 @@ in the submenu) and fire a magic shot, then switch back and throw a second fire 
 (b) The rod swing is "sword" damage, but some monsters never test the rod's slot: Wizzrobes (sword, beam and bombs only),
 Ganon (sword only), a stunned Dodongo (sword only). (c) Darknuts block the rod's magic shot (masked) but take the swing.
 
-**Why, in the code.** `SwordShot_HandleBlocked` [[asm](../asm/bank7/sword-shot-magic-shot.asm#L172) | [c](bank7/sword-shot-magic-shot.c#L109)]; [bank4/wizzrobe.c](bank4/wizzrobe.c),
-`Wizzrobe_DrawAndCheckCollisions` [[asm](../asm/bank4/wizzrobe.asm#L683) | [c](bank4/wizzrobe.c#L527)]; `Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) | [c](bank4/ganon-draw-collisions.c#L216)].
+**Why, in the code.** `SwordShot_HandleBlocked` [[asm](../asm/bank7/sword-shot-magic-shot.asm#L172) · [c](bank7/sword-shot-magic-shot.c#L109)]; [bank4/wizzrobe.c](bank4/wizzrobe.c),
+`Wizzrobe_DrawAndCheckCollisions` [[asm](../asm/bank4/wizzrobe.asm#L683) · [c](bank4/wizzrobe.c#L527)]; `Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) · [c](bank4/ganon-draw-collisions.c#L216)].
 *(code excerpt same as the main write-up's, omitted)*
 
 **How a player would see it.** (a) Book + red candle: throw a fire, fire the rod at a nearby monster, then throw a second fire while the
@@ -1572,9 +1572,9 @@ shot is still flying: if the shot hits while that fire is still sliding, the fir
 only refuses to replace another magic shot: it overwrites a flying or spreading beam. With A+B together the sword
 makes its beam on frame 12, and the rod, updated later in the same frame, replaces it at once.
 
-**Why, in the code.** `Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) | [c](bank7/sword-and-rod.c#L70)]:
+**Why, in the code.** `Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) · [c](bank7/sword-and-rod.c#L70)]:
 
-`Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) | [c](bank7/sword-and-rod.c#L70)]
+`Sword_UpdateSwordOrRod` [[asm](../asm/bank7/sword-and-rod.asm#L100) · [c](bank7/sword-and-rod.c#L70)]
 ```c
     /* The rod: a magic shot, one at a time. An empty slot or a sword shot ($10, $11) is overwritten. */
     u8 shot = ObjState[SwordShot_Id];
@@ -1583,7 +1583,7 @@ makes its beam on frame 12, and the rod, updated later in the same frame, replac
     Tune0Request = Tune0_MagicShot;
     SwordShot_SetUpWithState(MagicShotState_Flying, SwordShot_Id);     /* falls in */
 ```
-Update order in `Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) | [c](bank7/mode5-play-update.c#L84)]: sword slot $0D, ..., rod slot $12.
+Update order in `Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) · [c](bank7/mode5-play-update.c#L84)]: sword slot $0D, ..., rod slot $12.
 Traced in the docs (slot $0E ends frame 12 as $80).
 
 **How a player would see it.** Fire a beam, then swing the rod: the beam (or its sparkle) disappears and a magic
@@ -1603,14 +1603,14 @@ the rod's slot at all: the swing does nothing to them.
 
 **Why, in the code.** [bank1/sword-bomb-arrow-collision.c](bank1/sword-bomb-arrow-collision.c):
 
-`Arrow_CheckArrowOrRodVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L249) | [c](bank1/sword-bomb-arrow-collision.c#L170)]
+`Arrow_CheckArrowOrRodVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L249) · [c](bank1/sword-bomb-arrow-collision.c#L170)]
 ```c
     if (state >= ArrowState_FirstRod) {
         DamageType = DamageType_Sword;
         Collision_CheckStabVsMonster(RodDamage, monster_index);
 ```
 
-`SwordShot_CheckMonsterCollision` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L64) | [c](bank1/sword-bomb-arrow-collision.c#L61)]
+`SwordShot_CheckMonsterCollision` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L64) · [c](bank1/sword-bomb-arrow-collision.c#L61)]
 ```c
     DamageType = DamageType_MagicShot;
     /* ... */
@@ -1618,7 +1618,7 @@ the rod's slot at all: the swing does nothing to them.
         damage = MagicShotDamage;
 ```
 Masks (enemies.md / mechanics.md): Darknut and Wizzrobes $F6 (only types 1 and 8 hurt). Labels:
-`Damage_HandleWeaponHit` [[asm](../asm/bank1/weapon-damage-death.asm#L127) | [c](bank1/weapon-damage-death.c#L88)].
+`Damage_HandleWeaponHit` [[asm](../asm/bank1/weapon-damage-death.asm#L127) · [c](bank1/weapon-damage-death.c#L88)].
 
 **How a player would see it.** A rod-only Link can still kill Darknuts, at melee range.
 
@@ -1639,11 +1639,11 @@ The exceptions are the monsters that test their touch themselves: the **Ghini** 
 still fading in, a **Peahat** in flight, **Patra** while its orbiters live, Bubbles, traps and the boulders. A Ghini or Wizzrobe
 still hurts you while it flashes.
 
-**Why, in the code.** `Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) | [c](bank1/monster-collisions.c#L59)]: the timer test returns before
-the touch test. The Ghini draws itself through `Ghini_DrawAndCheckLinkCollision` [[asm](../asm/bank4/ghini-armos.asm#L91) | [c](bank4/ghini-armos.c#L61)] (a bare `Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) | [c](bank1/link-collision-harm.c#L37)], which never
+**Why, in the code.** `Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) · [c](bank1/monster-collisions.c#L59)]: the timer test returns before
+the touch test. The Ghini draws itself through `Ghini_DrawAndCheckLinkCollision` [[asm](../asm/bank4/ghini-armos.asm#L91) · [c](bank4/ghini-armos.c#L61)] (a bare `Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) · [c](bank1/link-collision-harm.c#L37)], which never
 looks at the monster's timer); the Wizzrobe's own pass skips only the weapons.
 
-`Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) | [c](bank1/monster-collisions.c#L59)]
+`Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) · [c](bank1/monster-collisions.c#L59)]
 ```c
     if (!(ObjAttr[monster_index] & ObjAttr_Untouchable)) {
         /* Still flashing from an earlier hit: no test at all this frame. */
@@ -1657,8 +1657,8 @@ looks at the monster's timer); the Wizzrobe's own pass skips only the weapons.
     *monster_io = monster_index;
     u8 y = Link_CheckMonsterTouch(monster_index);
 ```
-`Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) | [c](bank1/monster-collisions.c#L59)], `Ghini_DrawAndCheckLinkCollision` [[asm](../asm/bank4/ghini-armos.asm#L91) | [c](bank4/ghini-armos.c#L61)] ([bank4/ghini-armos.c](bank4/ghini-armos.c)),
-`Wizzrobe_DrawAndCheckCollisions` [[asm](../asm/bank4/wizzrobe.asm#L683) | [c](bank4/wizzrobe.c#L527)] ([bank4/wizzrobe.c](bank4/wizzrobe.c): "Weapons are skipped while its invincibility timer runs; Link's touch
+`Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) · [c](bank1/monster-collisions.c#L59)], `Ghini_DrawAndCheckLinkCollision` [[asm](../asm/bank4/ghini-armos.asm#L91) · [c](bank4/ghini-armos.c#L61)] ([bank4/ghini-armos.c](bank4/ghini-armos.c)),
+`Wizzrobe_DrawAndCheckCollisions` [[asm](../asm/bank4/wizzrobe.asm#L683) · [c](bank4/wizzrobe.c#L527)] ([bank4/wizzrobe.c](bank4/wizzrobe.c): "Weapons are skipped while its invincibility timer runs; Link's touch
 is not").
 
 **How a player would see it.** Hit a Moblin pinned against a wall (so it can't be pushed away) and walk through it: no damage.
@@ -1676,7 +1676,7 @@ reaches it then does not stop on it: it passes through and can hit the monster b
 contrast, always stops a beam or arrow.)
 
 **Why, in the code.** [bank1/monster-collisions.c](bank1/monster-collisions.c) (excerpt in C41): `if (ObjInvincibilityTimer[...]
-!= 0) return` comes before every weapon test, including the ones that end the shot (`SwordShot_HandleBlocked` [[asm](../asm/bank7/sword-shot-magic-shot.asm#L172) | [c](bank7/sword-shot-magic-shot.c#L109)],
+!= 0) return` comes before every weapon test, including the ones that end the shot (`SwordShot_HandleBlocked` [[asm](../asm/bank7/sword-shot-magic-shot.asm#L172) · [c](bank7/sword-shot-magic-shot.c#L109)],
 the arrow's spark, the boomerang's turn-back).
 
 **How a player would see it.** Hit a monster with the sword at full hearts: the beam made on frame 12 flies through
@@ -1693,9 +1693,9 @@ made once per frame, before any weapon is tested. Every weapon that overlaps it 
 If the first one kills it, the second kills it *again*: the kill counters behind the 10th-kill help drop and the
 16th-kill fairy both go up by two.
 
-**Why, in the code.** `Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) | [c](bank1/monster-collisions.c#L59)]:
+**Why, in the code.** `Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) · [c](bank1/monster-collisions.c#L59)]:
 
-`Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) | [c](bank1/monster-collisions.c#L59)]
+`Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) · [c](bank1/monster-collisions.c#L59)]
 ```c
         if (ObjInvincibilityTimer[monster_index] != 0) {
             return;
@@ -1707,10 +1707,10 @@ If the first one kills it, the second kills it *again*: the kill counters behind
         Sword_CheckMonsterCollision(monster_index, Sword_Id);
         Arrow_CheckArrowOrRodVsMonster(monster_index, Arrow_Id);
 ```
-and `Damage_DealToMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L181) | [c](bank1/weapon-damage-death.c#L120)] (HP is left as it was when HP < damage, so the second
-weapon finds it still "alive") / `Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) | [c](bank1/weapon-damage-death.c#L159)] (`WorldKillCount++; HelpDropCount++ ...`).
+and `Damage_DealToMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L181) · [c](bank1/weapon-damage-death.c#L120)] (HP is left as it was when HP < damage, so the second
+weapon finds it still "alive") / `Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) · [c](bank1/weapon-damage-death.c#L159)] (`WorldKillCount++; HelpDropCount++ ...`).
 
-Side effect on drops (`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)]): the fairy is forced only when
+Side effect on drops (`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)]): the fairy is forced only when
 `WorldKillCount == $10` exactly; a double-counted kill can jump 15 -> 17 and the forced fairy never comes (until
 Link is hurt and the count resets). The 10-kill help drop uses `>=`, so it only comes sooner.
 
@@ -1729,11 +1729,11 @@ record in play: $20 + $40 on one frame), sword + candle fire, boomerang + sword 
 the same frame (sword and beam, two bombs, bomb and sword, rod and its own shot: see C36), **both deal damage**. If the first one
 kills it, the second one kills it again: the kill counters go up twice.
 
-**Why, in the code.** `Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) | [c](bank1/monster-collisions.c#L59)] (above): the six weapon tests run
-in a row with no timer or "already dead" check between them. `Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) | [c](bank1/weapon-damage-death.c#L159)] adds to the
+**Why, in the code.** `Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) · [c](bank1/monster-collisions.c#L59)] (above): the six weapon tests run
+in a row with no timer or "already dead" check between them. `Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) · [c](bank1/weapon-damage-death.c#L159)] adds to the
 counters every time it runs.
 
-`Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) | [c](bank1/weapon-damage-death.c#L159)]
+`Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) · [c](bank1/weapon-damage-death.c#L159)]
 ```c
 void Damage_KillMonster(u8 monster_index /*X*/)
 {
@@ -1761,16 +1761,16 @@ timer only drops by 1 every other frame. The byte wraps: it reads exactly 0 on o
 touches also test the clock directly, so they never get through, but Link's own candle fire tests only the timer.
 (Ganon's touch does too, but a clock can never reach his room: it comes from drops and ends at every room change.)
 
-**Why, in the code.** `Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) | [c](bank7/mode5-play-update.c#L84)]:
+**Why, in the code.** `Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) · [c](bank7/mode5-play-update.c#L84)]:
 ```c
     /* The clock: $10 more invincibility every frame; it drops 1 per 2 frames, so it rises and wraps. */
     if (InvClock)
         ObjInvincibilityTimer[Link_Id] += ClockInvincibility;
 ```
-`Obj_DecInvincibilityTimer` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L119) | [c](bank7/object-stubs-destroy-monster.c#L117)] (even frames only); [bank7/fire.c](bank7/fire.c),
-`Fire_Update` [[asm](../asm/bank7/fire.asm#L44) | [c](bank7/fire.c#L41)]: `if (ObjInvincibilityTimer[Link_Id] != 0) return;` (no clock test). A simulation of the two rules
-gives a zero every 33 frames once the byte is on that cycle (not from any start: see the correction below). Labels: `Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) | [c](bank7/mode5-play-update.c#L84)], `Obj_DecInvincibilityTimer` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L119) | [c](bank7/object-stubs-destroy-monster.c#L117)],
-`Fire_Update` [[asm](../asm/bank7/fire.asm#L44) | [c](bank7/fire.c#L41)]; Ganon: `Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) | [c](bank4/ganon-draw-collisions.c#L216)] (mechanics.md).
+`Obj_DecInvincibilityTimer` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L119) · [c](bank7/object-stubs-destroy-monster.c#L117)] (even frames only); [bank7/fire.c](bank7/fire.c),
+`Fire_Update` [[asm](../asm/bank7/fire.asm#L44) · [c](bank7/fire.c#L41)]: `if (ObjInvincibilityTimer[Link_Id] != 0) return;` (no clock test). A simulation of the two rules
+gives a zero every 33 frames once the byte is on that cycle (not from any start: see the correction below). Labels: `Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) · [c](bank7/mode5-play-update.c#L84)], `Obj_DecInvincibilityTimer` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L119) · [c](bank7/object-stubs-destroy-monster.c#L117)],
+`Fire_Update` [[asm](../asm/bank7/fire.asm#L44) · [c](bank7/fire.c#L41)]; Ganon: `Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) · [c](bank4/ganon-draw-collisions.c#L216)] (mechanics.md).
 
 **How a player would see it.** Take the clock, stand in your own candle fire: 33 frames later it burns you and
 pushes you back a few pixels, where it should never touch you; hold the direction into it and it burns you again 15, 48, 81 or 114 frames later.
@@ -1790,15 +1790,15 @@ The timer is one byte, so it wraps, and it lands on exactly 0 once every 33 fram
 checks the clock), but your own **candle fire** only checks the timer: stand in your own fire with the clock running and it can
 still burn you.
 
-**Why, in the code.** `Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) | [c](bank7/mode5-play-update.c#L84)], and `Fire_Update` [[asm](../asm/bank7/fire.asm#L44) | [c](bank7/fire.c#L41)].
+**Why, in the code.** `Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) · [c](bank7/mode5-play-update.c#L84)], and `Fire_Update` [[asm](../asm/bank7/fire.asm#L44) · [c](bank7/fire.c#L41)].
 
-`Fire_Update` [[asm](../asm/bank7/fire.asm#L44) | [c](bank7/fire.c#L41)]
+`Fire_Update` [[asm](../asm/bank7/fire.asm#L44) · [c](bank7/fire.c#L41)]
 ```c
     if (ObjInvincibilityTimer[Link_Id] != 0)
         return;
 ```
 
-`Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) | [c](bank7/mode5-play-update.c#L84)]
+`Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) · [c](bank7/mode5-play-update.c#L84)]
 ```c
     if (InvClock)
         ObjInvincibilityTimer[Link_Id] += ClockInvincibility;
@@ -1819,9 +1819,9 @@ check. The clock keeps Link invincible by adding $10 to his invincibility timer 
 is zero on 1 frame in 33, and on that frame Ganon's touch hurts. Moot in practice (no clock can be brought
 into his room), but the code clearly never considered it.
 
-**Why, in the code.** `Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) | [c](bank4/ganon-draw-collisions.c#L216)]:
+**Why, in the code.** `Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) · [c](bank4/ganon-draw-collisions.c#L216)]:
 `if (ObjInvincibilityTimer[Link_Id] == 0) { ... Link_CheckMonsterTouch_NoReset(...); }` (the `_NoReset` entry
-skips the clock and stun tests of `Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) | [c](bank1/link-collision-harm.c#L37)]).
+skips the clock and stun tests of `Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) · [c](bank1/link-collision-harm.c#L37)]).
 **Interest:** ★ trivia.
 **Probably known?** Likely new.
 **Confidence:** High in code; the 1-in-33 figure is the [enemies.md](../docs/enemies.md) observation.
@@ -1833,10 +1833,10 @@ Link faced when he set it down. So a bomb set while facing up throws **every** m
 standing above the bomb (pushed further away) and one below it (pushed up through the bomb). Fire does the same with the
 direction it was thrown. But only a monster walking along that axis, or standing on a grid point, actually moves: one walking across it between grid points just flashes.
 
-**Why, in the code.** `Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) | [c](bank1/shove-knockback.c#L44)] (monster branch), with the bomb's direction from
-`Link_PlaceWeaponAhead` [[asm](../asm/bank1/bomb-candle-wield.asm#L154) | [c](bank1/bomb-candle-wield.c#L109)].
+**Why, in the code.** `Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) · [c](bank1/shove-knockback.c#L44)] (monster branch), with the bomb's direction from
+`Link_PlaceWeaponAhead` [[asm](../asm/bank1/bomb-candle-wield.asm#L154) · [c](bank1/bomb-candle-wield.c#L109)].
 
-`Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) | [c](bank1/shove-knockback.c#L44)]
+`Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) · [c](bank1/shove-knockback.c#L44)]
 ```c
     /* A weapon hit the monster: pushed the way the weapon faces. */
     ShoveDir = ObjDir[other_index];
@@ -1845,11 +1845,11 @@ direction it was thrown. But only a monster walking along that axis, or standing
     ObjShoveDistance[attacker_index] = MonsterShoveDistance;
 ```
 
-`Link_PlaceWeaponAhead` [[asm](../asm/bank1/bomb-candle-wield.asm#L154) | [c](bank1/bomb-candle-wield.c#L109)]
+`Link_PlaceWeaponAhead` [[asm](../asm/bank1/bomb-candle-wield.asm#L154) · [c](bank1/bomb-candle-wield.c#L109)]
 ```c
     ObjDir[obj_index] = ObjDir[Link_Id];
 ```
-[`Shove_Begin@MonsterDefender`](../asm/bank1/shove-knockback.asm#L171), `Bomb_CheckBombOrFireVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L126) | [c](bank1/sword-bomb-arrow-collision.c#L92)].
+[`Shove_Begin@MonsterDefender`](../asm/bank1/shove-knockback.asm#L171), `Bomb_CheckBombOrFireVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L126) · [c](bank1/sword-bomb-arrow-collision.c#L92)].
 
 **How a player would see it.** Face up, drop a bomb, step aside; let a monster walk up to it from below. The blast throws it up
 over the bomb, not back down.
@@ -1870,17 +1870,17 @@ and a few small monsters hit as hard as the big ones:
 - Red Goriya half a heart, Blue Goriya 1; Red Darknut 1, Blue 2; Lynel `$02` 1, Lynel `$01` 2.
 - Bubbles, the whirlwind, the pond fairy, Zelda and the old men are listed at 0, but only Bubbles and the whirlwind ever touch Link (the fairy and Zelda run no touch test, and Link can't get close enough to an old man); see C46: zero is not harmless.
 
-**Why, in the code.** `Link_HarmByObjType` [[asm](../asm/bank1/link-collision-harm.asm#L164) | [c](bank1/link-collision-harm.c#L113)]; the table is `Damage_ObjTypeDamageToLink` [[asm](../asm/bank1/monster-collisions.asm#L200)]
+**Why, in the code.** `Link_HarmByObjType` [[asm](../asm/bank1/link-collision-harm.asm#L164) · [c](bank1/link-collision-harm.c#L113)]; the table is `Damage_ObjTypeDamageToLink` [[asm](../asm/bank1/monster-collisions.asm#L200)]
 ([asm/bank1/monster-collisions.asm](../asm/bank1/monster-collisions.asm)): low nibble whole hearts, high nibble `$80` = half a heart.
 
-`Link_HarmByObjType` [[asm](../asm/bank1/link-collision-harm.asm#L164) | [c](bank1/link-collision-harm.c#L113)]
+`Link_HarmByObjType` [[asm](../asm/bank1/link-collision-harm.asm#L164) · [c](bank1/link-collision-harm.c#L113)]
 ```c
     u8 damage = Damage_ObjTypeDamageToLink[ObjType[attacker_index]];
     DamageHearts = damage & DamageHeartsMask;
     DamageFraction = damage & DamageFractionMask;
 ```
-`Link_HarmByObjType` [[asm](../asm/bank1/link-collision-harm.asm#L164) | [c](bank1/link-collision-harm.c#L113)], `Damage_ObjTypeDamageToLink` [[asm](../asm/bank1/monster-collisions.asm#L200)]; the Red Wizzrobe shoots `$59` in `Wizzrobe_Red_State2Solid` [[asm](../asm/bank4/wizzrobe.asm#L667) | [c](bank4/wizzrobe.c#L510)]
-([bank4/wizzrobe.c](bank4/wizzrobe.c)), the Blue one `$58` in `Wizzrobe_ShootMagicShot58` [[asm](../asm/bank4/wizzrobe.asm#L523) | [c](bank4/wizzrobe.c#L407)].
+`Link_HarmByObjType` [[asm](../asm/bank1/link-collision-harm.asm#L164) · [c](bank1/link-collision-harm.c#L113)], `Damage_ObjTypeDamageToLink` [[asm](../asm/bank1/monster-collisions.asm#L200)]; the Red Wizzrobe shoots `$59` in `Wizzrobe_Red_State2Solid` [[asm](../asm/bank4/wizzrobe.asm#L667) · [c](bank4/wizzrobe.c#L510)]
+([bank4/wizzrobe.c](bank4/wizzrobe.c)), the Blue one `$58` in `Wizzrobe_ShootMagicShot58` [[asm](../asm/bank4/wizzrobe.asm#L523) · [c](bank4/wizzrobe.c#L407)].
 
 **How a player would see it.** Take one Red Wizzrobe beam with no ring and no magic shield: 4 hearts gone, the same as
 walking into Ganon. Let a Pols Voice touch you vs a Stalfos.
@@ -1903,7 +1903,7 @@ walking into Ganon. Let a Pols Voice touch you vs a Stalfos.
 .BYTE $02, $04, $04, $80, $01
 ```
 and [bank4/wizzrobe.c](bank4/wizzrobe.c): the blue casts `MonsterMagicShot` ($58), the red `MonsterMagicShot2` ($59).
-`Wizzrobe_Red_State2Solid` [[asm](../asm/bank4/wizzrobe.asm#L667) | [c](bank4/wizzrobe.c#L510)], `Wizzrobe_ShootMagicShot58` [[asm](../asm/bank4/wizzrobe.asm#L523) | [c](bank4/wizzrobe.c#L407)].
+`Wizzrobe_Red_State2Solid` [[asm](../asm/bank4/wizzrobe.asm#L667) · [c](bank4/wizzrobe.c#L510)], `Wizzrobe_ShootMagicShot58` [[asm](../asm/bank4/wizzrobe.asm#L523) · [c](bank4/wizzrobe.c#L407)].
 
 **How a player would see it.** Take a red spell with no ring: 4 hearts gone.
 **Interest:** ★★ a damage-table oddity.
@@ -1919,15 +1919,15 @@ frames, and **wipes your no-damage kill streak** (the 10th-kill drop and the 16t
 whirlwind goes through the same "harm" routine, so a recorder warp also wipes your streak (silently: the hurt sound is skipped
 for the whirlwind only).
 
-**Why, in the code.** `Link_HarmByObjType` [[asm](../asm/bank1/link-collision-harm.asm#L164) | [c](bank1/link-collision-harm.c#L113)] then `Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) | [c](bank1/link-collision-harm.c#L134)]. Every touch goes through
+**Why, in the code.** `Link_HarmByObjType` [[asm](../asm/bank1/link-collision-harm.asm#L164) · [c](bank1/link-collision-harm.c#L113)] then `Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) · [c](bank1/link-collision-harm.c#L134)]. Every touch goes through
 both, whatever the damage; the streak counters are zeroed before the damage is even looked at.
 
-`Link_HarmByObjType` [[asm](../asm/bank1/link-collision-harm.asm#L164) | [c](bank1/link-collision-harm.c#L113)]
+`Link_HarmByObjType` [[asm](../asm/bank1/link-collision-harm.asm#L164) · [c](bank1/link-collision-harm.c#L113)]
 ```c
     Shove_Begin(attacker_index);        /* $20 pixels away; invincibility timer $18 */
 ```
 
-`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) | [c](bank1/link-collision-harm.c#L134)]
+`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) · [c](bank1/link-collision-harm.c#L134)]
 ```c
     if (ObjType[attacker_index] != Whirlwind)
         Sample_Play(Sample_Hurt);
@@ -1937,7 +1937,7 @@ both, whatever the damage; the streak counters are zeroed before the damage is e
         HelpDropCount = 0;
         IsHelpDropBomb = false;
 ```
-`Link_HarmByObjType` [[asm](../asm/bank1/link-collision-harm.asm#L164) | [c](bank1/link-collision-harm.c#L113)], [`Link_BeHarmed@ResetHelp`](../asm/bank1/link-collision-harm.asm#L210); the whirlwind: `Whirlwind_Update_Full` [[asm](../asm/bank1/whirlwind.asm#L99) | [c](bank1/whirlwind.c#L65)] ([bank1/whirlwind.c](bank1/whirlwind.c)).
+`Link_HarmByObjType` [[asm](../asm/bank1/link-collision-harm.asm#L164) · [c](bank1/link-collision-harm.c#L113)], [`Link_BeHarmed@ResetHelp`](../asm/bank1/link-collision-harm.asm#L210); the whirlwind: `Whirlwind_Update_Full` [[asm](../asm/bank1/whirlwind.asm#L99) · [c](bank1/whirlwind.c#L65)] ([bank1/whirlwind.c](bank1/whirlwind.c)).
 
 **How a player would see it.** Bump a Bubble: Link flinches and is pushed back as if hit, with no heart lost.
 **Interest:** ★★ (the whirlwind reset is the surprising half).
@@ -1952,7 +1952,7 @@ both, whatever the damage; the streak counters are zeroed before the damage is e
 through the full "Link was harmed" path: hurt sound, knockback, invincibility, and the reset of the kill
 counters behind the 10th-kill help drop and the 16th-kill fairy.
 
-**Why, in the code.** `Bubble_Update` [[asm](../asm/bank4/bubble-keese.asm#L93) | [c](bank4/bubble-keese.c#L76)] calls `Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) | [c](bank1/link-collision-harm.c#L37)];
+**Why, in the code.** `Bubble_Update` [[asm](../asm/bank4/bubble-keese.asm#L93) · [c](bank4/bubble-keese.c#L76)] calls `Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) · [c](bank1/link-collision-harm.c#L37)];
 damage byte $00 for Bubbles; the reset is in [`Link_BeHarmed@ResetHelp`](../asm/bank1/link-collision-harm.asm#L210) (enemies.md "Bubble").
 **Interest:** ★★ ties a harmless monster to the drop system.
 **Probably known?** Niche.
@@ -1964,10 +1964,10 @@ damage byte $00 for Bubbles; the reset is in [`Link_BeHarmed@ResetHelp`](../asm/
 nothing and your own candle fire, zeroes the kill streak behind the 10th-kill help drop and the fairy. A touch
 that is not tested (invincible, clock) resets nothing.
 
-**Why, in the code.** `Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) | [c](bank1/link-collision-harm.c#L134)]:
+**Why, in the code.** `Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) · [c](bank1/link-collision-harm.c#L134)]:
 *(code excerpt same as the main write-up's, omitted)*
 Related: the bomb help drop needs the *10th* kill itself to be a bomb kill
-(`Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) | [c](bank1/weapon-damage-death.c#L159)]: `if (HelpDropCount == HelpDropKills && DamageType == DamageType_Bomb)`).
+(`Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) · [c](bank1/weapon-damage-death.c#L159)]: `if (HelpDropCount == HelpDropKills && DamageType == DamageType_Bomb)`).
 
 **Interest:** ★★ (drop rules with exact code).  **Probably known?** Drop counters known to runners; the 0-damage
 resets niche.  **Confidence:** High.
@@ -1979,10 +1979,10 @@ Goriyas, Octoroks, Leevers, Zols, Gels, Peahats, Armos and Lanmola back off; Dar
 most dungeon monsters keep coming. The Vire is excluded by name. A diagonal flier (Peahat) "turns around" to a pure horizontal
 direction, because the reverse routine only looks at its lowest direction bit.
 
-**Why, in the code.** `Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) | [c](bank1/shove-knockback.c#L44)]; `Obj_TypeAttributes` [[asm](../asm/bank7/object-update-table.asm#L70)] bit `$80`
-([asm/bank7/object-update-table.asm](../asm/bank7/object-update-table.asm)); `Dir_GetOpposite` [[asm](../asm/bank1/qspeed-direction-math.asm#L137) | [c](bank1/qspeed-direction-math.c#L59)].
+**Why, in the code.** `Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) · [c](bank1/shove-knockback.c#L44)]; `Obj_TypeAttributes` [[asm](../asm/bank7/object-update-table.asm#L70)] bit `$80`
+([asm/bank7/object-update-table.asm](../asm/bank7/object-update-table.asm)); `Dir_GetOpposite` [[asm](../asm/bank1/qspeed-direction-math.asm#L137) · [c](bank1/qspeed-direction-math.c#L59)].
 
-`Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) | [c](bank1/shove-knockback.c#L44)]
+`Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) · [c](bank1/shove-knockback.c#L44)]
 ```c
         if (ObjAttr[attacker_index] & ObjAttr_NoTurnAround)
             return;
@@ -1991,7 +1991,7 @@ direction, because the reverse routine only looks at its lowest direction bit.
         u8 dir_index;
         ObjDir[attacker_index] = Dir_GetOpposite(ObjDir[attacker_index], &dir_index);
 ```
-`Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) | [c](bank1/shove-knockback.c#L44)], `Obj_TypeAttributes` [[asm](../asm/bank7/object-update-table.asm#L70)], `Dir_GetOpposite` [[asm](../asm/bank1/qspeed-direction-math.asm#L137) | [c](bank1/qspeed-direction-math.c#L59)] (index of the lowest set bit).
+`Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) · [c](bank1/shove-knockback.c#L44)], `Obj_TypeAttributes` [[asm](../asm/bank7/object-update-table.asm#L70)], `Dir_GetOpposite` [[asm](../asm/bank1/qspeed-direction-math.asm#L137) · [c](bank1/qspeed-direction-math.c#L59)] (index of the lowest set bit).
 
 **How a player would see it.** Let an Octorok bump you: it walks away. Let a Darknut bump you: it keeps pushing in.
 A Peahat flying up-right that hits you leaves flying straight left.
@@ -2008,10 +2008,10 @@ can overlap by 7 pixels each way without contact. Weapon boxes (distance from th
 sword/rod 12 across x 16 along, beam/magic 12, arrow 11, boomerang 10, fire 14, bomb blast **24** (a 48x48 square). Your own
 candle fire touches you at 14 pixels, the biggest hurtbox in the game against Link.
 
-**Why, in the code.** `Collision_TestPointsWithThresholds` [[asm](../asm/bank1/object-overlap-test.asm#L98) | [c](bank1/object-overlap-test.c#L83)]; [bank1/link-collision-harm.c](bank1/link-collision-harm.c)
+**Why, in the code.** `Collision_TestPointsWithThresholds` [[asm](../asm/bank1/object-overlap-test.asm#L98) · [c](bank1/object-overlap-test.c#L83)]; [bank1/link-collision-harm.c](bank1/link-collision-harm.c)
 (`TouchDistance 9`); [bank7/fire.c](bank7/fire.c) (`FireContactRange 0x0E`); [bank1/sword-bomb-arrow-collision.c](bank1/sword-bomb-arrow-collision.c) (the weapon thresholds).
 
-`Collision_TestPointsWithThresholds` [[asm](../asm/bank1/object-overlap-test.asm#L98) | [c](bank1/object-overlap-test.c#L83)]
+`Collision_TestPointsWithThresholds` [[asm](../asm/bank1/object-overlap-test.asm#L98) · [c](bank1/object-overlap-test.c#L83)]
 ```c
     u8 dx = Point1X - Point2X;
     DistanceX = Math_Abs(dx, dx & SignBit);
@@ -2019,17 +2019,17 @@ candle fire touches you at 14 pixels, the biggest hurtbox in the game against Li
         return Collided;
 ```
 
-`Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) | [c](bank1/link-collision-harm.c#L63)]
+`Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) · [c](bank1/link-collision-harm.c#L63)]
 ```c
     if (!Collision_TestPoints(TouchDistance, &weapon_index))
 ```
 
-`Fire_Update` [[asm](../asm/bank7/fire.asm#L44) | [c](bank7/fire.c#L41)]
+`Fire_Update` [[asm](../asm/bank7/fire.asm#L44) · [c](bank7/fire.c#L41)]
 ```c
     if (!Collision_TestPoints(FireContactRange, &unused_y))
 ```
 
-`Bomb_CheckBombOrFireVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L126) | [c](bank1/sword-bomb-arrow-collision.c#L92)]
+`Bomb_CheckBombOrFireVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L126) · [c](bank1/sword-bomb-arrow-collision.c#L92)]
 ```c
         ThresholdX = BombHitDistance;
 ```
@@ -2048,9 +2048,9 @@ position on its first frame, then sits still for 15 more frames, drawn and able 
 line. Standing next to a Zora doesn't dodge it; standing next to a statue does, because a statue doesn't fire while Link is that close (C109). Statue and Zora fireballs aren't counted against the
 4-shot cap; the only limit is free slots.
 
-**Why, in the code:** `Fireball_Update` [[asm](../asm/bank4/monster-shots-fireballs.asm#L286) | [c](bank4/monster-shots-fireballs.c#L190)]:
+**Why, in the code:** `Fireball_Update` [[asm](../asm/bank4/monster-shots-fireballs.asm#L286) · [c](bank4/monster-shots-fireballs.c#L190)]:
 
-`Fireball_Update` [[asm](../asm/bank4/monster-shots-fireballs.asm#L286) | [c](bank4/monster-shots-fireballs.c#L190)]
+`Fireball_Update` [[asm](../asm/bank4/monster-shots-fireballs.asm#L286) · [c](bank4/monster-shots-fireballs.c#L190)]
 ```c
     if (ObjState[fireball_index] == 0) {
     /* ... */
@@ -2063,7 +2063,7 @@ line. Standing next to a Zora doesn't dodge it; standing next to a statue does, 
     /* ... */
     MonsterShot_CheckLinkCollision(fireball_index);
 ```
-`Fireball_Shoot` [[asm](../asm/bank4/monster-shots-fireballs.asm#L58) | [c](bank4/monster-shots-fireballs.c#L37)], `MonsterShot_Destroy` [[asm](../asm/bank4/monster-shots-fireballs.asm#L189) | [c](bank4/monster-shots-fireballs.c#L120)].
+`Fireball_Shoot` [[asm](../asm/bank4/monster-shots-fireballs.asm#L58) · [c](bank4/monster-shots-fireballs.c#L37)], `MonsterShot_Destroy` [[asm](../asm/bank4/monster-shots-fireballs.asm#L189) · [c](bank4/monster-shots-fireballs.c#L120)].
 
 **Interest:** ★★ explains "I wasn't even near it".
 **Probably known?** The pause is visible; that it can hit during it is less known.
@@ -2076,9 +2076,9 @@ line. Standing next to a Zora doesn't dodge it; standing next to a statue does, 
 you and you can't hurt it. The first puff lasts as many frames as the monster's slot number, so monsters later in the room's list
 appear later. Octoroks and Ghinis wait (slot + 1) x 16 frames instead: the sixth Octorok of a room waits about 2 seconds.
 
-**Why, in the code.** `Obj_Update` [[asm](../asm/bank7/object-update-table.asm#L122) | [c](bank7/object-update-table.c#L26)]; `Obj_Init` [[asm](../asm/bank7/object-init-table.asm#L45) | [c](bank7/object-init-table.c#L30)].
+**Why, in the code.** `Obj_Update` [[asm](../asm/bank7/object-update-table.asm#L122) · [c](bank7/object-update-table.c#L26)]; `Obj_Init` [[asm](../asm/bank7/object-init-table.asm#L45) · [c](bank7/object-init-table.c#L30)].
 
-`Obj_Update` [[asm](../asm/bank7/object-update-table.asm#L122) | [c](bank7/object-update-table.c#L26)]
+`Obj_Update` [[asm](../asm/bank7/object-update-table.asm#L122) · [c](bank7/object-update-table.c#L26)]
 ```c
     /* The spawn cloud or the death sparkle: only that. */
     if (ObjMetastate[obj_index] != Metastate_Normal) {
@@ -2087,12 +2087,12 @@ appear later. Octoroks and Ghinis wait (slot + 1) x 16 frames instead: the sixth
     }
 ```
 
-`Obj_Init` [[asm](../asm/bank7/object-init-table.asm#L45) | [c](bank7/object-init-table.c#L30)]
+`Obj_Init` [[asm](../asm/bank7/object-init-table.asm#L45) · [c](bank7/object-init-table.c#L30)]
 ```c
     if (type != Armos && type != FlyingGhini && type < FlyingRock)
         ObjTimer[obj_index] = obj_index;    /* replaces the 7 Obj_Update stored */
 ```
-`Obj_Update` [[asm](../asm/bank7/object-update-table.asm#L122) | [c](bank7/object-update-table.c#L26)], [`Obj_Init@NormalSpawn`](../asm/bank7/object-init-table.asm#L122), `Octorok_InitFast` [[asm](../asm/bank4/zora-ow-inits.asm#L219) | [c](bank4/zora-ow-inits.c#L156)] (the `(slot+1)*$10`), [`Mode5Play_UpdateWorld@LoopObject`](../asm/bank7/mode5-play-update.asm#L198).
+`Obj_Update` [[asm](../asm/bank7/object-update-table.asm#L122) · [c](bank7/object-update-table.c#L26)], [`Obj_Init@NormalSpawn`](../asm/bank7/object-init-table.asm#L122), `Octorok_InitFast` [[asm](../asm/bank4/zora-ow-inits.asm#L219) · [c](bank4/zora-ow-inits.c#L156)] (the `(slot+1)*$10`), [`Mode5Play_UpdateWorld@LoopObject`](../asm/bank7/mode5-play-update.asm#L198).
 
 **How a player would see it.** Enter an Octorok screen: they pop in one by one, a fixed order every time.
 **Interest:** ★ (the staggered Octoroks are a nice visual).
@@ -2107,7 +2107,7 @@ X-step table has only two entries; for Link facing left or right the code reads 
 happens to give sensible values (-2, +2). Net effect: parried shots always drift upward a little when Link faces
 left or right.
 
-**Why, in the code:** `MonsterShot_Bounce` [[asm](../asm/bank4/monster-shots-fireballs.asm#L209) | [c](bank4/monster-shots-fireballs.c#L148)] ("Quirk kept: the X steps of Link facing
+**Why, in the code:** `MonsterShot_Bounce` [[asm](../asm/bank4/monster-shots-fireballs.asm#L209) · [c](bank4/monster-shots-fireballs.c#L148)] ("Quirk kept: the X steps of Link facing
 left and right are read past the end of MonsterShot_BounceStepsX, from MonsterShot_BounceStepsY ($FE, $02)"):
 ```
 MonsterShot_BounceStepsX: .BYTE $01, $FF              ; up, down (left, right: next table)
@@ -2140,10 +2140,10 @@ decides yes or no (31%, 59%, 41%, 41% by group). Lookalikes are in different gro
 | 2 | heart | bomb | rupee | clock | rupee | heart | bomb | rupee | bomb | heart |
 | 3 | heart | heart | fairy | rupee | heart | fairy | heart | heart | heart | rupee |
 
-**Why, in the code.** `Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)]; `Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) | [c](bank7/object-update-table.c#L188)] (advances
+**Why, in the code.** `Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)]; `Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) · [c](bank7/object-update-table.c#L188)] (advances
 the cycle first, so a death with the cycle on N uses column N+1).
 
-`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)]
+`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)]
 ```c
     DropItemId = Drop_ItemTable[(u8)(Drop_GroupRowOffsets[DropGroup] + WorldKillCycle)];
     /* ... */
@@ -2152,7 +2152,7 @@ the cycle first, so a death with the cycle on N uses column N+1).
         return;
     }
 ```
-`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)], `Drop_ItemTable` [[asm](../asm/bank4/drop-items.asm#L132)], `Drop_GroupRates` [[asm](../asm/bank4/drop-items.asm#L122)], `Drop_Group0Types` [[asm](../asm/bank4/drop-items.asm#L100)]-`Drop_Group2Types` [[asm](../asm/bank4/drop-items.asm#L111)], `Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) | [c](bank7/object-update-table.c#L188)].
+`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)], `Drop_ItemTable` [[asm](../asm/bank4/drop-items.asm#L132)], `Drop_GroupRates` [[asm](../asm/bank4/drop-items.asm#L122)], `Drop_Group0Types` [[asm](../asm/bank4/drop-items.asm#L100)]-`Drop_Group2Types` [[asm](../asm/bank4/drop-items.asm#L111)], `Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) · [c](bank7/object-update-table.c#L188)].
 
 **How a player would see it.** Count kills: the item sequence for a group repeats every 10 deaths. A Blue Goriya never drops
 a bomb; a Red one does on columns 1, 6, 8.
@@ -2168,7 +2168,7 @@ one with bombs, and one of two with clocks). Their blue twins are in no list at 
 (hearts, fairies, rupees). So a blue Goriya can drop a fairy but never a bomb; a red one can drop a bomb but
 never a fairy (outside the forced drops).
 
-**Why, in the code.** `Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)]:
+**Why, in the code.** `Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)]:
 ```c
     if (!TypeInList(type, Drop_Group0Types, Group0TypeCount)) {
         DropGroup++;
@@ -2199,10 +2199,10 @@ group 3 = heart, heart, fairy, rupee, heart, fairy, heart, heart, heart, rupee. 
 - "Hurt" means any call to the harm routine: monster touch or shot, your own candle fire, a Bubble (0 damage), the whirlwind
   (C46). Shield blocks, room changes, time and the clock do **not** reset it.
 
-**Why, in the code.** `Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) | [c](bank1/weapon-damage-death.c#L159)] (counting, see C41) and [bank4/drop-items.c](bank4/drop-items.c),
-`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)]:
+**Why, in the code.** `Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) · [c](bank1/weapon-damage-death.c#L159)] (counting, see C41) and [bank4/drop-items.c](bank4/drop-items.c),
+`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)]:
 
-`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)]
+`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)]
 ```c
     if (WorldKillCount == FairyKillCount)
         forced_item = Item_Fairy;
@@ -2216,7 +2216,7 @@ group 3 = heart, heart, fairy, rupee, heart, fairy, heart, heart, heart, rupee. 
         HelpDropCount = 0;
         IsHelpDropBomb = 0;
 ```
-[`Drop_SetUpItem@LookUpItem`](../asm/bank4/drop-items.asm#L216), [`Link_BeHarmed@ResetHelp`](../asm/bank1/link-collision-harm.asm#L210).
+`Drop_SetUpItem@LookUpItem` [[asm](../asm/bank4/drop-items.asm#L216) · [c](bank4/drop-items.c#L115)], [`Link_BeHarmed@ResetHelp`](../asm/bank1/link-collision-harm.asm#L210).
 
 **How a player would see it.** Kill 10 monsters cleanly, the 10th with a bomb: a bomb drops, no roll. Keep going without a
 scratch: the 16th drops a fairy.
@@ -2233,9 +2233,9 @@ drop (Keese, Gels, Like-Likes, Armos, Lanmola tail segments) free their slot bef
 counter. A forced drop "earned" on such a kill stays pending and comes out of the next monster that can drop.
 A 16th kill on a no-drop monster, however, simply loses the fairy.
 
-**Why, in the code.** `Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)]:
+**Why, in the code.** `Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)]:
 
-`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)]
+`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)]
 ```c
     if (TypeInList(type, Drop_NoDropTypes, NoDropTypeCount)) {
         Obj_DestroyMonster_Bank4(item_index);
@@ -2263,18 +2263,18 @@ Push gravestones from the side to fill the screen with ghosts (see C106; a ghost
   drop fairies. Without the setup: four extra group-2 rolls (bombs on the right cycle).
 - A **Dodongo** dies without counting, too (C55).
 
-**Why, in the code.** `Ghini_Update` [[asm](../asm/bank4/ghini-armos.asm#L56) | [c](bank4/ghini-armos.c#L39)], sets the ghosts' metastate directly; the ringleader secret does
-the same ([asm/bank5/underworld-secrets.asm](../asm/bank5/underworld-secrets.asm), `Secret_Trigger2Ringleader` [[asm](../asm/bank5/underworld-secrets.asm#L176)]: `LDA #$10 / STA ObjMetastate+1,Y`); neither calls
-`Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) | [c](bank1/weapon-damage-death.c#L159)]. `Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) | [c](bank7/object-update-table.c#L188)] then sends each through `Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)], which does not change `WorldKillCount`.
+**Why, in the code.** `Ghini_Update` [[asm](../asm/bank4/ghini-armos.asm#L56) · [c](bank4/ghini-armos.c#L39)], sets the ghosts' metastate directly; the ringleader secret does
+the same ([asm/bank5/underworld-secrets.asm](../asm/bank5/underworld-secrets.asm), `Secret_Trigger2Ringleader` [[asm](../asm/bank5/underworld-secrets.asm#L176) · [c](bank5/underworld-secrets.c#L164)]: `LDA #$10 / STA ObjMetastate+1,Y`); neither calls
+`Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) · [c](bank1/weapon-damage-death.c#L159)]. `Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) · [c](bank7/object-update-table.c#L188)] then sends each through `Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)], which does not change `WorldKillCount`.
 
-`Ghini_Update` [[asm](../asm/bank4/ghini-armos.asm#L56) | [c](bank4/ghini-armos.c#L39)]
+`Ghini_Update` [[asm](../asm/bank4/ghini-armos.asm#L56) · [c](bank4/ghini-armos.c#L39)]
 ```c
     /* Dying: every flying Ghini in slots $0B down to 1 dies with it. */
     for (u8 slot = LastMonster_Id; slot != 0; slot--)
         if (ObjType[slot] == FlyingGhini)
             ObjMetastate[slot] = FlyingGhiniDying;
 ```
-`Ghini_Update` [[asm](../asm/bank4/ghini-armos.asm#L56) | [c](bank4/ghini-armos.c#L39)], `Secret_Trigger2Ringleader` [[asm](../asm/bank5/underworld-secrets.asm#L176)], `Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) | [c](bank7/object-update-table.c#L188)], [`Drop_SetUpItem@LookUpItem`](../asm/bank4/drop-items.asm#L216) ("every death that ends while
+`Ghini_Update` [[asm](../asm/bank4/ghini-armos.asm#L56) · [c](bank4/ghini-armos.c#L39)], `Secret_Trigger2Ringleader` [[asm](../asm/bank5/underworld-secrets.asm#L176) · [c](bank5/underworld-secrets.c#L164)], `Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) · [c](bank7/object-update-table.c#L188)], `Drop_SetUpItem@LookUpItem` [[asm](../asm/bank4/drop-items.asm#L216) · [c](bank4/drop-items.c#L115)] ("every death that ends while
 it reads $10 gives a fairy").
 
 **How a player would see it.** Arrive at a graveyard with 15 clean kills, wake six ghosts from the side, kill the Ghini: seven fairies.
@@ -2293,7 +2293,7 @@ every flying Ghini dies in the same frame, and each one goes through the normal 
 though none counts toward the help-drop counters. A ghost still fading in at that moment survives, and after
 the Ghini is dead, new ghosts are immortal until you leave.
 
-**Why, in the code.** `Ghini_Update` [[asm](../asm/bank4/ghini-armos.asm#L56) | [c](bank4/ghini-armos.c#L39)]:
+**Why, in the code.** `Ghini_Update` [[asm](../asm/bank4/ghini-armos.asm#L56) · [c](bank4/ghini-armos.c#L39)]:
 *(code excerpt same as the main write-up's, omitted)*
 **How a player would see it.** In ox20/ox21/ox30/ox31/ox40/ox41: touch gravestones to release several ghosts,
 then kill the Ghini: a burst of drops.
@@ -2310,15 +2310,15 @@ flashing, so it adds 1 **every frame** it overlaps him. A player can top up the 
 or a bomb if the 10th "kill" was a bomb blast), or count up to 15 and make the next monster's death a fairy, as long as the
 fireballs don't touch him (any harm resets everything).
 
-**Why, in the code.** `Person_SetUpWithFires` [[asm](../asm/bank1/cave-init-person-text.asm#L304) | [c](bank1/cave-init-person-text.c#L140)] (HP 0); [bank1/underworld-person-update.c](bank1/underworld-person-update.c),
-`Person_CheckCollisions` [[asm](../asm/bank1/underworld-person-update.asm#L89) | [c](bank1/underworld-person-update.c#L76)]; `Damage_DealToMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L181) | [c](bank1/weapon-damage-death.c#L120)] (HP 0 dies to any damage, even the boomerang's 0).
+**Why, in the code.** `Person_SetUpWithFires` [[asm](../asm/bank1/cave-init-person-text.asm#L304) · [c](bank1/cave-init-person-text.c#L140)] (HP 0); [bank1/underworld-person-update.c](bank1/underworld-person-update.c),
+`Person_CheckCollisions` [[asm](../asm/bank1/underworld-person-update.asm#L89) · [c](bank1/underworld-person-update.c#L76)]; `Damage_DealToMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L181) · [c](bank1/weapon-damage-death.c#L120)] (HP 0 dies to any damage, even the boomerang's 0).
 
-`Person_SetUpWithFires` [[asm](../asm/bank1/cave-init-person-text.asm#L304) | [c](bank1/cave-init-person-text.c#L140)]
+`Person_SetUpWithFires` [[asm](../asm/bank1/cave-init-person-text.asm#L304) · [c](bank1/cave-init-person-text.c#L140)]
 ```c
     ObjHP[person_index] = 0;
 ```
 
-`Person_CheckCollisions` [[asm](../asm/bank1/underworld-person-update.asm#L89) | [c](bank1/underworld-person-update.c#L76)]
+`Person_CheckCollisions` [[asm](../asm/bank1/underworld-person-update.asm#L89) · [c](bank1/underworld-person-update.c#L76)]
 ```c
     Collision_CheckMonsterVsWeaponsAndLink(&obj_index, &y);
     if (ObjMetastate[Person_Id] != Metastate_Normal) {
@@ -2326,7 +2326,7 @@ fireballs don't touch him (any harm resets everything).
         ObjMetastate[Person_Id] = Metastate_Normal;
     }
 ```
-`Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) | [c](bank1/weapon-damage-death.c#L159)], `Grumble_Update_Full` [[asm](../asm/bank1/grumble-goriya.asm#L41) | [c](bank1/grumble-goriya.c#L24)].
+`Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) · [c](bank1/weapon-damage-death.c#L159)], `Grumble_Update_Full` [[asm](../asm/bank1/grumble-goriya.asm#L41) · [c](bank1/grumble-goriya.c#L24)].
 
 **How a player would see it.** Hit the old man: the "monster died" jingle plays and the fires start shooting. Use the boomerang
 on him a few times, leave, kill one monster: guaranteed 5 rupees.
@@ -2343,14 +2343,14 @@ monster count. So when you leave, the room is banked as "nothing killed" and all
 The same goes for Vires: the two red Keese a Vire splits into don't count either. Kill a Zol outright (white
 sword or better) and it is banked normally.
 
-**Why, in the code:** `Zol_State2Split` [[asm](../asm/bank4/zol-gel.asm#L113) | [c](bank4/zol-gel.c#L109)]:
+**Why, in the code:** `Zol_State2Split` [[asm](../asm/bank4/zol-gel.asm#L113) · [c](bank4/zol-gel.c#L109)]:
 ```c
     RoomObjCount++;                             /* one Zol becomes two Gels */
     Obj_DestroyMonster(zol_index);              /* keeps the slot's position, direction and offset */
 ```
-`Vire_Update` [[asm](../asm/bank4/vire.asm#L51) | [c](bank4/vire.c#L29)]: `RoomObjCount++; Obj_DestroyMonster(vire_index);` then two `RedKeese`. And
-[asm/bank7/object-update-table.asm](../asm/bank7/object-update-table.asm), `Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) | [c](bank7/object-update-table.c#L188)]: types $5D, $14 (child Gel) and $1C (red Keese) skip
-`INC RoomKillCount`. [`Vire_Update@SplitUp`](../asm/bank4/vire.asm#L61), `RoomHistory_SaveKillCountUW` [[asm](../asm/bank5/room-history-uw.asm#L110)].
+`Vire_Update` [[asm](../asm/bank4/vire.asm#L51) · [c](bank4/vire.c#L29)]: `RoomObjCount++; Obj_DestroyMonster(vire_index);` then two `RedKeese`. And
+[asm/bank7/object-update-table.asm](../asm/bank7/object-update-table.asm), `Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) · [c](bank7/object-update-table.c#L188)]: types $5D, $14 (child Gel) and $1C (red Keese) skip
+`INC RoomKillCount`. [`Vire_Update@SplitUp`](../asm/bank4/vire.asm#L61), `RoomHistory_SaveKillCountUW` [[asm](../asm/bank5/room-history-uw.asm#L110) · [c](bank5/room-history-uw.c#L77)].
 
 **How a player would see it.** In Q1 level 3 room 3x7b (six Zols), clear it with the wooden sword, step out and
 back: six Zols. With the white sword: gone.
@@ -2367,9 +2367,9 @@ not count toward clearing the room, but they **do** count toward the no-damage s
 streak kills that don't spend your drop cycle. On the other side, a split Vire or Zol is never a kill: a room of split Vires
 or Zols is never banked as cleared and comes back full. (A Vire or Zol killed outright, by a strong enough hit, does count.)
 
-**Why, in the code.** `Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) | [c](bank7/object-update-table.c#L188)]; `Vire_Update` [[asm](../asm/bank4/vire.asm#L51) | [c](bank4/vire.c#L29)].
+**Why, in the code.** `Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) · [c](bank7/object-update-table.c#L188)]; `Vire_Update` [[asm](../asm/bank4/vire.asm#L51) · [c](bank4/vire.c#L29)].
 
-`Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) | [c](bank7/object-update-table.c#L188)]
+`Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) · [c](bank7/object-update-table.c#L188)]
 ```c
         if (type != DeadDummy && type != ChildGel && type != RedKeese) {
             u8 cycle = WorldKillCycle + 1;
@@ -2398,16 +2398,16 @@ And a monster type that never drops is thrown away before the check. So:
 - a double kill (C41) skips from 15 to 17.
 Four Keese in every cellar make this an easy trap.
 
-**Why, in the code.** `Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)]: the no-drop exit comes first.
+**Why, in the code.** `Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)]: the no-drop exit comes first.
 
-`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)]
+`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)]
 ```c
     if (TypeInList(type, Drop_NoDropTypes, NoDropTypeCount)) {
         Obj_DestroyMonster_Bank4(item_index);
         return;
     }
 ```
-`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)], `Drop_NoDropTypes` [[asm](../asm/bank4/drop-items.asm#L96)], `Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) | [c](bank7/object-update-table.c#L188)], `Armos_DrawAndCheckCollisions` [[asm](../asm/bank4/ghini-armos.asm#L332) | [c](bank4/ghini-armos.c#L191)] (a dying Armos becomes the dead
+`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)], `Drop_NoDropTypes` [[asm](../asm/bank4/drop-items.asm#L96)], `Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) · [c](bank7/object-update-table.c#L188)], `Armos_DrawAndCheckCollisions` [[asm](../asm/bank4/ghini-armos.asm#L332) · [c](bank4/ghini-armos.c#L191)] (a dying Armos becomes the dead
 dummy, [bank4/ghini-armos.c](bank4/ghini-armos.c)).
 
 **How a player would see it.** 15 clean kills, then a cellar: the Keese takes the 16th and no fairy ever comes.
@@ -2423,17 +2423,17 @@ dummy, [bank4/ghini-armos.c](bank4/ghini-armos.c)).
 never drops anything, **whether or not the room has an item**. A pending 10th-kill drop skips it and waits for the next
 death, but if it is the 16th clean kill the fairy is lost (the next kill makes 17, C57). You can also grab the carried item off its back without killing it.
 
-**Why, in the code.** `Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)] (slot test before the counters are read); the carry is
-`Item_MoveAndDrawRoomItem` [[asm](../asm/bank7/room-item-draw.asm#L65)] / `Item_TryTakeRoomItem` [[asm](../asm/bank1/take-item.asm#L173) | [c](bank1/take-item.c#L105)].
+**Why, in the code.** `Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)] (slot test before the counters are read); the carry is
+`Item_MoveAndDrawRoomItem` [[asm](../asm/bank7/room-item-draw.asm#L65) · [c](bank7/room-item-draw.c#L68)] / `Item_TryTakeRoomItem` [[asm](../asm/bank1/take-item.asm#L173) · [c](bank1/take-item.c#L105)].
 
-`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)]
+`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)]
 ```c
     if (item_index == RoomItemCarrier_Id && (type == Stalfos || type == Gibdo)) {
         Obj_DestroyMonster_Bank4(item_index);
         return;
     }
 ```
-[`Drop_SetUpItem@Found`](../asm/bank4/drop-items.asm#L206), `Item_DrawRoomItemOnMonster` [[asm](../asm/bank7/room-item-draw.asm#L46)], `Item_TryTakeRoomItem` [[asm](../asm/bank1/take-item.asm#L173) | [c](bank1/take-item.c#L105)] (range test only: carrier alive or not).
+`Drop_SetUpItem@Found` [[asm](../asm/bank4/drop-items.asm#L206) · [c](bank4/drop-items.c#L109)], `Item_DrawRoomItemOnMonster` [[asm](../asm/bank7/room-item-draw.asm#L46) · [c](bank7/room-item-draw.c#L46)], `Item_TryTakeRoomItem` [[asm](../asm/bank1/take-item.asm#L173) · [c](bank1/take-item.c#L105)] (range test only: carrier alive or not).
 
 **How a player would see it.** In any Stalfos room, the first Stalfos to appear never leaves a heart or rupee.
 **Interest:** ★★.
@@ -2448,9 +2448,9 @@ death, but if it is the 16th clean kill the fairy is lost (the next kill makes 1
 cleared when you leave. The stash type is non-recurring, so the room never makes it again. Leave after one rupee and you lose
 nine. A stash left completely untouched comes back.
 
-**Why, in the code.** `RupeeStash_Update_Full` [[asm](../asm/bank1/trap-rupee-stash.asm#L338) | [c](bank1/trap-rupee-stash.c#L175)].
+**Why, in the code.** `RupeeStash_Update_Full` [[asm](../asm/bank1/trap-rupee-stash.asm#L338) · [c](bank1/trap-rupee-stash.c#L175)].
 
-`RupeeStash_Update_Full` [[asm](../asm/bank1/trap-rupee-stash.asm#L338) | [c](bank1/trap-rupee-stash.c#L175)]
+`RupeeStash_Update_Full` [[asm](../asm/bank1/trap-rupee-stash.asm#L338) · [c](bank1/trap-rupee-stash.c#L175)]
 ```c
     if (Distance(ObjY[Link_Id], ObjY[rupee_index]) < RupeeTouchDistance
         && Distance(ObjX[Link_Id], ObjX[rupee_index]) < RupeeTouchDistance) {
@@ -2460,7 +2460,7 @@ nine. A stash left completely untouched comes back.
         return;
     }
 ```
-`RupeeStash_Update_Full` [[asm](../asm/bank1/trap-rupee-stash.asm#L338) | [c](bank1/trap-rupee-stash.c#L175)], `RoomHistory_SaveKillCountUW` [[asm](../asm/bank5/room-history-uw.asm#L110)], `RoomHistory_ModifyObjCountUW` [[asm](../asm/bank5/room-history-uw.asm#L50)] (non-recurring types `$32`-`$48`).
+`RupeeStash_Update_Full` [[asm](../asm/bank1/trap-rupee-stash.asm#L338) · [c](bank1/trap-rupee-stash.c#L175)], `RoomHistory_SaveKillCountUW` [[asm](../asm/bank5/room-history-uw.asm#L110) · [c](bank5/room-history-uw.c#L77)], `RoomHistory_ModifyObjCountUW` [[asm](../asm/bank5/room-history-uw.asm#L50) · [c](bank5/room-history-uw.c#L41)] (non-recurring types `$32`-`$48`).
 
 **How a player would see it.** Grab one rupee, step out and back in: empty room.
 **Interest:** ★★.
@@ -2475,7 +2475,7 @@ nine. A stash left completely untouched comes back.
 room as cleared, so if you leave before taking all ten, the rest are gone for good. Take none and leave, and all
 ten wait for you.
 
-**Why, in the code.** `RupeeStash_Update_Full` [[asm](../asm/bank1/trap-rupee-stash.asm#L338) | [c](bank1/trap-rupee-stash.c#L175)]:
+**Why, in the code.** `RupeeStash_Update_Full` [[asm](../asm/bank1/trap-rupee-stash.asm#L338) · [c](bank1/trap-rupee-stash.c#L175)]:
 *(code excerpt same as the main write-up's, omitted)*
 **Interest:** ★★ **Probably known?** Niche. **Confidence:** High (room-history consequence per
 [mechanics.md](../docs/mechanics.md); seen in play in 7x08: one rupee taken, out and back, the room is empty).
@@ -2486,15 +2486,15 @@ ten wait for you.
 cycle or the room's kill count. But the kill itself went through the normal kill routine, so it counts toward the 10-kill and
 16-kill streak, and can swallow a forced drop's timing (C57).
 
-**Why, in the code.** `Armos_DrawAndCheckCollisions` [[asm](../asm/bank4/ghini-armos.asm#L332) | [c](bank4/ghini-armos.c#L191)].
+**Why, in the code.** `Armos_DrawAndCheckCollisions` [[asm](../asm/bank4/ghini-armos.asm#L332) · [c](bank4/ghini-armos.c#L191)].
 
-`Armos_DrawAndCheckCollisions` [[asm](../asm/bank4/ghini-armos.asm#L332) | [c](bank4/ghini-armos.c#L191)]
+`Armos_DrawAndCheckCollisions` [[asm](../asm/bank4/ghini-armos.asm#L332) · [c](bank4/ghini-armos.c#L191)]
 ```c
     Collision_CheckMonsterVsWeaponsAndLink(&armos_index, &unused_y);
     if (ObjMetastate[armos_index] != Metastate_Normal)
         ObjType[armos_index] = DeadDummy;
 ```
-`Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) | [c](bank7/object-update-table.c#L188)], `Drop_NoDropTypes` [[asm](../asm/bank4/drop-items.asm#L96)].
+`Obj_EndMetastate` [[asm](../asm/bank7/object-update-table.asm#L310) · [c](bank7/object-update-table.c#L188)], `Drop_NoDropTypes` [[asm](../asm/bank4/drop-items.asm#L96)].
 
 **How a player would see it.** Armos fields never leave items.
 **Interest:** ★ (★★ with the fairy-loss angle).
@@ -2509,9 +2509,9 @@ advance the drop cycle or the room count. The kill does count toward the 10-kill
 "charge" a forced drop that then comes from the next ordinary monster. Each Armos's speed is a coin flip at
 wake-up: 0.5 or 1.5 px/f (as fast as Link). Their hidden stairs aren't saved: they reappear every time.
 
-**Why, in the code.** `Armos_DrawAndCheckCollisions` [[asm](../asm/bank4/ghini-armos.asm#L332) | [c](bank4/ghini-armos.c#L191)]:
+**Why, in the code.** `Armos_DrawAndCheckCollisions` [[asm](../asm/bank4/ghini-armos.asm#L332) · [c](bank4/ghini-armos.c#L191)]:
 *(code excerpt same as the main write-up's, omitted)*
-and `Armos_InitOrFlyingGhiniFadeIn` [[asm](../asm/bank4/ghini-armos.asm#L154) | [c](bank4/ghini-armos.c#L99)]: `ObjQSpeedFrac = Random[statue_index + 1] < ArmosSpeedRoll ? $20 : $60;`.
+and `Armos_InitOrFlyingGhiniFadeIn` [[asm](../asm/bank4/ghini-armos.asm#L154) · [c](bank4/ghini-armos.c#L99)]: `ObjQSpeedFrac = Random[statue_index + 1] < ArmosSpeedRoll ? $20 : $60;`.
 **Interest:** ★★ "why Armos never give anything".
 **Probably known?** No-drop: niche. Help-counter charging: likely new.
 **Confidence:** High.
@@ -2522,9 +2522,9 @@ and `Armos_InitOrFlyingGhiniFadeIn` [[asm](../asm/bank4/ghini-armos.asm#L154) | 
 his HP went through the normal kill routine first, so it counts as a kill for the streak counters, then Ganon's code undoes the
 death.
 
-**Why, in the code.** `Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) | [c](bank4/ganon-draw-collisions.c#L216)].
+**Why, in the code.** `Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) · [c](bank4/ganon-draw-collisions.c#L216)].
 
-`Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) | [c](bank4/ganon-draw-collisions.c#L216)]
+`Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) · [c](bank4/ganon-draw-collisions.c#L216)]
 ```c
     Sword_CheckMonsterCollision(ganon_index, Sword_Id);
     if (ObjMetastate[ganon_index] != Metastate_Normal) {
@@ -2532,7 +2532,7 @@ death.
         ObjHP[ganon_index] = GanonStartHp;
         ObjState[ganon_index]--;             /* $FF */
 ```
-`Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) | [c](bank1/weapon-damage-death.c#L159)].
+`Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) · [c](bank1/weapon-damage-death.c#L159)].
 
 **How a player would see it.** Not visibly (no drops in 9x42).
 **Interest:** ★ trivia.
@@ -2545,16 +2545,16 @@ death.
 **What happens.** A new drop flashes and cannot be taken for its first ~32 frames, then lasts ~510 frames in all. It keeps aging
 while Link is frozen (picking up an item, talking), and nothing can take it then.
 
-**Why, in the code.** `Drop_UpdateItem` [[asm](../asm/bank4/drop-items.asm#L297) | [c](bank4/drop-items.c#L151)]; `Item_TryTake` [[asm](../asm/bank1/take-item.asm#L206) | [c](bank1/take-item.c#L126)].
+**Why, in the code.** `Drop_UpdateItem` [[asm](../asm/bank4/drop-items.asm#L297) · [c](bank4/drop-items.c#L151)]; `Item_TryTake` [[asm](../asm/bank1/take-item.asm#L206) · [c](bank1/take-item.c#L126)].
 
-`Drop_UpdateItem` [[asm](../asm/bank4/drop-items.asm#L297) | [c](bank4/drop-items.c#L151)]
+`Drop_UpdateItem` [[asm](../asm/bank4/drop-items.asm#L297) · [c](bank4/drop-items.c#L151)]
 ```c
     if (FrameCounter & 1)
         Item_ObjItemLifetime[item_index]--;
     if (Item_ObjItemLifetime[item_index] == 0) {
 ```
 
-`Item_TryTake` [[asm](../asm/bank1/take-item.asm#L206) | [c](bank1/take-item.c#L126)]
+`Item_TryTake` [[asm](../asm/bank1/take-item.asm#L206) · [c](bank1/take-item.c#L126)]
 ```c
     if (Item_ObjItemLifetime[item_index] >= ItemTakeLifetime)
         return;                         /* inlined here: asm:Item_Take_Return, as below */
@@ -2580,7 +2580,7 @@ point) is still up: at the turn, or mid-square the moment the cool-down ends. A 
 Goriyas throw constantly and predictably (48, 80 or 112 frames after each catch); red ones throw rarely, and at a random moment while
 they walk toward you.
 
-**Why, in the code.** `Walker_SetInputDirAndTryThrowBoomerang` [[asm](../asm/bank4/goriya.asm#L156) | [c](bank4/goriya.c#L103)]:
+**Why, in the code.** `Walker_SetInputDirAndTryThrowBoomerang` [[asm](../asm/bank4/goriya.asm#L156) · [c](bank4/goriya.c#L103)]:
 ```c
     if (type == BlueGoriya) {
         /* no random roll */
@@ -2595,7 +2595,7 @@ they walk toward you.
     if (ObjTimer[goriya_index] != 0)
         return;
 ```
-The cool-down comes from the catch (`Boomerang_UpdateSlowAndReturn` [[asm](../asm/bank7/boomerang-return-draw.asm#L52) | [c](bank7/boomerang-return-draw.c#L47)]):
+The cool-down comes from the catch (`Boomerang_UpdateSlowAndReturn` [[asm](../asm/bank7/boomerang-return-draw.asm#L52) · [c](bank7/boomerang-return-draw.c#L47)]):
 `wait = random < $30 ? $30 : random < $70 ? $50 : $70` frames (19% / 25% / 56%). "Wants to shoot" is set
 only on a grid point (every 16 px, i.e. every 32 frames at the Goriya's 0.5 px/f) and kept until the next one.
 
@@ -2618,15 +2618,15 @@ boomerang but forgets to give the shot back. Each such kill permanently uses up 
 slots until you leave. Kill four waiting Goriyas this way and no monster left in the room can throw a
 boomerang, arrow or rock or fire a beam (fireballs are not counted and still fly).
 
-**Why, in the code.** `Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) | [c](bank1/monster-collisions.c#L59)]:
+**Why, in the code.** `Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) · [c](bank1/monster-collisions.c#L59)]:
 ```c
     if ((type == BlueGoriya || type == RedGoriya) && (ObjState[monster_index] & GoriyaState_WaitingForBoomerang)) {
         y = ObjRefId[monster_index];
         ObjType[y] = 0;
     }
 ```
-versus the normal catch, which calls `MonsterShot_DestroyCounted` [[asm](../asm/bank4/monster-shots-fireballs.asm#L198) | [c](bank4/monster-shots-fireballs.c#L134)] (`MonsterShotCount--`),
-and the cap in `Shooter_ShootLimited` [[asm](../asm/bank4/shoot-helpers-candle.asm#L70) | [c](bank4/shoot-helpers-candle.c#L45)]:
+versus the normal catch, which calls `MonsterShot_DestroyCounted` [[asm](../asm/bank4/monster-shots-fireballs.asm#L198) · [c](bank4/monster-shots-fireballs.c#L134)] (`MonsterShotCount--`),
+and the cap in `Shooter_ShootLimited` [[asm](../asm/bank4/shoot-helpers-candle.asm#L70) · [c](bank4/shoot-helpers-candle.c#L45)]:
 `if (MonsterShotCount >= MaxMonsterShots) return false;`. Room entry zeroes the count ($0300-$051F clear).
 
 **How a player would see it.** Goriyas stand still while their boomerang is out, which is exactly when players
@@ -2645,10 +2645,10 @@ Leave and re-enter: they throw again.
 Goriya while its boomerang is flying, the game deletes the boomerang by zeroing its type, without giving the shot back to the
 counter. Do it four times in one visit and **no monster in that room can shoot again** until you leave (Goriyas stop throwing).
 
-**Why, in the code.** `Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) | [c](bank1/monster-collisions.c#L59)] (the delete) vs
-`Shooter_ShootLimited` [[asm](../asm/bank4/shoot-helpers-candle.asm#L70) | [c](bank4/shoot-helpers-candle.c#L45)] (the count) and `MonsterShot_DestroyCounted` [[asm](../asm/bank4/monster-shots-fireballs.asm#L198) | [c](bank4/monster-shots-fireballs.c#L134)] (the normal return).
+**Why, in the code.** `Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) · [c](bank1/monster-collisions.c#L59)] (the delete) vs
+`Shooter_ShootLimited` [[asm](../asm/bank4/shoot-helpers-candle.asm#L70) · [c](bank4/shoot-helpers-candle.c#L45)] (the count) and `MonsterShot_DestroyCounted` [[asm](../asm/bank4/monster-shots-fireballs.asm#L198) · [c](bank4/monster-shots-fireballs.c#L134)] (the normal return).
 *(code excerpt same as the main write-up's, omitted)*
-`Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) | [c](bank1/monster-collisions.c#L59)], `Shooter_ShootLimited` [[asm](../asm/bank4/shoot-helpers-candle.asm#L70) | [c](bank4/shoot-helpers-candle.c#L45)], `MonsterShot_DestroyCounted` [[asm](../asm/bank4/monster-shots-fireballs.asm#L198) | [c](bank4/monster-shots-fireballs.c#L134)] (`DEC MonsterShotCount`).
+`Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) · [c](bank1/monster-collisions.c#L59)], `Shooter_ShootLimited` [[asm](../asm/bank4/shoot-helpers-candle.asm#L70) · [c](bank4/shoot-helpers-candle.c#L45)], `MonsterShot_DestroyCounted` [[asm](../asm/bank4/monster-shots-fireballs.asm#L198) · [c](bank4/monster-shots-fireballs.c#L134)] (`DEC MonsterShotCount`).
 `MonsterShotCount` (`$34C`) is cleared only by room entry.
 
 **How a player would see it.** In a Goriya room with 5+ Goriyas, kill four of them mid-throw: the survivors walk around and
@@ -2664,7 +2664,7 @@ the movement code is what plays knockback. Your hit is registered (damage, invin
 knockback is queued, and nothing moves. When the boomerang comes back, the Goriya is released and on the next
 frame finally slides back the full 64 pixels.
 
-**Why, in the code.** `Goriya_Update` [[asm](../asm/bank4/goriya.asm#L45) | [c](bank4/goriya.c#L38)]:
+**Why, in the code.** `Goriya_Update` [[asm](../asm/bank4/goriya.asm#L45) · [c](bank4/goriya.c#L38)]:
 ```c
     bool next_is_armos = ObjType[goriya_index + 1] == Armos;
     bool waiting = ObjState[goriya_index] & GoriyaState_WaitingForBoomerang;
@@ -2673,12 +2673,12 @@ frame finally slides back the full 64 pixels.
 
     Walker_Move(goriya_index);
 ```
-`Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) | [c](bank1/shove-knockback.c#L44)] just sets `ObjShoveDir`/`ObjShoveDistance`;
-`Walker_Move` [[asm](../asm/bank7/walker-move.asm#L64) | [c](bank7/walker-move.c#L34)] is what runs `Shove_Update` [[asm](../asm/bank7/shove.asm#L55) | [c](bank7/shove.c#L28)].
+`Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) · [c](bank1/shove-knockback.c#L44)] just sets `ObjShoveDir`/`ObjShoveDistance`;
+`Walker_Move` [[asm](../asm/bank7/walker-move.asm#L64) · [c](bank7/walker-move.c#L34)] is what runs `Shove_Update` [[asm](../asm/bank7/shove.asm#L55) · [c](bank7/shove.c#L28)].
 
 **How a player would see it.** Stab a Goriya mid-throw: it stays put while flashing; up to a second later, as
 it catches the boomerang, it suddenly flies backward. (If the knockback is across its facing and it is between
-grid points, the first `Shove_Update` [[asm](../asm/bank7/shove.asm#L55) | [c](bank7/shove.c#L28)] cancels it instead.)
+grid points, the first `Shove_Update` [[asm](../asm/bank7/shove.asm#L55) · [c](bank7/shove.c#L28)] cancels it instead.)
 
 **Interest:** ★★★ a delayed-reaction glitch anyone can reproduce in level 1.
 **Probably known?** Likely new.
@@ -2694,9 +2694,9 @@ everything else, and refuses to move a monster whose state has bit 7 set, which 
 Octoroks), blue ones turning toward you less often than red ones. The shipped Goriya uses its own "face the
 target when within $51 px" routine instead.
 
-**Why, in the code.** `Unused_Wanderer_SetTurnRateByType` [[asm](../asm/bank4/walker-wanderer-common.asm#L199) | [c](bank4/walker-wanderer-common.c#L161)]:
+**Why, in the code.** `Unused_Wanderer_SetTurnRateByType` [[asm](../asm/bank4/walker-wanderer-common.asm#L199) · [c](bank4/walker-wanderer-common.c#L161)]:
 
-`Unused_Wanderer_SetTurnRateByType` [[asm](../asm/bank4/walker-wanderer-common.asm#L199) | [c](bank4/walker-wanderer-common.c#L161)]
+`Unused_Wanderer_SetTurnRateByType` [[asm](../asm/bank4/walker-wanderer-common.asm#L199) · [c](bank4/walker-wanderer-common.c#L161)]
 ```c
     bool blue_goriya = ObjType[wanderer_index] == BlueGoriya;
     Wanderer_ObjTurnRate[wanderer_index] = blue_goriya ? UnusedBlueGoriyaTurnRate : UnusedOtherTurnRate;
@@ -2704,7 +2704,7 @@ target when within $51 px" routine instead.
         return;
     Wanderer_MoveAndTurn(wanderer_index);    /* falls in */
 ```
-Next to it, also unreferenced: `Unused_Walker_InitWithTimer80` [[asm](../asm/bank4/walker-wanderer-common.asm#L98) | [c](bank4/walker-wanderer-common.c#L82)].
+Next to it, also unreferenced: `Unused_Walker_InitWithTimer80` [[asm](../asm/bank4/walker-wanderer-common.asm#L98) · [c](bank4/walker-wanderer-common.c#L82)].
 
 **How a player would see it.** Never. Interesting as design archaeology: the red Goriya's octorok-style
 turning (rate $A0, the Moblin's) and a calmer blue.
@@ -2718,7 +2718,7 @@ turning (rate $A0, the Moblin's) and a calmer blue.
 $FF?" and if so skips aiming and goes straight to throwing. No code ever gives Link state $FF, so the branch is
 never taken. It looks like a leftover "Link is gone / dead: stop tracking him" switch.
 
-**Why, in the code.** `Goriya_Update` [[asm](../asm/bank4/goriya.asm#L45) | [c](bank4/goriya.c#L38)]:
+**Why, in the code.** `Goriya_Update` [[asm](../asm/bank4/goriya.asm#L45) · [c](bank4/goriya.c#L38)]:
 ```c
         if (ObjState[Link_Id] == LinkState_Impossible) {
             Walker_SetInputDirAndTryThrowBoomerang(goriya_index);
@@ -2727,7 +2727,7 @@ never taken. It looks like a leftover "Link is gone / dead: stop tracking him" s
 ```
 The asm notes: "Never true: no code sets bit 7 of Link's state. Slot 0 only gets 0, $10 and $40 stored, bits
 $20 and $30 ORed in, and the steps $11, $21." The same dead test sits in [bank4/walker-wanderer-common.c](bank4/walker-wanderer-common.c),
-`Wanderer_MoveAndTurn` [[asm](../asm/bank4/walker-wanderer-common.asm#L224) | [c](bank4/walker-wanderer-common.c#L212)].
+`Wanderer_MoveAndTurn` [[asm](../asm/bank4/walker-wanderer-common.asm#L224) · [c](bank4/walker-wanderer-common.c#L212)].
 
 **How a player would see it.** Never; it is a proof-in-code item.
 **Interest:** ★★ this is very likely the "Goriya dead code" players talk about.
@@ -2739,11 +2739,11 @@ $20 and $30 ORed in, and the steps $11, $21." The same dead test sits in [bank4/
 **What happens.** The "turn toward the target" decision used by Octoroks, Moblins, Stalfos, Zols, Gels, Vires,
 Like-Likes and others includes a check that Link's state isn't $FF, a value no code ever gives him. It's the
 same dead test found in the Goriya, living in the shared wanderer too. Nearby there is a whole unused
-entry point, `Unused_Wanderer_SetTurnRateByType` [[asm](../asm/bank4/walker-wanderer-common.asm#L199) | [c](bank4/walker-wanderer-common.c#L161)], with a special turn rate ($70) for the blue Goriya.
+entry point, `Unused_Wanderer_SetTurnRateByType` [[asm](../asm/bank4/walker-wanderer-common.asm#L199) · [c](bank4/walker-wanderer-common.c#L161)], with a special turn rate ($70) for the blue Goriya.
 
-**Why, in the code:** `Wanderer_MoveAndTurn` [[asm](../asm/bank4/walker-wanderer-common.asm#L224) | [c](bank4/walker-wanderer-common.c#L212)]:
+**Why, in the code:** `Wanderer_MoveAndTurn` [[asm](../asm/bank4/walker-wanderer-common.asm#L224) · [c](bank4/walker-wanderer-common.c#L212)]:
 
-`Wanderer_MoveAndTurn` [[asm](../asm/bank4/walker-wanderer-common.asm#L224) | [c](bank4/walker-wanderer-common.c#L212)]
+`Wanderer_MoveAndTurn` [[asm](../asm/bank4/walker-wanderer-common.asm#L224) · [c](bank4/walker-wanderer-common.c#L212)]
 ```c
     /* The Link state test is never true: no code gives Link state $FF (see Goriya_Update). */
     bool homing = Wanderer_ObjTurnRate[wanderer_index] >= Random[wanderer_index + 1]
@@ -2761,7 +2761,7 @@ Goriya's walking routine). The code checks the type of the *next* object slot, n
 Armos never set that state bit, and Armos (overworld) and Goriyas (dungeons) never share a room. A real
 off-by-one that is harmless by luck.
 
-**Why, in the code.** `Goriya_Update` [[asm](../asm/bank4/goriya.asm#L45) | [c](bank4/goriya.c#L38)]: `bool next_is_armos = ObjType[goriya_index + 1] == Armos;`
+**Why, in the code.** `Goriya_Update` [[asm](../asm/bank4/goriya.asm#L45) · [c](bank4/goriya.c#L38)]: `bool next_is_armos = ObjType[goriya_index + 1] == Armos;`
 (asm: `LDA ObjType+1, X` / `CMP #$1E`).
 
 **Interest:** ★★ a textbook off-by-one in a famous enemy.
@@ -2776,7 +2776,7 @@ not you are actually on its line, so many Goriya boomerangs are near-misses that
 behind within range, a Goriya always turns back at you at its next grid point. The boomerang ignores tiles:
 only the room's edge stops it.
 
-**Why, in the code.** `Goriya_Update` [[asm](../asm/bank4/goriya.asm#L45) | [c](bank4/goriya.c#L38)]:
+**Why, in the code.** `Goriya_Update` [[asm](../asm/bank4/goriya.asm#L45) · [c](bank4/goriya.c#L38)]:
 ```c
         bool use_vertical = dy >= dx;
         u8 distance = use_vertical ? dy : dx;
@@ -2788,7 +2788,7 @@ only the room's edge stops it.
             ObjDir[goriya_index] = dir_toward_target;
         }
 ```
-Lynel (`Lynel_Update` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L69) | [c](bank4/moblin-lynel-shooting.c#L41)]) and Armos (`Armos_Update` [[asm](../asm/bank4/ghini-armos.asm#L304) | [c](bank4/ghini-armos.c#L175)]) call it too.
+Lynel (`Lynel_Update` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L69) · [c](bank4/moblin-lynel-shooting.c#L41)]) and Armos (`Armos_Update` [[asm](../asm/bank4/ghini-armos.asm#L304) · [c](bank4/ghini-armos.c#L175)]) call it too.
 
 **How a player would see it.** Armos and Lynels relentlessly re-face you when near; a Goriya standing diagonally
 from you throws "past" you.
@@ -2804,9 +2804,9 @@ target is within $51 (81) pixels on the *longer* axis, the Lynel turns to face i
 shoot, whether or not it is lined up. So a blue Lynel near you fires again after every square it walks. Since it
 faces along the longer axis, standing diagonally off its line makes it fire beside you (a tie picks vertical).
 
-**Why, in the code:** `Lynel_Update` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L69) | [c](bank4/moblin-lynel-shooting.c#L41)] calls `Goriya_Update` [[asm](../asm/bank4/goriya.asm#L45) | [c](bank4/goriya.c#L38)]; [bank4/goriya.c](bank4/goriya.c):
+**Why, in the code:** `Lynel_Update` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L69) · [c](bank4/moblin-lynel-shooting.c#L41)] calls `Goriya_Update` [[asm](../asm/bank4/goriya.asm#L45) · [c](bank4/goriya.c#L38)]; [bank4/goriya.c](bank4/goriya.c):
 
-`Goriya_Update` [[asm](../asm/bank4/goriya.asm#L45) | [c](bank4/goriya.c#L38)]
+`Goriya_Update` [[asm](../asm/bank4/goriya.asm#L45) · [c](bank4/goriya.c#L38)]
 ```c
         /* The longer axis decides; vertical on a tie. */
         bool use_vertical = dy >= dx;
@@ -2832,7 +2832,7 @@ walks; Moblins and Octoroks only after turning.
 nothing at all until the boomerang is caught, and the catch overwrites that timer with 48, 80 or 112 frames.
 The first value can never matter (not even for the death sparkle, which ignores the timer on its first step).
 
-**Why, in the code.** [bank4/goriya.c](bank4/goriya.c), end of `Walker_SetInputDirAndTryThrowBoomerang` [[asm](../asm/bank4/goriya.asm#L156) | [c](bank4/goriya.c#L103)]:
+**Why, in the code.** [bank4/goriya.c](bank4/goriya.c), end of `Walker_SetInputDirAndTryThrowBoomerang` [[asm](../asm/bank4/goriya.asm#L156) · [c](bank4/goriya.c#L103)]:
 `ObjTimer[goriya_index] = Random[goriya_index] & GoriyaThrowDelayMask;` and the catch in
 [`Boomerang_UpdateSlowAndReturn@MonsterCatches`](../asm/bank7/boomerang-return-draw.asm#L141): `ObjTimer[ObjRefId[...]] = wait;`.
 
@@ -2853,9 +2853,9 @@ so a red Octorok/Moblin gets one roll per frame for the next 32 frames (16 for f
 about 44% of the turns whose flag survives to the next square (about 25% for the fast ones; consecutive random bytes share 7 bits, so lucky frames come in clusters), and from some random point along the next square, not at the
 corner.
 
-**Why, in the code:** `Shooter_RunShootTimer` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L96) | [c](bank4/moblin-lynel-shooting.c#L58)]:
+**Why, in the code:** `Shooter_RunShootTimer` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L96) · [c](bank4/moblin-lynel-shooting.c#L58)]:
 
-`Shooter_RunShootTimer` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L96) | [c](bank4/moblin-lynel-shooting.c#L58)]
+`Shooter_RunShootTimer` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L96) · [c](bank4/moblin-lynel-shooting.c#L58)]
 ```c
     bool every_frame = type == BlueMoblin || type == BlueLynel || type == BlueOctorok || type == BlueFastOctorok;
     if (!every_frame && ObjShootTimer[shooter_index] == 0 && Random[shooter_index] < LuckyShootRoll)
@@ -2870,8 +2870,8 @@ corner.
     /* ... */
     } else if (timer == ShootTime) {
 ```
-`Stalfos_Update` [[asm](../asm/bank4/stalfos.asm#L43) | [c](bank4/stalfos.c#L28)] repeats the same body inline with the `$F8` gate (Q2 only). The flag:
-`Wanderer_MoveAndTurn` [[asm](../asm/bank4/walker-wanderer-common.asm#L224) | [c](bank4/walker-wanderer-common.c#L212)] (set on a turn, cleared on a grid point without one).
+`Stalfos_Update` [[asm](../asm/bank4/stalfos.asm#L43) · [c](bank4/stalfos.c#L28)] repeats the same body inline with the `$F8` gate (Q2 only). The flag:
+`Wanderer_MoveAndTurn` [[asm](../asm/bank4/walker-wanderer-common.asm#L224) · [c](bank4/walker-wanderer-common.c#L212)] (set on a turn, cleared on a grid point without one).
 
 **How a player would see it.** Watch a blue Moblin: it turns, stops, fires, every time. A red Moblin turns,
 walks a few steps, *then* stops and fires, or doesn't.
@@ -2890,7 +2890,7 @@ walks a few steps, *then* stops and fires, or doesn't.
 to 0, the shot is never fired and it walks on at once. A boomerang stun only holds it (the timer runs on). For the red shooters this only takes effect on a frame the timer is running,
 which it always is during the stop.
 
-**Why, in the code:** `Shooter_RunShootTimer` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L96) | [c](bank4/moblin-lynel-shooting.c#L58)] (above): `if
+**Why, in the code:** `Shooter_RunShootTimer` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L96) · [c](bank4/moblin-lynel-shooting.c#L58)] (above): `if
 (ObjInvincibilityTimer[s] != 0) timer = 0;`, and `ObjQSpeedFrac = 0` while the timer runs.
 
 **How a player would see it.** A Moblin or Octorok that stops walking is about to shoot; stab it and no arrow
@@ -2906,9 +2906,9 @@ or rock comes.
 break on it. Arrows, sword shots and Wizzrobe spells ignore tiles and fly until the room edge. Arrows also fly at
 2 pixels per frame, slower than the 3 of rocks and swords.
 
-**Why, in the code:** `MonsterShot_Update` [[asm](../asm/bank4/monster-shots-fireballs.asm#L102) | [c](bank4/monster-shots-fireballs.c#L57)]:
+**Why, in the code:** `MonsterShot_Update` [[asm](../asm/bank4/monster-shots-fireballs.asm#L102) · [c](bank4/monster-shots-fireballs.c#L57)]:
 
-`MonsterShot_Update` [[asm](../asm/bank4/monster-shots-fireballs.asm#L102) | [c](bank4/monster-shots-fireballs.c#L57)]
+`MonsterShot_Update` [[asm](../asm/bank4/monster-shots-fireballs.asm#L102) · [c](bank4/monster-shots-fireballs.c#L57)]
 ```c
     bool tile_shot = ObjType[shot_index] < Fireball;    /* FlyingRock or $54 */
     if (!tile_shot || ObjTimer[shot_index] == 0) {
@@ -2917,7 +2917,7 @@ break on it. Arrows, sword shots and Wizzrobe spells ignore tiles and fly until 
             return;
         }
 ```
-`MonsterArrow_Update` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L236) | [c](bank4/moblin-lynel-shooting.c#L121)] has no tile test at all (`ArrowQSpeed` $80).
+`MonsterArrow_Update` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L236) · [c](bank4/moblin-lynel-shooting.c#L121)] has no tile test at all (`ArrowQSpeed` $80).
 
 **How a player would see it.** Hide behind a tree from an Octorok: safe. From a Moblin: not safe.
 **Interest:** ★★ concrete, visible.
@@ -2932,9 +2932,9 @@ Link's real position. With the clock (or while stunned) it can't move, but the l
 frozen Rope still snaps to face Link and switches to rush speed, ready to charge the moment the stun ends. A
 rush has no time limit; it ends only when a wall turns it.
 
-**Why, in the code:** `Rope_Update` [[asm](../asm/bank4/rope.asm#L51) | [c](bank4/rope.c#L43)]:
+**Why, in the code:** `Rope_Update` [[asm](../asm/bank4/rope.asm#L51) · [c](bank4/rope.c#L43)]:
 
-`Rope_Update` [[asm](../asm/bank4/rope.asm#L51) | [c](bank4/rope.c#L43)]
+`Rope_Update` [[asm](../asm/bank4/rope.asm#L51) · [c](bank4/rope.c#L43)]
 ```c
     bool frozen = InvClock != 0 || ObjStunTimer[rope_index] != 0;
     if (!frozen) {
@@ -2952,7 +2952,7 @@ rush has no time limit; it ends only when a wall turns it.
         } else if (Math_Abs(dy, (s8)dy < 0) < InLineDistance) {
 ```
 Also in this routine: Q2 Ropes have 4x the HP ($40 vs $10) and flash a new palette every frame
-(`Rope_Init` [[asm](../asm/bank4/rope.asm#L32) | [c](bank4/rope.c#L26)], [`Rope_Update@Animate`](../asm/bank4/rope.asm#L125)).
+(`Rope_Init` [[asm](../asm/bank4/rope.asm#L32) · [c](bank4/rope.c#L26)], [`Rope_Update@Animate`](../asm/bank4/rope.asm#L125)).
 
 **How a player would see it.** Boomerang a Rope, then walk across its row: it turns to face you while stunned.
 **Interest:** ★★ visible quirk.
@@ -2967,8 +2967,8 @@ speed only inside the shooting routine, which a red Octorok enters only on its 8
 fast Octorok creeps at 0.75 until its first lucky roll (about half a second on average), while the blue one is
 at full speed from its first frame.
 
-**Why, in the code:** `Octorok_InitFast` [[asm](../asm/bank4/zora-ow-inits.asm#L219) | [c](bank4/zora-ow-inits.c#L156)] (`FastOctorokQSpeed` $30) and
-`Octorok_Update` [[asm](../asm/bank4/octorok.asm#L48) | [c](bank4/octorok.c#L31)] ("The walking q-speed is stored only when Shooter_RunShootTimer passes its
+**Why, in the code:** `Octorok_InitFast` [[asm](../asm/bank4/zora-ow-inits.asm#L219) · [c](bank4/zora-ow-inits.c#L156)] (`FastOctorokQSpeed` $30) and
+`Octorok_Update` [[asm](../asm/bank4/octorok.asm#L48) · [c](bank4/octorok.c#L31)] ("The walking q-speed is stored only when Shooter_RunShootTimer passes its
 random gate (every frame for the blue ones); until then the init's speed stays").
 
 **Interest:** ★ small but provable.
@@ -2979,13 +2979,13 @@ random gate (every frame for the blue ones); until then the init's speed stays")
 ### C76. ★ Checked side notes: Stalfos, Moldorm/Lanmola room counts, the Zora spawn search, Like-Like sprites
 
 - **Like-Like:** nothing to add here beyond its use of the same "draw over Link" sprite
-  pair as the Wallmaster (`Sprite_DrawObjMirroredOverLink` [[asm](../asm/bank4/push-block.asm#L218) | [c](bank4/push-block.c#L196)], [bank4/push-block.c](bank4/push-block.c)).
+  pair as the Wallmaster (`Sprite_DrawObjMirroredOverLink` [[asm](../asm/bank4/push-block.asm#L218) · [c](bank4/push-block.c#L196)], [bank4/push-block.c](bank4/push-block.c)).
 - **Stalfos (Q1):** a plain wanderer; the only oddity is that it can't drop anything when in slot 1 because it
   carries the room item. In Q2 it fires 2-heart sword beams with the red-shooter gate (C71).
 - **Moldorm's `RoomObjCount = 8` (not 10):** no effect, because one Moldorm kill already marks the room cleared
   (non-recurring boss type). Same for the Lanmola.
 - **Zora spawn search:** it tries 13 random bytes per frame, but the first lies one past the 13-byte register and
-  always reads 0, so it really tries 12; two water tiles ($8D, $91) never qualify (`Zora_TrySpawn` [[asm](../asm/bank4/zora-ow-inits.asm#L77) | [c](bank4/zora-ow-inits.c#L53)]). Minor.
+  always reads 0, so it really tries 12; two water tiles ($8D, $91) never qualify (`Zora_TrySpawn` [[asm](../asm/bank4/zora-ow-inits.asm#L77) · [c](bank4/zora-ow-inits.c#L53)]). Minor.
 
 **Interest:** ★ (side notes checked and judged minor).
 **Possible in real play?** in play: each note describes what ordinary play does (the Moldorm count has no visible effect).
@@ -3001,7 +3001,7 @@ chase from behind on its line turns its shield to you at roughly 3 grid points i
 8 px to the side), it can only turn 90° when it comes level with you, and otherwise turns only when its random
 0-255-frame turn timer runs out.
 
-**Why, in the code.** `Wanderer_MoveAndTurn` [[asm](../asm/bank4/walker-wanderer-common.asm#L224) | [c](bank4/walker-wanderer-common.c#L212)]:
+**Why, in the code.** `Wanderer_MoveAndTurn` [[asm](../asm/bank4/walker-wanderer-common.asm#L224) · [c](bank4/walker-wanderer-common.c#L212)]:
 ```c
     bool homing = Wanderer_ObjTurnRate[wanderer_index] >= Random[wanderer_index + 1]
                   && ObjState[Link_Id] != LinkState_Impossible;
@@ -3016,8 +3016,8 @@ chase from behind on its line turns its shield to you at roughly 3 grid points i
         }
     }
 ```
-Darknut passes $80: `Darknut_Update` [[asm](../asm/bank4/darknut-gibdo.asm#L89) | [c](bank4/darknut-gibdo.c#L61)]. The shield is
-`Damage_HandleWeaponHit` [[asm](../asm/bank1/weapon-damage-death.asm#L127) | [c](bank1/weapon-damage-death.c#L88)] ([`Damage_HandleWeaponHit@CheckDarknut`](../asm/bank1/weapon-damage-death.asm#L157)):
+Darknut passes $80: `Darknut_Update` [[asm](../asm/bank4/darknut-gibdo.asm#L89) · [c](bank4/darknut-gibdo.c#L61)]. The shield is
+`Damage_HandleWeaponHit` [[asm](../asm/bank1/weapon-damage-death.asm#L127) · [c](bank1/weapon-damage-death.c#L88)] ([`Damage_HandleWeaponHit@CheckDarknut`](../asm/bank1/weapon-damage-death.asm#L157)):
 `if (both_dirs == Dir_Vertical || both_dirs == Dir_Horizontal) { parry; return; }` — a hit is blocked only
 when your weapon points exactly opposite to the Darknut's facing.
 
@@ -3039,10 +3039,10 @@ face sideways hurts it. Sword, beam and the Magic Rod's swing all count as "swor
 or behind; arrows, boomerang, fire and the rod's magic shot are refused outright. The code also zeroes its stun
 timer every frame, belt and braces, since the boomerang is already refused.
 
-**Why, in the code.** `Darknut_Init` [[asm](../asm/bank4/darknut-gibdo.asm#L44) | [c](bank4/darknut-gibdo.c#L29)]: mask $F6 lets only damage type 1
-(sword class) and 8 (bomb) through. `Darknut_Update` [[asm](../asm/bank4/darknut-gibdo.asm#L89) | [c](bank4/darknut-gibdo.c#L61)]: `ObjStunTimer[darknut_index] = 0;` after the collision
-check. Bomb: `Bomb_CheckBombOrFireVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L126) | [c](bank1/sword-bomb-arrow-collision.c#L92)]
-calls `Damage_HandleWeaponHit` [[asm](../asm/bank1/weapon-damage-death.asm#L127) | [c](bank1/weapon-damage-death.c#L88)] (parry test on the bomb's direction = Link's facing when placed) and then
+**Why, in the code.** `Darknut_Init` [[asm](../asm/bank4/darknut-gibdo.asm#L44) · [c](bank4/darknut-gibdo.c#L29)]: mask $F6 lets only damage type 1
+(sword class) and 8 (bomb) through. `Darknut_Update` [[asm](../asm/bank4/darknut-gibdo.asm#L89) · [c](bank4/darknut-gibdo.c#L61)]: `ObjStunTimer[darknut_index] = 0;` after the collision
+check. Bomb: `Bomb_CheckBombOrFireVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L126) · [c](bank1/sword-bomb-arrow-collision.c#L92)]
+calls `Damage_HandleWeaponHit` [[asm](../asm/bank1/weapon-damage-death.asm#L127) · [c](bank1/weapon-damage-death.c#L88)] (parry test on the bomb's direction = Link's facing when placed) and then
 `if (!(ObjInvincibilityMask[monster_index] & DamageType)) Shove_Begin(monster_index);` regardless of the parry.
 
 **How a player would see it.** Bomb a Darknut while looking straight at it: it gets shoved but takes nothing.
@@ -3060,9 +3060,9 @@ bomb's "direction" is the way Link faced when he dropped it. So the natural play
 path) is the one case that does **nothing**: the bomb is refused, with no clink (bombs never play the parry sound), yet the
 Darknut is still knocked back and starts flashing, so it looks like a hit.
 
-**Why, in the code.** `Damage_HandleWeaponHit` [[asm](../asm/bank1/weapon-damage-death.asm#L127) | [c](bank1/weapon-damage-death.c#L88)]; the knockback afterwards in
+**Why, in the code.** `Damage_HandleWeaponHit` [[asm](../asm/bank1/weapon-damage-death.asm#L127) · [c](bank1/weapon-damage-death.c#L88)]; the knockback afterwards in
 
-`Damage_HandleWeaponHit` [[asm](../asm/bank1/weapon-damage-death.asm#L127) | [c](bank1/weapon-damage-death.c#L88)]
+`Damage_HandleWeaponHit` [[asm](../asm/bank1/weapon-damage-death.asm#L127) · [c](bank1/weapon-damage-death.c#L88)]
 ```c
     } else if (type == RedDarknut || type == BlueDarknut) {
         u8 both_dirs = ObjDir[weapon_index] | ObjDir[monster_index];
@@ -3073,12 +3073,12 @@ Darknut is still knocked back and starts flashing, so it looks like a hit.
     }
 ```
 
-`Bomb_CheckBombOrFireVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L126) | [c](bank1/sword-bomb-arrow-collision.c#L92)]
+`Bomb_CheckBombOrFireVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L126) · [c](bank1/sword-bomb-arrow-collision.c#L92)]
 ```c
     if (!(ObjInvincibilityMask[monster_index] & DamageType))
         Shove_Begin(monster_index);
 ```
-[`Damage_HandleWeaponHit@CheckDarknut`](../asm/bank1/weapon-damage-death.asm#L157), `Damage_PlayParryTuneUnlessBombOrFire` [[asm](../asm/bank1/weapon-damage-death.asm#L199) | [c](bank1/weapon-damage-death.c#L145)].
+[`Damage_HandleWeaponHit@CheckDarknut`](../asm/bank1/weapon-damage-death.asm#L157), `Damage_PlayParryTuneUnlessBombOrFire` [[asm](../asm/bank1/weapon-damage-death.asm#L199) · [c](bank1/weapon-damage-death.c#L145)].
 
 **How a player would see it.** Face down at a Darknut walking up toward you, drop a bomb in front: it is thrown back but loses no
 HP. Turn sideways before dropping the next bomb: it dies.
@@ -3094,7 +3094,7 @@ down at a Link who faces down (his back to it) and swings the rod is hit by the 
 straight in its face. (b) A bomb placed while Link faced the Darknut's front fails even if the blast catches it
 from the side, and it still gets knocked back and made invincible for 32 frames, longer than the blast.
 
-**Why, in the code.** `Damage_HandleWeaponHit` [[asm](../asm/bank1/weapon-damage-death.asm#L127) | [c](bank1/weapon-damage-death.c#L88)]:
+**Why, in the code.** `Damage_HandleWeaponHit` [[asm](../asm/bank1/weapon-damage-death.asm#L127) · [c](bank1/weapon-damage-death.c#L88)]:
 ```c
     } else if (type == RedDarknut || type == BlueDarknut) {
         u8 both_dirs = ObjDir[weapon_index] | ObjDir[monster_index];
@@ -3104,8 +3104,8 @@ from the side, and it still gets knocked back and made invincible for 32 frames,
         }
     }
 ```
-and `Bomb_CheckBombOrFireVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L126) | [c](bank1/sword-bomb-arrow-collision.c#L92)] (`Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) | [c](bank1/shove-knockback.c#L44)] is called whether or
-not the hit was blocked). Bomb direction: `Link_PlaceWeaponAhead` [[asm](../asm/bank1/bomb-candle-wield.asm#L154) | [c](bank1/bomb-candle-wield.c#L109)] copies `ObjDir[Link_Id]`.
+and `Bomb_CheckBombOrFireVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L126) · [c](bank1/sword-bomb-arrow-collision.c#L92)] (`Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) · [c](bank1/shove-knockback.c#L44)] is called whether or
+not the hit was blocked). Bomb direction: `Link_PlaceWeaponAhead` [[asm](../asm/bank1/bomb-candle-wield.asm#L154) · [c](bank1/bomb-candle-wield.c#L109)] copies `ObjDir[Link_Id]`.
 
 **How a player would see it.** "Don't chase Darknuts" has a twin: "don't face them when you drop a bomb".
 Turn sideways, then bomb.
@@ -3119,9 +3119,9 @@ Turn sideways, then bomb.
 **What happens.** Gibdo's update is the Darknut's update minus the shield and stun override: same wanderer
 call, same turn rate ($80), same 0.5 px/f speed (the red Darknut's). Besides the shield, what differs is the mask (none, so every weapon hurts it), the HP ($70 against $40), the touch damage (2 hearts against 1) and the boomerang stun, which holds a Gibdo but never a Darknut.
 
-**Why, in the code.** `Gibdo_Update` [[asm](../asm/bank4/darknut-gibdo.asm#L69) | [c](bank4/darknut-gibdo.c#L45)]:
+**Why, in the code.** `Gibdo_Update` [[asm](../asm/bank4/darknut-gibdo.asm#L69) · [c](bank4/darknut-gibdo.c#L45)]:
 `gibdo_index = Wanderer_Update(WandererTurnRate, gibdo_index);` then the same collision/animation calls as
-`Darknut_Update` [[asm](../asm/bank4/darknut-gibdo.asm#L89) | [c](bank4/darknut-gibdo.c#L61)]. Its init is the plain `Walker_Init` [[asm](../asm/bank4/walker-wanderer-common.asm#L113) | [c](bank4/walker-wanderer-common.c#L96)].
+`Darknut_Update` [[asm](../asm/bank4/darknut-gibdo.asm#L89) · [c](bank4/darknut-gibdo.c#L61)]. Its init is the plain `Walker_Init` [[asm](../asm/bank4/walker-wanderer-common.asm#L113) · [c](bank4/walker-wanderer-common.c#L96)].
 
 **Interest:** ★ lookalike trivia.
 **Probably known?** Likely new as a framing.
@@ -3140,10 +3140,10 @@ columns it compares Link's exact X with the Wizzrobe's column, so Link even one 
 square over, never counts. In those spots its spell would still hit you if it were fired (the touch box is 9
 pixels), but it never is.
 
-**Why, in the code:** `Wizzrobe_Blue_TryShooting` [[asm](../asm/bank4/wizzrobe.asm#L469) | [c](bank4/wizzrobe.c#L370)] and `Wizzrobe_Blue_TryShooting_CheckColumn` [[asm](../asm/bank4/wizzrobe.asm#L503) | [c](bank4/wizzrobe.c#L392)]
+**Why, in the code:** `Wizzrobe_Blue_TryShooting` [[asm](../asm/bank4/wizzrobe.asm#L469) · [c](bank4/wizzrobe.c#L370)] and `Wizzrobe_Blue_TryShooting_CheckColumn` [[asm](../asm/bank4/wizzrobe.asm#L503) · [c](bank4/wizzrobe.c#L392)]
 (the C even marks the column test "Quirk kept"):
 
-`Wizzrobe_Blue_TryShooting` [[asm](../asm/bank4/wizzrobe.asm#L469) | [c](bank4/wizzrobe.c#L370)]
+`Wizzrobe_Blue_TryShooting` [[asm](../asm/bank4/wizzrobe.asm#L469) · [c](bank4/wizzrobe.c#L370)]
 ```c
     if (ObjRemDistance[wizzrobe_index] != 0 || (FrameCounter & ShootFrameMask) != 0)
         return;                     /* inlined here: asm:Wizzrobe_Blue_TryShooting_Return */
@@ -3158,22 +3158,22 @@ pixels), but it never is.
         Wizzrobe_ShootMagicShot58();
 ```
 
-`Wizzrobe_Blue_TryShooting_CheckColumn` [[asm](../asm/bank4/wizzrobe.asm#L503) | [c](bank4/wizzrobe.c#L392)]
+`Wizzrobe_Blue_TryShooting_CheckColumn` [[asm](../asm/bank4/wizzrobe.asm#L503) · [c](bank4/wizzrobe.c#L392)]
 ```c
     LinePart = ObjX[wizzrobe_index] & RowMask;
     if (ObjX[Link_Id] != LinePart)
         return;
 ```
-A Wizzrobe facing sideways always has Y = 16n - 3 (`Wizzrobe_SetYAlignedToSquare` [[asm](../asm/bank4/wizzrobe.asm#L397) | [c](bank4/wizzrobe.c#L315)]), e.g. $8D, whose high
+A Wizzrobe facing sideways always has Y = 16n - 3 (`Wizzrobe_SetYAlignedToSquare` [[asm](../asm/bank4/wizzrobe.asm#L397) · [c](bank4/wizzrobe.c#L315)]), e.g. $8D, whose high
 nibble is 8: Link at Y $85 (8 above) matches, Link at $95 (8 below) does not.
 
 What else the code says about "in front":
 - It never turns to face you between re-aims: it turns toward Link only every $40 steps (128 frames), on
-  one axis at a time, alternating (`Wizzrobe_Blue_TurnTowardLinkIfNeeded` [[asm](../asm/bank4/wizzrobe.asm#L230) | [c](bank4/wizzrobe.c#L209)]). So it walks straight at you if
+  one axis at a time, alternating (`Wizzrobe_Blue_TurnTowardLinkIfNeeded` [[asm](../asm/bank4/wizzrobe.asm#L230) · [c](bank4/wizzrobe.c#L209)]). So it walks straight at you if
   you are in its path, and straight past you if you side-step.
 - It is never knocked back (no knockback mover in its update), and while its post-hit invincibility runs
   (about 32 frames) Link's weapons are skipped but **its touch on Link is still tested**
-  (`Wizzrobe_DrawAndCheckCollisions` [[asm](../asm/bank4/wizzrobe.asm#L683) | [c](bank4/wizzrobe.c#L527)]): stab it head-on and it keeps walking into you for 2 hearts.
+  (`Wizzrobe_DrawAndCheckCollisions` [[asm](../asm/bank4/wizzrobe.asm#L683) · [c](bank4/wizzrobe.c#L527)]): stab it head-on and it keeps walking into you for 2 hearts.
 - Its spell ($58) does 2 hearts and only the magic shield blocks it, and only while Link is not swinging.
 
 So: in front, facing it, standing still with the magic shield, its spells bounce off; the moment you swing,
@@ -3198,29 +3198,29 @@ all appear around Link together, all fire within a few frames of each other, and
 casts at state $B0, 79 frames after it chose its spot. Monster shots are capped at 4 in flight, so of six
 near-simultaneous casts at most four can become spells; a caster that finds four flying plays the magic sound with no spell. It is not always two: spells that hit Link or leave the room quickly let later casters through, so 0-3 of six casts per volley come out blank. The wave also frays slowly, one frame per rejected spot.
 
-**Why, in the code:** `Wizzrobe_Red_Update` [[asm](../asm/bank4/wizzrobe.asm#L550) | [c](bank4/wizzrobe.c#L436)], `Wizzrobe_Red_State2Solid` [[asm](../asm/bank4/wizzrobe.asm#L667) | [c](bank4/wizzrobe.c#L510)], `Wizzrobe_ShootMagicShot` [[asm](../asm/bank4/wizzrobe.asm#L534) | [c](bank4/wizzrobe.c#L419)]:
+**Why, in the code:** `Wizzrobe_Red_Update` [[asm](../asm/bank4/wizzrobe.asm#L550) · [c](bank4/wizzrobe.c#L436)], `Wizzrobe_Red_State2Solid` [[asm](../asm/bank4/wizzrobe.asm#L667) · [c](bank4/wizzrobe.c#L510)], `Wizzrobe_ShootMagicShot` [[asm](../asm/bank4/wizzrobe.asm#L534) · [c](bank4/wizzrobe.c#L419)]:
 
-`Wizzrobe_Red_Update` [[asm](../asm/bank4/wizzrobe.asm#L550) | [c](bank4/wizzrobe.c#L436)]
+`Wizzrobe_Red_Update` [[asm](../asm/bank4/wizzrobe.asm#L550) · [c](bank4/wizzrobe.c#L436)]
 ```c
     ObjState[wizzrobe_index]--;
 
     switch (TableJump(ObjState[wizzrobe_index] >> RedStateShift, Wizzrobe_Red_Update_JumpTable)) {
 ```
 
-`Wizzrobe_Red_State2Solid` [[asm](../asm/bank4/wizzrobe.asm#L667) | [c](bank4/wizzrobe.c#L510)]
+`Wizzrobe_Red_State2Solid` [[asm](../asm/bank4/wizzrobe.asm#L667) · [c](bank4/wizzrobe.c#L510)]
 ```c
     if (ObjState[wizzrobe_index] == RedState_Shoot)
         Wizzrobe_ShootMagicShot(MonsterMagicShot2);
 ```
 
-`Wizzrobe_ShootMagicShot` [[asm](../asm/bank4/wizzrobe.asm#L534) | [c](bank4/wizzrobe.c#L419)]
+`Wizzrobe_ShootMagicShot` [[asm](../asm/bank4/wizzrobe.asm#L534) · [c](bank4/wizzrobe.c#L419)]
 ```c
     Tune0Request = Tune0_MagicShot;
     u8 shot_index;
     Shooter_ShootLimited(&shot_index);
 ```
-`Wizzrobe_Red_Update` [[asm](../asm/bank4/wizzrobe.asm#L550) | [c](bank4/wizzrobe.c#L436)], `Wizzrobe_Red_State3Appear` [[asm](../asm/bank4/wizzrobe.asm#L615) | [c](bank4/wizzrobe.c#L476)] (a rejected spot does `ObjState++`, so the next
-frame chooses again), `Wizzrobe_ShootMagicShot` [[asm](../asm/bank4/wizzrobe.asm#L534) | [c](bank4/wizzrobe.c#L419)], `Shooter_ShootLimited` [[asm](../asm/bank4/shoot-helpers-candle.asm#L70) | [c](bank4/shoot-helpers-candle.c#L45)] (`MaxMonsterShots` 4).
+`Wizzrobe_Red_Update` [[asm](../asm/bank4/wizzrobe.asm#L550) · [c](bank4/wizzrobe.c#L436)], `Wizzrobe_Red_State3Appear` [[asm](../asm/bank4/wizzrobe.asm#L615) · [c](bank4/wizzrobe.c#L476)] (a rejected spot does `ObjState++`, so the next
+frame chooses again), `Wizzrobe_ShootMagicShot` [[asm](../asm/bank4/wizzrobe.asm#L534) · [c](bank4/wizzrobe.c#L419)], `Shooter_ShootLimited` [[asm](../asm/bank4/shoot-helpers-candle.asm#L70) · [c](bank4/shoot-helpers-candle.c#L45)] (`MaxMonsterShots` 4).
 
 **How a player would see it.** Q1 level 6 room 6x1a holds six Red Wizzrobes: they pop in as a ring around
 Link, and the volley rarely has more than four spells. Up to four spells come from four sides at once, and
@@ -3239,9 +3239,9 @@ a shield can face only one of them.
 clock was picked up reappears, frozen and solid, where it last stood. A Blue Wizzrobe frozen mid-teleport
 also stops flickering.
 
-**Why, in the code:** `Wizzrobe_Red_Update` [[asm](../asm/bank4/wizzrobe.asm#L550) | [c](bank4/wizzrobe.c#L436)] / `Wizzrobe_Blue_Update` [[asm](../asm/bank4/wizzrobe.asm#L95) | [c](bank4/wizzrobe.c#L72)]:
+**Why, in the code:** `Wizzrobe_Red_Update` [[asm](../asm/bank4/wizzrobe.asm#L550) · [c](bank4/wizzrobe.c#L436)] / `Wizzrobe_Blue_Update` [[asm](../asm/bank4/wizzrobe.asm#L95) · [c](bank4/wizzrobe.c#L72)]:
 
-`Wizzrobe_Red_Update` [[asm](../asm/bank4/wizzrobe.asm#L550) | [c](bank4/wizzrobe.c#L436)]
+`Wizzrobe_Red_Update` [[asm](../asm/bank4/wizzrobe.asm#L550) · [c](bank4/wizzrobe.c#L436)]
 ```c
     if (InvClock != 0) {
         Wizzrobe_DrawAndCheckCollisions(wizzrobe_index);
@@ -3266,9 +3266,9 @@ and since that tile is floor the spot is accepted. The Wizzrobe stands there fac
 left of Link, facing right toward him), with its back to Link; its spell flies into the right wall at once.
 The mirror case happens against the right wall. If the far wall has an open door on Link's row, the doorway tile is floor too, so the wrap can also land in the doorway (X $E0 when Link is at the left wall).
 
-**Why, in the code:** `Wizzrobe_Red_State3Appear` [[asm](../asm/bank4/wizzrobe.asm#L615) | [c](bank4/wizzrobe.c#L476)]:
+**Why, in the code:** `Wizzrobe_Red_State3Appear` [[asm](../asm/bank4/wizzrobe.asm#L615) · [c](bank4/wizzrobe.c#L476)]:
 
-`Wizzrobe_Red_State3Appear` [[asm](../asm/bank4/wizzrobe.asm#L615) | [c](bank4/wizzrobe.c#L476)]
+`Wizzrobe_Red_State3Appear` [[asm](../asm/bank4/wizzrobe.asm#L615) · [c](bank4/wizzrobe.c#L476)]
 ```c
     ObjDir[wizzrobe_index] = Wizzrobe_Red_AppearDirs[roll & AppearSideMask];
     u8 spot = roll & AppearOffsetMask;
@@ -3295,10 +3295,10 @@ Offsets for "left of Link" are -$20, -$40, -$30, -$50 (`Wizzrobe_Red_AppearOffse
 other frame only; on those frames it can be hit **and its touch hurts Link** (1 heart). Hidden, it is not
 tested at all. So the vulnerable window per cycle is 64 solid frames plus about 40 flicker frames.
 
-**Why, in the code:** `Wizzrobe_Red_State1FadeOut` [[asm](../asm/bank4/wizzrobe.asm#L597) | [c](bank4/wizzrobe.c#L459)] (also the fade-in body) and
-`Wizzrobe_DrawAndCheckCollisionsIntermittently` [[asm](../asm/bank4/wizzrobe.asm#L103) | [c](bank4/wizzrobe.c#L91)]:
+**Why, in the code:** `Wizzrobe_Red_State1FadeOut` [[asm](../asm/bank4/wizzrobe.asm#L597) · [c](bank4/wizzrobe.c#L459)] (also the fade-in body) and
+`Wizzrobe_DrawAndCheckCollisionsIntermittently` [[asm](../asm/bank4/wizzrobe.asm#L103) · [c](bank4/wizzrobe.c#L91)]:
 
-`Wizzrobe_Red_State1FadeOut` [[asm](../asm/bank4/wizzrobe.asm#L597) | [c](bank4/wizzrobe.c#L459)]
+`Wizzrobe_Red_State1FadeOut` [[asm](../asm/bank4/wizzrobe.asm#L597) · [c](bank4/wizzrobe.c#L459)]
 ```c
     if (ObjState[wizzrobe_index] == RedState_FadeOutStart)
         ObjState[wizzrobe_index] = RedState_FadeOutCut;
@@ -3306,7 +3306,7 @@ tested at all. So the vulnerable window per cycle is 64 solid frames plus about 
     Wizzrobe_DrawAndCheckCollisionsIntermittently(wizzrobe_index);
 ```
 
-`Wizzrobe_DrawAndCheckCollisionsIntermittently` [[asm](../asm/bank4/wizzrobe.asm#L103) | [c](bank4/wizzrobe.c#L91)]
+`Wizzrobe_DrawAndCheckCollisionsIntermittently` [[asm](../asm/bank4/wizzrobe.asm#L103) · [c](bank4/wizzrobe.c#L91)]
 ```c
     if (ObjRemDistance[wizzrobe_index] & 1)
         return;                         /* inlined here: asm:Wizzrobe_Blue_WalkOrTeleport_Return */
@@ -3331,9 +3331,9 @@ shot slot and the two bomb/fire slots. The arrow-and-rod slot and the boomerang 
 no damage, no stun, no "parry" sound. The rod's swing counts as a sword-class hit everywhere else (damage $20),
 but against Wizzrobes it is never looked at; the rod's magic shot is tested but masked.
 
-**Why, in the code:** `Wizzrobe_DrawAndCheckCollisions` [[asm](../asm/bank4/wizzrobe.asm#L683) | [c](bank4/wizzrobe.c#L527)]:
+**Why, in the code:** `Wizzrobe_DrawAndCheckCollisions` [[asm](../asm/bank4/wizzrobe.asm#L683) · [c](bank4/wizzrobe.c#L527)]:
 
-`Wizzrobe_DrawAndCheckCollisions` [[asm](../asm/bank4/wizzrobe.asm#L683) | [c](bank4/wizzrobe.c#L527)]
+`Wizzrobe_DrawAndCheckCollisions` [[asm](../asm/bank4/wizzrobe.asm#L683) · [c](bank4/wizzrobe.c#L527)]
 ```c
     ObjInvincibilityMask[wizzrobe_index] = SwordAndBombMask;
     Obj_GetMiddle(wizzrobe_index);
@@ -3359,9 +3359,9 @@ straight through it; any other solid tile just reverses it. Its random diagonal 
 walking phase) checks only the tile where it will land when it is chosen. On the way it still runs the tile test every frame: blocks and water are crossed, and any other wall turns the teleport back. While teleporting it is drawn and tested
 only every other frame, and it cannot cast.
 
-**Why, in the code:** `Wizzrobe_Blue_MoveAndCheckTile` [[asm](../asm/bank4/wizzrobe.asm#L174) | [c](bank4/wizzrobe.c#L170)], `Wizzrobe_Blue_ChooseTeleportTarget` [[asm](../asm/bank4/wizzrobe.asm#L320) | [c](bank4/wizzrobe.c#L255)]:
+**Why, in the code:** `Wizzrobe_Blue_MoveAndCheckTile` [[asm](../asm/bank4/wizzrobe.asm#L174) · [c](bank4/wizzrobe.c#L170)], `Wizzrobe_Blue_ChooseTeleportTarget` [[asm](../asm/bank4/wizzrobe.asm#L320) · [c](bank4/wizzrobe.c#L255)]:
 
-`Wizzrobe_Blue_MoveAndCheckTile` [[asm](../asm/bank4/wizzrobe.asm#L174) | [c](bank4/wizzrobe.c#L170)]
+`Wizzrobe_Blue_MoveAndCheckTile` [[asm](../asm/bank4/wizzrobe.asm#L174) · [c](bank4/wizzrobe.c#L170)]
 ```c
     u8 tile_group = Wizzrobe_ObjLastTile[wizzrobe_index] & TileGroupMask;
     if (tile_group == Tile_Block || tile_group >= Tile_Water) {
@@ -3373,7 +3373,7 @@ only every other frame, and it cannot cast.
 ```
 Walking phase: `ObjTimer = Random | $70` ($70-$7F or $F0-$FF frames), then 14 frames standing still, then the
 diagonal attempt; a blocked landing spot just starts another walking phase (no retry).
-`Wizzrobe_Blue_AlignWithNearestSquareAndRandomizeTimer` [[asm](../asm/bank4/wizzrobe.asm#L375) | [c](bank4/wizzrobe.c#L295)].
+`Wizzrobe_Blue_AlignWithNearestSquareAndRandomizeTimer` [[asm](../asm/bank4/wizzrobe.asm#L375) · [c](bank4/wizzrobe.c#L295)].
 
 **How a player would see it.** The 14-frame pause before each diagonal hop is a tell: the Wizzrobe stops dead,
 then blinks away. Ganon reuses this exact movement.
@@ -3391,9 +3391,9 @@ then blinks away. Ganon reuses this exact movement.
 slots are full, the "slot" it gets is 0, which is Link: the code then writes Link's state (to 0), his grid
 offset (to the Zol's) and **his facing direction** (to right or down).
 
-**Why, in the code:** `Zol_CreateChildGel` [[asm](../asm/bank4/zol-gel.asm#L147) | [c](bank4/zol-gel.c#L129)] and `Zol_State2Split` [[asm](../asm/bank4/zol-gel.asm#L113) | [c](bank4/zol-gel.c#L109)] (the C marks it "Quirk kept"):
+**Why, in the code:** `Zol_CreateChildGel` [[asm](../asm/bank4/zol-gel.asm#L147) · [c](bank4/zol-gel.c#L129)] and `Zol_State2Split` [[asm](../asm/bank4/zol-gel.asm#L113) · [c](bank4/zol-gel.c#L109)] (the C marks it "Quirk kept"):
 
-`Zol_CreateChildGel` [[asm](../asm/bank4/zol-gel.asm#L147) | [c](bank4/zol-gel.c#L129)]
+`Zol_CreateChildGel` [[asm](../asm/bank4/zol-gel.asm#L147) · [c](bank4/zol-gel.c#L129)]
 ```c
     NewObjectType = ChildGel;
     u8 gel_index;
@@ -3403,7 +3403,7 @@ offset (to the Zol's) and **his facing direction** (to right or down).
     return gel_index;
 ```
 
-`Zol_State2Split` [[asm](../asm/bank4/zol-gel.asm#L113) | [c](bank4/zol-gel.c#L109)]
+`Zol_State2Split` [[asm](../asm/bank4/zol-gel.asm#L113) · [c](bank4/zol-gel.c#L109)]
 ```c
     u8 second_gel = Zol_CreateChildGel(zol_index);
     ObjDir[second_gel] = dir >> 1;              /* the opposite: right, or down */
@@ -3427,9 +3427,9 @@ splits the same way, checks for a free slot before each Keese and never does thi
 wooden sword without killing a Gel and the sixth split overflows (12 objects for 11 slots); a room with a push block or a
 fireball in flight overflows sooner.
 
-**Why, in the code.** `Zol_State2Split` [[asm](../asm/bank4/zol-gel.asm#L113) | [c](bank4/zol-gel.c#L109)] / `Zol_CreateChildGel` [[asm](../asm/bank4/zol-gel.asm#L147) | [c](bank4/zol-gel.c#L129)], vs `Vire_Update` [[asm](../asm/bank4/vire.asm#L51) | [c](bank4/vire.c#L29)].
+**Why, in the code.** `Zol_State2Split` [[asm](../asm/bank4/zol-gel.asm#L113) · [c](bank4/zol-gel.c#L109)] / `Zol_CreateChildGel` [[asm](../asm/bank4/zol-gel.asm#L147) · [c](bank4/zol-gel.c#L129)], vs `Vire_Update` [[asm](../asm/bank4/vire.asm#L51) · [c](bank4/vire.c#L29)].
 
-`Zol_CreateChildGel` [[asm](../asm/bank4/zol-gel.asm#L147) | [c](bank4/zol-gel.c#L129)]
+`Zol_CreateChildGel` [[asm](../asm/bank4/zol-gel.asm#L147) · [c](bank4/zol-gel.c#L129)]
 ```c
 u8 Zol_CreateChildGel(u8 zol_index /*X*/)  /* returns Y */
 {
@@ -3441,7 +3441,7 @@ u8 Zol_CreateChildGel(u8 zol_index /*X*/)  /* returns Y */
     return gel_index;
 }
 ```
-`Zol_CreateChildGel` [[asm](../asm/bank4/zol-gel.asm#L147) | [c](bank4/zol-gel.c#L129)], `Zol_State2Split` [[asm](../asm/bank4/zol-gel.asm#L113) | [c](bank4/zol-gel.c#L109)] (`ObjDir` of the second Gel = Link's), `Vire_Update` [[asm](../asm/bank4/vire.asm#L51) | [c](bank4/vire.c#L29)].
+`Zol_CreateChildGel` [[asm](../asm/bank4/zol-gel.asm#L147) · [c](bank4/zol-gel.c#L129)], `Zol_State2Split` [[asm](../asm/bank4/zol-gel.asm#L113) · [c](bank4/zol-gel.c#L109)] (`ObjDir` of the second Gel = Link's), `Vire_Update` [[asm](../asm/bank4/vire.asm#L51) · [c](bank4/vire.c#L29)].
 
 **How a player would see it.** Link suddenly turns to face right (or down) the moment the last Zol splits, and his steps may
 hitch at the next grid point while his step grid resyncs (in play, the one case seen moved him a single pixel, with no visible effect).
@@ -3457,9 +3457,9 @@ or white sword, rod, arrow, fire) splits it at once; only $40 hits (magic sword,
 The boomerang only stuns (no invincibility timer, so no split). While flying off to split it cannot be hit or
 hurt you.
 
-**Why, in the code:** `Vire_CheckCollisions` [[asm](../asm/bank4/vire.asm#L154) | [c](bank4/vire.c#L99)]:
+**Why, in the code:** `Vire_CheckCollisions` [[asm](../asm/bank4/vire.asm#L154) · [c](bank4/vire.c#L99)]:
 
-`Vire_CheckCollisions` [[asm](../asm/bank4/vire.asm#L154) | [c](bank4/vire.c#L99)]
+`Vire_CheckCollisions` [[asm](../asm/bank4/vire.asm#L154) · [c](bank4/vire.c#L99)]
 ```c
     Collision_CheckMonsterVsWeaponsAndLink(&vire_index, &unused_y);
     if (ObjMetastate[vire_index] != Metastate_Normal)
@@ -3467,9 +3467,9 @@ hurt you.
     if (ObjInvincibilityTimer[vire_index] != 0)
         ObjState[vire_index]++;                 /* VireState_Fly */
 ```
-The second Keese is made only if another slot is free (`Obj_FindEmptyMonsterSlot` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L169) | [c](bank7/object-stubs-destroy-monster.c#L168)]),
+The second Keese is made only if another slot is free (`Obj_FindEmptyMonsterSlot` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L169) · [c](bank7/object-stubs-destroy-monster.c#L168)]),
 but `RoomObjCount` rises either way. The hop: `Vire_HopYOffsets` [[asm](../asm/bank4/vire.asm#L102)] applied only while facing sideways
-(`Vire_State0Wander` [[asm](../asm/bank4/vire.asm#L116) | [c](bank4/vire.c#L77)]), so a Vire walking up or down never bounces.
+(`Vire_State0Wander` [[asm](../asm/bank4/vire.asm#L116) · [c](bank4/vire.c#L77)]), so a Vire walking up or down never bounces.
 
 **Interest:** ★★ tidy reveal.
 **Probably known?** "Vires split into Keese" known; the HP being meaningless is niche.
@@ -3484,9 +3484,9 @@ splits, but only if Link is facing along a grid line the Zol is exactly on (a ro
 up/down). Otherwise it splits on the spot. The Gels always leave at right angles to the hit, dash for 4 frames,
 then snap to the grid.
 
-**Why, in the code:** `Zol_CheckCollisions` [[asm](../asm/bank4/zol-gel.asm#L170) | [c](bank4/zol-gel.c#L148)]:
+**Why, in the code:** `Zol_CheckCollisions` [[asm](../asm/bank4/zol-gel.asm#L170) · [c](bank4/zol-gel.c#L148)]:
 
-`Zol_CheckCollisions` [[asm](../asm/bank4/zol-gel.asm#L170) | [c](bank4/zol-gel.c#L148)]
+`Zol_CheckCollisions` [[asm](../asm/bank4/zol-gel.asm#L170) · [c](bank4/zol-gel.c#L148)]
 ```c
     RowAlignMask = (ObjY[zol_index] & GridFineMask) == GridRowY ? Dir_Horizontal : Dir_None;
     u8 column_mask = (ObjX[zol_index] & GridFineMask) == 0 ? Dir_Vertical : Dir_None;
@@ -3496,7 +3496,7 @@ then snap to the grid.
     else
         ObjState[zol_index] += ZolState_Split;
 ```
-Sliding or splitting it tests no collisions (cannot be hit, cannot hurt). `Zol_State1Slide` [[asm](../asm/bank4/zol-gel.asm#L98) | [c](bank4/zol-gel.c#L95)], `Gel_Move` [[asm](../asm/bank4/zol-gel.asm#L281) | [c](bank4/zol-gel.c#L206)].
+Sliding or splitting it tests no collisions (cannot be hit, cannot hurt). `Zol_State1Slide` [[asm](../asm/bank4/zol-gel.asm#L98) · [c](bank4/zol-gel.c#L95)], `Gel_Move` [[asm](../asm/bank4/zol-gel.asm#L281) · [c](bank4/zol-gel.c#L206)].
 
 **Interest:** ★ explains "sometimes it flies away, sometimes not".
 **Probably known?** Niche.
@@ -3509,9 +3509,9 @@ Sliding or splitting it tests no collisions (cannot be hit, cannot hurt). `Zol_S
 **What happens.** The boomerang does 0 damage. The death rule is "HP below the damage, or HP minus damage equals 0".
 Gels (and the Keese a Vire makes) have HP 0, so 0 - 0 = 0 and they die.
 
-**Why, in the code:** `Damage_DealToMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L181) | [c](bank1/weapon-damage-death.c#L120)] ("damage 0 kills a monster whose HP is 0"):
+**Why, in the code:** `Damage_DealToMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L181) · [c](bank1/weapon-damage-death.c#L120)] ("damage 0 kills a monster whose HP is 0"):
 
-`Damage_DealToMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L181) | [c](bank1/weapon-damage-death.c#L120)]
+`Damage_DealToMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L181) · [c](bank1/weapon-damage-death.c#L120)]
 ```c
     if (ObjHP[monster_index] < DamagePoints) {
         Damage_KillMonster(monster_index);
@@ -3521,7 +3521,7 @@ Gels (and the Keese a Vire makes) have HP 0, so 0 - 0 = 0 and they die.
     if (ObjHP[monster_index] == 0)
         Damage_KillMonster(monster_index);
 ```
-and `Collision_CheckWeaponPointVsMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L82) | [c](bank1/weapon-damage-death.c#L57)]: boomerang sets `DamagePoints = 0` and stuns, then falls into the
+and `Collision_CheckWeaponPointVsMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L82) · [c](bank1/weapon-damage-death.c#L57)]: boomerang sets `DamagePoints = 0` and stuns, then falls into the
 damage code.
 
 **Interest:** ★ the "why" behind a known fact.
@@ -3540,7 +3540,7 @@ wooden-sword hits) and despite its "sword only" mask. That same branch returns b
 a spark, so **one arrow keeps flying and can kill several Pols Voices in a line**. Bombs, fire, the magic shot
 and the boomerang do nothing (no stun either).
 
-**Why, in the code:** `Collision_CheckShotVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L287) | [c](bank1/sword-bomb-arrow-collision.c#L198)]:
+**Why, in the code:** `Collision_CheckShotVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L287) · [c](bank1/sword-bomb-arrow-collision.c#L198)]:
 ```c
     if (weapon_index == Arrow_Id) {
         if (ObjType[monster_index] == PolsVoice) {
@@ -3552,8 +3552,8 @@ and the boomerang do nothing (no stun either).
         ObjAnimCounter[weapon_index] = SparkAnimTime;
     }
 ```
-`PolsVoice_DrawAndCheckCollisions` [[asm](../asm/bank4/pols-voice.asm#L197) | [c](bank4/pols-voice.c#L113)] sets `ObjInvincibilityMask = SwordOnlyMask` every frame.
-[asm/bank7/ppu-tablejump-input.asm](../asm/bank7/ppu-tablejump-input.asm), `Input_ReadOneController` [[asm](../asm/bank7/ppu-tablejump-input.asm#L223) | [c](bank7/ppu-tablejump-input.c#L155)] reads only bits 0 and 1 of $4016/$4017.
+`PolsVoice_DrawAndCheckCollisions` [[asm](../asm/bank4/pols-voice.asm#L197) · [c](bank4/pols-voice.c#L113)] sets `ObjInvincibilityMask = SwordOnlyMask` every frame.
+[asm/bank7/ppu-tablejump-input.asm](../asm/bank7/ppu-tablejump-input.asm), `Input_ReadOneController` [[asm](../asm/bank7/ppu-tablejump-input.asm#L223) · [c](bank7/ppu-tablejump-input.c#L155)] reads only bits 0 and 1 of $4016/$4017.
 
 Catch: a sword hit gives it about 32 frames of invincibility, during which no weapon is tested, so an arrow
 right after a sword hit passes through harmlessly.
@@ -3570,7 +3570,7 @@ right after a sword hit passes through harmlessly.
 **What happens.** An arrow touching a Pols Voice kills it outright and keeps flying: no spark. Any other monster,
 immune or not, stops an arrow.
 
-**Why, in the code.** `Collision_CheckShotVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L287) | [c](bank1/sword-bomb-arrow-collision.c#L198)]:
+**Why, in the code.** `Collision_CheckShotVsMonster` [[asm](../asm/bank1/sword-bomb-arrow-collision.asm#L287) · [c](bank1/sword-bomb-arrow-collision.c#L198)]:
 *(code excerpt same as the main write-up's, omitted)*
 
 **How a player would see it.** Line up two Pols Voices: one arrow, two kills, one rupee.
@@ -3584,7 +3584,7 @@ immune or not, stops an arrow.
 **What happens.** The very first instructions of the Pols Voice update compare its slot with 1 and branch to the
 next instruction: both outcomes land in the same place. A leftover, like the Goriya's dead code.
 
-**Why, in the code:** [asm/bank4/pols-voice.asm](../asm/bank4/pols-voice.asm), `PolsVoice_Update` [[asm](../asm/bank4/pols-voice.asm#L82) | [c](bank4/pols-voice.c#L42)]:
+**Why, in the code:** [asm/bank4/pols-voice.asm](../asm/bank4/pols-voice.asm), `PolsVoice_Update` [[asm](../asm/bank4/pols-voice.asm#L82) · [c](bank4/pols-voice.c#L42)]:
 ```
 ; Leftover test of slot 1: both outcomes continue at the same place.
     CPX #$01
@@ -3593,7 +3593,7 @@ next instruction: both outcomes land in the same place. A leftover, like the Gor
 ```
 The C notes it as `/* asm: a leftover test of slot 1 here; both outcomes go on to the same place. */`.
 Same file: it moves only on even frames, is never knocked back, and a wall reverses it
-even in mid-jump (`PolsVoice_Update` [[asm](../asm/bank4/pols-voice.asm#L82) | [c](bank4/pols-voice.c#L42)]); above Y $78 it always jumps down, at $A8 or below always up.
+even in mid-jump (`PolsVoice_Update` [[asm](../asm/bank4/pols-voice.asm#L82) · [c](bank4/pols-voice.c#L42)]); above Y $78 it always jumps down, at $A8 or below always up.
 
 **Interest:** ★★ dead code to put next to the Goriya.
 **Probably known?** New.
@@ -3608,9 +3608,9 @@ or right wall) or his Y exactly $5D or $BD (top or bottom), and not in a corner 
 grid, so walking half a square away from the wall (X $28, say) keeps every Wallmaster in its wall. Only one may
 emerge per 96 frames (they share one timer), and none while Link is halted.
 
-**Why, in the code:** `Wallmaster_Update` [[asm](../asm/bank4/wallmaster.asm#L91) | [c](bank4/wallmaster.c#L77)]:
+**Why, in the code:** `Wallmaster_Update` [[asm](../asm/bank4/wallmaster.asm#L91) · [c](bank4/wallmaster.c#L77)]:
 
-`Wallmaster_Update` [[asm](../asm/bank4/wallmaster.asm#L91) | [c](bank4/wallmaster.c#L77)]
+`Wallmaster_Update` [[asm](../asm/bank4/wallmaster.asm#L91) · [c](bank4/wallmaster.c#L77)]
 ```c
     if (ObjTimer[SharedTimerSlot] != 0 || ObjState[Link_Id] == LinkState_Halted)
         return;
@@ -3648,9 +3648,9 @@ $9C/$9D, which are the Keese's wing frame. Rather than fix the data, the code se
 drew every frame and overwrites tile $9C with the correct hand tile $AC. When the image is flipped and the
 first sprite isn't the bad one, it patches the second without checking.
 
-**Why, in the code:** [bank4/wallmaster.c](bank4/wallmaster.c), `PatchSprites` ([`Wallmaster_State1Trip@PatchSprites`](../asm/bank4/wallmaster.asm#L334)):
+**Why, in the code:** [bank4/wallmaster.c](bank4/wallmaster.c), `PatchSprites` (`Wallmaster_State1Trip@PatchSprites` [[asm](../asm/bank4/wallmaster.asm#L334) · [c](bank4/wallmaster.c#L120)]):
 
-`Wallmaster_State1Trip` [[asm](../asm/bank4/wallmaster.asm#L231)]
+`Wallmaster_State1Trip` [[asm](../asm/bank4/wallmaster.asm#L231) · [c](bank4/wallmaster.c#L174)]
 ```asm
     LDX CurObjIndex             ; The call above used X.
     LDA ObjAnimFrame, X
@@ -3667,7 +3667,7 @@ first sprite isn't the bad one, it patches the second without checking.
 ```
 The asm comment: "the left side, $9C/$9D, is the Keese's second image ... patched to the left side that both
 hand images share". Wallmaster sprites near the side walls are also pushed behind the background
-(`Wallmaster_PutSpriteBehindBgIfNeeded` [[asm](../asm/bank4/wallmaster.asm#L500) | [c](bank4/wallmaster.c#L268)]), which is how they look "inside" the wall.
+(`Wallmaster_PutSpriteBehindBgIfNeeded` [[asm](../asm/bank4/wallmaster.asm#L500) · [c](bank4/wallmaster.c#L268)]), which is how they look "inside" the wall.
 
 **Interest:** ★★★ a lovely dev-hack story.
 **Probably known?** New outside ROM hackers.
@@ -3683,9 +3683,9 @@ $32 ahead of a walking Link, its 48-pixel sweep ends 2 pixels short of where he 
 Link, it sweeps 12 pixels past him. A grab needs a touch that actually harms Link; then at the trip's end the
 game restarts the level at its entrance (game mode 3).
 
-**Why, in the code:** `Wallmaster_CalcStartPosition` [[asm](../asm/bank4/wallmaster.asm#L434) | [c](bank4/wallmaster.c#L234)]:
+**Why, in the code:** `Wallmaster_CalcStartPosition` [[asm](../asm/bank4/wallmaster.asm#L434) · [c](bank4/wallmaster.c#L234)]:
 
-`Wallmaster_CalcStartPosition` [[asm](../asm/bank4/wallmaster.asm#L434) | [c](bank4/wallmaster.c#L234)]
+`Wallmaster_CalcStartPosition` [[asm](../asm/bank4/wallmaster.asm#L434) · [c](bank4/wallmaster.c#L234)]
 ```c
     u8 distance = ObjInputDir[Link_Id] == Dir_None ? StartDistanceStill : StartDistanceMoving;
     if (ObjDir[Link_Id] == DecreasingDir) {
@@ -3694,7 +3694,7 @@ game restarts the level at its entrance (game mode 3).
     }
     StartMinor = LinkMinor + distance;
 ```
-and `Wallmaster_State1Trip` [[asm](../asm/bank4/wallmaster.asm#L231) | [c](bank4/wallmaster.c#L174)] (`if (Wallmaster_ObjTilesCrossed >= 7) { if (captured) GameMode = Mode_Unfurl; ... }`).
+and `Wallmaster_State1Trip` [[asm](../asm/bank4/wallmaster.asm#L231) · [c](bank4/wallmaster.c#L174)] (`if (Wallmaster_ObjTilesCrossed >= 7) { if (captured) GameMode = Mode_Unfurl; ... }`).
 
 **How a player would see it.** Walking along a wall, the hand appears ahead of you; stop, and it slides past.
 Reversing direction the moment it appears escapes it, since it won't follow.
@@ -3714,9 +3714,9 @@ half-out states too (65 frames per surfacing), a Leever only fully out. It fires
 damage never carries over between surfacings. If you kill one, the "a Zora exists" flag is never cleared, so no
 Zora appears again until you re-enter the screen.
 
-**Why, in the code:** `Zora_Update` [[asm](../asm/bank4/zora-ow-inits.asm#L301) | [c](bank4/zora-ow-inits.c#L208)] and `Zora_TrySpawn` [[asm](../asm/bank4/zora-ow-inits.asm#L77) | [c](bank4/zora-ow-inits.c#L53)]:
+**Why, in the code:** `Zora_Update` [[asm](../asm/bank4/zora-ow-inits.asm#L301) · [c](bank4/zora-ow-inits.c#L208)] and `Zora_TrySpawn` [[asm](../asm/bank4/zora-ow-inits.asm#L77) · [c](bank4/zora-ow-inits.c#L53)]:
 
-`Zora_Update` [[asm](../asm/bank4/zora-ow-inits.asm#L301) | [c](bank4/zora-ow-inits.c#L208)]
+`Zora_Update` [[asm](../asm/bank4/zora-ow-inits.asm#L301) · [c](bank4/zora-ow-inits.c#L208)]
 ```c
     if (InvClock != 0)
         return;                             /* inlined here: asm:PondFairy_Init_Return */
@@ -3734,13 +3734,13 @@ Zora appears again until you re-enter the screen.
     Obj_DestroyMonster(zora_index);
 ```
 
-`Zora_TrySpawn` [[asm](../asm/bank4/zora-ow-inits.asm#L77) | [c](bank4/zora-ow-inits.c#L53)]
+`Zora_TrySpawn` [[asm](../asm/bank4/zora-ow-inits.asm#L77) · [c](bank4/zora-ow-inits.c#L53)]
 ```c
     if (IsZoraActive)
         return;                 /* also once one was killed here, until the room is entered again */
 ```
-`Burrower_AnimateDrawAndCheckCollisions` [[asm](../asm/bank4/leever.asm#L152) | [c](bank4/leever.c#L88)]: `can_collide = state == Out || (Zora && (HalfOut ||
-Sinking))`. `Burrower_Update` [[asm](../asm/bank4/leever.asm#L94) | [c](bank4/leever.c#L62)].
+`Burrower_AnimateDrawAndCheckCollisions` [[asm](../asm/bank4/leever.asm#L152) · [c](bank4/leever.c#L88)]: `can_collide = state == Out || (Zora && (HalfOut ||
+Sinking))`. `Burrower_Update` [[asm](../asm/bank4/leever.asm#L94) · [c](bank4/leever.c#L62)].
 
 **How a player would see it.** Kill one Zora on a river screen: the river goes quiet until you leave.
 **Interest:** ★★★ lookalike comparison plus a useful fact.
@@ -3756,9 +3756,9 @@ then runs straight until blocked. At most 2 are up at once. It refuses to surfac
 rows of the screen) and across the screen wrap. Facing left or right it surfaces on Link's exact Y; up or down
 it snaps to a grid row.
 
-**Why, in the code.** [bank4/leever.c](bank4/leever.c), `TrySurface` in `Leever_UpdateRed` [[asm](../asm/bank4/leever.asm#L252) | [c](bank4/leever.c#L174)]:
+**Why, in the code.** [bank4/leever.c](bank4/leever.c), `TrySurface` in `Leever_UpdateRed` [[asm](../asm/bank4/leever.asm#L252) · [c](bank4/leever.c#L174)]:
 
-`Leever_UpdateRed` [[asm](../asm/bank4/leever.asm#L252)]
+`Leever_UpdateRed` [[asm](../asm/bank4/leever.asm#L252) · [c](bank4/leever.c#L174)]
 ```asm
     ; Face in the same direction as Link: this puts the leever ahead of him.
     LDA ObjDir
@@ -3794,9 +3794,9 @@ top two rows facing sideways or up, they can't surface ahead of you at all.
 1 roll in 4), then runs straight back along that line and never turns. At most two are out at once, and they
 come at least 11-20 frames apart. Placed sideways, it takes Link's exact Y (not snapped to the grid).
 
-**Why, in the code:** [bank4/leever.c](bank4/leever.c), `TrySurface` (`Leever_UpdateRed` [[asm](../asm/bank4/leever.asm#L252) | [c](bank4/leever.c#L174)]):
+**Why, in the code:** [bank4/leever.c](bank4/leever.c), `TrySurface` (`Leever_UpdateRed` [[asm](../asm/bank4/leever.asm#L252) · [c](bank4/leever.c#L174)]):
 
-`Leever_UpdateRed` [[asm](../asm/bank4/leever.asm#L252)]
+`Leever_UpdateRed` [[asm](../asm/bank4/leever.asm#L252) · [c](bank4/leever.c#L174)]
 ```asm
     ; Face in the same direction as Link: this puts the leever ahead of him.
     LDA ObjDir
@@ -3833,9 +3833,9 @@ they surface ahead of your face, i.e. behind your path.
 resurfaces somewhere else. It can only be hit, and only hurts, in state 3 (fully out, 255 frames). The clock
 and a boomerang stun stop its walking but not its sink/surface timers.
 
-**Why, in the code.** `Leever_UpdateBlue` [[asm](../asm/bank4/leever.asm#L79) | [c](bank4/leever.c#L47)] always runs
-`Wanderer_MoveAndTurn` [[asm](../asm/bank4/walker-wanderer-common.asm#L224) | [c](bank4/walker-wanderer-common.c#L212)] then `Burrower_Update` [[asm](../asm/bank4/leever.asm#L94) | [c](bank4/leever.c#L62)]; speeds by state (`Burrower_StateQSpeeds` [[asm](../asm/bank4/leever.asm#L57)]): $08, $0A, $10, $20,
-$10, $0A. `Burrower_AnimateDrawAndCheckCollisions` [[asm](../asm/bank4/leever.asm#L152) | [c](bank4/leever.c#L88)]: `bool can_collide = state == Burrower_Out || (Zora ...);`.
+**Why, in the code.** `Leever_UpdateBlue` [[asm](../asm/bank4/leever.asm#L79) · [c](bank4/leever.c#L47)] always runs
+`Wanderer_MoveAndTurn` [[asm](../asm/bank4/walker-wanderer-common.asm#L224) · [c](bank4/walker-wanderer-common.c#L212)] then `Burrower_Update` [[asm](../asm/bank4/leever.asm#L94) · [c](bank4/leever.c#L62)]; speeds by state (`Burrower_StateQSpeeds` [[asm](../asm/bank4/leever.asm#L57)]): $08, $0A, $10, $20,
+$10, $0A. `Burrower_AnimateDrawAndCheckCollisions` [[asm](../asm/bank4/leever.asm#L152) · [c](bank4/leever.c#L88)]: `bool can_collide = state == Burrower_Out || (Zora ...);`.
 **Interest:** ★ explains Leever "teleporting".
 **Probably known?** Niche.
 **Possible in real play?** in play: the underground walk always; the clock half needs a clock drop on a Blue Leever screen (Blue Leevers can't drop one themselves).
@@ -3850,8 +3850,8 @@ $10, $0A. `Burrower_AnimateDrawAndCheckCollisions` [[asm](../asm/bank4/leever.as
 - **Red Leever:** frozen only while fully out (and hittable); its other states keep going, so Red Leevers still
   pop up under the clock and then freeze.
 
-**Why, in the code:** `Zora_Update` [[asm](../asm/bank4/zora-ow-inits.asm#L301) | [c](bank4/zora-ow-inits.c#L208)] (`if (InvClock != 0) return;`); [bank4/leever.c](bank4/leever.c),
-`Leever_UpdateBlue` [[asm](../asm/bank4/leever.asm#L79) | [c](bank4/leever.c#L47)] (the clock is only tested inside `Walker_Move` [[asm](../asm/bank7/walker-move.asm#L64) | [c](bank7/walker-move.c#L34)]), `Leever_UpdateRed` [[asm](../asm/bank4/leever.asm#L252) | [c](bank4/leever.c#L174)] (`frozen` tested only
+**Why, in the code:** `Zora_Update` [[asm](../asm/bank4/zora-ow-inits.asm#L301) · [c](bank4/zora-ow-inits.c#L208)] (`if (InvClock != 0) return;`); [bank4/leever.c](bank4/leever.c),
+`Leever_UpdateBlue` [[asm](../asm/bank4/leever.asm#L79) · [c](bank4/leever.c#L47)] (the clock is only tested inside `Walker_Move` [[asm](../asm/bank7/walker-move.asm#L64) · [c](bank7/walker-move.c#L34)]), `Leever_UpdateRed` [[asm](../asm/bank4/leever.asm#L252) · [c](bank4/leever.c#L174)] (`frozen` tested only
 in state 3). [`Leever_UpdateRed@CheckStunned`](../asm/bank4/leever.asm#L409).
 
 **Interest:** ★★ lookalike oddity.
@@ -3868,9 +3868,9 @@ started, a down-hop 2 pixels short of its 32, an up-hop 1-2 pixels over. So Tekt
 the room edge turns them. Every hop has a sideways part (a straight up/down direction gets left or right
 added), and the last 32 frames before a hop show a still "crouch" frame: a tell.
 
-**Why, in the code:** `Jumper_Update` [[asm](../asm/bank4/tektite-boulder.asm#L166) | [c](bank4/tektite-boulder.c#L107)]:
+**Why, in the code:** `Jumper_Update` [[asm](../asm/bank4/tektite-boulder.asm#L166) · [c](bank4/tektite-boulder.c#L107)]:
 
-`Jumper_Update` [[asm](../asm/bank4/tektite-boulder.asm#L166) | [c](bank4/tektite-boulder.c#L107)]
+`Jumper_Update` [[asm](../asm/bank4/tektite-boulder.asm#L166) · [c](bank4/tektite-boulder.c#L107)]
 ```c
     if ((s8)Jumper_ObjSpeedWholeY[jumper_index] < 0) {
         Jumper_AnimateAndCheckCollisions(jumper_index);     /* still rising */
@@ -3884,9 +3884,9 @@ added), and the last 32 frames before a hop show a still "crouch" frame: a tell.
 
     /* Landed: on the ground again. */
 ```
-Simulating `Jumper_MoveY` [[asm](../asm/bank4/tektite-boulder.asm#L483) | [c](bank4/tektite-boulder.c#L239)] with the table values (blue: start -3, gravity $40/256; red: -4, $80/256): sideways
-blue lands at -2 after 29 frames, red at -2 after 20. `Jumper_AnimateAndCheckCollisions` [[asm](../asm/bank4/tektite-boulder.asm#L390) | [c](bank4/tektite-boulder.c#L185)]. Also dead: the Tektite's knockback branch at the top of
-`Jumper_Update` [[asm](../asm/bank4/tektite-boulder.asm#L166) | [c](bank4/tektite-boulder.c#L107)] ("Never taken: ... every shoving weapon kills a Tektite", HP $10 vs a minimum damage of $10).
+Simulating `Jumper_MoveY` [[asm](../asm/bank4/tektite-boulder.asm#L483) · [c](bank4/tektite-boulder.c#L239)] with the table values (blue: start -3, gravity $40/256; red: -4, $80/256): sideways
+blue lands at -2 after 29 frames, red at -2 after 20. `Jumper_AnimateAndCheckCollisions` [[asm](../asm/bank4/tektite-boulder.asm#L390) · [c](bank4/tektite-boulder.c#L185)]. Also dead: the Tektite's knockback branch at the top of
+`Jumper_Update` [[asm](../asm/bank4/tektite-boulder.asm#L166) · [c](bank4/tektite-boulder.c#L107)] ("Never taken: ... every shoving weapon kills a Tektite", HP $10 vs a minimum damage of $10).
 
 **Interest:** ★★ subtle drift plus dead code.
 **Probably known?** New.
@@ -3901,9 +3901,9 @@ half of the screen the chase target is in*. No weapon test exists for Boulders a
 (half a heart). Only the left and right edges bounce them; they vanish at the bottom. The clock freezes
 Boulders in mid-air but not the spawner, which keeps making new ones while there are fewer than 3.
 
-**Why, in the code:** `Boulder_UpdateSpawner` [[asm](../asm/bank4/tektite-boulder.asm#L62) | [c](bank4/tektite-boulder.c#L58)]:
+**Why, in the code:** `Boulder_UpdateSpawner` [[asm](../asm/bank4/tektite-boulder.asm#L62) · [c](bank4/tektite-boulder.c#L58)]:
 
-`Boulder_UpdateSpawner` [[asm](../asm/bank4/tektite-boulder.asm#L62) | [c](bank4/tektite-boulder.c#L58)]
+`Boulder_UpdateSpawner` [[asm](../asm/bank4/tektite-boulder.asm#L62) · [c](bank4/tektite-boulder.c#L58)]
 ```c
     if (ActiveBoulderCount == MaxBoulders) {
         ObjTimer[spawner_index] += Random[spawner_index + 1];     /* the timer is 0 */
@@ -3913,7 +3913,7 @@ Boulders in mid-air but not the spawner, which keeps making new ones while there
     ObjX[boulder] = ChaseTargetX >= ScreenHalfX ? (x | ScreenHalfX) : (x & LeftHalfMask);
     ObjY[boulder] = BoulderStartY;
 ```
-`Jumper_AnimateAndCheckCollisions` [[asm](../asm/bank4/tektite-boulder.asm#L390) | [c](bank4/tektite-boulder.c#L185)]: a Boulder goes to `Obj_DrawNotMirroredAndCheckLinkCollision` [[asm](../asm/bank4/ghini-armos.asm#L132) | [c](bank4/ghini-armos.c#L82)] (Link only).
+`Jumper_AnimateAndCheckCollisions` [[asm](../asm/bank4/tektite-boulder.asm#L390) · [c](bank4/tektite-boulder.c#L185)]: a Boulder goes to `Obj_DrawNotMirroredAndCheckLinkCollision` [[asm](../asm/bank4/ghini-armos.asm#L132) · [c](bank4/ghini-armos.c#L82)] (Link only).
 
 **Interest:** ★ small but provable ("they aim at your half").
 **Probably known?** Partly.
@@ -3928,9 +3928,9 @@ Boulders in mid-air but not the spawner, which keeps making new ones while there
 Link at all. It eats the magic shield 95 frames after the grab (and re-zeroes it every frame after). Neither
 the clock nor a boomerang stun pauses that countdown; your sword and B item still work while held.
 
-**Why, in the code.** `LikeLike_Update` [[asm](../asm/bank4/like-like.asm#L46) | [c](bank4/like-like.c#L24)] ([`LikeLike_Update@HandleCaptured`](../asm/bank4/like-like.asm#L100)):
+**Why, in the code.** `LikeLike_Update` [[asm](../asm/bank4/like-like.asm#L46) · [c](bank4/like-like.c#L24)] (`LikeLike_Update@HandleCaptured` [[asm](../asm/bank4/like-like.asm#L100) · [c](bank4/like-like.c#L57)]):
 
-`LikeLike_Update` [[asm](../asm/bank4/like-like.asm#L46) | [c](bank4/like-like.c#L24)]
+`LikeLike_Update` [[asm](../asm/bank4/like-like.asm#L46) · [c](bank4/like-like.c#L24)]
 ```c
     ObjCaptureTimer[likelike_index]++;
     if (ObjCaptureTimer[likelike_index] >= CaptureTimeToEatShield) {
@@ -3938,7 +3938,7 @@ the clock nor a boomerang stun pauses that countdown; your sword and B item stil
         ObjCaptureTimer[likelike_index] = CaptureTimeShieldEaten;
     }
 ```
-No stun/clock test on that path; `IsLinkParalyzed++` on capture blocks touches (`Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) | [c](bank1/link-collision-harm.c#L63)]).
+No stun/clock test on that path; `IsLinkParalyzed++` on capture blocks touches (`Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) · [c](bank1/link-collision-harm.c#L63)]).
 **How a player would see it.** In a crowded room, being eaten is a 1.5-second bubble of safety, if you
 already lost the shield or kill it in time.
 **Interest:** ★★ funny upside of the worst monster.
@@ -3957,10 +3957,10 @@ left and right. When nothing passes, it turns one step clockwise. So any turn to
 and many others, go clockwise, even when counter-clockwise is the short way. A flyer sitting right on its target
 (no direction) also turns clockwise every 16 frames: it circles.
 
-**Why, in the code.** `Dir_TurnObjTowardTarget8_TestCandidate` [[asm](../asm/bank4/fairy-flyer-common.asm#L496) | [c](bank4/fairy-flyer-common.c#L431)] and `..._NextCandidate`
-(`Dir_TurnObjTowardTarget8_TestCandidate` [[asm](../asm/bank4/fairy-flyer-common.asm#L496) | [c](bank4/fairy-flyer-common.c#L431)]):
+**Why, in the code.** `Dir_TurnObjTowardTarget8_TestCandidate` [[asm](../asm/bank4/fairy-flyer-common.asm#L496) · [c](bank4/fairy-flyer-common.c#L431)] and `..._NextCandidate`
+(`Dir_TurnObjTowardTarget8_TestCandidate` [[asm](../asm/bank4/fairy-flyer-common.asm#L496) · [c](bank4/fairy-flyer-common.c#L431)]):
 
-`Dir_TurnObjTowardTarget8_TestCandidate` [[asm](../asm/bank4/fairy-flyer-common.asm#L496) | [c](bank4/fairy-flyer-common.c#L431)]
+`Dir_TurnObjTowardTarget8_TestCandidate` [[asm](../asm/bank4/fairy-flyer-common.asm#L496) · [c](bank4/fairy-flyer-common.c#L431)]
 ```c
     if ((candidate | TargetDir) >= CandidateRejectedFrom) {
         Dir_TurnObjTowardTarget8_NextCandidate(mover_index, index);
@@ -3969,7 +3969,7 @@ and many others, go clockwise, even when counter-clockwise is the short way. A f
     Dir_SetObjDir8FromIndex(mover_index, index);
 ```
 
-`Dir_TurnObjTowardTarget8_NextCandidate` [[asm](../asm/bank4/fairy-flyer-common.asm#L475) | [c](bank4/fairy-flyer-common.c#L395)]
+`Dir_TurnObjTowardTarget8_NextCandidate` [[asm](../asm/bank4/fairy-flyer-common.asm#L475) · [c](bank4/fairy-flyer-common.c#L395)]
 ```c
     /* Step 3: no candidate passed; index is the facing + 2: back one, a step clockwise. */
     Dir_SetObjDir8FromIndex(mover_index, index - 1);     /* falls in */
@@ -3994,9 +3994,9 @@ last. Keese set it to $C0; a dropped fairy sets it to $A0. After a fairy appears
 accelerates stops at the fairy's speed. Keese already cruising at $C0 are hit harder: the same compare runs when they slow down, so each attempt to slow down takes off one step and gives up, and they keep flying at $A0-$BF and practically never land again during the visit.
 The reverse does not happen: a Vire's Keese re-raise the byte, but a fairy accelerates only in its first 32 frames, so it does not get faster.
 
-**Why, in the code.** `Fairy_Init` [[asm](../asm/bank4/fairy-flyer-common.asm#L82) | [c](bank4/fairy-flyer-common.c#L45)]: `FlyerMaxSpeedFrac =
-FairyMaxSpeedFrac; /* $A0 */`; `Keese_InitBlue` [[asm](../asm/bank4/bubble-keese.asm#L57) | [c](bank4/bubble-keese.c#L49)]: `FlyerMaxSpeedFrac = KeeseMaxSpeedFrac; /* $C0 */`;
-`Flyer_CompareMaxSpeed` [[asm](../asm/bank4/fairy-flyer-common.asm#L234) | [c](bank4/fairy-flyer-common.c#L193)]: `if (speed_bits < FlyerMaxSpeedFrac) return;`.
+**Why, in the code.** `Fairy_Init` [[asm](../asm/bank4/fairy-flyer-common.asm#L82) · [c](bank4/fairy-flyer-common.c#L45)]: `FlyerMaxSpeedFrac =
+FairyMaxSpeedFrac; /* $A0 */`; `Keese_InitBlue` [[asm](../asm/bank4/bubble-keese.asm#L57) · [c](bank4/bubble-keese.c#L49)]: `FlyerMaxSpeedFrac = KeeseMaxSpeedFrac; /* $C0 */`;
+`Flyer_CompareMaxSpeed` [[asm](../asm/bank4/fairy-flyer-common.asm#L234) · [c](bank4/fairy-flyer-common.c#L193)]: `if (speed_bits < FlyerMaxSpeedFrac) return;`.
 **Interest:** ★★ cross-monster interference.
 **Probably known?** Likely new.
 **Possible in real play?** not redone from play: the 16th-kill fairy needs 16 unharmed kills in a room whose Keese harm Link, and 127 tries failed; a run that gets a fairy to drop in a room with Keese (16th-kill or otherwise) would settle it.
@@ -4007,15 +4007,15 @@ FairyMaxSpeedFrac; /* $A0 */`; `Keese_InitBlue` [[asm](../asm/bank4/bubble-keese
 **What happens.** A dropped fairy is a flier, and its setup writes the room's single "top flying speed" byte. Keese share it,
 so after a fairy appears, Keese that speed up again top out at the fairy's speed (`$A0`) instead of their own (`$C0`).
 
-**Why, in the code.** `Fairy_Init` [[asm](../asm/bank4/fairy-flyer-common.asm#L82) | [c](bank4/fairy-flyer-common.c#L45)] ([asm/bank4/fairy-flyer-common.asm](../asm/bank4/fairy-flyer-common.asm)) sets `FlyerMaxSpeedFrac`, one byte for the room;
-`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)] calls it for a fairy drop.
+**Why, in the code.** `Fairy_Init` [[asm](../asm/bank4/fairy-flyer-common.asm#L82) · [c](bank4/fairy-flyer-common.c#L45)] ([asm/bank4/fairy-flyer-common.asm](../asm/bank4/fairy-flyer-common.asm)) sets `FlyerMaxSpeedFrac`, one byte for the room;
+`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)] calls it for a fairy drop.
 
-`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)]
+`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)]
 ```c
     if (DropItemId == Item_Fairy)
         Fairy_Init(item_index);              /* a fairy flies */
 ```
-[`Drop_SetUpItem@Commit`](../asm/bank4/drop-items.asm#L260).
+`Drop_SetUpItem@Commit` [[asm](../asm/bank4/drop-items.asm#L260) · [c](bank4/drop-items.c#L135)].
 
 **How a player would see it.** In a Keese room, get a fairy to drop; the bats stop resting and keep flying, a little slower.
 **Interest:** ★★ cross-object side effect.
@@ -4028,7 +4028,7 @@ so after a fairy appears, Keese that speed up again top out at the fairy's speed
 only used outside normal play, i.e. in cellars, and every cellar spawns four blue Keese. So in an item cellar,
 the Keese stop dead in the air while Link raises his prize.
 
-**Why, in the code.** `Keese_Update` [[asm](../asm/bank4/bubble-keese.asm#L163) | [c](bank4/bubble-keese.c#L117)]:
+**Why, in the code.** `Keese_Update` [[asm](../asm/bank4/bubble-keese.asm#L163) · [c](bank4/bubble-keese.c#L117)]:
 ```c
     bool frozen = InvClock != 0 || ItemLiftTimer != 0;
     if (!frozen) {
@@ -4036,7 +4036,7 @@ the Keese stop dead in the air while Link raises his prize.
         Flyer_Move(keese_index);
     }
 ```
-`Item_Take` [[asm](../asm/bank1/take-item.asm#L259) | [c](bank1/take-item.c#L152)]: `if (GameMode != Mode_Play) { ItemLiftTimer = ItemLiftTime; ... }`; cellar Keese:
+`Item_Take` [[asm](../asm/bank1/take-item.asm#L259) · [c](bank1/take-item.c#L152)]: `if (GameMode != Mode_Play) { ItemLiftTimer = ItemLiftTime; ... }`; cellar Keese:
 [enemies.md](../docs/enemies.md) "Keese" (`Mode9Cellar_KeeseXs` [[asm](../asm/bank5/spawn-positions.asm#L44)]).
 **Interest:** ★★ a polite little special case.
 **Probably known?** Likely new.
@@ -4051,9 +4051,9 @@ its flight logic at all, so if you boomerang a landed one it stays in the restin
 ~2.5 s stun instead of taking off when its 64-127-frame rest ends. Likewise the clock freezes landed Peahats on
 the ground (killable) and airborne ones in the air (unkillable). It lands on 32/256 of its decisions.
 
-**Why, in the code.** `Peahat_Update` [[asm](../asm/bank4/flying-ghini-peahat.asm#L101) | [c](bank4/flying-ghini-peahat.c#L71)]:
+**Why, in the code.** `Peahat_Update` [[asm](../asm/bank4/flying-ghini-peahat.asm#L101) · [c](bank4/flying-ghini-peahat.c#L71)]:
 
-`Peahat_Update` [[asm](../asm/bank4/flying-ghini-peahat.asm#L101) | [c](bank4/flying-ghini-peahat.c#L71)]
+`Peahat_Update` [[asm](../asm/bank4/flying-ghini-peahat.asm#L101) · [c](bank4/flying-ghini-peahat.c#L71)]
 ```c
     if (ObjShoveDir[peahat_index] != Dir_None) {
         Shove_Update(peahat_index);
@@ -4083,9 +4083,9 @@ gravestone works again once its ghost has moved off its square. Only the 11 obje
 refusals: no free slot, or the slot found was freed "dirty" (its type zeroed without the full reset, as the whirlwind and the
 Goriya-boomerang delete do): then the gravestone or statue gives nothing. The same applies when something is still standing exactly on that square.
 
-**Why, in the code.** `Spawn_CheckTouchedArmosOrGravestone` [[asm](../asm/bank1/armos-ghini-spawn.asm#L54) | [c](bank1/armos-ghini-spawn.c#L35)].
+**Why, in the code.** `Spawn_CheckTouchedArmosOrGravestone` [[asm](../asm/bank1/armos-ghini-spawn.asm#L54) · [c](bank1/armos-ghini-spawn.c#L35)].
 
-`Spawn_CheckTouchedArmosOrGravestone` [[asm](../asm/bank1/armos-ghini-spawn.asm#L54) | [c](bank1/armos-ghini-spawn.c#L35)]
+`Spawn_CheckTouchedArmosOrGravestone` [[asm](../asm/bank1/armos-ghini-spawn.asm#L54) · [c](bank1/armos-ghini-spawn.c#L35)]
 ```c
     u8 type_seen, free_slot;
     if (!Obj_FindEmptyMonsterSlot(&type_seen, &free_slot))
@@ -4117,9 +4117,9 @@ and his shadow coincide is Link at (128, 128): about half a square right of and 
 square (`$78`, `$8D`); stand there and every chaser comes at you all the time. (If thrown food happens to share
 Link's X on the switch frame, the food's target is mirrored instead.)
 
-**Why, in the code.** `Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) | [c](bank7/mode5-play-update.c#L84)].
+**Why, in the code.** `Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) · [c](bank7/mode5-play-update.c#L84)].
 
-`Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) | [c](bank7/mode5-play-update.c#L84)]
+`Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) · [c](bank7/mode5-play-update.c#L84)]
 ```c
         if (!IsChasingOtherTarget) {
             ChaseTargetX = ObjX[Link_Id];
@@ -4149,7 +4149,7 @@ it: [mechanics.md](../docs/mechanics.md) "# Who chases what".
 (255-X, 255-Y): Link's position mirrored through the screen centre. Standing near the centre (128,128) puts both
 targets on you. (Food overrides it, C14.)
 
-**Why, in the code.** `Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) | [c](bank7/mode5-play-update.c#L84)]:
+**Why, in the code.** `Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) · [c](bank7/mode5-play-update.c#L84)]:
 *(code excerpt same as the main write-up's, omitted)*
 Which monsters use the target: [mechanics.md](../docs/mechanics.md) "Who chases what".
 
@@ -4164,7 +4164,7 @@ Which monsters use the target: [mechanics.md](../docs/mechanics.md) "Who chases 
 unsigned bytes, so a target above or to the left counts as "far". A monster that spawns below and beside you
 usually starts walking sideways away from you.
 
-**Why, in the code.** `Walker_Init` [[asm](../asm/bank4/walker-wanderer-common.asm#L113) | [c](bank4/walker-wanderer-common.c#L96)]:
+**Why, in the code.** `Walker_Init` [[asm](../asm/bank4/walker-wanderer-common.asm#L113) · [c](bank4/walker-wanderer-common.c#L96)]:
 ```c
     u8 diff_x = ChaseTargetX - ObjX[walker_index];
     u8 diff_y = ChaseTargetY - ObjY[walker_index];
@@ -4188,9 +4188,9 @@ difference is the smaller one, else horizontally **away** from him. The "differe
 subtractions, so a target up or left counts as huge. Octoroks, Moblins, Lynels, Stalfos, Vires, Zols, Ropes
 and others start this way.
 
-**Why, in the code:** `Walker_Init` [[asm](../asm/bank4/walker-wanderer-common.asm#L113) | [c](bank4/walker-wanderer-common.c#L96)]:
+**Why, in the code:** `Walker_Init` [[asm](../asm/bank4/walker-wanderer-common.asm#L113) · [c](bank4/walker-wanderer-common.c#L96)]:
 
-`Walker_Init` [[asm](../asm/bank4/walker-wanderer-common.asm#L113) | [c](bank4/walker-wanderer-common.c#L96)]
+`Walker_Init` [[asm](../asm/bank4/walker-wanderer-common.asm#L113) · [c](bank4/walker-wanderer-common.c#L96)]
 ```c
     u8 diff_x = ChaseTargetX - ObjX[walker_index];
     u8 diff_y = ChaseTargetY - ObjY[walker_index];
@@ -4215,9 +4215,9 @@ $18 (24) pixels of its point on both axes: a 3x3-square box around it. Each sour
 timer is reloaded anyway, so standing there also delays that statue's next chance. Statues also go silent while
 the six high object slots ($06-$0B) are all in use, and their timers don't even count down then.
 
-**Why, in the code:** `Statue_Update` [[asm](../asm/bank4/statues.asm#L86) | [c](bank4/statues.c#L44)]:
+**Why, in the code:** `Statue_Update` [[asm](../asm/bank4/statues.asm#L86) · [c](bank4/statues.c#L44)]:
 
-`Statue_Update` [[asm](../asm/bank4/statues.asm#L86) | [c](bank4/statues.c#L44)]
+`Statue_Update` [[asm](../asm/bank4/statues.asm#L86) · [c](bank4/statues.c#L44)]
 ```c
     Obj_FindEmptyMonsterSlot(&type_seen, &slot);
     if (type_seen != 0)
@@ -4257,11 +4257,11 @@ to its own point before firing its own. The first fireball ends up at the last s
 should pop out of the bottom-left statue, which fires two. This happens even if Link stands in the last statue's
 safe square: that statue doesn't fire, but it still moves the first fireball onto itself, next to Link.
 
-**Why, in the code:** `Statue_Update` [[asm](../asm/bank4/statues.asm#L86) | [c](bank4/statues.c#L44)] (C header: "Quirk kept: the free slot plays the shooter
+**Why, in the code:** `Statue_Update` [[asm](../asm/bank4/statues.asm#L86) · [c](bank4/statues.c#L44)] (C header: "Quirk kept: the free slot plays the shooter
 ... the frame's first fireball is made in that very slot; a second statue in the same frame moves it to its
 own start point before shooting"):
 
-`Statue_Update` [[asm](../asm/bank4/statues.asm#L86) | [c](bank4/statues.c#L44)]
+`Statue_Update` [[asm](../asm/bank4/statues.asm#L86) · [c](bank4/statues.c#L44)]
 ```c
         u8 shooter = ShooterSlot;
         StartX = ObjX[shooter] = Statue_FireballXs[position];
@@ -4286,9 +4286,9 @@ own start point before shooting"):
 (`$06`-`$0B`) is free. In a busy room their timers don't even run. And the free slot they find "plays" the statue: the first
 fireball of a frame is made in that very slot.
 
-**Why, in the code.** `Statue_Update` [[asm](../asm/bank4/statues.asm#L86) | [c](bank4/statues.c#L44)].
+**Why, in the code.** `Statue_Update` [[asm](../asm/bank4/statues.asm#L86) · [c](bank4/statues.c#L44)].
 
-`Statue_Update` [[asm](../asm/bank4/statues.asm#L86) | [c](bank4/statues.c#L44)]
+`Statue_Update` [[asm](../asm/bank4/statues.asm#L86) · [c](bank4/statues.c#L44)]
 ```c
     u8 type_seen, slot;
     Obj_FindEmptyMonsterSlot(&type_seen, &slot);
@@ -4297,7 +4297,7 @@ fireball of a frame is made in that very slot.
     if (slot < LowestShooterSlot)
         return;
 ```
-`Obj_FindEmptyMonsterSlot` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L169) | [c](bank7/object-stubs-destroy-monster.c#L168)].
+`Obj_FindEmptyMonsterSlot` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L169) · [c](bank7/object-stubs-destroy-monster.c#L168)].
 
 **How a player would see it.** In a statue room with many monsters, the statues start firing only after you thin the room out.
 **Interest:** ★★.
@@ -4318,9 +4318,9 @@ teleported to Y $A0 (the bottom of the room) and X $30 (bottom-left) or X $B0 (b
 frame's counter is even, right if odd. Then he goes invisible again, starting from that exact spot. That is why
 players camp the bottom corners and swing: half the time he reappears inside their sword.
 
-**Why, in the code.** `Ganon_ScenePhase2_Fight` [[asm](../asm/bank4/ganon.asm#L156) | [c](bank4/ganon.c#L119)] and `Ganon_RandomizeLocation` [[asm](../asm/bank4/ganon.asm#L180) | [c](bank4/ganon.c#L148)]:
+**Why, in the code.** `Ganon_ScenePhase2_Fight` [[asm](../asm/bank4/ganon.asm#L156) · [c](bank4/ganon.c#L119)] and `Ganon_RandomizeLocation` [[asm](../asm/bank4/ganon.asm#L180) · [c](bank4/ganon.c#L148)]:
 
-`Ganon_ScenePhase2_Fight` [[asm](../asm/bank4/ganon.asm#L156) | [c](bank4/ganon.c#L119)]
+`Ganon_ScenePhase2_Fight` [[asm](../asm/bank4/ganon.asm#L156) · [c](bank4/ganon.c#L119)]
 ```c
     u8 timer = ObjTimer[ganon_index];
     if (timer == 0) {
@@ -4334,7 +4334,7 @@ players camp the bottom corners and swing: half the time he reappears inside the
     Ganon_RandomizeLocation(ganon_index);    /* falls in */
 ```
 
-`Ganon_RandomizeLocation` [[asm](../asm/bank4/ganon.asm#L180) | [c](bank4/ganon.c#L148)]
+`Ganon_RandomizeLocation` [[asm](../asm/bank4/ganon.asm#L180) · [c](bank4/ganon.c#L148)]
 ```c
     ObjY[ganon_index] = GanonStartY;
     ObjX[ganon_index] = Ganon_StartXs[FrameCounter & 1];
@@ -4355,7 +4355,7 @@ Since the spot is fixed on frame H+63 after a hit on frame H, a hit on an even f
 odd frame, and the same "frame parity" teleport always picks X $B0. Every time you miss the brown window,
 Ganon restarts invisible in the bottom-right corner.
 
-**Why, in the code.** `Ganon_UpdateBrownState` [[asm](../asm/bank4/ganon.asm#L234) | [c](bank4/ganon.c#L183)]:
+**Why, in the code.** `Ganon_UpdateBrownState` [[asm](../asm/bank4/ganon.asm#L234) · [c](bank4/ganon.c#L183)]:
 ```c
     bool odd_frame = FrameCounter & 1;
     if (odd_frame && --ObjState[ganon_index] == GanonState_Blue) {
@@ -4382,7 +4382,7 @@ Your first hit must come at least 1 frame after the fireball, and its lateness p
 at most 64 frames in total for him to never fire during the sword phase (4 hits with the magic sword, 8 white,
 15 wooden).
 
-**Why, in the code.** `Ganon_MoveAndShoot` [[asm](../asm/bank4/ganon.asm#L195) | [c](bank4/ganon.c#L162)]:
+**Why, in the code.** `Ganon_MoveAndShoot` [[asm](../asm/bank4/ganon.asm#L195) · [c](bank4/ganon.c#L162)]:
 ```c
     ObjRemDistance[ganon_index] = WizzrobePassThrough;
     Wizzrobe_Blue_TurnSometimesAndMoveAndCheckTile(ganon_index);
@@ -4392,7 +4392,7 @@ at most 64 frames in total for him to never fire during the sword phase (4 hits 
     u8 fireball_index;
     Fireball_Shoot(BossFireball, &ganon_index, &fireball_index);
 ```
-and `Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) | [c](bank4/ganon-draw-collisions.c#L216)]: `ObjTimer[ganon_index] =
+and `Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) · [c](bank4/ganon-draw-collisions.c#L216)]: `ObjTimer[ganon_index] =
 HitShowTime;` ($40). Collisions run before the shot in the same frame, so a hit on a "fireball frame" cancels
 that fireball, but then he fires the instant he reappears 64 frames later.
 
@@ -4413,9 +4413,9 @@ Triforce scene, and doesn't move until his turn counter first reaches 64 (frame 
 grid when he turns. Walls bounce him back; blocks and water don't stop him (borrowed Blue Wizzrobe movement).
 His start spot is just the spawn spot the room handed to slot 1. That spot depends on the room's history; on the usual route it is always ($50,$5D) (827 of 827 real arrivals).
 
-**Why, in the code.** `Wizzrobe_Blue_TurnTowardLink` [[asm](../asm/bank4/wizzrobe.asm#L241) | [c](bank4/wizzrobe.c#L223)]:
+**Why, in the code.** `Wizzrobe_Blue_TurnTowardLink` [[asm](../asm/bank4/wizzrobe.asm#L241) · [c](bank4/wizzrobe.c#L223)]:
 
-`Wizzrobe_Blue_TurnTowardLink` [[asm](../asm/bank4/wizzrobe.asm#L241) | [c](bank4/wizzrobe.c#L223)]
+`Wizzrobe_Blue_TurnTowardLink` [[asm](../asm/bank4/wizzrobe.asm#L241) · [c](bank4/wizzrobe.c#L223)]
 ```c
     if (Wizzrobe_ObjBlueTurnCounter[wizzrobe_index] & TurnAxisBit)
         dir = ObjY[wizzrobe_index] >= ObjY[Link_Id] ? Dir_Up : Dir_Down;
@@ -4426,7 +4426,7 @@ His start spot is just the spawn spot the room handed to slot 1. That spot depen
     ObjDir[wizzrobe_index] = dir;
     Wizzrobe_Blue_AlignWithNearestSquare(wizzrobe_index);
 ```
-`Ganon_Init` [[asm](../asm/bank4/patra-ganon-inits.asm#L96) | [c](bank4/patra-ganon-inits.c#L61)], sets no position. [enemies.md](../docs/enemies.md) (Ganon, observed in play) records the first step at
+`Ganon_Init` [[asm](../asm/bank4/patra-ganon-inits.asm#L96) · [c](bank4/patra-ganon-inits.c#L61)], sets no position. [enemies.md](../docs/enemies.md) (Ganon, observed in play) records the first step at
 frame 63 in 440/440 turns.
 
 **How a player would see it.** He stays where you last saw him for 63 frames after control returns, then steps
@@ -4451,14 +4451,14 @@ anywhere he is, and his touch (4 hearts before rings) works while invisible. Whi
 nothing can hurt him. The pose you see when he is revealed is effectively random: his animation steps every
 frame while unseen.
 
-**Why, in the code.** `Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) | [c](bank4/ganon-draw-collisions.c#L216)]:
+**Why, in the code.** `Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) · [c](bank4/ganon-draw-collisions.c#L216)]:
 ```c
     /* Blue. Visible after a hit: nothing hurts him. */
     if (ObjTimer[ganon_index] != 0)
         return ganon_index;
     Sword_CheckMonsterCollision(ganon_index, Sword_Id);
 ```
-The touch test at the top runs whenever Link's invincibility timer is 0. `Ganon_MoveAndShoot` [[asm](../asm/bank4/ganon.asm#L195) | [c](bank4/ganon.c#L162)]:
+The touch test at the top runs whenever Link's invincibility timer is 0. `Ganon_MoveAndShoot` [[asm](../asm/bank4/ganon.asm#L195) · [c](bank4/ganon.c#L162)]:
 `if (++Ganon_ObjAnimationFrame[ganon_index] == GanonAnimFrames) ... = 0;` every invisible frame.
 
 **Interest:** ★★ inverts the intuition (visible = safe for him).
@@ -4474,9 +4474,9 @@ extended) while he is blue, and a flying arrow while he is brown, and only if yo
 beams, the Magic Rod (swing or shot), bombs, fire and the boomerang are never even looked at; a wooden arrow
 passes straight through brown Ganon.
 
-**Why, in the code.** `Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) | [c](bank4/ganon-draw-collisions.c#L216)]:
+**Why, in the code.** `Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) · [c](bank4/ganon-draw-collisions.c#L216)]:
 
-`Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) | [c](bank4/ganon-draw-collisions.c#L216)]
+`Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) · [c](bank4/ganon-draw-collisions.c#L216)]
 ```c
     if (ObjState[ganon_index] != 0) {
         /* asm:Ganon_CheckCollisions@CheckArrowCollision: brown. */
@@ -4489,7 +4489,7 @@ passes straight through brown Ganon.
     /* ... */
     Sword_CheckMonsterCollision(ganon_index, Sword_Id);
 ```
-(The mask $FA set in `Ganon_Init` [[asm](../asm/bank4/patra-ganon-inits.asm#L96) | [c](bank4/patra-ganon-inits.c#L61)], would allow sword-class and arrow, but the
+(The mask $FA set in `Ganon_Init` [[asm](../asm/bank4/patra-ganon-inits.asm#L96) · [c](bank4/patra-ganon-inits.c#L61)], would allow sword-class and arrow, but the
 routine never offers him anything else.)
 
 **Interest:** ★★ the rod and beams being useless is a good "don't bother" fact.
@@ -4504,7 +4504,7 @@ turns brown where he stands. He then stands still for about 510 frames (8.5 s), 
 ~96 frames, when he starts flickering as a warning. Miss with the silver arrow and the whole sword count
 starts over. The cancelled "death" still runs the kill bookkeeping (the 10-kill and 16-kill counters go up).
 
-**Why, in the code.** `Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) | [c](bank4/ganon-draw-collisions.c#L216)]:
+**Why, in the code.** `Ganon_CheckCollisions` [[asm](../asm/bank4/ganon-draw-collisions.asm#L360) · [c](bank4/ganon-draw-collisions.c#L216)]:
 ```c
     if (ObjMetastate[ganon_index] != Metastate_Normal) {
         /* HP used up: instead of dying he turns brown (his "death" was still counted as a kill). */
@@ -4513,8 +4513,8 @@ starts over. The cancelled "death" still runs the kill bookkeeping (the 10-kill 
         ganon_index = Ganon_AppendPaletteRowTransferRecord_Brown();
     }
 ```
-`Ganon_UpdateBrownState` [[asm](../asm/bank4/ganon.asm#L234) | [c](bank4/ganon.c#L183)]: `if (ObjState >= BrownSteadyState || odd_frame) Ganon_DrawBodyAndReturn(...)`
-($30: below it, odd frames only). Kill counting: `Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) | [c](bank1/weapon-damage-death.c#L159)].
+`Ganon_UpdateBrownState` [[asm](../asm/bank4/ganon.asm#L234) · [c](bank4/ganon.c#L183)]: `if (ObjState >= BrownSteadyState || odd_frame) Ganon_DrawBodyAndReturn(...)`
+($30: below it, odd frames only). Kill counting: `Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) · [c](bank1/weapon-damage-death.c#L159)].
 
 **Interest:** ★★ the flicker tell and the full refill.
 **Probably known?** Refill: common. Flicker timing: niche.
@@ -4526,9 +4526,9 @@ starts over. The cancelled "death" still runs the kill bookkeeping (the 10-kill 
 **What happens.** Each fireball spawns 4 px right of Ganon's top-left corner and hovers for ~16 frames before
 launching, so it marks where invisible Ganon is. They are type $56, which no shield parries.
 
-**Why, in the code.** `Fireball_Shoot` [[asm](../asm/bank4/monster-shots-fireballs.asm#L58) | [c](bank4/monster-shots-fireballs.c#L37)]:
+**Why, in the code.** `Fireball_Shoot` [[asm](../asm/bank4/monster-shots-fireballs.asm#L58) · [c](bank4/monster-shots-fireballs.c#L37)]:
 `ObjX[fireball_index] = ObjX[shooter] + FireballOffsetX; ObjY[fireball_index] = ObjY[shooter];`;
-`FireballWaitTime` $10. Shield rule: `Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) | [c](bank1/link-collision-harm.c#L63)]:
+`FireballWaitTime` $10. Shield rule: `Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) · [c](bank1/link-collision-harm.c#L63)]:
 `if (type == AimedFireball || ...) return Link_HarmByObjType(obj_index);`.
 
 **Interest:** ★★ the classic tell, now with offsets.
@@ -4544,7 +4544,7 @@ The eight light rays are written into object slots 2-9 without checking what is 
 is never destroyed (the ashes stay forever). The Triforce of Power appears at the ashes 160 frames after the
 arrow.
 
-**Why, in the code.** `Ganon_UpdateDying` [[asm](../asm/bank4/ganon.asm#L271) | [c](bank4/ganon.c#L212)]:
+**Why, in the code.** `Ganon_UpdateDying` [[asm](../asm/bank4/ganon.asm#L271) · [c](bank4/ganon.c#L212)]:
 ```c
         bool carry = Ganon_AppendPaletteRowTransferRecord_Triforce(&ganon_index);
         u16 x = ObjX[ganon_index] + AshesOffsetX + carry;
@@ -4567,8 +4567,8 @@ top-left (the head). Link is hurt only when his middle is within 8 px of the hea
 is tested against that same point. You can stand overlapping its lower body and legs without damage, and
 sword hits there do nothing.
 
-**Why, in the code.** `Aquamentus_Update` [[asm](../asm/bank4/aquamentus.asm#L54) | [c](bank4/aquamentus.c#L49)] calls the standard `Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) | [c](bank1/monster-collisions.c#L59)],
-which uses `Obj_GetMiddle` [[asm](../asm/bank1/monster-collisions.asm#L173) | [c](bank1/monster-collisions.c#L105)]: `MiddleX = ObjX + 8; MiddleY =
+**Why, in the code.** `Aquamentus_Update` [[asm](../asm/bank4/aquamentus.asm#L54) · [c](bank4/aquamentus.c#L49)] calls the standard `Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) · [c](bank1/monster-collisions.c#L59)],
+which uses `Obj_GetMiddle` [[asm](../asm/bank1/monster-collisions.asm#L173) · [c](bank1/monster-collisions.c#L105)]: `MiddleX = ObjX + 8; MiddleY =
 ObjY + 8;`. The six sprites are drawn at offsets X 0/8/16, Y 0/16 (`Aquamentus_SpriteOffsetsX` [[asm](../asm/bank4/aquamentus.asm#L249)]/Y); the face
 tile is sprite 0, at (0,0).
 
@@ -4589,19 +4589,19 @@ tile is sprite 0, at (0,0).
 volley, a reliable tell. It paces 1 pixel every 8th frame (tied to the global frame counter), in legs of 7 or 15
 pixels, never leaving X $87-$C8.
 
-**Why, in the code.** `Aquamentus_Shoot` [[asm](../asm/bank4/aquamentus.asm#L166) | [c](bank4/aquamentus.c#L120)] and `Aquamentus_Draw` [[asm](../asm/bank4/aquamentus.asm#L258) | [c](bank4/aquamentus.c#L165)]:
+**Why, in the code.** `Aquamentus_Shoot` [[asm](../asm/bank4/aquamentus.asm#L166) · [c](bank4/aquamentus.c#L120)] and `Aquamentus_Draw` [[asm](../asm/bank4/aquamentus.asm#L258) · [c](bank4/aquamentus.c#L165)]:
 
-`Aquamentus_Shoot` [[asm](../asm/bank4/aquamentus.asm#L166) | [c](bank4/aquamentus.c#L120)]
+`Aquamentus_Shoot` [[asm](../asm/bank4/aquamentus.asm#L166) · [c](bank4/aquamentus.c#L120)]
 ```c
     ObjTimer[aquamentus_index] = Random[aquamentus_index] | VolleyDelayBits;
 ```
 
-`Aquamentus_Draw` [[asm](../asm/bank4/aquamentus.asm#L258) | [c](bank4/aquamentus.c#L165)]
+`Aquamentus_Draw` [[asm](../asm/bank4/aquamentus.asm#L258) · [c](bank4/aquamentus.c#L165)]
 ```c
         if (face_tile && ObjTimer[aquamentus_index] < MouthOpenTime)
             tile = MouthOpenTile;
 ```
-`Aquamentus_Move` [[asm](../asm/bank4/aquamentus.asm#L86) | [c](bank4/aquamentus.c#L82)]: `if ((FrameCounter & MoveFrameMask) != 0) return;` ($07).
+`Aquamentus_Move` [[asm](../asm/bank4/aquamentus.asm#L86) · [c](bank4/aquamentus.c#L82)]: `if ((FrameCounter & MoveFrameMask) != 0) return;` ($07).
 
 **Interest:** ★★ a clean "it only looks random" fact.
 **Probably known?** Likely new.
@@ -4617,9 +4617,9 @@ whoever fired it, using a per-slot byte shared with other monster variables; (b)
 Aquamentus is dying, the fireballs in flight stop curving and fly straight. With no free slot, the shoot routine
 hands back slot 0 and the step byte is written into Link's entry of that shared array (harmless).
 
-**Why, in the code.** `Aquamentus_Shoot` [[asm](../asm/bank4/aquamentus.asm#L166) | [c](bank4/aquamentus.c#L120)]:
+**Why, in the code.** `Aquamentus_Shoot` [[asm](../asm/bank4/aquamentus.asm#L166) · [c](bank4/aquamentus.c#L120)]:
 
-`Aquamentus_Shoot` [[asm](../asm/bank4/aquamentus.asm#L166) | [c](bank4/aquamentus.c#L120)]
+`Aquamentus_Shoot` [[asm](../asm/bank4/aquamentus.asm#L166) · [c](bank4/aquamentus.c#L120)]
 ```c
         for (s8 slot = LastMonster_Id; slot >= 0; slot--) {
             if (ObjType[slot] != Fireball)
@@ -4629,7 +4629,7 @@ hands back slot 0 and the step byte is written into Link's entry of that shared 
             ObjY[slot] += FireballYStep[slot];
         }
 ```
-and `Aquamentus_Update` [[asm](../asm/bank4/aquamentus.asm#L54) | [c](bank4/aquamentus.c#L49)]: `if (InvClock == 0) { Aquamentus_Move(...); Aquamentus_Shoot(...); }`.
+and `Aquamentus_Update` [[asm](../asm/bank4/aquamentus.asm#L54) · [c](bank4/aquamentus.c#L49)]: `if (InvClock == 0) { Aquamentus_Move(...); Aquamentus_Shoot(...); }`.
 
 **Interest:** ★★ "the dragon steers its own fireballs".
 **Probably known?** Likely new.
@@ -4646,9 +4646,9 @@ exploding). Dodongo code only ever looks at the first bomb slot: a bomb in the s
 its blast never stuns a Dodongo. (A Dodongo never looks for bombs: it walks as an ordinary wanderer, turning at
 random, and only reacts to a bomb that happens to lie just ahead of its centre, or to a blast within 12 pixels.)
 
-**Why, in the code.** `Dodongo_CheckBombHit` [[asm](../asm/bank4/dodongo.asm#L400) | [c](bank4/dodongo.c#L290)]:
+**Why, in the code.** `Dodongo_CheckBombHit` [[asm](../asm/bank4/dodongo.asm#L400) · [c](bank4/dodongo.c#L290)]:
 
-`Dodongo_CheckBombHit` [[asm](../asm/bank4/dodongo.asm#L400) | [c](bank4/dodongo.c#L290)]
+`Dodongo_CheckBombHit` [[asm](../asm/bank4/dodongo.asm#L400) · [c](bank4/dodongo.c#L290)]
 ```c
     sum = ObjX[FirstBomb_Id] + CentreOffset + carry;
     /* ... */
@@ -4675,9 +4675,9 @@ forces the next drop to be a bomb (it sets the help counter to 10 with the bomb 
 the table. Neither death counts as a kill. Separately: the Dodongo only ever looks at bomb slot `$10`. A bomb dropped while the
 first is still exploding goes into slot `$11`, and the Dodongo neither eats it nor is dazed by it.
 
-**Why, in the code.** `Dodongo_CheckCollisions` [[asm](../asm/bank4/dodongo.asm#L296) | [c](bank4/dodongo.c#L232)] and `Dodongo_CheckBombHit` [[asm](../asm/bank4/dodongo.asm#L400) | [c](bank4/dodongo.c#L290)] (all reads from `FirstBomb_Id`).
+**Why, in the code.** `Dodongo_CheckCollisions` [[asm](../asm/bank4/dodongo.asm#L296) · [c](bank4/dodongo.c#L232)] and `Dodongo_CheckBombHit` [[asm](../asm/bank4/dodongo.asm#L400) · [c](bank4/dodongo.c#L290)] (all reads from `FirstBomb_Id`).
 
-`Dodongo_CheckBombHit` [[asm](../asm/bank4/dodongo.asm#L400) | [c](bank4/dodongo.c#L290)]
+`Dodongo_CheckBombHit` [[asm](../asm/bank4/dodongo.asm#L400) · [c](bank4/dodongo.c#L290)]
 ```c
     u8 bomb_state = ObjState[FirstBomb_Id];
     /* ... */
@@ -4685,13 +4685,13 @@ first is still exploding goes into slot `$11`, and the Dodongo neither eats it n
         Dodongo_TryEatBomb(dodongo_index);
 ```
 
-`Dodongo_CheckCollisions` [[asm](../asm/bank4/dodongo.asm#L296) | [c](bank4/dodongo.c#L232)]
+`Dodongo_CheckCollisions` [[asm](../asm/bank4/dodongo.asm#L296) · [c](bank4/dodongo.c#L232)]
 ```c
     Dodongo_State1Bloated_Die(dodongo_index);
     HelpDropCount = ForcedBombDrop;
     IsHelpDropBomb = ForcedBombDrop;
 ```
-`Dodongo_CheckCollisions` [[asm](../asm/bank4/dodongo.asm#L296) | [c](bank4/dodongo.c#L232)], `Dodongo_State1Bloated_Die` [[asm](../asm/bank4/dodongo.asm#L271) | [c](bank4/dodongo.c#L208)], `Dodongo_CheckBombHit` [[asm](../asm/bank4/dodongo.asm#L400) | [c](bank4/dodongo.c#L290)], `Bomb_Wield` [[asm](../asm/bank1/bomb-candle-wield.asm#L63) | [c](bank1/bomb-candle-wield.c#L48)] (slot choice).
+`Dodongo_CheckCollisions` [[asm](../asm/bank4/dodongo.asm#L296) · [c](bank4/dodongo.c#L232)], `Dodongo_State1Bloated_Die` [[asm](../asm/bank4/dodongo.asm#L271) · [c](bank4/dodongo.c#L208)], `Dodongo_CheckBombHit` [[asm](../asm/bank4/dodongo.asm#L400) · [c](bank4/dodongo.c#L290)], `Bomb_Wield` [[asm](../asm/bank1/bomb-candle-wield.asm#L63) · [c](bank1/bomb-candle-wield.c#L48)] (slot choice).
 
 **How a player would see it.** Bomb once, stab: a bomb drops (refund). Drop two bombs in quick succession in front of a
 Dodongo: it walks over the second.
@@ -4707,13 +4707,13 @@ The bomb kill uses neither the counters nor the kill tally (it is not even count
 16th-kill drops) and gets an ordinary 41% roll from the fairy-heavy group 3. HP ($F0) plays no part: the
 sword death is triggered by the knockback's invincibility timer, not by damage.
 
-**Why, in the code.** `Dodongo_CheckCollisions` [[asm](../asm/bank4/dodongo.asm#L296) | [c](bank4/dodongo.c#L232)]:
+**Why, in the code.** `Dodongo_CheckCollisions` [[asm](../asm/bank4/dodongo.asm#L296) · [c](bank4/dodongo.c#L232)]:
 ```c
     Dodongo_State1Bloated_Die(dodongo_index);
     HelpDropCount = ForcedBombDrop;
     IsHelpDropBomb = ForcedBombDrop;
 ```
-and `Dodongo_State1Bloated_Die` [[asm](../asm/bank4/dodongo.asm#L271) | [c](bank4/dodongo.c#L208)] calls `DeadDummy_StartDeathSparkle` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L139) | [c](bank7/object-stubs-destroy-monster.c#L130)] directly, bypassing `Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) | [c](bank1/weapon-damage-death.c#L159)].
+and `Dodongo_State1Bloated_Die` [[asm](../asm/bank4/dodongo.asm#L271) · [c](bank4/dodongo.c#L208)] calls `DeadDummy_StartDeathSparkle` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L139) · [c](bank7/object-stubs-destroy-monster.c#L130)] directly, bypassing `Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) · [c](bank1/weapon-damage-death.c#L159)].
 
 **How a player would see it.** 1 bomb spent, 1 bomb back (observed in play, per [enemies.md](../docs/enemies.md): the drop was item $00) vs. 2 bombs
 for a random heart/fairy/rupee.
@@ -4730,9 +4730,9 @@ the "tink"), and only if it is stunned is the sword slot tested again with the s
 stab plays a parry sound and kills in the same frame, and the beam and the Magic Rod can never kill it, stunned
 or not.
 
-**Why, in the code.** `Dodongo_CheckCollisionsStandardSize` [[asm](../asm/bank4/dodongo.asm#L347) | [c](bank4/dodongo.c#L269)]:
+**Why, in the code.** `Dodongo_CheckCollisionsStandardSize` [[asm](../asm/bank4/dodongo.asm#L347) · [c](bank4/dodongo.c#L269)]:
 
-`Dodongo_CheckCollisionsStandardSize` [[asm](../asm/bank4/dodongo.asm#L347) | [c](bank4/dodongo.c#L269)]
+`Dodongo_CheckCollisionsStandardSize` [[asm](../asm/bank4/dodongo.asm#L347) · [c](bank4/dodongo.c#L269)]
 ```c
     ObjInvincibilityMask[dodongo_index] = ImmuneToAll;
     u8 unused_y = Unused;                    /* Y is only handed back */
@@ -4756,9 +4756,9 @@ drawn 16 px wide at that same position. The walking code temporarily adds 16 to 
 tiles and its "lined up with Link" window one column to the right of where it is drawn. A separate patch turns
 any Dodongo found left of X $20 to face right.
 
-**Why, in the code.** `Dodongo_State0Move` [[asm](../asm/bank4/dodongo.asm#L125) | [c](bank4/dodongo.c#L111)] (`Dodongo_State0Move` [[asm](../asm/bank4/dodongo.asm#L125) | [c](bank4/dodongo.c#L111)]; asm `AND #$0D`):
+**Why, in the code.** `Dodongo_State0Move` [[asm](../asm/bank4/dodongo.asm#L125) · [c](bank4/dodongo.c#L111)] (`Dodongo_State0Move` [[asm](../asm/bank4/dodongo.asm#L125) · [c](bank4/dodongo.c#L111)]; asm `AND #$0D`):
 
-`Dodongo_State0Move` [[asm](../asm/bank4/dodongo.asm#L125) | [c](bank4/dodongo.c#L111)]
+`Dodongo_State0Move` [[asm](../asm/bank4/dodongo.asm#L125) · [c](bank4/dodongo.c#L111)]
 ```c
     if (ObjDir[dodongo_index] & WalkShiftDirs) {
         ObjX[dodongo_index] += HalfWidth;
@@ -4788,7 +4788,7 @@ any Dodongo found left of X $20 to face right.
 soon as one of them has died, whatever is left. A big Digdogger of type $38 splits into three small ones; kill
 one, step out and back in, and the room is empty (and its shutters open). Lanmola gets its own variant (C140).
 
-**Why, in the code.** `RoomHistory_SaveKillCountUW` [[asm](../asm/bank5/room-history-uw.asm#L110)] ([asm/bank5/room-history-uw.asm](../asm/bank5/room-history-uw.asm)):
+**Why, in the code.** `RoomHistory_SaveKillCountUW` [[asm](../asm/bank5/room-history-uw.asm#L110) · [c](bank5/room-history-uw.c#L77)] ([asm/bank5/room-history-uw.asm](../asm/bank5/room-history-uw.asm)):
 ```asm
     LDY RoomObjTemplateType
     CPY #$32
@@ -4801,7 +4801,7 @@ one, step out and back in, and the room is empty (and its shutters open). Lanmol
     BCC @StoreMax               ; one kill of a boss type: all dead
 ```
 The split keeps the room's template type $38 and sets `RoomObjCount = ChildDigdoggerCount`
-([bank4/digdogger.c](bank4/digdogger.c), [`Digdogger_HandleFlute@MakeChildren`](../asm/bank4/digdogger.asm#L128)).
+([bank4/digdogger.c](bank4/digdogger.c), `Digdogger_HandleFlute@MakeChildren` [[asm](../asm/bank4/digdogger.asm#L128) · [c](bank4/digdogger.c#L90)]).
 
 **How a player would see it.** 7x1c (three children; its way out is the W key door Link came in by) and 7x39: kill one, leave,
 re-enter, done. The children start stacked on the big one's spot and spread within about 40 frames; a stab on the stack hurts all three, so to kill only one you must wait for them to spread.
@@ -4819,9 +4819,9 @@ test: no sound, no stun, no knockback; weapons pass through. Only its touch (2 h
 (timer $30, $20, $10) when it is drawn big and can touch you. Each small Digdogger asks for a roar when it is born,
 because each child runs the parent's init (which also resets the children count to 3), but on the split frame the boss death cry overwrites those requests, so no roar is heard.
 
-**Why, in the code.** `Digdogger_HandleFlute` [[asm](../asm/bank4/digdogger.asm#L91) | [c](bank4/digdogger.c#L59)] ([`Digdogger_HandleFlute@Shrinking`](../asm/bank4/digdogger.asm#L108)):
+**Why, in the code.** `Digdogger_HandleFlute` [[asm](../asm/bank4/digdogger.asm#L91) · [c](bank4/digdogger.c#L59)] (`Digdogger_HandleFlute@Shrinking` [[asm](../asm/bank4/digdogger.asm#L108) · [c](bank4/digdogger.c#L73)]):
 
-`Digdogger_HandleFlute` [[asm](../asm/bank4/digdogger.asm#L91) | [c](bank4/digdogger.c#L59)]
+`Digdogger_HandleFlute` [[asm](../asm/bank4/digdogger.asm#L91) · [c](bank4/digdogger.c#L59)]
 ```c
         if ((timer & ShrinkToggleMask) == 0) {
             Digdogger_ObjIsChild[digdogger_index] ^= 1;
@@ -4833,7 +4833,7 @@ because each child runs the parent's init (which also resets the children count 
         Digdogger_DrawAsLittle(digdogger_index);
 ```
 Children: `Digdogger_InitWith3Children(child_index);` (it sets `SampleRequest = Sample_BigRoar` and
-`ChildDigdoggerCount = 3`). Weapon skip: [bank1/monster-collisions.c](bank1/monster-collisions.c), ObjAttr bit $20 (`Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) | [c](bank1/monster-collisions.c#L59)]).
+`ChildDigdoggerCount = 3`). Weapon skip: [bank1/monster-collisions.c](bank1/monster-collisions.c), ObjAttr bit $20 (`Collision_CheckMonsterVsWeaponsAndLink` [[asm](../asm/bank1/monster-collisions.asm#L101) · [c](bank1/monster-collisions.c#L59)]).
 **Interest:** ★★ how the recorder "split" works on screen.
 **Probably known?** Niche.
 **Possible in real play?** in play.
@@ -4847,9 +4847,9 @@ Children: `Digdogger_InitWith3Children(child_index);` (it sets `SampleRequest = 
 fraction move it, so the big one visibly steps between 0.25, 0.375 and 0.5 px/f. Small ones go 1.25-1.5 px/f
 per axis, and a diagonal applies the full amount on both axes: about 2 px/f diagonally, faster than Link.
 
-**Why, in the code.** `Digdogger_Move` [[asm](../asm/bank4/digdogger.asm#L437) | [c](bank4/digdogger.c#L331)]:
+**Why, in the code.** `Digdogger_Move` [[asm](../asm/bank4/digdogger.asm#L437) · [c](bank4/digdogger.c#L331)]:
 
-`Digdogger_Move` [[asm](../asm/bank4/digdogger.asm#L437) | [c](bank4/digdogger.c#L331)]
+`Digdogger_Move` [[asm](../asm/bank4/digdogger.asm#L437) · [c](bank4/digdogger.c#L331)]
 ```c
     u16 fraction = (Digdogger_ObjSpeedFrac[digdogger_index] & SpeedCountingBits)
                  + Digdogger_ObjPosFrac[digdogger_index];
@@ -4881,10 +4881,10 @@ invincibility timer are not swapped per neck. So all attached heads share one HP
 head counts toward whichever head takes the final blow, and after any hit, *every* head is invincible (and
 harmless) for ~32 frames. The first head falls after $A0 total damage, every later one after $60.
 
-**Why, in the code.** `Gleeok_Update` [[asm](../asm/bank4/gleeok.asm#L175) | [c](bank4/gleeok.c#L120)] ([`Gleeok_Update@LoadNeckBytes`](../asm/bank4/gleeok.asm#L195)) copies only X, Y and the head
+**Why, in the code.** `Gleeok_Update` [[asm](../asm/bank4/gleeok.asm#L175) · [c](bank4/gleeok.c#L120)] (`Gleeok_Update@LoadNeckBytes` [[asm](../asm/bank4/gleeok.asm#L195) · [c](bank4/gleeok.c#L129)]) copies only X, Y and the head
 movement block per neck:
 
-`Gleeok_Update` [[asm](../asm/bank4/gleeok.asm#L175) | [c](bank4/gleeok.c#L120)]
+`Gleeok_Update` [[asm](../asm/bank4/gleeok.asm#L175) · [c](bank4/gleeok.c#L120)]
 ```c
         for (s8 k = NeckLength - 1; k >= 0; k--) {
             ObjX[1 + k] = MEM[(u16)(W16(NeckXsPtr) + k)];
@@ -4892,7 +4892,7 @@ movement block per neck:
             Gleeok_CurHeadInfo[k] = MEM[(u16)(W16(HeadInfoPtr) + k)];
         }
 ```
-`Gleeok_CheckSegmentCollisions` [[asm](../asm/bank4/gleeok-head-body.asm#L128) | [c](bank4/gleeok-head-body.c#L105)]: on a cut,
+`Gleeok_CheckSegmentCollisions` [[asm](../asm/bank4/gleeok-head-body.asm#L128) · [c](bank4/gleeok-head-body.c#L105)]: on a cut,
 `ObjHP[segment] = NextHeadHp; /* $60 */`.
 
 **How a player would see it.** Spread hits across heads and one suddenly pops off. White sword: 5 hits for the
@@ -4916,7 +4916,7 @@ the red). Neck bases and flying heads do a normal full heart.
 Damage_ObjTypeDamageToLink:
     .BYTE $60, $02, $01, $80, $80, $01, $80, $80
 ```
-`Obj_GetMiddle` [[asm](../asm/bank1/monster-collisions.asm#L173) | [c](bank1/monster-collisions.c#L105)] "runs into the first byte of
+`Obj_GetMiddle` [[asm](../asm/bank1/monster-collisions.asm#L173) · [c](bank1/monster-collisions.c#L105)] "runs into the first byte of
 Damage_ObjTypeDamageToLink, $60, the RTS opcode"; [bank4/gleeok-head-body.c](bank4/gleeok-head-body.c): "The head harms Link with type 0's
 damage ($60/256 of a heart: slot 5's type is 0)". Low nibble = whole hearts, high = sixteenths
 ([bank1/link-collision-harm.c](bank1/link-collision-harm.c), DamageHeartsMask/DamageFractionMask).
@@ -4937,9 +4937,9 @@ also the "damage" entry for object type 0 (no object). Related: the starting-HP 
 read their HP nibble out of the code that follows the table (dungeon persons, shots), which the game then ignores or
 overwrites.
 
-**Why, in the code.** `Obj_GetMiddle` [[asm](../asm/bank1/monster-collisions.asm#L173) | [c](bank1/monster-collisions.c#L105)]; `Obj_TypeHpPairs` [[asm](../asm/bank7/object-update-table.asm#L107)] note in [asm/bank7/object-update-table.asm](../asm/bank7/object-update-table.asm).
+**Why, in the code.** `Obj_GetMiddle` [[asm](../asm/bank1/monster-collisions.asm#L173) · [c](bank1/monster-collisions.c#L105)]; `Obj_TypeHpPairs` [[asm](../asm/bank7/object-update-table.asm#L107)] note in [asm/bank7/object-update-table.asm](../asm/bank7/object-update-table.asm).
 
-`Obj_GetMiddle` [[asm](../asm/bank1/monster-collisions.asm#L173) | [c](bank1/monster-collisions.c#L105)]
+`Obj_GetMiddle` [[asm](../asm/bank1/monster-collisions.asm#L173) · [c](bank1/monster-collisions.c#L105)]
 ```c
     MiddleX = ObjX[obj_index] + half_width;
     MiddleY = ObjY[obj_index] + ObjHalfSize;
@@ -4957,7 +4957,7 @@ overwrites.
 always takes the highest free slot, which is then $0B. So the whole boss has at most one fireball in the air.
 Attached heads move only on every 4th frame (one neck per frame) and roll 1 in 8 to shoot on their move frame.
 
-**Why, in the code.** `Gleeok_Update` [[asm](../asm/bank4/gleeok.asm#L175) | [c](bank4/gleeok.c#L120)]:
+**Why, in the code.** `Gleeok_Update` [[asm](../asm/bank4/gleeok.asm#L175) · [c](bank4/gleeok.c#L120)]:
 ```c
         MovingNeck = FrameCounter & NeckMoveFrameMask;
         if (neck_index == MovingNeck) {
@@ -4966,7 +4966,7 @@ Attached heads move only on every 4th frame (one neck per frame) and roll 1 in 8
             /* ... */
             }
 ```
-and the same `ObjType[FireballSlot_Id] == 0` test in `Gleeok_UpdateFlyingHead` [[asm](../asm/bank4/gleeok.asm#L78) | [c](bank4/gleeok.c#L64)].
+and the same `ObjType[FireballSlot_Id] == 0` test in `Gleeok_UpdateFlyingHead` [[asm](../asm/bank4/gleeok.asm#L78) · [c](bank4/gleeok.c#L64)].
 **Interest:** ★★ reassuring for players fighting the 4-headed one.
 **Probably known?** Likely new.
 **Possible in real play?** in play.
@@ -4980,7 +4980,7 @@ Once its HP is used up, every further hit is a cancelled kill that still adds to
 Since Gleeok's own drop is decided when it dies, you can in principle steer that drop (force 5 rupees, or a
 fairy at exactly 16) by tapping a neck base, as long as nothing harms Link meanwhile: being hurt zeroes both counters, and the bites come at the base.
 
-**Why, in the code.** `Gleeok_CheckSegmentCollisions` [[asm](../asm/bank4/gleeok-head-body.asm#L128) | [c](bank4/gleeok-head-body.c#L105)]:
+**Why, in the code.** `Gleeok_CheckSegmentCollisions` [[asm](../asm/bank4/gleeok-head-body.asm#L128) · [c](bank4/gleeok-head-body.c#L105)]:
 ```c
         if (segment == Base_Id) {
             /* ... */
@@ -4988,7 +4988,7 @@ fairy at exactly 16) by tapping a neck base, as long as nothing harms Link meanw
                 /* ... */
                 }
 ```
-Kill counting is in `Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) | [c](bank1/weapon-damage-death.c#L159)]: `WorldKillCount++;
+Kill counting is in `Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) · [c](bank1/weapon-damage-death.c#L159)]: `WorldKillCount++;
 if (HelpDropCount < HelpDropKills) HelpDropCount++;`. The middle neck segments are drawn only: no hit, no touch.
 
 **Interest:** ★★ drop manipulation via an invincible body part; walkable necks are a bonus.
@@ -5005,9 +5005,9 @@ contract vertically. (b) Type $42, a one-necked Gleeok, is fully supported by th
 either quest, and would get the wrong palette (the palette table lists only $43-$45). (c) Each neck stores a
 sixth segment that is loaded and saved every frame but never read.
 
-**Why, in the code.** `Gleeok_StretchNeck` [[asm](../asm/bank4/gleeok.asm#L493) | [c](bank4/gleeok.c#L287)]:
+**Why, in the code.** `Gleeok_StretchNeck` [[asm](../asm/bank4/gleeok.asm#L493) · [c](bank4/gleeok.c#L287)]:
 
-`Gleeok_StretchNeck` [[asm](../asm/bank4/gleeok.asm#L493) | [c](bank4/gleeok.c#L287)]
+`Gleeok_StretchNeck` [[asm](../asm/bank4/gleeok.asm#L493) · [c](bank4/gleeok.c#L287)]
 ```c
     u8 dx = ObjX[3 + middle] - ObjX[3 + middle];
     u8 distance = Math_Abs(dx, dx & 0x80);
@@ -5031,9 +5031,9 @@ sixth segment that is loaded and saved every frame but never read.
 wanders. It can be hit, but its death, knockback and invincibility are undone every frame. When the last neck
 falls, slots 2-$0A are just emptied; the fireball in slot $0B survives the boss.
 
-**Why, in the code.** `Gleeok_InitFlyingHead` [[asm](../asm/bank4/gleeok-manhandla-gohma-inits.asm#L240) | [c](bank4/gleeok-manhandla-gohma-inits.c#L151)]:
+**Why, in the code.** `Gleeok_InitFlyingHead` [[asm](../asm/bank4/gleeok-manhandla-gohma-inits.asm#L240) · [c](bank4/gleeok-manhandla-gohma-inits.c#L151)]:
 `Keese_InitBlue(head_index); FlyerMaxSpeedFrac = FlyingHeadMaxSpeedFrac;` and [bank4/gleeok.c](bank4/gleeok.c),
-`Gleeok_UpdateFlyingHead` [[asm](../asm/bank4/gleeok.asm#L78) | [c](bank4/gleeok.c#L64)]: `u8 zero = Obj_ResetMetastate(head_index); Shove_SetDirAndDistance(zero, head_index);
+`Gleeok_UpdateFlyingHead` [[asm](../asm/bank4/gleeok.asm#L78) · [c](bank4/gleeok.c#L64)]: `u8 zero = Obj_ResetMetastate(head_index); Shove_SetDirAndDistance(zero, head_index);
 ObjInvincibilityTimer[head_index] = zero;`.
 **Interest:** ★★ "the flying heads are souped-up Keese".
 **Probably known?** Niche.
@@ -5049,7 +5049,7 @@ parts, while the eye is fully open (96 of the 128 frames of each opening), *and*
 A sideways arrow into the open eye does no damage but still gives Gohma ~32 frames of invulnerability. A real
 hit plays the same "tink" as a miss (the parry request is made after the damage).
 
-**Why, in the code.** `Gohma_HandleWeaponCollision` [[asm](../asm/bank4/gohma.asm#L367) | [c](bank4/gohma.c#L195)]:
+**Why, in the code.** `Gohma_HandleWeaponCollision` [[asm](../asm/bank4/gohma.asm#L367) · [c](bank4/gohma.c#L195)]:
 ```c
     bool eye_part = Part == EyePartA || Part == EyePartB;
     if (eye_part && Gohma_ObjEyeState[gohma_index] == EyeFullyOpen && ObjDir[weapon_index] == Dir_Up) {
@@ -5059,7 +5059,7 @@ hit plays the same "tink" as a miss (the parry request is made after the damage)
     }
     Tune0Request = Tune0_Parry;
 ```
-Invulnerability on any eye-part arrow with the eye open: `Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) | [c](bank1/shove-knockback.c#L44)] (Gohma case).
+Invulnerability on any eye-part arrow with the eye open: `Shove_Begin` [[asm](../asm/bank1/shove-knockback.asm#L65) · [c](bank1/shove-knockback.c#L44)] (Gohma case).
 Gohma also moves only right, left or down from its start ($80,$70), always returning; it never goes above it.
 
 **Interest:** ★★ the "up only" rule and the misleading sound.
@@ -5075,9 +5075,9 @@ timer starts at 1, so the first fireball also leaves immediately. Afterwards the
 with a clock it still walks, blinks and fires (its fireballs just can't touch you). It roars with the
 Dodongo's sample.
 
-**Why, in the code.** `Gohma_Update` [[asm](../asm/bank4/gohma.asm#L63) | [c](bank4/gohma.c#L58)] ([`Gohma_Update@AnimateEye`](../asm/bank4/gohma.asm#L152), @ShootAnimateCollide):
+**Why, in the code.** `Gohma_Update` [[asm](../asm/bank4/gohma.asm#L63) · [c](bank4/gohma.c#L58)] (`Gohma_Update@AnimateEye` [[asm](../asm/bank4/gohma.asm#L152) · [c](bank4/gohma.c#L94)], @ShootAnimateCollide):
 
-`Gohma_Update` [[asm](../asm/bank4/gohma.asm#L63) | [c](bank4/gohma.c#L58)]
+`Gohma_Update` [[asm](../asm/bank4/gohma.asm#L63) · [c](bank4/gohma.c#L58)]
 ```c
     if (Gohma_ObjNextOpenEyeCounter[gohma_index] == 0) {
         Gohma_ObjEyeOpenTimer[gohma_index] = EyeOpenTime;
@@ -5092,7 +5092,7 @@ Dodongo's sample.
         Fireball_Shoot(BossFireball, &gohma_index, &fireball_index);
     }
 ```
-`Gohma_Init` [[asm](../asm/bank4/gleeok-manhandla-gohma-inits.asm#L221) | [c](bank4/gleeok-manhandla-gohma-inits.c#L135)]: `SampleRequest = Sample_DodongoRoar; Gohma_ObjShootTimer[gohma_index]++;`.
+`Gohma_Init` [[asm](../asm/bank4/gleeok-manhandla-gohma-inits.asm#L221) · [c](bank4/gleeok-manhandla-gohma-inits.c#L135)]: `SampleRequest = Sample_DodongoRoar; Gohma_ObjShootTimer[gohma_index]++;`.
 **How a player would see it.** Enter below Gohma with an arrow ready and fire at once: the first window is free.
 **Interest:** ★★ practical timing.
 **Probably known?** Runners know to shoot immediately; the 384-510 window is likely new.
@@ -5108,9 +5108,9 @@ always goes toward him (even reversing). Horizontally it goes toward him *only i
 direction it would travel*, i.e. only if Link is facing away from it. Face the worm and its steering never brings it at
 you along your row; it switches to the vertical approach instead (the random half still sends it your way along the row about 1 time in 10).
 
-**Why, in the code.** `Lanmola_UpdateHead` [[asm](../asm/bank4/lanmola.asm#L167) | [c](bank4/lanmola.c#L123)] ([`Lanmola_UpdateHead@TurnTowardLink`](../asm/bank4/lanmola.asm#L297)):
+**Why, in the code.** `Lanmola_UpdateHead` [[asm](../asm/bank4/lanmola.asm#L167) · [c](bank4/lanmola.c#L123)] (`Lanmola_UpdateHead@TurnTowardLink` [[asm](../asm/bank4/lanmola.asm#L297) · [c](bank4/lanmola.c#L147)]):
 
-`Lanmola_UpdateHead` [[asm](../asm/bank4/lanmola.asm#L167) | [c](bank4/lanmola.c#L123)]
+`Lanmola_UpdateHead` [[asm](../asm/bank4/lanmola.asm#L167) · [c](bank4/lanmola.c#L123)]
 ```c
         TowardLinkX = ObjX[Link_Id] >= ObjX[head_index] ? Dir_Right : Dir_Left;
         TowardLinkY = ObjY[Link_Id] >= ObjY[head_index] ? Dir_Down : Dir_Up;
@@ -5130,9 +5130,9 @@ so the room is never "cleared" by count. Yet once one worm is dead the room come
 from C128's one-kill rule, but the room's list says "1 Lanmola" and one banked kill brings that to 0. The head's direction search has no
 exit if all three of its allowed directions are blocked; no Lanmola room lets a head reach such a square.
 
-**Why, in the code.** `Lanmola_Update` [[asm](../asm/bank4/lanmola.asm#L43) | [c](bank4/lanmola.c#L54)] ([`Lanmola_Update@FindTail`](../asm/bank4/lanmola.asm#L116)):
+**Why, in the code.** `Lanmola_Update` [[asm](../asm/bank4/lanmola.asm#L43) · [c](bank4/lanmola.c#L54)] (`Lanmola_Update@FindTail` [[asm](../asm/bank4/lanmola.asm#L116) · [c](bank4/lanmola.c#L84)]):
 
-`Lanmola_Update` [[asm](../asm/bank4/lanmola.asm#L43) | [c](bank4/lanmola.c#L54)]
+`Lanmola_Update` [[asm](../asm/bank4/lanmola.asm#L43) · [c](bank4/lanmola.c#L54)]
 ```c
     ObjHP[segment_index] = RevivedHp;
 
@@ -5149,8 +5149,8 @@ exit if all three of its allowed directions are blocked; no Lanmola room lets a 
     ObjType[1 + k] = DeadDummy;              /* the tail plays the sparkle */
     Obj_ResetMetastate(segment_index);       /* and the hit segment lives on */
 ```
-Infinite loop: [`Lanmola_UpdateHead@FindNonOpposite`](../asm/bank4/lanmola.asm#L266) (`do dir = RotateDir(dir); while (!(dir & mask));` inside
-an unbounded `for (;;)`). Count: [enemies.md](../docs/enemies.md) "Lanmola" (`Lanmola_Init` [[asm](../asm/bank4/zelda-lanmola-inits.asm#L75) | [c](bank4/zelda-lanmola-inits.c#L46)] sets `RoomObjCount` to 8).
+Infinite loop: `Lanmola_UpdateHead@FindNonOpposite` [[asm](../asm/bank4/lanmola.asm#L266) · [c](bank4/lanmola.c#L176)] (`do dir = RotateDir(dir); while (!(dir & mask));` inside
+an unbounded `for (;;)`). Count: [enemies.md](../docs/enemies.md) "Lanmola" (`Lanmola_Init` [[asm](../asm/bank4/zelda-lanmola-inits.asm#L75) · [c](bank4/zelda-lanmola-inits.c#L46)] sets `RoomObjCount` to 8).
 **Interest:** ★★ the tail-swap illusion plus a latent freeze.
 **Probably known?** Tail-swap: niche. Freeze: likely new.
 **Possible in real play?** in play; the head-search freeze is not (no Lanmola room lets a head reach such a square).
@@ -5166,9 +5166,9 @@ it. The speed-up is applied once per *frame* in which hands died, not once per h
 frame and Manhandla stays half a pixel per frame slower for the rest of the fight. Its speed also applies in
 full to *both* axes on a diagonal, so diagonal movement is about 1.4x faster.
 
-**Why, in the code:** `Manhandla_Update` [[asm](../asm/bank4/manhandla.asm#L60) | [c](bank4/manhandla.c#L54)]:
+**Why, in the code:** `Manhandla_Update` [[asm](../asm/bank4/manhandla.asm#L60) · [c](bank4/manhandla.c#L54)]:
 
-`Manhandla_Update` [[asm](../asm/bank4/manhandla.asm#L60) | [c](bank4/manhandla.c#L54)]
+`Manhandla_Update` [[asm](../asm/bank4/manhandla.asm#L60) · [c](bank4/manhandla.c#L54)]
 ```c
         if (Manhandla_SegmentJustDied != 0) {
             /* Every segment's speed (slots 5 down to 1) goes up by half a pixel a frame. */
@@ -5180,8 +5180,8 @@ full to *both* axes on a diagonal, so diagonal movement is about 1.4x faster.
             Manhandla_SegmentJustDied = 0;   /* it may have counted more than one hand */
         }
 ```
-and `Manhandla_Move` [[asm](../asm/bank4/manhandla.asm#L316) | [c](bank4/manhandla.c#L189)]: `if (dir & Dir_Right) ObjX += pixels; ... if (dir & Dir_Down) ObjY += pixels;`.
-`Manhandla_CheckCollisions` [[asm](../asm/bank4/manhandla.asm#L206) | [c](bank4/manhandla.c#L124)].
+and `Manhandla_Move` [[asm](../asm/bank4/manhandla.asm#L316) · [c](bank4/manhandla.c#L189)]: `if (dir & Dir_Right) ObjX += pixels; ... if (dir & Dir_Down) ObjY += pixels;`.
+`Manhandla_CheckCollisions` [[asm](../asm/bank4/manhandla.asm#L206) · [c](bank4/manhandla.c#L124)].
 
 **How a player would see it.** Bomb Manhandla's middle: instant kill. Kill hands one by one: 0.5 -> 1.0 -> 1.5
 -> 2.0 px/frame.
@@ -5199,9 +5199,9 @@ the drop counters (`WorldKillCount`, `HelpDropCount`). So poking the centre push
 count past 16 (no fairy) and maxes the "10th kill gives a forced drop" counter, and a bomb blast on the base
 counts once per frame of the blast. If a bomb hit is the one that reaches 10, the next forced drop is a bomb.
 
-**Why, in the code:** `Manhandla_CheckCollisions` [[asm](../asm/bank4/manhandla.asm#L206) | [c](bank4/manhandla.c#L124)]:
+**Why, in the code:** `Manhandla_CheckCollisions` [[asm](../asm/bank4/manhandla.asm#L206) · [c](bank4/manhandla.c#L124)]:
 
-`Manhandla_CheckCollisions` [[asm](../asm/bank4/manhandla.asm#L206) | [c](bank4/manhandla.c#L124)]
+`Manhandla_CheckCollisions` [[asm](../asm/bank4/manhandla.asm#L206) · [c](bank4/manhandla.c#L124)]
 ```c
     Collision_CheckMonsterVsWeaponsAndLink(&segment_index, &unused_y);
     /* ... */
@@ -5213,7 +5213,7 @@ counts once per frame of the blast. If a bomb hit is the one that reaches 10, th
         return segment_index;
     }
 ```
-`Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) | [c](bank1/weapon-damage-death.c#L159)]: `WorldKillCount++; if (HelpDropCount < 10) HelpDropCount++;`.
+`Damage_KillMonster` [[asm](../asm/bank1/weapon-damage-death.asm#L216) · [c](bank1/weapon-damage-death.c#L159)]: `WorldKillCount++; if (HelpDropCount < 10) HelpDropCount++;`.
 
 **How a player would see it.** Hold the sword out against the base: the "monster harmed" sound repeats. The last
 hand's drop (Manhandla's only drop) then becomes the forced 5 rupees, or a bomb.
@@ -5228,7 +5228,7 @@ hand's drop (Manhandla's only drop) then becomes the forced 5 rupees, or a bomb.
 for hands 2-4 it runs off the end into the Y table, which happens to hold the right values (0, −16, +16). The
 base also takes whatever spawn spot slot 5 got, not slot 1's.
 
-**Why, in the code.** `Manhandla_Init` [[asm](../asm/bank4/gleeok-manhandla-gohma-inits.asm#L155) | [c](bank4/gleeok-manhandla-gohma-inits.c#L106)]:
+**Why, in the code.** `Manhandla_Init` [[asm](../asm/bank4/gleeok-manhandla-gohma-inits.asm#L155) · [c](bank4/gleeok-manhandla-gohma-inits.c#L106)]:
 ```c
         ObjX[slot] = ObjX[Base_Id] + Manhandla_SegmentOffsetsX[segment];
         ObjY[slot] = ObjY[Base_Id] + Manhandla_SegmentOffsetsY[segment];
@@ -5248,9 +5248,9 @@ appears where you struck, but it's the tail that disappears. Five kills anywhere
 dies last: you can't behead a Moldorm. Damage you put into the tail earlier is wasted if the tail is the one
 sacrificed.
 
-**Why, in the code:** `Moldorm_Update` [[asm](../asm/bank4/moldorm.asm#L59) | [c](bank4/moldorm.c#L36)]:
+**Why, in the code:** `Moldorm_Update` [[asm](../asm/bank4/moldorm.asm#L59) · [c](bank4/moldorm.c#L36)]:
 
-`Moldorm_Update` [[asm](../asm/bank4/moldorm.asm#L59) | [c](bank4/moldorm.c#L36)]
+`Moldorm_Update` [[asm](../asm/bank4/moldorm.asm#L59) · [c](bank4/moldorm.c#L36)]
 ```c
     ObjHP[segment_index] = MoldormSegmentHP;
     /* ... */
@@ -5282,10 +5282,10 @@ the boomerang turns a segment into a harmless ghost for about 160 frames, unless
 frames each body segment takes the old direction of the one ahead. Body segments with no direction yet sit
 invisible and untouchable at the start point.
 
-**Why, in the code:** `Moldorm_Update` [[asm](../asm/bank4/moldorm.asm#L59) | [c](bank4/moldorm.c#L36)]: `if (InvClock == 0) { Moldorm_ControlFlight(seg);
-Flyer_Move(seg); }` (no stun test); `Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) | [c](bank1/link-collision-harm.c#L37)]:
+**Why, in the code:** `Moldorm_Update` [[asm](../asm/bank4/moldorm.asm#L59) · [c](bank4/moldorm.c#L36)]: `if (InvClock == 0) { Moldorm_ControlFlight(seg);
+Flyer_Move(seg); }` (no stun test); `Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) · [c](bank1/link-collision-harm.c#L37)]:
 `if ((ObjInvincibilityTimer[Link] | InvClock | ObjStunTimer[Link] | ObjStunTimer[obj]) != 0) return;`.
-`Moldorm_PropagateDirs` [[asm](../asm/bank4/moldorm.asm#L229) | [c](bank4/moldorm.c#L163)].
+`Moldorm_PropagateDirs` [[asm](../asm/bank4/moldorm.asm#L229) · [c](bank4/moldorm.c#L163)].
 
 **Interest:** ★★ counterintuitive.
 **Probably known?** New.
@@ -5304,9 +5304,9 @@ angle 0) Patra never switches pattern again. The docs' observations: no switch i
 5-6 switches otherwise. Also: Patra's body takes no weapon tests at all while any child lives, and the children
 are untouchable (and harmless) until the eighth has appeared.
 
-**Why, in the code:** `Patra_Update` [[asm](../asm/bank4/patra.asm#L62) | [c](bank4/patra.c#L39)]:
+**Why, in the code:** `Patra_Update` [[asm](../asm/bank4/patra.asm#L62) · [c](bank4/patra.c#L39)]:
 
-`Patra_Update` [[asm](../asm/bank4/patra.asm#L62) | [c](bank4/patra.c#L39)]
+`Patra_Update` [[asm](../asm/bank4/patra.asm#L62) · [c](bank4/patra.c#L39)]
 ```c
     if ((ObjTimer[patra_index + 1] | ObjAngleWhole[PatraAngleWatch_Id]) == 0) {
         Patra_ObjManeuverIndex[patra_index] ^= ManeuverToggle;
@@ -5331,11 +5331,11 @@ pattern is drawn from wherever each child happens to be. For the second Patra ty
 from about 21 to 85 pixels and back once per orbit, centred on a point on the far side of Patra. For the first
 type the "ellipse" sends children through Patra's middle.
 
-**Why, in the code:** `Obj_MoveAlongOrbit` [[asm](../asm/bank4/orbit-rotation-math.asm#L51) | [c](bank4/orbit-rotation-math.c#L35)] ("The object is not placed on a circle
+**Why, in the code:** `Obj_MoveAlongOrbit` [[asm](../asm/bank4/orbit-rotation-math.asm#L51) · [c](bank4/orbit-rotation-math.c#L35)] ("The object is not placed on a circle
 around a centre: each frame it moves by +sin and -cos of its angle scaled by its q-speed"); [bank4/patra.c](bank4/patra.c),
-`Patra_UpdateChild_State1Orbit` [[asm](../asm/bank4/patra.asm#L261) | [c](bank4/patra.c#L142)]:
+`Patra_UpdateChild_State1Orbit` [[asm](../asm/bank4/patra.asm#L261) · [c](bank4/patra.c#L142)]:
 
-`Patra_UpdateChild_State1Orbit` [[asm](../asm/bank4/patra.asm#L261) | [c](bank4/patra.c#L142)]
+`Patra_UpdateChild_State1Orbit` [[asm](../asm/bank4/patra.asm#L261) · [c](bank4/patra.c#L142)]
 ```c
     ObjX[child_index] += Flyer_ObjOffsetX[Patra_Id];
     ObjY[child_index] += Flyer_ObjOffsetY[Patra_Id];
@@ -5368,9 +5368,9 @@ to the heading, so it counts *toward* 0 at the next grid point instead of toward
 pixels per frame; a 2-pixel frame steps the offset from +1 to −1, so no frame ever starts at offset 0 at the
 edge. The edge test only runs on a frame that starts at offset 0, and compares for *equality*.
 
-`Link_ModifyDirOnGridLine` [[asm](../asm/bank5/link-handle-input.asm#L338) | [c](bank5/link-handle-input.c#L210)]:
+`Link_ModifyDirOnGridLine` [[asm](../asm/bank5/link-handle-input.asm#L338) · [c](bank5/link-handle-input.c#L210)]:
 
-`Link_ModifyDirOnGridLine` [[asm](../asm/bank5/link-handle-input.asm#L338) | [c](bank5/link-handle-input.c#L210)]
+`Link_ModifyDirOnGridLine` [[asm](../asm/bank5/link-handle-input.asm#L338) · [c](bank5/link-handle-input.c#L210)]
 ```c
     if (both == Dir_Horizontal || both == Dir_Vertical) {
         Link_SetDirAndInputDir(Dir_ReverseIndexToDir[input_index]);
@@ -5384,7 +5384,7 @@ edge. The edge test only runs on a frame that starts at offset 0, and compares f
     NegatedOffset = Math_Negate(offset);
     ObjGridOffset[Link_Id] = base - NegatedOffset;
 ```
-`Link_CheckScreenEdge` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L243) | [c](bank7/walker-collision-screen-edge.c#L185)]:
+`Link_CheckScreenEdge` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L243) · [c](bank7/walker-collision-screen-edge.c#L185)]:
 ```c
     EdgeCoord = coord;
     if (EdgeCoord != Link_ScreenEdgeBounds[dir_index])
@@ -5412,9 +5412,9 @@ Link reverse with a rewritten grid offset; reversing back leaves the offset coun
 a 2-pixel frame steps it from +1 to -1, and the edge test (which demands an exact match, on a frame that starts at
 offset 0) never fires.
 
-**Why, in the code.** `Link_ModifyDirOnGridLine` [[asm](../asm/bank5/link-handle-input.asm#L338) | [c](bank5/link-handle-input.c#L210)]:
+**Why, in the code.** `Link_ModifyDirOnGridLine` [[asm](../asm/bank5/link-handle-input.asm#L338) · [c](bank5/link-handle-input.c#L210)]:
 *(code excerpt same as the main write-up's, omitted)*
-`Link_CheckScreenEdge` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L243) | [c](bank7/walker-collision-screen-edge.c#L185)]: `if (EdgeCoord !=
+`Link_CheckScreenEdge` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L243) · [c](bank7/walker-collision-screen-edge.c#L185)]: `if (EdgeCoord !=
 Link_ScreenEdgeBounds[dir_index]) return;`.
 [mechanics.md](../docs/mechanics.md) has full frame tables and the softlock rows between ox74 and ox75.
 
@@ -5428,7 +5428,7 @@ Link_ScreenEdgeBounds[dir_index]) return;`.
 column-0 screen to the left lands in the column-15 screen one row *up*; leaving column 15 to the right lands
 in column 0 one row *down*.
 
-**Why, in the code.** `Room_CalcNextRoomForDoor` [[asm](../asm/bank5/next-room-calc.asm#L76) | [c](bank5/next-room-calc.c#L38)]:
+**Why, in the code.** `Room_CalcNextRoomForDoor` [[asm](../asm/bank5/next-room-calc.asm#L76) · [c](bank5/next-room-calc.c#L38)]:
 ```c
     UnusedUniqueRoomId = Room_GetUniqueRoomId();
     NextRoomId = Room_NextRoomIdOffsets[index] + RoomId;
@@ -5442,7 +5442,7 @@ Normal play never notices, because every column-0 and column-15 overworld screen
 edge). The screen wrap makes it reachable: a right wrap in ox60 (row 6, column 0) leaves Link at X $00
 *inside* the solid left wall, and then:
 
-`Link_StopAtUnwalkableTile` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L167) | [c](bank7/walker-collision-screen-edge.c#L127)]:
+`Link_StopAtUnwalkableTile` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L167) · [c](bank7/walker-collision-screen-edge.c#L127)]:
 ```c
     if (CurLevel == Level_Overworld)
         link_index = Spawn_CheckTouchedArmosOrGravestone();
@@ -5470,14 +5470,14 @@ tested only on a grid point is skipped once: the tile ahead (so Link walks 8 pix
 edge, the stairs and cave check, and a laid ladder's stop.
 
 **Why, in the code.** Warps share the offset-0 requirement. [bank5/warps-stairs-caves.c](bank5/warps-stairs-caves.c),
-`Warp_CheckUnderLink` [[asm](../asm/bank5/warps-stairs-caves.asm#L55) | [c](bank5/warps-stairs-caves.c#L42)]:
+`Warp_CheckUnderLink` [[asm](../asm/bank5/warps-stairs-caves.asm#L55) · [c](bank5/warps-stairs-caves.c#L42)]:
 ```c
     if ((UndergroundExitType | ObjGridOffset[Link_Id]) != 0)
         return;     /* a branch to Warp_CheckUnderLink_Return */
 ```
-and Walker_Move's tile test (`Walker_CheckTileCollision` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L89) | [c](bank7/walker-collision-screen-edge.c#L33)]):
+and Walker_Move's tile test (`Walker_CheckTileCollision` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L89) · [c](bank7/walker-collision-screen-edge.c#L33)]):
 
-`Walker_CheckTileCollision` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L89) | [c](bank7/walker-collision-screen-edge.c#L33)]
+`Walker_CheckTileCollision` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L89) · [c](bank7/walker-collision-screen-edge.c#L33)]
 ```c
     if (ObjGridOffset[walker_index] != 0)
         return;
@@ -5508,7 +5508,7 @@ other distance, facing the ladder's way, case A moves Link "whatever the tile te
 Skip the distance-0 test and he walks on; at distance $10 the ladder is put away and, if water is still
 ahead, a new one is laid at once (a relay).
 
-`Ladder_CheckAndDraw` [[asm](../asm/bank5/ladder.asm#L44) | [c](bank5/ladder.c#L42)]:
+`Ladder_CheckAndDraw` [[asm](../asm/bank5/ladder.asm#L44) · [c](bank5/ladder.c#L42)]:
 ```c
         dir = ObjDir[Link_Id];
         if (Distance != 0 && dir == ObjDir[slot])
@@ -5539,7 +5539,7 @@ turns up into it, but only if he was already walking sideways along the top row.
 its own, yet an open bottom doorway still catches him.
 
 **Why, in the code.** Directions are tried right, left, down, up, so the last walkable one found is vertical.
-`Link_ModifyDirAtGridPoint_HaveInput` [[asm](../asm/bank5/link-handle-input.asm#L157) | [c](bank5/link-handle-input.c#L132)]:
+`Link_ModifyDirAtGridPoint_HaveInput` [[asm](../asm/bank5/link-handle-input.asm#L157) · [c](bank5/link-handle-input.c#L132)]:
 ```c
         Link_GoStraight++;
         go_straight_when_diag = 0;
@@ -5576,9 +5576,9 @@ There is also an unreachable infinite loop here (with no facing, two labels bran
 alternates, turning once then going straight, so Link staircases. Near the side doors the dungeon always turns, so
 a diagonal never runs you past a side door.
 
-**Why, in the code.** `Link_ModifyDirAtGridPoint_HaveInput` [[asm](../asm/bank5/link-handle-input.asm#L157) | [c](bank5/link-handle-input.c#L132)]:
+**Why, in the code.** `Link_ModifyDirAtGridPoint_HaveInput` [[asm](../asm/bank5/link-handle-input.asm#L157) · [c](bank5/link-handle-input.c#L132)]:
 *(code excerpt same as the main write-up's, omitted)*
-Labels: `Link_ModifyDirAtGridPoint` [[asm](../asm/bank5/link-handle-input.asm#L117) | [c](bank5/link-handle-input.c#L87)]. Also a kept quirk: at the top
+Labels: `Link_ModifyDirAtGridPoint` [[asm](../asm/bank5/link-handle-input.asm#L117) · [c](bank5/link-handle-input.c#L87)]. Also a kept quirk: at the top
 door spot with no facing the asm would loop forever (Link always has a facing, so it never happens).
 
 **Interest:** ★★.  **Probably known?** Known by feel to runners.  **Confidence:** High.
@@ -5589,9 +5589,9 @@ door spot with no facing the asm would loop forever (Link always has a facing, s
 ox0F, the top-right corner, and every time Link *walks* into ox0F the "secret found" jingle plays. ox0F holds a
 "secret to everybody" cave worth 100 rupees in Q1 (in Q2 it is a shop, but the jingle still plays).
 
-**Why, in the code.** `Tile_GetAtObjOffset` [[asm](../asm/bank7/tile-collision.asm#L97) | [c](bank7/tile-collision.c#L71)]: "Quirk
+**Why, in the code.** `Tile_GetAtObjOffset` [[asm](../asm/bank7/tile-collision.asm#L97) · [c](bank7/tile-collision.c#L71)]: "Quirk
 kept: OW room $1F, Link tested vertically at X $80 with Y < $56 gets $26: a wall he can walk through."
-`Mode5Play_Init` [[asm](../asm/bank7/init-mode5-play.asm#L60) | [c](bank7/init-mode5-play.c#L34)]:
+`Mode5Play_Init` [[asm](../asm/bank7/init-mode5-play.asm#L60) · [c](bank7/init-mode5-play.c#L34)]:
 ```c
         if (RoomId == SecretTuneRoom && UndergroundExitType == 0)
             Tune1Request = Tune1_Secret;
@@ -5611,7 +5611,7 @@ Monsters cannot use the gap (the override is for slot 0 only).
 up from its cave). In Q1 the room holds a secret 100-rupee cave; in Q2 the same room holds a shop, but the jingle
 still plays: the check has no quest test.
 
-**Why, in the code.** `Mode5Play_Init` [[asm](../asm/bank7/init-mode5-play.asm#L60) | [c](bank7/init-mode5-play.c#L34)]:
+**Why, in the code.** `Mode5Play_Init` [[asm](../asm/bank7/init-mode5-play.asm#L60) · [c](bank7/init-mode5-play.c#L34)]:
 *(code excerpt same as the main write-up's, omitted)*
 Room data: [docs/levelblock-ow.md](../docs/levelblock-ow.md) (Q1 cave $22 "IT'S A SECRET TO EVERYBODY", Q2 cave $20 shop).
 
@@ -5622,9 +5622,9 @@ Room data: [docs/levelblock-ow.md](../docs/levelblock-ow.md) (Q1 cave $22 "IT'S 
 **What happens.** The hidden passage in ox1f is not a special tile: the tile reader is patched so that Link, testing
 up or down at exactly X $80 with Y < $56 in that room, reads a walkable tile.
 
-**Why, in the code.** `Tile_GetAtObjOffset` [[asm](../asm/bank7/tile-collision.asm#L97) | [c](bank7/tile-collision.c#L71)]:
+**Why, in the code.** `Tile_GetAtObjOffset` [[asm](../asm/bank7/tile-collision.asm#L97) · [c](bank7/tile-collision.c#L71)]:
 
-`Tile_GetAtObjOffset` [[asm](../asm/bank7/tile-collision.asm#L97) | [c](bank7/tile-collision.c#L71)]
+`Tile_GetAtObjOffset` [[asm](../asm/bank7/tile-collision.asm#L97) · [c](bank7/tile-collision.c#L71)]
 ```c
     if (obj_index == Link_Id && RoomId == WallRoomOW && (ProbeDir & Dir_Vertical)
         && ObjX[Link_Id] == WallRoomX && ObjY[Link_Id] < WallRoomMaxY)
@@ -5641,10 +5641,10 @@ piece you own: forward if you face right or up, backward if you face left or dow
 the moment the whirlwind *touches* Link. Playing the flute again while the first whirlwind is still crossing
 makes no second whirlwind but does step the destination again, so you can re-aim it.
 
-**Why, in the code.** `Whirlwind_StepLevelIndex` [[asm](../asm/bank1/whirlwind.asm#L314) | [c](bank1/whirlwind.c#L160)] and `Whirlwind_Summon` [[asm](../asm/bank1/whirlwind.asm#L243) | [c](bank1/whirlwind.c#L127)]
-(`Whirlwind_StepLevelIndex` [[asm](../asm/bank1/whirlwind.asm#L314) | [c](bank1/whirlwind.c#L160)], `Whirlwind_Summon` [[asm](../asm/bank1/whirlwind.asm#L243) | [c](bank1/whirlwind.c#L127)]):
+**Why, in the code.** `Whirlwind_StepLevelIndex` [[asm](../asm/bank1/whirlwind.asm#L314) · [c](bank1/whirlwind.c#L160)] and `Whirlwind_Summon` [[asm](../asm/bank1/whirlwind.asm#L243) · [c](bank1/whirlwind.c#L127)]
+(`Whirlwind_StepLevelIndex` [[asm](../asm/bank1/whirlwind.asm#L314) · [c](bank1/whirlwind.c#L160)], `Whirlwind_Summon` [[asm](../asm/bank1/whirlwind.asm#L243) · [c](bank1/whirlwind.c#L127)]):
 
-`Whirlwind_StepLevelIndex` [[asm](../asm/bank1/whirlwind.asm#L314) | [c](bank1/whirlwind.c#L160)]
+`Whirlwind_StepLevelIndex` [[asm](../asm/bank1/whirlwind.asm#L314) · [c](bank1/whirlwind.c#L160)]
 ```c
     TeleportingLevelIndex++;
     if (ObjDir[Link_Id] & Dir_Increasing)
@@ -5652,20 +5652,20 @@ makes no second whirlwind but does step the destination again, so you can re-aim
     TeleportingLevelIndex -= 2;
 ```
 
-`Whirlwind_Summon` [[asm](../asm/bank1/whirlwind.asm#L243) | [c](bank1/whirlwind.c#L127)]
+`Whirlwind_Summon` [[asm](../asm/bank1/whirlwind.asm#L243) · [c](bank1/whirlwind.c#L127)]
 ```c
     Whirlwind_StepLevelIndex();
     /* ... */
     if (IsWhirlwindSummoned || WhirlwindTeleportingState != Teleport_None)
         return;
 ```
-and in `Whirlwind_Update_Full` [[asm](../asm/bank1/whirlwind.asm#L99) | [c](bank1/whirlwind.c#L65)], at the touch:
+and in `Whirlwind_Update_Full` [[asm](../asm/bank1/whirlwind.asm#L99) · [c](bank1/whirlwind.c#L65)], at the touch:
 
-`Whirlwind_Update_Full` [[asm](../asm/bank1/whirlwind.asm#L99) | [c](bank1/whirlwind.c#L65)]
+`Whirlwind_Update_Full` [[asm](../asm/bank1/whirlwind.asm#L99) · [c](bank1/whirlwind.c#L65)]
 ```c
             WhirlwindPrevRoomId = Whirlwind_PrevRoomIds[TeleportingLevelIndex & LevelIndexMask];
 ```
-Each tune freezes play for $98 frames (`Flute_Wield` [[asm](../asm/bank7/flute.asm#L49) | [c](bank7/flute.c#L26)]).
+Each tune freezes play for $98 frames (`Flute_Wield` [[asm](../asm/bank7/flute.asm#L49) · [c](bank7/flute.c#L26)]).
 
 **How a player would see it.** Face left and play: the whirlwind goes to the previous level. Play, then play
 again once the first tune's 152-frame freeze has ended, before the whirlwind reaches you: it takes you one level
@@ -5682,7 +5682,7 @@ further.
 he faces left or down, skipping levels whose Triforce piece he lacks. The step happens even when no whirlwind can
 come, so a second play before boarding redirects the whirlwind already on screen.
 
-**Why, in the code.** `Whirlwind_StepLevelIndex` [[asm](../asm/bank1/whirlwind.asm#L314) | [c](bank1/whirlwind.c#L160)] / `Whirlwind_Summon` [[asm](../asm/bank1/whirlwind.asm#L243) | [c](bank1/whirlwind.c#L127)]:
+**Why, in the code.** `Whirlwind_StepLevelIndex` [[asm](../asm/bank1/whirlwind.asm#L314) · [c](bank1/whirlwind.c#L160)] / `Whirlwind_Summon` [[asm](../asm/bank1/whirlwind.asm#L243) · [c](bank1/whirlwind.c#L127)]:
 *(code excerpt same as the main write-up's, omitted)*
 The redirect is observed in play in [items.md](../docs/items.md) (two plays facing
 down from ox0b: set down in ox45).
@@ -5701,7 +5701,7 @@ down from ox0b: set down in ox45).
 every frame by inequality outside doorways; inside a doorway the input is forced onto the facing axis; and in
 the outer border band a dungeon strips the perpendicular bit before the movement rules see it.
 
-`Link_ModifyDirInDoorway` [[asm](../asm/bank5/doorway.asm#L52) | [c](bank5/doorway.c#L39)]:
+`Link_ModifyDirInDoorway` [[asm](../asm/bank5/doorway.asm#L52) · [c](bank5/doorway.c#L39)]:
 ```c
     u8 kept = ObjDir[Link_Id] & ObjInputDir[Link_Id];
     if (kept == Dir_None) {
@@ -5711,7 +5711,7 @@ the outer border band a dungeon strips the perpendicular bit before the movement
             kept = ObjDir[Link_Id];
     }
 ```
-`Link_MaskInputInBorder` [[asm](../asm/bank5/border-input-mask.asm#L119) | [c](bank5/border-input-mask.c#L70)]:
+`Link_MaskInputInBorder` [[asm](../asm/bank5/border-input-mask.asm#L119) · [c](bank5/border-input-mask.c#L70)]:
 ```c
     if (CurLevel == Level_Overworld || ButtonsMask != KeepNone)
         return;
@@ -5733,7 +5733,7 @@ the outer border band a dungeon strips the perpendicular bit before the movement
 code's answer to "no room" is the dungeon-exit path: load the overworld from scratch.
 
 **Why, in the code.** Same excerpt as C149: `if (NextRoomId & NoRoom) Mode_LeaveLevelToOW();`, and
-`Mode_LeaveLevelToOW` [[asm](../asm/bank5/next-room-calc.asm#L107) | [c](bank5/next-room-calc.c#L63)]:
+`Mode_LeaveLevelToOW` [[asm](../asm/bank5/next-room-calc.asm#L107) · [c](bank5/next-room-calc.c#L63)]:
 ```c
     NextRoomDir = zero;
     CurLevel = zero;
@@ -5762,11 +5762,11 @@ The screen reloads and Link stands at the start screen (ox77's cave mouth), with
 candle, arrow), though the sword still works. In the last cell before the edge even the sword is refused.
 And for a few frames after walking into a new screen (the edge *behind* you) every new press is ignored.
 
-**Why, in the code.** `Link_FilterInput` [[asm](../asm/bank5/border-input-mask.asm#L54) | [c](bank5/border-input-mask.c#L39)] and the table
+**Why, in the code.** `Link_FilterInput` [[asm](../asm/bank5/border-input-mask.asm#L54) · [c](bank5/border-input-mask.c#L39)] and the table
 `Link_BorderBounds` [[asm](../asm/bank5/border-input-mask.asm#L38)] ([asm/bank5/border-input-mask.asm](../asm/bank5/border-input-mask.asm): outer OW $D6/$45/$E9/$07, outer UW $C6/$55/$D9/$17,
 inner $BE/$54/$D1/$1F for down/up/right/left):
 
-`Link_FilterInput` [[asm](../asm/bank5/border-input-mask.asm#L54) | [c](bank5/border-input-mask.c#L39)]
+`Link_FilterInput` [[asm](../asm/bank5/border-input-mask.asm#L54) · [c](bank5/border-input-mask.c#L39)]
 ```c
     Link_MaskInputInBorder(KeepOnlyA, side + InnerBounds);
     /* ... */
@@ -5797,9 +5797,9 @@ first presses (X $00-$06) are swallowed. In a dungeon, these bands only reach in
 too. The narrow band is also checked *behind* Link, so right after scrolling into a room he cannot swing until he
 has taken a step or so in (overworld X < $07 entering from the left, Y < $45 from the top...).
 
-**Why, in the code.** `Link_FilterInput` [[asm](../asm/bank5/border-input-mask.asm#L54) | [c](bank5/border-input-mask.c#L39)]:
+**Why, in the code.** `Link_FilterInput` [[asm](../asm/bank5/border-input-mask.asm#L54) · [c](bank5/border-input-mask.c#L39)]:
 *(code excerpt same as the main write-up's, omitted)*
-Labels: `Link_MaskInputInBorder` [[asm](../asm/bank5/border-input-mask.asm#L119) | [c](bank5/border-input-mask.c#L70)].
+Labels: `Link_MaskInputInBorder` [[asm](../asm/bank5/border-input-mask.asm#L119) · [c](bank5/border-input-mask.c#L70)].
 
 **Interest:** ★★.
 **Probably known?** Edge item lockout known; the "behind" check niche.
@@ -5811,7 +5811,7 @@ Labels: `Link_MaskInputInBorder` [[asm](../asm/bank5/border-input-mask.asm#L119)
 per frame). The speed is decided from the tile *ahead* of him at each grid point. Going up he slows on the first
 frame his feet touch the stairs; going down he is back at full speed 8 pixels before his feet leave the last stair row.
 
-**Why, in the code.** `Link_InitSpeed` [[asm](../asm/bank5/link-handle-input.asm#L277) | [c](bank5/link-handle-input.c#L185)]:
+**Why, in the code.** `Link_InitSpeed` [[asm](../asm/bank5/link-handle-input.asm#L277) · [c](bank5/link-handle-input.c#L185)]:
 ```c
     Speed = LinkWalkQSpeed;
     if (CurLevel == Level_Overworld) {
@@ -5839,22 +5839,22 @@ up 8 pixels before he steps off.
 Overworld scrolls run twice as fast as dungeon scrolls (64 vs 128 frames sideways), and Link is drawn riding
 along in the overworld but is not drawn at all during a dungeon scroll.
 
-**Why, in the code.** `Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) | [c](bank7/run-game-nmi.c#L99)]:
+**Why, in the code.** `Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) · [c](bank7/run-game-nmi.c#L99)]:
 ```c
     /* The controllers, not during the sprite-0 split (they keep their last values). */
     if (!IsSprite0CheckActive)
         Input_ReadControllers();
 ```
-`Mode7Scroll_ScrollWorldH` [[asm](../asm/bank5/scroll-world.asm#L154) | [c](bank5/scroll-world.c#L126)]:
+`Mode7Scroll_ScrollWorldH` [[asm](../asm/bank5/scroll-world.asm#L154) · [c](bank5/scroll-world.c#L126)]:
 ```c
     ScrollSpeed = UWScrollSpeed;
     FirstLeftScroll = UWFirstLeft;
     if (CurLevel == Level_Overworld) {
         ScrollSpeed = UWScrollSpeed * 2;
 ```
-`Link_EndMoveAndAnimateBetweenRooms` [[asm](../asm/bank7/link-animate-ladder.asm#L126) | [c](bank7/link-animate-ladder.c#L95)]:
+`Link_EndMoveAndAnimateBetweenRooms` [[asm](../asm/bank7/link-animate-ladder.asm#L126) · [c](bank7/link-animate-ladder.c#L95)]:
 
-`Link_EndMoveAndAnimateBetweenRooms` [[asm](../asm/bank7/link-animate-ladder.asm#L126) | [c](bank7/link-animate-ladder.c#L95)]
+`Link_EndMoveAndAnimateBetweenRooms` [[asm](../asm/bank7/link-animate-ladder.asm#L126) · [c](bank7/link-animate-ladder.c#L95)]
 ```c
     if (CurLevel != Level_Overworld)
         return;  /* a branch to an RTS of walker-collision; inlined here: asm:Walker_FaceUnblockedDir_Return */
@@ -5875,7 +5875,7 @@ then spins until that flag appears and changes the scroll mid-frame. This split 
 room scrolls and the death sequence. If sprite 0 ever failed to overlap an opaque pixel, the game would hang
 forever.
 
-**Why, in the code.** `Scroll_WaitSprite0AndSplit` [[asm](../asm/bank5/sprite0-split-scroll.asm#L34) | [c](bank5/sprite0-split-scroll.c#L19)]:
+**Why, in the code.** `Scroll_WaitSprite0AndSplit` [[asm](../asm/bank5/sprite0-split-scroll.asm#L34) · [c](bank5/sprite0-split-scroll.c#L19)]:
 ```c
     while ((hw_read(PpuStatus) & PpuStatus_Sprite0Hit) == 0)
         ;
@@ -5896,7 +5896,7 @@ tile $61, attribute $20 (behind background), X $58. Modes 8-$10 even blank the v
 ox22 (Q1: the level 6 entrance) any multiple of 8 works, so three positions enter. The exception stays in Q2,
 where ox22 is a 30-rupee secret cave instead.
 
-**Why, in the code.** `Warp_CheckUnderLink` [[asm](../asm/bank5/warps-stairs-caves.asm#L55) | [c](bank5/warps-stairs-caves.c#L42)]:
+**Why, in the code.** `Warp_CheckUnderLink` [[asm](../asm/bank5/warps-stairs-caves.asm#L55) · [c](bank5/warps-stairs-caves.c#L42)]:
 ```c
     if (CurLevel == Level_Overworld && RoomId == Room_Level6Entrance) {
         if (ObjX[Link_Id] & HalfSquareMask)
@@ -5918,12 +5918,12 @@ where ox22 is a 30-rupee secret cave instead.
 needs the bracelet) form a cycle: stairs 1, 2, 3 go to the next, second and third entry of that list. Arriving
 by a warp permanently uncovers the destination's stairs, so you only ever push one rock.
 
-**Why, in the code.** `Warp_CheckSubroomExit` [[asm](../asm/bank5/cave-cellar-exits.asm#L43) | [c](bank5/cave-cellar-exits.c#L40)]:
+**Why, in the code.** `Warp_CheckSubroomExit` [[asm](../asm/bank5/cave-cellar-exits.asm#L43) · [c](bank5/cave-cellar-exits.c#L40)]:
 ```c
     u8 next_index = (index + StairsNumber) & ShortcutRoomMask;
     ModeALeaveCellar_GoFromCellar(LevelInfo_CellarRoomIdArray[next_index]);    /* falls in */
 ```
-and `ModeALeaveCellar_GoFromCellar` [[asm](../asm/bank5/cave-cellar-exits.asm#L173) | [c](bank5/cave-cellar-exits.c#L95)] calls `RoomFlags_MarkVisited` [[asm](../asm/bank7/next-room-room-flags.asm#L120)], which
+and `ModeALeaveCellar_GoFromCellar` [[asm](../asm/bank5/cave-cellar-exits.asm#L173) · [c](bank5/cave-cellar-exits.c#L95)] calls `RoomFlags_MarkVisited` [[asm](../asm/bank7/next-room-room-flags.asm#L120) · [c](bank7/next-room-room-flags.c#L94)], which
 sets room flag $20, the flag that redraws a room's secret stairs ([asm/bank7/next-room-room-flags.asm](../asm/bank7/next-room-room-flags.asm)).
 
 **How a player would see it.** Open one warp with the bracelet, take a warp elsewhere, and the stairs there are
@@ -5939,7 +5939,7 @@ already open on arrival, and stay open on later visits.
 counting itself, even if it was "up", the correct first move. Leaving right (to ox62) always works and does not
 reset the counter. The counter survives caves and dungeons; any other overworld screen change clears it.
 
-**Why, in the code.** `Maze_CheckStep` [[asm](../asm/bank1/mazes-lost-woods-hills.asm#L56) | [c](bank1/mazes-lost-woods-hills.c#L35)]:
+**Why, in the code.** `Maze_CheckStep` [[asm](../asm/bank1/mazes-lost-woods-hills.asm#L56) · [c](bank1/mazes-lost-woods-hills.c#L35)]:
 ```c
     if (dir == sequence[step]) {
         if (step == LastMazeStep) {
@@ -5967,7 +5967,7 @@ while the paid hint says "GO UP,UP, THE MOUNTAIN AHEAD.". Left out (to ox1A) alw
 and repeat the screen.
 
 **Why, in the code.** [asm/bank1/mazes-lost-woods-hills.asm](../asm/bank1/mazes-lost-woods-hills.asm): `Maze_LostHillsDirs` [[asm](../asm/bank1/mazes-lost-woods-hills.asm#L41)] = $08, $08, $08, $08, used
-by the same `Maze_CheckStep` [[asm](../asm/bank1/mazes-lost-woods-hills.asm#L56) | [c](bank1/mazes-lost-woods-hills.c#L35)] as above.
+by the same `Maze_CheckStep` [[asm](../asm/bank1/mazes-lost-woods-hills.asm#L56) · [c](bank1/mazes-lost-woods-hills.c#L35)] as above.
 **Interest:** ★★ The hint undersells the puzzle by half.
 **Probably known?** Known that it is "keep going up"; the count of four: niche.
 **Possible in real play?** in play.
@@ -5979,7 +5979,7 @@ by the same `Maze_CheckStep` [[asm](../asm/bank1/mazes-lost-woods-hills.asm#L56)
 RETRY menu without dying. Continue restarts you at the level's start (or the last dungeon entrance in the
 overworld) with 3 hearts, but keeps the dungeon's kill counts.
 
-**Why, in the code.** `Submenu_UpdateActive` [[asm](../asm/bank5/submenu-states.asm#L301) | [c](bank5/submenu-states.c#L265)]:
+**Why, in the code.** `Submenu_UpdateActive` [[asm](../asm/bank5/submenu-states.asm#L301) · [c](bank5/submenu-states.c#L265)]:
 ```c
     if ((ButtonsDown[Controller_2] & ExitButtons) == ExitButtons) {
         SubmenuState = Mode_End();      /* 0 */
@@ -5995,8 +5995,8 @@ carries over from the previous screen, so re-entering the same screen can give a
 randomness. The "not too close to Link" check uses 8-bit differences, so a spot at the opposite screen edge can
 count as "too close" (Link at X $00, spot at X $F0 reads as 16 pixels away).
 
-**Why, in the code.** No C yet. [asm/bank5/spawn-positions.asm](../asm/bank5/spawn-positions.asm), `Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64)] and `Spawn_IsFarFromLink` [[asm](../asm/bank5/spawn-positions.asm#L208)]
-(`Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64)], `Spawn_IsFarFromLink` [[asm](../asm/bank5/spawn-positions.asm#L208)]): "Nothing here is random: the positions depend only on Link's
+**Why, in the code.** No C yet. [asm/bank5/spawn-positions.asm](../asm/bank5/spawn-positions.asm), `Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64) · [c](bank5/spawn-positions.c#L44)] and `Spawn_IsFarFromLink` [[asm](../asm/bank5/spawn-positions.asm#L208) · [c](bank5/spawn-positions.c#L115)]
+(`Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64) · [c](bank5/spawn-positions.c#L44)], `Spawn_IsFarFromLink` [[asm](../asm/bank5/spawn-positions.asm#L208) · [c](bank5/spawn-positions.c#L115)]): "Nothing here is random: the positions depend only on Link's
 entry direction, SpawnCycle and which spots are safe."
 **Interest:** ★★ **Probably known?** Niche. **Confidence:** High.
 **Possible in real play?** in play.
@@ -6009,7 +6009,7 @@ keeps clear of the side you came from. Slots 1-9 take the spots in order, starti
 wall or within 34 pixels of Link (on both axes) is skipped. Since all 9 slots get a spot every time, the starting point only
 moves when a spot is skipped: in open rooms monsters start in the same places on every visit.
 
-**Why, in the code.** [asm/bank5/spawn-positions.asm](../asm/bank5/spawn-positions.asm), `Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64)] (no C yet); lists in
+**Why, in the code.** [asm/bank5/spawn-positions.asm](../asm/bank5/spawn-positions.asm), `Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64) · [c](bank5/spawn-positions.c#L44)] (no C yet); lists in
 [asm/bank5/mode-inits-obj-lists.asm](../asm/bank5/mode-inits-obj-lists.asm), `Spawn_PosListFacingRight` [[asm](../asm/bank5/mode-inits-obj-lists.asm#L124)] etc.
 ```asm
     LDY SpawnCycle
@@ -6022,7 +6022,7 @@ moves when a spot is skipped: in open rooms monsters start in the same places on
     INX
 :   INY                         ; the list has 9 entries and wraps
 ```
-[`Spawn_AssignPositions@LoopSpawnSpot`](../asm/bank5/spawn-positions.asm#L103), `Spawn_IsSafeSpot` [[asm](../asm/bank5/spawn-positions.asm#L189)], `Spawn_IsFarFromLink` [[asm](../asm/bank5/spawn-positions.asm#L208)], `SpawnCycle` (`$524`).
+[`Spawn_AssignPositions@LoopSpawnSpot`](../asm/bank5/spawn-positions.asm#L103), `Spawn_IsSafeSpot` [[asm](../asm/bank5/spawn-positions.asm#L189) · [c](bank5/spawn-positions.c#L98)], `Spawn_IsFarFromLink` [[asm](../asm/bank5/spawn-positions.asm#L208) · [c](bank5/spawn-positions.c#L115)], `SpawnCycle` (`$524`).
 
 **How a player would see it.** Enter a dungeon room from the left twice: the monsters appear on the same squares.
 **Interest:** ★★ (route planners care).
@@ -6035,14 +6035,14 @@ moves when a spot is skipped: in open rooms monsters start in the same places on
 out of that list and it refills. The list is cleared by filling it with zeroes, which is also the id of ox00,
 so ox00 counts as "recently visited" right after a reset of the list.
 
-**Why, in the code.** `Room_RunEntryTasks` [[asm](../asm/bank7/init-mode5-play.asm#L169) | [c](bank7/init-mode5-play.c#L105)]:
+**Why, in the code.** `Room_RunEntryTasks` [[asm](../asm/bank7/init-mode5-play.asm#L169) · [c](bank7/init-mode5-play.c#L105)]:
 ```c
     for (int i = RoomHistoryLength - 1; i >= 0; i--) {
         if (RoomHistory[i] == room)
             entries_holding_it++;
     }
 ```
-with `RoomHistory_Clear` [[asm](../asm/bank7/init-mode-dispatch.asm#L271) | [c](bank7/init-mode-dispatch.c#L201)] writing six zeroes ([asm/bank7/init-mode-dispatch.asm](../asm/bank7/init-mode-dispatch.asm)).
+with `RoomHistory_Clear` [[asm](../asm/bank7/init-mode-dispatch.asm#L271) · [c](bank7/init-mode-dispatch.c#L201)] writing six zeroes ([asm/bank7/init-mode-dispatch.asm](../asm/bank7/init-mode-dispatch.asm)).
 **Interest:** ★★ for the six-screen rule; ★ for ox00.
 **Probably known?** Six-screen respawn: known to runners; ox00: likely new.
 **Possible in real play?** in play: leaving a dungeon zeroes the list, so a cleared ox00 stays empty if Link reaches it within five new screens [inferred].
@@ -6056,9 +6056,9 @@ cell carries over from screen to screen, starts at the top-left after power-on, 
 and some tiles Link can walk on (`$84`-`$88`) are refused. A cell too close to Link is used up: the monster enters at the next open cell instead.
 "Too close" is an 8-bit distance, so a Link standing at the left edge also blocks the right edge's cells on his rows (in play in ox4D: Link at X $00, cells $AF, $9F, $8F refused, the monster entered at $4E).
 
-**Why, in the code.** `Obj_Init` [[asm](../asm/bank7/object-init-table.asm#L45) | [c](bank7/object-init-table.c#L30)]; [asm/bank5/edge-spawn-cell.asm](../asm/bank5/edge-spawn-cell.asm), `EdgeSpawn_FindNextCell` [[asm](../asm/bank5/edge-spawn-cell.asm#L35)].
+**Why, in the code.** `Obj_Init` [[asm](../asm/bank7/object-init-table.asm#L45) · [c](bank7/object-init-table.c#L30)]; [asm/bank5/edge-spawn-cell.asm](../asm/bank5/edge-spawn-cell.asm), `EdgeSpawn_FindNextCell` [[asm](../asm/bank5/edge-spawn-cell.asm#L35) · [c](bank5/edge-spawn-cell.c#L35)].
 
-`Obj_Init` [[asm](../asm/bank7/object-init-table.asm#L45) | [c](bank7/object-init-table.c#L30)]
+`Obj_Init` [[asm](../asm/bank7/object-init-table.asm#L45) · [c](bank7/object-init-table.c#L30)]
 ```c
         if (MonstersFromEdgesLongTimer != 0) {
             ObjUninitialized[obj_index] = MonstersFromEdgesLongTimer;   /* nonzero: again later */
@@ -6086,9 +6086,9 @@ gravestone (needs nothing) moves on the first frame Link presses into it, and on
 exactly its X and press up from below or down from above. Sideways pushes are never tested. The stairs then
 appear at the room's stored "shortcut position", not computed from the object.
 
-**Why, in the code:** `Rock_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L62) | [c](bank4/rock-wall-tree-secrets.c#L44)]:
+**Why, in the code:** `Rock_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L62) · [c](bank4/rock-wall-tree-secrets.c#L44)]:
 
-`Rock_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L62) | [c](bank4/rock-wall-tree-secrets.c#L44)]
+`Rock_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L62) · [c](bank4/rock-wall-tree-secrets.c#L44)]
 ```c
         if (ObjType[tile_obj_index] != Gravestone && InvBracelet == 0)
             return;
@@ -6118,9 +6118,9 @@ the update table but produced by no screen layout (dead).
 pixels of the tree, *and its timer is below 2*, i.e. the frame it goes out. A fire that drifts off the tree
 before dying, or a moving fire, never counts. Bombable walls need the bomb's 24-frame blast within 16 pixels.
 
-**Why, in the code:** `Tree_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L249) | [c](bank4/rock-wall-tree-secrets.c#L153)]:
+**Why, in the code:** `Tree_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L249) · [c](bank4/rock-wall-tree-secrets.c#L153)]:
 
-`Tree_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L249) | [c](bank4/rock-wall-tree-secrets.c#L153)]
+`Tree_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L249) · [c](bank4/rock-wall-tree-secrets.c#L153)]
 ```c
     if (ObjState[WeaponSlotA] == FireState_Standing)
         fire = WeaponSlotA;
@@ -6137,7 +6137,7 @@ before dying, or a moving fire, never counts. Bombable walls need the bomb's 24-
         return;
     Secret_RevealAndFlagStairsObj(tile_obj_index);    /* falls in */
 ```
-`RockWall_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L214) | [c](bank4/rock-wall-tree-secrets.c#L126)].
+`RockWall_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L214) · [c](bank4/rock-wall-tree-secrets.c#L126)].
 
 **How a player would see it.** The tree doesn't burn when the flame lands; it burns as the flame dies.
 **Interest:** ★★ explains a common "why didn't it work".
@@ -6153,7 +6153,7 @@ while he is flashing from a hit, holding the clock, or held by a Like-Like. One 
 miss means leaving the room. And because boarding runs the "Link was hurt" path (damage 0), it zeroes the kill
 counters for the 10th-kill help drop and the fairy.
 
-**Why, in the code.** `Whirlwind_Update_Full` [[asm](../asm/bank1/whirlwind.asm#L99) | [c](bank1/whirlwind.c#L65)]:
+**Why, in the code.** `Whirlwind_Update_Full` [[asm](../asm/bank1/whirlwind.asm#L99) · [c](bank1/whirlwind.c#L65)]:
 ```c
     } else {
         Link_CheckMonsterTouch(obj_index);
@@ -6162,8 +6162,8 @@ counters for the 10th-kill help drop and the fairy.
             /* ... */
             ObjState[Link_Id] = LinkState_Halted;
 ```
-`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) | [c](bank1/link-collision-harm.c#L134)]: `WorldKillCount = 0; HelpDropCount = 0;
-IsHelpDropBomb = false;` on every call. Labels: `Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) | [c](bank1/link-collision-harm.c#L37)].
+`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) · [c](bank1/link-collision-harm.c#L134)]: `WorldKillCount = 0; HelpDropCount = 0;
+IsHelpDropBomb = false;` on every call. Labels: `Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) · [c](bank1/link-collision-harm.c#L37)].
 
 **How a player would see it.** Get hit just before the whirlwind reaches you: it passes through you and leaves.
 
@@ -6180,9 +6180,9 @@ flashing from a hit (or holds the clock), the touch fails and it sails past. The
 harm routine with zero damage, which zeroes the kill counters behind the 10th-enemy bomb drop. At the far end
 it lands Link by overwriting object slot 9 of the new screen, whatever is there.
 
-**Why, in the code.** `Whirlwind_Update_Full` [[asm](../asm/bank1/whirlwind.asm#L99) | [c](bank1/whirlwind.c#L65)]:
+**Why, in the code.** `Whirlwind_Update_Full` [[asm](../asm/bank1/whirlwind.asm#L99) · [c](bank1/whirlwind.c#L65)]:
 *(code excerpt same as the main write-up's, omitted)*
-`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) | [c](bank1/link-collision-harm.c#L134)]: "The help-drop counters are zeroed on
+`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) · [c](bank1/link-collision-harm.c#L134)]: "The help-drop counters are zeroed on
 every call, even with no damage" and the hurt sound is skipped only for the whirlwind.
 **Interest:** ★★ Ties the whirlwind to the drop system.
 **Probably known?** Likely new. **Confidence:** High.
@@ -6194,9 +6194,9 @@ from a hit or holds the clock, so if you play the recorder right after getting h
 straight past you. Only one whirlwind is made per room visit, so you must leave the screen to call another. With all 11 object
 slots full no whirlwind comes at all.
 
-**Why, in the code.** `Whirlwind_Update_Full` [[asm](../asm/bank1/whirlwind.asm#L99) | [c](bank1/whirlwind.c#L65)] (pickup) and `Whirlwind_Summon` [[asm](../asm/bank1/whirlwind.asm#L243) | [c](bank1/whirlwind.c#L127)] (once per visit, needs a slot).
+**Why, in the code.** `Whirlwind_Update_Full` [[asm](../asm/bank1/whirlwind.asm#L99) · [c](bank1/whirlwind.c#L65)] (pickup) and `Whirlwind_Summon` [[asm](../asm/bank1/whirlwind.asm#L243) · [c](bank1/whirlwind.c#L127)] (once per visit, needs a slot).
 
-`Whirlwind_Summon` [[asm](../asm/bank1/whirlwind.asm#L243) | [c](bank1/whirlwind.c#L127)]
+`Whirlwind_Summon` [[asm](../asm/bank1/whirlwind.asm#L243) · [c](bank1/whirlwind.c#L127)]
 ```c
     if (IsWhirlwindSummoned || WhirlwindTeleportingState != Teleport_None)
         return;
@@ -6206,7 +6206,7 @@ slots full no whirlwind comes at all.
     IsWhirlwindSummoned++;                      /* room entry clears it with $0300-$051F */
 ```
 
-`Whirlwind_Update_Full` [[asm](../asm/bank1/whirlwind.asm#L99) | [c](bank1/whirlwind.c#L65)]
+`Whirlwind_Update_Full` [[asm](../asm/bank1/whirlwind.asm#L99) · [c](bank1/whirlwind.c#L65)]
 ```c
         Link_CheckMonsterTouch(obj_index);
         if (Collided) {
@@ -6225,9 +6225,9 @@ recorder at once: the whirlwind passes through Link. Playing again in the same r
 It halts Link, refills (6/256 heart per frame), then keeps him another $50 (80) frames, even if he was already
 full. Once per visit: it never re-arms. While halted no touch can hurt him.
 
-**Why, in the code:** `PondFairy_Update` [[asm](../asm/bank4/pond-fairy.asm#L43) | [c](bank4/pond-fairy.c#L40)], `PondFairy_UpdateStates1To3` [[asm](../asm/bank4/pond-fairy.asm#L75) | [c](bank4/pond-fairy.c#L66)]:
+**Why, in the code:** `PondFairy_Update` [[asm](../asm/bank4/pond-fairy.asm#L43) · [c](bank4/pond-fairy.c#L40)], `PondFairy_UpdateStates1To3` [[asm](../asm/bank4/pond-fairy.asm#L75) · [c](bank4/pond-fairy.c#L66)]:
 
-`PondFairy_Update` [[asm](../asm/bank4/pond-fairy.asm#L43) | [c](bank4/pond-fairy.c#L40)]
+`PondFairy_Update` [[asm](../asm/bank4/pond-fairy.asm#L43) · [c](bank4/pond-fairy.c#L40)]
 ```c
     if (ObjY[Link_Id] != PondEdgeY)
         return;
@@ -6238,7 +6238,7 @@ full. Once per visit: it never re-arms. While halted no touch can hurt him.
     World_IsFillingHearts = LinkState_Halted;   /* any nonzero value: the same byte as the asm stores */
 ```
 
-`PondFairy_UpdateStates1To3` [[asm](../asm/bank4/pond-fairy.asm#L75) | [c](bank4/pond-fairy.c#L66)]
+`PondFairy_UpdateStates1To3` [[asm](../asm/bank4/pond-fairy.asm#L75) · [c](bank4/pond-fairy.c#L66)]
 ```c
     if (state == FairyState_Filling) {
         if (World_IsFillingHearts == 0) {
@@ -6257,9 +6257,9 @@ full. Once per visit: it never re-arms. While halted no touch can hurt him.
 $80) and his Y exactly $7D (to ride up) or $3D (to ride down from the top edge). The ride takes 64 frames up,
 66 down; Link is frozen throughout.
 
-**Why, in the code.** `Dock_Update` [[asm](../asm/bank4/dock-raft.asm#L39) | [c](bank4/dock-raft.c#L32)]:
+**Why, in the code.** `Dock_Update` [[asm](../asm/bank4/dock-raft.asm#L39) · [c](bank4/dock-raft.c#L32)]:
 
-`Dock_Update` [[asm](../asm/bank4/dock-raft.asm#L39) | [c](bank4/dock-raft.c#L32)]
+`Dock_Update` [[asm](../asm/bank4/dock-raft.asm#L39) · [c](bank4/dock-raft.c#L32)]
 ```c
         u8 dock_x = RoomId == DockRoom55 ? DockXRoom55 : DockXOtherRoom;
         if (ObjX[Link_Id] != dock_x)
@@ -6292,14 +6292,14 @@ trick: it places 16 blank sprites on the two door rows to exhaust the NES's limi
 so Link (drawn from later sprite records) simply is not drawn there. (Why the two sides differ is not stated
 in the code.)
 
-**Why, in the code.** `Sprite_WriteBlankPrioritySprites` [[asm](../asm/bank1/world-fading.asm#L129) | [c](bank1/world-fading.c#L72)]:
+**Why, in the code.** `Sprite_WriteBlankPrioritySprites` [[asm](../asm/bank1/world-fading.asm#L129) · [c](bank1/world-fading.c#L72)]:
 ```c
     for (u8 offset = 0; offset != BlankSpriteBytes; offset++) {
         Sprites[offset] = Sprite_BlankPriorityTemplates[template_index];
         template_index = (template_index + 1) & TemplateMask;
     }
 ```
-`Link_PutSpritesBehindSideDoorways` [[asm](../asm/bank1/room-bounds.asm#L67) | [c](bank1/room-bounds.c#L51)]:
+`Link_PutSpritesBehindSideDoorways` [[asm](../asm/bank1/room-bounds.asm#L67) · [c](bank1/room-bounds.c#L51)]:
 ```c
         u8 x = TestCoord + Sprite_HalfOffsetsX[half];
         if (x >= DoorwayRightEdge || x < DoorwayLeftEdge)
@@ -6328,9 +6328,9 @@ the far side; walking back through it then leaves it open on both sides, for fre
 
 **Why, in the code.** Only one door command exists at a time; the key-door handler treats "a command is
 running" as "this door is opening" and only checks Link's timer, which a shutter or bomb wall never set.
-`Door_TouchKey` [[asm](../asm/bank5/touch-door.asm#L160) | [c](bank5/touch-door.c#L116)]:
+`Door_TouchKey` [[asm](../asm/bank5/touch-door.asm#L160) · [c](bank5/touch-door.c#L116)]:
 
-`Door_TouchKey` [[asm](../asm/bank5/touch-door.asm#L160) | [c](bank5/touch-door.c#L116)]
+`Door_TouchKey` [[asm](../asm/bank5/touch-door.asm#L160) · [c](bank5/touch-door.c#L116)]
 ```c
     if (TouchDoorDir & CurOpenedDoors) {
         Door_Touch_Return();
@@ -6349,7 +6349,7 @@ running" as "this door is opening" and only checks Link's timer, which a shutter
     }
 ```
 Once Link has passed, `DoorwayDir` is set, and a block no longer stops him (C176). In the new room the
-side he entered by is forced into `CurOpenedDoors` (`Door_SetEnteringDoorwayOpened` [[asm](../asm/bank5/mode7-scroll-init.asm#L368) | [c](bank5/mode7-scroll-init.c#L276)]), so that side is drawn
+side he entered by is forced into `CurOpenedDoors` (`Door_SetEnteringDoorwayOpened` [[asm](../asm/bank5/mode7-scroll-init.asm#L368) · [c](bank5/mode7-scroll-init.c#L276)]), so that side is drawn
 open and saved; the old room's side stays locked.
 
 **How a player would see it.** 9x50, with **no keys**: kill the last Zol beside the locked N door and hold Up.
@@ -6370,9 +6370,9 @@ through the doorway, every command ends within 8 frames, and the first touch aft
 lets Link through without a key and without opening, as long as Link's own timer is 0. A key unlock and a door
 closing set his timer, so they do not allow it; a bombed wall does not.
 
-**Why, in the code.** `Door_TouchKey` [[asm](../asm/bank5/touch-door.asm#L160) | [c](bank5/touch-door.c#L116)]:
+**Why, in the code.** `Door_TouchKey` [[asm](../asm/bank5/touch-door.asm#L160) · [c](bank5/touch-door.c#L116)]:
 *(code excerpt same as the main write-up's, omitted)*
-plus C23 (`TriggeredDoorCmd = DoorCmd_Open` from the bomb). Labels: `Door_Touch_BlockWhileTimer` [[asm](../asm/bank5/touch-door.asm#L193) | [c](bank5/touch-door.c#L151)], `Bomb_TryOpenWall` [[asm](../asm/bank7/bomb.asm#L136) | [c](bank7/bomb.c#L93)].
+plus C23 (`TriggeredDoorCmd = DoorCmd_Open` from the bomb). Labels: `Door_Touch_BlockWhileTimer` [[asm](../asm/bank5/touch-door.asm#L193) · [c](bank5/touch-door.c#L151)], `Bomb_TryOpenWall` [[asm](../asm/bank7/bomb.asm#L136) · [c](bank7/bomb.c#L93)].
 
 **How a player would see it.** In a room with a bomb wall and a locked door, bomb the wall and be pushing into the
 locked door during the opening with no keys: you pass, keyless, and the door stays locked behind you (in play in
@@ -6389,7 +6389,7 @@ doorway. False walls (Q2 only, there are none in Q1's data) make Link push for $
 if he is pushing on the exact frame the timer reads 1; miss it and the wait starts over. They also borrow
 Link's general timer, so a timer already running for something else is used as is.
 
-**Why, in the code.** `Door_TouchFalseWall` [[asm](../asm/bank5/touch-door.asm#L90) | [c](bank5/touch-door.c#L65)]:
+**Why, in the code.** `Door_TouchFalseWall` [[asm](../asm/bank5/touch-door.asm#L90) · [c](bank5/touch-door.c#L65)]:
 ```c
     u8 timer = ObjTimer[Link_Id];
     if (timer == FalseWallPassTime)
@@ -6398,7 +6398,7 @@ Link's general timer, so a timer already running for something else is used as i
         ObjTimer[Link_Id] = FalseWallPushTime;
     Door_TouchWall();
 ```
-`Walker_CheckTileCollision` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L89) | [c](bank7/walker-collision-screen-edge.c#L33)]:
+`Walker_CheckTileCollision` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L89) · [c](bank7/walker-collision-screen-edge.c#L33)]:
 ```c
         if (DoorwayDir != Dir_None) {
             Walker_AcceptMovingDir(walker_index);
@@ -6419,9 +6419,9 @@ Q2 has seven one-way false walls (false on one side, plain wall on the other) in
 **What happens.** A room with several shutters opens them one after another, always up, then down, left,
 right, about 8 frames each. Every key door, shutter and bomb wall shares one command slot.
 
-**Why, in the code.** `Shutter_OpenTriggered` [[asm](../asm/bank5/shutters-door-flags.asm#L68) | [c](bank5/shutters-door-flags.c#L48)]:
+**Why, in the code.** `Shutter_OpenTriggered` [[asm](../asm/bank5/shutters-door-flags.asm#L68) · [c](bank5/shutters-door-flags.c#L48)]:
 
-`Shutter_OpenTriggered` [[asm](../asm/bank5/shutters-door-flags.asm#L68) | [c](bank5/shutters-door-flags.c#L48)]
+`Shutter_OpenTriggered` [[asm](../asm/bank5/shutters-door-flags.asm#L68) · [c](bank5/shutters-door-flags.c#L48)]
 ```c
         for (SideDir = Dir_Up; SideDir != Dir_None; SideDir >>= 1) {
             if (SideDir & CurOpenedDoors)
@@ -6449,9 +6449,9 @@ wall opens without the door sound; key doors and shutters play it on both steps.
 Dark to dark: no fade. A candle-lit dark room into another dark room: fade again (the light does not carry).
 Lighting a dark room with the candle freezes every monster and even the rupee counter for the 30-frame fade.
 
-**Why, in the code.** `Mode7Scroll_Init_Sub5` [[asm](../asm/bank5/mode7-scroll-init.asm#L256) | [c](bank5/mode7-scroll-init.c#L197)]:
+**Why, in the code.** `Mode7Scroll_Init_Sub5` [[asm](../asm/bank5/mode7-scroll-init.asm#L256) · [c](bank5/mode7-scroll-init.c#L197)]:
 
-`Mode7Scroll_Init_Sub5` [[asm](../asm/bank5/mode7-scroll-init.asm#L256) | [c](bank5/mode7-scroll-init.c#L197)]
+`Mode7Scroll_Init_Sub5` [[asm](../asm/bank5/mode7-scroll-init.asm#L256) · [c](bank5/mode7-scroll-init.c#L197)]
 ```c
     if (!Room_IsDark_Bank5(NextRoomId)) {
         Mode7Scroll_Init_Finish();
@@ -6464,7 +6464,7 @@ Lighting a dark room with the candle freezes every monster and even the rupee co
     CandleState = 0;                    /* the next room is not lit yet */
     FadeCycle = FadeToBlack;
 ```
-`Candle_UpdateRoomLight` [[asm](../asm/bank4/shoot-helpers-candle.asm#L132) | [c](bank4/shoot-helpers-candle.c#L98)]: "called ... by the
+`Candle_UpdateRoomLight` [[asm](../asm/bank4/shoot-helpers-candle.asm#L132) · [c](bank4/shoot-helpers-candle.c#L98)]: "called ... by the
 play update on every frame while IsRoomBrightening is set (nothing else of the play update runs then)".
 A small leftover: a horizontal scroll queues a blank row for NT 2 that only lands where intended when a fade
 follows; otherwise it overwrites the status bar's already-blank bottom row.
@@ -6486,10 +6486,10 @@ it into its neighbour, but in 7x0d Link cannot stand above or below it: walking 
 and either push opens the stairs at (X $D0, Y $60). In layout $07 (Q2 6x24, 7x4d) it is the leftmost of a whole row of blocks, and pushing it
 right should do the same.
 
-**Why, in the code:** [asm/bank5/uw-floor-push-block.asm](../asm/bank5/uw-floor-push-block.asm), `PushBlock_FindAndCreate` [[asm](../asm/bank5/uw-floor-push-block.asm#L234)] (row $A, from column 4,
-first `$B0`; Y set to $90); `PushBlock_State0Idle` [[asm](../asm/bank4/push-block.asm#L74) | [c](bank4/push-block.c#L61)], `PushBlock_State1Moving` [[asm](../asm/bank4/push-block.asm#L165) | [c](bank4/push-block.c#L130)]:
+**Why, in the code:** [asm/bank5/uw-floor-push-block.asm](../asm/bank5/uw-floor-push-block.asm), `PushBlock_FindAndCreate` [[asm](../asm/bank5/uw-floor-push-block.asm#L234) · [c](bank5/uw-floor-push-block.c#L132)] (row $A, from column 4,
+first `$B0`; Y set to $90); `PushBlock_State0Idle` [[asm](../asm/bank4/push-block.asm#L74) · [c](bank4/push-block.c#L61)], `PushBlock_State1Moving` [[asm](../asm/bank4/push-block.asm#L165) · [c](bank4/push-block.c#L130)]:
 
-`PushBlock_State0Idle` [[asm](../asm/bank4/push-block.asm#L74) | [c](bank4/push-block.c#L61)]
+`PushBlock_State0Idle` [[asm](../asm/bank4/push-block.asm#L74) · [c](bank4/push-block.c#L61)]
 ```c
     if (IsRoomAllDead == 0) {
         PushBlock_ResetPushTimer(block_index);
@@ -6527,10 +6527,10 @@ fires are never consulted (they are ordinary half-heart, one-hit objects). On th
 wait, but the next frame reads the timer through a slot number a draw call left behind, reads 0, and starts
 the ending at once: one frame instead of 128.
 
-**Why, in the code:** `Zelda_Update` [[asm](../asm/bank4/zelda-guard-fire.asm#L42) | [c](bank4/zelda-guard-fire.c#L33)], `Zelda_State1WaitForEnding` [[asm](../asm/bank4/zelda-guard-fire.asm#L93) | [c](bank4/zelda-guard-fire.c#L62)] ("Quirk kept: the
+**Why, in the code:** `Zelda_Update` [[asm](../asm/bank4/zelda-guard-fire.asm#L42) · [c](bank4/zelda-guard-fire.c#L33)], `Zelda_State1WaitForEnding` [[asm](../asm/bank4/zelda-guard-fire.asm#L93) · [c](bank4/zelda-guard-fire.c#L62)] ("Quirk kept: the
 timer is read with the slot the call that draws Link hands back"):
 
-`Zelda_Update` [[asm](../asm/bank4/zelda-guard-fire.asm#L42) | [c](bank4/zelda-guard-fire.c#L33)]
+`Zelda_Update` [[asm](../asm/bank4/zelda-guard-fire.asm#L42) · [c](bank4/zelda-guard-fire.c#L33)]
 ```c
     u8 link_x = ObjX[Link_Id];
     if (link_x < FrontMinX || link_x >= FrontEndX || ObjY[Link_Id] != FrontY)
@@ -6539,7 +6539,7 @@ timer is read with the slot the call that draws Link hands back"):
     ObjTimer[zelda_index] = ZeldaWaitTime;      /* never waited for: see Zelda_State1WaitForEnding */
 ```
 
-`Zelda_State1WaitForEnding` [[asm](../asm/bank4/zelda-guard-fire.asm#L93) | [c](bank4/zelda-guard-fire.c#L62)]
+`Zelda_State1WaitForEnding` [[asm](../asm/bank4/zelda-guard-fire.asm#L93) · [c](bank4/zelda-guard-fire.c#L62)]
 ```c
     u8 slot = Link_EndMoveAndDraw_ReturnToBank4(zelda_index);   /* Link is halted: drawn from here */
     if (ObjTimer[slot] != 0)
@@ -6547,7 +6547,7 @@ timer is read with the slot the call that draws Link hands back"):
     /* ... */
     GameMode = Mode_WinGame;
 ```
-`FirePrison_Update` [[asm](../asm/bank4/zelda-guard-fire.asm#L123) | [c](bank4/zelda-guard-fire.c#L84)]. Each fire's kill becomes a "dead
+`FirePrison_Update` [[asm](../asm/bank4/zelda-guard-fire.asm#L123) · [c](bank4/zelda-guard-fire.c#L84)]. Each fire's kill becomes a "dead
 dummy": no drop, no kill-cycle step, but it still advances the fairy/forced-drop counters.
 
 **How a player would see it.** The fanfare starts and the screen closes almost instantly after Link reaches her.
@@ -6562,7 +6562,7 @@ A player can also take one fire hit and walk through on the invincibility frames
 **What happens.** Unlocking a key door or bombing a wall also marks the matching side of the room behind it as
 open, by room arithmetic, with no check of the neighbour's door type or of the map edge.
 
-**Why, in the code.** `Door_Update` [[asm](../asm/bank5/update-doors.asm#L60) | [c](bank5/update-doors.c#L48)]:
+**Why, in the code.** `Door_Update` [[asm](../asm/bank5/update-doors.asm#L60) · [c](bank5/update-doors.c#L48)]:
 ```c
         if (Door_FindTypeByDirBit() != DoorType_Shutter) {
         /* ... */
@@ -6586,9 +6586,9 @@ wall, so the missing check never misfires in the shipped data.
 **What happens.** A push block needs 16 consecutive frames of pushing in a cleared room. "Room cleared" is a
 byte that counts up every frame the room is empty, so it wraps to 0 one frame in 256, which restarts the push.
 
-**Why, in the code.** No C yet; [asm/bank5/underworld-secrets.asm](../asm/bank5/underworld-secrets.asm), `Secret_UpdateRoomAllDead` [[asm](../asm/bank5/underworld-secrets.asm#L124)]
-(`Secret_UpdateRoomAllDead` [[asm](../asm/bank5/underworld-secrets.asm#L124)]) increments `IsRoomAllDead` every empty frame, and [asm/bank4/push-block.asm](../asm/bank4/push-block.asm),
-`PushBlock_State0Idle` [[asm](../asm/bank4/push-block.asm#L74) | [c](bank4/push-block.c#L61)] restarts its count when it reads 0 (per [mechanics.md](../docs/mechanics.md)
+**Why, in the code.** No C yet; [asm/bank5/underworld-secrets.asm](../asm/bank5/underworld-secrets.asm), `Secret_UpdateRoomAllDead` [[asm](../asm/bank5/underworld-secrets.asm#L124) · [c](bank5/underworld-secrets.c#L108)]
+(`Secret_UpdateRoomAllDead` [[asm](../asm/bank5/underworld-secrets.asm#L124) · [c](bank5/underworld-secrets.c#L108)]) increments `IsRoomAllDead` every empty frame, and [asm/bank4/push-block.asm](../asm/bank4/push-block.asm),
+`PushBlock_State0Idle` [[asm](../asm/bank4/push-block.asm#L74) · [c](bank4/push-block.c#L61)] restarts its count when it reads 0 (per [mechanics.md](../docs/mechanics.md)
 "# Push blocks and room secrets").
 
 **How a player would see it.** Rarely, a block takes up to 16 frames longer to move.
@@ -6628,7 +6628,7 @@ read with the wrong index register, which is always 0 there, so all four start a
 ($9D, $5D, $7D, $9D), but all four always start on the same row.
 
 **Why, in the code.** No C yet. [asm/bank5/spawn-positions.asm](../asm/bank5/spawn-positions.asm), [`Spawn_AssignPositions@AssignSpecialPositions`](../asm/bank5/spawn-positions.asm#L128)
-(`Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64)]):
+(`Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64) · [c](bank5/spawn-positions.c#L44)]):
 *(code excerpt same as the main write-up's, omitted)*
 **How a player would see it.** Enter any cellar: four Keese in a straight line at X $20, $60, $90, $D0, Y $9D.
 **Interest:** ★★ A one-letter bug (Y for X) with the intended data still in the ROM.
@@ -6641,10 +6641,10 @@ read with the wrong index register, which is always 0 there, so all four start a
 the saves. Six bytes in the middle of the "walk into a cave" routine double as the checksums of the staging
 save file (file B). Saving writes the checksums over the code; every level load and reset copies the code back.
 
-**Why, in the code.** `ModeBCave_Init_Sub7_EnterCave` [[asm](../asm/bank1/modeb-cave-save-sprites.asm#L104) | [c](bank1/modeb-cave-save-sprites.c#L59)] and
-`Save_FileBChecksums` [[asm](../asm/bank1/modeb-cave-save-sprites.asm#L124) | [c](bank1/modeb-cave-save-sprites.c#L87)] (`ModeBCave_Init_Sub7_EnterCave` [[asm](../asm/bank1/modeb-cave-save-sprites.asm#L104) | [c](bank1/modeb-cave-save-sprites.c#L59)]):
+**Why, in the code.** `ModeBCave_Init_Sub7_EnterCave` [[asm](../asm/bank1/modeb-cave-save-sprites.asm#L104) · [c](bank1/modeb-cave-save-sprites.c#L59)] and
+`Save_FileBChecksums` [[asm](../asm/bank1/modeb-cave-save-sprites.asm#L124) · [c](bank1/modeb-cave-save-sprites.c#L87)] (`ModeBCave_Init_Sub7_EnterCave` [[asm](../asm/bank1/modeb-cave-save-sprites.asm#L104) · [c](bank1/modeb-cave-save-sprites.c#L59)]):
 
-`ModeBCave_Init_Sub7_EnterCave` [[asm](../asm/bank1/modeb-cave-save-sprites.asm#L104) | [c](bank1/modeb-cave-save-sprites.c#L59)]
+`ModeBCave_Init_Sub7_EnterCave` [[asm](../asm/bank1/modeb-cave-save-sprites.asm#L104) · [c](bank1/modeb-cave-save-sprites.c#L59)]
 ```c
     ObjX[Link_Id] = CaveEntranceX;
     ObjY[Link_Id] = CaveEntranceY;
@@ -6667,7 +6667,7 @@ harmless because the save sequence commits file B to file A straight away ([asm/
 loss of 10, one loss of 10 or 40. The win is equally likely behind each rupee except
 the right one, which is a hair less likely; but the −40 sits on the right most often, so the right is the bad pick. Averaged over the three picks the result is almost exactly zero.
 
-**Why, in the code.** `Cave_Init_SetUpTextAndWares` [[asm](../asm/bank1/cave-init-person-text.asm#L145) | [c](bank1/cave-init-person-text.c#L91)]:
+**Why, in the code.** `Cave_Init_SetUpTextAndWares` [[asm](../asm/bank1/cave-init-person-text.asm#L145) · [c](bank1/cave-init-person-text.c#L91)]:
 ```c
         u8 band = OrderBandStart;
         u8 order = MoneyGameOrders;
@@ -6697,7 +6697,7 @@ right −100/256 ≈ −0.39 rupees. Average win 35, average losses 10 and 25: (
 **What happens.** You need only 10 rupees to play. Combined with C189, a −40 with 10 to 39 rupees costs you
 only what you have. With exactly 10 rupees the worst case is −10 and the best +50: a strongly positive game.
 
-**Why, in the code.** `Cave_State5HintOrMoneyGame` [[asm](../asm/bank1/cave-hint-money-game.asm#L61) | [c](bank1/cave-hint-money-game.c#L37)]:
+**Why, in the code.** `Cave_State5HintOrMoneyGame` [[asm](../asm/bank1/cave-hint-money-game.asm#L61) · [c](bank1/cave-hint-money-game.c#L37)]:
 ```c
     if (InvRupees < MoneyGameMinRupees)
         return;                                 /* inlined here: asm:Cave_State4DelayThenHide_Return */
@@ -6722,9 +6722,9 @@ shown as LEVEL-7), choosing the heart with 4 or more containers costs a containe
 game keeps the containers and empties *every* heart instead, and Link stays alive on zero hearts until the next
 touch of anything.
 
-**Why, in the code.** `Person_LifeOrMoneyState2Choose` [[asm](../asm/bank1/life-or-money.asm#L121) | [c](bank1/life-or-money.c#L86)]:
+**Why, in the code.** `Person_LifeOrMoneyState2Choose` [[asm](../asm/bank1/life-or-money.asm#L121) · [c](bank1/life-or-money.c#L86)]:
 
-`Person_LifeOrMoneyState2Choose` [[asm](../asm/bank1/life-or-money.asm#L121) | [c](bank1/life-or-money.c#L86)]
+`Person_LifeOrMoneyState2Choose` [[asm](../asm/bank1/life-or-money.asm#L121) · [c](bank1/life-or-money.c#L86)]
 ```c
     } else if ((HeartValues & Hearts_ContainersMask) < Hearts_FourContainers) {
         HeartValues &= Hearts_ContainersMask;
@@ -6735,7 +6735,7 @@ touch of anything.
         HeartValues = (full ? full - 1 : 0) | Containers;     /* asm: SBC #1, and 0 when it goes negative */
     }
 ```
-Death is only checked when damage is taken (`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) | [c](bank1/link-collision-harm.c#L134)]), so nothing
+Death is only checked when damage is taken (`Link_BeHarmed` [[asm](../asm/bank1/link-collision-harm.asm#L193) · [c](bank1/link-collision-harm.c#L134)]), so nothing
 kills Link here; the low-health beep starts.
 
 **How a player would see it.** A 3-heart second-quest run: stand on the heart, all hearts go empty, the beeping
@@ -6753,9 +6753,9 @@ Swing at a cave old man or shopkeeper and nothing happens at all: the sword pass
 cannot walk above Y $8E even when nobody is standing there.
 
 **Why, in the code.** Dungeon persons run collisions; cave persons only draw.
-`Person_CheckCollisions` [[asm](../asm/bank1/underworld-person-update.asm#L89) | [c](bank1/underworld-person-update.c#L76)]:
+`Person_CheckCollisions` [[asm](../asm/bank1/underworld-person-update.asm#L89) · [c](bank1/underworld-person-update.c#L76)]:
 
-`Person_CheckCollisions` [[asm](../asm/bank1/underworld-person-update.asm#L89) | [c](bank1/underworld-person-update.c#L76)]
+`Person_CheckCollisions` [[asm](../asm/bank1/underworld-person-update.asm#L89) · [c](bank1/underworld-person-update.c#L76)]
 ```c
     Collision_CheckMonsterVsWeaponsAndLink(&obj_index, &y);
     if (ObjMetastate[Person_Id] != Metastate_Normal) {
@@ -6763,8 +6763,8 @@ cannot walk above Y $8E even when nobody is standing there.
         ObjMetastate[Person_Id] = Metastate_Normal;
     }
 ```
-`Cave_DrawPerson` [[asm](../asm/bank1/cave-person-prices.asm#L140) | [c](bank1/cave-person-prices.c#L97)] draws and returns; no collision call.
-`Person_BlockLinkMovingUp` [[asm](../asm/bank1/modeb-cave-save-sprites.asm#L289) | [c](bank1/modeb-cave-save-sprites.c#L189)]: "Does not look
+`Cave_DrawPerson` [[asm](../asm/bank1/cave-person-prices.asm#L140) · [c](bank1/cave-person-prices.c#L97)] draws and returns; no collision call.
+`Person_BlockLinkMovingUp` [[asm](../asm/bank1/modeb-cave-save-sprites.asm#L289) · [c](bank1/modeb-cave-save-sprites.c#L189)]: "Does not look
 for a person: in caves it always runs".
 
 **Interest:** ★★ Lookalike NPCs, opposite rules; the "death" of an old man is literally recycled as the
@@ -6778,10 +6778,10 @@ fireball switch.
 **What happens.** Dungeon persons run the full collision pass (hence 27 and the fire trap). Cave persons (shopkeepers, the
 sword givers, hint men) only draw themselves: your weapons pass straight through them and nothing happens.
 
-**Why, in the code.** `Person_DrawAndCheckCollisions` [[asm](../asm/bank1/underworld-person-update.asm#L237) | [c](bank1/underworld-person-update.c#L161)] vs `Cave_UpdatePerson` [[asm](../asm/bank1/cave-person-prices.asm#L66) | [c](bank1/cave-person-prices.c#L63)]
+**Why, in the code.** `Person_DrawAndCheckCollisions` [[asm](../asm/bank1/underworld-person-update.asm#L237) · [c](bank1/underworld-person-update.c#L161)] vs `Cave_UpdatePerson` [[asm](../asm/bank1/cave-person-prices.asm#L66) · [c](bank1/cave-person-prices.c#L63)]
 ([asm/bank1/cave-person-prices.asm](../asm/bank1/cave-person-prices.asm): "runs no collision check").
 
-`Person_DrawAndCheckCollisions` [[asm](../asm/bank1/underworld-person-update.asm#L237) | [c](bank1/underworld-person-update.c#L161)]
+`Person_DrawAndCheckCollisions` [[asm](../asm/bank1/underworld-person-update.asm#L237) · [c](bank1/underworld-person-update.c#L161)]
 ```c
 void Person_DrawAndCheckCollisions(u8 obj_index /*X*/)  /* clobbers X */
 {
@@ -6789,7 +6789,7 @@ void Person_DrawAndCheckCollisions(u8 obj_index /*X*/)  /* clobbers X */
     u8 frame = Anim_FetchObjPosForSpriteDescriptor(obj_index);
 ```
 
-`Cave_UpdatePerson` [[asm](../asm/bank1/cave-person-prices.asm#L66) | [c](bank1/cave-person-prices.c#L63)]
+`Cave_UpdatePerson` [[asm](../asm/bank1/cave-person-prices.asm#L66) · [c](bank1/cave-person-prices.c#L63)]
 ```c
     if (ObjState[Person_Id] != CaveState_Vanish || !(FrameCounter & 1)) {
         Cave_DrawPerson(obj_index);
@@ -6808,9 +6808,9 @@ themselves can't be hit and never shoot), and the right one is 4 pixels lower th
 statue routine, the same safe squares and the same "silent when the high slots are full" rule apply. The statue
 routine runs only in dungeons (`CurLevel <> 0`); whether cave old men retaliate is not covered here.
 
-**Why, in the code:** `Statue_Update` [[asm](../asm/bank4/statues.asm#L86) | [c](bank4/statues.c#L44)]: `u8 pattern = Pattern_PersonFires; if
+**Why, in the code:** `Statue_Update` [[asm](../asm/bank4/statues.asm#L86) · [c](bank4/statues.c#L44)]: `u8 pattern = Pattern_PersonFires; if
 (!IsPersonFireballsEnabled) { ...layout test... }` and the table `Statue_FireballXs/Ys`; [bank4/walker-wanderer-common.c](bank4/walker-wanderer-common.c),
-`StandingFire_Update` [[asm](../asm/bank4/walker-wanderer-common.asm#L160) | [c](bank4/walker-wanderer-common.c#L121)] (only `Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) | [c](bank1/link-collision-harm.c#L37)]).
+`StandingFire_Update` [[asm](../asm/bank4/walker-wanderer-common.asm#L160) · [c](bank4/walker-wanderer-common.c#L121)] (only `Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) · [c](bank1/link-collision-harm.c#L37)]).
 
 **Interest:** ★ small, but connects two systems.
 **Probably known?** The fireballs are known; the mechanism and safe squares are new.
@@ -6823,7 +6823,7 @@ counter reaches 0 the rest of a debt is simply dropped; at 255 the rest of a gif
 repair man, who charges 20 without asking, takes only what you have. Shops refuse to sell while a debt is
 still counting down.
 
-**Why, in the code.** `Inv_ChangeRupees` [[asm](../asm/bank1/status-bar-rupees.asm#L95) | [c](bank1/status-bar-rupees.c#L52)]:
+**Why, in the code.** `Inv_ChangeRupees` [[asm](../asm/bank1/status-bar-rupees.asm#L95) · [c](bank1/status-bar-rupees.c#L52)]:
 ```c
     if (InvRupees == 0)
         InvRupeesToSubtract = 0;
@@ -6833,7 +6833,7 @@ still counting down.
     if (FrameCounter & 1)
         return;                         /* odd frame */
 ```
-`Cave_State2TalkOrShopOrDoorCharge` [[asm](../asm/bank1/cave-shop.asm#L55) | [c](bank1/cave-shop.c#L47)]:
+`Cave_State2TalkOrShopOrDoorCharge` [[asm](../asm/bank1/cave-shop.asm#L55) · [c](bank1/cave-shop.c#L47)]:
 ```c
     if (!(CaveFlags & CaveFlag_PickUp)) {
         ObjState[Person_Id] = CaveState_Stay;
@@ -6856,7 +6856,7 @@ secret at 200 rupees: you end at 255. A 100-rupee purchase takes 200 frames to c
 TO TALK". At the ox1A man (5/10/20) only the 20 buys the hint. At the other (10/30/50) the 30 buys the Lost
 Woods route and the 50 buys "BOY, YOU'RE RICH!".
 
-**Why, in the code.** `Cave_State2TalkOrShopOrDoorCharge` [[asm](../asm/bank1/cave-shop.asm#L55) | [c](bank1/cave-shop.c#L47)]:
+**Why, in the code.** `Cave_State2TalkOrShopOrDoorCharge` [[asm](../asm/bank1/cave-shop.asm#L55) · [c](bank1/cave-shop.c#L47)]:
 ```c
     if (CaveFlags & (CaveFlag_Hint | CaveFlag_MoneyGame)) {
         if (CaveFlags & CaveFlag_Hint) {
@@ -6880,11 +6880,11 @@ top of a red one is wasted (40 rupees). Conversely, a second blue potion on top 
 gives a full red potion for 40 instead of 68. Wooden arrows when you own silver, bombs when full, a heart at
 full health, a second magic shield: all charged, nothing gained. One ware per visit, any visit.
 
-**Why, in the code.** `Item_Take_CheckClass1` [[asm](../asm/bank1/take-item.asm#L337) | [c](bank1/take-item.c#L211)] and `Item_TakeClass2Grade` [[asm](../asm/bank1/take-item.asm#L536) | [c](bank1/take-item.c#L344)]
-(`Item_Take_CheckClass1` [[asm](../asm/bank1/take-item.asm#L337) | [c](bank1/take-item.c#L211)], `Item_TakeClass2Grade` [[asm](../asm/bank1/take-item.asm#L536) | [c](bank1/take-item.c#L344)]); the blue potion is "class 1, add 1", the red "class 2,
+**Why, in the code.** `Item_Take_CheckClass1` [[asm](../asm/bank1/take-item.asm#L337) · [c](bank1/take-item.c#L211)] and `Item_TakeClass2Grade` [[asm](../asm/bank1/take-item.asm#L536) · [c](bank1/take-item.c#L344)]
+(`Item_Take_CheckClass1` [[asm](../asm/bank1/take-item.asm#L337) · [c](bank1/take-item.c#L211)], `Item_TakeClass2Grade` [[asm](../asm/bank1/take-item.asm#L536) · [c](bank1/take-item.c#L344)]); the blue potion is "class 1, add 1", the red "class 2,
 grade 2" (`Item_IdToDescriptor` [[asm](../asm/bank1/take-item.asm#L111)] in [asm/bank1/take-item.asm](../asm/bank1/take-item.asm)):
 
-`Item_Take_CheckClass1` [[asm](../asm/bank1/take-item.asm#L337) | [c](bank1/take-item.c#L211)]
+`Item_Take_CheckClass1` [[asm](../asm/bank1/take-item.asm#L337) · [c](bank1/take-item.c#L211)]
 ```c
         u16 sum = ItemValue + InvItems[slot];
         value = sum > Byte_Max ? Byte_Max : (u8)sum;
@@ -6893,7 +6893,7 @@ grade 2" (`Item_IdToDescriptor` [[asm](../asm/bank1/take-item.asm#L111)] in [asm
         value = MaxPotionDoses;
 ```
 
-`Item_TakeClass2Grade` [[asm](../asm/bank1/take-item.asm#L536) | [c](bank1/take-item.c#L344)]
+`Item_TakeClass2Grade` [[asm](../asm/bank1/take-item.asm#L536) · [c](bank1/take-item.c#L344)]
 ```c
     if (ItemValue < InvItems[slot])
         return;                         /* inlined here: asm:Item_TakeOneRupee_Return, as below */
@@ -6910,10 +6910,10 @@ grade 2" (`Item_IdToDescriptor` [[asm](../asm/bank1/take-item.asm#L111)] in [asm
 level 3, 4, 6 or 8 room, the same type only talks ("SPECTACLE ROCK IS AN ENTRANCE TO DEATH" in Q1 8x3D).
 The upgrade refills your bombs and is not capped; each seller works once.
 
-**Why, in the code.** `Person_UpdateUnderworld_Full` [[asm](../asm/bank1/underworld-person-update.asm#L44) | [c](bank1/underworld-person-update.c#L36)]
-(`Person_UpdateUnderworld_Full` [[asm](../asm/bank1/underworld-person-update.asm#L44) | [c](bank1/underworld-person-update.c#L36)]) and `Person_ComplexState2SellBombCapacity` [[asm](../asm/bank1/underworld-person-update.asm#L171) | [c](bank1/underworld-person-update.c#L129)]:
+**Why, in the code.** `Person_UpdateUnderworld_Full` [[asm](../asm/bank1/underworld-person-update.asm#L44) · [c](bank1/underworld-person-update.c#L36)]
+(`Person_UpdateUnderworld_Full` [[asm](../asm/bank1/underworld-person-update.asm#L44) · [c](bank1/underworld-person-update.c#L36)]) and `Person_ComplexState2SellBombCapacity` [[asm](../asm/bank1/underworld-person-update.asm#L171) · [c](bank1/underworld-person-update.c#L129)]:
 
-`Person_ComplexState2SellBombCapacity` [[asm](../asm/bank1/underworld-person-update.asm#L171) | [c](bank1/underworld-person-update.c#L129)]
+`Person_ComplexState2SellBombCapacity` [[asm](../asm/bank1/underworld-person-update.asm#L171) · [c](bank1/underworld-person-update.c#L129)]
 ```c
         return;
     /* ... */
@@ -6925,7 +6925,7 @@ The upgrade refills your bombs and is not capped; each seller works once.
 }
 ```
 
-`Person_UpdateUnderworld_Full` [[asm](../asm/bank1/underworld-person-update.asm#L44) | [c](bank1/underworld-person-update.c#L36)]
+`Person_UpdateUnderworld_Full` [[asm](../asm/bank1/underworld-person-update.asm#L44) · [c](bank1/underworld-person-update.c#L36)]
 ```c
     if (CurLevel < 3 || CurLevel == 5 || CurLevel == 7) {
         Person_UpdateUnderworldComplex(obj_index);
@@ -6939,10 +6939,10 @@ rule follows the internal one (Q2 7x6B sells; it is shown as LEVEL-8).
 ### C193. ★★ Text oddities
 
 **What happens / why.** Data from [asm/bank1/cave-init-person-text.asm](../asm/bank1/cave-init-person-text.asm) (`Person_Text` [[asm](../asm/bank1/cave-init-person-text.asm#L54)], decoded in
-[docs/person-text.md](../docs/person-text.md)), typed by `Person_UpdateState_Textbox` [[asm](../asm/bank1/person-textbox.asm#L51) | [c](bank1/person-textbox.c#L33)]
-(`Person_UpdateState_Textbox` [[asm](../asm/bank1/person-textbox.asm#L51) | [c](bank1/person-textbox.c#L33)]), one character every 6 frames:
+[docs/person-text.md](../docs/person-text.md)), typed by `Person_UpdateState_Textbox` [[asm](../asm/bank1/person-textbox.asm#L51) · [c](bank1/person-textbox.c#L33)]
+(`Person_UpdateState_Textbox` [[asm](../asm/bank1/person-textbox.asm#L51) · [c](bank1/person-textbox.c#L33)]), one character every 6 frames:
 
-`Person_UpdateState_Textbox` [[asm](../asm/bank1/person-textbox.asm#L51) | [c](bank1/person-textbox.c#L33)]
+`Person_UpdateState_Textbox` [[asm](../asm/bank1/person-textbox.asm#L51) · [c](bank1/person-textbox.c#L33)]
 ```c
     } while (tile == Chr_FreeBlank);
 
@@ -6957,7 +6957,7 @@ rule follows the internal one (Q2 7x6B sells; it is shown as LEVEL-8).
 - "10TH ENEMY HAS THE BOMB." is literally the help-drop rule (kill counter reaching $0A).
 - The tables still have entries for type $51 in both groups ($3E, $42) that are never used: the life-or-money
   man sets his own text.
-- The magic key shows as "XA" in the key counter (`StatusBar_FormatText` [[asm](../asm/bank1/status-bar-rupees.asm#L148) | [c](bank1/status-bar-rupees.c#L85)]).
+- The magic key shows as "XA" in the key counter (`StatusBar_FormatText` [[asm](../asm/bank1/status-bar-rupees.asm#L148) · [c](bank1/status-bar-rupees.c#L85)]).
 
 **Interest:** ★★ for the encoding and the slow-blank pause; ★ for the rest.
 **Probably known?** Typos and text: known; the slow-blank line and unused entries: likely new.
@@ -6970,7 +6970,7 @@ rule follows the internal one (Q2 7x6B sells; it is shown as LEVEL-8).
 half lead to different rooms, but both put Link at the *same* spot in whichever room. The cellar's own monster
 list is thrown away. While Link is in a cellar the status-bar map marker does not move.
 
-**Why, in the code.** `Warp_CheckSubroomExit` [[asm](../asm/bank5/cave-cellar-exits.asm#L43) | [c](bank5/cave-cellar-exits.c#L40)]:
+**Why, in the code.** `Warp_CheckSubroomExit` [[asm](../asm/bank5/cave-cellar-exits.asm#L43) · [c](bank5/cave-cellar-exits.c#L40)]:
 ```c
         if (ObjX[Link_Id] < CellarMiddleX)
             ModeALeaveCellar_GoFromCellar(LevelBlockAttrsA[cellar_room_id]);
@@ -6990,7 +6990,7 @@ there has no end and relies on the room being in the list.
 health. The test compares the whole hearts byte against $40 / $B0, which works only because the low nibble
 (current full hearts) can never push it over the next container count.
 
-**Why, in the code.** `Cave_State2TalkOrShopOrDoorCharge` [[asm](../asm/bank1/cave-shop.asm#L55) | [c](bank1/cave-shop.c#L47)]:
+**Why, in the code.** `Cave_State2TalkOrShopOrDoorCharge` [[asm](../asm/bank1/cave-shop.asm#L55) · [c](bank1/cave-shop.c#L47)]:
 ```c
     if (CaveFlags & CaveFlag_NeedsHearts) {
         u8 needed = ObjType[Person_Id] == WhiteSwordMan ? WhiteSwordHearts : MagicSwordHearts;
@@ -7009,9 +7009,9 @@ give the item. No cave has both, so it never happens.
 Link is free to walk. Showing it means pressing B *with the letter selected* inside her cave; the game then
 writes the potion slot as the B item, but since you own no potion then, the selection goes back to the letter in the same frame; the potion becomes the B item only once one is bought.
 
-**Why, in the code.** `Cave_UpdatePerson` [[asm](../asm/bank1/cave-person-prices.asm#L66) | [c](bank1/cave-person-prices.c#L63)]:
+**Why, in the code.** `Cave_UpdatePerson` [[asm](../asm/bank1/cave-person-prices.asm#L66) · [c](bank1/cave-person-prices.c#L63)]:
 
-`Cave_UpdatePerson` [[asm](../asm/bank1/cave-person-prices.asm#L66) | [c](bank1/cave-person-prices.c#L63)]
+`Cave_UpdatePerson` [[asm](../asm/bank1/cave-person-prices.asm#L66) · [c](bank1/cave-person-prices.c#L63)]
 ```c
         if (ObjType[Person_Id] == MedicineShop && InvLetter != LetterShown) {
             if (SelectedItemSlot != Slot_Letter || !(ButtonsPressed[Controller_1] & Button_B)) {
@@ -7032,8 +7032,8 @@ writes the potion slot as the B item, but since you own no potion then, the sele
 per overworld *screen*. Q1 has four screens leading to the same 100-rupee secret (ox0F, ox53, ox62, ox6B) and
 six to the 10-rupee one: each pays once.
 
-**Why, in the code.** `RoomFlags_SetItemTaken` [[asm](../asm/bank1/take-item.asm#L140) | [c](bank1/take-item.c#L77)] sets bit
-$10 of the *current room's* flag; `Cave_Init` [[asm](../asm/bank1/cave-init-person-text.asm#L101) | [c](bank1/cave-init-person-text.c#L56)] removes a
+**Why, in the code.** `RoomFlags_SetItemTaken` [[asm](../asm/bank1/take-item.asm#L140) · [c](bank1/take-item.c#L77)] sets bit
+$10 of the *current room's* flag; `Cave_Init` [[asm](../asm/bank1/cave-init-person-text.asm#L101) · [c](bank1/cave-init-person-text.c#L56)] removes a
 once-only person only if that room's bit is set.
 **Interest:** ★ **Probably known?** Known to completionists. **Confidence:** High.
 **Possible in real play?** in play.
@@ -7048,7 +7048,7 @@ once-only person only if that room's bit is set.
 counter and the music keep going. So pausing for a few frames changes every later random outcome (monster turns,
 drops) without costing any game time. The heart refill and rupee counter also keep running while paused.
 
-**Why, in the code.** `Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) | [c](bank7/run-game-nmi.c#L99)]:
+**Why, in the code.** `Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) · [c](bank7/run-game-nmi.c#L99)]:
 ```c
     if ((SubmenuState | PauseState) == 0) {
         /* ... */
@@ -7056,7 +7056,7 @@ drops) without costing any game time. The heart refill and rupee counter also ke
     /* ... */
     RandomBit = Random[0] & RandomTapBit;
 ```
-`Mode5Play_Update` [[asm](../asm/bank7/mode5-play-update.asm#L59) | [c](bank7/mode5-play-update.c#L34)] (`World_UpdateHeartsAndRupees()` while paused).
+`Mode5Play_Update` [[asm](../asm/bank7/mode5-play-update.asm#L59) · [c](bank7/mode5-play-update.c#L34)] (`World_UpdateHeartsAndRupees()` while paused).
 
 **Interest:** ★★★ (RNG manipulation, provable).
 **Probably known?** Known to TASers; probably not to casual viewers.
@@ -7072,14 +7072,14 @@ random register and frame counter: Zelda's frame rule is 4 frames (coming up out
 same way). The docs' observations add one caveat: within a frame rule, the start room's chase timer can still split it
 into 2-3 games.
 
-**Why, in the code.** `Mode4Enter_StepOutside` [[asm](../asm/bank7/update-mode-dispatch.asm#L247) | [c](bank7/update-mode-dispatch.c#L221)]:
+**Why, in the code.** `Mode4Enter_StepOutside` [[asm](../asm/bank7/update-mode-dispatch.asm#L247) · [c](bank7/update-mode-dispatch.c#L221)]:
 ```c
     Link_AnimateAndDrawBehindBackground();
     if ((FrameCounter & RiseFrameMask) != 0)
         return;
     ObjY[Link_Id]--;
 ```
-(the stairs-down walk is `Mode10Stairs_Update_Full` [[asm](../asm/bank5/mode8-continue-mode10-stairs.asm#L176)] in bank 5, same mask); `Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) | [c](bank7/run-game-nmi.c#L99)]
+(the stairs-down walk is `Mode10Stairs_Update_Full` [[asm](../asm/bank5/mode8-continue-mode10-stairs.asm#L176) · [c](bank5/mode8-continue-mode10-stairs.c#L106)] in bank 5, same mask); `Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) · [c](bank7/run-game-nmi.c#L99)]
 (random step). [mechanics.md](../docs/mechanics.md)
 records observations in play (261 waits; no game shared by two frame rules).
 
@@ -7096,8 +7096,8 @@ the game mode. In play: Link, then his weapons ($0D sword, $0E beam, $0F boomera
 $12 arrow/rod), then monsters $0B down to $01 (each tests the weapons after it has moved), then room checks, item
 lift, room item, hearts and rupees.
 
-**Why, in the code.** `Reset_LoopForever` [[asm](../asm/bank7/run-game-nmi.asm#L84) | [c](bank7/run-game-nmi.c#L46)] (`for (;;) ;`) and `Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) | [c](bank7/run-game-nmi.c#L99)]; play order
-in `Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) | [c](bank7/mode5-play-update.c#L84)]:
+**Why, in the code.** `Reset_LoopForever` [[asm](../asm/bank7/run-game-nmi.asm#L84) · [c](bank7/run-game-nmi.c#L46)] (`for (;;) ;`) and `Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) · [c](bank7/run-game-nmi.c#L99)]; play order
+in `Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) · [c](bank7/mode5-play-update.c#L84)]:
 ```c
     Link_Update();
     if (IsUpdatingMode) {
@@ -7123,13 +7123,13 @@ frames of i-frames can be 47 or 48), rupees count only on even frames, long time
 tick on a shared every-10th-frame clock (so they vary by up to 9 frames), the pond secret steps on FrameCounter & 7
 = 4 (81-88 frames), the bomb's outer clouds swap positions on odd frames.
 
-**Why, in the code.** `Obj_DecInvincibilityTimer` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L119) | [c](bank7/object-stubs-destroy-monster.c#L117)]:
+**Why, in the code.** `Obj_DecInvincibilityTimer` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L119) · [c](bank7/object-stubs-destroy-monster.c#L117)]:
 ```c
     if (ObjInvincibilityTimer[obj_index] != 0 && !(FrameCounter & 1))
         ObjInvincibilityTimer[obj_index]--;     /* even frames only */
 ```
-plus `Inv_ChangeRupees` [[asm](../asm/bank1/status-bar-rupees.asm#L95) | [c](bank1/status-bar-rupees.c#L52)] (`if (FrameCounter & 1) return;`), `Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) | [c](bank7/run-game-nmi.c#L99)] (LongTimerCycle), `FluteSecret_Update` [[asm](../asm/bank7/flute-secret-pond.asm#L101) | [c](bank7/flute-secret-pond.c#L82)],
-`Bomb_DrawOuterClouds` [[asm](../asm/bank7/bomb.asm#L280) | [c](bank7/bomb.c#L174)].
+plus `Inv_ChangeRupees` [[asm](../asm/bank1/status-bar-rupees.asm#L95) · [c](bank1/status-bar-rupees.c#L52)] (`if (FrameCounter & 1) return;`), `Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) · [c](bank7/run-game-nmi.c#L99)] (LongTimerCycle), `FluteSecret_Update` [[asm](../asm/bank7/flute-secret-pond.asm#L101) · [c](bank7/flute-secret-pond.c#L82)],
+`Bomb_DrawOuterClouds` [[asm](../asm/bank7/bomb.asm#L280) · [c](bank7/bomb.c#L174)].
 
 **Interest:** ★★.  **Probably known?** Niche.  **Confidence:** High.
 **Possible in real play?** in play.
@@ -7162,9 +7162,9 @@ intermittent.
 rolls its drop against "its" byte (indexed by its slot). Byte k+1 holds what byte k held 8 register steps (normally 8 frames) earlier. So if a monster in
 slot k dies and, 8 frames later, a monster in slot k+1 finishes dying, they roll **the same number**: both drop or neither does.
 
-**Why, in the code.** `Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)] (`Random[item_index]`); the register in [`Nmi_Isr@ScrambleRandom`](../asm/bank7/run-game-nmi.asm#L279).
+**Why, in the code.** `Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)] (`Random[item_index]`); the register in [`Nmi_Isr@ScrambleRandom`](../asm/bank7/run-game-nmi.asm#L279).
 
-`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) | [c](bank4/drop-items.c#L92)]
+`Drop_SetUpItem` [[asm](../asm/bank4/drop-items.asm#L157) · [c](bank4/drop-items.c#L92)]
 ```c
     } else if (Random[item_index] >= Drop_GroupRates[DropGroup]) {
         Obj_DestroyMonster_Bank4(item_index);     /* the roll failed: no drop */
@@ -7182,7 +7182,7 @@ slot k dies and, 8 frames later, a monster in slot k+1 finishes dying, they roll
 loses that NMI entirely: no timer tick, no random step, no frame counter. Lag shifts RNG and frame parity relative
 to real time.
 
-**Why, in the code.** `Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) | [c](bank7/run-game-nmi.c#L99)]:
+**Why, in the code.** `Nmi_Isr` [[asm](../asm/bank7/run-game-nmi.asm#L140) · [c](bank7/run-game-nmi.c#L99)]:
 ```c
     control &= (u8)~PpuCtrl_Nmi;
     /* ... */
@@ -7204,9 +7204,9 @@ to real time.
 - statues: stop (C111); Armos/gravestone: nothing (C106); whirlwind: nothing (C171);
 - the death drop needs no slot (the dead monster's own slot becomes the item).
 
-**Why, in the code.** `Obj_FindEmptyMonsterSlot` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L169) | [c](bank7/object-stubs-destroy-monster.c#L168)]: highest free slot from `$0B` down.
+**Why, in the code.** `Obj_FindEmptyMonsterSlot` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L169) · [c](bank7/object-stubs-destroy-monster.c#L168)]: highest free slot from `$0B` down.
 
-`Obj_FindEmptyMonsterSlot` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L169) | [c](bank7/object-stubs-destroy-monster.c#L168)]
+`Obj_FindEmptyMonsterSlot` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L169) · [c](bank7/object-stubs-destroy-monster.c#L168)]
 ```c
     u8 slot = LastMonster_Id + 1;
     u8 type = 0;
@@ -7218,7 +7218,7 @@ to real time.
         }
     }
 ```
-`Obj_FindEmptyMonsterSlot` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L169) | [c](bank7/object-stubs-destroy-monster.c#L168)] and its callers.
+`Obj_FindEmptyMonsterSlot` [[asm](../asm/bank7/object-stubs-destroy-monster.asm#L169) · [c](bank7/object-stubs-destroy-monster.c#L168)] and its callers.
 
 **Interest:** ★ (a summary).
 **Probably known?** n/a. **Confidence:** high.
@@ -7234,7 +7234,7 @@ to real time.
 inside a test that the timer is nonzero, and itself requires the timer to be zero. So the Triforce of Power heals
 nothing.
 
-**Why, in the code.** `Item_UpdatePowerTriforceFanfare` [[asm](../asm/bank1/tile-block-power-triforce.asm#L99) | [c](bank1/tile-block-power-triforce.c#L72)]:
+**Why, in the code.** `Item_UpdatePowerTriforceFanfare` [[asm](../asm/bank1/tile-block-power-triforce.asm#L99) · [c](bank1/tile-block-power-triforce.c#L72)]:
 ```c
     if (ObjTimer[Link_Id] != 0) {
         u8 selector = TileBuf_LevelPalettes;
@@ -7245,7 +7245,7 @@ nothing.
             return;
         }
 ```
-`Item_UpdatePowerTriforceFanfare` [[asm](../asm/bank1/tile-block-power-triforce.asm#L99) | [c](bank1/tile-block-power-triforce.c#L72)] (the dead branch inside the timer test).
+`Item_UpdatePowerTriforceFanfare` [[asm](../asm/bank1/tile-block-power-triforce.asm#L99) · [c](bank1/tile-block-power-triforce.c#L72)] (the dead branch inside the timer test).
 
 **How a player would see it.** Take the Triforce of Power at low health: you stay at low health for the walk to
 Zelda.
@@ -7262,12 +7262,12 @@ Zelda.
 - An RTS after an unconditional jump in the Red Leever code.
 - A Gleeok branch "if the head slot isn't 5" that is always 5.
 - The standing fire's update tests "if I'm not a standing fire", which it always is.
-- `Unused_Walker_InitWithTimer80` [[asm](../asm/bank4/walker-wanderer-common.asm#L98) | [c](bank4/walker-wanderer-common.c#L82)] (and C66's Goriya fossil).
+- `Unused_Walker_InitWithTimer80` [[asm](../asm/bank4/walker-wanderer-common.asm#L98) · [c](bank4/walker-wanderer-common.c#L82)] (and C66's Goriya fossil).
 
-**Why, in the code.** `MonsterShot_InitType54` [[asm](../asm/bank4/walker-wanderer-common.asm#L91) | [c](bank4/walker-wanderer-common.c#L72)] (`MonsterShot_InitType54` [[asm](../asm/bank4/walker-wanderer-common.asm#L91) | [c](bank4/walker-wanderer-common.c#L72)]: "Only
+**Why, in the code.** `MonsterShot_InitType54` [[asm](../asm/bank4/walker-wanderer-common.asm#L91) · [c](bank4/walker-wanderer-common.c#L72)] (`MonsterShot_InitType54` [[asm](../asm/bank4/walker-wanderer-common.asm#L91) · [c](bank4/walker-wanderer-common.c#L72)]: "Only
 Obj_Init_JumpTable refers to it, and nothing ever creates a type $54 object"); asm [asm/bank4/dodongo.asm](../asm/bank4/dodongo.asm) "Five unused
 bytes"; [asm/bank4/leever.asm](../asm/bank4/leever.asm) "Unreachable: follows an unconditional JMP"; [asm/bank4/gleeok-head-body.asm](../asm/bank4/gleeok-head-body.asm) "this branch is never
-taken"; `StandingFire_Update` [[asm](../asm/bank4/walker-wanderer-common.asm#L160) | [c](bank4/walker-wanderer-common.c#L121)]: `if (ObjType[fire_index] != StandingFire) FlipHorizontally = 0;`.
+taken"; `StandingFire_Update` [[asm](../asm/bank4/walker-wanderer-common.asm#L160) · [c](bank4/walker-wanderer-common.c#L121)]: `if (ObjType[fire_index] != StandingFire) FlipHorizontally = 0;`.
 **Interest:** ★★ as a montage.
 **Probably known?** Type $54/$5A: niche (ROM hackers). Others: likely new.
 **Confidence:** High.
@@ -7277,16 +7277,16 @@ taken"; `StandingFire_Update` [[asm](../asm/bank4/walker-wanderer-common.asm#L16
 **What happens.** The game has entries for a faster rock (`$54`, 3.5 px a frame) and a shot `$5A` that does **4 hearts and can
 never be blocked by any shield**. No monster, list or room ever creates either.
 
-**Why, in the code.** `Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) | [c](bank1/link-collision-harm.c#L63)]: `$5A` is special-cased as unblockable,
+**Why, in the code.** `Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) · [c](bank1/link-collision-harm.c#L63)]: `$5A` is special-cased as unblockable,
 like the boss fireball; the damage table gives it 4 hearts. The monster-shot code still updates and draws both types.
 
-`Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) | [c](bank1/link-collision-harm.c#L63)]
+`Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) · [c](bank1/link-collision-harm.c#L63)]
 ```c
     IsShotCollidingWithLink++;          /* set even when the shot is parried */
     if (type == BossFireball || type == MonsterShot5A || (ObjState[Link_Id] & LinkState_StepMask) != 0)
         return Link_HarmByObjType(obj_index);
 ```
-`Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) | [c](bank1/link-collision-harm.c#L63)], `MonsterShot_Update` [[asm](../asm/bank4/monster-shots-fireballs.asm#L102) | [c](bank4/monster-shots-fireballs.c#L57)], `MonsterShot_InitType54` [[asm](../asm/bank4/walker-wanderer-common.asm#L91) | [c](bank4/walker-wanderer-common.c#L72)]; [enemies.md](../docs/enemies.md) "# Monster shots" says no code
+`Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) · [c](bank1/link-collision-harm.c#L63)], `MonsterShot_Update` [[asm](../asm/bank4/monster-shots-fireballs.asm#L102) · [c](bank4/monster-shots-fireballs.c#L57)], `MonsterShot_InitType54` [[asm](../asm/bank4/walker-wanderer-common.asm#L91) · [c](bank4/walker-wanderer-common.c#L72)]; [enemies.md](../docs/enemies.md) "# Monster shots" says no code
 or list makes `$54` or `$5A`.
 
 **How a player would see it.** Not at all in play; a RAM poke (an object of type `$5A` in a slot) would show it.
@@ -7299,11 +7299,11 @@ or list makes `$54` or `$5A`.
 **What happens.** Shot type $54 is a faster rock (3.5 pixels per frame, breaks on walls, half a heart) and type
 $5A is a 4-heart shot that no shield can block. Both have init/update/damage entries; neither is ever created.
 
-**Why, in the code:** `MonsterShot_InitType54` [[asm](../asm/bank4/walker-wanderer-common.asm#L91) | [c](bank4/walker-wanderer-common.c#L72)] ("Only Obj_Init_JumpTable refers
+**Why, in the code:** `MonsterShot_InitType54` [[asm](../asm/bank4/walker-wanderer-common.asm#L91) · [c](bank4/walker-wanderer-common.c#L72)] ("Only Obj_Init_JumpTable refers
 to it, and nothing ever creates a type $54 object"); [bank1/link-collision-harm.c](bank1/link-collision-harm.c),
-`Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) | [c](bank1/link-collision-harm.c#L63)]: `if (type == AimedFireball || type == MonsterShot5A || ...) return
+`Link_CheckMonsterTouch_NoReset` [[asm](../asm/bank1/link-collision-harm.asm#L73) · [c](bank1/link-collision-harm.c#L63)]: `if (type == AimedFireball || type == MonsterShot5A || ...) return
 Link_HarmByObjType(...)` (never parried); damage table: `shot $5A 4`.
-`Damage_ObjTypeDamageToLink` [[asm](../asm/bank1/monster-collisions.asm#L200)]. In the same file, `Unused_Walker_InitWithTimer80` [[asm](../asm/bank4/walker-wanderer-common.asm#L98) | [c](bank4/walker-wanderer-common.c#L82)]
+`Damage_ObjTypeDamageToLink` [[asm](../asm/bank1/monster-collisions.asm#L200)]. In the same file, `Unused_Walker_InitWithTimer80` [[asm](../asm/bank4/walker-wanderer-common.asm#L98) · [c](bank4/walker-wanderer-common.c#L82)]
 is another init nothing calls.
 
 **Interest:** ★★ cut content.
@@ -7315,15 +7315,15 @@ is another init nothing calls.
 **What happens.** Every touch test checks whether Link himself is stunned, as if some monster could stun him the way the
 boomerang stuns monsters. Nothing in the game ever stuns Link: his stun timer is only ever cleared.
 
-**Why, in the code.** `Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) | [c](bank1/link-collision-harm.c#L37)]. The only write to slot 0's stun timer is the
+**Why, in the code.** `Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) · [c](bank1/link-collision-harm.c#L37)]. The only write to slot 0's stun timer is the
 clear on room entry ([asm/bank5/enter-room.asm](../asm/bank5/enter-room.asm), `STA ObjStunTimer`); every other write is indexed by a monster slot.
 
-`Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) | [c](bank1/link-collision-harm.c#L37)]
+`Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) · [c](bank1/link-collision-harm.c#L37)]
 ```c
     if ((ObjInvincibilityTimer[Link_Id] | InvClock | ObjStunTimer[Link_Id] | ObjStunTimer[obj_index]) != 0)
         return y;
 ```
-`Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) | [c](bank1/link-collision-harm.c#L37)], `Room_EnterCommon` [[asm](../asm/bank5/enter-room.asm#L143) | [c](bank5/enter-room.c#L148)] (the clear).
+`Link_CheckMonsterTouch` [[asm](../asm/bank1/link-collision-harm.asm#L48) · [c](bank1/link-collision-harm.c#L37)], `Room_EnterCommon` [[asm](../asm/bank5/enter-room.asm#L143) · [c](bank5/enter-room.c#L148)] (the clear).
 
 **How a player would see it.** They can't; it is a leftover.
 **Interest:** ★★ dead code with a "what was this for?" question.
@@ -7336,7 +7336,7 @@ clear on room entry ([asm/bank5/enter-room.asm](../asm/bank5/enter-room.asm), `S
 Nothing in the game ever sets it. Stranger: the code that draws the heart meter clears it whenever it draws a
 half heart, a hint that the beam rule was once tied to the meter's drawing.
 
-**Why, in the code.** `Text_FormatHeartRows` [[asm](../asm/bank1/format-decimal-hearts.asm#L81) | [c](bank1/format-decimal-hearts.c#L76)]:
+**Why, in the code.** `Text_FormatHeartRows` [[asm](../asm/bank1/format-decimal-hearts.asm#L81) · [c](bank1/format-decimal-hearts.c#L76)]:
 ```c
         else if (HeartPartialArg >= HalfHeartLimit)
             tile = Chr_FullHeart;
@@ -7345,8 +7345,8 @@ half heart, a hint that the beam rule was once tied to the meter's drawing.
             tile = Chr_HalfHeart;
         }
 ```
-Also cleared by `RoomHistory_Clear` [[asm](../asm/bank7/init-mode-dispatch.asm#L271) | [c](bank7/init-mode-dispatch.c#L201)] ([bank7/init-mode-dispatch.c](bank7/init-mode-dispatch.c)) and the file menu. Labels:
-`SwordShot_Make` [[asm](../asm/bank7/sword-and-rod.asm#L327) | [c](bank7/sword-and-rod.c#L184)]. RAM $529.
+Also cleared by `RoomHistory_Clear` [[asm](../asm/bank7/init-mode-dispatch.asm#L271) · [c](bank7/init-mode-dispatch.c#L201)] ([bank7/init-mode-dispatch.c](bank7/init-mode-dispatch.c)) and the file menu. Labels:
+`SwordShot_Make` [[asm](../asm/bank7/sword-and-rod.asm#L327) · [c](bank7/sword-and-rod.c#L184)]. RAM $529.
 
 **How a player would see it.** Only by poking $529 = 1: beams at any health (a Game Genie-style demo).
 
@@ -7360,9 +7360,9 @@ Also cleared by `RoomHistory_Clear` [[asm](../asm/bank7/init-mode-dispatch.asm#L
 draws itself and watches its shooter's slot; when the shooter's slot is empty it zeroes the timer and flies.
 No code ever gives an arrow a timer, so this never runs: a leftover of some "held arrow" idea.
 
-**Why, in the code:** `MonsterArrow_Update` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L236) | [c](bank4/moblin-lynel-shooting.c#L121)]:
+**Why, in the code:** `MonsterArrow_Update` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L236) · [c](bank4/moblin-lynel-shooting.c#L121)]:
 
-`MonsterArrow_Update` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L236) | [c](bank4/moblin-lynel-shooting.c#L121)]
+`MonsterArrow_Update` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L236) · [c](bank4/moblin-lynel-shooting.c#L121)]
 ```c
     /* Not reached in play: the arrow is made with timer 0 and nothing sets it. While it runs the arrow
      * only draws, and flies on the next frame once its shooter's slot is empty. */
@@ -7375,7 +7375,7 @@ No code ever gives an arrow a timer, so this never runs: a leftover of some "hel
 ```
 The asm notes an observation of six Moblin rooms, 21,976 arrow frames, timer always 0. [`MonsterArrow_Update@CheckShooter`](../asm/bank4/moblin-lynel-shooting.asm#L263).
 Related dead writes in the same file: after a shot, `ObjTimer = $80` and `Shooter_ObjShotCounter--`, which
-nothing reads (`Shooter_ShootAndSetTimer` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L216) | [c](bank4/moblin-lynel-shooting.c#L103)], and again inline in `Stalfos_Update` [[asm](../asm/bank4/stalfos.asm#L43) | [c](bank4/stalfos.c#L28)]).
+nothing reads (`Shooter_ShootAndSetTimer` [[asm](../asm/bank4/moblin-lynel-shooting.asm#L216) · [c](bank4/moblin-lynel-shooting.c#L103)], and again inline in `Stalfos_Update` [[asm](../asm/bank4/stalfos.asm#L43) · [c](bank4/stalfos.c#L28)]).
 
 **Interest:** ★★ dead code with a story.
 **Probably known?** New.
@@ -7386,7 +7386,7 @@ nothing reads (`Shooter_ShootAndSetTimer` [[asm](../asm/bank4/moblin-lynel-shoot
 **What happens.** The object update and init tables have three types that do nothing at all: $19, $29 and $69.
 Gaps in the enemy list (cut or never-assigned monsters).
 
-**Why, in the code.** `Obj_Update` [[asm](../asm/bank7/object-update-table.asm#L122) | [c](bank7/object-update-table.c#L26)]:
+**Why, in the code.** `Obj_Update` [[asm](../asm/bank7/object-update-table.asm#L122) · [c](bank7/object-update-table.c#L26)]:
 ```c
     case UnusedType19:       Obj_DoNothing();                      break;
     /* ... */
@@ -7394,23 +7394,23 @@ Gaps in the enemy list (cut or never-assigned monsters).
     /* ... */
     case UnusedType69:       Obj_DoNothing();                      break;
 ```
-`Obj_Init` [[asm](../asm/bank7/object-init-table.asm#L45) | [c](bank7/object-init-table.c#L30)]. Also dead: `Unused_WalkerReverseWhenBlocked` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L130) | [c](bank7/walker-collision-screen-edge.c#L68)] in
+`Obj_Init` [[asm](../asm/bank7/object-init-table.asm#L45) · [c](bank7/object-init-table.c#L30)]. Also dead: `Unused_WalkerReverseWhenBlocked` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L130) · [c](bank7/walker-collision-screen-edge.c#L68)] in
 [bank7/walker-collision-screen-edge.c](bank7/walker-collision-screen-edge.c) (no type has the attribute).
 
 **Interest:** ★.  **Probably known?** Known to ROM hackers.  **Confidence:** High.
 
 ### C212. ★ Dead code and unguarded loops in the world code
 
-- `Room_CalcNextRoomForDoor` [[asm](../asm/bank5/next-room-calc.asm#L76) | [c](bank5/next-room-calc.c#L38)] computes `UnusedUniqueRoomId` on every room change; nothing reads it
-  (`Room_CalcNextRoomForDoor` [[asm](../asm/bank5/next-room-calc.asm#L76) | [c](bank5/next-room-calc.c#L38)]).
-- `Unused_SplitRoomId` [[asm](../asm/bank5/door-flags-dark-room.asm#L104) | [c](bank5/door-flags-dark-room.c#L58)] and `Unused_HideSpritesOverLink_Bank5` [[asm](../asm/bank5/doorway.asm#L82) | [c](bank5/doorway.c#L58)]
-  (`Unused_HideSpritesOverLink_Bank5` [[asm](../asm/bank5/doorway.asm#L82) | [c](bank5/doorway.c#L58)]) have no callers ([bank5/door-flags-dark-room.c](bank5/door-flags-dark-room.c), [bank5/doorway.c](bank5/doorway.c)).
-- `Room_CalcNextRoomByDir` [[asm](../asm/bank5/next-room-calc.asm#L134) | [c](bank5/next-room-calc.c#L91)], `Room_CalcNextRoomForDoor` [[asm](../asm/bank5/next-room-calc.asm#L76) | [c](bank5/next-room-calc.c#L38)] and two diagonal-input labels loop forever on a
+- `Room_CalcNextRoomForDoor` [[asm](../asm/bank5/next-room-calc.asm#L76) · [c](bank5/next-room-calc.c#L38)] computes `UnusedUniqueRoomId` on every room change; nothing reads it
+  (`Room_CalcNextRoomForDoor` [[asm](../asm/bank5/next-room-calc.asm#L76) · [c](bank5/next-room-calc.c#L38)]).
+- `Unused_SplitRoomId` [[asm](../asm/bank5/door-flags-dark-room.asm#L104) · [c](bank5/door-flags-dark-room.c#L58)] and `Unused_HideSpritesOverLink_Bank5` [[asm](../asm/bank5/doorway.asm#L82) · [c](bank5/doorway.c#L58)]
+  (`Unused_HideSpritesOverLink_Bank5` [[asm](../asm/bank5/doorway.asm#L82) · [c](bank5/doorway.c#L58)]) have no callers ([bank5/door-flags-dark-room.c](bank5/door-flags-dark-room.c), [bank5/doorway.c](bank5/doorway.c)).
+- `Room_CalcNextRoomByDir` [[asm](../asm/bank5/next-room-calc.asm#L134) · [c](bank5/next-room-calc.c#L91)], `Room_CalcNextRoomForDoor` [[asm](../asm/bank5/next-room-calc.asm#L76) · [c](bank5/next-room-calc.c#L38)] and two diagonal-input labels loop forever on a
   direction of 0; the cellar and shortcut searches loop forever if a room is not in the list; the door face
   fetch loops 255 times on face 0. None is reachable in normal play.
-- `Link_WieldItem` [[asm](../asm/bank5/wield-items.asm#L95) | [c](bank5/wield-items.c#L71)] jumps through a 9-entry table with no range check.
-- `Walker_RejectDirAndTryNext` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L150) | [c](bank7/walker-collision-screen-edge.c#L97)] tests an object attribute ($10, "reverse when blocked") that no monster has
-  (`Unused_WalkerReverseWhenBlocked` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L130) | [c](bank7/walker-collision-screen-edge.c#L68)]).
+- `Link_WieldItem` [[asm](../asm/bank5/wield-items.asm#L95) · [c](bank5/wield-items.c#L71)] jumps through a 9-entry table with no range check.
+- `Walker_RejectDirAndTryNext` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L150) · [c](bank7/walker-collision-screen-edge.c#L97)] tests an object attribute ($10, "reverse when blocked") that no monster has
+  (`Unused_WalkerReverseWhenBlocked` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L130) · [c](bank7/walker-collision-screen-edge.c#L68)]).
 - A cave index of 0 on a screen with stairs would "enter level 0" (reload the overworld); the decoded layouts
   show no such screen.
 
@@ -7456,7 +7456,7 @@ Points where two write-ups disagree, or where entries overlap. Each names the en
    names are right as C44 and C45 give them.
 3. **Does the rod's swing hurt Wizzrobes? (settled)** No. C39 once said Darknuts and Wizzrobes take the rod's
    swing as a white-sword hit; C85 and C37 (part b) said Wizzrobes test only the sword, the beam/magic slot and
-   the two bomb/fire slots. The second is right: `Wizzrobe_DrawAndCheckCollisions` [[asm](../asm/bank4/wizzrobe.asm#L683) | [c](bank4/wizzrobe.c#L527)] never tests the rod's slot, and
+   the two bomb/fire slots. The second is right: `Wizzrobe_DrawAndCheckCollisions` [[asm](../asm/bank4/wizzrobe.asm#L683) · [c](bank4/wizzrobe.c#L527)] never tests the rod's slot, and
    C39 now says the swing works on Darknuts only.
 4. **The clock's 1-in-33 gap (settled).** From a timer of 0 the first zero comes after 33 frames; after a burn the next comes 15 or 48
    frames later by frame parity, then every 33. In play (ox21, red candle, the clock) burns came 15, 48, 81 or 114 frames
@@ -7467,13 +7467,13 @@ Points where two write-ups disagree, or where entries overlap. Each names the en
    register steps (normally frames) earlier. Both may be true (15-bit feedback over a longer shift), but the 2/256 and 22% figures in C63
    rest on the 15-bit description. Settle from [`Nmi_Isr@ScrambleRandom`](../asm/bank7/run-game-nmi.asm#L279). The 13-byte register is also behind
    C76's Zora search reading one byte past the end.
-6. **Fairy drops slowing Keese.** C103's two write-ups agree on the code (`Fairy_Init` [[asm](../asm/bank4/fairy-flyer-common.asm#L82) | [c](bank4/fairy-flyer-common.c#L45)], `Keese_InitBlue` [[asm](../asm/bank4/bubble-keese.asm#L57) | [c](bank4/bubble-keese.c#L49)]). With a
+6. **Fairy drops slowing Keese.** C103's two write-ups agree on the code (`Fairy_Init` [[asm](../asm/bank4/fairy-flyer-common.asm#L82) · [c](bank4/fairy-flyer-common.c#L45)], `Keese_InitBlue` [[asm](../asm/bank4/bubble-keese.asm#L57) · [c](bank4/bubble-keese.c#L49)]). With a
    fairy made to drop in 5x27 the cruising Keese never landed; a real fairy drop in a Keese room has not been
    seen (127 tries at the 16th-kill fairy failed). Still open in play.
 7. **Lanmola room clearing.** C140 says Lanmola is *excluded* from the boss one-kill rule and the room comes
    back empty only because its list says "1 Lanmola" and one banked kill brings that to 0. C76 says one
    Lanmola (or Moldorm) kill marks the room cleared because it is a non-recurring boss type. Same outcome,
-   different mechanism; settle in `Lanmola_Init` [[asm](../asm/bank4/zelda-lanmola-inits.asm#L75) | [c](bank4/zelda-lanmola-inits.c#L46)] and the room-history code.
+   different mechanism; settle in `Lanmola_Init` [[asm](../asm/bank4/zelda-lanmola-inits.asm#L75) · [c](bank4/zelda-lanmola-inits.c#L46)] and the room-history code.
 8. **The keyless door (settled).** C175 works in play only with no keys: shown from real room entries in 9x50 (a
    shutter opening as the last Zol dies) and 9x26 (a bombed wall opening). With a key in hand the key is spent,
    because each open command runs only 8 frames. Walking back leaves the door open on both sides.

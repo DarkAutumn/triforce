@@ -3,15 +3,15 @@
 How to read this: a room's level block bytes give a 7-bit monster list id and a count index. This file
 lists every list reachable through [`Spawn_ObjListAddrs`](../asm/bank5/mode-inits-obj-lists.asm#L190) (blob [`Spawn_ObjLists`](../asm/bank5/mode-inits-obj-lists.asm#L185), `dat/ObjLists.dat`) and the object type names used in all listings.
 
-- Monster list id = level block C bits 5-0, plus `$40` when D bit 7 is set. [`Room_EnterCommon`](../asm/bank5/enter-room.asm#L143)
+- Monster list id = level block C bits 5-0, plus `$40` when D bit 7 is set. `Room_EnterCommon` [[asm](../asm/bank5/enter-room.asm#L143) · [c](../c/bank5/enter-room.c#L148)]
 - Count = entry (C bits 7-6) of the level info's four monster counts ([`LevelInfo_FoeCounts`](../asm/Variables.inc#L716)); `levelinfo.md` has them.
 - Id `0`: no monsters. Id `$01`-`$61`: `count` objects of the object type equal to the id; for an id from
-  `$32` up the count is forced to 1 (bosses and other single objects). [`Room_EnterCommon`](../asm/bank5/enter-room.asm#L143)
+  `$32` up the count is forced to 1 (bosses and other single objects). `Room_EnterCommon` [[asm](../asm/bank5/enter-room.asm#L143) · [c](../c/bank5/enter-room.c#L148)]
 - Id `$62`-`$7F`: list number id - `$62` below; the first `count` bytes of the list are the object types of
   object slots `$01` up. A list has no end marker: a count above its stored length runs into the next
-  list. [`Room_EnterCommon`](../asm/bank5/enter-room.asm#L143)
+  list. `Room_EnterCommon` [[asm](../asm/bank5/enter-room.asm#L143) · [c](../c/bank5/enter-room.c#L148)]
 - Before the objects are made, the count is lowered by the room's kill count, and a cellar or cave
-  replaces the list. [`RoomHistory_ModifyObjCountOW`](../asm/bank5/room-history-ow.asm#L93), [`RoomHistory_ModifyObjCountUW`](../asm/bank5/room-history-uw.asm#L50), [`Spawn_AssignPositions`](../asm/bank5/spawn-positions.asm#L64)
+  replaces the list. `RoomHistory_ModifyObjCountOW` [[asm](../asm/bank5/room-history-ow.asm#L93) · [c](../c/bank5/room-history-ow.c#L86)], `RoomHistory_ModifyObjCountUW` [[asm](../asm/bank5/room-history-uw.asm#L50) · [c](../c/bank5/room-history-uw.c#L41)], `Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64) · [c](../c/bank5/spawn-positions.c#L44)]
 
 # Lists
 
@@ -54,7 +54,7 @@ $7F  193     8    $2D $2D $2D $2C $27 $27 $27 $27  $2D Bubble, $2D Bubble, $2D B
 # Object type names
 
 Names used for object type ids in these listings (types that share a name differ by id). Type `$6A`
-and above are cave persons. [`Obj_Init`](../asm/bank7/object-init-table.asm#L45)
+and above are cave persons. `Obj_Init` [[asm](../asm/bank7/object-init-table.asm#L45) · [c](../c/bank7/object-init-table.c#L30)]
 
 ```
 type  name

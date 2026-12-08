@@ -1,7 +1,7 @@
 # Level info
 
 How to read this: one section per level (`0` = overworld) and quest, decoded from the level info blocks
-([`Level_InfoAddrs`](../asm/bank6/level-load-mode2.asm#L71)) with the second-quest tables applied for Q2 ([`Mode2Load_Update_Full`](../asm/bank6/level-load-mode2.asm#L297)). Every line starts with the RAM symbol of the field;
+([`Level_InfoAddrs`](../asm/bank6/level-load-mode2.asm#L71)) with the second-quest tables applied for Q2 (`Mode2Load_Update_Full` [[asm](../asm/bank6/level-load-mode2.asm#L297) · [c](../c/bank6/level-load-mode2.c#L172)]). Every line starts with the RAM symbol of the field;
 the field formats are in `rom-data.md`. A position is written X,Y. The overworld block is the same in
 both quests. Palettes and transfer records are given as raw bytes.
 
@@ -35,7 +35,7 @@ Q2     9      LEVEL-9   $74    $07       $17   $DD     $077F  $71,$72,$75,$76,$7
 ```
 
 - `level`: the internal level number ([`CurLevel`](../asm/Variables.inc#L12)), which selects the block; `shown as`: the number drawn on
-  screen ([`LevelInfo_LevelNumber`](../asm/Variables.inc#L725)). They differ for some levels in Q2. [`Mode3Unfurl_Init_Sub7_CueLevelNumber`](../asm/bank5/mode3-mode6-init.asm#L114)
+  screen ([`LevelInfo_LevelNumber`](../asm/Variables.inc#L725)). They differ for some levels in Q2. `Mode3Unfurl_Init_Sub7_CueLevelNumber` [[asm](../asm/bank5/mode3-mode6-init.asm#L114) · [c](../c/bank5/mode3-mode6-init.c#L124)]
 - `start`, `Triforce`, `boss`: room ids ([`LevelInfo_StartRoomId`](../asm/Variables.inc#L722), [`LevelInfo_TriforceRoomId`](../asm/Variables.inc#L723), [`LevelInfo_BossRoomId`](../asm/Variables.inc#L728)). In the overworld only the start room is read.
 - `cellars`: cellar rooms of the level; for the overworld, the four rooms the shortcut cave joins. [`LevelInfo_CellarRoomIdArray`](../asm/Variables.inc#L726)
 

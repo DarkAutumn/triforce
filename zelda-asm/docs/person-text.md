@@ -5,12 +5,12 @@ selector (the value stored in [`PersonTextSelector`](../asm/CaveVars.inc#L6)); `
 what the textbox shows, lines separated by ` / `, with the blanks at both ends of each line removed;
 `indent` is the number of leading blank cells of each line (`f` = fast blanks, code `$25`, that take no
 time; `s` = ordinary blanks, code `$24`); `line` is the textbox line each part goes to. `said by` comes
-from the selector tables. The encoding is in `rom-data.md`. [`Person_UpdateState_Textbox`](../asm/bank1/person-textbox.asm#L51)
+from the selector tables. The encoding is in `rom-data.md`. `Person_UpdateState_Textbox` [[asm](../asm/bank1/person-textbox.asm#L51) · [c](../c/bank1/person-textbox.c#L33)]
 
-- Cave persons: [`Cave_PersonTextSelectors`](../asm/bank1/cave-init-person-text.asm#L71), indexed by person type - `$6A`. [`Cave_Init_SetUpTextAndWares`](../asm/bank1/cave-init-person-text.asm#L145)
-- Hint caves, after Link pays: [`Cave_HintTextSelectorsType75`](../asm/bank1/cave-hint-money-game.asm#L42) for person type `$75`, [`Cave_HintTextSelectorsOther`](../asm/bank1/cave-hint-money-game.asm#L48) for the others, indexed by the ware touched. [`Cave_State5HintOrMoneyGame`](../asm/bank1/cave-hint-money-game.asm#L61)
+- Cave persons: [`Cave_PersonTextSelectors`](../asm/bank1/cave-init-person-text.asm#L71), indexed by person type - `$6A`. `Cave_Init_SetUpTextAndWares` [[asm](../asm/bank1/cave-init-person-text.asm#L145) · [c](../c/bank1/cave-init-person-text.c#L91)]
+- Hint caves, after Link pays: [`Cave_HintTextSelectorsType75`](../asm/bank1/cave-hint-money-game.asm#L42) for person type `$75`, [`Cave_HintTextSelectorsOther`](../asm/bank1/cave-hint-money-game.asm#L48) for the others, indexed by the ware touched. `Cave_State5HintOrMoneyGame` [[asm](../asm/bank1/cave-hint-money-game.asm#L61) · [c](../c/bank1/cave-hint-money-game.c#L37)]
 - Dungeon persons: selector tables by level through [`Person_InitUnderworld_JumpTable`](../asm/bank1/underworld-person-init.asm#L53), indexed by object type - `$4B`. [`Person_TextSelectorsLevels1257`](../asm/bank1/underworld-person-init.asm#L67), [`Person_TextSelectorsLevels3468`](../asm/bank1/underworld-person-init.asm#L134), [`Person_TextSelectorsLevel9`](../asm/bank1/underworld-person-init.asm#L162)
-- The life-or-money person and Grumble set their selector directly. [`Person_InitLifeOrMoney_Full`](../asm/bank1/underworld-person-init.asm#L105), [`Grumble_Init_Full`](../asm/bank1/underworld-person-init.asm#L216)
+- The life-or-money person and Grumble set their selector directly. `Person_InitLifeOrMoney_Full` [[asm](../asm/bank1/underworld-person-init.asm#L105) · [c](../c/bank1/underworld-person-init.c#L59)], `Grumble_Init_Full` [[asm](../asm/bank1/underworld-person-init.asm#L216) · [c](../c/bank1/underworld-person-init.c#L127)]
 
 ```
 sel  | n   | offset  | len  | line   | indent    | text                                                                 | said by

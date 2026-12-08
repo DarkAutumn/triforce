@@ -7,22 +7,22 @@ the end. Find a room with `grep '^\$77 '`.
 
 Columns:
 
-- `exit`: X,Y where Link appears when he comes out of a cave or level (`A & $F0`, `(F & 7) * 16 + $4D`). [`Room_EnterCommon`](../asm/bank5/enter-room.asm#L143)
-- `zo`: `Z` = a Zora lives here (A bit 3). `se`: `S` = sea sound (A bit 2). [`Zora_TrySpawn`](../asm/bank4/zora-ow-inits.asm#L77), [`Mode5Play_UpdateWorld`](../asm/bank7/mode5-play-update.asm#L129)
-- `po`, `pi`: outer and inner palette selectors (A bits 1-0, B bits 1-0). [`Room_FillPlayAreaAttrs`](../asm/bank5/mode7-scroll-init.asm#L393)
-- `dest`: where a stairs or cave entrance tile of the room leads (B bits 7-2). [`Warp_HandleOW`](../asm/bank5/warps-stairs-caves.asm#L178)
+- `exit`: X,Y where Link appears when he comes out of a cave or level (`A & $F0`, `(F & 7) * 16 + $4D`). `Room_EnterCommon` [[asm](../asm/bank5/enter-room.asm#L143) · [c](../c/bank5/enter-room.c#L148)]
+- `zo`: `Z` = a Zora lives here (A bit 3). `se`: `S` = sea sound (A bit 2). `Zora_TrySpawn` [[asm](../asm/bank4/zora-ow-inits.asm#L77) · [c](../c/bank4/zora-ow-inits.c#L53)], `Mode5Play_UpdateWorld` [[asm](../asm/bank7/mode5-play-update.asm#L129) · [c](../c/bank7/mode5-play-update.c#L84)]
+- `po`, `pi`: outer and inner palette selectors (A bits 1-0, B bits 1-0). `Room_FillPlayAreaAttrs` [[asm](../asm/bank5/mode7-scroll-init.asm#L393) · [c](../c/bank5/mode7-scroll-init.c#L289)]
+- `dest`: where a stairs or cave entrance tile of the room leads (B bits 7-2). `Warp_HandleOW` [[asm](../asm/bank5/warps-stairs-caves.asm#L178) · [c](../c/bank5/warps-stairs-caves.c#L127)]
   `level n` is the internal level number ([`CurLevel`](../asm/Variables.inc#L12)); in Q2 the number shown on screen differs for some
   levels (see `levelinfo.md`). [`LevelInfo_LevelNumber`](../asm/Variables.inc#L725)
 - `cnt`: monster count selected by C bits 7-6 from [`LevelInfo_FoeCounts`](../asm/Variables.inc#L716) ($01 $04 $05 $06); `list`: monster list id (C bits 5-0, D bit 7).
-  The `monsters` text applies the rules of `objlists.md`. [`Room_EnterCommon`](../asm/bank5/enter-room.asm#L143)
-- `lay`: room layout id (D bits 6-0), see `room-layouts.md`. [`RoomLayout_LayOutRoomOW`](../asm/bank5/layout-room-ow.asm#L106)
-- `qs`: quest in which the room's tile-object secret works (F bits 7-6): `-` both, `Q1`, `Q2`. [`Secret_IsForOtherQuest`](../asm/bank4/rock-wall-tree-secrets.asm#L331)
-- `stairs`: position index (F bits 5-4) and the X,Y it selects in [`LevelInfo_ShortcutOrItemPosArray`](../asm/Variables.inc#L718), where secret stairs appear. [`Room_GetShortcutOrItemXYForRoomId`](../asm/bank1/bomb-candle-wield.asm#L280)
-- `ed`: `E` = monsters enter from the screen edges (F bit 3). [`Spawn_AssignPositions`](../asm/bank5/spawn-positions.asm#L64)
-- `tileobj`: the tile object the room's layout creates (type, X, Y), or the dock. [`RoomLayout_CheckTileObj`](../asm/bank5/layout-room-ow.asm#L267), [`Room_SetUpTileObjOW`](../asm/bank5/enter-room.asm#L429)
+  The `monsters` text applies the rules of `objlists.md`. `Room_EnterCommon` [[asm](../asm/bank5/enter-room.asm#L143) · [c](../c/bank5/enter-room.c#L148)]
+- `lay`: room layout id (D bits 6-0), see `room-layouts.md`. `RoomLayout_LayOutRoomOW` [[asm](../asm/bank5/layout-room-ow.asm#L106) · [c](../c/bank5/layout-room-ow.c#L67)]
+- `qs`: quest in which the room's tile-object secret works (F bits 7-6): `-` both, `Q1`, `Q2`. `Secret_IsForOtherQuest` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L331) · [c](../c/bank4/rock-wall-tree-secrets.c#L220)]
+- `stairs`: position index (F bits 5-4) and the X,Y it selects in [`LevelInfo_ShortcutOrItemPosArray`](../asm/Variables.inc#L718), where secret stairs appear. `Room_GetShortcutOrItemXYForRoomId` [[asm](../asm/bank1/bomb-candle-wield.asm#L280) · [c](../c/bank1/bomb-candle-wield.c#L204)]
+- `ed`: `E` = monsters enter from the screen edges (F bit 3). `Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64) · [c](../c/bank5/spawn-positions.c#L44)]
+- `tileobj`: the tile object the room's layout creates (type, X, Y), or the dock. `RoomLayout_CheckTileObj` [[asm](../asm/bank5/layout-room-ow.asm#L267) · [c](../c/bank5/layout-room-ow.c#L144)], `Room_SetUpTileObjOW` [[asm](../asm/bank5/enter-room.asm#L429) · [c](../c/bank5/enter-room.c#L295)]
 - `monsters; cave`: the monsters made on entry (before the kill count is subtracted), then for a cave
-  room the person's object type and wares (`@n` = price). [`Room_EnterCommon`](../asm/bank5/enter-room.asm#L143), [`Cave_Init_SetUpTextAndWares`](../asm/bank1/cave-init-person-text.asm#L145)
-- Raw byte E is not a room attribute in the overworld (cave wares, table below). [`Cave_Init_SetUpTextAndWares`](../asm/bank1/cave-init-person-text.asm#L145)
+  room the person's object type and wares (`@n` = price). `Room_EnterCommon` [[asm](../asm/bank5/enter-room.asm#L143) · [c](../c/bank5/enter-room.c#L148)], `Cave_Init_SetUpTextAndWares` [[asm](../asm/bank1/cave-init-person-text.asm#L145) · [c](../c/bank1/cave-init-person-text.c#L91)]
+- Raw byte E is not a room attribute in the overworld (cave wares, table below). `Cave_Init_SetUpTextAndWares` [[asm](../asm/bank1/cave-init-person-text.asm#L145) · [c](../c/bank1/cave-init-person-text.c#L91)]
 
 # Rooms (first quest)
 
@@ -162,7 +162,7 @@ $7F   $0F  $03  $09  $78  $FF  $00  $00,$4D  Z   S   3   3   -                  
 
 One row per cave index (B bits 7-2 of a room): the person's object type, the text it says, its cave
 flags and its three wares with prices, from overworld array E and [`Cave_PersonTextSelectors`](../asm/bank1/cave-init-person-text.asm#L71). Flags are explained in
-`rom-data.md`. `rooms` are the first-quest rooms that lead to the cave. [`Cave_Init_SetUpTextAndWares`](../asm/bank1/cave-init-person-text.asm#L145)
+`rom-data.md`. `rooms` are the first-quest rooms that lead to the cave. `Cave_Init_SetUpTextAndWares` [[asm](../asm/bank1/cave-init-person-text.asm#L145) · [c](../c/bank1/cave-init-person-text.c#L91)]
 
 ```
 cave  person  sel  text  ware bytes   price bytes  flags                                               wares                                                        says                                      rooms
@@ -190,7 +190,7 @@ $23   $7D     $62  $22   $3F $98 $7F  $00 $0A $00  pick-up,show-items,money     
 
 # Rooms patched for the second quest
 
-The rooms whose bytes the second-quest patch changes, decoded with the patched values. [`Mode2Load_Update_Full`](../asm/bank6/level-load-mode2.asm#L297)
+The rooms whose bytes the second-quest patch changes, decoded with the patched values. `Mode2Load_Update_Full` [[asm](../asm/bank6/level-load-mode2.asm#L297) · [c](../c/bank6/level-load-mode2.c#L172)]
 
 ```
 room  A    B    C    D    E    F    exit     zo  se  po  pi  dest      cnt  list  lay  qs  stairs     ed  tileobj  monsters; cave

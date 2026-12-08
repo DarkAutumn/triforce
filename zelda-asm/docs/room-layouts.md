@@ -5,10 +5,10 @@ square indexes (hex, without `$`; column `c0` is the left edge, row `r0` the top
 at the end give the tiles of each square index. The formats are in `rom-data.md`. Find a layout with
 `grep '^OW \$22 '` or `grep '^UW \$0A '`; its grid follows the line.
 
-- Overworld layouts: 16 columns x 11 rows. [`RoomLayout_LayOutRoomOW`](../asm/bank5/layout-room-ow.asm#L106), [`RoomLayout_LayOutRoomOrCaveOW`](../asm/bank5/layout-room-ow.asm#L141)
-- Underworld layouts: 12 columns x 7 rows of floor inside the walls. [`RoomLayout_LayOutUWFloor`](../asm/bank5/uw-floor-push-block.asm#L73)
+- Overworld layouts: 16 columns x 11 rows. `RoomLayout_LayOutRoomOW` [[asm](../asm/bank5/layout-room-ow.asm#L106) · [c](../c/bank5/layout-room-ow.c#L67)], `RoomLayout_LayOutRoomOrCaveOW` [[asm](../asm/bank5/layout-room-ow.asm#L141) · [c](../c/bank5/layout-room-ow.c#L85)]
+- Underworld layouts: 12 columns x 7 rows of floor inside the walls. `RoomLayout_LayOutUWFloor` [[asm](../asm/bank5/uw-floor-push-block.asm#L73) · [c](../c/bank5/uw-floor-push-block.c#L63)]
 - A column descriptor is `table number, column number`: high and low nibble. [`RoomLayout_ColumnDirectoryOW`](../asm/bank6/level-blocks-common-data.asm#L171), [`RoomLayout_UWColumnHeapAddrs`](../asm/bank5/uw-floor-push-block.asm#L40)
-- `rooms` lists the rooms whose level block byte D selects the layout (Q2 only where it differs). [`Room_GetUniqueRoomId`](../asm/bank7/tile-obj-tiles.asm#L40)
+- `rooms` lists the rooms whose level block byte D selects the layout (Q2 only where it differs). `Room_GetUniqueRoomId` [[asm](../asm/bank7/tile-obj-tiles.asm#L40) · [c](../c/bank7/tile-obj-tiles.c#L42)]
 
 # Overworld layouts
 
@@ -1878,7 +1878,7 @@ r10  1B 1B 1B 1B 1B 1B 1B 0E 1B 1B 1B 1B 1B 1B 1B 1B
 # Cave and cellar layouts
 
 Laid out by the overworld routine from [`RoomLayout_SubroomLayoutAddrs`](../asm/bank5/layout-room-ow.asm#L387): entry 0 the cave, 1 the shortcut cave, 2 the tunnel cellar
-(room layout id `$3E`), 3 the treasure cellar (`$3F`). Cellars read column table 0 from [`RoomLayout_ColumnHeapUWCellar`](../asm/bank5/room-layouts-uw.asm#L287). [`ModeBCave_Init_LayOutCave`](../asm/bank5/layout-room-ow.asm#L398), [`ModeCShortcut_Init_LayOutShortcut`](../asm/bank5/layout-room-ow.asm#L409), [`Mode9Cellar_Init_LayOutCellar`](../asm/bank5/layout-room-ow.asm#L418)
+(room layout id `$3E`), 3 the treasure cellar (`$3F`). Cellars read column table 0 from [`RoomLayout_ColumnHeapUWCellar`](../asm/bank5/room-layouts-uw.asm#L287). `ModeBCave_Init_LayOutCave` [[asm](../asm/bank5/layout-room-ow.asm#L398) · [c](../c/bank5/layout-room-ow.c#L228)], `ModeCShortcut_Init_LayOutShortcut` [[asm](../asm/bank5/layout-room-ow.asm#L409) · [c](../c/bank5/layout-room-ow.c#L237)], `Mode9Cellar_Init_LayOutCellar` [[asm](../asm/bank5/layout-room-ow.asm#L418) · [c](../c/bank5/layout-room-ow.c#L249)]
 
 ```
 SUB 0  cave  columns: $00 $00 $95 $95 $95 $95 $95 $C2 $C2 $95 $95 $95 $95 $95 $00 $00  (RoomLayout_CaveOW)
@@ -2580,7 +2580,7 @@ r6   01 01 01 01 01 01 01 01 01 01 01 01
 
 Square index to tiles. Index < `$10`: the four tiles of [`RoomLayout_OWSecondarySquareTiles`](../asm/bank5/layout-room-ow.asm#L88) (top left, bottom left, top right, bottom
 right). Other indexes: primary tile from [`RoomLayout_OWSquareTiles`](../asm/bank5/layout-room-ow.asm#L73) and the three tile numbers after it, in the same order.
-`object` = the tile object type the square creates and the primary tile it is drawn with. [`RoomLayout_WriteSquareOW`](../asm/bank5/layout-room-ow.asm#L311), [`RoomLayout_CheckTileObj`](../asm/bank5/layout-room-ow.asm#L267)
+`object` = the tile object type the square creates and the primary tile it is drawn with. `RoomLayout_WriteSquareOW` [[asm](../asm/bank5/layout-room-ow.asm#L311) · [c](../c/bank5/layout-room-ow.c#L175)], `RoomLayout_CheckTileObj` [[asm](../asm/bank5/layout-room-ow.asm#L267) · [c](../c/bank5/layout-room-ow.c#L144)]
 
 ```
 sq  primary  tiles            object
@@ -2646,7 +2646,7 @@ sq  primary  tiles            object
 
 Square index to primary tile ([`RoomLayout_UWSquareTiles`](../asm/bank5/uw-floor-push-block.asm#L63)). A primary from `$70` to `$F2` is the first of four consecutive
 tiles; any other fills the square with one tile. Tile `$B0` is the block a push block object is placed
-on; tiles `$70`-`$73` are stairs. [`RoomLayout_WriteSquareUW`](../asm/bank5/uw-floor-push-block.asm#L183), [`PushBlock_FindAndCreate`](../asm/bank5/uw-floor-push-block.asm#L234), [`Warp_CheckUnderLink`](../asm/bank5/warps-stairs-caves.asm#L55)
+on; tiles `$70`-`$73` are stairs. `RoomLayout_WriteSquareUW` [[asm](../asm/bank5/uw-floor-push-block.asm#L183) · [c](../c/bank5/uw-floor-push-block.c#L112)], `PushBlock_FindAndCreate` [[asm](../asm/bank5/uw-floor-push-block.asm#L234) · [c](../c/bank5/uw-floor-push-block.c#L132)], `Warp_CheckUnderLink` [[asm](../asm/bank5/warps-stairs-caves.asm#L55) · [c](../c/bank5/warps-stairs-caves.c#L42)]
 
 ```
 sq  primary  tiles
@@ -2665,7 +2665,7 @@ sq  primary  tiles
 The square descriptors of every column table, one line per column (`table.column`), as stored.
 Overworld descriptor: bit 7 column start, bit 6 two rows, bits 5-0 square index. Underworld descriptor:
 bit 7 column start, bits 6-4 extra rows, bits 2-0 square index. A column that holds fewer rows than the
-room needs (11 or 7) continues with the bytes of the next line. [`RoomLayout_LayOutRoomOrCaveOW`](../asm/bank5/layout-room-ow.asm#L141), [`RoomLayout_LayOutUWFloor`](../asm/bank5/uw-floor-push-block.asm#L73)
+room needs (11 or 7) continues with the bytes of the next line. `RoomLayout_LayOutRoomOrCaveOW` [[asm](../asm/bank5/layout-room-ow.asm#L141) · [c](../c/bank5/layout-room-ow.c#L85)], `RoomLayout_LayOutUWFloor` [[asm](../asm/bank5/uw-floor-push-block.asm#L73) · [c](../c/bank5/uw-floor-push-block.c#L63)]
 
 ```
 column         table                          square descriptors
