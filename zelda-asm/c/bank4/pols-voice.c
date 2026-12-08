@@ -114,7 +114,7 @@ void PolsVoice_DrawAndCheckCollisions(u8 pols_index /*X*/)  /* clobbers X */
 {
     Anim_AdvanceAnimCounterAndSetObjPosForSpriteDescriptor(PolsVoiceAnimTime, pols_index);
     u8 unused_y;
-    Anim_DrawObjectMirrored(ObjAnimFrame[pols_index], pols_index, &pols_index, &unused_y);
+    pols_index = Anim_DrawObjectMirrored(ObjAnimFrame[pols_index], pols_index);
     ObjInvincibilityMask[pols_index] = SwordOnlyMask;
     Collision_CheckMonsterVsWeaponsAndLink(&pols_index, &unused_y);
 }
