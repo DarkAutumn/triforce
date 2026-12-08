@@ -8,6 +8,9 @@
 #define Person_Id          0x01    /* a cave or dungeon person is always in slot 1 */
 #define FirstMonster_Id    0x01
 #define LastMonster_Id     0x0B
+#define Sword_Id           0x0D    /* Link's sword swing */
+#define Boomerang_Id       0x0F    /* the boomerang, or the food put down */
+#define Arrow_Id           0x12    /* the arrow, or the rod swing */
 
 /* ---- Object types (ObjType) ---- */
 #define BlueLynel          0x01
