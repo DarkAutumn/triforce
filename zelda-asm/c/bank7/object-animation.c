@@ -41,8 +41,7 @@ u8 Obj_AnimateMetastate(u8 obj_index /*X*/)  /* returns X */
     } else if ((metastate & MetastateStepMask) != 0) {
         SparkleImage = metastate & 1;
         Anim_SetSpriteDescriptorAttributes(SparkleAttr);
-        u8 unused_y;
-        Anim_WriteItemSprites(obj_index, ItemSlot_Sparkle, &obj_index, &unused_y);
+        obj_index = Anim_WriteItemSprites(obj_index, ItemSlot_Sparkle);
         if (ObjTimer[obj_index] != 0)
             return obj_index;
     }

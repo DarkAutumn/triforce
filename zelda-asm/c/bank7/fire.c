@@ -74,7 +74,7 @@ void Fire_Update(u8 fire_index /*X*/)
     Anim_SetSpriteDescriptorRedPaletteRow();
     FrameMirror = 0;
     u8 unused_y;
-    Anim_DrawObjectWithType(0, fire_index, StandingFire, &fire_index, &unused_y);
+    fire_index = Anim_DrawObjectWithType(0, fire_index, StandingFire);
 
     /* Link: not while he is invincible (as the clock keeps him). */
     if (ObjInvincibilityTimer[Link_Id] != 0)

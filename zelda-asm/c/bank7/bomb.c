@@ -162,9 +162,7 @@ u8 Anim_DrawCloud(u8 frame_image /*A*/, u8 obj_index /*X*/)  /* returns X */
     DrawFlipped = 0;
     LeftAttr = CloudPalette;
     RightAttr = CloudPalette;
-    u8 unused_y;
-    Anim_WriteItemSprites(obj_index, ItemSlot_Bomb, &obj_index, &unused_y);
-    return obj_index;
+    return Anim_WriteItemSprites(obj_index, ItemSlot_Bomb);
 }
 
 /* ------------------------------------------------------------------------------------------------

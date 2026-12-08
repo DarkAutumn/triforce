@@ -181,7 +181,5 @@ u8 Arrow_DrawArrowOrBoomerang(u8 obj_index /*X*/, u8 item_slot /*Y*/)  /* return
     DrawY = ObjY[obj_index] + DrawY;
     if ((ObjState[obj_index] & Flight_StateMask) == Flight_Spark)
         Anim_SetSpriteDescriptorAttributes(SparkAttr);
-    u8 unused_y;
-    Anim_WriteItemSprites(obj_index, item_slot, &obj_index, &unused_y);
-    return obj_index;
+    return Anim_WriteItemSprites(obj_index, item_slot);
 }

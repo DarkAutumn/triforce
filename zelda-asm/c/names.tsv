@@ -77,8 +77,6 @@ Obj_AnimateMetastate	X	obj_index
 Grumble_Init	X	obj_index
 Grumble_Update	X	obj_index
 Link_StopAtUnwalkableTile	X	link_index
-Mode_Init	X	caller_x
-Mode_InitGameOrMode	X	caller_x
 Obj_UpdateMetastate	X	obj_index
 Person_InitLifeOrMoney	X	obj_index
 Person_InitUnderworld	X	obj_index
@@ -99,7 +97,6 @@ Walker_RejectDirAndTryNext	X	walker_index
 Walker_TestTileAhead	X	walker_index
 Walker_TryNextAltDir	X	walker_index
 Link_EndMoveAndAnimate	X	caller_x
-Link_EndMoveAndAnimateBetweenRooms	X	caller_x
 Link_EndMoveAndDraw	X	caller_x
 Link_EndMoveAndDraw_ReturnToBank4	X	caller_x
 Obj_FindEmptyMonsterSlot	always_written	A: the loop loads slot $0B's type before it can end

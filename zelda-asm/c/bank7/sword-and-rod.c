@@ -121,9 +121,7 @@ void Sword_UpdateSwordOrRod(u8 weapon_index /*X*/)
 
     if ((ObjState[weapon_index] & WeaponStepMask) == WeaponStep_Wield)
         return;     /* positioned, not shown */
-    u8 unused_y;
-    Anim_WriteItemSprites(weapon_index, weapon_index == Sword_Id ? ItemSlot_Sword : ItemSlot_Rod,
-                          &weapon_index, &unused_y);    /* hands X back */
+    weapon_index = Anim_WriteItemSprites(weapon_index, weapon_index == Sword_Id ? ItemSlot_Sword : ItemSlot_Rod);
 
     /* Step 3 lasts one frame (frame 12): one shot per swing. */
     if ((ObjState[weapon_index] & WeaponStepMask) != WeaponStep_Shoot)

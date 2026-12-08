@@ -21,7 +21,6 @@
 #define RecordHeader             3      /* a transfer record: address high, low, count */
 #define LevelRow7Colors          (RecordHeader + 7 * PaletteRowColors)   /* row 7 of the level palettes */
 #define RoomHistoryLength        6
-#define LoopIndexRunOut          0xFF   /* the X a DEX / BPL loop leaves */
 
 /* ------------------------------------------------------------------------------------------------
  * Mode5Play_Init  bank 7 $EA6B                                                         asm:Mode5Play_Init
@@ -86,13 +85,13 @@ void Room_RunEntryTasks_SetBounds(void)
  *
  * Also reached from Room_EnterCommon (modes 4, 9, $B, $C): a dungeon room is visited when entered.
  */
-u8 Room_RunEntryTasks_MarkVisited(void)  /* returns X */
+void Room_RunEntryTasks_MarkVisited(void)
 {
     if (CurLevel != Level_Overworld) {
         RoomFlags_MarkVisited();
         Sprite_WriteBlankPrioritySprites();
     }
-    return Room_RunEntryTasks();    /* falls in */
+    Room_RunEntryTasks();    /* falls in */
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -103,7 +102,7 @@ u8 Room_RunEntryTasks_MarkVisited(void)  /* returns X */
  * once a visit. The room goes into the ring of six at CurRoomHistoryIndex only if no entry holds it. In
  * mode 5 only: the dungeon's boss roar, or the OW's whirlwind drop-off. Every path begins the update.
  */
-u8 Room_RunEntryTasks(void)  /* returns X */
+void Room_RunEntryTasks(void)
 {
     Room_SetUpItemAndPushBlock();
 
@@ -113,19 +112,18 @@ u8 Room_RunEntryTasks(void)  /* returns X */
         if (RoomHistory[i] == room)
             entries_holding_it++;
     }
-    u8 x_left = LoopIndexRunOut;
     if (entries_holding_it == 0) {
-        x_left = CurRoomHistoryIndex;
-        RoomHistory[x_left] = room;
+        RoomHistory[CurRoomHistoryIndex] = room;
         if (++CurRoomHistoryIndex >= RoomHistoryLength)
             CurRoomHistoryIndex = 0;
     }
 
     if (GameMode == Mode_Play) {
-        if (CurLevel == Level_Overworld)
-            return Whirlwind_InitDropOffAndBeginUpdate(x_left);   /* a whirlwind carrying Link lands here */
-        x_left = Sample_SetBossRoarUW(x_left);
+        if (CurLevel == Level_Overworld) {
+            Whirlwind_InitDropOffAndBeginUpdate();   /* a whirlwind carrying Link lands here */
+            return;
+        }
+        Sample_SetBossRoarUW();
     }
     Mode_BeginUpdate();
-    return x_left;
 }

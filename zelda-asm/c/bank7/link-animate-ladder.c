@@ -91,13 +91,13 @@ u8 Link_EndMoveAndDraw(u8 caller_x /*X*/)  /* returns X */
  * Link_EndMoveAndAnimate for the frames between rooms: OW only; in a dungeon Link is not drawn.
  *
  * Callers: the leave-room init (mode 6), the room scroll (mode 7 init and update) and the between-rooms
- * draw of the room entry code. In a dungeon X comes back as the caller left it.
+ * draw of the room entry code.
  */
-u8 Link_EndMoveAndAnimateBetweenRooms(u8 caller_x /*X*/)  /* returns X */
+void Link_EndMoveAndAnimateBetweenRooms(void)
 {
     if (CurLevel != Level_Overworld)
-        return caller_x;  /* a branch to an RTS of walker-collision; inlined here: asm:Walker_FaceUnblockedDir_Return */
-    return Link_EndMoveAndAnimate(caller_x);    /* falls in */
+        return;  /* a branch to an RTS of walker-collision; inlined here: asm:Walker_FaceUnblockedDir_Return */
+    Link_EndMoveAndAnimate(Unused);    /* falls in */
 }
 
 /* Mode 5 on a grid point, asm:Link_EndMoveAndAnimate@CheckLadderRoom: lays the ladder down when every
@@ -195,8 +195,7 @@ u8 Link_EndMoveAndAnimate(u8 caller_x /*X*/)  /* returns X */
     u8 use = ObjState[Link_Id] & LinkState_UseMask;
     if (use == LinkState_UsingItem || use == LinkState_UsingItem2)
         frame += ItemUseFrames;
-    u8 x_left, unused_y;
-    Anim_DrawObjectWithAnim(frame, Link_Id, Anim_Link, &x_left, &unused_y);  /* sprite records $12 and $13 */
+    u8 x_left = Anim_DrawObjectWithAnim(frame, Link_Id, Anim_Link);  /* sprite records $12 and $13 */
 
     /* The shield. Without the magic shield: only facing down, and only on the walk tiles. With it: the
      * half that carries it (the right one facing right), if its tile is in Link_ShieldHalfTiles (not

@@ -87,14 +87,11 @@ void Ppu_ClearNameTable(u8 name_table_hi /*A*/, u8 tile /*X*/, u8 attribute_byte
 /* ------------------------------------------------------------------------------------------------
  * Sprite_HideAll  bank 7 $E5F7                                                         asm:Sprite_HideAll
  * Hides all 64 sprites by setting the Y of every record in the sprite buffer to $F8.
- *
- * Returns 0 (the record offset, wrapped).
  */
-u8 Sprite_HideAll(void)  /* returns Y */
+void Sprite_HideAll(void)
 {
     for (int i = 0; i < SpriteCount; i++)
         Sprites[i * SpriteSize] = Sprite_HiddenY;
-    return 0;
 }
 
 /* ------------------------------------------------------------------------------------------------

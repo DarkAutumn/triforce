@@ -15,9 +15,6 @@
 #define KillCycleLength   10          /* WorldKillCycle counts 0-9 */
 #define TileObjAttr       (ObjAttr_KeepsDirOnHit | ObjAttr_SelfChecked)
 
-/* The Y Util_TableJump leaves: the offset of the entry's second byte. */
-#define TableJumpY(index) ((u8)((index) * 2 + 2))
-
 /* ------------------------------------------------------------------------------------------------
  * Obj_Update  bank 7 $FB74                                                                 asm:Obj_Update
  * Runs one object slot for this frame: its init, its spawn cloud or death sparkle, or its update.
@@ -148,7 +145,7 @@ void Obj_Update(u8 object_type /*A*/, u8 obj_index /*X*/)
     case DeadDummy:          DeadDummy_StartDeathSparkle(obj_index); break;
     case FluteSecret:        FluteSecret_Update(obj_index);        break;
     case Ladder:             Obj_DoNothing();                      break;   /* Ladder_CheckAndDraw runs it */
-    case DroppedItem:        Drop_UpdateItem(obj_index, TableJumpY(DroppedItem)); break;
+    case DroppedItem:        Drop_UpdateItem(obj_index); break;
     case Dock:               Dock_Update(obj_index);               break;
     case Rock:
     case Gravestone:

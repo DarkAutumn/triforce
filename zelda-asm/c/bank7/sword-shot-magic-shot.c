@@ -92,8 +92,7 @@ void SwordShot_DrawOrMagicShot(u8 shot_index /*X*/)
         image = ObjType[shot_index] == MonsterSwordShot ? ItemSlot_SwordShot : ItemSlot_MagicShot;
     else
         image = (ObjState[shot_index] & MagicShotState_Flying) ? ItemSlot_MagicShot : ItemSlot_SwordShot;
-    u8 unused_x, unused_y;
-    Anim_WriteItemSprites(shot_index, image, &unused_x, &unused_y);
+    Anim_WriteItemSprites(shot_index, image);
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -200,8 +199,7 @@ void SwordShot_UpdateSpread(u8 shot_index /*X*/)
             DrawY = y;
             if (CurLevel == Level_Overworld || (y >= CornerMinYUW && y < CornerMaxYUW)) {
                 WeaponFrame = 2;
-                u8 unused_y;
-                Anim_WriteItemSprites(shot_index, ItemSlot_MagicShot, &shot_index, &unused_y);
+                shot_index = Anim_WriteItemSprites(shot_index, ItemSlot_MagicShot);
             }
         }
         CornerDX = dx;
