@@ -117,3 +117,7 @@ Collision_CheckMonsterVsWeaponsAndLink	X	monster_index
 Collision_CheckMonsterVsWeaponsAndLink	Y	caller_y
 Obj_GetMiddle	X	obj_index
 Cave_PrependSignToPrice	Y	cell
+Person_UpdateUnderworld_Full	X	obj_index
+Person_CheckCollisions	X	obj_index
+Person_UpdateUnderworldComplex	X	obj_index
+Person_DrawAndCheckCollisions	X	obj_index
