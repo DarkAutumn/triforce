@@ -283,9 +283,10 @@ fn a_hit_aborts_the_skip_and_link_can_go_on() {
 }
 
 /// The MOVE mask says what the game does: every legal direction moves Link (or changes the room, or unlocks a key
-/// door, which takes longer than the 8 frames) within 8 frames of holding it, every illegal one does not. Off the grid
-/// a press across his line moves him that way where legal (2.0.2.0: an illegal one still walks him along his line to
-/// the grid point where the game refuses it, asm:Link_ModifyDirOnGridLine, `GameView::press_point`).
+/// door, which takes longer than the 8 frames) within 8 frames of holding it, every illegal one does not, but a MOVE
+/// onto a ladder that leads nowhere, which moves him and is left out (`zelda::actions::strands_on_ladder`). Off the
+/// grid a press across his line moves him that way where legal (2.0.2.0: an illegal one still walks him along his
+/// line to the grid point where the game refuses it, asm:Link_ModifyDirOnGridLine, `GameView::press_point`).
 fn assert_move_mask_matches_the_game(s: &mut S, label: &str) {
     let snap = s.snapshot();
     let mask = *s.mask();
@@ -293,6 +294,7 @@ fn assert_move_mask_matches_the_game(s: &mut S, label: &str) {
         s.restore(&snap);
         let (start, room, keys) = (s.state().link.position, s.state().full_location(), s.state().keys());
         let across = s.state().press_point(d).is_some();
+        let stranded = zelda::actions::strands_on_ladder(s.state(), d);
         s.press(zelda::executor::direction_buttons(d), 8);
         let p = s.state().link.position;
         // Along `d`, in Link's 8-bit coordinates (a wrap crosses $00).
@@ -307,7 +309,7 @@ fn assert_move_mask_matches_the_game(s: &mut S, label: &str) {
             || s.state().mode() != 5
             || s.state().keys() < keys;
         let legal = mask.is_allowed(&Action::new(ActionKind::Move, d, 8).unwrap());
-        assert_eq!(legal, moved, "{label}: MOVE {} legal {legal}, the game moved {moved}: {}", d.name(), describe(s));
+        assert_eq!(legal, moved && !stranded, "{label}: MOVE {} legal {legal}, the game moved {moved}: {}", d.name(), describe(s));
     }
     s.restore(&snap);
 }

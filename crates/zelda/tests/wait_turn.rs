@@ -161,7 +161,8 @@ fn describe(s: &S) -> String {
 /// the push block's room and the half-water squares of 1:0x33 with the ladder: every press across Link's line
 /// (`GameView::press_point`) against the game, held 12 frames: does it move Link that way? The game walks him on or
 /// back to the grid point first (asm:Link_ModifyDirOnGridLine cases 5 and 6) and turns him there only where the way
-/// is open (asm:Walker_CheckTileCollision), so the mask offers exactly the presses that move him; both outcomes occur.
+/// is open (asm:Walker_CheckTileCollision), so the mask offers exactly the presses that move him, bar the ones onto
+/// a ladder that leads nowhere (`zelda::actions::strands_on_ladder`, 1:0x33's half-water squares); both outcomes occur.
 #[test]
 fn an_off_grid_press_across_the_line_is_offered_only_where_the_grid_point_lets_it() {
     let (mut offered, mut refused) = (0, 0);
@@ -178,19 +179,52 @@ fn an_off_grid_press_across_the_line_is_offered_only_where_the_grid_point_lets_i
                     continue;
                 }
                 let mask = s.mask().is_allowed(&Action::new(ActionKind::Move, d, 8).unwrap());
+                let stranded = zelda::actions::strands_on_ladder(s.state(), d);
                 let (from, label) = (at(&s), format!("{state} at {:?} {}", at(&s), describe(&s)));
                 let mut moved = false;
                 for _ in 0..12 {
                     s.press(direction_buttons(d), 1);
                     moved |= along(d, from, at(&s)) > 0 || s.state().full_location() != room;
                 }
-                assert_eq!(mask, moved, "{label}: MOVE {}: the mask against the game", d.name());
+                assert_eq!(mask, moved && !stranded, "{label}: MOVE {}: the mask against the game", d.name());
                 if moved { offered += 1 } else { refused += 1 }
             }
         }
     }
     eprintln!("{offered} presses across offered, {refused} refused");
     assert!(offered > 50 && refused > 20, "{offered} {refused}");
+}
+
+/// No MOVE onto a ladder that leads nowhere (the 2.0.3.0 review, Dec 8, `zelda::actions::strands_on_ladder`): on
+/// the bank of 1:0x33's and 1:0x23's long water, where the stuck games went onto the ladder and back, the mask leaves
+/// the MOVE out (the game would make it); one step on, where the ladder crosses or the way is floor, it stays; on
+/// 4:0x21's island, where the ladder clip goes on from the ladder, MOVE N onto it stays. On the ladder, short of its
+/// far end, the press toward that end is left out too and the way back stays.
+#[test]
+fn no_move_onto_a_ladder_that_leads_nowhere() {
+    let move_ = |d: Direction| Action::new(ActionKind::Move, d, 8).unwrap();
+    for (state, x, y, d, offered) in [
+        ("d3first_1_33s_0", 152u8, 0x6Du8, Direction::S, false),
+        ("d3first_1_33s_0", 168, 0xA5, Direction::N, false),
+        ("d3first_1_33s_0", 160, 0x6D, Direction::S, true),
+        ("1_23s_0", 176, 0x8D, Direction::W, false),
+        ("1_23s_0", 176, 0x7D, Direction::W, true),
+        ("4_21s_0", 0x78, 0x85, Direction::N, true),
+    ] {
+        let Some(mut s) = scan_session(state, true) else { return };
+        s.apply_ram(&[(Var::LinkX, x), (Var::LinkY, y), (Var::LinkGridOffset, 0), (Var::LinkDirection, d.value()), (Var::DoorwayDir, 0)]);
+        let label = format!("{state} ({x:02X},{y:02X}) MOVE {}", d.name());
+        assert!(s.state().can_link_move(d), "{label}: the game makes it");
+        assert_eq!(s.mask().is_allowed(&move_(d)), offered, "{label}: {}", s.mask());
+        if offered {
+            continue;
+        }
+        // Six frames onto the ladder: on toward its far end left out, back offered.
+        s.press(direction_buttons(d), 6);
+        assert_ne!(s.state().var(Var::LadderSlot), 0, "{label}: on the ladder");
+        let mask = *s.mask();
+        assert!(!mask.is_allowed(&move_(d)) && mask.is_allowed(&move_(d.opposite())), "{label}, on the ladder: {mask}");
+    }
 }
 
 /// Every WAIT D the mask offers away from Link's facing, wherever a scan looks (on and off the grid, in and at the
@@ -279,7 +313,9 @@ fn no_wait_toward_the_screen_edge_from_a_doorway() {
 /// 1:0x33 and 5:0x47 have squares half floor, half water: going up or down the game's collision test takes the higher
 /// tile, water, and with the ladder it lays the ladder and walks Link onto it (asm:Tile_GetAtObjOffset,
 /// asm:Link_EndMoveAndAnimate@CheckLadder). The model held them walls (Act58's census: the game walked Link through
-/// them); on the grid point and off it the mask offers the MOVE, and the game moves Link that way.
+/// them); on the grid point and off it the game moves Link that way, and `GameView::can_link_move` says so. All three
+/// lead onto water more than one square long, ladders that lead nowhere, so the mask leaves them out (the 2.0.3.0
+/// review, Dec 8, `zelda::actions::strands_on_ladder`).
 #[test]
 fn half_water_squares_take_the_ladder() {
     for (state, x, y, d) in [
@@ -299,6 +335,7 @@ fn half_water_squares_take_the_ladder() {
         for (spot, where_) in [(on_grid, "on the grid point"), (off_grid, "3 pixels before it")] {
             s.restore(&spot);
             let mask = s.mask().is_allowed(&Action::new(ActionKind::Move, d, 8).unwrap());
+            assert!(s.state().can_link_move(d), "{label} {where_}: the MOVE model");
             let from = at(&s);
             let mut moved = false;
             for _ in 0..12 {
@@ -306,7 +343,7 @@ fn half_water_squares_take_the_ladder() {
                 moved |= along(d, from, at(&s)) > 0;
             }
             assert!(moved, "{label} {where_}: the game moves Link that way");
-            assert!(mask, "{label} {where_}: the mask offers it");
+            assert!(!mask, "{label} {where_}: the mask leaves it out");
         }
     }
 }
