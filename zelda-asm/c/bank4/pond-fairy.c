@@ -123,7 +123,6 @@ void PondFairy_MoveHearts(void)  /* clobbers X */
         ObjY[heart] = Obj_MoveAlongOrbit(HeartOrbitBits, heart, HeartOrbitBits);
         Anim_SetSpriteDescriptorRedPaletteRow();
         u8 frame = Anim_FetchObjPosForSpriteDescriptor(heart);     /* returns 0 */
-        u8 unused_x, unused_y;
-        Anim_DrawObjectNotMirrored(frame, CurObjIndex, &unused_x, &unused_y);
+        Anim_DrawObjectNotMirrored(frame, CurObjIndex);
     }
 }
