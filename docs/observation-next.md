@@ -218,7 +218,7 @@ Rows are checked top to bottom; the first that matches decides. `s` = ObjState.
 | Shots $53-$5C | (s & $F0) = $10 ∧ ¬clock (asm:Link_CheckMonsterTouch_NoReset) | 0 | 1 | 0 | 0 | **walked** for $5C (above) |
 | Bubbles $2B-$2D, traps, boulders, standing fire | `legacy_touch` | 0 | 1 | 0 | 0 | (repo) |
 | synthesized Gleeok heads | `legacy_touch` | 1 | 1 | 0 | 0 | (repo) |
-| guard fire $3F | `legacy_touch` | `active` ∧ ¬dying ∧ ¬spawning (`killable` says 0, but it dies to any damaging weapon: HP $10, asm:GuardFire_Update) | 1 | 0 | 0 | (code) |
+| guard fire $3F | `legacy_touch` | `active` ∧ ¬dying ∧ ¬spawning (`killable` says 0, but it dies to any damaging weapon: HP $10, asm:FirePrison_Update) | 1 | 0 | 0 | (code) |
 | every other monster | `legacy_touch` | `legacy_target` | 1 | 0 | 0 | (repo) |
 | items, the treasure, persons, Other, tile objects | 0 | 0 | 1 (the treasure: its `active`) | 0 | 0 | (repo) |
 

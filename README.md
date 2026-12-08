@@ -189,7 +189,7 @@ triforce solved compare NEW_REPLAYS,NEW.jsonl OLD_REPLAYS --label new --label ol
 .venv/bin/python create-video.py wins.mp4 2x3 runs/wins --sound  # film replays on a grid into a video (needs ffmpeg; 1x1 by default; --sound: the middle cell's, else the top left one's; --no-music, --no-sound-effects, --no-heart-beep; --split-audio: music and effects as two audio tracks; --controller; --thoughts)
 .venv/bin/python zelda-headless.py runs/wins 3 --wins-only       # no window: play until 3 runs won, keep them as replays (--deaths-only, --stuck-only, --power-on, --stop-at step:N, --clips off, --route d2first)
 .venv/bin/python zelda-headless.py runs/golden 1 --golden --power-on   # the golden path on d3first: games race triforce to triforce from each winner's state, stitched into one replay (--route d2first for the other)
-.venv/bin/python zelda-map.py                                   # room map + per-room stats by scope: full run, segment, room only; clips both/on/off (--stats FILE, --route d2first)
+.venv/bin/python zelda-map.py                                   # room map + per-room stats by scope: game-start, segment, room only; clips both/on/off (--stats FILE, --route d2first)
 .venv/bin/python -m triforce.run --seed 1                      # --render (window) or --video out.mp4 (ffmpeg)
 .venv/bin/python -m triforce.entry_states build --chains 0,1,2  # regenerate d2first's start states into target/entry-states/<ts> (start/build/path/install/audit)
 .venv/bin/python -m triforce.entry_states walk --route d3first  # d3first's: one state per door, one real walk from power on (round 44; the record triforce/states/d3first_walk.json)
@@ -204,7 +204,7 @@ triforce eval-chain --runs 20 --parallel 20 --replays runs/replays   # also reco
 triforce eval-batch r71-1k --chains r71-1k --runs 1000 --act model   # the fourteen chain segments (full, d2, post-d2, d1, post-d1, d3, post-d3, d4, post-d4, d5, post-d5, d7, post-d7, d6) as one batch (one log folder, a GUI bar each) into target/r56-chains/r71-1k-*.jsonl, then yardstick + room-stats
 triforce eval-batch r71-families --families all --acts sample,argmax --jobs 4   # every family's promoted run in both act modes, 4 side by side
 triforce eval-batch r71-check --chain 'd3: --from 3_7cs_0 --runs 200' --evaluate 'darknut: --specialist darknut --act argmax'   # a mixed batch (rerun: skips what is done)
-triforce room-stats r70-1k                                     # per-room stats by scope (full run, segments, room only) of target/r56-chains/r70-1k-*.jsonl -> r70-1k-room-stats.json
+triforce room-stats r70-1k                                     # per-room stats by scope (game-start, segments, room only) of target/r56-chains/r70-1k-*.jsonl -> r70-1k-room-stats.json
 triforce room-stats r72-1k --noclips                           # with r72-1k-noclips-*.jsonl (CLIPS=off TAG=r72-1k-noclips r56_chains.sh): by_clips per room -> r72-1k-both-room-stats.json
 cargo run --release -p triforce-tools --bin tf -- replay verify runs/replays/*.tfreplay   # replay them on the emulator alone (replay info FILE prints one)
 cargo run --release -p triforce-tools --bin tf -- replay clip runs/replays --room 7:1b --playable --out runs/7x1b   # each visit to Dungeon 7's 0x1b as a replay of its own, <stem>_7x1b_v<N>.tfreplay, only the frames in mode 5 (--visit N; 0:77 an overworld room, 0:77:cave its cave)
@@ -292,10 +292,10 @@ renders (`video/DESIGN.md`, `trivideo`: the rooms drawn from the ROM, dark rooms
 game places them; `triforce job build` builds the module, else the tiles are dark),
 so the overworld is always all 128 rooms; a dungeon's item cellars are
 drawn with their entrance room. It overlays per-room statistics (hits taken, hearts ± per visit, death rate, reach)
-in a **scope**: Full run, a Segment (To D2 / To D1 / To D3 / To D4, the route cut at the dungeon exits, or a dungeon
+in a **scope**: Game start, a Segment (To D2 / To D1 / To D3 / To D4, the route cut at the dungeon exits, or a dungeon
 alone; the rooms off it dimmed) or Room only. The scopes come from the newest `target/r56-chains/*-room-stats.json`
 (`triforce room-stats TAG`, written by `scripts/experiments/r56_chains.sh report`; `--stats FILE` picks one): in
-a full run or a segment the death rate is the share of the runs started there that died in the room, in Room only
+a game-start run or a segment the death rate is the share of the runs started there that died in the room, in Room only
 the share of isolated evaluation episodes, each with its own colour scale (legend beside Reload). The sidebar's
 "by scope" table puts them side by side (and per route step where a room is visited more than once). The Clips
 selector (Both / On / Off) shows the runs and episodes played with the run-time clips switch on, off or both

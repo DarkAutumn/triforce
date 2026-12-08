@@ -32,7 +32,7 @@ states live under ``<states>/harvested-rooms/<family>/`` (untracked, like ``harv
 
 The full tier (``bench.json`` ``full``): the segment chains of the route as the landings run them
 (``triforce eval-batch TAG --chains TAG --route ROUTE --runs 1000 --act model``, a candidate's networks given with
-``--checkpoint``), and the route from the start (the ``full`` segment).
+``--checkpoint``), and the route from the start (the ``game-start`` segment).
 """
 
 import argparse

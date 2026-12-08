@@ -95,9 +95,9 @@
 4 | UpdateGohma | 8193 | gohma | Gohma: eye states, arrow in the eye
 4 | UpdateGleeokHead | 8505 | gleeok | Flying Gleeok head; UpdateGleeok; necks
 4 | Gleeok_WriteHeadOrBaseSpriteAndCheckCollisions | 9055 | gleeok-head-body | Gleeok head/segment draw and collisions, body
-4 | GuardFireXs | 9456 | zelda-lanmola-inits | Guard fire tables, InitZelda, Lanmola init
+4 | GuardFireXs | 9456 | zelda-lanmola-inits | Prison fire tables, InitZelda, Lanmola init
 4 | InitPatra | 9526 | patra-ganon-inits | InitPatra, InitGanon
-4 | UpdateZelda | 9587 | zelda-guard-fire | UpdateZelda, guard fire, dead dummy type
+4 | UpdateZelda | 9587 | zelda-guard-fire | UpdateZelda, prison fire, dead dummy type
 4 | UpdateLamnola | 9671 | lanmola | Lanmola segments and head
 4 | PatraManeuverTimes | 10029 | patra | Patra and its children
 4 | UpdateGanon | 10284 | ganon | Ganon phases, teleport, shooting, dying

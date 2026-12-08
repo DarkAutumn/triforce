@@ -31,7 +31,10 @@ zelda.h: regenerate it in your worktree to compile and prove; the lead regenerat
    their names in names.tsv (slot A X Y C Z N V for inputs, *A *X *Y *C *Z *N for outputs, &A &X &Y ... for
    in-out parameters, ret for the return value) and regenerate. A prototype the analysis gets wrong (opaque
    routine, X kept by value, a register it thinks some path leaves unwritten: `always_written`, `REG: why`):
-   names.tsv, with the reason in its third column.
+   names.tsv, with the reason in its third column. Changing a prototype that other files' C already calls (a
+   flipped flag, another register, a pointer made in-out) leaves those callers wrong while the C still compiles:
+   name them in your report; at each merge the lead runs `scripts/asmc/protodiff.py BASE MERGED` and proves
+   again every caller it lists.
 4. Prove: `triforce job run --agent <name> --task asmc --subtask <file> --desc '...' --timeout 40m --
    .venv/bin/python scripts/asmc/prove.py --only <topic>.c --mutate` (build tf first if needed:
    `triforce job build`, or `cargo build --release -p triforce-tools` in a job).

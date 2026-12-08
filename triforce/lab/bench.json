@@ -1594,7 +1594,7 @@
     "runs": 1000,
     "act": "model",
     "segments": [
-      "full:start",
+      "game-start:start",
       "d3:3_7cs_0",
       "post-d3:0_74c_0",
       "d4:4_71s_0",

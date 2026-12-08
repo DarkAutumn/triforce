@@ -54,7 +54,7 @@
 void Lanmola_Update(u8 segment_index /*X*/)
 {
     if (ObjDir[segment_index] == Dir_None)
-        return;                              /* inlined here: asm:GuardFire_Update_Return */
+        return;                              /* inlined here: asm:FirePrison_Update_Return */
 
     bool is_head = segment_index == HeadA_Id || segment_index == HeadB_Id;
     if (InvClock == 0) {

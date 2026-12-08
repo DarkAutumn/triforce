@@ -578,3 +578,28 @@ def test_a_callee_entered_outside_its_domain_is_outside_unless_played(tmp_path):
     lines = prove.run_harness(out, path).stdout.split("\n")
     assert [line.split()[6] for line in lines[:4]] == ["skip", "skip", "FAIL", "ok"], lines[:4]
     assert lines[0].endswith("outside the domain: enters Moldorm_Init outside its domain"), lines[0]
+
+
+def test_a_flipped_return_sense_lists_the_callers_in_other_files():
+    """Dec 8 (AsmC7b): slice 1 turned Collision_TestPoints from "returns Z" to "returns !Z"; a caller in another
+    file, proven before, still compiled and returned the old sense. protodiff.py lists such callers: a change the
+    compiler cannot see (a flipped flag, a pointer made in-out) is silent, a changed C type is not, and a caller
+    in the defining file is not listed."""
+    pd = load("protodiff")
+    old = pd.signatures("bool Collision_TestPoints(u8 threshold /*A*/, u8 *weapon_index /*Y*/);  /* returns Z */\n"
+                        "void Fireball_Shoot(u8 kind /*A*/, u8 *slot /*X*/);\n"
+                        "void Sprite_HideAll(void);")
+    new = pd.signatures("bool Collision_TestPoints(u8 threshold /*A*/, u8 *weapon_index /*Y*/);  /* returns !Z */\n"
+                        "void Fireball_Shoot(u8 kind /*A*/, u8 *slot /*X in-out*/);\n"
+                        "u8   Sprite_HideAll(void);  /* returns Y */")
+    diff = {n: (old[n], new[n]) for n in old if old[n] != new[n]}
+    assert [n for n in diff if pd.silent(*diff[n])] == ["Collision_TestPoints", "Fireball_Shoot"]
+    assert pd.describe(new["Collision_TestPoints"]) == "bool(A, *Y) returns !Z"
+    files = {"bank1/overlap.c": "bool Collision_TestPoints(u8 threshold /*A*/, u8 *weapon_index /*Y*/)\n{\n"
+                                "    return 0;\n}\n\nbool Collision_Other(void)\n{\n"
+                                "    u8 y;\n    return Collision_TestPoints(4, &y);\n}\n",
+             "bank4/secrets.c": "bool Collision_CheckTileObjWeapon(void)  /* returns Z */\n{\n    u8 y;\n"
+                                "    /* Collision_TestPoints(...) in a comment is no call */\n"
+                                "    return Collision_TestPoints(8, &y);\n}\n"}
+    assert pd.stale_callers(diff, files)["Collision_TestPoints"] == [("Collision_CheckTileObjWeapon",
+                                                                       "bank4/secrets.c")]
