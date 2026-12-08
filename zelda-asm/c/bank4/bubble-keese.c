@@ -97,7 +97,7 @@ void Bubble_Update(u8 bubble_index /*X*/)  /* clobbers X */
  * Obj_AnimateAndDrawCommon  bank 4 $8476                                  asm:Obj_AnimateAndDrawCommon
  * Advances the object's two-frame animation and draws frame image 0, flipped on its second frame.
  *
- * The caller has set the sprite attributes. Shared by Bubble, Stalfos, Patra and the guard fire.
+ * The caller has set the sprite attributes. Shared by Bubble, Stalfos, Patra and the prison fire.
  */
 u8 Obj_AnimateAndDrawCommon(u8 frames_per_image /*A*/, u8 obj_index /*X*/)  /* returns X */
 {

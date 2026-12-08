@@ -455,7 +455,7 @@ Wallmaster_Update	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in
 Wallmaster_State1Trip	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex && Wallmaster_ObjStep[in_x] < 0x40	state 1 of the object being updated; Wallmaster_ObjStep indexes the $40-byte step tables
 Zelda_Update	domain	in_x == FirstMonster_Id && in_x == CurObjIndex	Zelda is in slot 1 (Zelda_Init), updated by the object loop
 Zelda_State1WaitForEnding	domain	in_x == FirstMonster_Id && in_x == CurObjIndex	state 1 of Zelda, slot 1 (Zelda_Init)
-GuardFire_Update	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	called by the object loop for the object being updated, a monster slot
+FirePrison_Update	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	called by the object loop for the object being updated, a monster slot
 Zol_Update	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex && ObjState[in_x] <= 0x02 && EmptyMonsterSlot <= LastMonster_Id	called by the object loop for the object being updated, a monster slot; Zol_UpdateState_JumpTable has 3 entries, the state is set only to 0-2 (Zol_CheckCollisions, Zol_State1Slide); EmptyMonsterSlot is a monster slot
 Zol_UpdateState	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex && ObjState[in_x] <= 0x02 && EmptyMonsterSlot <= LastMonster_Id	called by Zol_Update; the table has 3 entries
 Zol_State2Split	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex && EmptyMonsterSlot <= LastMonster_Id	state 2 of the object being updated; Shooter_ShootLimited needs X = CurObjIndex and EmptyMonsterSlot a monster slot

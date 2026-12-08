@@ -2,13 +2,13 @@
 ; FILE:     bank4/zelda-lanmola-inits.asm BANK: 4 (switchable, $8000-$BFFF)
 ; UPSTREAM: Z_04.asm 9456-9524
 ; SUBJECTS: Lanmola, Zelda
-; TOPIC:    Init routines: Zelda (type $37) with her four guard fires (type $3F) and their start
+; TOPIC:    Init routines: Zelda (type $37) with the fire prison (type $3F) and its start
 ;           positions; Lanmola (types $3A, $3B), which fills slots $01-$0A with two 5-segment worms.
-; SEE ALSO: bank4/zelda-guard-fire.asm (Zelda_Update, GuardFire_Update); bank4/lanmola.asm (Lanmola_Update:
+; SEE ALSO: bank4/zelda-guard-fire.asm (Zelda_Update, FirePrison_Update); bank4/lanmola.asm (Lanmola_Update:
 ;           movement, segment death); bank7/object-init-table.asm (Obj_Init, which calls these and
 ;           sets ObjAttr and ObjHP first); bank7/object-update-table.asm (Obj_TypeHpPairs).
 ; KEY FACTS:
-;   - Zelda is object slot 1 at ($78, $88); the guard fires are slots 2-5 at ($60, $B5), ($70, $9D),
+;   - Zelda is object slot 1 at ($78, $88); the fire prison is slots 2-5 at ($60, $B5), ($70, $9D),
 ;     ($80, $9D), ($90, $B5) (Zelda_Init, Zelda_RoomObjXs, Zelda_RoomObjYs).
 ;   - A Lanmola room has 10 segments in slots $01-$0A, all starting at ($40, $8D): two worms, heads in
 ;     slots $05 and $0A, tails in slots $01 and $06 (Lanmola_Init).
@@ -20,26 +20,26 @@
 ;   - Lanmola_Init sets RoomObjCount to 8, not 10. Only the two heads' deaths add to RoomKillCount, so
 ;     killing both worms never reaches the "killed everything" test of the room history code.
 ; CONTENTS: (generated; L = line in this file)
-;   L0031 Zelda_RoomObjXs  data  TABLE: start X of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = guard
-;   L0036 Zelda_RoomObjYs  data  TABLE: start Y of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = guard
-;   L0045 Zelda_Init       code  Places Zelda in object slot 1 and four guard fires in slots 2-5.
+;   L0031 Zelda_RoomObjXs  data  TABLE: start X of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = prison
+;   L0036 Zelda_RoomObjYs  data  TABLE: start Y of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = prison
+;   L0045 Zelda_Init       code  Places Zelda in object slot 1 and the fire prison's four fires in slots 2-5.
 ;   L0075 Lanmola_Init     code  Makes the ten Lanmola segments (two worms of five) in object slots $01-$0A.
 ; ============================================================================
 
-; TABLE: start X of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = guard
+; TABLE: start X of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = prison
 ;        fires); value = X in pixels.
 Zelda_RoomObjXs:
     .BYTE $78, $60, $70, $80, $90
 
-; TABLE: start Y of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = guard
+; TABLE: start Y of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = prison
 ;        fires); value = Y in pixels.
 Zelda_RoomObjYs:
     .BYTE $88, $B5, $9D, $9D, $B5
 
 ; ----------------------------------------------------------------------------
-; Places Zelda in object slot 1 and four guard fires in slots 2-5.
+; Places Zelda in object slot 1 and the fire prison's four fires in slots 2-5.
 ; OUT:  ObjX, ObjY, ObjType of slots 1-5 written; X = 0.
-; NOTE: Slots 2-5 keep the uninitialized flag they got on room entry, so each guard fire is
+; NOTE: Slots 2-5 keep the uninitialized flag they got on room entry, so each prison fire is
 ;       initialized as a type $3F object (attributes, HP) on its own first update.
 ; ----------------------------------------------------------------------------
 Zelda_Init:
@@ -51,7 +51,7 @@ Zelda_Init:
     STA ObjX, X
     LDA Zelda_RoomObjYs-1, X
     STA ObjY, X
-    LDA #$3F                    ; Guard fire object type
+    LDA #$3F                    ; Prison fire object type
     STA ObjType, X
     DEX
     BNE :-

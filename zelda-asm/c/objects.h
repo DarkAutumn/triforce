@@ -83,7 +83,7 @@
 #define Manhandla          0x3C
 #define Aquamentus         0x3D
 #define Ganon              0x3E
-#define GuardFire          0x3F    /* the fires around Zelda */
+#define FirePrison         0x3F    /* the fires around Zelda */
 #define StandingFire       0x40
 #define Moldorm            0x41    /* every segment of both worms */
 #define Gleeok1            0x42    /* Gleeok with 1 neck ... */

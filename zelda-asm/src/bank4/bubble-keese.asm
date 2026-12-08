@@ -146,7 +146,7 @@ Bubble_Update:
 ; Advances the object's two-frame animation and draws frame image 0, flipped on its second frame.
 ; IN:   A = animation counter reload (frames per animation frame); X = object slot;
 ;       [04], [05] = sprite attributes, set by the caller.
-; NOTE: Shared by Bubble, Stalfos, Patra and the guard fire.
+; NOTE: Shared by Bubble, Stalfos, Patra and the prison fire.
 ; ----------------------------------------------------------------------------
 Obj_AnimateAndDrawCommon:
     JSR Anim_AdvanceAnimCounterAndSetObjPosForSpriteDescriptor
