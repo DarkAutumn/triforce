@@ -1103,6 +1103,16 @@ paired on fresh seeds and 9x16's hits a visit.
   hits only one side pays a little less than H (about 0.8-0.9 H); a split swing that hits nothing pays no more than a
   plain miss. The split is then worth choosing only when both sides can be hit, and never a free substitute for the
   plain swing.
+- **9x56: the wall's bomb first, then the fight, for the next retrain** (the owner, Dec 8: "Just like 1x53 we need to
+  focus on getting the bomb down first then fighting. It's ok if the bomb doesn't hit enemies (they aren't perfectly
+  aligned like the stalfos room) but getting the bomb down early means the door is open when we are done killing and
+  we don't have to wait for the bomb animation to finish"). The rule exists: add `{level: 9, room: '0x56'}` to
+  `bomb_rules: wall_fight_rooms` in routes.yaml (today only 1:0x53 is listed; 9:0x56 is one of the four rooms it was
+  built for, with 3:0x5b's last pass and 9:0x20). The difference from 1x53: the bomb's purpose here is time, not
+  kills, so a wall bomb that catches no monster must not be priced as a spoiled bomb (the wall's own pay stands; check
+  `WALL_BOMB_SPOILED_PENALTY` and the take-back keep it positive), and the room's Like-Likes are fought while the fuse
+  runs. Check 9x56's step (`like-like`, `bombs: required`, `clear: true`, exit W) offers BOMB at the wall with bombs in
+  the bag before listing it, as the rule requires.
 - **The 10th-kill bomb primed on a monster that can't drop, after 2.0.3.0** (the owner, Dec 5: "Investigate how often
   the 10th bomb comes up, and we bomb-kill something that doesn't drop (like-like, gel, keese), priming the bomb, but
   then needing to kill something that drops bombs to get it [...] record in the backlog (not for this run) to do
