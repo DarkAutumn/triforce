@@ -134,6 +134,10 @@ fairy-flyer-common.c	mutant	bank4/fairy-flyer-common.c: `for (s8 index = EightWa
 Wanderer_MoveAndTurn	branch	Wanderer_Return@TurnVertically+10	always taken: BNE right after LDY #$04, which is never zero
 Wanderer_MoveAndTurn	branch	Wanderer_Return@TurnIfTime+16	always taken: reached only when the BNE before it on the same AND #$0C result was not taken, so Z is set
 Dodongo_State0Move	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	a walking Dodongo updated by the object loop (CurObjIndex, a monster slot); Walker_SetInputDirAndTryThrowBoomerang needs X = CurObjIndex
+dodongo.c	mutant	bank4/dodongo.c: `if ((s8)left < 0)`: < -> <=	equivalent: left == 0 has returned just above (Dodongo_State2Stunned: DEY / BEQ before the BPL), so left <= 0 is left < 0
+dodongo.c	mutant	bank4/dodongo.c: `if ((s8)left < 0)`: 0 -> 1	equivalent: left == 0 has returned just above (Dodongo_State2Stunned: DEY / BEQ before the BPL), so left < 1 is left < 0
+dodongo.c	mutant	bank4/dodongo.c: `} else if ((s8)left < 0) {`: < -> <=	equivalent: left == 0 took the branch just above (Dodongo_State1Bloated_Wait: DEY / BEQ @AdvanceSubstate before the BPL), so left <= 0 is left < 0
+dodongo.c	mutant	bank4/dodongo.c: `} else if ((s8)left < 0) {`: 0 -> 1	equivalent: left == 0 took the branch just above (Dodongo_State1Bloated_Wait: DEY / BEQ @AdvanceSubstate before the BPL), so left < 1 is left < 0
 bubble-keese.c	mutant	bank4/bubble-keese.c: `#define WingFrameBit 0x02`: 0x02 -> 0x03	equivalent: the masked value is shifted right once just after, which drops bit 0 either way
 Drop_SetUpItem	branch	Drop_SetUpItem@SetHelpItem+8	always taken: BEQ right after LDA #$00 (the comment says so)
 Gleeok_CheckSegmentCollisions	domain	GleeokCurNeck < 4	the neck index is 0-3: Gleeok_Update counts it down from ObjType+1 - $42 (types $42-$45) and skips dead necks
