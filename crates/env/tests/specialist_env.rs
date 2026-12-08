@@ -3363,7 +3363,9 @@ fn aquamentus_takes_one_bomb_above_a_floor_of_3() {
 
 /// 2.0.2.0 (the owner, Nov 28: "At 0 rupees in the ghoma fight, unmask arrow firing, at 0 rupees and an arrow action,
 /// add the cheated rupee at that point"): in 6:0x1c with no rupee nothing is written; ARROW N is offered on demand
-/// while Gohma lives (the mask says `on-demand`) and the shot is one cheated rupee, the purse back at 0.
+/// while Gohma lives (the mask says `on-demand`) and the shot is one cheated rupee, the purse back at 0. Only the
+/// on-demand bomb comes selected on B (an empty purse never takes arrows off B): with B forced onto another item
+/// Link holds, the cheated ARROW still goes through the item screen.
 #[test]
 fn gohmas_arrow_comes_on_demand_at_zero_rupees() {
     let Some(nes) = open_core() else { return };
@@ -3403,7 +3405,18 @@ fn gohmas_arrow_comes_on_demand_at_zero_rupees() {
     assert_eq!(state(&env).rupees(), 0, "nothing written up front");
     assert!(env.mask_rules().contains(&(ActionKind::Arrow, "on-demand")), "{:?}", env.mask_rules());
     assert_eq!(offered(&env, ActionKind::Arrow), [Direction::N], "Gohma's facing");
+    let other = {
+        let s = state(&env);
+        [1u8, 4, 5, 6, 8, 0]
+            .into_iter()
+            .find(|&slot| zelda::submenu::holds(|addr| s.peek(addr), slot))
+            .expect("a B item besides the arrow")
+    };
+    env.session_mut().apply_ram(&[(Var::SelectedItem, other)]);
+    assert_eq!(offered(&env, ActionKind::Arrow), [Direction::N], "B on {other}: ARROW still offered");
     let mut r = env.step(Action::parse("ARROW N").unwrap()).unwrap();
+    assert!(r.info.menu_frames > 0, "B on {other}: the cheated rupee selects nothing, the item screen does");
+    assert_eq!(state(&env).var(Var::SelectedItem), 2, "the item screen put the arrow on B");
     for _ in 0..3 {
         if r.terminated || r.truncated {
             break;

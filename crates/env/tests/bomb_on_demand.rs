@@ -76,7 +76,10 @@ fn wait_and_check(c: &mut C, steps: usize, what: &str) -> bool {
 }
 
 /// Link on the spot the wall `d` of his room is bombed from, facing it, then a WAIT for the masks; BOMB `d` laid
-/// there: the bomb written in and spent at once, one cheated bomb, the bag empty, nothing returned.
+/// there: the bomb written in, selected on B and spent at once, one cheated bomb, the bag empty, nothing returned.
+/// The empty bag has taken bombs off B, and the cheated bomb needs no trip to the item screen (the owner, Dec 8): a
+/// trial of it plays fewer frames than the item screen's scroll in alone and leaves B as it found it; so does the
+/// BOMB itself.
 fn bomb_the_wall(c: &mut C, d: Direction, what: &str) {
     // The spot the objective sends Link to (`zelda::objectives::bomb_spot`): 16 pixels in from the wall's hotspot.
     let hotspot = zelda::game::BombWall::hotspot(d);
@@ -91,7 +94,18 @@ fn bomb_the_wall(c: &mut C, d: Direction, what: &str) {
     let ChainStatus::Act { .. } = c.step(Action::parse("WAIT 4").unwrap()).unwrap() else { panic!("{what}: ended") };
     let bomb = Action::new(ActionKind::Bomb, d, 0).unwrap();
     assert!(c.session().mask().is_allowed(&bomb), "{what}: BOMB {d:?} on demand at the wall: {}", c.session().mask());
+    // The item screen scrolls in for 64 frames before it takes any input (`zelda::submenu`).
+    const MENU_OPENING: u32 = 64;
+    let selected = c.session().state().var(Var::SelectedItem);
+    assert_ne!(selected, 1, "{what}: the empty bag took bombs off B");
+    let trial = c.session_mut().trial(bomb, None).unwrap();
+    assert!(trial.frames < MENU_OPENING, "{what}: the trial went through the item screen ({} frames)", trial.frames);
+    assert_eq!(c.session().state().var(Var::SelectedItem), selected, "{what}: B as it was after the trial");
+    assert_eq!(c.session().nes().peek(Var::SelectedItem.addr()), selected as u8, "{what}: B in RAM after the trial");
+    let start = c.session().frame();
     let ChainStatus::Act { .. } = c.step(bomb).unwrap() else { panic!("{what}: ended") };
+    let frames = c.session().frame() - start;
+    assert!(frames < u64::from(MENU_OPENING), "{what}: BOMB went through the item screen ({frames} frames)");
     assert_eq!((c.cheated()[CheatItem::Bombs], c.session().state().bombs()), (1, 0), "{what}: one cheated bomb, laid");
     assert_eq!(c.context().1.room.bombs, 0, "{what}: nothing outstanding");
 }

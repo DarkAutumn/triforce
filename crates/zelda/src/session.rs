@@ -1020,3 +1020,40 @@ fn capture<N: Nes>(
         watch: m.watch.clone(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cheats::OnDemand;
+    use crate::executor::STUN_FLAG;
+    use crate::executor::tests::{Script, object, playable, scripted};
+
+    /// A playable dungeon frame with a Stalfos to bomb, the bag empty and B on `selected`; from the first frame the
+    /// action plays Link is stunned for good, so the option fails (`ZeldaError::LinkNeverControllable`).
+    fn failing_bomb(selected: u8) -> Session<Script> {
+        let mut ram = playable();
+        object(&mut ram, 3, crate::enums::enemy::STALFOS, 160, 140);
+        (ram[Var::Bombs.addr() as usize], ram[Var::SelectedItem.addr() as usize]) = (0, selected);
+        let mut s = Session::new(scripted(ram, |_, ram| ram[0xAC] = STUN_FLAG).nes, Arc::new(GameMap::builtin()));
+        s.set_on_demand(OnDemand { bomb: true, arrow: false });
+        s.apply_ram(&[]);
+        s
+    }
+
+    /// An on-demand BOMB whose option fails takes back everything written for it: the bomb ($658) and, when the
+    /// write moved B onto bombs, the selection ($656) too; with B already on bombs nothing is written there, so
+    /// nothing is put back.
+    #[test]
+    fn a_failed_on_demand_bomb_takes_back_the_bomb_and_the_selection() {
+        for selected in [0u8, 5, 1] {
+            let mut s = failing_bomb(selected);
+            let bomb = Action::parse("BOMB E").unwrap();
+            assert!(s.mask().is_allowed(&bomb), "B on {selected}: BOMB E offered on demand");
+            assert!(s.act(bomb).is_err(), "B on {selected}: the stun never ends");
+            let ram = &s.nes().ram;
+            assert_eq!(ram[Var::Bombs.addr() as usize], 0, "B on {selected}: the bomb taken back");
+            assert_eq!(ram[Var::SelectedItem.addr() as usize], selected, "B on {selected}: the selection as it was");
+            assert_eq!(s.state().var(Var::SelectedItem), i32::from(selected), "B on {selected}: the state rebuilt");
+        }
+    }
+}

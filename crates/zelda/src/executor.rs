@@ -1359,7 +1359,7 @@ pub(crate) mod tests {
     }
 
     /// Places object `slot` with `id` at (x, y).
-    fn object(ram: &mut [u8; 0x800], slot: usize, id: u8, x: u8, y: u8) {
+    pub(crate) fn object(ram: &mut [u8; 0x800], slot: usize, id: u8, x: u8, y: u8) {
         (ram[OBJ_ID + slot], ram[OBJ_X + slot], ram[OBJ_Y + slot]) = (id, x, y);
     }
 
