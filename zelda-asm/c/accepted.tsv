@@ -313,3 +313,6 @@ Door_LayOut_LoopHalves	domain	in_x <= DoorIndex_Up && Tmp[0x06] <= 1	IN: X = doo
 Door_LayOut_LoopHalves	branch	Door_LayOut_LoopHalves+22	always taken: BNE right after LDA #$08 (the asm's comment: always taken)
 Door_LayOut_LoopHalves	branch	Door_LayOut_LoopHalves@UseHoleFace+2	always taken: BNE right after LDA #$09 (the asm's comment: always taken)
 lay-out-doors.c	mutant	bank5/lay-out-doors.c: `if (face_index >= DoorFace_Shutter)`: >= -> >	differs only for a closed locked door of type 6 (PF 6, face index 3 before the decrement); no recorded room has a type 6 door (the recorded locked doors are type 5)
+Save_FetchFileAAddressSet	domain	CurSaveSlot <= 2	CurSaveSlot is a save slot 0-2 (Save_FileAAddressSets has 3 sets; the routine's NOTE: no range check)
+Sample_Play	branch	Sample_Play+2	always taken: BNE right after LDY #$01 (Sample_Play)
+modeb-cave-save-sprites.c	mutant	bank1/modeb-cave-save-sprites.c: `for (s8 i = AddressSetSize - 1; i >= 0; i--)`: 1 -> 0	equivalent: the extra byte goes to [0E], which the next statement overwrites with the low byte of WorldFlags (Save_FetchFileAAddressSet)

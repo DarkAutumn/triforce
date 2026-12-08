@@ -288,3 +288,7 @@ Transfer_CuePlayAreaAttrsHalfNT0AndAdvanceSubmode	A	addr_lo
 Transfer_CuePlayAreaAttrsHalfNT0AndAdvanceSubmode	Y	attrs_last
 Door_LayOut_LoopDoors	X	door_index
 Door_LayOut_LoopHalves	X	door_index
+Sample_Play	A	sample_bit
+Sfx_Play	A	effect_bit
+Boomerang_PlaySfx	Y	effect_bit
+Sprite_CycleIndexInA	A	sprite_index
