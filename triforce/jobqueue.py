@@ -28,12 +28,13 @@ The queues (the owner, Nov 24: "configurable from a yaml file [...] we just edit
 work a bit differently").  One file, ``queue_dir()/queues.yaml`` (``config_path``; the default, ``DEFAULT_TEXT``,
 without it; ``triforce job queues --init`` writes it), read by every waiting wrapper at each check of its turn: a
 list of queues, each a ``name``, ``max-parallel`` (its places) and optionally ``max-job-length`` (only a job
-estimated at or under it, or run with ``--express``, takes it) and ``load-average-max`` (a place of it is given
+estimated at or under it, or run with ``--express``, takes it), ``load-average-max`` (a place of it is given
 only while the machine's 1-minute load average is at or under the line: ``Gate``, one reading shared by every
-wrapper through the database, taken again once it is ``LOAD_SECONDS`` old).  The queue named ``tools`` takes the
+wrapper through the database, taken again once it is ``LOAD_SECONDS`` old) and ``start-every`` (at most one job
+starts in the queue in that time: ``Gate``, from the jobs' ``admitted_ts``).  The queue named ``tools`` takes the
 builds and test suites and nothing else.  A file that can't be read or breaks a rule (``parse_config``: the limits
-``MAX_PARALLEL``, ``MAX_PLACES``, ``JOB_LENGTHS``, ``LOAD_LINES``) is ignored, loudly, and the configuration last
-in force stays (``load_config``).
+``MAX_PARALLEL``, ``MAX_PLACES``, ``JOB_LENGTHS``, ``LOAD_LINES``, ``START_EVERY``) is ignored, loudly, and the
+configuration last in force stays (``load_config``).
 
 Lanes.  The jobs lane: the waiting jobs are ordered by score, ``estimate - AGING x seconds waited`` (lowest first;
 ties by join time), so a short job goes before a long one and a long one moves up as it waits; in that order each
@@ -208,11 +209,13 @@ def locked(error: BaseException) -> bool:
             and (getattr(error, 'sqlite_errorcode', None) or 0) & 0xff in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED))
 
 
-def begin(con: sqlite3.Connection, patience: float = 0.0, say: Optional[Callable[[str], None]] = None):
+def begin(con: sqlite3.Connection, patience: float = 0.0, say: Optional[Callable[[str], None]] = None,
+          what: str = "the queue's database"):
     """``BEGIN IMMEDIATE``, tried again while the database stays locked (``locked``), for up to ``patience`` seconds
     in all (0: once, the busy timeout alone), pausing a little longer each time (``LOCKED_PAUSES``); past
     ``patience`` the error is raised.  ``say`` (a wrapper's log) hears of it at the first failure, then once every
-    ``LOCKED_NOTICE_SECONDS``, and when the database is free again."""
+    ``LOCKED_NOTICE_SECONDS``, and when the database is free again; ``what`` names the file (the run plan's
+    ``plan.db`` uses it too)."""
     began = time.monotonic()
     noticed: Optional[float] = None
     pause = LOCKED_PAUSES[0]
@@ -224,22 +227,23 @@ def begin(con: sqlite3.Connection, patience: float = 0.0, say: Optional[Callable
             if not locked(error) or waited >= patience:
                 raise
             if say is not None and (noticed is None or time.monotonic() - noticed >= LOCKED_NOTICE_SECONDS):
-                say(f"the queue's database is locked ({error}) for {duration(waited)} now; trying again, for up to "
+                say(f"{what} is locked ({error}) for {duration(waited)} now; trying again, for up to "
                     f"{duration(patience)} in all")
                 noticed = time.monotonic()
             time.sleep(min(pause, patience - waited))
             pause = min(2 * pause, LOCKED_PAUSES[1])
             continue
         if noticed is not None:
-            say(f"the queue's database is free again after {duration(time.monotonic() - began)}")
+            say(f"{what} is free again after {duration(time.monotonic() - began)}")
         return
 
 
 @contextmanager
-def transaction(con: sqlite3.Connection, patience: float = 0.0, say: Optional[Callable[[str], None]] = None):
+def transaction(con: sqlite3.Connection, patience: float = 0.0, say: Optional[Callable[[str], None]] = None,
+                what: str = "the queue's database"):
     """One decision: ``BEGIN IMMEDIATE`` (no other wrapper decides meanwhile; ``begin``: a database locked past the
     busy timeout is tried again for up to ``patience`` seconds) ... ``COMMIT`` (rolled back on error)."""
-    begin(con, patience, say)
+    begin(con, patience, say, what)
     try:
         yield con
     except BaseException:
@@ -364,7 +368,7 @@ def move_to_top(con: sqlite3.Connection, job_id: int, undo: bool = False, now: O
 
 CONFIG_NAME = 'queues.yaml'     # in the queue's folder, beside queue.db (``config_path``)
 TOOLS_QUEUE = 'tools'           # the queue of the builds and test suites (the tools lane), and of nothing else
-KEYS = ('name', 'max-parallel', 'max-job-length', 'load-average-max')
+KEYS = ('name', 'max-parallel', 'max-job-length', 'load-average-max', 'start-every')
 # The limits, from the machine (20 hardware threads, one GPU whose memory every training shares).  A training runs a
 # handful of env processes, a test job 8 pytest workers beside cargo; the queues of Nov 23 held 5 places (2 + 1 + 2
 # tools), the default 6.  Eight places in all is already about two jobs' worth of work a core: past that it is a typo,
@@ -374,6 +378,9 @@ MAX_PARALLEL = 4                # a queue's places
 MAX_PLACES = 8                  # every queue's places together, the tools' included
 JOB_LENGTHS = (60.0, 86400.0)   # max-job-length: 1 minute to 24 hours
 LOAD_LINES = (1.0, 60.0)        # load-average-max: 1 to 3 x the 20 threads
+# start-every (the owner, Dec 8: a second spare place must not start two jobs together off one low load reading
+# and push the load far over its line: "There needs to be a cooldown"): 10 seconds to an hour.
+START_EVERY = (10.0, 3600.0)
 LOAD_SECONDS = 60.0             # the shared load reading is taken again once it is this old ("a 1 min cadence")
 LOADAVG_FILE = '/proc/loadavg'
 LOADAVG_ENV = 'TRIFORCE_LOADAVG'    # another file of /proc/loadavg's form: the tests' made-up load
@@ -394,6 +401,8 @@ DEFAULT_TEXT = """\
 #   load-average-max  a place of it is given only while the machine's 1-minute load average is at or under this line
 #                     (1 to 60); the load is read once a minute, and once above the line nothing new starts here
 #                     until a reading is at or under it again; a job already running is never stopped
+#   start-every       at most one job starts in this queue in that time (10s to 1h: 1m), so several places of a
+#                     load-gated queue don't all start off one low reading
 # A job tries the queues in this file's order and takes the first free place it may take.  The queue named tools
 # runs the builds and test suites (triforce job build|test|setup) and nothing else.  One other queue at least has
 # neither max-job-length nor load-average-max, so that every job can run.
@@ -431,11 +440,18 @@ def seconds(text) -> Optional[float]:
 @dataclass(frozen=True)
 class Queue:
     """One queue: ``max_parallel`` places named ``<name>-1`` .. ``<name>-N`` (their lock files); ``max_job_length``
-    (seconds; None: any job) and ``load_average_max`` (None: no load gate)."""
+    (seconds; None: any job), ``load_average_max`` (None: no load gate) and ``start_every`` (seconds: at most one
+    start in that time; None: no cooldown)."""
     name: str
     max_parallel: int
     max_job_length: Optional[float] = None
     load_average_max: Optional[float] = None
+    start_every: Optional[float] = None
+
+    @property
+    def gated(self) -> bool:
+        """Whether a place here waits on the ``Gate`` (a load line or a cooldown)."""
+        return self.load_average_max is not None or self.start_every is not None
 
     @property
     def lane(self) -> str:
@@ -458,8 +474,9 @@ class Queue:
             return 'builds and test suites'
         what = (f"jobs of {duration(self.max_job_length)} or less, or --express" if self.max_job_length is not None
                 else 'any job')
-        return what + ('' if self.load_average_max is None
-                       else f", while the load average is at or under {self.load_average_max:g}")
+        what += ('' if self.load_average_max is None
+                 else f", while the load average is at or under {self.load_average_max:g}")
+        return what + ('' if self.start_every is None else f", one start every {duration(self.start_every)}")
 
 
 # Older code's constants (before the file): what a row without ``queues_aware`` takes, and how every wrapper of this
@@ -579,10 +596,17 @@ def parse_config(text: str) -> tuple:
                 raise ConfigError(f"line {number}: load-average-max {value} for queue {name}: a number from "
                                   f"{LOAD_LINES[0]:g} to {LOAD_LINES[1]:g} (3 x the machine's 20 threads)")
             load = float(value)
-        if name == TOOLS_QUEUE and (length is not None or load is not None):
+        every = None
+        if 'start-every' in entry:
+            number, value = entry['start-every']
+            every = seconds(value)
+            if every is None or not START_EVERY[0] <= every <= START_EVERY[1]:
+                raise ConfigError(f"line {number}: start-every {value} for queue {name}: a duration from "
+                                  f"{duration(START_EVERY[0])} to {duration(START_EVERY[1])} with its unit (30s, 1m)")
+        if name == TOOLS_QUEUE and (length is not None or load is not None or every is not None):
             raise ConfigError(f"line {start}: queue {TOOLS_QUEUE} takes name and max-parallel only (the builds and "
                               f"test suites are not sorted by length nor held back by the load)")
-        queues.append(Queue(name, parallel, length, load))
+        queues.append(Queue(name, parallel, length, load, every))
     if TOOLS_QUEUE not in seen:
         raise ConfigError(f"no queue named {TOOLS_QUEUE}: the builds and test suites run there and nowhere else")
     if not any(queue.lane == JOBS_LANE and queue.max_job_length is None and queue.load_average_max is None
@@ -721,32 +745,41 @@ def load_reading(con: sqlite3.Connection, now: float) -> tuple:
 
 
 class Gate:
-    """The load gates of one decision: ``closed(queue)`` says why a queue with ``load_average_max`` is closed (the
-    shared reading above its line, or none to be had), None while it is open or has no gate.  The owner's rule
-    (Nov 24): above the line nothing new starts there, work running finishes, and it opens again once a reading is
-    at or under the line; the reading is taken once, and only when a gated queue is asked about."""
+    """The gates of one decision: ``closed(queue)`` says why a gated queue is closed, None while it is open or has
+    no gate.  The load line (the owner's rule, Nov 24): above the line nothing new starts there, work running
+    finishes, and it opens again once a reading is at or under the line; the reading is taken once, and only when a
+    load-gated queue is asked about.  The cooldown (the owner, Dec 8, ``start-every``): closed while a job of the
+    queue was admitted less than ``start_every`` ago, so its places don't all start off one low reading."""
 
     def __init__(self, con: sqlite3.Connection, now: float):
         self.con, self.now = con, now
         self.reading: Optional[tuple] = None
 
     def closed(self, queue: Queue) -> Optional[str]:
-        if queue.load_average_max is None:
-            return None
-        if self.reading is None:
-            self.reading = load_reading(self.con, self.now)
-        value = self.reading[0]
-        if value is None:
-            return "the load average can't be read"
-        return None if value <= queue.load_average_max else f"load {value:.1f} above {queue.load_average_max:g}"
+        if queue.load_average_max is not None:
+            if self.reading is None:
+                self.reading = load_reading(self.con, self.now)
+            value = self.reading[0]
+            if value is None:
+                return "the load average can't be read"
+            if value > queue.load_average_max:
+                return f"load {value:.1f} above {queue.load_average_max:g}"
+        if queue.start_every is not None:
+            row = self.con.execute("SELECT MAX(admitted_ts) AS last FROM jobs WHERE place LIKE ?",
+                                   (f'{queue.name}-%',)).fetchone()
+            last = row['last'] if row is not None else None
+            if last is not None and 0 <= self.now - last < queue.start_every:
+                return (f"one start every {duration(queue.start_every)}: the last "
+                        f"{duration(max(1.0, self.now - last))} ago")
+        return None
 
 
 def shut(queue: Queue, closed) -> Optional[str]:
     """Why ``queue`` gives no place now by ``closed`` (``Gate.closed``); without a gate to ask, a gated queue is
     closed (never opened wide for want of a reading)."""
-    if queue.load_average_max is None:
+    if not queue.gated:
         return None
-    return "no load reading" if closed is None else closed(queue)
+    return "no gate reading" if closed is None else closed(queue)
 
 
 def options(job: dict, config: Config, lane: Optional[str] = None) -> list:
@@ -776,16 +809,18 @@ def free_places(directory: Path, jobs: list[dict], lane: str, config: Config) ->
 def assign(ordered: list[dict], free: list[str], lane: str, config: Optional[Config] = None, closed=None) -> dict:
     """Which free place each job of the line takes now ({job id: place}): in line order, each the first free place
     of the first open queue it may take (``options``; ``closed``, ``Gate.closed``, says which gated queues are
-    closed); a job that gets none waits, and a later one may still get a place it can use."""
+    closed); a job that gets none waits, and a later one may still get a place it can use.  A queue with a cooldown
+    (``start_every``) gives at most one place in one decision."""
     config = DEFAULT_CONFIG if config is None else config
     free = list(free)
-    taken = {}
+    taken, started = {}, set()
     for job in ordered:
         for queue in options(job, config, lane):
             here = [place for place in queue.places if place in free]
-            if here and not shut(queue, closed):
+            if here and not shut(queue, closed) and not (queue.start_every is not None and queue.name in started):
                 taken[job['id']] = here[0]
                 free.remove(here[0])
+                started.add(queue.name)
                 break
     return taken
 
@@ -1119,6 +1154,33 @@ def overrun(job: dict, now: float) -> bool:
             and now - job['admitted_ts'] > OVERRUN * job['estimate'])
 
 
+def counter_left(report: dict) -> Optional[float]:
+    """Seconds one counter of a job (``jobs.progress``) has left at its rate: ``(total - done) / rate`` when it has
+    a total and a rate above zero and is not complete; None otherwise.  The GUI's ``job_counters`` and ``time_left``
+    both use it, so the queue's card and the run plan agree."""
+    done, total, rate = report.get('done') or 0, report.get('total') or None, report.get('rate') or None
+    if total is None or not rate or rate <= 0 or done >= total:
+        return None
+    return (total - done) / rate
+
+
+def time_left(job: dict, now: float) -> Optional[float]:
+    """A job's time left: running, the largest left among its counters that have one (``counter_left``), else its
+    estimate less the time it ran (0 past it: ``overrun`` shows the rest), else None; queued, its estimate (once it
+    starts: the wait is the queue's and is not guessed), None without one; ended, 0."""
+    status = job.get('status')
+    if status == 'running':
+        lefts = [left for left in map(counter_left, (job.get('progress') or {}).values()) if left is not None]
+        if lefts:
+            return max(lefts)
+        if job.get('estimate') is None:
+            return None
+        return max(0.0, job['estimate'] - (now - (job.get('admitted_ts') or now)))
+    if status == 'queued':
+        return job.get('estimate')
+    return 0.0
+
+
 # ------------------------------------------------------------------------------------------------ the record
 
 QUICK_SECONDS = 120.0                # "always quick": every job of a kind out of the queue this soon after joining
@@ -1380,3 +1442,26 @@ def git_facts(cwd: Path) -> dict:
         return out.stdout.strip() or None if out.returncode == 0 else None
     return {'checkout': git('rev-parse', '--show-toplevel'), 'branch': git('rev-parse', '--abbrev-ref', 'HEAD'),
             'commit_id': git('rev-parse', '--short', 'HEAD')}
+
+
+# ------------------------------------------------------------------------------------------- detached units
+
+UNIT_JOB = re.compile(r'^triforce job: #(\d+) ')
+
+
+def detached_dir() -> Path:
+    """Where detached jobs' output is kept (one file a unit, ``triforce job ... --detach``)."""
+    return queue_dir() / 'detached'
+
+
+def unit_job(unit: str) -> Optional[int]:
+    """The queue's id of a detached unit's job (its log's first ``triforce job: #ID`` line), None before it joined."""
+    try:
+        with open(detached_dir() / f'{unit}.log', encoding='utf-8', errors='replace') as file:
+            for line in file:
+                found = UNIT_JOB.match(line)
+                if found:
+                    return int(found.group(1))
+    except OSError:
+        return None
+    return None

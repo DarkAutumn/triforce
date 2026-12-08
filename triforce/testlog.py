@@ -9,7 +9,7 @@ Every pytest run of this repo (``pyproject.toml`` loads this module as a plugin:
 
 The logs folder is ``$TRIFORCE_LOGS_DIR``, else the main checkout's ``logs/`` (a worktree's runs join the main
 checkout's history; worktrees come and go).  The folder has no ``training.json``: the training GUI does not list
-it.  ``suite`` is ``python`` (``tests/``), ``asm`` (``zelda-asm/tests``), ``python+asm`` (both, a bare ``pytest``)
+it.  ``suite`` is ``python`` (``tests/``), ``asm`` (``zelda-asm/tools``), ``python+asm`` (both, a bare ``pytest``)
 or ``rust``; inside a job (``triforce job test``) the job's label follows (``<agent>-<task>-<subtask>``).
 ``tests.jsonl`` is an ``events.EventLog`` stream (``seq``, ``ts``, ``time``, ``event``, ``suite``):
 
@@ -115,7 +115,7 @@ def suite_of(config) -> str:
         except ValueError:
             below = ()
         names.add({('tests',): 'python', ('zelda-asm',): 'asm'}.get(below[:1], 'pytest'))
-        part = part or '::' in arg or len(below) > (2 if below[:2] == ('zelda-asm', 'tests') else 1)
+        part = part or '::' in arg or len(below) > (2 if below[:2] == ('zelda-asm', 'tools') else 1)
     order = ('python', 'asm', 'pytest')
     return ('+'.join(name for name in order if name in names) or 'pytest') + ('-part' if part else '')
 

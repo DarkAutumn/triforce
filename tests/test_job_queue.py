@@ -576,11 +576,10 @@ def test_every_suite_of_test_all_runs_whatever_the_one_before_did(queue, tmp_pat
     missing (127)."""
     repo = tmp_path / 'repo'
     (repo / 'tests').mkdir(parents=True)
-    (repo / 'zelda-asm' / 'tests').mkdir(parents=True)
-    (repo / 'zelda-asm' / 'tools').mkdir()
+    (repo / 'zelda-asm' / 'tools').mkdir(parents=True)
     (repo / '.git').mkdir()
     (repo / 'tests' / 'test_bad.py').write_text("def test_bad():\n    assert False\n")
-    (repo / 'zelda-asm' / 'tests' / 'test_ok.py').write_text("def test_ok():\n    pass\n")
+    (repo / 'zelda-asm' / 'tools' / 'test_ok.py').write_text("def test_ok():\n    pass\n")
     (repo / 'zelda-asm' / 'tools' / 'asm.py').write_text("print('check: ok')\n")
     process = queue.start('test', 'all', '--agent', 'tester', '--task', 'suites', cwd=repo, PATH='/nonexistent')
     assert process.wait(timeout=120) == 1
@@ -598,11 +597,11 @@ def test_steps_marked_together_run_at_the_same_time(queue, tmp_path):
     """The suites of a test job run side by side (the Python suite is one process on one core for minutes): two
     2-second suites end in about two seconds, not four."""
     repo = tmp_path / 'repo'
-    for folder in ('tests', 'zelda-asm/tests', 'zelda-asm/tools'):
+    for folder in ('tests', 'zelda-asm/tools'):
         (repo / folder).mkdir(parents=True)
     (repo / '.git').mkdir()
     slow = "import time\n\ndef test_slow():\n    time.sleep(2)\n"
-    (repo / 'zelda-asm' / 'tests' / 'test_slow.py').write_text(slow)
+    (repo / 'zelda-asm' / 'tools' / 'test_slow.py').write_text(slow)
     (repo / 'zelda-asm' / 'tools' / 'asm.py').write_text("import time\ntime.sleep(2)\nprint('check: ok')\n")
     started = time.monotonic()
     process = queue.start('test', 'check', 'asm', '--agent', 'tester', '--task', 'suites', cwd=repo)
@@ -618,10 +617,9 @@ def test_a_suite_that_ends_is_shown_done_while_the_others_still_run(queue, tmp_p
     """Each of a test job's suites is marked as it ends, not all of them when the last one does (the owner, Nov 23:
     "test python: running" under a bar at 995 of 995)."""
     repo = tmp_path / 'repo'
-    for folder in ('zelda-asm/tests', 'zelda-asm/tools'):
-        (repo / folder).mkdir(parents=True)
+    (repo / 'zelda-asm' / 'tools').mkdir(parents=True)
     (repo / '.git').mkdir()
-    (repo / 'zelda-asm' / 'tests' / 'test_quick.py').write_text("def test_quick():\n    pass\n")
+    (repo / 'zelda-asm' / 'tools' / 'test_quick.py').write_text("def test_quick():\n    pass\n")
     (repo / 'zelda-asm' / 'tools' / 'asm.py').write_text("import time\ntime.sleep(6)\nprint('check: ok')\n")
     process = queue.start('test', 'asm', 'check', '--agent', 'tester', '--task', 'suites', cwd=repo)
     seen = None
@@ -636,3 +634,168 @@ def test_a_suite_that_ends_is_shown_done_while_the_others_still_run(queue, tmp_p
     assert seen == {'test asm': 'completed', 'asm check': 'running'}, seen
     assert process.wait(timeout=120) == 0
     assert [step['status'] for step in queue.row('asm+check')['steps']] == ['completed', 'completed']
+
+
+# ------------------------------------------------------------------------------------------- time left, begin
+# (the run plan's needs, docs/run-plan.md §3: one rule for the queue's card and the plan's ETAs)
+
+def test_time_left_running_takes_the_largest_counter_left_else_the_estimate_less_the_time_run():
+    now = 10_000.0
+    job = {'status': 'running', 'admitted_ts': now - 600, 'estimate': 3600.0,
+           'progress': {'runs': {'done': 50, 'total': 250, 'rate': 2.0},          # 100 s left
+                        'train': {'done': 100, 'total': 400, 'rate': 0.5},        # 600 s left
+                        'stalled': {'done': 1, 'total': 9, 'rate': 0},            # no rate: not counted
+                        'open': {'done': 7, 'total': None, 'rate': 3.0}}}         # no total: not counted
+    assert q.time_left(job, now) == 600.0
+    assert q.counter_left({'done': 9, 'total': 9, 'rate': 1.0}) is None             # complete
+    assert q.counter_left({'done': 1, 'total': 9, 'rate': -1.0}) is None            # a rate under zero
+    no_counter = {'status': 'running', 'admitted_ts': now - 600, 'estimate': 3600.0, 'progress': {}}
+    assert q.time_left(no_counter, now) == 3000.0
+    assert q.time_left({**no_counter, 'admitted_ts': now - 9000}, now) == 0.0       # past its estimate: OVERRUN's
+    assert q.time_left({**no_counter, 'estimate': None}, now) is None
+    assert q.time_left({'status': 'queued', 'estimate': 120.0}, now) == 120.0       # once it starts
+    assert q.time_left({'status': 'queued', 'estimate': None}, now) is None
+    for status in q.ENDED:
+        assert q.time_left({'status': status, 'estimate': 99.0}, now) == 0.0
+
+
+def test_begin_names_its_file_in_the_locked_notice(tmp_path):
+    import sqlite3
+    path = tmp_path / 'plan.db'
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute('PRAGMA journal_mode=WAL')
+    holder.execute('BEGIN IMMEDIATE')
+    con = sqlite3.connect(path, timeout=0.01, isolation_level=None)
+    heard = []
+    try:
+        with pytest.raises(sqlite3.OperationalError):
+            q.begin(con, 0.3, heard.append, what='plan.db')
+    finally:
+        holder.execute('ROLLBACK')
+        holder.close()
+        con.close()
+    assert heard and heard[0].startswith('plan.db is locked')
+
+
+def test_a_detached_units_job_is_read_from_its_log(tmp_path, monkeypatch):
+    monkeypatch.setenv(q.QUEUE_DIR_ENV, str(tmp_path))
+    assert q.unit_job('tfjob-x') is None
+    q.detached_dir().mkdir()
+    (q.detached_dir() / 'tfjob-x.log').write_text('starting\ntriforce job: #42 a-b-c queued\n', encoding='utf-8')
+    assert q.unit_job('tfjob-x') == 42
+
+
+# ------------------------------------------------------------------------------------------------ --item
+# (docs/run-plan.md §3 "Linking at the source": main's CLI checks before the job queues, links once it joined, and
+# settles before the wrapper exits; the test's "main" is this checkout's own console script, the writer of the
+# test's plan.db)
+
+THIS_CLI = Path(sys.executable).parent / 'triforce'
+
+
+def plan_prelude(cli) -> str:
+    return f"from pathlib import Path\nfrom triforce import job as _job\n_job.main_cli = lambda: Path({str(cli)!r})\n"
+
+
+def item_in_progress(queue, title='tracks'):
+    from triforce import runplan as rp
+    con = rp.connect(queue.folder)
+    try:
+        if not con.execute('SELECT 1 FROM plans').fetchone():
+            rp.new_plan(con, '2.0.4.0', 'Lead', template='none', writer_root=rp.code_root())
+            rp.add_phase(con, None, 'data', 'Lead', 'Data', no_gate=True)
+        item = rp.add_item(con, None, 'data', title, 'Lead', key=title)['item']
+        rp.start(con, item, 'tester')
+        return item
+    finally:
+        con.close()
+
+
+def plan_item(queue, item) -> tuple:
+    from triforce import runplan as rp
+    con = rp.connect(queue.folder)
+    try:
+        state = con.execute('SELECT state FROM items WHERE id = ?', (item,)).fetchone()[0]
+        links = [int(row[0]) for row in con.execute("SELECT value FROM links WHERE item = ? AND kind = 'job'", (item,))]
+        return state, links
+    finally:
+        con.close()
+
+
+def item_run(queue, name, *command, item, cwd=ROOT, cli=THIS_CLI):
+    return queue.start('run', '--agent', 'tester', '--task', 'queue', '--subtask', name, '--desc', f'The {name} job.',
+                       '--timeout', '1h', '--item', str(item), '--', *command, cwd=cwd, prelude=plan_prelude(cli))
+
+
+def test_main_cli_is_found_from_the_codes_own_checkout_whatever_the_folder(tmp_path, monkeypatch):
+    from triforce import job
+    monkeypatch.chdir(tmp_path)
+    assert job.main_checkout(Path(job.__file__).resolve().parent) == Path(
+        subprocess.run(['git', '-C', str(ROOT), 'rev-parse', '--path-format=absolute', '--git-common-dir'],
+                       capture_output=True, text=True, check=True).stdout.strip()).parent
+    found = job.main_cli()
+    assert found is None or found == job.main_checkout(Path(job.__file__).resolve().parent) / '.venv/bin/triforce'
+
+
+def test_a_wrong_item_refuses_the_job_before_it_queues(queue):
+    item_in_progress(queue)
+    process = item_run(queue, 'wrong', 'true', item=99)
+    assert process.wait(timeout=60) == 2
+    assert 'triforce job: error: --item 99: no item #99' in process.out.read_text()
+    assert not queue.rows()
+
+
+def test_a_job_with_item_is_linked_at_join_and_checks_its_item_off_from_outside_any_repository(queue, tmp_path):
+    item = item_in_progress(queue)
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    process = item_run(queue, 'linked', PYTHON, '-c', 'pass', item=item, cwd=outside)
+    assert process.wait(timeout=90) == 0, process.out.read_text()
+    out = process.out.read_text()
+    assert f'run plan: #{item} linked by tester:' in out
+    job_id = queue.row('linked')['id']
+    assert plan_item(queue, item) == ('done', [job_id])
+
+
+def test_a_failing_command_is_still_linked_and_its_item_blocked(queue):
+    from triforce import runplan as rp
+    item = item_in_progress(queue)
+    process = item_run(queue, 'fails', 'false', item=item)
+    assert process.wait(timeout=90) == 1
+    job_id = queue.row('fails')['id']
+    assert plan_item(queue, item) == ('doing', [job_id])
+    con = rp.connect(queue.folder)
+    try:
+        state = rp.load(con, 1)
+        rows = rp.read_linked_jobs(state, 5.0)
+        assert rp.derive(state, rows, time.time()).item_state[item] == 'blocked'
+    finally:
+        con.close()
+
+
+def test_an_unreachable_plan_warns_and_the_job_queues_anyway(queue):
+    from triforce import runplan as rp
+    item = item_in_progress(queue)
+    con = rp.connect(queue.folder)
+    con.execute("UPDATE meta SET value = '2' WHERE key = 'schema'")     # a schema waiting for migrate
+    con.close()
+    process = item_run(queue, 'unreachable', 'true', item=item)
+    assert process.wait(timeout=90) == 0
+    out = process.out.read_text()
+    assert 'the run plan can\'t be reached' in out and f'plan link {item} --job ID' in out
+    assert queue.status('unreachable') == 'completed'
+
+
+def test_a_failing_link_leaves_the_job_running_to_its_end(queue, tmp_path):
+    item = item_in_progress(queue)
+    fake = tmp_path / 'triforce'
+    fake.write_text('#!/bin/sh\n[ "$2" = check-link ] && exit 0\necho "triforce plan: error: boom" >&2\nexit 2\n',
+                    encoding='utf-8')
+    fake.chmod(0o755)
+    process = item_run(queue, 'linkfails', PYTHON, '-c', 'import time; time.sleep(1)', item=item, cli=fake)
+    assert process.wait(timeout=90) == 0
+    out = process.out.read_text()
+    assert 'the run plan link failed (exit 2: triforce plan: error: boom); link it by hand' in out
+    row = queue.row('linkfails')
+    assert row['status'] == 'completed' and row['exit_code'] == 0
+    assert plan_item(queue, item) == ('doing', [])
