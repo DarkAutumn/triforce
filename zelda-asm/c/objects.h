@@ -133,6 +133,7 @@
 #define LinkState_Halted     0x40    /* (ObjState & LinkState_HaltMask): Link is halted and does not move */
 #define LinkState_UseMask    0x30    /* $10 or $20: the sword or an item in use; $30 ($31): the last step */
 #define LinkState_UseLastStep 0x30
+#define LinkState_Impossible 0xFF    /* tested by the monsters' AI, but no code gives Link this state */
 /* A monster shot (and the monster boomerang) on its way. */
 #define ShotState_Flying     0x10
 /* Link's shot in slot SwordShot_Id. */
@@ -183,10 +184,20 @@
 #define DamageType_MagicShot 0x10
 #define DamageType_Fire      0x20
 
+/* ---- Walkers' grid (ObjGridOffset) ---- */
+/* On a grid point a walker's offset is 0, $10 or $F0: its low four bits are 0. */
+#define GridOffsetFineMask   0x0F
+
 /* ---- Invincibility masks (ObjInvincibilityMask: the damage types that cannot hurt the monster) ---- */
 #define SwordOnlyMask      0xFE    /* only damage type 1 (sword, sword shot, rod swing) hurts */
 
 /* ---- Metastates (ObjMetastate) ---- */
 #define Metastate_FirstDeathSparkle 0x10
+
+/* ---- Sound samples the monsters request (SampleRequest bits) ---- */
+#define Sample_BossCry       0x02    /* a boss hit or dying */
+#define Sample_Roar          0x10    /* Aquamentus, Gleeok, Ganon */
+#define Sample_DodongoRoar   0x20    /* Dodongo, Gohma */
+#define Sample_BigRoar       0x40    /* Digdogger, Manhandla, Patra */
 
 #endif

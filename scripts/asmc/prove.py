@@ -9,8 +9,8 @@
 2. Records (`tf asmc-record`, crates/tools/src/asmc.rs) three tiers of calls per target (--only: of those
    targets): played (from the --extra-states folders, then the start states in triforce/states, shuffled, with
    random input; up to --cases, at most --per-state from one state, and on while an instruction not accepted as
-   dead code has not run), swept
-   (--sweep kept calls, each RAM byte the C's code reads set to every other value) and forced (--forced calls
+   dead code has not run), swept (--sweep kept calls, each RAM byte the routine's own code reads set to every
+   other value, a byte only its translated callees read to its edge values) and forced (--forced calls
    started at Mode_Update's entry on start states with `ZCore::redirect`; a routine whose domain has
    `in_x == CurObjIndex` gets CurObjIndex set to its X).
 3. Builds the harness (harness.c) with the C files and generated stubs (one per external routine: ext_call with
@@ -645,7 +645,10 @@ def main(argv=None):
             "states": states, "frames": args.frames, "step_every": args.step_every, "seed": args.seed,
             "targets": [{"bank": labels.get(n)[1], "addr": labels.get(n)[2], "max_cases": args.cases,
                          "max_per_state": args.per_state, "code": code(n), "sweep": args.sweep,
-                         "forced": args.forced, "x_also_at": x_also_at(n)} for n in targets],
+                         "forced": args.forced, "x_also_at": x_also_at(n),
+                         "own": [r for m in [n] + inlined_in_scope([n], translated, inlined)
+                                 for r in labels.ranges_of(m)]}
+                        for n in targets],
             "translated": [r for n in sorted(translated) + sorted(inlined) + own for r in labels.ranges_of(n)],
             "absorbed": absorbed_ranges(labels, absorbed, prg),
             "anchor": labels.get(ANCHOR)[2],
@@ -725,9 +728,11 @@ def main(argv=None):
         stats[n]["unswept"] = u
     lost = {n: u for n, u in unswept.items() if any(u.values())}
     if lost:
-        rows.append("\nNot swept, or swept in part (too long, over the sweep budget, random registers, cut short):")
+        rows.append("\nNot swept, or swept in part (too long, over the sweep budget, random registers, cut short);"
+                    " bytes only callees read (swept at edge values only), calls with no own reads:")
         rows += [f"  {n:40} long {u['long']}, budget {u['budget']}, random {u['random']}, cut short "
-                 f"{u['cut_short']}" for n, u in lost.items()]
+                 f"{u['cut_short']}, callee-read bytes {u.get('callee_reads', 0)}, no own reads "
+                 f"{u.get('no_own_reads', 0)}" for n, u in lost.items()]
     if gaps:
         rows.append("\nGaps (instructions no case ran, branches taken one way only, routines without cases):")
         rows += [f"  {g[0]}  {g[1]}  {g[2]}{'' if g in open_gaps else '  (accepted)'}" for g in gaps]
