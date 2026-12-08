@@ -617,3 +617,12 @@ Mode3Unfurl_Init_Sub2_FillAttrsCuePalettes	branch	Mode3Unfurl_Init_Sub2_FillAttr
 Mode3Unfurl_Init_Sub4_TransferBottomHalfAttrs	branch	Mode3Unfurl_Init_Sub4_TransferBottomHalfAttrs+4	always taken: BNE right after LDY #$2F (the asm's comment: always taken)
 Mode3Unfurl_Init_Sub6_CueStatusBarMap	branch	Mode3Unfurl_Init_Sub6_CueStatusBarMap+11	always taken: BNE right after LDA #$44 (the asm's comment: always taken)
 Mode3Unfurl_Init_Sub7_CueLevelNumber	branch	Mode3Unfurl_Init_Sub7_CueLevelNumber+10	always taken: BNE right after LDA #$0C (the asm's comment: always taken)
+RoomFlags_Get	domain	W16(0x6BAF) >= 0x067F && W16(0x6BAF) <= 0x077F	LevelInfo_WorldFlagsAddr points at the level's 128 room flag bytes in WorldFlags ($067F overworld, $06FF levels 1-6, $077F levels 7-9; set from the level info block)
+RoomFlags_MarkVisited	domain	W16(0x6BAF) >= 0x067F && W16(0x6BAF) <= 0x077F	LevelInfo_WorldFlagsAddr points at the level's 128 room flag bytes in WorldFlags (RoomFlags_Get)
+Room_CalcNext_Dispatch	domain	in_a <= 8 && W16(0xB522) == 0x01A9	IN: A = a door type 0-7 (Door_FindTypeByDirBit masks it with 7) or 8 (no side matched), the nine entries of Room_CalcNext_JumpTable; bank 5 is mapped, where the table's targets are (Room_CalcNextRoomForDoor at $B522 begins LDA #$01, bytes A9 01): the only caller, Mode7Scroll_Init_Sub1, is bank 5 code, and the dungeon path selects bank 5 again
+Room_CalcNext_OW	domain	W16(0xB522) == 0x01A9	bank 5 is mapped (Room_CalcNext_Dispatch): Room_CalcNext's caller, Mode7Scroll_Init_Sub1, is bank 5 code, and the overworld path does not select it
+Room_CalcNext	domain	CurLevel != Level_Overworld || W16(0xB522) == 0x01A9	the overworld path does not select bank 5 (Room_CalcNext_OW): its caller, Mode7Scroll_Init_Sub1, is bank 5 code
+Room_CalcNext_OW	branch	Room_CalcNext_OW+4	always taken: BEQ right after LDA #$00 (the asm's comment: always taken)
+Item_DrawObject	branch	Item_DrawObject@SetItemValueFF+2	always taken: BNE right after LDA #$FF (the asm's comment)
+room-item-draw.c	mutant	bank7/room-item-draw.c: `#define FlashLifetime 0xF0`: 0xF0 -> 0xEF	equivalent: the only value it adds to the test, $EF, is odd, and odd values are drawn either way (Item_DrawObject)
+room-item-draw.c	mutant	bank7/room-item-draw.c: `SpriteFrame = 0;`: 0 -> 1	equivalent: Anim_WriteStaticItemSpritesWithAttributes, the call just after, stores 0 in [0C] before anything reads it (bank1/item-sprite-draw.asm)
