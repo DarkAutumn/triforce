@@ -1310,5 +1310,15 @@ here is scheduled; each names its first test.
   Darknut are lost to a parry (about 0.9 a 2.0.3.0 game, mostly 5x05 and 8x5e), 55% of parried blasts still hurt
   something; blasts on a Darknut still flashing from a sword hit waste more (27% of pairs). If anything: "don't lay a
   bomb while facing the Darknut" (3x5b First Factor lays head-on 43%). The facing and next turn are already inputs.
-- **Being researched:** #2 (no RECORDER while Link flashes or the clock is held; C171, C13):
-  `~/zelda/research/recorder-flash.md`.
+- **Rejected: no RECORDER while Link flashes** (#2; C171, C13; `~/zelda/research/recorder-flash.md`). Over 3,730
+  replays (2.0.0.0-2.0.3.0, 8,343 whirlwinds) a whirlwind was missed because Link flashed at the play 12 times, all
+  before 2.0.2.0 and all from the hit's knockback moving him off the row; 0 in 2,021 replays of 2.0.2.0 and 2.0.3.0,
+  where the mask would have held back 157 plays, 129 of which worked. The clock was never held at a play.
+- **The dock wait at ox55 and ox3f costs the whirlwinds** (found by the #2 study). 833 of 8,343 whirlwinds were
+  missed (816 from a hit while Link waited on the dock row, all but one at ox55 or ox3f) and 420 more abandoned; on
+  2.0.3.0 ox55 misses 24% (and 13% more end with Link rafting north to ox45), ox3f 7%; a miss costs ~1,350 frames
+  (~22 s), 0.32 a game (~7 s a game). The route plays twice there, so Link sits through two 152-frame freezes while
+  the monsters' timers run, then stands ~58 frames; the first hit comes 40-60 frames after the last freeze (743 of
+  1,224). To look at: which monster hits him (the Zora, ox55's red Octorok), whether the Zora's shot lines up with
+  the end of the second freeze [guess, unchecked], and a play timed off the Zora's cycle or a different spot on the
+  row. Tools and a line per miss for slicing: `~/zelda/research/recorder-flash-tools/`.
