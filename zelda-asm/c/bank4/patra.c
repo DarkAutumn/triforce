@@ -77,7 +77,7 @@ void Patra_Update(u8 patra_index /*X*/)  /* clobbers X */
  */
 void Patra_ControlFlight(u8 patra_index /*X*/)
 {
-    switch (Flyer_ObjFlyingState[patra_index]) {
+    switch (TableJump(Flyer_ObjFlyingState[patra_index], Patra_ControlFlight_JumpTable)) {
     case FlyerState_SpeedUp: Flyer_State0SpeedUp(patra_index);     break;
     case FlyerState_Decide:  Patra_DecideFlightState(patra_index); break;
     case FlyerState_Chase:   Flyer_State2Chase(patra_index);       break;
