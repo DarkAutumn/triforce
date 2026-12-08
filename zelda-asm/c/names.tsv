@@ -42,3 +42,4 @@ Door_ShiftOpenDoorwayMask	x_preserved_by_value	TXA / PHA ... PLA / TAX puts the 
 Room_IsDark_Bank5	ret	!Z
 Door_WriteFaceTileHorizontally	X	buf_offset
 Door_WriteFaceTileHorizontally	*X	next_offset
+Door_Update_SetOpenedMaskAndFinish	A	opened_doors
