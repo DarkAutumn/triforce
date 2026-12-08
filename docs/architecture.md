@@ -885,6 +885,7 @@ tests or draws the object on every other frame only. `hurts_on_touch` (14), `kil
 | room_state 85, 86 | `frame_phase_32`, `frame_phase_64` | (FrameCounter `$15` & `$1F`) / 32, (& `$3F`) / 64. Schema 12: only in Ganon's room 9:0x42, by Link's location (his fight keeps the game's frame phase, the owner, Dec 3); 0 in every other room, where `shot_beat_known` and `shot_beat_time` (89, 90, below) give the Blue Wizzrobes' beat as a player has it |
 | room_state 87 | `wallmaster_cooldown` | with a `$27` in the room: min(ObjTimer of slot 1 `$29` / `$60`, 1) (one hand per `$60` frames, the timer shared whatever slot 1 holds); else 0 |
 | room_state 88 | `wallmaster_lure` | a `$27` waits in the wall (state 0) and Link stands where asm:Wallmaster_Update lets one out: X `$20` or `$D0` with Y in `$6D-$B4`, or Y `$5D` or `$BD` with X in `$29-$C7` (the shared timer and Link not halted are the game's other conditions) |
+| room_state 91 | `wallmaster_flush` | schema 13: with a `$27` in the room, Link stands where one comes out (as `wallmaster_lure`), whether or not one waits in the wall |
 
 The per-type rows of `touch_harms` / `weapon_target` / `visible` / `phase` / `phase_time` (first match;
 `legacy_touch` = `hurts_on_touch`, `legacy_target` = `killable` ∧ `active` ∧ ¬dying ∧ ¬spawning; `s` = ObjState;
@@ -948,9 +949,9 @@ of goriya, Gleeok and darknut, bit for bit.
 | `entity_rel` 2-4 | `gap_x`, `gap_y`, `gap` | max(\|d\| − 8, 0) / 8 per axis (pixels before the 9-pixel touch test passes on it) and the larger, clipped to 0-12 |
 | `entity_rel` 5-7 | `touching`, `in_row`, `in_column` | both \|d\| under 9; \|dy\| under 9; \|dx\| under 9 |
 | `entity_rel` 8, 9 | `dx_coarse`, `dy_coarse` | the offset / 64 |
-| `entity_contact` 0, 1 | `vx`, `vy` | pixels a frame from ObjDir `$98` (1 right, 2 left, 4 down, 8 up) and ObjQSpeedFrac `$3BC` / 64 (0 for the treasure slot); 0 under the clock (`InvClock` `$66C`, 2.0.3.0) for a monster the clock stops (`zelda::contact::frozen`: not a shot in flight, Gohma, Manhandla, Gleeok, Patra, Ganon or a blade trap) |
-| `entity_contact` 2 | `harms` | asm:Link_CheckMonsterTouch's condition: no clock held (2.0.3.0), ObjType `$34F` ≠ 0, ObjMetastate `$405` 0, ObjStunTimer `$3D` 0, a shot (`$53` up) only in ObjState `$10-$1F`; the treasure slot and Gleeok's heads their `touch_harms` |
-| `entity_contact` 3-7 | `contact_{stand,N,S,W,E}` | Link standing or walking that way at 1.5 px a frame, the object moving straight on at its velocity: how soon both middles come within 9 px on both axes in frames 0-32, (33 − t) / 33, 0 never; 0 when it does not harm |
+| `entity_contact` 0, 1 | `vx`, `vy` | pixels a frame from ObjDir `$98` (1 right, 2 left, 4 down, 8 up) and ObjQSpeedFrac `$3BC` / 64 (0 for the treasure slot); 0 under the clock (`InvClock` `$66C`, 2.0.3.0) for a monster the clock stops (`zelda::contact::frozen`: not a shot in flight, Gohma, Manhandla, Gleeok, Patra, Ganon or a blade trap). Schema 13: a fireball `$55/$56` by its own pair after its hold, Aquamentus's fan added (`zelda::contact::fireball_velocity`); a Patra child its next move on its orbit (`zelda::threat::orbit_path`) |
+| `entity_contact` 2 | `harms` | asm:Link_CheckMonsterTouch's condition: no clock held (2.0.3.0), ObjType `$34F` ≠ 0, ObjMetastate `$405` 0, ObjStunTimer `$3D` 0, a shot (`$53` up) only in ObjState `$10-$1F`; schema 13: ObjInvincibilityTimer `$4F0` 0 unless it tests its own touch (`zelda::contact::touches_while_flashing`), a Patra child only with its and Patra's ObjState set; the treasure slot and Gleeok's heads their `touch_harms` |
+| `entity_contact` 3-7 | `contact_{stand,N,S,W,E}` | Link standing or walking that way at 1.5 px a frame, the object moving straight on at its velocity (a Patra child, schema 13: along its orbit): how soon both middles come within 9 px on both axes in frames 0-32, (33 − t) / 33, 0 never; 0 when it does not harm |
 | `entity_contact` 8-12 | `closest_{stand,N,S,W,E}` | the smallest gap (max(\|dx\|, \|dy\|) − 9) over those frames, clipped to 0-64, / 32; 2 when it does not harm |
 | `entity_contact` 13-22 | `wall_contact_*`, `wall_closest_*` | the same with both stopped at walls: Link where his lower half (rows 8-15 of his 16 × 16 box) meets a tile class he cannot cross (all but walkable, the door corridors, stairs) or the play area's edge, searched up to 48 px; a walking monster likewise along its velocity; shots and fliers (Keese, Gleeok, Peahat) never |
 
@@ -981,8 +982,8 @@ else.
 | `entity_threat` 13 | `lane_soon` | the owner's threat lane: in the lane, the shot's arrival `t` = wait + 1 + (distance − 8) / speed as `(H + 1 − ⌈t⌉) / (H + 1)`, kept only while `t` ≤ `H` and `t` ≤ the frames Link needs to step 9 px out of the lane sideways (the nearer side a wall leaves open; never where both are walled) + `zelda::threat::LANE_SLACK`; 0 otherwise: where he can still leave, a shot is no threat this decision |
 | `entity_threat` 14 | `bomb_carrier` | this monster's death may drop bombs now, as far as a player can tell: while `zelda::bomb_windows::bomb_carrier_window` (the owner's Metric B) is open, each monster `is_bomb_carrier` names; Link's own bombs the bag, the bomb rule the mask's BOMB, kill-all a FIGHT objective (`observation::bomb_carriers`). Schema 12: the Gibdo in object slot 1, which never drops, is left out only where the room's treasure was seen on it in this visit (`Watch::treasure_carrier_seen`) |
 
-Aimed shots (Zora, Aquamentus, Gleeok, Gohma fireballs) and the Wizzrobes' magic have no lane: their shots are seen
-by `soon_*` once they exist. The treasure slot and Gleeok's heads have no RAM slot and so no lane.
+Aimed shots (Zora, Aquamentus, Gleeok, Gohma fireballs) and the red Wizzrobe's magic have no lane: their shots are seen
+by `soon_*` once they exist. Schema 13: the blue Wizzrobe `$23` has its own lane (`zelda::threat::wizzrobe_lane`, below). The treasure slot and Gleeok's heads have no RAM slot and so no lane.
 
 **Schema 9 (round 40, `docs/experiments/round40.md` "The chase target"; the owner's Darknut lesson,
 `docs/owner/darknuts.md`).** Two NEW keys, `chase` and `entity_chase`, after `entity_threat`; no schema 8 key or
@@ -1130,6 +1131,26 @@ answers by the frame at hand, so a state loaded mid-room takes its first look fo
 leaves the slot-1 Gibdo out only then. One definition for the column, the route's carrier targets, Metric B (the
 window, `hit` and `miss`) and, through the TARGETS a replay records, the video's gold ring. What a death drops is read
 from RAM as before. A Stalfos is drop group 1 (no bomb column): never a carrier.
+
+**Schema 13 (2.0.4.0, docs/observation-2.0.4.0.md).** `OBS_SCHEMA_VERSION` and `OLDEST_OBS_SCHEMA` 13: columns change
+meaning, every 2.0.3.x network is refused. Each change is the game's rule on what a player sees:
+
+- the blue Wizzrobe `$23` has a lane (`entity_threat` 10-13, `zelda::threat::wizzrobe_lane`): ready when live, not
+  teleporting (`$394` 0), no clock; `lane_wait` its beat from the watch (`shot_beat_time` × 32, 0 before a shot was
+  seen); `lane_in` asm:Wizzrobe_Blue_TryShooting's test (Y high nibbles equal and facing Link, or, only when the row
+  fails, Link's X exactly its X AND `$F0` and facing him); `lane_soon` the spell's arrival (3 px a frame from the
+  Wizzrobe's corner, its middle X + 4) while Link cannot leave the cast lane before the beat or the spell's band after;
+- a fireball's `vx`, `vy` (`zelda::contact::fireball_velocity`): 0 through its 17-frame hold (ObjState 0 or ObjTimer
+  above 1), then asm:Fireball_ObjQSpeedX/Y (`$41F`/`$444`) / 64 signed by `$412`/`$437`, plus Aquamentus's fan (a `$55`
+  drifts its `$478` step / 2 a frame while a live Aquamentus waits for its next volley);
+- `harms` (`zelda::contact::harms_on_touch`): not a monster flashing from a weapon hit (ObjInvincibilityTimer `$4F0`
+  nonzero) unless it tests its own touch (`touches_while_flashing`: shots, ObjAttr `$20`, the Ghini `$21/$22`, the
+  Wizzrobes, Ganon, a Peahat in flight, Patra with a child left), and a Patra child only once it and Patra (slot 1)
+  have ObjState set;
+- a Patra child `$25/$26` moves on `zelda::threat::orbit_path`: `vx`, `vy` its next frame's move, both touch forecasts
+  (`entity_contact` 3-22, `entity_threat` 0-9) along the path, no wall stop;
+- `room_state` 91 (`[92]`), `wallmaster_flush`: with a `$27` in the room, Link's corner on a pixel a hand comes out at
+  (`object_rules::wallmaster_lets_one_out`), whether or not one waits in the wall.
 
 Checkpoints saved before r56 carry `model_config.grid_encoder: 'conv'`; the conv encoder is the only one left, so
 `ModelConfig.from_dict` drops that key and refuses any other encoder.
@@ -1983,7 +2004,7 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   Whether a model loads is decided by these alone, never by the run's `version` (AGENTS.md "Versioning", the
   owner's rule of Nov 23; `registry.schema_problem`): loading raises `SchemaMismatchError` (the path, what differs,
   the version that trained it) on a different action schema, a network architecture (`model_config['arch']`) that
-  `triforce.nets` doesn't build, an observation schema outside `OLDEST_OBS_SCHEMA` (12) to `OBS_SCHEMA_VERSION` (12;
+  `triforce.nets` doesn't build, an observation schema outside `OLDEST_OBS_SCHEMA` (13) to `OBS_SCHEMA_VERSION` (13;
   both `crates/env/src/observation.rs`), or an older one whose `model_config.obs_spec` isn't a subset of the current
   `OBS_SPEC` (same shape and vocabulary per key); a change to what an existing column means raises
   `OLDEST_OBS_SCHEMA`. The run dir's `version` (the code that saved it) is provenance only. The

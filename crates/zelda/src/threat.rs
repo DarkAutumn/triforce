@@ -48,6 +48,9 @@ const OBJ_REM_DISTANCE: usize = 0x394;
 /// The blue Wizzrobe (asm:Wizzrobe_Blue_Update) and its magic's speed, pixels a frame (zelda-asm enemies.md "Wizzrobe").
 const BLUE_WIZZROBE: u8 = 0x23;
 const MAGIC_SPEED: f32 = 3.0;
+/// The magic's middle from its corner, the Wizzrobe's corner when cast: it is 8 pixels wide (ObjAttr `$40`,
+/// asm:Obj_GetMiddle).
+const MAGIC_MIDDLE_X: f32 = 4.0;
 /// asm:ObjDir values.
 const DIR_RIGHT: u8 = 1;
 const DIR_LEFT: u8 = 2;
@@ -118,7 +121,7 @@ pub fn soon(t: Option<usize>, horizon: usize) -> f32 {
     t.map_or(0.0, |t| ((horizon + 1 - t.min(horizon + 1)) as f64 / (horizon + 1) as f64) as f32)
 }
 
-/// A shooter's lane against Link ([`lane`]).
+/// A shooter's lane against Link ([`lane`]); a blue Wizzrobe's fields mean what [`wizzrobe_lane`] says.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Lane {
     /// The shooter can fire: live, not stunned, no clock held (2.0.3.0, the owner, Dec 4: a frozen Goriya is not ready
@@ -395,10 +398,12 @@ fn leave_band(lx: f32, ly: f32, px: f32, py: f32, across: f32, band: f32, grid: 
 /// read). `wait`: the frames to the next beat as the watch counts them since a shot was seen leaving
 /// ([`crate::watch::Watch::beat`], in 2-frame steps: `room_state` `shot_beat_time` × 32), 0 before one was seen (the
 /// cautious "may be now"). `inside`: the test above with Link and the Wizzrobe where they stand. `arrival`: inside,
-/// the spell's touch on Link standing (`wait` + 1 + the gap along its line / 3), `None` when it would pass him (a row
-/// cast at Link 9 to 13 px above it). `leave`: the frames to leave the cast lane (to the next nibble's row, or a pixel
-/// off the column) when he can do it by the beat, else to leave the spell's 9-pixel band sideways; the walls as for
-/// the other shooters.
+/// the spell's touch on Link standing (`wait` + 1 + (the gap along its line − 8) / 3; the spell starts at the
+/// Wizzrobe's corner and is 8 pixels wide, ObjAttr `$40`: its middle is X + 4, asm:Shooter_Shoot), `None` when it
+/// would pass him (a row cast at Link 9 to 13 px above it). `leave`: the frames to leave the cast lane (to the next
+/// nibble's row, or a pixel off the column) when he can do it before the beat (`wait` is rounded up to 2-frame steps,
+/// so the beat may be one frame sooner), else to leave the spell's 9-pixel band sideways; the walls as for the other
+/// shooters.
 pub fn wizzrobe_lane(ram: &[u8], slot: usize, grid: &Grid, watch: &crate::watch::Watch) -> Lane {
     let ready = ram[OBJ_METASTATE + slot] == 0 && ram[OBJ_REM_DISTANCE + slot] == 0 && ram[INV_CLOCK] == 0;
     let beat = crate::watch::SHOT_BEAT;
@@ -412,7 +417,7 @@ pub fn wizzrobe_lane(ram: &[u8], slot: usize, grid: &Grid, watch: &crate::watch:
         } else {
             lx == x & 0xF0 && dir == if y >= ly { DIR_UP } else { DIR_DOWN }
         };
-    let (mx, my) = (x as f32 + contact::middle_x(ram[OBJ_ATTR + slot]), y as f32 + 8.0);
+    let (mx, my) = (x as f32 + MAGIC_MIDDLE_X, y as f32 + 8.0);
     let (rx, ry) = (lx as f32 + 8.0 - mx, ly as f32 + 8.0 - my);
     // Along the spell's line and across it (a row cast flies along X).
     let (along, across) = if row { (rx.abs(), ry) } else { (ry.abs(), rx) };
@@ -435,7 +440,7 @@ pub fn wizzrobe_lane(ram: &[u8], slot: usize, grid: &Grid, watch: &crate::watch:
         } else {
             leave_band(lxf, lyf, 1.0, 0.0, 0.0, 1.0, grid)
         };
-        if cast <= wait { cast } else { leave_band(lxf, lyf, px, py, across, TOUCH, grid) }
+        if cast < wait { cast } else { leave_band(lxf, lyf, px, py, across, TOUCH, grid) }
     };
     Lane { ready, wait, inside, arrival, leave }
 }
@@ -495,20 +500,22 @@ mod tests {
     }
 
     /// The beat as the watch counts it (2-frame steps), the spell's arrival at 3 px a frame, and the way out: the cast
-    /// lane when Link can leave it by the beat (2 frames down from its row, 8 down or 4 up from half a square above),
-    /// else the spell's band (6 frames from its line).
+    /// lane when Link can leave it before the beat (2 frames down from its row, 8 down or 4 up from half a square
+    /// above), else the spell's band (6 frames from its line).
     #[test]
     fn the_blue_wizzrobes_wait_arrival_and_way_out() {
         let mut w = Watch::default();
         let on_row = room(0x60, 0x8D, DIR_LEFT, 0x30, 0x8D);
         let l = wizzrobe_lane(&on_row, 2, &OPEN, &w);
-        // No shot seen: the beat may be now; the spell 48 px away touches after (48 - 8) / 3 frames more.
-        assert_eq!((l.wait, l.arrival, l.leave), (0.0, Some(1.0 + 40.0 / 3.0), 6.0));
+        // No shot seen: the beat may be now; the spell's middle (its X + 4) 44 px from Link's touches after
+        // (44 - 8) / 3 frames more.
+        assert_eq!((l.wait, l.arrival, l.leave), (0.0, Some(13.0), 6.0));
         for (since, wait) in [(0u8, 32.0f32), (10, 22.0), (11, 22.0), (31, 2.0)] {
             w.set_beat(Some(since));
             let l = wizzrobe_lane(&on_row, 2, &OPEN, &w);
-            assert_eq!((l.wait, l.arrival), (wait, Some(wait + 1.0 + 40.0 / 3.0)), "since {since}");
-            assert_eq!(l.leave, if wait >= 2.0 { 2.0 } else { 6.0 }, "since {since}");
+            assert_eq!((l.wait, l.arrival), (wait, Some(wait + 13.0)), "since {since}");
+            // 2 frames down beat a beat 2 frames away only for sure when it cannot be 1 (`wait` rounds up).
+            assert_eq!(l.leave, if wait > 2.0 { 2.0 } else { 6.0 }, "since {since}");
         }
         w.set_beat(Some(10));
         let above = room(0x60, 0x8D, DIR_LEFT, 0x30, 0x85);

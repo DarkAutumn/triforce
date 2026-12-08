@@ -42,6 +42,9 @@ const FIREBALL_QSPEED_X: usize = 0x41F;
 const FIREBALL_QSPEED_Y: usize = 0x444;
 /// The fireballs (`$55` blockable, `$56` not; zelda-asm enemies.md "# Fireball").
 const FIREBALLS: [u8; 2] = [0x55, 0x56];
+/// Aquamentus (asm:Aquamentus_Update) and asm:Aquamentus_ObjFireballOffset ($478 + slot), a fireball's Y step.
+const AQUAMENTUS: u8 = 0x3D;
+const FIREBALL_FAN: usize = 0x478;
 /// asm:Flyer_ObjFlyingState ($444 + slot) of a Peahat: state 5 (FlyerState_Delay) is the stop, the one state that
 /// tests weapons (asm:Peahat_Update@DrawAndCheckCollisions).
 const FLYER_STATE: usize = 0x444;
@@ -156,10 +159,12 @@ pub fn velocity(ram: &[u8], slot: usize) -> (f32, f32) {
 /// its next update) and while its ObjTimer is above 1 (the timer runs down before the update, which moves it once
 /// the timer reads 0: 17 still frames in all); then asm:Fireball_ObjQSpeedX / Y / 64 on each axis, the sign from
 /// asm:Fireball_ObjDirToTargetX / Y. asm:Fireball_MoveOneAxis leaves ObjQSpeedFrac with the last axis's speed only,
-/// so ObjDir and ObjQSpeedFrac read a sideways fireball as still.
+/// so ObjDir and ObjQSpeedFrac read a sideways fireball as still. Aquamentus's fan comes on top, hold included
+/// ([`aquamentus_fan`]).
 pub fn fireball_velocity(ram: &[u8], slot: usize) -> (f32, f32) {
+    let fan = aquamentus_fan(ram, slot);
     if ram[OBJ_STATE + slot] == 0 || ram[OBJ_TIMER + slot] > 1 {
-        return (0.0, 0.0);
+        return (0.0, fan);
     }
     // A speed of 0 on an axis reads +0.0 whatever the direction bit (no -0.0 into the observation's bytes).
     let axis = |qspeed: u8, plus: bool| match qspeed as f32 / 64.0 {
@@ -168,7 +173,23 @@ pub fn fireball_velocity(ram: &[u8], slot: usize) -> (f32, f32) {
     };
     let vx = axis(ram[FIREBALL_QSPEED_X + slot], ram[FIREBALL_DIR_X + slot] & 1 != 0);
     let vy = axis(ram[FIREBALL_QSPEED_Y + slot], ram[FIREBALL_DIR_Y + slot] & 4 != 0);
-    (vx, vy)
+    (vx, vy + fan)
+}
+
+/// The Y drift Aquamentus adds to the `$55` fireball in RAM `slot`, pixels a frame (asm:Aquamentus_Shoot@SpreadOutFireballs):
+/// while a live Aquamentus `$3D` waits for its next volley (its ObjTimer still nonzero after the next frame's count
+/// down) and no clock is held, every `$55` object of the room moves its asm:Aquamentus_ObjFireballOffset (`$478` +
+/// slot: 0, 1 or −1) on every second frame, which fans a volley out: ±0.5 a frame. 0 otherwise.
+pub fn aquamentus_fan(ram: &[u8], slot: usize) -> f32 {
+    let spreading = ram[INV_CLOCK] == 0
+        && (1..=0xB).any(|s| {
+            ram[OBJ_TYPE + s] == AQUAMENTUS && ram[OBJ_METASTATE + s] == 0 && ram[OBJ_TIMER + s] > 1
+        });
+    if ram[OBJ_TYPE + slot] == FIREBALLS[0] && spreading {
+        f32::from(ram[FIREBALL_FAN + slot] as i8) / 2.0
+    } else {
+        0.0
+    }
 }
 
 /// Whether a wall stops the object in RAM `slot` (a walking monster: not a shot, not a flier).
@@ -293,6 +314,28 @@ mod tests {
         // The clock does not stop a fireball in flight.
         r[INV_CLOCK] = 1;
         assert_eq!(velocity(&r, 8), (-1.625, 1.25));
+    }
+
+    /// Aquamentus's fan (asm:Aquamentus_Shoot@SpreadOutFireballs): while it waits for its next volley every `$55`
+    /// fireball drifts its `$478` step on even frames, held or flying; not under the clock, not a `$56`, not once its
+    /// timer runs out. On 2.0.3.0's first three games' Aquamentus fights (868 fireball frames, freezes excluded) the
+    /// mean miss 16 frames ahead fell from 7.0 px to 2.8 with it.
+    #[test]
+    fn aquamentus_fans_its_fireballs_out() {
+        let mut r = vec![0u8; 0x800];
+        (r[OBJ_TYPE + 1], r[OBJ_TIMER + 1]) = (AQUAMENTUS, 0x40);
+        (r[OBJ_TYPE + 6], r[OBJ_STATE + 6], r[OBJ_TIMER + 6], r[FIREBALL_FAN + 6]) = (0x55, 0x10, 10, 0xFF);
+        (r[FIREBALL_QSPEED_X + 6], r[FIREBALL_DIR_X + 6], r[FIREBALL_DIR_Y + 6]) = (0x70, 2, 8);
+        assert_eq!(velocity(&r, 6), (0.0, -0.5), "the upper one, holding");
+        r[OBJ_TIMER + 6] = 0;
+        assert_eq!(velocity(&r, 6), (-1.75, -0.5), "the upper one, flying left");
+        r[FIREBALL_FAN + 6] = 1;
+        assert_eq!(velocity(&r, 6), (-1.75, 0.5), "the lower one");
+        for (at, value) in [(OBJ_TIMER + 1, 1u8), (INV_CLOCK, 1), (OBJ_METASTATE + 1, 0x10), (OBJ_TYPE + 6, 0x56)] {
+            let mut q = r.clone();
+            q[at] = value;
+            assert_eq!(velocity(&q, 6).1, 0.0, "${at:03X} = {value}");
+        }
     }
 
     /// Schema 13 (O3): a monster flashing from a weapon hit cannot touch Link (asm:Collision_CheckMonsterVsWeaponsAndLink

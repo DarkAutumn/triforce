@@ -2,7 +2,7 @@
 //! recorded game made: on every frame a blue Wizzrobe could cast on (the frame counter's beat), the lane said "in" for
 //! each Wizzrobe that cast, and every Wizzrobe it said "in" for cast unless the game refused the shot (no free object
 //! slot, or 4 counted shots flying: asm:Shooter_ShootLimited). The rule's numbers over 9,000 replays are
-//! `~/zelda/research/wizzrobe-lane.md` §4; this pins the code to it on the corpus's whole d3first game.
+//! `~/zelda/research/wizzrobe-lane.md` §4; this pins the code to it on three of the corpus's whole d3first games.
 //!
 //! Skipped without the ROM.
 

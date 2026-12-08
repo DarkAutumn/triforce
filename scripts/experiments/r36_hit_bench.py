@@ -233,8 +233,12 @@ def token_features(data: Data, lo: int, hi: int) -> dict[str, np.ndarray]:
     flying = fire & (state != 0) & (ram[:, 0x28 + slots] <= 1)
     fvx = np.where(ram[:, 0x412 + slots] & 1, 1.0, -1.0) * ram[:, 0x41F + slots] / 64.0
     fvy = np.where(ram[:, 0x437 + slots] & 4, 1.0, -1.0) * ram[:, 0x444 + slots] / 64.0
+    # Aquamentus's fan (zelda::contact::aquamentus_fan): a $55 drifts its $478 step / 2 a frame while a live $3D's
+    # ObjTimer is above 1, no clock.
+    aqua = ((rtyp == 0x3D) & (ram[:, 0x405 + slots] == 0) & (ram[:, 0x28 + slots] > 1)).any(axis=1)[:, None] & ~clock
+    fan = np.where((rtyp == 0x55) & aqua, ram[:, 0x478 + slots].astype(np.int8) / 2.0, 0.0)
     vx[:, :11] = np.where(fire, np.where(flying, fvx, 0), vx[:, :11]) + 0.0
-    vy[:, :11] = np.where(fire, np.where(flying, fvy, 0), vy[:, :11]) + 0.0
+    vy[:, :11] = np.where(fire, np.where(flying, fvy, 0) + fan, vy[:, :11]) + 0.0
     meta, stun = ram[:, 0x405 + slots], ram[:, 0x3D + slots]
     rule = ~clock & (rtyp != 0) & (meta == 0) & (stun == 0) & ((rtyp < 0x53) | ((state & 0xF0) == 0x10))
     # Schema 13 (zelda::contact::harms_on_touch): a flashing monster ($4F0) is not tested against Link unless it tests

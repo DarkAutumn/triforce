@@ -257,8 +257,9 @@ fn a_blue_wizzrobe_has_its_cast_lane() {
     };
     let t = Room::new().put(wizzrobe(0x7D, 2)).threat(1);
     assert_eq!((t("lane_ready"), t("lane_wait"), t("lane_in")), (1.0, 0.0, 1.0));
-    // The spell 12 px away along the row touches at 1 + 4 / 3 frames; leaving its band takes 3 (4 px up).
-    assert_eq!(t("lane_soon"), soon(3));
+    // The spell's middle (its X + 4) 8 px from Link's along the row touches as it leaves, at frame 1; leaving its
+    // band takes 3 (4 px up).
+    assert_eq!(t("lane_soon"), soon(1));
     let t = Room::new().put(wizzrobe(0x6D, 2)).threat(1);
     assert_eq!((t("lane_ready"), t("lane_in"), t("lane_soon")), (1.0, 0.0, 0.0), "the half square below");
     let t = Room::new().put(wizzrobe(0x7D, 1)).threat(1);

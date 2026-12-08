@@ -845,7 +845,8 @@ pub fn threat_blocks<'py>(
 /// `zelda::threat::lane` of every object slot 1-12 of `N` RAM images `[N, 10240]` (CPU RAM and PRG-RAM, as
 /// `ReplayPlayer.ram` gives them), the tile grid decoded from the same image: `[N, 12, 5]` float32 per slot `ready`,
 /// `wait` (frames), `inside`, `arrival` (frames, -1 outside the lane), `leave` (frames, inf where walls keep Link in
-/// the lane); all 0 (arrival -1) for a slot that is not a shooter. For `scripts/experiments/r40_lane_check.py`.
+/// the lane); all 0 (arrival -1) for a slot that is neither a shooter nor (schema 13) a blue Wizzrobe, whose lane is
+/// read with no watched beat (wait 0). For `scripts/experiments/r40_lane_check.py`.
 #[pyfunction]
 pub fn lane_probe<'py>(py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyUntypedArrayMethods;

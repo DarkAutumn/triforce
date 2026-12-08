@@ -48,7 +48,7 @@ not: `entity_rel` `in_row` and `in_column`, symmetric, cannot say it.
 | `lane_ready` | live (ObjMetastate 0), not teleporting, no clock. The cast also needs a free object slot and fewer than 4 counted shots (asm:Shooter_ShootLimited), not read. |
 | `lane_wait` | frames to the next beat / 32, from the watch's beat (`zelda::watch::Watch::beat`, in 2-frame steps: `room_state` `shot_beat_time` exactly); 0 before a shot was seen leaving in the visit (the cautious "may be now"). |
 | `lane_in` | the game's test with Link and the Wizzrobe where they stand. |
-| `lane_soon` | the spell's arrival on Link standing (`wait` + 1 + (the gap along its line − 8) / 3) as `soon`, while Link cannot get away first: out of the cast lane if he can by the beat (to the next 16-pixel row band, or one pixel off the column; 2 frames down from on its row, 8 down or 4 up from half a square above), else out of the spell's 9-pixel band sideways. Walls as for the other shooters. A row cast at Link 9 to 13 px above its Y passes him by: `lane_in` 1, `lane_soon` 0. |
+| `lane_soon` | the spell's arrival on Link standing (`wait` + 1 + (the gap along its line − 8) / 3; the spell leaves from the Wizzrobe's corner and is 8 px wide, its middle X + 4) as `soon`, while Link cannot get away first: out of the cast lane if he can before the beat (`wait` is rounded up to 2 frames, so strictly sooner) (to the next 16-pixel row band, or one pixel off the column; 2 frames down from on its row, 8 down or 4 up from half a square above), else out of the spell's 9-pixel band sideways. Walls as for the other shooters. A row cast at Link 9 to 13 px above its Y passes him by: `lane_in` 1, `lane_soon` 0. |
 
 **Why a player knows it.** Where it stands and faces, where Link stands, and the 32-frame beat (the schema 12 column
 the owner approved, counted from a shot seen) are on screen; the test is the game's arithmetic on them. No random byte
@@ -76,6 +76,13 @@ held from its shooter.
 **Now** (`zelda::contact::fireball_velocity`): (0, 0) on the frame it was made (ObjState 0) and while ObjTimer is above
 1 (the timer runs down before the update that moves it: 17 still frames in all, seen in the replay below); then
 (± `$41F` / 64, ± `$444` / 64), the signs from `$412`/`$437`. The clock does not stop it.
+
+**Aquamentus's fan** (`zelda::contact::aquamentus_fan`; found by the review, not in the plan's row): while a live
+Aquamentus waits for its next volley (its ObjTimer above 1) and no clock is held, asm:Aquamentus_Shoot@SpreadOutFireballs
+moves every `$55` object of the room by its asm:Aquamentus_ObjFireballOffset (`$478` + slot: 0, 1 or −1) on every
+second frame, which fans a volley out. So a `$55` drifts ±0.5 px a frame on Y on top of its pair, in its hold too. On
+the first three of 2.0.3.0's whole games (seeds 1000-1002), Aquamentus's room, 868 fireball frames, the mean miss k
+frames ahead without and with the fan: k = 1 0.59 → 0.49, k = 4 1.49 → 0.54, k = 8 3.08 → 0.96, k = 16 7.02 → 2.76.
 
 **Measured** (before building, 2.0.3.0's whole game of seed 1000, `route-po-fresh/00001000-win.tfreplay`, rooms 5:0x24
 and 8:0x5e, 2,617 fireball frames, frames that freeze every update excluded: the flute, a pause, the submenu): the
@@ -125,8 +132,13 @@ timer (`zelda::contact::touches_while_flashing`, zelda-asm enemies.md "Order and
 And a Patra child (`$25`/`$26`) harms only while it orbits and once the last child has appeared (Patra's ObjState in
 slot 1): asm:Patra_UpdateChild_State1Orbit tests no collision before.
 
-**Measured** (before building, 2.0.3.0's whole games): see the note on the run plan's item 72 and the report; the
-count is of play frames on which some monster flashed while `harms` read 1, with the exceptions above counted apart.
+**Measured** (before building; the first 20 of 2.0.3.0's whole games, `route-po-fresh` seeds 1000-1019, 1,070,182
+play frames): a flashing monster read `harms` 1 on 123,341 frames (11.5%; decisions sample play frames alike), most of
+them Darknuts (`$0B`/`$0C` 35,753), Like-Likes (`$17` 20,484), Goriyas (`$05`/`$06` 28,982), `$30` (15,100), `$18`
+(10,271) and `$41` (10,140); on 1,964 of them it overlapped Link while he was not invincible, where the game tests no
+touch. The exceptions kept `harms` on 10,139 frames (the blue Wizzrobe 9,419, Ganon 1,419). Since the flash lasts
+about 32 frames, a just-hit monster now reads harmless over the whole horizon of the forecasts, as a stunned one
+does; when it can touch again is not forecast.
 
 **Why a player knows it.** The flashing is on screen.
 
