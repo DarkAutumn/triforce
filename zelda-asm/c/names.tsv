@@ -106,7 +106,6 @@ Dock_Update	X	dock_index
 Obj_ExtractStartHp	A	hp_pair
 Drop_SetUpItem	X	item_index
 Drop_UpdateItem	X	item_index
-Drop_UpdateItem	Y	draw_y
 Fairy_Init	X	fairy_index
 Fairy_Update	X	fairy_index
 Fairy_Draw	X	fairy_index

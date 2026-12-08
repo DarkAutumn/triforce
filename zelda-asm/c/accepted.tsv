@@ -132,3 +132,4 @@ Wanderer_MoveAndTurn	branch	Wanderer_Return@TurnVertically+10	always taken: BNE 
 Wanderer_MoveAndTurn	branch	Wanderer_Return@TurnIfTime+16	always taken: reached only when the BNE before it on the same AND #$0C result was not taken, so Z is set
 Dodongo_State0Move	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	a walking Dodongo updated by the object loop (CurObjIndex, a monster slot); Walker_SetInputDirAndTryThrowBoomerang needs X = CurObjIndex
 bubble-keese.c	mutant	bank4/bubble-keese.c: `#define WingFrameBit 0x02`: 0x02 -> 0x03	equivalent: the masked value is shifted right once just after, which drops bit 0 either way
+Drop_SetUpItem	branch	Drop_SetUpItem@SetHelpItem+8	always taken: BEQ right after LDA #$00 (the comment says so)
