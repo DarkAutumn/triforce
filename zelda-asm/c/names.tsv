@@ -125,3 +125,12 @@ Cave_UpdatePerson	X	obj_index
 Cave_WritePriceListWithChar	A	first_char
 Person_CueTransferBufAndAdvanceState	A	selector
 Cave_SwapSpaceAndSign	A	tile
+Obj_MoveShot	A	dir
+Obj_MoveShot	X	obj_index
+Dir_GetDirsAndDistancesToTarget	A	target_index
+Dir_GetDirsAndDistancesToTarget	X	origin_index
+Dir_CalcAimSpeedIndex	Y	start_index
+Boomerang_SetReturnSpeed	A	qspeed
+Boomerang_SetReturnSpeed	X	obj_index
+Dir_GetAxisDirAndDistanceToTarget	A	target
+Dir_GetAxisDirAndDistanceToTarget	Y	origin
