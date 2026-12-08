@@ -30,4 +30,17 @@ static inline bool Transfer_RecordsEndInPlace(u16 ptr)
     return false;
 }
 
+/* Every entry of RoomLayout_ColumnDirectoryOW (the 16 column heap addresses, a RAM copy of the level data)
+ * points into the ROM of bank 5, where the heaps are (RoomLayout_PatchColumnDirectoryForCellar writes entry 0
+ * with the overworld heap 0 or the cellar heap). */
+static inline bool RoomLayout_ColumnDirectoryInBank5(void)
+{
+    for (int heap = 0; heap < 16; heap++) {
+        u16 addr = W16((u16)(RoomLayout_ColumnDirectoryOW - MEM + 2 * heap));
+        if (addr < 0x8000 || addr >= 0xC000)
+            return false;
+    }
+    return true;
+}
+
 #endif

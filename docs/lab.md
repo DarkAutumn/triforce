@@ -935,7 +935,8 @@ held-out KL and the hit head's precision on held-out rows, then the rooms tier a
   are compared on the same footing. A store team spec plays as `TRIFORCE_TEAM=SPEC ... run --team`.
 - **Full tier** (`bench.json` `full`): the route's segment chains as the landings run them, `triforce eval-batch
   TAG --chains TAG --route d3first --runs 1000 --act model`, a candidate's networks given with `--checkpoint`; the
-  `full` segment is the route from the start. It is what decides; the cheap tier only shortlists.
+  `game-start` segment (`full` in outputs from before Dec 2026) is the route from the start. It is what decides; the
+  cheap tier only shortlists. The tier's own key `full` is the tier's name, not a scope.
 - **Rooms tier** (round 38, `bench-rooms.json`; `rooms --harvest DIR --chains ...` builds it): the cheap tier was
   blind to what killed a student's chains. Its entries are chain handoffs only (a room entry where the family
   changes), so a room entered from a room of the same family is never on it: Dungeon 8's Darknut rooms

@@ -5,13 +5,16 @@ of the game and nothing is built from it; the assembly stays the source of truth
 nonetheless compiled and run against the original routine on thousands of game states (see "What is
 proven"), so it says what the code does, quirks included.
 
-Start with [PILOT.md](PILOT.md): what to read first, what is covered, the proof's numbers. The plan for the
-rest of the tree, with the acceptance of a file: [PLAN.md](PLAN.md).
+Start with [STATUS.md](STATUS.md): what is translated and proven so far, and what is not. Then [PILOT.md](PILOT.md):
+what to read first, what is covered, the proof's numbers. The plan for the rest of the tree, with the acceptance of a
+file: [PLAN.md](PLAN.md).
 
 ## Layout
 
 ```
 c/README.md  PILOT.md  PLAN.md   this file; the pilot's report; the plan for the whole tree
+c/STATUS.md                    what is translated and proven, bank by bank, and the caveats
+c/CURIOSITIES.md               quirks, bugs and oddities of the game, checked against the code and in real play
 c/RAFT-SKIP.md                 a trick explained from the code: the raft skip into Dungeon 4, with the C it runs
 c/zelda.h                      every routine (its prototype) and every table of the tree, with label, bank and
                                address; generated, do not edit; includes the headers below

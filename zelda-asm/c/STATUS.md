@@ -1,0 +1,53 @@
+# Status of the C rendering
+
+What is translated, what is proven, and what is not yet. "Proven" is defined in [README.md](README.md) ("What
+'proven' means, in plain words"): every call recorded from the game, and the calls the proof adds around them, gives
+the same result in the C as in the assembly, and every branch and instruction of the routine was run or is listed in
+[accepted.tsv](accepted.tsv) with its reason.
+
+Data tables are never translated: `zelda.h` declares every data label as an array over `MEM`.
+
+## By bank
+
+| Bank | What it holds | Topic files | With C | Not yet in C |
+|---|---|---:|---:|---|
+| 0 | sound driver, songs, effects | 7 | 0 | all (assembly only) |
+| 1 | caves, persons, whirlwind; status bar, items, collision, damage, knockback | 34 | 33 | `common-code-header` (no code: segment and import declarations) |
+| 2 | title, story, file menu, save, ending, credits | 17 | 0 | all (assembly only) |
+| 3 | pattern transfer | 1 | 0 | `level-pattern-blocks` (assembly only) |
+| 4 | monsters, bosses, tile objects, drops | 47 | 47 | none |
+| 5 | room entry and layout, doors, scrolling, submenu, input, warps, modes | 43 | 32 | the death and continue modes, mode setups, secrets, cellar entry, push blocks, save and clear RAM (in progress); `room-layouts-ow`, `room-layouts-uw` (data) |
+| 6 | level data, transfer buffers | 5 | 1 | `level-load-mode2`, `quest2-replacements` (in progress); `level-blocks-common-data`, `transfer-bufs-static` (data) |
+| 7 | reset, NMI, modes, play update, Link, weapons, object tables | 28 | 27 | `reset-mmc1-vectors` (mapper writes; left as assembly) |
+
+Every file with C here is proven, with the caveats below.
+
+## Caveats
+
+- **Paths reached only by setting state.** Where no recorded play reaches a path (the letter or the magic shield
+  in the item screen, a full set of monster slots at an Armos, the maze rooms, the rod's swing, a Dodongo eating a
+  second bomb, the dungeon stairs out of a room the candle lit, false-wall doors, which the first quest does not
+  have), the proof starts from states with those values written in. For those paths it shows that the C matches the
+  assembly, not that the game reaches them. The commit that proved each file names the states it used.
+- **Routines with fewer kinds of case.** `Nmi_Isr` is checked on recorded calls only (a call cannot be started at
+  the interrupt vector any other way). `Reset_RunGame` and `Reset_LoopForever` never return, so they have no cases;
+  their gaps are in [accepted.tsv](accepted.tsv). `Mode5Play_Update` was proven with half the usual number of swept
+  cases per call, the full number not fitting in the time allowed. The room layout routines (`RoomLayout_LayOutRoomOW`,
+  `RoomLayout_FillWalls` and its parts, `Tile_FillTileMap`, the cave and cellar layouts) have no recorded calls yet:
+  no recorded game lays out a room on a frame the recording steps, so they are proven on added and set-up cases
+  only. In `bank5/ow-shortcut-map-square.c` 3 of 43 changed instructions are accepted as unable to change a result,
+  over the 5% the other files keep to.
+- **Callees that changed after a caller was proven.** When one file's routine changes what it returns (for example
+  a test that reported "no touch" now reporting "touching"), a caller in another file that was proven earlier must
+  be proven again. These are being proven again now: `bank5/mode7-scroll-init.c`, `bank5/mode7-scroll-update.c`,
+  `bank5/lay-out-doors.c`, `bank7/object-stubs-destroy-monster.c`, `bank7/object-update-table.c`
+  (`bank1/weapon-damage-death.c` is proven again).
+- **Accepted gaps.** [accepted.tsv](accepted.tsv) lists every branch that always goes one way, every changed
+  instruction that cannot change a result, every value the game never produces and every precondition, each with
+  its reason. Live code that no case reaches is never accepted; the commit that proved the file lists it as open.
+
+## Documents
+
+- [CURIOSITIES.md](CURIOSITIES.md): quirks, bugs and oddities of the game, each checked against the code and, where
+  possible, in real play.
+- [RAFT-SKIP.md](RAFT-SKIP.md): the raft skip into Dungeon 4, explained step by step with the C.

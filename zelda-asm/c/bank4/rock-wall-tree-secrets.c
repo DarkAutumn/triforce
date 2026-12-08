@@ -207,7 +207,7 @@ bool Collision_CheckTileObjWeapon(u8 tile_obj_index /*X*/, u8 weapon_index /*Y*/
     WeaponMiddleY = ObjY[weapon_index] + MiddleOffset;
     Obj_GetMiddle(tile_obj_index);                  /* the tile object's midpoint in [02], [03] */
     u8 unused_y;
-    return Collision_TestPoints(TouchDistance, &unused_y);
+    return !Collision_TestPoints(TouchDistance, &unused_y);   /* it returns "touching" */
 }
 
 /* ------------------------------------------------------------------------------------------------

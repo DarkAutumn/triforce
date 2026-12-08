@@ -1109,6 +1109,18 @@ paired on fresh seeds and 9x16's hits a visit.
   hits only one side pays a little less than H (about 0.8-0.9 H); a split swing that hits nothing pays no more than a
   plain miss. The split is then worth choosing only when both sides can be hit, and never a free substitute for the
   plain swing.
+- **7x0d Wallmasters: fire toward every side they can come from, for the next retrain** (the owner, Dec 8, watching
+  2.0.3.0's slow 7x0d visits: "link always shoots fire south, even when he's been knocked into a position that means
+  the wallmasters are coming from the east instead of the south. The general idea is nice, but this room needs to also
+  show link how to kill wallmasters coming from the east/west (even north) positions. This one was 'over solved'").
+  The 7x0d teacher (`gen3-wallmaster/s1`, the room slot) learned one line: fire south. Starts and phases for the next
+  teacher: Link knocked or walked to positions where the hands come from the east, west and north walls (the flush
+  pixels, insight-uses T6, C93/C95), and a check of the room's spread of fire directions against where the hands come
+  from, per visit.
+- **Investigating (Dec 8), from the owner's notes on the review package:** the cellar stalls in 3x0f and 9x75
+  (`~/zelda/research/cellar-stall.md`); the item-screen trip after a cheated bomb in 3x4d
+  (`cheated-bomb-menu.md`); the ladder stucks in 1x33 and 4x31, and whether 4x31 needs a teacher with the ladder and
+  one without (`ladder-stuck.md`).
 - **9x56: the wall's bomb first, then the fight, for the next retrain** (the owner, Dec 8: "Just like 1x53 we need to
   focus on getting the bomb down first then fighting. It's ok if the bomb doesn't hit enemies (they aren't perfectly
   aligned like the stalfos room) but getting the bomb down early means the door is open when we are done killing and
@@ -1276,6 +1288,37 @@ here is scheduled; each names its first test.
 - **Rejected: kill a Zora before the docks** (#9, T7; C96). The owner, Dec 8: "You need the magic sword to
   reliably kill a zora, unless you had some other suggestion. Zora heals when it submerges, so you have to land two
   quick swords in succession (and beams are too slow, it has to be next to you)."
-- **Being researched:** #2 (no RECORDER while Link flashes or the clock is held; C171, C13):
-  `~/zelda/research/recorder-flash.md`. #6 (the blue Wizzrobe's fire lane as an input; C80):
-  `~/zelda/research/wizzrobe-lane.md`. #10 (the Darknut's bomb parry; C77, C78): `~/zelda/research/darknut-bombs.md`.
+- **The blue Wizzrobe's cast lane as an input, for the next retrain: encoding A** (#6; C80;
+  `~/zelda/research/wizzrobe-lane.md`). The game's test: a blue Wizzrobe casts every 32 frames, only when not
+  teleporting and facing Link, and only with Link in its row (13 px above its Y to 2 px below; it stands at 16n−3) or
+  exactly on its column; so half a square below the row (and half a square either side of the column) is never cast
+  at, sword reach kept. In 9,000 replays (2.0.1.0-2.0.3.0) no cast came 3-12 px below the row (20,201 facing beats
+  within 3 squares) or off a column (26,834); 2 in 1,439,457 where the rule says none. No version learned it: Link
+  stands half a square below on 23-35% of level beats (chance about a third), takes 40-65% as many hits a beat there,
+  and 750 of 2.0.3.0's 848 blue spell hits in 1000 games came in the lane within 3 squares (up to ~2.3 hearts a run
+  reaching Level 9, an upper bound). Today `entity_threat` `lane_*` and `entity_shooter` are 0 for blue Wizzrobes and
+  `entity_rel` `in_row` reads above and below the same. **The owner, Dec 8: "A only"**: fill `entity_threat`
+  `lane_ready/wait/in/soon` for blue Wizzrobes with that exact test (no new columns; a schema bump, with the retrain).
+  **B, to investigate after the next retrain** (the owner): `entity_wizzrobe` `cast_stand/N/S/W/E`, whether it would
+  cast if Link stayed or stepped half a square each way (the input that names the spot).
+- **The Darknut's bomb parry: already learned, no input needed** (#10; C77, C78; `~/zelda/research/darknut-bombs.md`).
+  The rule (`weapon-damage-death.c`): parried when, on the blast frame, the Darknut faces opposite to Link's facing
+  when he laid the bomb (24,691 of 24,745 hits match). Over 4,846 replays (2.0.0.x-2.0.3.0, 17,438 bomb-Darknut
+  pairs) the network lays head-on 14% of the time (random 25%, facing it 31%), the same in every version. What is
+  left is the Darknut turning during the 48-frame fuse: head-on parried 61%, from the side 48%; 77% of parries are
+  not head-on; 60% parried when Link faced the Darknut while laying it, 7% when he didn't. 11% of bombs that reach a
+  Darknut are lost to a parry (about 0.9 a 2.0.3.0 game, mostly 5x05 and 8x5e), 55% of parried blasts still hurt
+  something; blasts on a Darknut still flashing from a sword hit waste more (27% of pairs). If anything: "don't lay a
+  bomb while facing the Darknut" (3x5b First Factor lays head-on 43%). The facing and next turn are already inputs.
+- **Rejected: no RECORDER while Link flashes** (#2; C171, C13; `~/zelda/research/recorder-flash.md`). Over 3,730
+  replays (2.0.0.0-2.0.3.0, 8,343 whirlwinds) a whirlwind was missed because Link flashed at the play 12 times, all
+  before 2.0.2.0 and all from the hit's knockback moving him off the row; 0 in 2,021 replays of 2.0.2.0 and 2.0.3.0,
+  where the mask would have held back 157 plays, 129 of which worked. The clock was never held at a play.
+- **The dock wait at ox55 and ox3f costs the whirlwinds** (found by the #2 study). 833 of 8,343 whirlwinds were
+  missed (816 from a hit while Link waited on the dock row, all but one at ox55 or ox3f) and 420 more abandoned; on
+  2.0.3.0 ox55 misses 24% (and 13% more end with Link rafting north to ox45), ox3f 7%; a miss costs ~1,350 frames
+  (~22 s), 0.32 a game (~7 s a game). The route plays twice there, so Link sits through two 152-frame freezes while
+  the monsters' timers run, then stands ~58 frames; the first hit comes 40-60 frames after the last freeze (743 of
+  1,224). To look at: which monster hits him (the Zora, ox55's red Octorok), whether the Zora's shot lines up with
+  the end of the second freeze [guess, unchecked], and a play timed off the Zora's cycle or a different spot on the
+  row. Tools and a line per miss for slicing: `~/zelda/research/recorder-flash-tools/`.

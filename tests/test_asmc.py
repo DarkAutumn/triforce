@@ -485,8 +485,9 @@ def test_a_switchable_bank_routine_reads_its_own_banks_rom(tmp_path):
     leaves the switch out, so Doorway_CheckLink, translated too, read its bank-5 tables with Walker_Move's entry
     bank in MEM (no doorway found, about 3,000 mismatches). A translated routine of a switchable bank runs with its
     bank in MEM, the caller's back after it. Hand-made: a C RoomFlags_MarkVisited (fixed bank) calls Moldorm_Init
-    (bank 4), which copies ROM $8000 to [00]; the case starts with bank 5 mapped and the game's [00] is bank 4's
-    byte ($BD; bank 5's is $20). Then the caller reads $8000 again into [01]: bank 5's, its own mapping back."""
+    (bank 4), which copies ROM $8000 to [00]; the case starts with bank 5 mapped, the game switches to bank 4 and
+    back (two absorbed switches, the C has neither), and the game's [00] is bank 4's byte ($BD; bank 5's is $20).
+    Then the caller reads $8000 again into [01]: bank 5's, its own mapping back."""
     require_rom()
     prove = load("prove")
     labels, prg = prove.Labels(), prove.prg_image()
@@ -505,7 +506,7 @@ def test_a_switchable_bank_routine_reads_its_own_banks_rom(tmp_path):
     prove.build(out, os.environ.get("CC", "cc"), cdir)
     regs = bytes([0, 0, 0, 0x04])
     rec = bytes([0xCA, 0]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([5]) + regs + bytes([0xF0]) + diff_record([])
-    rec += bytes([7]) + struct.pack("<HH", 0, 0)
+    rec += bytes([7]) + struct.pack("<HH", 0, 0) + bytes([5, 4]) + diff_record([]) + bytes([5, 5]) + diff_record([])
     rec += bytes([6]) + regs + bytes([0xF0, 5]) + diff_record([(0x00, 0xBD), (0x01, 0x20)])
     path = out / "cases.bin"
     path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + rec)
@@ -545,11 +546,15 @@ def test_a_routine_leaving_another_bank_selected_leaves_it_in_mem(tmp_path):
     assert " ok " in lines[0], lines[0]
 
 
-def test_a_callee_entered_outside_its_domain_is_outside_unless_played(tmp_path):
+def test_a_callee_entered_outside_its_domain_or_bank_is_outside_unless_played(tmp_path):
     """Dec 8 (AsmC7b): Mode5Play_Update's edge sweeps put translated callees outside their own domains (Vire
     ObjState $80, Moblin ObjShootTimer $FF): 9 of 72,747 swept calls failed. A case that enters a translated
     callee outside its domain (its accepted.tsv rows) is outside if swept or forced, a failure if played.
-    Hand-made: a C RoomFlags_MarkVisited calls Moldorm_Init (empty), whose domain is MEM[0x0700] == 0."""
+    Likewise a switchable-bank callee the game reaches with another bank mapped (no `JSR Mmc1_SwitchBank`, an
+    absorbed switch, before it): weapon-damage-death.c's swept ObjType made Damage_HandleWeaponHit (bank-1 RAM
+    code) call Gohma_HandleWeaponCollision ($A440, bank 4) with another bank mapped; C ran the C Gohma code.
+    Hand-made: a C RoomFlags_MarkVisited (fixed bank) calls Moldorm_Init (bank 4, empty), whose domain is
+    MEM[0x0700] == 0."""
     require_rom()
     prove = load("prove")
     labels = prove.Labels()
@@ -567,14 +572,41 @@ def test_a_callee_entered_outside_its_domain_is_outside_unless_played(tmp_path):
     prove.build(out, os.environ.get("CC", "cc"), cdir)
     regs = bytes([0, 0, 0, 0x04])
 
-    def case(tier, value):
+    def case(tier, value, switch=True):
         rec = bytes([0xCA, tier]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + bytes([0xF0])
         rec += diff_record([(0x0700, value)]) + bytes([7]) + struct.pack("<HH", 0, 0)
+        rec += bytes([5, 4]) + diff_record([]) if switch else b""      # the absorbed switch to bank 4
         return rec + bytes([6]) + regs + bytes([0xF0, 7]) + diff_record([])
 
     path = out / "cases.bin"
     path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + case(1, 1) + case(2, 1) + case(0, 1)
-                     + case(1, 0))
+                     + case(1, 0) + case(1, 0, switch=False) + case(0, 0, switch=False))
     lines = prove.run_harness(out, path).stdout.split("\n")
-    assert [line.split()[6] for line in lines[:4]] == ["skip", "skip", "FAIL", "ok"], lines[:4]
+    assert [line.split()[6] for line in lines[:6]] == ["skip", "skip", "FAIL", "ok", "skip", "FAIL"], lines[:6]
     assert lines[0].endswith("outside the domain: enters Moldorm_Init outside its domain"), lines[0]
+    assert lines[4].endswith("outside the domain: enters Moldorm_Init (bank 4) with bank 7 mapped"), lines[4]
+
+
+def test_a_flipped_return_sense_lists_the_callers_in_other_files():
+    """Dec 8 (AsmC7b): slice 1 turned Collision_TestPoints from "returns Z" to "returns !Z"; a caller in another
+    file, proven before, still compiled and returned the old sense. protodiff.py lists such callers: a change the
+    compiler cannot see (a flipped flag, a pointer made in-out) is silent, a changed C type is not, and a caller
+    in the defining file is not listed."""
+    pd = load("protodiff")
+    old = pd.signatures("bool Collision_TestPoints(u8 threshold /*A*/, u8 *weapon_index /*Y*/);  /* returns Z */\n"
+                        "void Fireball_Shoot(u8 kind /*A*/, u8 *slot /*X*/);\n"
+                        "void Sprite_HideAll(void);")
+    new = pd.signatures("bool Collision_TestPoints(u8 threshold /*A*/, u8 *weapon_index /*Y*/);  /* returns !Z */\n"
+                        "void Fireball_Shoot(u8 kind /*A*/, u8 *slot /*X in-out*/);\n"
+                        "u8   Sprite_HideAll(void);  /* returns Y */")
+    diff = {n: (old[n], new[n]) for n in old if old[n] != new[n]}
+    assert [n for n in diff if pd.silent(*diff[n])] == ["Collision_TestPoints", "Fireball_Shoot"]
+    assert pd.describe(new["Collision_TestPoints"]) == "bool(A, *Y) returns !Z"
+    files = {"bank1/overlap.c": "bool Collision_TestPoints(u8 threshold /*A*/, u8 *weapon_index /*Y*/)\n{\n"
+                                "    return 0;\n}\n\nbool Collision_Other(void)\n{\n"
+                                "    u8 y;\n    return Collision_TestPoints(4, &y);\n}\n",
+             "bank4/secrets.c": "bool Collision_CheckTileObjWeapon(void)  /* returns Z */\n{\n    u8 y;\n"
+                                "    /* Collision_TestPoints(...) in a comment is no call */\n"
+                                "    return Collision_TestPoints(8, &y);\n}\n"}
+    assert pd.stale_callers(diff, files)["Collision_TestPoints"] == [("Collision_CheckTileObjWeapon",
+                                                                       "bank4/secrets.c")]

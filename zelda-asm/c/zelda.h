@@ -230,7 +230,7 @@ void Link_Unhalt(void);
 void Cave_Init_SetUpTextAndWares(void);  /* clobbers X */
 /* asm:Person_SetUpWithFires  bank 1 $86A3. Places a cave or dungeon person with a standing fire on each
  * side, and halts Link. */
-void Person_SetUpWithFires(u8 a_in /*A*/, u8 person_index /*X*/, u8 y_in /*Y*/);
+void Person_SetUpWithFires(u8 x /*A*/, u8 person_index /*X*/, u8 y /*Y*/);
 
 #define Person_TextAddrs (&MEM[0x8000])  /* asm:Person_TextAddrs  bank 1 $8000; TABLE: address of each person text string in Person_Text; index = text selector (even, 2 bytes per */
 #define Person_Text (&MEM[0x804C])  /* asm:Person_Text  bank 1 $804C; DATA: the text strings of all cave and dungeon persons (1366 bytes). Each byte: bits 0-5 = character */
@@ -490,7 +490,7 @@ void Unused_ReplaceGanonBluePaletteRow_Bank1(void);  /* clobbers X */
 void Ganon_AppendAshesPaletteRow_Bank1(void);  /* clobbers X */
 /* asm:Unused_DrawAshes_Bank1  bank 1 $A200. Never referenced: draws the pile of ashes (frame image $0B) at
  * object slot X's position. */
-void Unused_DrawAshes_Bank1(u8 x_in /*X*/);  /* clobbers X */
+void Unused_DrawAshes_Bank1(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Unused_ActivateRoomItem_Bank1  bank 1 $A208. Never referenced: makes the room item appear (state 0)
  * unless it was already taken. */
 void Unused_ActivateRoomItem_Bank1(void);
@@ -509,22 +509,22 @@ u8   Spawn_CheckTouchedArmosOrGravestone(void);  /* returns X */
 /* ---- bank1/trap-rupee-stash ---- */
 /* asm:RupeeStash_Init_Full  bank 1 $A2E2. Turns the rupee stash object (type $35) into ten rupee objects in
  * object slots $0A-$01. */
-void RupeeStash_Init_Full(u8 x_in /*X*/);  /* clobbers X */
+void RupeeStash_Init_Full(u8 stash_index /*X*/);  /* clobbers X */
 /* asm:Obj_InitSimpleObject  bank 1 $A2FE. Gives object slot X a type and attributes and marks it as already
  * initialized. */
 void Obj_InitSimpleObject(u8 obj_index /*X*/);
 /* asm:Trap_Init_Full  bank 1 $A31A. Turns the trap generator (type $49 or $4A) into six or four traps of
  * type $49 at fixed spots. */
-void Trap_Init_Full(u8 x_in /*X*/);  /* clobbers X */
+void Trap_Init_Full(u8 generator_index /*X*/);  /* clobbers X */
 /* asm:Trap_Update_Full  bank 1 $A34A. Updates one blade trap: waits for Link to line up, charges to the
  * room's middle, creeps back. */
-void Trap_Update_Full(u8 x_in /*X*/);  /* clobbers X */
+void Trap_Update_Full(u8 trap_index /*X*/);  /* clobbers X */
 /* asm:Trap_DrawAndCheckCollisions  bank 1 $A3EB. Shared tail of Trap_Update_Full: tests the collision with
  * Link and draws the trap. */
-void Trap_DrawAndCheckCollisions(u8 x_in /*X*/);  /* clobbers X */
+void Trap_DrawAndCheckCollisions(u8 trap_index /*X*/);  /* clobbers X */
 /* asm:RupeeStash_Update_Full  bank 1 $A3EE. Updates one rupee of the rupee stash: Link takes it by touching
  * it, otherwise it is drawn. */
-void RupeeStash_Update_Full(u8 x_in /*X*/);  /* clobbers X */
+void RupeeStash_Update_Full(u8 rupee_index /*X*/);
 
 #define RupeeStash_RupeeXs (&MEM[0xA2CE])  /* asm:RupeeStash_RupeeXs  bank 1 $A2CE; TABLE: X of each rupee of the rupee stash; index = object slot - 1 (slots $01-$0A); value = ObjX */
 #define RupeeStash_RupeeYs (&MEM[0xA2D8])  /* asm:RupeeStash_RupeeYs  bank 1 $A2D8; TABLE: Y of each rupee of the rupee stash; index = object slot - 1 (slots $01-$0A); value = ObjY */
@@ -3044,7 +3044,7 @@ void Room_SetUpTileObjOW(void);
 void Spawn_AssignPositions(void);  /* clobbers X */
 /* asm:Spawn_IsSafeSpot  bank 5 $8A04. Tests whether an object may spawn where it is: walkable tile, and not
  * close to Link. */
-bool Spawn_IsSafeSpot(u8 obj_index /*X*/, u8 y_in /*Y*/, u8 *y_out /*Y*/);
+bool Spawn_IsSafeSpot(u8 obj_index /*X*/, u8 spot_index /*Y*/, u8 *kept_spot_index /*Y*/);
 /* asm:Spawn_IsFarFromLink  bank 5 $8A13. Tests whether an object is far enough from Link to spawn. */
 bool Spawn_IsFarFromLink(u8 obj_index /*X*/);
 /* asm:Spawn_ReturnUnsafe  bank 5 $8A2D. Shared "not safe" exit of the two tests above: returns C set. */
@@ -3298,7 +3298,7 @@ void Mode9Cellar_Init(void);  /* clobbers X */
 void Unused_DrawObjectNotMirroredOverLink_Bank5(u8 frame_image /*A*/, u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Unused_DrawObjectOverLinkTail_Bank5  bank 5 $9129. Unused shared tail of the copy above (bank 4:
  * Sprite_DrawObjMirroredOverLink after its LDY #$01). */
-void Unused_DrawObjectOverLinkTail_Bank5(u8 frame_image /*A*/, u8 obj_index /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Unused_DrawObjectOverLinkTail_Bank5(u8 frame_image /*A*/, u8 obj_index /*X*/, u8 mirrored /*Y*/);  /* clobbers X */
 
 #define ModeBCave_Init_JumpTable (&MEM[0x9085])  /* asm:ModeBCave_Init_JumpTable  bank 5 $9085; TABLE: mode $B init submode handlers; index = GameSubmode (0-8); value = routine address. */
 #define ModeCShortcut_Init_JumpTable (&MEM[0x909C])  /* asm:ModeCShortcut_Init_JumpTable  bank 5 $909C; TABLE: mode $C init submode handlers; index = GameSubmode (0-8); value = routine address. */
@@ -3429,22 +3429,22 @@ bool Door_WriteFaceTileHorizontally(u8 buf_offset /*X*/, u8 *next_offset /*X*/);
 u8   Door_FindTypeByDirBit(void);
 /* asm:RoomLayout_FillWalls_EndTopWallColumn  bank 5 $A434. RoomLayout_FillWalls, part: a $00 in
  * RoomLayout_UWWallTiles ends a 3-tile top-wall column; steps both pointers on. */
-void RoomLayout_FillWalls_EndTopWallColumn(u8 y_in /*Y*/);  /* clobbers X */
+void RoomLayout_FillWalls_EndTopWallColumn(u8 offset /*Y*/);  /* clobbers X */
 /* asm:RoomLayout_FillWalls_DecBottomPtr  bank 5 $A43C. RoomLayout_FillWalls, part: moves the bottom pointer
  * up one row after a tile pair. */
-void RoomLayout_FillWalls_DecBottomPtr(u8 y_in /*Y*/);  /* clobbers X */
+void RoomLayout_FillWalls_DecBottomPtr(u8 offset /*Y*/);  /* clobbers X */
 /* asm:RoomLayout_FillWalls  bank 5 $A442. Writes the wall outline shared by all dungeon rooms into the play
  * area tile map. */
 void RoomLayout_FillWalls(void);  /* clobbers X */
 /* asm:RoomLayout_FillWalls_LoopTile  bank 5 $A460. RoomLayout_FillWalls pass 1 loop: writes one tile of
  * RoomLayout_UWWallTiles at the top pointer and at the bottom pointer. */
-void RoomLayout_FillWalls_LoopTile(u8 y_in /*Y*/);  /* clobbers X */
+void RoomLayout_FillWalls_LoopTile(u8 offset /*Y*/);  /* clobbers X */
 /* asm:RoomLayout_FillWalls_MovePtrs  bank 5 $A484. RoomLayout_FillWalls, part: adds A to the top pointer; X
  * = 1 moves the bottom pointer up a row, else adds X. */
-void RoomLayout_FillWalls_MovePtrs(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void RoomLayout_FillWalls_MovePtrs(u8 top_step /*A*/, u8 bottom_step /*X*/, u8 offset /*Y*/);  /* clobbers X */
 /* asm:RoomLayout_FillWalls_NextTile  bank 5 $A48E. RoomLayout_FillWalls, part: advances the list pointer;
  * after the last list byte, falls into pass 2 (rotation). */
-void RoomLayout_FillWalls_NextTile(u8 y_in /*Y*/);  /* clobbers X */
+void RoomLayout_FillWalls_NextTile(u8 offset /*Y*/);  /* clobbers X */
 
 /* ---- bank5/lay-out-doors ---- */
 /* asm:Door_LayOut  bank 5 $A4F6. Draws the four doors of the dungeon room RoomId into the play area tile
@@ -3562,7 +3562,7 @@ u8   RoomLayout_CheckTileObj(u8 square_tile /*A*/);  /* clobbers X */
 void RoomLayout_CheckTileObj_Return(void);
 /* asm:RoomLayout_WriteSquareOW  bank 5 $AAF1. Writes one 2 x 2 tile overworld square into the play area tile
  * map. */
-void RoomLayout_WriteSquareOW(u8 square_first_tile /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void RoomLayout_WriteSquareOW(u8 first_tile /*A*/, u8 offset /*Y*/);  /* clobbers X */
 /* asm:RoomLayout_PatchColumnDirectoryForCellar  bank 5 $AB30. Points entry 0 of RoomLayout_ColumnDirectoryOW
  * at the overworld heap 0 or, in a dungeon, at the cellar heap. */
 void RoomLayout_PatchColumnDirectoryForCellar(void);  /* clobbers X */
@@ -4082,7 +4082,7 @@ void StatusBar_UpdateTriforceMarker(void);  /* clobbers X */
  * there lets him through. */
 void Room_CalcNext(void);  /* clobbers X */
 /* asm:Room_CalcNext_Dispatch  bank 7 $E6A1. Second entry: A = door type (table index), Y = direction bit. */
-void Room_CalcNext_Dispatch(u8 a_in /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void Room_CalcNext_Dispatch(u8 door_type /*A*/, u8 dir_bit /*Y*/);  /* clobbers X */
 /* asm:Room_CalcNext_OW  bank 7 $E6B8. OW path of Room_CalcNext: Link's direction with door type 0 (open). */
 void Room_CalcNext_OW(void);  /* clobbers X */
 /* asm:RoomFlags_MarkVisited  bank 7 $E6C6. Sets bit 5 ($20) of the current room's flag byte. */
@@ -4091,7 +4091,7 @@ void RoomFlags_MarkVisited(void);
  * StatusBar_UpdateTriforceMarker. */
 void RoomFlags_MarkVisited_Return(void);
 /* asm:RoomFlags_Get  bank 7 $E6CE. Reads the current room's flag byte. */
-u8   RoomFlags_Get(u8 *y_out /*Y*/);
+u8   RoomFlags_Get(u8 *room_id /*Y*/);
 
 #define Room_CalcNext_JumpTable (&MEM[0xE6A6])  /* asm:Room_CalcNext_JumpTable  bank 7 $E6A6; TABLE: handler per door type for Room_CalcNext; index = door type; value = routine address. */
 #define Util_BitMasks (&MEM[0xE6BE])  /* asm:Util_BitMasks  bank 7 $E6BE; TABLE: single-bit masks; index = bit number 0-7; value = 1 << index. */
@@ -4099,7 +4099,7 @@ u8   RoomFlags_Get(u8 *y_out /*Y*/);
 /* ---- bank7/room-item-draw ---- */
 /* asm:Item_DrawRoomItemOnMonster  bank 7 $E6DD. Moves the room item (object slot $13) onto the monster in
  * object slot 1 and draws it there. */
-void Item_DrawRoomItemOnMonster(u8 x_in /*X*/);  /* clobbers X */
+void Item_DrawRoomItemOnMonster(u8 carrier_index /*X*/);  /* clobbers X */
 /* asm:Item_DrawObject_PopAndReturn  bank 7 $E6E8. Exit of Item_DrawObject when the item is not drawn this
  * frame: drops the saved item id, returns. */
 void Item_DrawObject_PopAndReturn(void);  /* part of Item_DrawObject: never called */
@@ -4108,15 +4108,15 @@ void Item_DrawObject_PopAndReturn(void);  /* part of Item_DrawObject: never call
 void Item_MoveAndDrawRoomItem(void);  /* clobbers X */
 /* asm:Item_DrawRoomItemAtSlot  bank 7 $E70C. Draws the room item (RoomItemId) at the position of object slot
  * X; falls into Item_DrawObject. */
-void Item_DrawRoomItemAtSlot(u8 x_in /*X*/);  /* clobbers X */
+void Item_DrawRoomItemAtSlot(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Item_DrawObject  bank 7 $E70E. Draws item id A at the position of object slot X, flashing while its
  * lifetime byte is >= $F0. */
 void Item_DrawObject(u8 item_id /*A*/, u8 x_in /*X*/);  /* clobbers X */
 /* asm:Item_DrawInInventory  bank 7 $E735. Draws the item of an item slot as Link owns it: palette base = the
  * inventory value of the slot. */
-void Item_DrawInInventory(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Item_DrawInInventory(u8 slot /*X*/, u8 image_slot /*Y*/);  /* clobbers X */
 /* asm:Item_DrawBySlot  bank 7 $E73A. Picks the sprite palette for an item slot and writes its sprites. */
-void Item_DrawBySlot(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Item_DrawBySlot(u8 slot /*X*/, u8 image_slot /*Y*/);  /* clobbers X */
 
 /* ---- bank7/status-bar-lift-item ---- */
 /* asm:StatusBar_SelectAndDrawPotion  bank 7 $E783. Switches the selection from the letter to the potion
@@ -4653,7 +4653,7 @@ void Whirlwind_Update(u8 obj_index /*X*/);  /* clobbers X */
 void RupeeStash_Init(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:RupeeStash_Update  bank 7 $FE50. Rupee stash ($35) update: switches to bank 1 and jumps to
  * RupeeStash_Update_Full. */
-void RupeeStash_Update(u8 obj_index /*X*/);  /* clobbers X */
+void RupeeStash_Update(u8 obj_index /*X*/);
 /* asm:Trap_Init  bank 7 $FE58. Trap ($49, $4A) init: switches to bank 1 and jumps to Trap_Init_Full. */
 void Trap_Init(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Trap_Update  bank 7 $FE60. Trap ($49, $4A) update: switches to bank 1 and jumps to Trap_Update_Full. */

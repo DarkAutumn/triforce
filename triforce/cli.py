@@ -545,7 +545,7 @@ def main(argv=None):
     sub.add_parser('eval-batch', help="python -m triforce.eval_batch NAME ... (evaluations and chain segments in "
                                       "one log folder, one after another, niced)")
     sub.add_parser('room-stats', help="python -m triforce.room_stats TAG ... (per-room chain and eval statistics "
-                                      "by scope: full run, segments, room only)")
+                                      "by scope: game-start, segments, room only)")
     sub.add_parser('convert-model', help="python -m triforce.convert RUN_DIR... | --promoted --out DIR (widen "
                                          "observation schema 5 checkpoints to this code's observation)")
     sub.add_parser('select-checkpoint', help="python -m triforce.select_checkpoint FAMILY RUN ... (choose a run's "
