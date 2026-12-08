@@ -48,8 +48,7 @@ void Gibdo_Update(u8 gibdo_index /*X*/)  /* clobbers X */
     Collision_CheckMonsterVsWeaponsAndLink(gibdo_index, Unused);
     Anim_AdvanceAnimCounterAndSetObjPosForSpriteDescriptor(FramesPerAnimFrame, gibdo_index);
     Anim_SetObjHFlipForSpriteDescriptor(gibdo_index);     /* flip on animation frame 1 */
-    u8 x_out, y_out;
-    Anim_DrawObjectNotMirrored(GibdoImage, gibdo_index, &x_out, &y_out);
+    Anim_DrawObjectNotMirrored(GibdoImage, gibdo_index);
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -75,6 +74,5 @@ void Darknut_Update(u8 darknut_index /*X*/)  /* clobbers X */
         if (dir == Dir_Up)
             FlipHorizontally++;
     }
-    u8 x_out, y_out;
-    Anim_DrawObjectNotMirrored(image, darknut_index, &x_out, &y_out);
+    Anim_DrawObjectNotMirrored(image, darknut_index);
 }
