@@ -67,8 +67,8 @@ Contents (generated; `L` = line in this file):
 
 Every monster section has the same eight labelled lines in the same order. Numbers are raw values from the tables and routines linked at the end of each bullet; object type ids are hex.
 
-- **Types**: the object type id in `ObjType` of the monster's object slot (`$01`-`$0B`); it indexes the update and init tables, whose rows name every type. [`Obj_Update_JumpTable`](src/bank7/object-update-table.asm#L172), [`Obj_Init_JumpTable`](src/bank7/object-init-table.asm#L177)
-- **HP**: one nibble per type in the HP table (even type = high nibble, odd = low); `ObjHP` starts as nibble x `$10`. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105), [`Obj_ExtractStartHp`](src/bank4/drop-items.asm#L62)
+- **Types**: the object type id in `ObjType` of the monster's object slot (`$01`-`$0B`); it indexes the update and init tables, whose rows name every type. [`Obj_Update_JumpTable`](src/bank7/object-update-table.asm#L174), [`Obj_Init_JumpTable`](src/bank7/object-init-table.asm#L177)
+- **HP**: one nibble per type in the HP table (even type = high nibble, odd = low); `ObjHP` starts as nibble x `$10`. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107), [`Obj_ExtractStartHp`](src/bank4/drop-items.asm#L62)
 - Weapon damage uses the same units: sword and sword beam `$10` wooden, `$20` white, `$40` magic; rod swing `$20`; magic shot `$20`; arrow `$20` wooden, `$40` silver; bomb `$40`; fire `$10`; boomerang 0. A monster dies when HP < damage or HP - damage = 0. [`Damage_DealToMonster`](src/bank1/weapon-damage-death.asm#L181), [`Sword_DamagePoints`](src/bank1/sword-bomb-arrow-collision.asm#L182)
 - **Damage to Link**: one byte per type, low nibble = whole hearts, `$80` = half a heart; written here as the 16-bit amount (`$0100` = one heart, `$0080` = half). Each ring grade halves it: blue ring 1/2, red ring 1/4. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200), [`Link_BeHarmed`](src/bank1/link-collision-harm.asm#L193)
 - **Weapons**: damage type bits are 1 sword, rod swing and sword beam; 2 boomerang; 4 arrow; 8 bomb; `$10` magic shot; `$20` fire. A bit set in the monster's invincibility mask makes that weapon harmless. The mask is `$00` unless a type's code stores one (room entry zeroes it; no monster of this part writes it). [`Damage_HandleWeaponHit`](src/bank1/weapon-damage-death.asm#L127), [`ObjInvincibilityMask`](src/Variables.inc#L343), [`Util_ClearRam0300UpTo`](src/bank7/ppu-tablejump-input.asm#L162)
@@ -81,7 +81,7 @@ Every monster section has the same eight labelled lines in the same order. Numbe
 - Which monsters steer by the chase target, which by Link's real position and which by neither, with what that means for following one on its line, walking beside it and the point (128, 128) where Link and his mirror coincide: [mechanics.md](mechanics.md) "Who chases what". [`Wanderer_MoveAndTurn`](src/bank4/walker-wanderer-common.asm#L224), [`Goriya_Update`](src/bank4/goriya.asm#L45)
 - "Clock" is `InvClock` = 1, from a dropped clock until Link leaves the room: no touch or shot is tested against Link; what each monster still does is in its section. [`Link_CheckMonsterTouch`](src/bank1/link-collision-harm.asm#L48), [`Link_ResetStateAndClock`](src/bank7/init-mode-dispatch.asm#L354)
 - **Spawn**: room entry writes the room's monster types to slots 1..count; positions come from fixed spot lists, or in rooms with the edge attribute monsters walk in from the screen edge one at a time. Rooms per type: `data/levelblock-ow.md`, `data/objlists.md`. [`Room_EnterCommon`](src/bank5/enter-room.asm#L143), [`Spawn_AssignPositions`](src/bank5/spawn-positions.asm#L64), [`Obj_Init@InitMonsterFromEdge`](src/bank7/object-init-table.asm#L79)
-- During the spawn cloud (metastate 1-3) a monster's update does not run and nothing is tested against it: it cannot hurt or be hurt. [`Obj_Update`](src/bank7/object-update-table.asm#L120), [`Obj_AnimateMetastate`](src/bank7/object-animation.asm#L54)
+- During the spawn cloud (metastate 1-3) a monster's update does not run and nothing is tested against it: it cannot hurt or be hurt. [`Obj_Update`](src/bank7/object-update-table.asm#L122), [`Obj_AnimateMetastate`](src/bank7/object-animation.asm#L54)
 - First facing of a walker: its init, on the slot's first frame and before the spawn cloud, faces it vertically toward the chase target when (target Y - Y) < (target X - X), both taken as unsigned bytes (a target up or to the left counts as far), else horizontally away from it. That facing lasts only through the cloud: a wanderer is on a grid point with its turn timer at 0 on its first frame out, so it turns toward the chase target at once; a Goriya or Lynel keeps it until its first grid point (trace: 19 of 19 cloud facings matched the unsigned rule against the chase target of the init frame, once the mirrored point; all 8 wanderers faced the target after their first update). [`Walker_Init`](src/bank4/walker-wanderer-common.asm#L113), [`Wanderer_MoveAndTurn`](src/bank4/walker-wanderer-common.asm#L224), [`Goriya_Update`](src/bank4/goriya.asm#L45)
 - **Drops** names the drop group explained in `# Drop tables`. To reach the code: every label starts with its subject, so `grep -P "^Zora_" index/symbols.tsv` lists a monster's routines; shared movement is under `Wanderer_`, `Walker_`, `Shooter_`, `Jumper_`, `Burrower_`, `Flyer_`. [`Drop_SetUpItem`](src/bank4/drop-items.asm#L157), [`Wanderer_MoveAndTurn`](src/bank4/walker-wanderer-common.asm#L224)
 
@@ -110,10 +110,10 @@ When a monster's death sparkle ends, its object slot becomes a dropped item obje
 
 - The table item is entry group x 10 + `WorldKillCycle`; item ids `$22` heart, `$18` rupee, `$0F` 5 rupees, `$23` fairy, `$21` clock, `$00` bomb. [`Drop_ItemTable`](src/bank4/drop-items.asm#L132), [`Drop_GroupRowOffsets`](src/bank4/drop-items.asm#L117)
 - Bombs come only from group 2 (columns 1, 6, 8); clocks from group 1 column 6 and group 2 column 3. [`Drop_ItemTable`](src/bank4/drop-items.asm#L132)
-- `WorldKillCycle` counts 0-9 and wraps. It advances by 1 when a death sparkle ends, just before the lookup: a death that ends with the cycle reading N uses column N + 1 (9 uses 0). [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308), [`Drop_SetUpItem@LookUpItem`](src/bank4/drop-items.asm#L216)
-- Types `$5D` (dead dummy), `$14` (child Gel) and `$1C` (red Keese) do not advance the cycle; the other no-drop types (Gel `$15`, Keese `$1B` and `$1D`, Like-Like) do. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
+- `WorldKillCycle` counts 0-9 and wraps. It advances by 1 when a death sparkle ends, just before the lookup: a death that ends with the cycle reading N uses column N + 1 (9 uses 0). [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310), [`Drop_SetUpItem@LookUpItem`](src/bank4/drop-items.asm#L216)
+- Types `$5D` (dead dummy), `$14` (child Gel) and `$1C` (red Keese) do not advance the cycle; the other no-drop types (Gel `$15`, Keese `$1B` and `$1D`, Like-Like) do. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 - The cycle survives room changes, damage, death and saving; only a console reset zeroes it. [`WorldKillCycle`](src/Variables.inc#L468), [`Reset_ClearRam`](src/bank5/save-ram-clear-ram.asm#L81)
-- The sparkle runs metastates `$10`-`$14`, three steps of 6 frames: the drop is decided about 19 frames after the killing hit. [`Obj_AnimateMetastate`](src/bank7/object-animation.asm#L54), [`Obj_UpdateMetastate`](src/bank7/object-update-table.asm#L285)
+- The sparkle runs metastates `$10`-`$14`, three steps of 6 frames: the drop is decided about 19 frames after the killing hit. [`Obj_AnimateMetastate`](src/bank7/object-animation.asm#L54), [`Obj_UpdateMetastate`](src/bank7/object-update-table.asm#L287)
 - Random test: an unforced item appears only when `Random,X` (X = the dead monster's object slot) is below the group's rate; otherwise the slot is freed. [`Drop_SetUpItem@RandomlyCancel`](src/bank4/drop-items.asm#L253), [`Drop_GroupRates`](src/bank4/drop-items.asm#L122)
 - Fairy at 16 kills: `WorldKillCount` goes up by 1 the moment any killing hit lands (every type, no cap); a death that ends while it reads exactly `$10` drops a fairy with no random test, whatever the group. [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216), [`Drop_SetUpItem@LookUpItem`](src/bank4/drop-items.asm#L216)
 - The count is read when the sparkle ends, not at the hit: a 17th kill landed before the 16th's sparkle ends loses the fairy, and every death that ends while it reads `$10` gives one. [`Drop_SetUpItem@LookUpItem`](src/bank4/drop-items.asm#L216)
@@ -133,11 +133,11 @@ When a monster's death sparkle ends, its object slot becomes a dropped item obje
 # Octorok (red, blue; slow, fast)
 
 **Types**
-- `$07` red slow, `$08` red fast, `$09` blue slow, `$0A` blue fast; one update routine for all four. [`Octorok_Update`](src/bank4/octorok.asm#L48), [`Obj_Update_JumpTable`](src/bank7/object-update-table.asm#L172)
+- `$07` red slow, `$08` red fast, `$09` blue slow, `$0A` blue fast; one update routine for all four. [`Octorok_Update`](src/bank4/octorok.asm#L48), [`Obj_Update_JumpTable`](src/bank7/object-update-table.asm#L174)
 - Attribute `$05`: draws itself and tests its own collisions every frame; turns around after hitting Link. [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70)
 
 **HP**
-- Red `$10`: one hit of any sword, beam, arrow, bomb, fire or rod. Blue `$20`: 2 wooden sword hits, 1 white or magic. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105), [`Sword_DamagePoints`](src/bank1/sword-bomb-arrow-collision.asm#L182)
+- Red `$10`: one hit of any sword, beam, arrow, bomb, fire or rod. Blue `$20`: 2 wooden sword hits, 1 white or magic. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107), [`Sword_DamagePoints`](src/bank1/sword-bomb-arrow-collision.asm#L182)
 
 **Damage to Link**
 - Touch `$0080` (half a heart) for all four types. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200)
@@ -179,7 +179,7 @@ When a monster's death sparkle ends, its object slot becomes a dropped item obje
 - `$0D` blue, `$0E` red; both run the jumper routine shared with the Boulder. Attribute `$81`. [`Jumper_Update`](src/bank4/tektite-boulder.asm#L166), [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70)
 
 **HP**
-- `$10` for both: any damaging weapon kills in one hit. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- `$10` for both: any damaging weapon kills in one hit. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 
 **Damage to Link**
 - Touch `$0080` (half a heart) for both. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200)
@@ -217,7 +217,7 @@ When a monster's death sparkle ends, its object slot becomes a dropped item obje
 - `$0F` Blue Leever, `$10` Red Leever; separate update routines, shared burrower drawing. Attribute `$01`. [`Leever_UpdateBlue`](src/bank4/leever.asm#L79), [`Leever_UpdateRed`](src/bank4/leever.asm#L252), [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70)
 
 **HP**
-- Blue `$40`: 4 wooden sword hits, 2 white, 1 magic. Red `$20`: 2 wooden, 1 white or magic. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- Blue `$40`: 4 wooden sword hits, 2 white, 1 magic. Red `$20`: 2 wooden, 1 white or magic. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 
 **Damage to Link**
 - Touch: blue `$0100` (one heart), red `$0080` (half a heart). [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200)
@@ -255,7 +255,7 @@ When a monster's death sparkle ends, its object slot becomes a dropped item obje
 - `$1A`. Attribute `$01`: its update draws it and chooses which collisions to test. [`Peahat_Update`](src/bank4/flying-ghini-peahat.asm#L101), [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70)
 
 **HP**
-- `$20`: 2 wooden sword hits, 1 white or magic. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- `$20`: 2 wooden sword hits, 1 white or magic. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 
 **Damage to Link**
 - Touch `$0080` (half a heart), tested in every flight state. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200), [`Peahat_Update`](src/bank4/flying-ghini-peahat.asm#L101)
@@ -293,7 +293,7 @@ When a monster's death sparkle ends, its object slot becomes a dropped item obje
 - `$03` blue, `$04` red. Attribute `$00`: the object loop draws it and tests its collisions every frame; it turns around after hitting Link. [`Moblin_Update`](src/bank4/moblin-lynel-shooting.asm#L55), [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70)
 
 **HP**
-- Blue `$30`: 3 wooden sword hits, 2 white, 1 magic. Red `$20`: 2 wooden, 1 white or magic. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- Blue `$30`: 3 wooden sword hits, 2 white, 1 magic. Red `$20`: 2 wooden, 1 white or magic. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 
 **Damage to Link**
 - Touch `$0080` (half a heart) for both. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200)
@@ -328,7 +328,7 @@ When a monster's death sparkle ends, its object slot becomes a dropped item obje
 - `$01` blue, `$02` red. Attribute `$00`: drawn and collision-tested by the object loop every frame; turns around after hitting Link. [`Lynel_Update`](src/bank4/moblin-lynel-shooting.asm#L69), [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70)
 
 **HP**
-- Blue `$60`: 6 wooden sword hits, 3 white, 2 magic. Red `$40`: 4 wooden, 2 white, 1 magic. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- Blue `$60`: 6 wooden sword hits, 3 white, 2 magic. Red `$40`: 4 wooden, 2 white, 1 magic. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 
 **Damage to Link**
 - Touch: blue `$0200` (2 hearts), red `$0100` (1 heart). [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200)
@@ -364,7 +364,7 @@ When a monster's death sparkle ends, its object slot becomes a dropped item obje
 - `$11`. Attribute `$81`: draws itself and tests its own collisions; does not turn after hitting Link. [`Zora_Update`](src/bank4/zora-ow-inits.asm#L301), [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70)
 
 **HP**
-- `$20`: 2 wooden sword hits, 1 white or magic; one arrow, bomb, rod hit or magic shot. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- `$20`: 2 wooden sword hits, 1 white or magic; one arrow, bomb, rod hit or magic shot. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 - HP is not kept across a dive: the object is destroyed when it submerges and a new one with `$20` is created. [`Zora_Update@DestroyIfDived`](src/bank4/zora-ow-inits.asm#L324), [`Zora_TrySpawn`](src/bank4/zora-ow-inits.asm#L77)
 
 **Damage to Link**
@@ -397,7 +397,7 @@ When a monster's death sparkle ends, its object slot becomes a dropped item obje
 
 **Drops**
 - In no list: group 3 (41%). [`Drop_SetUpItem`](src/bank4/drop-items.asm#L157)
-- A killed Zora advances `WorldKillCycle` but is not added to `RoomKillCount`. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
+- A killed Zora advances `WorldKillCycle` but is not added to `RoomKillCount`. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 
 **Notes**
 - A killed Zora leaves `IsZoraActive` set: no Zora appears again until the room is re-entered (trace, death forced by a RAM write: none in 800 frames). [`Zora_Update`](src/bank4/zora-ow-inits.asm#L301), [`IsZoraActive`](src/Variables.inc#L430)
@@ -409,7 +409,7 @@ When a monster's death sparkle ends, its object slot becomes a dropped item obje
 - `$1E`. Attribute `$01`: draws itself and tests its own collisions; turns around after hitting Link. [`Armos_Update`](src/bank4/ghini-armos.asm#L304), [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70)
 
 **HP**
-- `$30`: 3 wooden sword hits, 2 white, 1 magic. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- `$30`: 3 wooden sword hits, 2 white, 1 magic. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 
 **Damage to Link**
 - Touch `$0100` (one heart), also while it fades in (on the frames it is drawn). [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200), [`Armos_DrawAndCheckCollisions`](src/bank4/ghini-armos.asm#L332)
@@ -432,10 +432,10 @@ When a monster's death sparkle ends, its object slot becomes a dropped item obje
 
 **Drops**
 - None: a dying Armos is changed to type `$5D` (dead dummy), a no-drop type. [`Armos_DrawAndCheckCollisions`](src/bank4/ghini-armos.asm#L332), [`Drop_NoDropTypes`](src/bank4/drop-items.asm#L96)
-- Its death advances neither `WorldKillCycle` nor `RoomKillCount`. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
+- Its death advances neither `WorldKillCycle` nor `RoomKillCount`. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 
 **Notes**
-- The kill still counts at the hit in `WorldKillCount` and `HelpDropCount`: Armos kills move the fairy and help-drop counters without moving the drop column. [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216), [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
+- The kill still counts at the hit in `WorldKillCount` and `HelpDropCount`: Armos kills move the fairy and help-drop counters without moving the drop column. [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216), [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 - The fast Armos (q-speed `$60`, 1.5 px/frame) moves at Link's walking speed; which speed it gets is decided once, by one random byte at wake-up. [`Armos_InitOrFlyingGhiniFadeIn@UseChosenTile`](src/bank4/ghini-armos.asm#L237), [`Obj_MoveByQSpeed`](src/bank7/walker-move.asm#L244)
 
 # Ghini (and flying Ghini)
@@ -444,7 +444,7 @@ When a monster's death sparkle ends, its object slot becomes a dropped item obje
 - `$21` Ghini, `$22` flying Ghini (released from a gravestone). Attribute `$81` for both. [`Ghini_Update`](src/bank4/ghini-armos.asm#L56), [`Ghini_UpdateFlying`](src/bank4/flying-ghini-peahat.asm#L45), [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70)
 
 **HP**
-- Ghini `$90`: 9 wooden sword hits, 5 white, 3 magic. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- Ghini `$90`: 9 wooden sword hits, 5 white, 3 magic. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 - Flying Ghini: its HP nibble (`$F`) is never used, because no weapon is tested against it. [`Ghini_DrawAndCheckLinkCollision`](src/bank4/ghini-armos.asm#L91)
 
 **Damage to Link**
@@ -469,10 +469,10 @@ When a monster's death sparkle ends, its object slot becomes a dropped item obje
 
 **Drops**
 - Both types: group 1 (59%). [`Drop_Group1Types`](src/bank4/drop-items.asm#L105)
-- Flying Ghinis killed by the Ghini's death each go through the drop code (kill cycle +1, `RoomKillCount` +1, own random test) but are not counted in `WorldKillCount` or `HelpDropCount`. So with `WorldKillCount` at 15, the Ghini's kill makes it `$10` and every death that ends meanwhile, its own and each flying Ghini's, drops a fairy (trace, overworld room `$21`: five flying Ghinis and the Ghini, six fairies). [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308), [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
+- Flying Ghinis killed by the Ghini's death each go through the drop code (kill cycle +1, `RoomKillCount` +1, own random test) but are not counted in `WorldKillCount` or `HelpDropCount`. So with `WorldKillCount` at 15, the Ghini's kill makes it `$10` and every death that ends meanwhile, its own and each flying Ghini's, drops a fairy (trace, overworld room `$21`: five flying Ghinis and the Ghini, six fairies). [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310), [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
 
 **Notes**
-- A flying Ghini still fading in when the Ghini dies survives: its init keeps running until the fade ends and then resets the metastate. [`Obj_Update`](src/bank7/object-update-table.asm#L120), [`Ghini_FinishFlyingFadeIn`](src/bank4/ghini-armos.asm#L286)
+- A flying Ghini still fading in when the Ghini dies survives: its init keeps running until the fade ends and then resets the metastate. [`Obj_Update`](src/bank7/object-update-table.asm#L122), [`Ghini_FinishFlyingFadeIn`](src/bank4/ghini-armos.asm#L286)
 - Killing the room's one Ghini removes every released flying Ghini at once; with it dead, later ones cannot be killed at all. [`Ghini_Update`](src/bank4/ghini-armos.asm#L56)
 
 # Boulder
@@ -481,7 +481,7 @@ When a monster's death sparkle ends, its object slot becomes a dropped item obje
 - `$1F` boulder spawner (invisible, no collisions), `$20` Boulder. Attribute `$81`. [`Boulder_UpdateSpawner`](src/bank4/tektite-boulder.asm#L62), [`Jumper_Update`](src/bank4/tektite-boulder.asm#L166), [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70)
 
 **HP**
-- HP nibble `$F` for both, never used: no weapon is tested against either. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105), [`Jumper_AnimateAndCheckCollisions@DrawBoulder`](src/bank4/tektite-boulder.asm#L423)
+- HP nibble `$F` for both, never used: no weapon is tested against either. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107), [`Jumper_AnimateAndCheckCollisions@DrawBoulder`](src/bank4/tektite-boulder.asm#L423)
 
 **Damage to Link**
 - Boulder touch `$0080` (half a heart). [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200), [`Obj_DrawNotMirroredAndCheckLinkCollision`](src/bank4/ghini-armos.asm#L132)
@@ -514,11 +514,11 @@ When a monster's death sparkle ends, its object slot becomes a dropped item obje
 An 8-way flyer with no tile collision. All three colours run the same update; only the start speed differs.
 
 **Types**
-- `$1B` blue, `$1C` red, `$1D` black; one update routine for all three. [`Keese_Update`](src/bank4/bubble-keese.asm#L163) [`Obj_Update_JumpTable`](src/bank7/object-update-table.asm#L172)
+- `$1B` blue, `$1C` red, `$1D` black; one update routine for all three. [`Keese_Update`](src/bank4/bubble-keese.asm#L163) [`Obj_Update_JumpTable`](src/bank7/object-update-table.asm#L174)
 - Blue uses its own init; red and black call the blue init and then raise the start speed. [`Keese_InitBlue`](src/bank4/bubble-keese.asm#L57) [`Keese_InitRedOrBlack`](src/bank4/bubble-keese.asm#L77)
 
 **HP**
-- HP nibble 0 for all three: `ObjHP` starts at `$00`. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- HP nibble 0 for all three: `ObjHP` starts at `$00`. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 
 **Damage to Link**
 - Touch: table byte `$80` = half a heart (`$0080`) with no ring; each ring grade halves it. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200) [`Link_BeHarmed`](src/bank1/link-collision-harm.asm#L193)
@@ -556,7 +556,7 @@ An 8-way flyer with no tile collision. All three colours run the same update; on
 
 **Notes**
 - Kills: every Keese death adds 1 to `WorldKillCount` and `HelpDropCount` when the killing hit lands. [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
-- A blue or black Keese death advances `WorldKillCycle` (the drop table column) and `RoomKillCount`; a red Keese (`$1C`) death advances neither. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
+- A blue or black Keese death advances `WorldKillCycle` (the drop table column) and `RoomKillCount`; a red Keese (`$1C`) death advances neither. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 - The flying Gleeok head is initialized through the blue Keese init. [`Keese_InitBlue`](src/bank4/bubble-keese.asm#L57)
 - A turn toward the chase target tries counter-clockwise, straight and clockwise, and falls back to one step clockwise: of the 40 pairs of facing and target direction that need a turn, 36 turn clockwise, 12 of them the long way round, and every turn toward a target above the flyer is clockwise (trace, level 1 room `$72`: all 227 turn chances of the Keese matched, 126 clockwise and 10 counter-clockwise turns). Peahats and flying Ghinis chase with the same routine. [`Dir_TurnObjTowardTarget8`](src/bank4/fairy-flyer-common.asm#L407) [`Flyer_State2Chase`](src/bank4/fairy-flyer-common.asm#L377)
 - After a dropped fairy sets `FlyerMaxSpeedFrac` to `$A0`, a Keese already cruising at `$C0` can no longer slow down: the slow-down state compares the speed with the same byte and returns to state 1 after one step while the speed AND `$E0` is still `$A0` or more, so the Keese flies on at `$A0`-`$BF` and practically never rests again during the visit (trace, level 5 room `$27`: with the fairy the Keese never landed in 4000 frames; without it they rested 635 frames). The fairy accelerates only in its first 32 frames, so a later `$C0` written by a Keese init does not speed it up. [`Flyer_State4SlowDown`](src/bank4/fairy-flyer-common.asm#L200) [`Flyer_CompareMaxSpeed`](src/bank4/fairy-flyer-common.asm#L234) [`Fairy_Init`](src/bank4/fairy-flyer-common.asm#L82)
@@ -570,7 +570,7 @@ The small blob. Type `$15` is placed by rooms; type `$14` is the child a Zol spl
 - Attribute byte `$43`: drawn and collided at half width (middle point X + 4, Y + 8). [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70) [`Obj_GetMiddle`](src/bank1/monster-collisions.asm#L173)
 
 **HP**
-- HP nibble 0 for both: `ObjHP` starts at `$00`. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- HP nibble 0 for both: `ObjHP` starts at `$00`. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 
 **Damage to Link**
 - Touch: table byte `$80` = half a heart (`$0080`) with no ring; each ring grade halves it. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200) [`Link_BeHarmed`](src/bank1/link-collision-harm.asm#L193)
@@ -592,14 +592,14 @@ The small blob. Type `$15` is placed by rooms; type `$14` is the child a Zol spl
 **Spawn**
 - Type `$15` comes from the room's monster list with a spawn cloud and starts in state 2, skipping the dash. [`Gel_Init`](src/bank4/zol-gel.asm#L235) [`Room_EnterCommon`](src/bank5/enter-room.asm#L143)
 - Type `$14` is created in pairs by a splitting Zol, at the Zol's position, in state 0. [`Zol_CreateChildGel`](src/bank4/zol-gel.asm#L147) [`Zol_State2Split`](src/bank4/zol-gel.asm#L113)
-- A child Gel first shows the spawn cloud; its update and collisions do not run until the cloud ends. [`Obj_Update`](src/bank7/object-update-table.asm#L120) [`Obj_AnimateMetastate`](src/bank7/object-animation.asm#L54)
+- A child Gel first shows the spawn cloud; its update and collisions do not run until the cloud ends. [`Obj_Update`](src/bank7/object-update-table.asm#L122) [`Obj_AnimateMetastate`](src/bank7/object-animation.asm#L54)
 
 **Drops**
 - Never drop anything: `$14` and `$15` are in the no-drop list. [`Drop_NoDropTypes`](src/bank4/drop-items.asm#L96)
 
 **Notes**
 - Every Gel death adds 1 to `WorldKillCount` and `HelpDropCount` when the hit lands. [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
-- A child Gel (`$14`) death advances neither `WorldKillCycle` nor `RoomKillCount`; a type `$15` death advances both. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
+- A child Gel (`$14`) death advances neither `WorldKillCycle` nor `RoomKillCount`; a type `$15` death advances both. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 - Drawn 4 pixels right of its X, sprite palette 3, image changing every 2 frames. [`Gel_Update`](src/bank4/zol-gel.asm#L244)
 
 # Zol
@@ -610,7 +610,7 @@ The large blob. A hit that does not kill it turns it into two child Gels.
 - `$13`. [`Zol_Update`](src/bank4/zol-gel.asm#L57)
 
 **HP**
-- HP nibble 2: `ObjHP` starts at `$20`. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- HP nibble 2: `ObjHP` starts at `$20`. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 
 **Damage to Link**
 - Touch: table byte `$01` = one heart (`$0100`) with no ring; each ring grade halves it. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200) [`Link_BeHarmed`](src/bank1/link-collision-harm.asm#L193)
@@ -644,8 +644,8 @@ The large blob. A hit that does not kill it turns it into two child Gels.
 - Split: no drop from the Zol (its slot is freed without a death) and none from the child Gels. [`Zol_State2Split`](src/bank4/zol-gel.asm#L113) [`Drop_NoDropTypes`](src/bank4/drop-items.asm#L96)
 
 **Notes**
-- A split Zol is not a kill: no counter moves for it, and its child Gels advance neither `WorldKillCycle` nor `RoomKillCount`. [`Zol_State2Split`](src/bank4/zol-gel.asm#L113) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
-- A Zol killed outright advances `WorldKillCycle` and `RoomKillCount` once. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
+- A split Zol is not a kill: no counter moves for it, and its child Gels advance neither `WorldKillCycle` nor `RoomKillCount`. [`Zol_State2Split`](src/bank4/zol-gel.asm#L113) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
+- A Zol killed outright advances `WorldKillCycle` and `RoomKillCount` once. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 - The first Gel reuses the Zol's freed slot. If no slot in `$01`-`$0B` is free for the second, the unchecked result leaves Y = 0 and Link's `ObjState`, `ObjGridOffset` and `ObjDir` are overwritten: Link faces the second Gel's direction (right or down) and a swing in progress ends (trace, level 3 room `$7B`: on the sixth split with all 11 slots in use Link's facing changed from up to down on the split frame). [`Zol_CreateChildGel`](src/bank4/zol-gel.asm#L147) [`Zol_State2Split`](src/bank4/zol-gel.asm#L113)
 - The Vire's state 1 is the same slide routine. [`Zol_State1Slide`](src/bank4/zol-gel.asm#L98)
 
@@ -698,7 +698,7 @@ The skeleton: a plain wanderer in Q1; in Q2 it also fires sword shots.
 - `$2A`. [`Stalfos_Update`](src/bank4/stalfos.asm#L43)
 
 **HP**
-- HP nibble 2: `ObjHP` starts at `$20`, in both quests. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- HP nibble 2: `ObjHP` starts at `$20`, in both quests. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 
 **Damage to Link**
 - Touch: table byte `$80` = half a heart (`$0080`) with no ring; each ring grade halves it. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200) [`Link_BeHarmed`](src/bank1/link-collision-harm.asm#L193)
@@ -740,11 +740,11 @@ The skeleton: a plain wanderer in Q1; in Q2 it also fires sword shots.
 A walker that throws a boomerang and stands still until it comes back. Lynel and Armos reuse its movement routine.
 
 **Types**
-- `$05` blue (sprite palette 1), `$06` red (sprite palette 2); one update routine. [`Goriya_Update`](src/bank4/goriya.asm#L45) [`Obj_Update_JumpTable`](src/bank7/object-update-table.asm#L172)
+- `$05` blue (sprite palette 1), `$06` red (sprite palette 2); one update routine. [`Goriya_Update`](src/bank4/goriya.asm#L45) [`Obj_Update_JumpTable`](src/bank7/object-update-table.asm#L174)
 - The hungry Grumble Goriya is a different object (type `$36`) with its own code. [`Grumble_Update`](src/bank7/object-stubs-destroy-monster.asm#L106)
 
 **HP**
-- Blue: nibble 5, `ObjHP` `$50`. Red: nibble 3, `ObjHP` `$30`. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- Blue: nibble 5, `ObjHP` `$50`. Red: nibble 3, `ObjHP` `$30`. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 
 **Damage to Link**
 - Touch: blue `$01` = one heart (`$0100`); red `$80` = half a heart (`$0080`), with no ring; each ring grade halves it. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200) [`Link_BeHarmed`](src/bank1/link-collision-harm.asm#L193)
@@ -754,7 +754,7 @@ A walker that throws a boomerang and stands still until it comes back. Lynel and
 - A Goriya reverses its direction after touching Link (attribute byte `$00`, bit `$80` clear). [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70) [`Shove_Begin`](src/bank1/shove-knockback.asm#L65)
 
 **Weapons**
-- Every weapon damages it; hits to kill blue / red: wooden sword or fire (`$10`) 5 / 3; white sword, rod, magic shot, wooden arrow (`$20`) 3 / 2; magic sword, bomb, silver arrow (`$40`) 2 / 1. [`Damage_DealToMonster`](src/bank1/weapon-damage-death.asm#L181) [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- Every weapon damages it; hits to kill blue / red: wooden sword or fire (`$10`) 5 / 3; white sword, rod, magic shot, wooden arrow (`$20`) 3 / 2; magic sword, bomb, silver arrow (`$40`) 2 / 1. [`Damage_DealToMonster`](src/bank1/weapon-damage-death.asm#L181) [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 - Link's boomerang stuns it: stun timer `$10` (10-frame units), damage 0; a stunned Goriya neither moves nor throws, and its touch does not hurt. [`Collision_CheckWeaponPointVsMonster`](src/bank1/weapon-damage-death.asm#L82) [`Link_CheckMonsterTouch`](src/bank1/link-collision-harm.asm#L48)
 - Invincibility mask `$00`: zeroed on room entry, never written by Goriya code. [`Room_EnterCommon`](src/bank5/enter-room.asm#L143) [`ObjInvincibilityMask`](src/Variables.inc#L343)
 - Attribute `$00`: the play-mode object loop, not the Goriya's update, draws it and runs its collision pass, so it can be hit while waiting for its boomerang. [`Mode5Play_UpdateWorld@LoopObject`](src/bank7/mode5-play-update.asm#L198)
@@ -793,7 +793,7 @@ The hand that comes out of a dungeon wall when Link stands against it, and carri
 - `$27`. [`Wallmaster_Update`](src/bank4/wallmaster.asm#L91)
 
 **HP**
-- HP nibble 2: `ObjHP` starts at `$20`. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- HP nibble 2: `ObjHP` starts at `$20`. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 
 **Damage to Link**
 - Touch: table byte `$80` = half a heart (`$0080`) with no ring; each ring grade halves it. The capturing touch does this damage. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200) [`Link_HarmByObjType`](src/bank1/link-collision-harm.asm#L164)
@@ -842,7 +842,7 @@ An indestructible wanderer whose touch does no damage but takes away, or gives b
 - In the level data `$2C` and `$2D` appear only in the Q2 level blocks; `$2B` appears in both quests (`data/levelblock-uw-*.md`). [`Bubble_Update`](src/bank4/bubble-keese.asm#L93)
 
 **HP**
-- HP nibble `$F` (`ObjHP` `$F0`) for all three; it is never used, because no weapon test runs. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105) [`Bubble_Update`](src/bank4/bubble-keese.asm#L93)
+- HP nibble `$F` (`ObjHP` `$F0`) for all three; it is never used, because no weapon test runs. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107) [`Bubble_Update`](src/bank4/bubble-keese.asm#L93)
 
 **Damage to Link**
 - Touch: table byte `$00` = no hearts lost. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200)
@@ -885,7 +885,7 @@ Armoured dungeon walker. Its shield is not in its own code: the shared weapon-hi
 - Attribute byte `$81`: updates, draws and collision-tests itself; does not turn around after touching Link. [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70) [`Shove_Begin`](src/bank1/shove-knockback.asm#L65)
 
 **HP**
-- Red `$40`, blue `$80` (HP nibbles 4 and 8, stored times `$10`). [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- Red `$40`, blue `$80` (HP nibbles 4 and 8, stored times `$10`). [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 - Unblocked hits to kill, red / blue: wooden sword (`$10`) 4 / 8, white (`$20`) 2 / 4, magic (`$40`) 1 / 2, rod swing (`$20`) 2 / 4, bomb (`$40`) 1 / 2. [`Damage_DealToMonster`](src/bank1/weapon-damage-death.asm#L181) [`Sword_DamagePoints`](src/bank1/sword-bomb-arrow-collision.asm#L182) [`Arrow_CheckArrowOrRodVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L249)
 
 **Damage to Link**
@@ -910,7 +910,7 @@ Armoured dungeon walker. Its shield is not in its own code: the shared weapon-hi
 - It never shoots. [`Darknut_Update`](src/bank4/darknut-gibdo.asm#L89)
 
 **Spawn**
-- Placed by the room's monster list; starts with the spawn cloud, then turns toward the chase target on its first frame out (the walker rule, `# How to read this`). [`Walker_Init`](src/bank4/walker-wanderer-common.asm#L113) [`Obj_Update`](src/bank7/object-update-table.asm#L120)
+- Placed by the room's monster list; starts with the spawn cloud, then turns toward the chase target on its first frame out (the walker rule, `# How to read this`). [`Walker_Init`](src/bank4/walker-wanderer-common.asm#L113) [`Obj_Update`](src/bank7/object-update-table.asm#L122)
 
 **Drops**
 - Red (`$0B`) is in drop group 2 (rate `$68`, 41%); blue (`$0C`) is in no list, so group 3 (rate `$68`, 41%). [`Drop_Group2Types`](src/bank4/drop-items.asm#L111) [`Drop_GroupRates`](src/bank4/drop-items.asm#L122)
@@ -928,7 +928,7 @@ Mummy; a plain wanderer with no immunities. In object slot 1 it carries the room
 - `$30`; attribute byte `$81`; init is the common walker init. [`Gibdo_Update`](src/bank4/darknut-gibdo.asm#L69) [`Obj_Init_JumpTable`](src/bank7/object-init-table.asm#L177)
 
 **HP**
-- `$70` (nibble 7): wooden sword 7 hits, white 4, magic 2, bomb 2. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105) [`Damage_DealToMonster`](src/bank1/weapon-damage-death.asm#L181)
+- `$70` (nibble 7): wooden sword 7 hits, white 4, magic 2, bomb 2. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107) [`Damage_DealToMonster`](src/bank1/weapon-damage-death.asm#L181)
 
 **Damage to Link**
 - Touch: 2 hearts before rings. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200)
@@ -954,7 +954,7 @@ Mummy; a plain wanderer with no immunities. In object slot 1 it carries the room
 - Room item: when slot 1 holds a Gibdo (also Stalfos `$2A`, Like-Like `$17`), the room item's position is overwritten with the monster's every frame and the item is drawn on it; only slot 1 and only the type are tested. [`Item_MoveAndDrawRoomItem`](src/bank7/room-item-draw.asm#L65) [`Item_DrawRoomItemOnMonster`](src/bank7/room-item-draw.asm#L46)
 - The carried item is still the ordinary room item in slot `$13`: Link takes it by coming within pickup range of it (under 9 pixels in X and in Y+3), carrier alive or not, unless the room item is inactive or already taken. [`Item_TryTakeRoomItem`](src/bank1/take-item.asm#L173) [`Item_TryTake`](src/bank1/take-item.asm#L206)
 - After the carrier dies the item stays at the carrier's last position. [`Item_DrawRoomItemOnMonster`](src/bank7/room-item-draw.asm#L46)
-- The slot-1 Gibdo's death still advances the kill cycle and the room kill count; only the drop is suppressed. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
+- The slot-1 Gibdo's death still advances the kill cycle and the room kill count; only the drop is suppressed. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 
 # Pols Voice
 
@@ -964,7 +964,7 @@ Hopping dungeon monster with high HP that any arrow kills outright.
 - `$16`; attribute byte `$81`; init is the common walker init. [`PolsVoice_Update`](src/bank4/pols-voice.asm#L82) [`Obj_Init_JumpTable`](src/bank7/object-init-table.asm#L177)
 
 **HP**
-- `$A0` (nibble `$A`): wooden sword 10 hits, white 5, magic 3. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- `$A0` (nibble `$A`): wooden sword 10 hits, white 5, magic 3. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 
 **Damage to Link**
 - Touch: 2 hearts before rings. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200)
@@ -1007,7 +1007,7 @@ Slow wanderer that holds Link on contact and removes the magic shield.
 - `$17`; attribute byte `$81`; init is the common walker init. [`LikeLike_Update`](src/bank4/like-like.asm#L46) [`Obj_Init_JumpTable`](src/bank7/object-init-table.asm#L177)
 
 **HP**
-- `$90` (nibble 9): wooden sword 9 hits, white 5, magic 3, bomb 3. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- `$90` (nibble 9): wooden sword 9 hits, white 5, magic 3, bomb 3. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 
 **Damage to Link**
 - The capturing touch costs 1 heart before rings. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200)
@@ -1034,7 +1034,7 @@ Slow wanderer that holds Link on contact and removes the magic shield.
 
 **Drops**
 - Never drops an item (type `$17` is in the no-drop list). [`Drop_NoDropTypes`](src/bank4/drop-items.asm#L96)
-- Its death still advances the kill cycle and the kill counters. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308) [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
+- Its death still advances the kill cycle and the kill counters. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310) [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
 
 **Notes**
 - The lost shield is not given back; the small shield remains. [`LikeLike_Update@IncCaptureTime`](src/bank4/like-like.asm#L111)
@@ -1050,7 +1050,7 @@ Hopping wanderer that turns into two red Keese when a hit fails to kill it.
 - `$12`; attribute byte `$01`; init is the common walker init. [`Vire_Update`](src/bank4/vire.asm#L51) [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70)
 
 **HP**
-- `$40` (nibble 4). [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- `$40` (nibble 4). [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 
 **Damage to Link**
 - Touch: 1 heart before rings. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200)
@@ -1080,12 +1080,12 @@ Hopping wanderer that turns into two red Keese when a hit fails to kill it.
 **Drops**
 - Killed outright: drop group 2 (rate `$68`, 41%), and the death counts as a normal kill. [`Drop_Group2Types`](src/bank4/drop-items.asm#L111)
 - Split: the Vire's slot is simply freed; no kill counter moves and nothing drops. [`Vire_Update@SplitUp`](src/bank4/vire.asm#L61) [`Obj_DestroyMonster`](src/bank7/object-stubs-destroy-monster.asm#L153)
-- The red Keese never drop (no-drop list), and a red Keese's death advances neither the kill cycle nor the room kill count. [`Drop_NoDropTypes`](src/bank4/drop-items.asm#L96) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
+- The red Keese never drop (no-drop list), and a red Keese's death advances neither the kill cycle nor the room kill count. [`Drop_NoDropTypes`](src/bank4/drop-items.asm#L96) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 - Killing a red Keese still adds 1 to `WorldKillCount` and `HelpDropCount` (every weapon kill does). [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
 
 **Notes**
-- Because red Keese add nothing to `RoomKillCount` while the split raises `RoomObjCount`, a room cleared by splitting its Vires is not saved as fully killed by the count comparison. [`RoomHistory_SaveKillCountUW`](src/bank5/room-history-uw.asm#L110) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
-- Keese have HP 0, so any hit (even the boomerang) kills them. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- Because red Keese add nothing to `RoomKillCount` while the split raises `RoomObjCount`, a room cleared by splitting its Vires is not saved as fully killed by the count comparison. [`RoomHistory_SaveKillCountUW`](src/bank5/room-history-uw.asm#L110) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
+- Keese have HP 0, so any hit (even the boomerang) kills them. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 
 # Wizzrobe (blue, red)
 
@@ -1096,7 +1096,7 @@ Two different monsters sharing collision and drawing code: the blue one walks, t
 - Their shots are monster magic shots: type `$58` (blue), `$59` (red). [`Wizzrobe_ShootMagicShot`](src/bank4/wizzrobe.asm#L534)
 
 **HP**
-- Blue `$A0` (wooden sword 10 hits, white 5, magic 3, bomb 3); red `$40` (4, 2, 1, bomb 1). [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- Blue `$A0` (wooden sword 10 hits, white 5, magic 3, bomb 3); red `$40` (4, 2, 1, bomb 1). [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 
 **Damage to Link**
 - Touch: blue 2 hearts, red 1 heart, before rings. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200)
@@ -1153,7 +1153,7 @@ Two five-segment worms. Each segment is its own object; kills shorten the worm f
 - One Lanmola entry in a room makes ten segments in slots `$01`-`$0A`: worm 1 in `$01`-`$05`, worm 2 in `$06`-`$0A`; heads in `$05` and `$0A`, tails in `$01` and `$06`. [`Lanmola_Init`](src/bank4/zelda-lanmola-inits.asm#L75) [`Lanmola_Update`](src/bank4/lanmola.asm#L43)
 
 **HP**
-- `$20` per segment for both types (wooden sword 2 hits, white sword 1). [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105) [`Lanmola_Init`](src/bank4/zelda-lanmola-inits.asm#L75)
+- `$20` per segment for both types (wooden sword 2 hits, white sword 1). [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107) [`Lanmola_Init`](src/bank4/zelda-lanmola-inits.asm#L75)
 - A killed segment is revived with HP `$20`; each worm therefore takes 5 segment kills. [`Lanmola_Update@FindTail`](src/bank4/lanmola.asm#L116)
 
 **Damage to Link**
@@ -1182,9 +1182,9 @@ Two five-segment worms. Each segment is its own object; kills shorten the worm f
 
 **Drops**
 - Segment kill while the worm has more than its head: the hit segment lives on; the worm's lowest live slot (the tail) is moved to the hit segment's position and becomes a dead dummy (`$5D`) that plays the death sparkle. [`Lanmola_Update@FindTail`](src/bank4/lanmola.asm#L116)
-- A dead dummy drops nothing and advances neither the kill cycle nor the room kill count. [`Drop_NoDropTypes`](src/bank4/drop-items.asm#L96) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
+- A dead dummy drops nothing and advances neither the kill cycle nor the room kill count. [`Drop_NoDropTypes`](src/bank4/drop-items.asm#L96) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 - When the head is the worm's last segment, the kill is left to run as an ordinary death of type `$3A`/`$3B`: kill cycle +1, `RoomKillCount` +1, drop group 3 (rate `$68`, 41%). [`Lanmola_Update@FindTail`](src/bank4/lanmola.asm#L116) [`Drop_GroupRates`](src/bank4/drop-items.asm#L122)
-- So a room of Lanmolas gives at most 2 drops and 2 room kills for 10 segment kills. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
+- So a room of Lanmolas gives at most 2 drops and 2 room kills for 10 segment kills. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 - Every one of the 10 segment kills adds 1 to `WorldKillCount` and `HelpDropCount` (counted when the killing hit lands). [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
 
 **Notes**
@@ -1200,11 +1200,11 @@ The dragon that stands at the right of its room and breathes three fireballs at 
 `$35` and level 7 `$2A` (both hold a heart container as room item); Q2 rooms are in `data/levelblock-uw-*-q2.md`.
 
 **Types**
-- Object type `$3D`, one routine, no variants. [`Aquamentus_Update`](src/bank4/aquamentus.asm#L54) [`Obj_Update_JumpTable`](src/bank7/object-update-table.asm#L172)
+- Object type `$3D`, one routine, no variants. [`Aquamentus_Update`](src/bank4/aquamentus.asm#L54) [`Obj_Update_JumpTable`](src/bank7/object-update-table.asm#L174)
 - Attribute byte `$89`: its own update draws it and checks its collisions; it does not turn around after hitting Link. [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70)
 
 **HP**
-- `$60` (HP nibble 6). [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
+- `$60` (HP nibble 6). [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 - Hits to kill: wooden sword 6, white sword 3, magic sword 2 (the sword beam counts as the sword held); rod swing or magic shot 3; wooden arrow 3, silver arrow 2; bomb blast 2. [`Sword_DamagePoints`](src/bank1/sword-bomb-arrow-collision.asm#L182) [`Arrow_CheckArrowOrRodVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L249) [`Bomb_CheckBombOrFireVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L126) [`Damage_DealToMonster`](src/bank1/weapon-damage-death.asm#L181)
 
 **Damage to Link**
@@ -1241,7 +1241,7 @@ The dragon that stands at the right of its room and breathes three fireballs at 
 
 **Drops**
 - Drop group 3 (type `$3D` is in no group list): an item only when `Random,X` < `$68` (104 in 256). [`Drop_SetUpItem`](src/bank4/drop-items.asm#L157) [`Drop_GroupRates`](src/bank4/drop-items.asm#L122)
-- Group 3 items by `WorldKillCycle` (advanced for this kill first), columns 0-9: heart, heart, fairy, rupee, heart, fairy, heart, heart, heart, rupee. [`Drop_ItemTable`](src/bank4/drop-items.asm#L132) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
+- Group 3 items by `WorldKillCycle` (advanced for this kill first), columns 0-9: heart, heart, fairy, rupee, heart, fairy, heart, heart, heart, rupee. [`Drop_ItemTable`](src/bank4/drop-items.asm#L132) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 - Forced instead: a fairy when `WorldKillCount` = `$10`, else a bomb or 5 rupees when `HelpDropCount` >= `$0A`. [`Drop_SetUpItem@LookUpItem`](src/bank4/drop-items.asm#L216)
 - The heart container is the room's item, not a drop: secret trigger 7 shows it when no monster is left. [`Secret_CheckUnderworld`](src/bank5/underworld-secrets.asm#L61) [`Secret_RunTrigger_JumpTable`](src/bank5/underworld-secrets.asm#L105)
 
@@ -1258,14 +1258,14 @@ Ordinary damage never hurts a Dodongo. It dies from the second bomb it swallows,
 a bomb's blast or cloud has it stunned. Only the bomb in object slot `$10` counts for either.
 
 **Types**
-- Object types `$31` and `$32` share init, update, HP, attribute and damage values; no Dodongo code tests the type. [`Obj_Update_JumpTable`](src/bank7/object-update-table.asm#L172) [`Dodongo_Init`](src/bank4/aquamentus-digdogger-dodongo-inits.asm#L118) [`Dodongo_Update`](src/bank4/dodongo.asm#L83)
+- Object types `$31` and `$32` share init, update, HP, attribute and damage values; no Dodongo code tests the type. [`Obj_Update_JumpTable`](src/bank7/object-update-table.asm#L174) [`Dodongo_Init`](src/bank4/aquamentus-digdogger-dodongo-inits.asm#L118) [`Dodongo_Update`](src/bank4/dodongo.asm#L83)
 - Single Dodongo = monster list id `$32`: ids `$32`-`$61` always make one object, in slot 1. [`Room_EnterCommon`](src/bank5/enter-room.asm#L143)
 - Triple Dodongo = list id `$31`: made as often as the room's count field says (slots 1, 2, 3 for a count of 3). [`Room_EnterCommon`](src/bank5/enter-room.asm#L143) [`LevelInfo_FoeCounts`](src/Variables.inc#L716)
 - Q1 rooms: single in level 2 `$0E` (the boss room); triple in level 5 `$56` and level 7 `$0C`, `$58`. [`Level_BlockUW1to6Q1`](src/bank6/level-blocks-common-data.asm#L70) [`Level_BlockUW7to9Q1`](src/bank6/level-blocks-common-data.asm#L74)
 - Facing left or right the body is 32 pixels wide with `ObjX` its left end; facing up or down it is one 16-pixel box at `ObjX`. [`Dodongo_CheckCollisions`](src/bank4/dodongo.asm#L296) [`Dodongo_Draw`](src/bank4/dodongo.asm#L611)
 
 **HP**
-- `ObjHP` is `$F0` (nibble `$F`) and decides nothing: the bomb death never reads it, and the sword death comes with HP left. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105) [`Dodongo_CheckCollisions`](src/bank4/dodongo.asm#L296)
+- `ObjHP` is `$F0` (nibble `$F`) and decides nothing: the bomb death never reads it, and the sword death comes with HP left. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107) [`Dodongo_CheckCollisions`](src/bank4/dodongo.asm#L296)
 - Swallowed bombs are counted per object slot in `Dodongo_ObjBombHits`; 2 kill. The count is never reset by Dodongo code (room entry zeroes it). [`Dodongo_ObjBombHits`](src/ObjVars.inc#L135) [`Dodongo_State1Bloated_Wait`](src/bank4/dodongo.asm#L211)
 
 **Damage to Link**
@@ -1304,7 +1304,7 @@ a bomb's blast or cloud has it stunned. Only the bomb in object slot `$10` count
 - Type `$32` is non-recurring: once killed, its room makes nothing again. Type `$31` is below that range: a triple room counts its kills like an ordinary room and refills once it has left the six-room history. [`RoomHistory_SaveKillCountUW`](src/bank5/room-history-uw.asm#L110) [`RoomHistory_ModifyObjCountUW`](src/bank5/room-history-uw.asm#L50)
 
 **Drops**
-- Both deaths start the death sparkle directly, not through the shared kill routine: `WorldKillCount` and `HelpDropCount` do not go up. When the sparkle ends, `WorldKillCycle` and `RoomKillCount` step and the drop is chosen. [`Dodongo_State1Bloated_Die`](src/bank4/dodongo.asm#L271) [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
+- Both deaths start the death sparkle directly, not through the shared kill routine: `WorldKillCount` and `HelpDropCount` do not go up. When the sparkle ends, `WorldKillCycle` and `RoomKillCount` step and the drop is chosen. [`Dodongo_State1Bloated_Die`](src/bank4/dodongo.asm#L271) [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 - Sword death: the kill sets `HelpDropCount` = `IsHelpDropBomb` = `$0A`, which forces the next drop set up (normally this Dodongo's) to be a bomb (item `$00`) with no random roll, and then zeroes both bytes. [`Dodongo_CheckCollisions`](src/bank4/dodongo.asm#L296) [`Drop_SetUpItem@SetHelpItem`](src/bank4/drop-items.asm#L244)
 - Exceptions to the forced bomb: `WorldKillCount` = `$10` gives a fairy instead; Link harmed before the sparkle ends zeroes both bytes and the drop becomes the ordinary one. [`Drop_SetUpItem@LookUpItem`](src/bank4/drop-items.asm#L216) [`Link_BeHarmed@ResetHelp`](src/bank1/link-collision-harm.asm#L210)
 - Bomb death: the ordinary drop of group 3 (types `$31`/`$32` are in no group list): only when `Random,X` < `$68`, item by kill cycle column 0-9: heart, heart, fairy, rupee, heart, fairy, heart, heart, heart, rupee. [`Drop_SetUpItem@RandomlyCancel`](src/bank4/drop-items.asm#L253) [`Drop_GroupRates`](src/bank4/drop-items.asm#L122) [`Drop_ItemTable`](src/bank4/drop-items.asm#L132)
@@ -1332,7 +1332,7 @@ dead hand makes the rest faster.
 - Q1 rooms: level 3 `$4D` (boss room), level 4 `$10`, level 8 `$2E`, `$6E`, `$7D`. [`Level_BlockUW1to6Q1`](src/bank6/level-blocks-common-data.asm#L70) [`Level_BlockUW7to9Q1`](src/bank6/level-blocks-common-data.asm#L74)
 
 **HP**
-- `$40` per segment (nibble 4, copied from slot 1). [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105) [`Manhandla_Init`](src/bank4/gleeok-manhandla-gohma-inits.asm#L155)
+- `$40` per segment (nibble 4, copied from slot 1). [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107) [`Manhandla_Init`](src/bank4/gleeok-manhandla-gohma-inits.asm#L155)
 - Hits to kill one hand: wooden sword 4, white sword 2, magic sword 1; rod swing or magic shot 2; wooden arrow 2, silver arrow 1; bomb blast 1. [`Sword_DamagePoints`](src/bank1/sword-bomb-arrow-collision.asm#L182) [`Arrow_CheckArrowOrRodVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L249) [`Bomb_CheckBombOrFireVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L126) [`Damage_DealToMonster`](src/bank1/weapon-damage-death.asm#L181)
 
 **Damage to Link**
@@ -1369,7 +1369,7 @@ dead hand makes the rest faster.
 - Non-recurring: once killed the room makes nothing again. [`RoomHistory_SaveKillCountUW`](src/bank5/room-history-uw.asm#L110) [`RoomHistory_ModifyObjCountUW`](src/bank5/room-history-uw.asm#L50)
 
 **Drops**
-- A hand that dies while another hand remains becomes a dead dummy (type `$5D`): no `RoomKillCount` or `WorldKillCycle` step and no drop. [`Manhandla_CheckCollisions@MakeDeadDummy`](src/bank4/manhandla.asm#L290) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308) [`Drop_NoDropTypes`](src/bank4/drop-items.asm#L96)
+- A hand that dies while another hand remains becomes a dead dummy (type `$5D`): no `RoomKillCount` or `WorldKillCycle` step and no drop. [`Manhandla_CheckCollisions@MakeDeadDummy`](src/bank4/manhandla.asm#L290) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310) [`Drop_NoDropTypes`](src/bank4/drop-items.asm#L96)
 - The last hand keeps type `$3C` through its death sparkle: it is Manhandla's one counted kill and its one drop, group 3 (item only when `Random,X` < `$68`). The base becomes a dying dead dummy. [`Manhandla_CheckCollisions`](src/bank4/manhandla.asm#L206) [`Drop_SetUpItem`](src/bank4/drop-items.asm#L157) [`Drop_GroupRates`](src/bank4/drop-items.asm#L122)
 - Every hand's death adds 1 to `WorldKillCount` and to `HelpDropCount` when the killing hit lands. [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
 - The room item (heart container in level 3 `$4D`) is shown by the room's secret trigger when no monster is left. [`Secret_CheckUnderworld`](src/bank5/underworld-secrets.asm#L61)
@@ -1395,7 +1395,7 @@ and cannot be destroyed. The boss dies when every neck has lost its head.
 - All necks are worked on in the same slots and `ObjHP` is not part of the per-neck data: every attached head shares the one HP byte of slot 5, whichever head is hit. [`Gleeok_Update@LoadNeckBytes`](src/bank4/gleeok.asm#L195) [`Gleeok_Init`](src/bank4/gleeok-manhandla-gohma-inits.asm#L59)
 - The first head falls after `$A0` damage in total; cutting a head sets the byte to `$60` for the next. [`Gleeok_CheckSegmentCollisions`](src/bank4/gleeok-head-body.asm#L128)
 - Sword hits: first head 10 wooden, 5 white, 3 magic; each later head 6, 3, 2. Rod swing (`$20`): 5, then 3. [`Sword_DamagePoints`](src/bank1/sword-bomb-arrow-collision.asm#L182) [`Arrow_CheckArrowOrRodVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L249) [`Damage_DealToMonster`](src/bank1/weapon-damage-death.asm#L181)
-- Flying head: HP `$F0` from the table, but it cannot die. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105) [`Gleeok_UpdateFlyingHead`](src/bank4/gleeok.asm#L78)
+- Flying head: HP `$F0` from the table, but it cannot die. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107) [`Gleeok_UpdateFlyingHead`](src/bank4/gleeok.asm#L78)
 
 **Damage to Link**
 - Neck base (slot 1, types `$42`-`$45`) and flying head (`$46`): `$0100` = 1 heart before rings. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200)
@@ -1428,7 +1428,7 @@ and cannot be destroyed. The boss dies when every neck has lost its head.
 - Non-recurring: once killed the room makes nothing again. [`RoomHistory_SaveKillCountUW`](src/bank5/room-history-uw.asm#L110) [`RoomHistory_ModifyObjCountUW`](src/bank5/room-history-uw.asm#L50)
 
 **Drops**
-- The dying slot 1 is one counted kill (`WorldKillCycle`, `RoomKillCount`) with one drop of group 3: item only when `Random,X` < `$68`. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308) [`Drop_SetUpItem`](src/bank4/drop-items.asm#L157) [`Drop_GroupRates`](src/bank4/drop-items.asm#L122)
+- The dying slot 1 is one counted kill (`WorldKillCycle`, `RoomKillCount`) with one drop of group 3: item only when `Random,X` < `$68`. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310) [`Drop_SetUpItem`](src/bank4/drop-items.asm#L157) [`Drop_GroupRates`](src/bank4/drop-items.asm#L122)
 - Every cut-off head, and every cancelled "death" of a neck base, adds 1 to `WorldKillCount` and (up to `$0A`) to `HelpDropCount`. Once the base's HP is used up, each frame of a stab's overlap can count, so a single stab adds several kills (trace, level 4 room `$13`, Link invincible: +4 and +10 within single stabs). [`Gleeok_CheckSegmentCollisions`](src/bank4/gleeok-head-body.asm#L128) [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
 - The heart container of the level 4 and level 8 rooms is the room item, shown by the secret trigger when no monster is left. [`Secret_CheckUnderworld`](src/bank5/underworld-secrets.asm#L61) [`Level_BlockUW1to6Q1`](src/bank6/level-blocks-common-data.asm#L70)
 
@@ -1452,8 +1452,8 @@ Digdoggers, which are ordinary monsters.
 - The big body is 32x32 pixels: bounds and touch are tested at four 16x16 corners, at (0,0), (`$10`,`$10`), (`$10`,0), (0,`$10`) from its position. [`Digdogger_CheckBigCollisionsAndDraw`](src/bank4/digdogger.asm#L253) [`Digdogger_CornerOffsetsX`](src/bank4/digdogger.asm#L72) [`Digdogger_CornerOffsetsY`](src/bank4/digdogger.asm#L77)
 
 **HP**
-- Big: `$F0` (nibble `$F`), never reduced. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105) [`Collision_CheckMonsterVsWeaponsAndLink`](src/bank1/monster-collisions.asm#L101)
-- Small: `$80` (nibble 8), loaded when the child's slot is initialized. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105) [`Obj_Init`](src/bank7/object-init-table.asm#L45)
+- Big: `$F0` (nibble `$F`), never reduced. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107) [`Collision_CheckMonsterVsWeaponsAndLink`](src/bank1/monster-collisions.asm#L101)
+- Small: `$80` (nibble 8), loaded when the child's slot is initialized. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107) [`Obj_Init`](src/bank7/object-init-table.asm#L45)
 - Hits to kill a small one: wooden sword 8, white sword 4, magic sword 2; rod swing or magic shot 4; wooden arrow 4, silver arrow 2; bomb blast 2; candle fire 8. [`Sword_DamagePoints`](src/bank1/sword-bomb-arrow-collision.asm#L182) [`Arrow_CheckArrowOrRodVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L249) [`Bomb_CheckBombOrFireVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L126) [`Damage_DealToMonster`](src/bank1/weapon-damage-death.asm#L181)
 
 **Damage to Link**
@@ -1505,7 +1505,7 @@ A stationary-looking boss that paces out and back from one spot. Only an arrow f
 - Attribute byte `$C9`: draws and collides itself, half-width collision middle (X + 4), does not turn round after hitting Link. [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70)
 
 **HP**
-- Type `$33`: `$60` (3 wooden or 2 silver arrows). Type `$34`: `$20` (1 arrow of either kind). [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105) [`Gohma_HandleWeaponCollision`](src/bank4/gohma.asm#L367)
+- Type `$33`: `$60` (3 wooden or 2 silver arrows). Type `$34`: `$20` (1 arrow of either kind). [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107) [`Gohma_HandleWeaponCollision`](src/bank4/gohma.asm#L367)
 
 **Damage to Link**
 - Touch: damage byte `$02` = `$0200`, 2 hearts before rings, on any of the five collision parts. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200) [`Gohma_CheckCollisions`](src/bank4/gohma.asm#L322)
@@ -1552,7 +1552,7 @@ Two five-segment worms made from one room object. Killing any segment shortens t
 - Ten segments in object slots `$01`-`$0A`: worm A slots `$01`-`$05` (head `$05`), worm B slots `$06`-`$0A` (head `$0A`). [`Moldorm_Init`](src/bank4/moldorm-init.asm#L38)
 
 **HP**
-- `$20` per segment, copied from slot `$01` to all ten. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105) [`Moldorm_Init@LoopSegment`](src/bank4/moldorm-init.asm#L43)
+- `$20` per segment, copied from slot `$01` to all ten. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107) [`Moldorm_Init@LoopSegment`](src/bank4/moldorm-init.asm#L43)
 - A segment that is "killed" gets HP `$20` back at once (see Notes); damage never carries from one segment to another. [`Moldorm_Update`](src/bank4/moldorm.asm#L59)
 
 **Damage to Link**
@@ -1578,8 +1578,8 @@ Two five-segment worms made from one room object. Killing any segment shortens t
 - `RoomObjCount` is set to 8, not 10. It makes no difference: the count is read again only when the room is left, and there one kill already marks a room whose first type is `$41` as cleared. [`Moldorm_Init`](src/bank4/moldorm-init.asm#L38) [`RoomHistory_SaveKillCountUW`](src/bank5/room-history-uw.asm#L110)
 
 **Drops**
-- Only the two head deaths (type `$41`) advance `WorldKillCycle`, add to `RoomKillCount` and can drop an item (drop group 3, rate `$68`/256). [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308) [`Drop_SetUpItem`](src/bank4/drop-items.asm#L157)
-- The 8 tail deaths are dead dummies (type `$5D`): no drop, no kill cycle step, no room kill. [`Drop_NoDropTypes`](src/bank4/drop-items.asm#L96) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
+- Only the two head deaths (type `$41`) advance `WorldKillCycle`, add to `RoomKillCount` and can drop an item (drop group 3, rate `$68`/256). [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310) [`Drop_SetUpItem`](src/bank4/drop-items.asm#L157)
+- The 8 tail deaths are dead dummies (type `$5D`): no drop, no kill cycle step, no room kill. [`Drop_NoDropTypes`](src/bank4/drop-items.asm#L96) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 - Every one of the 10 kills still adds 1 to `WorldKillCount` and (up to `$0A`) to `HelpDropCount` when the hit lands. [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
 
 **Notes**
@@ -1597,8 +1597,8 @@ A slow flyer circled by eight children. The body cannot be hit by any weapon unt
 - The two types differ only in the children's orbit patterns and turn rate. [`Patra_UpdateChild_State1Orbit`](src/bank4/patra.asm#L261)
 
 **HP**
-- Patra `$B0` (both types): 11 wooden, 6 white or 3 magic sword hits. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105) [`Sword_DamagePoints`](src/bank1/sword-bomb-arrow-collision.asm#L182)
-- Child `$60` (both types): 6 wooden, 3 white or 2 magic sword hits. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105) [`Sword_DamagePoints`](src/bank1/sword-bomb-arrow-collision.asm#L182)
+- Patra `$B0` (both types): 11 wooden, 6 white or 3 magic sword hits. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107) [`Sword_DamagePoints`](src/bank1/sword-bomb-arrow-collision.asm#L182)
+- Child `$60` (both types): 6 wooden, 3 white or 2 magic sword hits. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107) [`Sword_DamagePoints`](src/bank1/sword-bomb-arrow-collision.asm#L182)
 
 **Damage to Link**
 - Touch of Patra or of a child: damage byte `$02` = `$0200`, 2 hearts before rings. [`Damage_ObjTypeDamageToLink`](src/bank1/monster-collisions.asm#L200)
@@ -1627,7 +1627,7 @@ A slow flyer circled by eight children. The body cannot be hit by any weapon unt
 - The children have no spawn cloud. [`Obj_Init_JumpTable`](src/bank7/object-init-table.asm#L177) [`Obj_ResetMetastateAndTimer`](src/bank7/flute-secret-pond.asm#L69)
 
 **Drops**
-- A killed child becomes a dead dummy (type `$5D`): no drop, no `WorldKillCycle` step, no `RoomKillCount`. [`DeadDummy_SetObjType`](src/bank4/zelda-guard-fire.asm#L133) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308)
+- A killed child becomes a dead dummy (type `$5D`): no drop, no `WorldKillCycle` step, no `RoomKillCount`. [`DeadDummy_SetObjType`](src/bank4/zelda-guard-fire.asm#L133) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 - Each child kill still adds to `WorldKillCount` and `HelpDropCount` (up to `$0A`). [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
 - Patra itself dies as an ordinary monster in drop group 3 (rate `$68`/256). [`Drop_SetUpItem`](src/bank4/drop-items.asm#L157)
 
@@ -1645,7 +1645,7 @@ Type `$3E`. The fight has an entry scene, an invisible sword phase, and a brown 
 - `$3E`, one variant; 32x32 pixels, drawn as four 16x16 quarters. [`Ganon_DrawBody`](src/bank4/ganon-draw-collisions.asm#L297)
 
 **HP**
-- `$F0`, used only as a hit counter for the sword phase: 15 wooden (`$10`), 8 white (`$20`) or 4 magic (`$40`) sword hits. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105) [`Ganon_CheckCollisions`](src/bank4/ganon-draw-collisions.asm#L360) [`Sword_DamagePoints`](src/bank1/sword-bomb-arrow-collision.asm#L182)
+- `$F0`, used only as a hit counter for the sword phase: 15 wooden (`$10`), 8 white (`$20`) or 4 magic (`$40`) sword hits. [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107) [`Ganon_CheckCollisions`](src/bank4/ganon-draw-collisions.asm#L360) [`Sword_DamagePoints`](src/bank1/sword-bomb-arrow-collision.asm#L182)
 - At 0 HP he does not die: HP returns to `$F0` and he turns brown. [`Ganon_CheckCollisions@CheckHarmed`](src/bank4/ganon-draw-collisions.asm#L408)
 
 **Damage to Link**
@@ -1681,7 +1681,7 @@ Type `$3E`. The fight has an entry scene, an invisible sword phase, and a brown 
 - Secret trigger 3 opens the room's shutters once `InvPowerTriforce` is nonzero. [`Secret_Trigger3PowerTriforce`](src/bank5/underworld-secrets.asm#L255)
 
 **Notes**
-- Clock: Ganon's movement and shooting have no clock test, and his touch test skips the clock and stun tests other monsters use; it tests only Link's invincibility timer. The clock adds `$10` to that timer every frame and the timer loses 1 on even frames, so the byte wraps and reads 0 on exactly 1 frame in 33 (trace of the timer with the clock set): his touch can hurt Link on that frame only. [`Ganon_CheckCollisions`](src/bank4/ganon-draw-collisions.asm#L360) [`Mode5Play_UpdateWorld`](src/bank7/mode5-play-update.asm#L129)
+- Clock: Ganon's movement and shooting have no clock test, and his touch test skips the clock and stun tests other monsters use; it tests only Link's invincibility timer. The clock adds `$10` to that timer every frame and the timer loses 1 on even frames, so the byte wraps and reads 0 on some frames (trace of the timer with the clock set). The hole is moot here: room entry turns the clock off, so it never runs in his room (mechanics.md "# Timers", "Invincibility timers"). [`Ganon_CheckCollisions`](src/bank4/ganon-draw-collisions.asm#L360) [`Mode5Play_UpdateWorld`](src/bank7/mode5-play-update.asm#L129) [`Link_ResetStateAndClock`](src/bank7/init-mode-dispatch.asm#L354)
 - His fireballs do use the ordinary test: with the clock they fly through Link. [`MonsterShot_CheckLinkCollision`](src/bank4/monster-shots-fireballs.asm#L249) [`Link_CheckMonsterTouch`](src/bank1/link-collision-harm.asm#L48)
 - Shield: nothing of Ganon's can be blocked; type `$56` fireballs are never parried and his body is not a shot. [`Link_CheckMonsterTouch_NoReset`](src/bank1/link-collision-harm.asm#L73)
 - The cancelled sword "death" still ran the kill bookkeeping: `WorldKillCount` + 1 and `HelpDropCount` + 1 (up to `$0A`) each time he turns brown. [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216) [`Ganon_CheckCollisions@UndoDeath`](src/bank4/ganon-draw-collisions.asm#L417)
@@ -1757,7 +1757,7 @@ Dungeon statues are not objects: a per-frame routine creates type `$55` fireball
 
 **Notes**
 - Keeping object slots `$06`-`$0B` full (six or more live objects in the high slots) silences the statues completely. [`Statue_Update@Shoot`](src/bank4/statues.asm#L106)
-- When several statues shoot in one frame, the frame's first fireball ends up at the start point of the last statue that shot, statue 0 (bottom left) in layout `$24`: on entering such a room the first volley gives two fireballs at the bottom-left statue and none at the top-right one (trace, level 2 room `$4F`: all four shot on the second play frame, fireballs at (`$28`,`$64`), (`$CC`,`$BC`), (`$28`,`$C0`) and (`$24`,`$C0`)). [`Statue_Update@Shoot`](src/bank4/statues.asm#L106)
+- When several statues shoot in one frame, the frame's first fireball ends up at the start point of the last statue that passed its timer and 1-in-16 test (each such statue moves the shooter slot, where that fireball was made, to its point before its near-Link test). On entry every statue may fire on the second play frame; when the bottom-left one (statue 0 in layout `$24`, the last in the loop) passes, the first fireball comes out there even if Link beside it stops its own shot, and if it also fires it sends two and the top-right none (trace, level 2 room `$4F`, all four fired: fireballs at (`$28`,`$64`), (`$CC`,`$BC`), (`$28`,`$C0`) and (`$24`,`$C0`)). [`Statue_Update@Shoot`](src/bank4/statues.asm#L106)
 
 # Fireball
 
@@ -1916,8 +1916,8 @@ The four killable flames in front of Zelda.
 - None: it is not a shot (type below `$53`). [`Link_CheckMonsterTouch_NoReset`](src/bank1/link-collision-harm.asm#L73)
 
 **Behaviour**
-- Does not move and is never knocked back. Unlike the standing fire it runs the full collision pass: HP `$10`, no invincibility mask, so one hit of any damaging weapon kills it (the boomerang only stuns it). [`GuardFire_Update`](src/bank4/zelda-guard-fire.asm#L123) [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L105)
-- A killed fire turns into a dead dummy (type `$5D`): no drop, no `WorldKillCycle` step, no `RoomKillCount`; `WorldKillCount` and `HelpDropCount` still rise. [`DeadDummy_SetObjType`](src/bank4/zelda-guard-fire.asm#L133) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L308) [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
+- Does not move and is never knocked back. Unlike the standing fire it runs the full collision pass: HP `$10`, no invincibility mask, so one hit of any damaging weapon kills it (the boomerang only stuns it). [`GuardFire_Update`](src/bank4/zelda-guard-fire.asm#L123) [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
+- A killed fire turns into a dead dummy (type `$5D`): no drop, no `WorldKillCycle` step, no `RoomKillCount`; `WorldKillCount` and `HelpDropCount` still rise. [`DeadDummy_SetObjType`](src/bank4/zelda-guard-fire.asm#L133) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310) [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
 
 **Created by**
 - Zelda's init (type `$37`, slot 1); each fire is then initialized as an ordinary type `$3F` object on its own first update. [`Zelda_Init`](src/bank4/zelda-lanmola-inits.asm#L45)
@@ -2101,7 +2101,7 @@ What a dead monster leaves behind. Which item drops, and how often, is in `# Dro
 inventory in full is in `items.md`.
 
 **Types**
-- Object type `$60`, created in the dead monster's own object slot (`$01`-`$0B`) when its death sparkle ends; no free slot is needed. [`Obj_EndMetastate@DropItem`](src/bank7/object-update-table.asm#L345), [`Drop_SetUpItem`](src/bank4/drop-items.asm#L157)
+- Object type `$60`, created in the dead monster's own object slot (`$01`-`$0B`) when its death sparkle ends; no free slot is needed. [`Obj_EndMetastate@DropItem`](src/bank7/object-update-table.asm#L347), [`Drop_SetUpItem`](src/bank4/drop-items.asm#L157)
 - `Item_ObjItemId` holds the item id, `Item_ObjItemLifetime` the life left; possible ids are heart `$22`, rupee `$18`, 5 rupees `$0F`, bomb `$00`, clock `$21`, fairy `$23`. [`Drop_ItemTable`](src/bank4/drop-items.asm#L132), [`Item_ObjItemId`](src/CommonVars.inc#L22)
 
 **Behaviour**
