@@ -16,9 +16,11 @@ own code is an edge, to another global label (or a branch or fall into one) a ta
 the end. `JSR Util_TableJump` does not return: the table after it (up to the next label) lists tail calls. A
 call from fixed or RAM code into $8000-$BFFF goes to the bank selected by `LDA #n / JSR Mmc1_SwitchBank*`
 before it, else to the banks its callers run it with, else to every bank with a code label there. A call to an
-unlabelled address is analysed as a hidden routine (`Parent@Cheap`). `JMP (ind)`, BRK, an unofficial opcode,
-an unbalanced stack (PLA of the return address, a push left at RTS) or a target that cannot be decoded make a
-routine opaque: inputs A X Y, writes everything, outputs none.
+unlabelled address is analysed as a hidden routine (`Parent@Cheap`). A branch, fall or JMP into another global
+label made while the routine has bytes of its own on the stack is no tail call: that code is the routine's own
+(Item_DrawObject's `PHA ... BCC Item_DrawObject_PopAndReturn`, which pulls the byte and returns). `JMP (ind)`,
+BRK, an unofficial opcode, an unbalanced stack (PLA of the return address, a push left at RTS) or a target that
+cannot be decoded make a routine opaque: inputs A X Y, writes everything, outputs none.
 
 Per routine, to a fixpoint over all routines: inputs = registers and flags (A X Y C Z N V) read before being
 written on some path from the entry (through the callees' inputs; a PHA or PHP reads what it pushes only as
@@ -446,6 +448,7 @@ class Routine:
         self.exit_bank = "E"
         self.entry_banks = set()
         self.stack_anomalies = []
+        self.through = set()    # global code labels its flow runs into as its own code (its bytes on the stack)
         self.pulls, self.unsure = {}, set()
         self.out_sites = {}     # slot -> [(caller, address)]
 
@@ -479,7 +482,7 @@ class Program:
         work, nodes, runs = [r.key], r.nodes, {}
 
         def successor(key):
-            if key != r.key and labels.kind_at(key) == "code":
+            if key != r.key and labels.kind_at(key) == "code" and key not in r.through:
                 tid = ("tail",) + key
                 if tid not in nodes:
                     nodes[tid] = Node("tail", f"-> {labels.at[key]}", raw=[key[1]])
@@ -649,12 +652,13 @@ class Program:
     def forward(self, r):
         """Stack contents (which PHA/PHP pushed each byte), the bank selected and A when constant, per instruction;
         resolves calls; pairs each PLA/PLP with the push it pulls (r.pulls: push -> pulls; r.unsure: pushes
-        pulled from more than one place or never)."""
+        pulled from more than one place or never). Flow into a global label with bytes of its own on the stack
+        makes that label's code the routine's own (r.through): the routine is built again and run again."""
         start = ((), r.space if isinstance(r.space, int) else "E", None)
         state = {r.key: start}
         work = [r.key]
         exits = []
-        anomalies = set()
+        anomalies, into = set(), set()
         pulls, unsure = {}, set()
         while work:
             key = work.pop()
@@ -697,7 +701,9 @@ class Program:
                 if n.kind == "call":
                     outs = (stack, after, None)
                 else:
-                    if stack and r.key != self.utj_key:
+                    if stack and r.key != self.utj_key and key[0] == "tail":
+                        into.add(key[1:])
+                    elif stack and r.key != self.utj_key:
                         anomalies.add(f"tail call with {len(stack)} byte(s) of its own on the stack ({n.text})")
                     exits.append(after)
             elif n.kind == "exit":
@@ -730,6 +736,11 @@ class Program:
         if isinstance(r.space, int) and e == r.space:
             e = "E"
         r.exit_bank = e if e is not None else "E"
+        if into - r.through:
+            r.through |= into
+            r.nodes = {}
+            self.build(r)
+            self.forward(r)
 
     def finish_opaque(self):
         for r in self.routines.values():
