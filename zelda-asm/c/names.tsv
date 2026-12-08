@@ -292,3 +292,4 @@ Sample_Play	A	sample_bit
 Sfx_Play	A	effect_bit
 Boomerang_PlaySfx	Y	effect_bit
 Sprite_CycleIndexInA	A	sprite_index
+Person_UpdateLifeOrMoney_Full	X	obj_index
