@@ -10,10 +10,16 @@
 #define MoldormHeadA_Id    0x05    /* the head of the Moldorm worm in slots 1-5 */
 #define MoldormHeadB_Id    0x0A    /* the head of the Moldorm worm in slots 6-$0A */
 #define LastMonster_Id     0x0B
+<<<<<<< HEAD
 #define Sword_Id           0x0D    /* Link's weapon slots: the sword */
 #define FirstBomb_Id       0x10    /* $10-$11: bombs or fires */
 #define Arrow_Id           0x12    /* the arrow or the rod */
 #define RoomItem_Id        0x13    /* the room's item; also the item Link holds up */
+=======
+#define Sword_Id           0x0D    /* Link's sword swing */
+#define Boomerang_Id       0x0F    /* the boomerang, or the food put down */
+#define Arrow_Id           0x12    /* the arrow, or the rod swing */
+>>>>>>> main
 
 /* ---- Object types (ObjType) ---- */
 #define BlueLynel          0x01

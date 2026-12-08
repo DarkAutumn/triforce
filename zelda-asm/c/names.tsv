@@ -356,3 +356,27 @@ Wizzrobe_Blue_Move	X	mover_index
 Wizzrobe_SetYAlignedToSquare	A	y
 Wizzrobe_GetCollidableTileForDir	Y	dir
 Wizzrobe_ShootMagicShot	A	shot_type
+Link_MaskInputInBorder	A	mask
+Link_MaskInputInBorder	Y	bound_index
+Door_TriggerOpen	A	door_dir
+Door_ShiftOpenDoorwayMask	A	door_type
+Door_ShiftOpenDoorwayMask	x_preserved_by_value	TXA / PHA ... PLA / TAX puts the direction index back
+Room_IsDark_Bank5	ret	!Z
+Door_WriteFaceTileHorizontally	X	buf_offset
+Door_WriteFaceTileHorizontally	*X	next_offset
+Door_Update_SetOpenedMaskAndFinish	A	opened_doors
+Mode7Scroll_ScrollWorldDownOrH	A	up_bit
+Mode7Scroll_ScrollWorldRight	A	left_bit
+Link_ModifyDirAtGridPoint	A	zero
+Link_ModifyDirAtGridPoint	X	link_index
+Link_ModifyDirAtGridPoint_HaveInput	X	link_index
+Link_ModifyDirAtGridPoint_HaveInput	Y	held_count
+Link_SetInputDir	A	direction
+Mode7Scroll_Update_Sub0_Horizontal	A	down_bit
+Transfer_ChoosePlayAreaAttrsHalfBySubmode	*Y	attrs_last
+Transfer_GetPlayAreaAttrsBottomHalf	A	addr_lo
+Transfer_GetPlayAreaAttrsBottomHalf	*Y	attrs_last
+Transfer_CuePlayAreaAttrsHalfNT0AndAdvanceSubmode	A	addr_lo
+Transfer_CuePlayAreaAttrsHalfNT0AndAdvanceSubmode	Y	attrs_last
+Door_LayOut_LoopDoors	X	door_index
+Door_LayOut_LoopHalves	X	door_index

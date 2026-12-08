@@ -575,7 +575,7 @@ void Sfx_Play(u8 effect_bit /*A*/);
 void ModeBCave_Init_Sub7_EnterCave(void);  /* clobbers X */
 /* asm:Save_FileBChecksums  bank 1 (RAM) $6D9C. RAM $6D9C-$6DA1 (6 bytes): save file B's checksums, 2 bytes
  * per save slot; not an entry point. */
-void Save_FileBChecksums(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Save_FileBChecksums(void);  /* part of ModeBCave_Init_Sub7_EnterCave: never called */
 /* asm:Room_ResetTileObjInfo  bank 1 (RAM) $6DB7. Forgets the tile object found while laying out the room
  * (type, X, Y = 0). */
 u8   Room_ResetTileObjInfo(void);
@@ -2877,7 +2877,7 @@ void Mode7Scroll_ResetVScrollLo(void);
 void Mode7Scroll_ScrollWorld_IncSubmode(void);
 /* asm:Mode7Scroll_ScrollWorldDownOrH  bank 5 $8228. Vertical step frame, Link not facing up: scrolls down
  * one row if he faces down, else horizontally. */
-void Mode7Scroll_ScrollWorldDownOrH(u8 a_in /*A*/);  /* clobbers X */
+void Mode7Scroll_ScrollWorldDownOrH(u8 up_bit /*A*/);  /* clobbers X */
 /* asm:Mode7Scroll_ScrollWorldH  bank 5 $8255. Horizontal part of the scroll step: scrolls left if Link faces
  * left, else tries right. */
 void Mode7Scroll_ScrollWorldH(void);  /* clobbers X */
@@ -2888,7 +2888,7 @@ void Mode7Scroll_SwitchToNT1(void);
 void Mode7Scroll_ScrollWorld_Return(void);
 /* asm:Mode7Scroll_ScrollWorldRight  bank 5 $8288. Scrolls right by [00] pixels if Link faces right;
  * otherwise does nothing. */
-void Mode7Scroll_ScrollWorldRight(u8 a_in /*A*/);
+void Mode7Scroll_ScrollWorldRight(u8 left_bit /*A*/);
 
 /* ---- bank5/mode7-scroll-init ---- */
 /* asm:Mode7Scroll_InitSubmodes  bank 5 $82A8. Runs the mode 7 init step selected by GameSubmode. */
@@ -2950,7 +2950,7 @@ void Mode7Scroll_Update_Sub0(void);  /* clobbers X */
 void Mode7Scroll_Inc2Submodes(void);
 /* asm:Mode7Scroll_Update_Sub0_Horizontal  bank 5 $8457. Submode 0, left or right: chooses the first
  * CurColumn value, then goes to submode 2. */
-void Mode7Scroll_Update_Sub0_Horizontal(u8 a_in /*A*/);  /* clobbers X */
+void Mode7Scroll_Update_Sub0_Horizontal(u8 down_bit /*A*/);  /* clobbers X */
 /* asm:Mode7Scroll_Update_Sub0_Up  bank 5 $8471. Submode 0, up: sets the scroll start, fills the new room's
  * attributes, falls into submode 1's code. */
 void Mode7Scroll_Update_Sub0_Up(void);  /* clobbers X */
@@ -2959,10 +2959,10 @@ void Mode7Scroll_Update_Sub0_Up(void);  /* clobbers X */
 void Mode7Scroll_Update_Sub1(void);  /* clobbers X */
 /* asm:Transfer_ChoosePlayAreaAttrsHalfBySubmode  bank 5 $8484. Picks the top half of the play-area
  * attributes in submode 0, the bottom half in any other submode. */
-u8   Transfer_ChoosePlayAreaAttrsHalfBySubmode(u8 *y_out /*Y*/);  /* clobbers X */
+u8   Transfer_ChoosePlayAreaAttrsHalfBySubmode(u8 *attrs_last /*Y*/);  /* clobbers X */
 /* asm:Transfer_GetPlayAreaAttrsBottomHalf  bank 5 $848C. Turns a top-half attribute request into the
  * bottom-half one. */
-u8   Transfer_GetPlayAreaAttrsBottomHalf(u8 a_in /*A*/, u8 *y_out /*Y*/);
+u8   Transfer_GetPlayAreaAttrsBottomHalf(u8 addr_lo /*A*/, u8 *attrs_last /*Y*/);
 /* asm:Mode7Scroll_Update_Sub2  bank 5 $8492. Submode 2: sets VScrollStartFrame so that a vertical scroll
  * moves its first row on the next frame. */
 void Mode7Scroll_Update_Sub2(void);
@@ -2983,7 +2983,7 @@ void Mode7Scroll_Update_Sub4(void);  /* clobbers X */
 void Mode7Scroll_Update_Sub4And5_TransferAttrs(void);  /* clobbers X */
 /* asm:Transfer_CuePlayAreaAttrsHalfNT0AndAdvanceSubmode  bank 5 $8501. Cues a half of PlayAreaAttrs for
  * transfer to NT 0's attribute table ($23xx); advances GameSubmode. */
-void Transfer_CuePlayAreaAttrsHalfNT0AndAdvanceSubmode(u8 a_in /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void Transfer_CuePlayAreaAttrsHalfNT0AndAdvanceSubmode(u8 addr_lo /*A*/, u8 attrs_last /*Y*/);  /* clobbers X */
 /* asm:Transfer_CopyColumnOrRowToTileBuf  bank 5 $8506. Copies the current tile row, or else the current tile
  * column, of the new room to the transfer buffer. */
 void Transfer_CopyColumnOrRowToTileBuf(void);  /* clobbers X */
@@ -3077,7 +3077,7 @@ void RoomFlags_ClearDoorOpened(u8 door_direction_index /*X*/);
  * closed shutter door. */
 void Shutter_OpenTriggered(void);
 /* asm:Door_TriggerOpen  bank 5 $8ADA. Starts a door's opening animation. */
-void Door_TriggerOpen(u8 a_in /*A*/);
+void Door_TriggerOpen(u8 door_dir /*A*/);
 
 /* ---- bank5/mode8-continue-mode10-stairs ---- */
 /* asm:Mode8Continue_Update_Full  bank 5 $8AF4. Mode 8 update: moves the cursor with Select, confirms with
@@ -3206,7 +3206,7 @@ void Mode11Death_Update_SubCEnd(void);  /* clobbers X */
 void Link_FilterInput(void);
 /* asm:Link_MaskInputInBorder  bank 5 $8DC5. Tests one coordinate of Link against one border bound and masks
  * ButtonsPressed when it is reached. */
-void Link_MaskInputInBorder(u8 a_in /*A*/, u8 y_in /*Y*/);
+void Link_MaskInputInBorder(u8 mask /*A*/, u8 bound_index /*Y*/);
 /* asm:Link_MaskInputInBorder_Return  bank 5 $8DFF. Shared exit: the RTS of Link_MaskInputInBorder, also
  * branched to by Sword_Wield. */
 void Link_MaskInputInBorder_Return(void);
@@ -3372,7 +3372,7 @@ void RoomHistory_SaveKillCountUW(void);
 void Sample_SetBossRoarUW(void);  /* clobbers X */
 /* asm:Door_WriteFaceTileHorizontally  bank 5 $9400. Copies one tile of a door face to the dynamic transfer
  * buffer, reading the face row by row. */
-bool Door_WriteFaceTileHorizontally(u8 x_in /*X*/, u8 *x_out /*X*/);  /* returns Z */
+bool Door_WriteFaceTileHorizontally(u8 buf_offset /*X*/, u8 *next_offset /*X*/);  /* returns Z */
 
 #define Sample_BossRoarRequests (&MEM[0x9324])  /* asm:Sample_BossRoarRequests  bank 5 $9324; TABLE: boss roar sample requests; index = roar index (LevelBlockAttrsE bits 6-5); value = */
 
@@ -3452,10 +3452,10 @@ void RoomLayout_FillWalls_NextTile(u8 y_in /*Y*/);  /* clobbers X */
 void Door_LayOut(void);  /* clobbers X */
 /* asm:Door_LayOut_LoopDoors  bank 5 $A4F8. Door_LayOut loop over the four sides: X = direction index, 3 (up)
  * down to 0 (right). */
-void Door_LayOut_LoopDoors(u8 x_in /*X*/);  /* clobbers X */
+void Door_LayOut_LoopDoors(u8 door_index /*X*/);  /* clobbers X */
 /* asm:Door_LayOut_LoopHalves  bank 5 $A4FC. Door_LayOut loop over the two halves of one door: X = direction
  * index, [06] = 1 then 0. */
-void Door_LayOut_LoopHalves(u8 x_in /*X*/);  /* clobbers X */
+void Door_LayOut_LoopHalves(u8 door_index /*X*/);  /* clobbers X */
 /* asm:Door_FetchFaceTilesAndPlayAreaAddrs  bank 5 $A5B4. Points [02:03] at one door face's 12 tiles and
  * [00:01] at the door's place in the tile map. */
 u8   Door_FetchFaceTilesAndPlayAreaAddrs(u8 direction_index /*A*/, u8 face_index /*Y*/);  /* returns X */
@@ -3484,7 +3484,7 @@ void Door_Return(void);
 void Door_Update(void);  /* clobbers X */
 /* asm:Door_Update_SetOpenedMaskAndFinish  bank 5 $A680. Door_Update, end of a command: stores A as
  * CurOpenedDoors, then falls into the reset below. */
-void Door_Update_SetOpenedMaskAndFinish(u8 a_in /*A*/);  /* clobbers X */
+void Door_Update_SetOpenedMaskAndFinish(u8 opened_doors /*A*/);  /* clobbers X */
 /* asm:Door_Update_ResetCmdAndLayOut  bank 5 $A682. Door_Update, end of a command: clears TriggeredDoorCmd
  * and redraws the doors in the tile map. */
 void Door_Update_ResetCmdAndLayOut(void);  /* clobbers X */
@@ -3748,13 +3748,13 @@ void Submenu_CueTransferRowOW_Return(void);
 u8   Link_HandleInput(void);  /* returns X */
 /* asm:Link_ModifyDirAtGridPoint  bank 5 $B2CF. Grid-point rules: picks Link's direction from the held
  * directions and which of them are walkable. */
-u8   Link_ModifyDirAtGridPoint(u8 a_in /*A*/, u8 x_in /*X*/);  /* returns X */
+u8   Link_ModifyDirAtGridPoint(u8 zero /*A*/, u8 link_index /*X*/);  /* returns X */
 /* asm:Link_HandleInput_Return  bank 5 $B2FC. Shared return of Link_HandleInput and
  * Link_ModifyDirAtGridPoint. */
 void Link_HandleInput_Return(void);
 /* asm:Link_ModifyDirAtGridPoint_HaveInput  bank 5 $B2FD. Grid-point rules, second part: at least one
  * direction is held; Y = their count, X = 0. */
-u8   Link_ModifyDirAtGridPoint_HaveInput(u8 x_in /*X*/, u8 y_in /*Y*/);  /* returns X */
+u8   Link_ModifyDirAtGridPoint_HaveInput(u8 link_index /*X*/, u8 held_count /*Y*/);  /* returns X */
 /* asm:Link_InitSpeed  bank 5 $B366. Sets Link's walking q-speed: $60 (1.5 pixels per frame), or $30 (0.75)
  * on OW tiles $74 and $75. */
 void Link_InitSpeed(void);
@@ -3765,7 +3765,7 @@ void Link_ModifyDirOnGridLine(void);
 void Link_SetDirAndInputDir(u8 direction /*A*/);
 /* asm:Link_SetInputDir  bank 5 $B3AB. Sets Link's input direction to A and returns; cases 4-6 of
  * Link_ModifyDirOnGridLine follow. */
-void Link_SetInputDir(u8 a_in /*A*/);
+void Link_SetInputDir(u8 direction /*A*/);
 
 #define Dir_AxisMasks (&MEM[0xB296])  /* asm:Dir_AxisMasks  bank 5 $B296; TABLE: direction bits on the same axis as a direction; index = reverse direction index (0 up, 1 down, */
 
@@ -3829,7 +3829,7 @@ u8   Submenu_WriteScanningMapRoomMark(u8 y_in /*Y*/);  /* returns Y; clobbers X 
 /* ---- bank5/door-flags-dark-room ---- */
 /* asm:Door_ShiftOpenDoorwayMask  bank 5 $B641. Shifts one bit into OpenDoorwayMask: 1 if the room's side
  * with this door type can be walked through. */
-u8   Door_ShiftOpenDoorwayMask(u8 a_in /*A*/, u8 direction_index /*X*/);  /* returns X */
+void Door_ShiftOpenDoorwayMask(u8 door_type /*A*/, u8 direction_index /*X*/);
 /* asm:Door_AddRoomFlagsToOpenedDoors  bank 5 $B66C. ORs the current room's saved opened-door flags (room
  * flags bits 0-3) into CurOpenedDoors. */
 void Door_AddRoomFlagsToOpenedDoors(void);  /* clobbers X */
@@ -3838,7 +3838,7 @@ void Door_AddRoomFlagsToOpenedDoors(void);  /* clobbers X */
 void Unused_SplitRoomId(void);  /* clobbers X */
 /* asm:Room_IsDark_Bank5  bank 5 $B68D. Tests whether a room is dark (bank 5 copy; Room_IsDark_Bank4 is
  * identical). */
-bool Room_IsDark_Bank5(u8 room_id /*Y*/);  /* returns Z */
+bool Room_IsDark_Bank5(u8 room_id /*Y*/);  /* returns !Z */
 
 /* ---- bank5/submenu-items ---- */
 /* asm:Submenu_DrawItems  bank 5 $B6A7. Draws the sprites of every held inventory item in the submenu (item
@@ -4102,7 +4102,7 @@ u8   RoomFlags_Get(u8 *y_out /*Y*/);
 void Item_DrawRoomItemOnMonster(u8 x_in /*X*/);  /* clobbers X */
 /* asm:Item_DrawObject_PopAndReturn  bank 7 $E6E8. Exit of Item_DrawObject when the item is not drawn this
  * frame: drops the saved item id, returns. */
-void Item_DrawObject_PopAndReturn(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Item_DrawObject_PopAndReturn(void);  /* part of Item_DrawObject: never called */
 /* asm:Item_MoveAndDrawRoomItem  bank 7 $E6EA. Draws the room item if the room has one that is still there,
  * on the slot 1 monster if it carries it. */
 void Item_MoveAndDrawRoomItem(void);  /* clobbers X */
