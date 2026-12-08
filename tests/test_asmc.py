@@ -227,11 +227,12 @@ def test_places_walks_link_up_to_a_caves_ware():
 
 
 def test_an_absorbed_write_gives_way_to_the_cs_later_write(tmp_path):
-    """Dec 7 (AsmC5, AsmC4a): an absorbed stretch (an interrupt, a table jump) writes [00]-[03], then translated
-    code writes some of them again; the harness applies the stretch when the C reaches its next event, after the
-    C's writes. A byte the next diff lists was written after the stretch: the C's value stands. A hand-made case of
-    Mode_Update: the stretch writes $11 to [00]-[03], TableJump then writes [00]-[03] (listed in the call's diff),
-    and the absorbed $11 lands only on bytes not listed ($04)."""
+    """Dec 7 (AsmC5: an NMI writes $00-$03 before Link_HandleInput writes [01]; AsmC4b: Wizzrobe_Red_Update's table
+    jump writes [00]=$C0 [01]=$9F, its handler stores [00]=$59, then calls Obj_FindEmptyMonsterSlot, whose diff lists
+    $00): an absorbed stretch is applied when the C reaches its next event, after the C's writes that followed it.
+    A byte the next diff lists was written after the stretch: the C's value stands. Hand-made Mode_Update cases:
+    the stretch writes [00]-[04] ($11, or $C0 $9F ...), TableJump then writes [00]-[03] (listed in the call's
+    diff), and the absorbed values land only on bytes not listed ($04)."""
     require_rom()
     prove = load("prove")
     labels = prove.Labels()
@@ -252,9 +253,9 @@ def test_an_absorbed_write_gives_way_to_the_cs_later_write(tmp_path):
             out += struct.pack("<HB", addr, value)
         return out
 
-    def case(listed):
+    def case(listed, absorbed):
         rec = bytes([0xCA, 0]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + diff([])
-        rec += bytes([5, 7]) + diff([(a, 0x11) for a in range(5)])     # ABSORB: $11 to $00-$04
+        rec += bytes([5, 7]) + diff(list(enumerate(absorbed)))         # ABSORB: `absorbed` to $00-$04
         rec += bytes([1]) + struct.pack("<HB", play, 7) + regs + diff(listed)
         rec += bytes([2]) + regs + bytes([7]) + struct.pack("<I", 100) + diff([])
         rec += bytes([7]) + struct.pack("<HH", 0, 0)
@@ -263,8 +264,23 @@ def test_an_absorbed_write_gives_way_to_the_cs_later_write(tmp_path):
 
     cases = tmp_path / "cases.bin"
     good = sorted(jump.items())                                         # the call's diff lists TableJump's bytes
-    cases.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(base) + case(good) + case([]))
+    elevens, wizzrobe = [0x11] * 5, [0xC0, 0x9F, 0x11, 0x11, 0x22]
+    cases.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(base) + case(good, elevens) + case([], elevens)
+                      + case(good, wizzrobe))
     lines = prove.run_harness(tmp_path, cases).stdout.split("\n")
-    # Listed: the C's TableJump values stand ($11 overwrote them before: "RAM $0000 is $11 in C"); $04 is the
-    # stretch's on both sides. Not listed (the game's [00]-[03] stayed $11): the stretch's values go to both.
-    assert " ok " in lines[0] and " ok " in lines[1], lines[:2]
+    # Listed: the C's TableJump values stand (the stretch's overwrote them before: "RAM $0000 is $11 in C", the
+    # Wizzrobe's `RAM $0000 ... at the call of Obj_FindEmptyMonsterSlot`); $04 is the stretch's on both sides.
+    # Not listed (the game's [00]-[03] stayed the stretch's): the stretch's values go to both.
+    assert all(" ok " in line for line in lines[:3]), lines[:3]
+
+
+def test_a_file_using_tablejump_records_util_tablejump_as_its_own():
+    """With `TableJump()` the C makes Util_TableJump's scratch writes itself: a run of such a file records
+    Util_TableJump as translated (no absorbed stretch, no fold), other runs absorb it."""
+    prove = load("prove")
+    labels = prove.Labels()
+    translated, _, _ = prove.read_c()
+    absorbed, own = prove.absorbed_and_own(labels, translated, ["Mode_Update"])
+    assert own == ["Util_TableJump"] and "Util_TableJump" not in absorbed
+    absorbed, own = prove.absorbed_and_own(labels, translated, ["Walker_Move"])
+    assert own == [] and "Util_TableJump" in absorbed and any(n.startswith("Mmc1_SwitchBank") for n in absorbed)
