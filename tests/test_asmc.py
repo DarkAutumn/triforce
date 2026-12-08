@@ -245,6 +245,44 @@ def test_places_walks_link_up_to_a_caves_ware():
     assert max(distance) <= 24 and distance[-1] == min(distance)
 
 
+def diff_record(items):
+    """A recorder diff: count, then (address, value) triples."""
+    return struct.pack("<I", len(items)) + b"".join(struct.pack("<HB", a, v) for a, v in items)
+
+
+def mode_update_case(labels, prg, mode, tier=0, bank=None, absorbed=None, listed=True):
+    """A hand-made recorded case of Mode_Update (GameMode = `mode`, entry bank 7): an absorbed stretch writing
+    `absorbed` to $00 on, if given; the call of the mode's handler with `bank` mapped (the handler's own by default),
+    its diff listing TableJump's bytes [00]-[03] when `listed`; the return."""
+    table = labels.get("Mode_Update_JumpTable")[2]
+    entry = prg[7 * 0x4000 + table + 2 * mode - 0xC000:][:2]           # the handler's entry, as TableJump reads it
+    handler = entry[0] | entry[1] << 8
+    if bank is None:
+        bank = 7 if handler >= 0xC000 else next(b for b in range(7) if labels.name_at(handler, b)[0] != "$")
+    jump = {0x00: (table - 1) & 0xFF, 0x01: (table - 1) >> 8, 0x02: entry[0], 0x03: entry[1]}
+    regs = bytes([0x00, 0x03, 0x00, 0x04, 0xF0])                        # A X Y P SP
+    rec = bytes([0xCA, tier]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + diff_record([(0x12, mode)])
+    if absorbed is not None:
+        rec += bytes([5, 7]) + diff_record(list(enumerate(absorbed)))
+    rec += bytes([1]) + struct.pack("<HB", handler, bank) + regs + diff_record(sorted(jump.items()) if listed else [])
+    rec += bytes([2]) + regs + bytes([bank]) + struct.pack("<I", 100) + diff_record([])
+    rec += bytes([7]) + struct.pack("<HH", 0, 0)
+    rec += bytes([6]) + regs[:4] + bytes([0xF0, bank]) + diff_record([])
+    return rec
+
+
+def run_mode_update_cases(tmp_path, cases):
+    """The harness's lines for hand-made Mode_Update cases (`mode_update_case`), over a zeroed base."""
+    prove = load("prove")
+    labels = prove.Labels()
+    translated, _, externals = prove.read_c()
+    prove.write_generated(tmp_path, labels, translated, externals, ["Mode_Update"])
+    prove.build(tmp_path, os.environ.get("CC", "cc"))
+    path = tmp_path / "cases.bin"
+    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + b"".join(cases))
+    return prove.run_harness(tmp_path, path).stdout.split("\n")
+
+
 def test_an_absorbed_write_gives_way_to_the_cs_later_write(tmp_path):
     """Dec 7 (AsmC5: an NMI writes $00-$03 before Link_HandleInput writes [01]; AsmC4b: Wizzrobe_Red_Update's table
     jump writes [00]=$C0 [01]=$9F, its handler stores [00]=$59, then calls Obj_FindEmptyMonsterSlot, whose diff lists
@@ -254,43 +292,32 @@ def test_an_absorbed_write_gives_way_to_the_cs_later_write(tmp_path):
     diff), and the absorbed values land only on bytes not listed ($04)."""
     require_rom()
     prove = load("prove")
-    labels = prove.Labels()
-    translated, _, externals = prove.read_c()
-    prove.write_generated(tmp_path, labels, translated, externals, ["Mode_Update"])
-    prove.build(tmp_path, os.environ.get("CC", "cc"))
-    prg = prove.prg_image()
-    table, play = labels.get("Mode_Update_JumpTable")[2], labels.get("Mode5Play_Update")[2]
-    entry = prg[7 * 0x4000 + table + 2 * 5 - 0xC000:][:2]               # Mode_Play's entry, as TableJump reads it
-    jump = {0x00: (table - 1) & 0xFF, 0x01: (table - 1) >> 8, 0x02: entry[0], 0x03: entry[1]}
-    base = bytearray(0x2800)
-    base[0x12] = 5                                                      # GameMode = Mode_Play
-    regs = bytes([0x00, 0x03, 0x00, 0x04, 0xF0])                        # A X Y P SP
-
-    def diff(items):
-        out = struct.pack("<I", len(items))
-        for addr, value in items:
-            out += struct.pack("<HB", addr, value)
-        return out
-
-    def case(listed, absorbed):
-        rec = bytes([0xCA, 0]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + diff([])
-        rec += bytes([5, 7]) + diff(list(enumerate(absorbed)))         # ABSORB: `absorbed` to $00-$04
-        rec += bytes([1]) + struct.pack("<HB", play, 7) + regs + diff(listed)
-        rec += bytes([2]) + regs + bytes([7]) + struct.pack("<I", 100) + diff([])
-        rec += bytes([7]) + struct.pack("<HH", 0, 0)
-        rec += bytes([6]) + regs[:4] + bytes([0xF0, 7]) + diff([])
-        return rec
-
-    cases = tmp_path / "cases.bin"
-    good = sorted(jump.items())                                         # the call's diff lists TableJump's bytes
+    labels, prg = prove.Labels(), prove.prg_image()
     elevens, wizzrobe = [0x11] * 5, [0xC0, 0x9F, 0x11, 0x11, 0x22]
-    cases.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(base) + case(good, elevens) + case([], elevens)
-                      + case(good, wizzrobe))
-    lines = prove.run_harness(tmp_path, cases).stdout.split("\n")
+    lines = run_mode_update_cases(tmp_path, [mode_update_case(labels, prg, 5, absorbed=elevens),
+                                             mode_update_case(labels, prg, 5, absorbed=elevens, listed=False),
+                                             mode_update_case(labels, prg, 5, absorbed=wizzrobe)])
     # Listed: the C's TableJump values stand (the stretch's overwrote them before: "RAM $0000 is $11 in C", the
     # Wizzrobe's `RAM $0000 ... at the call of Obj_FindEmptyMonsterSlot`); $04 is the stretch's on both sides.
     # Not listed (the game's [00]-[03] stayed the stretch's): the stretch's values go to both.
     assert all(" ok " in line for line in lines[:3]), lines[:3]
+
+
+def test_a_call_made_with_another_bank_mapped_is_outside_the_domain_unless_played(tmp_path):
+    """Dec 7 (AsmC7, object-update-table.c): Obj_UpdateMetastate (fixed bank) forced with bank 0 mapped, then a
+    dying metastate swept in: the game calls Drop_SetUpItem's address $B06A with bank 0 in place, running bank 0's
+    bytes, which no game does; the C calls Drop_SetUpItem (bank 4). Hand-made: Mode_Update with GameMode 0 calls
+    Mode0Demo_Update (bank 2 $9020); the game's call has bank 3 mapped. Swept or forced: outside the domain (it
+    was `C calls Mode0Demo_Update ..., the game calls $9020`); played: a failure; with bank 2: agreement."""
+    require_rom()
+    prove = load("prove")
+    labels, prg = prove.Labels(), prove.prg_image()
+    lines = run_mode_update_cases(tmp_path, [mode_update_case(labels, prg, 0, tier=1, bank=3),
+                                             mode_update_case(labels, prg, 0, tier=2, bank=3),
+                                             mode_update_case(labels, prg, 0, tier=0, bank=3),
+                                             mode_update_case(labels, prg, 0, tier=1)])
+    assert [line.split()[6] for line in lines[:4]] == ["skip", "skip", "FAIL", "ok"], lines[:4]
+    assert "outside the domain: C calls Mode0Demo_Update" in lines[0], lines[0]
 
 
 def test_a_file_using_tablejump_records_util_tablejump_as_its_own():
