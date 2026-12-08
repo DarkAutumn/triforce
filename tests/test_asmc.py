@@ -334,6 +334,46 @@ def test_a_call_made_with_another_bank_mapped_is_outside_the_domain_unless_playe
     assert "outside the domain: C calls Mode0Demo_Update" in lines[0], lines[0]
 
 
+def test_a_call_returning_into_another_bank_is_outside_the_domain_unless_played(tmp_path):
+    """Dec 7 (AsmC4a, ghini-armos.c): Armos_InitOrFlyingGhiniFadeIn (bank 4) with ReturnToBank4 swept to $FF
+    does INC ReturnToBank4 (0), so Tile_ChangeTileObjTiles leaves bank 5 mapped and the game goes on in bank 5's
+    bytes at the return address (`after the return: RAM $00FC is $04 in C, $00 in the game`). Hand-made: a C
+    Moldorm_Init (bank 4) calling Sprite_HideOverLink (bank 4), which returns with bank 5 mapped: swept and forced
+    outside the domain, played a failure; bank 4 back, or a tail call (at the entry stack pointer, returning to
+    the routine's caller), agrees."""
+    require_rom()
+    prove = load("prove")
+    labels = prove.Labels()
+    cdir = tmp_path / "c"
+    shutil.copytree(prove.CDIR, cdir, ignore=shutil.ignore_patterns("*.c", "bank*"))
+    (cdir / "test.c").write_text('#include "zelda.h"\n\nvoid Moldorm_Init(void)\n{\n    Sprite_HideOverLink();\n}\n')
+    prove.CDIR = cdir
+    translated, _, externals = prove.read_c()
+    out = tmp_path / "out"
+    out.mkdir()
+    prove.write_generated(out, labels, translated, externals, ["Moldorm_Init"])
+    prove.build(out, os.environ.get("CC", "cc"), cdir)
+    hide = labels.get("Sprite_HideOverLink")[2]
+    regs = bytes([0, 0, 0, 0x04])                                       # A X Y P
+
+    def case(tier, back_bank, sp):
+        rec = bytes([0xCA, tier]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([4]) + regs + bytes([0xF0])
+        rec += diff_record([])
+        ret = [(0x100 + sp + 1, 0x12), (0x100 + sp + 2, 0x8F)] if sp < 0xF0 else []   # back to $8F13
+        rec += bytes([1]) + struct.pack("<HB", hide, 4) + regs + bytes([sp]) + diff_record(ret)
+        rec += bytes([2]) + regs + bytes([sp + 2, back_bank]) + struct.pack("<I", 10) + diff_record([])
+        rec += bytes([7]) + struct.pack("<HH", 0, 0)
+        rec += bytes([6]) + regs + bytes([sp, back_bank]) + diff_record([])         # the lowest SP, then the bank
+        return rec
+
+    path = out / "cases.bin"
+    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + case(1, 5, 0xEE) + case(2, 5, 0xEE)
+                     + case(0, 5, 0xEE) + case(1, 4, 0xEE) + case(0, 5, 0xF0))
+    lines = prove.run_harness(out, path).stdout.split("\n")
+    assert [line.split()[6] for line in lines[:5]] == ["skip", "skip", "FAIL", "ok", "ok"], lines[:5]
+    assert "Sprite_HideOverLink returns to $8F13 with bank 5 mapped" in lines[0], lines[0]
+
+
 def test_a_file_using_tablejump_records_util_tablejump_as_its_own():
     """With `TableJump()` the C makes Util_TableJump's scratch writes itself: a run of such a file records
     Util_TableJump as translated (no absorbed stretch, no fold), other runs absorb it."""
