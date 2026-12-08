@@ -571,3 +571,4 @@ shove-knockback.c	mutant	bank1/shove-knockback.c: `bool has_mask = attacker_inde
 Shove_Begin	branch	Shove_Begin@CalcDir+28	always taken: BEQ right after a BNE on the same ObjDir & 3 (Shove_Begin@CalcDir)
 Warp_HandleOW	branch	Warp_HandleOW@LoadLevel+11	always taken: BNE right after LDA #$02
 Warp_CheckUnderLink	branch	Warp_CheckUnderLink+23	always taken: BEQ @EnsureSquareY right after a BNE on the same AND #$07 that was not taken (OW room $22, X a multiple of 8)
+Warp_CheckSubroomExit	domain	in_x == Link_Id	called by Walker_Move for Link only (X = 0 = Link_Id); its paths that write X leave 0 (names.tsv x_preserved_by_value)

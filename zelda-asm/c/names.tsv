@@ -571,3 +571,4 @@ Shove_Begin	X	attacker_index
 Warp_CheckUnderLink	X	link_index
 Warp_StartStairsMode	A	next_mode
 Warp_HandleOW	A	tile
+ModeALeaveCellar_GoFromCellar	A	room_id
