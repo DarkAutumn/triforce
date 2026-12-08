@@ -126,14 +126,14 @@ fn digdogger_takes_a_bomb_from_the_arrival() {
     }
 }
 
-/// Ganon's room offers neither BOMB nor BOOMERANG (by the table, not a room's `no_boomerang`), Link holding both.
+/// Ganon's room offers neither BOMB nor BOOMERANG, Link holding both: the table masks both (`efficacy`), whether or not
+/// the room also carries game.yaml's `no_boomerang` (GanonScout's branch adds it; the two agree).
 #[test]
 fn ganon_takes_neither_bomb_nor_boomerang() {
     let Some(nes) = open_core() else { return };
     let state = "d3first_9_42s_0";
     let mut c = chain(nes, state);
     let what = |c: &Chain| format!("{state}: {} rules {:?}", c.session().mask(), c.mask_rules());
-    assert!(!c.session().game_map().no_boomerang(c.session().state().full_location()), "the table masks it, not the room");
     c.session_mut().apply_ram(&[(Var::Bombs, 4)]);
     let mut seen = false;
     for _ in 0..40 {
