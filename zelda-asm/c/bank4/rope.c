@@ -86,6 +86,6 @@ void Rope_Update(u8 rope_index /*X*/)  /* clobbers X */
         Anim_SetSpriteDescriptorAttributes(FrameCounter & FlashPaletteMask);    /* Q2: it flashes */
 
     u8 unused_y;
-    Anim_DrawObjectNotMirrored(ObjAnimFrame[rope_index], rope_index, &rope_index, &unused_y);
+    rope_index = Anim_DrawObjectNotMirrored(ObjAnimFrame[rope_index], rope_index);
     Collision_CheckMonsterVsWeaponsAndLink(&rope_index, &unused_y);
 }
