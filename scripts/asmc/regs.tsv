@@ -1,7 +1,7 @@
 name	inputs	outputs	x_preserved	opaque
-Audio_Drive	X	X	no	
+Audio_Drive	X	-	no	
 Audio_DriveTune0_SilenceSong	-	-	yes	
-Audio_DriveTune0	-	X	no	
+Audio_DriveTune0	-	-	no	
 Sample_Silence	-	-	yes	
 Sfx_StartArrow	Y	X	no	
 Sfx_ContinueArrow	-	X	no	
@@ -14,7 +14,7 @@ Sfx_StartSword	Y	X	no
 Sfx_ContinueSword	-	X	no	
 Sfx_Drive	-	X	no	
 Audio_DriveTune1	-	X	no	
-Sample_Drive	X	X	no	
+Sample_Drive	X	-	no	
 Audio_SetSq0DutyAndSweep	XY	-	yes	
 Unused_EmitSquareNoteWithDutyAndSweep0	AXY	-	yes	
 Audio_EmitSquareNote0	A	AYZ	yes	
@@ -24,17 +24,17 @@ Unused_EmitSquareNoteWithDutyAndSweep1	AXY	-	yes
 Audio_EmitSquareNote1	A	AYZ	yes	
 Audio_EmitTriangleNote	A	-	yes	
 Audio_VibratePitch	AX	X	no	
-Song_Drive_KeepPlaying	-	X	no	
-Song_Drive	-	X	no	
-Song_SetPrevPhraseIndex	AY	X	no	
-Song_PlayNextPhrase	A	X	no	
-Song_PrepPhrase	Y	X	no	
-Song_PlayFrame	-	X	no	
+Song_Drive_KeepPlaying	-	-	no	
+Song_Drive	-	-	no	
+Song_SetPrevPhraseIndex	AY	-	no	
+Song_PlayNextPhrase	A	-	no	
+Song_PrepPhrase	Y	-	no	
+Song_PlayFrame	-	-	no	
 Song_Silence	-	-	yes	
-Song_PlayAgain	A	X	no	
-Song_PrepSq1Note	A	X	no	
-Song_PlaySq1Note	A	X	no	
-Song_ApplySq1Effects	-	X	no	
+Song_PlayAgain	A	-	no	
+Song_PrepSq1Note	A	-	no	
+Song_PlaySq1Note	A	-	no	
+Song_ApplySq1Effects	-	-	no	
 Song_GetNoiseNoteLength	A	AX	no	
 Song_GetNoteLength	A	A	yes	
 Unused_GetSongNoteLengthWithAbsIndex	A	-	yes	
@@ -45,8 +45,8 @@ Link_Unhalt	-	-	yes
 Cave_Init_SetUpTextAndWares	-	-	no	
 Person_SetUpWithFires	AXY	-	yes	
 Cave_UpdatePerson	X	-	no	
-Cave_DrawPerson	X	Y	no	
-Cave_DrawWares	Y	-	no	
+Cave_DrawPerson	X	-	no	
+Cave_DrawWares	-	-	no	
 Cave_State0TransferPrices	-	-	no	
 Cave_WritePriceList	-	-	no	
 Cave_WritePriceListWithChar	A	-	no	
@@ -83,9 +83,9 @@ Person_UpdateUnderworldComplex	X	-	no
 Person_ComplexState0Begin	-	-	yes	
 Person_ComplexState2SellBombCapacity	-	-	yes	
 Person_State4DelayAndQuit	-	-	yes	
-Person_DrawAndCheckCollisions	X	Y	no	
+Person_DrawAndCheckCollisions	X	-	no	
 Person_UpdateLifeOrMoney_Full	X	-	no	
-Person_DrawLifeOrMoneyItems	Y	-	no	
+Person_DrawLifeOrMoneyItems	-	-	no	
 Person_LifeOrMoneyState0ShowCosts	-	-	yes	
 Person_LifeOrMoneyState2Choose	-	-	no	
 Grumble_Update_Full	X	-	no	
@@ -104,7 +104,7 @@ Whirlwind_Summon	-	-	no
 Whirlwind_StepLevelIndex	-	-	yes	
 Whirlwind_StepLevelIndex_Return	-	-	yes	
 Whirlwind_Draw	X	-	no	
-Whirlwind_InitDropOffAndBeginUpdate	-	X	no	
+Whirlwind_InitDropOffAndBeginUpdate	-	-	no	
 Link_CheckSlidingTileObjBlocking	-	-	yes	
 Item_UpdatePowerTriforceFanfare	-	-	no	
 Item_BeginPowerTriforceFanfare	-	-	yes	
@@ -130,7 +130,7 @@ Text_FormatDecimalCountByte	A	-	no
 Text_FormatCharDoublet	A	-	yes	
 Sample_Play	A	-	yes	
 Sfx_Play	A	-	yes	
-ModeBCave_Init_Sub7_EnterCave	AXY	-	no	tail call with 1 byte(s) of its own on the stack (-> Save_FileBChecksums)
+ModeBCave_Init_Sub7_EnterCave	-	-	no	
 Save_FileBChecksums	AXY	-	no	pulls its return address ($6DA4 PLA)
 Room_ResetTileObjInfo	-	A	yes	
 Save_FetchFileAAddressSet	-	-	no	
@@ -210,18 +210,18 @@ Sprite_WriteBlankPrioritySprites	-	-	no
 Maze_CheckStep	-	-	no	
 Ppu_MapScreenPosToAddr	-	-	yes	
 Anim_AnimateAndDrawObjectWalking	X	-	no	
-Anim_DrawObjectMirrored	AX	XY	no	
-Anim_DrawObjectNotMirrored	AX	XY	no	
-Anim_DrawObjectWithType	AXY	XY	no	
-Anim_DrawObjectWithAnim	AXY	XY	no	
-Anim_DrawObjectWithAnimAndSpecificSprites	AX	XY	no	
-Anim_WriteHorizontallyFlippableSpritePair	X	XY	no	
-Anim_WriteSpritePair	X	XY	no	
-Anim_WriteSpritePairNotFlashing	-	AXY	no	
+Anim_DrawObjectMirrored	AX	X	no	
+Anim_DrawObjectNotMirrored	AX	X	no	
+Anim_DrawObjectWithType	AXY	X	no	
+Anim_DrawObjectWithAnim	AXY	X	no	
+Anim_DrawObjectWithAnimAndSpecificSprites	AX	X	no	
+Anim_WriteHorizontallyFlippableSpritePair	X	X	no	
+Anim_WriteSpritePair	X	X	no	
+Anim_WriteSpritePairNotFlashing	-	AX	no	
 Anim_WriteStaticItemSpritesWithAttributes	AXY	-	no	
-Anim_WriteItemSprites	XY	XY	no	
-Anim_WriteSpecificItemSprites	XY	XY	no	
-Anim_WriteMirroredSpritePair	X	XY	no	
+Anim_WriteItemSprites	XY	X	no	
+Anim_WriteSpecificItemSprites	XY	X	no	
+Anim_WriteMirroredSpritePair	X	X	no	
 Anim_SetSpriteDescriptorRedPaletteRow	-	A	yes	
 Anim_SetSpriteDescriptorAttributes	A	-	yes	
 Anim_WriteLevelPaletteSprite	AX	-	yes	
@@ -286,10 +286,10 @@ Mode0Demo_Animate_Phase1_Sub2	-	-	no
 Demo_QueueLineAttrs	-	-	no	
 Demo_FreeScrolledOffObjects	-	-	no	
 Demo_SpawnLineItems	-	-	no	
-Demo_AnimateObjects	Y	-	no	
+Demo_AnimateObjects	-	-	no	
 Unused_DemoDecSpriteYs	A	-	no	
-Demo_DrawFairy	X	Y	no	
-Demo_DrawStoryFinalItem	X	Y	no	
+Demo_DrawFairy	X	-	no	
+Demo_DrawStoryFinalItem	X	-	no	
 Mode0Demo_Animate_Phase1_Sub3	-	-	no	
 Mode0Demo_Animate_Phase1_Sub4	-	-	no	
 Mode0Demo_Animate_Phase1_DrawObjects	-	-	no	
@@ -691,7 +691,7 @@ Ganon_ActivateRoomItem	-	-	yes
 Obj_ExtractStartHp	A	A	yes	
 Sample_PlayBossDeathCry	-	-	yes	
 Drop_SetUpItem	X	-	yes	
-Drop_UpdateItem	XY	-	no	
+Drop_UpdateItem	X	-	no	
 Obj_DestroyMonster_Bank4	X	-	yes	
 Shooter_ShootIfWanted	AX	YC	yes	
 Shooter_ShootLimited	-	YC	yes	
@@ -802,8 +802,8 @@ Mode4Enter_Init	-	-	no
 Palette_SetFadeCycleAndAdvanceSubmode	A	-	yes	
 Mode4Enter_Init_Sub3	-	-	no	
 Mode4Enter_Init_GoToSub0	-	-	yes	
-Room_EnterCommon	-	X	no	
-Link_DrawBetweenRooms	-	X	no	
+Room_EnterCommon	-	-	no	
+Link_DrawBetweenRooms	-	-	no	
 Room_SetUpTileObjOW	-	-	yes	
 Spawn_AssignPositions	-	-	no	
 Spawn_IsSafeSpot	XY	YC	yes	
@@ -876,8 +876,8 @@ Warp_CheckCaveEdgeExit	-	-	no
 Ladder_CheckAndDraw	-	X	no	
 Ladder_SetMovingDirAndSelectLink	A	X	no	
 EdgeSpawn_FindNextCell	-	-	yes	
-ModeBCave_Init	X	-	no	
-ModeCShortcut_Init	X	-	no	
+ModeBCave_Init	-	-	no	
+ModeCShortcut_Init	-	-	no	
 RoomHistory_ModifyObjCountOW	-	-	yes	
 RoomHistory_SaveKillCountOW	-	-	yes	
 Mode9Cellar_Init	-	-	no	
@@ -899,7 +899,7 @@ Door_Touch_BlockWhileTimer	-	-	yes
 Door_Touch_Return	-	-	yes	
 RoomHistory_ModifyObjCountUW	-	-	yes	
 RoomHistory_SaveKillCountUW	-	-	yes	
-Sample_SetBossRoarUW	-	X	no	
+Sample_SetBossRoarUW	-	-	no	
 Door_WriteFaceTileHorizontally	X	XZ	no	
 Door_FindTypeByDirBit	-	A	yes	
 RoomLayout_FillWalls_EndTopWallColumn	Y	-	no	
@@ -959,7 +959,7 @@ Mode3Unfurl_Init_Sub7_CueLevelNumber	-	-	yes
 Mode3Unfurl_Init_Sub8_LayOutRoomPlaceLink	-	-	no	
 Room_SetUpObjBounds	-	-	no	
 Mode6Leave_Init	-	-	no	
-Obj_ResetWeaponSlotsAndLadder	-	Y	yes	
+Obj_ResetWeaponSlotsAndLadder	-	-	yes	
 Door_GetPassedType	-	AY	yes	
 Transfer_CopyPlayAreaAttrsHalf	AXY	-	no	
 ModeALeaveCellar_Init	-	-	no	
@@ -1053,8 +1053,8 @@ Ppu_ClearNameTableAtHiAddr	A	-	no
 Nmi_Isr	-	-	no	
 Ppu_ResetRegisters	-	-	yes	
 Ppu_ClearNameTable	AXY	-	no	
-Util_TableJump	A	AYC	yes	
-Sprite_HideAll	-	Y	no	
+Util_TableJump	A	C	yes	
+Sprite_HideAll	-	-	no	
 Util_ClearRam0300UpTo	AY	-	yes	
 Ppu_TurnOffAllVideo	-	-	yes	
 Input_ReadControllers	-	-	no	
@@ -1066,11 +1066,11 @@ Room_CalcNext_OW	-	-	no
 RoomFlags_MarkVisited	-	-	yes	
 RoomFlags_MarkVisited_Return	-	-	yes	
 RoomFlags_Get	-	AY	yes	
-Item_DrawRoomItemOnMonster	XY	-	no	
+Item_DrawRoomItemOnMonster	X	-	no	
 Item_DrawObject_PopAndReturn	AXY	-	no	pulls its return address ($E6E8 PLA)
 Item_MoveAndDrawRoomItem	-	-	no	
-Item_DrawRoomItemAtSlot	XY	-	no	
-Item_DrawObject	AXY	-	no	tail call with 1 byte(s) of its own on the stack (-> Item_DrawObject_PopAndReturn)
+Item_DrawRoomItemAtSlot	X	-	no	
+Item_DrawObject	AX	-	no	
 Item_DrawInInventory	XY	-	no	
 Item_DrawBySlot	XY	-	no	
 StatusBar_SelectAndDrawPotion	A	-	no	
@@ -1090,8 +1090,8 @@ Link_EndLiftingItem_Return	-	-	yes
 Room_GetUniqueRoomId	-	A	yes	
 Tile_ChangeTileObjTiles	AX	X	no	
 Tile_FillTileMap	-	-	yes	
-Mode_InitGameOrMode	X	-	no	
-Mode_Init	X	-	no	
+Mode_InitGameOrMode	-	-	no	
+Mode_Init	-	-	no	
 Mode0Demo_InitPatternsOrDemo	-	-	no	
 Mode1Menu_Init	-	-	no	
 Mode2Load_Init	-	-	no	
@@ -1107,8 +1107,8 @@ Sprite_DrawBetweenRooms	-	-	no
 Link_ResetStateAndClock	-	-	yes	
 Mode5Play_Init	-	-	no	
 Room_RunEntryTasks_SetBounds	-	-	no	
-Room_RunEntryTasks_MarkVisited	-	X	no	
-Room_RunEntryTasks	-	X	no	
+Room_RunEntryTasks_MarkVisited	-	-	no	
+Room_RunEntryTasks	-	-	no	
 Mode_Update	-	-	no	
 Mode7Scroll_Update	-	-	no	
 Mode8Continue_Update	-	-	yes	
@@ -1167,7 +1167,7 @@ Link_EndMoveAndDraw_ReturnToBank1	-	-	no
 Link_EndMoveAndAnimate_ReturnToBank1	-	-	no	
 Link_EndMoveAndDraw_ReturnToBank4	-	X	no	
 Link_EndMoveAndDraw	-	X	no	
-Link_EndMoveAndAnimateBetweenRooms	-	X	no	
+Link_EndMoveAndAnimateBetweenRooms	-	-	no	
 Link_EndMoveAndAnimate	-	X	no	
 Link_EndMoveAndAnimate_Return	-	-	yes	
 SwordShot_UpdateOrMagicShot	X	-	no	

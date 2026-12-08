@@ -73,16 +73,14 @@ def test_an_in_out_parameter_starts_at_the_entry_value(tmp_path):
 
 
 def test_a_handed_back_input_is_compared_only_where_the_caller_reads_it(tmp_path):
-    """Dec 7 (AsmC7): Sprite_DrawBetweenRooms calls Link_DrawBetweenRooms(x_in) with the X a clobbering callee
-    left; Mode5Play_UpdateWorld calls Collision_CheckMonsterVsWeaponsAndLink with a left-over Y. Neither caller
-    reads the register after the call, so the value does not matter there and is not compared; only the calls
+    """Dec 7 (AsmC7): Mode5Play_UpdateWorld calls Collision_CheckMonsterVsWeaponsAndLink with a left-over Y. The
+    caller does not read Y after the call, so the value does not matter there and is not compared; only the calls
     whose caller reads it after count (the liveness: a register handed back is live before a call only when it is
-    live after it)."""
+    live after it). (Link_DrawBetweenRooms' X, the other example, was an artefact of opaque Item_DrawObject.)"""
     require_rom()
     prove = load("prove")
     sites = prove.passthrough_sites()
-    only, table = sites["Link_DrawBetweenRooms"]
-    assert only == 1 << prove.REGS.index("X") and table and not any(table.values())
+    assert "Link_DrawBetweenRooms" not in sites
     only, table = sites["Collision_CheckMonsterVsWeaponsAndLink"]
     y = 1 << prove.REGS.index("Y")
     assert only == y and len(table) > 10 and [site for site, live in table.items() if live] == [(4, 0xAB8B)]
@@ -92,7 +90,6 @@ def test_a_handed_back_input_is_compared_only_where_the_caller_reads_it(tmp_path
     stubs = (tmp_path / "stubs.c").read_text()
     assert f"sites_Collision_CheckMonsterVsWeaponsAndLink[] = {{{{0xAB8B, 4, {y}}}}};" in stubs
     assert f", {y}, sites_Collision_CheckMonsterVsWeaponsAndLink, 1, r);" in stubs
-    assert f'ext_call("Link_DrawBetweenRooms", 0x' in stubs and ", 2, 0, 0, r);" in stubs
 
 
 def test_mutants_swap_comparisons_and_step_numbers():
@@ -114,6 +111,23 @@ def test_generated_prototypes_are_current():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_a_routine_running_into_a_label_with_its_own_push_owns_that_code():
+    """Dec 7 (AsmC1): Item_DrawObject does `PHA ... BCC Item_DrawObject_PopAndReturn` (PLA / RTS): a branch into
+    another label with a byte of its own on the stack, which made it opaque (inputs A X Y). The made-up Y input put
+    Y live before its calls, so Cave_DrawWares, calling it in a loop without setting Y, took Y as an input and
+    compared it (`Item_DrawObject: Y = $02 in C, $01 in the game`, about 20k cases). Running into the label
+    makes that code Item_DrawObject's own: not opaque, inputs A and X, no caller hands it a Y."""
+    require_rom()
+    prove = load("prove")
+    prog, _ = prove.analysis()
+    by = {r.name: r for r in prog.routines.values() if r.is_global}
+    draw = by["Item_DrawObject"]
+    assert not draw.opaque and [prog.labels.at[k] for k in draw.through] == ["Item_DrawObject_PopAndReturn"]
+    h = (prove.CDIR / "zelda.h").read_text()
+    assert "void Item_DrawObject(u8 item_id /*A*/, u8 x_in /*X*/);" in h
+    assert "void Cave_DrawWares(void);" in h and "void Person_DrawLifeOrMoneyItems(void);" in h
+
+
 def build_harness(prove, out):
     labels = prove.Labels()
     translated, _, externals = prove.read_c()
@@ -133,8 +147,27 @@ def test_a_routines_instructions_are_what_control_flow_reaches():
               ("Obj_DecreaseOrbitAngle", "Dodongo_Draw_Return", "World_UpdateHeartsAndRupees", "Walker_Move")}
     assert counts == {"Obj_DecreaseOrbitAngle": 10, "Dodongo_Draw_Return": 1, "World_UpdateHeartsAndRupees": 4,
                       "Walker_Move": 85}
-    assert labels.range_of("Obj_DecreaseOrbitAngle") == [4, 0xB459, 0xB46E]
-    assert labels.range_of("Dodongo_Draw_Return")[1:] == [0x9B00, 0x9B00]
+    assert labels.ranges_of("Obj_DecreaseOrbitAngle") == [[4, 0xB459, 0xB46E]]
+    assert labels.ranges_of("Dodongo_Draw_Return") == [[4, 0x9B00, 0x9B00]]
+
+
+def test_code_without_a_label_of_its_own_belongs_to_every_routine_that_reaches_it():
+    """Dec 7: ranges cut at the next global label made code reached past it nobody's, and a branch into it was
+    recorded as a call. AsmC5: Link_ModifyDirOnGridLine branches (`BNE :++`) to the code after Link_SetInputDir's
+    RTS ($B3AF) and back to its neighbour's RTS ($B38C): `C returns, the game calls $B3AF`, 15,528 calls. AsmC4a:
+    Wanderer_MoveAndTurn's `BEQ :+` jumps past the lone RTS labelled Wanderer_Return ($80A3) to the rest of its body
+    ($80A4): `C returns, the game calls $80A4` in every wanderer. That code is each reaching routine's (the C
+    inlines it); a routine that never reaches it keeps its own range."""
+    require_rom()
+    prove = load("prove")
+    labels, prg = prove.Labels(), prove.prg_image()
+    assert labels.ranges_of("Link_ModifyDirOnGridLine") == [[5, 0xB38D, 0xB3A8], [5, 0xB38C, 0xB38C],
+                                                            [5, 0xB3AF, 0xB3F3]]
+    assert labels.ranges_of("Link_SetInputDir") == [[5, 0xB3AB, 0xB3AE]]
+    assert {0xB38C, 0xB3AF, 0xB3F3} <= {pc for pc, _ in prove.instructions(labels, "Link_ModifyDirOnGridLine", prg)}
+    move, ret = labels.ranges_of("Wanderer_MoveAndTurn"), labels.ranges_of("Wanderer_Return")
+    assert move[0][1:] == [0x8094, 0x80A2] and any(f <= 0x80A4 <= l for _, f, l in move[1:]), move
+    assert ret == [[4, 0x80A3, 0x80A3]], ret
 
 
 def test_a_run_judges_the_inlined_labels_of_its_own_files():
@@ -226,6 +259,44 @@ def test_places_walks_link_up_to_a_caves_ware():
     assert max(distance) <= 24 and distance[-1] == min(distance)
 
 
+def diff_record(items):
+    """A recorder diff: count, then (address, value) triples."""
+    return struct.pack("<I", len(items)) + b"".join(struct.pack("<HB", a, v) for a, v in items)
+
+
+def mode_update_case(labels, prg, mode, tier=0, bank=None, absorbed=None, listed=True):
+    """A hand-made recorded case of Mode_Update (GameMode = `mode`, entry bank 7): an absorbed stretch writing
+    `absorbed` to $00 on, if given; the call of the mode's handler with `bank` mapped (the handler's own by default),
+    its diff listing TableJump's bytes [00]-[03] when `listed`; the return."""
+    table = labels.get("Mode_Update_JumpTable")[2]
+    entry = prg[7 * 0x4000 + table + 2 * mode - 0xC000:][:2]           # the handler's entry, as TableJump reads it
+    handler = entry[0] | entry[1] << 8
+    if bank is None:
+        bank = 7 if handler >= 0xC000 else next(b for b in range(7) if labels.name_at(handler, b)[0] != "$")
+    jump = {0x00: (table - 1) & 0xFF, 0x01: (table - 1) >> 8, 0x02: entry[0], 0x03: entry[1]}
+    regs = bytes([0x00, 0x03, 0x00, 0x04, 0xF0])                        # A X Y P SP
+    rec = bytes([0xCA, tier]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + diff_record([(0x12, mode)])
+    if absorbed is not None:
+        rec += bytes([5, 7]) + diff_record(list(enumerate(absorbed)))
+    rec += bytes([1]) + struct.pack("<HB", handler, bank) + regs + diff_record(sorted(jump.items()) if listed else [])
+    rec += bytes([2]) + regs + bytes([bank]) + struct.pack("<I", 100) + diff_record([])
+    rec += bytes([7]) + struct.pack("<HH", 0, 0)
+    rec += bytes([6]) + regs[:4] + bytes([0xF0, bank]) + diff_record([])
+    return rec
+
+
+def run_mode_update_cases(tmp_path, cases):
+    """The harness's lines for hand-made Mode_Update cases (`mode_update_case`), over a zeroed base."""
+    prove = load("prove")
+    labels = prove.Labels()
+    translated, _, externals = prove.read_c()
+    prove.write_generated(tmp_path, labels, translated, externals, ["Mode_Update"])
+    prove.build(tmp_path, os.environ.get("CC", "cc"))
+    path = tmp_path / "cases.bin"
+    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + b"".join(cases))
+    return prove.run_harness(tmp_path, path).stdout.split("\n")
+
+
 def test_an_absorbed_write_gives_way_to_the_cs_later_write(tmp_path):
     """Dec 7 (AsmC5: an NMI writes $00-$03 before Link_HandleInput writes [01]; AsmC4b: Wizzrobe_Red_Update's table
     jump writes [00]=$C0 [01]=$9F, its handler stores [00]=$59, then calls Obj_FindEmptyMonsterSlot, whose diff lists
@@ -235,43 +306,32 @@ def test_an_absorbed_write_gives_way_to_the_cs_later_write(tmp_path):
     diff), and the absorbed values land only on bytes not listed ($04)."""
     require_rom()
     prove = load("prove")
-    labels = prove.Labels()
-    translated, _, externals = prove.read_c()
-    prove.write_generated(tmp_path, labels, translated, externals, ["Mode_Update"])
-    prove.build(tmp_path, os.environ.get("CC", "cc"))
-    prg = prove.prg_image()
-    table, play = labels.get("Mode_Update_JumpTable")[2], labels.get("Mode5Play_Update")[2]
-    entry = prg[7 * 0x4000 + table + 2 * 5 - 0xC000:][:2]               # Mode_Play's entry, as TableJump reads it
-    jump = {0x00: (table - 1) & 0xFF, 0x01: (table - 1) >> 8, 0x02: entry[0], 0x03: entry[1]}
-    base = bytearray(0x2800)
-    base[0x12] = 5                                                      # GameMode = Mode_Play
-    regs = bytes([0x00, 0x03, 0x00, 0x04, 0xF0])                        # A X Y P SP
-
-    def diff(items):
-        out = struct.pack("<I", len(items))
-        for addr, value in items:
-            out += struct.pack("<HB", addr, value)
-        return out
-
-    def case(listed, absorbed):
-        rec = bytes([0xCA, 0]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + diff([])
-        rec += bytes([5, 7]) + diff(list(enumerate(absorbed)))         # ABSORB: `absorbed` to $00-$04
-        rec += bytes([1]) + struct.pack("<HB", play, 7) + regs + diff(listed)
-        rec += bytes([2]) + regs + bytes([7]) + struct.pack("<I", 100) + diff([])
-        rec += bytes([7]) + struct.pack("<HH", 0, 0)
-        rec += bytes([6]) + regs[:4] + bytes([0xF0, 7]) + diff([])
-        return rec
-
-    cases = tmp_path / "cases.bin"
-    good = sorted(jump.items())                                         # the call's diff lists TableJump's bytes
+    labels, prg = prove.Labels(), prove.prg_image()
     elevens, wizzrobe = [0x11] * 5, [0xC0, 0x9F, 0x11, 0x11, 0x22]
-    cases.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(base) + case(good, elevens) + case([], elevens)
-                      + case(good, wizzrobe))
-    lines = prove.run_harness(tmp_path, cases).stdout.split("\n")
+    lines = run_mode_update_cases(tmp_path, [mode_update_case(labels, prg, 5, absorbed=elevens),
+                                             mode_update_case(labels, prg, 5, absorbed=elevens, listed=False),
+                                             mode_update_case(labels, prg, 5, absorbed=wizzrobe)])
     # Listed: the C's TableJump values stand (the stretch's overwrote them before: "RAM $0000 is $11 in C", the
     # Wizzrobe's `RAM $0000 ... at the call of Obj_FindEmptyMonsterSlot`); $04 is the stretch's on both sides.
     # Not listed (the game's [00]-[03] stayed the stretch's): the stretch's values go to both.
     assert all(" ok " in line for line in lines[:3]), lines[:3]
+
+
+def test_a_call_made_with_another_bank_mapped_is_outside_the_domain_unless_played(tmp_path):
+    """Dec 7 (AsmC7, object-update-table.c): Obj_UpdateMetastate (fixed bank) forced with bank 0 mapped, then a
+    dying metastate swept in: the game calls Drop_SetUpItem's address $B06A with bank 0 in place, running bank 0's
+    bytes, which no game does; the C calls Drop_SetUpItem (bank 4). Hand-made: Mode_Update with GameMode 0 calls
+    Mode0Demo_Update (bank 2 $9020); the game's call has bank 3 mapped. Swept or forced: outside the domain (it
+    was `C calls Mode0Demo_Update ..., the game calls $9020`); played: a failure; with bank 2: agreement."""
+    require_rom()
+    prove = load("prove")
+    labels, prg = prove.Labels(), prove.prg_image()
+    lines = run_mode_update_cases(tmp_path, [mode_update_case(labels, prg, 0, tier=1, bank=3),
+                                             mode_update_case(labels, prg, 0, tier=2, bank=3),
+                                             mode_update_case(labels, prg, 0, tier=0, bank=3),
+                                             mode_update_case(labels, prg, 0, tier=1)])
+    assert [line.split()[6] for line in lines[:4]] == ["skip", "skip", "FAIL", "ok"], lines[:4]
+    assert "outside the domain: C calls Mode0Demo_Update" in lines[0], lines[0]
 
 
 def test_a_file_using_tablejump_records_util_tablejump_as_its_own():
@@ -284,3 +344,62 @@ def test_a_file_using_tablejump_records_util_tablejump_as_its_own():
     assert own == ["Util_TableJump"] and "Util_TableJump" not in absorbed
     absorbed, own = prove.absorbed_and_own(labels, translated, ["Walker_Move"])
     assert own == [] and "Util_TableJump" in absorbed and any(n.startswith("Mmc1_SwitchBank") for n in absorbed)
+
+
+def events_of(cases_bin):
+    """The event kinds and ENTER addresses of each case in a recorder output: [[(kind, pc or None), ...], ...]."""
+    out, p, cases = cases_bin, 0, []
+    u16 = lambda at: out[at] | out[at + 1] << 8
+
+    def skip_diff(at):
+        return at + 4 + 3 * struct.unpack_from("<I", out, at)[0]
+
+    while p < len(out):
+        if out[p] == 0xFB:
+            p += 5 + 0x2800
+            continue
+        p, events = skip_diff(p + 20), []
+        while True:
+            kind = out[p]
+            p += 1
+            events.append((kind, u16(p) if kind == 1 else None))
+            if kind == 7:
+                p += 2 + 3 * u16(p)
+                p += 2 + 4 * u16(p)
+                continue
+            p = {1: lambda: skip_diff(p + 8), 2: lambda: skip_diff(p + 10), 3: lambda: p + 3, 4: lambda: p + 3,
+                 5: lambda: skip_diff(p + 1), 6: lambda: skip_diff(p + 6)}[kind]()
+            if kind == 6:
+                break
+        cases.append(events)
+    return cases
+
+
+def test_a_bank_switch_copy_is_absorbed_in_every_bank_that_holds_it(tmp_path):
+    """Dec 7 (AsmC1, take-item.c): Item_Take_GoPowerTriforce runs in RAM and calls Mmc1_SwitchBank_Bank5 at $BFAC
+    with whichever bank is mapped; every switched bank holds the same helper there, labelled in banks 1, 2 and 5
+    only. A forced call of R ($0700: LDA #$04; JSR $FFAC; LDA #$01; JSR $BFAC; RTS) maps bank 4 and calls its
+    copy: two absorbed stretches, no call of $BFAC (it was `C returns, the game calls $BFAC`)."""
+    require_rom()
+    if not TF.is_file():
+        pytest.skip("target/release/tf is not built: run triforce job build")
+    prove = load("prove")
+    labels = prove.Labels()
+    prg = prove.prg_image()
+    absorbed = prove.absorbed_ranges(labels, ["Mmc1_SwitchBank", "Mmc1_SwitchBank_Bank5"], prg)
+    assert absorbed[0] == [255, 0xFFAC, 0xFFBF]
+    assert {b for b, first, _ in absorbed[1:] if first == 0xBFAC} >= set(range(7))
+    program = [0xA9, 0x04, 0x20, 0xAC, 0xFF, 0xA9, 0x01, 0x20, 0xAC, 0xBF, 0x60]
+    spec = {
+        "states": [{"state": str(ROOT / "triforce/states/0_05e_0.state"),
+                    "poke": [[0x0700 + i, b] for i, b in enumerate(program)]}],
+        "frames": 0, "step_every": 1, "seed": 1, "anchor": labels.get(prove.ANCHOR)[2],
+        "translated": [[255, 0x0700, 0x0700 + len(program) - 1]], "absorbed": absorbed,
+        "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 0,
+                     "forced": 1}],
+    }
+    (tmp_path / "spec.json").write_text(json.dumps(spec))
+    subprocess.run([str(TF), "asmc-record", str(tmp_path / "spec.json"), "--out", str(tmp_path / "cases.bin")],
+                   check=True, capture_output=True)
+    [events] = events_of((tmp_path / "cases.bin").read_bytes())
+    assert 5 in [k for k, _ in events] and not [pc for k, pc in events if k == 1], events

@@ -165,6 +165,36 @@ LDA Ctrl1, X              ->   u8 port = hw_read(Ctrl1 + controller);
 plain calls in C. The function's comment says when the bank matters (a caller that relies on the bank left
 selected).
 
+## What "proven" means, in plain words
+
+Every function here compiles, and every function was checked against the game's own code like this:
+
+1. Take a real moment of the game: a copy of the NES's memory just before the game calls the routine.
+2. Run the original 6502 routine from that moment and write down everything it does: each byte of memory it
+   changes, each other routine it calls (and with what), and each write to the hardware (picture, sound,
+   controllers), in order.
+3. Run the C function from the same moment.
+4. Compare. Any difference (a byte, a call, a hardware write) is a failure.
+
+That is done on many moments, not one: tens of thousands of calls for a typical file, some files hundreds of
+thousands. They come from ordinary play across the overworld and all nine dungeons; from the same moments with
+one byte the routine reads set to each of its 256 values in turn, so that every comparison is tried at its
+edge (`<` against `<=`); and, for code that play rarely reaches, from moments cut out of real games just before
+it runs (a boss's last hit, a shopkeeper's wares) or from the routine started directly.
+
+Then the check itself is tested. The C is broken on purpose, one small change at a time (a comparison flipped,
+a constant moved by one), and each broken version must fail. A change no call catches is either a gap in the
+check, which is closed, or a change that truly makes no difference, which is written down with its reason in
+`accepted.tsv` (at most 5% of a file's changes).
+
+So "proven" means: in every situation the check could produce, the C does exactly what the game's code does,
+byte for byte. It is strong evidence, not a mathematical proof for every possible input. It does not check
+that a name or a comment describes the code well (a function can be proven and still be explained badly), it
+says nothing about timing (on which frame something happens, and what runs first within a frame, are only in
+the assembly), and code that no moment reaches is listed in `accepted.tsv` as a gap rather than claimed.
+
+The rest of this section is the same thing in full detail.
+
 ## What is proven, and how
 
 Each translated function was compared with the original routine, run as machine code, on three kinds of
