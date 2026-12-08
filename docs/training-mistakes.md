@@ -477,6 +477,13 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   evaluation from harvested states) before the teacher ships.
 - **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals) (by position),
   [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room).
+- **Later (D9x86, Dec 7):** the same gap the other way round. `gen3-ganon/c2`, trained with half its resets from
+  gen3-teachers' harvested 9x42 arrivals, read 89 of 100 from the walk's `d3first_9_42s_0` (11 deaths) against
+  `gen3-ganon/s1-c1`'s 100 of 100, while from the 98 harvested arrivals (`eval-chain --from 9_42s_0 --arrivals
+  261207-gen3t2`, 300 runs, seeds 1300-1599) it won 230 against 202 (+9.3 ± 3.5 paired; in-sample: c2 trained on those
+  states) and in the team's Dungeon 9 chains +4.0 ± 2.2 and +6.0 ± 2.6. It shipped on the chains. A read from the walk's
+  state alone can fail a teacher that plays the game's arrivals better, as it passed one that played them worse: read
+  both, and judge by the arrivals.
 
 ### M29. A family override measured the team it was meant to replace: `fam@route` does not reach rooms past the sword (Dec 7)
 

@@ -477,6 +477,23 @@ the segments from harvested whole-game arrivals beside the states (2.0.3.0 does 
 "Training starts match real play"). A change of the states is a change of the official measurement: with the
 lead, before the next version is measured.
 
+### 9x16 Patra 1's one hit (D9x86, Dec 7; a candidate PPO arm or next-generation item, not scheduled)
+
+The route's one crossing of Patra 1, W -> N (`d3first` step 245, no fight with 4 or more bombs: 98-100% of
+arrivals), costs one hit of 2 hearts in about 99% of visits, for every patra teacher measured: gen3-others/s1b (1.15
+hits a visit, 2.30 hearts) and gen3-patra/c1 with hearts priced in Level 9 (1.08-1.09, 2.16-2.19), in 2.0.3.0's
+Dungeon 9 chains (seeds 1300-1599). The crossing is deterministic: Link enters at the same frame each time, walks
+row y=93 over the Patra (which sits at about (130, 110), below the N key door at x=120), turns up x=120, and a child
+of the swelling ring ($48: 21 -> 85 px once an orbit) hits him at y≈70, about 320 frames into the visit
+(`scripts/experiments/r42_d9_probe16.py` on chain replays). **Worth:** with gen3-teachers-d9 Link reaches Ganon
+with 6.0-6.4 hearts, and Ganon's win rate there rises with them (0.50 at 2, 0.72 at 4, 0.87 at 6, 0.94 at 8; a
+logistic fit over 532 arrivals); two more hearts carried to Ganon would be up to +8 points a scope, likely +3-6 (124
+of 532 runs heal to within 2 of full before Ganon, and arrival hearts also stand for how well the run played).
+**The plan:** search a hit-free timing for the fixed crossing (hold near (120, 93) until the ring contracts, then go
+up; 2 of 300 stage-1 crossings were hit-free by chance), record it as 9x16's curriculum track or a demonstration, and
+continue patra from gen3-patra/c1 on it (a short run, both `patra@d3first` slots); judged by Dungeon 9's chains
+paired on fresh seeds and 9x16's hits a visit.
+
 ## Carried over from the old backlog
 
 - **Link never learns to pick up items with the boomerang** (the owner, Nov 23; an idea, not scheduled, not part of
