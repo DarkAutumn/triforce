@@ -43,3 +43,5 @@ Room_IsDark_Bank5	ret	!Z
 Door_WriteFaceTileHorizontally	X	buf_offset
 Door_WriteFaceTileHorizontally	*X	next_offset
 Door_Update_SetOpenedMaskAndFinish	A	opened_doors
+Mode7Scroll_ScrollWorldDownOrH	A	up_bit
+Mode7Scroll_ScrollWorldRight	A	left_bit
