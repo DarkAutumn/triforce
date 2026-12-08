@@ -1,4 +1,4 @@
-"""Per-room statistics of the route by scope: a full run, each segment, each dungeon alone, and the room alone.
+"""Per-room statistics of the route by scope: from the game start, each segment, each dungeon alone, the room alone.
 
     triforce room-stats TAG [--noclips [TAG2]] [--chains-dir DIR] [--output FILE] [--route NAME] [--models-dir DIR]
 
@@ -13,17 +13,18 @@ per room visit, ``crates/env/src/chain.rs``) and the single-room evaluations of 
 writes one JSON file, ``<chains-dir>/<TAG>-room-stats.json`` (``FORMAT``), with the same per-room fields in every
 scope (``SCOPES``):
 
-- ``full``: the ``full`` file (runs from the game start to the end of the game).  ``death_rate`` = runs that died in
-  the room / runs started: the chance, on a full run, of dying there.
+- ``game-start``: the ``game-start`` file (runs from the game start to the end of the game; ``full`` in outputs from
+  before Dec 2026, ``scope_name``).  ``death_rate`` = runs that died in the room / runs started: the chance, on a run
+  from the game start, of dying there.
 - ``to-d2``, ``to-d1``, ``to-d3``, ``to-d4``, ``to-d5``, ``to-d7``, ``to-d6``, ``to-d8``, ``to-d9`` (segments: the
   route cut at the dungeon exits): game start -> out of Dungeon 2 (0:0x3c), 0:0x3c -> out of Dungeon 1 (0:0x37),
   0:0x37 -> out of Dungeon 3 (0:0x74), 0:0x74 -> out of Dungeon 4 (0:0x45, the triforce's warp), 0:0x45 -> out of
   Dungeon 5 (0:0x0b), 0:0x0b -> out of Dungeon 7 (0:0x42), 0:0x42 -> out of Dungeon 6 (0:0x22), 0:0x22 -> out of
   Dungeon 8 (0:0x6d), 0:0x6d -> the end of the game.  Each from the file whose runs start at the segment's start
-  (``full``, ``post-d2``, ``post-d1``, ``post-d3``, ``post-d4``, ``post-d5``, ``post-d7``, ``post-d6``, ``post-d8``),
-  cut at the first entry into the next segment's start step: the runs play on to the route's end, the segment is the
-  stretch before the cut.  ``death_rate`` = runs that died in the room within the segment / runs started on it.  A
-  room on several segments (overworld 0x38) has an entry in each.
+  (``game-start``, ``post-d2``, ``post-d1``, ``post-d3``, ``post-d4``, ``post-d5``, ``post-d7``, ``post-d6``,
+  ``post-d8``), cut at the first entry into the next segment's start step: the runs play on to the route's end, the
+  segment is the stretch before the cut.  ``death_rate`` = runs that died in the room within the segment / runs
+  started on it.  A room on several segments (overworld 0x38) has an entry in each.
 - ``d2``, ``d1``, ``d3``, ``d4``, ``d5``, ``d7``, ``d6``, ``d8``, ``d9``: the dungeon files (from the dungeon's
   entrance), cut like the segments; ``d9`` is Dungeon 9 with Ganon and Zelda.
 - ``room``: the single-room evaluations (``triforce.evaluate``, ``visited_rooms``) of the models the chains played
@@ -89,6 +90,7 @@ from typing import Optional
 
 from . import __version__, _native, jobs, registry
 from .events import write_json_atomic
+from .eval_batch import GAME_START, chain_file, scope_name
 from .paths import scratch
 from .variety import VISIT_RISK_KEYS, decisions_of, risk, variety
 
@@ -115,7 +117,7 @@ class Scope:
     """One scope of the chain statistics: runs of ``<TAG>-<file>.jsonl`` from ``start`` (a state label, or
     ``start``: the game start), cut before the first entry into the route step of ``cut`` (None: to the end)."""
     name: str
-    kind: str                           # full, segment or dungeon
+    kind: str                           # game-start, segment or dungeon
     label: str
     file: str
     start: str
@@ -123,8 +125,8 @@ class Scope:
 
 
 SCOPES = (
-    Scope('full', 'full', 'Full run: start → the end of the game', 'full', 'start', None),
-    Scope('to-d2', 'segment', 'To D2: start → out of Dungeon 2 (0:0x3c)', 'full', 'start', '0_3cc_0'),
+    Scope(GAME_START, GAME_START, 'Game start: start → the end of the game', GAME_START, 'start', None),
+    Scope('to-d2', 'segment', 'To D2: start → out of Dungeon 2 (0:0x3c)', GAME_START, 'start', '0_3cc_0'),
     Scope('to-d1', 'segment', 'To D1: 0:0x3c → out of Dungeon 1 (0:0x37)', 'post-d2', '0_3cc_0', '0_37c_v2_0'),
     Scope('to-d3', 'segment', 'To D3: 0:0x37 → out of Dungeon 3 (0:0x74)', 'post-d1', '0_37c_v2_0', '0_74c_0'),
     Scope('to-d4', 'segment', 'To D4: 0:0x74 → out of Dungeon 4 (0:0x45)', 'post-d3', '0_74c_0', '0_45c_0'),
@@ -147,8 +149,8 @@ SCOPES = (
 # (`eval_batch.ROUTE_SEGMENTS['d3first']`) cut at each dungeon's exit in its own order, Dungeons 3, 4, 1, 2, 5, 7, 6,
 # 8, 9; the legs after Dungeon 6 are d2first's.
 D3FIRST_SCOPES = (
-    Scope('full', 'full', 'Full run: start → the end of the game', 'full', 'start', None),
-    Scope('to-d3', 'segment', 'To D3: start → out of Dungeon 3 (0:0x74)', 'full', 'start', '0_74c_0'),
+    Scope(GAME_START, GAME_START, 'Game start: start → the end of the game', GAME_START, 'start', None),
+    Scope('to-d3', 'segment', 'To D3: start → out of Dungeon 3 (0:0x74)', GAME_START, 'start', '0_74c_0'),
     Scope('to-d4', 'segment', 'To D4: 0:0x74 → out of Dungeon 4 (0:0x45)', 'post-d3', '0_74c_0', '0_45c_0'),
     Scope('to-d1', 'segment', 'To D1: 0:0x45 → out of Dungeon 1 (0:0x37)', 'post-d4', '0_45c_0', '0_37c_v2_0'),
     Scope('to-d2', 'segment', 'To D2: 0:0x37 → out of Dungeon 2 (0:0x3c)', 'post-d1', '0_37c_v2_0', '0_3cc_0'),
@@ -751,7 +753,7 @@ def build(tag: str, chains_dir: Path = CHAINS_DIR, models_dir=None, route: Optio
         jobs.progress(done, len(table), 'scopes')
         paths = {}                          # resolved -> the path of the first tag that has it
         for name in tags:
-            path = chains_dir / f'{name}-{scope.file}.jsonl'
+            path = chain_file(chains_dir, name, scope.file)
             if path.is_file() and path.resolve() not in paths:
                 paths[path.resolve()] = path
                 found.add(name)
@@ -810,10 +812,13 @@ def newest(chains_dir: Path = CHAINS_DIR) -> Optional[Path]:
 
 def read(path: Path) -> dict:
     """A room-stats file (format 1, from before the clips switch: no ``by_clips``, or 2); raises ValueError for
-    another format."""
+    another format.  An old file's ``full`` scope and segment read as ``game-start`` (``scope_name``)."""
     data = json.loads(Path(path).read_text(encoding='utf-8'))
     if data.get('format') not in READ_FORMATS or not isinstance(data.get('scopes'), dict):
         raise ValueError(f"{path}: not a room-stats file of format {' or '.join(map(str, READ_FORMATS))}")
+    data['scopes'] = {scope_name(name): scope for name, scope in data['scopes'].items()}
+    data['segments'] = [{**segment, **{key: scope_name(segment[key]) for key in ('name', 'kind', 'file')
+                                       if key in segment}} for segment in data.get('segments') or []]
     return data
 
 
@@ -853,7 +858,7 @@ def summary(data: dict, worst: int = 3) -> str:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog='triforce room-stats', description=__doc__.split('\n\n')[0])
-    parser.add_argument('tag', help="the chain files' tag: <chains-dir>/<TAG>-full.jsonl etc.")
+    parser.add_argument('tag', help="the chain files' tag: <chains-dir>/<TAG>-game-start.jsonl etc.")
     parser.add_argument('--noclips', nargs='?', const=True, default=None, metavar='TAG',
                         help="also read this tag's chain files, the same measurement with the clips switch off "
                              "(default <TAG>-noclips: CLIPS=off TAG=<TAG>-noclips r56_chains.sh); writes "

@@ -13,8 +13,8 @@ PLAN = [{'index': i, 'level': level, 'room': room, 'in_cave': False, 'entry': en
         for i, (level, room, entry, exit_) in enumerate((
             (0, 0x10, 'start', 'E'), (0, 0x11, 'W', 'E'), (0, 0x12, 'W', 'cave'), (1, 0x20, 'S', 'N'),
             (1, 0x10, 'S', 'triforce'), (0, 0x12, 'cave', 'W'), (0, 0x11, 'E', 'N'), (0, 0x01, 'S', 'N')))]
-FULL = Scope('full', 'full', 'Full', 'full', 'start', None)
-FIRST = Scope('seg-a', 'segment', 'Start -> out of level 1', 'full', 'start', '0_12c_0')
+GAME = Scope('game-start', 'game-start', 'Game start', 'game-start', 'start', None)
+FIRST = Scope('seg-a', 'segment', 'Start -> out of level 1', 'game-start', 'start', '0_12c_0')
 SECOND = Scope('seg-b', 'segment', 'Out of level 1 -> end', 'post', '0_12c_0', None)
 
 
@@ -46,7 +46,7 @@ FULL_RUNS = [
 
 
 def test_a_run_that_dies_in_a_room_visited_twice_counts_once_per_run():
-    scope = room_stats.chain_scope(FULL_RUNS, PLAN, FULL)
+    scope = room_stats.chain_scope(FULL_RUNS, PLAN, GAME)
     assert (scope['runs'], scope['arrived'], scope['endings']) == (4, 1, {'death': 2, 'stuck': 1})
     room = scope['rooms']['0:0x11']
     assert (room['entered'], room['visits'], room['deaths'], room['death_rate']) == (4, 6, 2, 0.5)
@@ -59,7 +59,7 @@ def test_a_run_that_dies_in_a_room_visited_twice_counts_once_per_run():
 
 
 def test_a_stuck_run_and_a_visit_off_the_route():
-    scope = room_stats.chain_scope(FULL_RUNS, PLAN, FULL)
+    scope = room_stats.chain_scope(FULL_RUNS, PLAN, GAME)
     room = scope['rooms']['1:0x20']
     assert (room['stuck'], room['stuck_rate'], room['deaths'], room['wrong_exits']) == (1, 0.25, 0, 1)
     assert room['endings'] == {'stuck': 1} and room['outcomes'] == {'exit-correct': 2, 'exit-wrong': 1, 'stuck': 1}
@@ -172,11 +172,11 @@ def eval_room(level, room, visits, deaths, timeouts=0):
 
 def test_build_writes_every_scope_with_its_provenance(tmp_path, monkeypatch):
     monkeypatch.setattr(_native, 'route_steps', lambda name: PLAN)
-    monkeypatch.setattr(room_stats, 'ROUTE_SCOPES', {'test': (FULL, FIRST, SECOND)})
+    monkeypatch.setattr(room_stats, 'ROUTE_SCOPES', {'test': (GAME, FIRST, SECOND)})
     chains, models = tmp_path / 'chains', tmp_path / 'models'
     chains.mkdir()
     team = {'ow-octorok': ('run-a', 'argmax'), 'goriya': ('run-b', 'sample')}
-    write_chain(chains, 'full', FULL_RUNS, None, team)
+    write_chain(chains, 'game-start', FULL_RUNS, None, team)
     write_eval(models, 'ow-octorok', 'run-a', 'argmax', {'0:0x11': eval_room(0, 0x11, 100, 2, timeouts=1)})
     write_eval(models, 'goriya', 'run-b', 'sample', {'1:0x20': eval_room(1, 0x20, 50, 5)})
     (models / 'goriya' / 'promoted').write_text('run-b\n')
@@ -186,15 +186,15 @@ def test_build_writes_every_scope_with_its_provenance(tmp_path, monkeypatch):
     assert room_stats.newest(chains) == path
     data = room_stats.read(path)
     assert (data['format'], data['tag'], data['route']) == (room_stats.FORMAT, 'tag', 'test')
-    assert set(data['scopes']) == {'full', 'seg-a', 'room'}         # no post file: no seg-b
-    assert data['scopes']['full']['source'] == {'file': 'tag-full.jsonl', 'runs': 4, 'start_from': None,
-                                                'route': 'test', 'act': {'argmax': 1, 'sample': 1}, 'clips': None,
-                                                'clips_off_from': None, 'code': 'c', 'data': 'd',
-                                                'version': '0.0.0.0'}
-    assert data['scopes']['full']['files'] == [data['scopes']['full']['source']]
+    assert set(data['scopes']) == {'game-start', 'seg-a', 'room'}         # no post file: no seg-b
+    assert data['scopes']['game-start']['source'] == {
+        'file': 'tag-game-start.jsonl', 'runs': 4, 'start_from': None, 'route': 'test',
+        'act': {'argmax': 1, 'sample': 1}, 'clips': None, 'clips_off_from': None, 'code': 'c', 'data': 'd',
+        'version': '0.0.0.0'}
+    assert data['scopes']['game-start']['files'] == [data['scopes']['game-start']['source']]
     assert (data['tags'], data['noclips']) == (['tag'], None)
     assert data['team']['goriya']['run'] == 'run-b' and data['promoted'] == {'goriya': 'run-b'}
-    assert [s['name'] for s in data['segments']] == ['full', 'seg-a', 'seg-b']
+    assert [s['name'] for s in data['segments']] == ['game-start', 'seg-a', 'seg-b']
     room = data['scopes']['room']
     assert [(s['specialist'], s['status'], s['mode']) for s in room['sources']] == [
         ('goriya', 'detailed', 'sample'), ('ow-octorok', 'detailed', 'argmax')]
@@ -208,15 +208,15 @@ def test_build_writes_every_scope_with_its_provenance(tmp_path, monkeypatch):
     assert set(chain_entry) == set(entry)
     # Files and evaluations from before the clips switch: every visit played on.
     assert list(entry['by_clips']) == ['on'] and entry['by_clips']['on']['deaths'] == 2
-    assert list(chain_entry['by_clips']) == ['on'] and list(data['scopes']['full']['by_clips']) == ['on']
+    assert list(chain_entry['by_clips']) == ['on'] and list(data['scopes']['game-start']['by_clips']) == ['on']
     assert chain_entry['by_clips']['on'] == {k: v for k, v in chain_entry.items()
                                              if k not in ('level', 'room', 'in_cave', 'by_clips')}
 
 
 def test_build_refuses_a_file_that_starts_elsewhere(tmp_path, monkeypatch):
     monkeypatch.setattr(_native, 'route_steps', lambda name: PLAN)
-    monkeypatch.setattr(room_stats, 'ROUTE_SCOPES', {'test': (FULL,)})
-    write_chain(tmp_path, 'full', FULL_RUNS, '0_12c_0', {})
+    monkeypatch.setattr(room_stats, 'ROUTE_SCOPES', {'test': (GAME,)})
+    write_chain(tmp_path, 'game-start', FULL_RUNS, '0_12c_0', {})
     with pytest.raises(room_stats.RoomStatsError, match='starts from 0_12c_0'):
         room_stats.build('tag', tmp_path, tmp_path / 'models')
     with pytest.raises(room_stats.RoomStatsError, match='no chain files'):
@@ -249,7 +249,7 @@ MIXED_RUNS = [
 
 
 def test_one_file_with_mixed_runs_splits_every_room_by_the_switch():
-    scope = room_stats.chain_scope(MIXED_RUNS, PLAN, FULL)
+    scope = room_stats.chain_scope(MIXED_RUNS, PLAN, GAME)
     assert (scope['runs'], scope['arrived'], scope['endings']) == (4, 1, {'death': 3})
     # Runs that played a visit with each switch: the flipping run 2 in both.
     assert scope['by_clips'] == {
@@ -291,7 +291,7 @@ def test_the_decision_statistics_split_by_the_switch():
             clips_run(1, True, [on(0, 0x10, step=0, **decisions(4, 1)),
                                 off(0, 0x11, 'death', step=1, health_out=0.0, clips_flips=[{'step': 0, 'clips': False}],
                                     **decisions(6, 3, 0, 1))])]
-    scope = room_stats.chain_scope(runs, PLAN, FULL)
+    scope = room_stats.chain_scope(runs, PLAN, GAME)
     assert (scope['risk']['runs'], scope['risk']['decisions'], scope['risk']['low1']) == (2, 40, 7)
     on_, off_ = scope['by_clips']['on']['risk'], scope['by_clips']['off']['risk']
     assert (on_['runs'], on_['decisions'], on_['low1'], on_['low1_hit']) == (2, 34, 4, 1)
@@ -323,12 +323,13 @@ NOCLIPS_RUNS = [   # a switch-off tag: neither the runs nor the records name the
 
 def test_two_tags_read_together_split_by_the_switch(tmp_path, monkeypatch):
     monkeypatch.setattr(_native, 'route_steps', lambda name: PLAN)
-    monkeypatch.setattr(room_stats, 'ROUTE_SCOPES', {'test': (FULL, FIRST, SECOND)})
+    monkeypatch.setattr(room_stats, 'ROUTE_SCOPES', {'test': (GAME, FIRST, SECOND)})
     chains, models = tmp_path / 'chains', tmp_path / 'models'
     chains.mkdir()
     post = [run(0, [ok(0, 0x12), visit(0, 0x11, 'death')])]
-    write_chain(chains, 'full', FULL_RUNS, None, {}, clips=True)
+    write_chain(chains, 'game-start', FULL_RUNS, None, {}, clips=True)
     write_chain(chains, 'post', post, '0_12c_0', {}, clips=True)
+    # The switch-off tag is an old output (before Dec 2026): its game start's file is `<tag>-full.jsonl`.
     write_chain(chains, 'full', NOCLIPS_RUNS, None, {}, tag='tag-noclips', clips=False)
     # A segment the switch-off tag didn't measure, linked from the base tag: read once.
     (chains / 'tag-noclips-post.jsonl').symlink_to('tag-post.jsonl')
@@ -338,9 +339,9 @@ def test_two_tags_read_together_split_by_the_switch(tmp_path, monkeypatch):
     assert room_stats.output_path('tag', chains, 'tag-noclips') == path and room_stats.newest(chains) == path
     data = room_stats.read(path)
     assert (data['tag'], data['tags'], data['noclips']) == ('tag', ['tag', 'tag-noclips'], 'tag-noclips')
-    full = data['scopes']['full']
+    full = data['scopes']['game-start']
     assert [(f['file'], f['runs'], f['clips']) for f in full['files']] == [
-        ('tag-full.jsonl', 4, True), ('tag-noclips-full.jsonl', 2, False)]
+        ('tag-game-start.jsonl', 4, True), ('tag-noclips-full.jsonl', 2, False)]
     assert full['runs'] == 6 and {s: t['runs'] for s, t in full['by_clips'].items()} == {'on': 4, 'off': 2}
     assert (full['by_clips']['on']['arrived'], full['by_clips']['off']['arrived']) == (1, 1)
     room = full['rooms']['0:0x11']
@@ -350,7 +351,7 @@ def test_two_tags_read_together_split_by_the_switch(tmp_path, monkeypatch):
     assert data['scopes']['seg-b']['runs'] == 1 and len(data['scopes']['seg-b']['files']) == 1
     # One tag alone writes the plain name; another switch-off tag by name; a missing one is an error.
     assert room_stats.main(['tag', '--chains-dir', str(chains), '--models-dir', str(models)]) == 0
-    assert room_stats.read(chains / 'tag-room-stats.json')['scopes']['full']['by_clips'].keys() == {'on'}
+    assert room_stats.read(chains / 'tag-room-stats.json')['scopes']['game-start']['by_clips'].keys() == {'on'}
     assert room_stats.main(['tag', '--noclips', 'tag-noclips', '--chains-dir', str(chains),
                             '--models-dir', str(models), '--output', str(tmp_path / 'x.json')]) == 0
     assert room_stats.main(['tag', '--noclips', 'nope', '--chains-dir', str(chains),
@@ -392,7 +393,7 @@ def test_the_cheat_ledger_is_summed_for_bombs_keys_and_rupees():
     shops of the leg to Dungeon 7, keys at a locked route door), where only bombs were read before."""
     runs = [run(0, [ok(0, 0x10, cheated_rupees=50), ok(0, 0x11, cheated_keys=1, cheated_bombs=2)]),
             run(1, [ok(0, 0x10, cheated_rupees=30), ok(0, 0x11)])]
-    rooms = room_stats.chain_scope(runs, PLAN, FULL)['rooms']
+    rooms = room_stats.chain_scope(runs, PLAN, GAME)['rooms']
     assert rooms['0:0x10']['cheated'] == {'bombs': 0, 'keys': 0, 'rupees': 80}
     assert rooms['0:0x10']['cheated_rupees_per_visit'] == 40.0
     assert rooms['0:0x11']['cheated'] == {'bombs': 2, 'keys': 1, 'rupees': 0}
@@ -424,5 +425,18 @@ def test_a_chain_stopped_at_the_cut_arrives_and_one_stopped_before_it_is_stopped
     assert scope['endings'] == {'death': 1}
     # the route's own end is not a stop: a scope without a cut still arrives by it, and not by a stop before it
     ended = {**run(0, way_in, 'success'), 'reason': 'the game ended'}
-    scope = room_stats.chain_scope([ended, stopped_run(1, way_in, 3, 1, 0x20)], PLAN, FULL)
+    scope = room_stats.chain_scope([ended, stopped_run(1, way_in, 3, 1, 0x20)], PLAN, GAME)
     assert (scope['arrived'], scope['stopped']) == (1, 1)
+
+
+def test_an_old_room_stats_file_reads_its_full_scope_as_game_start(tmp_path):
+    # Written before Dec 2026: the scope, its segment's kind and file were all `full`.
+    path = tmp_path / 'old-room-stats.json'
+    segments = [{'name': 'full', 'kind': 'full', 'file': 'full', 'start': 'start'},
+                {'name': 'seg-a', 'kind': 'segment', 'file': 'full', 'start': 'start'}]
+    path.write_text(json.dumps({'format': 2, 'tag': 'old', 'route': 'test', 'segments': segments,
+                                'scopes': {'full': {'rooms': {}}, 'room': {'rooms': {}}}}))
+    data = room_stats.read(path)
+    assert list(data['scopes']) == ['game-start', 'room']
+    assert [(s['name'], s['kind'], s['file']) for s in data['segments']] == [
+        ('game-start', 'game-start', 'game-start'), ('seg-a', 'segment', 'game-start')]
