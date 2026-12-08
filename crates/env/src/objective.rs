@@ -212,12 +212,16 @@ pub fn observed_objective<'a>(objective: &'a Objective, state: &GameView, masked
     Cow::Owned(objective)
 }
 
-/// [`observed_objective`] of an env's attached objective, its wavefront (if it has one) led to the moved targets.
+/// [`observed_objective`] of an env's attached objective, its wavefront (if it has one) led to the moved targets: the
+/// attached one itself when the targets did not move (the watch has him where RAM does: nearly always).
 pub fn observed<'a>(attached: &'a Attached, state: &GameView, masked: bool) -> Cow<'a, Attached> {
     match observed_objective(&attached.objective, state, masked) {
         Cow::Borrowed(_) => Cow::Borrowed(attached),
         Cow::Owned(objective) => {
-            let wavefront = attached.wavefront.as_ref().map(|_| {
+            let wavefront = attached.wavefront.as_ref().map(|wavefront| {
+                if objective.pbrs_targets == attached.objective.pbrs_targets {
+                    return wavefront.clone();
+                }
                 let targets: Vec<Target> = objective.pbrs_targets.iter().copied().collect();
                 Arc::new(wavefront_to(state, &objective, &targets))
             });

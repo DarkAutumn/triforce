@@ -18,7 +18,7 @@ mod common;
 
 use common::{ZCore, load_named_state, open_core};
 use env::config::RewardConfig;
-use env::objective::{observed_objective, target_wavefront};
+use env::objective::{attach_objective, observed, observed_objective, target_wavefront};
 use env::observation::{Observation, ObservationBuilder};
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
@@ -40,6 +40,8 @@ const OBJ_Y: usize = 0x84;
 const OBJ_DIR: usize = 0x98;
 const OBJ_TIMER: usize = 0x28;
 const OBJ_HP: usize = 0x485;
+/// asm:Wizzrobe_ObjBlueTurnCounter (+ slot): Ganon's turn counter.
+const TURN_COUNTER: usize = 0x412;
 /// Controller bits (`zelda::executor::buttons`).
 const A: u8 = 0x01;
 const PADS: [u8; 4] = [0x10, 0x20, 0x40, 0x80];
@@ -109,25 +111,57 @@ fn the_boomerang_is_never_offered_in_ganons_room() {
 
 #[test]
 fn the_watch_knows_where_invisible_ganon_is() {
-    let (mut hidden, mut jumps, mut fireballs) = (0, 0, 0);
-    let mut last_since = 0;
-    fight(3, 4000, |s, frame| {
-        let state = s.state();
-        let Some((g, phase)) = ganon(state) else { return };
-        let ram = state.ram();
-        let slot = usize::from(g.index);
-        let m = *state.watch().ganon().expect("a memory of Ganon");
-        if phase == GanonPhase::Hidden {
-            hidden += 1;
-            assert_eq!((m.x, m.y), (ram[OBJ_X + slot], ram[OBJ_Y + slot]), "frame {frame}: {m:?}");
-            fireballs += usize::from(m.since < last_since && m.since == 0);
+    for seed in [3, 11] {
+        let (mut hidden, mut jumps, mut fireballs) = (0, 0, 0);
+        let mut last_since = 0;
+        fight(seed, 4000, |s, frame| {
+            let state = s.state();
+            let Some((g, phase)) = ganon(state) else { return };
+            let ram = state.ram();
+            let slot = usize::from(g.index);
+            let m = *state.watch().ganon().expect("a memory of Ganon");
+            if phase == GanonPhase::Hidden {
+                hidden += 1;
+                let at = (ram[OBJ_X + slot], ram[OBJ_Y + slot], ram[OBJ_DIR + slot], ram[TURN_COUNTER + slot]);
+                assert_eq!((m.x, m.y, m.dir, m.counter), at, "seed {seed}, frame {frame}: {m:?}");
+                fireballs += usize::from(m.since < last_since && m.since == 0);
+            }
+            jumps += usize::from(ram[OBJ_TIMER + slot] == 1);
+            last_since = m.since;
+            assert_eq!(m.corrections, 0, "seed {seed}, frame {frame}: a fireball showed him elsewhere");
+        });
+        if open_core().is_some() {
+            assert!(
+                hidden > 1000 && jumps >= 3 && fireballs > 0,
+                "seed {seed}: {hidden} invisible frames, {jumps} jumps, {fireballs} fireballs"
+            );
         }
-        jumps += usize::from(ram[OBJ_TIMER + slot] == 1);
-        last_since = m.since;
-        assert_eq!(m.corrections, 0, "frame {frame}: a fireball showed him elsewhere");
-    });
-    if open_core().is_some() {
-        assert!(hidden > 1000 && jumps >= 3, "{hidden} invisible frames, {jumps} jumps, {fireballs} fireballs");
+    }
+}
+
+/// Whatever Link's first decision is (it comes in the scene, where he is halted), the next one is at control with
+/// the opening forced; with the sword cursed it is not forced (no opening without a stab).
+#[test]
+fn the_opening_follows_any_first_decision_and_needs_a_ready_sword() {
+    let firsts = [
+        Action::new(ActionKind::Move, Direction::W, 32).unwrap(),
+        Action::new(ActionKind::Move, Direction::E, 32).unwrap(),
+        Action::new(ActionKind::Wait, Direction::N, 16).unwrap(),
+        Action::new(ActionKind::Sword, Direction::N, 0).unwrap(),
+    ];
+    let only = Action::new(ActionKind::Sword, Direction::W, 0).unwrap();
+    for first in firsts {
+        let Some(mut s) = open_core().map(|core| Session::new(core, Arc::new(GameMap::builtin()))) else { return };
+        let machine = load_named_state(START).expect("state");
+        s.load(&machine, &LoadOptions::default(), &mut ChaCha8Rng::seed_from_u64(0)).unwrap();
+        s.set_ganon_opening(true);
+        assert!(!ganon_opening(s.state()), "{first:?}: no opening in the scene");
+        s.act(first).unwrap();
+        assert!(ganon_opening(s.state()), "{first:?}: the opening at control");
+        assert_eq!(s.mask().kind.iter().filter(|&&on| on).count(), 1, "{first:?}");
+        assert!(s.mask().is_allowed(&only), "{first:?}");
+        s.apply_ram(&[(Var::SwordBlocked, 1)]);
+        assert!(!s.mask().is_allowed(&only), "{first:?}: a cursed sword forces nothing");
     }
 }
 
@@ -202,12 +236,14 @@ fn the_corner_camp_rehits_on_the_first_hittable_frame() {
     }
 }
 
-/// His RAM position and heading moved on: `state` with Ganon's ObjX, ObjY and ObjDir rewritten, its watch as it is.
+/// His RAM position, heading and turn counter moved on: `state` with Ganon's ObjX, ObjY, ObjDir and turn counter
+/// rewritten, its watch as it is.
 fn moved(state: &GameView, slot: usize, k: u8, map: &Arc<GameMap>) -> GameView {
     let mut ram = *state.ram();
     ram[OBJ_X + slot] = ram[OBJ_X + slot].wrapping_add(17 + 31 * k);
     ram[OBJ_Y + slot] = ram[OBJ_Y + slot].wrapping_sub(9 + 13 * k);
     ram[OBJ_DIR + slot] = [1, 2, 4, 8][usize::from(k) % 4];
+    ram[TURN_COUNTER + slot] = ram[TURN_COUNTER + slot].wrapping_add(37 * (k + 1));
     GameView::watched(&ram, 0, false, map.clone(), state.watch().clone())
 }
 
@@ -238,6 +274,18 @@ fn the_mask_arm_reads_as_the_open_arm_but_while_ganon_is_invisible_and_then_read
         } else {
             hidden += 1;
             differed += usize::from(m != o);
+            // The watch has him where RAM does: the targets are the OPEN arm's, moved and put back.
+            assert!(!seen.targets.is_empty(), "frame {frame}");
+            assert_eq!(
+                (&seen.targets, &seen.pbrs_targets),
+                (&objective.targets, &objective.pbrs_targets),
+                "frame {frame}: the predicted targets"
+            );
+            // The env's path (the training's): the attached objective, its wavefront rebuilt or kept.
+            let attached = attach_objective(objective.clone(), &state, &RewardConfig::default(), true);
+            let via_env = observed(&attached, &state, true);
+            assert_eq!(via_env.objective.pbrs_targets, attached.objective.pbrs_targets, "frame {frame}");
+            assert_eq!(via_env.wavefront, attached.wavefront, "frame {frame}: the env's wavefront");
             let slot = usize::from(ganon(&state).unwrap().0.index);
             for k in 0..4 {
                 let other = moved(&state, slot, k, &map);

@@ -719,7 +719,13 @@ impl<N: Nes> Session<N> {
         let action = action.resolved(&prev);
         let (total, steps) = (self.total_frames, self.steps);
         self.executor.dock_clips = self.clips_effective();
-        self.executor.ganon_opening = self.ganon_opening && crate::objectives::ganon_opening(&prev);
+        // The opening's line is walked for the SWORD W of a mask that forced it (`compute_mask`'s test, the same state).
+        let shoved = prev.var(crate::Var::LinkShoveDir) != 0;
+        self.executor.ganon_opening = self.ganon_opening
+            && action == OPENING
+            && !shoved
+            && self.mask.is_allowed(&action)
+            && crate::objectives::ganon_opening(&prev);
         let result = match self.executor.execute(&mut self.machine, &action, &prev, &mut capture(total, steps)) {
             Ok(result) => result,
             Err(e) => {
@@ -904,14 +910,19 @@ impl<N: Nes> Session<N> {
             Some(Warp::Dock { level, unaided: true }) => unaided_dock_mask(&mut mask, state, level, self.clips_effective()),
             Some(Warp::Whirlwind { .. }) | None => {}
         }
-        // The opening walk-stab (GanonScout, Dec 8): SWORD W alone, which the executor plays as the whole line.
-        if self.ganon_opening && !shoved && crate::objectives::ganon_opening(state) {
+        // The opening walk-stab (GanonScout, Dec 8): SWORD W alone, which the executor plays as the whole line; only
+        // where the mask would offer SWORD W itself (a cursed or unready sword is no opening).
+        if self.ganon_opening && !shoved && crate::objectives::ganon_opening(state) && mask.is_allowed(&OPENING) {
             mask = ActionMask::default();
             mask.allow(ActionKind::Sword, Some(Direction::W));
         }
         mask
     }
 }
+
+/// The action the opening walk-stab is offered as (GanonScout, Dec 8; `crate::objectives::ganon_opening`): SWORD W, the
+/// stab at the line's end, which the executor plays after walking the line (`crate::executor::Executor::ganon_opening`).
+const OPENING: Action = Action { kind: ActionKind::Sword, direction: Direction::W, duration: 0 };
 
 /// The mask of a dock warp (round 36, docs/routes/d3first.md "The wrong warps"), played by the engine once Link
 /// reaches it, while its whirlwind is still to be called (`crate::whirlwind::Plan::Play`); None elsewhere (the mask

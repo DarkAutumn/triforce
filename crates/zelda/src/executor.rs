@@ -527,7 +527,9 @@ impl<S> Executor<S> {
             let in_shove = timed && m.read(ADDR_LINK_SHOVE_DIR) != 0;
             let mut clip = None;
             let mut menu_frames = 0;
-            let opening = std::mem::take(&mut self.ganon_opening) && action.kind == ActionKind::Sword;
+            let opening = std::mem::take(&mut self.ganon_opening)
+                && action.kind == ActionKind::Sword
+                && action.direction == Direction::W;
             let interrupt = if action.kind == ActionKind::Clip {
                 // The overworld's one N clip, the dock warp's (round 36), is offered only on a dock-warp step.
                 let target = skip_target(state, action.direction).or_else(|| {
