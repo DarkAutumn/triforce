@@ -640,9 +640,10 @@ def test_benchmark_measures_once_every_cell_with_a_replay_shows(qapp, monkeypatc
     assert window.benchmark.phase == 'waiting'              # cell 1 has a replay and no picture yet
     fake.framed = {0, 1}
     window.views[1].frame_no = 0
+    clock['now'] += play_view.BATCH_MS / 1000              # cell 1 is not heard: its frames come every BATCH_MS
     window.tick()
     assert window.benchmark.phase == 'settling'             # cell 2 only waits: it doesn't hold the benchmark up
-    clock['now'] = play_view.BENCHMARK_SETTLE
+    clock['now'] += play_view.BENCHMARK_SETTLE
     window.tick()
     assert window.benchmark.phase == 'measuring'
     fake.played = [240, 240, 0]
@@ -654,6 +655,130 @@ def test_benchmark_measures_once_every_cell_with_a_replay_shows(qapp, monkeypatc
     assert (result['play_fps_mean'], result['play_fps_min']) == (40.0, 0.0)
     assert json.loads(capsys.readouterr().out.strip()) == result
     window.shutdown()
+
+
+def test_the_heard_cells_new_frame_is_shown_at_once_the_others_every_batch(qapp):  # pylint: disable=redefined-outer-name, unused-argument
+    clock = {'now': 100.0}
+    published = [0, 0]              # each cell's latest frame
+    fake = FakeGrid(cells=2, messages=[])
+    fake.frame = lambda cell, since: (published[cell], fake.pixels.copy()) if published[cell] > since else None
+    window = play_view.Window(fake, cols=2, rows=1, scale=1)
+    window.clock = lambda: clock['now']
+
+    def tick(at: float, frame: int):
+        published[:] = [frame, frame]
+        clock['now'] = 100.0 + at
+        window.tick()
+        return [view.frame_no for view in window.views]
+
+    assert tick(0.0, 1) == [1, 1]           # the first tick shows every cell's
+    assert tick(0.001, 2) == [2, 1]         # the heard cell's at once
+    assert tick(0.002, 3) == [3, 1]
+    assert tick(0.016, 3) == [3, 3]         # the others' every BATCH_MS
+    window.hear(1)                          # the heard cell's at once, whichever it is
+    assert tick(0.017, 4) == [3, 4]
+    window.set_cap(0.0)                     # uncapped: the heard cell's every BATCH_MS too
+    assert tick(0.018, 5) == [3, 4]
+    assert tick(0.033, 5) == [5, 5]
+    window.shutdown()
+
+    # A film ticks once a film frame: every cell's frame at every tick.
+    film = play_view.Window(fake, cols=2, rows=1, scale=1, batch_ms=0)
+    film.clock = lambda: clock['now']
+    for frame in (6, 7):
+        published[:] = [frame, frame]
+        film.tick()
+        assert [view.frame_no for view in film.views] == [frame, frame]
+    film.shutdown()
+
+
+def test_perf_log_times_every_frame_shown_and_sums_up_skips_and_doubles(tmp_path, capsys):
+    now = {'t': 50.0}
+    period = 1 / play_grid.NES_FPS
+    path = tmp_path / 'perf.jsonl'
+    perf = play_view.PerfLog(path, cell=0, cap=play_grid.NES_FPS, clock=lambda: now['t'])
+    perf.start(platform='offscreen', tick_ms=play_view.TICK_MS)
+
+    def show(counter, after=1.0, new=1, timings=None):
+        """A tick takes frame ``counter`` ``after`` frame periods on (the grid's timing of it in: a 1.5 ms step),
+        then the cell paints it (0.5 ms) and the window's repaint ends 0.3 ms later."""
+        now['t'] += after * period
+        perf.tick([(counter, 1.5, 0.25, 40.0)] if timings is None else timings)
+        perf.fetched(counter, new, now['t'])
+        now['t'] += 0.0001
+        started = now['t']
+        now['t'] += 0.0005
+        perf.painted(counter, started)
+        now['t'] += 0.0003
+        perf.presented()
+
+    perf.status('start')
+    for counter in range(1, 5):
+        show(counter)
+    show(6, new=2, timings=[(5, 9.0, 0.25, 30.0), (6, 1.5, 0.25, None)])   # frame 5 was never shown
+    show(7, after=2)                # frame 6 was up two periods: doubled
+    perf.painted(7, now['t'])       # a repaint of the same frame: no line
+    perf.status('room')             # not a break
+    perf.status('end')              # the result is up: what shows until the next start is not timed
+    show(8, after=180)
+    show(9, after=100)
+    perf.status('start')
+    show(20, after=30, timings=())
+    show(21)
+    summary = perf.close(screen={'refresh_hz': 60.0})
+    assert perf.close() is None                 # once
+
+    lines = [json.loads(line) for line in path.read_text().splitlines()]
+    assert lines[0]['event'] == 'start' and lines[0]['platform'] == 'offscreen' and 'load' in lines[0]
+    frames = [line for line in lines if 'event' not in line]
+    assert [line['frame'] for line in frames] == [1, 2, 3, 4, 6, 7, 8, 9, 20, 21]
+    assert [line['stepped'] for line in frames] == [None, 1, 1, 1, 2, 1, None, None, None, 1]
+    late = 0.9                      # each show's copy, paint and repaint
+    assert frames[0]['gap_ms'] is None and abs(frames[1]['gap_ms'] - (1000 * period + late)) < 0.01
+    assert abs(frames[5]['gap_ms'] - (2000 * period + late)) < 0.01 and frames[4]['fetched'] == 2
+    assert (frames[1]['wait_ms'], frames[1]['paint_ms'], frames[1]['present_ms'], frames[1]['ticks']) == \
+        (0.1, 0.5, 0.8, 1)
+    assert (frames[1]['step_ms'], frames[1]['render_ms'], frames[1]['sound_ms']) == (1.5, 0.25, 40.0)
+    assert (frames[4]['step_ms'], frames[4]['sound_ms']) == (1.5, None)     # not heard
+    assert frames[8]['step_ms'] is None                                    # no timing came
+    assert [line['reason'] for line in lines if line.get('event') == 'break'] == ['start', 'end', 'start']
+    assert summary == lines[-1] and summary['event'] == 'summary' and summary['screen'] == {'refresh_hz': 60.0}
+    assert (summary['shown'], summary['played'], summary['skipped'], summary['skips'], summary['doubled'],
+            summary['repaints']) == (10, 7, 1, 1, 1, 1)
+    assert summary['worst'][0]['frame'] == 7 and summary['worst'][0]['stepped'] == 1
+    assert abs(summary['gap_ms']['max'] - (2000 * period + late)) < 0.01 and summary['per_minute']['skips'] > 0
+    assert summary['tick_ms']['max'] > 0 and summary['paint_ms']['p50'] == 0.5
+    assert summary['step_ms']['max'] == 9.0 and summary['sound_ms']['min'] == 30.0     # frame 5's, never shown
+    assert 'perf log' in capsys.readouterr().err
+
+
+def test_the_perf_log_follows_the_heard_cell_and_its_paints(qapp, tmp_path):  # pylint: disable=redefined-outer-name, unused-argument
+    path = tmp_path / 'perf.jsonl'
+    fake = FakeGrid(cells=2, messages=[{'cell': 0, 'event': 'start', 'seed': 5, 'source': 'best', 'name': None}])
+    window = play_view.Window(fake, cols=2, rows=1, scale=1, perf_log=path)
+    assert window.views[0].perf is window.perf and window.views[1].perf is None
+    window.start()
+    window.tick()
+    window.views[0].grab()          # paints frame 1
+    window.views[0].grab()          # a repaint
+    window.hear(1)
+    assert window.perf.cell == 1 and window.views[1].perf is window.perf and window.views[0].perf is None
+    window.set_paused(True)
+    window.set_paused(False)
+    window.shutdown()
+    window.shutdown()
+    lines = [json.loads(line) for line in path.read_text().splitlines()]
+    assert lines[0]['event'] == 'start' and lines[0]['cells'] == 2 and lines[0]['tick_ms'] == play_view.TICK_MS
+    assert [line['frame'] for line in lines if 'event' not in line] == [1]
+    assert [line['reason'] for line in lines if line.get('event') == 'break'] == ['start', 'heard', 'pause', 'resume']
+    assert lines[-1]['event'] == 'summary' and lines[-1]['shown'] == 1 and lines[-1]['repaints'] == 1
+
+
+def test_perf_log_on_the_command_line(tmp_path):
+    args = play_zelda.parse_args([str(tmp_path), '--perf-log', str(tmp_path / 'perf.jsonl')])
+    assert args.perf_log == str(tmp_path / 'perf.jsonl')
+    assert play_zelda.parse_args([str(tmp_path)]).perf_log is None
+    assert '--perf-log FILE' in play_zelda.build_parser().format_help()
 
 
 # ---------------------------------------------------------------------------------------------- the replay grid

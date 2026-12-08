@@ -3450,6 +3450,29 @@ A power-on run is shown from the frame the models took over. When a replay ends 
   it chose, its probability, the hit head's danger, the act mode's draw and the next most likely actions
   (`boss-gleeok: SWORD N 62% hit 3% (temperature) | MOVE S 16 21%`). All of it comes from the replay alone
   (version 2); an older replay shows none.
+- **The picture's clock and `--perf-log`** (Dec 8). Each cell's thread paces itself at the cap
+  (`pool::FramePacer`, 60.0988 frames a second at the NES's) and publishes its latest frame; the window takes it
+  on its own tick. A 16 ms tick (62.5 a second) beat against the 60.0988: every 0.42 s a tick found nothing new
+  (a frame up twice as long) and, on a 60 Hz display, a frame next to it was never shown — the owner's "weird
+  skips and stutters" with the sound right (the sound is the cell's own, paced by its frames). Now the window
+  ticks every millisecond (`play_view.TICK_MS`) and shows the heard cell's new frame at the first tick after it
+  was published. The other cells' new frames are still shown together every 16 ms (`BATCH_MS`), one repaint for
+  all of them, so they keep the old beat: a repaint for each cell as its frame came out delayed the heard cell
+  behind the others' repaints, and taking theirs with the heard cell's frame made a cell whose frames came out
+  just after it show every other frame late. A frame is copied as 32-bit RGB (`CellView.set_frame`), which halves
+  the scaled paint and so the time a grid's repaint holds the heard cell up. `create-video.py` ticks once a film
+  frame and takes every cell's (`Window(batch_ms=0)`). What is left on a 60 Hz display is 60.0988 against 60:
+  one frame in about 600 is never shown, and while the two clocks pass each other (a second or two in every ten)
+  a frame now and then is shown twice and the next one skipped; only a picture paced by the display (and the
+  sound resampled to it) takes that away, and only cells sharing one frame clock take the beat off the others.
+  `--perf-log FILE` (`play_view.PerfLog`, off by default) writes a JSON line for every frame the heard cell shows:
+  when its paint began, how long the frame before was up (`gap_ms`), the frames played since (`stepped`: 2 or more
+  is a skip), the ticks, the copy, the wait for the paint, the paint and the whole repaint (`present_ms`), the
+  cell thread's step, render and sound queued for that frame (`ReplayScreen.set_timing(cell)` / `timings(cell)`:
+  `theater::FrameTiming`, kept for one cell only) and Python's garbage collections; a `start` line (the platform,
+  the screens' refresh rates, the machine's load), `break` lines (a new replay, a pause, a cap or heard-cell
+  change: the timing starts afresh) and a `summary` at the end, also on stderr (frames shown, skipped, doubled,
+  the worst gaps, every spread).
 
 ## Playing by hand: a room or the whole game (`emu-zelda.py`, `emu.py`, `emu_view.py`, `crates/triforce-py/src/emu.rs`)
 
