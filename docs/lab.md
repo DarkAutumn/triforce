@@ -726,8 +726,10 @@ asked for both as task switches, each measured against its absence before it is 
   death sparkle running), for the `clear: true` route steps with a block, stairs, a treasure the route takes or the
   exit's shutter after it, from the walked door's explorer path (its track in the family's folder, an `untracked`
   door's too, or `--explore N` as the walk explores, the step's kills asked); `r40_tracks.py audit` gives such a track
-  the verdict `phase` (in its seed's room) and `compose` adds it. On today's snapshot (`261205-gen11`) it finds 7x0d's
-  clear at point 1xx of its explorer track (block, stairs); the full count is in the report below.
+  the verdict `phase` (in its seed's room) and `compose` adds it. On the store's snapshot `261205-gen11`, every
+  d3first family's task: 133 phase tracks for 38 of the 269 seed doors (17 families; after the clear a treasure 43,
+  the exit's shutter 37, block and stairs 31, treasure and shutter 19, block 3); 7x0d's clear is point 186 of its
+  explorer track (the five Wallmasters gone, the Bubbles alive; block and stairs, 25 decisions to the end).
 
 **A stage-1 arm turns one on** in its task's overlay (a yaml that `extends:` the family's d3first task, mappings
 merged key by key; given as `--families KEY=YAML`), e.g. `specialists/experiments/<arm>/wallmaster.yaml`:
