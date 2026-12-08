@@ -626,3 +626,8 @@ Room_CalcNext_OW	branch	Room_CalcNext_OW+4	always taken: BEQ right after LDA #$0
 Item_DrawObject	branch	Item_DrawObject@SetItemValueFF+2	always taken: BNE right after LDA #$FF (the asm's comment)
 room-item-draw.c	mutant	bank7/room-item-draw.c: `#define FlashLifetime 0xF0`: 0xF0 -> 0xEF	equivalent: the only value it adds to the test, $EF, is odd, and odd values are drawn either way (Item_DrawObject)
 room-item-draw.c	mutant	bank7/room-item-draw.c: `SpriteFrame = 0;`: 0 -> 1	equivalent: Anim_WriteStaticItemSpritesWithAttributes, the call just after, stores 0 in [0C] before anything reads it (bank1/item-sprite-draw.asm)
+Item_DrawObject	domain	in_a <= 0x23	IN: A = an item id $00-$23, the 36 entries of Item_IdToSlot and Item_IdToDescriptor; past them the tables run into bank 1's code in RAM, and a swept byte there changes the code the sprite writers run
+Secret_RestoreStairsOW	branch	Secret_RestoreStairsOW@WriteStairs+6	always taken: BNE right after LDA #$70 (the asm's comment: always taken)
+ow-shortcut-map-square.c	mutant	bank5/ow-shortcut-map-square.c: `#define LastSecondarySquare 0x0E`: 0x0E -> 0x0F	equivalent: the search runs only for tiles below $27 or from $F3, and RoomLayout_OWSquareTiles[$0F] is $89 (Tile_ChangePlayAreaSquare)
+ow-shortcut-map-square.c	mutant	bank5/ow-shortcut-map-square.c: `#define SquarePixelMask 0xF0`: 0xF0 -> 0xF1	equivalent: bit 0 of the rounded X and Y is shifted out at once (X / 4, (Y - $40) / 8; Tile_ChangePlayAreaSquare)
+ow-shortcut-map-square.c	mutant	bank5/ow-shortcut-map-square.c: `#define PlayAreaTopY 0x40`: 0x40 -> 0x3F	equivalent: every Y it is taken from is a multiple of $10 (ObjY AND $F0; Room_GetShortcutOrItemXY's Y is a nibble times $10), so Y - $3F and Y - $40 have the same bits 7-3
