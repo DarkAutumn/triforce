@@ -76,7 +76,8 @@ def test_a_handed_back_input_is_compared_only_where_the_caller_reads_it(tmp_path
     """Dec 7 (AsmC7): Mode5Play_UpdateWorld calls Collision_CheckMonsterVsWeaponsAndLink with a left-over Y. The
     caller does not read Y after the call, so the value does not matter there and is not compared; only the calls
     whose caller reads it after count (the liveness: a register handed back is live before a call only when it is
-    live after it). (Link_DrawBetweenRooms' X, the other example, was an artefact of opaque Item_DrawObject.)"""
+    live after it). (Link_DrawBetweenRooms' X, the other example, was an artefact of opaque Item_DrawObject.) The
+    stub is generated for the routine as an untranslated one whether or not a slice translates it (Dec 8)."""
     require_rom()
     prove = load("prove")
     sites = prove.passthrough_sites()
@@ -86,7 +87,9 @@ def test_a_handed_back_input_is_compared_only_where_the_caller_reads_it(tmp_path
     assert only == y and len(table) > 10 and [site for site, live in table.items() if live] == [(4, 0xAB8B)]
     labels = prove.Labels()
     translated, _, externals = prove.read_c()
-    prove.write_generated(tmp_path, labels, translated, externals, [], sites=sites)
+    name = "Collision_CheckMonsterVsWeaponsAndLink"
+    proto = externals[name] if name in externals else translated[name][:3]
+    prove.write_generated(tmp_path, labels, {}, {name: proto}, [], sites=sites)
     stubs = (tmp_path / "stubs.c").read_text()
     assert f"sites_Collision_CheckMonsterVsWeaponsAndLink[] = {{{{0xAB8B, 4, {y}}}}};" in stubs
     assert f", {y}, sites_Collision_CheckMonsterVsWeaponsAndLink, 1, r);" in stubs
