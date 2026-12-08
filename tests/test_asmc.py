@@ -73,16 +73,14 @@ def test_an_in_out_parameter_starts_at_the_entry_value(tmp_path):
 
 
 def test_a_handed_back_input_is_compared_only_where_the_caller_reads_it(tmp_path):
-    """Dec 7 (AsmC7): Sprite_DrawBetweenRooms calls Link_DrawBetweenRooms(x_in) with the X a clobbering callee
-    left; Mode5Play_UpdateWorld calls Collision_CheckMonsterVsWeaponsAndLink with a left-over Y. Neither caller
-    reads the register after the call, so the value does not matter there and is not compared; only the calls
+    """Dec 7 (AsmC7): Mode5Play_UpdateWorld calls Collision_CheckMonsterVsWeaponsAndLink with a left-over Y. The
+    caller does not read Y after the call, so the value does not matter there and is not compared; only the calls
     whose caller reads it after count (the liveness: a register handed back is live before a call only when it is
-    live after it)."""
+    live after it). (Link_DrawBetweenRooms' X, the other example, was an artefact of opaque Item_DrawObject.)"""
     require_rom()
     prove = load("prove")
     sites = prove.passthrough_sites()
-    only, table = sites["Link_DrawBetweenRooms"]
-    assert only == 1 << prove.REGS.index("X") and table and not any(table.values())
+    assert "Link_DrawBetweenRooms" not in sites
     only, table = sites["Collision_CheckMonsterVsWeaponsAndLink"]
     y = 1 << prove.REGS.index("Y")
     assert only == y and len(table) > 10 and [site for site, live in table.items() if live] == [(4, 0xAB8B)]
@@ -92,7 +90,6 @@ def test_a_handed_back_input_is_compared_only_where_the_caller_reads_it(tmp_path
     stubs = (tmp_path / "stubs.c").read_text()
     assert f"sites_Collision_CheckMonsterVsWeaponsAndLink[] = {{{{0xAB8B, 4, {y}}}}};" in stubs
     assert f", {y}, sites_Collision_CheckMonsterVsWeaponsAndLink, 1, r);" in stubs
-    assert f'ext_call("Link_DrawBetweenRooms", 0x' in stubs and ", 2, 0, 0, r);" in stubs
 
 
 def test_mutants_swap_comparisons_and_step_numbers():
@@ -112,6 +109,23 @@ def test_generated_prototypes_are_current():
     if "ROM not found" in result.stdout + result.stderr:
         require_rom()
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_a_routine_running_into_a_label_with_its_own_push_owns_that_code():
+    """Dec 7 (AsmC1): Item_DrawObject does `PHA ... BCC Item_DrawObject_PopAndReturn` (PLA / RTS): a branch into
+    another label with a byte of its own on the stack, which made it opaque (inputs A X Y). The made-up Y input put
+    Y live before its calls, so Cave_DrawWares, calling it in a loop without setting Y, took Y as an input and
+    compared it (`Item_DrawObject: Y = $02 in C, $01 in the game`, about 20k cases). Running into the label
+    makes that code Item_DrawObject's own: not opaque, inputs A and X, no caller hands it a Y."""
+    require_rom()
+    prove = load("prove")
+    prog, _ = prove.analysis()
+    by = {r.name: r for r in prog.routines.values() if r.is_global}
+    draw = by["Item_DrawObject"]
+    assert not draw.opaque and [prog.labels.at[k] for k in draw.through] == ["Item_DrawObject_PopAndReturn"]
+    h = (prove.CDIR / "zelda.h").read_text()
+    assert "void Item_DrawObject(u8 item_id /*A*/, u8 x_in /*X*/);" in h
+    assert "void Cave_DrawWares(void);" in h and "void Person_DrawLifeOrMoneyItems(void);" in h
 
 
 def build_harness(prove, out):
