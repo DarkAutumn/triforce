@@ -169,6 +169,35 @@ pub fn wall_steps(map: &GameMap, route: &str) -> Vec<WallStep> {
     rows
 }
 
+/// The bombs `route` still needs from each of its steps on, per way of the run-time clips switch (`[clips, plain]`,
+/// one entry a step): the walls its steps from that one on open ([`wall_steps`] that are not [`WallExit::Open`]: a
+/// wall opened once stays open from both sides) and its bomb fights (a game.yaml `bomb_weapon` room, Dodongo's and
+/// Manhandla's, counted once a room and at one bomb: what it takes at least). What a bomb is worth to the route ahead
+/// (2.0.4.0, W1: the critic's wasted bomb, `env::critic`): one Link holds no more of is one the route will miss.
+/// Drops along the way are not counted. Empty for a route the map lacks.
+pub fn bombs_ahead(map: &GameMap, route: &str) -> [Vec<u8>; 2] {
+    let Some(steps) = map.routes.get(route) else { return [Vec::new(), Vec::new()] };
+    let walls = wall_steps(map, route);
+    [Way::Clips, Way::Plain].map(|way| {
+        let mut needs = vec![0u8; steps.len()];
+        for row in walls.iter().filter(|r| r.way.is_none_or(|w| w == way) && !matches!(r.kind, WallExit::Open { .. })) {
+            needs[row.index] += 1;
+        }
+        let mut fought = std::collections::HashSet::new();
+        for (index, step) in steps.iter().enumerate() {
+            if step.on_way(way.clips()) && map.bomb_weapon(step.location()) && fought.insert(step.location()) {
+                needs[index] += 1;
+            }
+        }
+        let mut ahead = 0u8;
+        for need in needs.iter_mut().rev() {
+            ahead = ahead.saturating_add(*need);
+            *need = ahead;
+        }
+        needs
+    })
+}
+
 /// What a step did at the wall the route leaves the room through (`crate::objectives::GameCompletion::wall_event`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WallEvent {
@@ -325,5 +354,39 @@ mod tests {
         assert_eq!(kinds(9, 0x20, "cave", "N"), [(Some(Way::Clips), "crossing"), (Some(Way::Plain), "fight")]);
         assert!(at(&rows, 3, 0x5b, "S", "N").is_empty());
         assert!(rows.windows(2).all(|w| w[0].index <= w[1].index), "in step order");
+    }
+
+    /// 2.0.4.0 (W1): the bombs `d3first` still needs from each step, per way: every wall a step opens (not one an
+    /// earlier step opened, from either side) and each `bomb_weapon` room once, from that step to the end. 24 from the
+    /// start (22 walls and rock walls, Manhandla's and Dodongo's rooms), each step on a way the next one's plus what
+    /// it opens and fights, 5 on entering 9:0x56 (its W wall, then 9:0x06's W, 9:0x20's N, 9:0x31's W and 9:0x04's
+    /// W walls), 0 from the last wall on.
+    #[test]
+    fn bombs_ahead_counts_the_walls_and_bomb_fights_from_each_step() {
+        let map = GameMap::builtin();
+        let steps = &map.routes["d3first"];
+        let ahead = bombs_ahead(&map, "d3first");
+        let walls = rows(&map);
+        for (w, way) in [Way::Clips, Way::Plain].into_iter().enumerate() {
+            let need = &ahead[w];
+            assert_eq!(need.len(), steps.len());
+            let on: Vec<usize> = (0..steps.len()).filter(|&i| steps[i].on_way(way.clips())).collect();
+            assert_eq!(need[on[0]], 24, "{way:?}");
+            assert_eq!(need[*on.last().unwrap()], 0, "{way:?}");
+            for pair in on.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                let opens = walls
+                    .iter()
+                    .filter(|r| r.index == a && r.way.is_none_or(|x| x == way))
+                    .filter(|r| !matches!(r.kind, WallExit::Open { .. }))
+                    .count();
+                let here = steps[a].location();
+                let fight = usize::from(map.bomb_weapon(here) && !steps[..a].iter().any(|s| s.location() == here));
+                assert_eq!(usize::from(need[a]), usize::from(need[b]) + opens + fight, "{way:?} step {a} {here}");
+            }
+        }
+        let at_9x56 = steps.iter().position(|s| s.location() == loc(9, 0x56) && s.entry == "S").unwrap();
+        assert_eq!((ahead[0][at_9x56], ahead[1][at_9x56]), (5, 5));
+        assert_eq!(bombs_ahead(&map, "no-such-route"), [Vec::<u8>::new(), Vec::new()]);
     }
 }

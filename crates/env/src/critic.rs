@@ -7,7 +7,8 @@
 use crate::config::{ConfigError, SpecialistConfig};
 use crate::end_conditions::{DROPS_LEFT, RETREAT};
 use crate::rewards::{
-    NEUTRAL, Outcome, PENALTY_BOMB_SPOILED, PENALTY_UNLANDED_CREDIT, REWARD_LARGE, REWARD_MANHANDLA_HAND,
+    NEUTRAL, Outcome, PENALTY_BOMB_SPOILED, PENALTY_BOMB_WASTED, PENALTY_UNLANDED_CREDIT, REWARD_LARGE,
+    REWARD_MANHANDLA_HAND,
     REWARD_MAXIMUM, REWARD_MEDIUM, REWARD_MINIMUM, REWARD_SMALL, REWARD_TINY, StepRewards,
 };
 use std::collections::{HashMap, HashSet};
@@ -55,6 +56,14 @@ pub const BOMB_SPOILED_PENALTY: f64 = REWARD_SMALL;
 /// Perhaps slightly lower to penalize the push-away, but not negative or 0"): a quarter of `reward-opened-bomb-wall`,
 /// so the wall pays 0.75 of itself when the bomb's enemy credit was spoiled (the bomb nets +0.31 against +0.50).
 pub const WALL_BOMB_SPOILED_PENALTY: f64 = REWARD_LARGE * 0.25;
+/// 2.0.4.0, W1 (the owner, Dec 8, on 2.0.3.0's seed 1227: "D4 wasted a lot of bombs [...] Put a real cost of the
+/// wasted bomb on the backlog"; and "don't go completely overboard. If we find link never uses the bombs we've
+/// failed"): `penalty-bomb-wasted`, this fraction of what a bomb is worth to the route ahead, for a weapon bomb whose
+/// blast hurt nothing ([`GameplayCritic::critique_wasted_bomb`]). A bomb is worth the wall it would open
+/// (`reward-opened-bomb-wall`) while Link holds no more of his own than the route still needs
+/// (`Objective::bombs_ahead`: its walls and bomb fights from his step on), else nothing. The one tunable: a third, so
+/// a wasted bomb the route needs nets −0.50 with `penalty-bomb-used`, as a spoiled one does.
+pub const WASTED_BOMB_SCALE: f64 = 1.0 / 3.0;
 /// `reward-manhandla-hand` (2.0.3.0, the owner, Dec 4, "Manhandla: the bomb pays per hand killed";
 /// `~/zelda/2.0.2.0-deaths-investigation.md` §3x4d, option 2): a BOMB step, per hand its blast kills in the
 /// look-ahead, outside the step's clamp (four hands pay 3.00, one 0.75; the clamp paid one like four).
@@ -97,6 +106,21 @@ fn splits_under_shot(state: &GameView, e: &zelda::game::Enemy) -> bool {
 /// shares and no hit: 0.10 each against its 0.25 (elsewhere until then 0.75), except the NSU Room's Keese, which pay
 /// nothing for a bomb ([`NO_KEESE_BOMB_PAY`]).
 pub const SPLIT_CHILD_REWARD: f64 = 0.1;
+
+/// A weapon bomb of Link's watched to the end of its blast ([`GameplayCritic::critique_wasted_bomb`]): its object slot
+/// (`$10` or `$11`) and what it costs if the blast hurts nothing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct WastedBombWatch {
+    slot: u8,
+    price: f64,
+}
+
+/// A live monster is in `state`'s room for a bomb to be thrown at: active and not dying. W1 prices only bombs laid so
+/// (O4's efficacy mask takes BOMB away where none is; `zelda::efficacy::bomb_useful`, by monster type, is the same
+/// test made exact and replaces this one where both land).
+fn bomb_target_alive(state: &GameView) -> bool {
+    state.enemies.iter().any(|e| e.is_active() && !e.is_dying())
+}
 
 /// What a look-ahead prediction's firing step was paid for it ([`crate::rewards::price_predictions`]), kept by the
 /// critic until the prediction settles ([`GameplayCritic::set_prices`]).
@@ -313,6 +337,9 @@ pub struct GameplayCritic {
     /// whose potential is undefined (the sword cursed in a fight, no target, Link off the wavefront) is unshaped, and
     /// the next defined one settles the whole gap from here ([`GameplayCritic::critique_movement`]).
     last_potential: Option<(f64, u32)>,
+    /// The weapon bombs of Link's in the room whose blast may still hurt, and the price of each if it hurts nothing
+    /// (2.0.4.0, [`GameplayCritic::critique_wasted_bomb`]).
+    bomb_watch: Vec<WastedBombWatch>,
 }
 
 impl GameplayCritic {
@@ -342,6 +369,7 @@ impl GameplayCritic {
             blocks: HashMap::new(),
             prices: HashMap::new(),
             last_potential: None,
+            bomb_watch: Vec::new(),
         }
     }
 
@@ -384,6 +412,7 @@ impl GameplayCritic {
         self.blocks.clear();
         self.prices.clear();
         self.last_potential = None;
+        self.bomb_watch.clear();
     }
 
     /// Keeps what a step was paid for each look-ahead prediction it recorded
@@ -429,6 +458,7 @@ impl GameplayCritic {
         self.critique_recorder(c, rewards);
         self.critique_item_usage(c, rewards);
         self.critique_settlement(c, rewards);
+        self.critique_wasted_bomb(c, rewards);
         self.critique_equipment_pickup(c, rewards);
         self.critique_puzzles(c, rewards);
         self.critique_location_change(c, rewards);
@@ -931,6 +961,65 @@ impl GameplayCritic {
         }
         if spoiled != 0 {
             rewards.add(Outcome { name: PENALTY_BOMB_SPOILED, value: -spoil, count: spoiled });
+        }
+    }
+
+    /// `penalty-bomb-wasted` (2.0.4.0, W1, [`WASTED_BOMB_SCALE`]): a weapon bomb whose blast ended having hurt
+    /// nothing (no monster lost HP or died to it, `zelda::change::Observed::blast_bombs`: a Darknut's parry is
+    /// nothing) pays the price it was given when laid, on the step its blast ends, outside the step's clamp as the
+    /// spoiled bomb is. Watched from the BOMB step on are Link's bombs laid while a monster lives in the room
+    /// ([`bomb_target_alive`]) whose look-ahead predicted no hit (a predicted hit that misses is already
+    /// `penalty-bomb-spoiled`: one price per bomb that hurt nothing), and none of the bombs the route wants for
+    /// something else: one in reach of a shut wall or rock wall (`zelda::bombs::wall_in_reach`, the route's wall
+    /// bombs and 9:0x56's under the fight among them), a `bomb_weapon` room's (Dodongo stunned, Manhandla), the 10th
+    /// damage-free kill's try. The price is a fraction of the bomb's worth to the route ahead: the wall's pay while
+    /// Link holds no more of his own than the route still needs (`Objective::bombs_ahead`), else 0 (no watch). A bomb
+    /// still burning when Link leaves the room costs nothing.
+    fn critique_wasted_bomb(&mut self, c: &Critique, rewards: &mut StepRewards) {
+        let change = c.change;
+        let (prev, curr) = (&change.previous, &change.state);
+        if change.entered_room() || prev.full_location() != curr.full_location() {
+            self.bomb_watch.clear();
+            return;
+        }
+        let hurt = |slot: u8| change.observed.blast_bombs & zelda::ledger::weapon_bit(slot) != 0;
+        let new_in =
+            |slot: u8| change.placed_bomb() && zelda::bombs::new_bomb_slots(prev, curr).any(|(s, _)| s == slot);
+        let (mut wasted, mut price) = (0u32, 0.0);
+        self.bomb_watch.retain(|w| {
+            if hurt(w.slot) {
+                return false;
+            }
+            if new_in(w.slot) || !zelda::bombs::bomb_unspent(curr, w.slot) {
+                wasted += 1;
+                price += w.price;
+                return false;
+            }
+            true
+        });
+        let o = c.prev_objective;
+        let worth = if o.own_bombs <= o.bombs_ahead { WASTED_BOMB_SCALE * REWARD_LARGE } else { 0.0 };
+        if worth > 0.0
+            && change.placed_bomb()
+            && change.credit.bombs().all(|p| p.credited.is_empty())
+            && !c.map.bomb_weapon(prev.full_location())
+            && !prev.next_kill_arms_drop()
+            && bomb_target_alive(prev)
+        {
+            for (slot, at) in zelda::bombs::new_bomb_slots(prev, curr) {
+                if zelda::bombs::wall_in_reach(prev, at).is_some() || hurt(slot) {
+                    continue;
+                }
+                if zelda::bombs::bomb_unspent(curr, slot) {
+                    self.bomb_watch.push(WastedBombWatch { slot, price: worth });
+                } else {
+                    wasted += 1;
+                    price += worth;
+                }
+            }
+        }
+        if wasted != 0 {
+            rewards.add(Outcome { name: PENALTY_BOMB_WASTED, value: -price, count: wasted });
         }
     }
 
