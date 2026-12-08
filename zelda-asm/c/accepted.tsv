@@ -118,3 +118,4 @@ Grumble_Update_Full	domain	ObjState[1] <= 3 && PersonTextSelector <= 0x4A && (Pe
 bomb-candle-wield.c	mutant	bank1/bomb-candle-wield.c: `#define PosIndexMask 0x30`: 0x30 -> 0x31	equivalent: (attrs & $31) >> 4 = (attrs & $30) >> 4, the low bit is shifted out (Room_GetShortcutOrItemXYForRoomId)
 Link_PutSpritesBehindSideDoorways	instruction	Link_PutSpritesBehindSideDoorways@NextSprite+8	dead: LDY #$20 runs only when the offset wraps to 0, and it is only ever $4E or $52 there (Link_PutSpritesBehindSideDoorways)
 Link_PutSpritesBehindSideDoorways	branch	Link_PutSpritesBehindSideDoorways@NextSprite+6	always taken: the offset after INY x4 is $4E or $52, never 0 (Link_PutSpritesBehindSideDoorways)
+Anim_DrawObjectMirrored	branch	Anim_DrawObjectMirrored+2	always taken: BNE right after LDY #$01 (Anim_DrawObjectMirrored)
