@@ -73,13 +73,15 @@ void Person_TalkerState2DoNothing(void)
  * Slot 1's dying metastate is cleared again and its value turns IsPersonFireballsEnabled on until the
  * room is left (room entry zeroes it with $0300-$051F).
  */
-void Person_CheckCollisions(u8 obj_index /*X*/)
+u8 Person_CheckCollisions(u8 obj_index /*X*/)  /* returns X */
 {
-    Collision_CheckMonsterVsWeaponsAndLink(obj_index, Unused);
-    if (ObjMetastate[Person_Id] == Metastate_Normal)
-        return;
-    IsPersonFireballsEnabled = ObjMetastate[Person_Id];
-    ObjMetastate[Person_Id] = Metastate_Normal;
+    u8 y = Unused;                              /* Y: no caller reads it */
+    Collision_CheckMonsterVsWeaponsAndLink(&obj_index, &y);
+    if (ObjMetastate[Person_Id] != Metastate_Normal) {
+        IsPersonFireballsEnabled = ObjMetastate[Person_Id];
+        ObjMetastate[Person_Id] = Metastate_Normal;
+    }
+    return obj_index;
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -158,7 +160,7 @@ void Person_State4DelayAndQuit(void)
  */
 void Person_DrawAndCheckCollisions(u8 obj_index /*X*/)  /* clobbers X */
 {
-    Person_CheckCollisions(obj_index);
+    obj_index = Person_CheckCollisions(obj_index);
     u8 frame = Anim_FetchObjPosForSpriteDescriptor(obj_index);
     Anim_DrawObjectMirrored(frame, obj_index);
 }
