@@ -571,3 +571,11 @@ shove-knockback.c	mutant	bank1/shove-knockback.c: `bool has_mask = attacker_inde
 Shove_Begin	branch	Shove_Begin@CalcDir+28	always taken: BEQ right after a BNE on the same ObjDir & 3 (Shove_Begin@CalcDir)
 Warp_HandleOW	branch	Warp_HandleOW@LoadLevel+11	always taken: BNE right after LDA #$02
 Warp_CheckUnderLink	branch	Warp_CheckUnderLink+23	always taken: BEQ @EnsureSquareY right after a BNE on the same AND #$07 that was not taken (OW room $22, X a multiple of 8)
+RoomFlags_GetItemTaken	domain	W16(0x6BAF) >= 0x067F && W16(0x6BAF) <= 0x077F	LevelInfo_WorldFlagsAddr points at the level's 128 room flag bytes in WorldFlags ($067F overworld, $06FF levels 1-6, $077F levels 7-9; set from the level info block)
+Item_TryTakeRoomItem	domain	W16(0x6BAF) >= 0x067F && W16(0x6BAF) <= 0x077F	LevelInfo_WorldFlagsAddr points at the level's 128 room flag bytes in WorldFlags ($067F overworld, $06FF levels 1-6, $077F levels 7-9; set from the level info block)
+Item_TakeClass2Grade	domain	CurSaveSlot <= 2	CurSaveSlot is a save slot 0-2 (Palette_SaveSlotRowOffsets has 3 entries)
+Item_Take_CheckClass1	branch	Item_Take_CheckClass1@CheckClass2+4	always taken: BEQ right after a BNE on the same comparison (Item_Take_CheckClass1@CheckClass2)
+take-item.c	mutant	bank1/take-item.c: `value = sum > Byte_Max ? Byte_Max : (u8)sum;`: > -> >=	equivalent: a sum of exactly $FF gives $FF either way (Item_Take_CheckClass1)
+take-item.c	mutant	bank1/take-item.c: `if (slot == Slot_Potion && value > MaxPotionDoses)`: > -> >=	equivalent: a value of exactly 2 is capped to 2 (Item_Take_CheckClass1)
+take-item.c	mutant	bank1/take-item.c: `if (slot == Slot_Bombs && value >= InvMaxBombs)`: >= -> >	equivalent: a value equal to InvMaxBombs is capped to InvMaxBombs (Item_Take_CheckClass1)
+Whirlwind_Update_Full	domain	Damage_ObjTypeDamageToLink[0] == 0x60	Obj_GetMiddle ends on the first byte of Damage_ObjTypeDamageToLink, the RTS opcode $60 of the code copied to RAM (Bank_CopyCommonCodeToRam); no code writes it, a sweep that changes it runs other code
