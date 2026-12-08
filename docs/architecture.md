@@ -94,6 +94,16 @@ blocked: `$4C`/`$52E` mask SWORD and BEAMS) and the buttons can make that strike
 (`GameView::attack_directions(kind)`, `sword_directions()`; `zelda::attack::plan`, below). A B item (BOMB, BOOMERANG,
 ARROW, RECORDER, FOOD, CANDLE) that isn't the selected item also needs the item sub-screen to open
 (`zelda::submenu::can_open`: a play mode, not paused, no flute tune or candle brightening).
+Facing W or E where the game deletes a sword shot at once after its sound (its corner `$10` ahead of Link below
+`$14` or at `$EC` and up, asm:SwordShot_SetUpWithState: a dungeon's W column facing W), the swing is offered as
+SWORD that way, not BEAMS (2.0.4.0, W7: `zelda::beams::shot_dropped`; `crates/env/tests/efficacy.rs` checks it
+against the emulator). **The efficacy mask** (2.0.4.0, O4, the owner, Dec 8; `zelda::efficacy`, applied by the env
+as `ItemsConfig::efficacy_rules`, mask reason `efficacy`): BOMB and BOOMERANG, and with them the item-screen trip
+to them, are offered only while a live monster in the room can be hurt or stunned by them (a table by type from
+the game's code; a type it doesn't settle stays offered), BOOMERANG also while a dropped item lies for it to fetch
+(never the room item); BOMB also while the room's bomb wall or rock wall is shut, in a `bomb_weapon` boss room and
+when a bomb is offered on demand. The big Digdogger takes the bomb from Link's entry (laid before the recorder).
+The 10th kill's bomb holds only through the table: a bomb that hurts nothing makes no kill.
 MOVE follows `GameView::can_link_move` (asm:Walker_Move), and so does the wavefront target's descent. In a dungeon's
 outer border band (in a dungeon room only its doorways reach it), asm:Link_FilterInput keeps only the input on Link's
 facing's axis. A press across it is not offered there, off the grid too (`zelda::attack::direction_dropped`; Rooms49,

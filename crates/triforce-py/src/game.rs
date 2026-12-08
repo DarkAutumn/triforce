@@ -1157,6 +1157,50 @@ pub fn exposed_probe<'py>(
     Ok(PyArray::from_vec(py, out).reshape([n, 4])?.into_any())
 }
 
+/// 2.0.4.0's game-side masks of `N` decisions (RAM rows as [`exposed_probe`]'s, each decision's `kinds` and
+/// `directions` names): `[N]` bool, the action would still be offered by them: BOMB by the efficacy mask's
+/// `zelda::efficacy::bomb_offered` (no bomb on demand), BOOMERANG by `zelda::efficacy::boomerang_useful`, BEAMS where
+/// the game makes the shot (`zelda::beams::shot_dropped`, W7); every other kind true. For
+/// `scripts/experiments/r44_efficacy.py` (the measurement on 2.0.3.0's replays).
+#[pyfunction]
+pub fn efficacy_probe<'py>(
+    py: Python<'py>,
+    ram: &Bound<'py, PyAny>,
+    kinds: Vec<String>,
+    directions: Vec<String>,
+) -> PyResult<Bound<'py, PyAny>> {
+    use std::sync::{Arc, LazyLock};
+    use zelda::tables::RAM_SIZE;
+    use zelda::{ActionKind, Direction, efficacy};
+    static MAP: LazyLock<Arc<zelda::GameMap>> = LazyLock::new(|| Arc::new(zelda::GameMap::builtin()));
+    let (ram, n, width) = ram_rows(py, ram)?;
+    if width < RAM_SIZE || kinds.len() != n || directions.len() != n {
+        return Err(PyValueError::new_err(format!(
+            "want ram [N, >= {RAM_SIZE}] and N kinds and directions; got width {width}, N {n}, {} kinds, {} \
+             directions",
+            kinds.len(),
+            directions.len()
+        )));
+    }
+    let ram = ram.as_slice()?;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let kind = ActionKind::from_name(&kinds[i])
+            .ok_or_else(|| PyValueError::new_err(format!("unknown action kind {:?}", kinds[i])))?;
+        let direction = Direction::from_name(&directions[i])
+            .ok_or_else(|| PyValueError::new_err(format!("unknown direction {:?}", directions[i])))?;
+        let image: &[u8; RAM_SIZE] = ram[i * width..i * width + RAM_SIZE].try_into().unwrap();
+        let view = zelda::game::GameView::new(image, 0, false, MAP.clone());
+        out.push(match kind {
+            ActionKind::Bomb => efficacy::bomb_offered(&MAP, &view, false),
+            ActionKind::Boomerang => efficacy::boomerang_useful(&view),
+            ActionKind::Beams => !zelda::beams::shot_dropped(&view, direction),
+            _ => true,
+        });
+    }
+    Ok(PyArray::from_vec(py, out).into_any())
+}
+
 /// The name a power-on start registers for `name`: upper-cased.  ValueError if it can't be registered (1 to 8
 /// of A-Z, 0-9 and space, not all spaces) or starts the second quest (ZELDA).
 #[pyfunction]

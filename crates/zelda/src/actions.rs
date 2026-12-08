@@ -358,7 +358,9 @@ impl fmt::Display for ActionMask {
 /// While Link's shove (knockback) runs, one MOVE alone besides the attacks: the shove's way, ended by the shove
 /// ([`shove_duration`], `Executor::run_shove`), and no WAIT. Otherwise WAIT toward Link's facing always, and toward
 /// another direction where [`wait_turns`]. While a Wallmaster is still to come, the clock fence ([`fence_clocks`]).
-/// A family's `items:` switches mask them further (`env::config::ItemsConfig`), and a route narrows ARROW and MOVE
+/// BEAMS facing W or E where the game would delete the shot at once is SWORD that way (2.0.4.0, W7:
+/// [`crate::beams::shot_dropped`]). A family's `items:` switches mask them further (`env::config::ItemsConfig`, with
+/// the efficacy mask, `crate::efficacy`), and a route narrows ARROW and MOVE
 /// (`crate::Session::set_arrow_facings`, `crate::Session::set_vetoed_doorways`).
 pub fn compute_action_mask(state: &GameView) -> ActionMask {
     compute_action_mask_on_demand(state, crate::cheats::OnDemand::NONE)
@@ -436,6 +438,14 @@ pub fn compute_action_mask_on_demand(state: &GameView, on_demand: crate::cheats:
         }
         for d in state.attack_directions(kind) {
             mask.allow(kind, Some(d));
+        }
+    }
+    // W7 (2.0.4.0): facing W or E where the game deletes the shot at once (`crate::beams::shot_dropped`: a dungeon's W
+    // column facing W), the swing is a plain stab with the beam's sound: SWORD that way, not BEAMS.
+    for d in [Direction::W, Direction::E] {
+        if mask.directions(ActionKind::Beams).contains(&d) && crate::beams::shot_dropped(state, d) {
+            mask.disallow(ActionKind::Beams, d);
+            mask.allow(ActionKind::Sword, Some(d));
         }
     }
     for kind in [ActionKind::Food, ActionKind::Candle] {

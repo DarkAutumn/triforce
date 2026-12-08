@@ -127,6 +127,29 @@ pub fn shot_meets(state: &GameView, grid: &Grid, d: Direction) -> Option<(u8, u3
     best
 }
 
+/// The shot's corner X ($14) below which, and ($EC) from which, a shot made facing W or E is deleted at once, after its
+/// sound (asm:SwordShot_SetUpWithState: `ShotMinX`, `ShotMaxX`; zelda-asm/c `bank7/sword-and-rod.c`).
+const SHOT_MIN_X: u8 = 0x14;
+const SHOT_MAX_X: u8 = 0xEC;
+
+/// A sword shot pressed in `d` from `state` is never made (2.0.4.0, W7; C5 of ~/zelda/zelda-curiosities.md, in play
+/// `C05-1x73-beam-sound-no-beam`): facing W or E, its corner ([`SHOT_AHEAD`] ahead of Link where the press finds him,
+/// `attack::press`, asm:Link_PlaceWeaponAhead, an 8-bit sum) starts below `$14` or at `$EC` and up, and the game
+/// deletes it with only its sound played. In a dungeon that is Link on the W column (X `$20`) facing W; at the E column
+/// (X `$D0`) the shot starts at `$E0` and is made (it bursts on the wall). Up and down are never dropped. False where
+/// the sword can't swing in `d`.
+pub fn shot_dropped(state: &GameView, d: Direction) -> bool {
+    let ahead = match d {
+        Direction::W => -(SHOT_AHEAD as i16),
+        Direction::E => SHOT_AHEAD as i16,
+        _ => return false,
+    };
+    attack::press(state, ActionKind::Beams, d).is_some_and(|(_, link)| {
+        let x = (i16::from(link.x) + ahead).rem_euclid(256) as u8;
+        !(SHOT_MIN_X..SHOT_MAX_X).contains(&x)
+    })
+}
+
 /// The directions a sword shot fired now would meet a monster out of melee range ([`shot_meets`]), when Link can fire
 /// one (full hearts, the shot's slot free, the sword ready: `GameView::are_beams_available`, `weapon_ready`). Empty
 /// otherwise, and without building the tile grid when no monster stands out of melee range.

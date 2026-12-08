@@ -19,6 +19,7 @@ pub mod change;
 pub mod darknut_rules;
 pub mod decisions;
 pub mod drops;
+pub mod efficacy;
 pub mod enums;
 pub mod executor;
 pub mod exposed;

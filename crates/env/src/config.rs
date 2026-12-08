@@ -641,10 +641,11 @@ impl BombUse {
 /// streak of 9 in a route's `bomb_rules: {tenth_off}` room, where the 10th kill's bomb is not offered). 2.0.2.0:
 /// `bomb-cap` (a room's bomb budget spent, `bomb_rules: {bomb_budgets}`), `arrows-off` (a step's `arrows: false`),
 /// and `on-demand`, which blocks nothing: BOMB or ARROW offered with none of its item, the unit written in when it
-/// is chosen (`zelda::cheats`).
-pub const MASK_REASONS: [&str; 15] = [
+/// is chosen (`zelda::cheats`). 2.0.4.0: `efficacy` (BOMB or BOOMERANG where it would hurt nothing,
+/// [`ItemsConfig::efficacy_rules`]).
+pub const MASK_REASONS: [&str; 16] = [
     "never", "tenth", "required", "reserve", "items", "rupee-reserve", "sword-off", "bomb-targets", "facings",
-    "doorways", "bomb-catch", "tenth-off", "bomb-cap", "arrows-off", "on-demand",
+    "doorways", "bomb-catch", "tenth-off", "bomb-cap", "arrows-off", "on-demand", "efficacy",
 ];
 
 /// The route's direction rules in force, added to `rules` ([`ItemsConfig::mask_rules`]): BOMB kept to the bomb
@@ -813,7 +814,8 @@ impl ItemsConfig {
     /// (`never`, `tenth`, `required`: not a room that requires bombs, `reserve`: no more than the route's reserve;
     /// `tenth-off` instead on a kill streak of 9 where the 10th kill's bomb is not offered; `bomb-cap` above the
     /// reserve where a room's bomb budget is spent), ARROW by `rupee-reserve` when on, every other kind (and ARROW
-    /// off) by the family's `items` switch.
+    /// off) by the family's `items` switch; then BOMB and BOOMERANG by `efficacy` where nothing else masks them
+    /// ([`ItemsConfig::efficacy_rules`]).
     pub fn mask_rules(
         &self,
         map: &zelda::GameMap,
@@ -821,7 +823,8 @@ impl ItemsConfig {
         bomb_reserve: u8,
         rupee_reserve: u8,
     ) -> Vec<(ActionKind, &'static str)> {
-        self.disabled_kinds(map, state, bomb_reserve, rupee_reserve)
+        let mut rules: Vec<(ActionKind, &'static str)> = self
+            .disabled_kinds(map, state, bomb_reserve, rupee_reserve)
             .into_iter()
             .map(|kind| {
                 let why = match kind {
@@ -840,7 +843,32 @@ impl ItemsConfig {
                 };
                 (kind, why)
             })
-            .collect()
+            .collect();
+        let efficacy = self.efficacy_rules(map, state, &rules);
+        rules.extend(efficacy);
+        rules
+    }
+
+    /// The efficacy mask (2.0.4.0, O4; `zelda::efficacy`): BOMB where a bomb would hurt no live monster and the room
+    /// needs none otherwise (`zelda::efficacy::bomb_offered`: its shut wall, a `bomb_weapon` boss, a bomb offered on
+    /// demand), BOOMERANG where it would hurt or stun no live monster and fetch no drop
+    /// (`zelda::efficacy::boomerang_useful`); each only where `rules` (the other rules) leave it on. Masking the kind
+    /// masks its item-screen trip.
+    pub fn efficacy_rules(
+        &self,
+        map: &zelda::GameMap,
+        state: &zelda::GameView,
+        rules: &[(ActionKind, &'static str)],
+    ) -> Vec<(ActionKind, &'static str)> {
+        let off = |kind: ActionKind| rules.iter().any(|&(k, _)| k == kind);
+        let mut out = Vec::new();
+        if !off(ActionKind::Bomb) && !zelda::efficacy::bomb_offered(map, state, self.on_demand.bomb) {
+            out.push((ActionKind::Bomb, "efficacy"));
+        }
+        if !off(ActionKind::Boomerang) && !zelda::efficacy::boomerang_useful(state) {
+            out.push((ActionKind::Boomerang, "efficacy"));
+        }
+        out
     }
 
     /// A room's bomb budget is spent where it alone keeps a weapon bomb from Link (2.0.2.0, `bomb_rules:
@@ -3089,7 +3117,13 @@ mod tests {
         assert!(!tenth_off(BombUse::Free, field, 3, 3) && tenth_off(BombUse::Free, field, 4, 3), "the reserve stands");
         assert!(tenth_off(BombUse::Required, wall, 4, 0), "the wall stands");
         let required = ItemsConfig { bombs: BombUse::Required, ..Default::default() };
-        let rules = |items: &ItemsConfig, help| items.mask_rules(&map, &view(field, 4, help), 0, 0);
+        // A Red Octorok in slot 1: a monster the bomb hurts, so the efficacy mask (2.0.4.0) leaves BOMB to the mode.
+        let fought = |help| {
+            let mut ram = *view(field, 4, help).ram();
+            ram[zelda::tables::OBJ_ID.0 + 1] = zelda::enums::enemy::RED_OCTOROK;
+            GameView::new(&ram, 0, false, map.clone())
+        };
+        let rules = |items: &ItemsConfig, help| items.mask_rules(&map, &fought(help), 0, 0);
         assert!(!rules(&required, 9).iter().any(|&(kind, _)| kind == ActionKind::Bomb));
         let off = required.on_step(None, true, false);
         assert!(rules(&off, 9).contains(&(ActionKind::Bomb, "tenth-off")), "{:?}", rules(&off, 9));
@@ -3105,6 +3139,59 @@ mod tests {
         assert_eq!(default, ItemsConfig::default());
         let on: ItemsConfig = serde_yaml_ng::from_str("{arrows: true, recorder: true, food: true, candle: true}").unwrap();
         assert_eq!(on.fixed_disabled_kinds(), vec![]);
+    }
+
+    /// 2.0.4.0's efficacy mask (O4, `zelda::efficacy`): a `free` family with bombs to spare is offered BOMB only while
+    /// a live monster the bomb hurts is in the room, BOOMERANG only while one it hurts or stuns is or a drop lies; a
+    /// kill streak of 9 brings no BOMB back against bomb-proof monsters (a bomb that hurts nothing makes no kill); a
+    /// `bomb_weapon` room and a bomb offered on demand keep BOMB; a kind another rule masks keeps that rule's reason.
+    #[test]
+    fn the_efficacy_mask_by_monster_and_room() {
+        use zelda::enums::{enemy, object};
+        use zelda::{GameView, Var, tables::RAM_SIZE};
+        let map = std::sync::Arc::new(zelda::GameMap::builtin());
+        let view = |level: u8, room: u8, help: u8, slots: &[u8]| {
+            let mut ram = [0u8; RAM_SIZE];
+            ram[Var::Mode.addr() as usize] = 5;
+            ram[Var::Level.addr() as usize] = level;
+            ram[Var::Location.addr() as usize] = room;
+            ram[Var::Bombs.addr() as usize] = 8;
+            ram[Var::HelpDropCount.addr() as usize] = help;
+            for (i, &id) in slots.iter().enumerate() {
+                ram[zelda::tables::OBJ_ID.0 + 1 + i] = id;
+            }
+            GameView::new(&ram, 0, false, map.clone())
+        };
+        let free = ItemsConfig { bombs: BombUse::Free, ..Default::default() };
+        let efficacy = |items: &ItemsConfig, v: &GameView| -> Vec<ActionKind> {
+            items.mask_rules(&map, v, 0, 0).into_iter().filter(|&(_, why)| why == "efficacy").map(|(k, _)| k).collect()
+        };
+        let (bomb, boomerang) = (ActionKind::Bomb, ActionKind::Boomerang);
+        let plain = |slots: &[u8]| view(1, 0x35, 0, slots);
+        assert!(!map.requires_bombs(plain(&[]).full_location()) && !map.bomb_weapon(plain(&[]).full_location()));
+        assert_eq!(efficacy(&free, &plain(&[])), vec![bomb, boomerang], "an empty room");
+        assert_eq!(efficacy(&free, &plain(&[enemy::POLS_VOICE])), vec![bomb, boomerang]);
+        assert_eq!(efficacy(&free, &plain(&[enemy::BLUE_DARKNUT])), vec![boomerang]);
+        assert_eq!(efficacy(&free, &plain(&[enemy::RED_WIZZROBE, enemy::POLS_VOICE])), vec![boomerang]);
+        assert_eq!(efficacy(&free, &plain(&[enemy::POLS_VOICE, enemy::STALFOS])), vec![]);
+        assert_eq!(efficacy(&free, &plain(&[enemy::POLS_VOICE, object::DROPPED_ITEM])), vec![bomb], "a drop to fetch");
+        assert_eq!(efficacy(&free, &plain(&[enemy::DIGDOGGER2])), vec![boomerang], "the big Digdogger takes the bomb");
+        // Spawning (metastate 1): no monster yet, but the big Digdogger counts from Link's entry.
+        let mut spawning = *plain(&[enemy::DIGDOGGER2, enemy::STALFOS]).ram();
+        spawning[zelda::tables::OBJ_SPAWN_STATE.0 + 1] = 1;
+        spawning[zelda::tables::OBJ_SPAWN_STATE.0 + 2] = 1;
+        assert_eq!(efficacy(&free, &GameView::new(&spawning, 0, false, map.clone())), vec![boomerang]);
+        // Ganon: neither, on a streak of 9 too.
+        assert_eq!(efficacy(&free, &view(9, 0x42, 9, &[enemy::GANON])), vec![bomb, boomerang]);
+        assert_eq!(efficacy(&free, &view(1, 0x35, 9, &[enemy::POLS_VOICE, enemy::BLUE_KEESE])), vec![]);
+        // Dodongo's room keeps BOMB (`bomb_weapon`); a bomb offered on demand is kept.
+        assert_eq!(efficacy(&free, &view(2, 0x0e, 0, &[])), vec![boomerang]);
+        let demand = free.clone().in_room(true, zelda::cheats::OnDemand { bomb: true, ..zelda::cheats::OnDemand::NONE });
+        assert_eq!(efficacy(&demand, &plain(&[enemy::POLS_VOICE])), vec![boomerang]);
+        // Another rule's reason stands: `tenth` masks BOMB first, `boomerang: false` BOOMERANG.
+        let tenth = ItemsConfig { bombs: BombUse::Tenth, boomerang: false, ..Default::default() };
+        assert_eq!(efficacy(&tenth, &plain(&[enemy::POLS_VOICE])), vec![]);
+        assert!(tenth.mask_rules(&map, &plain(&[enemy::POLS_VOICE]), 0, 0).contains(&(bomb, "tenth")));
     }
 
     /// 2.0.2.0, a room's bomb budget (`bomb_rules: {bomb_budgets}`): once its cap of weapon bombs is laid
