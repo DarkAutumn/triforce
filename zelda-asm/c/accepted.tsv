@@ -659,3 +659,7 @@ layout-room-ow.c	mutant	bank5/layout-room-ow.c: `#define UnusedObjTile 0xEA`: 0x
 layout-room-ow.c	mutant	bank5/layout-room-ow.c: `#define UnusedObjTile 0xEA`: 0xEA -> 0xEB	equivalent: no square has tile $EB (RoomLayout_OWSquareTiles) nor $EA (in no column heap)
 ModeCShortcut_Init_LayOutShortcut	branch	ModeCShortcut_Init_LayOutShortcut+2	always taken: BNE right after LDX #$02 (the asm's comment: always taken)
 Mode9Cellar_Init_LayOutCellar	branch	Mode9Cellar_Init_LayOutCellar+15	always taken: BNE right after LDX #$06 (the asm's comment: always taken)
+RoomLayout_FillWalls_EndTopWallColumn	branch	RoomLayout_FillWalls_EndTopWallColumn+6	always taken: BNE right after LDX #$19 (the asm's comment: always taken)
+RoomLayout_FillWalls_NextTile	branch	RoomLayout_FillWalls_NextTile@UseTopEdgeLine+2	always taken: BNE right after LDA #$DC (the asm's comment: always taken)
+fill-walls.c	mutant	bank5/fill-walls.c: `#define FirstUnflippedTile 0xE2`: 0xE2 -> 0xE1	equivalent: RoomLayout_UWWallTiles holds no tile $E1 (its tiles: $B8-$D8 by 4, $DC, $DE, $E0, $F5)
+fill-walls.c	mutant	bank5/fill-walls.c: `#define FirstUnflippedTile 0xE2`: 0xE2 -> 0xE3	equivalent: RoomLayout_UWWallTiles holds no tile $E2 (its tiles: $B8-$D8 by 4, $DC, $DE, $E0, $F5)
