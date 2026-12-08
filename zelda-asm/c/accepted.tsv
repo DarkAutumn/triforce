@@ -119,3 +119,6 @@ leever.c	mutant	bank4/leever.c: `#define SquareRowMask 0xF0`: 0xF0 -> 0xF1	equiv
 leever.c	mutant	bank4/leever.c: `#define WrapDistance 0x30`: 0x30 -> 0x31	equivalent: the distance is $21-$2F when X did not wrap (Link's X +- $28, ANDed with $F8) and $D1 or more when it did; it is never $30
 leever.c	mutant	bank4/leever.c: `if ((u8)(LinkX - LeeverX) >= WrapDistance)`: >= -> >	equivalent: the distance is never exactly $30 (see the WrapDistance row)
 leever.c	mutant	bank4/leever.c: `if (x >= LinkX) {`: >= -> >	equivalent: when the two are equal the swap changes nothing
+aquamentus.c	mutant	bank4/aquamentus.c: `#define LegLengthMask 0x0F`: 0x0F -> 0x0E	equivalent: the leg length is ORed with 7 just after, which sets bit 0 either way
+aquamentus.c	mutant	bank4/aquamentus.c: `for (s8 slot = LastMonster_Id; slot >= 0; slot--) {`: 0 -> 1	equivalent in the game: it only skips slot 0, Link's, whose ObjType is never a fireball ($55); the recorded states never break that
+aquamentus.c	mutant	bank4/aquamentus.c: `for (s8 slot = LastMonster_Id; slot >= 0; slot--) {`: >= -> >	equivalent in the game: as the row above, it only skips Link's slot 0
