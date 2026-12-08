@@ -209,7 +209,9 @@ calls:
   routine run again from there, so every comparison on the routine's own reads meets its edge. A byte only a
   translated routine it calls reads was set to its edge values only (0, 1, $7F, $80, $FF, and one either side
   of its value): that routine is swept in its own proof, and a comparison on what it hands back meets its edge
-  only when a real call, or one of those values, gives it;
+  only when a real call, or one of those values, gives it. A byte only an untranslated routine reads is not
+  swept, nor is a byte written during the call before it is read; sweeps are capped by size, and the report
+  names what was left out;
 - **forced:** the routine was started from saved positions with chosen registers, as if called, reaching
   code that play rarely runs (a routine run on the object being updated also gets `CurObjIndex` = X).
 

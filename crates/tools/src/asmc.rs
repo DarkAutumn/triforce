@@ -10,10 +10,11 @@
 //!   `max_cases` while an instruction of its routine (`code`) has not run.
 //! - **swept**: for up to `sweep` played or forced calls per target, from different start states, each running a
 //!   translated instruction or branch direction the calls swept before did not, every RAM byte the target's own
-//!   code (`own`; not its translated callees') read (with the zero-page pointers of its `(zp,X)` and `(zp),Y`
-//!   accesses) is set to each of its other 255 values in the machine state at the call's entry, and the routine
-//!   is run again. Sweeps are capped by size, per target (`max_swept_events`, `max_swept_bytes`); every new-path
-//!   call left unswept or swept in part is counted by reason (`Unswept`) and written to `OUT.cover.json`.
+//!   code (`own`) read (with the zero-page pointers of its `(zp,X)` and `(zp),Y` accesses) is set to each of its
+//!   other 255 values in the machine state at the call's entry, and the routine is run again; a byte only its
+//!   translated callees read is set to its edge values only (`EDGE_VALUES` and the original ± 1). Sweeps are
+//!   capped by size, per target (`max_swept_events`, `max_swept_bytes`); every new-path call left unswept or swept
+//!   in part is counted by reason (`Unswept`) and written to `OUT.cover.json`.
 //! - **forced**: `forced` calls per target are started on start states at `anchor` (a routine the NMI handler
 //!   calls every frame) with `ZCore::redirect`: PC at the target, its bank selected, A, X, Y taken from the
 //!   played calls (or random, X and Y below $14), and X also written to the target's `x_also_at` addresses
@@ -160,8 +161,8 @@ fn max_swept_bytes() -> usize {
     MAX_SWEPT_BYTES
 }
 
-/// Per target, the calls on a path no sweep had run that were not swept, or swept in part, and why; and how far
-/// its swept calls reached past the target's own reads (`Target::own`).
+/// Per target, the calls on a path no sweep had run that were not swept, or swept in part, and why; and what its
+/// swept calls swept at edge values only (`callee_reads`, `no_own_reads`; `Target::own`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Unswept {
     /// Its events took more than `max_swept_events`.
