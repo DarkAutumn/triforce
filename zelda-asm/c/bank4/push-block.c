@@ -41,7 +41,7 @@
  */
 void PushBlock_Update(u8 block_index /*X*/)  /* clobbers X */
 {
-    switch (ObjState[block_index] & PushBlockState_Mask) {
+    switch (TableJump(ObjState[block_index] & PushBlockState_Mask, PushBlock_Update_JumpTable)) {
     case PushBlockState_Idle:   PushBlock_State0Idle(block_index);   break;
     case PushBlockState_Moving: PushBlock_State1Moving(block_index); break;
     case PushBlockState_Done:   PushBlock_State2Done();              break;
@@ -107,8 +107,7 @@ u8 PushBlock_Draw(u8 block_index /*X*/)  /* returns X */
 {
     Anim_FetchObjPosForSpriteDescriptor(block_index);
     SpriteY--;
-    u8 unused_y;
-    Anim_DrawObjectNotMirrored(0, block_index, &block_index, &unused_y);
+    block_index = Anim_DrawObjectNotMirrored(0, block_index);
     return block_index;
 }
 
@@ -172,8 +171,7 @@ static u8 DrawOverLink(u8 frame_image, u8 obj_index, bool mirrored)
     DrawAnimIndex = ObjType[obj_index] + 1;
     DrawObjSlot = obj_index;
     LeftSpriteOffset = SpriteOverLinkLeft;
-    u8 unused_y;
-    Anim_DrawObjectWithAnimAndSpecificSprites(SpriteOverLinkRight, obj_index, &obj_index, &unused_y);
+    obj_index = Anim_DrawObjectWithAnimAndSpecificSprites(SpriteOverLinkRight, obj_index);
     return obj_index;
 }
 
