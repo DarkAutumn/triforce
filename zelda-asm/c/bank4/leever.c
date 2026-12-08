@@ -104,7 +104,8 @@ u8 Burrower_AnimateDrawAndCheckCollisions(u8 frame_time /*A*/, u8 burrower_index
                        || (ObjType[burrower_index] == Zora && (state == Burrower_HalfOut || state == Burrower_Sinking));
     if (!can_collide)
         return burrower_index;
-    Collision_CheckMonsterVsWeaponsAndLink(burrower_index, Unused);
+    u8 unused_y = Unused;                    /* Y is only handed back */
+    Collision_CheckMonsterVsWeaponsAndLink(&burrower_index, &unused_y);
     if (ObjMetastate[burrower_index] != Metastate_Normal && ObjType[burrower_index] == RedLeever)
         ActiveRedLeeverCount--;
     return burrower_index;
