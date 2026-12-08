@@ -116,3 +116,4 @@ Person_Draw	X	obj_index
 Collision_CheckMonsterVsWeaponsAndLink	X	monster_index
 Collision_CheckMonsterVsWeaponsAndLink	Y	caller_y
 Obj_GetMiddle	X	obj_index
+Cave_PrependSignToPrice	Y	cell
