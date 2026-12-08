@@ -3021,7 +3021,7 @@ void Mode10Stairs_Init(void);  /* clobbers X */
  * common room entry. */
 void Mode4Enter_Init(void);  /* clobbers X */
 /* asm:Palette_SetFadeCycleAndAdvanceSubmode  bank 5 $87B3. Starts a palette fade and advances the submode. */
-void Palette_SetFadeCycleAndAdvanceSubmode(u8 a_in /*A*/);
+void Palette_SetFadeCycleAndAdvanceSubmode(u8 fade_cycle /*A*/);
 /* asm:Mode4Enter_Init_Sub3  bank 5 $87B9. Mode 4 init submode 3: runs the fade-in each frame; when it is
  * done, falls into the next label. */
 void Mode4Enter_Init_Sub3(void);  /* clobbers X */
