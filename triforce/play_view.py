@@ -64,7 +64,8 @@ HEARD_WIDTH = 3
 OUTCOME_STYLE = {'milestone': ('MILESTONE', '#3d8bff'), 'death': ('DIED', '#ff4d5e'), 'stuck': ('STUCK', '#f2c14e'),
                  'exit-wrong': ('LEFT ROUTE', '#f2c14e'), 'missed': ('MISSED', '#f2c14e'),
                  'retreat-limit': ('RETREATS', '#f2c14e'),
-                 'error': ('ERROR', '#a95cf0'), 'crash': ('CRASH', '#a95cf0')}
+                 'error': ('ERROR', '#a95cf0'), 'crash': ('CRASH', '#a95cf0'),
+                 'unknown': ('DONE', '#3d8bff')}   # a replay whose ending isn't recorded (a person's play, a clip)
 OTHER_COLOR = '#f2c14e'
 CLIPS_COLOR = '#d9b8ff'     # the strip's word on a run played without clips (lavender: not an outcome colour)
 SOURCE_KEYS = {Qt.Key.Key_B: 'best', Qt.Key.Key_W: 'success', Qt.Key.Key_K: 'stuck', Qt.Key.Key_D: 'died',
