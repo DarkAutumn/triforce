@@ -1847,8 +1847,9 @@ fn target_features(state: &GameView, wavefront: Option<&Wavefront>) -> [f32; TAR
 /// The target walk's steepest descent down `wavefront` from `start`: its first step's direction index (None: no legal
 /// lower step), the tile it ends on and that tile's distance; None with `start` off the wavefront. Only steps Link can
 /// take: from where he stands the mask's rule (doorways, room bounds, an idle push block is no step; off the grid a
-/// press across his line as judged at the grid point it takes him to), further on the room's tile rule; the
-/// wavefront also holds tiles he can't step into.
+/// press across his line as judged at the grid point it takes him to) bar a MOVE onto a ladder that leads nowhere
+/// (`GameView::ladder_dead_end`: on it Link can't turn, so the walk the wavefront goes on with from the next tile is
+/// not his; 1x33, Dec 8), further on the room's tile rule; the wavefront also holds tiles he can't step into.
 fn target_descent(
     state: &GameView,
     wavefront: &Wavefront,
@@ -1863,7 +1864,11 @@ fn target_descent(
             break;
         }
         let step = if tile == start {
-            descend(wavefront, tile, d, |i| state.can_link_move(TARGET_DIRECTIONS[i]), onto)
+            let first = |i: usize| {
+                let way = TARGET_DIRECTIONS[i];
+                state.can_link_move(way) && !state.ladder_dead_end(way)
+            };
+            descend(wavefront, tile, d, first, onto)
         } else {
             descend(wavefront, tile, d, |i| room.can_move(tile.0, tile.1, TARGET_DIRECTIONS[i]), onto)
         };

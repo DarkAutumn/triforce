@@ -1238,6 +1238,41 @@ fn toward_target(env: &mut Env, obs: &Observation) -> Observation {
     }
 }
 
+/// The 2.0.3.0 review (1x33, Dec 8; `zelda::GameView::ladder_dead_end`): 1:0x33 on the way N, the room emptied and
+/// its key lying down the floor column at X $A0, Link at rest on the grid point (152, $6D) facing E. Half the square
+/// below him is water, so MOVE S lays the ladder (Act58: the mask offers it), but the water below goes on for four
+/// squares: on the ladder he can only come back. The target's first step is E onto the column; S onto the ladder
+/// tied with it before (N, S, W, E order) and won, and in 4 of 1000 whole games Link went S onto it and back N for
+/// the chain's 3000 steps.
+#[test]
+fn the_target_takes_no_ladder_that_leads_nowhere() {
+    let Some(nes) = open_core() else { return };
+    let mut env = make_env(nes, "stalfos-keese-gel", Some("d3first_1_33s_0"), |_| {});
+    env.reset(Some(0), None).unwrap();
+    let s = env.session_mut();
+    for slot in 1..=11u16 {
+        s.nes_mut().poke(0x34F + slot, 0);
+    }
+    s.apply_ram(&[
+        (Var::TreasureFlag, 0),
+        (Var::TreasureX, 0xA0),
+        (Var::TreasureY, 0xA5),
+        (Var::LinkX, 152),
+        (Var::LinkY, 0x6D),
+        (Var::LinkGridOffset, 0),
+        (Var::LinkDirection, Direction::E.value()),
+        (Var::DoorwayDir, 0),
+    ]);
+    let here = state(&env).clone();
+    assert!(here.ladder() && here.can_link_move(Direction::S) && here.ladder_dead_end(Direction::S));
+    assert!(here.can_link_move(Direction::E) && !here.ladder_dead_end(Direction::E));
+    let obs = act(&mut env, "WAIT E 0").obs;
+    assert_eq!(state(&env).link.position.x, 152, "the WAIT moved nothing");
+    assert_eq!(objective(&env).kind, ObjectiveKind::Treasure);
+    assert_eq!(target_step(&obs).0, 'E', "{:?}", obs.target);
+    release(env);
+}
+
 /// Backlog Track R (the owner, Nov 22, watching 3:0x5b's last pass on `d3first` with a full bag: "If full on bombs
 /// the target should be the bomb wall, he drops a bomb, the target should be on the bombs, when the bombs picked
 /// up, the target is moving to the next room. [...] I suspect he has two targets here?"). Each decision has one

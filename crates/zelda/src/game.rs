@@ -1140,6 +1140,22 @@ impl GameView {
     /// B; a ladder laid up also 8 pixels higher, case E); never sideways (case D). None off the ladder: the
     /// ordinary rules (at `$10` it is put away, or Link steps onto it as from the bank).
     fn ladder_move(&self, direction: Direction) -> Option<bool> {
+        let (ladder, offset, _) = self.ladder_line()?;
+        if direction == ladder.opposite() {
+            return Some(true);
+        }
+        if direction != ladder {
+            return Some(false);
+        }
+        let (px, py) = (self.link.position.x, self.link.position.y);
+        Some(offset != 0 || self.ladder_goes_on(px, py, direction))
+    }
+
+    /// The laid ladder whose line Link is on, less than `$10` pixels from its distance-0 point (ladder X for one laid
+    /// left or right, ladder Y - 3 for one laid up or down; asm:Ladder_CheckAndDraw@CheckDistanceToLadder): its
+    /// heading, Link's offset from that point along the heading (negative: short of it, walking onto the water) and
+    /// the point. None with no ladder out or Link off it.
+    fn ladder_line(&self) -> Option<(Direction, i32, (i32, i32))> {
         let slot = self.byte(Var::LadderSlot) as usize;
         if slot == 0 || slot >= tables::OBJ_ID.1 {
             return None;
@@ -1147,26 +1163,57 @@ impl GameView {
         let ladder = Direction::from_value(self.ram[tables::OBJ_DIRECTION.0 + slot])?;
         let (lx, ly) = (self.ram[tables::OBJ_POS_X.0 + slot] as i32, self.ram[tables::OBJ_POS_Y.0 + slot] as i32);
         let (px, py) = (self.link.position.x, self.link.position.y);
-        let distance = match ladder {
-            Direction::N | Direction::S if px == lx => (py + 3 - ly).abs(),
-            Direction::W | Direction::E if py + 3 == ly => (px - lx).abs(),
+        let (offset, point) = match ladder {
+            Direction::S if px == lx => (py + 3 - ly, (lx, ly - 3)),
+            Direction::N if px == lx => (ly - 3 - py, (lx, ly - 3)),
+            Direction::E if py + 3 == ly => (px - lx, (lx, py)),
+            Direction::W if py + 3 == ly => (lx - px, (lx, py)),
             _ => return None,
         };
-        if distance >= 0x10 {
-            return None;
-        }
-        if direction == ladder.opposite() {
-            return Some(true);
-        }
-        if direction != ladder {
-            return Some(false);
-        }
+        (offset.abs() < 0x10).then_some((ladder, offset, point))
+    }
+
+    /// From a laid ladder's distance-0 point (`px`, `py`) the game lets Link on along its heading `direction` only
+    /// where the tile ahead is walkable (asm:Ladder_CheckAndDraw case B; a ladder laid up also 8 pixels higher, case
+    /// E); else he stops there over the water, and only back is open (case C; sideways never, case D).
+    fn ladder_goes_on(&self, px: i32, py: i32, direction: Direction) -> bool {
         let room = self.room();
-        Some(
-            distance != 0
-                || room.can_link_move_from(px, py, direction)
-                || (ladder == Direction::N && room.can_link_move_from(px, py - 8, direction)),
-        )
+        room.can_link_move_from(px, py, direction)
+            || (direction == Direction::N && room.can_link_move_from(px, py - 8, direction))
+    }
+
+    /// A MOVE `direction` walks Link onto a ladder that leads nowhere: one the game lays now
+    /// ([`GameView::lays_ladder`] where he stands on a grid point, or, off the grid, at the grid point a press across
+    /// his line takes him to first, [`GameView::press_point`]), or one out whose line he is on short of its distance-0
+    /// point, and from that point the way on is closed ([`GameView::ladder_goes_on`]: water wider than one square, or
+    /// a wall). Off the grid a press along his line walks him to the next grid point first, a step of its own on
+    /// floor: no dead end. The game makes the move ([`GameView::can_link_move`] is true, Act58), but Link can only
+    /// come back from it. Laid left, right or down the distance-0 point is 16 pixels from where it is laid, laid up 8
+    /// (mechanics.md "Ladder clip"). The 2.0.3.0 review (1x33, Dec 8): the target's first step S from (152, $6D) onto
+    /// such a ladder, a tie with the step E the walk needs, held Link going S onto it and back N for the chain's 3000
+    /// steps in 4 of 1000 games.
+    pub fn ladder_dead_end(&self, direction: Direction) -> bool {
+        if let Some((ladder, offset, (x, y))) = self.ladder_line() {
+            return direction == ladder && offset < 0 && !self.ladder_goes_on(x, y, direction);
+        }
+        let (gx, gy) = if self.var(Var::LinkGridOffset) == 0 {
+            (self.link.position.x, self.link.position.y)
+        } else if let Some(point) = self.press_point(direction) {
+            point
+        } else {
+            return false;
+        };
+        if !self.lays_ladder(gx, gy, direction) {
+            return false;
+        }
+        let (x, y) = match direction {
+            Direction::N => (gx, gy - 8),
+            Direction::S => (gx, gy + 0x10),
+            Direction::W => (gx - 0x10, gy),
+            Direction::E => (gx + 0x10, gy),
+            _ => return false,
+        };
+        !self.ladder_goes_on(x, y, direction)
     }
 
     /// Link on a grid point (the caller's offset test) of a room where the game lays the ladder (a dungeon room, an
