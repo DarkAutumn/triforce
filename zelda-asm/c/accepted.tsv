@@ -286,3 +286,5 @@ zora-ow-inits.c	mutant	bank4/zora-ow-inits.c: `#define Tile_FirstWater 0x8D`: 0x
 zora-ow-inits.c	mutant	bank4/zora-ow-inits.c: `if (tile < Tile_FirstWater || tile >= Tile_EndWater)`: < -> <=	a value the game never produces: the bounds differ only for tile $8D, which Tile_GetUnderObj reports as $26 in the overworld (Tile_WalkableTilesOW; the NOTE of Zora_TrySpawn)
 Octorok_InitSlowOrGhini	branch	Octorok_InitSlowOrGhini+2	an always-taken branch: BNE right after LDA #$20; its fall-through is the other entry, Octorok_InitFast
 wizzrobe.c	mutant	bank4/wizzrobe.c: `if (y >= AppearMinY && y < AppearEndY && !Wizzrobe_GetCollidableTile(wizzrobe_index))`: < -> <=	equivalent: y is a square row, (value AND $F0) - 3 (Wizzrobe_SetYAlignedToSquare), never $C4, the only value where the bounds differ
+Lanmola_UpdateHead	branch	Lanmola_UpdateHead@LoopFindPerpendicular+16	always taken: BCC right after a CPY #$40 whose BCS was not taken, so C is clear (the asm comment says so)
+Lanmola_UpdateHead	branch	Lanmola_UpdateHead@LoopFindNonOpposite+10	always taken: BEQ after a BNE on the same BIT result that was not taken

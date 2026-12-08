@@ -46,7 +46,6 @@ Wanderer_Update	X	wanderer_index
 Unused_Wanderer_SetTurnRateByType	X	wanderer_index
 Wanderer_MoveAndTurn	X	wanderer_index
 Room_IsDark_Bank4	ret	!Z
-SwordShot_CheckMonsterCollision	x_preserved_by_value	PHA/PLA of X around its work (same row as slice 1)
 Darknut_Init	X	darknut_index
 Gibdo_Update	X	gibdo_index
 Darknut_Update	X	darknut_index
