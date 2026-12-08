@@ -97,7 +97,7 @@ bool Shooter_ReturnDidNotShoot(void)
  */
 void Candle_UpdateRoomLight(void)  /* clobbers X */
 {
-    switch (CandleState) {
+    switch (TableJump(CandleState, Candle_UpdateRoomLight_JumpTable)) {
     case CandleState_NotLit:      Candle_State0Begin();       break;
     case CandleState_Brightening: Candle_State1Brightening(); break;
     case CandleState_Lit:         Candle_State2Done();        break;
