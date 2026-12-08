@@ -2826,7 +2826,7 @@ void Submenu_Update_Return(void);
 void Submenu_CueAttrs1(void);
 /* asm:Submenu_SelectTransferBufAndIncState  bank 5 $8059. Sets TileBufSelector = A (a static transfer buffer
  * for this frame) and advances SubmenuState. */
-void Submenu_SelectTransferBufAndIncState(u8 a_in /*A*/);
+void Submenu_SelectTransferBufAndIncState(u8 selector /*A*/);
 /* asm:Submenu_CueAttrs2  bank 5 $805E. Submenu set-up state: cues the second set of submenu name table
  * attributes for NT 2. */
 void Submenu_CueAttrs2(void);
@@ -2852,7 +2852,7 @@ void Submenu_UpdateActive(void);  /* clobbers X */
 void Submenu_ScrollUp(void);  /* clobbers X */
 /* asm:Submenu_MovePositionMarkers  bank 5 $8130. Moves the status bar position markers (Link's, and the
  * Triforce's in UW) vertically by A pixels. */
-void Submenu_MovePositionMarkers(u8 a_in /*A*/);  /* clobbers X */
+void Submenu_MovePositionMarkers(u8 step /*A*/);  /* clobbers X */
 /* asm:Submenu_Return  bank 5 $8151. Shared exit of the submenu routines above. */
 void Submenu_Return(void);
 /* asm:Submenu_BuildTriforceOW  bank 5 $819A. OW state 1: rebuilds the Triforce tiles in the Triforce row
@@ -3735,7 +3735,7 @@ void Submenu_WriteBlankRowTransferRecord(u8 submenu_row /*Y*/);
 void Submenu_CueTransferRowOW(void);
 /* asm:Submenu_SelectTransferBufAndDecScrollProgress  bank 5 $B291. Cues static transfer buffer A
  * (TileBufSelector) and counts SubmenuScrollProgress down. */
-void Submenu_SelectTransferBufAndDecScrollProgress(u8 a_in /*A*/);
+void Submenu_SelectTransferBufAndDecScrollProgress(u8 selector /*A*/);
 /* asm:Submenu_CueTransferRowOW_Return  bank 5 $B295. Shared exit of Submenu_CueTransferRowOW. */
 void Submenu_CueTransferRowOW_Return(void);
 
@@ -3822,7 +3822,7 @@ u8   Inv_HasCompass(void);  /* clobbers X */
 u8   Inv_HasMap(void);  /* clobbers X */
 /* asm:Submenu_WriteScanningMapRoomMark  bank 5 $B608. Writes the map sheet tile for room SubmenuScanRoomId
  * into the row being built. */
-u8   Submenu_WriteScanningMapRoomMark(u8 y_in /*Y*/);  /* returns Y; clobbers X */
+u8   Submenu_WriteScanningMapRoomMark(u8 column /*Y*/);  /* returns Y; clobbers X */
 
 #define Submenu_MapRowMasks (&MEM[0xB577])  /* asm:Submenu_MapRowMasks  bank 5 $B577; TABLE: bit of LevelInfo_SubmenuMapMask for a map row; index = map row 0 (top) to 7; value = $80 >> row. */
 
@@ -3849,33 +3849,33 @@ void Submenu_DrawItems(void);  /* clobbers X */
 void Submenu_UpdateSelection(void);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot  bank 5 $B7C8. Sets SelectedItemSlot to the first occupied selectable
  * item slot, searching from Y in direction A. */
-void Inv_FindAndSelectOccupiedSlot(u8 search_direction /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot(u8 search_dir /*A*/, u8 slot /*Y*/);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot_Loop  bank 5 $B7CC. Loop of Inv_FindAndSelectOccupiedSlot: step Y to the
  * next slot and test it. */
-void Inv_FindAndSelectOccupiedSlot_Loop(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot_Loop(u8 tries /*X*/, u8 slot /*Y*/);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot_Next  bank 5 $B7E0. Loop tail of Inv_FindAndSelectOccupiedSlot: count
  * the try; falls through to select slot 0 when out. */
-void Inv_FindAndSelectOccupiedSlot_Next(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot_Next(u8 tries /*X*/, u8 slot /*Y*/);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot_CheckArrowNeedsBow  bank 5 $B7E5. An occupied slot Y was found: an arrow
  * (slot 2) is rejected unless the bow is held. */
-void Inv_FindAndSelectOccupiedSlot_CheckArrowNeedsBow(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot_CheckArrowNeedsBow(u8 tries /*X*/, u8 slot /*Y*/);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot_Store  bank 5 $B7EE. Stores Y as the selected item slot. */
-void Inv_FindAndSelectOccupiedSlot_Store(u8 y_in /*Y*/);
+void Inv_FindAndSelectOccupiedSlot_Store(u8 slot /*Y*/);
 /* asm:Inv_FindAndSelectOccupiedSlot_Return  bank 5 $B7F1. Shared return of Submenu_UpdateSelection and
  * Inv_FindAndSelectOccupiedSlot. */
 void Inv_FindAndSelectOccupiedSlot_Return(void);
 /* asm:Inv_FindAndSelectOccupiedSlot_CheckBoomerangs  bank 5 $B7F2. Slot 0 of the search: counts as occupied
  * if the magic ($1E) or wooden ($1D) boomerang is held. */
-void Inv_FindAndSelectOccupiedSlot_CheckBoomerangs(u8 x_in /*X*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot_CheckBoomerangs(u8 tries /*X*/);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot_CheckLetter  bank 5 $B808. Potion slot (7) is empty in the search:
  * select the letter slot ($F) if the letter is held. */
-void Inv_FindAndSelectOccupiedSlot_CheckLetter(u8 x_in /*X*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot_CheckLetter(u8 tries /*X*/);  /* clobbers X */
 /* asm:Item_DrawInInventoryWithX  bank 5 $B81C. Draws the item of item slot X at ([00], [01]) (copies X to Y,
  * then Item_DrawInInventory). */
-void Item_DrawInInventoryWithX(u8 item_index /*X*/);  /* clobbers X */
+void Item_DrawInInventoryWithX(u8 item_slot /*X*/);  /* clobbers X */
 /* asm:Inv_StepItemSlotInSearchDir  bank 5 $B821. Steps the item slot in Y one place around the ring 0-8 in
  * the direction held in SubmenuSearchDir. */
-u8   Inv_StepItemSlotInSearchDir(u8 y_in /*Y*/);  /* returns Y */
+u8   Inv_StepItemSlotInSearchDir(u8 slot /*Y*/);  /* returns Y */
 
 #define Submenu_ItemXs (&MEM[0xB697])  /* asm:Submenu_ItemXs  bank 5 $B697; TABLE: sprite X of each item in the submenu; index = item slot $00-$0F; value = X (pixels). */
 #define Submenu_CursorXs (&MEM[0xB71D])  /* asm:Submenu_CursorXs  bank 5 $B71D; TABLE: sprite X of the selection cursor's left half; index = selectable item slot 0-8; value = X */
