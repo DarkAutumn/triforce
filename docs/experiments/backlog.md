@@ -1055,6 +1055,12 @@ paired on fresh seeds and 9x16's hits a visit.
   certainty. The measurement over 2.0.2.0's 1000 games (how often 7x1a was a kill or two from a bomb column, whether
   the carrier rule pushed toward the Red Goriyas there, what a drop saved in 7x1b): Cycle74,
   `~/zelda/brainstorm-7x1a-drops.md`.
+- **Before the next retrain starts: put the queues back** (the owner, Dec 8: "Open up one more express lane and one
+  more spare lane for now [...] Add a note to remove these (without approval just do it) before we start the next
+  retrain"). For the C proofs and the cleanup, `~/.local/state/triforce/queues.yaml` has express 2 places, spare 2
+  places with `start-every: 1m` (at most one start a minute, so both don't start off one low load reading). Before
+  the first training of the next generation, the lead sets it back to express 1, spare 1 (no `start-every`), without
+  asking. The `start-every` key itself stays in the code.
 - **A real cost for a wasted bomb, for 2.0.4** (the owner, Dec 8, watching 2.0.3.0's fastest clean win, seed 1227:
   "D4 wasted a lot of bombs [...] Put a real cost of the wasted bomb on the backlog for 2.0.4"). In that run Dungeon 4
   used 9 bombs: 2 on the route's walls (4x21, 4x11) and 7 as weapons, 4 of which did nothing useful (4x31: one
