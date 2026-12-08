@@ -620,3 +620,4 @@ Inv_FindAndSelectOccupiedSlot_CheckLetter	X	tries
 Item_DrawInInventoryWithX	X	item_slot
 Inv_StepItemSlotInSearchDir	Y	slot
 RoomLayout_WriteSquareUW	Y	offset
+Mode_InitSubroom_SelectTransferBuf	A	selector
