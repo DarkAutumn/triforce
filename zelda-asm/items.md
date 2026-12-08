@@ -13,24 +13,24 @@ Contents (generated; `L` = line in this file):
 - L83 Animation and state values
 - L136 Sword (Wooden, White, Magic) and sword beam
 - L192 Bombs
-- L246 Arrows and Bow (wooden, silver)
-- L290 Boomerang (wooden, magic)
-- L339 Candle (blue, red)
-- L387 Recorder (flute, whistle)
-- L449 Food (bait, meat)
-- L489 Potion (blue, red) and Letter
-- L539 Magic Rod and Book
-- L594 Raft
-- L630 Ladder
-- L673 Keys and Magic Key
-- L709 Power Bracelet
-- L739 Ring (blue, red)
-- L764 Shield (small, magic)
-- L808 Hearts, Heart Containers and Fairies
-- L853 Rupees
-- L895 Clock
-- L934 Map and Compass
-- L967 Triforce pieces and the Triforce of Power
+- L247 Arrows and Bow (wooden, silver)
+- L291 Boomerang (wooden, magic)
+- L340 Candle (blue, red)
+- L388 Recorder (flute, whistle)
+- L450 Food (bait, meat)
+- L490 Potion (blue, red) and Letter
+- L540 Magic Rod and Book
+- L595 Raft
+- L631 Ladder
+- L674 Keys and Magic Key
+- L710 Power Bracelet
+- L740 Ring (blue, red)
+- L765 Shield (small, magic)
+- L809 Hearts, Heart Containers and Fairies
+- L854 Rupees
+- L896 Clock
+- L935 Map and Compass
+- L968 Triforce pieces and the Triforce of Power
 <!-- /toc -->
 
 # Weapon object slots and limits
@@ -224,6 +224,7 @@ A bomb is an object in slot `$10` or `$11` (shared with fires) that sits where i
 - Blast area: the bomb's middle (X+8, Y+8) less than `$18` pixels from the monster's middle on both axes. [`Bomb_CheckBombOrFireVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L126)
 - A hit monster is knocked back unless its invincibility mask holds type 8; an immune hit plays no parry tune. [`Bomb_CheckBombOrFireVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L126) [`Damage_PlayParryTuneUnlessBombOrFire`](src/bank1/weapon-damage-death.asm#L199)
 - A Darknut facing exactly against the bomb's stored direction (the direction Link faced when placing it) takes no damage. [`Damage_HandleWeaponHit`](src/bank1/weapon-damage-death.asm#L127)
+- That parry plays no tune and still knocks the Darknut back with a fresh invincibility timer: the shove is skipped only for a mask that holds type 8. Only the two directions are compared, not where the Darknut stands, so one that walked onto the bomb toward Link (facing away from it) is parried too (trace, in play, level 3 Darknut rooms: all 145 parried blasts shoved the Darknut; 82 of the 145 Darknuts faced away from the bomb). [`Bomb_CheckBombOrFireVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L126) [`Damage_HandleWeaponHit@CheckDarknut`](src/bank1/weapon-damage-death.asm#L157) [`Shove_Begin`](src/bank1/shove-knockback.asm#L65)
 - The bomb routines hold no test against Link: nothing there harms him. [`Bomb_Update`](src/bank7/bomb.asm#L89)
 - Overworld rock wall (tile object `$63`): opens while a bomb in slot `$10` or `$11` is in state `$13` with midpoints less than `$10` pixels apart on both axes, and only in the quest the secret belongs to. [`RockWall_Update`](src/bank4/rock-wall-tree-secrets.asm#L214) [`Secret_IsForOtherQuest`](src/bank4/rock-wall-tree-secrets.asm#L331)
 - Dungeon bomb wall: tested once per bomb, on the frame the state changes `$13` -> `$14` (the end of the blast, frame 72 of the bomb, 24 frames after the explosion sound), never during the fuse or blast. [`Bomb_TryOpenWall`](src/bank7/bomb.asm#L136)
