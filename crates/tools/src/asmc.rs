@@ -8,14 +8,19 @@
 //!   kept at random (reservoir sampling) until the target has `max_cases`; a call that runs a translated
 //!   instruction or branch direction no kept case ran is kept as well, and a target goes on being recorded past
 //!   `max_cases` while an instruction of its routine (`code`) has not run.
-//! - **swept**: for up to `sweep` played calls per target, from different start states, each running a translated
-//!   instruction or branch direction the calls swept before did not, every RAM byte the translated code read
-//!   (with the zero-page pointers of its `(zp,X)` and `(zp),Y` accesses) is set to each of its other 255 values
-//!   in the machine state at the call's entry, and the routine is run again.
+//! - **swept**: for up to `sweep` played or forced calls per target, from different start states, each running a
+//!   translated instruction or branch direction the calls swept before did not, every RAM byte the translated code
+//!   read (with the zero-page pointers of its `(zp,X)` and `(zp),Y` accesses) is set to each of its other 255
+//!   values in the machine state at the call's entry, and the routine is run again.
 //! - **forced**: `forced` calls per target are started on start states at `anchor` (a routine the NMI handler
 //!   calls every frame) with `ZCore::redirect`: PC at the target, its bank selected, A, X, Y taken from the
 //!   played calls (or random, X and Y below $14), and X also written to the target's `x_also_at` addresses
-//!   (the "current object" byte of a routine that runs on it). This reaches routines play does not.
+//!   (the "current object" byte of a routine that runs on it). This reaches routines play does not. A state is
+//!   played before its forced calls are made, so played calls claim its sweep and give the forced registers.
+//!
+//! A start state is a TFZSTATE file, or `{"state": path, "poke": [[addr, value], ...]}`: the file with RAM bytes
+//! written on loading and again at the anchor before each forced call, for combinations play never gives (the C
+//! proof marks their cases poked). A byte the game rewrites in play is the game's again after its first write.
 //!
 //! A case starts at the target's entry (in its bank) and ends at the RTS/RTI that takes the stack pointer above
 //! its entry value (a routine that drops a return address ends with its caller's return). In between, the
@@ -26,10 +31,13 @@
 //!   drops the case); RAM written by absorbed code is logged as one diff per stretch, with the bank it leaves
 //!   selected, which the C harness applies;
 //! - external (everything else): from the first instruction outside until the PC is back in translated code
-//!   with the stack pointer at or above its value on the way out, plus 2 when a `JSR` led out (so a callee that
-//!   jumps into translated code, and its own calls back into translated or absorbed code, stay inside it). The
+//!   with the stack pointer 2 above its value at that first instruction: where the code that led out (by `JSR`,
+//!   or by a branch, a `JMP` or a table jump at its own level) gets control back from a return. A callee that
+//!   jumps into translated code, and its own calls back into translated or absorbed code, stay inside it. The
 //!   C calls an external routine at that point; the harness checks the C's RAM and argument registers against
-//!   the entry, then puts the routine's effect in place.
+//!   the entry, then puts the routine's effect in place. The limit of the rule: translated code that branches
+//!   or jumps at its own level into external code which jumps back into it (a detour, not a tail call) has the
+//!   rest of its run inside the stretch, uncompared, until a return reaches SP + 2.
 //!
 //! Output, little-endian. A base `0xFB, id u32, RAM $0000-$07FF, battery RAM $6000-$7FFF` comes before the
 //! cases that use it (one per stepped frame, or per swept call). A case:
@@ -64,9 +72,42 @@ const MEM: usize = 0x2800;
 const MAX_PLAYED: u64 = 2_000_000;
 const MAX_RERUN: u64 = 300_000;
 
+/// A start state: a TFZSTATE file, or one with RAM writes applied on loading (`{"state": path, "poke": [[addr,
+/// value], ...]}`): bytes play never gives together, for equivalence rather than realism.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StartState {
+    File(PathBuf),
+    Poked { state: PathBuf, poke: Vec<(u16, u8)> },
+}
+
+impl StartState {
+    fn path(&self) -> &Path {
+        match self {
+            StartState::File(path) | StartState::Poked { state: path, .. } => path,
+        }
+    }
+
+    /// Its RAM writes (none for a plain file).
+    fn pokes(&self) -> &[(u16, u8)] {
+        match self {
+            StartState::File(_) => &[],
+            StartState::Poked { poke, .. } => poke,
+        }
+    }
+
+    /// Loads the machine: the file's, then the pokes.
+    fn load(&self, nes: &mut ZCore, machine: &MachineState) {
+        nes.restore(machine);
+        for &(addr, value) in self.pokes() {
+            nes.poke(addr, value);
+        }
+    }
+}
+
 #[derive(Deserialize)]
 pub struct Spec {
-    states: Vec<PathBuf>,
+    states: Vec<StartState>,
     /// Frames played from each state.
     frames: usize,
     /// Single-step one frame in this many.
@@ -165,8 +206,6 @@ struct Case {
     last: Mem,
     /// Inside an external stretch: the stack pointer at which it ends, and its instruction count.
     ext: Option<(u16, u32)>,
-    /// The opcode of the case's last translated or absorbed instruction.
-    prev_op: u8,
     /// It touched a hardware register in a way the log cannot show: it is not written.
     dropped: bool,
     /// Memory when the current absorbed stretch began.
@@ -382,7 +421,7 @@ impl Recorder<'_> {
     fn open(&self, nes: &ZCore, t: usize, tier: u8, limit: u64, base: Rc<Mem>) -> Case {
         let r = regs(nes);
         let entry = Rc::new(memory(nes));
-        let snapshot = (tier == 0 && self.needs_sweep(t)).then(|| Box::new(nes.snapshot()));
+        let snapshot = (tier != 1 && self.needs_sweep(t)).then(|| Box::new(nes.snapshot()));
         Case {
             target: t,
             tier,
@@ -400,7 +439,6 @@ impl Recorder<'_> {
             events: Vec::new(),
             ext: None,
             absorbed: None,
-            prev_op: 0,
             dropped: false,
             covered: HashSet::new(),
             branches: HashSet::new(),
@@ -543,7 +581,9 @@ impl Recorder<'_> {
                     case.events.extend_from_slice(&r);
                     diff(&mut case.events, &case.last, &mem);
                     case.last = mem;
-                    case.ext = Some((u16::from(r[4]) + if case.prev_op == 0x20 { 2 } else { 0 }, 1));
+                    // Entered by JSR, the SP is already 2 below the caller's; entered at the caller's own level
+                    // (JMP, branch, a table jump's JMP ($0002)), its return goes 2 above it: either way + 2.
+                    case.ext = Some((u16::from(r[4]) + 2, 1));
                     continue;
                 }
                 Class::Absorbed if case.absorbed.is_none() => case.absorbed = Some(memory(nes)),
@@ -560,7 +600,6 @@ impl Recorder<'_> {
                     }
                 }
             }
-            case.prev_op = op;
             if let Some(a) = access
                 && (0x2000..0x4020).contains(&a.addr)
             {
@@ -695,20 +734,7 @@ impl Recorder<'_> {
         while nes.bus().ppu.frame_count == ppu_frame && guard < 400_000 {
             let Some(done) = self.step(nes, buttons, true) else { break };
             for case in done {
-                let t = case.target;
-                let path: HashSet<(u8, u16, u8)> = case
-                    .covered
-                    .iter()
-                    .map(|&(b, pc)| (b, pc, 2))
-                    .chain(case.branches.iter().map(|&(b, pc, taken)| (b, pc, u8::from(taken))))
-                    .collect();
-                // A call is swept when its path ran something the calls swept so far did not.
-                if case.snapshot.is_some() && self.needs_sweep(t) && !path.is_subset(&self.swept_cover[t]) {
-                    self.sweep(nes, &case)?;
-                    self.swept[t] += 1;
-                    self.swept_states[t].insert(self.state);
-                    self.swept_cover[t].extend(path);
-                }
+                self.sweep_if_new(nes, &case)?;
                 self.finish_played(case);
             }
             guard += 1;
@@ -718,8 +744,32 @@ impl Recorder<'_> {
         Ok(())
     }
 
-    /// Forced calls on this start state: at the anchor, each target that still needs them is started once.
-    fn forced_calls(&mut self, nes: &mut ZCore) -> Result<()> {
+    /// Sweeps a played or forced call when the target still takes sweeps on this start state and the call's path
+    /// ran an instruction or branch direction the calls swept so far did not.
+    fn sweep_if_new(&mut self, nes: &mut ZCore, case: &Case) -> Result<()> {
+        let t = case.target;
+        // A call that read no RAM has nothing to sweep: it keeps no slot.
+        if case.snapshot.is_none() || case.reads.is_empty() || !self.needs_sweep(t) {
+            return Ok(());
+        }
+        let path: HashSet<(u8, u16, u8)> = case
+            .covered
+            .iter()
+            .map(|&(b, pc)| (b, pc, 2))
+            .chain(case.branches.iter().map(|&(b, pc, taken)| (b, pc, u8::from(taken))))
+            .collect();
+        if !path.is_subset(&self.swept_cover[t]) {
+            self.sweep(nes, case)?;
+            self.swept[t] += 1;
+            self.swept_states[t].insert(self.state);
+            self.swept_cover[t].extend(path);
+        }
+        Ok(())
+    }
+
+    /// Forced calls on this start state: at the anchor, each target that still needs them is started once, the
+    /// state's pokes written again first (`pokes`).
+    fn forced_calls(&mut self, nes: &mut ZCore, pokes: &[(u16, u8)]) -> Result<()> {
         let pending: Vec<usize> =
             (0..self.spec.targets.len()).filter(|&t| self.forced[t] < self.spec.targets[t].forced).collect();
         if pending.is_empty() {
@@ -736,6 +786,9 @@ impl Recorder<'_> {
         let base = Rc::new(memory(nes));
         for t in pending {
             nes.restore(&at_anchor);
+            for &(addr, value) in pokes {
+                nes.poke(addr, value);
+            }
             let target = &self.spec.targets[t];
             let regs = if self.samples[t].is_empty() || self.rng.random_range(0..4) == 0 {
                 [self.rng.random_range(0..=255u8), self.rng.random_range(0..0x14u8), self.rng.random_range(0..0x14u8)]
@@ -752,6 +805,7 @@ impl Recorder<'_> {
             if let Some(done) = self.run_alone(nes, case) {
                 self.write(&done)?;
                 self.forced[t] += 1;
+                self.sweep_if_new(nes, &done)?;
             }
         }
         Ok(())
@@ -807,6 +861,15 @@ impl Player {
 }
 
 pub fn record(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<i32> {
+    for (t, (played, swept, forced)) in record_counts(rom_bytes, spec_path, out)?.into_iter().enumerate() {
+        println!("target {t}: {played} played ({swept} swept origins, {forced} forced)");
+    }
+    Ok(0)
+}
+
+/// Records the spec's calls into `out` (and `OUT.cover.json`); per target: played calls written, swept origins
+/// (played or forced calls swept), forced calls written.
+fn record_counts(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<Vec<(usize, usize, usize)>> {
     let spec: Spec = serde_json::from_str(
         &std::fs::read_to_string(spec_path).with_context(|| format!("reading {}", spec_path.display()))?,
     )?;
@@ -844,22 +907,26 @@ pub fn record(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<i32> {
         frame: 0,
         frame_base: None,
     };
-    for (s, path) in spec.states.iter().enumerate() {
+    ensure!(spec.states.len() <= 1 << 16, "{} start states: at most 65,536 (the case records' state is u16)",
+            spec.states.len());
+    for start in &spec.states {
+        for &(addr, _) in start.pokes() {
+            ensure!(index(addr).is_some(), "{}: poke ${addr:04X} is not RAM or battery RAM", start.path().display());
+        }
+    }
+    for (s, start) in spec.states.iter().enumerate() {
         let playing = (0..n).any(|t| rec.wanted(t));
         let forcing = (0..n).any(|t| rec.forced[t] < spec.targets[t].forced);
         if !playing && !forcing {
             break;
         }
+        let path = start.path();
         let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
         let file = zcore::state_file::decode(&rom, &bytes).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
         rec.state = s as u16;
-        if forcing {
-            nes.restore(&file.machine);
-            nes.run_frame(0, false);
-            rec.forced_calls(&mut nes)?;
-        }
+        // Play first: played calls claim the state's sweep and give the forced calls their registers.
         if playing {
-            nes.restore(&file.machine);
+            start.load(&mut nes, &file.machine);
             let mut player = Player { rng: ChaCha8Rng::seed_from_u64(spec.seed ^ s as u64), dir: 0, left: 0 };
             for f in 0..spec.frames {
                 rec.frame = f as u32;
@@ -869,6 +936,11 @@ pub fn record(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<i32> {
                 }
                 nes.run_frame(buttons, false);
             }
+        }
+        if forcing {
+            start.load(&mut nes, &file.machine);
+            nes.run_frame(0, false);
+            rec.forced_calls(&mut nes, start.pokes())?;
         }
         rec.end_state()?;
     }
@@ -885,10 +957,7 @@ pub fn record(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<i32> {
     let cover_path = out.with_extension("cover.json");
     std::fs::write(&cover_path, serde_json::to_string(&cover)?)
         .with_context(|| format!("writing {}", cover_path.display()))?;
-    for t in 0..n {
-        println!("target {t}: {} played ({} swept origins, {} forced)", rec.counts[t], rec.swept[t], rec.forced[t]);
-    }
-    Ok(0)
+    Ok((0..n).map(|t| (rec.counts[t], rec.swept[t], rec.forced[t])).collect())
 }
 
 #[cfg(test)]
@@ -1014,4 +1083,273 @@ mod tests {
         assert!(first == run("b.bin"), "two recordings of one spec differ");
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    /// One recorded case as the tests look at it: its header, its RAM at entry (base and entry diff, `MEM`
+    /// layout), its events (1 ENTER with the PC, 2 LEAVE with the instruction count, 5 ABSORB, 6 END) and its
+    /// COVER lists.
+    #[derive(Debug)]
+    struct Rec {
+        tier: u8,
+        state: u16,
+        bank: u8,
+        regs: [u8; 5],
+        entry: Vec<u8>,
+        events: Vec<(u8, u32)>,
+        cover: Vec<u16>,
+        branches: Vec<(u16, bool)>,
+    }
+
+    fn parse(out: &[u8]) -> Vec<Rec> {
+        let (mut p, mut bases, mut cases) = (0, HashMap::new(), Vec::new());
+        let u16_at = |p: usize| u16::from_le_bytes([out[p], out[p + 1]]);
+        let u32_at = |p: usize| u32::from_le_bytes(out[p..p + 4].try_into().unwrap());
+        let diff = |p: &mut usize, mem: Option<&mut Vec<u8>>| {
+            let n = u32_at(*p) as usize;
+            if let Some(mem) = mem {
+                for e in out[*p + 4..*p + 4 + 3 * n].chunks(3) {
+                    mem[index(u16::from_le_bytes([e[0], e[1]])).unwrap()] = e[2];
+                }
+            }
+            *p += 4 + 3 * n;
+        };
+        while p < out.len() {
+            let tag = out[p];
+            p += 1;
+            if tag == 0xFB {
+                bases.insert(u32_at(p), out[p + 4..p + 4 + MEM].to_vec());
+                p += 4 + MEM;
+                continue;
+            }
+            assert_eq!(tag, 0xCA);
+            let (tier, state, base, bank) = (out[p], u16_at(p + 3), u32_at(p + 9), out[p + 13]);
+            let regs: [u8; 5] = out[p + 14..p + 19].try_into().unwrap();
+            p += 19;
+            let mut entry = bases[&base].clone();
+            diff(&mut p, Some(&mut entry));
+            let (mut events, mut cover, mut branches) = (Vec::new(), Vec::new(), Vec::new());
+            loop {
+                let kind = out[p];
+                p += 1;
+                match kind {
+                    1 => {
+                        events.push((1, u32::from(u16_at(p))));
+                        p += 8;
+                        diff(&mut p, None);
+                    }
+                    2 => {
+                        events.push((2, u32_at(p + 6)));
+                        p += 10;
+                        diff(&mut p, None);
+                    }
+                    3 | 4 => p += 3,
+                    5 => {
+                        events.push((5, 0));
+                        p += 1;
+                        diff(&mut p, None);
+                    }
+                    7 => {
+                        let n = usize::from(u16_at(p));
+                        cover.extend((0..n).map(|i| u16_at(p + 3 + 3 * i)));
+                        p += 2 + 3 * n;
+                        let n = usize::from(u16_at(p));
+                        branches.extend((0..n).map(|i| (u16_at(p + 3 + 4 * i), out[p + 5 + 4 * i] != 0)));
+                        p += 2 + 4 * n;
+                    }
+                    6 => {
+                        events.push((6, 0));
+                        p += 6;
+                        diff(&mut p, None);
+                        break;
+                    }
+                    _ => panic!("event {kind}"),
+                }
+            }
+            cases.push(Rec { tier, state, bank, regs, entry, events, cover, branches });
+        }
+        cases
+    }
+
+    /// Records `spec` (its states, targets and ranges; the rest defaulted) in a temporary folder: the counts and
+    /// the cases.
+    fn record_spec(rom: &[u8], name: &str, mut spec: serde_json::Value) -> (Vec<(usize, usize, usize)>, Vec<Rec>) {
+        let dir = std::env::temp_dir().join(format!("asmc-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let defaults = serde_json::json!({"frames": 0, "step_every": 1, "seed": 1, "anchor": 0xEB30, "absorbed": []});
+        for (k, v) in defaults.as_object().unwrap() {
+            spec.as_object_mut().unwrap().entry(k).or_insert(v.clone());
+        }
+        let spec_path = dir.join("spec.json");
+        std::fs::write(&spec_path, spec.to_string()).unwrap();
+        let out = dir.join("cases.bin");
+        let counts = record_counts(rom, &spec_path, &out).unwrap();
+        let cases = parse(&std::fs::read(&out).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+        (counts, cases)
+    }
+
+    /// A shipped start state.
+    fn shipped(name: &str) -> PathBuf {
+        test_rom::repo().join("triforce/states").join(name)
+    }
+
+    /// RAM code as pokes.
+    fn program(parts: &[(u16, &[u8])]) -> Vec<(u16, u8)> {
+        parts.iter().flat_map(|&(at, bytes)| bytes.iter().enumerate().map(move |(i, &b)| (at + i as u16, b))).collect()
+    }
+
+    fn kinds(case: &Rec) -> Vec<u8> {
+        case.events.iter().map(|e| e.0).collect()
+    }
+
+    /// A forced call that reads RAM is swept: R ($0700: LDA $0710; BEQ +3; INC $0711; RTS) forced once with
+    /// $0710 = 1 reads $0710 and $0711, so its sweep makes 255 cases per byte, each with the forced call's bank and
+    /// registers; between the forced call and the sweep, R's BEQ goes both ways.
+    #[test]
+    fn forced_calls_are_swept() {
+        let Some(rom) = test_rom::bytes() else { return };
+        let mut poke = program(&[(0x0700, &[0xAD, 0x10, 0x07, 0xF0, 0x03, 0xEE, 0x11, 0x07, 0x60])]);
+        poke.push((0x0710, 1));
+        let (counts, cases) = record_spec(&rom, "forced-sweep", serde_json::json!({
+            "states": [{"state": shipped("0_05e_0.state"), "poke": poke}],
+            "translated": [[255, 0x0700, 0x0708]],
+            "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 1,
+                         "forced": 1}],
+        }));
+        assert_eq!(counts, vec![(0, 1, 1)], "(played, swept origins, forced)");
+        let forced: Vec<_> = cases.iter().filter(|c| c.tier == 2).collect();
+        let swept: Vec<_> = cases.iter().filter(|c| c.tier == 1).collect();
+        assert_eq!((forced.len(), swept.len()), (1, 2 * 255));
+        assert!(swept.iter().all(|c| c.bank == forced[0].bank && c.regs == forced[0].regs));
+        assert!(cases.iter().any(|c| c.branches.contains(&(0x0703, true))));
+        assert!(cases.iter().any(|c| c.branches.contains(&(0x0703, false))));
+    }
+
+    /// A stretch entered at its caller's own level ends at SP + 2: target P ($0700: JSR T; STA $0760; RTS) calls
+    /// translated T ($0710: JMP E), whose external E ($0740: RTS) returns to P. One instruction in the stretch,
+    /// and P's STA is P's own (in COVER). Fails with SP + 200 (the stretch runs to the end) .
+    #[test]
+    fn a_stretch_entered_by_jmp_ends_at_its_callers_return() {
+        let Some(rom) = test_rom::bytes() else { return };
+        #[rustfmt::skip]
+        let poke = program(&[
+            (0x0700, &[0x20, 0x10, 0x07, 0x8D, 0x60, 0x07, 0x60]),
+            (0x0710, &[0x4C, 0x40, 0x07]),
+            (0x0740, &[0x60]),
+        ]);
+        let (counts, cases) = record_spec(&rom, "jmp-stretch", serde_json::json!({
+            "states": [{"state": shipped("0_05e_0.state"), "poke": poke}],
+            "translated": [[255, 0x0700, 0x0706], [255, 0x0710, 0x0712]],
+            "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 0,
+                         "forced": 1}],
+        }));
+        assert_eq!(counts, vec![(0, 0, 1)]);
+        assert_eq!(cases[0].events, vec![(1, 0x0740), (2, 1), (6, 0)]);
+        assert!(cases[0].cover.contains(&0x0703));
+    }
+
+    /// A stretch entered by JSR ends at SP + 2 above its first instruction, its caller's level: P ($0700: JSR E;
+    /// STA $0760; RTS) calls external E ($0740: JMP U), which jumps to translated U ($0750: RTS). E and U are one
+    /// stretch of 2 instructions, left at P's STA. Fails with SP + 0 (left at U) and with SP + 200.
+    #[test]
+    fn a_stretch_entered_by_jsr_keeps_the_translated_code_it_jumps_to() {
+        let Some(rom) = test_rom::bytes() else { return };
+        #[rustfmt::skip]
+        let poke = program(&[
+            (0x0700, &[0x20, 0x40, 0x07, 0x8D, 0x60, 0x07, 0x60]),
+            (0x0740, &[0x4C, 0x50, 0x07]),
+            (0x0750, &[0x60]),
+        ]);
+        let (counts, cases) = record_spec(&rom, "jsr-stretch", serde_json::json!({
+            "states": [{"state": shipped("0_05e_0.state"), "poke": poke}],
+            "translated": [[255, 0x0700, 0x0706], [255, 0x0750, 0x0750]],
+            "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 0,
+                         "forced": 1}],
+        }));
+        assert_eq!(counts, vec![(0, 0, 1)]);
+        assert_eq!(cases[0].events, vec![(1, 0x0740), (2, 2), (6, 0)]);
+        assert!(cases[0].cover.contains(&0x0703) && !cases[0].cover.contains(&0x0750));
+    }
+
+    /// Dec 7 (AsmC7): Obj_Update's table jump (Util_TableJump: PLA PLA, JMP ($0002)) went to an external handler
+    /// that tail-jumped into translated code; the stretch ended there (its SP was the handler's own), so the
+    /// recording went on in "translated" code after the C had returned. The same shape in RAM code (in a state
+    /// file, and as pokes): translated T sets $02/$03 and JSRs the absorbed table jump, which drops its return
+    /// address and jumps to external E; E jumps to translated U, which calls external F and returns (from T's
+    /// caller). One external stretch, E's, covers E, U and F, and ends with the case.
+    #[test]
+    fn an_external_reached_by_a_table_jump_keeps_the_translated_code_it_jumps_to() {
+        let Some(rom_bytes) = test_rom::bytes() else { return };
+        let rom = Rom::from_ines(&rom_bytes).unwrap();
+        let mut nes = ZCore::power_on(rom.clone());
+        for _ in 0..120 {
+            nes.run_frame(0, false);
+        }
+        for (addr, value) in program(&TABLE_TAIL_PROGRAM) {
+            nes.poke(addr, value);
+        }
+        let dir = std::env::temp_dir().join(format!("asmc-table-tail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = dir.join("ram-code.state");
+        std::fs::write(&state, zcore::state_file::encode(&rom, &nes.snapshot(), 0)).unwrap();
+        let poked = serde_json::json!({"state": shipped("0_05e_0.state"), "poke": program(&TABLE_TAIL_PROGRAM)});
+        for start in [serde_json::json!(state), poked] {
+            let (counts, cases) = record_spec(&rom_bytes, "table-tail-run", serde_json::json!({
+                "states": [start],
+                "translated": [[255, 0x0700, 0x070A], [255, 0x0730, 0x0733]], "absorbed": [[255, 0x0710, 0x0714]],
+                "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 0,
+                             "forced": 1}],
+            }));
+            assert_eq!(counts, vec![(0, 0, 1)]);
+            // The table jump's diff, E's stretch (entered at $0720, left at the end), the end.
+            assert_eq!(kinds(&cases[0]), vec![5, 1, 2, 6]);
+            assert_eq!(cases[0].events[1], (1, 0x0720));
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A poked state's writes reach the played calls, and only that state's: Mode_Update played on the first two
+    /// frames of [S with $07F0 = $AB, S] sees $AB in the first state only.
+    #[test]
+    fn a_poked_states_writes_reach_its_played_calls_only() {
+        let Some(rom) = test_rom::bytes() else { return };
+        let state = shipped("0_05e_0.state");
+        let (_, cases) = record_spec(&rom, "poked-played", serde_json::json!({
+            "states": [{"state": state, "poke": [[0x07F0, 0xAB]]}, state], "frames": 2,
+            "translated": [[255, 0xEB30, 0xEB39]],
+            "targets": [{"bank": 7, "addr": 0xEB30, "max_cases": 10, "max_per_state": 5, "code": [], "sweep": 0,
+                         "forced": 0}],
+        }));
+        let at = |s: u16| -> Vec<u8> {
+            cases.iter().filter(|c| c.tier == 0 && c.state == s).map(|c| c.entry[0x07F0]).collect()
+        };
+        assert!(!at(0).is_empty() && at(0).iter().all(|&v| v == 0xAB), "{:?}", at(0));
+        assert!(!at(1).is_empty() && at(1).iter().all(|&v| v != 0xAB), "{:?}", at(1));
+    }
+
+    /// A state is played before its forced calls are made: Mode_Update's sweep is taken by a played call (its
+    /// swept cases come before the forced call in the output).
+    #[test]
+    fn played_calls_are_swept_before_forced_ones() {
+        let Some(rom) = test_rom::bytes() else { return };
+        let (counts, cases) = record_spec(&rom, "sweep-order", serde_json::json!({
+            "states": [shipped("0_05e_0.state")], "frames": 2,
+            "translated": [[255, 0xEB30, 0xEB39]],
+            "targets": [{"bank": 7, "addr": 0xEB30, "max_cases": 5, "max_per_state": 5, "code": [], "sweep": 1,
+                         "forced": 1}],
+        }));
+        assert_eq!(counts[0].1, 1, "one swept origin");
+        let first = |tier| cases.iter().position(|c| c.tier == tier).unwrap();
+        assert!(first(1) < first(2), "the sweep comes from play, before the forced call");
+    }
+
+    /// RAM code: translated T ($0700) points $02/$03 at E and JSRs the absorbed table jump ($0710: PLA PLA, JMP
+    /// ($0002)); external E ($0720) JMPs to translated U ($0730), which JSRs external F ($0740) and returns.
+    #[rustfmt::skip]
+    const TABLE_TAIL_PROGRAM: [(u16, &[u8]); 5] = [
+        (0x0700, &[0xA9, 0x20, 0x85, 0x02, 0xA9, 0x07, 0x85, 0x03, 0x20, 0x10, 0x07]),
+        (0x0710, &[0x68, 0x68, 0x6C, 0x02, 0x00]),
+        (0x0720, &[0x4C, 0x30, 0x07]),
+        (0x0730, &[0x20, 0x40, 0x07, 0x60]),
+        (0x0740, &[0x60]),
+    ];
 }

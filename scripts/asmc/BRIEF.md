@@ -45,6 +45,22 @@ zelda.h: regenerate it in your worktree to compile and prove; the lead regenerat
      with a reason (dead code; a value the game never produces; an equivalent mutant), citing the label. Copy
      the item as the report prints it: a mutant is named by its line's text and the change, so it stays valid
      when other lines move; a dead instruction once accepted is no longer searched for by the recording.
+   - Live but rare code (a boss's death, a cave's ware or person, an item pickup) is reached from start
+     states cut where it runs, kept in the store ($TRIFORCE_SHARED/asmc-states/<name>, ~/triforce-shared by
+     default) and given to the proof with `--extra-states DIR ...` (played first; their calls are swept too):
+     `scripts/asmc/moments.py` cuts them from the team's replays a few frames before a RAM condition becomes
+     true (`--when 'CurLevel == 3 and RoomId == 0x4D and ObjType[5] == 0x5D'`, Manhandla's last hand). Replays:
+     ~/git/triforce/replays (D2-first and D3-first runs), ~/git/triforce/corpus/replays (golden runs to the
+     ending), the store's replays/ and /backup/triforce/replays/2.0.2.0/ (whole-game wins: late dungeons, Ganon,
+     the ending), ~/git/triforce-d9x86/target/d9x86/m/ (Dungeon 9 chains: baseline-*, patra-*);
+     `scripts/asmc/places.py` puts Link in any overworld cave (`--caves all`) or dungeon room (`--room 3x4d
+     --target X,Y`) with RAM set up (`--setup 'InvRupees=200 InvLetter=1'`) and walks him up to the wares, the
+     person or the target. Look in the store for a set before cutting a new one; name new sets after the event.
+   - Bytes play never gives together (SelectedItemSlot $0F with InvLetter set): `--poke 'SelectedItemSlot=15
+     InvLetter=1'` (repeatable) writes them into the first `--poke-states` start states (10) before recording.
+     Their cases are counted in the report's `poked` column and marked `poked` in mismatches: equivalence, not
+     play; never cite them as what the game does.
+   - `--mutate` runs `--jobs` mutants at a time (4), each to its first failing case.
 5. `python3 zelda-asm/tools/asm.py gen` and `python3 zelda-asm/tools/asm.py check --final`: ok.
 6. Commit the file (with names.tsv, accepted.tsv and header changes; not zelda.h) with its numbers in the message:
    calls per tier, agreements, instructions run, branches both ways, mutation score. One commit per file.
