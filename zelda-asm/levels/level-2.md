@@ -19,10 +19,10 @@ Contents (generated; `L` = line in this file):
 - L171 Rooms
 - L198 Floor plans
 - L340 Monsters and boss
-- L379 Route
-- L416 Optional detours
-- L441 Hazards and rules that matter here
-- L459 Second quest
+- L380 Route
+- L417 Optional detours
+- L442 Hazards and rules that matter here
+- L460 Second quest
 <!-- /toc -->
 
 # At a glance
@@ -360,6 +360,7 @@ HP is the raw `ObjHP` value; a wooden sword hit is `$10`, a bomb blast `$40`. Da
 - **`$5E` (ringleader).** Killing the Goriya in object slot 1 kills the other four at once (trace); no door depends on it, and Link can also just walk through. Deaths started this way do not raise the kill counters that force help drops. [`Secret_Trigger2Ringleader`](../src/bank5/underworld-secrets.asm#L176)
 - **`$4F` (boomerang room).** Three blue Goriyas (5 wooden sword hits each, 1 heart per touch or boomerang) while the four corner statues shoot aimed fireballs the whole time; a statue does not shoot while Link is within `$18` pixels of it on both axes. Do not stay: with the Goriyas already gone, a Link who lingered in the room lost all 3 hearts to fireballs alone within about 800 frames (trace). Take the item and leave. [`Statue_Update`](../src/bank4/statues.asm#L86), [`Goriya_Update`](../src/bank4/goriya.asm#L45)
 - **`$4F`, the statues on entry and the quiet corner.** All four statues fire on the second play frame (their timers start at 0); the empty slot that plays the shooter takes the first fireball at the last shooting statue's point, so two fireballs come from the bottom-left statue and none from the top-right (trace: fireballs at (`$28`, `$64`), (`$CC`, `$BC`), (`$28`, `$C0`) and (`$24`, `$C0`)). After that a Link inside one statue's `$18`-pixel box silences that statue only (trace: held at (`$30`, `$6D`) for 4000 frames, that statue fired none of its own, the other three 50, 36 and 46). [`Statue_Update`](../src/bank4/statues.asm#L86), [`Fireball_Shoot`](../src/bank4/monster-shots-fireballs.asm#L58)
+- **`$4F`, the magic shield and a fireball passing beside Link.** A statue fireball always moves on both axes, so with the magic shield Link also blocks one going past his side by facing against its vertical part (trace: a fireball 3 pixels below Link's row moving right and up was blocked with Link facing down or left). [`Fireball_Update`](../src/bank4/monster-shots-fireballs.asm#L286), [`Link_CheckMonsterTouch_NoReset`](../src/bank1/link-collision-harm.asm#L73)
 - **`$3E` (Moldorm).** Two worms fly through the room with no regard for tiles. Walking straight north took 138 frames and one half-heart touch (trace). Killing it (10 segment kills, 20 wooden sword hits) is optional and gives the key. [`Moldorm_Update`](../src/bank4/moldorm.asm#L59), [`Moldorm_Init`](../src/bank4/moldorm-init.asm#L38)
 - **`$3E`, the short way to its key.** The Moldorm is a non-recurring type: once one worm's head has died (5 kills on that worm) and Link leaves, the room is saved as cleared. On the next entry it is empty and the key lies in the open (trace, with the head's death forced). [`RoomHistory_SaveKillCountUW`](../src/bank5/room-history-uw.asm#L110)
 - **Red Goriyas drop bombs**: they are in drop group 2, whose table holds a bomb in three of ten kill-cycle columns. See "Drop tables" in [enemies.md](../enemies.md). [`Drop_Group2Types`](../src/bank4/drop-items.asm#L111), [`Drop_ItemTable`](../src/bank4/drop-items.asm#L132)
