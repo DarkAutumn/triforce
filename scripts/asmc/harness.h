@@ -44,5 +44,8 @@ int in_domain(int target, const u8 in[4]);
  * leaves selected (its last `JMP Mmc1_SwitchBank`), or the caller's back. */
 int bank_enter(int bank);
 void bank_leave(int bank);
+/* At a translated callee's entry (wraps.c): `ok` = its domain (accepted.tsv rows) holds. Outside it, a swept or
+ * forced case is counted outside ("enters NAME outside its domain"); a played one fails. */
+void callee_domain(const char *name, int ok);
 
 #endif
