@@ -1,4 +1,4 @@
-/* bank7/room-item-draw.c: src/bank7/room-item-draw.asm as pseudo-C.
+/* bank7/room-item-draw.c: asm/bank7/room-item-draw.asm as pseudo-C.
  *
  * Drawing items: the room item (object slot $13), carried by the monster in slot 1 when that is a Like-Like,
  * Stalfos or Gibdo; any item object by item id; an inventory item by item slot; the palette and the flashing.

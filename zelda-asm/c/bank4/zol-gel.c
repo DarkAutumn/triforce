@@ -1,4 +1,4 @@
-/* bank4/zol-gel.c: src/bank4/zol-gel.asm as pseudo-C.
+/* bank4/zol-gel.c: asm/bank4/zol-gel.asm as pseudo-C.
  *
  * The Zol (type $13): walks a square at a time with pauses; a hit that leaves it alive splits it into two
  * child Gels, at once or after sliding away. The Gel (ChildGel, Gel): a child first dashes away from the

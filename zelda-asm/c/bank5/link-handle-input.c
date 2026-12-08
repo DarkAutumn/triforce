@@ -1,4 +1,4 @@
-/* bank5/link-handle-input.c: src/bank5/link-handle-input.asm as pseudo-C.
+/* bank5/link-handle-input.c: asm/bank5/link-handle-input.asm as pseudo-C.
  *
  * Link's input in play mode: the A (sword) and B (item) presses, then the rules that turn the held
  * directions into his facing (ObjDir) and moving direction (ObjInputDir), and his walking speed.

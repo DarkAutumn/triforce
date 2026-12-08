@@ -1,4 +1,4 @@
-/* bank4/orbit-rotation-math.c: src/bank4/orbit-rotation-math.asm as pseudo-C.
+/* bank4/orbit-rotation-math.c: asm/bank4/orbit-rotation-math.asm as pseudo-C.
  *
  * Orbit movement for Patra's children and the pond fairy's hearts: a step along a circle from the angle
  * (32 steps a circle, ObjAngleWhole $00-$1F, plus a fraction byte), the shift multiply it uses, and the

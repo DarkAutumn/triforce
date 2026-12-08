@@ -1,4 +1,4 @@
-/* bank5/mode11-death-init.c: src/bank5/mode11-death-init.asm as pseudo-C.
+/* bank5/mode11-death-init.c: asm/bank5/mode11-death-init.asm as pseudo-C.
  *
  * The init half of the death mode ($11), run every frame until it starts the update: step 0 freezes the
  * room and starts Link's 33-frame flash; step 1 waits it out, sets up the death sequence (the death fade

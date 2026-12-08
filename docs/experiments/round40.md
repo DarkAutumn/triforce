@@ -1040,7 +1040,7 @@ is the same: the strip of tile rows 4-5 runs from the W edge to column 27 under 
 
 From 0x1f's first playable frame, **hold E along Y $5D to X $80 (96 frames), then N through the wall gap** (X $80 is
 the gap's only column; Link reaches the top, Y $3D, about 25 frames later and the scroll to 0x0f follows). No pause.
-What the Peahats do (zelda-asm/enemies.md "Peahat"; spawn spots by `asm:Spawn_AssignPositions`, entered from W: seven
+What the Peahats do (zelda-asm/docs/enemies.md "Peahat"; spawn spots by `asm:Spawn_AssignPositions`, entered from W: seven
 spots, six Peahats from the room's spawn cycle): each starts facing up at speed `$1F` and speeds up for 129 frames
 (`asm:Peahat_Init`, `asm:Flyer_State0SpeedUp`; it flies over tiles). The one on ($50, $5D) sits on the strip and has
 risen off it when Link passes under; the one on ($80, $7D) rises up X $80, the gap's column, and reaches the strip at
@@ -1487,9 +1487,9 @@ against the monsters' chase target; find the hotspot's bounds and check it again
 behind a switch (where the monsters are sent; a monster may turn at Link at its next grid point), the second proven
 against real play as the threat lane was; and, without a reward, what could carry the lesson further.
 
-### The audit (`zelda-asm/mechanics.md` "Who chases what"; the owner's table in `docs/owner/darknuts.md`)
+### The audit (`zelda-asm/docs/mechanics.md` "Who chases what"; the owner's table in `docs/owner/darknuts.md`)
 
-Every moving monster's update routine was read (a scout's first pass, `asm:` labels checked against `src/`). The
+Every moving monster's update routine was read (a scout's first pass, `asm:` labels checked against `asm/`). The
 table, by rule (turn chance = per decision at a grid point):
 
 | type | routine | target read | rule | turn chance | clumps |
@@ -2188,7 +2188,7 @@ stored states still hold the old writer's bytes, whether play could have made th
 
 ### What the game's code writes into `$66F` / `$670`
 
-Every write of `HeartValues` / `HeartPartial` in `zelda-asm/src` (the low nibble counts the full hearts BESIDES the
+Every write of `HeartValues` / `HeartPartial` in `zelda-asm/asm` (the low nibble counts the full hearts BESIDES the
 partial one):
 - **Hits** (`asm:Link_BeHarmed`): the damage is whole hearts `[0D]` and a fraction `[0E]`; from
   `Damage_ObjTypeDamageToLink` the fraction is only $00 or $80 (and Link's own fire $80), halved once per ring grade
@@ -4940,7 +4940,7 @@ says what the plan leaves alive in the room: `true` every monster this visit mak
 shared blocks' steps too (`d2first` reads nothing from it). `zelda::game_map::StepClear` parses it; the loader checks
 the values against the route data (a shutter exit, a room without monsters or `treasure: clear` must be `true`, `N`
 below the room's monsters, `carriers: fight` not `true`); `_native.route_steps` serves it; the walk refuses a route
-without it. Derived from the ROM's room data (zelda-asm/data `levelblock-uw-*-q1.md`: shutter doors, the room item
+without it. Derived from the ROM's room data (zelda-asm/docs `levelblock-uw-*-q1.md`: shutter doors, the room item
 that appears when all are dead, push-block stairs), not game.yaml's `trigger`. The lead confirmed the values and the
 decided steps: 3x5b S `1` (carriers: fight); 3x4a E, 3x5b W, 7x1b W, 8x3f W, 9x16 S `true` (the bomb floor); 3x59 S,
 1x23 W and the Olive Garden out of its cellar `true` (cleared earlier and still in the room history, so the game makes

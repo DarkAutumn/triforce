@@ -4,14 +4,14 @@ Every RAM/SRAM variable that v1 reads, plus the disassembly variables needed to 
 One row per candidate observation feature.
 
 **Citation keys**
-- `asm:<Name>` → a label or RAM symbol in `zelda-asm/` (the annotated disassembly in this repository); resolve it with `python zelda-asm/tools/asm.py where <Name>`. RAM symbol names are defined in `zelda-asm/src/*.inc` and listed by address in `zelda-asm/index/ram.md`.
+- `asm:<Name>` → a label or RAM symbol in `zelda-asm/` (the annotated disassembly in this repository); resolve it with `python zelda-asm/tools/asm.py where <Name>`. RAM symbol names are defined in `zelda-asm/asm/*.inc` and listed by address in `zelda-asm/docs/ram.md`.
 - `v1 file` → `triforce/<file>` on this repository's `v2-stable-retro` branch, the Python project this one replaced (`gd.txt` = `zelda_game_data.txt`, `data.json` = v1's retro integration variable table; this repo's equivalent is `crates/zelda/src/vars.rs`, `ram.md` = `docs/ram.md`).
 - `ss <name>` → value observed by loading savestate `<name>.state` in this repo, stepping no-op until `GameMode=5`, and reading RAM. Historical: these observations were made in Phase 0 on the old stable-retro 1.0.1 savestates (since replaced by `TFZSTATE` files in `triforce/states/`, read with `triforce._native.Game`).
 
 **Address space.** `Game.ram()` (`triforce._native`) returns 10240 bytes: index `0x000–0x7FF` = CPU RAM `$0000–$07FF`; index `0x800–0x27FF` = cartridge SRAM `$6000–$7FFF`. So **SRAM address `A` is at `ram()[A - 0x5800]`** (v1's `tile_layout` at index `0xD30` is `PlayAreaTiles $6530`). Verified: attribute bytes read this way decode to door layouts that match RAM door state in ss `1_35e`, `1_42e` (see §R.9).
 
 **Object slot indices** (fiskbit notes in v1 `ram.md`, confirmed by asm and ss): `0` Link · `1–$B` monsters/projectiles/dropped items (`asm:Obj_FindEmptyMonsterSlot` searches `$B..1`) · `$B` is also the *tile-object* slot (push block, OW rock wall/tree; `asm:PushBlock_FindAndCreate`, `asm:Secret_Trigger5BlockStairs` "LDX #$0B ; Tile object slot") · `$C` see open questions · `$D` sword · `$E` beam/rod shot · `$F` boomerang/bait · `$10,$11` bomb/fire · `$12` arrow/rod · `$13` room item ("treasure"). Table address for slot `i` = base + `i`.
-> The upstream disassembly's `; TRIFORCE:` slot comment (in what is now `zelda-asm/src/Variables.inc`, corrected there; see `asm:ObjState`) said sword = slot `$0B`, beam = `$0E`, and was wrong: `ObjState+$0D = $B9` is the sword slot (v1 `sword_animation`), and `$0B` is the tile-object slot.
+> The upstream disassembly's `; TRIFORCE:` slot comment (in what is now `zelda-asm/asm/Variables.inc`, corrected there; see `asm:ObjState`) said sword = slot `$0B`, beam = `$0E`, and was wrong: `ObjState+$0D = $B9` is the sword slot (v1 `sword_animation`), and `$0B` is the tile-object slot.
 
 Encoding vocabulary: `categorical(n)` · `ordinal/scale (÷max)` · `bitfield` · `timer (÷max)` · `position (÷max)`. Positions: x ∈ 0–255 (÷255); y play area is 64–239 (rows start at `$40`, `asm:Tile_GetAheadOfObj`), normalize `(y−64)/176`.
 
@@ -31,7 +31,7 @@ Encoding vocabulary: `categorical(n)` · `ordinal/scale (÷max)` · `bitfield` �
 | `$5A` UndergroundExitType | nonzero while stepping out of cave/dungeon/cellar; blocks re-entering (`Warp_CheckUnderLink`) | bitfield/flag | OW, transitions | maybe — v1 uses to mask cave re-entry | asm:Warp_CheckUnderLink; v1 data.json `underground_exit_type` |
 | `$620` CurRoomHistoryIndex, `$621–$626` RoomHistory | ring of last 6 rooms visited (searched `LDY #$05`); used to restore partial kill counts | categorical(128)×6 | both | no — use explicit room flags instead | asm:RoomHistory_ModifyObjCountOW, asm:RoomHistory_ModifyObjCountUW; v1 ram.md |
 | `$6BB1` LevelInfo_LevelNumber, `$6BAD` LevelInfo_StartRoomId, `$6BAE` LevelInfo_TriforceRoomId, `$6BBC` LevelInfo_BossRoomId, `$6BB2..` LevelInfo_CellarRoomIdArray (SRAM) | current level's static info (ss `1_*`: start $73, triforce $36, boss $35; ss `2_7dn`: start $7D, triforce $0D, boss $0E) | categorical | dungeon (OW block has start $77) | no — static; use for `is_boss_room`, `is_triforce_room` derived bits (maybe) | asm:LevelInfo_LevelNumber, asm:LevelInfo_StartRoomId, asm:LevelInfo_TriforceRoomId, asm:LevelInfo_BossRoomId, asm:LevelInfo_CellarRoomIdArray; ss |
-| `$6BAF/$6BB0` LevelInfo_WorldFlagsAddr (SRAM) | pointer to this level's 128-byte room-flag block: OW `$067F`, L1–L6 `$06FF` (ss); L7–9 `$077F` (`asm:WorldFlags`; `zelda-asm/data/levelinfo.md`) | pointer | both | no — decoder input | asm:RoomFlags_Get, asm:WorldFlags; ss |
+| `$6BAF/$6BB0` LevelInfo_WorldFlagsAddr (SRAM) | pointer to this level's 128-byte room-flag block: OW `$067F`, L1–L6 `$06FF` (ss); L7–9 `$077F` (`asm:WorldFlags`; `zelda-asm/docs/levelinfo.md`) | pointer | both | no — decoder input | asm:RoomFlags_Get, asm:WorldFlags; ss |
 
 ## 2. Link
 
@@ -111,7 +111,7 @@ v1 reads slots 0–$B (12 bytes) of each table (gd.txt `[tables]`); add slot `$1
 | `$4BF+i` ObjAttr | 1 custom collision, 2 thin frame, 4 custom sprite, 8 attr override, $20 no weapon collision, $40 thin (8×16), $80 no reverse on Link hit | bitfield(7) | both | maybe — "hurts-on-touch/killable" proxy | ram.md (fiskbit `dynamic_properties`); asm:Obj_InitTileObjOrItem |
 | `$49E+i` ObjCollidedTile | tile number found by the object's last tile collision test (the tile ahead in its moving direction; in the OW walkable tiles are stored as `$26`) | categorical(256) | both | no | asm:ObjCollidedTile |
 | `$394+i`, `$3BC+i`, `$3D0+i`, `$3E4+i`, `$3F8+i`, `$380+i` | grid offset, speed, anim counter/frame, input dir, moving limit | various | both | no — use Δposition instead | asm:ObjGridOffset, asm:ObjQSpeedFrac, asm:ObjAnimCounter, asm:ObjAnimFrame, asm:ObjInputDir, asm:ObjMovingLimit |
-| `$412–$478` (+i) | per-type scratch (Wallmaster step, Gohma eye, Aquamentus fireball offset, push-block push timer `$41D` etc.) | per type | both | no (generic); maybe boss-specific later | `zelda-asm/src/ObjVars.inc` (e.g. asm:PushBlock_ObjPushTimer) |
+| `$412–$478` (+i) | per-type scratch (Wallmaster step, Gohma eye, Aquamentus fireball offset, push-block push timer `$41D` etc.) | per type | both | no (generic); maybe boss-specific later | `zelda-asm/asm/ObjVars.inc` (e.g. asm:PushBlock_ObjPushTimer) |
 | `$486–$490` | v1 `obj_health_1..b` | — | — | — | **v1 bug**: gd.txt names `0x491/0x492` as health_b/c; `$492` is ObjUninitialized. data.json uses `0x490/0x491`. Use `$485+i`, i≤$B |
 | `$627` WorldKillCount | kills since Link last took damage (v1 `kill_streak`); 16th kill → fairy drop | ordinal (÷16) | both | maybe | asm:Link_BeHarmed@ResetHelp (reset on damage), asm:Drop_SetUpItem@LookUpItem |
 | `$50` HelpDropCount, `$51` IsHelpDropBomb | kills toward guaranteed drop (10 → 5 rupees, or bomb if killed by bomb) | ordinal / bool | both | no | asm:Damage_KillMonster, asm:Drop_SetUpItem@LookUpItem |
@@ -378,7 +378,7 @@ RAM agrees in ss `1_35e`: `CurOpenedDoors=$05` (S key door + E shutter), `flags[
 
 # Open questions / unverified
 
-1. **Answered:** the level 7–9 room-flag block is at `$077F` (`asm:WorldFlags`: `$67F` overworld, `$6FF` levels 1–6, `$77F` levels 7–9; the level info blocks of levels 7–9 hold `$077F`, `zelda-asm/data/levelinfo.md`). Was: inferred from the `$67F–$7FF` copy loop, `asm:Mode1Menu_Update_Sub1Load@CopyWorldFlags`; not on milestone.
+1. **Answered:** the level 7–9 room-flag block is at `$077F` (`asm:WorldFlags`: `$67F` overworld, `$6FF` levels 1–6, `$77F` levels 7–9; the level info blocks of levels 7–9 hold `$077F`, `zelda-asm/docs/levelinfo.md`). Was: inferred from the `$67F–$7FF` copy loop, `asm:Mode1Menu_Update_Sub1Load@CopyWorldFlags`; not on milestone.
 2. **Answered:** door types 2/3 ("false wall") let Link through after he pushes for a `$18`-frame timer (`asm:Door_TouchFalseWall`); type 6 ("key 2") uses the same handler as 5 (`asm:Door_TouchKey`, `asm:Door_Touch_JumpTable`). See R.2.
 3. D1 room `$22` has push-block bit set but trigger 0; how the bow-cellar stairs are revealed (and v1's `1 13 stair` row; attrs of `$13` in the L1–6 grid look like another dungeon's room) — check with RouteSurvey/route data.
 4. **Answered (the scan):** `asm:Secret_UpdateRoomAllDead` reads `ObjType+1+Y` for `Y = CurObjIndex ($B)` down to 0, so the all-dead scan covers slots `$0C`..`$01`. `Obj_FindEmptyMonsterSlot` only hands out `$B..$1`; whether anything else ever puts a type in slot `$C` was not checked.

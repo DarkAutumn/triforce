@@ -1,4 +1,4 @@
-/* bank5/room-history-ow.c: src/bank5/room-history-ow.asm as pseudo-C.
+/* bank5/room-history-ow.c: asm/bank5/room-history-ow.asm as pseudo-C.
  *
  * The submode dispatch of the inits of modes $B (enter a cave), $C (the shortcut stairs cave) and 9 (enter a
  * cellar); the overworld side of the room history: how many monsters a room makes on entry and how its kills

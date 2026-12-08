@@ -3945,11 +3945,11 @@ void Mode2Load_Update_Full(void);  /* clobbers X */
 /* ---- bank6/level-blocks-common-data ---- */
 
 #define Level_BlockOW (&MEM[0x8400])  /* asm:Level_BlockOW  bank 6 $8400; DATA: overworld level block, both quests (768 bytes: arrays A-F x 128 rooms). */
-#define Level_BlockUW1to6Q1 (&MEM[0x8700])  /* asm:Level_BlockUW1to6Q1  bank 6 $8700; DATA: level block of levels 1-6, Q1 (768 bytes). Listing: data/levelblock-uw-1to6-q1.md. */
-#define Level_BlockUW7to9Q1 (&MEM[0x8A00])  /* asm:Level_BlockUW7to9Q1  bank 6 $8A00; DATA: level block of levels 7-9, Q1 (768 bytes). Listing: data/levelblock-uw-7to9-q1.md. */
-#define Level_BlockUW1to6Q2 (&MEM[0x8D00])  /* asm:Level_BlockUW1to6Q2  bank 6 $8D00; DATA: level block of levels 1-6, Q2 (768 bytes). Listing: data/levelblock-uw-1to6-q2.md. */
-#define Level_BlockUW7to9Q2 (&MEM[0x9000])  /* asm:Level_BlockUW7to9Q2  bank 6 $9000; DATA: level block of levels 7-9, Q2 (768 bytes). Listing: data/levelblock-uw-7to9-q2.md. */
-#define Level_InfoOW (&MEM[0x9300])  /* asm:Level_InfoOW  bank 6 $9300; DATA: level info of the overworld (252 bytes, LevelInfo_* layout). Listing: data/levelinfo.md. */
+#define Level_BlockUW1to6Q1 (&MEM[0x8700])  /* asm:Level_BlockUW1to6Q1  bank 6 $8700; DATA: level block of levels 1-6, Q1 (768 bytes). Listing: docs/levelblock-uw-1to6-q1.md. */
+#define Level_BlockUW7to9Q1 (&MEM[0x8A00])  /* asm:Level_BlockUW7to9Q1  bank 6 $8A00; DATA: level block of levels 7-9, Q1 (768 bytes). Listing: docs/levelblock-uw-7to9-q1.md. */
+#define Level_BlockUW1to6Q2 (&MEM[0x8D00])  /* asm:Level_BlockUW1to6Q2  bank 6 $8D00; DATA: level block of levels 1-6, Q2 (768 bytes). Listing: docs/levelblock-uw-1to6-q2.md. */
+#define Level_BlockUW7to9Q2 (&MEM[0x9000])  /* asm:Level_BlockUW7to9Q2  bank 6 $9000; DATA: level block of levels 7-9, Q2 (768 bytes). Listing: docs/levelblock-uw-7to9-q2.md. */
+#define Level_InfoOW (&MEM[0x9300])  /* asm:Level_InfoOW  bank 6 $9300; DATA: level info of the overworld (252 bytes, LevelInfo_* layout). Listing: docs/levelinfo.md. */
 #define Level_InfoUW1 (&MEM[0x93FC])  /* asm:Level_InfoUW1  bank 6 $93FC; DATA: level info of level 1 (252 bytes); in Q2 the RAM copy is patched from offset $29 on. */
 #define Level_InfoUW2 (&MEM[0x94F8])  /* asm:Level_InfoUW2  bank 6 $94F8; DATA: level info of level 2 (252 bytes); patched in Q2 like level 1. */
 #define Level_InfoUW3 (&MEM[0x95F4])  /* asm:Level_InfoUW3  bank 6 $95F4; DATA: level info of level 3 (252 bytes); patched in Q2 like level 1. */

@@ -1,4 +1,4 @@
-/* bank1/modeb-cave-save-sprites.c: src/bank1/modeb-cave-save-sprites.asm as pseudo-C (code bank 1, run from
+/* bank1/modeb-cave-save-sprites.c: asm/bank1/modeb-cave-save-sprites.asm as pseudo-C (code bank 1, run from
  * RAM).
  *
  * Small helpers of the common code: sound requests (sample, effect, the boomerang's whirr), the cave entry

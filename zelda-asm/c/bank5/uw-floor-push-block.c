@@ -1,4 +1,4 @@
-/* bank5/uw-floor-push-block.c: src/bank5/uw-floor-push-block.asm as pseudo-C.
+/* bank5/uw-floor-push-block.c: asm/bank5/uw-floor-push-block.asm as pseudo-C.
  *
  * Lays out the floor of a dungeon room (12 x 7 squares of 2 x 2 tiles) from its room layout and the dungeon
  * column heaps, and creates the push block object for rooms flagged with one.

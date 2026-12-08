@@ -1,4 +1,4 @@
-/* bank7/status-bar-lift-item.c: src/bank7/status-bar-lift-item.asm as pseudo-C.
+/* bank7/status-bar-lift-item.c: asm/bank7/status-bar-lift-item.asm as pseudo-C.
  *
  * The status bar's B item and sword, with the repair of a selection whose slot has become empty; and Link
  * holding up an item he has just taken (the lift).

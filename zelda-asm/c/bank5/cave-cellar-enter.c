@@ -1,4 +1,4 @@
-/* bank5/cave-cellar-enter.c: src/bank5/cave-cellar-enter.asm as pseudo-C.
+/* bank5/cave-cellar-enter.c: asm/bank5/cave-cellar-enter.asm as pseudo-C.
  *
  * The init steps shared by the cave and cellar modes (9 enter a cellar, $A leave a cave or cellar, $B enter
  * a cave, $C a shortcut cave): sprites, palette fades, attributes, Link's walk in. Palette fades run only in

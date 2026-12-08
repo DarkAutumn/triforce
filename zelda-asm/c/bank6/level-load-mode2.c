@@ -1,4 +1,4 @@
-/* bank6/level-load-mode2.c: src/bank6/level-load-mode2.asm as pseudo-C.
+/* bank6/level-load-mode2.c: asm/bank6/level-load-mode2.asm as pseudo-C.
  *
  * How level data reaches RAM: the mode 2 routines that copy a level block (768 bytes of room attributes)
  * and a level info block to RAM, the power-on copy of the common data block, and the second-quest patches

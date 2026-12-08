@@ -1,4 +1,4 @@
-/* bank5/mode7-scroll-update.c: src/bank5/mode7-scroll-update.asm as pseudo-C.
+/* bank5/mode7-scroll-update.c: asm/bank5/mode7-scroll-update.asm as pseudo-C.
  *
  * The update steps of mode 7 (scrolling to the next room): set up the scroll start, scroll one step a frame
  * while the new room's tiles are copied into NT 0, send its attributes, and hand over to mode 4. Order:

@@ -1,4 +1,4 @@
-/* bank5/mode11-death.c: src/bank5/mode11-death.asm as pseudo-C.
+/* bank5/mode11-death.c: asm/bank5/mode11-death.asm as pseudo-C.
  *
  * The update half of the death mode ($11), thirteen steps selected by GameSubmode: the room is redrawn in
  * nametable 2 for the death palette, Link spins four times, the room fades, Link turns grey and becomes a

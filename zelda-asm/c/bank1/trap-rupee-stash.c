@@ -1,4 +1,4 @@
-/* bank1/trap-rupee-stash.c: src/bank1/trap-rupee-stash.asm as pseudo-C (code bank 1).
+/* bank1/trap-rupee-stash.c: asm/bank1/trap-rupee-stash.asm as pseudo-C (code bank 1).
  *
  * The dungeon blade traps (one generator object in slot 1 becomes six or four traps at fixed spots) and
  * the room of ten rupees (one stash object becomes ten rupees in a diamond). Link's weapons cannot touch a

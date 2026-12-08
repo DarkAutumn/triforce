@@ -24,9 +24,6 @@ crates/zcore/test_results/
 htmlcov/
 /screens/
 
-# zelda-asm: build outputs, blobs cut from the ROM, scratch
-zelda-asm/bin/
-zelda-asm/obj/
-zelda-asm/ext/
-zelda-asm/src/dat/*.dat
+# zelda-asm: blobs cut from the ROM, scratch
+zelda-asm/asm/dat/*.dat
 zelda-asm/work/

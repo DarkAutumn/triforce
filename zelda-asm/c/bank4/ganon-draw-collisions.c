@@ -1,4 +1,4 @@
-/* bank4/ganon-draw-collisions.c: src/bank4/ganon-draw-collisions.asm as pseudo-C.
+/* bank4/ganon-draw-collisions.c: asm/bank4/ganon-draw-collisions.asm as pseudo-C.
  *
  * Ganon (type $3E): his 32x32 body, the death burst (8 clouds closing in, 8 rays flying out), the ashes,
  * his palettes, his collision rules (the sword while blue and invisible, the silver arrow while brown) and

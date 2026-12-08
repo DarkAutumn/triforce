@@ -138,7 +138,7 @@ def cellar_lines(level, cellar: int, names: dict[int, str]) -> list[str]:
 
 def level_text(game, lv: int, names: dict[int, str]) -> str:
     level = romdata.Level(game, lv)
-    lines = [f'# --- Dungeon {lv} (level {lv}) (scripts/level_rooms.py from the ROM; zelda-asm/levels/level-{lv}.md) ---']
+    lines = [f'# --- Dungeon {lv} (level {lv}) (scripts/level_rooms.py from the ROM; zelda-asm/docs/level-{lv}.md) ---']
     for room_id in level.rooms:
         lines += room_lines(game, level, room_id, names)
     for cellar in level.cellars:
@@ -156,7 +156,7 @@ def main(argv=None) -> int:
     if args.rom is None:
         from triforce.paths import rom  # pylint: disable=import-outside-toplevel
         args.rom = rom()
-    game = romdata.Game(romdata.Source(str(root), romdata.load_prg(args.rom), str(root / 'data')))
+    game = romdata.Game(romdata.Source(str(root), romdata.load_prg(args.rom), str(root / romdata.asm.DOCS_DIR)))
     names = enemy_names()
     text = ''.join(level_text(game, lv, names) for lv in args.levels)
     if not args.append_to:

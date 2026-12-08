@@ -1,4 +1,4 @@
-/* bank5/ow-shortcut-map-square.c: src/bank5/ow-shortcut-map-square.asm as pseudo-C.
+/* bank5/ow-shortcut-map-square.c: asm/bank5/ow-shortcut-map-square.asm as pseudo-C.
  *
  * Overworld stairs put back when a room is laid out (a room whose rock or gravestone was pushed, a room reached
  * by shortcut stairs: room flag bit 5); one 16 x 16 square of the play area tile map rewritten under a tile

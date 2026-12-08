@@ -1,4 +1,4 @@
-/* bank4/aquamentus.c: src/bank4/aquamentus.asm as pseudo-C.
+/* bank4/aquamentus.c: asm/bank4/aquamentus.asm as pseudo-C.
  *
  * Aquamentus (type $3D), the dragon at the right of its room: it paces left and right 1 pixel every 8
  * frames between X $87 and $C8, breathes volleys of three fireballs that fan out, and opens its mouth for

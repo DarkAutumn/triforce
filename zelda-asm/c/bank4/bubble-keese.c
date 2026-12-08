@@ -1,4 +1,4 @@
-/* bank4/bubble-keese.c: src/bank4/bubble-keese.asm as pseudo-C.
+/* bank4/bubble-keese.c: asm/bank4/bubble-keese.asm as pseudo-C.
  *
  * The Bubble (types $2B flashing, $2C, $2D): a wanderer no weapon touches, which blocks or unblocks Link's
  * sword when it touches him. The Keese (types $1B blue, $1C red, $1D black): init, update and the flight

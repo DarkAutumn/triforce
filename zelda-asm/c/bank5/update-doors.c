@@ -1,4 +1,4 @@
-/* bank5/update-doors.c: src/bank5/update-doors.asm as pseudo-C.
+/* bank5/update-doors.c: asm/bank5/update-doors.asm as pseudo-C.
  *
  * Carrying out a door command in a dungeon room (TriggeredDoorCmd, TriggeredDoorDir): two steps 8 frames
  * apart (DoorTimer), each sending the door's 2x2 passage tiles to the screen; after the second the saved

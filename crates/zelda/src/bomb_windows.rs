@@ -20,8 +20,8 @@
 //! stream recorded at each decision (the objective FIGHT, the bomb rule; `env::bomb_windows::StepFacts`), and the
 //! cheated bombs come from its EDITS (`env::bomb_windows::BombFrames`). Nothing counts during play.
 //!
-//! The game's rules (zelda-asm `src/bank4/drop-items.asm`, `src/bank7/object-update-table.asm`,
-//! `src/bank1/weapon-damage-death.asm`):
+//! The game's rules (zelda-asm `asm/bank4/drop-items.asm`, `asm/bank7/object-update-table.asm`,
+//! `asm/bank1/weapon-damage-death.asm`):
 //! - `$50` HelpDropCount goes up when the killing hit lands (asm:Damage_KillMonster, to `$0A`); harm
 //!   (asm:Link_BeHarmed) zeroes it, `$51` and `$627` WorldKillCount. `$51` is set only by the bomb kill that takes
 //!   `$50` to `$0A`.
@@ -689,7 +689,7 @@ pub struct BombWindows {
     forced: Followed,
     carried: Followed,
     /// The `armed` window whose forced drop has not fallen yet (Dodongo's death arms one too, zelda-asm
-    /// `src/bank4/dodongo.asm`: not the metric's).
+    /// `asm/bank4/dodongo.asm`: not the metric's).
     armed_pending: Option<usize>,
     /// The last counted frame and Link's own bombs then.
     prev: Option<(Arc<GameView>, i32)>,

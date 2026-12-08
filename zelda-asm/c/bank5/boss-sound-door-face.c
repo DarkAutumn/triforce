@@ -1,4 +1,4 @@
-/* bank5/boss-sound-door-face.c: src/bank5/boss-sound-door-face.asm as pseudo-C.
+/* bank5/boss-sound-door-face.c: asm/bank5/boss-sound-door-face.asm as pseudo-C.
  *
  * The looping boss roar heard in dungeon rooms near a living boss, and the helper that copies one door face
  * tile into the dynamic transfer buffer. (The 174 bytes of $FF filler between them are not code.)

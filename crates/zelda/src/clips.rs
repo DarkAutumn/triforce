@@ -1,4 +1,4 @@
-//! The grid-point skip as an option (round 21; `zelda-asm/mechanics.md`, "# Screen wrap (overworld)" and
+//! The grid-point skip as an option (round 21; `zelda-asm/docs/mechanics.md`, "# Screen wrap (overworld)" and
 //! "# Grid-point skip: block clip, ladder clip and their run-up").
 //!
 //! One frame of perpendicular input 5 pixels short of a grid point T, in the right sub-pixel cadence, lets Link cross

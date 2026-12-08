@@ -1,4 +1,4 @@
-/* bank5/underworld-secrets.c: src/bank5/underworld-secrets.asm as pseudo-C.
+/* bank5/underworld-secrets.c: asm/bank5/underworld-secrets.asm as pseudo-C.
  *
  * Dungeon room secrets, checked every frame of play: the "no monsters left" test, and the eight secret
  * trigger types (room attribute F bits 2-0) that open the shutters, kill a ringleader's followers, turn a

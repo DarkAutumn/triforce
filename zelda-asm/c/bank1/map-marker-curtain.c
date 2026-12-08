@@ -1,4 +1,4 @@
-/* bank1/map-marker-curtain.c: MINI-PILOT, the 16-bit adders of src/bank1/map-marker-curtain.asm.
+/* bank1/map-marker-curtain.c: MINI-PILOT, the 16-bit adders of asm/bank1/map-marker-curtain.asm.
  * They show an ADC/INC pair on a low and a high byte as one 16-bit addition (W16 / SetW16 in zelda.h).
  */
 #include "../zelda.h"

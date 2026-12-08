@@ -1,4 +1,4 @@
-/* bank4/statues.c: src/bank4/statues.asm as pseudo-C.
+/* bank4/statues.c: asm/bank4/statues.asm as pseudo-C.
  *
  * Dungeon statues that shoot fireballs at Link. They are not objects: Statue_Update runs once a frame in
  * any dungeon room, and only two room layouts have shooting statues; the same code makes the two fires

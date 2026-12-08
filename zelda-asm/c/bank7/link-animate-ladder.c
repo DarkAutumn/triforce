@@ -1,4 +1,4 @@
-/* bank7/link-animate-ladder.c: src/bank7/link-animate-ladder.asm as pseudo-C.
+/* bank7/link-animate-ladder.c: asm/bank7/link-animate-ladder.asm as pseudo-C.
  *
  * Link's end-of-frame step, after the move: a finished grid step is set back to 0, the ladder is laid down
  * at water, the warps under Link are checked (stairs, caves, level entrances), then Link is animated and

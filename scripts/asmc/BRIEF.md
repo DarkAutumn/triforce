@@ -20,11 +20,11 @@ Edit only:
 - your routines' rows of zelda-asm/c/names.tsv (kept sorted by routine), and your rows of zelda-asm/c/accepted.tsv;
 - new constants in zelda-asm/c/objects.h, directions.h, modes.h, input.h, ppu.h (README "Names"), and
   preconditions in zelda-asm/c/preconditions.h, in the commit of the file that needs them.
-Never: zelda-asm/c/zelda.h or ram.h by hand (generated), zelda-asm/src/, scripts/asmc/, crates/. Never commit
+Never: zelda-asm/c/zelda.h or ram.h by hand (generated), zelda-asm/asm/, scripts/asmc/, crates/. Never commit
 zelda.h: regenerate it in your worktree to compile and prove; the lead regenerates it at the merge.
 
 # Each file, in order
-1. Read zelda-asm/src/bank<N>/<topic>.asm whole: header, KEY FACTS, every routine and its comments.
+1. Read zelda-asm/asm/bank<N>/<topic>.asm whole: header, KEY FACTS, every routine and its comments.
 2. Write zelda-asm/c/bank<N>/<topic>.c: every global code label of the file, in source order, each with the
    header comment (label, bank, address, asm: citation, summary). Names and constants per README.
 3. Prototypes: `python3 scripts/asmc/protos.py` regenerates zelda.h; give your routines' parameters and results

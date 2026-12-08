@@ -1,4 +1,4 @@
-/* bank4/rope.c: src/bank4/rope.asm as pseudo-C.
+/* bank4/rope.c: asm/bank4/rope.asm as pseudo-C.
  *
  * The Rope (type $28): its HP by quest, and its update: walks slowly, turns at random, and rushes at
  * three times the speed when Link lines up with it.

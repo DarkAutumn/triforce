@@ -1,4 +1,4 @@
-/* bank5/submenu-map.c: src/bank5/submenu-map.asm as pseudo-C.
+/* bank5/submenu-map.c: asm/bank5/submenu-map.asm as pseudo-C.
  *
  * The dungeon map sheet of the item submenu, built one row of 16 room marks per call while the submenu
  * scrolls in: a visited room (room flag bit $20) shows its passable sides, any other room a blank. The sheet

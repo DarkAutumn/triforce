@@ -1,4 +1,4 @@
-/* bank1/sword-bomb-arrow-collision.c: src/bank1/sword-bomb-arrow-collision.asm as pseudo-C (code bank 1, run
+/* bank1/sword-bomb-arrow-collision.c: asm/bank1/sword-bomb-arrow-collision.asm as pseudo-C (code bank 1, run
  * from RAM).
  *
  * The per-weapon entries of the monster-vs-weapon test: sword shot and magic shot, bomb blast and fire,

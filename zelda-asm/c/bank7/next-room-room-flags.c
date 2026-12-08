@@ -1,4 +1,4 @@
-/* bank7/next-room-room-flags.c: src/bank7/next-room-room-flags.asm as pseudo-C.
+/* bank7/next-room-room-flags.c: asm/bank7/next-room-room-flags.asm as pseudo-C.
  *
  * The compass (Triforce) marker on the status bar map; the room Link scrolls into, picked from the direction
  * he faces and the door type on that side; the room flag byte (read, mark visited). Util_BitMasks, the

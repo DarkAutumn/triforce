@@ -1,4 +1,4 @@
-/* bank7/tile-obj-tiles.c: src/bank7/tile-obj-tiles.asm as pseudo-C.
+/* bank7/tile-obj-tiles.c: asm/bank7/tile-obj-tiles.asm as pseudo-C.
  *
  * The room's unique id (its dungeon layout id), and changing background tiles during play: the 2 x 2 tiles
  * under a tile object (push block, rock, armos, revealed stairs) on screen and in the tile map; the whole tile

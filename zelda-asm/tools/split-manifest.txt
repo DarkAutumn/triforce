@@ -1,4 +1,4 @@
-# bank | first global label | upstream line | chunk file (src/bankN/<file>.asm) | topic [| start=N]
+# bank | first global label | upstream line | chunk file (asm/bankN/<file>.asm) | topic [| start=N]
 # Used once by `asm.py split` to cut the upstream bank files (Z_0N.asm) into chunk files. Kept as a record.
 0 | SongTable | 9 | song-data | Song table, song phrase headers, song script blobs
 0 | DriveAudio | 106 | drive-audio-tune0 | DriveAudio entry point; tune channel 0 scripts and driver

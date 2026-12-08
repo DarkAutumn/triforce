@@ -1,4 +1,4 @@
-/* bank4/wallmaster.c: src/bank4/wallmaster.asm as pseudo-C.
+/* bank4/wallmaster.c: asm/bank4/wallmaster.asm as pseudo-C.
  *
  * The Wallmaster (type $27): waits inside the wall (state 0) until Link stands against one, then makes a
  * trip of 7 squares (state 1): 2 out of the wall, 3 along it toward Link, 2 back in. A touch that harms

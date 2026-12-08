@@ -1,4 +1,4 @@
-/* bank4/patra.c: src/bank4/patra.asm as pseudo-C.
+/* bank4/patra.c: asm/bank4/patra.asm as pseudo-C.
  *
  * Patra (Patra1, Patra2) in slot 1 and its eight children (PatraChild1, PatraChild2) in slots 2-9. Patra
  * flies as a flyer and can be hurt only when no child is left; the children appear one at a time above

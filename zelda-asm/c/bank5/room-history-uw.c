@@ -1,4 +1,4 @@
-/* bank5/room-history-uw.c: src/bank5/room-history-uw.asm as pseudo-C.
+/* bank5/room-history-uw.c: asm/bank5/room-history-uw.asm as pseudo-C.
  *
  * The dungeon side of the room history. Two stores: LevelKillCounts[RoomId] (per loaded level; $0F = all
  * dead) lowers the monster count on entry; room flags bits 6-7 keep min(kills, 2), or 3 for all dead, and

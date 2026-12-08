@@ -1,4 +1,4 @@
-/* bank5/enter-room.c: src/bank5/enter-room.asm as pseudo-C.
+/* bank5/enter-room.c: asm/bank5/enter-room.asm as pseudo-C.
  *
  * Mode 4 (enter room) init and the room entry shared by modes 4, 9, $B and $C: clears per-room RAM, places
  * Link, decodes the room's monster list and count (lowered by the kills the room history remembers), fills

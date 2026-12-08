@@ -53,7 +53,7 @@ rooms:
     Link comes in at the S door at X $78 and holds Up until he is through the N door, never leaving X $78: 144 pixels
     of floor (Y $CD to $3D) in 110 frames when nothing stops him. The room is a ring of water with a bar of water
     across its middle (tile rows 10-11, Y $8D); holding Up into the bar lays the ladder under him and he walks over
-    it without a pause (zelda-asm levels/level-5.md, "Ladder"). In the route's layout ($524 = 6) the five Gibdos
+    it without a pause (zelda-asm docs/level-5.md, "Ladder"). In the route's layout ($524 = 6) the five Gibdos
     spawn at (80, 93) and (160, 93) on the top row, (96, 125) on the third row, and (80, 157) and (160, 157) on the
     fifth. They walk as red Darknuts do (asm:Gibdo_Update: half a pixel a frame, a turn at each 16-pixel grid point,
     toward the chase target when it is within 8 pixels of the Gibdo's row or column), and the chase target sits on

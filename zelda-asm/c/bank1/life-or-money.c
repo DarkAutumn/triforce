@@ -1,4 +1,4 @@
-/* bank1/life-or-money.c: src/bank1/life-or-money.asm as pseudo-C (code bank 1).
+/* bank1/life-or-money.c: asm/bank1/life-or-money.asm as pseudo-C (code bank 1).
  *
  * The life-or-money man of the dungeons (type $51, slot 1): a heart container and a rupee lie at
  * OfferY; Link chooses by standing on one once the text has ended. Either payment opens the shutters and

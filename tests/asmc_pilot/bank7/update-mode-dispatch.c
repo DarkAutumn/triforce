@@ -1,4 +1,4 @@
-/* bank7/update-mode-dispatch.c: REVIEW ONLY, one routine of src/bank7/update-mode-dispatch.asm.
+/* bank7/update-mode-dispatch.c: REVIEW ONLY, one routine of asm/bank7/update-mode-dispatch.asm.
  * It shows three conventions: a Util_TableJump dispatch as a switch, the stack trick of Util_TableJump
  * (it drops its own return address), and a bank switch as a plain call.
  */

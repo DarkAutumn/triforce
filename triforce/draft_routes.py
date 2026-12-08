@@ -9,7 +9,7 @@ A draft is ``{extends: <routes.yaml route>, steps: [...]}``: that route's steps,
 has ``level``, ``room`` (quoted hex), ``in_cave``, ``entry`` and ``exit`` as in routes.yaml, and:
 
 - ``exit: recorder`` / ``entry: recorder``: the whirlwind carries Link to a dungeon's entrance room
-  (asm:Whirlwind_PrevRoomIds; zelda-asm/items.md "On the overworld, the whirlwind");
+  (asm:Whirlwind_PrevRoomIds; zelda-asm/docs/items.md "On the overworld, the whirlwind");
 - ``exit: maze``: out of a maze room by its sequence (game.yaml ``maze:``: 0x61's N W S W into 0x60, 0x1b's N N N
   N into 0x0b), into the room beside it;
 - ``exit: end``: the route ends in this room;

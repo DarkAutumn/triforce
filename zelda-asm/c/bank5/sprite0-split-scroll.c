@@ -1,4 +1,4 @@
-/* bank5/sprite0-split-scroll.c: src/bank5/sprite0-split-scroll.asm as pseudo-C.
+/* bank5/sprite0-split-scroll.c: asm/bank5/sprite0-split-scroll.asm as pseudo-C.
  *
  * The sprite-0 split: inside the frame handler, wait for the sprite-0 hit at the bottom of the status bar,
  * then set the scroll (or blank the screen) for the play area below it, so the status bar stays still

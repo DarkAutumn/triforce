@@ -1,4 +1,4 @@
-/* bank5/fill-walls.c: src/bank5/fill-walls.asm as pseudo-C.
+/* bank5/fill-walls.c: asm/bank5/fill-walls.asm as pseudo-C.
  *
  * The door type of one side of a dungeon room (Door_FindTypeByDirBit), and RoomLayout_FillWalls, which writes
  * the wall outline every dungeon room shares into the play area tile map: the left wall and the left halves of

@@ -565,7 +565,7 @@ paired on fresh seeds and 9x16's hits a visit.
   0x5b's first pass, the Moldorm's key back; in the retrain, not before.)** **Speedrunners bypass 3:0x6b on entry**: they kill nothing before the first Darknut encounter (3:0x5b), so they do
   not take 0x6b's key (it appears when its five Zols are dead). Where they make that key up is not known to us yet
   ("I'm not sure where they make up the key without digging into it"). The route is NOT changing for it now; when
-  Dungeon 3's route is next looked at, find the key they use instead (levels/level-3.md: keys at 0x7b, 0x6b, 0x49,
+  Dungeon 3's route is next looked at, find the key they use instead (zelda-asm/docs/level-3.md: keys at 0x7b, 0x6b, 0x49,
   0x4b, 0x2a; locked doors 0x59|0x5a, 0x4a|0x4b, 0x4b|0x4c, 0x4b|0x3b) and measure the route without the 0x6b fight
   (today 1,164 frames a visit and 7 deaths in 1000 runs).
 - **Damage from range, after the retrain**: firing-line targets were rejected on zol@d3first (Zols split, the Gels
@@ -608,7 +608,7 @@ paired on fresh seeds and 9x16's hits a visit.
   it can be in the next retrain"; not this generation). A dungeon statue is no object: `Statue_Update` makes type
   `$55` fireballs at fixed source points in layouts `$24` (4 sources) and `$23` (2), and beside an attacked person
   (2); the network sees a fireball only once it exists, and the statue only as a solid grid tile. The mechanics, with
-  labels: zelda-asm/enemies.md "Statue fireballs" (sources and where they stand, a volley from every source as play
+  labels: zelda-asm/docs/enemies.md "Statue fireballs" (sources and where they stand, a volley from every source as play
   starts in the room, reloads of 81 / 129 / 241 / 97 frames, the 1-in-16 skip of 256 frames, about 154 frames
   between one source's shots, timers frozen while slots `$06`-`$0B` are full, the magic shield). **The safe square**:
   a source does not shoot while Link's position is within `$18` px (24 px, 1.5 squares) of its source point on both
@@ -1005,7 +1005,7 @@ paired on fresh seeds and 9x16's hits a visit.
   shooter key] but add to the backlog to investigate later. [...] the blue wizzrobes are less interesting in when
   they fire but when they change direction. [...] Typically chasing a blue wizzrobe is safest. They seem to have a
   clear movement pattern."). Today `entity_shooter`'s rows are 0 for the blue Wizzrobe `$23` (Shooters49: its shot
-  depends on its walk and teleports). Its movement (zelda-asm/enemies.md "Wizzrobe", `asm:Wizzrobe_Blue_WalkOrTeleport`,
+  depends on its walk and teleports). Its movement (zelda-asm/docs/enemies.md "Wizzrobe", `asm:Wizzrobe_Blue_WalkOrTeleport`,
   `asm:Wizzrobe_Blue_TurnTowardLink`, `asm:Wizzrobe_Blue_ChooseTeleportTarget`) is almost all known from RAM: the
   walking phase's length (`ObjTimer` = `Random,X` OR `$70`, set when the phase starts), the 14-frame stand before a
   teleport try, the next turn toward Link (every `$40` walking steps of `Wizzrobe_ObjBlueTurnCounter`, 128 frames,
@@ -1088,7 +1088,7 @@ paired on fresh seeds and 9x16's hits a visit.
   super useful where you have an enemy on each side of you and need to hit both. Especially in magic breakfast, where
   two wizzrobes can come straight to you, and they are separated by a full tile, so you can walk between them, attack
   up AND down at the same time. The model also needs to understand when the beam would fire too. [...] this breaks
-  some of the model we have [...] put it on the backlog for the next retrain"). The mechanics (zelda-asm/items.md):
+  some of the model we have [...] put it on the backlog for the next retrain"). The mechanics (zelda-asm/docs/items.md):
   directions are processed during a use, the sword takes Link's facing every frame (`Sword_UpdateSwordOrRod`), and the
   beam made on frame 12 takes the facing he has then (`Link_PlaceWeaponAhead`), so a turn after A and before frame 12
   swings the blade first one way and then the other, with the beam leaving in the new facing; without beams it is a

@@ -1,4 +1,4 @@
-/* bank5/layout-room-ow.c: src/bank5/layout-room-ow.asm as pseudo-C.
+/* bank5/layout-room-ow.c: asm/bank5/layout-room-ow.asm as pseudo-C.
  *
  * Lays out an overworld room, a cave or a dungeon cellar (16 x 11 squares of 2 x 2 tiles) into the play area
  * tile map. A layout is 16 column bytes (high nibble: column heap, low nibble: column in the heap); a column

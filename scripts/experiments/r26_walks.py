@@ -3,7 +3,7 @@ share.  A `Walk` drives one emulator by buttons and reads the bytes the walks re
 level 7 room by `triforce.probe` with the inventory the route's ledger gives him.
 
 Nothing here is how the route plays: the walks press buttons and write RAM where they say so, to see what the game
-does.  Addresses are the disassembly's (zelda-asm/src/Variables.inc)."""
+does.  Addresses are the disassembly's (zelda-asm/asm/Variables.inc)."""
 
 from pathlib import Path
 import subprocess
@@ -32,7 +32,7 @@ ALL_DEAD = 0x34D                                              # IsRoomAllDead
 CUR_OPENED_DOORS = 0xEE
 PLAY = 5
 
-# Object types (asm: ObjType values; zelda-asm/enemies.md)
+# Object types (asm: ObjType values; zelda-asm/docs/enemies.md)
 GORIYA_BLUE, GORIYA_RED, KEESE_BLUE, BUBBLE, WALLMASTER, DODONGO = 0x05, 0x06, 0x1B, 0x2B, 0x27, 0x31
 DIGDOGGER_SMALL, DIGDOGGER_BIG3, AQUAMENTUS, GRUMBLE, WHIRLWIND = 0x18, 0x38, 0x3D, 0x36, 0x2E
 MONSTER_BOOMERANG = 0x5C

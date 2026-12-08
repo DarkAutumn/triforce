@@ -1,7 +1,7 @@
 # Round 21: clips, attacks by buttons, the ladder clip (1.4.1.0)
 
 The owner (Nov 12) wanted the agent to use the speedrunners' grid-point skip: the overworld screen wrap, the
-dungeon block clip and the ladder clip (`zelda-asm/mechanics.md` "Screen wrap (overworld)" and "Grid-point skip:
+dungeon block clip and the ladder clip (`zelda-asm/docs/mechanics.md` "Screen wrap (overworld)" and "Grid-point skip:
 block clip, ladder clip and their run-up"). Round 21 built it on branch `clips`, offered it to the policy in several
 ways, picked one by experiment, folded in the movement cleanup planned for round 22 (attacks played by buttons, no
 RAM writes), took Dungeon 4's shortcut through 0x21 by the ladder clip, and closes with one full retrain of every
@@ -78,7 +78,7 @@ Dungeon 3's is the weakest (37.4% of the runs that start it get through, §8).
 
 ## 1. The grid-point skip in the agent
 
-The mechanics are `zelda-asm/mechanics.md` "Screen wrap (overworld)" and "Grid-point skip: block clip, ladder clip
+The mechanics are `zelda-asm/docs/mechanics.md` "Screen wrap (overworld)" and "Grid-point skip: block clip, ladder clip
 and their run-up" (rule, run-up, recovery, decision table, frame tables); the implementation is
 `docs/architecture.md` "Grid-point skip" (`crates/zelda/src/clips.rs`). In short: one frame of perpendicular input
 5 pixels short of a grid point T, in the right sub-pixel cadence, carries Link across T with none of T's tests made.
@@ -222,7 +222,7 @@ from 82.1% to 68.6% with no D2 family retrained, and round 20 put that on the ol
 game can't make.
 
 **What the traces showed** (zcore, frame by frame on the N door of 1:0x33, S of 1:0x53, W of 1:0x44, E of 1:0x72
-and 4:0x11's open S bomb wall; `zelda-asm/mechanics.md` "Doorways, doors, keys, shutters and bomb walls"):
+and 4:0x11's open S bomb wall; `zelda-asm/docs/mechanics.md` "Doorways, doors, keys, shutters and bomb walls"):
 
 - On the room's edge (X `$20`, `$D0`; Y `$5D`, `$BD`) with `DoorwayDir` (`$53`) clear the game turns Link
   sideways like anywhere else. Round 20's mask called X `$20` and Y `$5D` "in a doorway": **one pixel too strict**,
@@ -352,7 +352,7 @@ needs), the look-ahead's pokes (inside a snapshot that is restored, never reachi
 
 ## 5. The ladder clip and the Dungeon 4 shortcut
 
-The ladder clip (`zelda-asm/mechanics.md` "Grid-point skip", "Ladder clip"; `docs/architecture.md` "Grid-point
+The ladder clip (`zelda-asm/docs/mechanics.md` "Grid-point skip", "Ladder clip"; `docs/architecture.md` "Grid-point
 skip") is the third skip: with the ladder held, water two squares wide (up) or two to three (left, right, down)
 that stops the plain ladder is crossed by the same one-frame press, the macro relaying a second ladder where needed
 and putting the last one away. Every offer in Dungeon 4's states completes in the game (0x21, 0x20, 0x31); with the
@@ -797,7 +797,7 @@ From the design and the experiments:
 - **4:0x50 without clips ends `stuck` at the N door** in 3-8 of 300 argmax episodes (Link pressing N 8+ px off the
   door's column). Not traced.
 - **Clips for levels 5-9:** only levels 1 and 4 were scanned; level 5's Blue Darknut rooms (`$05`, `$64`, blocks
-  round their stairs; `zelda-asm/levels/level-5.md`) are the first to check.
+  round their stairs; `zelda-asm/docs/level-5.md`) are the first to check.
 - **Training method:** the final PPO update changed two 0x22 models after their last logged iteration (no
   best-checkpoint selection; `kind-nocur` seed 1 100% → 75% training success, `long-north` seed 1's checkpoint
   75-82% after 100% logged).

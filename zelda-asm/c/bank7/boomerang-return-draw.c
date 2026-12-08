@@ -1,4 +1,4 @@
-/* bank7/boomerang-return-draw.c: src/bank7/boomerang-return-draw.asm as pseudo-C.
+/* bank7/boomerang-return-draw.c: asm/bank7/boomerang-return-draw.asm as pseudo-C.
  *
  * A boomerang's way back: $3x slows down for $10 frames at a pixel a frame, $4x flies at the thrower at
  * half speed for $10 frames, $5x at full speed until caught (within 8 pixels of the thrower on both axes).

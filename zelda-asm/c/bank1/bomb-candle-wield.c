@@ -1,4 +1,4 @@
-/* bank1/bomb-candle-wield.c: src/bank1/bomb-candle-wield.asm as pseudo-C (code bank 1, run from RAM).
+/* bank1/bomb-candle-wield.c: asm/bank1/bomb-candle-wield.asm as pseudo-C (code bank 1, run from RAM).
  *
  * Using a bomb or a candle (slots $10 and $11, shared: a bomb's state is $1x, a fire's $2x), the code that
  * puts a new weapon object $10 pixels in front of Link and Link in his item-use state, the room's shortcut

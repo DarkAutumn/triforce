@@ -1,4 +1,4 @@
-/* bank1/weapon-damage-death.c: src/bank1/weapon-damage-death.asm as pseudo-C (code bank 1, run from RAM).
+/* bank1/weapon-damage-death.c: asm/bank1/weapon-damage-death.asm as pseudo-C (code bank 1, run from RAM).
  *
  * A weapon of Link's touching a monster: the boomerang's stun, the invincibility mask, the Gohma, Zol/Vire
  * and Darknut special cases, the HP subtraction, the monster's death and the kill counters. HP is ObjHP (HP
