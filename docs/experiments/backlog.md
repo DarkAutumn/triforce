@@ -1276,6 +1276,27 @@ here is scheduled; each names its first test.
 - **Rejected: kill a Zora before the docks** (#9, T7; C96). The owner, Dec 8: "You need the magic sword to
   reliably kill a zora, unless you had some other suggestion. Zora heals when it submerges, so you have to land two
   quick swords in succession (and beams are too slow, it has to be next to you)."
+- **The blue Wizzrobe's cast lane as an input, for the next retrain: encoding A** (#6; C80;
+  `~/zelda/research/wizzrobe-lane.md`). The game's test: a blue Wizzrobe casts every 32 frames, only when not
+  teleporting and facing Link, and only with Link in its row (13 px above its Y to 2 px below; it stands at 16n−3) or
+  exactly on its column; so half a square below the row (and half a square either side of the column) is never cast
+  at, sword reach kept. In 9,000 replays (2.0.1.0-2.0.3.0) no cast came 3-12 px below the row (20,201 facing beats
+  within 3 squares) or off a column (26,834); 2 in 1,439,457 where the rule says none. No version learned it: Link
+  stands half a square below on 23-35% of level beats (chance about a third), takes 40-65% as many hits a beat there,
+  and 750 of 2.0.3.0's 848 blue spell hits in 1000 games came in the lane within 3 squares (up to ~2.3 hearts a run
+  reaching Level 9, an upper bound). Today `entity_threat` `lane_*` and `entity_shooter` are 0 for blue Wizzrobes and
+  `entity_rel` `in_row` reads above and below the same. **The owner, Dec 8: "A only"**: fill `entity_threat`
+  `lane_ready/wait/in/soon` for blue Wizzrobes with that exact test (no new columns; a schema bump, with the retrain).
+  **B, to investigate after the next retrain** (the owner): `entity_wizzrobe` `cast_stand/N/S/W/E`, whether it would
+  cast if Link stayed or stepped half a square each way (the input that names the spot).
+- **The Darknut's bomb parry: already learned, no input needed** (#10; C77, C78; `~/zelda/research/darknut-bombs.md`).
+  The rule (`weapon-damage-death.c`): parried when, on the blast frame, the Darknut faces opposite to Link's facing
+  when he laid the bomb (24,691 of 24,745 hits match). Over 4,846 replays (2.0.0.x-2.0.3.0, 17,438 bomb-Darknut
+  pairs) the network lays head-on 14% of the time (random 25%, facing it 31%), the same in every version. What is
+  left is the Darknut turning during the 48-frame fuse: head-on parried 61%, from the side 48%; 77% of parries are
+  not head-on; 60% parried when Link faced the Darknut while laying it, 7% when he didn't. 11% of bombs that reach a
+  Darknut are lost to a parry (about 0.9 a 2.0.3.0 game, mostly 5x05 and 8x5e), 55% of parried blasts still hurt
+  something; blasts on a Darknut still flashing from a sword hit waste more (27% of pairs). If anything: "don't lay a
+  bomb while facing the Darknut" (3x5b First Factor lays head-on 43%). The facing and next turn are already inputs.
 - **Being researched:** #2 (no RECORDER while Link flashes or the clock is held; C171, C13):
-  `~/zelda/research/recorder-flash.md`. #6 (the blue Wizzrobe's fire lane as an input; C80):
-  `~/zelda/research/wizzrobe-lane.md`. #10 (the Darknut's bomb parry; C77, C78): `~/zelda/research/darknut-bombs.md`.
+  `~/zelda/research/recorder-flash.md`.
