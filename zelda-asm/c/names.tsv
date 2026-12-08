@@ -593,3 +593,6 @@ Door_GetPassedType	*Y	facing_right_down
 Transfer_CopyPlayAreaAttrsHalf	A	addr_lo
 Transfer_CopyPlayAreaAttrsHalf	X	addr_hi
 Transfer_CopyPlayAreaAttrsHalf	Y	attrs_last
+Cave_Init	X	person_index
+Person_SetUpWithFires	A	x
+Person_SetUpWithFires	Y	y
