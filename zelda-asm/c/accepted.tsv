@@ -1,5 +1,4 @@
 routine	kind	item	reason
-Mode_Update	domain	GameMode <= Mode_WinGame	GameMode is $00-$13 (GameMode in Variables.inc; Mode_Update_JumpTable has 20 entries)
 Goriya_Update	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	called by the object loop for the object being updated (CurObjIndex), a monster slot; the throw (Shooter_Shoot) leaves X = CurObjIndex
 Walker_SetInputDirAndTryThrowBoomerang	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	called for the object being updated (CurObjIndex), a monster slot; Shooter_ShootIfWanted needs X = CurObjIndex
 Shooter_ShootIfWanted	domain	in_x == CurObjIndex && CurObjIndex <= LastMonster_Id && EmptyMonsterSlot <= LastMonster_Id	IN: X = shooter's object slot (must equal CurObjIndex), a monster; EmptyMonsterSlot is a monster slot (Obj_FindEmptyMonsterSlot)
@@ -34,8 +33,8 @@ World_UpdateHeartsAndRupees	instruction	World_UpdateHeartsAndRupees+19	not code:
 World_UpdateHeartsAndRupees	instruction	World_UpdateHeartsAndRupees+20	not code: the 12 filler bytes $FF after its JMP Inv_ChangeRupees, without a label (mode5-play-update.asm)
 World_UpdateHeartsAndRupees	instruction	World_UpdateHeartsAndRupees+21	not code: the 12 filler bytes $FF after its JMP Inv_ChangeRupees, without a label (mode5-play-update.asm)
 World_UpdateHeartsAndRupees	instruction	World_UpdateHeartsAndRupees+22	not code: the 12 filler bytes $FF after its JMP Inv_ChangeRupees, without a label (mode5-play-update.asm)
-Mode5Play_UpdateWorld	domain	LadderSlot <= LastMonster_Id	LadderSlot is 0 or the monster slot Obj_FindEmptyMonsterSlot gave the ladder (Link_EndMoveAndAnimate@SetUpLadder); Walker_Move, under Link_Update, indexes the zero-page ObjX with it
-Mode5Play_Update	domain	LadderSlot <= LastMonster_Id	LadderSlot is 0 or the monster slot Obj_FindEmptyMonsterSlot gave the ladder (Link_EndMoveAndAnimate@SetUpLadder); Walker_Move, under Link_Update, indexes the zero-page ObjX with it
+Mode5Play_UpdateWorld	domain	LadderSlot <= LastMonster_Id && CurObjIndex >= FirstMonster_Id && CurObjIndex <= LastMonster_Id	CurObjIndex is $0B between frames (the object loop leaves it there, room entry sets it) and indexes the zero-page object fields; LadderSlot is 0 or the monster slot Obj_FindEmptyMonsterSlot gave the ladder (Link_EndMoveAndAnimate@SetUpLadder); Walker_Move, under Link_Update, indexes the zero-page ObjX with it
+Mode5Play_Update	domain	LadderSlot <= LastMonster_Id && CurObjIndex >= FirstMonster_Id && CurObjIndex <= LastMonster_Id	CurObjIndex is $0B between frames (the object loop leaves it there, room entry sets it) and indexes the zero-page object fields; LadderSlot is 0 or the monster slot Obj_FindEmptyMonsterSlot gave the ladder (Link_EndMoveAndAnimate@SetUpLadder); Walker_Move, under Link_Update, indexes the zero-page ObjX with it
 SwordShot_Make	branch	SwordShot_Make@SetUp+7	always taken: the BNE follows LDA #$10 (SwordShot_Make@SetUp)
 sword-and-rod.c	mutant	bank7/sword-and-rod.c: `#define StateOffsets Tmp[0x00]`: 0x00 -> 0x01	equivalent: the scratch byte is written, read back, and both [00] and [01] are overwritten (DrawX, DrawY) before any untranslated call (Sword_UpdateSwordOrRod@Add4)
 sword-and-rod.c	mutant	bank7/sword-and-rod.c: `#define WeaponKindMask 0xF0`: 0xF0 -> 0xF1	equivalent: keeping bit 0 cannot move a value across $30: (state & $F1) >= $30 exactly when (state & $F0) >= $30 (Rod_UpdateRodOrArrow)
@@ -113,3 +112,4 @@ StatusBar_CheckMissingItem	branch	StatusBar_CheckMissingItem+14	always taken: th
 Mode_InitGameOrMode	domain	GameMode <= Mode_WinGame && (GameMode != Mode_Unfurl || GameSubmode <= 8)	GameMode is $00-$13 (Mode_Init_JumpTable has 20 entries); in mode 3 GameSubmode is 0-8 (Mode3Unfurl_Init_JumpTable has 9)
 Mode_Init	domain	GameMode <= Mode_WinGame && (GameMode != Mode_Unfurl || GameSubmode <= 8)	GameMode is $00-$13 (Mode_Init_JumpTable has 20 entries); in mode 3 GameSubmode is 0-8 (Mode3Unfurl_Init_JumpTable has 9)
 Mode3Unfurl_Init	domain	GameSubmode <= 8	GameSubmode is 0-8 in mode 3 (Mode3Unfurl_Init_JumpTable has 9 entries; step 8 begins the update)
+Mode_Update	domain	GameMode <= Mode_WinGame && LadderSlot <= LastMonster_Id && CurObjIndex >= FirstMonster_Id && CurObjIndex <= LastMonster_Id	as Mode5Play_Update for the play modes; GameMode is $00-$13
