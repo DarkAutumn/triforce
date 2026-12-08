@@ -1066,6 +1066,16 @@ paired on fresh seeds and 9x16's hits a visit.
   Link's count against the reserve), so a wasted bomb costs what the route will miss; and/or offer BOMB as a weapon
   only where its blast reaches a monster it is for (a placement check, as the wall rule is), beside 4x31/4x32's
   `min_enemies` rule, which counts monsters but not reach and does not cover 4x12.
+- **A run with the boomerang removed and nothing else changed, 2.0.5 perhaps** (the owner, Dec 8: "Add to the backlog
+  (2.0.5 perhaps) to try a run where the only thing we do is remove the boomerang"). Why: in 2.0.3.0's fastest clean
+  win (seed 1227, 33:05) the item screen was opened 44 times to switch B between the boomerang and bombs: 25 trips to
+  the boomerang (51.4 s) and 19 back to bombs (38.9 s), 1:30 of the run; every trip costs 123-125 frames (2.05 s)
+  however quickly the item is picked, so the cost is the count (5x65 flips three times in 318 frames; the two
+  Digdoggers four trips each; Dungeon 9 a pair in most rooms). The arm: the same generation recipe with BOOMERANG
+  masked everywhere (and the boomerang never put on B), one change only, judged on whole games from power on against
+  the same recipe with it: the rate first, then the time (menu frames saved against stuns lost), hearts, and the rooms
+  that lean on the stun (Wizzrobes, Goriyas, Digdogger's split, Keese). Dungeon 1's boomerang pickup stays (skipping
+  it is a rejected idea); only its use goes.
 - **The 10th-kill bomb primed on a monster that can't drop, after 2.0.3.0** (the owner, Dec 5: "Investigate how often
   the 10th bomb comes up, and we bomb-kill something that doesn't drop (like-like, gel, keese), priming the bomb, but
   then needing to kill something that drops bombs to get it [...] record in the backlog (not for this run) to do
