@@ -17,8 +17,7 @@ half a heart. The video opens on his death in room `$67` and the CONTINUE, then 
 to `$46` and does the trick from the cave exit into Dungeon 4, by controller input only.
 
 > **DRAFT.** The sections marked **WAITING** quote routines whose C is not yet in `c/`. They describe the
-> code in prose until it lands: `bank5/enter-room.c`, `bank5/cave-cellar-exits.c` and
-> `bank5/mode3-mode6-init.c`.
+> code in prose until it lands: `bank5/enter-room.c` and `bank5/mode3-mode6-init.c`.
 
 Contents
 - [What the trick does](#what-the-trick-does)
@@ -126,10 +125,31 @@ void ModeBCave_Init_Sub7_EnterCave(void)  /* clobbers X */
 
 ### 2. Out of the cave: the exit position
 
-**WAITING** for `bank5/cave-cellar-exits.c`: `Warp_CheckCaveEdgeExit`
-[[asm](../src/bank5/cave-cellar-exits.asm#L209)] and `ModeALeaveCellar_GoFromCave`
-[[asm](../src/bank5/cave-cellar-exits.asm#L178)]. Walking off the cave's bottom edge turns the edge's mode
-change into mode `$A`. That mode leads back to the room through mode 4.
+In the cave, Link leaves by its bottom edge. The edge test is the same `Link_CheckScreenEdge` as in the
+overworld (section 7): when it fires it adds 1 to `GameMode` and clears `IsUpdatingMode`. The cave's edge
+check sees that and replaces the mode with `$A`, keeping `RoomId`. Mode `$A` leads back to the room
+through mode 4. Nothing on the way touches `UndergroundExitType` (trace: Down held from the cave's first
+play frame; Link cannot move while the text is written, walks down as soon as it is done, and mode `$A`
+starts 198 frames after the cave's first play frame with the flag 1).
+
+`Warp_CheckCaveEdgeExit` [[asm](../src/bank5/cave-cellar-exits.asm#L209) | [c](bank5/cave-cellar-exits.c#L145)]
+```c
+void Warp_CheckCaveEdgeExit(void)
+{
+    Link_CheckScreenEdge();
+    if (!IsUpdatingMode)
+        ModeALeaveCellar_GoFromCave();
+}
+```
+
+`ModeALeaveCellar_GoFromCave` [[asm](../src/bank5/cave-cellar-exits.asm#L178) | [c](bank5/cave-cellar-exits.c#L106)]
+```c
+void ModeALeaveCellar_GoFromCave(void)
+{
+    GameMode = Mode_LeaveCellar;
+    Mode_EndPrepareMode();              /* falls in */
+}
+```
 
 **WAITING** for `bank5/enter-room.c`: `Mode4Enter_Init` [[asm](../src/bank5/enter-room.asm#L65)] and
 `Room_EnterCommon` [[asm](../src/bank5/enter-room.asm#L143)]. With `UndergroundExitType` nonzero in the
