@@ -17,7 +17,6 @@
 #define DamageFraction  Tmp[0x0E]
 
 #define TouchDistance        9       /* both axis distances under this: a touch */
-#define ShotStateMask        0xF0
 #define DamageHeartsMask     0x0F    /* Damage_ObjTypeDamageToLink: low nibble whole hearts, */
 #define DamageFractionMask   0xF0    /*   high nibble sixteenths of a heart */
 #define Hearts_FullMask      0x0F    /* HeartValues: low nibble full hearts, */
@@ -58,7 +57,7 @@ u8 Link_CheckMonsterTouch(u8 obj_index /*X*/)  /* returns Y */
  * Ganon enters here with his own middle point after testing Link's invincibility timer himself. A shot
  * (type FlyingRock and up) touches only while flying, and is parried when Link is not using an item and he
  * and the shot face opposite ways on one axis (a diagonal shot: either of its bits): rocks, $54, arrows and
- * boomerangs by any shield, the others by the magic shield, AimedFireball and MonsterShot5A never.
+ * boomerangs by any shield, the others by the magic shield, BossFireball and MonsterShot5A never.
  * Returns Y: caller_y on the exits before the overlap test.
  */
 u8 Link_CheckMonsterTouch_NoReset(u8 obj_index /*X*/, u8 caller_y /*Y*/)  /* returns Y */
@@ -68,7 +67,7 @@ u8 Link_CheckMonsterTouch_NoReset(u8 obj_index /*X*/, u8 caller_y /*Y*/)  /* ret
 
     u8 type = ObjType[obj_index];
     bool is_shot = type >= FlyingRock;
-    if (is_shot && (ObjState[obj_index] & ShotStateMask) != ShotState_Flying)
+    if (is_shot && (ObjState[obj_index] & ShotState_Mask) != ShotState_Flying)
         return caller_y;
 
     LinkMiddleX = ObjX[Link_Id] + ObjHalfSize;
@@ -80,7 +79,7 @@ u8 Link_CheckMonsterTouch_NoReset(u8 obj_index /*X*/, u8 caller_y /*Y*/)  /* ret
         return Link_HarmByObjType(obj_index);
 
     IsShotCollidingWithLink++;          /* set even when the shot is parried */
-    if (type == AimedFireball || type == MonsterShot5A || (ObjState[Link_Id] & LinkState_StepMask) != 0)
+    if (type == BossFireball || type == MonsterShot5A || (ObjState[Link_Id] & LinkState_StepMask) != 0)
         return Link_HarmByObjType(obj_index);
 
     u8 both_dirs = ObjDir[Link_Id] | ObjDir[obj_index];
